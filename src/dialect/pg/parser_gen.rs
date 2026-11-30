@@ -38,7 +38,7 @@
 // Skeleton: "lalr1.rust"
 // Source grammar: grammar/pg/adapted/gram_adapt.y. Do not edit.
 
-// ---- 用户前置代码（%code top / %code requires）----
+// ---- 用户前置代码（%code yy_top / %code requires）----
 /* "%code top" blocks.  */
 /* "grammar/pg/adapted/gram_adapt.y":8  */
 
@@ -48,7 +48,7 @@
 #[derive(Clone, Default, Debug)]
 pub struct core_YYSType;
 
-/* "/tmp/gram_gen.rs":52  */
+/* "/tmp/gram_gen2.rs":52  */
 
 
 
@@ -67,1510 +67,5024 @@ pub struct YyLoc { pub first: usize, pub last: usize }
 // Token kinds.
 /// Token "end of file", to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const YYEOF: i32 = 0;
+pub const r#YYEOF: i32 = 0;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token "end of file" (renamed: raw-illegal "YYEOF" -> "YYEOF_").
+#[allow(non_upper_case_globals)]
+pub const YYEOF_: i32 = 0;
 /// Token error, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const YYerror: i32 = 256;
+pub const r#YYerror: i32 = 256;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token error (renamed: raw-illegal "YYerror" -> "YYerror_").
+#[allow(non_upper_case_globals)]
+pub const YYerror_: i32 = 256;
 /// Token "invalid token", to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const YYUNDEF: i32 = 257;
+pub const r#YYUNDEF: i32 = 257;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token "invalid token" (renamed: raw-illegal "YYUNDEF" -> "YYUNDEF_").
+#[allow(non_upper_case_globals)]
+pub const YYUNDEF_: i32 = 257;
 /// Token IDENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IDENT: i32 = 258;
+pub const r#IDENT: i32 = 258;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IDENT (renamed: raw-illegal "IDENT" -> "IDENT_").
+#[allow(non_upper_case_globals)]
+pub const IDENT_: i32 = 258;
 /// Token UIDENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UIDENT: i32 = 259;
+pub const r#UIDENT: i32 = 259;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UIDENT (renamed: raw-illegal "UIDENT" -> "UIDENT_").
+#[allow(non_upper_case_globals)]
+pub const UIDENT_: i32 = 259;
 /// Token FCONST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FCONST: i32 = 260;
+pub const r#FCONST: i32 = 260;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FCONST (renamed: raw-illegal "FCONST" -> "FCONST_").
+#[allow(non_upper_case_globals)]
+pub const FCONST_: i32 = 260;
 /// Token SCONST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SCONST: i32 = 261;
+pub const r#SCONST: i32 = 261;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SCONST (renamed: raw-illegal "SCONST" -> "SCONST_").
+#[allow(non_upper_case_globals)]
+pub const SCONST_: i32 = 261;
 /// Token USCONST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const USCONST: i32 = 262;
+pub const r#USCONST: i32 = 262;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token USCONST (renamed: raw-illegal "USCONST" -> "USCONST_").
+#[allow(non_upper_case_globals)]
+pub const USCONST_: i32 = 262;
 /// Token BCONST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BCONST: i32 = 263;
+pub const r#BCONST: i32 = 263;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BCONST (renamed: raw-illegal "BCONST" -> "BCONST_").
+#[allow(non_upper_case_globals)]
+pub const BCONST_: i32 = 263;
 /// Token XCONST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XCONST: i32 = 264;
+pub const r#XCONST: i32 = 264;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XCONST (renamed: raw-illegal "XCONST" -> "XCONST_").
+#[allow(non_upper_case_globals)]
+pub const XCONST_: i32 = 264;
 /// Token Op, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const Op: i32 = 265;
+pub const r#Op: i32 = 265;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token Op (renamed: raw-illegal "Op" -> "Op_").
+#[allow(non_upper_case_globals)]
+pub const Op_: i32 = 265;
 /// Token ICONST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ICONST: i32 = 266;
+pub const r#ICONST: i32 = 266;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ICONST (renamed: raw-illegal "ICONST" -> "ICONST_").
+#[allow(non_upper_case_globals)]
+pub const ICONST_: i32 = 266;
 /// Token PARAM, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PARAM: i32 = 267;
+pub const r#PARAM: i32 = 267;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PARAM (renamed: raw-illegal "PARAM" -> "PARAM_").
+#[allow(non_upper_case_globals)]
+pub const PARAM_: i32 = 267;
 /// Token TYPECAST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TYPECAST: i32 = 268;
+pub const r#TYPECAST: i32 = 268;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TYPECAST (renamed: raw-illegal "TYPECAST" -> "TYPECAST_").
+#[allow(non_upper_case_globals)]
+pub const TYPECAST_: i32 = 268;
 /// Token DOT_DOT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DOT_DOT: i32 = 269;
+pub const r#DOT_DOT: i32 = 269;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DOT_DOT (renamed: raw-illegal "DOT_DOT" -> "DOT_DOT_").
+#[allow(non_upper_case_globals)]
+pub const DOT_DOT_: i32 = 269;
 /// Token COLON_EQUALS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COLON_EQUALS: i32 = 270;
+pub const r#COLON_EQUALS: i32 = 270;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COLON_EQUALS (renamed: raw-illegal "COLON_EQUALS" -> "COLON_EQUALS_").
+#[allow(non_upper_case_globals)]
+pub const COLON_EQUALS_: i32 = 270;
 /// Token EQUALS_GREATER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EQUALS_GREATER: i32 = 271;
+pub const r#EQUALS_GREATER: i32 = 271;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EQUALS_GREATER (renamed: raw-illegal "EQUALS_GREATER" -> "EQUALS_GREATER_").
+#[allow(non_upper_case_globals)]
+pub const EQUALS_GREATER_: i32 = 271;
 /// Token LESS_EQUALS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LESS_EQUALS: i32 = 272;
+pub const r#LESS_EQUALS: i32 = 272;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LESS_EQUALS (renamed: raw-illegal "LESS_EQUALS" -> "LESS_EQUALS_").
+#[allow(non_upper_case_globals)]
+pub const LESS_EQUALS_: i32 = 272;
 /// Token GREATER_EQUALS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GREATER_EQUALS: i32 = 273;
+pub const r#GREATER_EQUALS: i32 = 273;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GREATER_EQUALS (renamed: raw-illegal "GREATER_EQUALS" -> "GREATER_EQUALS_").
+#[allow(non_upper_case_globals)]
+pub const GREATER_EQUALS_: i32 = 273;
 /// Token NOT_EQUALS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NOT_EQUALS: i32 = 274;
+pub const r#NOT_EQUALS: i32 = 274;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NOT_EQUALS (renamed: raw-illegal "NOT_EQUALS" -> "NOT_EQUALS_").
+#[allow(non_upper_case_globals)]
+pub const NOT_EQUALS_: i32 = 274;
 /// Token ABORT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ABORT_P: i32 = 275;
+pub const r#ABORT_P: i32 = 275;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ABORT_P (renamed: raw-illegal "ABORT_P" -> "ABORT_P_").
+#[allow(non_upper_case_globals)]
+pub const ABORT_P_: i32 = 275;
 /// Token ABSENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ABSENT: i32 = 276;
+pub const r#ABSENT: i32 = 276;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ABSENT (renamed: raw-illegal "ABSENT" -> "ABSENT_").
+#[allow(non_upper_case_globals)]
+pub const ABSENT_: i32 = 276;
 /// Token ABSOLUTE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ABSOLUTE_P: i32 = 277;
+pub const r#ABSOLUTE_P: i32 = 277;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ABSOLUTE_P (renamed: raw-illegal "ABSOLUTE_P" -> "ABSOLUTE_P_").
+#[allow(non_upper_case_globals)]
+pub const ABSOLUTE_P_: i32 = 277;
 /// Token ACCESS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ACCESS: i32 = 278;
+pub const r#ACCESS: i32 = 278;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ACCESS (renamed: raw-illegal "ACCESS" -> "ACCESS_").
+#[allow(non_upper_case_globals)]
+pub const ACCESS_: i32 = 278;
 /// Token ACTION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ACTION: i32 = 279;
+pub const r#ACTION: i32 = 279;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ACTION (renamed: raw-illegal "ACTION" -> "ACTION_").
+#[allow(non_upper_case_globals)]
+pub const ACTION_: i32 = 279;
 /// Token ADD_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ADD_P: i32 = 280;
+pub const r#ADD_P: i32 = 280;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ADD_P (renamed: raw-illegal "ADD_P" -> "ADD_P_").
+#[allow(non_upper_case_globals)]
+pub const ADD_P_: i32 = 280;
 /// Token ADMIN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ADMIN: i32 = 281;
+pub const r#ADMIN: i32 = 281;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ADMIN (renamed: raw-illegal "ADMIN" -> "ADMIN_").
+#[allow(non_upper_case_globals)]
+pub const ADMIN_: i32 = 281;
 /// Token AFTER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const AFTER: i32 = 282;
+pub const r#AFTER: i32 = 282;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token AFTER (renamed: raw-illegal "AFTER" -> "AFTER_").
+#[allow(non_upper_case_globals)]
+pub const AFTER_: i32 = 282;
 /// Token AGGREGATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const AGGREGATE: i32 = 283;
+pub const r#AGGREGATE: i32 = 283;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token AGGREGATE (renamed: raw-illegal "AGGREGATE" -> "AGGREGATE_").
+#[allow(non_upper_case_globals)]
+pub const AGGREGATE_: i32 = 283;
 /// Token ALL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ALL: i32 = 284;
+pub const r#ALL: i32 = 284;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ALL (renamed: raw-illegal "ALL" -> "ALL_").
+#[allow(non_upper_case_globals)]
+pub const ALL_: i32 = 284;
 /// Token ALSO, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ALSO: i32 = 285;
+pub const r#ALSO: i32 = 285;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ALSO (renamed: raw-illegal "ALSO" -> "ALSO_").
+#[allow(non_upper_case_globals)]
+pub const ALSO_: i32 = 285;
 /// Token ALTER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ALTER: i32 = 286;
+pub const r#ALTER: i32 = 286;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ALTER (renamed: raw-illegal "ALTER" -> "ALTER_").
+#[allow(non_upper_case_globals)]
+pub const ALTER_: i32 = 286;
 /// Token ALWAYS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ALWAYS: i32 = 287;
+pub const r#ALWAYS: i32 = 287;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ALWAYS (renamed: raw-illegal "ALWAYS" -> "ALWAYS_").
+#[allow(non_upper_case_globals)]
+pub const ALWAYS_: i32 = 287;
 /// Token ANALYSE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ANALYSE: i32 = 288;
+pub const r#ANALYSE: i32 = 288;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ANALYSE (renamed: raw-illegal "ANALYSE" -> "ANALYSE_").
+#[allow(non_upper_case_globals)]
+pub const ANALYSE_: i32 = 288;
 /// Token ANALYZE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ANALYZE: i32 = 289;
+pub const r#ANALYZE: i32 = 289;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ANALYZE (renamed: raw-illegal "ANALYZE" -> "ANALYZE_").
+#[allow(non_upper_case_globals)]
+pub const ANALYZE_: i32 = 289;
 /// Token AND, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const AND: i32 = 290;
+pub const r#AND: i32 = 290;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token AND (renamed: raw-illegal "AND" -> "AND_").
+#[allow(non_upper_case_globals)]
+pub const AND_: i32 = 290;
 /// Token ANY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ANY: i32 = 291;
+pub const r#ANY: i32 = 291;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ANY (renamed: raw-illegal "ANY" -> "ANY_").
+#[allow(non_upper_case_globals)]
+pub const ANY_: i32 = 291;
 /// Token ARRAY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ARRAY: i32 = 292;
+pub const r#ARRAY: i32 = 292;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ARRAY (renamed: raw-illegal "ARRAY" -> "ARRAY_").
+#[allow(non_upper_case_globals)]
+pub const ARRAY_: i32 = 292;
 /// Token AS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const AS: i32 = 293;
+pub const r#AS: i32 = 293;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token AS (renamed: raw-illegal "AS" -> "AS_").
+#[allow(non_upper_case_globals)]
+pub const AS_: i32 = 293;
 /// Token ASC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ASC: i32 = 294;
+pub const r#ASC: i32 = 294;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ASC (renamed: raw-illegal "ASC" -> "ASC_").
+#[allow(non_upper_case_globals)]
+pub const ASC_: i32 = 294;
 /// Token ASENSITIVE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ASENSITIVE: i32 = 295;
+pub const r#ASENSITIVE: i32 = 295;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ASENSITIVE (renamed: raw-illegal "ASENSITIVE" -> "ASENSITIVE_").
+#[allow(non_upper_case_globals)]
+pub const ASENSITIVE_: i32 = 295;
 /// Token ASSERTION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ASSERTION: i32 = 296;
+pub const r#ASSERTION: i32 = 296;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ASSERTION (renamed: raw-illegal "ASSERTION" -> "ASSERTION_").
+#[allow(non_upper_case_globals)]
+pub const ASSERTION_: i32 = 296;
 /// Token ASSIGNMENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ASSIGNMENT: i32 = 297;
+pub const r#ASSIGNMENT: i32 = 297;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ASSIGNMENT (renamed: raw-illegal "ASSIGNMENT" -> "ASSIGNMENT_").
+#[allow(non_upper_case_globals)]
+pub const ASSIGNMENT_: i32 = 297;
 /// Token ASYMMETRIC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ASYMMETRIC: i32 = 298;
+pub const r#ASYMMETRIC: i32 = 298;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ASYMMETRIC (renamed: raw-illegal "ASYMMETRIC" -> "ASYMMETRIC_").
+#[allow(non_upper_case_globals)]
+pub const ASYMMETRIC_: i32 = 298;
 /// Token ATOMIC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ATOMIC: i32 = 299;
+pub const r#ATOMIC: i32 = 299;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ATOMIC (renamed: raw-illegal "ATOMIC" -> "ATOMIC_").
+#[allow(non_upper_case_globals)]
+pub const ATOMIC_: i32 = 299;
 /// Token AT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const AT: i32 = 300;
+pub const r#AT: i32 = 300;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token AT (renamed: raw-illegal "AT" -> "AT_").
+#[allow(non_upper_case_globals)]
+pub const AT_: i32 = 300;
 /// Token ATTACH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ATTACH: i32 = 301;
+pub const r#ATTACH: i32 = 301;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ATTACH (renamed: raw-illegal "ATTACH" -> "ATTACH_").
+#[allow(non_upper_case_globals)]
+pub const ATTACH_: i32 = 301;
 /// Token ATTRIBUTE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ATTRIBUTE: i32 = 302;
+pub const r#ATTRIBUTE: i32 = 302;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ATTRIBUTE (renamed: raw-illegal "ATTRIBUTE" -> "ATTRIBUTE_").
+#[allow(non_upper_case_globals)]
+pub const ATTRIBUTE_: i32 = 302;
 /// Token AUTHORIZATION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const AUTHORIZATION: i32 = 303;
+pub const r#AUTHORIZATION: i32 = 303;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token AUTHORIZATION (renamed: raw-illegal "AUTHORIZATION" -> "AUTHORIZATION_").
+#[allow(non_upper_case_globals)]
+pub const AUTHORIZATION_: i32 = 303;
 /// Token BACKWARD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BACKWARD: i32 = 304;
+pub const r#BACKWARD: i32 = 304;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BACKWARD (renamed: raw-illegal "BACKWARD" -> "BACKWARD_").
+#[allow(non_upper_case_globals)]
+pub const BACKWARD_: i32 = 304;
 /// Token BEFORE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BEFORE: i32 = 305;
+pub const r#BEFORE: i32 = 305;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BEFORE (renamed: raw-illegal "BEFORE" -> "BEFORE_").
+#[allow(non_upper_case_globals)]
+pub const BEFORE_: i32 = 305;
 /// Token BEGIN_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BEGIN_P: i32 = 306;
+pub const r#BEGIN_P: i32 = 306;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BEGIN_P (renamed: raw-illegal "BEGIN_P" -> "BEGIN_P_").
+#[allow(non_upper_case_globals)]
+pub const BEGIN_P_: i32 = 306;
 /// Token BETWEEN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BETWEEN: i32 = 307;
+pub const r#BETWEEN: i32 = 307;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BETWEEN (renamed: raw-illegal "BETWEEN" -> "BETWEEN_").
+#[allow(non_upper_case_globals)]
+pub const BETWEEN_: i32 = 307;
 /// Token BIGINT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BIGINT: i32 = 308;
+pub const r#BIGINT: i32 = 308;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BIGINT (renamed: raw-illegal "BIGINT" -> "BIGINT_").
+#[allow(non_upper_case_globals)]
+pub const BIGINT_: i32 = 308;
 /// Token BINARY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BINARY: i32 = 309;
+pub const r#BINARY: i32 = 309;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BINARY (renamed: raw-illegal "BINARY" -> "BINARY_").
+#[allow(non_upper_case_globals)]
+pub const BINARY_: i32 = 309;
 /// Token BIT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BIT: i32 = 310;
+pub const r#BIT: i32 = 310;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BIT (renamed: raw-illegal "BIT" -> "BIT_").
+#[allow(non_upper_case_globals)]
+pub const BIT_: i32 = 310;
 /// Token BOOLEAN_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BOOLEAN_P: i32 = 311;
+pub const r#BOOLEAN_P: i32 = 311;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BOOLEAN_P (renamed: raw-illegal "BOOLEAN_P" -> "BOOLEAN_P_").
+#[allow(non_upper_case_globals)]
+pub const BOOLEAN_P_: i32 = 311;
 /// Token BOTH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BOTH: i32 = 312;
+pub const r#BOTH: i32 = 312;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BOTH (renamed: raw-illegal "BOTH" -> "BOTH_").
+#[allow(non_upper_case_globals)]
+pub const BOTH_: i32 = 312;
 /// Token BREADTH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BREADTH: i32 = 313;
+pub const r#BREADTH: i32 = 313;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BREADTH (renamed: raw-illegal "BREADTH" -> "BREADTH_").
+#[allow(non_upper_case_globals)]
+pub const BREADTH_: i32 = 313;
 /// Token BY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const BY: i32 = 314;
+pub const r#BY: i32 = 314;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token BY (renamed: raw-illegal "BY" -> "BY_").
+#[allow(non_upper_case_globals)]
+pub const BY_: i32 = 314;
 /// Token CACHE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CACHE: i32 = 315;
+pub const r#CACHE: i32 = 315;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CACHE (renamed: raw-illegal "CACHE" -> "CACHE_").
+#[allow(non_upper_case_globals)]
+pub const CACHE_: i32 = 315;
 /// Token CALL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CALL: i32 = 316;
+pub const r#CALL: i32 = 316;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CALL (renamed: raw-illegal "CALL" -> "CALL_").
+#[allow(non_upper_case_globals)]
+pub const CALL_: i32 = 316;
 /// Token CALLED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CALLED: i32 = 317;
+pub const r#CALLED: i32 = 317;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CALLED (renamed: raw-illegal "CALLED" -> "CALLED_").
+#[allow(non_upper_case_globals)]
+pub const CALLED_: i32 = 317;
 /// Token CASCADE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CASCADE: i32 = 318;
+pub const r#CASCADE: i32 = 318;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CASCADE (renamed: raw-illegal "CASCADE" -> "CASCADE_").
+#[allow(non_upper_case_globals)]
+pub const CASCADE_: i32 = 318;
 /// Token CASCADED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CASCADED: i32 = 319;
+pub const r#CASCADED: i32 = 319;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CASCADED (renamed: raw-illegal "CASCADED" -> "CASCADED_").
+#[allow(non_upper_case_globals)]
+pub const CASCADED_: i32 = 319;
 /// Token CASE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CASE: i32 = 320;
+pub const r#CASE: i32 = 320;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CASE (renamed: raw-illegal "CASE" -> "CASE_").
+#[allow(non_upper_case_globals)]
+pub const CASE_: i32 = 320;
 /// Token CAST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CAST: i32 = 321;
+pub const r#CAST: i32 = 321;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CAST (renamed: raw-illegal "CAST" -> "CAST_").
+#[allow(non_upper_case_globals)]
+pub const CAST_: i32 = 321;
 /// Token CATALOG_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CATALOG_P: i32 = 322;
+pub const r#CATALOG_P: i32 = 322;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CATALOG_P (renamed: raw-illegal "CATALOG_P" -> "CATALOG_P_").
+#[allow(non_upper_case_globals)]
+pub const CATALOG_P_: i32 = 322;
 /// Token CHAIN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CHAIN: i32 = 323;
+pub const r#CHAIN: i32 = 323;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CHAIN (renamed: raw-illegal "CHAIN" -> "CHAIN_").
+#[allow(non_upper_case_globals)]
+pub const CHAIN_: i32 = 323;
 /// Token CHAR_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CHAR_P: i32 = 324;
+pub const r#CHAR_P: i32 = 324;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CHAR_P (renamed: raw-illegal "CHAR_P" -> "CHAR_P_").
+#[allow(non_upper_case_globals)]
+pub const CHAR_P_: i32 = 324;
 /// Token CHARACTER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CHARACTER: i32 = 325;
+pub const r#CHARACTER: i32 = 325;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CHARACTER (renamed: raw-illegal "CHARACTER" -> "CHARACTER_").
+#[allow(non_upper_case_globals)]
+pub const CHARACTER_: i32 = 325;
 /// Token CHARACTERISTICS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CHARACTERISTICS: i32 = 326;
+pub const r#CHARACTERISTICS: i32 = 326;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CHARACTERISTICS (renamed: raw-illegal "CHARACTERISTICS" -> "CHARACTERISTICS_").
+#[allow(non_upper_case_globals)]
+pub const CHARACTERISTICS_: i32 = 326;
 /// Token CHECK, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CHECK: i32 = 327;
+pub const r#CHECK: i32 = 327;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CHECK (renamed: raw-illegal "CHECK" -> "CHECK_").
+#[allow(non_upper_case_globals)]
+pub const CHECK_: i32 = 327;
 /// Token CHECKPOINT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CHECKPOINT: i32 = 328;
+pub const r#CHECKPOINT: i32 = 328;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CHECKPOINT (renamed: raw-illegal "CHECKPOINT" -> "CHECKPOINT_").
+#[allow(non_upper_case_globals)]
+pub const CHECKPOINT_: i32 = 328;
 /// Token CLASS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CLASS: i32 = 329;
+pub const r#CLASS: i32 = 329;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CLASS (renamed: raw-illegal "CLASS" -> "CLASS_").
+#[allow(non_upper_case_globals)]
+pub const CLASS_: i32 = 329;
 /// Token CLOSE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CLOSE: i32 = 330;
+pub const r#CLOSE: i32 = 330;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CLOSE (renamed: raw-illegal "CLOSE" -> "CLOSE_").
+#[allow(non_upper_case_globals)]
+pub const CLOSE_: i32 = 330;
 /// Token CLUSTER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CLUSTER: i32 = 331;
+pub const r#CLUSTER: i32 = 331;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CLUSTER (renamed: raw-illegal "CLUSTER" -> "CLUSTER_").
+#[allow(non_upper_case_globals)]
+pub const CLUSTER_: i32 = 331;
 /// Token COALESCE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COALESCE: i32 = 332;
+pub const r#COALESCE: i32 = 332;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COALESCE (renamed: raw-illegal "COALESCE" -> "COALESCE_").
+#[allow(non_upper_case_globals)]
+pub const COALESCE_: i32 = 332;
 /// Token COLLATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COLLATE: i32 = 333;
+pub const r#COLLATE: i32 = 333;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COLLATE (renamed: raw-illegal "COLLATE" -> "COLLATE_").
+#[allow(non_upper_case_globals)]
+pub const COLLATE_: i32 = 333;
 /// Token COLLATION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COLLATION: i32 = 334;
+pub const r#COLLATION: i32 = 334;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COLLATION (renamed: raw-illegal "COLLATION" -> "COLLATION_").
+#[allow(non_upper_case_globals)]
+pub const COLLATION_: i32 = 334;
 /// Token COLUMN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COLUMN: i32 = 335;
+pub const r#COLUMN: i32 = 335;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COLUMN (renamed: raw-illegal "COLUMN" -> "COLUMN_").
+#[allow(non_upper_case_globals)]
+pub const COLUMN_: i32 = 335;
 /// Token COLUMNS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COLUMNS: i32 = 336;
+pub const r#COLUMNS: i32 = 336;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COLUMNS (renamed: raw-illegal "COLUMNS" -> "COLUMNS_").
+#[allow(non_upper_case_globals)]
+pub const COLUMNS_: i32 = 336;
 /// Token COMMENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COMMENT: i32 = 337;
+pub const r#COMMENT: i32 = 337;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COMMENT (renamed: raw-illegal "COMMENT" -> "COMMENT_").
+#[allow(non_upper_case_globals)]
+pub const COMMENT_: i32 = 337;
 /// Token COMMENTS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COMMENTS: i32 = 338;
+pub const r#COMMENTS: i32 = 338;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COMMENTS (renamed: raw-illegal "COMMENTS" -> "COMMENTS_").
+#[allow(non_upper_case_globals)]
+pub const COMMENTS_: i32 = 338;
 /// Token COMMIT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COMMIT: i32 = 339;
+pub const r#COMMIT: i32 = 339;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COMMIT (renamed: raw-illegal "COMMIT" -> "COMMIT_").
+#[allow(non_upper_case_globals)]
+pub const COMMIT_: i32 = 339;
 /// Token COMMITTED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COMMITTED: i32 = 340;
+pub const r#COMMITTED: i32 = 340;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COMMITTED (renamed: raw-illegal "COMMITTED" -> "COMMITTED_").
+#[allow(non_upper_case_globals)]
+pub const COMMITTED_: i32 = 340;
 /// Token COMPRESSION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COMPRESSION: i32 = 341;
+pub const r#COMPRESSION: i32 = 341;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COMPRESSION (renamed: raw-illegal "COMPRESSION" -> "COMPRESSION_").
+#[allow(non_upper_case_globals)]
+pub const COMPRESSION_: i32 = 341;
 /// Token CONCURRENTLY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONCURRENTLY: i32 = 342;
+pub const r#CONCURRENTLY: i32 = 342;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONCURRENTLY (renamed: raw-illegal "CONCURRENTLY" -> "CONCURRENTLY_").
+#[allow(non_upper_case_globals)]
+pub const CONCURRENTLY_: i32 = 342;
 /// Token CONFIGURATION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONFIGURATION: i32 = 343;
+pub const r#CONFIGURATION: i32 = 343;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONFIGURATION (renamed: raw-illegal "CONFIGURATION" -> "CONFIGURATION_").
+#[allow(non_upper_case_globals)]
+pub const CONFIGURATION_: i32 = 343;
 /// Token CONFLICT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONFLICT: i32 = 344;
+pub const r#CONFLICT: i32 = 344;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONFLICT (renamed: raw-illegal "CONFLICT" -> "CONFLICT_").
+#[allow(non_upper_case_globals)]
+pub const CONFLICT_: i32 = 344;
 /// Token CONNECTION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONNECTION: i32 = 345;
+pub const r#CONNECTION: i32 = 345;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONNECTION (renamed: raw-illegal "CONNECTION" -> "CONNECTION_").
+#[allow(non_upper_case_globals)]
+pub const CONNECTION_: i32 = 345;
 /// Token CONSTRAINT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONSTRAINT: i32 = 346;
+pub const r#CONSTRAINT: i32 = 346;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONSTRAINT (renamed: raw-illegal "CONSTRAINT" -> "CONSTRAINT_").
+#[allow(non_upper_case_globals)]
+pub const CONSTRAINT_: i32 = 346;
 /// Token CONSTRAINTS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONSTRAINTS: i32 = 347;
+pub const r#CONSTRAINTS: i32 = 347;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONSTRAINTS (renamed: raw-illegal "CONSTRAINTS" -> "CONSTRAINTS_").
+#[allow(non_upper_case_globals)]
+pub const CONSTRAINTS_: i32 = 347;
 /// Token CONTENT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONTENT_P: i32 = 348;
+pub const r#CONTENT_P: i32 = 348;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONTENT_P (renamed: raw-illegal "CONTENT_P" -> "CONTENT_P_").
+#[allow(non_upper_case_globals)]
+pub const CONTENT_P_: i32 = 348;
 /// Token CONTINUE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONTINUE_P: i32 = 349;
+pub const r#CONTINUE_P: i32 = 349;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONTINUE_P (renamed: raw-illegal "CONTINUE_P" -> "CONTINUE_P_").
+#[allow(non_upper_case_globals)]
+pub const CONTINUE_P_: i32 = 349;
 /// Token CONVERSION_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CONVERSION_P: i32 = 350;
+pub const r#CONVERSION_P: i32 = 350;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CONVERSION_P (renamed: raw-illegal "CONVERSION_P" -> "CONVERSION_P_").
+#[allow(non_upper_case_globals)]
+pub const CONVERSION_P_: i32 = 350;
 /// Token COPY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COPY: i32 = 351;
+pub const r#COPY: i32 = 351;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COPY (renamed: raw-illegal "COPY" -> "COPY_").
+#[allow(non_upper_case_globals)]
+pub const COPY_: i32 = 351;
 /// Token COST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const COST: i32 = 352;
+pub const r#COST: i32 = 352;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token COST (renamed: raw-illegal "COST" -> "COST_").
+#[allow(non_upper_case_globals)]
+pub const COST_: i32 = 352;
 /// Token CREATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CREATE: i32 = 353;
+pub const r#CREATE: i32 = 353;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CREATE (renamed: raw-illegal "CREATE" -> "CREATE_").
+#[allow(non_upper_case_globals)]
+pub const CREATE_: i32 = 353;
 /// Token CROSS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CROSS: i32 = 354;
+pub const r#CROSS: i32 = 354;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CROSS (renamed: raw-illegal "CROSS" -> "CROSS_").
+#[allow(non_upper_case_globals)]
+pub const CROSS_: i32 = 354;
 /// Token CSV, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CSV: i32 = 355;
+pub const r#CSV: i32 = 355;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CSV (renamed: raw-illegal "CSV" -> "CSV_").
+#[allow(non_upper_case_globals)]
+pub const CSV_: i32 = 355;
 /// Token CUBE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CUBE: i32 = 356;
+pub const r#CUBE: i32 = 356;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CUBE (renamed: raw-illegal "CUBE" -> "CUBE_").
+#[allow(non_upper_case_globals)]
+pub const CUBE_: i32 = 356;
 /// Token CURRENT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURRENT_P: i32 = 357;
+pub const r#CURRENT_P: i32 = 357;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURRENT_P (renamed: raw-illegal "CURRENT_P" -> "CURRENT_P_").
+#[allow(non_upper_case_globals)]
+pub const CURRENT_P_: i32 = 357;
 /// Token CURRENT_CATALOG, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURRENT_CATALOG: i32 = 358;
+pub const r#CURRENT_CATALOG: i32 = 358;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURRENT_CATALOG (renamed: raw-illegal "CURRENT_CATALOG" -> "CURRENT_CATALOG_").
+#[allow(non_upper_case_globals)]
+pub const CURRENT_CATALOG_: i32 = 358;
 /// Token CURRENT_DATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURRENT_DATE: i32 = 359;
+pub const r#CURRENT_DATE: i32 = 359;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURRENT_DATE (renamed: raw-illegal "CURRENT_DATE" -> "CURRENT_DATE_").
+#[allow(non_upper_case_globals)]
+pub const CURRENT_DATE_: i32 = 359;
 /// Token CURRENT_ROLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURRENT_ROLE: i32 = 360;
+pub const r#CURRENT_ROLE: i32 = 360;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURRENT_ROLE (renamed: raw-illegal "CURRENT_ROLE" -> "CURRENT_ROLE_").
+#[allow(non_upper_case_globals)]
+pub const CURRENT_ROLE_: i32 = 360;
 /// Token CURRENT_SCHEMA, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURRENT_SCHEMA: i32 = 361;
+pub const r#CURRENT_SCHEMA: i32 = 361;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURRENT_SCHEMA (renamed: raw-illegal "CURRENT_SCHEMA" -> "CURRENT_SCHEMA_").
+#[allow(non_upper_case_globals)]
+pub const CURRENT_SCHEMA_: i32 = 361;
 /// Token CURRENT_TIME, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURRENT_TIME: i32 = 362;
+pub const r#CURRENT_TIME: i32 = 362;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURRENT_TIME (renamed: raw-illegal "CURRENT_TIME" -> "CURRENT_TIME_").
+#[allow(non_upper_case_globals)]
+pub const CURRENT_TIME_: i32 = 362;
 /// Token CURRENT_TIMESTAMP, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURRENT_TIMESTAMP: i32 = 363;
+pub const r#CURRENT_TIMESTAMP: i32 = 363;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURRENT_TIMESTAMP (renamed: raw-illegal "CURRENT_TIMESTAMP" -> "CURRENT_TIMESTAMP_").
+#[allow(non_upper_case_globals)]
+pub const CURRENT_TIMESTAMP_: i32 = 363;
 /// Token CURRENT_USER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURRENT_USER: i32 = 364;
+pub const r#CURRENT_USER: i32 = 364;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURRENT_USER (renamed: raw-illegal "CURRENT_USER" -> "CURRENT_USER_").
+#[allow(non_upper_case_globals)]
+pub const CURRENT_USER_: i32 = 364;
 /// Token CURSOR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CURSOR: i32 = 365;
+pub const r#CURSOR: i32 = 365;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CURSOR (renamed: raw-illegal "CURSOR" -> "CURSOR_").
+#[allow(non_upper_case_globals)]
+pub const CURSOR_: i32 = 365;
 /// Token CYCLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const CYCLE: i32 = 366;
+pub const r#CYCLE: i32 = 366;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token CYCLE (renamed: raw-illegal "CYCLE" -> "CYCLE_").
+#[allow(non_upper_case_globals)]
+pub const CYCLE_: i32 = 366;
 /// Token DATA_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DATA_P: i32 = 367;
+pub const r#DATA_P: i32 = 367;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DATA_P (renamed: raw-illegal "DATA_P" -> "DATA_P_").
+#[allow(non_upper_case_globals)]
+pub const DATA_P_: i32 = 367;
 /// Token DATABASE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DATABASE: i32 = 368;
+pub const r#DATABASE: i32 = 368;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DATABASE (renamed: raw-illegal "DATABASE" -> "DATABASE_").
+#[allow(non_upper_case_globals)]
+pub const DATABASE_: i32 = 368;
 /// Token DAY_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DAY_P: i32 = 369;
+pub const r#DAY_P: i32 = 369;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DAY_P (renamed: raw-illegal "DAY_P" -> "DAY_P_").
+#[allow(non_upper_case_globals)]
+pub const DAY_P_: i32 = 369;
 /// Token DEALLOCATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEALLOCATE: i32 = 370;
+pub const r#DEALLOCATE: i32 = 370;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEALLOCATE (renamed: raw-illegal "DEALLOCATE" -> "DEALLOCATE_").
+#[allow(non_upper_case_globals)]
+pub const DEALLOCATE_: i32 = 370;
 /// Token DEC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEC: i32 = 371;
+pub const r#DEC: i32 = 371;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEC (renamed: raw-illegal "DEC" -> "DEC_").
+#[allow(non_upper_case_globals)]
+pub const DEC_: i32 = 371;
 /// Token DECIMAL_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DECIMAL_P: i32 = 372;
+pub const r#DECIMAL_P: i32 = 372;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DECIMAL_P (renamed: raw-illegal "DECIMAL_P" -> "DECIMAL_P_").
+#[allow(non_upper_case_globals)]
+pub const DECIMAL_P_: i32 = 372;
 /// Token DECLARE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DECLARE: i32 = 373;
+pub const r#DECLARE: i32 = 373;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DECLARE (renamed: raw-illegal "DECLARE" -> "DECLARE_").
+#[allow(non_upper_case_globals)]
+pub const DECLARE_: i32 = 373;
 /// Token DEFAULT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEFAULT: i32 = 374;
+pub const r#DEFAULT: i32 = 374;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEFAULT (renamed: raw-illegal "DEFAULT" -> "DEFAULT_").
+#[allow(non_upper_case_globals)]
+pub const DEFAULT_: i32 = 374;
 /// Token DEFAULTS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEFAULTS: i32 = 375;
+pub const r#DEFAULTS: i32 = 375;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEFAULTS (renamed: raw-illegal "DEFAULTS" -> "DEFAULTS_").
+#[allow(non_upper_case_globals)]
+pub const DEFAULTS_: i32 = 375;
 /// Token DEFERRABLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEFERRABLE: i32 = 376;
+pub const r#DEFERRABLE: i32 = 376;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEFERRABLE (renamed: raw-illegal "DEFERRABLE" -> "DEFERRABLE_").
+#[allow(non_upper_case_globals)]
+pub const DEFERRABLE_: i32 = 376;
 /// Token DEFERRED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEFERRED: i32 = 377;
+pub const r#DEFERRED: i32 = 377;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEFERRED (renamed: raw-illegal "DEFERRED" -> "DEFERRED_").
+#[allow(non_upper_case_globals)]
+pub const DEFERRED_: i32 = 377;
 /// Token DEFINER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEFINER: i32 = 378;
+pub const r#DEFINER: i32 = 378;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEFINER (renamed: raw-illegal "DEFINER" -> "DEFINER_").
+#[allow(non_upper_case_globals)]
+pub const DEFINER_: i32 = 378;
 /// Token DELETE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DELETE_P: i32 = 379;
+pub const r#DELETE_P: i32 = 379;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DELETE_P (renamed: raw-illegal "DELETE_P" -> "DELETE_P_").
+#[allow(non_upper_case_globals)]
+pub const DELETE_P_: i32 = 379;
 /// Token DELIMITER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DELIMITER: i32 = 380;
+pub const r#DELIMITER: i32 = 380;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DELIMITER (renamed: raw-illegal "DELIMITER" -> "DELIMITER_").
+#[allow(non_upper_case_globals)]
+pub const DELIMITER_: i32 = 380;
 /// Token DELIMITERS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DELIMITERS: i32 = 381;
+pub const r#DELIMITERS: i32 = 381;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DELIMITERS (renamed: raw-illegal "DELIMITERS" -> "DELIMITERS_").
+#[allow(non_upper_case_globals)]
+pub const DELIMITERS_: i32 = 381;
 /// Token DEPENDS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEPENDS: i32 = 382;
+pub const r#DEPENDS: i32 = 382;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEPENDS (renamed: raw-illegal "DEPENDS" -> "DEPENDS_").
+#[allow(non_upper_case_globals)]
+pub const DEPENDS_: i32 = 382;
 /// Token DEPTH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DEPTH: i32 = 383;
+pub const r#DEPTH: i32 = 383;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DEPTH (renamed: raw-illegal "DEPTH" -> "DEPTH_").
+#[allow(non_upper_case_globals)]
+pub const DEPTH_: i32 = 383;
 /// Token DESC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DESC: i32 = 384;
+pub const r#DESC: i32 = 384;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DESC (renamed: raw-illegal "DESC" -> "DESC_").
+#[allow(non_upper_case_globals)]
+pub const DESC_: i32 = 384;
 /// Token DETACH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DETACH: i32 = 385;
+pub const r#DETACH: i32 = 385;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DETACH (renamed: raw-illegal "DETACH" -> "DETACH_").
+#[allow(non_upper_case_globals)]
+pub const DETACH_: i32 = 385;
 /// Token DICTIONARY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DICTIONARY: i32 = 386;
+pub const r#DICTIONARY: i32 = 386;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DICTIONARY (renamed: raw-illegal "DICTIONARY" -> "DICTIONARY_").
+#[allow(non_upper_case_globals)]
+pub const DICTIONARY_: i32 = 386;
 /// Token DISABLE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DISABLE_P: i32 = 387;
+pub const r#DISABLE_P: i32 = 387;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DISABLE_P (renamed: raw-illegal "DISABLE_P" -> "DISABLE_P_").
+#[allow(non_upper_case_globals)]
+pub const DISABLE_P_: i32 = 387;
 /// Token DISCARD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DISCARD: i32 = 388;
+pub const r#DISCARD: i32 = 388;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DISCARD (renamed: raw-illegal "DISCARD" -> "DISCARD_").
+#[allow(non_upper_case_globals)]
+pub const DISCARD_: i32 = 388;
 /// Token DISTINCT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DISTINCT: i32 = 389;
+pub const r#DISTINCT: i32 = 389;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DISTINCT (renamed: raw-illegal "DISTINCT" -> "DISTINCT_").
+#[allow(non_upper_case_globals)]
+pub const DISTINCT_: i32 = 389;
 /// Token DO, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DO: i32 = 390;
+pub const r#DO: i32 = 390;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DO (renamed: raw-illegal "DO" -> "DO_").
+#[allow(non_upper_case_globals)]
+pub const DO_: i32 = 390;
 /// Token DOCUMENT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DOCUMENT_P: i32 = 391;
+pub const r#DOCUMENT_P: i32 = 391;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DOCUMENT_P (renamed: raw-illegal "DOCUMENT_P" -> "DOCUMENT_P_").
+#[allow(non_upper_case_globals)]
+pub const DOCUMENT_P_: i32 = 391;
 /// Token DOMAIN_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DOMAIN_P: i32 = 392;
+pub const r#DOMAIN_P: i32 = 392;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DOMAIN_P (renamed: raw-illegal "DOMAIN_P" -> "DOMAIN_P_").
+#[allow(non_upper_case_globals)]
+pub const DOMAIN_P_: i32 = 392;
 /// Token DOUBLE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DOUBLE_P: i32 = 393;
+pub const r#DOUBLE_P: i32 = 393;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DOUBLE_P (renamed: raw-illegal "DOUBLE_P" -> "DOUBLE_P_").
+#[allow(non_upper_case_globals)]
+pub const DOUBLE_P_: i32 = 393;
 /// Token DROP, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const DROP: i32 = 394;
+pub const r#DROP: i32 = 394;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token DROP (renamed: raw-illegal "DROP" -> "DROP_").
+#[allow(non_upper_case_globals)]
+pub const DROP_: i32 = 394;
 /// Token EACH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EACH: i32 = 395;
+pub const r#EACH: i32 = 395;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EACH (renamed: raw-illegal "EACH" -> "EACH_").
+#[allow(non_upper_case_globals)]
+pub const EACH_: i32 = 395;
 /// Token ELSE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ELSE: i32 = 396;
+pub const r#ELSE: i32 = 396;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ELSE (renamed: raw-illegal "ELSE" -> "ELSE_").
+#[allow(non_upper_case_globals)]
+pub const ELSE_: i32 = 396;
 /// Token ENABLE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ENABLE_P: i32 = 397;
+pub const r#ENABLE_P: i32 = 397;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ENABLE_P (renamed: raw-illegal "ENABLE_P" -> "ENABLE_P_").
+#[allow(non_upper_case_globals)]
+pub const ENABLE_P_: i32 = 397;
 /// Token ENCODING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ENCODING: i32 = 398;
+pub const r#ENCODING: i32 = 398;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ENCODING (renamed: raw-illegal "ENCODING" -> "ENCODING_").
+#[allow(non_upper_case_globals)]
+pub const ENCODING_: i32 = 398;
 /// Token ENCRYPTED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ENCRYPTED: i32 = 399;
+pub const r#ENCRYPTED: i32 = 399;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ENCRYPTED (renamed: raw-illegal "ENCRYPTED" -> "ENCRYPTED_").
+#[allow(non_upper_case_globals)]
+pub const ENCRYPTED_: i32 = 399;
 /// Token END_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const END_P: i32 = 400;
+pub const r#END_P: i32 = 400;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token END_P (renamed: raw-illegal "END_P" -> "END_P_").
+#[allow(non_upper_case_globals)]
+pub const END_P_: i32 = 400;
 /// Token ENUM_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ENUM_P: i32 = 401;
+pub const r#ENUM_P: i32 = 401;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ENUM_P (renamed: raw-illegal "ENUM_P" -> "ENUM_P_").
+#[allow(non_upper_case_globals)]
+pub const ENUM_P_: i32 = 401;
 /// Token ESCAPE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ESCAPE: i32 = 402;
+pub const r#ESCAPE: i32 = 402;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ESCAPE (renamed: raw-illegal "ESCAPE" -> "ESCAPE_").
+#[allow(non_upper_case_globals)]
+pub const ESCAPE_: i32 = 402;
 /// Token EVENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EVENT: i32 = 403;
+pub const r#EVENT: i32 = 403;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EVENT (renamed: raw-illegal "EVENT" -> "EVENT_").
+#[allow(non_upper_case_globals)]
+pub const EVENT_: i32 = 403;
 /// Token EXCEPT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXCEPT: i32 = 404;
+pub const r#EXCEPT: i32 = 404;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXCEPT (renamed: raw-illegal "EXCEPT" -> "EXCEPT_").
+#[allow(non_upper_case_globals)]
+pub const EXCEPT_: i32 = 404;
 /// Token EXCLUDE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXCLUDE: i32 = 405;
+pub const r#EXCLUDE: i32 = 405;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXCLUDE (renamed: raw-illegal "EXCLUDE" -> "EXCLUDE_").
+#[allow(non_upper_case_globals)]
+pub const EXCLUDE_: i32 = 405;
 /// Token EXCLUDING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXCLUDING: i32 = 406;
+pub const r#EXCLUDING: i32 = 406;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXCLUDING (renamed: raw-illegal "EXCLUDING" -> "EXCLUDING_").
+#[allow(non_upper_case_globals)]
+pub const EXCLUDING_: i32 = 406;
 /// Token EXCLUSIVE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXCLUSIVE: i32 = 407;
+pub const r#EXCLUSIVE: i32 = 407;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXCLUSIVE (renamed: raw-illegal "EXCLUSIVE" -> "EXCLUSIVE_").
+#[allow(non_upper_case_globals)]
+pub const EXCLUSIVE_: i32 = 407;
 /// Token EXECUTE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXECUTE: i32 = 408;
+pub const r#EXECUTE: i32 = 408;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXECUTE (renamed: raw-illegal "EXECUTE" -> "EXECUTE_").
+#[allow(non_upper_case_globals)]
+pub const EXECUTE_: i32 = 408;
 /// Token EXISTS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXISTS: i32 = 409;
+pub const r#EXISTS: i32 = 409;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXISTS (renamed: raw-illegal "EXISTS" -> "EXISTS_").
+#[allow(non_upper_case_globals)]
+pub const EXISTS_: i32 = 409;
 /// Token EXPLAIN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXPLAIN: i32 = 410;
+pub const r#EXPLAIN: i32 = 410;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXPLAIN (renamed: raw-illegal "EXPLAIN" -> "EXPLAIN_").
+#[allow(non_upper_case_globals)]
+pub const EXPLAIN_: i32 = 410;
 /// Token EXPRESSION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXPRESSION: i32 = 411;
+pub const r#EXPRESSION: i32 = 411;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXPRESSION (renamed: raw-illegal "EXPRESSION" -> "EXPRESSION_").
+#[allow(non_upper_case_globals)]
+pub const EXPRESSION_: i32 = 411;
 /// Token EXTENSION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXTENSION: i32 = 412;
+pub const r#EXTENSION: i32 = 412;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXTENSION (renamed: raw-illegal "EXTENSION" -> "EXTENSION_").
+#[allow(non_upper_case_globals)]
+pub const EXTENSION_: i32 = 412;
 /// Token EXTERNAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXTERNAL: i32 = 413;
+pub const r#EXTERNAL: i32 = 413;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXTERNAL (renamed: raw-illegal "EXTERNAL" -> "EXTERNAL_").
+#[allow(non_upper_case_globals)]
+pub const EXTERNAL_: i32 = 413;
 /// Token EXTRACT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const EXTRACT: i32 = 414;
+pub const r#EXTRACT: i32 = 414;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token EXTRACT (renamed: raw-illegal "EXTRACT" -> "EXTRACT_").
+#[allow(non_upper_case_globals)]
+pub const EXTRACT_: i32 = 414;
 /// Token FALSE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FALSE_P: i32 = 415;
+pub const r#FALSE_P: i32 = 415;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FALSE_P (renamed: raw-illegal "FALSE_P" -> "FALSE_P_").
+#[allow(non_upper_case_globals)]
+pub const FALSE_P_: i32 = 415;
 /// Token FAMILY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FAMILY: i32 = 416;
+pub const r#FAMILY: i32 = 416;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FAMILY (renamed: raw-illegal "FAMILY" -> "FAMILY_").
+#[allow(non_upper_case_globals)]
+pub const FAMILY_: i32 = 416;
 /// Token FETCH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FETCH: i32 = 417;
+pub const r#FETCH: i32 = 417;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FETCH (renamed: raw-illegal "FETCH" -> "FETCH_").
+#[allow(non_upper_case_globals)]
+pub const FETCH_: i32 = 417;
 /// Token FILTER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FILTER: i32 = 418;
+pub const r#FILTER: i32 = 418;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FILTER (renamed: raw-illegal "FILTER" -> "FILTER_").
+#[allow(non_upper_case_globals)]
+pub const FILTER_: i32 = 418;
 /// Token FINALIZE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FINALIZE: i32 = 419;
+pub const r#FINALIZE: i32 = 419;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FINALIZE (renamed: raw-illegal "FINALIZE" -> "FINALIZE_").
+#[allow(non_upper_case_globals)]
+pub const FINALIZE_: i32 = 419;
 /// Token FIRST_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FIRST_P: i32 = 420;
+pub const r#FIRST_P: i32 = 420;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FIRST_P (renamed: raw-illegal "FIRST_P" -> "FIRST_P_").
+#[allow(non_upper_case_globals)]
+pub const FIRST_P_: i32 = 420;
 /// Token FLOAT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FLOAT_P: i32 = 421;
+pub const r#FLOAT_P: i32 = 421;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FLOAT_P (renamed: raw-illegal "FLOAT_P" -> "FLOAT_P_").
+#[allow(non_upper_case_globals)]
+pub const FLOAT_P_: i32 = 421;
 /// Token FOLLOWING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FOLLOWING: i32 = 422;
+pub const r#FOLLOWING: i32 = 422;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FOLLOWING (renamed: raw-illegal "FOLLOWING" -> "FOLLOWING_").
+#[allow(non_upper_case_globals)]
+pub const FOLLOWING_: i32 = 422;
 /// Token FOR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FOR: i32 = 423;
+pub const r#FOR: i32 = 423;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FOR (renamed: raw-illegal "FOR" -> "FOR_").
+#[allow(non_upper_case_globals)]
+pub const FOR_: i32 = 423;
 /// Token FORCE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FORCE: i32 = 424;
+pub const r#FORCE: i32 = 424;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FORCE (renamed: raw-illegal "FORCE" -> "FORCE_").
+#[allow(non_upper_case_globals)]
+pub const FORCE_: i32 = 424;
 /// Token FOREIGN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FOREIGN: i32 = 425;
+pub const r#FOREIGN: i32 = 425;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FOREIGN (renamed: raw-illegal "FOREIGN" -> "FOREIGN_").
+#[allow(non_upper_case_globals)]
+pub const FOREIGN_: i32 = 425;
 /// Token FORMAT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FORMAT: i32 = 426;
+pub const r#FORMAT: i32 = 426;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FORMAT (renamed: raw-illegal "FORMAT" -> "FORMAT_").
+#[allow(non_upper_case_globals)]
+pub const FORMAT_: i32 = 426;
 /// Token FORWARD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FORWARD: i32 = 427;
+pub const r#FORWARD: i32 = 427;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FORWARD (renamed: raw-illegal "FORWARD" -> "FORWARD_").
+#[allow(non_upper_case_globals)]
+pub const FORWARD_: i32 = 427;
 /// Token FREEZE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FREEZE: i32 = 428;
+pub const r#FREEZE: i32 = 428;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FREEZE (renamed: raw-illegal "FREEZE" -> "FREEZE_").
+#[allow(non_upper_case_globals)]
+pub const FREEZE_: i32 = 428;
 /// Token FROM, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FROM: i32 = 429;
+pub const r#FROM: i32 = 429;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FROM (renamed: raw-illegal "FROM" -> "FROM_").
+#[allow(non_upper_case_globals)]
+pub const FROM_: i32 = 429;
 /// Token FULL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FULL: i32 = 430;
+pub const r#FULL: i32 = 430;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FULL (renamed: raw-illegal "FULL" -> "FULL_").
+#[allow(non_upper_case_globals)]
+pub const FULL_: i32 = 430;
 /// Token FUNCTION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FUNCTION: i32 = 431;
+pub const r#FUNCTION: i32 = 431;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FUNCTION (renamed: raw-illegal "FUNCTION" -> "FUNCTION_").
+#[allow(non_upper_case_globals)]
+pub const FUNCTION_: i32 = 431;
 /// Token FUNCTIONS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FUNCTIONS: i32 = 432;
+pub const r#FUNCTIONS: i32 = 432;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FUNCTIONS (renamed: raw-illegal "FUNCTIONS" -> "FUNCTIONS_").
+#[allow(non_upper_case_globals)]
+pub const FUNCTIONS_: i32 = 432;
 /// Token GENERATED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GENERATED: i32 = 433;
+pub const r#GENERATED: i32 = 433;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GENERATED (renamed: raw-illegal "GENERATED" -> "GENERATED_").
+#[allow(non_upper_case_globals)]
+pub const GENERATED_: i32 = 433;
 /// Token GLOBAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GLOBAL: i32 = 434;
+pub const r#GLOBAL: i32 = 434;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GLOBAL (renamed: raw-illegal "GLOBAL" -> "GLOBAL_").
+#[allow(non_upper_case_globals)]
+pub const GLOBAL_: i32 = 434;
 /// Token GRANT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GRANT: i32 = 435;
+pub const r#GRANT: i32 = 435;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GRANT (renamed: raw-illegal "GRANT" -> "GRANT_").
+#[allow(non_upper_case_globals)]
+pub const GRANT_: i32 = 435;
 /// Token GRANTED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GRANTED: i32 = 436;
+pub const r#GRANTED: i32 = 436;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GRANTED (renamed: raw-illegal "GRANTED" -> "GRANTED_").
+#[allow(non_upper_case_globals)]
+pub const GRANTED_: i32 = 436;
 /// Token GREATEST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GREATEST: i32 = 437;
+pub const r#GREATEST: i32 = 437;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GREATEST (renamed: raw-illegal "GREATEST" -> "GREATEST_").
+#[allow(non_upper_case_globals)]
+pub const GREATEST_: i32 = 437;
 /// Token GROUP_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GROUP_P: i32 = 438;
+pub const r#GROUP_P: i32 = 438;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GROUP_P (renamed: raw-illegal "GROUP_P" -> "GROUP_P_").
+#[allow(non_upper_case_globals)]
+pub const GROUP_P_: i32 = 438;
 /// Token GROUPING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GROUPING: i32 = 439;
+pub const r#GROUPING: i32 = 439;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GROUPING (renamed: raw-illegal "GROUPING" -> "GROUPING_").
+#[allow(non_upper_case_globals)]
+pub const GROUPING_: i32 = 439;
 /// Token GROUPS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const GROUPS: i32 = 440;
+pub const r#GROUPS: i32 = 440;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token GROUPS (renamed: raw-illegal "GROUPS" -> "GROUPS_").
+#[allow(non_upper_case_globals)]
+pub const GROUPS_: i32 = 440;
 /// Token HANDLER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const HANDLER: i32 = 441;
+pub const r#HANDLER: i32 = 441;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token HANDLER (renamed: raw-illegal "HANDLER" -> "HANDLER_").
+#[allow(non_upper_case_globals)]
+pub const HANDLER_: i32 = 441;
 /// Token HAVING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const HAVING: i32 = 442;
+pub const r#HAVING: i32 = 442;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token HAVING (renamed: raw-illegal "HAVING" -> "HAVING_").
+#[allow(non_upper_case_globals)]
+pub const HAVING_: i32 = 442;
 /// Token HEADER_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const HEADER_P: i32 = 443;
+pub const r#HEADER_P: i32 = 443;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token HEADER_P (renamed: raw-illegal "HEADER_P" -> "HEADER_P_").
+#[allow(non_upper_case_globals)]
+pub const HEADER_P_: i32 = 443;
 /// Token HOLD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const HOLD: i32 = 444;
+pub const r#HOLD: i32 = 444;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token HOLD (renamed: raw-illegal "HOLD" -> "HOLD_").
+#[allow(non_upper_case_globals)]
+pub const HOLD_: i32 = 444;
 /// Token HOUR_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const HOUR_P: i32 = 445;
+pub const r#HOUR_P: i32 = 445;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token HOUR_P (renamed: raw-illegal "HOUR_P" -> "HOUR_P_").
+#[allow(non_upper_case_globals)]
+pub const HOUR_P_: i32 = 445;
 /// Token IDENTITY_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IDENTITY_P: i32 = 446;
+pub const r#IDENTITY_P: i32 = 446;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IDENTITY_P (renamed: raw-illegal "IDENTITY_P" -> "IDENTITY_P_").
+#[allow(non_upper_case_globals)]
+pub const IDENTITY_P_: i32 = 446;
 /// Token IF_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IF_P: i32 = 447;
+pub const r#IF_P: i32 = 447;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IF_P (renamed: raw-illegal "IF_P" -> "IF_P_").
+#[allow(non_upper_case_globals)]
+pub const IF_P_: i32 = 447;
 /// Token ILIKE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ILIKE: i32 = 448;
+pub const r#ILIKE: i32 = 448;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ILIKE (renamed: raw-illegal "ILIKE" -> "ILIKE_").
+#[allow(non_upper_case_globals)]
+pub const ILIKE_: i32 = 448;
 /// Token IMMEDIATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IMMEDIATE: i32 = 449;
+pub const r#IMMEDIATE: i32 = 449;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IMMEDIATE (renamed: raw-illegal "IMMEDIATE" -> "IMMEDIATE_").
+#[allow(non_upper_case_globals)]
+pub const IMMEDIATE_: i32 = 449;
 /// Token IMMUTABLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IMMUTABLE: i32 = 450;
+pub const r#IMMUTABLE: i32 = 450;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IMMUTABLE (renamed: raw-illegal "IMMUTABLE" -> "IMMUTABLE_").
+#[allow(non_upper_case_globals)]
+pub const IMMUTABLE_: i32 = 450;
 /// Token IMPLICIT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IMPLICIT_P: i32 = 451;
+pub const r#IMPLICIT_P: i32 = 451;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IMPLICIT_P (renamed: raw-illegal "IMPLICIT_P" -> "IMPLICIT_P_").
+#[allow(non_upper_case_globals)]
+pub const IMPLICIT_P_: i32 = 451;
 /// Token IMPORT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IMPORT_P: i32 = 452;
+pub const r#IMPORT_P: i32 = 452;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IMPORT_P (renamed: raw-illegal "IMPORT_P" -> "IMPORT_P_").
+#[allow(non_upper_case_globals)]
+pub const IMPORT_P_: i32 = 452;
 /// Token IN_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IN_P: i32 = 453;
+pub const r#IN_P: i32 = 453;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IN_P (renamed: raw-illegal "IN_P" -> "IN_P_").
+#[allow(non_upper_case_globals)]
+pub const IN_P_: i32 = 453;
 /// Token INCLUDE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INCLUDE: i32 = 454;
+pub const r#INCLUDE: i32 = 454;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INCLUDE (renamed: raw-illegal "INCLUDE" -> "INCLUDE_").
+#[allow(non_upper_case_globals)]
+pub const INCLUDE_: i32 = 454;
 /// Token INCLUDING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INCLUDING: i32 = 455;
+pub const r#INCLUDING: i32 = 455;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INCLUDING (renamed: raw-illegal "INCLUDING" -> "INCLUDING_").
+#[allow(non_upper_case_globals)]
+pub const INCLUDING_: i32 = 455;
 /// Token INCREMENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INCREMENT: i32 = 456;
+pub const r#INCREMENT: i32 = 456;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INCREMENT (renamed: raw-illegal "INCREMENT" -> "INCREMENT_").
+#[allow(non_upper_case_globals)]
+pub const INCREMENT_: i32 = 456;
 /// Token INDENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INDENT: i32 = 457;
+pub const r#INDENT: i32 = 457;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INDENT (renamed: raw-illegal "INDENT" -> "INDENT_").
+#[allow(non_upper_case_globals)]
+pub const INDENT_: i32 = 457;
 /// Token INDEX, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INDEX: i32 = 458;
+pub const r#INDEX: i32 = 458;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INDEX (renamed: raw-illegal "INDEX" -> "INDEX_").
+#[allow(non_upper_case_globals)]
+pub const INDEX_: i32 = 458;
 /// Token INDEXES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INDEXES: i32 = 459;
+pub const r#INDEXES: i32 = 459;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INDEXES (renamed: raw-illegal "INDEXES" -> "INDEXES_").
+#[allow(non_upper_case_globals)]
+pub const INDEXES_: i32 = 459;
 /// Token INHERIT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INHERIT: i32 = 460;
+pub const r#INHERIT: i32 = 460;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INHERIT (renamed: raw-illegal "INHERIT" -> "INHERIT_").
+#[allow(non_upper_case_globals)]
+pub const INHERIT_: i32 = 460;
 /// Token INHERITS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INHERITS: i32 = 461;
+pub const r#INHERITS: i32 = 461;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INHERITS (renamed: raw-illegal "INHERITS" -> "INHERITS_").
+#[allow(non_upper_case_globals)]
+pub const INHERITS_: i32 = 461;
 /// Token INITIALLY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INITIALLY: i32 = 462;
+pub const r#INITIALLY: i32 = 462;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INITIALLY (renamed: raw-illegal "INITIALLY" -> "INITIALLY_").
+#[allow(non_upper_case_globals)]
+pub const INITIALLY_: i32 = 462;
 /// Token INLINE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INLINE_P: i32 = 463;
+pub const r#INLINE_P: i32 = 463;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INLINE_P (renamed: raw-illegal "INLINE_P" -> "INLINE_P_").
+#[allow(non_upper_case_globals)]
+pub const INLINE_P_: i32 = 463;
 /// Token INNER_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INNER_P: i32 = 464;
+pub const r#INNER_P: i32 = 464;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INNER_P (renamed: raw-illegal "INNER_P" -> "INNER_P_").
+#[allow(non_upper_case_globals)]
+pub const INNER_P_: i32 = 464;
 /// Token INOUT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INOUT: i32 = 465;
+pub const r#INOUT: i32 = 465;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INOUT (renamed: raw-illegal "INOUT" -> "INOUT_").
+#[allow(non_upper_case_globals)]
+pub const INOUT_: i32 = 465;
 /// Token INPUT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INPUT_P: i32 = 466;
+pub const r#INPUT_P: i32 = 466;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INPUT_P (renamed: raw-illegal "INPUT_P" -> "INPUT_P_").
+#[allow(non_upper_case_globals)]
+pub const INPUT_P_: i32 = 466;
 /// Token INSENSITIVE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INSENSITIVE: i32 = 467;
+pub const r#INSENSITIVE: i32 = 467;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INSENSITIVE (renamed: raw-illegal "INSENSITIVE" -> "INSENSITIVE_").
+#[allow(non_upper_case_globals)]
+pub const INSENSITIVE_: i32 = 467;
 /// Token INSERT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INSERT: i32 = 468;
+pub const r#INSERT: i32 = 468;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INSERT (renamed: raw-illegal "INSERT" -> "INSERT_").
+#[allow(non_upper_case_globals)]
+pub const INSERT_: i32 = 468;
 /// Token INSTEAD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INSTEAD: i32 = 469;
+pub const r#INSTEAD: i32 = 469;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INSTEAD (renamed: raw-illegal "INSTEAD" -> "INSTEAD_").
+#[allow(non_upper_case_globals)]
+pub const INSTEAD_: i32 = 469;
 /// Token INT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INT_P: i32 = 470;
+pub const r#INT_P: i32 = 470;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INT_P (renamed: raw-illegal "INT_P" -> "INT_P_").
+#[allow(non_upper_case_globals)]
+pub const INT_P_: i32 = 470;
 /// Token INTEGER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INTEGER: i32 = 471;
+pub const r#INTEGER: i32 = 471;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INTEGER (renamed: raw-illegal "INTEGER" -> "INTEGER_").
+#[allow(non_upper_case_globals)]
+pub const INTEGER_: i32 = 471;
 /// Token INTERSECT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INTERSECT: i32 = 472;
+pub const r#INTERSECT: i32 = 472;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INTERSECT (renamed: raw-illegal "INTERSECT" -> "INTERSECT_").
+#[allow(non_upper_case_globals)]
+pub const INTERSECT_: i32 = 472;
 /// Token INTERVAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INTERVAL: i32 = 473;
+pub const r#INTERVAL: i32 = 473;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INTERVAL (renamed: raw-illegal "INTERVAL" -> "INTERVAL_").
+#[allow(non_upper_case_globals)]
+pub const INTERVAL_: i32 = 473;
 /// Token INTO, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INTO: i32 = 474;
+pub const r#INTO: i32 = 474;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INTO (renamed: raw-illegal "INTO" -> "INTO_").
+#[allow(non_upper_case_globals)]
+pub const INTO_: i32 = 474;
 /// Token INVOKER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const INVOKER: i32 = 475;
+pub const r#INVOKER: i32 = 475;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token INVOKER (renamed: raw-illegal "INVOKER" -> "INVOKER_").
+#[allow(non_upper_case_globals)]
+pub const INVOKER_: i32 = 475;
 /// Token IS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const IS: i32 = 476;
+pub const r#IS: i32 = 476;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token IS (renamed: raw-illegal "IS" -> "IS_").
+#[allow(non_upper_case_globals)]
+pub const IS_: i32 = 476;
 /// Token ISNULL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ISNULL: i32 = 477;
+pub const r#ISNULL: i32 = 477;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ISNULL (renamed: raw-illegal "ISNULL" -> "ISNULL_").
+#[allow(non_upper_case_globals)]
+pub const ISNULL_: i32 = 477;
 /// Token ISOLATION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ISOLATION: i32 = 478;
+pub const r#ISOLATION: i32 = 478;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ISOLATION (renamed: raw-illegal "ISOLATION" -> "ISOLATION_").
+#[allow(non_upper_case_globals)]
+pub const ISOLATION_: i32 = 478;
 /// Token JOIN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const JOIN: i32 = 479;
+pub const r#JOIN: i32 = 479;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token JOIN (renamed: raw-illegal "JOIN" -> "JOIN_").
+#[allow(non_upper_case_globals)]
+pub const JOIN_: i32 = 479;
 /// Token JSON, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const JSON: i32 = 480;
+pub const r#JSON: i32 = 480;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token JSON (renamed: raw-illegal "JSON" -> "JSON_").
+#[allow(non_upper_case_globals)]
+pub const JSON_: i32 = 480;
 /// Token JSON_ARRAY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const JSON_ARRAY: i32 = 481;
+pub const r#JSON_ARRAY: i32 = 481;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token JSON_ARRAY (renamed: raw-illegal "JSON_ARRAY" -> "JSON_ARRAY_").
+#[allow(non_upper_case_globals)]
+pub const JSON_ARRAY_: i32 = 481;
 /// Token JSON_ARRAYAGG, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const JSON_ARRAYAGG: i32 = 482;
+pub const r#JSON_ARRAYAGG: i32 = 482;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token JSON_ARRAYAGG (renamed: raw-illegal "JSON_ARRAYAGG" -> "JSON_ARRAYAGG_").
+#[allow(non_upper_case_globals)]
+pub const JSON_ARRAYAGG_: i32 = 482;
 /// Token JSON_OBJECT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const JSON_OBJECT: i32 = 483;
+pub const r#JSON_OBJECT: i32 = 483;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token JSON_OBJECT (renamed: raw-illegal "JSON_OBJECT" -> "JSON_OBJECT_").
+#[allow(non_upper_case_globals)]
+pub const JSON_OBJECT_: i32 = 483;
 /// Token JSON_OBJECTAGG, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const JSON_OBJECTAGG: i32 = 484;
+pub const r#JSON_OBJECTAGG: i32 = 484;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token JSON_OBJECTAGG (renamed: raw-illegal "JSON_OBJECTAGG" -> "JSON_OBJECTAGG_").
+#[allow(non_upper_case_globals)]
+pub const JSON_OBJECTAGG_: i32 = 484;
 /// Token KEY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const KEY: i32 = 485;
+pub const r#KEY: i32 = 485;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token KEY (renamed: raw-illegal "KEY" -> "KEY_").
+#[allow(non_upper_case_globals)]
+pub const KEY_: i32 = 485;
 /// Token KEYS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const KEYS: i32 = 486;
+pub const r#KEYS: i32 = 486;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token KEYS (renamed: raw-illegal "KEYS" -> "KEYS_").
+#[allow(non_upper_case_globals)]
+pub const KEYS_: i32 = 486;
 /// Token LABEL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LABEL: i32 = 487;
+pub const r#LABEL: i32 = 487;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LABEL (renamed: raw-illegal "LABEL" -> "LABEL_").
+#[allow(non_upper_case_globals)]
+pub const LABEL_: i32 = 487;
 /// Token LANGUAGE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LANGUAGE: i32 = 488;
+pub const r#LANGUAGE: i32 = 488;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LANGUAGE (renamed: raw-illegal "LANGUAGE" -> "LANGUAGE_").
+#[allow(non_upper_case_globals)]
+pub const LANGUAGE_: i32 = 488;
 /// Token LARGE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LARGE_P: i32 = 489;
+pub const r#LARGE_P: i32 = 489;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LARGE_P (renamed: raw-illegal "LARGE_P" -> "LARGE_P_").
+#[allow(non_upper_case_globals)]
+pub const LARGE_P_: i32 = 489;
 /// Token LAST_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LAST_P: i32 = 490;
+pub const r#LAST_P: i32 = 490;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LAST_P (renamed: raw-illegal "LAST_P" -> "LAST_P_").
+#[allow(non_upper_case_globals)]
+pub const LAST_P_: i32 = 490;
 /// Token LATERAL_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LATERAL_P: i32 = 491;
+pub const r#LATERAL_P: i32 = 491;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LATERAL_P (renamed: raw-illegal "LATERAL_P" -> "LATERAL_P_").
+#[allow(non_upper_case_globals)]
+pub const LATERAL_P_: i32 = 491;
 /// Token LEADING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LEADING: i32 = 492;
+pub const r#LEADING: i32 = 492;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LEADING (renamed: raw-illegal "LEADING" -> "LEADING_").
+#[allow(non_upper_case_globals)]
+pub const LEADING_: i32 = 492;
 /// Token LEAKPROOF, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LEAKPROOF: i32 = 493;
+pub const r#LEAKPROOF: i32 = 493;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LEAKPROOF (renamed: raw-illegal "LEAKPROOF" -> "LEAKPROOF_").
+#[allow(non_upper_case_globals)]
+pub const LEAKPROOF_: i32 = 493;
 /// Token LEAST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LEAST: i32 = 494;
+pub const r#LEAST: i32 = 494;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LEAST (renamed: raw-illegal "LEAST" -> "LEAST_").
+#[allow(non_upper_case_globals)]
+pub const LEAST_: i32 = 494;
 /// Token LEFT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LEFT: i32 = 495;
+pub const r#LEFT: i32 = 495;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LEFT (renamed: raw-illegal "LEFT" -> "LEFT_").
+#[allow(non_upper_case_globals)]
+pub const LEFT_: i32 = 495;
 /// Token LEVEL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LEVEL: i32 = 496;
+pub const r#LEVEL: i32 = 496;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LEVEL (renamed: raw-illegal "LEVEL" -> "LEVEL_").
+#[allow(non_upper_case_globals)]
+pub const LEVEL_: i32 = 496;
 /// Token LIKE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LIKE: i32 = 497;
+pub const r#LIKE: i32 = 497;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LIKE (renamed: raw-illegal "LIKE" -> "LIKE_").
+#[allow(non_upper_case_globals)]
+pub const LIKE_: i32 = 497;
 /// Token LIMIT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LIMIT: i32 = 498;
+pub const r#LIMIT: i32 = 498;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LIMIT (renamed: raw-illegal "LIMIT" -> "LIMIT_").
+#[allow(non_upper_case_globals)]
+pub const LIMIT_: i32 = 498;
 /// Token LISTEN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LISTEN: i32 = 499;
+pub const r#LISTEN: i32 = 499;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LISTEN (renamed: raw-illegal "LISTEN" -> "LISTEN_").
+#[allow(non_upper_case_globals)]
+pub const LISTEN_: i32 = 499;
 /// Token LOAD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LOAD: i32 = 500;
+pub const r#LOAD: i32 = 500;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LOAD (renamed: raw-illegal "LOAD" -> "LOAD_").
+#[allow(non_upper_case_globals)]
+pub const LOAD_: i32 = 500;
 /// Token LOCAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LOCAL: i32 = 501;
+pub const r#LOCAL: i32 = 501;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LOCAL (renamed: raw-illegal "LOCAL" -> "LOCAL_").
+#[allow(non_upper_case_globals)]
+pub const LOCAL_: i32 = 501;
 /// Token LOCALTIME, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LOCALTIME: i32 = 502;
+pub const r#LOCALTIME: i32 = 502;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LOCALTIME (renamed: raw-illegal "LOCALTIME" -> "LOCALTIME_").
+#[allow(non_upper_case_globals)]
+pub const LOCALTIME_: i32 = 502;
 /// Token LOCALTIMESTAMP, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LOCALTIMESTAMP: i32 = 503;
+pub const r#LOCALTIMESTAMP: i32 = 503;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LOCALTIMESTAMP (renamed: raw-illegal "LOCALTIMESTAMP" -> "LOCALTIMESTAMP_").
+#[allow(non_upper_case_globals)]
+pub const LOCALTIMESTAMP_: i32 = 503;
 /// Token LOCATION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LOCATION: i32 = 504;
+pub const r#LOCATION: i32 = 504;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LOCATION (renamed: raw-illegal "LOCATION" -> "LOCATION_").
+#[allow(non_upper_case_globals)]
+pub const LOCATION_: i32 = 504;
 /// Token LOCK_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LOCK_P: i32 = 505;
+pub const r#LOCK_P: i32 = 505;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LOCK_P (renamed: raw-illegal "LOCK_P" -> "LOCK_P_").
+#[allow(non_upper_case_globals)]
+pub const LOCK_P_: i32 = 505;
 /// Token LOCKED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LOCKED: i32 = 506;
+pub const r#LOCKED: i32 = 506;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LOCKED (renamed: raw-illegal "LOCKED" -> "LOCKED_").
+#[allow(non_upper_case_globals)]
+pub const LOCKED_: i32 = 506;
 /// Token LOGGED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const LOGGED: i32 = 507;
+pub const r#LOGGED: i32 = 507;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token LOGGED (renamed: raw-illegal "LOGGED" -> "LOGGED_").
+#[allow(non_upper_case_globals)]
+pub const LOGGED_: i32 = 507;
 /// Token MAPPING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MAPPING: i32 = 508;
+pub const r#MAPPING: i32 = 508;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MAPPING (renamed: raw-illegal "MAPPING" -> "MAPPING_").
+#[allow(non_upper_case_globals)]
+pub const MAPPING_: i32 = 508;
 /// Token MATCH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MATCH: i32 = 509;
+pub const r#MATCH: i32 = 509;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MATCH (renamed: raw-illegal "MATCH" -> "MATCH_").
+#[allow(non_upper_case_globals)]
+pub const MATCH_: i32 = 509;
 /// Token MATCHED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MATCHED: i32 = 510;
+pub const r#MATCHED: i32 = 510;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MATCHED (renamed: raw-illegal "MATCHED" -> "MATCHED_").
+#[allow(non_upper_case_globals)]
+pub const MATCHED_: i32 = 510;
 /// Token MATERIALIZED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MATERIALIZED: i32 = 511;
+pub const r#MATERIALIZED: i32 = 511;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MATERIALIZED (renamed: raw-illegal "MATERIALIZED" -> "MATERIALIZED_").
+#[allow(non_upper_case_globals)]
+pub const MATERIALIZED_: i32 = 511;
 /// Token MAXVALUE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MAXVALUE: i32 = 512;
+pub const r#MAXVALUE: i32 = 512;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MAXVALUE (renamed: raw-illegal "MAXVALUE" -> "MAXVALUE_").
+#[allow(non_upper_case_globals)]
+pub const MAXVALUE_: i32 = 512;
 /// Token MERGE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MERGE: i32 = 513;
+pub const r#MERGE: i32 = 513;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MERGE (renamed: raw-illegal "MERGE" -> "MERGE_").
+#[allow(non_upper_case_globals)]
+pub const MERGE_: i32 = 513;
 /// Token METHOD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const METHOD: i32 = 514;
+pub const r#METHOD: i32 = 514;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token METHOD (renamed: raw-illegal "METHOD" -> "METHOD_").
+#[allow(non_upper_case_globals)]
+pub const METHOD_: i32 = 514;
 /// Token MINUTE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MINUTE_P: i32 = 515;
+pub const r#MINUTE_P: i32 = 515;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MINUTE_P (renamed: raw-illegal "MINUTE_P" -> "MINUTE_P_").
+#[allow(non_upper_case_globals)]
+pub const MINUTE_P_: i32 = 515;
 /// Token MINVALUE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MINVALUE: i32 = 516;
+pub const r#MINVALUE: i32 = 516;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MINVALUE (renamed: raw-illegal "MINVALUE" -> "MINVALUE_").
+#[allow(non_upper_case_globals)]
+pub const MINVALUE_: i32 = 516;
 /// Token MODE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MODE: i32 = 517;
+pub const r#MODE: i32 = 517;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MODE (renamed: raw-illegal "MODE" -> "MODE_").
+#[allow(non_upper_case_globals)]
+pub const MODE_: i32 = 517;
 /// Token MONTH_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MONTH_P: i32 = 518;
+pub const r#MONTH_P: i32 = 518;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MONTH_P (renamed: raw-illegal "MONTH_P" -> "MONTH_P_").
+#[allow(non_upper_case_globals)]
+pub const MONTH_P_: i32 = 518;
 /// Token MOVE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MOVE: i32 = 519;
+pub const r#MOVE: i32 = 519;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MOVE (renamed: raw-illegal "MOVE" -> "MOVE_").
+#[allow(non_upper_case_globals)]
+pub const MOVE_: i32 = 519;
 /// Token NAME_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NAME_P: i32 = 520;
+pub const r#NAME_P: i32 = 520;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NAME_P (renamed: raw-illegal "NAME_P" -> "NAME_P_").
+#[allow(non_upper_case_globals)]
+pub const NAME_P_: i32 = 520;
 /// Token NAMES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NAMES: i32 = 521;
+pub const r#NAMES: i32 = 521;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NAMES (renamed: raw-illegal "NAMES" -> "NAMES_").
+#[allow(non_upper_case_globals)]
+pub const NAMES_: i32 = 521;
 /// Token NATIONAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NATIONAL: i32 = 522;
+pub const r#NATIONAL: i32 = 522;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NATIONAL (renamed: raw-illegal "NATIONAL" -> "NATIONAL_").
+#[allow(non_upper_case_globals)]
+pub const NATIONAL_: i32 = 522;
 /// Token NATURAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NATURAL: i32 = 523;
+pub const r#NATURAL: i32 = 523;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NATURAL (renamed: raw-illegal "NATURAL" -> "NATURAL_").
+#[allow(non_upper_case_globals)]
+pub const NATURAL_: i32 = 523;
 /// Token NCHAR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NCHAR: i32 = 524;
+pub const r#NCHAR: i32 = 524;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NCHAR (renamed: raw-illegal "NCHAR" -> "NCHAR_").
+#[allow(non_upper_case_globals)]
+pub const NCHAR_: i32 = 524;
 /// Token NEW, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NEW: i32 = 525;
+pub const r#NEW: i32 = 525;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NEW (renamed: raw-illegal "NEW" -> "NEW_").
+#[allow(non_upper_case_globals)]
+pub const NEW_: i32 = 525;
 /// Token NEXT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NEXT: i32 = 526;
+pub const r#NEXT: i32 = 526;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NEXT (renamed: raw-illegal "NEXT" -> "NEXT_").
+#[allow(non_upper_case_globals)]
+pub const NEXT_: i32 = 526;
 /// Token NFC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NFC: i32 = 527;
+pub const r#NFC: i32 = 527;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NFC (renamed: raw-illegal "NFC" -> "NFC_").
+#[allow(non_upper_case_globals)]
+pub const NFC_: i32 = 527;
 /// Token NFD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NFD: i32 = 528;
+pub const r#NFD: i32 = 528;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NFD (renamed: raw-illegal "NFD" -> "NFD_").
+#[allow(non_upper_case_globals)]
+pub const NFD_: i32 = 528;
 /// Token NFKC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NFKC: i32 = 529;
+pub const r#NFKC: i32 = 529;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NFKC (renamed: raw-illegal "NFKC" -> "NFKC_").
+#[allow(non_upper_case_globals)]
+pub const NFKC_: i32 = 529;
 /// Token NFKD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NFKD: i32 = 530;
+pub const r#NFKD: i32 = 530;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NFKD (renamed: raw-illegal "NFKD" -> "NFKD_").
+#[allow(non_upper_case_globals)]
+pub const NFKD_: i32 = 530;
 /// Token NO, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NO: i32 = 531;
+pub const r#NO: i32 = 531;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NO (renamed: raw-illegal "NO" -> "NO_").
+#[allow(non_upper_case_globals)]
+pub const NO_: i32 = 531;
 /// Token NONE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NONE: i32 = 532;
+pub const r#NONE: i32 = 532;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NONE (renamed: raw-illegal "NONE" -> "NONE_").
+#[allow(non_upper_case_globals)]
+pub const NONE_: i32 = 532;
 /// Token NORMALIZE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NORMALIZE: i32 = 533;
+pub const r#NORMALIZE: i32 = 533;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NORMALIZE (renamed: raw-illegal "NORMALIZE" -> "NORMALIZE_").
+#[allow(non_upper_case_globals)]
+pub const NORMALIZE_: i32 = 533;
 /// Token NORMALIZED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NORMALIZED: i32 = 534;
+pub const r#NORMALIZED: i32 = 534;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NORMALIZED (renamed: raw-illegal "NORMALIZED" -> "NORMALIZED_").
+#[allow(non_upper_case_globals)]
+pub const NORMALIZED_: i32 = 534;
 /// Token NOT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NOT: i32 = 535;
+pub const r#NOT: i32 = 535;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NOT (renamed: raw-illegal "NOT" -> "NOT_").
+#[allow(non_upper_case_globals)]
+pub const NOT_: i32 = 535;
 /// Token NOTHING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NOTHING: i32 = 536;
+pub const r#NOTHING: i32 = 536;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NOTHING (renamed: raw-illegal "NOTHING" -> "NOTHING_").
+#[allow(non_upper_case_globals)]
+pub const NOTHING_: i32 = 536;
 /// Token NOTIFY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NOTIFY: i32 = 537;
+pub const r#NOTIFY: i32 = 537;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NOTIFY (renamed: raw-illegal "NOTIFY" -> "NOTIFY_").
+#[allow(non_upper_case_globals)]
+pub const NOTIFY_: i32 = 537;
 /// Token NOTNULL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NOTNULL: i32 = 538;
+pub const r#NOTNULL: i32 = 538;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NOTNULL (renamed: raw-illegal "NOTNULL" -> "NOTNULL_").
+#[allow(non_upper_case_globals)]
+pub const NOTNULL_: i32 = 538;
 /// Token NOWAIT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NOWAIT: i32 = 539;
+pub const r#NOWAIT: i32 = 539;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NOWAIT (renamed: raw-illegal "NOWAIT" -> "NOWAIT_").
+#[allow(non_upper_case_globals)]
+pub const NOWAIT_: i32 = 539;
 /// Token NULL_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NULL_P: i32 = 540;
+pub const r#NULL_P: i32 = 540;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NULL_P (renamed: raw-illegal "NULL_P" -> "NULL_P_").
+#[allow(non_upper_case_globals)]
+pub const NULL_P_: i32 = 540;
 /// Token NULLIF, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NULLIF: i32 = 541;
+pub const r#NULLIF: i32 = 541;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NULLIF (renamed: raw-illegal "NULLIF" -> "NULLIF_").
+#[allow(non_upper_case_globals)]
+pub const NULLIF_: i32 = 541;
 /// Token NULLS_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NULLS_P: i32 = 542;
+pub const r#NULLS_P: i32 = 542;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NULLS_P (renamed: raw-illegal "NULLS_P" -> "NULLS_P_").
+#[allow(non_upper_case_globals)]
+pub const NULLS_P_: i32 = 542;
 /// Token NUMERIC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NUMERIC: i32 = 543;
+pub const r#NUMERIC: i32 = 543;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NUMERIC (renamed: raw-illegal "NUMERIC" -> "NUMERIC_").
+#[allow(non_upper_case_globals)]
+pub const NUMERIC_: i32 = 543;
 /// Token OBJECT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OBJECT_P: i32 = 544;
+pub const r#OBJECT_P: i32 = 544;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OBJECT_P (renamed: raw-illegal "OBJECT_P" -> "OBJECT_P_").
+#[allow(non_upper_case_globals)]
+pub const OBJECT_P_: i32 = 544;
 /// Token OF, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OF: i32 = 545;
+pub const r#OF: i32 = 545;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OF (renamed: raw-illegal "OF" -> "OF_").
+#[allow(non_upper_case_globals)]
+pub const OF_: i32 = 545;
 /// Token OFF, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OFF: i32 = 546;
+pub const r#OFF: i32 = 546;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OFF (renamed: raw-illegal "OFF" -> "OFF_").
+#[allow(non_upper_case_globals)]
+pub const OFF_: i32 = 546;
 /// Token OFFSET, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OFFSET: i32 = 547;
+pub const r#OFFSET: i32 = 547;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OFFSET (renamed: raw-illegal "OFFSET" -> "OFFSET_").
+#[allow(non_upper_case_globals)]
+pub const OFFSET_: i32 = 547;
 /// Token OIDS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OIDS: i32 = 548;
+pub const r#OIDS: i32 = 548;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OIDS (renamed: raw-illegal "OIDS" -> "OIDS_").
+#[allow(non_upper_case_globals)]
+pub const OIDS_: i32 = 548;
 /// Token OLD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OLD: i32 = 549;
+pub const r#OLD: i32 = 549;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OLD (renamed: raw-illegal "OLD" -> "OLD_").
+#[allow(non_upper_case_globals)]
+pub const OLD_: i32 = 549;
 /// Token ON, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ON: i32 = 550;
+pub const r#ON: i32 = 550;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ON (renamed: raw-illegal "ON" -> "ON_").
+#[allow(non_upper_case_globals)]
+pub const ON_: i32 = 550;
 /// Token ONLY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ONLY: i32 = 551;
+pub const r#ONLY: i32 = 551;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ONLY (renamed: raw-illegal "ONLY" -> "ONLY_").
+#[allow(non_upper_case_globals)]
+pub const ONLY_: i32 = 551;
 /// Token OPERATOR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OPERATOR: i32 = 552;
+pub const r#OPERATOR: i32 = 552;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OPERATOR (renamed: raw-illegal "OPERATOR" -> "OPERATOR_").
+#[allow(non_upper_case_globals)]
+pub const OPERATOR_: i32 = 552;
 /// Token OPTION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OPTION: i32 = 553;
+pub const r#OPTION: i32 = 553;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OPTION (renamed: raw-illegal "OPTION" -> "OPTION_").
+#[allow(non_upper_case_globals)]
+pub const OPTION_: i32 = 553;
 /// Token OPTIONS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OPTIONS: i32 = 554;
+pub const r#OPTIONS: i32 = 554;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OPTIONS (renamed: raw-illegal "OPTIONS" -> "OPTIONS_").
+#[allow(non_upper_case_globals)]
+pub const OPTIONS_: i32 = 554;
 /// Token OR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OR: i32 = 555;
+pub const r#OR: i32 = 555;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OR (renamed: raw-illegal "OR" -> "OR_").
+#[allow(non_upper_case_globals)]
+pub const OR_: i32 = 555;
 /// Token ORDER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ORDER: i32 = 556;
+pub const r#ORDER: i32 = 556;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ORDER (renamed: raw-illegal "ORDER" -> "ORDER_").
+#[allow(non_upper_case_globals)]
+pub const ORDER_: i32 = 556;
 /// Token ORDINALITY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ORDINALITY: i32 = 557;
+pub const r#ORDINALITY: i32 = 557;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ORDINALITY (renamed: raw-illegal "ORDINALITY" -> "ORDINALITY_").
+#[allow(non_upper_case_globals)]
+pub const ORDINALITY_: i32 = 557;
 /// Token OTHERS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OTHERS: i32 = 558;
+pub const r#OTHERS: i32 = 558;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OTHERS (renamed: raw-illegal "OTHERS" -> "OTHERS_").
+#[allow(non_upper_case_globals)]
+pub const OTHERS_: i32 = 558;
 /// Token OUT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OUT_P: i32 = 559;
+pub const r#OUT_P: i32 = 559;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OUT_P (renamed: raw-illegal "OUT_P" -> "OUT_P_").
+#[allow(non_upper_case_globals)]
+pub const OUT_P_: i32 = 559;
 /// Token OUTER_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OUTER_P: i32 = 560;
+pub const r#OUTER_P: i32 = 560;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OUTER_P (renamed: raw-illegal "OUTER_P" -> "OUTER_P_").
+#[allow(non_upper_case_globals)]
+pub const OUTER_P_: i32 = 560;
 /// Token OVER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OVER: i32 = 561;
+pub const r#OVER: i32 = 561;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OVER (renamed: raw-illegal "OVER" -> "OVER_").
+#[allow(non_upper_case_globals)]
+pub const OVER_: i32 = 561;
 /// Token OVERLAPS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OVERLAPS: i32 = 562;
+pub const r#OVERLAPS: i32 = 562;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OVERLAPS (renamed: raw-illegal "OVERLAPS" -> "OVERLAPS_").
+#[allow(non_upper_case_globals)]
+pub const OVERLAPS_: i32 = 562;
 /// Token OVERLAY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OVERLAY: i32 = 563;
+pub const r#OVERLAY: i32 = 563;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OVERLAY (renamed: raw-illegal "OVERLAY" -> "OVERLAY_").
+#[allow(non_upper_case_globals)]
+pub const OVERLAY_: i32 = 563;
 /// Token OVERRIDING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OVERRIDING: i32 = 564;
+pub const r#OVERRIDING: i32 = 564;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OVERRIDING (renamed: raw-illegal "OVERRIDING" -> "OVERRIDING_").
+#[allow(non_upper_case_globals)]
+pub const OVERRIDING_: i32 = 564;
 /// Token OWNED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OWNED: i32 = 565;
+pub const r#OWNED: i32 = 565;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OWNED (renamed: raw-illegal "OWNED" -> "OWNED_").
+#[allow(non_upper_case_globals)]
+pub const OWNED_: i32 = 565;
 /// Token OWNER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const OWNER: i32 = 566;
+pub const r#OWNER: i32 = 566;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token OWNER (renamed: raw-illegal "OWNER" -> "OWNER_").
+#[allow(non_upper_case_globals)]
+pub const OWNER_: i32 = 566;
 /// Token PARALLEL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PARALLEL: i32 = 567;
+pub const r#PARALLEL: i32 = 567;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PARALLEL (renamed: raw-illegal "PARALLEL" -> "PARALLEL_").
+#[allow(non_upper_case_globals)]
+pub const PARALLEL_: i32 = 567;
 /// Token PARAMETER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PARAMETER: i32 = 568;
+pub const r#PARAMETER: i32 = 568;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PARAMETER (renamed: raw-illegal "PARAMETER" -> "PARAMETER_").
+#[allow(non_upper_case_globals)]
+pub const PARAMETER_: i32 = 568;
 /// Token PARSER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PARSER: i32 = 569;
+pub const r#PARSER: i32 = 569;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PARSER (renamed: raw-illegal "PARSER" -> "PARSER_").
+#[allow(non_upper_case_globals)]
+pub const PARSER_: i32 = 569;
 /// Token PARTIAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PARTIAL: i32 = 570;
+pub const r#PARTIAL: i32 = 570;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PARTIAL (renamed: raw-illegal "PARTIAL" -> "PARTIAL_").
+#[allow(non_upper_case_globals)]
+pub const PARTIAL_: i32 = 570;
 /// Token PARTITION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PARTITION: i32 = 571;
+pub const r#PARTITION: i32 = 571;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PARTITION (renamed: raw-illegal "PARTITION" -> "PARTITION_").
+#[allow(non_upper_case_globals)]
+pub const PARTITION_: i32 = 571;
 /// Token PASSING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PASSING: i32 = 572;
+pub const r#PASSING: i32 = 572;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PASSING (renamed: raw-illegal "PASSING" -> "PASSING_").
+#[allow(non_upper_case_globals)]
+pub const PASSING_: i32 = 572;
 /// Token PASSWORD, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PASSWORD: i32 = 573;
+pub const r#PASSWORD: i32 = 573;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PASSWORD (renamed: raw-illegal "PASSWORD" -> "PASSWORD_").
+#[allow(non_upper_case_globals)]
+pub const PASSWORD_: i32 = 573;
 /// Token PLACING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PLACING: i32 = 574;
+pub const r#PLACING: i32 = 574;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PLACING (renamed: raw-illegal "PLACING" -> "PLACING_").
+#[allow(non_upper_case_globals)]
+pub const PLACING_: i32 = 574;
 /// Token PLANS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PLANS: i32 = 575;
+pub const r#PLANS: i32 = 575;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PLANS (renamed: raw-illegal "PLANS" -> "PLANS_").
+#[allow(non_upper_case_globals)]
+pub const PLANS_: i32 = 575;
 /// Token POLICY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const POLICY: i32 = 576;
+pub const r#POLICY: i32 = 576;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token POLICY (renamed: raw-illegal "POLICY" -> "POLICY_").
+#[allow(non_upper_case_globals)]
+pub const POLICY_: i32 = 576;
 /// Token POSITION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const POSITION: i32 = 577;
+pub const r#POSITION: i32 = 577;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token POSITION (renamed: raw-illegal "POSITION" -> "POSITION_").
+#[allow(non_upper_case_globals)]
+pub const POSITION_: i32 = 577;
 /// Token PRECEDING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PRECEDING: i32 = 578;
+pub const r#PRECEDING: i32 = 578;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PRECEDING (renamed: raw-illegal "PRECEDING" -> "PRECEDING_").
+#[allow(non_upper_case_globals)]
+pub const PRECEDING_: i32 = 578;
 /// Token PRECISION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PRECISION: i32 = 579;
+pub const r#PRECISION: i32 = 579;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PRECISION (renamed: raw-illegal "PRECISION" -> "PRECISION_").
+#[allow(non_upper_case_globals)]
+pub const PRECISION_: i32 = 579;
 /// Token PRESERVE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PRESERVE: i32 = 580;
+pub const r#PRESERVE: i32 = 580;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PRESERVE (renamed: raw-illegal "PRESERVE" -> "PRESERVE_").
+#[allow(non_upper_case_globals)]
+pub const PRESERVE_: i32 = 580;
 /// Token PREPARE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PREPARE: i32 = 581;
+pub const r#PREPARE: i32 = 581;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PREPARE (renamed: raw-illegal "PREPARE" -> "PREPARE_").
+#[allow(non_upper_case_globals)]
+pub const PREPARE_: i32 = 581;
 /// Token PREPARED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PREPARED: i32 = 582;
+pub const r#PREPARED: i32 = 582;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PREPARED (renamed: raw-illegal "PREPARED" -> "PREPARED_").
+#[allow(non_upper_case_globals)]
+pub const PREPARED_: i32 = 582;
 /// Token PRIMARY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PRIMARY: i32 = 583;
+pub const r#PRIMARY: i32 = 583;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PRIMARY (renamed: raw-illegal "PRIMARY" -> "PRIMARY_").
+#[allow(non_upper_case_globals)]
+pub const PRIMARY_: i32 = 583;
 /// Token PRIOR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PRIOR: i32 = 584;
+pub const r#PRIOR: i32 = 584;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PRIOR (renamed: raw-illegal "PRIOR" -> "PRIOR_").
+#[allow(non_upper_case_globals)]
+pub const PRIOR_: i32 = 584;
 /// Token PRIVILEGES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PRIVILEGES: i32 = 585;
+pub const r#PRIVILEGES: i32 = 585;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PRIVILEGES (renamed: raw-illegal "PRIVILEGES" -> "PRIVILEGES_").
+#[allow(non_upper_case_globals)]
+pub const PRIVILEGES_: i32 = 585;
 /// Token PROCEDURAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PROCEDURAL: i32 = 586;
+pub const r#PROCEDURAL: i32 = 586;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PROCEDURAL (renamed: raw-illegal "PROCEDURAL" -> "PROCEDURAL_").
+#[allow(non_upper_case_globals)]
+pub const PROCEDURAL_: i32 = 586;
 /// Token PROCEDURE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PROCEDURE: i32 = 587;
+pub const r#PROCEDURE: i32 = 587;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PROCEDURE (renamed: raw-illegal "PROCEDURE" -> "PROCEDURE_").
+#[allow(non_upper_case_globals)]
+pub const PROCEDURE_: i32 = 587;
 /// Token PROCEDURES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PROCEDURES: i32 = 588;
+pub const r#PROCEDURES: i32 = 588;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PROCEDURES (renamed: raw-illegal "PROCEDURES" -> "PROCEDURES_").
+#[allow(non_upper_case_globals)]
+pub const PROCEDURES_: i32 = 588;
 /// Token PROGRAM, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PROGRAM: i32 = 589;
+pub const r#PROGRAM: i32 = 589;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PROGRAM (renamed: raw-illegal "PROGRAM" -> "PROGRAM_").
+#[allow(non_upper_case_globals)]
+pub const PROGRAM_: i32 = 589;
 /// Token PUBLICATION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const PUBLICATION: i32 = 590;
+pub const r#PUBLICATION: i32 = 590;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token PUBLICATION (renamed: raw-illegal "PUBLICATION" -> "PUBLICATION_").
+#[allow(non_upper_case_globals)]
+pub const PUBLICATION_: i32 = 590;
 /// Token QUOTE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const QUOTE: i32 = 591;
+pub const r#QUOTE: i32 = 591;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token QUOTE (renamed: raw-illegal "QUOTE" -> "QUOTE_").
+#[allow(non_upper_case_globals)]
+pub const QUOTE_: i32 = 591;
 /// Token RANGE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RANGE: i32 = 592;
+pub const r#RANGE: i32 = 592;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RANGE (renamed: raw-illegal "RANGE" -> "RANGE_").
+#[allow(non_upper_case_globals)]
+pub const RANGE_: i32 = 592;
 /// Token READ, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const READ: i32 = 593;
+pub const r#READ: i32 = 593;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token READ (renamed: raw-illegal "READ" -> "READ_").
+#[allow(non_upper_case_globals)]
+pub const READ_: i32 = 593;
 /// Token REAL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REAL: i32 = 594;
+pub const r#REAL: i32 = 594;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REAL (renamed: raw-illegal "REAL" -> "REAL_").
+#[allow(non_upper_case_globals)]
+pub const REAL_: i32 = 594;
 /// Token REASSIGN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REASSIGN: i32 = 595;
+pub const r#REASSIGN: i32 = 595;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REASSIGN (renamed: raw-illegal "REASSIGN" -> "REASSIGN_").
+#[allow(non_upper_case_globals)]
+pub const REASSIGN_: i32 = 595;
 /// Token RECHECK, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RECHECK: i32 = 596;
+pub const r#RECHECK: i32 = 596;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RECHECK (renamed: raw-illegal "RECHECK" -> "RECHECK_").
+#[allow(non_upper_case_globals)]
+pub const RECHECK_: i32 = 596;
 /// Token RECURSIVE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RECURSIVE: i32 = 597;
+pub const r#RECURSIVE: i32 = 597;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RECURSIVE (renamed: raw-illegal "RECURSIVE" -> "RECURSIVE_").
+#[allow(non_upper_case_globals)]
+pub const RECURSIVE_: i32 = 597;
 /// Token REF_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REF_P: i32 = 598;
+pub const r#REF_P: i32 = 598;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REF_P (renamed: raw-illegal "REF_P" -> "REF_P_").
+#[allow(non_upper_case_globals)]
+pub const REF_P_: i32 = 598;
 /// Token REFERENCES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REFERENCES: i32 = 599;
+pub const r#REFERENCES: i32 = 599;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REFERENCES (renamed: raw-illegal "REFERENCES" -> "REFERENCES_").
+#[allow(non_upper_case_globals)]
+pub const REFERENCES_: i32 = 599;
 /// Token REFERENCING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REFERENCING: i32 = 600;
+pub const r#REFERENCING: i32 = 600;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REFERENCING (renamed: raw-illegal "REFERENCING" -> "REFERENCING_").
+#[allow(non_upper_case_globals)]
+pub const REFERENCING_: i32 = 600;
 /// Token REFRESH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REFRESH: i32 = 601;
+pub const r#REFRESH: i32 = 601;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REFRESH (renamed: raw-illegal "REFRESH" -> "REFRESH_").
+#[allow(non_upper_case_globals)]
+pub const REFRESH_: i32 = 601;
 /// Token REINDEX, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REINDEX: i32 = 602;
+pub const r#REINDEX: i32 = 602;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REINDEX (renamed: raw-illegal "REINDEX" -> "REINDEX_").
+#[allow(non_upper_case_globals)]
+pub const REINDEX_: i32 = 602;
 /// Token RELATIVE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RELATIVE_P: i32 = 603;
+pub const r#RELATIVE_P: i32 = 603;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RELATIVE_P (renamed: raw-illegal "RELATIVE_P" -> "RELATIVE_P_").
+#[allow(non_upper_case_globals)]
+pub const RELATIVE_P_: i32 = 603;
 /// Token RELEASE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RELEASE: i32 = 604;
+pub const r#RELEASE: i32 = 604;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RELEASE (renamed: raw-illegal "RELEASE" -> "RELEASE_").
+#[allow(non_upper_case_globals)]
+pub const RELEASE_: i32 = 604;
 /// Token RENAME, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RENAME: i32 = 605;
+pub const r#RENAME: i32 = 605;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RENAME (renamed: raw-illegal "RENAME" -> "RENAME_").
+#[allow(non_upper_case_globals)]
+pub const RENAME_: i32 = 605;
 /// Token REPEATABLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REPEATABLE: i32 = 606;
+pub const r#REPEATABLE: i32 = 606;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REPEATABLE (renamed: raw-illegal "REPEATABLE" -> "REPEATABLE_").
+#[allow(non_upper_case_globals)]
+pub const REPEATABLE_: i32 = 606;
 /// Token REPLACE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REPLACE: i32 = 607;
+pub const r#REPLACE: i32 = 607;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REPLACE (renamed: raw-illegal "REPLACE" -> "REPLACE_").
+#[allow(non_upper_case_globals)]
+pub const REPLACE_: i32 = 607;
 /// Token REPLICA, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REPLICA: i32 = 608;
+pub const r#REPLICA: i32 = 608;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REPLICA (renamed: raw-illegal "REPLICA" -> "REPLICA_").
+#[allow(non_upper_case_globals)]
+pub const REPLICA_: i32 = 608;
 /// Token RESET, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RESET: i32 = 609;
+pub const r#RESET: i32 = 609;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RESET (renamed: raw-illegal "RESET" -> "RESET_").
+#[allow(non_upper_case_globals)]
+pub const RESET_: i32 = 609;
 /// Token RESTART, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RESTART: i32 = 610;
+pub const r#RESTART: i32 = 610;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RESTART (renamed: raw-illegal "RESTART" -> "RESTART_").
+#[allow(non_upper_case_globals)]
+pub const RESTART_: i32 = 610;
 /// Token RESTRICT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RESTRICT: i32 = 611;
+pub const r#RESTRICT: i32 = 611;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RESTRICT (renamed: raw-illegal "RESTRICT" -> "RESTRICT_").
+#[allow(non_upper_case_globals)]
+pub const RESTRICT_: i32 = 611;
 /// Token RETURN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RETURN: i32 = 612;
+pub const r#RETURN: i32 = 612;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RETURN (renamed: raw-illegal "RETURN" -> "RETURN_").
+#[allow(non_upper_case_globals)]
+pub const RETURN_: i32 = 612;
 /// Token RETURNING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RETURNING: i32 = 613;
+pub const r#RETURNING: i32 = 613;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RETURNING (renamed: raw-illegal "RETURNING" -> "RETURNING_").
+#[allow(non_upper_case_globals)]
+pub const RETURNING_: i32 = 613;
 /// Token RETURNS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RETURNS: i32 = 614;
+pub const r#RETURNS: i32 = 614;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RETURNS (renamed: raw-illegal "RETURNS" -> "RETURNS_").
+#[allow(non_upper_case_globals)]
+pub const RETURNS_: i32 = 614;
 /// Token REVOKE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const REVOKE: i32 = 615;
+pub const r#REVOKE: i32 = 615;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token REVOKE (renamed: raw-illegal "REVOKE" -> "REVOKE_").
+#[allow(non_upper_case_globals)]
+pub const REVOKE_: i32 = 615;
 /// Token RIGHT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RIGHT: i32 = 616;
+pub const r#RIGHT: i32 = 616;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RIGHT (renamed: raw-illegal "RIGHT" -> "RIGHT_").
+#[allow(non_upper_case_globals)]
+pub const RIGHT_: i32 = 616;
 /// Token ROLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ROLE: i32 = 617;
+pub const r#ROLE: i32 = 617;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ROLE (renamed: raw-illegal "ROLE" -> "ROLE_").
+#[allow(non_upper_case_globals)]
+pub const ROLE_: i32 = 617;
 /// Token ROLLBACK, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ROLLBACK: i32 = 618;
+pub const r#ROLLBACK: i32 = 618;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ROLLBACK (renamed: raw-illegal "ROLLBACK" -> "ROLLBACK_").
+#[allow(non_upper_case_globals)]
+pub const ROLLBACK_: i32 = 618;
 /// Token ROLLUP, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ROLLUP: i32 = 619;
+pub const r#ROLLUP: i32 = 619;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ROLLUP (renamed: raw-illegal "ROLLUP" -> "ROLLUP_").
+#[allow(non_upper_case_globals)]
+pub const ROLLUP_: i32 = 619;
 /// Token ROUTINE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ROUTINE: i32 = 620;
+pub const r#ROUTINE: i32 = 620;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ROUTINE (renamed: raw-illegal "ROUTINE" -> "ROUTINE_").
+#[allow(non_upper_case_globals)]
+pub const ROUTINE_: i32 = 620;
 /// Token ROUTINES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ROUTINES: i32 = 621;
+pub const r#ROUTINES: i32 = 621;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ROUTINES (renamed: raw-illegal "ROUTINES" -> "ROUTINES_").
+#[allow(non_upper_case_globals)]
+pub const ROUTINES_: i32 = 621;
 /// Token ROW, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ROW: i32 = 622;
+pub const r#ROW: i32 = 622;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ROW (renamed: raw-illegal "ROW" -> "ROW_").
+#[allow(non_upper_case_globals)]
+pub const ROW_: i32 = 622;
 /// Token ROWS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ROWS: i32 = 623;
+pub const r#ROWS: i32 = 623;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ROWS (renamed: raw-illegal "ROWS" -> "ROWS_").
+#[allow(non_upper_case_globals)]
+pub const ROWS_: i32 = 623;
 /// Token RULE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const RULE: i32 = 624;
+pub const r#RULE: i32 = 624;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token RULE (renamed: raw-illegal "RULE" -> "RULE_").
+#[allow(non_upper_case_globals)]
+pub const RULE_: i32 = 624;
 /// Token SAVEPOINT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SAVEPOINT: i32 = 625;
+pub const r#SAVEPOINT: i32 = 625;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SAVEPOINT (renamed: raw-illegal "SAVEPOINT" -> "SAVEPOINT_").
+#[allow(non_upper_case_globals)]
+pub const SAVEPOINT_: i32 = 625;
 /// Token SCALAR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SCALAR: i32 = 626;
+pub const r#SCALAR: i32 = 626;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SCALAR (renamed: raw-illegal "SCALAR" -> "SCALAR_").
+#[allow(non_upper_case_globals)]
+pub const SCALAR_: i32 = 626;
 /// Token SCHEMA, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SCHEMA: i32 = 627;
+pub const r#SCHEMA: i32 = 627;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SCHEMA (renamed: raw-illegal "SCHEMA" -> "SCHEMA_").
+#[allow(non_upper_case_globals)]
+pub const SCHEMA_: i32 = 627;
 /// Token SCHEMAS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SCHEMAS: i32 = 628;
+pub const r#SCHEMAS: i32 = 628;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SCHEMAS (renamed: raw-illegal "SCHEMAS" -> "SCHEMAS_").
+#[allow(non_upper_case_globals)]
+pub const SCHEMAS_: i32 = 628;
 /// Token SCROLL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SCROLL: i32 = 629;
+pub const r#SCROLL: i32 = 629;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SCROLL (renamed: raw-illegal "SCROLL" -> "SCROLL_").
+#[allow(non_upper_case_globals)]
+pub const SCROLL_: i32 = 629;
 /// Token SEARCH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SEARCH: i32 = 630;
+pub const r#SEARCH: i32 = 630;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SEARCH (renamed: raw-illegal "SEARCH" -> "SEARCH_").
+#[allow(non_upper_case_globals)]
+pub const SEARCH_: i32 = 630;
 /// Token SECOND_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SECOND_P: i32 = 631;
+pub const r#SECOND_P: i32 = 631;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SECOND_P (renamed: raw-illegal "SECOND_P" -> "SECOND_P_").
+#[allow(non_upper_case_globals)]
+pub const SECOND_P_: i32 = 631;
 /// Token SECURITY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SECURITY: i32 = 632;
+pub const r#SECURITY: i32 = 632;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SECURITY (renamed: raw-illegal "SECURITY" -> "SECURITY_").
+#[allow(non_upper_case_globals)]
+pub const SECURITY_: i32 = 632;
 /// Token SELECT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SELECT: i32 = 633;
+pub const r#SELECT: i32 = 633;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SELECT (renamed: raw-illegal "SELECT" -> "SELECT_").
+#[allow(non_upper_case_globals)]
+pub const SELECT_: i32 = 633;
 /// Token SEQUENCE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SEQUENCE: i32 = 634;
+pub const r#SEQUENCE: i32 = 634;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SEQUENCE (renamed: raw-illegal "SEQUENCE" -> "SEQUENCE_").
+#[allow(non_upper_case_globals)]
+pub const SEQUENCE_: i32 = 634;
 /// Token SEQUENCES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SEQUENCES: i32 = 635;
+pub const r#SEQUENCES: i32 = 635;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SEQUENCES (renamed: raw-illegal "SEQUENCES" -> "SEQUENCES_").
+#[allow(non_upper_case_globals)]
+pub const SEQUENCES_: i32 = 635;
 /// Token SERIALIZABLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SERIALIZABLE: i32 = 636;
+pub const r#SERIALIZABLE: i32 = 636;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SERIALIZABLE (renamed: raw-illegal "SERIALIZABLE" -> "SERIALIZABLE_").
+#[allow(non_upper_case_globals)]
+pub const SERIALIZABLE_: i32 = 636;
 /// Token SERVER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SERVER: i32 = 637;
+pub const r#SERVER: i32 = 637;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SERVER (renamed: raw-illegal "SERVER" -> "SERVER_").
+#[allow(non_upper_case_globals)]
+pub const SERVER_: i32 = 637;
 /// Token SESSION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SESSION: i32 = 638;
+pub const r#SESSION: i32 = 638;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SESSION (renamed: raw-illegal "SESSION" -> "SESSION_").
+#[allow(non_upper_case_globals)]
+pub const SESSION_: i32 = 638;
 /// Token SESSION_USER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SESSION_USER: i32 = 639;
+pub const r#SESSION_USER: i32 = 639;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SESSION_USER (renamed: raw-illegal "SESSION_USER" -> "SESSION_USER_").
+#[allow(non_upper_case_globals)]
+pub const SESSION_USER_: i32 = 639;
 /// Token SET, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SET: i32 = 640;
+pub const r#SET: i32 = 640;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SET (renamed: raw-illegal "SET" -> "SET_").
+#[allow(non_upper_case_globals)]
+pub const SET_: i32 = 640;
 /// Token SETS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SETS: i32 = 641;
+pub const r#SETS: i32 = 641;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SETS (renamed: raw-illegal "SETS" -> "SETS_").
+#[allow(non_upper_case_globals)]
+pub const SETS_: i32 = 641;
 /// Token SETOF, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SETOF: i32 = 642;
+pub const r#SETOF: i32 = 642;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SETOF (renamed: raw-illegal "SETOF" -> "SETOF_").
+#[allow(non_upper_case_globals)]
+pub const SETOF_: i32 = 642;
 /// Token SHARE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SHARE: i32 = 643;
+pub const r#SHARE: i32 = 643;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SHARE (renamed: raw-illegal "SHARE" -> "SHARE_").
+#[allow(non_upper_case_globals)]
+pub const SHARE_: i32 = 643;
 /// Token SHOW, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SHOW: i32 = 644;
+pub const r#SHOW: i32 = 644;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SHOW (renamed: raw-illegal "SHOW" -> "SHOW_").
+#[allow(non_upper_case_globals)]
+pub const SHOW_: i32 = 644;
 /// Token SIMILAR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SIMILAR: i32 = 645;
+pub const r#SIMILAR: i32 = 645;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SIMILAR (renamed: raw-illegal "SIMILAR" -> "SIMILAR_").
+#[allow(non_upper_case_globals)]
+pub const SIMILAR_: i32 = 645;
 /// Token SIMPLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SIMPLE: i32 = 646;
+pub const r#SIMPLE: i32 = 646;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SIMPLE (renamed: raw-illegal "SIMPLE" -> "SIMPLE_").
+#[allow(non_upper_case_globals)]
+pub const SIMPLE_: i32 = 646;
 /// Token SKIP, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SKIP: i32 = 647;
+pub const r#SKIP: i32 = 647;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SKIP (renamed: raw-illegal "SKIP" -> "SKIP_").
+#[allow(non_upper_case_globals)]
+pub const SKIP_: i32 = 647;
 /// Token SMALLINT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SMALLINT: i32 = 648;
+pub const r#SMALLINT: i32 = 648;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SMALLINT (renamed: raw-illegal "SMALLINT" -> "SMALLINT_").
+#[allow(non_upper_case_globals)]
+pub const SMALLINT_: i32 = 648;
 /// Token SNAPSHOT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SNAPSHOT: i32 = 649;
+pub const r#SNAPSHOT: i32 = 649;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SNAPSHOT (renamed: raw-illegal "SNAPSHOT" -> "SNAPSHOT_").
+#[allow(non_upper_case_globals)]
+pub const SNAPSHOT_: i32 = 649;
 /// Token SOME, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SOME: i32 = 650;
+pub const r#SOME: i32 = 650;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SOME (renamed: raw-illegal "SOME" -> "SOME_").
+#[allow(non_upper_case_globals)]
+pub const SOME_: i32 = 650;
 /// Token SQL_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SQL_P: i32 = 651;
+pub const r#SQL_P: i32 = 651;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SQL_P (renamed: raw-illegal "SQL_P" -> "SQL_P_").
+#[allow(non_upper_case_globals)]
+pub const SQL_P_: i32 = 651;
 /// Token STABLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STABLE: i32 = 652;
+pub const r#STABLE: i32 = 652;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STABLE (renamed: raw-illegal "STABLE" -> "STABLE_").
+#[allow(non_upper_case_globals)]
+pub const STABLE_: i32 = 652;
 /// Token STANDALONE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STANDALONE_P: i32 = 653;
+pub const r#STANDALONE_P: i32 = 653;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STANDALONE_P (renamed: raw-illegal "STANDALONE_P" -> "STANDALONE_P_").
+#[allow(non_upper_case_globals)]
+pub const STANDALONE_P_: i32 = 653;
 /// Token START, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const START: i32 = 654;
+pub const r#START: i32 = 654;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token START (renamed: raw-illegal "START" -> "START_").
+#[allow(non_upper_case_globals)]
+pub const START_: i32 = 654;
 /// Token STATEMENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STATEMENT: i32 = 655;
+pub const r#STATEMENT: i32 = 655;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STATEMENT (renamed: raw-illegal "STATEMENT" -> "STATEMENT_").
+#[allow(non_upper_case_globals)]
+pub const STATEMENT_: i32 = 655;
 /// Token STATISTICS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STATISTICS: i32 = 656;
+pub const r#STATISTICS: i32 = 656;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STATISTICS (renamed: raw-illegal "STATISTICS" -> "STATISTICS_").
+#[allow(non_upper_case_globals)]
+pub const STATISTICS_: i32 = 656;
 /// Token STDIN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STDIN: i32 = 657;
+pub const r#STDIN: i32 = 657;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STDIN (renamed: raw-illegal "STDIN" -> "STDIN_").
+#[allow(non_upper_case_globals)]
+pub const STDIN_: i32 = 657;
 /// Token STDOUT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STDOUT: i32 = 658;
+pub const r#STDOUT: i32 = 658;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STDOUT (renamed: raw-illegal "STDOUT" -> "STDOUT_").
+#[allow(non_upper_case_globals)]
+pub const STDOUT_: i32 = 658;
 /// Token STORAGE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STORAGE: i32 = 659;
+pub const r#STORAGE: i32 = 659;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STORAGE (renamed: raw-illegal "STORAGE" -> "STORAGE_").
+#[allow(non_upper_case_globals)]
+pub const STORAGE_: i32 = 659;
 /// Token STORED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STORED: i32 = 660;
+pub const r#STORED: i32 = 660;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STORED (renamed: raw-illegal "STORED" -> "STORED_").
+#[allow(non_upper_case_globals)]
+pub const STORED_: i32 = 660;
 /// Token STRICT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STRICT_P: i32 = 661;
+pub const r#STRICT_P: i32 = 661;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STRICT_P (renamed: raw-illegal "STRICT_P" -> "STRICT_P_").
+#[allow(non_upper_case_globals)]
+pub const STRICT_P_: i32 = 661;
 /// Token STRIP_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const STRIP_P: i32 = 662;
+pub const r#STRIP_P: i32 = 662;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token STRIP_P (renamed: raw-illegal "STRIP_P" -> "STRIP_P_").
+#[allow(non_upper_case_globals)]
+pub const STRIP_P_: i32 = 662;
 /// Token SUBSCRIPTION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SUBSCRIPTION: i32 = 663;
+pub const r#SUBSCRIPTION: i32 = 663;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SUBSCRIPTION (renamed: raw-illegal "SUBSCRIPTION" -> "SUBSCRIPTION_").
+#[allow(non_upper_case_globals)]
+pub const SUBSCRIPTION_: i32 = 663;
 /// Token SUBSTRING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SUBSTRING: i32 = 664;
+pub const r#SUBSTRING: i32 = 664;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SUBSTRING (renamed: raw-illegal "SUBSTRING" -> "SUBSTRING_").
+#[allow(non_upper_case_globals)]
+pub const SUBSTRING_: i32 = 664;
 /// Token SUPPORT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SUPPORT: i32 = 665;
+pub const r#SUPPORT: i32 = 665;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SUPPORT (renamed: raw-illegal "SUPPORT" -> "SUPPORT_").
+#[allow(non_upper_case_globals)]
+pub const SUPPORT_: i32 = 665;
 /// Token SYMMETRIC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SYMMETRIC: i32 = 666;
+pub const r#SYMMETRIC: i32 = 666;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SYMMETRIC (renamed: raw-illegal "SYMMETRIC" -> "SYMMETRIC_").
+#[allow(non_upper_case_globals)]
+pub const SYMMETRIC_: i32 = 666;
 /// Token SYSID, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SYSID: i32 = 667;
+pub const r#SYSID: i32 = 667;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SYSID (renamed: raw-illegal "SYSID" -> "SYSID_").
+#[allow(non_upper_case_globals)]
+pub const SYSID_: i32 = 667;
 /// Token SYSTEM_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SYSTEM_P: i32 = 668;
+pub const r#SYSTEM_P: i32 = 668;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SYSTEM_P (renamed: raw-illegal "SYSTEM_P" -> "SYSTEM_P_").
+#[allow(non_upper_case_globals)]
+pub const SYSTEM_P_: i32 = 668;
 /// Token SYSTEM_USER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const SYSTEM_USER: i32 = 669;
+pub const r#SYSTEM_USER: i32 = 669;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token SYSTEM_USER (renamed: raw-illegal "SYSTEM_USER" -> "SYSTEM_USER_").
+#[allow(non_upper_case_globals)]
+pub const SYSTEM_USER_: i32 = 669;
 /// Token TABLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TABLE: i32 = 670;
+pub const r#TABLE: i32 = 670;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TABLE (renamed: raw-illegal "TABLE" -> "TABLE_").
+#[allow(non_upper_case_globals)]
+pub const TABLE_: i32 = 670;
 /// Token TABLES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TABLES: i32 = 671;
+pub const r#TABLES: i32 = 671;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TABLES (renamed: raw-illegal "TABLES" -> "TABLES_").
+#[allow(non_upper_case_globals)]
+pub const TABLES_: i32 = 671;
 /// Token TABLESAMPLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TABLESAMPLE: i32 = 672;
+pub const r#TABLESAMPLE: i32 = 672;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TABLESAMPLE (renamed: raw-illegal "TABLESAMPLE" -> "TABLESAMPLE_").
+#[allow(non_upper_case_globals)]
+pub const TABLESAMPLE_: i32 = 672;
 /// Token TABLESPACE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TABLESPACE: i32 = 673;
+pub const r#TABLESPACE: i32 = 673;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TABLESPACE (renamed: raw-illegal "TABLESPACE" -> "TABLESPACE_").
+#[allow(non_upper_case_globals)]
+pub const TABLESPACE_: i32 = 673;
 /// Token TEMP, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TEMP: i32 = 674;
+pub const r#TEMP: i32 = 674;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TEMP (renamed: raw-illegal "TEMP" -> "TEMP_").
+#[allow(non_upper_case_globals)]
+pub const TEMP_: i32 = 674;
 /// Token TEMPLATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TEMPLATE: i32 = 675;
+pub const r#TEMPLATE: i32 = 675;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TEMPLATE (renamed: raw-illegal "TEMPLATE" -> "TEMPLATE_").
+#[allow(non_upper_case_globals)]
+pub const TEMPLATE_: i32 = 675;
 /// Token TEMPORARY, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TEMPORARY: i32 = 676;
+pub const r#TEMPORARY: i32 = 676;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TEMPORARY (renamed: raw-illegal "TEMPORARY" -> "TEMPORARY_").
+#[allow(non_upper_case_globals)]
+pub const TEMPORARY_: i32 = 676;
 /// Token TEXT_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TEXT_P: i32 = 677;
+pub const r#TEXT_P: i32 = 677;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TEXT_P (renamed: raw-illegal "TEXT_P" -> "TEXT_P_").
+#[allow(non_upper_case_globals)]
+pub const TEXT_P_: i32 = 677;
 /// Token THEN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const THEN: i32 = 678;
+pub const r#THEN: i32 = 678;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token THEN (renamed: raw-illegal "THEN" -> "THEN_").
+#[allow(non_upper_case_globals)]
+pub const THEN_: i32 = 678;
 /// Token TIES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TIES: i32 = 679;
+pub const r#TIES: i32 = 679;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TIES (renamed: raw-illegal "TIES" -> "TIES_").
+#[allow(non_upper_case_globals)]
+pub const TIES_: i32 = 679;
 /// Token TIME, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TIME: i32 = 680;
+pub const r#TIME: i32 = 680;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TIME (renamed: raw-illegal "TIME" -> "TIME_").
+#[allow(non_upper_case_globals)]
+pub const TIME_: i32 = 680;
 /// Token TIMESTAMP, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TIMESTAMP: i32 = 681;
+pub const r#TIMESTAMP: i32 = 681;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TIMESTAMP (renamed: raw-illegal "TIMESTAMP" -> "TIMESTAMP_").
+#[allow(non_upper_case_globals)]
+pub const TIMESTAMP_: i32 = 681;
 /// Token TO, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TO: i32 = 682;
+pub const r#TO: i32 = 682;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TO (renamed: raw-illegal "TO" -> "TO_").
+#[allow(non_upper_case_globals)]
+pub const TO_: i32 = 682;
 /// Token TRAILING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TRAILING: i32 = 683;
+pub const r#TRAILING: i32 = 683;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TRAILING (renamed: raw-illegal "TRAILING" -> "TRAILING_").
+#[allow(non_upper_case_globals)]
+pub const TRAILING_: i32 = 683;
 /// Token TRANSACTION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TRANSACTION: i32 = 684;
+pub const r#TRANSACTION: i32 = 684;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TRANSACTION (renamed: raw-illegal "TRANSACTION" -> "TRANSACTION_").
+#[allow(non_upper_case_globals)]
+pub const TRANSACTION_: i32 = 684;
 /// Token TRANSFORM, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TRANSFORM: i32 = 685;
+pub const r#TRANSFORM: i32 = 685;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TRANSFORM (renamed: raw-illegal "TRANSFORM" -> "TRANSFORM_").
+#[allow(non_upper_case_globals)]
+pub const TRANSFORM_: i32 = 685;
 /// Token TREAT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TREAT: i32 = 686;
+pub const r#TREAT: i32 = 686;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TREAT (renamed: raw-illegal "TREAT" -> "TREAT_").
+#[allow(non_upper_case_globals)]
+pub const TREAT_: i32 = 686;
 /// Token TRIGGER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TRIGGER: i32 = 687;
+pub const r#TRIGGER: i32 = 687;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TRIGGER (renamed: raw-illegal "TRIGGER" -> "TRIGGER_").
+#[allow(non_upper_case_globals)]
+pub const TRIGGER_: i32 = 687;
 /// Token TRIM, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TRIM: i32 = 688;
+pub const r#TRIM: i32 = 688;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TRIM (renamed: raw-illegal "TRIM" -> "TRIM_").
+#[allow(non_upper_case_globals)]
+pub const TRIM_: i32 = 688;
 /// Token TRUE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TRUE_P: i32 = 689;
+pub const r#TRUE_P: i32 = 689;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TRUE_P (renamed: raw-illegal "TRUE_P" -> "TRUE_P_").
+#[allow(non_upper_case_globals)]
+pub const TRUE_P_: i32 = 689;
 /// Token TRUNCATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TRUNCATE: i32 = 690;
+pub const r#TRUNCATE: i32 = 690;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TRUNCATE (renamed: raw-illegal "TRUNCATE" -> "TRUNCATE_").
+#[allow(non_upper_case_globals)]
+pub const TRUNCATE_: i32 = 690;
 /// Token TRUSTED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TRUSTED: i32 = 691;
+pub const r#TRUSTED: i32 = 691;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TRUSTED (renamed: raw-illegal "TRUSTED" -> "TRUSTED_").
+#[allow(non_upper_case_globals)]
+pub const TRUSTED_: i32 = 691;
 /// Token TYPE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TYPE_P: i32 = 692;
+pub const r#TYPE_P: i32 = 692;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TYPE_P (renamed: raw-illegal "TYPE_P" -> "TYPE_P_").
+#[allow(non_upper_case_globals)]
+pub const TYPE_P_: i32 = 692;
 /// Token TYPES_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const TYPES_P: i32 = 693;
+pub const r#TYPES_P: i32 = 693;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token TYPES_P (renamed: raw-illegal "TYPES_P" -> "TYPES_P_").
+#[allow(non_upper_case_globals)]
+pub const TYPES_P_: i32 = 693;
 /// Token UESCAPE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UESCAPE: i32 = 694;
+pub const r#UESCAPE: i32 = 694;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UESCAPE (renamed: raw-illegal "UESCAPE" -> "UESCAPE_").
+#[allow(non_upper_case_globals)]
+pub const UESCAPE_: i32 = 694;
 /// Token UNBOUNDED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNBOUNDED: i32 = 695;
+pub const r#UNBOUNDED: i32 = 695;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNBOUNDED (renamed: raw-illegal "UNBOUNDED" -> "UNBOUNDED_").
+#[allow(non_upper_case_globals)]
+pub const UNBOUNDED_: i32 = 695;
 /// Token UNCOMMITTED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNCOMMITTED: i32 = 696;
+pub const r#UNCOMMITTED: i32 = 696;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNCOMMITTED (renamed: raw-illegal "UNCOMMITTED" -> "UNCOMMITTED_").
+#[allow(non_upper_case_globals)]
+pub const UNCOMMITTED_: i32 = 696;
 /// Token UNENCRYPTED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNENCRYPTED: i32 = 697;
+pub const r#UNENCRYPTED: i32 = 697;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNENCRYPTED (renamed: raw-illegal "UNENCRYPTED" -> "UNENCRYPTED_").
+#[allow(non_upper_case_globals)]
+pub const UNENCRYPTED_: i32 = 697;
 /// Token UNION, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNION: i32 = 698;
+pub const r#UNION: i32 = 698;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNION (renamed: raw-illegal "UNION" -> "UNION_").
+#[allow(non_upper_case_globals)]
+pub const UNION_: i32 = 698;
 /// Token UNIQUE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNIQUE: i32 = 699;
+pub const r#UNIQUE: i32 = 699;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNIQUE (renamed: raw-illegal "UNIQUE" -> "UNIQUE_").
+#[allow(non_upper_case_globals)]
+pub const UNIQUE_: i32 = 699;
 /// Token UNKNOWN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNKNOWN: i32 = 700;
+pub const r#UNKNOWN: i32 = 700;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNKNOWN (renamed: raw-illegal "UNKNOWN" -> "UNKNOWN_").
+#[allow(non_upper_case_globals)]
+pub const UNKNOWN_: i32 = 700;
 /// Token UNLISTEN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNLISTEN: i32 = 701;
+pub const r#UNLISTEN: i32 = 701;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNLISTEN (renamed: raw-illegal "UNLISTEN" -> "UNLISTEN_").
+#[allow(non_upper_case_globals)]
+pub const UNLISTEN_: i32 = 701;
 /// Token UNLOGGED, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNLOGGED: i32 = 702;
+pub const r#UNLOGGED: i32 = 702;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNLOGGED (renamed: raw-illegal "UNLOGGED" -> "UNLOGGED_").
+#[allow(non_upper_case_globals)]
+pub const UNLOGGED_: i32 = 702;
 /// Token UNTIL, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UNTIL: i32 = 703;
+pub const r#UNTIL: i32 = 703;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UNTIL (renamed: raw-illegal "UNTIL" -> "UNTIL_").
+#[allow(non_upper_case_globals)]
+pub const UNTIL_: i32 = 703;
 /// Token UPDATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UPDATE: i32 = 704;
+pub const r#UPDATE: i32 = 704;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UPDATE (renamed: raw-illegal "UPDATE" -> "UPDATE_").
+#[allow(non_upper_case_globals)]
+pub const UPDATE_: i32 = 704;
 /// Token USER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const USER: i32 = 705;
+pub const r#USER: i32 = 705;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token USER (renamed: raw-illegal "USER" -> "USER_").
+#[allow(non_upper_case_globals)]
+pub const USER_: i32 = 705;
 /// Token USING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const USING: i32 = 706;
+pub const r#USING: i32 = 706;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token USING (renamed: raw-illegal "USING" -> "USING_").
+#[allow(non_upper_case_globals)]
+pub const USING_: i32 = 706;
 /// Token VACUUM, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VACUUM: i32 = 707;
+pub const r#VACUUM: i32 = 707;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VACUUM (renamed: raw-illegal "VACUUM" -> "VACUUM_").
+#[allow(non_upper_case_globals)]
+pub const VACUUM_: i32 = 707;
 /// Token VALID, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VALID: i32 = 708;
+pub const r#VALID: i32 = 708;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VALID (renamed: raw-illegal "VALID" -> "VALID_").
+#[allow(non_upper_case_globals)]
+pub const VALID_: i32 = 708;
 /// Token VALIDATE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VALIDATE: i32 = 709;
+pub const r#VALIDATE: i32 = 709;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VALIDATE (renamed: raw-illegal "VALIDATE" -> "VALIDATE_").
+#[allow(non_upper_case_globals)]
+pub const VALIDATE_: i32 = 709;
 /// Token VALIDATOR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VALIDATOR: i32 = 710;
+pub const r#VALIDATOR: i32 = 710;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VALIDATOR (renamed: raw-illegal "VALIDATOR" -> "VALIDATOR_").
+#[allow(non_upper_case_globals)]
+pub const VALIDATOR_: i32 = 710;
 /// Token VALUE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VALUE_P: i32 = 711;
+pub const r#VALUE_P: i32 = 711;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VALUE_P (renamed: raw-illegal "VALUE_P" -> "VALUE_P_").
+#[allow(non_upper_case_globals)]
+pub const VALUE_P_: i32 = 711;
 /// Token VALUES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VALUES: i32 = 712;
+pub const r#VALUES: i32 = 712;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VALUES (renamed: raw-illegal "VALUES" -> "VALUES_").
+#[allow(non_upper_case_globals)]
+pub const VALUES_: i32 = 712;
 /// Token VARCHAR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VARCHAR: i32 = 713;
+pub const r#VARCHAR: i32 = 713;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VARCHAR (renamed: raw-illegal "VARCHAR" -> "VARCHAR_").
+#[allow(non_upper_case_globals)]
+pub const VARCHAR_: i32 = 713;
 /// Token VARIADIC, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VARIADIC: i32 = 714;
+pub const r#VARIADIC: i32 = 714;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VARIADIC (renamed: raw-illegal "VARIADIC" -> "VARIADIC_").
+#[allow(non_upper_case_globals)]
+pub const VARIADIC_: i32 = 714;
 /// Token VARYING, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VARYING: i32 = 715;
+pub const r#VARYING: i32 = 715;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VARYING (renamed: raw-illegal "VARYING" -> "VARYING_").
+#[allow(non_upper_case_globals)]
+pub const VARYING_: i32 = 715;
 /// Token VERBOSE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VERBOSE: i32 = 716;
+pub const r#VERBOSE: i32 = 716;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VERBOSE (renamed: raw-illegal "VERBOSE" -> "VERBOSE_").
+#[allow(non_upper_case_globals)]
+pub const VERBOSE_: i32 = 716;
 /// Token VERSION_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VERSION_P: i32 = 717;
+pub const r#VERSION_P: i32 = 717;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VERSION_P (renamed: raw-illegal "VERSION_P" -> "VERSION_P_").
+#[allow(non_upper_case_globals)]
+pub const VERSION_P_: i32 = 717;
 /// Token VIEW, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VIEW: i32 = 718;
+pub const r#VIEW: i32 = 718;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VIEW (renamed: raw-illegal "VIEW" -> "VIEW_").
+#[allow(non_upper_case_globals)]
+pub const VIEW_: i32 = 718;
 /// Token VIEWS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VIEWS: i32 = 719;
+pub const r#VIEWS: i32 = 719;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VIEWS (renamed: raw-illegal "VIEWS" -> "VIEWS_").
+#[allow(non_upper_case_globals)]
+pub const VIEWS_: i32 = 719;
 /// Token VOLATILE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const VOLATILE: i32 = 720;
+pub const r#VOLATILE: i32 = 720;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token VOLATILE (renamed: raw-illegal "VOLATILE" -> "VOLATILE_").
+#[allow(non_upper_case_globals)]
+pub const VOLATILE_: i32 = 720;
 /// Token WHEN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WHEN: i32 = 721;
+pub const r#WHEN: i32 = 721;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WHEN (renamed: raw-illegal "WHEN" -> "WHEN_").
+#[allow(non_upper_case_globals)]
+pub const WHEN_: i32 = 721;
 /// Token WHERE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WHERE: i32 = 722;
+pub const r#WHERE: i32 = 722;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WHERE (renamed: raw-illegal "WHERE" -> "WHERE_").
+#[allow(non_upper_case_globals)]
+pub const WHERE_: i32 = 722;
 /// Token WHITESPACE_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WHITESPACE_P: i32 = 723;
+pub const r#WHITESPACE_P: i32 = 723;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WHITESPACE_P (renamed: raw-illegal "WHITESPACE_P" -> "WHITESPACE_P_").
+#[allow(non_upper_case_globals)]
+pub const WHITESPACE_P_: i32 = 723;
 /// Token WINDOW, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WINDOW: i32 = 724;
+pub const r#WINDOW: i32 = 724;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WINDOW (renamed: raw-illegal "WINDOW" -> "WINDOW_").
+#[allow(non_upper_case_globals)]
+pub const WINDOW_: i32 = 724;
 /// Token WITH, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WITH: i32 = 725;
+pub const r#WITH: i32 = 725;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WITH (renamed: raw-illegal "WITH" -> "WITH_").
+#[allow(non_upper_case_globals)]
+pub const WITH_: i32 = 725;
 /// Token WITHIN, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WITHIN: i32 = 726;
+pub const r#WITHIN: i32 = 726;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WITHIN (renamed: raw-illegal "WITHIN" -> "WITHIN_").
+#[allow(non_upper_case_globals)]
+pub const WITHIN_: i32 = 726;
 /// Token WITHOUT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WITHOUT: i32 = 727;
+pub const r#WITHOUT: i32 = 727;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WITHOUT (renamed: raw-illegal "WITHOUT" -> "WITHOUT_").
+#[allow(non_upper_case_globals)]
+pub const WITHOUT_: i32 = 727;
 /// Token WORK, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WORK: i32 = 728;
+pub const r#WORK: i32 = 728;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WORK (renamed: raw-illegal "WORK" -> "WORK_").
+#[allow(non_upper_case_globals)]
+pub const WORK_: i32 = 728;
 /// Token WRAPPER, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WRAPPER: i32 = 729;
+pub const r#WRAPPER: i32 = 729;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WRAPPER (renamed: raw-illegal "WRAPPER" -> "WRAPPER_").
+#[allow(non_upper_case_globals)]
+pub const WRAPPER_: i32 = 729;
 /// Token WRITE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WRITE: i32 = 730;
+pub const r#WRITE: i32 = 730;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WRITE (renamed: raw-illegal "WRITE" -> "WRITE_").
+#[allow(non_upper_case_globals)]
+pub const WRITE_: i32 = 730;
 /// Token XML_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XML_P: i32 = 731;
+pub const r#XML_P: i32 = 731;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XML_P (renamed: raw-illegal "XML_P" -> "XML_P_").
+#[allow(non_upper_case_globals)]
+pub const XML_P_: i32 = 731;
 /// Token XMLATTRIBUTES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLATTRIBUTES: i32 = 732;
+pub const r#XMLATTRIBUTES: i32 = 732;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLATTRIBUTES (renamed: raw-illegal "XMLATTRIBUTES" -> "XMLATTRIBUTES_").
+#[allow(non_upper_case_globals)]
+pub const XMLATTRIBUTES_: i32 = 732;
 /// Token XMLCONCAT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLCONCAT: i32 = 733;
+pub const r#XMLCONCAT: i32 = 733;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLCONCAT (renamed: raw-illegal "XMLCONCAT" -> "XMLCONCAT_").
+#[allow(non_upper_case_globals)]
+pub const XMLCONCAT_: i32 = 733;
 /// Token XMLELEMENT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLELEMENT: i32 = 734;
+pub const r#XMLELEMENT: i32 = 734;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLELEMENT (renamed: raw-illegal "XMLELEMENT" -> "XMLELEMENT_").
+#[allow(non_upper_case_globals)]
+pub const XMLELEMENT_: i32 = 734;
 /// Token XMLEXISTS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLEXISTS: i32 = 735;
+pub const r#XMLEXISTS: i32 = 735;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLEXISTS (renamed: raw-illegal "XMLEXISTS" -> "XMLEXISTS_").
+#[allow(non_upper_case_globals)]
+pub const XMLEXISTS_: i32 = 735;
 /// Token XMLFOREST, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLFOREST: i32 = 736;
+pub const r#XMLFOREST: i32 = 736;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLFOREST (renamed: raw-illegal "XMLFOREST" -> "XMLFOREST_").
+#[allow(non_upper_case_globals)]
+pub const XMLFOREST_: i32 = 736;
 /// Token XMLNAMESPACES, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLNAMESPACES: i32 = 737;
+pub const r#XMLNAMESPACES: i32 = 737;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLNAMESPACES (renamed: raw-illegal "XMLNAMESPACES" -> "XMLNAMESPACES_").
+#[allow(non_upper_case_globals)]
+pub const XMLNAMESPACES_: i32 = 737;
 /// Token XMLPARSE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLPARSE: i32 = 738;
+pub const r#XMLPARSE: i32 = 738;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLPARSE (renamed: raw-illegal "XMLPARSE" -> "XMLPARSE_").
+#[allow(non_upper_case_globals)]
+pub const XMLPARSE_: i32 = 738;
 /// Token XMLPI, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLPI: i32 = 739;
+pub const r#XMLPI: i32 = 739;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLPI (renamed: raw-illegal "XMLPI" -> "XMLPI_").
+#[allow(non_upper_case_globals)]
+pub const XMLPI_: i32 = 739;
 /// Token XMLROOT, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLROOT: i32 = 740;
+pub const r#XMLROOT: i32 = 740;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLROOT (renamed: raw-illegal "XMLROOT" -> "XMLROOT_").
+#[allow(non_upper_case_globals)]
+pub const XMLROOT_: i32 = 740;
 /// Token XMLSERIALIZE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLSERIALIZE: i32 = 741;
+pub const r#XMLSERIALIZE: i32 = 741;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLSERIALIZE (renamed: raw-illegal "XMLSERIALIZE" -> "XMLSERIALIZE_").
+#[allow(non_upper_case_globals)]
+pub const XMLSERIALIZE_: i32 = 741;
 /// Token XMLTABLE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const XMLTABLE: i32 = 742;
+pub const r#XMLTABLE: i32 = 742;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token XMLTABLE (renamed: raw-illegal "XMLTABLE" -> "XMLTABLE_").
+#[allow(non_upper_case_globals)]
+pub const XMLTABLE_: i32 = 742;
 /// Token YEAR_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const YEAR_P: i32 = 743;
+pub const r#YEAR_P: i32 = 743;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token YEAR_P (renamed: raw-illegal "YEAR_P" -> "YEAR_P_").
+#[allow(non_upper_case_globals)]
+pub const YEAR_P_: i32 = 743;
 /// Token YES_P, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const YES_P: i32 = 744;
+pub const r#YES_P: i32 = 744;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token YES_P (renamed: raw-illegal "YES_P" -> "YES_P_").
+#[allow(non_upper_case_globals)]
+pub const YES_P_: i32 = 744;
 /// Token ZONE, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const ZONE: i32 = 745;
+pub const r#ZONE: i32 = 745;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token ZONE (renamed: raw-illegal "ZONE" -> "ZONE_").
+#[allow(non_upper_case_globals)]
+pub const ZONE_: i32 = 745;
 /// Token FORMAT_LA, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const FORMAT_LA: i32 = 746;
+pub const r#FORMAT_LA: i32 = 746;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token FORMAT_LA (renamed: raw-illegal "FORMAT_LA" -> "FORMAT_LA_").
+#[allow(non_upper_case_globals)]
+pub const FORMAT_LA_: i32 = 746;
 /// Token NOT_LA, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NOT_LA: i32 = 747;
+pub const r#NOT_LA: i32 = 747;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NOT_LA (renamed: raw-illegal "NOT_LA" -> "NOT_LA_").
+#[allow(non_upper_case_globals)]
+pub const NOT_LA_: i32 = 747;
 /// Token NULLS_LA, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const NULLS_LA: i32 = 748;
+pub const r#NULLS_LA: i32 = 748;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token NULLS_LA (renamed: raw-illegal "NULLS_LA" -> "NULLS_LA_").
+#[allow(non_upper_case_globals)]
+pub const NULLS_LA_: i32 = 748;
 /// Token WITH_LA, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WITH_LA: i32 = 749;
+pub const r#WITH_LA: i32 = 749;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WITH_LA (renamed: raw-illegal "WITH_LA" -> "WITH_LA_").
+#[allow(non_upper_case_globals)]
+pub const WITH_LA_: i32 = 749;
 /// Token WITHOUT_LA, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const WITHOUT_LA: i32 = 750;
+pub const r#WITHOUT_LA: i32 = 750;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token WITHOUT_LA (renamed: raw-illegal "WITHOUT_LA" -> "WITHOUT_LA_").
+#[allow(non_upper_case_globals)]
+pub const WITHOUT_LA_: i32 = 750;
 /// Token MODE_TYPE_NAME, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MODE_TYPE_NAME: i32 = 751;
+pub const r#MODE_TYPE_NAME: i32 = 751;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MODE_TYPE_NAME (renamed: raw-illegal "MODE_TYPE_NAME" -> "MODE_TYPE_NAME_").
+#[allow(non_upper_case_globals)]
+pub const MODE_TYPE_NAME_: i32 = 751;
 /// Token MODE_PLPGSQL_EXPR, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MODE_PLPGSQL_EXPR: i32 = 752;
+pub const r#MODE_PLPGSQL_EXPR: i32 = 752;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MODE_PLPGSQL_EXPR (renamed: raw-illegal "MODE_PLPGSQL_EXPR" -> "MODE_PLPGSQL_EXPR_").
+#[allow(non_upper_case_globals)]
+pub const MODE_PLPGSQL_EXPR_: i32 = 752;
 /// Token MODE_PLPGSQL_ASSIGN1, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MODE_PLPGSQL_ASSIGN1: i32 = 753;
+pub const r#MODE_PLPGSQL_ASSIGN1: i32 = 753;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MODE_PLPGSQL_ASSIGN1 (renamed: raw-illegal "MODE_PLPGSQL_ASSIGN1" -> "MODE_PLPGSQL_ASSIGN1_").
+#[allow(non_upper_case_globals)]
+pub const MODE_PLPGSQL_ASSIGN1_: i32 = 753;
 /// Token MODE_PLPGSQL_ASSIGN2, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MODE_PLPGSQL_ASSIGN2: i32 = 754;
+pub const r#MODE_PLPGSQL_ASSIGN2: i32 = 754;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MODE_PLPGSQL_ASSIGN2 (renamed: raw-illegal "MODE_PLPGSQL_ASSIGN2" -> "MODE_PLPGSQL_ASSIGN2_").
+#[allow(non_upper_case_globals)]
+pub const MODE_PLPGSQL_ASSIGN2_: i32 = 754;
 /// Token MODE_PLPGSQL_ASSIGN3, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const MODE_PLPGSQL_ASSIGN3: i32 = 755;
+pub const r#MODE_PLPGSQL_ASSIGN3: i32 = 755;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token MODE_PLPGSQL_ASSIGN3 (renamed: raw-illegal "MODE_PLPGSQL_ASSIGN3" -> "MODE_PLPGSQL_ASSIGN3_").
+#[allow(non_upper_case_globals)]
+pub const MODE_PLPGSQL_ASSIGN3_: i32 = 755;
 /// Token UMINUS, to be returned by the scanner.
 #[allow(non_upper_case_globals)]
-pub const UMINUS: i32 = 756;
+pub const r#UMINUS: i32 = 756;
+
+
+    /* raw-illegal 四名（crate/self/Self/super）：改用 <id>_ 后缀形态并显
+       式注释改名（使用侧按常量名检索即可）。 */
+    /// Token UMINUS (renamed: raw-illegal "UMINUS" -> "UMINUS_").
+#[allow(non_upper_case_globals)]
+pub const UMINUS_: i32 = 756;
 
 // ---- 符号名表（verbose 错误消息用；含引号形式，显示时剥引号）----
 // 对照 yacc.c 的 yytname。
@@ -27774,9 +31288,9 @@ macro_rules! idx { ($t:expr, $i:expr) => { $t[$i] } }
 // YYTRANSLATE(TOKEN-NUM)：外部码 -> 符号码（对照 yacc.c:669-683）。
 // C 原文：#define YYTRANSLATE(YYX)
 //   (0 <= (YYX) && (YYX) <= YYMAXUTOK ? yytranslate[YYX] : YYUNDEFTOK)
-fn yytranslate_(yyx: i32) -> usize {
-    if (0..=YYMAXUTOK).contains(&yyx) {
-        idx!(YYTRANSLATE, yyx as usize) as usize
+fn yytranslate_(yy_x: i32) -> usize {
+    if (0..=YYMAXUTOK).contains(&yy_x) {
+        idx!(YYTRANSLATE, yy_x as usize) as usize
     } else {
         2 as usize
     }
@@ -27806,40 +31320,40 @@ fn yyname_of(yystr: &str) -> String {
 //   len==2..=5 -> unexpected + 期望列表（格式串 YYCASE_(N)）
 #[allow(dead_code)]
 fn yy_expected_tokens(yystate: i32, yytoken_present: bool, yytoken: usize) -> Vec<String> {
-    let mut yyarg: Vec<String> = Vec::new();
+    let mut yy_arg_list: Vec<String> = Vec::new();
     if yytoken_present {
-        yyarg.push(yyname_of(idx!(YYTNAME, yytoken)));
-        let mut yycount: usize = 0;
+        yy_arg_list.push(yyname_of(idx!(YYTNAME, yytoken)));
+        let mut yy_count: usize = 0;
         let yyn = idx!(YYPACT, yystate as usize) as i32;
         if yyn != YYPACT_NINF {
-            // C：yyxbegin = -yyn（负 pact 起点技巧，避开 YYCHECK 负索引）。
-            let yyxbegin: i32 = if yyn < 0 { -yyn } else { 0 };
-            let yychecklim: i32 = YYLAST as i32 - yyn + 1;
-            let yyxend: i32 = if yychecklim < YYNTOKENS as i32 { yychecklim } else { YYNTOKENS as i32 };
-            let mut yyx = yyxbegin;
-            let mut overflow = false;
-            while yyx < yyxend {
-                let i = (yyx + yyn) as usize;
-                if idx!(YYCHECK, i) as i32 == yyx
-                    && yyx != 1
-                    && !yytable_value_is_error_(idx!(YYTABLE, i) as i32)
+            // C：yy_xbegin = -yyn（负 pact 起点技巧，避开 YYCHECK 负索引）。
+            let yy_xbegin: i32 = if yyn < 0 { -yyn } else { 0 };
+            let yy_checklim: i32 = YYLAST as i32 - yyn + 1;
+            let yy_xend: i32 = if yy_checklim < YYNTOKENS as i32 { yy_checklim } else { YYNTOKENS as i32 };
+            let mut yy_x = yy_xbegin;
+            let mut yy_overflow = false;
+            while yy_x < yy_xend {
+                let yy_i = (yy_x + yyn) as usize;
+                if idx!(YYCHECK, yy_i) as i32 == yy_x
+                    && yy_x != 1
+                    && !yytable_value_is_error_(idx!(YYTABLE, yy_i) as i32)
                 {
-                    if yycount == 4 {
-                        // C: yycount == yyargn -> return 0 -> 仅保留意外 token。
-                        overflow = true;
+                    if yy_count == 4 {
+                        // C: yy_count == yyargn -> return 0 -> 仅保留意外 token。
+                        yy_overflow = true;
                         break;
                     }
-                    yyarg.push(yyname_of(idx!(YYTNAME, yyx as usize)));
-                    yycount += 1;
+                    yy_arg_list.push(yyname_of(idx!(YYTNAME, yy_x as usize)));
+                    yy_count += 1;
                 }
-                yyx += 1;
+                yy_x += 1;
             }
-            if overflow {
-                yyarg.truncate(1);
+            if yy_overflow {
+                yy_arg_list.truncate(1);
             }
         }
     }
-    yyarg
+    yy_arg_list
 }
 
 // ---- 解析器入口 ----
@@ -27872,7 +31386,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 
     // C 原文（256-291）三栈：yyssa/yyss/yyssp、yyvsa/yyvs/yyvsp、yylsa/yyls/yylsp。
     // Rust：Vec 三栈；YYINITDEPTH 为初始容量；YYMAXDEPTH 为上限
-    // （grow 对照 yacc.c:1727-1791；yyoverflow 用户路径与 YYSTACK_RELOCATE
+    // （grow 对照 yacc.c:1727-1791；yy_overflow 用户路径与 YYSTACK_RELOCATE
     // 由 Vec 自动增长取代，偏差记录于 README-fork.md）。
     let mut yys: Vec<i32> = Vec::with_capacity(YYINITDEPTH);
     let mut yyv: Vec<core_YYSType> = Vec::with_capacity(YYINITDEPTH);
@@ -27984,9 +31498,9 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
                 yylen = idx!(YYR2, yyn as usize) as usize;
                 let yyrule = yyn as usize;
                 // 取走 RHS 帧（所有权语义：槽位留 Default，见 README-fork.md）。
-                let split = yyv.len() - yylen;
-                let mut yyframe: Vec<core_YYSType> = yyv.drain(split..).collect();
-                let mut yyflocs: Vec<YyLoc> = yyl.drain(split..).collect();
+                let yy_split = yyv.len() - yylen;
+                let mut yyframe: Vec<core_YYSType> = yyv.drain(yy_split..).collect();
+                let mut yyflocs: Vec<YyLoc> = yyl.drain(yy_split..).collect();
                 // C 1928：yyval = yyvsp[1-yylen]（默认 $$ = $1）。
                 // yylen==0 时 C 读栈顶未定义值（undocumented），Java 取栈顶；
                 // Rust 干净起 Default（偏差记录于 README-fork.md）。
@@ -51807,9 +55321,9 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
                 }
 
 
-/* "/tmp/gram_gen.rs":51811  */
+/* "/tmp/gram_gen2.rs":55325  */
 
-                    _ => {}
+                    yy__ => {}
                 }
                 // C 的 YYxxx 宏为立即 goto；这里经 Cell 在动作后派发（语义等价）。
                 match yyctl.get() {
@@ -51821,17 +55335,17 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
                 }
                 // C 1963-1967：YYPOPSTACK(yylen)；压 yyval/yyloc。
                 //   （值/位置已在帧中取走，这里补状态栈对齐并压入结果。）
-                let cut = yys.len() - yylen;
-                yys.truncate(cut);
+                let yy_cut = yys.len() - yylen;
+                yys.truncate(yy_cut);
                 yylen = 0;
                 yyv.push(yyval);
                 yyl.push(yyloc);
                 // C 1972-1978：goto 态计算（yypgoto/yycheck/yytable vs yydefgoto）。
                 let yylhs = (idx!(YYR1, yyrule) as i32 - YYNTOKENS as i32) as usize;
-                let top = *yys.last().unwrap();
-                let yyi = idx!(YYPGOTO, yylhs) as i32 + top;
+                let yy_top = *yys.last().unwrap();
+                let yyi = idx!(YYPGOTO, yylhs) as i32 + yy_top;
                 yystate = if yyi >= 0 && yyi <= YYLAST as i32
-                    && idx!(YYCHECK, yyi as usize) as i32 == top
+                    && idx!(YYCHECK, yyi as usize) as i32 == yy_top
                 {
                     idx!(YYTABLE, yyi as usize) as i32
                 } else {
@@ -51872,8 +55386,8 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
             Label::ErrorLab => {
                 yynerrs += 1;
                 // C 2077-2080：YYPOPSTACK(yylen)，不跑析构（值已在帧中）。
-                let cut = yys.len() - yylen;
-                yys.truncate(cut);
+                let yy_cut = yys.len() - yylen;
+                yys.truncate(yy_cut);
                 yylen = 0;
                 yystate = *yys.last().unwrap();
                 yylabel = Label::ErrLab1;
@@ -51887,12 +55401,12 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
                 loop {
                     yyn = idx!(YYPACT, yystate as usize) as i32;
                     if yyn != YYPACT_NINF {
-                        let i = (yyn + 1) as usize;
-                        if i <= YYLAST
-                            && idx!(YYCHECK, i) as i32 == 1
-                            && idx!(YYTABLE, i) > 0
+                        let yy_ei = (yyn + 1) as usize;
+                        if yy_ei <= YYLAST
+                            && idx!(YYCHECK, yy_ei) as i32 == 1
+                            && idx!(YYTABLE, yy_ei) > 0
                         {
-                            yyn = idx!(YYTABLE, i) as i32;
+                            yyn = idx!(YYTABLE, yy_ei) as i32;
                             break;
                         }
                     }
@@ -51919,14 +55433,14 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 
     // -------- yyreturnlab（C 2163-2205）--------
     // C 2177：YYPOPSTACK(yylen)（YYABORT/ACCEPT 时当前规则不回收）。
-    let cut = yys.len().saturating_sub(yylen);
-    yys.truncate(cut);
-    yyv.truncate(cut);
-    yyl.truncate(cut);
+    let yy_cut = yys.len().saturating_sub(yylen);
+    yys.truncate(yy_cut);
+    yyv.truncate(yy_cut);
+    yyl.truncate(yy_cut);
     // C 2179-2184：清栈循环 yydestruct("Cleanup: popping")——Rust 的 truncate
     //   即 Drop（无 %destructor，偏差记录于 README-fork.md）。
     // C 2193-2201：释放增长栈/消息缓冲——Vec 自动。
-    let _ = yynerrs;
+    let yy__ = yynerrs;
     yyresult
 }
 

@@ -1,0 +1,22314 @@
+
+
+%define api.value.type {yySymType}
+%code top {
+// TODO(adapt)：yySymType 为 %union 的 Rust 镜像，随动作族
+// 翻译逐字段补全（v0 空壳：桩动作不访问字段，可先编译）。
+#[allow(non_camel_case_types)]
+#[derive(Clone, Default, Debug)]
+pub struct yySymType;
+}
+
+
+%token	<ident>
+
+	/*yy:token "%c"     */
+	identifier           "identifier"
+	asof                 "AS OF"
+	toTimestamp          "TO TIMESTAMP"
+	toTSO                "TO TSO"
+	memberof             "MEMBER OF"
+	optionallyEnclosedBy "OPTIONALLY ENCLOSED BY"
+
+	/*yy:token "_%c"    */
+	underscoreCS "UNDERSCORE_CHARSET"
+
+	/*yy:token "\"%c\"" */
+	stringLit          "string literal"
+	singleAtIdentifier "identifier with single leading at"
+	doubleAtIdentifier "identifier with double leading at"
+	invalid            "a special token never used by parser, used by lexer to indicate error"
+	hintComment        "an optimizer hint"
+	andand             "&&"
+	pipes              "||"
+
+	/* The following tokens belong to ODBCDateTimeType. */
+	odbcDateType      "d"
+	odbcTimeType      "t"
+	odbcTimestampType "ts"
+
+	/* The following tokens belong to ReservedKeyword. Notice: make sure these tokens are contained in ReservedKeyword. */
+	add               "ADD"
+	all               "ALL"
+	alter             "ALTER"
+	analyze           "ANALYZE"
+	and               "AND"
+	array             "ARRAY"
+	as                "AS"
+	asc               "ASC"
+	between           "BETWEEN"
+	bigIntType        "BIGINT"
+	binaryType        "BINARY"
+	blobType          "BLOB"
+	both              "BOTH"
+	by                "BY"
+	call              "CALL"
+	cascade           "CASCADE"
+	caseKwd           "CASE"
+	change            "CHANGE"
+	charType          "CHAR"
+	character         "CHARACTER"
+	check             "CHECK"
+	collate           "COLLATE"
+	column            "COLUMN"
+	constraint        "CONSTRAINT"
+	continueKwd       "CONTINUE"
+	convert           "CONVERT"
+	create            "CREATE"
+	cross             "CROSS"
+	cumeDist          "CUME_DIST"
+	currentDate       "CURRENT_DATE"
+	currentRole       "CURRENT_ROLE"
+	currentTime       "CURRENT_TIME"
+	currentTs         "CURRENT_TIMESTAMP"
+	currentUser       "CURRENT_USER"
+	cursor            "CURSOR"
+	database          "DATABASE"
+	databases         "DATABASES"
+	dayHour           "DAY_HOUR"
+	dayMicrosecond    "DAY_MICROSECOND"
+	dayMinute         "DAY_MINUTE"
+	daySecond         "DAY_SECOND"
+	decimalType       "DECIMAL"
+	defaultKwd        "DEFAULT"
+	delayed           "DELAYED"
+	deleteKwd         "DELETE"
+	denseRank         "DENSE_RANK"
+	desc              "DESC"
+	describe          "DESCRIBE"
+	distinct          "DISTINCT"
+	distinctRow       "DISTINCTROW"
+	div               "DIV"
+	doubleType        "DOUBLE"
+	drop              "DROP"
+	dual              "DUAL"
+	elseKwd           "ELSE"
+	elseIfKwd         "ELSEIF"
+	enclosed          "ENCLOSED"
+	escaped           "ESCAPED"
+	except            "EXCEPT"
+	exists            "EXISTS"
+	exit              "EXIT"
+	explain           "EXPLAIN"
+	falseKwd          "FALSE"
+	fetch             "FETCH"
+	firstValue        "FIRST_VALUE"
+	floatType         "FLOAT"
+	float4Type        "FLOAT4"
+	float8Type        "FLOAT8"
+	forKwd            "FOR"
+	force             "FORCE"
+	foreign           "FOREIGN"
+	from              "FROM"
+	fulltext          "FULLTEXT"
+	generated         "GENERATED"
+	grant             "GRANT"
+	group             "GROUP"
+	groups            "GROUPS"
+	having            "HAVING"
+	highPriority      "HIGH_PRIORITY"
+	hourMicrosecond   "HOUR_MICROSECOND"
+	hourMinute        "HOUR_MINUTE"
+	hourSecond        "HOUR_SECOND"
+	ifKwd             "IF"
+	ignore            "IGNORE"
+	ilike             "ILIKE"
+	in                "IN"
+	index             "INDEX"
+	infile            "INFILE"
+	inner             "INNER"
+	inout             "INOUT"
+	insert            "INSERT"
+	intType           "INT"
+	int1Type          "INT1"
+	int2Type          "INT2"
+	int3Type          "INT3"
+	int4Type          "INT4"
+	int8Type          "INT8"
+	integerType       "INTEGER"
+	intersect         "INTERSECT"
+	interval          "INTERVAL"
+	into              "INTO"
+	is                "IS"
+	iterate           "ITERATE"
+	join              "JOIN"
+	key               "KEY"
+	keys              "KEYS"
+	kill              "KILL"
+	lag               "LAG"
+	lastValue         "LAST_VALUE"
+	lead              "LEAD"
+	leading           "LEADING"
+	leave             "LEAVE"
+	left              "LEFT"
+	like              "LIKE"
+	limit             "LIMIT"
+	linear            "LINEAR"
+	lines             "LINES"
+	load              "LOAD"
+	localTime         "LOCALTIME"
+	localTs           "LOCALTIMESTAMP"
+	lock              "LOCK"
+	long              "LONG"
+	longblobType      "LONGBLOB"
+	longtextType      "LONGTEXT"
+	lowPriority       "LOW_PRIORITY"
+	match             "MATCH"
+	maxValue          "MAXVALUE"
+	mediumblobType    "MEDIUMBLOB"
+	mediumIntType     "MEDIUMINT"
+	mediumtextType    "MEDIUMTEXT"
+	middleIntType     "MIDDLEINT"
+	minuteMicrosecond "MINUTE_MICROSECOND"
+	minuteSecond      "MINUTE_SECOND"
+	mod               "MOD"
+	natural           "NATURAL"
+	not               "NOT"
+	noWriteToBinLog   "NO_WRITE_TO_BINLOG"
+	nthValue          "NTH_VALUE"
+	ntile             "NTILE"
+	null              "NULL"
+	numericType       "NUMERIC"
+	of                "OF"
+	on                "ON"
+	optimize          "OPTIMIZE"
+	option            "OPTION"
+	optionally        "OPTIONALLY"
+	or                "OR"
+	order             "ORDER"
+	out               "OUT"
+	outer             "OUTER"
+	outfile           "OUTFILE"
+	over              "OVER"
+	partition         "PARTITION"
+	percentRank       "PERCENT_RANK"
+	precisionType     "PRECISION"
+	primary           "PRIMARY"
+	procedure         "PROCEDURE"
+	rangeKwd          "RANGE"
+	rank              "RANK"
+	read              "READ"
+	realType          "REAL"
+	recursive         "RECURSIVE"
+	references        "REFERENCES"
+	regexpKwd         "REGEXP"
+	release           "RELEASE"
+	rename            "RENAME"
+	repeat            "REPEAT"
+	replace           "REPLACE"
+	require           "REQUIRE"
+	restrict          "RESTRICT"
+	revoke            "REVOKE"
+	right             "RIGHT"
+	rlike             "RLIKE"
+	row               "ROW"
+	rows              "ROWS"
+	rowNumber         "ROW_NUMBER"
+	secondMicrosecond "SECOND_MICROSECOND"
+	selectKwd         "SELECT"
+	set               "SET"
+	show              "SHOW"
+	smallIntType      "SMALLINT"
+	spatial           "SPATIAL"
+	sql               "SQL"
+	sqlexception      "SQLEXCEPTION"
+	sqlstate          "SQLSTATE"
+	sqlwarning        "SQLWARNING"
+	sqlBigResult      "SQL_BIG_RESULT"
+	sqlCalcFoundRows  "SQL_CALC_FOUND_ROWS"
+	sqlSmallResult    "SQL_SMALL_RESULT"
+	ssl               "SSL"
+	starting          "STARTING"
+	stored            "STORED"
+	straightJoin      "STRAIGHT_JOIN"
+	tableKwd          "TABLE"
+	tableSample       "TABLESAMPLE"
+	terminated        "TERMINATED"
+	then              "THEN"
+	tidbCurrentTSO    "TIDB_CURRENT_TSO"
+	tinyblobType      "TINYBLOB"
+	tinyIntType       "TINYINT"
+	tinytextType      "TINYTEXT"
+	to                "TO"
+	trailing          "TRAILING"
+	trigger           "TRIGGER"
+	trueKwd           "TRUE"
+	union             "UNION"
+	unique            "UNIQUE"
+	unlock            "UNLOCK"
+	unsigned          "UNSIGNED"
+	until             "UNTIL"
+	update            "UPDATE"
+	usage             "USAGE"
+	use               "USE"
+	using             "USING"
+	utcDate           "UTC_DATE"
+	utcTime           "UTC_TIME"
+	utcTimestamp      "UTC_TIMESTAMP"
+	values            "VALUES"
+	varbinaryType     "VARBINARY"
+	varcharType       "VARCHAR"
+	varcharacter      "VARCHARACTER"
+	varying           "VARYING"
+	virtual           "VIRTUAL"
+	when              "WHEN"
+	where             "WHERE"
+	while             "WHILE"
+	window            "WINDOW"
+	with              "WITH"
+	write             "WRITE"
+	xor               "XOR"
+	yearMonth         "YEAR_MONTH"
+	zerofill          "ZEROFILL"
+
+	/* The following tokens belong to UnReservedKeyword. Notice: make sure these tokens are contained in UnReservedKeyword. */
+	account               "ACCOUNT"
+	action                "ACTION"
+	advise                "ADVISE"
+	after                 "AFTER"
+	against               "AGAINST"
+	ago                   "AGO"
+	algorithm             "ALGORITHM"
+	always                "ALWAYS"
+	any                   "ANY"
+	apply                 "APPLY"
+	ascii                 "ASCII"
+	attribute             "ATTRIBUTE"
+	attributes            "ATTRIBUTES"
+	autoIdCache           "AUTO_ID_CACHE"
+	autoIncrement         "AUTO_INCREMENT"
+	autoRandom            "AUTO_RANDOM"
+	autoRandomBase        "AUTO_RANDOM_BASE"
+	avg                   "AVG"
+	avgRowLength          "AVG_ROW_LENGTH"
+	backend               "BACKEND"
+	backup                "BACKUP"
+	backups               "BACKUPS"
+	bdr                   "BDR"
+	begin                 "BEGIN"
+	bernoulli             "BERNOULLI"
+	binding               "BINDING"
+	bindings              "BINDINGS"
+	bindingCache          "BINDING_CACHE"
+	binlog                "BINLOG"
+	bitType               "BIT"
+	block                 "BLOCK"
+	boolType              "BOOL"
+	booleanType           "BOOLEAN"
+	btree                 "BTREE"
+	byteType              "BYTE"
+	cache                 "CACHE"
+	calibrate             "CALIBRATE"
+	capture               "CAPTURE"
+	cascaded              "CASCADED"
+	causal                "CAUSAL"
+	chain                 "CHAIN"
+	charsetKwd            "CHARSET"
+	checkpoint            "CHECKPOINT"
+	checksum              "CHECKSUM"
+	checksumConcurrency   "CHECKSUM_CONCURRENCY"
+	cipher                "CIPHER"
+	cleanup               "CLEANUP"
+	client                "CLIENT"
+	clientErrorsSummary   "CLIENT_ERRORS_SUMMARY"
+	close                 "CLOSE"
+	cluster               "CLUSTER"
+	clustered             "CLUSTERED"
+	coalesce              "COALESCE"
+	collation             "COLLATION"
+	columns               "COLUMNS"
+	columnFormat          "COLUMN_FORMAT"
+	comment               "COMMENT"
+	commit                "COMMIT"
+	committed             "COMMITTED"
+	compact               "COMPACT"
+	compressed            "COMPRESSED"
+	compression           "COMPRESSION"
+	compressionLevel      "COMPRESSION_LEVEL"
+	compressionType       "COMPRESSION_TYPE"
+	concurrency           "CONCURRENCY"
+	config                "CONFIG"
+	connection            "CONNECTION"
+	consistency           "CONSISTENCY"
+	consistent            "CONSISTENT"
+	context               "CONTEXT"
+	cpu                   "CPU"
+	csvBackslashEscape    "CSV_BACKSLASH_ESCAPE"
+	csvDelimiter          "CSV_DELIMITER"
+	csvHeader             "CSV_HEADER"
+	csvNotNull            "CSV_NOT_NULL"
+	csvNull               "CSV_NULL"
+	csvSeparator          "CSV_SEPARATOR"
+	csvTrimLastSeparators "CSV_TRIM_LAST_SEPARATORS"
+	current               "CURRENT"
+	cycle                 "CYCLE"
+	data                  "DATA"
+	dateType              "DATE"
+	datetimeType          "DATETIME"
+	day                   "DAY"
+	deallocate            "DEALLOCATE"
+	declare               "DECLARE"
+	definer               "DEFINER"
+	delayKeyWrite         "DELAY_KEY_WRITE"
+	digest                "DIGEST"
+	directory             "DIRECTORY"
+	disable               "DISABLE"
+	disabled              "DISABLED"
+	discard               "DISCARD"
+	disk                  "DISK"
+	do                    "DO"
+	duplicate             "DUPLICATE"
+	dynamic               "DYNAMIC"
+	enable                "ENABLE"
+	enabled               "ENABLED"
+	encryption            "ENCRYPTION"
+	encryptionKeyFile     "ENCRYPTION_KEYFILE"
+	encryptionMethod      "ENCRYPTION_METHOD"
+	end                   "END"
+	enforced              "ENFORCED"
+	engine                "ENGINE"
+	engines               "ENGINES"
+	enum                  "ENUM"
+	errorKwd              "ERROR"
+	identSQLErrors        "ERRORS"
+	escape                "ESCAPE"
+	event                 "EVENT"
+	events                "EVENTS"
+	evolve                "EVOLVE"
+	exchange              "EXCHANGE"
+	exclusive             "EXCLUSIVE"
+	execute               "EXECUTE"
+	expansion             "EXPANSION"
+	expire                "EXPIRE"
+	extended              "EXTENDED"
+	failedLoginAttempts   "FAILED_LOGIN_ATTEMPTS"
+	faultsSym             "FAULTS"
+	fields                "FIELDS"
+	file                  "FILE"
+	first                 "FIRST"
+	fixed                 "FIXED"
+	flush                 "FLUSH"
+	following             "FOLLOWING"
+	format                "FORMAT"
+	found                 "FOUND"
+	full                  "FULL"
+	function              "FUNCTION"
+	general               "GENERAL"
+	global                "GLOBAL"
+	grants                "GRANTS"
+	handler               "HANDLER"
+	hash                  "HASH"
+	help                  "HELP"
+	histogram             "HISTOGRAM"
+	history               "HISTORY"
+	hosts                 "HOSTS"
+	hour                  "HOUR"
+	hypo                  "HYPO"
+	identified            "IDENTIFIED"
+	ignoreStats           "IGNORE_STATS"
+	importKwd             "IMPORT"
+	imports               "IMPORTS"
+	increment             "INCREMENT"
+	incremental           "INCREMENTAL"
+	indexes               "INDEXES"
+	insertMethod          "INSERT_METHOD"
+	instance              "INSTANCE"
+	invisible             "INVISIBLE"
+	invoker               "INVOKER"
+	io                    "IO"
+	ipc                   "IPC"
+	isolation             "ISOLATION"
+	issuer                "ISSUER"
+	jsonType              "JSON"
+	keyBlockSize          "KEY_BLOCK_SIZE"
+	labels                "LABELS"
+	language              "LANGUAGE"
+	last                  "LAST"
+	lastval               "LASTVAL"
+	lastBackup            "LAST_BACKUP"
+	less                  "LESS"
+	level                 "LEVEL"
+	list                  "LIST"
+	loadStats             "LOAD_STATS"
+	local                 "LOCAL"
+	location              "LOCATION"
+	locked                "LOCKED"
+	logs                  "LOGS"
+	master                "MASTER"
+	maxConnectionsPerHour "MAX_CONNECTIONS_PER_HOUR"
+	max_idxnum            "MAX_IDXNUM"
+	max_minutes           "MAX_MINUTES"
+	maxQueriesPerHour     "MAX_QUERIES_PER_HOUR"
+	maxRows               "MAX_ROWS"
+	maxUpdatesPerHour     "MAX_UPDATES_PER_HOUR"
+	maxUserConnections    "MAX_USER_CONNECTIONS"
+	mb                    "MB"
+	member                "MEMBER"
+	memory                "MEMORY"
+	merge                 "MERGE"
+	microsecond           "MICROSECOND"
+	minute                "MINUTE"
+	minValue              "MINVALUE"
+	minRows               "MIN_ROWS"
+	mode                  "MODE"
+	modify                "MODIFY"
+	month                 "MONTH"
+	names                 "NAMES"
+	national              "NATIONAL"
+	ncharType             "NCHAR"
+	never                 "NEVER"
+	next                  "NEXT"
+	nextval               "NEXTVAL"
+	no                    "NO"
+	nocache               "NOCACHE"
+	nocycle               "NOCYCLE"
+	nodegroup             "NODEGROUP"
+	nomaxvalue            "NOMAXVALUE"
+	nominvalue            "NOMINVALUE"
+	nonclustered          "NONCLUSTERED"
+	none                  "NONE"
+	nowait                "NOWAIT"
+	nulls                 "NULLS"
+	nvarcharType          "NVARCHAR"
+	off                   "OFF"
+	offset                "OFFSET"
+	oltpReadOnly          "OLTP_READ_ONLY"
+	oltpReadWrite         "OLTP_READ_WRITE"
+	oltpWriteOnly         "OLTP_WRITE_ONLY"
+	online                "ONLINE"
+	only                  "ONLY"
+	onDuplicate           "ON_DUPLICATE"
+	open                  "OPEN"
+	optional              "OPTIONAL"
+	packKeys              "PACK_KEYS"
+	pageSym               "PAGE"
+	parser                "PARSER"
+	partial               "PARTIAL"
+	partitioning          "PARTITIONING"
+	partitions            "PARTITIONS"
+	password              "PASSWORD"
+	passwordLockTime      "PASSWORD_LOCK_TIME"
+	pause                 "PAUSE"
+	percent               "PERCENT"
+	per_db                "PER_DB"
+	per_table             "PER_TABLE"
+	pipesAsOr
+	plugins               "PLUGINS"
+	point                 "POINT"
+	policy                "POLICY"
+	preceding             "PRECEDING"
+	prepare               "PREPARE"
+	preserve              "PRESERVE"
+	preSplitRegions       "PRE_SPLIT_REGIONS"
+	privileges            "PRIVILEGES"
+	process               "PROCESS"
+	processlist           "PROCESSLIST"
+	profile               "PROFILE"
+	profiles              "PROFILES"
+	proxy                 "PROXY"
+	purge                 "PURGE"
+	quarter               "QUARTER"
+	queries               "QUERIES"
+	query                 "QUERY"
+	quick                 "QUICK"
+	rateLimit             "RATE_LIMIT"
+	rebuild               "REBUILD"
+	recommend             "RECOMMEND"
+	recover               "RECOVER"
+	redundant             "REDUNDANT"
+	reload                "RELOAD"
+	remove                "REMOVE"
+	reorganize            "REORGANIZE"
+	repair                "REPAIR"
+	repeatable            "REPEATABLE"
+	replica               "REPLICA"
+	replicas              "REPLICAS"
+	replication           "REPLICATION"
+	required              "REQUIRED"
+	resource              "RESOURCE"
+	respect               "RESPECT"
+	restart               "RESTART"
+	restore               "RESTORE"
+	restores              "RESTORES"
+	resume                "RESUME"
+	reuse                 "REUSE"
+	reverse               "REVERSE"
+	role                  "ROLE"
+	rollback              "ROLLBACK"
+	rollup                "ROLLUP"
+	routine               "ROUTINE"
+	rowCount              "ROW_COUNT"
+	rowFormat             "ROW_FORMAT"
+	rtree                 "RTREE"
+	san                   "SAN"
+	savepoint             "SAVEPOINT"
+	second                "SECOND"
+	secondary             "SECONDARY"
+	secondaryEngine       "SECONDARY_ENGINE"
+	secondaryLoad         "SECONDARY_LOAD"
+	secondaryUnload       "SECONDARY_UNLOAD"
+	security              "SECURITY"
+	sendCredentialsToTiKV "SEND_CREDENTIALS_TO_TIKV"
+	separator             "SEPARATOR"
+	sequence              "SEQUENCE"
+	serial                "SERIAL"
+	serializable          "SERIALIZABLE"
+	session               "SESSION"
+	setval                "SETVAL"
+	shardRowIDBits        "SHARD_ROW_ID_BITS"
+	share                 "SHARE"
+	shared                "SHARED"
+	shutdown              "SHUTDOWN"
+	signed                "SIGNED"
+	simple                "SIMPLE"
+	skip                  "SKIP"
+	skipSchemaFiles       "SKIP_SCHEMA_FILES"
+	slave                 "SLAVE"
+	slow                  "SLOW"
+	snapshot              "SNAPSHOT"
+	some                  "SOME"
+	source                "SOURCE"
+	sqlBufferResult       "SQL_BUFFER_RESULT"
+	sqlCache              "SQL_CACHE"
+	sqlNoCache            "SQL_NO_CACHE"
+	sqlTsiDay             "SQL_TSI_DAY"
+	sqlTsiHour            "SQL_TSI_HOUR"
+	sqlTsiMinute          "SQL_TSI_MINUTE"
+	sqlTsiMonth           "SQL_TSI_MONTH"
+	sqlTsiQuarter         "SQL_TSI_QUARTER"
+	sqlTsiSecond          "SQL_TSI_SECOND"
+	sqlTsiWeek            "SQL_TSI_WEEK"
+	sqlTsiYear            "SQL_TSI_YEAR"
+	start                 "START"
+	statsAutoRecalc       "STATS_AUTO_RECALC"
+	statsColChoice        "STATS_COL_CHOICE"
+	statsColList          "STATS_COL_LIST"
+	statsOptions          "STATS_OPTIONS"
+	statsPersistent       "STATS_PERSISTENT"
+	statsSamplePages      "STATS_SAMPLE_PAGES"
+	statsSampleRate       "STATS_SAMPLE_RATE"
+	status                "STATUS"
+	storage               "STORAGE"
+	strictFormat          "STRICT_FORMAT"
+	subject               "SUBJECT"
+	subpartition          "SUBPARTITION"
+	subpartitions         "SUBPARTITIONS"
+	super                 "SUPER"
+	swaps                 "SWAPS"
+	switchesSym           "SWITCHES"
+	system                "SYSTEM"
+	systemTime            "SYSTEM_TIME"
+	tables                "TABLES"
+	tablespace            "TABLESPACE"
+	tableChecksum         "TABLE_CHECKSUM"
+	temporary             "TEMPORARY"
+	temptable             "TEMPTABLE"
+	textType              "TEXT"
+	than                  "THAN"
+	tikvImporter          "TIKV_IMPORTER"
+	timeType              "TIME"
+	timestampType         "TIMESTAMP"
+	tokenIssuer           "TOKEN_ISSUER"
+	tpcc                  "TPCC"
+	tpch10                "TPCH_10"
+	trace                 "TRACE"
+	traditional           "TRADITIONAL"
+	transaction           "TRANSACTION"
+	triggers              "TRIGGERS"
+	truncate              "TRUNCATE"
+	tsoType               "TSO"
+	ttl                   "TTL"
+	ttlEnable             "TTL_ENABLE"
+	ttlJobInterval        "TTL_JOB_INTERVAL"
+	tp                    "TYPE"
+	unbounded             "UNBOUNDED"
+	uncommitted           "UNCOMMITTED"
+	undefined             "UNDEFINED"
+	unicodeSym            "UNICODE"
+	unknown               "UNKNOWN"
+	unset                 "UNSET"
+	user                  "USER"
+	validation            "VALIDATION"
+	value                 "VALUE"
+	variables             "VARIABLES"
+	vectorType            "VECTOR"
+	view                  "VIEW"
+	visible               "VISIBLE"
+	wait                  "WAIT"
+	waitTiflashReady      "WAIT_TIFLASH_READY"
+	warnings              "WARNINGS"
+	week                  "WEEK"
+	weightString          "WEIGHT_STRING"
+	without               "WITHOUT"
+	withSysTable          "WITH_SYS_TABLE"
+	workload              "WORKLOAD"
+	x509                  "X509"
+	yearType              "YEAR"
+
+	/* The following tokens belong to NotKeywordToken. Notice: make sure these tokens are contained in NotKeywordToken. */
+	addDate               "ADDDATE"
+	approxCountDistinct   "APPROX_COUNT_DISTINCT"
+	approxPercentile      "APPROX_PERCENTILE"
+	background            "BACKGROUND"
+	bitAnd                "BIT_AND"
+	bitOr                 "BIT_OR"
+	bitXor                "BIT_XOR"
+	bound                 "BOUND"
+	br                    "BR"
+	briefType             "BRIEF"
+	burstable             "BURSTABLE"
+	cast                  "CAST"
+	constraints           "CONSTRAINTS"
+	cooldown              "COOLDOWN"
+	copyKwd               "COPY"
+	curDate               "CURDATE"
+	curTime               "CURTIME"
+	dateAdd               "DATE_ADD"
+	dateSub               "DATE_SUB"
+	defined               "DEFINED"
+	dotType               "DOT"
+	dryRun                "DRYRUN"
+	dump                  "DUMP"
+	endTime               "END_TIME"
+	exact                 "EXACT"
+	execElapsed           "EXEC_ELAPSED"
+	exprPushdownBlacklist "EXPR_PUSHDOWN_BLACKLIST"
+	extract               "EXTRACT"
+	flashback             "FLASHBACK"
+	follower              "FOLLOWER"
+	followerConstraints   "FOLLOWER_CONSTRAINTS"
+	followers             "FOLLOWERS"
+	fullBackupStorage     "FULL_BACKUP_STORAGE"
+	gcTTL                 "GC_TTL"
+	getFormat             "GET_FORMAT"
+	groupConcat           "GROUP_CONCAT"
+	high                  "HIGH"
+	inplace               "INPLACE"
+	instant               "INSTANT"
+	internal              "INTERNAL"
+	ioReadBandwidth       "IO_READ_BANDWIDTH"
+	ioWriteBandwidth      "IO_WRITE_BANDWIDTH"
+	jsonArrayagg          "JSON_ARRAYAGG"
+	jsonObjectAgg         "JSON_OBJECTAGG"
+	leader                "LEADER"
+	leaderConstraints     "LEADER_CONSTRAINTS"
+	learner               "LEARNER"
+	learnerConstraints    "LEARNER_CONSTRAINTS"
+	learners              "LEARNERS"
+	log                   "LOG"
+	low                   "LOW"
+	max                   "MAX"
+	medium                "MEDIUM"
+	metadata              "METADATA"
+	min                   "MIN"
+	hnsw                  "HNSW"
+	next_row_id           "NEXT_ROW_ID"
+	now                   "NOW"
+	optRuleBlacklist      "OPT_RULE_BLACKLIST"
+	placement             "PLACEMENT"
+	planCache             "PLAN_CACHE"
+	plan                  "PLAN"
+	position              "POSITION"
+	predicate             "PREDICATE"
+	primaryRegion         "PRIMARY_REGION"
+	priority              "PRIORITY"
+	processedKeys         "PROCESSED_KEYS"
+	queryLimit            "QUERY_LIMIT"
+	recent                "RECENT"
+	replayer              "REPLAYER"
+	restoredTS            "RESTORED_TS"
+	ru                    "RU"
+	running               "RUNNING"
+	ruRate                "RU_PER_SEC"
+	s3                    "S3"
+	schedule              "SCHEDULE"
+	similar               "SIMILAR"
+	staleness             "STALENESS"
+	startTime             "START_TIME"
+	startTS               "START_TS"
+	stddev                "STDDEV"
+	stddevPop             "STDDEV_POP"
+	stddevSamp            "STDDEV_SAMP"
+	std                   "STD"
+	stop                  "STOP"
+	strict                "STRICT"
+	strong                "STRONG"
+	subDate               "SUBDATE"
+	substring             "SUBSTRING"
+	sum                   "SUM"
+	survivalPreferences   "SURVIVAL_PREFERENCES"
+	switchGroup           "SWITCH_GROUP"
+	target                "TARGET"
+	taskTypes             "TASK_TYPES"
+	tidbJson              "TIDB_JSON"
+	timeDuration          "DURATION"
+	timestampAdd          "TIMESTAMPADD"
+	timestampDiff         "TIMESTAMPDIFF"
+	tls                   "TLS"
+	tokudbDefault         "TOKUDB_DEFAULT"
+	tokudbFast            "TOKUDB_FAST"
+	tokudbLzma            "TOKUDB_LZMA"
+	tokudbQuickLZ         "TOKUDB_QUICKLZ"
+	tokudbSmall           "TOKUDB_SMALL"
+	tokudbSnappy          "TOKUDB_SNAPPY"
+	tokudbUncompressed    "TOKUDB_UNCOMPRESSED"
+	tokudbZlib            "TOKUDB_ZLIB"
+	tokudbZstd            "TOKUDB_ZSTD"
+	top                   "TOP"
+	trim                  "TRIM"
+	trueCardCost          "TRUE_CARD_COST"
+	unlimited             "UNLIMITED"
+	untilTS               "UNTIL_TS"
+	utilizationLimit      "UTILIZATION_LIMIT"
+	variance              "VARIANCE"
+	varPop                "VAR_POP"
+	varSamp               "VAR_SAMP"
+	verboseType           "VERBOSE"
+	voterConstraints      "VOTER_CONSTRAINTS"
+	voters                "VOTERS"
+	voter                 "VOTER"
+	watch                 "WATCH"
+
+	/* The following tokens belong to TiDBKeyword. Notice: make sure these tokens are contained in TiDBKeyword. */
+	admin                      "ADMIN"
+	batch                      "BATCH"
+	buckets                    "BUCKETS"
+	builtinApproxCountDistinct
+	builtinApproxPercentile
+	builtinBitAnd
+	builtinBitOr
+	builtinBitXor
+	builtinCast
+	builtinCount
+	builtinCurDate
+	builtinCurTime
+	builtinDateAdd
+	builtinDateSub
+	builtinExtract
+	builtinGroupConcat
+	builtinMax
+	builtinMin
+	builtinNow
+	builtinPosition
+	builtins                   "BUILTINS"
+	builtinStddevPop
+	builtinStddevSamp
+	builtinSubstring
+	builtinSum
+	builtinSysDate
+	builtinTranslate
+	builtinTrim
+	builtinUser
+	builtinVarPop
+	builtinVarSamp
+	cancel                     "CANCEL"
+	cardinality                "CARDINALITY"
+	cmSketch                   "CMSKETCH"
+	columnStatsUsage           "COLUMN_STATS_USAGE"
+	correlation                "CORRELATION"
+	ddl                        "DDL"
+	dependency                 "DEPENDENCY"
+	depth                      "DEPTH"
+	dry                        "DRY"
+	histogramsInFlight         "HISTOGRAMS_IN_FLIGHT"
+	job                        "JOB"
+	jobs                       "JOBS"
+	nodeID                     "NODE_ID"
+	nodeState                  "NODE_STATE"
+	optimistic                 "OPTIMISTIC"
+	pessimistic                "PESSIMISTIC"
+	region                     "REGION"
+	regions                    "REGIONS"
+	reset                      "RESET"
+	run                        "RUN"
+	sampleRate                 "SAMPLERATE"
+	samples                    "SAMPLES"
+	sessionStates              "SESSION_STATES"
+	split                      "SPLIT"
+	statistics                 "STATISTICS"
+	stats                      "STATS"
+	statsBuckets               "STATS_BUCKETS"
+	statsExtended              "STATS_EXTENDED"
+	statsHealthy               "STATS_HEALTHY"
+	statsHistograms            "STATS_HISTOGRAMS"
+	statsLocked                "STATS_LOCKED"
+	statsMeta                  "STATS_META"
+	statsTopN                  "STATS_TOPN"
+	tidb                       "TIDB"
+	tiFlash                    "TIFLASH"
+	topn                       "TOPN"
+	width                      "WIDTH"
+
+%token	<item>
+
+	/*yy:token "1.%d"   */
+	floatLit "floating-point literal"
+
+	/*yy:token "1.%d"   */
+	decLit "decimal literal"
+
+	/*yy:token "%d"     */
+	intLit "integer literal"
+
+	/*yy:token "%x"     */
+	hexLit "hexadecimal literal"
+
+	/*yy:token "%b"     */
+	bitLit       "bit literal"
+	andnot       "&^"
+	assignmentEq ":="
+	eq           "="
+	ge           ">="
+	le           "<="
+	jss          "->"
+	juss         "->>"
+	lsh          "<<"
+	neq          "!="
+	neqSynonym   "<>"
+	nulleq       "<=>"
+	paramMarker  "?"
+	rsh          ">>"
+
+%token not2
+%type	<expr>
+	Expression                      "expression"
+	MaxValueOrExpression            "maxvalue or expression"
+	DefaultOrExpression             "default or expression"
+	BoolPri                         "boolean primary expression"
+	ExprOrDefault                   "expression or default"
+	PredicateExpr                   "Predicate expression factor"
+	SetExpr                         "Set variable statement value's expression"
+	BitExpr                         "bit expression"
+	SimpleExpr                      "simple expression"
+	SimpleIdent                     "Simple Identifier expression"
+	SumExpr                         "aggregate functions"
+	FunctionCallGeneric             "Function call with Identifier"
+	FunctionCallKeyword             "Function call with keyword as function name"
+	FunctionCallNonKeyword          "Function call with nonkeyword as function name"
+	Literal                         "literal value"
+	Variable                        "User or system variable"
+	SystemVariable                  "System defined variable name"
+	UserVariable                    "User defined variable name"
+	SubSelect                       "Sub Select"
+	StringLiteral                   "text literal"
+	ExpressionOpt                   "Optional expression"
+	SignedLiteral                   "Literal or NumLiteral with sign"
+	DefaultValueExpr                "DefaultValueExpr(Now or Signed Literal)"
+	NowSymOptionFraction            "NowSym with optional fraction part"
+	NowSymOptionFractionParentheses "NowSym with optional fraction part within potential parentheses"
+	CharsetNameOrDefault            "Character set name or default"
+	NextValueForSequenceParentheses "Default nextval expression within potential parentheses"
+	NextValueForSequence            "Default nextval expression"
+	BuiltinFunction                 "Default builtin functions for columns"
+	FunctionNameSequence            "Function with sequence function call"
+	WindowFuncCall                  "WINDOW function call"
+	RepeatableOpt                   "Repeatable optional in sample clause"
+	ProcedureCall                   "Procedure call with Identifier or identifier"
+
+%type	<statement>
+	AdminStmt                  "Check table statement or show ddl statement"
+	AlterDatabaseStmt          "Alter database statement"
+	AlterTableStmt             "Alter table statement"
+	AlterUserStmt              "Alter user statement"
+	AlterInstanceStmt          "Alter instance statement"
+	AlterRangeStmt             "Alter data range configuration statement"
+	AlterPolicyStmt            "Alter Placement Policy statement"
+	AlterResourceGroupStmt     "Alter Resource Group statement"
+	AlterSequenceStmt          "Alter sequence statement"
+	AnalyzeTableStmt           "Analyze table statement"
+	BeginTransactionStmt       "BEGIN TRANSACTION statement"
+	BinlogStmt                 "Binlog base64 statement"
+	BRIEStmt                   "BACKUP or RESTORE statement"
+	CalibrateResourceStmt      "CALIBRATE RESOURCE statement"
+	CommitStmt                 "COMMIT statement"
+	CreateTableStmt            "CREATE TABLE statement"
+	CreateViewStmt             "CREATE VIEW  statement"
+	CreateUserStmt             "CREATE User statement"
+	CreateRoleStmt             "CREATE Role statement"
+	CreateDatabaseStmt         "Create Database Statement"
+	CreateIndexStmt            "CREATE INDEX statement"
+	CreateBindingStmt          "CREATE BINDING statement"
+	CreatePolicyStmt           "CREATE PLACEMENT POLICY statement"
+	CreateProcedureStmt        "CREATE PROCEDURE statement"
+	AddQueryWatchStmt          "ADD QUERY WATCH statement"
+	CreateResourceGroupStmt    "CREATE RESOURCE GROUP statement"
+	CreateSequenceStmt         "CREATE SEQUENCE statement"
+	CreateStatisticsStmt       "CREATE STATISTICS statement"
+	DoStmt                     "Do statement"
+	DropDatabaseStmt           "DROP DATABASE statement"
+	DropIndexStmt              "DROP INDEX statement"
+	DropProcedureStmt          "DROP PROCEDURE statement"
+	DropQueryWatchStmt         "DROP QUERY WATCH statement"
+	DropResourceGroupStmt      "DROP RESOURCE GROUP statement"
+	DropStatisticsStmt         "DROP STATISTICS statement"
+	DropStatsStmt              "DROP STATS statement"
+	DropTableStmt              "DROP TABLE statement"
+	DropSequenceStmt           "DROP SEQUENCE statement"
+	DropUserStmt               "DROP USER"
+	DropRoleStmt               "DROP ROLE"
+	DropViewStmt               "DROP VIEW statement"
+	DropBindingStmt            "DROP BINDING  statement"
+	DropPolicyStmt             "DROP PLACEMENT POLICY statement"
+	DeallocateStmt             "Deallocate prepared statement"
+	DeleteFromStmt             "DELETE FROM statement"
+	DeleteWithoutUsingStmt     "Normal DELETE statement"
+	DeleteWithUsingStmt        "DELETE USING statement"
+	EmptyStmt                  "empty statement"
+	ExecuteStmt                "Execute statement"
+	ExplainStmt                "EXPLAIN statement"
+	ExplainableStmt            "explainable statement"
+	FlushStmt                  "Flush statement"
+	FlashbackTableStmt         "Flashback table statement"
+	FlashbackToTimestampStmt   "Flashback cluster statement"
+	FlashbackDatabaseStmt      "Flashback Database statement"
+	GrantStmt                  "Grant statement"
+	GrantProxyStmt             "Grant proxy statement"
+	GrantRoleStmt              "Grant role statement"
+	InsertIntoStmt             "INSERT INTO statement"
+	CallStmt                   "CALL statement"
+	ImportIntoStmt             "IMPORT INTO statement"
+	ImportFromSelectStmt       "SELECT statement of IMPORT INTO"
+	KillStmt                   "Kill statement"
+	LoadDataStmt               "Load data statement"
+	LoadStatsStmt              "Load statistic statement"
+	LockStatsStmt              "Lock statistic statement"
+	UnlockStatsStmt            "Unlock statistic statement"
+	LockTablesStmt             "Lock tables statement"
+	NonTransactionalDMLStmt    "Non-transactional DML statement"
+	OptimizeTableStmt          "OPTIMIZE statement"
+	PlanReplayerStmt           "Plan replayer statement"
+	PreparedStmt               "PreparedStmt"
+	ProcedureProcStmt          "The entrance of procedure statements which contains all kinds of statements in procedure"
+	ProcedureStatementStmt     "The normal statements in procedure, such as dml, select, set ..."
+	SelectStmt                 "SELECT statement"
+	SelectStmtWithClause       "common table expression SELECT statement"
+	RenameTableStmt            "rename table statement"
+	RenameUserStmt             "rename user statement"
+	ReplaceIntoStmt            "REPLACE INTO statement"
+	RecoverTableStmt           "recover table statement"
+	RevokeStmt                 "Revoke statement"
+	RevokeRoleStmt             "Revoke role statement"
+	RollbackStmt               "ROLLBACK statement"
+	ReleaseSavepointStmt       "RELEASE SAVEPOINT statement"
+	SavepointStmt              "SAVEPOINT statement"
+	SplitRegionStmt            "Split index region statement"
+	SetStmt                    "Set variable statement"
+	SetBindingStmt             "Set binding statement"
+	SetRoleStmt                "Set active role statement"
+	SetDefaultRoleStmt         "Set default statement for some user"
+	ShowStmt                   "Show engines/databases/tables/user/columns/warnings/status statement"
+	Statement                  "statement"
+	TraceStmt                  "TRACE statement"
+	TraceableStmt              "traceable statement"
+	TruncateTableStmt          "TRUNCATE TABLE statement"
+	UnlockTablesStmt           "Unlock tables statement"
+	UpdateStmt                 "UPDATE statement"
+	SetOprStmt                 "Union/Except/Intersect select statement"
+	SetOprStmtWithLimitOrderBy "Union/Except/Intersect select statement with limit and order by"
+	SetOprStmtWoutLimitOrderBy "Union/Except/Intersect select statement without limit and order by"
+	UseStmt                    "USE statement"
+	ShutdownStmt               "SHUTDOWN statement"
+	RestartStmt                "RESTART statement"
+	RecommendIndexStmt         "RECOMMEND INDEX statement"
+	CreateViewSelectOpt        "Select/Union/Except/Intersect statement in CREATE VIEW ... AS SELECT"
+	BindableStmt               "Statement that can be created binding on"
+	UpdateStmtNoWith           "Update statement without CTE clause"
+	HelpStmt                   "HELP statement"
+	ShardableStmt              "Shardable statement that can be used in non-transactional DMLs"
+	CancelImportStmt           "CANCEL IMPORT JOB statement"
+	ProcedureUnlabeledBlock    "The statement block without label in procedure"
+	ProcedureBlockContent      "The statement block in procedure expressed with 'Begin ... End'"
+	SimpleWhenThen             "Procedure case when then"
+	SearchWhenThen             "Procedure search when then"
+	ProcedureIfstmt            "The if statement in procedure, expressed by if ... elseif .. else ... end if"
+	procedurceElseIfs          "The else block in procedure, expressed by elseif or else or nil"
+	ProcedureIf                "The if block in procedure, expressed by expr then statement procedurceElseIfs"
+	ProcedureUnlabelLoopBlock  "The loop block without label in procedure "
+	ProcedureUnlabelLoopStmt   "The loop statement in procedure, expressed by repeat/do while/loop"
+	ProcedureCaseStmt          "Case statement in procedure, expressed by `case ... when.. then ..`"
+	ProcedureSimpleCase        "The simpe case statement in procedure, expressed by `case expr when expr then statement ... end case`"
+	ProcedureSearchedCase      "The searched case statement in procedure, expressed by `case when expr then statement ... end case`"
+	ProcedureCursorSelectStmt  "The select stmt can used in procedure cursor."
+	ProcedureOpenCur           "The open cursor statement in procedure, expressed by `open ...`"
+	ProcedureCloseCur          "The close cursor statement in procedure, expressed by `close ...`"
+	ProcedureFetchInto         "The fetch into statement in procedure, expressed by `fetch ... into ...`"
+	ProcedureHcond             "The handler value statement in procedure, expressed by condition_value"
+	ProcedurceCond             "The handler code statement in procedure, expressed by code error num or `sqlstate ...`"
+	ProcedureLabeledBlock      "The statement block with label in procedure"
+	ProcedurelabeledLoopStmt   "The loop block with label in procedure"
+	ProcedureIterate           "The iterate statement in procedure, expressed by `iterate ...`"
+	ProcedureLeave             "The leave statement in procedure, expressed by `leave ...`"
+
+%type	<item>
+	AdminShowSlow                          "Admin Show Slow statement"
+	AdminStmtLimitOpt                      "Admin show ddl jobs limit option"
+	AllOrPartitionNameList                 "All or partition name list"
+	AlgorithmClause                        "Alter table algorithm"
+	AlterJobOptionList                     "Alter job option list"
+	AlterJobOption                         "Alter job option"
+	AlterTableSpecSingleOpt                "Alter table single option"
+	AlterTableSpec                         "Alter table specification"
+	AlterTableSpecList                     "Alter table specification list"
+	AlterTableSpecListOpt                  "Alter table specification list optional"
+	AlterSequenceOption                    "Alter sequence option"
+	AlterSequenceOptionList                "Alter sequence option list"
+	ArrayKwdOpt                            "Array options"
+	AnalyzeOption                          "Analyze option"
+	AnalyzeOptionList                      "Analyze option list"
+	AnalyzeOptionListOpt                   "Optional analyze option list"
+	AnyOrAll                               "Any or All for subquery"
+	Assignment                             "assignment"
+	AssignmentList                         "assignment list"
+	AuthOption                             "User auth option"
+	AutoRandomOpt                          "Auto random option"
+	Boolean                                "Boolean (0, 1, false, true)"
+	BDRRole                                "BDR role (primary, secondary)"
+	OptionalBraces                         "optional braces"
+	CastType                               "Cast function target type"
+	CharsetOpt                             "CHARACTER SET option in LOAD DATA"
+	ColumnDef                              "table column definition"
+	ColumnName                             "column name"
+	ColumnNameOrUserVariable               "column name or user variable"
+	ColumnNameList                         "column name list"
+	ColumnNameOrUserVariableList           "column name or user variable list"
+	ColumnList                             "column list"
+	ColumnNameListOpt                      "column name list opt"
+	IdentList                              "identifier list"
+	IdentListWithParenOpt                  "column name list opt with parentheses"
+	ColumnNameOrUserVarListOpt             "column name or user vairiabe list opt"
+	ColumnNameOrUserVarListOptWithBrackets "column name or user variable list opt with brackets"
+	ColumnSetValueList                     "insert statement set value by column name list"
+	CompareOp                              "Compare opcode"
+	ColumnOption                           "column definition option"
+	ColumnOptionList                       "column definition option list"
+	VirtualOrStored                        "indicate generated column is stored or not"
+	ColumnOptionListOpt                    "optional column definition option list"
+	CommonTableExpr                        "Common table expression"
+	CompletionTypeWithinTransaction        "overwrite system variable completion_type within current transaction"
+	ConnectionOption                       "single connection options"
+	ConnectionOptionList                   "connection options for CREATE USER statement"
+	ConnectionOptions                      "optional connection options for CREATE USER statement"
+	Constraint                             "table constraint"
+	ConstraintElem                         "table constraint element"
+	ConstraintKeywordOpt                   "Constraint Keyword or empty"
+	ConstraintVectorIndex                  "vector index"
+	ConstraintWithVectorIndex              "table constraint with vector index"
+	CreateSequenceOptionListOpt            "create sequence list opt"
+	CreateTableOptionListOpt               "create table option list opt"
+	CreateTableSelectOpt                   "Select/Union statement in CREATE TABLE ... SELECT"
+	DatabaseOption                         "CREATE Database specification"
+	DatabaseOptionList                     "CREATE Database specification list"
+	DatabaseOptionListOpt                  "CREATE Database specification list opt"
+	DistinctOpt                            "Explicit distinct option"
+	DefaultFalseDistinctOpt                "Distinct option which defaults to false"
+	DefaultTrueDistinctOpt                 "Distinct option which defaults to true"
+	BuggyDefaultFalseDistinctOpt           "Distinct option which accepts DISTINCT ALL and defaults to false"
+	RequireClause                          "Encrypted connections options"
+	RequireClauseOpt                       "optional Encrypted connections options"
+	EqOpt                                  "= or empty"
+	EscapedTableRef                        "escaped table reference"
+	ExpressionList                         "expression list"
+	ExtendedPriv                           "Extended privileges like LOAD FROM S3 or dynamic privileges"
+	MaxValueOrExpressionList               "maxvalue or expression list"
+	DefaultOrExpressionList                "default or expression list"
+	ExpressionListOpt                      "expression list opt"
+	FetchFirstOpt                          "Fetch First/Next Option"
+	FuncDatetimePrecListOpt                "Function datetime precision list opt"
+	FuncDatetimePrecList                   "Function datetime precision list"
+	Field                                  "field expression"
+	Fields                                 "Fields clause"
+	FieldList                              "field expression list"
+	FlushOption                            "Flush option"
+	ForceOpt                               "Force opt"
+	InstanceOption                         "Instance option"
+	FulltextSearchModifierOpt              "Fulltext modifier"
+	PluginNameList                         "Plugin Name List"
+	TableRefsClause                        "Table references clause"
+	FieldItem                              "Field item for load data clause"
+	FieldItemList                          "Field items for load data clause"
+	FirstAndLastPartOpt                    "First and Last partition option"
+	FuncDatetimePrec                       "Function datetime precision"
+	GetFormatSelector                      "{DATE|DATETIME|TIME|TIMESTAMP}"
+	GlobalOrLocal                          "{GLOBAL|LOCAL}"
+	GlobalScope                            "The scope of variable"
+	StatementScope                         "The scope of statement"
+	GroupByClause                          "GROUP BY clause"
+	HavingClause                           "HAVING clause"
+	AsOfClause                             "AS OF clause"
+	AsOfClauseOpt                          "AS OF clause optional"
+	HandleRange                            "handle range"
+	HandleRangeList                        "handle range list"
+	IfExists                               "If Exists"
+	IfNotExists                            "If Not Exists"
+	IgnoreOptional                         "IGNORE or empty"
+	IndexHint                              "index hint"
+	IndexHintList                          "index hint list"
+	IndexHintListOpt                       "index hint list opt"
+	IndexHintScope                         "index hint scope"
+	IndexHintType                          "index hint type"
+	IndexInvisible                         "index visible/invisible"
+	IndexKeyTypeOpt                        "index key type"
+	IndexLockAndAlgorithmOpt               "index lock and algorithm"
+	IndexNameAndTypeOpt                    "index name and index type"
+	IndexNameList                          "index name list"
+	IndexOption                            "Index Option"
+	IndexOptionList                        "Index Option List or empty"
+	IndexType                              "index type"
+	IndexName                              "index name"
+	IndexTypeName                          "index type name"
+	IndexTypeOpt                           "optional index type"
+	IndexPartSpecification                 "Index column name or expression"
+	IndexPartSpecificationList             "List of index column name or expression"
+	IndexPartSpecificationListOpt          "Optional list of index column name or expression"
+	InsertValues                           "Rest part of INSERT/REPLACE INTO statement"
+	IntervalExpr                           "Interval expression"
+	JoinTable                              "join table"
+	JoinType                               "join type"
+	KillOrKillTiDB                         "Kill or Kill TiDB"
+	LocationLabelList                      "location label name list"
+	LikeTableWithOrWithoutParen            "LIKE table_name or ( LIKE table_name )"
+	LimitClause                            "LIMIT clause"
+	LimitOption                            "Limit option could be integer or parameter marker."
+	Lines                                  "Lines clause"
+	LinesTerminated                        "Lines terminated by"
+	LoadDataSetSpecOpt                     "Optional load data specification"
+	LoadDataOptionListOpt                  "Optional load data option list"
+	LoadDataOptionList                     "Load data option list"
+	LoadDataOption                         "Load data option"
+	LoadDataSetList                        "Load data specifications"
+	LoadDataSetItem                        "Single load data specification"
+	LocalOpt                               "Local opt"
+	LockClause                             "Alter table lock clause"
+	LogTypeOpt                             "Optional log type used in FLUSH statements"
+	LowPriorityOpt                         "LOAD DATA low priority option"
+	MaxValPartOpt                          "MAXVALUE partition option"
+	NullPartOpt                            "NULL Partition option"
+	NumLiteral                             "Num/Int/Float/Decimal Literal"
+	NoWriteToBinLogAliasOpt                "NO_WRITE_TO_BINLOG alias LOCAL or empty"
+	ObjectType                             "Grant statement object type"
+	OnDuplicateKeyUpdate                   "ON DUPLICATE KEY UPDATE value list"
+	OnCommitOpt                            "ON COMMIT DELETE |PRESERVE ROWS"
+	DuplicateOpt                           "[IGNORE|REPLACE] in CREATE TABLE ... SELECT statement or LOAD DATA statement"
+	FormatOpt                              "FORMAT 'SQL FILE'..."
+	OfTablesOpt                            "OF table_name [, ...]"
+	OptFull                                "Full or empty"
+	OptTemporary                           "TEMPORARY or empty"
+	OptOrder                               "Optional ordering keyword: ASC/DESC. Default to ASC"
+	Order                                  "Ordering keyword: ASC or DESC"
+	OptionLevel                            "3 levels used by lightning config"
+	OrderBy                                "ORDER BY clause"
+	OrReplace                              "or replace"
+	ByItem                                 "BY item"
+	OrderByOptional                        "Optional ORDER BY clause optional"
+	ByList                                 "BY list"
+	AlterOrderItem                         "Alter Order item"
+	AlterOrderList                         "Alter Order list"
+	QuickOptional                          "QUICK or empty"
+	PartitionDefinition                    "Partition definition"
+	PartitionDefinitionList                "Partition definition list"
+	PartitionDefinitionListOpt             "Partition definition list option"
+	PartitionIntervalOpt                   "Partition interval option"
+	PartitionKeyAlgorithmOpt               "ALGORITHM = n option for KEY partition"
+	PartitionMethod                        "Partition method"
+	PartitionOpt                           "Partition option"
+	PartitionNameList                      "Partition name list"
+	PartitionNameListOpt                   "table partition names list optional"
+	PartitionNumOpt                        "PARTITION NUM option"
+	PartDefValuesOpt                       "VALUES {LESS THAN {(expr | value_list) | MAXVALUE} | IN {value_list}"
+	PartDefOptionList                      "PartDefOption list"
+	PartDefOption                          "COMMENT [=] xxx | TABLESPACE [=] tablespace_name | ENGINE [=] xxx"
+	PasswordOrLockOption                   "Single password or lock option for create user statement"
+	PasswordOrLockOptionList               "Password or lock options for create user statement"
+	PasswordOrLockOptions                  "Optional password or lock options for create user statement"
+	PlanReplayerDumpOpt                    "Plan Replayer Dump option"
+	CommentOrAttributeOption               "Optional comment or attribute option for CREATE/ALTER USER statements"
+	ColumnPosition                         "Column position [First|After ColumnName]"
+	PrepareSQL                             "Prepare statement sql string"
+	Priority                               "Statement priority"
+	PriorityOpt                            "Statement priority option"
+	PrivElem                               "Privilege element"
+	PrivLevel                              "Privilege scope"
+	PrivType                               "Privilege type"
+	ReferDef                               "Reference definition"
+	OnDelete                               "ON DELETE clause"
+	OnUpdate                               "ON UPDATE clause"
+	OnDeleteUpdateOpt                      "optional ON DELETE and UPDATE clause"
+	OptGConcatSeparator                    "optional GROUP_CONCAT SEPARATOR"
+	RecommendIndexOptionListOpt            "Optional recommend index option list"
+	RecommendIndexOptionList               "Recommend index option list"
+	RecommendIndexOption                   "Recommend index option"
+	ReferOpt                               "reference option"
+	ReorganizePartitionRuleOpt             "optional reorganize partition partition list and definitions"
+	RequireList                            "require list for tls options"
+	RequireListElement                     "require list element for tls option"
+	ResourceGroupNameOption                "resource group name for user"
+	Rolename                               "Rolename"
+	RolenameComposed                       "Rolename that composed with more than 1 symbol"
+	RolenameList                           "RolenameList"
+	RolenameWithoutIdent                   "Rolename except identifier"
+	RoleOrPrivElem                         "Element that may be a Rolename or PrivElem"
+	RoleOrPrivElemList                     "RoleOrPrivElem list"
+	RoleSpec                               "Rolename and auth option"
+	RoleSpecList                           "Rolename and auth option list"
+	RowFormat                              "Row format option"
+	RowValue                               "Row value"
+	RowStmt                                "Row constructor"
+	SelectLockOpt                          "SELECT lock options"
+	SelectStmtSQLCache                     "SELECT statement optional SQL_CAHCE/SQL_NO_CACHE"
+	SelectStmtFieldList                    "SELECT statement field list"
+	SelectStmtLimit                        "SELECT statement LIMIT clause"
+	SelectStmtLimitOpt                     "SELECT statement optional LIMIT clause"
+	SelectStmtOpt                          "Select statement option"
+	SelectStmtOpts                         "Select statement options"
+	SelectStmtOptsList                     "Select statement options list"
+	SelectStmtBasic                        "SELECT statement from constant value"
+	SelectStmtFromDualTable                "SELECT statement from dual table"
+	SelectStmtFromTable                    "SELECT statement from table"
+	SelectStmtGroup                        "SELECT statement optional GROUP BY clause"
+	SelectStmtIntoOption                   "SELECT statement into clause"
+	SequenceOption                         "Create sequence option"
+	SequenceOptionList                     "Create sequence option list"
+	SetRoleOpt                             "Set role options"
+	SetDefaultRoleOpt                      "Set default role options"
+	SetOpr                                 "Set operator contain UNION, EXCEPT and INTERSECT"
+	SetOprClause                           "Union/Except/Intersect select clause"
+	SetOprClauseList                       "Union/Except/Intersect select clause list"
+	ShowTargetFilterable                   "Show target that can be filtered by WHERE or LIKE"
+	ShowTableAliasOpt                      "Show table alias option"
+	ShowLikeOrWhereOpt                     "Show like or where clause option"
+	ShowPlacementTarget                    "Show placement target"
+	ShowProfileArgsOpt                     "Show profile args option"
+	ShowProfileTypesOpt                    "Show profile types option"
+	ShowProfileType                        "Show profile type"
+	ShowProfileTypes                       "Show profile types"
+	SplitOption                            "Split Option"
+	SplitSyntaxOption                      "Split syntax Option"
+	Starting                               "Starting by"
+	StatementList                          "statement list"
+	StatsPersistentVal                     "stats_persistent value"
+	StatsType                              "stats type value"
+	StringLitOrUserVariable                "stringLit or user variable"
+	StringLitOrUserVariableList            "stringLit or user variable list"
+	BindingStatusType                      "binding status type value"
+	StringList                             "string list"
+	SubPartDefinition                      "SubPartition definition"
+	SubPartDefinitionList                  "SubPartition definition list"
+	SubPartDefinitionListOpt               "SubPartition definition list optional"
+	SubPartitionMethod                     "SubPartition method"
+	SubPartitionOpt                        "SubPartition option"
+	SubPartitionNumOpt                     "SubPartition NUM option"
+	TableAliasRefList                      "table alias reference list"
+	TableAsName                            "table alias name"
+	TableAsNameOpt                         "table alias name optional"
+	TableElement                           "table definition element"
+	TableElementList                       "table definition element list"
+	TableElementListOpt                    "table definition element list optional"
+	TableFactor                            "table factor"
+	TableLock                              "Table name and lock type"
+	TableLockList                          "Table lock list"
+	TableName                              "Table name"
+	TableNameOptWild                       "Table name with optional wildcard"
+	TableNameList                          "Table name list"
+	TableNameListOpt                       "Table name list opt"
+	TableOption                            "create table option"
+	TableOptionList                        "create table option list"
+	TableRef                               "table reference"
+	TableRefs                              "table references"
+	TableSampleOpt                         "table sample clause optional"
+	TableSampleMethodOpt                   "table sample method optional"
+	TableSampleUnitOpt                     "table sample unit optional"
+	TableToTable                           "rename table to table"
+	TableToTableList                       "rename table to table by list"
+	TextString                             "text string item"
+	TextStringList                         "text string list"
+	TimeUnit                               "Time unit for 'DATE_ADD', 'DATE_SUB', 'ADDDATE', 'SUBDATE', 'EXTRACT'"
+	TimestampUnit                          "Time unit for 'TIMESTAMPADD' and 'TIMESTAMPDIFF'"
+	LockType                               "Table locks type"
+	TransactionChar                        "Transaction characteristic"
+	TransactionChars                       "Transaction characteristic list"
+	TrimDirection                          "Trim string direction"
+	SetOprOpt                              "Union/Except/Intersect Option(empty/ALL/DISTINCT)"
+	UpdateIndexElem                        "IndexName {GLOBAL|LOCAL}"
+	UpdateIndexesList                      "UpdateIndexElem[,...]"
+	UpdateIndexesOpt                       "UPDATE INDEXES (UpdateIndexesList) or empty"
+	Username                               "Username"
+	UsernameList                           "UsernameList"
+	UserSpec                               "Username and auth option"
+	UserSpecList                           "Username and auth option list"
+	UserVariableList                       "User defined variable name list"
+	UserToUser                             "rename user to user"
+	UserToUserList                         "rename user to user by list"
+	UsingRoles                             "UsingRoles is role option for SHOW GRANT"
+	Values                                 "values"
+	ValuesList                             "values list"
+	ValuesOpt                              "values optional"
+	ValuesStmtList                         "VALUES statement field list"
+	VariableAssignment                     "set variable value"
+	VariableAssignmentList                 "set variable value list"
+	ViewAlgorithm                          "view algorithm"
+	ViewCheckOption                        "view check option"
+	ViewDefiner                            "view definer"
+	ViewName                               "view name"
+	ViewFieldList                          "create view statement field list"
+	ViewSQLSecurity                        "view sql security"
+	WhereClause                            "WHERE clause"
+	WhereClauseOptional                    "Optional WHERE clause"
+	WhenClause                             "When clause"
+	WhenClauseList                         "When clause list"
+	WithClustered                          "With Clustered Index Enabled"
+	WithClause                             "With Clause"
+	WithList                               "With list"
+	WithReadLockOpt                        "With Read Lock opt"
+	WithGrantOptionOpt                     "With Grant Option opt"
+	WithValidation                         "with validation"
+	WithValidationOpt                      "optional with validation"
+	Writeable                              "Table writeable status"
+	ElseOpt                                "Optional else clause"
+	Type                                   "Types"
+	OptExistingWindowName                  "Optional existing WINDOW name"
+	OptFromFirstLast                       "Optional FROM FIRST/LAST"
+	OptLLDefault                           "Optional LEAD/LAG default"
+	OptLeadLagInfo                         "Optional LEAD/LAG info"
+	OptNullTreatment                       "Optional NULL treatment"
+	OptPartitionClause                     "Optional PARTITION clause"
+	OptWild                                "Optional Wildcard"
+	OptWindowOrderByClause                 "Optional ORDER BY clause in WINDOW"
+	OptWindowFrameClause                   "Optional FRAME clause in WINDOW"
+	OptWindowingClause                     "Optional OVER clause"
+	WindowingClause                        "OVER clause"
+	WindowClauseOptional                   "Optional WINDOW clause"
+	WindowDefinitionList                   "WINDOW definition list"
+	WindowDefinition                       "WINDOW definition"
+	WindowFrameUnits                       "WINDOW frame units"
+	WindowFrameBetween                     "WINDOW frame between"
+	WindowFrameBound                       "WINDOW frame bound"
+	WindowFrameExtent                      "WINDOW frame extent"
+	WindowFrameStart                       "WINDOW frame start"
+	WindowName                             "WINDOW name"
+	WindowNameOrSpec                       "WINDOW name or spec"
+	WindowSpec                             "WINDOW spec"
+	WindowSpecDetails                      "WINDOW spec details"
+	WithRollupClause                       "With rollup clause"
+	BetweenOrNotOp                         "Between predicate"
+	IsOrNotOp                              "Is predicate"
+	InOrNotOp                              "In predicate"
+	LikeOrNotOp                            "Like predicate"
+	IlikeOrNotOp                           "Ilike predicate"
+	RegexpOrNotOp                          "Regexp predicate"
+	NumericType                            "Numeric types"
+	IntegerType                            "Integer Types types"
+	BooleanType                            "Boolean Types types"
+	FixedPointType                         "Exact value types"
+	FloatingPointType                      "Approximate value types"
+	BitValueType                           "bit value types"
+	StringType                             "String types"
+	BlobType                               "Blob types"
+	TextType                               "Text types"
+	DateAndTimeType                        "Date and Time types"
+	OptFieldLen                            "Field length or empty"
+	FieldLen                               "Field length"
+	FieldOpts                              "Field type definition option list"
+	FieldOpt                               "Field type definition option"
+	FloatOpt                               "Floating-point type option"
+	Precision                              "Floating-point precision option"
+	OptBinary                              "Optional BINARY"
+	OptBinMod                              "Optional BINARY mode"
+	OptCharsetWithOptBinary                "Optional BINARY or ASCII or UNICODE or BYTE"
+	OptVectorElementType                   "Optional vector element type setting"
+	IgnoreLines                            "Ignore num(int) lines"
+	Int64Num                               "a number that can be safely converted to int64"
+	NUM                                    "A number"
+	NumList                                "Some numbers"
+	LengthNum                              "Field length num(uint64)"
+	SignedNum                              "Signed num(int64)"
+	TableOptimizerHints                    "Table level optimizer hints"
+	TableOptimizerHintsOpt                 "Table level optimizer hints option"
+	EnforcedOrNot                          "{ENFORCED|NOT ENFORCED}"
+	EnforcedOrNotOpt                       "Optional {ENFORCED|NOT ENFORCED}"
+	EnforcedOrNotOrNotNullOpt              "{[ENFORCED|NOT ENFORCED|NOT NULL]}"
+	Match                                  "[MATCH FULL | MATCH PARTIAL | MATCH SIMPLE]"
+	MatchOpt                               "optional MATCH clause"
+	BRIETables                             "List of tables or databases for BRIE statements"
+	DBNameList                             "List of database names"
+	BRIEOption                             "Single BRIE option"
+	BRIEOptions                            "List of BRIE options"
+	BRIEIntegerOptionName                  "Name of a BRIE option which takes an integer as input"
+	BRIEBooleanOptionName                  "Name of a BRIE option which takes a boolean as input"
+	BRIEStringOptionName                   "Name of a BRIE option which takes a string as input"
+	BRIEKeywordOptionName                  "Name of a BRIE option which takes a case-insensitive string as input"
+	PlacementPolicyOption                  "Anonymous or placement policy option"
+	DirectPlacementOption                  "Subset of anonymous or direct placement option"
+	PlacementOptionList                    "Anomymous or direct placement option list"
+	DirectResourceGroupBackgroundOption    "Subset of direct resource group background option"
+	DirectResourceGroupRunawayOption       "Subset of anonymous or direct resource group runaway option"
+	ResourceGroupBackgroundOptionList      "Direct resource group background option list"
+	ResourceGroupRunawayActionOption       "Resource group runaway action option"
+	ResourceGroupRunawayWatchOption        "Resource group runaway watch option"
+	ResourceGroupRunawayOptionList         "Anomymous or direct resource group runaway option list"
+	WatchDurationOption                    "Runaway watch duration option"
+	DirectResourceGroupOption              "Subset of anonymous or direct resource group option"
+	ResourceGroupOptionList                "Anomymous or direct resource group option list"
+	ResourceGroupPriorityOption            "Resource group priority option"
+	DynamicCalibrateResourceOption         "Dynamic resource calibrate option"
+	CalibrateOption                        "Dynamic or static calibrate option"
+	DynamicCalibrateOptionList             "Anomymous or direct dynamic resource calibrate option list"
+	CalibrateResourceWorkloadOption        "Calibrate Resource workload option"
+	QueryWatchOptionList                   "Query watch option list"
+	QueryWatchOption                       "Query watch option"
+	QueryWatchTextOption                   "Query watch text option"
+	AttributesOpt                          "Attributes options"
+	AllColumnsOrPredicateColumnsOpt        "all columns or predicate columns option"
+	StatsOptionsOpt                        "Stats options"
+	DryRunOptions                          "Dry run options"
+	OptionalShardColumn                    "Optional shard column"
+	SpOptInout                             "Optional procedure param type"
+	OptSpPdparams                          "Optional procedure param list"
+	SpPdparams                             "Procedure params"
+	SpPdparam                              "Procedure param"
+	ProcedureOptDefault                    "Optional procedure variable default value"
+	ProcedureProcStmts                     "Procedure statement list"
+	ProcedureProcStmt1s                    "One more procedure statement"
+	ProcedureDecl                          "Procedure variable statement"
+	ProcedureDecls                         "Procedure variable statements"
+	ProcedureDeclsOpt                      "Optional procedure variable statements"
+	ProcedureDeclIdents                    "Procedure variable name identifiers"
+	SimpleWhenThenList                     "Procedure case WhenThen list"
+	SearchedWhenThenList                   "Procedure search WhenThen list"
+	ElseCaseOpt                            "Optional procedure else statement, expressed by `else .../nil`"
+	ProcedureFetchList                     "Procedure fetch into variables"
+	ProcedureHandlerType                   "Procedure handler operation type"
+	ProcedureHcondList                     "Procedure handler condition value list"
+
+%type	<ident>
+	AsOpt             "AS or EmptyString"
+	KeyOrIndex        "{KEY|INDEX}"
+	ColumnKeywordOpt  "Column keyword or empty"
+	PrimaryOpt        "Optional primary keyword"
+	NowSym            "CURRENT_TIMESTAMP/LOCALTIME/LOCALTIMESTAMP"
+	NowSymFunc        "CURRENT_TIMESTAMP/LOCALTIME/LOCALTIMESTAMP/NOW"
+	CurdateSym        "CURDATE or CURRENT_DATE"
+	DefaultKwdOpt     "optional DEFAULT keyword"
+	DatabaseSym       "DATABASE or SCHEMA"
+	ExplainSym        "EXPLAIN or DESCRIBE or DESC"
+	RegexpSym         "REGEXP or RLIKE"
+	IntoOpt           "INTO or EmptyString"
+	ValueSym          "Value or Values"
+	NotSym            "Not token"
+	Char              "{CHAR|CHARACTER}"
+	NChar             "{NCHAR|NATIONAL CHARACTER|NATIONAL CHAR}"
+	Varchar           "{VARCHAR|VARCHARACTER|CHARACTER VARYING|CHAR VARYING}"
+	NVarchar          "{NATIONAL VARCHAR|NATIONAL VARCHARACTER|NVARCHAR|NCHAR VARCHAR|NATIONAL CHARACTER VARYING|NATIONAL CHAR VARYING|NCHAR VARYING}"
+	Year              "{YEAR|SQL_TSI_YEAR}"
+	DeallocateSym     "Deallocate or drop"
+	OuterOpt          "optional OUTER clause"
+	CrossOpt          "Cross join option"
+	TablesTerminalSym "{TABLE|TABLES}"
+	IsolationLevel    "Isolation level"
+	ShowIndexKwd      "Show index/indexs/key keyword"
+	DistinctKwd       "DISTINCT/DISTINCTROW keyword"
+	FromOrIn          "From or In"
+	OptTable          "Optional table keyword"
+	OptInteger        "Optional Integer keyword"
+	CharsetKw         "charset or charater set"
+	logAnd            "logical and operator"
+	logOr             "logical or operator"
+	LinearOpt         "linear or empty"
+	FieldsOrColumns   "Fields or columns"
+	StorageMedia      "{DISK|MEMORY|DEFAULT}"
+	EncryptionOpt     "Encryption option 'Y' or 'N'"
+	FirstOrNext       "FIRST or NEXT"
+	RowOrRows         "ROW or ROWS"
+	Replica           "{REPLICA | SLAVE}"
+	GlobalOrLocalOpt  "GLOBAL, LOCAL or empty"
+
+%type	<ident>
+	Identifier                      "identifier or unreserved keyword"
+	NotKeywordToken                 "Tokens not mysql keyword but treated specially"
+	UnReservedKeyword               "MySQL unreserved keywords"
+	TiDBKeyword                     "TiDB added keywords"
+	FunctionNameConflict            "Built-in function call names which are conflict with keywords"
+	FunctionNameOptionalBraces      "Function with optional braces, all of them are reserved keywords."
+	FunctionNameDatetimePrecision   "Function with optional datetime precision, all of them are reserved keywords."
+	FunctionNameDateArith           "Date arith function call names (date_add or date_sub)"
+	FunctionNameDateArithMultiForms "Date arith function call names (adddate or subdate)"
+	VariableName                    "A simple Identifier like xx or the xx.xx form"
+	ConfigItemName                  "A config item like aa or aa.bb or aa.bb-cc.dd"
+	AuthString                      "Password string value"
+	AuthPlugin                      "Authentication plugin name"
+	CharsetName                     "Character set name"
+	CollationName                   "Collation name"
+	ColumnFormat                    "Column format"
+	DBName                          "Database Name"
+	PolicyName                      "Placement Policy Name"
+	ResourceGroupName               "Resource Group Name"
+	ExplainFormatType               "explain format type"
+	FieldAsName                     "Field alias name"
+	FieldAsNameOpt                  "Field alias name opt"
+	FieldTerminator                 "Field terminator"
+	FlashbackToNewName              "Flashback to new name"
+	HashString                      "Hashed string"
+	LikeOrIlikeEscapeOpt            "like or ilike escape option"
+	OptCharset                      "Optional Character setting"
+	OptCollate                      "Optional Collate setting"
+	PasswordOpt                     "Password option"
+	RoleNameString                  "role name string"
+	ShowDatabaseNameOpt             "Show tables/columns statement database name option"
+	StringName                      "string literal or identifier"
+	StringNameOrBRIEOptionKeyword   "string literal or identifier or keyword used for BRIE options"
+	Symbol                          "Constraint Symbol"
+	ProcedurceLabelOpt              "Optional Procedure label name"
+
+%precedence empty
+%precedence statsExtended
+%precedence as
+%precedence placement
+%precedence lowerThanSelectOpt
+%precedence sqlBufferResult
+%precedence sqlBigResult
+%precedence sqlSmallResult
+%precedence sqlCache sqlNoCache
+%precedence next
+%precedence lowerThanValueKeyword
+%precedence value
+%precedence lowerThanWith
+%precedence with
+%precedence lowerThanStringLitToken
+%precedence stringLit
+%precedence lowerThanSetKeyword
+%precedence set
+%precedence selectKwd
+%precedence lowerThanSelectStmt
+%precedence lowerThanInsertValues
+%precedence insertValues
+%precedence lowerThanCreateTableSelect
+%precedence createTableSelect
+%precedence lowerThanCharsetKwd
+%precedence charsetKwd
+%precedence lowerThanKey
+%precedence key
+%precedence lowerThanLocal
+%precedence local
+%precedence lowerThanRemove
+%precedence remove
+%precedence lowerThenOrder
+%precedence order
+%precedence lowerThanFunction
+%precedence function
+%precedence constraint
+%precedence vectorType
+
+/* A dummy token to force the priority of TableRef production in a join. */
+%left tableRefPriority
+%precedence lowerThanParenthese
+%right '('
+%left ')'
+%precedence higherThanParenthese
+%left join straightJoin inner cross left right full natural
+%precedence lowerThanOn
+%precedence on using
+%right assignmentEq
+%left pipes or pipesAsOr
+%left xor
+%left andand and
+%left between
+%precedence lowerThanEq
+%left eq ge le neq neqSynonym '>' '<' is like ilike in
+%left '|'
+%left '&'
+%left rsh lsh
+%left '-' '+'
+%left '*' '/' '%' div mod
+%left '^'
+%left '~' neg
+%precedence lowerThanNot
+%right not not2
+%right collate
+%left interval
+%right encryption
+%left labels
+%precedence quick
+%precedence escape
+%precedence lowerThanComma
+%precedence ','
+%precedence higherThanComma
+
+%start	Start
+
+%%
+
+Start:
+	StatementList
+
+/**************************************AlterTableStmt***************************************
+ * See https://dev.mysql.com/doc/refman/5.7/en/alter-table.html
+ *******************************************************************************************/
+AlterTableStmt:
+	"ALTER" IgnoreOptional "TABLE" TableName AlterTableSpecListOpt AlterTableSpecSingleOpt
+	{
+
+// C: 		specs := $5.([]*ast.AlterTableSpec)
+// C: 		if $6 != nil {
+// C: 			specs = append(specs, $6.(*ast.AlterTableSpec))
+// C: 		}
+// C: 		$$ = &ast.AlterTableStmt{
+// C: 			Table: $4.(*ast.TableName),
+// C: 			Specs: specs,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" IgnoreOptional "TABLE" TableName "ANALYZE" "PARTITION" PartitionNameList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$4.(*ast.TableName)}, PartitionNames: $7.([]model.CIStr), AnalyzeOpts: $8.([]ast.AnalyzeOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" IgnoreOptional "TABLE" TableName "ANALYZE" "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{
+// C: 			TableNames:     []*ast.TableName{$4.(*ast.TableName)},
+// C: 			PartitionNames: $7.([]model.CIStr),
+// C: 			IndexNames:     $9.([]model.CIStr),
+// C: 			IndexFlag:      true,
+// C: 			AnalyzeOpts:    $10.([]ast.AnalyzeOpt),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" IgnoreOptional "TABLE" TableName "COMPACT"
+	{
+
+// C: 		$$ = &ast.CompactTableStmt{
+// C: 			Table:       $4.(*ast.TableName),
+// C: 			ReplicaKind: ast.CompactReplicaKindAll,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "TIFLASH" "REPLICA"
+	{
+
+// C: 		$$ = &ast.CompactTableStmt{
+// C: 			Table:       $4.(*ast.TableName),
+// C: 			ReplicaKind: ast.CompactReplicaKindTiFlash,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "PARTITION" PartitionNameList
+	{
+
+// C: 		$$ = &ast.CompactTableStmt{
+// C: 			Table:          $4.(*ast.TableName),
+// C: 			PartitionNames: $7.([]model.CIStr),
+// C: 			ReplicaKind:    ast.CompactReplicaKindAll,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "PARTITION" PartitionNameList "TIFLASH" "REPLICA"
+	{
+
+// C: 		$$ = &ast.CompactTableStmt{
+// C: 			Table:          $4.(*ast.TableName),
+// C: 			PartitionNames: $7.([]model.CIStr),
+// C: 			ReplicaKind:    ast.CompactReplicaKindTiFlash,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ResourceGroupOptionList:
+	DirectResourceGroupOption
+	{
+
+// C: 		$$ = []*ast.ResourceGroupOption{$1.(*ast.ResourceGroupOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ResourceGroupOptionList DirectResourceGroupOption
+	{
+
+// C: 		if !ast.CheckAppend($1.([]*ast.ResourceGroupOption), $2.(*ast.ResourceGroupOption)) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.ResourceGroupOption), $2.(*ast.ResourceGroupOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ResourceGroupOptionList ',' DirectResourceGroupOption
+	{
+
+// C: 		if !ast.CheckAppend($1.([]*ast.ResourceGroupOption), $3.(*ast.ResourceGroupOption)) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.ResourceGroupOption), $3.(*ast.ResourceGroupOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ResourceGroupPriorityOption:
+	"LOW"
+	{
+
+// C: 		$$ = uint64(1)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MEDIUM"
+	{
+
+// C: 		$$ = uint64(8)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HIGH"
+	{
+
+// C: 		$$ = uint64(16)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ResourceGroupRunawayOptionList:
+	DirectResourceGroupRunawayOption
+	{
+
+// C: 		$$ = []*ast.ResourceGroupRunawayOption{$1.(*ast.ResourceGroupRunawayOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ResourceGroupRunawayOptionList DirectResourceGroupRunawayOption
+	{
+
+// C: 		if !ast.CheckRunawayAppend($1.([]*ast.ResourceGroupRunawayOption), $2.(*ast.ResourceGroupRunawayOption)) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated runaway options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.ResourceGroupRunawayOption), $2.(*ast.ResourceGroupRunawayOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ResourceGroupRunawayOptionList ',' DirectResourceGroupRunawayOption
+	{
+
+// C: 		if !ast.CheckRunawayAppend($1.([]*ast.ResourceGroupRunawayOption), $3.(*ast.ResourceGroupRunawayOption)) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated runaway options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.ResourceGroupRunawayOption), $3.(*ast.ResourceGroupRunawayOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ResourceGroupRunawayWatchOption:
+	"EXACT"
+	{
+
+// C: 		$$ = model.WatchExact
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SIMILAR"
+	{
+
+// C: 		$$ = model.WatchSimilar
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN"
+	{
+
+// C: 		$$ = model.WatchPlan
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ResourceGroupRunawayActionOption:
+	"DRYRUN"
+	{
+
+// C: 		$$ = &ast.ResourceGroupRunawayActionOption{Type: model.RunawayActionDryRun}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COOLDOWN"
+	{
+
+// C: 		$$ = &ast.ResourceGroupRunawayActionOption{Type: model.RunawayActionCooldown}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"KILL"
+	{
+
+// C: 		$$ = &ast.ResourceGroupRunawayActionOption{Type: model.RunawayActionKill}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SWITCH_GROUP" '(' ResourceGroupName ')'
+	{
+
+// C: 		$$ = &ast.ResourceGroupRunawayActionOption{
+// C: 			Type:            model.RunawayActionSwitchGroup,
+// C: 			SwitchGroupName: model.NewCIStr($3),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DirectResourceGroupRunawayOption:
+	"EXEC_ELAPSED" EqOpt stringLit
+	{
+
+// C: 		_, err := time.ParseDuration($3)
+// C: 		if err != nil {
+// C: 			yylex.AppendError(yylex.Errorf("The EXEC_ELAPSED option is not a valid duration: %s", err.Error()))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.ResourceGroupRunawayOption{
+// C: 			Tp:         model.RunawayRule,
+// C: 			RuleOption: &ast.ResourceGroupRunawayRuleOption{Tp: ast.RunawayRuleExecElapsed, ExecElapsed: $3},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PROCESSED_KEYS" EqOpt intLit
+	{
+
+// C: 		$$ = &ast.ResourceGroupRunawayOption{
+// C: 			Tp:         model.RunawayRule,
+// C: 			RuleOption: &ast.ResourceGroupRunawayRuleOption{Tp: ast.RunawayRuleProcessedKeys, ProcessedKeys: $3.(int64)},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RU" EqOpt intLit
+	{
+
+// C: 		$$ = &ast.ResourceGroupRunawayOption{
+// C: 			Tp:         model.RunawayRule,
+// C: 			RuleOption: &ast.ResourceGroupRunawayRuleOption{Tp: ast.RunawayRuleRequestUnit, RequestUnit: $3.(int64)},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ACTION" EqOpt ResourceGroupRunawayActionOption
+	{
+
+// C: 		$$ = &ast.ResourceGroupRunawayOption{
+// C: 			Tp:           model.RunawayAction,
+// C: 			ActionOption: $3.(*ast.ResourceGroupRunawayActionOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WATCH" EqOpt ResourceGroupRunawayWatchOption WatchDurationOption
+	{
+
+// C: 		dur := strings.ToLower($4.(string))
+// C: 		if dur == "unlimited" {
+// C: 			dur = ""
+// C: 		}
+// C: 		if len(dur) > 0 {
+// C: 			_, err := time.ParseDuration(dur)
+// C: 			if err != nil {
+// C: 				yylex.AppendError(yylex.Errorf("The WATCH DURATION option is not a valid duration: %s", err.Error()))
+// C: 				return 1
+// C: 			}
+// C: 		}
+// C: 		$$ = &ast.ResourceGroupRunawayOption{
+// C: 			Tp: model.RunawayWatch,
+// C: 			WatchOption: &ast.ResourceGroupRunawayWatchOption{
+// C: 				Type:     $3.(model.RunawayWatchType),
+// C: 				Duration: dur,
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WatchDurationOption:
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DURATION" EqOpt stringLit
+	{
+
+// C: 		$$ = $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DURATION" EqOpt "UNLIMITED"
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DirectResourceGroupOption:
+	"RU_PER_SEC" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceRURate, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RU_PER_SEC" EqOpt "UNLIMITED"
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceRURate, BoolValue: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PRIORITY" EqOpt ResourceGroupPriorityOption
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourcePriority, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BURSTABLE"
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceBurstableOpiton, BoolValue: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BURSTABLE" EqOpt Boolean
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceBurstableOpiton, BoolValue: $3.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"QUERY_LIMIT" EqOpt '(' ResourceGroupRunawayOptionList ')'
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupRunaway, RunawayOptionList: $4.([]*ast.ResourceGroupRunawayOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"QUERY_LIMIT" EqOpt '(' ')'
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupRunaway, RunawayOptionList: nil}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"QUERY_LIMIT" EqOpt "NULL"
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupRunaway, RunawayOptionList: nil}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BACKGROUND" EqOpt '(' ResourceGroupBackgroundOptionList ')'
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupBackground, BackgroundOptions: $4.([]*ast.ResourceGroupBackgroundOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BACKGROUND" EqOpt '(' ')'
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupBackground, BackgroundOptions: nil}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BACKGROUND" EqOpt "NULL"
+	{
+
+// C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupBackground, BackgroundOptions: nil}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ResourceGroupBackgroundOptionList:
+	DirectResourceGroupBackgroundOption
+	{
+
+// C: 		$$ = []*ast.ResourceGroupBackgroundOption{$1.(*ast.ResourceGroupBackgroundOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ResourceGroupBackgroundOptionList DirectResourceGroupBackgroundOption
+	{
+
+// C: 		if !ast.CheckBackgroundAppend($1.([]*ast.ResourceGroupBackgroundOption), $2.(*ast.ResourceGroupBackgroundOption)) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated background options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.ResourceGroupBackgroundOption), $2.(*ast.ResourceGroupBackgroundOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ResourceGroupBackgroundOptionList ',' DirectResourceGroupBackgroundOption
+	{
+
+// C: 		if !ast.CheckBackgroundAppend($1.([]*ast.ResourceGroupBackgroundOption), $3.(*ast.ResourceGroupBackgroundOption)) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated background options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.ResourceGroupBackgroundOption), $3.(*ast.ResourceGroupBackgroundOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DirectResourceGroupBackgroundOption:
+	"TASK_TYPES" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.ResourceGroupBackgroundOption{Type: ast.BackgroundOptionTaskNames, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UTILIZATION_LIMIT" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.ResourceGroupBackgroundOption{Type: ast.BackgroundUtilizationLimit, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PlacementOptionList:
+	DirectPlacementOption
+	{
+
+// C: 		$$ = []*ast.PlacementOption{$1.(*ast.PlacementOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PlacementOptionList DirectPlacementOption
+	{
+
+// C: 		$$ = append($1.([]*ast.PlacementOption), $2.(*ast.PlacementOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PlacementOptionList ',' DirectPlacementOption
+	{
+
+// C: 		$$ = append($1.([]*ast.PlacementOption), $3.(*ast.PlacementOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DirectPlacementOption:
+	"PRIMARY_REGION" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPrimaryRegion, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REGIONS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionRegions, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOLLOWERS" EqOpt LengthNum
+	{
+
+// C: 		cnt := $3.(uint64)
+// C: 		if cnt == 0 {
+// C: 			yylex.AppendError(yylex.Errorf("FOLLOWERS must be positive"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionFollowerCount, UintValue: cnt}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VOTERS" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionVoterCount, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LEARNERS" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionLearnerCount, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SCHEDULE" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionSchedule, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONSTRAINTS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionConstraints, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LEADER_CONSTRAINTS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionLeaderConstraints, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOLLOWER_CONSTRAINTS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionFollowerConstraints, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VOTER_CONSTRAINTS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionVoterConstraints, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LEARNER_CONSTRAINTS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionLearnerConstraints, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SURVIVAL_PREFERENCES" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionSurvivalPreferences, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PlacementPolicyOption:
+	"PLACEMENT" "POLICY" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPolicy, StrValue: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLACEMENT" "POLICY" EqOpt PolicyName
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPolicy, StrValue: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLACEMENT" "POLICY" EqOpt "DEFAULT"
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPolicy, StrValue: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLACEMENT" "POLICY" "SET" "DEFAULT"
+	{
+
+// C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPolicy, StrValue: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AttributesOpt:
+	"ATTRIBUTES" EqOpt "DEFAULT"
+	{
+
+// C: 		$$ = &ast.AttributesSpec{Default: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ATTRIBUTES" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.AttributesSpec{Default: false, Attributes: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StatsOptionsOpt:
+	"STATS_OPTIONS" EqOpt "DEFAULT"
+	{
+
+// C: 		$$ = &ast.StatsOptionsSpec{Default: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_OPTIONS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.StatsOptionsSpec{Default: false, StatsOptions: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+// Some spec can only have one, but not in a list
+AlterTableSpecSingleOpt:
+	PartitionOpt
+	{
+
+// C: 		if $1 != nil {
+// C: 			$$ = &ast.AlterTableSpec{
+// C: 				Tp:        ast.AlterTablePartition,
+// C: 				Partition: $1.(*ast.PartitionOptions),
+// C: 			}
+// C: 		} else {
+// C: 			$$ = nil
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REMOVE" "PARTITIONING"
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableRemovePartitioning,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REORGANIZE" "PARTITION" NoWriteToBinLogAliasOpt ReorganizePartitionRuleOpt
+	{
+
+// C: 		ret := $4.(*ast.AlterTableSpec)
+// C: 		ret.NoWriteToBinlog = $3.(bool)
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SPLIT" "MAXVALUE" "PARTITION" "LESS" "THAN" '(' BitExpr ')'
+	{
+
+// C: 		partitionMethod := ast.PartitionMethod{Expr: $7}
+// C: 		startOffset := parser.yyVAL.offset
+// C: 		endOffset := parser.yylval.offset
+// C: 		partitionMethod.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:        ast.AlterTableReorganizeLastPartition,
+// C: 			Partition: &ast.PartitionOptions{PartitionMethod: partitionMethod},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MERGE" "FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')'
+	{
+
+// C: 		partitionMethod := ast.PartitionMethod{Expr: $7}
+// C: 		startOffset := parser.yyVAL.offset
+// C: 		endOffset := parser.yylval.offset
+// C: 		partitionMethod.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:        ast.AlterTableReorganizeFirstPartition,
+// C: 			Partition: &ast.PartitionOptions{PartitionMethod: partitionMethod},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PARTITION" Identifier AttributesOpt
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:             ast.AlterTablePartitionAttributes,
+// C: 			PartitionNames: []model.CIStr{model.NewCIStr($2)},
+// C: 			AttributesSpec: $3.(*ast.AttributesSpec),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PARTITION" Identifier PartDefOptionList
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:             ast.AlterTablePartitionOptions,
+// C: 			PartitionNames: []model.CIStr{model.NewCIStr($2)},
+// C: 			Options:        $3.([]*ast.TableOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REMOVE" "TTL"
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableRemoveTTL,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LocationLabelList:
+	{
+
+// C: 		$$ = []string{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCATION" "LABELS" StringList
+	{
+
+// C: 		$$ = $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterTableSpec:
+	TableOptionList %prec higherThanComma
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:      ast.AlterTableOption,
+// C: 			Options: $1.([]*ast.TableOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "TIFLASH" "REPLICA" LengthNum LocationLabelList
+	{
+
+// C: 		tiflashReplicaSpec := &ast.TiFlashReplicaSpec{
+// C: 			Count:  $4.(uint64),
+// C: 			Labels: $5.([]string),
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:             ast.AlterTableSetTiFlashReplica,
+// C: 			TiFlashReplica: tiflashReplicaSpec,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "HYPO" "TIFLASH" "REPLICA" LengthNum LocationLabelList
+	{
+
+// C: 		tiflashReplicaSpec := &ast.TiFlashReplicaSpec{
+// C: 			Count:  $5.(uint64),
+// C: 			Labels: $6.([]string),
+// C: 			Hypo:   true,
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:             ast.AlterTableSetTiFlashReplica,
+// C: 			TiFlashReplica: tiflashReplicaSpec,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONVERT" "TO" CharsetKw CharsetName OptCollate
+	{
+
+// C: 		op := &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableOption,
+// C: 			Options: []*ast.TableOption{{Tp: ast.TableOptionCharset, StrValue: $4,
+// C: 				UintValue: ast.TableOptionCharsetWithConvertTo}},
+// C: 		}
+// C: 		if $5 != "" {
+// C: 			op.Options = append(op.Options, &ast.TableOption{Tp: ast.TableOptionCollate, StrValue: $5})
+// C: 		}
+// C: 		$$ = op
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONVERT" "TO" CharsetKw "DEFAULT" OptCollate
+	{
+
+// C: 		op := &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableOption,
+// C: 			Options: []*ast.TableOption{{Tp: ast.TableOptionCharset, Default: true,
+// C: 				UintValue: ast.TableOptionCharsetWithConvertTo}},
+// C: 		}
+// C: 		if $5 != "" {
+// C: 			op.Options = append(op.Options, &ast.TableOption{Tp: ast.TableOptionCollate, StrValue: $5})
+// C: 		}
+// C: 		$$ = op
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADD" ColumnKeywordOpt IfNotExists ColumnDef ColumnPosition
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfNotExists: $3.(bool),
+// C: 			Tp:          ast.AlterTableAddColumns,
+// C: 			NewColumns:  []*ast.ColumnDef{$4.(*ast.ColumnDef)},
+// C: 			Position:    $5.(*ast.ColumnPosition),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADD" ColumnKeywordOpt IfNotExists '(' TableElementList ')'
+	{
+
+// C: 		tes := $5.([]interface{})
+// C: 		var columnDefs []*ast.ColumnDef
+// C: 		var constraints []*ast.Constraint
+// C: 		for _, te := range tes {
+// C: 			switch te := te.(type) {
+// C: 			case *ast.ColumnDef:
+// C: 				columnDefs = append(columnDefs, te)
+// C: 			case *ast.Constraint:
+// C: 				constraints = append(constraints, te)
+// C: 			}
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfNotExists:    $3.(bool),
+// C: 			Tp:             ast.AlterTableAddColumns,
+// C: 			NewColumns:     columnDefs,
+// C: 			NewConstraints: constraints,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADD" Constraint
+	{
+
+// C: 		constraint := $2.(*ast.Constraint)
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableAddConstraint,
+// C: 			Constraint: constraint,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADD" ConstraintVectorIndex
+	{
+
+// C: 		constraint := $2.(*ast.Constraint)
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableAddConstraint,
+// C: 			Constraint: constraint,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADD" "PARTITION" IfNotExists NoWriteToBinLogAliasOpt PartitionDefinitionListOpt
+	{
+
+// C: 		var defs []*ast.PartitionDefinition
+// C: 		if $5 != nil {
+// C: 			defs = $5.([]*ast.PartitionDefinition)
+// C: 		}
+// C: 		noWriteToBinlog := $4.(bool)
+// C: 		if noWriteToBinlog {
+// C: 			yylex.AppendError(yylex.Errorf("The NO_WRITE_TO_BINLOG option is parsed but ignored for now."))
+// C: 			parser.lastErrorAsWarn()
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfNotExists:     $3.(bool),
+// C: 			NoWriteToBinlog: noWriteToBinlog,
+// C: 			Tp:              ast.AlterTableAddPartitions,
+// C: 			PartDefinitions: defs,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADD" "PARTITION" IfNotExists NoWriteToBinLogAliasOpt "PARTITIONS" NUM
+	{
+
+// C: 		noWriteToBinlog := $4.(bool)
+// C: 		if noWriteToBinlog {
+// C: 			yylex.AppendError(yylex.Errorf("The NO_WRITE_TO_BINLOG option is parsed but ignored for now."))
+// C: 			parser.lastErrorAsWarn()
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfNotExists:     $3.(bool),
+// C: 			NoWriteToBinlog: noWriteToBinlog,
+// C: 			Tp:              ast.AlterTableAddPartitions,
+// C: 			Num:             getUint64FromNUM($6),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LAST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' NoWriteToBinLogAliasOpt
+	{
+
+// C: 		noWriteToBinlog := $8.(bool)
+// C: 		if noWriteToBinlog {
+// C: 			yylex.AppendError(yylex.Errorf("The NO_WRITE_TO_BINLOG option is parsed but ignored for now."))
+// C: 			parser.lastErrorAsWarn()
+// C: 		}
+// C: 		partitionMethod := ast.PartitionMethod{Expr: $6}
+// C: 		startOffset := parser.yyVAL.offset
+// C: 		endOffset := parser.yylval.offset
+// C: 		partitionMethod.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			NoWriteToBinlog: noWriteToBinlog,
+// C: 			Tp:              ast.AlterTableAddLastPartition,
+// C: 			Partition:       &ast.PartitionOptions{PartitionMethod: partitionMethod},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADD" "STATS_EXTENDED" IfNotExists Identifier StatsType '(' ColumnNameList ')'
+	{
+
+// C: 		statsSpec := &ast.StatisticsSpec{
+// C: 			StatsName: $4,
+// C: 			StatsType: $5.(uint8),
+// C: 			Columns:   $7.([]*ast.ColumnName),
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:          ast.AlterTableAddStatistics,
+// C: 			IfNotExists: $3.(bool),
+// C: 			Statistics:  statsSpec,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AttributesOpt
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:             ast.AlterTableAttributes,
+// C: 			AttributesSpec: $1.(*ast.AttributesSpec),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StatsOptionsOpt
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:               ast.AlterTableStatsOptions,
+// C: 			StatsOptionsSpec: $1.(*ast.StatsOptionsSpec),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHECK" "PARTITION" AllOrPartitionNameList
+	{
+
+// C: 		yylex.AppendError(yylex.Errorf("The CHECK PARTITIONING clause is parsed but not implement yet."))
+// C: 		parser.lastErrorAsWarn()
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableCheckPartitions,
+// C: 		}
+// C: 		if $3 == nil {
+// C: 			ret.OnAllPartitions = true
+// C: 		} else {
+// C: 			ret.PartitionNames = $3.([]model.CIStr)
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COALESCE" "PARTITION" NoWriteToBinLogAliasOpt NUM
+	{
+
+// C: 		noWriteToBinlog := $3.(bool)
+// C: 		if noWriteToBinlog {
+// C: 			yylex.AppendError(yylex.Errorf("The NO_WRITE_TO_BINLOG option is parsed but ignored for now."))
+// C: 			parser.lastErrorAsWarn()
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:              ast.AlterTableCoalescePartitions,
+// C: 			NoWriteToBinlog: noWriteToBinlog,
+// C: 			Num:             getUint64FromNUM($4),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" ColumnKeywordOpt IfExists ColumnName RestrictOrCascadeOpt
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfExists:      $3.(bool),
+// C: 			Tp:            ast.AlterTableDropColumn,
+// C: 			OldColumnName: $4.(*ast.ColumnName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "PRIMARY" "KEY"
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{Tp: ast.AlterTableDropPrimaryKey}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "PARTITION" IfExists PartitionNameList %prec lowerThanComma
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfExists:       $3.(bool),
+// C: 			Tp:             ast.AlterTableDropPartition,
+// C: 			PartitionNames: $4.([]model.CIStr),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' IfExists
+	{
+
+// C: 		partitionMethod := ast.PartitionMethod{Expr: $6}
+// C: 		startOffset := parser.yyVAL.offset
+// C: 		endOffset := parser.yylval.offset
+// C: 		partitionMethod.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfExists:  $8.(bool),
+// C: 			Tp:        ast.AlterTableDropFirstPartition,
+// C: 			Partition: &ast.PartitionOptions{PartitionMethod: partitionMethod},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "STATS_EXTENDED" IfExists Identifier
+	{
+
+// C: 		statsSpec := &ast.StatisticsSpec{
+// C: 			StatsName: $4,
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableDropStatistics,
+// C: 			IfExists:   $3.(bool),
+// C: 			Statistics: statsSpec,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EXCHANGE" "PARTITION" Identifier "WITH" "TABLE" TableName WithValidationOpt
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:             ast.AlterTableExchangePartition,
+// C: 			PartitionNames: []model.CIStr{model.NewCIStr($3)},
+// C: 			NewTable:       $6.(*ast.TableName),
+// C: 			WithValidation: $7.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRUNCATE" "PARTITION" AllOrPartitionNameList
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableTruncatePartition,
+// C: 		}
+// C: 		if $3 == nil {
+// C: 			ret.OnAllPartitions = true
+// C: 		} else {
+// C: 			ret.PartitionNames = $3.([]model.CIStr)
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"OPTIMIZE" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			NoWriteToBinlog: $3.(bool),
+// C: 			Tp:              ast.AlterTableOptimizePartition,
+// C: 		}
+// C: 		if $4 == nil {
+// C: 			ret.OnAllPartitions = true
+// C: 		} else {
+// C: 			ret.PartitionNames = $4.([]model.CIStr)
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REPAIR" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			NoWriteToBinlog: $3.(bool),
+// C: 			Tp:              ast.AlterTableRepairPartition,
+// C: 		}
+// C: 		if $4 == nil {
+// C: 			ret.OnAllPartitions = true
+// C: 		} else {
+// C: 			ret.PartitionNames = $4.([]model.CIStr)
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IMPORT" "PARTITION" AllOrPartitionNameList "TABLESPACE"
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableImportPartitionTablespace,
+// C: 		}
+// C: 		if $3 == nil {
+// C: 			ret.OnAllPartitions = true
+// C: 		} else {
+// C: 			ret.PartitionNames = $3.([]model.CIStr)
+// C: 		}
+// C: 		$$ = ret
+// C: 		yylex.AppendError(yylex.Errorf("The IMPORT PARTITION TABLESPACE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DISCARD" "PARTITION" AllOrPartitionNameList "TABLESPACE"
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableDiscardPartitionTablespace,
+// C: 		}
+// C: 		if $3 == nil {
+// C: 			ret.OnAllPartitions = true
+// C: 		} else {
+// C: 			ret.PartitionNames = $3.([]model.CIStr)
+// C: 		}
+// C: 		$$ = ret
+// C: 		yylex.AppendError(yylex.Errorf("The DISCARD PARTITION TABLESPACE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IMPORT" "TABLESPACE"
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableImportTablespace,
+// C: 		}
+// C: 		$$ = ret
+// C: 		yylex.AppendError(yylex.Errorf("The IMPORT TABLESPACE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DISCARD" "TABLESPACE"
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableDiscardTablespace,
+// C: 		}
+// C: 		$$ = ret
+// C: 		yylex.AppendError(yylex.Errorf("The DISCARD TABLESPACE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REBUILD" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp:              ast.AlterTableRebuildPartition,
+// C: 			NoWriteToBinlog: $3.(bool),
+// C: 		}
+// C: 		if $4 == nil {
+// C: 			ret.OnAllPartitions = true
+// C: 		} else {
+// C: 			ret.PartitionNames = $4.([]model.CIStr)
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" KeyOrIndex IfExists Identifier
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfExists: $3.(bool),
+// C: 			Tp:       ast.AlterTableDropIndex,
+// C: 			Name:     $4,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "FOREIGN" "KEY" Symbol
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:   ast.AlterTableDropForeignKey,
+// C: 			Name: $4,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ORDER" "BY" AlterOrderList %prec lowerThenOrder
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:          ast.AlterTableOrderByColumns,
+// C: 			OrderByList: $3.([]*ast.AlterOrderItem),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DISABLE" "KEYS"
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableDisableKeys,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ENABLE" "KEYS"
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableEnableKeys,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MODIFY" ColumnKeywordOpt IfExists ColumnDef ColumnPosition
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfExists:   $3.(bool),
+// C: 			Tp:         ast.AlterTableModifyColumn,
+// C: 			NewColumns: []*ast.ColumnDef{$4.(*ast.ColumnDef)},
+// C: 			Position:   $5.(*ast.ColumnPosition),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHANGE" ColumnKeywordOpt IfExists ColumnName ColumnDef ColumnPosition
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			IfExists:      $3.(bool),
+// C: 			Tp:            ast.AlterTableChangeColumn,
+// C: 			OldColumnName: $4.(*ast.ColumnName),
+// C: 			NewColumns:    []*ast.ColumnDef{$5.(*ast.ColumnDef)},
+// C: 			Position:      $6.(*ast.ColumnPosition),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" SignedLiteral
+	{
+
+// C: 		option := &ast.ColumnOption{Expr: $6}
+// C: 		colDef := &ast.ColumnDef{
+// C: 			Name:    $3.(*ast.ColumnName),
+// C: 			Options: []*ast.ColumnOption{option},
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableAlterColumn,
+// C: 			NewColumns: []*ast.ColumnDef{colDef},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" '(' Expression ')'
+	{
+
+// C: 		option := &ast.ColumnOption{Expr: $7}
+// C: 		colDef := &ast.ColumnDef{
+// C: 			Name:    $3.(*ast.ColumnName),
+// C: 			Options: []*ast.ColumnOption{option},
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableAlterColumn,
+// C: 			NewColumns: []*ast.ColumnDef{colDef},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" ColumnKeywordOpt ColumnName "DROP" "DEFAULT"
+	{
+
+// C: 		colDef := &ast.ColumnDef{
+// C: 			Name: $3.(*ast.ColumnName),
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableAlterColumn,
+// C: 			NewColumns: []*ast.ColumnDef{colDef},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RENAME" "COLUMN" Identifier "TO" Identifier
+	{
+
+// C: 		oldColName := &ast.ColumnName{Name: model.NewCIStr($3)}
+// C: 		newColName := &ast.ColumnName{Name: model.NewCIStr($5)}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:            ast.AlterTableRenameColumn,
+// C: 			OldColumnName: oldColName,
+// C: 			NewColumnName: newColName,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RENAME" "TO" TableName
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:       ast.AlterTableRenameTable,
+// C: 			NewTable: $3.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RENAME" EqOpt TableName
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:       ast.AlterTableRenameTable,
+// C: 			NewTable: $3.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RENAME" "AS" TableName
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:       ast.AlterTableRenameTable,
+// C: 			NewTable: $3.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RENAME" KeyOrIndex Identifier "TO" Identifier
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:      ast.AlterTableRenameIndex,
+// C: 			FromKey: model.NewCIStr($3),
+// C: 			ToKey:   model.NewCIStr($5),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LockClause
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:       ast.AlterTableLock,
+// C: 			LockType: $1.(ast.LockType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Writeable
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:        ast.AlterTableWriteable,
+// C: 			Writeable: $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlgorithmClause
+	{
+
+// C: 		// Parse it and ignore it. Just for compatibility.
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:        ast.AlterTableAlgorithm,
+// C: 			Algorithm: $1.(ast.AlgorithmType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FORCE"
+	{
+
+// C: 		// Parse it and ignore it. Just for compatibility.
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableForce,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "VALIDATION"
+	{
+
+// C: 		// Parse it and ignore it. Just for compatibility.
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableWithValidation,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITHOUT" "VALIDATION"
+	{
+
+// C: 		// Parse it and ignore it. Just for compatibility.
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableWithoutValidation,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+// Added in MySQL 8.0.13, see: https://dev.mysql.com/doc/refman/8.0/en/keywords.html for details
+|	"SECONDARY_LOAD"
+	{
+
+// C: 		// Parse it and ignore it. Just for compatibility.
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableSecondaryLoad,
+// C: 		}
+// C: 		yylex.AppendError(yylex.Errorf("The SECONDARY_LOAD clause is parsed but not implement yet."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+// Added in MySQL 8.0.13, see: https://dev.mysql.com/doc/refman/8.0/en/keywords.html for details
+|	"SECONDARY_UNLOAD"
+	{
+
+// C: 		// Parse it and ignore it. Just for compatibility.
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableSecondaryUnload,
+// C: 		}
+// C: 		yylex.AppendError(yylex.Errorf("The SECONDARY_UNLOAD VALIDATION clause is parsed but not implement yet."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" CheckConstraintKeyword Identifier EnforcedOrNot
+	{
+
+// C: 		c := &ast.Constraint{
+// C: 			Name:     $3,
+// C: 			Enforced: $4.(bool),
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableAlterCheck,
+// C: 			Constraint: c,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" CheckConstraintKeyword Identifier
+	{
+
+// C: 		// Parse it and ignore it. Just for compatibility.
+// C: 		c := &ast.Constraint{
+// C: 			Name: $3,
+// C: 		}
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableDropCheck,
+// C: 			Constraint: c,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" "INDEX" Identifier IndexInvisible
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp:         ast.AlterTableIndexInvisible,
+// C: 			IndexName:  model.NewCIStr($3),
+// C: 			Visibility: $4.(ast.IndexVisibility),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+// 	Support caching or non-caching a table in memory for tidb, It can be found in the official Oracle document, see: https://docs.oracle.com/database/121/SQLRF/statements_3001.htm
+|	"CACHE"
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableCache,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NOCACHE"
+	{
+
+// C: 		$$ = &ast.AlterTableSpec{
+// C: 			Tp: ast.AlterTableNoCache,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ReorganizePartitionRuleOpt:
+	/* empty */ %prec lowerThanRemove
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp:              ast.AlterTableReorganizePartition,
+// C: 			OnAllPartitions: true,
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PartitionNameList "INTO" '(' PartitionDefinitionList ')'
+	{
+
+// C: 		ret := &ast.AlterTableSpec{
+// C: 			Tp:              ast.AlterTableReorganizePartition,
+// C: 			PartitionNames:  $1.([]model.CIStr),
+// C: 			PartDefinitions: $4.([]*ast.PartitionDefinition),
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AllOrPartitionNameList:
+	"ALL"
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PartitionNameList %prec lowerThanComma
+
+WithValidationOpt:
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WithValidation
+
+WithValidation:
+	"WITH" "VALIDATION"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITHOUT" "VALIDATION"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WithClustered:
+	"CLUSTERED"
+	{
+
+// C: 		$$ = model.PrimaryKeyTypeClustered
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NONCLUSTERED"
+	{
+
+// C: 		$$ = model.PrimaryKeyTypeNonClustered
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+GlobalOrLocalOpt:
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCAL"
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GLOBAL"
+	{
+
+// C: 		$$ = "Global"
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlgorithmClause:
+	"ALGORITHM" EqOpt "DEFAULT"
+	{
+
+// C: 		$$ = ast.AlgorithmTypeDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALGORITHM" EqOpt "COPY"
+	{
+
+// C: 		$$ = ast.AlgorithmTypeCopy
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALGORITHM" EqOpt "INPLACE"
+	{
+
+// C: 		$$ = ast.AlgorithmTypeInplace
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALGORITHM" EqOpt "INSTANT"
+	{
+
+// C: 		$$ = ast.AlgorithmTypeInstant
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALGORITHM" EqOpt identifier
+	{
+
+// C: 		yylex.AppendError(ErrUnknownAlterAlgorithm.GenWithStackByArgs($1))
+// C: 		return 1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LockClause:
+	"LOCK" EqOpt "DEFAULT"
+	{
+
+// C: 		$$ = ast.LockTypeDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCK" EqOpt Identifier
+	{
+
+// C: 		id := strings.ToUpper($3)
+
+// C: 		if id == "NONE" {
+// C: 			$$ = ast.LockTypeNone
+// C: 		} else if id == "SHARED" {
+// C: 			$$ = ast.LockTypeShared
+// C: 		} else if id == "EXCLUSIVE" {
+// C: 			$$ = ast.LockTypeExclusive
+// C: 		} else {
+// C: 			yylex.AppendError(ErrUnknownAlterLock.GenWithStackByArgs($3))
+// C: 			return 1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Writeable:
+	"READ" "WRITE"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"READ" "ONLY"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+KeyOrIndex:
+	"KEY"
+|	"INDEX"
+
+KeyOrIndexOpt:
+	{}
+|	KeyOrIndex
+
+ColumnKeywordOpt:
+	/* empty */ %prec empty
+	{}
+|	"COLUMN"
+
+ColumnPosition:
+	{
+
+// C: 		$$ = &ast.ColumnPosition{Tp: ast.ColumnPositionNone}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FIRST"
+	{
+
+// C: 		$$ = &ast.ColumnPosition{Tp: ast.ColumnPositionFirst}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AFTER" ColumnName
+	{
+
+// C: 		$$ = &ast.ColumnPosition{
+// C: 			Tp:             ast.ColumnPositionAfter,
+// C: 			RelativeColumn: $2.(*ast.ColumnName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterTableSpecListOpt:
+	/* empty */
+	{
+
+// C: 		$$ = make([]*ast.AlterTableSpec, 0, 1)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlterTableSpecList
+
+AlterTableSpecList:
+	AlterTableSpec
+	{
+
+// C: 		$$ = []*ast.AlterTableSpec{$1.(*ast.AlterTableSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlterTableSpecList ',' AlterTableSpec
+	{
+
+// C: 		$$ = append($1.([]*ast.AlterTableSpec), $3.(*ast.AlterTableSpec))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionNameList:
+	Identifier
+	{
+
+// C: 		$$ = []model.CIStr{model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PartitionNameList ',' Identifier
+	{
+
+// C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ConstraintKeywordOpt:
+	/* empty */ %prec empty
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONSTRAINT"
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONSTRAINT" Symbol
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Symbol:
+	Identifier
+
+/**************************************RenameTableStmt***************************************
+ * See http://dev.mysql.com/doc/refman/5.7/en/rename-table.html
+ *
+ * RENAME TABLE
+ *     tbl_name TO new_tbl_name
+ *     [, tbl_name2 TO new_tbl_name2] ...
+ *******************************************************************************************/
+RenameTableStmt:
+	"RENAME" "TABLE" TableToTableList
+	{
+
+// C: 		$$ = &ast.RenameTableStmt{
+// C: 			TableToTables: $3.([]*ast.TableToTable),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableToTableList:
+	TableToTable
+	{
+
+// C: 		$$ = []*ast.TableToTable{$1.(*ast.TableToTable)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableToTableList ',' TableToTable
+	{
+
+// C: 		$$ = append($1.([]*ast.TableToTable), $3.(*ast.TableToTable))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableToTable:
+	TableName "TO" TableName
+	{
+
+// C: 		$$ = &ast.TableToTable{
+// C: 			OldTable: $1.(*ast.TableName),
+// C: 			NewTable: $3.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/**************************************RenameUserStmt***************************************
+ * See https://dev.mysql.com/doc/refman/5.7/en/rename-user.html
+ *
+ * RENAME USER
+ *     old_user TO new_user
+ *     [, old_user2 TO new_user2] ...
+ *******************************************************************************************/
+RenameUserStmt:
+	"RENAME" "USER" UserToUserList
+	{
+
+// C: 		$$ = &ast.RenameUserStmt{
+// C: 			UserToUsers: $3.([]*ast.UserToUser),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UserToUserList:
+	UserToUser
+	{
+
+// C: 		$$ = []*ast.UserToUser{$1.(*ast.UserToUser)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UserToUserList ',' UserToUser
+	{
+
+// C: 		$$ = append($1.([]*ast.UserToUser), $3.(*ast.UserToUser))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UserToUser:
+	Username "TO" Username
+	{
+
+// C: 		$$ = &ast.UserToUser{
+// C: 			OldUser: $1.(*auth.UserIdentity),
+// C: 			NewUser: $3.(*auth.UserIdentity),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Recover Table Statement
+ *
+ *  Example:
+ *      RECOVER TABLE t1;
+ *      RECOVER TABLE BY JOB 100;
+ *
+ *******************************************************************/
+RecoverTableStmt:
+	"RECOVER" "TABLE" "BY" "JOB" Int64Num
+	{
+
+// C: 		$$ = &ast.RecoverTableStmt{
+// C: 			JobID: $5.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RECOVER" "TABLE" TableName
+	{
+
+// C: 		$$ = &ast.RecoverTableStmt{
+// C: 			Table: $3.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RECOVER" "TABLE" TableName Int64Num
+	{
+
+// C: 		$$ = &ast.RecoverTableStmt{
+// C: 			Table:  $3.(*ast.TableName),
+// C: 			JobNum: $4.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  FLASHBACK [CLUSTER | DATABASE | TABLE] TO TIMESTAMP
+ *
+ *  Example:
+ *
+ *******************************************************************/
+FlashbackToTimestampStmt:
+	"FLASHBACK" "CLUSTER" toTimestamp stringLit
+	{
+
+// C: 		$$ = &ast.FlashBackToTimestampStmt{
+// C: 			FlashbackTS:  ast.NewValueExpr($4, "", ""),
+// C: 			FlashbackTSO: 0,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FLASHBACK" "TABLE" TableNameList toTimestamp stringLit
+	{
+
+// C: 		$$ = &ast.FlashBackToTimestampStmt{
+// C: 			Tables:       $3.([]*ast.TableName),
+// C: 			FlashbackTS:  ast.NewValueExpr($5, "", ""),
+// C: 			FlashbackTSO: 0,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FLASHBACK" DatabaseSym DBName toTimestamp stringLit
+	{
+
+// C: 		$$ = &ast.FlashBackToTimestampStmt{
+// C: 			DBName:       model.NewCIStr($3),
+// C: 			FlashbackTS:  ast.NewValueExpr($5, "", ""),
+// C: 			FlashbackTSO: 0,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FLASHBACK" "CLUSTER" toTSO LengthNum
+	{
+
+// C: 		if tsoValue, ok := $4.(uint64); ok && tsoValue > 0 {
+// C: 			$$ = &ast.FlashBackToTimestampStmt{
+// C: 				FlashbackTSO: tsoValue,
+// C: 			}
+// C: 		} else {
+// C: 			yylex.AppendError(yylex.Errorf("Invalid TSO value provided: %d", $4))
+// C: 			return 1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FLASHBACK" "TABLE" TableNameList toTSO LengthNum
+	{
+
+// C: 		if tsoValue, ok := $5.(uint64); ok && tsoValue > 0 {
+// C: 			$$ = &ast.FlashBackToTimestampStmt{
+// C: 				Tables:       $3.([]*ast.TableName),
+// C: 				FlashbackTSO: tsoValue,
+// C: 			}
+// C: 		} else {
+// C: 			yylex.AppendError(yylex.Errorf("Invalid TSO value provided: %d", $5))
+// C: 			return 1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FLASHBACK" DatabaseSym DBName toTSO LengthNum
+	{
+
+// C: 		if tsoValue, ok := $5.(uint64); ok && tsoValue > 0 {
+// C: 			$$ = &ast.FlashBackToTimestampStmt{
+// C: 				DBName:       model.NewCIStr($3),
+// C: 				FlashbackTSO: tsoValue,
+// C: 			}
+// C: 		} else {
+// C: 			yylex.AppendError(yylex.Errorf("Invalid TSO value provided: %d", $5))
+// C: 			return 1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Flush Back Table Statement
+ *
+ *  Example:
+ *
+ *******************************************************************/
+FlashbackTableStmt:
+	"FLASHBACK" "TABLE" TableName FlashbackToNewName
+	{
+
+// C: 		$$ = &ast.FlashBackTableStmt{
+// C: 			Table:   $3.(*ast.TableName),
+// C: 			NewName: $4,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FlashbackToNewName:
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TO" Identifier
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Flush Back Database Statement
+ *
+ *  Example:
+ *      FLASHBACK DATABASE/SCHEMA DBName TO newDBName
+ *
+ *******************************************************************/
+FlashbackDatabaseStmt:
+	"FLASHBACK" DatabaseSym DBName FlashbackToNewName
+	{
+
+// C: 		$$ = &ast.FlashBackDatabaseStmt{
+// C: 			DBName:  model.NewCIStr($3),
+// C: 			NewName: $4,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Split index region statement
+ *
+ *  Example:
+ *      SPLIT TABLE table_name INDEX index_name BY (val1...),(val2...)...
+ *
+ *******************************************************************/
+SplitRegionStmt:
+	"SPLIT" SplitSyntaxOption "TABLE" TableName PartitionNameListOpt SplitOption
+	{
+
+// C: 		$$ = &ast.SplitRegionStmt{
+// C: 			SplitSyntaxOpt: $2.(*ast.SplitSyntaxOption),
+// C: 			Table:          $4.(*ast.TableName),
+// C: 			PartitionNames: $5.([]model.CIStr),
+// C: 			SplitOpt:       $6.(*ast.SplitOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SPLIT" SplitSyntaxOption "TABLE" TableName PartitionNameListOpt "INDEX" Identifier SplitOption
+	{
+
+// C: 		$$ = &ast.SplitRegionStmt{
+// C: 			SplitSyntaxOpt: $2.(*ast.SplitSyntaxOption),
+// C: 			Table:          $4.(*ast.TableName),
+// C: 			PartitionNames: $5.([]model.CIStr),
+// C: 			IndexName:      model.NewCIStr($7),
+// C: 			SplitOpt:       $8.(*ast.SplitOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SplitOption:
+	"BETWEEN" RowValue "AND" RowValue "REGIONS" Int64Num
+	{
+
+// C: 		$$ = &ast.SplitOption{
+// C: 			Lower: $2.([]ast.ExprNode),
+// C: 			Upper: $4.([]ast.ExprNode),
+// C: 			Num:   $6.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BY" ValuesList
+	{
+
+// C: 		$$ = &ast.SplitOption{
+// C: 			ValueLists: $2.([][]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SplitSyntaxOption:
+	/* empty */
+	{
+
+// C: 		$$ = &ast.SplitSyntaxOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REGION" "FOR"
+	{
+
+// C: 		$$ = &ast.SplitSyntaxOption{
+// C: 			HasRegionFor: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PARTITION"
+	{
+
+// C: 		$$ = &ast.SplitSyntaxOption{
+// C: 			HasPartition: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REGION" "FOR" "PARTITION"
+	{
+
+// C: 		$$ = &ast.SplitSyntaxOption{
+// C: 			HasRegionFor: true,
+// C: 			HasPartition: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AnalyzeTableStmt:
+	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableNameList AllColumnsOrPredicateColumnsOpt AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{TableNames: $4.([]*ast.TableName), NoWriteToBinLog: $2.(bool), ColumnChoice: $5.(model.ColumnChoice), AnalyzeOpts: $6.([]ast.AnalyzeOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "INDEX" IndexNameList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$4.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), IndexNames: $6.([]model.CIStr), IndexFlag: true, AnalyzeOpts: $7.([]ast.AnalyzeOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "INCREMENTAL" "TABLE" TableName "INDEX" IndexNameList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$5.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), IndexNames: $7.([]model.CIStr), IndexFlag: true, Incremental: true, AnalyzeOpts: $8.([]ast.AnalyzeOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList AllColumnsOrPredicateColumnsOpt AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$4.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), PartitionNames: $6.([]model.CIStr), ColumnChoice: $7.(model.ColumnChoice), AnalyzeOpts: $8.([]ast.AnalyzeOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{
+// C: 			TableNames:      []*ast.TableName{$4.(*ast.TableName)},
+// C: 			NoWriteToBinLog: $2.(bool),
+// C: 			PartitionNames:  $6.([]model.CIStr),
+// C: 			IndexNames:      $8.([]model.CIStr),
+// C: 			IndexFlag:       true,
+// C: 			AnalyzeOpts:     $9.([]ast.AnalyzeOpt),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "INCREMENTAL" "TABLE" TableName "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{
+// C: 			TableNames:      []*ast.TableName{$5.(*ast.TableName)},
+// C: 			NoWriteToBinLog: $2.(bool),
+// C: 			PartitionNames:  $7.([]model.CIStr),
+// C: 			IndexNames:      $9.([]model.CIStr),
+// C: 			IndexFlag:       true,
+// C: 			Incremental:     true,
+// C: 			AnalyzeOpts:     $10.([]ast.AnalyzeOpt),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "UPDATE" "HISTOGRAM" "ON" IdentList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{
+// C: 			TableNames:         []*ast.TableName{$4.(*ast.TableName)},
+// C: 			NoWriteToBinLog:    $2.(bool),
+// C: 			ColumnNames:        $8.([]model.CIStr),
+// C: 			AnalyzeOpts:        $9.([]ast.AnalyzeOpt),
+// C: 			HistogramOperation: ast.HistogramOperationUpdate,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "DROP" "HISTOGRAM" "ON" IdentList
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{
+// C: 			TableNames:         []*ast.TableName{$4.(*ast.TableName)},
+// C: 			NoWriteToBinLog:    $2.(bool),
+// C: 			ColumnNames:        $8.([]model.CIStr),
+// C: 			HistogramOperation: ast.HistogramOperationDrop,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "COLUMNS" IdentList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{
+// C: 			TableNames:      []*ast.TableName{$4.(*ast.TableName)},
+// C: 			NoWriteToBinLog: $2.(bool),
+// C: 			ColumnNames:     $6.([]model.CIStr),
+// C: 			ColumnChoice:    model.ColumnList,
+// C: 			AnalyzeOpts:     $7.([]ast.AnalyzeOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList "COLUMNS" IdentList AnalyzeOptionListOpt
+	{
+
+// C: 		$$ = &ast.AnalyzeTableStmt{
+// C: 			TableNames:      []*ast.TableName{$4.(*ast.TableName)},
+// C: 			NoWriteToBinLog: $2.(bool),
+// C: 			PartitionNames:  $6.([]model.CIStr),
+// C: 			ColumnNames:     $8.([]model.CIStr),
+// C: 			ColumnChoice:    model.ColumnList,
+// C: 			AnalyzeOpts:     $9.([]ast.AnalyzeOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AllColumnsOrPredicateColumnsOpt:
+	/* empty */
+	{
+
+// C: 		$$ = model.DefaultChoice
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALL" "COLUMNS"
+	{
+
+// C: 		$$ = model.AllColumns
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PREDICATE" "COLUMNS"
+	{
+
+// C: 		$$ = model.PredicateColumns
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AnalyzeOptionListOpt:
+	{
+
+// C: 		$$ = []ast.AnalyzeOpt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" AnalyzeOptionList
+	{
+
+// C: 		$$ = $2.([]ast.AnalyzeOpt)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AnalyzeOptionList:
+	AnalyzeOption
+	{
+
+// C: 		$$ = []ast.AnalyzeOpt{$1.(ast.AnalyzeOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AnalyzeOptionList ',' AnalyzeOption
+	{
+
+// C: 		$$ = append($1.([]ast.AnalyzeOpt), $3.(ast.AnalyzeOpt))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AnalyzeOption:
+	NUM "BUCKETS"
+	{
+
+// C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumBuckets, Value: ast.NewValueExpr($1, "", "")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NUM "TOPN"
+	{
+
+// C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumTopN, Value: ast.NewValueExpr($1, "", "")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NUM "CMSKETCH" "DEPTH"
+	{
+
+// C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptCMSketchDepth, Value: ast.NewValueExpr($1, "", "")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NUM "CMSKETCH" "WIDTH"
+	{
+
+// C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptCMSketchWidth, Value: ast.NewValueExpr($1, "", "")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NUM "SAMPLES"
+	{
+
+// C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumSamples, Value: ast.NewValueExpr($1, "", "")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NumLiteral "SAMPLERATE"
+	{
+
+// C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptSampleRate, Value: ast.NewValueExpr($1, "", "")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************************************/
+Assignment:
+	ColumnName EqOrAssignmentEq ExprOrDefault
+	{
+
+// C: 		$$ = &ast.Assignment{Column: $1.(*ast.ColumnName), Expr: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AssignmentList:
+	Assignment
+	{
+
+// C: 		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AssignmentList ',' Assignment
+	{
+
+// C: 		$$ = append($1.([]*ast.Assignment), $3.(*ast.Assignment))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BeginTransactionStmt:
+	"BEGIN"
+	{
+
+// C: 		$$ = &ast.BeginStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BEGIN" "PESSIMISTIC"
+	{
+
+// C: 		$$ = &ast.BeginStmt{
+// C: 			Mode: ast.Pessimistic,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BEGIN" "OPTIMISTIC"
+	{
+
+// C: 		$$ = &ast.BeginStmt{
+// C: 			Mode: ast.Optimistic,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START" "TRANSACTION"
+	{
+
+// C: 		$$ = &ast.BeginStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START" "TRANSACTION" "READ" "WRITE"
+	{
+
+// C: 		$$ = &ast.BeginStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START" "TRANSACTION" "WITH" "CONSISTENT" "SNAPSHOT"
+	{
+
+// C: 		$$ = &ast.BeginStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START" "TRANSACTION" "WITH" "CAUSAL" "CONSISTENCY" "ONLY"
+	{
+
+// C: 		$$ = &ast.BeginStmt{
+// C: 			CausalConsistencyOnly: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START" "TRANSACTION" "READ" "ONLY"
+	{
+
+// C: 		$$ = &ast.BeginStmt{
+// C: 			ReadOnly: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START" "TRANSACTION" "READ" "ONLY" AsOfClause
+	{
+
+// C: 		$$ = &ast.BeginStmt{
+// C: 			ReadOnly: true,
+// C: 			AsOf:     $5.(*ast.AsOfClause),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BinlogStmt:
+	"BINLOG" stringLit
+	{
+
+// C: 		$$ = &ast.BinlogStmt{Str: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnDef:
+	ColumnName Type ColumnOptionListOpt
+	{
+
+// C: 		colDef := &ast.ColumnDef{Name: $1.(*ast.ColumnName), Tp: $2.(*types.FieldType), Options: $3.([]*ast.ColumnOption)}
+// C: 		if err := colDef.Validate(); err != nil {
+// C: 			yylex.AppendError(err)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = colDef
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnName "SERIAL" ColumnOptionListOpt
+	{
+
+// C: 		// TODO: check flen 0
+// C: 		tp := types.NewFieldType(mysql.TypeLonglong)
+// C: 		options := []*ast.ColumnOption{{Tp: ast.ColumnOptionNotNull}, {Tp: ast.ColumnOptionAutoIncrement}, {Tp: ast.ColumnOptionUniqKey}}
+// C: 		options = append(options, $3.([]*ast.ColumnOption)...)
+// C: 		tp.AddFlag(mysql.UnsignedFlag)
+// C: 		colDef := &ast.ColumnDef{Name: $1.(*ast.ColumnName), Tp: tp, Options: options}
+// C: 		if err := colDef.Validate(); err != nil {
+// C: 			yylex.AppendError(err)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = colDef
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnName:
+	Identifier
+	{
+
+// C: 		$$ = &ast.ColumnName{Name: model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier
+	{
+
+// C: 		$$ = &ast.ColumnName{Table: model.NewCIStr($1), Name: model.NewCIStr($3)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier '.' Identifier
+	{
+
+// C: 		$$ = &ast.ColumnName{Schema: model.NewCIStr($1), Table: model.NewCIStr($3), Name: model.NewCIStr($5)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnNameList:
+	ColumnName
+	{
+
+// C: 		$$ = []*ast.ColumnName{$1.(*ast.ColumnName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnNameList ',' ColumnName
+	{
+
+// C: 		$$ = append($1.([]*ast.ColumnName), $3.(*ast.ColumnName))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnNameListOpt:
+	/* EMPTY */
+	{
+
+// C: 		$$ = []*ast.ColumnName{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnNameList
+
+IdentListWithParenOpt:
+	/* EMPTY */
+	{
+
+// C: 		$$ = []model.CIStr{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' IdentList ')'
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IdentList:
+	Identifier
+	{
+
+// C: 		$$ = []model.CIStr{model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IdentList ',' Identifier
+	{
+
+// C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnNameOrUserVarListOpt:
+	/* EMPTY */
+	{
+
+// C: 		$$ = []*ast.ColumnNameOrUserVar{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnNameOrUserVariableList
+
+ColumnNameOrUserVariableList:
+	ColumnNameOrUserVariable
+	{
+
+// C: 		$$ = []*ast.ColumnNameOrUserVar{$1.(*ast.ColumnNameOrUserVar)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnNameOrUserVariableList ',' ColumnNameOrUserVariable
+	{
+
+// C: 		$$ = append($1.([]*ast.ColumnNameOrUserVar), $3.(*ast.ColumnNameOrUserVar))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnNameOrUserVariable:
+	ColumnName
+	{
+
+// C: 		$$ = &ast.ColumnNameOrUserVar{ColumnName: $1.(*ast.ColumnName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UserVariable
+	{
+
+// C: 		$$ = &ast.ColumnNameOrUserVar{UserVar: $1.(*ast.VariableExpr)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnNameOrUserVarListOptWithBrackets:
+	/* EMPTY */
+	{
+
+// C: 		$$ = []*ast.ColumnNameOrUserVar{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' ColumnNameOrUserVarListOpt ')'
+	{
+
+// C: 		$$ = $2.([]*ast.ColumnNameOrUserVar)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CommitStmt:
+	"COMMIT"
+	{
+
+// C: 		$$ = &ast.CommitStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COMMIT" CompletionTypeWithinTransaction
+	{
+
+// C: 		$$ = &ast.CommitStmt{CompletionType: $2.(ast.CompletionType)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PrimaryOpt:
+	{}
+|	"PRIMARY"
+
+NotSym:
+	not
+|	not2
+	{
+
+// C: 		$$ = "NOT"
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+EnforcedOrNot:
+	"ENFORCED"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NotSym "ENFORCED"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+EnforcedOrNotOpt:
+	%prec lowerThanNot
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	EnforcedOrNot
+
+EnforcedOrNotOrNotNullOpt:
+	//	 This branch is needed to workaround the need of a lookahead of 2 for the grammar:
+	//
+	//	  { [NOT] NULL | CHECK(...) [NOT] ENFORCED } ...
+	NotSym "NULL"
+	{
+
+// C: 		$$ = 0
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	EnforcedOrNotOpt
+	{
+
+// C: 		if $1.(bool) {
+// C: 			$$ = 1
+// C: 		} else {
+// C: 			$$ = 2
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnOption:
+	NotSym "NULL"
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionNotNull}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NULL"
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionNull}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AUTO_INCREMENT"
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionAutoIncrement}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PrimaryOpt "KEY" GlobalOrLocalOpt
+	{
+
+// C: 		// KEY is normally a synonym for INDEX. The key attribute PRIMARY KEY
+// C: 		// can also be specified as just KEY when given in a column definition.
+// C: 		// See http://dev.mysql.com/doc/refman/5.7/en/create-table.html
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionPrimaryKey, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PrimaryOpt "KEY" WithClustered GlobalOrLocalOpt
+	{
+
+// C: 		// KEY is normally a synonym for INDEX. The key attribute PRIMARY KEY
+// C: 		// can also be specified as just KEY when given in a column definition.
+// C: 		// See http://dev.mysql.com/doc/refman/5.7/en/create-table.html
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionPrimaryKey, PrimaryKeyTp: $3.(model.PrimaryKeyType), StrValue: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNIQUE" "GLOBAL"
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionUniqKey, StrValue: "Global"}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNIQUE" "LOCAL"
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionUniqKey}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNIQUE" %prec lowerThanKey
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionUniqKey}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNIQUE" "KEY" GlobalOrLocalOpt
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionUniqKey, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEFAULT" DefaultValueExpr
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionDefaultValue, Expr: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SERIAL" "DEFAULT" "VALUE"
+	{
+
+// C: 		$$ = []*ast.ColumnOption{{Tp: ast.ColumnOptionNotNull}, {Tp: ast.ColumnOptionAutoIncrement}, {Tp: ast.ColumnOptionUniqKey}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ON" "UPDATE" NowSymOptionFraction
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionOnUpdate, Expr: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COMMENT" stringLit
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionComment, Expr: ast.NewValueExpr($2, "", "")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ConstraintKeywordOpt "CHECK" '(' Expression ')' EnforcedOrNotOrNotNullOpt
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/5.7/en/create-table.html
+// C: 		// The CHECK clause is parsed but ignored by all storage engines.
+// C: 		// See the branch named `EnforcedOrNotOrNotNullOpt`.
+
+// C: 		optionCheck := &ast.ColumnOption{
+// C: 			Tp:       ast.ColumnOptionCheck,
+// C: 			Expr:     $4,
+// C: 			Enforced: true,
+// C: 		}
+// C: 		// Keep the column type check constraint name.
+// C: 		if $1 != nil {
+// C: 			optionCheck.ConstraintName = $1.(string)
+// C: 		}
+// C: 		switch $6.(int) {
+// C: 		case 0:
+// C: 			$$ = []*ast.ColumnOption{optionCheck, {Tp: ast.ColumnOptionNotNull}}
+// C: 		case 1:
+// C: 			optionCheck.Enforced = true
+// C: 			$$ = optionCheck
+// C: 		case 2:
+// C: 			optionCheck.Enforced = false
+// C: 			$$ = optionCheck
+// C: 		default:
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	GeneratedAlways "AS" '(' Expression ')' VirtualOrStored
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt-2])
+// C: 		endOffset := parser.endOffset(&yyS[yypt-1])
+// C: 		expr := $4
+// C: 		expr.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
+
+// C: 		$$ = &ast.ColumnOption{
+// C: 			Tp:     ast.ColumnOptionGenerated,
+// C: 			Expr:   expr,
+// C: 			Stored: $6.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ReferDef
+	{
+
+// C: 		$$ = &ast.ColumnOption{
+// C: 			Tp:    ast.ColumnOptionReference,
+// C: 			Refer: $1.(*ast.ReferenceDef),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COLLATE" CollationName
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionCollate, StrValue: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COLUMN_FORMAT" ColumnFormat
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionColumnFormat, StrValue: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STORAGE" StorageMedia
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionStorage, StrValue: $2}
+// C: 		yylex.AppendError(yylex.Errorf("The STORAGE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AUTO_RANDOM" AutoRandomOpt
+	{
+
+// C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionAutoRandom, AutoRandOpt: $2.(ast.AutoRandomOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AutoRandomOpt:
+	{
+
+// C: 		$$ = ast.AutoRandomOption{ShardBits: types.UnspecifiedLength, RangeBits: types.UnspecifiedLength}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' LengthNum ')'
+	{
+
+// C: 		$$ = ast.AutoRandomOption{ShardBits: int($2.(uint64)), RangeBits: types.UnspecifiedLength}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' LengthNum ',' LengthNum ')'
+	{
+
+// C: 		$$ = ast.AutoRandomOption{ShardBits: int($2.(uint64)), RangeBits: int($4.(uint64))}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StorageMedia:
+	"DEFAULT"
+|	"DISK"
+|	"MEMORY"
+
+ColumnFormat:
+	"DEFAULT"
+	{
+
+// C: 		$$ = "DEFAULT"
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FIXED"
+	{
+
+// C: 		$$ = "FIXED"
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DYNAMIC"
+	{
+
+// C: 		$$ = "DYNAMIC"
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+GeneratedAlways:
+
+|	"GENERATED" "ALWAYS"
+
+VirtualOrStored:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VIRTUAL"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STORED"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnOptionList:
+	ColumnOption
+	{
+
+// C: 		if columnOption, ok := $1.(*ast.ColumnOption); ok {
+// C: 			$$ = []*ast.ColumnOption{columnOption}
+// C: 		} else {
+// C: 			$$ = $1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnOptionList ColumnOption
+	{
+
+// C: 		if columnOption, ok := $2.(*ast.ColumnOption); ok {
+// C: 			$$ = append($1.([]*ast.ColumnOption), columnOption)
+// C: 		} else {
+// C: 			$$ = append($1.([]*ast.ColumnOption), $2.([]*ast.ColumnOption)...)
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnOptionListOpt:
+	{
+
+// C: 		$$ = []*ast.ColumnOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnOptionList
+
+ConstraintElem:
+	"PRIMARY" "KEY" IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList
+	{
+
+// C: 		c := &ast.Constraint{
+// C: 			Tp:           ast.ConstraintPrimaryKey,
+// C: 			Keys:         $5.([]*ast.IndexPartSpecification),
+// C: 			Name:         $3.([]interface{})[0].(*ast.NullString).String,
+// C: 			IsEmptyIndex: $3.([]interface{})[0].(*ast.NullString).Empty,
+// C: 		}
+// C: 		if $7 != nil {
+// C: 			c.Option = $7.(*ast.IndexOption)
+// C: 		}
+// C: 		if indexType := $3.([]interface{})[1]; indexType != nil {
+// C: 			if c.Option == nil {
+// C: 				c.Option = &ast.IndexOption{}
+// C: 			}
+// C: 			c.Option.Tp = indexType.(model.IndexType)
+// C: 		}
+// C: 		$$ = c
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FULLTEXT" KeyOrIndexOpt IndexName '(' IndexPartSpecificationList ')' IndexOptionList
+	{
+
+// C: 		c := &ast.Constraint{
+// C: 			Tp:           ast.ConstraintFulltext,
+// C: 			Keys:         $5.([]*ast.IndexPartSpecification),
+// C: 			Name:         $3.(*ast.NullString).String,
+// C: 			IsEmptyIndex: $3.(*ast.NullString).Empty,
+// C: 		}
+// C: 		if $7 != nil {
+// C: 			c.Option = $7.(*ast.IndexOption)
+// C: 		}
+// C: 		$$ = c
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	KeyOrIndex IfNotExists IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList
+	{
+
+// C: 		c := &ast.Constraint{
+// C: 			IfNotExists:  $2.(bool),
+// C: 			Tp:           ast.ConstraintIndex,
+// C: 			Keys:         $5.([]*ast.IndexPartSpecification),
+// C: 			Name:         $3.([]interface{})[0].(*ast.NullString).String,
+// C: 			IsEmptyIndex: $3.([]interface{})[0].(*ast.NullString).Empty,
+// C: 		}
+// C: 		if $7 != nil {
+// C: 			c.Option = $7.(*ast.IndexOption)
+// C: 		}
+// C: 		if indexType := $3.([]interface{})[1]; indexType != nil {
+// C: 			if c.Option == nil {
+// C: 				c.Option = &ast.IndexOption{}
+// C: 			}
+// C: 			c.Option.Tp = indexType.(model.IndexType)
+// C: 		}
+// C: 		$$ = c
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNIQUE" KeyOrIndexOpt IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList
+	{
+
+// C: 		c := &ast.Constraint{
+// C: 			Tp:           ast.ConstraintUniq,
+// C: 			Keys:         $5.([]*ast.IndexPartSpecification),
+// C: 			Name:         $3.([]interface{})[0].(*ast.NullString).String,
+// C: 			IsEmptyIndex: $3.([]interface{})[0].(*ast.NullString).Empty,
+// C: 		}
+// C: 		if $7 != nil {
+// C: 			c.Option = $7.(*ast.IndexOption)
+// C: 		}
+
+// C: 		if indexType := $3.([]interface{})[1]; indexType != nil {
+// C: 			if c.Option == nil {
+// C: 				c.Option = &ast.IndexOption{}
+// C: 			}
+// C: 			c.Option.Tp = indexType.(model.IndexType)
+// C: 		}
+// C: 		$$ = c
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOREIGN" "KEY" IfNotExists IndexName '(' IndexPartSpecificationList ')' ReferDef
+	{
+
+// C: 		$$ = &ast.Constraint{
+// C: 			IfNotExists:  $3.(bool),
+// C: 			Tp:           ast.ConstraintForeignKey,
+// C: 			Keys:         $6.([]*ast.IndexPartSpecification),
+// C: 			Name:         $4.(*ast.NullString).String,
+// C: 			Refer:        $8.(*ast.ReferenceDef),
+// C: 			IsEmptyIndex: $4.(*ast.NullString).Empty,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHECK" '(' Expression ')' EnforcedOrNotOpt
+	{
+
+// C: 		$$ = &ast.Constraint{
+// C: 			Tp:       ast.ConstraintCheck,
+// C: 			Expr:     $3.(ast.ExprNode),
+// C: 			Enforced: $5.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Match:
+	"MATCH" "FULL"
+	{
+
+// C: 		$$ = ast.MatchFull
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MATCH" "PARTIAL"
+	{
+
+// C: 		$$ = ast.MatchPartial
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MATCH" "SIMPLE"
+	{
+
+// C: 		$$ = ast.MatchSimple
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+MatchOpt:
+	{
+
+// C: 		$$ = ast.MatchNone
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Match
+	{
+
+// C: 		$$ = $1
+// C: 		yylex.AppendError(yylex.Errorf("The MATCH clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ReferDef:
+	"REFERENCES" TableName IndexPartSpecificationListOpt MatchOpt OnDeleteUpdateOpt
+	{
+
+// C: 		onDeleteUpdate := $5.([2]interface{})
+// C: 		$$ = &ast.ReferenceDef{
+// C: 			Table:                   $2.(*ast.TableName),
+// C: 			IndexPartSpecifications: $3.([]*ast.IndexPartSpecification),
+// C: 			OnDelete:                onDeleteUpdate[0].(*ast.OnDeleteOpt),
+// C: 			OnUpdate:                onDeleteUpdate[1].(*ast.OnUpdateOpt),
+// C: 			Match:                   $4.(ast.MatchType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OnDelete:
+	"ON" "DELETE" ReferOpt
+	{
+
+// C: 		$$ = &ast.OnDeleteOpt{ReferOpt: $3.(model.ReferOptionType)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OnUpdate:
+	"ON" "UPDATE" ReferOpt
+	{
+
+// C: 		$$ = &ast.OnUpdateOpt{ReferOpt: $3.(model.ReferOptionType)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OnDeleteUpdateOpt:
+	%prec lowerThanOn
+	{
+
+// C: 		$$ = [2]interface{}{&ast.OnDeleteOpt{}, &ast.OnUpdateOpt{}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	OnDelete %prec lowerThanOn
+	{
+
+// C: 		$$ = [2]interface{}{$1, &ast.OnUpdateOpt{}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	OnUpdate %prec lowerThanOn
+	{
+
+// C: 		$$ = [2]interface{}{&ast.OnDeleteOpt{}, $1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	OnDelete OnUpdate
+	{
+
+// C: 		$$ = [2]interface{}{$1, $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	OnUpdate OnDelete
+	{
+
+// C: 		$$ = [2]interface{}{$2, $1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ReferOpt:
+	"RESTRICT"
+	{
+
+// C: 		$$ = model.ReferOptionRestrict
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CASCADE"
+	{
+
+// C: 		$$ = model.ReferOptionCascade
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "NULL"
+	{
+
+// C: 		$$ = model.ReferOptionSetNull
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NO" "ACTION"
+	{
+
+// C: 		$$ = model.ReferOptionNoAction
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "DEFAULT"
+	{
+
+// C: 		$$ = model.ReferOptionSetDefault
+// C: 		yylex.AppendError(yylex.Errorf("The SET DEFAULT clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*
+ * The DEFAULT clause specifies a default value for a column.
+ * It can be a function or an expression. This means, for example,
+ * that you can set the default for a date column to be the value of
+ * a function such as NOW() or CURRENT_DATE. While in MySQL 8.0
+ * expression default values are required to be enclosed in parentheses,
+ * they are NOT required so in TiDB.
+ *
+ * See https://dev.mysql.com/doc/refman/8.0/en/create-table.html
+ *     https://dev.mysql.com/doc/refman/8.0/en/data-type-defaults.html
+ */
+DefaultValueExpr:
+	NowSymOptionFractionParentheses
+|	SignedLiteral
+|	NextValueForSequenceParentheses
+|	BuiltinFunction
+
+BuiltinFunction:
+	'(' BuiltinFunction ')'
+	{
+
+// C: 		$$ = $2.(*ast.FuncCallExpr)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	identifier '(' ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	identifier '(' ExpressionList ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   $3.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REPLACE" '(' ExpressionList ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   $3.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+NowSymOptionFractionParentheses:
+	'(' NowSymOptionFractionParentheses ')'
+	{
+
+// C: 		$$ = $2.(*ast.FuncCallExpr)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NowSymOptionFraction
+
+NowSymOptionFraction:
+	NowSym
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_TIMESTAMP")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NowSymFunc '(' ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_TIMESTAMP")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NowSymFunc '(' NUM ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_TIMESTAMP"), Args: []ast.ExprNode{ast.NewValueExpr($3, parser.charset, parser.collation)}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	CurdateSym '(' ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_DATE")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CURRENT_DATE"
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_DATE")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+NextValueForSequenceParentheses:
+	'(' NextValueForSequenceParentheses ')'
+	{
+
+// C: 		$$ = $2.(*ast.FuncCallExpr)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NextValueForSequence
+
+NextValueForSequence:
+	"NEXT" "VALUE" forKwd TableName
+	{
+
+// C: 		objNameExpr := &ast.TableNameExpr{
+// C: 			Name: $4.(*ast.TableName),
+// C: 		}
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr(ast.NextVal),
+// C: 			Args:   []ast.ExprNode{objNameExpr},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NEXTVAL" '(' TableName ')'
+	{
+
+// C: 		objNameExpr := &ast.TableNameExpr{
+// C: 			Name: $3.(*ast.TableName),
+// C: 		}
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr(ast.NextVal),
+// C: 			Args:   []ast.ExprNode{objNameExpr},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*
+* See https://dev.mysql.com/doc/refman/5.7/en/date-and-time-functions.html#function_localtime
+* TODO: Process other three keywords
+*/
+NowSymFunc:
+	"CURRENT_TIMESTAMP"
+|	"LOCALTIME"
+|	"LOCALTIMESTAMP"
+|	builtinNow
+
+NowSym:
+	"CURRENT_TIMESTAMP"
+|	"LOCALTIME"
+|	"LOCALTIMESTAMP"
+
+CurdateSym:
+	builtinCurDate
+|	"CURRENT_DATE"
+
+SignedLiteral:
+	Literal
+	{
+
+// C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'+' NumLiteral
+	{
+
+// C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Plus, V: ast.NewValueExpr($2, parser.charset, parser.collation)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'-' NumLiteral
+	{
+
+// C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Minus, V: ast.NewValueExpr($2, parser.charset, parser.collation)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+NumLiteral:
+	intLit
+|	floatLit
+|	decLit
+
+StatsType:
+	"CARDINALITY"
+	{
+
+// C: 		$$ = ast.StatsTypeCardinality
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEPENDENCY"
+	{
+
+// C: 		$$ = ast.StatsTypeDependency
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CORRELATION"
+	{
+
+// C: 		$$ = ast.StatsTypeCorrelation
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BindingStatusType:
+	"ENABLED"
+	{
+
+// C: 		$$ = ast.BindingStatusTypeEnabled
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DISABLED"
+	{
+
+// C: 		$$ = ast.BindingStatusTypeDisabled
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CreateStatisticsStmt:
+	"CREATE" "STATISTICS" IfNotExists Identifier '(' StatsType ')' "ON" TableName '(' ColumnNameList ')'
+	{
+
+// C: 		$$ = &ast.CreateStatisticsStmt{
+// C: 			IfNotExists: $3.(bool),
+// C: 			StatsName:   $4,
+// C: 			StatsType:   $6.(uint8),
+// C: 			Table:       $9.(*ast.TableName),
+// C: 			Columns:     $11.([]*ast.ColumnName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropStatisticsStmt:
+	"DROP" "STATISTICS" Identifier
+	{
+
+// C: 		$$ = &ast.DropStatisticsStmt{StatsName: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/**************************************CreateIndexStmt***************************************
+ * See https://dev.mysql.com/doc/refman/8.0/en/create-index.html
+ *
+ * TYPE type_name is recognized as a synonym for USING type_name. However, USING is the preferred form.
+ *
+ * CREATE [UNIQUE | FULLTEXT | SPATIAL] INDEX index_name
+ *     [index_type]
+ *     ON tbl_name (key_part,...)
+ *     [index_option]
+ *     [algorithm_option | lock_option] ...
+ *
+ * key_part: {col_name [(length)] | (expr)} [ASC | DESC]
+ *
+ * index_option:
+ *     KEY_BLOCK_SIZE [=] value
+ *   | index_type
+ *   | WITH PARSER parser_name
+ *   | COMMENT 'string'
+ *   | {VISIBLE | INVISIBLE}
+ *   | GLOBAL
+ *
+ * index_type:
+ *     USING {BTREE | HASH}
+ *
+ * algorithm_option:
+ *     ALGORITHM [=] {DEFAULT | INPLACE | COPY}
+ *
+ * lock_option:
+ *     LOCK [=] {DEFAULT | NONE | SHARED | EXCLUSIVE}
+ *******************************************************************************************/
+CreateIndexStmt:
+	"CREATE" IndexKeyTypeOpt "INDEX" IfNotExists Identifier IndexTypeOpt "ON" TableName '(' IndexPartSpecificationList ')' IndexOptionList IndexLockAndAlgorithmOpt
+	{
+
+// C: 		var indexOption *ast.IndexOption
+// C: 		if $12 != nil {
+// C: 			indexOption = $12.(*ast.IndexOption)
+// C: 			if indexOption.Tp == model.IndexTypeInvalid {
+// C: 				if $6 != nil {
+// C: 					indexOption.Tp = $6.(model.IndexType)
+// C: 				}
+// C: 			}
+// C: 		} else {
+// C: 			indexOption = &ast.IndexOption{}
+// C: 			if $6 != nil {
+// C: 				indexOption.Tp = $6.(model.IndexType)
+// C: 			}
+// C: 		}
+// C: 		var indexLockAndAlgorithm *ast.IndexLockAndAlgorithm
+// C: 		if $13 != nil {
+// C: 			indexLockAndAlgorithm = $13.(*ast.IndexLockAndAlgorithm)
+// C: 			if indexLockAndAlgorithm.LockTp == ast.LockTypeDefault && indexLockAndAlgorithm.AlgorithmTp == ast.AlgorithmTypeDefault {
+// C: 				indexLockAndAlgorithm = nil
+// C: 			}
+// C: 		}
+
+// C: 		keyType := $2.(ast.IndexKeyType)
+// C: 		isVectorIndex := keyType == ast.IndexKeyTypeVector
+// C: 		if isVectorIndex && indexOption.Tp == model.IndexTypeInvalid {
+// C: 			indexOption.Tp = model.IndexTypeHNSW
+// C: 		}
+// C: 		if (isVectorIndex && indexOption.Tp != model.IndexTypeHNSW) || (!isVectorIndex && indexOption.Tp == model.IndexTypeHNSW) {
+// C: 			yylex.AppendError(ErrSyntax)
+// C: 			return 1
+// C: 		}
+// C: 		partSpecs := $10.([]*ast.IndexPartSpecification)
+// C: 		if keyType == ast.IndexKeyTypeVector {
+// C: 			if len(partSpecs) != 1 || partSpecs[0].Expr == nil {
+// C: 				yylex.AppendError(ErrSyntax)
+// C: 				return 1
+// C: 			}
+// C: 		}
+
+// C: 		$$ = &ast.CreateIndexStmt{
+// C: 			IfNotExists:             $4.(bool),
+// C: 			IndexName:               $5,
+// C: 			Table:                   $8.(*ast.TableName),
+// C: 			IndexPartSpecifications: partSpecs,
+// C: 			IndexOption:             indexOption,
+// C: 			KeyType:                 $2.(ast.IndexKeyType),
+// C: 			LockAlg:                 indexLockAndAlgorithm,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexPartSpecificationListOpt:
+	{
+
+// C: 		$$ = ([]*ast.IndexPartSpecification)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' IndexPartSpecificationList ')'
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexPartSpecificationList:
+	IndexPartSpecification
+	{
+
+// C: 		$$ = []*ast.IndexPartSpecification{$1.(*ast.IndexPartSpecification)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexPartSpecificationList ',' IndexPartSpecification
+	{
+
+// C: 		$$ = append($1.([]*ast.IndexPartSpecification), $3.(*ast.IndexPartSpecification))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexPartSpecification:
+	ColumnName OptFieldLen OptOrder
+	{
+
+// C: 		$$ = &ast.IndexPartSpecification{Column: $1.(*ast.ColumnName), Length: $2.(int), Desc: $3.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' Expression ')' OptOrder
+	{
+
+// C: 		$$ = &ast.IndexPartSpecification{Expr: $2, Desc: $4.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexLockAndAlgorithmOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LockClause
+	{
+
+// C: 		$$ = &ast.IndexLockAndAlgorithm{
+// C: 			LockTp:      $1.(ast.LockType),
+// C: 			AlgorithmTp: ast.AlgorithmTypeDefault,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlgorithmClause
+	{
+
+// C: 		$$ = &ast.IndexLockAndAlgorithm{
+// C: 			LockTp:      ast.LockTypeDefault,
+// C: 			AlgorithmTp: $1.(ast.AlgorithmType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LockClause AlgorithmClause
+	{
+
+// C: 		$$ = &ast.IndexLockAndAlgorithm{
+// C: 			LockTp:      $1.(ast.LockType),
+// C: 			AlgorithmTp: $2.(ast.AlgorithmType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlgorithmClause LockClause
+	{
+
+// C: 		$$ = &ast.IndexLockAndAlgorithm{
+// C: 			LockTp:      $2.(ast.LockType),
+// C: 			AlgorithmTp: $1.(ast.AlgorithmType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexKeyTypeOpt:
+	{
+
+// C: 		$$ = ast.IndexKeyTypeNone
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNIQUE"
+	{
+
+// C: 		$$ = ast.IndexKeyTypeUnique
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SPATIAL"
+	{
+
+// C: 		$$ = ast.IndexKeyTypeSpatial
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FULLTEXT"
+	{
+
+// C: 		$$ = ast.IndexKeyTypeFullText
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VECTOR"
+	{
+
+// C: 		$$ = ast.IndexKeyTypeVector
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/**************************************AlterDatabaseStmt***************************************
+ * See https://dev.mysql.com/doc/refman/5.7/en/alter-database.html
+ * 'ALTER DATABASE ... UPGRADE DATA DIRECTORY NAME' is not supported yet.
+ *
+ *  ALTER {DATABASE | SCHEMA} [db_name]
+ *   alter_specification ...
+ *
+ *  alter_specification:
+ *   [DEFAULT] CHARACTER SET [=] charset_name
+ * | [DEFAULT] COLLATE [=] collation_name
+ * | [DEFAULT] ENCRYPTION [=] {'Y' | 'N'}
+ *******************************************************************************************/
+AlterDatabaseStmt:
+	"ALTER" DatabaseSym DBName DatabaseOptionList
+	{
+
+// C: 		$$ = &ast.AlterDatabaseStmt{
+// C: 			Name:                 model.NewCIStr($3),
+// C: 			AlterDefaultDatabase: false,
+// C: 			Options:              $4.([]*ast.DatabaseOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" DatabaseSym DatabaseOptionList
+	{
+
+// C: 		$$ = &ast.AlterDatabaseStmt{
+// C: 			Name:                 model.NewCIStr(""),
+// C: 			AlterDefaultDatabase: true,
+// C: 			Options:              $3.([]*ast.DatabaseOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Create Database Statement
+ *  CREATE {DATABASE | SCHEMA} [IF NOT EXISTS] db_name
+ *      [create_specification] ...
+ *
+ *  create_specification:
+ *      [DEFAULT] CHARACTER SET [=] charset_name
+ *    | [DEFAULT] COLLATE [=] collation_name
+ *    | [DEFAULT] ENCRYPTION [=] {'Y' | 'N'}
+ *******************************************************************/
+CreateDatabaseStmt:
+	"CREATE" DatabaseSym IfNotExists DBName DatabaseOptionListOpt
+	{
+
+// C: 		$$ = &ast.CreateDatabaseStmt{
+// C: 			IfNotExists: $3.(bool),
+// C: 			Name:        model.NewCIStr($4),
+// C: 			Options:     $5.([]*ast.DatabaseOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DBName:
+	Identifier
+
+PolicyName:
+	Identifier
+
+ResourceGroupName:
+	Identifier
+|	"DEFAULT"
+
+DatabaseOption:
+	DefaultKwdOpt CharsetKw EqOpt CharsetName
+	{
+
+// C: 		$$ = &ast.DatabaseOption{Tp: ast.DatabaseOptionCharset, Value: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DefaultKwdOpt "COLLATE" EqOpt CollationName
+	{
+
+// C: 		$$ = &ast.DatabaseOption{Tp: ast.DatabaseOptionCollate, Value: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DefaultKwdOpt "ENCRYPTION" EqOpt EncryptionOpt
+	{
+
+// C: 		$$ = &ast.DatabaseOption{Tp: ast.DatabaseOptionEncryption, Value: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DefaultKwdOpt PlacementPolicyOption
+	{
+
+// C: 		placementOptions := $2.(*ast.PlacementOption)
+// C: 		$$ = &ast.DatabaseOption{
+// C: 			// offset trick, enums are identical but of different type
+// C: 			Tp:        ast.DatabaseOptionType(placementOptions.Tp),
+// C: 			Value:     placementOptions.StrValue,
+// C: 			UintValue: placementOptions.UintValue,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PlacementPolicyOption
+	{
+
+// C: 		placementOptions := $1.(*ast.PlacementOption)
+// C: 		$$ = &ast.DatabaseOption{
+// C: 			// offset trick, enums are identical but of different type
+// C: 			Tp:        ast.DatabaseOptionType(placementOptions.Tp),
+// C: 			Value:     placementOptions.StrValue,
+// C: 			UintValue: placementOptions.UintValue,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "TIFLASH" "REPLICA" LengthNum LocationLabelList
+	{
+
+// C: 		tiflashReplicaSpec := &ast.TiFlashReplicaSpec{
+// C: 			Count:  $4.(uint64),
+// C: 			Labels: $5.([]string),
+// C: 		}
+// C: 		$$ = &ast.DatabaseOption{
+// C: 			Tp:             ast.DatabaseSetTiFlashReplica,
+// C: 			TiFlashReplica: tiflashReplicaSpec,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DatabaseOptionListOpt:
+	{
+
+// C: 		$$ = []*ast.DatabaseOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DatabaseOptionList
+
+DatabaseOptionList:
+	DatabaseOption
+	{
+
+// C: 		$$ = []*ast.DatabaseOption{$1.(*ast.DatabaseOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DatabaseOptionList DatabaseOption
+	{
+
+// C: 		$$ = append($1.([]*ast.DatabaseOption), $2.(*ast.DatabaseOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Create Table Statement
+ *
+ *  Example:
+ *      CREATE TABLE Persons
+ *      (
+ *          P_Id int NOT NULL,
+ *          LastName varchar(255) NOT NULL,
+ *          FirstName varchar(255),
+ *          Address varchar(255),
+ *          City varchar(255),
+ *          PRIMARY KEY (P_Id)
+ *      )
+ *******************************************************************/
+CreateTableStmt:
+	"CREATE" OptTemporary "TABLE" IfNotExists TableName TableElementListOpt CreateTableOptionListOpt PartitionOpt DuplicateOpt AsOpt CreateTableSelectOpt OnCommitOpt
+	{
+
+// C: 		stmt := $6.(*ast.CreateTableStmt)
+// C: 		stmt.Table = $5.(*ast.TableName)
+// C: 		stmt.IfNotExists = $4.(bool)
+// C: 		stmt.TemporaryKeyword = $2.(ast.TemporaryKeyword)
+// C: 		stmt.Options = $7.([]*ast.TableOption)
+// C: 		if $8 != nil {
+// C: 			stmt.Partition = $8.(*ast.PartitionOptions)
+// C: 		}
+// C: 		stmt.OnDuplicate = $9.(ast.OnDuplicateKeyHandlingType)
+// C: 		stmt.Select = $11.(*ast.CreateTableStmt).Select
+// C: 		if ($12 != nil && stmt.TemporaryKeyword != ast.TemporaryGlobal) || (stmt.TemporaryKeyword == ast.TemporaryGlobal && $12 == nil) {
+// C: 			yylex.AppendError(yylex.Errorf("GLOBAL TEMPORARY and ON COMMIT DELETE ROWS must appear together"))
+// C: 		} else {
+// C: 			if stmt.TemporaryKeyword == ast.TemporaryGlobal {
+// C: 				stmt.OnCommitDelete = $12.(bool)
+// C: 			}
+// C: 		}
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" OptTemporary "TABLE" IfNotExists TableName LikeTableWithOrWithoutParen OnCommitOpt
+	{
+
+// C: 		tmp := &ast.CreateTableStmt{
+// C: 			Table:            $5.(*ast.TableName),
+// C: 			ReferTable:       $6.(*ast.TableName),
+// C: 			IfNotExists:      $4.(bool),
+// C: 			TemporaryKeyword: $2.(ast.TemporaryKeyword),
+// C: 		}
+// C: 		if ($7 != nil && tmp.TemporaryKeyword != ast.TemporaryGlobal) || (tmp.TemporaryKeyword == ast.TemporaryGlobal && $7 == nil) {
+// C: 			yylex.AppendError(yylex.Errorf("GLOBAL TEMPORARY and ON COMMIT DELETE ROWS must appear together"))
+// C: 		} else {
+// C: 			if tmp.TemporaryKeyword == ast.TemporaryGlobal {
+// C: 				tmp.OnCommitDelete = $7.(bool)
+// C: 			}
+// C: 		}
+// C: 		$$ = tmp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OnCommitOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ON" "COMMIT" "DELETE" "ROWS"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ON" "COMMIT" "PRESERVE" "ROWS"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DefaultKwdOpt:
+	%prec lowerThanCharsetKwd
+	{}
+|	"DEFAULT"
+
+PartitionOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PARTITION" "BY" PartitionMethod PartitionNumOpt SubPartitionOpt PartitionDefinitionListOpt UpdateIndexesOpt
+	{
+
+// C: 		method := $3.(*ast.PartitionMethod)
+// C: 		method.Num = $4.(uint64)
+// C: 		sub, _ := $5.(*ast.PartitionMethod)
+// C: 		defs, _ := $6.([]*ast.PartitionDefinition)
+// C: 		UpdateIndexes, _ := $7.([]*ast.Constraint)
+// C: 		opt := &ast.PartitionOptions{
+// C: 			PartitionMethod: *method,
+// C: 			Sub:             sub,
+// C: 			Definitions:     defs,
+// C: 			UpdateIndexes:   UpdateIndexes,
+// C: 		}
+// C: 		if err := opt.Validate(); err != nil {
+// C: 			yylex.AppendError(err)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+GlobalOrLocal:
+	"LOCAL"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GLOBAL"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UpdateIndexElem:
+	Identifier GlobalOrLocal
+	{
+
+// C: 		opt := &ast.IndexOption{Global: $2.(bool)}
+// C: 		$$ = &ast.Constraint{
+// C: 			Name:   $1,
+// C: 			Option: opt,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UpdateIndexesList:
+	UpdateIndexElem
+	{
+
+// C: 		$$ = []*ast.Constraint{$1.(*ast.Constraint)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UpdateIndexesList ',' UpdateIndexElem
+	{
+
+// C: 		$$ = append($1.([]*ast.Constraint), $3.(*ast.Constraint))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UpdateIndexesOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UPDATE" "INDEXES" '(' UpdateIndexesList ')'
+	{
+
+// C: 		$$ = $4
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SubPartitionMethod:
+	LinearOpt "KEY" PartitionKeyAlgorithmOpt '(' ColumnNameListOpt ')'
+	{
+
+// C: 		keyAlgorithm, _ := $3.(*ast.PartitionKeyAlgorithm)
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp:           model.PartitionTypeKey,
+// C: 			Linear:       len($1) != 0,
+// C: 			ColumnNames:  $5.([]*ast.ColumnName),
+// C: 			KeyAlgorithm: keyAlgorithm,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LinearOpt "HASH" '(' BitExpr ')'
+	{
+
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp:     model.PartitionTypeHash,
+// C: 			Linear: len($1) != 0,
+// C: 			Expr:   $4.(ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionKeyAlgorithmOpt:
+	/* empty */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALGORITHM" eq NUM
+	{
+
+// C: 		tp := getUint64FromNUM($3)
+// C: 		if tp != 1 && tp != 2 {
+// C: 			yylex.AppendError(ErrSyntax)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.PartitionKeyAlgorithm{
+// C: 			Type: tp,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionMethod:
+	SubPartitionMethod
+|	"RANGE" '(' BitExpr ')' PartitionIntervalOpt
+	{
+
+// C: 		partitionInterval, _ := $5.(*ast.PartitionInterval)
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp:       model.PartitionTypeRange,
+// C: 			Expr:     $3.(ast.ExprNode),
+// C: 			Interval: partitionInterval,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RANGE" FieldsOrColumns '(' ColumnNameList ')' PartitionIntervalOpt
+	{
+
+// C: 		partitionInterval, _ := $6.(*ast.PartitionInterval)
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp:          model.PartitionTypeRange,
+// C: 			ColumnNames: $4.([]*ast.ColumnName),
+// C: 			Interval:    partitionInterval,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LIST" '(' BitExpr ')'
+	{
+
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp:   model.PartitionTypeList,
+// C: 			Expr: $3.(ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LIST" FieldsOrColumns '(' ColumnNameList ')'
+	{
+
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp:          model.PartitionTypeList,
+// C: 			ColumnNames: $4.([]*ast.ColumnName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SYSTEM_TIME" "INTERVAL" Expression TimeUnit
+	{
+
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp:   model.PartitionTypeSystemTime,
+// C: 			Expr: $3.(ast.ExprNode),
+// C: 			Unit: $4.(ast.TimeUnitType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SYSTEM_TIME" "LIMIT" LengthNum
+	{
+
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp:    model.PartitionTypeSystemTime,
+// C: 			Limit: $3.(uint64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SYSTEM_TIME"
+	{
+
+// C: 		$$ = &ast.PartitionMethod{
+// C: 			Tp: model.PartitionTypeSystemTime,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionIntervalOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INTERVAL" '(' IntervalExpr ')' FirstAndLastPartOpt NullPartOpt MaxValPartOpt
+	{
+
+// C: 		partitionInterval := &ast.PartitionInterval{
+// C: 			IntervalExpr:  $3.(ast.PartitionIntervalExpr),
+// C: 			FirstRangeEnd: $5.(ast.PartitionInterval).FirstRangeEnd,
+// C: 			LastRangeEnd:  $5.(ast.PartitionInterval).LastRangeEnd,
+// C: 			NullPart:      $6.(bool),
+// C: 			MaxValPart:    $7.(bool),
+// C: 		}
+// C: 		startOffset := parser.yyVAL.offset
+// C: 		endOffset := parser.yylval.offset
+// C: 		partitionInterval.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
+// C: 		$$ = partitionInterval
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IntervalExpr:
+	BitExpr
+	{
+
+// C: 		$$ = ast.PartitionIntervalExpr{Expr: $1, TimeUnit: ast.TimeUnitInvalid}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr TimeUnit
+	{
+
+// C: 		$$ = ast.PartitionIntervalExpr{Expr: $1, TimeUnit: $2.(ast.TimeUnitType)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+NullPartOpt:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NULL" "PARTITION"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+MaxValPartOpt:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MAXVALUE" "PARTITION"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FirstAndLastPartOpt:
+	{
+
+// C: 		$$ = ast.PartitionInterval{} // First/LastRangeEnd defaults to nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' "LAST" "PARTITION" "LESS" "THAN" '(' BitExpr ')'
+	{
+
+// C: 		first := $6.(ast.ExprNode)
+// C: 		last := $13.(ast.ExprNode)
+// C: 		$$ = ast.PartitionInterval{
+// C: 			FirstRangeEnd: &first,
+// C: 			LastRangeEnd:  &last,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LinearOpt:
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LINEAR"
+
+SubPartitionOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SUBPARTITION" "BY" SubPartitionMethod SubPartitionNumOpt
+	{
+
+// C: 		method := $3.(*ast.PartitionMethod)
+// C: 		method.Num = $4.(uint64)
+// C: 		$$ = method
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SubPartitionNumOpt:
+	{
+
+// C: 		$$ = uint64(0)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SUBPARTITIONS" LengthNum
+	{
+
+// C: 		res := $2.(uint64)
+// C: 		if res == 0 {
+// C: 			yylex.AppendError(ast.ErrNoParts.GenWithStackByArgs("subpartitions"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = res
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionNumOpt:
+	{
+
+// C: 		$$ = uint64(0)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PARTITIONS" LengthNum
+	{
+
+// C: 		res := $2.(uint64)
+// C: 		if res == 0 {
+// C: 			yylex.AppendError(ast.ErrNoParts.GenWithStackByArgs("partitions"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = res
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionDefinitionListOpt:
+	/* empty */ %prec lowerThanCreateTableSelect
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' PartitionDefinitionList ')'
+	{
+
+// C: 		$$ = $2.([]*ast.PartitionDefinition)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionDefinitionList:
+	PartitionDefinition
+	{
+
+// C: 		$$ = []*ast.PartitionDefinition{$1.(*ast.PartitionDefinition)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PartitionDefinitionList ',' PartitionDefinition
+	{
+
+// C: 		$$ = append($1.([]*ast.PartitionDefinition), $3.(*ast.PartitionDefinition))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionDefinition:
+	"PARTITION" Identifier PartDefValuesOpt PartDefOptionList SubPartDefinitionListOpt
+	{
+
+// C: 		$$ = &ast.PartitionDefinition{
+// C: 			Name:    model.NewCIStr($2),
+// C: 			Clause:  $3.(ast.PartitionDefinitionClause),
+// C: 			Options: $4.([]*ast.TableOption),
+// C: 			Sub:     $5.([]*ast.SubPartitionDefinition),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SubPartDefinitionListOpt:
+	/*empty*/
+	{
+
+// C: 		$$ = make([]*ast.SubPartitionDefinition, 0)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' SubPartDefinitionList ')'
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SubPartDefinitionList:
+	SubPartDefinition
+	{
+
+// C: 		$$ = []*ast.SubPartitionDefinition{$1.(*ast.SubPartitionDefinition)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubPartDefinitionList ',' SubPartDefinition
+	{
+
+// C: 		list := $1.([]*ast.SubPartitionDefinition)
+// C: 		$$ = append(list, $3.(*ast.SubPartitionDefinition))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SubPartDefinition:
+	"SUBPARTITION" Identifier PartDefOptionList
+	{
+
+// C: 		$$ = &ast.SubPartitionDefinition{
+// C: 			Name:    model.NewCIStr($2),
+// C: 			Options: $3.([]*ast.TableOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartDefOptionList:
+	/*empty*/
+	{
+
+// C: 		$$ = make([]*ast.TableOption, 0)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PartDefOptionList PartDefOption
+	{
+
+// C: 		list := $1.([]*ast.TableOption)
+// C: 		$$ = append(list, $2.(*ast.TableOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartDefOption:
+	"COMMENT" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionComment, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ENGINE" EqOpt StringName
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionEngine, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STORAGE" "ENGINE" EqOpt StringName
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionEngine, StrValue: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INSERT_METHOD" EqOpt StringName
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionInsertMethod, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DATA" "DIRECTORY" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionDataDirectory, StrValue: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INDEX" "DIRECTORY" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionIndexDirectory, StrValue: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MAX_ROWS" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionMaxRows, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MIN_ROWS" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionMinRows, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLESPACE" EqOpt Identifier
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionTablespace, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NODEGROUP" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionNodegroup, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PlacementPolicyOption
+	{
+
+// C: 		placementOptions := $1.(*ast.PlacementOption)
+// C: 		$$ = &ast.TableOption{
+// C: 			// offset trick, enums are identical but of different type
+// C: 			Tp:        ast.TableOptionType(placementOptions.Tp),
+// C: 			StrValue:  placementOptions.StrValue,
+// C: 			UintValue: placementOptions.UintValue,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartDefValuesOpt:
+	{
+
+// C: 		$$ = &ast.PartitionDefinitionClauseNone{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VALUES" "LESS" "THAN" "MAXVALUE"
+	{
+
+// C: 		$$ = &ast.PartitionDefinitionClauseLessThan{
+// C: 			Exprs: []ast.ExprNode{&ast.MaxValueExpr{}},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VALUES" "LESS" "THAN" '(' MaxValueOrExpressionList ')'
+	{
+
+// C: 		$$ = &ast.PartitionDefinitionClauseLessThan{
+// C: 			Exprs: $5.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEFAULT"
+	{
+
+// C: 		$$ = &ast.PartitionDefinitionClauseIn{
+// C: 			Values: [][]ast.ExprNode{{&ast.DefaultExpr{}}},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VALUES" "IN" '(' DefaultOrExpressionList ')'
+	{
+
+// C: 		exprs := $4.([]ast.ExprNode)
+// C: 		values := make([][]ast.ExprNode, 0, len(exprs))
+// C: 		for _, expr := range exprs {
+// C: 			if row, ok := expr.(*ast.RowExpr); ok {
+// C: 				values = append(values, row.Values)
+// C: 			} else {
+// C: 				values = append(values, []ast.ExprNode{expr})
+// C: 			}
+// C: 		}
+// C: 		$$ = &ast.PartitionDefinitionClauseIn{Values: values}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HISTORY"
+	{
+
+// C: 		$$ = &ast.PartitionDefinitionClauseHistory{Current: false}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CURRENT"
+	{
+
+// C: 		$$ = &ast.PartitionDefinitionClauseHistory{Current: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DuplicateOpt:
+	{
+
+// C: 		$$ = ast.OnDuplicateKeyHandlingError
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IGNORE"
+	{
+
+// C: 		$$ = ast.OnDuplicateKeyHandlingIgnore
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REPLACE"
+	{
+
+// C: 		$$ = ast.OnDuplicateKeyHandlingReplace
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AsOpt:
+	{}
+|	"AS"
+	{}
+
+CreateTableSelectOpt:
+	/* empty */
+	{
+
+// C: 		$$ = &ast.CreateTableStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetOprStmt
+	{
+
+// C: 		$$ = &ast.CreateTableStmt{Select: $1.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmt
+	{
+
+// C: 		$$ = &ast.CreateTableStmt{Select: $1.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtWithClause
+	{
+
+// C: 		$$ = &ast.CreateTableStmt{Select: $1.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect
+	{
+
+// C: 		var sel ast.ResultSetNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = &ast.CreateTableStmt{Select: sel}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CreateViewSelectOpt:
+	SetOprStmt
+|	SelectStmt
+|	SelectStmtWithClause
+|	SubSelect
+	{
+
+// C: 		var sel ast.StmtNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LikeTableWithOrWithoutParen:
+	"LIKE" TableName
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' "LIKE" TableName ')'
+	{
+
+// C: 		$$ = $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Create View Statement
+ *
+ *  Example:
+ *      CREATE VIEW OR REPLACE ALGORITHM = MERGE DEFINER="root@localhost" SQL SECURITY = definer view_name (col1,col2)
+ *          as select Col1,Col2 from table WITH LOCAL CHECK OPTION
+ *******************************************************************/
+CreateViewStmt:
+	"CREATE" OrReplace ViewAlgorithm ViewDefiner ViewSQLSecurity "VIEW" ViewName ViewFieldList "AS" CreateViewSelectOpt ViewCheckOption
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt-1])
+// C: 		endOffset := parser.yylval.offset
+// C: 		selStmt := $10.(ast.StmtNode)
+// C: 		x := &ast.CreateViewStmt{
+// C: 			OrReplace: $2.(bool),
+// C: 			ViewName:  $7.(*ast.TableName),
+// C: 			Select:    selStmt,
+// C: 			Algorithm: $3.(model.ViewAlgorithm),
+// C: 			Definer:   $4.(*auth.UserIdentity),
+// C: 			Security:  $5.(model.ViewSecurity),
+// C: 		}
+// C: 		if $8 != nil {
+// C: 			x.Cols = $8.([]model.CIStr)
+// C: 		}
+// C: 		if $11 != nil {
+// C: 			x.CheckOption = $11.(model.ViewCheckOption)
+// C: 			endOffset = parser.startOffset(&yyS[yypt])
+// C: 		} else {
+// C: 			x.CheckOption = model.CheckOptionCascaded
+// C: 		}
+// C: 		selStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:endOffset]))
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OrReplace:
+	/* EMPTY */
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"OR" "REPLACE"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ViewAlgorithm:
+	/* EMPTY */
+	{
+
+// C: 		$$ = model.AlgorithmUndefined
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALGORITHM" "=" "UNDEFINED"
+	{
+
+// C: 		$$ = model.AlgorithmUndefined
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALGORITHM" "=" "MERGE"
+	{
+
+// C: 		$$ = model.AlgorithmMerge
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALGORITHM" "=" "TEMPTABLE"
+	{
+
+// C: 		$$ = model.AlgorithmTemptable
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ViewDefiner:
+	/* EMPTY */
+	{
+
+// C: 		$$ = &auth.UserIdentity{CurrentUser: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEFINER" "=" Username
+	{
+
+// C: 		$$ = $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ViewSQLSecurity:
+	/* EMPTY */
+	{
+
+// C: 		$$ = model.SecurityDefiner
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL" "SECURITY" "DEFINER"
+	{
+
+// C: 		$$ = model.SecurityDefiner
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL" "SECURITY" "INVOKER"
+	{
+
+// C: 		$$ = model.SecurityInvoker
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ViewName:
+	TableName
+
+ViewFieldList:
+	/* Empty */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' ColumnList ')'
+	{
+
+// C: 		$$ = $2.([]model.CIStr)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnList:
+	Identifier
+	{
+
+// C: 		$$ = []model.CIStr{model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnList ',' Identifier
+	{
+
+// C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ViewCheckOption:
+	/* EMPTY */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "CASCADED" "CHECK" "OPTION"
+	{
+
+// C: 		$$ = model.CheckOptionCascaded
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "LOCAL" "CHECK" "OPTION"
+	{
+
+// C: 		$$ = model.CheckOptionLocal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/******************************************************************
+ * Do statement
+ * See https://dev.mysql.com/doc/refman/5.7/en/do.html
+ ******************************************************************/
+DoStmt:
+	"DO" ExpressionList
+	{
+
+// C: 		$$ = &ast.DoStmt{
+// C: 			Exprs: $2.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Delete Statement
+ *
+ *******************************************************************/
+DeleteWithoutUsingStmt:
+	"DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional "FROM" TableName PartitionNameListOpt TableAsNameOpt IndexHintListOpt WhereClauseOptional OrderByOptional LimitClause
+	{
+
+// C: 		// Single Table
+// C: 		tn := $7.(*ast.TableName)
+// C: 		tn.IndexHints = $10.([]*ast.IndexHint)
+// C: 		tn.PartitionNames = $8.([]model.CIStr)
+// C: 		join := &ast.Join{Left: &ast.TableSource{Source: tn, AsName: $9.(model.CIStr)}, Right: nil}
+// C: 		x := &ast.DeleteStmt{
+// C: 			TableRefs: &ast.TableRefsClause{TableRefs: join},
+// C: 			Priority:  $3.(mysql.PriorityEnum),
+// C: 			Quick:     $4.(bool),
+// C: 			IgnoreErr: $5.(bool),
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			x.TableHints = $2.([]*ast.TableOptimizerHint)
+// C: 		}
+// C: 		if $11 != nil {
+// C: 			x.Where = $11.(ast.ExprNode)
+// C: 		}
+// C: 		if $12 != nil {
+// C: 			x.Order = $12.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $13 != nil {
+// C: 			x.Limit = $13.(*ast.Limit)
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional TableAliasRefList "FROM" TableRefs WhereClauseOptional
+	{
+
+// C: 		// Multiple Table
+// C: 		x := &ast.DeleteStmt{
+// C: 			Priority:     $3.(mysql.PriorityEnum),
+// C: 			Quick:        $4.(bool),
+// C: 			IgnoreErr:    $5.(bool),
+// C: 			IsMultiTable: true,
+// C: 			BeforeFrom:   true,
+// C: 			Tables:       &ast.DeleteTableList{Tables: $6.([]*ast.TableName)},
+// C: 			TableRefs:    &ast.TableRefsClause{TableRefs: $8.(*ast.Join)},
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			x.TableHints = $2.([]*ast.TableOptimizerHint)
+// C: 		}
+// C: 		if $9 != nil {
+// C: 			x.Where = $9.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DeleteWithUsingStmt:
+	"DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional "FROM" TableAliasRefList "USING" TableRefs WhereClauseOptional
+	{
+
+// C: 		// Multiple Table
+// C: 		x := &ast.DeleteStmt{
+// C: 			Priority:     $3.(mysql.PriorityEnum),
+// C: 			Quick:        $4.(bool),
+// C: 			IgnoreErr:    $5.(bool),
+// C: 			IsMultiTable: true,
+// C: 			Tables:       &ast.DeleteTableList{Tables: $7.([]*ast.TableName)},
+// C: 			TableRefs:    &ast.TableRefsClause{TableRefs: $9.(*ast.Join)},
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			x.TableHints = $2.([]*ast.TableOptimizerHint)
+// C: 		}
+// C: 		if $10 != nil {
+// C: 			x.Where = $10.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DeleteFromStmt:
+	DeleteWithoutUsingStmt
+|	DeleteWithUsingStmt
+|	WithClause DeleteWithoutUsingStmt
+	{
+
+// C: 		d := $2.(*ast.DeleteStmt)
+// C: 		d.With = $1.(*ast.WithClause)
+// C: 		$$ = d
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WithClause DeleteWithUsingStmt
+	{
+
+// C: 		d := $2.(*ast.DeleteStmt)
+// C: 		d.With = $1.(*ast.WithClause)
+// C: 		$$ = d
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DatabaseSym:
+	"DATABASE"
+
+DropDatabaseStmt:
+	"DROP" DatabaseSym IfExists DBName
+	{
+
+// C: 		$$ = &ast.DropDatabaseStmt{IfExists: $3.(bool), Name: model.NewCIStr($4)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/******************************************************************
+ * Drop Index Statement
+ * See https://dev.mysql.com/doc/refman/8.0/en/drop-index.html
+ *
+ *  DROP INDEX index_name ON tbl_name
+ *      [algorithm_option | lock_option] ...
+ *
+ *  algorithm_option:
+ *      ALGORITHM [=] {DEFAULT|INPLACE|COPY}
+ *
+ *  lock_option:
+ *      LOCK [=] {DEFAULT|NONE|SHARED|EXCLUSIVE}
+ ******************************************************************/
+DropIndexStmt:
+	"DROP" "INDEX" IfExists Identifier "ON" TableName IndexLockAndAlgorithmOpt
+	{
+
+// C: 		var indexLockAndAlgorithm *ast.IndexLockAndAlgorithm
+// C: 		if $7 != nil {
+// C: 			indexLockAndAlgorithm = $7.(*ast.IndexLockAndAlgorithm)
+// C: 			if indexLockAndAlgorithm.LockTp == ast.LockTypeDefault && indexLockAndAlgorithm.AlgorithmTp == ast.AlgorithmTypeDefault {
+// C: 				indexLockAndAlgorithm = nil
+// C: 			}
+// C: 		}
+// C: 		$$ = &ast.DropIndexStmt{IfExists: $3.(bool), IndexName: $4, Table: $6.(*ast.TableName), LockAlg: indexLockAndAlgorithm}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "HYPO" "INDEX" IfExists Identifier "ON" TableName
+	{
+
+// C: 		$$ = &ast.DropIndexStmt{IfExists: $4.(bool), IndexName: $5, Table: $7.(*ast.TableName), IsHypo: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropTableStmt:
+	"DROP" OptTemporary TableOrTables IfExists TableNameList RestrictOrCascadeOpt
+	{
+
+// C: 		$$ = &ast.DropTableStmt{IfExists: $4.(bool), Tables: $5.([]*ast.TableName), IsView: false, TemporaryKeyword: $2.(ast.TemporaryKeyword)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptTemporary:
+	/* empty */
+	{
+
+// C: 		$$ = ast.TemporaryNone
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TEMPORARY"
+	{
+
+// C: 		$$ = ast.TemporaryLocal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GLOBAL" "TEMPORARY"
+	{
+
+// C: 		$$ = ast.TemporaryGlobal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropViewStmt:
+	"DROP" "VIEW" TableNameList RestrictOrCascadeOpt
+	{
+
+// C: 		$$ = &ast.DropTableStmt{Tables: $3.([]*ast.TableName), IsView: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "VIEW" "IF" "EXISTS" TableNameList RestrictOrCascadeOpt
+	{
+
+// C: 		$$ = &ast.DropTableStmt{IfExists: true, Tables: $5.([]*ast.TableName), IsView: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropUserStmt:
+	"DROP" "USER" UsernameList
+	{
+
+// C: 		$$ = &ast.DropUserStmt{IsDropRole: false, IfExists: false, UserList: $3.([]*auth.UserIdentity)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "USER" "IF" "EXISTS" UsernameList
+	{
+
+// C: 		$$ = &ast.DropUserStmt{IsDropRole: false, IfExists: true, UserList: $5.([]*auth.UserIdentity)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropRoleStmt:
+	"DROP" "ROLE" RolenameList
+	{
+
+// C: 		tmp := make([]*auth.UserIdentity, 0, 10)
+// C: 		roleList := $3.([]*auth.RoleIdentity)
+// C: 		for _, r := range roleList {
+// C: 			tmp = append(tmp, &auth.UserIdentity{Username: r.Username, Hostname: r.Hostname})
+// C: 		}
+// C: 		$$ = &ast.DropUserStmt{IsDropRole: true, IfExists: false, UserList: tmp}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "ROLE" "IF" "EXISTS" RolenameList
+	{
+
+// C: 		tmp := make([]*auth.UserIdentity, 0, 10)
+// C: 		roleList := $5.([]*auth.RoleIdentity)
+// C: 		for _, r := range roleList {
+// C: 			tmp = append(tmp, &auth.UserIdentity{Username: r.Username, Hostname: r.Hostname})
+// C: 		}
+// C: 		$$ = &ast.DropUserStmt{IsDropRole: true, IfExists: true, UserList: tmp}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropStatsStmt:
+	"DROP" "STATS" TableNameList
+	{
+
+// C: 		$$ = &ast.DropStatsStmt{Tables: $3.([]*ast.TableName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "STATS" TableName "PARTITION" PartitionNameList
+	{
+
+// C: 		yylex.AppendError(ErrWarnDeprecatedSyntaxNoReplacement.FastGenByArgs("'DROP STATS ... PARTITION ...'", ""))
+// C: 		parser.lastErrorAsWarn()
+// C: 		$$ = &ast.DropStatsStmt{
+// C: 			Tables:         []*ast.TableName{$3.(*ast.TableName)},
+// C: 			PartitionNames: $5.([]model.CIStr),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "STATS" TableName "GLOBAL"
+	{
+
+// C: 		yylex.AppendError(ErrWarnDeprecatedSyntax.FastGenByArgs("DROP STATS ... GLOBAL", "DROP STATS ..."))
+// C: 		parser.lastErrorAsWarn()
+// C: 		$$ = &ast.DropStatsStmt{
+// C: 			Tables:        []*ast.TableName{$3.(*ast.TableName)},
+// C: 			IsGlobalStats: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RestrictOrCascadeOpt:
+	{}
+|	"RESTRICT"
+|	"CASCADE"
+
+TableOrTables:
+	"TABLE"
+|	"TABLES"
+
+EqOpt:
+	{}
+|	eq
+
+EmptyStmt:
+	/* EMPTY */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TraceStmt:
+	"TRACE" TraceableStmt
+	{
+
+// C: 		$$ = &ast.TraceStmt{
+// C: 			Stmt:      $2,
+// C: 			Format:    "row",
+// C: 			TracePlan: false,
+// C: 		}
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		$2.SetText(parser.lexer.client, string(parser.src[startOffset:]))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRACE" "FORMAT" "=" stringLit TraceableStmt
+	{
+
+// C: 		$$ = &ast.TraceStmt{
+// C: 			Stmt:      $5,
+// C: 			Format:    $4,
+// C: 			TracePlan: false,
+// C: 		}
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		$5.SetText(parser.lexer.client, string(parser.src[startOffset:]))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRACE" "PLAN" TraceableStmt
+	{
+
+// C: 		$$ = &ast.TraceStmt{
+// C: 			Stmt:      $3,
+// C: 			TracePlan: true,
+// C: 		}
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		$3.SetText(parser.lexer.client, string(parser.src[startOffset:]))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRACE" "PLAN" "TARGET" "=" stringLit TraceableStmt
+	{
+
+// C: 		$$ = &ast.TraceStmt{
+// C: 			Stmt:            $6,
+// C: 			TracePlan:       true,
+// C: 			TracePlanTarget: $5,
+// C: 		}
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		$6.SetText(parser.lexer.client, string(parser.src[startOffset:]))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ExplainSym:
+	"EXPLAIN"
+|	"DESCRIBE"
+|	"DESC"
+
+ExplainStmt:
+	ExplainSym TableName
+	{
+
+// C: 		$$ = &ast.ExplainStmt{
+// C: 			Stmt: &ast.ShowStmt{
+// C: 				Tp:    ast.ShowColumns,
+// C: 				Table: $2.(*ast.TableName),
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym TableName ColumnName
+	{
+
+// C: 		$$ = &ast.ExplainStmt{
+// C: 			Stmt: &ast.ShowStmt{
+// C: 				Tp:     ast.ShowColumns,
+// C: 				Table:  $2.(*ast.TableName),
+// C: 				Column: $3.(*ast.ColumnName),
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym ExplainableStmt
+	{
+
+// C: 		$$ = &ast.ExplainStmt{
+// C: 			Stmt:   $2,
+// C: 			Format: "row",
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym "FOR" "CONNECTION" NUM
+	{
+
+// C: 		$$ = &ast.ExplainForStmt{
+// C: 			Format:       "row",
+// C: 			ConnectionID: getUint64FromNUM($4),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym "FORMAT" "=" stringLit "FOR" "CONNECTION" NUM
+	{
+
+// C: 		$$ = &ast.ExplainForStmt{
+// C: 			Format:       $4,
+// C: 			ConnectionID: getUint64FromNUM($7),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym "FORMAT" "=" stringLit ExplainableStmt
+	{
+
+// C: 		$$ = &ast.ExplainStmt{
+// C: 			Stmt:   $5,
+// C: 			Format: $4,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym "FORMAT" "=" ExplainFormatType "FOR" "CONNECTION" NUM
+	{
+
+// C: 		$$ = &ast.ExplainForStmt{
+// C: 			Format:       $4,
+// C: 			ConnectionID: getUint64FromNUM($7),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym "FORMAT" "=" ExplainFormatType ExplainableStmt
+	{
+
+// C: 		$$ = &ast.ExplainStmt{
+// C: 			Stmt:   $5,
+// C: 			Format: $4,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym "ANALYZE" ExplainableStmt
+	{
+
+// C: 		$$ = &ast.ExplainStmt{
+// C: 			Stmt:    $3,
+// C: 			Format:  "row",
+// C: 			Analyze: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym "ANALYZE" "FORMAT" "=" ExplainFormatType ExplainableStmt
+	{
+
+// C: 		$$ = &ast.ExplainStmt{
+// C: 			Stmt:    $6,
+// C: 			Format:  $5,
+// C: 			Analyze: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExplainSym "ANALYZE" "FORMAT" "=" stringLit ExplainableStmt
+	{
+
+// C: 		$$ = &ast.ExplainStmt{
+// C: 			Stmt:    $6,
+// C: 			Format:  $5,
+// C: 			Analyze: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ExplainFormatType:
+	"TRADITIONAL"
+|	"JSON"
+|	"ROW"
+|	"DOT"
+|	"BRIEF"
+|	"VERBOSE"
+|	"TRUE_CARD_COST"
+|	"TIDB_JSON"
+
+SavepointStmt:
+	"SAVEPOINT" Identifier
+	{
+
+// C: 		$$ = &ast.SavepointStmt{Name: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ReleaseSavepointStmt:
+	"RELEASE" "SAVEPOINT" Identifier
+	{
+
+// C: 		$$ = &ast.ReleaseSavepointStmt{Name: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ * Backup / restore / import statements
+ *
+ *	BACKUP DATABASE [ * | db1, db2, db3 ] TO 'scheme://location' [ options... ]
+ *	BACKUP TABLE [ db1.tbl1, db2.tbl2 ] TO 'scheme://location' [ options... ]
+ *	RESTORE DATABASE [ * | db1, db2, db3 ] FROM 'scheme://location' [ options... ]
+ *	RESTORE TABLE [ db1.tbl1, db2.tbl2 ] FROM 'scheme://location' [ options... ]
+ */
+BRIEStmt:
+	"BACKUP" BRIETables "TO" stringLit BRIEOptions
+	{
+
+// C: 		stmt := $2.(*ast.BRIEStmt)
+// C: 		stmt.Kind = ast.BRIEKindBackup
+// C: 		stmt.Storage = $4
+// C: 		stmt.Options = $5.([]*ast.BRIEOption)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BACKUP" "LOGS" "TO" stringLit BRIEOptions
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindStreamStart
+// C: 		stmt.Storage = $4
+// C: 		stmt.Options = $5.([]*ast.BRIEOption)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STOP" "BACKUP" "LOGS"
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindStreamStop
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PAUSE" "BACKUP" "LOGS" BRIEOptions
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindStreamPause
+// C: 		stmt.Options = $4.([]*ast.BRIEOption)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESUME" "BACKUP" "LOGS"
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindStreamResume
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PURGE" "BACKUP" "LOGS" "FROM" stringLit BRIEOptions
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindStreamPurge
+// C: 		stmt.Storage = $5
+// C: 		stmt.Options = $6.([]*ast.BRIEOption)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "BACKUP" "LOGS" "STATUS"
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindStreamStatus
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "BACKUP" "LOGS" "METADATA" "FROM" stringLit
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindStreamMetaData
+// C: 		stmt.Storage = $6
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "BR" "JOB" Int64Num
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindShowJob
+// C: 		stmt.JobID = $4.(int64)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "BR" "JOB" "QUERY" Int64Num
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindShowQuery
+// C: 		stmt.JobID = $5.(int64)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CANCEL" "BR" "JOB" Int64Num
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindCancelJob
+// C: 		stmt.JobID = $4.(int64)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "BACKUP" "METADATA" "FROM" stringLit
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindShowBackupMeta
+// C: 		stmt.Storage = $5
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESTORE" BRIETables "FROM" stringLit BRIEOptions
+	{
+
+// C: 		stmt := $2.(*ast.BRIEStmt)
+// C: 		stmt.Kind = ast.BRIEKindRestore
+// C: 		stmt.Storage = $4
+// C: 		stmt.Options = $5.([]*ast.BRIEOption)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESTORE" "POINT" "FROM" stringLit BRIEOptions
+	{
+
+// C: 		stmt := &ast.BRIEStmt{}
+// C: 		stmt.Kind = ast.BRIEKindRestorePIT
+// C: 		stmt.Storage = $4
+// C: 		stmt.Options = $5.([]*ast.BRIEOption)
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BRIETables:
+	DatabaseSym '*'
+	{
+
+// C: 		$$ = &ast.BRIEStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DatabaseSym DBNameList
+	{
+
+// C: 		$$ = &ast.BRIEStmt{Schemas: $2.([]string)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLE" TableNameList
+	{
+
+// C: 		$$ = &ast.BRIEStmt{Tables: $2.([]*ast.TableName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DBNameList:
+	DBName
+	{
+
+// C: 		$$ = []string{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DBNameList ',' DBName
+	{
+
+// C: 		$$ = append($1.([]string), $3)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BRIEOptions:
+	%prec empty
+	{
+
+// C: 		$$ = []*ast.BRIEOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BRIEOptions BRIEOption
+	{
+
+// C: 		$$ = append($1.([]*ast.BRIEOption), $2.(*ast.BRIEOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BRIEIntegerOptionName:
+	"CONCURRENCY"
+	{
+
+// C: 		$$ = ast.BRIEOptionConcurrency
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESUME"
+	{
+
+// C: 		$$ = ast.BRIEOptionResume
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHECKSUM_CONCURRENCY"
+	{
+
+// C: 		$$ = ast.BRIEOptionChecksumConcurrency
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COMPRESSION_LEVEL"
+	{
+
+// C: 		$$ = ast.BRIEOptionCompressionLevel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BRIEBooleanOptionName:
+	"SEND_CREDENTIALS_TO_TIKV"
+	{
+
+// C: 		$$ = ast.BRIEOptionSendCreds
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ONLINE"
+	{
+
+// C: 		$$ = ast.BRIEOptionOnline
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHECKPOINT"
+	{
+
+// C: 		$$ = ast.BRIEOptionCheckpoint
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SKIP_SCHEMA_FILES"
+	{
+
+// C: 		$$ = ast.BRIEOptionSkipSchemaFiles
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STRICT_FORMAT"
+	{
+
+// C: 		$$ = ast.BRIEOptionStrictFormat
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CSV_NOT_NULL"
+	{
+
+// C: 		$$ = ast.BRIEOptionCSVNotNull
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CSV_BACKSLASH_ESCAPE"
+	{
+
+// C: 		$$ = ast.BRIEOptionCSVBackslashEscape
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CSV_TRIM_LAST_SEPARATORS"
+	{
+
+// C: 		$$ = ast.BRIEOptionCSVTrimLastSeparators
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WAIT_TIFLASH_READY"
+	{
+
+// C: 		$$ = ast.BRIEOptionWaitTiflashReady
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH_SYS_TABLE"
+	{
+
+// C: 		$$ = ast.BRIEOptionWithSysTable
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IGNORE_STATS"
+	{
+
+// C: 		$$ = ast.BRIEOptionIgnoreStats
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOAD_STATS"
+	{
+
+// C: 		$$ = ast.BRIEOptionLoadStats
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BRIEStringOptionName:
+	"TIKV_IMPORTER"
+	{
+
+// C: 		$$ = ast.BRIEOptionTiKVImporter
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CSV_SEPARATOR"
+	{
+
+// C: 		$$ = ast.BRIEOptionCSVSeparator
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CSV_DELIMITER"
+	{
+
+// C: 		$$ = ast.BRIEOptionCSVDelimiter
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CSV_NULL"
+	{
+
+// C: 		$$ = ast.BRIEOptionCSVNull
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COMPRESSION_TYPE"
+	{
+
+// C: 		$$ = ast.BRIEOptionCompression
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ENCRYPTION_METHOD"
+	{
+
+// C: 		$$ = ast.BRIEOptionEncryptionMethod
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ENCRYPTION_KEYFILE"
+	{
+
+// C: 		$$ = ast.BRIEOptionEncryptionKeyFile
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BRIEKeywordOptionName:
+	"BACKEND"
+	{
+
+// C: 		$$ = ast.BRIEOptionBackend
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ON_DUPLICATE"
+	{
+
+// C: 		$$ = ast.BRIEOptionOnDuplicate
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ON" "DUPLICATE"
+	{
+
+// C: 		$$ = ast.BRIEOptionOnDuplicate
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BRIEOption:
+	BRIEIntegerOptionName EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        $1.(ast.BRIEOptionType),
+// C: 			UintValue: $3.(uint64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BRIEBooleanOptionName EqOpt Boolean
+	{
+
+// C: 		value := uint64(0)
+// C: 		if $3.(bool) {
+// C: 			value = 1
+// C: 		}
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        $1.(ast.BRIEOptionType),
+// C: 			UintValue: value,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BRIEStringOptionName EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       $1.(ast.BRIEOptionType),
+// C: 			StrValue: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BRIEKeywordOptionName EqOpt StringNameOrBRIEOptionKeyword
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       $1.(ast.BRIEOptionType),
+// C: 			StrValue: strings.ToLower($3),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SNAPSHOT" EqOpt LengthNum TimestampUnit "AGO"
+	{
+
+// C: 		unit, err := $4.(ast.TimeUnitType).Duration()
+// C: 		if err != nil {
+// C: 			yylex.AppendError(err)
+// C: 			return 1
+// C: 		}
+// C: 		// TODO: check overflow?
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionBackupTimeAgo,
+// C: 			UintValue: $3.(uint64) * uint64(unit),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SNAPSHOT" EqOpt stringLit
+	// not including this into BRIEStringOptionName to avoid shift/reduce conflict
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       ast.BRIEOptionBackupTS,
+// C: 			StrValue: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SNAPSHOT" EqOpt LengthNum
+	// not including this into BRIEIntegerOptionName to avoid shift/reduce conflict
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionBackupTSO,
+// C: 			UintValue: $3.(uint64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LAST_BACKUP" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       ast.BRIEOptionLastBackupTS,
+// C: 			StrValue: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LAST_BACKUP" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionLastBackupTSO,
+// C: 			UintValue: $3.(uint64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RATE_LIMIT" EqOpt LengthNum "MB" '/' "SECOND"
+	{
+
+// C: 		// TODO: check overflow?
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionRateLimit,
+// C: 			UintValue: $3.(uint64) * 1048576,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CSV_HEADER" EqOpt FieldsOrColumns
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionCSVHeader,
+// C: 			UintValue: ast.BRIECSVHeaderIsColumns,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CSV_HEADER" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionCSVHeader,
+// C: 			UintValue: $3.(uint64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHECKSUM" EqOpt Boolean
+	{
+
+// C: 		value := uint64(0)
+// C: 		if $3.(bool) {
+// C: 			value = 1
+// C: 		}
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionChecksum,
+// C: 			UintValue: value,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHECKSUM" EqOpt OptionLevel
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionChecksum,
+// C: 			UintValue: uint64($3.(ast.BRIEOptionLevel)),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" EqOpt Boolean
+	{
+
+// C: 		value := uint64(0)
+// C: 		if $3.(bool) {
+// C: 			value = 1
+// C: 		}
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionAnalyze,
+// C: 			UintValue: value,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" EqOpt OptionLevel
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:        ast.BRIEOptionAnalyze,
+// C: 			UintValue: uint64($3.(ast.BRIEOptionLevel)),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FULL_BACKUP_STORAGE" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       ast.BRIEOptionFullBackupStorage,
+// C: 			StrValue: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESTORED_TS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       ast.BRIEOptionRestoredTS,
+// C: 			StrValue: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START_TS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       ast.BRIEOptionStartTS,
+// C: 			StrValue: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNTIL_TS" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       ast.BRIEOptionUntilTS,
+// C: 			StrValue: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GC_TTL" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.BRIEOption{
+// C: 			Tp:       ast.BRIEOptionGCTTL,
+// C: 			StrValue: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LengthNum:
+	NUM
+	{
+
+// C: 		$$ = getUint64FromNUM($1)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Int64Num:
+	NUM
+	{
+
+// C: 		v, rangeErrMsg := getInt64FromNUM($1)
+// C: 		if len(rangeErrMsg) != 0 {
+// C: 			yylex.AppendError(yylex.Errorf(rangeErrMsg))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = v
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+NUM:
+	intLit
+
+Boolean:
+	NUM
+	{
+
+// C: 		$$ = $1.(int64) != 0
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FALSE"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRUE"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptionLevel:
+	"OFF"
+	{
+
+// C: 		$$ = ast.BRIEOptionLevelOff
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"OPTIONAL"
+	{
+
+// C: 		$$ = ast.BRIEOptionLevelOptional
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REQUIRED"
+	{
+
+// C: 		$$ = ast.BRIEOptionLevelRequired
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CancelImportStmt:
+	"CANCEL" "IMPORT" "JOB" Int64Num
+	{
+
+// C: 		$$ = &ast.ImportIntoActionStmt{
+// C: 			Tp:    ast.ImportIntoCancel,
+// C: 			JobID: $4.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Expression:
+	singleAtIdentifier assignmentEq Expression %prec assignmentEq
+	{
+
+// C: 		v := $1
+// C: 		v = strings.TrimPrefix(v, "@")
+// C: 		$$ = &ast.VariableExpr{
+// C: 			Name:     v,
+// C: 			IsGlobal: false,
+// C: 			IsSystem: false,
+// C: 			Value:    $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Expression logOr Expression %prec pipes
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicOr, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Expression "XOR" Expression %prec xor
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicXor, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Expression logAnd Expression %prec andand
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicAnd, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NOT" Expression %prec not
+	{
+
+// C: 		expr, ok := $2.(*ast.ExistsSubqueryExpr)
+// C: 		if ok {
+// C: 			expr.Not = !expr.Not
+// C: 			$$ = $2
+// C: 		} else {
+// C: 			$$ = &ast.UnaryOperationExpr{Op: opcode.Not, V: $2}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MATCH" '(' ColumnNameList ')' "AGAINST" '(' BitExpr FulltextSearchModifierOpt ')'
+	{
+
+// C: 		$$ = &ast.MatchAgainst{
+// C: 			ColumnNames: $3.([]*ast.ColumnName),
+// C: 			Against:     $7,
+// C: 			Modifier:    ast.FulltextSearchModifier($8.(int)),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BoolPri IsOrNotOp trueKwd %prec is
+	{
+
+// C: 		$$ = &ast.IsTruthExpr{Expr: $1, Not: !$2.(bool), True: int64(1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BoolPri IsOrNotOp falseKwd %prec is
+	{
+
+// C: 		$$ = &ast.IsTruthExpr{Expr: $1, Not: !$2.(bool), True: int64(0)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BoolPri IsOrNotOp "UNKNOWN" %prec is
+	{
+
+// C: 		/* https://dev.mysql.com/doc/refman/5.7/en/comparison-operators.html#operator_is */
+// C: 		$$ = &ast.IsNullExpr{Expr: $1, Not: !$2.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BoolPri
+
+DefaultOrExpression:
+	"DEFAULT"
+	{
+
+// C: 		$$ = &ast.DefaultExpr{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr
+
+MaxValueOrExpression:
+	"MAXVALUE"
+	{
+
+// C: 		$$ = &ast.MaxValueExpr{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr
+
+FulltextSearchModifierOpt:
+	/* empty */
+	{
+
+// C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IN" "NATURAL" "LANGUAGE" "MODE"
+	{
+
+// C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IN" "NATURAL" "LANGUAGE" "MODE" "WITH" "QUERY" "EXPANSION"
+	{
+
+// C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode | ast.FulltextSearchModifierWithQueryExpansion
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IN" "BOOLEAN" "MODE"
+	{
+
+// C: 		$$ = ast.FulltextSearchModifierBooleanMode
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "QUERY" "EXPANSION"
+	{
+
+// C: 		$$ = ast.FulltextSearchModifierWithQueryExpansion
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+logOr:
+	pipesAsOr
+|	"OR"
+
+logAnd:
+	"&&"
+|	"AND"
+
+ExpressionList:
+	Expression
+	{
+
+// C: 		$$ = []ast.ExprNode{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExpressionList ',' Expression
+	{
+
+// C: 		$$ = append($1.([]ast.ExprNode), $3)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+MaxValueOrExpressionList:
+	MaxValueOrExpression
+	{
+
+// C: 		$$ = []ast.ExprNode{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	MaxValueOrExpressionList ',' MaxValueOrExpression
+	{
+
+// C: 		$$ = append($1.([]ast.ExprNode), $3)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DefaultOrExpressionList:
+	DefaultOrExpression
+	{
+
+// C: 		$$ = []ast.ExprNode{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DefaultOrExpressionList ',' DefaultOrExpression
+	{
+
+// C: 		$$ = append($1.([]ast.ExprNode), $3)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ExpressionListOpt:
+	{
+
+// C: 		$$ = []ast.ExprNode{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExpressionList
+
+FuncDatetimePrecListOpt:
+	{
+
+// C: 		$$ = []ast.ExprNode{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FuncDatetimePrecList
+
+FuncDatetimePrecList:
+	intLit
+	{
+
+// C: 		expr := ast.NewValueExpr($1, parser.charset, parser.collation)
+// C: 		$$ = []ast.ExprNode{expr}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BoolPri:
+	BoolPri IsOrNotOp "NULL" %prec is
+	{
+
+// C: 		$$ = &ast.IsNullExpr{Expr: $1, Not: !$2.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BoolPri CompareOp PredicateExpr %prec eq
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: $2.(opcode.Op), L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BoolPri CompareOp AnyOrAll SubSelect %prec eq
+	{
+
+// C: 		sq := $4.(*ast.SubqueryExpr)
+// C: 		sq.MultiRows = true
+// C: 		$$ = &ast.CompareSubqueryExpr{Op: $2.(opcode.Op), L: $1, R: sq, All: $3.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BoolPri CompareOp singleAtIdentifier assignmentEq PredicateExpr %prec assignmentEq
+	{
+
+// C: 		v := $3
+// C: 		v = strings.TrimPrefix(v, "@")
+// C: 		variable := &ast.VariableExpr{
+// C: 			Name:     v,
+// C: 			IsGlobal: false,
+// C: 			IsSystem: false,
+// C: 			Value:    $5,
+// C: 		}
+// C: 		$$ = &ast.BinaryOperationExpr{Op: $2.(opcode.Op), L: $1, R: variable}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PredicateExpr
+
+CompareOp:
+	">="
+	{
+
+// C: 		$$ = opcode.GE
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'>'
+	{
+
+// C: 		$$ = opcode.GT
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"<="
+	{
+
+// C: 		$$ = opcode.LE
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'<'
+	{
+
+// C: 		$$ = opcode.LT
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"!="
+	{
+
+// C: 		$$ = opcode.NE
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"<>"
+	{
+
+// C: 		$$ = opcode.NE
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"="
+	{
+
+// C: 		$$ = opcode.EQ
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"<=>"
+	{
+
+// C: 		$$ = opcode.NullEQ
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BetweenOrNotOp:
+	"BETWEEN"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NotSym "BETWEEN"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IsOrNotOp:
+	"IS"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IS" NotSym
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+InOrNotOp:
+	"IN"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NotSym "IN"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LikeOrNotOp:
+	"LIKE"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NotSym "LIKE"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IlikeOrNotOp:
+	"ILIKE"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NotSym "ILIKE"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RegexpOrNotOp:
+	RegexpSym
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NotSym RegexpSym
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AnyOrAll:
+	"ANY"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SOME"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALL"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PredicateExpr:
+	BitExpr InOrNotOp '(' ExpressionList ')'
+	{
+
+// C: 		$$ = &ast.PatternInExpr{Expr: $1, Not: !$2.(bool), List: $4.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr InOrNotOp SubSelect
+	{
+
+// C: 		sq := $3.(*ast.SubqueryExpr)
+// C: 		sq.MultiRows = true
+// C: 		$$ = &ast.PatternInExpr{Expr: $1, Not: !$2.(bool), Sel: sq}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr BetweenOrNotOp BitExpr "AND" PredicateExpr
+	{
+
+// C: 		$$ = &ast.BetweenExpr{
+// C: 			Expr:  $1,
+// C: 			Left:  $3,
+// C: 			Right: $5,
+// C: 			Not:   !$2.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr LikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt
+	{
+
+// C: 		escape := $4
+// C: 		if len(escape) > 1 {
+// C: 			yylex.AppendError(ErrWrongArguments.GenWithStackByArgs("ESCAPE"))
+// C: 			return 1
+// C: 		} else if len(escape) == 0 {
+// C: 			escape = "\\"
+// C: 		}
+// C: 		$$ = &ast.PatternLikeOrIlikeExpr{
+// C: 			Expr:    $1,
+// C: 			Pattern: $3,
+// C: 			Not:     !$2.(bool),
+// C: 			Escape:  escape[0],
+// C: 			IsLike:  true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr IlikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt
+	{
+
+// C: 		escape := $4
+// C: 		if len(escape) > 1 {
+// C: 			yylex.AppendError(ErrWrongArguments.GenWithStackByArgs("ESCAPE"))
+// C: 			return 1
+// C: 		} else if len(escape) == 0 {
+// C: 			escape = "\\"
+// C: 		}
+// C: 		$$ = &ast.PatternLikeOrIlikeExpr{
+// C: 			Expr:    $1,
+// C: 			Pattern: $3,
+// C: 			Not:     !$2.(bool),
+// C: 			Escape:  escape[0],
+// C: 			IsLike:  false,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr RegexpOrNotOp SimpleExpr
+	{
+
+// C: 		$$ = &ast.PatternRegexpExpr{Expr: $1, Pattern: $3, Not: !$2.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr memberof '(' SimpleExpr ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONMemberOf), Args: []ast.ExprNode{$1, $4}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr
+
+RegexpSym:
+	"REGEXP"
+|	"RLIKE"
+
+LikeOrIlikeEscapeOpt:
+	%prec empty
+	{
+
+// C: 		$$ = "\\"
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ESCAPE" stringLit
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Field:
+	'*' %prec '*'
+	{
+
+// C: 		$$ = &ast.SelectField{WildCard: &ast.WildCardField{}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' '*' %prec '*'
+	{
+
+// C: 		wildCard := &ast.WildCardField{Table: model.NewCIStr($1)}
+// C: 		$$ = &ast.SelectField{WildCard: wildCard}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier '.' '*' %prec '*'
+	{
+
+// C: 		wildCard := &ast.WildCardField{Schema: model.NewCIStr($1), Table: model.NewCIStr($3)}
+// C: 		$$ = &ast.SelectField{WildCard: wildCard}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Expression FieldAsNameOpt
+	{
+
+// C: 		expr := $1
+// C: 		asName := $2
+// C: 		$$ = &ast.SelectField{Expr: expr, AsName: model.NewCIStr(asName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FieldAsNameOpt:
+	/* EMPTY */
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FieldAsName
+
+FieldAsName:
+	Identifier
+|	"AS" Identifier
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	stringLit
+|	"AS" stringLit
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FieldList:
+	Field
+	{
+
+// C: 		field := $1.(*ast.SelectField)
+// C: 		field.Offset = parser.startOffset(&yyS[yypt])
+// C: 		if field.Expr != nil {
+// C: 			endOffset := parser.yylval.offset
+// C: 			field.SetText(parser.lexer.client, strings.TrimSpace(parser.src[field.Offset:endOffset]))
+// C: 		}
+// C: 		$$ = []*ast.SelectField{field}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FieldList ',' Field
+	{
+
+// C: 		fl := $1.([]*ast.SelectField)
+// C: 		field := $3.(*ast.SelectField)
+// C: 		field.Offset = parser.startOffset(&yyS[yypt])
+// C: 		if field.Expr != nil {
+// C: 			endOffset := parser.yylval.offset
+// C: 			field.SetText(parser.lexer.client, strings.TrimSpace(parser.src[field.Offset:endOffset]))
+// C: 		}
+// C: 		$$ = append(fl, field)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WithRollupClause:
+	%prec lowerThanWith
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "ROLLUP"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+GroupByClause:
+	"GROUP" "BY" ByList WithRollupClause
+	{
+
+// C: 		$$ = &ast.GroupByClause{Items: $3.([]*ast.ByItem), Rollup: $4.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+HavingClause:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HAVING" Expression
+	{
+
+// C: 		$$ = &ast.HavingClause{Expr: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AsOfClauseOpt:
+	%prec empty
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AsOfClause
+
+AsOfClause:
+	asof "TIMESTAMP" Expression
+	{
+
+// C: 		$$ = &ast.AsOfClause{
+// C: 			TsExpr: $3.(ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IfExists:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IF" "EXISTS"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IfNotExists:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IF" NotSym "EXISTS"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IgnoreOptional:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IGNORE"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexName:
+	{
+
+// C: 		$$ = &ast.NullString{
+// C: 			String: "",
+// C: 			Empty:  false,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier
+	{
+
+// C: 		$$ = &ast.NullString{
+// C: 			String: $1,
+// C: 			Empty:  len($1) == 0,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexOptionList:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexOptionList IndexOption
+	{
+
+// C: 		// Merge the options
+// C: 		if $1 == nil {
+// C: 			$$ = $2
+// C: 		} else {
+// C: 			opt1 := $1.(*ast.IndexOption)
+// C: 			opt2 := $2.(*ast.IndexOption)
+// C: 			if len(opt2.Comment) > 0 {
+// C: 				opt1.Comment = opt2.Comment
+// C: 			} else if opt2.Tp != 0 {
+// C: 				opt1.Tp = opt2.Tp
+// C: 			} else if opt2.KeyBlockSize > 0 {
+// C: 				opt1.KeyBlockSize = opt2.KeyBlockSize
+// C: 			} else if len(opt2.ParserName.O) > 0 {
+// C: 				opt1.ParserName = opt2.ParserName
+// C: 			} else if opt2.Visibility != ast.IndexVisibilityDefault {
+// C: 				opt1.Visibility = opt2.Visibility
+// C: 			} else if opt2.PrimaryKeyTp != model.PrimaryKeyTypeDefault {
+// C: 				opt1.PrimaryKeyTp = opt2.PrimaryKeyTp
+// C: 			} else if opt2.Global {
+// C: 				opt1.Global = true
+// C: 			}
+// C: 			$$ = opt1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexOption:
+	"KEY_BLOCK_SIZE" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.IndexOption{
+// C: 			KeyBlockSize: $3.(uint64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexType
+	{
+
+// C: 		$$ = &ast.IndexOption{
+// C: 			Tp: $1.(model.IndexType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "PARSER" Identifier
+	{
+
+// C: 		$$ = &ast.IndexOption{
+// C: 			ParserName: model.NewCIStr($3),
+// C: 		}
+// C: 		yylex.AppendError(yylex.Errorf("The WITH PARASER clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COMMENT" stringLit
+	{
+
+// C: 		$$ = &ast.IndexOption{
+// C: 			Comment: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexInvisible
+	{
+
+// C: 		$$ = &ast.IndexOption{
+// C: 			Visibility: $1.(ast.IndexVisibility),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WithClustered
+	{
+
+// C: 		$$ = &ast.IndexOption{
+// C: 			PrimaryKeyTp: $1.(model.PrimaryKeyType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GLOBAL"
+	{
+
+// C: 		$$ = &ast.IndexOption{
+// C: 			Global: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCAL"
+	{
+
+// C: 		$$ = &ast.IndexOption{
+// C: 			Global: false,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*
+  See: https://github.com/mysql/mysql-server/blob/8.0/sql/sql_yacc.yy#L7179
+
+  The syntax for defining an index is:
+
+    ... INDEX [index_name] [USING|TYPE] <index_type> ...
+
+  The problem is that whereas USING is a reserved word, TYPE is not. We can
+  still handle it if an index name is supplied, i.e.:
+
+    ... INDEX type TYPE <index_type> ...
+
+  here the index's name is unmbiguously 'type', but for this:
+
+    ... INDEX TYPE <index_type> ...
+
+  it's impossible to know what this actually mean - is 'type' the name or the
+  type? For this reason we accept the TYPE syntax only if a name is supplied.
+*/
+IndexNameAndTypeOpt:
+	IndexName
+	{
+
+// C: 		$$ = []interface{}{$1, nil}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexName "USING" IndexTypeName
+	{
+
+// C: 		$$ = []interface{}{$1, $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier "TYPE" IndexTypeName
+	{
+
+// C: 		$$ = []interface{}{&ast.NullString{String: $1, Empty: len($1) == 0}, $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexTypeOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexType
+
+IndexType:
+	"USING" IndexTypeName
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TYPE" IndexTypeName
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexTypeName:
+	"BTREE"
+	{
+
+// C: 		$$ = model.IndexTypeBtree
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HASH"
+	{
+
+// C: 		$$ = model.IndexTypeHash
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RTREE"
+	{
+
+// C: 		$$ = model.IndexTypeRtree
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HYPO"
+	{
+
+// C: 		$$ = model.IndexTypeHypo
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HNSW"
+	{
+
+// C: 		$$ = model.IndexTypeHNSW
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexInvisible:
+	"VISIBLE"
+	{
+
+// C: 		$$ = ast.IndexVisibilityVisible
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INVISIBLE"
+	{
+
+// C: 		$$ = ast.IndexVisibilityInvisible
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/**********************************Identifier********************************************/
+Identifier:
+	identifier
+|	UnReservedKeyword
+|	NotKeywordToken
+|	TiDBKeyword
+
+UnReservedKeyword:
+	"ACTION"
+|	"ADVISE"
+|	"ASCII"
+|	"APPLY"
+|	"ATTRIBUTE"
+|	"ATTRIBUTES"
+|	"BINDING_CACHE"
+|	"STATS_OPTIONS"
+|	"STATS_SAMPLE_RATE"
+|	"STATS_COL_CHOICE"
+|	"STATS_COL_LIST"
+|	"AUTO_ID_CACHE"
+|	"AUTO_INCREMENT"
+|	"AFTER"
+|	"ALWAYS"
+|	"AVG"
+|	"BDR"
+|	"BEGIN"
+|	"BIT"
+|	"BOOL"
+|	"BOOLEAN"
+|	"BTREE"
+|	"BYTE"
+|	"CAPTURE"
+|	"CAUSAL"
+|	"CLEANUP"
+|	"CLOSE"
+|	"CHAIN"
+|	"CHARSET"
+|	"COLUMNS"
+|	"CONFIG"
+|	"SAN"
+|	"COMMIT"
+|	"COMPACT"
+|	"COMPRESSED"
+|	"CONSISTENCY"
+|	"CONSISTENT"
+|	"CURRENT"
+|	"DATA"
+|	"DATE" %prec lowerThanStringLitToken
+|	"DATETIME"
+|	"DAY"
+|	"DEALLOCATE"
+|	"DO"
+|	"DUPLICATE"
+|	"DYNAMIC"
+|	"ENCRYPTION"
+|	"END"
+|	"ENFORCED"
+|	"ENGINE"
+|	"ENGINES"
+|	"ENUM"
+|	"ERROR"
+|	"ERRORS"
+|	"ESCAPE"
+|	"EVOLVE"
+|	"EXECUTE"
+|	"EXTENDED"
+|	"FIELDS"
+|	"FILE"
+|	"FIRST"
+|	"FIXED"
+|	"FLUSH"
+|	"FOLLOWING"
+|	"FORMAT"
+|	"FULL"
+|	"GENERAL"
+|	"GLOBAL"
+|	"HASH"
+|	"HELP"
+|	"HOUR"
+|	"INSERT_METHOD"
+|	"LESS"
+|	"LOCAL"
+|	"LAST"
+|	"NAMES"
+|	"NVARCHAR"
+|	"OFFSET"
+|	"PACK_KEYS"
+|	"PARSER"
+|	"PASSWORD" %prec lowerThanEq
+|	"PREPARE"
+|	"PRE_SPLIT_REGIONS"
+|	"PROXY"
+|	"QUICK"
+|	"REBUILD"
+|	"RECOMMEND"
+|	"REDUNDANT"
+|	"REORGANIZE"
+|	"RESOURCE"
+|	"RESTART"
+|	"ROLE"
+|	"ROLLBACK"
+|	"ROLLUP"
+|	"SESSION"
+|	"SIGNED"
+|	"SHARD_ROW_ID_BITS"
+|	"SHUTDOWN"
+|	"SNAPSHOT"
+|	"START"
+|	"STATUS"
+|	"OPEN"
+|	"POINT"
+|	"SUBPARTITIONS"
+|	"SUBPARTITION"
+|	"TABLES"
+|	"TABLESPACE"
+|	"TEXT"
+|	"THAN"
+|	"TIME" %prec lowerThanStringLitToken
+|	"TIMESTAMP" %prec lowerThanStringLitToken
+|	"TRACE"
+|	"TRANSACTION"
+|	"TRUNCATE"
+|	"TSO"
+|	"UNBOUNDED"
+|	"UNKNOWN"
+|	"UNSET"
+|	"VALUE" %prec lowerThanValueKeyword
+|	"WARNINGS"
+|	"YEAR"
+|	"MODE"
+|	"WEEK"
+|	"WEIGHT_STRING"
+|	"ANY"
+|	"SOME"
+|	"USER"
+|	"IDENTIFIED"
+|	"COLLATION"
+|	"COMMENT"
+|	"AVG_ROW_LENGTH"
+|	"CONNECTION"
+|	"CHECKSUM"
+|	"COMPRESSION"
+|	"KEY_BLOCK_SIZE"
+|	"MASTER"
+|	"MAX_ROWS"
+|	"MIN_ROWS"
+|	"NATIONAL"
+|	"NCHAR"
+|	"ROW_FORMAT"
+|	"QUARTER"
+|	"GRANTS"
+|	"TRIGGERS"
+|	"DELAY_KEY_WRITE"
+|	"ISOLATION"
+|	"JSON"
+|	"REPEATABLE"
+|	"RESPECT"
+|	"COMMITTED"
+|	"UNCOMMITTED"
+|	"ONLY"
+|	"SERIAL"
+|	"SERIALIZABLE"
+|	"LEVEL"
+|	"VARIABLES"
+|	"SQL_CACHE"
+|	"INDEXES"
+|	"PROCESSLIST"
+|	"SQL_NO_CACHE"
+|	"DISABLE"
+|	"DISABLED"
+|	"ENABLE"
+|	"ENABLED"
+|	"REVERSE"
+|	"PRIVILEGES"
+|	"NO"
+|	"BINLOG"
+|	"FUNCTION"
+|	"VIEW"
+|	"BINDING"
+|	"BINDINGS"
+|	"MODIFY"
+|	"EVENTS"
+|	"PARTITIONS"
+|	"NONE"
+|	"NULLS"
+|	"SUPER"
+|	"EXCLUSIVE"
+|	"STATS_PERSISTENT"
+|	"STATS_AUTO_RECALC"
+|	"ROW_COUNT"
+|	"COALESCE"
+|	"MONTH"
+|	"PROCESS"
+|	"PROFILE"
+|	"PROFILES"
+|	"MICROSECOND"
+|	"MINUTE"
+|	"PLUGINS"
+|	"PRECEDING"
+|	"QUERY"
+|	"QUERIES"
+|	"SAVEPOINT"
+|	"SECOND"
+|	"SEPARATOR"
+|	"SHARE"
+|	"SHARED"
+|	"SLOW"
+|	"MAX_CONNECTIONS_PER_HOUR"
+|	"MAX_QUERIES_PER_HOUR"
+|	"MAX_UPDATES_PER_HOUR"
+|	"MAX_USER_CONNECTIONS"
+|	"REPLICATION"
+|	"CLIENT"
+|	"SLAVE"
+|	"RELOAD"
+|	"TEMPORARY"
+|	"ROUTINE"
+|	"EVENT"
+|	"ALGORITHM"
+|	"DEFINER"
+|	"INVOKER"
+|	"MERGE"
+|	"TEMPTABLE"
+|	"UNDEFINED"
+|	"SECURITY"
+|	"CASCADED"
+|	"RECOVER"
+|	"CIPHER"
+|	"SUBJECT"
+|	"ISSUER"
+|	"X509"
+|	"NEVER"
+|	"EXPIRE"
+|	"ACCOUNT"
+|	"INCREMENTAL"
+|	"CPU"
+|	"MEMBER"
+|	"MEMORY"
+|	"BLOCK"
+|	"IO"
+|	"CONTEXT"
+|	"SWITCHES"
+|	"PAGE"
+|	"FAULTS"
+|	"IPC"
+|	"SWAPS"
+|	"SOURCE"
+|	"TRADITIONAL"
+|	"SQL_BUFFER_RESULT"
+|	"DIRECTORY"
+|	"HISTOGRAM"
+|	"HISTORY"
+|	"LIST"
+|	"NODEGROUP"
+|	"SYSTEM_TIME"
+|	"PARTIAL"
+|	"SIMPLE"
+|	"REMOVE"
+|	"PARTITIONING"
+|	"STORAGE"
+|	"DISK"
+|	"STATS_SAMPLE_PAGES"
+|	"SECONDARY"
+|	"SECONDARY_ENGINE"
+|	"SECONDARY_LOAD"
+|	"SECONDARY_UNLOAD"
+|	"VALIDATION"
+|	"WITHOUT"
+|	"RTREE"
+|	"HYPO"
+|	"EXCHANGE"
+|	"COLUMN_FORMAT"
+|	"REPAIR"
+|	"IMPORT"
+|	"IMPORTS"
+|	"DISCARD"
+|	"TABLE_CHECKSUM"
+|	"UNICODE"
+|	"AUTO_RANDOM"
+|	"AUTO_RANDOM_BASE"
+|	"SQL_TSI_DAY"
+|	"SQL_TSI_HOUR"
+|	"SQL_TSI_MINUTE"
+|	"SQL_TSI_MONTH"
+|	"SQL_TSI_QUARTER"
+|	"SQL_TSI_SECOND"
+|	"LANGUAGE"
+|	"SQL_TSI_WEEK"
+|	"SQL_TSI_YEAR"
+|	"INVISIBLE"
+|	"VISIBLE"
+|	"TYPE"
+|	"NOWAIT"
+|	"INSTANCE"
+|	"REPLICA"
+|	"LOCATION"
+|	"LABELS"
+|	"LOGS"
+|	"HOSTS"
+|	"AGAINST"
+|	"EXPANSION"
+|	"INCREMENT"
+|	"MINVALUE"
+|	"NOMAXVALUE"
+|	"NOMINVALUE"
+|	"NOCACHE"
+|	"CACHE"
+|	"CYCLE"
+|	"NOCYCLE"
+|	"SEQUENCE"
+|	"MAX_MINUTES"
+|	"MAX_IDXNUM"
+|	"PER_TABLE"
+|	"PER_DB"
+|	"NEXT"
+|	"NEXTVAL"
+|	"LASTVAL"
+|	"SETVAL"
+|	"AGO"
+|	"BACKUP"
+|	"BACKUPS"
+|	"CONCURRENCY"
+|	"MB"
+|	"ONLINE"
+|	"RATE_LIMIT"
+|	"RESTORE"
+|	"RESTORES"
+|	"SEND_CREDENTIALS_TO_TIKV"
+|	"LAST_BACKUP"
+|	"CHECKPOINT"
+|	"SKIP_SCHEMA_FILES"
+|	"STRICT_FORMAT"
+|	"BACKEND"
+|	"CSV_BACKSLASH_ESCAPE"
+|	"CSV_NOT_NULL"
+|	"CSV_TRIM_LAST_SEPARATORS"
+|	"CSV_DELIMITER"
+|	"CSV_HEADER"
+|	"CSV_NULL"
+|	"CSV_SEPARATOR"
+|	"ON_DUPLICATE"
+|	"TIKV_IMPORTER"
+|	"REPLICAS"
+|	"POLICY"
+|	"WAIT"
+|	"CLIENT_ERRORS_SUMMARY"
+|	"BERNOULLI"
+|	"SYSTEM"
+|	"PERCENT"
+|	"PAUSE"
+|	"RESUME"
+|	"OFF"
+|	"OPTIONAL"
+|	"REQUIRED"
+|	"PURGE"
+|	"SKIP"
+|	"LOCKED"
+|	"CLUSTER"
+|	"CLUSTERED"
+|	"NONCLUSTERED"
+|	"PRESERVE"
+|	"TOKEN_ISSUER"
+|	"TTL"
+|	"TTL_ENABLE"
+|	"TTL_JOB_INTERVAL"
+|	"FAILED_LOGIN_ATTEMPTS"
+|	"PASSWORD_LOCK_TIME"
+|	"DIGEST"
+|	"REUSE" %prec lowerThanEq
+|	"DECLARE"
+|	"HANDLER"
+|	"FOUND"
+|	"CALIBRATE"
+|	"WORKLOAD"
+|	"TPCC"
+|	"OLTP_READ_WRITE"
+|	"OLTP_READ_ONLY"
+|	"OLTP_WRITE_ONLY"
+|	"VECTOR"
+|	"TPCH_10"
+|	"WITH_SYS_TABLE"
+|	"WAIT_TIFLASH_READY"
+|	"IGNORE_STATS"
+|	"LOAD_STATS"
+|	"CHECKSUM_CONCURRENCY"
+|	"COMPRESSION_LEVEL"
+|	"COMPRESSION_TYPE"
+|	"ENCRYPTION_METHOD"
+|	"ENCRYPTION_KEYFILE"
+
+TiDBKeyword:
+	"ADMIN"
+|	"BATCH"
+|	"BUCKETS"
+|	"BUILTINS"
+|	"CANCEL"
+|	"CARDINALITY"
+|	"CMSKETCH"
+|	"COLUMN_STATS_USAGE"
+|	"CORRELATION"
+|	"DDL"
+|	"DEPENDENCY"
+|	"DEPTH"
+|	"JOBS"
+|	"JOB"
+|	"NODE_ID"
+|	"NODE_STATE"
+|	"SAMPLES"
+|	"SAMPLERATE"
+|	"SESSION_STATES"
+|	"STATISTICS"
+|	"STATS"
+|	"STATS_BUCKETS"
+|	"STATS_EXTENDED"
+|	"STATS_HEALTHY"
+|	"STATS_HISTOGRAMS"
+|	"STATS_LOCKED"
+|	"STATS_META"
+|	"STATS_TOPN"
+|	"HISTOGRAMS_IN_FLIGHT"
+|	"TIDB"
+|	"TIFLASH"
+|	"TOPN"
+|	"SPLIT"
+|	"OPTIMISTIC"
+|	"PESSIMISTIC"
+|	"WIDTH"
+|	"REGIONS"
+|	"REGION"
+|	"RESET"
+|	"DRY"
+|	"RUN"
+
+NotKeywordToken:
+	"ADDDATE"
+|	"APPROX_COUNT_DISTINCT"
+|	"APPROX_PERCENTILE"
+|	"BIT_AND"
+|	"BIT_OR"
+|	"BIT_XOR"
+|	"BRIEF"
+|	"CAST"
+|	"COPY"
+|	"CURTIME"
+|	"CURDATE"
+|	"DATE_ADD"
+|	"DATE_SUB"
+|	"DEFINED"
+|	"DOT"
+|	"DUMP"
+|	"DURATION"
+|	"EXTRACT"
+|	"END_TIME"
+|	"GET_FORMAT"
+|	"GROUP_CONCAT"
+|	"HNSW"
+|	"INPLACE"
+|	"INSTANT"
+|	"INTERNAL"
+|	"LOG"
+|	"MIN"
+|	"MAX"
+|	"NOW"
+|	"RECENT"
+|	"REPLAYER"
+|	"RUNNING"
+|	"PLACEMENT"
+|	"PLAN"
+|	"PLAN_CACHE"
+|	"POSITION"
+|	"PREDICATE"
+|	"S3"
+|	"STRICT"
+|	"SUBDATE"
+|	"SUBSTRING"
+|	"SUM"
+|	"START_TIME"
+|	"STD"
+|	"STDDEV"
+|	"STDDEV_POP"
+|	"STDDEV_SAMP"
+|	"STOP"
+|	"VARIANCE"
+|	"VAR_POP"
+|	"VAR_SAMP"
+|	"TARGET"
+|	"TIMESTAMPADD"
+|	"TIMESTAMPDIFF"
+|	"TOKUDB_DEFAULT"
+|	"TOKUDB_FAST"
+|	"TOKUDB_LZMA"
+|	"TOKUDB_QUICKLZ"
+|	"TOKUDB_SNAPPY"
+|	"TOKUDB_SMALL"
+|	"TOKUDB_UNCOMPRESSED"
+|	"TOKUDB_ZLIB"
+|	"TOKUDB_ZSTD"
+|	"TOP"
+|	"TRIM"
+|	"NEXT_ROW_ID"
+|	"EXPR_PUSHDOWN_BLACKLIST"
+|	"OPT_RULE_BLACKLIST"
+|	"BOUND"
+|	"EXACT" %prec lowerThanStringLitToken
+|	"STALENESS"
+|	"STRONG"
+|	"FLASHBACK"
+|	"JSON_OBJECTAGG"
+|	"JSON_ARRAYAGG"
+|	"TLS"
+|	"FOLLOWER"
+|	"FOLLOWERS"
+|	"LEADER"
+|	"LEARNER"
+|	"LEARNERS"
+|	"VERBOSE"
+|	"TRUE_CARD_COST"
+|	"VOTER"
+|	"VOTERS"
+|	"CONSTRAINTS"
+|	"PRIMARY_REGION"
+|	"SCHEDULE"
+|	"SURVIVAL_PREFERENCES"
+|	"LEADER_CONSTRAINTS"
+|	"FOLLOWER_CONSTRAINTS"
+|	"LEARNER_CONSTRAINTS"
+|	"VOTER_CONSTRAINTS"
+|	"TIDB_JSON"
+|	"IO_READ_BANDWIDTH"
+|	"IO_WRITE_BANDWIDTH"
+|	"RU_PER_SEC"
+|	"PRIORITY"
+|	"HIGH"
+|	"MEDIUM"
+|	"LOW"
+|	"BURSTABLE"
+|	"BR"
+|	"GC_TTL"
+|	"METADATA"
+|	"START_TS"
+|	"UNTIL_TS"
+|	"RESTORED_TS"
+|	"FULL_BACKUP_STORAGE"
+|	"EXEC_ELAPSED"
+|	"PROCESSED_KEYS"
+|	"RU"
+|	"DRYRUN"
+|	"COOLDOWN"
+|	"SWITCH_GROUP"
+|	"WATCH"
+|	"SIMILAR"
+|	"QUERY_LIMIT"
+|	"BACKGROUND"
+|	"TASK_TYPES"
+|	"UNLIMITED"
+|	"UTILIZATION_LIMIT"
+
+/************************************************************************************
+ *
+ *  Call Statements
+ *
+ **********************************************************************************/
+CallStmt:
+	"CALL" ProcedureCall
+	{
+
+// C: 		$$ = &ast.CallStmt{
+// C: 			Procedure: $2.(*ast.FuncCallExpr),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureCall:
+	identifier
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			Tp:     ast.FuncCallExprTypeGeneric,
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			Tp:     ast.FuncCallExprTypeGeneric,
+// C: 			Schema: model.NewCIStr($1),
+// C: 			FnName: model.NewCIStr($3),
+// C: 			Args:   []ast.ExprNode{},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	identifier '(' ExpressionListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			Tp:     ast.FuncCallExprTypeGeneric,
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   $3.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier '(' ExpressionListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			Tp:     ast.FuncCallExprTypeGeneric,
+// C: 			Schema: model.NewCIStr($1),
+// C: 			FnName: model.NewCIStr($3),
+// C: 			Args:   $5.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/************************************************************************************
+ *
+ *  Insert Statements
+ *
+ **********************************************************************************/
+InsertIntoStmt:
+	"INSERT" TableOptimizerHintsOpt PriorityOpt IgnoreOptional IntoOpt TableName PartitionNameListOpt InsertValues OnDuplicateKeyUpdate
+	{
+
+// C: 		x := $8.(*ast.InsertStmt)
+// C: 		x.Priority = $3.(mysql.PriorityEnum)
+// C: 		x.IgnoreErr = $4.(bool)
+// C: 		// Wraps many layers here so that it can be processed the same way as select statement.
+// C: 		ts := &ast.TableSource{Source: $6.(*ast.TableName)}
+// C: 		x.Table = &ast.TableRefsClause{TableRefs: &ast.Join{Left: ts}}
+// C: 		if $9 != nil {
+// C: 			x.OnDuplicate = $9.([]*ast.Assignment)
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			x.TableHints = $2.([]*ast.TableOptimizerHint)
+// C: 		}
+// C: 		x.PartitionNames = $7.([]model.CIStr)
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IntoOpt:
+	{}
+|	"INTO"
+
+InsertValues:
+	'(' ColumnNameListOpt ')' ValueSym ValuesList
+	{
+
+// C: 		$$ = &ast.InsertStmt{
+// C: 			Columns: $2.([]*ast.ColumnName),
+// C: 			Lists:   $5.([][]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' ColumnNameListOpt ')' SetOprStmt
+	{
+
+// C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' ColumnNameListOpt ')' SelectStmt
+	{
+
+// C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' ColumnNameListOpt ')' SelectStmtWithClause
+	{
+
+// C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' ColumnNameListOpt ')' SubSelect
+	{
+
+// C: 		var sel ast.ResultSetNode
+// C: 		switch x := $4.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: sel}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ValueSym ValuesList %prec insertValues
+	{
+
+// C: 		$$ = &ast.InsertStmt{Lists: $2.([][]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetOprStmt
+	{
+
+// C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmt
+	{
+
+// C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtWithClause
+	{
+
+// C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect
+	{
+
+// C: 		var sel ast.ResultSetNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = &ast.InsertStmt{Select: sel}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" ColumnSetValueList
+	{
+
+// C: 		$$ = $2.(*ast.InsertStmt)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ValueSym:
+	"VALUE"
+|	"VALUES"
+
+ValuesList:
+	RowValue
+	{
+
+// C: 		$$ = [][]ast.ExprNode{$1.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ValuesList ',' RowValue
+	{
+
+// C: 		$$ = append($1.([][]ast.ExprNode), $3.([]ast.ExprNode))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RowValue:
+	'(' ValuesOpt ')'
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ValuesOpt:
+	{
+
+// C: 		$$ = []ast.ExprNode{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Values
+
+Values:
+	Values ',' ExprOrDefault
+	{
+
+// C: 		$$ = append($1.([]ast.ExprNode), $3)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExprOrDefault
+	{
+
+// C: 		$$ = []ast.ExprNode{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ExprOrDefault:
+	Expression
+|	"DEFAULT"
+	{
+
+// C: 		$$ = &ast.DefaultExpr{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ColumnSetValueList:
+	ColumnName EqOrAssignmentEq ExprOrDefault
+	{
+
+// C: 		$$ = &ast.InsertStmt{
+// C: 			Columns: []*ast.ColumnName{$1.(*ast.ColumnName)},
+// C: 			Lists:   [][]ast.ExprNode{{$3.(ast.ExprNode)}},
+// C: 			Setlist: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ColumnSetValueList ',' ColumnName EqOrAssignmentEq ExprOrDefault
+	{
+
+// C: 		ins := $1.(*ast.InsertStmt)
+// C: 		ins.Columns = append(ins.Columns, $3.(*ast.ColumnName))
+// C: 		ins.Lists[0] = append(ins.Lists[0], $5.(ast.ExprNode))
+// C: 		$$ = ins
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*
+ * ON DUPLICATE KEY UPDATE col_name=expr [, col_name=expr] ...
+ * See https://dev.mysql.com/doc/refman/5.7/en/insert-on-duplicate.html
+ */
+OnDuplicateKeyUpdate:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ON" "DUPLICATE" "KEY" "UPDATE" AssignmentList
+	{
+
+// C: 		$$ = $5
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/************************************************************************************
+ *  Replace Statements
+ *  See https://dev.mysql.com/doc/refman/5.7/en/replace.html
+ *
+ **********************************************************************************/
+ReplaceIntoStmt:
+	"REPLACE" TableOptimizerHintsOpt PriorityOpt IntoOpt TableName PartitionNameListOpt InsertValues
+	{
+
+// C: 		x := $7.(*ast.InsertStmt)
+// C: 		if $2 != nil {
+// C: 			x.TableHints = $2.([]*ast.TableOptimizerHint)
+// C: 		}
+// C: 		x.IsReplace = true
+// C: 		x.Priority = $3.(mysql.PriorityEnum)
+// C: 		ts := &ast.TableSource{Source: $5.(*ast.TableName)}
+// C: 		x.Table = &ast.TableRefsClause{TableRefs: &ast.Join{Left: ts}}
+// C: 		x.PartitionNames = $6.([]model.CIStr)
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Literal:
+	"FALSE"
+	{
+
+// C: 		$$ = ast.NewValueExpr(false, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NULL"
+	{
+
+// C: 		$$ = ast.NewValueExpr(nil, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRUE"
+	{
+
+// C: 		$$ = ast.NewValueExpr(true, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	floatLit
+	{
+
+// C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	decLit
+	{
+
+// C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	intLit
+	{
+
+// C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StringLiteral %prec lowerThanStringLitToken
+|	"UNDERSCORE_CHARSET" stringLit
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/5.7/en/charset-literal.html
+// C: 		co, err := charset.GetDefaultCollationLegacy($1)
+// C: 		if err != nil {
+// C: 			yylex.AppendError(ast.ErrUnknownCharacterSet.GenWithStack("Unsupported character introducer: '%-.64s'", $1))
+// C: 			return 1
+// C: 		}
+// C: 		expr := ast.NewValueExpr($2, $1, co)
+// C: 		tp := expr.GetType()
+// C: 		tp.SetCharset($1)
+// C: 		tp.SetCollate(co)
+// C: 		tp.AddFlag(mysql.UnderScoreCharsetFlag)
+// C: 		if tp.GetCollate() == charset.CollationBin {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = expr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	hexLit
+	{
+
+// C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	bitLit
+	{
+
+// C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNDERSCORE_CHARSET" hexLit
+	{
+
+// C: 		co, err := charset.GetDefaultCollationLegacy($1)
+// C: 		if err != nil {
+// C: 			yylex.AppendError(ast.ErrUnknownCharacterSet.GenWithStack("Unsupported character introducer: '%-.64s'", $1))
+// C: 			return 1
+// C: 		}
+// C: 		expr := ast.NewValueExpr($2, $1, co)
+// C: 		tp := expr.GetType()
+// C: 		tp.SetCharset($1)
+// C: 		tp.SetCollate(co)
+// C: 		tp.AddFlag(mysql.UnderScoreCharsetFlag)
+// C: 		if tp.GetCollate() == charset.CollationBin {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = expr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNDERSCORE_CHARSET" bitLit
+	{
+
+// C: 		co, err := charset.GetDefaultCollationLegacy($1)
+// C: 		if err != nil {
+// C: 			yylex.AppendError(ast.ErrUnknownCharacterSet.GenWithStack("Unsupported character introducer: '%-.64s'", $1))
+// C: 			return 1
+// C: 		}
+// C: 		expr := ast.NewValueExpr($2, $1, co)
+// C: 		tp := expr.GetType()
+// C: 		tp.SetCharset($1)
+// C: 		tp.SetCollate(co)
+// C: 		tp.AddFlag(mysql.UnderScoreCharsetFlag)
+// C: 		if tp.GetCollate() == charset.CollationBin {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = expr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StringLiteral:
+	stringLit
+	{
+
+// C: 		expr := ast.NewValueExpr($1, parser.charset, parser.collation)
+// C: 		$$ = expr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StringLiteral stringLit
+	{
+
+// C: 		valExpr := $1.(ast.ValueExpr)
+// C: 		strLit := valExpr.GetString()
+// C: 		expr := ast.NewValueExpr(strLit+$2, parser.charset, parser.collation)
+// C: 		// Fix #4239, use first string literal as projection name.
+// C: 		if valExpr.GetProjectionOffset() >= 0 {
+// C: 			expr.SetProjectionOffset(valExpr.GetProjectionOffset())
+// C: 		} else {
+// C: 			expr.SetProjectionOffset(len(strLit))
+// C: 		}
+// C: 		$$ = expr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterOrderList:
+	AlterOrderItem
+	{
+
+// C: 		$$ = []*ast.AlterOrderItem{$1.(*ast.AlterOrderItem)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlterOrderList ',' AlterOrderItem
+	{
+
+// C: 		$$ = append($1.([]*ast.AlterOrderItem), $3.(*ast.AlterOrderItem))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterOrderItem:
+	ColumnName OptOrder
+	{
+
+// C: 		$$ = &ast.AlterOrderItem{Column: $1.(*ast.ColumnName), Desc: $2.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OrderBy:
+	"ORDER" "BY" ByList
+	{
+
+// C: 		$$ = &ast.OrderByClause{Items: $3.([]*ast.ByItem)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ByList:
+	ByItem
+	{
+
+// C: 		$$ = []*ast.ByItem{$1.(*ast.ByItem)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ByList ',' ByItem
+	{
+
+// C: 		$$ = append($1.([]*ast.ByItem), $3.(*ast.ByItem))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ByItem:
+	Expression
+	{
+
+// C: 		expr := $1
+// C: 		valueExpr, ok := expr.(ast.ValueExpr)
+// C: 		if ok {
+// C: 			position, isPosition := valueExpr.GetValue().(int64)
+// C: 			if isPosition {
+// C: 				expr = &ast.PositionExpr{N: int(position)}
+// C: 			}
+// C: 		}
+// C: 		$$ = &ast.ByItem{Expr: expr, NullOrder: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Expression Order
+	{
+
+// C: 		expr := $1
+// C: 		valueExpr, ok := expr.(ast.ValueExpr)
+// C: 		if ok {
+// C: 			position, isPosition := valueExpr.GetValue().(int64)
+// C: 			if isPosition {
+// C: 				expr = &ast.PositionExpr{N: int(position)}
+// C: 			}
+// C: 		}
+// C: 		$$ = &ast.ByItem{Expr: expr, Desc: $2.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Order:
+	"ASC"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DESC"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptOrder:
+	/* EMPTY */
+	{
+
+// C: 		$$ = false // ASC by default
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ASC"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DESC"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OrderByOptional:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	OrderBy
+
+BitExpr:
+	BitExpr '|' BitExpr %prec '|'
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Or, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '&' BitExpr %prec '&'
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.And, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr "<<" BitExpr %prec lsh
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LeftShift, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr ">>" BitExpr %prec rsh
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.RightShift, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '+' BitExpr %prec '+'
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Plus, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '-' BitExpr %prec '-'
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Minus, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '+' "INTERVAL" Expression TimeUnit %prec '+'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr("DATE_ADD"),
+// C: 			Args: []ast.ExprNode{
+// C: 				$1,
+// C: 				$4,
+// C: 				&ast.TimeUnitExpr{Unit: $5.(ast.TimeUnitType)},
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '-' "INTERVAL" Expression TimeUnit %prec '+'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr("DATE_SUB"),
+// C: 			Args: []ast.ExprNode{
+// C: 				$1,
+// C: 				$4,
+// C: 				&ast.TimeUnitExpr{Unit: $5.(ast.TimeUnitType)},
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INTERVAL" Expression TimeUnit '+' BitExpr %prec '+'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr("DATE_ADD"),
+// C: 			Args: []ast.ExprNode{
+// C: 				$5,
+// C: 				$2,
+// C: 				&ast.TimeUnitExpr{Unit: $3.(ast.TimeUnitType)},
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '*' BitExpr %prec '*'
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mul, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '/' BitExpr %prec '/'
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Div, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '%' BitExpr %prec '%'
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr "DIV" BitExpr %prec div
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.IntDiv, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr "MOD" BitExpr %prec mod
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitExpr '^' BitExpr
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Xor, L: $1, R: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SimpleExpr
+
+SimpleIdent:
+	Identifier
+	{
+
+// C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
+// C: 			Name: model.NewCIStr($1),
+// C: 		}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier
+	{
+
+// C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
+// C: 			Table: model.NewCIStr($1),
+// C: 			Name:  model.NewCIStr($3),
+// C: 		}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier '.' Identifier
+	{
+
+// C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
+// C: 			Schema: model.NewCIStr($1),
+// C: 			Table:  model.NewCIStr($3),
+// C: 			Name:   model.NewCIStr($5),
+// C: 		}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SimpleExpr:
+	SimpleIdent
+|	FunctionCallKeyword
+|	FunctionCallNonKeyword
+|	FunctionCallGeneric
+|	SimpleExpr "COLLATE" CollationName
+	{
+
+// C: 		$$ = &ast.SetCollationExpr{Expr: $1, Collate: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WindowFuncCall
+|	Literal
+|	paramMarker
+	{
+
+// C: 		$$ = ast.NewParamMarkerExpr(yyS[yypt].offset)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Variable
+|	SumExpr
+|	'!' SimpleExpr %prec neg
+	{
+
+// C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Not2, V: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'~' SimpleExpr %prec neg
+	{
+
+// C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.BitNeg, V: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'-' SimpleExpr %prec neg
+	{
+
+// C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Minus, V: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'+' SimpleExpr %prec neg
+	{
+
+// C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Plus, V: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SimpleExpr pipes SimpleExpr
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.Concat), Args: []ast.ExprNode{$1, $3}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	not2 SimpleExpr %prec neg
+	{
+
+// C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Not2, V: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect %prec neg
+|	'(' Expression ')'
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt-1])
+// C: 		endOffset := parser.endOffset(&yyS[yypt])
+// C: 		expr := $2
+// C: 		expr.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
+// C: 		$$ = &ast.ParenthesesExpr{Expr: expr}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' ExpressionList ',' Expression ')'
+	{
+
+// C: 		values := append($2.([]ast.ExprNode), $4)
+// C: 		$$ = &ast.RowExpr{Values: values}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW" '(' ExpressionList ',' Expression ')'
+	{
+
+// C: 		values := append($3.([]ast.ExprNode), $5)
+// C: 		$$ = &ast.RowExpr{Values: values}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EXISTS" SubSelect
+	{
+
+// C: 		sq := $2.(*ast.SubqueryExpr)
+// C: 		sq.Exists = true
+// C: 		$$ = &ast.ExistsSubqueryExpr{Sel: sq}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'{' Identifier Expression '}'
+	{
+
+// C: 		/*
+// C: 		 * ODBC escape syntax.
+// C: 		 * See https://dev.mysql.com/doc/refman/5.7/en/expressions.html
+// C: 		 */
+// C: 		tp := $3.GetType()
+// C: 		switch $2 {
+// C: 		case "d":
+// C: 			tp.SetCharset("")
+// C: 			tp.SetCollate("")
+// C: 			$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.DateLiteral), Args: []ast.ExprNode{$3}}
+// C: 		case "t":
+// C: 			tp.SetCharset("")
+// C: 			tp.SetCollate("")
+// C: 			$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.TimeLiteral), Args: []ast.ExprNode{$3}}
+// C: 		case "ts":
+// C: 			tp.SetCharset("")
+// C: 			tp.SetCollate("")
+// C: 			$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.TimestampLiteral), Args: []ast.ExprNode{$3}}
+// C: 		default:
+// C: 			$$ = $3
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BINARY" SimpleExpr %prec neg
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#operator_binary
+// C: 		tp := types.NewFieldType(mysql.TypeString)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CharsetBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = &ast.FuncCastExpr{
+// C: 			Expr:         $2,
+// C: 			Tp:           tp,
+// C: 			FunctionType: ast.CastBinaryOperator,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinCast '(' Expression "AS" CastType ArrayKwdOpt ')'
+	{
+
+// C: 		/* See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_cast */
+// C: 		tp := $5.(*types.FieldType)
+// C: 		defaultFlen, defaultDecimal := mysql.GetDefaultFieldLengthAndDecimalForCast(tp.GetType())
+// C: 		if tp.GetFlen() == types.UnspecifiedLength {
+// C: 			tp.SetFlen(defaultFlen)
+// C: 		}
+// C: 		if tp.GetDecimal() == types.UnspecifiedLength {
+// C: 			tp.SetDecimal(defaultDecimal)
+// C: 		}
+// C: 		isArray := $6.(bool)
+// C: 		tp.SetArray(isArray)
+// C: 		explicitCharset := parser.explicitCharset
+// C: 		if isArray && !explicitCharset && tp.GetCharset() != charset.CharsetBin {
+// C: 			tp.SetCharset(charset.CharsetUTF8MB4)
+// C: 			tp.SetCollate(charset.CollationUTF8MB4)
+// C: 		}
+// C: 		parser.explicitCharset = false
+// C: 		$$ = &ast.FuncCastExpr{
+// C: 			Expr:            $3,
+// C: 			Tp:              tp,
+// C: 			FunctionType:    ast.CastFunction,
+// C: 			ExplicitCharSet: explicitCharset,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CASE" ExpressionOpt WhenClauseList ElseOpt "END"
+	{
+
+// C: 		x := &ast.CaseExpr{WhenClauses: $3.([]*ast.WhenClause)}
+// C: 		if $2 != nil {
+// C: 			x.Value = $2
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.ElseClause = $4.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONVERT" '(' Expression ',' CastType ')'
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
+// C: 		tp := $5.(*types.FieldType)
+// C: 		defaultFlen, defaultDecimal := mysql.GetDefaultFieldLengthAndDecimalForCast(tp.GetType())
+// C: 		if tp.GetFlen() == types.UnspecifiedLength {
+// C: 			tp.SetFlen(defaultFlen)
+// C: 		}
+// C: 		if tp.GetDecimal() == types.UnspecifiedLength {
+// C: 			tp.SetDecimal(defaultDecimal)
+// C: 		}
+// C: 		explicitCharset := parser.explicitCharset
+// C: 		parser.explicitCharset = false
+// C: 		$$ = &ast.FuncCastExpr{
+// C: 			Expr:            $3,
+// C: 			Tp:              tp,
+// C: 			FunctionType:    ast.CastConvertFunction,
+// C: 			ExplicitCharSet: explicitCharset,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONVERT" '(' Expression "USING" CharsetName ')'
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
+// C: 		charset1 := ast.NewValueExpr($5, "", "")
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3, charset1},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEFAULT" '(' SimpleIdent ')'
+	{
+
+// C: 		$$ = &ast.DefaultExpr{Name: $3.(*ast.ColumnNameExpr).Name}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VALUES" '(' SimpleIdent ')' %prec lowerThanInsertValues
+	{
+
+// C: 		$$ = &ast.ValuesExpr{Column: $3.(*ast.ColumnNameExpr)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SimpleIdent jss stringLit
+	{
+
+// C: 		expr := ast.NewValueExpr($3, parser.charset, parser.collation)
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONExtract), Args: []ast.ExprNode{$1, expr}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SimpleIdent juss stringLit
+	{
+
+// C: 		expr := ast.NewValueExpr($3, parser.charset, parser.collation)
+// C: 		extract := &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONExtract), Args: []ast.ExprNode{$1, expr}}
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONUnquote), Args: []ast.ExprNode{extract}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ArrayKwdOpt:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ARRAY"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DistinctKwd:
+	"DISTINCT"
+|	"DISTINCTROW"
+
+DistinctOpt:
+	"ALL"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DistinctKwd
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DefaultFalseDistinctOpt:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DistinctOpt
+
+DefaultTrueDistinctOpt:
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DistinctOpt
+
+BuggyDefaultFalseDistinctOpt:
+	DefaultFalseDistinctOpt
+|	DistinctKwd "ALL"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FunctionNameConflict:
+	"ASCII"
+|	"CHARSET"
+|	"COALESCE"
+|	"COLLATION"
+|	"DATE"
+|	"DATABASE"
+|	"DAY"
+|	"HOUR"
+|	"IF"
+|	"INTERVAL"
+|	"LOG"
+|	"FORMAT"
+|	"LEFT"
+|	"MICROSECOND"
+|	"MINUTE"
+|	"MONTH"
+|	builtinNow
+|	"POINT"
+|	"QUARTER"
+|	"REPEAT"
+|	"REPLACE"
+|	"REVERSE"
+|	"RIGHT"
+|	"ROW_COUNT"
+|	"SECOND"
+|	"TIME"
+|	"TIMESTAMP"
+|	"TRUNCATE"
+|	"USER"
+|	"WEEK"
+|	"YEAR"
+
+OptionalBraces:
+	{}
+|	'(' ')'
+	{}
+
+FunctionNameOptionalBraces:
+	"CURRENT_USER"
+|	"CURRENT_DATE"
+|	"CURRENT_ROLE"
+|	"UTC_DATE"
+|	"TIDB_CURRENT_TSO"
+
+FunctionNameDatetimePrecision:
+	"CURRENT_TIME"
+|	"CURRENT_TIMESTAMP"
+|	"LOCALTIME"
+|	"LOCALTIMESTAMP"
+|	"UTC_TIME"
+|	"UTC_TIMESTAMP"
+
+FunctionCallKeyword:
+	FunctionNameConflict '(' ExpressionListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinUser '(' ExpressionListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FunctionNameOptionalBraces OptionalBraces
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinCurDate '(' ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FunctionNameDatetimePrecision FuncDatetimePrec
+	{
+
+// C: 		args := []ast.ExprNode{}
+// C: 		if $2 != nil {
+// C: 			args = append(args, $2.(ast.ExprNode))
+// C: 		}
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: args}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHAR" '(' ExpressionList ')'
+	{
+
+// C: 		nilVal := ast.NewValueExpr(nil, parser.charset, parser.collation)
+// C: 		args := $3.([]ast.ExprNode)
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr(ast.CharFunc),
+// C: 			Args:   append(args, nilVal),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHAR" '(' ExpressionList "USING" CharsetName ')'
+	{
+
+// C: 		charset1 := ast.NewValueExpr($5, "", "")
+// C: 		args := $3.([]ast.ExprNode)
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr(ast.CharFunc),
+// C: 			Args:   append(args, charset1),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DATE" stringLit
+	{
+
+// C: 		expr := ast.NewValueExpr($2, "", "")
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.DateLiteral), Args: []ast.ExprNode{expr}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIME" stringLit
+	{
+
+// C: 		expr := ast.NewValueExpr($2, "", "")
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.TimeLiteral), Args: []ast.ExprNode{expr}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIMESTAMP" stringLit
+	{
+
+// C: 		expr := ast.NewValueExpr($2, "", "")
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.TimestampLiteral), Args: []ast.ExprNode{expr}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INSERT" '(' ExpressionListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.InsertFunc), Args: $3.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MOD" '(' BitExpr ',' BitExpr ')'
+	{
+
+// C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $3, R: $5}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" '(' ExpressionListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.PasswordFunc), Args: $3.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FunctionCallNonKeyword:
+	builtinCurTime '(' FuncDatetimePrecListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinSysDate '(' FuncDatetimePrecListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FunctionNameDateArithMultiForms '(' Expression ',' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args: []ast.ExprNode{
+// C: 				$3,
+// C: 				$5,
+// C: 				&ast.TimeUnitExpr{Unit: ast.TimeUnitDay},
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FunctionNameDateArithMultiForms '(' Expression ',' "INTERVAL" Expression TimeUnit ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args: []ast.ExprNode{
+// C: 				$3,
+// C: 				$6,
+// C: 				&ast.TimeUnitExpr{Unit: $7.(ast.TimeUnitType)},
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FunctionNameDateArith '(' Expression ',' "INTERVAL" Expression TimeUnit ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args: []ast.ExprNode{
+// C: 				$3,
+// C: 				$6,
+// C: 				&ast.TimeUnitExpr{Unit: $7.(ast.TimeUnitType)},
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinExtract '(' TimeUnit "FROM" Expression ')'
+	{
+
+// C: 		timeUnit := &ast.TimeUnitExpr{Unit: $3.(ast.TimeUnitType)}
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{timeUnit, $5},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GET_FORMAT" '(' GetFormatSelector ',' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args: []ast.ExprNode{
+// C: 				&ast.GetFormatSelectorExpr{Selector: $3.(ast.GetFormatSelectorType)},
+// C: 				$5,
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinPosition '(' BitExpr "IN" Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: []ast.ExprNode{$3, $5}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinSubstring '(' Expression ',' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3, $5},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinSubstring '(' Expression "FROM" Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3, $5},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinSubstring '(' Expression ',' Expression ',' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3, $5, $7},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinSubstring '(' Expression "FROM" Expression "FOR" Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3, $5, $7},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIMESTAMPADD" '(' TimestampUnit ',' Expression ',' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{&ast.TimeUnitExpr{Unit: $3.(ast.TimeUnitType)}, $5, $7},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIMESTAMPDIFF" '(' TimestampUnit ',' Expression ',' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{&ast.TimeUnitExpr{Unit: $3.(ast.TimeUnitType)}, $5, $7},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinTrim '(' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinTrim '(' Expression "FROM" Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$5, $3},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinTrim '(' TrimDirection "FROM" Expression ')'
+	{
+
+// C: 		spaceVal := ast.NewValueExpr(" ", parser.charset, parser.collation)
+// C: 		direction := &ast.TrimDirectionExpr{Direction: $3.(ast.TrimDirectionType)}
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$5, spaceVal, direction},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinTrim '(' TrimDirection Expression "FROM" Expression ')'
+	{
+
+// C: 		direction := &ast.TrimDirectionExpr{Direction: $3.(ast.TrimDirectionType)}
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$6, $4, direction},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	weightString '(' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	weightString '(' Expression "AS" Char FieldLen ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3, ast.NewValueExpr("CHAR", parser.charset, parser.collation), ast.NewValueExpr($6, parser.charset, parser.collation)},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	weightString '(' Expression "AS" "BINARY" FieldLen ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3, ast.NewValueExpr("BINARY", parser.charset, parser.collation), ast.NewValueExpr($6, parser.charset, parser.collation)},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FunctionNameSequence
+|	builtinTranslate '(' Expression ',' Expression ',' Expression ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   []ast.ExprNode{$3, $5, $7},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+GetFormatSelector:
+	"DATE"
+	{
+
+// C: 		$$ = ast.GetFormatSelectorDate
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DATETIME"
+	{
+
+// C: 		$$ = ast.GetFormatSelectorDatetime
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIME"
+	{
+
+// C: 		$$ = ast.GetFormatSelectorTime
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIMESTAMP"
+	{
+
+// C: 		$$ = ast.GetFormatSelectorDatetime
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FunctionNameDateArith:
+	builtinDateAdd
+|	builtinDateSub
+
+FunctionNameDateArithMultiForms:
+	addDate
+|	subDate
+
+TrimDirection:
+	"BOTH"
+	{
+
+// C: 		$$ = ast.TrimBoth
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LEADING"
+	{
+
+// C: 		$$ = ast.TrimLeading
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRAILING"
+	{
+
+// C: 		$$ = ast.TrimTrailing
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FunctionNameSequence:
+	"LASTVAL" '(' TableName ')'
+	{
+
+// C: 		objNameExpr := &ast.TableNameExpr{
+// C: 			Name: $3.(*ast.TableName),
+// C: 		}
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr(ast.LastVal),
+// C: 			Args:   []ast.ExprNode{objNameExpr},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SETVAL" '(' TableName ',' SignedNum ')'
+	{
+
+// C: 		objNameExpr := &ast.TableNameExpr{
+// C: 			Name: $3.(*ast.TableName),
+// C: 		}
+// C: 		valueExpr := ast.NewValueExpr($5, parser.charset, parser.collation)
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr(ast.SetVal),
+// C: 			Args:   []ast.ExprNode{objNameExpr, valueExpr},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NextValueForSequence
+
+SumExpr:
+	"AVG" '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool), Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinApproxCountDistinct '(' ExpressionList ')'
+	{
+
+// C: 		$$ = &ast.AggregateFuncExpr{F: $1, Args: $3.([]ast.ExprNode), Distinct: false}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinApproxPercentile '(' ExpressionList ')'
+	{
+
+// C: 		$$ = &ast.AggregateFuncExpr{F: $1, Args: $3.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinBitAnd '(' Expression ')' OptWindowingClause
+	{
+
+// C: 		if $5 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, Spec: *($5.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinBitAnd '(' "ALL" Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinBitOr '(' Expression ')' OptWindowingClause
+	{
+
+// C: 		if $5 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, Spec: *($5.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinBitOr '(' "ALL" Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinBitXor '(' Expression ')' OptWindowingClause
+	{
+
+// C: 		if $5 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, Spec: *($5.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinBitXor '(' "ALL" Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinCount '(' DistinctKwd ExpressionList ')'
+	{
+
+// C: 		$$ = &ast.AggregateFuncExpr{F: $1, Args: $4.([]ast.ExprNode), Distinct: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinCount '(' "ALL" Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinCount '(' Expression ')' OptWindowingClause
+	{
+
+// C: 		if $5 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, Spec: *($5.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinCount '(' '*' ')' OptWindowingClause
+	{
+
+// C: 		args := []ast.ExprNode{ast.NewValueExpr(1, parser.charset, parser.collation)}
+// C: 		if $5 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: args, Spec: *($5.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: args}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinGroupConcat '(' BuggyDefaultFalseDistinctOpt ExpressionList OrderByOptional OptGConcatSeparator ')' OptWindowingClause
+	{
+
+// C: 		args := $4.([]ast.ExprNode)
+// C: 		args = append(args, $6.(ast.ExprNode))
+// C: 		if $8 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: args, Distinct: $3.(bool), Spec: *($8.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			agg := &ast.AggregateFuncExpr{F: $1, Args: args, Distinct: $3.(bool)}
+// C: 			if $5 != nil {
+// C: 				agg.Order = $5.(*ast.OrderByClause)
+// C: 			}
+// C: 			$$ = agg
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinMax '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool), Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinMin '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool), Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinSum '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool), Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinStddevPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: ast.AggFuncStddevPop, Args: []ast.ExprNode{$4}, Distinct: $3.(bool), Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: ast.AggFuncStddevPop, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinStddevSamp '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool), Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinVarPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: ast.AggFuncVarPop, Args: []ast.ExprNode{$4}, Distinct: $3.(bool), Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: ast.AggFuncVarPop, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinVarSamp '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool), Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"JSON_ARRAYAGG" '(' Expression ')' OptWindowingClause
+	{
+
+// C: 		if $5 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, Spec: *($5.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"JSON_ARRAYAGG" '(' "ALL" Expression ')' OptWindowingClause
+	{
+
+// C: 		if $6 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4}, Spec: *($6.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"JSON_OBJECTAGG" '(' Expression ',' Expression ')' OptWindowingClause
+	{
+
+// C: 		if $7 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3, $5}, Spec: *($7.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3, $5}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"JSON_OBJECTAGG" '(' "ALL" Expression ',' Expression ')' OptWindowingClause
+	{
+
+// C: 		if $8 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4, $6}, Spec: *($8.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4, $6}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"JSON_OBJECTAGG" '(' Expression ',' "ALL" Expression ')' OptWindowingClause
+	{
+
+// C: 		if $8 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3, $6}, Spec: *($8.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3, $6}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"JSON_OBJECTAGG" '(' "ALL" Expression ',' "ALL" Expression ')' OptWindowingClause
+	{
+
+// C: 		if $9 != nil {
+// C: 			$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$4, $7}, Spec: *($9.(*ast.WindowSpec))}
+// C: 		} else {
+// C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4, $7}}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptGConcatSeparator:
+	{
+
+// C: 		$$ = ast.NewValueExpr(",", "", "")
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SEPARATOR" stringLit
+	{
+
+// C: 		$$ = ast.NewValueExpr($2, "", "")
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FunctionCallGeneric:
+	identifier '(' ExpressionListOpt ')'
+	{
+
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			FnName: model.NewCIStr($1),
+// C: 			Args:   $3.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier '(' ExpressionListOpt ')'
+	{
+
+// C: 		var tp ast.FuncCallExprType
+// C: 		if isInTokenMap($3) {
+// C: 			tp = ast.FuncCallExprTypeKeyword
+// C: 		} else {
+// C: 			tp = ast.FuncCallExprTypeGeneric
+// C: 		}
+// C: 		$$ = &ast.FuncCallExpr{
+// C: 			Tp:     tp,
+// C: 			Schema: model.NewCIStr($1),
+// C: 			FnName: model.NewCIStr($3),
+// C: 			Args:   $5.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FuncDatetimePrec:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' ')'
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' intLit ')'
+	{
+
+// C: 		expr := ast.NewValueExpr($2, parser.charset, parser.collation)
+// C: 		$$ = expr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TimeUnit:
+	TimestampUnit
+|	"SECOND_MICROSECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitSecondMicrosecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MINUTE_MICROSECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitMinuteMicrosecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MINUTE_SECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitMinuteSecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HOUR_MICROSECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitHourMicrosecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HOUR_SECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitHourSecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HOUR_MINUTE"
+	{
+
+// C: 		$$ = ast.TimeUnitHourMinute
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DAY_MICROSECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitDayMicrosecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DAY_SECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitDaySecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DAY_MINUTE"
+	{
+
+// C: 		$$ = ast.TimeUnitDayMinute
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DAY_HOUR"
+	{
+
+// C: 		$$ = ast.TimeUnitDayHour
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"YEAR_MONTH"
+	{
+
+// C: 		$$ = ast.TimeUnitYearMonth
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TimestampUnit:
+	"MICROSECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitMicrosecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitSecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MINUTE"
+	{
+
+// C: 		$$ = ast.TimeUnitMinute
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HOUR"
+	{
+
+// C: 		$$ = ast.TimeUnitHour
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DAY"
+	{
+
+// C: 		$$ = ast.TimeUnitDay
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WEEK"
+	{
+
+// C: 		$$ = ast.TimeUnitWeek
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MONTH"
+	{
+
+// C: 		$$ = ast.TimeUnitMonth
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"QUARTER"
+	{
+
+// C: 		$$ = ast.TimeUnitQuarter
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"YEAR"
+	{
+
+// C: 		$$ = ast.TimeUnitYear
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_TSI_SECOND"
+	{
+
+// C: 		$$ = ast.TimeUnitSecond
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_TSI_MINUTE"
+	{
+
+// C: 		$$ = ast.TimeUnitMinute
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_TSI_HOUR"
+	{
+
+// C: 		$$ = ast.TimeUnitHour
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_TSI_DAY"
+	{
+
+// C: 		$$ = ast.TimeUnitDay
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_TSI_WEEK"
+	{
+
+// C: 		$$ = ast.TimeUnitWeek
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_TSI_MONTH"
+	{
+
+// C: 		$$ = ast.TimeUnitMonth
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_TSI_QUARTER"
+	{
+
+// C: 		$$ = ast.TimeUnitQuarter
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_TSI_YEAR"
+	{
+
+// C: 		$$ = ast.TimeUnitYear
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ExpressionOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Expression
+
+WhenClauseList:
+	WhenClause
+	{
+
+// C: 		$$ = []*ast.WhenClause{$1.(*ast.WhenClause)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WhenClauseList WhenClause
+	{
+
+// C: 		$$ = append($1.([]*ast.WhenClause), $2.(*ast.WhenClause))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WhenClause:
+	"WHEN" Expression "THEN" Expression
+	{
+
+// C: 		$$ = &ast.WhenClause{
+// C: 			Expr:   $2,
+// C: 			Result: $4,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ElseOpt:
+	/* empty */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ELSE" Expression
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CastType:
+	"BINARY" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeVarString)
+// C: 		tp.SetFlen($2.(int)) // TODO: Flen should be the flen of expression
+// C: 		if tp.GetFlen() != types.UnspecifiedLength {
+// C: 			tp.SetType(mysql.TypeString)
+// C: 		}
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Char OptFieldLen OptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeVarString)
+// C: 		tp.SetFlen($2.(int)) // TODO: Flen should be the flen of expression
+// C: 		tp.SetCharset($3.(*ast.OptBinary).Charset)
+// C: 		if $3.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 			tp.SetCharset(charset.CharsetBin)
+// C: 			tp.SetCollate(charset.CollationBin)
+// C: 		} else if tp.GetCharset() != "" {
+// C: 			co, err := charset.GetDefaultCollation(tp.GetCharset())
+// C: 			if err != nil {
+// C: 				yylex.AppendError(yylex.Errorf("Get collation error for charset: %s", tp.GetCharset()))
+// C: 				return 1
+// C: 			}
+// C: 			tp.SetCollate(co)
+// C: 			parser.explicitCharset = true
+// C: 		} else {
+// C: 			tp.SetCharset(parser.charset)
+// C: 			tp.SetCollate(parser.collation)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DATE"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeDate)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"YEAR"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeYear)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DATETIME" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeDatetime)
+// C: 		flen, _ := mysql.GetDefaultFieldLengthAndDecimalForCast(mysql.TypeDatetime)
+// C: 		tp.SetFlen(flen)
+// C: 		tp.SetDecimal($2.(int))
+// C: 		if tp.GetDecimal() > 0 {
+// C: 			tp.SetFlen(tp.GetFlen() + 1 + tp.GetDecimal())
+// C: 		}
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DECIMAL" FloatOpt
+	{
+
+// C: 		fopt := $2.(*ast.FloatOpt)
+// C: 		tp := types.NewFieldType(mysql.TypeNewDecimal)
+// C: 		tp.SetFlen(fopt.Flen)
+// C: 		tp.SetDecimal(fopt.Decimal)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIME" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeDuration)
+// C: 		flen, _ := mysql.GetDefaultFieldLengthAndDecimalForCast(mysql.TypeDuration)
+// C: 		tp.SetFlen(flen)
+// C: 		tp.SetDecimal($2.(int))
+// C: 		if tp.GetDecimal() > 0 {
+// C: 			tp.SetFlen(tp.GetFlen() + 1 + tp.GetDecimal())
+// C: 		}
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SIGNED" OptInteger
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeLonglong)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNSIGNED" OptInteger
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeLonglong)
+// C: 		tp.AddFlag(mysql.UnsignedFlag | mysql.BinaryFlag)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"JSON"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeJSON)
+// C: 		tp.AddFlag(mysql.BinaryFlag | mysql.ParseToJSONFlag)
+// C: 		tp.SetCharset(mysql.DefaultCharset)
+// C: 		tp.SetCollate(mysql.DefaultCollationName)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DOUBLE"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeDouble)
+// C: 		flen, decimal := mysql.GetDefaultFieldLengthAndDecimalForCast(mysql.TypeDouble)
+// C: 		tp.SetFlen(flen)
+// C: 		tp.SetDecimal(decimal)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FLOAT" FloatOpt
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeFloat)
+// C: 		fopt := $2.(*ast.FloatOpt)
+// C: 		if fopt.Flen >= 54 {
+// C: 			yylex.AppendError(ErrTooBigPrecision.GenWithStackByArgs(fopt.Flen, "CAST", 53))
+// C: 		} else if fopt.Flen >= 25 {
+// C: 			tp = types.NewFieldType(mysql.TypeDouble)
+// C: 		}
+// C: 		flen, decimal := mysql.GetDefaultFieldLengthAndDecimalForCast(tp.GetType())
+// C: 		tp.SetFlen(flen)
+// C: 		tp.SetDecimal(decimal)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REAL"
+	{
+
+// C: 		var tp *types.FieldType
+// C: 		if parser.lexer.GetSQLMode().HasRealAsFloatMode() {
+// C: 			tp = types.NewFieldType(mysql.TypeFloat)
+// C: 		} else {
+// C: 			tp = types.NewFieldType(mysql.TypeDouble)
+// C: 		}
+// C: 		flen, decimal := mysql.GetDefaultFieldLengthAndDecimalForCast(tp.GetType())
+// C: 		tp.SetFlen(flen)
+// C: 		tp.SetDecimal(decimal)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VECTOR" OptVectorElementType OptFieldLen
+	{
+
+// C: 		elementType := $2.(*ast.VectorElementType)
+// C: 		if elementType.Tp != mysql.TypeFloat {
+// C: 			yylex.AppendError(yylex.Errorf("Only VECTOR is supported for now"))
+// C: 		}
+// C: 		tp := types.NewFieldType(mysql.TypeTiDBVectorFloat32)
+// C: 		tp.SetFlen($3.(int))
+// C: 		tp.SetDecimal(0)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Priority:
+	"LOW_PRIORITY"
+	{
+
+// C: 		$$ = mysql.LowPriority
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HIGH_PRIORITY"
+	{
+
+// C: 		$$ = mysql.HighPriority
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DELAYED"
+	{
+
+// C: 		$$ = mysql.DelayedPriority
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PriorityOpt:
+	{
+
+// C: 		$$ = mysql.NoPriority
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Priority
+
+TableName:
+	Identifier
+	{
+
+// C: 		$$ = &ast.TableName{Name: model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier
+	{
+
+// C: 		schema := $1
+// C: 		if isInCorrectIdentifierName(schema) {
+// C: 			yylex.AppendError(ErrWrongDBName.GenWithStackByArgs(schema))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.TableName{Schema: model.NewCIStr(schema), Name: model.NewCIStr($3)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'*' '.' Identifier
+	{
+
+// C: 		$$ = &ast.TableName{Schema: model.NewCIStr("*"), Name: model.NewCIStr($3)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableNameList:
+	TableName
+	{
+
+// C: 		tbl := []*ast.TableName{$1.(*ast.TableName)}
+// C: 		$$ = tbl
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableNameList ',' TableName
+	{
+
+// C: 		$$ = append($1.([]*ast.TableName), $3.(*ast.TableName))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableNameOptWild:
+	Identifier OptWild
+	{
+
+// C: 		$$ = &ast.TableName{Name: model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier OptWild
+	{
+
+// C: 		$$ = &ast.TableName{Schema: model.NewCIStr($1), Name: model.NewCIStr($3)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableAliasRefList:
+	TableNameOptWild
+	{
+
+// C: 		tbl := []*ast.TableName{$1.(*ast.TableName)}
+// C: 		$$ = tbl
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableAliasRefList ',' TableNameOptWild
+	{
+
+// C: 		$$ = append($1.([]*ast.TableName), $3.(*ast.TableName))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptWild:
+	%prec empty
+	{}
+|	'.' '*'
+	{}
+
+QuickOptional:
+	%prec empty
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"QUICK"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/***************************Prepared Statement Start******************************
+ * See https://dev.mysql.com/doc/refman/5.7/en/prepare.html
+ * Example:
+ * PREPARE stmt_name FROM 'SELECT SQRT(POW(?,2) + POW(?,2)) AS hypotenuse';
+ * OR
+ * SET @s = 'SELECT SQRT(POW(?,2) + POW(?,2)) AS hypotenuse';
+ * PREPARE stmt_name FROM @s;
+ */
+PreparedStmt:
+	"PREPARE" Identifier "FROM" PrepareSQL
+	{
+
+// C: 		var sqlText string
+// C: 		var sqlVar *ast.VariableExpr
+// C: 		switch x := $4.(type) {
+// C: 		case string:
+// C: 			sqlText = x
+// C: 		case *ast.VariableExpr:
+// C: 			sqlVar = x
+// C: 		}
+// C: 		$$ = &ast.PrepareStmt{
+// C: 			Name:    $2,
+// C: 			SQLText: sqlText,
+// C: 			SQLVar:  sqlVar,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PrepareSQL:
+	stringLit
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UserVariable
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*
+ * See https://dev.mysql.com/doc/refman/5.7/en/execute.html
+ * Example:
+ * EXECUTE stmt1 USING @a, @b;
+ * OR
+ * EXECUTE stmt1;
+ */
+ExecuteStmt:
+	"EXECUTE" Identifier
+	{
+
+// C: 		$$ = &ast.ExecuteStmt{Name: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EXECUTE" Identifier "USING" UserVariableList
+	{
+
+// C: 		$$ = &ast.ExecuteStmt{
+// C: 			Name:      $2,
+// C: 			UsingVars: $4.([]ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UserVariableList:
+	UserVariable
+	{
+
+// C: 		$$ = []ast.ExprNode{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UserVariableList ',' UserVariable
+	{
+
+// C: 		$$ = append($1.([]ast.ExprNode), $3)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DeallocateStmt:
+	DeallocateSym "PREPARE" Identifier
+	{
+
+// C: 		$$ = &ast.DeallocateStmt{Name: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DeallocateSym:
+	"DEALLOCATE"
+|	"DROP"
+
+RollbackStmt:
+	"ROLLBACK"
+	{
+
+// C: 		$$ = &ast.RollbackStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROLLBACK" CompletionTypeWithinTransaction
+	{
+
+// C: 		$$ = &ast.RollbackStmt{CompletionType: $2.(ast.CompletionType)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROLLBACK" "TO" Identifier
+	{
+
+// C: 		$$ = &ast.RollbackStmt{SavepointName: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROLLBACK" "TO" "SAVEPOINT" Identifier
+	{
+
+// C: 		$$ = &ast.RollbackStmt{SavepointName: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CompletionTypeWithinTransaction:
+	"AND" "CHAIN" "NO" "RELEASE"
+	{
+
+// C: 		$$ = ast.CompletionTypeChain
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AND" "NO" "CHAIN" "RELEASE"
+	{
+
+// C: 		$$ = ast.CompletionTypeRelease
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AND" "NO" "CHAIN" "NO" "RELEASE"
+	{
+
+// C: 		$$ = ast.CompletionTypeDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AND" "CHAIN"
+	{
+
+// C: 		$$ = ast.CompletionTypeChain
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AND" "NO" "CHAIN"
+	{
+
+// C: 		$$ = ast.CompletionTypeDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RELEASE"
+	{
+
+// C: 		$$ = ast.CompletionTypeRelease
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NO" "RELEASE"
+	{
+
+// C: 		$$ = ast.CompletionTypeDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShutdownStmt:
+	"SHUTDOWN"
+	{
+
+// C: 		$$ = &ast.ShutdownStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RestartStmt:
+	"RESTART"
+	{
+
+// C: 		$$ = &ast.RestartStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+HelpStmt:
+	"HELP" stringLit
+	{
+
+// C: 		$$ = &ast.HelpStmt{Topic: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmtBasic:
+	"SELECT" SelectStmtOpts SelectStmtFieldList HavingClause
+	{
+
+// C: 		st := &ast.SelectStmt{
+// C: 			SelectStmtOpts: $2.(*ast.SelectStmtOpts),
+// C: 			Distinct:       $2.(*ast.SelectStmtOpts).Distinct,
+// C: 			Fields:         $3.(*ast.FieldList),
+// C: 			Kind:           ast.SelectStmtKindSelect,
+// C: 		}
+// C: 		if st.SelectStmtOpts.TableHints != nil {
+// C: 			st.TableHints = st.SelectStmtOpts.TableHints
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			st.Having = $4.(*ast.HavingClause)
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmtFromDualTable:
+	SelectStmtBasic FromDual WhereClauseOptional
+	{
+
+// C: 		st := $1.(*ast.SelectStmt)
+// C: 		lastField := st.Fields.Fields[len(st.Fields.Fields)-1]
+// C: 		if lastField.Expr != nil && lastField.AsName.O == "" {
+// C: 			lastEnd := yyS[yypt-1].offset - 1
+// C: 			lastField.SetText(parser.lexer.client, parser.src[lastField.Offset:lastEnd])
+// C: 		}
+// C: 		if $3 != nil {
+// C: 			st.Where = $3.(ast.ExprNode)
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmtFromTable:
+	SelectStmtBasic "FROM" TableRefsClause WhereClauseOptional SelectStmtGroup HavingClause WindowClauseOptional
+	{
+
+// C: 		st := $1.(*ast.SelectStmt)
+// C: 		st.From = $3.(*ast.TableRefsClause)
+// C: 		lastField := st.Fields.Fields[len(st.Fields.Fields)-1]
+// C: 		if lastField.Expr != nil && lastField.AsName.O == "" {
+// C: 			lastEnd := parser.endOffset(&yyS[yypt-5])
+// C: 			lastField.SetText(parser.lexer.client, parser.src[lastField.Offset:lastEnd])
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			st.Where = $4.(ast.ExprNode)
+// C: 		}
+// C: 		if $5 != nil {
+// C: 			st.GroupBy = $5.(*ast.GroupByClause)
+// C: 		}
+// C: 		if $6 != nil {
+// C: 			st.Having = $6.(*ast.HavingClause)
+// C: 		}
+// C: 		if $7 != nil {
+// C: 			st.WindowSpecs = ($7.([]ast.WindowSpec))
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableSampleOpt:
+	%prec empty
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLESAMPLE" TableSampleMethodOpt '(' Expression TableSampleUnitOpt ')' RepeatableOpt
+	{
+
+// C: 		var repSeed ast.ExprNode
+// C: 		if $7 != nil {
+// C: 			repSeed = ast.NewValueExpr($7, parser.charset, parser.collation)
+// C: 		}
+// C: 		$$ = &ast.TableSample{
+// C: 			SampleMethod:     $2.(ast.SampleMethodType),
+// C: 			Expr:             ast.NewValueExpr($4, parser.charset, parser.collation),
+// C: 			SampleClauseUnit: $5.(ast.SampleClauseUnitType),
+// C: 			RepeatableSeed:   repSeed,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLESAMPLE" TableSampleMethodOpt '(' ')' RepeatableOpt
+	{
+
+// C: 		var repSeed ast.ExprNode
+// C: 		if $5 != nil {
+// C: 			repSeed = ast.NewValueExpr($5, parser.charset, parser.collation)
+// C: 		}
+// C: 		$$ = &ast.TableSample{
+// C: 			SampleMethod:   $2.(ast.SampleMethodType),
+// C: 			RepeatableSeed: repSeed,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableSampleMethodOpt:
+	%prec empty
+	{
+
+// C: 		$$ = ast.SampleMethodTypeNone
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SYSTEM"
+	{
+
+// C: 		$$ = ast.SampleMethodTypeSystem
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BERNOULLI"
+	{
+
+// C: 		$$ = ast.SampleMethodTypeBernoulli
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REGIONS"
+	{
+
+// C: 		$$ = ast.SampleMethodTypeTiDBRegion
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableSampleUnitOpt:
+	%prec empty
+	{
+
+// C: 		$$ = ast.SampleClauseUnitTypeDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROWS"
+	{
+
+// C: 		$$ = ast.SampleClauseUnitTypeRow
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PERCENT"
+	{
+
+// C: 		$$ = ast.SampleClauseUnitTypePercent
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RepeatableOpt:
+	%prec empty
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REPEATABLE" '(' Expression ')'
+	{
+
+// C: 		$$ = $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmt:
+	SelectStmtBasic WhereClauseOptional SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
+	{
+
+// C: 		st := $1.(*ast.SelectStmt)
+// C: 		if $6 != nil {
+// C: 			st.LockInfo = $6.(*ast.SelectLockInfo)
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			st.Where = $2.(ast.ExprNode)
+// C: 		}
+// C: 		if $3 != nil {
+// C: 			st.GroupBy = $3.(*ast.GroupByClause)
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			st.OrderBy = $4.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $5 != nil {
+// C: 			st.Limit = $5.(*ast.Limit)
+// C: 		}
+// C: 		if $7 != nil {
+// C: 			st.SelectIntoOpt = $7.(*ast.SelectIntoOption)
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtFromDualTable SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
+	{
+
+// C: 		st := $1.(*ast.SelectStmt)
+// C: 		if $2 != nil {
+// C: 			st.GroupBy = $2.(*ast.GroupByClause)
+// C: 		}
+// C: 		if $3 != nil {
+// C: 			st.OrderBy = $3.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			st.Limit = $4.(*ast.Limit)
+// C: 		}
+// C: 		if $5 != nil {
+// C: 			st.LockInfo = $5.(*ast.SelectLockInfo)
+// C: 		}
+// C: 		if $6 != nil {
+// C: 			st.SelectIntoOpt = $6.(*ast.SelectIntoOption)
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtFromTable OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
+	{
+
+// C: 		st := $1.(*ast.SelectStmt)
+// C: 		if $4 != nil {
+// C: 			st.LockInfo = $4.(*ast.SelectLockInfo)
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			st.OrderBy = $2.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $3 != nil {
+// C: 			st.Limit = $3.(*ast.Limit)
+// C: 		}
+// C: 		if $5 != nil {
+// C: 			st.SelectIntoOpt = $5.(*ast.SelectIntoOption)
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLE" TableName OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
+	{
+
+// C: 		st := &ast.SelectStmt{
+// C: 			Kind:   ast.SelectStmtKindTable,
+// C: 			Fields: &ast.FieldList{Fields: []*ast.SelectField{{WildCard: &ast.WildCardField{}}}},
+// C: 		}
+// C: 		ts := &ast.TableSource{Source: $2.(*ast.TableName)}
+// C: 		st.From = &ast.TableRefsClause{TableRefs: &ast.Join{Left: ts}}
+// C: 		if $3 != nil {
+// C: 			st.OrderBy = $3.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			st.Limit = $4.(*ast.Limit)
+// C: 		}
+// C: 		if $5 != nil {
+// C: 			st.LockInfo = $5.(*ast.SelectLockInfo)
+// C: 		}
+// C: 		if $6 != nil {
+// C: 			st.SelectIntoOpt = $6.(*ast.SelectIntoOption)
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VALUES" ValuesStmtList OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
+	{
+
+// C: 		st := &ast.SelectStmt{
+// C: 			Kind:   ast.SelectStmtKindValues,
+// C: 			Fields: &ast.FieldList{Fields: []*ast.SelectField{{WildCard: &ast.WildCardField{}}}},
+// C: 			Lists:  $2.([]*ast.RowExpr),
+// C: 		}
+// C: 		if $3 != nil {
+// C: 			st.OrderBy = $3.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			st.Limit = $4.(*ast.Limit)
+// C: 		}
+// C: 		if $5 != nil {
+// C: 			st.LockInfo = $5.(*ast.SelectLockInfo)
+// C: 		}
+// C: 		if $6 != nil {
+// C: 			st.SelectIntoOpt = $6.(*ast.SelectIntoOption)
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmtWithClause:
+	WithClause SelectStmt
+	{
+
+// C: 		sel := $2.(*ast.SelectStmt)
+// C: 		sel.With = $1.(*ast.WithClause)
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WithClause SubSelect
+	{
+
+// C: 		var sel ast.StmtNode
+// C: 		switch x := $2.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			x.WithBeforeBraces = true
+// C: 			x.With = $1.(*ast.WithClause)
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			x.With = $1.(*ast.WithClause)
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WithClause:
+	"WITH" WithList
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" recursive WithList
+	{
+
+// C: 		ws := $3.(*ast.WithClause)
+// C: 		ws.IsRecursive = true
+// C: 		for _, cte := range ws.CTEs {
+// C: 			cte.IsRecursive = true
+// C: 		}
+// C: 		$$ = ws
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WithList:
+	WithList ',' CommonTableExpr
+	{
+
+// C: 		ws := $1.(*ast.WithClause)
+// C: 		ws.CTEs = append(ws.CTEs, $3.(*ast.CommonTableExpression))
+// C: 		$$ = ws
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	CommonTableExpr
+	{
+
+// C: 		ws := &ast.WithClause{}
+// C: 		ws.CTEs = make([]*ast.CommonTableExpression, 0, 4)
+// C: 		ws.CTEs = append(ws.CTEs, $1.(*ast.CommonTableExpression))
+// C: 		$$ = ws
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CommonTableExpr:
+	Identifier IdentListWithParenOpt "AS" SubSelect
+	{
+
+// C: 		cte := &ast.CommonTableExpression{}
+// C: 		cte.Name = model.NewCIStr($1)
+// C: 		cte.ColNameList = $2.([]model.CIStr)
+// C: 		cte.Query = $4.(*ast.SubqueryExpr)
+// C: 		$$ = cte
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FromDual:
+	"FROM" "DUAL"
+
+WindowClauseOptional:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WINDOW" WindowDefinitionList
+	{
+
+// C: 		$$ = $2.([]ast.WindowSpec)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowDefinitionList:
+	WindowDefinition
+	{
+
+// C: 		$$ = []ast.WindowSpec{$1.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WindowDefinitionList ',' WindowDefinition
+	{
+
+// C: 		$$ = append($1.([]ast.WindowSpec), $3.(ast.WindowSpec))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowDefinition:
+	WindowName "AS" WindowSpec
+	{
+
+// C: 		var spec = $3.(ast.WindowSpec)
+// C: 		spec.Name = $1.(model.CIStr)
+// C: 		$$ = spec
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowName:
+	Identifier
+	{
+
+// C: 		$$ = model.NewCIStr($1)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowSpec:
+	'(' WindowSpecDetails ')'
+	{
+
+// C: 		$$ = $2.(ast.WindowSpec)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowSpecDetails:
+	OptExistingWindowName OptPartitionClause OptWindowOrderByClause OptWindowFrameClause
+	{
+
+// C: 		spec := ast.WindowSpec{Ref: $1.(model.CIStr)}
+// C: 		if $2 != nil {
+// C: 			spec.PartitionBy = $2.(*ast.PartitionByClause)
+// C: 		}
+// C: 		if $3 != nil {
+// C: 			spec.OrderBy = $3.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			spec.Frame = $4.(*ast.FrameClause)
+// C: 		}
+// C: 		$$ = spec
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptExistingWindowName:
+	{
+
+// C: 		$$ = model.CIStr{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WindowName
+
+OptPartitionClause:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PARTITION" "BY" ByList
+	{
+
+// C: 		$$ = &ast.PartitionByClause{Items: $3.([]*ast.ByItem)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptWindowOrderByClause:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ORDER" "BY" ByList
+	{
+
+// C: 		$$ = &ast.OrderByClause{Items: $3.([]*ast.ByItem)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptWindowFrameClause:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WindowFrameUnits WindowFrameExtent
+	{
+
+// C: 		$$ = &ast.FrameClause{
+// C: 			Type:   $1.(ast.FrameType),
+// C: 			Extent: $2.(ast.FrameExtent),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowFrameUnits:
+	"ROWS"
+	{
+
+// C: 		$$ = ast.FrameType(ast.Rows)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RANGE"
+	{
+
+// C: 		$$ = ast.FrameType(ast.Ranges)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GROUPS"
+	{
+
+// C: 		$$ = ast.FrameType(ast.Groups)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowFrameExtent:
+	WindowFrameStart
+	{
+
+// C: 		$$ = ast.FrameExtent{
+// C: 			Start: $1.(ast.FrameBound),
+// C: 			End:   ast.FrameBound{Type: ast.CurrentRow},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WindowFrameBetween
+
+WindowFrameStart:
+	"UNBOUNDED" "PRECEDING"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.Preceding, UnBounded: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NumLiteral "PRECEDING"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: ast.NewValueExpr($1, parser.charset, parser.collation)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	paramMarker "PRECEDING"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: ast.NewParamMarkerExpr(yyS[yypt].offset)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INTERVAL" Expression TimeUnit "PRECEDING"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: $2, Unit: $3.(ast.TimeUnitType)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CURRENT" "ROW"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.CurrentRow}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowFrameBetween:
+	"BETWEEN" WindowFrameBound "AND" WindowFrameBound
+	{
+
+// C: 		$$ = ast.FrameExtent{Start: $2.(ast.FrameBound), End: $4.(ast.FrameBound)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowFrameBound:
+	WindowFrameStart
+|	"UNBOUNDED" "FOLLOWING"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.Following, UnBounded: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NumLiteral "FOLLOWING"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: ast.NewValueExpr($1, parser.charset, parser.collation)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	paramMarker "FOLLOWING"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: ast.NewParamMarkerExpr(yyS[yypt].offset)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INTERVAL" Expression TimeUnit "FOLLOWING"
+	{
+
+// C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: $2, Unit: $3.(ast.TimeUnitType)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptWindowingClause:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WindowingClause
+	{
+
+// C: 		spec := $1.(ast.WindowSpec)
+// C: 		$$ = &spec
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowingClause:
+	"OVER" WindowNameOrSpec
+	{
+
+// C: 		$$ = $2.(ast.WindowSpec)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WindowNameOrSpec:
+	WindowName
+	{
+
+// C: 		$$ = ast.WindowSpec{Name: $1.(model.CIStr), OnlyAlias: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WindowSpec
+
+WindowFuncCall:
+	"ROW_NUMBER" '(' ')' WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RANK" '(' ')' WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DENSE_RANK" '(' ')' WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CUME_DIST" '(' ')' WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PERCENT_RANK" '(' ')' WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NTILE" '(' SimpleExpr ')' WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, Spec: $5.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LEAD" '(' Expression OptLeadLagInfo ')' OptNullTreatment WindowingClause
+	{
+
+// C: 		args := []ast.ExprNode{$3}
+// C: 		if $4 != nil {
+// C: 			args = append(args, $4.([]ast.ExprNode)...)
+// C: 		}
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: args, IgnoreNull: $6.(bool), Spec: $7.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LAG" '(' Expression OptLeadLagInfo ')' OptNullTreatment WindowingClause
+	{
+
+// C: 		args := []ast.ExprNode{$3}
+// C: 		if $4 != nil {
+// C: 			args = append(args, $4.([]ast.ExprNode)...)
+// C: 		}
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: args, IgnoreNull: $6.(bool), Spec: $7.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FIRST_VALUE" '(' Expression ')' OptNullTreatment WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, IgnoreNull: $5.(bool), Spec: $6.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LAST_VALUE" '(' Expression ')' OptNullTreatment WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, IgnoreNull: $5.(bool), Spec: $6.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NTH_VALUE" '(' Expression ',' SimpleExpr ')' OptFromFirstLast OptNullTreatment WindowingClause
+	{
+
+// C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3, $5}, FromLast: $7.(bool), IgnoreNull: $8.(bool), Spec: $9.(ast.WindowSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptLeadLagInfo:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	',' NumLiteral OptLLDefault
+	{
+
+// C: 		args := []ast.ExprNode{ast.NewValueExpr($2, parser.charset, parser.collation)}
+// C: 		if $3 != nil {
+// C: 			args = append(args, $3.(ast.ExprNode))
+// C: 		}
+// C: 		$$ = args
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	',' paramMarker OptLLDefault
+	{
+
+// C: 		args := []ast.ExprNode{ast.NewParamMarkerExpr(yyS[yypt-1].offset)}
+// C: 		if $3 != nil {
+// C: 			args = append(args, $3.(ast.ExprNode))
+// C: 		}
+// C: 		$$ = args
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptLLDefault:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	',' Expression
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptNullTreatment:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESPECT" "NULLS"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IGNORE" "NULLS"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptFromFirstLast:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FROM" "FIRST"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FROM" "LAST"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableRefsClause:
+	TableRefs
+	{
+
+// C: 		$$ = &ast.TableRefsClause{TableRefs: $1.(*ast.Join)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableRefs:
+	EscapedTableRef
+	{
+
+// C: 		if j, ok := $1.(*ast.Join); ok {
+// C: 			// if $1 is Join, use it directly
+// C: 			$$ = j
+// C: 		} else {
+// C: 			$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: nil}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRefs ',' EscapedTableRef
+	{
+
+// C: 		/* from a, b is default cross join */
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+EscapedTableRef:
+	TableRef %prec lowerThanSetKeyword
+|	'{' Identifier TableRef '}'
+	{
+
+// C: 		/*
+// C: 		 * ODBC escape syntax for outer join is { OJ join_table }
+// C: 		 * Use an Identifier for OJ
+// C: 		 */
+// C: 		$$ = $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableRef:
+	TableFactor
+|	JoinTable
+
+TableFactor:
+	TableName PartitionNameListOpt TableAsNameOpt AsOfClauseOpt IndexHintListOpt TableSampleOpt
+	{
+
+// C: 		tn := $1.(*ast.TableName)
+// C: 		tn.PartitionNames = $2.([]model.CIStr)
+// C: 		tn.IndexHints = $5.([]*ast.IndexHint)
+// C: 		if $6 != nil {
+// C: 			tn.TableSample = $6.(*ast.TableSample)
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			tn.AsOf = $4.(*ast.AsOfClause)
+// C: 		}
+// C: 		$$ = &ast.TableSource{Source: tn, AsName: $3.(model.CIStr)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect TableAsNameOpt
+	{
+
+// C: 		resultNode := $1.(*ast.SubqueryExpr).Query
+// C: 		$$ = &ast.TableSource{Source: resultNode, AsName: $2.(model.CIStr)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' TableRefs ')'
+	{
+
+// C: 		j := $2.(*ast.Join)
+// C: 		j.ExplicitParens = true
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PartitionNameListOpt:
+	/* empty */
+	{
+
+// C: 		$$ = []model.CIStr{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PARTITION" '(' PartitionNameList ')'
+	{
+
+// C: 		$$ = $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableAsNameOpt:
+	%prec empty
+	{
+
+// C: 		$$ = model.CIStr{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableAsName
+
+TableAsName:
+	Identifier
+	{
+
+// C: 		$$ = model.NewCIStr($1)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AS" Identifier
+	{
+
+// C: 		$$ = model.NewCIStr($2)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexHintType:
+	"USE" KeyOrIndex
+	{
+
+// C: 		$$ = ast.HintUse
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IGNORE" KeyOrIndex
+	{
+
+// C: 		$$ = ast.HintIgnore
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FORCE" KeyOrIndex
+	{
+
+// C: 		$$ = ast.HintForce
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexHintScope:
+	{
+
+// C: 		$$ = ast.HintForScan
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "JOIN"
+	{
+
+// C: 		$$ = ast.HintForJoin
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "ORDER" "BY"
+	{
+
+// C: 		$$ = ast.HintForOrderBy
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "GROUP" "BY"
+	{
+
+// C: 		$$ = ast.HintForGroupBy
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexHint:
+	IndexHintType IndexHintScope '(' IndexNameList ')'
+	{
+
+// C: 		$$ = &ast.IndexHint{
+// C: 			IndexNames: $4.([]model.CIStr),
+// C: 			HintType:   $1.(ast.IndexHintType),
+// C: 			HintScope:  $2.(ast.IndexHintScope),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexNameList:
+	{
+
+// C: 		var nameList []model.CIStr
+// C: 		$$ = nameList
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier
+	{
+
+// C: 		$$ = []model.CIStr{model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexNameList ',' Identifier
+	{
+
+// C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PRIMARY"
+	{
+
+// C: 		$$ = []model.CIStr{model.NewCIStr($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexNameList ',' "PRIMARY"
+	{
+
+// C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexHintList:
+	IndexHint
+	{
+
+// C: 		$$ = []*ast.IndexHint{$1.(*ast.IndexHint)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexHintList IndexHint
+	{
+
+// C: 		$$ = append($1.([]*ast.IndexHint), $2.(*ast.IndexHint))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IndexHintListOpt:
+	{
+
+// C: 		$$ = []*ast.IndexHint{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	IndexHintList
+
+JoinTable:
+	/* Use %prec to evaluate production TableRef before cross join */
+	TableRef CrossOpt TableRef %prec tableRefPriority
+	{
+
+// C: 		$$ = ast.NewCrossJoin($1.(ast.ResultSetNode), $3.(ast.ResultSetNode))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef CrossOpt TableRef "ON" Expression
+	{
+
+// C: 		on := &ast.OnCondition{Expr: $5}
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin, On: on}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef CrossOpt TableRef "USING" '(' ColumnNameList ')'
+	{
+
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin, Using: $6.([]*ast.ColumnName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression
+	{
+
+// C: 		on := &ast.OnCondition{Expr: $7}
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Tp: $2.(ast.JoinType), On: on}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef JoinType OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'
+	{
+
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Tp: $2.(ast.JoinType), Using: $8.([]*ast.ColumnName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef "NATURAL" "JOIN" TableRef
+	{
+
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $4.(ast.ResultSetNode), NaturalJoin: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef "NATURAL" JoinType OuterOpt "JOIN" TableRef
+	{
+
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $6.(ast.ResultSetNode), Tp: $3.(ast.JoinType), NaturalJoin: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef "STRAIGHT_JOIN" TableRef
+	{
+
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef "STRAIGHT_JOIN" TableRef "ON" Expression
+	{
+
+// C: 		on := &ast.OnCondition{Expr: $5}
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true, On: on}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableRef "STRAIGHT_JOIN" TableRef "USING" '(' ColumnNameList ')'
+	{
+
+// C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true, Using: $6.([]*ast.ColumnName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+JoinType:
+	"LEFT"
+	{
+
+// C: 		$$ = ast.LeftJoin
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RIGHT"
+	{
+
+// C: 		$$ = ast.RightJoin
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OuterOpt:
+	{}
+|	"OUTER"
+
+CrossOpt:
+	"JOIN"
+|	"CROSS" "JOIN"
+|	"INNER" "JOIN"
+
+LimitClause:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LIMIT" LimitOption
+	{
+
+// C: 		$$ = &ast.Limit{Count: $2.(ast.ValueExpr)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LimitOption:
+	LengthNum
+	{
+
+// C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	paramMarker
+	{
+
+// C: 		$$ = ast.NewParamMarkerExpr(yyS[yypt].offset)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RowOrRows:
+	"ROW"
+|	"ROWS"
+
+FirstOrNext:
+	"FIRST"
+|	"NEXT"
+
+FetchFirstOpt:
+	{
+
+// C: 		$$ = ast.NewValueExpr(uint64(1), parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LimitOption
+
+SelectStmtLimit:
+	"LIMIT" LimitOption
+	{
+
+// C: 		$$ = &ast.Limit{Count: $2.(ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LIMIT" LimitOption ',' LimitOption
+	{
+
+// C: 		$$ = &ast.Limit{Offset: $2.(ast.ExprNode), Count: $4.(ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LIMIT" LimitOption "OFFSET" LimitOption
+	{
+
+// C: 		$$ = &ast.Limit{Offset: $4.(ast.ExprNode), Count: $2.(ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FETCH" FirstOrNext FetchFirstOpt RowOrRows "ONLY"
+	{
+
+// C: 		$$ = &ast.Limit{Count: $3.(ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmtLimitOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtLimit
+
+SelectStmtOpt:
+	TableOptimizerHints
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		opt.TableHints = $1.([]*ast.TableOptimizerHint)
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DistinctOpt
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		if $1.(bool) {
+// C: 			opt.Distinct = true
+// C: 		} else {
+// C: 			opt.Distinct = false
+// C: 			opt.ExplicitAll = true
+// C: 		}
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Priority
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		opt.Priority = $1.(mysql.PriorityEnum)
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_SMALL_RESULT"
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		opt.SQLSmallResult = true
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_BIG_RESULT"
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		opt.SQLBigResult = true
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_BUFFER_RESULT"
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		opt.SQLBufferResult = true
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtSQLCache
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = $1.(bool)
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_CALC_FOUND_ROWS"
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		opt.CalcFoundRows = true
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STRAIGHT_JOIN"
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		opt.StraightJoin = true
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmtOpts:
+	%prec empty
+	{
+
+// C: 		opt := &ast.SelectStmtOpts{}
+// C: 		opt.SQLCache = true
+// C: 		$$ = opt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtOptsList %prec lowerThanSelectOpt
+
+SelectStmtOptsList:
+	SelectStmtOptsList SelectStmtOpt
+	{
+
+// C: 		opts := $1.(*ast.SelectStmtOpts)
+// C: 		opt := $2.(*ast.SelectStmtOpts)
+
+// C: 		// Merge options.
+// C: 		// Always use the first hint.
+// C: 		if opt.TableHints != nil && opts.TableHints == nil {
+// C: 			opts.TableHints = opt.TableHints
+// C: 		}
+// C: 		if opt.Distinct {
+// C: 			opts.Distinct = true
+// C: 		}
+// C: 		if opt.Priority != mysql.NoPriority {
+// C: 			opts.Priority = opt.Priority
+// C: 		}
+// C: 		if opt.SQLSmallResult {
+// C: 			opts.SQLSmallResult = true
+// C: 		}
+// C: 		if opt.SQLBigResult {
+// C: 			opts.SQLBigResult = true
+// C: 		}
+// C: 		if opt.SQLBufferResult {
+// C: 			opts.SQLBufferResult = true
+// C: 		}
+// C: 		if !opt.SQLCache {
+// C: 			opts.SQLCache = false
+// C: 		}
+// C: 		if opt.CalcFoundRows {
+// C: 			opts.CalcFoundRows = true
+// C: 		}
+// C: 		if opt.StraightJoin {
+// C: 			opts.StraightJoin = true
+// C: 		}
+// C: 		if opt.ExplicitAll {
+// C: 			opts.ExplicitAll = true
+// C: 		}
+
+// C: 		if opts.Distinct && opts.ExplicitAll {
+// C: 			yylex.AppendError(ErrWrongUsage.GenWithStackByArgs("ALL", "DISTINCT"))
+// C: 			return 1
+// C: 		}
+
+// C: 		$$ = opts
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtOpt
+
+TableOptimizerHints:
+	hintComment
+	{
+
+// C: 		hints, warns := parser.parseHint($1)
+// C: 		for _, w := range warns {
+// C: 			yylex.AppendError(w)
+// C: 			parser.lastErrorAsWarn()
+// C: 		}
+// C: 		$$ = hints
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableOptimizerHintsOpt:
+	/* empty */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableOptimizerHints
+
+SelectStmtSQLCache:
+	"SQL_CACHE"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL_NO_CACHE"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmtFieldList:
+	FieldList
+	{
+
+// C: 		$$ = &ast.FieldList{Fields: $1.([]*ast.SelectField)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SelectStmtGroup:
+	/* EMPTY */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	GroupByClause
+
+SelectStmtIntoOption:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INTO" "OUTFILE" stringLit Fields Lines
+	{
+
+// C: 		x := &ast.SelectIntoOption{
+// C: 			Tp:       ast.SelectIntoOutfile,
+// C: 			FileName: $3,
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.FieldsInfo = $4.(*ast.FieldsClause)
+// C: 		}
+// C: 		if $5 != nil {
+// C: 			x.LinesInfo = $5.(*ast.LinesClause)
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+// See https://dev.mysql.com/doc/refman/5.7/en/subqueries.html
+SubSelect:
+	'(' SelectStmt ')'
+	{
+
+// C: 		rs := $2.(*ast.SelectStmt)
+// C: 		endOffset := parser.endOffset(&yyS[yypt])
+// C: 		parser.setLastSelectFieldText(rs, endOffset)
+// C: 		src := parser.src
+// C: 		// See the implementation of yyParse function
+// C: 		rs.SetText(parser.lexer.client, src[yyS[yypt-1].offset:yyS[yypt].offset])
+// C: 		$$ = &ast.SubqueryExpr{Query: rs}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' SetOprStmt ')'
+	{
+
+// C: 		rs := $2.(*ast.SetOprStmt)
+// C: 		src := parser.src
+// C: 		rs.SetText(parser.lexer.client, src[yyS[yypt-1].offset:yyS[yypt].offset])
+// C: 		$$ = &ast.SubqueryExpr{Query: rs}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' SelectStmtWithClause ')'
+	{
+
+// C: 		switch rs := $2.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			endOffset := parser.endOffset(&yyS[yypt])
+// C: 			parser.setLastSelectFieldText(rs, endOffset)
+// C: 			src := parser.src
+// C: 			// See the implementation of yyParse function
+// C: 			rs.SetText(parser.lexer.client, src[yyS[yypt-1].offset:yyS[yypt].offset])
+// C: 			$$ = &ast.SubqueryExpr{Query: rs}
+// C: 		case *ast.SetOprStmt:
+// C: 			src := parser.src
+// C: 			rs.SetText(parser.lexer.client, src[yyS[yypt-1].offset:yyS[yypt].offset])
+// C: 			$$ = &ast.SubqueryExpr{Query: rs}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' SubSelect ')'
+	{
+
+// C: 		subQuery := $2.(*ast.SubqueryExpr).Query
+// C: 		isRecursive := true
+// C: 		// remove redundant brackets like '((select 1))'
+// C: 		for isRecursive {
+// C: 			if _, isRecursive = subQuery.(*ast.SubqueryExpr); isRecursive {
+// C: 				subQuery = subQuery.(*ast.SubqueryExpr).Query
+// C: 			}
+// C: 		}
+// C: 		switch rs := subQuery.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			endOffset := parser.endOffset(&yyS[yypt])
+// C: 			parser.setLastSelectFieldText(rs, endOffset)
+// C: 			src := parser.src
+// C: 			rs.SetText(parser.lexer.client, src[yyS[yypt-1].offset:yyS[yypt].offset])
+// C: 			$$ = &ast.SubqueryExpr{Query: rs}
+// C: 		case *ast.SetOprStmt:
+// C: 			src := parser.src
+// C: 			rs.SetText(parser.lexer.client, src[yyS[yypt-1].offset:yyS[yypt].offset])
+// C: 			$$ = &ast.SubqueryExpr{Query: rs}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+// See https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html
+SelectLockOpt:
+	/* empty */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "UPDATE" OfTablesOpt
+	{
+
+// C: 		$$ = &ast.SelectLockInfo{
+// C: 			LockType: ast.SelectLockForUpdate,
+// C: 			Tables:   $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "SHARE" OfTablesOpt
+	{
+
+// C: 		$$ = &ast.SelectLockInfo{
+// C: 			LockType: ast.SelectLockForShare,
+// C: 			Tables:   $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "UPDATE" OfTablesOpt "NOWAIT"
+	{
+
+// C: 		$$ = &ast.SelectLockInfo{
+// C: 			LockType: ast.SelectLockForUpdateNoWait,
+// C: 			Tables:   $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "UPDATE" OfTablesOpt "WAIT" NUM
+	{
+
+// C: 		$$ = &ast.SelectLockInfo{
+// C: 			LockType: ast.SelectLockForUpdateWaitN,
+// C: 			WaitSec:  getUint64FromNUM($5),
+// C: 			Tables:   $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "SHARE" OfTablesOpt "NOWAIT"
+	{
+
+// C: 		$$ = &ast.SelectLockInfo{
+// C: 			LockType: ast.SelectLockForShareNoWait,
+// C: 			Tables:   $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "UPDATE" OfTablesOpt "SKIP" "LOCKED"
+	{
+
+// C: 		$$ = &ast.SelectLockInfo{
+// C: 			LockType: ast.SelectLockForUpdateSkipLocked,
+// C: 			Tables:   $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "SHARE" OfTablesOpt "SKIP" "LOCKED"
+	{
+
+// C: 		$$ = &ast.SelectLockInfo{
+// C: 			LockType: ast.SelectLockForShareSkipLocked,
+// C: 			Tables:   $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCK" "IN" "SHARE" "MODE"
+	{
+
+// C: 		$$ = &ast.SelectLockInfo{
+// C: 			LockType: ast.SelectLockForShare,
+// C: 			Tables:   []*ast.TableName{},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OfTablesOpt:
+	/* empty */
+	{
+
+// C: 		$$ = []*ast.TableName{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"OF" TableNameList
+	{
+
+// C: 		$$ = $2.([]*ast.TableName)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetOprStmt:
+	SetOprStmtWoutLimitOrderBy
+|	SetOprStmtWithLimitOrderBy
+|	WithClause SetOprStmtWithLimitOrderBy
+	{
+
+// C: 		setOpr := $2.(*ast.SetOprStmt)
+// C: 		setOpr.With = $1.(*ast.WithClause)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WithClause SetOprStmtWoutLimitOrderBy
+	{
+
+// C: 		setOpr := $2.(*ast.SetOprStmt)
+// C: 		setOpr.With = $1.(*ast.WithClause)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+// See https://dev.mysql.com/doc/refman/5.7/en/union.html
+// See https://mariadb.com/kb/en/intersect/
+// See https://mariadb.com/kb/en/except/
+SetOprStmtWoutLimitOrderBy:
+	SetOprClauseList SetOpr SelectStmt
+	{
+
+// C: 		setOprList1 := $1.([]ast.Node)
+// C: 		if sel, isSelect := setOprList1[len(setOprList1)-1].(*ast.SelectStmt); isSelect && !sel.IsInBraces {
+// C: 			endOffset := parser.endOffset(&yyS[yypt-1])
+// C: 			parser.setLastSelectFieldText(sel, endOffset)
+// C: 		}
+// C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: $1.([]ast.Node)}}
+// C: 		st := $3.(*ast.SelectStmt)
+// C: 		setOpr.Limit = st.Limit
+// C: 		setOpr.OrderBy = st.OrderBy
+// C: 		st.Limit = nil
+// C: 		st.OrderBy = nil
+// C: 		st.AfterSetOperator = $2.(*ast.SetOprType)
+// C: 		setOpr.SelectList.Selects = append(setOpr.SelectList.Selects, st)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetOprClauseList SetOpr SubSelect
+	{
+
+// C: 		setOprList1 := $1.([]ast.Node)
+// C: 		if sel, isSelect := setOprList1[len(setOprList1)-1].(*ast.SelectStmt); isSelect && !sel.IsInBraces {
+// C: 			endOffset := parser.endOffset(&yyS[yypt-1])
+// C: 			parser.setLastSelectFieldText(sel, endOffset)
+// C: 		}
+// C: 		var setOprList2 []ast.Node
+// C: 		var with2 *ast.WithClause
+// C: 		var limit2 *ast.Limit
+// C: 		var orderBy2 *ast.OrderByClause
+// C: 		switch x := $3.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			setOprList2 = []ast.Node{x}
+// C: 			with2 = x.With
+// C: 		case *ast.SetOprStmt:
+// C: 			// child setOprStmt's limit and order should also make sense
+// C: 			// we should separate it out from other normal SetOprSelectList.
+// C: 			setOprList2 = x.SelectList.Selects
+// C: 			with2 = x.With
+// C: 			limit2 = x.Limit
+// C: 			orderBy2 = x.OrderBy
+// C: 		}
+// C: 		nextSetOprList := &ast.SetOprSelectList{Selects: setOprList2, With: with2, Limit: limit2, OrderBy: orderBy2}
+// C: 		nextSetOprList.AfterSetOperator = $2.(*ast.SetOprType)
+// C: 		setOprList := append(setOprList1, nextSetOprList)
+// C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: setOprList}}
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetOprStmtWithLimitOrderBy:
+	SetOprClauseList SetOpr SubSelect OrderBy
+	{
+
+// C: 		setOprList1 := $1.([]ast.Node)
+// C: 		if sel, isSelect := setOprList1[len(setOprList1)-1].(*ast.SelectStmt); isSelect && !sel.IsInBraces {
+// C: 			endOffset := parser.endOffset(&yyS[yypt-2])
+// C: 			parser.setLastSelectFieldText(sel, endOffset)
+// C: 		}
+// C: 		var setOprList2 []ast.Node
+// C: 		var with2 *ast.WithClause
+// C: 		var limit2 *ast.Limit
+// C: 		var orderBy2 *ast.OrderByClause
+// C: 		switch x := $3.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			setOprList2 = []ast.Node{x}
+// C: 			with2 = x.With
+// C: 		case *ast.SetOprStmt:
+// C: 			setOprList2 = x.SelectList.Selects
+// C: 			with2 = x.With
+// C: 			limit2 = x.Limit
+// C: 			orderBy2 = x.OrderBy
+// C: 		}
+// C: 		nextSetOprList := &ast.SetOprSelectList{Selects: setOprList2, With: with2, Limit: limit2, OrderBy: orderBy2}
+// C: 		nextSetOprList.AfterSetOperator = $2.(*ast.SetOprType)
+// C: 		setOprList := append(setOprList1, nextSetOprList)
+// C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: setOprList}}
+// C: 		setOpr.OrderBy = $4.(*ast.OrderByClause)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetOprClauseList SetOpr SubSelect SelectStmtLimit
+	{
+
+// C: 		setOprList1 := $1.([]ast.Node)
+// C: 		if sel, isSelect := setOprList1[len(setOprList1)-1].(*ast.SelectStmt); isSelect && !sel.IsInBraces {
+// C: 			endOffset := parser.endOffset(&yyS[yypt-2])
+// C: 			parser.setLastSelectFieldText(sel, endOffset)
+// C: 		}
+// C: 		var setOprList2 []ast.Node
+// C: 		var with2 *ast.WithClause
+// C: 		var limit2 *ast.Limit
+// C: 		var orderBy2 *ast.OrderByClause
+// C: 		switch x := $3.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			setOprList2 = []ast.Node{x}
+// C: 			with2 = x.With
+// C: 		case *ast.SetOprStmt:
+// C: 			setOprList2 = x.SelectList.Selects
+// C: 			with2 = x.With
+// C: 			limit2 = x.Limit
+// C: 			orderBy2 = x.OrderBy
+// C: 		}
+// C: 		nextSetOprList := &ast.SetOprSelectList{Selects: setOprList2, With: with2, Limit: limit2, OrderBy: orderBy2}
+// C: 		nextSetOprList.AfterSetOperator = $2.(*ast.SetOprType)
+// C: 		setOprList := append(setOprList1, nextSetOprList)
+// C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: setOprList}}
+// C: 		setOpr.Limit = $4.(*ast.Limit)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetOprClauseList SetOpr SubSelect OrderBy SelectStmtLimit
+	{
+
+// C: 		setOprList1 := $1.([]ast.Node)
+// C: 		if sel, isSelect := setOprList1[len(setOprList1)-1].(*ast.SelectStmt); isSelect && !sel.IsInBraces {
+// C: 			endOffset := parser.endOffset(&yyS[yypt-3])
+// C: 			parser.setLastSelectFieldText(sel, endOffset)
+// C: 		}
+// C: 		var setOprList2 []ast.Node
+// C: 		var with2 *ast.WithClause
+// C: 		var limit2 *ast.Limit
+// C: 		var orderBy2 *ast.OrderByClause
+// C: 		switch x := $3.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			setOprList2 = []ast.Node{x}
+// C: 			with2 = x.With
+// C: 		case *ast.SetOprStmt:
+// C: 			setOprList2 = x.SelectList.Selects
+// C: 			with2 = x.With
+// C: 			limit2 = x.Limit
+// C: 			orderBy2 = x.OrderBy
+// C: 		}
+// C: 		nextSetOprList := &ast.SetOprSelectList{Selects: setOprList2, With: with2, Limit: limit2, OrderBy: orderBy2}
+// C: 		nextSetOprList.AfterSetOperator = $2.(*ast.SetOprType)
+// C: 		setOprList := append(setOprList1, nextSetOprList)
+// C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: setOprList}}
+// C: 		setOpr.OrderBy = $4.(*ast.OrderByClause)
+// C: 		setOpr.Limit = $5.(*ast.Limit)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect OrderBy
+	{
+
+// C: 		var setOprList []ast.Node
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			setOprList = []ast.Node{&ast.SetOprSelectList{Selects: []ast.Node{x}, With: x.With}}
+// C: 		case *ast.SetOprStmt:
+// C: 			setOprList = []ast.Node{&ast.SetOprSelectList{Selects: x.SelectList.Selects, With: x.With, Limit: x.Limit, OrderBy: x.OrderBy}}
+// C: 		}
+// C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: setOprList}}
+// C: 		setOpr.OrderBy = $2.(*ast.OrderByClause)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect SelectStmtLimit
+	{
+
+// C: 		var setOprList []ast.Node
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			setOprList = []ast.Node{&ast.SetOprSelectList{Selects: []ast.Node{x}, With: x.With}}
+// C: 		case *ast.SetOprStmt:
+// C: 			setOprList = []ast.Node{&ast.SetOprSelectList{Selects: x.SelectList.Selects, With: x.With, Limit: x.Limit, OrderBy: x.OrderBy}}
+// C: 		}
+// C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: setOprList}}
+// C: 		setOpr.Limit = $2.(*ast.Limit)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect OrderBy SelectStmtLimit
+	{
+
+// C: 		var setOprList []ast.Node
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			setOprList = []ast.Node{&ast.SetOprSelectList{Selects: []ast.Node{x}, With: x.With}}
+// C: 		case *ast.SetOprStmt:
+// C: 			setOprList = []ast.Node{&ast.SetOprSelectList{Selects: x.SelectList.Selects, With: x.With, Limit: x.Limit, OrderBy: x.OrderBy}}
+// C: 		}
+// C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: setOprList}}
+// C: 		setOpr.OrderBy = $2.(*ast.OrderByClause)
+// C: 		setOpr.Limit = $3.(*ast.Limit)
+// C: 		$$ = setOpr
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetOprClauseList:
+	SetOprClause
+|	SetOprClauseList SetOpr SetOprClause
+	{
+
+// C: 		setOprList1 := $1.([]ast.Node)
+// C: 		setOprList2 := $3.([]ast.Node)
+// C: 		if sel, isSelect := setOprList1[len(setOprList1)-1].(*ast.SelectStmt); isSelect && !sel.IsInBraces {
+// C: 			endOffset := parser.endOffset(&yyS[yypt-1])
+// C: 			parser.setLastSelectFieldText(sel, endOffset)
+// C: 		}
+// C: 		switch x := setOprList2[0].(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.AfterSetOperator = $2.(*ast.SetOprType)
+// C: 		case *ast.SetOprSelectList:
+// C: 			x.AfterSetOperator = $2.(*ast.SetOprType)
+// C: 		}
+// C: 		$$ = append(setOprList1, setOprList2...)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetOprClause:
+	SelectStmt
+	{
+
+// C: 		$$ = []ast.Node{$1.(*ast.SelectStmt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect
+	{
+
+// C: 		var setOprList []ast.Node
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			setOprList = []ast.Node{&ast.SetOprSelectList{Selects: []ast.Node{x}}}
+// C: 		case *ast.SetOprStmt:
+// C: 			setOprList = []ast.Node{&ast.SetOprSelectList{Selects: x.SelectList.Selects, With: x.With, Limit: x.Limit, OrderBy: x.OrderBy}}
+// C: 		}
+// C: 		$$ = setOprList
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetOpr:
+	"UNION" SetOprOpt
+	{
+
+// C: 		var tp ast.SetOprType
+// C: 		tp = ast.Union
+// C: 		if $2 == false {
+// C: 			tp = ast.UnionAll
+// C: 		}
+// C: 		$$ = &tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EXCEPT" SetOprOpt
+	{
+
+// C: 		var tp ast.SetOprType
+// C: 		tp = ast.Except
+// C: 		if $2 == false {
+// C: 			tp = ast.ExceptAll
+// C: 		}
+// C: 		$$ = &tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INTERSECT" SetOprOpt
+	{
+
+// C: 		var tp ast.SetOprType
+// C: 		tp = ast.Intersect
+// C: 		if $2 == false {
+// C: 			tp = ast.IntersectAll
+// C: 		}
+// C: 		$$ = &tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetOprOpt:
+	DefaultTrueDistinctOpt
+
+/********************Set Statement*******************************/
+SetStmt:
+	"SET" VariableAssignmentList
+	{
+
+// C: 		$$ = &ast.SetStmt{Variables: $2.([]*ast.VariableAssignment)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "PASSWORD" EqOrAssignmentEq PasswordOpt
+	{
+
+// C: 		$$ = &ast.SetPwdStmt{Password: $4}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "PASSWORD" "FOR" Username EqOrAssignmentEq PasswordOpt
+	{
+
+// C: 		$$ = &ast.SetPwdStmt{User: $4.(*auth.UserIdentity), Password: $6}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "GLOBAL" "TRANSACTION" TransactionChars
+	{
+
+// C: 		vars := $4.([]*ast.VariableAssignment)
+// C: 		for _, v := range vars {
+// C: 			v.IsGlobal = true
+// C: 		}
+// C: 		$$ = &ast.SetStmt{Variables: vars}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "SESSION" "TRANSACTION" TransactionChars
+	{
+
+// C: 		$$ = &ast.SetStmt{Variables: $4.([]*ast.VariableAssignment)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "TRANSACTION" TransactionChars
+	{
+
+// C: 		assigns := $3.([]*ast.VariableAssignment)
+// C: 		for i := 0; i < len(assigns); i++ {
+// C: 			if assigns[i].Name == "tx_isolation" {
+// C: 				// A special session variable that make setting tx_isolation take effect one time.
+// C: 				assigns[i].Name = "tx_isolation_one_shot"
+// C: 			}
+// C: 		}
+// C: 		$$ = &ast.SetStmt{Variables: assigns}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "CONFIG" Identifier ConfigItemName EqOrAssignmentEq SetExpr
+	{
+
+// C: 		$$ = &ast.SetConfigStmt{Type: strings.ToLower($3), Name: $4, Value: $6}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "CONFIG" stringLit ConfigItemName EqOrAssignmentEq SetExpr
+	{
+
+// C: 		$$ = &ast.SetConfigStmt{Instance: $3, Name: $4, Value: $6}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "SESSION_STATES" stringLit
+	{
+
+// C: 		$$ = &ast.SetSessionStatesStmt{SessionStates: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "RESOURCE" "GROUP" ResourceGroupName
+	{
+
+// C: 		$$ = &ast.SetResourceGroupStmt{Name: model.NewCIStr($4)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetRoleStmt:
+	"SET" "ROLE" SetRoleOpt
+	{
+
+// C: 		$$ = $3.(*ast.SetRoleStmt)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetDefaultRoleStmt:
+	"SET" "DEFAULT" "ROLE" SetDefaultRoleOpt "TO" UsernameList
+	{
+
+// C: 		tmp := $4.(*ast.SetRoleStmt)
+// C: 		$$ = &ast.SetDefaultRoleStmt{
+// C: 			SetRoleOpt: tmp.SetRoleOpt,
+// C: 			RoleList:   tmp.RoleList,
+// C: 			UserList:   $6.([]*auth.UserIdentity),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetDefaultRoleOpt:
+	"NONE"
+	{
+
+// C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleNone, RoleList: nil}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALL"
+	{
+
+// C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleAll, RoleList: nil}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RolenameList
+	{
+
+// C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleRegular, RoleList: $1.([]*auth.RoleIdentity)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetRoleOpt:
+	"ALL" "EXCEPT" RolenameList
+	{
+
+// C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleAllExcept, RoleList: $3.([]*auth.RoleIdentity)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetDefaultRoleOpt
+|	"DEFAULT"
+	{
+
+// C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleDefault, RoleList: nil}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TransactionChars:
+	TransactionChar
+	{
+
+// C: 		if $1 != nil {
+// C: 			$$ = $1
+// C: 		} else {
+// C: 			$$ = []*ast.VariableAssignment{}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TransactionChars ',' TransactionChar
+	{
+
+// C: 		if $3 != nil {
+// C: 			varAssigns := $3.([]*ast.VariableAssignment)
+// C: 			$$ = append($1.([]*ast.VariableAssignment), varAssigns...)
+// C: 		} else {
+// C: 			$$ = $1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TransactionChar:
+	"ISOLATION" "LEVEL" IsolationLevel
+	{
+
+// C: 		varAssigns := []*ast.VariableAssignment{}
+// C: 		expr := ast.NewValueExpr($3, parser.charset, parser.collation)
+// C: 		varAssigns = append(varAssigns, &ast.VariableAssignment{Name: "tx_isolation", Value: expr, IsSystem: true})
+// C: 		$$ = varAssigns
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"READ" "WRITE"
+	{
+
+// C: 		varAssigns := []*ast.VariableAssignment{}
+// C: 		expr := ast.NewValueExpr("0", parser.charset, parser.collation)
+// C: 		varAssigns = append(varAssigns, &ast.VariableAssignment{Name: "tx_read_only", Value: expr, IsSystem: true})
+// C: 		$$ = varAssigns
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"READ" "ONLY"
+	{
+
+// C: 		varAssigns := []*ast.VariableAssignment{}
+// C: 		expr := ast.NewValueExpr("1", parser.charset, parser.collation)
+// C: 		varAssigns = append(varAssigns, &ast.VariableAssignment{Name: "tx_read_only", Value: expr, IsSystem: true})
+// C: 		$$ = varAssigns
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"READ" "ONLY" AsOfClause
+	{
+
+// C: 		varAssigns := []*ast.VariableAssignment{}
+// C: 		asof := $3.(*ast.AsOfClause)
+// C: 		if asof != nil {
+// C: 			varAssigns = append(varAssigns, &ast.VariableAssignment{Name: "tx_read_ts", Value: asof.TsExpr, IsSystem: true})
+// C: 		}
+// C: 		$$ = varAssigns
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IsolationLevel:
+	"REPEATABLE" "READ"
+	{
+
+// C: 		$$ = ast.RepeatableRead
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"READ" "COMMITTED"
+	{
+
+// C: 		$$ = ast.ReadCommitted
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"READ" "UNCOMMITTED"
+	{
+
+// C: 		$$ = ast.ReadUncommitted
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SERIALIZABLE"
+	{
+
+// C: 		$$ = ast.Serializable
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetExpr:
+	"ON"
+	{
+
+// C: 		$$ = ast.NewValueExpr("ON", parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BINARY"
+	{
+
+// C: 		$$ = ast.NewValueExpr("BINARY", parser.charset, parser.collation)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExprOrDefault
+
+EqOrAssignmentEq:
+	eq
+|	assignmentEq
+
+VariableName:
+	Identifier
+|	Identifier '.' Identifier
+	{
+
+// C: 		$$ = $1 + "." + $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ConfigItemName:
+	Identifier
+|	Identifier '.' ConfigItemName
+	{
+
+// C: 		$$ = $1 + "." + $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '-' ConfigItemName
+	{
+
+// C: 		$$ = $1 + "-" + $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+VariableAssignment:
+	VariableName EqOrAssignmentEq SetExpr
+	{
+
+// C: 		$$ = &ast.VariableAssignment{Name: $1, Value: $3, IsSystem: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GLOBAL" VariableName EqOrAssignmentEq SetExpr
+	{
+
+// C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsGlobal: true, IsSystem: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SESSION" VariableName EqOrAssignmentEq SetExpr
+	{
+
+// C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsSystem: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCAL" VariableName EqOrAssignmentEq SetExpr
+	{
+
+// C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsSystem: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	doubleAtIdentifier EqOrAssignmentEq SetExpr
+	{
+
+// C: 		v := strings.ToLower($1)
+// C: 		var isGlobal bool
+// C: 		if strings.HasPrefix(v, "@@global.") {
+// C: 			isGlobal = true
+// C: 			v = strings.TrimPrefix(v, "@@global.")
+// C: 		} else if strings.HasPrefix(v, "@@session.") {
+// C: 			v = strings.TrimPrefix(v, "@@session.")
+// C: 		} else if strings.HasPrefix(v, "@@local.") {
+// C: 			v = strings.TrimPrefix(v, "@@local.")
+// C: 		} else if strings.HasPrefix(v, "@@") {
+// C: 			v = strings.TrimPrefix(v, "@@")
+// C: 		}
+// C: 		$$ = &ast.VariableAssignment{Name: v, Value: $3, IsGlobal: isGlobal, IsSystem: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	singleAtIdentifier EqOrAssignmentEq Expression
+	{
+
+// C: 		v := $1
+// C: 		v = strings.TrimPrefix(v, "@")
+// C: 		$$ = &ast.VariableAssignment{Name: v, Value: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NAMES" CharsetName
+	{
+
+// C: 		$$ = &ast.VariableAssignment{
+// C: 			Name:  ast.SetNames,
+// C: 			Value: ast.NewValueExpr($2, "", ""),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NAMES" CharsetName "COLLATE" "DEFAULT"
+	{
+
+// C: 		$$ = &ast.VariableAssignment{
+// C: 			Name:  ast.SetNames,
+// C: 			Value: ast.NewValueExpr($2, "", ""),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NAMES" CharsetName "COLLATE" StringName
+	{
+
+// C: 		$$ = &ast.VariableAssignment{
+// C: 			Name:        ast.SetNames,
+// C: 			Value:       ast.NewValueExpr($2, "", ""),
+// C: 			ExtendValue: ast.NewValueExpr($4, "", ""),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NAMES" "DEFAULT"
+	{
+
+// C: 		v := &ast.DefaultExpr{}
+// C: 		$$ = &ast.VariableAssignment{Name: ast.SetNames, Value: v}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	CharsetKw CharsetNameOrDefault
+	{
+
+// C: 		$$ = &ast.VariableAssignment{Name: ast.SetCharset, Value: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CharsetNameOrDefault:
+	CharsetName
+	{
+
+// C: 		$$ = ast.NewValueExpr($1, "", "")
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEFAULT"
+	{
+
+// C: 		$$ = &ast.DefaultExpr{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CharsetName:
+	StringName
+	{
+
+// C: 		// Validate input charset name to keep the same behavior as parser of MySQL.
+// C: 		cs, err := charset.GetCharsetInfo($1)
+// C: 		if err != nil {
+// C: 			yylex.AppendError(ErrUnknownCharacterSet.GenWithStackByArgs($1))
+// C: 			return 1
+// C: 		}
+// C: 		// Use charset name returned from charset.GetCharsetInfo(),
+// C: 		// to keep lower case of input for generated column restore.
+// C: 		$$ = cs.Name
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	binaryType
+	{
+
+// C: 		$$ = charset.CharsetBin
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CollationName:
+	StringName
+	{
+
+// C: 		info, err := charset.GetCollationByName($1)
+// C: 		if err != nil {
+// C: 			yylex.AppendError(err)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = info.Name
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	binaryType
+	{
+
+// C: 		$$ = charset.CollationBin
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+VariableAssignmentList:
+	VariableAssignment
+	{
+
+// C: 		$$ = []*ast.VariableAssignment{$1.(*ast.VariableAssignment)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	VariableAssignmentList ',' VariableAssignment
+	{
+
+// C: 		$$ = append($1.([]*ast.VariableAssignment), $3.(*ast.VariableAssignment))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Variable:
+	SystemVariable
+|	UserVariable
+
+SystemVariable:
+	doubleAtIdentifier
+	{
+
+// C: 		v := strings.ToLower($1)
+// C: 		var isGlobal bool
+// C: 		explicitScope := true
+// C: 		if strings.HasPrefix(v, "@@global.") {
+// C: 			isGlobal = true
+// C: 			v = strings.TrimPrefix(v, "@@global.")
+// C: 		} else if strings.HasPrefix(v, "@@session.") {
+// C: 			v = strings.TrimPrefix(v, "@@session.")
+// C: 		} else if strings.HasPrefix(v, "@@local.") {
+// C: 			v = strings.TrimPrefix(v, "@@local.")
+// C: 		} else if strings.HasPrefix(v, "@@") {
+// C: 			v, explicitScope = strings.TrimPrefix(v, "@@"), false
+// C: 		}
+// C: 		$$ = &ast.VariableExpr{Name: v, IsGlobal: isGlobal, IsSystem: true, ExplicitScope: explicitScope}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UserVariable:
+	singleAtIdentifier
+	{
+
+// C: 		v := $1
+// C: 		v = strings.TrimPrefix(v, "@")
+// C: 		$$ = &ast.VariableExpr{Name: v, IsGlobal: false, IsSystem: false}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Username:
+	StringName
+	{
+
+// C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: "%"}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StringName '@' StringName
+	{
+
+// C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: strings.ToLower($3)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StringName singleAtIdentifier
+	{
+
+// C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: strings.ToLower(strings.TrimPrefix($2, "@"))}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CURRENT_USER" OptionalBraces
+	{
+
+// C: 		$$ = &auth.UserIdentity{CurrentUser: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UsernameList:
+	Username
+	{
+
+// C: 		$$ = []*auth.UserIdentity{$1.(*auth.UserIdentity)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UsernameList ',' Username
+	{
+
+// C: 		$$ = append($1.([]*auth.UserIdentity), $3.(*auth.UserIdentity))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PasswordOpt:
+	stringLit
+|	"PASSWORD" '(' AuthString ')'
+	{
+
+// C: 		$$ = $3
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AuthString:
+	stringLit
+
+RoleNameString:
+	stringLit
+|	identifier
+
+RolenameComposed:
+	StringName '@' StringName
+	{
+
+// C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: strings.ToLower($3)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StringName singleAtIdentifier
+	{
+
+// C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: strings.ToLower(strings.TrimPrefix($2, "@"))}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RolenameWithoutIdent:
+	stringLit
+	{
+
+// C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: "%"}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RolenameComposed
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Rolename:
+	RoleNameString
+	{
+
+// C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: "%"}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RolenameComposed
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RolenameList:
+	Rolename
+	{
+
+// C: 		$$ = []*auth.RoleIdentity{$1.(*auth.RoleIdentity)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RolenameList ',' Rolename
+	{
+
+// C: 		$$ = append($1.([]*auth.RoleIdentity), $3.(*auth.RoleIdentity))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/****************************Admin Statement*******************************/
+AdminStmtLimitOpt:
+	"LIMIT" LengthNum
+	{
+
+// C: 		$$ = &ast.LimitSimple{Offset: 0, Count: $2.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LIMIT" LengthNum ',' LengthNum
+	{
+
+// C: 		$$ = &ast.LimitSimple{Offset: $2.(uint64), Count: $4.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LIMIT" LengthNum "OFFSET" LengthNum
+	{
+
+// C: 		$$ = &ast.LimitSimple{Offset: $4.(uint64), Count: $2.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BDRRole:
+	"PRIMARY"
+	{
+
+// C: 		$$ = ast.BDRRolePrimary
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SECONDARY"
+	{
+
+// C: 		$$ = ast.BDRRoleSecondary
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AdminStmt:
+	"ADMIN" "SHOW" "DDL"
+	{
+
+// C: 		$$ = &ast.AdminStmt{Tp: ast.AdminShowDDL}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "SHOW" "DDL" "JOBS" WhereClauseOptional
+	{
+
+// C: 		stmt := &ast.AdminStmt{Tp: ast.AdminShowDDLJobs}
+// C: 		if $5 != nil {
+// C: 			stmt.Where = $5.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "SHOW" "DDL" "JOBS" Int64Num WhereClauseOptional
+	{
+
+// C: 		stmt := &ast.AdminStmt{
+// C: 			Tp:        ast.AdminShowDDLJobs,
+// C: 			JobNumber: $5.(int64),
+// C: 		}
+// C: 		if $6 != nil {
+// C: 			stmt.Where = $6.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "SHOW" TableName "NEXT_ROW_ID"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminShowNextRowID,
+// C: 			Tables: []*ast.TableName{$3.(*ast.TableName)},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "CHECK" "TABLE" TableNameList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminCheckTable,
+// C: 			Tables: $4.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "CHECK" "INDEX" TableName Identifier
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminCheckIndex,
+// C: 			Tables: []*ast.TableName{$4.(*ast.TableName)},
+// C: 			Index:  string($5),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "RECOVER" "INDEX" TableName Identifier
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminRecoverIndex,
+// C: 			Tables: []*ast.TableName{$4.(*ast.TableName)},
+// C: 			Index:  string($5),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "CLEANUP" "INDEX" TableName Identifier
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminCleanupIndex,
+// C: 			Tables: []*ast.TableName{$4.(*ast.TableName)},
+// C: 			Index:  string($5),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "CHECK" "INDEX" TableName Identifier HandleRangeList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:           ast.AdminCheckIndexRange,
+// C: 			Tables:       []*ast.TableName{$4.(*ast.TableName)},
+// C: 			Index:        string($5),
+// C: 			HandleRanges: $6.([]ast.HandleRange),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "CHECKSUM" "TABLE" TableNameList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminChecksumTable,
+// C: 			Tables: $4.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "CANCEL" "DDL" "JOBS" NumList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminCancelDDLJobs,
+// C: 			JobIDs: $5.([]int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "PAUSE" "DDL" "JOBS" NumList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminPauseDDLJobs,
+// C: 			JobIDs: $5.([]int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "RESUME" "DDL" "JOBS" NumList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminResumeDDLJobs,
+// C: 			JobIDs: $5.([]int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "SHOW" "DDL" "JOB" "QUERIES" NumList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:     ast.AdminShowDDLJobQueries,
+// C: 			JobIDs: $6.([]int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "SHOW" "DDL" "JOB" "QUERIES" AdminStmtLimitOpt
+	{
+
+// C: 		ret := &ast.AdminStmt{
+// C: 			Tp: ast.AdminShowDDLJobQueriesWithRange,
+// C: 		}
+// C: 		ret.LimitSimple.Count = $6.(*ast.LimitSimple).Count
+// C: 		ret.LimitSimple.Offset = $6.(*ast.LimitSimple).Offset
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "SHOW" "SLOW" AdminShowSlow
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:       ast.AdminShowSlow,
+// C: 			ShowSlow: $4.(*ast.ShowSlow),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "RELOAD" "EXPR_PUSHDOWN_BLACKLIST"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminReloadExprPushdownBlacklist,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "RELOAD" "OPT_RULE_BLACKLIST"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminReloadOptRuleBlacklist,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "PLUGINS" "ENABLE" PluginNameList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:      ast.AdminPluginEnable,
+// C: 			Plugins: $4.([]string),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "PLUGINS" "DISABLE" PluginNameList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:      ast.AdminPluginDisable,
+// C: 			Plugins: $4.([]string),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "CLEANUP" "TABLE" "LOCK" TableNameList
+	{
+
+// C: 		$$ = &ast.CleanupTableLockStmt{
+// C: 			Tables: $5.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "REPAIR" "TABLE" TableName CreateTableStmt
+	{
+
+// C: 		$$ = &ast.RepairTableStmt{
+// C: 			Table:      $4.(*ast.TableName),
+// C: 			CreateStmt: $5.(*ast.CreateTableStmt),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "FLUSH" "BINDINGS"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminFlushBindings,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "CAPTURE" "BINDINGS"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminCaptureBindings,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "EVOLVE" "BINDINGS"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminEvolveBindings,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "RELOAD" "BINDINGS"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminReloadBindings,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "RELOAD" "STATS_EXTENDED"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminReloadStatistics,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "RELOAD" "STATISTICS"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminReloadStatistics,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "FLUSH" StatementScope "PLAN_CACHE"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:             ast.AdminFlushPlanCache,
+// C: 			StatementScope: $3.(ast.StatementScope),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "SET" "BDR" "ROLE" BDRRole
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:      ast.AdminSetBDRRole,
+// C: 			BDRRole: $5.(ast.BDRRole),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "SHOW" "BDR" "ROLE"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminShowBDRRole,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "UNSET" "BDR" "ROLE"
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp: ast.AdminUnsetBDRRole,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ADMIN" "ALTER" "DDL" "JOBS" Int64Num AlterJobOptionList
+	{
+
+// C: 		$$ = &ast.AdminStmt{
+// C: 			Tp:              ast.AdminAlterDDLJob,
+// C: 			JobNumber:       $5.(int64),
+// C: 			AlterJobOptions: $6.([]*ast.AlterJobOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterJobOptionList:
+	AlterJobOption
+	{
+
+// C: 		$$ = []*ast.AlterJobOption{$1.(*ast.AlterJobOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlterJobOptionList ',' AlterJobOption
+	{
+
+// C: 		$$ = append($1.([]*ast.AlterJobOption), $3.(*ast.AlterJobOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterJobOption:
+	identifier "=" SignedLiteral
+	{
+
+// C: 		$$ = &ast.AlterJobOption{
+// C: 			Name:  strings.ToLower($1),
+// C: 			Value: $3.(ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AdminShowSlow:
+	"RECENT" NUM
+	{
+
+// C: 		$$ = &ast.ShowSlow{
+// C: 			Tp:    ast.ShowSlowRecent,
+// C: 			Count: getUint64FromNUM($2),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TOP" NUM
+	{
+
+// C: 		$$ = &ast.ShowSlow{
+// C: 			Tp:    ast.ShowSlowTop,
+// C: 			Kind:  ast.ShowSlowKindDefault,
+// C: 			Count: getUint64FromNUM($2),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TOP" "INTERNAL" NUM
+	{
+
+// C: 		$$ = &ast.ShowSlow{
+// C: 			Tp:    ast.ShowSlowTop,
+// C: 			Kind:  ast.ShowSlowKindInternal,
+// C: 			Count: getUint64FromNUM($3),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TOP" "ALL" NUM
+	{
+
+// C: 		$$ = &ast.ShowSlow{
+// C: 			Tp:    ast.ShowSlowTop,
+// C: 			Kind:  ast.ShowSlowKindAll,
+// C: 			Count: getUint64FromNUM($3),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+HandleRangeList:
+	HandleRange
+	{
+
+// C: 		$$ = []ast.HandleRange{$1.(ast.HandleRange)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	HandleRangeList ',' HandleRange
+	{
+
+// C: 		$$ = append($1.([]ast.HandleRange), $3.(ast.HandleRange))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+HandleRange:
+	'(' Int64Num ',' Int64Num ')'
+	{
+
+// C: 		$$ = ast.HandleRange{Begin: $2.(int64), End: $4.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+NumList:
+	Int64Num
+	{
+
+// C: 		$$ = []int64{$1.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NumList ',' Int64Num
+	{
+
+// C: 		$$ = append($1.([]int64), $3.(int64))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/****************************Show Statement*******************************/
+ShowStmt:
+	"SHOW" ShowTargetFilterable ShowLikeOrWhereOpt
+	{
+
+// C: 		stmt := $2.(*ast.ShowStmt)
+// C: 		if $3 != nil {
+// C: 			if x, ok := $3.(*ast.PatternLikeOrIlikeExpr); ok && x.Expr == nil {
+// C: 				stmt.Pattern = x
+// C: 			} else {
+// C: 				stmt.Where = $3.(ast.ExprNode)
+// C: 			}
+// C: 		}
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "CREATE" "TABLE" TableName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:    ast.ShowCreateTable,
+// C: 			Table: $4.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "CREATE" "VIEW" TableName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:    ast.ShowCreateView,
+// C: 			Table: $4.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "CREATE" "DATABASE" IfNotExists DBName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:          ast.ShowCreateDatabase,
+// C: 			IfNotExists: $4.(bool),
+// C: 			DBName:      $5,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "CREATE" "SEQUENCE" TableName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:    ast.ShowCreateSequence,
+// C: 			Table: $4.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "CREATE" "PLACEMENT" "POLICY" PolicyName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:     ast.ShowCreatePlacementPolicy,
+// C: 			DBName: $5,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "CREATE" "RESOURCE" "GROUP" ResourceGroupName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:                ast.ShowCreateResourceGroup,
+// C: 			ResourceGroupName: $5,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "CREATE" "USER" Username
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/5.7/en/show-create-user.html
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:   ast.ShowCreateUser,
+// C: 			User: $4.(*auth.UserIdentity),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "TABLE" TableName PartitionNameListOpt "REGIONS" WhereClauseOptional
+	{
+
+// C: 		stmt := &ast.ShowStmt{
+// C: 			Tp:    ast.ShowRegions,
+// C: 			Table: $3.(*ast.TableName),
+// C: 		}
+// C: 		stmt.Table.PartitionNames = $4.([]model.CIStr)
+// C: 		if $6 != nil {
+// C: 			stmt.Where = $6.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "TABLE" TableName "NEXT_ROW_ID"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:    ast.ShowTableNextRowId,
+// C: 			Table: $3.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "TABLE" TableName PartitionNameListOpt "INDEX" Identifier "REGIONS" WhereClauseOptional
+	{
+
+// C: 		stmt := &ast.ShowStmt{
+// C: 			Tp:        ast.ShowRegions,
+// C: 			Table:     $3.(*ast.TableName),
+// C: 			IndexName: model.NewCIStr($6),
+// C: 		}
+// C: 		stmt.Table.PartitionNames = $4.([]model.CIStr)
+// C: 		if $8 != nil {
+// C: 			stmt.Where = $8.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = stmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "GRANTS"
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/5.7/en/show-grants.html
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowGrants}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "GRANTS" "FOR" Username UsingRoles
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/5.7/en/show-grants.html
+// C: 		if $5 != nil {
+// C: 			$$ = &ast.ShowStmt{
+// C: 				Tp:    ast.ShowGrants,
+// C: 				User:  $4.(*auth.UserIdentity),
+// C: 				Roles: $5.([]*auth.RoleIdentity),
+// C: 			}
+// C: 		} else {
+// C: 			$$ = &ast.ShowStmt{
+// C: 				Tp:    ast.ShowGrants,
+// C: 				User:  $4.(*auth.UserIdentity),
+// C: 				Roles: nil,
+// C: 			}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "MASTER" "STATUS"
+	// "SHOW MASTER STATUS" was deprecated in MySQL 8.2.0 in favor of "SHOW BINARY LOG STATUS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowMasterStatus,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "BINARY" "LOG" "STATUS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowBinlogStatus,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" Replica "STATUS"
+	// From MySQL 8.0.22, use SHOW REPLICA STATUS in place of SHOW SLAVE STATUS,
+	// which is deprecated from that release. In releases before MySQL 8.0.22,
+	// use SHOW SLAVE STATUS.
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowReplicaStatus,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" OptFull "PROCESSLIST"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:   ast.ShowProcessList,
+// C: 			Full: $2.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "PROFILES"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowProfiles,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "PROFILE" ShowProfileTypesOpt ShowProfileArgsOpt SelectStmtLimitOpt
+	{
+
+// C: 		v := &ast.ShowStmt{
+// C: 			Tp: ast.ShowProfile,
+// C: 		}
+// C: 		if $3 != nil {
+// C: 			v.ShowProfileTypes = $3.([]int)
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			v.ShowProfileArgs = $4.(*int64)
+// C: 		}
+// C: 		if $5 != nil {
+// C: 			v.ShowProfileLimit = $5.(*ast.Limit)
+// C: 		}
+// C: 		$$ = v
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "PRIVILEGES"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowPrivileges,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "BUILTINS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowBuiltins,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "PLACEMENT" "FOR" ShowPlacementTarget
+	{
+
+// C: 		$$ = $4.(*ast.ShowStmt)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "IMPORT" "JOB" Int64Num
+	{
+
+// C: 		v := $4.(int64)
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:          ast.ShowImportJobs,
+// C: 			ImportJobID: &v,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "CREATE" "PROCEDURE" TableName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:        ast.ShowCreateProcedure,
+// C: 			Procedure: $4.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShowPlacementTarget:
+	DatabaseSym DBName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:     ast.ShowPlacementForDatabase,
+// C: 			DBName: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLE" TableName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:    ast.ShowPlacementForTable,
+// C: 			Table: $2.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLE" TableName "PARTITION" Identifier
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:        ast.ShowPlacementForPartition,
+// C: 			Table:     $2.(*ast.TableName),
+// C: 			Partition: model.NewCIStr($4),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShowProfileTypesOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ShowProfileTypes
+
+ShowProfileTypes:
+	ShowProfileType
+	{
+
+// C: 		$$ = []int{$1.(int)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ShowProfileTypes ',' ShowProfileType
+	{
+
+// C: 		l := $1.([]int)
+// C: 		l = append(l, $3.(int))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShowProfileType:
+	"CPU"
+	{
+
+// C: 		$$ = ast.ProfileTypeCPU
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MEMORY"
+	{
+
+// C: 		$$ = ast.ProfileTypeMemory
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BLOCK" "IO"
+	{
+
+// C: 		$$ = ast.ProfileTypeBlockIo
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONTEXT" "SWITCHES"
+	{
+
+// C: 		$$ = ast.ProfileTypeContextSwitch
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PAGE" "FAULTS"
+	{
+
+// C: 		$$ = ast.ProfileTypePageFaults
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IPC"
+	{
+
+// C: 		$$ = ast.ProfileTypeIpc
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SWAPS"
+	{
+
+// C: 		$$ = ast.ProfileTypeSwaps
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SOURCE"
+	{
+
+// C: 		$$ = ast.ProfileTypeSource
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALL"
+	{
+
+// C: 		$$ = ast.ProfileTypeAll
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShowProfileArgsOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FOR" "QUERY" Int64Num
+	{
+
+// C: 		v := $3.(int64)
+// C: 		$$ = &v
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UsingRoles:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"USING" RolenameList
+	{
+
+// C: 		$$ = $2.([]*auth.RoleIdentity)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShowIndexKwd:
+	"INDEX"
+|	"INDEXES"
+|	"KEYS"
+
+FromOrIn:
+	"FROM"
+|	"IN"
+
+ShowTargetFilterable:
+	"ENGINES"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowEngines}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DATABASES"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowDatabases}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONFIG"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowConfig}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	CharsetKw
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowCharset}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	OptFull "TABLES" ShowDatabaseNameOpt
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:     ast.ShowTables,
+// C: 			DBName: $3,
+// C: 			Full:   $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"OPEN" "TABLES" ShowDatabaseNameOpt
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:     ast.ShowOpenTables,
+// C: 			DBName: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLE" "STATUS" ShowDatabaseNameOpt
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:     ast.ShowTableStatus,
+// C: 			DBName: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ShowIndexKwd FromOrIn TableName
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:    ast.ShowIndex,
+// C: 			Table: $3.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ShowIndexKwd FromOrIn Identifier FromOrIn Identifier
+	{
+
+// C: 		show := &ast.ShowStmt{
+// C: 			Tp:    ast.ShowIndex,
+// C: 			Table: &ast.TableName{Name: model.NewCIStr($3), Schema: model.NewCIStr($5)},
+// C: 		}
+// C: 		$$ = show
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	OptFull FieldsOrColumns ShowTableAliasOpt ShowDatabaseNameOpt
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:     ast.ShowColumns,
+// C: 			Table:  $3.(*ast.TableName),
+// C: 			DBName: $4,
+// C: 			Full:   $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EXTENDED" OptFull FieldsOrColumns ShowTableAliasOpt ShowDatabaseNameOpt
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:       ast.ShowColumns,
+// C: 			Table:    $4.(*ast.TableName),
+// C: 			DBName:   $5,
+// C: 			Full:     $2.(bool),
+// C: 			Extended: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinCount '(' '*' ')' "WARNINGS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowWarnings, CountWarningsOrErrors: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WARNINGS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowWarnings}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	builtinCount '(' '*' ')' "ERRORS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowErrors, CountWarningsOrErrors: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ERRORS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowErrors}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	GlobalScope "VARIABLES"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:          ast.ShowVariables,
+// C: 			GlobalScope: $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	GlobalScope "STATUS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:          ast.ShowStatus,
+// C: 			GlobalScope: $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	GlobalScope "BINDINGS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:          ast.ShowBindings,
+// C: 			GlobalScope: $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COLLATION"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowCollation,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRIGGERS" ShowDatabaseNameOpt
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:     ast.ShowTriggers,
+// C: 			DBName: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BINDING_CACHE" "STATUS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowBindingCacheStatus,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PROCEDURE" "STATUS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowProcedureStatus,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FUNCTION" "STATUS"
+	{
+
+// C: 		// This statement is similar to SHOW PROCEDURE STATUS but for stored functions.
+// C: 		// See http://dev.mysql.com/doc/refman/5.7/en/show-function-status.html
+// C: 		// We do not support neither stored functions nor stored procedures.
+// C: 		// So we reuse show procedure status process logic.
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowFunctionStatus,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EVENTS" ShowDatabaseNameOpt
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp:     ast.ShowEvents,
+// C: 			DBName: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLUGINS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{
+// C: 			Tp: ast.ShowPlugins,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SESSION_STATES"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowSessionStates}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_EXTENDED"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsExtended}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_META"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsMeta, Table: &ast.TableName{Name: model.NewCIStr("STATS_META"), Schema: model.NewCIStr(mysql.SystemDB)}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_HISTOGRAMS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsHistograms, Table: &ast.TableName{Name: model.NewCIStr("STATS_HISTOGRAMS"), Schema: model.NewCIStr(mysql.SystemDB)}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_TOPN"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsTopN}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_BUCKETS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsBuckets, Table: &ast.TableName{Name: model.NewCIStr("STATS_BUCKETS"), Schema: model.NewCIStr(mysql.SystemDB)}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_HEALTHY"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsHealthy}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_LOCKED"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsLocked, Table: &ast.TableName{Name: model.NewCIStr("STATS_TABLE_LOCKED"), Schema: model.NewCIStr(mysql.SystemDB)}}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HISTOGRAMS_IN_FLIGHT"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowHistogramsInFlight}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COLUMN_STATS_USAGE"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowColumnStatsUsage}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ANALYZE" "STATUS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowAnalyzeStatus}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BACKUPS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowBackups}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESTORES"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowRestores}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLACEMENT"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowPlacement}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLACEMENT" "LABELS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowPlacementLabels}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IMPORT" "JOBS"
+	{
+
+// C: 		$$ = &ast.ShowStmt{Tp: ast.ShowImportJobs}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShowLikeOrWhereOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LIKE" SimpleExpr
+	{
+
+// C: 		$$ = &ast.PatternLikeOrIlikeExpr{
+// C: 			Pattern: $2,
+// C: 			Escape:  '\\',
+// C: 			IsLike:  true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WHERE" Expression
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+GlobalScope:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GLOBAL"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SESSION"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StatementScope:
+	{
+
+// C: 		$$ = ast.StatementScopeSession
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GLOBAL"
+	{
+
+// C: 		$$ = ast.StatementScopeGlobal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INSTANCE"
+	{
+
+// C: 		$$ = ast.StatementScopeInstance
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SESSION"
+	{
+
+// C: 		$$ = ast.StatementScopeSession
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptFull:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FULL"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShowDatabaseNameOpt:
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FromOrIn DBName
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShowTableAliasOpt:
+	FromOrIn TableName
+	{
+
+// C: 		$$ = $2.(*ast.TableName)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Replica:
+	"REPLICA"
+|	"SLAVE"
+
+FlushStmt:
+	"FLUSH" NoWriteToBinLogAliasOpt FlushOption
+	{
+
+// C: 		tmp := $3.(*ast.FlushStmt)
+// C: 		tmp.NoWriteToBinLog = $2.(bool)
+// C: 		$$ = tmp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PluginNameList:
+	Identifier
+	{
+
+// C: 		$$ = []string{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PluginNameList ',' Identifier
+	{
+
+// C: 		$$ = append($1.([]string), $3)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FlushOption:
+	"PRIVILEGES"
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp: ast.FlushPrivileges,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATUS"
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp: ast.FlushStatus,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIDB" "PLUGINS" PluginNameList
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp:      ast.FlushTiDBPlugin,
+// C: 			Plugins: $3.([]string),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"HOSTS"
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp: ast.FlushHosts,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LogTypeOpt "LOGS"
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp:      ast.FlushLogs,
+// C: 			LogType: $1.(ast.LogType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableOrTables TableNameListOpt WithReadLockOpt
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp:       ast.FlushTables,
+// C: 			Tables:   $2.([]*ast.TableName),
+// C: 			ReadLock: $3.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CLIENT_ERRORS_SUMMARY"
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp: ast.FlushClientErrorsSummary,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LogTypeOpt:
+	/* empty */
+	{
+
+// C: 		$$ = ast.LogTypeDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BINARY"
+	{
+
+// C: 		$$ = ast.LogTypeBinary
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ENGINE"
+	{
+
+// C: 		$$ = ast.LogTypeEngine
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ERROR"
+	{
+
+// C: 		$$ = ast.LogTypeError
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GENERAL"
+	{
+
+// C: 		$$ = ast.LogTypeGeneral
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SLOW"
+	{
+
+// C: 		$$ = ast.LogTypeSlow
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+NoWriteToBinLogAliasOpt:
+	%prec lowerThanLocal
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NO_WRITE_TO_BINLOG"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCAL"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableNameListOpt:
+	%prec empty
+	{
+
+// C: 		$$ = []*ast.TableName{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableNameList
+
+WithReadLockOpt:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "READ" "LOCK"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Statement:
+	EmptyStmt
+|	AdminStmt
+|	AlterDatabaseStmt
+|	AlterTableStmt
+|	AlterUserStmt
+|	AlterInstanceStmt
+|	AlterRangeStmt
+|	AlterSequenceStmt
+|	AlterPolicyStmt
+|	AlterResourceGroupStmt
+|	AnalyzeTableStmt
+|	BeginTransactionStmt
+|	BinlogStmt
+|	BRIEStmt
+|	CommitStmt
+|	DeallocateStmt
+|	DeleteFromStmt
+|	ExecuteStmt
+|	ExplainStmt
+|	CalibrateResourceStmt
+|	CreateDatabaseStmt
+|	CreateIndexStmt
+|	CreateTableStmt
+|	CreateViewStmt
+|	CreateUserStmt
+|	CreateRoleStmt
+|	CreateBindingStmt
+|	CreatePolicyStmt
+|	CreateProcedureStmt
+|	CreateResourceGroupStmt
+|	AddQueryWatchStmt
+|	CreateSequenceStmt
+|	CreateStatisticsStmt
+|	DoStmt
+|	DropDatabaseStmt
+|	DropIndexStmt
+|	DropTableStmt
+|	DropProcedureStmt
+|	DropPolicyStmt
+|	DropSequenceStmt
+|	DropViewStmt
+|	DropUserStmt
+|	DropResourceGroupStmt
+|	DropQueryWatchStmt
+|	DropRoleStmt
+|	DropStatisticsStmt
+|	DropStatsStmt
+|	DropBindingStmt
+|	FlushStmt
+|	FlashbackTableStmt
+|	FlashbackToTimestampStmt
+|	FlashbackDatabaseStmt
+|	GrantStmt
+|	GrantProxyStmt
+|	GrantRoleStmt
+|	CallStmt
+|	ImportIntoStmt
+|	InsertIntoStmt
+|	KillStmt
+|	LoadDataStmt
+|	LoadStatsStmt
+|	LockStatsStmt
+|	UnlockStatsStmt
+|	PlanReplayerStmt
+|	PreparedStmt
+|	RollbackStmt
+|	RenameTableStmt
+|	RenameUserStmt
+|	ReplaceIntoStmt
+|	RecoverTableStmt
+|	ReleaseSavepointStmt
+|	RevokeStmt
+|	RevokeRoleStmt
+|	SavepointStmt
+|	SetOprStmt
+|	SelectStmt
+|	SelectStmtWithClause
+|	SubSelect
+	{
+
+// C: 		var sel ast.StmtNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetStmt
+|	SetBindingStmt
+|	SetRoleStmt
+|	SetDefaultRoleStmt
+|	SplitRegionStmt
+|	ShowStmt
+|	TraceStmt
+|	TruncateTableStmt
+|	UpdateStmt
+|	UseStmt
+|	UnlockTablesStmt
+|	LockTablesStmt
+|	ShutdownStmt
+|	RestartStmt
+|	RecommendIndexStmt
+|	HelpStmt
+|	NonTransactionalDMLStmt
+|	OptimizeTableStmt
+|	CancelImportStmt
+
+TraceableStmt:
+	DeleteFromStmt
+|	UpdateStmt
+|	InsertIntoStmt
+|	ReplaceIntoStmt
+|	SetOprStmt
+|	SelectStmt
+|	SelectStmtWithClause
+|	SubSelect
+	{
+
+// C: 		var sel ast.StmtNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LoadDataStmt
+|	BeginTransactionStmt
+|	CommitStmt
+|	SavepointStmt
+|	ReleaseSavepointStmt
+|	RollbackStmt
+|	SetStmt
+|	AnalyzeTableStmt
+
+ExplainableStmt:
+	DeleteFromStmt
+|	UpdateStmt
+|	InsertIntoStmt
+|	ReplaceIntoStmt
+|	SetOprStmt
+|	SelectStmt
+|	SelectStmtWithClause
+|	SubSelect
+	{
+
+// C: 		var sel ast.StmtNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlterTableStmt
+|	ImportIntoStmt
+
+StatementList:
+	Statement
+	{
+
+// C: 		if $1 != nil {
+// C: 			s := $1
+// C: 			if lexer, ok := yylex.(stmtTexter); ok {
+// C: 				s.SetText(parser.lexer.client, lexer.stmtText())
+// C: 			}
+// C: 			parser.result = append(parser.result, s)
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StatementList ';' Statement
+	{
+
+// C: 		if $3 != nil {
+// C: 			s := $3
+// C: 			if lexer, ok := yylex.(stmtTexter); ok {
+// C: 				s.SetText(parser.lexer.client, lexer.stmtText())
+// C: 			}
+// C: 			parser.result = append(parser.result, s)
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Constraint:
+	ConstraintKeywordOpt ConstraintElem
+	{
+
+// C: 		cst := $2.(*ast.Constraint)
+// C: 		if $1 != nil {
+// C: 			cst.Name = $1.(string)
+// C: 			cst.IsEmptyIndex = len(cst.Name) == 0
+// C: 		}
+// C: 		$$ = cst
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+// ConstraintVectorIndex does not put in Constraint to resolve syntax conflicts.
+ConstraintVectorIndex:
+	"VECTOR" "INDEX" IfNotExists IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList
+	{
+
+// C: 		c := &ast.Constraint{
+// C: 			IfNotExists:  $3.(bool),
+// C: 			Tp:           ast.ConstraintVector,
+// C: 			Keys:         $6.([]*ast.IndexPartSpecification),
+// C: 			Name:         $4.([]interface{})[0].(*ast.NullString).String,
+// C: 			IsEmptyIndex: $4.([]interface{})[0].(*ast.NullString).Empty,
+// C: 		}
+
+// C: 		if $8 != nil {
+// C: 			c.Option = $8.(*ast.IndexOption)
+// C: 		}
+// C: 		if indexType := $4.([]interface{})[1]; indexType != nil {
+// C: 			if c.Option == nil {
+// C: 				c.Option = &ast.IndexOption{}
+// C: 			}
+// C: 			c.Option.Tp = indexType.(model.IndexType)
+// C: 		}
+// C: 		if c.Option == nil {
+// C: 			c.Option = &ast.IndexOption{Tp: model.IndexTypeHNSW}
+// C: 		} else if c.Option.Tp == model.IndexTypeInvalid {
+// C: 			c.Option.Tp = model.IndexTypeHNSW
+// C: 		}
+// C: 		if c.Option.Tp != model.IndexTypeHNSW {
+// C: 			yylex.AppendError(ErrSyntax)
+// C: 			return 1
+// C: 		}
+
+// C: 		if len(c.Keys) != 1 || c.Keys[0].Expr == nil {
+// C: 			yylex.AppendError(ErrSyntax)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = c
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ConstraintWithVectorIndex:
+	ConstraintKeywordOpt ConstraintElem
+	{
+
+// C: 		cst := $2.(*ast.Constraint)
+// C: 		if $1 != nil {
+// C: 			cst.Name = $1.(string)
+// C: 			cst.IsEmptyIndex = len(cst.Name) == 0
+// C: 		}
+// C: 		$$ = cst
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ConstraintVectorIndex
+	{
+
+// C: 		$$ = $1.(*ast.Constraint)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CheckConstraintKeyword:
+	"CHECK"
+|	"CONSTRAINT"
+
+TableElement:
+	ColumnDef
+|	ConstraintWithVectorIndex
+
+TableElementList:
+	TableElement
+	{
+
+// C: 		if $1 != nil {
+// C: 			$$ = []interface{}{$1.(interface{})}
+// C: 		} else {
+// C: 			$$ = []interface{}{}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableElementList ',' TableElement
+	{
+
+// C: 		if $3 != nil {
+// C: 			$$ = append($1.([]interface{}), $3)
+// C: 		} else {
+// C: 			$$ = $1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableElementListOpt:
+	/* empty */ %prec lowerThanCreateTableSelect
+	{
+
+// C: 		var columnDefs []*ast.ColumnDef
+// C: 		var constraints []*ast.Constraint
+// C: 		$$ = &ast.CreateTableStmt{
+// C: 			Cols:        columnDefs,
+// C: 			Constraints: constraints,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'(' TableElementList ')'
+	{
+
+// C: 		tes := $2.([]interface{})
+// C: 		var columnDefs []*ast.ColumnDef
+// C: 		var constraints []*ast.Constraint
+// C: 		for _, te := range tes {
+// C: 			switch te := te.(type) {
+// C: 			case *ast.ColumnDef:
+// C: 				columnDefs = append(columnDefs, te)
+// C: 			case *ast.Constraint:
+// C: 				constraints = append(constraints, te)
+// C: 			}
+// C: 		}
+// C: 		$$ = &ast.CreateTableStmt{
+// C: 			Cols:        columnDefs,
+// C: 			Constraints: constraints,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableOption:
+	PartDefOption
+|	DefaultKwdOpt CharsetKw EqOpt CharsetName
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionCharset, StrValue: $4,
+// C: 			UintValue: ast.TableOptionCharsetWithoutConvertTo}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DefaultKwdOpt "COLLATE" EqOpt CollationName
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionCollate, StrValue: $4,
+// C: 			UintValue: ast.TableOptionCharsetWithoutConvertTo}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ForceOpt "AUTO_INCREMENT" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionAutoIncrement, UintValue: $4.(uint64), BoolValue: $1.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AUTO_ID_CACHE" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionAutoIdCache, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ForceOpt "AUTO_RANDOM_BASE" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionAutoRandomBase, UintValue: $4.(uint64), BoolValue: $1.(bool)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"AVG_ROW_LENGTH" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionAvgRowLength, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONNECTION" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionConnection, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHECKSUM" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionCheckSum, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLE_CHECKSUM" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionTableCheckSum, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionPassword, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COMPRESSION" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionCompression, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"KEY_BLOCK_SIZE" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionKeyBlockSize, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DELAY_KEY_WRITE" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionDelayKeyWrite, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RowFormat
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionRowFormat, UintValue: $1.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_PERSISTENT" EqOpt StatsPersistentVal
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsPersistent}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_AUTO_RECALC" EqOpt LengthNum
+	{
+
+// C: 		n := $3.(uint64)
+// C: 		if n != 0 && n != 1 {
+// C: 			yylex.AppendError(yylex.Errorf("The value of STATS_AUTO_RECALC must be one of [0|1|DEFAULT]."))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsAutoRecalc, UintValue: n}
+// C: 		yylex.AppendError(yylex.Errorf("The STATS_AUTO_RECALC is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_AUTO_RECALC" EqOpt "DEFAULT"
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsAutoRecalc, Default: true}
+// C: 		yylex.AppendError(yylex.Errorf("The STATS_AUTO_RECALC is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_SAMPLE_PAGES" EqOpt LengthNum
+	{
+
+// C: 		// Parse it but will ignore it.
+// C: 		// In MySQL, STATS_SAMPLE_PAGES=N(Where 0<N<=65535) or STAS_SAMPLE_PAGES=DEFAULT.
+// C: 		// Cause we don't support it, so we don't check range of the value.
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsSamplePages, UintValue: $3.(uint64)}
+// C: 		yylex.AppendError(yylex.Errorf("The STATS_SAMPLE_PAGES is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_SAMPLE_PAGES" EqOpt "DEFAULT"
+	{
+
+// C: 		// Parse it but will ignore it.
+// C: 		// In MySQL, default value of STATS_SAMPLE_PAGES is 0.
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsSamplePages, Default: true}
+// C: 		yylex.AppendError(yylex.Errorf("The STATS_SAMPLE_PAGES is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_BUCKETS" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsBuckets, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_TOPN" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsTopN, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_SAMPLE_RATE" EqOpt NumLiteral
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsSampleRate, Value: ast.NewValueExpr($3, "", "")}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_COL_CHOICE" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsColsChoice, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STATS_COL_LIST" EqOpt stringLit
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsColList, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHARD_ROW_ID_BITS" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionShardRowID, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PRE_SPLIT_REGIONS" EqOpt LengthNum
+	{
+
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionPreSplitRegion, UintValue: $3.(uint64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PACK_KEYS" EqOpt StatsPersistentVal
+	{
+
+// C: 		// Parse it but will ignore it.
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionPackKeys}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STORAGE" "MEMORY"
+	{
+
+// C: 		// Parse it but will ignore it.
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStorageMedia, StrValue: "MEMORY"}
+// C: 		yylex.AppendError(yylex.Errorf("The STORAGE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STORAGE" "DISK"
+	{
+
+// C: 		// Parse it but will ignore it.
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStorageMedia, StrValue: "DISK"}
+// C: 		yylex.AppendError(yylex.Errorf("The STORAGE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SECONDARY_ENGINE" EqOpt "NULL"
+	{
+
+// C: 		// Parse it but will ignore it
+// C: 		// See https://github.com/mysql/mysql-server/blob/8.0/sql/sql_yacc.yy#L5977-L5984
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionSecondaryEngineNull}
+// C: 		yylex.AppendError(yylex.Errorf("The SECONDARY_ENGINE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SECONDARY_ENGINE" EqOpt StringName
+	{
+
+// C: 		// Parse it but will ignore it
+// C: 		// See https://github.com/mysql/mysql-server/blob/8.0/sql/sql_yacc.yy#L5977-L5984
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionSecondaryEngine, StrValue: $3}
+// C: 		yylex.AppendError(yylex.Errorf("The SECONDARY_ENGINE clause is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNION" EqOpt '(' TableNameListOpt ')'
+	{
+
+// C: 		// Parse it but will ignore it
+// C: 		$$ = &ast.TableOption{
+// C: 			Tp:         ast.TableOptionUnion,
+// C: 			TableNames: $4.([]*ast.TableName),
+// C: 		}
+// C: 		yylex.AppendError(yylex.Errorf("The UNION option is parsed but ignored by all storage engines."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ENCRYPTION" EqOpt EncryptionOpt
+	{
+
+// C: 		// Parse it but will ignore it
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionEncryption, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TTL" EqOpt Identifier '+' "INTERVAL" Literal TimeUnit
+	{
+
+// C: 		$$ = &ast.TableOption{
+// C: 			Tp:            ast.TableOptionTTL,
+// C: 			ColumnName:    &ast.ColumnName{Name: model.NewCIStr($3)},
+// C: 			Value:         ast.NewValueExpr($6, parser.charset, parser.collation),
+// C: 			TimeUnitValue: &ast.TimeUnitExpr{Unit: $7.(ast.TimeUnitType)},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TTL_ENABLE" EqOpt stringLit
+	{
+
+// C: 		onOrOff := strings.ToLower($3)
+// C: 		if onOrOff == "on" {
+// C: 			$$ = &ast.TableOption{Tp: ast.TableOptionTTLEnable, BoolValue: true}
+// C: 		} else if onOrOff == "off" {
+// C: 			$$ = &ast.TableOption{Tp: ast.TableOptionTTLEnable, BoolValue: false}
+// C: 		} else {
+// C: 			yylex.AppendError(yylex.Errorf("The TTL_ENABLE option has to be set 'ON' or 'OFF'"))
+// C: 			return 1
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TTL_JOB_INTERVAL" EqOpt stringLit
+	{
+
+// C: 		_, err := duration.ParseDuration($3)
+// C: 		if err != nil {
+// C: 			yylex.AppendError(yylex.Errorf("The TTL_JOB_INTERVAL option is not a valid duration: %s", err.Error()))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.TableOption{Tp: ast.TableOptionTTLJobInterval, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ForceOpt:
+	/* empty */
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FORCE"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StatsPersistentVal:
+	"DEFAULT"
+	{}
+|	LengthNum
+	{}
+
+CreateTableOptionListOpt:
+	/* empty */ %prec lowerThanCreateTableSelect
+	{
+
+// C: 		$$ = []*ast.TableOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableOptionList %prec lowerThanComma
+
+TableOptionList:
+	TableOption
+	{
+
+// C: 		$$ = []*ast.TableOption{$1.(*ast.TableOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableOptionList TableOption
+	{
+
+// C: 		$$ = append($1.([]*ast.TableOption), $2.(*ast.TableOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableOptionList ',' TableOption
+	{
+
+// C: 		$$ = append($1.([]*ast.TableOption), $3.(*ast.TableOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptTable:
+	{}
+|	"TABLE"
+
+TruncateTableStmt:
+	"TRUNCATE" OptTable TableName
+	{
+
+// C: 		$$ = &ast.TruncateTableStmt{Table: $3.(*ast.TableName)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RowFormat:
+	"ROW_FORMAT" EqOpt "DEFAULT"
+	{
+
+// C: 		$$ = ast.RowFormatDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "DYNAMIC"
+	{
+
+// C: 		$$ = ast.RowFormatDynamic
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "FIXED"
+	{
+
+// C: 		$$ = ast.RowFormatFixed
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "COMPRESSED"
+	{
+
+// C: 		$$ = ast.RowFormatCompressed
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "REDUNDANT"
+	{
+
+// C: 		$$ = ast.RowFormatRedundant
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "COMPACT"
+	{
+
+// C: 		$$ = ast.RowFormatCompact
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_DEFAULT"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatDefault
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_FAST"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatFast
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_SMALL"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatSmall
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_ZLIB"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatZlib
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_ZSTD"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatZstd
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_QUICKLZ"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatQuickLZ
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_LZMA"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatLzma
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_SNAPPY"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatSnappy
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ROW_FORMAT" EqOpt "TOKUDB_UNCOMPRESSED"
+	{
+
+// C: 		$$ = ast.TokuDBRowFormatUncompressed
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*************************************Type Begin***************************************/
+Type:
+	NumericType
+|	StringType
+|	DateAndTimeType
+
+NumericType:
+	IntegerType OptFieldLen FieldOpts
+	{
+
+// C: 		// TODO: check flen 0
+// C: 		tp := types.NewFieldType($1.(byte))
+// C: 		tp.SetFlen($2.(int))
+// C: 		for _, o := range $3.([]*ast.TypeOpt) {
+// C: 			if o.IsUnsigned {
+// C: 				tp.AddFlag(mysql.UnsignedFlag)
+// C: 			}
+// C: 			if o.IsZerofill {
+// C: 				tp.AddFlag(mysql.ZerofillFlag)
+// C: 			}
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BooleanType FieldOpts
+	{
+
+// C: 		// TODO: check flen 0
+// C: 		tp := types.NewFieldType($1.(byte))
+// C: 		tp.SetFlen(1)
+// C: 		for _, o := range $2.([]*ast.TypeOpt) {
+// C: 			if o.IsUnsigned {
+// C: 				tp.AddFlag(mysql.UnsignedFlag)
+// C: 			}
+// C: 			if o.IsZerofill {
+// C: 				tp.AddFlag(mysql.ZerofillFlag)
+// C: 			}
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FixedPointType FloatOpt FieldOpts
+	{
+
+// C: 		fopt := $2.(*ast.FloatOpt)
+// C: 		tp := types.NewFieldType($1.(byte))
+// C: 		tp.SetFlen(fopt.Flen)
+// C: 		tp.SetDecimal(fopt.Decimal)
+// C: 		for _, o := range $3.([]*ast.TypeOpt) {
+// C: 			if o.IsUnsigned {
+// C: 				tp.AddFlag(mysql.UnsignedFlag)
+// C: 			}
+// C: 			if o.IsZerofill {
+// C: 				tp.AddFlag(mysql.ZerofillFlag)
+// C: 			}
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FloatingPointType FloatOpt FieldOpts
+	{
+
+// C: 		fopt := $2.(*ast.FloatOpt)
+// C: 		tp := types.NewFieldType($1.(byte))
+// C: 		// check for a double(10) for syntax error
+// C: 		if tp.GetType() == mysql.TypeDouble && parser.strictDoubleFieldType {
+// C: 			if fopt.Flen != types.UnspecifiedLength && fopt.Decimal == types.UnspecifiedLength {
+// C: 				yylex.AppendError(ErrSyntax)
+// C: 				return 1
+// C: 			}
+// C: 		}
+// C: 		tp.SetFlen(fopt.Flen)
+// C: 		if tp.GetType() == mysql.TypeFloat && fopt.Decimal == types.UnspecifiedLength && tp.GetFlen() <= mysql.MaxDoublePrecisionLength {
+// C: 			if tp.GetFlen() > mysql.MaxFloatPrecisionLength {
+// C: 				tp.SetType(mysql.TypeDouble)
+// C: 			}
+// C: 			tp.SetFlen(types.UnspecifiedLength)
+// C: 		}
+// C: 		tp.SetDecimal(fopt.Decimal)
+// C: 		for _, o := range $3.([]*ast.TypeOpt) {
+// C: 			if o.IsUnsigned {
+// C: 				tp.AddFlag(mysql.UnsignedFlag)
+// C: 			}
+// C: 			if o.IsZerofill {
+// C: 				tp.AddFlag(mysql.ZerofillFlag)
+// C: 			}
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BitValueType OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType($1.(byte))
+// C: 		tp.SetFlen($2.(int))
+// C: 		if tp.GetFlen() == types.UnspecifiedLength {
+// C: 			tp.SetFlen(1)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IntegerType:
+	"TINYINT"
+	{
+
+// C: 		$$ = mysql.TypeTiny
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SMALLINT"
+	{
+
+// C: 		$$ = mysql.TypeShort
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MEDIUMINT"
+	{
+
+// C: 		$$ = mysql.TypeInt24
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MIDDLEINT"
+	{
+
+// C: 		$$ = mysql.TypeInt24
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INT"
+	{
+
+// C: 		$$ = mysql.TypeLong
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INT1"
+	{
+
+// C: 		$$ = mysql.TypeTiny
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INT2"
+	{
+
+// C: 		$$ = mysql.TypeShort
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INT3"
+	{
+
+// C: 		$$ = mysql.TypeInt24
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INT4"
+	{
+
+// C: 		$$ = mysql.TypeLong
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INT8"
+	{
+
+// C: 		$$ = mysql.TypeLonglong
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INTEGER"
+	{
+
+// C: 		$$ = mysql.TypeLong
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BIGINT"
+	{
+
+// C: 		$$ = mysql.TypeLonglong
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BooleanType:
+	"BOOL"
+	{
+
+// C: 		$$ = mysql.TypeTiny
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BOOLEAN"
+	{
+
+// C: 		$$ = mysql.TypeTiny
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptInteger:
+	{}
+|	"INTEGER"
+|	"INT"
+
+FixedPointType:
+	"DECIMAL"
+	{
+
+// C: 		$$ = mysql.TypeNewDecimal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NUMERIC"
+	{
+
+// C: 		$$ = mysql.TypeNewDecimal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FIXED"
+	{
+
+// C: 		$$ = mysql.TypeNewDecimal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FloatingPointType:
+	"FLOAT"
+	{
+
+// C: 		$$ = mysql.TypeFloat
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REAL"
+	{
+
+// C: 		if parser.lexer.GetSQLMode().HasRealAsFloatMode() {
+// C: 			$$ = mysql.TypeFloat
+// C: 		} else {
+// C: 			$$ = mysql.TypeDouble
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DOUBLE"
+	{
+
+// C: 		$$ = mysql.TypeDouble
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DOUBLE" "PRECISION"
+	{
+
+// C: 		$$ = mysql.TypeDouble
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FLOAT4"
+	{
+
+// C: 		$$ = mysql.TypeFloat
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FLOAT8"
+	{
+
+// C: 		$$ = mysql.TypeDouble
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BitValueType:
+	"BIT"
+	{
+
+// C: 		$$ = mysql.TypeBit
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StringType:
+	Char FieldLen OptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeString)
+// C: 		tp.SetFlen($2.(int))
+// C: 		tp.SetCharset($3.(*ast.OptBinary).Charset)
+// C: 		if $3.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Char OptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeString)
+// C: 		tp.SetCharset($2.(*ast.OptBinary).Charset)
+// C: 		if $2.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NChar FieldLen OptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeString)
+// C: 		tp.SetFlen($2.(int))
+// C: 		tp.SetCharset($3.(*ast.OptBinary).Charset)
+// C: 		if $3.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NChar OptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeString)
+// C: 		tp.SetCharset($2.(*ast.OptBinary).Charset)
+// C: 		if $2.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Varchar FieldLen OptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeVarchar)
+// C: 		tp.SetFlen($2.(int))
+// C: 		tp.SetCharset($3.(*ast.OptBinary).Charset)
+// C: 		if $3.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	NVarchar FieldLen OptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeVarchar)
+// C: 		tp.SetFlen($2.(int))
+// C: 		tp.SetCharset($3.(*ast.OptBinary).Charset)
+// C: 		if $3.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BINARY" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeString)
+// C: 		tp.SetFlen($2.(int))
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CharsetBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VARBINARY" FieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeVarchar)
+// C: 		tp.SetFlen($2.(int))
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CharsetBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	BlobType
+	{
+
+// C: 		tp := $1.(*types.FieldType)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CharsetBin)
+// C: 		tp.AddFlag(mysql.BinaryFlag)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TextType OptCharsetWithOptBinary
+	{
+
+// C: 		tp := $1.(*types.FieldType)
+// C: 		tp.SetCharset($2.(*ast.OptBinary).Charset)
+// C: 		if $2.(*ast.OptBinary).Charset == charset.CharsetBin {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 			tp.SetCollate(charset.CollationBin)
+// C: 		}
+// C: 		if $2.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ENUM" '(' TextStringList ')' OptCharsetWithOptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeEnum)
+// C: 		elems := $3.([]*ast.TextString)
+// C: 		opt := $5.(*ast.OptBinary)
+// C: 		tp.SetElems(make([]string, len(elems)))
+// C: 		fieldLen := -1 // enum_flen = max(ele_flen)
+// C: 		for i, e := range elems {
+// C: 			trimmed := strings.TrimRight(e.Value, " ")
+// C: 			tp.SetElemWithIsBinaryLit(i, trimmed, e.IsBinaryLiteral)
+// C: 			if len(trimmed) > fieldLen {
+// C: 				fieldLen = len(trimmed)
+// C: 			}
+// C: 		}
+// C: 		tp.SetFlen(fieldLen)
+// C: 		tp.SetCharset(opt.Charset)
+// C: 		if opt.IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" '(' TextStringList ')' OptCharsetWithOptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeSet)
+// C: 		elems := $3.([]*ast.TextString)
+// C: 		opt := $5.(*ast.OptBinary)
+// C: 		tp.SetElems(make([]string, len(elems)))
+// C: 		fieldLen := len(elems) - 1 // set_flen = sum(ele_flen) + number_of_ele - 1
+// C: 		for i, e := range elems {
+// C: 			trimmed := strings.TrimRight(e.Value, " ")
+// C: 			tp.SetElemWithIsBinaryLit(i, trimmed, e.IsBinaryLiteral)
+// C: 			fieldLen += len(trimmed)
+// C: 		}
+// C: 		tp.SetFlen(fieldLen)
+// C: 		tp.SetCharset(opt.Charset)
+// C: 		if opt.IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"JSON"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeJSON)
+// C: 		tp.SetDecimal(0)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LONG" Varchar OptCharsetWithOptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
+// C: 		tp.SetCharset($3.(*ast.OptBinary).Charset)
+// C: 		if $3.(*ast.OptBinary).Charset == charset.CharsetBin {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 			tp.SetCollate(charset.CollationBin)
+// C: 		}
+// C: 		if $3.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LONG" OptCharsetWithOptBinary
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
+// C: 		tp.SetCharset($2.(*ast.OptBinary).Charset)
+// C: 		if $2.(*ast.OptBinary).Charset == charset.CharsetBin {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 			tp.SetCollate(charset.CollationBin)
+// C: 		}
+// C: 		if $2.(*ast.OptBinary).IsBinary {
+// C: 			tp.AddFlag(mysql.BinaryFlag)
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"VECTOR" OptVectorElementType OptFieldLen
+	{
+
+// C: 		elementType := $2.(*ast.VectorElementType)
+// C: 		if elementType.Tp != mysql.TypeFloat {
+// C: 			yylex.AppendError(yylex.Errorf("Only VECTOR is supported for now"))
+// C: 		}
+// C: 		tp := types.NewFieldType(mysql.TypeTiDBVectorFloat32)
+// C: 		tp.SetFlen($3.(int))
+// C: 		tp.SetDecimal(0)
+// C: 		tp.SetCharset(charset.CharsetBin)
+// C: 		tp.SetCollate(charset.CollationBin)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Char:
+	"CHARACTER"
+|	"CHAR"
+
+NChar:
+	"NCHAR"
+|	"NATIONAL" "CHARACTER"
+|	"NATIONAL" "CHAR"
+
+Varchar:
+	"CHARACTER" "VARYING"
+|	"CHAR" "VARYING"
+|	"VARCHAR"
+|	"VARCHARACTER"
+
+NVarchar:
+	"NATIONAL" "VARCHAR"
+|	"NATIONAL" "VARCHARACTER"
+|	"NVARCHAR"
+|	"NCHAR" "VARCHAR"
+|	"NCHAR" "VARCHARACTER"
+|	"NATIONAL" "CHARACTER" "VARYING"
+|	"NATIONAL" "CHAR" "VARYING"
+|	"NCHAR" "VARYING"
+
+Year:
+	"YEAR"
+|	"SQL_TSI_YEAR"
+
+BlobType:
+	"TINYBLOB"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeTinyBlob)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BLOB" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeBlob)
+// C: 		tp.SetFlen($2.(int))
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MEDIUMBLOB"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LONGBLOB"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeLongBlob)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LONG" "VARBINARY"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TextType:
+	"TINYTEXT"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeTinyBlob)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TEXT" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeBlob)
+// C: 		tp.SetFlen($2.(int))
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MEDIUMTEXT"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LONGTEXT"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeLongBlob)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptCharsetWithOptBinary:
+	OptBinary
+|	"ASCII"
+	{
+
+// C: 		$$ = &ast.OptBinary{
+// C: 			IsBinary: false,
+// C: 			Charset:  charset.CharsetLatin1,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNICODE"
+	{
+
+// C: 		cs, err := charset.GetCharsetInfo("ucs2")
+// C: 		if err != nil {
+// C: 			yylex.AppendError(ErrUnknownCharacterSet.GenWithStackByArgs("ucs2"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.OptBinary{
+// C: 			IsBinary: false,
+// C: 			Charset:  cs.Name,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BYTE"
+	{
+
+// C: 		$$ = &ast.OptBinary{
+// C: 			IsBinary: false,
+// C: 			Charset:  charset.CharsetBin,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DateAndTimeType:
+	"DATE"
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeDate)
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DATETIME" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeDatetime)
+// C: 		tp.SetFlen(mysql.MaxDatetimeWidthNoFsp)
+// C: 		tp.SetDecimal($2.(int))
+// C: 		if tp.GetDecimal() > 0 {
+// C: 			tp.SetFlen(tp.GetFlen() + 1 + tp.GetDecimal())
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIMESTAMP" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeTimestamp)
+// C: 		tp.SetFlen(mysql.MaxDatetimeWidthNoFsp)
+// C: 		tp.SetDecimal($2.(int))
+// C: 		if tp.GetDecimal() > 0 {
+// C: 			tp.SetFlen(tp.GetFlen() + 1 + tp.GetDecimal())
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TIME" OptFieldLen
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeDuration)
+// C: 		tp.SetFlen(mysql.MaxDurationWidthNoFsp)
+// C: 		tp.SetDecimal($2.(int))
+// C: 		if tp.GetDecimal() > 0 {
+// C: 			tp.SetFlen(tp.GetFlen() + 1 + tp.GetDecimal())
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Year OptFieldLen FieldOpts
+	{
+
+// C: 		tp := types.NewFieldType(mysql.TypeYear)
+// C: 		tp.SetFlen($2.(int))
+// C: 		if tp.GetFlen() != types.UnspecifiedLength && tp.GetFlen() != 4 {
+// C: 			yylex.AppendError(ErrInvalidYearColumnLength.GenWithStackByArgs())
+// C: 			return -1
+// C: 		}
+// C: 		$$ = tp
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FieldLen:
+	'(' LengthNum ')'
+	{
+
+// C: 		$$ = int($2.(uint64))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptFieldLen:
+	{
+
+// C: 		$$ = types.UnspecifiedLength
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FieldLen
+
+FieldOpt:
+	"UNSIGNED"
+	{
+
+// C: 		$$ = &ast.TypeOpt{IsUnsigned: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SIGNED"
+	{
+
+// C: 		$$ = &ast.TypeOpt{IsUnsigned: false}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ZEROFILL"
+	{
+
+// C: 		$$ = &ast.TypeOpt{IsZerofill: true, IsUnsigned: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FieldOpts:
+	{
+
+// C: 		$$ = []*ast.TypeOpt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FieldOpts FieldOpt
+	{
+
+// C: 		$$ = append($1.([]*ast.TypeOpt), $2.(*ast.TypeOpt))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FloatOpt:
+	{
+
+// C: 		$$ = &ast.FloatOpt{Flen: types.UnspecifiedLength, Decimal: types.UnspecifiedLength}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FieldLen
+	{
+
+// C: 		$$ = &ast.FloatOpt{Flen: $1.(int), Decimal: types.UnspecifiedLength}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Precision
+
+Precision:
+	'(' LengthNum ',' LengthNum ')'
+	{
+
+// C: 		$$ = &ast.FloatOpt{Flen: int($2.(uint64)), Decimal: int($4.(uint64))}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptBinMod:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BINARY"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptVectorElementType:
+	{
+
+// C: 		$$ = &ast.VectorElementType{
+// C: 			Tp: mysql.TypeFloat,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'<' "FLOAT" '>'
+	{
+
+// C: 		$$ = &ast.VectorElementType{
+// C: 			Tp: mysql.TypeFloat,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'<' "DOUBLE" '>'
+	{
+
+// C: 		$$ = &ast.VectorElementType{
+// C: 			Tp: mysql.TypeDouble,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptBinary:
+	{
+
+// C: 		$$ = &ast.OptBinary{
+// C: 			IsBinary: false,
+// C: 			Charset:  "",
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"BINARY" OptCharset
+	{
+
+// C: 		$$ = &ast.OptBinary{
+// C: 			IsBinary: true,
+// C: 			Charset:  $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	CharsetKw CharsetName OptBinMod
+	{
+
+// C: 		$$ = &ast.OptBinary{
+// C: 			IsBinary: $3.(bool),
+// C: 			Charset:  $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptCharset:
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	CharsetKw CharsetName
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CharsetKw:
+	"CHARACTER" "SET"
+|	"CHARSET"
+|	"CHAR" "SET"
+
+OptCollate:
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COLLATE" CollationName
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StringList:
+	stringLit
+	{
+
+// C: 		$$ = []string{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StringList ',' stringLit
+	{
+
+// C: 		$$ = append($1.([]string), $3)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TextString:
+	stringLit
+	{
+
+// C: 		$$ = &ast.TextString{Value: $1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	hexLit
+	{
+
+// C: 		$$ = &ast.TextString{Value: $1.(ast.BinaryLiteral).ToString(), IsBinaryLiteral: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	bitLit
+	{
+
+// C: 		$$ = &ast.TextString{Value: $1.(ast.BinaryLiteral).ToString(), IsBinaryLiteral: true}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TextStringList:
+	TextString
+	{
+
+// C: 		$$ = []*ast.TextString{$1.(*ast.TextString)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TextStringList ',' TextString
+	{
+
+// C: 		$$ = append($1.([]*ast.TextString), $3.(*ast.TextString))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StringName:
+	stringLit
+|	Identifier
+
+StringNameOrBRIEOptionKeyword:
+	StringName
+|	"IGNORE"
+|	"REPLACE"
+
+/***********************************************************************************
+ * Update Statement
+ * See https://dev.mysql.com/doc/refman/5.7/en/update.html
+ ***********************************************************************************/
+UpdateStmt:
+	UpdateStmtNoWith
+|	WithClause UpdateStmtNoWith
+	{
+
+// C: 		u := $2.(*ast.UpdateStmt)
+// C: 		u.With = $1.(*ast.WithClause)
+// C: 		$$ = u
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UpdateStmtNoWith:
+	"UPDATE" TableOptimizerHintsOpt PriorityOpt IgnoreOptional TableRef "SET" AssignmentList WhereClauseOptional OrderByOptional LimitClause
+	{
+
+// C: 		var refs *ast.Join
+// C: 		if x, ok := $5.(*ast.Join); ok {
+// C: 			refs = x
+// C: 		} else {
+// C: 			refs = &ast.Join{Left: $5.(ast.ResultSetNode)}
+// C: 		}
+// C: 		st := &ast.UpdateStmt{
+// C: 			Priority:  $3.(mysql.PriorityEnum),
+// C: 			TableRefs: &ast.TableRefsClause{TableRefs: refs},
+// C: 			List:      $7.([]*ast.Assignment),
+// C: 			IgnoreErr: $4.(bool),
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			st.TableHints = $2.([]*ast.TableOptimizerHint)
+// C: 		}
+// C: 		if $8 != nil {
+// C: 			st.Where = $8.(ast.ExprNode)
+// C: 		}
+// C: 		if $9 != nil {
+// C: 			st.Order = $9.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $10 != nil {
+// C: 			st.Limit = $10.(*ast.Limit)
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UPDATE" TableOptimizerHintsOpt PriorityOpt IgnoreOptional TableRefs "SET" AssignmentList WhereClauseOptional
+	{
+
+// C: 		st := &ast.UpdateStmt{
+// C: 			Priority:  $3.(mysql.PriorityEnum),
+// C: 			TableRefs: &ast.TableRefsClause{TableRefs: $5.(*ast.Join)},
+// C: 			List:      $7.([]*ast.Assignment),
+// C: 			IgnoreErr: $4.(bool),
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			st.TableHints = $2.([]*ast.TableOptimizerHint)
+// C: 		}
+// C: 		if $8 != nil {
+// C: 			st.Where = $8.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UseStmt:
+	"USE" DBName
+	{
+
+// C: 		$$ = &ast.UseStmt{DBName: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WhereClause:
+	"WHERE" Expression
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WhereClauseOptional:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	WhereClause
+
+/************************************************************************************
+ *  Account Management Statements
+ *  https://dev.mysql.com/doc/refman/5.7/en/account-management-sql.html
+ ************************************************************************************/
+CreateUserStmt:
+	"CREATE" "USER" IfNotExists UserSpecList RequireClauseOpt ConnectionOptions PasswordOrLockOptions CommentOrAttributeOption ResourceGroupNameOption
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/8.0/en/create-user.html
+// C: 		ret := &ast.CreateUserStmt{
+// C: 			IsCreateRole:          false,
+// C: 			IfNotExists:           $3.(bool),
+// C: 			Specs:                 $4.([]*ast.UserSpec),
+// C: 			AuthTokenOrTLSOptions: $5.([]*ast.AuthTokenOrTLSOption),
+// C: 			ResourceOptions:       $6.([]*ast.ResourceOption),
+// C: 			PasswordOrLockOptions: $7.([]*ast.PasswordOrLockOption),
+// C: 		}
+// C: 		if $8 != nil {
+// C: 			ret.CommentOrAttributeOption = $8.(*ast.CommentOrAttributeOption)
+// C: 		}
+// C: 		if $9 != nil {
+// C: 			ret.ResourceGroupNameOption = $9.(*ast.ResourceGroupNameOption)
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CreateRoleStmt:
+	"CREATE" "ROLE" IfNotExists RoleSpecList
+	{
+
+// C: 		// See https://dev.mysql.com/doc/refman/8.0/en/create-role.html
+// C: 		$$ = &ast.CreateUserStmt{
+// C: 			IsCreateRole: true,
+// C: 			IfNotExists:  $3.(bool),
+// C: 			Specs:        $4.([]*ast.UserSpec),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/* See http://dev.mysql.com/doc/refman/8.0/en/alter-user.html */
+AlterUserStmt:
+	"ALTER" "USER" IfExists UserSpecList RequireClauseOpt ConnectionOptions PasswordOrLockOptions CommentOrAttributeOption ResourceGroupNameOption
+	{
+
+// C: 		ret := &ast.AlterUserStmt{
+// C: 			IfExists:              $3.(bool),
+// C: 			Specs:                 $4.([]*ast.UserSpec),
+// C: 			AuthTokenOrTLSOptions: $5.([]*ast.AuthTokenOrTLSOption),
+// C: 			ResourceOptions:       $6.([]*ast.ResourceOption),
+// C: 			PasswordOrLockOptions: $7.([]*ast.PasswordOrLockOption),
+// C: 		}
+// C: 		if $8 != nil {
+// C: 			ret.CommentOrAttributeOption = $8.(*ast.CommentOrAttributeOption)
+// C: 		}
+// C: 		if $9 != nil {
+// C: 			ret.ResourceGroupNameOption = $9.(*ast.ResourceGroupNameOption)
+// C: 		}
+// C: 		$$ = ret
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" "USER" IfExists "USER" '(' ')' "IDENTIFIED" "BY" AuthString
+	{
+
+// C: 		auth := &ast.AuthOption{
+// C: 			AuthString:   $9,
+// C: 			ByAuthString: true,
+// C: 		}
+// C: 		$$ = &ast.AlterUserStmt{
+// C: 			IfExists:    $3.(bool),
+// C: 			CurrentAuth: auth,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/* See https://dev.mysql.com/doc/refman/8.0/en/alter-instance.html */
+AlterInstanceStmt:
+	"ALTER" "INSTANCE" InstanceOption
+	{
+
+// C: 		$$ = $3.(*ast.AlterInstanceStmt)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterRangeStmt:
+	"ALTER" "RANGE" Identifier PlacementPolicyOption
+	{
+
+// C: 		option := $4.(*ast.PlacementOption)
+// C: 		$$ = &ast.AlterRangeStmt{RangeName: model.NewCIStr($3), PlacementOption: option}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+InstanceOption:
+	"RELOAD" "TLS"
+	{
+
+// C: 		$$ = &ast.AlterInstanceStmt{
+// C: 			ReloadTLS: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RELOAD" "TLS" "NO" "ROLLBACK" "ON" "ERROR"
+	{
+
+// C: 		$$ = &ast.AlterInstanceStmt{
+// C: 			ReloadTLS:         true,
+// C: 			NoRollbackOnError: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UserSpec:
+	Username AuthOption
+	{
+
+// C: 		userSpec := &ast.UserSpec{
+// C: 			User: $1.(*auth.UserIdentity),
+// C: 		}
+// C: 		if $2 != nil {
+// C: 			userSpec.AuthOpt = $2.(*ast.AuthOption)
+// C: 		}
+// C: 		$$ = userSpec
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UserSpecList:
+	UserSpec
+	{
+
+// C: 		$$ = []*ast.UserSpec{$1.(*ast.UserSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UserSpecList ',' UserSpec
+	{
+
+// C: 		$$ = append($1.([]*ast.UserSpec), $3.(*ast.UserSpec))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ConnectionOptions:
+	{
+
+// C: 		l := []*ast.ResourceOption{}
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" ConnectionOptionList
+	{
+
+// C: 		$$ = $2
+// C: 		yylex.AppendError(yylex.Errorf("TiDB does not support WITH ConnectionOptions now, they would be parsed but ignored."))
+// C: 		parser.lastErrorAsWarn()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ConnectionOptionList:
+	ConnectionOption
+	{
+
+// C: 		$$ = []*ast.ResourceOption{$1.(*ast.ResourceOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ConnectionOptionList ConnectionOption
+	{
+
+// C: 		l := $1.([]*ast.ResourceOption)
+// C: 		l = append(l, $2.(*ast.ResourceOption))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ConnectionOption:
+	"MAX_QUERIES_PER_HOUR" Int64Num
+	{
+
+// C: 		$$ = &ast.ResourceOption{
+// C: 			Type:  ast.MaxQueriesPerHour,
+// C: 			Count: $2.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MAX_UPDATES_PER_HOUR" Int64Num
+	{
+
+// C: 		$$ = &ast.ResourceOption{
+// C: 			Type:  ast.MaxUpdatesPerHour,
+// C: 			Count: $2.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MAX_CONNECTIONS_PER_HOUR" Int64Num
+	{
+
+// C: 		$$ = &ast.ResourceOption{
+// C: 			Type:  ast.MaxConnectionsPerHour,
+// C: 			Count: $2.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MAX_USER_CONNECTIONS" Int64Num
+	{
+
+// C: 		$$ = &ast.ResourceOption{
+// C: 			Type:  ast.MaxUserConnections,
+// C: 			Count: $2.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RequireClauseOpt:
+	{
+
+// C: 		$$ = []*ast.AuthTokenOrTLSOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RequireClause
+
+RequireClause:
+	"REQUIRE" "NONE"
+	{
+
+// C: 		t := &ast.AuthTokenOrTLSOption{
+// C: 			Type: ast.TlsNone,
+// C: 		}
+// C: 		$$ = []*ast.AuthTokenOrTLSOption{t}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REQUIRE" "SSL"
+	{
+
+// C: 		t := &ast.AuthTokenOrTLSOption{
+// C: 			Type: ast.Ssl,
+// C: 		}
+// C: 		$$ = []*ast.AuthTokenOrTLSOption{t}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REQUIRE" "X509"
+	{
+
+// C: 		t := &ast.AuthTokenOrTLSOption{
+// C: 			Type: ast.X509,
+// C: 		}
+// C: 		$$ = []*ast.AuthTokenOrTLSOption{t}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REQUIRE" RequireList
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RequireList:
+	RequireListElement
+	{
+
+// C: 		$$ = []*ast.AuthTokenOrTLSOption{$1.(*ast.AuthTokenOrTLSOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RequireList "AND" RequireListElement
+	{
+
+// C: 		l := $1.([]*ast.AuthTokenOrTLSOption)
+// C: 		l = append(l, $3.(*ast.AuthTokenOrTLSOption))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RequireList RequireListElement
+	{
+
+// C: 		l := $1.([]*ast.AuthTokenOrTLSOption)
+// C: 		l = append(l, $2.(*ast.AuthTokenOrTLSOption))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RequireListElement:
+	"ISSUER" stringLit
+	{
+
+// C: 		$$ = &ast.AuthTokenOrTLSOption{
+// C: 			Type:  ast.Issuer,
+// C: 			Value: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SUBJECT" stringLit
+	{
+
+// C: 		$$ = &ast.AuthTokenOrTLSOption{
+// C: 			Type:  ast.Subject,
+// C: 			Value: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CIPHER" stringLit
+	{
+
+// C: 		$$ = &ast.AuthTokenOrTLSOption{
+// C: 			Type:  ast.Cipher,
+// C: 			Value: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SAN" stringLit
+	{
+
+// C: 		$$ = &ast.AuthTokenOrTLSOption{
+// C: 			Type:  ast.SAN,
+// C: 			Value: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TOKEN_ISSUER" stringLit
+	{
+
+// C: 		$$ = &ast.AuthTokenOrTLSOption{
+// C: 			Type:  ast.TokenIssuer,
+// C: 			Value: $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CommentOrAttributeOption:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"COMMENT" stringLit
+	{
+
+// C: 		$$ = &ast.CommentOrAttributeOption{Type: ast.UserCommentType, Value: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ATTRIBUTE" stringLit
+	{
+
+// C: 		$$ = &ast.CommentOrAttributeOption{Type: ast.UserAttributeType, Value: $2}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ResourceGroupNameOption:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESOURCE" "GROUP" ResourceGroupName
+	{
+
+// C: 		$$ = &ast.ResourceGroupNameOption{Value: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PasswordOrLockOptions:
+	{
+
+// C: 		$$ = []*ast.PasswordOrLockOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PasswordOrLockOptionList
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PasswordOrLockOptionList:
+	PasswordOrLockOption
+	{
+
+// C: 		$$ = []*ast.PasswordOrLockOption{$1.(*ast.PasswordOrLockOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PasswordOrLockOptionList PasswordOrLockOption
+	{
+
+// C: 		l := $1.([]*ast.PasswordOrLockOption)
+// C: 		l = append(l, $2.(*ast.PasswordOrLockOption))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PasswordOrLockOption:
+	"ACCOUNT" "UNLOCK"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.Unlock,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ACCOUNT" "LOCK"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.Lock,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "HISTORY" "DEFAULT"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.PasswordHistoryDefault,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "HISTORY" NUM
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type:  ast.PasswordHistory,
+// C: 			Count: $3.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "REUSE" "INTERVAL" "DEFAULT"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.PasswordReuseDefault,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "REUSE" "INTERVAL" NUM "DAY"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type:  ast.PasswordReuseInterval,
+// C: 			Count: $4.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "EXPIRE"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.PasswordExpire,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "EXPIRE" "INTERVAL" Int64Num "DAY"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type:  ast.PasswordExpireInterval,
+// C: 			Count: $4.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "EXPIRE" "NEVER"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.PasswordExpireNever,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "EXPIRE" "DEFAULT"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.PasswordExpireDefault,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FAILED_LOGIN_ATTEMPTS" Int64Num
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type:  ast.FailedLoginAttempts,
+// C: 			Count: $2.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD_LOCK_TIME" Int64Num
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type:  ast.PasswordLockTime,
+// C: 			Count: $2.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD_LOCK_TIME" "UNBOUNDED"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.PasswordLockTimeUnbounded,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PASSWORD" "REQUIRE" "CURRENT" "DEFAULT"
+	{
+
+// C: 		$$ = &ast.PasswordOrLockOption{
+// C: 			Type: ast.PasswordRequireCurrentDefault,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AuthOption:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IDENTIFIED" "BY" AuthString
+	{
+
+// C: 		$$ = &ast.AuthOption{
+// C: 			AuthString:   $3,
+// C: 			ByAuthString: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IDENTIFIED" "WITH" AuthPlugin
+	{
+
+// C: 		$$ = &ast.AuthOption{
+// C: 			AuthPlugin: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IDENTIFIED" "WITH" AuthPlugin "BY" AuthString
+	{
+
+// C: 		$$ = &ast.AuthOption{
+// C: 			AuthPlugin:   $3,
+// C: 			AuthString:   $5,
+// C: 			ByAuthString: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IDENTIFIED" "WITH" AuthPlugin "AS" HashString
+	{
+
+// C: 		$$ = &ast.AuthOption{
+// C: 			AuthPlugin:   $3,
+// C: 			HashString:   $5,
+// C: 			ByHashString: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IDENTIFIED" "BY" "PASSWORD" HashString
+	{
+
+// C: 		$$ = &ast.AuthOption{
+// C: 			AuthPlugin:   mysql.AuthNativePassword,
+// C: 			HashString:   $4,
+// C: 			ByHashString: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AuthPlugin:
+	StringName
+
+HashString:
+	stringLit
+|	hexLit
+	{
+
+// C: 		$$ = $1.(ast.BinaryLiteral).ToString()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RoleSpec:
+	Rolename
+	{
+
+// C: 		role := $1.(*auth.RoleIdentity)
+// C: 		roleSpec := &ast.UserSpec{
+// C: 			User: &auth.UserIdentity{
+// C: 				Username: role.Username,
+// C: 				Hostname: role.Hostname,
+// C: 			},
+// C: 			IsRole: true,
+// C: 		}
+// C: 		$$ = roleSpec
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RoleSpecList:
+	RoleSpec
+	{
+
+// C: 		$$ = []*ast.UserSpec{$1.(*ast.UserSpec)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RoleSpecList ',' RoleSpec
+	{
+
+// C: 		$$ = append($1.([]*ast.UserSpec), $3.(*ast.UserSpec))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+BindableStmt:
+	SetOprStmt
+|	SelectStmt
+|	SelectStmtWithClause
+|	SubSelect
+	{
+
+// C: 		var sel ast.StmtNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UpdateStmt
+|	DeleteWithoutUsingStmt
+|	InsertIntoStmt
+|	ReplaceIntoStmt
+
+/*******************************************************************
+ *
+ *  Create Binding Statement
+ *
+ *  Example:
+ *      CREATE GLOBAL BINDING FOR select Col1,Col2 from table USING select Col1,Col2 from table use index(Col1)
+ *******************************************************************/
+CreateBindingStmt:
+	"CREATE" GlobalScope "BINDING" "FOR" BindableStmt "USING" BindableStmt
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt-2])
+// C: 		endOffset := parser.startOffset(&yyS[yypt-1])
+// C: 		originStmt := $5
+// C: 		originStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:endOffset]))
+
+// C: 		startOffset = parser.startOffset(&yyS[yypt])
+// C: 		hintedStmt := $7
+// C: 		hintedStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:]))
+
+// C: 		x := &ast.CreateBindingStmt{
+// C: 			OriginNode:  originStmt,
+// C: 			HintedNode:  hintedStmt,
+// C: 			GlobalScope: $2.(bool),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" GlobalScope "BINDING" "USING" BindableStmt
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		hintedStmt := $5
+// C: 		hintedStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:]))
+
+// C: 		x := &ast.CreateBindingStmt{
+// C: 			OriginNode:  hintedStmt,
+// C: 			HintedNode:  hintedStmt,
+// C: 			GlobalScope: $2.(bool),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" GlobalScope "BINDING" "FROM" "HISTORY" "USING" "PLAN" "DIGEST" StringLitOrUserVariableList
+	{
+
+// C: 		x := &ast.CreateBindingStmt{
+// C: 			GlobalScope: $2.(bool),
+// C: 			PlanDigests: $9.([]*ast.StringOrUserVar),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StringLitOrUserVariableList:
+	StringLitOrUserVariable
+	{
+
+// C: 		$$ = []*ast.StringOrUserVar{$1.(*ast.StringOrUserVar)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	StringLitOrUserVariableList ',' StringLitOrUserVariable
+	{
+
+// C: 		$$ = append($1.([]*ast.StringOrUserVar), $3.(*ast.StringOrUserVar))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+StringLitOrUserVariable:
+	stringLit
+	{
+
+// C: 		$$ = &ast.StringOrUserVar{StringLit: $1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	UserVariable
+	{
+
+// C: 		$$ = &ast.StringOrUserVar{UserVar: $1.(*ast.VariableExpr)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*******************************************************************
+ *
+ *  Drop Binding Statement
+ *
+ *  Example:
+ *      DROP GLOBAL BINDING FOR select Col1,Col2 from table
+ *******************************************************************/
+DropBindingStmt:
+	"DROP" GlobalScope "BINDING" "FOR" BindableStmt
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		originStmt := $5
+// C: 		originStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:]))
+
+// C: 		x := &ast.DropBindingStmt{
+// C: 			OriginNode:  originStmt,
+// C: 			GlobalScope: $2.(bool),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" GlobalScope "BINDING" "FOR" BindableStmt "USING" BindableStmt
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt-2])
+// C: 		endOffset := parser.startOffset(&yyS[yypt-1])
+// C: 		originStmt := $5
+// C: 		originStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:endOffset]))
+
+// C: 		startOffset = parser.startOffset(&yyS[yypt])
+// C: 		hintedStmt := $7
+// C: 		hintedStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:]))
+
+// C: 		x := &ast.DropBindingStmt{
+// C: 			OriginNode:  originStmt,
+// C: 			HintedNode:  hintedStmt,
+// C: 			GlobalScope: $2.(bool),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" GlobalScope "BINDING" "FOR" "SQL" "DIGEST" StringLitOrUserVariableList
+	{
+
+// C: 		x := &ast.DropBindingStmt{
+// C: 			GlobalScope: $2.(bool),
+// C: 			SQLDigests:  $7.([]*ast.StringOrUserVar),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SetBindingStmt:
+	"SET" "BINDING" BindingStatusType "FOR" BindableStmt
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		originStmt := $5
+// C: 		originStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:]))
+
+// C: 		x := &ast.SetBindingStmt{
+// C: 			BindingStatusType: $3.(ast.BindingStatusType),
+// C: 			OriginNode:        originStmt,
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "BINDING" BindingStatusType "FOR" BindableStmt "USING" BindableStmt
+	{
+
+// C: 		startOffset := parser.startOffset(&yyS[yypt-2])
+// C: 		endOffset := parser.startOffset(&yyS[yypt-1])
+// C: 		originStmt := $5
+// C: 		originStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:endOffset]))
+
+// C: 		startOffset = parser.startOffset(&yyS[yypt])
+// C: 		hintedStmt := $7
+// C: 		hintedStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:]))
+
+// C: 		x := &ast.SetBindingStmt{
+// C: 			BindingStatusType: $3.(ast.BindingStatusType),
+// C: 			OriginNode:        originStmt,
+// C: 			HintedNode:        hintedStmt,
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" "BINDING" BindingStatusType "FOR" "SQL" "DIGEST" stringLit
+	{
+
+// C: 		x := &ast.SetBindingStmt{
+// C: 			BindingStatusType: $3.(ast.BindingStatusType),
+// C: 			SQLDigest:         $7,
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RecommendIndexStmt:
+	"RECOMMEND" "INDEX" "RUN" "FOR" stringLit RecommendIndexOptionListOpt
+	{
+
+// C: 		x := &ast.RecommendIndexStmt{
+// C: 			Action:  "run",
+// C: 			SQL:     $5,
+// C: 			Options: $6.([]ast.RecommendIndexOption),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RECOMMEND" "INDEX" "RUN" RecommendIndexOptionListOpt
+	{
+
+// C: 		x := &ast.RecommendIndexStmt{
+// C: 			Action:  "run",
+// C: 			Options: $4.([]ast.RecommendIndexOption),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RECOMMEND" "INDEX" "SHOW"
+	{
+
+// C: 		x := &ast.RecommendIndexStmt{
+// C: 			Action: "show",
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RECOMMEND" "INDEX" "APPLY" NUM
+	{
+
+// C: 		x := &ast.RecommendIndexStmt{
+// C: 			Action: "apply",
+// C: 			ID:     $4.(int64),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RECOMMEND" "INDEX" "IGNORE" NUM
+	{
+
+// C: 		x := &ast.RecommendIndexStmt{
+// C: 			Action: "ignore",
+// C: 			ID:     $4.(int64),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RECOMMEND" "INDEX" "SET" RecommendIndexOptionList
+	{
+
+// C: 		x := &ast.RecommendIndexStmt{
+// C: 			Action:  "set",
+// C: 			Options: $4.([]ast.RecommendIndexOption),
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RecommendIndexOptionListOpt:
+	{
+
+// C: 		$$ = []ast.RecommendIndexOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" RecommendIndexOptionList
+	{
+
+// C: 		$$ = $2.([]ast.RecommendIndexOption)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RecommendIndexOptionList:
+	RecommendIndexOption
+	{
+
+// C: 		$$ = []ast.RecommendIndexOption{$1.(ast.RecommendIndexOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RecommendIndexOptionList ',' RecommendIndexOption
+	{
+
+// C: 		$$ = append($1.([]ast.RecommendIndexOption), $3.(ast.RecommendIndexOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RecommendIndexOption:
+	Identifier "=" Literal
+	{
+
+// C: 		$$ = ast.RecommendIndexOption{
+// C: 			Option: $1,
+// C: 			Value:  ast.NewValueExpr($3, parser.charset, parser.collation),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*************************************************************************************
+ * Grant statement
+ * See https://dev.mysql.com/doc/refman/5.7/en/grant.html
+ *************************************************************************************/
+GrantStmt:
+	"GRANT" RoleOrPrivElemList "ON" ObjectType PrivLevel "TO" UserSpecList RequireClauseOpt WithGrantOptionOpt
+	{
+
+// C: 		p, err := convertToPriv($2.([]*ast.RoleOrPriv))
+// C: 		if err != nil {
+// C: 			yylex.AppendError(err)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.GrantStmt{
+// C: 			Privs:                 p,
+// C: 			ObjectType:            $4.(ast.ObjectTypeType),
+// C: 			Level:                 $5.(*ast.GrantLevel),
+// C: 			Users:                 $7.([]*ast.UserSpec),
+// C: 			AuthTokenOrTLSOptions: $8.([]*ast.AuthTokenOrTLSOption),
+// C: 			WithGrant:             $9.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+GrantProxyStmt:
+	"GRANT" "PROXY" "ON" Username "TO" UsernameList WithGrantOptionOpt
+	{
+
+// C: 		$$ = &ast.GrantProxyStmt{
+// C: 			LocalUser:     $4.(*auth.UserIdentity),
+// C: 			ExternalUsers: $6.([]*auth.UserIdentity),
+// C: 			WithGrant:     $7.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+GrantRoleStmt:
+	"GRANT" RoleOrPrivElemList "TO" UsernameList
+	{
+
+// C: 		r, err := convertToRole($2.([]*ast.RoleOrPriv))
+// C: 		if err != nil {
+// C: 			yylex.AppendError(err)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.GrantRoleStmt{
+// C: 			Roles: r,
+// C: 			Users: $4.([]*auth.UserIdentity),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+WithGrantOptionOpt:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "GRANT" "OPTION"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "MAX_QUERIES_PER_HOUR" NUM
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "MAX_UPDATES_PER_HOUR" NUM
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "MAX_CONNECTIONS_PER_HOUR" NUM
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "MAX_USER_CONNECTIONS" NUM
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ExtendedPriv:
+	identifier
+	{
+
+// C: 		$$ = []string{$1}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExtendedPriv identifier
+	{
+
+// C: 		$$ = append($1.([]string), $2)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RoleOrPrivElem:
+	PrivElem
+	{
+
+// C: 		$$ = &ast.RoleOrPriv{
+// C: 			Node: $1,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RolenameWithoutIdent
+	{
+
+// C: 		$$ = &ast.RoleOrPriv{
+// C: 			Node: $1,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ExtendedPriv
+	{
+
+// C: 		$$ = &ast.RoleOrPriv{
+// C: 			Symbols: strings.Join($1.([]string), " "),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOAD" "FROM" "S3"
+	{
+
+// C: 		$$ = &ast.RoleOrPriv{
+// C: 			Symbols: "LOAD FROM S3",
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SELECT" "INTO" "S3"
+	{
+
+// C: 		$$ = &ast.RoleOrPriv{
+// C: 			Symbols: "SELECT INTO S3",
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RoleOrPrivElemList:
+	RoleOrPrivElem
+	{
+
+// C: 		$$ = []*ast.RoleOrPriv{$1.(*ast.RoleOrPriv)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	RoleOrPrivElemList ',' RoleOrPrivElem
+	{
+
+// C: 		$$ = append($1.([]*ast.RoleOrPriv), $3.(*ast.RoleOrPriv))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PrivElem:
+	PrivType
+	{
+
+// C: 		$$ = &ast.PrivElem{
+// C: 			Priv: $1.(mysql.PrivilegeType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	PrivType '(' ColumnNameList ')'
+	{
+
+// C: 		$$ = &ast.PrivElem{
+// C: 			Priv: $1.(mysql.PrivilegeType),
+// C: 			Cols: $3.([]*ast.ColumnName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PrivType:
+	"ALL"
+	{
+
+// C: 		$$ = mysql.AllPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALL" "PRIVILEGES"
+	{
+
+// C: 		$$ = mysql.AllPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER"
+	{
+
+// C: 		$$ = mysql.AlterPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE"
+	{
+
+// C: 		$$ = mysql.CreatePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" "USER"
+	{
+
+// C: 		$$ = mysql.CreateUserPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" "TABLESPACE"
+	{
+
+// C: 		$$ = mysql.CreateTablespacePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TRIGGER"
+	{
+
+// C: 		$$ = mysql.TriggerPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DELETE"
+	{
+
+// C: 		$$ = mysql.DeletePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP"
+	{
+
+// C: 		$$ = mysql.DropPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PROCESS"
+	{
+
+// C: 		$$ = mysql.ProcessPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EXECUTE"
+	{
+
+// C: 		$$ = mysql.ExecutePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INDEX"
+	{
+
+// C: 		$$ = mysql.IndexPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INSERT"
+	{
+
+// C: 		$$ = mysql.InsertPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SELECT"
+	{
+
+// C: 		$$ = mysql.SelectPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SUPER"
+	{
+
+// C: 		$$ = mysql.SuperPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "DATABASES"
+	{
+
+// C: 		$$ = mysql.ShowDBPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UPDATE"
+	{
+
+// C: 		$$ = mysql.UpdatePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"GRANT" "OPTION"
+	{
+
+// C: 		$$ = mysql.GrantPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REFERENCES"
+	{
+
+// C: 		$$ = mysql.ReferencesPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REPLICATION" "SLAVE"
+	{
+
+// C: 		$$ = mysql.ReplicationSlavePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REPLICATION" "CLIENT"
+	{
+
+// C: 		$$ = mysql.ReplicationClientPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"USAGE"
+	{
+
+// C: 		$$ = mysql.UsagePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RELOAD"
+	{
+
+// C: 		$$ = mysql.ReloadPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FILE"
+	{
+
+// C: 		$$ = mysql.FilePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CONFIG"
+	{
+
+// C: 		$$ = mysql.ConfigPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" "TEMPORARY" "TABLES"
+	{
+
+// C: 		$$ = mysql.CreateTMPTablePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCK" "TABLES"
+	{
+
+// C: 		$$ = mysql.LockTablesPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" "VIEW"
+	{
+
+// C: 		$$ = mysql.CreateViewPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHOW" "VIEW"
+	{
+
+// C: 		$$ = mysql.ShowViewPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" "ROLE"
+	{
+
+// C: 		$$ = mysql.CreateRolePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DROP" "ROLE"
+	{
+
+// C: 		$$ = mysql.DropRolePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CREATE" "ROUTINE"
+	{
+
+// C: 		$$ = mysql.CreateRoutinePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ALTER" "ROUTINE"
+	{
+
+// C: 		$$ = mysql.AlterRoutinePriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EVENT"
+	{
+
+// C: 		$$ = mysql.EventPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SHUTDOWN"
+	{
+
+// C: 		$$ = mysql.ShutdownPriv
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ObjectType:
+	%prec lowerThanFunction
+	{
+
+// C: 		$$ = ast.ObjectTypeNone
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TABLE"
+	{
+
+// C: 		$$ = ast.ObjectTypeTable
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FUNCTION"
+	{
+
+// C: 		$$ = ast.ObjectTypeFunction
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PROCEDURE"
+	{
+
+// C: 		$$ = ast.ObjectTypeProcedure
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PrivLevel:
+	'*'
+	{
+
+// C: 		$$ = &ast.GrantLevel{
+// C: 			Level: ast.GrantLevelDB,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'*' '.' '*'
+	{
+
+// C: 		$$ = &ast.GrantLevel{
+// C: 			Level: ast.GrantLevelGlobal,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' '*'
+	{
+
+// C: 		$$ = &ast.GrantLevel{
+// C: 			Level:  ast.GrantLevelDB,
+// C: 			DBName: $1,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier '.' Identifier
+	{
+
+// C: 		$$ = &ast.GrantLevel{
+// C: 			Level:     ast.GrantLevelTable,
+// C: 			DBName:    $1,
+// C: 			TableName: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	Identifier
+	{
+
+// C: 		$$ = &ast.GrantLevel{
+// C: 			Level:     ast.GrantLevelTable,
+// C: 			TableName: $1,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/**************************************RevokeStmt*******************************************
+ * See https://dev.mysql.com/doc/refman/5.7/en/revoke.html
+ *******************************************************************************************/
+RevokeStmt:
+	"REVOKE" RoleOrPrivElemList "ON" ObjectType PrivLevel "FROM" UserSpecList
+	{
+
+// C: 		p, err := convertToPriv($2.([]*ast.RoleOrPriv))
+// C: 		if err != nil {
+// C: 			yylex.AppendError(err)
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.RevokeStmt{
+// C: 			Privs:      p,
+// C: 			ObjectType: $4.(ast.ObjectTypeType),
+// C: 			Level:      $5.(*ast.GrantLevel),
+// C: 			Users:      $7.([]*ast.UserSpec),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RevokeRoleStmt:
+	"REVOKE" RoleOrPrivElemList "FROM" UsernameList
+	{
+
+// C: 		// MySQL has special syntax for REVOKE ALL [PRIVILEGES], GRANT OPTION
+// C: 		// which uses the RevokeRoleStmt syntax but is of type RevokeStmt.
+// C: 		// It is documented at https://dev.mysql.com/doc/refman/5.7/en/revoke.html
+// C: 		// as the "second syntax" for REVOKE. It is only valid if *both*
+// C: 		// ALL PRIVILEGES + GRANT OPTION are specified in that order.
+// C: 		if isRevokeAllGrant($2.([]*ast.RoleOrPriv)) {
+// C: 			var users []*ast.UserSpec
+// C: 			for _, u := range $4.([]*auth.UserIdentity) {
+// C: 				users = append(users, &ast.UserSpec{
+// C: 					User: u,
+// C: 				})
+// C: 			}
+// C: 			$$ = &ast.RevokeStmt{
+// C: 				Privs:      []*ast.PrivElem{{Priv: mysql.AllPriv}, {Priv: mysql.GrantPriv}},
+// C: 				ObjectType: ast.ObjectTypeNone,
+// C: 				Level:      &ast.GrantLevel{Level: ast.GrantLevelGlobal},
+// C: 				Users:      users,
+// C: 			}
+// C: 		} else {
+// C: 			r, err := convertToRole($2.([]*ast.RoleOrPriv))
+// C: 			if err != nil {
+// C: 				yylex.AppendError(err)
+// C: 				return 1
+// C: 			}
+// C: 			$$ = &ast.RevokeRoleStmt{
+// C: 				Roles: r,
+// C: 				Users: $4.([]*auth.UserIdentity),
+// C: 			}
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/**************************************LoadDataStmt*****************************************
+ * See https://dev.mysql.com/doc/refman/5.7/en/load-data.html
+ * for load stmt with format see https://github.com/pingcap/tidb/issues/40499
+ *******************************************************************************************/
+LoadDataStmt:
+	"LOAD" "DATA" LowPriorityOpt LocalOpt "INFILE" stringLit FormatOpt DuplicateOpt "INTO" "TABLE" TableName CharsetOpt Fields Lines IgnoreLines ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt LoadDataOptionListOpt
+	{
+
+// C: 		x := &ast.LoadDataStmt{
+// C: 			LowPriority:        $3.(bool),
+// C: 			FileLocRef:         ast.FileLocServerOrRemote,
+// C: 			Path:               $6,
+// C: 			Format:             $7.(*string),
+// C: 			OnDuplicate:        $8.(ast.OnDuplicateKeyHandlingType),
+// C: 			Table:              $11.(*ast.TableName),
+// C: 			Charset:            $12.(*string),
+// C: 			FieldsInfo:         $13.(*ast.FieldsClause),
+// C: 			LinesInfo:          $14.(*ast.LinesClause),
+// C: 			IgnoreLines:        $15.(*uint64),
+// C: 			ColumnsAndUserVars: $16.([]*ast.ColumnNameOrUserVar),
+// C: 			ColumnAssignments:  $17.([]*ast.Assignment),
+// C: 			Options:            $18.([]*ast.LoadDataOpt),
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.FileLocRef = ast.FileLocClient
+// C: 			// See https://dev.mysql.com/doc/refman/5.7/en/load-data.html#load-data-duplicate-key-handling
+// C: 			// If you do not specify IGNORE or REPLACE modifier , then we set default behavior to IGNORE when LOCAL modifier is specified
+// C: 			if x.OnDuplicate == ast.OnDuplicateKeyHandlingError {
+// C: 				x.OnDuplicate = ast.OnDuplicateKeyHandlingIgnore
+// C: 			}
+// C: 		}
+// C: 		columns := []*ast.ColumnName{}
+// C: 		for _, v := range x.ColumnsAndUserVars {
+// C: 			if v.ColumnName != nil {
+// C: 				columns = append(columns, v.ColumnName)
+// C: 			}
+// C: 		}
+// C: 		x.Columns = columns
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LowPriorityOpt:
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOW_PRIORITY"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FormatOpt:
+	{
+
+// C: 		$$ = (*string)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"FORMAT" stringLit
+	{
+
+// C: 		str := $2
+// C: 		$$ = &str
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+IgnoreLines:
+	{
+
+// C: 		$$ = (*uint64)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IGNORE" NUM "LINES"
+	{
+
+// C: 		v := getUint64FromNUM($2)
+// C: 		$$ = &v
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CharsetOpt:
+	{
+
+// C: 		$$ = (*string)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CHARACTER" "SET" CharsetName
+	{
+
+// C: 		v := $3
+// C: 		$$ = &v
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LocalOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCAL"
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Fields:
+	{
+
+// C: 		$$ = (*ast.FieldsClause)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FieldsOrColumns FieldItemList
+	{
+
+// C: 		fieldsClause := &ast.FieldsClause{}
+// C: 		fieldItems := $2.([]*ast.FieldItem)
+// C: 		for _, item := range fieldItems {
+// C: 			switch item.Type {
+// C: 			case ast.Terminated:
+// C: 				fieldsClause.Terminated = &item.Value
+// C: 			case ast.Enclosed:
+// C: 				fieldsClause.Enclosed = &item.Value
+// C: 				fieldsClause.OptEnclosed = item.OptEnclosed
+// C: 			case ast.Escaped:
+// C: 				fieldsClause.Escaped = &item.Value
+// C: 			case ast.DefinedNullBy:
+// C: 				fieldsClause.DefinedNullBy = &item.Value
+// C: 				fieldsClause.NullValueOptEnclosed = item.OptEnclosed
+// C: 			}
+// C: 		}
+// C: 		$$ = fieldsClause
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FieldsOrColumns:
+	"FIELDS"
+|	"COLUMNS"
+
+FieldItemList:
+	FieldItemList FieldItem
+	{
+
+// C: 		fieldItems := $1.([]*ast.FieldItem)
+// C: 		$$ = append(fieldItems, $2.(*ast.FieldItem))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	FieldItem
+	{
+
+// C: 		fieldItems := make([]*ast.FieldItem, 1, 1)
+// C: 		fieldItems[0] = $1.(*ast.FieldItem)
+// C: 		$$ = fieldItems
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FieldItem:
+	"TERMINATED" "BY" FieldTerminator
+	{
+
+// C: 		$$ = &ast.FieldItem{
+// C: 			Type:  ast.Terminated,
+// C: 			Value: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	optionallyEnclosedBy FieldTerminator
+	{
+
+// C: 		str := $2
+// C: 		if str != "\\" && len(str) > 1 {
+// C: 			yylex.AppendError(ErrWrongFieldTerminators.GenWithStackByArgs())
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.FieldItem{
+// C: 			Type:        ast.Enclosed,
+// C: 			Value:       str,
+// C: 			OptEnclosed: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ENCLOSED" "BY" FieldTerminator
+	{
+
+// C: 		str := $3
+// C: 		if str != "\\" && len(str) > 1 {
+// C: 			yylex.AppendError(ErrWrongFieldTerminators.GenWithStackByArgs())
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.FieldItem{
+// C: 			Type:  ast.Enclosed,
+// C: 			Value: str,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ESCAPED" "BY" FieldTerminator
+	{
+
+// C: 		str := $3
+// C: 		if str != "\\" && len(str) > 1 {
+// C: 			yylex.AppendError(ErrWrongFieldTerminators.GenWithStackByArgs())
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.FieldItem{
+// C: 			Type:  ast.Escaped,
+// C: 			Value: str,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEFINED" "NULL" "BY" TextString
+	{
+
+// C: 		$$ = &ast.FieldItem{
+// C: 			Type:  ast.DefinedNullBy,
+// C: 			Value: $4.(*ast.TextString).Value,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEFINED" "NULL" "BY" TextString "OPTIONALLY" "ENCLOSED"
+	{
+
+// C: 		$$ = &ast.FieldItem{
+// C: 			Type:        ast.DefinedNullBy,
+// C: 			Value:       $4.(*ast.TextString).Value,
+// C: 			OptEnclosed: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+FieldTerminator:
+	stringLit
+|	hexLit
+	{
+
+// C: 		$$ = $1.(ast.BinaryLiteral).ToString()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	bitLit
+	{
+
+// C: 		$$ = $1.(ast.BinaryLiteral).ToString()
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Lines:
+	{
+
+// C: 		$$ = (*ast.LinesClause)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LINES" Starting LinesTerminated
+	{
+
+// C: 		$$ = &ast.LinesClause{Starting: $2.(*string), Terminated: $3.(*string)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+Starting:
+	{
+
+// C: 		$$ = (*string)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"STARTING" "BY" FieldTerminator
+	{
+
+// C: 		s := $3
+// C: 		$$ = &s
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LinesTerminated:
+	{
+
+// C: 		$$ = (*string)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"TERMINATED" "BY" FieldTerminator
+	{
+
+// C: 		s := $3
+// C: 		$$ = &s
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LoadDataSetSpecOpt:
+	{
+
+// C: 		$$ = ([]*ast.Assignment)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SET" LoadDataSetList
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LoadDataSetList:
+	LoadDataSetList ',' LoadDataSetItem
+	{
+
+// C: 		l := $1.([]*ast.Assignment)
+// C: 		$$ = append(l, $3.(*ast.Assignment))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LoadDataSetItem
+	{
+
+// C: 		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LoadDataSetItem:
+	SimpleIdent "=" ExprOrDefault
+	{
+
+// C: 		$$ = &ast.Assignment{
+// C: 			Column: $1.(*ast.ColumnNameExpr).Name,
+// C: 			Expr:   $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LoadDataOptionListOpt:
+	{
+
+// C: 		$$ = []*ast.LoadDataOpt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" LoadDataOptionList
+	{
+
+// C: 		$$ = $2.([]*ast.LoadDataOpt)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LoadDataOptionList:
+	LoadDataOption
+	{
+
+// C: 		$$ = []*ast.LoadDataOpt{$1.(*ast.LoadDataOpt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	LoadDataOptionList ',' LoadDataOption
+	{
+
+// C: 		$$ = append($1.([]*ast.LoadDataOpt), $3.(*ast.LoadDataOpt))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LoadDataOption:
+	identifier
+	{
+
+// C: 		$$ = &ast.LoadDataOpt{Name: strings.ToLower($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	identifier "=" SignedLiteral
+	{
+
+// C: 		$$ = &ast.LoadDataOpt{Name: strings.ToLower($1), Value: $3.(ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ImportIntoStmt:
+	"IMPORT" "INTO" TableName ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt "FROM" stringLit FormatOpt LoadDataOptionListOpt
+	{
+
+// C: 		$$ = &ast.ImportIntoStmt{
+// C: 			Table:              $3.(*ast.TableName),
+// C: 			ColumnsAndUserVars: $4.([]*ast.ColumnNameOrUserVar),
+// C: 			ColumnAssignments:  $5.([]*ast.Assignment),
+// C: 			Path:               $7,
+// C: 			Format:             $8.(*string),
+// C: 			Options:            $9.([]*ast.LoadDataOpt),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IMPORT" "INTO" TableName ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt "FROM" ImportFromSelectStmt LoadDataOptionListOpt
+	/* LoadDataSetSpecOpt is used to avoid shift/reduce conflict, we don't support it actually */
+	{
+
+// C: 		st := &ast.ImportIntoStmt{
+// C: 			Table:              $3.(*ast.TableName),
+// C: 			ColumnsAndUserVars: $4.([]*ast.ColumnNameOrUserVar),
+// C: 			Select:             $7.(ast.ResultSetNode),
+// C: 			Options:            $8.([]*ast.LoadDataOpt),
+// C: 		}
+// C: 		for _, cu := range st.ColumnsAndUserVars {
+// C: 			if cu.ColumnName == nil {
+// C: 				yylex.AppendError(yylex.Errorf("Cannot use user variable(%s) in IMPORT INTO FROM SELECT statement.", cu.UserVar.Name))
+// C: 				return 1
+// C: 			}
+// C: 		}
+// C: 		if $5.([]*ast.Assignment) != nil {
+// C: 			yylex.AppendError(yylex.Errorf("Cannot use SET clause in IMPORT INTO FROM SELECT statement."))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = st
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ImportFromSelectStmt:
+	SelectStmt
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetOprStmt
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SelectStmtWithClause
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SubSelect
+	{
+
+// C: 		var sel ast.ResultSetNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel.(ast.StmtNode)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/*********************************************************************
+ * Lock/Unlock Tables
+ * See http://dev.mysql.com/doc/refman/5.7/en/lock-tables.html
+ * All the statement leaves empty. This is used to prevent mysqldump error.
+ *********************************************************************/
+UnlockTablesStmt:
+	"UNLOCK" TablesTerminalSym
+	{
+
+// C: 		$$ = &ast.UnlockTablesStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LockTablesStmt:
+	"LOCK" TablesTerminalSym TableLockList
+	{
+
+// C: 		$$ = &ast.LockTablesStmt{
+// C: 			TableLocks: $3.([]ast.TableLock),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TablesTerminalSym:
+	"TABLES"
+|	"TABLE"
+
+TableLock:
+	TableName LockType
+	{
+
+// C: 		$$ = ast.TableLock{
+// C: 			Table: $1.(*ast.TableName),
+// C: 			Type:  $2.(model.TableLockType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LockType:
+	"READ"
+	{
+
+// C: 		$$ = model.TableLockRead
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"READ" "LOCAL"
+	{
+
+// C: 		$$ = model.TableLockReadLocal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WRITE"
+	{
+
+// C: 		$$ = model.TableLockWrite
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WRITE" "LOCAL"
+	{
+
+// C: 		$$ = model.TableLockWriteLocal
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+TableLockList:
+	TableLock
+	{
+
+// C: 		$$ = []ast.TableLock{$1.(ast.TableLock)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	TableLockList ',' TableLock
+	{
+
+// C: 		$$ = append($1.([]ast.TableLock), $3.(ast.TableLock))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************
+ * Non-transactional Delete Statement
+ * Split a SQL on a column. Used for bulk delete that doesn't need ACID.
+ *******************************************************************/
+NonTransactionalDMLStmt:
+	"BATCH" OptionalShardColumn "LIMIT" NUM DryRunOptions ShardableStmt
+	{
+
+// C: 		$$ = &ast.NonTransactionalDMLStmt{
+// C: 			DryRun:      $5.(int),
+// C: 			ShardColumn: $2.(*ast.ColumnName),
+// C: 			Limit:       getUint64FromNUM($4),
+// C: 			DMLStmt:     $6.(ast.ShardableDMLStmt),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ShardableStmt:
+	DeleteFromStmt
+|	UpdateStmt
+|	InsertIntoStmt
+|	ReplaceIntoStmt
+
+DryRunOptions:
+	{
+
+// C: 		$$ = ast.NoDryRun
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DRY" "RUN"
+	{
+
+// C: 		$$ = ast.DryRunSplitDml
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DRY" "RUN" "QUERY"
+	{
+
+// C: 		$$ = ast.DryRunQuery
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+OptionalShardColumn:
+	{
+
+// C: 		$$ = (*ast.ColumnName)(nil)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ON" ColumnName
+	{
+
+// C: 		$$ = $2.(*ast.ColumnName)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************
+ * OptimizeTableStmt
+ *
+ * OPTIMIZE [NO_WRITE_TO_BINLOG | LOCAL]
+ *     TABLE tbl_name [, tbl_name] ...
+ *******************************************************************/
+OptimizeTableStmt:
+	"OPTIMIZE" NoWriteToBinLogAliasOpt TableOrTables TableNameList
+	{
+
+// C: 		$$ = &ast.OptimizeTableStmt{
+// C: 			Tables:          $4.([]*ast.TableName),
+// C: 			NoWriteToBinLog: $2.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************
+ * Kill Statement
+ * See https://dev.mysql.com/doc/refman/5.7/en/kill.html
+ *******************************************************************/
+KillStmt:
+	KillOrKillTiDB NUM
+	{
+
+// C: 		$$ = &ast.KillStmt{
+// C: 			ConnectionID:  getUint64FromNUM($2),
+// C: 			TiDBExtension: $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	KillOrKillTiDB "CONNECTION" NUM
+	{
+
+// C: 		$$ = &ast.KillStmt{
+// C: 			ConnectionID:  getUint64FromNUM($3),
+// C: 			TiDBExtension: $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	KillOrKillTiDB "QUERY" NUM
+	{
+
+// C: 		$$ = &ast.KillStmt{
+// C: 			ConnectionID:  getUint64FromNUM($3),
+// C: 			Query:         true,
+// C: 			TiDBExtension: $1.(bool),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	KillOrKillTiDB BuiltinFunction
+	{
+
+// C: 		$$ = &ast.KillStmt{
+// C: 			TiDBExtension: $1.(bool),
+// C: 			Expr:          $2,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+KillOrKillTiDB:
+	"KILL"
+	{
+
+// C: 		$$ = false
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+/* KILL TIDB is a special grammar extension in TiDB, it can be used only when
+   the client connect to TiDB directly, not proxied under LVS. */
+|	"KILL" "TIDB"
+	{
+
+// C: 		$$ = true
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LoadStatsStmt:
+	"LOAD" "STATS" stringLit
+	{
+
+// C: 		$$ = &ast.LoadStatsStmt{
+// C: 			Path: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+LockStatsStmt:
+	"LOCK" "STATS" TableNameList
+	{
+
+// C: 		$$ = &ast.LockStatsStmt{
+// C: 			Tables: $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCK" "STATS" TableName "PARTITION" PartitionNameList
+	{
+
+// C: 		x := $3.(*ast.TableName)
+// C: 		x.PartitionNames = $5.([]model.CIStr)
+// C: 		$$ = &ast.LockStatsStmt{
+// C: 			Tables: []*ast.TableName{x},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"LOCK" "STATS" TableName "PARTITION" '(' PartitionNameList ')'
+	{
+
+// C: 		x := $3.(*ast.TableName)
+// C: 		x.PartitionNames = $6.([]model.CIStr)
+// C: 		$$ = &ast.LockStatsStmt{
+// C: 			Tables: []*ast.TableName{x},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+UnlockStatsStmt:
+	"UNLOCK" "STATS" TableNameList
+	{
+
+// C: 		$$ = &ast.UnlockStatsStmt{
+// C: 			Tables: $3.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNLOCK" "STATS" TableName "PARTITION" PartitionNameList
+	{
+
+// C: 		x := $3.(*ast.TableName)
+// C: 		x.PartitionNames = $5.([]model.CIStr)
+// C: 		$$ = &ast.UnlockStatsStmt{
+// C: 			Tables: []*ast.TableName{x},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"UNLOCK" "STATS" TableName "PARTITION" '(' PartitionNameList ')'
+	{
+
+// C: 		x := $3.(*ast.TableName)
+// C: 		x.PartitionNames = $6.([]model.CIStr)
+// C: 		$$ = &ast.UnlockStatsStmt{
+// C: 			Tables: []*ast.TableName{x},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropPolicyStmt:
+	"DROP" "PLACEMENT" "POLICY" IfExists PolicyName
+	{
+
+// C: 		$$ = &ast.DropPlacementPolicyStmt{
+// C: 			IfExists:   $4.(bool),
+// C: 			PolicyName: model.NewCIStr($5),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CreateResourceGroupStmt:
+	"CREATE" "RESOURCE" "GROUP" IfNotExists ResourceGroupName ResourceGroupOptionList
+	{
+
+// C: 		$$ = &ast.CreateResourceGroupStmt{
+// C: 			IfNotExists:             $4.(bool),
+// C: 			ResourceGroupName:       model.NewCIStr($5),
+// C: 			ResourceGroupOptionList: $6.([]*ast.ResourceGroupOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterResourceGroupStmt:
+	"ALTER" "RESOURCE" "GROUP" IfExists ResourceGroupName ResourceGroupOptionList
+	{
+
+// C: 		$$ = &ast.AlterResourceGroupStmt{
+// C: 			IfExists:                $4.(bool),
+// C: 			ResourceGroupName:       model.NewCIStr($5),
+// C: 			ResourceGroupOptionList: $6.([]*ast.ResourceGroupOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropResourceGroupStmt:
+	"DROP" "RESOURCE" "GROUP" IfExists ResourceGroupName
+	{
+
+// C: 		$$ = &ast.DropResourceGroupStmt{
+// C: 			IfExists:          $4.(bool),
+// C: 			ResourceGroupName: model.NewCIStr($5),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CreatePolicyStmt:
+	"CREATE" OrReplace "PLACEMENT" "POLICY" IfNotExists PolicyName PlacementOptionList
+	{
+
+// C: 		$$ = &ast.CreatePlacementPolicyStmt{
+// C: 			OrReplace:        $2.(bool),
+// C: 			IfNotExists:      $5.(bool),
+// C: 			PolicyName:       model.NewCIStr($6),
+// C: 			PlacementOptions: $7.([]*ast.PlacementOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterPolicyStmt:
+	"ALTER" "PLACEMENT" "POLICY" IfExists PolicyName PlacementOptionList
+	{
+
+// C: 		$$ = &ast.AlterPlacementPolicyStmt{
+// C: 			IfExists:         $4.(bool),
+// C: 			PolicyName:       model.NewCIStr($5),
+// C: 			PlacementOptions: $6.([]*ast.PlacementOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************************************
+ *
+ *  Create Sequence Statement
+ *
+ *  Example:
+ *	CREATE [TEMPORARY] SEQUENCE [IF NOT EXISTS] sequence_name
+ *	[ INCREMENT [ BY | = ] increment ]
+ *	[ MINVALUE [=] minvalue | NO MINVALUE | NOMINVALUE ]
+ *	[ MAXVALUE [=] maxvalue | NO MAXVALUE | NOMAXVALUE ]
+ *	[ START [ WITH | = ] start ]
+ *	[ CACHE [=] cache | NOCACHE | NO CACHE]
+ *	[ CYCLE | NOCYCLE | NO CYCLE]
+ *	[table_options]
+ ********************************************************************************************/
+CreateSequenceStmt:
+	"CREATE" "SEQUENCE" IfNotExists TableName CreateSequenceOptionListOpt CreateTableOptionListOpt
+	{
+
+// C: 		$$ = &ast.CreateSequenceStmt{
+// C: 			IfNotExists: $3.(bool),
+// C: 			Name:        $4.(*ast.TableName),
+// C: 			SeqOptions:  $5.([]*ast.SequenceOption),
+// C: 			TblOptions:  $6.([]*ast.TableOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CreateSequenceOptionListOpt:
+	{
+
+// C: 		$$ = []*ast.SequenceOption{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SequenceOptionList
+
+SequenceOptionList:
+	SequenceOption
+	{
+
+// C: 		$$ = []*ast.SequenceOption{$1.(*ast.SequenceOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SequenceOptionList SequenceOption
+	{
+
+// C: 		$$ = append($1.([]*ast.SequenceOption), $2.(*ast.SequenceOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SequenceOption:
+	"INCREMENT" EqOpt SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceOptionIncrementBy, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INCREMENT" "BY" SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceOptionIncrementBy, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START" EqOpt SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceStartWith, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"START" "WITH" SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceStartWith, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MINVALUE" EqOpt SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceMinValue, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NOMINVALUE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoMinValue}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NO" "MINVALUE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoMinValue}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"MAXVALUE" EqOpt SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceMaxValue, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NOMAXVALUE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoMaxValue}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NO" "MAXVALUE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoMaxValue}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CACHE" EqOpt SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceCache, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NOCACHE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoCache}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NO" "CACHE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoCache}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"CYCLE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceCycle}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NOCYCLE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoCycle}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NO" "CYCLE"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoCycle}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SignedNum:
+	Int64Num
+|	'+' Int64Num
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	'-' NUM
+	{
+
+// C: 		unsigned_num := getUint64FromNUM($2)
+// C: 		if unsigned_num > 9223372036854775808 {
+// C: 			yylex.AppendError(yylex.Errorf("the Signed Value should be at the range of [-9223372036854775808, 9223372036854775807]."))
+// C: 			return 1
+// C: 		} else if unsigned_num == 9223372036854775808 {
+// C: 			signed_one := int64(1)
+// C: 			$$ = signed_one << 63
+// C: 		} else {
+// C: 			$$ = -int64(unsigned_num)
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropSequenceStmt:
+	"DROP" "SEQUENCE" IfExists TableNameList
+	{
+
+// C: 		$$ = &ast.DropSequenceStmt{
+// C: 			IfExists:  $3.(bool),
+// C: 			Sequences: $4.([]*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************************************
+ *
+ *  Alter Sequence Statement
+ *
+ *  Example:
+ *	ALTER SEQUENCE [IF EXISTS] sequence_name
+ *	[ INCREMENT [ BY | = ] increment ]
+ *	[ MINVALUE [=] minvalue | NO MINVALUE | NOMINVALUE ]
+ *	[ MAXVALUE [=] maxvalue | NO MAXVALUE | NOMAXVALUE ]
+ *	[ START [ WITH | = ] start ]
+ *	[ CACHE [=] cache | NOCACHE | NO CACHE]
+ *	[ CYCLE | NOCYCLE | NO CYCLE]
+ *	[ RESTART [WITH | = ] restart ]
+ ********************************************************************************************/
+AlterSequenceStmt:
+	"ALTER" "SEQUENCE" IfExists TableName AlterSequenceOptionList
+	{
+
+// C: 		$$ = &ast.AlterSequenceStmt{
+// C: 			IfExists:   $3.(bool),
+// C: 			Name:       $4.(*ast.TableName),
+// C: 			SeqOptions: $5.([]*ast.SequenceOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterSequenceOptionList:
+	AlterSequenceOption
+	{
+
+// C: 		$$ = []*ast.SequenceOption{$1.(*ast.SequenceOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	AlterSequenceOptionList AlterSequenceOption
+	{
+
+// C: 		$$ = append($1.([]*ast.SequenceOption), $2.(*ast.SequenceOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+AlterSequenceOption:
+	SequenceOption
+|	"RESTART"
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceRestart}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESTART" EqOpt SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceRestartWith, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESTART" "WITH" SignedNum
+	{
+
+// C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceRestartWith, IntValue: $3.(int64)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+EncryptionOpt:
+	stringLit
+	{
+
+// C: 		// Parse it but will ignore it
+// C: 		switch $1 {
+// C: 		case "Y", "y":
+// C: 			yylex.AppendError(yylex.Errorf("The ENCRYPTION clause is parsed but ignored by all storage engines."))
+// C: 			parser.lastErrorAsWarn()
+// C: 		case "N", "n":
+// C: 			break
+// C: 		default:
+// C: 			yylex.AppendError(ErrWrongValue.GenWithStackByArgs("argument (should be Y or N)", $1))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ValuesStmtList:
+	RowStmt
+	{
+
+// C: 		$$ = append([]*ast.RowExpr{}, $1.(*ast.RowExpr))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ValuesStmtList ',' RowStmt
+	{
+
+// C: 		$$ = append($1.([]*ast.RowExpr), $3.(*ast.RowExpr))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+RowStmt:
+	"ROW" RowValue
+	{
+
+// C: 		$$ = &ast.RowExpr{Values: $2.([]ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************
+ *
+ * Plan Replayer Statement
+ *
+ * PLAN REPLAYER
+ * 		[DUMP EXPLAIN
+ *			[ANALYZE]
+ *			{ExplainableStmt
+ *			| [WHERE where_condition]
+ *			  [ORDER BY {col_name | expr | position}
+ *    			[ASC | DESC], ... [WITH ROLLUP]]
+ *  		  [LIMIT {[offset,] row_count | row_count OFFSET offset}]}
+ *			| 'file_name'
+ *		| LOAD 'file_name'
+ *		| CAPTURE `sql_digest` `plan_digest`]
+ *******************************************************************/
+PlanReplayerStmt:
+	"PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" ExplainableStmt
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:    $6,
+// C: 			Analyze: false,
+// C: 			Load:    false,
+// C: 			File:    "",
+// C: 			Where:   nil,
+// C: 			OrderBy: nil,
+// C: 			Limit:   nil,
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.HistoricalStatsInfo = $4.(*ast.AsOfClause)
+// C: 		}
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		x.Stmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:]))
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" ExplainableStmt
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:    $7,
+// C: 			Analyze: true,
+// C: 			Load:    false,
+// C: 			File:    "",
+// C: 			Where:   nil,
+// C: 			OrderBy: nil,
+// C: 			Limit:   nil,
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.HistoricalStatsInfo = $4.(*ast.AsOfClause)
+// C: 		}
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		x.Stmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:]))
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "SLOW" "QUERY" WhereClauseOptional OrderByOptional SelectStmtLimitOpt
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:    nil,
+// C: 			Analyze: false,
+// C: 			Load:    false,
+// C: 			File:    "",
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.HistoricalStatsInfo = $4.(*ast.AsOfClause)
+// C: 		}
+// C: 		if $8 != nil {
+// C: 			x.Where = $8.(ast.ExprNode)
+// C: 		}
+// C: 		if $9 != nil {
+// C: 			x.OrderBy = $9.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $10 != nil {
+// C: 			x.Limit = $10.(*ast.Limit)
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" "SLOW" "QUERY" WhereClauseOptional OrderByOptional SelectStmtLimitOpt
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:    nil,
+// C: 			Analyze: true,
+// C: 			Load:    false,
+// C: 			File:    "",
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.HistoricalStatsInfo = $4.(*ast.AsOfClause)
+// C: 		}
+// C: 		if $9 != nil {
+// C: 			x.Where = $9.(ast.ExprNode)
+// C: 		}
+// C: 		if $10 != nil {
+// C: 			x.OrderBy = $10.(*ast.OrderByClause)
+// C: 		}
+// C: 		if $11 != nil {
+// C: 			x.Limit = $11.(*ast.Limit)
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" stringLit
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:    nil,
+// C: 			Analyze: false,
+// C: 			Load:    false,
+// C: 			File:    $6,
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.HistoricalStatsInfo = $4.(*ast.AsOfClause)
+// C: 		}
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" stringLit
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:    nil,
+// C: 			Analyze: true,
+// C: 			Load:    false,
+// C: 			File:    $7,
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.HistoricalStatsInfo = $4.(*ast.AsOfClause)
+// C: 		}
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "REPLAYER" "LOAD" stringLit
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:    nil,
+// C: 			Analyze: false,
+// C: 			Load:    true,
+// C: 			File:    $4,
+// C: 			Where:   nil,
+// C: 			OrderBy: nil,
+// C: 			Limit:   nil,
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "REPLAYER" "CAPTURE" stringLit stringLit
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:       nil,
+// C: 			Analyze:    false,
+// C: 			Capture:    true,
+// C: 			SQLDigest:  $4,
+// C: 			PlanDigest: $5,
+// C: 			Where:      nil,
+// C: 			OrderBy:    nil,
+// C: 			Limit:      nil,
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "REPLAYER" "CAPTURE" "REMOVE" stringLit stringLit
+	{
+
+// C: 		x := &ast.PlanReplayerStmt{
+// C: 			Stmt:       nil,
+// C: 			Analyze:    false,
+// C: 			Remove:     true,
+// C: 			SQLDigest:  $5,
+// C: 			PlanDigest: $6,
+// C: 			Where:      nil,
+// C: 			OrderBy:    nil,
+// C: 			Limit:      nil,
+// C: 		}
+
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+PlanReplayerDumpOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WITH" "STATS" AsOfClause
+	{
+
+// C: 		$$ = $3.(*ast.AsOfClause)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/* Stored PROCEDURE parameter declaration list */
+OptSpPdparams:
+	/* Empty */
+	{
+
+// C: 		$$ = []*ast.StoreParameter{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SpPdparams
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SpPdparams:
+	SpPdparams ',' SpPdparam
+	{
+
+// C: 		l := $1.([]*ast.StoreParameter)
+// C: 		l = append(l, $3.(*ast.StoreParameter))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SpPdparam
+	{
+
+// C: 		$$ = []*ast.StoreParameter{$1.(*ast.StoreParameter)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SpPdparam:
+	SpOptInout Identifier Type
+	{
+
+// C: 		x := &ast.StoreParameter{
+// C: 			Paramstatus: $1.(int),
+// C: 			ParamType:   $3.(*types.FieldType),
+// C: 			ParamName:   $2,
+// C: 		}
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SpOptInout:
+	/* Empty */
+	{
+
+// C: 		$$ = ast.MODE_IN
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"IN"
+	{
+
+// C: 		$$ = ast.MODE_IN
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"OUT"
+	{
+
+// C: 		$$ = ast.MODE_OUT
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"INOUT"
+	{
+
+// C: 		$$ = ast.MODE_INOUT
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureStatementStmt:
+	SelectStmt
+|	SelectStmtWithClause
+|	SubSelect
+	{
+
+// C: 		var sel ast.StmtNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetStmt
+|	UpdateStmt
+|	UseStmt
+|	InsertIntoStmt
+|	ReplaceIntoStmt
+|	CommitStmt
+|	RollbackStmt
+|	ExplainStmt
+|	SetOprStmt
+|	DeleteFromStmt
+|	AnalyzeTableStmt
+|	TruncateTableStmt
+
+ProcedureCursorSelectStmt:
+	SelectStmt
+|	SelectStmtWithClause
+|	SubSelect
+	{
+
+// C: 		var sel ast.StmtNode
+// C: 		switch x := $1.(*ast.SubqueryExpr).Query.(type) {
+// C: 		case *ast.SelectStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		case *ast.SetOprStmt:
+// C: 			x.IsInBraces = true
+// C: 			sel = x
+// C: 		}
+// C: 		$$ = sel
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SetOprStmt
+
+ProcedureUnlabeledBlock:
+	ProcedureBlockContent
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureDeclIdents:
+	Identifier
+	{
+
+// C: 		$$ = []string{strings.ToLower($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ProcedureDeclIdents ',' Identifier
+	{
+
+// C: 		l := $1.([]string)
+// C: 		l = append(l, strings.ToLower($3))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureOptDefault:
+	/* Empty */
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DEFAULT" Expression
+	{
+
+// C: 		$$ = $2
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureDecl:
+	"DECLARE" ProcedureDeclIdents Type ProcedureOptDefault
+	{
+
+// C: 		x := &ast.ProcedureDecl{
+// C: 			DeclNames: $2.([]string),
+// C: 			DeclType:  $3.(*types.FieldType),
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			x.DeclDefault = $4.(ast.ExprNode)
+// C: 		}
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DECLARE" identifier "CURSOR" "FOR" ProcedureCursorSelectStmt
+	{
+
+// C: 		name := strings.ToLower($2)
+// C: 		$$ = &ast.ProcedureCursor{
+// C: 			CurName:      name,
+// C: 			Selectstring: $5.(ast.StmtNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DECLARE" ProcedureHandlerType "HANDLER" "FOR" ProcedureHcondList ProcedureProcStmt
+	{
+
+// C: 		$$ = &ast.ProcedureErrorControl{
+// C: 			ControlHandle: $2.(int),
+// C: 			ErrorCon:      $5.([]ast.ErrNode),
+// C: 			Operate:       $6.(ast.StmtNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureHandlerType:
+	"CONTINUE"
+	{
+
+// C: 		$$ = ast.PROCEDUR_CONTINUE
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"EXIT"
+	{
+
+// C: 		$$ = ast.PROCEDUR_EXIT
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureHcondList:
+	ProcedureHcond
+	{
+
+// C: 		$$ = []ast.ErrNode{$1.(ast.ErrNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ProcedureHcondList ',' ProcedureHcond
+	{
+
+// C: 		l := $1.([]ast.ErrNode)
+// C: 		l = append(l, $3.(ast.ErrNode))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureHcond:
+	ProcedurceCond
+	{
+
+// C: 		$$ = $1.(ast.ErrNode)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQLWARNING"
+	/* SQLSTATEs 01??? */
+	{
+
+// C: 		$$ = &ast.ProcedureErrorCon{
+// C: 			ErrorCon: ast.PROCEDUR_SQLWARNING,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"NOT" "FOUND"
+	/* SQLSTATEs 02??? */
+	{
+
+// C: 		$$ = &ast.ProcedureErrorCon{
+// C: 			ErrorCon: ast.PROCEDUR_NOT_FOUND,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQLEXCEPTION"
+	/* All other SQLSTATEs */
+	{
+
+// C: 		$$ = &ast.ProcedureErrorCon{
+// C: 			ErrorCon: ast.PROCEDUR_SQLEXCEPTION,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedurceCond:
+	NUM
+	{
+
+// C: 		$$ = &ast.ProcedureErrorVal{
+// C: 			ErrorNum: getUint64FromNUM($1),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQLSTATE" optValue stringLit
+	{
+
+// C: 		$$ = &ast.ProcedureErrorState{
+// C: 			CodeStatus: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+optValue:
+	{}
+|	"VALUE"
+
+ProcedureOpenCur:
+	"OPEN" identifier
+	{
+
+// C: 		name := strings.ToLower($2)
+// C: 		$$ = &ast.ProcedureOpenCur{
+// C: 			CurName: name,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureFetchInto:
+	"FETCH" ProcedureOptFetchNo identifier "INTO" ProcedureFetchList
+	{
+
+// C: 		name := strings.ToLower($3)
+// C: 		$$ = &ast.ProcedureFetchInto{
+// C: 			CurName:   name,
+// C: 			Variables: $5.([]string),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureCloseCur:
+	"CLOSE" identifier
+	{
+
+// C: 		name := strings.ToLower($2)
+// C: 		$$ = &ast.ProcedureCloseCur{
+// C: 			CurName: name,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureOptFetchNo:
+
+/* Empty */
+|	"NEXT" "FROM"
+|	"FROM"
+
+ProcedureFetchList:
+	identifier
+	{
+
+// C: 		$$ = []string{strings.ToLower($1)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ProcedureFetchList ',' identifier
+	{
+
+// C: 		l := $1.([]string)
+// C: 		l = append(l, strings.ToLower($3))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureDeclsOpt:
+	/* Empty */
+	{
+
+// C: 		$$ = []ast.DeclNode{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ProcedureDecls
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureDecls:
+	ProcedureDecl ';'
+	{
+
+// C: 		$$ = []ast.DeclNode{$1.(ast.DeclNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ProcedureDecls ProcedureDecl ';'
+	{
+
+// C: 		l := $1.([]ast.DeclNode)
+// C: 		l = append(l, $2.(ast.DeclNode))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureProcStmts:
+	/* Empty */
+	{
+
+// C: 		$$ = []ast.StmtNode{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ProcedureProcStmts ProcedureProcStmt ';'
+	{
+
+// C: 		l := $1.([]ast.StmtNode)
+// C: 		l = append(l, $2.(ast.StmtNode))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureProcStmt1s:
+	ProcedureProcStmt ';'
+	{
+
+// C: 		$$ = []ast.StmtNode{$1.(ast.StmtNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ProcedureProcStmt1s ProcedureProcStmt ';'
+	{
+
+// C: 		l := $1.([]ast.StmtNode)
+// C: 		l = append(l, $2.(ast.StmtNode))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureBlockContent:
+	"BEGIN" ProcedureDeclsOpt ProcedureProcStmts "END"
+	{
+
+// C: 		x := &ast.ProcedureBlock{
+// C: 			ProcedureVars:      $2.([]ast.DeclNode),
+// C: 			ProcedureProcStmts: $3.([]ast.StmtNode),
+// C: 		}
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureIfstmt:
+	"IF" ProcedureIf "END" "IF"
+	{
+
+// C: 		$$ = &ast.ProcedureIfInfo{
+// C: 			IfBody: $2.(*ast.ProcedureIfBlock),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureIf:
+	Expression "THEN" ProcedureProcStmt1s procedurceElseIfs
+	{
+
+// C: 		ifBlock := &ast.ProcedureIfBlock{
+// C: 			IfExpr:           $1.(ast.ExprNode),
+// C: 			ProcedureIfStmts: $3.([]ast.StmtNode),
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			ifBlock.ProcedureElseStmt = $4.(ast.StmtNode)
+// C: 		}
+// C: 		$$ = ifBlock
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+procedurceElseIfs:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ELSEIF" ProcedureIf
+	{
+
+// C: 		$$ = &ast.ProcedureElseIfBlock{
+// C: 			ProcedureIfStmt: $2.(*ast.ProcedureIfBlock),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ELSE" ProcedureProcStmt1s
+	{
+
+// C: 		$$ = &ast.ProcedureElseBlock{
+// C: 			ProcedureIfStmts: $2.([]ast.StmtNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureCaseStmt:
+	ProcedureSimpleCase
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	ProcedureSearchedCase
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SimpleWhenThenList:
+	SimpleWhenThen
+	{
+
+// C: 		$$ = []*ast.SimpleWhenThenStmt{$1.(*ast.SimpleWhenThenStmt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SimpleWhenThenList SimpleWhenThen
+	{
+
+// C: 		l := $1.([]*ast.SimpleWhenThenStmt)
+// C: 		l = append(l, $2.(*ast.SimpleWhenThenStmt))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SearchedWhenThenList:
+	SearchWhenThen
+	{
+
+// C: 		$$ = []*ast.SearchWhenThenStmt{$1.(*ast.SearchWhenThenStmt)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	SearchedWhenThenList SearchWhenThen
+	{
+
+// C: 		l := $1.([]*ast.SearchWhenThenStmt)
+// C: 		l = append(l, $2.(*ast.SearchWhenThenStmt))
+// C: 		$$ = l
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SimpleWhenThen:
+	"WHEN" Expression "THEN" ProcedureProcStmt1s
+	{
+
+// C: 		$$ = &ast.SimpleWhenThenStmt{
+// C: 			Expr:           $2.(ast.ExprNode),
+// C: 			ProcedureStmts: $4.([]ast.StmtNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+SearchWhenThen:
+	"WHEN" Expression "THEN" ProcedureProcStmt1s
+	{
+
+// C: 		$$ = &ast.SearchWhenThenStmt{
+// C: 			Expr:           $2.(ast.ExprNode),
+// C: 			ProcedureStmts: $4.([]ast.StmtNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ElseCaseOpt:
+	{
+
+// C: 		$$ = nil
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ELSE" ProcedureProcStmt1s
+	{
+
+// C: 		$$ = $2.([]ast.StmtNode)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureSimpleCase:
+	"CASE" Expression SimpleWhenThenList ElseCaseOpt "END" "CASE"
+	{
+
+// C: 		caseStmt := &ast.SimpleCaseStmt{
+// C: 			Condition: $2.(ast.ExprNode),
+// C: 			WhenCases: $3.([]*ast.SimpleWhenThenStmt),
+// C: 		}
+// C: 		if $4 != nil {
+// C: 			caseStmt.ElseCases = $4.([]ast.StmtNode)
+// C: 		}
+// C: 		$$ = caseStmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureSearchedCase:
+	"CASE" SearchedWhenThenList ElseCaseOpt "END" "CASE"
+	{
+
+// C: 		caseStmt := &ast.SearchCaseStmt{
+// C: 			WhenCases: $2.([]*ast.SearchWhenThenStmt),
+// C: 		}
+// C: 		if $3 != nil {
+// C: 			caseStmt.ElseCases = $3.([]ast.StmtNode)
+// C: 		}
+// C: 		$$ = caseStmt
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureUnlabelLoopBlock:
+	ProcedureUnlabelLoopStmt
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureUnlabelLoopStmt:
+	"WHILE" Expression "DO" ProcedureProcStmt1s "END" "WHILE"
+	{
+
+// C: 		$$ = &ast.ProcedureWhileStmt{
+// C: 			Condition: $2.(ast.ExprNode),
+// C: 			Body:      $4.([]ast.StmtNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"REPEAT" ProcedureProcStmt1s "UNTIL" Expression "END" "REPEAT"
+	{
+
+// C: 		$$ = &ast.ProcedureRepeatStmt{
+// C: 			Body:      $2.([]ast.StmtNode),
+// C: 			Condition: $4.(ast.ExprNode),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureLabeledBlock:
+	identifier ':' ProcedureBlockContent ProcedurceLabelOpt
+	{
+
+// C: 		labelBlock := &ast.ProcedureLabelBlock{
+// C: 			LabelName: $1,
+// C: 			Block:     $3.(*ast.ProcedureBlock),
+// C: 		}
+// C: 		if $4 != "" && ($1 != $4) {
+// C: 			labelBlock.LabelError = true
+// C: 			labelBlock.LabelEnd = $4
+// C: 		}
+// C: 		$$ = labelBlock
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedurceLabelOpt:
+	/* Empty  */
+	{
+
+// C: 		$$ = ""
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	identifier
+	{
+
+// C: 		$$ = $1
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedurelabeledLoopStmt:
+	identifier ':' ProcedureUnlabelLoopStmt ProcedurceLabelOpt
+	{
+
+// C: 		labelLoop := &ast.ProcedureLabelLoop{
+// C: 			LabelName: $1,
+// C: 			Block:     $3.(ast.StmtNode),
+// C: 		}
+// C: 		if $4 != "" && ($1 != $4) {
+// C: 			labelLoop.LabelError = true
+// C: 			labelLoop.LabelEnd = $4
+// C: 		}
+// C: 		$$ = labelLoop
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureIterate:
+	"ITERATE" identifier
+	{
+
+// C: 		$$ = &ast.ProcedureJump{
+// C: 			Name:    $2,
+// C: 			IsLeave: false,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureLeave:
+	"LEAVE" identifier
+	{
+
+// C: 		$$ = &ast.ProcedureJump{
+// C: 			Name:    $2,
+// C: 			IsLeave: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+ProcedureProcStmt:
+	ProcedureStatementStmt
+|	ProcedureUnlabeledBlock
+|	ProcedureIfstmt
+|	ProcedureCaseStmt
+|	ProcedureUnlabelLoopBlock
+|	ProcedureOpenCur
+|	ProcedureCloseCur
+|	ProcedureFetchInto
+|	ProcedureLabeledBlock
+|	ProcedurelabeledLoopStmt
+|	ProcedureIterate
+|	ProcedureLeave
+
+/********************************************************************************************
+ *
+ *  Create Procedure Statement
+ *
+ *  Example:
+ *	CREATE
+ *  [DEFINER = user]
+ *  PROCEDURE [IF NOT EXISTS] sp_name ([proc_parameter[,...]])
+ *  routine_body
+ *  proc_parameter:
+ *  [ IN | OUT | INOUT ] param_name type
+ *  func_parameter:
+ *  param_name type
+ *  type:
+ *  Any valid MySQL data type
+ * routine_body:
+ *  Valid SQL routine statement
+ ********************************************************************************************/
+CreateProcedureStmt:
+	"CREATE" "PROCEDURE" IfNotExists TableName '(' OptSpPdparams ')' ProcedureProcStmt
+	{
+
+// C: 		x := &ast.ProcedureInfo{
+// C: 			IfNotExists:    $3.(bool),
+// C: 			ProcedureName:  $4.(*ast.TableName),
+// C: 			ProcedureParam: $6.([]*ast.StoreParameter),
+// C: 			ProcedureBody:  $8,
+// C: 		}
+// C: 		startOffset := parser.startOffset(&yyS[yypt])
+// C: 		originStmt := $8
+// C: 		originStmt.SetText(parser.lexer.client, strings.TrimSpace(parser.src[startOffset:parser.yylval.offset]))
+// C: 		startOffset = parser.startOffset(&yyS[yypt-3])
+// C: 		if parser.src[startOffset] == '(' {
+// C: 			startOffset++
+// C: 		}
+// C: 		endOffset := parser.startOffset(&yyS[yypt-1])
+// C: 		x.ProcedureParamStr = strings.TrimSpace(parser.src[startOffset:endOffset])
+// C: 		$$ = x
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************************************
+*  DROP PROCEDURE  [IF EXISTS] sp_name
+********************************************************************************************/
+DropProcedureStmt:
+	"DROP" "PROCEDURE" IfExists TableName
+	{
+
+// C: 		$$ = &ast.DropProcedureStmt{
+// C: 			IfExists:      $3.(bool),
+// C: 			ProcedureName: $4.(*ast.TableName),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************
+ *
+ * Calibrate Resource Statement
+ *
+ * CALIBRATE RESOURCE
+ *******************************************************************/
+CalibrateResourceStmt:
+	"CALIBRATE" "RESOURCE" CalibrateOption
+	{
+
+// C: 		$$ = $3.(*ast.CalibrateResourceStmt)
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CalibrateOption:
+	{
+
+// C: 		$$ = &ast.CalibrateResourceStmt{}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DynamicCalibrateOptionList
+	{
+
+// C: 		$$ = &ast.CalibrateResourceStmt{
+// C: 			DynamicCalibrateResourceOptionList: $1.([]*ast.DynamicCalibrateResourceOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	CalibrateResourceWorkloadOption
+	{
+
+// C: 		$$ = &ast.CalibrateResourceStmt{
+// C: 			Tp: $1.(ast.CalibrateResourceType),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DynamicCalibrateOptionList:
+	DynamicCalibrateResourceOption
+	{
+
+// C: 		$$ = []*ast.DynamicCalibrateResourceOption{$1.(*ast.DynamicCalibrateResourceOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DynamicCalibrateOptionList DynamicCalibrateResourceOption
+	{
+
+// C: 		if $1.([]*ast.DynamicCalibrateResourceOption)[0].Tp == $2.(*ast.DynamicCalibrateResourceOption).Tp ||
+// C: 			(len($1.([]*ast.DynamicCalibrateResourceOption)) > 1 && $1.([]*ast.DynamicCalibrateResourceOption)[1].Tp == $2.(*ast.DynamicCalibrateResourceOption).Tp) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.DynamicCalibrateResourceOption), $2.(*ast.DynamicCalibrateResourceOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	DynamicCalibrateOptionList ',' DynamicCalibrateResourceOption
+	{
+
+// C: 		if $1.([]*ast.DynamicCalibrateResourceOption)[0].Tp == $3.(*ast.DynamicCalibrateResourceOption).Tp ||
+// C: 			(len($1.([]*ast.DynamicCalibrateResourceOption)) > 1 && $1.([]*ast.DynamicCalibrateResourceOption)[1].Tp == $3.(*ast.DynamicCalibrateResourceOption).Tp) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.DynamicCalibrateResourceOption), $3.(*ast.DynamicCalibrateResourceOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DynamicCalibrateResourceOption:
+	"START_TIME" EqOpt Expression
+	{
+
+// C: 		$$ = &ast.DynamicCalibrateResourceOption{Tp: ast.CalibrateStartTime, Ts: $3.(ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"END_TIME" EqOpt Expression
+	{
+
+// C: 		$$ = &ast.DynamicCalibrateResourceOption{Tp: ast.CalibrateEndTime, Ts: $3.(ast.ExprNode)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DURATION" EqOpt stringLit
+	{
+
+// C: 		_, err := duration.ParseDuration($3)
+// C: 		if err != nil {
+// C: 			yylex.AppendError(yylex.Errorf("The DURATION option is not a valid duration: %s", err.Error()))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = &ast.DynamicCalibrateResourceOption{Tp: ast.CalibrateDuration, StrValue: $3}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"DURATION" EqOpt "INTERVAL" Expression TimeUnit
+	{
+
+// C: 		$$ = &ast.DynamicCalibrateResourceOption{Tp: ast.CalibrateDuration, Ts: $4.(ast.ExprNode), Unit: $5.(ast.TimeUnitType)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+CalibrateResourceWorkloadOption:
+	"WORKLOAD" "TPCC"
+	{
+
+// C: 		$$ = ast.TPCC
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WORKLOAD" "OLTP_READ_WRITE"
+	{
+
+// C: 		$$ = ast.OLTPREADWRITE
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WORKLOAD" "OLTP_READ_ONLY"
+	{
+
+// C: 		$$ = ast.OLTPREADONLY
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WORKLOAD" "OLTP_WRITE_ONLY"
+	{
+
+// C: 		$$ = ast.OLTPWRITEONLY
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"WORKLOAD" "TPCH_10"
+	{
+
+// C: 		$$ = ast.TPCH10
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+/********************************************************************
+ *
+ * Query Watch Statement
+ *
+ * Query Watch
+ *******************************************************************/
+AddQueryWatchStmt:
+	"QUERY" "WATCH" "ADD" QueryWatchOptionList
+	{
+
+// C: 		$$ = &ast.AddQueryWatchStmt{
+// C: 			QueryWatchOptionList: $4.([]*ast.QueryWatchOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+QueryWatchOptionList:
+	QueryWatchOption
+	{
+
+// C: 		$$ = []*ast.QueryWatchOption{$1.(*ast.QueryWatchOption)}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	QueryWatchOptionList QueryWatchOption
+	{
+
+// C: 		if !ast.CheckQueryWatchAppend($1.([]*ast.QueryWatchOption), $2.(*ast.QueryWatchOption)) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.QueryWatchOption), $2.(*ast.QueryWatchOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	QueryWatchOptionList ',' QueryWatchOption
+	{
+
+// C: 		if !ast.CheckQueryWatchAppend($1.([]*ast.QueryWatchOption), $3.(*ast.QueryWatchOption)) {
+// C: 			yylex.AppendError(yylex.Errorf("Dupliated options specified"))
+// C: 			return 1
+// C: 		}
+// C: 		$$ = append($1.([]*ast.QueryWatchOption), $3.(*ast.QueryWatchOption))
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+QueryWatchOption:
+	"RESOURCE" "GROUP" ResourceGroupName
+	{
+
+// C: 		$$ = &ast.QueryWatchOption{
+// C: 			Tp: ast.QueryWatchResourceGroup,
+// C: 			ResourceGroupOption: &ast.QueryWatchResourceGroupOption{
+// C: 				GroupNameStr: model.NewCIStr($3),
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"RESOURCE" "GROUP" UserVariable
+	{
+
+// C: 		$$ = &ast.QueryWatchOption{
+// C: 			Tp: ast.QueryWatchResourceGroup,
+// C: 			ResourceGroupOption: &ast.QueryWatchResourceGroupOption{
+// C: 				GroupNameExpr: $3,
+// C: 			},
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"ACTION" EqOpt ResourceGroupRunawayActionOption
+	{
+
+// C: 		$$ = &ast.QueryWatchOption{
+// C: 			Tp:           ast.QueryWatchAction,
+// C: 			ActionOption: $3.(*ast.ResourceGroupRunawayActionOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	QueryWatchTextOption
+	{
+
+// C: 		$$ = &ast.QueryWatchOption{
+// C: 			Tp:         ast.QueryWatchType,
+// C: 			TextOption: $1.(*ast.QueryWatchTextOption),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+QueryWatchTextOption:
+	"SQL" "DIGEST" SimpleExpr
+	{
+
+// C: 		$$ = &ast.QueryWatchTextOption{
+// C: 			Type:        model.WatchSimilar,
+// C: 			PatternExpr: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"PLAN" "DIGEST" SimpleExpr
+	{
+
+// C: 		$$ = &ast.QueryWatchTextOption{
+// C: 			Type:        model.WatchPlan,
+// C: 			PatternExpr: $3,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+|	"SQL" "TEXT" ResourceGroupRunawayWatchOption "TO" SimpleExpr
+	{
+
+// C: 		$$ = &ast.QueryWatchTextOption{
+// C: 			Type:          $3.(model.RunawayWatchType),
+// C: 			PatternExpr:   $5,
+// C: 			TypeSpecified: true,
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+DropQueryWatchStmt:
+	"QUERY" "WATCH" "REMOVE" NUM
+	{
+
+// C: 		$$ = &ast.DropQueryWatchStmt{
+// C: 			IntValue: $4.(int64),
+// C: 		}
+
+  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+}
+
+// TODO(adapt)：原 epilogue 为消费者语言代码（已摘除至 grammar/mysql-tidb/adapted/parser_adapt.y.epilogue），按需手译。
