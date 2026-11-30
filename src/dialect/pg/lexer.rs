@@ -187,6 +187,11 @@ impl<'a> PgLexer<'a> {
     /// 下一个 token（含 base_yylex 前瞻包装）。None = 输入结束。
     /// 词法错误通过 `err` 字段 + LEX_ILLEGAL 占位 token 传递。
     #[allow(clippy::too_many_lines)]
+    /// 取走挂起的词法错误（tokenize 的 Err 语义；接胶用）。
+    pub fn take_error(&mut self) -> Option<ParseError> {
+        self.err.take()
+    }
+
     pub fn next_token(&mut self) -> Option<PgToken> {
         if self.swallow_lookahead {
             self.swallow_lookahead = false;
