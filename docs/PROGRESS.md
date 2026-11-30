@@ -87,6 +87,17 @@ EXPLAIN。
   且 BETWEEN/AND 家族会裁出与 SQLite 语义相反的树）；PG/MySQL 上游本就用 bison，
   走 bison 表提取。详见 DEVIATIONS D-1。
 
+## P1 换装落地状态（2026-12-01）
+
+- **fork bison 直出管线已通**：scripts/adapt-for-rust-bison.py（机械变换：
+  prologue/epilogue 摘除另存、%union->api.value.type+%code top 壳、遗留声明
+  剥离、动作 C -> 行注释桩）-> grammar/pg/adapted/gram_adapt.y ->
+  coreseekdev/bison feat/lalr1-rust `-L rust` -> src/dialect/pg/parser_gen.rs
+  （51,935 行，rustc -D warnings 零告警，已入库并模块注册）。
+- 下一步：YyLexer 接胶（lexer.rs -> 解析器入口）+ 端到端 smoke
+  （SELECT 1; accept / SELEC reject）；随后按规则族分批手译
+  （每批：// C: 注释替换为 Rust 动作 + core_YYSType 补字段 + golden）。
+
 ## P1 入口（续作指引）
 
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定
@@ -157,6 +168,19 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
   属 P1 动作直译未开始的正常中间态，随 P1 推进消化。
 - parser.c 其余部分（str_udeescape/truncate_identifier）属语法层，随 pgAST
   阶段移植；当前 lexer 按既定契约保留 UIDENT/USCONST 原文 + uescape 字段。
+
+## P2 落地状态（2026-12-01）
+
+- **TiDB 适配直出已通**：grammar/mysql-tidb/adapted/parser_adapt.y
+  （%union(Go) -> api.value.type {yySymType}、Go 动作 -> 行注释桩）->
+  fork bison `-L rust` -> src/dialect/my/parser_gen.rs（48k 行，
+  rustc -D warnings 零告警，已入库，src/dialect/my 新模块）。
+- 骨架联动修复（fork 仓 feat/lalr1-rust 已推送）：token 常量 raw identifier
+  （goyacc 小写 token 撞 Rust 关键字）、局部变量统一 yy_ 前缀（TiDB 868 个
+  小写 token 常量在模块作用域撞 let 的 const-pattern 解析）。
+- 下一步：MySQL 词法器移植（TiDB lexer.go 语义，Apache-2.0 可详参）->
+  YyLexer 接胶 + smoke；TiDB 专有 token（ADMIN/SPLIT/PLACEMENT/...）在
+  接入时显式 Unsupported；动作族手译同 PG 纪律。
 
 ## P2 入口（2026-11-30 许可结论定稿，语法来源换装）
 
