@@ -7,7 +7,7 @@
 # 用法：
 #   scripts/fetch-grammar.sh [选项] [dialect...]
 #
-#   dialect        sqlite | pg | mysql | all（缺省 all）
+#   dialect        sqlite | pg | mysql-tidb | mysql-vitess | all（缺省 all）
 #   --check        只校验本地与锁定 ref 是否一致，不写文件；有漂移/缺失则退出 1
 #   --force        即使本地已一致也重新落盘
 #   --stage S      core（缺省）| ast | all

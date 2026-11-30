@@ -106,12 +106,74 @@ EXPLAIN。
 6. pgAST 从 parsenodes.h 机械生成（NodeTag → enum，字段平移），动作按 gram.y
    规则号直译（makeNode→结构体构造、List→Vec、pstrdup→String）。
 
-## P2 入口
+## P1 词法器 WIP 审计结论（2026-11-30，崩溃遗留 WIP 审计完成）
 
-- grammar/mysql/ 用 `scripts/fetch-grammar.sh mysql` 下载（锁定 mysql-8.0.46：
-  sql_yacc.yy / sql_lex.h / sql_lex.cc / lex.h）；注意 `%expect 63`、
-  mid-rule action 的 `$@n` 规则、手写词法器与 GPLv2 许可证边界；
-- bison 提取（sql_yacc.yy 即 bison 语法）；词法器移植 sql_lex.cc；
+HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**，全套件 11 套件
+零失败。结论：WIP 有价值，全部保留并修复；无 delete-to-pass。
+
+### 来源闭环（重要更正）
+
+- 入库 scan.l 与上游 REL_16_16 **逐字节一致**（1493 行，本次重新拉取比对）。
+- **base_yylex 不在 scan.l**——PG16 已将其移至 `src/backend/parser/parser.c`
+  （327 行，含 UIDENT/USCONST 的 UESCAPE 三 token 合并）。lexer.rs 头注释
+  "base_yylex（parser.c）"正确；此前按 scan.l 找前瞻包装是错误预期。
+
+### lexer.rs 修复的真 bug（5 个）
+
+1. **PARAM 分支缺 pos 推进**（HANDOFF 2026-11-26 预判的一行止血）：token 返回后
+   pos 滞留 → 同一 token 无限产出 → OOM。修复：`self.pos = end`。
+2. **cur_name 未过 YYTRANSLATE**：外部码直接索引 YYTNAME（内部号表）——
+   UIDENT 外部码 259 索引到无关条目 → 前瞻包装整体失效（FORMAT/NOT/NULLS/
+   WITH/WITHOUT/UIDENT/USCONST 全部未触发）。修复：外部码→YYTRANSLATE→内部号。
+3. **UESCAPE 合并臂吞 token**：`swallow_lookahead=true` 后仍无条件回吐
+   lookahead，且 `la=None` 落入回吐路径 → 三 token 合一失败。修复：对照
+   parser.c:255-296 改为直接 `return Some(cur)`（第三 token 校验 SCONST +
+   单字符合法转义符，错误位置指向第三 token，与 C 一致）。
+4. **core_next 的 Initial-EOF 短路**：scan_initial 刚进入串状态（pos 已推进）时
+   以 EOF 返回 None，串状态的 EOF 报错（scan.l `<xb><<EOF>>` 等按开始条件的
+   规则）永不执行 → `'a\'b'` 的 `b'` 静默吞掉。修复：仅 `st == Initial` 才以
+   EOF 结束。
+5. **scan_xqs 的 qpos 错位 + wrapper EOF 传播**：调用方进入 Xqs 时 pos 已越过
+   引号，`b(qpos)=='\''` 恒假 → quotecontinue 死代码、非续接回退错一位；
+   wrapper 的 `core_next()?` 把 EOF 当 None 传播 → UIDENT 在前瞻读取处搁浅
+   丢失。修复：qpos=pos-1 / 非续接 pos=qpos+1（yyless(1) 语义）；EOF 合成
+   YYEOF 哨兵 token，lookahead 回吐时哨兵转 None。
+
+### pg_token_diff want 序列裁决（6 处为前任手误，lexer 无错）
+
+| 用例 | 裁决 | 依据 |
+|---|---|---|
+| `a::int` | want INT_P（非 IDENT） | `int` 在 kwlist.h（INT_P），ScanKeywordLookup 命中 |
+| `/* a /* b */ c */` | 4 token（非嵌套） | scan.l 块注释至首个 `*/`，无嵌套 |
+| `=-` | `'='` `'-'` 两 token | scan.l:930-956 剥尾 +/- 后 yyless 回流重扫 |
+| `U& x` | IDENT u + Op & + IDENT x | {xufailed} yyless(1)，"& x" 推回流 |
+| `$x abc` | '$'=外部码 36，name_of 渲染为 yytname[2] | 该名公式下不可表达，改 sym 直断 |
+| `'a\'b'` | SCONST "a\\" + b' 位串未终止错误 | std_conforming_strings=on（xq），`b'` 触发 {xbstart} |
+| name_num 辅助 | TOKEN_CODES 外部码 | 原用 YYTNAME 位置（内部号），与 sym 语义不匹配 |
+
+### 遗留
+
+- lib 5 条 unused 警告系历史遗留（SqlType/MetaProvider/Batch/Module 等），
+  属 P1 动作直译未开始的正常中间态，随 P1 推进消化。
+- parser.c 其余部分（str_udeescape/truncate_identifier）属语法层，随 pgAST
+  阶段移植；当前 lexer 按既定契约保留 UIDENT/USCONST 原文 + uescape 字段。
+
+## P2 入口（2026-11-30 许可结论定稿，语法来源换装）
+
+- **语法来源 = TiDB parser.y（主）+ vitess sql.y（辅）**，均已入库并过
+  `fetch-grammar.sh --check`（grammar/upstreams.tsv 有许可结论全注）：
+  - TiDB：BSD-style QL-LICENSE + Apache-2.0 双许可，出身为 2013 ebnf2y
+    从 EBNF 独立生成（cznic/ql），**非 MySQL GPL 派生**；v8.5.0
+    （7df82b418d06d0a5）。
+  - vitess：Apache-2.0，MySQL 语法 C->Go 转译出身；release-19.0
+    （26c5ed683b5a48d3）。注意 goyacc 定制扩展 `%struct` 与 Go 语法
+    `%union` 需预处理成 bison 可吃形态。
+- **MySQL 官方源码（mysql-8.0.46）= 只读行为参考**：sql_yacc.yy 为
+  GPLv2-only（Oracle 头文件明示），翻译语法结构 = GPLv2 演绎作品，与
+  Apache-2.0 不兼容；语义/错误消息/词法怪癖可对照，禁抄产生式结构。
+  Manticore sphinxql.y = GPLv3 + SphinxQL 搜索子集 -> 排除。
+- bison fork（coreseekdev/bison feat/lalr1-rust）的 Rust skeleton 为
+  P2 动作手译的落地机制（生成文件不受 GPL 传染）。
 - MySQL 侧缺口形态 golden：SHOW VARIABLES LIKE、SET @a:=1、CAST … CHARACTER SET；
 - 语料：官方文档示例语句清单 + 逐构造覆盖率账本（本文件更新），不许假装完成。
 
