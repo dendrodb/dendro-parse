@@ -131,10 +131,16 @@ fn dollar_quote() {
         "$tag1$x$tag1$",
         &[("SCONST", Some("x"))],
     );
-    // dolqfailed：$x 无闭合 → '$' 字符 token + IDENT
+    // dolqfailed：$x 无闭合 → '$' 字符 token（外部码 36=ASCII '$'）+ IDENT。
+    // name_of(36) 经 YYTRANSLATE 映射到 YYUNDEFTOK 槽（yytname[2]="invalid token"），
+    // 该名在公式下不可表达，故此处用 sym 直接断言（对照 scan.l {dolqfailed}）。
+    let toks = tokenize("$x abc").unwrap();
+    assert_eq!(toks[0].sym, b'$' as i32);
+    assert_eq!(toks[0].start, 0);
+    assert_eq!(toks[0].end, 1);
     check(
         "$x abc",
-        &[("'$'", None), ("IDENT", Some("x")), ("IDENT", Some("abc"))],
+        &[("\"invalid token\"", None), ("IDENT", Some("x")), ("IDENT", Some("abc"))],
     );
 }
 
@@ -150,13 +156,11 @@ fn escape_strings() {
         "E'\\u0041\\uD83D\\uDE00'",
         &[("SCONST", Some("A\u{1F600}"))],
     );
-    // 标准符合串：反斜杠是普通字符
-    check(
+    // 标准符合串：反斜杠是普通字符，'a\'' 的串在第二引号结束（SCONST "a\\"）；
+    // 随后 b' 触发 {xbstart}->xbit，EOF 报未终止（对照 scan.l:264,517）
+    check_err(
         "SELECT 'a\\'b'",
-        &[
-            ("SELECT", None),
-            ("SCONST", Some("a\\'b")),
-        ],
+        "unterminated bit string literal",
     );
     // quotecontinue：换行续接
     check(
@@ -190,8 +194,12 @@ fn unicode_identifiers() {
         "U&\"d\\0061t\" UESCAPE '+'",
         &[("UIDENT", Some("d\\0061t"))],
     );
-    // U& 后非引号 → IDENT "u"
-    check("U& x", &[("IDENT", Some("u")), ("IDENT", Some("x"))]);
+    // U& 后非引号 → xufailed yyless(1)：IDENT "u"，'&' 独立成 Op（对照
+    // scan.l {xufailed}：yyless(1) 把 "& x" 推回流重扫）
+    check(
+        "U& x",
+        &[("IDENT", Some("u")), ("Op", Some("&")), ("IDENT", Some("x"))],
+    );
     // 非引号双引号标识符
     check(
         "\"MyTable\"",
@@ -222,10 +230,11 @@ fn operators_self_parsing() {
             ("IDENT", Some("b")),
         ],
     );
-    // 尾部 +/- 剥离（无特殊前导字符）：'=-' → '='
+    // 尾部 +/- 剥离（无特殊前导字符）：'=-' 剥 '-' 后 yyless 回流，
+    // '-' 作为下一 token 重扫（scan.l {operator} 930-956 + 964）→ 两 token
     check(
         "=-",
-        &[("'='", None)],
+        &[("'='", None), ("'-'", None)],
     );
     // 有特殊前导字符则保留：'?-' → Op
     check(
@@ -289,6 +298,7 @@ fn operators_self_parsing() {
             ("'>'", None),
             ("IDENT", Some("l")),
             ("'='", None),
+            ("IDENT", Some("m")),
         ],
     );
 }
@@ -341,8 +351,14 @@ fn numbers_and_params() {
 }
 
 fn name_num(name: &str) -> i32 {
-    use dendro_parse::dialect::pg::tables_gen::YYTNAME;
-    YYTNAME.iter().position(|n| *n == name).unwrap() as i32
+    // token 外部码（lexer 的 PgToken.sym 即此外部码）；YYTNAME 位置是内部号，
+    // 与外部码不同（PARAM：内部 12 / 外部 267），不可混用。
+    use dendro_parse::dialect::pg::tables_gen::TOKEN_CODES;
+    TOKEN_CODES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, v)| *v)
+        .unwrap_or_else(|| panic!("token {name} 不在 yytokentype"))
 }
 
 #[test]
@@ -371,7 +387,7 @@ fn typecast_and_specials() {
         &[
             ("IDENT", Some("a")),
             ("TYPECAST", None),
-            ("IDENT", Some("int")),
+            ("INT_P", None), // int 在 kwlist 中，ScanKeywordLookup 命中 -> INT_P
             ("IDENT", Some("w")),
             ("DOT_DOT", None),
             ("IDENT", Some("z")),
@@ -426,10 +442,13 @@ fn comments() {
             ("ICONST", None),
         ],
     );
-    // 嵌套块注释
+    // 块注释不嵌套：注释在首个 */ 结束，"c" 成 IDENT，"*/" 成 Op
+    // （对照 scan.l：{xcstart}..<xc> 到 {xcstop}，无嵌套层级）
     check(
         "/* a /* b */ c */ SELECT 1",
         &[
+            ("IDENT", Some("c")),
+            ("Op", Some("*/")),
             ("SELECT", None),
             ("ICONST", None),
         ],

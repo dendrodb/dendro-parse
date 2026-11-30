@@ -19,7 +19,7 @@
 //! UIDENT/USCONST 后随 UESCAPE + SCONST 时记录 escape 字符。
 
 use super::keywords_gen::KEYWORDS;
-use super::tables_gen::{TOKEN_CODES, YYTNAME};
+use super::tables_gen::{TOKEN_CODES, YYTNAME, YYTRANSLATE};
 use crate::error::ParseError;
 use crate::span::Span;
 use std::collections::HashMap;
@@ -193,6 +193,10 @@ impl<'a> PgLexer<'a> {
             self.lookahead = None;
         }
         if let Some(t) = self.lookahead.take() {
+            if t.sym == sym_by_name("YYEOF") {
+                // 前瞻哨兵（EOF）：流结束，不再回吐
+                return None;
+            }
             return Some(t);
         }
         let cur = self.core_next()?;
@@ -200,9 +204,11 @@ impl<'a> PgLexer<'a> {
             return Some(cur); // err 已挂起
         }
         // ---- base_yylex（parser.c）前瞻包装 ----
+        // 符号名必须经 YYTRANSLATE 映射（sym 是外部码，YYTNAME 按内部号索引）。
         let cur_name = |sym: i32| -> &'static str {
-            if sym >= 0 && (sym as usize) < YYTNAME.len() {
-                YYTNAME[sym as usize]
+            if sym >= 0 && (sym as usize) < YYTRANSLATE.len() {
+                let internal = YYTRANSLATE[sym as usize] as usize;
+                YYTNAME.get(internal).copied().unwrap_or("?")
             } else {
                 "?"
             }
@@ -214,7 +220,18 @@ impl<'a> PgLexer<'a> {
         if !needs_lookahead {
             return Some(cur);
         }
-        let nxt = self.core_next()?;
+        // 对照 base_yylex：core_yylex 在 EOF 返回 0（YYEOF），不是“无 token”
+        // ——此处若用 ? 把 None 传播出去，会把 cur_token 搁浅丢失。
+        let nxt = match self.core_next() {
+            Some(t) => t,
+            None => PgToken {
+                sym: sym_by_name("YYEOF"),
+                start: self.pos,
+                end: self.pos,
+                sval: None,
+                ival: None,
+            },
+        };
         let nxt_name = cur_name(nxt.sym);
         let la = match cur_name(cur.sym) {
             "FORMAT" if nxt_name == "JSON" => Some("FORMAT_LA"),
@@ -225,12 +242,13 @@ impl<'a> PgLexer<'a> {
             "WITH" if matches!(nxt_name, "TIME" | "ORDINALITY") => Some("WITH_LA"),
             "WITHOUT" if nxt_name == "TIME" => Some("WITHOUT_LA"),
             "UIDENT" | "USCONST" if nxt_name == "UESCAPE" => {
-                // 三 token 合一：UESCAPE 与随后的 SCONST 均不回吐
-                self.swallow_lookahead = true;
-                // 第三个 token 必须是 SCONST 且单字符合法转义符
+                // base_yylex（parser.c:255-296）：UESCAPE 与随后的 SCONST 一并
+                // 消费（三 token 合一，不回吐）；escape 字符记录在 self.uescape
+                // 供语法层 str_udeescape 使用。第三 token 必须 SCONST 且单字符
+                // 合法转义符，否则响亮报错（错误位置指向第三 token）。
                 let third = self.core_next();
                 match third {
-                    Some(t) if YYTNAME.get(t.sym as usize) == Some(&"SCONST") => {
+                    Some(t) if cur_name(t.sym) == "SCONST" => {
                         let esc = t.sval.clone().unwrap_or_default();
                         let mut cs = esc.chars();
                         let c0 = cs.next();
@@ -257,7 +275,7 @@ impl<'a> PgLexer<'a> {
                         ));
                     }
                 }
-                None
+                return Some(cur);
             }
             _ => None,
         };
@@ -283,7 +301,10 @@ impl<'a> PgLexer<'a> {
                         }
                         return Some(t);
                     }
-                    if self.eof() {
+                    // 仅当仍在 Initial（真输入结束）才返回 None；刚进入的
+                    // 串状态须继续循环——其 EOF 报错由状态自身处理（对照
+                    // scan.l <xb><<EOF>> / <xq><<EOF>> 等按开始条件的规则）。
+                    if self.eof() && self.st == St::Initial {
                         return None;
                     }
                 }
@@ -418,6 +439,7 @@ impl<'a> PgLexer<'a> {
                 .get(start + 1..end)
                 .and_then(|x| x.parse::<i64>().ok())
                 .unwrap_or(i64::MAX);
+            self.pos = end;
             return Some(PgToken {
                 sym: sym_by_name("PARAM"),
                 start,
@@ -807,7 +829,8 @@ impl<'a> PgLexer<'a> {
 
     /// <xqs>：串尾引号后看 quotecontinue；失败则按 state_before_str_stop 产出。
     fn scan_xqs(&mut self) -> Option<PgToken> {
-        let qpos = self.pos; // 位于串尾引号
+        // 调用方进入本状态时 pos 已越过串尾引号（xqs = quote 后一字符）。
+        let qpos = self.pos - 1; // 串尾引号
         if self.b(qpos) == b'\'' {
             let mut p = qpos + 1;
             // horiz_whitespace*（含 -- 注释）
@@ -853,8 +876,10 @@ impl<'a> PgLexer<'a> {
                 }
             }
         }
-        // 非续接：按 state_before_str_stop 产出 token（回退 pos 到引号）
-        self.pos = qpos;
+        // 非续接：按 state_before_str_stop 产出 token。
+        // 对照 scan.l {quotestop} 的 yyless(1)：引号已消费，pos 停在引号后
+        // ——`b'` 这类紧随形态须能作为下一 token 起点（xbstart 触发）。
+        self.pos = qpos + 1;
         let st = self.st_before_str;
         self.st = St::Initial;
         let sym = match st {
