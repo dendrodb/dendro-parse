@@ -160,14 +160,14 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 
 ## P2 入口（2026-11-30 许可结论定稿，语法来源换装）
 
-- **语法来源 = TiDB parser.y（主）+ vitess sql.y（辅）**，均已入库并过
-  `fetch-grammar.sh --check`（grammar/upstreams.tsv 有许可结论全注）：
-  - TiDB：BSD-style QL-LICENSE + Apache-2.0 双许可，出身为 2013 ebnf2y
-    从 EBNF 独立生成（cznic/ql），**非 MySQL GPL 派生**；v8.5.0
-    （7df82b418d06d0a5）。
-  - vitess：Apache-2.0，MySQL 语法 C->Go 转译出身；release-19.0
-    （26c5ed683b5a48d3）。注意 goyacc 定制扩展 `%struct` 与 Go 语法
-    `%union` 需预处理成 bison 可吃形态。
+- **语法来源 = TiDB parser.y 唯一源**（2026-12-01 定稿：vitess 不再采用
+  ——转译出身较弱 + 经 bison 生成有 3 个 goyacc 遗留 s/r 冲突需人工裁决；
+  grammar/mysql-vitess 已移除）。已入库并过 `fetch-grammar.sh --check`
+  （grammar/upstreams.tsv 有许可结论全注）：BSD-style QL-LICENSE +
+  Apache-2.0 双许可，出身为 2013 ebnf2y 从 EBNF 独立生成（cznic/ql），
+  **非 MySQL GPL 派生**；v8.5.0（7df82b418d06d0a5）。
+  **方言对齐基线 = TiDB；TiDB 专有特性不支持**（ADMIN/SPLIT/PLACEMENT 等
+  非 MySQL 语法，接入时按 token 维度显式 Unsupported，不做静默遗漏）。
 - **MySQL 官方源码（mysql-8.0.46）= 只读行为参考**：sql_yacc.yy 为
   GPLv2-only（Oracle 头文件明示），翻译语法结构 = GPLv2 演绎作品，与
   Apache-2.0 不兼容；语义/错误消息/词法怪癖可对照，禁抄产生式结构。

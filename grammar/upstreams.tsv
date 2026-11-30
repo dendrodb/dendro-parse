@@ -37,20 +37,22 @@ pg	REL_16_16	postgres/postgres	ast	src/backend/parser/gramparse.h	gramparse.h
 #   翻译属灰色地带，不采用。=> 官方源码**只读行为参考**（语义/错误消息/
 #   词法怪癖），**禁止翻译语法结构**；P2 不从官方树抓取任何文件。
 #
-#   P2 语法来源（均已看头部声明）：
-#   - TiDB parser.y（主源）：BSD-style QL-LICENSE + Apache-2.0 双许可；
-#     出身为 2013 ebnf2y 从 EBNF 独立生成（cznic/ql），**非 MySQL GPL 派生**。
-#   - vitess sql.y（辅源）：Apache-2.0；MySQL 语法 C->Go 转译出身（社区接受
-#     十余年，但出身叙事弱于 TiDB 的 EBNF 独立生成）。
+#   P2 语法来源（均已看头部声明，2026-12-01 定稿）：
+#   - **TiDB parser.y 为唯一 MySQL 方言源**：BSD-style QL-LICENSE +
+#     Apache-2.0 双许可；出身为 2013 ebnf2y 从 EBNF 独立生成（cznic/ql），
+#     非 MySQL GPL 派生；经 fork bison（goyacc 兼容 patch）验证全过且
+#     零冲突。方言对齐基线 = TiDB，**TiDB 专有特性不支持**（ADMIN/SPLIT/
+#     PLACEMENT 等非 MySQL 语法，接入时按 token 维度显式 Unsupported）。
+#   - vitess sql.y：不再采用（2026-12-01 用户定案；其转译出身较弱 + 经
+#     bison 生成有 3 个 goyacc 遗留 s/r 冲突需人工裁决）。
 #   - Manticore sphinxql.y/ddl.y：GPLv3（仓库根 LICENSE，文件无独立头），
 #     且方言为 SphinxQL 搜索子集 -> 排除。
 #   线协议行为参考：Oracle 公开的协议文档（非代码）；运行时互操作 oracle
 #   可用任意 MySQL-protocol 服务器，无代码复制即无许可负担。
 #
-#   方言命名：mysql-tidb / mysql-vitess（fetch-grammar.sh 按本表 dialect 列
-#   纯表驱动，无需改脚本）。
+#   方言命名：mysql-tidb（fetch-grammar.sh 按本表 dialect 列纯表驱动，
+#   无需改脚本）。
 # ---------------------------------------------------------------------------
 
 mysql-tidb	v8.5.0	pingcap/tidb	core	pkg/parser/parser.y	parser.y
 
-mysql-vitess	release-19.0	vitessio/vitess	core	go/vt/sqlparser/sql.y	sql.y
