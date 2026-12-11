@@ -3,7 +3,9 @@
 //! 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片（WITH/CTE、
 //! 派生表、子查询表达式）+ JOIN/DML 扩展片（NATURAL/USING/FULL/
 //! STRAIGHT_JOIN、REPLACE/ON DUPLICATE/INSERT+UPDATE IGNORE、UPDATE/DELETE
-//! ORDER BY+LIMIT）。
+//! ORDER BY+LIMIT）+ 窗口/关键字函数片（`OVER`/命名 `WINDOW`/帧、
+//! `WindowFuncExpr`/`WindowSpec`、聚合 `DISTINCT`/`ALL`、adapt 扩展
+//! `FILTER`、`COALESCE`/`LEFT`/`RIGHT`/`MOD`、`IS [NOT] TRUE/FALSE`）。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -168,6 +170,8 @@ pub struct SelectStmt {
     pub group_by: Option<GroupByClause>,
     /// `Having *ast.HavingClause`（无 HAVING 为 `None`）。
     pub having: Option<HavingClause>,
+    /// `WindowSpecs []ast.WindowSpec`（`WINDOW w AS (…)` 定义；无 WINDOW 为空）。
+    pub window_specs: Vec<WindowSpec>,
     /// `OrderBy *ast.OrderByClause`（无 ORDER BY 为 `None`）。
     pub order_by: Option<OrderByClause>,
     /// `Limit *ast.Limit`（无 LIMIT 为 `None`）。
@@ -846,6 +850,119 @@ pub struct PositionExpr {
     pub pos: usize,
 }
 
+/// TiDB `ast.PartitionByClause`（窗口 `PARTITION BY …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartitionByClause {
+    /// `Items []*ast.ByItem`（复用 ORDER BY 片 `ByItem`，整数改写为
+    /// [`PositionExpr`]）。
+    pub items: Vec<ByItem>,
+    /// `PARTITION` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.FrameType`（窗口帧单位）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameType {
+    /// `ast.Rows`
+    #[default]
+    Rows,
+    /// `ast.Ranges`
+    Ranges,
+    /// `ast.Groups`
+    Groups,
+}
+
+impl FrameType {
+    /// 上游 `FrameType.String()`（canonical SQL 拼写）。
+    pub fn sql(self) -> &'static str {
+        match self {
+            FrameType::Rows => "ROWS",
+            FrameType::Ranges => "RANGE",
+            FrameType::Groups => "GROUPS",
+        }
+    }
+}
+
+/// TiDB `ast.FrameBoundType`（帧边界种类）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameBoundType {
+    /// `ast.Preceding`（`n PRECEDING` 或 `UNBOUNDED PRECEDING`）
+    Preceding,
+    /// `ast.CurrentRow`
+    #[default]
+    CurrentRow,
+    /// `ast.Following`（`n FOLLOWING` 或 `UNBOUNDED FOLLOWING`）
+    Following,
+}
+
+/// TiDB `ast.FrameBound`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FrameBound {
+    /// `Type ast.FrameBoundType`
+    pub type_: FrameBoundType,
+    /// `UnBounded bool`（`UNBOUNDED PRECEDING/FOLLOWING`）。
+    pub unbounded: bool,
+    /// `Expr ast.ExprNode`（`n PRECEDING/FOLLOWING` 的 `n`）。
+    pub expr: Option<Box<Expr>>,
+    /// `Unit ast.TimeUnitType`（`INTERVAL …` 边界；本片显式拒绝，恒为未设置）。
+    pub unit: Option<String>,
+    /// 边界起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+impl FrameBound {
+    /// 上游 `ast.FrameBound{Type: ast.CurrentRow}`（单边界帧的隐含终点）。
+    pub fn current_row(offset: usize) -> FrameBound {
+        FrameBound {
+            type_: FrameBoundType::CurrentRow,
+            unbounded: false,
+            expr: None,
+            unit: None,
+            offset,
+        }
+    }
+}
+
+/// TiDB `ast.FrameExtent`（帧起止）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FrameExtent {
+    /// `Start ast.FrameBound`
+    pub start: FrameBound,
+    /// `End ast.FrameBound`
+    pub end: FrameBound,
+}
+
+/// TiDB `ast.FrameClause`（`ROWS|RANGE|GROUPS <extent>`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FrameClause {
+    /// `Type ast.FrameType`
+    pub type_: FrameType,
+    /// `Extent ast.FrameExtent`
+    pub extent: FrameExtent,
+    /// 帧单位关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.WindowSpec`（`OVER (…)` / `WINDOW name AS (…)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowSpec {
+    /// `Name model.CIStr`（`WINDOW name AS (…)` 的定义名）。
+    pub name: String,
+    /// `Ref model.CIStr`（`OVER (w …)` 引用的已有窗口名；字段名避让 Rust
+    /// 关键字 `ref`）。
+    pub ref_name: String,
+    /// `OnlyAlias bool`（`OVER w` 的纯别名形态，重建时不加括号）。
+    pub only_alias: bool,
+    /// `PartitionBy *ast.PartitionByClause`
+    pub partition_by: Option<PartitionByClause>,
+    /// `OrderBy *ast.OrderByClause`
+    pub order_by: Option<OrderByClause>,
+    /// `Frame *ast.FrameClause`
+    pub frame: Option<FrameClause>,
+    /// 窗口名 / 左括号起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
 /// TiDB `ast.FieldList`。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldList {
@@ -907,6 +1024,11 @@ pub enum Expr {
     CompareSubqueryExpr(CompareSubqueryExpr),
     /// `*ast.AggregateFuncExpr`（`COUNT`/`SUM`/`MIN`/`MAX`/`AVG`）
     AggregateFuncExpr(AggregateFuncExpr),
+    /// `*ast.WindowFuncExpr`（窗口函数：聚合窗口、具名窗口函数与普通函数
+    /// `f(…) OVER …`；注意上游普通函数本身没有 OVER，后者是 adapt 扩展）
+    WindowFuncExpr(WindowFuncExpr),
+    /// `*ast.IsTruthExpr`（`expr IS [NOT] TRUE|FALSE`）
+    IsTruthExpr(IsTruthExpr),
     /// `*ast.FuncCallExpr`（普通函数调用 `f(args…)`；算术/一元/普通函数片；
     /// CASE/CAST 片的类型化字面量 `DATE '…'` 也用它，见
     /// [`typed_literal_name`]）
@@ -1086,8 +1208,11 @@ pub struct CompareSubqueryExpr {
     pub offset: usize,
 }
 
-/// TiDB `ast.AggregateFuncExpr`（本片只产生 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`
-/// 的非 `DISTINCT`、非 `ORDER BY`、非窗口形态）。
+/// TiDB `ast.AggregateFuncExpr`（`COUNT`/`SUM`/`MIN`/`MAX`/`AVG` 的聚合形态）。
+///
+/// 带 `OVER` 的聚合在 TiDB 构造 `*ast.WindowFuncExpr`，因此本节点的
+/// `distinct` 只用于非窗口聚合；`filter` 是 SQL 标准 `FILTER (WHERE …)` 的
+/// adapt 扩展字段（TiDB 节点没有该字段）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct AggregateFuncExpr {
     /// `F string`：小写函数名（TiDB `ast.AggFuncCount` 等常量同义：
@@ -1095,9 +1220,50 @@ pub struct AggregateFuncExpr {
     pub f: String,
     /// `Args []ast.ExprNode`（`COUNT(*)` 的合成实参为 `ValueExpr(Int(1))`）。
     pub args: Vec<Expr>,
-    /// `Distinct bool`（本片解析器显式拒绝 `DISTINCT` 聚合，恒为 `false`）。
+    /// `Distinct bool`（`COUNT(DISTINCT …)` 等；`ALL` 为显式 `false`）。
     pub distinct: bool,
+    /// `FILTER (WHERE …)` 的过滤条件（adapt 扩展；TiDB 无该字段）。
+    pub filter: Option<Box<Expr>>,
     /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.WindowFuncExpr`（窗口函数调用）。
+///
+/// 上游形态：聚合 + `OVER`、`ROW_NUMBER()/RANK()/…` 具名窗口函数，
+/// 以及本 adapt 扩展的普通函数 `f(…) OVER …`。`filter` 同为 adapt 扩展
+/// （SQL 标准 `FILTER (WHERE …)`，TiDB 无该字段）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowFuncExpr {
+    /// `Name string`（保留词法原文拼写；聚合窗口为小写聚合名，
+    /// 具名窗口函数为 `ROW_NUMBER` 等原文）。
+    pub name: String,
+    /// `Args []ast.ExprNode`
+    pub args: Vec<Expr>,
+    /// `Distinct bool`（聚合窗口的 `DISTINCT`）。
+    pub distinct: bool,
+    /// `IgnoreNull bool`（`IGNORE NULLS`；`RESPECT NULLS`/缺省为 `false`）。
+    pub ignore_null: bool,
+    /// `FromLast bool`（`FROM LAST`；仅 `NTH_VALUE`）。
+    pub from_last: bool,
+    /// `Spec ast.WindowSpec`
+    pub spec: WindowSpec,
+    /// `FILTER (WHERE …)` 的过滤条件（adapt 扩展；TiDB 无该字段）。
+    pub filter: Option<Box<Expr>>,
+    /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.IsTruthExpr`（`expr IS [NOT] TRUE|FALSE`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct IsTruthExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// `Not bool`（`IS NOT TRUE/FALSE`）。
+    pub not: bool,
+    /// `True int64`（`TRUE` 为 `1`，`FALSE` 为 `0`；上游同义）。
+    pub true_: i64,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
@@ -1445,6 +1611,21 @@ pub enum Item {
     GroupByClause(GroupByClause),
     /// `*ast.HavingClause`
     HavingClause(HavingClause),
+    /// 窗口片：`ast.WindowSpec`（`WindowingClause` / `WindowSpecDetails` /
+    /// `WindowNameOrSpec` / `WindowDefinition` / `OptWindowingClause`）。
+    WindowSpec(WindowSpec),
+    /// 窗口片：`[]ast.WindowSpec`（`WindowClauseOptional` / `WindowDefinitionList`）。
+    WindowSpecs(Vec<WindowSpec>),
+    /// 窗口片：`*ast.PartitionByClause`（`OptPartitionClause`）。
+    PartitionByClause(PartitionByClause),
+    /// 窗口片：`*ast.FrameClause`（`OptWindowFrameClause`）。
+    FrameClause(FrameClause),
+    /// 窗口片：`ast.FrameType`（`WindowFrameUnits`）。
+    FrameType(FrameType),
+    /// 窗口片：`ast.FrameExtent`（`WindowFrameExtent`）。
+    FrameExtent(FrameExtent),
+    /// 窗口片：`ast.FrameBound`（`WindowFrameStart` / `WindowFrameBound`）。
+    FrameBound(FrameBound),
     /// `*ast.Limit`
     Limit(Limit),
     /// `ast.SetOprType`（`SetOpr` 规则）。
@@ -1515,4 +1696,19 @@ impl ResultSetNode {
             _ => None,
         }
     }
+}
+
+/// `<item>` 数字字面量（`NumLiteral` 的三种 token 载荷）→ `ValueExpr`。
+///
+/// 窗口帧边界（`n PRECEDING` / `n FOLLOWING`）复用 `NumLiteral`；上游用
+/// `ast.NewValueExpr($1, …)` 构造 `*ast.ValueExpr`，偏移取数字字面量起点。
+/// 非数字载荷返回 `None`，由调用动作显式 `yyerror` 拒绝。
+pub fn expr_from_num_literal(item: Item, offset: usize) -> Option<Expr> {
+    let value = match item {
+        Item::Int(i) => Value::Int(i),
+        Item::Float(s) => Value::Float(s),
+        Item::Decimal(s) => Value::Decimal(s),
+        _ => return None,
+    };
+    Some(Expr::ValueExpr(ValueExpr { value, offset }))
 }

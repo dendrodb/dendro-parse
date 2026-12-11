@@ -7,8 +7,7 @@
 
 use dendro_parse::dialect::my::ast::{
     BetweenExpr, BinaryOperationExpr, Expr, IsNullExpr, Op, ParenthesesExpr,
-    PatternInExpr, PatternLikeOrIlikeExpr, ParseTree, SelectField, SelectStmt, Statement,
-    UnaryOperationExpr, Value,
+    PatternInExpr, PatternLikeOrIlikeExpr, ParseTree, SelectField, SelectStmt, Statement, Value,
 };
 use dendro_parse::dialect::my::{parse, unparse};
 use dendro_parse::ParseError;
@@ -406,8 +405,8 @@ fn negative_syntax_spans() {
 fn explicit_unsupported_paths() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        ("SELECT a IS TRUE", "IS TRUE expression", 7, 8),
-        ("SELECT a IS FALSE", "IS FALSE expression", 7, 8),
+        // `IS [NOT] TRUE/FALSE/UNKNOWN` 已由窗口/关键字函数片直译
+        // （见 tests/my_window_roundtrip.rs）；行构造仍是显式拒绝。
         ("SELECT (1, 2)", "row constructor", 7, 8),
     ] {
         match parse(sql) {

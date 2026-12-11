@@ -17,22 +17,12 @@ parse	SELECT 0x1f	unsupported production `hexadecimal/bit literal` at 1:8-12
 parse	SELECT 1 FROM DUAL	unsupported production `SELECT ... FROM DUAL` at 1:1-14
 parse	SELECT 1 UNION TABLE t	unsupported production `TABLE statement` at 1:16-21
 parse	SELECT CAST(a AS BINARY)	unsupported production `CAST target type` at 1:18-24
-parse	SELECT COALESCE(a, b)	unsupported production `function call (keyword)` at 1:8-22
-parse	SELECT COUNT(*) FILTER (WHERE a > 0)	unsupported production `aggregate function FILTER clause` at 1:8-23
-parse	SELECT COUNT(DISTINCT a) FROM t	unsupported production `aggregate function DISTINCT` at 1:8-13
 parse	SELECT GROUP_CONCAT(a ORDER BY b) FROM t	unsupported production `aggregate function GROUP_CONCAT (ORDER BY inside aggregate)` at 1:8-20
-parse	SELECT LEFT(a, 1)	unsupported production `function call (keyword)` at 1:8-18
-parse	SELECT ROW_NUMBER() OVER w	unsupported production `function call window (OVER)` at 1:8-20
-parse	SELECT SUM(a) OVER w FROM t	unsupported production `aggregate function window (OVER)` at 1:15-21
 parse	SELECT a COLLATE utf8_bin	unsupported production `COLLATE` at 1:8-9
-parse	SELECT a IS FALSE	unsupported production `IS FALSE expression` at 1:8-9
-parse	SELECT a IS TRUE	unsupported production `IS TRUE expression` at 1:8-9
 parse	SELECT db.f(1)	unsupported production `schema-qualified function call` at 1:8-10
 parse	SELECT foo(VARIADIC a)	unsupported production `VARIADIC function argument` at 1:12-20
 parse	SELECT foo(a => 1)	unsupported production `named function argument (=>)` at 1:14-16
 parse	SELECT foo(a) FILTER (WHERE a > 0)	unsupported production `function call FILTER clause` at 1:8-14
-parse	SELECT foo(a) OVER (PARTITION BY a)	unsupported production `function call window (OVER)` at 1:8-14
-parse	SELECT foo(a) OVER w	unsupported production `function call window (OVER)` at 1:8-14
 parse	SELECT t.* FROM t	unsupported production `qualified wildcard (t.*)` at 1:8-9
 parse	TABLE t	unsupported production `TABLE statement` at 1:1-6
 parse	UPDATE t1, t2 SET x = 1	unsupported production `multi-table UPDATE` at 1:1-7

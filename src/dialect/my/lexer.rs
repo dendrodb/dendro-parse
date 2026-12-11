@@ -25,15 +25,21 @@
 //!   支持；DELETE IGNORE 仍显式拒绝），以及仅用于显式拒绝的 `QUICK`/
 //!   `LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED`/`DEFAULT`/`PARTITION`（DML 片；
 //!   `VALUE` 与 `VALUES` 同表），算术/一元/普通函数片 `CASE`/`WHEN`/`THEN`/`ELSE`/`END`
-//!   （CASE 表达式）、`COALESCE`（关键字函数名显式拒绝）、
+//!   （CASE 表达式）、`COALESCE`（关键字函数名，窗口片起与 `LEFT`/`RIGHT`
+//!   一起直译；其余关键字函数仍由 `FunctionCallKeyword` 的 Empty 防御拒绝）、
 //!   `CAST`（保留字，恒产出 `builtinCast`）、CASE/CAST 片
 //!   `CONVERT`/`CHAR`/`SIGNED`/`UNSIGNED`/`DATE`/`DATETIME`/`TIME`/
 //!   `TIMESTAMP`（`CastType` 关键字族；`DATE`/`TIME`/`TIMESTAMP` 同时是
 //!   类型化字面量首 token）与仅用于显式拒绝的 `ARRAY`（`CAST … ARRAY`）、
-//!   `FILTER`（仅在 `)` 之后且紧跟 `(` 时产出，供 FILTER 子句显式拒绝），
-//!   与聚合函数 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`（`COUNT`/`SUM`/`MIN`/`MAX`
-//!   仅在紧跟 `(` 时映射到上游 `builtin*` token；`AVG` 与其余位置分别落到
-//!   非保留字 token），以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；
+//!   `FILTER`（仅在 `)` 之后且紧跟 `(` 时产出：聚合 FILTER 直译，普通函数
+//!   FILTER 显式拒绝），与聚合函数 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`
+//!   （`COUNT`/`SUM`/`MIN`/`MAX` 仅在紧跟 `(` 时映射到上游 `builtin*`
+//!   token；`AVG` 与其余位置分别落到非保留字 token），以及 `DUAL`（避免
+//!   `FROM DUAL` 被静默当作表名）、窗口/关键字函数片 `WINDOW`/`ROWS`/
+//!   `RANGE`/`GROUPS`/`UNBOUNDED`/`PRECEDING`/`FOLLOWING`/`CURRENT`/
+//!   `UNKNOWN`/`ROW_NUMBER`/`RANK`/`DENSE_RANK`/`CUME_DIST`/`PERCENT_RANK`/
+//!   `NTILE`/`LEAD`/`LAG`/`FIRST_VALUE`/`LAST_VALUE`/`NTH_VALUE`/`RESPECT`/
+//!   `NULLS`/`FIRST`/`LAST`/`MOD`；
 //!   其余单词一律按标识符；
 //! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
 //!   单字符 token）；算术/一元片新增 `+ - / % ! ~`（同样 ASCII）；`=` `!=`
@@ -69,6 +75,11 @@ use super::parser_gen::{
     tableKwd_, textType_, then_, timeType_, timestampType_, trueKwd_, union_, unique_, unsigned_,
     update_, using_, value_, values_, varcharType_, view_, when_, where_, with_, any_, recursive_,
     some_,
+    // 窗口/关键字函数片：命名窗口、帧单位/边界、具名窗口函数、NULL 修饰与
+    // 关键字函数 `MOD`。
+    window_, rows_, rangeKwd_, groups_, unbounded_, preceding_, following_, current_, unknown_,
+    rowNumber_, rank_, denseRank_, cumeDist_, percentRank_, ntile_, lead_, lag_, firstValue_,
+    lastValue_, nthValue_, respect_, nulls_, first_, last_, mod_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -179,6 +190,37 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             // `OVER` 是 MySQL 保留字；词法化后窗口子句才能到达
             // `OptWindowingClause` 的显式拒绝臂（否则先报语法错误）。
             ("OVER", over_),
+            // 窗口/关键字函数片：命名窗口 `WINDOW`、帧单位/边界与具名窗口
+            // 函数。`ROWS`/`RANGE`/`GROUPS`/`WINDOW` 与具名窗口函数在 TiDB
+            // 是保留字；`UNBOUNDED`/`PRECEDING`/`FOLLOWING`/`CURRENT`/
+            // `UNKNOWN`/`RESPECT`/`NULLS`/`FIRST`/`LAST` 是非保留字，经
+            // `UnReservedKeyword` 仍可裸写作标识符。
+            ("WINDOW", window_),
+            ("ROWS", rows_),
+            ("RANGE", rangeKwd_),
+            ("GROUPS", groups_),
+            ("UNBOUNDED", unbounded_),
+            ("PRECEDING", preceding_),
+            ("FOLLOWING", following_),
+            ("CURRENT", current_),
+            ("UNKNOWN", unknown_),
+            ("ROW_NUMBER", rowNumber_),
+            ("RANK", rank_),
+            ("DENSE_RANK", denseRank_),
+            ("CUME_DIST", cumeDist_),
+            ("PERCENT_RANK", percentRank_),
+            ("NTILE", ntile_),
+            ("LEAD", lead_),
+            ("LAG", lag_),
+            ("FIRST_VALUE", firstValue_),
+            ("LAST_VALUE", lastValue_),
+            ("NTH_VALUE", nthValue_),
+            ("RESPECT", respect_),
+            ("NULLS", nulls_),
+            ("FIRST", first_),
+            ("LAST", last_),
+            // `MOD(a, b)` 关键字函数（MySQL 保留字；上游 token `mod`）。
+            ("MOD", mod_),
             // 聚合片：`AVG`/`SUM`/`MIN`/`MAX` 本身是上游非保留字 token；
             // `COUNT` 没有同名关键字 token（只在紧跟 `(` 时由 scanner 映射到
             // `builtinCount`）。见 `ident_or_keyword` 的相邻 `(` 判定。

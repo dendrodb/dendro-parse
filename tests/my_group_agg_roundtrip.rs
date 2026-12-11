@@ -341,60 +341,10 @@ fn negative_syntax_spans() {
 
 #[test]
 fn explicit_rejects_for_unsupported_aggregate_forms() {
-    // (SQL, 产生式名, span start, span end)
+    // 窗口/关键字函数片起 `DISTINCT`/`ALL` 聚合与 `OVER` 窗口已直译（见
+    // `tests/my_window_roundtrip.rs`）；聚合内 `ORDER BY` 仍只有
+    // `GROUP_CONCAT` 一种形态且显式拒绝。
     for (sql, production, start, end) in [
-        // 聚合内 DISTINCT：COUNT(DISTINCT …) 走独立备选；SUM/MIN/MAX/AVG
-        // 走 BuggyDefaultFalseDistinctOpt，动作里显式拒绝。
-        (
-            "SELECT COUNT(DISTINCT a) FROM t",
-            "aggregate function DISTINCT",
-            7,
-            12,
-        ),
-        (
-            "SELECT SUM(DISTINCT a) FROM t",
-            "aggregate function DISTINCT",
-            7,
-            10,
-        ),
-        (
-            "SELECT MIN(DISTINCT a) FROM t",
-            "aggregate function DISTINCT",
-            7,
-            10,
-        ),
-        (
-            "SELECT MAX(DISTINCT a) FROM t",
-            "aggregate function DISTINCT",
-            7,
-            10,
-        ),
-        (
-            "SELECT AVG(DISTINCT a) FROM t",
-            "aggregate function DISTINCT",
-            7,
-            10,
-        ),
-        // 聚合内 ALL。
-        (
-            "SELECT COUNT(ALL a) FROM t",
-            "aggregate function ALL",
-            7,
-            12,
-        ),
-        // 窗口 OVER：OptWindowingClause 非空臂显式拒绝。
-        (
-            "SELECT COUNT(*) OVER w FROM t",
-            "aggregate function window (OVER)",
-            16,
-            22,
-        ),
-        (
-            "SELECT SUM(a) OVER w FROM t",
-            "aggregate function window (OVER)",
-            14,
-            20,
-        ),
         // 聚合内 ORDER BY（GROUP_CONCAT 是上游唯一带 ORDER BY 的聚合形态）。
         (
             "SELECT GROUP_CONCAT(a ORDER BY b) FROM t",

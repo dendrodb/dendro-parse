@@ -8942,9 +8942,24 @@ match v_expr {
 
 // C: 		$$ = &ast.IsTruthExpr{Expr: $1, Not: !$2.(bool), True: int64(1)}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: IS TRUE expression");
-  YYERROR();
+// 窗口/关键字函数片：`x IS [NOT] TRUE`。IsOrNotOp 返回「是否 IS」（IS=true、
+// IS NOT=false），上游取反后写入 IsTruthExpr.Not。offset 取 Expr 起点。
+let v_istrue_expr: ast::Expr = $1;
+let v_istrue_is_item: ast::Item = $2;
+let v_istrue_not = match v_istrue_is_item {
+    ast::Item::Bool(b) => !b,
+    _ => {
+        yyerror(&@2, "unsupported: IS TRUE expression");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Expr::IsTruthExpr(ast::IsTruthExpr {
+    expr: Box::new(v_istrue_expr),
+    not: v_istrue_not,
+    true_: 1,
+    offset: @1.first,
+});
 }
 |	BoolPri IsOrNotOp falseKwd %prec is
 	{
@@ -8952,9 +8967,23 @@ match v_expr {
 
 // C: 		$$ = &ast.IsTruthExpr{Expr: $1, Not: !$2.(bool), True: int64(0)}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: IS FALSE expression");
-  YYERROR();
+// 窗口/关键字函数片：`x IS [NOT] FALSE`（True 字段为 0）。
+let v_isfalse_expr: ast::Expr = $1;
+let v_isfalse_is_item: ast::Item = $2;
+let v_isfalse_not = match v_isfalse_is_item {
+    ast::Item::Bool(b) => !b,
+    _ => {
+        yyerror(&@2, "unsupported: IS FALSE expression");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Expr::IsTruthExpr(ast::IsTruthExpr {
+    expr: Box::new(v_isfalse_expr),
+    not: v_isfalse_not,
+    true_: 0,
+    offset: @1.first,
+});
 }
 |	BoolPri IsOrNotOp "UNKNOWN" %prec is
 	{
@@ -8963,9 +8992,24 @@ match v_expr {
 // C: 		/* https://dev.mysql.com/doc/refman/5.7/en/comparison-operators.html#operator_is */
 // C: 		$$ = &ast.IsNullExpr{Expr: $1, Not: !$2.(bool)}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: IS UNKNOWN expression");
-  YYERROR();
+// 窗口/关键字函数片：`x IS [NOT] UNKNOWN` 在上游折叠成 `IS [NOT] NULL`
+// （UNKNOWN 与 NULL 同义），因此 AST 用 IsNullExpr；canonical 输出
+// `x IS [NOT] NULL`。
+let v_isunknown_expr: ast::Expr = $1;
+let v_isunknown_is_item: ast::Item = $2;
+let v_isunknown_not = match v_isunknown_is_item {
+    ast::Item::Bool(b) => !b,
+    _ => {
+        yyerror(&@2, "unsupported: IS UNKNOWN expression");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Expr::IsNullExpr(ast::IsNullExpr {
+    expr: Box::new(v_isunknown_expr),
+    not: v_isunknown_not,
+    offset: @1.first,
+});
 }
 |	BoolPri
 
@@ -12197,25 +12241,79 @@ $$ = v_fn_expr;
 |	FunctionCallGeneric WindowingClause
 	{
 
-// 普通函数的窗口形态（`f(...) OVER …`）不在本片支持面；聚合窗口由
-// SumExpr 的 OptWindowingClause 拒绝，这里补普通函数同路径的响亮拒绝。
-  yyerror(&@1, "unsupported: function call window (OVER)");
-  YYERROR();
+// 窗口片：普通函数 `f(...) OVER …`。TiDB 普通函数没有 OVER（窗口函数是
+// 具名 WindowFuncCall，聚合才有 OptWindowingClause），本臂为 adapt 扩展：
+// 用同一 `WindowFuncExpr`（Name = 函数名，Args = 实参，Spec = 窗口）承载。
+let v_win_fn_expr: ast::Expr = $1;
+let v_win_fn_spec_item: ast::Item = $2;
+let v_win_fn_spec = match v_win_fn_spec_item {
+    ast::Item::WindowSpec(s) => s,
+    _ => {
+        yyerror(&@2, "unsupported: function call window (OVER)");
+        YYERROR();
+        ast::WindowSpec::default()
+    }
+};
+let v_win_fn_call = match v_win_fn_expr {
+    ast::Expr::FuncCallExpr(f) => ast::WindowFuncExpr {
+        name: f.fn_name,
+        args: f.args,
+        distinct: false,
+        ignore_null: false,
+        from_last: false,
+        spec: v_win_fn_spec,
+        filter: None,
+        offset: f.offset,
+    },
+    _ => {
+        yyerror(&@1, "unsupported: function call window (OVER)");
+        YYERROR();
+        ast::WindowFuncExpr {
+            name: String::new(),
+            args: Vec::new(),
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: ast::WindowSpec::default(),
+            filter: None,
+            offset: @1.first,
+        }
+    }
+};
+$$ = ast::Expr::WindowFuncExpr(v_win_fn_call);
 }
 |	FunctionCallGeneric filterKwd '(' "WHERE" Expression ')'
 	{
 
-// SQL 标准 `FILTER (WHERE …)` 聚合过滤：TiDB/MySQL 语法没有该产生式；
-// 词法器只在 `FILTER (` 处产出 filterKwd，本臂显式拒绝（不静默当别名）。
+// SQL 标准 `FILTER (WHERE …)` 过滤：TiDB/MySQL 语法没有该产生式。聚合
+// （SumExpr）的 FILTER 已在下方直译；普通函数的 FILTER 仍显式拒绝
+// （不静默当别名/丢条件）。
   yyerror(&@1, "unsupported: function call FILTER clause");
   YYERROR();
 }
 |	SumExpr filterKwd '(' "WHERE" Expression ')'
 	{
 
-// 聚合函数的 `FILTER (WHERE …)`（`COUNT(*) FILTER (…)`）同路径显式拒绝。
-  yyerror(&@1, "unsupported: aggregate function FILTER clause");
-  YYERROR();
+// C: 		（上游无该产生式；SQL 标准 FILTER 子句，adapt 扩展）
+
+// 窗口/关键字函数片：聚合 `FILTER (WHERE …)`。`$1` 是 AggregateFuncExpr
+// 或（带 OVER 的）WindowFuncExpr，写入各自的 adapt 扩展 `filter` 字段。
+let v_filter_sum_expr: ast::Expr = $1;
+let v_filter_cond: ast::Expr = $5;
+match v_filter_sum_expr {
+    ast::Expr::AggregateFuncExpr(mut v_agg) => {
+        v_agg.filter = Some(Box::new(v_filter_cond));
+        (yyval).expr = ast::Expr::AggregateFuncExpr(v_agg);
+    }
+    ast::Expr::WindowFuncExpr(mut v_win) => {
+        v_win.filter = Some(Box::new(v_filter_cond));
+        (yyval).expr = ast::Expr::WindowFuncExpr(v_win);
+    }
+    _ => {
+        yyerror(&@1, "unsupported: aggregate function FILTER clause");
+        YYERROR();
+    }
+}
 }
 |	SimpleExpr "COLLATE" CollationName
 	{
@@ -12230,9 +12328,14 @@ $$ = v_fn_expr;
 |	WindowFuncCall
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: window function");
-  YYERROR();
+// 窗口片：`ROW_NUMBER() OVER …` 等具名窗口函数，节点由 WindowFuncCall
+// 各臂构造；空表达式说明子臂未译，显式拒绝而不静默。
+let v_winfunc_expr: ast::Expr = $1;
+if matches!(v_winfunc_expr, ast::Expr::Empty) {
+    yyerror(&@1, "unsupported: window function");
+    YYERROR();
+}
+$$ = v_winfunc_expr;
 }
 |	Literal
 |	paramMarker
@@ -12823,7 +12926,34 @@ FunctionCallKeyword:
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 窗口/关键字函数片：SQL 特殊函数关键字 `COALESCE(...)` / `LEFT(...)` /
+// `RIGHT(...)` 走本臂（构造带 `Tp=Keyword` 的 FuncCallExpr，canonical 按
+// 关键字裸写重建）。FunctionNameConflict 还包含 IF/DATE/CHATSET 等尚未
+// 直译的关键字函数名：返回 `Expr::Empty`，由外层 `SimpleExpr:
+// FunctionCallKeyword` 统一显式拒绝（不静默当普通函数）。
+let v_kwfc_name: String = $1;
+let v_kwfc_args_item: ast::Item = $3;
+let v_kwfc_args = match v_kwfc_args_item {
+    ast::Item::ExprList(v_kwargs) => v_kwargs,
+    _ => {
+        yyerror(&@3, "unsupported: function call arguments");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_kwfc_upper = v_kwfc_name.to_ascii_uppercase();
+if matches!(v_kwfc_upper.as_str(), "COALESCE" | "LEFT" | "RIGHT") {
+    $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+        tp: ast::FuncCallExprType::Keyword,
+        schema: String::new(),
+        fn_name: v_kwfc_name,
+        args: v_kwfc_args,
+        offset: @1.first,
+    });
+} else {
+    // 未直译的关键字函数族：交给外层 SimpleExpr 的 Empty 防御拒绝。
+    $$ = ast::Expr::Empty;
+}
 }
 |	builtinUser '(' ExpressionListOpt ')'
 	{
@@ -12953,7 +13083,16 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $3, R: $5}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 窗口/关键字函数片：`MOD(a, b)` 在上游折成 `BinaryOperationExpr{Mod}`，
+// 因此 canonical 输出 `a % b`（与 `%` 同节点；再解析 AST 同构）。
+let v_mod_l: ast::Expr = $3;
+let v_mod_r: ast::Expr = $5;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Mod,
+    l: Box::new(v_mod_l),
+    r: Box::new(v_mod_r),
+    offset: @1.first,
+});
 }
 |	"PASSWORD" '(' ExpressionListOpt ')'
 	{
@@ -13297,7 +13436,8 @@ SumExpr:
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-// 本片只支持非 DISTINCT、非窗口的 AVG(expr)。
+// 窗口/关键字函数片：AVG 支持 DISTINCT 与 OVER（有 spec 时构造
+// WindowFuncExpr，否则 AggregateFuncExpr，与上游同分支）。
 let v_avg_opt_item: ast::Item = $3;
 let v_avg_distinct = match v_avg_opt_item {
     ast::Item::Bool(b) => b,
@@ -13310,22 +13450,32 @@ let v_avg_distinct = match v_avg_opt_item {
 let v_avg_arg: ast::Expr = $4;
 let v_avg_win_item: ast::Item = $6;
 match v_avg_win_item {
-    ast::Item::Empty => {}
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "avg".to_string(),
+            args: vec![v_avg_arg],
+            distinct: v_avg_distinct,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_avg_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "avg".to_string(),
+            args: vec![v_avg_arg],
+            distinct: v_avg_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_avg_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
     _ => {
         yyerror(&@6, "unsupported: aggregate function window (OVER)");
         YYERROR();
     }
 }
-if v_avg_distinct {
-    yyerror(&@1, "unsupported: aggregate function DISTINCT");
-    YYERROR();
-}
-$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
-    f: "avg".to_string(),
-    args: vec![v_avg_arg],
-    distinct: false,
-    offset: @1.first,
-});
 }
 |	builtinApproxCountDistinct '(' ExpressionList ')'
 	{
@@ -13412,9 +13562,23 @@ $$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
 
 // C: 		$$ = &ast.AggregateFuncExpr{F: $1, Args: $4.([]ast.ExprNode), Distinct: true}
 
-// 聚合内 DISTINCT 不在本片支持面：显式拒绝（不静默按普通 COUNT 处理）。
-yyerror(&@1, "unsupported: aggregate function DISTINCT");
-YYERROR();
+// 窗口/关键字函数片：`COUNT(DISTINCT …)` 直译（Distinct=true）。
+let v_cd_args_item: ast::Item = $4;
+let v_cd_args = match v_cd_args_item {
+    ast::Item::ExprList(v_cd_list) => v_cd_list,
+    _ => {
+        yyerror(&@4, "unsupported: aggregate function arguments");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+    f: "count".to_string(),
+    args: v_cd_args,
+    distinct: true,
+    filter: None,
+    offset: @1.first,
+});
 }
 |	builtinCount '(' "ALL" Expression ')' OptWindowingClause
 	{
@@ -13425,9 +13589,37 @@ YYERROR();
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
 // C: 		}
 
-// COUNT(ALL expr) 不在支持面：显式拒绝。
-yyerror(&@1, "unsupported: aggregate function ALL");
-YYERROR();
+// 窗口/关键字函数片：`COUNT(ALL expr)` 与无修饰同构（Distinct=false），
+// 窗口形态构造 WindowFuncExpr。
+let v_ca_arg: ast::Expr = $4;
+let v_ca_win_item: ast::Item = $6;
+match v_ca_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "count".to_string(),
+            args: vec![v_ca_arg],
+            distinct: false,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_ca_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "count".to_string(),
+            args: vec![v_ca_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_ca_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinCount '(' Expression ')' OptWindowingClause
 	{
@@ -13438,21 +13630,36 @@ YYERROR();
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
 // C: 		}
 
+// 窗口/关键字函数片：`COUNT(expr)` 支持 OVER（聚合/窗口双形态）。
 let v_count_arg: ast::Expr = $3;
 let v_count_win_item: ast::Item = $5;
 match v_count_win_item {
-    ast::Item::Empty => {}
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "count".to_string(),
+            args: vec![v_count_arg],
+            distinct: false,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_count_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "count".to_string(),
+            args: vec![v_count_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_count_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
     _ => {
         yyerror(&@5, "unsupported: aggregate function window (OVER)");
         YYERROR();
     }
 }
-$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
-    f: "count".to_string(),
-    args: vec![v_count_arg],
-    distinct: false,
-    offset: @1.first,
-});
 }
 |	builtinCount '(' '*' ')' OptWindowingClause
 	{
@@ -13466,22 +13673,37 @@ $$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
 
 // 上游把 COUNT(*) 记为合成的 `ValueExpr(1)`；位置取 `*` 起点。
 let v_count_star_win_item: ast::Item = $5;
+let v_count_star_args = vec![ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Int(1),
+    offset: @3.first,
+})];
 match v_count_star_win_item {
-    ast::Item::Empty => {}
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "count".to_string(),
+            args: v_count_star_args,
+            distinct: false,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_count_star_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "count".to_string(),
+            args: v_count_star_args,
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_count_star_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
     _ => {
         yyerror(&@5, "unsupported: aggregate function window (OVER)");
         YYERROR();
     }
 }
-$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
-    f: "count".to_string(),
-    args: vec![ast::Expr::ValueExpr(ast::ValueExpr {
-        value: ast::Value::Int(1),
-        offset: @3.first,
-    })],
-    distinct: false,
-    offset: @1.first,
-});
 }
 |	builtinGroupConcat '(' BuggyDefaultFalseDistinctOpt ExpressionList OrderByOptional OptGConcatSeparator ')' OptWindowingClause
 	{
@@ -13511,7 +13733,7 @@ YYERROR();
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-// 本片只支持非 DISTINCT、非窗口的 MAX(expr)。
+// 窗口/关键字函数片：MAX 支持 DISTINCT 与 OVER。
 let v_max_opt_item: ast::Item = $3;
 let v_max_distinct = match v_max_opt_item {
     ast::Item::Bool(b) => b,
@@ -13524,22 +13746,32 @@ let v_max_distinct = match v_max_opt_item {
 let v_max_arg: ast::Expr = $4;
 let v_max_win_item: ast::Item = $6;
 match v_max_win_item {
-    ast::Item::Empty => {}
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "max".to_string(),
+            args: vec![v_max_arg],
+            distinct: v_max_distinct,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_max_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "max".to_string(),
+            args: vec![v_max_arg],
+            distinct: v_max_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_max_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
     _ => {
         yyerror(&@6, "unsupported: aggregate function window (OVER)");
         YYERROR();
     }
 }
-if v_max_distinct {
-    yyerror(&@1, "unsupported: aggregate function DISTINCT");
-    YYERROR();
-}
-$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
-    f: "max".to_string(),
-    args: vec![v_max_arg],
-    distinct: false,
-    offset: @1.first,
-});
 }
 |	builtinMin '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -13550,7 +13782,7 @@ $$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-// 本片只支持非 DISTINCT、非窗口的 MIN(expr)。
+// 窗口/关键字函数片：MIN 支持 DISTINCT 与 OVER。
 let v_min_opt_item: ast::Item = $3;
 let v_min_distinct = match v_min_opt_item {
     ast::Item::Bool(b) => b,
@@ -13563,22 +13795,32 @@ let v_min_distinct = match v_min_opt_item {
 let v_min_arg: ast::Expr = $4;
 let v_min_win_item: ast::Item = $6;
 match v_min_win_item {
-    ast::Item::Empty => {}
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "min".to_string(),
+            args: vec![v_min_arg],
+            distinct: v_min_distinct,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_min_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "min".to_string(),
+            args: vec![v_min_arg],
+            distinct: v_min_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_min_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
     _ => {
         yyerror(&@6, "unsupported: aggregate function window (OVER)");
         YYERROR();
     }
 }
-if v_min_distinct {
-    yyerror(&@1, "unsupported: aggregate function DISTINCT");
-    YYERROR();
-}
-$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
-    f: "min".to_string(),
-    args: vec![v_min_arg],
-    distinct: false,
-    offset: @1.first,
-});
 }
 |	builtinSum '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -13589,7 +13831,7 @@ $$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-// 本片只支持非 DISTINCT、非窗口的 SUM(expr)。
+// 窗口/关键字函数片：SUM 支持 DISTINCT 与 OVER。
 let v_sum_opt_item: ast::Item = $3;
 let v_sum_distinct = match v_sum_opt_item {
     ast::Item::Bool(b) => b,
@@ -13602,22 +13844,32 @@ let v_sum_distinct = match v_sum_opt_item {
 let v_sum_arg: ast::Expr = $4;
 let v_sum_win_item: ast::Item = $6;
 match v_sum_win_item {
-    ast::Item::Empty => {}
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "sum".to_string(),
+            args: vec![v_sum_arg],
+            distinct: v_sum_distinct,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_sum_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "sum".to_string(),
+            args: vec![v_sum_arg],
+            distinct: v_sum_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_sum_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
     _ => {
         yyerror(&@6, "unsupported: aggregate function window (OVER)");
         YYERROR();
     }
 }
-if v_sum_distinct {
-    yyerror(&@1, "unsupported: aggregate function DISTINCT");
-    YYERROR();
-}
-$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
-    f: "sum".to_string(),
-    args: vec![v_sum_arg],
-    distinct: false,
-    offset: @1.first,
-});
 }
 |	builtinStddevPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -15060,7 +15312,16 @@ match v_from_having_item {
         YYERROR();
     }
 }
-// $7 WINDOW 的非空臂在 WindowClauseOptional 自身动作里拒绝。
+// $7 WINDOW：空臂 Item::Empty；非空为命名窗口定义清单。
+let v_from_window_item: ast::Item = $7;
+match v_from_window_item {
+    ast::Item::Empty => {}
+    ast::Item::WindowSpecs(v_wlist) => st.window_specs = v_wlist,
+    _ => {
+        yyerror(&@7, "unsupported: WINDOW clause");
+        YYERROR();
+    }
+}
 // 上游对末字段的 SetText 依赖源文本切片，本片不填充 SelectField::text
 // （见 docs 偏差）。
 $$ = ast::Item::SelectStmt(st);
@@ -15639,9 +15900,16 @@ $$ = ast::Item::Empty;
 
 // C: 		$$ = $2.([]ast.WindowSpec)
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: WINDOW clause");
-  YYERROR();
+// 窗口片：`WINDOW w AS (…), …` 命名窗口定义清单（上游写
+// `SelectStmt.WindowSpecs`）。
+let v_wnd_list_item: ast::Item = $2;
+match v_wnd_list_item {
+    ast::Item::WindowSpecs(v_wlist) => (yyval).item = ast::Item::WindowSpecs(v_wlist),
+    _ => {
+        yyerror(&@2, "unsupported: WINDOW clause");
+        YYERROR();
+    }
+}
 }
 
 WindowDefinitionList:
@@ -15650,14 +15918,38 @@ WindowDefinitionList:
 
 // C: 		$$ = []ast.WindowSpec{$1.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_wndl_one_item: ast::Item = $1;
+match v_wndl_one_item {
+    ast::Item::WindowSpec(s) => (yyval).item = ast::Item::WindowSpecs(vec![s]),
+    _ => {
+        yyerror(&@1, "unsupported: WINDOW definition");
+        YYERROR();
+    }
+}
 }
 |	WindowDefinitionList ',' WindowDefinition
 	{
 
 // C: 		$$ = append($1.([]ast.WindowSpec), $3.(ast.WindowSpec))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_wndl_list_item: ast::Item = $1;
+let v_wndl_next_item: ast::Item = $3;
+let mut v_wndl_list = match v_wndl_list_item {
+    ast::Item::WindowSpecs(v_wlist) => v_wlist,
+    _ => {
+        yyerror(&@1, "unsupported: WINDOW definition list");
+        YYERROR();
+        Vec::new()
+    }
+};
+match v_wndl_next_item {
+    ast::Item::WindowSpec(s) => v_wndl_list.push(s),
+    _ => {
+        yyerror(&@3, "unsupported: WINDOW definition");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::WindowSpecs(v_wndl_list);
 }
 
 WindowDefinition:
@@ -15668,7 +15960,26 @@ WindowDefinition:
 // C: 		spec.Name = $1.(model.CIStr)
 // C: 		$$ = spec
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_wnddef_name_item: ast::Item = $1;
+let v_wnddef_name = match v_wnddef_name_item {
+    ast::Item::Str(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: WINDOW name");
+        YYERROR();
+        String::new()
+    }
+};
+let v_wnddef_spec_item: ast::Item = $3;
+match v_wnddef_spec_item {
+    ast::Item::WindowSpec(mut s) => {
+        s.name = v_wnddef_name;
+        (yyval).item = ast::Item::WindowSpec(s);
+    }
+    _ => {
+        yyerror(&@3, "unsupported: WINDOW spec");
+        YYERROR();
+    }
+}
 }
 
 WindowName:
@@ -15677,7 +15988,8 @@ WindowName:
 
 // C: 		$$ = model.NewCIStr($1)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_wndname: String = $1;
+(yyval).item = ast::Item::Str(v_wndname);
 }
 
 WindowSpec:
@@ -15686,7 +15998,14 @@ WindowSpec:
 
 // C: 		$$ = $2.(ast.WindowSpec)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_wndspec_item: ast::Item = $2;
+match v_wndspec_item {
+    ast::Item::WindowSpec(s) => (yyval).item = ast::Item::WindowSpec(s),
+    _ => {
+        yyerror(&@2, "unsupported: WINDOW spec");
+        YYERROR();
+    }
+}
 }
 
 WindowSpecDetails:
@@ -15705,7 +16024,44 @@ WindowSpecDetails:
 // C: 		}
 // C: 		$$ = spec
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_wsd_ref_item: ast::Item = $1;
+let v_wsd_ref = match v_wsd_ref_item {
+    ast::Item::Str(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: WINDOW reference name");
+        YYERROR();
+        String::new()
+    }
+};
+let v_wsd_part_item: ast::Item = $2;
+let v_wsd_order_item: ast::Item = $3;
+let v_wsd_frame_item: ast::Item = $4;
+let mut v_wsd_spec = ast::WindowSpec { ref_name: v_wsd_ref, offset: @1.first, ..ast::WindowSpec::default() };
+match v_wsd_part_item {
+    ast::Item::Empty => {}
+    ast::Item::PartitionByClause(p) => v_wsd_spec.partition_by = Some(p),
+    _ => {
+        yyerror(&@2, "unsupported: WINDOW PARTITION BY");
+        YYERROR();
+    }
+}
+match v_wsd_order_item {
+    ast::Item::Empty => {}
+    ast::Item::OrderByClause(o) => v_wsd_spec.order_by = Some(o),
+    _ => {
+        yyerror(&@3, "unsupported: WINDOW ORDER BY");
+        YYERROR();
+    }
+}
+match v_wsd_frame_item {
+    ast::Item::Empty => {}
+    ast::Item::FrameClause(f) => v_wsd_spec.frame = Some(f),
+    _ => {
+        yyerror(&@4, "unsupported: WINDOW frame");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::WindowSpec(v_wsd_spec);
 }
 
 OptExistingWindowName:
@@ -15713,23 +16069,44 @@ OptExistingWindowName:
 
 // C: 		$$ = model.CIStr{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 规则声明为 `<item>`：空窗口名以 `Item::Str("")` 表示（下游按空串忽略）。
+(yyval).item = ast::Item::Str(String::new());
 }
 |	WindowName
+	{
+
+// C: 		（上游无显式动作；`$$ = $1`）
+
+// 上游 `OptExistingWindowName: WindowName` 默认直通；同为 `<item>` 标签，
+// 显式上传避免骨架默认整 union 克隆产生歧义。
+$$ = $1;
+}
 
 OptPartitionClause:
 	{
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	"PARTITION" "BY" ByList
 	{
 
 // C: 		$$ = &ast.PartitionByClause{Items: $3.([]*ast.ByItem)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_part_items_item: ast::Item = $3;
+match v_part_items_item {
+    ast::Item::ByItems(items) => {
+        (yyval).item = ast::Item::PartitionByClause(ast::PartitionByClause {
+            items,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@3, "unsupported: WINDOW PARTITION BY list");
+        YYERROR();
+    }
+}
 }
 
 OptWindowOrderByClause:
@@ -15737,14 +16114,23 @@ OptWindowOrderByClause:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	"ORDER" "BY" ByList
 	{
 
 // C: 		$$ = &ast.OrderByClause{Items: $3.([]*ast.ByItem)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_wob_items_item: ast::Item = $3;
+match v_wob_items_item {
+    ast::Item::ByItems(items) => {
+        (yyval).item = ast::Item::OrderByClause(ast::OrderByClause { items, pos: @1.first });
+    }
+    _ => {
+        yyerror(&@3, "unsupported: WINDOW ORDER BY list");
+        YYERROR();
+    }
+}
 }
 
 OptWindowFrameClause:
@@ -15752,7 +16138,7 @@ OptWindowFrameClause:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	WindowFrameUnits WindowFrameExtent
 	{
@@ -15762,7 +16148,29 @@ OptWindowFrameClause:
 // C: 			Extent: $2.(ast.FrameExtent),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_frame_type_item: ast::Item = $1;
+let v_frame_extent_item: ast::Item = $2;
+let v_frame_type = match v_frame_type_item {
+    ast::Item::FrameType(t) => t,
+    _ => {
+        yyerror(&@1, "unsupported: WINDOW frame units");
+        YYERROR();
+        ast::FrameType::Rows
+    }
+};
+let v_frame_extent = match v_frame_extent_item {
+    ast::Item::FrameExtent(e) => e,
+    _ => {
+        yyerror(&@2, "unsupported: WINDOW frame extent");
+        YYERROR();
+        ast::FrameExtent::default()
+    }
+};
+(yyval).item = ast::Item::FrameClause(ast::FrameClause {
+    type_: v_frame_type,
+    extent: v_frame_extent,
+    offset: @1.first,
+});
 }
 
 WindowFrameUnits:
@@ -15771,21 +16179,21 @@ WindowFrameUnits:
 
 // C: 		$$ = ast.FrameType(ast.Rows)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::FrameType(ast::FrameType::Rows);
 }
 |	"RANGE"
 	{
 
 // C: 		$$ = ast.FrameType(ast.Ranges)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::FrameType(ast::FrameType::Ranges);
 }
 |	"GROUPS"
 	{
 
 // C: 		$$ = ast.FrameType(ast.Groups)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::FrameType(ast::FrameType::Groups);
 }
 
 WindowFrameExtent:
@@ -15797,7 +16205,17 @@ WindowFrameExtent:
 // C: 			End:   ast.FrameBound{Type: ast.CurrentRow},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fext_start_item: ast::Item = $1;
+let v_fext_start = match v_fext_start_item {
+    ast::Item::FrameBound(b) => b,
+    _ => {
+        yyerror(&@1, "unsupported: WINDOW frame bound");
+        YYERROR();
+        ast::FrameBound::default()
+    }
+};
+let v_fext_end = ast::FrameBound::current_row(@1.last);
+(yyval).item = ast::Item::FrameExtent(ast::FrameExtent { start: v_fext_start, end: v_fext_end });
 }
 |	WindowFrameBetween
 
@@ -15807,35 +16225,60 @@ WindowFrameStart:
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, UnBounded: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::FrameBound(ast::FrameBound {
+    type_: ast::FrameBoundType::Preceding,
+    unbounded: true,
+    expr: None,
+    unit: None,
+    offset: @1.first,
+});
 }
 |	NumLiteral "PRECEDING"
 	{
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: ast.NewValueExpr($1, parser.charset, parser.collation)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_prec_num_item: ast::Item = $1;
+let v_prec_expr = match ast::expr_from_num_literal(v_prec_num_item, @1.first) {
+    Some(e) => e,
+    None => {
+        yyerror(&@1, "unsupported: WINDOW frame bound");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
+(yyval).item = ast::Item::FrameBound(ast::FrameBound {
+    type_: ast::FrameBoundType::Preceding,
+    unbounded: false,
+    expr: Some(Box::new(v_prec_expr)),
+    unit: None,
+    offset: @1.first,
+});
 }
 |	paramMarker "PRECEDING"
 	{
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: ast.NewParamMarkerExpr(yyS[yypt].offset)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 参数标记（`?`）未词法化；保留显式拒绝。
+  yyerror(&@1, "unsupported: WINDOW frame parameter");
+  YYERROR();
 }
 |	"INTERVAL" Expression TimeUnit "PRECEDING"
 	{
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: $2, Unit: $3.(ast.TimeUnitType)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// `INTERVAL` 帧边界需要 TimeUnit AST，本片显式拒绝。
+  yyerror(&@1, "unsupported: WINDOW frame INTERVAL");
+  YYERROR();
 }
 |	"CURRENT" "ROW"
 	{
 
 // C: 		$$ = ast.FrameBound{Type: ast.CurrentRow}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::FrameBound(ast::FrameBound::current_row(@1.first));
 }
 
 WindowFrameBetween:
@@ -15844,7 +16287,28 @@ WindowFrameBetween:
 
 // C: 		$$ = ast.FrameExtent{Start: $2.(ast.FrameBound), End: $4.(ast.FrameBound)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fbetween_start_item: ast::Item = $2;
+let v_fbetween_end_item: ast::Item = $4;
+let v_fbetween_start = match v_fbetween_start_item {
+    ast::Item::FrameBound(b) => b,
+    _ => {
+        yyerror(&@2, "unsupported: WINDOW frame bound");
+        YYERROR();
+        ast::FrameBound::default()
+    }
+};
+let v_fbetween_end = match v_fbetween_end_item {
+    ast::Item::FrameBound(b) => b,
+    _ => {
+        yyerror(&@4, "unsupported: WINDOW frame bound");
+        YYERROR();
+        ast::FrameBound::default()
+    }
+};
+(yyval).item = ast::Item::FrameExtent(ast::FrameExtent {
+    start: v_fbetween_start,
+    end: v_fbetween_end,
+});
 }
 
 WindowFrameBound:
@@ -15854,28 +16318,53 @@ WindowFrameBound:
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, UnBounded: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::FrameBound(ast::FrameBound {
+    type_: ast::FrameBoundType::Following,
+    unbounded: true,
+    expr: None,
+    unit: None,
+    offset: @1.first,
+});
 }
 |	NumLiteral "FOLLOWING"
 	{
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: ast.NewValueExpr($1, parser.charset, parser.collation)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_foll_num_item: ast::Item = $1;
+let v_foll_expr = match ast::expr_from_num_literal(v_foll_num_item, @1.first) {
+    Some(e) => e,
+    None => {
+        yyerror(&@1, "unsupported: WINDOW frame bound");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
+(yyval).item = ast::Item::FrameBound(ast::FrameBound {
+    type_: ast::FrameBoundType::Following,
+    unbounded: false,
+    expr: Some(Box::new(v_foll_expr)),
+    unit: None,
+    offset: @1.first,
+});
 }
 |	paramMarker "FOLLOWING"
 	{
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: ast.NewParamMarkerExpr(yyS[yypt].offset)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 参数标记（`?`）未词法化；保留显式拒绝。
+  yyerror(&@1, "unsupported: WINDOW frame parameter");
+  YYERROR();
 }
 |	"INTERVAL" Expression TimeUnit "FOLLOWING"
 	{
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: $2, Unit: $3.(ast.TimeUnitType)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// `INTERVAL` 帧边界需要 TimeUnit AST，本片显式拒绝。
+  yyerror(&@1, "unsupported: WINDOW frame INTERVAL");
+  YYERROR();
 }
 
 OptWindowingClause:
@@ -15891,9 +16380,15 @@ $$ = ast::Item::Empty;
 // C: 		spec := $1.(ast.WindowSpec)
 // C: 		$$ = &spec
 
-// 窗口 `OVER` 不在本片支持面：显式拒绝（聚合与普通函数同路径）。
-yyerror(&@1, "unsupported: aggregate function window (OVER)");
-YYERROR();
+// 窗口片：非空 `OVER` 以 `Item::WindowSpec` 上传给 SumExpr / SimpleExpr。
+let v_owc_item: ast::Item = $1;
+match v_owc_item {
+    ast::Item::WindowSpec(s) => (yyval).item = ast::Item::WindowSpec(s),
+    _ => {
+        yyerror(&@1, "unsupported: OVER clause");
+        YYERROR();
+    }
+}
 }
 
 WindowingClause:
@@ -15902,7 +16397,14 @@ WindowingClause:
 
 // C: 		$$ = $2.(ast.WindowSpec)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_over_spec_item: ast::Item = $2;
+match v_over_spec_item {
+    ast::Item::WindowSpec(s) => (yyval).item = ast::Item::WindowSpec(s),
+    _ => {
+        yyerror(&@2, "unsupported: OVER spec");
+        YYERROR();
+    }
+}
 }
 
 WindowNameOrSpec:
@@ -15911,7 +16413,21 @@ WindowNameOrSpec:
 
 // C: 		$$ = ast.WindowSpec{Name: $1.(model.CIStr), OnlyAlias: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_wnos_name_item: ast::Item = $1;
+match v_wnos_name_item {
+    ast::Item::Str(name) => {
+        (yyval).item = ast::Item::WindowSpec(ast::WindowSpec {
+            name,
+            only_alias: true,
+            offset: @1.first,
+            ..ast::WindowSpec::default()
+        });
+    }
+    _ => {
+        yyerror(&@1, "unsupported: OVER window name");
+        YYERROR();
+    }
+}
 }
 |	WindowSpec
 
@@ -15921,42 +16437,157 @@ WindowFuncCall:
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_rn_name: String = $1;
+let v_rn_spec_item: ast::Item = $4;
+match v_rn_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_rn_name,
+            args: Vec::new(),
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@4, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"RANK" '(' ')' WindowingClause
 	{
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_rank_name: String = $1;
+let v_rank_spec_item: ast::Item = $4;
+match v_rank_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_rank_name,
+            args: Vec::new(),
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@4, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"DENSE_RANK" '(' ')' WindowingClause
 	{
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_dr_name: String = $1;
+let v_dr_spec_item: ast::Item = $4;
+match v_dr_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_dr_name,
+            args: Vec::new(),
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@4, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"CUME_DIST" '(' ')' WindowingClause
 	{
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_cd_name: String = $1;
+let v_cd_spec_item: ast::Item = $4;
+match v_cd_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_cd_name,
+            args: Vec::new(),
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@4, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"PERCENT_RANK" '(' ')' WindowingClause
 	{
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_pr_name: String = $1;
+let v_pr_spec_item: ast::Item = $4;
+match v_pr_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_pr_name,
+            args: Vec::new(),
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@4, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"NTILE" '(' SimpleExpr ')' WindowingClause
 	{
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, Spec: $5.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_ntile_name: String = $1;
+let v_ntile_arg: ast::Expr = $3;
+let v_ntile_spec_item: ast::Item = $5;
+match v_ntile_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_ntile_name,
+            args: vec![v_ntile_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@5, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"LEAD" '(' Expression OptLeadLagInfo ')' OptNullTreatment WindowingClause
 	{
@@ -15967,7 +16598,46 @@ WindowFuncCall:
 // C: 		}
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: args, IgnoreNull: $6.(bool), Spec: $7.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_lead_name: String = $1;
+let v_lead_arg: ast::Expr = $3;
+let v_lead_extra_item: ast::Item = $4;
+let v_lead_ignore_item: ast::Item = $6;
+let v_lead_spec_item: ast::Item = $7;
+let mut v_lead_args = vec![v_lead_arg];
+match v_lead_extra_item {
+    ast::Item::Empty => {}
+    ast::Item::ExprList(extra) => v_lead_args.extend(extra),
+    _ => {
+        yyerror(&@4, "unsupported: LEAD/LAG arguments");
+        YYERROR();
+    }
+}
+let v_lead_ignore = match v_lead_ignore_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@6, "unsupported: NULL treatment");
+        YYERROR();
+        false
+    }
+};
+match v_lead_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_lead_name,
+            args: v_lead_args,
+            distinct: false,
+            ignore_null: v_lead_ignore,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@7, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"LAG" '(' Expression OptLeadLagInfo ')' OptNullTreatment WindowingClause
 	{
@@ -15978,28 +16648,164 @@ WindowFuncCall:
 // C: 		}
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: args, IgnoreNull: $6.(bool), Spec: $7.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_lag_name: String = $1;
+let v_lag_arg: ast::Expr = $3;
+let v_lag_extra_item: ast::Item = $4;
+let v_lag_ignore_item: ast::Item = $6;
+let v_lag_spec_item: ast::Item = $7;
+let mut v_lag_args = vec![v_lag_arg];
+match v_lag_extra_item {
+    ast::Item::Empty => {}
+    ast::Item::ExprList(extra) => v_lag_args.extend(extra),
+    _ => {
+        yyerror(&@4, "unsupported: LEAD/LAG arguments");
+        YYERROR();
+    }
+}
+let v_lag_ignore = match v_lag_ignore_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@6, "unsupported: NULL treatment");
+        YYERROR();
+        false
+    }
+};
+match v_lag_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_lag_name,
+            args: v_lag_args,
+            distinct: false,
+            ignore_null: v_lag_ignore,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@7, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"FIRST_VALUE" '(' Expression ')' OptNullTreatment WindowingClause
 	{
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, IgnoreNull: $5.(bool), Spec: $6.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fv_name: String = $1;
+let v_fv_arg: ast::Expr = $3;
+let v_fv_ignore_item: ast::Item = $5;
+let v_fv_spec_item: ast::Item = $6;
+let v_fv_ignore = match v_fv_ignore_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@5, "unsupported: NULL treatment");
+        YYERROR();
+        false
+    }
+};
+match v_fv_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_fv_name,
+            args: vec![v_fv_arg],
+            distinct: false,
+            ignore_null: v_fv_ignore,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"LAST_VALUE" '(' Expression ')' OptNullTreatment WindowingClause
 	{
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, IgnoreNull: $5.(bool), Spec: $6.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_lv_name: String = $1;
+let v_lv_arg: ast::Expr = $3;
+let v_lv_ignore_item: ast::Item = $5;
+let v_lv_spec_item: ast::Item = $6;
+let v_lv_ignore = match v_lv_ignore_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@5, "unsupported: NULL treatment");
+        YYERROR();
+        false
+    }
+};
+match v_lv_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_lv_name,
+            args: vec![v_lv_arg],
+            distinct: false,
+            ignore_null: v_lv_ignore,
+            from_last: false,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 |	"NTH_VALUE" '(' Expression ',' SimpleExpr ')' OptFromFirstLast OptNullTreatment WindowingClause
 	{
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3, $5}, FromLast: $7.(bool), IgnoreNull: $8.(bool), Spec: $9.(ast.WindowSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_nth_name: String = $1;
+let v_nth_arg1: ast::Expr = $3;
+let v_nth_arg2: ast::Expr = $5;
+let v_nth_from_item: ast::Item = $7;
+let v_nth_ignore_item: ast::Item = $8;
+let v_nth_spec_item: ast::Item = $9;
+let v_nth_from = match v_nth_from_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@7, "unsupported: FROM FIRST/LAST");
+        YYERROR();
+        false
+    }
+};
+let v_nth_ignore = match v_nth_ignore_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@8, "unsupported: NULL treatment");
+        YYERROR();
+        false
+    }
+};
+match v_nth_spec_item {
+    ast::Item::WindowSpec(spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: v_nth_name,
+            args: vec![v_nth_arg1, v_nth_arg2],
+            distinct: false,
+            ignore_null: v_nth_ignore,
+            from_last: v_nth_from,
+            spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@9, "unsupported: window function spec");
+        YYERROR();
+    }
+}
 }
 
 OptLeadLagInfo:
@@ -16007,7 +16813,7 @@ OptLeadLagInfo:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	',' NumLiteral OptLLDefault
 	{
@@ -16018,7 +16824,25 @@ OptLeadLagInfo:
 // C: 		}
 // C: 		$$ = args
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_ll_num_item: ast::Item = $2;
+let v_ll_default_item: ast::Item = $3;
+let mut v_ll_args = Vec::new();
+match ast::expr_from_num_literal(v_ll_num_item, @2.first) {
+    Some(e) => v_ll_args.push(e),
+    None => {
+        yyerror(&@2, "unsupported: LEAD/LAG offset");
+        YYERROR();
+    }
+}
+match v_ll_default_item {
+    ast::Item::Empty => {}
+    ast::Item::Expr(e) => v_ll_args.push(e),
+    _ => {
+        yyerror(&@3, "unsupported: LEAD/LAG default");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::ExprList(v_ll_args);
 }
 |	',' paramMarker OptLLDefault
 	{
@@ -16029,7 +16853,9 @@ OptLeadLagInfo:
 // C: 		}
 // C: 		$$ = args
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 参数标记（`?`）未词法化；保留显式拒绝。
+  yyerror(&@2, "unsupported: LEAD/LAG parameter");
+  YYERROR();
 }
 
 OptLLDefault:
@@ -16037,14 +16863,15 @@ OptLLDefault:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	',' Expression
 	{
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_lld_expr: ast::Expr = $2;
+(yyval).item = ast::Item::Expr(v_lld_expr);
 }
 
 OptNullTreatment:
@@ -16052,21 +16879,21 @@ OptNullTreatment:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"RESPECT" "NULLS"
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"IGNORE" "NULLS"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 
 OptFromFirstLast:
@@ -16074,21 +16901,21 @@ OptFromFirstLast:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"FROM" "FIRST"
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"FROM" "LAST"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 
 TableRefsClause:

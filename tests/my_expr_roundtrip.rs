@@ -417,36 +417,17 @@ fn explicit_unsupported_function_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
         // CASE/CAST/CONVERT/类型化字面量已由 CASE/CAST 片直译（golden 见
-        // `tests/my_case_cast_roundtrip.rs`）；这里只剩关键字函数族。
-        // COALESCE：上游 FunctionNameConflict → FunctionCallKeyword 拒绝。
-        ("SELECT COALESCE(a, b)", "function call (keyword)", 7, 21),
-        ("SELECT LEFT(a, 1)", "function call (keyword)", 7, 17),
-        // 普通函数窗口 OVER（非聚合路径）。
-        ("SELECT foo(a) OVER w", "function call window (OVER)", 7, 13),
-        (
-            "SELECT foo(a) OVER (PARTITION BY a)",
-            "function call window (OVER)",
-            7,
-            13,
-        ),
-        (
-            "SELECT ROW_NUMBER() OVER w",
-            "function call window (OVER)",
-            7,
-            19,
-        ),
-        // FILTER (WHERE …)：普通函数与聚合两条路径。
+        // `tests/my_case_cast_roundtrip.rs`）；COALESCE/LEFT/RIGHT 与窗口/
+        // 聚合 FILTER 已由窗口/关键字函数片直译（golden 见
+        // `tests/my_window_roundtrip.rs`）。其余关键字函数名（如 `IF`）仍走
+        // FunctionCallKeyword 的 Empty 防御显式拒绝。
+        ("SELECT IF(a, 1, 2)", "function call (keyword)", 7, 18),
+        // 普通函数上的 FILTER 仍显式拒绝（聚合的 FILTER 已直译）。
         (
             "SELECT foo(a) FILTER (WHERE a > 0)",
             "function call FILTER clause",
             7,
             13,
-        ),
-        (
-            "SELECT COUNT(*) FILTER (WHERE a > 0)",
-            "aggregate function FILTER clause",
-            7,
-            22,
         ),
         // 模式限定函数（isInTokenMap 判定未译）。
         ("SELECT db.f(1)", "schema-qualified function call", 7, 9),
