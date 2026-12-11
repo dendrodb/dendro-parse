@@ -29,8 +29,8 @@
 
 use super::ast::{
     AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, ColumnRef, FuncCall, JoinExpr, JoinType,
-    LimitOption, Node, NullTest, NullTestType, ParseTree, RangeVar, SelectStmt, SortBy, SortByDir,
-    SortByNulls,
+    LimitOption, Node, NullTest, NullTestType, ParseTree, RangeVar, SelectStmt, SetOperation,
+    SortBy, SortByDir, SortByNulls,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -55,6 +55,9 @@ fn stmt_sql(node: &Node) -> String {
 }
 
 fn select_sql(sel: &SelectStmt) -> String {
+    if sel.op != SetOperation::None {
+        return setop_sql(sel);
+    }
     let mut out = String::from("SELECT");
     out.push_str(&distinct_sql(sel));
     if !sel.target_list.is_empty() {
@@ -95,6 +98,15 @@ fn select_sql(sel: &SelectStmt) -> String {
         out.push_str(" HAVING ");
         out.push_str(&expr_sql(&sel.having_clause));
     }
+    out.push_str(&select_tail_sql(sel));
+    out
+}
+
+/// 叶子 `SelectStmt` 与集合运算节点共享的尾部子句：`ORDER BY` + `LIMIT`/`OFFSET`，
+/// 以及“未建模子句非空”的显式标记。`insertSelectOptions` 会把 ORDER BY/LIMIT
+/// 挂到整个 `SelectStmt`（含集合运算节点）上，因此两侧复用同一渲染。
+fn select_tail_sql(sel: &SelectStmt) -> String {
+    let mut out = String::new();
     if !sel.sort_clause.is_empty() {
         out.push_str(" ORDER BY ");
         for (i, s) in sel.sort_clause.iter().enumerate() {
@@ -114,6 +126,72 @@ fn select_sql(sel: &SelectStmt) -> String {
         out.push_str(" /* unsupported: select clauses */");
     }
     out
+}
+
+/// 集合运算节点（`UNION` / `INTERSECT` / `EXCEPT`）。
+///
+/// 上游 `makeSetOp` 只记 `op` / `all` / `larg` / `rarg`，`DISTINCT` 与默认
+/// 量词都表现为 `all = false`，canonical 只在 `all = true` 时输出 `ALL`。
+/// 优先级：`INTERSECT` 高于 `UNION`/`EXCEPT`；`UNION`/`EXCEPT` 同级左结合。
+/// ORDER BY / LIMIT 由 `select_no_parens` 的 `insertSelectOptions` 写在本节点，
+/// 渲染在两侧操作数之后（作用于整个集合运算）。
+fn setop_sql(sel: &SelectStmt) -> String {
+    let (Some(larg), Some(rarg)) = (sel.larg.as_deref(), sel.rarg.as_deref()) else {
+        return "/* unsupported: set operation without operands */".to_string();
+    };
+    let keyword = match sel.op {
+        SetOperation::Union => "UNION",
+        SetOperation::Intersect => "INTERSECT",
+        SetOperation::Except => "EXCEPT",
+        SetOperation::None => return "/* unsupported: set operation */".to_string(),
+    };
+    let prec = setop_prec(sel);
+    let mut out = setop_operand_sql(larg, prec, false);
+    out.push(' ');
+    out.push_str(keyword);
+    if sel.all {
+        out.push_str(" ALL");
+    }
+    out.push(' ');
+    out.push_str(&setop_operand_sql(rarg, prec, true));
+    out.push_str(&select_tail_sql(sel));
+    out
+}
+
+/// 集合运算结合级别：`INTERSECT`(2) > `UNION`/`EXCEPT`(1)；叶子 SELECT(3) 视为原子。
+fn setop_prec(sel: &SelectStmt) -> u8 {
+    match sel.op {
+        SetOperation::None => 3,
+        SetOperation::Union | SetOperation::Except => 1,
+        SetOperation::Intersect => 2,
+    }
+}
+
+/// 集合运算的一个操作数。仅在必要处补括号，保证再解析得到同一棵树：
+/// - 左操作数：子优先级 < 父优先级时加括号（同优先级左结合，无需）；
+/// - 右操作数：子优先级 <= 父优先级时加括号（左结合会把右侧同级收进左边）；
+/// - 任一操作数若自带 ORDER BY/LIMIT（只能来自括号 SELECT），必须加括号，
+///   否则这些子句会被外层 `select_no_parens` 抢走。
+fn setop_operand_sql(child: &SelectStmt, parent_prec: u8, right: bool) -> String {
+    let child_prec = setop_prec(child);
+    let needs_parens = child_prec < parent_prec
+        || (right && child_prec == parent_prec)
+        || setop_operand_has_tail(child);
+    let sql = select_sql(child);
+    if needs_parens {
+        format!("({sql})")
+    } else {
+        sql
+    }
+}
+
+/// 操作数是否携带只能出现在括号 SELECT 内部的尾部子句
+/// （`ORDER BY` / `LIMIT` / `OFFSET`；均来自 `insertSelectOptions`）。
+fn setop_operand_has_tail(sel: &SelectStmt) -> bool {
+    !sel.sort_clause.is_empty()
+        || !sel.limit_count.is_empty()
+        || !sel.limit_offset.is_empty()
+        || sel.limit_option != LimitOption::Default
 }
 
 /// `DISTINCT` 子句：`[Node::Empty]` = 上游 `list_make1(NIL)`（所有目标列）；

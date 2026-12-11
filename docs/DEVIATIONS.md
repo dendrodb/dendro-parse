@@ -237,3 +237,35 @@
   仍未译。`FuncCall.over` 用 `Option<WindowDef>` 镜像上游 `WindowDef *`。
 - 测试：`tests/pg_expr_roundtrip.rs`（AST/位置、优先级、canonical 文本、
   41 条 span 同构、负例 span、显式拒绝）。
+
+## D-34 PG 集合运算与括号 SELECT 的 AST 镜像与 canonical 化（第七片）
+
+- AST 形状与上游对齐：集合运算复用 `SelectStmt`，新增 `op`
+  （`SetOperation::{None,Union,Intersect,Except}`，判别值对应上游
+  `SETOP_NONE/UNION/INTERSECT/EXCEPT`）、`all`、`larg`/`rarg`
+  （`Option<Box<SelectStmt>>` 对应上游 `SelectStmt *`，叶子为 `None`）。
+  与上游一致，集合运算节点**没有 `location` 字段**，位置由叶子目标/表达式携带。
+- 优先级/结合性完全继承上游文法：`%left UNION EXCEPT`（同级、左结合）与
+  `%left INTERSECT`（更高）。本实现不手写优先级，仅按文法归约构造树。
+- `all` 只记录是否 `ALL`：`UNION DISTINCT` 与默认量词都记 `false`。因此
+  canonical unparse 对 `all=false` 不输出量词（`UNION DISTINCT` → `UNION`），
+  这与上游 AST 无法区分二者一致；`UNION ALL`/`INTERSECT ALL`/`EXCEPT ALL`
+  输出 `ALL`。
+- 括号不产生 AST 节点（上游同）。canonical unparse 按优先级**重新**决定括号：
+  `INTERSECT`(2) > `UNION/EXCEPT`(1) > 叶子(3)；右操作数同级/低优先级、
+  左操作数低优先级、或任一侧自带 `ORDER BY`/`LIMIT`（只能来自括号 SELECT）
+  时加括号。因此 `(SELECT 1) UNION SELECT 2`、`(… UNION …) ORDER BY …`
+  的外层括号会被规范化去掉，而 `a UNION (b UNION c)`、
+  `(a UNION b) INTERSECT c`、`a UNION (b ORDER BY …)` 的括号保留；
+  非 canonical 输入的字节位置会变化，只有 canonical 输入参与 span 同构断言。
+- `ORDER BY`/`LIMIT` 由 `insertSelectOptions` 写在整个集合运算节点（上游同），
+  因此 `SELECT 1 UNION SELECT 2 ORDER BY 1` 的 ORDER BY 属于顶层 Union，
+  重新加括号 `(SELECT 1 UNION SELECT 2) ORDER BY 1` 是等价的冗余写法。
+- 受控限制（显式拒绝，不静默）：`VALUES` / `TABLE` 语句（此前静默桩）、
+  CTE/`WITH`、标量子查询、`EXISTS`/`ARRAY`、`IN (subquery)`、子查询
+  `ANY`/`ALL`、FROM 子查询/函数表/`LATERAL`/`TABLESAMPLE`。
+- 备注：`SELECT 1 UNION SELECT` 是**合法**输入（`SELECT` 的空目标列表
+  `opt_target_list` 为空，与上游文法一致），不作为负例。
+- 测试：`tests/pg_setop_roundtrip.rs`（AST/位置、量词、优先级/结合性、
+  括号操作数、ORDER/LIMIT 归属、canonical 文本、22 条 span 同构、负例 span、
+  相邻形态显式拒绝）。

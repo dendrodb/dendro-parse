@@ -3,11 +3,9 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第六片：表达式族——布尔逻辑 `AND`/`OR`/`NOT`、
-> `IS [NOT] NULL`、`[NOT] IN (expr_list)`、`[NOT] BETWEEN [SYMMETRIC]`、
-> `[NOT] LIKE/ILIKE [ESCAPE]`、算术/一元 `+ - * / %`、通用函数调用与
-> `COUNT(*)`；`FILTER`/`OVER`/`WITHIN GROUP`/聚合 `DISTINCT`/`VARIADIC`
-> 显式拒绝）。
+> 账本更新时间：2026-12-12（第七片：集合运算 `UNION [ALL|DISTINCT]` /
+> `INTERSECT [ALL]` / `EXCEPT [ALL]` 与括号 SELECT `select_with_parens`；
+> `VALUES` / `TABLE` 语句改为显式拒绝）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -103,11 +101,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第六片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第七片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 885ffc2f3d6b0c4f3570b0a1de2945bec02e318a9248f54d8cbdae1cc9541e59`，
-  生成物 `56,211` 行，`grep -c "TODO(adapt)"` = `1,871`。
-  （第五片基线：`89765ca5…` / 56,018 行 / 1,925 桩。注意：`-o` 路径会写进
+  `sha256 1b64df7d1b9351c95443feab95d9f26e4e548ed407091961dd32bc132fbc23e1`，
+  生成物 `56,251` 行，`grep -c "TODO(adapt)"` = `1,861`。
+  （第六片基线：`885ffc2f…` / 56,211 行 / 1,871 桩。注意：`-o` 路径会写进
   生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
@@ -437,17 +435,86 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
 - 显式拒绝（新增 22 条拒绝臂）：见 §5.1.1；其中 `FILTER`/`OVER`/`WITHIN
   GROUP`/聚合 `DISTINCT`/`VARIADIC` 的拒绝点在装饰子句/参数关键字上。
 
-## 5. 覆盖账本（2026-12-12 第六片）
+## 4.6 切片七：集合运算与括号 SELECT
+
+golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
+
+- 括号 SELECT（`select_with_parens`，用户规则 1666/1667）：
+  - `'(' select_no_parens ')'` → `$$ = $2`；
+  - `'(' select_with_parens ')'` → `$$ = $2`（多层括号继续向内剥离）。
+  - 括号**不产生 AST 节点**（与上游一致）；`select_clause: select_with_parens`
+    （用户规则 1677）→ `$$ = $1`。此前的静默桩与
+    `parenthesized SELECT is not supported` 防线随之移除（防线仍在，改为内部
+    错误文案 `select_clause is not a SELECT`）。
+- 集合运算（`simple_select` 用户规则 1682/1683/1684）直译为上游 `makeSetOp`：
+  - `select_clause UNION set_quantifier select_clause` → `makeSetOp(SETOP_UNION,
+    $3 == ALL, $1, $4)`；
+  - `INTERSECT` / `EXCEPT` 同构（`SETOP_INTERSECT` / `SETOP_EXCEPT`）。
+  - 优先级/结合性完全由上游 `%left UNION EXCEPT`（同级、左结合）与
+    `%left INTERSECT`（更高）决定，不额外手写：`a UNION b INTERSECT c` =
+    `a UNION (b INTERSECT c)`；`a UNION b UNION c` = `(a UNION b) UNION c`；
+    `a UNION b EXCEPT c` = `(a UNION b) EXCEPT c`。
+  - `all = set_quantifier == ALL`：`UNION ALL` 记 `true`；`UNION DISTINCT`
+    与默认量词都记 `false`（上游同样只存 `all`）。
+  - `makeSetOp` 镜像 `ast::make_set_op`：要求两侧都是 `Node::SelectStmt`，
+    否则 `yyerror` + `YYERROR`（锚在运算符 `@2`）。
+- ORDER BY / LIMIT 作用于整个集合运算：`select_no_parens: select_clause …`
+  的三条非 WITH 产生式（1670–1672）调用
+  `SelectStmt::insert_select_options`，把 `sortClause`/`limitOffset`/
+  `limitCount`/`limitOption` 写进**集合运算节点本身**（上游
+  `insertSelectOptions((SelectStmt *) $1, …)` 同一语义）。因此
+  `SELECT 1 UNION SELECT 2 ORDER BY 1 LIMIT 3` 的 ORDER/LIMIT 在顶层
+  Union 节点；`(… UNION …) ORDER BY …` 的括号在外层 ORDER 下冗余。
+  右侧操作数自带的 ORDER/LIMIT 只能来自括号（`(SELECT … ORDER BY …)`）。
+- AST（`src/dialect/pg/ast.rs`）：
+  - `SelectStmt` 新增上游尾部四个字段：`op: SetOperation`、`all: bool`、
+    `larg: Option<Box<SelectStmt>>`、`rarg: Option<Box<SelectStmt>>`
+    （字段名与上游一致；上游 `SelectStmt *larg/rarg` 用 `Option<Box<_>>`，
+    叶子为 `None`）。集合运算节点**没有 location 字段**（上游同），位置由
+    叶子目标/表达式携带。
+  - `SetOperation { None, Union, Intersect, Except }`（判别值 = 上游
+    `SETOP_NONE/UNION/INTERSECT/EXCEPT`，`Default = None`）。
+- unparse（`src/dialect/pg/unparse.rs`）：
+  - `select_sql` 先判 `op != None` 走 `setop_sql`；`ORDER BY`/`LIMIT` 抽成
+    `select_tail_sql`，叶子与集合运算节点共用（都渲染在尾部）。
+  - 集合运算操作数按优先级最小化括号：`INTERSECT`(2) > `UNION/EXCEPT`(1) >
+    叶子(3)。左操作数仅当子优先级更低时加括号；右操作数当子优先级 `<=` 父时
+    加括号（左结合）；任一操作数自带 `ORDER BY`/`LIMIT`（只能来自括号 SELECT）
+    时必须加括号，否则会被外层 `select_no_parens` 抢走。
+  - `all = false` 不输出量词（`DISTINCT`/默认同形），`all = true` 输出 `ALL`；
+    关键字 `UNION`/`INTERSECT`/`EXCEPT` 由 `op` 决定。
+- 显式拒绝（新增 4 条，防静默丢行数据/整表语义）：
+  - `values_clause` 两条（`VALUES (…)` / `values_clause ',' (…)`）→
+    `VALUES is not supported`（`valuesLists` 未建模）；
+  - `simple_select: values_clause`（防线）→ 同上；
+  - `simple_select: TABLE relation_expr` → `TABLE is not supported`。
+  集合运算一侧若是 VALUES/TABLE，会先在对应动作报错，不会静默当成空
+  `SelectStmt`。
+- 仍显式拒绝的 select 相邻形态（本片复核，均走既有拒绝臂）：`WITH`/CTE、
+  标量子查询 `c_expr: select_with_parens`、`EXISTS`/`ARRAY` 子查询、
+  `IN (subquery)`、子查询 `ANY`/`ALL`、FROM 子查询/函数表/`LATERAL`/`TABLESAMPLE`。
+- roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
+  位置）同构（22 条）；非 canonical 输入（`UNION DISTINCT`、冗余括号、
+  `(… UNION …) ORDER BY …` 的外层括号）单独断言 canonical 文本。
+- 负例 span：`SELECT 1 UNION` → `[9,14)`（UNION）；
+  `SELECT 1 UNION ALL` → `[15,18)`（ALL）；
+  `SELECT 1 UNION SELECT 2 UNION` → `[24,29)`（第二个 UNION）；
+  未闭合 `SELECT 1 UNION (SELECT 2` → `[23,24)`（`2`）；
+  空括号 `SELECT 1 UNION ()` → `[16,17)`（`)`）。
+  注意：`SELECT 1 UNION SELECT` 是**合法**输入（`SELECT` 的空目标列表
+  `opt_target_list` 为空，与上游语法一致），不作为负例。
+
+## 5. 覆盖账本（2026-12-12 第七片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **208 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
-第五片 13 + 第六片表达式 62），
-**98 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,871 条仍是 `TODO(adapt)` 桩**（208 + 98 + 1,871 = 2,177）。
+其中 **214 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
+第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6），
+**102 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,861 条仍是 `TODO(adapt)` 桩**（214 + 102 + 1,861 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（208 条）
+### 5.1 已翻译（214 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -643,7 +710,18 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
 | 2333 / 2334 | `func_name: ColId indirection` | `check_func_name`：非 String 分量 → `syntax error`（锚 indirection） |
 | 2368–2370 / 2369–2371 | `type_function_name: IDENT / unreserved_keyword / type_func_name_keyword` | `$$ = $1`（keyword 载荷 → `str`） |
 
-### 5.1.1 显式拒绝臂（98 条，不计入已翻译）
+#### 第七片新增直译（6 条）
+
+| 用户号/yyn | 产生式 | 翻译要点 |
+|---|---|---|
+| 1666 / 1667 | `select_with_parens: '(' select_no_parens ')'` | `$$ = $2`（括号不入 AST） |
+| 1667 / 1668 | `select_with_parens: '(' select_with_parens ')'` | `$$ = $2`（多层括号剥离） |
+| 1677 / 1678 | `select_clause: select_with_parens` | `$$ = $1` |
+| 1682 / 1683 | `simple_select: select_clause UNION set_quantifier select_clause` | `make_set_op(Union, quant==All, $1, $4)` |
+| 1683 / 1684 | `simple_select: select_clause INTERSECT set_quantifier select_clause` | `make_set_op(Intersect, …)` |
+| 1684 / 1685 | `simple_select: select_clause EXCEPT set_quantifier select_clause` | `make_set_op(Except, …)` |
+
+### 5.1.1 显式拒绝臂（102 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -672,6 +750,9 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
 | 1766 `empty_grouping_set`、1767 `rollup_clause`、1768 `cube_clause`、1769 `grouping_sets_clause` | 4 | 同上（内层先归约，成功拦截） |
 | 1776、1777 `for_locking_items` | 2 | `FOR UPDATE/SHARE is not supported` |
 | 2156 `window_clause: WINDOW window_definition_list` | 1 | `WINDOW clause is not supported` |
+| 1680 `simple_select: values_clause` | 1 | `VALUES is not supported`（防线；内层 `values_clause` 已先报错） |
+| 1681 `simple_select: TABLE relation_expr` | 1 | `TABLE is not supported`（锚 `@1` = TABLE） |
+| 1785、1786 `values_clause` ×2 | 2 | `VALUES is not supported`（`valuesLists` 未建模） |
 
 ### 5.2 归约路径上未翻译、但默认值恰好等价（**不计入已翻译**）
 
@@ -681,13 +762,14 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
 | 125 / 126 | `stmt: SelectStmt` | 无动作 | bison 默认 `$$ = $1`（上游同） |
 | 1664 / 1665 | `SelectStmt: select_no_parens` | 无动作 | bison 默认 `$$ = $1`（上游同） |
 | 1720 / 1721 | `opt_all_clause: %empty` | 无动作 | 默认 `Default::default()`（上游动作也不读） |
-| 1666、1667 `select_with_parens`；1677 `select_clause: select_with_parens` | `'(' select_no_parens ')'` | `$$ = $2` | **已知静默桩**：顶层 `(SELECT 1)` 会得到 `Node::Empty`。`a_expr`/`c_expr` 里的子查询先由 `c_expr` 拒绝；`select_no_parens` 的 `select_clause` 若不是 `SelectStmt` 已显式报 `parenthesized SELECT is not supported`。括号 SELECT 直译是下一批候选 |
 
 > 这张表是**风险清单**：一旦后续动作开始读取这些字段（如翻译
 > `GROUP BY` 时读 `$7`），必须先翻译对应空规则，否则会静默拿到默认值。
 > 第三片已把 `from_clause` / `where_clause` 的空规则翻译并从本表移除；
 > 第四片把 `into_clause` / `group_clause` / `having_clause` / `window_clause`
-> 的空规则翻译并从本表移除（它们的非空形态均已显式拒绝）。
+> 的空规则翻译并从本表移除（它们的非空形态均已显式拒绝）；
+> 第七片把 `select_with_parens` / `select_clause: select_with_parens` 直译并
+> 从本表移除（顶层 `(SELECT 1)` 现在产出真实 `SelectStmt`）。
 
 #### 5.2.1 未译但已显式拒绝的路径
 
@@ -713,18 +795,19 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,871 个动作臂未翻译（DML/DDL/utility/其余表达式运算符族等）。
+- 其余 1,861 个动作臂未翻译（DML/DDL/utility/其余表达式运算符族等）。
 - 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
   `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
   `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
   **不得当作已支持**（下一批优先：要么翻译 `makeStringConstCast` 族，要么显式拒绝）。
 - `WINDOW` / `WITH`（CTE）/ `SELECT INTO` / `FOR UPDATE/SHARE` 子句、
-  `ORDER BY … USING`、grouping set 族均未译且已显式拒绝；`simple_select` 的
-  其余 5 条产生式（`values_clause` / `TABLE relation_expr` / `UNION` /
-  `INTERSECT` / `EXCEPT`）仍是静默桩（下一批候选）。
-- 括号 SELECT（`select_with_parens`）仍是静默桩：顶层 `(SELECT 1)` 会得到
-  `Node::Empty`；但 `select_no_parens` 内若拿到非 `SelectStmt` 会显式报
-  `parenthesized SELECT is not supported`（见 §5.2 风险表）。
+  `ORDER BY … USING`、grouping set 族均未译且已显式拒绝。集合运算
+  （`UNION`/`INTERSECT`/`EXCEPT`）与括号 SELECT 自第七片起已支持；
+  `VALUES` / `TABLE` 语句自第七片起显式拒绝（此前是静默桩）。
+- 括号 SELECT（`select_with_parens`）已直译：顶层 `(SELECT 1)`、
+  `(SELECT … UNION …)` 等产出真实 `SelectStmt`（括号不入 AST）；但
+  **子查询**形态（`c_expr` 标量子查询、`EXISTS`/`ARRAY`、`IN (subquery)`、
+  `ANY`/`ALL`、FROM 子查询）仍显式拒绝（见 §4.6）。
 - FROM 支持裸表/别名与 JOIN 连接树（`CROSS` / `[INNER]` / `LEFT` / `RIGHT` /
   `FULL [OUTER] JOIN … ON`，含括号连接树与连接别名）；`NATURAL JOIN` /
   `JOIN … USING (…)` / 子查询 / 函数表 / `TABLESAMPLE` / 列别名表仍显式拒绝。
@@ -742,7 +825,7 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
   谓词与 WHERE 同面（`a AND b`、`a = b AND c = d`、`IS NULL` 等均可用）。
 - `LIMIT`/`FETCH` 与 `INNER`/`OUTER` 噪音词的 canonical 化（§4.3/§4.4）会改变
   字节位置，故只有 canonical 输入参与 `parse -> unparse -> parse` 的 span 同构断言。
-- `unparse` 只覆盖 §4.1–§4.5 子集；子集外节点输出 `/* unsupported: … */` 标记。
+- `unparse` 只覆盖 §4.1–§4.6 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -787,6 +870,9 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
 | `limit_option=Count` + `location=-1` 的 `AConst 1` | `FETCH FIRST ROW ONLY` | 保住上游 `makeIntConst(1,-1)` |
 | `SelectStmt.limit_offset` | `OFFSET expr` | 恒在 `LIMIT` 之后；`OFFSET n ROWS` 省略 `ROWS` |
 | `limit_option=WithTies` | `FETCH FIRST … ROWS WITH TIES` | 无计数时 `ROW WITH TIES` |
+| `SelectStmt.op = Union/Intersect/Except` | `larg UNION/INTERSECT/EXCEPT [ALL] rarg` | `all=false` 不输出量词（`DISTINCT`/默认同形） |
+| 集合运算操作数括号 | `(子查询)` | 右操作数同级/低优先级、左操作数低优先级、或任一侧带 ORDER/LIMIT 时加括号 |
+| 集合运算节点的 `sort_clause`/`limit_*` | `… ORDER BY … LIMIT …`（在整体尾部） | 与叶子共用 `select_tail_sql` |
 
 ## 6. 新增规则的验证清单
 
@@ -798,7 +884,7 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第六片后 = 1,871）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第七片后 = 1,861）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -810,4 +896,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_join_roundtrip'
 # 9) 第六片 golden（表达式族：布尔/IS NULL/IN/BETWEEN/LIKE/算术/函数调用）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_roundtrip'
+# 10) 第七片 golden（集合运算 UNION/INTERSECT/EXCEPT + 括号 SELECT + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_setop_roundtrip'
 ```

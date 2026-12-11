@@ -82,10 +82,13 @@ impl RawStmt {
 }
 
 /// PG `SelectStmt`。由用户规则 1678（无 DISTINCT）与 1679（`DISTINCT [ON]`）
-/// 构造；本片已填 `distinctClause` / `targetList` / `fromClause` / `whereClause` /
-/// `groupClause` / `groupDistinct` / `havingClause`，以及 `select_no_parens`
-/// 阶段由 `insertSelectOptions` 插入的 `sortClause` / `limitOffset` /
-/// `limitCount` / `limitOption`。`intoClause` 与 `withClause` 未支持（显式拒绝）。
+/// 构造叶子节点；集合运算（`UNION`/`INTERSECT`/`EXCEPT`）由 `makeSetOp`
+/// 构造 `op` / `all` / `larg` / `rarg` 字段。本片已填 `distinctClause` /
+/// `targetList` / `fromClause` / `whereClause` / `groupClause` / `groupDistinct` /
+/// `havingClause`，以及 `select_no_parens` 阶段由 `insertSelectOptions` 插入的
+/// `sortClause` / `limitOffset` / `limitCount` / `limitOption`。集合运算节点上
+/// 这些“两侧通用”的字段（`sortClause`/`limit*`）同样有效（ORDER BY/LIMIT 作用
+/// 于整个集合运算）。`intoClause` 与 `withClause` 未支持（显式拒绝）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelectStmt {
     /// `distinctClause`：`[Node::Empty]` = 上游 `list_make1(NIL)`（`SELECT
@@ -117,6 +120,15 @@ pub struct SelectStmt {
     pub limit_count: Box<Node>,
     /// `limitOption`（上游 `LimitOption`）。
     pub limit_option: LimitOption,
+    /// `op`（`SetOperation`；叶子 SELECT 为 `None`，集合运算节点为
+    /// `Union`/`Intersect`/`Except`）。
+    pub op: SetOperation,
+    /// `all`（集合运算是否带 `ALL`；`DISTINCT` 与默认都记为 `false`）。
+    pub all: bool,
+    /// `larg`（集合运算左操作数；对应上游 `SelectStmt *larg`，叶子为 `None`）。
+    pub larg: Option<Box<SelectStmt>>,
+    /// `rarg`（集合运算右操作数；对应上游 `SelectStmt *rarg`，叶子为 `None`）。
+    pub rarg: Option<Box<SelectStmt>>,
 }
 
 impl SelectStmt {
@@ -729,8 +741,55 @@ pub struct SelectLimit {
     pub limit_option: LimitOption,
 }
 
+/// PG `SetOperation`（`parsenodes.h`；判别值与上游枚举序号一致）。
+///
+/// `None` 表示叶子 `SelectStmt`（上游 `SETOP_NONE = 0`）；`Union` / `Intersect` /
+/// `Except` 表示集合运算节点（`SELECT … UNION …` 等），此时
+/// [`SelectStmt::larg`] / [`SelectStmt::rarg`] 指向左右子查询。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SetOperation {
+    /// `SETOP_NONE`（普通叶子 SELECT）。
+    #[default]
+    None,
+    /// `SETOP_UNION`。
+    Union,
+    /// `SETOP_INTERSECT`。
+    Intersect,
+    /// `SETOP_EXCEPT`。
+    Except,
+}
+
+/// `makeSetOp()` 的镜像：把左右 `select_clause`（`Node`）搬进新 `SelectStmt`
+/// 的 `larg` / `rarg`。
+///
+/// 上游把 `Node *` 直接强转 `SelectStmt *`；本实现要求两侧都必须是
+/// `Node::SelectStmt`，否则返回错误（调用方转成 `yyerror`）。`VALUES` / `TABLE`
+/// 等 `simple_select` 形态在各自动作里显式拒绝，因此解析路径上两侧恒为
+/// `SelectStmt`。
+pub fn make_set_op(
+    op: SetOperation,
+    all: bool,
+    larg: Node,
+    rarg: Node,
+) -> Result<Node, &'static str> {
+    fn into_select(node: Node) -> Result<Box<SelectStmt>, &'static str> {
+        match node {
+            Node::SelectStmt(sel) => Ok(sel),
+            _ => Err("set operation operand is not a SELECT"),
+        }
+    }
+    let left = into_select(larg)?;
+    let right = into_select(rarg)?;
+    let mut n = SelectStmt::default();
+    n.op = op;
+    n.all = all;
+    n.larg = Some(left);
+    n.rarg = Some(right);
+    Ok(Node::SelectStmt(Box::new(n)))
+}
+
 /// PG `SetQuantifier`（`set_quantifier`：`ALL` / `DISTINCT` / 空）。
-/// `GROUP BY` 只关心是否 `DISTINCT`；集合运算族本片未支持。
+/// `GROUP BY` 只关心是否 `DISTINCT`；集合运算族只关心是否 `ALL`。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SetQuantifier {
     /// `SET_QUANTIFIER_DEFAULT`。
