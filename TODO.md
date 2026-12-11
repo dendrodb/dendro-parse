@@ -52,6 +52,8 @@
 - [ ] **PP10 bison Rust skeleton 接入**
   - 使用 `dendrodb/bison#feat/lalr1-rust` 生成 Rust parser；按 `docs/ADR-parser-layering.md`
     为 PG/MySQL 方言增加 `api.value.type`/`YyLexer` 适配。
+  - 验证（2026-12-12）：`dendrodb/bison#feat/lalr1-rust`（783a4896）在 GNU Bison 3.8.2
+    下 `examples/rust-calc/run.sh` 全绿：九表逐值一致、C/Rust stdout 双跑一致。
   - 验收：表一致性 + C/Rust 双跑对拍 + 上游 golden；PG 6223 状态保持绿。
 
 - [ ] **PP11 Level 1：SQL→IR→SQL canonical 一致**
