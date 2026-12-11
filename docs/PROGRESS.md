@@ -79,7 +79,8 @@ cargo run -p dendro-parse --bin regen -- sqlite
 - 首轮暴露并修复 7 处动作直译缺陷（详见提交）：`WITH RECURSIVE` 栈槽错位、
   `COLLATE`/`FOREIGN KEY`/`ALTER TABLE`/`setlist` 向量 rhs 索引、
   `DEFAULT scantok` 取值类型、`WINDOW` 多定义与 `conslist` 的 None 归一。
-- corpus e2e：checked 1300→**1403**，gaps 858→**854**，panic gap **0**；
+- unparse 补齐 `OVER name` 与 `WINDOW ... AS (...)`，窗口语句回到往返同构。
+- corpus e2e：checked 1300→**1408**，gaps 858→**849**，panic gap **0**；
   回归下限提高到 1400。
 
 ### 已支持面（P0）

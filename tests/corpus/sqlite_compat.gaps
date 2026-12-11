@@ -7,12 +7,9 @@ ast-drift	INSERT INTO true (id, value) VALUES (1, true) RETURNING id, value
 ast-drift	SELECT (2 << 1) << (1 << 1)
 ast-drift	SELECT id FROM users ORDER BY id LIMIT (1+'1')*(1+1)-(5/5)
 ast-drift	SELECT id FROM users ORDER BY id LIMIT (1+1)*2
-ast-drift	SELECT name, sum(price) OVER "foo bar" FROM products WINDOW "foo bar" AS (PARTITION BY id) ORDER BY name
-ast-drift	SELECT name, sum(price) OVER win1, max(price) OVER win1 FROM products WINDOW win1 AS (PARTITION BY id), win1 AS (PARTITION BY price) ORDER BY name
 ast-drift	SELECT p.name, sub.funny_name FROM products p JOIN ( select id, concat(name, '-lol') as funny_name from products ) sub USING (id) LIMIT 3
 ast-drift	SELECT p.name, sub.funny_name FROM products p JOIN ( select id, concat(name, '-lol') as funny_name from products limit 3 ) sub USING (id)
 ast-drift	SELECT p.name, sub.funny_name FROM products p JOIN ( select id, concat(name, '-lol') as funny_name from products limit 3 ) sub USING (id) LIMIT 2
-ast-drift	SELECT sum(price) OVER nonexistent FROM products
 ast-drift	UPDATE OR IGNORE t SET a = 'x', b = NULL
 ast-drift	UPDATE OR IGNORE t SET a = 5, b = NULL
 ast-drift	UPDATE OR IGNORE t SET id = 2 WHERE id = 1
@@ -87,9 +84,7 @@ ast-drift	WITH vals AS (SELECT 1 as x) UPDATE t SET x = x + 100 WHERE x IN (SELE
 ast-drift	WITH vals AS (SELECT 2 as v) DELETE FROM t WHERE x IN (SELECT v FROM vals) AND y IN (SELECT v * 10 FROM vals)
 ast-drift	WITH vals AS (SELECT 2 as x) DELETE FROM t WHERE x IN (SELECT x FROM vals) RETURNING x
 ast-drift	WITH vals AS (SELECT a, b FROM t WHERE a = 2) UPDATE t SET b = (SELECT b FROM vals) WHERE a = 1
-ast-drift	WITH w AS ( SELECT u.*, max(age) OVER win1 AS zmax FROM users u WINDOW win1 AS (PARTITION BY zipcode) ) SELECT first_name, last_name, zmax FROM w ORDER BY first_name, last_name LIMIT 5
 ast-drift	WITH x AS (SELECT 1 as id), y AS (SELECT 99 as val) UPDATE t SET b = (SELECT val FROM y) WHERE a IN (SELECT id FROM x)
-ast-drift	WITH x AS (SELECT 4 a) SELECT sum(a) OVER w FROM x WINDOW w AS (ORDER BY (SELECT a FROM x))
 ast-drift	WITH x AS (SELECT nosuch FROM t) DELETE FROM t WHERE a = 7
 ast-drift	WITH x AS (SELECT nosuch FROM t) DELETE FROM t WHERE a IN (SELECT 7)
 ast-drift	WITH x AS (SELECT nosuch FROM t) INSERT INTO t SELECT (SELECT 5)

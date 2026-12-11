@@ -286,9 +286,14 @@ fn expr_to_sql(e: &Expr, out: &mut String) {
                         out.push(')');
                     }
                     if let Some(w) = &e.window {
-                        out.push_str(" OVER (");
-                        window_to_sql(w, out);
-                        out.push(')');
+                        if let Some(n) = &w.name {
+                            out.push_str(" OVER ");
+                            ident(&n.text, out);
+                        } else {
+                            out.push_str(" OVER (");
+                            window_to_sql(w, out);
+                            out.push(')');
+                        }
                     }
                     return;
                 }
@@ -494,6 +499,20 @@ fn select_to_sql(s: &Select, out: &mut String) {
         if let Some(h) = &s.having {
             out.push_str(" HAVING ");
             expr_to_sql(h, out);
+        }
+        if !s.window_defs.is_empty() {
+            out.push_str(" WINDOW ");
+            for (i, w) in s.window_defs.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                if let Some(n) = &w.defined_as {
+                    ident(&n.text, out);
+                    out.push_str(" AS (");
+                    window_to_sql(w, out);
+                    out.push(')');
+                }
+            }
         }
         if let Some(o) = &s.order_by {
             out.push_str(" ORDER BY ");
