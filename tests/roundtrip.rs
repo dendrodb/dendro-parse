@@ -43,6 +43,30 @@ fn roundtrip_fixed_point() {
         "SELECT 1 UNION ALL SELECT 2 INTERSECT SELECT 3",
         "SELECT x FROM t ORDER BY x ASC NULLS FIRST",
         "SELECT * FROM t LIMIT 3 OFFSET 1",
+        // --- upsert / OR 冲突子句 / RETURNING ---
+        "INSERT OR REPLACE INTO t (a, b) VALUES (1, 2) ON CONFLICT(a) DO UPDATE SET b = excluded.b WHERE b IS NULL RETURNING a, b",
+        "INSERT INTO t (a, b) VALUES (1, 2) ON CONFLICT(a) DO UPDATE SET b = 3 ON CONFLICT DO UPDATE SET c = 4",
+        "UPDATE OR IGNORE main.t AS x SET a = 1, b = 2 WHERE x.a > 0 RETURNING a, b",
+        "DELETE FROM main.t WHERE a = 1 RETURNING a",
+        // --- CTE in DML ---
+        "WITH c AS (SELECT 1 AS v) INSERT INTO t SELECT v FROM c",
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 5) UPDATE t SET a = x WHERE a IN (SELECT x FROM c)",
+        "WITH c AS (SELECT 1 AS v) DELETE FROM t WHERE a IN (SELECT v FROM c) RETURNING a",
+        // --- CREATE TABLE 约束族 ---
+        "CREATE TABLE t (a INTEGER PRIMARY KEY AUTOINCREMENT, b TEXT NOT NULL DEFAULT 'x', c UNIQUE ON CONFLICT IGNORE, d CHECK (d > 0), e REFERENCES p(id) ON DELETE CASCADE ON UPDATE SET NULL, CONSTRAINT u UNIQUE (a, b)) WITHOUT ROWID, STRICT",
+        "CREATE TABLE IF NOT EXISTS t (a INT DEFAULT (1 + 2), b INT COLLATE BINARY, PRIMARY KEY (a, b) ON CONFLICT REPLACE)",
+        // --- CREATE INDEX / VIEW ---
+        "CREATE UNIQUE INDEX IF NOT EXISTS main.i ON t (a COLLATE NOCASE DESC, b + 1) WHERE a > 0",
+        "CREATE VIEW IF NOT EXISTS main.v (a, b) AS SELECT 1, 2",
+        // --- 表达式优先级/括号 ---
+        "SELECT (a + b) * c, (a << 1) << 2, NOT (a AND b), (a + b) IS NULL, a NOT BETWEEN 1 AND 2",
+        "SELECT (1 + 1) * 2, (2 << 1) << (1 << 1), (1 + '1') * (1 + 1) - (5 / 5)",
+        // --- 连接 / USING / NATURAL ---
+        "SELECT * FROM a NATURAL JOIN b JOIN c USING (id)",
+        // --- VALUES / 复合 / 表值函数 ---
+        "SELECT * FROM (VALUES (1), (2)) UNION ALL SELECT 3",
+        "INSERT INTO t SELECT * FROM s UNION ALL VALUES (1), (2)",
+        "SELECT * FROM generate_series(1, 3)",
     ];
     for sql in cases {
         let b1 = parse(sql).unwrap_or_else(|e| panic!("解析失败 {sql}: {e}"));
@@ -128,7 +152,7 @@ fn sqlite_compat_corpus_rebuilds() {
         gaps.len(),
         snapshot.len()
     );
-    assert!(checked >= 1400, "supported corpus regressed: checked={checked}");
+    assert!(checked >= 2229, "supported corpus regressed: checked={checked}");
     assert_eq!(
         gaps.len(),
         snapshot.len(),
