@@ -11,8 +11,10 @@
 //! - 关键字：`SELECT`/`FROM`/`WHERE`/`AS`/`TRUE`/`FALSE`/`NULL`（首片所需）、
 //!   `AND`/`OR`/`NOT`/`DISTINCT`/`IS`/`LIKE`/`IN`/`BETWEEN`/`ESCAPE`（WHERE
 //!   表达式片）、`ALL`/`ORDER`/`BY`/`ASC`/`DESC`/`LIMIT`/`OFFSET`（SELECT
-//!   选项 + ORDER BY/LIMIT 片）以及 `DUAL`（避免 `FROM DUAL` 被静默当作
-//!   表名）；其余单词一律按标识符；
+//!   选项 + ORDER BY/LIMIT 片）、`JOIN`/`INNER`/`LEFT`/`RIGHT`/`CROSS`/`OUTER`/
+//!   `ON`（JOIN 片；连同仅用于显式拒绝的 `NATURAL`/`USING`/`STRAIGHT_JOIN`/
+//!   `FULL`/`LATERAL`）以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；
+//!   其余单词一律按标识符；
 //! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
 //!   单字符 token）；`=` `!=` `<>` `<=` `>=` `<=>` 返回具名 token（`eq`/`neq`/
 //!   `neqSynonym`/`le`/`ge`/`nulleq`）；
@@ -29,10 +31,11 @@
 //! 带字节区间的 [`ParseError`]；绝不静默跳过。
 
 use super::parser_gen::{
-    all_, and_, as_, asc_, between_, by_, decLit_, desc_, distinct_, dual_, eq_, escape_,
-    falseKwd_, floatLit_, from_, ge_, identifier_, in_, intLit_, is_, le_, like_, limit_,
-    neqSynonym_, neq_, not_, null_, nulleq_, offset_, or_, order_, selectKwd_, stringLit_,
-    trueKwd_, where_,
+    all_, and_, as_, asc_, between_, by_, cross_, decLit_, desc_, distinct_, dual_, eq_, escape_,
+    falseKwd_, floatLit_, from_, full_, ge_, identifier_, in_, inner_, intLit_, is_, join_,
+    lateral_, le_, left_, like_, limit_, natural_, neqSynonym_, neq_, not_, null_, nulleq_,
+    offset_, on_, or_, order_, outer_, right_, selectKwd_, straightJoin_, stringLit_, trueKwd_,
+    using_, where_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -111,6 +114,22 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("DESC", desc_),
             ("LIMIT", limit_),
             ("OFFSET", offset_),
+            // JOIN 片：JOIN 方向/连接关键字（MySQL 保留字）。`FULL` 在 TiDB
+            // 是非保留字（仍经 `UnReservedKeyword` 作标识符），这里词法化为
+            // token 只为把 `FULL JOIN` 显式拒绝；`LATERAL` 在 MySQL 8 是保留
+            // 字，在 TiDB v8.5 语法中不存在（本片新增 token 仅用于显式拒绝）。
+            ("JOIN", join_),
+            ("INNER", inner_),
+            ("LEFT", left_),
+            ("RIGHT", right_),
+            ("CROSS", cross_),
+            ("OUTER", outer_),
+            ("ON", on_),
+            ("NATURAL", natural_),
+            ("USING", using_),
+            ("STRAIGHT_JOIN", straightJoin_),
+            ("FULL", full_),
+            ("LATERAL", lateral_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -177,6 +196,8 @@ pub struct MyLexer<'a> {
     stmt_prefix: Option<String>,
     /// 挂起的词法错误（随下一个 token 交给接胶层）。
     err: Option<ParseError>,
+    /// 上一个已发出的 token 码（用于 JOIN 片 `FULL JOIN` 的别名位置判定）。
+    prev_sym: i32,
 }
 
 impl<'a> MyLexer<'a> {
@@ -188,6 +209,7 @@ impl<'a> MyLexer<'a> {
             at_stmt_start: true,
             stmt_prefix: None,
             err: None,
+            prev_sym: 0,
         }
     }
 
@@ -233,6 +255,58 @@ impl<'a> MyLexer<'a> {
     /// 取走挂起的词法错误（接胶层 `lex()` 用）。
     pub fn take_error(&mut self) -> Option<ParseError> {
         self.err.take()
+    }
+
+    /// 读 `start` 处的裸词（ASCII 标识符字符），返回（大写, 结束偏移）。
+    fn word_at(&self, start: usize) -> Option<(String, usize)> {
+        if !is_ident_start(self.b(start)) {
+            return None;
+        }
+        let mut end = start;
+        while end < self.src.len() && is_ident_cont(self.b(end)) {
+            end += 1;
+        }
+        let s = std::str::from_utf8(&self.src[start..end]).ok()?;
+        if !s.is_ascii() {
+            return None;
+        }
+        Some((s.to_ascii_uppercase(), end))
+    }
+
+    /// 跳过空白/注释后的下一个裸词（不消费、不改变 `err`）。
+    fn peek_word(&mut self, mut start: usize) -> Option<(String, usize)> {
+        let saved_pos = self.pos;
+        let saved_err = self.err.take();
+        self.pos = start;
+        let ok = self.skip_trivia();
+        start = self.pos;
+        self.pos = saved_pos;
+        self.err = saved_err;
+        if !ok {
+            return None;
+        }
+        self.word_at(start)
+    }
+
+    /// `FULL [OUTER] JOIN` 短语的结束偏移（仅看 `FULL` 之后，不消费）。
+    ///
+    /// 用于词法层拒绝 FULL JOIN：`FULL` 是 MySQL/TiDB 非保留字，语法会先把
+    /// `t1 FULL JOIN …` 的 `FULL` 当成裸表别名；只有在别名位置（前一个 token
+    /// 是标识符）且后面紧跟 `[OUTER] JOIN` 时才判定为 FULL JOIN。
+    /// 反引号形式 `` `FULL` `` 走 `backtick_ident`，不经过这里。
+    fn full_join_phrase_end(&mut self) -> Option<usize> {
+        let start = self.pos;
+        let (w1, e1) = self.peek_word(start)?;
+        if w1 == "JOIN" {
+            return Some(e1);
+        }
+        if w1 == "OUTER" {
+            let (w2, e2) = self.peek_word(e1)?;
+            if w2 == "JOIN" {
+                return Some(e2);
+            }
+        }
+        None
     }
 
     /// 跳过空白与注释。返回 `false` 表示遇到未闭合块注释（`err` 已挂起）。
@@ -353,6 +427,7 @@ impl<'a> MyLexer<'a> {
                 self.stmt_prefix = None;
             }
         }
+        self.prev_sym = tok.sym;
         Some(tok)
     }
 
@@ -537,6 +612,15 @@ impl<'a> MyLexer<'a> {
             .ok()
             .filter(|s| s.is_ascii())
             .map(|s| s.to_ascii_uppercase());
+        // JOIN 片：`FULL` 是非保留字，`t1 FULL JOIN …` 在语法里会先成为
+        // 裸表别名。这里在别名位置（上一 token 是标识符）且随后紧跟
+        // `[OUTER] JOIN` 时显式拒绝；`AS full` / 表名 `full` / 反引号
+        // `` `FULL` `` 均不受影响。
+        if upper.as_deref() == Some("FULL") && self.prev_sym == identifier_ {
+            if let Some(phrase_end) = self.full_join_phrase_end() {
+                return self.unsupported(start, phrase_end, "FULL JOIN");
+            }
+        }
         if let Some(upper) = upper {
             if self.at_stmt_start {
                 if TIDB_ONLY_STMT_START.contains(&upper.as_str()) {

@@ -250,10 +250,12 @@ fn keyword_identifiers_need_backticks() {
     let t = parse_ok("SELECT offset FROM t");
     let f = &only_select(&t).fields.fields[0];
     assert_eq!(column(f.expr.as_ref().expect("expr")), ("offset", 7));
-    // canonical unparse 对其加反引号，再解析同构。
+    // canonical unparse 对其加反引号；裸写不是 canonical 形式（反引号会改变
+    // TableSource.offset），只要求规范化后稳定，canonical 形式再走 AST 同构。
     let text = unparse(&t);
     assert_eq!(text, "SELECT `offset` FROM t");
-    assert_eq!(t, parse_ok(&text));
+    assert_eq!(unparse(&parse_ok(&text)), text);
+    assert_roundtrip("SELECT `offset` FROM t");
 
     // 反引号形式仍是标识符，canonical unparse 保留反引号。
     assert_roundtrip("SELECT `all`, `order`, `by`, `asc`, `desc`, `limit`, `offset` FROM t");

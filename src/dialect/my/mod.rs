@@ -10,11 +10,13 @@
 //! 首关键字显式报 [`crate::error::ParseError::Unsupported`]（见 `lexer.rs`），
 //! 不静默当普通标识符。
 //!
-//! P2 状态（2026-12-12，两片）：词法（标识符/数字/字符串/关键字 +
-//! WHERE 片比较运算符）+ `SELECT` 五形态（`SELECT 1` / `SELECT 'x'` /
-//! `SELECT col` / `SELECT col FROM t` / `SELECT * FROM t`）+ WHERE 表达式
-//! （比较 / AND-OR-NOT / 括号 / IS NULL / IN / BETWEEN / LIKE）的动作直译 +
-//! canonical unparse；其余到达路径显式拒绝。
+//! P2 状态（2026-12-12，四片）：词法（标识符/数字/字符串/关键字 +
+//! WHERE 片比较运算符 + JOIN 片连接关键字）+ `SELECT` 五形态（`SELECT 1` /
+//! `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` / `SELECT * FROM t`）+
+//! WHERE 表达式（比较 / AND-OR-NOT / 括号 / IS NULL / IN / BETWEEN / LIKE）+
+//! `DISTINCT/ALL … ORDER BY … LIMIT … OFFSET …` + JOIN
+//! （`[INNER|CROSS] JOIN … ON` / `LEFT|RIGHT [OUTER] JOIN … ON` / 链式/逗号
+//! 连接 / 表别名）的动作直译 + canonical unparse；其余到达路径显式拒绝。
 //! 账本：[`docs/ACTION-TRANSLATION-MYSQL.md`]。
 
 pub mod ast;
@@ -23,8 +25,9 @@ pub mod bison_glue;
 #[allow(non_upper_case_globals)]
 pub mod lexer;
 // fork bison（coreseekdev/bison feat/lalr1-rust）-L rust 直出解析器。
-// 动作按规则族手译（P2 首片）；未译规则是空动作（默认 $$ = $1），
-// 但到达路径上的未译族已在动作里显式拒绝（`yyerror` + `YYERROR`）。
+// 动作按规则族手译（P2 首片/WHERE/ORDER-LIMIT/JOIN 片）；未译规则是空动作
+// （默认 $$ = $1），但到达路径上的未译族已在动作里显式拒绝
+// （`yyerror` + `YYERROR`）。
 #[allow(dead_code)]
 pub mod parser_gen;
 // 已支持 AST 子集的 canonical SQL 重建（parse -> unparse -> parse 同构）。

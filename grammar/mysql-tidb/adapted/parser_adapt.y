@@ -158,6 +158,9 @@ use crate::dialect::my::ast;
 	leading           "LEADING"
 	leave             "LEAVE"
 	left              "LEFT"
+	/* JOIN 片新增：TiDB v8.5 语法没有 LATERAL；本 token 仅用于把
+	   `LATERAL (…)` 派生表显式拒绝（MySQL 8 里 LATERAL 是保留字）。 */
+	lateral           "LATERAL"
 	like              "LIKE"
 	limit             "LIMIT"
 	linear            "LINEAR"
@@ -13714,6 +13717,8 @@ $$ = match r {
         left: Some(Box::new(ast::ResultSetNode::TableSource(ts))),
         right: None,
         tp: ast::JoinType::CrossJoin,
+        on: None,
+        offset: @1.first,
     }),
     _ => {
         yyerror(&@1, "unsupported: table reference");
@@ -13753,6 +13758,8 @@ $$ = ast::Item::Join(ast::Join {
     left: Some(Box::new(v_left)),
     right: Some(Box::new(v_right)),
     tp: ast::JoinType::CrossJoin,
+    on: None,
+    offset: @1.first,
 });
 }
 
@@ -13778,9 +13785,10 @@ TableRef:
 |	JoinTable
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: JOIN in FROM");
-  YYERROR();
+// C: 上游无动作：`$$ = $1`（TableFactor 给 *ast.TableSource，
+// C: JoinTable 给 *ast.Join；两者都是 ast.ResultSetNode）。
+let v_ref: ast::Item = $1;
+$$ = v_ref;
 }
 
 TableFactor:
@@ -13820,7 +13828,7 @@ let as_name = match alias_item {
 };
 // $2 PARTITION / $4 AS OF / $5 index hints / $6 TABLESAMPLE 的非空臂
 // 在各自规则里显式拒绝。
-$$ = ast::Item::TableSource(ast::TableSource { source: tn, as_name });
+$$ = ast::Item::TableSource(ast::TableSource { source: tn, as_name, offset: @1.first });
 }
 |	SubSelect TableAsNameOpt
 	{
@@ -14044,7 +14052,31 @@ JoinTable:
 
 // C: 		$$ = ast.NewCrossJoin($1.(ast.ResultSetNode), $3.(ast.ResultSetNode))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $3;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@3, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+    on: None,
+    offset: @1.first,
+});
 }
 |	TableRef CrossOpt TableRef "ON" Expression
 	{
@@ -14052,14 +14084,41 @@ JoinTable:
 // C: 		on := &ast.OnCondition{Expr: $5}
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin, On: on}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $3;
+let v_expr: ast::Expr = $5;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@3, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+    on: Some(ast::OnCondition { expr: v_expr, offset: @4.first }),
+    offset: @1.first,
+});
 }
 |	TableRef CrossOpt TableRef "USING" '(' ColumnNameList ')'
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin, Using: $6.([]*ast.ColumnName)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN 片边界：USING(...) 未译（AST 无 Using 字段的直译路径），显式拒绝。
+  yyerror(&@1, "unsupported: USING join condition");
+  YYERROR();
 }
 |	TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression
 	{
@@ -14067,35 +14126,77 @@ JoinTable:
 // C: 		on := &ast.OnCondition{Expr: $7}
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Tp: $2.(ast.JoinType), On: on}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let left_item: ast::Item = $1;
+let jt_item: ast::Item = $2;
+let right_item: ast::Item = $5;
+let v_expr: ast::Expr = $7;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_tp = match jt_item {
+    ast::Item::JoinType(v_t) => v_t,
+    _ => {
+        yyerror(&@2, "unsupported: join type");
+        YYERROR();
+        ast::JoinType::CrossJoin
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@5, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: v_tp,
+    on: Some(ast::OnCondition { expr: v_expr, offset: @6.first }),
+    offset: @1.first,
+});
 }
 |	TableRef JoinType OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Tp: $2.(ast.JoinType), Using: $8.([]*ast.ColumnName)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN 片边界：USING(...) 未译，显式拒绝。
+  yyerror(&@1, "unsupported: USING join condition");
+  YYERROR();
 }
 |	TableRef "NATURAL" "JOIN" TableRef
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $4.(ast.ResultSetNode), NaturalJoin: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN 片边界：NATURAL JOIN 未译，显式拒绝。
+  yyerror(&@1, "unsupported: NATURAL JOIN");
+  YYERROR();
 }
 |	TableRef "NATURAL" JoinType OuterOpt "JOIN" TableRef
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $6.(ast.ResultSetNode), Tp: $3.(ast.JoinType), NaturalJoin: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN 片边界：NATURAL JOIN 未译，显式拒绝。
+  yyerror(&@1, "unsupported: NATURAL JOIN");
+  YYERROR();
 }
 |	TableRef "STRAIGHT_JOIN" TableRef
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN 片边界：STRAIGHT_JOIN 未译，显式拒绝。
+  yyerror(&@1, "unsupported: STRAIGHT_JOIN");
+  YYERROR();
 }
 |	TableRef "STRAIGHT_JOIN" TableRef "ON" Expression
 	{
@@ -14103,14 +14204,18 @@ JoinTable:
 // C: 		on := &ast.OnCondition{Expr: $5}
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true, On: on}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN 片边界：STRAIGHT_JOIN 未译，显式拒绝。
+  yyerror(&@1, "unsupported: STRAIGHT_JOIN");
+  YYERROR();
 }
 |	TableRef "STRAIGHT_JOIN" TableRef "USING" '(' ColumnNameList ')'
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true, Using: $6.([]*ast.ColumnName)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN 片边界：STRAIGHT_JOIN 未译，显式拒绝。
+  yyerror(&@1, "unsupported: STRAIGHT_JOIN");
+  YYERROR();
 }
 
 JoinType:
@@ -14119,14 +14224,14 @@ JoinType:
 
 // C: 		$$ = ast.LeftJoin
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::JoinType(ast::JoinType::LeftJoin);
 }
 |	"RIGHT"
 	{
 
 // C: 		$$ = ast.RightJoin
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::JoinType(ast::JoinType::RightJoin);
 }
 
 OuterOpt:
@@ -23401,3 +23506,45 @@ DropQueryWatchStmt:
 }
 
 // TODO(adapt)：原 epilogue 为消费者语言代码（已摘除至 grammar/mysql-tidb/adapted/parser_adapt.y.epilogue），按需手译。
+
+/* ---------------------------------------------------------------------------
+ * JOIN 片：上游 TiDB v8.5 语法之外的显式拒绝。
+ *
+ * 追加在文件末尾（而不是插在 TableFactor 原位置），使既有规则的用户规则号
+ * （yyn）保持不变，账本无需整体平移。
+ *
+ * FULL [OUTER] JOIN 不在这里：`FULL` 是非保留字，`t1 FULL JOIN …` 会先被
+ * 语法当成裸表别名；拒绝放在词法器（`src/dialect/my/lexer.rs`：无引号 FULL
+ * 紧跟 [OUTER] JOIN 且位于表别名位置时显式 Unsupported），反引号标识符不受
+ * 影响。
+ * ------------------------------------------------------------------------- */
+
+TableFactor:
+	/* MySQL 8 的 LATERAL 派生表；TiDB v8.5 语法不识别，显式拒绝。
+	   `FROM t, LATERAL (...)` 与 `FROM t JOIN LATERAL (...)` 都经 TableRef
+	   → TableFactor 到达这里。 */
+	"LATERAL" SubSelect TableAsNameOpt
+	{
+
+  yyerror(&@1, "unsupported: LATERAL derived table");
+  YYERROR();
+}
+|	"LATERAL" '(' TableRefs ')' TableAsNameOpt
+	{
+
+  yyerror(&@1, "unsupported: LATERAL derived table");
+  YYERROR();
+}
+|	/* 表函数（如 `FROM f()`）不在 TiDB v8.5 / 本片范围；显式拒绝。 */
+	Identifier '(' ')' TableAsNameOpt
+	{
+
+  yyerror(&@1, "unsupported: table function in FROM");
+  YYERROR();
+}
+|	Identifier '(' ExpressionList ')' TableAsNameOpt
+	{
+
+  yyerror(&@1, "unsupported: table function in FROM");
+  YYERROR();
+}

@@ -1,19 +1,21 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
-//! ORDER/LIMIT 片。
+//! ORDER/LIMIT 片 + JOIN 片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
-//! `ColumnNameExpr`/`ValueExpr`/`TableRefsClause`/`Join`/`TableSource`/
-//! `TableName`，WHERE 片的 `BinaryOperationExpr`/`UnaryOperationExpr`/
-//! `ParenthesesExpr`/`IsNullExpr`/`PatternInExpr`/`BetweenExpr`/
-//! `PatternLikeOrIlikeExpr`，ORDER/LIMIT 片的 `OrderByClause`/`ByItem`/
-//! `Limit`/`PositionExpr`），`model.CIStr` 展平为 `String`（本片不做大小写
-//! 折叠，见 docs 的“词法偏差”）。未入本片的字段以 `Option`/`Vec`/默认值显式
-//! 保留，不静默丢弃。
+//! `ColumnNameExpr`/`ValueExpr`/`TableRefsClause`/`Join`/`JoinType`/
+//! `OnCondition`/`TableSource`/`TableName`，WHERE 片的
+//! `BinaryOperationExpr`/`UnaryOperationExpr`/`ParenthesesExpr`/`IsNullExpr`/
+//! `PatternInExpr`/`BetweenExpr`/`PatternLikeOrIlikeExpr`，ORDER/LIMIT 片的
+//! `OrderByClause`/`ByItem`/`Limit`/`PositionExpr`），`model.CIStr` 展平为
+//! `String`（本片不做大小写折叠，见 docs 的“词法偏差”）。未入本片的字段以
+//! `Option`/`Vec`/默认值显式保留，不静默丢弃。
 //!
 //! 位置：`offset` 为**字节偏移**（TiDB 的 `Offset int` 同义），取自 `@n.first`。
 //! 例外：`Limit` 的 `Offset` 是上游语义字段（offset 表达式），故节点自身的
-//! 字节位置改用 `pos`（`OrderByClause`/`ByItem` 同用 `pos`）。
+//! 字节位置改用 `pos`（`OrderByClause`/`ByItem` 同用 `pos`）。`Join` 在 TiDB
+//! 没有 `Offset` 字段，故直接使用 `offset`；`OnCondition.offset` 取 `ON`
+//! 关键字起点，`Join.offset` / `TableSource.offset` 取对应表引用起点。
 //! `SelectField::text` 对应上游 `SelectField.Text`（源文本切片），本片不填充
 //! （yyparse 不持有源文本），恒为空串，已记入 docs 偏差。
 
@@ -413,7 +415,8 @@ pub struct TableRefsClause {
     pub table_refs: Box<Join>,
 }
 
-/// TiDB `ast.Join`（本片只有逗号交叉连接：`Tp = CrossJoin`）。
+/// TiDB `ast.Join`（`JOIN` 片：逗号交叉连接 / `[INNER|CROSS] JOIN … ON` /
+/// `LEFT|RIGHT [OUTER] JOIN … ON`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Join {
     /// `Left ast.ResultSetNode`
@@ -422,14 +425,32 @@ pub struct Join {
     pub right: Option<Box<ResultSetNode>>,
     /// `Tp JoinType`
     pub tp: JoinType,
+    /// `On *ast.OnCondition`（无 `ON` 为 `None`；`USING` 由解析器显式拒绝）。
+    pub on: Option<OnCondition>,
+    /// 左表引用起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
 }
 
-/// TiDB `ast.JoinType`（零值 = `CrossJoin`）。
+/// TiDB `ast.JoinType`（零值 = `CrossJoin`；本片只产生
+/// `CrossJoin`/`LeftJoin`/`RightJoin`）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JoinType {
-    /// `ast.CrossJoin`（0）
+    /// `ast.CrossJoin`（0）：逗号连接与 `[INNER|CROSS] JOIN`。
     #[default]
     CrossJoin,
+    /// `ast.LeftJoin`（1）：`LEFT [OUTER] JOIN`。
+    LeftJoin,
+    /// `ast.RightJoin`（2）：`RIGHT [OUTER] JOIN`。
+    RightJoin,
+}
+
+/// TiDB `ast.OnCondition`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnCondition {
+    /// `Expr ast.ExprNode`
+    pub expr: Expr,
+    /// `ON` 关键字起始字节偏移（`@n.first`；TiDB 节点无此字段）。
+    pub offset: usize,
 }
 
 /// TiDB `ast.ResultSetNode` 的本片子集。
@@ -437,7 +458,7 @@ pub enum JoinType {
 pub enum ResultSetNode {
     /// `*ast.TableSource`
     TableSource(TableSource),
-    /// 嵌套 `*ast.Join`（`a, b, c` 左结合）。
+    /// 嵌套 `*ast.Join`（`a, b, c` 与链式 JOIN 左结合）。
     Join(Box<Join>),
 }
 
@@ -448,6 +469,8 @@ pub struct TableSource {
     pub source: TableName,
     /// `AsName model.CIStr`（无别名为空串）。
     pub as_name: String,
+    /// 表名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
 }
 
 /// TiDB `ast.TableName`。
@@ -502,6 +525,8 @@ pub enum Item {
     TableSource(TableSource),
     /// `*ast.Join`
     Join(Join),
+    /// `ast.JoinType`（`JoinType` 规则；`LEFT` / `RIGHT`）。
+    JoinType(JoinType),
     /// `*ast.TableRefsClause`
     TableRefsClause(TableRefsClause),
     /// `*ast.OrderByClause`
@@ -512,4 +537,17 @@ pub enum Item {
     ByItem(ByItem),
     /// `*ast.Limit`
     Limit(Limit),
+}
+
+impl ResultSetNode {
+    /// `<item>` → `ast.ResultSetNode`（JOIN 动作里 `TableRef` 的两种形态：
+    /// `*ast.TableSource` 与 `*ast.Join`）。其他载荷返回 `None`，由动作
+    /// 显式 `yyerror` 拒绝（不静默丢弃）。
+    pub fn from_item(item: Item) -> Option<ResultSetNode> {
+        match item {
+            Item::Join(j) => Some(ResultSetNode::Join(Box::new(j))),
+            Item::TableSource(ts) => Some(ResultSetNode::TableSource(ts)),
+            _ => None,
+        }
+    }
 }

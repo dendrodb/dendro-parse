@@ -5,7 +5,7 @@
 > 上游锁定 TiDB `parser.y @ v8.5.0`（`grammar/upstreams.tsv`；BSD-style QL-LICENSE
 > + Apache-2.0，非 MySQL GPL 派生）。首片完成/校验时间：**2026-12-12**；
 > WHERE 表达式片：**2026-12-12**（同日第二片）；ORDER BY/LIMIT 片：
-> **2026-12-12**（同日第三片）。
+> **2026-12-12**（同日第三片）；JOIN 片：**2026-12-12**（同日第四片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -19,7 +19,7 @@
 | 无 `rules_gen.rs` | MySQL 侧尚未生成 `R_*` 常量 / `RULE_TEXT`；按 `yyn` + 产生式文本检索 | — |
 
 例：生成臂 `1689 => { // SelectStmtBasic: "SELECT" … }` 对应用户规则
-`1688`、adapted 语法第 `12496` 行（生成注释里的行号）。检索时先
+`1688`、adapted 语法第 `12692` 行（生成注释里的行号）。检索时先
 `grep '=> { // <LHS>:' src/dialect/my/parser_gen.rs`，再按注释回到
 `parser_adapt.y:<行>` 改动作。
 
@@ -57,6 +57,9 @@ pub fn yyparse(..., out: &mut ast::ParseTree) -> i32 { // E0308: out 被当成�
 WHERE 片新增实测撞名（局部名一律 `v_` 前缀或语义化重命名）：
 `not`（NOT token）、`list`、`left` / `right`（JOIN 方向字）、`escape`
 （ESCAPE token）、`inner`（INNER JOIN）、`first` / `next`。
+JOIN 片新增实测撞名：`join` / `cross` / `outer` / `natural` / `using` /
+`full` / `on`（连接关键字 token）与 `tp`（TYPE token）；动作内统一用
+`left_item` / `right_item` / `v_left` / `v_right` / `v_tp` / `v_expr`。
 
 ### 1.4 `<ident>` → `<item>` 的默认传递陷阱
 
@@ -79,11 +82,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（本片实测）：
-  `98d73b085ef010077eabc5cedc524b3d7804d05fa91f6948de77ebd70e20242a`，
-  生成物 **55,373 行**，`grep -c "TODO(adapt)"` = **1,750**。
-  （WHERE 片后 hash 为 `501d3da5…` / 55,147 行 / 1,776；差异来自本片 26 臂
-  手译 + 10 臂改显式拒绝。）
+- 同路径连续两次生成 **sha256 相同**（JOIN 片实测）：
+  `ac3fee52fa049df74de100304e121908d5d8197400f3fbb283b2d99ab339e46f`，
+  生成物 **55,791 行**，`grep -c "TODO(adapt)"` = **1,738**。
+  （ORDER/LIMIT 片后 hash 为 `98d73b08…` / 55,373 行 / 1,750；差异来自
+  JOIN 片 6 臂手译 + 11 条纯拒绝臂 + 4 条新增拒绝规则 + 既有臂字段接线。）
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -184,89 +187,134 @@ golden：`tests/my_order_limit_roundtrip.rs`（7 例）。
 的字面量（字符串/小数/浮点）保持原节点。`PositionExpr.n` 用 i64（TiDB 为
 `int`），与 `Value::Int` 一致。
 
-## 4. 已直译账本（97 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18）
+### 3.3 JOIN 片（2026-12-12 第四片）
+
+golden：`tests/my_join_roundtrip.rs`（10 例）。上游 `JoinTable` / `JoinType` /
+`CrossOpt` 的语义：
+
+| 输入 | AST 形状 |
+|---|---|
+| `t1, t2` | `Join{left:TableSource(t1), right:TableSource(t2), tp:CrossJoin, on:None}`（既有逗号臂） |
+| `t1 JOIN t2` / `INNER JOIN` / `CROSS JOIN` | 同上 `CrossJoin` + `on:None` |
+| `t1 JOIN t2 ON c` / `INNER JOIN … ON` / `CROSS JOIN … ON` | `Join{tp:CrossJoin, on:Some(OnCondition{c})}` |
+| `t1 LEFT JOIN t2 ON c` / `LEFT OUTER JOIN` | `Join{tp:LeftJoin, on:Some(OnCondition{c})}` |
+| `t1 RIGHT JOIN t2 ON c` / `RIGHT OUTER JOIN` | `Join{tp:RightJoin, on:Some(OnCondition{c})}` |
+| `t1 JOIN t2 ON c1 JOIN t3 ON c2` | 左结合：`Join{left:Join(t1,t2,c1), right:t3, on:c2}` |
+| `t1, t2 JOIN t3 ON c` | `Join{left:Join(t1, nil), right:Join(t2,t3,c), tp:CrossJoin}` |
+| `t1 a JOIN t2 b ON …` | `TableSource{source:TableName, as_name:"a"}`；canonical 补 `AS` |
+
+位置口径：`Join.offset` = 左表引用起点（`@1.first`；嵌套 Join 同值）；
+`OnCondition.offset` = `ON` 关键字起点（`@n.first`）；`TableSource.offset` =
+表名起点（`@1.first`）。三者均为 TiDB 节点没有的新增位置字段。
+
+新增 TiDB 镜像节点/字段：`JoinType` 扩为 `CrossJoin`/`LeftJoin`/`RightJoin`；
+`Join.on: Option<OnCondition>`、`Join.offset`；`OnCondition{expr, offset}`；
+`TableSource.offset`；`%union <item>` 新增 `Item::JoinType`，并提供
+`ResultSetNode::from_item` 把 `TableRef` 的 `*ast.TableSource`/`*ast.Join`
+统一成 `ResultSetNode`（非法载荷 `yyerror`）。
+
+**canonical 拼写**：`JOIN`/`INNER JOIN`/`CROSS JOIN` 同 AST，统一输出 `JOIN`；
+`LEFT|RIGHT OUTER JOIN` 统一输出 `LEFT|RIGHT JOIN`；无 `ON` 的
+`JOIN`/`INNER JOIN`/`CROSS JOIN` 是交叉连接，统一输出逗号 `t1, t2`（与既有
+`TableRefs` 逗号臂一致）。`ON` 表达式直接复用 WHERE 片的 `Expression` 与优先级
+（`a = b AND c = d OR e` → `OR(AND,Eq)`；括号是显式 `ParenthesesExpr`）。
+
+**显式拒绝**（不静默）：
+- `FULL [OUTER] JOIN`：`FULL` 在 MySQL/TiDB 是非保留字，`t1 FULL JOIN …` 会先
+  被语法当成裸表别名，因此拒绝放在**词法器**：无引号 `FULL` 且上一 token 是
+  标识符（表别名位置）、后面紧跟 `[OUTER] JOIN` 时直接
+  `Unsupported{production:"FULL JOIN"}`，span 覆盖 `FULL [OUTER] JOIN` 短语。
+  显式 `AS full`、表名 `full`、反引号别名 `` `FULL` `` 与不带 JOIN 的裸别名
+  `FULL` 均不受影响。
+- `NATURAL JOIN` / `NATURAL LEFT|RIGHT [OUTER] JOIN`、`USING (…)`
+  （含 LEFT/RIGHT 形态）、`STRAIGHT_JOIN`：上游 `JoinTable` 备选改为纯拒绝臂。
+- `LATERAL` 派生表、表函数 `FROM f(…)`：TiDB v8.5 语法没有这两种形态；在语法
+  末尾追加 4 条拒绝规则（`lateral` token 为 JOIN 片新增，仅用于拒绝）。
+- `FROM` 子查询 / 括号表引用沿用既有 `TableFactor` 拒绝臂。
+
+## 4. 已直译账本（103 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为当前语法行号。
 
 | yyn / 用户号 | 产生式 | adapted 行 |
 |---|---|---|
-| 562 / 561 | `EmptyStmt: %empty` | 6863 |
-| 743 / 742 | `Field: '*'` | 8539 |
-| 746 / 745 | `Field: Expression FieldAsNameOpt` | 8577 |
-| 747 / 746 | `FieldAsNameOpt: %empty` | 8597 |
-| 750 / 749 | `FieldAsName: "AS" Identifier` | 8610 |
-| 752 / 751 | `FieldAsName: "AS" "string literal"` | 8620 |
-| 753 / 752 | `FieldList: Field` | 8631 |
-| 754 / 753 | `FieldList: FieldList ',' Field` | 8654 |
-| 758 / 757 | `HavingClause: %empty` | 8714 |
-| 760 / 759 | `AsOfClauseOpt: %empty` | 8735 |
-| 1378 / 1377 | `Literal: "FALSE"` | 9944 |
-| 1379 / 1378 | `Literal: "NULL"` | 9956 |
-| 1380 / 1379 | `Literal: "TRUE"` | 9968 |
-| 1381 / 1380 | `Literal: "floating-point literal"` | 9980 |
-| 1382 / 1381 | `Literal: "decimal literal"` | 9999 |
-| 1383 / 1382 | `Literal: "integer literal"` | 10018 |
-| 1390 / 1389 | `StringLiteral: "string literal"` | 10130 |
-| 1391 / 1390 | `StringLiteral: StringLiteral "string literal"` | 10143 |
-| 1405 / 1404 | `OrderByOptional: %empty` | 10349 |
-| 1423 / 1422 | `SimpleIdent: Identifier` | 10541 |
-| 1424 / 1423 | `SimpleIdent: Identifier '.' Identifier` | 10555 |
-| 1425 / 1424 | `SimpleIdent: Identifier '.' Identifier '.' Identifier` | 10571 |
-| 1652 / 1651 | `TableName: Identifier` | 12373 |
-| 1653 / 1652 | `TableName: Identifier '.' Identifier` | 12382 |
-| 1689 / 1688 | `SelectStmtBasic: "SELECT" SelectStmtOpts SelectStmtFieldList HavingClause` | 12689 |
-| 1691 / 1690 | `SelectStmtFromTable: SelectStmtBasic "FROM" TableRefsClause WhereClauseOptional SelectStmtGroup HavingClause WindowClauseOptional` | 12754 |
-| 1692 / 1691 | `TableSampleOpt: %empty` | 12813 |
-| 1704 / 1703 | `SelectStmt: SelectStmtBasic WhereClauseOptional SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption` | 12929 |
-| 1706 / 1705 | `SelectStmt: SelectStmtFromTable OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption` | 13021 |
-| 1717 / 1716 | `WindowClauseOptional: %empty` | 13215 |
-| 1776 / 1775 | `TableRefsClause: TableRefs` | 13681 |
-| 1777 / 1776 | `TableRefs: EscapedTableRef` | 13700 |
-| 1778 / 1777 | `TableRefs: TableRefs ',' EscapedTableRef` | 13726 |
-| 1783 / 1782 | `TableFactor: TableName PartitionNameListOpt TableAsNameOpt AsOfClauseOpt IndexHintListOpt TableSampleOpt` | 13788 |
-| 1786 / 1785 | `PartitionNameListOpt: %empty` | 13851 |
-| 1788 / 1787 | `TableAsNameOpt: %empty` | 13872 |
-| 1790 / 1789 | `TableAsName: Identifier` | 13884 |
-| 1791 / 1790 | `TableAsName: "AS" Identifier` | 13895 |
-| 1807 / 1806 | `IndexHintListOpt: %empty` | 14024 |
-| 1840 / 1839 | `SelectStmtLimitOpt: %empty` | 14294 |
-| 1851 / 1850 | `SelectStmtOpts: %empty` | 14434 |
-| 1860 / 1859 | `SelectStmtFieldList: FieldList` | 14576 |
-| 1861 / 1860 | `SelectStmtGroup: %empty` | 14594 |
-| 1863 / 1862 | `SelectStmtIntoOption: %empty` | 14611 |
-| 1869 / 1868 | `SelectLockOpt: %empty` | 14715 |
-| 2283 / 2282 | `StatementList: Statement` | 17548 |
-| 2284 / 2283 | `StatementList: StatementList ';' Statement` | 17570 |
-| 2494 / 2493 | `WhereClauseOptional: %empty` | 19304 |
+| 562 / 561 | `EmptyStmt: %empty` | 6866 |
+| 743 / 742 | `Field: '*'` | 8542 |
+| 746 / 745 | `Field: Expression FieldAsNameOpt` | 8580 |
+| 747 / 746 | `FieldAsNameOpt: %empty` | 8600 |
+| 750 / 749 | `FieldAsName: "AS" Identifier` | 8613 |
+| 752 / 751 | `FieldAsName: "AS" "string literal"` | 8623 |
+| 753 / 752 | `FieldList: Field` | 8634 |
+| 754 / 753 | `FieldList: FieldList ',' Field` | 8657 |
+| 758 / 757 | `HavingClause: %empty` | 8717 |
+| 760 / 759 | `AsOfClauseOpt: %empty` | 8738 |
+| 1378 / 1377 | `Literal: "FALSE"` | 9947 |
+| 1379 / 1378 | `Literal: "NULL"` | 9959 |
+| 1380 / 1379 | `Literal: "TRUE"` | 9971 |
+| 1381 / 1380 | `Literal: "floating-point literal"` | 9983 |
+| 1382 / 1381 | `Literal: "decimal literal"` | 10002 |
+| 1383 / 1382 | `Literal: "integer literal"` | 10021 |
+| 1390 / 1389 | `StringLiteral: "string literal"` | 10133 |
+| 1391 / 1390 | `StringLiteral: StringLiteral "string literal"` | 10146 |
+| 1405 / 1404 | `OrderByOptional: %empty` | 10352 |
+| 1423 / 1422 | `SimpleIdent: Identifier` | 10544 |
+| 1424 / 1423 | `SimpleIdent: Identifier '.' Identifier` | 10558 |
+| 1425 / 1424 | `SimpleIdent: Identifier '.' Identifier '.' Identifier` | 10574 |
+| 1652 / 1651 | `TableName: Identifier` | 12376 |
+| 1653 / 1652 | `TableName: Identifier '.' Identifier` | 12385 |
+| 1689 / 1688 | `SelectStmtBasic: "SELECT" SelectStmtOpts SelectStmtFieldList HavingClause` | 12692 |
+| 1691 / 1690 | `SelectStmtFromTable: SelectStmtBasic "FROM" TableRefsClause WhereClauseOptional SelectStmtGroup HavingClause WindowClauseOptional` | 12757 |
+| 1692 / 1691 | `TableSampleOpt: %empty` | 12816 |
+| 1704 / 1703 | `SelectStmt: SelectStmtBasic WhereClauseOptional SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption` | 12932 |
+| 1706 / 1705 | `SelectStmt: SelectStmtFromTable OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption` | 13024 |
+| 1717 / 1716 | `WindowClauseOptional: %empty` | 13218 |
+| 1776 / 1775 | `TableRefsClause: TableRefs` | 13684 |
+| 1777 / 1776 | `TableRefs: EscapedTableRef` | 13703 |
+| 1778 / 1777 | `TableRefs: TableRefs ',' EscapedTableRef` | 13731 |
+| 1783 / 1782 | `TableFactor: TableName PartitionNameListOpt TableAsNameOpt AsOfClauseOpt IndexHintListOpt TableSampleOpt` | 13796 |
+| 1786 / 1785 | `PartitionNameListOpt: %empty` | 13859 |
+| 1788 / 1787 | `TableAsNameOpt: %empty` | 13880 |
+| 1790 / 1789 | `TableAsName: Identifier` | 13892 |
+| 1791 / 1790 | `TableAsName: "AS" Identifier` | 13903 |
+| 1807 / 1806 | `IndexHintListOpt: %empty` | 14032 |
+| 1840 / 1839 | `SelectStmtLimitOpt: %empty` | 14399 |
+| 1851 / 1850 | `SelectStmtOpts: %empty` | 14539 |
+| 1860 / 1859 | `SelectStmtFieldList: FieldList` | 14681 |
+| 1861 / 1860 | `SelectStmtGroup: %empty` | 14699 |
+| 1863 / 1862 | `SelectStmtIntoOption: %empty` | 14716 |
+| 1869 / 1868 | `SelectLockOpt: %empty` | 14820 |
+| 2283 / 2282 | `StatementList: Statement` | 17653 |
+| 2284 / 2283 | `StatementList: StatementList ';' Statement` | 17675 |
+| 2494 / 2493 | `WhereClauseOptional: %empty` | 19409 |
 
 WHERE 片新增 31 臂（`adapted 行`取生成注释）：
 
 | yyn / 用户号 | 产生式 | adapted 行 |
 |---|---|---|
-| 274 / 273 | `NotSym: not2`（`$$ = "NOT"`） | 4307 |
-| 670 / 669 | `Expression: Expression logOr Expression` | 7821 |
-| 672 / 671 | `Expression: Expression logAnd Expression` | 7847 |
-| 673 / 672 | `Expression: "NOT" Expression` | 7863 |
-| 692 / 691 | `ExpressionList: Expression` | 7997 |
-| 693 / 692 | `ExpressionList: ExpressionList ',' Expression` | 8005 |
-| 703 / 702 | `BoolPri: BoolPri IsOrNotOp "NULL"` | 8084 |
-| 704 / 703 | `BoolPri: BoolPri CompareOp PredicateExpr` | 8109 |
+| 274 / 273 | `NotSym: not2`（`$$ = "NOT"`） | 4310 |
+| 670 / 669 | `Expression: Expression logOr Expression` | 7824 |
+| 672 / 671 | `Expression: Expression logAnd Expression` | 7850 |
+| 673 / 672 | `Expression: "NOT" Expression` | 7866 |
+| 692 / 691 | `ExpressionList: Expression` | 8000 |
+| 693 / 692 | `ExpressionList: ExpressionList ',' Expression` | 8008 |
+| 703 / 702 | `BoolPri: BoolPri IsOrNotOp "NULL"` | 8087 |
+| 704 / 703 | `BoolPri: BoolPri CompareOp PredicateExpr` | 8112 |
 | 708–715 | `CompareOp: ">=" / '>' / "<=" / '<' / "!=" / "<>" / "=" / "<=>"` | 8154–8204 |
-| 716 / 715 | `BetweenOrNotOp: "BETWEEN"` | 8226 |
-| 717 / 716 | `BetweenOrNotOp: NotSym "BETWEEN"` | 8233 |
-| 718 / 717 | `IsOrNotOp: "IS"` | 8242 |
-| 719 / 718 | `IsOrNotOp: "IS" NotSym` | 8249 |
-| 720 / 719 | `InOrNotOp: "IN"` | 8258 |
-| 721 / 720 | `InOrNotOp: NotSym "IN"` | 8265 |
-| 722 / 721 | `LikeOrNotOp: "LIKE"` | 8274 |
-| 723 / 722 | `LikeOrNotOp: NotSym "LIKE"` | 8281 |
-| 731 / 730 | `PredicateExpr: BitExpr InOrNotOp '(' ExpressionList ')'` | 8345 |
-| 733 / 732 | `PredicateExpr: BitExpr BetweenOrNotOp BitExpr "AND" PredicateExpr` | 8390 |
-| 734 / 733 | `PredicateExpr: BitExpr LikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt` | 8423 |
-| 741 / 740 | `LikeOrIlikeEscapeOpt: %empty`（`$$ = "\\"`） | 8520 |
-| 742 / 741 | `LikeOrIlikeEscapeOpt: "ESCAPE" "string literal"` | 8528 |
-| 1443 / 1442 | `SimpleExpr: '(' Expression ')'` | 10724 |
-| 2493 / 2492 | `WhereClause: "WHERE" Expression` | 19292 |
+| 716 / 715 | `BetweenOrNotOp: "BETWEEN"` | 8229 |
+| 717 / 716 | `BetweenOrNotOp: NotSym "BETWEEN"` | 8236 |
+| 718 / 717 | `IsOrNotOp: "IS"` | 8245 |
+| 719 / 718 | `IsOrNotOp: "IS" NotSym` | 8252 |
+| 720 / 719 | `InOrNotOp: "IN"` | 8261 |
+| 721 / 720 | `InOrNotOp: NotSym "IN"` | 8268 |
+| 722 / 721 | `LikeOrNotOp: "LIKE"` | 8277 |
+| 723 / 722 | `LikeOrNotOp: NotSym "LIKE"` | 8284 |
+| 731 / 730 | `PredicateExpr: BitExpr InOrNotOp '(' ExpressionList ')'` | 8348 |
+| 733 / 732 | `PredicateExpr: BitExpr BetweenOrNotOp BitExpr "AND" PredicateExpr` | 8393 |
+| 734 / 733 | `PredicateExpr: BitExpr LikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt` | 8426 |
+| 741 / 740 | `LikeOrIlikeEscapeOpt: %empty`（`$$ = "\\"`） | 8523 |
+| 742 / 741 | `LikeOrIlikeEscapeOpt: "ESCAPE" "string literal"` | 8531 |
+| 1443 / 1442 | `SimpleExpr: '(' Expression ')'` | 10727 |
+| 2493 / 2492 | `WhereClause: "WHERE" Expression` | 19397 |
 
 外加两处既有臂的 WHERE 接线（非新增规则）：`SelectStmt`（1704）与
 `SelectStmtFromTable`（1691）把 `WhereClauseOptional` 的 `Item::Expr`
@@ -278,31 +326,49 @@ ORDER/LIMIT 片新增 18 臂（另 10 臂改为显式拒绝，见 §5；2 个既
 
 | yyn / 用户号 | 产生式 | adapted 行 |
 |---|---|---|
-| 659 / 658 | `LengthNum: NUM`（`getUint64FromNUM`） | 7710 |
-| 1395 / 1394 | `OrderBy: "ORDER" "BY" ByList` | 10206 |
-| 1396 / 1395 | `ByList: ByItem` | 10224 |
-| 1397 / 1396 | `ByList: ByList ',' ByItem` | 10240 |
-| 1398 / 1397 | `ByItem: Expression`（整数 → `PositionExpr`，`NullOrder:true`） | 10266 |
-| 1399 / 1398 | `ByItem: Expression Order` | 10283 |
-| 1400 / 1399 | `Order: "ASC"` | 10311 |
-| 1401 / 1400 | `Order: "DESC"` | 10318 |
-| 1406 / 1405 | `OrderByOptional: OrderBy`（直通上传） | 10358 |
-| 1461 / 1460 | `DistinctOpt: "ALL"`（`$$ = false`） | 10979 |
-| 1462 / 1461 | `DistinctOpt: DistinctKwd`（`$$ = true`） | 10986 |
-| 1828 / 1827 | `LimitOption: LengthNum` | 14158 |
-| 1836 / 1835 | `SelectStmtLimit: "LIMIT" LimitOption` | 14206 |
-| 1837 / 1836 | `SelectStmtLimit: "LIMIT" LimitOption ',' LimitOption` | 14226 |
-| 1838 / 1837 | `SelectStmtLimit: "LIMIT" LimitOption "OFFSET" LimitOption` | 14255 |
-| 1841 / 1840 | `SelectStmtLimitOpt: SelectStmtLimit`（直通上传） | 14303 |
-| 1843 / 1842 | `SelectStmtOpt: DistinctOpt`（`Distinct`/`ExplicitAll`） | 14324 |
-| 1852 / 1851 | `SelectStmtOpts: SelectStmtOptsList` | 14445 |
-| 1853 / 1852 | `SelectStmtOptsList: SelectStmtOptsList SelectStmtOpt`（合并 + ALL/DISTINCT 互斥） | 14454 |
+| 659 / 658 | `LengthNum: NUM`（`getUint64FromNUM`） | 7713 |
+| 1395 / 1394 | `OrderBy: "ORDER" "BY" ByList` | 10209 |
+| 1396 / 1395 | `ByList: ByItem` | 10227 |
+| 1397 / 1396 | `ByList: ByList ',' ByItem` | 10243 |
+| 1398 / 1397 | `ByItem: Expression`（整数 → `PositionExpr`，`NullOrder:true`） | 10269 |
+| 1399 / 1398 | `ByItem: Expression Order` | 10286 |
+| 1400 / 1399 | `Order: "ASC"` | 10314 |
+| 1401 / 1400 | `Order: "DESC"` | 10321 |
+| 1406 / 1405 | `OrderByOptional: OrderBy`（直通上传） | 10361 |
+| 1461 / 1460 | `DistinctOpt: "ALL"`（`$$ = false`） | 10982 |
+| 1462 / 1461 | `DistinctOpt: DistinctKwd`（`$$ = true`） | 10989 |
+| 1828 / 1827 | `LimitOption: LengthNum` | 14263 |
+| 1836 / 1835 | `SelectStmtLimit: "LIMIT" LimitOption` | 14311 |
+| 1837 / 1836 | `SelectStmtLimit: "LIMIT" LimitOption ',' LimitOption` | 14331 |
+| 1838 / 1837 | `SelectStmtLimit: "LIMIT" LimitOption "OFFSET" LimitOption` | 14360 |
+| 1841 / 1840 | `SelectStmtLimitOpt: SelectStmtLimit`（直通上传） | 14408 |
+| 1843 / 1842 | `SelectStmtOpt: DistinctOpt`（`Distinct`/`ExplicitAll`） | 14429 |
+| 1852 / 1851 | `SelectStmtOpts: SelectStmtOptsList` | 14550 |
+| 1853 / 1852 | `SelectStmtOptsList: SelectStmtOptsList SelectStmtOpt`（合并 + ALL/DISTINCT 互斥） | 14559 |
 
 外加既有臂接线：`SelectStmt`（1704）写入 `OrderBy`/`Limit`（`$4`/`$5`）；
 `SelectStmtFromTable` 形态（1706）写入 `$2`/`$3`；`SelectStmtBasic`（1689）
 沿用 `SelectStmtOpts.Distinct → SelectStmt.distinct`。
 
-### 4.1 已直译动作内的防御性拒绝（51 处）
+JOIN 片新增 6 臂（另 11 臂改为纯拒绝、4 条新增拒绝规则，见 §5）：
+
+| yyn / 用户号 | 产生式 | adapted 行 |
+|---|---|---|
+| 1782 / 1781 | `TableRef: JoinTable`（直通上传 `*ast.Join`/`*ast.TableSource`） | 13786 |
+| 1809 / 1808 | `JoinTable: TableRef CrossOpt TableRef`（`CrossJoin`，无 ON） | 14051 |
+| 1810 / 1809 | `JoinTable: TableRef CrossOpt TableRef "ON" Expression` | 14082 |
+| 1812 / 1811 | `JoinTable: TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression` | 14124 |
+| 1819 / 1818 | `JoinType: "LEFT"`（`LeftJoin`） | 14223 |
+| 1820 / 1819 | `JoinType: "RIGHT"`（`RightJoin`） | 14230 |
+
+外加 JOIN 片字段接线（非新增规则）：`TableRefs`（1777/1778）与
+`TableFactor`（1783）写入 `Join.offset` / `TableSource.offset`；
+`JoinTable` 的 `USING`/`NATURAL`/`STRAIGHT_JOIN` 7 个备选改为纯拒绝。
+`CrossOpt`（`JOIN` / `CROSS JOIN` / `INNER JOIN`）与 `OuterOpt`
+上游无动作，保持默认直通；`Tp` 由 `JoinType` 决定，`CrossOpt` 分支恒为
+`CrossJoin`。`FULL JOIN` 的拒绝在词法器（见 §3.3 / §6.2），不占语法动作臂。
+
+### 4.1 已直译动作内的防御性拒绝（58 处）
 
 这些臂同时构造 AST 并校验子项类型；命中即 `ParseError::Unsupported`：
 
@@ -318,6 +384,7 @@ ORDER/LIMIT 片新增 18 臂（另 10 臂改为显式拒绝，见 §5；2 个既
 | 1706 | `select statement` / `ORDER BY clause` / `LIMIT clause` |
 | 1776–1778 | `table reference` |
 | 1783 | `table name` / `table alias` |
+| 1809–1812 | `join table reference` / `join type` |
 | 1860 | `SELECT field list` |
 | 2283–2284 | `statement` |
 | 693 | `expression list` |
@@ -335,12 +402,13 @@ ORDER/LIMIT 片新增 18 臂（另 10 臂改为显式拒绝，见 §5；2 个既
 | 1843 | `SELECT options` |
 | 1853 | `SELECT options`（两处）（另有 1 处非 Unsupported：`ALL and DISTINCT can't be used together` → `ParseError::Syntax`） |
 
-统计口径（生成物实测）：`yyerror(` 共 **152** 次（含骨架自身的 `syntax error`
-1 次）= 纯拒绝 99 + 直译动作防御 51 + ALL/DISTINCT 冲突消息 1 + 骨架 1。
-其中带 `unsupported: ` 前缀 **148** 条（防御中的 ESCAPE 单字符错误与
-ALL/DISTINCT 冲突为 `ParseError::Syntax`）。
+统计口径（生成物实测）：`yyerror(` 共 **169** 次（含骨架自身的 `syntax error`
+1 次）= 纯拒绝 109 + 直译动作防御 58 + ALL/DISTINCT 冲突消息 1 + 骨架 1。
+其中带 `unsupported: ` 前缀 **165** 条（防御中的 ESCAPE 单字符错误与
+ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器，
+不计入 `yyerror(`。
 
-## 5. 显式拒绝臂（99 臂）
+## 5. 显式拒绝臂（109 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -368,12 +436,12 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。
 | `PartitionNameListOpt` | 1 | 1787 | PARTITION 选择 |
 | `IndexHintListOpt` | 1 | 1808 | index hint |
 | `TableSampleOpt` | 2 | 1693–1694 | TABLESAMPLE |
-| `TableRef` | 1 | 1782 | JOIN in FROM |
-| `TableFactor` | 2 | 1784–1785 | FROM 子查询 / 括号表引用 |
+| `JoinTable` | 7 | 1811, 1813–1818 | USING 连接条件 / NATURAL JOIN / STRAIGHT_JOIN |
+| `TableFactor` | 6 | 1784–1785, 2932–2935 | FROM 子查询 / 括号表引用 / LATERAL 派生表 / 表函数 |
 | `EscapedTableRef` | 1 | 1780 | ODBC 转义表引用 |
 | `TableName` | 1 | 1654 | `*.*` 表名 |
 
-> 注意：其中 `JOIN` / GROUP BY / HAVING / WINDOW / TABLESAMPLE / PARTITION /
+> 注意：其中 GROUP BY / HAVING / WINDOW / TABLESAMPLE / PARTITION /
 > index hint 等族**当前词法器不识别其首关键字**（见 §7），实际输入会先得到
 > 语法错误；这些拒绝臂是词法器扩展后的防线，不是“当前可达”的判定。
 > `ORDER BY` / `LIMIT` 的非空臂已直译；`FETCH` / `?`（LIMIT 参数标记）因
@@ -388,13 +456,17 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。
 > ORDER/LIMIT 片后新增可达：`ALL` 与 `DISTINCT` 共存 → `ParseError::Syntax`
 > （`ALL and DISTINCT can't be used together`）；`SELECT ALL/ORDER/BY/ASC/
 > DESC/LIMIT` 作裸列名 → 语法错误（保留字）。
+> JOIN 片后新增可达（测试断言）：`NATURAL JOIN`（1814–1815）、`USING`
+> （1811/1813）、`STRAIGHT_JOIN`（1816–1818）、`FULL JOIN`（词法器：别名
+> 位置 + `[OUTER] JOIN` 前瞻，不占 `yyerror`）、`LATERAL` 派生表与表函数
+> （2932–2935）、`FROM` 子查询 / 括号表引用（1784–1785）。
 
 ## 6. 剩余桩与风险表
 
 ### 6.1 总量
 
-生成动作臂 **1,965** = 已直译 **97** + 纯拒绝 **99** + 上游原本就无动作的
-空/原生臂 **19** + 仍是 `TODO(adapt)` 的桩 **1,750**。
+生成动作臂 **1,969** = 已直译 **103** + 纯拒绝 **109** + 上游原本就无动作的
+空/原生臂 **19** + 仍是 `TODO(adapt)` 的桩 **1,738**。
 
 19 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -414,6 +486,10 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。
 | ORDER BY 的 `NullOrder` | 上游：未写方向 → `NullOrder=true`，显式 ASC/DESC → `false` | AST 保留该布尔；unparse 只在 `null_order && !desc` 时省略方向，显式 `ASC` 必须重建，否则再解析 AST 不同构 |
 | LIMIT 的 canonical 形态 | 上游三种拼写（`n` / `offset, n` / `n OFFSET m`）同一 `ast.Limit` | AST 同构；unparse 统一为 `LIMIT [offset,] count`。`n OFFSET m` 输入规范化后 `ValueExpr.offset` 数值位置会变，故只在 canonical 输入上要求逐字节同构 |
 | ORDER BY 位置引用 | 上游把整数 `ValueExpr(int64)` 改写为 `ast.PositionExpr` | 已直译（`ByItem::new`）：`ORDER BY 1` → `PositionExpr{n:1}`，unparse 输出 `1`；非整数字面量保持 `ValueExpr` |
+| JOIN 的 canonical 形态 | `JOIN`/`INNER JOIN`/`CROSS JOIN` 同 AST（`CrossJoin + On`）；`LEFT|RIGHT OUTER` 与 `LEFT|RIGHT` 同 AST | unparse 统一为 `JOIN … ON` / `LEFT|RIGHT JOIN … ON`；无 ON 的 `JOIN`/`INNER`/`CROSS` 输出逗号（与既有 `TableRefs` 一致）。因此非 canonical 输入只保证 AST 结构/值等价，位置随拼写变化 |
+| `FULL` 的别名歧义 | MySQL/TiDB 里 `FULL` 是非保留字，`t1 FULL JOIN …` 会先被语法当成裸表别名 | 词法器在“无引号 FULL + 上一 token 为标识符 + 后面紧跟 `[OUTER] JOIN`”时报 `Unsupported{FULL JOIN}`（span 覆盖短语）；`AS full`、表名 `full`、反引号 `` `FULL` ``、不带 JOIN 的裸别名 FULL 均放行 |
+| `LATERAL` / 表函数 | TiDB v8.5 语法没有 `LATERAL` 派生表与表函数；`LATERAL` 在 MySQL 8 是保留字 | 本片新增 `lateral` token（仅用于拒绝）+ 4 条语法末尾拒绝规则；表函数（`FROM f(…)`）显式 Unsupported。反引号 `` `lateral` `` 可作标识符 |
+| `TableSource.offset` 的引入 | 上游 `TableSource` 无位置字段；本片按表名起点补 `offset` | 裸别名 canonical 化（补 `AS`）会移动后续字节位置，故 `t1 x` 与 `t1 AS x` 的 AST 不再逐字段相等；只对 canonical 输入要求 AST（含位置）同构 |
 | `SelectField::text` / projection offset | 上游依赖源文本切片 | 本片不填充；AST 位置用 `offset` 字段。`text` 恒空串，文档化偏差 |
 | 字符串字面量拼接 | 上游同时维护 projection offset | 本片只拼接值；offset 取首字面量 |
 | 整数溢出 | 上游 `intLit` 可为 uint64/超大整型 | 本片词法按 i64 解析，溢出报 Syntax（`integer literal out of range for i64`），不静默回绕 |
@@ -428,8 +504,11 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。
 
 ### 6.3 明确未覆盖
 
-- SELECT 子句除首片五形态、WHERE 表达式、DISTINCT/ALL、ORDER BY、LIMIT 外
-  仍未译：GROUP/HAVING/JOIN/子查询/WINDOW/UNION/FETCH，以及 DML/DDL/utility；
+- SELECT 子句除首片五形态、WHERE 表达式、DISTINCT/ALL、ORDER BY、LIMIT、
+  JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号
+  连接）外仍未译：GROUP/HAVING/子查询/WINDOW/UNION/FETCH，以及 DML/DDL/utility；
+- JOIN 边界：`NATURAL JOIN`、`USING (…)`、`STRAIGHT_JOIN`、`FULL JOIN`、
+  `LATERAL` 派生表、表函数、`FROM` 子查询 / 括号表引用均显式 Unsupported；
 - 表达式族只覆盖**比较 / AND / OR / NOT / 括号 / IS [NOT] NULL /
   [NOT] IN (list) / [NOT] BETWEEN / [NOT] LIKE [ESCAPE]**；算术/位运算、
   一元 `! ~ - +`、函数、CAST/CASE/JSON/变量/参数、`IS TRUE|FALSE`、
@@ -437,14 +516,15 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。
   语法错误；
 - `_charset` 引导符、hex/bit、参数 `?`、用户变量、ODBC 转义（`LIMIT ?` 的
   拒绝臂已就位但 `?` 未词法化）；
-- 1,750 个动作桩对应的产生式（含 `ColumnName` 本身：路径走 `SimpleIdent`，
+- 1,738 个动作桩对应的产生式（含 `ColumnName` 本身：路径走 `SimpleIdent`，
   不经 `ColumnName`）。
 
 ## 7. 词法偏差（`src/dialect/my/lexer.rs`）
 
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
-| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` | 其余（`JOIN/GROUP/HAVING/UNION/XOR/ILIKE/REGEXP/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（见 §6.2） |
+| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` | 其余（`GROUP/HAVING/UNION/XOR/ILIKE/REGEXP/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2） |
+| `LATERAL` token | TiDB v8.5 语法没有 LATERAL；MySQL 8 中为保留字 | 本片在 adapted 语法新增 `lateral` token（仅用于 2932–2935 拒绝规则） | `SELECT lateral` 不再能裸写为列名（MySQL 8 本就保留）；``` `lateral` ``` 可用 |
 | 标识符大小写 | 保留原样；比较规则依对象而定 | 保留原样（不做折叠）；关键字 ASCII 大小写不敏感 | 表名/列名 AST 保留输入拼写；`unparse` 只在关键字/特殊字符时加反引号 |
 | 关键字 token 载荷 | scanner 对标识符/关键字都写 `lval.ident` | 同左：`sval` = 原文拼写（含关键字） | 非保留字可回填列名；关键字 token 不再有“空 ident”风险 |
 | 反引号标识符 | 支持 `` ` `` 加倍；可含任意字符 | 仅做 `` `` `` 加倍还原，不处理反斜杠转义 | 反斜杠在反引号内按普通字符保留 |
@@ -485,8 +565,10 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。
 | `ByItem.expr` | 表达式或 `PositionExpr` → `n` | 位置引用输出整数 |
 | `SelectStmt.where_clause` | `… WHERE <expr>` | 位于 FROM 之后 |
 | `SelectStmt.from` | `FROM …` | |
-| `Join` | `t1, t2` | 左结合展平；`CrossJoin` |
-| `TableSource` | `table [AS alias]` | |
+| `Join` | `t1, t2` / `t1 JOIN t2 ON c` / `t1 LEFT JOIN t2 ON c` / `t1 RIGHT JOIN t2 ON c` | 左结合展平；`CrossJoin` 无 ON → 逗号，有 ON → `JOIN … ON`；`INNER`/`CROSS`/`OUTER` 拼写不进入 AST，不可重建；无 ON 的 LEFT/RIGHT 输出占位注释（解析不会产生） |
+| `OnCondition` | `ON <expr>` | 表达式直接复用 WHERE 片 `expr_sql`（括号节点显式输出） |
+| `JoinType` | `JOIN` / `LEFT JOIN` / `RIGHT JOIN` | 由 `CrossJoin`/`LeftJoin`/`RightJoin` 决定 |
+| `TableSource` | `table [AS alias]` | alias 为空省略；`offset` 不参与渲染 |
 | `TableName` | `[schema.]name` | |
 | 子集外节点 | `/* unsupported: … */` | 不静默输出错误 SQL |
 
@@ -513,28 +595,29 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_lexer'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_where_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_order_limit_roundtrip'
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_join_roundtrip'
 
 # 5) 账本核对
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,750
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,738
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
-2026-12-12 实测（ORDER/LIMIT 片后）：`my_lexer` 12 例、
-`my_select_roundtrip` 8 例、`my_where_roundtrip` 13 例、
-`my_order_limit_roundtrip` 7 例；`dendro-parse` 全量 151 例（含既有
-PG/SQLite）全绿。
+2026-12-12 实测（JOIN 片后）：`my_lexer` 12 例、`my_select_roundtrip` 8 例、
+`my_where_roundtrip` 13 例、`my_order_limit_roundtrip` 7 例、
+`my_join_roundtrip` 10 例；`dendro-parse` 全量 180 例（含既有 PG/SQLite）全绿。
 
 ## 10. 下一片建议与阻塞
 
-本片已完成原清单的第 1、2 项（DISTINCT/ALL + ORDER BY/LIMIT）。
-剩余建议按优先级：
+JOIN 片已完成原清单的第 2 项（JOIN）；剩余建议按优先级：
 
-1. **算术/一元表达式**：`BitExpr '+'/'-'/'*'/'/'` 与 `SimpleExpr` 的
-   `-/+ / ! / ~`（Lexer 需补 `+ - / %` 与 `!` 单目；注意 `--` 注释）。
-2. **JOIN**：`JoinTable`/`JoinType`/ON/USING 的 AST 与拒绝边界
-   （`OrderBy`/`ByItem` 已可复用）。
-3. **GROUP BY / HAVING**：`GroupByClause` 复用 `ByList`/`ByItem`；
+1. **GROUP BY / HAVING**：`GroupByClause` 复用 `ByList`/`ByItem`；
    `HAVING` 复用已直译的 `Expression`。
+2. **算术/一元表达式**：`BitExpr '+'/'-'/'*'/'/'` 与 `SimpleExpr` 的
+   `-/+ / ! / ~`（Lexer 需补 `+ - / %` 与 `!` 单目；注意 `--` 注释）。
+3. **JOIN 扩展**（本片显式拒绝）：`USING (…)`（AST 补 `Join.Using`）、
+   `NATURAL JOIN`（`NaturalJoin`）、`STRAIGHT_JOIN`（`StraightJoin`）、
+   `LATERAL` / 派生表 / 表函数（需 `TableSource.Source` 支持
+   `SubqueryExpr`/`Join`）。
 4. **`IS TRUE/FALSE`**：`IsTruthExpr`；`IS UNKNOWN` 需 `UNKNOWN` 关键字。
 5. **类型化字面量 / 参数 / 变量**：`Literal` 其余臂与 `SimpleExpr` 的变量族；
    `LIMIT ?` 的拒绝臂已就位。

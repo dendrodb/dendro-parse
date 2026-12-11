@@ -94,10 +94,13 @@ fn slice_five_required_shapes() {
     let from = s.from.as_ref().expect("FROM");
     let j: &Join = &from.table_refs;
     assert!(j.right.is_none());
+    assert!(j.on.is_none());
+    assert_eq!(j.tp, dendro_parse::dialect::my::ast::JoinType::CrossJoin);
     match j.left.as_deref().expect("left") {
-        ResultSetNode::TableSource(TableSource { source, as_name }) => {
+        ResultSetNode::TableSource(TableSource { source, as_name, offset }) => {
             assert_eq!(source, &TableName { schema: String::new(), name: "t".to_string() });
             assert_eq!(as_name, "");
+            assert_eq!(*offset, 16);
         }
         other => panic!("expected TableSource, got {other:?}"),
     }
@@ -162,9 +165,22 @@ fn noncanonical_inputs_keep_ast() {
 
     // 裸别名（`FieldAsName: Identifier` / `TableAsName: Identifier`）：
     // canonical 化为 AS；这里专门覆盖 `<ident>` -> `<item>` 显式搬运。
+    // 注意：加入 `AS` 会移动字节位置（TableSource.offset），故裸写输入不再
+    // 与 canonical AST 逐字段相同；断言语义字段 + canonical 不动点。
     let a = parse_ok("SELECT 1 one FROM t x");
-    assert_eq!(unparse(&a), "SELECT 1 AS one FROM t AS x");
-    assert_eq!(a, parse_ok("SELECT 1 AS one FROM t AS x"));
+    let text = unparse(&a);
+    assert_eq!(text, "SELECT 1 AS one FROM t AS x");
+    assert_eq!(unparse(&parse_ok(&text)), text);
+    let s = only_select(&a);
+    assert_eq!(s.fields.fields[0].as_name, "one");
+    let from = s.from.as_ref().expect("FROM");
+    match from.table_refs.left.as_deref().expect("left") {
+        ResultSetNode::TableSource(TableSource { source, as_name, .. }) => {
+            assert_eq!(source.name, "t");
+            assert_eq!(as_name, "x");
+        }
+        other => panic!("expected TableSource, got {other:?}"),
+    }
 }
 
 #[test]

@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | 🚧 三片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（55,373 行，sha256 `98d73b08…`，1,750 桩）。词法 + AST + 动作直译 97 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18）+ 显式拒绝 99 臂 + 防御性拒绝 51 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）与 `DISTINCT/ALL … ORDER BY … LIMIT/OFFSET` 端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 四片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（55,791 行，sha256 `ac3fee52…`，1,738 桩）。词法 + AST + 动作直译 103 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6）+ 显式拒绝 109 臂 + 防御性拒绝 58 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、`DISTINCT/ALL … ORDER BY … LIMIT/OFFSET` 与 JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -366,6 +366,36 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 - **统计**：动作臂 1,965 = 直译 97 + 纯拒绝 99 + 原生 19 + 桩 1,750；
   `yyerror(` 152 次（99 纯拒绝 + 51 直译内防御 + ALL/DISTINCT 冲突 + 骨架 1，
   其中 148 条带 `unsupported: ` 前缀）。
+
+### P2 第四片（2026-12-12）：JOIN
+
+- **再生成**：同一命令，实测 sha256
+  `ac3fee52fa049df74de100304e121908d5d8197400f3fbb283b2d99ab339e46f`，
+  55,791 行，`TODO(adapt)` 1,738（连续两次同 hash）。
+- **词法**：关键字表增加 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/
+  USING/STRAIGHT_JOIN/FULL/LATERAL`。`FULL` 在 TiDB 是非保留字（仍可作标识符），
+  词法化为 token；`FULL [OUTER] JOIN` 在表别名位置由词法器前瞻拒绝（span 覆盖
+  短语，反引号形式与 `AS full`/表名 `full` 不受影响）。`LATERAL` 为 adapted 语法
+  新增 token（TiDB v8.5 无此形态，仅用于显式拒绝；MySQL 8 本就保留）。
+- **AST**：`Join` 增加 `on: Option<OnCondition>` / `offset`；`JoinType` 扩为
+  `CrossJoin`/`LeftJoin`/`RightJoin`；新增 `OnCondition{expr, offset}`；
+  `TableSource` 增加 `offset`（表名起点）；`Item::JoinType`；
+  `ResultSetNode::from_item` 统一 `TableRef` 的 `TableSource`/`Join` 载荷。
+  `Join.offset` = 左表引用起点，`OnCondition.offset` = `ON` 关键字起点。
+- **动作**（6 臂 + 11 臂拒绝）：`TableRef: JoinTable` 直通；`JoinTable` 的
+  `TableRef CrossOpt TableRef`（无 ON CrossJoin）、`… ON Expression`、
+  `TableRef JoinType OuterOpt JOIN TableRef ON Expression`；`JoinType` 的
+  `LEFT`/`RIGHT`。`USING`（2）、`NATURAL`（2）、`STRAIGHT_JOIN`（3）改纯拒绝；
+  语法末尾新增 `LATERAL` 派生表 ×2 与表函数 ×2 拒绝规则（yyn 2932–2935）。
+- **unparse**：`CrossJoin + On` → `JOIN … ON`；`Left/RightJoin` →
+  `LEFT|RIGHT JOIN … ON`；无 ON 的 `JOIN`/`INNER`/`CROSS` → 逗号形式；
+  `ON` 表达式复用 WHERE 片。`INNER`/`CROSS`/`OUTER` 拼写不进入 AST。
+- **测试**：`tests/my_join_roundtrip.rs` 10 例（类型变体、AST/位置、别名、
+  链式左结合、ON 优先级/复用、canonical 同构、非 canonical 不动点、负例 span、
+  显式拒绝、关键字与 FULL 别名边界）。全量 180 例 0 失败。
+- **统计**：动作臂 1,969 = 直译 103（含 58 处防御性拒绝）+ 纯拒绝 109 +
+  原生 19 + 桩 1,738；`yyerror(` 169 次（其中 165 条带 `unsupported: ` 前缀；
+  FULL JOIN 由词法器拒绝，不计入）。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

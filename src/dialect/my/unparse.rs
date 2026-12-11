@@ -10,7 +10,10 @@
 //! - 字符串：单引号 + 反斜杠转义（`\'` `\\` `\0` `\n` `\r` `\t` `\b` `\Z`）；
 //! - 整数/小数/浮点按 AST 值渲染；`Value::Null` → `NULL`；布尔 → `TRUE/FALSE`；
 //! - FROM 为 `TableRefsClause`/`Join`：逗号交叉连接按左结合展平为 `t1, t2`；
-//!   `TableSource` 渲染 `table [AS alias]`；
+//!   带 `ON` 的 `[INNER|CROSS] JOIN` 规范化为 `JOIN … ON …`；`LEFT [OUTER]`/
+//!   `RIGHT [OUTER] JOIN` 规范化为 `LEFT JOIN`/`RIGHT JOIN`（OUTER 与
+//!   INNER/CROSS 拼写不进入 AST，故不可重建）；`TableSource` 渲染
+//!   `table [AS alias]`；
 //! - WHERE 表达式（WHERE 片）：`AND`/`OR`/`NOT`、比较（`= <> < <= > >= <=>`）、
 //!   `IS [NOT] NULL`、`[NOT] IN (list)`、`[NOT] BETWEEN a AND b`、
 //!   `[NOT] LIKE p [ESCAPE c]`、括号表达式；结构由 AST 决定，括号只在 AST
@@ -27,9 +30,9 @@
 //!   语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    ByItem, ColumnName, Expr, FieldList, Join, Limit, Op, ParseTree, ResultSetNode, SelectField,
-    SelectStmt, SelectStmtKind, Statement, TableName, TableRefsClause, TableSource, Value,
-    ValueExpr,
+    ByItem, ColumnName, Expr, FieldList, Join, JoinType, Limit, Op, ParseTree, ResultSetNode,
+    SelectField, SelectStmt, SelectStmtKind, Statement, TableName, TableRefsClause, TableSource,
+    Value, ValueExpr,
 };
 
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -177,7 +180,29 @@ fn join_sql(j: &Join) -> String {
     } else if left.is_empty() {
         right
     } else {
-        format!("{left}, {right}")
+        // `JOIN` 片 canonical：带 ON 的 CrossJoin → `JOIN … ON …`；LEFT/RIGHT
+        // 保留方向；无 ON 的 CrossJoin（逗号连接 / `a JOIN b`）→ `a, b`。
+        // INNER/CROSS/OUTER 拼写与 `JOIN`/`LEFT JOIN` 同 AST，规范化为后者。
+        match (&j.tp, &j.on) {
+            (JoinType::CrossJoin, None) => format!("{left}, {right}"),
+            (JoinType::CrossJoin, Some(on)) => {
+                format!("{left} JOIN {right} ON {}", expr_sql(&on.expr))
+            }
+            (JoinType::LeftJoin, Some(on)) => {
+                format!("{left} LEFT JOIN {right} ON {}", expr_sql(&on.expr))
+            }
+            (JoinType::RightJoin, Some(on)) => {
+                format!("{left} RIGHT JOIN {right} ON {}", expr_sql(&on.expr))
+            }
+            // 解析器不会产生无 ON 的 LEFT/RIGHT JOIN（语法要求 ON/USING，
+            // 而 USING 被显式拒绝）；显式标记而非输出不可再解析的 SQL。
+            (JoinType::LeftJoin, None) => {
+                format!("/* unsupported: LEFT JOIN without ON */ {left} LEFT JOIN {right}")
+            }
+            (JoinType::RightJoin, None) => {
+                format!("/* unsupported: RIGHT JOIN without ON */ {left} RIGHT JOIN {right}")
+            }
+        }
     }
 }
 
@@ -338,7 +363,8 @@ fn quoted_string(s: &str) -> String {
 const KEYWORDS: &[&str] = &[
     "SELECT", "FROM", "WHERE", "AS", "TRUE", "FALSE", "NULL", "DUAL", "AND", "OR", "NOT",
     "DISTINCT", "IS", "LIKE", "IN", "BETWEEN", "ESCAPE", "ALL", "ORDER", "BY", "ASC", "DESC",
-    "LIMIT", "OFFSET",
+    "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT", "RIGHT", "CROSS", "OUTER", "ON", "NATURAL",
+    "USING", "STRAIGHT_JOIN", "FULL", "LATERAL",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。
