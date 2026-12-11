@@ -219,7 +219,7 @@ use crate::dialect::pg::ast;
 %type <list>	locked_rels_list
 %type <setquantifier> set_quantifier
 
-%type <node>	join_qual
+%type <jqual>	join_qual
 %type <jtype>	join_type
 
 %type <list>	extract_list overlay_list position_list
@@ -8868,8 +8868,11 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 let remove_type: ast::ObjectType = $2;
-if remove_type != ast::ObjectType::Table {
-    yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+if !matches!(
+    remove_type,
+    ast::ObjectType::Table | ast::ObjectType::View | ast::ObjectType::Index
+) {
+    yyerror(&yyflocs[(2) - 1], "only DROP TABLE/VIEW/INDEX is supported");
     YYERROR();
 }
 let mut n = ast::DropStmt::default();
@@ -8892,8 +8895,11 @@ $$ = ast::Node::DropStmt(Box::new(n));
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 let remove_type: ast::ObjectType = $2;
-if remove_type != ast::ObjectType::Table {
-    yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+if !matches!(
+    remove_type,
+    ast::ObjectType::Table | ast::ObjectType::View | ast::ObjectType::Index
+) {
+    yyerror(&yyflocs[(2) - 1], "only DROP TABLE/VIEW/INDEX is supported");
     YYERROR();
 }
 let mut n = ast::DropStmt::default();
@@ -9027,8 +9033,13 @@ YYERROR();
 // C: 					n->behavior = $5;
 // C: 					n->concurrent = true;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
-YYERROR();
+let mut n = ast::DropStmt::default();
+n.remove_type = ast::ObjectType::Index;
+n.missing_ok = false;
+n.objects = $4;
+n.behavior = $5;
+n.concurrent = true;
+$$ = ast::Node::DropStmt(Box::new(n));
 }
 			| DROP INDEX CONCURRENTLY IF_P EXISTS any_name_list opt_drop_behavior
 				{
@@ -9041,8 +9052,13 @@ YYERROR();
 // C: 					n->behavior = $7;
 // C: 					n->concurrent = true;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
-YYERROR();
+let mut n = ast::DropStmt::default();
+n.remove_type = ast::ObjectType::Index;
+n.missing_ok = true;
+n.objects = $6;
+n.behavior = $7;
+n.concurrent = true;
+$$ = ast::Node::DropStmt(Box::new(n));
 }
 		;
 
@@ -9058,7 +9074,7 @@ $$ = ast::ObjectType::Table;
 }
 			| VIEW									{
 // C:  $$ = OBJECT_VIEW;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::View;
 }
 			| MATERIALIZED VIEW						{
 // C:  $$ = OBJECT_MATVIEW;
@@ -9066,7 +9082,7 @@ $$ = ast::ObjectType::Table;
 }
 			| INDEX									{
 // C:  $$ = OBJECT_INDEX;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Index;
 }
 			| FOREIGN TABLE							{
 // C:  $$ = OBJECT_FOREIGN_TABLE;
@@ -16241,12 +16257,7 @@ let relation: ast::RangeVar = $4;
 let rest: ast::InsertStmt = $5;
 let on_conflict: ast::Node = $6;
 let returning_list: Vec<ast::Node> = $7;
-// WITH 自第九片起直译（opt_with_clause → Node::WithClause）；ON CONFLICT
-// 仍未建模：非空即显式拒绝，避免静默丢冲突语义。
-if !on_conflict.is_empty() {
-    yyerror(&yyflocs[(6) - 1], "ON CONFLICT is not supported");
-    YYERROR();
-}
+// WITH 自第九片起直译；ON CONFLICT 自本片起直译为 Node::OnConflictClause。
 let mut n = rest;
 n.relation = relation;
 n.on_conflict_clause = Box::new(on_conflict);
@@ -16304,9 +16315,12 @@ $$ = n;
 // C: 					$$->cols = NIL;
 // C: 					$$->override = $2;
 // C: 					$$->selectStmt = $4;
-  // OVERRIDING（override_kind 未建模）显式拒绝，不静默丢 GENERATED 语义。
-  yyerror(&yyflocs[(1) - 1], "OVERRIDING is not supported");
-  YYERROR();
+let override_code: i64 = $2;
+let mut n = ast::InsertStmt::default();
+n.cols = Vec::new();
+n.override_kind = ast::OverridingKind::from_code(override_code);
+n.select_stmt = Box::new($4);
+$$ = n;
 }
 			| '(' insert_column_list ')' SelectStmt
 				{
@@ -16326,9 +16340,12 @@ $$ = n;
 // C: 					$$->cols = $2;
 // C: 					$$->override = $5;
 // C: 					$$->selectStmt = $7;
-  // OVERRIDING 显式拒绝（锚在 OVERRIDING）。
-  yyerror(&yyflocs[(4) - 1], "OVERRIDING is not supported");
-  YYERROR();
+let override_code: i64 = $5;
+let mut n = ast::InsertStmt::default();
+n.cols = $2;
+n.override_kind = ast::OverridingKind::from_code(override_code);
+n.select_stmt = Box::new($7);
+$$ = n;
 }
 			| DEFAULT VALUES
 				{
@@ -16336,20 +16353,21 @@ $$ = n;
 // C: 					$$ = makeNode(InsertStmt);
 // C: 					$$->cols = NIL;
 // C: 					$$->selectStmt = NULL;
-  // DEFAULT VALUES 未实现（selectStmt = NULL 未建模）：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "DEFAULT VALUES is not supported");
-  YYERROR();
+let mut n = ast::InsertStmt::default();
+n.cols = Vec::new();
+n.select_stmt = Box::new(ast::Node::Empty);
+$$ = n;
 }
 		;
 
 override_kind:
 			USER		{
 // C:  $$ = OVERRIDING_USER_VALUE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 1i64;
 }
 			| SYSTEM_P	{
 // C:  $$ = OVERRIDING_SYSTEM_VALUE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 2i64;
 }
 		;
 
@@ -16404,9 +16422,16 @@ opt_on_conflict:
 // C: 					$$->targetList = $7;
 // C: 					$$->whereClause = $8;
 // C: 					$$->location = @1;
-  // ON CONFLICT（upsert）未实现：显式拒绝，不静默丢冲突处理语义。
-  yyerror(&yyflocs[(1) - 1], "ON CONFLICT is not supported");
-  YYERROR();
+let infer: Option<ast::InferClause> = $3;
+let target_list: Vec<ast::Node> = $7;
+let where_clause: ast::Node = $8;
+let mut n = ast::OnConflictClause::default();
+n.action = ast::OnConflictAction::Update;
+n.infer = infer;
+n.target_list = target_list;
+n.where_clause = Box::new(where_clause);
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::OnConflictClause(Box::new(n));
 }
 			|
 			ON CONFLICT opt_conf_expr DO NOTHING
@@ -16418,9 +16443,14 @@ opt_on_conflict:
 // C: 					$$->targetList = NIL;
 // C: 					$$->whereClause = NULL;
 // C: 					$$->location = @1;
-  // ON CONFLICT DO NOTHING 同样未实现：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "ON CONFLICT is not supported");
-  YYERROR();
+let infer: Option<ast::InferClause> = $3;
+let mut n = ast::OnConflictClause::default();
+n.action = ast::OnConflictAction::Nothing;
+n.infer = infer;
+n.target_list = Vec::new();
+n.where_clause = Box::new(ast::Node::Empty);
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::OnConflictClause(Box::new(n));
 }
 			| /*EMPTY*/
 				{
@@ -16441,7 +16471,12 @@ opt_conf_expr:
 // C: 					$$->conname = NULL;
 // C: 					$$->location = @1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::InferClause::default();
+n.index_elems = $2;
+n.where_clause = Box::new($4);
+n.conname = None;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = Some(n);
 }
 			|
 			ON CONSTRAINT name
@@ -16453,14 +16488,19 @@ opt_conf_expr:
 // C: 					$$->conname = $3;
 // C: 					$$->location = @1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::InferClause::default();
+n.index_elems = Vec::new();
+n.where_clause = Box::new(ast::Node::Empty);
+n.conname = Some($3);
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = Some(n);
 }
 			| /*EMPTY*/
 				{
 
 // C: 					$$ = NULL;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = None;
 }
 		;
 
@@ -16500,11 +16540,7 @@ let relation: ast::RangeVar = $4;
 let using_clause: Vec<ast::Node> = $5;
 let where_clause: ast::Node = $6;
 let returning_list: Vec<ast::Node> = $7;
-// WITH 自第九片起直译；DELETE ... USING 仍未实现，非空即显式拒绝。
-if !using_clause.is_empty() {
-    yyerror(&yyflocs[(5) - 1], "DELETE ... USING is not supported");
-    YYERROR();
-}
+// WITH 自第九片起直译；DELETE ... USING 自本片起直译。
 let mut n = ast::DeleteStmt::default();
 n.relation = relation;
 n.using_clause = using_clause;
@@ -16518,9 +16554,7 @@ $$ = ast::Node::DeleteStmt(Box::new(n));
 using_clause:
 				USING from_list						{
 // C:  $$ = $2;
-  // DELETE ... USING 未实现：显式拒绝（锚在 USING）。
-  yyerror(&yyflocs[(1) - 1], "DELETE ... USING is not supported");
-  YYERROR();
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
@@ -16649,11 +16683,7 @@ let target_list: Vec<ast::Node> = $5;
 let from_clause: Vec<ast::Node> = $6;
 let where_clause: ast::Node = $7;
 let returning_list: Vec<ast::Node> = $8;
-// WITH 自第九片起直译；UPDATE ... FROM 仍未实现，非空即显式拒绝。
-if !from_clause.is_empty() {
-    yyerror(&yyflocs[(6) - 1], "UPDATE ... FROM is not supported");
-    YYERROR();
-}
+// WITH 自第九片起直译；UPDATE ... FROM 自本片起直译。
 let mut n = ast::UpdateStmt::default();
 n.relation = relation;
 n.target_list = target_list;
@@ -16710,9 +16740,26 @@ $$ = vec![ast::Node::ResTarget(target)];
 // C: 					}
 
 // C: 					$$ = $2;
-  // 多列赋值（MultiAssignRef）未建模：显式拒绝，不静默丢列映射。
-  yyerror(&yyflocs[(1) - 1], "multi-column UPDATE SET is not supported");
-  YYERROR();
+let targets: Vec<ast::Node> = $2;
+let source: ast::Node = $5;
+let ncolumns = targets.len() as i32;
+let mut out: Vec<ast::Node> = Vec::with_capacity(targets.len());
+let mut colno = 1i32;
+for target in targets {
+    let ast::Node::ResTarget(mut rt) = target else {
+        yyerror(&yyflocs[(2) - 1], "multi-column UPDATE SET is not supported");
+        YYERROR();
+        break;
+    };
+    let mut r = ast::MultiAssignRef::default();
+    r.source = Box::new(source.clone());
+    r.colno = colno;
+    r.ncolumns = ncolumns;
+    rt.val = Box::new(ast::Node::MultiAssignRef(Box::new(r)));
+    out.push(ast::Node::ResTarget(rt));
+    colno += 1;
+}
+$$ = out;
 }
 		;
 
@@ -18756,13 +18803,25 @@ $$ = n;
 // C: 					}
 // C: 					$$ = n;
 
-// USING 形态在 join_qual 动作里已显式拒绝，$5 只可能是 ON 的 a_expr。
+// join_qual 的 JoinQual 枚举已区分 USING/ON（等价于上游 IsA(List)）。
 let mut n = ast::JoinExpr::default();
 n.jointype = $2;
 n.is_natural = false;
 n.larg = Box::new($1);
 n.rarg = Box::new($4);
-n.quals = Box::new($5);
+let qual: ast::JoinQual = $5;
+match qual {
+    ast::JoinQual::Using { columns, alias } => {
+        n.using_clause = columns;
+        n.join_using_alias = alias;
+        n.quals = Box::new(ast::Node::Empty);
+    }
+    ast::JoinQual::On(q) => {
+        n.using_clause = Vec::new();
+        n.join_using_alias = None;
+        n.quals = Box::new(q);
+    }
+}
 $$ = n;
 }
 			| table_ref JOIN table_ref join_qual
@@ -18793,7 +18852,19 @@ n.jointype = ast::JoinType::Inner;
 n.is_natural = false;
 n.larg = Box::new($1);
 n.rarg = Box::new($3);
-n.quals = Box::new($4);
+let qual: ast::JoinQual = $4;
+match qual {
+    ast::JoinQual::Using { columns, alias } => {
+        n.using_clause = columns;
+        n.join_using_alias = alias;
+        n.quals = Box::new(ast::Node::Empty);
+    }
+    ast::JoinQual::On(q) => {
+        n.using_clause = Vec::new();
+        n.join_using_alias = None;
+        n.quals = Box::new(q);
+    }
+}
 $$ = n;
 }
 			| table_ref NATURAL join_type JOIN table_ref
@@ -18810,9 +18881,16 @@ $$ = n;
 // C: 					n->quals = NULL; /* fill later */
 // C: 					$$ = n;
 
-  // NATURAL JOIN 隐式列匹配未建模：显式拒绝（锚在 NATURAL）。
-  yyerror(&yyflocs[(2) - 1], "NATURAL JOIN is not supported");
-  YYERROR();
+// NATURAL：列匹配延后到分析阶段，解析期只记录 isNatural 与连接类型。
+let mut n = ast::JoinExpr::default();
+n.jointype = $3;
+n.is_natural = true;
+n.larg = Box::new($1);
+n.rarg = Box::new($5);
+n.using_clause = Vec::new();
+n.join_using_alias = None;
+n.quals = Box::new(ast::Node::Empty);
+$$ = n;
 }
 			| table_ref NATURAL JOIN table_ref
 				{
@@ -18829,9 +18907,16 @@ $$ = n;
 // C: 					n->quals = NULL; /* fill later */
 // C: 					$$ = n;
 
-  // NATURAL JOIN 隐式列匹配未建模：显式拒绝（锚在 NATURAL）。
-  yyerror(&yyflocs[(2) - 1], "NATURAL JOIN is not supported");
-  YYERROR();
+// NATURAL JOIN 无连接类型修饰：jointype = JOIN_INNER。
+let mut n = ast::JoinExpr::default();
+n.jointype = ast::JoinType::Inner;
+n.is_natural = true;
+n.larg = Box::new($1);
+n.rarg = Box::new($4);
+n.using_clause = Vec::new();
+n.join_using_alias = None;
+n.quals = Box::new(ast::Node::Empty);
+$$ = n;
 }
 		;
 
@@ -18904,7 +18989,7 @@ opt_alias_clause_for_join_using:
 // C: 					$$->aliasname = $2;
 // C: 					/* the column name list will be inserted later */
 
-// 仅在 JOIN … USING 路径可达；USING 本身在 join_qual 动作显式拒绝。
+// 仅在 JOIN … USING 路径可达；作为 JoinQual::Using.alias 传给 JoinExpr。
 let mut a = ast::Alias::default();
 a.aliasname = $2;
 $$ = Some(a);
@@ -19003,18 +19088,17 @@ join_qual: USING '(' name_list ')' opt_alias_clause_for_join_using
 
 // C: 					$$ = (Node *) list_make2($3, $5);
 
-  // JOIN … USING (…) 的列名合并语义未建模：显式拒绝（锚在 USING）。
-  yyerror(&yyflocs[(1) - 1], "JOIN USING (…) is not supported");
-  YYERROR();
+// 上游二元 List = [列名子列表, Alias/NULL]；这里用 JoinQual::Using 显式建模。
+let columns: Vec<ast::Node> = $3;
+let alias: Option<ast::Alias> = $5;
+$$ = ast::JoinQual::Using { columns, alias };
 }
 			| ON a_expr
 				{
 
 // C: 					$$ = $2;
 
-// 与上游区分 ON/USING 的 `IsA($5, List)` 判定等价：USING 已在上一条
-// 规则显式拒绝，本规则只会是 ON 谓词。
-$$ = $2;
+$$ = ast::JoinQual::On($2);
 }
 		;
 

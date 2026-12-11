@@ -31,7 +31,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
-| P1 PG | 🚧 第十二片完成（2026-12-12） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（57,207 行，sha256 `91811925…`，1,571 桩，动作臂 2,177）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP`；直译 445 / 显式拒绝 161 / 桩 1,571。账本 `docs/ACTION-TRANSLATION.md` |
+| P1 PG | 🚧 第十三片完成（2026-12-12） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（57,291 行，sha256 `52e0d02d…`，1,564 桩，动作臂 2,177）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；直译 464 / 显式拒绝 149 / 桩 1,564。账本 `docs/ACTION-TRANSLATION.md` |
 | P2 MySQL | 🚧 第十二片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（59,725 行，sha256 `9ce6ba6b…`，1,452 桩，`yyerror(` 533，动作臂 1,984）。词法 + AST + 动作直译 341 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 + 查询组合片 26 + JOIN/DML 扩展片 13）+ 显式拒绝 174 臂 + 防御性拒绝 342 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；COALESCE/窗口/FILTER 显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标、ARRAY 后缀、CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER/FILTER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`（adapt 扩展）、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；TABLE、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 INSERT…WITH…SELECT；递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）、DML（`INSERT [IGNORE] INTO … VALUES`（多行）/`INSERT … SELECT` + `ON DUPLICATE KEY UPDATE`、`REPLACE [INTO] …`、单表 `UPDATE [IGNORE] … SET … [WHERE] [ORDER BY] [LIMIT]`、单表 `DELETE FROM … [WHERE] [ORDER BY] [LIMIT]`；优先级/PARTITION/hint/多表/`INSERT … SET`/`DELETE IGNORE` 显式拒绝）与 DDL（`CREATE TABLE` 类型/可空/默认值/PK/UNIQUE/复合键/ENGINE、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]`；SELECT/LIKE 变体、TEMPORARY、分区、字符集、AUTO_INCREMENT、生成列、FK/CHECK、函数索引、CREATE VIEW 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 - **P2 MySQL 语料/fuzz（2026-12-12）**：`tests/my_corpus.rs` 对
@@ -481,20 +481,42 @@ EXPLAIN。
 - 统计：直译 445 条、显式拒绝 161 条、桩 1,571 条（445 + 161 + 1,571 =
   2,177）；第十二片新增直译 30 条（6 条由拒绝臂转正、24 条由桩转正）。
 
+### PP10b 第十三片：DML + JOIN 扩展（2026-12-12）
+
+- JOIN：`NATURAL [INNER|LEFT|RIGHT|FULL] [OUTER] JOIN`（`is_natural`）、
+  `JOIN … USING (cols) [AS alias]`（`using_clause`/`join_using_alias`；
+  `join_qual` 改为 `JoinQual::{On,Using}`）。
+- UPDATE：`SET (a, b) = row`（`MultiAssignRef` + canonical 折叠）、
+  `UPDATE … FROM …`；DELETE：`DELETE … USING …`。
+- INSERT：`ON CONFLICT [target] DO NOTHING | DO UPDATE SET … [WHERE …]`
+  （`OnConflictClause`/`InferClause`）、`DEFAULT VALUES`、
+  `OVERRIDING {USER|SYSTEM} VALUE`。
+- DROP：`DROP INDEX [CONCURRENTLY] [IF EXISTS]`、`DROP VIEW [IF EXISTS]`
+  （`ObjectType::{View,Index}`）。
+- 测试：`tests/pg_dml_join_ext_roundtrip.rs`（13 例，含 canonical 文本与
+  `parse -> unparse -> parse` span 同构 + 负例）；`pg_ddl_roundtrip` 的
+  `DROP INDEX/VIEW` 拒绝断言改为正例。
+- 生成物：`parser_gen.rs` 57,291 行，sha256
+  `52e0d02d93515d81d7391d9eaeaddcc288a294619c4099ca68ff0c68c138ff66`，
+  `TODO(adapt)` 1,564。
+- 统计：直译 464 / 显式拒绝 149 / 桩 1,564（464 + 149 + 1,564 = 2,177）；
+  第十三片新增直译 19 条（12 条由拒绝臂转正、7 条由桩转正）。
+
 ### PP10b 语料与无 panic fuzz（2026-12-12）
 
-- `tests/pg_corpus.rs` + `tests/corpus/pg_compat.txt`：**584 条**语句
-  （**509 checked** + **75 gaps**，全部 distinct）。checked 行要求
+- `tests/pg_corpus.rs` + `tests/corpus/pg_compat.txt`：**600 条**语句
+  （**536 checked** + **64 gaps**，全部 distinct）。checked 行要求
   `parse -> unparse -> parse` 后 `ParseTree`（含字节位置）完全相等，且
   unparse 文本不动点；语料写作 canonical unparse 形态（位置相等的前提）。
   覆盖字面量/运算符优先级/函数与聚合/JOIN/DISTINCT/GROUP/HAVING/ORDER
   NULLS/LIMIT/OFFSET/FETCH/集合运算/CTE/子查询/DML/基础 DDL/第十一片
-  表达式/第十二片窗口与聚合装饰。gap 快照 `tests/corpus/pg_compat.gaps`
-  （`kind\tSQL\tmessage`，`UPDATE_GAPS=1` 重生成）锁定 75 条显式拒绝/
+  表达式/第十二片窗口与聚合装饰/第十三片 NATURAL/USING、UPDATE FROM 与
+  行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、
+  DROP INDEX/VIEW。gap 快照 `tests/corpus/pg_compat.gaps`
+  （`kind\tSQL\tmessage`，`UPDATE_GAPS=1` 重生成）锁定 64 条显式拒绝/
   词法错误（SIMILAR/IS DISTINCT/`::real`/未知类型/`INTERVAL`/`BIT`/`TIME`/
-  非白名单类型化字面量/`COALESCE`/`VARIADIC`/命名实参/NATURAL/USING/
-  LATERAL/ANY/ALL/ARRAY/递归 CTE/SEARCH/CYCLE/ON CONFLICT/OVERRIDING/
-  DEFAULT VALUES/UPDATE FROM/DELETE USING/多列 SET/CURRENT OF/高级 DDL/
+  非白名单类型化字面量/`COALESCE`/`VARIADIC`/命名实参/
+  LATERAL/ANY/ALL/ARRAY/递归 CTE/SEARCH/CYCLE/CURRENT OF/高级 DDL/
   未闭合注释与串等）。
 - `tests/pg_fuzz.rs`：std-only xorshift64，**2100 次**（token 字母表随机、
   任意字节 lossy、种子 token 变异 + 17 条有效种子基线）；`catch_unwind`
@@ -507,7 +529,8 @@ EXPLAIN。
      message，`into_error` 再包一层，产生 "syntax error at …: syntax error
      at …: …" 重复前缀。改为只存 message（span 单独存）。
 - 生成物未改动（当时 `parser_gen.rs` sha256 为 `ddf00798…`；
-  第十一片后为 `4d59b8cb…`，第十二片后为 `91811925…`，见上）。
+  第十一片后为 `4d59b8cb…`，第十二片后为 `91811925…`，第十三片后为
+  `52e0d02d…`，见上）。
 
 ## P1 入口（续作指引）
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定

@@ -102,6 +102,10 @@ pub enum Node {
     AlterTableCmd(Box<AlterTableCmd>),
     /// 索引列（`IndexElem`，`index_params` 列表元素）。
     IndexElem(Box<IndexElem>),
+    /// `ON CONFLICT` 子句（`OnConflictClause`）。
+    OnConflictClause(Box<OnConflictClause>),
+    /// `MultiAssignRef`（`UPDATE … SET (a, b) = row` 的单列映射项）。
+    MultiAssignRef(Box<MultiAssignRef>),
 }
 
 impl Node {
@@ -251,8 +255,8 @@ impl SelectStmt {
 
 /// PG `OverridingKind`（`INSERT … OVERRIDING {USER|SYSTEM} VALUE`）。
 ///
-/// `OVERRIDING` 本片显式拒绝，正常路径恒为 [`OverridingKind::None`]；保留
-/// 判别值以对齐上游 `InsertStmt.override` 字段。
+/// 判别值顺序与上游一致（0/1/2）；`override_kind` 规则产出数值码，由
+/// [`OverridingKind::from_code`] 转回枚举。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OverridingKind {
     /// `OVERRIDING_NOT_SET`。
@@ -264,35 +268,46 @@ pub enum OverridingKind {
     System,
 }
 
+impl OverridingKind {
+    /// 上游枚举数值 → 判别值。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => OverridingKind::User,
+            2 => OverridingKind::System,
+            _ => OverridingKind::None,
+        }
+    }
+}
+
 /// PG `InsertStmt`（`parsenodes.h`）。
 ///
-/// 字段名与上游一致（Rust 风格命名）。`onConflictClause` 未建模
-/// （`ON CONFLICT` 在语法动作里显式拒绝）：空形态用 `Node::Empty` 表示上游
-/// `NULL`；`withClause` 自第九片起建模（`Node::WithClause`，空形态
-/// `Node::Empty`）。`selectStmt` 为 `INSERT … VALUES` 或
-/// `INSERT … SELECT` 的源查询（`Node::SelectStmt`）。
+/// 字段名与上游一致（Rust 风格命名）。`onConflictClause` 用
+/// `Node::OnConflictClause` 建模（无则 `Node::Empty`）；`withClause` 自第九片
+/// 起建模（`Node::WithClause`，空形态 `Node::Empty`）。`selectStmt` 为
+/// `INSERT … VALUES` 或 `INSERT … SELECT` 的源查询（`Node::SelectStmt`）；
+/// `INSERT … DEFAULT VALUES` 的 `selectStmt = NULL` 用 `Node::Empty` 表示。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InsertStmt {
     /// `relation`（目标表，含可选 `AS alias`）。
     pub relation: RangeVar,
     /// `cols`（`INSERT INTO t (a, b)` 的目标列，元素为 `ResTarget`，`val` 为空）。
     pub cols: Vec<Node>,
-    /// `selectStmt`（源查询：`VALUES` 或 `SELECT`；`DEFAULT VALUES` 已拒绝）。
+    /// `selectStmt`（源查询：`VALUES` / `SELECT`；`DEFAULT VALUES` 为 `Node::Empty`）。
     pub select_stmt: Box<Node>,
-    /// `onConflictClause`（`ON CONFLICT` 显式拒绝，恒为 `Node::Empty`）。
+    /// `onConflictClause`（`Node::OnConflictClause`；无则 `Node::Empty`）。
     pub on_conflict_clause: Box<Node>,
     /// `returningList`（`RETURNING` 的 `ResTarget` 列表；无则空）。
     pub returning_list: Vec<Node>,
     /// `withClause`（`WITH …`；无则 `Node::Empty`）。
     pub with_clause: Box<Node>,
-    /// `override`（`OVERRIDING` 显式拒绝，恒为 [`OverridingKind::None`]）。
+    /// `override`（`OVERRIDING {USER|SYSTEM} VALUE`；无则 `None`）。
     pub override_kind: OverridingKind,
 }
 
 /// PG `UpdateStmt`（`parsenodes.h`）。
 ///
-/// `targetList` 的元素是 `ResTarget { name, val }`（`SET col = expr`）；
-/// `UPDATE … FROM` 显式拒绝，`fromClause` 正常路径恒为空。
+/// `targetList` 的元素是 `ResTarget { name, val }`（`SET col = expr`）；行赋值
+/// `SET (a, b) = expr` 的 `val` 为 `Node::MultiAssignRef`（每列一项）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpdateStmt {
     /// `relation`（目标表，含可选别名）。
@@ -301,7 +316,7 @@ pub struct UpdateStmt {
     pub target_list: Vec<Node>,
     /// `whereClause`（`Node::Empty` = 无 WHERE）。
     pub where_clause: Box<Node>,
-    /// `fromClause`（`UPDATE … FROM` 显式拒绝，正常路径恒为空）。
+    /// `fromClause`（`UPDATE … FROM` 的 `from_list`；无则空）。
     pub from_clause: Vec<Node>,
     /// `returningList`（`RETURNING` 的 `ResTarget` 列表；无则空）。
     pub returning_list: Vec<Node>,
@@ -311,12 +326,12 @@ pub struct UpdateStmt {
 
 /// PG `DeleteStmt`（`parsenodes.h`）。
 ///
-/// `DELETE … USING` 显式拒绝，`usingClause` 正常路径恒为空。
+/// `usingClause` 对应 `DELETE … USING from_list`（无则空）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeleteStmt {
     /// `relation`（目标表，含可选别名）。
     pub relation: RangeVar,
-    /// `usingClause`（`DELETE … USING` 显式拒绝，正常路径恒为空）。
+    /// `usingClause`（`DELETE … USING` 的 `from_list`；无则空）。
     pub using_clause: Vec<Node>,
     /// `whereClause`（`Node::Empty` = 无 WHERE）。
     pub where_clause: Box<Node>,
@@ -336,6 +351,64 @@ pub struct ResTarget {
     /// 表达式（对应上游 `Node *`，NULL 用 `Node::Empty`）。
     pub val: Box<Node>,
     /// 表达式起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `MultiAssignRef`（`UPDATE … SET (a, b) = <source>` 的列映射）。
+///
+/// 上游 `set_clause: '(' set_target_list ')' '=' a_expr` 为每个目标列生成
+/// 一个 `MultiAssignRef`，`source` 指向同一 RHS 表达式，`colno` 从 1 递增，
+/// `ncolumns` 为列数。canonical unparse 依赖这三个字段把同一 `source` 的
+/// 连续目标列重新折叠为 `(a, b) = <source>`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MultiAssignRef {
+    /// `source`（RHS 行表达式；每个映射项各持一份克隆，对应上游共享指针）。
+    pub source: Box<Node>,
+    /// `colno`（1-based 列序号）。
+    pub colno: i32,
+    /// `ncolumns`（本次行赋值的列总数）。
+    pub ncolumns: i32,
+}
+
+/// PG `OnConflictAction`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnConflictAction {
+    /// `ONCONFLICT_NOTHING`（`DO NOTHING`）。
+    #[default]
+    Nothing,
+    /// `ONCONFLICT_UPDATE`（`DO UPDATE SET …`）。
+    Update,
+}
+
+/// PG `InferClause`（`ON CONFLICT` 的冲突目标）。
+///
+/// 两种书写形态：`( index_params ) [WHERE …]`（`index_elems` 非空、
+/// `conname = None`）与 `ON CONSTRAINT name`（`index_elems` 空、
+/// `conname = Some`）。空目标（直接 `DO …`）在上层用 `Option::None` 表示。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InferClause {
+    /// `indexElems`（`Node::IndexElem` 列表）。
+    pub index_elems: Vec<Node>,
+    /// `whereClause`（`ON CONFLICT (…) WHERE …` 的推断谓词；无则 `Node::Empty`）。
+    pub where_clause: Box<Node>,
+    /// `conname`（`ON CONSTRAINT name`；无则 `None`）。
+    pub conname: Option<String>,
+    /// `location`（`(` 或 `ON` 的字节偏移）。
+    pub location: i32,
+}
+
+/// PG `OnConflictClause`（`INSERT … ON CONFLICT …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OnConflictClause {
+    /// `action`。
+    pub action: OnConflictAction,
+    /// `infer`（冲突目标；无目标为 `None`，对应上游 `NULL`）。
+    pub infer: Option<InferClause>,
+    /// `targetList`（`DO UPDATE SET` 的 `ResTarget` 列表；`DO NOTHING` 为空）。
+    pub target_list: Vec<Node>,
+    /// `whereClause`（`DO UPDATE … WHERE …`；无则 `Node::Empty`）。
+    pub where_clause: Box<Node>,
+    /// `location`（`ON` 关键字字节偏移）。
     pub location: i32,
 }
 
@@ -442,6 +515,29 @@ pub enum JoinType {
     Cross,
 }
 
+/// `join_qual` 的产物：`ON` 谓词（`a_expr`）或 `USING (cols) [AS alias]`。
+///
+/// 上游把 USING 编码成二元 `List`（列名子列表 + `Alias*/NULL`），用 `IsA(List)`
+/// 与 ON 表达式区分；Rust 镜像用本枚举显式区分两种形态，语义等价。
+#[derive(Clone, Debug, PartialEq)]
+pub enum JoinQual {
+    /// `ON a_expr`。
+    On(Node),
+    /// `USING (col, …) [AS alias]`。
+    Using {
+        /// `USING` 列名（`Node::String` 列表）。
+        columns: Vec<Node>,
+        /// `AS alias`（上游 `join_using_alias`；无则 `None`）。
+        alias: Option<Alias>,
+    },
+}
+
+impl Default for JoinQual {
+    fn default() -> Self {
+        JoinQual::On(Node::Empty)
+    }
+}
+
 /// PG `JoinExpr`（`parsenodes.h`）。
 ///
 /// 上游字段：`jointype` / `isNatural` / `larg` / `rarg` / `usingClause` /
@@ -455,22 +551,23 @@ pub enum JoinType {
 /// `quals` 记录 `ON` 谓词的运算符偏移。`joined_table` 的语法错误按 token
 /// 锚定（`@n`），不依赖该结构。
 ///
-/// `using_clause` / `join_using_alias` 本片恒为空/`None`（`USING` 显式拒绝，
-/// 见账本 §5.1.1），字段保留以对齐上游形状；`rtindex` 由后续分析阶段填充，
+/// `NATURAL` 连接置 `is_natural = true`，`using_clause`/`quals` 均为空
+/// （列匹配由分析阶段完成）；`USING (…)` 连接填 `using_clause`（列名）与
+/// 可选的 `join_using_alias`，`quals` 为空。`rtindex` 由后续分析阶段填充，
 /// 解析期恒为 0。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoinExpr {
     /// `jointype`。
     pub jointype: JoinType,
-    /// `isNatural`（`NATURAL` 显式拒绝，正常路径恒为 `false`）。
+    /// `isNatural`（`NATURAL [INNER|LEFT|RIGHT|FULL] [OUTER] JOIN`）。
     pub is_natural: bool,
     /// `larg`（左子树，对应上游 `Node *`）。
     pub larg: Box<Node>,
     /// `rarg`（右子树）。
     pub rarg: Box<Node>,
-    /// `usingClause`（`USING (…)` 的列名列表；本片恒为空）。
+    /// `usingClause`（`USING (…)` 的列名列表；`NATURAL`/`ON` 形态为空）。
     pub using_clause: Vec<Node>,
-    /// `join_using_alias`（`JOIN … USING (…) AS x`；本片恒为 `None`）。
+    /// `join_using_alias`（`JOIN … USING (…) AS x`；无则 `None`）。
     pub join_using_alias: Option<Alias>,
     /// `quals`（`ON` 谓词；无 ON 为 `Node::Empty`，对应上游 `NULL`）。
     pub quals: Box<Node>,
@@ -873,9 +970,8 @@ pub const FRAMEOPTION_EXCLUDE_GROUP: i32 = 0x10000;
 /// `FRAMEOPTION_EXCLUDE_TIES`。
 pub const FRAMEOPTION_EXCLUDE_TIES: i32 = 0x20000;
 /// `FRAMEOPTION_DEFAULTS`（`RANGE UNBOUNDED PRECEDING`，即无显式 frame）。
-pub const FRAMEOPTION_DEFAULTS: i32 = FRAMEOPTION_RANGE
-    | FRAMEOPTION_START_UNBOUNDED_PRECEDING
-    | FRAMEOPTION_END_CURRENT_ROW;
+pub const FRAMEOPTION_DEFAULTS: i32 =
+    FRAMEOPTION_RANGE | FRAMEOPTION_START_UNBOUNDED_PRECEDING | FRAMEOPTION_END_CURRENT_ROW;
 
 /// PG `FuncCall`（原始解析树的函数/聚合调用）。
 ///
@@ -1613,8 +1709,9 @@ pub struct IndexStmt {
 
 /// PG `ObjectType`（`nodes/parsenodes.h`）。
 ///
-/// 本片只支持 `DROP TABLE`；其余对象类型在 `object_type_any_name` 的
-/// 未翻译分支上保持 [`ObjectType::Unknown`] 并被 `DropStmt` 动作显式拒绝。
+/// 支持 `DROP TABLE` / `DROP VIEW` / `DROP INDEX`；其余对象类型在
+/// `object_type_any_name` 的未翻译分支上保持 [`ObjectType::Unknown`] 并被
+/// `DropStmt` 动作显式拒绝。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ObjectType {
     /// 未知 / 未支持对象类型（默认值，防止静默当作 TABLE）。
@@ -1622,6 +1719,10 @@ pub enum ObjectType {
     Unknown,
     /// `OBJECT_TABLE`。
     Table,
+    /// `OBJECT_VIEW`。
+    View,
+    /// `OBJECT_INDEX`。
+    Index,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -1634,7 +1735,7 @@ pub enum DropBehavior {
     Cascade,
 }
 
-/// PG `DropStmt`（本片只支持 `DROP TABLE [IF EXISTS] name[, …]`）。
+/// PG `DropStmt`（支持 `DROP TABLE / VIEW / INDEX [CONCURRENTLY] [IF EXISTS] name[, …]`）。
 ///
 /// `objects` 的元素是 `Node::List`（限定名 `String` 列表），与上游
 /// `List *objects` 的“列表的列表”形状一致。
@@ -1648,7 +1749,7 @@ pub struct DropStmt {
     pub behavior: DropBehavior,
     /// `missing_ok`（`IF EXISTS`）。
     pub missing_ok: bool,
-    /// `concurrent`（`DROP INDEX CONCURRENTLY`；本片拒绝，恒 `false`）。
+    /// `concurrent`（`DROP INDEX CONCURRENTLY`）。
     pub concurrent: bool,
 }
 
@@ -1710,6 +1811,7 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
             ins.relation.relname == name
                 || query_references_relation(&ins.select_stmt, name)
                 || ins.cols.iter().any(|n| query_references_relation(n, name))
+                || query_references_relation(&ins.on_conflict_clause, name)
                 || ins
                     .returning_list
                     .iter()
@@ -1763,6 +1865,23 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
             query_references_relation(&j.larg, name)
                 || query_references_relation(&j.rarg, name)
                 || query_references_relation(&j.quals, name)
+                || j.using_clause
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+        }
+        Node::MultiAssignRef(r) => query_references_relation(&r.source, name),
+        Node::OnConflictClause(oc) => {
+            oc.infer.as_ref().is_some_and(|infer| {
+                infer
+                    .index_elems
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                    || query_references_relation(&infer.where_clause, name)
+            }) || oc
+                .target_list
+                .iter()
+                .any(|n| query_references_relation(n, name))
+                || query_references_relation(&oc.where_clause, name)
         }
         Node::AExpr(e) => {
             e.name.iter().any(|n| query_references_relation(n, name))
@@ -1785,8 +1904,7 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
                 || query_references_relation(&c.defresult, name)
         }
         Node::CaseWhen(w) => {
-            query_references_relation(&w.expr, name)
-                || query_references_relation(&w.result, name)
+            query_references_relation(&w.expr, name) || query_references_relation(&w.result, name)
         }
         Node::RowExpr(r) => r.args.iter().any(|n| query_references_relation(n, name)),
         Node::FuncCall(f) => {
@@ -1941,8 +2059,13 @@ pub struct CoreYySType {
     /// `Node::InsertStmt` 包装）
     pub istmt: InsertStmt,
     /// `%type <onconflict>`（opt_on_conflict；上游是 `OnConflictClause *`，
-    /// `ON CONFLICT` 显式拒绝，空形态用 `Node::Empty` 占位）
+    /// 空形态用 `Node::Empty`，非空为 `Node::OnConflictClause`）
     pub onconflict: Node,
+    /// `%type <infer>`（opt_conf_expr；上游是 `InferClause *`，空形态 `None`）
+    pub infer: Option<InferClause>,
+    /// `%type <jqual>`（join_qual；上游 `ON` 返回 `a_expr`、`USING` 返回
+    /// 二元 `List`，这里用显式枚举区分）
+    pub jqual: JoinQual,
     /// `%type <with>`（with_clause / opt_with_clause；上游是 `WithClause *`，
     /// `WITH` 显式拒绝，空形态用 `Node::Empty` 占位）
     pub with: Node,

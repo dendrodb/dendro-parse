@@ -8,33 +8,33 @@
 
 - [ ] **PP1 PG P1：AST/动作直译完成**
   - 现状：`docs/PROGRESS.md` 显示 PG 奠基已提交（519 终端/3285 规则/6223 状态），
-    YyLexer 接胶与端到端 smoke 已绿；PP10b 已推进到第十二片（2026-12-12）：
-    直译 445 / 显式拒绝 161 / 桩 1,571（2,177 动作臂）。已支持
+    YyLexer 接胶与端到端 smoke 已绿；PP10b 已推进到第十三片（2026-12-12）：
+    直译 464 / 显式拒绝 149 / 桩 1,564（2,177 动作臂）。已支持
     SELECT（常量/列/别名/`*`/FROM/JOIN/WHERE/GROUP/HAVING/ORDER/LIMIT/
     集合运算/`VALUES`/`DISTINCT`/函数/CASE/CAST/`::`/COLLATE/行构造器/
     类型化字面量/`IS TRUE` 族/`^`/窗口 `OVER` 与 `WINDOW`/frame/
-    `FILTER`/聚合 `DISTINCT`/`WITHIN GROUP`）、DML（`INSERT`/`UPDATE`/
-    `DELETE` + `RETURNING`）、`WITH [RECURSIVE]`/CTE、FROM 子查询、标量/
-    `EXISTS`/`IN (subquery)`、基础 DDL（`CREATE TABLE`/`CREATE [UNIQUE]
-    INDEX`/`DROP TABLE`/`ALTER TABLE ADD|DROP COLUMN`）；递归 CTE 体、
+    `FILTER`/聚合 `DISTINCT`/`WITHIN GROUP`）、NATURAL/USING JOIN、DML
+    （`INSERT`/`UPDATE`/`DELETE` + `RETURNING`、`ON CONFLICT`、
+    `DEFAULT VALUES`、`OVERRIDING`、`UPDATE … FROM`、行赋值、`DELETE …
+    USING`）、`WITH [RECURSIVE]`/CTE、FROM 子查询、标量/`EXISTS`/
+    `IN (subquery)`、基础 DDL（`CREATE TABLE`/`CREATE [UNIQUE] INDEX`/
+    `DROP TABLE|VIEW|INDEX`/`ALTER TABLE ADD|DROP COLUMN`）；递归 CTE 体、
     `SEARCH`/`CYCLE`、`LATERAL`、`ANY`/`ALL`/`ARRAY (subquery)`、`VARIADIC`/
-    命名实参、DDL 高级子句（FK/CHECK/GENERATED/PARTITION/INHERITS/
-    ON COMMIT/TABLESPACE/`CREATE TABLE AS`）等显式拒绝。账本
-    `docs/ACTION-TRANSLATION.md`；切片 golden 见 `tests/pg_*_roundtrip.rs`
-    （第十二片：`tests/pg_window_roundtrip.rs`）。
+    命名实参、`WHERE CURRENT OF`、DDL 高级子句（FK/CHECK/GENERATED/
+    PARTITION/INHERITS/ON COMMIT/TABLESPACE/`CREATE TABLE AS`）等显式拒绝。
+    账本 `docs/ACTION-TRANSLATION.md`；切片 golden 见 `tests/pg_*_roundtrip.rs`
+    （第十三片：`tests/pg_dml_join_ext_roundtrip.rs`）。
   - 下一步（PG）：`SIMILAR TO`/`IS [NOT] DISTINCT FROM`/
     `AT TIME ZONE`、`COALESCE`/`NULLIF`/`EXTRACT` 等 SQL 特殊函数语法、
-    `ON CONFLICT`/`OVERRIDING`/`DEFAULT VALUES`、`UPDATE … FROM`/
-    `DELETE … USING`、`NATURAL`/`USING` JOIN、`ANY`/`ALL` 数组形态、
-    CTE `SEARCH`/`CYCLE` 与递归体；剩余 DDL
-    （CHECK/FK/生成列/分区/`CREATE VIEW`）、utility/事务族。
+    `ANY`/`ALL` 数组形态、CTE `SEARCH`/`CYCLE` 与递归体、`WHERE CURRENT OF`；
+    剩余 DDL（CHECK/FK/生成列/分区/`CREATE VIEW`）、utility/事务族。
   - 验收：PG 16 常用语句（SELECT/DML/DDL/CTE/窗口/事务）AST 与上游 `pg_query` 对齐；
     golden 语料 + 错误位置测试。
 
 - [ ] **PP2 PG 验收语料与缺口清单**
   - 要求：建立 PG slt/golden 语料，逐语句标注 supported/unsupported；禁止静默降级。
-  - 现状（2026-12-12 第十二片）：`tests/pg_corpus.rs` 语料 584 条语句
-    （509 checked + 75 gaps，快照 `tests/corpus/pg_compat.gaps`）；
+  - 现状（2026-12-12 第十三片）：`tests/pg_corpus.rs` 语料 600 条语句
+    （536 checked + 64 gaps，快照 `tests/corpus/pg_compat.gaps`）；
     `tests/pg_fuzz.rs` 2100 次确定性无 panic fuzz。fuzz 暴露并修复
     未闭合块注释 EOF 死循环与词法错误消息双前缀两个真 bug。
   - 剩余：与 `pg_query`/regress `src/test/regress/sql/` oracle 的分类比对。
@@ -203,12 +203,14 @@
   - 验收：目录/依赖边界 + oracle 测试说明。
 
 - [ ] **PP10b PG 动作族直译**
-  - 现状（2026-12-12 第十二片）：已直译 **445** 条规则（首片 16 + 第二片 28 +
+  - 现状（2026-12-12 第十三片）：已直译 **464** 条规则（首片 16 + 第二片 28 +
     第三片 28 + 第四片 61 + 第五片 JOIN 13 + 第六片表达式 62 + 第七片集合运算/
     括号 6 + 第八片 DML 30 + 第九片 CTE/子查询 24 + 第十片 DDL 111 +
     第十一片 CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 36 +
-    第十二片窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 30），另有
-    **161** 条未译动作改为显式拒绝（`yyerror` + `YYERROR`），账本见
+    第十二片窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 30 +
+    第十三片 NATURAL/USING、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT、
+    DROP INDEX/VIEW 19），另有 **149** 条未译动作改为显式拒绝
+    （`yyerror` + `YYERROR`），账本见
     [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)。
     `pg::parse()` 返回 `ParseTree`，覆盖 `SELECT` 的整数/浮点/字符串/位串/
     布尔/NULL 常量、列引用（`col`/`schema.col`/`t.*`）、target 别名
@@ -273,19 +275,20 @@
     `tests/pg_case_cast_roundtrip.rs`（14 例，CASE/CAST/`::`/COLLATE/行/类型化
     字面量/IS TRUE/`^`）与
     `tests/pg_window_roundtrip.rs`（17 例，窗口/命名窗口/frame/FILTER/
-    DISTINCT/WITHIN GROUP + 负例）。
-    其余 **1,571** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）；
+    DISTINCT/WITHIN GROUP + 负例）与
+    `tests/pg_dml_join_ext_roundtrip.rs`（13 例，NATURAL/USING、UPDATE FROM/
+    行赋值、DELETE USING、ON CONFLICT、DROP INDEX/VIEW + 负例）。
+    其余 **1,564** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）；
     DDL 非 ADD/DROP 的 `ALTER TABLE` 子命令等由父规则校验统一拒绝。
   - 要求：按规则族把 C 动作译成 Rust（`RULE_C_ACTION`/`RULE_TEXT` 对照），逐批
     golden 驱动；每批一个原子提交。下一批建议：`SIMILAR TO`/
     `IS [NOT] DISTINCT FROM`/`AT TIME ZONE`/`COALESCE` 等 SQL 特殊函数语法 →
-    `ON CONFLICT`/`OVERRIDING`/`DEFAULT VALUES`/`UPDATE … FROM`/
-    `DELETE … USING`/`NATURAL`/`USING` JOIN → 剩余 DDL（`CHECK`/`FOREIGN KEY`/
+    子查询 `ANY`/`ALL` 数组形态 → 剩余 DDL（`CHECK`/`FOREIGN KEY`/
     生成列/分区/`CREATE VIEW`/`CREATE TABLE AS`）。
   - 验收：PG 常用语句 AST 非空且与上游语义一致；未译产生式必须显式 Unsupported，
-    禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
-    连接族、未译 a_expr/c_expr 族、第四/五片子句族、高级类型/类型化字面量族与
-    DDL 高级子句已显式拒绝）。
+    禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、未译
+    a_expr/c_expr 族、第四/五片子句族、高级类型/类型化字面量族与 DDL 高级
+    子句已显式拒绝）。
 
 - [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片 + JOIN/DML 扩展片）**
   - 现状（2026-12-12，第十二片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用

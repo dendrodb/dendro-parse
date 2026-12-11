@@ -393,29 +393,17 @@ fn parse_unparse_parse_ast_isomorphic() {
 
 #[test]
 fn join_rejects_are_explicit() {
-    // NATURAL JOIN：上游隐式列匹配未建模。
-    let (msg, start, end) = syntax_error("SELECT * FROM t NATURAL JOIN u");
-    assert_eq!(msg, "NATURAL JOIN is not supported");
-    assert_eq!((start, end), (16, 23), "锚在 NATURAL");
-
-    let (msg, start, end) = syntax_error("SELECT * FROM t NATURAL LEFT JOIN u");
-    assert_eq!(msg, "NATURAL JOIN is not supported");
-    assert_eq!((start, end), (16, 23));
-
-    // USING (…)：列名合并语义未建模。
-    let (msg, start, end) = syntax_error("SELECT * FROM t JOIN u USING (a)");
-    assert_eq!(msg, "JOIN USING (…) is not supported");
-    assert_eq!((start, end), (23, 28), "锚在 USING");
-
-    let (msg, start, end) = syntax_error("SELECT * FROM t LEFT JOIN u USING (a)");
-    assert_eq!(msg, "JOIN USING (…) is not supported");
-    assert_eq!((start, end), (28, 33));
-
-    // ON 谓词里的未译 a_expr 族仍显式拒绝（不会静默丢谓词）。
-    // AND/OR/NOT 自第六片起已支持；这里用仍未译的 IS DISTINCT FROM。
+    // NATURAL / USING 自第十三片起支持（见 tests/pg_dml_join_ext_roundtrip.rs）；
+    // 这里只保留仍未建模的 ON 谓词族与非法 USING 形态。
     let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u ON a IS DISTINCT FROM b");
     assert_eq!(msg, "a_expr form is not supported");
     parse("SELECT * FROM t JOIN u ON a AND b").expect("AND in ON should be supported");
+
+    // USING 必须有列名（空列表 / 缺括号直接语法错误，不静默接受）。
+    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u USING ()");
+    assert_eq!(msg, "syntax error");
+    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u USING");
+    assert_eq!(msg, "syntax error");
 }
 
 #[test]

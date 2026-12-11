@@ -9,8 +9,9 @@
 //!   字符）时加双引号，裸写关键字不改变再解析结果；
 //! - `SELECT *` 由 `ColumnRef { fields: [A_Star] }` 还原为 `*`；
 //! - FROM 项为 `RangeVar`：`[ONLY ][catalog.][schema.]relname [AS alias]`；
-//!   连接树为 `JoinExpr`：`larg <JOIN 关键字> rarg ON quals`，`(…) AS alias`
-//!   形式保留括号，右子树是连接树时加括号（`JOIN` 左结合）；
+//!   连接树为 `JoinExpr`：`larg [NATURAL] <JOIN 关键字> rarg {ON quals |
+//!   USING (cols) [AS alias]}`，`(…) AS alias` 形式保留括号，右子树是连接
+//!   树时加括号（`JOIN` 左结合）；
 //! - 表达式按优先级渲染（OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE <
 //!   Op < `+ -` < `* / %` < `^` < COLLATE < UMINUS < TYPECAST），只在必要时
 //!   补括号；覆盖 `A_Expr`（运算符/IN/LIKE/BETWEEN）、`BoolExpr`、`NullTest`、
@@ -29,6 +30,10 @@
 //!   `WITH TIES` 只能渲染为 `FETCH FIRST … ROWS WITH TIES`；
 //! - 别名统一渲染为 `AS <name>`（`BareColLabel` / 裸表别名的 AST 语义等价）。
 //!
+//! - DML 扩展（第十三片）：`UPDATE … SET (a, b) = row`（按 `MultiAssignRef`
+//!   折叠）、`UPDATE … FROM`、`DELETE … USING`、`INSERT … ON CONFLICT` /
+//!   `DEFAULT VALUES` / `OVERRIDING`、`DROP {VIEW|INDEX} [CONCURRENTLY]`。
+//!
 //! 子集外的 AST 节点渲染为 `/* unsupported: <kind> */` 显式标记，绝不静默
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
@@ -36,15 +41,15 @@ use super::ast::{
     AConst, AExpr, AExprKind, AlterTableStmt, AlterTableType, BoolExpr, BoolExprOp, BoolTestType,
     BooleanTest, CTEMaterialize, CaseExpr, CoercionForm, CollateClause, ColumnDef, ColumnRef,
     CommonTableExpr, ConstrType, Constraint, CreateStmt, DeleteStmt, DropBehavior, DropStmt,
-    FuncCall, IndexElem, IndexStmt, InsertStmt, JoinExpr, JoinType, LimitOption, Node, NullTest,
-    NullTestType, ObjectType, OnCommitAction, OverridingKind, ParseTree, RangeSubselect, RangeVar,
-    RowExpr, SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls, SubLink, SubLinkType,
-    TypeCast, TypeName, UpdateStmt, WindowDef, FRAMEOPTION_BETWEEN,
-    FRAMEOPTION_DEFAULTS, FRAMEOPTION_END_CURRENT_ROW, FRAMEOPTION_END_OFFSET_FOLLOWING,
-    FRAMEOPTION_END_OFFSET_PRECEDING, FRAMEOPTION_END_UNBOUNDED_FOLLOWING,
-    FRAMEOPTION_END_UNBOUNDED_PRECEDING, FRAMEOPTION_EXCLUDE_CURRENT_ROW,
-    FRAMEOPTION_EXCLUDE_GROUP, FRAMEOPTION_EXCLUDE_TIES, FRAMEOPTION_GROUPS,
-    FRAMEOPTION_NONDEFAULT, FRAMEOPTION_RANGE, FRAMEOPTION_ROWS,
+    FuncCall, IndexElem, IndexStmt, InferClause, InsertStmt, JoinExpr, JoinType, LimitOption, Node,
+    NullTest, NullTestType, ObjectType, OnCommitAction, OnConflictAction, OnConflictClause,
+    OverridingKind, ParseTree, RangeSubselect, RangeVar, RowExpr, SelectStmt, SetOperation, SortBy,
+    SortByDir, SortByNulls, SubLink, SubLinkType, TypeCast, TypeName, UpdateStmt, WindowDef,
+    FRAMEOPTION_BETWEEN, FRAMEOPTION_DEFAULTS, FRAMEOPTION_END_CURRENT_ROW,
+    FRAMEOPTION_END_OFFSET_FOLLOWING, FRAMEOPTION_END_OFFSET_PRECEDING,
+    FRAMEOPTION_END_UNBOUNDED_FOLLOWING, FRAMEOPTION_END_UNBOUNDED_PRECEDING,
+    FRAMEOPTION_EXCLUDE_CURRENT_ROW, FRAMEOPTION_EXCLUDE_GROUP, FRAMEOPTION_EXCLUDE_TIES,
+    FRAMEOPTION_GROUPS, FRAMEOPTION_NONDEFAULT, FRAMEOPTION_RANGE, FRAMEOPTION_ROWS,
     FRAMEOPTION_START_CURRENT_ROW, FRAMEOPTION_START_OFFSET_FOLLOWING,
     FRAMEOPTION_START_OFFSET_PRECEDING, FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
     FRAMEOPTION_START_UNBOUNDED_PRECEDING,
@@ -78,16 +83,21 @@ fn stmt_sql(node: &Node) -> String {
     }
 }
 
-/// `[WITH …] INSERT INTO relation [(cols)] <VALUES|SELECT> [RETURNING …]`。
+/// `[WITH …] INSERT INTO relation [(cols)] [OVERRIDING …] <VALUES|SELECT|DEFAULT VALUES>
+/// [ON CONFLICT …] [RETURNING …]`。
 ///
-/// `ON CONFLICT` / `OVERRIDING` / `DEFAULT VALUES` 在解析期显式拒绝；
-/// 若手工构造出这些形态则整句标记 unsupported，绝不静默丢冲突/覆盖语义。
+/// `DEFAULT VALUES` 对应上游 `selectStmt = NULL`（`Node::Empty`）；
+/// `ON CONFLICT` / `OVERRIDING` 自本片起建模。若手工构造出未知子句
+/// （例如非空 cols + DEFAULT VALUES），整句标记 unsupported，绝不静默丢语义。
 fn insert_sql(n: &InsertStmt) -> String {
+    let default_values = n.select_stmt.is_empty();
     if !n.on_conflict_clause.is_empty()
-        || n.override_kind != OverridingKind::None
-        || n.select_stmt.is_empty()
+        && !matches!(n.on_conflict_clause.as_ref(), Node::OnConflictClause(_))
     {
-        return "/* unsupported: InsertStmt clauses */".to_string();
+        return "/* unsupported: InsertStmt ON CONFLICT */".to_string();
+    }
+    if default_values && !n.cols.is_empty() {
+        return "/* unsupported: DEFAULT VALUES with columns */".to_string();
     }
     let mut out = String::new();
     if !n.with_clause.is_empty() {
@@ -117,10 +127,28 @@ fn insert_sql(n: &InsertStmt) -> String {
         }
         out.push(')');
     }
+    match n.override_kind {
+        OverridingKind::None => {}
+        OverridingKind::User => out.push_str(" OVERRIDING USER VALUE"),
+        OverridingKind::System => out.push_str(" OVERRIDING SYSTEM VALUE"),
+    }
     out.push(' ');
-    match n.select_stmt.as_ref() {
-        Node::SelectStmt(sel) => out.push_str(&select_sql(sel)),
-        _ => return "/* unsupported: INSERT source */".to_string(),
+    if default_values {
+        out.push_str("DEFAULT VALUES");
+    } else {
+        match n.select_stmt.as_ref() {
+            Node::SelectStmt(sel) => out.push_str(&select_sql(sel)),
+            _ => return "/* unsupported: INSERT source */".to_string(),
+        }
+    }
+    if !n.on_conflict_clause.is_empty() {
+        match n.on_conflict_clause.as_ref() {
+            Node::OnConflictClause(oc) => {
+                out.push(' ');
+                out.push_str(&on_conflict_sql(oc));
+            }
+            _ => return "/* unsupported: InsertStmt ON CONFLICT */".to_string(),
+        }
     }
     if !n.returning_list.is_empty() {
         out.push_str(" RETURNING ");
@@ -129,11 +157,71 @@ fn insert_sql(n: &InsertStmt) -> String {
     out
 }
 
-/// `[WITH …] UPDATE relation SET col = expr, … [WHERE …] [RETURNING …]`。
-fn update_sql(n: &UpdateStmt) -> String {
-    if !n.from_clause.is_empty() {
-        return "/* unsupported: UpdateStmt clauses */".to_string();
+/// `ON CONFLICT [target] DO NOTHING | DO UPDATE SET … [WHERE …]`。
+fn on_conflict_sql(n: &OnConflictClause) -> String {
+    let mut out = String::from("ON CONFLICT");
+    if let Some(infer) = &n.infer {
+        match infer_sql(infer) {
+            Ok(s) => {
+                out.push(' ');
+                out.push_str(&s);
+            }
+            Err(m) => return m,
+        }
     }
+    match n.action {
+        OnConflictAction::Nothing => {
+            if !n.target_list.is_empty() || !n.where_clause.is_empty() {
+                return "/* unsupported: DO NOTHING clauses */".to_string();
+            }
+            out.push_str(" DO NOTHING");
+        }
+        OnConflictAction::Update => {
+            out.push_str(" DO UPDATE SET ");
+            out.push_str(&update_assignments_sql(&n.target_list));
+            if !n.where_clause.is_empty() {
+                out.push_str(" WHERE ");
+                out.push_str(&expr_sql(&n.where_clause));
+            }
+        }
+    }
+    out
+}
+
+/// `ON CONFLICT` 的冲突目标：`( index_params ) [WHERE …]` 或 `ON CONSTRAINT name`。
+fn infer_sql(infer: &InferClause) -> Result<String, String> {
+    if let Some(conname) = &infer.conname {
+        if !infer.index_elems.is_empty() || !infer.where_clause.is_empty() {
+            return Err("/* unsupported: InferClause */".to_string());
+        }
+        return Ok(format!(
+            "ON CONSTRAINT {}",
+            ident(conname, IdentCtx::Column)
+        ));
+    }
+    if infer.index_elems.is_empty() {
+        return Err("/* unsupported: InferClause without target */".to_string());
+    }
+    let mut out = String::from("(");
+    for (i, elem) in infer.index_elems.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::IndexElem(e) = elem else {
+            return Err("/* unsupported: InferClause elem */".to_string());
+        };
+        out.push_str(&index_elem_sql(e));
+    }
+    out.push(')');
+    if !infer.where_clause.is_empty() {
+        out.push_str(" WHERE ");
+        out.push_str(&expr_sql(&infer.where_clause));
+    }
+    Ok(out)
+}
+
+/// `[WITH …] UPDATE relation SET <assignments> [FROM …] [WHERE …] [RETURNING …]`。
+fn update_sql(n: &UpdateStmt) -> String {
     let mut out = String::new();
     if !n.with_clause.is_empty() {
         out.push_str(&with_clause_sql(&n.with_clause));
@@ -142,22 +230,10 @@ fn update_sql(n: &UpdateStmt) -> String {
     out.push_str("UPDATE ");
     out.push_str(&rangevar_sql(&n.relation));
     out.push_str(" SET ");
-    for (i, item) in n.target_list.iter().enumerate() {
-        if i > 0 {
-            out.push_str(", ");
-        }
-        let Node::ResTarget(rt) = item else {
-            return "/* unsupported: UPDATE assignment */".to_string();
-        };
-        if !rt.indirection.is_empty() || rt.name.is_none() || rt.val.is_empty() {
-            return "/* unsupported: UPDATE assignment */".to_string();
-        }
-        out.push_str(&ident(
-            rt.name.as_deref().unwrap_or_default(),
-            IdentCtx::Column,
-        ));
-        out.push_str(" = ");
-        out.push_str(&expr_sql(&rt.val));
+    out.push_str(&update_assignments_sql(&n.target_list));
+    if !n.from_clause.is_empty() {
+        out.push_str(" FROM ");
+        out.push_str(&from_list_sql(&n.from_clause));
     }
     if !n.where_clause.is_empty() {
         out.push_str(" WHERE ");
@@ -170,11 +246,87 @@ fn update_sql(n: &UpdateStmt) -> String {
     out
 }
 
-/// `[WITH …] DELETE FROM relation [WHERE …] [RETURNING …]`。
-fn delete_sql(n: &DeleteStmt) -> String {
-    if !n.using_clause.is_empty() {
-        return "/* unsupported: DeleteStmt clauses */".to_string();
+/// UPDATE 的 `SET` 赋值列表（`UPDATE … SET` 与 `ON CONFLICT DO UPDATE SET` 共用）。
+///
+/// 单列赋值渲染 `col = expr`；行赋值把同一 `source`、`colno = 1..n` 的连续
+/// `MultiAssignRef` 重新折叠为 `(a, b) = <source>`（对应上游 `set_clause`
+/// 行形态）。形状不完整时输出 unsupported 标记，不猜语义。
+fn update_assignments_sql(items: &[Node]) -> String {
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < items.len() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::ResTarget(rt) = &items[i] else {
+            return "/* unsupported: UPDATE assignment */".to_string();
+        };
+        if !rt.indirection.is_empty() || rt.name.is_none() {
+            return "/* unsupported: UPDATE assignment */".to_string();
+        }
+        if let Node::MultiAssignRef(r) = rt.val.as_ref() {
+            if r.ncolumns <= 0 || r.colno != 1 {
+                return "/* unsupported: UPDATE row assignment */".to_string();
+            }
+            let n = r.ncolumns as usize;
+            if i + n > items.len() {
+                return "/* unsupported: UPDATE row assignment */".to_string();
+            }
+            let mut names = Vec::with_capacity(n);
+            for (j, item) in items[i..i + n].iter().enumerate() {
+                let Node::ResTarget(t) = item else {
+                    return "/* unsupported: UPDATE row assignment */".to_string();
+                };
+                let Node::MultiAssignRef(rj) = t.val.as_ref() else {
+                    return "/* unsupported: UPDATE row assignment */".to_string();
+                };
+                if rj.ncolumns != r.ncolumns
+                    || rj.colno != j as i32 + 1
+                    || rj.source != r.source
+                    || t.name.is_none()
+                {
+                    return "/* unsupported: UPDATE row assignment */".to_string();
+                }
+                names.push(ident(
+                    t.name.as_deref().unwrap_or_default(),
+                    IdentCtx::Column,
+                ));
+            }
+            out.push('(');
+            out.push_str(&names.join(", "));
+            out.push_str(") = ");
+            out.push_str(&expr_sql(&r.source));
+            i += n;
+        } else {
+            if rt.val.is_empty() {
+                return "/* unsupported: UPDATE assignment */".to_string();
+            }
+            out.push_str(&ident(
+                rt.name.as_deref().unwrap_or_default(),
+                IdentCtx::Column,
+            ));
+            out.push_str(" = ");
+            out.push_str(&expr_sql(&rt.val));
+            i += 1;
+        }
     }
+    out
+}
+
+/// `from_list` 渲染（SELECT/UPDATE FROM/DELETE USING 共用）。
+fn from_list_sql(items: &[Node]) -> String {
+    let mut out = String::new();
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&from_item_sql(item));
+    }
+    out
+}
+
+/// `[WITH …] DELETE FROM relation [USING …] [WHERE …] [RETURNING …]`。
+fn delete_sql(n: &DeleteStmt) -> String {
     let mut out = String::new();
     if !n.with_clause.is_empty() {
         out.push_str(&with_clause_sql(&n.with_clause));
@@ -182,6 +334,10 @@ fn delete_sql(n: &DeleteStmt) -> String {
     }
     out.push_str("DELETE FROM ");
     out.push_str(&rangevar_sql(&n.relation));
+    if !n.using_clause.is_empty() {
+        out.push_str(" USING ");
+        out.push_str(&from_list_sql(&n.using_clause));
+    }
     if !n.where_clause.is_empty() {
         out.push_str(" WHERE ");
         out.push_str(&expr_sql(&n.where_clause));
@@ -268,12 +424,7 @@ fn column_def_sql(c: &ColumnDef) -> String {
     for con in &c.constraints {
         match con {
             Node::Constraint(con) => out.push_str(&column_constraint_sql(con)),
-            other => {
-                return format!(
-                    "/* unsupported: column constraint {} */",
-                    node_kind(other)
-                )
-            }
+            other => return format!("/* unsupported: column constraint {} */", node_kind(other)),
         }
     }
     out
@@ -495,18 +646,29 @@ fn index_elem_sql(e: &IndexElem) -> String {
     out
 }
 
-/// `DROP TABLE [IF EXISTS] name[, …] [CASCADE]`（`RESTRICT` 是默认值，省略）。
+/// `DROP {TABLE|VIEW|INDEX} [CONCURRENTLY] [IF EXISTS] name[, …] [CASCADE]`
+/// （`RESTRICT` 是默认值，省略；`CONCURRENTLY` 仅 INDEX 合法）。
 fn drop_sql(n: &DropStmt) -> String {
-    if n.remove_type != ObjectType::Table || n.concurrent {
-        return "/* unsupported: DropStmt object type */".to_string();
+    let keyword = match n.remove_type {
+        ObjectType::Table => "TABLE",
+        ObjectType::View => "VIEW",
+        ObjectType::Index => "INDEX",
+        _ => return "/* unsupported: DropStmt object type */".to_string(),
+    };
+    if n.concurrent && n.remove_type != ObjectType::Index {
+        return "/* unsupported: CONCURRENTLY for non-index DROP */".to_string();
     }
     if n.objects.is_empty() {
         return "/* unsupported: DropStmt without objects */".to_string();
     }
-    let mut out = String::from("DROP TABLE ");
-    if n.missing_ok {
-        out.push_str("IF EXISTS ");
+    let mut out = format!("DROP {}", keyword);
+    if n.concurrent {
+        out.push_str(" CONCURRENTLY");
     }
+    if n.missing_ok {
+        out.push_str(" IF EXISTS");
+    }
+    out.push(' ');
     for (i, obj) in n.objects.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
@@ -1050,10 +1212,10 @@ mod prec {
 }
 
 use prec::{
-    ADD as PREC_ADD, AND as PREC_AND, ATOM as PREC_ATOM, BETWEEN as PREC_BETWEEN, CAST as PREC_CAST,
-    CMP as PREC_CMP, COLLATE as PREC_COLLATE, IS as PREC_IS, LOWEST as PREC_LOWEST,
-    MUL as PREC_MUL, NOT as PREC_NOT, OP as PREC_OP, OR as PREC_OR, POW as PREC_POW,
-    UNARY as PREC_UNARY,
+    ADD as PREC_ADD, AND as PREC_AND, ATOM as PREC_ATOM, BETWEEN as PREC_BETWEEN,
+    CAST as PREC_CAST, CMP as PREC_CMP, COLLATE as PREC_COLLATE, IS as PREC_IS,
+    LOWEST as PREC_LOWEST, MUL as PREC_MUL, NOT as PREC_NOT, OP as PREC_OP, OR as PREC_OR,
+    POW as PREC_POW, UNARY as PREC_UNARY,
 };
 
 /// 按父级优先级决定是否需要括号：`node` 的结合级别低于 `parent` 时补括号。
@@ -1882,10 +2044,11 @@ fn rangesubselect_sql(sub: &RangeSubselect) -> String {
 /// `JoinExpr` → SQL。
 ///
 /// - 连接别名：`(<连接树>) AS x`（上游只允许括号形式挂别名）；
-/// - `NATURAL` / `USING` 本片不可达（解析期显式拒绝），若手工构造则标记
-///   unsupported，绝不静默丢掉列匹配语义。
+/// - `NATURAL` 与 `USING` 自本片起支持；`NATURAL` 不渲染 `quals`/`USING`，
+///   `USING` 渲染列名与可选 `AS alias`。字段组合非法（例如同时 NATURAL +
+///   USING、USING 无列名）时输出 unsupported 标记，绝不静默丢列匹配语义。
 fn join_sql(j: &JoinExpr) -> String {
-    if j.is_natural || !j.using_clause.is_empty() || j.join_using_alias.is_some() {
+    if j.is_natural && (!j.using_clause.is_empty() || j.join_using_alias.is_some()) {
         return "/* unsupported: JoinExpr NATURAL/USING */".to_string();
     }
     let mut out = join_core_sql(j);
@@ -1898,7 +2061,8 @@ fn join_sql(j: &JoinExpr) -> String {
     out
 }
 
-/// 连接主体：`larg <JOIN> rarg [ON quals]`（不含连接别名）。
+/// 连接主体：`larg [NATURAL] <JOIN> rarg {ON quals | USING (cols) [AS alias]}`
+/// （不含连接别名）。
 ///
 /// 关键字口径（AST 不记录 `INNER`/`OUTER` 噪音词，canonical 化）：
 /// `Inner` → `JOIN`，`Left`→`LEFT JOIN`，`Right` → `RIGHT JOIN`，
@@ -1906,6 +2070,9 @@ fn join_sql(j: &JoinExpr) -> String {
 fn join_core_sql(j: &JoinExpr) -> String {
     let mut out = join_operand_sql(&j.larg, false);
     out.push(' ');
+    if j.is_natural {
+        out.push_str("NATURAL ");
+    }
     out.push_str(match j.jointype {
         JoinType::Inner => "JOIN",
         JoinType::Left => "LEFT JOIN",
@@ -1915,7 +2082,39 @@ fn join_core_sql(j: &JoinExpr) -> String {
     });
     out.push(' ');
     out.push_str(&join_operand_sql(&j.rarg, true));
-    if j.jointype == JoinType::Cross {
+    if j.is_natural {
+        if !j.quals.is_empty() {
+            out.push_str(" /* unsupported: NATURAL JOIN quals */");
+        }
+    } else if !j.using_clause.is_empty() {
+        out.push_str(" USING (");
+        let mut ok = true;
+        for (i, col) in j.using_clause.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            match col {
+                Node::String(name) => out.push_str(&ident(name, IdentCtx::Column)),
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            return "/* unsupported: JOIN USING columns */".to_string();
+        }
+        out.push(')');
+        if let Some(a) = &j.join_using_alias {
+            out.push_str(" AS ");
+            out.push_str(&ident(&a.aliasname, IdentCtx::Column));
+            if !a.colnames.is_empty() {
+                out.push_str(" /* unsupported: Alias.colnames */");
+            }
+        }
+    } else if j.join_using_alias.is_some() {
+        out.push_str(" /* unsupported: join_using_alias without USING */");
+    } else if j.jointype == JoinType::Cross {
         if !j.quals.is_empty() {
             out.push_str(" /* unsupported: CROSS JOIN quals */");
         }
@@ -2130,5 +2329,7 @@ fn node_kind(node: &Node) -> &'static str {
         Node::AlterTableStmt(_) => "AlterTableStmt",
         Node::AlterTableCmd(_) => "AlterTableCmd",
         Node::IndexElem(_) => "IndexElem",
+        Node::OnConflictClause(_) => "OnConflictClause",
+        Node::MultiAssignRef(_) => "MultiAssignRef",
     }
 }

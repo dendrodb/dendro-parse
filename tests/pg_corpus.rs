@@ -10,8 +10,9 @@
 //!
 //! 语料行写作 **canonical unparse 文本**：AST 相等包含 `location` 字节偏移，
 //! 非 canonical 输入（多余空格/括号、可省略关键字等）会因位置不同而漂移。
-//! 未支持语法（CASE/CAST/窗口/`::`/NATURAL/USING/高级 DDL 等）保留在语料中，
-//! 预期落入 gaps；gaps 中的行不得计入“已支持”声明。
+//! 未支持语法（`SIMILAR TO`/`IS DISTINCT`/高级函数与类型/`LATERAL`/
+//! 递归 CTE/高级 DDL 等）保留在语料中，预期落入 gaps；gaps 中的行不得
+//! 计入“已支持”声明。
 
 use dendro_parse::pg::{parse, unparse};
 use std::collections::HashSet;
@@ -88,7 +89,10 @@ fn pg_compat_corpus_rebuilds() {
         gaps.len(),
         snapshot.len()
     );
-    assert!(total >= 250, "corpus too small: statements={total} (want >=250)");
+    assert!(
+        total >= 250,
+        "corpus too small: statements={total} (want >=250)"
+    );
     assert!(
         checked >= 300,
         "supported corpus regressed: checked={checked} (want >=300)"
