@@ -617,22 +617,13 @@ fn malformed_expression_spans() {
 
 #[test]
 fn explicit_rejects_for_unsupported_expression_forms() {
-    // FILTER / OVER / WITHIN GROUP / 聚合 DISTINCT / VARIADIC。
-    let (msg, start, end) = syntax_error("SELECT f(x) FILTER (WHERE y)");
-    assert_eq!(msg, "FILTER clause is not supported");
-    assert_eq!((start, end), (12, 18));
-
-    let (msg, start, end) = syntax_error("SELECT f(x) OVER (PARTITION BY y)");
-    assert_eq!(msg, "OVER clause is not supported");
-    assert_eq!((start, end), (12, 16));
-
-    let (msg, start, end) = syntax_error("SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x)");
-    assert_eq!(msg, "WITHIN GROUP is not supported");
-    assert_eq!((start, end), (28, 34));
-
-    let (msg, start, end) = syntax_error("SELECT f(DISTINCT x)");
-    assert_eq!(msg, "aggregate DISTINCT is not supported");
-    assert_eq!((start, end), (9, 17));
+    // FILTER / OVER / WITHIN GROUP / 聚合 DISTINCT 自第十二片起支持
+    // （细节见 tests/pg_window_roundtrip.rs）；VARIADIC 仍显式拒绝。
+    parse("SELECT f(x) FILTER (WHERE y)").expect("FILTER should parse");
+    parse("SELECT f(x) OVER (PARTITION BY y)").expect("OVER should parse");
+    parse("SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x)")
+        .expect("WITHIN GROUP should parse");
+    parse("SELECT f(DISTINCT x)").expect("aggregate DISTINCT should parse");
 
     let (msg, start, end) = syntax_error("SELECT f(VARIADIC x)");
     assert_eq!(msg, "VARIADIC function arguments are not supported");

@@ -21809,9 +21809,14 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->agg_distinct = true;
 // C: 					$$ = (Node *) n;
 
-  // 聚合 DISTINCT 未翻译：显式拒绝（不静默丢 agg_distinct）。
-  yyerror(&yyflocs[(3) - 1], "aggregate DISTINCT is not supported");
-  YYERROR();
+let name: Vec<ast::Node> = $1;
+let args: Vec<ast::Node> = $4;
+let order: Vec<ast::Node> = $5;
+let mut call = ast::make_func_call(
+    name, args, ast::CoercionForm::ExplicitCall, @1.first as i32);
+call.agg_order = order;
+call.agg_distinct = true;
+$$ = ast::Node::FuncCall(call);
 }
 			| func_name '(' '*' ')'
 				{
@@ -21888,24 +21893,41 @@ func_expr: func_application within_group_clause filter_clause over_clause
 // C: 					n->over = $4;
 // C: 					$$ = (Node *) n;
 
-// 装饰子句（WITHIN GROUP / FILTER / OVER）的入口规则已显式拒绝；
-// 这里再核对一次载荷，防御任何未拒绝的路径（绝不让 over/filter 静默丢失）。
-let call: ast::Node = $1;
+// 装饰子句：WITHIN GROUP 与聚合内 ORDER BY 共用 agg_order 字段，互斥检查
+// 按上游顺序进行；FILTER / OVER 直接落到 FuncCall。$1 由 func_application
+// 产出，恒为 FuncCall（其余 c_expr 形态不进入本产生式）。
+let node: ast::Node = $1;
 let within: Vec<ast::Node> = $2;
 let filter: ast::Node = $3;
 let over: Option<ast::WindowDef> = $4;
+let mut call = match node {
+    ast::Node::FuncCall(call) => call,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "internal: func_expr without FuncCall");
+        YYERROR();
+        ast::make_func_call(
+            Vec::new(), Vec::new(), ast::CoercionForm::ExplicitCall, -1)
+    }
+};
 if !within.is_empty() {
-    yyerror(&yyflocs[(2) - 1], "WITHIN GROUP is not supported");
-    YYERROR();
-} else if !filter.is_empty() {
-    yyerror(&yyflocs[(3) - 1], "FILTER clause is not supported");
-    YYERROR();
-} else if over.is_some() {
-    yyerror(&yyflocs[(4) - 1], "OVER clause is not supported");
-    YYERROR();
-} else {
-    $$ = call;
+    if !call.agg_order.is_empty() {
+        yyerror(&yyflocs[(2) - 1], "cannot use multiple ORDER BY clauses with WITHIN GROUP");
+        YYERROR();
+    }
+    if call.agg_distinct {
+        yyerror(&yyflocs[(2) - 1], "cannot use DISTINCT with WITHIN GROUP");
+        YYERROR();
+    }
+    if call.func_variadic {
+        yyerror(&yyflocs[(2) - 1], "cannot use VARIADIC with WITHIN GROUP");
+        YYERROR();
+    }
+    call.agg_order = within;
+    call.agg_within_group = true;
 }
+call.agg_filter = Box::new(filter);
+call.over = over;
+$$ = ast::Node::FuncCall(call);
 }
 			| json_aggregate_func filter_clause over_clause
 				{
@@ -22660,9 +22682,10 @@ xml_passing_mech:
 within_group_clause:
 			WITHIN GROUP_P '(' sort_clause ')'		{
 // C:  $$ = $4;
-  // WITHIN GROUP 未翻译：显式拒绝（不静默丢有序集聚合语义）。
-  yyerror(&yyflocs[(1) - 1], "WITHIN GROUP is not supported");
-  YYERROR();
+// `WITHIN GROUP` 的排序子句（有序集聚合）；与聚合内 ORDER BY 的互斥检查
+// 在 func_expr 动作里完成（上游同一位置）。
+let order: Vec<ast::Node> = $4;
+$$ = order;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
@@ -22673,9 +22696,9 @@ $$ = Vec::new();
 filter_clause:
 			FILTER '(' WHERE a_expr ')'				{
 // C:  $$ = $4;
-  // FILTER 未翻译：显式拒绝（不静默丢聚合过滤条件）。
-  yyerror(&yyflocs[(1) - 1], "FILTER clause is not supported");
-  YYERROR();
+// `FILTER (WHERE expr)` 的过滤表达式（对应 FuncCall.agg_filter）。
+let filter: ast::Node = $4;
+$$ = filter;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
@@ -22690,9 +22713,9 @@ $$ = ast::Node::Empty;
 window_clause:
 			WINDOW window_definition_list			{
 // C:  $$ = $2;
-  // WINDOW 子句（WindowDef）未翻译：显式拒绝，不静默丢窗口定义。
-  yyerror(&yyflocs[(1) - 1], "WINDOW clause is not supported");
-  YYERROR();
+// `WINDOW w AS (…), …` 的定义列表（SelectStmt.windowClause）。
+let defs: Vec<ast::Node> = $2;
+$$ = defs;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
@@ -22703,12 +22726,29 @@ $$ = Vec::new();
 window_definition_list:
 			window_definition						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let def: Option<ast::WindowDef> = $1;
+match def {
+    Some(n) => $$ = vec![ast::Node::WindowDef(Box::new(n))],
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: empty window definition");
+        YYERROR();
+        $$ = Vec::new();
+    }
+}
 }
 			| window_definition_list ',' window_definition
 													{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let def: Option<ast::WindowDef> = $3;
+match def {
+    Some(n) => list.push(ast::Node::WindowDef(Box::new(n))),
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: empty window definition");
+        YYERROR();
+    }
+}
+$$ = list;
 }
 		;
 
@@ -22721,16 +22761,28 @@ window_definition:
 // C: 					n->name = $1;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let spec: Option<ast::WindowDef> = $3;
+match spec {
+    Some(mut n) => {
+        n.name = Some(name);
+        $$ = Some(n);
+    }
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: empty window specification");
+        YYERROR();
+        $$ = None;
+    }
+}
 }
 		;
 
 over_clause: OVER window_specification
 				{
 // C:  $$ = $2;
-  // OVER 窗口子句未翻译：显式拒绝（不静默丢窗口定义）。
-  yyerror(&yyflocs[(1) - 1], "OVER clause is not supported");
-  YYERROR();
+// OVER (…)：窗口定义直接来自 window_specification（name = NULL）。
+let spec: Option<ast::WindowDef> = $2;
+$$ = spec;
 }
 			| OVER ColId
 				{
@@ -22747,9 +22799,17 @@ over_clause: OVER window_specification
 // C: 					n->location = @2;
 // C: 					$$ = n;
 
-  // OVER 窗口子句未翻译：显式拒绝（不静默丢窗口定义）。
-  yyerror(&yyflocs[(1) - 1], "OVER clause is not supported");
-  YYERROR();
+let name: String = $2;
+let mut n = ast::WindowDef::default();
+n.name = Some(name);
+n.refname = None;
+n.partition_clause = Vec::new();
+n.order_clause = Vec::new();
+n.frame_options = ast::FRAMEOPTION_DEFAULTS;
+n.start_offset = Box::new(ast::Node::Empty);
+n.end_offset = Box::new(ast::Node::Empty);
+n.location = @2.first as i32;
+$$ = Some(n);
 }
 			| /*EMPTY*/
 				{
@@ -22775,7 +22835,30 @@ window_specification: '(' opt_existing_window_name opt_partition_clause
 // C: 					n->location = @1;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// refname 的上游 NULL 用空串哨兵承载（ColId 不可能是空标识符）；
+// opt_frame_clause 空形态返回 DEFAULTS 的 WindowDef（永不 None）。
+let refname: String = $2;
+let partition: Vec<ast::Node> = $3;
+let order: Vec<ast::Node> = $4;
+let frame: Option<ast::WindowDef> = $5;
+let f = match frame {
+    Some(f) => f,
+    None => {
+        yyerror(&yyflocs[(5) - 1], "internal: empty frame clause");
+        YYERROR();
+        ast::WindowDef::default()
+    }
+};
+let mut n = ast::WindowDef::default();
+n.name = None;
+n.refname = if refname.is_empty() { None } else { Some(refname) };
+n.partition_clause = partition;
+n.order_clause = order;
+n.frame_options = f.frame_options;
+n.start_offset = f.start_offset;
+n.end_offset = f.end_offset;
+n.location = @1.first as i32;
+$$ = Some(n);
 }
 		;
 
@@ -22791,21 +22874,24 @@ window_specification: '(' opt_existing_window_name opt_partition_clause
  */
 opt_existing_window_name: ColId						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+$$ = name;
 }
 			| /*EMPTY*/				%prec Op		{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// NULL 用空串哨兵（window_specification 再转回 None）。
+$$ = String::new();
 }
 		;
 
 opt_partition_clause: PARTITION BY expr_list		{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let exprs: Vec<ast::Node> = $3;
+$$ = exprs;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -22823,7 +22909,19 @@ opt_frame_clause:
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let extent: Option<ast::WindowDef> = $2;
+let exclude: i64 = $3;
+let mut n = match extent {
+    Some(n) => n,
+    None => {
+        yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
+        YYERROR();
+        ast::WindowDef::default()
+    }
+};
+n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_RANGE;
+n.frame_options |= exclude as i32;
+$$ = Some(n);
 }
 			| ROWS frame_extent opt_window_exclusion_clause
 				{
@@ -22834,7 +22932,19 @@ opt_frame_clause:
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let extent: Option<ast::WindowDef> = $2;
+let exclude: i64 = $3;
+let mut n = match extent {
+    Some(n) => n,
+    None => {
+        yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
+        YYERROR();
+        ast::WindowDef::default()
+    }
+};
+n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_ROWS;
+n.frame_options |= exclude as i32;
+$$ = Some(n);
 }
 			| GROUPS frame_extent opt_window_exclusion_clause
 				{
@@ -22845,7 +22955,19 @@ opt_frame_clause:
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let extent: Option<ast::WindowDef> = $2;
+let exclude: i64 = $3;
+let mut n = match extent {
+    Some(n) => n,
+    None => {
+        yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
+        YYERROR();
+        ast::WindowDef::default()
+    }
+};
+n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_GROUPS;
+n.frame_options |= exclude as i32;
+$$ = Some(n);
 }
 			| /*EMPTY*/
 				{
@@ -22857,7 +22979,11 @@ opt_frame_clause:
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::WindowDef::default();
+n.frame_options = ast::FRAMEOPTION_DEFAULTS;
+n.start_offset = Box::new(ast::Node::Empty);
+n.end_offset = Box::new(ast::Node::Empty);
+$$ = Some(n);
 }
 		;
 
@@ -22880,7 +23006,24 @@ frame_extent: frame_bound
 // C: 					n->frameOptions |= FRAMEOPTION_END_CURRENT_ROW;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = match $1 {
+    Some(n) => n,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: empty frame bound");
+        YYERROR();
+        ast::WindowDef::default()
+    }
+};
+if n.frame_options & ast::FRAMEOPTION_START_UNBOUNDED_FOLLOWING != 0 {
+    yyerror(&yyflocs[(1) - 1], "frame start cannot be UNBOUNDED FOLLOWING");
+    YYERROR();
+}
+if n.frame_options & ast::FRAMEOPTION_START_OFFSET_FOLLOWING != 0 {
+    yyerror(&yyflocs[(1) - 1], "frame starting from following row cannot end with current row");
+    YYERROR();
+}
+n.frame_options |= ast::FRAMEOPTION_END_CURRENT_ROW;
+$$ = Some(n);
 }
 			| BETWEEN frame_bound AND frame_bound
 				{
@@ -22921,7 +23064,52 @@ frame_extent: frame_bound
 // C: 					n1->endOffset = n2->startOffset;
 // C: 					$$ = n1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let n1 = match $2 {
+    Some(n) => n,
+    None => {
+        yyerror(&yyflocs[(2) - 1], "internal: empty frame bound");
+        YYERROR();
+        ast::WindowDef::default()
+    }
+};
+let n2 = match $4 {
+    Some(n) => n,
+    None => {
+        yyerror(&yyflocs[(4) - 1], "internal: empty frame bound");
+        YYERROR();
+        ast::WindowDef::default()
+    }
+};
+let mut frame_options = n1.frame_options;
+// 左移把 START_ 选项转成 END_ 选项（与上游一致）。
+frame_options |= n2.frame_options << 1;
+frame_options |= ast::FRAMEOPTION_BETWEEN;
+if frame_options & ast::FRAMEOPTION_START_UNBOUNDED_FOLLOWING != 0 {
+    yyerror(&yyflocs[(2) - 1], "frame start cannot be UNBOUNDED FOLLOWING");
+    YYERROR();
+}
+if frame_options & ast::FRAMEOPTION_END_UNBOUNDED_PRECEDING != 0 {
+    yyerror(&yyflocs[(4) - 1], "frame end cannot be UNBOUNDED PRECEDING");
+    YYERROR();
+}
+if frame_options & ast::FRAMEOPTION_START_CURRENT_ROW != 0
+    && frame_options & ast::FRAMEOPTION_END_OFFSET_PRECEDING != 0
+{
+    yyerror(&yyflocs[(4) - 1], "frame starting from current row cannot have preceding rows");
+    YYERROR();
+}
+if frame_options & ast::FRAMEOPTION_START_OFFSET_FOLLOWING != 0
+    && frame_options
+        & (ast::FRAMEOPTION_END_OFFSET_PRECEDING | ast::FRAMEOPTION_END_CURRENT_ROW)
+        != 0
+{
+    yyerror(&yyflocs[(4) - 1], "frame starting from following row cannot have preceding rows");
+    YYERROR();
+}
+let mut out = n1;
+out.frame_options = frame_options;
+out.end_offset = n2.start_offset;
+$$ = Some(out);
 }
 		;
 
@@ -22941,7 +23129,11 @@ frame_bound:
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::WindowDef::default();
+n.frame_options = ast::FRAMEOPTION_START_UNBOUNDED_PRECEDING;
+n.start_offset = Box::new(ast::Node::Empty);
+n.end_offset = Box::new(ast::Node::Empty);
+$$ = Some(n);
 }
 			| UNBOUNDED FOLLOWING
 				{
@@ -22953,7 +23145,11 @@ frame_bound:
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::WindowDef::default();
+n.frame_options = ast::FRAMEOPTION_START_UNBOUNDED_FOLLOWING;
+n.start_offset = Box::new(ast::Node::Empty);
+n.end_offset = Box::new(ast::Node::Empty);
+$$ = Some(n);
 }
 			| CURRENT_P ROW
 				{
@@ -22965,7 +23161,11 @@ frame_bound:
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::WindowDef::default();
+n.frame_options = ast::FRAMEOPTION_START_CURRENT_ROW;
+n.start_offset = Box::new(ast::Node::Empty);
+n.end_offset = Box::new(ast::Node::Empty);
+$$ = Some(n);
 }
 			| a_expr PRECEDING
 				{
@@ -22977,7 +23177,12 @@ frame_bound:
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let offset: ast::Node = $1;
+let mut n = ast::WindowDef::default();
+n.frame_options = ast::FRAMEOPTION_START_OFFSET_PRECEDING;
+n.start_offset = Box::new(offset);
+n.end_offset = Box::new(ast::Node::Empty);
+$$ = Some(n);
 }
 			| a_expr FOLLOWING
 				{
@@ -22989,30 +23194,35 @@ frame_bound:
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let offset: ast::Node = $1;
+let mut n = ast::WindowDef::default();
+n.frame_options = ast::FRAMEOPTION_START_OFFSET_FOLLOWING;
+n.start_offset = Box::new(offset);
+n.end_offset = Box::new(ast::Node::Empty);
+$$ = Some(n);
 }
 		;
 
 opt_window_exclusion_clause:
 			EXCLUDE CURRENT_P ROW	{
 // C:  $$ = FRAMEOPTION_EXCLUDE_CURRENT_ROW;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::FRAMEOPTION_EXCLUDE_CURRENT_ROW as i64;
 }
 			| EXCLUDE GROUP_P		{
 // C:  $$ = FRAMEOPTION_EXCLUDE_GROUP;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::FRAMEOPTION_EXCLUDE_GROUP as i64;
 }
 			| EXCLUDE TIES			{
 // C:  $$ = FRAMEOPTION_EXCLUDE_TIES;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::FRAMEOPTION_EXCLUDE_TIES as i64;
 }
 			| EXCLUDE NO OTHERS		{
 // C:  $$ = 0;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 0;
 }
 			| /*EMPTY*/				{
 // C:  $$ = 0;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 0;
 }
 		;
 
