@@ -261,11 +261,42 @@
 - `ORDER BY`/`LIMIT` 由 `insertSelectOptions` 写在整个集合运算节点（上游同），
   因此 `SELECT 1 UNION SELECT 2 ORDER BY 1` 的 ORDER BY 属于顶层 Union，
   重新加括号 `(SELECT 1 UNION SELECT 2) ORDER BY 1` 是等价的冗余写法。
-- 受控限制（显式拒绝，不静默）：`VALUES` / `TABLE` 语句（此前静默桩）、
+- 受控限制（显式拒绝，不静默）：`TABLE` 语句（此前静默桩）、
   CTE/`WITH`、标量子查询、`EXISTS`/`ARRAY`、`IN (subquery)`、子查询
   `ANY`/`ALL`、FROM 子查询/函数表/`LATERAL`/`TABLESAMPLE`。
+  `VALUES` 在第八片 DML 切片起已建模（见 D-35）。
 - 备注：`SELECT 1 UNION SELECT` 是**合法**输入（`SELECT` 的空目标列表
   `opt_target_list` 为空，与上游文法一致），不作为负例。
 - 测试：`tests/pg_setop_roundtrip.rs`（AST/位置、量词、优先级/结合性、
   括号操作数、ORDER/LIMIT 归属、canonical 文本、22 条 span 同构、负例 span、
   相邻形态显式拒绝）。
+
+## D-35 PG DML 直译的 AST 镜像与受控限制（第八片）
+
+- AST 形状与上游对齐：`InsertStmt`（`relation`/`cols`/`selectStmt`/
+  `onConflictClause`/`returningList`/`withClause`/`override`）、
+  `UpdateStmt`（`relation`/`targetList`/`whereClause`/`fromClause`/
+  `returningList`/`withClause`）、`DeleteStmt`（`relation`/`usingClause`/
+  `whereClause`/`returningList`/`withClause`）。未建模的子句以
+  `Node::Empty` / 空 `Vec` / `OverridingKind::None` 显式保留，不做静默丢弃。
+- `VALUES` 复用 `SelectStmt`：`valuesLists` 为行列表（元素 `Node::List`），
+  与上游 `INSERT … VALUES` 走同一 `SelectStmt` 节点一致；因此
+  `VALUES (1), (2)` 也是合法顶层语句（第七片曾整体拒绝）。
+- `RangeVar.inh`：上游 `makeRangeVar` 置 `true`；`insert_target` 直接使用
+  `qualified_name`（不像 FROM 走 `relation_expr`），本实现显式补 `inh = true`，
+  避免 canonical unparse 把 `INSERT INTO t` 误渲染为 `INSERT INTO ONLY t`。
+- `insert_column_item` / `set_target` 的 `opt_indirection`：上游只校验
+  `A_Star`，允许下标；本片未建模下标语义，非空 indirection 一律显式拒绝
+  （`column indirection in INSERT/UPDATE SET is not supported`），避免静默
+  丢掉列定位。
+- 受控限制（显式拒绝，不静默）：`WITH`/CTE、`ON CONFLICT`、`OVERRIDING`、
+  `DEFAULT VALUES`、`UPDATE … FROM`、`DELETE … USING`、`WHERE CURRENT OF`、
+  多列赋值（`(a, b) = …`，MultiAssignRef 未建模）；多表书写形态由 bison
+  语法错误拒绝。
+- canonical unparse 的写法归一：列/表别名统一 `AS`；`VALUES` 行间 `, `；
+  `SET col = expr` 与表达式运算符按既有优先级规则补空格；`INSERT INTO t
+  (a) VALUES (1)` 的列清单与源查询单空格分隔。非 canonical 输入的字节位置
+  会变化，只有 canonical 输入参与 span 同构断言。
+- 测试：`tests/pg_dml_roundtrip.rs`（AST/位置、多行 VALUES、INSERT … SELECT、
+  UPDATE SET/WHERE/RETURNING、DELETE WHERE/RETURNING、canonical 文本、
+  18 条 span 同构、负例 span、显式拒绝）。

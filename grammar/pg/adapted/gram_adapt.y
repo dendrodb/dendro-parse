@@ -15894,8 +15894,27 @@ InsertStmt:
 // C: 					$5->returningList = $7;
 // C: 					$5->withClause = $1;
 // C: 					$$ = (Node *) $5;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let with_clause: ast::Node = $1;
+let relation: ast::RangeVar = $4;
+let rest: ast::InsertStmt = $5;
+let on_conflict: ast::Node = $6;
+let returning_list: Vec<ast::Node> = $7;
+// WITH / ON CONFLICT 未建模：两条产生式各自已显式拒绝；这里再兜底检查，
+// 避免静默丢子句（例如后续若放开对应规则而忘记填充字段）。
+if !with_clause.is_empty() {
+    yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+    YYERROR();
+}
+if !on_conflict.is_empty() {
+    yyerror(&yyflocs[(6) - 1], "ON CONFLICT is not supported");
+    YYERROR();
+}
+let mut n = rest;
+n.relation = relation;
+n.on_conflict_clause = Box::new(on_conflict);
+n.returning_list = returning_list;
+n.with_clause = Box::new(with_clause);
+$$ = ast::Node::InsertStmt(Box::new(n));
 }
 		;
 
@@ -15910,16 +15929,21 @@ insert_target:
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 makeRangeVar 置 inh = true；qualified_name 本身不设，这里补齐，
+// 使 INSERT 目标与 FROM 的 relation_expr 同形（unparse 不会误加 ONLY）。
+let mut rv: ast::RangeVar = $1;
+rv.inh = true;
+$$ = rv;
 }
 			| qualified_name AS ColId
 				{
 
 // C: 					$1->alias = makeAlias($3, NIL);
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $1;
+rv.inh = true;
+rv.alias = Some(ast::Alias { aliasname: $3, colnames: Vec::new() });
+$$ = rv;
 }
 		;
 
@@ -15930,8 +15954,10 @@ insert_rest:
 // C: 					$$ = makeNode(InsertStmt);
 // C: 					$$->cols = NIL;
 // C: 					$$->selectStmt = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::InsertStmt::default();
+n.cols = Vec::new();
+n.select_stmt = Box::new($1);
+$$ = n;
 }
 			| OVERRIDING override_kind VALUE_P SelectStmt
 				{
@@ -15940,8 +15966,9 @@ insert_rest:
 // C: 					$$->cols = NIL;
 // C: 					$$->override = $2;
 // C: 					$$->selectStmt = $4;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // OVERRIDING（override_kind 未建模）显式拒绝，不静默丢 GENERATED 语义。
+  yyerror(&yyflocs[(1) - 1], "OVERRIDING is not supported");
+  YYERROR();
 }
 			| '(' insert_column_list ')' SelectStmt
 				{
@@ -15949,8 +15976,10 @@ insert_rest:
 // C: 					$$ = makeNode(InsertStmt);
 // C: 					$$->cols = $2;
 // C: 					$$->selectStmt = $4;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::InsertStmt::default();
+n.cols = $2;
+n.select_stmt = Box::new($4);
+$$ = n;
 }
 			| '(' insert_column_list ')' OVERRIDING override_kind VALUE_P SelectStmt
 				{
@@ -15959,8 +15988,9 @@ insert_rest:
 // C: 					$$->cols = $2;
 // C: 					$$->override = $5;
 // C: 					$$->selectStmt = $7;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // OVERRIDING 显式拒绝（锚在 OVERRIDING）。
+  yyerror(&yyflocs[(4) - 1], "OVERRIDING is not supported");
+  YYERROR();
 }
 			| DEFAULT VALUES
 				{
@@ -15968,8 +15998,9 @@ insert_rest:
 // C: 					$$ = makeNode(InsertStmt);
 // C: 					$$->cols = NIL;
 // C: 					$$->selectStmt = NULL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // DEFAULT VALUES 未实现（selectStmt = NULL 未建模）：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "DEFAULT VALUES is not supported");
+  YYERROR();
 }
 		;
 
@@ -15988,12 +16019,14 @@ insert_column_list:
 			insert_column_item
 					{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![ast::Node::ResTarget($1)];
 }
 			| insert_column_list ',' insert_column_item
 					{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push(ast::Node::ResTarget($3));
+$$ = list;
 }
 		;
 
@@ -16006,8 +16039,20 @@ insert_column_item:
 // C: 					$$->indirection = check_indirection($2, yyscanner);
 // C: 					$$->val = NULL;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let indirection: Vec<ast::Node> = $2;
+// 下标 / '*' 的 indirection 本片未建模：显式拒绝（上游 check_indirection
+// 至少拒绝 A_Star），避免静默丢掉列定位语义。
+if !indirection.is_empty() {
+    yyerror(&yyflocs[(1) - 1], "column indirection in INSERT is not supported");
+    YYERROR();
+}
+let mut t = ast::ResTarget::default();
+t.name = Some(name);
+t.indirection = Vec::new();
+t.val = Box::new(ast::Node::Empty);
+t.location = yyflocs[(1) - 1].first as i32;
+$$ = t;
 }
 		;
 
@@ -16021,8 +16066,9 @@ opt_on_conflict:
 // C: 					$$->targetList = $7;
 // C: 					$$->whereClause = $8;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // ON CONFLICT（upsert）未实现：显式拒绝，不静默丢冲突处理语义。
+  yyerror(&yyflocs[(1) - 1], "ON CONFLICT is not supported");
+  YYERROR();
 }
 			|
 			ON CONFLICT opt_conf_expr DO NOTHING
@@ -16034,15 +16080,16 @@ opt_on_conflict:
 // C: 					$$->targetList = NIL;
 // C: 					$$->whereClause = NULL;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // ON CONFLICT DO NOTHING 同样未实现：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "ON CONFLICT is not supported");
+  YYERROR();
 }
 			| /*EMPTY*/
 				{
 
 // C: 					$$ = NULL;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -16082,11 +16129,11 @@ opt_conf_expr:
 returning_clause:
 			RETURNING target_list		{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /* EMPTY */				{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -16110,19 +16157,39 @@ DeleteStmt: opt_with_clause DELETE_P FROM relation_expr_opt_alias
 // C: 					n->returningList = $7;
 // C: 					n->withClause = $1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let with_clause: ast::Node = $1;
+let relation: ast::RangeVar = $4;
+let using_clause: Vec<ast::Node> = $5;
+let where_clause: ast::Node = $6;
+let returning_list: Vec<ast::Node> = $7;
+if !with_clause.is_empty() {
+    yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+    YYERROR();
+}
+if !using_clause.is_empty() {
+    yyerror(&yyflocs[(5) - 1], "DELETE ... USING is not supported");
+    YYERROR();
+}
+let mut n = ast::DeleteStmt::default();
+n.relation = relation;
+n.using_clause = using_clause;
+n.where_clause = Box::new(where_clause);
+n.returning_list = returning_list;
+n.with_clause = Box::new(with_clause);
+$$ = ast::Node::DeleteStmt(Box::new(n));
 }
 		;
 
 using_clause:
 				USING from_list						{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // DELETE ... USING 未实现：显式拒绝（锚在 USING）。
+  yyerror(&yyflocs[(1) - 1], "DELETE ... USING is not supported");
+  YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -16241,19 +16308,43 @@ UpdateStmt: opt_with_clause UPDATE relation_expr_opt_alias
 // C: 					n->returningList = $8;
 // C: 					n->withClause = $1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let with_clause: ast::Node = $1;
+let relation: ast::RangeVar = $3;
+let target_list: Vec<ast::Node> = $5;
+let from_clause: Vec<ast::Node> = $6;
+let where_clause: ast::Node = $7;
+let returning_list: Vec<ast::Node> = $8;
+if !with_clause.is_empty() {
+    yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+    YYERROR();
+}
+// UPDATE ... FROM 未实现：显式拒绝（锚在 FROM 子句起点）。
+if !from_clause.is_empty() {
+    yyerror(&yyflocs[(6) - 1], "UPDATE ... FROM is not supported");
+    YYERROR();
+}
+let mut n = ast::UpdateStmt::default();
+n.relation = relation;
+n.target_list = target_list;
+n.from_clause = from_clause;
+n.where_clause = Box::new(where_clause);
+n.returning_list = returning_list;
+n.with_clause = Box::new(with_clause);
+$$ = ast::Node::UpdateStmt(Box::new(n));
 }
 		;
 
 set_clause_list:
 			set_clause							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| set_clause_list ',' set_clause	{
 // C:  $$ = list_concat($1,$3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let mut rhs: Vec<ast::Node> = $3;
+list.append(&mut rhs);
+$$ = list;
 }
 		;
 
@@ -16263,8 +16354,9 @@ set_clause:
 
 // C: 					$1->val = (Node *) $3;
 // C: 					$$ = list_make1($1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut target: ast::ResTarget = $1;
+target.val = Box::new($3);
+$$ = vec![ast::Node::ResTarget(target)];
 }
 			| '(' set_target_list ')' '=' a_expr
 				{
@@ -16287,8 +16379,9 @@ set_clause:
 // C: 					}
 
 // C: 					$$ = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 多列赋值（MultiAssignRef）未建模：显式拒绝，不静默丢列映射。
+  yyerror(&yyflocs[(1) - 1], "multi-column UPDATE SET is not supported");
+  YYERROR();
 }
 		;
 
@@ -16301,19 +16394,31 @@ set_target:
 // C: 					$$->indirection = check_indirection($2, yyscanner);
 // C: 					$$->val = NULL;	/* upper production sets this */
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let indirection: Vec<ast::Node> = $2;
+if !indirection.is_empty() {
+    yyerror(&yyflocs[(1) - 1], "column indirection in UPDATE SET is not supported");
+    YYERROR();
+}
+let mut t = ast::ResTarget::default();
+t.name = Some(name);
+t.indirection = Vec::new();
+t.val = Box::new(ast::Node::Empty);
+t.location = yyflocs[(1) - 1].first as i32;
+$$ = t;
 }
 		;
 
 set_target_list:
 			set_target								{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![ast::Node::ResTarget($1)];
 }
 			| set_target_list ',' set_target		{
 // C:  $$ = lappend($1,$3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push(ast::Node::ResTarget($3));
+$$ = list;
 }
 		;
 
@@ -16922,10 +17027,8 @@ $$ = ast::Node::SelectStmt(Box::new(n));
 }
 			| values_clause							{
 // C:  $$ = $1;
-  // VALUES 语句未翻译（valuesLists 未建模）：显式拒绝。values_clause 动作已拒绝，
-  // 本臂是防线，避免静默得到默认节点。
-  yyerror(&yyflocs[(1) - 1], "VALUES is not supported");
-  YYERROR();
+// VALUES (…) 构造 SelectStmt { valuesLists }（INSERT … VALUES 复用同一规则）。
+$$ = $1;
 }
 			| TABLE relation_expr
 				{
@@ -17167,11 +17270,12 @@ opt_cycle_clause:
 opt_with_clause:
 		with_clause								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// with_clause 的非空产生式已显式拒绝（WITH/CTE 未译）；本臂仅保留类型通路。
+$$ = $1;
 }
 		| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -17949,10 +18053,10 @@ values_clause:
 
 // C: 					n->valuesLists = list_make1($3);
 // C: 					$$ = (Node *) n;
-
-  // valuesLists 未建模：VALUES 语句显式拒绝（不静默丢行数据）。
-  yyerror(&yyflocs[(1) - 1], "VALUES is not supported");
-  YYERROR();
+let row: Vec<ast::Node> = $3;
+let mut n = ast::SelectStmt::default();
+n.values_lists = vec![ast::Node::List(row)];
+$$ = ast::Node::SelectStmt(Box::new(n));
 }
 			| values_clause ',' '(' expr_list ')'
 				{
@@ -17961,10 +18065,19 @@ values_clause:
 
 // C: 					n->valuesLists = lappend(n->valuesLists, $4);
 // C: 					$$ = (Node *) n;
-
-  // 多行 VALUES 同上：显式拒绝（锚在首个 VALUES）。
-  yyerror(&yyflocs[(1) - 1], "VALUES is not supported");
-  YYERROR();
+let prev: ast::Node = $1;
+let row: Vec<ast::Node> = $4;
+match prev {
+    ast::Node::SelectStmt(mut sel) => {
+        sel.values_lists.push(ast::Node::List(row));
+        $$ = ast::Node::SelectStmt(sel);
+    }
+    _ => {
+        // 防御：values_clause 的产物恒为 SelectStmt。
+        yyerror(&yyflocs[(1) - 1], "VALUES clause is not a SELECT");
+        YYERROR();
+    }
+}
 }
 		;
 
@@ -18553,7 +18666,7 @@ relation_expr_opt_alias: relation_expr					%prec UMINUS
 
 // C: 					$$ = $1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| relation_expr ColId
 				{
@@ -18563,8 +18676,9 @@ relation_expr_opt_alias: relation_expr					%prec UMINUS
 // C: 					alias->aliasname = $2;
 // C: 					$1->alias = alias;
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $1;
+rv.alias = Some(ast::Alias { aliasname: $2, colnames: Vec::new() });
+$$ = rv;
 }
 			| relation_expr AS ColId
 				{
@@ -18574,8 +18688,9 @@ relation_expr_opt_alias: relation_expr					%prec UMINUS
 // C: 					alias->aliasname = $3;
 // C: 					$1->alias = alias;
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $1;
+rv.alias = Some(ast::Alias { aliasname: $3, colnames: Vec::new() });
+$$ = rv;
 }
 		;
 
@@ -18706,7 +18821,7 @@ $$ = ast::Node::Empty;
 where_or_current_clause:
 			WHERE a_expr							{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| WHERE CURRENT_P OF cursor_name
 				{
@@ -18717,12 +18832,13 @@ where_or_current_clause:
 // C: 					n->cursor_name = $4;
 // C: 					n->cursor_param = 0;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WHERE CURRENT OF 未实现（CurrentOfExpr 未建模）：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "WHERE CURRENT OF is not supported");
+  YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 

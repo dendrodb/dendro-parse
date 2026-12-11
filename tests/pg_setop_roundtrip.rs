@@ -15,7 +15,7 @@
 //!   （`select_no_parens: select_clause …`）。
 //!
 //! 同时覆盖：canonical unparse（优先级/括号最小化）、`parse -> unparse -> parse`
-//! span 同构、负例 span，以及 VALUES/TABLE/子查询/ANY/ALL 等相邻形态的显式拒绝。
+//! span 同构、负例 span，以及 TABLE/子查询/ANY/ALL 等相邻形态的显式拒绝。
 
 use dendro_parse::pg::ast::{LimitOption, Node, ParseTree, SelectStmt, SetOperation, SortBy};
 use dendro_parse::pg::{parse, unparse};
@@ -403,22 +403,21 @@ fn malformed_setop_spans() {
 
 #[test]
 fn unsupported_select_adjacent_forms_are_explicit() {
-    // VALUES / TABLE 语句（不是 SELECT 叶子）。
-    let (msg, start, end) = syntax_error("VALUES (1)");
-    assert_eq!(msg, "VALUES is not supported");
-    assert_eq!((start, end), (0, 6));
-
-    let (msg, start, end) = syntax_error("VALUES (1), (2)");
-    assert_eq!(msg, "VALUES is not supported");
-    assert_eq!((start, end), (0, 6));
+    // VALUES 自 DML 切片起已建模（`SelectStmt.values_lists`），不再是拒绝面；
+    // `VALUES (1), (2)` 可作为集合运算操作数。
+    let tree = reparse_ok("VALUES (1)");
+    assert_eq!(select(&tree).values_lists.len(), 1);
+    let tree = reparse_ok("VALUES (1), (2)");
+    assert_eq!(select(&tree).values_lists.len(), 2);
+    let tree = reparse_ok("SELECT 1 UNION VALUES (2)");
+    assert_eq!(select(&tree).op, SetOperation::Union);
+    assert_eq!(right(select(&tree)).values_lists.len(), 1);
 
     let (msg, start, end) = syntax_error("TABLE t");
     assert_eq!(msg, "TABLE is not supported");
     assert_eq!((start, end), (0, 5));
 
-    // 集合运算一侧是 VALUES/TABLE：同样拒绝（不会静默当成空 SelectStmt）。
-    let (msg, _, _) = syntax_error("SELECT 1 UNION VALUES (2)");
-    assert_eq!(msg, "VALUES is not supported");
+    // 集合运算一侧是 TABLE：拒绝（不会静默当成空 SelectStmt）。
     let (msg, _, _) = syntax_error("SELECT 1 UNION TABLE t");
     assert_eq!(msg, "TABLE is not supported");
 

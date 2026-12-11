@@ -237,6 +237,46 @@ EXPLAIN。
   `1b64df7d1b9351c95443feab95d9f26e4e548ed407091961dd32bc132fbc23e1`，
   `TODO(adapt)` 1,861。账本见 `docs/ACTION-TRANSLATION.md` §4.6/§5。
 
+### PP10b 第八片（2026-12-12）：DML（INSERT/UPDATE/DELETE）
+
+- `VALUES` / `valuesLists` 建模：`values_clause` ×2 直译（`SelectStmt
+  { values_lists }`，多行 `lappend`），`simple_select: values_clause` 直译；
+  第七片的 `VALUES is not supported` 拒绝臂移除。`VALUES (1), (2)` 既可作为
+  顶层语句，也可作为 `INSERT … VALUES` 的源查询与集合运算操作数。
+- `INSERT`：`InsertStmt` 装配 `relation` / `cols` / `selectStmt` /
+  `onConflictClause` / `returningList` / `withClause`；`insert_target` ×2
+  （含 `AS ColId`、`inh = true`）、`insert_rest` 的 `SelectStmt` 与
+  `'(' insert_column_list ')' SelectStmt`、`insert_column_list` ×2、
+  `insert_column_item`、`returning_clause` ×2。`INSERT … SELECT` 直接复用
+  既有 SELECT 解析（`insert_rest: SelectStmt`）。
+- `UPDATE`：`UpdateStmt` 装配 `relation` / `targetList` / `whereClause` /
+  `fromClause` / `returningList` / `withClause`；`set_clause_list` ×2、
+  `set_clause`、`set_target`、`set_target_list` ×2、
+  `relation_expr_opt_alias` ×3、`where_or_current_clause` 的 `WHERE a_expr`
+  与空形态。
+- `DELETE`：`DeleteStmt` 装配 `relation` / `usingClause` / `whereClause` /
+  `returningList` / `withClause`；`using_clause` 空形态与 `opt_with_clause` ×2。
+- AST：新增 `InsertStmt` / `UpdateStmt` / `DeleteStmt` / `OverridingKind` 与
+  `Node::{InsertStmt,UpdateStmt,DeleteStmt}`；`SelectStmt` 新增 `values_lists`；
+  `CoreYySType` 补 `istmt` / `onconflict` / `with` 占位。
+- 显式拒绝（新增 8 条拒绝臂）：`OVERRIDING` ×2、`DEFAULT VALUES`、
+  `ON CONFLICT` ×2、`DELETE … USING`、多列 `UPDATE SET`、`WHERE CURRENT OF`；
+  另在动作内拒绝 `UPDATE … FROM`、目标列下标，`WITH` 沿用既有拒绝臂。
+  多表书写形态由 bison 语法错误响亮拒绝。
+- unparse：新增 DML 与 `VALUES` canonical 重建（`INSERT INTO t [(cols)]
+  VALUES/SELECT [RETURNING]`、`UPDATE … SET … [WHERE] [RETURNING]`、
+  `DELETE FROM … [WHERE] [RETURNING]`）；未建模字段非空时整句标记
+  `/* unsupported: … */`。
+- 测试：`tests/pg_dml_roundtrip.rs`（12 例：AST/位置、多行 VALUES、
+  `INSERT … SELECT`、UPDATE SET/WHERE/RETURNING、DELETE WHERE/RETURNING、
+  canonical 文本、18 条 span 同构 roundtrip、负例 span、显式拒绝）。
+  `tests/pg_setop_roundtrip.rs` 中 VALUES 拒绝断言改为正例（TABLE 仍拒绝）。
+  全量 `cargo test -p dendro-parse` 通过。
+- 生成物：`parser_gen.rs` 56,367 行，sha256
+  `7d1f7ab0cb13f64a150fe78db8e14333a9245ffa5cb68030b9d60639cb9a7230`，
+  `TODO(adapt)` 1,826。账本见 `docs/ACTION-TRANSLATION.md` §4.7/§5。
+- 统计：直译 244 条、显式拒绝 107 条、桩 1,826 条（244 + 107 + 1,826 = 2,177）。
+
 ## P1 入口（续作指引）
 
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定
