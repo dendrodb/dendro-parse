@@ -11,7 +11,10 @@
 //! - FROM 项为 `RangeVar`：`[ONLY ][catalog.][schema.]relname [AS alias]`；
 //!   连接树为 `JoinExpr`：`larg <JOIN 关键字> rarg ON quals`，`(…) AS alias`
 //!   形式保留括号，右子树是连接树时加括号（`JOIN` 左结合）；
-//! - WHERE 为二元 `A_Expr`：`l OP r`（嵌套比较加括号）；
+//! - 表达式按优先级渲染（OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE <
+//!   Op < `+ -` < `* / %` < `^` < UMINUS），只在必要时补括号；覆盖
+//!   `A_Expr`（运算符/IN/LIKE/BETWEEN）、`BoolExpr`、`NullTest`、`FuncCall`
+//!   （含 `ESCAPE` 与聚合内 `ORDER BY`）；
 //! - `DISTINCT` / `DISTINCT ON (…)`、`GROUP BY [DISTINCT] …`、`HAVING …`、
 //!   `ORDER BY … [ASC|DESC] [NULLS FIRST|LAST]` 按原语义重建；
 //! - `LIMIT`/`OFFSET` 统一渲染为 `LIMIT <expr>` / `OFFSET <expr>`（顺序固定
@@ -25,8 +28,9 @@
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    AConst, AExpr, AExprKind, ColumnRef, JoinExpr, JoinType, LimitOption, Node, ParseTree,
-    RangeVar, SelectStmt, SortBy, SortByDir, SortByNulls,
+    AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, ColumnRef, FuncCall, JoinExpr, JoinType,
+    LimitOption, Node, NullTest, NullTestType, ParseTree, RangeVar, SelectStmt, SortBy, SortByDir,
+    SortByNulls,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -252,12 +256,380 @@ fn target_sql(node: &Node) -> String {
 }
 
 fn expr_sql(node: &Node) -> String {
+    expr_prec(node, PREC_LOWEST)
+}
+
+/// 表达式在 `a_expr` 优先级体系中的级别（数值越大结合越紧）。
+///
+/// 与上游 `gram.y` 的 `%left` / `%nonassoc` 声明同序：
+/// `OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE < Op < +- < */% < ^ < UMINUS`。
+/// 括号不是 AST 节点，只在**必要**时补（保住结合性，也保住 canonical 输入的
+/// 字节位置）。
+mod prec {
+    pub const LOWEST: u8 = 0;
+    pub const OR: u8 = 1;
+    pub const AND: u8 = 2;
+    pub const NOT: u8 = 3;
+    pub const IS: u8 = 4;
+    pub const CMP: u8 = 5;
+    pub const BETWEEN: u8 = 6;
+    pub const OP: u8 = 7;
+    pub const ADD: u8 = 8;
+    pub const MUL: u8 = 9;
+    pub const POW: u8 = 10;
+    pub const UNARY: u8 = 11;
+    pub const ATOM: u8 = 12;
+}
+
+use prec::{
+    ADD as PREC_ADD, AND as PREC_AND, ATOM as PREC_ATOM, BETWEEN as PREC_BETWEEN, CMP as PREC_CMP,
+    IS as PREC_IS, LOWEST as PREC_LOWEST, MUL as PREC_MUL, NOT as PREC_NOT, OP as PREC_OP,
+    OR as PREC_OR, POW as PREC_POW, UNARY as PREC_UNARY,
+};
+
+/// 按父级优先级决定是否需要括号：`node` 的结合级别低于 `parent` 时补括号。
+fn expr_prec(node: &Node, parent: u8) -> String {
+    let sql = expr_bare(node);
+    if node_prec(node) < parent {
+        format!("({sql})")
+    } else {
+        sql
+    }
+}
+
+fn node_prec(node: &Node) -> u8 {
+    match node {
+        Node::BoolExpr(b) => match b.boolop {
+            BoolExprOp::Or => PREC_OR,
+            BoolExprOp::And => PREC_AND,
+            BoolExprOp::Not => PREC_NOT,
+        },
+        Node::NullTest(_) => PREC_IS,
+        Node::AExpr(e) => aexpr_prec(e),
+        // 常量 / 列引用 / 函数调用 / 列表：原子形态。
+        _ => PREC_ATOM,
+    }
+}
+
+fn expr_bare(node: &Node) -> String {
     match node {
         Node::AConst(c) => aconst_sql(c),
         Node::ColumnRef(c) => columnref_sql(c),
         Node::AExpr(e) => aexpr_sql(e),
+        Node::BoolExpr(b) => boolexpr_sql(b),
+        Node::NullTest(n) => nulltest_sql(n),
+        Node::FuncCall(f) => funccall_sql(f),
         other => unsupported(other),
     }
+}
+
+/// `A_Expr` 的结合级别（`kind` 决定谓词族，`Op` 由运算符名决定）。
+fn aexpr_prec(e: &AExpr) -> u8 {
+    match e.kind {
+        AExprKind::Op => {
+            if e.lexpr.is_empty() {
+                match op_name(e).as_deref() {
+                    Some("+") | Some("-") => PREC_UNARY,
+                    _ => PREC_OP,
+                }
+            } else {
+                op_prec(&op_name(e).unwrap_or_default())
+            }
+        }
+        AExprKind::In
+        | AExprKind::Like
+        | AExprKind::ILike
+        | AExprKind::Between
+        | AExprKind::NotBetween
+        | AExprKind::BetweenSym
+        | AExprKind::NotBetweenSym => PREC_BETWEEN,
+        // 其余 kind 未翻译（渲染为 unsupported 标记）。
+        _ => PREC_ATOM,
+    }
+}
+
+fn op_prec(op: &str) -> u8 {
+    match op {
+        "+" | "-" => PREC_ADD,
+        "*" | "/" | "%" => PREC_MUL,
+        "^" => PREC_POW,
+        "<" | ">" | "=" | "<=" | ">=" | "<>" => PREC_CMP,
+        _ => PREC_OP,
+    }
+}
+
+/// 运算符名（`A_Expr.name` 全部为 `Node::String` 时以 `.` 连接）。
+fn op_name(e: &AExpr) -> Option<String> {
+    let mut op = String::new();
+    for (i, n) in e.name.iter().enumerate() {
+        match n {
+            Node::String(s) => {
+                if i > 0 {
+                    op.push('.');
+                }
+                op.push_str(s);
+            }
+            _ => return None,
+        }
+    }
+    if op.is_empty() {
+        None
+    } else {
+        Some(op)
+    }
+}
+
+/// `BoolExpr`：AND/OR 为 n 元扁平列表（上游 `makeAndExpr`/`makeOrExpr` 展开），
+/// NOT 为一元。同 op 嵌套加括号以保住手工构造的树形（解析产物已扁平）。
+fn boolexpr_sql(b: &BoolExpr) -> String {
+    match b.boolop {
+        BoolExprOp::Not => {
+            let Some(arg) = b.args.first() else {
+                return "/* unsupported: BoolExpr NOT without arg */".to_string();
+            };
+            if b.args.len() != 1 {
+                return "/* unsupported: BoolExpr NOT arity */".to_string();
+            }
+            format!("NOT {}", expr_prec(arg, PREC_NOT))
+        }
+        BoolExprOp::And | BoolExprOp::Or => {
+            if b.args.is_empty() {
+                return "/* unsupported: empty BoolExpr */".to_string();
+            }
+            let (kw, prec) = if b.boolop == BoolExprOp::And {
+                ("AND", PREC_AND)
+            } else {
+                ("OR", PREC_OR)
+            };
+            let mut out = String::new();
+            for (i, arg) in b.args.iter().enumerate() {
+                if i > 0 {
+                    out.push(' ');
+                    out.push_str(kw);
+                    out.push(' ');
+                }
+                // 同种布尔节点的嵌套需要括号才能保留树形（扁平化会改变 AST）。
+                let nested_same = matches!(arg, Node::BoolExpr(inner) if inner.boolop == b.boolop);
+                out.push_str(&expr_prec(arg, if nested_same { prec + 1 } else { prec }));
+            }
+            out
+        }
+    }
+}
+
+/// `NullTest`：`arg IS [NOT] NULL`。
+fn nulltest_sql(n: &NullTest) -> String {
+    if n.arg.is_empty() {
+        return "/* unsupported: NullTest without arg */".to_string();
+    }
+    let neg = if n.nulltesttype == NullTestType::IsNotNull {
+        " NOT"
+    } else {
+        ""
+    };
+    format!("{} IS{} NULL", expr_prec(&n.arg, PREC_IS + 1), neg)
+}
+
+/// `FuncCall`：`name(args [ORDER BY …])` / `name(*)`。
+///
+/// 装饰子句（FILTER / OVER / WITHIN GROUP / 聚合 DISTINCT / VARIADIC）在解析期
+/// 显式拒绝；若手工构造则整节点标记 unsupported，绝不静默丢弃。
+fn funccall_sql(f: &FuncCall) -> String {
+    if !f.agg_filter.is_empty()
+        || f.over.is_some()
+        || f.agg_within_group
+        || f.agg_distinct
+        || f.func_variadic
+    {
+        return "/* unsupported: FuncCall decoration */".to_string();
+    }
+    let Some(name) = func_name_sql(&f.funcname) else {
+        return "/* unsupported: FuncCall name */".to_string();
+    };
+    let mut args = String::new();
+    if f.agg_star {
+        args.push('*');
+    } else {
+        for (i, a) in f.args.iter().enumerate() {
+            if i > 0 {
+                args.push_str(", ");
+            }
+            args.push_str(&expr_sql(a));
+        }
+    }
+    if !f.agg_order.is_empty() {
+        args.push_str(" ORDER BY ");
+        for (i, s) in f.agg_order.iter().enumerate() {
+            if i > 0 {
+                args.push_str(", ");
+            }
+            args.push_str(&sortby_sql(s));
+        }
+    }
+    format!("{name}({args})")
+}
+
+/// 限定函数名：`[schema.]name`；不接受非字符串分量。
+fn func_name_sql(names: &[Node]) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    for (i, n) in names.iter().enumerate() {
+        let Node::String(s) = n else {
+            return None;
+        };
+        if i > 0 {
+            out.push('.');
+        }
+        out.push_str(&ident(s, IdentCtx::FuncName));
+    }
+    Some(out)
+}
+
+/// 是否上游 `like_escape(pattern, escape)` 系统函数（`LIKE … ESCAPE …` 的产物）。
+///
+/// 还要求 `FuncCall.location` 与 `A_Expr.location` 相同（都是 LIKE 关键字位置），
+/// 以排除用户手写的 `a LIKE pg_catalog.like_escape(b, c)`：后者按普通函数调用
+/// 重建才能保住 AST 位置。
+fn is_like_escape(e: &AExpr, f: &FuncCall) -> bool {
+    f.args.len() == 2
+        && !f.agg_star
+        && f.agg_order.is_empty()
+        && f.funcname.len() == 2
+        && f.location == e.location
+        && matches!(&f.funcname[0], Node::String(s) if s == "pg_catalog")
+        && matches!(&f.funcname[1], Node::String(s) if s == "like_escape")
+}
+
+/// `A_Expr` 渲染：普通运算符（含一元）、`[NOT] IN (…)`、`[NOT] LIKE/ILIKE
+/// [ESCAPE]`、`[NOT] BETWEEN [SYMMETRIC] … AND …`。
+fn aexpr_sql(e: &AExpr) -> String {
+    match e.kind {
+        AExprKind::Op => aexpr_op_sql(e),
+        AExprKind::In => aexpr_in_sql(e),
+        AExprKind::Like | AExprKind::ILike => aexpr_like_sql(e),
+        AExprKind::Between
+        | AExprKind::NotBetween
+        | AExprKind::BetweenSym
+        | AExprKind::NotBetweenSym => aexpr_between_sql(e),
+        _ => "/* unsupported: A_Expr kind */".to_string(),
+    }
+}
+
+fn aexpr_op_sql(e: &AExpr) -> String {
+    let Some(op) = op_name(e) else {
+        return "/* unsupported: A_Expr operator */".to_string();
+    };
+    let prec = aexpr_prec(e);
+    if e.lexpr.is_empty() {
+        if e.rexpr.is_empty() {
+            return "/* unsupported: A_Expr operand */".to_string();
+        }
+        return format!("{op}{}", expr_prec(&e.rexpr, prec));
+    }
+    if e.rexpr.is_empty() {
+        return "/* unsupported: A_Expr operand */".to_string();
+    }
+    // 非结合运算符（比较）两侧同级都要括号；左结合运算符右侧同级要括号。
+    let nonassoc = prec == PREC_CMP;
+    let left_parent = if nonassoc { prec + 1 } else { prec };
+    format!(
+        "{} {op} {}",
+        expr_prec(&e.lexpr, left_parent),
+        expr_prec(&e.rexpr, prec + 1)
+    )
+}
+
+fn aexpr_list(e: &AExpr) -> Option<&[Node]> {
+    match e.rexpr.as_ref() {
+        Node::List(items) => Some(items),
+        _ => None,
+    }
+}
+
+fn aexpr_in_sql(e: &AExpr) -> String {
+    if e.lexpr.is_empty() {
+        return "/* unsupported: A_Expr operand */".to_string();
+    }
+    let Some(items) = aexpr_list(e) else {
+        return "/* unsupported: IN without list */".to_string();
+    };
+    let not = if op_name(e).as_deref() == Some("<>") {
+        "NOT "
+    } else {
+        ""
+    };
+    let mut out = String::new();
+    out.push_str(&expr_prec(&e.lexpr, PREC_BETWEEN + 1));
+    out.push(' ');
+    out.push_str(not);
+    out.push_str("IN (");
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(item));
+    }
+    out.push(')');
+    out
+}
+
+fn aexpr_like_sql(e: &AExpr) -> String {
+    if e.lexpr.is_empty() || e.rexpr.is_empty() {
+        return "/* unsupported: A_Expr operand */".to_string();
+    }
+    let (kw, neg) = match (e.kind, op_name(e).as_deref()) {
+        (AExprKind::Like, Some("!~~")) => ("LIKE", true),
+        (AExprKind::ILike, Some("!~~*")) => ("ILIKE", true),
+        (AExprKind::Like, Some("~~")) => ("LIKE", false),
+        (AExprKind::ILike, Some("~~*")) => ("ILIKE", false),
+        _ => return "/* unsupported: LIKE operator */".to_string(),
+    };
+    let mut out = String::new();
+    out.push_str(&expr_prec(&e.lexpr, PREC_BETWEEN + 1));
+    out.push(' ');
+    if neg {
+        out.push_str("NOT ");
+    }
+    out.push_str(kw);
+    out.push(' ');
+    // `LIKE … ESCAPE …` 的上游产物：rexpr = like_escape(pattern, escape)。
+    if let Node::FuncCall(f) = e.rexpr.as_ref() {
+        if is_like_escape(e, f) {
+            out.push_str(&expr_prec(&f.args[0], PREC_BETWEEN + 1));
+            out.push_str(" ESCAPE ");
+            out.push_str(&expr_prec(&f.args[1], PREC_BETWEEN + 1));
+            return out;
+        }
+    }
+    out.push_str(&expr_prec(&e.rexpr, PREC_BETWEEN + 1));
+    out
+}
+
+fn aexpr_between_sql(e: &AExpr) -> String {
+    if e.lexpr.is_empty() {
+        return "/* unsupported: A_Expr operand */".to_string();
+    }
+    let Some(items) = aexpr_list(e) else {
+        return "/* unsupported: BETWEEN without list */".to_string();
+    };
+    if items.len() != 2 {
+        return "/* unsupported: BETWEEN arity */".to_string();
+    }
+    let kw = match e.kind {
+        AExprKind::Between => "BETWEEN",
+        AExprKind::NotBetween => "NOT BETWEEN",
+        AExprKind::BetweenSym => "BETWEEN SYMMETRIC",
+        AExprKind::NotBetweenSym => "NOT BETWEEN SYMMETRIC",
+        _ => return "/* unsupported: A_Expr kind */".to_string(),
+    };
+    format!(
+        "{} {kw} {} AND {}",
+        expr_prec(&e.lexpr, PREC_BETWEEN + 1),
+        expr_prec(&items[0], PREC_BETWEEN + 1),
+        expr_prec(&items[1], PREC_BETWEEN + 1)
+    )
 }
 
 /// FROM 项：裸表（`RangeVar`，可带别名）或连接树（`JoinExpr`）。
@@ -360,43 +732,6 @@ fn rangevar_sql(rv: &RangeVar) -> String {
     out
 }
 
-/// `A_Expr`（本片只有 `AEXPR_OP` 的二元形式）：`l OP r`。
-///
-/// 操作数本身若是 `A_Expr`（只能来自手工构造或括号输入），加括号保住
-/// 结合性；括号由 `c_expr: '(' a_expr ')'` 解析回同一棵子树（不含括号节点）。
-fn aexpr_sql(e: &AExpr) -> String {
-    if e.kind != AExprKind::Op {
-        return "/* unsupported: A_Expr kind */".to_string();
-    }
-    if e.lexpr.is_empty() || e.rexpr.is_empty() {
-        return "/* unsupported: A_Expr operand */".to_string();
-    }
-    let mut op = String::new();
-    for (i, n) in e.name.iter().enumerate() {
-        match n {
-            Node::String(s) => {
-                if i > 0 {
-                    op.push('.');
-                }
-                op.push_str(s);
-            }
-            _ => return "/* unsupported: A_Expr operator */".to_string(),
-        }
-    }
-    if op.is_empty() {
-        return "/* unsupported: A_Expr operator */".to_string();
-    }
-    format!("{} {} {}", operand_sql(&e.lexpr), op, operand_sql(&e.rexpr))
-}
-
-/// 二元运算符操作数：嵌套 `A_Expr` 加括号（无括号节点，AST 仍同构）。
-fn operand_sql(node: &Node) -> String {
-    match node {
-        Node::AExpr(e) => format!("({})", aexpr_sql(e)),
-        other => expr_sql(other),
-    }
-}
-
 /// `A_Const`：按 `isnull` / bool / sval / fval / bsval / ival 的优先级取唯一
 /// 有效值（见 `ast::AConst` 的不变量）。
 fn aconst_sql(c: &AConst) -> String {
@@ -464,6 +799,9 @@ enum IdentCtx {
     Column,
     /// `AS` 后的别名：`ColLabel` 接受全部关键字。
     Label,
+    /// 函数名分量：`type_function_name` 接受 IDENT / unreserved /
+    /// type_func_name 关键字。
+    FuncName,
 }
 
 /// 标识符：可安全不加引号的形态才裸写；其余加双引号。
@@ -481,6 +819,9 @@ fn ident(name: &str, ctx: IdentCtx) -> String {
                         matches!(category, "UNRESERVED_KEYWORD" | "COL_NAME_KEYWORD")
                     }
                     IdentCtx::Label => true,
+                    IdentCtx::FuncName => {
+                        matches!(category, "UNRESERVED_KEYWORD" | "TYPE_FUNC_NAME_KEYWORD")
+                    }
                 };
                 if bare_ok {
                     return name.to_string();
@@ -524,6 +865,10 @@ fn node_kind(node: &Node) -> &'static str {
         Node::RangeVar(_) => "RangeVar",
         Node::JoinExpr(_) => "JoinExpr",
         Node::AExpr(_) => "A_Expr",
+        Node::BoolExpr(_) => "BoolExpr",
+        Node::NullTest(_) => "NullTest",
+        Node::FuncCall(_) => "FuncCall",
+        Node::List(_) => "List",
         Node::SortBy(_) => "SortBy",
     }
 }

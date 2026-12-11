@@ -212,3 +212,28 @@
   `Cross` 归一为 `Inner`。`NATURAL`/`USING` 未实现（显式拒绝），不涉及。
 - 测试：`tests/pg_join_roundtrip.rs::each_join_type` /
   `parse_unparse_parse_ast_isomorphic` 覆盖。
+
+## D-33 PG 表达式直译的 canonical 化与受控限制（第六片）
+
+- AST 形状与上游对齐：`BoolExpr` 的 AND/OR 按 `makeAndExpr`/`makeOrExpr`
+  扁平化为 n 元 `args`（`location` 保持第一个运算符）；`NullTest`、`FuncCall`、
+  `A_Expr` 的 IN/LIKE/BETWEEN 族字段名与语义一一对应；`Node::List` 对应上游
+  `List *`（`A_Expr.rexpr` 的 IN/BETWEEN 列表）。
+- `doNegate` 严格镜像上游：整数/浮点常量折叠为负值并把 `location` 改为 `-`
+  的位置；字符串/位串/布尔常量落到一元 `A_Expr("-")`。
+- canonical unparse 的**写法归一**（不改变 AST 字段）：
+  - `ISNULL` / `NOTNULL` → `IS NULL` / `IS NOT NULL`（NullTest location 不变，
+    因为两者都以关键字起点为 `location`）；
+  - `count(ALL x)` → `count(x)`（上游 `ALL` 不入 AST）；
+  - `INNER`/`OUTER` 噪音词、括号组、`- 1` 的空白 → 规范形态；这些输入的
+    字节位置会变化，因此只有 canonical 输入参与 span 同构断言。
+- `LIKE … ESCAPE …` 的识别条件：`rexpr` 为 `pg_catalog.like_escape(p, e)` 且
+  `FuncCall.location == A_Expr.location`（两者都是 LIKE/NOT 位置）。用户手写
+  同名函数调用时按普通 `FuncCall` 重建，避免改变其 location。
+- 受控限制（显式拒绝，不静默）：`FILTER` / `OVER` / `WITHIN GROUP` /
+  聚合 `DISTINCT` / `VARIADIC` / 命名实参 / SQL 特殊函数语法
+  （CAST/COALESCE/NULLIF/EXTRACT/…）/ JSON 聚合 / `IN (subquery)`；
+  `^`、`::`、COLLATE、SIMILAR、`IS TRUE` 族、`IS [NOT] DISTINCT FROM` 等
+  仍未译。`FuncCall.over` 用 `Option<WindowDef>` 镜像上游 `WindowDef *`。
+- 测试：`tests/pg_expr_roundtrip.rs`（AST/位置、优先级、canonical 文本、
+  41 条 span 同构、负例 span、显式拒绝）。

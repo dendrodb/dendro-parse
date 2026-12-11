@@ -340,8 +340,10 @@ fn unsupported_from_and_where_forms_are_explicit() {
     assert_eq!(msg, "column alias list in FROM is not supported");
     assert_eq!(start, 16);
 
-    // 未翻译的 a_expr 运算符族（AND 等）同样显式拒绝。
-    let (msg, start, _) = syntax_error("SELECT * FROM t WHERE a AND b");
+    // 未翻译的 a_expr 谓词族（SIMILAR TO 等）仍显式拒绝。
+    let (msg, start, _) = syntax_error("SELECT * FROM t WHERE a SIMILAR TO b");
     assert_eq!(msg, "a_expr form is not supported");
     assert_eq!(start, 22);
+    // AND/OR/NOT 自第六片起已支持（不再是拒绝面）。
+    parse("SELECT * FROM t WHERE a AND b").expect("AND should be supported");
 }

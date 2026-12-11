@@ -3,7 +3,8 @@
 //! 包含常量（整数/浮点/字符串/位串/布尔/NULL）、列引用、`SELECT *`、
 //! 基础 FROM（`RangeVar`/`Alias`）、JOIN 树（`JoinExpr`/`JoinType`：
 //! `CROSS` / `[INNER]` / `LEFT` / `RIGHT` / `FULL [OUTER]` + `ON`）、
-//! WHERE 的二元比较（`A_Expr`）、
+//! 表达式族（`A_Expr` 的运算符/IN/LIKE/BETWEEN、`BoolExpr` 的
+//! AND/OR/NOT、`NullTest` 的 IS [NOT] NULL、`FuncCall` 函数调用）、
 //! `DISTINCT [ON]`、`GROUP BY`/`HAVING`、`ORDER BY`（`SortBy`）与
 //! `LIMIT`/`OFFSET`（`limitCount`/`limitOffset`/`limitOption`）所实际
 //! 构造的节点与字段；字段名与上游一致（`stmt_location`/`stmt_len`/
@@ -39,8 +40,16 @@ pub enum Node {
     RangeVar(RangeVar),
     /// 连接树（`JoinExpr`，`joined_table` 的产物）。
     JoinExpr(JoinExpr),
-    /// 表达式树节点（`A_Expr`，本片只有 `AEXPR_OP` 的二元比较）。
+    /// 表达式树节点（`A_Expr`：二元/一元运算符、LIKE/BETWEEN/IN 谓词）。
     AExpr(AExpr),
+    /// 布尔逻辑（`BoolExpr`：AND / OR / NOT）。
+    BoolExpr(BoolExpr),
+    /// 空值测试（`NullTest`：IS [NOT] NULL）。
+    NullTest(NullTest),
+    /// 函数/聚合调用（`FuncCall`）。
+    FuncCall(FuncCall),
+    /// 上游 `List *`（作为 `Node *` 出现时，如 `A_Expr.rexpr` 的 IN/BETWEEN 列表）。
+    List(Vec<Node>),
     /// 排序项（`SortBy`，`ORDER BY` 列表元素）。
     SortBy(SortBy),
 }
@@ -64,7 +73,11 @@ pub struct RawStmt {
 
 impl RawStmt {
     pub fn new(stmt: Node, stmt_location: i32) -> Self {
-        Self { stmt: Box::new(stmt), stmt_location, stmt_len: 0 }
+        Self {
+            stmt: Box::new(stmt),
+            stmt_location,
+            stmt_len: 0,
+        }
     }
 }
 
@@ -310,30 +323,297 @@ pub struct JoinExpr {
     pub rtindex: i32,
 }
 
-/// PG `A_Expr_Kind`（本片只翻译 `AEXPR_OP` 的二元形式）。
+/// PG `A_Expr_Kind`（判别值与上游枚举顺序一致；本片构造
+/// `Op` / `In` / `Like` / `ILike` / `Between` 族，其余变体保留以对齐形状）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AExprKind {
-    /// `AEXPR_OP`（`+`/`-`/`=`/`<` 等普通运算符）。
+    /// `AEXPR_OP`（`+`/`-`/`=`/`<` 等普通运算符，含一元）。
     #[default]
     Op,
+    /// `AEXPR_OP_ANY`（`= ANY (array)`；未翻译）。
+    OpAny,
+    /// `AEXPR_OP_ALL`（`= ALL (array)`；未翻译）。
+    OpAll,
+    /// `AEXPR_DISTINCT`（`IS DISTINCT FROM`；未翻译）。
+    Distinct,
+    /// `AEXPR_NOT_DISTINCT`（`IS NOT DISTINCT FROM`；未翻译）。
+    NotDistinct,
+    /// `AEXPR_NULLIF`（`NULLIF`；未翻译）。
+    Nullif,
+    /// `AEXPR_IN`（`[NOT] IN`；`name` 为 `"="` 或 `"<>"`）。
+    In,
+    /// `AEXPR_LIKE`（`[NOT] LIKE`；`name` 为 `"~~"` / `"!~~"`）。
+    Like,
+    /// `AEXPR_ILIKE`（`[NOT] ILIKE`；`name` 为 `"~~*"` / `"!~~*"`）。
+    ILike,
+    /// `AEXPR_SIMILAR`（`[NOT] SIMILAR TO`；未翻译）。
+    Similar,
+    /// `AEXPR_BETWEEN`（`name = "BETWEEN"`）。
+    Between,
+    /// `AEXPR_NOT_BETWEEN`（`name = "NOT BETWEEN"`）。
+    NotBetween,
+    /// `AEXPR_BETWEEN_SYM`（`name = "BETWEEN SYMMETRIC"`）。
+    BetweenSym,
+    /// `AEXPR_NOT_BETWEEN_SYM`（`name = "NOT BETWEEN SYMMETRIC"`）。
+    NotBetweenSym,
 }
 
 /// PG `A_Expr`（表达式树；本片由 `makeSimpleA_Expr` 等价构造）。
 ///
 /// 字段名与上游一致：`kind`、`name`（运算符名 `List *`，这里为
 /// `Node::String` 列表）、`lexpr`、`rexpr`、`location`（运算符起点）。
+/// `IN` / `BETWEEN` 的 `rexpr` 是 `Node::List`（上游 `List *`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AExpr {
-    /// 表达式种类（本片只有 `AEXPR_OP`）。
+    /// 表达式种类。
     pub kind: AExprKind,
     /// 运算符名（`list_make1(makeString(op))`）。
     pub name: Vec<Node>,
-    /// 左操作数（对应 `Node *`，NULL 用 `Node::Empty`）。
+    /// 左操作数（对应 `Node *`，NULL 用 `Node::Empty`；一元运算符为 NULL）。
     pub lexpr: Box<Node>,
     /// 右操作数。
     pub rexpr: Box<Node>,
     /// 运算符起始字节偏移（`@2`）。
     pub location: i32,
+}
+
+/// `makeSimpleA_Expr` 的镜像：构造 `A_Expr { kind, name: [name], lexpr,
+/// rexpr, location }`。
+pub fn make_simple_a_expr(
+    kind: AExprKind,
+    name: &str,
+    lexpr: Node,
+    rexpr: Node,
+    location: i32,
+) -> Node {
+    Node::AExpr(AExpr {
+        kind,
+        name: vec![Node::String(name.to_string())],
+        lexpr: Box::new(lexpr),
+        rexpr: Box::new(rexpr),
+        location,
+    })
+}
+
+/// PG `BoolExprType`（判别值顺序与上游 `AND_EXPR`/`OR_EXPR`/`NOT_EXPR` 一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoolExprOp {
+    /// `AND_EXPR`。
+    #[default]
+    And,
+    /// `OR_EXPR`。
+    Or,
+    /// `NOT_EXPR`。
+    Not,
+}
+
+/// PG `BoolExpr`。`AND`/`OR` 按上游 `makeAndExpr`/`makeOrExpr` 扁平化为
+/// n 元 `args`（`a AND b AND c` → 一个节点三个参数），`location` 是**第一个**
+/// AND/OR 的位置（后续追加不更新）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoolExpr {
+    /// `boolop`。
+    pub boolop: BoolExprOp,
+    /// `args`。
+    pub args: Vec<Node>,
+    /// 运算符起始字节偏移（`@2`）。
+    pub location: i32,
+}
+
+/// `makeAndExpr` 的镜像：左操作数已是 `AND` 的 `BoolExpr` 时原地追加，
+/// 否则新建二元节点（`location` 取本次 AND 的位置）。
+pub fn make_and_expr(lexpr: Node, rexpr: Node, location: i32) -> Node {
+    match lexpr {
+        Node::BoolExpr(mut b) if b.boolop == BoolExprOp::And => {
+            b.args.push(rexpr);
+            Node::BoolExpr(b)
+        }
+        other => Node::BoolExpr(BoolExpr {
+            boolop: BoolExprOp::And,
+            args: vec![other, rexpr],
+            location,
+        }),
+    }
+}
+
+/// `makeOrExpr` 的镜像（语义同 [`make_and_expr`]）。
+pub fn make_or_expr(lexpr: Node, rexpr: Node, location: i32) -> Node {
+    match lexpr {
+        Node::BoolExpr(mut b) if b.boolop == BoolExprOp::Or => {
+            b.args.push(rexpr);
+            Node::BoolExpr(b)
+        }
+        other => Node::BoolExpr(BoolExpr {
+            boolop: BoolExprOp::Or,
+            args: vec![other, rexpr],
+            location,
+        }),
+    }
+}
+
+/// `makeNotExpr` 的镜像。
+pub fn make_not_expr(expr: Node, location: i32) -> Node {
+    Node::BoolExpr(BoolExpr {
+        boolop: BoolExprOp::Not,
+        args: vec![expr],
+        location,
+    })
+}
+
+/// PG `doNegateFloat` 的镜像：去掉前导 `+`；有 `-` 则去掉，否则加 `-`。
+fn negate_numeric_string(s: &str) -> String {
+    let s = s.strip_prefix('+').unwrap_or(s);
+    match s.strip_prefix('-') {
+        Some(rest) => rest.to_string(),
+        None => format!("-{s}"),
+    }
+}
+
+/// `doNegate` 的镜像：整数/浮点常量折叠为负值（`location` 改为 `-` 的位置，
+/// 与上游“report the constant's location as that of the '-' sign”一致）；
+/// 其余（字符串/位串/布尔/NULL 常量、非 const 表达式）构造一元 `A_Expr`。
+pub fn do_negate(n: Node, location: i32) -> Node {
+    match n {
+        Node::AConst(mut c) => {
+            c.location = location;
+            if c.isnull {
+                return Node::AConst(c);
+            }
+            if let Some(f) = c.fval.clone() {
+                c.fval = Some(negate_numeric_string(&f));
+                return Node::AConst(c);
+            }
+            if c.sval.is_none() && c.bool.is_none() && c.bsval.is_none() {
+                c.ival = c.ival.wrapping_neg();
+                return Node::AConst(c);
+            }
+            make_simple_a_expr(AExprKind::Op, "-", Node::Empty, Node::AConst(c), location)
+        }
+        other => make_simple_a_expr(AExprKind::Op, "-", Node::Empty, other, location),
+    }
+}
+
+/// PG `NullTestType`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NullTestType {
+    /// `IS_NULL`。
+    #[default]
+    IsNull,
+    /// `IS_NOT_NULL`。
+    IsNotNull,
+}
+
+/// PG `NullTest`。`argisrow` 在原始解析树中恒为 `false`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NullTest {
+    /// `arg`（对应上游 `Expr *`）。
+    pub arg: Box<Node>,
+    /// `nulltesttype`。
+    pub nulltesttype: NullTestType,
+    /// `argisrow`。
+    pub argisrow: bool,
+    /// `IS`/`ISNULL`/`NOTNULL` 的字节偏移（`@2`）。
+    pub location: i32,
+}
+
+/// PG `CoercionForm`（判别值顺序与上游一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CoercionForm {
+    /// `COERCE_EXPLICIT_CALL`。
+    #[default]
+    ExplicitCall,
+    /// `COERCE_EXPLICIT_CAST`。
+    ExplicitCast,
+    /// `COERCE_IMPLICIT_CAST`。
+    ImplicitCast,
+    /// `COERCE_SQL_SYNTAX`。
+    SqlSyntax,
+}
+
+/// PG `WindowDef`（`OVER` / `WINDOW` 的窗口定义）。
+///
+/// 本片 `OVER` 与 `WINDOW` 子句显式拒绝，因此 `FuncCall.over` 恒为 `None`；
+/// 结构按上游字段保留，供后续窗口切片直译。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowDef {
+    /// `name`。
+    pub name: Option<String>,
+    /// `refname`。
+    pub refname: Option<String>,
+    /// `partitionClause`。
+    pub partition_clause: Vec<Node>,
+    /// `orderClause`。
+    pub order_clause: Vec<Node>,
+    /// `frameOptions`。
+    pub frame_options: i32,
+    /// `startOffset`。
+    pub start_offset: Box<Node>,
+    /// `endOffset`。
+    pub end_offset: Box<Node>,
+    /// `location`。
+    pub location: i32,
+}
+
+/// PG `FuncCall`（原始解析树的函数/聚合调用）。
+///
+/// 本片支持 `func_name '(' [args] ')'`、聚合 `ORDER BY` 与 `COUNT(*)`；
+/// `FILTER` / `OVER` / `WITHIN GROUP` / 聚合 `DISTINCT` / `VARIADIC` 显式拒绝，
+/// 因此 `agg_filter` 恒为 `Node::Empty`、`over` 恒为 `None`、其余布尔标志为
+/// `false`（字段保留以对齐上游形状）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FuncCall {
+    /// `funcname`（限定名，元素为 `Node::String`）。
+    pub funcname: Vec<Node>,
+    /// `args`。
+    pub args: Vec<Node>,
+    /// `agg_order`（`f(x ORDER BY y)`）。
+    pub agg_order: Vec<Node>,
+    /// `agg_filter`（`FILTER (WHERE …)`；本片显式拒绝）。
+    pub agg_filter: Box<Node>,
+    /// `over`（`OVER …`；本片显式拒绝）。
+    pub over: Option<WindowDef>,
+    /// `agg_within_group`（`WITHIN GROUP`；本片显式拒绝）。
+    pub agg_within_group: bool,
+    /// `agg_star`（`f(*)`）。
+    pub agg_star: bool,
+    /// `agg_distinct`（`f(DISTINCT …)`；本片显式拒绝）。
+    pub agg_distinct: bool,
+    /// `func_variadic`（`VARIADIC`；本片显式拒绝）。
+    pub func_variadic: bool,
+    /// `funcformat`。
+    pub funcformat: CoercionForm,
+    /// 函数名起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// `makeFuncCall` 的镜像。
+pub fn make_func_call(
+    funcname: Vec<Node>,
+    args: Vec<Node>,
+    funcformat: CoercionForm,
+    location: i32,
+) -> FuncCall {
+    FuncCall {
+        funcname,
+        args,
+        agg_order: Vec::new(),
+        agg_filter: Box::new(Node::Empty),
+        over: None,
+        agg_within_group: false,
+        agg_star: false,
+        agg_distinct: false,
+        func_variadic: false,
+        funcformat,
+        location,
+    }
+}
+
+/// 上游 `SystemFuncName(name)`：`[String("pg_catalog"), String(name)]`。
+pub fn system_func_name(name: &str) -> Vec<Node> {
+    vec![
+        Node::String("pg_catalog".to_string()),
+        Node::String(name.to_string()),
+    ]
 }
 
 /// PG `SortByDir`（`parsenodes.h`）。判别值用上游枚举序号（`code`/`from_code`），
@@ -522,4 +802,8 @@ pub struct CoreYySType {
     pub jexpr: JoinExpr,
     /// `%type <jtype>`（join_type；上游 `JoinType` 枚举）
     pub jtype: JoinType,
+    /// `%type <windef>`（over_clause / window_specification / window_definition；
+    /// 上游是 `WindowDef *`，`NULL` 用 `Option::None` 表示。`OVER` 子句本片
+    /// 显式拒绝，正常路径恒为 `None`）
+    pub windef: Option<WindowDef>,
 }
