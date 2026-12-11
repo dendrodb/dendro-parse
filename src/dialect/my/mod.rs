@@ -10,10 +10,12 @@
 //! 首关键字显式报 [`crate::error::ParseError::Unsupported`]（见 `lexer.rs`），
 //! 不静默当普通标识符。
 //!
-//! P2 首片状态（2026-12-12）：词法（标识符/数字/字符串/少量关键字）+
-//! `SELECT` 五形态（`SELECT 1` / `SELECT 'x'` / `SELECT col` /
-//! `SELECT col FROM t` / `SELECT * FROM t`）的动作直译 + canonical unparse；
-//! 其余到达路径显式拒绝。账本：[`docs/ACTION-TRANSLATION-MYSQL.md`]。
+//! P2 状态（2026-12-12，两片）：词法（标识符/数字/字符串/关键字 +
+//! WHERE 片比较运算符）+ `SELECT` 五形态（`SELECT 1` / `SELECT 'x'` /
+//! `SELECT col` / `SELECT col FROM t` / `SELECT * FROM t`）+ WHERE 表达式
+//! （比较 / AND-OR-NOT / 括号 / IS NULL / IN / BETWEEN / LIKE）的动作直译 +
+//! canonical unparse；其余到达路径显式拒绝。
+//! 账本：[`docs/ACTION-TRANSLATION-MYSQL.md`]。
 
 pub mod ast;
 // 接胶层：lexer.rs（TiDB lexer.go 最小移植）<-> parser_gen（YyLexer 协议）。

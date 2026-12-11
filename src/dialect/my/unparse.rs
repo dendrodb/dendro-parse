@@ -11,11 +11,16 @@
 //! - 整数/小数/浮点按 AST 值渲染；`Value::Null` → `NULL`；布尔 → `TRUE/FALSE`；
 //! - FROM 为 `TableRefsClause`/`Join`：逗号交叉连接按左结合展平为 `t1, t2`；
 //!   `TableSource` 渲染 `table [AS alias]`；
+//! - WHERE 表达式（WHERE 片）：`AND`/`OR`/`NOT`、比较（`= <> < <= > >= <=>`）、
+//!   `IS [NOT] NULL`、`[NOT] IN (list)`、`[NOT] BETWEEN a AND b`、
+//!   `[NOT] LIKE p [ESCAPE c]`、括号表达式；结构由 AST 决定，括号只在 AST
+//!   里有 `ParenthesesExpr` 时才输出（解析时任何优先级偏移都伴随该节点，故
+//!   渲染后重解析得到同构 AST；`LIKE` 的缺省 escape 反斜杠不输出 `ESCAPE`）；
 //! - 子集外节点/字段渲染为 `/* unsupported: … */` 显式标记，绝不静默输出
 //!   语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    ColumnName, Expr, FieldList, Join, ParseTree, ResultSetNode, SelectField, SelectStmt,
+    ColumnName, Expr, FieldList, Join, Op, ParseTree, ResultSetNode, SelectField, SelectStmt,
     SelectStmtKind, Statement, TableName, TableRefsClause, TableSource, Value, ValueExpr,
 };
 
@@ -145,7 +150,78 @@ fn expr_sql(e: &Expr) -> String {
     match e {
         Expr::ValueExpr(v) => value_sql(v),
         Expr::ColumnNameExpr(c) => column_name_sql(&c.name),
+        Expr::BinaryOperationExpr(b) => match binary_op_sql(b.op) {
+            Some(sym) => format!("{} {} {}", expr_sql(&b.l), sym, expr_sql(&b.r)),
+            None => format!("/* unsupported: binary op {:?} */", b.op),
+        },
+        Expr::UnaryOperationExpr(u) => match u.op {
+            Op::Not => format!("NOT {}", expr_sql(&u.v)),
+            other => format!("/* unsupported: unary op {other:?} */"),
+        },
+        Expr::ParenthesesExpr(p) => format!("({})", expr_sql(&p.expr)),
+        Expr::IsNullExpr(n) => {
+            format!("{} IS {}NULL", expr_sql(&n.expr), not_kw(n.not))
+        }
+        Expr::PatternInExpr(p) => {
+            let list: Vec<String> = p.list.iter().map(expr_sql).collect();
+            format!(
+                "{} {}IN ({})",
+                expr_sql(&p.expr),
+                not_kw(p.not),
+                list.join(", ")
+            )
+        }
+        Expr::BetweenExpr(b) => format!(
+            "{} {}BETWEEN {} AND {}",
+            expr_sql(&b.expr),
+            not_kw(b.not),
+            expr_sql(&b.left),
+            expr_sql(&b.right)
+        ),
+        Expr::PatternLikeOrIlikeExpr(l) => {
+            // 本片只产生 LIKE；ILIKE 节点不可由解析得到，显式标记而非错译。
+            if !l.is_like {
+                return "/* unsupported: ILIKE expression */".to_string();
+            }
+            let mut out = format!(
+                "{} {}LIKE {}",
+                expr_sql(&l.expr),
+                not_kw(l.not),
+                expr_sql(&l.pattern)
+            );
+            // 缺省 escape 为反斜杠；只有非缺省时才重建 ESCAPE 子句。
+            if l.escape != b'\\' {
+                out.push_str(" ESCAPE ");
+                out.push_str(&quoted_string(&(l.escape as char).to_string()));
+            }
+            out
+        }
         Expr::Empty => "/* unsupported: empty expression */".to_string(),
+    }
+}
+
+/// 谓词可选项的 `NOT ` 前缀（`true` → `"NOT "`）。
+fn not_kw(not: bool) -> &'static str {
+    if not {
+        "NOT "
+    } else {
+        ""
+    }
+}
+
+/// 二元运算 AST 的运算符拼写；本片未产生的算子返回 `None`（上层显式标记）。
+fn binary_op_sql(op: Op) -> Option<&'static str> {
+    match op {
+        Op::LogicAnd => Some("AND"),
+        Op::LogicOr => Some("OR"),
+        Op::Eq => Some("="),
+        Op::Ne => Some("<>"),
+        Op::Lt => Some("<"),
+        Op::Le => Some("<="),
+        Op::Gt => Some(">"),
+        Op::Ge => Some(">="),
+        Op::NullEq => Some("<=>"),
+        Op::Not | Op::LogicXor => None,
     }
 }
 
@@ -197,7 +273,10 @@ fn quoted_string(s: &str) -> String {
 }
 
 /// 本词法器识别的关键字（与 `lexer::keyword_sym` 保持一致）。
-const KEYWORDS: &[&str] = &["SELECT", "FROM", "WHERE", "AS", "TRUE", "FALSE", "NULL", "DUAL"];
+const KEYWORDS: &[&str] = &[
+    "SELECT", "FROM", "WHERE", "AS", "TRUE", "FALSE", "NULL", "DUAL", "AND", "OR", "NOT",
+    "DISTINCT", "IS", "LIKE", "IN", "BETWEEN", "ESCAPE",
+];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。
 fn ident(name: &str) -> String {

@@ -1,11 +1,13 @@
-//! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 `SELECT` 子集。
+//! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
 //! `ColumnNameExpr`/`ValueExpr`/`TableRefsClause`/`Join`/`TableSource`/
-//! `TableName`），`model.CIStr` 展平为 `String`（本片不做大小写折叠，
-//! 见 docs 的“词法偏差”）。未入本片的字段以 `Option`/`Vec`/默认值显式保留，
-//! 不静默丢弃。
+//! `TableName`，以及 WHERE 片的 `BinaryOperationExpr`/`UnaryOperationExpr`/
+//! `ParenthesesExpr`/`IsNullExpr`/`PatternInExpr`/`BetweenExpr`/
+//! `PatternLikeOrIlikeExpr`），`model.CIStr` 展平为 `String`（本片不做大小写
+//! 折叠，见 docs 的“词法偏差”）。未入本片的字段以 `Option`/`Vec`/默认值显式
+//! 保留，不静默丢弃。
 //!
 //! 位置：`offset` 为**字节偏移**（TiDB 的 `Offset int` 同义），取自 `@n.first`。
 //! `SelectField::text` 对应上游 `SelectField.Text`（源文本切片），本片不填充
@@ -76,7 +78,7 @@ pub struct SelectStmt {
     pub fields: FieldList,
     /// `From *ast.TableRefsClause`（无 FROM 为 `None`）。
     pub from: Option<TableRefsClause>,
-    /// `Where ast.ExprNode`（本片未译 WHERE，恒为 `None`；见 docs 账本）。
+    /// `Where ast.ExprNode`（无 WHERE 为 `None`；`WhereClause` 直译）。
     pub where_clause: Option<Expr>,
     /// `Having *ast.HavingClause`（本片未译 HAVING，恒为 `None`）。
     pub having: Option<Expr>,
@@ -155,6 +157,138 @@ pub enum Expr {
     ValueExpr(ValueExpr),
     /// `*ast.ColumnNameExpr`
     ColumnNameExpr(ColumnNameExpr),
+    /// `*ast.BinaryOperationExpr`（比较 / 逻辑 AND、OR）
+    BinaryOperationExpr(BinaryOperationExpr),
+    /// `*ast.UnaryOperationExpr`（`NOT expr`）
+    UnaryOperationExpr(UnaryOperationExpr),
+    /// `*ast.ParenthesesExpr`（`( expr )`）
+    ParenthesesExpr(ParenthesesExpr),
+    /// `*ast.IsNullExpr`（`expr IS [NOT] NULL`）
+    IsNullExpr(IsNullExpr),
+    /// `*ast.PatternInExpr`（`expr [NOT] IN (list)`）
+    PatternInExpr(PatternInExpr),
+    /// `*ast.BetweenExpr`（`expr [NOT] BETWEEN a AND b`）
+    BetweenExpr(BetweenExpr),
+    /// `*ast.PatternLikeOrIlikeExpr`（`expr [NOT] LIKE pattern [ESCAPE c]`）
+    PatternLikeOrIlikeExpr(PatternLikeOrIlikeExpr),
+}
+
+/// TiDB `opcode.Op` 的本片子集（节点名沿用上游 `Op` 字段的取值名；
+/// Rust 侧按 Rust 命名习惯写成 `Eq`/`Ne`/...，映射见各变体注释）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Op {
+    /// `opcode.LogicAnd`
+    #[default]
+    LogicAnd,
+    /// `opcode.LogicOr`
+    LogicOr,
+    /// `opcode.LogicXor`
+    LogicXor,
+    /// `opcode.Not`
+    Not,
+    /// `opcode.EQ`
+    Eq,
+    /// `opcode.NE`（`!=` 与 `<>` 同值）
+    Ne,
+    /// `opcode.LT`
+    Lt,
+    /// `opcode.LE`
+    Le,
+    /// `opcode.GT`
+    Gt,
+    /// `opcode.GE`
+    Ge,
+    /// `opcode.NullEQ`（`<=>`）
+    NullEq,
+}
+
+/// TiDB `ast.BinaryOperationExpr`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct BinaryOperationExpr {
+    /// `Op opcode.Op`
+    pub op: Op,
+    /// `L ast.ExprNode`
+    pub l: Box<Expr>,
+    /// `R ast.ExprNode`
+    pub r: Box<Expr>,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.UnaryOperationExpr`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnaryOperationExpr {
+    /// `Op opcode.Op`
+    pub op: Op,
+    /// `V ast.ExprNode`
+    pub v: Box<Expr>,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.ParenthesesExpr`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParenthesesExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// 左括号字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.IsNullExpr`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct IsNullExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// `Not bool`（`IS NOT NULL` 为 `true`）。
+    pub not: bool,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.PatternInExpr`（本片只有值列表形态，`Sel` 子查询未译）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PatternInExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// `Not bool`（`NOT IN` 为 `true`）。
+    pub not: bool,
+    /// `List []ast.ExprNode`
+    pub list: Vec<Expr>,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.BetweenExpr`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct BetweenExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// `Left ast.ExprNode`
+    pub left: Box<Expr>,
+    /// `Right ast.ExprNode`
+    pub right: Box<Expr>,
+    /// `Not bool`（`NOT BETWEEN` 为 `true`）。
+    pub not: bool,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.PatternLikeOrIlikeExpr`（本片只有 `LIKE`，`ILIKE` 未译）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PatternLikeOrIlikeExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// `Pattern ast.ExprNode`
+    pub pattern: Box<Expr>,
+    /// `Not bool`（`NOT LIKE` 为 `true`）。
+    pub not: bool,
+    /// `Escape byte`（缺省 `ESCAPE` 时为 `b'\\'`）。
+    pub escape: u8,
+    /// `IsLike bool`（`LIKE` 为 `true`，`ILIKE` 为 `false`）。
+    pub is_like: bool,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
 }
 
 /// TiDB `ast.ValueExpr`（`Value interface{}` 展平为 [`Value`]）。
@@ -274,6 +408,13 @@ pub enum Item {
     Decimal(String),
     /// `model.CIStr` / 裸字符串（`TableAsNameOpt` / `FieldAsNameOpt` 等）。
     Str(String),
+    /// `bool`（`IsOrNotOp` / `InOrNotOp` / `LikeOrNotOp` / `BetweenOrNotOp`：
+    /// 无 `NOT` 为 `true`）。
+    Bool(bool),
+    /// `opcode.Op`（`CompareOp`）。
+    Op(Op),
+    /// `[]ast.ExprNode`（`ExpressionList`）。
+    ExprList(Vec<Expr>),
     /// `ast.ExprNode`（`WhereClause` 等 `<item>` 规则）。
     Expr(Expr),
     /// `[]ast.StmtNode`（`StatementList`；本片只用于占位，结果走 `parse_tree`）。

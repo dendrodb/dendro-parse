@@ -4308,7 +4308,9 @@ NotSym:
 
 // C: 		$$ = "NOT"
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = "NOT"`（`not` 与 `not2` 同义）。取值方（IsOrNotOp 等）只关心
+// 是否出现 NOT，不看该载荷，但仍显式填入避免静默默认。
+$$ = "NOT".to_string();
 }
 
 EnforcedOrNot:
@@ -7811,9 +7813,15 @@ Expression:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicOr, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: logical OR expression");
-  YYERROR();
+// 上游：BinaryOperationExpr{Op: LogicOr, L: $1, R: $3}；offset 取 L 起点。
+let l: ast::Expr = $1;
+let r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::LogicOr,
+    l: Box::new(l),
+    r: Box::new(r),
+    offset: @1.first,
+});
 }
 |	Expression "XOR" Expression %prec xor
 	{
@@ -7831,9 +7839,15 @@ Expression:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicAnd, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: logical AND expression");
-  YYERROR();
+// 上游：BinaryOperationExpr{Op: LogicAnd, L: $1, R: $3}；offset 取 L 起点。
+let l: ast::Expr = $1;
+let r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::LogicAnd,
+    l: Box::new(l),
+    r: Box::new(r),
+    offset: @1.first,
+});
 }
 |	"NOT" Expression %prec not
 	{
@@ -7847,9 +7861,14 @@ Expression:
 // C: 			$$ = &ast.UnaryOperationExpr{Op: opcode.Not, V: $2}
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: NOT expression");
-  YYERROR();
+// 上游的 ExistsSubqueryExpr 特例不适用（子查询表达式未译，见 SimpleExpr:
+// SubSelect 的显式拒绝）；本臂只构造 UnaryOperationExpr。
+let v: ast::Expr = $2;
+$$ = ast::Expr::UnaryOperationExpr(ast::UnaryOperationExpr {
+    op: ast::Op::Not,
+    v: Box::new(v),
+    offset: @1.first,
+});
 }
 |	"MATCH" '(' ColumnNameList ')' "AGAINST" '(' BitExpr FulltextSearchModifierOpt ')'
 	{
@@ -7969,14 +7988,25 @@ ExpressionList:
 
 // C: 		$$ = []ast.ExprNode{$1}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_first: ast::Expr = $1;
+$$ = ast::Item::ExprList(vec![v_first]);
 }
 |	ExpressionList ',' Expression
 	{
 
 // C: 		$$ = append($1.([]ast.ExprNode), $3)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// `list`/`next` 是 token 常量，局部名加 v_ 前缀。
+let mut list_item: ast::Item = $1;
+let v_next: ast::Expr = $3;
+match &mut list_item {
+    ast::Item::ExprList(items) => items.push(v_next),
+    _ => {
+        yyerror(&@1, "unsupported: expression list");
+        YYERROR();
+    }
+}
+$$ = list_item;
 }
 
 MaxValueOrExpressionList:
@@ -8046,9 +8076,24 @@ BoolPri:
 
 // C: 		$$ = &ast.IsNullExpr{Expr: $1, Not: !$2.(bool)}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: IS NULL expression");
-  YYERROR();
+// 上游：IsNullExpr{Expr: $1, Not: !$2.(bool)}；offset 取 Expr 起点。
+// 注意：`not` 是 token 常量（pub const r#not），局部名一律加 v_ 前缀避免
+// 变成常量模式（见 docs §1.3）。
+let expr: ast::Expr = $1;
+let is_item: ast::Item = $2;
+let v_not = match is_item {
+    ast::Item::Bool(b) => !b,
+    _ => {
+        yyerror(&@2, "unsupported: IS NULL expression");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Expr::IsNullExpr(ast::IsNullExpr {
+    expr: Box::new(expr),
+    not: v_not,
+    offset: @1.first,
+});
 }
 |	BoolPri CompareOp PredicateExpr %prec eq
 	{
@@ -8056,9 +8101,24 @@ BoolPri:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: $2.(opcode.Op), L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: comparison expression");
-  YYERROR();
+// 上游：BinaryOperationExpr{Op: $2.(opcode.Op), L: $1, R: $3}。
+let l: ast::Expr = $1;
+let op_item: ast::Item = $2;
+let op = match op_item {
+    ast::Item::Op(o) => o,
+    _ => {
+        yyerror(&@2, "unsupported: comparison expression");
+        YYERROR();
+        ast::Op::Eq
+    }
+};
+let r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op,
+    l: Box::new(l),
+    r: Box::new(r),
+    offset: @1.first,
+});
 }
 |	BoolPri CompareOp AnyOrAll SubSelect %prec eq
 	{
@@ -8098,56 +8158,57 @@ CompareOp:
 
 // C: 		$$ = opcode.GE
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Op(ast::Op::Ge);
 }
 |	'>'
 	{
 
 // C: 		$$ = opcode.GT
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Op(ast::Op::Gt);
 }
 |	"<="
 	{
 
 // C: 		$$ = opcode.LE
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Op(ast::Op::Le);
 }
 |	'<'
 	{
 
 // C: 		$$ = opcode.LT
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Op(ast::Op::Lt);
 }
 |	"!="
 	{
 
 // C: 		$$ = opcode.NE
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Op(ast::Op::Ne);
 }
 |	"<>"
 	{
 
 // C: 		$$ = opcode.NE
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 `!=` 与 `<>` 同值（opcode.NE）。
+$$ = ast::Item::Op(ast::Op::Ne);
 }
 |	"="
 	{
 
 // C: 		$$ = opcode.EQ
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Op(ast::Op::Eq);
 }
 |	"<=>"
 	{
 
 // C: 		$$ = opcode.NullEQ
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Op(ast::Op::NullEq);
 }
 
 BetweenOrNotOp:
@@ -8156,14 +8217,14 @@ BetweenOrNotOp:
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 |	NotSym "BETWEEN"
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 
 IsOrNotOp:
@@ -8172,14 +8233,14 @@ IsOrNotOp:
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 |	"IS" NotSym
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 
 InOrNotOp:
@@ -8188,14 +8249,14 @@ InOrNotOp:
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 |	NotSym "IN"
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 
 LikeOrNotOp:
@@ -8204,14 +8265,14 @@ LikeOrNotOp:
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 |	NotSym "LIKE"
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 
 IlikeOrNotOp:
@@ -8276,9 +8337,32 @@ PredicateExpr:
 
 // C: 		$$ = &ast.PatternInExpr{Expr: $1, Not: !$2.(bool), List: $4.([]ast.ExprNode)}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: IN predicate");
-  YYERROR();
+// 上游：PatternInExpr{Expr: $1, Not: !$2.(bool), List: $4.([]ast.ExprNode)}。
+let expr: ast::Expr = $1;
+let in_item: ast::Item = $2;
+let v_not = match in_item {
+    ast::Item::Bool(b) => !b,
+    _ => {
+        yyerror(&@2, "unsupported: IN predicate");
+        YYERROR();
+        false
+    }
+};
+let list_item: ast::Item = $4;
+let v_list = match list_item {
+    ast::Item::ExprList(v) => v,
+    _ => {
+        yyerror(&@4, "unsupported: IN predicate list");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Expr::PatternInExpr(ast::PatternInExpr {
+    expr: Box::new(expr),
+    not: v_not,
+    list: v_list,
+    offset: @1.first,
+});
 }
 |	BitExpr InOrNotOp SubSelect
 	{
@@ -8303,9 +8387,27 @@ PredicateExpr:
 // C: 			Not:   !$2.(bool),
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: BETWEEN predicate");
-  YYERROR();
+// 上游：BetweenExpr{Expr: $1, Left: $3, Right: $5, Not: !$2.(bool)}。
+// `left`/`right` 是 token 常量，局部名加 v_ 前缀。
+let expr: ast::Expr = $1;
+let between_item: ast::Item = $2;
+let v_not = match between_item {
+    ast::Item::Bool(b) => !b,
+    _ => {
+        yyerror(&@2, "unsupported: BETWEEN predicate");
+        YYERROR();
+        false
+    }
+};
+let v_left: ast::Expr = $3;
+let v_right: ast::Expr = $5;
+$$ = ast::Expr::BetweenExpr(ast::BetweenExpr {
+    expr: Box::new(expr),
+    left: Box::new(v_left),
+    right: Box::new(v_right),
+    not: v_not,
+    offset: @1.first,
+});
 }
 |	BitExpr LikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt
 	{
@@ -8326,9 +8428,33 @@ PredicateExpr:
 // C: 			IsLike:  true,
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: LIKE predicate");
-  YYERROR();
+// 上游：ESCAPE 超过 1 字节报错；空串回退 "\\"；Escape 取首字节。
+// `not`/`escape` 是 token 常量，局部名加 v_ 前缀。
+let expr: ast::Expr = $1;
+let like_item: ast::Item = $2;
+let v_not = match like_item {
+    ast::Item::Bool(b) => !b,
+    _ => {
+        yyerror(&@2, "unsupported: LIKE predicate");
+        YYERROR();
+        false
+    }
+};
+let pattern: ast::Expr = $3;
+let escape_s: String = $4;
+if escape_s.len() > 1 {
+    yyerror(&@4, "ESCAPE must be a single character");
+    YYERROR();
+}
+let v_escape = if escape_s.is_empty() { b'\\' } else { escape_s.as_bytes()[0] };
+$$ = ast::Expr::PatternLikeOrIlikeExpr(ast::PatternLikeOrIlikeExpr {
+    expr: Box::new(expr),
+    pattern: Box::new(pattern),
+    not: v_not,
+    escape: v_escape,
+    is_like: true,
+    offset: @1.first,
+});
 }
 |	BitExpr IlikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt
 	{
@@ -8385,14 +8511,17 @@ LikeOrIlikeEscapeOpt:
 
 // C: 		$$ = "\\"
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：缺省 ESCAPE 为反斜杠（单字节）。本规则是 <ident>（字符串）。
+$$ = "\\".to_string();
 }
 |	"ESCAPE" stringLit
 	{
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// `escape` 是 token 常量，局部名加 v_ 前缀。
+let v_esc: String = $2;
+$$ = v_esc;
 }
 
 Field:
@@ -10528,6 +10657,8 @@ SimpleExpr:
 	{
 
   // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  // （SubSelect 本身仍是桩，但 `(` Expression `)` 已直译后，这里必须先于
+  // 语法层把子查询表达式拒掉，否则会静默得到 Expr::Empty。）
   yyerror(&@1, "unsupported: subquery expression");
   YYERROR();
 }
@@ -10541,9 +10672,13 @@ SimpleExpr:
 // C: 		expr.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
 // C: 		$$ = &ast.ParenthesesExpr{Expr: expr}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: parenthesized expression");
-  YYERROR();
+// 上游同时记录源文本切片；本片不持有源文本，只建 ParenthesesExpr。
+// `inner` 是 token 常量，局部名加 v_ 前缀。
+let v_inner: ast::Expr = $2;
+$$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
+    expr: Box::new(v_inner),
+    offset: @1.first,
+});
 }
 |	'(' ExpressionList ',' Expression ')'
 	{
@@ -12599,9 +12734,19 @@ match from_item {
         YYERROR();
     }
 }
-// $4 WHERE 的非空臂在 WhereClause 动作里拒绝；$5 GROUP BY / $6 HAVING /
-// $7 WINDOW 的非空臂在各自 wrapper 动作里拒绝。上游对末字段的 SetText
-// 依赖源文本切片，本片不填充 SelectField::text（见 docs 偏差）。
+// $4 WHERE：空臂 Item::Empty；非空为 Item::Expr（WhereClause 直译）。
+let where_item: ast::Item = $4;
+match where_item {
+    ast::Item::Empty => {}
+    ast::Item::Expr(cond) => st.where_clause = Some(cond),
+    _ => {
+        yyerror(&@4, "unsupported: WHERE clause");
+        YYERROR();
+    }
+}
+// $5 GROUP BY / $6 HAVING / $7 WINDOW 的非空臂在各自 wrapper 动作里拒绝。
+// 上游对末字段的 SetText 依赖源文本切片，本片不填充 SelectField::text
+// （见 docs 偏差）。
 $$ = ast::Item::SelectStmt(st);
 }
 
@@ -12756,10 +12901,11 @@ let mut st = match st_item {
         ast::SelectStmt::default()
     }
 };
-// $2 WhereClauseOptional 的空臂已直译；非空 WHERE 在 WhereClause 动作里拒绝。
+// $2 WhereClauseOptional：空臂 Item::Empty；非空为 Item::Expr（直译）。
 let where_item: ast::Item = $2;
 match where_item {
     ast::Item::Empty => {}
+    ast::Item::Expr(cond) => st.where_clause = Some(cond),
     _ => {
         yyerror(&@2, "unsupported: WHERE clause");
         YYERROR();
@@ -18922,9 +19068,10 @@ WhereClause:
 
 // C: 		$$ = $2
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: WHERE clause");
-  YYERROR();
+// 上游：`$$ = $2`（WhereClause 是 <item>，装 Expr）。空臂由
+// WhereClauseOptional 表示为 Item::Empty。
+let cond: ast::Expr = $2;
+$$ = ast::Item::Expr(cond);
 }
 
 WhereClauseOptional:

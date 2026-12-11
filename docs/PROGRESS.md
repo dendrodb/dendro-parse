@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | 🚧 首片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（55,000 行，sha256 `33b205d4…`，1,797 桩）。词法 + AST + 动作直译 48 臂 + 显式拒绝 101 臂；`SELECT` 五形态端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 两片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（55,147 行，sha256 `501d3da5…`，1,776 桩）。词法 + AST + 动作直译 79 臂（首片 48 + WHERE 片 31）+ 显式拒绝 91 臂；`SELECT` 五形态与 WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -233,6 +233,9 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 
 ### P2 首片（2026-12-12）：MySQL `SELECT` 最小端到端切片
 
+> 以下为首片时点快照（直译 48 / 拒绝 101 / 桩 1,797，hash `33b205d4…`）。
+> 当前总量见紧随其后的“P2 第二片”与 `docs/ACTION-TRANSLATION-MYSQL.md`。
+
 - **管线**：`grammar/mysql-tidb/adapted/parser_adapt.y` → fork bison
   `-L rust` → `src/dialect/my/parser_gen.rs`。再生成命令与复现 hash 见
   `docs/ACTION-TRANSLATION-MYSQL.md` §2（本片实测 sha256
@@ -280,6 +283,37 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
   options → JOIN → 类型化字面量/变量/参数；并生成 MySQL 侧 `rules_gen.rs`
   （`R_*`/`RULE_TEXT`）对齐 PG 账本检索。风险与偏差详表见
   `docs/ACTION-TRANSLATION-MYSQL.md` §6/§7。
+
+### P2 第二片（2026-12-12）：WHERE 表达式（比较 / AND-OR-NOT / 括号 / 谓词）
+
+- **再生成**：同一命令，实测 sha256
+  `501d3da50e0328a60a97eda7cc08b0328ea50a2bb4428bb0aeddfafdea9267d3`，
+  55,147 行，`TODO(adapt)` 1,776（连续两次同 hash）。
+- **词法**（`src/dialect/my/lexer.rs`）：关键字表增加
+  `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE`；运算符最长匹配
+  `=` `!=` `<>` `<=` `>=` `<=>` 与单字符 `<` `>`（ASCII token 码）。
+  单独 `!` 仍是词法错误（`! expr` 未译）。
+- **AST**（`src/dialect/my/ast.rs`）：新增 TiDB 镜像
+  `BinaryOperationExpr`/`UnaryOperationExpr`/`ParenthesesExpr`/`IsNullExpr`/
+  `PatternInExpr`/`BetweenExpr`/`PatternLikeOrIlikeExpr`，`opcode.Op` 子集
+  `Op`，`Item::{Bool,Op,ExprList}`。表达式位置 `offset` = 表达式起始字节。
+- **动作**（31 臂）：`Expression` 的 OR/AND/NOT、`BoolPri` 的 IS NULL 与
+  比较、`CompareOp` ×8、`BetweenOrNotOp`/`IsOrNotOp`/`InOrNotOp`/
+  `LikeOrNotOp` ×2、`PredicateExpr` 的 IN/BETWEEN/LIKE、`ExpressionList` ×2、
+  `LikeOrIlikeEscapeOpt` ×2、`NotSym: not2`、`SimpleExpr: '(' Expression ')'`、
+  `WhereClause`；`SelectStmt`/`SelectStmtFromTable` 接线 `where_clause`。
+  优先级完全沿用语法声明（OR < AND < BETWEEN < 比较 < NOT）。
+  `SimpleExpr: SubSelect` 由静默桩改为显式拒绝，避免括号直译后子查询静默
+  得到 `Expr::Empty`。
+- **unparse**：新节点全部 canonical 重建；括号只在 AST 有
+  `ParenthesesExpr` 时输出；`!=` → `<>`；LIKE 缺省 escape 反斜杠省略 ESCAPE。
+- **测试**：`tests/my_where_roundtrip.rs` 13 例（AST/offset、7 种比较、
+  优先级、IS NULL/IN/BETWEEN/LIKE、括号、30 条 canonical 同构、非 canonical
+  不动点、负例 span、显式拒绝、关键字反引号）；`tests/my_lexer.rs` 增至 11 例
+  （新关键字流 + 运算符最长匹配与区间）。
+- **统计**：动作臂 1,965 = 直译 79 + 纯拒绝 91 + 原生 19 + 桩 1,776；
+  `yyerror(` 123 次（91 纯拒绝 + 32 直译内防御，其中 1 条是 ESCAPE 参数错误的
+  Syntax 消息）。`SELECT DISTINCT 1` 现显式 `Unsupported: SELECT options`。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

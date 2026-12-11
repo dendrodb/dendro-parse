@@ -6,8 +6,9 @@
 
 use dendro_parse::dialect::my::lexer::{LexLit, MyLexer, MyToken, LEX_ILLEGAL};
 use dendro_parse::dialect::my::parser_gen::{
-    as_, decLit_, dual_, eq_, falseKwd_, floatLit_, from_, identifier_, intLit_, null_,
-    selectKwd_, stringLit_, trueKwd_, where_,
+    and_, as_, between_, decLit_, distinct_, dual_, eq_, escape_, falseKwd_, floatLit_, from_,
+    ge_, identifier_, in_, intLit_, is_, le_, like_, neqSynonym_, neq_, not_, null_, nulleq_,
+    or_, selectKwd_, stringLit_, trueKwd_, where_,
 };
 use dendro_parse::ParseError;
 
@@ -48,6 +49,58 @@ fn keyword_and_punctuation_stream() {
             identifier_, b';' as i32, b'(' as i32, identifier_, b')' as i32,
         ]
     );
+}
+
+#[test]
+fn where_expression_keywords() {
+    // WHERE 表达式片新增关键字（大小写不敏感由 keyword_and_punctuation_stream
+    // 覆盖；这里逐个确认 token 码映射）。
+    let ts = lex_all("WHERE a AND b OR NOT c IS NULL LIKE IN BETWEEN DISTINCT ESCAPE");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![
+            where_, identifier_, and_, identifier_, or_, not_, identifier_, is_, null_,
+            like_, in_, between_, distinct_, escape_,
+        ]
+    );
+    // 关键字 token 不携带 ident 载荷（标识符 a/b/c 相反）。
+    assert!(ts.iter().filter(|t| t.sym != identifier_).all(|t| t.sval.is_none()));
+}
+
+#[test]
+fn comparison_operators_longest_match() {
+    // `<=>` 优先于 `<=`；`<=`/`<>` 优先于 `<`；`>=` 优先于 `>`；`!=` 成对。
+    let ts = lex_all("= != <> < <= > >= <=>");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![
+            eq_,
+            neq_,
+            neqSynonym_,
+            b'<' as i32,
+            le_,
+            b'>' as i32,
+            ge_,
+            nulleq_,
+        ]
+    );
+    // 区间是完整运算符（不会残留第二个字符）。
+    let spans: Vec<(usize, usize)> = ts.iter().map(|t| (t.start, t.end)).collect();
+    assert_eq!(
+        spans,
+        vec![(0, 1), (2, 4), (5, 7), (8, 9), (10, 12), (13, 14), (15, 17), (18, 21)]
+    );
+
+    // 单独的 `!` 仍是词法错误（`!` 运算符本身未译）。
+    let mut lx = MyLexer::new("!x");
+    let t = lx.next_token().expect("error token");
+    assert_eq!(t.sym, LEX_ILLEGAL);
+    assert!(matches!(
+        lx.take_error(),
+        Some(ParseError::Syntax { ref message, .. }) if message.contains("unexpected character")
+    ));
 }
 
 #[test]

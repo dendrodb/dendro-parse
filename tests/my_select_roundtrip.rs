@@ -201,8 +201,8 @@ fn negative_syntax_spans() {
         ("SELECT 1 FROM", 9, 13),
         ("SELECT 'x", 7, 9),
         ("SELECT 1 @", 9, 10),
-        // DISTINCT 不在本片关键字表里，按标识符处理后于整数字面量处报语法错。
-        ("SELECT DISTINCT 1", 16, 17),
+        // 比较运算符已进入词法/语法：缺失右操作数的 LOOKAHEAD 报在 `=` 上。
+        ("SELECT a =", 9, 10),
     ] {
         match parse(sql) {
             Err(ParseError::Syntax { span, .. }) => {
@@ -235,11 +235,13 @@ fn negative_syntax_spans() {
 fn explicit_unsupported_paths() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        ("SELECT 1 = 2", "comparison expression", 7, 8),
+        // WHERE 表达式片已直译比较/AND-OR-NOT/括号；下列仍是显式拒绝。
+        ("SELECT a IS TRUE", "IS TRUE expression", 7, 8),
+        ("SELECT (1, 2)", "row constructor", 7, 8),
+        ("SELECT (SELECT 1)", "subquery expression", 7, 17),
+        ("SELECT DISTINCT 1", "SELECT options", 7, 15),
         ("SELECT f()", "function call", 7, 10),
-        ("SELECT (1)", "parenthesized expression", 7, 8),
         ("SELECT t.* FROM t", "qualified wildcard (t.*)", 7, 8),
-        ("SELECT col FROM t WHERE a", "WHERE clause", 18, 23),
         ("SELECT 1 FROM DUAL", "SELECT ... FROM DUAL", 0, 13),
         ("ADMIN SHOW PLACEMENT", "TiDB-specific statement ADMIN", 0, 5),
         ("SPLIT TABLE t", "TiDB-specific statement SPLIT", 0, 5),

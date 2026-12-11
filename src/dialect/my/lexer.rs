@@ -8,10 +8,13 @@
 //! - 字符串：单引号/双引号（MySQL 默认 sql_mode 下双引号 = 字符串），支持
 //!   反斜杠转义与同引号加倍；相邻字符串字面量由语法层 `StringLiteral`
 //!   规则拼接；
-//! - 关键字：`SELECT`/`FROM`/`WHERE`/`AS`/`TRUE`/`FALSE`/`NULL`（切片所需）
-//!   以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；其余单词一律按标识符；
-//! - 标点/运算符：`,` `.` `*` `;` `(` `)` 以 ASCII 码直接返回（语法里的
-//!   单字符 token）；`=` 返回具名 token `eq`（语法写作 `"="`）；
+//! - 关键字：`SELECT`/`FROM`/`WHERE`/`AS`/`TRUE`/`FALSE`/`NULL`（首片所需）、
+//!   `AND`/`OR`/`NOT`/`DISTINCT`/`IS`/`LIKE`/`IN`/`BETWEEN`/`ESCAPE`（WHERE
+//!   表达式片）以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；其余单词一律
+//!   按标识符；
+//! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
+//!   单字符 token）；`=` `!=` `<>` `<=` `>=` `<=>` 返回具名 token（`eq`/`neq`/
+//!   `neqSynonym`/`le`/`ge`/`nulleq`）；
 //! - 注释：`-- `（后随空白）、`#` 行注释、`/* … */` 块注释（不做
 //!   `/*! … */` 可执行注释语义，按普通注释跳过）；
 //! - 输入结束返回 [`YYEOF_`](super::parser_gen::YYEOF_)。
@@ -25,8 +28,9 @@
 //! 带字节区间的 [`ParseError`]；绝不静默跳过。
 
 use super::parser_gen::{
-    as_, decLit_, dual_, eq_, falseKwd_, floatLit_, from_, identifier_, intLit_, null_,
-    selectKwd_, stringLit_, trueKwd_, where_,
+    and_, as_, between_, decLit_, distinct_, dual_, eq_, escape_, falseKwd_, floatLit_, from_,
+    ge_, identifier_, in_, intLit_, is_, le_, like_, neqSynonym_, neq_, not_, null_, nulleq_,
+    or_, selectKwd_, stringLit_, trueKwd_, where_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -81,6 +85,18 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("FALSE", falseKwd_),
             ("NULL", null_),
             ("DUAL", dual_),
+            // WHERE 表达式片：布尔逻辑与谓词关键字（MySQL 保留字；`ESCAPE`
+            // 上游是非保留字，本片按关键字处理，裸写作列名须反引号，见 docs
+            // §7）。
+            ("AND", and_),
+            ("OR", or_),
+            ("NOT", not_),
+            ("DISTINCT", distinct_),
+            ("IS", is_),
+            ("LIKE", like_),
+            ("IN", in_),
+            ("BETWEEN", between_),
+            ("ESCAPE", escape_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -281,6 +297,27 @@ impl<'a> MyLexer<'a> {
             b'*' => self.punct(start, b'*' as i32),
             b'.' => self.punct(start, b'.' as i32),
             b'=' => self.punct(start, eq_),
+            // 比较运算符：最长匹配（`<=>` > `<=`/`<>` > `<`；`>=` > `>`；
+            // `!=`；`!` 单独出现仍是词法错误）。
+            b'<' => {
+                if self.b(start + 1) == b'=' && self.b(start + 2) == b'>' {
+                    self.punct_n(start, nulleq_, 3)
+                } else if self.b(start + 1) == b'=' {
+                    self.punct_n(start, le_, 2)
+                } else if self.b(start + 1) == b'>' {
+                    self.punct_n(start, neqSynonym_, 2)
+                } else {
+                    self.punct(start, b'<' as i32)
+                }
+            }
+            b'>' => {
+                if self.b(start + 1) == b'=' {
+                    self.punct_n(start, ge_, 2)
+                } else {
+                    self.punct(start, b'>' as i32)
+                }
+            }
+            b'!' if self.b(start + 1) == b'=' => self.punct_n(start, neq_, 2),
             _ => {
                 let mut end = start + 1;
                 while end < self.src.len() && !self.src[end].is_ascii() {
@@ -308,6 +345,12 @@ impl<'a> MyLexer<'a> {
     fn punct(&mut self, start: usize, sym: i32) -> MyToken {
         self.pos = start + 1;
         self.tok(sym, start, start + 1)
+    }
+
+    /// 多字符标点/运算符（如 `<=>`、`>=`）：`len` = 字节数。
+    fn punct_n(&mut self, start: usize, sym: i32, len: usize) -> MyToken {
+        self.pos = start + len;
+        self.tok(sym, start, start + len)
     }
 
     /// 反引号标识符：`` `a``b` `` → `a`b`（仅做双写还原，不处理反斜杠）。
