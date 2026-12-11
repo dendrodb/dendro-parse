@@ -6,12 +6,15 @@
 
 %define api.value.type {core_YYSType}
 %code top {
-// TODO(adapt)：core_YYSType 为 %union 的 Rust 镜像，随动作族
-// 翻译逐字段补全（v0 空壳：桩动作不访问字段，可先编译）。
+// core_YYSType = 上游 %union 的 Rust 镜像（字段见 ast::CoreYySType）。
+// 首片只补 node/list/target/ival；后续规则族按需加字段（保持上游名字）。
 #[allow(non_camel_case_types)]
-#[derive(Clone, Default, Debug)]
-pub struct core_YYSType;
+pub type core_YYSType = crate::dialect::pg::ast::CoreYySType;
+use crate::dialect::pg::ast;
 }
+// %parse-param 对应 pg_yyget_extra(yyscanner)->parsetree 的输出通道。
+// 前导逗号是 fork skeleton（b4_remove_comma）已知缺陷的规避：首参缺逗号。
+%parse-param {, out: &mut ast::ParseTree }
 
 
 %type <node>	stmt toplevel_stmt schema_stmt routine_body_stmt
@@ -619,11 +622,9 @@ pub struct core_YYSType;
 parse_toplevel:
 			stmtmulti
 			{
-
 // C: 				pg_yyget_extra(yyscanner)->parsetree = $1;
 // C: 				(void) yynerrs;		/* suppress compiler warning */
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+out.stmts = $1;
 }
 			| MODE_TYPE_NAME Typename
 			{
@@ -687,7 +688,6 @@ parse_toplevel:
  */
 stmtmulti:	stmtmulti ';' toplevel_stmt
 				{
-
 // C: 					if ($1 != NIL)
 // C: 					{
 // C: 						/* update length of previous stmt */
@@ -697,18 +697,29 @@ stmtmulti:	stmtmulti ';' toplevel_stmt
 // C: 						$$ = lappend($1, makeRawStmt($3, @2 + 1));
 // C: 					else
 // C: 						$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let stmt: ast::Node = $3;
+let semi = @2.first as i32;
+if let Some(ast::Node::RawStmt(raw)) = list.last_mut() {
+    raw.stmt_len = semi - raw.stmt_location;
+}
+if !stmt.is_empty() {
+    list.push(ast::Node::RawStmt(ast::RawStmt::new(stmt, semi + 1)));
+}
+$$ = list;
 }
 			| toplevel_stmt
 				{
-
 // C: 					if ($1 != NULL)
 // C: 						$$ = list_make1(makeRawStmt($1, 0));
 // C: 					else
 // C: 						$$ = NIL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let stmt: ast::Node = $1;
+if stmt.is_empty() {
+    $$ = Vec::new();
+} else {
+    $$ = vec![ast::Node::RawStmt(ast::RawStmt::new(stmt, 0))];
+}
 }
 		;
 
@@ -849,7 +860,7 @@ stmt:
 			| /*EMPTY*/
 				{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -16662,7 +16673,7 @@ select_with_parens:
 select_no_parens:
 			simple_select						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| select_clause sort_clause
 				{
@@ -16745,7 +16756,7 @@ select_no_parens:
 select_clause:
 			simple_select							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| select_with_parens					{
 // C:  $$ = $1;
@@ -16798,8 +16809,9 @@ simple_select:
 // C: 					n->havingClause = $8;
 // C: 					n->windowClause = $9;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::SelectStmt::default();
+n.target_list = $3;
+$$ = ast::Node::SelectStmt(Box::new(n));
 }
 			| SELECT distinct_clause target_list
 			into_clause from_clause where_clause
@@ -19423,7 +19435,7 @@ interval_second:
  */
 a_expr:		c_expr									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| a_expr TYPECAST Typename
 					{
@@ -20270,7 +20282,7 @@ c_expr:		columnref								{
 }
 			| AexprConst							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| PARAM opt_indirection
 				{
@@ -22587,22 +22599,25 @@ json_array_aggregate_order_by_clause_opt:
 
 opt_target_list: target_list						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /* EMPTY */							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 target_list:
 			target_el								{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![ast::Node::ResTarget($1)];
 }
 			| target_list ',' target_el				{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let target: ast::ResTarget = $3;
+list.push(ast::Node::ResTarget(target));
+$$ = list;
 }
 		;
 
@@ -22630,14 +22645,15 @@ target_el:	a_expr AS ColLabel
 }
 			| a_expr
 				{
-
 // C: 					$$ = makeNode(ResTarget);
 // C: 					$$->name = NULL;
 // C: 					$$->indirection = NIL;
 // C: 					$$->val = (Node *) $1;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rt = ast::ResTarget::default();
+rt.val = Box::new($1);
+rt.location = @1.first as i32;
+$$ = rt;
 }
 			| '*'
 				{
@@ -22756,10 +22772,11 @@ func_name:	type_function_name
  */
 AexprConst: Iconst
 				{
-
 // C: 					$$ = makeIntConst($1, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.ival = $1;
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 			| FCONST
 				{
@@ -22893,7 +22910,7 @@ AexprConst: Iconst
 
 Iconst:		ICONST									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 };
 Sconst:		SCONST									{
 // C:  $$ = $1;

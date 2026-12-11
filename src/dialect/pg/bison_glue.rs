@@ -7,47 +7,105 @@
 //! - EOF：lex 返回 `YYEOF_`(0)，解析器以 <= 0 视作输入结束（yacc.c:1842）；
 //! - 词法错误：PgLexer 挂 err + LEX_ILLEGAL(-3) 占位 —— 接胶取走 err 暂存
 //!   到诊断列表，向解析器回 `YYerror_`(256)，触发 yacc.c:1848 直入恢复；
-//! - 语义值：v0 动作全桩，core_YYSType 为空壳，不搬运 yylval 内容；
-//! - 位置：YyLoc{first,last} = token 字节区间。
+//! - 语义值：`%union` 的 Rust 镜像见 [`super::ast::CoreYySType`]；接胶把
+//!   yylval 载荷搬到对应字段（首片只有 ICONST→`ival`）；
+//! - 位置：YyLoc{first,last} = token 字节区间（last 为半开终点）。
+//!
+//! 解析产物经 `%parse-param { out: &mut ParseTree }` 输出（对应上游
+//! `pg_yyget_extra(yyscanner)->parsetree`），由 [`parse`] 暴露。
 
+use super::ast::ParseTree;
 use super::lexer::{PgLexer, PgToken, LEX_ILLEGAL};
 use super::parser_gen::{yyparse, YyLexer, YYEOF_, YYerror_};
 use crate::error::ParseError;
+use crate::span::Span;
 use std::sync::{Arc, Mutex};
 
+/// 诊断条目：字节区间 + 文案（区间用于错误 span）。
+pub type Diag = (usize, usize, String);
+
 /// 诊断列表通道（yyparse 借用 self 期间由 yyerror 闭包写入）。
-pub type MsgSink = Arc<Mutex<Vec<String>>>;
+pub type MsgSink = Arc<Mutex<Vec<Diag>>>;
 
 /// 驱动 PgLexer 过 yyparse 的接胶器。
 pub struct BisonGlue<'a> {
+    src: &'a str,
     lexer: PgLexer<'a>,
-    messages: MsgSink,
+    diags: MsgSink,
+    tree: ParseTree,
 }
 
 impl<'a> BisonGlue<'a> {
     pub fn new(src: &'a str) -> Self {
-        Self { lexer: PgLexer::new(src), messages: Arc::new(Mutex::new(Vec::new())) }
+        Self {
+            src,
+            lexer: PgLexer::new(src),
+            diags: Arc::new(Mutex::new(Vec::new())),
+            tree: ParseTree::default(),
+        }
     }
 
     /// 解析整个输入。返回 yyparse 退出码：0=接受，1=YYABORT/语法错误，
     /// 2=内存耗尽。
     pub fn parse(&mut self) -> i32 {
-        let sink = self.messages.clone();
-        let rc = yyparse(self, &mut move |loc: &super::parser_gen::YyLoc, msg: &str| {
-            let _ = loc;
-            sink.lock().unwrap().push(msg.to_string());
-        });
+        let sink = self.diags.clone();
+        // 产物通道暂存为局部量，避开 yyparse 对 self 的可变借用。
+        let mut tree = std::mem::take(&mut self.tree);
+        let rc = yyparse(
+            self,
+            &mut move |loc: &super::parser_gen::YyLoc, msg: &str| {
+                sink.lock().unwrap().push((loc.first, loc.last, msg.to_string()));
+            },
+            &mut tree,
+        );
+        self.tree = tree;
         rc
     }
 
     /// 诊断快照（词法错误 + 语法错误文案，按发生顺序）。
     pub fn messages(&self) -> Vec<String> {
-        self.messages.lock().unwrap().clone()
+        self.diags.lock().unwrap().iter().map(|(_, _, m)| m.clone()).collect()
+    }
+
+    /// 首条诊断的字节区间（错误定位用）。
+    pub fn first_diag(&self) -> Option<Diag> {
+        self.diags.lock().unwrap().first().cloned()
+    }
+
+    /// 解析产物（仅 rc==0 时有意义）。
+    pub fn tree(&self) -> &ParseTree {
+        &self.tree
+    }
+
+    /// 取出解析产物。
+    pub fn into_tree(self) -> ParseTree {
+        self.tree
+    }
+
+    /// 把首条诊断转成带位置的 [`ParseError`]；无诊断时给 START 哨兵。
+    pub fn into_error(self) -> ParseError {
+        match self.first_diag() {
+            Some((start, end, msg)) => {
+                ParseError::syntax(Span::from_offsets(self.src, start, end), msg)
+            }
+            None => ParseError::syntax(Span::START, "syntax error"),
+        }
+    }
+}
+
+/// `SQL 文本 -> PG AST` 入口。语法/词法错误带源位置返回（不 panic、不吞掉）。
+pub fn parse(src: &str) -> Result<ParseTree, ParseError> {
+    let mut g = BisonGlue::new(src);
+    let rc = g.parse();
+    if rc == 0 {
+        Ok(g.into_tree())
+    } else {
+        Err(g.into_error())
     }
 }
 
 impl<'a> YyLexer for BisonGlue<'a> {
-    fn lex(&mut self, _lval: &mut super::parser_gen::core_YYSType,
+    fn lex(&mut self, lval: &mut super::parser_gen::core_YYSType,
            lloc: &mut super::parser_gen::YyLoc) -> i32 {
         let t: PgToken = match self.lexer.next_token() {
             Some(t) => t,
@@ -57,9 +115,18 @@ impl<'a> YyLexer for BisonGlue<'a> {
             // 词法错误：取走 err 暂存诊断，向解析器回 YYerror_
             // （yacc.c:1848：不留 lookahead，直入恢复）。
             if let Some(e) = self.lexer.take_error() {
-                self.messages.lock().unwrap().push(format!("{}", e));
+                let span = e.span();
+                self.diags.lock().unwrap().push((
+                    span.start.offset,
+                    span.end.offset,
+                    format!("{}", e),
+                ));
             }
             return YYerror_;
+        }
+        if let Some(i) = t.ival {
+            // 首片：只有 ICONST 载荷（%token <ival>）。其余载荷随动作族补。
+            lval.ival = i;
         }
         lloc.first = t.start;
         lloc.last = t.end;

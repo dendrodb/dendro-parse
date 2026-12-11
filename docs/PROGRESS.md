@@ -98,6 +98,21 @@ EXPLAIN。
   （SELECT 1; accept / SELEC reject）；随后按规则族分批手译
   （每批：// C: 注释替换为 Rust 动作 + core_YYSType 补字段 + golden）。
 
+### PP10b 首片（2026-12-12）
+
+- `SELECT <integer-literal>` 端到端 AST：16 条规则直译（`parse_toplevel` /
+  `stmtmulti` ×2 / `stmt: %empty` / `select_no_parens` / `select_clause` /
+  `simple_select(R1)` / `a_expr: c_expr` / `c_expr: AexprConst` /
+  `opt_target_list` ×2 / `target_list` ×2 / `target_el(R3)` /
+  `AexprConst: Iconst` / `Iconst: ICONST`）。
+- 机制与账本：`docs/ACTION-TRANSLATION.md`（编号映射、重生成命令、覆盖表、
+  默认值风险表）；入口 `pg::parse()`，AST 在 `src/dialect/pg/ast.rs`。
+- 测试：`tests/pg_ast_select.rs`（AST 形状/位置/分号 stmt_len + SELEC 负例）。
+- 剩余：2,161 个动作臂仍为桩；未译 = bison 默认 `$$ = $1`（会静默空值），
+  非整数常量与 FROM/WHERE 族是下一批。
+- 资源注记：`parser_gen.rs` 单文件 ~55k 行，rustc 在 1G `ulimit -v` 下 SIGABRT；
+  编译按 HANDOFF 用 16G，测试二进制仍按 1G 运行。
+
 ## P1 入口（续作指引）
 
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定

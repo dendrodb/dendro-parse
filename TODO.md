@@ -67,7 +67,13 @@
   - 验收：目录/依赖边界 + oracle 测试说明。
 
 - [ ] **PP10b PG 动作族直译**
-  - 现状：`gram_adapt.y` 的 C 动作先以注释桩生成；`core_YYSType` 为空壳。
+  - 现状（2026-12-12）：首片 `SELECT <integer-literal>` 已落地——16 条规则直译
+    （规则号/产物见 [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)），
+    `pg::parse()` 返回 `ParseTree`（`RawStmt`/`SelectStmt`/`ResTarget`/`A_Const`，
+    含字节偏移位置）；golden + `SELEC` 负例在 `tests/pg_ast_select.rs`。
+    其余 **2,161** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）。
   - 要求：按规则族把 C 动作译成 Rust（`RULE_C_ACTION`/`RULE_TEXT` 对照），逐批
-    golden 驱动；每批一个原子提交。
-  - 验收：PG 常用语句 AST 非空且与上游语义一致；unparsed/unsupported 显式。
+    golden 驱动；每批一个原子提交。下一批建议：非整数常量（SCONST/FCONST/
+    TRUE/NULL）→ 列引用 `columnref` → `FROM`/`WHERE`，同时补齐 §5.2 的默认覆盖风险表。
+  - 验收：PG 常用语句 AST 非空且与上游语义一致；未译产生式必须显式 Unsupported，
+    禁止静默空值（当前 v0 桩行为待收敛）。
