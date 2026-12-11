@@ -8,6 +8,7 @@ ast-drift	SELECT (2 << 1) << (1 << 1)
 ast-drift	SELECT id FROM users ORDER BY id LIMIT (1+'1')*(1+1)-(5/5)
 ast-drift	SELECT id FROM users ORDER BY id LIMIT (1+1)*2
 ast-drift	SELECT name, sum(price) OVER "foo bar" FROM products WINDOW "foo bar" AS (PARTITION BY id) ORDER BY name
+ast-drift	SELECT name, sum(price) OVER win1, max(price) OVER win1 FROM products WINDOW win1 AS (PARTITION BY id), win1 AS (PARTITION BY price) ORDER BY name
 ast-drift	SELECT p.name, sub.funny_name FROM products p JOIN ( select id, concat(name, '-lol') as funny_name from products ) sub USING (id) LIMIT 3
 ast-drift	SELECT p.name, sub.funny_name FROM products p JOIN ( select id, concat(name, '-lol') as funny_name from products limit 3 ) sub USING (id)
 ast-drift	SELECT p.name, sub.funny_name FROM products p JOIN ( select id, concat(name, '-lol') as funny_name from products limit 3 ) sub USING (id) LIMIT 2
@@ -20,6 +21,8 @@ ast-drift	UPDATE OR IGNORE t SET id = NULL, a = 'x'
 ast-drift	UPDATE OR REPLACE t SET a = 7, b = NULL
 ast-drift	UPDATE OR REPLACE t SET b = NULL
 ast-drift	UPDATE OR REPLACE t SET id = NULL
+ast-drift	UPDATE test SET (id, name) = (2, 'mordor') RETURNING id, name
+ast-drift	UPDATE test SET (name, name) = ('mordor', 'shire') RETURNING id, name
 ast-drift	UPDATE test SET counter = counter + 10 WHERE id = 1 RETURNING id, counter
 ast-drift	UPDATE test SET name = 'updated' RETURNING id, name
 ast-drift	UPDATE test SET name = 'updated' WHERE active = 1 RETURNING id, name
@@ -105,65 +108,32 @@ ast-drift	select u.first_name, u2.last_name, p.name from users u natural join us
 ast-drift	select u.id, u2.id, p.id from users u natural join products p join users u2 using (first_name) limit 3
 ast-drift	select users.first_name, products.name from users left join products on users.id = products.id where users.first_name like 'Jam%' order by null limit 2
 ast-drift	with cte as ( select p.name as foo, u.first_name as bar from products p join users u using (id) ) select foo, bar from cte limit 3
-panic	ALTER TABLE t ADD COLUMN score INTEGER DEFAULT 42
-panic	CREATE TABLE `databases` (`id` integer PRIMARY KEY AUTOINCREMENT,`created_at` datetime,`updated_at` datetime,`deleted_at` datetime,`hostname` text NOT NULL,`namespace` text,`address` text,`primary_address` text,`local` numeric,`allowed_ips` text, CONSTRAINT `uni_databases_hostname` UNIQUE (`hostname`))
-panic	CREATE TABLE child(id INTEGER PRIMARY KEY ON CONFLICT IGNORE, pid INT, FOREIGN KEY(pid) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)
-panic	CREATE TABLE child_deferred(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)
-panic	CREATE TABLE child_immediate(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES parent(id))
-panic	CREATE TABLE ci (name TEXT COLLATE NOCASE, v)
-panic	CREATE TABLE ct (id INTEGER PRIMARY KEY, x UNIQUE, y UNIQUE, z DEFAULT NULL)
-panic	CREATE TABLE distinct_spill (s TEXT COLLATE NOCASE)
-panic	CREATE TABLE nc (name TEXT COLLATE NOCASE UNIQUE, v)
-panic	CREATE TABLE t (c TEXT COLLATE NOCASE, p1, p2, p3)
-panic	CREATE TABLE t (id INTEGER PRIMARY KEY, x DEFAULT 1)
-panic	CREATE TABLE t (x INTEGER PRIMARY KEY, y DEFAULT 666, z)
-panic	CREATE TABLE t (x TEXT COLLATE NOCASE NOT NULL, a)
-panic	CREATE TABLE t( a INTEGER PRIMARY KEY, b TEXT NOT NULL DEFAULT 'd' )
-panic	CREATE TABLE t(a INT, b INT NOT NULL DEFAULT 'zz', c INT AS (a + 1)) STRICT
-panic	CREATE TABLE t(a INT, b TEXT NOT NULL DEFAULT 'd', c INT AS (a + 1)) STRICT
-panic	CREATE TABLE t(b TEXT NOT NULL DEFAULT 'd', c TEXT AS (b) NOT NULL)
-panic	CREATE TABLE t(b TEXT NOT NULL DEFAULT 'd', c TEXT AS (b) NOT NULL) STRICT
-panic	CREATE TABLE t(b TEXT NOT NULL ON CONFLICT REPLACE DEFAULT 'd', c TEXT AS (b), CHECK (c IS NOT NULL)) STRICT
-panic	CREATE TABLE t(id INT PRIMARY KEY DEFAULT 7, a INT, c INT AS (a)) STRICT
-panic	CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT COLLATE NOCASE, x INT)
-panic	CREATE TABLE test (id INTEGER PRIMARY KEY AUTOINCREMENT, col_a TEXT DEFAULT 'Empty', col_b TEXT, col_c TEXT, col_d TEXT)
-panic	CREATE TRIGGER audit_parent_delete AFTER DELETE ON parents BEGIN INSERT INTO audit VALUES(old.id)
-panic	CREATE TRIGGER clear_on_insert AFTER INSERT ON trigger_source BEGIN DELETE FROM cleared
-panic	CREATE TRIGGER r6i AFTER INSERT ON r6 BEGIN INSERT INTO r6log VALUES ('i')
-panic	CREATE TRIGGER r6u AFTER UPDATE ON r6 BEGIN INSERT INTO r6log VALUES ('u')
-panic	CREATE TRIGGER rowid_trigger BEFORE INSERT ON rowid_trigger_target BEGIN UPDATE rowid_trigger_target SET value = 'updated'
-panic	CREATE TRIGGER ta AFTER UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('after ' || old.rowid || '->' || new.rowid)
-panic	CREATE TRIGGER ta AFTER UPDATE ON t BEGIN INSERT INTO log VALUES(old.id, new.id, new.rowid, new.g)
-panic	CREATE TRIGGER tb BEFORE UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('before ' || old.rowid || '->' || new.rowid)
-panic	CREATE TRIGGER tb BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES(old.id, new.id, new.rowid, new.g)
-panic	CREATE TRIGGER tg BEFORE UPDATE ON t BEGIN UPDATE t SET c=c+1 WHERE a=NEW.a
-panic	CREATE TRIGGER tglog_ai AFTER INSERT ON tglog BEGIN INSERT INTO tg VALUES (new.k, 'q') ON CONFLICT(id) DO UPDATE SET c = (SELECT max(x) FROM tgx WHERE x <= new.k) WHERE EXISTS (SELECT 1 FROM tgx WHERE x = new.k)
-panic	CREATE TRIGGER tr AFTER UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('rowid ' || old.rowid || '->' || new.rowid)
-panic	CREATE TRIGGER tr BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('fired')
-panic	CREATE TRIGGER tr BEFORE UPDATE ON t BEGIN SELECT 1
-panic	CREATE TRIGGER tr_id AFTER UPDATE OF id ON t BEGIN INSERT INTO log VALUES ('id ' || old.id || '->' || new.id)
-panic	CREATE TRIGGER trg AFTER UPDATE OF pid ON child_deferred BEGIN INSERT INTO child_immediate VALUES (NEW.id + 1000, NEW.pid)
-panic	CREATE TRIGGER trg AFTER UPDATE ON t BEGIN INSERT INTO log VALUES ('updated')
-panic	CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('after')
-panic	CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('before')
-panic	CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN SELECT 1
-panic	CREATE TRIGGER trg_after AFTER UPDATE ON t BEGIN INSERT INTO log(msg) VALUES ('after')
-panic	CREATE TRIGGER trg_before BEFORE UPDATE ON t BEGIN INSERT INTO log(msg) VALUES ('before')
-panic	CREATE TRIGGER tv AFTER UPDATE OF v ON t BEGIN INSERT INTO log VALUES ('v changed')
-panic	CREATE TRIGGER w BEFORE UPDATE ON u BEGIN INSERT INTO gone VALUES (1)
-panic	INSERT INTO dq VALUES (1,'new') ON CONFLICT(a) DO UPDATE SET (`a`,`b`) = (`excluded`.`a`, `excluded`.`b`)
-panic	INSERT INTO rv VALUES (1, 'q') ON CONFLICT(id) DO UPDATE SET (id, c) = (SELECT 10, max(x) FROM rvx)
-panic	INSERT INTO rv VALUES (1,'B','C') ON CONFLICT DO UPDATE SET (b,c) = (excluded.b, excluded.c)
-panic	INSERT INTO t VALUES ('a', 5) ON CONFLICT(k) DO UPDATE SET (_rowid_, v) = (30, 6)
-panic	SELECT name, sum(price) OVER win1, max(price) OVER win1 FROM products WINDOW win1 AS (PARTITION BY id), win1 AS (PARTITION BY price) ORDER BY name
-panic	UPDATE t SET (a, b) = ( SELECT x, x FROM (SELECT abs(random()) AS x) )
-panic	UPDATE target SET (name, value) = ( SELECT src.new_name, src.new_value FROM src WHERE src.id = target.id )
-panic	UPDATE target SET (name, value) = (SELECT * FROM src)
-panic	UPDATE test SET (id, name) = (2)
-panic	UPDATE test SET (id, name) = (2, 'mordor') RETURNING id, name
-panic	UPDATE test SET (name, name) = ('mordor', 'shire') RETURNING id, name
 parse	CREATE TABLE t (a PRIMARY KEY INTEGER, b UNIQUE)	syntax error at 1:31-38: near "INTEGER": syntax error
 parse	CREATE TABLE test8 (id INT PRIMARY KEY, name TEXT) STRICT INSERT INTO test8 VALUES(NULL, 'test')	syntax error at 1:59-65: near "INSERT": syntax error
+parse	CREATE TRIGGER audit_parent_delete AFTER DELETE ON parents BEGIN INSERT INTO audit VALUES(old.id)	syntax error at 1:98-98: incomplete input
+parse	CREATE TRIGGER clear_on_insert AFTER INSERT ON trigger_source BEGIN DELETE FROM cleared	syntax error at 1:88-88: incomplete input
+parse	CREATE TRIGGER r6i AFTER INSERT ON r6 BEGIN INSERT INTO r6log VALUES ('i')	syntax error at 1:75-75: incomplete input
+parse	CREATE TRIGGER r6u AFTER UPDATE ON r6 BEGIN INSERT INTO r6log VALUES ('u')	syntax error at 1:75-75: incomplete input
+parse	CREATE TRIGGER rowid_trigger BEFORE INSERT ON rowid_trigger_target BEGIN UPDATE rowid_trigger_target SET value = 'updated'	syntax error at 1:123-123: incomplete input
+parse	CREATE TRIGGER ta AFTER UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('after ' || old.rowid || '->' || new.rowid)	syntax error at 1:119-119: incomplete input
+parse	CREATE TRIGGER ta AFTER UPDATE ON t BEGIN INSERT INTO log VALUES(old.id, new.id, new.rowid, new.g)	syntax error at 1:99-99: incomplete input
+parse	CREATE TRIGGER tb BEFORE UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('before ' || old.rowid || '->' || new.rowid)	syntax error at 1:121-121: incomplete input
+parse	CREATE TRIGGER tb BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES(old.id, new.id, new.rowid, new.g)	syntax error at 1:100-100: incomplete input
+parse	CREATE TRIGGER tg BEFORE UPDATE ON t BEGIN UPDATE t SET c=c+1 WHERE a=NEW.a	syntax error at 1:76-76: incomplete input
+parse	CREATE TRIGGER tglog_ai AFTER INSERT ON tglog BEGIN INSERT INTO tg VALUES (new.k, 'q') ON CONFLICT(id) DO UPDATE SET c = (SELECT max(x) FROM tgx WHERE x <= new.k) WHERE EXISTS (SELECT 1 FROM tgx WHERE x = new.k)	syntax error at 1:212-212: incomplete input
+parse	CREATE TRIGGER tr AFTER UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('rowid ' || old.rowid || '->' || new.rowid)	syntax error at 1:119-119: incomplete input
+parse	CREATE TRIGGER tr BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('fired')	syntax error at 1:76-76: incomplete input
+parse	CREATE TRIGGER tr BEFORE UPDATE ON t BEGIN SELECT 1	syntax error at 1:52-52: incomplete input
+parse	CREATE TRIGGER tr_id AFTER UPDATE OF id ON t BEGIN INSERT INTO log VALUES ('id ' || old.id || '->' || new.id)	syntax error at 1:110-110: incomplete input
+parse	CREATE TRIGGER trg AFTER UPDATE OF pid ON child_deferred BEGIN INSERT INTO child_immediate VALUES (NEW.id + 1000, NEW.pid)	syntax error at 1:123-123: incomplete input
+parse	CREATE TRIGGER trg AFTER UPDATE ON t BEGIN INSERT INTO log VALUES ('updated')	syntax error at 1:78-78: incomplete input
+parse	CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('after')	syntax error at 1:77-77: incomplete input
+parse	CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('before')	syntax error at 1:78-78: incomplete input
+parse	CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN SELECT 1	syntax error at 1:53-53: incomplete input
+parse	CREATE TRIGGER trg_after AFTER UPDATE ON t BEGIN INSERT INTO log(msg) VALUES ('after')	syntax error at 1:87-87: incomplete input
+parse	CREATE TRIGGER trg_before BEFORE UPDATE ON t BEGIN INSERT INTO log(msg) VALUES ('before')	syntax error at 1:90-90: incomplete input
+parse	CREATE TRIGGER tv AFTER UPDATE OF v ON t BEGIN INSERT INTO log VALUES ('v changed')	syntax error at 1:84-84: incomplete input
+parse	CREATE TRIGGER w BEFORE UPDATE ON u BEGIN INSERT INTO gone VALUES (1)	syntax error at 1:70-70: incomplete input
 parse	CREATE TYPE dbl BASE integer DECODE value * 2	syntax error at 1:8-12: near "TYPE": syntax error
 parse	INSERT INTO bad VALUES (1,'y') ON CONFLICT(a) DO UPDATE SET excluded.b = 'z'	syntax error at 1:69-70: near ".": syntax error
 rebuild-unsupported	-- 10 > 5 → yes SELECT * FROM wh
@@ -190,6 +160,7 @@ rebuild-unsupported	-- skip the 'zzz' update SELECT * FROM mm ORDER BY k
 rebuild-unsupported	-- uses tx index SELECT y FROM t
 rebuild-unsupported	-- uses ty index
 rebuild-unsupported	-- uses ty index UPDATE t SET x=2, y=2
+rebuild-unsupported	ALTER TABLE t ADD COLUMN score INTEGER DEFAULT 42
 rebuild-unsupported	CREATE INDEX "idx idx" ON "t t" ("a a")
 rebuild-unsupported	CREATE INDEX churn_tag ON churn(tag)
 rebuild-unsupported	CREATE INDEX clear_me_positive_score ON clear_me(score) WHERE score > 0
@@ -254,6 +225,7 @@ rebuild-unsupported	CREATE TABLE "x' and 0 union select 'table','t2','t2',2,'cre
 rebuild-unsupported	CREATE TABLE IF NOT EXISTS t(a INTEGER PRIMARY KEY AUTOINCREMENT) WITHOUT ROWID
 rebuild-unsupported	CREATE TABLE IF NOT EXISTS t(a, a)
 rebuild-unsupported	CREATE TABLE Parents(id INTEGER PRIMARY KEY)
+rebuild-unsupported	CREATE TABLE `databases` (`id` integer PRIMARY KEY AUTOINCREMENT,`created_at` datetime,`updated_at` datetime,`deleted_at` datetime,`hostname` text NOT NULL,`namespace` text,`address` text,`primary_address` text,`local` numeric,`allowed_ips` text, CONSTRAINT `uni_databases_hostname` UNIQUE (`hostname`))
 rebuild-unsupported	CREATE TABLE accounts( id INTEGER PRIMARY KEY, owner TEXT, version INTEGER )
 rebuild-unsupported	CREATE TABLE audit(parent_id INTEGER)
 rebuild-unsupported	CREATE TABLE bad (a UNIQUE, b)
@@ -263,10 +235,14 @@ rebuild-unsupported	CREATE TABLE c(x REFERENCES p(b) ON DELETE CASCADE)
 rebuild-unsupported	CREATE TABLE c(x REFERENCES u(id) ON DELETE SET NULL)
 rebuild-unsupported	CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT, item_count INTEGER)
 rebuild-unsupported	CREATE TABLE cc (name TEXT, city TEXT, val)
+rebuild-unsupported	CREATE TABLE child(id INTEGER PRIMARY KEY ON CONFLICT IGNORE, pid INT, FOREIGN KEY(pid) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)
+rebuild-unsupported	CREATE TABLE child_deferred(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)
+rebuild-unsupported	CREATE TABLE child_immediate(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES parent(id))
 rebuild-unsupported	CREATE TABLE children(id INTEGER PRIMARY KEY, parent_id REFERENCES parents(id) ON DELETE CASCADE)
 rebuild-unsupported	CREATE TABLE children(id INTEGER PRIMARY KEY, parent_id REFERENCES parents(id))
 rebuild-unsupported	CREATE TABLE children(parent_id REFERENCES PARENTS(id) ON DELETE CASCADE)
 rebuild-unsupported	CREATE TABLE churn(id INTEGER PRIMARY KEY, payload BLOB, tag TEXT)
+rebuild-unsupported	CREATE TABLE ci (name TEXT COLLATE NOCASE, v)
 rebuild-unsupported	CREATE TABLE clear_me(id INTEGER PRIMARY KEY, name TEXT, score INTEGER)
 rebuild-unsupported	CREATE TABLE cleared(id INTEGER PRIMARY KEY, value TEXT)
 rebuild-unsupported	CREATE TABLE cm (name TEXT, v)
@@ -274,6 +250,7 @@ rebuild-unsupported	CREATE TABLE co (name TEXT, v)
 rebuild-unsupported	CREATE TABLE counted(id INTEGER PRIMARY KEY, name TEXT, score INTEGER)
 rebuild-unsupported	CREATE TABLE ct (a, b, val)
 rebuild-unsupported	CREATE TABLE ct (id INTEGER PRIMARY KEY, v dbl, w INT, x INT) STRICT
+rebuild-unsupported	CREATE TABLE ct (id INTEGER PRIMARY KEY, x UNIQUE, y UNIQUE, z DEFAULT NULL)
 rebuild-unsupported	CREATE TABLE cte_dup_table(x)
 rebuild-unsupported	CREATE TABLE cte_shadow_t(x INTEGER)
 rebuild-unsupported	CREATE TABLE d (y INT)
@@ -293,6 +270,7 @@ rebuild-unsupported	CREATE TABLE distinct_order (a)
 rebuild-unsupported	CREATE TABLE distinct_order_by (a, b)
 rebuild-unsupported	CREATE TABLE distinct_order_expr (x)
 rebuild-unsupported	CREATE TABLE distinct_pairs (a, b)
+rebuild-unsupported	CREATE TABLE distinct_spill (s TEXT COLLATE NOCASE)
 rebuild-unsupported	CREATE TABLE distinct_subq (x)
 rebuild-unsupported	CREATE TABLE distinct_test (x)
 rebuild-unsupported	CREATE TABLE distinct_text (x TEXT)
@@ -334,6 +312,7 @@ rebuild-unsupported	CREATE TABLE mc(id INTEGER PRIMARY KEY, x INT)
 rebuild-unsupported	CREATE TABLE mix (k UNIQUE, v)
 rebuild-unsupported	CREATE TABLE mixed (a TEXT, b TEXT, c TEXT)
 rebuild-unsupported	CREATE TABLE mm (k UNIQUE, v)
+rebuild-unsupported	CREATE TABLE nc (name TEXT COLLATE NOCASE UNIQUE, v)
 rebuild-unsupported	CREATE TABLE nn (a UNIQUE, b NOT NULL)
 rebuild-unsupported	CREATE TABLE not_a_function(a)
 rebuild-unsupported	CREATE TABLE nu (a UNIQUE, b)
@@ -418,28 +397,35 @@ rebuild-unsupported	CREATE TABLE t (a, b, PRIMARY KEY (a, b))
 rebuild-unsupported	CREATE TABLE t (a, b, c, p1, p2, p3)
 rebuild-unsupported	CREATE TABLE t (a, b, p1, p2, p3)
 rebuild-unsupported	CREATE TABLE t (a, p1, p2, p3)
+rebuild-unsupported	CREATE TABLE t (c TEXT COLLATE NOCASE, p1, p2, p3)
 rebuild-unsupported	CREATE TABLE t (id INTEGER PRIMARY KEY)
 rebuild-unsupported	CREATE TABLE t (id INTEGER PRIMARY KEY, a)
 rebuild-unsupported	CREATE TABLE t (id INTEGER PRIMARY KEY, a, b)
 rebuild-unsupported	CREATE TABLE t (id INTEGER PRIMARY KEY, d)
 rebuild-unsupported	CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT, c0 INT)
 rebuild-unsupported	CREATE TABLE t (id INTEGER PRIMARY KEY, name)
+rebuild-unsupported	CREATE TABLE t (id INTEGER PRIMARY KEY, x DEFAULT 1)
 rebuild-unsupported	CREATE TABLE t (k TEXT PRIMARY KEY, a)
 rebuild-unsupported	CREATE TABLE t (true INTEGER, false INTEGER, b INTEGER, PRIMARY KEY (true, b), UNIQUE (false, b))
 rebuild-unsupported	CREATE TABLE t (u NOT NULL, a)
 rebuild-unsupported	CREATE TABLE t (u NOT NULL, v NOT NULL, a)
 rebuild-unsupported	CREATE TABLE t (x INT)
 rebuild-unsupported	CREATE TABLE t (x INTEGER PRIMARY KEY)
+rebuild-unsupported	CREATE TABLE t (x INTEGER PRIMARY KEY, y DEFAULT 666, z)
+rebuild-unsupported	CREATE TABLE t (x TEXT COLLATE NOCASE NOT NULL, a)
 rebuild-unsupported	CREATE TABLE t (x TEXT, y)
 rebuild-unsupported	CREATE TABLE t (x)
 rebuild-unsupported	CREATE TABLE t (x, y)
 rebuild-unsupported	CREATE TABLE t( a INTEGER CONSTRAINT c PRIMARY KEY, b CONSTRAINT d )
+rebuild-unsupported	CREATE TABLE t( a INTEGER PRIMARY KEY, b TEXT NOT NULL DEFAULT 'd' )
 rebuild-unsupported	CREATE TABLE t( a INTEGER, b INTEGER, c TEXT, UNIQUE(a,b) )
 rebuild-unsupported	CREATE TABLE t( id INTEGER PRIMARY KEY, k TEXT, c0 TEXT, c1 INT )
 rebuild-unsupported	CREATE TABLE t("a", a)
 rebuild-unsupported	CREATE TABLE t(A, a)
 rebuild-unsupported	CREATE TABLE t(a AS (123))
 rebuild-unsupported	CREATE TABLE t(a INT NOT NULL, b INT NOT NULL, c INTEGER)
+rebuild-unsupported	CREATE TABLE t(a INT, b INT NOT NULL DEFAULT 'zz', c INT AS (a + 1)) STRICT
+rebuild-unsupported	CREATE TABLE t(a INT, b TEXT NOT NULL DEFAULT 'd', c INT AS (a + 1)) STRICT
 rebuild-unsupported	CREATE TABLE t(a INT, b TEXT NOT NULL ON CONFLICT IGNORE)
 rebuild-unsupported	CREATE TABLE t(a INT, b TEXT NOT NULL ON CONFLICT IGNORE, c INT AS (a + 1)) STRICT
 rebuild-unsupported	CREATE TABLE t(a INT, b TEXT NOT NULL) STRICT
@@ -480,7 +466,11 @@ rebuild-unsupported	CREATE TABLE t(a, b INTEGER PRIMARY KEY)
 rebuild-unsupported	CREATE TABLE t(a, b)
 rebuild-unsupported	CREATE TABLE t(a, b, c)
 rebuild-unsupported	CREATE TABLE t(a,b,c,d,primary key(a,b), primary key(c,d))
+rebuild-unsupported	CREATE TABLE t(b TEXT NOT NULL DEFAULT 'd', c TEXT AS (b) NOT NULL)
+rebuild-unsupported	CREATE TABLE t(b TEXT NOT NULL DEFAULT 'd', c TEXT AS (b) NOT NULL) STRICT
+rebuild-unsupported	CREATE TABLE t(b TEXT NOT NULL ON CONFLICT REPLACE DEFAULT 'd', c TEXT AS (b), CHECK (c IS NOT NULL)) STRICT
 rebuild-unsupported	CREATE TABLE t(data TEXT UNIQUE)
+rebuild-unsupported	CREATE TABLE t(id INT PRIMARY KEY DEFAULT 7, a INT, c INT AS (a)) STRICT
 rebuild-unsupported	CREATE TABLE t(id INT PRIMARY KEY, a INT) STRICT
 rebuild-unsupported	CREATE TABLE t(id INT PRIMARY KEY, a INT, c INT AS (a)) STRICT
 rebuild-unsupported	CREATE TABLE t(id INT PRIMARY KEY, j TEXT)
@@ -488,6 +478,7 @@ rebuild-unsupported	CREATE TABLE t(id INTEGER PRIMARY KEY ON CONFLICT IGNORE, v 
 rebuild-unsupported	CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER)
 rebuild-unsupported	CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, c INTEGER)
 rebuild-unsupported	CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, x INT)
+rebuild-unsupported	CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT COLLATE NOCASE, x INT)
 rebuild-unsupported	CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT UNIQUE)
 rebuild-unsupported	CREATE TABLE t(id INTEGER PRIMARY KEY, c INTEGER UNIQUE)
 rebuild-unsupported	CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT UNIQUE ON CONFLICT IGNORE, v INT)
@@ -598,6 +589,7 @@ rebuild-unsupported	CREATE TABLE temp (a,b,c)
 rebuild-unsupported	CREATE TABLE temp (t1 INTEGER)
 rebuild-unsupported	CREATE TABLE test (a INTEGER NOT NULL, b INTEGER NOT NULL)
 rebuild-unsupported	CREATE TABLE test (id INTEGER PRIMARY KEY AUTOINCREMENT, col)
+rebuild-unsupported	CREATE TABLE test (id INTEGER PRIMARY KEY AUTOINCREMENT, col_a TEXT DEFAULT 'Empty', col_b TEXT, col_c TEXT, col_d TEXT)
 rebuild-unsupported	CREATE TABLE test (id INTEGER PRIMARY KEY AUTOINCREMENT, col_a TEXT, col_b TEXT, col_c TEXT, col_d TEXT)
 rebuild-unsupported	CREATE TABLE test (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)
 rebuild-unsupported	CREATE TABLE test (id INTEGER unique)
@@ -741,6 +733,7 @@ reparse	INSERT INTO ct VALUES (1, 7, 0, 0) ON CONFLICT(id) DO UPDATE SET w = (SE
 reparse	INSERT INTO ct VALUES (1,1,'y') ON CONFLICT(a) DO UPDATE SET val = excluded.val	syntax error at 1:73-74: near ".": syntax error
 reparse	INSERT INTO ct(id, x, y) VALUES (4, 'x', 'y1'), (5, 'a1', 'b'), (3, '_', '_') ON CONFLICT(x) DO UPDATE SET x = excluded.x || '-' || x, y = excluded.y || '@' || y, z = 'x' ON CONFLICT(y) DO UPDATE SET x = excluded.x || '+' || x, y = excluded.y || '!' || y, z = 'y' ON CONFLICT DO UPDATE SET x = excluded.x || '#' || x, y = excluded.y || '%' || y, z = 'fallback'	syntax error at 1:118-119: near ".": syntax error
 reparse	INSERT INTO dq VALUES ('a1', 'a2', 'a3', 'upd1'), ('b1', 'b1', 'b1', 'upd2'), ('c2', 'c2', 'c2', 'upd3'), ('d3', 'd3', 'd3', 'upd4') ON CONFLICT (a, b) DO UPDATE SET value = excluded.value || '-a' ON CONFLICT (a) DO UPDATE SET value = excluded.value || '-b' ON CONFLICT (b) DO UPDATE SET value = excluded.value || '-c' ON CONFLICT DO UPDATE SET value = excluded.value || '-d'	syntax error at 1:175-176: near ".": syntax error
+reparse	INSERT INTO dq VALUES (1,'new') ON CONFLICT(a) DO UPDATE SET (`a`,`b`) = (`excluded`.`a`, `excluded`.`b`)	syntax error at 1:73-74: near ".": syntax error
 reparse	INSERT INTO dq VALUES (1,'new') ON CONFLICT(dq.a) DO UPDATE SET b = dq.b || '-' || excluded.b	syntax error at 1:69-70: near ".": syntax error
 reparse	INSERT INTO dq VALUES (1,'new') ON CONFLICT(main.dq.a) DO UPDATE SET b = excluded.b	syntax error at 1:80-81: near ".": syntax error
 reparse	INSERT INTO dq VALUES (1,'old') ON CONFLICT(a) DO UPDATE SET b = excluded.b WHERE dq.b != excluded.b	syntax error at 1:72-73: near ".": syntax error
@@ -766,6 +759,8 @@ reparse	INSERT INTO r4 VALUES (1, 2) ON CONFLICT DO UPDATE SET v = excluded.v + 
 reparse	INSERT INTO r5 VALUES (1, 'b'), (2, 'c') ON CONFLICT DO UPDATE SET name = excluded.name RETURNING id, (SELECT count(*) FROM r5x), (SELECT count(*) FROM r5)	syntax error at 1:108-110: near "ON": syntax error
 reparse	INSERT INTO r6 VALUES (1, 'b'), (2, 'c') ON CONFLICT DO UPDATE SET name = excluded.name RETURNING id, (SELECT count(*) FROM r6log)	syntax error at 1:84-86: near "ON": syntax error
 reparse	INSERT INTO rid VALUES (5,'bar') ON CONFLICT DO UPDATE SET name = printf('id=%d', rowid)	syntax error at 1:67-68: near "(": syntax error
+reparse	INSERT INTO rv VALUES (1, 'q') ON CONFLICT(id) DO UPDATE SET (id, c) = (SELECT 10, max(x) FROM rvx)	syntax error at 1:64-70: near "SELECT": syntax error
+reparse	INSERT INTO rv VALUES (1,'B','C') ON CONFLICT DO UPDATE SET (b,c) = (excluded.b, excluded.c)	syntax error at 1:72-73: near ".": syntax error
 reparse	INSERT INTO s VALUES (1, 11, 'c') ON CONFLICT(id) DO UPDATE SET w = excluded.w || excluded.v || excluded.id	syntax error at 1:74-75: near ".": syntax error
 reparse	INSERT INTO s VALUES (1,99,'new') ON CONFLICT(a) DO UPDATE SET b = b + 1, c = excluded.c	syntax error at 1:69-70: near "+": syntax error
 reparse	INSERT INTO s(v, w) VALUES (10, 'b') ON CONFLICT(v) DO UPDATE SET w = excluded.w || excluded.id || excluded.rowid	syntax error at 1:77-78: near ".": syntax error
@@ -778,6 +773,7 @@ reparse	INSERT INTO t VALUES ('a', 2) ON CONFLICT(k) DO UPDATE SET rowid = 8	syn
 reparse	INSERT INTO t VALUES ('a', 3) ON CONFLICT(k) DO UPDATE SET rowid = 'x'	syntax error at 1:65-67: near "AS": syntax error
 reparse	INSERT INTO t VALUES ('a', 3) ON CONFLICT(k) DO UPDATE SET rowid = 10, v = excluded.v	syntax error at 1:61-63: near "10": syntax error
 reparse	INSERT INTO t VALUES ('a', 3) ON CONFLICT(k) DO UPDATE SET rowid = 2	syntax error at 1:61-62: near "2": syntax error
+reparse	INSERT INTO t VALUES ('a', 5) ON CONFLICT(k) DO UPDATE SET (_rowid_, v) = (30, 6)	syntax error at 1:62-64: near "30": syntax error
 reparse	INSERT INTO t VALUES ('b', 4) ON CONFLICT(k) DO UPDATE SET oid = oid + 20	syntax error at 1:65-66: near "+": syntax error
 reparse	INSERT INTO t VALUES ('key', -5, 'new') ON CONFLICT(a) DO UPDATE SET val = 42, tag = 'updated'	syntax error at 1:71-73: near "42": syntax error
 reparse	INSERT INTO t VALUES (1) ON CONFLICT DO UPDATE SET nosuch = 1	syntax error at 1:52-53: near "1": syntax error

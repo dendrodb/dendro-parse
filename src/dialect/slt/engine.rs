@@ -232,6 +232,9 @@ impl Val {
     pub fn take_window_def_list(self) -> Vec<WindowDef> {
         match self {
             Val::WindowDefList(l) => l,
+            // 多窗口定义时 LALR 表在 COMMA 上直接移进（不先归约单元素列表），
+            // 父规则会看到裸 WindowDef；单元素包装语义等价。
+            Val::WindowDef(w) => vec![*w],
             other => panic!("windowdefn_list 取值错误 {other:?}"),
         }
     }

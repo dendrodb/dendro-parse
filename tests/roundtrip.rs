@@ -128,7 +128,7 @@ fn sqlite_compat_corpus_rebuilds() {
         gaps.len(),
         snapshot.len()
     );
-    assert!(checked >= 1300, "supported corpus regressed: checked={checked}");
+    assert!(checked >= 1400, "supported corpus regressed: checked={checked}");
     assert_eq!(
         gaps.len(),
         snapshot.len(),

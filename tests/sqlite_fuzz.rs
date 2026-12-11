@@ -137,6 +137,22 @@ fn sqlite_parse_and_unparse_never_panic() {
     }
 }
 
+/// 语料中每条语句的截断前缀（半截 SQL）不得 panic；每 3 个 char 边界采样。
+#[test]
+fn sqlite_corpus_prefixes_never_panic() {
+    let corpus = include_str!("corpus/sqlite_compat.txt");
+    for line in corpus.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let sql = line.split("  # ").next().unwrap_or(line).trim();
+        for (idx, _) in sql.char_indices().step_by(3) {
+            check_no_panic(&sql[..idx]);
+        }
+    }
+}
+
 #[test]
 fn sqlite_supported_prefixes_never_panic() {
     let seeds = [

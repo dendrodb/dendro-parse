@@ -233,6 +233,8 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             // DEFAULT scantok term {sqlite3AddDefaultValue(pParse,X,A.z,...)}
             let start = match rhs[1].take() {
                 Val::Pos(p) => p,
+                // R_scantok_1 保留的是 yyLookaheadToken。
+                Val::Tok(t) => t.start as u32,
                 other => panic!("DEFAULT scantok 取值错误 {other:?}"),
             };
             let e = rhs[2].take_expr();
@@ -336,7 +338,7 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         }
         r::R_ccons_13 => {
             // COLLATE ID|STRING {sqlite3AddCollateType(pParse, &C);}
-            let c = rhs[2].take_sstr(aux);
+            let c = rhs[1].take_sstr(aux);
             let span = c.span;
             Ok(constraint(ColumnConstraintKind::Collate(c), None, span, aux))
         }
@@ -442,10 +444,10 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         r::R_tcons_5 => {
             // FOREIGN KEY LP eidlist RP REFERENCES nm eidlist_opt refargs defer_subclause_opt
             let cols = rhs[3].take_id_list();
-            let name_t = rhs[5].take_sstr(aux);
-            let fk_cols = rhs[6].take_opt_id_list();
-            let packed = rhs[7].as_int();
-            let defer = rhs[8].as_int();
+            let name_t = rhs[6].take_sstr(aux);
+            let fk_cols = rhs[7].take_opt_id_list();
+            let packed = rhs[8].as_int();
+            let defer = rhs[9].as_int();
             let name = aux.pending_constraint_name.take();
             Ok(Val::TableConstraint(TableConstraint::ForeignKey {
                 name,
@@ -969,10 +971,14 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         }
         r::R_setlist_2 | r::R_setlist_4 => {
             // … LP idlist RP EQ expr {sqlite3ExprListAppendVector}
-            let (base, prev) = if rule == r::R_setlist_2 { (2usize, true) } else { (0usize, false) };
+            let (ids_idx, expr_idx, prev) = if rule == r::R_setlist_2 {
+                (2usize, 5usize, true)
+            } else {
+                (1usize, 4usize, false)
+            };
             let mut list = if prev { rhs[0].take_expr_list() } else { ExprList::new() };
-            let ids = rhs[base].take_id_list();
-            let e = rhs[base + 1].take_expr();
+            let ids = rhs[ids_idx].take_id_list();
+            let e = rhs[expr_idx].take_expr();
             for col in ids.items {
                 list.push(Elem {
                     expr: (*e).clone(),
@@ -1731,6 +1737,8 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
                 when,
             })))
         }
+        r::R_foreach_clause_1 => Ok(Val::Int(0)), // foreach_clause ::= .
+        r::R_foreach_clause_2 => Ok(Val::Int(1)), // foreach_clause ::= FOR EACH ROW
         r::R_trigger_time_1 => {
             // BEFORE|AFTER {A = @X;}
             Ok(Val::Int(if name_of(&rhs[0], aux) == "BEFORE" { 1 } else { 0 }))
@@ -1878,17 +1886,17 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         r::R_cmd_32 => {
             // ALTER TABLE fullname RENAME TO nm {sqlite3AlterRenameTable}
             let (db, name) = take_fullname(rhs[2].take(), aux);
-            let new_name = rhs[4].take_sstr(aux);
+            let new_name = rhs[5].take_sstr(aux);
             Ok(cmd(SltCmd::AlterRenameTable { db, name: name.unwrap_or_else(|| SStr::new("", Span::START)), new_name }))
         }
         r::R_cmd_33 => {
             // ALTER TABLE add_column_fullname ADD kwcolumn_opt columnname carglist
             let (db, name) = take_fullname(rhs[2].take(), aux);
-            let mut col = match rhs[4].take() {
+            let mut col = match rhs[5].take() {
                 Val::ColumnDef(c) => c,
                 other => panic!("columnname 取值错误 {other:?}"),
             };
-            if let Val::ConstraintList(cons) = rhs[5].take() {
+            if let Val::ConstraintList(cons) = rhs[6].take() {
                 col.constraints.extend(cons);
             }
             Ok(cmd(SltCmd::AlterAddColumn {
@@ -1900,15 +1908,15 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         r::R_cmd_34 => {
             // ALTER TABLE fullname DROP kwcolumn_opt nm {sqlite3AlterDropColumn}
             let (db, name) = take_fullname(rhs[2].take(), aux);
-            let col = rhs[4].take_sstr(aux);
+            let col = rhs[5].take_sstr(aux);
             Ok(cmd(SltCmd::AlterDropColumn { db, name: name.unwrap_or_else(|| SStr::new("", Span::START)), col }))
         }
         r::R_add_column_fullname_1 => Ok(rhs[0].take()),
         r::R_cmd_35 => {
             // ALTER TABLE fullname RENAME kwcolumn_opt nm TO nm {sqlite3AlterRenameColumn}
             let (db, name) = take_fullname(rhs[2].take(), aux);
-            let old = rhs[4].take_sstr(aux);
-            let new = rhs[6].take_sstr(aux);
+            let old = rhs[5].take_sstr(aux);
+            let new = rhs[7].take_sstr(aux);
             Ok(cmd(SltCmd::AlterRenameColumn { db, name: name.unwrap_or_else(|| SStr::new("", Span::START)), old, new }))
         }
 
@@ -2168,6 +2176,8 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
                 match rhs[0].take() {
                     Val::TableConstraintList(l) => l,
                     Val::TableConstraint(c) => vec![c],
+                    // 前一个 tcons 可能只是 CONSTRAINT nm 前缀（无独立约束）。
+                    Val::None => Vec::new(),
                     other => panic!("conslist 取值错误 {other:?}"),
                 }
             } else {
@@ -2756,9 +2766,11 @@ fn take_trigger_step(v: Val) -> TriggerStep {
     }
 }
 
-#[allow(dead_code)]
 fn take_window_def(v: Val, aux: &Aux) -> WindowDef {
-    take_window(v, aux)
+    match v {
+        Val::WindowDef(w) => *w,
+        other => take_window(other, aux),
+    }
 }
 
 #[allow(dead_code)]
