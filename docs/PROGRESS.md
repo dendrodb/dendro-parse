@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | ⬜ 未开始 | sql_yacc.yy @ mysql-8.0.46 走 bison 提取（`%expect 63`，非 0 冲突）；按可解析语句覆盖率列已支持/未支持清单 |
+| P2 MySQL | 🚧 首片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（55,000 行，sha256 `33b205d4…`，1,797 桩）。词法 + AST + 动作直译 48 臂 + 显式拒绝 101 臂；`SELECT` 五形态端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -230,6 +230,56 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 > 2026-12-01 已转为 fork bison 直出管线（`scripts/adapt-for-rust-bison.py` →
 > `gram_adapt.y` → `dendrodb/bison#feat/lalr1-rust -L rust` → `parser_gen.rs`，
 > PG 51,935 行、lexer smoke 全绿）。本节保留作决策考古，不再代表当前方案。
+
+### P2 首片（2026-12-12）：MySQL `SELECT` 最小端到端切片
+
+- **管线**：`grammar/mysql-tidb/adapted/parser_adapt.y` → fork bison
+  `-L rust` → `src/dialect/my/parser_gen.rs`。再生成命令与复现 hash 见
+  `docs/ACTION-TRANSLATION-MYSQL.md` §2（本片实测 sha256
+  `33b205d4ab17b834aa2bdf340abc6ba8694edb3ab596dd30a9b02a822d3a071a`，
+  55,000 行，`TODO(adapt)` 1,797）。adapted 语法新增 `%locations` 与
+  `%parse-param {, parse_tree: &mut ast::ParseTree }`（前导逗号规避
+  `b4_remove_comma`），`yySymType` 指向 `ast::YySymType`。
+- **词法**：`src/dialect/my/lexer.rs`（TiDB `lexer.go` 最小移植）：
+  裸/反引号标识符（保留大小写、反引号加倍）、i64 整数 / decLit / floatLit、
+  单双引号字符串（反斜杠转义 + 同引号加倍 + 相邻字面量拼接）、
+  `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL`、`,` `.` `*` `;` `(` `)` `=`、
+  `-- ` / `#` / `/* */` 注释。hex/bit 字面量与 i64 溢出词法报错；
+  TiDB 专有语句首关键字（ADMIN/SPLIT/PLACEMENT/FLASHBACK/CALIBRATE/
+  TRACE/RECOMMEND/TIFLASH）以及双词前缀（`CREATE/ALTER/DROP/SHOW PLACEMENT`、
+  `CREATE/DROP BINDING`、`SET CONFIG`、`SHOW STATS/BINDINGS`、
+  `PLAN REPLAYER`、`IMPORT INTO`）在语句起始位置显式 `Unsupported`，其他
+  位置仍是标识符。
+- **AST**：`src/dialect/my/ast.rs` 镜像 TiDB 节点：`SelectStmt` /
+  `SelectStmtOpts` / `FieldList` / `SelectField` / `WildCardField` /
+  `Expr::{ValueExpr,ColumnNameExpr}` / `ColumnName` / `Value` /
+  `TableRefsClause` / `Join` / `ResultSetNode` / `TableSource` / `TableName`；
+  `%union` 镜像字段 `ident/expr/item/statement`。位置用字节 `offset`。
+- **动作**：已直译 **48 臂**、纯显式拒绝 **101 臂**、直译动作内防御性拒绝
+  **23 处**、仍桩 **1,797 臂**（另有 19 个上游本就无动作的原生臂）。
+  支持面：`SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
+  `SELECT * FROM t`，并顺带覆盖整数/小数/浮点/字符串/布尔/NULL 常量、
+  `col`/`t.col`/`db.t.col`、`AS` 别名、`t`/`db.t` 表、逗号 FROM 列表、
+  多语句与尾分号、`NULL`/`TRUE`/`FALSE`。`=>` 比较、函数、括号表达式、
+  `t.*`、WHERE、JOIN、GROUP/ORDER/LIMIT/HAVING/WINDOW、FROM DUAL、
+  TABLESAMPLE、PARTITION、index hint、`SELECT options`、`TABLE`/`VALUES`
+  等走显式 `Unsupported`（部分因词法器未识别首关键字而先得语法错误，见
+  账本 §5/§7）。
+- **unparse**：`src/dialect/my/unparse.rs`，canonical 重建（多语句 `; `、
+  末句无分号、标识符反引号策略、字符串反斜杠转义）；子集外节点输出
+  `/* unsupported: … */`。
+- **入口/测试**：`dendro_parse::dialect::my::parse` /
+  `my::unparse`（`lib.rs` 未新增根级 re-export，经 `dialect::my` 访问）。
+  `tests/my_select_roundtrip.rs`（8 例：五形态 AST/offset、17 条 canonical
+  同构、非 canonical 等价、位置、负例 span、显式 Unsupported、TiDB 关键字、
+  空输入/仅分号）
+  与 `tests/my_lexer.rs`（9 例：关键字/标点流、大小写、反引号、数字、
+  字符串转义、注释、EOF、词法错误、TiDB 关键字位置语义）全绿。
+  全量 `cargo test -p dendro-parse` 128 例 0 失败（含既有 PG/SQLite）。
+- **下一片**：词法器关键字扩展 → WHERE 比较/AND/OR → DISTINCT/SELECT
+  options → JOIN → 类型化字面量/变量/参数；并生成 MySQL 侧 `rules_gen.rs`
+  （`R_*`/`RULE_TEXT`）对齐 PG 账本检索。风险与偏差详表见
+  `docs/ACTION-TRANSLATION-MYSQL.md` §6/§7。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

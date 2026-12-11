@@ -1,13 +1,20 @@
 
 
+// %locations：位置栈/合并全程启用（动作里的 @n 依赖它；fork skeleton 的
+// YyLoc 为字节半开区间）。与 PG adapted 语法一致。
+%locations
+
 %define api.value.type {yySymType}
 %code top {
-// TODO(adapt)：yySymType 为 %union 的 Rust 镜像，随动作族
-// 翻译逐字段补全（v0 空壳：桩动作不访问字段，可先编译）。
-#[allow(non_camel_case_types)]
-#[derive(Clone, Default, Debug)]
-pub struct yySymType;
+// yySymType = 上游 %union 的 Rust 镜像（字段见 ast::YySymType）。
+// 标签：<ident> -> String、<expr> -> ast::Expr、<item> -> ast::Item、
+// <statement> -> ast::Statement；字段名与上游 %type/%token 标签同名。
+pub type yySymType = crate::dialect::my::ast::YySymType;
+use crate::dialect::my::ast;
 }
+// %parse-param 对应上游 parser.result 的输出通道（`parse_tree.stmts`）。
+// 前导逗号是 fork skeleton（b4_remove_comma）已知缺陷的规避：首参缺逗号。
+%parse-param {, parse_tree: &mut ast::ParseTree }
 
 
 %token	<ident>
@@ -6853,9 +6860,11 @@ EmptyStmt:
 	/* EMPTY */
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 `$$ = nil`：空语句（StatementList 跳过）。
+$$ = ast::Statement::Empty;
 }
 
 TraceStmt:
@@ -7782,6 +7791,7 @@ Expression:
 	singleAtIdentifier assignmentEq Expression %prec assignmentEq
 	{
 
+
 // C: 		v := $1
 // C: 		v = strings.TrimPrefix(v, "@")
 // C: 		$$ = &ast.VariableExpr{
@@ -7791,31 +7801,43 @@ Expression:
 // C: 			Value:    $3,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: expression assignment (@var := ...)");
+  YYERROR();
 }
 |	Expression logOr Expression %prec pipes
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicOr, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: logical OR expression");
+  YYERROR();
 }
 |	Expression "XOR" Expression %prec xor
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicXor, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: XOR expression");
+  YYERROR();
 }
 |	Expression logAnd Expression %prec andand
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicAnd, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: logical AND expression");
+  YYERROR();
 }
 |	"NOT" Expression %prec not
 	{
+
 
 // C: 		expr, ok := $2.(*ast.ExistsSubqueryExpr)
 // C: 		if ok {
@@ -7825,10 +7847,13 @@ Expression:
 // C: 			$$ = &ast.UnaryOperationExpr{Op: opcode.Not, V: $2}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: NOT expression");
+  YYERROR();
 }
 |	"MATCH" '(' ColumnNameList ')' "AGAINST" '(' BitExpr FulltextSearchModifierOpt ')'
 	{
+
 
 // C: 		$$ = &ast.MatchAgainst{
 // C: 			ColumnNames: $3.([]*ast.ColumnName),
@@ -7836,29 +7861,40 @@ Expression:
 // C: 			Modifier:    ast.FulltextSearchModifier($8.(int)),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: MATCH ... AGAINST");
+  YYERROR();
 }
 |	BoolPri IsOrNotOp trueKwd %prec is
 	{
 
+
 // C: 		$$ = &ast.IsTruthExpr{Expr: $1, Not: !$2.(bool), True: int64(1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: IS TRUE expression");
+  YYERROR();
 }
 |	BoolPri IsOrNotOp falseKwd %prec is
 	{
 
+
 // C: 		$$ = &ast.IsTruthExpr{Expr: $1, Not: !$2.(bool), True: int64(0)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: IS FALSE expression");
+  YYERROR();
 }
 |	BoolPri IsOrNotOp "UNKNOWN" %prec is
 	{
 
+
 // C: 		/* https://dev.mysql.com/doc/refman/5.7/en/comparison-operators.html#operator_is */
 // C: 		$$ = &ast.IsNullExpr{Expr: $1, Not: !$2.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: IS UNKNOWN expression");
+  YYERROR();
 }
 |	BoolPri
 
@@ -8007,28 +8043,38 @@ BoolPri:
 	BoolPri IsOrNotOp "NULL" %prec is
 	{
 
+
 // C: 		$$ = &ast.IsNullExpr{Expr: $1, Not: !$2.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: IS NULL expression");
+  YYERROR();
 }
 |	BoolPri CompareOp PredicateExpr %prec eq
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: $2.(opcode.Op), L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: comparison expression");
+  YYERROR();
 }
 |	BoolPri CompareOp AnyOrAll SubSelect %prec eq
 	{
+
 
 // C: 		sq := $4.(*ast.SubqueryExpr)
 // C: 		sq.MultiRows = true
 // C: 		$$ = &ast.CompareSubqueryExpr{Op: $2.(opcode.Op), L: $1, R: sq, All: $3.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: comparison subquery");
+  YYERROR();
 }
 |	BoolPri CompareOp singleAtIdentifier assignmentEq PredicateExpr %prec assignmentEq
 	{
+
 
 // C: 		v := $3
 // C: 		v = strings.TrimPrefix(v, "@")
@@ -8040,7 +8086,9 @@ BoolPri:
 // C: 		}
 // C: 		$$ = &ast.BinaryOperationExpr{Op: $2.(opcode.Op), L: $1, R: variable}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: comparison with user variable");
+  YYERROR();
 }
 |	PredicateExpr
 
@@ -8225,21 +8273,28 @@ PredicateExpr:
 	BitExpr InOrNotOp '(' ExpressionList ')'
 	{
 
+
 // C: 		$$ = &ast.PatternInExpr{Expr: $1, Not: !$2.(bool), List: $4.([]ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: IN predicate");
+  YYERROR();
 }
 |	BitExpr InOrNotOp SubSelect
 	{
+
 
 // C: 		sq := $3.(*ast.SubqueryExpr)
 // C: 		sq.MultiRows = true
 // C: 		$$ = &ast.PatternInExpr{Expr: $1, Not: !$2.(bool), Sel: sq}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: IN subquery");
+  YYERROR();
 }
 |	BitExpr BetweenOrNotOp BitExpr "AND" PredicateExpr
 	{
+
 
 // C: 		$$ = &ast.BetweenExpr{
 // C: 			Expr:  $1,
@@ -8248,10 +8303,13 @@ PredicateExpr:
 // C: 			Not:   !$2.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: BETWEEN predicate");
+  YYERROR();
 }
 |	BitExpr LikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt
 	{
+
 
 // C: 		escape := $4
 // C: 		if len(escape) > 1 {
@@ -8268,10 +8326,13 @@ PredicateExpr:
 // C: 			IsLike:  true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: LIKE predicate");
+  YYERROR();
 }
 |	BitExpr IlikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt
 	{
+
 
 // C: 		escape := $4
 // C: 		if len(escape) > 1 {
@@ -8288,21 +8349,29 @@ PredicateExpr:
 // C: 			IsLike:  false,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: ILIKE predicate");
+  YYERROR();
 }
 |	BitExpr RegexpOrNotOp SimpleExpr
 	{
 
+
 // C: 		$$ = &ast.PatternRegexpExpr{Expr: $1, Pattern: $3, Not: !$2.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: REGEXP predicate");
+  YYERROR();
 }
 |	BitExpr memberof '(' SimpleExpr ')'
 	{
 
+
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONMemberOf), Args: []ast.ExprNode{$1, $4}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: MEMBER OF predicate");
+  YYERROR();
 }
 |	BitExpr
 
@@ -8330,43 +8399,69 @@ Field:
 	'*' %prec '*'
 	{
 
+
 // C: 		$$ = &ast.SelectField{WildCard: &ast.WildCardField{}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = &ast.SelectField{WildCard: &ast.WildCardField{}}`；
+// FieldList 负责 `field.Offset = startOffset(...)`，本片在构造时取 @1。
+$$ = ast::Item::SelectField(ast::SelectField {
+    offset: @1.first,
+    wild_card: Some(ast::WildCardField::default()),
+    expr: None,
+    as_name: String::new(),
+    text: String::new(),
+});
 }
 |	Identifier '.' '*' %prec '*'
 	{
 
+
 // C: 		wildCard := &ast.WildCardField{Table: model.NewCIStr($1)}
 // C: 		$$ = &ast.SelectField{WildCard: wildCard}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: qualified wildcard (t.*)");
+  YYERROR();
 }
 |	Identifier '.' Identifier '.' '*' %prec '*'
 	{
 
+
 // C: 		wildCard := &ast.WildCardField{Schema: model.NewCIStr($1), Table: model.NewCIStr($3)}
 // C: 		$$ = &ast.SelectField{WildCard: wildCard}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: qualified wildcard (db.t.*)");
+  YYERROR();
 }
 |	Expression FieldAsNameOpt
 	{
+
 
 // C: 		expr := $1
 // C: 		asName := $2
 // C: 		$$ = &ast.SelectField{Expr: expr, AsName: model.NewCIStr(asName)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let expr: ast::Expr = $1;
+let as_name: String = $2;
+$$ = ast::Item::SelectField(ast::SelectField {
+    offset: @1.first,
+    wild_card: None,
+    expr: Some(expr),
+    as_name,
+    text: String::new(),
+});
 }
 
 FieldAsNameOpt:
 	/* EMPTY */
 	{
 
+
 // C: 		$$ = ""
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = ""`。
+$$ = String::new();
 }
 |	FieldAsName
 
@@ -8375,22 +8470,27 @@ FieldAsName:
 |	"AS" Identifier
 	{
 
+
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = $2`（Identifier）。
+$$ = $2;
 }
 |	stringLit
 |	"AS" stringLit
 	{
 
+
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = $2`（stringLit）。
+$$ = $2;
 }
 
 FieldList:
 	Field
 	{
+
 
 // C: 		field := $1.(*ast.SelectField)
 // C: 		field.Offset = parser.startOffset(&yyS[yypt])
@@ -8400,10 +8500,20 @@ FieldList:
 // C: 		}
 // C: 		$$ = []*ast.SelectField{field}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let f_item: ast::Item = $1;
+let f = match f_item {
+    ast::Item::SelectField(f) => f,
+    _ => {
+        yyerror(&@1, "unsupported: SELECT field");
+        YYERROR();
+        ast::SelectField::default()
+    }
+};
+$$ = ast::Item::FieldList(ast::FieldList { fields: vec![f] });
 }
 |	FieldList ',' Field
 	{
+
 
 // C: 		fl := $1.([]*ast.SelectField)
 // C: 		field := $3.(*ast.SelectField)
@@ -8414,7 +8524,26 @@ FieldList:
 // C: 		}
 // C: 		$$ = append(fl, field)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let fl_item: ast::Item = $1;
+let mut fl = match fl_item {
+    ast::Item::FieldList(v) => v,
+    _ => {
+        yyerror(&@1, "unsupported: SELECT field list");
+        YYERROR();
+        ast::FieldList::default()
+    }
+};
+let f_item: ast::Item = $3;
+let f = match f_item {
+    ast::Item::SelectField(f) => f,
+    _ => {
+        yyerror(&@3, "unsupported: SELECT field");
+        YYERROR();
+        ast::SelectField::default()
+    }
+};
+fl.fields.push(f);
+$$ = ast::Item::FieldList(fl);
 }
 
 WithRollupClause:
@@ -8445,27 +8574,40 @@ GroupByClause:
 HavingClause:
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	"HAVING" Expression
 	{
 
+
 // C: 		$$ = &ast.HavingClause{Expr: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: HAVING clause");
+  YYERROR();
 }
 
 AsOfClauseOpt:
 	%prec empty
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	AsOfClause
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: AS OF TIMESTAMP clause");
+  YYERROR();
+}
 
 AsOfClause:
 	asof "TIMESTAMP" Expression
@@ -9662,48 +9804,100 @@ Literal:
 	"FALSE"
 	{
 
+
 // C: 		$$ = ast.NewValueExpr(false, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：ast.NewValueExpr(false, ...)
+$$ = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Bool(false),
+    offset: @1.first,
+});
 }
 |	"NULL"
 	{
 
+
 // C: 		$$ = ast.NewValueExpr(nil, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：ast.NewValueExpr(nil, ...)
+$$ = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Null,
+    offset: @1.first,
+});
 }
 |	"TRUE"
 	{
 
+
 // C: 		$$ = ast.NewValueExpr(true, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：ast.NewValueExpr(true, ...)
+$$ = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Bool(true),
+    offset: @1.first,
+});
 }
 |	floatLit
 	{
 
+
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let lit: ast::Item = $1;
+$$ = match lit {
+    ast::Item::Float(f) => ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Float(f),
+        offset: @1.first,
+    }),
+    _ => {
+        yyerror(&@1, "unsupported: float literal");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
 }
 |	decLit
 	{
 
+
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let lit: ast::Item = $1;
+$$ = match lit {
+    ast::Item::Decimal(d) => ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Decimal(d),
+        offset: @1.first,
+    }),
+    _ => {
+        yyerror(&@1, "unsupported: decimal literal");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
 }
 |	intLit
 	{
 
+
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let lit: ast::Item = $1;
+$$ = match lit {
+    ast::Item::Int(i) => ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Int(i),
+        offset: @1.first,
+    }),
+    _ => {
+        yyerror(&@1, "unsupported: integer literal");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
 }
 |	StringLiteral %prec lowerThanStringLitToken
 |	"UNDERSCORE_CHARSET" stringLit
 	{
+
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/charset-literal.html
 // C: 		co, err := charset.GetDefaultCollationLegacy($1)
@@ -9721,25 +9915,34 @@ Literal:
 // C: 		}
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: character set introducer string literal");
+  YYERROR();
 }
 |	hexLit
 	{
 
+
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: hexadecimal literal");
+  YYERROR();
 }
 |	bitLit
 	{
 
+
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: bit literal");
+  YYERROR();
 }
 |	"UNDERSCORE_CHARSET" hexLit
 	{
 
+
 // C: 		co, err := charset.GetDefaultCollationLegacy($1)
 // C: 		if err != nil {
 // C: 			yylex.AppendError(ast.ErrUnknownCharacterSet.GenWithStack("Unsupported character introducer: '%-.64s'", $1))
@@ -9755,11 +9958,14 @@ Literal:
 // C: 		}
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: character set introducer hexadecimal literal");
+  YYERROR();
 }
 |	"UNDERSCORE_CHARSET" bitLit
 	{
 
+
 // C: 		co, err := charset.GetDefaultCollationLegacy($1)
 // C: 		if err != nil {
 // C: 			yylex.AppendError(ast.ErrUnknownCharacterSet.GenWithStack("Unsupported character introducer: '%-.64s'", $1))
@@ -9775,20 +9981,28 @@ Literal:
 // C: 		}
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: character set introducer bit literal");
+  YYERROR();
 }
 
 StringLiteral:
 	stringLit
 	{
 
+
 // C: 		expr := ast.NewValueExpr($1, parser.charset, parser.collation)
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let s: String = $1;
+$$ = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Str(s),
+    offset: @1.first,
+});
 }
 |	StringLiteral stringLit
 	{
+
 
 // C: 		valExpr := $1.(ast.ValueExpr)
 // C: 		strLit := valExpr.GetString()
@@ -9801,7 +10015,26 @@ StringLiteral:
 // C: 		}
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：相邻字符串字面量拼接（保留首个字面量的 projection offset 语义
+// 未建模；见 docs 偏差）。
+let prev: ast::Expr = $1;
+let s: String = $2;
+$$ = match prev {
+    ast::Expr::ValueExpr(mut v) => {
+        let mut combined = match v.value {
+            ast::Value::Str(t) => t,
+            _ => String::new(),
+        };
+        combined.push_str(&s);
+        v.value = ast::Value::Str(combined);
+        ast::Expr::ValueExpr(v)
+    }
+    _ => {
+        yyerror(&@1, "unsupported: string literal concatenation");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
 }
 
 AlterOrderList:
@@ -9928,57 +10161,84 @@ OptOrder:
 OrderByOptional:
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	OrderBy
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: ORDER BY clause");
+  YYERROR();
+}
 
 BitExpr:
 	BitExpr '|' BitExpr %prec '|'
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Or, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (bit OR)");
+  YYERROR();
 }
 |	BitExpr '&' BitExpr %prec '&'
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.And, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (bit AND)");
+  YYERROR();
 }
 |	BitExpr "<<" BitExpr %prec lsh
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LeftShift, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (shift left)");
+  YYERROR();
 }
 |	BitExpr ">>" BitExpr %prec rsh
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.RightShift, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (shift right)");
+  YYERROR();
 }
 |	BitExpr '+' BitExpr %prec '+'
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Plus, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (addition)");
+  YYERROR();
 }
 |	BitExpr '-' BitExpr %prec '-'
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Minus, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (subtraction)");
+  YYERROR();
 }
 |	BitExpr '+' "INTERVAL" Expression TimeUnit %prec '+'
 	{
+
 
 // C: 		$$ = &ast.FuncCallExpr{
 // C: 			FnName: model.NewCIStr("DATE_ADD"),
@@ -9989,10 +10249,13 @@ BitExpr:
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (INTERVAL addition)");
+  YYERROR();
 }
 |	BitExpr '-' "INTERVAL" Expression TimeUnit %prec '+'
 	{
+
 
 // C: 		$$ = &ast.FuncCallExpr{
 // C: 			FnName: model.NewCIStr("DATE_SUB"),
@@ -10003,10 +10266,13 @@ BitExpr:
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (INTERVAL subtraction)");
+  YYERROR();
 }
 |	"INTERVAL" Expression TimeUnit '+' BitExpr %prec '+'
 	{
+
 
 // C: 		$$ = &ast.FuncCallExpr{
 // C: 			FnName: model.NewCIStr("DATE_ADD"),
@@ -10017,49 +10283,69 @@ BitExpr:
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (INTERVAL expression)");
+  YYERROR();
 }
 |	BitExpr '*' BitExpr %prec '*'
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mul, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (multiplication)");
+  YYERROR();
 }
 |	BitExpr '/' BitExpr %prec '/'
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Div, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (division)");
+  YYERROR();
 }
 |	BitExpr '%' BitExpr %prec '%'
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (modulo)");
+  YYERROR();
 }
 |	BitExpr "DIV" BitExpr %prec div
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.IntDiv, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (DIV)");
+  YYERROR();
 }
 |	BitExpr "MOD" BitExpr %prec mod
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (MOD)");
+  YYERROR();
 }
 |	BitExpr '^' BitExpr
 	{
 
+
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Xor, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: arithmetic/bit operation (bit XOR)");
+  YYERROR();
 }
 |	SimpleExpr
 
@@ -10067,24 +10353,36 @@ SimpleIdent:
 	Identifier
 	{
 
+
 // C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
 // C: 			Name: model.NewCIStr($1),
 // C: 		}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+$$ = ast::Expr::ColumnNameExpr(ast::ColumnNameExpr {
+    name: ast::ColumnName { schema: String::new(), table: String::new(), name },
+    offset: @1.first,
+});
 }
 |	Identifier '.' Identifier
 	{
+
 
 // C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
 // C: 			Table: model.NewCIStr($1),
 // C: 			Name:  model.NewCIStr($3),
 // C: 		}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let table: String = $1;
+let name: String = $3;
+$$ = ast::Expr::ColumnNameExpr(ast::ColumnNameExpr {
+    name: ast::ColumnName { schema: String::new(), table, name },
+    offset: @1.first,
+});
 }
 |	Identifier '.' Identifier '.' Identifier
 	{
+
 
 // C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
 // C: 			Schema: model.NewCIStr($1),
@@ -10092,77 +10390,150 @@ SimpleIdent:
 // C: 			Name:   model.NewCIStr($5),
 // C: 		}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let schema: String = $1;
+let table: String = $3;
+let name: String = $5;
+$$ = ast::Expr::ColumnNameExpr(ast::ColumnNameExpr {
+    name: ast::ColumnName { schema, table, name },
+    offset: @1.first,
+});
 }
 
 SimpleExpr:
 	SimpleIdent
 |	FunctionCallKeyword
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: function call (keyword)");
+  YYERROR();
+}
 |	FunctionCallNonKeyword
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: function call (non-keyword)");
+  YYERROR();
+}
 |	FunctionCallGeneric
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: function call");
+  YYERROR();
+}
 |	SimpleExpr "COLLATE" CollationName
 	{
 
+
 // C: 		$$ = &ast.SetCollationExpr{Expr: $1, Collate: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: COLLATE");
+  YYERROR();
 }
 |	WindowFuncCall
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: window function");
+  YYERROR();
+}
 |	Literal
 |	paramMarker
 	{
 
+
 // C: 		$$ = ast.NewParamMarkerExpr(yyS[yypt].offset)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: parameter marker");
+  YYERROR();
 }
 |	Variable
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: user/system variable");
+  YYERROR();
+}
 |	SumExpr
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: aggregate function");
+  YYERROR();
+}
 |	'!' SimpleExpr %prec neg
 	{
 
+
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Not2, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: unary !");
+  YYERROR();
 }
 |	'~' SimpleExpr %prec neg
 	{
 
+
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.BitNeg, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: unary ~");
+  YYERROR();
 }
 |	'-' SimpleExpr %prec neg
 	{
 
+
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Minus, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: unary -");
+  YYERROR();
 }
 |	'+' SimpleExpr %prec neg
 	{
 
+
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Plus, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: unary +");
+  YYERROR();
 }
 |	SimpleExpr pipes SimpleExpr
 	{
 
+
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.Concat), Args: []ast.ExprNode{$1, $3}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: || concatenation");
+  YYERROR();
 }
 |	not2 SimpleExpr %prec neg
 	{
 
+
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Not2, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: unary not2");
+  YYERROR();
 }
 |	SubSelect %prec neg
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: subquery expression");
+  YYERROR();
+}
 |	'(' Expression ')'
 	{
+
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt-1])
 // C: 		endOffset := parser.endOffset(&yyS[yypt])
@@ -10170,35 +10541,47 @@ SimpleExpr:
 // C: 		expr.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
 // C: 		$$ = &ast.ParenthesesExpr{Expr: expr}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: parenthesized expression");
+  YYERROR();
 }
 |	'(' ExpressionList ',' Expression ')'
 	{
 
+
 // C: 		values := append($2.([]ast.ExprNode), $4)
 // C: 		$$ = &ast.RowExpr{Values: values}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: row constructor");
+  YYERROR();
 }
 |	"ROW" '(' ExpressionList ',' Expression ')'
 	{
 
+
 // C: 		values := append($3.([]ast.ExprNode), $5)
 // C: 		$$ = &ast.RowExpr{Values: values}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: ROW constructor");
+  YYERROR();
 }
 |	"EXISTS" SubSelect
 	{
+
 
 // C: 		sq := $2.(*ast.SubqueryExpr)
 // C: 		sq.Exists = true
 // C: 		$$ = &ast.ExistsSubqueryExpr{Sel: sq}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: EXISTS subquery");
+  YYERROR();
 }
 |	'{' Identifier Expression '}'
 	{
+
 
 // C: 		/*
 // C: 		 * ODBC escape syntax.
@@ -10222,10 +10605,13 @@ SimpleExpr:
 // C: 			$$ = $3
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: ODBC escape expression");
+  YYERROR();
 }
 |	"BINARY" SimpleExpr %prec neg
 	{
+
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#operator_binary
 // C: 		tp := types.NewFieldType(mysql.TypeString)
@@ -10238,10 +10624,13 @@ SimpleExpr:
 // C: 			FunctionType: ast.CastBinaryOperator,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: BINARY expression");
+  YYERROR();
 }
 |	builtinCast '(' Expression "AS" CastType ArrayKwdOpt ')'
 	{
+
 
 // C: 		/* See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_cast */
 // C: 		tp := $5.(*types.FieldType)
@@ -10267,10 +10656,13 @@ SimpleExpr:
 // C: 			ExplicitCharSet: explicitCharset,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: CAST expression");
+  YYERROR();
 }
 |	"CASE" ExpressionOpt WhenClauseList ElseOpt "END"
 	{
+
 
 // C: 		x := &ast.CaseExpr{WhenClauses: $3.([]*ast.WhenClause)}
 // C: 		if $2 != nil {
@@ -10281,10 +10673,13 @@ SimpleExpr:
 // C: 		}
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: CASE expression");
+  YYERROR();
 }
 |	"CONVERT" '(' Expression ',' CastType ')'
 	{
+
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
 // C: 		tp := $5.(*types.FieldType)
@@ -10304,10 +10699,13 @@ SimpleExpr:
 // C: 			ExplicitCharSet: explicitCharset,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: CONVERT ... type");
+  YYERROR();
 }
 |	"CONVERT" '(' Expression "USING" CharsetName ')'
 	{
+
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
 // C: 		charset1 := ast.NewValueExpr($5, "", "")
@@ -10316,38 +10714,52 @@ SimpleExpr:
 // C: 			Args:   []ast.ExprNode{$3, charset1},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: CONVERT ... USING");
+  YYERROR();
 }
 |	"DEFAULT" '(' SimpleIdent ')'
 	{
 
+
 // C: 		$$ = &ast.DefaultExpr{Name: $3.(*ast.ColumnNameExpr).Name}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: DEFAULT(column)");
+  YYERROR();
 }
 |	"VALUES" '(' SimpleIdent ')' %prec lowerThanInsertValues
 	{
 
+
 // C: 		$$ = &ast.ValuesExpr{Column: $3.(*ast.ColumnNameExpr)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: VALUES(column)");
+  YYERROR();
 }
 |	SimpleIdent jss stringLit
 	{
 
+
 // C: 		expr := ast.NewValueExpr($3, parser.charset, parser.collation)
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONExtract), Args: []ast.ExprNode{$1, expr}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: JSON -> extract");
+  YYERROR();
 }
 |	SimpleIdent juss stringLit
 	{
+
 
 // C: 		expr := ast.NewValueExpr($3, parser.charset, parser.collation)
 // C: 		extract := &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONExtract), Args: []ast.ExprNode{$1, expr}}
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONUnquote), Args: []ast.ExprNode{extract}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: JSON ->> extract");
+  YYERROR();
 }
 
 ArrayKwdOpt:
@@ -11767,12 +12179,15 @@ TableName:
 	Identifier
 	{
 
+
 // C: 		$$ = &ast.TableName{Name: model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+$$ = ast::Item::TableName(ast::TableName { schema: String::new(), name });
 }
 |	Identifier '.' Identifier
 	{
+
 
 // C: 		schema := $1
 // C: 		if isInCorrectIdentifierName(schema) {
@@ -11781,14 +12196,19 @@ TableName:
 // C: 		}
 // C: 		$$ = &ast.TableName{Schema: model.NewCIStr(schema), Name: model.NewCIStr($3)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let schema: String = $1;
+let name: String = $3;
+$$ = ast::Item::TableName(ast::TableName { schema, name });
 }
 |	'*' '.' Identifier
 	{
 
+
 // C: 		$$ = &ast.TableName{Schema: model.NewCIStr("*"), Name: model.NewCIStr($3)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: *.* table name");
+  YYERROR();
 }
 
 TableNameList:
@@ -12075,6 +12495,7 @@ SelectStmtBasic:
 	"SELECT" SelectStmtOpts SelectStmtFieldList HavingClause
 	{
 
+
 // C: 		st := &ast.SelectStmt{
 // C: 			SelectStmtOpts: $2.(*ast.SelectStmtOpts),
 // C: 			Distinct:       $2.(*ast.SelectStmtOpts).Distinct,
@@ -12089,12 +12510,36 @@ SelectStmtBasic:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let opts_item: ast::Item = $2;
+let opts = match opts_item {
+    ast::Item::SelectStmtOpts(o) => o,
+    _ => {
+        yyerror(&@2, "unsupported: SELECT options");
+        YYERROR();
+        ast::SelectStmtOpts::default()
+    }
+};
+let fields_item: ast::Item = $3;
+let v_fields = match fields_item {
+    ast::Item::FieldList(f) => f,
+    _ => {
+        yyerror(&@3, "unsupported: SELECT field list");
+        YYERROR();
+        ast::FieldList::default()
+    }
+};
+let mut st = ast::SelectStmt::default();
+st.distinct = opts.distinct;
+st.select_stmt_opts = opts;
+st.fields = v_fields;
+st.kind = ast::SelectStmtKind::Select;
+$$ = ast::Item::SelectStmt(st);
 }
 
 SelectStmtFromDualTable:
 	SelectStmtBasic FromDual WhereClauseOptional
 	{
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		lastField := st.Fields.Fields[len(st.Fields.Fields)-1]
@@ -12106,12 +12551,15 @@ SelectStmtFromDualTable:
 // C: 			st.Where = $3.(ast.ExprNode)
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FROM DUAL");
+  YYERROR();
 }
 
 SelectStmtFromTable:
 	SelectStmtBasic "FROM" TableRefsClause WhereClauseOptional SelectStmtGroup HavingClause WindowClauseOptional
 	{
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		st.From = $3.(*ast.TableRefsClause)
@@ -12134,19 +12582,42 @@ SelectStmtFromTable:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st_item: ast::Item = $1;
+let mut st = match st_item {
+    ast::Item::SelectStmt(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+let from_item: ast::Item = $3;
+match from_item {
+    ast::Item::TableRefsClause(t) => st.from = Some(t),
+    _ => {
+        yyerror(&@3, "unsupported: FROM clause");
+        YYERROR();
+    }
+}
+// $4 WHERE 的非空臂在 WhereClause 动作里拒绝；$5 GROUP BY / $6 HAVING /
+// $7 WINDOW 的非空臂在各自 wrapper 动作里拒绝。上游对末字段的 SetText
+// 依赖源文本切片，本片不填充 SelectField::text（见 docs 偏差）。
+$$ = ast::Item::SelectStmt(st);
 }
 
 TableSampleOpt:
 	%prec empty
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	"TABLESAMPLE" TableSampleMethodOpt '(' Expression TableSampleUnitOpt ')' RepeatableOpt
 	{
+
 
 // C: 		var repSeed ast.ExprNode
 // C: 		if $7 != nil {
@@ -12159,10 +12630,13 @@ TableSampleOpt:
 // C: 			RepeatableSeed:   repSeed,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: TABLESAMPLE");
+  YYERROR();
 }
 |	"TABLESAMPLE" TableSampleMethodOpt '(' ')' RepeatableOpt
 	{
+
 
 // C: 		var repSeed ast.ExprNode
 // C: 		if $5 != nil {
@@ -12173,7 +12647,9 @@ TableSampleOpt:
 // C: 			RepeatableSeed: repSeed,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: TABLESAMPLE");
+  YYERROR();
 }
 
 TableSampleMethodOpt:
@@ -12249,6 +12725,7 @@ SelectStmt:
 	SelectStmtBasic WhereClauseOptional SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
 	{
 
+
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		if $6 != nil {
 // C: 			st.LockInfo = $6.(*ast.SelectLockInfo)
@@ -12270,10 +12747,30 @@ SelectStmt:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st_item: ast::Item = $1;
+let mut st = match st_item {
+    ast::Item::SelectStmt(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+// $2 WhereClauseOptional 的空臂已直译；非空 WHERE 在 WhereClause 动作里拒绝。
+let where_item: ast::Item = $2;
+match where_item {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: WHERE clause");
+        YYERROR();
+    }
+}
+// $3..$7（GROUP BY/ORDER BY/LIMIT/lock/INTO）的非空臂在各自 wrapper 动作里拒绝。
+$$ = ast::Statement::Select(Box::new(st));
 }
 |	SelectStmtFromDualTable SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
 	{
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		if $2 != nil {
@@ -12293,10 +12790,13 @@ SelectStmt:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FROM DUAL");
+  YYERROR();
 }
 |	SelectStmtFromTable OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
 	{
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		if $4 != nil {
@@ -12313,10 +12813,22 @@ SelectStmt:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st_item: ast::Item = $1;
+let st = match st_item {
+    ast::Item::SelectStmt(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+// FROM 已在 SelectStmtFromTable 动作里填入；$2 ORDER BY / $3 LIMIT /
+// $4 lock / $5 INTO 的非空臂在各自 wrapper 动作里拒绝。
+$$ = ast::Statement::Select(Box::new(st));
 }
 |	"TABLE" TableName OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
 	{
+
 
 // C: 		st := &ast.SelectStmt{
 // C: 			Kind:   ast.SelectStmtKindTable,
@@ -12338,10 +12850,13 @@ SelectStmt:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: TABLE statement");
+  YYERROR();
 }
 |	"VALUES" ValuesStmtList OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
 	{
+
 
 // C: 		st := &ast.SelectStmt{
 // C: 			Kind:   ast.SelectStmtKindValues,
@@ -12362,7 +12877,9 @@ SelectStmt:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: VALUES statement");
+  YYERROR();
 }
 
 SelectStmtWithClause:
@@ -12456,16 +12973,21 @@ FromDual:
 WindowClauseOptional:
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	"WINDOW" WindowDefinitionList
 	{
 
+
 // C: 		$$ = $2.([]ast.WindowSpec)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: WINDOW clause");
+  YYERROR();
 }
 
 WindowDefinitionList:
@@ -12917,14 +13439,25 @@ TableRefsClause:
 	TableRefs
 	{
 
+
 // C: 		$$ = &ast.TableRefsClause{TableRefs: $1.(*ast.Join)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let j_item: ast::Item = $1;
+let j = match j_item {
+    ast::Item::Join(j) => j,
+    _ => {
+        yyerror(&@1, "unsupported: table reference");
+        YYERROR();
+        ast::Join::default()
+    }
+};
+$$ = ast::Item::TableRefsClause(ast::TableRefsClause { table_refs: Box::new(j) });
 }
 
 TableRefs:
 	EscapedTableRef
 	{
+
 
 // C: 		if j, ok := $1.(*ast.Join); ok {
 // C: 			// if $1 is Join, use it directly
@@ -12933,15 +13466,53 @@ TableRefs:
 // C: 			$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: nil}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let r: ast::Item = $1;
+$$ = match r {
+    ast::Item::Join(j) => ast::Item::Join(j),
+    ast::Item::TableSource(ts) => ast::Item::Join(ast::Join {
+        left: Some(Box::new(ast::ResultSetNode::TableSource(ts))),
+        right: None,
+        tp: ast::JoinType::CrossJoin,
+    }),
+    _ => {
+        yyerror(&@1, "unsupported: table reference");
+        YYERROR();
+        ast::Item::Empty
+    }
+};
 }
 |	TableRefs ',' EscapedTableRef
 	{
 
+
 // C: 		/* from a, b is default cross join */
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $3;
+let v_left = match left_item {
+    ast::Item::Join(j) => ast::ResultSetNode::Join(Box::new(j)),
+    ast::Item::TableSource(ts) => ast::ResultSetNode::TableSource(ts),
+    _ => {
+        yyerror(&@1, "unsupported: table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match right_item {
+    ast::Item::Join(j) => ast::ResultSetNode::Join(Box::new(j)),
+    ast::Item::TableSource(ts) => ast::ResultSetNode::TableSource(ts),
+    _ => {
+        yyerror(&@3, "unsupported: table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+});
 }
 
 EscapedTableRef:
@@ -12949,22 +13520,32 @@ EscapedTableRef:
 |	'{' Identifier TableRef '}'
 	{
 
+
 // C: 		/*
 // C: 		 * ODBC escape syntax for outer join is { OJ join_table }
 // C: 		 * Use an Identifier for OJ
 // C: 		 */
 // C: 		$$ = $3
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: ODBC escape table reference");
+  YYERROR();
 }
 
 TableRef:
 	TableFactor
 |	JoinTable
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: JOIN in FROM");
+  YYERROR();
+}
 
 TableFactor:
 	TableName PartitionNameListOpt TableAsNameOpt AsOfClauseOpt IndexHintListOpt TableSampleOpt
 	{
+
 
 // C: 		tn := $1.(*ast.TableName)
 // C: 		tn.PartitionNames = $2.([]model.CIStr)
@@ -12977,49 +13558,83 @@ TableFactor:
 // C: 		}
 // C: 		$$ = &ast.TableSource{Source: tn, AsName: $3.(model.CIStr)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let tn_item: ast::Item = $1;
+let tn = match tn_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@1, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let alias_item: ast::Item = $3;
+let as_name = match alias_item {
+    ast::Item::Str(s) => s,
+    ast::Item::Empty => String::new(),
+    _ => {
+        yyerror(&@3, "unsupported: table alias");
+        YYERROR();
+        String::new()
+    }
+};
+// $2 PARTITION / $4 AS OF / $5 index hints / $6 TABLESAMPLE 的非空臂
+// 在各自规则里显式拒绝。
+$$ = ast::Item::TableSource(ast::TableSource { source: tn, as_name });
 }
 |	SubSelect TableAsNameOpt
 	{
 
+
 // C: 		resultNode := $1.(*ast.SubqueryExpr).Query
 // C: 		$$ = &ast.TableSource{Source: resultNode, AsName: $2.(model.CIStr)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: subquery in FROM");
+  YYERROR();
 }
 |	'(' TableRefs ')'
 	{
+
 
 // C: 		j := $2.(*ast.Join)
 // C: 		j.ExplicitParens = true
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: parenthesized table reference in FROM");
+  YYERROR();
 }
 
 PartitionNameListOpt:
 	/* empty */
 	{
 
+
 // C: 		$$ = []model.CIStr{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = []model.CIStr{}`；本片用 Item::Empty 表示“无 PARTITION”。
+$$ = ast::Item::Empty;
 }
 |	"PARTITION" '(' PartitionNameList ')'
 	{
 
+
 // C: 		$$ = $3
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: PARTITION selection");
+  YYERROR();
 }
 
 TableAsNameOpt:
 	%prec empty
 	{
 
+
 // C: 		$$ = model.CIStr{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = model.CIStr{}`。
+$$ = ast::Item::Str(String::new());
 }
 |	TableAsName
 
@@ -13027,16 +13642,23 @@ TableAsName:
 	Identifier
 	{
 
+
 // C: 		$$ = model.NewCIStr($1)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游无动作（`<ident>` -> `<item>` 的自动传递在 Rust 骨架里会丢载荷，
+// 这里显式搬运）。
+let s: String = $1;
+$$ = ast::Item::Str(s);
 }
 |	"AS" Identifier
 	{
 
+
 // C: 		$$ = model.NewCIStr($2)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = model.NewCIStr($2)`。
+let s: String = $2;
+$$ = ast::Item::Str(s);
 }
 
 IndexHintType:
@@ -13160,11 +13782,19 @@ IndexHintList:
 IndexHintListOpt:
 	{
 
+
 // C: 		$$ = []*ast.IndexHint{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = []*ast.IndexHint{}`。
+$$ = ast::Item::Empty;
 }
 |	IndexHintList
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: index hint");
+  YYERROR();
+}
 
 JoinTable:
 	/* Use %prec to evaluate production TableRef before cross join */
@@ -13348,11 +13978,19 @@ SelectStmtLimit:
 SelectStmtLimitOpt:
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	SelectStmtLimit
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: LIMIT clause");
+  YYERROR();
+}
 
 SelectStmtOpt:
 	TableOptimizerHints
@@ -13454,13 +14092,21 @@ SelectStmtOpts:
 	%prec empty
 	{
 
+
 // C: 		opt := &ast.SelectStmtOpts{}
 // C: 		opt.SQLCache = true
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`opt := &ast.SelectStmtOpts{}; opt.SQLCache = true`。
+$$ = ast::Item::SelectStmtOpts(ast::SelectStmtOpts::default());
 }
 |	SelectStmtOptsList %prec lowerThanSelectOpt
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT options");
+  YYERROR();
+}
 
 SelectStmtOptsList:
 	SelectStmtOptsList SelectStmtOpt
@@ -13557,30 +14203,50 @@ SelectStmtFieldList:
 	FieldList
 	{
 
+
 // C: 		$$ = &ast.FieldList{Fields: $1.([]*ast.SelectField)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let f: ast::Item = $1;
+$$ = match f {
+    ast::Item::FieldList(fl) => ast::Item::FieldList(fl),
+    _ => {
+        yyerror(&@1, "unsupported: SELECT field list");
+        YYERROR();
+        ast::Item::Empty
+    }
+};
 }
 
 SelectStmtGroup:
 	/* EMPTY */
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	GroupByClause
+	{
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: GROUP BY clause");
+  YYERROR();
+}
 
 SelectStmtIntoOption:
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	"INTO" "OUTFILE" stringLit Fields Lines
 	{
+
 
 // C: 		x := &ast.SelectIntoOption{
 // C: 			Tp:       ast.SelectIntoOutfile,
@@ -13595,7 +14261,9 @@ SelectStmtIntoOption:
 
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: INTO OUTFILE");
+  YYERROR();
 }
 
 // See https://dev.mysql.com/doc/refman/5.7/en/subqueries.html
@@ -13674,42 +14342,54 @@ SelectLockOpt:
 	/* empty */
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	"FOR" "UPDATE" OfTablesOpt
 	{
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForUpdate,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
 |	"FOR" "SHARE" OfTablesOpt
 	{
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForShare,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
 |	"FOR" "UPDATE" OfTablesOpt "NOWAIT"
 	{
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForUpdateNoWait,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
 |	"FOR" "UPDATE" OfTablesOpt "WAIT" NUM
 	{
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForUpdateWaitN,
@@ -13717,47 +14397,61 @@ SelectLockOpt:
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
 |	"FOR" "SHARE" OfTablesOpt "NOWAIT"
 	{
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForShareNoWait,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
 |	"FOR" "UPDATE" OfTablesOpt "SKIP" "LOCKED"
 	{
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForUpdateSkipLocked,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
 |	"FOR" "SHARE" OfTablesOpt "SKIP" "LOCKED"
 	{
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForShareSkipLocked,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
 |	"LOCK" "IN" "SHARE" "MODE"
 	{
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForShare,
 // C: 			Tables:   []*ast.TableName{},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
 
 OfTablesOpt:
@@ -16481,6 +17175,7 @@ StatementList:
 	Statement
 	{
 
+
 // C: 		if $1 != nil {
 // C: 			s := $1
 // C: 			if lexer, ok := yylex.(stmtTexter); ok {
@@ -16489,10 +17184,19 @@ StatementList:
 // C: 			parser.result = append(parser.result, s)
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st: ast::Statement = $1;
+if st.is_select() {
+    parse_tree.stmts.push(st);
+} else if st.is_unsupported() {
+    // 非 SELECT 语句族未翻译：响亮拒绝（不是静默跳过）。
+    yyerror(&@1, "unsupported: statement");
+    YYERROR();
+}
+$$ = ast::Item::Empty;
 }
 |	StatementList ';' Statement
 	{
+
 
 // C: 		if $3 != nil {
 // C: 			s := $3
@@ -16502,7 +17206,14 @@ StatementList:
 // C: 			parser.result = append(parser.result, s)
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st: ast::Statement = $3;
+if st.is_select() {
+    parse_tree.stmts.push(st);
+} else if st.is_unsupported() {
+    yyerror(&@3, "unsupported: statement");
+    YYERROR();
+}
+$$ = ast::Item::Empty;
 }
 
 Constraint:
@@ -18208,17 +18919,22 @@ WhereClause:
 	"WHERE" Expression
 	{
 
+
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&@1, "unsupported: WHERE clause");
+  YYERROR();
 }
 
 WhereClauseOptional:
 	{
 
+
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+$$ = ast::Item::Empty;
 }
 |	WhereClause
 

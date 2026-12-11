@@ -17,8 +17,28 @@
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**
-  - 现状：`sql_yacc.yy @ mysql-8.0.46` 未开始，`%expect 63` 冲突需处理。
-  - 验收：bison 表提取 + AST 镜像 + 可解析语句覆盖率清单 + golden。
+  - 现状（2026-12-12 首片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
+    （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
+    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（55,000 行，sha256
+    `33b205d4…`，`TODO(adapt)` 1,797）。已落地：
+    - 词法器 `src/dialect/my/lexer.rs`（标识符/反引号/整数/小数/浮点/单双引号
+      字符串转义/`SELECT FROM WHERE AS TRUE FALSE NULL DUAL`/注释/`=`/标点；
+      TiDB 专有语句首关键字/双词前缀在语句起始位置显式 Unsupported）；
+    - AST `src/dialect/my/ast.rs`（TiDB 节点镜像：`SelectStmt`/`SelectField`/
+      `ColumnName`/`ValueExpr`/`TableRefsClause`/`Join`/`TableSource` 等）；
+    - 动作直译 **48 臂** + 显式拒绝 **101 臂** + 防御性拒绝 23 处；首片五形态
+      `SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
+      `SELECT * FROM t` 端到端可用；
+    - `my::parse` + `my::unparse`，`tests/my_select_roundtrip.rs`（8 例）与
+      `tests/my_lexer.rs`（9 例）全绿；账本
+      [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
+  - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
+    语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
+  - 下一步：关键字表扩展（让 JOIN/GROUP/ORDER/LIMIT/… 的拒绝臂可达）→
+    WHERE 比较 + AND/OR → DISTINCT/SELECT options → JOIN → 类型化字面量；
+    并生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）对齐 PG 账本检索。
+  - 验收：可解析语句覆盖率清单 + golden；未译产生式必须显式 Unsupported，
+    禁止静默空值；TiDB 专有特性按 token/语句维度显式拒绝。
 
 - [ ] **PP4 SQLite P0 边界收口**
   - 现状：虚拟表族 13 条规则显式 Unsupported；WITHIN GROUP 依赖 build flag。
@@ -89,3 +109,18 @@
   - 验收：PG 常用语句 AST 非空且与上游语义一致；未译产生式必须显式 Unsupported，
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、未译
     a_expr/c_expr 族已显式拒绝）。
+
+- [ ] **PP10c MySQL 动作族直译（P2 首片已开）**
+  - 现状（2026-12-12）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用 PG
+    机制；已直译 **48** 臂（SELECT 五形态 + 字面量/列引用/FROM 裸表），
+    **101** 个纯显式拒绝臂 + 23 处直译动作内防御性拒绝，
+    **1,797** 臂仍是 `TODO(adapt)` 桩。账本
+    [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
+  - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
+    `fields`…），Rust 中同名局部绑定会退化成常量模式；`%parse-param` 用
+    `parse_tree`，局部名避开 token 常量。`<ident>` → `<item>` 的默认传递会丢
+    载荷（`TableAsName: Identifier` 已显式搬运）。
+  - 下一批：词法器关键字扩展（DISTINCT/ALL/JOIN/GROUP/ORDER/LIMIT/HAVING/
+    WINDOW/INTO/FOR/PARTITION/TABLESAMPLE）→ WHERE 比较/AND-OR → DISTINCT →
+    JOIN → 类型化字面量/变量/参数 → 生成 MySQL `rules_gen.rs`。
+  - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。

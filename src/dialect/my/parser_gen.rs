@@ -40,15 +40,15 @@
 
 // ---- 用户前置代码（%code yy_top / %code requires）----
 /* "%code top" blocks.  */
-/* "grammar/mysql-tidb/adapted/parser_adapt.y":4  */
+/* "grammar/mysql-tidb/adapted/parser_adapt.y":8  */
 
-// TODO(adapt)：yySymType 为 %union 的 Rust 镜像，随动作族
-// 翻译逐字段补全（v0 空壳：桩动作不访问字段，可先编译）。
-#[allow(non_camel_case_types)]
-#[derive(Clone, Default, Debug)]
-pub struct yySymType;
+// yySymType = 上游 %union 的 Rust 镜像（字段见 ast::YySymType）。
+// 标签：<ident> -> String、<expr> -> ast::Expr、<item> -> ast::Item、
+// <statement> -> ast::Statement；字段名与上游 %type/%token 标签同名。
+pub type yySymType = crate::dialect::my::ast::YySymType;
+use crate::dialect::my::ast;
 
-/* "/tmp/tidb_gen2.rs":52  */
+/* "src/dialect/my/parser_gen.rs":52  */
 
 
 
@@ -32005,7 +32005,7 @@ fn yy_expected_tokens(yystate: i32, yytoken_present: bool, yytoken: usize) -> Ve
 // 动作模板统一消费这些绑定；无动作语法下按 v0 契约放行命名告警。
 #[allow(unused_variables, unused_mut, unused_assignments, unused_macros)]
 pub fn yyparse<L: YyLexer>(lexer: &mut L,
-                           yyerror: &mut dyn FnMut(&YyLoc, &str)) -> i32 {
+                           yyerror: &mut dyn FnMut(&YyLoc, &str), parse_tree: &mut ast::ParseTree) -> i32 {
     // ErrorLab 仅经动作中的 YYERROR 到达（无动作语法下 dead_code 放行）。
     #[derive(Clone, Copy, PartialEq)]
     #[allow(dead_code)]
@@ -32184,7 +32184,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
                 };
                 // C 1945-1949：switch (yyn) { 用户动作 default: break; }（动作由动作宏发射）
                 match yyrule {
-                                3 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName AlterTableSpecListOpt AlterTableSpecSingleOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":1657  */
+                                3 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName AlterTableSpecListOpt AlterTableSpecSingleOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":1664  */
         {
 
 // C: 		specs := $5.([]*ast.AlterTableSpec)
@@ -32200,7 +32200,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                4 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "ANALYZE" "PARTITION" PartitionNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":1671  */
+                4 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "ANALYZE" "PARTITION" PartitionNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":1678  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$4.(*ast.TableName)}, PartitionNames: $7.([]model.CIStr), AnalyzeOpts: $8.([]ast.AnalyzeOpt)}
@@ -32209,7 +32209,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                5 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "ANALYZE" "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":1678  */
+                5 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "ANALYZE" "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":1685  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -32224,7 +32224,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                6 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "COMPACT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1691  */
+                6 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "COMPACT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1698  */
         {
 
 // C: 		$$ = &ast.CompactTableStmt{
@@ -32236,7 +32236,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                7 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "TIFLASH" "REPLICA"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1701  */
+                7 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "TIFLASH" "REPLICA"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1708  */
         {
 
 // C: 		$$ = &ast.CompactTableStmt{
@@ -32248,7 +32248,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                8 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "PARTITION" PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":1711  */
+                8 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "PARTITION" PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":1718  */
         {
 
 // C: 		$$ = &ast.CompactTableStmt{
@@ -32261,7 +32261,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                9 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "PARTITION" PartitionNameList "TIFLASH" "REPLICA"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1722  */
+                9 => { // AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName "COMPACT" "PARTITION" PartitionNameList "TIFLASH" "REPLICA"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1729  */
         {
 
 // C: 		$$ = &ast.CompactTableStmt{
@@ -32274,7 +32274,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                10 => { // ResourceGroupOptionList: DirectResourceGroupOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1735  */
+                10 => { // ResourceGroupOptionList: DirectResourceGroupOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1742  */
         {
 
 // C: 		$$ = []*ast.ResourceGroupOption{$1.(*ast.ResourceGroupOption)}
@@ -32283,7 +32283,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                11 => { // ResourceGroupOptionList: ResourceGroupOptionList DirectResourceGroupOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1742  */
+                11 => { // ResourceGroupOptionList: ResourceGroupOptionList DirectResourceGroupOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1749  */
         {
 
 // C: 		if !ast.CheckAppend($1.([]*ast.ResourceGroupOption), $2.(*ast.ResourceGroupOption)) {
@@ -32296,7 +32296,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                12 => { // ResourceGroupOptionList: ResourceGroupOptionList ',' DirectResourceGroupOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1753  */
+                12 => { // ResourceGroupOptionList: ResourceGroupOptionList ',' DirectResourceGroupOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1760  */
         {
 
 // C: 		if !ast.CheckAppend($1.([]*ast.ResourceGroupOption), $3.(*ast.ResourceGroupOption)) {
@@ -32309,7 +32309,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                13 => { // ResourceGroupPriorityOption: "LOW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1766  */
+                13 => { // ResourceGroupPriorityOption: "LOW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1773  */
         {
 
 // C: 		$$ = uint64(1)
@@ -32318,7 +32318,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                14 => { // ResourceGroupPriorityOption: "MEDIUM"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1773  */
+                14 => { // ResourceGroupPriorityOption: "MEDIUM"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1780  */
         {
 
 // C: 		$$ = uint64(8)
@@ -32327,7 +32327,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                15 => { // ResourceGroupPriorityOption: "HIGH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1780  */
+                15 => { // ResourceGroupPriorityOption: "HIGH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1787  */
         {
 
 // C: 		$$ = uint64(16)
@@ -32336,7 +32336,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                16 => { // ResourceGroupRunawayOptionList: DirectResourceGroupRunawayOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1789  */
+                16 => { // ResourceGroupRunawayOptionList: DirectResourceGroupRunawayOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1796  */
         {
 
 // C: 		$$ = []*ast.ResourceGroupRunawayOption{$1.(*ast.ResourceGroupRunawayOption)}
@@ -32345,7 +32345,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                17 => { // ResourceGroupRunawayOptionList: ResourceGroupRunawayOptionList DirectResourceGroupRunawayOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1796  */
+                17 => { // ResourceGroupRunawayOptionList: ResourceGroupRunawayOptionList DirectResourceGroupRunawayOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1803  */
         {
 
 // C: 		if !ast.CheckRunawayAppend($1.([]*ast.ResourceGroupRunawayOption), $2.(*ast.ResourceGroupRunawayOption)) {
@@ -32358,7 +32358,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                18 => { // ResourceGroupRunawayOptionList: ResourceGroupRunawayOptionList ',' DirectResourceGroupRunawayOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1807  */
+                18 => { // ResourceGroupRunawayOptionList: ResourceGroupRunawayOptionList ',' DirectResourceGroupRunawayOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1814  */
         {
 
 // C: 		if !ast.CheckRunawayAppend($1.([]*ast.ResourceGroupRunawayOption), $3.(*ast.ResourceGroupRunawayOption)) {
@@ -32371,7 +32371,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                19 => { // ResourceGroupRunawayWatchOption: "EXACT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1820  */
+                19 => { // ResourceGroupRunawayWatchOption: "EXACT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1827  */
         {
 
 // C: 		$$ = model.WatchExact
@@ -32380,7 +32380,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                20 => { // ResourceGroupRunawayWatchOption: "SIMILAR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1827  */
+                20 => { // ResourceGroupRunawayWatchOption: "SIMILAR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1834  */
         {
 
 // C: 		$$ = model.WatchSimilar
@@ -32389,7 +32389,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                21 => { // ResourceGroupRunawayWatchOption: "PLAN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1834  */
+                21 => { // ResourceGroupRunawayWatchOption: "PLAN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1841  */
         {
 
 // C: 		$$ = model.WatchPlan
@@ -32398,7 +32398,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                22 => { // ResourceGroupRunawayActionOption: "DRYRUN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1843  */
+                22 => { // ResourceGroupRunawayActionOption: "DRYRUN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1850  */
         {
 
 // C: 		$$ = &ast.ResourceGroupRunawayActionOption{Type: model.RunawayActionDryRun}
@@ -32407,7 +32407,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                23 => { // ResourceGroupRunawayActionOption: "COOLDOWN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1850  */
+                23 => { // ResourceGroupRunawayActionOption: "COOLDOWN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1857  */
         {
 
 // C: 		$$ = &ast.ResourceGroupRunawayActionOption{Type: model.RunawayActionCooldown}
@@ -32416,7 +32416,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                24 => { // ResourceGroupRunawayActionOption: "KILL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1857  */
+                24 => { // ResourceGroupRunawayActionOption: "KILL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1864  */
         {
 
 // C: 		$$ = &ast.ResourceGroupRunawayActionOption{Type: model.RunawayActionKill}
@@ -32425,7 +32425,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                25 => { // ResourceGroupRunawayActionOption: "SWITCH_GROUP" '(' ResourceGroupName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":1864  */
+                25 => { // ResourceGroupRunawayActionOption: "SWITCH_GROUP" '(' ResourceGroupName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":1871  */
         {
 
 // C: 		$$ = &ast.ResourceGroupRunawayActionOption{
@@ -32437,7 +32437,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                26 => { // DirectResourceGroupRunawayOption: "EXEC_ELAPSED" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1876  */
+                26 => { // DirectResourceGroupRunawayOption: "EXEC_ELAPSED" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1883  */
         {
 
 // C: 		_, err := time.ParseDuration($3)
@@ -32454,7 +32454,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                27 => { // DirectResourceGroupRunawayOption: "PROCESSED_KEYS" EqOpt "integer literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1891  */
+                27 => { // DirectResourceGroupRunawayOption: "PROCESSED_KEYS" EqOpt "integer literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1898  */
         {
 
 // C: 		$$ = &ast.ResourceGroupRunawayOption{
@@ -32466,7 +32466,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                28 => { // DirectResourceGroupRunawayOption: "RU" EqOpt "integer literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1901  */
+                28 => { // DirectResourceGroupRunawayOption: "RU" EqOpt "integer literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1908  */
         {
 
 // C: 		$$ = &ast.ResourceGroupRunawayOption{
@@ -32478,7 +32478,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                29 => { // DirectResourceGroupRunawayOption: "ACTION" EqOpt ResourceGroupRunawayActionOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1911  */
+                29 => { // DirectResourceGroupRunawayOption: "ACTION" EqOpt ResourceGroupRunawayActionOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1918  */
         {
 
 // C: 		$$ = &ast.ResourceGroupRunawayOption{
@@ -32490,7 +32490,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                30 => { // DirectResourceGroupRunawayOption: "WATCH" EqOpt ResourceGroupRunawayWatchOption WatchDurationOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1921  */
+                30 => { // DirectResourceGroupRunawayOption: "WATCH" EqOpt ResourceGroupRunawayWatchOption WatchDurationOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1928  */
         {
 
 // C: 		dur := strings.ToLower($4.(string))
@@ -32516,7 +32516,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                31 => { // WatchDurationOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":1946  */
+                31 => { // WatchDurationOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":1953  */
         {
 
 // C: 		$$ = ""
@@ -32525,7 +32525,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                32 => { // WatchDurationOption: "DURATION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1953  */
+                32 => { // WatchDurationOption: "DURATION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1960  */
         {
 
 // C: 		$$ = $3
@@ -32534,7 +32534,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                33 => { // WatchDurationOption: "DURATION" EqOpt "UNLIMITED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1960  */
+                33 => { // WatchDurationOption: "DURATION" EqOpt "UNLIMITED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1967  */
         {
 
 // C: 		$$ = ""
@@ -32543,7 +32543,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                34 => { // DirectResourceGroupOption: "RU_PER_SEC" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":1969  */
+                34 => { // DirectResourceGroupOption: "RU_PER_SEC" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":1976  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceRURate, UintValue: $3.(uint64)}
@@ -32552,7 +32552,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                35 => { // DirectResourceGroupOption: "RU_PER_SEC" EqOpt "UNLIMITED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1976  */
+                35 => { // DirectResourceGroupOption: "RU_PER_SEC" EqOpt "UNLIMITED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1983  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceRURate, BoolValue: true}
@@ -32561,7 +32561,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                36 => { // DirectResourceGroupOption: "PRIORITY" EqOpt ResourceGroupPriorityOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1983  */
+                36 => { // DirectResourceGroupOption: "PRIORITY" EqOpt ResourceGroupPriorityOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":1990  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourcePriority, UintValue: $3.(uint64)}
@@ -32570,7 +32570,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                37 => { // DirectResourceGroupOption: "BURSTABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1990  */
+                37 => { // DirectResourceGroupOption: "BURSTABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":1997  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceBurstableOpiton, BoolValue: true}
@@ -32579,7 +32579,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                38 => { // DirectResourceGroupOption: "BURSTABLE" EqOpt Boolean/* "grammar/mysql-tidb/adapted/parser_adapt.y":1997  */
+                38 => { // DirectResourceGroupOption: "BURSTABLE" EqOpt Boolean/* "grammar/mysql-tidb/adapted/parser_adapt.y":2004  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceBurstableOpiton, BoolValue: $3.(bool)}
@@ -32588,7 +32588,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                39 => { // DirectResourceGroupOption: "QUERY_LIMIT" EqOpt '(' ResourceGroupRunawayOptionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2004  */
+                39 => { // DirectResourceGroupOption: "QUERY_LIMIT" EqOpt '(' ResourceGroupRunawayOptionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2011  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupRunaway, RunawayOptionList: $4.([]*ast.ResourceGroupRunawayOption)}
@@ -32597,7 +32597,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                40 => { // DirectResourceGroupOption: "QUERY_LIMIT" EqOpt '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2011  */
+                40 => { // DirectResourceGroupOption: "QUERY_LIMIT" EqOpt '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2018  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupRunaway, RunawayOptionList: nil}
@@ -32606,7 +32606,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                41 => { // DirectResourceGroupOption: "QUERY_LIMIT" EqOpt "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2018  */
+                41 => { // DirectResourceGroupOption: "QUERY_LIMIT" EqOpt "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2025  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupRunaway, RunawayOptionList: nil}
@@ -32615,7 +32615,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                42 => { // DirectResourceGroupOption: "BACKGROUND" EqOpt '(' ResourceGroupBackgroundOptionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2025  */
+                42 => { // DirectResourceGroupOption: "BACKGROUND" EqOpt '(' ResourceGroupBackgroundOptionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2032  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupBackground, BackgroundOptions: $4.([]*ast.ResourceGroupBackgroundOption)}
@@ -32624,7 +32624,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                43 => { // DirectResourceGroupOption: "BACKGROUND" EqOpt '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2032  */
+                43 => { // DirectResourceGroupOption: "BACKGROUND" EqOpt '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2039  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupBackground, BackgroundOptions: nil}
@@ -32633,7 +32633,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                44 => { // DirectResourceGroupOption: "BACKGROUND" EqOpt "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2039  */
+                44 => { // DirectResourceGroupOption: "BACKGROUND" EqOpt "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2046  */
         {
 
 // C: 		$$ = &ast.ResourceGroupOption{Tp: ast.ResourceGroupBackground, BackgroundOptions: nil}
@@ -32642,7 +32642,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                45 => { // ResourceGroupBackgroundOptionList: DirectResourceGroupBackgroundOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2048  */
+                45 => { // ResourceGroupBackgroundOptionList: DirectResourceGroupBackgroundOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2055  */
         {
 
 // C: 		$$ = []*ast.ResourceGroupBackgroundOption{$1.(*ast.ResourceGroupBackgroundOption)}
@@ -32651,7 +32651,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                46 => { // ResourceGroupBackgroundOptionList: ResourceGroupBackgroundOptionList DirectResourceGroupBackgroundOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2055  */
+                46 => { // ResourceGroupBackgroundOptionList: ResourceGroupBackgroundOptionList DirectResourceGroupBackgroundOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2062  */
         {
 
 // C: 		if !ast.CheckBackgroundAppend($1.([]*ast.ResourceGroupBackgroundOption), $2.(*ast.ResourceGroupBackgroundOption)) {
@@ -32664,7 +32664,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                47 => { // ResourceGroupBackgroundOptionList: ResourceGroupBackgroundOptionList ',' DirectResourceGroupBackgroundOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2066  */
+                47 => { // ResourceGroupBackgroundOptionList: ResourceGroupBackgroundOptionList ',' DirectResourceGroupBackgroundOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2073  */
         {
 
 // C: 		if !ast.CheckBackgroundAppend($1.([]*ast.ResourceGroupBackgroundOption), $3.(*ast.ResourceGroupBackgroundOption)) {
@@ -32677,7 +32677,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                48 => { // DirectResourceGroupBackgroundOption: "TASK_TYPES" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2079  */
+                48 => { // DirectResourceGroupBackgroundOption: "TASK_TYPES" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2086  */
         {
 
 // C: 		$$ = &ast.ResourceGroupBackgroundOption{Type: ast.BackgroundOptionTaskNames, StrValue: $3}
@@ -32686,7 +32686,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                49 => { // DirectResourceGroupBackgroundOption: "UTILIZATION_LIMIT" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":2086  */
+                49 => { // DirectResourceGroupBackgroundOption: "UTILIZATION_LIMIT" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":2093  */
         {
 
 // C: 		$$ = &ast.ResourceGroupBackgroundOption{Type: ast.BackgroundUtilizationLimit, UintValue: $3.(uint64)}
@@ -32695,7 +32695,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                50 => { // PlacementOptionList: DirectPlacementOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2095  */
+                50 => { // PlacementOptionList: DirectPlacementOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2102  */
         {
 
 // C: 		$$ = []*ast.PlacementOption{$1.(*ast.PlacementOption)}
@@ -32704,7 +32704,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                51 => { // PlacementOptionList: PlacementOptionList DirectPlacementOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2102  */
+                51 => { // PlacementOptionList: PlacementOptionList DirectPlacementOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2109  */
         {
 
 // C: 		$$ = append($1.([]*ast.PlacementOption), $2.(*ast.PlacementOption))
@@ -32713,7 +32713,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                52 => { // PlacementOptionList: PlacementOptionList ',' DirectPlacementOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2109  */
+                52 => { // PlacementOptionList: PlacementOptionList ',' DirectPlacementOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":2116  */
         {
 
 // C: 		$$ = append($1.([]*ast.PlacementOption), $3.(*ast.PlacementOption))
@@ -32722,7 +32722,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                53 => { // DirectPlacementOption: "PRIMARY_REGION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2118  */
+                53 => { // DirectPlacementOption: "PRIMARY_REGION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2125  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPrimaryRegion, StrValue: $3}
@@ -32731,7 +32731,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                54 => { // DirectPlacementOption: "REGIONS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2125  */
+                54 => { // DirectPlacementOption: "REGIONS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2132  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionRegions, StrValue: $3}
@@ -32740,7 +32740,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                55 => { // DirectPlacementOption: "FOLLOWERS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":2132  */
+                55 => { // DirectPlacementOption: "FOLLOWERS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":2139  */
         {
 
 // C: 		cnt := $3.(uint64)
@@ -32754,7 +32754,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                56 => { // DirectPlacementOption: "VOTERS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":2144  */
+                56 => { // DirectPlacementOption: "VOTERS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":2151  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionVoterCount, UintValue: $3.(uint64)}
@@ -32763,7 +32763,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                57 => { // DirectPlacementOption: "LEARNERS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":2151  */
+                57 => { // DirectPlacementOption: "LEARNERS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":2158  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionLearnerCount, UintValue: $3.(uint64)}
@@ -32772,7 +32772,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                58 => { // DirectPlacementOption: "SCHEDULE" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2158  */
+                58 => { // DirectPlacementOption: "SCHEDULE" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2165  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionSchedule, StrValue: $3}
@@ -32781,7 +32781,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                59 => { // DirectPlacementOption: "CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2165  */
+                59 => { // DirectPlacementOption: "CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2172  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionConstraints, StrValue: $3}
@@ -32790,7 +32790,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                60 => { // DirectPlacementOption: "LEADER_CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2172  */
+                60 => { // DirectPlacementOption: "LEADER_CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2179  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionLeaderConstraints, StrValue: $3}
@@ -32799,7 +32799,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                61 => { // DirectPlacementOption: "FOLLOWER_CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2179  */
+                61 => { // DirectPlacementOption: "FOLLOWER_CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2186  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionFollowerConstraints, StrValue: $3}
@@ -32808,7 +32808,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                62 => { // DirectPlacementOption: "VOTER_CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2186  */
+                62 => { // DirectPlacementOption: "VOTER_CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2193  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionVoterConstraints, StrValue: $3}
@@ -32817,7 +32817,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                63 => { // DirectPlacementOption: "LEARNER_CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2193  */
+                63 => { // DirectPlacementOption: "LEARNER_CONSTRAINTS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2200  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionLearnerConstraints, StrValue: $3}
@@ -32826,7 +32826,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                64 => { // DirectPlacementOption: "SURVIVAL_PREFERENCES" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2200  */
+                64 => { // DirectPlacementOption: "SURVIVAL_PREFERENCES" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2207  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionSurvivalPreferences, StrValue: $3}
@@ -32835,7 +32835,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                65 => { // PlacementPolicyOption: "PLACEMENT" "POLICY" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2209  */
+                65 => { // PlacementPolicyOption: "PLACEMENT" "POLICY" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2216  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPolicy, StrValue: $4}
@@ -32844,7 +32844,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                66 => { // PlacementPolicyOption: "PLACEMENT" "POLICY" EqOpt PolicyName/* "grammar/mysql-tidb/adapted/parser_adapt.y":2216  */
+                66 => { // PlacementPolicyOption: "PLACEMENT" "POLICY" EqOpt PolicyName/* "grammar/mysql-tidb/adapted/parser_adapt.y":2223  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPolicy, StrValue: $4}
@@ -32853,7 +32853,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                67 => { // PlacementPolicyOption: "PLACEMENT" "POLICY" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2223  */
+                67 => { // PlacementPolicyOption: "PLACEMENT" "POLICY" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2230  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPolicy, StrValue: $4}
@@ -32862,7 +32862,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                68 => { // PlacementPolicyOption: "PLACEMENT" "POLICY" "SET" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2230  */
+                68 => { // PlacementPolicyOption: "PLACEMENT" "POLICY" "SET" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2237  */
         {
 
 // C: 		$$ = &ast.PlacementOption{Tp: ast.PlacementOptionPolicy, StrValue: $4}
@@ -32871,7 +32871,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                69 => { // AttributesOpt: "ATTRIBUTES" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2239  */
+                69 => { // AttributesOpt: "ATTRIBUTES" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2246  */
         {
 
 // C: 		$$ = &ast.AttributesSpec{Default: true}
@@ -32880,7 +32880,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                70 => { // AttributesOpt: "ATTRIBUTES" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2246  */
+                70 => { // AttributesOpt: "ATTRIBUTES" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2253  */
         {
 
 // C: 		$$ = &ast.AttributesSpec{Default: false, Attributes: $3}
@@ -32889,7 +32889,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                71 => { // StatsOptionsOpt: "STATS_OPTIONS" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2255  */
+                71 => { // StatsOptionsOpt: "STATS_OPTIONS" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2262  */
         {
 
 // C: 		$$ = &ast.StatsOptionsSpec{Default: true}
@@ -32898,7 +32898,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                72 => { // StatsOptionsOpt: "STATS_OPTIONS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2262  */
+                72 => { // StatsOptionsOpt: "STATS_OPTIONS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2269  */
         {
 
 // C: 		$$ = &ast.StatsOptionsSpec{Default: false, StatsOptions: $3}
@@ -32907,7 +32907,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                73 => { // AlterTableSpecSingleOpt: PartitionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2272  */
+                73 => { // AlterTableSpecSingleOpt: PartitionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2279  */
         {
 
 // C: 		if $1 != nil {
@@ -32923,7 +32923,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                74 => { // AlterTableSpecSingleOpt: "REMOVE" "PARTITIONING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2286  */
+                74 => { // AlterTableSpecSingleOpt: "REMOVE" "PARTITIONING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2293  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -32934,7 +32934,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                75 => { // AlterTableSpecSingleOpt: "REORGANIZE" "PARTITION" NoWriteToBinLogAliasOpt ReorganizePartitionRuleOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2295  */
+                75 => { // AlterTableSpecSingleOpt: "REORGANIZE" "PARTITION" NoWriteToBinLogAliasOpt ReorganizePartitionRuleOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2302  */
         {
 
 // C: 		ret := $4.(*ast.AlterTableSpec)
@@ -32945,7 +32945,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                76 => { // AlterTableSpecSingleOpt: "SPLIT" "MAXVALUE" "PARTITION" "LESS" "THAN" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2304  */
+                76 => { // AlterTableSpecSingleOpt: "SPLIT" "MAXVALUE" "PARTITION" "LESS" "THAN" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2311  */
         {
 
 // C: 		partitionMethod := ast.PartitionMethod{Expr: $7}
@@ -32961,7 +32961,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                77 => { // AlterTableSpecSingleOpt: "MERGE" "FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2318  */
+                77 => { // AlterTableSpecSingleOpt: "MERGE" "FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2325  */
         {
 
 // C: 		partitionMethod := ast.PartitionMethod{Expr: $7}
@@ -32977,7 +32977,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                78 => { // AlterTableSpecSingleOpt: "PARTITION" Identifier AttributesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2332  */
+                78 => { // AlterTableSpecSingleOpt: "PARTITION" Identifier AttributesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2339  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -32990,7 +32990,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                79 => { // AlterTableSpecSingleOpt: "PARTITION" Identifier PartDefOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2343  */
+                79 => { // AlterTableSpecSingleOpt: "PARTITION" Identifier PartDefOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2350  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33003,7 +33003,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                80 => { // AlterTableSpecSingleOpt: "REMOVE" "TTL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2354  */
+                80 => { // AlterTableSpecSingleOpt: "REMOVE" "TTL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2361  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33014,7 +33014,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                81 => { // LocationLabelList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":2364  */
+                81 => { // LocationLabelList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":2371  */
         {
 
 // C: 		$$ = []string{}
@@ -33023,7 +33023,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                82 => { // LocationLabelList: "LOCATION" "LABELS" StringList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2371  */
+                82 => { // LocationLabelList: "LOCATION" "LABELS" StringList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2378  */
         {
 
 // C: 		$$ = $3
@@ -33032,7 +33032,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                83 => { // AlterTableSpec: TableOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2380  */
+                83 => { // AlterTableSpec: TableOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2387  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33044,7 +33044,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                84 => { // AlterTableSpec: "SET" "TIFLASH" "REPLICA" LengthNum LocationLabelList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2390  */
+                84 => { // AlterTableSpec: "SET" "TIFLASH" "REPLICA" LengthNum LocationLabelList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2397  */
         {
 
 // C: 		tiflashReplicaSpec := &ast.TiFlashReplicaSpec{
@@ -33060,7 +33060,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                85 => { // AlterTableSpec: "SET" "HYPO" "TIFLASH" "REPLICA" LengthNum LocationLabelList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2404  */
+                85 => { // AlterTableSpec: "SET" "HYPO" "TIFLASH" "REPLICA" LengthNum LocationLabelList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2411  */
         {
 
 // C: 		tiflashReplicaSpec := &ast.TiFlashReplicaSpec{
@@ -33077,7 +33077,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                86 => { // AlterTableSpec: "CONVERT" "TO" CharsetKw CharsetName OptCollate/* "grammar/mysql-tidb/adapted/parser_adapt.y":2419  */
+                86 => { // AlterTableSpec: "CONVERT" "TO" CharsetKw CharsetName OptCollate/* "grammar/mysql-tidb/adapted/parser_adapt.y":2426  */
         {
 
 // C: 		op := &ast.AlterTableSpec{
@@ -33094,7 +33094,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                87 => { // AlterTableSpec: "CONVERT" "TO" CharsetKw "DEFAULT" OptCollate/* "grammar/mysql-tidb/adapted/parser_adapt.y":2434  */
+                87 => { // AlterTableSpec: "CONVERT" "TO" CharsetKw "DEFAULT" OptCollate/* "grammar/mysql-tidb/adapted/parser_adapt.y":2441  */
         {
 
 // C: 		op := &ast.AlterTableSpec{
@@ -33111,7 +33111,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                88 => { // AlterTableSpec: "ADD" ColumnKeywordOpt IfNotExists ColumnDef ColumnPosition/* "grammar/mysql-tidb/adapted/parser_adapt.y":2449  */
+                88 => { // AlterTableSpec: "ADD" ColumnKeywordOpt IfNotExists ColumnDef ColumnPosition/* "grammar/mysql-tidb/adapted/parser_adapt.y":2456  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33125,7 +33125,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                89 => { // AlterTableSpec: "ADD" ColumnKeywordOpt IfNotExists '(' TableElementList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2461  */
+                89 => { // AlterTableSpec: "ADD" ColumnKeywordOpt IfNotExists '(' TableElementList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2468  */
         {
 
 // C: 		tes := $5.([]interface{})
@@ -33150,7 +33150,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                90 => { // AlterTableSpec: "ADD" Constraint/* "grammar/mysql-tidb/adapted/parser_adapt.y":2484  */
+                90 => { // AlterTableSpec: "ADD" Constraint/* "grammar/mysql-tidb/adapted/parser_adapt.y":2491  */
         {
 
 // C: 		constraint := $2.(*ast.Constraint)
@@ -33163,7 +33163,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                91 => { // AlterTableSpec: "ADD" ConstraintVectorIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":2495  */
+                91 => { // AlterTableSpec: "ADD" ConstraintVectorIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":2502  */
         {
 
 // C: 		constraint := $2.(*ast.Constraint)
@@ -33176,7 +33176,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                92 => { // AlterTableSpec: "ADD" "PARTITION" IfNotExists NoWriteToBinLogAliasOpt PartitionDefinitionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2506  */
+                92 => { // AlterTableSpec: "ADD" "PARTITION" IfNotExists NoWriteToBinLogAliasOpt PartitionDefinitionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2513  */
         {
 
 // C: 		var defs []*ast.PartitionDefinition
@@ -33199,7 +33199,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                93 => { // AlterTableSpec: "ADD" "PARTITION" IfNotExists NoWriteToBinLogAliasOpt "PARTITIONS" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":2527  */
+                93 => { // AlterTableSpec: "ADD" "PARTITION" IfNotExists NoWriteToBinLogAliasOpt "PARTITIONS" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":2534  */
         {
 
 // C: 		noWriteToBinlog := $4.(bool)
@@ -33218,7 +33218,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                94 => { // AlterTableSpec: "LAST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' NoWriteToBinLogAliasOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2544  */
+                94 => { // AlterTableSpec: "LAST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' NoWriteToBinLogAliasOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2551  */
         {
 
 // C: 		noWriteToBinlog := $8.(bool)
@@ -33240,7 +33240,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                95 => { // AlterTableSpec: "ADD" "STATS_EXTENDED" IfNotExists Identifier StatsType '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2564  */
+                95 => { // AlterTableSpec: "ADD" "STATS_EXTENDED" IfNotExists Identifier StatsType '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2571  */
         {
 
 // C: 		statsSpec := &ast.StatisticsSpec{
@@ -33258,7 +33258,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                96 => { // AlterTableSpec: AttributesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2580  */
+                96 => { // AlterTableSpec: AttributesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2587  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33270,7 +33270,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                97 => { // AlterTableSpec: StatsOptionsOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2590  */
+                97 => { // AlterTableSpec: StatsOptionsOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2597  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33282,7 +33282,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                98 => { // AlterTableSpec: "CHECK" "PARTITION" AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2600  */
+                98 => { // AlterTableSpec: "CHECK" "PARTITION" AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2607  */
         {
 
 // C: 		yylex.AppendError(yylex.Errorf("The CHECK PARTITIONING clause is parsed but not implement yet."))
@@ -33301,7 +33301,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                99 => { // AlterTableSpec: "COALESCE" "PARTITION" NoWriteToBinLogAliasOpt NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":2617  */
+                99 => { // AlterTableSpec: "COALESCE" "PARTITION" NoWriteToBinLogAliasOpt NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":2624  */
         {
 
 // C: 		noWriteToBinlog := $3.(bool)
@@ -33319,7 +33319,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                100 => { // AlterTableSpec: "DROP" ColumnKeywordOpt IfExists ColumnName RestrictOrCascadeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2633  */
+                100 => { // AlterTableSpec: "DROP" ColumnKeywordOpt IfExists ColumnName RestrictOrCascadeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2640  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33332,7 +33332,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                101 => { // AlterTableSpec: "DROP" "PRIMARY" "KEY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2644  */
+                101 => { // AlterTableSpec: "DROP" "PRIMARY" "KEY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2651  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{Tp: ast.AlterTableDropPrimaryKey}
@@ -33341,7 +33341,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                102 => { // AlterTableSpec: "DROP" "PARTITION" IfExists PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2651  */
+                102 => { // AlterTableSpec: "DROP" "PARTITION" IfExists PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2658  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33354,7 +33354,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                103 => { // AlterTableSpec: "FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' IfExists/* "grammar/mysql-tidb/adapted/parser_adapt.y":2662  */
+                103 => { // AlterTableSpec: "FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' IfExists/* "grammar/mysql-tidb/adapted/parser_adapt.y":2669  */
         {
 
 // C: 		partitionMethod := ast.PartitionMethod{Expr: $6}
@@ -33371,7 +33371,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                104 => { // AlterTableSpec: "DROP" "STATS_EXTENDED" IfExists Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":2677  */
+                104 => { // AlterTableSpec: "DROP" "STATS_EXTENDED" IfExists Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":2684  */
         {
 
 // C: 		statsSpec := &ast.StatisticsSpec{
@@ -33387,7 +33387,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                105 => { // AlterTableSpec: "EXCHANGE" "PARTITION" Identifier "WITH" "TABLE" TableName WithValidationOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2691  */
+                105 => { // AlterTableSpec: "EXCHANGE" "PARTITION" Identifier "WITH" "TABLE" TableName WithValidationOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":2698  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33401,7 +33401,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                106 => { // AlterTableSpec: "TRUNCATE" "PARTITION" AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2703  */
+                106 => { // AlterTableSpec: "TRUNCATE" "PARTITION" AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2710  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33418,7 +33418,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                107 => { // AlterTableSpec: "OPTIMIZE" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2718  */
+                107 => { // AlterTableSpec: "OPTIMIZE" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2725  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33436,7 +33436,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                108 => { // AlterTableSpec: "REPAIR" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2734  */
+                108 => { // AlterTableSpec: "REPAIR" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2741  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33454,7 +33454,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                109 => { // AlterTableSpec: "IMPORT" "PARTITION" AllOrPartitionNameList "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2750  */
+                109 => { // AlterTableSpec: "IMPORT" "PARTITION" AllOrPartitionNameList "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2757  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33473,7 +33473,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                110 => { // AlterTableSpec: "DISCARD" "PARTITION" AllOrPartitionNameList "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2767  */
+                110 => { // AlterTableSpec: "DISCARD" "PARTITION" AllOrPartitionNameList "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2774  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33492,7 +33492,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                111 => { // AlterTableSpec: "IMPORT" "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2784  */
+                111 => { // AlterTableSpec: "IMPORT" "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2791  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33506,7 +33506,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                112 => { // AlterTableSpec: "DISCARD" "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2796  */
+                112 => { // AlterTableSpec: "DISCARD" "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2803  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33520,7 +33520,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                113 => { // AlterTableSpec: "REBUILD" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2808  */
+                113 => { // AlterTableSpec: "REBUILD" "PARTITION" NoWriteToBinLogAliasOpt AllOrPartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2815  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33538,7 +33538,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                114 => { // AlterTableSpec: "DROP" KeyOrIndex IfExists Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":2824  */
+                114 => { // AlterTableSpec: "DROP" KeyOrIndex IfExists Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":2831  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33551,7 +33551,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                115 => { // AlterTableSpec: "DROP" "FOREIGN" "KEY" Symbol/* "grammar/mysql-tidb/adapted/parser_adapt.y":2835  */
+                115 => { // AlterTableSpec: "DROP" "FOREIGN" "KEY" Symbol/* "grammar/mysql-tidb/adapted/parser_adapt.y":2842  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33563,7 +33563,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                116 => { // AlterTableSpec: "ORDER" "BY" AlterOrderList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2845  */
+                116 => { // AlterTableSpec: "ORDER" "BY" AlterOrderList/* "grammar/mysql-tidb/adapted/parser_adapt.y":2852  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33575,7 +33575,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                117 => { // AlterTableSpec: "DISABLE" "KEYS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2855  */
+                117 => { // AlterTableSpec: "DISABLE" "KEYS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2862  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33586,7 +33586,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                118 => { // AlterTableSpec: "ENABLE" "KEYS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2864  */
+                118 => { // AlterTableSpec: "ENABLE" "KEYS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2871  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33597,7 +33597,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                119 => { // AlterTableSpec: "MODIFY" ColumnKeywordOpt IfExists ColumnDef ColumnPosition/* "grammar/mysql-tidb/adapted/parser_adapt.y":2873  */
+                119 => { // AlterTableSpec: "MODIFY" ColumnKeywordOpt IfExists ColumnDef ColumnPosition/* "grammar/mysql-tidb/adapted/parser_adapt.y":2880  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33611,7 +33611,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                120 => { // AlterTableSpec: "CHANGE" ColumnKeywordOpt IfExists ColumnName ColumnDef ColumnPosition/* "grammar/mysql-tidb/adapted/parser_adapt.y":2885  */
+                120 => { // AlterTableSpec: "CHANGE" ColumnKeywordOpt IfExists ColumnName ColumnDef ColumnPosition/* "grammar/mysql-tidb/adapted/parser_adapt.y":2892  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33626,7 +33626,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                121 => { // AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" SignedLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":2898  */
+                121 => { // AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" SignedLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":2905  */
         {
 
 // C: 		option := &ast.ColumnOption{Expr: $6}
@@ -33643,7 +33643,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                122 => { // AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2913  */
+                122 => { // AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":2920  */
         {
 
 // C: 		option := &ast.ColumnOption{Expr: $7}
@@ -33660,7 +33660,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                123 => { // AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "DROP" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2928  */
+                123 => { // AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "DROP" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":2935  */
         {
 
 // C: 		colDef := &ast.ColumnDef{
@@ -33675,7 +33675,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                124 => { // AlterTableSpec: "RENAME" "COLUMN" Identifier "TO" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":2941  */
+                124 => { // AlterTableSpec: "RENAME" "COLUMN" Identifier "TO" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":2948  */
         {
 
 // C: 		oldColName := &ast.ColumnName{Name: model.NewCIStr($3)}
@@ -33690,7 +33690,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                125 => { // AlterTableSpec: "RENAME" "TO" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":2954  */
+                125 => { // AlterTableSpec: "RENAME" "TO" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":2961  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33702,7 +33702,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                126 => { // AlterTableSpec: "RENAME" EqOpt TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":2964  */
+                126 => { // AlterTableSpec: "RENAME" EqOpt TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":2971  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33714,7 +33714,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                127 => { // AlterTableSpec: "RENAME" "AS" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":2974  */
+                127 => { // AlterTableSpec: "RENAME" "AS" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":2981  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33726,7 +33726,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                128 => { // AlterTableSpec: "RENAME" KeyOrIndex Identifier "TO" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":2984  */
+                128 => { // AlterTableSpec: "RENAME" KeyOrIndex Identifier "TO" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":2991  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33739,7 +33739,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                129 => { // AlterTableSpec: LockClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":2995  */
+                129 => { // AlterTableSpec: LockClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":3002  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33751,7 +33751,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                130 => { // AlterTableSpec: Writeable/* "grammar/mysql-tidb/adapted/parser_adapt.y":3005  */
+                130 => { // AlterTableSpec: Writeable/* "grammar/mysql-tidb/adapted/parser_adapt.y":3012  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33763,7 +33763,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                131 => { // AlterTableSpec: AlgorithmClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":3015  */
+                131 => { // AlterTableSpec: AlgorithmClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":3022  */
         {
 
 // C: 		// Parse it and ignore it. Just for compatibility.
@@ -33776,7 +33776,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                132 => { // AlterTableSpec: "FORCE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3026  */
+                132 => { // AlterTableSpec: "FORCE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3033  */
         {
 
 // C: 		// Parse it and ignore it. Just for compatibility.
@@ -33788,7 +33788,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                133 => { // AlterTableSpec: "WITH" "VALIDATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3036  */
+                133 => { // AlterTableSpec: "WITH" "VALIDATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3043  */
         {
 
 // C: 		// Parse it and ignore it. Just for compatibility.
@@ -33800,7 +33800,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                134 => { // AlterTableSpec: "WITHOUT" "VALIDATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3046  */
+                134 => { // AlterTableSpec: "WITHOUT" "VALIDATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3053  */
         {
 
 // C: 		// Parse it and ignore it. Just for compatibility.
@@ -33812,7 +33812,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                135 => { // AlterTableSpec: "SECONDARY_LOAD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3057  */
+                135 => { // AlterTableSpec: "SECONDARY_LOAD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3064  */
         {
 
 // C: 		// Parse it and ignore it. Just for compatibility.
@@ -33826,7 +33826,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                136 => { // AlterTableSpec: "SECONDARY_UNLOAD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3070  */
+                136 => { // AlterTableSpec: "SECONDARY_UNLOAD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3077  */
         {
 
 // C: 		// Parse it and ignore it. Just for compatibility.
@@ -33840,7 +33840,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                137 => { // AlterTableSpec: "ALTER" CheckConstraintKeyword Identifier EnforcedOrNot/* "grammar/mysql-tidb/adapted/parser_adapt.y":3082  */
+                137 => { // AlterTableSpec: "ALTER" CheckConstraintKeyword Identifier EnforcedOrNot/* "grammar/mysql-tidb/adapted/parser_adapt.y":3089  */
         {
 
 // C: 		c := &ast.Constraint{
@@ -33856,7 +33856,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                138 => { // AlterTableSpec: "DROP" CheckConstraintKeyword Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3096  */
+                138 => { // AlterTableSpec: "DROP" CheckConstraintKeyword Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3103  */
         {
 
 // C: 		// Parse it and ignore it. Just for compatibility.
@@ -33872,7 +33872,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                139 => { // AlterTableSpec: "ALTER" "INDEX" Identifier IndexInvisible/* "grammar/mysql-tidb/adapted/parser_adapt.y":3110  */
+                139 => { // AlterTableSpec: "ALTER" "INDEX" Identifier IndexInvisible/* "grammar/mysql-tidb/adapted/parser_adapt.y":3117  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33885,7 +33885,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                140 => { // AlterTableSpec: "CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3122  */
+                140 => { // AlterTableSpec: "CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3129  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33896,7 +33896,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                141 => { // AlterTableSpec: "NOCACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3131  */
+                141 => { // AlterTableSpec: "NOCACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3138  */
         {
 
 // C: 		$$ = &ast.AlterTableSpec{
@@ -33907,7 +33907,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                142 => { // ReorganizePartitionRuleOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3142  */
+                142 => { // ReorganizePartitionRuleOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3149  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33920,7 +33920,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                143 => { // ReorganizePartitionRuleOpt: PartitionNameList "INTO" '(' PartitionDefinitionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":3153  */
+                143 => { // ReorganizePartitionRuleOpt: PartitionNameList "INTO" '(' PartitionDefinitionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":3160  */
         {
 
 // C: 		ret := &ast.AlterTableSpec{
@@ -33934,7 +33934,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                144 => { // AllOrPartitionNameList: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3167  */
+                144 => { // AllOrPartitionNameList: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3174  */
         {
 
 // C: 		$$ = nil
@@ -33943,7 +33943,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                146 => { // WithValidationOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3176  */
+                146 => { // WithValidationOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3183  */
         {
 
 // C: 		$$ = true
@@ -33952,7 +33952,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                148 => { // WithValidation: "WITH" "VALIDATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3186  */
+                148 => { // WithValidation: "WITH" "VALIDATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3193  */
         {
 
 // C: 		$$ = true
@@ -33961,7 +33961,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                149 => { // WithValidation: "WITHOUT" "VALIDATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3193  */
+                149 => { // WithValidation: "WITHOUT" "VALIDATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3200  */
         {
 
 // C: 		$$ = false
@@ -33970,7 +33970,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                150 => { // WithClustered: "CLUSTERED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3202  */
+                150 => { // WithClustered: "CLUSTERED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3209  */
         {
 
 // C: 		$$ = model.PrimaryKeyTypeClustered
@@ -33979,7 +33979,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                151 => { // WithClustered: "NONCLUSTERED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3209  */
+                151 => { // WithClustered: "NONCLUSTERED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3216  */
         {
 
 // C: 		$$ = model.PrimaryKeyTypeNonClustered
@@ -33988,7 +33988,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                152 => { // GlobalOrLocalOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3217  */
+                152 => { // GlobalOrLocalOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3224  */
         {
 
 // C: 		$$ = ""
@@ -33997,7 +33997,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                153 => { // GlobalOrLocalOpt: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3224  */
+                153 => { // GlobalOrLocalOpt: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3231  */
         {
 
 // C: 		$$ = ""
@@ -34006,7 +34006,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                154 => { // GlobalOrLocalOpt: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3231  */
+                154 => { // GlobalOrLocalOpt: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3238  */
         {
 
 // C: 		$$ = "Global"
@@ -34015,7 +34015,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                155 => { // AlgorithmClause: "ALGORITHM" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3240  */
+                155 => { // AlgorithmClause: "ALGORITHM" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3247  */
         {
 
 // C: 		$$ = ast.AlgorithmTypeDefault
@@ -34024,7 +34024,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                156 => { // AlgorithmClause: "ALGORITHM" EqOpt "COPY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3247  */
+                156 => { // AlgorithmClause: "ALGORITHM" EqOpt "COPY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3254  */
         {
 
 // C: 		$$ = ast.AlgorithmTypeCopy
@@ -34033,7 +34033,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                157 => { // AlgorithmClause: "ALGORITHM" EqOpt "INPLACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3254  */
+                157 => { // AlgorithmClause: "ALGORITHM" EqOpt "INPLACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3261  */
         {
 
 // C: 		$$ = ast.AlgorithmTypeInplace
@@ -34042,7 +34042,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                158 => { // AlgorithmClause: "ALGORITHM" EqOpt "INSTANT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3261  */
+                158 => { // AlgorithmClause: "ALGORITHM" EqOpt "INSTANT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3268  */
         {
 
 // C: 		$$ = ast.AlgorithmTypeInstant
@@ -34051,7 +34051,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                159 => { // AlgorithmClause: "ALGORITHM" EqOpt "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3268  */
+                159 => { // AlgorithmClause: "ALGORITHM" EqOpt "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3275  */
         {
 
 // C: 		yylex.AppendError(ErrUnknownAlterAlgorithm.GenWithStackByArgs($1))
@@ -34061,7 +34061,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                160 => { // LockClause: "LOCK" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3278  */
+                160 => { // LockClause: "LOCK" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3285  */
         {
 
 // C: 		$$ = ast.LockTypeDefault
@@ -34070,7 +34070,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                161 => { // LockClause: "LOCK" EqOpt Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3285  */
+                161 => { // LockClause: "LOCK" EqOpt Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3292  */
         {
 
 // C: 		id := strings.ToUpper($3)
@@ -34090,7 +34090,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                162 => { // Writeable: "READ" "WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3305  */
+                162 => { // Writeable: "READ" "WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3312  */
         {
 
 // C: 		$$ = true
@@ -34099,7 +34099,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                163 => { // Writeable: "READ" "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3312  */
+                163 => { // Writeable: "READ" "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3319  */
         {
 
 // C: 		$$ = false
@@ -34108,15 +34108,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                166 => { // KeyOrIndexOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3324  */
+                166 => { // KeyOrIndexOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3331  */
         {}
                 }
 
-                168 => { // ColumnKeywordOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3329  */
+                168 => { // ColumnKeywordOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3336  */
         {}
                 }
 
-                170 => { // ColumnPosition: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3333  */
+                170 => { // ColumnPosition: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3340  */
         {
 
 // C: 		$$ = &ast.ColumnPosition{Tp: ast.ColumnPositionNone}
@@ -34125,7 +34125,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                171 => { // ColumnPosition: "FIRST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3340  */
+                171 => { // ColumnPosition: "FIRST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3347  */
         {
 
 // C: 		$$ = &ast.ColumnPosition{Tp: ast.ColumnPositionFirst}
@@ -34134,7 +34134,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                172 => { // ColumnPosition: "AFTER" ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3347  */
+                172 => { // ColumnPosition: "AFTER" ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3354  */
         {
 
 // C: 		$$ = &ast.ColumnPosition{
@@ -34146,7 +34146,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                173 => { // AlterTableSpecListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3359  */
+                173 => { // AlterTableSpecListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3366  */
         {
 
 // C: 		$$ = make([]*ast.AlterTableSpec, 0, 1)
@@ -34155,7 +34155,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                175 => { // AlterTableSpecList: AlterTableSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":3369  */
+                175 => { // AlterTableSpecList: AlterTableSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":3376  */
         {
 
 // C: 		$$ = []*ast.AlterTableSpec{$1.(*ast.AlterTableSpec)}
@@ -34164,7 +34164,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                176 => { // AlterTableSpecList: AlterTableSpecList ',' AlterTableSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":3376  */
+                176 => { // AlterTableSpecList: AlterTableSpecList ',' AlterTableSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":3383  */
         {
 
 // C: 		$$ = append($1.([]*ast.AlterTableSpec), $3.(*ast.AlterTableSpec))
@@ -34173,7 +34173,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                177 => { // PartitionNameList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3385  */
+                177 => { // PartitionNameList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3392  */
         {
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
@@ -34182,7 +34182,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                178 => { // PartitionNameList: PartitionNameList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3392  */
+                178 => { // PartitionNameList: PartitionNameList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3399  */
         {
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
@@ -34191,7 +34191,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                179 => { // ConstraintKeywordOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3401  */
+                179 => { // ConstraintKeywordOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3408  */
         {
 
 // C: 		$$ = nil
@@ -34200,7 +34200,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                180 => { // ConstraintKeywordOpt: "CONSTRAINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3408  */
+                180 => { // ConstraintKeywordOpt: "CONSTRAINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3415  */
         {
 
 // C: 		$$ = nil
@@ -34209,7 +34209,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                181 => { // ConstraintKeywordOpt: "CONSTRAINT" Symbol/* "grammar/mysql-tidb/adapted/parser_adapt.y":3415  */
+                181 => { // ConstraintKeywordOpt: "CONSTRAINT" Symbol/* "grammar/mysql-tidb/adapted/parser_adapt.y":3422  */
         {
 
 // C: 		$$ = $2
@@ -34218,7 +34218,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                183 => { // RenameTableStmt: "RENAME" "TABLE" TableToTableList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3434  */
+                183 => { // RenameTableStmt: "RENAME" "TABLE" TableToTableList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3441  */
         {
 
 // C: 		$$ = &ast.RenameTableStmt{
@@ -34229,7 +34229,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                184 => { // TableToTableList: TableToTable/* "grammar/mysql-tidb/adapted/parser_adapt.y":3445  */
+                184 => { // TableToTableList: TableToTable/* "grammar/mysql-tidb/adapted/parser_adapt.y":3452  */
         {
 
 // C: 		$$ = []*ast.TableToTable{$1.(*ast.TableToTable)}
@@ -34238,7 +34238,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                185 => { // TableToTableList: TableToTableList ',' TableToTable/* "grammar/mysql-tidb/adapted/parser_adapt.y":3452  */
+                185 => { // TableToTableList: TableToTableList ',' TableToTable/* "grammar/mysql-tidb/adapted/parser_adapt.y":3459  */
         {
 
 // C: 		$$ = append($1.([]*ast.TableToTable), $3.(*ast.TableToTable))
@@ -34247,7 +34247,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                186 => { // TableToTable: TableName "TO" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3461  */
+                186 => { // TableToTable: TableName "TO" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3468  */
         {
 
 // C: 		$$ = &ast.TableToTable{
@@ -34259,7 +34259,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                187 => { // RenameUserStmt: "RENAME" "USER" UserToUserList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3480  */
+                187 => { // RenameUserStmt: "RENAME" "USER" UserToUserList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3487  */
         {
 
 // C: 		$$ = &ast.RenameUserStmt{
@@ -34270,7 +34270,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                188 => { // UserToUserList: UserToUser/* "grammar/mysql-tidb/adapted/parser_adapt.y":3491  */
+                188 => { // UserToUserList: UserToUser/* "grammar/mysql-tidb/adapted/parser_adapt.y":3498  */
         {
 
 // C: 		$$ = []*ast.UserToUser{$1.(*ast.UserToUser)}
@@ -34279,7 +34279,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                189 => { // UserToUserList: UserToUserList ',' UserToUser/* "grammar/mysql-tidb/adapted/parser_adapt.y":3498  */
+                189 => { // UserToUserList: UserToUserList ',' UserToUser/* "grammar/mysql-tidb/adapted/parser_adapt.y":3505  */
         {
 
 // C: 		$$ = append($1.([]*ast.UserToUser), $3.(*ast.UserToUser))
@@ -34288,7 +34288,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                190 => { // UserToUser: Username "TO" Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":3507  */
+                190 => { // UserToUser: Username "TO" Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":3514  */
         {
 
 // C: 		$$ = &ast.UserToUser{
@@ -34300,7 +34300,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                191 => { // RecoverTableStmt: "RECOVER" "TABLE" "BY" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":3528  */
+                191 => { // RecoverTableStmt: "RECOVER" "TABLE" "BY" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":3535  */
         {
 
 // C: 		$$ = &ast.RecoverTableStmt{
@@ -34311,7 +34311,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                192 => { // RecoverTableStmt: "RECOVER" "TABLE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3537  */
+                192 => { // RecoverTableStmt: "RECOVER" "TABLE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3544  */
         {
 
 // C: 		$$ = &ast.RecoverTableStmt{
@@ -34322,7 +34322,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                193 => { // RecoverTableStmt: "RECOVER" "TABLE" TableName Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":3546  */
+                193 => { // RecoverTableStmt: "RECOVER" "TABLE" TableName Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":3553  */
         {
 
 // C: 		$$ = &ast.RecoverTableStmt{
@@ -34334,7 +34334,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                194 => { // FlashbackToTimestampStmt: "FLASHBACK" "CLUSTER" "TO TIMESTAMP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3565  */
+                194 => { // FlashbackToTimestampStmt: "FLASHBACK" "CLUSTER" "TO TIMESTAMP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3572  */
         {
 
 // C: 		$$ = &ast.FlashBackToTimestampStmt{
@@ -34346,7 +34346,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                195 => { // FlashbackToTimestampStmt: "FLASHBACK" "TABLE" TableNameList "TO TIMESTAMP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3575  */
+                195 => { // FlashbackToTimestampStmt: "FLASHBACK" "TABLE" TableNameList "TO TIMESTAMP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3582  */
         {
 
 // C: 		$$ = &ast.FlashBackToTimestampStmt{
@@ -34359,7 +34359,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                196 => { // FlashbackToTimestampStmt: "FLASHBACK" DatabaseSym DBName "TO TIMESTAMP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3586  */
+                196 => { // FlashbackToTimestampStmt: "FLASHBACK" DatabaseSym DBName "TO TIMESTAMP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3593  */
         {
 
 // C: 		$$ = &ast.FlashBackToTimestampStmt{
@@ -34372,7 +34372,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                197 => { // FlashbackToTimestampStmt: "FLASHBACK" "CLUSTER" "TO TSO" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":3597  */
+                197 => { // FlashbackToTimestampStmt: "FLASHBACK" "CLUSTER" "TO TSO" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":3604  */
         {
 
 // C: 		if tsoValue, ok := $4.(uint64); ok && tsoValue > 0 {
@@ -34388,7 +34388,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                198 => { // FlashbackToTimestampStmt: "FLASHBACK" "TABLE" TableNameList "TO TSO" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":3611  */
+                198 => { // FlashbackToTimestampStmt: "FLASHBACK" "TABLE" TableNameList "TO TSO" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":3618  */
         {
 
 // C: 		if tsoValue, ok := $5.(uint64); ok && tsoValue > 0 {
@@ -34405,7 +34405,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                199 => { // FlashbackToTimestampStmt: "FLASHBACK" DatabaseSym DBName "TO TSO" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":3626  */
+                199 => { // FlashbackToTimestampStmt: "FLASHBACK" DatabaseSym DBName "TO TSO" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":3633  */
         {
 
 // C: 		if tsoValue, ok := $5.(uint64); ok && tsoValue > 0 {
@@ -34422,7 +34422,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                200 => { // FlashbackTableStmt: "FLASHBACK" "TABLE" TableName FlashbackToNewName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3650  */
+                200 => { // FlashbackTableStmt: "FLASHBACK" "TABLE" TableName FlashbackToNewName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3657  */
         {
 
 // C: 		$$ = &ast.FlashBackTableStmt{
@@ -34434,7 +34434,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                201 => { // FlashbackToNewName: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3661  */
+                201 => { // FlashbackToNewName: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3668  */
         {
 
 // C: 		$$ = ""
@@ -34443,7 +34443,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                202 => { // FlashbackToNewName: "TO" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3668  */
+                202 => { // FlashbackToNewName: "TO" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":3675  */
         {
 
 // C: 		$$ = $2
@@ -34452,7 +34452,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                203 => { // FlashbackDatabaseStmt: "FLASHBACK" DatabaseSym DBName FlashbackToNewName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3685  */
+                203 => { // FlashbackDatabaseStmt: "FLASHBACK" DatabaseSym DBName FlashbackToNewName/* "grammar/mysql-tidb/adapted/parser_adapt.y":3692  */
         {
 
 // C: 		$$ = &ast.FlashBackDatabaseStmt{
@@ -34464,7 +34464,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                204 => { // SplitRegionStmt: "SPLIT" SplitSyntaxOption "TABLE" TableName PartitionNameListOpt SplitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":3705  */
+                204 => { // SplitRegionStmt: "SPLIT" SplitSyntaxOption "TABLE" TableName PartitionNameListOpt SplitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":3712  */
         {
 
 // C: 		$$ = &ast.SplitRegionStmt{
@@ -34478,7 +34478,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                205 => { // SplitRegionStmt: "SPLIT" SplitSyntaxOption "TABLE" TableName PartitionNameListOpt "INDEX" Identifier SplitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":3717  */
+                205 => { // SplitRegionStmt: "SPLIT" SplitSyntaxOption "TABLE" TableName PartitionNameListOpt "INDEX" Identifier SplitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":3724  */
         {
 
 // C: 		$$ = &ast.SplitRegionStmt{
@@ -34493,7 +34493,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                206 => { // SplitOption: "BETWEEN" RowValue "AND" RowValue "REGIONS" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":3732  */
+                206 => { // SplitOption: "BETWEEN" RowValue "AND" RowValue "REGIONS" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":3739  */
         {
 
 // C: 		$$ = &ast.SplitOption{
@@ -34506,7 +34506,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                207 => { // SplitOption: "BY" ValuesList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3743  */
+                207 => { // SplitOption: "BY" ValuesList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3750  */
         {
 
 // C: 		$$ = &ast.SplitOption{
@@ -34517,7 +34517,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                208 => { // SplitSyntaxOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3754  */
+                208 => { // SplitSyntaxOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3761  */
         {
 
 // C: 		$$ = &ast.SplitSyntaxOption{}
@@ -34526,7 +34526,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                209 => { // SplitSyntaxOption: "REGION" "FOR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3761  */
+                209 => { // SplitSyntaxOption: "REGION" "FOR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3768  */
         {
 
 // C: 		$$ = &ast.SplitSyntaxOption{
@@ -34537,7 +34537,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                210 => { // SplitSyntaxOption: "PARTITION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3770  */
+                210 => { // SplitSyntaxOption: "PARTITION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3777  */
         {
 
 // C: 		$$ = &ast.SplitSyntaxOption{
@@ -34548,7 +34548,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                211 => { // SplitSyntaxOption: "REGION" "FOR" "PARTITION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3779  */
+                211 => { // SplitSyntaxOption: "REGION" "FOR" "PARTITION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3786  */
         {
 
 // C: 		$$ = &ast.SplitSyntaxOption{
@@ -34560,7 +34560,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                212 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableNameList AllColumnsOrPredicateColumnsOpt AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3791  */
+                212 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableNameList AllColumnsOrPredicateColumnsOpt AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3798  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: $4.([]*ast.TableName), NoWriteToBinLog: $2.(bool), ColumnChoice: $5.(model.ColumnChoice), AnalyzeOpts: $6.([]ast.AnalyzeOpt)}
@@ -34569,7 +34569,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                213 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3798  */
+                213 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3805  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$4.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), IndexNames: $6.([]model.CIStr), IndexFlag: true, AnalyzeOpts: $7.([]ast.AnalyzeOpt)}
@@ -34578,7 +34578,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                214 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "INCREMENTAL" "TABLE" TableName "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3805  */
+                214 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "INCREMENTAL" "TABLE" TableName "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3812  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$5.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), IndexNames: $7.([]model.CIStr), IndexFlag: true, Incremental: true, AnalyzeOpts: $8.([]ast.AnalyzeOpt)}
@@ -34587,7 +34587,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                215 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList AllColumnsOrPredicateColumnsOpt AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3812  */
+                215 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList AllColumnsOrPredicateColumnsOpt AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3819  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$4.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), PartitionNames: $6.([]model.CIStr), ColumnChoice: $7.(model.ColumnChoice), AnalyzeOpts: $8.([]ast.AnalyzeOpt)}
@@ -34596,7 +34596,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                216 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3819  */
+                216 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3826  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -34612,7 +34612,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                217 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "INCREMENTAL" "TABLE" TableName "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3833  */
+                217 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "INCREMENTAL" "TABLE" TableName "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3840  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -34629,7 +34629,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                218 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "UPDATE" "HISTOGRAM" "ON" IdentList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3848  */
+                218 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "UPDATE" "HISTOGRAM" "ON" IdentList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3855  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -34644,7 +34644,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                219 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "DROP" "HISTOGRAM" "ON" IdentList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3861  */
+                219 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "DROP" "HISTOGRAM" "ON" IdentList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3868  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -34658,7 +34658,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                220 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "COLUMNS" IdentList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3873  */
+                220 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "COLUMNS" IdentList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3880  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -34672,7 +34672,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                221 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList "COLUMNS" IdentList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3885  */
+                221 => { // AnalyzeTableStmt: "ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList "COLUMNS" IdentList AnalyzeOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":3892  */
         {
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -34687,7 +34687,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                222 => { // AllColumnsOrPredicateColumnsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3900  */
+                222 => { // AllColumnsOrPredicateColumnsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3907  */
         {
 
 // C: 		$$ = model.DefaultChoice
@@ -34696,7 +34696,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                223 => { // AllColumnsOrPredicateColumnsOpt: "ALL" "COLUMNS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3907  */
+                223 => { // AllColumnsOrPredicateColumnsOpt: "ALL" "COLUMNS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3914  */
         {
 
 // C: 		$$ = model.AllColumns
@@ -34705,7 +34705,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                224 => { // AllColumnsOrPredicateColumnsOpt: "PREDICATE" "COLUMNS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3914  */
+                224 => { // AllColumnsOrPredicateColumnsOpt: "PREDICATE" "COLUMNS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3921  */
         {
 
 // C: 		$$ = model.PredicateColumns
@@ -34714,7 +34714,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                225 => { // AnalyzeOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3922  */
+                225 => { // AnalyzeOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":3929  */
         {
 
 // C: 		$$ = []ast.AnalyzeOpt{}
@@ -34723,7 +34723,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                226 => { // AnalyzeOptionListOpt: "WITH" AnalyzeOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3929  */
+                226 => { // AnalyzeOptionListOpt: "WITH" AnalyzeOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":3936  */
         {
 
 // C: 		$$ = $2.([]ast.AnalyzeOpt)
@@ -34732,7 +34732,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                227 => { // AnalyzeOptionList: AnalyzeOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":3938  */
+                227 => { // AnalyzeOptionList: AnalyzeOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":3945  */
         {
 
 // C: 		$$ = []ast.AnalyzeOpt{$1.(ast.AnalyzeOpt)}
@@ -34741,7 +34741,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                228 => { // AnalyzeOptionList: AnalyzeOptionList ',' AnalyzeOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":3945  */
+                228 => { // AnalyzeOptionList: AnalyzeOptionList ',' AnalyzeOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":3952  */
         {
 
 // C: 		$$ = append($1.([]ast.AnalyzeOpt), $3.(ast.AnalyzeOpt))
@@ -34750,7 +34750,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                229 => { // AnalyzeOption: NUM "BUCKETS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3954  */
+                229 => { // AnalyzeOption: NUM "BUCKETS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3961  */
         {
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumBuckets, Value: ast.NewValueExpr($1, "", "")}
@@ -34759,7 +34759,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                230 => { // AnalyzeOption: NUM "TOPN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3961  */
+                230 => { // AnalyzeOption: NUM "TOPN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3968  */
         {
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumTopN, Value: ast.NewValueExpr($1, "", "")}
@@ -34768,7 +34768,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                231 => { // AnalyzeOption: NUM "CMSKETCH" "DEPTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3968  */
+                231 => { // AnalyzeOption: NUM "CMSKETCH" "DEPTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3975  */
         {
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptCMSketchDepth, Value: ast.NewValueExpr($1, "", "")}
@@ -34777,7 +34777,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                232 => { // AnalyzeOption: NUM "CMSKETCH" "WIDTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3975  */
+                232 => { // AnalyzeOption: NUM "CMSKETCH" "WIDTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3982  */
         {
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptCMSketchWidth, Value: ast.NewValueExpr($1, "", "")}
@@ -34786,7 +34786,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                233 => { // AnalyzeOption: NUM "SAMPLES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3982  */
+                233 => { // AnalyzeOption: NUM "SAMPLES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3989  */
         {
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumSamples, Value: ast.NewValueExpr($1, "", "")}
@@ -34795,7 +34795,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                234 => { // AnalyzeOption: NumLiteral "SAMPLERATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3989  */
+                234 => { // AnalyzeOption: NumLiteral "SAMPLERATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":3996  */
         {
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptSampleRate, Value: ast.NewValueExpr($1, "", "")}
@@ -34804,7 +34804,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                235 => { // Assignment: ColumnName EqOrAssignmentEq ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":3999  */
+                235 => { // Assignment: ColumnName EqOrAssignmentEq ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":4006  */
         {
 
 // C: 		$$ = &ast.Assignment{Column: $1.(*ast.ColumnName), Expr: $3}
@@ -34813,7 +34813,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                236 => { // AssignmentList: Assignment/* "grammar/mysql-tidb/adapted/parser_adapt.y":4008  */
+                236 => { // AssignmentList: Assignment/* "grammar/mysql-tidb/adapted/parser_adapt.y":4015  */
         {
 
 // C: 		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
@@ -34822,7 +34822,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                237 => { // AssignmentList: AssignmentList ',' Assignment/* "grammar/mysql-tidb/adapted/parser_adapt.y":4015  */
+                237 => { // AssignmentList: AssignmentList ',' Assignment/* "grammar/mysql-tidb/adapted/parser_adapt.y":4022  */
         {
 
 // C: 		$$ = append($1.([]*ast.Assignment), $3.(*ast.Assignment))
@@ -34831,7 +34831,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                238 => { // BeginTransactionStmt: "BEGIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4024  */
+                238 => { // BeginTransactionStmt: "BEGIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4031  */
         {
 
 // C: 		$$ = &ast.BeginStmt{}
@@ -34840,7 +34840,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                239 => { // BeginTransactionStmt: "BEGIN" "PESSIMISTIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4031  */
+                239 => { // BeginTransactionStmt: "BEGIN" "PESSIMISTIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4038  */
         {
 
 // C: 		$$ = &ast.BeginStmt{
@@ -34851,7 +34851,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                240 => { // BeginTransactionStmt: "BEGIN" "OPTIMISTIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4040  */
+                240 => { // BeginTransactionStmt: "BEGIN" "OPTIMISTIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4047  */
         {
 
 // C: 		$$ = &ast.BeginStmt{
@@ -34862,7 +34862,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                241 => { // BeginTransactionStmt: "START" "TRANSACTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4049  */
+                241 => { // BeginTransactionStmt: "START" "TRANSACTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4056  */
         {
 
 // C: 		$$ = &ast.BeginStmt{}
@@ -34871,7 +34871,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                242 => { // BeginTransactionStmt: "START" "TRANSACTION" "READ" "WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4056  */
+                242 => { // BeginTransactionStmt: "START" "TRANSACTION" "READ" "WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4063  */
         {
 
 // C: 		$$ = &ast.BeginStmt{}
@@ -34880,7 +34880,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                243 => { // BeginTransactionStmt: "START" "TRANSACTION" "WITH" "CONSISTENT" "SNAPSHOT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4063  */
+                243 => { // BeginTransactionStmt: "START" "TRANSACTION" "WITH" "CONSISTENT" "SNAPSHOT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4070  */
         {
 
 // C: 		$$ = &ast.BeginStmt{}
@@ -34889,7 +34889,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                244 => { // BeginTransactionStmt: "START" "TRANSACTION" "WITH" "CAUSAL" "CONSISTENCY" "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4070  */
+                244 => { // BeginTransactionStmt: "START" "TRANSACTION" "WITH" "CAUSAL" "CONSISTENCY" "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4077  */
         {
 
 // C: 		$$ = &ast.BeginStmt{
@@ -34900,7 +34900,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                245 => { // BeginTransactionStmt: "START" "TRANSACTION" "READ" "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4079  */
+                245 => { // BeginTransactionStmt: "START" "TRANSACTION" "READ" "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4086  */
         {
 
 // C: 		$$ = &ast.BeginStmt{
@@ -34911,7 +34911,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                246 => { // BeginTransactionStmt: "START" "TRANSACTION" "READ" "ONLY" AsOfClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":4088  */
+                246 => { // BeginTransactionStmt: "START" "TRANSACTION" "READ" "ONLY" AsOfClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":4095  */
         {
 
 // C: 		$$ = &ast.BeginStmt{
@@ -34923,7 +34923,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                247 => { // BinlogStmt: "BINLOG" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4100  */
+                247 => { // BinlogStmt: "BINLOG" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4107  */
         {
 
 // C: 		$$ = &ast.BinlogStmt{Str: $2}
@@ -34932,7 +34932,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                248 => { // ColumnDef: ColumnName Type ColumnOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4109  */
+                248 => { // ColumnDef: ColumnName Type ColumnOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4116  */
         {
 
 // C: 		colDef := &ast.ColumnDef{Name: $1.(*ast.ColumnName), Tp: $2.(*types.FieldType), Options: $3.([]*ast.ColumnOption)}
@@ -34946,7 +34946,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                249 => { // ColumnDef: ColumnName "SERIAL" ColumnOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4121  */
+                249 => { // ColumnDef: ColumnName "SERIAL" ColumnOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4128  */
         {
 
 // C: 		// TODO: check flen 0
@@ -34965,7 +34965,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                250 => { // ColumnName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4140  */
+                250 => { // ColumnName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4147  */
         {
 
 // C: 		$$ = &ast.ColumnName{Name: model.NewCIStr($1)}
@@ -34974,7 +34974,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                251 => { // ColumnName: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4147  */
+                251 => { // ColumnName: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4154  */
         {
 
 // C: 		$$ = &ast.ColumnName{Table: model.NewCIStr($1), Name: model.NewCIStr($3)}
@@ -34983,7 +34983,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                252 => { // ColumnName: Identifier '.' Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4154  */
+                252 => { // ColumnName: Identifier '.' Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4161  */
         {
 
 // C: 		$$ = &ast.ColumnName{Schema: model.NewCIStr($1), Table: model.NewCIStr($3), Name: model.NewCIStr($5)}
@@ -34992,7 +34992,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                253 => { // ColumnNameList: ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":4163  */
+                253 => { // ColumnNameList: ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":4170  */
         {
 
 // C: 		$$ = []*ast.ColumnName{$1.(*ast.ColumnName)}
@@ -35001,7 +35001,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                254 => { // ColumnNameList: ColumnNameList ',' ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":4170  */
+                254 => { // ColumnNameList: ColumnNameList ',' ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":4177  */
         {
 
 // C: 		$$ = append($1.([]*ast.ColumnName), $3.(*ast.ColumnName))
@@ -35010,7 +35010,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                255 => { // ColumnNameListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4179  */
+                255 => { // ColumnNameListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4186  */
         {
 
 // C: 		$$ = []*ast.ColumnName{}
@@ -35019,7 +35019,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                257 => { // IdentListWithParenOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4189  */
+                257 => { // IdentListWithParenOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4196  */
         {
 
 // C: 		$$ = []model.CIStr{}
@@ -35028,7 +35028,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                258 => { // IdentListWithParenOpt: '(' IdentList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4196  */
+                258 => { // IdentListWithParenOpt: '(' IdentList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4203  */
         {
 
 // C: 		$$ = $2
@@ -35037,7 +35037,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                259 => { // IdentList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4205  */
+                259 => { // IdentList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4212  */
         {
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
@@ -35046,7 +35046,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                260 => { // IdentList: IdentList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4212  */
+                260 => { // IdentList: IdentList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":4219  */
         {
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
@@ -35055,7 +35055,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                261 => { // ColumnNameOrUserVarListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4221  */
+                261 => { // ColumnNameOrUserVarListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4228  */
         {
 
 // C: 		$$ = []*ast.ColumnNameOrUserVar{}
@@ -35064,7 +35064,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                263 => { // ColumnNameOrUserVariableList: ColumnNameOrUserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":4231  */
+                263 => { // ColumnNameOrUserVariableList: ColumnNameOrUserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":4238  */
         {
 
 // C: 		$$ = []*ast.ColumnNameOrUserVar{$1.(*ast.ColumnNameOrUserVar)}
@@ -35073,7 +35073,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                264 => { // ColumnNameOrUserVariableList: ColumnNameOrUserVariableList ',' ColumnNameOrUserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":4238  */
+                264 => { // ColumnNameOrUserVariableList: ColumnNameOrUserVariableList ',' ColumnNameOrUserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":4245  */
         {
 
 // C: 		$$ = append($1.([]*ast.ColumnNameOrUserVar), $3.(*ast.ColumnNameOrUserVar))
@@ -35082,7 +35082,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                265 => { // ColumnNameOrUserVariable: ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":4247  */
+                265 => { // ColumnNameOrUserVariable: ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":4254  */
         {
 
 // C: 		$$ = &ast.ColumnNameOrUserVar{ColumnName: $1.(*ast.ColumnName)}
@@ -35091,7 +35091,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                266 => { // ColumnNameOrUserVariable: UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":4254  */
+                266 => { // ColumnNameOrUserVariable: UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":4261  */
         {
 
 // C: 		$$ = &ast.ColumnNameOrUserVar{UserVar: $1.(*ast.VariableExpr)}
@@ -35100,7 +35100,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                267 => { // ColumnNameOrUserVarListOptWithBrackets: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4263  */
+                267 => { // ColumnNameOrUserVarListOptWithBrackets: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4270  */
         {
 
 // C: 		$$ = []*ast.ColumnNameOrUserVar{}
@@ -35109,7 +35109,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                268 => { // ColumnNameOrUserVarListOptWithBrackets: '(' ColumnNameOrUserVarListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4270  */
+                268 => { // ColumnNameOrUserVarListOptWithBrackets: '(' ColumnNameOrUserVarListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4277  */
         {
 
 // C: 		$$ = $2.([]*ast.ColumnNameOrUserVar)
@@ -35118,7 +35118,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                269 => { // CommitStmt: "COMMIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4279  */
+                269 => { // CommitStmt: "COMMIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4286  */
         {
 
 // C: 		$$ = &ast.CommitStmt{}
@@ -35127,7 +35127,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                270 => { // CommitStmt: "COMMIT" CompletionTypeWithinTransaction/* "grammar/mysql-tidb/adapted/parser_adapt.y":4286  */
+                270 => { // CommitStmt: "COMMIT" CompletionTypeWithinTransaction/* "grammar/mysql-tidb/adapted/parser_adapt.y":4293  */
         {
 
 // C: 		$$ = &ast.CommitStmt{CompletionType: $2.(ast.CompletionType)}
@@ -35136,11 +35136,11 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                271 => { // PrimaryOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4294  */
+                271 => { // PrimaryOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4301  */
         {}
                 }
 
-                274 => { // NotSym: not2/* "grammar/mysql-tidb/adapted/parser_adapt.y":4300  */
+                274 => { // NotSym: not2/* "grammar/mysql-tidb/adapted/parser_adapt.y":4307  */
         {
 
 // C: 		$$ = "NOT"
@@ -35149,7 +35149,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                275 => { // EnforcedOrNot: "ENFORCED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4309  */
+                275 => { // EnforcedOrNot: "ENFORCED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4316  */
         {
 
 // C: 		$$ = true
@@ -35158,7 +35158,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                276 => { // EnforcedOrNot: NotSym "ENFORCED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4316  */
+                276 => { // EnforcedOrNot: NotSym "ENFORCED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4323  */
         {
 
 // C: 		$$ = false
@@ -35167,7 +35167,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                277 => { // EnforcedOrNotOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4325  */
+                277 => { // EnforcedOrNotOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4332  */
         {
 
 // C: 		$$ = true
@@ -35176,7 +35176,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                279 => { // EnforcedOrNotOrNotNullOpt: NotSym "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4338  */
+                279 => { // EnforcedOrNotOrNotNullOpt: NotSym "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4345  */
         {
 
 // C: 		$$ = 0
@@ -35185,7 +35185,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                280 => { // EnforcedOrNotOrNotNullOpt: EnforcedOrNotOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4345  */
+                280 => { // EnforcedOrNotOrNotNullOpt: EnforcedOrNotOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4352  */
         {
 
 // C: 		if $1.(bool) {
@@ -35198,7 +35198,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                281 => { // ColumnOption: NotSym "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4358  */
+                281 => { // ColumnOption: NotSym "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4365  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionNotNull}
@@ -35207,7 +35207,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                282 => { // ColumnOption: "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4365  */
+                282 => { // ColumnOption: "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4372  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionNull}
@@ -35216,7 +35216,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                283 => { // ColumnOption: "AUTO_INCREMENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4372  */
+                283 => { // ColumnOption: "AUTO_INCREMENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4379  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionAutoIncrement}
@@ -35225,7 +35225,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                284 => { // ColumnOption: PrimaryOpt "KEY" GlobalOrLocalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4379  */
+                284 => { // ColumnOption: PrimaryOpt "KEY" GlobalOrLocalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4386  */
         {
 
 // C: 		// KEY is normally a synonym for INDEX. The key attribute PRIMARY KEY
@@ -35237,7 +35237,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                285 => { // ColumnOption: PrimaryOpt "KEY" WithClustered GlobalOrLocalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4389  */
+                285 => { // ColumnOption: PrimaryOpt "KEY" WithClustered GlobalOrLocalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4396  */
         {
 
 // C: 		// KEY is normally a synonym for INDEX. The key attribute PRIMARY KEY
@@ -35249,7 +35249,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                286 => { // ColumnOption: "UNIQUE" "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4399  */
+                286 => { // ColumnOption: "UNIQUE" "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4406  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionUniqKey, StrValue: "Global"}
@@ -35258,7 +35258,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                287 => { // ColumnOption: "UNIQUE" "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4406  */
+                287 => { // ColumnOption: "UNIQUE" "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4413  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionUniqKey}
@@ -35267,7 +35267,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                288 => { // ColumnOption: "UNIQUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4413  */
+                288 => { // ColumnOption: "UNIQUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4420  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionUniqKey}
@@ -35276,7 +35276,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                289 => { // ColumnOption: "UNIQUE" "KEY" GlobalOrLocalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4420  */
+                289 => { // ColumnOption: "UNIQUE" "KEY" GlobalOrLocalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4427  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionUniqKey, StrValue: $3}
@@ -35285,7 +35285,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                290 => { // ColumnOption: "DEFAULT" DefaultValueExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":4427  */
+                290 => { // ColumnOption: "DEFAULT" DefaultValueExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":4434  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionDefaultValue, Expr: $2}
@@ -35294,7 +35294,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                291 => { // ColumnOption: "SERIAL" "DEFAULT" "VALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4434  */
+                291 => { // ColumnOption: "SERIAL" "DEFAULT" "VALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4441  */
         {
 
 // C: 		$$ = []*ast.ColumnOption{{Tp: ast.ColumnOptionNotNull}, {Tp: ast.ColumnOptionAutoIncrement}, {Tp: ast.ColumnOptionUniqKey}}
@@ -35303,7 +35303,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                292 => { // ColumnOption: "ON" "UPDATE" NowSymOptionFraction/* "grammar/mysql-tidb/adapted/parser_adapt.y":4441  */
+                292 => { // ColumnOption: "ON" "UPDATE" NowSymOptionFraction/* "grammar/mysql-tidb/adapted/parser_adapt.y":4448  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionOnUpdate, Expr: $3}
@@ -35312,7 +35312,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                293 => { // ColumnOption: "COMMENT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4448  */
+                293 => { // ColumnOption: "COMMENT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4455  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionComment, Expr: ast.NewValueExpr($2, "", "")}
@@ -35321,7 +35321,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                294 => { // ColumnOption: ConstraintKeywordOpt "CHECK" '(' Expression ')' EnforcedOrNotOrNotNullOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4455  */
+                294 => { // ColumnOption: ConstraintKeywordOpt "CHECK" '(' Expression ')' EnforcedOrNotOrNotNullOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4462  */
         {
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/create-table.html
@@ -35353,7 +35353,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                295 => { // ColumnOption: GeneratedAlways "AS" '(' Expression ')' VirtualOrStored/* "grammar/mysql-tidb/adapted/parser_adapt.y":4485  */
+                295 => { // ColumnOption: GeneratedAlways "AS" '(' Expression ')' VirtualOrStored/* "grammar/mysql-tidb/adapted/parser_adapt.y":4492  */
         {
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt-2])
@@ -35371,7 +35371,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                296 => { // ColumnOption: ReferDef/* "grammar/mysql-tidb/adapted/parser_adapt.y":4501  */
+                296 => { // ColumnOption: ReferDef/* "grammar/mysql-tidb/adapted/parser_adapt.y":4508  */
         {
 
 // C: 		$$ = &ast.ColumnOption{
@@ -35383,7 +35383,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                297 => { // ColumnOption: "COLLATE" CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":4511  */
+                297 => { // ColumnOption: "COLLATE" CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":4518  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionCollate, StrValue: $2}
@@ -35392,7 +35392,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                298 => { // ColumnOption: "COLUMN_FORMAT" ColumnFormat/* "grammar/mysql-tidb/adapted/parser_adapt.y":4518  */
+                298 => { // ColumnOption: "COLUMN_FORMAT" ColumnFormat/* "grammar/mysql-tidb/adapted/parser_adapt.y":4525  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionColumnFormat, StrValue: $2}
@@ -35401,7 +35401,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                299 => { // ColumnOption: "STORAGE" StorageMedia/* "grammar/mysql-tidb/adapted/parser_adapt.y":4525  */
+                299 => { // ColumnOption: "STORAGE" StorageMedia/* "grammar/mysql-tidb/adapted/parser_adapt.y":4532  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionStorage, StrValue: $2}
@@ -35412,7 +35412,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                300 => { // ColumnOption: "AUTO_RANDOM" AutoRandomOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4534  */
+                300 => { // ColumnOption: "AUTO_RANDOM" AutoRandomOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4541  */
         {
 
 // C: 		$$ = &ast.ColumnOption{Tp: ast.ColumnOptionAutoRandom, AutoRandOpt: $2.(ast.AutoRandomOption)}
@@ -35421,7 +35421,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                301 => { // AutoRandomOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4542  */
+                301 => { // AutoRandomOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4549  */
         {
 
 // C: 		$$ = ast.AutoRandomOption{ShardBits: types.UnspecifiedLength, RangeBits: types.UnspecifiedLength}
@@ -35430,7 +35430,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                302 => { // AutoRandomOpt: '(' LengthNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4549  */
+                302 => { // AutoRandomOpt: '(' LengthNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4556  */
         {
 
 // C: 		$$ = ast.AutoRandomOption{ShardBits: int($2.(uint64)), RangeBits: types.UnspecifiedLength}
@@ -35439,7 +35439,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                303 => { // AutoRandomOpt: '(' LengthNum ',' LengthNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4556  */
+                303 => { // AutoRandomOpt: '(' LengthNum ',' LengthNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4563  */
         {
 
 // C: 		$$ = ast.AutoRandomOption{ShardBits: int($2.(uint64)), RangeBits: int($4.(uint64))}
@@ -35448,7 +35448,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                307 => { // ColumnFormat: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4570  */
+                307 => { // ColumnFormat: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4577  */
         {
 
 // C: 		$$ = "DEFAULT"
@@ -35457,7 +35457,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                308 => { // ColumnFormat: "FIXED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4577  */
+                308 => { // ColumnFormat: "FIXED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4584  */
         {
 
 // C: 		$$ = "FIXED"
@@ -35466,7 +35466,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                309 => { // ColumnFormat: "DYNAMIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4584  */
+                309 => { // ColumnFormat: "DYNAMIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4591  */
         {
 
 // C: 		$$ = "DYNAMIC"
@@ -35475,7 +35475,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                312 => { // VirtualOrStored: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4596  */
+                312 => { // VirtualOrStored: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4603  */
         {
 
 // C: 		$$ = false
@@ -35484,7 +35484,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                313 => { // VirtualOrStored: "VIRTUAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4603  */
+                313 => { // VirtualOrStored: "VIRTUAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4610  */
         {
 
 // C: 		$$ = false
@@ -35493,7 +35493,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                314 => { // VirtualOrStored: "STORED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4610  */
+                314 => { // VirtualOrStored: "STORED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4617  */
         {
 
 // C: 		$$ = true
@@ -35502,7 +35502,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                315 => { // ColumnOptionList: ColumnOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":4619  */
+                315 => { // ColumnOptionList: ColumnOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":4626  */
         {
 
 // C: 		if columnOption, ok := $1.(*ast.ColumnOption); ok {
@@ -35515,7 +35515,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                316 => { // ColumnOptionList: ColumnOptionList ColumnOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":4630  */
+                316 => { // ColumnOptionList: ColumnOptionList ColumnOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":4637  */
         {
 
 // C: 		if columnOption, ok := $2.(*ast.ColumnOption); ok {
@@ -35528,7 +35528,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                317 => { // ColumnOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4642  */
+                317 => { // ColumnOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4649  */
         {
 
 // C: 		$$ = []*ast.ColumnOption{}
@@ -35537,7 +35537,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                319 => { // ConstraintElem: "PRIMARY" "KEY" IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":4652  */
+                319 => { // ConstraintElem: "PRIMARY" "KEY" IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":4659  */
         {
 
 // C: 		c := &ast.Constraint{
@@ -35561,7 +35561,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                320 => { // ConstraintElem: "FULLTEXT" KeyOrIndexOpt IndexName '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":4674  */
+                320 => { // ConstraintElem: "FULLTEXT" KeyOrIndexOpt IndexName '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":4681  */
         {
 
 // C: 		c := &ast.Constraint{
@@ -35579,7 +35579,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                321 => { // ConstraintElem: KeyOrIndex IfNotExists IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":4690  */
+                321 => { // ConstraintElem: KeyOrIndex IfNotExists IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":4697  */
         {
 
 // C: 		c := &ast.Constraint{
@@ -35604,7 +35604,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                322 => { // ConstraintElem: "UNIQUE" KeyOrIndexOpt IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":4713  */
+                322 => { // ConstraintElem: "UNIQUE" KeyOrIndexOpt IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":4720  */
         {
 
 // C: 		c := &ast.Constraint{
@@ -35629,7 +35629,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                323 => { // ConstraintElem: "FOREIGN" "KEY" IfNotExists IndexName '(' IndexPartSpecificationList ')' ReferDef/* "grammar/mysql-tidb/adapted/parser_adapt.y":4736  */
+                323 => { // ConstraintElem: "FOREIGN" "KEY" IfNotExists IndexName '(' IndexPartSpecificationList ')' ReferDef/* "grammar/mysql-tidb/adapted/parser_adapt.y":4743  */
         {
 
 // C: 		$$ = &ast.Constraint{
@@ -35645,7 +35645,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                324 => { // ConstraintElem: "CHECK" '(' Expression ')' EnforcedOrNotOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4750  */
+                324 => { // ConstraintElem: "CHECK" '(' Expression ')' EnforcedOrNotOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4757  */
         {
 
 // C: 		$$ = &ast.Constraint{
@@ -35658,7 +35658,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                325 => { // Match: "MATCH" "FULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4763  */
+                325 => { // Match: "MATCH" "FULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4770  */
         {
 
 // C: 		$$ = ast.MatchFull
@@ -35667,7 +35667,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                326 => { // Match: "MATCH" "PARTIAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4770  */
+                326 => { // Match: "MATCH" "PARTIAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4777  */
         {
 
 // C: 		$$ = ast.MatchPartial
@@ -35676,7 +35676,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                327 => { // Match: "MATCH" "SIMPLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4777  */
+                327 => { // Match: "MATCH" "SIMPLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4784  */
         {
 
 // C: 		$$ = ast.MatchSimple
@@ -35685,7 +35685,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                328 => { // MatchOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4785  */
+                328 => { // MatchOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4792  */
         {
 
 // C: 		$$ = ast.MatchNone
@@ -35694,7 +35694,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                329 => { // MatchOpt: Match/* "grammar/mysql-tidb/adapted/parser_adapt.y":4792  */
+                329 => { // MatchOpt: Match/* "grammar/mysql-tidb/adapted/parser_adapt.y":4799  */
         {
 
 // C: 		$$ = $1
@@ -35705,7 +35705,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                330 => { // ReferDef: "REFERENCES" TableName IndexPartSpecificationListOpt MatchOpt OnDeleteUpdateOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4803  */
+                330 => { // ReferDef: "REFERENCES" TableName IndexPartSpecificationListOpt MatchOpt OnDeleteUpdateOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4810  */
         {
 
 // C: 		onDeleteUpdate := $5.([2]interface{})
@@ -35721,7 +35721,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                331 => { // OnDelete: "ON" "DELETE" ReferOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4819  */
+                331 => { // OnDelete: "ON" "DELETE" ReferOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4826  */
         {
 
 // C: 		$$ = &ast.OnDeleteOpt{ReferOpt: $3.(model.ReferOptionType)}
@@ -35730,7 +35730,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                332 => { // OnUpdate: "ON" "UPDATE" ReferOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4828  */
+                332 => { // OnUpdate: "ON" "UPDATE" ReferOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":4835  */
         {
 
 // C: 		$$ = &ast.OnUpdateOpt{ReferOpt: $3.(model.ReferOptionType)}
@@ -35739,7 +35739,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                333 => { // OnDeleteUpdateOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4837  */
+                333 => { // OnDeleteUpdateOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":4844  */
         {
 
 // C: 		$$ = [2]interface{}{&ast.OnDeleteOpt{}, &ast.OnUpdateOpt{}}
@@ -35748,7 +35748,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                334 => { // OnDeleteUpdateOpt: OnDelete/* "grammar/mysql-tidb/adapted/parser_adapt.y":4844  */
+                334 => { // OnDeleteUpdateOpt: OnDelete/* "grammar/mysql-tidb/adapted/parser_adapt.y":4851  */
         {
 
 // C: 		$$ = [2]interface{}{$1, &ast.OnUpdateOpt{}}
@@ -35757,7 +35757,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                335 => { // OnDeleteUpdateOpt: OnUpdate/* "grammar/mysql-tidb/adapted/parser_adapt.y":4851  */
+                335 => { // OnDeleteUpdateOpt: OnUpdate/* "grammar/mysql-tidb/adapted/parser_adapt.y":4858  */
         {
 
 // C: 		$$ = [2]interface{}{&ast.OnDeleteOpt{}, $1}
@@ -35766,7 +35766,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                336 => { // OnDeleteUpdateOpt: OnDelete OnUpdate/* "grammar/mysql-tidb/adapted/parser_adapt.y":4858  */
+                336 => { // OnDeleteUpdateOpt: OnDelete OnUpdate/* "grammar/mysql-tidb/adapted/parser_adapt.y":4865  */
         {
 
 // C: 		$$ = [2]interface{}{$1, $2}
@@ -35775,7 +35775,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                337 => { // OnDeleteUpdateOpt: OnUpdate OnDelete/* "grammar/mysql-tidb/adapted/parser_adapt.y":4865  */
+                337 => { // OnDeleteUpdateOpt: OnUpdate OnDelete/* "grammar/mysql-tidb/adapted/parser_adapt.y":4872  */
         {
 
 // C: 		$$ = [2]interface{}{$2, $1}
@@ -35784,7 +35784,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                338 => { // ReferOpt: "RESTRICT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4874  */
+                338 => { // ReferOpt: "RESTRICT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4881  */
         {
 
 // C: 		$$ = model.ReferOptionRestrict
@@ -35793,7 +35793,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                339 => { // ReferOpt: "CASCADE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4881  */
+                339 => { // ReferOpt: "CASCADE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4888  */
         {
 
 // C: 		$$ = model.ReferOptionCascade
@@ -35802,7 +35802,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                340 => { // ReferOpt: "SET" "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4888  */
+                340 => { // ReferOpt: "SET" "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4895  */
         {
 
 // C: 		$$ = model.ReferOptionSetNull
@@ -35811,7 +35811,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                341 => { // ReferOpt: "NO" "ACTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4895  */
+                341 => { // ReferOpt: "NO" "ACTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4902  */
         {
 
 // C: 		$$ = model.ReferOptionNoAction
@@ -35820,7 +35820,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                342 => { // ReferOpt: "SET" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4902  */
+                342 => { // ReferOpt: "SET" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":4909  */
         {
 
 // C: 		$$ = model.ReferOptionSetDefault
@@ -35831,7 +35831,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                347 => { // BuiltinFunction: '(' BuiltinFunction ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4930  */
+                347 => { // BuiltinFunction: '(' BuiltinFunction ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4937  */
         {
 
 // C: 		$$ = $2.(*ast.FuncCallExpr)
@@ -35840,7 +35840,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                348 => { // BuiltinFunction: "identifier" '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4937  */
+                348 => { // BuiltinFunction: "identifier" '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4944  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -35851,7 +35851,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                349 => { // BuiltinFunction: "identifier" '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4946  */
+                349 => { // BuiltinFunction: "identifier" '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4953  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -35863,7 +35863,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                350 => { // BuiltinFunction: "REPLACE" '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4956  */
+                350 => { // BuiltinFunction: "REPLACE" '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4963  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -35875,7 +35875,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                351 => { // NowSymOptionFractionParentheses: '(' NowSymOptionFractionParentheses ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4968  */
+                351 => { // NowSymOptionFractionParentheses: '(' NowSymOptionFractionParentheses ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4975  */
         {
 
 // C: 		$$ = $2.(*ast.FuncCallExpr)
@@ -35884,7 +35884,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                353 => { // NowSymOptionFraction: NowSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":4978  */
+                353 => { // NowSymOptionFraction: NowSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":4985  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_TIMESTAMP")}
@@ -35893,7 +35893,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                354 => { // NowSymOptionFraction: NowSymFunc '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4985  */
+                354 => { // NowSymOptionFraction: NowSymFunc '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4992  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_TIMESTAMP")}
@@ -35902,7 +35902,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                355 => { // NowSymOptionFraction: NowSymFunc '(' NUM ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4992  */
+                355 => { // NowSymOptionFraction: NowSymFunc '(' NUM ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4999  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_TIMESTAMP"), Args: []ast.ExprNode{ast.NewValueExpr($3, parser.charset, parser.collation)}}
@@ -35911,7 +35911,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                356 => { // NowSymOptionFraction: CurdateSym '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":4999  */
+                356 => { // NowSymOptionFraction: CurdateSym '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5006  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_DATE")}
@@ -35920,7 +35920,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                357 => { // NowSymOptionFraction: "CURRENT_DATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5006  */
+                357 => { // NowSymOptionFraction: "CURRENT_DATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5013  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr("CURRENT_DATE")}
@@ -35929,7 +35929,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                358 => { // NextValueForSequenceParentheses: '(' NextValueForSequenceParentheses ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5015  */
+                358 => { // NextValueForSequenceParentheses: '(' NextValueForSequenceParentheses ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5022  */
         {
 
 // C: 		$$ = $2.(*ast.FuncCallExpr)
@@ -35938,7 +35938,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                360 => { // NextValueForSequence: "NEXT" "VALUE" "FOR" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":5025  */
+                360 => { // NextValueForSequence: "NEXT" "VALUE" "FOR" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":5032  */
         {
 
 // C: 		objNameExpr := &ast.TableNameExpr{
@@ -35953,7 +35953,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                361 => { // NextValueForSequence: "NEXTVAL" '(' TableName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5038  */
+                361 => { // NextValueForSequence: "NEXTVAL" '(' TableName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5045  */
         {
 
 // C: 		objNameExpr := &ast.TableNameExpr{
@@ -35968,7 +35968,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                371 => { // SignedLiteral: Literal/* "grammar/mysql-tidb/adapted/parser_adapt.y":5072  */
+                371 => { // SignedLiteral: Literal/* "grammar/mysql-tidb/adapted/parser_adapt.y":5079  */
         {
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
@@ -35977,7 +35977,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                372 => { // SignedLiteral: '+' NumLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":5079  */
+                372 => { // SignedLiteral: '+' NumLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":5086  */
         {
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Plus, V: ast.NewValueExpr($2, parser.charset, parser.collation)}
@@ -35986,7 +35986,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                373 => { // SignedLiteral: '-' NumLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":5086  */
+                373 => { // SignedLiteral: '-' NumLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":5093  */
         {
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Minus, V: ast.NewValueExpr($2, parser.charset, parser.collation)}
@@ -35995,7 +35995,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                377 => { // StatsType: "CARDINALITY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5100  */
+                377 => { // StatsType: "CARDINALITY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5107  */
         {
 
 // C: 		$$ = ast.StatsTypeCardinality
@@ -36004,7 +36004,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                378 => { // StatsType: "DEPENDENCY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5107  */
+                378 => { // StatsType: "DEPENDENCY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5114  */
         {
 
 // C: 		$$ = ast.StatsTypeDependency
@@ -36013,7 +36013,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                379 => { // StatsType: "CORRELATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5114  */
+                379 => { // StatsType: "CORRELATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5121  */
         {
 
 // C: 		$$ = ast.StatsTypeCorrelation
@@ -36022,7 +36022,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                380 => { // BindingStatusType: "ENABLED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5123  */
+                380 => { // BindingStatusType: "ENABLED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5130  */
         {
 
 // C: 		$$ = ast.BindingStatusTypeEnabled
@@ -36031,7 +36031,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                381 => { // BindingStatusType: "DISABLED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5130  */
+                381 => { // BindingStatusType: "DISABLED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5137  */
         {
 
 // C: 		$$ = ast.BindingStatusTypeDisabled
@@ -36040,7 +36040,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                382 => { // CreateStatisticsStmt: "CREATE" "STATISTICS" IfNotExists Identifier '(' StatsType ')' "ON" TableName '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5139  */
+                382 => { // CreateStatisticsStmt: "CREATE" "STATISTICS" IfNotExists Identifier '(' StatsType ')' "ON" TableName '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5146  */
         {
 
 // C: 		$$ = &ast.CreateStatisticsStmt{
@@ -36055,7 +36055,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                383 => { // DropStatisticsStmt: "DROP" "STATISTICS" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":5154  */
+                383 => { // DropStatisticsStmt: "DROP" "STATISTICS" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":5161  */
         {
 
 // C: 		$$ = &ast.DropStatisticsStmt{StatsName: $3}
@@ -36064,7 +36064,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                384 => { // CreateIndexStmt: "CREATE" IndexKeyTypeOpt "INDEX" IfNotExists Identifier IndexTypeOpt "ON" TableName '(' IndexPartSpecificationList ')' IndexOptionList IndexLockAndAlgorithmOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5193  */
+                384 => { // CreateIndexStmt: "CREATE" IndexKeyTypeOpt "INDEX" IfNotExists Identifier IndexTypeOpt "ON" TableName '(' IndexPartSpecificationList ')' IndexOptionList IndexLockAndAlgorithmOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5200  */
         {
 
 // C: 		var indexOption *ast.IndexOption
@@ -36120,7 +36120,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                385 => { // IndexPartSpecificationListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5248  */
+                385 => { // IndexPartSpecificationListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5255  */
         {
 
 // C: 		$$ = ([]*ast.IndexPartSpecification)(nil)
@@ -36129,7 +36129,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                386 => { // IndexPartSpecificationListOpt: '(' IndexPartSpecificationList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5255  */
+                386 => { // IndexPartSpecificationListOpt: '(' IndexPartSpecificationList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5262  */
         {
 
 // C: 		$$ = $2
@@ -36138,7 +36138,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                387 => { // IndexPartSpecificationList: IndexPartSpecification/* "grammar/mysql-tidb/adapted/parser_adapt.y":5264  */
+                387 => { // IndexPartSpecificationList: IndexPartSpecification/* "grammar/mysql-tidb/adapted/parser_adapt.y":5271  */
         {
 
 // C: 		$$ = []*ast.IndexPartSpecification{$1.(*ast.IndexPartSpecification)}
@@ -36147,7 +36147,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                388 => { // IndexPartSpecificationList: IndexPartSpecificationList ',' IndexPartSpecification/* "grammar/mysql-tidb/adapted/parser_adapt.y":5271  */
+                388 => { // IndexPartSpecificationList: IndexPartSpecificationList ',' IndexPartSpecification/* "grammar/mysql-tidb/adapted/parser_adapt.y":5278  */
         {
 
 // C: 		$$ = append($1.([]*ast.IndexPartSpecification), $3.(*ast.IndexPartSpecification))
@@ -36156,7 +36156,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                389 => { // IndexPartSpecification: ColumnName OptFieldLen OptOrder/* "grammar/mysql-tidb/adapted/parser_adapt.y":5280  */
+                389 => { // IndexPartSpecification: ColumnName OptFieldLen OptOrder/* "grammar/mysql-tidb/adapted/parser_adapt.y":5287  */
         {
 
 // C: 		$$ = &ast.IndexPartSpecification{Column: $1.(*ast.ColumnName), Length: $2.(int), Desc: $3.(bool)}
@@ -36165,7 +36165,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                390 => { // IndexPartSpecification: '(' Expression ')' OptOrder/* "grammar/mysql-tidb/adapted/parser_adapt.y":5287  */
+                390 => { // IndexPartSpecification: '(' Expression ')' OptOrder/* "grammar/mysql-tidb/adapted/parser_adapt.y":5294  */
         {
 
 // C: 		$$ = &ast.IndexPartSpecification{Expr: $2, Desc: $4.(bool)}
@@ -36174,7 +36174,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                391 => { // IndexLockAndAlgorithmOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5295  */
+                391 => { // IndexLockAndAlgorithmOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5302  */
         {
 
 // C: 		$$ = nil
@@ -36183,7 +36183,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                392 => { // IndexLockAndAlgorithmOpt: LockClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":5302  */
+                392 => { // IndexLockAndAlgorithmOpt: LockClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":5309  */
         {
 
 // C: 		$$ = &ast.IndexLockAndAlgorithm{
@@ -36195,7 +36195,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                393 => { // IndexLockAndAlgorithmOpt: AlgorithmClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":5312  */
+                393 => { // IndexLockAndAlgorithmOpt: AlgorithmClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":5319  */
         {
 
 // C: 		$$ = &ast.IndexLockAndAlgorithm{
@@ -36207,7 +36207,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                394 => { // IndexLockAndAlgorithmOpt: LockClause AlgorithmClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":5322  */
+                394 => { // IndexLockAndAlgorithmOpt: LockClause AlgorithmClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":5329  */
         {
 
 // C: 		$$ = &ast.IndexLockAndAlgorithm{
@@ -36219,7 +36219,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                395 => { // IndexLockAndAlgorithmOpt: AlgorithmClause LockClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":5332  */
+                395 => { // IndexLockAndAlgorithmOpt: AlgorithmClause LockClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":5339  */
         {
 
 // C: 		$$ = &ast.IndexLockAndAlgorithm{
@@ -36231,7 +36231,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                396 => { // IndexKeyTypeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5343  */
+                396 => { // IndexKeyTypeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5350  */
         {
 
 // C: 		$$ = ast.IndexKeyTypeNone
@@ -36240,7 +36240,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                397 => { // IndexKeyTypeOpt: "UNIQUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5350  */
+                397 => { // IndexKeyTypeOpt: "UNIQUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5357  */
         {
 
 // C: 		$$ = ast.IndexKeyTypeUnique
@@ -36249,7 +36249,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                398 => { // IndexKeyTypeOpt: "SPATIAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5357  */
+                398 => { // IndexKeyTypeOpt: "SPATIAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5364  */
         {
 
 // C: 		$$ = ast.IndexKeyTypeSpatial
@@ -36258,7 +36258,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                399 => { // IndexKeyTypeOpt: "FULLTEXT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5364  */
+                399 => { // IndexKeyTypeOpt: "FULLTEXT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5371  */
         {
 
 // C: 		$$ = ast.IndexKeyTypeFullText
@@ -36267,7 +36267,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                400 => { // IndexKeyTypeOpt: "VECTOR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5371  */
+                400 => { // IndexKeyTypeOpt: "VECTOR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5378  */
         {
 
 // C: 		$$ = ast.IndexKeyTypeVector
@@ -36276,7 +36276,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                401 => { // AlterDatabaseStmt: "ALTER" DatabaseSym DBName DatabaseOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":5392  */
+                401 => { // AlterDatabaseStmt: "ALTER" DatabaseSym DBName DatabaseOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":5399  */
         {
 
 // C: 		$$ = &ast.AlterDatabaseStmt{
@@ -36289,7 +36289,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                402 => { // AlterDatabaseStmt: "ALTER" DatabaseSym DatabaseOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":5403  */
+                402 => { // AlterDatabaseStmt: "ALTER" DatabaseSym DatabaseOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":5410  */
         {
 
 // C: 		$$ = &ast.AlterDatabaseStmt{
@@ -36302,7 +36302,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                403 => { // CreateDatabaseStmt: "CREATE" DatabaseSym IfNotExists DBName DatabaseOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5427  */
+                403 => { // CreateDatabaseStmt: "CREATE" DatabaseSym IfNotExists DBName DatabaseOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5434  */
         {
 
 // C: 		$$ = &ast.CreateDatabaseStmt{
@@ -36315,7 +36315,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                408 => { // DatabaseOption: DefaultKwdOpt CharsetKw EqOpt CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":5450  */
+                408 => { // DatabaseOption: DefaultKwdOpt CharsetKw EqOpt CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":5457  */
         {
 
 // C: 		$$ = &ast.DatabaseOption{Tp: ast.DatabaseOptionCharset, Value: $4}
@@ -36324,7 +36324,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                409 => { // DatabaseOption: DefaultKwdOpt "COLLATE" EqOpt CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":5457  */
+                409 => { // DatabaseOption: DefaultKwdOpt "COLLATE" EqOpt CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":5464  */
         {
 
 // C: 		$$ = &ast.DatabaseOption{Tp: ast.DatabaseOptionCollate, Value: $4}
@@ -36333,7 +36333,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                410 => { // DatabaseOption: DefaultKwdOpt "ENCRYPTION" EqOpt EncryptionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5464  */
+                410 => { // DatabaseOption: DefaultKwdOpt "ENCRYPTION" EqOpt EncryptionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5471  */
         {
 
 // C: 		$$ = &ast.DatabaseOption{Tp: ast.DatabaseOptionEncryption, Value: $4}
@@ -36342,7 +36342,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                411 => { // DatabaseOption: DefaultKwdOpt PlacementPolicyOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":5471  */
+                411 => { // DatabaseOption: DefaultKwdOpt PlacementPolicyOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":5478  */
         {
 
 // C: 		placementOptions := $2.(*ast.PlacementOption)
@@ -36357,7 +36357,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                412 => { // DatabaseOption: PlacementPolicyOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":5484  */
+                412 => { // DatabaseOption: PlacementPolicyOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":5491  */
         {
 
 // C: 		placementOptions := $1.(*ast.PlacementOption)
@@ -36372,7 +36372,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                413 => { // DatabaseOption: "SET" "TIFLASH" "REPLICA" LengthNum LocationLabelList/* "grammar/mysql-tidb/adapted/parser_adapt.y":5497  */
+                413 => { // DatabaseOption: "SET" "TIFLASH" "REPLICA" LengthNum LocationLabelList/* "grammar/mysql-tidb/adapted/parser_adapt.y":5504  */
         {
 
 // C: 		tiflashReplicaSpec := &ast.TiFlashReplicaSpec{
@@ -36388,7 +36388,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                414 => { // DatabaseOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5512  */
+                414 => { // DatabaseOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5519  */
         {
 
 // C: 		$$ = []*ast.DatabaseOption{}
@@ -36397,7 +36397,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                416 => { // DatabaseOptionList: DatabaseOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":5522  */
+                416 => { // DatabaseOptionList: DatabaseOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":5529  */
         {
 
 // C: 		$$ = []*ast.DatabaseOption{$1.(*ast.DatabaseOption)}
@@ -36406,7 +36406,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                417 => { // DatabaseOptionList: DatabaseOptionList DatabaseOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":5529  */
+                417 => { // DatabaseOptionList: DatabaseOptionList DatabaseOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":5536  */
         {
 
 // C: 		$$ = append($1.([]*ast.DatabaseOption), $2.(*ast.DatabaseOption))
@@ -36415,7 +36415,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                418 => { // CreateTableStmt: "CREATE" OptTemporary "TABLE" IfNotExists TableName TableElementListOpt CreateTableOptionListOpt PartitionOpt DuplicateOpt AsOpt CreateTableSelectOpt OnCommitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5553  */
+                418 => { // CreateTableStmt: "CREATE" OptTemporary "TABLE" IfNotExists TableName TableElementListOpt CreateTableOptionListOpt PartitionOpt DuplicateOpt AsOpt CreateTableSelectOpt OnCommitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5560  */
         {
 
 // C: 		stmt := $6.(*ast.CreateTableStmt)
@@ -36441,7 +36441,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                419 => { // CreateTableStmt: "CREATE" OptTemporary "TABLE" IfNotExists TableName LikeTableWithOrWithoutParen OnCommitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5577  */
+                419 => { // CreateTableStmt: "CREATE" OptTemporary "TABLE" IfNotExists TableName LikeTableWithOrWithoutParen OnCommitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5584  */
         {
 
 // C: 		tmp := &ast.CreateTableStmt{
@@ -36463,7 +36463,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                420 => { // OnCommitOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5598  */
+                420 => { // OnCommitOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5605  */
         {
 
 // C: 		$$ = nil
@@ -36472,7 +36472,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                421 => { // OnCommitOpt: "ON" "COMMIT" "DELETE" "ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5605  */
+                421 => { // OnCommitOpt: "ON" "COMMIT" "DELETE" "ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5612  */
         {
 
 // C: 		$$ = true
@@ -36481,7 +36481,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                422 => { // OnCommitOpt: "ON" "COMMIT" "PRESERVE" "ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5612  */
+                422 => { // OnCommitOpt: "ON" "COMMIT" "PRESERVE" "ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5619  */
         {
 
 // C: 		$$ = false
@@ -36490,11 +36490,11 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                423 => { // DefaultKwdOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5621  */
+                423 => { // DefaultKwdOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5628  */
         {}
                 }
 
-                425 => { // PartitionOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5625  */
+                425 => { // PartitionOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5632  */
         {
 
 // C: 		$$ = nil
@@ -36503,7 +36503,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                426 => { // PartitionOpt: "PARTITION" "BY" PartitionMethod PartitionNumOpt SubPartitionOpt PartitionDefinitionListOpt UpdateIndexesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5632  */
+                426 => { // PartitionOpt: "PARTITION" "BY" PartitionMethod PartitionNumOpt SubPartitionOpt PartitionDefinitionListOpt UpdateIndexesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5639  */
         {
 
 // C: 		method := $3.(*ast.PartitionMethod)
@@ -36527,7 +36527,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                427 => { // GlobalOrLocal: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5656  */
+                427 => { // GlobalOrLocal: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5663  */
         {
 
 // C: 		$$ = false
@@ -36536,7 +36536,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                428 => { // GlobalOrLocal: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5663  */
+                428 => { // GlobalOrLocal: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5670  */
         {
 
 // C: 		$$ = true
@@ -36545,7 +36545,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                429 => { // UpdateIndexElem: Identifier GlobalOrLocal/* "grammar/mysql-tidb/adapted/parser_adapt.y":5672  */
+                429 => { // UpdateIndexElem: Identifier GlobalOrLocal/* "grammar/mysql-tidb/adapted/parser_adapt.y":5679  */
         {
 
 // C: 		opt := &ast.IndexOption{Global: $2.(bool)}
@@ -36558,7 +36558,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                430 => { // UpdateIndexesList: UpdateIndexElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":5685  */
+                430 => { // UpdateIndexesList: UpdateIndexElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":5692  */
         {
 
 // C: 		$$ = []*ast.Constraint{$1.(*ast.Constraint)}
@@ -36567,7 +36567,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                431 => { // UpdateIndexesList: UpdateIndexesList ',' UpdateIndexElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":5692  */
+                431 => { // UpdateIndexesList: UpdateIndexesList ',' UpdateIndexElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":5699  */
         {
 
 // C: 		$$ = append($1.([]*ast.Constraint), $3.(*ast.Constraint))
@@ -36576,7 +36576,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                432 => { // UpdateIndexesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5700  */
+                432 => { // UpdateIndexesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5707  */
         {
 
 // C: 		$$ = nil
@@ -36585,7 +36585,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                433 => { // UpdateIndexesOpt: "UPDATE" "INDEXES" '(' UpdateIndexesList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5707  */
+                433 => { // UpdateIndexesOpt: "UPDATE" "INDEXES" '(' UpdateIndexesList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5714  */
         {
 
 // C: 		$$ = $4
@@ -36594,7 +36594,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                434 => { // SubPartitionMethod: LinearOpt "KEY" PartitionKeyAlgorithmOpt '(' ColumnNameListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5716  */
+                434 => { // SubPartitionMethod: LinearOpt "KEY" PartitionKeyAlgorithmOpt '(' ColumnNameListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5723  */
         {
 
 // C: 		keyAlgorithm, _ := $3.(*ast.PartitionKeyAlgorithm)
@@ -36609,7 +36609,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                435 => { // SubPartitionMethod: LinearOpt "HASH" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5729  */
+                435 => { // SubPartitionMethod: LinearOpt "HASH" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5736  */
         {
 
 // C: 		$$ = &ast.PartitionMethod{
@@ -36622,7 +36622,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                436 => { // PartitionKeyAlgorithmOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5742  */
+                436 => { // PartitionKeyAlgorithmOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5749  */
         {
 
 // C: 		$$ = nil
@@ -36631,7 +36631,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                437 => { // PartitionKeyAlgorithmOpt: "ALGORITHM" "=" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":5749  */
+                437 => { // PartitionKeyAlgorithmOpt: "ALGORITHM" "=" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":5756  */
         {
 
 // C: 		tp := getUint64FromNUM($3)
@@ -36647,7 +36647,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                439 => { // PartitionMethod: "RANGE" '(' BitExpr ')' PartitionIntervalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5766  */
+                439 => { // PartitionMethod: "RANGE" '(' BitExpr ')' PartitionIntervalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5773  */
         {
 
 // C: 		partitionInterval, _ := $5.(*ast.PartitionInterval)
@@ -36661,7 +36661,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                440 => { // PartitionMethod: "RANGE" FieldsOrColumns '(' ColumnNameList ')' PartitionIntervalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5778  */
+                440 => { // PartitionMethod: "RANGE" FieldsOrColumns '(' ColumnNameList ')' PartitionIntervalOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5785  */
         {
 
 // C: 		partitionInterval, _ := $6.(*ast.PartitionInterval)
@@ -36675,7 +36675,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                441 => { // PartitionMethod: "LIST" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5790  */
+                441 => { // PartitionMethod: "LIST" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5797  */
         {
 
 // C: 		$$ = &ast.PartitionMethod{
@@ -36687,7 +36687,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                442 => { // PartitionMethod: "LIST" FieldsOrColumns '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5800  */
+                442 => { // PartitionMethod: "LIST" FieldsOrColumns '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5807  */
         {
 
 // C: 		$$ = &ast.PartitionMethod{
@@ -36699,7 +36699,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                443 => { // PartitionMethod: "SYSTEM_TIME" "INTERVAL" Expression TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":5810  */
+                443 => { // PartitionMethod: "SYSTEM_TIME" "INTERVAL" Expression TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":5817  */
         {
 
 // C: 		$$ = &ast.PartitionMethod{
@@ -36712,7 +36712,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                444 => { // PartitionMethod: "SYSTEM_TIME" "LIMIT" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":5821  */
+                444 => { // PartitionMethod: "SYSTEM_TIME" "LIMIT" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":5828  */
         {
 
 // C: 		$$ = &ast.PartitionMethod{
@@ -36724,7 +36724,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                445 => { // PartitionMethod: "SYSTEM_TIME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5831  */
+                445 => { // PartitionMethod: "SYSTEM_TIME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5838  */
         {
 
 // C: 		$$ = &ast.PartitionMethod{
@@ -36735,7 +36735,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                446 => { // PartitionIntervalOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5841  */
+                446 => { // PartitionIntervalOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5848  */
         {
 
 // C: 		$$ = nil
@@ -36744,7 +36744,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                447 => { // PartitionIntervalOpt: "INTERVAL" '(' IntervalExpr ')' FirstAndLastPartOpt NullPartOpt MaxValPartOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5848  */
+                447 => { // PartitionIntervalOpt: "INTERVAL" '(' IntervalExpr ')' FirstAndLastPartOpt NullPartOpt MaxValPartOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5855  */
         {
 
 // C: 		partitionInterval := &ast.PartitionInterval{
@@ -36763,7 +36763,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                448 => { // IntervalExpr: BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":5867  */
+                448 => { // IntervalExpr: BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":5874  */
         {
 
 // C: 		$$ = ast.PartitionIntervalExpr{Expr: $1, TimeUnit: ast.TimeUnitInvalid}
@@ -36772,7 +36772,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                449 => { // IntervalExpr: BitExpr TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":5874  */
+                449 => { // IntervalExpr: BitExpr TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":5881  */
         {
 
 // C: 		$$ = ast.PartitionIntervalExpr{Expr: $1, TimeUnit: $2.(ast.TimeUnitType)}
@@ -36781,7 +36781,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                450 => { // NullPartOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5882  */
+                450 => { // NullPartOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5889  */
         {
 
 // C: 		$$ = false
@@ -36790,7 +36790,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                451 => { // NullPartOpt: "NULL" "PARTITION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5889  */
+                451 => { // NullPartOpt: "NULL" "PARTITION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5896  */
         {
 
 // C: 		$$ = true
@@ -36799,7 +36799,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                452 => { // MaxValPartOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5897  */
+                452 => { // MaxValPartOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5904  */
         {
 
 // C: 		$$ = false
@@ -36808,7 +36808,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                453 => { // MaxValPartOpt: "MAXVALUE" "PARTITION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5904  */
+                453 => { // MaxValPartOpt: "MAXVALUE" "PARTITION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":5911  */
         {
 
 // C: 		$$ = true
@@ -36817,7 +36817,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                454 => { // FirstAndLastPartOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5912  */
+                454 => { // FirstAndLastPartOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5919  */
         {
 
 // C: 		$$ = ast.PartitionInterval{} // First/LastRangeEnd defaults to nil
@@ -36826,7 +36826,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                455 => { // FirstAndLastPartOpt: "FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' "LAST" "PARTITION" "LESS" "THAN" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5919  */
+                455 => { // FirstAndLastPartOpt: "FIRST" "PARTITION" "LESS" "THAN" '(' BitExpr ')' "LAST" "PARTITION" "LESS" "THAN" '(' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":5926  */
         {
 
 // C: 		first := $6.(ast.ExprNode)
@@ -36840,7 +36840,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                456 => { // LinearOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5932  */
+                456 => { // LinearOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5939  */
         {
 
 // C: 		$$ = ""
@@ -36849,7 +36849,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                458 => { // SubPartitionOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5941  */
+                458 => { // SubPartitionOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5948  */
         {
 
 // C: 		$$ = nil
@@ -36858,7 +36858,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                459 => { // SubPartitionOpt: "SUBPARTITION" "BY" SubPartitionMethod SubPartitionNumOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5948  */
+                459 => { // SubPartitionOpt: "SUBPARTITION" "BY" SubPartitionMethod SubPartitionNumOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":5955  */
         {
 
 // C: 		method := $3.(*ast.PartitionMethod)
@@ -36869,7 +36869,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                460 => { // SubPartitionNumOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5958  */
+                460 => { // SubPartitionNumOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5965  */
         {
 
 // C: 		$$ = uint64(0)
@@ -36878,7 +36878,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                461 => { // SubPartitionNumOpt: "SUBPARTITIONS" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":5965  */
+                461 => { // SubPartitionNumOpt: "SUBPARTITIONS" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":5972  */
         {
 
 // C: 		res := $2.(uint64)
@@ -36892,7 +36892,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                462 => { // PartitionNumOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5978  */
+                462 => { // PartitionNumOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5985  */
         {
 
 // C: 		$$ = uint64(0)
@@ -36901,7 +36901,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                463 => { // PartitionNumOpt: "PARTITIONS" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":5985  */
+                463 => { // PartitionNumOpt: "PARTITIONS" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":5992  */
         {
 
 // C: 		res := $2.(uint64)
@@ -36915,7 +36915,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                464 => { // PartitionDefinitionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":5999  */
+                464 => { // PartitionDefinitionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6006  */
         {
 
 // C: 		$$ = nil
@@ -36924,7 +36924,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                465 => { // PartitionDefinitionListOpt: '(' PartitionDefinitionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6006  */
+                465 => { // PartitionDefinitionListOpt: '(' PartitionDefinitionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6013  */
         {
 
 // C: 		$$ = $2.([]*ast.PartitionDefinition)
@@ -36933,7 +36933,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                466 => { // PartitionDefinitionList: PartitionDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":6015  */
+                466 => { // PartitionDefinitionList: PartitionDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":6022  */
         {
 
 // C: 		$$ = []*ast.PartitionDefinition{$1.(*ast.PartitionDefinition)}
@@ -36942,7 +36942,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                467 => { // PartitionDefinitionList: PartitionDefinitionList ',' PartitionDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":6022  */
+                467 => { // PartitionDefinitionList: PartitionDefinitionList ',' PartitionDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":6029  */
         {
 
 // C: 		$$ = append($1.([]*ast.PartitionDefinition), $3.(*ast.PartitionDefinition))
@@ -36951,7 +36951,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                468 => { // PartitionDefinition: "PARTITION" Identifier PartDefValuesOpt PartDefOptionList SubPartDefinitionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6031  */
+                468 => { // PartitionDefinition: "PARTITION" Identifier PartDefValuesOpt PartDefOptionList SubPartDefinitionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6038  */
         {
 
 // C: 		$$ = &ast.PartitionDefinition{
@@ -36965,7 +36965,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                469 => { // SubPartDefinitionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6045  */
+                469 => { // SubPartDefinitionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6052  */
         {
 
 // C: 		$$ = make([]*ast.SubPartitionDefinition, 0)
@@ -36974,7 +36974,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                470 => { // SubPartDefinitionListOpt: '(' SubPartDefinitionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6052  */
+                470 => { // SubPartDefinitionListOpt: '(' SubPartDefinitionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6059  */
         {
 
 // C: 		$$ = $2
@@ -36983,7 +36983,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                471 => { // SubPartDefinitionList: SubPartDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":6061  */
+                471 => { // SubPartDefinitionList: SubPartDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":6068  */
         {
 
 // C: 		$$ = []*ast.SubPartitionDefinition{$1.(*ast.SubPartitionDefinition)}
@@ -36992,7 +36992,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                472 => { // SubPartDefinitionList: SubPartDefinitionList ',' SubPartDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":6068  */
+                472 => { // SubPartDefinitionList: SubPartDefinitionList ',' SubPartDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":6075  */
         {
 
 // C: 		list := $1.([]*ast.SubPartitionDefinition)
@@ -37002,7 +37002,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                473 => { // SubPartDefinition: "SUBPARTITION" Identifier PartDefOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6078  */
+                473 => { // SubPartDefinition: "SUBPARTITION" Identifier PartDefOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6085  */
         {
 
 // C: 		$$ = &ast.SubPartitionDefinition{
@@ -37014,7 +37014,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                474 => { // PartDefOptionList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6090  */
+                474 => { // PartDefOptionList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6097  */
         {
 
 // C: 		$$ = make([]*ast.TableOption, 0)
@@ -37023,7 +37023,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                475 => { // PartDefOptionList: PartDefOptionList PartDefOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":6097  */
+                475 => { // PartDefOptionList: PartDefOptionList PartDefOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":6104  */
         {
 
 // C: 		list := $1.([]*ast.TableOption)
@@ -37033,7 +37033,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                476 => { // PartDefOption: "COMMENT" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6107  */
+                476 => { // PartDefOption: "COMMENT" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6114  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionComment, StrValue: $3}
@@ -37042,7 +37042,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                477 => { // PartDefOption: "ENGINE" EqOpt StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6114  */
+                477 => { // PartDefOption: "ENGINE" EqOpt StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6121  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionEngine, StrValue: $3}
@@ -37051,7 +37051,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                478 => { // PartDefOption: "STORAGE" "ENGINE" EqOpt StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6121  */
+                478 => { // PartDefOption: "STORAGE" "ENGINE" EqOpt StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6128  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionEngine, StrValue: $4}
@@ -37060,7 +37060,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                479 => { // PartDefOption: "INSERT_METHOD" EqOpt StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6128  */
+                479 => { // PartDefOption: "INSERT_METHOD" EqOpt StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6135  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionInsertMethod, StrValue: $3}
@@ -37069,7 +37069,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                480 => { // PartDefOption: "DATA" "DIRECTORY" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6135  */
+                480 => { // PartDefOption: "DATA" "DIRECTORY" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6142  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionDataDirectory, StrValue: $4}
@@ -37078,7 +37078,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                481 => { // PartDefOption: "INDEX" "DIRECTORY" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6142  */
+                481 => { // PartDefOption: "INDEX" "DIRECTORY" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6149  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionIndexDirectory, StrValue: $4}
@@ -37087,7 +37087,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                482 => { // PartDefOption: "MAX_ROWS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":6149  */
+                482 => { // PartDefOption: "MAX_ROWS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":6156  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionMaxRows, UintValue: $3.(uint64)}
@@ -37096,7 +37096,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                483 => { // PartDefOption: "MIN_ROWS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":6156  */
+                483 => { // PartDefOption: "MIN_ROWS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":6163  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionMinRows, UintValue: $3.(uint64)}
@@ -37105,7 +37105,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                484 => { // PartDefOption: "TABLESPACE" EqOpt Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":6163  */
+                484 => { // PartDefOption: "TABLESPACE" EqOpt Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":6170  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionTablespace, StrValue: $3}
@@ -37114,7 +37114,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                485 => { // PartDefOption: "NODEGROUP" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":6170  */
+                485 => { // PartDefOption: "NODEGROUP" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":6177  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionNodegroup, UintValue: $3.(uint64)}
@@ -37123,7 +37123,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                486 => { // PartDefOption: PlacementPolicyOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":6177  */
+                486 => { // PartDefOption: PlacementPolicyOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":6184  */
         {
 
 // C: 		placementOptions := $1.(*ast.PlacementOption)
@@ -37138,7 +37138,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                487 => { // PartDefValuesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6191  */
+                487 => { // PartDefValuesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6198  */
         {
 
 // C: 		$$ = &ast.PartitionDefinitionClauseNone{}
@@ -37147,7 +37147,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                488 => { // PartDefValuesOpt: "VALUES" "LESS" "THAN" "MAXVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6198  */
+                488 => { // PartDefValuesOpt: "VALUES" "LESS" "THAN" "MAXVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6205  */
         {
 
 // C: 		$$ = &ast.PartitionDefinitionClauseLessThan{
@@ -37158,7 +37158,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                489 => { // PartDefValuesOpt: "VALUES" "LESS" "THAN" '(' MaxValueOrExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6207  */
+                489 => { // PartDefValuesOpt: "VALUES" "LESS" "THAN" '(' MaxValueOrExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6214  */
         {
 
 // C: 		$$ = &ast.PartitionDefinitionClauseLessThan{
@@ -37169,7 +37169,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                490 => { // PartDefValuesOpt: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6216  */
+                490 => { // PartDefValuesOpt: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6223  */
         {
 
 // C: 		$$ = &ast.PartitionDefinitionClauseIn{
@@ -37180,7 +37180,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                491 => { // PartDefValuesOpt: "VALUES" "IN" '(' DefaultOrExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6225  */
+                491 => { // PartDefValuesOpt: "VALUES" "IN" '(' DefaultOrExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6232  */
         {
 
 // C: 		exprs := $4.([]ast.ExprNode)
@@ -37198,7 +37198,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                492 => { // PartDefValuesOpt: "HISTORY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6241  */
+                492 => { // PartDefValuesOpt: "HISTORY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6248  */
         {
 
 // C: 		$$ = &ast.PartitionDefinitionClauseHistory{Current: false}
@@ -37207,7 +37207,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                493 => { // PartDefValuesOpt: "CURRENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6248  */
+                493 => { // PartDefValuesOpt: "CURRENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6255  */
         {
 
 // C: 		$$ = &ast.PartitionDefinitionClauseHistory{Current: true}
@@ -37216,7 +37216,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                494 => { // DuplicateOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6256  */
+                494 => { // DuplicateOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6263  */
         {
 
 // C: 		$$ = ast.OnDuplicateKeyHandlingError
@@ -37225,7 +37225,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                495 => { // DuplicateOpt: "IGNORE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6263  */
+                495 => { // DuplicateOpt: "IGNORE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6270  */
         {
 
 // C: 		$$ = ast.OnDuplicateKeyHandlingIgnore
@@ -37234,7 +37234,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                496 => { // DuplicateOpt: "REPLACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6270  */
+                496 => { // DuplicateOpt: "REPLACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6277  */
         {
 
 // C: 		$$ = ast.OnDuplicateKeyHandlingReplace
@@ -37243,15 +37243,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                497 => { // AsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6278  */
+                497 => { // AsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6285  */
         {}
                 }
 
-                498 => { // AsOpt: "AS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6280  */
+                498 => { // AsOpt: "AS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6287  */
         {}
                 }
 
-                499 => { // CreateTableSelectOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6284  */
+                499 => { // CreateTableSelectOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6291  */
         {
 
 // C: 		$$ = &ast.CreateTableStmt{}
@@ -37260,7 +37260,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                500 => { // CreateTableSelectOpt: SetOprStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6291  */
+                500 => { // CreateTableSelectOpt: SetOprStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6298  */
         {
 
 // C: 		$$ = &ast.CreateTableStmt{Select: $1.(ast.ResultSetNode)}
@@ -37269,7 +37269,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                501 => { // CreateTableSelectOpt: SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6298  */
+                501 => { // CreateTableSelectOpt: SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6305  */
         {
 
 // C: 		$$ = &ast.CreateTableStmt{Select: $1.(ast.ResultSetNode)}
@@ -37278,7 +37278,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                502 => { // CreateTableSelectOpt: SelectStmtWithClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":6305  */
+                502 => { // CreateTableSelectOpt: SelectStmtWithClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":6312  */
         {
 
 // C: 		$$ = &ast.CreateTableStmt{Select: $1.(ast.ResultSetNode)}
@@ -37287,7 +37287,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                503 => { // CreateTableSelectOpt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":6312  */
+                503 => { // CreateTableSelectOpt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":6319  */
         {
 
 // C: 		var sel ast.ResultSetNode
@@ -37305,7 +37305,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                507 => { // CreateViewSelectOpt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":6333  */
+                507 => { // CreateViewSelectOpt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":6340  */
         {
 
 // C: 		var sel ast.StmtNode
@@ -37323,7 +37323,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                508 => { // LikeTableWithOrWithoutParen: "LIKE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6351  */
+                508 => { // LikeTableWithOrWithoutParen: "LIKE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6358  */
         {
 
 // C: 		$$ = $2
@@ -37332,7 +37332,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                509 => { // LikeTableWithOrWithoutParen: '(' "LIKE" TableName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6358  */
+                509 => { // LikeTableWithOrWithoutParen: '(' "LIKE" TableName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6365  */
         {
 
 // C: 		$$ = $3
@@ -37341,7 +37341,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                510 => { // CreateViewStmt: "CREATE" OrReplace ViewAlgorithm ViewDefiner ViewSQLSecurity "VIEW" ViewName ViewFieldList "AS" CreateViewSelectOpt ViewCheckOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":6375  */
+                510 => { // CreateViewStmt: "CREATE" OrReplace ViewAlgorithm ViewDefiner ViewSQLSecurity "VIEW" ViewName ViewFieldList "AS" CreateViewSelectOpt ViewCheckOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":6382  */
         {
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt-1])
@@ -37371,7 +37371,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                511 => { // OrReplace: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6405  */
+                511 => { // OrReplace: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6412  */
         {
 
 // C: 		$$ = false
@@ -37380,7 +37380,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                512 => { // OrReplace: "OR" "REPLACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6412  */
+                512 => { // OrReplace: "OR" "REPLACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6419  */
         {
 
 // C: 		$$ = true
@@ -37389,7 +37389,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                513 => { // ViewAlgorithm: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6421  */
+                513 => { // ViewAlgorithm: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6428  */
         {
 
 // C: 		$$ = model.AlgorithmUndefined
@@ -37398,7 +37398,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                514 => { // ViewAlgorithm: "ALGORITHM" "=" "UNDEFINED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6428  */
+                514 => { // ViewAlgorithm: "ALGORITHM" "=" "UNDEFINED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6435  */
         {
 
 // C: 		$$ = model.AlgorithmUndefined
@@ -37407,7 +37407,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                515 => { // ViewAlgorithm: "ALGORITHM" "=" "MERGE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6435  */
+                515 => { // ViewAlgorithm: "ALGORITHM" "=" "MERGE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6442  */
         {
 
 // C: 		$$ = model.AlgorithmMerge
@@ -37416,7 +37416,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                516 => { // ViewAlgorithm: "ALGORITHM" "=" "TEMPTABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6442  */
+                516 => { // ViewAlgorithm: "ALGORITHM" "=" "TEMPTABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6449  */
         {
 
 // C: 		$$ = model.AlgorithmTemptable
@@ -37425,7 +37425,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                517 => { // ViewDefiner: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6451  */
+                517 => { // ViewDefiner: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6458  */
         {
 
 // C: 		$$ = &auth.UserIdentity{CurrentUser: true}
@@ -37434,7 +37434,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                518 => { // ViewDefiner: "DEFINER" "=" Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":6458  */
+                518 => { // ViewDefiner: "DEFINER" "=" Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":6465  */
         {
 
 // C: 		$$ = $3
@@ -37443,7 +37443,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                519 => { // ViewSQLSecurity: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6467  */
+                519 => { // ViewSQLSecurity: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6474  */
         {
 
 // C: 		$$ = model.SecurityDefiner
@@ -37452,7 +37452,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                520 => { // ViewSQLSecurity: "SQL" "SECURITY" "DEFINER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6474  */
+                520 => { // ViewSQLSecurity: "SQL" "SECURITY" "DEFINER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6481  */
         {
 
 // C: 		$$ = model.SecurityDefiner
@@ -37461,7 +37461,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                521 => { // ViewSQLSecurity: "SQL" "SECURITY" "INVOKER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6481  */
+                521 => { // ViewSQLSecurity: "SQL" "SECURITY" "INVOKER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6488  */
         {
 
 // C: 		$$ = model.SecurityInvoker
@@ -37470,7 +37470,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                523 => { // ViewFieldList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6493  */
+                523 => { // ViewFieldList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6500  */
         {
 
 // C: 		$$ = nil
@@ -37479,7 +37479,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                524 => { // ViewFieldList: '(' ColumnList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6500  */
+                524 => { // ViewFieldList: '(' ColumnList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":6507  */
         {
 
 // C: 		$$ = $2.([]model.CIStr)
@@ -37488,7 +37488,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                525 => { // ColumnList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":6509  */
+                525 => { // ColumnList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":6516  */
         {
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
@@ -37497,7 +37497,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                526 => { // ColumnList: ColumnList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":6516  */
+                526 => { // ColumnList: ColumnList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":6523  */
         {
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
@@ -37506,7 +37506,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                527 => { // ViewCheckOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6525  */
+                527 => { // ViewCheckOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6532  */
         {
 
 // C: 		$$ = nil
@@ -37515,7 +37515,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                528 => { // ViewCheckOption: "WITH" "CASCADED" "CHECK" "OPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6532  */
+                528 => { // ViewCheckOption: "WITH" "CASCADED" "CHECK" "OPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6539  */
         {
 
 // C: 		$$ = model.CheckOptionCascaded
@@ -37524,7 +37524,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                529 => { // ViewCheckOption: "WITH" "LOCAL" "CHECK" "OPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6539  */
+                529 => { // ViewCheckOption: "WITH" "LOCAL" "CHECK" "OPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6546  */
         {
 
 // C: 		$$ = model.CheckOptionLocal
@@ -37533,7 +37533,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                530 => { // DoStmt: "DO" ExpressionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6552  */
+                530 => { // DoStmt: "DO" ExpressionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6559  */
         {
 
 // C: 		$$ = &ast.DoStmt{
@@ -37544,7 +37544,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                531 => { // DeleteWithoutUsingStmt: "DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional "FROM" TableName PartitionNameListOpt TableAsNameOpt IndexHintListOpt WhereClauseOptional OrderByOptional LimitClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":6568  */
+                531 => { // DeleteWithoutUsingStmt: "DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional "FROM" TableName PartitionNameListOpt TableAsNameOpt IndexHintListOpt WhereClauseOptional OrderByOptional LimitClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":6575  */
         {
 
 // C: 		// Single Table
@@ -37577,7 +37577,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                532 => { // DeleteWithoutUsingStmt: "DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional TableAliasRefList "FROM" TableRefs WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":6599  */
+                532 => { // DeleteWithoutUsingStmt: "DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional TableAliasRefList "FROM" TableRefs WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":6606  */
         {
 
 // C: 		// Multiple Table
@@ -37602,7 +37602,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                533 => { // DeleteWithUsingStmt: "DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional "FROM" TableAliasRefList "USING" TableRefs WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":6624  */
+                533 => { // DeleteWithUsingStmt: "DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional "FROM" TableAliasRefList "USING" TableRefs WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":6631  */
         {
 
 // C: 		// Multiple Table
@@ -37626,7 +37626,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                536 => { // DeleteFromStmt: WithClause DeleteWithoutUsingStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6650  */
+                536 => { // DeleteFromStmt: WithClause DeleteWithoutUsingStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6657  */
         {
 
 // C: 		d := $2.(*ast.DeleteStmt)
@@ -37637,7 +37637,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                537 => { // DeleteFromStmt: WithClause DeleteWithUsingStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6659  */
+                537 => { // DeleteFromStmt: WithClause DeleteWithUsingStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6666  */
         {
 
 // C: 		d := $2.(*ast.DeleteStmt)
@@ -37648,7 +37648,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                539 => { // DropDatabaseStmt: "DROP" DatabaseSym IfExists DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6673  */
+                539 => { // DropDatabaseStmt: "DROP" DatabaseSym IfExists DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6680  */
         {
 
 // C: 		$$ = &ast.DropDatabaseStmt{IfExists: $3.(bool), Name: model.NewCIStr($4)}
@@ -37657,7 +37657,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                540 => { // DropIndexStmt: "DROP" "INDEX" IfExists Identifier "ON" TableName IndexLockAndAlgorithmOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6695  */
+                540 => { // DropIndexStmt: "DROP" "INDEX" IfExists Identifier "ON" TableName IndexLockAndAlgorithmOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6702  */
         {
 
 // C: 		var indexLockAndAlgorithm *ast.IndexLockAndAlgorithm
@@ -37673,7 +37673,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                541 => { // DropIndexStmt: "DROP" "HYPO" "INDEX" IfExists Identifier "ON" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6709  */
+                541 => { // DropIndexStmt: "DROP" "HYPO" "INDEX" IfExists Identifier "ON" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6716  */
         {
 
 // C: 		$$ = &ast.DropIndexStmt{IfExists: $4.(bool), IndexName: $5, Table: $7.(*ast.TableName), IsHypo: true}
@@ -37682,7 +37682,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                542 => { // DropTableStmt: "DROP" OptTemporary TableOrTables IfExists TableNameList RestrictOrCascadeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6718  */
+                542 => { // DropTableStmt: "DROP" OptTemporary TableOrTables IfExists TableNameList RestrictOrCascadeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6725  */
         {
 
 // C: 		$$ = &ast.DropTableStmt{IfExists: $4.(bool), Tables: $5.([]*ast.TableName), IsView: false, TemporaryKeyword: $2.(ast.TemporaryKeyword)}
@@ -37691,7 +37691,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                543 => { // OptTemporary: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6727  */
+                543 => { // OptTemporary: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6734  */
         {
 
 // C: 		$$ = ast.TemporaryNone
@@ -37700,7 +37700,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                544 => { // OptTemporary: "TEMPORARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6734  */
+                544 => { // OptTemporary: "TEMPORARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6741  */
         {
 
 // C: 		$$ = ast.TemporaryLocal
@@ -37709,7 +37709,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                545 => { // OptTemporary: "GLOBAL" "TEMPORARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6741  */
+                545 => { // OptTemporary: "GLOBAL" "TEMPORARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6748  */
         {
 
 // C: 		$$ = ast.TemporaryGlobal
@@ -37718,7 +37718,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                546 => { // DropViewStmt: "DROP" "VIEW" TableNameList RestrictOrCascadeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6750  */
+                546 => { // DropViewStmt: "DROP" "VIEW" TableNameList RestrictOrCascadeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6757  */
         {
 
 // C: 		$$ = &ast.DropTableStmt{Tables: $3.([]*ast.TableName), IsView: true}
@@ -37727,7 +37727,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                547 => { // DropViewStmt: "DROP" "VIEW" "IF" "EXISTS" TableNameList RestrictOrCascadeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6757  */
+                547 => { // DropViewStmt: "DROP" "VIEW" "IF" "EXISTS" TableNameList RestrictOrCascadeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6764  */
         {
 
 // C: 		$$ = &ast.DropTableStmt{IfExists: true, Tables: $5.([]*ast.TableName), IsView: true}
@@ -37736,7 +37736,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                548 => { // DropUserStmt: "DROP" "USER" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6766  */
+                548 => { // DropUserStmt: "DROP" "USER" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6773  */
         {
 
 // C: 		$$ = &ast.DropUserStmt{IsDropRole: false, IfExists: false, UserList: $3.([]*auth.UserIdentity)}
@@ -37745,7 +37745,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                549 => { // DropUserStmt: "DROP" "USER" "IF" "EXISTS" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6773  */
+                549 => { // DropUserStmt: "DROP" "USER" "IF" "EXISTS" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6780  */
         {
 
 // C: 		$$ = &ast.DropUserStmt{IsDropRole: false, IfExists: true, UserList: $5.([]*auth.UserIdentity)}
@@ -37754,7 +37754,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                550 => { // DropRoleStmt: "DROP" "ROLE" RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6782  */
+                550 => { // DropRoleStmt: "DROP" "ROLE" RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6789  */
         {
 
 // C: 		tmp := make([]*auth.UserIdentity, 0, 10)
@@ -37768,7 +37768,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                551 => { // DropRoleStmt: "DROP" "ROLE" "IF" "EXISTS" RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6794  */
+                551 => { // DropRoleStmt: "DROP" "ROLE" "IF" "EXISTS" RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6801  */
         {
 
 // C: 		tmp := make([]*auth.UserIdentity, 0, 10)
@@ -37782,7 +37782,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                552 => { // DropStatsStmt: "DROP" "STATS" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6808  */
+                552 => { // DropStatsStmt: "DROP" "STATS" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6815  */
         {
 
 // C: 		$$ = &ast.DropStatsStmt{Tables: $3.([]*ast.TableName)}
@@ -37791,7 +37791,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                553 => { // DropStatsStmt: "DROP" "STATS" TableName "PARTITION" PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6815  */
+                553 => { // DropStatsStmt: "DROP" "STATS" TableName "PARTITION" PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":6822  */
         {
 
 // C: 		yylex.AppendError(ErrWarnDeprecatedSyntaxNoReplacement.FastGenByArgs("'DROP STATS ... PARTITION ...'", ""))
@@ -37805,7 +37805,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                554 => { // DropStatsStmt: "DROP" "STATS" TableName "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6827  */
+                554 => { // DropStatsStmt: "DROP" "STATS" TableName "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":6834  */
         {
 
 // C: 		yylex.AppendError(ErrWarnDeprecatedSyntax.FastGenByArgs("DROP STATS ... GLOBAL", "DROP STATS ..."))
@@ -37819,24 +37819,26 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                555 => { // RestrictOrCascadeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6840  */
+                555 => { // RestrictOrCascadeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6847  */
         {}
                 }
 
-                560 => { // EqOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6849  */
+                560 => { // EqOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6856  */
         {}
                 }
 
-                562 => { // EmptyStmt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6854  */
+                562 => { // EmptyStmt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":6861  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 `$$ = nil`：空语句（StatementList 跳过）。
+(yyval).statement = ast::Statement::Empty;
 }
                 }
 
-                563 => { // TraceStmt: "TRACE" TraceableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6863  */
+                563 => { // TraceStmt: "TRACE" TraceableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6872  */
         {
 
 // C: 		$$ = &ast.TraceStmt{
@@ -37851,7 +37853,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                564 => { // TraceStmt: "TRACE" "FORMAT" "=" "string literal" TraceableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6876  */
+                564 => { // TraceStmt: "TRACE" "FORMAT" "=" "string literal" TraceableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6885  */
         {
 
 // C: 		$$ = &ast.TraceStmt{
@@ -37866,7 +37868,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                565 => { // TraceStmt: "TRACE" "PLAN" TraceableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6889  */
+                565 => { // TraceStmt: "TRACE" "PLAN" TraceableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6898  */
         {
 
 // C: 		$$ = &ast.TraceStmt{
@@ -37880,7 +37882,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                566 => { // TraceStmt: "TRACE" "PLAN" "TARGET" "=" "string literal" TraceableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6901  */
+                566 => { // TraceStmt: "TRACE" "PLAN" "TARGET" "=" "string literal" TraceableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6910  */
         {
 
 // C: 		$$ = &ast.TraceStmt{
@@ -37895,7 +37897,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                570 => { // ExplainStmt: ExplainSym TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6921  */
+                570 => { // ExplainStmt: ExplainSym TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6930  */
         {
 
 // C: 		$$ = &ast.ExplainStmt{
@@ -37909,7 +37911,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                571 => { // ExplainStmt: ExplainSym TableName ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6933  */
+                571 => { // ExplainStmt: ExplainSym TableName ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":6942  */
         {
 
 // C: 		$$ = &ast.ExplainStmt{
@@ -37924,7 +37926,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                572 => { // ExplainStmt: ExplainSym ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6946  */
+                572 => { // ExplainStmt: ExplainSym ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6955  */
         {
 
 // C: 		$$ = &ast.ExplainStmt{
@@ -37936,7 +37938,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                573 => { // ExplainStmt: ExplainSym "FOR" "CONNECTION" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":6956  */
+                573 => { // ExplainStmt: ExplainSym "FOR" "CONNECTION" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":6965  */
         {
 
 // C: 		$$ = &ast.ExplainForStmt{
@@ -37948,7 +37950,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                574 => { // ExplainStmt: ExplainSym "FORMAT" "=" "string literal" "FOR" "CONNECTION" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":6966  */
+                574 => { // ExplainStmt: ExplainSym "FORMAT" "=" "string literal" "FOR" "CONNECTION" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":6975  */
         {
 
 // C: 		$$ = &ast.ExplainForStmt{
@@ -37960,7 +37962,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                575 => { // ExplainStmt: ExplainSym "FORMAT" "=" "string literal" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6976  */
+                575 => { // ExplainStmt: ExplainSym "FORMAT" "=" "string literal" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6985  */
         {
 
 // C: 		$$ = &ast.ExplainStmt{
@@ -37972,7 +37974,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                576 => { // ExplainStmt: ExplainSym "FORMAT" "=" ExplainFormatType "FOR" "CONNECTION" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":6986  */
+                576 => { // ExplainStmt: ExplainSym "FORMAT" "=" ExplainFormatType "FOR" "CONNECTION" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":6995  */
         {
 
 // C: 		$$ = &ast.ExplainForStmt{
@@ -37984,7 +37986,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                577 => { // ExplainStmt: ExplainSym "FORMAT" "=" ExplainFormatType ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":6996  */
+                577 => { // ExplainStmt: ExplainSym "FORMAT" "=" ExplainFormatType ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":7005  */
         {
 
 // C: 		$$ = &ast.ExplainStmt{
@@ -37996,7 +37998,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                578 => { // ExplainStmt: ExplainSym "ANALYZE" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":7006  */
+                578 => { // ExplainStmt: ExplainSym "ANALYZE" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":7015  */
         {
 
 // C: 		$$ = &ast.ExplainStmt{
@@ -38009,7 +38011,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                579 => { // ExplainStmt: ExplainSym "ANALYZE" "FORMAT" "=" ExplainFormatType ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":7017  */
+                579 => { // ExplainStmt: ExplainSym "ANALYZE" "FORMAT" "=" ExplainFormatType ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":7026  */
         {
 
 // C: 		$$ = &ast.ExplainStmt{
@@ -38022,7 +38024,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                580 => { // ExplainStmt: ExplainSym "ANALYZE" "FORMAT" "=" "string literal" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":7028  */
+                580 => { // ExplainStmt: ExplainSym "ANALYZE" "FORMAT" "=" "string literal" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":7037  */
         {
 
 // C: 		$$ = &ast.ExplainStmt{
@@ -38035,7 +38037,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                589 => { // SavepointStmt: "SAVEPOINT" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":7051  */
+                589 => { // SavepointStmt: "SAVEPOINT" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":7060  */
         {
 
 // C: 		$$ = &ast.SavepointStmt{Name: $2}
@@ -38044,7 +38046,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                590 => { // ReleaseSavepointStmt: "RELEASE" "SAVEPOINT" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":7060  */
+                590 => { // ReleaseSavepointStmt: "RELEASE" "SAVEPOINT" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":7069  */
         {
 
 // C: 		$$ = &ast.ReleaseSavepointStmt{Name: $3}
@@ -38053,7 +38055,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                591 => { // BRIEStmt: "BACKUP" BRIETables "TO" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7077  */
+                591 => { // BRIEStmt: "BACKUP" BRIETables "TO" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7086  */
         {
 
 // C: 		stmt := $2.(*ast.BRIEStmt)
@@ -38066,7 +38068,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                592 => { // BRIEStmt: "BACKUP" "LOGS" "TO" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7088  */
+                592 => { // BRIEStmt: "BACKUP" "LOGS" "TO" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7097  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38079,7 +38081,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                593 => { // BRIEStmt: "STOP" "BACKUP" "LOGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7099  */
+                593 => { // BRIEStmt: "STOP" "BACKUP" "LOGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7108  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38090,7 +38092,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                594 => { // BRIEStmt: "PAUSE" "BACKUP" "LOGS" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7108  */
+                594 => { // BRIEStmt: "PAUSE" "BACKUP" "LOGS" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7117  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38102,7 +38104,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                595 => { // BRIEStmt: "RESUME" "BACKUP" "LOGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7118  */
+                595 => { // BRIEStmt: "RESUME" "BACKUP" "LOGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7127  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38113,7 +38115,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                596 => { // BRIEStmt: "PURGE" "BACKUP" "LOGS" "FROM" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7127  */
+                596 => { // BRIEStmt: "PURGE" "BACKUP" "LOGS" "FROM" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7136  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38126,7 +38128,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                597 => { // BRIEStmt: "SHOW" "BACKUP" "LOGS" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7138  */
+                597 => { // BRIEStmt: "SHOW" "BACKUP" "LOGS" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7147  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38137,7 +38139,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                598 => { // BRIEStmt: "SHOW" "BACKUP" "LOGS" "METADATA" "FROM" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7147  */
+                598 => { // BRIEStmt: "SHOW" "BACKUP" "LOGS" "METADATA" "FROM" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7156  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38149,7 +38151,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                599 => { // BRIEStmt: "SHOW" "BR" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":7157  */
+                599 => { // BRIEStmt: "SHOW" "BR" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":7166  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38161,7 +38163,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                600 => { // BRIEStmt: "SHOW" "BR" "JOB" "QUERY" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":7167  */
+                600 => { // BRIEStmt: "SHOW" "BR" "JOB" "QUERY" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":7176  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38173,7 +38175,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                601 => { // BRIEStmt: "CANCEL" "BR" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":7177  */
+                601 => { // BRIEStmt: "CANCEL" "BR" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":7186  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38185,7 +38187,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                602 => { // BRIEStmt: "SHOW" "BACKUP" "METADATA" "FROM" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7187  */
+                602 => { // BRIEStmt: "SHOW" "BACKUP" "METADATA" "FROM" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7196  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38197,7 +38199,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                603 => { // BRIEStmt: "RESTORE" BRIETables "FROM" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7197  */
+                603 => { // BRIEStmt: "RESTORE" BRIETables "FROM" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7206  */
         {
 
 // C: 		stmt := $2.(*ast.BRIEStmt)
@@ -38210,7 +38212,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                604 => { // BRIEStmt: "RESTORE" "POINT" "FROM" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7208  */
+                604 => { // BRIEStmt: "RESTORE" "POINT" "FROM" "string literal" BRIEOptions/* "grammar/mysql-tidb/adapted/parser_adapt.y":7217  */
         {
 
 // C: 		stmt := &ast.BRIEStmt{}
@@ -38223,7 +38225,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                605 => { // BRIETables: DatabaseSym '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":7221  */
+                605 => { // BRIETables: DatabaseSym '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":7230  */
         {
 
 // C: 		$$ = &ast.BRIEStmt{}
@@ -38232,7 +38234,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                606 => { // BRIETables: DatabaseSym DBNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":7228  */
+                606 => { // BRIETables: DatabaseSym DBNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":7237  */
         {
 
 // C: 		$$ = &ast.BRIEStmt{Schemas: $2.([]string)}
@@ -38241,7 +38243,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                607 => { // BRIETables: "TABLE" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":7235  */
+                607 => { // BRIETables: "TABLE" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":7244  */
         {
 
 // C: 		$$ = &ast.BRIEStmt{Tables: $2.([]*ast.TableName)}
@@ -38250,7 +38252,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                608 => { // DBNameList: DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":7244  */
+                608 => { // DBNameList: DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":7253  */
         {
 
 // C: 		$$ = []string{$1}
@@ -38259,7 +38261,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                609 => { // DBNameList: DBNameList ',' DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":7251  */
+                609 => { // DBNameList: DBNameList ',' DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":7260  */
         {
 
 // C: 		$$ = append($1.([]string), $3)
@@ -38268,7 +38270,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                610 => { // BRIEOptions: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":7260  */
+                610 => { // BRIEOptions: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":7269  */
         {
 
 // C: 		$$ = []*ast.BRIEOption{}
@@ -38277,7 +38279,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                611 => { // BRIEOptions: BRIEOptions BRIEOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":7267  */
+                611 => { // BRIEOptions: BRIEOptions BRIEOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":7276  */
         {
 
 // C: 		$$ = append($1.([]*ast.BRIEOption), $2.(*ast.BRIEOption))
@@ -38286,7 +38288,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                612 => { // BRIEIntegerOptionName: "CONCURRENCY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7276  */
+                612 => { // BRIEIntegerOptionName: "CONCURRENCY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7285  */
         {
 
 // C: 		$$ = ast.BRIEOptionConcurrency
@@ -38295,7 +38297,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                613 => { // BRIEIntegerOptionName: "RESUME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7283  */
+                613 => { // BRIEIntegerOptionName: "RESUME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7292  */
         {
 
 // C: 		$$ = ast.BRIEOptionResume
@@ -38304,7 +38306,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                614 => { // BRIEIntegerOptionName: "CHECKSUM_CONCURRENCY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7290  */
+                614 => { // BRIEIntegerOptionName: "CHECKSUM_CONCURRENCY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7299  */
         {
 
 // C: 		$$ = ast.BRIEOptionChecksumConcurrency
@@ -38313,7 +38315,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                615 => { // BRIEIntegerOptionName: "COMPRESSION_LEVEL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7297  */
+                615 => { // BRIEIntegerOptionName: "COMPRESSION_LEVEL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7306  */
         {
 
 // C: 		$$ = ast.BRIEOptionCompressionLevel
@@ -38322,7 +38324,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                616 => { // BRIEBooleanOptionName: "SEND_CREDENTIALS_TO_TIKV"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7306  */
+                616 => { // BRIEBooleanOptionName: "SEND_CREDENTIALS_TO_TIKV"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7315  */
         {
 
 // C: 		$$ = ast.BRIEOptionSendCreds
@@ -38331,7 +38333,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                617 => { // BRIEBooleanOptionName: "ONLINE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7313  */
+                617 => { // BRIEBooleanOptionName: "ONLINE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7322  */
         {
 
 // C: 		$$ = ast.BRIEOptionOnline
@@ -38340,7 +38342,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                618 => { // BRIEBooleanOptionName: "CHECKPOINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7320  */
+                618 => { // BRIEBooleanOptionName: "CHECKPOINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7329  */
         {
 
 // C: 		$$ = ast.BRIEOptionCheckpoint
@@ -38349,7 +38351,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                619 => { // BRIEBooleanOptionName: "SKIP_SCHEMA_FILES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7327  */
+                619 => { // BRIEBooleanOptionName: "SKIP_SCHEMA_FILES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7336  */
         {
 
 // C: 		$$ = ast.BRIEOptionSkipSchemaFiles
@@ -38358,7 +38360,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                620 => { // BRIEBooleanOptionName: "STRICT_FORMAT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7334  */
+                620 => { // BRIEBooleanOptionName: "STRICT_FORMAT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7343  */
         {
 
 // C: 		$$ = ast.BRIEOptionStrictFormat
@@ -38367,7 +38369,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                621 => { // BRIEBooleanOptionName: "CSV_NOT_NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7341  */
+                621 => { // BRIEBooleanOptionName: "CSV_NOT_NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7350  */
         {
 
 // C: 		$$ = ast.BRIEOptionCSVNotNull
@@ -38376,7 +38378,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                622 => { // BRIEBooleanOptionName: "CSV_BACKSLASH_ESCAPE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7348  */
+                622 => { // BRIEBooleanOptionName: "CSV_BACKSLASH_ESCAPE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7357  */
         {
 
 // C: 		$$ = ast.BRIEOptionCSVBackslashEscape
@@ -38385,7 +38387,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                623 => { // BRIEBooleanOptionName: "CSV_TRIM_LAST_SEPARATORS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7355  */
+                623 => { // BRIEBooleanOptionName: "CSV_TRIM_LAST_SEPARATORS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7364  */
         {
 
 // C: 		$$ = ast.BRIEOptionCSVTrimLastSeparators
@@ -38394,7 +38396,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                624 => { // BRIEBooleanOptionName: "WAIT_TIFLASH_READY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7362  */
+                624 => { // BRIEBooleanOptionName: "WAIT_TIFLASH_READY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7371  */
         {
 
 // C: 		$$ = ast.BRIEOptionWaitTiflashReady
@@ -38403,7 +38405,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                625 => { // BRIEBooleanOptionName: "WITH_SYS_TABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7369  */
+                625 => { // BRIEBooleanOptionName: "WITH_SYS_TABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7378  */
         {
 
 // C: 		$$ = ast.BRIEOptionWithSysTable
@@ -38412,7 +38414,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                626 => { // BRIEBooleanOptionName: "IGNORE_STATS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7376  */
+                626 => { // BRIEBooleanOptionName: "IGNORE_STATS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7385  */
         {
 
 // C: 		$$ = ast.BRIEOptionIgnoreStats
@@ -38421,7 +38423,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                627 => { // BRIEBooleanOptionName: "LOAD_STATS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7383  */
+                627 => { // BRIEBooleanOptionName: "LOAD_STATS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7392  */
         {
 
 // C: 		$$ = ast.BRIEOptionLoadStats
@@ -38430,7 +38432,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                628 => { // BRIEStringOptionName: "TIKV_IMPORTER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7392  */
+                628 => { // BRIEStringOptionName: "TIKV_IMPORTER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7401  */
         {
 
 // C: 		$$ = ast.BRIEOptionTiKVImporter
@@ -38439,7 +38441,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                629 => { // BRIEStringOptionName: "CSV_SEPARATOR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7399  */
+                629 => { // BRIEStringOptionName: "CSV_SEPARATOR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7408  */
         {
 
 // C: 		$$ = ast.BRIEOptionCSVSeparator
@@ -38448,7 +38450,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                630 => { // BRIEStringOptionName: "CSV_DELIMITER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7406  */
+                630 => { // BRIEStringOptionName: "CSV_DELIMITER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7415  */
         {
 
 // C: 		$$ = ast.BRIEOptionCSVDelimiter
@@ -38457,7 +38459,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                631 => { // BRIEStringOptionName: "CSV_NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7413  */
+                631 => { // BRIEStringOptionName: "CSV_NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7422  */
         {
 
 // C: 		$$ = ast.BRIEOptionCSVNull
@@ -38466,7 +38468,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                632 => { // BRIEStringOptionName: "COMPRESSION_TYPE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7420  */
+                632 => { // BRIEStringOptionName: "COMPRESSION_TYPE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7429  */
         {
 
 // C: 		$$ = ast.BRIEOptionCompression
@@ -38475,7 +38477,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                633 => { // BRIEStringOptionName: "ENCRYPTION_METHOD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7427  */
+                633 => { // BRIEStringOptionName: "ENCRYPTION_METHOD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7436  */
         {
 
 // C: 		$$ = ast.BRIEOptionEncryptionMethod
@@ -38484,7 +38486,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                634 => { // BRIEStringOptionName: "ENCRYPTION_KEYFILE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7434  */
+                634 => { // BRIEStringOptionName: "ENCRYPTION_KEYFILE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7443  */
         {
 
 // C: 		$$ = ast.BRIEOptionEncryptionKeyFile
@@ -38493,7 +38495,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                635 => { // BRIEKeywordOptionName: "BACKEND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7443  */
+                635 => { // BRIEKeywordOptionName: "BACKEND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7452  */
         {
 
 // C: 		$$ = ast.BRIEOptionBackend
@@ -38502,7 +38504,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                636 => { // BRIEKeywordOptionName: "ON_DUPLICATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7450  */
+                636 => { // BRIEKeywordOptionName: "ON_DUPLICATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7459  */
         {
 
 // C: 		$$ = ast.BRIEOptionOnDuplicate
@@ -38511,7 +38513,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                637 => { // BRIEKeywordOptionName: "ON" "DUPLICATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7457  */
+                637 => { // BRIEKeywordOptionName: "ON" "DUPLICATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7466  */
         {
 
 // C: 		$$ = ast.BRIEOptionOnDuplicate
@@ -38520,7 +38522,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                638 => { // BRIEOption: BRIEIntegerOptionName EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":7466  */
+                638 => { // BRIEOption: BRIEIntegerOptionName EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":7475  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38532,7 +38534,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                639 => { // BRIEOption: BRIEBooleanOptionName EqOpt Boolean/* "grammar/mysql-tidb/adapted/parser_adapt.y":7476  */
+                639 => { // BRIEOption: BRIEBooleanOptionName EqOpt Boolean/* "grammar/mysql-tidb/adapted/parser_adapt.y":7485  */
         {
 
 // C: 		value := uint64(0)
@@ -38548,7 +38550,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                640 => { // BRIEOption: BRIEStringOptionName EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7490  */
+                640 => { // BRIEOption: BRIEStringOptionName EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7499  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38560,7 +38562,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                641 => { // BRIEOption: BRIEKeywordOptionName EqOpt StringNameOrBRIEOptionKeyword/* "grammar/mysql-tidb/adapted/parser_adapt.y":7500  */
+                641 => { // BRIEOption: BRIEKeywordOptionName EqOpt StringNameOrBRIEOptionKeyword/* "grammar/mysql-tidb/adapted/parser_adapt.y":7509  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38572,7 +38574,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                642 => { // BRIEOption: "SNAPSHOT" EqOpt LengthNum TimestampUnit "AGO"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7510  */
+                642 => { // BRIEOption: "SNAPSHOT" EqOpt LengthNum TimestampUnit "AGO"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7519  */
         {
 
 // C: 		unit, err := $4.(ast.TimeUnitType).Duration()
@@ -38590,7 +38592,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                643 => { // BRIEOption: "SNAPSHOT" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7527  */
+                643 => { // BRIEOption: "SNAPSHOT" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7536  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38602,7 +38604,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                644 => { // BRIEOption: "SNAPSHOT" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":7538  */
+                644 => { // BRIEOption: "SNAPSHOT" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":7547  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38614,7 +38616,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                645 => { // BRIEOption: "LAST_BACKUP" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7548  */
+                645 => { // BRIEOption: "LAST_BACKUP" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7557  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38626,7 +38628,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                646 => { // BRIEOption: "LAST_BACKUP" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":7558  */
+                646 => { // BRIEOption: "LAST_BACKUP" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":7567  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38638,7 +38640,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                647 => { // BRIEOption: "RATE_LIMIT" EqOpt LengthNum "MB" '/' "SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7568  */
+                647 => { // BRIEOption: "RATE_LIMIT" EqOpt LengthNum "MB" '/' "SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7577  */
         {
 
 // C: 		// TODO: check overflow?
@@ -38651,7 +38653,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                648 => { // BRIEOption: "CSV_HEADER" EqOpt FieldsOrColumns/* "grammar/mysql-tidb/adapted/parser_adapt.y":7579  */
+                648 => { // BRIEOption: "CSV_HEADER" EqOpt FieldsOrColumns/* "grammar/mysql-tidb/adapted/parser_adapt.y":7588  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38663,7 +38665,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                649 => { // BRIEOption: "CSV_HEADER" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":7589  */
+                649 => { // BRIEOption: "CSV_HEADER" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":7598  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38675,7 +38677,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                650 => { // BRIEOption: "CHECKSUM" EqOpt Boolean/* "grammar/mysql-tidb/adapted/parser_adapt.y":7599  */
+                650 => { // BRIEOption: "CHECKSUM" EqOpt Boolean/* "grammar/mysql-tidb/adapted/parser_adapt.y":7608  */
         {
 
 // C: 		value := uint64(0)
@@ -38691,7 +38693,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                651 => { // BRIEOption: "CHECKSUM" EqOpt OptionLevel/* "grammar/mysql-tidb/adapted/parser_adapt.y":7613  */
+                651 => { // BRIEOption: "CHECKSUM" EqOpt OptionLevel/* "grammar/mysql-tidb/adapted/parser_adapt.y":7622  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38703,7 +38705,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                652 => { // BRIEOption: "ANALYZE" EqOpt Boolean/* "grammar/mysql-tidb/adapted/parser_adapt.y":7623  */
+                652 => { // BRIEOption: "ANALYZE" EqOpt Boolean/* "grammar/mysql-tidb/adapted/parser_adapt.y":7632  */
         {
 
 // C: 		value := uint64(0)
@@ -38719,7 +38721,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                653 => { // BRIEOption: "ANALYZE" EqOpt OptionLevel/* "grammar/mysql-tidb/adapted/parser_adapt.y":7637  */
+                653 => { // BRIEOption: "ANALYZE" EqOpt OptionLevel/* "grammar/mysql-tidb/adapted/parser_adapt.y":7646  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38731,7 +38733,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                654 => { // BRIEOption: "FULL_BACKUP_STORAGE" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7647  */
+                654 => { // BRIEOption: "FULL_BACKUP_STORAGE" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7656  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38743,7 +38745,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                655 => { // BRIEOption: "RESTORED_TS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7657  */
+                655 => { // BRIEOption: "RESTORED_TS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7666  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38755,7 +38757,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                656 => { // BRIEOption: "START_TS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7667  */
+                656 => { // BRIEOption: "START_TS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7676  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38767,7 +38769,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                657 => { // BRIEOption: "UNTIL_TS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7677  */
+                657 => { // BRIEOption: "UNTIL_TS" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7686  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38779,7 +38781,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                658 => { // BRIEOption: "GC_TTL" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7687  */
+                658 => { // BRIEOption: "GC_TTL" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7696  */
         {
 
 // C: 		$$ = &ast.BRIEOption{
@@ -38791,7 +38793,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                659 => { // LengthNum: NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":7699  */
+                659 => { // LengthNum: NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":7708  */
         {
 
 // C: 		$$ = getUint64FromNUM($1)
@@ -38800,7 +38802,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                660 => { // Int64Num: NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":7708  */
+                660 => { // Int64Num: NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":7717  */
         {
 
 // C: 		v, rangeErrMsg := getInt64FromNUM($1)
@@ -38814,7 +38816,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                662 => { // Boolean: NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":7725  */
+                662 => { // Boolean: NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":7734  */
         {
 
 // C: 		$$ = $1.(int64) != 0
@@ -38823,7 +38825,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                663 => { // Boolean: "FALSE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7732  */
+                663 => { // Boolean: "FALSE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7741  */
         {
 
 // C: 		$$ = false
@@ -38832,7 +38834,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                664 => { // Boolean: "TRUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7739  */
+                664 => { // Boolean: "TRUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7748  */
         {
 
 // C: 		$$ = true
@@ -38841,7 +38843,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                665 => { // OptionLevel: "OFF"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7748  */
+                665 => { // OptionLevel: "OFF"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7757  */
         {
 
 // C: 		$$ = ast.BRIEOptionLevelOff
@@ -38850,7 +38852,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                666 => { // OptionLevel: "OPTIONAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7755  */
+                666 => { // OptionLevel: "OPTIONAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7764  */
         {
 
 // C: 		$$ = ast.BRIEOptionLevelOptional
@@ -38859,7 +38861,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                667 => { // OptionLevel: "REQUIRED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7762  */
+                667 => { // OptionLevel: "REQUIRED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7771  */
         {
 
 // C: 		$$ = ast.BRIEOptionLevelRequired
@@ -38868,7 +38870,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                668 => { // CancelImportStmt: "CANCEL" "IMPORT" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":7771  */
+                668 => { // CancelImportStmt: "CANCEL" "IMPORT" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":7780  */
         {
 
 // C: 		$$ = &ast.ImportIntoActionStmt{
@@ -38880,8 +38882,9 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                669 => { // Expression: "identifier with single leading at" ":=" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7783  */
+                669 => { // Expression: "identifier with single leading at" ":=" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7792  */
         {
+
 
 // C: 		v := $1
 // C: 		v = strings.TrimPrefix(v, "@")
@@ -38892,39 +38895,51 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			Value:    $3,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: expression assignment (@var := ...)");
+  YYERROR();
 }
                 }
 
-                670 => { // Expression: Expression logOr Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7797  */
+                670 => { // Expression: Expression logOr Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7809  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicOr, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: logical OR expression");
+  YYERROR();
 }
                 }
 
-                671 => { // Expression: Expression "XOR" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7804  */
+                671 => { // Expression: Expression "XOR" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7819  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicXor, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: XOR expression");
+  YYERROR();
 }
                 }
 
-                672 => { // Expression: Expression logAnd Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7811  */
+                672 => { // Expression: Expression logAnd Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7829  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LogicAnd, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: logical AND expression");
+  YYERROR();
 }
                 }
 
-                673 => { // Expression: "NOT" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7818  */
+                673 => { // Expression: "NOT" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7839  */
         {
+
 
 // C: 		expr, ok := $2.(*ast.ExistsSubqueryExpr)
 // C: 		if ok {
@@ -38934,12 +38949,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			$$ = &ast.UnaryOperationExpr{Op: opcode.Not, V: $2}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: NOT expression");
+  YYERROR();
 }
                 }
 
-                674 => { // Expression: "MATCH" '(' ColumnNameList ')' "AGAINST" '(' BitExpr FulltextSearchModifierOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":7831  */
+                674 => { // Expression: "MATCH" '(' ColumnNameList ')' "AGAINST" '(' BitExpr FulltextSearchModifierOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":7855  */
         {
+
 
 // C: 		$$ = &ast.MatchAgainst{
 // C: 			ColumnNames: $3.([]*ast.ColumnName),
@@ -38947,39 +38965,50 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			Modifier:    ast.FulltextSearchModifier($8.(int)),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: MATCH ... AGAINST");
+  YYERROR();
 }
                 }
 
-                675 => { // Expression: BoolPri IsOrNotOp "TRUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7842  */
+                675 => { // Expression: BoolPri IsOrNotOp "TRUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7869  */
         {
+
 
 // C: 		$$ = &ast.IsTruthExpr{Expr: $1, Not: !$2.(bool), True: int64(1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: IS TRUE expression");
+  YYERROR();
 }
                 }
 
-                676 => { // Expression: BoolPri IsOrNotOp "FALSE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7849  */
+                676 => { // Expression: BoolPri IsOrNotOp "FALSE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7879  */
         {
+
 
 // C: 		$$ = &ast.IsTruthExpr{Expr: $1, Not: !$2.(bool), True: int64(0)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: IS FALSE expression");
+  YYERROR();
 }
                 }
 
-                677 => { // Expression: BoolPri IsOrNotOp "UNKNOWN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7856  */
+                677 => { // Expression: BoolPri IsOrNotOp "UNKNOWN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7889  */
         {
+
 
 // C: 		/* https://dev.mysql.com/doc/refman/5.7/en/comparison-operators.html#operator_is */
 // C: 		$$ = &ast.IsNullExpr{Expr: $1, Not: !$2.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: IS UNKNOWN expression");
+  YYERROR();
 }
                 }
 
-                679 => { // DefaultOrExpression: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7867  */
+                679 => { // DefaultOrExpression: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7903  */
         {
 
 // C: 		$$ = &ast.DefaultExpr{}
@@ -38988,7 +39017,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                681 => { // MaxValueOrExpression: "MAXVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7877  */
+                681 => { // MaxValueOrExpression: "MAXVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7913  */
         {
 
 // C: 		$$ = &ast.MaxValueExpr{}
@@ -38997,7 +39026,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                683 => { // FulltextSearchModifierOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":7887  */
+                683 => { // FulltextSearchModifierOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":7923  */
         {
 
 // C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode
@@ -39006,7 +39035,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                684 => { // FulltextSearchModifierOpt: "IN" "NATURAL" "LANGUAGE" "MODE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7894  */
+                684 => { // FulltextSearchModifierOpt: "IN" "NATURAL" "LANGUAGE" "MODE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7930  */
         {
 
 // C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode
@@ -39015,7 +39044,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                685 => { // FulltextSearchModifierOpt: "IN" "NATURAL" "LANGUAGE" "MODE" "WITH" "QUERY" "EXPANSION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7901  */
+                685 => { // FulltextSearchModifierOpt: "IN" "NATURAL" "LANGUAGE" "MODE" "WITH" "QUERY" "EXPANSION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7937  */
         {
 
 // C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode | ast.FulltextSearchModifierWithQueryExpansion
@@ -39024,7 +39053,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                686 => { // FulltextSearchModifierOpt: "IN" "BOOLEAN" "MODE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7908  */
+                686 => { // FulltextSearchModifierOpt: "IN" "BOOLEAN" "MODE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7944  */
         {
 
 // C: 		$$ = ast.FulltextSearchModifierBooleanMode
@@ -39033,7 +39062,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                687 => { // FulltextSearchModifierOpt: "WITH" "QUERY" "EXPANSION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7915  */
+                687 => { // FulltextSearchModifierOpt: "WITH" "QUERY" "EXPANSION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7951  */
         {
 
 // C: 		$$ = ast.FulltextSearchModifierWithQueryExpansion
@@ -39042,7 +39071,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                692 => { // ExpressionList: Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7932  */
+                692 => { // ExpressionList: Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7968  */
         {
 
 // C: 		$$ = []ast.ExprNode{$1}
@@ -39051,7 +39080,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                693 => { // ExpressionList: ExpressionList ',' Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7939  */
+                693 => { // ExpressionList: ExpressionList ',' Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7975  */
         {
 
 // C: 		$$ = append($1.([]ast.ExprNode), $3)
@@ -39060,7 +39089,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                694 => { // MaxValueOrExpressionList: MaxValueOrExpression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7948  */
+                694 => { // MaxValueOrExpressionList: MaxValueOrExpression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7984  */
         {
 
 // C: 		$$ = []ast.ExprNode{$1}
@@ -39069,7 +39098,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                695 => { // MaxValueOrExpressionList: MaxValueOrExpressionList ',' MaxValueOrExpression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7955  */
+                695 => { // MaxValueOrExpressionList: MaxValueOrExpressionList ',' MaxValueOrExpression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7991  */
         {
 
 // C: 		$$ = append($1.([]ast.ExprNode), $3)
@@ -39078,7 +39107,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                696 => { // DefaultOrExpressionList: DefaultOrExpression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7964  */
+                696 => { // DefaultOrExpressionList: DefaultOrExpression/* "grammar/mysql-tidb/adapted/parser_adapt.y":8000  */
         {
 
 // C: 		$$ = []ast.ExprNode{$1}
@@ -39087,7 +39116,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                697 => { // DefaultOrExpressionList: DefaultOrExpressionList ',' DefaultOrExpression/* "grammar/mysql-tidb/adapted/parser_adapt.y":7971  */
+                697 => { // DefaultOrExpressionList: DefaultOrExpressionList ',' DefaultOrExpression/* "grammar/mysql-tidb/adapted/parser_adapt.y":8007  */
         {
 
 // C: 		$$ = append($1.([]ast.ExprNode), $3)
@@ -39096,7 +39125,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                698 => { // ExpressionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":7979  */
+                698 => { // ExpressionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8015  */
         {
 
 // C: 		$$ = []ast.ExprNode{}
@@ -39105,7 +39134,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                700 => { // FuncDatetimePrecListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":7988  */
+                700 => { // FuncDatetimePrecListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8024  */
         {
 
 // C: 		$$ = []ast.ExprNode{}
@@ -39114,7 +39143,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                702 => { // FuncDatetimePrecList: "integer literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":7998  */
+                702 => { // FuncDatetimePrecList: "integer literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8034  */
         {
 
 // C: 		expr := ast.NewValueExpr($1, parser.charset, parser.collation)
@@ -39124,37 +39153,47 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                703 => { // BoolPri: BoolPri IsOrNotOp "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8008  */
+                703 => { // BoolPri: BoolPri IsOrNotOp "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8044  */
         {
+
 
 // C: 		$$ = &ast.IsNullExpr{Expr: $1, Not: !$2.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: IS NULL expression");
+  YYERROR();
 }
                 }
 
-                704 => { // BoolPri: BoolPri CompareOp PredicateExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":8015  */
+                704 => { // BoolPri: BoolPri CompareOp PredicateExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":8054  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: $2.(opcode.Op), L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: comparison expression");
+  YYERROR();
 }
                 }
 
-                705 => { // BoolPri: BoolPri CompareOp AnyOrAll SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":8022  */
+                705 => { // BoolPri: BoolPri CompareOp AnyOrAll SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":8064  */
         {
+
 
 // C: 		sq := $4.(*ast.SubqueryExpr)
 // C: 		sq.MultiRows = true
 // C: 		$$ = &ast.CompareSubqueryExpr{Op: $2.(opcode.Op), L: $1, R: sq, All: $3.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: comparison subquery");
+  YYERROR();
 }
                 }
 
-                706 => { // BoolPri: BoolPri CompareOp "identifier with single leading at" ":=" PredicateExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":8031  */
+                706 => { // BoolPri: BoolPri CompareOp "identifier with single leading at" ":=" PredicateExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":8076  */
         {
+
 
 // C: 		v := $3
 // C: 		v = strings.TrimPrefix(v, "@")
@@ -39166,11 +39205,13 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = &ast.BinaryOperationExpr{Op: $2.(opcode.Op), L: $1, R: variable}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: comparison with user variable");
+  YYERROR();
 }
                 }
 
-                708 => { // CompareOp: ">="/* "grammar/mysql-tidb/adapted/parser_adapt.y":8049  */
+                708 => { // CompareOp: ">="/* "grammar/mysql-tidb/adapted/parser_adapt.y":8097  */
         {
 
 // C: 		$$ = opcode.GE
@@ -39179,7 +39220,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                709 => { // CompareOp: '>'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8056  */
+                709 => { // CompareOp: '>'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8104  */
         {
 
 // C: 		$$ = opcode.GT
@@ -39188,7 +39229,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                710 => { // CompareOp: "<="/* "grammar/mysql-tidb/adapted/parser_adapt.y":8063  */
+                710 => { // CompareOp: "<="/* "grammar/mysql-tidb/adapted/parser_adapt.y":8111  */
         {
 
 // C: 		$$ = opcode.LE
@@ -39197,7 +39238,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                711 => { // CompareOp: '<'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8070  */
+                711 => { // CompareOp: '<'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8118  */
         {
 
 // C: 		$$ = opcode.LT
@@ -39206,7 +39247,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                712 => { // CompareOp: "!="/* "grammar/mysql-tidb/adapted/parser_adapt.y":8077  */
+                712 => { // CompareOp: "!="/* "grammar/mysql-tidb/adapted/parser_adapt.y":8125  */
         {
 
 // C: 		$$ = opcode.NE
@@ -39215,7 +39256,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                713 => { // CompareOp: "<>"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8084  */
+                713 => { // CompareOp: "<>"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8132  */
         {
 
 // C: 		$$ = opcode.NE
@@ -39224,7 +39265,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                714 => { // CompareOp: "="/* "grammar/mysql-tidb/adapted/parser_adapt.y":8091  */
+                714 => { // CompareOp: "="/* "grammar/mysql-tidb/adapted/parser_adapt.y":8139  */
         {
 
 // C: 		$$ = opcode.EQ
@@ -39233,7 +39274,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                715 => { // CompareOp: "<=>"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8098  */
+                715 => { // CompareOp: "<=>"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8146  */
         {
 
 // C: 		$$ = opcode.NullEQ
@@ -39242,7 +39283,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                716 => { // BetweenOrNotOp: "BETWEEN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8107  */
+                716 => { // BetweenOrNotOp: "BETWEEN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8155  */
         {
 
 // C: 		$$ = true
@@ -39251,7 +39292,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                717 => { // BetweenOrNotOp: NotSym "BETWEEN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8114  */
+                717 => { // BetweenOrNotOp: NotSym "BETWEEN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8162  */
         {
 
 // C: 		$$ = false
@@ -39260,7 +39301,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                718 => { // IsOrNotOp: "IS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8123  */
+                718 => { // IsOrNotOp: "IS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8171  */
         {
 
 // C: 		$$ = true
@@ -39269,7 +39310,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                719 => { // IsOrNotOp: "IS" NotSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":8130  */
+                719 => { // IsOrNotOp: "IS" NotSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":8178  */
         {
 
 // C: 		$$ = false
@@ -39278,7 +39319,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                720 => { // InOrNotOp: "IN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8139  */
+                720 => { // InOrNotOp: "IN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8187  */
         {
 
 // C: 		$$ = true
@@ -39287,7 +39328,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                721 => { // InOrNotOp: NotSym "IN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8146  */
+                721 => { // InOrNotOp: NotSym "IN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8194  */
         {
 
 // C: 		$$ = false
@@ -39296,7 +39337,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                722 => { // LikeOrNotOp: "LIKE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8155  */
+                722 => { // LikeOrNotOp: "LIKE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8203  */
         {
 
 // C: 		$$ = true
@@ -39305,7 +39346,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                723 => { // LikeOrNotOp: NotSym "LIKE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8162  */
+                723 => { // LikeOrNotOp: NotSym "LIKE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8210  */
         {
 
 // C: 		$$ = false
@@ -39314,7 +39355,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                724 => { // IlikeOrNotOp: "ILIKE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8171  */
+                724 => { // IlikeOrNotOp: "ILIKE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8219  */
         {
 
 // C: 		$$ = true
@@ -39323,7 +39364,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                725 => { // IlikeOrNotOp: NotSym "ILIKE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8178  */
+                725 => { // IlikeOrNotOp: NotSym "ILIKE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8226  */
         {
 
 // C: 		$$ = false
@@ -39332,7 +39373,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                726 => { // RegexpOrNotOp: RegexpSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":8187  */
+                726 => { // RegexpOrNotOp: RegexpSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":8235  */
         {
 
 // C: 		$$ = true
@@ -39341,7 +39382,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                727 => { // RegexpOrNotOp: NotSym RegexpSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":8194  */
+                727 => { // RegexpOrNotOp: NotSym RegexpSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":8242  */
         {
 
 // C: 		$$ = false
@@ -39350,7 +39391,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                728 => { // AnyOrAll: "ANY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8203  */
+                728 => { // AnyOrAll: "ANY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8251  */
         {
 
 // C: 		$$ = false
@@ -39359,7 +39400,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                729 => { // AnyOrAll: "SOME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8210  */
+                729 => { // AnyOrAll: "SOME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8258  */
         {
 
 // C: 		$$ = false
@@ -39368,7 +39409,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                730 => { // AnyOrAll: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8217  */
+                730 => { // AnyOrAll: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8265  */
         {
 
 // C: 		$$ = true
@@ -39377,28 +39418,35 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                731 => { // PredicateExpr: BitExpr InOrNotOp '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8226  */
+                731 => { // PredicateExpr: BitExpr InOrNotOp '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8274  */
         {
+
 
 // C: 		$$ = &ast.PatternInExpr{Expr: $1, Not: !$2.(bool), List: $4.([]ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: IN predicate");
+  YYERROR();
 }
                 }
 
-                732 => { // PredicateExpr: BitExpr InOrNotOp SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":8233  */
+                732 => { // PredicateExpr: BitExpr InOrNotOp SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":8284  */
         {
+
 
 // C: 		sq := $3.(*ast.SubqueryExpr)
 // C: 		sq.MultiRows = true
 // C: 		$$ = &ast.PatternInExpr{Expr: $1, Not: !$2.(bool), Sel: sq}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: IN subquery");
+  YYERROR();
 }
                 }
 
-                733 => { // PredicateExpr: BitExpr BetweenOrNotOp BitExpr "AND" PredicateExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":8242  */
+                733 => { // PredicateExpr: BitExpr BetweenOrNotOp BitExpr "AND" PredicateExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":8296  */
         {
+
 
 // C: 		$$ = &ast.BetweenExpr{
 // C: 			Expr:  $1,
@@ -39407,12 +39455,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			Not:   !$2.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: BETWEEN predicate");
+  YYERROR();
 }
                 }
 
-                734 => { // PredicateExpr: BitExpr LikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":8254  */
+                734 => { // PredicateExpr: BitExpr LikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":8311  */
         {
+
 
 // C: 		escape := $4
 // C: 		if len(escape) > 1 {
@@ -39429,12 +39480,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			IsLike:  true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: LIKE predicate");
+  YYERROR();
 }
                 }
 
-                735 => { // PredicateExpr: BitExpr IlikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":8274  */
+                735 => { // PredicateExpr: BitExpr IlikeOrNotOp SimpleExpr LikeOrIlikeEscapeOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":8334  */
         {
+
 
 // C: 		escape := $4
 // C: 		if len(escape) > 1 {
@@ -39451,29 +39505,37 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			IsLike:  false,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: ILIKE predicate");
+  YYERROR();
 }
                 }
 
-                736 => { // PredicateExpr: BitExpr RegexpOrNotOp SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":8294  */
+                736 => { // PredicateExpr: BitExpr RegexpOrNotOp SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":8357  */
         {
+
 
 // C: 		$$ = &ast.PatternRegexpExpr{Expr: $1, Pattern: $3, Not: !$2.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: REGEXP predicate");
+  YYERROR();
 }
                 }
 
-                737 => { // PredicateExpr: BitExpr "MEMBER OF" '(' SimpleExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8301  */
+                737 => { // PredicateExpr: BitExpr "MEMBER OF" '(' SimpleExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8367  */
         {
+
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONMemberOf), Args: []ast.ExprNode{$1, $4}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: MEMBER OF predicate");
+  YYERROR();
 }
                 }
 
-                741 => { // LikeOrIlikeEscapeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8315  */
+                741 => { // LikeOrIlikeEscapeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8384  */
         {
 
 // C: 		$$ = "\\"
@@ -39482,7 +39544,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                742 => { // LikeOrIlikeEscapeOpt: "ESCAPE" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8322  */
+                742 => { // LikeOrIlikeEscapeOpt: "ESCAPE" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8391  */
         {
 
 // C: 		$$ = $2
@@ -39491,75 +39553,106 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                743 => { // Field: '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8331  */
+                743 => { // Field: '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8400  */
         {
+
 
 // C: 		$$ = &ast.SelectField{WildCard: &ast.WildCardField{}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = &ast.SelectField{WildCard: &ast.WildCardField{}}`；
+// FieldList 负责 `field.Offset = startOffset(...)`，本片在构造时取 @1。
+(yyval).item = ast::Item::SelectField(ast::SelectField {
+    offset: yyflocs[(1) - 1].first,
+    wild_card: Some(ast::WildCardField::default()),
+    expr: None,
+    as_name: String::new(),
+    text: String::new(),
+});
 }
                 }
 
-                744 => { // Field: Identifier '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8338  */
+                744 => { // Field: Identifier '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8416  */
         {
+
 
 // C: 		wildCard := &ast.WildCardField{Table: model.NewCIStr($1)}
 // C: 		$$ = &ast.SelectField{WildCard: wildCard}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: qualified wildcard (t.*)");
+  YYERROR();
 }
                 }
 
-                745 => { // Field: Identifier '.' Identifier '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8346  */
+                745 => { // Field: Identifier '.' Identifier '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":8427  */
         {
+
 
 // C: 		wildCard := &ast.WildCardField{Schema: model.NewCIStr($1), Table: model.NewCIStr($3)}
 // C: 		$$ = &ast.SelectField{WildCard: wildCard}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: qualified wildcard (db.t.*)");
+  YYERROR();
 }
                 }
 
-                746 => { // Field: Expression FieldAsNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":8354  */
+                746 => { // Field: Expression FieldAsNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":8438  */
         {
+
 
 // C: 		expr := $1
 // C: 		asName := $2
 // C: 		$$ = &ast.SelectField{Expr: expr, AsName: model.NewCIStr(asName)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let expr: ast::Expr = (::std::mem::take(&mut yyframe[(1) - 1])).expr;
+let as_name: String = (::std::mem::take(&mut yyframe[(2) - 1])).ident;
+(yyval).item = ast::Item::SelectField(ast::SelectField {
+    offset: yyflocs[(1) - 1].first,
+    wild_card: None,
+    expr: Some(expr),
+    as_name,
+    text: String::new(),
+});
 }
                 }
 
-                747 => { // FieldAsNameOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8365  */
+                747 => { // FieldAsNameOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8458  */
         {
+
 
 // C: 		$$ = ""
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = ""`。
+(yyval).ident = String::new();
 }
                 }
 
-                750 => { // FieldAsName: "AS" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":8376  */
+                750 => { // FieldAsName: "AS" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":8471  */
         {
+
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = $2`（Identifier）。
+(yyval).ident = (::std::mem::take(&mut yyframe[(2) - 1])).ident;
 }
                 }
 
-                752 => { // FieldAsName: "AS" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8384  */
+                752 => { // FieldAsName: "AS" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8481  */
         {
+
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = $2`（stringLit）。
+(yyval).ident = (::std::mem::take(&mut yyframe[(2) - 1])).ident;
 }
                 }
 
-                753 => { // FieldList: Field/* "grammar/mysql-tidb/adapted/parser_adapt.y":8393  */
+                753 => { // FieldList: Field/* "grammar/mysql-tidb/adapted/parser_adapt.y":8492  */
         {
+
 
 // C: 		field := $1.(*ast.SelectField)
 // C: 		field.Offset = parser.startOffset(&yyS[yypt])
@@ -39569,12 +39662,22 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = []*ast.SelectField{field}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let f_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let f = match f_item {
+    ast::Item::SelectField(f) => f,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: SELECT field");
+        YYERROR();
+        ast::SelectField::default()
+    }
+};
+(yyval).item = ast::Item::FieldList(ast::FieldList { fields: vec![f] });
 }
                 }
 
-                754 => { // FieldList: FieldList ',' Field/* "grammar/mysql-tidb/adapted/parser_adapt.y":8406  */
+                754 => { // FieldList: FieldList ',' Field/* "grammar/mysql-tidb/adapted/parser_adapt.y":8515  */
         {
+
 
 // C: 		fl := $1.([]*ast.SelectField)
 // C: 		field := $3.(*ast.SelectField)
@@ -39585,11 +39688,30 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = append(fl, field)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let fl_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut fl = match fl_item {
+    ast::Item::FieldList(v) => v,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: SELECT field list");
+        YYERROR();
+        ast::FieldList::default()
+    }
+};
+let f_item: ast::Item = (::std::mem::take(&mut yyframe[(3) - 1])).item;
+let f = match f_item {
+    ast::Item::SelectField(f) => f,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: SELECT field");
+        YYERROR();
+        ast::SelectField::default()
+    }
+};
+fl.fields.push(f);
+(yyval).item = ast::Item::FieldList(fl);
 }
                 }
 
-                755 => { // WithRollupClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8422  */
+                755 => { // WithRollupClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8551  */
         {
 
 // C: 		$$ = false
@@ -39598,7 +39720,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                756 => { // WithRollupClause: "WITH" "ROLLUP"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8429  */
+                756 => { // WithRollupClause: "WITH" "ROLLUP"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8558  */
         {
 
 // C: 		$$ = true
@@ -39607,7 +39729,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                757 => { // GroupByClause: "GROUP" "BY" ByList WithRollupClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":8438  */
+                757 => { // GroupByClause: "GROUP" "BY" ByList WithRollupClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":8567  */
         {
 
 // C: 		$$ = &ast.GroupByClause{Items: $3.([]*ast.ByItem), Rollup: $4.(bool)}
@@ -39616,34 +39738,50 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                758 => { // HavingClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8446  */
+                758 => { // HavingClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8575  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                759 => { // HavingClause: "HAVING" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":8453  */
+                759 => { // HavingClause: "HAVING" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":8584  */
         {
+
 
 // C: 		$$ = &ast.HavingClause{Expr: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: HAVING clause");
+  YYERROR();
 }
                 }
 
-                760 => { // AsOfClauseOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8462  */
+                760 => { // AsOfClauseOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8596  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                762 => { // AsOfClause: "AS OF" "TIMESTAMP" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":8472  */
+                761 => { // AsOfClauseOpt: AsOfClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":8605  */
+        {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: AS OF TIMESTAMP clause");
+  YYERROR();
+}
+                }
+
+                762 => { // AsOfClause: "AS OF" "TIMESTAMP" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":8614  */
         {
 
 // C: 		$$ = &ast.AsOfClause{
@@ -39654,7 +39792,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                763 => { // IfExists: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8482  */
+                763 => { // IfExists: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8624  */
         {
 
 // C: 		$$ = false
@@ -39663,7 +39801,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                764 => { // IfExists: "IF" "EXISTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8489  */
+                764 => { // IfExists: "IF" "EXISTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8631  */
         {
 
 // C: 		$$ = true
@@ -39672,7 +39810,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                765 => { // IfNotExists: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8497  */
+                765 => { // IfNotExists: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8639  */
         {
 
 // C: 		$$ = false
@@ -39681,7 +39819,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                766 => { // IfNotExists: "IF" NotSym "EXISTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8504  */
+                766 => { // IfNotExists: "IF" NotSym "EXISTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8646  */
         {
 
 // C: 		$$ = true
@@ -39690,7 +39828,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                767 => { // IgnoreOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8512  */
+                767 => { // IgnoreOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8654  */
         {
 
 // C: 		$$ = false
@@ -39699,7 +39837,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                768 => { // IgnoreOptional: "IGNORE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8519  */
+                768 => { // IgnoreOptional: "IGNORE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8661  */
         {
 
 // C: 		$$ = true
@@ -39708,7 +39846,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                769 => { // IndexName: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8527  */
+                769 => { // IndexName: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8669  */
         {
 
 // C: 		$$ = &ast.NullString{
@@ -39720,7 +39858,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                770 => { // IndexName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":8537  */
+                770 => { // IndexName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":8679  */
         {
 
 // C: 		$$ = &ast.NullString{
@@ -39732,7 +39870,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                771 => { // IndexOptionList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8548  */
+                771 => { // IndexOptionList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8690  */
         {
 
 // C: 		$$ = nil
@@ -39741,7 +39879,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                772 => { // IndexOptionList: IndexOptionList IndexOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":8555  */
+                772 => { // IndexOptionList: IndexOptionList IndexOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":8697  */
         {
 
 // C: 		// Merge the options
@@ -39772,7 +39910,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                773 => { // IndexOption: "KEY_BLOCK_SIZE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":8586  */
+                773 => { // IndexOption: "KEY_BLOCK_SIZE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":8728  */
         {
 
 // C: 		$$ = &ast.IndexOption{
@@ -39783,7 +39921,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                774 => { // IndexOption: IndexType/* "grammar/mysql-tidb/adapted/parser_adapt.y":8595  */
+                774 => { // IndexOption: IndexType/* "grammar/mysql-tidb/adapted/parser_adapt.y":8737  */
         {
 
 // C: 		$$ = &ast.IndexOption{
@@ -39794,7 +39932,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                775 => { // IndexOption: "WITH" "PARSER" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":8604  */
+                775 => { // IndexOption: "WITH" "PARSER" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":8746  */
         {
 
 // C: 		$$ = &ast.IndexOption{
@@ -39807,7 +39945,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                776 => { // IndexOption: "COMMENT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8615  */
+                776 => { // IndexOption: "COMMENT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8757  */
         {
 
 // C: 		$$ = &ast.IndexOption{
@@ -39818,7 +39956,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                777 => { // IndexOption: IndexInvisible/* "grammar/mysql-tidb/adapted/parser_adapt.y":8624  */
+                777 => { // IndexOption: IndexInvisible/* "grammar/mysql-tidb/adapted/parser_adapt.y":8766  */
         {
 
 // C: 		$$ = &ast.IndexOption{
@@ -39829,7 +39967,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                778 => { // IndexOption: WithClustered/* "grammar/mysql-tidb/adapted/parser_adapt.y":8633  */
+                778 => { // IndexOption: WithClustered/* "grammar/mysql-tidb/adapted/parser_adapt.y":8775  */
         {
 
 // C: 		$$ = &ast.IndexOption{
@@ -39840,7 +39978,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                779 => { // IndexOption: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8642  */
+                779 => { // IndexOption: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8784  */
         {
 
 // C: 		$$ = &ast.IndexOption{
@@ -39851,7 +39989,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                780 => { // IndexOption: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8651  */
+                780 => { // IndexOption: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8793  */
         {
 
 // C: 		$$ = &ast.IndexOption{
@@ -39862,7 +40000,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                781 => { // IndexNameAndTypeOpt: IndexName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8681  */
+                781 => { // IndexNameAndTypeOpt: IndexName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8823  */
         {
 
 // C: 		$$ = []interface{}{$1, nil}
@@ -39871,7 +40009,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                782 => { // IndexNameAndTypeOpt: IndexName "USING" IndexTypeName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8688  */
+                782 => { // IndexNameAndTypeOpt: IndexName "USING" IndexTypeName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8830  */
         {
 
 // C: 		$$ = []interface{}{$1, $3}
@@ -39880,7 +40018,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                783 => { // IndexNameAndTypeOpt: Identifier "TYPE" IndexTypeName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8695  */
+                783 => { // IndexNameAndTypeOpt: Identifier "TYPE" IndexTypeName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8837  */
         {
 
 // C: 		$$ = []interface{}{&ast.NullString{String: $1, Empty: len($1) == 0}, $3}
@@ -39889,7 +40027,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                784 => { // IndexTypeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8703  */
+                784 => { // IndexTypeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":8845  */
         {
 
 // C: 		$$ = nil
@@ -39898,7 +40036,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                786 => { // IndexType: "USING" IndexTypeName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8713  */
+                786 => { // IndexType: "USING" IndexTypeName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8855  */
         {
 
 // C: 		$$ = $2
@@ -39907,7 +40045,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                787 => { // IndexType: "TYPE" IndexTypeName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8720  */
+                787 => { // IndexType: "TYPE" IndexTypeName/* "grammar/mysql-tidb/adapted/parser_adapt.y":8862  */
         {
 
 // C: 		$$ = $2
@@ -39916,7 +40054,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                788 => { // IndexTypeName: "BTREE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8729  */
+                788 => { // IndexTypeName: "BTREE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8871  */
         {
 
 // C: 		$$ = model.IndexTypeBtree
@@ -39925,7 +40063,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                789 => { // IndexTypeName: "HASH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8736  */
+                789 => { // IndexTypeName: "HASH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8878  */
         {
 
 // C: 		$$ = model.IndexTypeHash
@@ -39934,7 +40072,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                790 => { // IndexTypeName: "RTREE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8743  */
+                790 => { // IndexTypeName: "RTREE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8885  */
         {
 
 // C: 		$$ = model.IndexTypeRtree
@@ -39943,7 +40081,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                791 => { // IndexTypeName: "HYPO"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8750  */
+                791 => { // IndexTypeName: "HYPO"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8892  */
         {
 
 // C: 		$$ = model.IndexTypeHypo
@@ -39952,7 +40090,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                792 => { // IndexTypeName: "HNSW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8757  */
+                792 => { // IndexTypeName: "HNSW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8899  */
         {
 
 // C: 		$$ = model.IndexTypeHNSW
@@ -39961,7 +40099,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                793 => { // IndexInvisible: "VISIBLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8766  */
+                793 => { // IndexInvisible: "VISIBLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8908  */
         {
 
 // C: 		$$ = ast.IndexVisibilityVisible
@@ -39970,7 +40108,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                794 => { // IndexInvisible: "INVISIBLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8773  */
+                794 => { // IndexInvisible: "INVISIBLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":8915  */
         {
 
 // C: 		$$ = ast.IndexVisibilityInvisible
@@ -39979,7 +40117,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1343 => { // CallStmt: "CALL" ProcedureCall/* "grammar/mysql-tidb/adapted/parser_adapt.y":9344  */
+                1343 => { // CallStmt: "CALL" ProcedureCall/* "grammar/mysql-tidb/adapted/parser_adapt.y":9486  */
         {
 
 // C: 		$$ = &ast.CallStmt{
@@ -39990,7 +40128,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1344 => { // ProcedureCall: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9355  */
+                1344 => { // ProcedureCall: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9497  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -40003,7 +40141,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1345 => { // ProcedureCall: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":9366  */
+                1345 => { // ProcedureCall: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":9508  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -40017,7 +40155,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1346 => { // ProcedureCall: "identifier" '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":9378  */
+                1346 => { // ProcedureCall: "identifier" '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":9520  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -40030,7 +40168,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1347 => { // ProcedureCall: Identifier '.' Identifier '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":9389  */
+                1347 => { // ProcedureCall: Identifier '.' Identifier '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":9531  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -40044,7 +40182,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1348 => { // InsertIntoStmt: "INSERT" TableOptimizerHintsOpt PriorityOpt IgnoreOptional IntoOpt TableName PartitionNameListOpt InsertValues OnDuplicateKeyUpdate/* "grammar/mysql-tidb/adapted/parser_adapt.y":9408  */
+                1348 => { // InsertIntoStmt: "INSERT" TableOptimizerHintsOpt PriorityOpt IgnoreOptional IntoOpt TableName PartitionNameListOpt InsertValues OnDuplicateKeyUpdate/* "grammar/mysql-tidb/adapted/parser_adapt.y":9550  */
         {
 
 // C: 		x := $8.(*ast.InsertStmt)
@@ -40066,11 +40204,11 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1349 => { // IntoOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":9429  */
+                1349 => { // IntoOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":9571  */
         {}
                 }
 
-                1351 => { // InsertValues: '(' ColumnNameListOpt ')' ValueSym ValuesList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9434  */
+                1351 => { // InsertValues: '(' ColumnNameListOpt ')' ValueSym ValuesList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9576  */
         {
 
 // C: 		$$ = &ast.InsertStmt{
@@ -40082,7 +40220,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1352 => { // InsertValues: '(' ColumnNameListOpt ')' SetOprStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":9444  */
+                1352 => { // InsertValues: '(' ColumnNameListOpt ')' SetOprStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":9586  */
         {
 
 // C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
@@ -40091,7 +40229,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1353 => { // InsertValues: '(' ColumnNameListOpt ')' SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":9451  */
+                1353 => { // InsertValues: '(' ColumnNameListOpt ')' SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":9593  */
         {
 
 // C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
@@ -40100,7 +40238,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1354 => { // InsertValues: '(' ColumnNameListOpt ')' SelectStmtWithClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":9458  */
+                1354 => { // InsertValues: '(' ColumnNameListOpt ')' SelectStmtWithClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":9600  */
         {
 
 // C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
@@ -40109,7 +40247,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1355 => { // InsertValues: '(' ColumnNameListOpt ')' SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":9465  */
+                1355 => { // InsertValues: '(' ColumnNameListOpt ')' SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":9607  */
         {
 
 // C: 		var sel ast.ResultSetNode
@@ -40127,7 +40265,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1356 => { // InsertValues: ValueSym ValuesList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9481  */
+                1356 => { // InsertValues: ValueSym ValuesList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9623  */
         {
 
 // C: 		$$ = &ast.InsertStmt{Lists: $2.([][]ast.ExprNode)}
@@ -40136,7 +40274,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1357 => { // InsertValues: SetOprStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":9488  */
+                1357 => { // InsertValues: SetOprStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":9630  */
         {
 
 // C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
@@ -40145,7 +40283,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1358 => { // InsertValues: SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":9495  */
+                1358 => { // InsertValues: SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":9637  */
         {
 
 // C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
@@ -40154,7 +40292,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1359 => { // InsertValues: SelectStmtWithClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":9502  */
+                1359 => { // InsertValues: SelectStmtWithClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":9644  */
         {
 
 // C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
@@ -40163,7 +40301,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1360 => { // InsertValues: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":9509  */
+                1360 => { // InsertValues: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":9651  */
         {
 
 // C: 		var sel ast.ResultSetNode
@@ -40181,7 +40319,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1361 => { // InsertValues: "SET" ColumnSetValueList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9525  */
+                1361 => { // InsertValues: "SET" ColumnSetValueList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9667  */
         {
 
 // C: 		$$ = $2.(*ast.InsertStmt)
@@ -40190,7 +40328,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1364 => { // ValuesList: RowValue/* "grammar/mysql-tidb/adapted/parser_adapt.y":9538  */
+                1364 => { // ValuesList: RowValue/* "grammar/mysql-tidb/adapted/parser_adapt.y":9680  */
         {
 
 // C: 		$$ = [][]ast.ExprNode{$1.([]ast.ExprNode)}
@@ -40199,7 +40337,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1365 => { // ValuesList: ValuesList ',' RowValue/* "grammar/mysql-tidb/adapted/parser_adapt.y":9545  */
+                1365 => { // ValuesList: ValuesList ',' RowValue/* "grammar/mysql-tidb/adapted/parser_adapt.y":9687  */
         {
 
 // C: 		$$ = append($1.([][]ast.ExprNode), $3.([]ast.ExprNode))
@@ -40208,7 +40346,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1366 => { // RowValue: '(' ValuesOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":9554  */
+                1366 => { // RowValue: '(' ValuesOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":9696  */
         {
 
 // C: 		$$ = $2
@@ -40217,7 +40355,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1367 => { // ValuesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":9562  */
+                1367 => { // ValuesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":9704  */
         {
 
 // C: 		$$ = []ast.ExprNode{}
@@ -40226,7 +40364,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1369 => { // Values: Values ',' ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":9572  */
+                1369 => { // Values: Values ',' ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":9714  */
         {
 
 // C: 		$$ = append($1.([]ast.ExprNode), $3)
@@ -40235,7 +40373,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1370 => { // Values: ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":9579  */
+                1370 => { // Values: ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":9721  */
         {
 
 // C: 		$$ = []ast.ExprNode{$1}
@@ -40244,7 +40382,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1372 => { // ExprOrDefault: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9589  */
+                1372 => { // ExprOrDefault: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9731  */
         {
 
 // C: 		$$ = &ast.DefaultExpr{}
@@ -40253,7 +40391,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1373 => { // ColumnSetValueList: ColumnName EqOrAssignmentEq ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":9598  */
+                1373 => { // ColumnSetValueList: ColumnName EqOrAssignmentEq ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":9740  */
         {
 
 // C: 		$$ = &ast.InsertStmt{
@@ -40266,7 +40404,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1374 => { // ColumnSetValueList: ColumnSetValueList ',' ColumnName EqOrAssignmentEq ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":9609  */
+                1374 => { // ColumnSetValueList: ColumnSetValueList ',' ColumnName EqOrAssignmentEq ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":9751  */
         {
 
 // C: 		ins := $1.(*ast.InsertStmt)
@@ -40278,7 +40416,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1375 => { // OnDuplicateKeyUpdate: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":9624  */
+                1375 => { // OnDuplicateKeyUpdate: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":9766  */
         {
 
 // C: 		$$ = nil
@@ -40287,7 +40425,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1376 => { // OnDuplicateKeyUpdate: "ON" "DUPLICATE" "KEY" "UPDATE" AssignmentList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9631  */
+                1376 => { // OnDuplicateKeyUpdate: "ON" "DUPLICATE" "KEY" "UPDATE" AssignmentList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9773  */
         {
 
 // C: 		$$ = $5
@@ -40296,7 +40434,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1377 => { // ReplaceIntoStmt: "REPLACE" TableOptimizerHintsOpt PriorityOpt IntoOpt TableName PartitionNameListOpt InsertValues/* "grammar/mysql-tidb/adapted/parser_adapt.y":9645  */
+                1377 => { // ReplaceIntoStmt: "REPLACE" TableOptimizerHintsOpt PriorityOpt IntoOpt TableName PartitionNameListOpt InsertValues/* "grammar/mysql-tidb/adapted/parser_adapt.y":9787  */
         {
 
 // C: 		x := $7.(*ast.InsertStmt)
@@ -40314,62 +40452,114 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1378 => { // Literal: "FALSE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9663  */
+                1378 => { // Literal: "FALSE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9805  */
         {
+
 
 // C: 		$$ = ast.NewValueExpr(false, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：ast.NewValueExpr(false, ...)
+(yyval).expr = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Bool(false),
+    offset: yyflocs[(1) - 1].first,
+});
 }
                 }
 
-                1379 => { // Literal: "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9670  */
+                1379 => { // Literal: "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9817  */
         {
+
 
 // C: 		$$ = ast.NewValueExpr(nil, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：ast.NewValueExpr(nil, ...)
+(yyval).expr = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Null,
+    offset: yyflocs[(1) - 1].first,
+});
 }
                 }
 
-                1380 => { // Literal: "TRUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9677  */
+                1380 => { // Literal: "TRUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9829  */
         {
+
 
 // C: 		$$ = ast.NewValueExpr(true, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：ast.NewValueExpr(true, ...)
+(yyval).expr = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Bool(true),
+    offset: yyflocs[(1) - 1].first,
+});
 }
                 }
 
-                1381 => { // Literal: "floating-point literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9684  */
+                1381 => { // Literal: "floating-point literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9841  */
         {
+
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let lit: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+(yyval).expr = match lit {
+    ast::Item::Float(f) => ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Float(f),
+        offset: yyflocs[(1) - 1].first,
+    }),
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: float literal");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
 }
                 }
 
-                1382 => { // Literal: "decimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9691  */
+                1382 => { // Literal: "decimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9860  */
         {
+
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let lit: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+(yyval).expr = match lit {
+    ast::Item::Decimal(d) => ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Decimal(d),
+        offset: yyflocs[(1) - 1].first,
+    }),
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: decimal literal");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
 }
                 }
 
-                1383 => { // Literal: "integer literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9698  */
+                1383 => { // Literal: "integer literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9879  */
         {
+
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let lit: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+(yyval).expr = match lit {
+    ast::Item::Int(i) => ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Int(i),
+        offset: yyflocs[(1) - 1].first,
+    }),
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: integer literal");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
 }
                 }
 
-                1385 => { // Literal: "UNDERSCORE_CHARSET" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9706  */
+                1385 => { // Literal: "UNDERSCORE_CHARSET" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9899  */
         {
+
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/charset-literal.html
 // C: 		co, err := charset.GetDefaultCollationLegacy($1)
@@ -40387,30 +40577,39 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: character set introducer string literal");
+  YYERROR();
 }
                 }
 
-                1386 => { // Literal: "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9727  */
+                1386 => { // Literal: "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9923  */
         {
+
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: hexadecimal literal");
+  YYERROR();
 }
                 }
 
-                1387 => { // Literal: "bit literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9734  */
+                1387 => { // Literal: "bit literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9933  */
         {
+
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: bit literal");
+  YYERROR();
 }
                 }
 
-                1388 => { // Literal: "UNDERSCORE_CHARSET" "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9741  */
+                1388 => { // Literal: "UNDERSCORE_CHARSET" "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9943  */
         {
+
 
 // C: 		co, err := charset.GetDefaultCollationLegacy($1)
 // C: 		if err != nil {
@@ -40427,12 +40626,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: character set introducer hexadecimal literal");
+  YYERROR();
 }
                 }
 
-                1389 => { // Literal: "UNDERSCORE_CHARSET" "bit literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9761  */
+                1389 => { // Literal: "UNDERSCORE_CHARSET" "bit literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9966  */
         {
+
 
 // C: 		co, err := charset.GetDefaultCollationLegacy($1)
 // C: 		if err != nil {
@@ -40449,22 +40651,30 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: character set introducer bit literal");
+  YYERROR();
 }
                 }
 
-                1390 => { // StringLiteral: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9783  */
+                1390 => { // StringLiteral: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9991  */
         {
+
 
 // C: 		expr := ast.NewValueExpr($1, parser.charset, parser.collation)
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let s: String = (::std::mem::take(&mut yyframe[(1) - 1])).ident;
+(yyval).expr = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Str(s),
+    offset: yyflocs[(1) - 1].first,
+});
 }
                 }
 
-                1391 => { // StringLiteral: StringLiteral "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9791  */
+                1391 => { // StringLiteral: StringLiteral "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10004  */
         {
+
 
 // C: 		valExpr := $1.(ast.ValueExpr)
 // C: 		strLit := valExpr.GetString()
@@ -40477,11 +40687,30 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = expr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：相邻字符串字面量拼接（保留首个字面量的 projection offset 语义
+// 未建模；见 docs 偏差）。
+let prev: ast::Expr = (::std::mem::take(&mut yyframe[(1) - 1])).expr;
+let s: String = (::std::mem::take(&mut yyframe[(2) - 1])).ident;
+(yyval).expr = match prev {
+    ast::Expr::ValueExpr(mut v) => {
+        let mut combined = match v.value {
+            ast::Value::Str(t) => t,
+            _ => String::new(),
+        };
+        combined.push_str(&s);
+        v.value = ast::Value::Str(combined);
+        ast::Expr::ValueExpr(v)
+    }
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: string literal concatenation");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
 }
                 }
 
-                1392 => { // AlterOrderList: AlterOrderItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":9809  */
+                1392 => { // AlterOrderList: AlterOrderItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":10042  */
         {
 
 // C: 		$$ = []*ast.AlterOrderItem{$1.(*ast.AlterOrderItem)}
@@ -40490,7 +40719,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1393 => { // AlterOrderList: AlterOrderList ',' AlterOrderItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":9816  */
+                1393 => { // AlterOrderList: AlterOrderList ',' AlterOrderItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":10049  */
         {
 
 // C: 		$$ = append($1.([]*ast.AlterOrderItem), $3.(*ast.AlterOrderItem))
@@ -40499,7 +40728,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1394 => { // AlterOrderItem: ColumnName OptOrder/* "grammar/mysql-tidb/adapted/parser_adapt.y":9825  */
+                1394 => { // AlterOrderItem: ColumnName OptOrder/* "grammar/mysql-tidb/adapted/parser_adapt.y":10058  */
         {
 
 // C: 		$$ = &ast.AlterOrderItem{Column: $1.(*ast.ColumnName), Desc: $2.(bool)}
@@ -40508,7 +40737,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1395 => { // OrderBy: "ORDER" "BY" ByList/* "grammar/mysql-tidb/adapted/parser_adapt.y":9834  */
+                1395 => { // OrderBy: "ORDER" "BY" ByList/* "grammar/mysql-tidb/adapted/parser_adapt.y":10067  */
         {
 
 // C: 		$$ = &ast.OrderByClause{Items: $3.([]*ast.ByItem)}
@@ -40517,7 +40746,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1396 => { // ByList: ByItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":9843  */
+                1396 => { // ByList: ByItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":10076  */
         {
 
 // C: 		$$ = []*ast.ByItem{$1.(*ast.ByItem)}
@@ -40526,7 +40755,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1397 => { // ByList: ByList ',' ByItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":9850  */
+                1397 => { // ByList: ByList ',' ByItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":10083  */
         {
 
 // C: 		$$ = append($1.([]*ast.ByItem), $3.(*ast.ByItem))
@@ -40535,7 +40764,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1398 => { // ByItem: Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":9859  */
+                1398 => { // ByItem: Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":10092  */
         {
 
 // C: 		expr := $1
@@ -40552,7 +40781,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1399 => { // ByItem: Expression Order/* "grammar/mysql-tidb/adapted/parser_adapt.y":9874  */
+                1399 => { // ByItem: Expression Order/* "grammar/mysql-tidb/adapted/parser_adapt.y":10107  */
         {
 
 // C: 		expr := $1
@@ -40569,7 +40798,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1400 => { // Order: "ASC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9891  */
+                1400 => { // Order: "ASC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10124  */
         {
 
 // C: 		$$ = false
@@ -40578,7 +40807,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1401 => { // Order: "DESC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9898  */
+                1401 => { // Order: "DESC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10131  */
         {
 
 // C: 		$$ = true
@@ -40587,7 +40816,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1402 => { // OptOrder: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":9907  */
+                1402 => { // OptOrder: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10140  */
         {
 
 // C: 		$$ = false // ASC by default
@@ -40596,7 +40825,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1403 => { // OptOrder: "ASC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9914  */
+                1403 => { // OptOrder: "ASC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10147  */
         {
 
 // C: 		$$ = false
@@ -40605,7 +40834,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1404 => { // OptOrder: "DESC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":9921  */
+                1404 => { // OptOrder: "DESC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10154  */
         {
 
 // C: 		$$ = true
@@ -40614,71 +40843,101 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1405 => { // OrderByOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":9929  */
+                1405 => { // OrderByOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10162  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1407 => { // BitExpr: BitExpr '|' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":9939  */
+                1406 => { // OrderByOptional: OrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":10171  */
         {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: ORDER BY clause");
+  YYERROR();
+}
+                }
+
+                1407 => { // BitExpr: BitExpr '|' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10180  */
+        {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Or, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (bit OR)");
+  YYERROR();
 }
                 }
 
-                1408 => { // BitExpr: BitExpr '&' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":9946  */
+                1408 => { // BitExpr: BitExpr '&' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10190  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.And, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (bit AND)");
+  YYERROR();
 }
                 }
 
-                1409 => { // BitExpr: BitExpr "<<" BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":9953  */
+                1409 => { // BitExpr: BitExpr "<<" BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10200  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LeftShift, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (shift left)");
+  YYERROR();
 }
                 }
 
-                1410 => { // BitExpr: BitExpr ">>" BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":9960  */
+                1410 => { // BitExpr: BitExpr ">>" BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10210  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.RightShift, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (shift right)");
+  YYERROR();
 }
                 }
 
-                1411 => { // BitExpr: BitExpr '+' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":9967  */
+                1411 => { // BitExpr: BitExpr '+' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10220  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Plus, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (addition)");
+  YYERROR();
 }
                 }
 
-                1412 => { // BitExpr: BitExpr '-' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":9974  */
+                1412 => { // BitExpr: BitExpr '-' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10230  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Minus, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (subtraction)");
+  YYERROR();
 }
                 }
 
-                1413 => { // BitExpr: BitExpr '+' "INTERVAL" Expression TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":9981  */
+                1413 => { // BitExpr: BitExpr '+' "INTERVAL" Expression TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":10240  */
         {
+
 
 // C: 		$$ = &ast.FuncCallExpr{
 // C: 			FnName: model.NewCIStr("DATE_ADD"),
@@ -40689,12 +40948,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (INTERVAL addition)");
+  YYERROR();
 }
                 }
 
-                1414 => { // BitExpr: BitExpr '-' "INTERVAL" Expression TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":9995  */
+                1414 => { // BitExpr: BitExpr '-' "INTERVAL" Expression TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":10257  */
         {
+
 
 // C: 		$$ = &ast.FuncCallExpr{
 // C: 			FnName: model.NewCIStr("DATE_SUB"),
@@ -40705,12 +40967,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (INTERVAL subtraction)");
+  YYERROR();
 }
                 }
 
-                1415 => { // BitExpr: "INTERVAL" Expression TimeUnit '+' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10009  */
+                1415 => { // BitExpr: "INTERVAL" Expression TimeUnit '+' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10274  */
         {
+
 
 // C: 		$$ = &ast.FuncCallExpr{
 // C: 			FnName: model.NewCIStr("DATE_ADD"),
@@ -40721,89 +40986,121 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (INTERVAL expression)");
+  YYERROR();
 }
                 }
 
-                1416 => { // BitExpr: BitExpr '*' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10023  */
+                1416 => { // BitExpr: BitExpr '*' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10291  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mul, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (multiplication)");
+  YYERROR();
 }
                 }
 
-                1417 => { // BitExpr: BitExpr '/' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10030  */
+                1417 => { // BitExpr: BitExpr '/' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10301  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Div, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (division)");
+  YYERROR();
 }
                 }
 
-                1418 => { // BitExpr: BitExpr '%' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10037  */
+                1418 => { // BitExpr: BitExpr '%' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10311  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (modulo)");
+  YYERROR();
 }
                 }
 
-                1419 => { // BitExpr: BitExpr "DIV" BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10044  */
+                1419 => { // BitExpr: BitExpr "DIV" BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10321  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.IntDiv, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (DIV)");
+  YYERROR();
 }
                 }
 
-                1420 => { // BitExpr: BitExpr "MOD" BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10051  */
+                1420 => { // BitExpr: BitExpr "MOD" BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10331  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (MOD)");
+  YYERROR();
 }
                 }
 
-                1421 => { // BitExpr: BitExpr '^' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10058  */
+                1421 => { // BitExpr: BitExpr '^' BitExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10341  */
         {
+
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Xor, L: $1, R: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: arithmetic/bit operation (bit XOR)");
+  YYERROR();
 }
                 }
 
-                1423 => { // SimpleIdent: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":10068  */
+                1423 => { // SimpleIdent: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":10354  */
         {
+
 
 // C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
 // C: 			Name: model.NewCIStr($1),
 // C: 		}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).ident;
+(yyval).expr = ast::Expr::ColumnNameExpr(ast::ColumnNameExpr {
+    name: ast::ColumnName { schema: String::new(), table: String::new(), name },
+    offset: yyflocs[(1) - 1].first,
+});
 }
                 }
 
-                1424 => { // SimpleIdent: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":10077  */
+                1424 => { // SimpleIdent: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":10368  */
         {
+
 
 // C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
 // C: 			Table: model.NewCIStr($1),
 // C: 			Name:  model.NewCIStr($3),
 // C: 		}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let table: String = (::std::mem::take(&mut yyframe[(1) - 1])).ident;
+let name: String = (::std::mem::take(&mut yyframe[(3) - 1])).ident;
+(yyval).expr = ast::Expr::ColumnNameExpr(ast::ColumnNameExpr {
+    name: ast::ColumnName { schema: String::new(), table, name },
+    offset: yyflocs[(1) - 1].first,
+});
 }
                 }
 
-                1425 => { // SimpleIdent: Identifier '.' Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":10087  */
+                1425 => { // SimpleIdent: Identifier '.' Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":10384  */
         {
+
 
 // C: 		$$ = &ast.ColumnNameExpr{Name: &ast.ColumnName{
 // C: 			Schema: model.NewCIStr($1),
@@ -40811,84 +41108,178 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			Name:   model.NewCIStr($5),
 // C: 		}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let schema: String = (::std::mem::take(&mut yyframe[(1) - 1])).ident;
+let table: String = (::std::mem::take(&mut yyframe[(3) - 1])).ident;
+let name: String = (::std::mem::take(&mut yyframe[(5) - 1])).ident;
+(yyval).expr = ast::Expr::ColumnNameExpr(ast::ColumnNameExpr {
+    name: ast::ColumnName { schema, table, name },
+    offset: yyflocs[(1) - 1].first,
+});
 }
                 }
 
-                1430 => { // SimpleExpr: SimpleExpr "COLLATE" CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":10104  */
+                1427 => { // SimpleExpr: FunctionCallKeyword/* "grammar/mysql-tidb/adapted/parser_adapt.y":10405  */
         {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: function call (keyword)");
+  YYERROR();
+}
+                }
+
+                1428 => { // SimpleExpr: FunctionCallNonKeyword/* "grammar/mysql-tidb/adapted/parser_adapt.y":10412  */
+        {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: function call (non-keyword)");
+  YYERROR();
+}
+                }
+
+                1429 => { // SimpleExpr: FunctionCallGeneric/* "grammar/mysql-tidb/adapted/parser_adapt.y":10419  */
+        {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: function call");
+  YYERROR();
+}
+                }
+
+                1430 => { // SimpleExpr: SimpleExpr "COLLATE" CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":10426  */
+        {
+
 
 // C: 		$$ = &ast.SetCollationExpr{Expr: $1, Collate: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: COLLATE");
+  YYERROR();
 }
                 }
 
-                1433 => { // SimpleExpr: "?"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10113  */
+                1431 => { // SimpleExpr: WindowFuncCall/* "grammar/mysql-tidb/adapted/parser_adapt.y":10436  */
         {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: window function");
+  YYERROR();
+}
+                }
+
+                1433 => { // SimpleExpr: "?"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10444  */
+        {
+
 
 // C: 		$$ = ast.NewParamMarkerExpr(yyS[yypt].offset)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: parameter marker");
+  YYERROR();
 }
                 }
 
-                1436 => { // SimpleExpr: '!' SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10122  */
+                1434 => { // SimpleExpr: Variable/* "grammar/mysql-tidb/adapted/parser_adapt.y":10454  */
         {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: user/system variable");
+  YYERROR();
+}
+                }
+
+                1435 => { // SimpleExpr: SumExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10461  */
+        {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: aggregate function");
+  YYERROR();
+}
+                }
+
+                1436 => { // SimpleExpr: '!' SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10468  */
+        {
+
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Not2, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: unary !");
+  YYERROR();
 }
                 }
 
-                1437 => { // SimpleExpr: '~' SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10129  */
+                1437 => { // SimpleExpr: '~' SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10478  */
         {
+
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.BitNeg, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: unary ~");
+  YYERROR();
 }
                 }
 
-                1438 => { // SimpleExpr: '-' SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10136  */
+                1438 => { // SimpleExpr: '-' SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10488  */
         {
+
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Minus, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: unary -");
+  YYERROR();
 }
                 }
 
-                1439 => { // SimpleExpr: '+' SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10143  */
+                1439 => { // SimpleExpr: '+' SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10498  */
         {
+
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Plus, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: unary +");
+  YYERROR();
 }
                 }
 
-                1440 => { // SimpleExpr: SimpleExpr "||" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10150  */
+                1440 => { // SimpleExpr: SimpleExpr "||" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10508  */
         {
+
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.Concat), Args: []ast.ExprNode{$1, $3}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: || concatenation");
+  YYERROR();
 }
                 }
 
-                1441 => { // SimpleExpr: not2 SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10157  */
+                1441 => { // SimpleExpr: not2 SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10518  */
         {
+
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Not2, V: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: unary not2");
+  YYERROR();
 }
                 }
 
-                1443 => { // SimpleExpr: '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10165  */
+                1442 => { // SimpleExpr: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":10528  */
         {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: subquery expression");
+  YYERROR();
+}
+                }
+
+                1443 => { // SimpleExpr: '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10535  */
+        {
+
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt-1])
 // C: 		endOffset := parser.endOffset(&yyS[yypt])
@@ -40896,43 +41287,55 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		expr.SetText(parser.lexer.client, parser.src[startOffset:endOffset])
 // C: 		$$ = &ast.ParenthesesExpr{Expr: expr}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: parenthesized expression");
+  YYERROR();
 }
                 }
 
-                1444 => { // SimpleExpr: '(' ExpressionList ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10176  */
+                1444 => { // SimpleExpr: '(' ExpressionList ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10549  */
         {
+
 
 // C: 		values := append($2.([]ast.ExprNode), $4)
 // C: 		$$ = &ast.RowExpr{Values: values}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: row constructor");
+  YYERROR();
 }
                 }
 
-                1445 => { // SimpleExpr: "ROW" '(' ExpressionList ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10184  */
+                1445 => { // SimpleExpr: "ROW" '(' ExpressionList ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10560  */
         {
+
 
 // C: 		values := append($3.([]ast.ExprNode), $5)
 // C: 		$$ = &ast.RowExpr{Values: values}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: ROW constructor");
+  YYERROR();
 }
                 }
 
-                1446 => { // SimpleExpr: "EXISTS" SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":10192  */
+                1446 => { // SimpleExpr: "EXISTS" SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":10571  */
         {
+
 
 // C: 		sq := $2.(*ast.SubqueryExpr)
 // C: 		sq.Exists = true
 // C: 		$$ = &ast.ExistsSubqueryExpr{Sel: sq}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: EXISTS subquery");
+  YYERROR();
 }
                 }
 
-                1447 => { // SimpleExpr: '{' Identifier Expression '}'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10201  */
+                1447 => { // SimpleExpr: '{' Identifier Expression '}'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10583  */
         {
+
 
 // C: 		/*
 // C: 		 * ODBC escape syntax.
@@ -40956,12 +41359,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			$$ = $3
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: ODBC escape expression");
+  YYERROR();
 }
                 }
 
-                1448 => { // SimpleExpr: "BINARY" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10228  */
+                1448 => { // SimpleExpr: "BINARY" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":10613  */
         {
+
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#operator_binary
 // C: 		tp := types.NewFieldType(mysql.TypeString)
@@ -40974,12 +41380,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			FunctionType: ast.CastBinaryOperator,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: BINARY expression");
+  YYERROR();
 }
                 }
 
-                1449 => { // SimpleExpr: builtinCast '(' Expression "AS" CastType ArrayKwdOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10244  */
+                1449 => { // SimpleExpr: builtinCast '(' Expression "AS" CastType ArrayKwdOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10632  */
         {
+
 
 // C: 		/* See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_cast */
 // C: 		tp := $5.(*types.FieldType)
@@ -41005,12 +41414,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			ExplicitCharSet: explicitCharset,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: CAST expression");
+  YYERROR();
 }
                 }
 
-                1450 => { // SimpleExpr: "CASE" ExpressionOpt WhenClauseList ElseOpt "END"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10273  */
+                1450 => { // SimpleExpr: "CASE" ExpressionOpt WhenClauseList ElseOpt "END"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10664  */
         {
+
 
 // C: 		x := &ast.CaseExpr{WhenClauses: $3.([]*ast.WhenClause)}
 // C: 		if $2 != nil {
@@ -41021,12 +41433,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: CASE expression");
+  YYERROR();
 }
                 }
 
-                1451 => { // SimpleExpr: "CONVERT" '(' Expression ',' CastType ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10287  */
+                1451 => { // SimpleExpr: "CONVERT" '(' Expression ',' CastType ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10681  */
         {
+
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
 // C: 		tp := $5.(*types.FieldType)
@@ -41046,12 +41461,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			ExplicitCharSet: explicitCharset,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: CONVERT ... type");
+  YYERROR();
 }
                 }
 
-                1452 => { // SimpleExpr: "CONVERT" '(' Expression "USING" CharsetName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10310  */
+                1452 => { // SimpleExpr: "CONVERT" '(' Expression "USING" CharsetName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10707  */
         {
+
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
 // C: 		charset1 := ast.NewValueExpr($5, "", "")
@@ -41060,50 +41478,64 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			Args:   []ast.ExprNode{$3, charset1},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: CONVERT ... USING");
+  YYERROR();
 }
                 }
 
-                1453 => { // SimpleExpr: "DEFAULT" '(' SimpleIdent ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10322  */
+                1453 => { // SimpleExpr: "DEFAULT" '(' SimpleIdent ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10722  */
         {
+
 
 // C: 		$$ = &ast.DefaultExpr{Name: $3.(*ast.ColumnNameExpr).Name}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: DEFAULT(column)");
+  YYERROR();
 }
                 }
 
-                1454 => { // SimpleExpr: "VALUES" '(' SimpleIdent ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10329  */
+                1454 => { // SimpleExpr: "VALUES" '(' SimpleIdent ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10732  */
         {
+
 
 // C: 		$$ = &ast.ValuesExpr{Column: $3.(*ast.ColumnNameExpr)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: VALUES(column)");
+  YYERROR();
 }
                 }
 
-                1455 => { // SimpleExpr: SimpleIdent "->" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10336  */
+                1455 => { // SimpleExpr: SimpleIdent "->" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10742  */
         {
+
 
 // C: 		expr := ast.NewValueExpr($3, parser.charset, parser.collation)
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONExtract), Args: []ast.ExprNode{$1, expr}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: JSON -> extract");
+  YYERROR();
 }
                 }
 
-                1456 => { // SimpleExpr: SimpleIdent "->>" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10344  */
+                1456 => { // SimpleExpr: SimpleIdent "->>" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10753  */
         {
+
 
 // C: 		expr := ast.NewValueExpr($3, parser.charset, parser.collation)
 // C: 		extract := &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONExtract), Args: []ast.ExprNode{$1, expr}}
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.JSONUnquote), Args: []ast.ExprNode{extract}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: JSON ->> extract");
+  YYERROR();
 }
                 }
 
-                1457 => { // ArrayKwdOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10354  */
+                1457 => { // ArrayKwdOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10766  */
         {
 
 // C: 		$$ = false
@@ -41112,7 +41544,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1458 => { // ArrayKwdOpt: "ARRAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10361  */
+                1458 => { // ArrayKwdOpt: "ARRAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10773  */
         {
 
 // C: 		$$ = true
@@ -41121,7 +41553,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1461 => { // DistinctOpt: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10374  */
+                1461 => { // DistinctOpt: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10786  */
         {
 
 // C: 		$$ = false
@@ -41130,7 +41562,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1462 => { // DistinctOpt: DistinctKwd/* "grammar/mysql-tidb/adapted/parser_adapt.y":10381  */
+                1462 => { // DistinctOpt: DistinctKwd/* "grammar/mysql-tidb/adapted/parser_adapt.y":10793  */
         {
 
 // C: 		$$ = true
@@ -41139,7 +41571,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1463 => { // DefaultFalseDistinctOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10389  */
+                1463 => { // DefaultFalseDistinctOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10801  */
         {
 
 // C: 		$$ = false
@@ -41148,7 +41580,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1465 => { // DefaultTrueDistinctOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10398  */
+                1465 => { // DefaultTrueDistinctOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10810  */
         {
 
 // C: 		$$ = true
@@ -41157,7 +41589,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1468 => { // BuggyDefaultFalseDistinctOpt: DistinctKwd "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10409  */
+                1468 => { // BuggyDefaultFalseDistinctOpt: DistinctKwd "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10821  */
         {
 
 // C: 		$$ = true
@@ -41166,15 +41598,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1500 => { // OptionalBraces: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10450  */
+                1500 => { // OptionalBraces: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":10862  */
         {}
                 }
 
-                1501 => { // OptionalBraces: '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10452  */
+                1501 => { // OptionalBraces: '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10864  */
         {}
                 }
 
-                1513 => { // FunctionCallKeyword: FunctionNameConflict '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10471  */
+                1513 => { // FunctionCallKeyword: FunctionNameConflict '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10883  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
@@ -41183,7 +41615,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1514 => { // FunctionCallKeyword: builtinUser '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10478  */
+                1514 => { // FunctionCallKeyword: builtinUser '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10890  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
@@ -41192,7 +41624,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1515 => { // FunctionCallKeyword: FunctionNameOptionalBraces OptionalBraces/* "grammar/mysql-tidb/adapted/parser_adapt.y":10485  */
+                1515 => { // FunctionCallKeyword: FunctionNameOptionalBraces OptionalBraces/* "grammar/mysql-tidb/adapted/parser_adapt.y":10897  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1)}
@@ -41201,7 +41633,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1516 => { // FunctionCallKeyword: builtinCurDate '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10492  */
+                1516 => { // FunctionCallKeyword: builtinCurDate '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10904  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1)}
@@ -41210,7 +41642,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1517 => { // FunctionCallKeyword: FunctionNameDatetimePrecision FuncDatetimePrec/* "grammar/mysql-tidb/adapted/parser_adapt.y":10499  */
+                1517 => { // FunctionCallKeyword: FunctionNameDatetimePrecision FuncDatetimePrec/* "grammar/mysql-tidb/adapted/parser_adapt.y":10911  */
         {
 
 // C: 		args := []ast.ExprNode{}
@@ -41223,7 +41655,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1518 => { // FunctionCallKeyword: "CHAR" '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10510  */
+                1518 => { // FunctionCallKeyword: "CHAR" '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10922  */
         {
 
 // C: 		nilVal := ast.NewValueExpr(nil, parser.charset, parser.collation)
@@ -41237,7 +41669,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1519 => { // FunctionCallKeyword: "CHAR" '(' ExpressionList "USING" CharsetName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10522  */
+                1519 => { // FunctionCallKeyword: "CHAR" '(' ExpressionList "USING" CharsetName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10934  */
         {
 
 // C: 		charset1 := ast.NewValueExpr($5, "", "")
@@ -41251,7 +41683,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1520 => { // FunctionCallKeyword: "DATE" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10534  */
+                1520 => { // FunctionCallKeyword: "DATE" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10946  */
         {
 
 // C: 		expr := ast.NewValueExpr($2, "", "")
@@ -41261,7 +41693,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1521 => { // FunctionCallKeyword: "TIME" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10542  */
+                1521 => { // FunctionCallKeyword: "TIME" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10954  */
         {
 
 // C: 		expr := ast.NewValueExpr($2, "", "")
@@ -41271,7 +41703,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1522 => { // FunctionCallKeyword: "TIMESTAMP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10550  */
+                1522 => { // FunctionCallKeyword: "TIMESTAMP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10962  */
         {
 
 // C: 		expr := ast.NewValueExpr($2, "", "")
@@ -41281,7 +41713,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1523 => { // FunctionCallKeyword: "INSERT" '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10558  */
+                1523 => { // FunctionCallKeyword: "INSERT" '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10970  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.InsertFunc), Args: $3.([]ast.ExprNode)}
@@ -41290,7 +41722,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1524 => { // FunctionCallKeyword: "MOD" '(' BitExpr ',' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10565  */
+                1524 => { // FunctionCallKeyword: "MOD" '(' BitExpr ',' BitExpr ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10977  */
         {
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $3, R: $5}
@@ -41299,7 +41731,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1525 => { // FunctionCallKeyword: "PASSWORD" '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10572  */
+                1525 => { // FunctionCallKeyword: "PASSWORD" '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10984  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.PasswordFunc), Args: $3.([]ast.ExprNode)}
@@ -41308,7 +41740,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1526 => { // FunctionCallNonKeyword: builtinCurTime '(' FuncDatetimePrecListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10581  */
+                1526 => { // FunctionCallNonKeyword: builtinCurTime '(' FuncDatetimePrecListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10993  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
@@ -41317,7 +41749,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1527 => { // FunctionCallNonKeyword: builtinSysDate '(' FuncDatetimePrecListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10588  */
+                1527 => { // FunctionCallNonKeyword: builtinSysDate '(' FuncDatetimePrecListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11000  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: $3.([]ast.ExprNode)}
@@ -41326,7 +41758,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1528 => { // FunctionCallNonKeyword: FunctionNameDateArithMultiForms '(' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10595  */
+                1528 => { // FunctionCallNonKeyword: FunctionNameDateArithMultiForms '(' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11007  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41342,7 +41774,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1529 => { // FunctionCallNonKeyword: FunctionNameDateArithMultiForms '(' Expression ',' "INTERVAL" Expression TimeUnit ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10609  */
+                1529 => { // FunctionCallNonKeyword: FunctionNameDateArithMultiForms '(' Expression ',' "INTERVAL" Expression TimeUnit ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11021  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41358,7 +41790,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1530 => { // FunctionCallNonKeyword: FunctionNameDateArith '(' Expression ',' "INTERVAL" Expression TimeUnit ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10623  */
+                1530 => { // FunctionCallNonKeyword: FunctionNameDateArith '(' Expression ',' "INTERVAL" Expression TimeUnit ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11035  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41374,7 +41806,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1531 => { // FunctionCallNonKeyword: builtinExtract '(' TimeUnit "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10637  */
+                1531 => { // FunctionCallNonKeyword: builtinExtract '(' TimeUnit "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11049  */
         {
 
 // C: 		timeUnit := &ast.TimeUnitExpr{Unit: $3.(ast.TimeUnitType)}
@@ -41387,7 +41819,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1532 => { // FunctionCallNonKeyword: "GET_FORMAT" '(' GetFormatSelector ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10648  */
+                1532 => { // FunctionCallNonKeyword: "GET_FORMAT" '(' GetFormatSelector ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11060  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41402,7 +41834,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1533 => { // FunctionCallNonKeyword: builtinPosition '(' BitExpr "IN" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10661  */
+                1533 => { // FunctionCallNonKeyword: builtinPosition '(' BitExpr "IN" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11073  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1), Args: []ast.ExprNode{$3, $5}}
@@ -41411,7 +41843,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1534 => { // FunctionCallNonKeyword: builtinSubstring '(' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10668  */
+                1534 => { // FunctionCallNonKeyword: builtinSubstring '(' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11080  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41423,7 +41855,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1535 => { // FunctionCallNonKeyword: builtinSubstring '(' Expression "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10678  */
+                1535 => { // FunctionCallNonKeyword: builtinSubstring '(' Expression "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11090  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41435,7 +41867,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1536 => { // FunctionCallNonKeyword: builtinSubstring '(' Expression ',' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10688  */
+                1536 => { // FunctionCallNonKeyword: builtinSubstring '(' Expression ',' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11100  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41447,7 +41879,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1537 => { // FunctionCallNonKeyword: builtinSubstring '(' Expression "FROM" Expression "FOR" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10698  */
+                1537 => { // FunctionCallNonKeyword: builtinSubstring '(' Expression "FROM" Expression "FOR" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11110  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41459,7 +41891,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1538 => { // FunctionCallNonKeyword: "TIMESTAMPADD" '(' TimestampUnit ',' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10708  */
+                1538 => { // FunctionCallNonKeyword: "TIMESTAMPADD" '(' TimestampUnit ',' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11120  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41471,7 +41903,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1539 => { // FunctionCallNonKeyword: "TIMESTAMPDIFF" '(' TimestampUnit ',' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10718  */
+                1539 => { // FunctionCallNonKeyword: "TIMESTAMPDIFF" '(' TimestampUnit ',' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11130  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41483,7 +41915,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1540 => { // FunctionCallNonKeyword: builtinTrim '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10728  */
+                1540 => { // FunctionCallNonKeyword: builtinTrim '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11140  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41495,7 +41927,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1541 => { // FunctionCallNonKeyword: builtinTrim '(' Expression "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10738  */
+                1541 => { // FunctionCallNonKeyword: builtinTrim '(' Expression "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11150  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41507,7 +41939,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1542 => { // FunctionCallNonKeyword: builtinTrim '(' TrimDirection "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10748  */
+                1542 => { // FunctionCallNonKeyword: builtinTrim '(' TrimDirection "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11160  */
         {
 
 // C: 		spaceVal := ast.NewValueExpr(" ", parser.charset, parser.collation)
@@ -41521,7 +41953,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1543 => { // FunctionCallNonKeyword: builtinTrim '(' TrimDirection Expression "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10760  */
+                1543 => { // FunctionCallNonKeyword: builtinTrim '(' TrimDirection Expression "FROM" Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11172  */
         {
 
 // C: 		direction := &ast.TrimDirectionExpr{Direction: $3.(ast.TrimDirectionType)}
@@ -41534,7 +41966,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1544 => { // FunctionCallNonKeyword: "WEIGHT_STRING" '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10771  */
+                1544 => { // FunctionCallNonKeyword: "WEIGHT_STRING" '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11183  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41546,7 +41978,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1545 => { // FunctionCallNonKeyword: "WEIGHT_STRING" '(' Expression "AS" Char FieldLen ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10781  */
+                1545 => { // FunctionCallNonKeyword: "WEIGHT_STRING" '(' Expression "AS" Char FieldLen ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11193  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41558,7 +41990,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1546 => { // FunctionCallNonKeyword: "WEIGHT_STRING" '(' Expression "AS" "BINARY" FieldLen ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10791  */
+                1546 => { // FunctionCallNonKeyword: "WEIGHT_STRING" '(' Expression "AS" "BINARY" FieldLen ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11203  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41570,7 +42002,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1548 => { // FunctionCallNonKeyword: builtinTranslate '(' Expression ',' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10802  */
+                1548 => { // FunctionCallNonKeyword: builtinTranslate '(' Expression ',' Expression ',' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11214  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -41582,7 +42014,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1549 => { // GetFormatSelector: "DATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10814  */
+                1549 => { // GetFormatSelector: "DATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11226  */
         {
 
 // C: 		$$ = ast.GetFormatSelectorDate
@@ -41591,7 +42023,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1550 => { // GetFormatSelector: "DATETIME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10821  */
+                1550 => { // GetFormatSelector: "DATETIME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11233  */
         {
 
 // C: 		$$ = ast.GetFormatSelectorDatetime
@@ -41600,7 +42032,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1551 => { // GetFormatSelector: "TIME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10828  */
+                1551 => { // GetFormatSelector: "TIME"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11240  */
         {
 
 // C: 		$$ = ast.GetFormatSelectorTime
@@ -41609,7 +42041,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1552 => { // GetFormatSelector: "TIMESTAMP"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10835  */
+                1552 => { // GetFormatSelector: "TIMESTAMP"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11247  */
         {
 
 // C: 		$$ = ast.GetFormatSelectorDatetime
@@ -41618,7 +42050,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1557 => { // TrimDirection: "BOTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10852  */
+                1557 => { // TrimDirection: "BOTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11264  */
         {
 
 // C: 		$$ = ast.TrimBoth
@@ -41627,7 +42059,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1558 => { // TrimDirection: "LEADING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10859  */
+                1558 => { // TrimDirection: "LEADING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11271  */
         {
 
 // C: 		$$ = ast.TrimLeading
@@ -41636,7 +42068,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1559 => { // TrimDirection: "TRAILING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":10866  */
+                1559 => { // TrimDirection: "TRAILING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11278  */
         {
 
 // C: 		$$ = ast.TrimTrailing
@@ -41645,7 +42077,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1560 => { // FunctionNameSequence: "LASTVAL" '(' TableName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10875  */
+                1560 => { // FunctionNameSequence: "LASTVAL" '(' TableName ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11287  */
         {
 
 // C: 		objNameExpr := &ast.TableNameExpr{
@@ -41660,7 +42092,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1561 => { // FunctionNameSequence: "SETVAL" '(' TableName ',' SignedNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10888  */
+                1561 => { // FunctionNameSequence: "SETVAL" '(' TableName ',' SignedNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11300  */
         {
 
 // C: 		objNameExpr := &ast.TableNameExpr{
@@ -41676,7 +42108,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1563 => { // SumExpr: "AVG" '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":10905  */
+                1563 => { // SumExpr: "AVG" '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11317  */
         {
 
 // C: 		if $6 != nil {
@@ -41689,7 +42121,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1564 => { // SumExpr: builtinApproxCountDistinct '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10916  */
+                1564 => { // SumExpr: builtinApproxCountDistinct '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11328  */
         {
 
 // C: 		$$ = &ast.AggregateFuncExpr{F: $1, Args: $3.([]ast.ExprNode), Distinct: false}
@@ -41698,7 +42130,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1565 => { // SumExpr: builtinApproxPercentile '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10923  */
+                1565 => { // SumExpr: builtinApproxPercentile '(' ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11335  */
         {
 
 // C: 		$$ = &ast.AggregateFuncExpr{F: $1, Args: $3.([]ast.ExprNode)}
@@ -41707,7 +42139,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1566 => { // SumExpr: builtinBitAnd '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":10930  */
+                1566 => { // SumExpr: builtinBitAnd '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11342  */
         {
 
 // C: 		if $5 != nil {
@@ -41720,7 +42152,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1567 => { // SumExpr: builtinBitAnd '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":10941  */
+                1567 => { // SumExpr: builtinBitAnd '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11353  */
         {
 
 // C: 		if $6 != nil {
@@ -41733,7 +42165,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1568 => { // SumExpr: builtinBitOr '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":10952  */
+                1568 => { // SumExpr: builtinBitOr '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11364  */
         {
 
 // C: 		if $5 != nil {
@@ -41746,7 +42178,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1569 => { // SumExpr: builtinBitOr '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":10963  */
+                1569 => { // SumExpr: builtinBitOr '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11375  */
         {
 
 // C: 		if $6 != nil {
@@ -41759,7 +42191,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1570 => { // SumExpr: builtinBitXor '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":10974  */
+                1570 => { // SumExpr: builtinBitXor '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11386  */
         {
 
 // C: 		if $5 != nil {
@@ -41772,7 +42204,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1571 => { // SumExpr: builtinBitXor '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":10985  */
+                1571 => { // SumExpr: builtinBitXor '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11397  */
         {
 
 // C: 		if $6 != nil {
@@ -41785,7 +42217,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1572 => { // SumExpr: builtinCount '(' DistinctKwd ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":10996  */
+                1572 => { // SumExpr: builtinCount '(' DistinctKwd ExpressionList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11408  */
         {
 
 // C: 		$$ = &ast.AggregateFuncExpr{F: $1, Args: $4.([]ast.ExprNode), Distinct: true}
@@ -41794,7 +42226,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1573 => { // SumExpr: builtinCount '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11003  */
+                1573 => { // SumExpr: builtinCount '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11415  */
         {
 
 // C: 		if $6 != nil {
@@ -41807,7 +42239,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1574 => { // SumExpr: builtinCount '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11014  */
+                1574 => { // SumExpr: builtinCount '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11426  */
         {
 
 // C: 		if $5 != nil {
@@ -41820,7 +42252,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1575 => { // SumExpr: builtinCount '(' '*' ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11025  */
+                1575 => { // SumExpr: builtinCount '(' '*' ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11437  */
         {
 
 // C: 		args := []ast.ExprNode{ast.NewValueExpr(1, parser.charset, parser.collation)}
@@ -41834,7 +42266,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1576 => { // SumExpr: builtinGroupConcat '(' BuggyDefaultFalseDistinctOpt ExpressionList OrderByOptional OptGConcatSeparator ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11037  */
+                1576 => { // SumExpr: builtinGroupConcat '(' BuggyDefaultFalseDistinctOpt ExpressionList OrderByOptional OptGConcatSeparator ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11449  */
         {
 
 // C: 		args := $4.([]ast.ExprNode)
@@ -41853,7 +42285,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1577 => { // SumExpr: builtinMax '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11054  */
+                1577 => { // SumExpr: builtinMax '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11466  */
         {
 
 // C: 		if $6 != nil {
@@ -41866,7 +42298,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1578 => { // SumExpr: builtinMin '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11065  */
+                1578 => { // SumExpr: builtinMin '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11477  */
         {
 
 // C: 		if $6 != nil {
@@ -41879,7 +42311,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1579 => { // SumExpr: builtinSum '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11076  */
+                1579 => { // SumExpr: builtinSum '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11488  */
         {
 
 // C: 		if $6 != nil {
@@ -41892,7 +42324,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1580 => { // SumExpr: builtinStddevPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11087  */
+                1580 => { // SumExpr: builtinStddevPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11499  */
         {
 
 // C: 		if $6 != nil {
@@ -41905,7 +42337,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1581 => { // SumExpr: builtinStddevSamp '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11098  */
+                1581 => { // SumExpr: builtinStddevSamp '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11510  */
         {
 
 // C: 		if $6 != nil {
@@ -41918,7 +42350,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1582 => { // SumExpr: builtinVarPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11109  */
+                1582 => { // SumExpr: builtinVarPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11521  */
         {
 
 // C: 		if $6 != nil {
@@ -41931,7 +42363,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1583 => { // SumExpr: builtinVarSamp '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11120  */
+                1583 => { // SumExpr: builtinVarSamp '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11532  */
         {
 
 // C: 		if $6 != nil {
@@ -41944,7 +42376,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1584 => { // SumExpr: "JSON_ARRAYAGG" '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11131  */
+                1584 => { // SumExpr: "JSON_ARRAYAGG" '(' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11543  */
         {
 
 // C: 		if $5 != nil {
@@ -41957,7 +42389,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1585 => { // SumExpr: "JSON_ARRAYAGG" '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11142  */
+                1585 => { // SumExpr: "JSON_ARRAYAGG" '(' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11554  */
         {
 
 // C: 		if $6 != nil {
@@ -41970,7 +42402,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1586 => { // SumExpr: "JSON_OBJECTAGG" '(' Expression ',' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11153  */
+                1586 => { // SumExpr: "JSON_OBJECTAGG" '(' Expression ',' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11565  */
         {
 
 // C: 		if $7 != nil {
@@ -41983,7 +42415,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1587 => { // SumExpr: "JSON_OBJECTAGG" '(' "ALL" Expression ',' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11164  */
+                1587 => { // SumExpr: "JSON_OBJECTAGG" '(' "ALL" Expression ',' Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11576  */
         {
 
 // C: 		if $8 != nil {
@@ -41996,7 +42428,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1588 => { // SumExpr: "JSON_OBJECTAGG" '(' Expression ',' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11175  */
+                1588 => { // SumExpr: "JSON_OBJECTAGG" '(' Expression ',' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11587  */
         {
 
 // C: 		if $8 != nil {
@@ -42009,7 +42441,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1589 => { // SumExpr: "JSON_OBJECTAGG" '(' "ALL" Expression ',' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11186  */
+                1589 => { // SumExpr: "JSON_OBJECTAGG" '(' "ALL" Expression ',' "ALL" Expression ')' OptWindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11598  */
         {
 
 // C: 		if $9 != nil {
@@ -42022,7 +42454,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1590 => { // OptGConcatSeparator: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11198  */
+                1590 => { // OptGConcatSeparator: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11610  */
         {
 
 // C: 		$$ = ast.NewValueExpr(",", "", "")
@@ -42031,7 +42463,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1591 => { // OptGConcatSeparator: "SEPARATOR" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11205  */
+                1591 => { // OptGConcatSeparator: "SEPARATOR" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11617  */
         {
 
 // C: 		$$ = ast.NewValueExpr($2, "", "")
@@ -42040,7 +42472,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1592 => { // FunctionCallGeneric: "identifier" '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11214  */
+                1592 => { // FunctionCallGeneric: "identifier" '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11626  */
         {
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -42052,7 +42484,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1593 => { // FunctionCallGeneric: Identifier '.' Identifier '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11224  */
+                1593 => { // FunctionCallGeneric: Identifier '.' Identifier '(' ExpressionListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11636  */
         {
 
 // C: 		var tp ast.FuncCallExprType
@@ -42072,7 +42504,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1594 => { // FuncDatetimePrec: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11243  */
+                1594 => { // FuncDatetimePrec: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11655  */
         {
 
 // C: 		$$ = nil
@@ -42081,7 +42513,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1595 => { // FuncDatetimePrec: '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11250  */
+                1595 => { // FuncDatetimePrec: '(' ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11662  */
         {
 
 // C: 		$$ = nil
@@ -42090,7 +42522,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1596 => { // FuncDatetimePrec: '(' "integer literal" ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11257  */
+                1596 => { // FuncDatetimePrec: '(' "integer literal" ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11669  */
         {
 
 // C: 		expr := ast.NewValueExpr($2, parser.charset, parser.collation)
@@ -42100,7 +42532,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1598 => { // TimeUnit: "SECOND_MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11268  */
+                1598 => { // TimeUnit: "SECOND_MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11680  */
         {
 
 // C: 		$$ = ast.TimeUnitSecondMicrosecond
@@ -42109,7 +42541,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1599 => { // TimeUnit: "MINUTE_MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11275  */
+                1599 => { // TimeUnit: "MINUTE_MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11687  */
         {
 
 // C: 		$$ = ast.TimeUnitMinuteMicrosecond
@@ -42118,7 +42550,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1600 => { // TimeUnit: "MINUTE_SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11282  */
+                1600 => { // TimeUnit: "MINUTE_SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11694  */
         {
 
 // C: 		$$ = ast.TimeUnitMinuteSecond
@@ -42127,7 +42559,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1601 => { // TimeUnit: "HOUR_MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11289  */
+                1601 => { // TimeUnit: "HOUR_MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11701  */
         {
 
 // C: 		$$ = ast.TimeUnitHourMicrosecond
@@ -42136,7 +42568,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1602 => { // TimeUnit: "HOUR_SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11296  */
+                1602 => { // TimeUnit: "HOUR_SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11708  */
         {
 
 // C: 		$$ = ast.TimeUnitHourSecond
@@ -42145,7 +42577,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1603 => { // TimeUnit: "HOUR_MINUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11303  */
+                1603 => { // TimeUnit: "HOUR_MINUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11715  */
         {
 
 // C: 		$$ = ast.TimeUnitHourMinute
@@ -42154,7 +42586,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1604 => { // TimeUnit: "DAY_MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11310  */
+                1604 => { // TimeUnit: "DAY_MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11722  */
         {
 
 // C: 		$$ = ast.TimeUnitDayMicrosecond
@@ -42163,7 +42595,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1605 => { // TimeUnit: "DAY_SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11317  */
+                1605 => { // TimeUnit: "DAY_SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11729  */
         {
 
 // C: 		$$ = ast.TimeUnitDaySecond
@@ -42172,7 +42604,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1606 => { // TimeUnit: "DAY_MINUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11324  */
+                1606 => { // TimeUnit: "DAY_MINUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11736  */
         {
 
 // C: 		$$ = ast.TimeUnitDayMinute
@@ -42181,7 +42613,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1607 => { // TimeUnit: "DAY_HOUR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11331  */
+                1607 => { // TimeUnit: "DAY_HOUR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11743  */
         {
 
 // C: 		$$ = ast.TimeUnitDayHour
@@ -42190,7 +42622,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1608 => { // TimeUnit: "YEAR_MONTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11338  */
+                1608 => { // TimeUnit: "YEAR_MONTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11750  */
         {
 
 // C: 		$$ = ast.TimeUnitYearMonth
@@ -42199,7 +42631,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1609 => { // TimestampUnit: "MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11347  */
+                1609 => { // TimestampUnit: "MICROSECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11759  */
         {
 
 // C: 		$$ = ast.TimeUnitMicrosecond
@@ -42208,7 +42640,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1610 => { // TimestampUnit: "SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11354  */
+                1610 => { // TimestampUnit: "SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11766  */
         {
 
 // C: 		$$ = ast.TimeUnitSecond
@@ -42217,7 +42649,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1611 => { // TimestampUnit: "MINUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11361  */
+                1611 => { // TimestampUnit: "MINUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11773  */
         {
 
 // C: 		$$ = ast.TimeUnitMinute
@@ -42226,7 +42658,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1612 => { // TimestampUnit: "HOUR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11368  */
+                1612 => { // TimestampUnit: "HOUR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11780  */
         {
 
 // C: 		$$ = ast.TimeUnitHour
@@ -42235,7 +42667,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1613 => { // TimestampUnit: "DAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11375  */
+                1613 => { // TimestampUnit: "DAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11787  */
         {
 
 // C: 		$$ = ast.TimeUnitDay
@@ -42244,7 +42676,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1614 => { // TimestampUnit: "WEEK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11382  */
+                1614 => { // TimestampUnit: "WEEK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11794  */
         {
 
 // C: 		$$ = ast.TimeUnitWeek
@@ -42253,7 +42685,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1615 => { // TimestampUnit: "MONTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11389  */
+                1615 => { // TimestampUnit: "MONTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11801  */
         {
 
 // C: 		$$ = ast.TimeUnitMonth
@@ -42262,7 +42694,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1616 => { // TimestampUnit: "QUARTER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11396  */
+                1616 => { // TimestampUnit: "QUARTER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11808  */
         {
 
 // C: 		$$ = ast.TimeUnitQuarter
@@ -42271,7 +42703,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1617 => { // TimestampUnit: "YEAR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11403  */
+                1617 => { // TimestampUnit: "YEAR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11815  */
         {
 
 // C: 		$$ = ast.TimeUnitYear
@@ -42280,7 +42712,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1618 => { // TimestampUnit: "SQL_TSI_SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11410  */
+                1618 => { // TimestampUnit: "SQL_TSI_SECOND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11822  */
         {
 
 // C: 		$$ = ast.TimeUnitSecond
@@ -42289,7 +42721,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1619 => { // TimestampUnit: "SQL_TSI_MINUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11417  */
+                1619 => { // TimestampUnit: "SQL_TSI_MINUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11829  */
         {
 
 // C: 		$$ = ast.TimeUnitMinute
@@ -42298,7 +42730,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1620 => { // TimestampUnit: "SQL_TSI_HOUR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11424  */
+                1620 => { // TimestampUnit: "SQL_TSI_HOUR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11836  */
         {
 
 // C: 		$$ = ast.TimeUnitHour
@@ -42307,7 +42739,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1621 => { // TimestampUnit: "SQL_TSI_DAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11431  */
+                1621 => { // TimestampUnit: "SQL_TSI_DAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11843  */
         {
 
 // C: 		$$ = ast.TimeUnitDay
@@ -42316,7 +42748,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1622 => { // TimestampUnit: "SQL_TSI_WEEK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11438  */
+                1622 => { // TimestampUnit: "SQL_TSI_WEEK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11850  */
         {
 
 // C: 		$$ = ast.TimeUnitWeek
@@ -42325,7 +42757,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1623 => { // TimestampUnit: "SQL_TSI_MONTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11445  */
+                1623 => { // TimestampUnit: "SQL_TSI_MONTH"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11857  */
         {
 
 // C: 		$$ = ast.TimeUnitMonth
@@ -42334,7 +42766,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1624 => { // TimestampUnit: "SQL_TSI_QUARTER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11452  */
+                1624 => { // TimestampUnit: "SQL_TSI_QUARTER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11864  */
         {
 
 // C: 		$$ = ast.TimeUnitQuarter
@@ -42343,7 +42775,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1625 => { // TimestampUnit: "SQL_TSI_YEAR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11459  */
+                1625 => { // TimestampUnit: "SQL_TSI_YEAR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11871  */
         {
 
 // C: 		$$ = ast.TimeUnitYear
@@ -42352,7 +42784,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1626 => { // ExpressionOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11467  */
+                1626 => { // ExpressionOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11879  */
         {
 
 // C: 		$$ = nil
@@ -42361,7 +42793,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1628 => { // WhenClauseList: WhenClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11477  */
+                1628 => { // WhenClauseList: WhenClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11889  */
         {
 
 // C: 		$$ = []*ast.WhenClause{$1.(*ast.WhenClause)}
@@ -42370,7 +42802,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1629 => { // WhenClauseList: WhenClauseList WhenClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11484  */
+                1629 => { // WhenClauseList: WhenClauseList WhenClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":11896  */
         {
 
 // C: 		$$ = append($1.([]*ast.WhenClause), $2.(*ast.WhenClause))
@@ -42379,7 +42811,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1630 => { // WhenClause: "WHEN" Expression "THEN" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":11493  */
+                1630 => { // WhenClause: "WHEN" Expression "THEN" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":11905  */
         {
 
 // C: 		$$ = &ast.WhenClause{
@@ -42391,7 +42823,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1631 => { // ElseOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11505  */
+                1631 => { // ElseOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11917  */
         {
 
 // C: 		$$ = nil
@@ -42400,7 +42832,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1632 => { // ElseOpt: "ELSE" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":11512  */
+                1632 => { // ElseOpt: "ELSE" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":11924  */
         {
 
 // C: 		$$ = $2
@@ -42409,7 +42841,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1633 => { // CastType: "BINARY" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":11521  */
+                1633 => { // CastType: "BINARY" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":11933  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeVarString)
@@ -42426,7 +42858,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1634 => { // CastType: Char OptFieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":11536  */
+                1634 => { // CastType: Char OptFieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":11948  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeVarString)
@@ -42454,7 +42886,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1635 => { // CastType: "DATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11562  */
+                1635 => { // CastType: "DATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11974  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeDate)
@@ -42467,7 +42899,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1636 => { // CastType: "YEAR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11573  */
+                1636 => { // CastType: "YEAR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11985  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeYear)
@@ -42480,7 +42912,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1637 => { // CastType: "DATETIME" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":11584  */
+                1637 => { // CastType: "DATETIME" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":11996  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeDatetime)
@@ -42499,7 +42931,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1638 => { // CastType: "DECIMAL" FloatOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":11601  */
+                1638 => { // CastType: "DECIMAL" FloatOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12013  */
         {
 
 // C: 		fopt := $2.(*ast.FloatOpt)
@@ -42515,7 +42947,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1639 => { // CastType: "TIME" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":11615  */
+                1639 => { // CastType: "TIME" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":12027  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeDuration)
@@ -42534,7 +42966,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1640 => { // CastType: "SIGNED" OptInteger/* "grammar/mysql-tidb/adapted/parser_adapt.y":11632  */
+                1640 => { // CastType: "SIGNED" OptInteger/* "grammar/mysql-tidb/adapted/parser_adapt.y":12044  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeLonglong)
@@ -42547,7 +42979,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1641 => { // CastType: "UNSIGNED" OptInteger/* "grammar/mysql-tidb/adapted/parser_adapt.y":11643  */
+                1641 => { // CastType: "UNSIGNED" OptInteger/* "grammar/mysql-tidb/adapted/parser_adapt.y":12055  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeLonglong)
@@ -42560,7 +42992,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1642 => { // CastType: "JSON"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11654  */
+                1642 => { // CastType: "JSON"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12066  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeJSON)
@@ -42573,7 +43005,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1643 => { // CastType: "DOUBLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11665  */
+                1643 => { // CastType: "DOUBLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12077  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeDouble)
@@ -42589,7 +43021,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1644 => { // CastType: "FLOAT" FloatOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":11679  */
+                1644 => { // CastType: "FLOAT" FloatOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12091  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeFloat)
@@ -42611,7 +43043,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1645 => { // CastType: "REAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11699  */
+                1645 => { // CastType: "REAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12111  */
         {
 
 // C: 		var tp *types.FieldType
@@ -42632,7 +43064,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1646 => { // CastType: "VECTOR" OptVectorElementType OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":11718  */
+                1646 => { // CastType: "VECTOR" OptVectorElementType OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":12130  */
         {
 
 // C: 		elementType := $2.(*ast.VectorElementType)
@@ -42650,7 +43082,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1647 => { // Priority: "LOW_PRIORITY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11736  */
+                1647 => { // Priority: "LOW_PRIORITY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12148  */
         {
 
 // C: 		$$ = mysql.LowPriority
@@ -42659,7 +43091,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1648 => { // Priority: "HIGH_PRIORITY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11743  */
+                1648 => { // Priority: "HIGH_PRIORITY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12155  */
         {
 
 // C: 		$$ = mysql.HighPriority
@@ -42668,7 +43100,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1649 => { // Priority: "DELAYED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11750  */
+                1649 => { // Priority: "DELAYED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12162  */
         {
 
 // C: 		$$ = mysql.DelayedPriority
@@ -42677,7 +43109,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1650 => { // PriorityOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11758  */
+                1650 => { // PriorityOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12170  */
         {
 
 // C: 		$$ = mysql.NoPriority
@@ -42686,17 +43118,20 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1652 => { // TableName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":11768  */
+                1652 => { // TableName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":12180  */
         {
+
 
 // C: 		$$ = &ast.TableName{Name: model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).ident;
+(yyval).item = ast::Item::TableName(ast::TableName { schema: String::new(), name });
 }
                 }
 
-                1653 => { // TableName: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":11775  */
+                1653 => { // TableName: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":12189  */
         {
+
 
 // C: 		schema := $1
 // C: 		if isInCorrectIdentifierName(schema) {
@@ -42705,20 +43140,25 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = &ast.TableName{Schema: model.NewCIStr(schema), Name: model.NewCIStr($3)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let schema: String = (::std::mem::take(&mut yyframe[(1) - 1])).ident;
+let name: String = (::std::mem::take(&mut yyframe[(3) - 1])).ident;
+(yyval).item = ast::Item::TableName(ast::TableName { schema, name });
 }
                 }
 
-                1654 => { // TableName: '*' '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":11787  */
+                1654 => { // TableName: '*' '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":12204  */
         {
+
 
 // C: 		$$ = &ast.TableName{Schema: model.NewCIStr("*"), Name: model.NewCIStr($3)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: *.* table name");
+  YYERROR();
 }
                 }
 
-                1655 => { // TableNameList: TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":11796  */
+                1655 => { // TableNameList: TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":12216  */
         {
 
 // C: 		tbl := []*ast.TableName{$1.(*ast.TableName)}
@@ -42728,7 +43168,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1656 => { // TableNameList: TableNameList ',' TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":11804  */
+                1656 => { // TableNameList: TableNameList ',' TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":12224  */
         {
 
 // C: 		$$ = append($1.([]*ast.TableName), $3.(*ast.TableName))
@@ -42737,7 +43177,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1657 => { // TableNameOptWild: Identifier OptWild/* "grammar/mysql-tidb/adapted/parser_adapt.y":11813  */
+                1657 => { // TableNameOptWild: Identifier OptWild/* "grammar/mysql-tidb/adapted/parser_adapt.y":12233  */
         {
 
 // C: 		$$ = &ast.TableName{Name: model.NewCIStr($1)}
@@ -42746,7 +43186,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1658 => { // TableNameOptWild: Identifier '.' Identifier OptWild/* "grammar/mysql-tidb/adapted/parser_adapt.y":11820  */
+                1658 => { // TableNameOptWild: Identifier '.' Identifier OptWild/* "grammar/mysql-tidb/adapted/parser_adapt.y":12240  */
         {
 
 // C: 		$$ = &ast.TableName{Schema: model.NewCIStr($1), Name: model.NewCIStr($3)}
@@ -42755,7 +43195,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1659 => { // TableAliasRefList: TableNameOptWild/* "grammar/mysql-tidb/adapted/parser_adapt.y":11829  */
+                1659 => { // TableAliasRefList: TableNameOptWild/* "grammar/mysql-tidb/adapted/parser_adapt.y":12249  */
         {
 
 // C: 		tbl := []*ast.TableName{$1.(*ast.TableName)}
@@ -42765,7 +43205,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1660 => { // TableAliasRefList: TableAliasRefList ',' TableNameOptWild/* "grammar/mysql-tidb/adapted/parser_adapt.y":11837  */
+                1660 => { // TableAliasRefList: TableAliasRefList ',' TableNameOptWild/* "grammar/mysql-tidb/adapted/parser_adapt.y":12257  */
         {
 
 // C: 		$$ = append($1.([]*ast.TableName), $3.(*ast.TableName))
@@ -42774,15 +43214,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1661 => { // OptWild: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11846  */
+                1661 => { // OptWild: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12266  */
         {}
                 }
 
-                1662 => { // OptWild: '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":11848  */
+                1662 => { // OptWild: '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":12268  */
         {}
                 }
 
-                1663 => { // QuickOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":11852  */
+                1663 => { // QuickOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12272  */
         {
 
 // C: 		$$ = false
@@ -42791,7 +43231,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1664 => { // QuickOptional: "QUICK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11859  */
+                1664 => { // QuickOptional: "QUICK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12279  */
         {
 
 // C: 		$$ = true
@@ -42800,7 +43240,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1665 => { // PreparedStmt: "PREPARE" Identifier "FROM" PrepareSQL/* "grammar/mysql-tidb/adapted/parser_adapt.y":11876  */
+                1665 => { // PreparedStmt: "PREPARE" Identifier "FROM" PrepareSQL/* "grammar/mysql-tidb/adapted/parser_adapt.y":12296  */
         {
 
 // C: 		var sqlText string
@@ -42821,7 +43261,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1666 => { // PrepareSQL: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11897  */
+                1666 => { // PrepareSQL: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12317  */
         {
 
 // C: 		$$ = $1
@@ -42830,7 +43270,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1667 => { // PrepareSQL: UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":11904  */
+                1667 => { // PrepareSQL: UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":12324  */
         {
 
 // C: 		$$ = $1
@@ -42839,7 +43279,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1668 => { // ExecuteStmt: "EXECUTE" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":11920  */
+                1668 => { // ExecuteStmt: "EXECUTE" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":12340  */
         {
 
 // C: 		$$ = &ast.ExecuteStmt{Name: $2}
@@ -42848,7 +43288,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1669 => { // ExecuteStmt: "EXECUTE" Identifier "USING" UserVariableList/* "grammar/mysql-tidb/adapted/parser_adapt.y":11927  */
+                1669 => { // ExecuteStmt: "EXECUTE" Identifier "USING" UserVariableList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12347  */
         {
 
 // C: 		$$ = &ast.ExecuteStmt{
@@ -42860,7 +43300,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1670 => { // UserVariableList: UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":11939  */
+                1670 => { // UserVariableList: UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":12359  */
         {
 
 // C: 		$$ = []ast.ExprNode{$1}
@@ -42869,7 +43309,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1671 => { // UserVariableList: UserVariableList ',' UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":11946  */
+                1671 => { // UserVariableList: UserVariableList ',' UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":12366  */
         {
 
 // C: 		$$ = append($1.([]ast.ExprNode), $3)
@@ -42878,7 +43318,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1672 => { // DeallocateStmt: DeallocateSym "PREPARE" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":11955  */
+                1672 => { // DeallocateStmt: DeallocateSym "PREPARE" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":12375  */
         {
 
 // C: 		$$ = &ast.DeallocateStmt{Name: $3}
@@ -42887,7 +43327,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1675 => { // RollbackStmt: "ROLLBACK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11968  */
+                1675 => { // RollbackStmt: "ROLLBACK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12388  */
         {
 
 // C: 		$$ = &ast.RollbackStmt{}
@@ -42896,7 +43336,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1676 => { // RollbackStmt: "ROLLBACK" CompletionTypeWithinTransaction/* "grammar/mysql-tidb/adapted/parser_adapt.y":11975  */
+                1676 => { // RollbackStmt: "ROLLBACK" CompletionTypeWithinTransaction/* "grammar/mysql-tidb/adapted/parser_adapt.y":12395  */
         {
 
 // C: 		$$ = &ast.RollbackStmt{CompletionType: $2.(ast.CompletionType)}
@@ -42905,7 +43345,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1677 => { // RollbackStmt: "ROLLBACK" "TO" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":11982  */
+                1677 => { // RollbackStmt: "ROLLBACK" "TO" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":12402  */
         {
 
 // C: 		$$ = &ast.RollbackStmt{SavepointName: $3}
@@ -42914,7 +43354,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1678 => { // RollbackStmt: "ROLLBACK" "TO" "SAVEPOINT" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":11989  */
+                1678 => { // RollbackStmt: "ROLLBACK" "TO" "SAVEPOINT" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":12409  */
         {
 
 // C: 		$$ = &ast.RollbackStmt{SavepointName: $4}
@@ -42923,7 +43363,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1679 => { // CompletionTypeWithinTransaction: "AND" "CHAIN" "NO" "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":11998  */
+                1679 => { // CompletionTypeWithinTransaction: "AND" "CHAIN" "NO" "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12418  */
         {
 
 // C: 		$$ = ast.CompletionTypeChain
@@ -42932,7 +43372,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1680 => { // CompletionTypeWithinTransaction: "AND" "NO" "CHAIN" "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12005  */
+                1680 => { // CompletionTypeWithinTransaction: "AND" "NO" "CHAIN" "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12425  */
         {
 
 // C: 		$$ = ast.CompletionTypeRelease
@@ -42941,7 +43381,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1681 => { // CompletionTypeWithinTransaction: "AND" "NO" "CHAIN" "NO" "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12012  */
+                1681 => { // CompletionTypeWithinTransaction: "AND" "NO" "CHAIN" "NO" "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12432  */
         {
 
 // C: 		$$ = ast.CompletionTypeDefault
@@ -42950,7 +43390,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1682 => { // CompletionTypeWithinTransaction: "AND" "CHAIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12019  */
+                1682 => { // CompletionTypeWithinTransaction: "AND" "CHAIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12439  */
         {
 
 // C: 		$$ = ast.CompletionTypeChain
@@ -42959,7 +43399,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1683 => { // CompletionTypeWithinTransaction: "AND" "NO" "CHAIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12026  */
+                1683 => { // CompletionTypeWithinTransaction: "AND" "NO" "CHAIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12446  */
         {
 
 // C: 		$$ = ast.CompletionTypeDefault
@@ -42968,7 +43408,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1684 => { // CompletionTypeWithinTransaction: "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12033  */
+                1684 => { // CompletionTypeWithinTransaction: "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12453  */
         {
 
 // C: 		$$ = ast.CompletionTypeRelease
@@ -42977,7 +43417,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1685 => { // CompletionTypeWithinTransaction: "NO" "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12040  */
+                1685 => { // CompletionTypeWithinTransaction: "NO" "RELEASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12460  */
         {
 
 // C: 		$$ = ast.CompletionTypeDefault
@@ -42986,7 +43426,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1686 => { // ShutdownStmt: "SHUTDOWN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12049  */
+                1686 => { // ShutdownStmt: "SHUTDOWN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12469  */
         {
 
 // C: 		$$ = &ast.ShutdownStmt{}
@@ -42995,7 +43435,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1687 => { // RestartStmt: "RESTART"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12058  */
+                1687 => { // RestartStmt: "RESTART"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12478  */
         {
 
 // C: 		$$ = &ast.RestartStmt{}
@@ -43004,7 +43444,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1688 => { // HelpStmt: "HELP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12067  */
+                1688 => { // HelpStmt: "HELP" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12487  */
         {
 
 // C: 		$$ = &ast.HelpStmt{Topic: $2}
@@ -43013,8 +43453,9 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1689 => { // SelectStmtBasic: "SELECT" SelectStmtOpts SelectStmtFieldList HavingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12076  */
+                1689 => { // SelectStmtBasic: "SELECT" SelectStmtOpts SelectStmtFieldList HavingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12496  */
         {
+
 
 // C: 		st := &ast.SelectStmt{
 // C: 			SelectStmtOpts: $2.(*ast.SelectStmtOpts),
@@ -43030,12 +43471,36 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let opts_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let opts = match opts_item {
+    ast::Item::SelectStmtOpts(o) => o,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: SELECT options");
+        YYERROR();
+        ast::SelectStmtOpts::default()
+    }
+};
+let fields_item: ast::Item = (::std::mem::take(&mut yyframe[(3) - 1])).item;
+let v_fields = match fields_item {
+    ast::Item::FieldList(f) => f,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: SELECT field list");
+        YYERROR();
+        ast::FieldList::default()
+    }
+};
+let mut st = ast::SelectStmt::default();
+st.distinct = opts.distinct;
+st.select_stmt_opts = opts;
+st.fields = v_fields;
+st.kind = ast::SelectStmtKind::Select;
+(yyval).item = ast::Item::SelectStmt(st);
 }
                 }
 
-                1690 => { // SelectStmtFromDualTable: SelectStmtBasic FromDual WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":12097  */
+                1690 => { // SelectStmtFromDualTable: SelectStmtBasic FromDual WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":12541  */
         {
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		lastField := st.Fields.Fields[len(st.Fields.Fields)-1]
@@ -43047,12 +43512,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			st.Where = $3.(ast.ExprNode)
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FROM DUAL");
+  YYERROR();
 }
                 }
 
-                1691 => { // SelectStmtFromTable: SelectStmtBasic "FROM" TableRefsClause WhereClauseOptional SelectStmtGroup HavingClause WindowClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":12114  */
+                1691 => { // SelectStmtFromTable: SelectStmtBasic "FROM" TableRefsClause WhereClauseOptional SelectStmtGroup HavingClause WindowClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":12561  */
         {
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		st.From = $3.(*ast.TableRefsClause)
@@ -43075,21 +43543,44 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut st = match st_item {
+    ast::Item::SelectStmt(s) => s,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+let from_item: ast::Item = (::std::mem::take(&mut yyframe[(3) - 1])).item;
+match from_item {
+    ast::Item::TableRefsClause(t) => st.from = Some(t),
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: FROM clause");
+        YYERROR();
+    }
+}
+// $4 WHERE 的非空臂在 WhereClause 动作里拒绝；$5 GROUP BY / $6 HAVING /
+// $7 WINDOW 的非空臂在各自 wrapper 动作里拒绝。上游对末字段的 SetText
+// 依赖源文本切片，本片不填充 SelectField::text（见 docs 偏差）。
+(yyval).item = ast::Item::SelectStmt(st);
 }
                 }
 
-                1692 => { // TableSampleOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12142  */
+                1692 => { // TableSampleOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12610  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1693 => { // TableSampleOpt: "TABLESAMPLE" TableSampleMethodOpt '(' Expression TableSampleUnitOpt ')' RepeatableOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12149  */
+                1693 => { // TableSampleOpt: "TABLESAMPLE" TableSampleMethodOpt '(' Expression TableSampleUnitOpt ')' RepeatableOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12619  */
         {
+
 
 // C: 		var repSeed ast.ExprNode
 // C: 		if $7 != nil {
@@ -43102,12 +43593,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			RepeatableSeed:   repSeed,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: TABLESAMPLE");
+  YYERROR();
 }
                 }
 
-                1694 => { // TableSampleOpt: "TABLESAMPLE" TableSampleMethodOpt '(' ')' RepeatableOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12165  */
+                1694 => { // TableSampleOpt: "TABLESAMPLE" TableSampleMethodOpt '(' ')' RepeatableOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12638  */
         {
+
 
 // C: 		var repSeed ast.ExprNode
 // C: 		if $5 != nil {
@@ -43118,11 +43612,13 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			RepeatableSeed: repSeed,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: TABLESAMPLE");
+  YYERROR();
 }
                 }
 
-                1695 => { // TableSampleMethodOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12181  */
+                1695 => { // TableSampleMethodOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12657  */
         {
 
 // C: 		$$ = ast.SampleMethodTypeNone
@@ -43131,7 +43627,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1696 => { // TableSampleMethodOpt: "SYSTEM"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12188  */
+                1696 => { // TableSampleMethodOpt: "SYSTEM"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12664  */
         {
 
 // C: 		$$ = ast.SampleMethodTypeSystem
@@ -43140,7 +43636,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1697 => { // TableSampleMethodOpt: "BERNOULLI"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12195  */
+                1697 => { // TableSampleMethodOpt: "BERNOULLI"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12671  */
         {
 
 // C: 		$$ = ast.SampleMethodTypeBernoulli
@@ -43149,7 +43645,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1698 => { // TableSampleMethodOpt: "REGIONS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12202  */
+                1698 => { // TableSampleMethodOpt: "REGIONS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12678  */
         {
 
 // C: 		$$ = ast.SampleMethodTypeTiDBRegion
@@ -43158,7 +43654,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1699 => { // TableSampleUnitOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12211  */
+                1699 => { // TableSampleUnitOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12687  */
         {
 
 // C: 		$$ = ast.SampleClauseUnitTypeDefault
@@ -43167,7 +43663,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1700 => { // TableSampleUnitOpt: "ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12218  */
+                1700 => { // TableSampleUnitOpt: "ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12694  */
         {
 
 // C: 		$$ = ast.SampleClauseUnitTypeRow
@@ -43176,7 +43672,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1701 => { // TableSampleUnitOpt: "PERCENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12225  */
+                1701 => { // TableSampleUnitOpt: "PERCENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12701  */
         {
 
 // C: 		$$ = ast.SampleClauseUnitTypePercent
@@ -43185,7 +43681,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1702 => { // RepeatableOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12234  */
+                1702 => { // RepeatableOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12710  */
         {
 
 // C: 		$$ = nil
@@ -43194,7 +43690,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1703 => { // RepeatableOpt: "REPEATABLE" '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":12241  */
+                1703 => { // RepeatableOpt: "REPEATABLE" '(' Expression ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":12717  */
         {
 
 // C: 		$$ = $3
@@ -43203,8 +43699,9 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1704 => { // SelectStmt: SelectStmtBasic WhereClauseOptional SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12250  */
+                1704 => { // SelectStmt: SelectStmtBasic WhereClauseOptional SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12726  */
         {
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		if $6 != nil {
@@ -43227,12 +43724,32 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut st = match st_item {
+    ast::Item::SelectStmt(s) => s,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+// $2 WhereClauseOptional 的空臂已直译；非空 WHERE 在 WhereClause 动作里拒绝。
+let where_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+match where_item {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: WHERE clause");
+        YYERROR();
+    }
+}
+// $3..$7（GROUP BY/ORDER BY/LIMIT/lock/INTO）的非空臂在各自 wrapper 动作里拒绝。
+(yyval).statement = ast::Statement::Select(Box::new(st));
 }
                 }
 
-                1705 => { // SelectStmt: SelectStmtFromDualTable SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12276  */
+                1705 => { // SelectStmt: SelectStmtFromDualTable SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12772  */
         {
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		if $2 != nil {
@@ -43252,12 +43769,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FROM DUAL");
+  YYERROR();
 }
                 }
 
-                1706 => { // SelectStmt: SelectStmtFromTable OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12299  */
+                1706 => { // SelectStmt: SelectStmtFromTable OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12798  */
         {
+
 
 // C: 		st := $1.(*ast.SelectStmt)
 // C: 		if $4 != nil {
@@ -43274,12 +43794,24 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let st = match st_item {
+    ast::Item::SelectStmt(s) => s,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+// FROM 已在 SelectStmtFromTable 动作里填入；$2 ORDER BY / $3 LIMIT /
+// $4 lock / $5 INTO 的非空臂在各自 wrapper 动作里拒绝。
+(yyval).statement = ast::Statement::Select(Box::new(st));
 }
                 }
 
-                1707 => { // SelectStmt: "TABLE" TableName OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12319  */
+                1707 => { // SelectStmt: "TABLE" TableName OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12830  */
         {
+
 
 // C: 		st := &ast.SelectStmt{
 // C: 			Kind:   ast.SelectStmtKindTable,
@@ -43301,12 +43833,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: TABLE statement");
+  YYERROR();
 }
                 }
 
-                1708 => { // SelectStmt: "VALUES" ValuesStmtList OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12344  */
+                1708 => { // SelectStmt: "VALUES" ValuesStmtList OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":12858  */
         {
+
 
 // C: 		st := &ast.SelectStmt{
 // C: 			Kind:   ast.SelectStmtKindValues,
@@ -43327,11 +43862,13 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: VALUES statement");
+  YYERROR();
 }
                 }
 
-                1709 => { // SelectStmtWithClause: WithClause SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12370  */
+                1709 => { // SelectStmtWithClause: WithClause SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12887  */
         {
 
 // C: 		sel := $2.(*ast.SelectStmt)
@@ -43342,7 +43879,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1710 => { // SelectStmtWithClause: WithClause SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":12379  */
+                1710 => { // SelectStmtWithClause: WithClause SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":12896  */
         {
 
 // C: 		var sel ast.StmtNode
@@ -43363,7 +43900,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1711 => { // WithClause: "WITH" WithList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12400  */
+                1711 => { // WithClause: "WITH" WithList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12917  */
         {
 
 // C: 		$$ = $2
@@ -43372,7 +43909,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1712 => { // WithClause: "WITH" "RECURSIVE" WithList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12407  */
+                1712 => { // WithClause: "WITH" "RECURSIVE" WithList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12924  */
         {
 
 // C: 		ws := $3.(*ast.WithClause)
@@ -43386,7 +43923,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1713 => { // WithList: WithList ',' CommonTableExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":12421  */
+                1713 => { // WithList: WithList ',' CommonTableExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":12938  */
         {
 
 // C: 		ws := $1.(*ast.WithClause)
@@ -43397,7 +43934,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1714 => { // WithList: CommonTableExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":12430  */
+                1714 => { // WithList: CommonTableExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":12947  */
         {
 
 // C: 		ws := &ast.WithClause{}
@@ -43409,7 +43946,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1715 => { // CommonTableExpr: Identifier IdentListWithParenOpt "AS" SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":12442  */
+                1715 => { // CommonTableExpr: Identifier IdentListWithParenOpt "AS" SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":12959  */
         {
 
 // C: 		cte := &ast.CommonTableExpression{}
@@ -43422,25 +43959,30 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1717 => { // WindowClauseOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12457  */
+                1717 => { // WindowClauseOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12974  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1718 => { // WindowClauseOptional: "WINDOW" WindowDefinitionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12464  */
+                1718 => { // WindowClauseOptional: "WINDOW" WindowDefinitionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12983  */
         {
+
 
 // C: 		$$ = $2.([]ast.WindowSpec)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: WINDOW clause");
+  YYERROR();
 }
                 }
 
-                1719 => { // WindowDefinitionList: WindowDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":12473  */
+                1719 => { // WindowDefinitionList: WindowDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":12995  */
         {
 
 // C: 		$$ = []ast.WindowSpec{$1.(ast.WindowSpec)}
@@ -43449,7 +43991,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1720 => { // WindowDefinitionList: WindowDefinitionList ',' WindowDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":12480  */
+                1720 => { // WindowDefinitionList: WindowDefinitionList ',' WindowDefinition/* "grammar/mysql-tidb/adapted/parser_adapt.y":13002  */
         {
 
 // C: 		$$ = append($1.([]ast.WindowSpec), $3.(ast.WindowSpec))
@@ -43458,7 +44000,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1721 => { // WindowDefinition: WindowName "AS" WindowSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":12489  */
+                1721 => { // WindowDefinition: WindowName "AS" WindowSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":13011  */
         {
 
 // C: 		var spec = $3.(ast.WindowSpec)
@@ -43469,7 +44011,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1722 => { // WindowName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":12500  */
+                1722 => { // WindowName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13022  */
         {
 
 // C: 		$$ = model.NewCIStr($1)
@@ -43478,7 +44020,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1723 => { // WindowSpec: '(' WindowSpecDetails ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":12509  */
+                1723 => { // WindowSpec: '(' WindowSpecDetails ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13031  */
         {
 
 // C: 		$$ = $2.(ast.WindowSpec)
@@ -43487,7 +44029,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1724 => { // WindowSpecDetails: OptExistingWindowName OptPartitionClause OptWindowOrderByClause OptWindowFrameClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12518  */
+                1724 => { // WindowSpecDetails: OptExistingWindowName OptPartitionClause OptWindowOrderByClause OptWindowFrameClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13040  */
         {
 
 // C: 		spec := ast.WindowSpec{Ref: $1.(model.CIStr)}
@@ -43506,7 +44048,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1725 => { // OptExistingWindowName: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12536  */
+                1725 => { // OptExistingWindowName: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13058  */
         {
 
 // C: 		$$ = model.CIStr{}
@@ -43515,7 +44057,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1727 => { // OptPartitionClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12545  */
+                1727 => { // OptPartitionClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13067  */
         {
 
 // C: 		$$ = nil
@@ -43524,7 +44066,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1728 => { // OptPartitionClause: "PARTITION" "BY" ByList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12552  */
+                1728 => { // OptPartitionClause: "PARTITION" "BY" ByList/* "grammar/mysql-tidb/adapted/parser_adapt.y":13074  */
         {
 
 // C: 		$$ = &ast.PartitionByClause{Items: $3.([]*ast.ByItem)}
@@ -43533,7 +44075,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1729 => { // OptWindowOrderByClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12560  */
+                1729 => { // OptWindowOrderByClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13082  */
         {
 
 // C: 		$$ = nil
@@ -43542,7 +44084,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1730 => { // OptWindowOrderByClause: "ORDER" "BY" ByList/* "grammar/mysql-tidb/adapted/parser_adapt.y":12567  */
+                1730 => { // OptWindowOrderByClause: "ORDER" "BY" ByList/* "grammar/mysql-tidb/adapted/parser_adapt.y":13089  */
         {
 
 // C: 		$$ = &ast.OrderByClause{Items: $3.([]*ast.ByItem)}
@@ -43551,7 +44093,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1731 => { // OptWindowFrameClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12575  */
+                1731 => { // OptWindowFrameClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13097  */
         {
 
 // C: 		$$ = nil
@@ -43560,7 +44102,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1732 => { // OptWindowFrameClause: WindowFrameUnits WindowFrameExtent/* "grammar/mysql-tidb/adapted/parser_adapt.y":12582  */
+                1732 => { // OptWindowFrameClause: WindowFrameUnits WindowFrameExtent/* "grammar/mysql-tidb/adapted/parser_adapt.y":13104  */
         {
 
 // C: 		$$ = &ast.FrameClause{
@@ -43572,7 +44114,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1733 => { // WindowFrameUnits: "ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12594  */
+                1733 => { // WindowFrameUnits: "ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13116  */
         {
 
 // C: 		$$ = ast.FrameType(ast.Rows)
@@ -43581,7 +44123,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1734 => { // WindowFrameUnits: "RANGE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12601  */
+                1734 => { // WindowFrameUnits: "RANGE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13123  */
         {
 
 // C: 		$$ = ast.FrameType(ast.Ranges)
@@ -43590,7 +44132,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1735 => { // WindowFrameUnits: "GROUPS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12608  */
+                1735 => { // WindowFrameUnits: "GROUPS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13130  */
         {
 
 // C: 		$$ = ast.FrameType(ast.Groups)
@@ -43599,7 +44141,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1736 => { // WindowFrameExtent: WindowFrameStart/* "grammar/mysql-tidb/adapted/parser_adapt.y":12617  */
+                1736 => { // WindowFrameExtent: WindowFrameStart/* "grammar/mysql-tidb/adapted/parser_adapt.y":13139  */
         {
 
 // C: 		$$ = ast.FrameExtent{
@@ -43611,7 +44153,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1738 => { // WindowFrameStart: "UNBOUNDED" "PRECEDING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12630  */
+                1738 => { // WindowFrameStart: "UNBOUNDED" "PRECEDING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13152  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, UnBounded: true}
@@ -43620,7 +44162,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1739 => { // WindowFrameStart: NumLiteral "PRECEDING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12637  */
+                1739 => { // WindowFrameStart: NumLiteral "PRECEDING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13159  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: ast.NewValueExpr($1, parser.charset, parser.collation)}
@@ -43629,7 +44171,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1740 => { // WindowFrameStart: "?" "PRECEDING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12644  */
+                1740 => { // WindowFrameStart: "?" "PRECEDING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13166  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: ast.NewParamMarkerExpr(yyS[yypt].offset)}
@@ -43638,7 +44180,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1741 => { // WindowFrameStart: "INTERVAL" Expression TimeUnit "PRECEDING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12651  */
+                1741 => { // WindowFrameStart: "INTERVAL" Expression TimeUnit "PRECEDING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13173  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: $2, Unit: $3.(ast.TimeUnitType)}
@@ -43647,7 +44189,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1742 => { // WindowFrameStart: "CURRENT" "ROW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12658  */
+                1742 => { // WindowFrameStart: "CURRENT" "ROW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13180  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.CurrentRow}
@@ -43656,7 +44198,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1743 => { // WindowFrameBetween: "BETWEEN" WindowFrameBound "AND" WindowFrameBound/* "grammar/mysql-tidb/adapted/parser_adapt.y":12667  */
+                1743 => { // WindowFrameBetween: "BETWEEN" WindowFrameBound "AND" WindowFrameBound/* "grammar/mysql-tidb/adapted/parser_adapt.y":13189  */
         {
 
 // C: 		$$ = ast.FrameExtent{Start: $2.(ast.FrameBound), End: $4.(ast.FrameBound)}
@@ -43665,7 +44207,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1745 => { // WindowFrameBound: "UNBOUNDED" "FOLLOWING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12677  */
+                1745 => { // WindowFrameBound: "UNBOUNDED" "FOLLOWING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13199  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, UnBounded: true}
@@ -43674,7 +44216,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1746 => { // WindowFrameBound: NumLiteral "FOLLOWING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12684  */
+                1746 => { // WindowFrameBound: NumLiteral "FOLLOWING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13206  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: ast.NewValueExpr($1, parser.charset, parser.collation)}
@@ -43683,7 +44225,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1747 => { // WindowFrameBound: "?" "FOLLOWING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12691  */
+                1747 => { // WindowFrameBound: "?" "FOLLOWING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13213  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: ast.NewParamMarkerExpr(yyS[yypt].offset)}
@@ -43692,7 +44234,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1748 => { // WindowFrameBound: "INTERVAL" Expression TimeUnit "FOLLOWING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12698  */
+                1748 => { // WindowFrameBound: "INTERVAL" Expression TimeUnit "FOLLOWING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13220  */
         {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: $2, Unit: $3.(ast.TimeUnitType)}
@@ -43701,7 +44243,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1749 => { // OptWindowingClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12706  */
+                1749 => { // OptWindowingClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13228  */
         {
 
 // C: 		$$ = nil
@@ -43710,7 +44252,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1750 => { // OptWindowingClause: WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12713  */
+                1750 => { // OptWindowingClause: WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13235  */
         {
 
 // C: 		spec := $1.(ast.WindowSpec)
@@ -43720,7 +44262,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1751 => { // WindowingClause: "OVER" WindowNameOrSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":12723  */
+                1751 => { // WindowingClause: "OVER" WindowNameOrSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":13245  */
         {
 
 // C: 		$$ = $2.(ast.WindowSpec)
@@ -43729,7 +44271,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1752 => { // WindowNameOrSpec: WindowName/* "grammar/mysql-tidb/adapted/parser_adapt.y":12732  */
+                1752 => { // WindowNameOrSpec: WindowName/* "grammar/mysql-tidb/adapted/parser_adapt.y":13254  */
         {
 
 // C: 		$$ = ast.WindowSpec{Name: $1.(model.CIStr), OnlyAlias: true}
@@ -43738,7 +44280,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1754 => { // WindowFuncCall: "ROW_NUMBER" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12742  */
+                1754 => { // WindowFuncCall: "ROW_NUMBER" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13264  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
@@ -43747,7 +44289,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1755 => { // WindowFuncCall: "RANK" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12749  */
+                1755 => { // WindowFuncCall: "RANK" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13271  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
@@ -43756,7 +44298,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1756 => { // WindowFuncCall: "DENSE_RANK" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12756  */
+                1756 => { // WindowFuncCall: "DENSE_RANK" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13278  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
@@ -43765,7 +44307,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1757 => { // WindowFuncCall: "CUME_DIST" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12763  */
+                1757 => { // WindowFuncCall: "CUME_DIST" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13285  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
@@ -43774,7 +44316,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1758 => { // WindowFuncCall: "PERCENT_RANK" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12770  */
+                1758 => { // WindowFuncCall: "PERCENT_RANK" '(' ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13292  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Spec: $4.(ast.WindowSpec)}
@@ -43783,7 +44325,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1759 => { // WindowFuncCall: "NTILE" '(' SimpleExpr ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12777  */
+                1759 => { // WindowFuncCall: "NTILE" '(' SimpleExpr ')' WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13299  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, Spec: $5.(ast.WindowSpec)}
@@ -43792,7 +44334,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1760 => { // WindowFuncCall: "LEAD" '(' Expression OptLeadLagInfo ')' OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12784  */
+                1760 => { // WindowFuncCall: "LEAD" '(' Expression OptLeadLagInfo ')' OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13306  */
         {
 
 // C: 		args := []ast.ExprNode{$3}
@@ -43805,7 +44347,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1761 => { // WindowFuncCall: "LAG" '(' Expression OptLeadLagInfo ')' OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12795  */
+                1761 => { // WindowFuncCall: "LAG" '(' Expression OptLeadLagInfo ')' OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13317  */
         {
 
 // C: 		args := []ast.ExprNode{$3}
@@ -43818,7 +44360,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1762 => { // WindowFuncCall: "FIRST_VALUE" '(' Expression ')' OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12806  */
+                1762 => { // WindowFuncCall: "FIRST_VALUE" '(' Expression ')' OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13328  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, IgnoreNull: $5.(bool), Spec: $6.(ast.WindowSpec)}
@@ -43827,7 +44369,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1763 => { // WindowFuncCall: "LAST_VALUE" '(' Expression ')' OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12813  */
+                1763 => { // WindowFuncCall: "LAST_VALUE" '(' Expression ')' OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13335  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3}, IgnoreNull: $5.(bool), Spec: $6.(ast.WindowSpec)}
@@ -43836,7 +44378,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1764 => { // WindowFuncCall: "NTH_VALUE" '(' Expression ',' SimpleExpr ')' OptFromFirstLast OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":12820  */
+                1764 => { // WindowFuncCall: "NTH_VALUE" '(' Expression ',' SimpleExpr ')' OptFromFirstLast OptNullTreatment WindowingClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":13342  */
         {
 
 // C: 		$$ = &ast.WindowFuncExpr{Name: $1, Args: []ast.ExprNode{$3, $5}, FromLast: $7.(bool), IgnoreNull: $8.(bool), Spec: $9.(ast.WindowSpec)}
@@ -43845,7 +44387,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1765 => { // OptLeadLagInfo: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12828  */
+                1765 => { // OptLeadLagInfo: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13350  */
         {
 
 // C: 		$$ = nil
@@ -43854,7 +44396,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1766 => { // OptLeadLagInfo: ',' NumLiteral OptLLDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":12835  */
+                1766 => { // OptLeadLagInfo: ',' NumLiteral OptLLDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":13357  */
         {
 
 // C: 		args := []ast.ExprNode{ast.NewValueExpr($2, parser.charset, parser.collation)}
@@ -43867,7 +44409,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1767 => { // OptLeadLagInfo: ',' "?" OptLLDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":12846  */
+                1767 => { // OptLeadLagInfo: ',' "?" OptLLDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":13368  */
         {
 
 // C: 		args := []ast.ExprNode{ast.NewParamMarkerExpr(yyS[yypt-1].offset)}
@@ -43880,7 +44422,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1768 => { // OptLLDefault: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12858  */
+                1768 => { // OptLLDefault: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13380  */
         {
 
 // C: 		$$ = nil
@@ -43889,7 +44431,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1769 => { // OptLLDefault: ',' Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":12865  */
+                1769 => { // OptLLDefault: ',' Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":13387  */
         {
 
 // C: 		$$ = $2
@@ -43898,7 +44440,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1770 => { // OptNullTreatment: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12873  */
+                1770 => { // OptNullTreatment: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13395  */
         {
 
 // C: 		$$ = false
@@ -43907,7 +44449,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1771 => { // OptNullTreatment: "RESPECT" "NULLS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12880  */
+                1771 => { // OptNullTreatment: "RESPECT" "NULLS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13402  */
         {
 
 // C: 		$$ = false
@@ -43916,7 +44458,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1772 => { // OptNullTreatment: "IGNORE" "NULLS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12887  */
+                1772 => { // OptNullTreatment: "IGNORE" "NULLS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13409  */
         {
 
 // C: 		$$ = true
@@ -43925,7 +44467,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1773 => { // OptFromFirstLast: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":12895  */
+                1773 => { // OptFromFirstLast: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13417  */
         {
 
 // C: 		$$ = false
@@ -43934,7 +44476,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1774 => { // OptFromFirstLast: "FROM" "FIRST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12902  */
+                1774 => { // OptFromFirstLast: "FROM" "FIRST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13424  */
         {
 
 // C: 		$$ = false
@@ -43943,7 +44485,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1775 => { // OptFromFirstLast: "FROM" "LAST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":12909  */
+                1775 => { // OptFromFirstLast: "FROM" "LAST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13431  */
         {
 
 // C: 		$$ = true
@@ -43952,17 +44494,28 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1776 => { // TableRefsClause: TableRefs/* "grammar/mysql-tidb/adapted/parser_adapt.y":12918  */
+                1776 => { // TableRefsClause: TableRefs/* "grammar/mysql-tidb/adapted/parser_adapt.y":13440  */
         {
+
 
 // C: 		$$ = &ast.TableRefsClause{TableRefs: $1.(*ast.Join)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let j_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let j = match j_item {
+    ast::Item::Join(j) => j,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: table reference");
+        YYERROR();
+        ast::Join::default()
+    }
+};
+(yyval).item = ast::Item::TableRefsClause(ast::TableRefsClause { table_refs: Box::new(j) });
 }
                 }
 
-                1777 => { // TableRefs: EscapedTableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":12927  */
+                1777 => { // TableRefs: EscapedTableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13459  */
         {
+
 
 // C: 		if j, ok := $1.(*ast.Join); ok {
 // C: 			// if $1 is Join, use it directly
@@ -43971,22 +44524,61 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: nil}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let r: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+(yyval).item = match r {
+    ast::Item::Join(j) => ast::Item::Join(j),
+    ast::Item::TableSource(ts) => ast::Item::Join(ast::Join {
+        left: Some(Box::new(ast::ResultSetNode::TableSource(ts))),
+        right: None,
+        tp: ast::JoinType::CrossJoin,
+    }),
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: table reference");
+        YYERROR();
+        ast::Item::Empty
+    }
+};
 }
                 }
 
-                1778 => { // TableRefs: TableRefs ',' EscapedTableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":12939  */
+                1778 => { // TableRefs: TableRefs ',' EscapedTableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13485  */
         {
+
 
 // C: 		/* from a, b is default cross join */
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let left_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let right_item: ast::Item = (::std::mem::take(&mut yyframe[(3) - 1])).item;
+let v_left = match left_item {
+    ast::Item::Join(j) => ast::ResultSetNode::Join(Box::new(j)),
+    ast::Item::TableSource(ts) => ast::ResultSetNode::TableSource(ts),
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match right_item {
+    ast::Item::Join(j) => ast::ResultSetNode::Join(Box::new(j)),
+    ast::Item::TableSource(ts) => ast::ResultSetNode::TableSource(ts),
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+(yyval).item = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+});
 }
                 }
 
-                1780 => { // EscapedTableRef: '{' Identifier TableRef '}'/* "grammar/mysql-tidb/adapted/parser_adapt.y":12950  */
+                1780 => { // EscapedTableRef: '{' Identifier TableRef '}'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13521  */
         {
+
 
 // C: 		/*
 // C: 		 * ODBC escape syntax for outer join is { OJ join_table }
@@ -43994,12 +44586,24 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		 */
 // C: 		$$ = $3
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: ODBC escape table reference");
+  YYERROR();
 }
                 }
 
-                1783 => { // TableFactor: TableName PartitionNameListOpt TableAsNameOpt AsOfClauseOpt IndexHintListOpt TableSampleOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12967  */
+                1782 => { // TableRef: JoinTable/* "grammar/mysql-tidb/adapted/parser_adapt.y":13538  */
         {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: JOIN in FROM");
+  YYERROR();
+}
+                }
+
+                1783 => { // TableFactor: TableName PartitionNameListOpt TableAsNameOpt AsOfClauseOpt IndexHintListOpt TableSampleOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":13547  */
+        {
+
 
 // C: 		tn := $1.(*ast.TableName)
 // C: 		tn.PartitionNames = $2.([]model.CIStr)
@@ -44012,77 +44616,118 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 		}
 // C: 		$$ = &ast.TableSource{Source: tn, AsName: $3.(model.CIStr)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let tn_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let tn = match tn_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let alias_item: ast::Item = (::std::mem::take(&mut yyframe[(3) - 1])).item;
+let as_name = match alias_item {
+    ast::Item::Str(s) => s,
+    ast::Item::Empty => String::new(),
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: table alias");
+        YYERROR();
+        String::new()
+    }
+};
+// $2 PARTITION / $4 AS OF / $5 index hints / $6 TABLESAMPLE 的非空臂
+// 在各自规则里显式拒绝。
+(yyval).item = ast::Item::TableSource(ast::TableSource { source: tn, as_name });
 }
                 }
 
-                1784 => { // TableFactor: SubSelect TableAsNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":12983  */
+                1784 => { // TableFactor: SubSelect TableAsNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":13585  */
         {
+
 
 // C: 		resultNode := $1.(*ast.SubqueryExpr).Query
 // C: 		$$ = &ast.TableSource{Source: resultNode, AsName: $2.(model.CIStr)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: subquery in FROM");
+  YYERROR();
 }
                 }
 
-                1785 => { // TableFactor: '(' TableRefs ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":12991  */
+                1785 => { // TableFactor: '(' TableRefs ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13596  */
         {
+
 
 // C: 		j := $2.(*ast.Join)
 // C: 		j.ExplicitParens = true
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: parenthesized table reference in FROM");
+  YYERROR();
 }
                 }
 
-                1786 => { // PartitionNameListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13002  */
+                1786 => { // PartitionNameListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13610  */
         {
+
 
 // C: 		$$ = []model.CIStr{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = []model.CIStr{}`；本片用 Item::Empty 表示“无 PARTITION”。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1787 => { // PartitionNameListOpt: "PARTITION" '(' PartitionNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13009  */
+                1787 => { // PartitionNameListOpt: "PARTITION" '(' PartitionNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13619  */
         {
+
 
 // C: 		$$ = $3
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: PARTITION selection");
+  YYERROR();
 }
                 }
 
-                1788 => { // TableAsNameOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13018  */
+                1788 => { // TableAsNameOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13631  */
         {
+
 
 // C: 		$$ = model.CIStr{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = model.CIStr{}`。
+(yyval).item = ast::Item::Str(String::new());
 }
                 }
 
-                1790 => { // TableAsName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13028  */
+                1790 => { // TableAsName: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13643  */
         {
+
 
 // C: 		$$ = model.NewCIStr($1)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游无动作（`<ident>` -> `<item>` 的自动传递在 Rust 骨架里会丢载荷，
+// 这里显式搬运）。
+let s: String = (::std::mem::take(&mut yyframe[(1) - 1])).ident;
+(yyval).item = ast::Item::Str(s);
 }
                 }
 
-                1791 => { // TableAsName: "AS" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13035  */
+                1791 => { // TableAsName: "AS" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13654  */
         {
+
 
 // C: 		$$ = model.NewCIStr($2)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = model.NewCIStr($2)`。
+let s: String = (::std::mem::take(&mut yyframe[(2) - 1])).ident;
+(yyval).item = ast::Item::Str(s);
 }
                 }
 
-                1792 => { // IndexHintType: "USE" KeyOrIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":13044  */
+                1792 => { // IndexHintType: "USE" KeyOrIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":13666  */
         {
 
 // C: 		$$ = ast.HintUse
@@ -44091,7 +44736,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1793 => { // IndexHintType: "IGNORE" KeyOrIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":13051  */
+                1793 => { // IndexHintType: "IGNORE" KeyOrIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":13673  */
         {
 
 // C: 		$$ = ast.HintIgnore
@@ -44100,7 +44745,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1794 => { // IndexHintType: "FORCE" KeyOrIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":13058  */
+                1794 => { // IndexHintType: "FORCE" KeyOrIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":13680  */
         {
 
 // C: 		$$ = ast.HintForce
@@ -44109,7 +44754,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1795 => { // IndexHintScope: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13066  */
+                1795 => { // IndexHintScope: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13688  */
         {
 
 // C: 		$$ = ast.HintForScan
@@ -44118,7 +44763,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1796 => { // IndexHintScope: "FOR" "JOIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13073  */
+                1796 => { // IndexHintScope: "FOR" "JOIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13695  */
         {
 
 // C: 		$$ = ast.HintForJoin
@@ -44127,7 +44772,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1797 => { // IndexHintScope: "FOR" "ORDER" "BY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13080  */
+                1797 => { // IndexHintScope: "FOR" "ORDER" "BY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13702  */
         {
 
 // C: 		$$ = ast.HintForOrderBy
@@ -44136,7 +44781,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1798 => { // IndexHintScope: "FOR" "GROUP" "BY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13087  */
+                1798 => { // IndexHintScope: "FOR" "GROUP" "BY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13709  */
         {
 
 // C: 		$$ = ast.HintForGroupBy
@@ -44145,7 +44790,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1799 => { // IndexHint: IndexHintType IndexHintScope '(' IndexNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13096  */
+                1799 => { // IndexHint: IndexHintType IndexHintScope '(' IndexNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13718  */
         {
 
 // C: 		$$ = &ast.IndexHint{
@@ -44158,7 +44803,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1800 => { // IndexNameList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13108  */
+                1800 => { // IndexNameList: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13730  */
         {
 
 // C: 		var nameList []model.CIStr
@@ -44168,7 +44813,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1801 => { // IndexNameList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13116  */
+                1801 => { // IndexNameList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13738  */
         {
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
@@ -44177,7 +44822,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1802 => { // IndexNameList: IndexNameList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13123  */
+                1802 => { // IndexNameList: IndexNameList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":13745  */
         {
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
@@ -44186,7 +44831,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1803 => { // IndexNameList: "PRIMARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13130  */
+                1803 => { // IndexNameList: "PRIMARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13752  */
         {
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
@@ -44195,7 +44840,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1804 => { // IndexNameList: IndexNameList ',' "PRIMARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13137  */
+                1804 => { // IndexNameList: IndexNameList ',' "PRIMARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13759  */
         {
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
@@ -44204,7 +44849,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1805 => { // IndexHintList: IndexHint/* "grammar/mysql-tidb/adapted/parser_adapt.y":13146  */
+                1805 => { // IndexHintList: IndexHint/* "grammar/mysql-tidb/adapted/parser_adapt.y":13768  */
         {
 
 // C: 		$$ = []*ast.IndexHint{$1.(*ast.IndexHint)}
@@ -44213,7 +44858,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1806 => { // IndexHintList: IndexHintList IndexHint/* "grammar/mysql-tidb/adapted/parser_adapt.y":13153  */
+                1806 => { // IndexHintList: IndexHintList IndexHint/* "grammar/mysql-tidb/adapted/parser_adapt.y":13775  */
         {
 
 // C: 		$$ = append($1.([]*ast.IndexHint), $2.(*ast.IndexHint))
@@ -44222,16 +44867,27 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1807 => { // IndexHintListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13161  */
+                1807 => { // IndexHintListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13783  */
         {
+
 
 // C: 		$$ = []*ast.IndexHint{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = []*ast.IndexHint{}`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1809 => { // JoinTable: TableRef CrossOpt TableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13172  */
+                1808 => { // IndexHintListOpt: IndexHintList/* "grammar/mysql-tidb/adapted/parser_adapt.y":13792  */
+        {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: index hint");
+  YYERROR();
+}
+                }
+
+                1809 => { // JoinTable: TableRef CrossOpt TableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13802  */
         {
 
 // C: 		$$ = ast.NewCrossJoin($1.(ast.ResultSetNode), $3.(ast.ResultSetNode))
@@ -44240,7 +44896,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1810 => { // JoinTable: TableRef CrossOpt TableRef "ON" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":13179  */
+                1810 => { // JoinTable: TableRef CrossOpt TableRef "ON" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":13809  */
         {
 
 // C: 		on := &ast.OnCondition{Expr: $5}
@@ -44250,7 +44906,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1811 => { // JoinTable: TableRef CrossOpt TableRef "USING" '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13187  */
+                1811 => { // JoinTable: TableRef CrossOpt TableRef "USING" '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13817  */
         {
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin, Using: $6.([]*ast.ColumnName)}
@@ -44259,7 +44915,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1812 => { // JoinTable: TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":13194  */
+                1812 => { // JoinTable: TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":13824  */
         {
 
 // C: 		on := &ast.OnCondition{Expr: $7}
@@ -44269,7 +44925,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1813 => { // JoinTable: TableRef JoinType OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13202  */
+                1813 => { // JoinTable: TableRef JoinType OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13832  */
         {
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Tp: $2.(ast.JoinType), Using: $8.([]*ast.ColumnName)}
@@ -44278,7 +44934,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1814 => { // JoinTable: TableRef "NATURAL" "JOIN" TableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13209  */
+                1814 => { // JoinTable: TableRef "NATURAL" "JOIN" TableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13839  */
         {
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $4.(ast.ResultSetNode), NaturalJoin: true}
@@ -44287,7 +44943,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1815 => { // JoinTable: TableRef "NATURAL" JoinType OuterOpt "JOIN" TableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13216  */
+                1815 => { // JoinTable: TableRef "NATURAL" JoinType OuterOpt "JOIN" TableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13846  */
         {
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $6.(ast.ResultSetNode), Tp: $3.(ast.JoinType), NaturalJoin: true}
@@ -44296,7 +44952,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1816 => { // JoinTable: TableRef "STRAIGHT_JOIN" TableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13223  */
+                1816 => { // JoinTable: TableRef "STRAIGHT_JOIN" TableRef/* "grammar/mysql-tidb/adapted/parser_adapt.y":13853  */
         {
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true}
@@ -44305,7 +44961,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1817 => { // JoinTable: TableRef "STRAIGHT_JOIN" TableRef "ON" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":13230  */
+                1817 => { // JoinTable: TableRef "STRAIGHT_JOIN" TableRef "ON" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":13860  */
         {
 
 // C: 		on := &ast.OnCondition{Expr: $5}
@@ -44315,7 +44971,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1818 => { // JoinTable: TableRef "STRAIGHT_JOIN" TableRef "USING" '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13238  */
+                1818 => { // JoinTable: TableRef "STRAIGHT_JOIN" TableRef "USING" '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13868  */
         {
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true, Using: $6.([]*ast.ColumnName)}
@@ -44324,7 +44980,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1819 => { // JoinType: "LEFT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13247  */
+                1819 => { // JoinType: "LEFT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13877  */
         {
 
 // C: 		$$ = ast.LeftJoin
@@ -44333,7 +44989,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1820 => { // JoinType: "RIGHT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13254  */
+                1820 => { // JoinType: "RIGHT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13884  */
         {
 
 // C: 		$$ = ast.RightJoin
@@ -44342,11 +44998,11 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1821 => { // OuterOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13262  */
+                1821 => { // OuterOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13892  */
         {}
                 }
 
-                1826 => { // LimitClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13271  */
+                1826 => { // LimitClause: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13901  */
         {
 
 // C: 		$$ = nil
@@ -44355,7 +45011,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1827 => { // LimitClause: "LIMIT" LimitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":13278  */
+                1827 => { // LimitClause: "LIMIT" LimitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":13908  */
         {
 
 // C: 		$$ = &ast.Limit{Count: $2.(ast.ValueExpr)}
@@ -44364,7 +45020,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1828 => { // LimitOption: LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":13287  */
+                1828 => { // LimitOption: LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":13917  */
         {
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
@@ -44373,7 +45029,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1829 => { // LimitOption: "?"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13294  */
+                1829 => { // LimitOption: "?"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13924  */
         {
 
 // C: 		$$ = ast.NewParamMarkerExpr(yyS[yypt].offset)
@@ -44382,7 +45038,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1834 => { // FetchFirstOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13310  */
+                1834 => { // FetchFirstOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13940  */
         {
 
 // C: 		$$ = ast.NewValueExpr(uint64(1), parser.charset, parser.collation)
@@ -44391,7 +45047,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1836 => { // SelectStmtLimit: "LIMIT" LimitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":13320  */
+                1836 => { // SelectStmtLimit: "LIMIT" LimitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":13950  */
         {
 
 // C: 		$$ = &ast.Limit{Count: $2.(ast.ExprNode)}
@@ -44400,7 +45056,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1837 => { // SelectStmtLimit: "LIMIT" LimitOption ',' LimitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":13327  */
+                1837 => { // SelectStmtLimit: "LIMIT" LimitOption ',' LimitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":13957  */
         {
 
 // C: 		$$ = &ast.Limit{Offset: $2.(ast.ExprNode), Count: $4.(ast.ExprNode)}
@@ -44409,7 +45065,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1838 => { // SelectStmtLimit: "LIMIT" LimitOption "OFFSET" LimitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":13334  */
+                1838 => { // SelectStmtLimit: "LIMIT" LimitOption "OFFSET" LimitOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":13964  */
         {
 
 // C: 		$$ = &ast.Limit{Offset: $4.(ast.ExprNode), Count: $2.(ast.ExprNode)}
@@ -44418,7 +45074,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1839 => { // SelectStmtLimit: "FETCH" FirstOrNext FetchFirstOpt RowOrRows "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13341  */
+                1839 => { // SelectStmtLimit: "FETCH" FirstOrNext FetchFirstOpt RowOrRows "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13971  */
         {
 
 // C: 		$$ = &ast.Limit{Count: $3.(ast.ExprNode)}
@@ -44427,16 +45083,27 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1840 => { // SelectStmtLimitOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13349  */
+                1840 => { // SelectStmtLimitOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13979  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1842 => { // SelectStmtOpt: TableOptimizerHints/* "grammar/mysql-tidb/adapted/parser_adapt.y":13359  */
+                1841 => { // SelectStmtLimitOpt: SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":13988  */
+        {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: LIMIT clause");
+  YYERROR();
+}
+                }
+
+                1842 => { // SelectStmtOpt: TableOptimizerHints/* "grammar/mysql-tidb/adapted/parser_adapt.y":13997  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44448,7 +45115,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1843 => { // SelectStmtOpt: DistinctOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":13369  */
+                1843 => { // SelectStmtOpt: DistinctOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14007  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44465,7 +45132,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1844 => { // SelectStmtOpt: Priority/* "grammar/mysql-tidb/adapted/parser_adapt.y":13384  */
+                1844 => { // SelectStmtOpt: Priority/* "grammar/mysql-tidb/adapted/parser_adapt.y":14022  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44477,7 +45144,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1845 => { // SelectStmtOpt: "SQL_SMALL_RESULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13394  */
+                1845 => { // SelectStmtOpt: "SQL_SMALL_RESULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14032  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44489,7 +45156,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1846 => { // SelectStmtOpt: "SQL_BIG_RESULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13404  */
+                1846 => { // SelectStmtOpt: "SQL_BIG_RESULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14042  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44501,7 +45168,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1847 => { // SelectStmtOpt: "SQL_BUFFER_RESULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13414  */
+                1847 => { // SelectStmtOpt: "SQL_BUFFER_RESULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14052  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44513,7 +45180,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1848 => { // SelectStmtOpt: SelectStmtSQLCache/* "grammar/mysql-tidb/adapted/parser_adapt.y":13424  */
+                1848 => { // SelectStmtOpt: SelectStmtSQLCache/* "grammar/mysql-tidb/adapted/parser_adapt.y":14062  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44524,7 +45191,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1849 => { // SelectStmtOpt: "SQL_CALC_FOUND_ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13433  */
+                1849 => { // SelectStmtOpt: "SQL_CALC_FOUND_ROWS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14071  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44536,7 +45203,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1850 => { // SelectStmtOpt: "STRAIGHT_JOIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13443  */
+                1850 => { // SelectStmtOpt: "STRAIGHT_JOIN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14081  */
         {
 
 // C: 		opt := &ast.SelectStmtOpts{}
@@ -44548,18 +45215,29 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1851 => { // SelectStmtOpts: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13455  */
+                1851 => { // SelectStmtOpts: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":14093  */
         {
+
 
 // C: 		opt := &ast.SelectStmtOpts{}
 // C: 		opt.SQLCache = true
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`opt := &ast.SelectStmtOpts{}; opt.SQLCache = true`。
+(yyval).item = ast::Item::SelectStmtOpts(ast::SelectStmtOpts::default());
 }
                 }
 
-                1853 => { // SelectStmtOptsList: SelectStmtOptsList SelectStmtOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":13467  */
+                1852 => { // SelectStmtOpts: SelectStmtOptsList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14104  */
+        {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT options");
+  YYERROR();
+}
+                }
+
+                1853 => { // SelectStmtOptsList: SelectStmtOptsList SelectStmtOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14113  */
         {
 
 // C: 		opts := $1.(*ast.SelectStmtOpts)
@@ -44609,7 +45287,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1855 => { // TableOptimizerHints: "an optimizer hint"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13518  */
+                1855 => { // TableOptimizerHints: "an optimizer hint"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14164  */
         {
 
 // C: 		hints, warns := parser.parseHint($1)
@@ -44623,7 +45301,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1856 => { // TableOptimizerHintsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13532  */
+                1856 => { // TableOptimizerHintsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":14178  */
         {
 
 // C: 		$$ = nil
@@ -44632,7 +45310,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1858 => { // SelectStmtSQLCache: "SQL_CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13542  */
+                1858 => { // SelectStmtSQLCache: "SQL_CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14188  */
         {
 
 // C: 		$$ = true
@@ -44641,7 +45319,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1859 => { // SelectStmtSQLCache: "SQL_NO_CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13549  */
+                1859 => { // SelectStmtSQLCache: "SQL_NO_CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14195  */
         {
 
 // C: 		$$ = false
@@ -44650,35 +45328,58 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1860 => { // SelectStmtFieldList: FieldList/* "grammar/mysql-tidb/adapted/parser_adapt.y":13558  */
+                1860 => { // SelectStmtFieldList: FieldList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14204  */
         {
+
 
 // C: 		$$ = &ast.FieldList{Fields: $1.([]*ast.SelectField)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let f: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+(yyval).item = match f {
+    ast::Item::FieldList(fl) => ast::Item::FieldList(fl),
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: SELECT field list");
+        YYERROR();
+        ast::Item::Empty
+    }
+};
 }
                 }
 
-                1861 => { // SelectStmtGroup: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13567  */
+                1861 => { // SelectStmtGroup: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":14222  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1863 => { // SelectStmtIntoOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13576  */
+                1862 => { // SelectStmtGroup: GroupByClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":14231  */
         {
+
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: GROUP BY clause");
+  YYERROR();
+}
+                }
+
+                1863 => { // SelectStmtIntoOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":14239  */
+        {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1864 => { // SelectStmtIntoOption: "INTO" "OUTFILE" "string literal" Fields Lines/* "grammar/mysql-tidb/adapted/parser_adapt.y":13583  */
+                1864 => { // SelectStmtIntoOption: "INTO" "OUTFILE" "string literal" Fields Lines/* "grammar/mysql-tidb/adapted/parser_adapt.y":14248  */
         {
+
 
 // C: 		x := &ast.SelectIntoOption{
 // C: 			Tp:       ast.SelectIntoOutfile,
@@ -44693,11 +45394,13 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: INTO OUTFILE");
+  YYERROR();
 }
                 }
 
-                1865 => { // SubSelect: '(' SelectStmt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13604  */
+                1865 => { // SubSelect: '(' SelectStmt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":14272  */
         {
 
 // C: 		rs := $2.(*ast.SelectStmt)
@@ -44712,7 +45415,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1866 => { // SubSelect: '(' SetOprStmt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13617  */
+                1866 => { // SubSelect: '(' SetOprStmt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":14285  */
         {
 
 // C: 		rs := $2.(*ast.SetOprStmt)
@@ -44724,7 +45427,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1867 => { // SubSelect: '(' SelectStmtWithClause ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13627  */
+                1867 => { // SubSelect: '(' SelectStmtWithClause ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":14295  */
         {
 
 // C: 		switch rs := $2.(type) {
@@ -44745,7 +45448,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1868 => { // SubSelect: '(' SubSelect ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":13646  */
+                1868 => { // SubSelect: '(' SubSelect ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":14314  */
         {
 
 // C: 		subQuery := $2.(*ast.SubqueryExpr).Query
@@ -44773,53 +45476,65 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1869 => { // SelectLockOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13675  */
+                1869 => { // SelectLockOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":14343  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                1870 => { // SelectLockOpt: "FOR" "UPDATE" OfTablesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":13682  */
+                1870 => { // SelectLockOpt: "FOR" "UPDATE" OfTablesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14352  */
         {
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForUpdate,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
                 }
 
-                1871 => { // SelectLockOpt: "FOR" "SHARE" OfTablesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":13692  */
+                1871 => { // SelectLockOpt: "FOR" "SHARE" OfTablesOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14365  */
         {
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForShare,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
                 }
 
-                1872 => { // SelectLockOpt: "FOR" "UPDATE" OfTablesOpt "NOWAIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13702  */
+                1872 => { // SelectLockOpt: "FOR" "UPDATE" OfTablesOpt "NOWAIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14378  */
         {
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForUpdateNoWait,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
                 }
 
-                1873 => { // SelectLockOpt: "FOR" "UPDATE" OfTablesOpt "WAIT" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":13712  */
+                1873 => { // SelectLockOpt: "FOR" "UPDATE" OfTablesOpt "WAIT" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":14391  */
         {
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForUpdateWaitN,
@@ -44827,59 +45542,73 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
                 }
 
-                1874 => { // SelectLockOpt: "FOR" "SHARE" OfTablesOpt "NOWAIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13723  */
+                1874 => { // SelectLockOpt: "FOR" "SHARE" OfTablesOpt "NOWAIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14405  */
         {
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForShareNoWait,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
                 }
 
-                1875 => { // SelectLockOpt: "FOR" "UPDATE" OfTablesOpt "SKIP" "LOCKED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13733  */
+                1875 => { // SelectLockOpt: "FOR" "UPDATE" OfTablesOpt "SKIP" "LOCKED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14418  */
         {
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForUpdateSkipLocked,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
                 }
 
-                1876 => { // SelectLockOpt: "FOR" "SHARE" OfTablesOpt "SKIP" "LOCKED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13743  */
+                1876 => { // SelectLockOpt: "FOR" "SHARE" OfTablesOpt "SKIP" "LOCKED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14431  */
         {
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForShareSkipLocked,
 // C: 			Tables:   $3.([]*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
                 }
 
-                1877 => { // SelectLockOpt: "LOCK" "IN" "SHARE" "MODE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":13753  */
+                1877 => { // SelectLockOpt: "LOCK" "IN" "SHARE" "MODE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14444  */
         {
+
 
 // C: 		$$ = &ast.SelectLockInfo{
 // C: 			LockType: ast.SelectLockForShare,
 // C: 			Tables:   []*ast.TableName{},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: SELECT ... FOR UPDATE/SHARE lock clause");
+  YYERROR();
 }
                 }
 
-                1878 => { // OfTablesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":13765  */
+                1878 => { // OfTablesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":14459  */
         {
 
 // C: 		$$ = []*ast.TableName{}
@@ -44888,7 +45617,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1879 => { // OfTablesOpt: "OF" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":13772  */
+                1879 => { // OfTablesOpt: "OF" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14466  */
         {
 
 // C: 		$$ = $2.([]*ast.TableName)
@@ -44897,7 +45626,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1882 => { // SetOprStmt: WithClause SetOprStmtWithLimitOrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":13783  */
+                1882 => { // SetOprStmt: WithClause SetOprStmtWithLimitOrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":14477  */
         {
 
 // C: 		setOpr := $2.(*ast.SetOprStmt)
@@ -44908,7 +45637,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1883 => { // SetOprStmt: WithClause SetOprStmtWoutLimitOrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":13792  */
+                1883 => { // SetOprStmt: WithClause SetOprStmtWoutLimitOrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":14486  */
         {
 
 // C: 		setOpr := $2.(*ast.SetOprStmt)
@@ -44919,7 +45648,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1884 => { // SetOprStmtWoutLimitOrderBy: SetOprClauseList SetOpr SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":13806  */
+                1884 => { // SetOprStmtWoutLimitOrderBy: SetOprClauseList SetOpr SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14500  */
         {
 
 // C: 		setOprList1 := $1.([]ast.Node)
@@ -44941,7 +45670,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1885 => { // SetOprStmtWoutLimitOrderBy: SetOprClauseList SetOpr SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":13826  */
+                1885 => { // SetOprStmtWoutLimitOrderBy: SetOprClauseList SetOpr SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":14520  */
         {
 
 // C: 		setOprList1 := $1.([]ast.Node)
@@ -44975,7 +45704,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1886 => { // SetOprStmtWithLimitOrderBy: SetOprClauseList SetOpr SubSelect OrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":13860  */
+                1886 => { // SetOprStmtWithLimitOrderBy: SetOprClauseList SetOpr SubSelect OrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":14554  */
         {
 
 // C: 		setOprList1 := $1.([]ast.Node)
@@ -45008,7 +45737,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1887 => { // SetOprStmtWithLimitOrderBy: SetOprClauseList SetOpr SubSelect SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":13891  */
+                1887 => { // SetOprStmtWithLimitOrderBy: SetOprClauseList SetOpr SubSelect SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":14585  */
         {
 
 // C: 		setOprList1 := $1.([]ast.Node)
@@ -45041,7 +45770,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1888 => { // SetOprStmtWithLimitOrderBy: SetOprClauseList SetOpr SubSelect OrderBy SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":13922  */
+                1888 => { // SetOprStmtWithLimitOrderBy: SetOprClauseList SetOpr SubSelect OrderBy SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":14616  */
         {
 
 // C: 		setOprList1 := $1.([]ast.Node)
@@ -45075,7 +45804,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1889 => { // SetOprStmtWithLimitOrderBy: SubSelect OrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":13954  */
+                1889 => { // SetOprStmtWithLimitOrderBy: SubSelect OrderBy/* "grammar/mysql-tidb/adapted/parser_adapt.y":14648  */
         {
 
 // C: 		var setOprList []ast.Node
@@ -45093,7 +45822,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1890 => { // SetOprStmtWithLimitOrderBy: SubSelect SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":13970  */
+                1890 => { // SetOprStmtWithLimitOrderBy: SubSelect SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":14664  */
         {
 
 // C: 		var setOprList []ast.Node
@@ -45111,7 +45840,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1891 => { // SetOprStmtWithLimitOrderBy: SubSelect OrderBy SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":13986  */
+                1891 => { // SetOprStmtWithLimitOrderBy: SubSelect OrderBy SelectStmtLimit/* "grammar/mysql-tidb/adapted/parser_adapt.y":14680  */
         {
 
 // C: 		var setOprList []ast.Node
@@ -45130,7 +45859,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1893 => { // SetOprClauseList: SetOprClauseList SetOpr SetOprClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":14006  */
+                1893 => { // SetOprClauseList: SetOprClauseList SetOpr SetOprClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":14700  */
         {
 
 // C: 		setOprList1 := $1.([]ast.Node)
@@ -45151,7 +45880,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1894 => { // SetOprClause: SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14027  */
+                1894 => { // SetOprClause: SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14721  */
         {
 
 // C: 		$$ = []ast.Node{$1.(*ast.SelectStmt)}
@@ -45160,7 +45889,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1895 => { // SetOprClause: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":14034  */
+                1895 => { // SetOprClause: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":14728  */
         {
 
 // C: 		var setOprList []ast.Node
@@ -45176,7 +45905,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1896 => { // SetOpr: "UNION" SetOprOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14050  */
+                1896 => { // SetOpr: "UNION" SetOprOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14744  */
         {
 
 // C: 		var tp ast.SetOprType
@@ -45190,7 +45919,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1897 => { // SetOpr: "EXCEPT" SetOprOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14062  */
+                1897 => { // SetOpr: "EXCEPT" SetOprOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14756  */
         {
 
 // C: 		var tp ast.SetOprType
@@ -45204,7 +45933,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1898 => { // SetOpr: "INTERSECT" SetOprOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14074  */
+                1898 => { // SetOpr: "INTERSECT" SetOprOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14768  */
         {
 
 // C: 		var tp ast.SetOprType
@@ -45218,7 +45947,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1900 => { // SetStmt: "SET" VariableAssignmentList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14092  */
+                1900 => { // SetStmt: "SET" VariableAssignmentList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14786  */
         {
 
 // C: 		$$ = &ast.SetStmt{Variables: $2.([]*ast.VariableAssignment)}
@@ -45227,7 +45956,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1901 => { // SetStmt: "SET" "PASSWORD" EqOrAssignmentEq PasswordOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14099  */
+                1901 => { // SetStmt: "SET" "PASSWORD" EqOrAssignmentEq PasswordOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14793  */
         {
 
 // C: 		$$ = &ast.SetPwdStmt{Password: $4}
@@ -45236,7 +45965,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1902 => { // SetStmt: "SET" "PASSWORD" "FOR" Username EqOrAssignmentEq PasswordOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14106  */
+                1902 => { // SetStmt: "SET" "PASSWORD" "FOR" Username EqOrAssignmentEq PasswordOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14800  */
         {
 
 // C: 		$$ = &ast.SetPwdStmt{User: $4.(*auth.UserIdentity), Password: $6}
@@ -45245,7 +45974,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1903 => { // SetStmt: "SET" "GLOBAL" "TRANSACTION" TransactionChars/* "grammar/mysql-tidb/adapted/parser_adapt.y":14113  */
+                1903 => { // SetStmt: "SET" "GLOBAL" "TRANSACTION" TransactionChars/* "grammar/mysql-tidb/adapted/parser_adapt.y":14807  */
         {
 
 // C: 		vars := $4.([]*ast.VariableAssignment)
@@ -45258,7 +45987,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1904 => { // SetStmt: "SET" "SESSION" "TRANSACTION" TransactionChars/* "grammar/mysql-tidb/adapted/parser_adapt.y":14124  */
+                1904 => { // SetStmt: "SET" "SESSION" "TRANSACTION" TransactionChars/* "grammar/mysql-tidb/adapted/parser_adapt.y":14818  */
         {
 
 // C: 		$$ = &ast.SetStmt{Variables: $4.([]*ast.VariableAssignment)}
@@ -45267,7 +45996,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1905 => { // SetStmt: "SET" "TRANSACTION" TransactionChars/* "grammar/mysql-tidb/adapted/parser_adapt.y":14131  */
+                1905 => { // SetStmt: "SET" "TRANSACTION" TransactionChars/* "grammar/mysql-tidb/adapted/parser_adapt.y":14825  */
         {
 
 // C: 		assigns := $3.([]*ast.VariableAssignment)
@@ -45283,7 +46012,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1906 => { // SetStmt: "SET" "CONFIG" Identifier ConfigItemName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14145  */
+                1906 => { // SetStmt: "SET" "CONFIG" Identifier ConfigItemName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14839  */
         {
 
 // C: 		$$ = &ast.SetConfigStmt{Type: strings.ToLower($3), Name: $4, Value: $6}
@@ -45292,7 +46021,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1907 => { // SetStmt: "SET" "CONFIG" "string literal" ConfigItemName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14152  */
+                1907 => { // SetStmt: "SET" "CONFIG" "string literal" ConfigItemName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14846  */
         {
 
 // C: 		$$ = &ast.SetConfigStmt{Instance: $3, Name: $4, Value: $6}
@@ -45301,7 +46030,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1908 => { // SetStmt: "SET" "SESSION_STATES" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14159  */
+                1908 => { // SetStmt: "SET" "SESSION_STATES" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14853  */
         {
 
 // C: 		$$ = &ast.SetSessionStatesStmt{SessionStates: $3}
@@ -45310,7 +46039,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1909 => { // SetStmt: "SET" "RESOURCE" "GROUP" ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14166  */
+                1909 => { // SetStmt: "SET" "RESOURCE" "GROUP" ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14860  */
         {
 
 // C: 		$$ = &ast.SetResourceGroupStmt{Name: model.NewCIStr($4)}
@@ -45319,7 +46048,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1910 => { // SetRoleStmt: "SET" "ROLE" SetRoleOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14175  */
+                1910 => { // SetRoleStmt: "SET" "ROLE" SetRoleOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14869  */
         {
 
 // C: 		$$ = $3.(*ast.SetRoleStmt)
@@ -45328,7 +46057,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1911 => { // SetDefaultRoleStmt: "SET" "DEFAULT" "ROLE" SetDefaultRoleOpt "TO" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14184  */
+                1911 => { // SetDefaultRoleStmt: "SET" "DEFAULT" "ROLE" SetDefaultRoleOpt "TO" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14878  */
         {
 
 // C: 		tmp := $4.(*ast.SetRoleStmt)
@@ -45342,7 +46071,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1912 => { // SetDefaultRoleOpt: "NONE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14198  */
+                1912 => { // SetDefaultRoleOpt: "NONE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14892  */
         {
 
 // C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleNone, RoleList: nil}
@@ -45351,7 +46080,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1913 => { // SetDefaultRoleOpt: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14205  */
+                1913 => { // SetDefaultRoleOpt: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14899  */
         {
 
 // C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleAll, RoleList: nil}
@@ -45360,7 +46089,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1914 => { // SetDefaultRoleOpt: RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14212  */
+                1914 => { // SetDefaultRoleOpt: RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14906  */
         {
 
 // C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleRegular, RoleList: $1.([]*auth.RoleIdentity)}
@@ -45369,7 +46098,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1915 => { // SetRoleOpt: "ALL" "EXCEPT" RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14221  */
+                1915 => { // SetRoleOpt: "ALL" "EXCEPT" RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14915  */
         {
 
 // C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleAllExcept, RoleList: $3.([]*auth.RoleIdentity)}
@@ -45378,7 +46107,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1917 => { // SetRoleOpt: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14229  */
+                1917 => { // SetRoleOpt: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14923  */
         {
 
 // C: 		$$ = &ast.SetRoleStmt{SetRoleOpt: ast.SetRoleDefault, RoleList: nil}
@@ -45387,7 +46116,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1918 => { // TransactionChars: TransactionChar/* "grammar/mysql-tidb/adapted/parser_adapt.y":14238  */
+                1918 => { // TransactionChars: TransactionChar/* "grammar/mysql-tidb/adapted/parser_adapt.y":14932  */
         {
 
 // C: 		if $1 != nil {
@@ -45400,7 +46129,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1919 => { // TransactionChars: TransactionChars ',' TransactionChar/* "grammar/mysql-tidb/adapted/parser_adapt.y":14249  */
+                1919 => { // TransactionChars: TransactionChars ',' TransactionChar/* "grammar/mysql-tidb/adapted/parser_adapt.y":14943  */
         {
 
 // C: 		if $3 != nil {
@@ -45414,7 +46143,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1920 => { // TransactionChar: "ISOLATION" "LEVEL" IsolationLevel/* "grammar/mysql-tidb/adapted/parser_adapt.y":14263  */
+                1920 => { // TransactionChar: "ISOLATION" "LEVEL" IsolationLevel/* "grammar/mysql-tidb/adapted/parser_adapt.y":14957  */
         {
 
 // C: 		varAssigns := []*ast.VariableAssignment{}
@@ -45426,7 +46155,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1921 => { // TransactionChar: "READ" "WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14273  */
+                1921 => { // TransactionChar: "READ" "WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14967  */
         {
 
 // C: 		varAssigns := []*ast.VariableAssignment{}
@@ -45438,7 +46167,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1922 => { // TransactionChar: "READ" "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14283  */
+                1922 => { // TransactionChar: "READ" "ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14977  */
         {
 
 // C: 		varAssigns := []*ast.VariableAssignment{}
@@ -45450,7 +46179,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1923 => { // TransactionChar: "READ" "ONLY" AsOfClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":14293  */
+                1923 => { // TransactionChar: "READ" "ONLY" AsOfClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":14987  */
         {
 
 // C: 		varAssigns := []*ast.VariableAssignment{}
@@ -45464,7 +46193,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1924 => { // IsolationLevel: "REPEATABLE" "READ"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14307  */
+                1924 => { // IsolationLevel: "REPEATABLE" "READ"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15001  */
         {
 
 // C: 		$$ = ast.RepeatableRead
@@ -45473,7 +46202,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1925 => { // IsolationLevel: "READ" "COMMITTED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14314  */
+                1925 => { // IsolationLevel: "READ" "COMMITTED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15008  */
         {
 
 // C: 		$$ = ast.ReadCommitted
@@ -45482,7 +46211,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1926 => { // IsolationLevel: "READ" "UNCOMMITTED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14321  */
+                1926 => { // IsolationLevel: "READ" "UNCOMMITTED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15015  */
         {
 
 // C: 		$$ = ast.ReadUncommitted
@@ -45491,7 +46220,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1927 => { // IsolationLevel: "SERIALIZABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14328  */
+                1927 => { // IsolationLevel: "SERIALIZABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15022  */
         {
 
 // C: 		$$ = ast.Serializable
@@ -45500,7 +46229,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1928 => { // SetExpr: "ON"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14337  */
+                1928 => { // SetExpr: "ON"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15031  */
         {
 
 // C: 		$$ = ast.NewValueExpr("ON", parser.charset, parser.collation)
@@ -45509,7 +46238,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1929 => { // SetExpr: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14344  */
+                1929 => { // SetExpr: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15038  */
         {
 
 // C: 		$$ = ast.NewValueExpr("BINARY", parser.charset, parser.collation)
@@ -45518,7 +46247,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1934 => { // VariableName: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":14359  */
+                1934 => { // VariableName: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":15053  */
         {
 
 // C: 		$$ = $1 + "." + $3
@@ -45527,7 +46256,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1936 => { // ConfigItemName: Identifier '.' ConfigItemName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14369  */
+                1936 => { // ConfigItemName: Identifier '.' ConfigItemName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15063  */
         {
 
 // C: 		$$ = $1 + "." + $3
@@ -45536,7 +46265,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1937 => { // ConfigItemName: Identifier '-' ConfigItemName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14376  */
+                1937 => { // ConfigItemName: Identifier '-' ConfigItemName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15070  */
         {
 
 // C: 		$$ = $1 + "-" + $3
@@ -45545,7 +46274,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1938 => { // VariableAssignment: VariableName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14385  */
+                1938 => { // VariableAssignment: VariableName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":15079  */
         {
 
 // C: 		$$ = &ast.VariableAssignment{Name: $1, Value: $3, IsSystem: true}
@@ -45554,7 +46283,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1939 => { // VariableAssignment: "GLOBAL" VariableName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14392  */
+                1939 => { // VariableAssignment: "GLOBAL" VariableName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":15086  */
         {
 
 // C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsGlobal: true, IsSystem: true}
@@ -45563,7 +46292,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1940 => { // VariableAssignment: "SESSION" VariableName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14399  */
+                1940 => { // VariableAssignment: "SESSION" VariableName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":15093  */
         {
 
 // C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsSystem: true}
@@ -45572,7 +46301,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1941 => { // VariableAssignment: "LOCAL" VariableName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14406  */
+                1941 => { // VariableAssignment: "LOCAL" VariableName EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":15100  */
         {
 
 // C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsSystem: true}
@@ -45581,7 +46310,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1942 => { // VariableAssignment: "identifier with double leading at" EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":14413  */
+                1942 => { // VariableAssignment: "identifier with double leading at" EqOrAssignmentEq SetExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":15107  */
         {
 
 // C: 		v := strings.ToLower($1)
@@ -45602,7 +46331,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1943 => { // VariableAssignment: "identifier with single leading at" EqOrAssignmentEq Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":14432  */
+                1943 => { // VariableAssignment: "identifier with single leading at" EqOrAssignmentEq Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":15126  */
         {
 
 // C: 		v := $1
@@ -45613,7 +46342,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1944 => { // VariableAssignment: "NAMES" CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14441  */
+                1944 => { // VariableAssignment: "NAMES" CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15135  */
         {
 
 // C: 		$$ = &ast.VariableAssignment{
@@ -45625,7 +46354,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1945 => { // VariableAssignment: "NAMES" CharsetName "COLLATE" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14451  */
+                1945 => { // VariableAssignment: "NAMES" CharsetName "COLLATE" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15145  */
         {
 
 // C: 		$$ = &ast.VariableAssignment{
@@ -45637,7 +46366,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1946 => { // VariableAssignment: "NAMES" CharsetName "COLLATE" StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14461  */
+                1946 => { // VariableAssignment: "NAMES" CharsetName "COLLATE" StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15155  */
         {
 
 // C: 		$$ = &ast.VariableAssignment{
@@ -45650,7 +46379,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1947 => { // VariableAssignment: "NAMES" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14472  */
+                1947 => { // VariableAssignment: "NAMES" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15166  */
         {
 
 // C: 		v := &ast.DefaultExpr{}
@@ -45660,7 +46389,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1948 => { // VariableAssignment: CharsetKw CharsetNameOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":14480  */
+                1948 => { // VariableAssignment: CharsetKw CharsetNameOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":15174  */
         {
 
 // C: 		$$ = &ast.VariableAssignment{Name: ast.SetCharset, Value: $2}
@@ -45669,7 +46398,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1949 => { // CharsetNameOrDefault: CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14489  */
+                1949 => { // CharsetNameOrDefault: CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15183  */
         {
 
 // C: 		$$ = ast.NewValueExpr($1, "", "")
@@ -45678,7 +46407,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1950 => { // CharsetNameOrDefault: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14496  */
+                1950 => { // CharsetNameOrDefault: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15190  */
         {
 
 // C: 		$$ = &ast.DefaultExpr{}
@@ -45687,7 +46416,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1951 => { // CharsetName: StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14505  */
+                1951 => { // CharsetName: StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15199  */
         {
 
 // C: 		// Validate input charset name to keep the same behavior as parser of MySQL.
@@ -45704,7 +46433,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1952 => { // CharsetName: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14520  */
+                1952 => { // CharsetName: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15214  */
         {
 
 // C: 		$$ = charset.CharsetBin
@@ -45713,7 +46442,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1953 => { // CollationName: StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14529  */
+                1953 => { // CollationName: StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15223  */
         {
 
 // C: 		info, err := charset.GetCollationByName($1)
@@ -45727,7 +46456,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1954 => { // CollationName: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14541  */
+                1954 => { // CollationName: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15235  */
         {
 
 // C: 		$$ = charset.CollationBin
@@ -45736,7 +46465,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1955 => { // VariableAssignmentList: VariableAssignment/* "grammar/mysql-tidb/adapted/parser_adapt.y":14550  */
+                1955 => { // VariableAssignmentList: VariableAssignment/* "grammar/mysql-tidb/adapted/parser_adapt.y":15244  */
         {
 
 // C: 		$$ = []*ast.VariableAssignment{$1.(*ast.VariableAssignment)}
@@ -45745,7 +46474,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1956 => { // VariableAssignmentList: VariableAssignmentList ',' VariableAssignment/* "grammar/mysql-tidb/adapted/parser_adapt.y":14557  */
+                1956 => { // VariableAssignmentList: VariableAssignmentList ',' VariableAssignment/* "grammar/mysql-tidb/adapted/parser_adapt.y":15251  */
         {
 
 // C: 		$$ = append($1.([]*ast.VariableAssignment), $3.(*ast.VariableAssignment))
@@ -45754,7 +46483,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1959 => { // SystemVariable: "identifier with double leading at"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14570  */
+                1959 => { // SystemVariable: "identifier with double leading at"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15264  */
         {
 
 // C: 		v := strings.ToLower($1)
@@ -45776,7 +46505,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1960 => { // UserVariable: "identifier with single leading at"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14592  */
+                1960 => { // UserVariable: "identifier with single leading at"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15286  */
         {
 
 // C: 		v := $1
@@ -45787,7 +46516,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1961 => { // Username: StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14603  */
+                1961 => { // Username: StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15297  */
         {
 
 // C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: "%"}
@@ -45796,7 +46525,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1962 => { // Username: StringName '@' StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14610  */
+                1962 => { // Username: StringName '@' StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15304  */
         {
 
 // C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: strings.ToLower($3)}
@@ -45805,7 +46534,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1963 => { // Username: StringName "identifier with single leading at"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14617  */
+                1963 => { // Username: StringName "identifier with single leading at"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15311  */
         {
 
 // C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: strings.ToLower(strings.TrimPrefix($2, "@"))}
@@ -45814,7 +46543,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1964 => { // Username: "CURRENT_USER" OptionalBraces/* "grammar/mysql-tidb/adapted/parser_adapt.y":14624  */
+                1964 => { // Username: "CURRENT_USER" OptionalBraces/* "grammar/mysql-tidb/adapted/parser_adapt.y":15318  */
         {
 
 // C: 		$$ = &auth.UserIdentity{CurrentUser: true}
@@ -45823,7 +46552,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1965 => { // UsernameList: Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":14633  */
+                1965 => { // UsernameList: Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":15327  */
         {
 
 // C: 		$$ = []*auth.UserIdentity{$1.(*auth.UserIdentity)}
@@ -45832,7 +46561,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1966 => { // UsernameList: UsernameList ',' Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":14640  */
+                1966 => { // UsernameList: UsernameList ',' Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":15334  */
         {
 
 // C: 		$$ = append($1.([]*auth.UserIdentity), $3.(*auth.UserIdentity))
@@ -45841,7 +46570,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1968 => { // PasswordOpt: "PASSWORD" '(' AuthString ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":14650  */
+                1968 => { // PasswordOpt: "PASSWORD" '(' AuthString ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":15344  */
         {
 
 // C: 		$$ = $3
@@ -45850,7 +46579,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1972 => { // RolenameComposed: StringName '@' StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":14666  */
+                1972 => { // RolenameComposed: StringName '@' StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15360  */
         {
 
 // C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: strings.ToLower($3)}
@@ -45859,7 +46588,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1973 => { // RolenameComposed: StringName "identifier with single leading at"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14673  */
+                1973 => { // RolenameComposed: StringName "identifier with single leading at"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15367  */
         {
 
 // C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: strings.ToLower(strings.TrimPrefix($2, "@"))}
@@ -45868,7 +46597,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1974 => { // RolenameWithoutIdent: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14682  */
+                1974 => { // RolenameWithoutIdent: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15376  */
         {
 
 // C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: "%"}
@@ -45877,7 +46606,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1975 => { // RolenameWithoutIdent: RolenameComposed/* "grammar/mysql-tidb/adapted/parser_adapt.y":14689  */
+                1975 => { // RolenameWithoutIdent: RolenameComposed/* "grammar/mysql-tidb/adapted/parser_adapt.y":15383  */
         {
 
 // C: 		$$ = $1
@@ -45886,7 +46615,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1976 => { // Rolename: RoleNameString/* "grammar/mysql-tidb/adapted/parser_adapt.y":14698  */
+                1976 => { // Rolename: RoleNameString/* "grammar/mysql-tidb/adapted/parser_adapt.y":15392  */
         {
 
 // C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: "%"}
@@ -45895,7 +46624,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1977 => { // Rolename: RolenameComposed/* "grammar/mysql-tidb/adapted/parser_adapt.y":14705  */
+                1977 => { // Rolename: RolenameComposed/* "grammar/mysql-tidb/adapted/parser_adapt.y":15399  */
         {
 
 // C: 		$$ = $1
@@ -45904,7 +46633,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1978 => { // RolenameList: Rolename/* "grammar/mysql-tidb/adapted/parser_adapt.y":14714  */
+                1978 => { // RolenameList: Rolename/* "grammar/mysql-tidb/adapted/parser_adapt.y":15408  */
         {
 
 // C: 		$$ = []*auth.RoleIdentity{$1.(*auth.RoleIdentity)}
@@ -45913,7 +46642,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1979 => { // RolenameList: RolenameList ',' Rolename/* "grammar/mysql-tidb/adapted/parser_adapt.y":14721  */
+                1979 => { // RolenameList: RolenameList ',' Rolename/* "grammar/mysql-tidb/adapted/parser_adapt.y":15415  */
         {
 
 // C: 		$$ = append($1.([]*auth.RoleIdentity), $3.(*auth.RoleIdentity))
@@ -45922,7 +46651,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1980 => { // AdminStmtLimitOpt: "LIMIT" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":14731  */
+                1980 => { // AdminStmtLimitOpt: "LIMIT" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":15425  */
         {
 
 // C: 		$$ = &ast.LimitSimple{Offset: 0, Count: $2.(uint64)}
@@ -45931,7 +46660,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1981 => { // AdminStmtLimitOpt: "LIMIT" LengthNum ',' LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":14738  */
+                1981 => { // AdminStmtLimitOpt: "LIMIT" LengthNum ',' LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":15432  */
         {
 
 // C: 		$$ = &ast.LimitSimple{Offset: $2.(uint64), Count: $4.(uint64)}
@@ -45940,7 +46669,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1982 => { // AdminStmtLimitOpt: "LIMIT" LengthNum "OFFSET" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":14745  */
+                1982 => { // AdminStmtLimitOpt: "LIMIT" LengthNum "OFFSET" LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":15439  */
         {
 
 // C: 		$$ = &ast.LimitSimple{Offset: $4.(uint64), Count: $2.(uint64)}
@@ -45949,7 +46678,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1983 => { // BDRRole: "PRIMARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14754  */
+                1983 => { // BDRRole: "PRIMARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15448  */
         {
 
 // C: 		$$ = ast.BDRRolePrimary
@@ -45958,7 +46687,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1984 => { // BDRRole: "SECONDARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14761  */
+                1984 => { // BDRRole: "SECONDARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15455  */
         {
 
 // C: 		$$ = ast.BDRRoleSecondary
@@ -45967,7 +46696,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1985 => { // AdminStmt: "ADMIN" "SHOW" "DDL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14770  */
+                1985 => { // AdminStmt: "ADMIN" "SHOW" "DDL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15464  */
         {
 
 // C: 		$$ = &ast.AdminStmt{Tp: ast.AdminShowDDL}
@@ -45976,7 +46705,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1986 => { // AdminStmt: "ADMIN" "SHOW" "DDL" "JOBS" WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":14777  */
+                1986 => { // AdminStmt: "ADMIN" "SHOW" "DDL" "JOBS" WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":15471  */
         {
 
 // C: 		stmt := &ast.AdminStmt{Tp: ast.AdminShowDDLJobs}
@@ -45989,7 +46718,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1987 => { // AdminStmt: "ADMIN" "SHOW" "DDL" "JOBS" Int64Num WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":14788  */
+                1987 => { // AdminStmt: "ADMIN" "SHOW" "DDL" "JOBS" Int64Num WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":15482  */
         {
 
 // C: 		stmt := &ast.AdminStmt{
@@ -46005,7 +46734,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1988 => { // AdminStmt: "ADMIN" "SHOW" TableName "NEXT_ROW_ID"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14802  */
+                1988 => { // AdminStmt: "ADMIN" "SHOW" TableName "NEXT_ROW_ID"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15496  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46017,7 +46746,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1989 => { // AdminStmt: "ADMIN" "CHECK" "TABLE" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14812  */
+                1989 => { // AdminStmt: "ADMIN" "CHECK" "TABLE" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15506  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46029,7 +46758,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1990 => { // AdminStmt: "ADMIN" "CHECK" "INDEX" TableName Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":14822  */
+                1990 => { // AdminStmt: "ADMIN" "CHECK" "INDEX" TableName Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":15516  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46042,7 +46771,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1991 => { // AdminStmt: "ADMIN" "RECOVER" "INDEX" TableName Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":14833  */
+                1991 => { // AdminStmt: "ADMIN" "RECOVER" "INDEX" TableName Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":15527  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46055,7 +46784,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1992 => { // AdminStmt: "ADMIN" "CLEANUP" "INDEX" TableName Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":14844  */
+                1992 => { // AdminStmt: "ADMIN" "CLEANUP" "INDEX" TableName Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":15538  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46068,7 +46797,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1993 => { // AdminStmt: "ADMIN" "CHECK" "INDEX" TableName Identifier HandleRangeList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14855  */
+                1993 => { // AdminStmt: "ADMIN" "CHECK" "INDEX" TableName Identifier HandleRangeList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15549  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46082,7 +46811,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1994 => { // AdminStmt: "ADMIN" "CHECKSUM" "TABLE" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14867  */
+                1994 => { // AdminStmt: "ADMIN" "CHECKSUM" "TABLE" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15561  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46094,7 +46823,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1995 => { // AdminStmt: "ADMIN" "CANCEL" "DDL" "JOBS" NumList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14877  */
+                1995 => { // AdminStmt: "ADMIN" "CANCEL" "DDL" "JOBS" NumList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15571  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46106,7 +46835,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1996 => { // AdminStmt: "ADMIN" "PAUSE" "DDL" "JOBS" NumList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14887  */
+                1996 => { // AdminStmt: "ADMIN" "PAUSE" "DDL" "JOBS" NumList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15581  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46118,7 +46847,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1997 => { // AdminStmt: "ADMIN" "RESUME" "DDL" "JOBS" NumList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14897  */
+                1997 => { // AdminStmt: "ADMIN" "RESUME" "DDL" "JOBS" NumList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15591  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46130,7 +46859,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1998 => { // AdminStmt: "ADMIN" "SHOW" "DDL" "JOB" "QUERIES" NumList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14907  */
+                1998 => { // AdminStmt: "ADMIN" "SHOW" "DDL" "JOB" "QUERIES" NumList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15601  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46142,7 +46871,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                1999 => { // AdminStmt: "ADMIN" "SHOW" "DDL" "JOB" "QUERIES" AdminStmtLimitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14917  */
+                1999 => { // AdminStmt: "ADMIN" "SHOW" "DDL" "JOB" "QUERIES" AdminStmtLimitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15611  */
         {
 
 // C: 		ret := &ast.AdminStmt{
@@ -46156,7 +46885,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2000 => { // AdminStmt: "ADMIN" "SHOW" "SLOW" AdminShowSlow/* "grammar/mysql-tidb/adapted/parser_adapt.y":14929  */
+                2000 => { // AdminStmt: "ADMIN" "SHOW" "SLOW" AdminShowSlow/* "grammar/mysql-tidb/adapted/parser_adapt.y":15623  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46168,7 +46897,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2001 => { // AdminStmt: "ADMIN" "RELOAD" "EXPR_PUSHDOWN_BLACKLIST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14939  */
+                2001 => { // AdminStmt: "ADMIN" "RELOAD" "EXPR_PUSHDOWN_BLACKLIST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15633  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46179,7 +46908,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2002 => { // AdminStmt: "ADMIN" "RELOAD" "OPT_RULE_BLACKLIST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14948  */
+                2002 => { // AdminStmt: "ADMIN" "RELOAD" "OPT_RULE_BLACKLIST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15642  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46190,7 +46919,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2003 => { // AdminStmt: "ADMIN" "PLUGINS" "ENABLE" PluginNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14957  */
+                2003 => { // AdminStmt: "ADMIN" "PLUGINS" "ENABLE" PluginNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15651  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46202,7 +46931,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2004 => { // AdminStmt: "ADMIN" "PLUGINS" "DISABLE" PluginNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14967  */
+                2004 => { // AdminStmt: "ADMIN" "PLUGINS" "DISABLE" PluginNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15661  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46214,7 +46943,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2005 => { // AdminStmt: "ADMIN" "CLEANUP" "TABLE" "LOCK" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":14977  */
+                2005 => { // AdminStmt: "ADMIN" "CLEANUP" "TABLE" "LOCK" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15671  */
         {
 
 // C: 		$$ = &ast.CleanupTableLockStmt{
@@ -46225,7 +46954,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2006 => { // AdminStmt: "ADMIN" "REPAIR" "TABLE" TableName CreateTableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":14986  */
+                2006 => { // AdminStmt: "ADMIN" "REPAIR" "TABLE" TableName CreateTableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15680  */
         {
 
 // C: 		$$ = &ast.RepairTableStmt{
@@ -46237,7 +46966,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2007 => { // AdminStmt: "ADMIN" "FLUSH" "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":14996  */
+                2007 => { // AdminStmt: "ADMIN" "FLUSH" "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15690  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46248,7 +46977,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2008 => { // AdminStmt: "ADMIN" "CAPTURE" "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15005  */
+                2008 => { // AdminStmt: "ADMIN" "CAPTURE" "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15699  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46259,7 +46988,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2009 => { // AdminStmt: "ADMIN" "EVOLVE" "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15014  */
+                2009 => { // AdminStmt: "ADMIN" "EVOLVE" "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15708  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46270,7 +46999,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2010 => { // AdminStmt: "ADMIN" "RELOAD" "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15023  */
+                2010 => { // AdminStmt: "ADMIN" "RELOAD" "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15717  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46281,7 +47010,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2011 => { // AdminStmt: "ADMIN" "RELOAD" "STATS_EXTENDED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15032  */
+                2011 => { // AdminStmt: "ADMIN" "RELOAD" "STATS_EXTENDED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15726  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46292,7 +47021,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2012 => { // AdminStmt: "ADMIN" "RELOAD" "STATISTICS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15041  */
+                2012 => { // AdminStmt: "ADMIN" "RELOAD" "STATISTICS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15735  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46303,7 +47032,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2013 => { // AdminStmt: "ADMIN" "FLUSH" StatementScope "PLAN_CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15050  */
+                2013 => { // AdminStmt: "ADMIN" "FLUSH" StatementScope "PLAN_CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15744  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46315,7 +47044,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2014 => { // AdminStmt: "ADMIN" "SET" "BDR" "ROLE" BDRRole/* "grammar/mysql-tidb/adapted/parser_adapt.y":15060  */
+                2014 => { // AdminStmt: "ADMIN" "SET" "BDR" "ROLE" BDRRole/* "grammar/mysql-tidb/adapted/parser_adapt.y":15754  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46327,7 +47056,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2015 => { // AdminStmt: "ADMIN" "SHOW" "BDR" "ROLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15070  */
+                2015 => { // AdminStmt: "ADMIN" "SHOW" "BDR" "ROLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15764  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46338,7 +47067,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2016 => { // AdminStmt: "ADMIN" "UNSET" "BDR" "ROLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15079  */
+                2016 => { // AdminStmt: "ADMIN" "UNSET" "BDR" "ROLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15773  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46349,7 +47078,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2017 => { // AdminStmt: "ADMIN" "ALTER" "DDL" "JOBS" Int64Num AlterJobOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15088  */
+                2017 => { // AdminStmt: "ADMIN" "ALTER" "DDL" "JOBS" Int64Num AlterJobOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15782  */
         {
 
 // C: 		$$ = &ast.AdminStmt{
@@ -46362,7 +47091,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2018 => { // AlterJobOptionList: AlterJobOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":15101  */
+                2018 => { // AlterJobOptionList: AlterJobOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":15795  */
         {
 
 // C: 		$$ = []*ast.AlterJobOption{$1.(*ast.AlterJobOption)}
@@ -46371,7 +47100,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2019 => { // AlterJobOptionList: AlterJobOptionList ',' AlterJobOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":15108  */
+                2019 => { // AlterJobOptionList: AlterJobOptionList ',' AlterJobOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":15802  */
         {
 
 // C: 		$$ = append($1.([]*ast.AlterJobOption), $3.(*ast.AlterJobOption))
@@ -46380,7 +47109,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2020 => { // AlterJobOption: "identifier" "=" SignedLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":15117  */
+                2020 => { // AlterJobOption: "identifier" "=" SignedLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":15811  */
         {
 
 // C: 		$$ = &ast.AlterJobOption{
@@ -46392,7 +47121,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2021 => { // AdminShowSlow: "RECENT" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":15129  */
+                2021 => { // AdminShowSlow: "RECENT" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":15823  */
         {
 
 // C: 		$$ = &ast.ShowSlow{
@@ -46404,7 +47133,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2022 => { // AdminShowSlow: "TOP" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":15139  */
+                2022 => { // AdminShowSlow: "TOP" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":15833  */
         {
 
 // C: 		$$ = &ast.ShowSlow{
@@ -46417,7 +47146,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2023 => { // AdminShowSlow: "TOP" "INTERNAL" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":15150  */
+                2023 => { // AdminShowSlow: "TOP" "INTERNAL" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":15844  */
         {
 
 // C: 		$$ = &ast.ShowSlow{
@@ -46430,7 +47159,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2024 => { // AdminShowSlow: "TOP" "ALL" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":15161  */
+                2024 => { // AdminShowSlow: "TOP" "ALL" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":15855  */
         {
 
 // C: 		$$ = &ast.ShowSlow{
@@ -46443,7 +47172,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2025 => { // HandleRangeList: HandleRange/* "grammar/mysql-tidb/adapted/parser_adapt.y":15174  */
+                2025 => { // HandleRangeList: HandleRange/* "grammar/mysql-tidb/adapted/parser_adapt.y":15868  */
         {
 
 // C: 		$$ = []ast.HandleRange{$1.(ast.HandleRange)}
@@ -46452,7 +47181,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2026 => { // HandleRangeList: HandleRangeList ',' HandleRange/* "grammar/mysql-tidb/adapted/parser_adapt.y":15181  */
+                2026 => { // HandleRangeList: HandleRangeList ',' HandleRange/* "grammar/mysql-tidb/adapted/parser_adapt.y":15875  */
         {
 
 // C: 		$$ = append($1.([]ast.HandleRange), $3.(ast.HandleRange))
@@ -46461,7 +47190,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2027 => { // HandleRange: '(' Int64Num ',' Int64Num ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":15190  */
+                2027 => { // HandleRange: '(' Int64Num ',' Int64Num ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":15884  */
         {
 
 // C: 		$$ = ast.HandleRange{Begin: $2.(int64), End: $4.(int64)}
@@ -46470,7 +47199,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2028 => { // NumList: Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":15199  */
+                2028 => { // NumList: Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":15893  */
         {
 
 // C: 		$$ = []int64{$1.(int64)}
@@ -46479,7 +47208,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2029 => { // NumList: NumList ',' Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":15206  */
+                2029 => { // NumList: NumList ',' Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":15900  */
         {
 
 // C: 		$$ = append($1.([]int64), $3.(int64))
@@ -46488,7 +47217,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2030 => { // ShowStmt: "SHOW" ShowTargetFilterable ShowLikeOrWhereOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15216  */
+                2030 => { // ShowStmt: "SHOW" ShowTargetFilterable ShowLikeOrWhereOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15910  */
         {
 
 // C: 		stmt := $2.(*ast.ShowStmt)
@@ -46505,7 +47234,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2031 => { // ShowStmt: "SHOW" "CREATE" "TABLE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15231  */
+                2031 => { // ShowStmt: "SHOW" "CREATE" "TABLE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15925  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46517,7 +47246,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2032 => { // ShowStmt: "SHOW" "CREATE" "VIEW" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15241  */
+                2032 => { // ShowStmt: "SHOW" "CREATE" "VIEW" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15935  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46529,7 +47258,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2033 => { // ShowStmt: "SHOW" "CREATE" "DATABASE" IfNotExists DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15251  */
+                2033 => { // ShowStmt: "SHOW" "CREATE" "DATABASE" IfNotExists DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15945  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46542,7 +47271,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2034 => { // ShowStmt: "SHOW" "CREATE" "SEQUENCE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15262  */
+                2034 => { // ShowStmt: "SHOW" "CREATE" "SEQUENCE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15956  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46554,7 +47283,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2035 => { // ShowStmt: "SHOW" "CREATE" "PLACEMENT" "POLICY" PolicyName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15272  */
+                2035 => { // ShowStmt: "SHOW" "CREATE" "PLACEMENT" "POLICY" PolicyName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15966  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46566,7 +47295,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2036 => { // ShowStmt: "SHOW" "CREATE" "RESOURCE" "GROUP" ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15282  */
+                2036 => { // ShowStmt: "SHOW" "CREATE" "RESOURCE" "GROUP" ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15976  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46578,7 +47307,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2037 => { // ShowStmt: "SHOW" "CREATE" "USER" Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":15292  */
+                2037 => { // ShowStmt: "SHOW" "CREATE" "USER" Username/* "grammar/mysql-tidb/adapted/parser_adapt.y":15986  */
         {
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/show-create-user.html
@@ -46591,7 +47320,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2038 => { // ShowStmt: "SHOW" "TABLE" TableName PartitionNameListOpt "REGIONS" WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":15303  */
+                2038 => { // ShowStmt: "SHOW" "TABLE" TableName PartitionNameListOpt "REGIONS" WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":15997  */
         {
 
 // C: 		stmt := &ast.ShowStmt{
@@ -46608,7 +47337,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2039 => { // ShowStmt: "SHOW" "TABLE" TableName "NEXT_ROW_ID"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15318  */
+                2039 => { // ShowStmt: "SHOW" "TABLE" TableName "NEXT_ROW_ID"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16012  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46620,7 +47349,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2040 => { // ShowStmt: "SHOW" "TABLE" TableName PartitionNameListOpt "INDEX" Identifier "REGIONS" WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":15328  */
+                2040 => { // ShowStmt: "SHOW" "TABLE" TableName PartitionNameListOpt "INDEX" Identifier "REGIONS" WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":16022  */
         {
 
 // C: 		stmt := &ast.ShowStmt{
@@ -46638,7 +47367,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2041 => { // ShowStmt: "SHOW" "GRANTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15344  */
+                2041 => { // ShowStmt: "SHOW" "GRANTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16038  */
         {
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/show-grants.html
@@ -46648,7 +47377,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2042 => { // ShowStmt: "SHOW" "GRANTS" "FOR" Username UsingRoles/* "grammar/mysql-tidb/adapted/parser_adapt.y":15352  */
+                2042 => { // ShowStmt: "SHOW" "GRANTS" "FOR" Username UsingRoles/* "grammar/mysql-tidb/adapted/parser_adapt.y":16046  */
         {
 
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/show-grants.html
@@ -46670,7 +47399,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2043 => { // ShowStmt: "SHOW" "MASTER" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15373  */
+                2043 => { // ShowStmt: "SHOW" "MASTER" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16067  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46681,7 +47410,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2044 => { // ShowStmt: "SHOW" "BINARY" "LOG" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15382  */
+                2044 => { // ShowStmt: "SHOW" "BINARY" "LOG" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16076  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46692,7 +47421,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2045 => { // ShowStmt: "SHOW" Replica "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15394  */
+                2045 => { // ShowStmt: "SHOW" Replica "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16088  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46703,7 +47432,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2046 => { // ShowStmt: "SHOW" OptFull "PROCESSLIST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15403  */
+                2046 => { // ShowStmt: "SHOW" OptFull "PROCESSLIST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16097  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46715,7 +47444,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2047 => { // ShowStmt: "SHOW" "PROFILES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15413  */
+                2047 => { // ShowStmt: "SHOW" "PROFILES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16107  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46726,7 +47455,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2048 => { // ShowStmt: "SHOW" "PROFILE" ShowProfileTypesOpt ShowProfileArgsOpt SelectStmtLimitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15422  */
+                2048 => { // ShowStmt: "SHOW" "PROFILE" ShowProfileTypesOpt ShowProfileArgsOpt SelectStmtLimitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16116  */
         {
 
 // C: 		v := &ast.ShowStmt{
@@ -46747,7 +47476,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2049 => { // ShowStmt: "SHOW" "PRIVILEGES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15441  */
+                2049 => { // ShowStmt: "SHOW" "PRIVILEGES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16135  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46758,7 +47487,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2050 => { // ShowStmt: "SHOW" "BUILTINS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15450  */
+                2050 => { // ShowStmt: "SHOW" "BUILTINS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16144  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46769,7 +47498,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2051 => { // ShowStmt: "SHOW" "PLACEMENT" "FOR" ShowPlacementTarget/* "grammar/mysql-tidb/adapted/parser_adapt.y":15459  */
+                2051 => { // ShowStmt: "SHOW" "PLACEMENT" "FOR" ShowPlacementTarget/* "grammar/mysql-tidb/adapted/parser_adapt.y":16153  */
         {
 
 // C: 		$$ = $4.(*ast.ShowStmt)
@@ -46778,7 +47507,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2052 => { // ShowStmt: "SHOW" "IMPORT" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":15466  */
+                2052 => { // ShowStmt: "SHOW" "IMPORT" "JOB" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":16160  */
         {
 
 // C: 		v := $4.(int64)
@@ -46791,7 +47520,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2053 => { // ShowStmt: "SHOW" "CREATE" "PROCEDURE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15477  */
+                2053 => { // ShowStmt: "SHOW" "CREATE" "PROCEDURE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16171  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46803,7 +47532,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2054 => { // ShowPlacementTarget: DatabaseSym DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15489  */
+                2054 => { // ShowPlacementTarget: DatabaseSym DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16183  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46815,7 +47544,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2055 => { // ShowPlacementTarget: "TABLE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15499  */
+                2055 => { // ShowPlacementTarget: "TABLE" TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16193  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46827,7 +47556,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2056 => { // ShowPlacementTarget: "TABLE" TableName "PARTITION" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":15509  */
+                2056 => { // ShowPlacementTarget: "TABLE" TableName "PARTITION" Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":16203  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -46840,7 +47569,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2057 => { // ShowProfileTypesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":15521  */
+                2057 => { // ShowProfileTypesOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16215  */
         {
 
 // C: 		$$ = nil
@@ -46849,7 +47578,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2059 => { // ShowProfileTypes: ShowProfileType/* "grammar/mysql-tidb/adapted/parser_adapt.y":15531  */
+                2059 => { // ShowProfileTypes: ShowProfileType/* "grammar/mysql-tidb/adapted/parser_adapt.y":16225  */
         {
 
 // C: 		$$ = []int{$1.(int)}
@@ -46858,7 +47587,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2060 => { // ShowProfileTypes: ShowProfileTypes ',' ShowProfileType/* "grammar/mysql-tidb/adapted/parser_adapt.y":15538  */
+                2060 => { // ShowProfileTypes: ShowProfileTypes ',' ShowProfileType/* "grammar/mysql-tidb/adapted/parser_adapt.y":16232  */
         {
 
 // C: 		l := $1.([]int)
@@ -46869,7 +47598,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2061 => { // ShowProfileType: "CPU"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15549  */
+                2061 => { // ShowProfileType: "CPU"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16243  */
         {
 
 // C: 		$$ = ast.ProfileTypeCPU
@@ -46878,7 +47607,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2062 => { // ShowProfileType: "MEMORY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15556  */
+                2062 => { // ShowProfileType: "MEMORY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16250  */
         {
 
 // C: 		$$ = ast.ProfileTypeMemory
@@ -46887,7 +47616,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2063 => { // ShowProfileType: "BLOCK" "IO"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15563  */
+                2063 => { // ShowProfileType: "BLOCK" "IO"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16257  */
         {
 
 // C: 		$$ = ast.ProfileTypeBlockIo
@@ -46896,7 +47625,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2064 => { // ShowProfileType: "CONTEXT" "SWITCHES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15570  */
+                2064 => { // ShowProfileType: "CONTEXT" "SWITCHES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16264  */
         {
 
 // C: 		$$ = ast.ProfileTypeContextSwitch
@@ -46905,7 +47634,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2065 => { // ShowProfileType: "PAGE" "FAULTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15577  */
+                2065 => { // ShowProfileType: "PAGE" "FAULTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16271  */
         {
 
 // C: 		$$ = ast.ProfileTypePageFaults
@@ -46914,7 +47643,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2066 => { // ShowProfileType: "IPC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15584  */
+                2066 => { // ShowProfileType: "IPC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16278  */
         {
 
 // C: 		$$ = ast.ProfileTypeIpc
@@ -46923,7 +47652,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2067 => { // ShowProfileType: "SWAPS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15591  */
+                2067 => { // ShowProfileType: "SWAPS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16285  */
         {
 
 // C: 		$$ = ast.ProfileTypeSwaps
@@ -46932,7 +47661,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2068 => { // ShowProfileType: "SOURCE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15598  */
+                2068 => { // ShowProfileType: "SOURCE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16292  */
         {
 
 // C: 		$$ = ast.ProfileTypeSource
@@ -46941,7 +47670,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2069 => { // ShowProfileType: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15605  */
+                2069 => { // ShowProfileType: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16299  */
         {
 
 // C: 		$$ = ast.ProfileTypeAll
@@ -46950,7 +47679,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2070 => { // ShowProfileArgsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":15613  */
+                2070 => { // ShowProfileArgsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16307  */
         {
 
 // C: 		$$ = nil
@@ -46959,7 +47688,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2071 => { // ShowProfileArgsOpt: "FOR" "QUERY" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":15620  */
+                2071 => { // ShowProfileArgsOpt: "FOR" "QUERY" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":16314  */
         {
 
 // C: 		v := $3.(int64)
@@ -46969,7 +47698,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2072 => { // UsingRoles: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":15629  */
+                2072 => { // UsingRoles: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16323  */
         {
 
 // C: 		$$ = nil
@@ -46978,7 +47707,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2073 => { // UsingRoles: "USING" RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":15636  */
+                2073 => { // UsingRoles: "USING" RolenameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":16330  */
         {
 
 // C: 		$$ = $2.([]*auth.RoleIdentity)
@@ -46987,7 +47716,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2079 => { // ShowTargetFilterable: "ENGINES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15654  */
+                2079 => { // ShowTargetFilterable: "ENGINES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16348  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowEngines}
@@ -46996,7 +47725,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2080 => { // ShowTargetFilterable: "DATABASES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15661  */
+                2080 => { // ShowTargetFilterable: "DATABASES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16355  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowDatabases}
@@ -47005,7 +47734,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2081 => { // ShowTargetFilterable: "CONFIG"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15668  */
+                2081 => { // ShowTargetFilterable: "CONFIG"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16362  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowConfig}
@@ -47014,7 +47743,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2082 => { // ShowTargetFilterable: CharsetKw/* "grammar/mysql-tidb/adapted/parser_adapt.y":15675  */
+                2082 => { // ShowTargetFilterable: CharsetKw/* "grammar/mysql-tidb/adapted/parser_adapt.y":16369  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowCharset}
@@ -47023,7 +47752,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2083 => { // ShowTargetFilterable: OptFull "TABLES" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15682  */
+                2083 => { // ShowTargetFilterable: OptFull "TABLES" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16376  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47036,7 +47765,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2084 => { // ShowTargetFilterable: "OPEN" "TABLES" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15693  */
+                2084 => { // ShowTargetFilterable: "OPEN" "TABLES" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16387  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47048,7 +47777,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2085 => { // ShowTargetFilterable: "TABLE" "STATUS" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15703  */
+                2085 => { // ShowTargetFilterable: "TABLE" "STATUS" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16397  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47060,7 +47789,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2086 => { // ShowTargetFilterable: ShowIndexKwd FromOrIn TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":15713  */
+                2086 => { // ShowTargetFilterable: ShowIndexKwd FromOrIn TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16407  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47072,7 +47801,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2087 => { // ShowTargetFilterable: ShowIndexKwd FromOrIn Identifier FromOrIn Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":15723  */
+                2087 => { // ShowTargetFilterable: ShowIndexKwd FromOrIn Identifier FromOrIn Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":16417  */
         {
 
 // C: 		show := &ast.ShowStmt{
@@ -47085,7 +47814,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2088 => { // ShowTargetFilterable: OptFull FieldsOrColumns ShowTableAliasOpt ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15734  */
+                2088 => { // ShowTargetFilterable: OptFull FieldsOrColumns ShowTableAliasOpt ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16428  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47099,7 +47828,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2089 => { // ShowTargetFilterable: "EXTENDED" OptFull FieldsOrColumns ShowTableAliasOpt ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15746  */
+                2089 => { // ShowTargetFilterable: "EXTENDED" OptFull FieldsOrColumns ShowTableAliasOpt ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16440  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47114,7 +47843,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2090 => { // ShowTargetFilterable: builtinCount '(' '*' ')' "WARNINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15759  */
+                2090 => { // ShowTargetFilterable: builtinCount '(' '*' ')' "WARNINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16453  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowWarnings, CountWarningsOrErrors: true}
@@ -47123,7 +47852,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2091 => { // ShowTargetFilterable: "WARNINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15766  */
+                2091 => { // ShowTargetFilterable: "WARNINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16460  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowWarnings}
@@ -47132,7 +47861,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2092 => { // ShowTargetFilterable: builtinCount '(' '*' ')' "ERRORS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15773  */
+                2092 => { // ShowTargetFilterable: builtinCount '(' '*' ')' "ERRORS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16467  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowErrors, CountWarningsOrErrors: true}
@@ -47141,7 +47870,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2093 => { // ShowTargetFilterable: "ERRORS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15780  */
+                2093 => { // ShowTargetFilterable: "ERRORS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16474  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowErrors}
@@ -47150,7 +47879,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2094 => { // ShowTargetFilterable: GlobalScope "VARIABLES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15787  */
+                2094 => { // ShowTargetFilterable: GlobalScope "VARIABLES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16481  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47162,7 +47891,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2095 => { // ShowTargetFilterable: GlobalScope "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15797  */
+                2095 => { // ShowTargetFilterable: GlobalScope "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16491  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47174,7 +47903,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2096 => { // ShowTargetFilterable: GlobalScope "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15807  */
+                2096 => { // ShowTargetFilterable: GlobalScope "BINDINGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16501  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47186,7 +47915,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2097 => { // ShowTargetFilterable: "COLLATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15817  */
+                2097 => { // ShowTargetFilterable: "COLLATION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16511  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47197,7 +47926,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2098 => { // ShowTargetFilterable: "TRIGGERS" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15826  */
+                2098 => { // ShowTargetFilterable: "TRIGGERS" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16520  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47209,7 +47938,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2099 => { // ShowTargetFilterable: "BINDING_CACHE" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15836  */
+                2099 => { // ShowTargetFilterable: "BINDING_CACHE" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16530  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47220,7 +47949,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2100 => { // ShowTargetFilterable: "PROCEDURE" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15845  */
+                2100 => { // ShowTargetFilterable: "PROCEDURE" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16539  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47231,7 +47960,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2101 => { // ShowTargetFilterable: "FUNCTION" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15854  */
+                2101 => { // ShowTargetFilterable: "FUNCTION" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16548  */
         {
 
 // C: 		// This statement is similar to SHOW PROCEDURE STATUS but for stored functions.
@@ -47246,7 +47975,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2102 => { // ShowTargetFilterable: "EVENTS" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":15867  */
+                2102 => { // ShowTargetFilterable: "EVENTS" ShowDatabaseNameOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16561  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47258,7 +47987,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2103 => { // ShowTargetFilterable: "PLUGINS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15877  */
+                2103 => { // ShowTargetFilterable: "PLUGINS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16571  */
         {
 
 // C: 		$$ = &ast.ShowStmt{
@@ -47269,7 +47998,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2104 => { // ShowTargetFilterable: "SESSION_STATES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15886  */
+                2104 => { // ShowTargetFilterable: "SESSION_STATES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16580  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowSessionStates}
@@ -47278,7 +48007,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2105 => { // ShowTargetFilterable: "STATS_EXTENDED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15893  */
+                2105 => { // ShowTargetFilterable: "STATS_EXTENDED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16587  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsExtended}
@@ -47287,7 +48016,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2106 => { // ShowTargetFilterable: "STATS_META"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15900  */
+                2106 => { // ShowTargetFilterable: "STATS_META"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16594  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsMeta, Table: &ast.TableName{Name: model.NewCIStr("STATS_META"), Schema: model.NewCIStr(mysql.SystemDB)}}
@@ -47296,7 +48025,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2107 => { // ShowTargetFilterable: "STATS_HISTOGRAMS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15907  */
+                2107 => { // ShowTargetFilterable: "STATS_HISTOGRAMS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16601  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsHistograms, Table: &ast.TableName{Name: model.NewCIStr("STATS_HISTOGRAMS"), Schema: model.NewCIStr(mysql.SystemDB)}}
@@ -47305,7 +48034,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2108 => { // ShowTargetFilterable: "STATS_TOPN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15914  */
+                2108 => { // ShowTargetFilterable: "STATS_TOPN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16608  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsTopN}
@@ -47314,7 +48043,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2109 => { // ShowTargetFilterable: "STATS_BUCKETS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15921  */
+                2109 => { // ShowTargetFilterable: "STATS_BUCKETS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16615  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsBuckets, Table: &ast.TableName{Name: model.NewCIStr("STATS_BUCKETS"), Schema: model.NewCIStr(mysql.SystemDB)}}
@@ -47323,7 +48052,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2110 => { // ShowTargetFilterable: "STATS_HEALTHY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15928  */
+                2110 => { // ShowTargetFilterable: "STATS_HEALTHY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16622  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsHealthy}
@@ -47332,7 +48061,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2111 => { // ShowTargetFilterable: "STATS_LOCKED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15935  */
+                2111 => { // ShowTargetFilterable: "STATS_LOCKED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16629  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsLocked, Table: &ast.TableName{Name: model.NewCIStr("STATS_TABLE_LOCKED"), Schema: model.NewCIStr(mysql.SystemDB)}}
@@ -47341,7 +48070,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2112 => { // ShowTargetFilterable: "HISTOGRAMS_IN_FLIGHT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15942  */
+                2112 => { // ShowTargetFilterable: "HISTOGRAMS_IN_FLIGHT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16636  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowHistogramsInFlight}
@@ -47350,7 +48079,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2113 => { // ShowTargetFilterable: "COLUMN_STATS_USAGE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15949  */
+                2113 => { // ShowTargetFilterable: "COLUMN_STATS_USAGE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16643  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowColumnStatsUsage}
@@ -47359,7 +48088,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2114 => { // ShowTargetFilterable: "ANALYZE" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15956  */
+                2114 => { // ShowTargetFilterable: "ANALYZE" "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16650  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowAnalyzeStatus}
@@ -47368,7 +48097,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2115 => { // ShowTargetFilterable: "BACKUPS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15963  */
+                2115 => { // ShowTargetFilterable: "BACKUPS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16657  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowBackups}
@@ -47377,7 +48106,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2116 => { // ShowTargetFilterable: "RESTORES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15970  */
+                2116 => { // ShowTargetFilterable: "RESTORES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16664  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowRestores}
@@ -47386,7 +48115,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2117 => { // ShowTargetFilterable: "PLACEMENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15977  */
+                2117 => { // ShowTargetFilterable: "PLACEMENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16671  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowPlacement}
@@ -47395,7 +48124,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2118 => { // ShowTargetFilterable: "PLACEMENT" "LABELS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15984  */
+                2118 => { // ShowTargetFilterable: "PLACEMENT" "LABELS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16678  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowPlacementLabels}
@@ -47404,7 +48133,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2119 => { // ShowTargetFilterable: "IMPORT" "JOBS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":15991  */
+                2119 => { // ShowTargetFilterable: "IMPORT" "JOBS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16685  */
         {
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowImportJobs}
@@ -47413,7 +48142,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2120 => { // ShowLikeOrWhereOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":15999  */
+                2120 => { // ShowLikeOrWhereOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16693  */
         {
 
 // C: 		$$ = nil
@@ -47422,7 +48151,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2121 => { // ShowLikeOrWhereOpt: "LIKE" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":16006  */
+                2121 => { // ShowLikeOrWhereOpt: "LIKE" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":16700  */
         {
 
 // C: 		$$ = &ast.PatternLikeOrIlikeExpr{
@@ -47435,7 +48164,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2122 => { // ShowLikeOrWhereOpt: "WHERE" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":16017  */
+                2122 => { // ShowLikeOrWhereOpt: "WHERE" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":16711  */
         {
 
 // C: 		$$ = $2
@@ -47444,7 +48173,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2123 => { // GlobalScope: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16025  */
+                2123 => { // GlobalScope: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16719  */
         {
 
 // C: 		$$ = false
@@ -47453,7 +48182,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2124 => { // GlobalScope: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16032  */
+                2124 => { // GlobalScope: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16726  */
         {
 
 // C: 		$$ = true
@@ -47462,7 +48191,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2125 => { // GlobalScope: "SESSION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16039  */
+                2125 => { // GlobalScope: "SESSION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16733  */
         {
 
 // C: 		$$ = false
@@ -47471,7 +48200,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2126 => { // StatementScope: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16047  */
+                2126 => { // StatementScope: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16741  */
         {
 
 // C: 		$$ = ast.StatementScopeSession
@@ -47480,7 +48209,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2127 => { // StatementScope: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16054  */
+                2127 => { // StatementScope: "GLOBAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16748  */
         {
 
 // C: 		$$ = ast.StatementScopeGlobal
@@ -47489,7 +48218,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2128 => { // StatementScope: "INSTANCE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16061  */
+                2128 => { // StatementScope: "INSTANCE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16755  */
         {
 
 // C: 		$$ = ast.StatementScopeInstance
@@ -47498,7 +48227,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2129 => { // StatementScope: "SESSION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16068  */
+                2129 => { // StatementScope: "SESSION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16762  */
         {
 
 // C: 		$$ = ast.StatementScopeSession
@@ -47507,7 +48236,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2130 => { // OptFull: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16076  */
+                2130 => { // OptFull: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16770  */
         {
 
 // C: 		$$ = false
@@ -47516,7 +48245,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2131 => { // OptFull: "FULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16083  */
+                2131 => { // OptFull: "FULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16777  */
         {
 
 // C: 		$$ = true
@@ -47525,7 +48254,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2132 => { // ShowDatabaseNameOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16091  */
+                2132 => { // ShowDatabaseNameOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16785  */
         {
 
 // C: 		$$ = ""
@@ -47534,7 +48263,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2133 => { // ShowDatabaseNameOpt: FromOrIn DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16098  */
+                2133 => { // ShowDatabaseNameOpt: FromOrIn DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16792  */
         {
 
 // C: 		$$ = $2
@@ -47543,7 +48272,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2134 => { // ShowTableAliasOpt: FromOrIn TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16107  */
+                2134 => { // ShowTableAliasOpt: FromOrIn TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16801  */
         {
 
 // C: 		$$ = $2.(*ast.TableName)
@@ -47552,7 +48281,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2137 => { // FlushStmt: "FLUSH" NoWriteToBinLogAliasOpt FlushOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":16120  */
+                2137 => { // FlushStmt: "FLUSH" NoWriteToBinLogAliasOpt FlushOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":16814  */
         {
 
 // C: 		tmp := $3.(*ast.FlushStmt)
@@ -47563,7 +48292,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2138 => { // PluginNameList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":16131  */
+                2138 => { // PluginNameList: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":16825  */
         {
 
 // C: 		$$ = []string{$1}
@@ -47572,7 +48301,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2139 => { // PluginNameList: PluginNameList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":16138  */
+                2139 => { // PluginNameList: PluginNameList ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":16832  */
         {
 
 // C: 		$$ = append($1.([]string), $3)
@@ -47581,7 +48310,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2140 => { // FlushOption: "PRIVILEGES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16147  */
+                2140 => { // FlushOption: "PRIVILEGES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16841  */
         {
 
 // C: 		$$ = &ast.FlushStmt{
@@ -47592,7 +48321,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2141 => { // FlushOption: "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16156  */
+                2141 => { // FlushOption: "STATUS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16850  */
         {
 
 // C: 		$$ = &ast.FlushStmt{
@@ -47603,7 +48332,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2142 => { // FlushOption: "TIDB" "PLUGINS" PluginNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":16165  */
+                2142 => { // FlushOption: "TIDB" "PLUGINS" PluginNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":16859  */
         {
 
 // C: 		$$ = &ast.FlushStmt{
@@ -47615,7 +48344,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2143 => { // FlushOption: "HOSTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16175  */
+                2143 => { // FlushOption: "HOSTS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16869  */
         {
 
 // C: 		$$ = &ast.FlushStmt{
@@ -47626,7 +48355,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2144 => { // FlushOption: LogTypeOpt "LOGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16184  */
+                2144 => { // FlushOption: LogTypeOpt "LOGS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16878  */
         {
 
 // C: 		$$ = &ast.FlushStmt{
@@ -47638,7 +48367,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2145 => { // FlushOption: TableOrTables TableNameListOpt WithReadLockOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16194  */
+                2145 => { // FlushOption: TableOrTables TableNameListOpt WithReadLockOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16888  */
         {
 
 // C: 		$$ = &ast.FlushStmt{
@@ -47651,7 +48380,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2146 => { // FlushOption: "CLIENT_ERRORS_SUMMARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16205  */
+                2146 => { // FlushOption: "CLIENT_ERRORS_SUMMARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16899  */
         {
 
 // C: 		$$ = &ast.FlushStmt{
@@ -47662,7 +48391,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2147 => { // LogTypeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16216  */
+                2147 => { // LogTypeOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16910  */
         {
 
 // C: 		$$ = ast.LogTypeDefault
@@ -47671,7 +48400,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2148 => { // LogTypeOpt: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16223  */
+                2148 => { // LogTypeOpt: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16917  */
         {
 
 // C: 		$$ = ast.LogTypeBinary
@@ -47680,7 +48409,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2149 => { // LogTypeOpt: "ENGINE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16230  */
+                2149 => { // LogTypeOpt: "ENGINE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16924  */
         {
 
 // C: 		$$ = ast.LogTypeEngine
@@ -47689,7 +48418,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2150 => { // LogTypeOpt: "ERROR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16237  */
+                2150 => { // LogTypeOpt: "ERROR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16931  */
         {
 
 // C: 		$$ = ast.LogTypeError
@@ -47698,7 +48427,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2151 => { // LogTypeOpt: "GENERAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16244  */
+                2151 => { // LogTypeOpt: "GENERAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16938  */
         {
 
 // C: 		$$ = ast.LogTypeGeneral
@@ -47707,7 +48436,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2152 => { // LogTypeOpt: "SLOW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16251  */
+                2152 => { // LogTypeOpt: "SLOW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16945  */
         {
 
 // C: 		$$ = ast.LogTypeSlow
@@ -47716,7 +48445,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2153 => { // NoWriteToBinLogAliasOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16260  */
+                2153 => { // NoWriteToBinLogAliasOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16954  */
         {
 
 // C: 		$$ = false
@@ -47725,7 +48454,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2154 => { // NoWriteToBinLogAliasOpt: "NO_WRITE_TO_BINLOG"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16267  */
+                2154 => { // NoWriteToBinLogAliasOpt: "NO_WRITE_TO_BINLOG"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16961  */
         {
 
 // C: 		$$ = true
@@ -47734,7 +48463,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2155 => { // NoWriteToBinLogAliasOpt: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16274  */
+                2155 => { // NoWriteToBinLogAliasOpt: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16968  */
         {
 
 // C: 		$$ = true
@@ -47743,7 +48472,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2156 => { // TableNameListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16283  */
+                2156 => { // TableNameListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16977  */
         {
 
 // C: 		$$ = []*ast.TableName{}
@@ -47752,7 +48481,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2158 => { // WithReadLockOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16292  */
+                2158 => { // WithReadLockOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16986  */
         {
 
 // C: 		$$ = false
@@ -47761,7 +48490,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2159 => { // WithReadLockOpt: "WITH" "READ" "LOCK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16299  */
+                2159 => { // WithReadLockOpt: "WITH" "READ" "LOCK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16993  */
         {
 
 // C: 		$$ = true
@@ -47770,7 +48499,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2237 => { // Statement: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":16385  */
+                2237 => { // Statement: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":17079  */
         {
 
 // C: 		var sel ast.StmtNode
@@ -47788,7 +48517,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2264 => { // TraceableStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":16429  */
+                2264 => { // TraceableStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":17123  */
         {
 
 // C: 		var sel ast.StmtNode
@@ -47806,7 +48535,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2280 => { // ExplainableStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":16462  */
+                2280 => { // ExplainableStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":17156  */
         {
 
 // C: 		var sel ast.StmtNode
@@ -47824,8 +48553,9 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2283 => { // StatementList: Statement/* "grammar/mysql-tidb/adapted/parser_adapt.y":16482  */
+                2283 => { // StatementList: Statement/* "grammar/mysql-tidb/adapted/parser_adapt.y":17176  */
         {
+
 
 // C: 		if $1 != nil {
 // C: 			s := $1
@@ -47835,12 +48565,21 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			parser.result = append(parser.result, s)
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st: ast::Statement = (::std::mem::take(&mut yyframe[(1) - 1])).statement;
+if st.is_select() {
+    parse_tree.stmts.push(st);
+} else if st.is_unsupported() {
+    // 非 SELECT 语句族未翻译：响亮拒绝（不是静默跳过）。
+    yyerror(&yyflocs[(1) - 1], "unsupported: statement");
+    YYERROR();
+}
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                2284 => { // StatementList: StatementList ';' Statement/* "grammar/mysql-tidb/adapted/parser_adapt.y":16495  */
+                2284 => { // StatementList: StatementList ';' Statement/* "grammar/mysql-tidb/adapted/parser_adapt.y":17198  */
         {
+
 
 // C: 		if $3 != nil {
 // C: 			s := $3
@@ -47850,11 +48589,18 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 // C: 			parser.result = append(parser.result, s)
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let st: ast::Statement = (::std::mem::take(&mut yyframe[(3) - 1])).statement;
+if st.is_select() {
+    parse_tree.stmts.push(st);
+} else if st.is_unsupported() {
+    yyerror(&yyflocs[(3) - 1], "unsupported: statement");
+    YYERROR();
+}
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                2285 => { // Constraint: ConstraintKeywordOpt ConstraintElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":16510  */
+                2285 => { // Constraint: ConstraintKeywordOpt ConstraintElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":17221  */
         {
 
 // C: 		cst := $2.(*ast.Constraint)
@@ -47868,7 +48614,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2286 => { // ConstraintVectorIndex: "VECTOR" "INDEX" IfNotExists IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":16525  */
+                2286 => { // ConstraintVectorIndex: "VECTOR" "INDEX" IfNotExists IndexNameAndTypeOpt '(' IndexPartSpecificationList ')' IndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":17236  */
         {
 
 // C: 		c := &ast.Constraint{
@@ -47908,7 +48654,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2287 => { // ConstraintWithVectorIndex: ConstraintKeywordOpt ConstraintElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":16565  */
+                2287 => { // ConstraintWithVectorIndex: ConstraintKeywordOpt ConstraintElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":17276  */
         {
 
 // C: 		cst := $2.(*ast.Constraint)
@@ -47922,7 +48668,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2288 => { // ConstraintWithVectorIndex: ConstraintVectorIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":16577  */
+                2288 => { // ConstraintWithVectorIndex: ConstraintVectorIndex/* "grammar/mysql-tidb/adapted/parser_adapt.y":17288  */
         {
 
 // C: 		$$ = $1.(*ast.Constraint)
@@ -47931,7 +48677,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2293 => { // TableElementList: TableElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":16594  */
+                2293 => { // TableElementList: TableElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":17305  */
         {
 
 // C: 		if $1 != nil {
@@ -47944,7 +48690,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2294 => { // TableElementList: TableElementList ',' TableElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":16605  */
+                2294 => { // TableElementList: TableElementList ',' TableElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":17316  */
         {
 
 // C: 		if $3 != nil {
@@ -47957,7 +48703,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2295 => { // TableElementListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16618  */
+                2295 => { // TableElementListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17329  */
         {
 
 // C: 		var columnDefs []*ast.ColumnDef
@@ -47971,7 +48717,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2296 => { // TableElementListOpt: '(' TableElementList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":16630  */
+                2296 => { // TableElementListOpt: '(' TableElementList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":17341  */
         {
 
 // C: 		tes := $2.([]interface{})
@@ -47994,7 +48740,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2298 => { // TableOption: DefaultKwdOpt CharsetKw EqOpt CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16654  */
+                2298 => { // TableOption: DefaultKwdOpt CharsetKw EqOpt CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":17365  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionCharset, StrValue: $4,
@@ -48004,7 +48750,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2299 => { // TableOption: DefaultKwdOpt "COLLATE" EqOpt CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16662  */
+                2299 => { // TableOption: DefaultKwdOpt "COLLATE" EqOpt CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":17373  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionCollate, StrValue: $4,
@@ -48014,7 +48760,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2300 => { // TableOption: ForceOpt "AUTO_INCREMENT" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16670  */
+                2300 => { // TableOption: ForceOpt "AUTO_INCREMENT" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17381  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionAutoIncrement, UintValue: $4.(uint64), BoolValue: $1.(bool)}
@@ -48023,7 +48769,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2301 => { // TableOption: "AUTO_ID_CACHE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16677  */
+                2301 => { // TableOption: "AUTO_ID_CACHE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17388  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionAutoIdCache, UintValue: $3.(uint64)}
@@ -48032,7 +48778,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2302 => { // TableOption: ForceOpt "AUTO_RANDOM_BASE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16684  */
+                2302 => { // TableOption: ForceOpt "AUTO_RANDOM_BASE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17395  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionAutoRandomBase, UintValue: $4.(uint64), BoolValue: $1.(bool)}
@@ -48041,7 +48787,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2303 => { // TableOption: "AVG_ROW_LENGTH" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16691  */
+                2303 => { // TableOption: "AVG_ROW_LENGTH" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17402  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionAvgRowLength, UintValue: $3.(uint64)}
@@ -48050,7 +48796,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2304 => { // TableOption: "CONNECTION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16698  */
+                2304 => { // TableOption: "CONNECTION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17409  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionConnection, StrValue: $3}
@@ -48059,7 +48805,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2305 => { // TableOption: "CHECKSUM" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16705  */
+                2305 => { // TableOption: "CHECKSUM" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17416  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionCheckSum, UintValue: $3.(uint64)}
@@ -48068,7 +48814,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2306 => { // TableOption: "TABLE_CHECKSUM" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16712  */
+                2306 => { // TableOption: "TABLE_CHECKSUM" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17423  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionTableCheckSum, UintValue: $3.(uint64)}
@@ -48077,7 +48823,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2307 => { // TableOption: "PASSWORD" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16719  */
+                2307 => { // TableOption: "PASSWORD" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17430  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionPassword, StrValue: $3}
@@ -48086,7 +48832,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2308 => { // TableOption: "COMPRESSION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16726  */
+                2308 => { // TableOption: "COMPRESSION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17437  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionCompression, StrValue: $3}
@@ -48095,7 +48841,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2309 => { // TableOption: "KEY_BLOCK_SIZE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16733  */
+                2309 => { // TableOption: "KEY_BLOCK_SIZE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17444  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionKeyBlockSize, UintValue: $3.(uint64)}
@@ -48104,7 +48850,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2310 => { // TableOption: "DELAY_KEY_WRITE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16740  */
+                2310 => { // TableOption: "DELAY_KEY_WRITE" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17451  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionDelayKeyWrite, UintValue: $3.(uint64)}
@@ -48113,7 +48859,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2311 => { // TableOption: RowFormat/* "grammar/mysql-tidb/adapted/parser_adapt.y":16747  */
+                2311 => { // TableOption: RowFormat/* "grammar/mysql-tidb/adapted/parser_adapt.y":17458  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionRowFormat, UintValue: $1.(uint64)}
@@ -48122,7 +48868,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2312 => { // TableOption: "STATS_PERSISTENT" EqOpt StatsPersistentVal/* "grammar/mysql-tidb/adapted/parser_adapt.y":16754  */
+                2312 => { // TableOption: "STATS_PERSISTENT" EqOpt StatsPersistentVal/* "grammar/mysql-tidb/adapted/parser_adapt.y":17465  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsPersistent}
@@ -48131,7 +48877,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2313 => { // TableOption: "STATS_AUTO_RECALC" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16761  */
+                2313 => { // TableOption: "STATS_AUTO_RECALC" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17472  */
         {
 
 // C: 		n := $3.(uint64)
@@ -48147,7 +48893,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2314 => { // TableOption: "STATS_AUTO_RECALC" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16775  */
+                2314 => { // TableOption: "STATS_AUTO_RECALC" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17486  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsAutoRecalc, Default: true}
@@ -48158,7 +48904,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2315 => { // TableOption: "STATS_SAMPLE_PAGES" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16784  */
+                2315 => { // TableOption: "STATS_SAMPLE_PAGES" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17495  */
         {
 
 // C: 		// Parse it but will ignore it.
@@ -48172,7 +48918,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2316 => { // TableOption: "STATS_SAMPLE_PAGES" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16796  */
+                2316 => { // TableOption: "STATS_SAMPLE_PAGES" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17507  */
         {
 
 // C: 		// Parse it but will ignore it.
@@ -48185,7 +48931,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2317 => { // TableOption: "STATS_BUCKETS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16807  */
+                2317 => { // TableOption: "STATS_BUCKETS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17518  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsBuckets, UintValue: $3.(uint64)}
@@ -48194,7 +48940,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2318 => { // TableOption: "STATS_TOPN" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16814  */
+                2318 => { // TableOption: "STATS_TOPN" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17525  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsTopN, UintValue: $3.(uint64)}
@@ -48203,7 +48949,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2319 => { // TableOption: "STATS_SAMPLE_RATE" EqOpt NumLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":16821  */
+                2319 => { // TableOption: "STATS_SAMPLE_RATE" EqOpt NumLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":17532  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsSampleRate, Value: ast.NewValueExpr($3, "", "")}
@@ -48212,7 +48958,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2320 => { // TableOption: "STATS_COL_CHOICE" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16828  */
+                2320 => { // TableOption: "STATS_COL_CHOICE" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17539  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsColsChoice, StrValue: $3}
@@ -48221,7 +48967,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2321 => { // TableOption: "STATS_COL_LIST" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16835  */
+                2321 => { // TableOption: "STATS_COL_LIST" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17546  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionStatsColList, StrValue: $3}
@@ -48230,7 +48976,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2322 => { // TableOption: "SHARD_ROW_ID_BITS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16842  */
+                2322 => { // TableOption: "SHARD_ROW_ID_BITS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17553  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionShardRowID, UintValue: $3.(uint64)}
@@ -48239,7 +48985,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2323 => { // TableOption: "PRE_SPLIT_REGIONS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16849  */
+                2323 => { // TableOption: "PRE_SPLIT_REGIONS" EqOpt LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17560  */
         {
 
 // C: 		$$ = &ast.TableOption{Tp: ast.TableOptionPreSplitRegion, UintValue: $3.(uint64)}
@@ -48248,7 +48994,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2324 => { // TableOption: "PACK_KEYS" EqOpt StatsPersistentVal/* "grammar/mysql-tidb/adapted/parser_adapt.y":16856  */
+                2324 => { // TableOption: "PACK_KEYS" EqOpt StatsPersistentVal/* "grammar/mysql-tidb/adapted/parser_adapt.y":17567  */
         {
 
 // C: 		// Parse it but will ignore it.
@@ -48258,7 +49004,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2325 => { // TableOption: "STORAGE" "MEMORY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16864  */
+                2325 => { // TableOption: "STORAGE" "MEMORY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17575  */
         {
 
 // C: 		// Parse it but will ignore it.
@@ -48270,7 +49016,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2326 => { // TableOption: "STORAGE" "DISK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16874  */
+                2326 => { // TableOption: "STORAGE" "DISK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17585  */
         {
 
 // C: 		// Parse it but will ignore it.
@@ -48282,7 +49028,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2327 => { // TableOption: "SECONDARY_ENGINE" EqOpt "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16884  */
+                2327 => { // TableOption: "SECONDARY_ENGINE" EqOpt "NULL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17595  */
         {
 
 // C: 		// Parse it but will ignore it
@@ -48295,7 +49041,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2328 => { // TableOption: "SECONDARY_ENGINE" EqOpt StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":16895  */
+                2328 => { // TableOption: "SECONDARY_ENGINE" EqOpt StringName/* "grammar/mysql-tidb/adapted/parser_adapt.y":17606  */
         {
 
 // C: 		// Parse it but will ignore it
@@ -48308,7 +49054,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2329 => { // TableOption: "UNION" EqOpt '(' TableNameListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":16906  */
+                2329 => { // TableOption: "UNION" EqOpt '(' TableNameListOpt ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":17617  */
         {
 
 // C: 		// Parse it but will ignore it
@@ -48323,7 +49069,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2330 => { // TableOption: "ENCRYPTION" EqOpt EncryptionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":16919  */
+                2330 => { // TableOption: "ENCRYPTION" EqOpt EncryptionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":17630  */
         {
 
 // C: 		// Parse it but will ignore it
@@ -48333,7 +49079,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2331 => { // TableOption: "TTL" EqOpt Identifier '+' "INTERVAL" Literal TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":16927  */
+                2331 => { // TableOption: "TTL" EqOpt Identifier '+' "INTERVAL" Literal TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":17638  */
         {
 
 // C: 		$$ = &ast.TableOption{
@@ -48347,7 +49093,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2332 => { // TableOption: "TTL_ENABLE" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16939  */
+                2332 => { // TableOption: "TTL_ENABLE" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17650  */
         {
 
 // C: 		onOrOff := strings.ToLower($3)
@@ -48364,7 +49110,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2333 => { // TableOption: "TTL_JOB_INTERVAL" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16954  */
+                2333 => { // TableOption: "TTL_JOB_INTERVAL" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17665  */
         {
 
 // C: 		_, err := duration.ParseDuration($3)
@@ -48378,7 +49124,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2334 => { // ForceOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16968  */
+                2334 => { // ForceOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17679  */
         {
 
 // C: 		$$ = false
@@ -48387,7 +49133,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2335 => { // ForceOpt: "FORCE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16975  */
+                2335 => { // ForceOpt: "FORCE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17686  */
         {
 
 // C: 		$$ = true
@@ -48396,15 +49142,15 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2336 => { // StatsPersistentVal: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":16984  */
+                2336 => { // StatsPersistentVal: "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17695  */
         {}
                 }
 
-                2337 => { // StatsPersistentVal: LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":16986  */
+                2337 => { // StatsPersistentVal: LengthNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":17697  */
         {}
                 }
 
-                2338 => { // CreateTableOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":16990  */
+                2338 => { // CreateTableOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17701  */
         {
 
 // C: 		$$ = []*ast.TableOption{}
@@ -48413,7 +49159,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2340 => { // TableOptionList: TableOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":17000  */
+                2340 => { // TableOptionList: TableOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":17711  */
         {
 
 // C: 		$$ = []*ast.TableOption{$1.(*ast.TableOption)}
@@ -48422,7 +49168,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2341 => { // TableOptionList: TableOptionList TableOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":17007  */
+                2341 => { // TableOptionList: TableOptionList TableOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":17718  */
         {
 
 // C: 		$$ = append($1.([]*ast.TableOption), $2.(*ast.TableOption))
@@ -48431,7 +49177,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2342 => { // TableOptionList: TableOptionList ',' TableOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":17014  */
+                2342 => { // TableOptionList: TableOptionList ',' TableOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":17725  */
         {
 
 // C: 		$$ = append($1.([]*ast.TableOption), $3.(*ast.TableOption))
@@ -48440,11 +49186,11 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2343 => { // OptTable: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17022  */
+                2343 => { // OptTable: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17733  */
         {}
                 }
 
-                2345 => { // TruncateTableStmt: "TRUNCATE" OptTable TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":17027  */
+                2345 => { // TruncateTableStmt: "TRUNCATE" OptTable TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":17738  */
         {
 
 // C: 		$$ = &ast.TruncateTableStmt{Table: $3.(*ast.TableName)}
@@ -48453,7 +49199,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2346 => { // RowFormat: "ROW_FORMAT" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17036  */
+                2346 => { // RowFormat: "ROW_FORMAT" EqOpt "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17747  */
         {
 
 // C: 		$$ = ast.RowFormatDefault
@@ -48462,7 +49208,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2347 => { // RowFormat: "ROW_FORMAT" EqOpt "DYNAMIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17043  */
+                2347 => { // RowFormat: "ROW_FORMAT" EqOpt "DYNAMIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17754  */
         {
 
 // C: 		$$ = ast.RowFormatDynamic
@@ -48471,7 +49217,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2348 => { // RowFormat: "ROW_FORMAT" EqOpt "FIXED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17050  */
+                2348 => { // RowFormat: "ROW_FORMAT" EqOpt "FIXED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17761  */
         {
 
 // C: 		$$ = ast.RowFormatFixed
@@ -48480,7 +49226,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2349 => { // RowFormat: "ROW_FORMAT" EqOpt "COMPRESSED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17057  */
+                2349 => { // RowFormat: "ROW_FORMAT" EqOpt "COMPRESSED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17768  */
         {
 
 // C: 		$$ = ast.RowFormatCompressed
@@ -48489,7 +49235,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2350 => { // RowFormat: "ROW_FORMAT" EqOpt "REDUNDANT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17064  */
+                2350 => { // RowFormat: "ROW_FORMAT" EqOpt "REDUNDANT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17775  */
         {
 
 // C: 		$$ = ast.RowFormatRedundant
@@ -48498,7 +49244,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2351 => { // RowFormat: "ROW_FORMAT" EqOpt "COMPACT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17071  */
+                2351 => { // RowFormat: "ROW_FORMAT" EqOpt "COMPACT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17782  */
         {
 
 // C: 		$$ = ast.RowFormatCompact
@@ -48507,7 +49253,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2352 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17078  */
+                2352 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17789  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatDefault
@@ -48516,7 +49262,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2353 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_FAST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17085  */
+                2353 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_FAST"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17796  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatFast
@@ -48525,7 +49271,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2354 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_SMALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17092  */
+                2354 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_SMALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17803  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatSmall
@@ -48534,7 +49280,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2355 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_ZLIB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17099  */
+                2355 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_ZLIB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17810  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatZlib
@@ -48543,7 +49289,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2356 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_ZSTD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17106  */
+                2356 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_ZSTD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17817  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatZstd
@@ -48552,7 +49298,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2357 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_QUICKLZ"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17113  */
+                2357 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_QUICKLZ"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17824  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatQuickLZ
@@ -48561,7 +49307,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2358 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_LZMA"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17120  */
+                2358 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_LZMA"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17831  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatLzma
@@ -48570,7 +49316,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2359 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_SNAPPY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17127  */
+                2359 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_SNAPPY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17838  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatSnappy
@@ -48579,7 +49325,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2360 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_UNCOMPRESSED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17134  */
+                2360 => { // RowFormat: "ROW_FORMAT" EqOpt "TOKUDB_UNCOMPRESSED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17845  */
         {
 
 // C: 		$$ = ast.TokuDBRowFormatUncompressed
@@ -48588,7 +49334,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2364 => { // NumericType: IntegerType OptFieldLen FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17149  */
+                2364 => { // NumericType: IntegerType OptFieldLen FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17860  */
         {
 
 // C: 		// TODO: check flen 0
@@ -48608,7 +49354,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2365 => { // NumericType: BooleanType FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17167  */
+                2365 => { // NumericType: BooleanType FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17878  */
         {
 
 // C: 		// TODO: check flen 0
@@ -48628,7 +49374,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2366 => { // NumericType: FixedPointType FloatOpt FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17185  */
+                2366 => { // NumericType: FixedPointType FloatOpt FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17896  */
         {
 
 // C: 		fopt := $2.(*ast.FloatOpt)
@@ -48649,7 +49395,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2367 => { // NumericType: FloatingPointType FloatOpt FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17204  */
+                2367 => { // NumericType: FloatingPointType FloatOpt FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17915  */
         {
 
 // C: 		fopt := $2.(*ast.FloatOpt)
@@ -48683,7 +49429,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2368 => { // NumericType: BitValueType OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17236  */
+                2368 => { // NumericType: BitValueType OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17947  */
         {
 
 // C: 		tp := types.NewFieldType($1.(byte))
@@ -48697,7 +49443,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2369 => { // IntegerType: "TINYINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17250  */
+                2369 => { // IntegerType: "TINYINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17961  */
         {
 
 // C: 		$$ = mysql.TypeTiny
@@ -48706,7 +49452,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2370 => { // IntegerType: "SMALLINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17257  */
+                2370 => { // IntegerType: "SMALLINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17968  */
         {
 
 // C: 		$$ = mysql.TypeShort
@@ -48715,7 +49461,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2371 => { // IntegerType: "MEDIUMINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17264  */
+                2371 => { // IntegerType: "MEDIUMINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17975  */
         {
 
 // C: 		$$ = mysql.TypeInt24
@@ -48724,7 +49470,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2372 => { // IntegerType: "MIDDLEINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17271  */
+                2372 => { // IntegerType: "MIDDLEINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17982  */
         {
 
 // C: 		$$ = mysql.TypeInt24
@@ -48733,7 +49479,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2373 => { // IntegerType: "INT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17278  */
+                2373 => { // IntegerType: "INT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17989  */
         {
 
 // C: 		$$ = mysql.TypeLong
@@ -48742,7 +49488,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2374 => { // IntegerType: "INT1"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17285  */
+                2374 => { // IntegerType: "INT1"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17996  */
         {
 
 // C: 		$$ = mysql.TypeTiny
@@ -48751,7 +49497,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2375 => { // IntegerType: "INT2"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17292  */
+                2375 => { // IntegerType: "INT2"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18003  */
         {
 
 // C: 		$$ = mysql.TypeShort
@@ -48760,7 +49506,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2376 => { // IntegerType: "INT3"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17299  */
+                2376 => { // IntegerType: "INT3"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18010  */
         {
 
 // C: 		$$ = mysql.TypeInt24
@@ -48769,7 +49515,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2377 => { // IntegerType: "INT4"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17306  */
+                2377 => { // IntegerType: "INT4"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18017  */
         {
 
 // C: 		$$ = mysql.TypeLong
@@ -48778,7 +49524,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2378 => { // IntegerType: "INT8"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17313  */
+                2378 => { // IntegerType: "INT8"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18024  */
         {
 
 // C: 		$$ = mysql.TypeLonglong
@@ -48787,7 +49533,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2379 => { // IntegerType: "INTEGER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17320  */
+                2379 => { // IntegerType: "INTEGER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18031  */
         {
 
 // C: 		$$ = mysql.TypeLong
@@ -48796,7 +49542,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2380 => { // IntegerType: "BIGINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17327  */
+                2380 => { // IntegerType: "BIGINT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18038  */
         {
 
 // C: 		$$ = mysql.TypeLonglong
@@ -48805,7 +49551,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2381 => { // BooleanType: "BOOL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17336  */
+                2381 => { // BooleanType: "BOOL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18047  */
         {
 
 // C: 		$$ = mysql.TypeTiny
@@ -48814,7 +49560,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2382 => { // BooleanType: "BOOLEAN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17343  */
+                2382 => { // BooleanType: "BOOLEAN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18054  */
         {
 
 // C: 		$$ = mysql.TypeTiny
@@ -48823,11 +49569,11 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2383 => { // OptInteger: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17351  */
+                2383 => { // OptInteger: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18062  */
         {}
                 }
 
-                2386 => { // FixedPointType: "DECIMAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17357  */
+                2386 => { // FixedPointType: "DECIMAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18068  */
         {
 
 // C: 		$$ = mysql.TypeNewDecimal
@@ -48836,7 +49582,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2387 => { // FixedPointType: "NUMERIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17364  */
+                2387 => { // FixedPointType: "NUMERIC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18075  */
         {
 
 // C: 		$$ = mysql.TypeNewDecimal
@@ -48845,7 +49591,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2388 => { // FixedPointType: "FIXED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17371  */
+                2388 => { // FixedPointType: "FIXED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18082  */
         {
 
 // C: 		$$ = mysql.TypeNewDecimal
@@ -48854,7 +49600,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2389 => { // FloatingPointType: "FLOAT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17380  */
+                2389 => { // FloatingPointType: "FLOAT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18091  */
         {
 
 // C: 		$$ = mysql.TypeFloat
@@ -48863,7 +49609,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2390 => { // FloatingPointType: "REAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17387  */
+                2390 => { // FloatingPointType: "REAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18098  */
         {
 
 // C: 		if parser.lexer.GetSQLMode().HasRealAsFloatMode() {
@@ -48876,7 +49622,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2391 => { // FloatingPointType: "DOUBLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17398  */
+                2391 => { // FloatingPointType: "DOUBLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18109  */
         {
 
 // C: 		$$ = mysql.TypeDouble
@@ -48885,7 +49631,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2392 => { // FloatingPointType: "DOUBLE" "PRECISION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17405  */
+                2392 => { // FloatingPointType: "DOUBLE" "PRECISION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18116  */
         {
 
 // C: 		$$ = mysql.TypeDouble
@@ -48894,7 +49640,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2393 => { // FloatingPointType: "FLOAT4"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17412  */
+                2393 => { // FloatingPointType: "FLOAT4"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18123  */
         {
 
 // C: 		$$ = mysql.TypeFloat
@@ -48903,7 +49649,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2394 => { // FloatingPointType: "FLOAT8"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17419  */
+                2394 => { // FloatingPointType: "FLOAT8"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18130  */
         {
 
 // C: 		$$ = mysql.TypeDouble
@@ -48912,7 +49658,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2395 => { // BitValueType: "BIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17428  */
+                2395 => { // BitValueType: "BIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18139  */
         {
 
 // C: 		$$ = mysql.TypeBit
@@ -48921,7 +49667,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2396 => { // StringType: Char FieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17437  */
+                2396 => { // StringType: Char FieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18148  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeString)
@@ -48936,7 +49682,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2397 => { // StringType: Char OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17450  */
+                2397 => { // StringType: Char OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18161  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeString)
@@ -48950,7 +49696,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2398 => { // StringType: NChar FieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17462  */
+                2398 => { // StringType: NChar FieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18173  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeString)
@@ -48965,7 +49711,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2399 => { // StringType: NChar OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17475  */
+                2399 => { // StringType: NChar OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18186  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeString)
@@ -48979,7 +49725,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2400 => { // StringType: Varchar FieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17487  */
+                2400 => { // StringType: Varchar FieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18198  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeVarchar)
@@ -48994,7 +49740,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2401 => { // StringType: NVarchar FieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17500  */
+                2401 => { // StringType: NVarchar FieldLen OptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18211  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeVarchar)
@@ -49009,7 +49755,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2402 => { // StringType: "BINARY" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17513  */
+                2402 => { // StringType: "BINARY" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18224  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeString)
@@ -49023,7 +49769,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2403 => { // StringType: "VARBINARY" FieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17525  */
+                2403 => { // StringType: "VARBINARY" FieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18236  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeVarchar)
@@ -49037,7 +49783,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2404 => { // StringType: BlobType/* "grammar/mysql-tidb/adapted/parser_adapt.y":17537  */
+                2404 => { // StringType: BlobType/* "grammar/mysql-tidb/adapted/parser_adapt.y":18248  */
         {
 
 // C: 		tp := $1.(*types.FieldType)
@@ -49050,7 +49796,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2405 => { // StringType: TextType OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17548  */
+                2405 => { // StringType: TextType OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18259  */
         {
 
 // C: 		tp := $1.(*types.FieldType)
@@ -49068,7 +49814,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2406 => { // StringType: "ENUM" '(' TextStringList ')' OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17564  */
+                2406 => { // StringType: "ENUM" '(' TextStringList ')' OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18275  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeEnum)
@@ -49094,7 +49840,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2407 => { // StringType: "SET" '(' TextStringList ')' OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17588  */
+                2407 => { // StringType: "SET" '(' TextStringList ')' OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18299  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeSet)
@@ -49118,7 +49864,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2408 => { // StringType: "JSON"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17610  */
+                2408 => { // StringType: "JSON"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18321  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeJSON)
@@ -49131,7 +49877,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2409 => { // StringType: "LONG" Varchar OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17621  */
+                2409 => { // StringType: "LONG" Varchar OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18332  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
@@ -49149,7 +49895,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2410 => { // StringType: "LONG" OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":17637  */
+                2410 => { // StringType: "LONG" OptCharsetWithOptBinary/* "grammar/mysql-tidb/adapted/parser_adapt.y":18348  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
@@ -49167,7 +49913,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2411 => { // StringType: "VECTOR" OptVectorElementType OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17653  */
+                2411 => { // StringType: "VECTOR" OptVectorElementType OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18364  */
         {
 
 // C: 		elementType := $2.(*ast.VectorElementType)
@@ -49185,7 +49931,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2431 => { // BlobType: "TINYBLOB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17700  */
+                2431 => { // BlobType: "TINYBLOB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18411  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeTinyBlob)
@@ -49195,7 +49941,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2432 => { // BlobType: "BLOB" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17708  */
+                2432 => { // BlobType: "BLOB" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18419  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeBlob)
@@ -49206,7 +49952,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2433 => { // BlobType: "MEDIUMBLOB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17717  */
+                2433 => { // BlobType: "MEDIUMBLOB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18428  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
@@ -49216,7 +49962,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2434 => { // BlobType: "LONGBLOB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17725  */
+                2434 => { // BlobType: "LONGBLOB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18436  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeLongBlob)
@@ -49226,7 +49972,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2435 => { // BlobType: "LONG" "VARBINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17733  */
+                2435 => { // BlobType: "LONG" "VARBINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18444  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
@@ -49236,7 +49982,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2436 => { // TextType: "TINYTEXT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17743  */
+                2436 => { // TextType: "TINYTEXT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18454  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeTinyBlob)
@@ -49246,7 +49992,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2437 => { // TextType: "TEXT" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17751  */
+                2437 => { // TextType: "TEXT" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18462  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeBlob)
@@ -49257,7 +50003,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2438 => { // TextType: "MEDIUMTEXT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17760  */
+                2438 => { // TextType: "MEDIUMTEXT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18471  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
@@ -49267,7 +50013,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2439 => { // TextType: "LONGTEXT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17768  */
+                2439 => { // TextType: "LONGTEXT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18479  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeLongBlob)
@@ -49277,7 +50023,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2441 => { // OptCharsetWithOptBinary: "ASCII"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17779  */
+                2441 => { // OptCharsetWithOptBinary: "ASCII"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18490  */
         {
 
 // C: 		$$ = &ast.OptBinary{
@@ -49289,7 +50035,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2442 => { // OptCharsetWithOptBinary: "UNICODE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17789  */
+                2442 => { // OptCharsetWithOptBinary: "UNICODE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18500  */
         {
 
 // C: 		cs, err := charset.GetCharsetInfo("ucs2")
@@ -49306,7 +50052,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2443 => { // OptCharsetWithOptBinary: "BYTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17804  */
+                2443 => { // OptCharsetWithOptBinary: "BYTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18515  */
         {
 
 // C: 		$$ = &ast.OptBinary{
@@ -49318,7 +50064,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2444 => { // DateAndTimeType: "DATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17816  */
+                2444 => { // DateAndTimeType: "DATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18527  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeDate)
@@ -49328,7 +50074,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2445 => { // DateAndTimeType: "DATETIME" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17824  */
+                2445 => { // DateAndTimeType: "DATETIME" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18535  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeDatetime)
@@ -49343,7 +50089,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2446 => { // DateAndTimeType: "TIMESTAMP" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17837  */
+                2446 => { // DateAndTimeType: "TIMESTAMP" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18548  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeTimestamp)
@@ -49358,7 +50104,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2447 => { // DateAndTimeType: "TIME" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17850  */
+                2447 => { // DateAndTimeType: "TIME" OptFieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18561  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeDuration)
@@ -49373,7 +50119,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2448 => { // DateAndTimeType: Year OptFieldLen FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":17863  */
+                2448 => { // DateAndTimeType: Year OptFieldLen FieldOpts/* "grammar/mysql-tidb/adapted/parser_adapt.y":18574  */
         {
 
 // C: 		tp := types.NewFieldType(mysql.TypeYear)
@@ -49388,7 +50134,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2449 => { // FieldLen: '(' LengthNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":17878  */
+                2449 => { // FieldLen: '(' LengthNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":18589  */
         {
 
 // C: 		$$ = int($2.(uint64))
@@ -49397,7 +50143,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2450 => { // OptFieldLen: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17886  */
+                2450 => { // OptFieldLen: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18597  */
         {
 
 // C: 		$$ = types.UnspecifiedLength
@@ -49406,7 +50152,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2452 => { // FieldOpt: "UNSIGNED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17896  */
+                2452 => { // FieldOpt: "UNSIGNED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18607  */
         {
 
 // C: 		$$ = &ast.TypeOpt{IsUnsigned: true}
@@ -49415,7 +50161,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2453 => { // FieldOpt: "SIGNED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17903  */
+                2453 => { // FieldOpt: "SIGNED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18614  */
         {
 
 // C: 		$$ = &ast.TypeOpt{IsUnsigned: false}
@@ -49424,7 +50170,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2454 => { // FieldOpt: "ZEROFILL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17910  */
+                2454 => { // FieldOpt: "ZEROFILL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18621  */
         {
 
 // C: 		$$ = &ast.TypeOpt{IsZerofill: true, IsUnsigned: true}
@@ -49433,7 +50179,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2455 => { // FieldOpts: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17918  */
+                2455 => { // FieldOpts: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18629  */
         {
 
 // C: 		$$ = []*ast.TypeOpt{}
@@ -49442,7 +50188,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2456 => { // FieldOpts: FieldOpts FieldOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":17925  */
+                2456 => { // FieldOpts: FieldOpts FieldOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":18636  */
         {
 
 // C: 		$$ = append($1.([]*ast.TypeOpt), $2.(*ast.TypeOpt))
@@ -49451,7 +50197,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2457 => { // FloatOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17933  */
+                2457 => { // FloatOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18644  */
         {
 
 // C: 		$$ = &ast.FloatOpt{Flen: types.UnspecifiedLength, Decimal: types.UnspecifiedLength}
@@ -49460,7 +50206,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2458 => { // FloatOpt: FieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":17940  */
+                2458 => { // FloatOpt: FieldLen/* "grammar/mysql-tidb/adapted/parser_adapt.y":18651  */
         {
 
 // C: 		$$ = &ast.FloatOpt{Flen: $1.(int), Decimal: types.UnspecifiedLength}
@@ -49469,7 +50215,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2460 => { // Precision: '(' LengthNum ',' LengthNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":17950  */
+                2460 => { // Precision: '(' LengthNum ',' LengthNum ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":18661  */
         {
 
 // C: 		$$ = &ast.FloatOpt{Flen: int($2.(uint64)), Decimal: int($4.(uint64))}
@@ -49478,7 +50224,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2461 => { // OptBinMod: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17958  */
+                2461 => { // OptBinMod: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18669  */
         {
 
 // C: 		$$ = false
@@ -49487,7 +50233,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2462 => { // OptBinMod: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":17965  */
+                2462 => { // OptBinMod: "BINARY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18676  */
         {
 
 // C: 		$$ = true
@@ -49496,7 +50242,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2463 => { // OptVectorElementType: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":17973  */
+                2463 => { // OptVectorElementType: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18684  */
         {
 
 // C: 		$$ = &ast.VectorElementType{
@@ -49507,7 +50253,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2464 => { // OptVectorElementType: '<' "FLOAT" '>'/* "grammar/mysql-tidb/adapted/parser_adapt.y":17982  */
+                2464 => { // OptVectorElementType: '<' "FLOAT" '>'/* "grammar/mysql-tidb/adapted/parser_adapt.y":18693  */
         {
 
 // C: 		$$ = &ast.VectorElementType{
@@ -49518,7 +50264,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2465 => { // OptVectorElementType: '<' "DOUBLE" '>'/* "grammar/mysql-tidb/adapted/parser_adapt.y":17991  */
+                2465 => { // OptVectorElementType: '<' "DOUBLE" '>'/* "grammar/mysql-tidb/adapted/parser_adapt.y":18702  */
         {
 
 // C: 		$$ = &ast.VectorElementType{
@@ -49529,7 +50275,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2466 => { // OptBinary: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18001  */
+                2466 => { // OptBinary: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18712  */
         {
 
 // C: 		$$ = &ast.OptBinary{
@@ -49541,7 +50287,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2467 => { // OptBinary: "BINARY" OptCharset/* "grammar/mysql-tidb/adapted/parser_adapt.y":18011  */
+                2467 => { // OptBinary: "BINARY" OptCharset/* "grammar/mysql-tidb/adapted/parser_adapt.y":18722  */
         {
 
 // C: 		$$ = &ast.OptBinary{
@@ -49553,7 +50299,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2468 => { // OptBinary: CharsetKw CharsetName OptBinMod/* "grammar/mysql-tidb/adapted/parser_adapt.y":18021  */
+                2468 => { // OptBinary: CharsetKw CharsetName OptBinMod/* "grammar/mysql-tidb/adapted/parser_adapt.y":18732  */
         {
 
 // C: 		$$ = &ast.OptBinary{
@@ -49565,7 +50311,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2469 => { // OptCharset: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18032  */
+                2469 => { // OptCharset: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18743  */
         {
 
 // C: 		$$ = ""
@@ -49574,7 +50320,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2470 => { // OptCharset: CharsetKw CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":18039  */
+                2470 => { // OptCharset: CharsetKw CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":18750  */
         {
 
 // C: 		$$ = $2
@@ -49583,7 +50329,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2474 => { // OptCollate: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18052  */
+                2474 => { // OptCollate: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18763  */
         {
 
 // C: 		$$ = ""
@@ -49592,7 +50338,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2475 => { // OptCollate: "COLLATE" CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":18059  */
+                2475 => { // OptCollate: "COLLATE" CollationName/* "grammar/mysql-tidb/adapted/parser_adapt.y":18770  */
         {
 
 // C: 		$$ = $2
@@ -49601,7 +50347,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2476 => { // StringList: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18068  */
+                2476 => { // StringList: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18779  */
         {
 
 // C: 		$$ = []string{$1}
@@ -49610,7 +50356,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2477 => { // StringList: StringList ',' "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18075  */
+                2477 => { // StringList: StringList ',' "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18786  */
         {
 
 // C: 		$$ = append($1.([]string), $3)
@@ -49619,7 +50365,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2478 => { // TextString: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18084  */
+                2478 => { // TextString: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18795  */
         {
 
 // C: 		$$ = &ast.TextString{Value: $1}
@@ -49628,7 +50374,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2479 => { // TextString: "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18091  */
+                2479 => { // TextString: "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18802  */
         {
 
 // C: 		$$ = &ast.TextString{Value: $1.(ast.BinaryLiteral).ToString(), IsBinaryLiteral: true}
@@ -49637,7 +50383,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2480 => { // TextString: "bit literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18098  */
+                2480 => { // TextString: "bit literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18809  */
         {
 
 // C: 		$$ = &ast.TextString{Value: $1.(ast.BinaryLiteral).ToString(), IsBinaryLiteral: true}
@@ -49646,7 +50392,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2481 => { // TextStringList: TextString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18107  */
+                2481 => { // TextStringList: TextString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18818  */
         {
 
 // C: 		$$ = []*ast.TextString{$1.(*ast.TextString)}
@@ -49655,7 +50401,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2482 => { // TextStringList: TextStringList ',' TextString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18114  */
+                2482 => { // TextStringList: TextStringList ',' TextString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18825  */
         {
 
 // C: 		$$ = append($1.([]*ast.TextString), $3.(*ast.TextString))
@@ -49664,7 +50410,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2489 => { // UpdateStmt: WithClause UpdateStmtNoWith/* "grammar/mysql-tidb/adapted/parser_adapt.y":18137  */
+                2489 => { // UpdateStmt: WithClause UpdateStmtNoWith/* "grammar/mysql-tidb/adapted/parser_adapt.y":18848  */
         {
 
 // C: 		u := $2.(*ast.UpdateStmt)
@@ -49675,7 +50421,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2490 => { // UpdateStmtNoWith: "UPDATE" TableOptimizerHintsOpt PriorityOpt IgnoreOptional TableRef "SET" AssignmentList WhereClauseOptional OrderByOptional LimitClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":18148  */
+                2490 => { // UpdateStmtNoWith: "UPDATE" TableOptimizerHintsOpt PriorityOpt IgnoreOptional TableRef "SET" AssignmentList WhereClauseOptional OrderByOptional LimitClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":18859  */
         {
 
 // C: 		var refs *ast.Join
@@ -49708,7 +50454,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2491 => { // UpdateStmtNoWith: "UPDATE" TableOptimizerHintsOpt PriorityOpt IgnoreOptional TableRefs "SET" AssignmentList WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":18179  */
+                2491 => { // UpdateStmtNoWith: "UPDATE" TableOptimizerHintsOpt PriorityOpt IgnoreOptional TableRefs "SET" AssignmentList WhereClauseOptional/* "grammar/mysql-tidb/adapted/parser_adapt.y":18890  */
         {
 
 // C: 		st := &ast.UpdateStmt{
@@ -49729,7 +50475,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2492 => { // UseStmt: "USE" DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":18200  */
+                2492 => { // UseStmt: "USE" DBName/* "grammar/mysql-tidb/adapted/parser_adapt.y":18911  */
         {
 
 // C: 		$$ = &ast.UseStmt{DBName: $2}
@@ -49738,25 +50484,30 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2493 => { // WhereClause: "WHERE" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":18209  */
+                2493 => { // WhereClause: "WHERE" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":18920  */
         {
+
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
+  yyerror(&yyflocs[(1) - 1], "unsupported: WHERE clause");
+  YYERROR();
 }
                 }
 
-                2494 => { // WhereClauseOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18217  */
+                2494 => { // WhereClauseOptional: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18931  */
         {
+
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = nil`。
+(yyval).item = ast::Item::Empty;
 }
                 }
 
-                2496 => { // CreateUserStmt: "CREATE" "USER" IfNotExists UserSpecList RequireClauseOpt ConnectionOptions PasswordOrLockOptions CommentOrAttributeOption ResourceGroupNameOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18231  */
+                2496 => { // CreateUserStmt: "CREATE" "USER" IfNotExists UserSpecList RequireClauseOpt ConnectionOptions PasswordOrLockOptions CommentOrAttributeOption ResourceGroupNameOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18947  */
         {
 
 // C: 		// See https://dev.mysql.com/doc/refman/8.0/en/create-user.html
@@ -49780,7 +50531,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2497 => { // CreateRoleStmt: "CREATE" "ROLE" IfNotExists RoleSpecList/* "grammar/mysql-tidb/adapted/parser_adapt.y":18255  */
+                2497 => { // CreateRoleStmt: "CREATE" "ROLE" IfNotExists RoleSpecList/* "grammar/mysql-tidb/adapted/parser_adapt.y":18971  */
         {
 
 // C: 		// See https://dev.mysql.com/doc/refman/8.0/en/create-role.html
@@ -49794,7 +50545,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2498 => { // AlterUserStmt: "ALTER" "USER" IfExists UserSpecList RequireClauseOpt ConnectionOptions PasswordOrLockOptions CommentOrAttributeOption ResourceGroupNameOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18270  */
+                2498 => { // AlterUserStmt: "ALTER" "USER" IfExists UserSpecList RequireClauseOpt ConnectionOptions PasswordOrLockOptions CommentOrAttributeOption ResourceGroupNameOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18986  */
         {
 
 // C: 		ret := &ast.AlterUserStmt{
@@ -49816,7 +50567,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2499 => { // AlterUserStmt: "ALTER" "USER" IfExists "USER" '(' ')' "IDENTIFIED" "BY" AuthString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18290  */
+                2499 => { // AlterUserStmt: "ALTER" "USER" IfExists "USER" '(' ')' "IDENTIFIED" "BY" AuthString/* "grammar/mysql-tidb/adapted/parser_adapt.y":19006  */
         {
 
 // C: 		auth := &ast.AuthOption{
@@ -49832,7 +50583,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2500 => { // AlterInstanceStmt: "ALTER" "INSTANCE" InstanceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18307  */
+                2500 => { // AlterInstanceStmt: "ALTER" "INSTANCE" InstanceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19023  */
         {
 
 // C: 		$$ = $3.(*ast.AlterInstanceStmt)
@@ -49841,7 +50592,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2501 => { // AlterRangeStmt: "ALTER" "RANGE" Identifier PlacementPolicyOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18316  */
+                2501 => { // AlterRangeStmt: "ALTER" "RANGE" Identifier PlacementPolicyOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19032  */
         {
 
 // C: 		option := $4.(*ast.PlacementOption)
@@ -49851,7 +50602,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2502 => { // InstanceOption: "RELOAD" "TLS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18326  */
+                2502 => { // InstanceOption: "RELOAD" "TLS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19042  */
         {
 
 // C: 		$$ = &ast.AlterInstanceStmt{
@@ -49862,7 +50613,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2503 => { // InstanceOption: "RELOAD" "TLS" "NO" "ROLLBACK" "ON" "ERROR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18335  */
+                2503 => { // InstanceOption: "RELOAD" "TLS" "NO" "ROLLBACK" "ON" "ERROR"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19051  */
         {
 
 // C: 		$$ = &ast.AlterInstanceStmt{
@@ -49874,7 +50625,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2504 => { // UserSpec: Username AuthOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18347  */
+                2504 => { // UserSpec: Username AuthOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19063  */
         {
 
 // C: 		userSpec := &ast.UserSpec{
@@ -49889,7 +50640,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2505 => { // UserSpecList: UserSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":18362  */
+                2505 => { // UserSpecList: UserSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":19078  */
         {
 
 // C: 		$$ = []*ast.UserSpec{$1.(*ast.UserSpec)}
@@ -49898,7 +50649,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2506 => { // UserSpecList: UserSpecList ',' UserSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":18369  */
+                2506 => { // UserSpecList: UserSpecList ',' UserSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":19085  */
         {
 
 // C: 		$$ = append($1.([]*ast.UserSpec), $3.(*ast.UserSpec))
@@ -49907,7 +50658,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2507 => { // ConnectionOptions: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18377  */
+                2507 => { // ConnectionOptions: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19093  */
         {
 
 // C: 		l := []*ast.ResourceOption{}
@@ -49917,7 +50668,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2508 => { // ConnectionOptions: "WITH" ConnectionOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":18385  */
+                2508 => { // ConnectionOptions: "WITH" ConnectionOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19101  */
         {
 
 // C: 		$$ = $2
@@ -49928,7 +50679,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2509 => { // ConnectionOptionList: ConnectionOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18396  */
+                2509 => { // ConnectionOptionList: ConnectionOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19112  */
         {
 
 // C: 		$$ = []*ast.ResourceOption{$1.(*ast.ResourceOption)}
@@ -49937,7 +50688,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2510 => { // ConnectionOptionList: ConnectionOptionList ConnectionOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18403  */
+                2510 => { // ConnectionOptionList: ConnectionOptionList ConnectionOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19119  */
         {
 
 // C: 		l := $1.([]*ast.ResourceOption)
@@ -49948,7 +50699,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2511 => { // ConnectionOption: "MAX_QUERIES_PER_HOUR" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":18414  */
+                2511 => { // ConnectionOption: "MAX_QUERIES_PER_HOUR" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":19130  */
         {
 
 // C: 		$$ = &ast.ResourceOption{
@@ -49960,7 +50711,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2512 => { // ConnectionOption: "MAX_UPDATES_PER_HOUR" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":18424  */
+                2512 => { // ConnectionOption: "MAX_UPDATES_PER_HOUR" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":19140  */
         {
 
 // C: 		$$ = &ast.ResourceOption{
@@ -49972,7 +50723,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2513 => { // ConnectionOption: "MAX_CONNECTIONS_PER_HOUR" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":18434  */
+                2513 => { // ConnectionOption: "MAX_CONNECTIONS_PER_HOUR" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":19150  */
         {
 
 // C: 		$$ = &ast.ResourceOption{
@@ -49984,7 +50735,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2514 => { // ConnectionOption: "MAX_USER_CONNECTIONS" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":18444  */
+                2514 => { // ConnectionOption: "MAX_USER_CONNECTIONS" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":19160  */
         {
 
 // C: 		$$ = &ast.ResourceOption{
@@ -49996,7 +50747,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2515 => { // RequireClauseOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18455  */
+                2515 => { // RequireClauseOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19171  */
         {
 
 // C: 		$$ = []*ast.AuthTokenOrTLSOption{}
@@ -50005,7 +50756,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2517 => { // RequireClause: "REQUIRE" "NONE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18465  */
+                2517 => { // RequireClause: "REQUIRE" "NONE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19181  */
         {
 
 // C: 		t := &ast.AuthTokenOrTLSOption{
@@ -50017,7 +50768,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2518 => { // RequireClause: "REQUIRE" "SSL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18475  */
+                2518 => { // RequireClause: "REQUIRE" "SSL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19191  */
         {
 
 // C: 		t := &ast.AuthTokenOrTLSOption{
@@ -50029,7 +50780,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2519 => { // RequireClause: "REQUIRE" "X509"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18485  */
+                2519 => { // RequireClause: "REQUIRE" "X509"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19201  */
         {
 
 // C: 		t := &ast.AuthTokenOrTLSOption{
@@ -50041,7 +50792,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2520 => { // RequireClause: "REQUIRE" RequireList/* "grammar/mysql-tidb/adapted/parser_adapt.y":18495  */
+                2520 => { // RequireClause: "REQUIRE" RequireList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19211  */
         {
 
 // C: 		$$ = $2
@@ -50050,7 +50801,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2521 => { // RequireList: RequireListElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":18504  */
+                2521 => { // RequireList: RequireListElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":19220  */
         {
 
 // C: 		$$ = []*ast.AuthTokenOrTLSOption{$1.(*ast.AuthTokenOrTLSOption)}
@@ -50059,7 +50810,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2522 => { // RequireList: RequireList "AND" RequireListElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":18511  */
+                2522 => { // RequireList: RequireList "AND" RequireListElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":19227  */
         {
 
 // C: 		l := $1.([]*ast.AuthTokenOrTLSOption)
@@ -50070,7 +50821,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2523 => { // RequireList: RequireList RequireListElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":18520  */
+                2523 => { // RequireList: RequireList RequireListElement/* "grammar/mysql-tidb/adapted/parser_adapt.y":19236  */
         {
 
 // C: 		l := $1.([]*ast.AuthTokenOrTLSOption)
@@ -50081,7 +50832,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2524 => { // RequireListElement: "ISSUER" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18531  */
+                2524 => { // RequireListElement: "ISSUER" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19247  */
         {
 
 // C: 		$$ = &ast.AuthTokenOrTLSOption{
@@ -50093,7 +50844,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2525 => { // RequireListElement: "SUBJECT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18541  */
+                2525 => { // RequireListElement: "SUBJECT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19257  */
         {
 
 // C: 		$$ = &ast.AuthTokenOrTLSOption{
@@ -50105,7 +50856,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2526 => { // RequireListElement: "CIPHER" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18551  */
+                2526 => { // RequireListElement: "CIPHER" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19267  */
         {
 
 // C: 		$$ = &ast.AuthTokenOrTLSOption{
@@ -50117,7 +50868,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2527 => { // RequireListElement: "SAN" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18561  */
+                2527 => { // RequireListElement: "SAN" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19277  */
         {
 
 // C: 		$$ = &ast.AuthTokenOrTLSOption{
@@ -50129,7 +50880,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2528 => { // RequireListElement: "TOKEN_ISSUER" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18571  */
+                2528 => { // RequireListElement: "TOKEN_ISSUER" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19287  */
         {
 
 // C: 		$$ = &ast.AuthTokenOrTLSOption{
@@ -50141,7 +50892,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2529 => { // CommentOrAttributeOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18582  */
+                2529 => { // CommentOrAttributeOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19298  */
         {
 
 // C: 		$$ = nil
@@ -50150,7 +50901,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2530 => { // CommentOrAttributeOption: "COMMENT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18589  */
+                2530 => { // CommentOrAttributeOption: "COMMENT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19305  */
         {
 
 // C: 		$$ = &ast.CommentOrAttributeOption{Type: ast.UserCommentType, Value: $2}
@@ -50159,7 +50910,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2531 => { // CommentOrAttributeOption: "ATTRIBUTE" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18596  */
+                2531 => { // CommentOrAttributeOption: "ATTRIBUTE" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19312  */
         {
 
 // C: 		$$ = &ast.CommentOrAttributeOption{Type: ast.UserAttributeType, Value: $2}
@@ -50168,7 +50919,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2532 => { // ResourceGroupNameOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18604  */
+                2532 => { // ResourceGroupNameOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19320  */
         {
 
 // C: 		$$ = nil
@@ -50177,7 +50928,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2533 => { // ResourceGroupNameOption: "RESOURCE" "GROUP" ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":18611  */
+                2533 => { // ResourceGroupNameOption: "RESOURCE" "GROUP" ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":19327  */
         {
 
 // C: 		$$ = &ast.ResourceGroupNameOption{Value: $3}
@@ -50186,7 +50937,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2534 => { // PasswordOrLockOptions: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18619  */
+                2534 => { // PasswordOrLockOptions: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19335  */
         {
 
 // C: 		$$ = []*ast.PasswordOrLockOption{}
@@ -50195,7 +50946,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2535 => { // PasswordOrLockOptions: PasswordOrLockOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":18626  */
+                2535 => { // PasswordOrLockOptions: PasswordOrLockOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19342  */
         {
 
 // C: 		$$ = $1
@@ -50204,7 +50955,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2536 => { // PasswordOrLockOptionList: PasswordOrLockOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18635  */
+                2536 => { // PasswordOrLockOptionList: PasswordOrLockOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19351  */
         {
 
 // C: 		$$ = []*ast.PasswordOrLockOption{$1.(*ast.PasswordOrLockOption)}
@@ -50213,7 +50964,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2537 => { // PasswordOrLockOptionList: PasswordOrLockOptionList PasswordOrLockOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":18642  */
+                2537 => { // PasswordOrLockOptionList: PasswordOrLockOptionList PasswordOrLockOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19358  */
         {
 
 // C: 		l := $1.([]*ast.PasswordOrLockOption)
@@ -50224,7 +50975,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2538 => { // PasswordOrLockOption: "ACCOUNT" "UNLOCK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18653  */
+                2538 => { // PasswordOrLockOption: "ACCOUNT" "UNLOCK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19369  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50235,7 +50986,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2539 => { // PasswordOrLockOption: "ACCOUNT" "LOCK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18662  */
+                2539 => { // PasswordOrLockOption: "ACCOUNT" "LOCK"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19378  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50246,7 +50997,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2540 => { // PasswordOrLockOption: "PASSWORD" "HISTORY" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18671  */
+                2540 => { // PasswordOrLockOption: "PASSWORD" "HISTORY" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19387  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50257,7 +51008,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2541 => { // PasswordOrLockOption: "PASSWORD" "HISTORY" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":18680  */
+                2541 => { // PasswordOrLockOption: "PASSWORD" "HISTORY" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19396  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50269,7 +51020,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2542 => { // PasswordOrLockOption: "PASSWORD" "REUSE" "INTERVAL" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18690  */
+                2542 => { // PasswordOrLockOption: "PASSWORD" "REUSE" "INTERVAL" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19406  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50280,7 +51031,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2543 => { // PasswordOrLockOption: "PASSWORD" "REUSE" "INTERVAL" NUM "DAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18699  */
+                2543 => { // PasswordOrLockOption: "PASSWORD" "REUSE" "INTERVAL" NUM "DAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19415  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50292,7 +51043,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2544 => { // PasswordOrLockOption: "PASSWORD" "EXPIRE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18709  */
+                2544 => { // PasswordOrLockOption: "PASSWORD" "EXPIRE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19425  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50303,7 +51054,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2545 => { // PasswordOrLockOption: "PASSWORD" "EXPIRE" "INTERVAL" Int64Num "DAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18718  */
+                2545 => { // PasswordOrLockOption: "PASSWORD" "EXPIRE" "INTERVAL" Int64Num "DAY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19434  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50315,7 +51066,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2546 => { // PasswordOrLockOption: "PASSWORD" "EXPIRE" "NEVER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18728  */
+                2546 => { // PasswordOrLockOption: "PASSWORD" "EXPIRE" "NEVER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19444  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50326,7 +51077,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2547 => { // PasswordOrLockOption: "PASSWORD" "EXPIRE" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18737  */
+                2547 => { // PasswordOrLockOption: "PASSWORD" "EXPIRE" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19453  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50337,7 +51088,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2548 => { // PasswordOrLockOption: "FAILED_LOGIN_ATTEMPTS" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":18746  */
+                2548 => { // PasswordOrLockOption: "FAILED_LOGIN_ATTEMPTS" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":19462  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50349,7 +51100,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2549 => { // PasswordOrLockOption: "PASSWORD_LOCK_TIME" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":18756  */
+                2549 => { // PasswordOrLockOption: "PASSWORD_LOCK_TIME" Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":19472  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50361,7 +51112,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2550 => { // PasswordOrLockOption: "PASSWORD_LOCK_TIME" "UNBOUNDED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18766  */
+                2550 => { // PasswordOrLockOption: "PASSWORD_LOCK_TIME" "UNBOUNDED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19482  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50372,7 +51123,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2551 => { // PasswordOrLockOption: "PASSWORD" "REQUIRE" "CURRENT" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18775  */
+                2551 => { // PasswordOrLockOption: "PASSWORD" "REQUIRE" "CURRENT" "DEFAULT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19491  */
         {
 
 // C: 		$$ = &ast.PasswordOrLockOption{
@@ -50383,7 +51134,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2552 => { // AuthOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":18785  */
+                2552 => { // AuthOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19501  */
         {
 
 // C: 		$$ = nil
@@ -50392,7 +51143,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2553 => { // AuthOption: "IDENTIFIED" "BY" AuthString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18792  */
+                2553 => { // AuthOption: "IDENTIFIED" "BY" AuthString/* "grammar/mysql-tidb/adapted/parser_adapt.y":19508  */
         {
 
 // C: 		$$ = &ast.AuthOption{
@@ -50404,7 +51155,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2554 => { // AuthOption: "IDENTIFIED" "WITH" AuthPlugin/* "grammar/mysql-tidb/adapted/parser_adapt.y":18802  */
+                2554 => { // AuthOption: "IDENTIFIED" "WITH" AuthPlugin/* "grammar/mysql-tidb/adapted/parser_adapt.y":19518  */
         {
 
 // C: 		$$ = &ast.AuthOption{
@@ -50415,7 +51166,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2555 => { // AuthOption: "IDENTIFIED" "WITH" AuthPlugin "BY" AuthString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18811  */
+                2555 => { // AuthOption: "IDENTIFIED" "WITH" AuthPlugin "BY" AuthString/* "grammar/mysql-tidb/adapted/parser_adapt.y":19527  */
         {
 
 // C: 		$$ = &ast.AuthOption{
@@ -50428,7 +51179,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2556 => { // AuthOption: "IDENTIFIED" "WITH" AuthPlugin "AS" HashString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18822  */
+                2556 => { // AuthOption: "IDENTIFIED" "WITH" AuthPlugin "AS" HashString/* "grammar/mysql-tidb/adapted/parser_adapt.y":19538  */
         {
 
 // C: 		$$ = &ast.AuthOption{
@@ -50441,7 +51192,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2557 => { // AuthOption: "IDENTIFIED" "BY" "PASSWORD" HashString/* "grammar/mysql-tidb/adapted/parser_adapt.y":18833  */
+                2557 => { // AuthOption: "IDENTIFIED" "BY" "PASSWORD" HashString/* "grammar/mysql-tidb/adapted/parser_adapt.y":19549  */
         {
 
 // C: 		$$ = &ast.AuthOption{
@@ -50454,7 +51205,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2560 => { // HashString: "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18850  */
+                2560 => { // HashString: "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19566  */
         {
 
 // C: 		$$ = $1.(ast.BinaryLiteral).ToString()
@@ -50463,7 +51214,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2561 => { // RoleSpec: Rolename/* "grammar/mysql-tidb/adapted/parser_adapt.y":18859  */
+                2561 => { // RoleSpec: Rolename/* "grammar/mysql-tidb/adapted/parser_adapt.y":19575  */
         {
 
 // C: 		role := $1.(*auth.RoleIdentity)
@@ -50480,7 +51231,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2562 => { // RoleSpecList: RoleSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":18876  */
+                2562 => { // RoleSpecList: RoleSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":19592  */
         {
 
 // C: 		$$ = []*ast.UserSpec{$1.(*ast.UserSpec)}
@@ -50489,7 +51240,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2563 => { // RoleSpecList: RoleSpecList ',' RoleSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":18883  */
+                2563 => { // RoleSpecList: RoleSpecList ',' RoleSpec/* "grammar/mysql-tidb/adapted/parser_adapt.y":19599  */
         {
 
 // C: 		$$ = append($1.([]*ast.UserSpec), $3.(*ast.UserSpec))
@@ -50498,7 +51249,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2567 => { // BindableStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":18895  */
+                2567 => { // BindableStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":19611  */
         {
 
 // C: 		var sel ast.StmtNode
@@ -50516,7 +51267,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2572 => { // CreateBindingStmt: "CREATE" GlobalScope "BINDING" "FOR" BindableStmt "USING" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":18924  */
+                2572 => { // CreateBindingStmt: "CREATE" GlobalScope "BINDING" "FOR" BindableStmt "USING" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19640  */
         {
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt-2])
@@ -50540,7 +51291,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2573 => { // CreateBindingStmt: "CREATE" GlobalScope "BINDING" "USING" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":18946  */
+                2573 => { // CreateBindingStmt: "CREATE" GlobalScope "BINDING" "USING" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19662  */
         {
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt])
@@ -50559,7 +51310,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2574 => { // CreateBindingStmt: "CREATE" GlobalScope "BINDING" "FROM" "HISTORY" "USING" "PLAN" "DIGEST" StringLitOrUserVariableList/* "grammar/mysql-tidb/adapted/parser_adapt.y":18963  */
+                2574 => { // CreateBindingStmt: "CREATE" GlobalScope "BINDING" "FROM" "HISTORY" "USING" "PLAN" "DIGEST" StringLitOrUserVariableList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19679  */
         {
 
 // C: 		x := &ast.CreateBindingStmt{
@@ -50573,7 +51324,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2575 => { // StringLitOrUserVariableList: StringLitOrUserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":18977  */
+                2575 => { // StringLitOrUserVariableList: StringLitOrUserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":19693  */
         {
 
 // C: 		$$ = []*ast.StringOrUserVar{$1.(*ast.StringOrUserVar)}
@@ -50582,7 +51333,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2576 => { // StringLitOrUserVariableList: StringLitOrUserVariableList ',' StringLitOrUserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":18984  */
+                2576 => { // StringLitOrUserVariableList: StringLitOrUserVariableList ',' StringLitOrUserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":19700  */
         {
 
 // C: 		$$ = append($1.([]*ast.StringOrUserVar), $3.(*ast.StringOrUserVar))
@@ -50591,7 +51342,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2577 => { // StringLitOrUserVariable: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":18993  */
+                2577 => { // StringLitOrUserVariable: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19709  */
         {
 
 // C: 		$$ = &ast.StringOrUserVar{StringLit: $1}
@@ -50600,7 +51351,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2578 => { // StringLitOrUserVariable: UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":19000  */
+                2578 => { // StringLitOrUserVariable: UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":19716  */
         {
 
 // C: 		$$ = &ast.StringOrUserVar{UserVar: $1.(*ast.VariableExpr)}
@@ -50609,7 +51360,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2579 => { // DropBindingStmt: "DROP" GlobalScope "BINDING" "FOR" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19016  */
+                2579 => { // DropBindingStmt: "DROP" GlobalScope "BINDING" "FOR" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19732  */
         {
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt])
@@ -50627,7 +51378,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2580 => { // DropBindingStmt: "DROP" GlobalScope "BINDING" "FOR" BindableStmt "USING" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19032  */
+                2580 => { // DropBindingStmt: "DROP" GlobalScope "BINDING" "FOR" BindableStmt "USING" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19748  */
         {
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt-2])
@@ -50651,7 +51402,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2581 => { // DropBindingStmt: "DROP" GlobalScope "BINDING" "FOR" "SQL" "DIGEST" StringLitOrUserVariableList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19054  */
+                2581 => { // DropBindingStmt: "DROP" GlobalScope "BINDING" "FOR" "SQL" "DIGEST" StringLitOrUserVariableList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19770  */
         {
 
 // C: 		x := &ast.DropBindingStmt{
@@ -50665,7 +51416,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2582 => { // SetBindingStmt: "SET" "BINDING" BindingStatusType "FOR" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19068  */
+                2582 => { // SetBindingStmt: "SET" "BINDING" BindingStatusType "FOR" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19784  */
         {
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt])
@@ -50683,7 +51434,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2583 => { // SetBindingStmt: "SET" "BINDING" BindingStatusType "FOR" BindableStmt "USING" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19084  */
+                2583 => { // SetBindingStmt: "SET" "BINDING" BindingStatusType "FOR" BindableStmt "USING" BindableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19800  */
         {
 
 // C: 		startOffset := parser.startOffset(&yyS[yypt-2])
@@ -50707,7 +51458,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2584 => { // SetBindingStmt: "SET" "BINDING" BindingStatusType "FOR" "SQL" "DIGEST" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19106  */
+                2584 => { // SetBindingStmt: "SET" "BINDING" BindingStatusType "FOR" "SQL" "DIGEST" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19822  */
         {
 
 // C: 		x := &ast.SetBindingStmt{
@@ -50721,7 +51472,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2585 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "RUN" "FOR" "string literal" RecommendIndexOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19120  */
+                2585 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "RUN" "FOR" "string literal" RecommendIndexOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19836  */
         {
 
 // C: 		x := &ast.RecommendIndexStmt{
@@ -50736,7 +51487,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2586 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "RUN" RecommendIndexOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19133  */
+                2586 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "RUN" RecommendIndexOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19849  */
         {
 
 // C: 		x := &ast.RecommendIndexStmt{
@@ -50750,7 +51501,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2587 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "SHOW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19145  */
+                2587 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "SHOW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19861  */
         {
 
 // C: 		x := &ast.RecommendIndexStmt{
@@ -50763,7 +51514,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2588 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "APPLY" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19156  */
+                2588 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "APPLY" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19872  */
         {
 
 // C: 		x := &ast.RecommendIndexStmt{
@@ -50777,7 +51528,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2589 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "IGNORE" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19168  */
+                2589 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "IGNORE" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19884  */
         {
 
 // C: 		x := &ast.RecommendIndexStmt{
@@ -50791,7 +51542,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2590 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "SET" RecommendIndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19180  */
+                2590 => { // RecommendIndexStmt: "RECOMMEND" "INDEX" "SET" RecommendIndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19896  */
         {
 
 // C: 		x := &ast.RecommendIndexStmt{
@@ -50805,7 +51556,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2591 => { // RecommendIndexOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19193  */
+                2591 => { // RecommendIndexOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19909  */
         {
 
 // C: 		$$ = []ast.RecommendIndexOption{}
@@ -50814,7 +51565,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2592 => { // RecommendIndexOptionListOpt: "WITH" RecommendIndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19200  */
+                2592 => { // RecommendIndexOptionListOpt: "WITH" RecommendIndexOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19916  */
         {
 
 // C: 		$$ = $2.([]ast.RecommendIndexOption)
@@ -50823,7 +51574,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2593 => { // RecommendIndexOptionList: RecommendIndexOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19209  */
+                2593 => { // RecommendIndexOptionList: RecommendIndexOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19925  */
         {
 
 // C: 		$$ = []ast.RecommendIndexOption{$1.(ast.RecommendIndexOption)}
@@ -50832,7 +51583,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2594 => { // RecommendIndexOptionList: RecommendIndexOptionList ',' RecommendIndexOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19216  */
+                2594 => { // RecommendIndexOptionList: RecommendIndexOptionList ',' RecommendIndexOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":19932  */
         {
 
 // C: 		$$ = append($1.([]ast.RecommendIndexOption), $3.(ast.RecommendIndexOption))
@@ -50841,7 +51592,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2595 => { // RecommendIndexOption: Identifier "=" Literal/* "grammar/mysql-tidb/adapted/parser_adapt.y":19225  */
+                2595 => { // RecommendIndexOption: Identifier "=" Literal/* "grammar/mysql-tidb/adapted/parser_adapt.y":19941  */
         {
 
 // C: 		$$ = ast.RecommendIndexOption{
@@ -50853,7 +51604,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2596 => { // GrantStmt: "GRANT" RoleOrPrivElemList "ON" ObjectType PrivLevel "TO" UserSpecList RequireClauseOpt WithGrantOptionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19241  */
+                2596 => { // GrantStmt: "GRANT" RoleOrPrivElemList "ON" ObjectType PrivLevel "TO" UserSpecList RequireClauseOpt WithGrantOptionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19957  */
         {
 
 // C: 		p, err := convertToPriv($2.([]*ast.RoleOrPriv))
@@ -50874,7 +51625,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2597 => { // GrantProxyStmt: "GRANT" "PROXY" "ON" Username "TO" UsernameList WithGrantOptionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19262  */
+                2597 => { // GrantProxyStmt: "GRANT" "PROXY" "ON" Username "TO" UsernameList WithGrantOptionOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19978  */
         {
 
 // C: 		$$ = &ast.GrantProxyStmt{
@@ -50887,7 +51638,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2598 => { // GrantRoleStmt: "GRANT" RoleOrPrivElemList "TO" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19275  */
+                2598 => { // GrantRoleStmt: "GRANT" RoleOrPrivElemList "TO" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19991  */
         {
 
 // C: 		r, err := convertToRole($2.([]*ast.RoleOrPriv))
@@ -50904,7 +51655,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2599 => { // WithGrantOptionOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19291  */
+                2599 => { // WithGrantOptionOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20007  */
         {
 
 // C: 		$$ = false
@@ -50913,7 +51664,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2600 => { // WithGrantOptionOpt: "WITH" "GRANT" "OPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19298  */
+                2600 => { // WithGrantOptionOpt: "WITH" "GRANT" "OPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20014  */
         {
 
 // C: 		$$ = true
@@ -50922,7 +51673,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2601 => { // WithGrantOptionOpt: "WITH" "MAX_QUERIES_PER_HOUR" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19305  */
+                2601 => { // WithGrantOptionOpt: "WITH" "MAX_QUERIES_PER_HOUR" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":20021  */
         {
 
 // C: 		$$ = false
@@ -50931,7 +51682,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2602 => { // WithGrantOptionOpt: "WITH" "MAX_UPDATES_PER_HOUR" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19312  */
+                2602 => { // WithGrantOptionOpt: "WITH" "MAX_UPDATES_PER_HOUR" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":20028  */
         {
 
 // C: 		$$ = false
@@ -50940,7 +51691,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2603 => { // WithGrantOptionOpt: "WITH" "MAX_CONNECTIONS_PER_HOUR" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19319  */
+                2603 => { // WithGrantOptionOpt: "WITH" "MAX_CONNECTIONS_PER_HOUR" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":20035  */
         {
 
 // C: 		$$ = false
@@ -50949,7 +51700,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2604 => { // WithGrantOptionOpt: "WITH" "MAX_USER_CONNECTIONS" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":19326  */
+                2604 => { // WithGrantOptionOpt: "WITH" "MAX_USER_CONNECTIONS" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":20042  */
         {
 
 // C: 		$$ = false
@@ -50958,7 +51709,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2605 => { // ExtendedPriv: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19335  */
+                2605 => { // ExtendedPriv: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20051  */
         {
 
 // C: 		$$ = []string{$1}
@@ -50967,7 +51718,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2606 => { // ExtendedPriv: ExtendedPriv "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19342  */
+                2606 => { // ExtendedPriv: ExtendedPriv "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20058  */
         {
 
 // C: 		$$ = append($1.([]string), $2)
@@ -50976,7 +51727,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2607 => { // RoleOrPrivElem: PrivElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":19351  */
+                2607 => { // RoleOrPrivElem: PrivElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20067  */
         {
 
 // C: 		$$ = &ast.RoleOrPriv{
@@ -50987,7 +51738,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2608 => { // RoleOrPrivElem: RolenameWithoutIdent/* "grammar/mysql-tidb/adapted/parser_adapt.y":19360  */
+                2608 => { // RoleOrPrivElem: RolenameWithoutIdent/* "grammar/mysql-tidb/adapted/parser_adapt.y":20076  */
         {
 
 // C: 		$$ = &ast.RoleOrPriv{
@@ -50998,7 +51749,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2609 => { // RoleOrPrivElem: ExtendedPriv/* "grammar/mysql-tidb/adapted/parser_adapt.y":19369  */
+                2609 => { // RoleOrPrivElem: ExtendedPriv/* "grammar/mysql-tidb/adapted/parser_adapt.y":20085  */
         {
 
 // C: 		$$ = &ast.RoleOrPriv{
@@ -51009,7 +51760,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2610 => { // RoleOrPrivElem: "LOAD" "FROM" "S3"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19378  */
+                2610 => { // RoleOrPrivElem: "LOAD" "FROM" "S3"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20094  */
         {
 
 // C: 		$$ = &ast.RoleOrPriv{
@@ -51020,7 +51771,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2611 => { // RoleOrPrivElem: "SELECT" "INTO" "S3"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19387  */
+                2611 => { // RoleOrPrivElem: "SELECT" "INTO" "S3"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20103  */
         {
 
 // C: 		$$ = &ast.RoleOrPriv{
@@ -51031,7 +51782,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2612 => { // RoleOrPrivElemList: RoleOrPrivElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":19398  */
+                2612 => { // RoleOrPrivElemList: RoleOrPrivElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20114  */
         {
 
 // C: 		$$ = []*ast.RoleOrPriv{$1.(*ast.RoleOrPriv)}
@@ -51040,7 +51791,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2613 => { // RoleOrPrivElemList: RoleOrPrivElemList ',' RoleOrPrivElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":19405  */
+                2613 => { // RoleOrPrivElemList: RoleOrPrivElemList ',' RoleOrPrivElem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20121  */
         {
 
 // C: 		$$ = append($1.([]*ast.RoleOrPriv), $3.(*ast.RoleOrPriv))
@@ -51049,7 +51800,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2614 => { // PrivElem: PrivType/* "grammar/mysql-tidb/adapted/parser_adapt.y":19414  */
+                2614 => { // PrivElem: PrivType/* "grammar/mysql-tidb/adapted/parser_adapt.y":20130  */
         {
 
 // C: 		$$ = &ast.PrivElem{
@@ -51060,7 +51811,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2615 => { // PrivElem: PrivType '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":19423  */
+                2615 => { // PrivElem: PrivType '(' ColumnNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":20139  */
         {
 
 // C: 		$$ = &ast.PrivElem{
@@ -51072,7 +51823,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2616 => { // PrivType: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19435  */
+                2616 => { // PrivType: "ALL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20151  */
         {
 
 // C: 		$$ = mysql.AllPriv
@@ -51081,7 +51832,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2617 => { // PrivType: "ALL" "PRIVILEGES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19442  */
+                2617 => { // PrivType: "ALL" "PRIVILEGES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20158  */
         {
 
 // C: 		$$ = mysql.AllPriv
@@ -51090,7 +51841,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2618 => { // PrivType: "ALTER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19449  */
+                2618 => { // PrivType: "ALTER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20165  */
         {
 
 // C: 		$$ = mysql.AlterPriv
@@ -51099,7 +51850,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2619 => { // PrivType: "CREATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19456  */
+                2619 => { // PrivType: "CREATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20172  */
         {
 
 // C: 		$$ = mysql.CreatePriv
@@ -51108,7 +51859,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2620 => { // PrivType: "CREATE" "USER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19463  */
+                2620 => { // PrivType: "CREATE" "USER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20179  */
         {
 
 // C: 		$$ = mysql.CreateUserPriv
@@ -51117,7 +51868,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2621 => { // PrivType: "CREATE" "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19470  */
+                2621 => { // PrivType: "CREATE" "TABLESPACE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20186  */
         {
 
 // C: 		$$ = mysql.CreateTablespacePriv
@@ -51126,7 +51877,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2622 => { // PrivType: "TRIGGER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19477  */
+                2622 => { // PrivType: "TRIGGER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20193  */
         {
 
 // C: 		$$ = mysql.TriggerPriv
@@ -51135,7 +51886,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2623 => { // PrivType: "DELETE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19484  */
+                2623 => { // PrivType: "DELETE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20200  */
         {
 
 // C: 		$$ = mysql.DeletePriv
@@ -51144,7 +51895,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2624 => { // PrivType: "DROP"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19491  */
+                2624 => { // PrivType: "DROP"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20207  */
         {
 
 // C: 		$$ = mysql.DropPriv
@@ -51153,7 +51904,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2625 => { // PrivType: "PROCESS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19498  */
+                2625 => { // PrivType: "PROCESS"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20214  */
         {
 
 // C: 		$$ = mysql.ProcessPriv
@@ -51162,7 +51913,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2626 => { // PrivType: "EXECUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19505  */
+                2626 => { // PrivType: "EXECUTE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20221  */
         {
 
 // C: 		$$ = mysql.ExecutePriv
@@ -51171,7 +51922,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2627 => { // PrivType: "INDEX"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19512  */
+                2627 => { // PrivType: "INDEX"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20228  */
         {
 
 // C: 		$$ = mysql.IndexPriv
@@ -51180,7 +51931,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2628 => { // PrivType: "INSERT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19519  */
+                2628 => { // PrivType: "INSERT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20235  */
         {
 
 // C: 		$$ = mysql.InsertPriv
@@ -51189,7 +51940,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2629 => { // PrivType: "SELECT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19526  */
+                2629 => { // PrivType: "SELECT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20242  */
         {
 
 // C: 		$$ = mysql.SelectPriv
@@ -51198,7 +51949,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2630 => { // PrivType: "SUPER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19533  */
+                2630 => { // PrivType: "SUPER"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20249  */
         {
 
 // C: 		$$ = mysql.SuperPriv
@@ -51207,7 +51958,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2631 => { // PrivType: "SHOW" "DATABASES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19540  */
+                2631 => { // PrivType: "SHOW" "DATABASES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20256  */
         {
 
 // C: 		$$ = mysql.ShowDBPriv
@@ -51216,7 +51967,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2632 => { // PrivType: "UPDATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19547  */
+                2632 => { // PrivType: "UPDATE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20263  */
         {
 
 // C: 		$$ = mysql.UpdatePriv
@@ -51225,7 +51976,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2633 => { // PrivType: "GRANT" "OPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19554  */
+                2633 => { // PrivType: "GRANT" "OPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20270  */
         {
 
 // C: 		$$ = mysql.GrantPriv
@@ -51234,7 +51985,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2634 => { // PrivType: "REFERENCES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19561  */
+                2634 => { // PrivType: "REFERENCES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20277  */
         {
 
 // C: 		$$ = mysql.ReferencesPriv
@@ -51243,7 +51994,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2635 => { // PrivType: "REPLICATION" "SLAVE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19568  */
+                2635 => { // PrivType: "REPLICATION" "SLAVE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20284  */
         {
 
 // C: 		$$ = mysql.ReplicationSlavePriv
@@ -51252,7 +52003,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2636 => { // PrivType: "REPLICATION" "CLIENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19575  */
+                2636 => { // PrivType: "REPLICATION" "CLIENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20291  */
         {
 
 // C: 		$$ = mysql.ReplicationClientPriv
@@ -51261,7 +52012,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2637 => { // PrivType: "USAGE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19582  */
+                2637 => { // PrivType: "USAGE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20298  */
         {
 
 // C: 		$$ = mysql.UsagePriv
@@ -51270,7 +52021,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2638 => { // PrivType: "RELOAD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19589  */
+                2638 => { // PrivType: "RELOAD"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20305  */
         {
 
 // C: 		$$ = mysql.ReloadPriv
@@ -51279,7 +52030,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2639 => { // PrivType: "FILE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19596  */
+                2639 => { // PrivType: "FILE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20312  */
         {
 
 // C: 		$$ = mysql.FilePriv
@@ -51288,7 +52039,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2640 => { // PrivType: "CONFIG"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19603  */
+                2640 => { // PrivType: "CONFIG"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20319  */
         {
 
 // C: 		$$ = mysql.ConfigPriv
@@ -51297,7 +52048,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2641 => { // PrivType: "CREATE" "TEMPORARY" "TABLES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19610  */
+                2641 => { // PrivType: "CREATE" "TEMPORARY" "TABLES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20326  */
         {
 
 // C: 		$$ = mysql.CreateTMPTablePriv
@@ -51306,7 +52057,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2642 => { // PrivType: "LOCK" "TABLES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19617  */
+                2642 => { // PrivType: "LOCK" "TABLES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20333  */
         {
 
 // C: 		$$ = mysql.LockTablesPriv
@@ -51315,7 +52066,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2643 => { // PrivType: "CREATE" "VIEW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19624  */
+                2643 => { // PrivType: "CREATE" "VIEW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20340  */
         {
 
 // C: 		$$ = mysql.CreateViewPriv
@@ -51324,7 +52075,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2644 => { // PrivType: "SHOW" "VIEW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19631  */
+                2644 => { // PrivType: "SHOW" "VIEW"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20347  */
         {
 
 // C: 		$$ = mysql.ShowViewPriv
@@ -51333,7 +52084,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2645 => { // PrivType: "CREATE" "ROLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19638  */
+                2645 => { // PrivType: "CREATE" "ROLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20354  */
         {
 
 // C: 		$$ = mysql.CreateRolePriv
@@ -51342,7 +52093,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2646 => { // PrivType: "DROP" "ROLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19645  */
+                2646 => { // PrivType: "DROP" "ROLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20361  */
         {
 
 // C: 		$$ = mysql.DropRolePriv
@@ -51351,7 +52102,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2647 => { // PrivType: "CREATE" "ROUTINE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19652  */
+                2647 => { // PrivType: "CREATE" "ROUTINE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20368  */
         {
 
 // C: 		$$ = mysql.CreateRoutinePriv
@@ -51360,7 +52111,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2648 => { // PrivType: "ALTER" "ROUTINE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19659  */
+                2648 => { // PrivType: "ALTER" "ROUTINE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20375  */
         {
 
 // C: 		$$ = mysql.AlterRoutinePriv
@@ -51369,7 +52120,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2649 => { // PrivType: "EVENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19666  */
+                2649 => { // PrivType: "EVENT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20382  */
         {
 
 // C: 		$$ = mysql.EventPriv
@@ -51378,7 +52129,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2650 => { // PrivType: "SHUTDOWN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19673  */
+                2650 => { // PrivType: "SHUTDOWN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20389  */
         {
 
 // C: 		$$ = mysql.ShutdownPriv
@@ -51387,7 +52138,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2651 => { // ObjectType: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19682  */
+                2651 => { // ObjectType: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20398  */
         {
 
 // C: 		$$ = ast.ObjectTypeNone
@@ -51396,7 +52147,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2652 => { // ObjectType: "TABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19689  */
+                2652 => { // ObjectType: "TABLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20405  */
         {
 
 // C: 		$$ = ast.ObjectTypeTable
@@ -51405,7 +52156,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2653 => { // ObjectType: "FUNCTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19696  */
+                2653 => { // ObjectType: "FUNCTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20412  */
         {
 
 // C: 		$$ = ast.ObjectTypeFunction
@@ -51414,7 +52165,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2654 => { // ObjectType: "PROCEDURE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19703  */
+                2654 => { // ObjectType: "PROCEDURE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20419  */
         {
 
 // C: 		$$ = ast.ObjectTypeProcedure
@@ -51423,7 +52174,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2655 => { // PrivLevel: '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":19712  */
+                2655 => { // PrivLevel: '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":20428  */
         {
 
 // C: 		$$ = &ast.GrantLevel{
@@ -51434,7 +52185,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2656 => { // PrivLevel: '*' '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":19721  */
+                2656 => { // PrivLevel: '*' '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":20437  */
         {
 
 // C: 		$$ = &ast.GrantLevel{
@@ -51445,7 +52196,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2657 => { // PrivLevel: Identifier '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":19730  */
+                2657 => { // PrivLevel: Identifier '.' '*'/* "grammar/mysql-tidb/adapted/parser_adapt.y":20446  */
         {
 
 // C: 		$$ = &ast.GrantLevel{
@@ -51457,7 +52208,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2658 => { // PrivLevel: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":19740  */
+                2658 => { // PrivLevel: Identifier '.' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":20456  */
         {
 
 // C: 		$$ = &ast.GrantLevel{
@@ -51470,7 +52221,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2659 => { // PrivLevel: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":19751  */
+                2659 => { // PrivLevel: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":20467  */
         {
 
 // C: 		$$ = &ast.GrantLevel{
@@ -51482,7 +52233,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2660 => { // RevokeStmt: "REVOKE" RoleOrPrivElemList "ON" ObjectType PrivLevel "FROM" UserSpecList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19766  */
+                2660 => { // RevokeStmt: "REVOKE" RoleOrPrivElemList "ON" ObjectType PrivLevel "FROM" UserSpecList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20482  */
         {
 
 // C: 		p, err := convertToPriv($2.([]*ast.RoleOrPriv))
@@ -51501,7 +52252,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2661 => { // RevokeRoleStmt: "REVOKE" RoleOrPrivElemList "FROM" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19785  */
+                2661 => { // RevokeRoleStmt: "REVOKE" RoleOrPrivElemList "FROM" UsernameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20501  */
         {
 
 // C: 		// MySQL has special syntax for REVOKE ALL [PRIVILEGES], GRANT OPTION
@@ -51538,7 +52289,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2662 => { // LoadDataStmt: "LOAD" "DATA" LowPriorityOpt LocalOpt "INFILE" "string literal" FormatOpt DuplicateOpt "INTO" "TABLE" TableName CharsetOpt Fields Lines IgnoreLines ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt LoadDataOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":19826  */
+                2662 => { // LoadDataStmt: "LOAD" "DATA" LowPriorityOpt LocalOpt "INFILE" "string literal" FormatOpt DuplicateOpt "INTO" "TABLE" TableName CharsetOpt Fields Lines IgnoreLines ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt LoadDataOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20542  */
         {
 
 // C: 		x := &ast.LoadDataStmt{
@@ -51578,7 +52329,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2663 => { // LowPriorityOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19865  */
+                2663 => { // LowPriorityOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20581  */
         {
 
 // C: 		$$ = false
@@ -51587,7 +52338,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2664 => { // LowPriorityOpt: "LOW_PRIORITY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19872  */
+                2664 => { // LowPriorityOpt: "LOW_PRIORITY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20588  */
         {
 
 // C: 		$$ = true
@@ -51596,7 +52347,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2665 => { // FormatOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19880  */
+                2665 => { // FormatOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20596  */
         {
 
 // C: 		$$ = (*string)(nil)
@@ -51605,7 +52356,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2666 => { // FormatOpt: "FORMAT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19887  */
+                2666 => { // FormatOpt: "FORMAT" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20603  */
         {
 
 // C: 		str := $2
@@ -51615,7 +52366,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2667 => { // IgnoreLines: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19896  */
+                2667 => { // IgnoreLines: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20612  */
         {
 
 // C: 		$$ = (*uint64)(nil)
@@ -51624,7 +52375,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2668 => { // IgnoreLines: "IGNORE" NUM "LINES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19903  */
+                2668 => { // IgnoreLines: "IGNORE" NUM "LINES"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20619  */
         {
 
 // C: 		v := getUint64FromNUM($2)
@@ -51634,7 +52385,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2669 => { // CharsetOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19912  */
+                2669 => { // CharsetOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20628  */
         {
 
 // C: 		$$ = (*string)(nil)
@@ -51643,7 +52394,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2670 => { // CharsetOpt: "CHARACTER" "SET" CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":19919  */
+                2670 => { // CharsetOpt: "CHARACTER" "SET" CharsetName/* "grammar/mysql-tidb/adapted/parser_adapt.y":20635  */
         {
 
 // C: 		v := $3
@@ -51653,7 +52404,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2671 => { // LocalOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19928  */
+                2671 => { // LocalOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20644  */
         {
 
 // C: 		$$ = nil
@@ -51662,7 +52413,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2672 => { // LocalOpt: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":19935  */
+                2672 => { // LocalOpt: "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20651  */
         {
 
 // C: 		$$ = $1
@@ -51671,7 +52422,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2673 => { // Fields: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":19943  */
+                2673 => { // Fields: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20659  */
         {
 
 // C: 		$$ = (*ast.FieldsClause)(nil)
@@ -51680,7 +52431,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2674 => { // Fields: FieldsOrColumns FieldItemList/* "grammar/mysql-tidb/adapted/parser_adapt.y":19950  */
+                2674 => { // Fields: FieldsOrColumns FieldItemList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20666  */
         {
 
 // C: 		fieldsClause := &ast.FieldsClause{}
@@ -51705,7 +52456,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2677 => { // FieldItemList: FieldItemList FieldItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":19979  */
+                2677 => { // FieldItemList: FieldItemList FieldItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20695  */
         {
 
 // C: 		fieldItems := $1.([]*ast.FieldItem)
@@ -51715,7 +52466,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2678 => { // FieldItemList: FieldItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":19987  */
+                2678 => { // FieldItemList: FieldItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20703  */
         {
 
 // C: 		fieldItems := make([]*ast.FieldItem, 1, 1)
@@ -51726,7 +52477,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2679 => { // FieldItem: "TERMINATED" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":19998  */
+                2679 => { // FieldItem: "TERMINATED" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20714  */
         {
 
 // C: 		$$ = &ast.FieldItem{
@@ -51738,7 +52489,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2680 => { // FieldItem: "OPTIONALLY ENCLOSED BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20008  */
+                2680 => { // FieldItem: "OPTIONALLY ENCLOSED BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20724  */
         {
 
 // C: 		str := $2
@@ -51756,7 +52507,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2681 => { // FieldItem: "ENCLOSED" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20024  */
+                2681 => { // FieldItem: "ENCLOSED" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20740  */
         {
 
 // C: 		str := $3
@@ -51773,7 +52524,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2682 => { // FieldItem: "ESCAPED" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20039  */
+                2682 => { // FieldItem: "ESCAPED" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20755  */
         {
 
 // C: 		str := $3
@@ -51790,7 +52541,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2683 => { // FieldItem: "DEFINED" "NULL" "BY" TextString/* "grammar/mysql-tidb/adapted/parser_adapt.y":20054  */
+                2683 => { // FieldItem: "DEFINED" "NULL" "BY" TextString/* "grammar/mysql-tidb/adapted/parser_adapt.y":20770  */
         {
 
 // C: 		$$ = &ast.FieldItem{
@@ -51802,7 +52553,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2684 => { // FieldItem: "DEFINED" "NULL" "BY" TextString "OPTIONALLY" "ENCLOSED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20064  */
+                2684 => { // FieldItem: "DEFINED" "NULL" "BY" TextString "OPTIONALLY" "ENCLOSED"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20780  */
         {
 
 // C: 		$$ = &ast.FieldItem{
@@ -51815,7 +52566,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2686 => { // FieldTerminator: "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20078  */
+                2686 => { // FieldTerminator: "hexadecimal literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20794  */
         {
 
 // C: 		$$ = $1.(ast.BinaryLiteral).ToString()
@@ -51824,7 +52575,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2687 => { // FieldTerminator: "bit literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20085  */
+                2687 => { // FieldTerminator: "bit literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20801  */
         {
 
 // C: 		$$ = $1.(ast.BinaryLiteral).ToString()
@@ -51833,7 +52584,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2688 => { // Lines: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20093  */
+                2688 => { // Lines: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20809  */
         {
 
 // C: 		$$ = (*ast.LinesClause)(nil)
@@ -51842,7 +52593,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2689 => { // Lines: "LINES" Starting LinesTerminated/* "grammar/mysql-tidb/adapted/parser_adapt.y":20100  */
+                2689 => { // Lines: "LINES" Starting LinesTerminated/* "grammar/mysql-tidb/adapted/parser_adapt.y":20816  */
         {
 
 // C: 		$$ = &ast.LinesClause{Starting: $2.(*string), Terminated: $3.(*string)}
@@ -51851,7 +52602,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2690 => { // Starting: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20108  */
+                2690 => { // Starting: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20824  */
         {
 
 // C: 		$$ = (*string)(nil)
@@ -51860,7 +52611,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2691 => { // Starting: "STARTING" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20115  */
+                2691 => { // Starting: "STARTING" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20831  */
         {
 
 // C: 		s := $3
@@ -51870,7 +52621,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2692 => { // LinesTerminated: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20124  */
+                2692 => { // LinesTerminated: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20840  */
         {
 
 // C: 		$$ = (*string)(nil)
@@ -51879,7 +52630,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2693 => { // LinesTerminated: "TERMINATED" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20131  */
+                2693 => { // LinesTerminated: "TERMINATED" "BY" FieldTerminator/* "grammar/mysql-tidb/adapted/parser_adapt.y":20847  */
         {
 
 // C: 		s := $3
@@ -51889,7 +52640,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2694 => { // LoadDataSetSpecOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20140  */
+                2694 => { // LoadDataSetSpecOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20856  */
         {
 
 // C: 		$$ = ([]*ast.Assignment)(nil)
@@ -51898,7 +52649,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2695 => { // LoadDataSetSpecOpt: "SET" LoadDataSetList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20147  */
+                2695 => { // LoadDataSetSpecOpt: "SET" LoadDataSetList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20863  */
         {
 
 // C: 		$$ = $2
@@ -51907,7 +52658,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2696 => { // LoadDataSetList: LoadDataSetList ',' LoadDataSetItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20156  */
+                2696 => { // LoadDataSetList: LoadDataSetList ',' LoadDataSetItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20872  */
         {
 
 // C: 		l := $1.([]*ast.Assignment)
@@ -51917,7 +52668,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2697 => { // LoadDataSetList: LoadDataSetItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20164  */
+                2697 => { // LoadDataSetList: LoadDataSetItem/* "grammar/mysql-tidb/adapted/parser_adapt.y":20880  */
         {
 
 // C: 		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
@@ -51926,7 +52677,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2698 => { // LoadDataSetItem: SimpleIdent "=" ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":20173  */
+                2698 => { // LoadDataSetItem: SimpleIdent "=" ExprOrDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":20889  */
         {
 
 // C: 		$$ = &ast.Assignment{
@@ -51938,7 +52689,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2699 => { // LoadDataOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20184  */
+                2699 => { // LoadDataOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20900  */
         {
 
 // C: 		$$ = []*ast.LoadDataOpt{}
@@ -51947,7 +52698,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2700 => { // LoadDataOptionListOpt: "WITH" LoadDataOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20191  */
+                2700 => { // LoadDataOptionListOpt: "WITH" LoadDataOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20907  */
         {
 
 // C: 		$$ = $2.([]*ast.LoadDataOpt)
@@ -51956,7 +52707,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2701 => { // LoadDataOptionList: LoadDataOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":20200  */
+                2701 => { // LoadDataOptionList: LoadDataOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":20916  */
         {
 
 // C: 		$$ = []*ast.LoadDataOpt{$1.(*ast.LoadDataOpt)}
@@ -51965,7 +52716,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2702 => { // LoadDataOptionList: LoadDataOptionList ',' LoadDataOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":20207  */
+                2702 => { // LoadDataOptionList: LoadDataOptionList ',' LoadDataOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":20923  */
         {
 
 // C: 		$$ = append($1.([]*ast.LoadDataOpt), $3.(*ast.LoadDataOpt))
@@ -51974,7 +52725,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2703 => { // LoadDataOption: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20216  */
+                2703 => { // LoadDataOption: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20932  */
         {
 
 // C: 		$$ = &ast.LoadDataOpt{Name: strings.ToLower($1)}
@@ -51983,7 +52734,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2704 => { // LoadDataOption: "identifier" "=" SignedLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":20223  */
+                2704 => { // LoadDataOption: "identifier" "=" SignedLiteral/* "grammar/mysql-tidb/adapted/parser_adapt.y":20939  */
         {
 
 // C: 		$$ = &ast.LoadDataOpt{Name: strings.ToLower($1), Value: $3.(ast.ExprNode)}
@@ -51992,7 +52743,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2705 => { // ImportIntoStmt: "IMPORT" "INTO" TableName ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt "FROM" "string literal" FormatOpt LoadDataOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20232  */
+                2705 => { // ImportIntoStmt: "IMPORT" "INTO" TableName ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt "FROM" "string literal" FormatOpt LoadDataOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20948  */
         {
 
 // C: 		$$ = &ast.ImportIntoStmt{
@@ -52008,7 +52759,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2706 => { // ImportIntoStmt: "IMPORT" "INTO" TableName ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt "FROM" ImportFromSelectStmt LoadDataOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20247  */
+                2706 => { // ImportIntoStmt: "IMPORT" "INTO" TableName ColumnNameOrUserVarListOptWithBrackets LoadDataSetSpecOpt "FROM" ImportFromSelectStmt LoadDataOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20963  */
         {
 
 // C: 		st := &ast.ImportIntoStmt{
@@ -52033,7 +52784,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2707 => { // ImportFromSelectStmt: SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20272  */
+                2707 => { // ImportFromSelectStmt: SelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20988  */
         {
 
 // C: 		$$ = $1
@@ -52042,7 +52793,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2708 => { // ImportFromSelectStmt: SetOprStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20279  */
+                2708 => { // ImportFromSelectStmt: SetOprStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20995  */
         {
 
 // C: 		$$ = $1
@@ -52051,7 +52802,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2709 => { // ImportFromSelectStmt: SelectStmtWithClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":20286  */
+                2709 => { // ImportFromSelectStmt: SelectStmtWithClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":21002  */
         {
 
 // C: 		$$ = $1
@@ -52060,7 +52811,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2710 => { // ImportFromSelectStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":20293  */
+                2710 => { // ImportFromSelectStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":21009  */
         {
 
 // C: 		var sel ast.ResultSetNode
@@ -52078,7 +52829,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2711 => { // UnlockTablesStmt: "UNLOCK" TablesTerminalSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":20316  */
+                2711 => { // UnlockTablesStmt: "UNLOCK" TablesTerminalSym/* "grammar/mysql-tidb/adapted/parser_adapt.y":21032  */
         {
 
 // C: 		$$ = &ast.UnlockTablesStmt{}
@@ -52087,7 +52838,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2712 => { // LockTablesStmt: "LOCK" TablesTerminalSym TableLockList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20325  */
+                2712 => { // LockTablesStmt: "LOCK" TablesTerminalSym TableLockList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21041  */
         {
 
 // C: 		$$ = &ast.LockTablesStmt{
@@ -52098,7 +52849,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2715 => { // TableLock: TableName LockType/* "grammar/mysql-tidb/adapted/parser_adapt.y":20340  */
+                2715 => { // TableLock: TableName LockType/* "grammar/mysql-tidb/adapted/parser_adapt.y":21056  */
         {
 
 // C: 		$$ = ast.TableLock{
@@ -52110,7 +52861,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2716 => { // LockType: "READ"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20352  */
+                2716 => { // LockType: "READ"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21068  */
         {
 
 // C: 		$$ = model.TableLockRead
@@ -52119,7 +52870,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2717 => { // LockType: "READ" "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20359  */
+                2717 => { // LockType: "READ" "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21075  */
         {
 
 // C: 		$$ = model.TableLockReadLocal
@@ -52128,7 +52879,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2718 => { // LockType: "WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20366  */
+                2718 => { // LockType: "WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21082  */
         {
 
 // C: 		$$ = model.TableLockWrite
@@ -52137,7 +52888,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2719 => { // LockType: "WRITE" "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20373  */
+                2719 => { // LockType: "WRITE" "LOCAL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21089  */
         {
 
 // C: 		$$ = model.TableLockWriteLocal
@@ -52146,7 +52897,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2720 => { // TableLockList: TableLock/* "grammar/mysql-tidb/adapted/parser_adapt.y":20382  */
+                2720 => { // TableLockList: TableLock/* "grammar/mysql-tidb/adapted/parser_adapt.y":21098  */
         {
 
 // C: 		$$ = []ast.TableLock{$1.(ast.TableLock)}
@@ -52155,7 +52906,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2721 => { // TableLockList: TableLockList ',' TableLock/* "grammar/mysql-tidb/adapted/parser_adapt.y":20389  */
+                2721 => { // TableLockList: TableLockList ',' TableLock/* "grammar/mysql-tidb/adapted/parser_adapt.y":21105  */
         {
 
 // C: 		$$ = append($1.([]ast.TableLock), $3.(ast.TableLock))
@@ -52164,7 +52915,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2722 => { // NonTransactionalDMLStmt: "BATCH" OptionalShardColumn "LIMIT" NUM DryRunOptions ShardableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20402  */
+                2722 => { // NonTransactionalDMLStmt: "BATCH" OptionalShardColumn "LIMIT" NUM DryRunOptions ShardableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21118  */
         {
 
 // C: 		$$ = &ast.NonTransactionalDMLStmt{
@@ -52178,7 +52929,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2727 => { // DryRunOptions: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20421  */
+                2727 => { // DryRunOptions: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21137  */
         {
 
 // C: 		$$ = ast.NoDryRun
@@ -52187,7 +52938,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2728 => { // DryRunOptions: "DRY" "RUN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20428  */
+                2728 => { // DryRunOptions: "DRY" "RUN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21144  */
         {
 
 // C: 		$$ = ast.DryRunSplitDml
@@ -52196,7 +52947,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2729 => { // DryRunOptions: "DRY" "RUN" "QUERY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20435  */
+                2729 => { // DryRunOptions: "DRY" "RUN" "QUERY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21151  */
         {
 
 // C: 		$$ = ast.DryRunQuery
@@ -52205,7 +52956,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2730 => { // OptionalShardColumn: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20443  */
+                2730 => { // OptionalShardColumn: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21159  */
         {
 
 // C: 		$$ = (*ast.ColumnName)(nil)
@@ -52214,7 +52965,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2731 => { // OptionalShardColumn: "ON" ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":20450  */
+                2731 => { // OptionalShardColumn: "ON" ColumnName/* "grammar/mysql-tidb/adapted/parser_adapt.y":21166  */
         {
 
 // C: 		$$ = $2.(*ast.ColumnName)
@@ -52223,7 +52974,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2732 => { // OptimizeTableStmt: "OPTIMIZE" NoWriteToBinLogAliasOpt TableOrTables TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20465  */
+                2732 => { // OptimizeTableStmt: "OPTIMIZE" NoWriteToBinLogAliasOpt TableOrTables TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21181  */
         {
 
 // C: 		$$ = &ast.OptimizeTableStmt{
@@ -52235,7 +52986,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2733 => { // KillStmt: KillOrKillTiDB NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":20481  */
+                2733 => { // KillStmt: KillOrKillTiDB NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":21197  */
         {
 
 // C: 		$$ = &ast.KillStmt{
@@ -52247,7 +52998,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2734 => { // KillStmt: KillOrKillTiDB "CONNECTION" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":20491  */
+                2734 => { // KillStmt: KillOrKillTiDB "CONNECTION" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":21207  */
         {
 
 // C: 		$$ = &ast.KillStmt{
@@ -52259,7 +53010,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2735 => { // KillStmt: KillOrKillTiDB "QUERY" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":20501  */
+                2735 => { // KillStmt: KillOrKillTiDB "QUERY" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":21217  */
         {
 
 // C: 		$$ = &ast.KillStmt{
@@ -52272,7 +53023,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2736 => { // KillStmt: KillOrKillTiDB BuiltinFunction/* "grammar/mysql-tidb/adapted/parser_adapt.y":20512  */
+                2736 => { // KillStmt: KillOrKillTiDB BuiltinFunction/* "grammar/mysql-tidb/adapted/parser_adapt.y":21228  */
         {
 
 // C: 		$$ = &ast.KillStmt{
@@ -52284,7 +53035,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2737 => { // KillOrKillTiDB: "KILL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20524  */
+                2737 => { // KillOrKillTiDB: "KILL"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21240  */
         {
 
 // C: 		$$ = false
@@ -52293,7 +53044,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2738 => { // KillOrKillTiDB: "KILL" "TIDB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20533  */
+                2738 => { // KillOrKillTiDB: "KILL" "TIDB"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21249  */
         {
 
 // C: 		$$ = true
@@ -52302,7 +53053,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2739 => { // LoadStatsStmt: "LOAD" "STATS" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20542  */
+                2739 => { // LoadStatsStmt: "LOAD" "STATS" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21258  */
         {
 
 // C: 		$$ = &ast.LoadStatsStmt{
@@ -52313,7 +53064,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2740 => { // LockStatsStmt: "LOCK" "STATS" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20553  */
+                2740 => { // LockStatsStmt: "LOCK" "STATS" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21269  */
         {
 
 // C: 		$$ = &ast.LockStatsStmt{
@@ -52324,7 +53075,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2741 => { // LockStatsStmt: "LOCK" "STATS" TableName "PARTITION" PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20562  */
+                2741 => { // LockStatsStmt: "LOCK" "STATS" TableName "PARTITION" PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21278  */
         {
 
 // C: 		x := $3.(*ast.TableName)
@@ -52337,7 +53088,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2742 => { // LockStatsStmt: "LOCK" "STATS" TableName "PARTITION" '(' PartitionNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":20573  */
+                2742 => { // LockStatsStmt: "LOCK" "STATS" TableName "PARTITION" '(' PartitionNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":21289  */
         {
 
 // C: 		x := $3.(*ast.TableName)
@@ -52350,7 +53101,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2743 => { // UnlockStatsStmt: "UNLOCK" "STATS" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20586  */
+                2743 => { // UnlockStatsStmt: "UNLOCK" "STATS" TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21302  */
         {
 
 // C: 		$$ = &ast.UnlockStatsStmt{
@@ -52361,7 +53112,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2744 => { // UnlockStatsStmt: "UNLOCK" "STATS" TableName "PARTITION" PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20595  */
+                2744 => { // UnlockStatsStmt: "UNLOCK" "STATS" TableName "PARTITION" PartitionNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21311  */
         {
 
 // C: 		x := $3.(*ast.TableName)
@@ -52374,7 +53125,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2745 => { // UnlockStatsStmt: "UNLOCK" "STATS" TableName "PARTITION" '(' PartitionNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":20606  */
+                2745 => { // UnlockStatsStmt: "UNLOCK" "STATS" TableName "PARTITION" '(' PartitionNameList ')'/* "grammar/mysql-tidb/adapted/parser_adapt.y":21322  */
         {
 
 // C: 		x := $3.(*ast.TableName)
@@ -52387,7 +53138,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2746 => { // DropPolicyStmt: "DROP" "PLACEMENT" "POLICY" IfExists PolicyName/* "grammar/mysql-tidb/adapted/parser_adapt.y":20619  */
+                2746 => { // DropPolicyStmt: "DROP" "PLACEMENT" "POLICY" IfExists PolicyName/* "grammar/mysql-tidb/adapted/parser_adapt.y":21335  */
         {
 
 // C: 		$$ = &ast.DropPlacementPolicyStmt{
@@ -52399,7 +53150,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2747 => { // CreateResourceGroupStmt: "CREATE" "RESOURCE" "GROUP" IfNotExists ResourceGroupName ResourceGroupOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20631  */
+                2747 => { // CreateResourceGroupStmt: "CREATE" "RESOURCE" "GROUP" IfNotExists ResourceGroupName ResourceGroupOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21347  */
         {
 
 // C: 		$$ = &ast.CreateResourceGroupStmt{
@@ -52412,7 +53163,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2748 => { // AlterResourceGroupStmt: "ALTER" "RESOURCE" "GROUP" IfExists ResourceGroupName ResourceGroupOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20644  */
+                2748 => { // AlterResourceGroupStmt: "ALTER" "RESOURCE" "GROUP" IfExists ResourceGroupName ResourceGroupOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21360  */
         {
 
 // C: 		$$ = &ast.AlterResourceGroupStmt{
@@ -52425,7 +53176,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2749 => { // DropResourceGroupStmt: "DROP" "RESOURCE" "GROUP" IfExists ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":20657  */
+                2749 => { // DropResourceGroupStmt: "DROP" "RESOURCE" "GROUP" IfExists ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":21373  */
         {
 
 // C: 		$$ = &ast.DropResourceGroupStmt{
@@ -52437,7 +53188,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2750 => { // CreatePolicyStmt: "CREATE" OrReplace "PLACEMENT" "POLICY" IfNotExists PolicyName PlacementOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20669  */
+                2750 => { // CreatePolicyStmt: "CREATE" OrReplace "PLACEMENT" "POLICY" IfNotExists PolicyName PlacementOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21385  */
         {
 
 // C: 		$$ = &ast.CreatePlacementPolicyStmt{
@@ -52451,7 +53202,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2751 => { // AlterPolicyStmt: "ALTER" "PLACEMENT" "POLICY" IfExists PolicyName PlacementOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20683  */
+                2751 => { // AlterPolicyStmt: "ALTER" "PLACEMENT" "POLICY" IfExists PolicyName PlacementOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21399  */
         {
 
 // C: 		$$ = &ast.AlterPlacementPolicyStmt{
@@ -52464,7 +53215,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2752 => { // CreateSequenceStmt: "CREATE" "SEQUENCE" IfNotExists TableName CreateSequenceOptionListOpt CreateTableOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20710  */
+                2752 => { // CreateSequenceStmt: "CREATE" "SEQUENCE" IfNotExists TableName CreateSequenceOptionListOpt CreateTableOptionListOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21426  */
         {
 
 // C: 		$$ = &ast.CreateSequenceStmt{
@@ -52478,7 +53229,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2753 => { // CreateSequenceOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":20723  */
+                2753 => { // CreateSequenceOptionListOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21439  */
         {
 
 // C: 		$$ = []*ast.SequenceOption{}
@@ -52487,7 +53238,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2755 => { // SequenceOptionList: SequenceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":20733  */
+                2755 => { // SequenceOptionList: SequenceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":21449  */
         {
 
 // C: 		$$ = []*ast.SequenceOption{$1.(*ast.SequenceOption)}
@@ -52496,7 +53247,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2756 => { // SequenceOptionList: SequenceOptionList SequenceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":20740  */
+                2756 => { // SequenceOptionList: SequenceOptionList SequenceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":21456  */
         {
 
 // C: 		$$ = append($1.([]*ast.SequenceOption), $2.(*ast.SequenceOption))
@@ -52505,7 +53256,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2757 => { // SequenceOption: "INCREMENT" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20749  */
+                2757 => { // SequenceOption: "INCREMENT" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21465  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceOptionIncrementBy, IntValue: $3.(int64)}
@@ -52514,7 +53265,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2758 => { // SequenceOption: "INCREMENT" "BY" SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20756  */
+                2758 => { // SequenceOption: "INCREMENT" "BY" SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21472  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceOptionIncrementBy, IntValue: $3.(int64)}
@@ -52523,7 +53274,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2759 => { // SequenceOption: "START" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20763  */
+                2759 => { // SequenceOption: "START" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21479  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceStartWith, IntValue: $3.(int64)}
@@ -52532,7 +53283,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2760 => { // SequenceOption: "START" "WITH" SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20770  */
+                2760 => { // SequenceOption: "START" "WITH" SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21486  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceStartWith, IntValue: $3.(int64)}
@@ -52541,7 +53292,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2761 => { // SequenceOption: "MINVALUE" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20777  */
+                2761 => { // SequenceOption: "MINVALUE" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21493  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceMinValue, IntValue: $3.(int64)}
@@ -52550,7 +53301,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2762 => { // SequenceOption: "NOMINVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20784  */
+                2762 => { // SequenceOption: "NOMINVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21500  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoMinValue}
@@ -52559,7 +53310,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2763 => { // SequenceOption: "NO" "MINVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20791  */
+                2763 => { // SequenceOption: "NO" "MINVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21507  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoMinValue}
@@ -52568,7 +53319,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2764 => { // SequenceOption: "MAXVALUE" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20798  */
+                2764 => { // SequenceOption: "MAXVALUE" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21514  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceMaxValue, IntValue: $3.(int64)}
@@ -52577,7 +53328,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2765 => { // SequenceOption: "NOMAXVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20805  */
+                2765 => { // SequenceOption: "NOMAXVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21521  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoMaxValue}
@@ -52586,7 +53337,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2766 => { // SequenceOption: "NO" "MAXVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20812  */
+                2766 => { // SequenceOption: "NO" "MAXVALUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21528  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoMaxValue}
@@ -52595,7 +53346,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2767 => { // SequenceOption: "CACHE" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20819  */
+                2767 => { // SequenceOption: "CACHE" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21535  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceCache, IntValue: $3.(int64)}
@@ -52604,7 +53355,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2768 => { // SequenceOption: "NOCACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20826  */
+                2768 => { // SequenceOption: "NOCACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21542  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoCache}
@@ -52613,7 +53364,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2769 => { // SequenceOption: "NO" "CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20833  */
+                2769 => { // SequenceOption: "NO" "CACHE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21549  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoCache}
@@ -52622,7 +53373,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2770 => { // SequenceOption: "CYCLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20840  */
+                2770 => { // SequenceOption: "CYCLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21556  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceCycle}
@@ -52631,7 +53382,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2771 => { // SequenceOption: "NOCYCLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20847  */
+                2771 => { // SequenceOption: "NOCYCLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21563  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoCycle}
@@ -52640,7 +53391,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2772 => { // SequenceOption: "NO" "CYCLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20854  */
+                2772 => { // SequenceOption: "NO" "CYCLE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21570  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceNoCycle}
@@ -52649,7 +53400,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2774 => { // SignedNum: '+' Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":20864  */
+                2774 => { // SignedNum: '+' Int64Num/* "grammar/mysql-tidb/adapted/parser_adapt.y":21580  */
         {
 
 // C: 		$$ = $2
@@ -52658,7 +53409,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2775 => { // SignedNum: '-' NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":20871  */
+                2775 => { // SignedNum: '-' NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":21587  */
         {
 
 // C: 		unsigned_num := getUint64FromNUM($2)
@@ -52676,7 +53427,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2776 => { // DropSequenceStmt: "DROP" "SEQUENCE" IfExists TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20889  */
+                2776 => { // DropSequenceStmt: "DROP" "SEQUENCE" IfExists TableNameList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21605  */
         {
 
 // C: 		$$ = &ast.DropSequenceStmt{
@@ -52688,7 +53439,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2777 => { // AlterSequenceStmt: "ALTER" "SEQUENCE" IfExists TableName AlterSequenceOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":20915  */
+                2777 => { // AlterSequenceStmt: "ALTER" "SEQUENCE" IfExists TableName AlterSequenceOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21631  */
         {
 
 // C: 		$$ = &ast.AlterSequenceStmt{
@@ -52701,7 +53452,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2778 => { // AlterSequenceOptionList: AlterSequenceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":20928  */
+                2778 => { // AlterSequenceOptionList: AlterSequenceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":21644  */
         {
 
 // C: 		$$ = []*ast.SequenceOption{$1.(*ast.SequenceOption)}
@@ -52710,7 +53461,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2779 => { // AlterSequenceOptionList: AlterSequenceOptionList AlterSequenceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":20935  */
+                2779 => { // AlterSequenceOptionList: AlterSequenceOptionList AlterSequenceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":21651  */
         {
 
 // C: 		$$ = append($1.([]*ast.SequenceOption), $2.(*ast.SequenceOption))
@@ -52719,7 +53470,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2781 => { // AlterSequenceOption: "RESTART"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20945  */
+                2781 => { // AlterSequenceOption: "RESTART"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21661  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceRestart}
@@ -52728,7 +53479,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2782 => { // AlterSequenceOption: "RESTART" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20952  */
+                2782 => { // AlterSequenceOption: "RESTART" EqOpt SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21668  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceRestartWith, IntValue: $3.(int64)}
@@ -52737,7 +53488,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2783 => { // AlterSequenceOption: "RESTART" "WITH" SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":20959  */
+                2783 => { // AlterSequenceOption: "RESTART" "WITH" SignedNum/* "grammar/mysql-tidb/adapted/parser_adapt.y":21675  */
         {
 
 // C: 		$$ = &ast.SequenceOption{Tp: ast.SequenceRestartWith, IntValue: $3.(int64)}
@@ -52746,7 +53497,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2784 => { // EncryptionOpt: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":20968  */
+                2784 => { // EncryptionOpt: "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21684  */
         {
 
 // C: 		// Parse it but will ignore it
@@ -52766,7 +53517,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2785 => { // ValuesStmtList: RowStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20988  */
+                2785 => { // ValuesStmtList: RowStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21704  */
         {
 
 // C: 		$$ = append([]*ast.RowExpr{}, $1.(*ast.RowExpr))
@@ -52775,7 +53526,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2786 => { // ValuesStmtList: ValuesStmtList ',' RowStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":20995  */
+                2786 => { // ValuesStmtList: ValuesStmtList ',' RowStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21711  */
         {
 
 // C: 		$$ = append($1.([]*ast.RowExpr), $3.(*ast.RowExpr))
@@ -52784,7 +53535,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2787 => { // RowStmt: "ROW" RowValue/* "grammar/mysql-tidb/adapted/parser_adapt.y":21004  */
+                2787 => { // RowStmt: "ROW" RowValue/* "grammar/mysql-tidb/adapted/parser_adapt.y":21720  */
         {
 
 // C: 		$$ = &ast.RowExpr{Values: $2.([]ast.ExprNode)}
@@ -52793,7 +53544,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2788 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21029  */
+                2788 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21745  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52817,7 +53568,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2789 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21051  */
+                2789 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" ExplainableStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21767  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52841,7 +53592,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2790 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "SLOW" "QUERY" WhereClauseOptional OrderByOptional SelectStmtLimitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21073  */
+                2790 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "SLOW" "QUERY" WhereClauseOptional OrderByOptional SelectStmtLimitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21789  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52869,7 +53620,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2791 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" "SLOW" "QUERY" WhereClauseOptional OrderByOptional SelectStmtLimitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21099  */
+                2791 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" "SLOW" "QUERY" WhereClauseOptional OrderByOptional SelectStmtLimitOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21815  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52897,7 +53648,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2792 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21125  */
+                2792 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21841  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52915,7 +53666,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2793 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21141  */
+                2793 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "DUMP" PlanReplayerDumpOpt "EXPLAIN" "ANALYZE" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21857  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52933,7 +53684,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2794 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "LOAD" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21157  */
+                2794 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "LOAD" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21873  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52952,7 +53703,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2795 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "CAPTURE" "string literal" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21174  */
+                2795 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "CAPTURE" "string literal" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21890  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52972,7 +53723,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2796 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "CAPTURE" "REMOVE" "string literal" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21192  */
+                2796 => { // PlanReplayerStmt: "PLAN" "REPLAYER" "CAPTURE" "REMOVE" "string literal" "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21908  */
         {
 
 // C: 		x := &ast.PlanReplayerStmt{
@@ -52992,7 +53743,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2797 => { // PlanReplayerDumpOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21211  */
+                2797 => { // PlanReplayerDumpOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21927  */
         {
 
 // C: 		$$ = nil
@@ -53001,7 +53752,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2798 => { // PlanReplayerDumpOpt: "WITH" "STATS" AsOfClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":21218  */
+                2798 => { // PlanReplayerDumpOpt: "WITH" "STATS" AsOfClause/* "grammar/mysql-tidb/adapted/parser_adapt.y":21934  */
         {
 
 // C: 		$$ = $3.(*ast.AsOfClause)
@@ -53010,7 +53761,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2799 => { // OptSpPdparams: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21228  */
+                2799 => { // OptSpPdparams: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21944  */
         {
 
 // C: 		$$ = []*ast.StoreParameter{}
@@ -53019,7 +53770,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2800 => { // OptSpPdparams: SpPdparams/* "grammar/mysql-tidb/adapted/parser_adapt.y":21235  */
+                2800 => { // OptSpPdparams: SpPdparams/* "grammar/mysql-tidb/adapted/parser_adapt.y":21951  */
         {
 
 // C: 		$$ = $1
@@ -53028,7 +53779,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2801 => { // SpPdparams: SpPdparams ',' SpPdparam/* "grammar/mysql-tidb/adapted/parser_adapt.y":21244  */
+                2801 => { // SpPdparams: SpPdparams ',' SpPdparam/* "grammar/mysql-tidb/adapted/parser_adapt.y":21960  */
         {
 
 // C: 		l := $1.([]*ast.StoreParameter)
@@ -53039,7 +53790,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2802 => { // SpPdparams: SpPdparam/* "grammar/mysql-tidb/adapted/parser_adapt.y":21253  */
+                2802 => { // SpPdparams: SpPdparam/* "grammar/mysql-tidb/adapted/parser_adapt.y":21969  */
         {
 
 // C: 		$$ = []*ast.StoreParameter{$1.(*ast.StoreParameter)}
@@ -53048,7 +53799,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2803 => { // SpPdparam: SpOptInout Identifier Type/* "grammar/mysql-tidb/adapted/parser_adapt.y":21262  */
+                2803 => { // SpPdparam: SpOptInout Identifier Type/* "grammar/mysql-tidb/adapted/parser_adapt.y":21978  */
         {
 
 // C: 		x := &ast.StoreParameter{
@@ -53062,7 +53813,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2804 => { // SpOptInout: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21276  */
+                2804 => { // SpOptInout: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21992  */
         {
 
 // C: 		$$ = ast.MODE_IN
@@ -53071,7 +53822,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2805 => { // SpOptInout: "IN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21283  */
+                2805 => { // SpOptInout: "IN"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21999  */
         {
 
 // C: 		$$ = ast.MODE_IN
@@ -53080,7 +53831,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2806 => { // SpOptInout: "OUT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21290  */
+                2806 => { // SpOptInout: "OUT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22006  */
         {
 
 // C: 		$$ = ast.MODE_OUT
@@ -53089,7 +53840,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2807 => { // SpOptInout: "INOUT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21297  */
+                2807 => { // SpOptInout: "INOUT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22013  */
         {
 
 // C: 		$$ = ast.MODE_INOUT
@@ -53098,7 +53849,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2810 => { // ProcedureStatementStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":21308  */
+                2810 => { // ProcedureStatementStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":22024  */
         {
 
 // C: 		var sel ast.StmtNode
@@ -53116,7 +53867,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2825 => { // ProcedureCursorSelectStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":21340  */
+                2825 => { // ProcedureCursorSelectStmt: SubSelect/* "grammar/mysql-tidb/adapted/parser_adapt.y":22056  */
         {
 
 // C: 		var sel ast.StmtNode
@@ -53134,7 +53885,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2827 => { // ProcedureUnlabeledBlock: ProcedureBlockContent/* "grammar/mysql-tidb/adapted/parser_adapt.y":21359  */
+                2827 => { // ProcedureUnlabeledBlock: ProcedureBlockContent/* "grammar/mysql-tidb/adapted/parser_adapt.y":22075  */
         {
 
 // C: 		$$ = $1
@@ -53143,7 +53894,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2828 => { // ProcedureDeclIdents: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":21368  */
+                2828 => { // ProcedureDeclIdents: Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":22084  */
         {
 
 // C: 		$$ = []string{strings.ToLower($1)}
@@ -53152,7 +53903,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2829 => { // ProcedureDeclIdents: ProcedureDeclIdents ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":21375  */
+                2829 => { // ProcedureDeclIdents: ProcedureDeclIdents ',' Identifier/* "grammar/mysql-tidb/adapted/parser_adapt.y":22091  */
         {
 
 // C: 		l := $1.([]string)
@@ -53163,7 +53914,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2830 => { // ProcedureOptDefault: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21386  */
+                2830 => { // ProcedureOptDefault: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22102  */
         {
 
 // C: 		$$ = nil
@@ -53172,7 +53923,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2831 => { // ProcedureOptDefault: "DEFAULT" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":21393  */
+                2831 => { // ProcedureOptDefault: "DEFAULT" Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":22109  */
         {
 
 // C: 		$$ = $2
@@ -53181,7 +53932,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2832 => { // ProcedureDecl: "DECLARE" ProcedureDeclIdents Type ProcedureOptDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":21402  */
+                2832 => { // ProcedureDecl: "DECLARE" ProcedureDeclIdents Type ProcedureOptDefault/* "grammar/mysql-tidb/adapted/parser_adapt.y":22118  */
         {
 
 // C: 		x := &ast.ProcedureDecl{
@@ -53197,7 +53948,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2833 => { // ProcedureDecl: "DECLARE" "identifier" "CURSOR" "FOR" ProcedureCursorSelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21416  */
+                2833 => { // ProcedureDecl: "DECLARE" "identifier" "CURSOR" "FOR" ProcedureCursorSelectStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":22132  */
         {
 
 // C: 		name := strings.ToLower($2)
@@ -53210,7 +53961,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2834 => { // ProcedureDecl: "DECLARE" ProcedureHandlerType "HANDLER" "FOR" ProcedureHcondList ProcedureProcStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21427  */
+                2834 => { // ProcedureDecl: "DECLARE" ProcedureHandlerType "HANDLER" "FOR" ProcedureHcondList ProcedureProcStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":22143  */
         {
 
 // C: 		$$ = &ast.ProcedureErrorControl{
@@ -53223,7 +53974,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2835 => { // ProcedureHandlerType: "CONTINUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21440  */
+                2835 => { // ProcedureHandlerType: "CONTINUE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22156  */
         {
 
 // C: 		$$ = ast.PROCEDUR_CONTINUE
@@ -53232,7 +53983,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2836 => { // ProcedureHandlerType: "EXIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21447  */
+                2836 => { // ProcedureHandlerType: "EXIT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22163  */
         {
 
 // C: 		$$ = ast.PROCEDUR_EXIT
@@ -53241,7 +53992,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2837 => { // ProcedureHcondList: ProcedureHcond/* "grammar/mysql-tidb/adapted/parser_adapt.y":21456  */
+                2837 => { // ProcedureHcondList: ProcedureHcond/* "grammar/mysql-tidb/adapted/parser_adapt.y":22172  */
         {
 
 // C: 		$$ = []ast.ErrNode{$1.(ast.ErrNode)}
@@ -53250,7 +54001,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2838 => { // ProcedureHcondList: ProcedureHcondList ',' ProcedureHcond/* "grammar/mysql-tidb/adapted/parser_adapt.y":21463  */
+                2838 => { // ProcedureHcondList: ProcedureHcondList ',' ProcedureHcond/* "grammar/mysql-tidb/adapted/parser_adapt.y":22179  */
         {
 
 // C: 		l := $1.([]ast.ErrNode)
@@ -53261,7 +54012,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2839 => { // ProcedureHcond: ProcedurceCond/* "grammar/mysql-tidb/adapted/parser_adapt.y":21474  */
+                2839 => { // ProcedureHcond: ProcedurceCond/* "grammar/mysql-tidb/adapted/parser_adapt.y":22190  */
         {
 
 // C: 		$$ = $1.(ast.ErrNode)
@@ -53270,7 +54021,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2840 => { // ProcedureHcond: "SQLWARNING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21482  */
+                2840 => { // ProcedureHcond: "SQLWARNING"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22198  */
         {
 
 // C: 		$$ = &ast.ProcedureErrorCon{
@@ -53281,7 +54032,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2841 => { // ProcedureHcond: "NOT" "FOUND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21492  */
+                2841 => { // ProcedureHcond: "NOT" "FOUND"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22208  */
         {
 
 // C: 		$$ = &ast.ProcedureErrorCon{
@@ -53292,7 +54043,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2842 => { // ProcedureHcond: "SQLEXCEPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21502  */
+                2842 => { // ProcedureHcond: "SQLEXCEPTION"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22218  */
         {
 
 // C: 		$$ = &ast.ProcedureErrorCon{
@@ -53303,7 +54054,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2843 => { // ProcedurceCond: NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":21513  */
+                2843 => { // ProcedurceCond: NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":22229  */
         {
 
 // C: 		$$ = &ast.ProcedureErrorVal{
@@ -53314,7 +54065,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2844 => { // ProcedurceCond: "SQLSTATE" optValue "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21522  */
+                2844 => { // ProcedurceCond: "SQLSTATE" optValue "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22238  */
         {
 
 // C: 		$$ = &ast.ProcedureErrorState{
@@ -53325,11 +54076,11 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2845 => { // optValue: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21532  */
+                2845 => { // optValue: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22248  */
         {}
                 }
 
-                2847 => { // ProcedureOpenCur: "OPEN" "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21537  */
+                2847 => { // ProcedureOpenCur: "OPEN" "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22253  */
         {
 
 // C: 		name := strings.ToLower($2)
@@ -53341,7 +54092,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2848 => { // ProcedureFetchInto: "FETCH" ProcedureOptFetchNo "identifier" "INTO" ProcedureFetchList/* "grammar/mysql-tidb/adapted/parser_adapt.y":21549  */
+                2848 => { // ProcedureFetchInto: "FETCH" ProcedureOptFetchNo "identifier" "INTO" ProcedureFetchList/* "grammar/mysql-tidb/adapted/parser_adapt.y":22265  */
         {
 
 // C: 		name := strings.ToLower($3)
@@ -53354,7 +54105,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2849 => { // ProcedureCloseCur: "CLOSE" "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21562  */
+                2849 => { // ProcedureCloseCur: "CLOSE" "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22278  */
         {
 
 // C: 		name := strings.ToLower($2)
@@ -53366,7 +54117,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2853 => { // ProcedureFetchList: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21580  */
+                2853 => { // ProcedureFetchList: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22296  */
         {
 
 // C: 		$$ = []string{strings.ToLower($1)}
@@ -53375,7 +54126,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2854 => { // ProcedureFetchList: ProcedureFetchList ',' "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21587  */
+                2854 => { // ProcedureFetchList: ProcedureFetchList ',' "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22303  */
         {
 
 // C: 		l := $1.([]string)
@@ -53386,7 +54137,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2855 => { // ProcedureDeclsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21598  */
+                2855 => { // ProcedureDeclsOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22314  */
         {
 
 // C: 		$$ = []ast.DeclNode{}
@@ -53395,7 +54146,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2856 => { // ProcedureDeclsOpt: ProcedureDecls/* "grammar/mysql-tidb/adapted/parser_adapt.y":21605  */
+                2856 => { // ProcedureDeclsOpt: ProcedureDecls/* "grammar/mysql-tidb/adapted/parser_adapt.y":22321  */
         {
 
 // C: 		$$ = $1
@@ -53404,7 +54155,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2857 => { // ProcedureDecls: ProcedureDecl ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":21614  */
+                2857 => { // ProcedureDecls: ProcedureDecl ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":22330  */
         {
 
 // C: 		$$ = []ast.DeclNode{$1.(ast.DeclNode)}
@@ -53413,7 +54164,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2858 => { // ProcedureDecls: ProcedureDecls ProcedureDecl ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":21621  */
+                2858 => { // ProcedureDecls: ProcedureDecls ProcedureDecl ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":22337  */
         {
 
 // C: 		l := $1.([]ast.DeclNode)
@@ -53424,7 +54175,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2859 => { // ProcedureProcStmts: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21632  */
+                2859 => { // ProcedureProcStmts: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22348  */
         {
 
 // C: 		$$ = []ast.StmtNode{}
@@ -53433,7 +54184,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2860 => { // ProcedureProcStmts: ProcedureProcStmts ProcedureProcStmt ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":21639  */
+                2860 => { // ProcedureProcStmts: ProcedureProcStmts ProcedureProcStmt ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":22355  */
         {
 
 // C: 		l := $1.([]ast.StmtNode)
@@ -53444,7 +54195,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2861 => { // ProcedureProcStmt1s: ProcedureProcStmt ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":21650  */
+                2861 => { // ProcedureProcStmt1s: ProcedureProcStmt ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":22366  */
         {
 
 // C: 		$$ = []ast.StmtNode{$1.(ast.StmtNode)}
@@ -53453,7 +54204,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2862 => { // ProcedureProcStmt1s: ProcedureProcStmt1s ProcedureProcStmt ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":21657  */
+                2862 => { // ProcedureProcStmt1s: ProcedureProcStmt1s ProcedureProcStmt ';'/* "grammar/mysql-tidb/adapted/parser_adapt.y":22373  */
         {
 
 // C: 		l := $1.([]ast.StmtNode)
@@ -53464,7 +54215,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2863 => { // ProcedureBlockContent: "BEGIN" ProcedureDeclsOpt ProcedureProcStmts "END"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21668  */
+                2863 => { // ProcedureBlockContent: "BEGIN" ProcedureDeclsOpt ProcedureProcStmts "END"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22384  */
         {
 
 // C: 		x := &ast.ProcedureBlock{
@@ -53477,7 +54228,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2864 => { // ProcedureIfstmt: "IF" ProcedureIf "END" "IF"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21681  */
+                2864 => { // ProcedureIfstmt: "IF" ProcedureIf "END" "IF"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22397  */
         {
 
 // C: 		$$ = &ast.ProcedureIfInfo{
@@ -53488,7 +54239,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2865 => { // ProcedureIf: Expression "THEN" ProcedureProcStmt1s procedurceElseIfs/* "grammar/mysql-tidb/adapted/parser_adapt.y":21692  */
+                2865 => { // ProcedureIf: Expression "THEN" ProcedureProcStmt1s procedurceElseIfs/* "grammar/mysql-tidb/adapted/parser_adapt.y":22408  */
         {
 
 // C: 		ifBlock := &ast.ProcedureIfBlock{
@@ -53504,7 +54255,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2866 => { // procedurceElseIfs: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21707  */
+                2866 => { // procedurceElseIfs: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22423  */
         {
 
 // C: 		$$ = nil
@@ -53513,7 +54264,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2867 => { // procedurceElseIfs: "ELSEIF" ProcedureIf/* "grammar/mysql-tidb/adapted/parser_adapt.y":21714  */
+                2867 => { // procedurceElseIfs: "ELSEIF" ProcedureIf/* "grammar/mysql-tidb/adapted/parser_adapt.y":22430  */
         {
 
 // C: 		$$ = &ast.ProcedureElseIfBlock{
@@ -53524,7 +54275,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2868 => { // procedurceElseIfs: "ELSE" ProcedureProcStmt1s/* "grammar/mysql-tidb/adapted/parser_adapt.y":21723  */
+                2868 => { // procedurceElseIfs: "ELSE" ProcedureProcStmt1s/* "grammar/mysql-tidb/adapted/parser_adapt.y":22439  */
         {
 
 // C: 		$$ = &ast.ProcedureElseBlock{
@@ -53535,7 +54286,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2869 => { // ProcedureCaseStmt: ProcedureSimpleCase/* "grammar/mysql-tidb/adapted/parser_adapt.y":21734  */
+                2869 => { // ProcedureCaseStmt: ProcedureSimpleCase/* "grammar/mysql-tidb/adapted/parser_adapt.y":22450  */
         {
 
 // C: 		$$ = $1
@@ -53544,7 +54295,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2870 => { // ProcedureCaseStmt: ProcedureSearchedCase/* "grammar/mysql-tidb/adapted/parser_adapt.y":21741  */
+                2870 => { // ProcedureCaseStmt: ProcedureSearchedCase/* "grammar/mysql-tidb/adapted/parser_adapt.y":22457  */
         {
 
 // C: 		$$ = $1
@@ -53553,7 +54304,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2871 => { // SimpleWhenThenList: SimpleWhenThen/* "grammar/mysql-tidb/adapted/parser_adapt.y":21750  */
+                2871 => { // SimpleWhenThenList: SimpleWhenThen/* "grammar/mysql-tidb/adapted/parser_adapt.y":22466  */
         {
 
 // C: 		$$ = []*ast.SimpleWhenThenStmt{$1.(*ast.SimpleWhenThenStmt)}
@@ -53562,7 +54313,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2872 => { // SimpleWhenThenList: SimpleWhenThenList SimpleWhenThen/* "grammar/mysql-tidb/adapted/parser_adapt.y":21757  */
+                2872 => { // SimpleWhenThenList: SimpleWhenThenList SimpleWhenThen/* "grammar/mysql-tidb/adapted/parser_adapt.y":22473  */
         {
 
 // C: 		l := $1.([]*ast.SimpleWhenThenStmt)
@@ -53573,7 +54324,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2873 => { // SearchedWhenThenList: SearchWhenThen/* "grammar/mysql-tidb/adapted/parser_adapt.y":21768  */
+                2873 => { // SearchedWhenThenList: SearchWhenThen/* "grammar/mysql-tidb/adapted/parser_adapt.y":22484  */
         {
 
 // C: 		$$ = []*ast.SearchWhenThenStmt{$1.(*ast.SearchWhenThenStmt)}
@@ -53582,7 +54333,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2874 => { // SearchedWhenThenList: SearchedWhenThenList SearchWhenThen/* "grammar/mysql-tidb/adapted/parser_adapt.y":21775  */
+                2874 => { // SearchedWhenThenList: SearchedWhenThenList SearchWhenThen/* "grammar/mysql-tidb/adapted/parser_adapt.y":22491  */
         {
 
 // C: 		l := $1.([]*ast.SearchWhenThenStmt)
@@ -53593,7 +54344,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2875 => { // SimpleWhenThen: "WHEN" Expression "THEN" ProcedureProcStmt1s/* "grammar/mysql-tidb/adapted/parser_adapt.y":21786  */
+                2875 => { // SimpleWhenThen: "WHEN" Expression "THEN" ProcedureProcStmt1s/* "grammar/mysql-tidb/adapted/parser_adapt.y":22502  */
         {
 
 // C: 		$$ = &ast.SimpleWhenThenStmt{
@@ -53605,7 +54356,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2876 => { // SearchWhenThen: "WHEN" Expression "THEN" ProcedureProcStmt1s/* "grammar/mysql-tidb/adapted/parser_adapt.y":21798  */
+                2876 => { // SearchWhenThen: "WHEN" Expression "THEN" ProcedureProcStmt1s/* "grammar/mysql-tidb/adapted/parser_adapt.y":22514  */
         {
 
 // C: 		$$ = &ast.SearchWhenThenStmt{
@@ -53617,7 +54368,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2877 => { // ElseCaseOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21809  */
+                2877 => { // ElseCaseOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22525  */
         {
 
 // C: 		$$ = nil
@@ -53626,7 +54377,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2878 => { // ElseCaseOpt: "ELSE" ProcedureProcStmt1s/* "grammar/mysql-tidb/adapted/parser_adapt.y":21816  */
+                2878 => { // ElseCaseOpt: "ELSE" ProcedureProcStmt1s/* "grammar/mysql-tidb/adapted/parser_adapt.y":22532  */
         {
 
 // C: 		$$ = $2.([]ast.StmtNode)
@@ -53635,7 +54386,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2879 => { // ProcedureSimpleCase: "CASE" Expression SimpleWhenThenList ElseCaseOpt "END" "CASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21825  */
+                2879 => { // ProcedureSimpleCase: "CASE" Expression SimpleWhenThenList ElseCaseOpt "END" "CASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22541  */
         {
 
 // C: 		caseStmt := &ast.SimpleCaseStmt{
@@ -53651,7 +54402,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2880 => { // ProcedureSearchedCase: "CASE" SearchedWhenThenList ElseCaseOpt "END" "CASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21841  */
+                2880 => { // ProcedureSearchedCase: "CASE" SearchedWhenThenList ElseCaseOpt "END" "CASE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22557  */
         {
 
 // C: 		caseStmt := &ast.SearchCaseStmt{
@@ -53666,7 +54417,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2881 => { // ProcedureUnlabelLoopBlock: ProcedureUnlabelLoopStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21856  */
+                2881 => { // ProcedureUnlabelLoopBlock: ProcedureUnlabelLoopStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":22572  */
         {
 
 // C: 		$$ = $1
@@ -53675,7 +54426,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2882 => { // ProcedureUnlabelLoopStmt: "WHILE" Expression "DO" ProcedureProcStmt1s "END" "WHILE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21865  */
+                2882 => { // ProcedureUnlabelLoopStmt: "WHILE" Expression "DO" ProcedureProcStmt1s "END" "WHILE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22581  */
         {
 
 // C: 		$$ = &ast.ProcedureWhileStmt{
@@ -53687,7 +54438,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2883 => { // ProcedureUnlabelLoopStmt: "REPEAT" ProcedureProcStmt1s "UNTIL" Expression "END" "REPEAT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21875  */
+                2883 => { // ProcedureUnlabelLoopStmt: "REPEAT" ProcedureProcStmt1s "UNTIL" Expression "END" "REPEAT"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22591  */
         {
 
 // C: 		$$ = &ast.ProcedureRepeatStmt{
@@ -53699,7 +54450,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2884 => { // ProcedureLabeledBlock: "identifier" ':' ProcedureBlockContent ProcedurceLabelOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21887  */
+                2884 => { // ProcedureLabeledBlock: "identifier" ':' ProcedureBlockContent ProcedurceLabelOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":22603  */
         {
 
 // C: 		labelBlock := &ast.ProcedureLabelBlock{
@@ -53716,7 +54467,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2885 => { // ProcedurceLabelOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":21904  */
+                2885 => { // ProcedurceLabelOpt: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22620  */
         {
 
 // C: 		$$ = ""
@@ -53725,7 +54476,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2886 => { // ProcedurceLabelOpt: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21911  */
+                2886 => { // ProcedurceLabelOpt: "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22627  */
         {
 
 // C: 		$$ = $1
@@ -53734,7 +54485,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2887 => { // ProcedurelabeledLoopStmt: "identifier" ':' ProcedureUnlabelLoopStmt ProcedurceLabelOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21920  */
+                2887 => { // ProcedurelabeledLoopStmt: "identifier" ':' ProcedureUnlabelLoopStmt ProcedurceLabelOpt/* "grammar/mysql-tidb/adapted/parser_adapt.y":22636  */
         {
 
 // C: 		labelLoop := &ast.ProcedureLabelLoop{
@@ -53751,7 +54502,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2888 => { // ProcedureIterate: "ITERATE" "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21937  */
+                2888 => { // ProcedureIterate: "ITERATE" "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22653  */
         {
 
 // C: 		$$ = &ast.ProcedureJump{
@@ -53763,7 +54514,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2889 => { // ProcedureLeave: "LEAVE" "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":21949  */
+                2889 => { // ProcedureLeave: "LEAVE" "identifier"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22665  */
         {
 
 // C: 		$$ = &ast.ProcedureJump{
@@ -53775,7 +54526,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2902 => { // CreateProcedureStmt: "CREATE" "PROCEDURE" IfNotExists TableName '(' OptSpPdparams ')' ProcedureProcStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":21993  */
+                2902 => { // CreateProcedureStmt: "CREATE" "PROCEDURE" IfNotExists TableName '(' OptSpPdparams ')' ProcedureProcStmt/* "grammar/mysql-tidb/adapted/parser_adapt.y":22709  */
         {
 
 // C: 		x := &ast.ProcedureInfo{
@@ -53799,7 +54550,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2903 => { // DropProcedureStmt: "DROP" "PROCEDURE" IfExists TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":22020  */
+                2903 => { // DropProcedureStmt: "DROP" "PROCEDURE" IfExists TableName/* "grammar/mysql-tidb/adapted/parser_adapt.y":22736  */
         {
 
 // C: 		$$ = &ast.DropProcedureStmt{
@@ -53811,7 +54562,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2904 => { // CalibrateResourceStmt: "CALIBRATE" "RESOURCE" CalibrateOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22038  */
+                2904 => { // CalibrateResourceStmt: "CALIBRATE" "RESOURCE" CalibrateOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22754  */
         {
 
 // C: 		$$ = $3.(*ast.CalibrateResourceStmt)
@@ -53820,7 +54571,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2905 => { // CalibrateOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22046  */
+                2905 => { // CalibrateOption: %empty/* "grammar/mysql-tidb/adapted/parser_adapt.y":22762  */
         {
 
 // C: 		$$ = &ast.CalibrateResourceStmt{}
@@ -53829,7 +54580,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2906 => { // CalibrateOption: DynamicCalibrateOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":22053  */
+                2906 => { // CalibrateOption: DynamicCalibrateOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":22769  */
         {
 
 // C: 		$$ = &ast.CalibrateResourceStmt{
@@ -53840,7 +54591,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2907 => { // CalibrateOption: CalibrateResourceWorkloadOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22062  */
+                2907 => { // CalibrateOption: CalibrateResourceWorkloadOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22778  */
         {
 
 // C: 		$$ = &ast.CalibrateResourceStmt{
@@ -53851,7 +54602,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2908 => { // DynamicCalibrateOptionList: DynamicCalibrateResourceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22073  */
+                2908 => { // DynamicCalibrateOptionList: DynamicCalibrateResourceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22789  */
         {
 
 // C: 		$$ = []*ast.DynamicCalibrateResourceOption{$1.(*ast.DynamicCalibrateResourceOption)}
@@ -53860,7 +54611,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2909 => { // DynamicCalibrateOptionList: DynamicCalibrateOptionList DynamicCalibrateResourceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22080  */
+                2909 => { // DynamicCalibrateOptionList: DynamicCalibrateOptionList DynamicCalibrateResourceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22796  */
         {
 
 // C: 		if $1.([]*ast.DynamicCalibrateResourceOption)[0].Tp == $2.(*ast.DynamicCalibrateResourceOption).Tp ||
@@ -53874,7 +54625,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2910 => { // DynamicCalibrateOptionList: DynamicCalibrateOptionList ',' DynamicCalibrateResourceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22092  */
+                2910 => { // DynamicCalibrateOptionList: DynamicCalibrateOptionList ',' DynamicCalibrateResourceOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22808  */
         {
 
 // C: 		if $1.([]*ast.DynamicCalibrateResourceOption)[0].Tp == $3.(*ast.DynamicCalibrateResourceOption).Tp ||
@@ -53888,7 +54639,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2911 => { // DynamicCalibrateResourceOption: "START_TIME" EqOpt Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":22106  */
+                2911 => { // DynamicCalibrateResourceOption: "START_TIME" EqOpt Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":22822  */
         {
 
 // C: 		$$ = &ast.DynamicCalibrateResourceOption{Tp: ast.CalibrateStartTime, Ts: $3.(ast.ExprNode)}
@@ -53897,7 +54648,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2912 => { // DynamicCalibrateResourceOption: "END_TIME" EqOpt Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":22113  */
+                2912 => { // DynamicCalibrateResourceOption: "END_TIME" EqOpt Expression/* "grammar/mysql-tidb/adapted/parser_adapt.y":22829  */
         {
 
 // C: 		$$ = &ast.DynamicCalibrateResourceOption{Tp: ast.CalibrateEndTime, Ts: $3.(ast.ExprNode)}
@@ -53906,7 +54657,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2913 => { // DynamicCalibrateResourceOption: "DURATION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22120  */
+                2913 => { // DynamicCalibrateResourceOption: "DURATION" EqOpt "string literal"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22836  */
         {
 
 // C: 		_, err := duration.ParseDuration($3)
@@ -53920,7 +54671,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2914 => { // DynamicCalibrateResourceOption: "DURATION" EqOpt "INTERVAL" Expression TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":22132  */
+                2914 => { // DynamicCalibrateResourceOption: "DURATION" EqOpt "INTERVAL" Expression TimeUnit/* "grammar/mysql-tidb/adapted/parser_adapt.y":22848  */
         {
 
 // C: 		$$ = &ast.DynamicCalibrateResourceOption{Tp: ast.CalibrateDuration, Ts: $4.(ast.ExprNode), Unit: $5.(ast.TimeUnitType)}
@@ -53929,7 +54680,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2915 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "TPCC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22141  */
+                2915 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "TPCC"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22857  */
         {
 
 // C: 		$$ = ast.TPCC
@@ -53938,7 +54689,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2916 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "OLTP_READ_WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22148  */
+                2916 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "OLTP_READ_WRITE"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22864  */
         {
 
 // C: 		$$ = ast.OLTPREADWRITE
@@ -53947,7 +54698,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2917 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "OLTP_READ_ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22155  */
+                2917 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "OLTP_READ_ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22871  */
         {
 
 // C: 		$$ = ast.OLTPREADONLY
@@ -53956,7 +54707,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2918 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "OLTP_WRITE_ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22162  */
+                2918 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "OLTP_WRITE_ONLY"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22878  */
         {
 
 // C: 		$$ = ast.OLTPWRITEONLY
@@ -53965,7 +54716,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2919 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "TPCH_10"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22169  */
+                2919 => { // CalibrateResourceWorkloadOption: "WORKLOAD" "TPCH_10"/* "grammar/mysql-tidb/adapted/parser_adapt.y":22885  */
         {
 
 // C: 		$$ = ast.TPCH10
@@ -53974,7 +54725,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2920 => { // AddQueryWatchStmt: "QUERY" "WATCH" "ADD" QueryWatchOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":22184  */
+                2920 => { // AddQueryWatchStmt: "QUERY" "WATCH" "ADD" QueryWatchOptionList/* "grammar/mysql-tidb/adapted/parser_adapt.y":22900  */
         {
 
 // C: 		$$ = &ast.AddQueryWatchStmt{
@@ -53985,7 +54736,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2921 => { // QueryWatchOptionList: QueryWatchOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22195  */
+                2921 => { // QueryWatchOptionList: QueryWatchOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22911  */
         {
 
 // C: 		$$ = []*ast.QueryWatchOption{$1.(*ast.QueryWatchOption)}
@@ -53994,7 +54745,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2922 => { // QueryWatchOptionList: QueryWatchOptionList QueryWatchOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22202  */
+                2922 => { // QueryWatchOptionList: QueryWatchOptionList QueryWatchOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22918  */
         {
 
 // C: 		if !ast.CheckQueryWatchAppend($1.([]*ast.QueryWatchOption), $2.(*ast.QueryWatchOption)) {
@@ -54007,7 +54758,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2923 => { // QueryWatchOptionList: QueryWatchOptionList ',' QueryWatchOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22213  */
+                2923 => { // QueryWatchOptionList: QueryWatchOptionList ',' QueryWatchOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22929  */
         {
 
 // C: 		if !ast.CheckQueryWatchAppend($1.([]*ast.QueryWatchOption), $3.(*ast.QueryWatchOption)) {
@@ -54020,7 +54771,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2924 => { // QueryWatchOption: "RESOURCE" "GROUP" ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":22226  */
+                2924 => { // QueryWatchOption: "RESOURCE" "GROUP" ResourceGroupName/* "grammar/mysql-tidb/adapted/parser_adapt.y":22942  */
         {
 
 // C: 		$$ = &ast.QueryWatchOption{
@@ -54034,7 +54785,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2925 => { // QueryWatchOption: "RESOURCE" "GROUP" UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":22238  */
+                2925 => { // QueryWatchOption: "RESOURCE" "GROUP" UserVariable/* "grammar/mysql-tidb/adapted/parser_adapt.y":22954  */
         {
 
 // C: 		$$ = &ast.QueryWatchOption{
@@ -54048,7 +54799,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2926 => { // QueryWatchOption: "ACTION" EqOpt ResourceGroupRunawayActionOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22250  */
+                2926 => { // QueryWatchOption: "ACTION" EqOpt ResourceGroupRunawayActionOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22966  */
         {
 
 // C: 		$$ = &ast.QueryWatchOption{
@@ -54060,7 +54811,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2927 => { // QueryWatchOption: QueryWatchTextOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22260  */
+                2927 => { // QueryWatchOption: QueryWatchTextOption/* "grammar/mysql-tidb/adapted/parser_adapt.y":22976  */
         {
 
 // C: 		$$ = &ast.QueryWatchOption{
@@ -54072,7 +54823,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2928 => { // QueryWatchTextOption: "SQL" "DIGEST" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":22272  */
+                2928 => { // QueryWatchTextOption: "SQL" "DIGEST" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":22988  */
         {
 
 // C: 		$$ = &ast.QueryWatchTextOption{
@@ -54084,7 +54835,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2929 => { // QueryWatchTextOption: "PLAN" "DIGEST" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":22282  */
+                2929 => { // QueryWatchTextOption: "PLAN" "DIGEST" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":22998  */
         {
 
 // C: 		$$ = &ast.QueryWatchTextOption{
@@ -54096,7 +54847,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2930 => { // QueryWatchTextOption: "SQL" "TEXT" ResourceGroupRunawayWatchOption "TO" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":22292  */
+                2930 => { // QueryWatchTextOption: "SQL" "TEXT" ResourceGroupRunawayWatchOption "TO" SimpleExpr/* "grammar/mysql-tidb/adapted/parser_adapt.y":23008  */
         {
 
 // C: 		$$ = &ast.QueryWatchTextOption{
@@ -54109,7 +54860,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
 }
                 }
 
-                2931 => { // DropQueryWatchStmt: "QUERY" "WATCH" "REMOVE" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":22305  */
+                2931 => { // DropQueryWatchStmt: "QUERY" "WATCH" "REMOVE" NUM/* "grammar/mysql-tidb/adapted/parser_adapt.y":23021  */
         {
 
 // C: 		$$ = &ast.DropQueryWatchStmt{
@@ -54121,7 +54872,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
                 }
 
 
-/* "/tmp/tidb_gen2.rs":54125  */
+/* "src/dialect/my/parser_gen.rs":54876  */
 
                     yy__ => {}
                 }

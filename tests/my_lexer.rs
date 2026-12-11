@@ -1,0 +1,197 @@
+//! MySQL P2 首片词法 golden：TiDB `lexer.go` 最小移植的覆盖与偏差。
+//!
+//! 覆盖：标识符（裸/反引号/大小写）、整数/小数/浮点、单双引号字符串
+//! （反斜杠转义 + 同引号加倍）、关键字（含 `DUAL`）、标点、`=`、注释、
+//! EOF；错误：未闭合字符串/块注释、hex/bit 字面量、TiDB 专有语句首关键字。
+
+use dendro_parse::dialect::my::lexer::{LexLit, MyLexer, MyToken, LEX_ILLEGAL};
+use dendro_parse::dialect::my::parser_gen::{
+    as_, decLit_, dual_, eq_, falseKwd_, floatLit_, from_, identifier_, intLit_, null_,
+    selectKwd_, stringLit_, trueKwd_, where_,
+};
+use dendro_parse::ParseError;
+
+fn lex_all(sql: &str) -> Vec<MyToken> {
+    let mut lx = MyLexer::new(sql);
+    let mut out = Vec::new();
+    while let Some(t) = lx.next_token() {
+        if t.sym == LEX_ILLEGAL {
+            out.push(t);
+            break;
+        }
+        out.push(t);
+    }
+    out
+}
+
+#[test]
+fn keyword_and_punctuation_stream() {
+    let ts = lex_all("SELECT col FROM t WHERE x = 1");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![selectKwd_, identifier_, from_, identifier_, where_, identifier_, eq_, intLit_]
+    );
+    assert_eq!(ts[1].sval.as_deref(), Some("col"));
+    assert_eq!(ts[3].sval.as_deref(), Some("t"));
+    assert_eq!(ts[5].sval.as_deref(), Some("x"));
+    assert_eq!(ts[7].lit, Some(LexLit::Int(1)));
+    assert_eq!((ts[7].start, ts[7].end), (28, 29));
+
+    // 单字符 token 直接给 ASCII 码。
+    let ts = lex_all("a, b.c*d; (e)");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![
+            identifier_, b',' as i32, identifier_, b'.' as i32, identifier_, b'*' as i32,
+            identifier_, b';' as i32, b'(' as i32, identifier_, b')' as i32,
+        ]
+    );
+}
+
+#[test]
+fn keywords_are_ascii_case_insensitive() {
+    let ts = lex_all("sElEcT TRUE false NuLl AS DUAL");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![selectKwd_, trueKwd_, falseKwd_, null_, as_, dual_]
+    );
+    // 关键字 token 不携带 ident 载荷（与 `%token <ident>` 的 null 值一致）。
+    assert!(ts.iter().all(|t| t.sval.is_none()));
+}
+
+#[test]
+fn identifiers_preserve_case_and_backticks() {
+    let ts = lex_all("AbC `a``b` `select`");
+    assert_eq!(ts[0].sym, identifier_);
+    assert_eq!(ts[0].sval.as_deref(), Some("AbC"));
+    assert_eq!(ts[1].sym, identifier_);
+    assert_eq!(ts[1].sval.as_deref(), Some("a`b"));
+    // 反引号里的关键字不参与关键字匹配。
+    assert_eq!(ts[2].sym, identifier_);
+    assert_eq!(ts[2].sval.as_deref(), Some("select"));
+}
+
+#[test]
+fn numeric_literals() {
+    let ts = lex_all("1 1.5 1e3 .5 2E-2");
+    assert_eq!(ts.len(), 5);
+    assert_eq!(ts[0].sym, intLit_);
+    assert_eq!(ts[0].lit, Some(LexLit::Int(1)));
+    assert_eq!(ts[1].sym, decLit_);
+    assert_eq!(ts[1].lit, Some(LexLit::Decimal("1.5".into())));
+    assert_eq!(ts[2].sym, floatLit_);
+    assert_eq!(ts[2].lit, Some(LexLit::Float("1e3".into())));
+    assert_eq!(ts[3].sym, decLit_);
+    assert_eq!(ts[3].lit, Some(LexLit::Decimal(".5".into())));
+    assert_eq!(ts[4].sym, floatLit_);
+    assert_eq!(ts[4].lit, Some(LexLit::Float("2E-2".into())));
+}
+
+#[test]
+fn string_literals_unescape() {
+    let ts = lex_all("'a\\nb' 'a''b' \"a\"\"b\" 'a\\\\b' '\\%' '\\_' '\\x'");
+    assert_eq!(ts[0].sym, stringLit_);
+    assert_eq!(ts[0].sval.as_deref(), Some("a\nb"));
+    assert_eq!(ts[1].sval.as_deref(), Some("a'b"));
+    assert_eq!(ts[2].sym, stringLit_);
+    assert_eq!(ts[2].sval.as_deref(), Some("a\"b"));
+    assert_eq!(ts[3].sval.as_deref(), Some("a\\b"));
+    // `\%` / `\_` 保留反斜杠（MySQL LIKE 模式语义）。
+    assert_eq!(ts[4].sval.as_deref(), Some("\\%"));
+    assert_eq!(ts[5].sval.as_deref(), Some("\\_"));
+    // 未识别转义丢弃反斜杠、保留字符。
+    assert_eq!(ts[6].sval.as_deref(), Some("x"));
+}
+
+#[test]
+fn comments_are_skipped() {
+    let ts = lex_all("-- line\nSELECT /* block */ 1 # hash\n");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(syms, vec![selectKwd_, intLit_]);
+}
+
+#[test]
+fn eof_and_empty_input() {
+    let mut lx = MyLexer::new("");
+    assert!(lx.next_token().is_none());
+}
+
+#[test]
+fn lexical_errors_are_loud_with_spans_and_kind() {
+    // 未闭合字符串
+    let mut lx = MyLexer::new("SELECT 'x");
+    assert_eq!(lx.next_token().map(|t| t.sym), Some(selectKwd_));
+    let t = lx.next_token().expect("error token");
+    assert_eq!(t.sym, LEX_ILLEGAL);
+    match lx.take_error() {
+        Some(ParseError::Syntax { message, span }) => {
+            assert!(message.contains("unterminated string literal"), "{message}");
+            assert_eq!((span.start.offset, span.end.offset), (7, 9));
+        }
+        other => panic!("expected Syntax, got {other:?}"),
+    }
+
+    // 未闭合块注释
+    let mut lx = MyLexer::new("/* x");
+    let t = lx.next_token().expect("error token");
+    assert_eq!(t.sym, LEX_ILLEGAL);
+    assert!(matches!(
+        lx.take_error(),
+        Some(ParseError::Syntax { ref message, .. }) if message.contains("unterminated block comment")
+    ));
+
+    // 十六进制/位字面量：显式 Unsupported（不静默拆成 0 + 标识符）。
+    for sql in ["0x1f", "0b101"] {
+        let mut lx = MyLexer::new(sql);
+        let t = lx.next_token().expect("error token");
+        assert_eq!(t.sym, LEX_ILLEGAL);
+        assert!(matches!(
+            lx.take_error(),
+            Some(ParseError::Unsupported { ref production, .. })
+                if production == "hexadecimal/bit literal"
+        ));
+    }
+}
+
+#[test]
+fn tidb_statement_keywords_unsupported_only_at_statement_start() {
+    // 语句起始（含分号后）：显式 Unsupported。
+    for (sql, production) in [
+        ("ADMIN SHOW PLACEMENT", "TiDB-specific statement ADMIN"),
+        ("SPLIT TABLE t", "TiDB-specific statement SPLIT"),
+        ("SELECT 1; FLASHBACK TABLE t TO t2", "TiDB-specific statement FLASHBACK"),
+        ("CREATE PLACEMENT POLICY p", "TiDB-specific statement CREATE PLACEMENT"),
+        ("SHOW PLACEMENT", "TiDB-specific statement SHOW PLACEMENT"),
+        ("SET CONFIG tidb_x = 1", "TiDB-specific statement SET CONFIG"),
+    ] {
+        let mut lx = MyLexer::new(sql);
+        let mut hit = None;
+        while let Some(t) = lx.next_token() {
+            if t.sym == LEX_ILLEGAL {
+                hit = lx.take_error();
+                break;
+            }
+        }
+        match hit {
+            Some(ParseError::Unsupported { production: got, .. }) => {
+                assert_eq!(got, production, "wrong production for {sql:?}");
+            }
+            other => panic!("expected TiDB Unsupported for {sql:?}, got {other:?}"),
+        }
+    }
+
+    // 反引号第二个词不参与双词前缀匹配（CREATE `x` PLACEMENT 不是 TiDB 语句）。
+    let ts = lex_all("CREATE `x` PLACEMENT");
+    assert_eq!(ts.len(), 3);
+    assert!(ts.iter().all(|t| t.sym == identifier_));
+
+    // 非语句起始：同名单词是普通标识符。
+    let ts = lex_all("SELECT admin, flashback");
+    assert_eq!(ts[1].sym, identifier_);
+    assert_eq!(ts[1].sval.as_deref(), Some("admin"));
+    assert_eq!(ts[3].sym, identifier_);
+    assert_eq!(ts[3].sval.as_deref(), Some("flashback"));
+}

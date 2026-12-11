@@ -6,11 +6,28 @@
 //!  fork bison -L rust 直出本模块 parser_gen.rs）。
 //!
 //! 方言基线：MySQL 兼容 = TiDB 所实现子集；TiDB 专有特性（ADMIN/SPLIT/
-//! PLACEMENT/FLASHBACK 等非 MySQL 语法）不支持——token 已在生成物中，
-//! 动作=Unsupported 桩，接入时按规则族手译并显式判定支持面。
+//! PLACEMENT/FLASHBACK 等非 MySQL 语法）不支持——词法器在语句起始位置对其
+//! 首关键字显式报 [`crate::error::ParseError::Unsupported`]（见 `lexer.rs`），
+//! 不静默当普通标识符。
 //!
-//! v0 状态：表 + 状态机编译入库；动作全桩；词法器待移植（TiDB
-//! lexer.go 语义，Apache-2.0 可详参）。
+//! P2 首片状态（2026-12-12）：词法（标识符/数字/字符串/少量关键字）+
+//! `SELECT` 五形态（`SELECT 1` / `SELECT 'x'` / `SELECT col` /
+//! `SELECT col FROM t` / `SELECT * FROM t`）的动作直译 + canonical unparse；
+//! 其余到达路径显式拒绝。账本：[`docs/ACTION-TRANSLATION-MYSQL.md`]。
 
+pub mod ast;
+// 接胶层：lexer.rs（TiDB lexer.go 最小移植）<-> parser_gen（YyLexer 协议）。
+pub mod bison_glue;
+#[allow(non_upper_case_globals)]
+pub mod lexer;
+// fork bison（coreseekdev/bison feat/lalr1-rust）-L rust 直出解析器。
+// 动作按规则族手译（P2 首片）；未译规则是空动作（默认 $$ = $1），
+// 但到达路径上的未译族已在动作里显式拒绝（`yyerror` + `YYERROR`）。
 #[allow(dead_code)]
 pub mod parser_gen;
+// 已支持 AST 子集的 canonical SQL 重建（parse -> unparse -> parse 同构）。
+pub mod unparse;
+
+pub use ast::ParseTree;
+pub use bison_glue::parse;
+pub use unparse::unparse;

@@ -1,0 +1,507 @@
+//! MySQL 词法器（P2 首片）：TiDB `lexer.go` 语义的最小移植。
+//!
+//! 覆盖范围（与 `docs/ACTION-TRANSLATION-MYSQL.md` 的“词法偏差”一致）：
+//! - 标识符：裸标识符（保留输入大小写；MySQL 关键字大小写不敏感）与反引号
+//!   标识符（`` ` `` 加倍表示一个反引号）；
+//! - 数字：整数（i64）、小数 `decLit`（如 `1.5` / `.5`）、浮点 `floatLit`
+//!   （带指数，如 `1e3` / `1.5e-2`）；十六进制/位字面量显式 Unsupported；
+//! - 字符串：单引号/双引号（MySQL 默认 sql_mode 下双引号 = 字符串），支持
+//!   反斜杠转义与同引号加倍；相邻字符串字面量由语法层 `StringLiteral`
+//!   规则拼接；
+//! - 关键字：`SELECT`/`FROM`/`WHERE`/`AS`/`TRUE`/`FALSE`/`NULL`（切片所需）
+//!   以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；其余单词一律按标识符；
+//! - 标点/运算符：`,` `.` `*` `;` `(` `)` 以 ASCII 码直接返回（语法里的
+//!   单字符 token）；`=` 返回具名 token `eq`（语法写作 `"="`）；
+//! - 注释：`-- `（后随空白）、`#` 行注释、`/* … */` 块注释（不做
+//!   `/*! … */` 可执行注释语义，按普通注释跳过）；
+//! - 输入结束返回 [`YYEOF_`](super::parser_gen::YYEOF_)。
+//!
+//! TiDB 专有语句的**首关键字**（ADMIN/SPLIT/PLACEMENT/FLASHBACK/CALIBRATE/
+//! TRACE/RECOMMEND/TIFLASH）在语句起始位置被识别为显式
+//! [`ParseError::Unsupported`]（TiDB 方言边界，MySQL 不做这些语法）；
+//! 其余位置同名单词仍是普通标识符（如 `SELECT admin`）。
+//!
+//! 词法错误通过 `err` 字段 + [`LEX_ILLEGAL`] 占位 token 传递，由接胶层转成
+//! 带字节区间的 [`ParseError`]；绝不静默跳过。
+
+use super::parser_gen::{
+    as_, decLit_, dual_, eq_, falseKwd_, floatLit_, from_, identifier_, intLit_, null_,
+    selectKwd_, stringLit_, trueKwd_, where_,
+};
+use crate::error::ParseError;
+use crate::span::Span;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// 词法非法标记（`err` 字段挂起时占位）。
+pub const LEX_ILLEGAL: i32 = -3;
+
+/// `%token <item>` 数字字面量载荷（接胶层写入 `YySymType.item`）。
+#[derive(Debug, Clone, PartialEq)]
+pub enum LexLit {
+    /// `intLit`：i64 值。
+    Int(i64),
+    /// `floatLit`：原文（含指数）。
+    Float(String),
+    /// `decLit`：原文（含小数点）。
+    Decimal(String),
+}
+
+/// 词法产物：符号号（generated parser 的外部 token 码或 ASCII）+ 区间 + 载荷。
+#[derive(Debug, Clone, PartialEq)]
+pub struct MyToken {
+    /// 外部 token 码（`parser_gen` 的 `pub const`，或单字符 ASCII）。
+    pub sym: i32,
+    /// 起始字节偏移。
+    pub start: usize,
+    /// 结束字节偏移（半开区间）。
+    pub end: usize,
+    /// `%token <ident>` 载荷：标识符原文（保留大小写）或已解转义的字符串。
+    pub sval: Option<String>,
+    /// `%token <item>` 载荷：数字字面量。
+    pub lit: Option<LexLit>,
+}
+
+impl MyToken {
+    pub fn span(&self, src: &str) -> Span {
+        Span::from_offsets(src, self.start, self.end)
+    }
+}
+
+/// 关键字表：MySQL 关键字大小写不敏感；值 = `parser_gen` 的 token 码。
+fn keyword_sym(word: &[u8]) -> Option<i32> {
+    static KW: OnceLock<HashMap<&'static str, i32>> = OnceLock::new();
+    let map = KW.get_or_init(|| {
+        HashMap::from([
+            ("SELECT", selectKwd_),
+            ("FROM", from_),
+            ("WHERE", where_),
+            ("AS", as_),
+            ("TRUE", trueKwd_),
+            ("FALSE", falseKwd_),
+            ("NULL", null_),
+            ("DUAL", dual_),
+        ])
+    });
+    let s = std::str::from_utf8(word).ok()?;
+    // ASCII 大小写不敏感整词匹配（MySQL 语义）。
+    if !s.is_ascii() {
+        return None;
+    }
+    let upper = s.to_ascii_uppercase();
+    map.get(upper.as_str()).copied()
+}
+
+/// TiDB 专有语句首关键字（MySQL 方言边界；语句起始位置出现即显式 Unsupported）。
+const TIDB_ONLY_STMT_START: &[&str] = &[
+    "ADMIN",
+    "SPLIT",
+    "PLACEMENT",
+    "FLASHBACK",
+    "CALIBRATE",
+    "TRACE",
+    "RECOMMEND",
+    "TIFLASH",
+];
+
+/// TiDB 专有语句的**双词前缀**（语句起始前两个标识符，均为大写）。
+/// 覆盖以 MySQL 常见关键字开头、但语义是 TiDB 扩展的语句。
+const TIDB_ONLY_STMT_PREFIX: &[(&str, &str)] = &[
+    ("CREATE", "PLACEMENT"),
+    ("ALTER", "PLACEMENT"),
+    ("DROP", "PLACEMENT"),
+    ("SHOW", "PLACEMENT"),
+    ("CREATE", "BINDING"),
+    ("DROP", "BINDING"),
+    ("SET", "CONFIG"),
+    ("SHOW", "STATS"),
+    ("SHOW", "BINDINGS"),
+    ("PLAN", "REPLAYER"),
+    ("IMPORT", "INTO"),
+];
+
+fn is_ident_start(c: u8) -> bool {
+    c.is_ascii_alphabetic() || c == b'_' || c == b'$' || c >= 0x80
+}
+
+fn is_ident_cont(c: u8) -> bool {
+    is_ident_start(c) || c.is_ascii_digit()
+}
+
+fn is_space(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c)
+}
+
+fn is_hex(c: u8) -> bool {
+    c.is_ascii_hexdigit()
+}
+
+/// MySQL 词法器（TiDB `lexer.go` 的最小语义移植）。
+pub struct MyLexer<'a> {
+    src: &'a [u8],
+    src_str: &'a str,
+    pos: usize,
+    /// 语句起始位置（用于 TiDB 专有语句的显式 Unsupported 判定）。
+    at_stmt_start: bool,
+    /// 语句起始的第一个词（大写；用于 `CREATE PLACEMENT` 这类双词前缀判定）。
+    stmt_prefix: Option<String>,
+    /// 挂起的词法错误（随下一个 token 交给接胶层）。
+    err: Option<ParseError>,
+}
+
+impl<'a> MyLexer<'a> {
+    pub fn new(src: &'a str) -> MyLexer<'a> {
+        MyLexer {
+            src: src.as_bytes(),
+            src_str: src,
+            pos: 0,
+            at_stmt_start: true,
+            stmt_prefix: None,
+            err: None,
+        }
+    }
+
+    fn eof(&self) -> bool {
+        self.pos >= self.src.len()
+    }
+
+    fn b(&self, i: usize) -> u8 {
+        self.src.get(i).copied().unwrap_or(0)
+    }
+
+    fn tok(&self, sym: i32, start: usize, end: usize) -> MyToken {
+        MyToken { sym, start, end, sval: None, lit: None }
+    }
+
+    fn tok_s(&self, sym: i32, start: usize, end: usize, s: String) -> MyToken {
+        MyToken { sym, start, end, sval: Some(s), lit: None }
+    }
+
+    fn tok_lit(&self, sym: i32, start: usize, end: usize, lit: LexLit) -> MyToken {
+        MyToken { sym, start, end, sval: None, lit: Some(lit) }
+    }
+
+    fn err_tok(&mut self, start: usize, end: usize, err: ParseError) -> MyToken {
+        self.pos = end;
+        self.err = Some(err);
+        self.tok(LEX_ILLEGAL, start, end)
+    }
+
+    fn unsupported(&mut self, start: usize, end: usize, production: &str) -> MyToken {
+        let err = ParseError::unsupported(
+            Span::from_offsets(self.src_str, start, end),
+            production.to_string(),
+        );
+        self.err_tok(start, end, err)
+    }
+
+    fn syntax_err(&mut self, start: usize, end: usize, msg: &str) -> MyToken {
+        let err = ParseError::syntax(Span::from_offsets(self.src_str, start, end), msg);
+        self.err_tok(start, end, err)
+    }
+
+    /// 取走挂起的词法错误（接胶层 `lex()` 用）。
+    pub fn take_error(&mut self) -> Option<ParseError> {
+        self.err.take()
+    }
+
+    /// 跳过空白与注释。返回 `false` 表示遇到未闭合块注释（`err` 已挂起）。
+    fn skip_trivia(&mut self) -> bool {
+        loop {
+            if self.eof() {
+                return true;
+            }
+            let c = self.b(self.pos);
+            if is_space(c) {
+                self.pos += 1;
+                continue;
+            }
+            // `-- ` 行注释（MySQL 要求 `--` 后跟空白/控制字符）。
+            if c == b'-'
+                && self.b(self.pos + 1) == b'-'
+                && (self.pos + 2 >= self.src.len() || self.b(self.pos + 2) <= b' ')
+            {
+                while !self.eof() && self.b(self.pos) != b'\n' {
+                    self.pos += 1;
+                }
+                continue;
+            }
+            // `#` 行注释。
+            if c == b'#' {
+                while !self.eof() && self.b(self.pos) != b'\n' {
+                    self.pos += 1;
+                }
+                continue;
+            }
+            // `/* … */` 块注释（`/*! … */` 也按普通注释处理，偏差见 docs）。
+            if c == b'/' && self.b(self.pos + 1) == b'*' {
+                let start = self.pos;
+                self.pos += 2;
+                loop {
+                    if self.pos + 1 >= self.src.len() {
+                        self.pos = self.src.len();
+                        self.err = Some(ParseError::syntax(
+                            Span::from_offsets(self.src_str, start, self.src.len()),
+                            "unterminated block comment",
+                        ));
+                        return false;
+                    }
+                    if self.b(self.pos) == b'*' && self.b(self.pos + 1) == b'/' {
+                        self.pos += 2;
+                        break;
+                    }
+                    self.pos += 1;
+                }
+                continue;
+            }
+            return true;
+        }
+    }
+
+    /// 下一个 token；`None` = 输入结束（接胶层转 `YYEOF_`）。
+    pub fn next_token(&mut self) -> Option<MyToken> {
+        if !self.skip_trivia() {
+            return Some(self.tok(LEX_ILLEGAL, self.pos, self.pos));
+        }
+        if self.eof() {
+            return None;
+        }
+        let start = self.pos;
+        let c = self.b(start);
+        let tok = match c {
+            b'`' => self.backtick_ident(start),
+            b'\'' | b'"' => self.string_lit(start, c),
+            b'0'..=b'9' => self.number(start, false),
+            b'.' if self.b(start + 1).is_ascii_digit() => self.number(start, true),
+            _ if is_ident_start(c) => self.ident_or_keyword(start),
+            b',' => self.punct(start, b',' as i32),
+            b';' => self.punct(start, b';' as i32),
+            b'(' => self.punct(start, b'(' as i32),
+            b')' => self.punct(start, b')' as i32),
+            b'*' => self.punct(start, b'*' as i32),
+            b'.' => self.punct(start, b'.' as i32),
+            b'=' => self.punct(start, eq_),
+            _ => {
+                let mut end = start + 1;
+                while end < self.src.len() && !self.src[end].is_ascii() {
+                    end += 1;
+                }
+                let ch = self.src_str[start..end].to_string();
+                self.syntax_err(start, end, &format!("unexpected character {ch:?}"))
+            }
+        };
+        // 语句起始状态：分号后为真，其余 token 消费后为假。
+        // 双词 TiDB 前缀（`CREATE PLACEMENT` 等）只在语句起始后紧跟第二个
+        // 标识符时有效；任何非标识符 token 都清空前缀。
+        if tok.sym == b';' as i32 {
+            self.at_stmt_start = true;
+            self.stmt_prefix = None;
+        } else {
+            self.at_stmt_start = false;
+            if tok.sym != identifier_ {
+                self.stmt_prefix = None;
+            }
+        }
+        Some(tok)
+    }
+
+    fn punct(&mut self, start: usize, sym: i32) -> MyToken {
+        self.pos = start + 1;
+        self.tok(sym, start, start + 1)
+    }
+
+    /// 反引号标识符：`` `a``b` `` → `a`b`（仅做双写还原，不处理反斜杠）。
+    fn backtick_ident(&mut self, start: usize) -> MyToken {
+        let mut buf: Vec<u8> = Vec::new();
+        self.pos = start + 1;
+        loop {
+            if self.eof() {
+                let end = self.src.len();
+                return self.syntax_err(start, end, "unterminated quoted identifier");
+            }
+            let c = self.b(self.pos);
+            if c == b'`' {
+                if self.b(self.pos + 1) == b'`' {
+                    buf.push(b'`');
+                    self.pos += 2;
+                    continue;
+                }
+                self.pos += 1;
+                break;
+            }
+            buf.push(c);
+            self.pos += 1;
+        }
+        let s = String::from_utf8_lossy(&buf).into_owned();
+        // 反引号标识符不参与 TiDB 双词前缀匹配。
+        self.stmt_prefix = None;
+        self.tok_s(identifier_, start, self.pos, s)
+    }
+
+    /// 单/双引号字符串：反斜杠转义 + 同引号加倍。
+    fn string_lit(&mut self, start: usize, quote: u8) -> MyToken {
+        let mut buf: Vec<u8> = Vec::new();
+        self.pos = start + 1;
+        loop {
+            if self.eof() {
+                let end = self.src.len();
+                return self.syntax_err(start, end, "unterminated string literal");
+            }
+            let c = self.b(self.pos);
+            if c == quote {
+                if self.b(self.pos + 1) == quote {
+                    buf.push(quote);
+                    self.pos += 2;
+                    continue;
+                }
+                self.pos += 1;
+                break;
+            }
+            if c == b'\\' {
+                self.pos += 1;
+                if self.eof() {
+                    return self.syntax_err(start, self.src.len(), "unterminated string literal");
+                }
+                let e = self.b(self.pos);
+                self.pos += 1;
+                match e {
+                    b'0' => buf.push(0),
+                    b'\'' => buf.push(b'\''),
+                    b'"' => buf.push(b'"'),
+                    b'b' => buf.push(0x08),
+                    b'n' => buf.push(b'\n'),
+                    b'r' => buf.push(b'\r'),
+                    b't' => buf.push(b'\t'),
+                    b'Z' => buf.push(0x1a),
+                    b'\\' => buf.push(b'\\'),
+                    // MySQL：`\%` / `\_` 保留反斜杠（供 LIKE 模式使用）。
+                    b'%' => {
+                        buf.push(b'\\');
+                        buf.push(b'%');
+                    }
+                    b'_' => {
+                        buf.push(b'\\');
+                        buf.push(b'_');
+                    }
+                    // 其余 `\x`：丢弃反斜杠，保留字符本身（MySQL 语义）。
+                    _ => {
+                        buf.push(e);
+                    }
+                }
+                continue;
+            }
+            buf.push(c);
+            self.pos += 1;
+        }
+        let s = String::from_utf8_lossy(&buf).into_owned();
+        self.tok_s(stringLit_, start, self.pos, s)
+    }
+
+    /// 数字：整数 / 小数 / 带指数浮点。`leading_dot` 表示以 `.` 开头。
+    fn number(&mut self, start: usize, leading_dot: bool) -> MyToken {
+        // 十六进制/位字面量显式 Unsupported（不静默拆成 0 + 标识符）。
+        if !leading_dot
+            && self.b(start) == b'0'
+            && matches!(self.b(start + 1), b'x' | b'X' | b'b' | b'B')
+            && (is_hex(self.b(start + 2)) || matches!(self.b(start + 2), b'0' | b'1'))
+        {
+            let mut end = start + 2;
+            while end < self.src.len() && (is_hex(self.b(end)) || self.b(end) == b'_') {
+                end += 1;
+            }
+            return self.unsupported(start, end, "hexadecimal/bit literal");
+        }
+
+        let mut is_float = false;
+        let mut is_decimal = leading_dot;
+        self.pos = start;
+        if leading_dot {
+            self.pos += 1; // '.'
+            while self.b(self.pos).is_ascii_digit() {
+                self.pos += 1;
+            }
+        } else {
+            while self.b(self.pos).is_ascii_digit() {
+                self.pos += 1;
+            }
+            if self.b(self.pos) == b'.' && self.b(self.pos + 1).is_ascii_digit() {
+                is_decimal = true;
+                self.pos += 1;
+                while self.b(self.pos).is_ascii_digit() {
+                    self.pos += 1;
+                }
+            }
+        }
+        // 指数（`e`/`E`，可选符号，至少一位数字）。
+        if matches!(self.b(self.pos), b'e' | b'E') {
+            let save = self.pos;
+            self.pos += 1;
+            if matches!(self.b(self.pos), b'+' | b'-') {
+                self.pos += 1;
+            }
+            if self.b(self.pos).is_ascii_digit() {
+                is_float = true;
+                while self.b(self.pos).is_ascii_digit() {
+                    self.pos += 1;
+                }
+            } else {
+                // 非法的指数后缀：回退，让 `e` 作为后续标识符处理。
+                self.pos = save;
+            }
+        }
+        let end = self.pos;
+        let raw = self.src_str[start..end].to_string();
+        if is_float {
+            self.tok_lit(floatLit_, start, end, LexLit::Float(raw))
+        } else if is_decimal {
+            self.tok_lit(decLit_, start, end, LexLit::Decimal(raw))
+        } else {
+            match raw.parse::<i64>() {
+                Ok(v) => self.tok_lit(intLit_, start, end, LexLit::Int(v)),
+                Err(_) => self.syntax_err(
+                    start,
+                    end,
+                    &format!("integer literal out of range for i64: {raw}"),
+                ),
+            }
+        }
+    }
+
+    /// 标识符/关键字；语句起始处的 TiDB 专有首关键字（及 `CREATE PLACEMENT`
+    /// 这类双词前缀）显式 Unsupported。
+    fn ident_or_keyword(&mut self, start: usize) -> MyToken {
+        let mut end = start;
+        while end < self.src.len() && is_ident_cont(self.b(end)) {
+            end += 1;
+        }
+        self.pos = end;
+        let raw = &self.src[start..end];
+        let upper = std::str::from_utf8(raw)
+            .ok()
+            .filter(|s| s.is_ascii())
+            .map(|s| s.to_ascii_uppercase());
+        if let Some(upper) = upper {
+            if self.at_stmt_start {
+                if TIDB_ONLY_STMT_START.contains(&upper.as_str()) {
+                    let production = format!("TiDB-specific statement {upper}");
+                    return self.unsupported(start, end, &production);
+                }
+                // 记录第一个词，供下一 token 做双词前缀判定。
+                self.stmt_prefix = Some(upper);
+            } else if let Some(first) = self.stmt_prefix.take() {
+                if TIDB_ONLY_STMT_PREFIX
+                    .iter()
+                    .any(|(a, b)| *a == first && *b == upper)
+                {
+                    let production = format!("TiDB-specific statement {first} {upper}");
+                    return self.unsupported(start, end, &production);
+                }
+            }
+        }
+        if let Some(sym) = keyword_sym(raw) {
+            return self.tok(sym, start, end);
+        }
+        let s = String::from_utf8_lossy(raw).into_owned();
+        self.tok_s(identifier_, start, end, s)
+    }
+}
