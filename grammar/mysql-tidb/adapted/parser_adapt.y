@@ -894,6 +894,12 @@ use crate::dialect::my::ast;
 	rsh          ">>"
 
 %token not2
+	/* JOIN 扩展（adapt）：`FULL` 在 TiDB 是非保留字（经 UnReservedKeyword 作
+	   别名）。为使 `t1 FULL [OUTER] JOIN t2` 可解析为 FULL JOIN（而不是把
+	   FULL 当裸别名再与后面的 JOIN 组合），词法器只在“前一个 token 能结束
+	   表引用/ON 表达式且紧跟 [OUTER] JOIN”时产出本 token；其余位置的 FULL
+	   仍是 `full`（非保留字）。放在 token 声明末尾以避免既有 token 编号平移。 */
+%token fullJoin "FULL_JOIN"
 %type	<expr>
 	Expression                      "expression"
 	MaxValueOrExpression            "maxvalue or expression"
@@ -1627,7 +1633,7 @@ use crate::dialect::my::ast;
 %right '('
 %left ')'
 %precedence higherThanParenthese
-%left join straightJoin inner cross left right full natural
+%left join straightJoin inner cross left right full natural fullJoin
 %precedence lowerThanOn
 %precedence on using
 %right assignmentEq
@@ -7420,9 +7426,9 @@ DeleteWithoutUsingStmt:
 
 // C: 		$$ = x
 
-// DML 片：单表 `DELETE FROM tbl [WHERE …]`。hint/priority/QUICK/IGNORE/
-// PARTITION/index hint 的非空形态已在各自规则里显式拒绝，这里再做防御性
-// 校验；`ORDER BY`/`LIMIT` 未译——显式拒绝（不静默丢弃）。
+// DML 扩展片：单表 `DELETE FROM tbl [WHERE …] [ORDER BY …] [LIMIT n]`。
+// hint/priority/QUICK/IGNORE/PARTITION/index hint 的非空形态已在各自规则里
+// 显式拒绝（`DELETE IGNORE` 仍不支持），这里再做防御性校验。
 let v_hints: ast::Item = $2;
 match v_hints {
     ast::Item::Empty => {}
@@ -7451,7 +7457,7 @@ let v_ignore: ast::Item = $5;
 match v_ignore {
     ast::Item::Bool(false) => {}
     _ => {
-        yyerror(&@5, "unsupported: IGNORE modifier");
+        yyerror(&@5, "unsupported: DELETE IGNORE");
         YYERROR();
     }
 }
@@ -7471,22 +7477,26 @@ match v_index_hints {
         YYERROR();
     }
 }
-let v_order: ast::Item = $12;
-match v_order {
-    ast::Item::Empty => {}
+let v_order_item: ast::Item = $12;
+let v_order = match v_order_item {
+    ast::Item::Empty => None,
+    ast::Item::OrderByClause(ob) => Some(ob),
     _ => {
         yyerror(&@12, "unsupported: ORDER BY in DELETE");
         YYERROR();
+        None
     }
-}
-let v_limit: ast::Item = $13;
-match v_limit {
-    ast::Item::Empty => {}
+};
+let v_limit_item: ast::Item = $13;
+let v_limit = match v_limit_item {
+    ast::Item::Empty => None,
+    ast::Item::Limit(l) => Some(l),
     _ => {
         yyerror(&@13, "unsupported: LIMIT clause in DELETE");
         YYERROR();
+        None
     }
-}
+};
 let v_tn_item: ast::Item = $7;
 let v_tn = match v_tn_item {
     ast::Item::TableName(t) => t,
@@ -7525,11 +7535,16 @@ let v_join = ast::Join {
     right: None,
     tp: ast::JoinType::CrossJoin,
     on: None,
+    r#using: Vec::new(),
+    natural_join: false,
+    straight_join: false,
     offset: yyflocs[(7) - 1].first,
 };
 (yyval).statement = ast::Statement::Delete(Box::new(ast::DeleteStmt {
     table_refs: ast::TableRefsClause { table_refs: Box::new(v_join) },
     where_clause: v_where,
+    order: v_order,
+    limit: v_limit,
     with: None,
     is_multi_table: false,
     quick: false,
@@ -9919,9 +9934,9 @@ IgnoreOptional:
 
 // C: 		$$ = true
 
-// DML 片：`INSERT IGNORE` / `UPDATE IGNORE` 未译——显式拒绝（不静默当普通 DML）。
-yyerror(&@1, "unsupported: IGNORE modifier");
-YYERROR();
+// DML 扩展片：`INSERT IGNORE` / `UPDATE IGNORE` 直译（`IgnoreErr`）。
+// `DELETE IGNORE` 仍由 `DeleteWithoutUsingStmt` 动作显式拒绝（见该规则）。
+(yyval).item = ast::Item::Bool(true);
 }
 
 IndexName:
@@ -10842,9 +10857,10 @@ InsertIntoStmt:
 // C: 		x.PartitionNames = $7.([]model.CIStr)
 // C: 		$$ = x
 
-// DML 片：`INSERT [INTO] tbl [(cols)] VALUES …` / `… SELECT …`。
-// 选项位（$2 hint / $3 priority / $4 IGNORE / $7 PARTITION / $9 ON DUPLICATE）
-// 的非空形态已在各自规则里显式拒绝，这里再做一次防御性校验（不静默丢）。
+// DML 扩展片：`INSERT [INTO] tbl [(cols)] VALUES …` / `… SELECT …`，含
+// `IGNORE` 与 `ON DUPLICATE KEY UPDATE`。选项位（$2 hint / $3 priority /
+// $7 PARTITION）的非空形态已在各自规则里显式拒绝，这里再做一次防御性校验
+// （不静默丢）。
 let v_ins_item: ast::Item = $8;
 let mut v_ins = match v_ins_item {
     ast::Item::InsertStmt(x) => x,
@@ -10872,7 +10888,7 @@ match v_priority {
 }
 let v_ignore: ast::Item = $4;
 match v_ignore {
-    ast::Item::Bool(false) => {}
+    ast::Item::Bool(b) => v_ins.ignore_err = b,
     _ => {
         yyerror(&@4, "unsupported: INSERT IGNORE");
         YYERROR();
@@ -10889,6 +10905,7 @@ match v_partitions {
 let v_on_duplicate: ast::Item = $9;
 match v_on_duplicate {
     ast::Item::Empty => {}
+    ast::Item::Assignments(v_assigns) => v_ins.on_duplicate = v_assigns,
     _ => {
         yyerror(&@9, "unsupported: INSERT ... ON DUPLICATE KEY UPDATE");
         YYERROR();
@@ -10913,6 +10930,9 @@ v_ins.table = ast::TableRefsClause {
         right: None,
         tp: ast::JoinType::CrossJoin,
         on: None,
+        r#using: Vec::new(),
+        natural_join: false,
+        straight_join: false,
         offset: yyflocs[(6) - 1].first,
     }),
 };
@@ -11365,9 +11385,16 @@ OnDuplicateKeyUpdate:
 
 // C: 		$$ = $5
 
-// DML 片：`ON DUPLICATE KEY UPDATE` 未译——显式拒绝（不静默丢弃 upsert）。
-yyerror(&@1, "unsupported: INSERT ... ON DUPLICATE KEY UPDATE");
-YYERROR();
+// DML 扩展片：直译 `ON DUPLICATE KEY UPDATE`（`InsertStmt.OnDuplicate`）。
+let v_assigns_item: ast::Item = $5;
+$$ = match v_assigns_item {
+    ast::Item::Assignments(_) => v_assigns_item,
+    _ => {
+        yyerror(&@5, "unsupported: ON DUPLICATE KEY UPDATE assignment list");
+        YYERROR();
+        ast::Item::Empty
+    }
+};
 }
 
 /************************************************************************************
@@ -11390,9 +11417,70 @@ ReplaceIntoStmt:
 // C: 		x.PartitionNames = $6.([]model.CIStr)
 // C: 		$$ = x
 
-// DML 片：`REPLACE INTO` 未译（`InsertStmt.IsReplace` 语义未接入）——显式拒绝。
-yyerror(&@1, "unsupported: REPLACE statement");
-YYERROR();
+// DML 扩展片：直译 `REPLACE [INTO] tbl [(cols)] VALUES … / SELECT …`。
+// `InsertStmt.IsReplace` 置位；hint/priority/PARTITION 的非空形态已在各自
+// 规则里显式拒绝，这里故作防御性校验。
+let v_ins_item: ast::Item = $7;
+let mut v_ins = match v_ins_item {
+    ast::Item::InsertStmt(x) => x,
+    _ => {
+        yyerror(&@7, "unsupported: REPLACE values");
+        YYERROR();
+        ast::InsertStmt::default()
+    }
+};
+let v_hints: ast::Item = $2;
+match v_hints {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: table optimizer hint");
+        YYERROR();
+    }
+}
+let v_priority: ast::Item = $3;
+match v_priority {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@3, "unsupported: REPLACE priority");
+        YYERROR();
+    }
+}
+let v_partitions: ast::Item = $6;
+match v_partitions {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@6, "unsupported: PARTITION selection");
+        YYERROR();
+    }
+}
+let v_tn_item: ast::Item = $5;
+let v_tn = match v_tn_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@5, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+v_ins.table = ast::TableRefsClause {
+    table_refs: Box::new(ast::Join {
+        left: Some(Box::new(ast::ResultSetNode::TableSource(ast::TableSource {
+            source: Box::new(ast::ResultSetNode::TableName(v_tn)),
+            as_name: String::new(),
+            offset: yyflocs[(5) - 1].first,
+        }))),
+        right: None,
+        tp: ast::JoinType::CrossJoin,
+        on: None,
+        r#using: Vec::new(),
+        natural_join: false,
+        straight_join: false,
+        offset: yyflocs[(5) - 1].first,
+    }),
+};
+v_ins.is_replace = true;
+v_ins.offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::Insert(Box::new(v_ins));
 }
 
 Literal:
@@ -16042,6 +16130,9 @@ $$ = match r {
         right: None,
         tp: ast::JoinType::CrossJoin,
         on: None,
+        r#using: Vec::new(),
+        natural_join: false,
+        straight_join: false,
         offset: @1.first,
     }),
     _ => {
@@ -16083,6 +16174,9 @@ $$ = ast::Item::Join(ast::Join {
     right: Some(Box::new(v_right)),
     tp: ast::JoinType::CrossJoin,
     on: None,
+    r#using: Vec::new(),
+    natural_join: false,
+    straight_join: false,
     offset: @1.first,
 });
 }
@@ -16435,6 +16529,9 @@ $$ = ast::Item::Join(ast::Join {
     right: Some(Box::new(v_right)),
     tp: ast::JoinType::CrossJoin,
     on: None,
+    r#using: Vec::new(),
+    natural_join: false,
+    straight_join: false,
     offset: @1.first,
 });
 }
@@ -16468,6 +16565,9 @@ $$ = ast::Item::Join(ast::Join {
     right: Some(Box::new(v_right)),
     tp: ast::JoinType::CrossJoin,
     on: Some(ast::OnCondition { expr: v_expr, offset: @4.first }),
+    r#using: Vec::new(),
+    natural_join: false,
+    straight_join: false,
     offset: @1.first,
 });
 }
@@ -16476,9 +16576,44 @@ $$ = ast::Item::Join(ast::Join {
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Tp: ast.CrossJoin, Using: $6.([]*ast.ColumnName)}
 
-  // JOIN 片边界：USING(...) 未译（AST 无 Using 字段的直译路径），显式拒绝。
-  yyerror(&@1, "unsupported: USING join condition");
-  YYERROR();
+// JOIN 扩展片：`USING (col, …)` 直译（`Join.Using`）。
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $3;
+let v_using_item: ast::Item = $6;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@3, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_using = match v_using_item {
+    ast::Item::ColumnNames(cols) => cols,
+    _ => {
+        yyerror(&@6, "unsupported: USING column list");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+    on: None,
+    r#using: v_using,
+    natural_join: false,
+    straight_join: false,
+    offset: @1.first,
+});
 }
 |	TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression
 	{
@@ -16519,6 +16654,9 @@ $$ = ast::Item::Join(ast::Join {
     right: Some(Box::new(v_right)),
     tp: v_tp,
     on: Some(ast::OnCondition { expr: v_expr, offset: @6.first }),
+    r#using: Vec::new(),
+    natural_join: false,
+    straight_join: false,
     offset: @1.first,
 });
 }
@@ -16527,36 +16665,167 @@ $$ = ast::Item::Join(ast::Join {
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Tp: $2.(ast.JoinType), Using: $8.([]*ast.ColumnName)}
 
-  // JOIN 片边界：USING(...) 未译，显式拒绝。
-  yyerror(&@1, "unsupported: USING join condition");
-  YYERROR();
+// JOIN 扩展片：`LEFT|RIGHT [OUTER] JOIN … USING (col, …)`。
+let left_item: ast::Item = $1;
+let jt_item: ast::Item = $2;
+let right_item: ast::Item = $5;
+let v_using_item: ast::Item = $8;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_tp = match jt_item {
+    ast::Item::JoinType(v_t) => v_t,
+    _ => {
+        yyerror(&@2, "unsupported: join type");
+        YYERROR();
+        ast::JoinType::CrossJoin
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@5, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_using = match v_using_item {
+    ast::Item::ColumnNames(cols) => cols,
+    _ => {
+        yyerror(&@8, "unsupported: USING column list");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: v_tp,
+    on: None,
+    r#using: v_using,
+    natural_join: false,
+    straight_join: false,
+    offset: @1.first,
+});
 }
 |	TableRef "NATURAL" "JOIN" TableRef
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $4.(ast.ResultSetNode), NaturalJoin: true}
 
-  // JOIN 片边界：NATURAL JOIN 未译，显式拒绝。
-  yyerror(&@1, "unsupported: NATURAL JOIN");
-  YYERROR();
+// JOIN 扩展片：`NATURAL JOIN`（无条件；`NaturalJoin` 置位）。
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $4;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@4, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+    on: None,
+    r#using: Vec::new(),
+    natural_join: true,
+    straight_join: false,
+    offset: @1.first,
+});
 }
 |	TableRef "NATURAL" JoinType OuterOpt "JOIN" TableRef
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $6.(ast.ResultSetNode), Tp: $3.(ast.JoinType), NaturalJoin: true}
 
-  // JOIN 片边界：NATURAL JOIN 未译，显式拒绝。
-  yyerror(&@1, "unsupported: NATURAL JOIN");
-  YYERROR();
+// JOIN 扩展片：`NATURAL LEFT|RIGHT [OUTER] JOIN`（无条件）。
+let left_item: ast::Item = $1;
+let jt_item: ast::Item = $3;
+let right_item: ast::Item = $6;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_tp = match jt_item {
+    ast::Item::JoinType(v_t) => v_t,
+    _ => {
+        yyerror(&@3, "unsupported: join type");
+        YYERROR();
+        ast::JoinType::CrossJoin
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@6, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: v_tp,
+    on: None,
+    r#using: Vec::new(),
+    natural_join: true,
+    straight_join: false,
+    offset: @1.first,
+});
 }
 |	TableRef "STRAIGHT_JOIN" TableRef
 	{
 
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true}
 
-  // JOIN 片边界：STRAIGHT_JOIN 未译，显式拒绝。
-  yyerror(&@1, "unsupported: STRAIGHT_JOIN");
-  YYERROR();
+// JOIN 扩展片：`STRAIGHT_JOIN`（无条件）。
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $3;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@3, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+    on: None,
+    r#using: Vec::new(),
+    natural_join: false,
+    straight_join: true,
+    offset: @1.first,
+});
 }
 |	TableRef "STRAIGHT_JOIN" TableRef "ON" Expression
 	{
@@ -16564,18 +16833,81 @@ $$ = ast::Item::Join(ast::Join {
 // C: 		on := &ast.OnCondition{Expr: $5}
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true, On: on}
 
-  // JOIN 片边界：STRAIGHT_JOIN 未译，显式拒绝。
-  yyerror(&@1, "unsupported: STRAIGHT_JOIN");
-  YYERROR();
+// JOIN 扩展片：`STRAIGHT_JOIN … ON`。
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $3;
+let v_expr: ast::Expr = $5;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@3, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+    on: Some(ast::OnCondition { expr: v_expr, offset: @4.first }),
+    r#using: Vec::new(),
+    natural_join: false,
+    straight_join: true,
+    offset: @1.first,
+});
 }
 |	TableRef "STRAIGHT_JOIN" TableRef "USING" '(' ColumnNameList ')'
 	{
 
+// C: 		on := nil
 // C: 		$$ = &ast.Join{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), StraightJoin: true, Using: $6.([]*ast.ColumnName)}
 
-  // JOIN 片边界：STRAIGHT_JOIN 未译，显式拒绝。
-  yyerror(&@1, "unsupported: STRAIGHT_JOIN");
-  YYERROR();
+// JOIN 扩展片：`STRAIGHT_JOIN … USING`。
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $3;
+let v_using_item: ast::Item = $6;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@3, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_using = match v_using_item {
+    ast::Item::ColumnNames(cols) => cols,
+    _ => {
+        yyerror(&@6, "unsupported: USING column list");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::CrossJoin,
+    on: None,
+    r#using: v_using,
+    natural_join: false,
+    straight_join: true,
+    offset: @1.first,
+});
 }
 
 JoinType:
@@ -16615,9 +16947,21 @@ LimitClause:
 
 // C: 		$$ = &ast.Limit{Count: $2.(ast.ValueExpr)}
 
-// DML 片：`UPDATE/DELETE … LIMIT` 未译——显式拒绝（不静默丢弃 LIMIT）。
-yyerror(&@1, "unsupported: LIMIT clause (UPDATE/DELETE)");
-YYERROR();
+// DML 扩展片：`UPDATE/DELETE … LIMIT n` 直译。
+let v_count_item: ast::Item = $2;
+let v_count = match v_count_item {
+    ast::Item::Expr(e) => e,
+    _ => {
+        yyerror(&@2, "unsupported: LIMIT count");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
+$$ = ast::Item::Limit(ast::Limit {
+    count: Some(Box::new(v_count)),
+    offset: None,
+    pos: @1.first,
+});
 }
 
 LimitOption:
@@ -22750,9 +23094,9 @@ UpdateStmtNoWith:
 // C: 		}
 // C: 		$$ = st
 
-// DML 片：单表 `UPDATE tbl SET … [WHERE …]`。hint/priority/IGNORE 的非空
-// 形态已在各自规则里显式拒绝，这里再做防御性校验；`ORDER BY`/`LIMIT` 与
-// 多表（`TableRef` 是 `*ast.Join`）未译——显式拒绝。
+// DML 扩展片：单表 `UPDATE [IGNORE] tbl SET … [WHERE …] [ORDER BY …]
+// [LIMIT n]`。hint/priority 的非空形态已在各自规则里显式拒绝，这里再做
+// 防御性校验；多表（`TableRef` 是 `*ast.Join`）未译——显式拒绝。
 let v_hints: ast::Item = $2;
 match v_hints {
     ast::Item::Empty => {}
@@ -22769,30 +23113,35 @@ match v_priority {
         YYERROR();
     }
 }
-let v_ignore: ast::Item = $4;
-match v_ignore {
-    ast::Item::Bool(false) => {}
+let v_ignore_item: ast::Item = $4;
+let v_ignore = match v_ignore_item {
+    ast::Item::Bool(b) => b,
     _ => {
         yyerror(&@4, "unsupported: IGNORE modifier");
         YYERROR();
+        false
     }
-}
-let v_order: ast::Item = $9;
-match v_order {
-    ast::Item::Empty => {}
+};
+let v_order_item: ast::Item = $9;
+let v_order = match v_order_item {
+    ast::Item::Empty => None,
+    ast::Item::OrderByClause(ob) => Some(ob),
     _ => {
         yyerror(&@9, "unsupported: ORDER BY in UPDATE");
         YYERROR();
+        None
     }
-}
-let v_limit: ast::Item = $10;
-match v_limit {
-    ast::Item::Empty => {}
+};
+let v_limit_item: ast::Item = $10;
+let v_limit = match v_limit_item {
+    ast::Item::Empty => None,
+    ast::Item::Limit(l) => Some(l),
     _ => {
         yyerror(&@10, "unsupported: LIMIT clause in UPDATE");
         YYERROR();
+        None
     }
-}
+};
 let v_ref_item: ast::Item = $5;
 let v_refs = match v_ref_item {
     ast::Item::TableSource(ts) => ast::Join {
@@ -22800,6 +23149,9 @@ let v_refs = match v_ref_item {
         right: None,
         tp: ast::JoinType::CrossJoin,
         on: None,
+        r#using: Vec::new(),
+        natural_join: false,
+        straight_join: false,
         offset: yyflocs[(5) - 1].first,
     },
     ast::Item::Join(j) => {
@@ -22836,6 +23188,9 @@ let v_where = match v_where_item {
     table_refs: ast::TableRefsClause { table_refs: Box::new(v_refs) },
     list: v_list,
     where_clause: v_where,
+    order: v_order,
+    limit: v_limit,
+    ignore_err: v_ignore,
     with: None,
     offset: yyflocs[(1) - 1].first,
 }));
@@ -26987,16 +27342,100 @@ DropQueryWatchStmt:
 // TODO(adapt)：原 epilogue 为消费者语言代码（已摘除至 grammar/mysql-tidb/adapted/parser_adapt.y.epilogue），按需手译。
 
 /* ---------------------------------------------------------------------------
- * JOIN 片：上游 TiDB v8.5 语法之外的显式拒绝。
+ * JOIN 扩展片：上游 TiDB v8.5 语法之外/末尾追加的规则。
  *
  * 追加在文件末尾（而不是插在 TableFactor 原位置），使既有规则的用户规则号
  * （yyn）保持不变，账本无需整体平移。
  *
- * FULL [OUTER] JOIN 不在这里：`FULL` 是非保留字，`t1 FULL JOIN …` 会先被
- * 语法当成裸表别名；拒绝放在词法器（`src/dialect/my/lexer.rs`：无引号 FULL
- * 紧跟 [OUTER] JOIN 且位于表别名位置时显式 Unsupported），反引号标识符不受
- * 影响。
+ * `FULL [OUTER] JOIN` 不在 TiDB v8.5 语法里：`FULL` 是非保留字，
+ * `t1 FULL JOIN …` 会先被语法当成裸表别名（shift/reduce 冲突由 shift 胜出，
+ * 与 `t1 full` 裸别名一致）。本片在词法器
+ * （`src/dialect/my/lexer.rs`）识别“表别名位置 + 紧跟 `[OUTER] JOIN`”并产出
+ * 专用 token `fullJoin`，本规则据此构造 `JoinType::FullJoin`；其余位置的
+ * `FULL` 仍是 `full`（非保留字，可作裸别名/列名），反引号标识符不受影响。
  * ------------------------------------------------------------------------- */
+
+JoinTable:
+	TableRef fullJoin OuterOpt "JOIN" TableRef "ON" Expression
+	{
+
+// C: 上游无 FULL JOIN 产生式（TiDB v8.5）。adapt 扩展语义：
+// C: $$ = &ast.Join{Left: $1, Right: $5, Tp: FullJoin, On: &ast.OnCondition{Expr: $7}}
+
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $5;
+let v_expr: ast::Expr = $7;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@5, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::FullJoin,
+    on: Some(ast::OnCondition { expr: v_expr, offset: @6.first }),
+    r#using: Vec::new(),
+    natural_join: false,
+    straight_join: false,
+    offset: @1.first,
+});
+}
+|	TableRef fullJoin OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'
+	{
+
+// C: 上游无 FULL JOIN 产生式（TiDB v8.5）。adapt 扩展语义：
+// C: $$ = &ast.Join{Left: $1, Right: $5, Tp: FullJoin, Using: $8.([]*ast.ColumnName)}
+
+let left_item: ast::Item = $1;
+let right_item: ast::Item = $5;
+let v_using_item: ast::Item = $8;
+let v_left = match ast::ResultSetNode::from_item(left_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_right = match ast::ResultSetNode::from_item(right_item) {
+    Some(n) => n,
+    None => {
+        yyerror(&@5, "unsupported: join table reference");
+        YYERROR();
+        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
+    }
+};
+let v_using = match v_using_item {
+    ast::Item::ColumnNames(cols) => cols,
+    _ => {
+        yyerror(&@8, "unsupported: USING column list");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Item::Join(ast::Join {
+    left: Some(Box::new(v_left)),
+    right: Some(Box::new(v_right)),
+    tp: ast::JoinType::FullJoin,
+    on: None,
+    r#using: v_using,
+    natural_join: false,
+    straight_join: false,
+    offset: @1.first,
+});
+}
 
 TableFactor:
 	/* MySQL 8 的 LATERAL 派生表；TiDB v8.5 语法不识别，显式拒绝。

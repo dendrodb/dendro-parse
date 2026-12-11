@@ -5,18 +5,14 @@ parse	CREATE TABLE t (a INT) PARTITION BY KEY (a)	unsupported production `partit
 parse	CREATE TABLE t (a INT) SELECT 1	unsupported production `CREATE TABLE ... SELECT` at 1:24-32
 parse	CREATE TABLE t (a TINYINT)	syntax error at 1:19-26: syntax error
 parse	CREATE VIEW v AS SELECT 1	unsupported production `CREATE VIEW statement` at 1:1-7
-parse	DELETE FROM t LIMIT 1	unsupported production `LIMIT clause (UPDATE/DELETE)` at 1:15-20
-parse	INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 2	unsupported production `INSERT ... ON DUPLICATE KEY UPDATE` at 1:26-28
-parse	REPLACE INTO t VALUES (1)	unsupported production `REPLACE statement` at 1:1-8
+parse	DELETE FROM t1 USING t1 JOIN t2 ON TRUE	unsupported production `multi-table DELETE (USING)` at 1:1-7
+parse	DELETE IGNORE FROM t WHERE a = 1	unsupported production `DELETE IGNORE` at 1:8-14
+parse	DELETE t1 FROM t1 JOIN t2 ON TRUE	unsupported production `multi-table DELETE` at 1:1-7
 parse	SELECT (1, 2)	unsupported production `row constructor` at 1:8-9
 parse	SELECT * FROM (SELECT 1)	unsupported production `derived table without alias` at 1:15-25
 parse	SELECT * FROM (t1)	unsupported production `parenthesized table reference in FROM` at 1:15-16
 parse	SELECT * FROM f()	unsupported production `table function in FROM` at 1:15-16
-parse	SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a	unsupported production `FULL JOIN` at 1:18-27
 parse	SELECT * FROM t1 JOIN (SELECT 1) ON TRUE	unsupported production `derived table without alias` at 1:23-33
-parse	SELECT * FROM t1 JOIN t2 USING (a)	unsupported production `USING join condition` at 1:15-22
-parse	SELECT * FROM t1 NATURAL JOIN t2	unsupported production `NATURAL JOIN` at 1:15-25
-parse	SELECT * FROM t1 STRAIGHT_JOIN t2	unsupported production `STRAIGHT_JOIN` at 1:15-31
 parse	SELECT 0x1f	unsupported production `hexadecimal/bit literal` at 1:8-12
 parse	SELECT 1 FROM DUAL	unsupported production `SELECT ... FROM DUAL` at 1:1-14
 parse	SELECT 1 UNION TABLE t	unsupported production `TABLE statement` at 1:16-21
@@ -39,5 +35,5 @@ parse	SELECT foo(a) OVER (PARTITION BY a)	unsupported production `function call 
 parse	SELECT foo(a) OVER w	unsupported production `function call window (OVER)` at 1:8-14
 parse	SELECT t.* FROM t	unsupported production `qualified wildcard (t.*)` at 1:8-9
 parse	TABLE t	unsupported production `TABLE statement` at 1:1-6
-parse	UPDATE t SET a = 1 LIMIT 1	unsupported production `LIMIT clause (UPDATE/DELETE)` at 1:20-25
+parse	UPDATE t1, t2 SET x = 1	unsupported production `multi-table UPDATE` at 1:1-7
 parse	VALUES ROW(1)	unsupported production `VALUES statement` at 1:1-7

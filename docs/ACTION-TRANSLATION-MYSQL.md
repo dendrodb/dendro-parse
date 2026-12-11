@@ -12,7 +12,9 @@
 > （同日第八片）；DDL 片（CREATE TABLE/INDEX、DROP、ALTER）：**2026-12-12**
 > （同日第九片）；CASE/CAST 片（CASE/CAST/CONVERT/类型化字面量）：
 > **2026-12-12**（同日第十片）；查询组合片（WITH/CTE、派生表、子查询表达式）：
-> **2026-12-12**（同日第十一片）。
+> **2026-12-12**（同日第十一片）；JOIN/DML 扩展片（NATURAL/USING/FULL/
+> STRAIGHT_JOIN、REPLACE/ON DUPLICATE/INSERT+UPDATE IGNORE、UPDATE/DELETE
+> ORDER BY+LIMIT）：**2026-12-12**（同日第十二片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -107,6 +109,12 @@ DDL 动作局部名统一 `v_` 前缀且语义化：`v_tbl` / `v_ine` / `v_elem`
 `exists`（关键字 token 常量，生成物里分别为 `with_` / `recursive_` / `any_` /
 `some_` / `all_` / `exists_`）。动作局部名统一 `v_with` / `v_sq` / `v_sub` /
 `v_cte` / `v_ws` / `v_cols` / `v_all` / `v_query` 等；`as` 也避开。
+JOIN/DML 扩展片新增实测撞名：`fullJoin`（新 token `FULL_JOIN`，生成物常量
+`fullJoin_`；`full` 仍是既有非保留字 token）、`using`（`Join.Using` 在 Rust
+侧写作裸标识符字段 `r#using`，局部名仍用 `v_using`）、以及
+**`list`**（`pub const r#list: i32`；本片 `ast::Item::Assignments(list)` 的
+绑定被当成常量模式，编译报 `expected Vec<Assignment>, found i32`——改为
+`v_assigns` 后修复，印证 §1.3 的陷阱）。
 
 ### 1.4 `<ident>` → `<item>` 的默认传递陷阱
 
@@ -129,21 +137,16 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（查询组合片实测）：
-  `6b7ed1928e6d732034d83b12949145f9b8b011a50da28fe22c43dbc5373a47b5`，
-  生成物 **59,319 行**，`grep -c "TODO(adapt)"` = **1,452**，
-  `grep -c "yyerror("` = **513**（带 `unsupported: ` 前缀 **509**），
-  `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,982**。
-  （CASE/CAST 片后 hash 为 `e3b156d2…` / 58,926 行 / 1,464 / 493 / 1,982；
-  查询组合片 TODO −12 = 12 个 `TODO(adapt)` 桩转直译（WithClause 2、
-  WithList 2、CommonTableExpr 1、IdentListWithParenOpt 2、IdentList 2、
-  AnyOrAll 3），另有 14 条纯拒绝臂转为直译（SelectStmtWithClause 2、
-  SetOprStmt WITH 2、UpdateStmt/DeleteFromStmt WITH 各 1、SubSelect
-  `(SelectStmtWithClause)` 1、InsertValues 2、TableFactor 派生表 1、
-  SimpleExpr 标量子查询 1、EXISTS 1、IN 子查询 1、比较子查询 1）；
-  `yyerror(` +20 = 新增动作内的防御/语义校验 − 15 条移除的旧拒绝/防御行
-  （其中 `parenthesized table reference` 保留并重建文案）。动作臂行数
-  不变：未新增产生式，只改写既有臂。）
+- 同路径连续两次生成 **sha256 相同**（JOIN/DML 扩展片实测）：
+  `9ce6ba6b3b78c129021c0675c036bcabe274588c73e8529f8e874300469199be`，
+  生成物 **59,725 行**，`grep -c "TODO(adapt)"` = **1,452**，
+  `grep -c "yyerror("` = **533**（带 `unsupported: ` 前缀 **529**），
+  `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,984**。
+  （查询组合片后 hash 为 `6b7ed192…` / 59,319 行 / 1,452 / 513 / 509 /
+  1,982；本片新增 2 条 `JoinTable` FULL 产生式 → 动作臂 +2；11 条旧拒绝臂
+  转为直译、直译动作内新增 31 处防御校验 → `yyerror(` 净 +20。
+  新 token `fullJoin "FULL_JOIN"` 使外部 token 编号整体后移，常量由生成物
+  统一导出，词法器只引用常量名。）
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -262,35 +265,43 @@ golden：`tests/my_join_roundtrip.rs`（10 例）。上游 `JoinTable` / `JoinTy
 | `t1 JOIN t2 ON c1 JOIN t3 ON c2` | 左结合：`Join{left:Join(t1,t2,c1), right:t3, on:c2}` |
 | `t1, t2 JOIN t3 ON c` | `Join{left:Join(t1, nil), right:Join(t2,t3,c), tp:CrossJoin}` |
 | `t1 a JOIN t2 b ON …` | `TableSource{source:TableName, as_name:"a"}`；canonical 补 `AS` |
+| `t1 JOIN t2 USING (a, b)` | `Join{tp:CrossJoin, on:None, using:[a,b], natural_join:false, straight_join:false}`（JOIN 扩展片） |
+| `t1 LEFT|RIGHT [OUTER] JOIN t2 USING (a)` | `Join{tp:LeftJoin|RightJoin, on:None, using:[a]}` |
+| `t1 NATURAL JOIN t2` / `NATURAL LEFT|RIGHT [OUTER] JOIN` | `Join{natural_join:true}`；方向进 `tp`，无 ON/USING |
+| `t1 STRAIGHT_JOIN t2 [ON c|USING (a)]` | `Join{straight_join:true}`；条件按 ON/USING 二选一 |
+| `t1 FULL [OUTER] JOIN t2 ON c` / `USING (a)` | `Join{tp:FullJoin, on|using}`（**adapt 扩展**；TiDB v8.5 无 FULL JOIN） |
 
 位置口径：`Join.offset` = 左表引用起点（`@1.first`；嵌套 Join 同值）；
 `OnCondition.offset` = `ON` 关键字起点（`@n.first`）；`TableSource.offset` =
 表名起点（`@1.first`）。三者均为 TiDB 节点没有的新增位置字段。
 
-新增 TiDB 镜像节点/字段：`JoinType` 扩为 `CrossJoin`/`LeftJoin`/`RightJoin`；
-`Join.on: Option<OnCondition>`、`Join.offset`；`OnCondition{expr, offset}`；
-`TableSource.offset`；`%union <item>` 新增 `Item::JoinType`，并提供
-`ResultSetNode::from_item` 把 `TableRef` 的 `*ast.TableSource`/`*ast.Join`
-统一成 `ResultSetNode`（非法载荷 `yyerror`）。
+新增 TiDB 镜像节点/字段：`JoinType` 扩为 `CrossJoin`/`LeftJoin`/`RightJoin`，
+并在 JOIN 扩展片增 `FullJoin`（adapt 扩展）；`Join.on: Option<OnCondition>`、
+`Join.using: Vec<ColumnName>`（字段名 `r#using`，镜像上游 `Using`）、
+`Join.natural_join`/`Join.straight_join`、`Join.offset`；
+`OnCondition{expr, offset}`；`TableSource.offset`；`%union <item>` 新增
+`Item::JoinType`，并提供 `ResultSetNode::from_item` 把 `TableRef` 的
+`*ast.TableSource`/`*ast.Join` 统一成 `ResultSetNode`（非法载荷 `yyerror`）。
 
 **canonical 拼写**：`JOIN`/`INNER JOIN`/`CROSS JOIN` 同 AST，统一输出 `JOIN`；
-`LEFT|RIGHT OUTER JOIN` 统一输出 `LEFT|RIGHT JOIN`；无 `ON` 的
+`LEFT|RIGHT OUTER JOIN` 统一输出 `LEFT|RIGHT JOIN`；无 `ON`/`USING` 的
 `JOIN`/`INNER JOIN`/`CROSS JOIN` 是交叉连接，统一输出逗号 `t1, t2`（与既有
-`TableRefs` 逗号臂一致）。`ON` 表达式直接复用 WHERE 片的 `Expression` 与优先级
-（`a = b AND c = d OR e` → `OR(AND,Eq)`；括号是显式 `ParenthesesExpr`）。
+`TableRefs` 逗号臂一致）；`USING (col, …)` 按 AST 重建；`NATURAL` 与
+`STRAIGHT_JOIN` 保留拼写；`FULL OUTER JOIN` 统一输出 `FULL JOIN`。
+`ON` 表达式直接复用 WHERE 片的 `Expression` 与优先级（`a = b AND c = d OR e`
+→ `OR(AND,Eq)`；括号是显式 `ParenthesesExpr`）。
 
 **显式拒绝**（不静默）：
-- `FULL [OUTER] JOIN`：`FULL` 在 MySQL/TiDB 是非保留字，`t1 FULL JOIN …` 会先
-  被语法当成裸表别名，因此拒绝放在**词法器**：无引号 `FULL` 且上一 token 是
-  标识符（表别名位置）、后面紧跟 `[OUTER] JOIN` 时直接
-  `Unsupported{production:"FULL JOIN"}`，span 覆盖 `FULL [OUTER] JOIN` 短语。
-  显式 `AS full`、表名 `full`、反引号别名 `` `FULL` `` 与不带 JOIN 的裸别名
-  `FULL` 均不受影响。
-- `NATURAL JOIN` / `NATURAL LEFT|RIGHT [OUTER] JOIN`、`USING (…)`
-  （含 LEFT/RIGHT 形态）、`STRAIGHT_JOIN`：上游 `JoinTable` 备选改为纯拒绝臂。
 - `LATERAL` 派生表、表函数 `FROM f(…)`：TiDB v8.5 语法没有这两种形态；在语法
   末尾追加 4 条拒绝规则（`lateral` token 为 JOIN 片新增，仅用于拒绝）。
 - `FROM` 子查询 / 括号表引用沿用既有 `TableFactor` 拒绝臂。
+- `FULL JOIN` 缺 `ON`/`USING`、`NATURAL JOIN … ON`、`USING ()` 空清单：
+  由语法报 Syntax（不静默补条件）。
+- 多表 `UPDATE`/`DELETE`（含 `DELETE … USING`）与 `DELETE IGNORE` 仍显式
+  Unsupported（见 §3.6/§3.11）。
+
+JOIN 扩展片的 `FULL` 词法判定（不受影响的 `AS full` / 表名 `full` /
+反引号 `` `FULL` `` / 不带 JOIN 的裸别名 `FULL`）见 §3.11 与 §7。
 
 ### 3.4 GROUP BY / HAVING / 聚合片（2026-12-12 第五片）
 
@@ -391,7 +402,7 @@ golden：`tests/my_dml_roundtrip.rs`（11 例）。AST 镜像 TiDB
 
 | 输入 | AST 形状 |
 |---|---|
-| `INSERT INTO t VALUES (1)` | `InsertStmt{offset:0, table:{Join{left:TableSource{t, offset:12}}}, columns:None, lists:[[ValueExpr{Int(1), offset:22}]], select:None, is_replace:false, ignore_err:false, setlist:false}` |
+| `INSERT INTO t VALUES (1)` | `InsertStmt{offset:0, table:{Join{left:TableSource{t, offset:12}}}, columns:None, lists:[[ValueExpr{Int(1), offset:22}]], select:None, is_replace:false, ignore_err:false, on_duplicate:[], setlist:false}` |
 | `INSERT INTO t (a, b) VALUES (1, 'x')` | `columns:Some([ColumnName{a}, ColumnName{b}])`；`lists:[[Int(1)@29, Str("x")@32]]` |
 | `INSERT INTO t VALUES (1, 2), (3, 4)` | `lists` 两行：`[[Int(1)@22, Int(2)@25], [Int(3)@30, Int(4)@33]]` |
 | `INSERT INTO t () VALUES ()` | `columns:Some([])`（显式空清单）；`lists:[[]]`（空行） |
@@ -399,9 +410,9 @@ golden：`tests/my_dml_roundtrip.rs`（11 例）。AST 镜像 TiDB
 | `INSERT INTO t (a) SELECT 1` | `columns:Some([a])` + 同上 `select` |
 | `INSERT INTO t SELECT 1 UNION SELECT 2` | `select:Some(SetOpr(SetOprStmt{…}))` |
 | `INSERT INTO t (SELECT 1)` / `(a) (SELECT 1)` | `select:Some(Select(SelectStmt{is_in_braces:true}))`（上游 `x.IsInBraces = true`） |
-| `UPDATE t SET a = 1, b = 2 WHERE c = 3` | `UpdateStmt{offset:0, table_refs:{Join{TableSource{t,offset:7}}}, list:[Assignment{a, offset:13}, Assignment{b, offset:20}], where_clause:Some(BinaryOperationExpr{Eq, c@32, 3@36, offset:32})}` |
+| `UPDATE t SET a = 1, b = 2 WHERE c = 3` | `UpdateStmt{offset:0, table_refs:{Join{TableSource{t,offset:7}}}, list:[Assignment{a, offset:13}, Assignment{b, offset:20}], where_clause:Some(BinaryOperationExpr{Eq, c@32, 3@36, offset:32}), order:None, limit:None, ignore_err:false}` |
 | `UPDATE t AS x SET a = x.a` | `TableSource{as_name:"x"}`；`Assignment.expr = ColumnNameExpr{table:"x", name:"a"}` |
-| `DELETE FROM t WHERE a = 1` | `DeleteStmt{offset:0, table_refs:{Join{TableSource{t,offset:12}}}, where_clause:Some(Eq{a@20,1@24}), is_multi_table:false, quick:false}` |
+| `DELETE FROM t WHERE a = 1` | `DeleteStmt{offset:0, table_refs:{Join{TableSource{t,offset:12}}}, where_clause:Some(Eq{a@20,1@24}), order:None, limit:None, is_multi_table:false, quick:false}` |
 | `DELETE FROM t` | `where_clause:None` |
 | `DELETE FROM t AS x WHERE …` | `TableSource{as_name:"x"}` |
 
@@ -417,36 +428,34 @@ golden：`tests/my_dml_roundtrip.rs`（11 例）。AST 镜像 TiDB
 - `columns` 用 `Option<Vec<ColumnName>>` 复刻上游 `nil` vs 空切片的区别：
   `INSERT INTO t VALUES …` → `None`，`INSERT INTO t () VALUES …` → `Some([])`。
 
-**canonical 拼写**：`INSERT INTO <table_refs> [(cols)] VALUES (…), (…)`；
+**canonical 拼写**：`INSERT [IGNORE] INTO <table_refs> [(cols)] VALUES (…), (…)`；
 `INSERT … SELECT …` 直接接查询（括号化子查询按 `is_in_braces` 重建括号，
 `INSERT INTO t (SELECT 1)` 与 `INSERT INTO t SELECT 1` 是**不同 AST**，各自
-canonical 稳定）；`UPDATE <table_refs> SET col = expr, … [WHERE …]`；
-`DELETE FROM <table_refs> [WHERE …]`。`INSERT` 的 `INTO` 恒输出（输入可省略，
+canonical 稳定）；`ON DUPLICATE KEY UPDATE col = expr, …` 追加在 VALUES/SELECT
+之后；`REPLACE INTO …`（`is_replace`）；`UPDATE [IGNORE] <table_refs> SET
+col = expr, … [WHERE …] [ORDER BY …] [LIMIT n]`；`DELETE FROM <table_refs>
+[WHERE …] [ORDER BY …] [LIMIT n]`。`INSERT` 的 `INTO` 恒输出（输入可省略，
 规范化后稳定）；裸表别名规范化为 `AS`（与 SELECT 片一致）。
 
 **显式拒绝**（`yyerror` + `YYERROR`，不静默）：
 
 | 形态 | 产生式臂（yyn） | 消息 |
 |---|---|---|
-| `REPLACE INTO …` | `ReplaceIntoStmt`（1377） | `REPLACE statement` |
-| `ON DUPLICATE KEY UPDATE …` | `OnDuplicateKeyUpdate: "ON" …`（1376） | `INSERT ... ON DUPLICATE KEY UPDATE` |
-| `INSERT IGNORE` / `UPDATE IGNORE` | `IgnoreOptional: "IGNORE"`（768） | `IGNORE modifier` |
 | `LOW_PRIORITY` / `HIGH_PRIORITY` / `DELAYED` | `Priority`（1647–1649）+ `PriorityOpt: Priority`（1651） | `statement priority` |
 | `PARTITION (…)` | `PartitionNameListOpt` 非空臂 | `PARTITION selection` |
 | table optimizer hint | `TableOptimizerHintsOpt` 非空（1857） | `table optimizer hint` |
 | `DELETE QUICK` | `QuickOptional: "QUICK"`（1664） | `QUICK modifier` |
+| `DELETE IGNORE` | `DeleteWithoutUsingStmt` 动作内校验（`IgnoreOptional` 已可返回 true，INSERT/UPDATE 支持） | `DELETE IGNORE` |
 | 多表 UPDATE（`TableRef` 为 Join / `TableRefs` 备选） | 2490（Join 分支）/ 2491 | `multi-table UPDATE` |
 | 多表 DELETE（`DELETE t1 FROM …` / `… USING …`） | 532 / 533 | `multi-table DELETE` / `multi-table DELETE (USING)` |
-| `UPDATE/DELETE … ORDER BY` | 2490 / 531 的动作内校验 | `ORDER BY in UPDATE` / `ORDER BY in DELETE` |
-| `UPDATE/DELETE … LIMIT` | `LimitClause: "LIMIT" …`（1827） | `LIMIT clause (UPDATE/DELETE)` |
 | `INSERT … SET col = …` | `InsertValues: "SET" …`（1361）+ `ColumnSetValueList`（1373/1374） | `INSERT ... SET` |
 | `VALUES (DEFAULT)` / `SET a = DEFAULT` | `ExprOrDefault: "DEFAULT"`（1372） | `DEFAULT value` |
 | `WITH …` + DML | `DeleteFromStmt` WITH（536/537）、`UpdateStmt` WITH（2489）、`InsertValues: SelectStmtWithClause`（1354/1359） | `WITH clause (CTE)` |
 
-`INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE …` 的拒绝位置在 `ON`
-（`@1` 为该产生式起点）；`INSERT INTO t SET a = 1` 的拒绝发生在
-`ColumnSetValueList` 归约时，因此 span 是首个列名（不是 `SET`）——
-测试断言实测值。
+`INSERT INTO t SET a = 1` 的拒绝发生在 `ColumnSetValueList` 归约时，因此
+span 是首个列名（不是 `SET`）——测试断言实测值。REPLACE / ON DUPLICATE /
+INSERT+UPDATE IGNORE / UPDATE+DELETE ORDER BY+LIMIT 自 DML 扩展片起支持，
+见 §3.11。
 
 ### 3.7 算术/一元/普通函数片（2026-12-12 第八片）
 
@@ -735,7 +744,59 @@ golden：`tests/my_compose_roundtrip.rs`（15 例）。覆盖：
 | 多表 `WITH … DELETE … USING` | `DeleteFromStmt: WithClause DeleteWithUsingStmt`（537） | `WITH clause (CTE)`（底层多表 DELETE 本身未译） |
 | `LATERAL` 派生表 | `TableFactor: "LATERAL" …`（2941–2942） | `LATERAL derived table` |
 
-## 4. 已直译账本（328 臂 = 上片 302 + 查询组合片 26）
+### 3.11 JOIN/DML 扩展片（2026-12-12 第十二片）
+
+golden：`tests/my_join_using_upsert.rs`（11 例）。覆盖 JOIN 扩展与 DML 修饰：
+
+| 输入 | AST 形状 |
+|---|---|
+| `t1 NATURAL [LEFT|RIGHT] [OUTER] JOIN t2` | `Join{natural_join:true, tp:CrossJoin|LeftJoin|RightJoin, on:None, using:[]}` |
+| `t1 JOIN t2 USING (a, b)` | `Join{tp:CrossJoin, on:None, using:[ColumnName{a}, ColumnName{b}]}` |
+| `t1 LEFT|RIGHT [OUTER] JOIN t2 USING (a)` | 同上 + 方向 |
+| `t1 STRAIGHT_JOIN t2 [ON c] [USING (a)]` | `Join{straight_join:true, tp:CrossJoin}`；条件二选一 |
+| `t1 FULL [OUTER] JOIN t2 ON c|USING (a)` | `Join{tp:FullJoin, on|using}`（adapt 扩展） |
+| `REPLACE [INTO] t [(cols)] VALUES …|SELECT …` | `InsertStmt{is_replace:true}`（TiDB 语法无 `DEFAULT VALUES` 产生式，报 Syntax） |
+| `INSERT … ON DUPLICATE KEY UPDATE a = 1, b = b + 1` | `InsertStmt.on_duplicate = [Assignment{…}, …]` |
+| `INSERT IGNORE …` / `UPDATE IGNORE …` | `InsertStmt.ignore_err` / `UpdateStmt.ignore_err = true` |
+| `UPDATE t SET … [WHERE] [ORDER BY …] [LIMIT n]` | `UpdateStmt{order:Some(OrderByClause), limit:Some(Limit{count, offset:None})}` |
+| `DELETE FROM t [WHERE] [ORDER BY …] [LIMIT n]` | `DeleteStmt{order, limit}` 同上 |
+
+实现要点：
+
+- **FULL 词法判定**：TiDB v8.5 没有 FULL JOIN 产生式；`FULL` 是非保留字，
+  `t1 FULL JOIN …` 在 LALR 下会先归约成裸表别名（与 `t1 full` 一致）。
+  本片在词法器识别“前一个 token 能结束表引用/`ON` 表达式（标识符、`)`、
+  数字/字符串/`TRUE`/`FALSE`/`NULL`）且随后紧跟 `[OUTER] JOIN`”，产出专用
+  token `fullJoin "FULL_JOIN"`；语法末尾追加 2 条 `JoinTable` 产生式（保持既有
+  yyn 不变），构造 `JoinType::FullJoin`。其余位置的 `FULL` 仍是 `full`
+  （`AS full`、表名 `full`、`,` 后表名、反引号 `` `FULL` `` 均不受影响）。
+  `%left … full natural fullJoin` 让 FULL JOIN 与其它连接同级、左结合。
+- **USING**：上游 `Join.Using []*ast.ColumnName` 直译；`ColumnNameList` 已有
+  动作可直接复用。Rust 字段名用裸标识符 `r#using`（`using` 是关键字）。
+- **NATURAL/STRAIGHT_JOIN**：上游 `NaturalJoin`/`StraightJoin` 布尔直译；
+  canonical 保留 `NATURAL`/`STRAIGHT_JOIN` 拼写（`OUTER` 仍省略）。
+- **REPLACE**：`ReplaceIntoStmt` 动作复用 `InsertValues` 载荷，置
+  `is_replace = true` 并包装单表 `TableRefsClause`（与 INSERT 同形）。
+- **ON DUPLICATE KEY UPDATE**：`OnDuplicateKeyUpdate` 空臂返回 `Item::Empty`，
+  非空臂返回 `AssignmentList` 的 `Item::Assignments`；`InsertIntoStmt` 写入
+  `InsertStmt.on_duplicate`。canonical 追加在 VALUES/SELECT 之后。
+- **IGNORE**：`IgnoreOptional: "IGNORE"` 改为返回 `Bool(true)`；INSERT/UPDATE
+  写入 `ignore_err`，canonical 输出 `INSERT IGNORE` / `UPDATE IGNORE`。
+  `DELETE IGNORE` 仍在 `DeleteWithoutUsingStmt` 动作内显式拒绝。
+- **UPDATE/DELETE ORDER BY+LIMIT**：`UpdateStmt`/`DeleteStmt` 补
+  `order: Option<OrderByClause>`、`limit: Option<Limit>`；`LimitClause`
+  非空臂直译（`LIMIT n` 单计数，`LIMIT offset, count` 不在该产生式内，报
+  Syntax）。`ORDER BY` 复用 `ByItem`（整数位置改写）。
+- **多表 DML**：仍显式拒绝（`multi-table UPDATE` / `multi-table DELETE`
+  /`multi-table DELETE (USING)`），AST 的 `DeleteStmt.is_multi_table` 恒
+  `false`；不新增 `Tables`/`BeforeFrom` 字段。
+
+**显式拒绝/负例**：`FULL JOIN` 缺 `ON`/`USING`、`NATURAL JOIN … ON`、
+`USING ()`、`UPDATE/DELETE LIMIT 1, 2`、`REPLACE … ON DUPLICATE`、
+`REPLACE … DEFAULT VALUES`（TiDB 无该产生式）均报 Syntax；多表
+UPDATE/DELETE 与 `DELETE IGNORE` 为 Unsupported（span 见测试）。
+
+## 4. 已直译账本（341 臂 = 上片 328 + JOIN/DML 扩展片 13）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
 语法行号快照（后续片插入动作会移动行号；以生成注释里的行号为准）。
@@ -859,18 +920,29 @@ JOIN 片新增 6 臂（另 11 臂改为纯拒绝、4 条新增拒绝规则，见
 | yyn / 用户号 | 产生式 | adapted 行 |
 |---|---|---|
 | 1782 / 1781 | `TableRef: JoinTable`（直通上传 `*ast.Join`/`*ast.TableSource`） | 13786 |
-| 1809 / 1808 | `JoinTable: TableRef CrossOpt TableRef`（`CrossJoin`，无 ON） | 14051 |
-| 1810 / 1809 | `JoinTable: TableRef CrossOpt TableRef "ON" Expression` | 14082 |
-| 1812 / 1811 | `JoinTable: TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression` | 14124 |
-| 1819 / 1818 | `JoinType: "LEFT"`（`LeftJoin`） | 14223 |
-| 1820 / 1819 | `JoinType: "RIGHT"`（`RightJoin`） | 14230 |
+| 1818 / 1817 | `JoinTable: TableRef CrossOpt TableRef`（`CrossJoin`，无 ON/USING） | 16505 |
+| 1819 / 1818 | `JoinTable: TableRef CrossOpt TableRef "ON" Expression` | 16539 |
+| 1820 / 1819 | `JoinTable: TableRef CrossOpt TableRef "USING" '(' ColumnNameList ')'` | 16575 |
+| 1821 / 1820 | `JoinTable: TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression` | 16619 |
+| 1822 / 1821 | `JoinTable: TableRef JoinType OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'` | 16664 |
+| 1823 / 1822 | `JoinTable: TableRef "NATURAL" "JOIN" TableRef` | 16717 |
+| 1824 / 1823 | `JoinTable: TableRef "NATURAL" JoinType OuterOpt "JOIN" TableRef` | 16752 |
+| 1825 / 1824 | `JoinTable: TableRef "STRAIGHT_JOIN" TableRef` | 16796 |
+| 1826 / 1825 | `JoinTable: TableRef "STRAIGHT_JOIN" TableRef "ON" Expression` | 16831 |
+| 1827 / 1826 | `JoinTable: TableRef "STRAIGHT_JOIN" TableRef "USING" '(' ColumnNameList ')'` | 16868 |
+| 2941 / 2940 | `JoinTable: TableRef fullJoin OuterOpt "JOIN" TableRef "ON" Expression`（adapt 扩展） | 27360 |
+| 2942 / 2941 | `JoinTable: TableRef fullJoin OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'`（adapt 扩展） | 27396 |
+| 1828 / 1827 | `JoinType: "LEFT"`（`LeftJoin`） | 16915 |
+| 1829 / 1828 | `JoinType: "RIGHT"`（`RightJoin`） | 16922 |
 
 外加 JOIN 片字段接线（非新增规则）：`TableRefs`（1777/1778）与
 `TableFactor`（1783）写入 `Join.offset` / `TableSource.offset`；
-`JoinTable` 的 `USING`/`NATURAL`/`STRAIGHT_JOIN` 7 个备选改为纯拒绝。
+JOIN/DML 扩展片起 `USING`/`NATURAL`/`STRAIGHT_JOIN` 7 个旧拒绝备选全部
+转直译，并新增 2 条 FULL JOIN 产生式；`FULL` 的词法判定在词法器
+（见 §3.11 / §7），其余位置仍是 `full`。
 `CrossOpt`（`JOIN` / `CROSS JOIN` / `INNER JOIN`）与 `OuterOpt`
 上游无动作，保持默认直通；`Tp` 由 `JoinType` 决定，`CrossOpt` 分支恒为
-`CrossJoin`。`FULL JOIN` 的拒绝在词法器（见 §3.3 / §6.2），不占语法动作臂。
+`CrossJoin`。
 
 GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
 
@@ -969,6 +1041,19 @@ DML 片新增 32 臂（另 22 臂改为纯拒绝，见 §5；2 个既有 wrapper
 | 1826 / 1825 | `LimitClause: %empty`（`Item::Empty`） | 14986 |
 | 1856 / 1855 | `TableOptimizerHintsOpt: %empty`（`Item::Empty`） | 15396 |
 | 2490 / 2489 | `UpdateStmtNoWith: "UPDATE" … TableRef "SET" AssignmentList WhereClauseOptional OrderByOptional LimitClause` | 20684 |
+
+JOIN/DML 扩展片新增/转直译 13 臂（其中 JOIN 7 条见上方 JOIN 表；FULL 2 条为
+新增产生式；DML 4 条为旧纯拒绝转直译）：
+
+| yyn / 用户号 | 产生式 | adapted 行 |
+|---|---|---|
+| 768 / 767 | `IgnoreOptional: "IGNORE"`（`$$ = true`） | 9933 |
+| 1376 / 1375 | `OnDuplicateKeyUpdate: "ON" "DUPLICATE" "KEY" "UPDATE" AssignmentList`（`Item::Assignments`） | 11384 |
+| 1377 / 1376 | `ReplaceIntoStmt: "REPLACE" … TableName … InsertValues`（`is_replace = true`） | 11407 |
+| 1836 / 1835 | `LimitClause: "LIMIT" LimitOption`（`Limit{count, offset:None}`） | 16946 |
+
+`UpdateStmtNoWith` / `DeleteWithoutUsingStmt` 的动作改为写入
+`order`/`limit`/`ignore_err`（非新增臂）。
 
 算术/一元/普通函数片新增 13 臂（另 6 条新增拒绝规则 + 1 条转纯直通，见 §5）：
 
@@ -1212,16 +1297,17 @@ DeleteWithoutUsingStmt` 536、`InsertValues: … SelectStmtWithClause` 1354 / 13
 | 2455–2464 | `field length` / `decimal length` |
 | 2466–2472 | `field length` / `decimal length` / `charset/binary type option` |
 
-统计口径（生成物实测）：`yyerror(` 共 **513** 次 = 纯拒绝 **185** + 直译动作
-防御 **311**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
+统计口径（生成物实测）：`yyerror(` 共 **533** 次 = 纯拒绝 **174** + 直译动作
+防御 **342**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
 + ALL/DISTINCT 冲突消息 1 + 骨架自身 `syntax error` 1 + `memory exhausted` 1
-+ 其余骨架/init 消息。带 `unsupported: ` 前缀 **509** 条。FULL JOIN 的拒绝在
-词法器，不计入 `yyerror(`；`=>` 命名实参、hex/bit 字面量同样在词法器。
-查询组合片净增 20 条：14 条旧纯拒绝臂转为直译（−14），新增 35 条动作内
-防御/语义校验，其中 `parenthesized table reference in FROM` 删除后原样重建
-（净 0），派生表缺别名新增 1 条纯语义拒绝。
++ 其余骨架/init 消息。带 `unsupported: ` 前缀 **529** 条。`=>` 命名实参、
+hex/bit 字面量与 FULL JOIN 的上下文 token 判定同样在词法器，不计入
+`yyerror(`。
+JOIN/DML 扩展片净增 20 条：11 条旧纯拒绝臂转为直译（−11），新增 31 条动作内
+防御/载荷校验（含 FULL JOIN 两条新臂的 7 条）；INSERT/UPDATE/DELETE 动作内
+原有的 IGNORE/ON DUPLICATE/ORDER/LIMIT 拒绝改为“接受 + 防御校验”，净 0。
 
-## 5. 显式拒绝臂（185 臂）
+## 5. 显式拒绝臂（174 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -1252,25 +1338,20 @@ DeleteWithoutUsingStmt` 536、`InsertValues: … SelectStmtWithClause` 1354 / 13
 | `PartitionNameListOpt` | 1 | 1787 | PARTITION 选择 |
 | `IndexHintListOpt` | 1 | 1808 | index hint |
 | `TableSampleOpt` | 2 | 1693–1694 | TABLESAMPLE |
-| `JoinTable` | 7 | 1811, 1813–1818 | USING 连接条件 / NATURAL JOIN / STRAIGHT_JOIN |
 | `TableFactor` | 5 | 1794, 2941–2944 | 括号表引用 / LATERAL 派生表 / 表函数（`SubSelect TableAsNameOpt` 已直译） |
 | `EscapedTableRef` | 1 | 1780 | ODBC 转义表引用 |
 | `TableName` | 1 | 1654 | `*.*` 表名 |
 | `Priority` | 3 | 1647–1649 | statement priority（LOW_PRIORITY/HIGH_PRIORITY/DELAYED） |
 | `PriorityOpt` | 1 | 1651 | statement priority（防线；`Priority` 已先拒绝） |
-| `IgnoreOptional` | 1 | 768 | IGNORE modifier |
 | `QuickOptional` | 1 | 1664 | QUICK modifier |
 | `TableOptimizerHintsOpt` | 1 | 1857 | table optimizer hint |
-| `LimitClause` | 1 | 1827 | LIMIT clause（UPDATE/DELETE） |
 | `ExprOrDefault` | 1 | 1372 | DEFAULT value |
 | `ColumnSetValueList` | 2 | 1373–1374 | INSERT ... SET |
-| `OnDuplicateKeyUpdate` | 1 | 1376 | INSERT ... ON DUPLICATE KEY UPDATE |
 | `InsertValues` | 1 | 1361 | INSERT ... SET（`SelectStmtWithClause` 两臂已直译） |
-| `ReplaceIntoStmt` | 1 | 1377 | REPLACE statement |
-| `DeleteWithoutUsingStmt` | 1 | 532 | multi-table DELETE |
+| `DeleteWithoutUsingStmt` | 1 | 532 | multi-table DELETE（动作内另有 `DELETE IGNORE` 拒绝） |
 | `DeleteWithUsingStmt` | 1 | 533 | multi-table DELETE (USING) |
 | `DeleteFromStmt` | 1 | 537 | WITH clause (CTE)（仅多表 USING 形态） |
-| `UpdateStmtNoWith` | 1 | 2491 | multi-table UPDATE |
+| `UpdateStmtNoWith` | 1 | 2491 | multi-table UPDATE（ORDER BY/LIMIT 自扩展片起直译） |
 | `AlterTableSpec` | 10 | 83, 89–92, 101, 114–115, 119–120 | ALTER table option / ADD (columns) / ADD constraint / ADD vector index / ADD PARTITION / DROP PRIMARY KEY / DROP INDEX / DROP FOREIGN KEY / MODIFY / CHANGE |
 | `ColumnOption` | 14 | 283, 285–287, 291–300 | AUTO_INCREMENT / clustered PK / UNIQUE GLOBAL/LOCAL / SERIAL / ON UPDATE / COMMENT / CHECK / GENERATED / REFERENCES / COLLATE / COLUMN_FORMAT / STORAGE / AUTO_RANDOM |
 | `ConstraintElem` | 3 | 320, 323–324 | FULLTEXT / FOREIGN KEY / CHECK |
@@ -1325,10 +1406,10 @@ FILTER 与 3 条 CAST `identifier` 目标臂）+ 1（`FunctionCallGeneric` 的
 > ORDER/LIMIT 片后新增可达：`ALL` 与 `DISTINCT` 共存 → `ParseError::Syntax`
 > （`ALL and DISTINCT can't be used together`）；`SELECT ALL/ORDER/BY/ASC/
 > DESC/LIMIT` 作裸列名 → 语法错误（保留字）。
-> JOIN 片后新增可达（测试断言）：`NATURAL JOIN`（1814–1815）、`USING`
-> （1811/1813）、`STRAIGHT_JOIN`（1816–1818）、`FULL JOIN`（词法器：别名
-> 位置 + `[OUTER] JOIN` 前瞻，不占 `yyerror`）、`LATERAL` 派生表与表函数
-> （2941–2944）、括号表引用（1794）。
+> JOIN 片后新增可达（测试断言）：`LATERAL` 派生表与表函数
+> （2943–2946）、括号表引用（1794）。JOIN/DML 扩展片起
+> `NATURAL`/`USING`/`STRAIGHT_JOIN`/`FULL JOIN` 已直译
+> （`FULL` 经 `fullJoin` 上下文 token，见 §3.11）；缺条件/空清单报 Syntax。
 > GROUP/HAVING/聚合片后新增可达（测试断言）：`COUNT(DISTINCT …)`（1572）、
 > `COUNT(ALL …)`（1573）、`SUM/MIN/MAX/AVG(DISTINCT …)`（1563/1577–1579 内
 > 防御）、`GROUP_CONCAT(…)`（1576）、`… OVER w`（1750）；`GROUP`/`HAVING`/
@@ -1338,10 +1419,11 @@ FILTER 与 3 条 CAST `identifier` 目标臂）+ 1（`FunctionCallGeneric` 的
 > 含 `SELECT 1 UNION TABLE t` / `SELECT 1 UNION VALUES ROW(1)` 形态；
 > `UNION`/`INTERSECT`/`EXCEPT`/`TABLE`/`VALUES`/`ROW` 作裸列名 → 语法错误
 > （保留字），反引号形式仍是标识符。（`WITH`/CTE 入口自查询组合片起已直译。）
-> DML 片后新增可达（测试断言，消息见 §3.6）：`REPLACE INTO`、`ON DUPLICATE
-> KEY UPDATE`、`INSERT/UPDATE IGNORE`、`LOW_PRIORITY/HIGH_PRIORITY/DELAYED`、
-> `PARTITION (…)`、`DELETE QUICK`、多表 `UPDATE`/`DELETE`、`UPDATE/DELETE` 的
-> `ORDER BY`/`LIMIT`、`INSERT … SET`、`VALUES (DEFAULT)` / `SET a = DEFAULT`。
+> DML 片后新增可达（测试断言，消息见 §3.6）：`LOW_PRIORITY/HIGH_PRIORITY/
+> DELAYED`、`PARTITION (…)`、`DELETE QUICK`、`DELETE IGNORE`、多表
+> `UPDATE`/`DELETE`、`INSERT … SET`、`VALUES (DEFAULT)` / `SET a = DEFAULT`。
+> DML 扩展片起 `REPLACE`、`ON DUPLICATE KEY UPDATE`、`INSERT/UPDATE IGNORE`、
+> `UPDATE/DELETE ORDER BY`+`LIMIT` 已直译（`LIMIT 1, 2` 报 Syntax）。
 > `INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/`KEY`/
 > `DEFAULT`/`PARTITION` 作裸列名 → 语法错误（保留字）；`DUPLICATE`/`QUICK`/
 > `VALUE` 是非保留字，裸写仍是标识符（`IGNORE` 是保留字）。
@@ -1365,11 +1447,13 @@ FILTER 与 3 条 CAST `identifier` 目标臂）+ 1（`FunctionCallGeneric` 的
 
 ### 6.1 总量
 
-`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,982**（查询组合片
-未新增产生式，臂数不变）。其中已直译 **328** 臂（CASE/CAST 片后 302 +
-查询组合片 26）、纯拒绝 **185** 臂（查询组合片 −14 转直译）、上游原本就
-无动作的空/原生臂 **16**、仍是 `TODO(adapt)` 的桩 **1,452**（上片 1,464，
-−12）；分类合计 1,981，与 grep 臂数的差额为生成器骨架/合并臂口径。
+`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,984**（JOIN/DML
+扩展片新增 2 条 FULL JOIN 产生式）。其中已直译 **341** 臂（查询组合片后 328 +
+本片 13：11 条旧拒绝臂转直译 + 2 条 FULL JOIN 新臂）、纯拒绝 **174** 臂
+（上片 185，−11 转直译）、上游原本就无动作的空/原生臂 **16**、仍是
+`TODO(adapt)` 的桩 **1,452**（不变）；分类合计 1,973，与 grep 臂数的差额为
+生成器骨架/合并臂口径。防御性拒绝由 311 处增至 **342** 处（本片直译动作内
+新增 31 条载荷/列清单校验）。
 
 16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -1393,8 +1477,8 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | ORDER BY 的 `NullOrder` | 上游：未写方向 → `NullOrder=true`，显式 ASC/DESC → `false` | AST 保留该布尔；unparse 只在 `null_order && !desc` 时省略方向，显式 `ASC` 必须重建，否则再解析 AST 不同构 |
 | LIMIT 的 canonical 形态 | 上游三种拼写（`n` / `offset, n` / `n OFFSET m`）同一 `ast.Limit` | AST 同构；unparse 统一为 `LIMIT [offset,] count`。`n OFFSET m` 输入规范化后 `ValueExpr.offset` 数值位置会变，故只在 canonical 输入上要求逐字节同构 |
 | ORDER BY 位置引用 | 上游把整数 `ValueExpr(int64)` 改写为 `ast.PositionExpr` | 已直译（`ByItem::new`）：`ORDER BY 1` → `PositionExpr{n:1}`，unparse 输出 `1`；非整数字面量保持 `ValueExpr` |
-| JOIN 的 canonical 形态 | `JOIN`/`INNER JOIN`/`CROSS JOIN` 同 AST（`CrossJoin + On`）；`LEFT|RIGHT OUTER` 与 `LEFT|RIGHT` 同 AST | unparse 统一为 `JOIN … ON` / `LEFT|RIGHT JOIN … ON`；无 ON 的 `JOIN`/`INNER`/`CROSS` 输出逗号（与既有 `TableRefs` 一致）。因此非 canonical 输入只保证 AST 结构/值等价，位置随拼写变化 |
-| `FULL` 的别名歧义 | MySQL/TiDB 里 `FULL` 是非保留字，`t1 FULL JOIN …` 会先被语法当成裸表别名 | 词法器在“无引号 FULL + 上一 token 为标识符 + 后面紧跟 `[OUTER] JOIN`”时报 `Unsupported{FULL JOIN}`（span 覆盖短语）；`AS full`、表名 `full`、反引号 `` `FULL` ``、不带 JOIN 的裸别名 FULL 均放行 |
+| JOIN 的 canonical 形态 | `JOIN`/`INNER JOIN`/`CROSS JOIN` 同 AST（`CrossJoin + On`）；`LEFT|RIGHT OUTER` 与 `LEFT|RIGHT` 同 AST；`NATURAL`/`STRAIGHT_JOIN`/`USING` 具独立字段 | unparse 统一为 `JOIN … ON|USING` / `LEFT|RIGHT JOIN …`；无 ON/USING 的 `JOIN`/`INNER`/`CROSS` 输出逗号（与既有 `TableRefs` 一致）；`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL JOIN` 保留拼写（OUTER 省略）。因此非 canonical 输入只保证 AST 结构/值等价，位置随拼写变化 |
+| `FULL` 的别名歧义 | MySQL/TiDB 里 `FULL` 是非保留字，`t1 FULL JOIN …` 在 LALR 下会被归约成裸表别名（`t1 AS full` 再 JOIN） | 词法器在“前一个 token 能结束表引用/`ON` 表达式（identifier/`)`/字面量）+ 后面紧跟 `[OUTER] JOIN`”时产出专用 token `fullJoin`，语法构造 `JoinType::FullJoin`。`AS full`、表名 `full`、`,` 后 `full`、反引号 `` `FULL` ``、不带 JOIN 的裸别名 FULL 均保持非保留字语义 |
 | `LATERAL` / 表函数 | TiDB v8.5 语法没有 `LATERAL` 派生表与表函数；`LATERAL` 在 MySQL 8 是保留字 | 本片新增 `lateral` token（仅用于拒绝）+ 4 条语法末尾拒绝规则；表函数（`FROM f(…)`）显式 Unsupported。反引号 `` `lateral` `` 可作标识符 |
 | `TableSource.offset` 的引入 | 上游 `TableSource` 无位置字段；本片按表名起点补 `offset` | 裸别名 canonical 化（补 `AS`）会移动后续字节位置，故 `t1 x` 与 `t1 AS x` 的 AST 不再逐字段相等；只对 canonical 输入要求 AST（含位置）同构 |
 | `SelectField::text` / projection offset | 上游依赖源文本切片 | 本片不填充；AST 位置用 `offset` 字段。`text` 恒空串，文档化偏差 |
@@ -1426,9 +1510,9 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | `INSERT` 的列清单 nil vs 空切片 | 上游 `Columns []*ast.ColumnName` 用 nil 表示“无列清单”，空切片表示 `INSERT INTO t () …` | AST 用 `Option<Vec<ColumnName>>` 区分；canonical 分别输出无清单 / `()`。两者不同构，各自稳定 |
 | `INSERT … SELECT` 与括号化查询 | 上游 `InsertValues` 的 `SelectStmt` 与 `SubSelect` 两个入口都把查询写进 `Select`，后者置 `IsInBraces` | 同左：`INSERT INTO t SELECT 1` 与 `INSERT INTO t (SELECT 1)` 是不同 AST（`is_in_braces`），canonical 各自稳定 |
 | DML 的 `OFFSET`/位置语义 | 上游 DML 节点无位置字段（`dmlNode` 只有 `text`） | 本片补 `InsertStmt.offset`/`UpdateStmt.offset`/`DeleteStmt.offset` 与 `Assignment.offset`（字节偏移）；`ColumnName` 不新增字段（与 `ColumnNameExpr` 共用），INSERT 列清单的列位置不建模 |
-| DML 的 `ORDER BY`/`LIMIT` | 上游 `DeleteStmt.Order/Limit`、`UpdateStmt.Order/Limit` 支持 | 本片显式拒绝（`ORDER BY in UPDATE|DELETE` / `LIMIT clause (UPDATE/DELETE)`）；`OrderByOptional`/`LimitClause` 的空臂直译、非空臂拒绝 |
+| DML 的 `ORDER BY`/`LIMIT` | 上游 `DeleteStmt.Order/Limit`、`UpdateStmt.Order/Limit` 支持 | DML 扩展片起直译：AST 补 `order`/`limit`（`Limit{count, offset:None}`）；canonical 位于 WHERE 之后；`LIMIT offset, count` 不在 `LimitClause` 产生式内（报 Syntax） |
 | `Priority` 的默认值 | 上游 `NoPriority` 是枚举零值 | 本片用 `Item::Empty` 表示“未写”；`LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED` 全部显式拒绝（`statement priority`），不进入 AST |
-| `INSERT … SET` 与 `INSERT IGNORE` | 上游 `Setlist=true` / `IgnoreErr=true` | 二者均显式拒绝；`InsertStmt.setlist`/`ignore_err`/`is_replace` 字段存在但解析恒为 `false`（unparse 对手工构造的 `true` 输出 `/* unsupported: … */`，不输出错误 SQL） |
+| `INSERT … SET` 与 `INSERT IGNORE` | 上游 `Setlist=true` / `IgnoreErr=true` | `INSERT/UPDATE IGNORE` 已直译（`ignore_err`）；`INSERT … SET` 与 `DELETE IGNORE` 仍显式拒绝；`InsertStmt.setlist` 字段存在但解析恒为 `false`（unparse 对手工构造的 `true` 输出 `/* unsupported: … */`，不输出错误 SQL） |
 | `VALUES (DEFAULT)` | 上游构造 `ast.DefaultExpr` | AST 无 `DefaultExpr`；`ExprOrDefault: "DEFAULT"` 显式拒绝 `DEFAULT value`。`DEFAULT` 已词法化为保留字，避免被静默当成列引用 |
 | 多表 DML | 上游 `DeleteStmt.IsMultiTable`/`Tables`、`UpdateStmt` 的 `TableRefs` | 多表 `UPDATE`/`DELETE` 全部显式拒绝；单表 `UPDATE` 的 `TableRef` 只接受 `*ast.TableSource`（Join 即拒绝） |
 | `SET` 作为 TiDB 双词前缀 | `SET CONFIG` 是 TiDB 专有语句（词法器语句起始双词拒绝） | `SET` 现在是关键字 token；词法器的前缀保留判据从“identifier”放宽为“带 ident 载荷的非字符串 token”，`SET CONFIG` 的 `Unsupported` 行为不变（`my_lexer.rs` 断言） |
@@ -1479,13 +1563,14 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
   `FOREIGN KEY`/`CHECK`、函数索引、索引 `USING/TYPE/LOCK/ALGORITHM`、
   `CREATE VIEW`、`ALTER TABLE` 的 `MODIFY/CHANGE/ADD constraint/DROP PRIMARY
   KEY/DROP INDEX` 等均显式 Unsupported 或先报语法错误；
-- DML 只覆盖 `INSERT INTO … VALUES`（多行）/ `INSERT INTO … SELECT`、
-  单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；
-  `REPLACE`、`INSERT … ON DUPLICATE KEY UPDATE`、`INSERT/UPDATE IGNORE`、
+- DML 只覆盖 `INSERT [IGNORE] INTO … VALUES`（多行）/ `INSERT INTO … SELECT`
+  + `ON DUPLICATE KEY UPDATE`、`REPLACE [INTO] …`、单表
+  `UPDATE [IGNORE] … SET … [WHERE] [ORDER BY] [LIMIT]`、单表
+  `DELETE FROM … [WHERE] [ORDER BY] [LIMIT]`；
   `LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED`、`INSERT/DELETE … PARTITION`、
-  `DELETE QUICK`、多表 `UPDATE`/`DELETE`、`UPDATE/DELETE … ORDER BY/LIMIT`、
-  `INSERT … SET`、`VALUES (DEFAULT)` 均显式 Unsupported；`WITH … UPDATE/
-  DELETE` 与 `INSERT INTO t WITH … SELECT` 已直译；
+  `DELETE QUICK`、`DELETE IGNORE`、多表 `UPDATE`/`DELETE`、`INSERT … SET`、
+  `VALUES (DEFAULT)` 均显式 Unsupported；`WITH … UPDATE/DELETE` 与
+  `INSERT INTO t WITH … SELECT` 已直译；
   算术/一元/普通函数已直译，`UPDATE t SET a = a + 1`、`SET a = f(b)` 可用；
 - 集合运算边界：`UNION TABLE t`、`UNION VALUES ROW(…)` 显式 Unsupported；
   `WITH … UNION …` 已直译；`UNION` 操作数只能是 `SelectStmt` 或括号化的
@@ -1494,8 +1579,9 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
   （`GROUP_CONCAT`）、`OVER` 窗口、`FILTER`、其余聚合族
   （`BIT_AND/OR/XOR`、`STDDEV*`、`VAR_*`、`JSON_ARRAYAGG/OBJECTAGG`、
   `APPROX_*`）均显式 Unsupported 或先报语法错误；
-- JOIN 边界：`NATURAL JOIN`、`USING (…)`、`STRAIGHT_JOIN`、`FULL JOIN`、
-  `LATERAL` 派生表、表函数、括号表引用均显式 Unsupported；派生表
+- JOIN 边界：`NATURAL [LEFT|RIGHT] JOIN`、`USING (…)`、`STRAIGHT_JOIN`、
+  `FULL [OUTER] JOIN` 已直译（FULL 为 adapt 扩展，见 §3.11）；
+  `LATERAL` 派生表、表函数、括号表引用显式 Unsupported；派生表
   `(SELECT …) AS alias` 已直译；
 - 表达式族覆盖**比较 / AND / OR / NOT / 括号 / IS [NOT] NULL /
   [NOT] IN (list|[subquery]) / [NOT] BETWEEN / [NOT] LIKE [ESCAPE] /
@@ -1524,12 +1610,13 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
-| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 查询组合片 `RECURSIVE/ANY/SOME`（`ALL` 已在前；`EXISTS` 为 DDL 片既有）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ CASE/CAST 片 `CONVERT/CHAR/SIGNED/UNSIGNED/DATE/DATETIME/TIME/TIMESTAMP/ARRAY` + 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝）+ DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/VIEW/IF/EXISTS/PRIMARY/UNIQUE/DEFAULT/ENGINE/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST`/`CONVERT`/`CHAR`/`UNSIGNED`/`ARRAY` 是保留字；`SIGNED`/`DATE`/`DATETIME`/`TIME`/`TIMESTAMP`/`TEXT` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符；DDL 片 `ENGINE/BTREE/HASH/ALWAYS/COMMENT/CHARSET/CHARACTER` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符 |
+| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 查询组合片 `RECURSIVE/ANY/SOME`（`ALL` 已在前；`EXISTS` 为 DDL 片既有）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ CASE/CAST 片 `CONVERT/CHAR/SIGNED/UNSIGNED/DATE/DATETIME/TIME/TIMESTAMP/ARRAY` + 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝）+ DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/VIEW/IF/EXISTS/PRIMARY/UNIQUE/DEFAULT/ENGINE/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 在“表引用/`ON` 表达式之后 + 紧跟 `[OUTER] JOIN`”时词法化为 `fullJoin`，见 §3.11）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST`/`CONVERT`/`CHAR`/`UNSIGNED`/`ARRAY` 是保留字；`SIGNED`/`DATE`/`DATETIME`/`TIME`/`TIMESTAMP`/`TEXT` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符；DDL 片 `ENGINE/BTREE/HASH/ALWAYS/COMMENT/CHARSET/CHARACTER` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符 |
 | DDL 类型关键字 | `INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOL/BOOLEAN/DECIMAL`（MySQL 多为保留/非保留混合） | 词法化为类型 token；`BOOLEAN`/`BOOL` 同为 `TypeTiny`，`INTEGER`/`INT` 同为 `TypeLong` | 裸写 `int` 等作列名会先报语法错误（MySQL 保留字语义）；非保留类型名经 `UnReservedKeyword` 可作列名 |
 | DDL 高级子句关键字 | `FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/CONSTRAINT/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE` | 词法化后命中对应 `ColumnOption`/`ConstraintElem`/`TableOption` 的显式拒绝臂 | 不再静默把 `CHECK`/`FOREIGN` 当列名或表别名；反引号形式仍是标识符 |
 | `PARTITION` token | MySQL 保留字（上游 `partition`） | DML 片词法化（此前按标识符，`PARTITION (…)` 只能得到语法错误） | `INSERT/DELETE … PARTITION (…)` 命中 `PartitionNameListOpt` 的显式拒绝；裸 `partition` 列名需反引号 |
 | `SET` 与 TiDB 双词前缀 | `SET CONFIG` 是 TiDB 专有语句 | `SET` 现在是关键字 token；语句起始“词”判据从 `identifier` 放宽为“带 ident 载荷的非字符串 token” | `SET CONFIG` 的双词 Unsupported 行为不变 |
 | `LATERAL` token | TiDB v8.5 语法没有 LATERAL；MySQL 8 中为保留字 | 本片在 adapted 语法新增 `lateral` token（仅用于 2932–2935 拒绝规则） | `SELECT lateral` 不再能裸写为列名（MySQL 8 本就保留）；``` `lateral` ``` 可用 |
+| `fullJoin` token | TiDB v8.5 语法没有 FULL JOIN；`FULL` 是非保留字 | 新增 `fullJoin "FULL_JOIN"` 上下文 token：仅在前一 token 能结束表引用/`ON` 表达式且后面紧跟 `[OUTER] JOIN` 时产出；其余位置仍走 `full`（`UnReservedKeyword`） | 反引号/`AS full`/表名 `full` 不受影响；`t1 FULL JOIN t2` 语义从“别名 full + JOIN”变为 FULL JOIN（adapt 扩展，已知偏差） |
 | 标识符大小写 | 保留原样；比较规则依对象而定 | 保留原样（不做折叠）；关键字 ASCII 大小写不敏感 | 表名/列名 AST 保留输入拼写；`unparse` 只在关键字/特殊字符时加反引号 |
 | 关键字 token 载荷 | scanner 对标识符/关键字都写 `lval.ident` | 同左：`sval` = 原文拼写（含关键字） | 非保留字可回填列名；关键字 token 不再有“空 ident”风险 |
 | 反引号标识符 | 支持 `` ` `` 加倍；可含任意字符 | 仅做 `` `` `` 加倍还原，不处理反斜杠转义 | 反斜杠在反引号内按普通字符保留 |
@@ -1587,16 +1674,17 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | `SetOprSelectList` | 逐项 + 算子；嵌套分组恒 `( … )` | 非首项的算子取自该项 `AfterSetOperator`；算子拼写见 `SetOprType::sql`（`UNION ALL` 等）；分组自身 `ORDER BY`/`LIMIT` 输出在括号内 |
 | `SetOprItem` | `SelectStmt` 或 `(SetOprSelectList)` | 嵌套分组固定括号（上游 `Restore` 同款） |
 | `Expr::SubqueryExpr` | `( <query> )` | 标量子查询与 CTE 体；`query` 为 `SelectStmt`/`SetOprStmt`（可携带 WITH） |
-| `Join` | `t1, t2` / `t1 JOIN t2 ON c` / `t1 LEFT JOIN t2 ON c` / `t1 RIGHT JOIN t2 ON c` | 左结合展平；`CrossJoin` 无 ON → 逗号，有 ON → `JOIN … ON`；`INNER`/`CROSS`/`OUTER` 拼写不进入 AST，不可重建；无 ON 的 LEFT/RIGHT 输出占位注释（解析不会产生） |
+| `Join` | `t1, t2` / `t1 JOIN t2 ON c` / `t1 JOIN t2 USING (a, b)` / `t1 LEFT JOIN t2 ON c` / `t1 RIGHT JOIN t2 USING (a)` / `t1 FULL JOIN t2 …` / `t1 NATURAL [LEFT|RIGHT] JOIN t2` / `t1 STRAIGHT_JOIN t2 …` | 左结合展平；`CrossJoin` 无 ON/USING → 逗号，有 ON/USING → `JOIN …`；`INNER`/`CROSS`/`OUTER` 拼写不进入 AST，不可重建；无条件的 LEFT/RIGHT/FULL 输出占位注释（解析不会产生）；NATURAL 不输出条件 |
 | `OnCondition` | `ON <expr>` | 表达式直接复用 WHERE 片 `expr_sql`（括号节点显式输出） |
-| `JoinType` | `JOIN` / `LEFT JOIN` / `RIGHT JOIN` | 由 `CrossJoin`/`LeftJoin`/`RightJoin` 决定 |
+| `Join.using` | `USING (col, …)` | 字段名 `r#using`；`ON` 与 `USING` 同时存在（手写 AST）输出占位注释 |
+| `JoinType` | `JOIN` / `LEFT JOIN` / `RIGHT JOIN` / `FULL JOIN` | 由 `CrossJoin`/`LeftJoin`/`RightJoin`/`FullJoin` 决定；`FULL JOIN` 为 adapt 扩展 |
 | `TableSource` | `table [AS alias]` / `(query) AS alias` | 基表省略空 alias；派生表恒括号并要求非空 alias；`offset` 不参与渲染 |
 | `TableName` | `[schema.]name` | |
-| `Statement::Insert` | `INSERT INTO tbl [(cols)] VALUES (…), (…)` 或 `INSERT INTO tbl [(cols)] <query>` | 恒输出 `INTO`；`columns:None` 省略清单、`Some([])` 输出 `()`；`select` 为 `is_in_braces` 的查询时括号由 `select_sql` 重建；`is_replace`/`setlist` 输出占位注释 |
+| `Statement::Insert` | `[REPLACE|INSERT [IGNORE]] INTO tbl [(cols)] VALUES (…), (…) [ON DUPLICATE KEY UPDATE …]` 或 `… INTO tbl [(cols)] <query> [ON DUPLICATE …]` | 恒输出 `INTO`；`columns:None` 省略清单、`Some([])` 输出 `()`；`select` 为 `is_in_braces` 的查询时括号由 `select_sql` 重建；`setlist` 输出占位注释 |
 | `InsertStmt.table` | `[schema.]tbl` | 单表 `TableRefsClause{Join{TableSource}}`，别名省略（语法不允许 INSERT 别名） |
-| `Statement::Update` | `[WITH … ]UPDATE tbl SET a = 1, … [WHERE …]` | 复用 `TableRefs`/`expr_sql` 渲染；`with` 非空前置 |
-| `Assignment` | `col = expr` | `UPDATE`/`ON DUPLICATE` 共用（后者解析不可达） |
-| `Statement::Delete` | `[WITH … ]DELETE FROM tbl [WHERE …]` | 表别名按 `TableSource` 输出 `AS x`；`with` 非空前置 |
+| `Statement::Update` | `[WITH … ]UPDATE [IGNORE] tbl SET a = 1, … [WHERE …] [ORDER BY …] [LIMIT n]` | 复用 `TableRefs`/`expr_sql` 渲染；`with` 非空前置；`ignore_err` 输出 `IGNORE`；ORDER/LIMIT 复用 `order_by_sql`/`limit_sql` |
+| `Assignment` | `col = expr` | `UPDATE`/`ON DUPLICATE` 共用 |
+| `Statement::Delete` | `[WITH … ]DELETE FROM tbl [WHERE …] [ORDER BY …] [LIMIT n]` | 表别名按 `TableSource` 输出 `AS x`；`with` 非空前置；ORDER/LIMIT 复用 `order_by_sql`/`limit_sql` |
 | `Statement::CreateTable` | `CREATE TABLE [IF NOT EXISTS] t (col TYPE …, PRIMARY KEY …, …) [ENGINE = value]` | 列先于约束（`Cols`/`Constraints` 分开存储）；空列/约束时省略 `()`；`select` 非空（解析不可产生）输出占位注释 |
 | `ColumnDef` | `col TYPE [NOT NULL|NULL] [DEFAULT expr] [PRIMARY KEY] [UNIQUE]` | 选项按 AST 顺序输出；`NOT NULL` 重建 `NOT` + `NULL` |
 | `FieldType` | `INT[(n)]` / `BIGINT[(n)]` / `DECIMAL[(p[, s])]` / `VARCHAR(n)` / `TEXT[(n)]` / `BOOL` | `-1` = 未指定；`BOOLEAN`→`BOOL`、`INTEGER`→`INT`；`UNSIGNED`/`ZEROFILL` 仅手写 AST 可能出现，输出后不可再解析（词法未覆盖） |
@@ -1638,23 +1726,26 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_ddl_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_case_cast_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_compose_roundtrip'
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_join_using_upsert'
 
 # 5) 账本核对
 grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,452
-grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 513
-grep -cE '^\s+[0-9]+ => \{ //' src/dialect/my/parser_gen.rs  # 1,982
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 533（unsupported: 前缀 529）
+grep -cE '^\s+[0-9]+ => \{ //' src/dialect/my/parser_gen.rs  # 1,984
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
-2026-12-12 实测（查询组合片后）：`my_lexer` 14 例、
+2026-12-12 实测（JOIN/DML 扩展片后）：`my_lexer` 14 例、
 `my_select_roundtrip` 8 例、`my_where_roundtrip` 13 例、
 `my_order_limit_roundtrip` 7 例、`my_join_roundtrip` 10 例、
 `my_group_agg_roundtrip` 7 例、`my_setop_roundtrip` 8 例、
 `my_dml_roundtrip` 11 例、`my_expr_roundtrip` 10 例、
 `my_ddl_roundtrip` 12 例、`my_case_cast_roundtrip` 14 例、
-`my_compose_roundtrip` 15 例；
+`my_compose_roundtrip` 15 例、`my_join_using_upsert` 11 例；
 `dendro-parse` 全量（含既有 PG/SQLite）全绿。
-生成物 **59,319 行**，sha256 `6b7ed192…`（两次生成同 hash）。
+生成物 **59,725 行**，sha256 `9ce6ba6b…`（两次生成同 hash）。
+语料：`tests/corpus/my_compat.txt` 416 distinct，checked **377**，gaps **39**
+（`my_compat.gaps` 快照）。
 
 ## 10. 下一片建议与阻塞
 
@@ -1677,10 +1768,13 @@ sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
    `GROUP_CONCAT`（`ORDER BY`/`SEPARATOR`）、`OVER` 窗口、`FILTER`、
    `BIT_AND/OR/XOR`/`STDDEV*`/`VAR_*`/`JSON_*AGG`/`APPROX_*`；需要
    `AggregateFuncExpr.Order`/`WindowFuncExpr` 等 AST 扩展。
-4. **JOIN 扩展**（显式拒绝）：`USING (…)`（AST 补 `Join.Using`）、
-   `NATURAL JOIN`（`NaturalJoin`）、`STRAIGHT_JOIN`（`StraightJoin`）、
-   `LATERAL` 派生表 / 表函数（`TableSource.Source` 已支持子查询；仍需
-   `LATERAL`/表函数 AST 与语义）。
+4. **JOIN 剩余**：`NATURAL`/`USING`/`STRAIGHT_JOIN`/`FULL JOIN` 已完成
+   （§3.11）；剩余 `LATERAL` 派生表 / 表函数（`TableSource.Source` 已支持
+   子查询；仍需 `LATERAL`/表函数 AST 与语义）。
+5. **DML 剩余**（显式拒绝）：多表 `UPDATE`/`DELETE`（含 `DELETE … USING`）、
+   `DELETE IGNORE`、`INSERT … SET`、`LOW_PRIORITY`/`DELAYED`/hint/
+   `PARTITION`；`REPLACE`/`ON DUPLICATE`/`INSERT+UPDATE IGNORE`/
+   `UPDATE+DELETE ORDER BY+LIMIT` 已完成（§3.11）。
 5. **`IS TRUE/FALSE`**：`IsTruthExpr`；`IS UNKNOWN` 需 `UNKNOWN` 关键字。
 6. **类型化字面量 / 参数 / 变量**：`Literal` 其余臂与 `SimpleExpr` 的变量族；
    `LIMIT ?` 的拒绝臂已就位。

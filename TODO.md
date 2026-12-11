@@ -39,16 +39,17 @@
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**
-  - 现状（2026-12-12 第十一片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
+  - 现状（2026-12-12 第十二片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
     （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
-    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（59,319 行，sha256
-    `6b7ed192…`，`TODO(adapt)` 1,452，`yyerror(` 513，动作臂 1,982）。已落地：
+    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（59,725 行，sha256
+    `9ce6ba6b…`，`TODO(adapt)` 1,452，`yyerror(` 533，动作臂 1,984）。已落地：
     - 词法器 `src/dialect/my/lexer.rs`（标识符/反引号/整数/小数/浮点/单双引号
       字符串转义/`SELECT FROM WHERE AS TRUE FALSE NULL DUAL` + WHERE 片
       `AND OR NOT DISTINCT IS LIKE IN BETWEEN ESCAPE` + ORDER/LIMIT 片
       `ALL ORDER BY ASC DESC LIMIT OFFSET` + JOIN 片
       `JOIN INNER LEFT RIGHT CROSS OUTER ON NATURAL USING STRAIGHT_JOIN FULL
-      LATERAL` + GROUP/HAVING/聚合片 `GROUP HAVING WITH ROLLUP OVER AVG SUM
+      LATERAL`（`FULL` 非保留字；新增上下文 token `fullJoin` 仅识别
+      “表引用/ON 之后 + `[OUTER] JOIN`”的 FULL JOIN） + GROUP/HAVING/聚合片 `GROUP HAVING WITH ROLLUP OVER AVG SUM
       MIN MAX` + 集合运算片 `UNION INTERSECT EXCEPT TABLE VALUES ROW` + DML 片
       `INSERT INTO UPDATE SET DELETE REPLACE DUPLICATE KEY IGNORE QUICK
       LOW_PRIORITY HIGH_PRIORITY DELAYED VALUE DEFAULT PARTITION` + 算术/一元/
@@ -81,7 +82,7 @@
       `IndexDef`（TiDB `Constraint`）/`IndexPartSpecification`/
       `CreateIndexStmt`/`DropTableStmt`/`AlterTableStmt`/`AlterTableSpec`/
       `TableOption`）；
-    - 动作直译 **328 臂** + 显式拒绝 **185 臂** + 防御性拒绝 311 处；首片五形态
+    - 动作直译 **341 臂** + 显式拒绝 **174 臂** + 防御性拒绝 342 处；首片五形态
       `SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
       `SELECT * FROM t`、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/
       BETWEEN/LIKE）、算术（`+ - * / %`，语法优先级/结合性）与一元
@@ -90,15 +91,18 @@
       GROUP BY … HAVING … ORDER BY … LIMIT … OFFSET …`、聚合
       （`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/`AVG`；聚合内
       DISTINCT/ALL/ORDER BY/OVER/FILTER 显式拒绝）、JOIN
-      （`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、
-      链式/逗号连接、表别名）、集合运算（`UNION [ALL|DISTINCT]`/
+      （`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、
+      `NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`
+      （adapt 扩展）、链式/逗号连接、表别名）、集合运算（`UNION [ALL|DISTINCT]`/
       `INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；
       TABLE、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE
       （SELECT/UPDATE/DELETE 与 `INSERT … WITH … SELECT`；递归仅结构性）、
-      FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）与 DML（`INSERT INTO … VALUES`
-      （多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表
-      `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/
-      PARTITION/多表/ORDER BY/LIMIT 显式拒绝）、DDL（`CREATE TABLE`
+      FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）与 DML
+      （`INSERT [IGNORE] INTO … VALUES`
+      （多行）/`INSERT … SELECT` + `ON DUPLICATE KEY UPDATE`、
+      `REPLACE [INTO] …`、单表 `UPDATE [IGNORE] … SET … [WHERE] [ORDER BY]
+      [LIMIT]`、单表 `DELETE FROM … [WHERE] [ORDER BY] [LIMIT]`；
+      优先级/PARTITION/hint/多表/`INSERT … SET`/`DELETE IGNORE` 显式拒绝）、DDL（`CREATE TABLE`
       类型/可空/默认值/PK/UNIQUE/复合键/ENGINE、`CREATE [UNIQUE] INDEX`、
       `DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]`；
       SELECT/LIKE 变体、TEMPORARY、分区、字符集、AUTO_INCREMENT、生成列、
@@ -119,10 +123,12 @@
       `tests/my_dml_roundtrip.rs`（11 例）、
       `tests/my_expr_roundtrip.rs`（10 例）、
       `tests/my_ddl_roundtrip.rs`（12 例）、
-      `tests/my_case_cast_roundtrip.rs`（14 例）与 `tests/my_lexer.rs`
+      `tests/my_case_cast_roundtrip.rs`（14 例）、
+      `tests/my_compose_roundtrip.rs`（15 例）、
+      `tests/my_join_using_upsert.rs`（11 例）与 `tests/my_lexer.rs`
       （14 例）全绿；
     - 语料/fuzz（2026-12-12）：`tests/my_corpus.rs` + `tests/corpus/my_compat.txt`
-      （390 distinct canonical statements；checked 347，gaps 43——全部为显式
+      （416 distinct canonical statements；checked 377，gaps 39——全部为显式
       未支持族，快照 `tests/corpus/my_compat.gaps`，`UPDATE_GAPS=1` 重生成）；
       `tests/my_fuzz.rs`（std-only xorshift64，2000 轮 token/随机字节/变异 +
       supported 语句全前缀，`catch_unwind` 断言 `parse`/`unparse` 无 panic）。
@@ -132,9 +138,9 @@
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
   - 下一步：位运算/`DIV`/`MOD`/`||`/`INTERVAL` 算术 → COALESCE 等关键字函数与
     CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标（需类型系统
-    扩展）→ 聚合扩展（DISTINCT/GROUP_CONCAT/OVER/FILTER）→ JOIN 扩展
-    （USING/NATURAL/STRAIGHT_JOIN/LATERAL/表函数）→ IS TRUE/FALSE →
-    DML 扩展（REPLACE/ON DUPLICATE/多表/ORDER BY/LIMIT）→
+    扩展）→ 聚合扩展（DISTINCT/GROUP_CONCAT/OVER/FILTER）→ JOIN 剩余
+    （LATERAL/表函数）→ IS TRUE/FALSE →
+    DML 剩余（多表 UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`）→
     DDL 扩展（CREATE TABLE SELECT/LIKE、分区、字符集、生成列、FK/CHECK、
     函数索引、CREATE VIEW、ALTER MODIFY/CHANGE/DROP INDEX）；
     并生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）对齐 PG 账本检索。
@@ -254,14 +260,14 @@
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
     连接族、未译 a_expr/c_expr 族、第四/五片子句族与 DDL 高级子句已显式拒绝）。
 
-- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片）**
-  - 现状（2026-12-12，第十一片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
-    PG 机制；已直译 **328** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
+- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片 + JOIN/DML 扩展片）**
+  - 现状（2026-12-12，第十二片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
+    PG 机制；已直译 **341** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
     ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 +
     DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 +
-    查询组合片 26），**185** 个纯显式拒绝臂 + 311 处直译动作内防御性拒绝，
-    **1,452** 臂仍是 `TODO(adapt)` 桩（`yyerror(` 513；生成物 59,319 行，
-    sha256 `6b7ed192…`）。
+    查询组合片 26 + JOIN/DML 扩展片 13），**174** 个纯显式拒绝臂 + 342 处
+    直译动作内防御性拒绝，**1,452** 臂仍是 `TODO(adapt)` 桩（`yyerror(` 533；
+    生成物 59,725 行，sha256 `9ce6ba6b…`）。
     账本
     [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 第二片（WHERE 表达式）：词法补 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/
@@ -353,6 +359,15 @@
     `tests/my_dml_roundtrip.rs` 11 例（AST/offset、多行 VALUES、INSERT
     SELECT、UPDATE/DELETE、canonical/roundtrip、负例 span、显式拒绝、DML
     关键字词法）。
+  - 第十二片（JOIN/DML 扩展）：把上述拒绝中的 `REPLACE`、`ON DUPLICATE
+    KEY UPDATE`、`INSERT/UPDATE IGNORE`、`UPDATE/DELETE ORDER BY`+`LIMIT`
+    以及 JOIN 的 `USING`/`NATURAL`/`STRAIGHT_JOIN`/`FULL [OUTER] JOIN`
+    转为直译；`Join` 补 `using`/`natural_join`/`straight_join`、`JoinType`
+    增 `FullJoin`（adapt 扩展，`fullJoin` 上下文 token），`InsertStmt`
+    补 `on_duplicate`，`UpdateStmt`/`DeleteStmt` 补 `order`/`limit`
+    （`UpdateStmt` 另有 `ignore_err`）。仍拒绝：多表 UPDATE/DELETE、
+    `DELETE IGNORE`、`INSERT … SET`、priority/hint/PARTITION。
+    `tests/my_join_using_upsert.rs` 11 例。
   - 第八至第十一片（算术/一元/普通函数、DDL、CASE/CAST、查询组合；逐片细节见 PP3 与
     `docs/ACTION-TRANSLATION-MYSQL.md` §3.7–§3.10）：算术 `+ - * / %` 与一元
     `+ - ~ !`、普通函数 `f(…)`；`CREATE TABLE`/`CREATE INDEX`/`DROP
@@ -365,10 +380,12 @@
     `mysql.GetDefaultFieldLengthAndDecimalForCast` 补齐；查询组合片补
     `WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 `INSERT … WITH … SELECT`；
     递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL`
-    子查询，派生表缺别名显式拒绝；
+    子查询，派生表缺别名显式拒绝；JOIN/DML 扩展片补 NATURAL/USING/
+    STRAIGHT_JOIN/FULL（FULL 经 `fullJoin` 上下文 token，adapt 扩展）、
+    REPLACE/ON DUPLICATE/INSERT+UPDATE IGNORE、UPDATE/DELETE ORDER BY+LIMIT；
     `tests/my_expr_roundtrip.rs` 10 例、`tests/my_ddl_roundtrip.rs` 12 例、
     `tests/my_case_cast_roundtrip.rs` 14 例、`tests/my_compose_roundtrip.rs`
-    15 例。
+    15 例、`tests/my_join_using_upsert.rs` 11 例。
   - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
     `fields`/`not`/`list`/`escape`/`inner`/`first`/`next`/`tp`/`group`/
     `having`/`sum`/`min`/`max`/`insert`/`update`/`set`/`key`/`values`/

@@ -12,8 +12,10 @@
 //! - FROM 为 `TableRefsClause`/`Join`：逗号交叉连接按左结合展平为 `t1, t2`；
 //!   带 `ON` 的 `[INNER|CROSS] JOIN` 规范化为 `JOIN … ON …`；`LEFT [OUTER]`/
 //!   `RIGHT [OUTER] JOIN` 规范化为 `LEFT JOIN`/`RIGHT JOIN`（OUTER 与
-//!   INNER/CROSS 拼写不进入 AST，故不可重建）；`TableSource` 渲染
-//!   `table [AS alias]`；
+//!   INNER/CROSS 拼写不进入 AST，故不可重建）；`USING (col, …)` 按 AST
+//!   重建；`NATURAL [LEFT|RIGHT] JOIN` 保留 NATURAL；`STRAIGHT_JOIN` 保留
+//!   拼写；`FULL [OUTER] JOIN`（adapt 扩展）规范化为 `FULL JOIN`；
+//!   `TableSource` 渲染 `table [AS alias]`；
 //! - WHERE 表达式（WHERE 片）：`AND`/`OR`/`NOT`、比较（`= <> < <= > >= <=>`）、
 //!   `IS [NOT] NULL`、`[NOT] IN (list)`、`[NOT] BETWEEN a AND b`、
 //!   `[NOT] LIKE p [ESCAPE c]`、括号表达式；结构由 AST 决定，解析产生的
@@ -38,11 +40,13 @@
 //!   上提的 `ORDER BY`/`LIMIT`；嵌套分组（`(SELECT …)` / `(… UNION …)`）
 //!   按上游 `SetOprSelectList.Restore` **恒加括号**；顶层 `is_in_braces` 同样
 //!   重建括号。`SubqueryExpr` 恒输出 `( … )`。
-//! - DML 片：`INSERT INTO <table> [(cols)] VALUES (…), (…)` /
-//!   `INSERT INTO <table> [(cols)] <query>`；`UPDATE <table> SET col = expr, …
-//!   [WHERE …]`；`DELETE FROM <table> [WHERE …]`。`columns:None` 省略清单、
-//!   `Some([])` 输出 `()`（复刻上游 nil vs 空切片）；`INTO` 恒输出；
-//!   `is_replace`/`setlist` 不可由解析产生，输出 `/* unsupported: … */`；
+//! - DML 片：`INSERT [IGNORE] INTO <table> [(cols)] VALUES (…), (…)` /
+//!   `INSERT INTO <table> [(cols)] <query>`；`REPLACE INTO …`（`is_replace`）；
+//!   `ON DUPLICATE KEY UPDATE col = expr, …` 追加在 VALUES/SELECT 之后；
+//!   `UPDATE [IGNORE] <table> SET col = expr, … [WHERE …] [ORDER BY …]
+//!   [LIMIT n]`；`DELETE FROM <table> [WHERE …] [ORDER BY …] [LIMIT n]`。
+//!   `columns:None` 省略清单、`Some([])` 输出 `()`（复刻上游 nil vs 空切片）；
+//!   `INTO` 恒输出；`setlist` 不可由解析产生，输出 `/* unsupported: … */`；
 //! - 算术/一元/普通函数片：二元 `+ - * / %` 与比较/逻辑共用**优先级感知**
 //!   渲染（镜像语法 `%left`/`%right`/`%prec` 声明）：左子 `prec < parent`、
 //!   右子 `prec <= parent` 时补括号，因此 `Mul(Plus(a,b),c)` 输出
@@ -353,19 +357,21 @@ fn table_option_sql(o: &TableOption) -> String {
     }
 }
 
-/// `InsertStmt` → `INSERT INTO tbl [(cols)] VALUES (…), (…)` 或
-/// `INSERT INTO tbl [(cols)] <select>`。
+/// `InsertStmt` → `[REPLACE|INSERT [IGNORE]] INTO tbl [(cols)]
+/// VALUES (…), (…) [ON DUPLICATE KEY UPDATE …]` 或
+/// `… INTO tbl [(cols)] <select> [ON DUPLICATE KEY UPDATE …]`。
 ///
-/// `is_replace` / `setlist` 不可由解析产生（`REPLACE` 与 `INSERT … SET` 均被
-/// 显式拒绝），按 AST 诚实标记而不输出语义错误的 SQL。
+/// `setlist`（`INSERT … SET`）不可由解析产生（显式拒绝），按 AST 诚实标记
+/// 而不输出语义错误的 SQL。
 fn insert_sql(ins: &InsertStmt) -> String {
-    if ins.is_replace {
-        return "/* unsupported: REPLACE statement */".to_string();
-    }
     if ins.setlist {
         return "/* unsupported: INSERT ... SET */".to_string();
     }
-    let mut out = String::from("INSERT INTO ");
+    let mut out = String::from(if ins.is_replace { "REPLACE" } else { "INSERT" });
+    if ins.ignore_err {
+        out.push_str(" IGNORE");
+    }
+    out.push_str(" INTO ");
     out.push_str(&table_refs_sql(&ins.table));
     if let Some(cols) = &ins.columns {
         out.push_str(" (");
@@ -396,10 +402,15 @@ fn insert_sql(ins: &InsertStmt) -> String {
             out.push(')');
         }
     }
+    if !ins.on_duplicate.is_empty() {
+        out.push_str(" ON DUPLICATE KEY UPDATE ");
+        out.push_str(&assignments_sql(&ins.on_duplicate));
+    }
     out
 }
 
-/// `UpdateStmt` → `UPDATE tbl SET a = 1, … [WHERE …]`。
+/// `UpdateStmt` → `[WITH … ]UPDATE [IGNORE] tbl SET a = 1, … [WHERE …]
+/// [ORDER BY …] [LIMIT n]`。
 fn update_sql(u: &UpdateStmt) -> String {
     let mut out = String::new();
     if let Some(w) = &u.with {
@@ -407,6 +418,9 @@ fn update_sql(u: &UpdateStmt) -> String {
         out.push(' ');
     }
     out.push_str("UPDATE ");
+    if u.ignore_err {
+        out.push_str("IGNORE ");
+    }
     out.push_str(&table_refs_sql(&u.table_refs));
     out.push_str(" SET ");
     out.push_str(&assignments_sql(&u.list));
@@ -414,10 +428,18 @@ fn update_sql(u: &UpdateStmt) -> String {
         out.push_str(" WHERE ");
         out.push_str(&expr_sql(w));
     }
+    if let Some(ob) = &u.order {
+        out.push_str(" ORDER BY ");
+        out.push_str(&order_by_sql(ob));
+    }
+    if let Some(lim) = &u.limit {
+        out.push_str(" LIMIT ");
+        out.push_str(&limit_sql(lim));
+    }
     out
 }
 
-/// `DeleteStmt` → `[WITH … ]DELETE FROM tbl [WHERE …]`。
+/// `DeleteStmt` → `[WITH … ]DELETE FROM tbl [WHERE …] [ORDER BY …] [LIMIT n]`。
 fn delete_sql(d: &DeleteStmt) -> String {
     let mut out = String::new();
     if let Some(w) = &d.with {
@@ -429,6 +451,14 @@ fn delete_sql(d: &DeleteStmt) -> String {
     if let Some(w) = &d.where_clause {
         out.push_str(" WHERE ");
         out.push_str(&expr_sql(w));
+    }
+    if let Some(ob) = &d.order {
+        out.push_str(" ORDER BY ");
+        out.push_str(&order_by_sql(ob));
+    }
+    if let Some(lim) = &d.limit {
+        out.push_str(" LIMIT ");
+        out.push_str(&limit_sql(lim));
     }
     out
 }
@@ -702,32 +732,78 @@ fn join_sql(j: &Join) -> String {
     let left = j.left.as_deref().map(rsn_sql).unwrap_or_default();
     let right = j.right.as_deref().map(rsn_sql).unwrap_or_default();
     if right.is_empty() {
-        left
-    } else if left.is_empty() {
-        right
-    } else {
-        // `JOIN` 片 canonical：带 ON 的 CrossJoin → `JOIN … ON …`；LEFT/RIGHT
-        // 保留方向；无 ON 的 CrossJoin（逗号连接 / `a JOIN b`）→ `a, b`。
-        // INNER/CROSS/OUTER 拼写与 `JOIN`/`LEFT JOIN` 同 AST，规范化为后者。
-        match (&j.tp, &j.on) {
-            (JoinType::CrossJoin, None) => format!("{left}, {right}"),
-            (JoinType::CrossJoin, Some(on)) => {
-                format!("{left} JOIN {right} ON {}", expr_sql(&on.expr))
-            }
-            (JoinType::LeftJoin, Some(on)) => {
-                format!("{left} LEFT JOIN {right} ON {}", expr_sql(&on.expr))
-            }
-            (JoinType::RightJoin, Some(on)) => {
-                format!("{left} RIGHT JOIN {right} ON {}", expr_sql(&on.expr))
-            }
-            // 解析器不会产生无 ON 的 LEFT/RIGHT JOIN（语法要求 ON/USING，
-            // 而 USING 被显式拒绝）；显式标记而非输出不可再解析的 SQL。
-            (JoinType::LeftJoin, None) => {
-                format!("/* unsupported: LEFT JOIN without ON */ {left} LEFT JOIN {right}")
-            }
-            (JoinType::RightJoin, None) => {
-                format!("/* unsupported: RIGHT JOIN without ON */ {left} RIGHT JOIN {right}")
-            }
+        return left;
+    }
+    if left.is_empty() {
+        return right;
+    }
+    let cond = join_condition_sql(j);
+    // `NATURAL [LEFT|RIGHT] JOIN`：上游节点没有 ON/USING（语法也不允许），
+    // 若手写 AST 同时给了条件则显式标记。
+    if j.natural_join {
+        if cond.is_some() {
+            return format!(
+                "/* unsupported: NATURAL JOIN with condition */ {left} NATURAL JOIN {right}"
+            );
+        }
+        return format!("{left} NATURAL {}JOIN {right}", join_direction(j.tp));
+    }
+    // `STRAIGHT_JOIN [ON|USING]`：canonical 保留 STRAIGHT_JOIN 拼写。
+    if j.straight_join {
+        let mut out = format!("{left} STRAIGHT_JOIN {right}");
+        if let Some(c) = cond {
+            out.push_str(&c);
+        }
+        return out;
+    }
+    // 无条件的 CrossJoin（逗号连接 / `a JOIN b`）规范化为逗号形式。
+    if j.tp == JoinType::CrossJoin && cond.is_none() {
+        return format!("{left}, {right}");
+    }
+    let dir = match j.tp {
+        JoinType::CrossJoin => "JOIN",
+        JoinType::LeftJoin => "LEFT JOIN",
+        JoinType::RightJoin => "RIGHT JOIN",
+        JoinType::FullJoin => "FULL JOIN",
+    };
+    match cond {
+        Some(c) => format!("{left} {dir} {right}{c}"),
+        // 解析器不会产生无条件的 LEFT/RIGHT/FULL JOIN（语法要求 ON/USING）；
+        // 显式标记而非输出不可再解析的 SQL。
+        None => {
+            let label = match j.tp {
+                JoinType::CrossJoin => "JOIN",
+                JoinType::LeftJoin => "LEFT JOIN",
+                JoinType::RightJoin => "RIGHT JOIN",
+                JoinType::FullJoin => "FULL JOIN",
+            };
+            format!("/* unsupported: {label} without ON/USING */ {left} {dir} {right}")
+        }
+    }
+}
+
+/// NATURAL JOIN 的方向前缀（`CrossJoin` = 无方向词）。
+fn join_direction(tp: JoinType) -> &'static str {
+    match tp {
+        JoinType::CrossJoin => "",
+        JoinType::LeftJoin => "LEFT ",
+        JoinType::RightJoin => "RIGHT ",
+        JoinType::FullJoin => "FULL ",
+    }
+}
+
+/// `ON` / `USING` 子句（含前导空格）；两者皆无返回 `None`。
+fn join_condition_sql(j: &Join) -> Option<String> {
+    match (&j.on, !j.r#using.is_empty()) {
+        (None, false) => None,
+        (Some(on), false) => Some(format!(" ON {}", expr_sql(&on.expr))),
+        (None, true) => {
+            let cols: Vec<String> = j.r#using.iter().map(column_name_sql).collect();
+            Some(format!(" USING ({})", cols.join(", ")))
+        }
+        (Some(_), true) => {
+            // 解析不可产生（语法里 ON 与 USING 互斥）。
+            Some(" /* unsupported: JOIN with both ON and USING */".to_string())
         }
     }
 }

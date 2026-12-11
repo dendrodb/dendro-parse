@@ -12,16 +12,19 @@
 //!   `AND`/`OR`/`NOT`/`DISTINCT`/`IS`/`LIKE`/`IN`/`BETWEEN`/`ESCAPE`（WHERE
 //!   表达式片）、`ALL`/`ORDER`/`BY`/`ASC`/`DESC`/`LIMIT`/`OFFSET`（SELECT
 //!   选项 + ORDER BY/LIMIT 片）、`JOIN`/`INNER`/`LEFT`/`RIGHT`/`CROSS`/`OUTER`/
-//!   `ON`（JOIN 片；连同仅用于显式拒绝的 `NATURAL`/`USING`/`STRAIGHT_JOIN`/
-//!   `FULL`/`LATERAL`）、`GROUP`/`HAVING`/`WITH`/`ROLLUP`/`OVER`（GROUP BY/
+//!   `ON`（JOIN 片）、`NATURAL`/`USING`/`STRAIGHT_JOIN`/`FULL`（JOIN 扩展片；
+//!   `FULL` 非保留字，仅在“表引用/ON 表达式之后 + 紧跟 `[OUTER] JOIN`”时
+//!   产出专用 token `fullJoin`，其余位置仍是 `full`）、仅用于显式拒绝的
+//!   `LATERAL`、`GROUP`/`HAVING`/`WITH`/`ROLLUP`/`OVER`（GROUP BY/
 //!   HAVING 片；`OVER` 仅用于显式拒绝窗口）、`UNION`/`INTERSECT`/`EXCEPT` 与
 //!   `TABLE`/`VALUES`/`ROW`（集合运算片；后三者使 `TABLE`/`VALUES` 语句的
 //!   显式拒绝臂可达）、查询组合片 `RECURSIVE`（CTE 修饰，保留字）、
 //!   `ANY`/`SOME`（非保留字 token，子查询量词；`ALL`/`EXISTS` 已在前述表中）、
 //!   `INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/
-//!   `DUPLICATE`/`KEY` 与仅用于显式拒绝的 `IGNORE`/`QUICK`/`LOW_PRIORITY`/
-//!   `HIGH_PRIORITY`/`DELAYED`/`DEFAULT`/`PARTITION`（DML 片；`VALUE` 与
-//!   `VALUES` 同表），算术/一元/普通函数片 `CASE`/`WHEN`/`THEN`/`ELSE`/`END`
+//!   `DUPLICATE`/`KEY` 与 `IGNORE`（DML 扩展片：INSERT/UPDATE 的 IGNORE 已
+//!   支持；DELETE IGNORE 仍显式拒绝），以及仅用于显式拒绝的 `QUICK`/
+//!   `LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED`/`DEFAULT`/`PARTITION`（DML 片；
+//!   `VALUE` 与 `VALUES` 同表），算术/一元/普通函数片 `CASE`/`WHEN`/`THEN`/`ELSE`/`END`
 //!   （CASE 表达式）、`COALESCE`（关键字函数名显式拒绝）、
 //!   `CAST`（保留字，恒产出 `builtinCast`）、CASE/CAST 片
 //!   `CONVERT`/`CHAR`/`SIGNED`/`UNSIGNED`/`DATE`/`DATETIME`/`TIME`/
@@ -56,7 +59,8 @@ use super::parser_gen::{
     character_, charsetKwd_, check_, coalesce_, collate_, column_, comment_, constraint_,
     convert_, create_, cross_, dateType_, datetimeType_, decLit_, decimalType_, defaultKwd_,
     delayed_, deleteKwd_, desc_, distinct_, drop_, dual_, duplicate_, elseKwd_, end_, engine_, eq_,
-    escape_, except_, exists_, falseKwd_, filterKwd_, floatLit_, foreign_, from_, full_, ge_,
+    escape_, except_, exists_, falseKwd_, filterKwd_, floatLit_, foreign_, from_, full_, fullJoin_,
+    ge_,
     generated_, group_, hash_, having_, highPriority_, identifier_, ifKwd_, ignore_, in_, index_,
     inner_, insert_, intLit_, intType_, integerType_, intersect_, into_, is_, join_, key_, lateral_,
     le_, left_, like_, limit_, lowPriority_, max_, min_, natural_, neqSynonym_, neq_, not_, null_,
@@ -347,6 +351,24 @@ fn is_hex(c: u8) -> bool {
     c.is_ascii_hexdigit()
 }
 
+/// `FULL JOIN` 判定：前一个 token 能否结束一个表引用/`ON` 表达式。
+///
+/// 覆盖表名/别名（`identifier`）、`USING (…)`/括号表达式的 `)`、以及
+/// `ON` 表达式末尾常见的字面量（数字/字符串/`TRUE`/`FALSE`/`NULL`）。
+/// `FROM full …`（表名 FULL）、`AS full …`（显式别名）与 `, full …`
+/// 的上一 token 不在集合内，仍走非保留字 `full`。
+fn ends_table_ref_or_condition(sym: i32) -> bool {
+    sym == identifier_
+        || sym == b')' as i32
+        || sym == stringLit_
+        || sym == intLit_
+        || sym == floatLit_
+        || sym == decLit_
+        || sym == trueKwd_
+        || sym == falseKwd_
+        || sym == null_
+}
+
 /// MySQL 词法器（TiDB `lexer.go` 的最小语义移植）。
 pub struct MyLexer<'a> {
     src: &'a [u8],
@@ -452,9 +474,10 @@ impl<'a> MyLexer<'a> {
 
     /// `FULL [OUTER] JOIN` 短语的结束偏移（仅看 `FULL` 之后，不消费）。
     ///
-    /// 用于词法层拒绝 FULL JOIN：`FULL` 是 MySQL/TiDB 非保留字，语法会先把
-    /// `t1 FULL JOIN …` 的 `FULL` 当成裸表别名；只有在别名位置（前一个 token
-    /// 是标识符）且后面紧跟 `[OUTER] JOIN` 时才判定为 FULL JOIN。
+    /// 用于识别 FULL JOIN：`FULL` 是 MySQL/TiDB 非保留字，语法会先把
+    /// `t1 FULL JOIN …` 的 `FULL` 当成裸表别名；只有在前一个 token 能结束
+    /// 表引用/`ON` 表达式（见 [`ends_table_ref_or_condition`]）且后面紧跟
+    /// `[OUTER] JOIN` 时才产出 `fullJoin` token。
     /// 反引号形式 `` `FULL` `` 走 `backtick_ident`，不经过这里。
     fn full_join_phrase_end(&mut self) -> Option<usize> {
         let start = self.pos;
@@ -804,13 +827,15 @@ impl<'a> MyLexer<'a> {
             .ok()
             .filter(|s| s.is_ascii())
             .map(|s| s.to_ascii_uppercase());
-        // JOIN 片：`FULL` 是非保留字，`t1 FULL JOIN …` 在语法里会先成为
-        // 裸表别名。这里在别名位置（上一 token 是标识符）且随后紧跟
-        // `[OUTER] JOIN` 时显式拒绝；`AS full` / 表名 `full` / 反引号
-        // `` `FULL` `` 均不受影响。
-        if upper.as_deref() == Some("FULL") && self.prev_sym == identifier_ {
-            if let Some(phrase_end) = self.full_join_phrase_end() {
-                return self.unsupported(start, phrase_end, "FULL JOIN");
+        // JOIN 扩展片：`FULL` 是非保留字，`t1 FULL JOIN …` 在语法里会先成为
+        // 裸表别名（shift 胜出）。这里在“左侧表引用/ON 表达式已结束”的位置
+        // （标识符、`)`、字面量等）且随后紧跟 `[OUTER] JOIN` 时产出专用 token
+        // `fullJoin`（语法据此构造 `JoinType::FullJoin`）；`AS full` / 表名
+        // `full` / 反引号 `` `FULL` `` 均不受影响（仍是非保留字 `full`）。
+        if upper.as_deref() == Some("FULL") && ends_table_ref_or_condition(self.prev_sym) {
+            if self.full_join_phrase_end().is_some() {
+                let s = String::from_utf8_lossy(raw).into_owned();
+                return self.tok_s(fullJoin_, start, end, s);
             }
         }
         if let Some(ref upper) = upper {
