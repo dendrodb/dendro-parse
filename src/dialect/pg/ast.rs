@@ -1,7 +1,8 @@
 //! PG AST（`parsenodes.h` 的 Rust 镜像）——PP10b 已直译的 `SELECT` 子集。
 //!
-//! 包含常量（整数/浮点/字符串/位串/布尔/NULL）、列引用与 target 别名归约路径
-//! 实际构造的节点与字段；字段名与上游一致（`stmt_location`/`stmt_len`/
+//! 包含常量（整数/浮点/字符串/位串/布尔/NULL）、列引用、`SELECT *`、
+//! 基础 FROM（`RangeVar`/`Alias`）与 WHERE 的二元比较（`A_Expr`）所实际
+//! 构造的节点与字段；字段名与上游一致（`stmt_location`/`stmt_len`/
 //! `target_list` 等按 Rust 风格命名），未入本片的字段以默认值（`Node::Empty` /
 //! `Vec::new()`）显式保留，不做静默丢弃。
 //!
@@ -30,6 +31,10 @@ pub enum Node {
     AStar,
     /// 列引用（`ColumnRef`）。
     ColumnRef(ColumnRef),
+    /// 范围表项（`RangeVar`，FROM 的基表；`table_ref: relation_expr …`）。
+    RangeVar(RangeVar),
+    /// 表达式树节点（`A_Expr`，本片只有 `AEXPR_OP` 的二元比较）。
+    AExpr(AExpr),
 }
 
 impl Node {
@@ -124,6 +129,82 @@ pub struct ColumnRef {
     pub location: i32,
 }
 
+/// PG `Alias`（`FROM t AS x` 的表别名）。
+///
+/// 上游 `colnames` 是 `List *`（列别名表）；本片 `alias_clause` 只直译
+/// `AS ColId` / `ColId`，带列别名表的两个产生式显式拒绝，因此 `colnames`
+/// 恒为空（保留字段以便后续翻译）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Alias {
+    /// `aliasname`。
+    pub aliasname: String,
+    /// `colnames`（`AS x(a, b)`；本片未支持，恒为空）。
+    pub colnames: Vec<String>,
+}
+
+/// PG `RangeVar`（FROM 中的基表引用）。
+///
+/// `inh` 对应上游 `inh`：`relation_expr: qualified_name` 置 `true`（隐式继承），
+/// `extended_relation_expr` 的 `ONLY …` 置 `false`；`relpersistence` 取上游
+/// `RELPERSISTENCE_PERMANENT`（`'p'`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct RangeVar {
+    /// `catalogname`（`db.schema.tbl` 的第一段；无则 `None`）。
+    pub catalogname: Option<String>,
+    /// `schemaname`（`schema.tbl`；无则 `None`）。
+    pub schemaname: Option<String>,
+    /// `relname`。
+    pub relname: String,
+    /// `inh`（继承查询；只有 `ONLY` 为 `false`）。
+    pub inh: bool,
+    /// `relpersistence`：`'p'` = RELPERSISTENCE_PERMANENT。
+    pub relpersistence: char,
+    /// `alias`（`Alias *`；无别名为 `None`）。
+    pub alias: Option<Alias>,
+    /// 关系名起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+impl Default for RangeVar {
+    fn default() -> Self {
+        Self {
+            catalogname: None,
+            schemaname: None,
+            relname: String::new(),
+            inh: false,
+            relpersistence: 'p',
+            alias: None,
+            location: 0,
+        }
+    }
+}
+
+/// PG `A_Expr_Kind`（本片只翻译 `AEXPR_OP` 的二元形式）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AExprKind {
+    /// `AEXPR_OP`（`+`/`-`/`=`/`<` 等普通运算符）。
+    #[default]
+    Op,
+}
+
+/// PG `A_Expr`（表达式树；本片由 `makeSimpleA_Expr` 等价构造）。
+///
+/// 字段名与上游一致：`kind`、`name`（运算符名 `List *`，这里为
+/// `Node::String` 列表）、`lexpr`、`rexpr`、`location`（运算符起点）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AExpr {
+    /// 表达式种类（本片只有 `AEXPR_OP`）。
+    pub kind: AExprKind,
+    /// 运算符名（`list_make1(makeString(op))`）。
+    pub name: Vec<Node>,
+    /// 左操作数（对应 `Node *`，NULL 用 `Node::Empty`）。
+    pub lexpr: Box<Node>,
+    /// 右操作数。
+    pub rexpr: Box<Node>,
+    /// 运算符起始字节偏移（`@2`）。
+    pub location: i32,
+}
+
 /// `parse_toplevel` 的产物（对应 `pg_yyget_extra(yyscanner)->parsetree`）：
 /// 语句列表，元素为 `Node::RawStmt`。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -152,4 +233,10 @@ pub struct CoreYySType {
     /// `%type <keyword>` / `%token <keyword>`（关键词类别：unreserved_keyword 等；
     /// 值 = kwlist 规范小写拼写，与上游 `GetScanKeyword` 一致）
     pub keyword: String,
+    /// `%type <range>`（qualified_name / relation_expr / extended_relation_expr；
+    /// 上游 union 成员是 `RangeVar *`，这里用值类型 + `Node::RangeVar` 包装）
+    pub range: RangeVar,
+    /// `%type <alias>`（alias_clause / opt_alias_clause；上游是 `Alias *`，
+    /// `NULL` 用 `Option::None` 表示）
+    pub alias: Option<Alias>,
 }

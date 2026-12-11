@@ -16809,8 +16809,16 @@ simple_select:
 // C: 					n->havingClause = $8;
 // C: 					n->windowClause = $9;
 // C: 					$$ = (Node *) n;
+// 本片：$4 into_clause / $7 group_clause / $8 having_clause / $9 window_clause
+// 的对应用户规则仍未翻译（空规则桩 = 上游 NULL/NIL/空列表），这里不读取，
+// 保持 AST 默认值；见 docs/ACTION-TRANSLATION.md §5.2 风险表。
+let target_list: Vec<ast::Node> = $3;
+let from_clause: Vec<ast::Node> = $5;
+let where_clause: ast::Node = $6;
 let mut n = ast::SelectStmt::default();
-n.target_list = $3;
+n.target_list = target_list;
+n.from_clause = from_clause;
+n.where_clause = Box::new(where_clause);
 $$ = ast::Node::SelectStmt(Box::new(n));
 }
 			| SELECT distinct_clause target_list
@@ -17754,22 +17762,24 @@ values_clause:
 from_clause:
 			FROM from_list							{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 from_list:
 			table_ref								{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| from_list ',' table_ref				{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($3);
+$$ = list;
 }
 		;
 
@@ -17781,8 +17791,9 @@ table_ref:	relation_expr opt_alias_clause
 
 // C: 					$1->alias = $2;
 // C: 					$$ = (Node *) $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $1;
+rv.alias = $2;
+$$ = ast::Node::RangeVar(rv);
 }
 			| relation_expr opt_alias_clause tablesample_clause
 				{
@@ -17794,7 +17805,9 @@ table_ref:	relation_expr opt_alias_clause
 // C: 					n->relation = (Node *) $1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // TABLESAMPLE 族未翻译：显式拒绝，避免静默丢采样子句。
+  yyerror(&yyflocs[(1) - 1], "TABLESAMPLE in FROM is not supported");
+  YYERROR();
 }
 			| func_table func_alias_clause
 				{
@@ -17805,7 +17818,9 @@ table_ref:	relation_expr opt_alias_clause
 // C: 					n->coldeflist = lsecond($2);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 函数表（RangeFunction）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "function in FROM is not supported");
+  YYERROR();
 }
 			| LATERAL_P func_table func_alias_clause
 				{
@@ -17817,7 +17832,9 @@ table_ref:	relation_expr opt_alias_clause
 // C: 					n->coldeflist = lsecond($3);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // LATERAL 函数表未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "LATERAL function in FROM is not supported");
+  YYERROR();
 }
 			| xmltable opt_alias_clause
 				{
@@ -17827,7 +17844,9 @@ table_ref:	relation_expr opt_alias_clause
 // C: 					n->alias = $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // XMLTABLE 未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "XMLTABLE in FROM is not supported");
+  YYERROR();
 }
 			| LATERAL_P xmltable opt_alias_clause
 				{
@@ -17838,7 +17857,9 @@ table_ref:	relation_expr opt_alias_clause
 // C: 					n->alias = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // LATERAL XMLTABLE 未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "LATERAL XMLTABLE in FROM is not supported");
+  YYERROR();
 }
 			| select_with_parens opt_alias_clause
 				{
@@ -17850,7 +17871,9 @@ table_ref:	relation_expr opt_alias_clause
 // C: 					n->alias = $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // FROM 子查询（RangeSubselect）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "subquery in FROM is not supported");
+  YYERROR();
 }
 			| LATERAL_P select_with_parens opt_alias_clause
 				{
@@ -17862,14 +17885,18 @@ table_ref:	relation_expr opt_alias_clause
 // C: 					n->alias = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // LATERAL 子查询未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "LATERAL subquery in FROM is not supported");
+  YYERROR();
 }
 			| joined_table
 				{
 
 // C: 					$$ = (Node *) $1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN 族（JoinExpr）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "JOIN in FROM is not supported");
+  YYERROR();
 }
 			| '(' joined_table ')' alias_clause
 				{
@@ -17877,7 +17904,9 @@ table_ref:	relation_expr opt_alias_clause
 // C: 					$2->alias = $4;
 // C: 					$$ = (Node *) $2;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 带括号的 JOIN 未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "parenthesized JOIN in FROM is not supported");
+  YYERROR();
 }
 		;
 
@@ -18016,15 +18045,19 @@ alias_clause:
 // C: 					$$->aliasname = $2;
 // C: 					$$->colnames = $4;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 列别名表（name_list）未翻译：显式拒绝，避免静默丢弃列名。
+  yyerror(&yyflocs[(1) - 1], "column alias list in FROM is not supported");
+  YYERROR();
 }
 			| AS ColId
 				{
 
 // C: 					$$ = makeNode(Alias);
 // C: 					$$->aliasname = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $2;
+let mut a = ast::Alias::default();
+a.aliasname = name;
+$$ = Some(a);
 }
 			| ColId '(' name_list ')'
 				{
@@ -18033,25 +18066,29 @@ alias_clause:
 // C: 					$$->aliasname = $1;
 // C: 					$$->colnames = $3;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 列别名表（name_list）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "column alias list in FROM is not supported");
+  YYERROR();
 }
 			| ColId
 				{
 
 // C: 					$$ = makeNode(Alias);
 // C: 					$$->aliasname = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let mut a = ast::Alias::default();
+a.aliasname = name;
+$$ = Some(a);
 }
 		;
 
 opt_alias_clause: alias_clause						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = None;
 }
 		;
 
@@ -18185,15 +18222,16 @@ relation_expr:
 // C: 					$$ = $1;
 // C: 					$$->inh = true;
 // C: 					$$->alias = NULL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $1;
+rv.inh = true;
+rv.alias = None;
+$$ = rv;
 }
 			| extended_relation_expr
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -18205,8 +18243,10 @@ extended_relation_expr:
 // C: 					$$ = $1;
 // C: 					$$->inh = true;
 // C: 					$$->alias = NULL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $1;
+rv.inh = true;
+rv.alias = None;
+$$ = rv;
 }
 			| ONLY qualified_name
 				{
@@ -18215,8 +18255,10 @@ extended_relation_expr:
 // C: 					$$ = $2;
 // C: 					$$->inh = false;
 // C: 					$$->alias = NULL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $2;
+rv.inh = false;
+rv.alias = None;
+$$ = rv;
 }
 			| ONLY '(' qualified_name ')'
 				{
@@ -18225,8 +18267,10 @@ extended_relation_expr:
 // C: 					$$ = $3;
 // C: 					$$->inh = false;
 // C: 					$$->alias = NULL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $3;
+rv.inh = false;
+rv.alias = None;
+$$ = rv;
 }
 		;
 
@@ -18398,11 +18442,11 @@ opt_ordinality: WITH_LA ORDINALITY					{
 where_clause:
 			WHERE a_expr							{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -19440,7 +19484,9 @@ $$ = $1;
 			| a_expr TYPECAST Typename
 					{
 // C:  $$ = makeTypeCast($1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr COLLATE any_name
 				{
@@ -19452,7 +19498,9 @@ $$ = $1;
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr AT TIME ZONE a_expr			%prec AT
 				{
@@ -19462,7 +19510,9 @@ $$ = $1;
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 		/*
 		 * These operators must be called out explicitly in order to make use
@@ -19476,104 +19526,180 @@ $$ = $1;
 			| '+' a_expr					%prec UMINUS
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", NULL, $2, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| '-' a_expr					%prec UMINUS
 				{
 // C:  $$ = doNegate($2, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr '+' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr '-' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "-", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr '*' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "*", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr '/' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "/", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr '%' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "%", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr '^' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "^", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr '<' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+let mut e = ast::AExpr::default();
+e.kind = ast::AExprKind::Op;
+e.name = vec![ast::Node::String("<".to_string())];
+e.lexpr = Box::new(l);
+e.rexpr = Box::new(r);
+e.location = @2.first as i32;
+$$ = ast::Node::AExpr(e);
 }
 			| a_expr '>' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, ">", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+let mut e = ast::AExpr::default();
+e.kind = ast::AExprKind::Op;
+e.name = vec![ast::Node::String(">".to_string())];
+e.lexpr = Box::new(l);
+e.rexpr = Box::new(r);
+e.location = @2.first as i32;
+$$ = ast::Node::AExpr(e);
 }
 			| a_expr '=' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "=", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+let mut e = ast::AExpr::default();
+e.kind = ast::AExprKind::Op;
+e.name = vec![ast::Node::String("=".to_string())];
+e.lexpr = Box::new(l);
+e.rexpr = Box::new(r);
+e.location = @2.first as i32;
+$$ = ast::Node::AExpr(e);
 }
 			| a_expr LESS_EQUALS a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<=", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+let mut e = ast::AExpr::default();
+e.kind = ast::AExprKind::Op;
+e.name = vec![ast::Node::String("<=".to_string())];
+e.lexpr = Box::new(l);
+e.rexpr = Box::new(r);
+e.location = @2.first as i32;
+$$ = ast::Node::AExpr(e);
 }
 			| a_expr GREATER_EQUALS a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, ">=", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+let mut e = ast::AExpr::default();
+e.kind = ast::AExprKind::Op;
+e.name = vec![ast::Node::String(">=".to_string())];
+e.lexpr = Box::new(l);
+e.rexpr = Box::new(r);
+e.location = @2.first as i32;
+$$ = ast::Node::AExpr(e);
 }
 			| a_expr NOT_EQUALS a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<>", $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+let mut e = ast::AExpr::default();
+e.kind = ast::AExprKind::Op;
+e.name = vec![ast::Node::String("<>".to_string())];
+e.lexpr = Box::new(l);
+e.rexpr = Box::new(r);
+e.location = @2.first as i32;
+$$ = ast::Node::AExpr(e);
 }
 
 			| a_expr qual_Op a_expr				%prec Op
 				{
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $2, $1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| qual_Op a_expr					%prec Op
 				{
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $1, NULL, $2, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 
 			| a_expr AND a_expr
 				{
 // C:  $$ = makeAndExpr($1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr OR a_expr
 				{
 // C:  $$ = makeOrExpr($1, $3, @2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| NOT a_expr
 				{
 // C:  $$ = makeNotExpr($2, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| NOT_LA a_expr						%prec NOT
 				{
 // C:  $$ = makeNotExpr($2, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 
 			| a_expr LIKE a_expr
@@ -19582,7 +19708,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "~~",
 // C: 												   $1, $3, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr LIKE a_expr ESCAPE a_expr					%prec LIKE
 				{
@@ -19594,7 +19722,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "~~",
 // C: 												   $1, (Node *) n, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA LIKE a_expr							%prec NOT_LA
 				{
@@ -19602,7 +19732,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "!~~",
 // C: 												   $1, $4, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA LIKE a_expr ESCAPE a_expr			%prec NOT_LA
 				{
@@ -19614,7 +19746,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "!~~",
 // C: 												   $1, (Node *) n, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr ILIKE a_expr
 				{
@@ -19622,7 +19756,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "~~*",
 // C: 												   $1, $3, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr ILIKE a_expr ESCAPE a_expr					%prec ILIKE
 				{
@@ -19634,7 +19770,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "~~*",
 // C: 												   $1, (Node *) n, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA ILIKE a_expr						%prec NOT_LA
 				{
@@ -19642,7 +19780,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "!~~*",
 // C: 												   $1, $4, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA ILIKE a_expr ESCAPE a_expr			%prec NOT_LA
 				{
@@ -19654,7 +19794,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "!~~*",
 // C: 												   $1, (Node *) n, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 
 			| a_expr SIMILAR TO a_expr							%prec SIMILAR
@@ -19667,7 +19809,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "~",
 // C: 												   $1, (Node *) n, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr SIMILAR TO a_expr ESCAPE a_expr			%prec SIMILAR
 				{
@@ -19679,7 +19823,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "~",
 // C: 												   $1, (Node *) n, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA SIMILAR TO a_expr					%prec NOT_LA
 				{
@@ -19691,7 +19837,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "!~",
 // C: 												   $1, (Node *) n, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA SIMILAR TO a_expr ESCAPE a_expr		%prec NOT_LA
 				{
@@ -19703,7 +19851,9 @@ $$ = $1;
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "!~",
 // C: 												   $1, (Node *) n, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 
 			/* NullTest clause
@@ -19725,7 +19875,9 @@ $$ = $1;
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr ISNULL
 				{
@@ -19737,7 +19889,9 @@ $$ = $1;
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NOT NULL_P						%prec IS
 				{
@@ -19749,7 +19903,9 @@ $$ = $1;
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOTNULL
 				{
@@ -19761,7 +19917,9 @@ $$ = $1;
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| row OVERLAPS row
 				{
@@ -19781,7 +19939,9 @@ $$ = $1;
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS TRUE_P							%prec IS
 				{
@@ -19793,7 +19953,9 @@ $$ = $1;
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NOT TRUE_P						%prec IS
 				{
@@ -19805,7 +19967,9 @@ $$ = $1;
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS FALSE_P							%prec IS
 				{
@@ -19817,7 +19981,9 @@ $$ = $1;
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NOT FALSE_P						%prec IS
 				{
@@ -19829,7 +19995,9 @@ $$ = $1;
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS UNKNOWN							%prec IS
 				{
@@ -19841,7 +20009,9 @@ $$ = $1;
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NOT UNKNOWN						%prec IS
 				{
@@ -19853,21 +20023,27 @@ $$ = $1;
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS DISTINCT FROM a_expr			%prec IS
 				{
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_DISTINCT, "=", $1, $5, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NOT DISTINCT FROM a_expr		%prec IS
 				{
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NOT_DISTINCT, "=", $1, $6, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr BETWEEN opt_asymmetric b_expr AND a_expr		%prec BETWEEN
 				{
@@ -19878,7 +20054,9 @@ $$ = $1;
 // C: 												   (Node *) list_make2($4, $6),
 // C: 												   @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA BETWEEN opt_asymmetric b_expr AND a_expr %prec NOT_LA
 				{
@@ -19889,7 +20067,9 @@ $$ = $1;
 // C: 												   (Node *) list_make2($5, $7),
 // C: 												   @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr BETWEEN SYMMETRIC b_expr AND a_expr			%prec BETWEEN
 				{
@@ -19900,7 +20080,9 @@ $$ = $1;
 // C: 												   (Node *) list_make2($4, $6),
 // C: 												   @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA BETWEEN SYMMETRIC b_expr AND a_expr		%prec NOT_LA
 				{
@@ -19911,7 +20093,9 @@ $$ = $1;
 // C: 												   (Node *) list_make2($5, $7),
 // C: 												   @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IN_P in_expr
 				{
@@ -19935,7 +20119,9 @@ $$ = $1;
 // C: 						$$ = (Node *) makeSimpleA_Expr(AEXPR_IN, "=", $1, $3, @2);
 // C: 					}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr NOT_LA IN_P in_expr						%prec NOT_LA
 				{
@@ -19961,7 +20147,9 @@ $$ = $1;
 // C: 						$$ = (Node *) makeSimpleA_Expr(AEXPR_IN, "<>", $1, $4, @2);
 // C: 					}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr subquery_Op sub_type select_with_parens	%prec Op
 				{
@@ -19976,7 +20164,9 @@ $$ = $1;
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr subquery_Op sub_type '(' a_expr ')'		%prec Op
 				{
@@ -19986,7 +20176,9 @@ $$ = $1;
 // C: 					else
 // C: 						$$ = (Node *) makeA_Expr(AEXPR_OP_ALL, $2, $1, $5, @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| UNIQUE opt_unique_null_treatment select_with_parens
 				{
@@ -20005,7 +20197,9 @@ $$ = $1;
 // C: 							 errmsg("UNIQUE predicate is not yet implemented"),
 // C: 							 parser_errposition(@1)));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS DOCUMENT_P					%prec IS
 				{
@@ -20013,7 +20207,9 @@ $$ = $1;
 // C: 					$$ = makeXmlExpr(IS_DOCUMENT, NULL, NIL,
 // C: 									 list_make1($1), @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NOT DOCUMENT_P				%prec IS
 				{
@@ -20022,7 +20218,9 @@ $$ = $1;
 // C: 												 list_make1($1), @2),
 // C: 									 @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NORMALIZED								%prec IS
 				{
@@ -20032,7 +20230,9 @@ $$ = $1;
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS unicode_normal_form NORMALIZED			%prec IS
 				{
@@ -20042,7 +20242,9 @@ $$ = $1;
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NOT NORMALIZED							%prec IS
 				{
@@ -20053,7 +20255,9 @@ $$ = $1;
 // C: 														   @2),
 // C: 									 @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS NOT unicode_normal_form NORMALIZED		%prec IS
 				{
@@ -20064,7 +20268,9 @@ $$ = $1;
 // C: 														   @2),
 // C: 									 @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			| a_expr IS json_predicate_type_constraint
 					json_key_uniqueness_constraint_opt		%prec IS
@@ -20074,7 +20280,9 @@ $$ = $1;
 
 // C: 					$$ = makeJsonIsPredicate($1, format, $3, $4, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			/*
 			 * Required by SQL/JSON, but there are conflicts
@@ -20087,7 +20295,6 @@ $$ = $1;
 // C: 					$3.location = @2;
 // C: 					$$ = makeJsonIsPredicate($1, $3, $5, $6, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
 			*/
 			| a_expr IS NOT
@@ -20099,7 +20306,9 @@ $$ = $1;
 
 // C: 					$$ = makeNotExpr(makeJsonIsPredicate($1, format, $4, $5, @1), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 			/*
 			 * Required by SQL/JSON, but there are conflicts
@@ -20113,7 +20322,6 @@ $$ = $1;
 // C: 					$3.location = @2;
 // C: 					$$ = makeNotExpr(makeJsonIsPredicate($1, $3, $6, $7, @1), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
 			*/
 			| DEFAULT
@@ -20132,7 +20340,9 @@ $$ = $1;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  YYERROR();
 }
 		;
 
@@ -20302,7 +20512,9 @@ $$ = $1;
 // C: 					else
 // C: 						$$ = (Node *) p;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| '(' a_expr ')' opt_indirection
 				{
@@ -20317,18 +20529,29 @@ $$ = $1;
 // C: 					}
 // C: 					else
 // C: 						$$ = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let expr: ast::Node = $2;
+let indirection: Vec<ast::Node> = $4;
+$$ = expr;
+if !indirection.is_empty() {
+    // A_Indirection（`(expr)[1]` / `(expr).f`）族未翻译：显式拒绝，
+    // 不允许静默丢掉括号后的 indirection。
+    yyerror(&yyflocs[(4) - 1], "indirection on parenthesized expression is not supported");
+    YYERROR();
+}
 }
 			| case_expr
 				{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| func_expr
 				{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| select_with_parens			%prec UMINUS
 				{
@@ -20343,7 +20566,9 @@ $$ = $1;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| select_with_parens indirection
 				{
@@ -20371,7 +20596,9 @@ $$ = $1;
 // C: 					a->indirection = check_indirection($2, yyscanner);
 // C: 					$$ = (Node *) a;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| EXISTS select_with_parens
 				{
@@ -20386,7 +20613,9 @@ $$ = $1;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| ARRAY select_with_parens
 				{
@@ -20401,7 +20630,9 @@ $$ = $1;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| ARRAY array_expr
 				{
@@ -20412,7 +20643,9 @@ $$ = $1;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| explicit_row
 				{
@@ -20426,7 +20659,9 @@ $$ = $1;
 // C: 					r->location = @1;
 // C: 					$$ = (Node *) r;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| implicit_row
 				{
@@ -20440,7 +20675,9 @@ $$ = $1;
 // C: 					r->location = @1;
 // C: 					$$ = (Node *) r;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 			| GROUPING '(' expr_list ')'
 			  {
@@ -20451,7 +20688,9 @@ $$ = $1;
 // C: 				  g->location = @1;
 // C: 				  $$ = (Node *) g;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
+  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  YYERROR();
 }
 		;
 
@@ -22367,11 +22606,13 @@ $$ = list;
 opt_indirection:
 			/*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 			| opt_indirection indirection_el		{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($2);
+$$ = list;
 }
 		;
 
@@ -22705,8 +22946,14 @@ $$ = rt;
 // C: 					$$->indirection = NIL;
 // C: 					$$->val = (Node *) n;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut cr = ast::ColumnRef::default();
+cr.fields = vec![ast::Node::AStar];
+cr.location = @1.first as i32;
+let mut rt = ast::ResTarget::default();
+rt.name = None;
+rt.val = Box::new(ast::Node::ColumnRef(cr));
+rt.location = @1.first as i32;
+$$ = rt;
 }
 		;
 
@@ -22740,15 +22987,54 @@ qualified_name:
 				{
 
 // C: 					$$ = makeRangeVar(NULL, $1, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let relname: String = $1;
+let mut rv = ast::RangeVar::default();
+rv.relname = relname;
+rv.location = @1.first as i32;
+$$ = rv;
 }
 			| ColId indirection
 				{
 
 // C: 					$$ = makeRangeVarFromQualifiedName($1, $2, @1, yyscanner);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// C: 					/* 上游 check_qualified_name：下标 / '*' 一律 syntax error */
+let name: String = $1;
+let indirection: Vec<ast::Node> = $2;
+let mut parts: Vec<String> = vec![name];
+let mut bad = false;
+for f in indirection {
+    match f {
+        ast::Node::String(s) => parts.push(s),
+        // '[' a_expr ']' / '*' 等非 String 元素：上游 check_qualified_name
+        // 直接 parser_yyerror("syntax error")；这里同样显式拒绝。
+        _ => bad = true,
+    }
+}
+let mut rv = ast::RangeVar::default();
+rv.location = @1.first as i32;
+if bad {
+    yyerror(&yyflocs[(1) - 1], "syntax error");
+    YYERROR();
+}
+match parts.len() {
+    1 => rv.relname = parts.pop().unwrap_or_default(),
+    2 => {
+        rv.relname = parts.pop().unwrap_or_default();
+        rv.schemaname = Some(parts.pop().unwrap_or_default());
+    }
+    3 => {
+        rv.relname = parts.pop().unwrap_or_default();
+        rv.schemaname = Some(parts.pop().unwrap_or_default());
+        rv.catalogname = Some(parts.pop().unwrap_or_default());
+    }
+    _ => {
+        // 上游：“improper qualified name (too many dotted names)”
+        yyerror(&yyflocs[(1) - 1], "improper qualified name (too many dotted names)");
+        YYERROR();
+        rv.relname = parts.pop().unwrap_or_default();
+    }
+}
+$$ = rv;
 }
 		;
 

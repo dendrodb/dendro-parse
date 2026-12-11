@@ -3,7 +3,7 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第二片：非整数常量 + 列引用 + 别名 + unparse）。
+> 账本更新时间：2026-12-12（第三片：`SELECT *` + 基础 FROM/WHERE + 显式拒绝）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -99,9 +99,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第二片实测（连续两次生成 sha256 相同）：
-  `sha256 69eb449b96a3840b305f793e8d3617b11d8e37a2bf0eadbbb207e2165f32a1c2`，
-  生成物 `55,514` 行，`grep -c "TODO(adapt)"` = `2,133`。
+- 输出对同一输入**逐字节可复现**。第三片实测（同一 `-o` 路径连续两次生成
+  sha256 相同）：
+  `sha256 c211c3f160bc62b36a7ebf3592be06d2ef21566a41e3dc6268982e216b1a0ce4`，
+  生成物 `55,802` 行，`grep -c "TODO(adapt)"` = `2,023`。
+  （注意：`-o` 路径会写进生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
 - 改动 `parser_gen.rs` 后跑 `cargo test -p dendro-parse` 全量门禁。
@@ -161,14 +163,63 @@ golden：`tests/pg_consts_roundtrip.rs`（13 个用例）。
   不同（如 `SELECT 1;` 的 8 → 0）；`parse -> unparse -> parse` 的同构测试
   使用 canonical 无尾分号输入（多语句以 `; ` 分隔）。
 
-## 5. 覆盖账本（2026-12-12 第二片）
+## 4.2 切片三：`SELECT *` + 基础 FROM/WHERE
+
+golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
+
+- `SELECT *`：`target_el: '*'`（用户规则 2322）按上游构造
+  `ColumnRef { fields: [A_Star], location: @1 }`，再包成
+  `ResTarget { name: None, val, location: @1 }`；`SELECT *, col` 走
+  `target_list` 的 `lappend`，两个目标位置分别锚在 `*` / `col`。
+- `FROM`：`from_clause`（`FROM from_list` / 空）、`from_list`（逗号列表）、
+  `table_ref: relation_expr opt_alias_clause`、`relation_expr`、
+  `extended_relation_expr`（`t *` / `ONLY t` / `ONLY (t)`）、`qualified_name`
+  （`t` / `schema.t` / `db.schema.t`）、`alias_clause`（`AS ColId` / `ColId`）、
+  `opt_alias_clause` 全部直译。`RangeVar` 字段与上游一致：
+  `catalogname/schemaname/relname/inh/relpersistence='p'/alias/location`。
+  `qualified_name: ColId indirection` 对应 `makeRangeVarFromQualifiedName`：
+  1 段 → `schemaname`，2 段 → `catalogname`，超过 2 段报
+  `improper qualified name (too many dotted names)`；indirection 非 String
+  （下标 / `*`）按上游 `check_qualified_name` 报 `syntax error`。
+- `WHERE`：`where_clause`（`WHERE a_expr` / 空）直译；`a_expr` 增加 6 条
+  二元比较（`<` `>` `=` `<=` `>=` `<>`）→ `A_Expr { kind: Op,
+  name: [String(op)], lexpr, rexpr, location: @2 }`（等价
+  `makeSimpleA_Expr(AEXPR_OP, …)`）。`WHERE TRUE` 直接复用 `AexprConst`。
+  `c_expr: '(' a_expr ')' opt_indirection` 直译（括号不产生 AST 节点；
+  非空 indirection 显式拒绝），`opt_indirection` 两条规则同时直译。
+- 显式拒绝（不再静默 `$$ = $1` 默认值）：
+  - `table_ref` 其余 9 条：TABLESAMPLE / 函数表 / LATERAL / XMLTABLE /
+    FROM 子查询 / JOIN（含括号形式），消息如 `JOIN in FROM is not supported`，
+    span 锚在 FROM 项起点；
+  - `alias_clause` 的列别名表 2 条（`AS x(a)` / `x(a)`）：
+    `column alias list in FROM is not supported`；
+  - `a_expr` 未翻译的 60 条运算符/谓词形式（AND/OR/NOT/LIKE/IS/BETWEEN/
+    IN/算术等）：`a_expr form is not supported`；
+  - `c_expr` 未翻译的 11 条（PARAM/case/func/subquery/ARRAY/row/GROUPING
+    等）：`c_expr form is not supported`。
+- 负例 span：`SELECT * FROM` → `[9,13)`（最后一个 token FROM）；
+  `SELECT * FROM 1` → `[14,15)`；`SELECT * FROM t WHERE` → `[16,21)`
+  （WHERE）；`SELECT * FROM t WHERE col =` → `[26,27)`（`=`）。
+- unparse：`SELECT … FROM … WHERE …` 按 canonical 空白重建；`RangeVar`
+  渲染 `[ONLY ][catalog.][schema.]relname [AS alias]`（`inh=false` 才输出
+  `ONLY`），别名统一 `AS`；`A_Expr` 渲染 `l OP r`，嵌套 `A_Expr` 加括号
+  （括号原料由 `c_expr` 直译回同一棵子树，无括号节点）。子集外节点仍是
+  `/* unsupported: … */`。
+- roundtrip 口径同前：测试使用 canonical 输入（unparse 输出与输入逐字节
+  一致），因此 `parse -> unparse -> parse` 的 AST（含字节位置）同构。
+  带括号的 WHERE 可解析但 unparse 会去掉括号，字节位置随之变化，不属于
+  同构用例（与上游“括号不入 AST”一致）。
+
+## 5. 覆盖账本（2026-12-12 第三片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **44 条已直译**（首片 16 + 第二片 28），**2,133 条仍是 `TODO(adapt)` 桩**。
+其中 **72 条已直译**（首片 16 + 第二片 28 + 第三片 28），**82 条为显式拒绝
+臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），**2,023 条仍是
+`TODO(adapt)` 桩**（72 + 82 + 2,023 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（44 条）
+### 5.1 已翻译（72 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -180,7 +231,7 @@ golden：`tests/pg_consts_roundtrip.rs`（13 个用例）。
 | 135 / 136 | `R_stmt_125` | `stmt: %empty` | `$$ = Node::Empty`（上游 `NULL`） |
 | 1668 / 1669 | `R_select_no_parens_1` | `select_no_parens: simple_select` | `$$ = $1` |
 | 1676 / 1677 | `R_select_clause_1` | `select_clause: simple_select` | `$$ = $1` |
-| 1678 / 1679 | `R_simple_select_1` | `simple_select: SELECT opt_all_clause opt_target_list into_clause from_clause where_clause group_clause having_clause window_clause` | 构造 `SelectStmt`，填 `target_list = $3` |
+| 1678 / 1679 | `R_simple_select_1` | `simple_select: SELECT opt_all_clause opt_target_list into_clause from_clause where_clause group_clause having_clause window_clause` | 构造 `SelectStmt`，填 `target_list = $3`、`from_clause = $5`、`where_clause = $6`；`$4/$7/$8/$9` 本片不读取（见 §5.2） |
 | 1958 / 1959 | `R_a_expr_1` | `a_expr: c_expr` | `$$ = $1` |
 | 2047 / 2048 | `R_c_expr_1` | `c_expr: columnref` | `$$ = $1` |
 | 2048 / 2049 | `R_c_expr_2` | `c_expr: AexprConst` | `$$ = $1` |
@@ -218,6 +269,43 @@ golden：`tests/pg_consts_roundtrip.rs`（13 个用例）。
 | 2379 / 2380 | `R_ColLabel_5` | `ColLabel: reserved_keyword` | 同上 |
 | 2380 / 2381 | `R_BareColLabel_1` | `BareColLabel: IDENT` | `$$ = $1`（`str`） |
 | 2381 / 2382 | `R_BareColLabel_2` | `BareColLabel: bare_label_keyword` | `$$ = $1`（`keyword` → `str`） |
+| 2322 / 2323 | `R_target_el_4` | `target_el: '*'` | `ColumnRef { fields: [A_Star], location: @1 }` → `ResTarget { name: None, val, location: @1 }` |
+| 1787 / 1788 | `R_from_clause_1` | `from_clause: FROM from_list` | `$$ = $2` |
+| 1788 / 1789 | `R_from_clause_2` | `from_clause: %empty` | `$$ = Vec::new()`（上游 `NIL`） |
+| 1789 / 1790 | `R_from_list_1` | `from_list: table_ref` | `list_make1` |
+| 1790 / 1791 | `R_from_list_2` | `from_list: from_list ',' table_ref` | `lappend` |
+| 1791 / 1792 | `R_table_ref_1` | `table_ref: relation_expr opt_alias_clause` | `$1->alias = $2` → `Node::RangeVar` |
+| 1808 / 1809 | `R_alias_clause_2` | `alias_clause: AS ColId` | `Alias { aliasname: $2, colnames: [] }` |
+| 1810 / 1811 | `R_alias_clause_4` | `alias_clause: ColId` | 同上（`$1`） |
+| 1811 / 1812 | `R_opt_alias_clause_1` | `opt_alias_clause: alias_clause` | `$$ = $1`（`Some(Alias)`） |
+| 1812 / 1813 | `R_opt_alias_clause_2` | `opt_alias_clause: %empty` | `$$ = None`（上游 `NULL`） |
+| 1828 / 1829 | `R_relation_expr_1` | `relation_expr: qualified_name` | `RangeVar.inh = true`、`alias = None` |
+| 1829 / 1830 | `R_relation_expr_2` | `relation_expr: extended_relation_expr` | `$$ = $1` |
+| 1830 / 1831 | `R_extended_relation_expr_1` | `extended_relation_expr: qualified_name '*'` | `inh = true` |
+| 1831 / 1832 | `R_extended_relation_expr_2` | `extended_relation_expr: ONLY qualified_name` | `inh = false` |
+| 1832 / 1833 | `R_extended_relation_expr_3` | `extended_relation_expr: ONLY '(' qualified_name ')'` | `inh = false` |
+| 2325 / 2326 | `R_qualified_name_1` | `qualified_name: ColId` | `makeRangeVar(NULL, $1, @1)`：`relname/$1`、`location/@1`、`relpersistence='p'` |
+| 2326 / 2327 | `R_qualified_name_2` | `qualified_name: ColId indirection` | `makeRangeVarFromQualifiedName`：1 段→schema，2 段→catalog；非 String 或 >2 段显式报错 |
+| 1850 / 1851 | `R_where_clause_1` | `where_clause: WHERE a_expr` | `$$ = $2` |
+| 1851 / 1852 | `R_where_clause_2` | `where_clause: %empty` | `$$ = Node::Empty`（上游 `NULL`） |
+| 1970 / 1971 | `R_a_expr_13` | `a_expr: a_expr '<' a_expr` | `A_Expr { kind: Op, name: ["<"], lexpr, rexpr, location: @2 }` |
+| 1971 / 1972 | `R_a_expr_14` | `a_expr: a_expr '>' a_expr` | 同上（`">"`） |
+| 1972 / 1973 | `R_a_expr_15` | `a_expr: a_expr '=' a_expr` | 同上（`"="`） |
+| 1973 / 1974 | `R_a_expr_16` | `a_expr: a_expr LESS_EQUALS a_expr` | 同上（`"<="`） |
+| 1974 / 1975 | `R_a_expr_17` | `a_expr: a_expr GREATER_EQUALS a_expr` | 同上（`">="`） |
+| 1975 / 1976 | `R_a_expr_18` | `a_expr: a_expr NOT_EQUALS a_expr` | 同上（`"<>"`） |
+| 2050 / 2051 | `R_c_expr_4` | `c_expr: '(' a_expr ')' opt_indirection` | 空 indirection → `$$ = $2`；非空显式拒绝 |
+| 2278 / 2279 | `R_opt_indirection_1` | `opt_indirection: %empty` | `$$ = Vec::new()`（上游 `NIL`） |
+| 2279 / 2280 | `R_opt_indirection_2` | `opt_indirection: opt_indirection indirection_el` | `lappend` |
+
+### 5.1.1 显式拒绝臂（82 条，不计入已翻译）
+
+| 用户号 / 产生式族 | 条数 | 行为 |
+|---|---|---|
+| 1792–1800 `table_ref`（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE / FROM 子查询 / JOIN） | 9 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点 |
+| 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
+| `a_expr` 其余 60 条运算符/谓词（AND/OR/NOT/算术/LIKE/IS/BETWEEN/IN/…） | 60 | `a_expr form is not supported`，span 锚在运算符（`@1`） |
+| `c_expr` 其余 11 条（PARAM/case/func/subquery/ARRAY/row/GROUPING/…） | 11 | `c_expr form is not supported` |
 
 ### 5.2 归约路径上未翻译、但默认值恰好等价（**不计入已翻译**）
 
@@ -227,21 +315,25 @@ golden：`tests/pg_consts_roundtrip.rs`（13 个用例）。
 | 125 / 126 | `stmt: SelectStmt` | 无动作 | bison 默认 `$$ = $1`（上游同） |
 | 1664 / 1665 | `SelectStmt: select_no_parens` | 无动作 | bison 默认 `$$ = $1`（上游同） |
 | 1721 / 1722 | `opt_all_clause: %empty` | 无动作 | 默认 `Default::default()`（未被读取） |
-| 1703 / 1704 | `into_clause: %empty` | `$$ = NULL` | 未译桩 → `Default` = `Node::Empty`（未被读取） |
-| 1788 / 1789 | `from_clause: %empty` | `$$ = NIL` | 未译桩 → `Vec::new()`（未被读取） |
-| 1851 / 1852 | `where_clause: %empty` | `$$ = NULL` | 未译桩 → `Node::Empty`（未被读取） |
+| 1703 / 1704 | `into_clause: %empty` | `$$ = NULL` | 未译桩 → `Default` = `Node::Empty`（`$4` 未被读取） |
 | 1758 / 1759 | `group_clause: %empty` | 构造 `GroupClause{NIL,false}` | 未译桩 → `Default`（`$7` 未被读取） |
-| 1771 / 1772 | `having_clause: %empty` | `$$ = NULL` | 未译桩 → `Node::Empty`（未被读取） |
-| 2157 / 2158 | `window_clause: %empty` | `$$ = NIL` | 未译桩 → `Vec::new()`（未被读取） |
+| 1771 / 1772 | `having_clause: %empty` | `$$ = NULL` | 未译桩 → `Node::Empty`（`$8` 未被读取） |
+| 2157 / 2158 | `window_clause: %empty` | `$$ = NIL` | 未译桩 → `Vec::new()`（`$9` 未被读取） |
 
-> 这张表是**风险清单**：一旦后续动作开始读取这些字段（如 `simple_select` 填
-> `from_clause`），必须先翻译对应空规则，否则会静默拿到默认值。
+> 这张表是**风险清单**：一旦后续动作开始读取这些字段（如翻译
+> `GROUP BY` 时读 `$7`），必须先翻译对应空规则，否则会静默拿到默认值。
+> 第三片已把 `from_clause` / `where_clause` 的空规则翻译并从本表移除。
 
 #### 5.2.1 未译但已显式拒绝的路径
 
 | 产生式 | 现状 |
 |---|---|
 | `indirection_el: '[' a_expr ']'` / `'[' opt_slice_bound ':' opt_slice_bound ']'` | 未译（桩 → `Node::Empty`）；`columnref: ColId indirection` 动作检测到非 String/A_Star 元素即以列引用起点 `yyerror("subscripting is not supported")` + `YYERROR()`，`SELECT a[1]` 显式报错（span 锚在 `a`），而不是静默丢下标 |
+| `table_ref` 其余 9 条（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE / FROM 子查询 / JOIN） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项 |
+| `alias_clause` 的列别名表 2 条 | 显式拒绝（`column alias list in FROM is not supported`） |
+| `a_expr` 其余 60 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`）；避免 `WHERE a AND b` 之类静默丢谓词 |
+| `c_expr` 其余 11 条 | 显式拒绝（`c_expr form is not supported`）；避免函数/子查询/行构造静默变 `Node::Empty` |
+| `c_expr: '(' a_expr ')' opt_indirection` 的非空 indirection | 括号本身直译；`(expr)[1]` / `(expr).f` 的 `A_Indirection` 未译 → 显式拒绝 |
 
 #### 5.2.2 关键字载荷通道（非“桩”，无需逐条翻译）
 
@@ -253,16 +345,18 @@ golden：`tests/pg_consts_roundtrip.rs`（13 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 2,133 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
+- 其余 2,023 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
 - 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
   `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
   `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
   **不得当作已支持**（下一批优先：要么翻译 `makeStringConstCast` 族，要么显式拒绝）。
-- `target_el: '*'`（`SELECT *`）未译：产生 `ResTarget.val = Node::Empty`，
-  仍属静默缺口；`SELECT t.*` 走 `columnref`，已支持。
-- `DISTINCT`、`FROM`/`WHERE`/`GROUP`/`HAVING`/`WINDOW`、集合运算、运算符表达式
-  均未译。
-- `unparse` 只覆盖 §4.1 子集；子集外节点输出 `/* unsupported: … */` 标记。
+- `DISTINCT`（`simple_select` 规则 1679 未译：未译桩默认值会让整条 SELECT
+  静默变 `Node::Empty`，本片未拦截）、`GROUP BY`/`HAVING`/`WINDOW`（对应空规则
+  仍为桩且 `$7/$8/$9` 未被读取）、集合运算（`UNION` 等）均未译。
+- FROM 只支持裸表与别名；JOIN/子查询/函数表/TABLESAMPLE/列别名表均显式拒绝。
+- WHERE 只支持单个二元比较或常量；AND/OR/NOT/LIKE/IS/BETWEEN/IN/算术等
+  `a_expr` 形式、以及函数/子查询等 `c_expr` 形式均显式拒绝。
+- `unparse` 只覆盖 §4.1/§4.2 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -279,7 +373,12 @@ golden：`tests/pg_consts_roundtrip.rs`（13 个用例）。
 | `AConst { isnull }` | `NULL` | |
 | `AConst { bsval }` | `B'…'` / `X'…'` | 按 `b`/`x` 前缀 |
 | `ColumnRef { fields }` | `a.b` / `t.*` | 关键字按 `ColId` 白名单决定引号 |
+| `ResTarget { val: ColumnRef[A_Star] }` | `*` | `target_el: '*'` |
 | `ResTarget { name }` | `expr AS name` | 裸别名 canonical 化为 `AS` |
+| `SelectStmt.from_clause` | `FROM t, s.u AS x` | 表项逗号分隔 |
+| `RangeVar` | `[ONLY ][catalog.][schema.]relname [AS alias]` | `inh=false` 才输出 `ONLY`；别名用 `ColId` 引号口径 |
+| `A_Expr { kind: Op }` | `l OP r` | 嵌套 `A_Expr` 加括号；运算符取自 `name` 的 String 列表 |
+| `SelectStmt.where_clause` | `WHERE expr` | `Node::Empty` = 无 WHERE |
 
 ## 6. 新增规则的验证清单
 
@@ -295,4 +394,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
+# 6) 第三片 golden（SELECT * / FROM / WHERE + 负例 span + 同构）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_from_where_roundtrip'
 ```
