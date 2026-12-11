@@ -7711,7 +7711,17 @@ LengthNum:
 
 // C: 		$$ = getUint64FromNUM($1)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游把 NUM 归一为 uint64；本片词法器只产非负 i64（溢出在词法层报错）。
+let v_num_item: ast::Item = $1;
+let v_num = match v_num_item {
+    ast::Item::Int(n) => n,
+    _ => {
+        yyerror(&@1, "unsupported: length number");
+        YYERROR();
+        0
+    }
+};
+$$ = ast::Item::Int(v_num);
 }
 
 Int64Num:
@@ -10197,7 +10207,16 @@ OrderBy:
 
 // C: 		$$ = &ast.OrderByClause{Items: $3.([]*ast.ByItem)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_list_item: ast::Item = $3;
+let v_items = match v_list_item {
+    ast::Item::ByItems(items) => items,
+    _ => {
+        yyerror(&@3, "unsupported: ORDER BY item list");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Item::OrderByClause(ast::OrderByClause { items: v_items, pos: @1.first });
 }
 
 ByList:
@@ -10206,14 +10225,40 @@ ByList:
 
 // C: 		$$ = []*ast.ByItem{$1.(*ast.ByItem)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_item: ast::Item = $1;
+let v_by = match v_item {
+    ast::Item::ByItem(item) => item,
+    _ => {
+        yyerror(&@1, "unsupported: ORDER BY item");
+        YYERROR();
+        ast::ByItem::new(ast::Expr::Empty, false, true, @1.first)
+    }
+};
+$$ = ast::Item::ByItems(vec![v_by]);
 }
 |	ByList ',' ByItem
 	{
 
 // C: 		$$ = append($1.([]*ast.ByItem), $3.(*ast.ByItem))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_list_item: ast::Item = $1;
+let mut v_items = match v_list_item {
+    ast::Item::ByItems(items) => items,
+    _ => {
+        yyerror(&@1, "unsupported: ORDER BY item list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_item: ast::Item = $3;
+match v_item {
+    ast::Item::ByItem(item) => v_items.push(item),
+    _ => {
+        yyerror(&@3, "unsupported: ORDER BY item");
+        YYERROR();
+    }
+}
+$$ = ast::Item::ByItems(v_items);
 }
 
 ByItem:
@@ -10230,7 +10275,9 @@ ByItem:
 // C: 		}
 // C: 		$$ = &ast.ByItem{Expr: expr, NullOrder: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：整数字面量改写为 `PositionExpr`（见 ast::ByItem::new）。
+let v_expr: ast::Expr = $1;
+$$ = ast::Item::ByItem(ast::ByItem::new(v_expr, false, true, @1.first));
 }
 |	Expression Order
 	{
@@ -10245,7 +10292,18 @@ ByItem:
 // C: 		}
 // C: 		$$ = &ast.ByItem{Expr: expr, Desc: $2.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_expr: ast::Expr = $1;
+let v_desc_item: ast::Item = $2;
+let v_desc = match v_desc_item {
+    ast::Item::Bool(d) => d,
+    _ => {
+        yyerror(&@2, "unsupported: ORDER BY direction");
+        YYERROR();
+        false
+    }
+};
+// 显式 ASC/DESC 时上游不置 NullOrder（= false）。
+$$ = ast::Item::ByItem(ast::ByItem::new(v_expr, v_desc, false, @1.first));
 }
 
 Order:
@@ -10254,14 +10312,14 @@ Order:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"DESC"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 
 OptOrder:
@@ -10299,9 +10357,9 @@ $$ = ast::Item::Empty;
 |	OrderBy
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: ORDER BY clause");
-  YYERROR();
+// C: 上游由 SelectStmt 的 `st.OrderBy = $4.(*ast.OrderByClause)` 接线。
+let v_ob_item: ast::Item = $1;
+$$ = v_ob_item;
 }
 
 BitExpr:
@@ -10922,14 +10980,14 @@ DistinctOpt:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	DistinctKwd
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 
 DefaultFalseDistinctOpt:
@@ -12911,7 +12969,26 @@ match where_item {
         YYERROR();
     }
 }
-// $3..$7（GROUP BY/ORDER BY/LIMIT/lock/INTO）的非空臂在各自 wrapper 动作里拒绝。
+// $3 GROUP BY / $6 lock / $7 INTO 的非空臂在各自 wrapper 动作里拒绝；
+// $4 ORDER BY 与 $5 LIMIT 已直译（本片）。
+let v_ob_item: ast::Item = $4;
+match v_ob_item {
+    ast::Item::Empty => {}
+    ast::Item::OrderByClause(ob) => st.order_by = Some(ob),
+    _ => {
+        yyerror(&@4, "unsupported: ORDER BY clause");
+        YYERROR();
+    }
+}
+let v_limit_item: ast::Item = $5;
+match v_limit_item {
+    ast::Item::Empty => {}
+    ast::Item::Limit(lim) => st.limit = Some(lim),
+    _ => {
+        yyerror(&@5, "unsupported: LIMIT clause");
+        YYERROR();
+    }
+}
 $$ = ast::Statement::Select(Box::new(st));
 }
 |	SelectStmtFromDualTable SelectStmtGroup OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
@@ -12960,7 +13037,7 @@ $$ = ast::Statement::Select(Box::new(st));
 // C: 		$$ = st
 
 let st_item: ast::Item = $1;
-let st = match st_item {
+let mut st = match st_item {
     ast::Item::SelectStmt(s) => s,
     _ => {
         yyerror(&@1, "unsupported: select statement");
@@ -12968,8 +13045,26 @@ let st = match st_item {
         ast::SelectStmt::default()
     }
 };
-// FROM 已在 SelectStmtFromTable 动作里填入；$2 ORDER BY / $3 LIMIT /
+// FROM 已在 SelectStmtFromTable 动作里填入；$2 ORDER BY / $3 LIMIT 已直译；
 // $4 lock / $5 INTO 的非空臂在各自 wrapper 动作里拒绝。
+let v_ob_item: ast::Item = $2;
+match v_ob_item {
+    ast::Item::Empty => {}
+    ast::Item::OrderByClause(ob) => st.order_by = Some(ob),
+    _ => {
+        yyerror(&@2, "unsupported: ORDER BY clause");
+        YYERROR();
+    }
+}
+let v_limit_item: ast::Item = $3;
+match v_limit_item {
+    ast::Item::Empty => {}
+    ast::Item::Limit(lim) => st.limit = Some(lim),
+    _ => {
+        yyerror(&@3, "unsupported: LIMIT clause");
+        YYERROR();
+    }
+}
 $$ = ast::Statement::Select(Box::new(st));
 }
 |	"TABLE" TableName OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
@@ -14064,14 +14159,29 @@ LimitOption:
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// `ast.NewValueExpr(uint64)`：位置取数字字面量起始（TiDB 节点无 offset）。
+let v_len_item: ast::Item = $1;
+let v_len = match v_len_item {
+    ast::Item::Int(n) => n,
+    _ => {
+        yyerror(&@1, "unsupported: LIMIT count");
+        YYERROR();
+        0
+    }
+};
+$$ = ast::Item::Expr(ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Int(v_len),
+    offset: @1.first,
+}));
 }
 |	paramMarker
 	{
 
 // C: 		$$ = ast.NewParamMarkerExpr(yyS[yypt].offset)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 参数标记 `?` 尚未词法化；显式拒绝而不是让默认动作给出 Empty 表达式。
+yyerror(&@1, "unsupported: LIMIT parameter marker");
+YYERROR();
 }
 
 RowOrRows:
@@ -14097,28 +14207,87 @@ SelectStmtLimit:
 
 // C: 		$$ = &ast.Limit{Count: $2.(ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_count_item: ast::Item = $2;
+let v_count = match v_count_item {
+    ast::Item::Expr(e) => e,
+    _ => {
+        yyerror(&@2, "unsupported: LIMIT count");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
+$$ = ast::Item::Limit(ast::Limit {
+    count: Some(Box::new(v_count)),
+    offset: None,
+    pos: @1.first,
+});
 }
 |	"LIMIT" LimitOption ',' LimitOption
 	{
 
 // C: 		$$ = &ast.Limit{Offset: $2.(ast.ExprNode), Count: $4.(ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_offset_item: ast::Item = $2;
+let v_offset = match v_offset_item {
+    ast::Item::Expr(e) => e,
+    _ => {
+        yyerror(&@2, "unsupported: LIMIT offset");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
+let v_count_item: ast::Item = $4;
+let v_count = match v_count_item {
+    ast::Item::Expr(e) => e,
+    _ => {
+        yyerror(&@4, "unsupported: LIMIT count");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
+$$ = ast::Item::Limit(ast::Limit {
+    count: Some(Box::new(v_count)),
+    offset: Some(Box::new(v_offset)),
+    pos: @1.first,
+});
 }
 |	"LIMIT" LimitOption "OFFSET" LimitOption
 	{
 
 // C: 		$$ = &ast.Limit{Offset: $4.(ast.ExprNode), Count: $2.(ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_count_item: ast::Item = $2;
+let v_count = match v_count_item {
+    ast::Item::Expr(e) => e,
+    _ => {
+        yyerror(&@2, "unsupported: LIMIT count");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
+let v_offset_item: ast::Item = $4;
+let v_offset = match v_offset_item {
+    ast::Item::Expr(e) => e,
+    _ => {
+        yyerror(&@4, "unsupported: LIMIT offset");
+        YYERROR();
+        ast::Expr::Empty
+    }
+};
+$$ = ast::Item::Limit(ast::Limit {
+    count: Some(Box::new(v_count)),
+    offset: Some(Box::new(v_offset)),
+    pos: @1.first,
+});
 }
 |	"FETCH" FirstOrNext FetchFirstOpt RowOrRows "ONLY"
 	{
 
 // C: 		$$ = &ast.Limit{Count: $3.(ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// SQL:2008 FETCH FIRST/NEXT 分页形式：本片未译，显式拒绝。
+yyerror(&@1, "unsupported: FETCH FIRST/NEXT ... ONLY");
+YYERROR();
 }
 
 SelectStmtLimitOpt:
@@ -14133,9 +14302,9 @@ $$ = ast::Item::Empty;
 |	SelectStmtLimit
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: LIMIT clause");
-  YYERROR();
+// C: 上游由 SelectStmt 的 `st.Limit = $5.(*ast.Limit)` 接线。
+let v_limit_item: ast::Item = $1;
+$$ = v_limit_item;
 }
 
 SelectStmtOpt:
@@ -14147,7 +14316,9 @@ SelectStmtOpt:
 // C: 		opt.TableHints = $1.([]*ast.TableOptimizerHint)
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 优化器 hint 注释（`/*+ … */`）尚未词法化；显式拒绝，不静默丢 hint。
+yyerror(&@1, "unsupported: SELECT option (table hints)");
+YYERROR();
 }
 |	DistinctOpt
 	{
@@ -14162,7 +14333,24 @@ SelectStmtOpt:
 // C: 		}
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_distinct_item: ast::Item = $1;
+let v_is_distinct = match v_distinct_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@1, "unsupported: SELECT options");
+        YYERROR();
+        false
+    }
+};
+let mut v_opt = ast::SelectStmtOpts::default();
+v_opt.sql_cache = true;
+if v_is_distinct {
+    v_opt.distinct = true;
+} else {
+    v_opt.distinct = false;
+    v_opt.explicit_all = true;
+}
+$$ = ast::Item::SelectStmtOpts(v_opt);
 }
 |	Priority
 	{
@@ -14172,7 +14360,8 @@ SelectStmtOpt:
 // C: 		opt.Priority = $1.(mysql.PriorityEnum)
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: SELECT option (priority)");
+YYERROR();
 }
 |	"SQL_SMALL_RESULT"
 	{
@@ -14182,7 +14371,8 @@ SelectStmtOpt:
 // C: 		opt.SQLSmallResult = true
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: SELECT option (SQL_SMALL_RESULT)");
+YYERROR();
 }
 |	"SQL_BIG_RESULT"
 	{
@@ -14192,7 +14382,8 @@ SelectStmtOpt:
 // C: 		opt.SQLBigResult = true
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: SELECT option (SQL_BIG_RESULT)");
+YYERROR();
 }
 |	"SQL_BUFFER_RESULT"
 	{
@@ -14202,7 +14393,8 @@ SelectStmtOpt:
 // C: 		opt.SQLBufferResult = true
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: SELECT option (SQL_BUFFER_RESULT)");
+YYERROR();
 }
 |	SelectStmtSQLCache
 	{
@@ -14211,7 +14403,8 @@ SelectStmtOpt:
 // C: 		opt.SQLCache = $1.(bool)
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: SELECT option (SQL_CACHE/SQL_NO_CACHE)");
+YYERROR();
 }
 |	"SQL_CALC_FOUND_ROWS"
 	{
@@ -14221,7 +14414,8 @@ SelectStmtOpt:
 // C: 		opt.CalcFoundRows = true
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: SELECT option (SQL_CALC_FOUND_ROWS)");
+YYERROR();
 }
 |	"STRAIGHT_JOIN"
 	{
@@ -14231,7 +14425,8 @@ SelectStmtOpt:
 // C: 		opt.StraightJoin = true
 // C: 		$$ = opt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: SELECT option (STRAIGHT_JOIN)");
+YYERROR();
 }
 
 SelectStmtOpts:
@@ -14249,9 +14444,9 @@ $$ = ast::Item::SelectStmtOpts(ast::SelectStmtOpts::default());
 |	SelectStmtOptsList %prec lowerThanSelectOpt
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: SELECT options");
-  YYERROR();
+// C: 上游把 `SelectStmtOptsList` 的 `*ast.SelectStmtOpts` 直接上传。
+let v_opts_item: ast::Item = $1;
+$$ = v_opts_item;
 }
 
 SelectStmtOptsList:
@@ -14301,7 +14496,38 @@ SelectStmtOptsList:
 
 // C: 		$$ = opts
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_opts_item: ast::Item = $1;
+let mut v_opts = match v_opts_item {
+    ast::Item::SelectStmtOpts(o) => o,
+    _ => {
+        yyerror(&@1, "unsupported: SELECT options");
+        YYERROR();
+        ast::SelectStmtOpts::default()
+    }
+};
+let v_opt_item: ast::Item = $2;
+let v_opt = match v_opt_item {
+    ast::Item::SelectStmtOpts(o) => o,
+    _ => {
+        yyerror(&@2, "unsupported: SELECT options");
+        YYERROR();
+        ast::SelectStmtOpts::default()
+    }
+};
+if v_opt.distinct {
+    v_opts.distinct = true;
+}
+if !v_opt.sql_cache {
+    v_opts.sql_cache = false;
+}
+if v_opt.explicit_all {
+    v_opts.explicit_all = true;
+}
+if v_opts.distinct && v_opts.explicit_all {
+    yyerror(&@2, "ALL and DISTINCT can't be used together");
+    YYERROR();
+}
+$$ = ast::Item::SelectStmtOpts(v_opts);
 }
 |	SelectStmtOpt
 

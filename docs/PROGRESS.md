@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | 🚧 两片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（55,147 行，sha256 `501d3da5…`，1,776 桩）。词法 + AST + 动作直译 79 臂（首片 48 + WHERE 片 31）+ 显式拒绝 91 臂；`SELECT` 五形态与 WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 三片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（55,373 行，sha256 `98d73b08…`，1,750 桩）。词法 + AST + 动作直译 97 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18）+ 显式拒绝 99 臂 + 防御性拒绝 51 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）与 `DISTINCT/ALL … ORDER BY … LIMIT/OFFSET` 端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -314,6 +314,33 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 - **统计**：动作臂 1,965 = 直译 79 + 纯拒绝 91 + 原生 19 + 桩 1,776；
   `yyerror(` 123 次（91 纯拒绝 + 32 直译内防御，其中 1 条是 ESCAPE 参数错误的
   Syntax 消息）。`SELECT DISTINCT 1` 现显式 `Unsupported: SELECT options`。
+
+### P2 第三片（2026-12-12）：SELECT 选项 + ORDER BY / LIMIT
+
+- **再生成**：同一命令，实测 sha256
+  `98d73b085ef010077eabc5cedc524b3d7804d05fa91f6948de77ebd70e20242a`，
+  55,373 行，`TODO(adapt)` 1,750（连续两次同 hash）。
+- **词法**：关键字表增加 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET`；关键字 token
+  现在携带 ident 原文（TiDB scanner 语义），修复 `SELECT escape/offset` 经
+  `UnReservedKeyword` 得到空串列名的静默错误。保留字裸写作列名 → 语法错误；
+  `ESCAPE`/`OFFSET`（非保留字）仍可裸写。
+- **AST**：新增 `OrderByClause`/`ByItem`/`Limit`/`PositionExpr`；
+  `SelectStmt` 增加 `order_by`/`limit`；`Item::{OrderByClause,ByItems,ByItem,
+  Limit}`。`ByItem` 保留上游 `Desc`/`NullOrder`；`ByItem::new` 复刻整数 →
+  `PositionExpr` 改写；位置字段在占用 `offset` 名处改用 `pos`。
+- **动作**（18 臂 + 10 臂拒绝）：`DistinctOpt`、`SelectStmtOpt(DistinctOpt)`、
+  `SelectStmtOptsList`（合并 + ALL/DISTINCT 互斥）、`LengthNum`/`LimitOption`、
+  `SelectStmtLimit`（`n` / `offset, n` / `n OFFSET m`）、`ByList`/`ByItem`/
+  `Order`；`SelectStmt`/`SelectStmtFromTable` 接线 `order_by`/`limit`。
+  `FETCH FIRST/NEXT … ONLY`、`LIMIT ?`、hints/priority/SQL_* 选项显式拒绝。
+- **unparse**：`SELECT DISTINCT/ALL`、`ORDER BY item [ASC|DESC]`（隐式升序省略
+  方向、显式 ASC 保真）、`LIMIT [offset,] count`（`n OFFSET m` 规范化）。
+- **测试**：`tests/my_order_limit_roundtrip.rs` 7 例（选项/ORDER/LIMIT 的
+  AST 与 pos、canonical 同构、`n OFFSET m` 不动点、ALL+DISTINCT 冲突、保留字/
+  非保留字列名、负例 span）；`my_lexer` 增至 12 例。全量 151 例 0 失败。
+- **统计**：动作臂 1,965 = 直译 97 + 纯拒绝 99 + 原生 19 + 桩 1,750；
+  `yyerror(` 152 次（99 纯拒绝 + 51 直译内防御 + ALL/DISTINCT 冲突 + 骨架 1，
+  其中 148 条带 `unsupported: ` 前缀）。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

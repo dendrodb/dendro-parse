@@ -6,9 +6,10 @@
 
 use dendro_parse::dialect::my::lexer::{LexLit, MyLexer, MyToken, LEX_ILLEGAL};
 use dendro_parse::dialect::my::parser_gen::{
-    and_, as_, between_, decLit_, distinct_, dual_, eq_, escape_, falseKwd_, floatLit_, from_,
-    ge_, identifier_, in_, intLit_, is_, le_, like_, neqSynonym_, neq_, not_, null_, nulleq_,
-    or_, selectKwd_, stringLit_, trueKwd_, where_,
+    all_, and_, as_, asc_, between_, by_, decLit_, desc_, distinct_, dual_, eq_, escape_,
+    falseKwd_, floatLit_, from_, ge_, identifier_, in_, intLit_, is_, le_, like_, limit_, neq_,
+    neqSynonym_, not_, null_, nulleq_, offset_, or_, order_, selectKwd_, stringLit_, trueKwd_,
+    where_,
 };
 use dendro_parse::ParseError;
 
@@ -64,8 +65,38 @@ fn where_expression_keywords() {
             like_, in_, between_, distinct_, escape_,
         ]
     );
-    // 关键字 token 不携带 ident 载荷（标识符 a/b/c 相反）。
-    assert!(ts.iter().filter(|t| t.sym != identifier_).all(|t| t.sval.is_none()));
+    // 关键字 token 也携带原文拼写（TiDB scanner 对标识符/关键字都写 ident）；
+    // 非保留字（如 `ESCAPE`）靠它作为标识符回填名字。
+    let kws: Vec<&str> = ts
+        .iter()
+        .filter(|t| t.sym != identifier_)
+        .map(|t| t.sval.as_deref().expect("keyword ident"))
+        .collect();
+    assert_eq!(
+        kws,
+        vec!["WHERE", "AND", "OR", "NOT", "IS", "NULL", "LIKE", "IN", "BETWEEN", "DISTINCT", "ESCAPE"]
+    );
+}
+
+#[test]
+fn order_limit_keywords() {
+    // ORDER/LIMIT 片新增关键字（SELECT 选项 + 排序 + 分页）。
+    let ts = lex_all("ALL ORDER BY ASC DESC LIMIT OFFSET DISTINCT");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![all_, order_, by_, asc_, desc_, limit_, offset_, distinct_]
+    );
+    // 大小写不敏感；反引号形式仍是标识符。
+    let ts = lex_all("all Order bY aSc dEsC LiMit OfFsEt");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![all_, order_, by_, asc_, desc_, limit_, offset_]
+    );
+    let ts = lex_all("`all` `order` `offset`");
+    assert!(ts.iter().all(|t| t.sym == identifier_));
+    assert_eq!(ts[0].sval.as_deref(), Some("all"));
 }
 
 #[test]
@@ -111,8 +142,9 @@ fn keywords_are_ascii_case_insensitive() {
         syms,
         vec![selectKwd_, trueKwd_, falseKwd_, null_, as_, dual_]
     );
-    // 关键字 token 不携带 ident 载荷（与 `%token <ident>` 的 null 值一致）。
-    assert!(ts.iter().all(|t| t.sval.is_none()));
+    // 大小写不敏感匹配，但 ident 载荷保留输入拼写（与上游 scanner 一致）。
+    let svals: Vec<&str> = ts.iter().map(|t| t.sval.as_deref().unwrap()).collect();
+    assert_eq!(svals, vec!["sElEcT", "TRUE", "false", "NuLl", "AS", "DUAL"]);
 }
 
 #[test]

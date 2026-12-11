@@ -16,12 +16,20 @@
 //!   `[NOT] LIKE p [ESCAPE c]`、括号表达式；结构由 AST 决定，括号只在 AST
 //!   里有 `ParenthesesExpr` 时才输出（解析时任何优先级偏移都伴随该节点，故
 //!   渲染后重解析得到同构 AST；`LIKE` 的缺省 escape 反斜杠不输出 `ESCAPE`）；
+//! - SELECT 选项：`DISTINCT` / 显式 `ALL`（ORDER/LIMIT 片）；
+//! - `ORDER BY`：逐项 `expr [ASC|DESC]`；隐式升序不写 `ASC`（`null_order`
+//!   为 `true`），显式 `ASC` 必须保留（`null_order = false`），以保证 AST
+//!   同构；
+//! - `LIMIT`：无 offset 写 `LIMIT count`；有 offset 规范化为
+//!   `LIMIT offset, count`（`LIMIT n OFFSET m` 输入会改写为逗号形式，属
+//!   canonical 化偏差，见 docs）；
 //! - 子集外节点/字段渲染为 `/* unsupported: … */` 显式标记，绝不静默输出
 //!   语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    ColumnName, Expr, FieldList, Join, Op, ParseTree, ResultSetNode, SelectField, SelectStmt,
-    SelectStmtKind, Statement, TableName, TableRefsClause, TableSource, Value, ValueExpr,
+    ByItem, ColumnName, Expr, FieldList, Join, Limit, Op, ParseTree, ResultSetNode, SelectField,
+    SelectStmt, SelectStmtKind, Statement, TableName, TableRefsClause, TableSource, Value,
+    ValueExpr,
 };
 
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -49,6 +57,12 @@ fn select_sql(sel: &SelectStmt) -> String {
         return format!("/* unsupported: SelectStmt kind {:?} */", sel.kind);
     }
     let mut out = String::from("SELECT");
+    // SELECT 选项：DISTINCT 优先于显式 ALL（上游 Restore 同序）。
+    if sel.distinct {
+        out.push_str(" DISTINCT");
+    } else if sel.select_stmt_opts.explicit_all {
+        out.push_str(" ALL");
+    }
     if !sel.fields.fields.is_empty() {
         out.push(' ');
         out.push_str(&fields_sql(&sel.fields));
@@ -65,7 +79,54 @@ fn select_sql(sel: &SelectStmt) -> String {
         out.push_str(" HAVING ");
         out.push_str(&expr_sql(h));
     }
+    if let Some(ob) = &sel.order_by {
+        out.push_str(" ORDER BY ");
+        out.push_str(&order_by_sql(ob));
+    }
+    if let Some(lim) = &sel.limit {
+        out.push_str(" LIMIT ");
+        out.push_str(&limit_sql(lim));
+    }
     out
+}
+
+/// `OrderByClause` → `item [ASC|DESC], …`。
+///
+/// `null_order` 只有隐式方向（未写 ASC/DESC）才为 `true`，因此显式 `ASC`
+/// 必须重建，否则再解析得到 `null_order = true`，AST 不再同构。
+fn order_by_sql(ob: &super::ast::OrderByClause) -> String {
+    if ob.items.is_empty() {
+        // 解析不会产生空列表（`ORDER BY` 至少一项）。
+        return "/* unsupported: empty ORDER BY */".to_string();
+    }
+    let mut out = String::new();
+    for (i, item) in ob.items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&by_item_sql(item));
+    }
+    out
+}
+
+fn by_item_sql(item: &ByItem) -> String {
+    let mut out = expr_sql(&item.expr);
+    if item.desc {
+        out.push_str(" DESC");
+    } else if !item.null_order {
+        out.push_str(" ASC");
+    }
+    out
+}
+
+/// `Limit` → `count` 或 `offset, count`（canonical 用逗号形式）。
+fn limit_sql(lim: &Limit) -> String {
+    match (&lim.offset, &lim.count) {
+        (Some(off), Some(count)) => format!("{}, {}", expr_sql(off), expr_sql(count)),
+        (None, Some(count)) => expr_sql(count),
+        (Some(off), None) => format!("/* unsupported: LIMIT offset without count: {} */", expr_sql(off)),
+        (None, None) => "/* unsupported: empty LIMIT */".to_string(),
+    }
 }
 
 fn fields_sql(fields: &FieldList) -> String {
@@ -196,6 +257,7 @@ fn expr_sql(e: &Expr) -> String {
             }
             out
         }
+        Expr::PositionExpr(p) => p.n.to_string(),
         Expr::Empty => "/* unsupported: empty expression */".to_string(),
     }
 }
@@ -275,7 +337,8 @@ fn quoted_string(s: &str) -> String {
 /// 本词法器识别的关键字（与 `lexer::keyword_sym` 保持一致）。
 const KEYWORDS: &[&str] = &[
     "SELECT", "FROM", "WHERE", "AS", "TRUE", "FALSE", "NULL", "DUAL", "AND", "OR", "NOT",
-    "DISTINCT", "IS", "LIKE", "IN", "BETWEEN", "ESCAPE",
+    "DISTINCT", "IS", "LIKE", "IN", "BETWEEN", "ESCAPE", "ALL", "ORDER", "BY", "ASC", "DESC",
+    "LIMIT", "OFFSET",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

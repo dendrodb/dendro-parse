@@ -412,7 +412,6 @@ fn explicit_unsupported_paths() {
         ("SELECT (SELECT 1)", "subquery expression", 7, 17),
         ("SELECT a = (SELECT 1)", "subquery expression", 11, 21),
         ("SELECT a IN (SELECT 1)", "IN subquery", 7, 8),
-        ("SELECT DISTINCT 1", "SELECT options", 7, 15),
         ("SELECT a * 2", "arithmetic/bit operation (multiplication)", 7, 8),
         ("SELECT f()", "function call", 7, 10),
     ] {
@@ -432,7 +431,8 @@ fn explicit_unsupported_paths() {
 
 #[test]
 fn keyword_identifiers_use_backticks() {
-    // 新关键字裸写不再可能是标识符（MySQL 保留字）；反引号形式保留原名。
+    // 反引号形式保留原名；非保留字（ESCAPE/OFFSET）另有裸写用例
+    // （tests/my_order_limit_roundtrip.rs）。
     let t = parse_ok("SELECT `and`, `or`, `not`, `is`, `like`, `in`, `between`, `escape`, `distinct`");
     let s = only_select(&t);
     let names: Vec<&str> = s

@@ -10,8 +10,9 @@
 //!   规则拼接；
 //! - 关键字：`SELECT`/`FROM`/`WHERE`/`AS`/`TRUE`/`FALSE`/`NULL`（首片所需）、
 //!   `AND`/`OR`/`NOT`/`DISTINCT`/`IS`/`LIKE`/`IN`/`BETWEEN`/`ESCAPE`（WHERE
-//!   表达式片）以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；其余单词一律
-//!   按标识符；
+//!   表达式片）、`ALL`/`ORDER`/`BY`/`ASC`/`DESC`/`LIMIT`/`OFFSET`（SELECT
+//!   选项 + ORDER BY/LIMIT 片）以及 `DUAL`（避免 `FROM DUAL` 被静默当作
+//!   表名）；其余单词一律按标识符；
 //! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
 //!   单字符 token）；`=` `!=` `<>` `<=` `>=` `<=>` 返回具名 token（`eq`/`neq`/
 //!   `neqSynonym`/`le`/`ge`/`nulleq`）；
@@ -28,9 +29,10 @@
 //! 带字节区间的 [`ParseError`]；绝不静默跳过。
 
 use super::parser_gen::{
-    and_, as_, between_, decLit_, distinct_, dual_, eq_, escape_, falseKwd_, floatLit_, from_,
-    ge_, identifier_, in_, intLit_, is_, le_, like_, neqSynonym_, neq_, not_, null_, nulleq_,
-    or_, selectKwd_, stringLit_, trueKwd_, where_,
+    all_, and_, as_, asc_, between_, by_, decLit_, desc_, distinct_, dual_, eq_, escape_,
+    falseKwd_, floatLit_, from_, ge_, identifier_, in_, intLit_, is_, le_, like_, limit_,
+    neqSynonym_, neq_, not_, null_, nulleq_, offset_, or_, order_, selectKwd_, stringLit_,
+    trueKwd_, where_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -60,7 +62,9 @@ pub struct MyToken {
     pub start: usize,
     /// 结束字节偏移（半开区间）。
     pub end: usize,
-    /// `%token <ident>` 载荷：标识符原文（保留大小写）或已解转义的字符串。
+    /// `%token <ident>` 载荷：标识符/关键字原文（保留大小写）或已解转义
+    /// 的字符串。关键字也带原文，供非保留字规则（`UnReservedKeyword`）把
+    /// 其当标识符使用。
     pub sval: Option<String>,
     /// `%token <item>` 载荷：数字字面量。
     pub lit: Option<LexLit>,
@@ -97,6 +101,16 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("IN", in_),
             ("BETWEEN", between_),
             ("ESCAPE", escape_),
+            // ORDER/LIMIT 片：SELECT 选项与排序/分页关键字（MySQL 保留字；
+            // `OFFSET` 在 MySQL 非保留字，本片按关键字处理，裸写作列名需
+            // 反引号，见 docs §7）。
+            ("ALL", all_),
+            ("ORDER", order_),
+            ("BY", by_),
+            ("ASC", asc_),
+            ("DESC", desc_),
+            ("LIMIT", limit_),
+            ("OFFSET", offset_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -542,7 +556,11 @@ impl<'a> MyLexer<'a> {
             }
         }
         if let Some(sym) = keyword_sym(raw) {
-            return self.tok(sym, start, end);
+            // 上游 TiDB scanner 对标识符与关键字都写 `lval.ident = lit`；
+            // 关键字 token 同样携带原文拼写，供 `Identifier: UnReservedKeyword`
+            // 这类非保留字规则把它当标识符使用（如 `SELECT offset`）。
+            let s = String::from_utf8_lossy(raw).into_owned();
+            return self.tok_s(sym, start, end, s);
         }
         let s = String::from_utf8_lossy(raw).into_owned();
         self.tok_s(identifier_, start, end, s)

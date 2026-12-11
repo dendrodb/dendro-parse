@@ -1,15 +1,19 @@
-//! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片。
+//! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
+//! ORDER/LIMIT 片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
 //! `ColumnNameExpr`/`ValueExpr`/`TableRefsClause`/`Join`/`TableSource`/
-//! `TableName`，以及 WHERE 片的 `BinaryOperationExpr`/`UnaryOperationExpr`/
+//! `TableName`，WHERE 片的 `BinaryOperationExpr`/`UnaryOperationExpr`/
 //! `ParenthesesExpr`/`IsNullExpr`/`PatternInExpr`/`BetweenExpr`/
-//! `PatternLikeOrIlikeExpr`），`model.CIStr` 展平为 `String`（本片不做大小写
+//! `PatternLikeOrIlikeExpr`，ORDER/LIMIT 片的 `OrderByClause`/`ByItem`/
+//! `Limit`/`PositionExpr`），`model.CIStr` 展平为 `String`（本片不做大小写
 //! 折叠，见 docs 的“词法偏差”）。未入本片的字段以 `Option`/`Vec`/默认值显式
 //! 保留，不静默丢弃。
 //!
 //! 位置：`offset` 为**字节偏移**（TiDB 的 `Offset int` 同义），取自 `@n.first`。
+//! 例外：`Limit` 的 `Offset` 是上游语义字段（offset 表达式），故节点自身的
+//! 字节位置改用 `pos`（`OrderByClause`/`ByItem` 同用 `pos`）。
 //! `SelectField::text` 对应上游 `SelectField.Text`（源文本切片），本片不填充
 //! （yyparse 不持有源文本），恒为空串，已记入 docs 偏差。
 
@@ -82,6 +86,10 @@ pub struct SelectStmt {
     pub where_clause: Option<Expr>,
     /// `Having *ast.HavingClause`（本片未译 HAVING，恒为 `None`）。
     pub having: Option<Expr>,
+    /// `OrderBy *ast.OrderByClause`（无 ORDER BY 为 `None`）。
+    pub order_by: Option<OrderByClause>,
+    /// `Limit *ast.Limit`（无 LIMIT 为 `None`）。
+    pub limit: Option<Limit>,
     /// `Kind ast.SelectStmtKind`
     pub kind: SelectStmtKind,
 }
@@ -93,7 +101,7 @@ pub struct SelectStmtOpts {
     pub sql_cache: bool,
     /// `Distinct`。
     pub distinct: bool,
-    /// `ExplicitAll`（`SELECT ALL`；本片未译，恒 `false`）。
+    /// `ExplicitAll`（`SELECT ALL`）。
     pub explicit_all: bool,
 }
 
@@ -114,6 +122,65 @@ pub enum SelectStmtKind {
     Table,
     /// `ast.SelectStmtKindValues`（2）
     Values,
+}
+
+/// TiDB `ast.OrderByClause`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OrderByClause {
+    /// `Items []*ast.ByItem`
+    pub items: Vec<ByItem>,
+    /// `ORDER` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    ///
+    /// 命名说明：TiDB 的 `Limit.Offset` 占用了 `offset` 名，故本文件的
+    /// “节点自身字节位置”在本类节点统一叫 `pos`，语义仍同别处的 `offset`。
+    pub pos: usize,
+}
+
+/// TiDB `ast.ByItem`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ByItem {
+    /// `Expr ast.ExprNode`（上游会把整数字面量改写为 `*ast.PositionExpr`）。
+    pub expr: Expr,
+    /// `Desc bool`（缺省 `false` = 升序）。
+    pub desc: bool,
+    /// `NullOrder bool`（未写 `ASC`/`DESC` 时为 `true`；写了为 `false`）。
+    pub null_order: bool,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub pos: usize,
+}
+
+impl ByItem {
+    /// 复刻上游 `ByItem` 动作：`OrderBy` 里的整数字面量 `int64` 被改写为
+    /// `PositionExpr`（`ORDER BY 1` 表示按第 1 列排序）。
+    pub fn new(expr: Expr, desc: bool, null_order: bool, pos: usize) -> ByItem {
+        let expr = match expr {
+            Expr::ValueExpr(ValueExpr { value: Value::Int(n), offset }) => {
+                Expr::PositionExpr(PositionExpr { n, pos: offset })
+            }
+            other => other,
+        };
+        ByItem { expr, desc, null_order, pos }
+    }
+}
+
+/// TiDB `ast.Limit`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limit {
+    /// `Count ast.ExprNode`（本片恒为 `*ast.ValueExpr` 的非负整数）。
+    pub count: Option<Box<Expr>>,
+    /// `Offset ast.ExprNode`（`LIMIT offset, count` / `LIMIT count OFFSET offset`）。
+    pub offset: Option<Box<Expr>>,
+    /// `LIMIT` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub pos: usize,
+}
+
+/// TiDB `ast.PositionExpr`（`ORDER BY <整数>` 的位置引用）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PositionExpr {
+    /// `N int`（本片存 i64，与 `Value::Int` 一致）。
+    pub n: i64,
+    /// 整数字面量起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub pos: usize,
 }
 
 /// TiDB `ast.FieldList`。
@@ -171,6 +238,8 @@ pub enum Expr {
     BetweenExpr(BetweenExpr),
     /// `*ast.PatternLikeOrIlikeExpr`（`expr [NOT] LIKE pattern [ESCAPE c]`）
     PatternLikeOrIlikeExpr(PatternLikeOrIlikeExpr),
+    /// `*ast.PositionExpr`（`ORDER BY <整数>`；由 `ByItem` 动作改写而来）
+    PositionExpr(PositionExpr),
 }
 
 /// TiDB `opcode.Op` 的本片子集（节点名沿用上游 `Op` 字段的取值名；
@@ -435,4 +504,12 @@ pub enum Item {
     Join(Join),
     /// `*ast.TableRefsClause`
     TableRefsClause(TableRefsClause),
+    /// `*ast.OrderByClause`
+    OrderByClause(OrderByClause),
+    /// `[]*ast.ByItem`（`ByList`）。
+    ByItems(Vec<ByItem>),
+    /// `*ast.ByItem`
+    ByItem(ByItem),
+    /// `*ast.Limit`
+    Limit(Limit),
 }

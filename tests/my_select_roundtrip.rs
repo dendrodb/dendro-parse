@@ -239,7 +239,6 @@ fn explicit_unsupported_paths() {
         ("SELECT a IS TRUE", "IS TRUE expression", 7, 8),
         ("SELECT (1, 2)", "row constructor", 7, 8),
         ("SELECT (SELECT 1)", "subquery expression", 7, 17),
-        ("SELECT DISTINCT 1", "SELECT options", 7, 15),
         ("SELECT f()", "function call", 7, 10),
         ("SELECT t.* FROM t", "qualified wildcard (t.*)", 7, 8),
         ("SELECT 1 FROM DUAL", "SELECT ... FROM DUAL", 0, 13),

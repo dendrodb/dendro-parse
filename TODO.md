@@ -17,28 +17,33 @@
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**
-  - 现状（2026-12-12 两片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
+  - 现状（2026-12-12 三片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
     （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
-    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（55,147 行，sha256
-    `501d3da5…`，`TODO(adapt)` 1,776）。已落地：
+    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（55,373 行，sha256
+    `98d73b08…`，`TODO(adapt)` 1,750）。已落地：
     - 词法器 `src/dialect/my/lexer.rs`（标识符/反引号/整数/小数/浮点/单双引号
       字符串转义/`SELECT FROM WHERE AS TRUE FALSE NULL DUAL` + WHERE 片
-      `AND OR NOT DISTINCT IS LIKE IN BETWEEN ESCAPE`/比较运算符/注释；
-      TiDB 专有语句首关键字/双词前缀在语句起始位置显式 Unsupported）；
+      `AND OR NOT DISTINCT IS LIKE IN BETWEEN ESCAPE` + ORDER/LIMIT 片
+      `ALL ORDER BY ASC DESC LIMIT OFFSET`/比较运算符/注释；关键字 token
+      携带 ident 原文，非保留字（`ESCAPE`/`OFFSET`）可作裸列名；TiDB 专有
+      语句首关键字/双词前缀在语句起始位置显式 Unsupported）；
     - AST `src/dialect/my/ast.rs`（TiDB 节点镜像：`SelectStmt`/`SelectField`/
-      `ColumnName`/`ValueExpr`/`TableRefsClause`/`Join`/`TableSource`，以及
+      `ColumnName`/`ValueExpr`/`TableRefsClause`/`Join`/`TableSource`，
       WHERE 片的 `BinaryOperationExpr`/`ParenthesesExpr`/`IsNullExpr`/
-      `PatternInExpr`/`BetweenExpr`/`PatternLikeOrIlikeExpr` 等）；
-    - 动作直译 **79 臂** + 显式拒绝 **91 臂** + 防御性拒绝 32 处；首片五形态
+      `PatternInExpr`/`BetweenExpr`/`PatternLikeOrIlikeExpr`，ORDER/LIMIT 片
+      的 `OrderByClause`/`ByItem`/`Limit`/`PositionExpr` 等）；
+    - 动作直译 **97 臂** + 显式拒绝 **99 臂** + 防御性拒绝 51 处；首片五形态
       `SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
-      `SELECT * FROM t` 与 WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/
-      BETWEEN/LIKE）端到端可用；
+      `SELECT * FROM t`、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/
+      BETWEEN/LIKE）与 `SELECT DISTINCT/ALL … ORDER BY … LIMIT … OFFSET …`
+      端到端可用；
     - `my::parse` + `my::unparse`，`tests/my_select_roundtrip.rs`（8 例）、
-      `tests/my_where_roundtrip.rs`（13 例）与 `tests/my_lexer.rs`（11 例）全绿；
-      账本 [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
+      `tests/my_where_roundtrip.rs`（13 例）、`tests/my_order_limit_roundtrip.rs`
+      （7 例）与 `tests/my_lexer.rs`（12 例）全绿；账本
+      [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
-  - 下一步：DISTINCT/SELECT options → ORDER BY/LIMIT → 算术/一元 → JOIN →
+  - 下一步：算术/一元 → JOIN → GROUP BY/HAVING → IS TRUE/FALSE →
     类型化字面量；并生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）对齐
     PG 账本检索。
   - 验收：可解析语句覆盖率清单 + golden；未译产生式必须显式 Unsupported，
@@ -114,25 +119,38 @@
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、未译
     a_expr/c_expr 族已显式拒绝）。
 
-- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE 片已开）**
-  - 现状（2026-12-12，两片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
-    PG 机制；已直译 **79** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31），
-    **91** 个纯显式拒绝臂 + 32 处直译动作内防御性拒绝，
-    **1,776** 臂仍是 `TODO(adapt)` 桩。账本
+- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE 片 + ORDER/LIMIT 片已开）**
+  - 现状（2026-12-12，三片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
+    PG 机制；已直译 **97** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
+    ORDER/LIMIT 片 18），**99** 个纯显式拒绝臂 + 51 处直译动作内防御性拒绝，
+    **1,750** 臂仍是 `TODO(adapt)` 桩。账本
     [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 第二片（WHERE 表达式）：词法补 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/
     ESCAPE` 与 `= != <> < <= > >= <=>`（最长匹配）；AST 补
     `BinaryOperationExpr`/`UnaryOperationExpr`/`ParenthesesExpr`/`IsNullExpr`/
     `PatternInExpr`/`BetweenExpr`/`PatternLikeOrIlikeExpr` 与 `Op`；
     `WhereClause` 直译并接入 `SelectStmt.where_clause`；unparse 重建全部新节点。
-    `tests/my_where_roundtrip.rs` 13 例（AST/offset/优先级/负例 span/显式拒绝），
-    `my_lexer` 11 例。`SELECT DISTINCT` 现走显式 `SELECT options` 拒绝。
+  - 第三片（SELECT 选项 + ORDER BY/LIMIT）：词法补 `ALL/ORDER/BY/ASC/DESC/
+    LIMIT/OFFSET`；AST 补 `OrderByClause`/`ByItem`/`Limit`/`PositionExpr`，
+    `SelectStmt` 增加 `order_by`/`limit`；直译 `DistinctOpt`、
+    `SelectStmtOpt(DistinctOpt)`、`SelectStmtOptsList`（合并 + ALL/DISTINCT
+    互斥）、`LengthNum`/`LimitOption`、`SelectStmtLimit`（`n` / `offset, n` /
+    `n OFFSET m`）、`ByList`/`ByItem`/`Order`（含整数 → `PositionExpr`）；
+    `ORDER BY` 的 `NullOrder` 与显式 `ASC` 在 unparse 中保真；`LIMIT n OFFSET m`
+    规范化为 `LIMIT offset, n`。`FETCH FIRST/NEXT … ONLY` 与 `LIMIT ?` 显式
+    拒绝（词法未覆盖，臂为防线）；hints/priority/SQL_* 选项显式拒绝。
+    关键字 token 现在携带 ident 原文，修复 `SELECT escape/offset` 得到空串
+    列名的静默错误。
+    `tests/my_order_limit_roundtrip.rs` 7 例（AST/pos/roundtrip/负例 span/
+    ALL+DISTINCT 冲突/保留字与非保留字列名），`my_lexer` 增至 12 例。`SELECT
+    DISTINCT` 不再走显式拒绝。
   - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
     `fields`/`not`/`list`/`escape`/`inner`/`first`/`next`…），Rust 中同名局部
     绑定会退化成常量模式；`%parse-param` 用 `parse_tree`，局部名加 `v_` 前缀。
     `<ident>` → `<item>` 的默认传递会丢载荷（`TableAsName: Identifier` 已显式
     搬运）。`SimpleExpr: SubSelect` 原本是静默桩，已改显式拒绝（否则括号直译后
-    子查询会静默得到 `Expr::Empty`）。
-  - 下一批：DISTINCT/SELECT options → ORDER BY/LIMIT → 算术/一元 → JOIN →
+    子查询会静默得到 `Expr::Empty`）。`Limit.Offset` 占用 `offset` 名，节点
+    自身位置字段统一叫 `pos`。
+  - 下一批：算术/一元 → JOIN → GROUP BY/HAVING → IS TRUE/FALSE →
     类型化字面量/变量/参数 → 生成 MySQL `rules_gen.rs`。
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。
