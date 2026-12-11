@@ -418,7 +418,9 @@ fn alter_table_multi_command_and_if_exists() {
     assert!(n.missing_ok);
     assert_eq!(n.cmds.len(), 2);
     assert!(matches!(&n.cmds[0], Node::AlterTableCmd(c) if c.subtype == AlterTableType::AddColumn));
-    assert!(matches!(&n.cmds[1], Node::AlterTableCmd(c) if c.subtype == AlterTableType::DropColumn));
+    assert!(
+        matches!(&n.cmds[1], Node::AlterTableCmd(c) if c.subtype == AlterTableType::DropColumn)
+    );
 }
 
 // ------------------------------------------------------- canonical unparse
@@ -625,26 +627,17 @@ fn unsupported_ddl_forms_are_explicit() {
             "CREATE TABLE t (a DECIMAL(10, 2))",
             "DECIMAL is not supported (use NUMERIC)",
         ),
-        (
-            "CREATE TABLE t (a INT[])",
-            "array types are not supported",
-        ),
+        ("CREATE TABLE t (a INT[])", "array types are not supported"),
         (
             "CREATE TABLE t (a TIMESTAMP WITH TIME ZONE)",
             "WITH TIME ZONE is not supported",
         ),
-        (
-            "CREATE TABLE t (a TIME)",
-            "TIME types are not supported",
-        ),
+        ("CREATE TABLE t (a TIME)", "TIME types are not supported"),
         (
             "CREATE TABLE t (a CHAR(3))",
             "CHAR is not supported (use VARCHAR)",
         ),
-        (
-            "CREATE TABLE t (a mytype)",
-            "type name is not supported",
-        ),
+        ("CREATE TABLE t (a mytype)", "type name is not supported"),
         (
             "CREATE TABLE t (a pg_catalog.int4)",
             "qualified type names are not supported",
@@ -673,8 +666,6 @@ fn unsupported_ddl_forms_are_explicit() {
             "CREATE INDEX i ON t (a COLLATE c)",
             "COLLATE is not supported",
         ),
-        ("DROP INDEX i", "only DROP TABLE is supported"),
-        ("DROP VIEW v", "only DROP TABLE is supported"),
         (
             "ALTER TABLE t ADD CONSTRAINT c UNIQUE (a)",
             "ALTER TABLE subcommand is not supported",

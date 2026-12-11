@@ -12,10 +12,11 @@
 //! - canonical unparse：`INSERT INTO t [(cols)] VALUES …/SELECT … [RETURNING …]`、
 //!   `UPDATE t SET col = expr, … [WHERE …] [RETURNING …]`、
 //!   `DELETE FROM t [WHERE …] [RETURNING …]`；
-//! - 显式拒绝：`ON CONFLICT`、`OVERRIDING`、`DEFAULT VALUES`、
-//!   `UPDATE … FROM`、`DELETE … USING`、`WHERE CURRENT OF`、多列赋值、
-//!   目标列下标、以及多表书写形态（语法错误），均 `yyerror` + `YYERROR`
-//!   （或 bison 语法错误），不静默丢语义。
+//! - 显式拒绝：`WHERE CURRENT OF`、目标列下标、以及多表书写形态
+//!   （语法错误），均 `yyerror` + `YYERROR`（或 bison 语法错误），不静默
+//!   丢语义；`ON CONFLICT`/`OVERRIDING`/`DEFAULT VALUES`/`UPDATE … FROM`/
+//!   `DELETE … USING`/多列赋值自第十三片起支持
+//!   （`tests/pg_dml_join_ext_roundtrip.rs`）。
 
 use dendro_parse::pg::ast::{
     AConst, AExprKind, DeleteStmt, InsertStmt, Node, OverridingKind, ParseTree, ResTarget,
@@ -488,44 +489,8 @@ fn unsupported_dml_forms_are_explicit() {
     assert!(parse("WITH x AS (SELECT 1) UPDATE t SET a = 1").is_ok());
     assert!(parse("WITH x AS (SELECT 1) DELETE FROM t").is_ok());
 
-    // ON CONFLICT：两种动作均拒绝（锚在 ON）。
-    let (msg, start, end) = syntax_error("INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING");
-    assert_eq!(msg, "ON CONFLICT is not supported");
-    assert_eq!((start, end), (25, 27));
-
-    let (msg, start, end) =
-        syntax_error("INSERT INTO t VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 1");
-    assert_eq!(msg, "ON CONFLICT is not supported");
-    assert_eq!((start, end), (25, 27));
-
-    // OVERRIDING：锚在 OVERRIDING。
-    let (msg, start, end) = syntax_error("INSERT INTO t OVERRIDING USER VALUE VALUES (1)");
-    assert_eq!(msg, "OVERRIDING is not supported");
-    assert_eq!((start, end), (14, 24));
-
-    // DEFAULT VALUES：未实现（selectStmt = NULL 未建模）。
-    let (msg, start, end) = syntax_error("INSERT INTO t DEFAULT VALUES");
-    assert_eq!(msg, "DEFAULT VALUES is not supported");
-    assert_eq!((start, end), (14, 21));
-
-    // UPDATE … FROM：锚在 FROM 子句起点。
-    let (msg, start, end) = syntax_error("UPDATE t SET a = 1 FROM u");
-    assert_eq!(msg, "UPDATE ... FROM is not supported");
-    assert_eq!((start, end), (19, 25));
-
-    let (msg, start, end) = syntax_error("UPDATE t SET a = 1 FROM u, v");
-    assert_eq!(msg, "UPDATE ... FROM is not supported");
-    assert_eq!((start, end), (19, 28));
-
-    // DELETE … USING：锚在 USING。
-    let (msg, start, end) = syntax_error("DELETE FROM t USING u");
-    assert_eq!(msg, "DELETE ... USING is not supported");
-    assert_eq!((start, end), (14, 19));
-
-    // 多列赋值（MultiAssignRef 未建模）：锚在 '('。
-    let (msg, start, end) = syntax_error("UPDATE t SET (a, b) = 1");
-    assert_eq!(msg, "multi-column UPDATE SET is not supported");
-    assert_eq!((start, end), (13, 14));
+    // ON CONFLICT / OVERRIDING / DEFAULT VALUES / UPDATE FROM / DELETE USING /
+    // 多列赋值自第十三片起支持（见 tests/pg_dml_join_ext_roundtrip.rs）。
 
     // WHERE CURRENT OF（CurrentOfExpr 未建模）。
     let (msg, start, end) = syntax_error("UPDATE t SET a = 1 WHERE CURRENT OF c");
