@@ -4,7 +4,10 @@
 //! 基础 FROM（`RangeVar`/`Alias`）、JOIN 树（`JoinExpr`/`JoinType`：
 //! `CROSS` / `[INNER]` / `LEFT` / `RIGHT` / `FULL [OUTER]` + `ON`）、
 //! 表达式族（`A_Expr` 的运算符/IN/LIKE/BETWEEN、`BoolExpr` 的
-//! AND/OR/NOT、`NullTest` 的 IS [NOT] NULL、`FuncCall` 函数调用）、
+//! AND/OR/NOT、`NullTest` 的 IS [NOT] NULL、`BooleanTest` 的
+//! IS [NOT] TRUE/FALSE/UNKNOWN、`CaseExpr`/`CaseWhen`、`TypeCast`
+//! （CAST/`::`/类型化字面量）、`CollateClause`、`RowExpr`、`FuncCall`
+//! 函数调用）、
 //! `DISTINCT [ON]`、`GROUP BY`/`HAVING`、`ORDER BY`（`SortBy`）与
 //! `LIMIT`/`OFFSET`（`limitCount`/`limitOffset`/`limitOption`）、
 //! 集合运算（`SetOperation` / `larg` / `rarg`）、`VALUES`（`valuesLists`）与
@@ -48,6 +51,18 @@ pub enum Node {
     BoolExpr(BoolExpr),
     /// 空值测试（`NullTest`：IS [NOT] NULL）。
     NullTest(NullTest),
+    /// 布尔测试（`BooleanTest`：IS [NOT] TRUE/FALSE/UNKNOWN）。
+    BooleanTest(Box<BooleanTest>),
+    /// 类型转换（`TypeCast`：`CAST(x AS t)` / `x::t` / 类型化字面量）。
+    TypeCast(Box<TypeCast>),
+    /// 排序规则（`CollateClause`：`x COLLATE c`）。
+    CollateClause(Box<CollateClause>),
+    /// `CASE` 表达式（`CaseExpr`）。
+    CaseExpr(Box<CaseExpr>),
+    /// `CASE WHEN … THEN …` 分支（`CaseWhen`）。
+    CaseWhen(Box<CaseWhen>),
+    /// 行构造器（`RowExpr`：`ROW(a, b)` / `(a, b)`）。
+    RowExpr(Box<RowExpr>),
     /// 函数/聚合调用（`FuncCall`）。
     FuncCall(FuncCall),
     /// 上游 `List *`（作为 `Node *` 出现时，如 `A_Expr.rexpr` 的 IN/BETWEEN 列表）。
@@ -651,6 +666,127 @@ pub struct NullTest {
     /// `argisrow`。
     pub argisrow: bool,
     /// `IS`/`ISNULL`/`NOTNULL` 的字节偏移（`@2`）。
+    pub location: i32,
+}
+
+/// PG `BoolTestType`（判别值顺序与上游 `IS_TRUE` … `IS_NOT_UNKNOWN` 一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoolTestType {
+    /// `IS_TRUE`。
+    #[default]
+    IsTrue,
+    /// `IS_NOT_TRUE`。
+    IsNotTrue,
+    /// `IS_FALSE`。
+    IsFalse,
+    /// `IS_NOT_FALSE`。
+    IsNotFalse,
+    /// `IS_UNKNOWN`。
+    IsUnknown,
+    /// `IS_NOT_UNKNOWN`。
+    IsNotUnknown,
+}
+
+/// PG `BooleanTest`（`a IS [NOT] TRUE/FALSE/UNKNOWN`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BooleanTest {
+    /// `arg`（对应上游 `Expr *`）。
+    pub arg: Box<Node>,
+    /// `booltesttype`。
+    pub booltesttype: BoolTestType,
+    /// `IS` 的字节偏移（`@2`）。
+    pub location: i32,
+}
+
+/// PG `TypeCast`（`CAST(x AS t)` / `x::t` / `TYPE 'literal'`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TypeCast {
+    /// `arg`（对应上游 `Node *`）。
+    pub arg: Box<Node>,
+    /// `typeName`。
+    pub type_name: TypeName,
+    /// `CAST` 关键字 / `::` / 字面量字符串的字节偏移。
+    pub location: i32,
+}
+
+/// `makeTypeCast` 的镜像。
+pub fn make_type_cast(arg: Node, type_name: TypeName, location: i32) -> Node {
+    Node::TypeCast(Box::new(TypeCast {
+        arg: Box::new(arg),
+        type_name,
+        location,
+    }))
+}
+
+/// `makeStringConstCast` 的镜像：`TypeCast { arg: A_Const(sval), typeName }`，
+/// 且常量与转换节点共用同一位置（上游行为，见 `AexprConst` 的类型化字面量）。
+pub fn make_string_const_cast(sval: String, location: i32, type_name: TypeName) -> Node {
+    let mut c = AConst::default();
+    c.sval = Some(sval);
+    c.location = location;
+    make_type_cast(Node::AConst(c), type_name, location)
+}
+
+/// `makeTypeNameFromNameList` 的镜像：`names` 原样搬入，`typemod = -1`。
+pub fn type_name_from_names(names: Vec<Node>, location: i32) -> TypeName {
+    TypeName {
+        names,
+        location,
+        ..TypeName::default()
+    }
+}
+
+/// PG `CollateClause`（`arg COLLATE collname`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CollateClause {
+    /// `arg`（对应上游 `Node *`）。
+    pub arg: Box<Node>,
+    /// `collname`（`List *`，元素为 `Node::String`）。
+    pub collname: Vec<Node>,
+    /// `COLLATE` 的字节偏移（`@2`）。
+    pub location: i32,
+}
+
+/// PG `CaseExpr`（`CASE [arg] WHEN … THEN … [ELSE …] END`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CaseExpr {
+    /// `casetype`（解析期恒 `InvalidOid` = 0）。
+    pub casetype: u32,
+    /// `casecollid`（解析期恒 `InvalidOid` = 0）。
+    pub casecollid: u32,
+    /// `arg`（简单 `CASE x WHEN …` 的参数；搜索形态为 `Node::Empty`）。
+    pub arg: Box<Node>,
+    /// `args`（`CaseWhen` 列表）。
+    pub args: Vec<Node>,
+    /// `defresult`（`ELSE` 结果；缺省为 `Node::Empty`）。
+    pub defresult: Box<Node>,
+    /// `CASE` 的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `CaseWhen`（`WHEN expr THEN result`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CaseWhen {
+    /// `expr`（条件表达式）。
+    pub expr: Box<Node>,
+    /// `result`（命中时的结果）。
+    pub result: Box<Node>,
+    /// `WHEN` 的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `RowExpr`（`ROW(a, b)` / 隐式 `(a, b)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RowExpr {
+    /// `args`（行字段表达式列表）。
+    pub args: Vec<Node>,
+    /// `row_typeid`（解析期恒 `InvalidOid` = 0）。
+    pub row_typeid: u32,
+    /// `row_format`（显式 `ROW(…)` 为 `ExplicitCall`，隐式 `(…)` 为 `ImplicitCast`）。
+    pub row_format: CoercionForm,
+    /// `colnames`（解析期恒为空）。
+    pub colnames: Vec<Node>,
+    /// `ROW` / `(` 的字节偏移（`@1`）。
     pub location: i32,
 }
 
@@ -1586,6 +1722,24 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         }
         Node::BoolExpr(b) => b.args.iter().any(|n| query_references_relation(n, name)),
         Node::NullTest(n) => query_references_relation(&n.arg, name),
+        Node::BooleanTest(b) => query_references_relation(&b.arg, name),
+        Node::TypeCast(t) => query_references_relation(&t.arg, name),
+        Node::CollateClause(c) => {
+            query_references_relation(&c.arg, name)
+                || c.collname
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+        }
+        Node::CaseExpr(c) => {
+            query_references_relation(&c.arg, name)
+                || c.args.iter().any(|n| query_references_relation(n, name))
+                || query_references_relation(&c.defresult, name)
+        }
+        Node::CaseWhen(w) => {
+            query_references_relation(&w.expr, name)
+                || query_references_relation(&w.result, name)
+        }
+        Node::RowExpr(r) => r.args.iter().any(|n| query_references_relation(n, name)),
         Node::FuncCall(f) => {
             f.funcname
                 .iter()
@@ -1609,6 +1763,7 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::AlterTableCmd(_)
         | Node::IndexElem(_) => false,
         Node::ColumnRef(_) | Node::AConst(_) | Node::String(_) | Node::AStar | Node::Empty => false,
+        // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }
 

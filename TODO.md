@@ -8,10 +8,11 @@
 
 - [ ] **PP1 PG P1：AST/动作直译完成**
   - 现状：`docs/PROGRESS.md` 显示 PG 奠基已提交（519 终端/3285 规则/6223 状态），
-    YyLexer 接胶与端到端 smoke 已绿；PP10b 已推进到第十片（2026-12-12）：
-    直译 379 / 显式拒绝 177 / 桩 1,621（2,177 动作臂）。已支持
+    YyLexer 接胶与端到端 smoke 已绿；PP10b 已推进到第十一片（2026-12-12）：
+    直译 415 / 显式拒绝 167 / 桩 1,595（2,177 动作臂）。已支持
     SELECT（常量/列/别名/`*`/FROM/JOIN/WHERE/GROUP/HAVING/ORDER/LIMIT/
-    集合运算/`VALUES`/`DISTINCT`/函数）、DML（`INSERT`/`UPDATE`/`DELETE` +
+    集合运算/`VALUES`/`DISTINCT`/函数/CASE/CAST/`::`/COLLATE/行构造器/
+    类型化字面量/`IS TRUE` 族/`^`）、DML（`INSERT`/`UPDATE`/`DELETE` +
     `RETURNING`）、`WITH [RECURSIVE]`/CTE、FROM 子查询、标量/`EXISTS`/
     `IN (subquery)`、基础 DDL（`CREATE TABLE`/`CREATE [UNIQUE] INDEX`/
     `DROP TABLE`/`ALTER TABLE ADD|DROP COLUMN`）；递归 CTE 体、`SEARCH`/
@@ -19,9 +20,9 @@
     （FK/CHECK/GENERATED/PARTITION/INHERITS/ON COMMIT/TABLESPACE/
     `CREATE TABLE AS`）等显式拒绝。账本
     `docs/ACTION-TRANSLATION.md`；切片 golden 见 `tests/pg_*_roundtrip.rs`
-    （第十片：`tests/pg_ddl_roundtrip.rs`）。
-  - 下一步（PG）：`WINDOW`/窗口函数、`CASE`/`CAST`/`::`/`COLLATE`/`^`、
-    类型化字面量（`DATE '…'` 当前为静默桩，优先处理）、
+    （第十一片：`tests/pg_case_cast_roundtrip.rs`）。
+  - 下一步（PG）：`WINDOW`/窗口函数、`SIMILAR TO`/`IS [NOT] DISTINCT FROM`/
+    `AT TIME ZONE`、`COALESCE`/`NULLIF`/`EXTRACT` 等 SQL 特殊函数语法、
     `ON CONFLICT`/`OVERRIDING`/`DEFAULT VALUES`、`UPDATE … FROM`/
     `DELETE … USING`、`NATURAL`/`USING` JOIN、`FILTER`/`OVER`、
     `ANY`/`ALL` 数组形态、CTE `SEARCH`/`CYCLE` 与递归体；剩余 DDL
@@ -31,8 +32,8 @@
 
 - [ ] **PP2 PG 验收语料与缺口清单**
   - 要求：建立 PG slt/golden 语料，逐语句标注 supported/unsupported；禁止静默降级。
-  - 现状（2026-12-12）：`tests/pg_corpus.rs` 语料 496 条语句
-    （419 checked + 77 gaps，快照 `tests/corpus/pg_compat.gaps`）；
+  - 现状（2026-12-12 第十一片）：`tests/pg_corpus.rs` 语料 566 条语句
+    （486 checked + 80 gaps，快照 `tests/corpus/pg_compat.gaps`）；
     `tests/pg_fuzz.rs` 2100 次确定性无 panic fuzz。fuzz 暴露并修复
     未闭合块注释 EOF 死循环与词法错误消息双前缀两个真 bug。
   - 剩余：与 `pg_query`/regress `src/test/regress/sql/` oracle 的分类比对。
@@ -187,10 +188,11 @@
   - 验收：目录/依赖边界 + oracle 测试说明。
 
 - [ ] **PP10b PG 动作族直译**
-  - 现状（2026-12-12 第十片）：已直译 **379** 条规则（首片 16 + 第二片 28 +
+  - 现状（2026-12-12 第十一片）：已直译 **415** 条规则（首片 16 + 第二片 28 +
     第三片 28 + 第四片 61 + 第五片 JOIN 13 + 第六片表达式 62 + 第七片集合运算/
-    括号 6 + 第八片 DML 30 + 第九片 CTE/子查询 24 + 第十片 DDL 111），另有
-    **177** 条未译动作改为显式拒绝（`yyerror` + `YYERROR`），账本见
+    括号 6 + 第八片 DML 30 + 第九片 CTE/子查询 24 + 第十片 DDL 111 +
+    第十一片 CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 36），另有
+    **167** 条未译动作改为显式拒绝（`yyerror` + `YYERROR`），账本见
     [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)。
     `pg::parse()` 返回 `ParseTree`，覆盖 `SELECT` 的整数/浮点/字符串/位串/
     布尔/NULL 常量、列引用（`col`/`schema.col`/`t.*`）、target 别名
@@ -219,18 +221,24 @@
     ON tbl (col [ASC|DESC] [NULLS FIRST|LAST], …)`、`DROP TABLE [IF EXISTS]
     tbl[, …] [CASCADE|RESTRICT]`、`ALTER TABLE [IF EXISTS] tbl ADD|DROP
     [COLUMN] …`；类型白名单 `INT/INTEGER/BIGINT/SMALLINT/BOOLEAN/BOOL/TEXT/
-    VARCHAR(n)/NUMERIC(p,s)/DATE/TIMESTAMP/UUID`）；
+    VARCHAR(n)/NUMERIC(p,s)/DATE/TIMESTAMP/UUID`），
+    以及第十一片表达式（`CASE` 简单/搜索、`CAST(expr AS type)` 与 `expr::type`、
+    `COLLATE`、`ROW(…)`/隐式 `(a, b)` 行构造器、类型化字面量
+    `DATE/TIMESTAMP[(p)]/NUMERIC(p,s)/VARCHAR/TEXT/BOOL/UUID/INTEGER '…'`、
+    `IS [NOT] TRUE|FALSE|UNKNOWN`、`^`）；
     位置均为字节偏移。
     `NATURAL JOIN`/`JOIN … USING`/子查询/函数表/列别名表、`TABLE`
-    语句、`^`/`::`/`COLLATE`/SIMILAR/
-    `IS TRUE` 族/`IS DISTINCT` 等未译表达式族、`FILTER`/`OVER`/
+    语句、SIMILAR/`IS DISTINCT`/`AT TIME ZONE`/`IS DOCUMENT` 等未译表达式族、
+    `BIT`/`INTERVAL`/`TIME`/非白名单或带类型修饰符的类型化字面量、
+    `COALESCE` 等 SQL 特殊函数语法、`FILTER`/`OVER`/
     `WITHIN GROUP`/聚合 `DISTINCT`/`VARIADIC`、`WITH`/`INTO`/`WINDOW`/
     `FOR UPDATE|SHARE`/`ORDER BY USING`/grouping set 族/`LIMIT #,#` 显式拒绝；
     DML 侧 `WITH`/`ON CONFLICT`/`OVERRIDING`/`DEFAULT VALUES`/
     `UPDATE … FROM`/`DELETE … USING`/`WHERE CURRENT OF`/多列赋值/
     目标列下标显式拒绝。
     `pg::unparse()`（`src/dialect/pg/unparse.rs`）对同一子集做 canonical 重建
-    （优先级感知的括号最小化，含集合运算优先级与操作数括号），
+    （优先级感知的括号最小化，含集合运算优先级与操作数括号；`TypeCast` 按
+    `location` 保留 `CAST`/`::`/类型化字面量三种书写形态），
     `parse -> unparse -> parse` AST 同构测试在
     `tests/pg_consts_roundtrip.rs`（13 例）、
     `tests/pg_from_where_roundtrip.rs`（16 例）、
@@ -239,19 +247,22 @@
     `tests/pg_expr_roundtrip.rs`（16 例，含负例 span/显式拒绝）、
     `tests/pg_setop_roundtrip.rs`（10 例，集合运算/括号 SELECT）、
     `tests/pg_dml_roundtrip.rs`（12 例，INSERT/UPDATE/DELETE + VALUES）、
-    `tests/pg_cte_subquery_roundtrip.rs`（17 例，CTE/子查询）与
-    `tests/pg_ddl_roundtrip.rs`（15 例，CREATE TABLE/INDEX、DROP、ALTER）。
-    其余 **1,621** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）；
+    `tests/pg_cte_subquery_roundtrip.rs`（17 例，CTE/子查询）、
+    `tests/pg_ddl_roundtrip.rs`（15 例，CREATE TABLE/INDEX、DROP、ALTER）与
+    `tests/pg_case_cast_roundtrip.rs`（14 例，CASE/CAST/`::`/COLLATE/行/类型化
+    字面量/IS TRUE/`^`）。
+    其余 **1,595** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）；
     DDL 非 ADD/DROP 的 `ALTER TABLE` 子命令等由父规则校验统一拒绝。
   - 要求：按规则族把 C 动作译成 Rust（`RULE_C_ACTION`/`RULE_TEXT` 对照），逐批
-    golden 驱动；每批一个原子提交。下一批建议：类型化字面量
-    （`ConstTypename Sconst`/`ConstInterval`，当前静默桩）→ CASE/CAST/COLLATE/
-    `::`/`^`/`IS TRUE` 族 → 窗口函数（`OVER`/`WITHIN GROUP`/
-    `FILTER`，AST 已预留 `WindowDef`/`agg_filter` 字段）→ 剩余 DDL
-    （`CHECK`/`FOREIGN KEY`/生成列/分区/`CREATE VIEW`/`CREATE TABLE AS`）。
+    golden 驱动；每批一个原子提交。下一批建议：窗口函数（`OVER`/`WITHIN GROUP`/
+    `FILTER`，AST 已预留 `WindowDef`/`agg_filter` 字段）→ `SIMILAR TO`/
+    `IS [NOT] DISTINCT FROM`/`AT TIME ZONE`/`COALESCE` 等 SQL 特殊函数语法 →
+    剩余 DDL（`CHECK`/`FOREIGN KEY`/生成列/分区/`CREATE VIEW`/
+    `CREATE TABLE AS`）。
   - 验收：PG 常用语句 AST 非空且与上游语义一致；未译产生式必须显式 Unsupported，
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
-    连接族、未译 a_expr/c_expr 族、第四/五片子句族与 DDL 高级子句已显式拒绝）。
+    连接族、未译 a_expr/c_expr 族、第四/五片子句族、高级类型/类型化字面量族与
+    DDL 高级子句已显式拒绝）。
 
 - [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片）**
   - 现状（2026-12-12，十片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用

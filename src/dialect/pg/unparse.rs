@@ -12,9 +12,11 @@
 //!   连接树为 `JoinExpr`：`larg <JOIN 关键字> rarg ON quals`，`(…) AS alias`
 //!   形式保留括号，右子树是连接树时加括号（`JOIN` 左结合）；
 //! - 表达式按优先级渲染（OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE <
-//!   Op < `+ -` < `* / %` < `^` < UMINUS），只在必要时补括号；覆盖
-//!   `A_Expr`（运算符/IN/LIKE/BETWEEN）、`BoolExpr`、`NullTest`、`FuncCall`
-//!   （含 `ESCAPE` 与聚合内 `ORDER BY`）；
+//!   Op < `+ -` < `* / %` < `^` < COLLATE < UMINUS < TYPECAST），只在必要时
+//!   补括号；覆盖 `A_Expr`（运算符/IN/LIKE/BETWEEN）、`BoolExpr`、`NullTest`、
+//!   `BooleanTest`、`CaseExpr`/`CaseWhen`、`TypeCast`（按 `location` 保留
+//!   `CAST`/`::`/类型化字面量三种形态）、`CollateClause`、`RowExpr`、
+//!   `FuncCall`（含 `ESCAPE` 与聚合内 `ORDER BY`）；
 //! - `DISTINCT` / `DISTINCT ON (…)`、`GROUP BY [DISTINCT] …`、`HAVING …`、
 //!   `ORDER BY … [ASC|DESC] [NULLS FIRST|LAST]` 按原语义重建；
 //! - `LIMIT`/`OFFSET` 统一渲染为 `LIMIT <expr>` / `OFFSET <expr>`（顺序固定
@@ -28,12 +30,13 @@
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    AConst, AExpr, AExprKind, AlterTableStmt, AlterTableType, BoolExpr, BoolExprOp, CTEMaterialize,
-    ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint, CreateStmt, DeleteStmt,
-    DropBehavior, DropStmt, FuncCall, IndexElem, IndexStmt, InsertStmt, JoinExpr, JoinType,
-    LimitOption, Node, NullTest, NullTestType, ObjectType, OnCommitAction, OverridingKind,
-    ParseTree, RangeSubselect, RangeVar, SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls,
-    SubLink, SubLinkType, TypeName, UpdateStmt,
+    AConst, AExpr, AExprKind, AlterTableStmt, AlterTableType, BoolExpr, BoolExprOp, BoolTestType,
+    BooleanTest, CTEMaterialize, CaseExpr, CoercionForm, CollateClause, ColumnDef, ColumnRef,
+    CommonTableExpr, ConstrType, Constraint, CreateStmt, DeleteStmt, DropBehavior, DropStmt,
+    FuncCall, IndexElem, IndexStmt, InsertStmt, JoinExpr, JoinType, LimitOption, Node, NullTest,
+    NullTestType, ObjectType, OnCommitAction, OverridingKind, ParseTree, RangeSubselect, RangeVar,
+    RowExpr, SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls, SubLink, SubLinkType,
+    TypeCast, TypeName, UpdateStmt,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -1004,7 +1007,8 @@ fn expr_sql(node: &Node) -> String {
 /// 表达式在 `a_expr` 优先级体系中的级别（数值越大结合越紧）。
 ///
 /// 与上游 `gram.y` 的 `%left` / `%nonassoc` 声明同序：
-/// `OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE < Op < +- < */% < ^ < UMINUS`。
+/// `OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE < Op < +- < */% < ^ <
+/// COLLATE < UMINUS < TYPECAST`。
 /// 括号不是 AST 节点，只在**必要**时补（保住结合性，也保住 canonical 输入的
 /// 字节位置）。
 mod prec {
@@ -1019,14 +1023,17 @@ mod prec {
     pub const ADD: u8 = 8;
     pub const MUL: u8 = 9;
     pub const POW: u8 = 10;
-    pub const UNARY: u8 = 11;
-    pub const ATOM: u8 = 12;
+    pub const COLLATE: u8 = 11;
+    pub const UNARY: u8 = 12;
+    pub const CAST: u8 = 13;
+    pub const ATOM: u8 = 14;
 }
 
 use prec::{
-    ADD as PREC_ADD, AND as PREC_AND, ATOM as PREC_ATOM, BETWEEN as PREC_BETWEEN, CMP as PREC_CMP,
-    IS as PREC_IS, LOWEST as PREC_LOWEST, MUL as PREC_MUL, NOT as PREC_NOT, OP as PREC_OP,
-    OR as PREC_OR, POW as PREC_POW, UNARY as PREC_UNARY,
+    ADD as PREC_ADD, AND as PREC_AND, ATOM as PREC_ATOM, BETWEEN as PREC_BETWEEN, CAST as PREC_CAST,
+    CMP as PREC_CMP, COLLATE as PREC_COLLATE, IS as PREC_IS, LOWEST as PREC_LOWEST,
+    MUL as PREC_MUL, NOT as PREC_NOT, OP as PREC_OP, OR as PREC_OR, POW as PREC_POW,
+    UNARY as PREC_UNARY,
 };
 
 /// 按父级优先级决定是否需要括号：`node` 的结合级别低于 `parent` 时补括号。
@@ -1047,6 +1054,9 @@ fn node_prec(node: &Node) -> u8 {
             BoolExprOp::Not => PREC_NOT,
         },
         Node::NullTest(_) => PREC_IS,
+        Node::BooleanTest(_) => PREC_IS,
+        Node::CollateClause(_) => PREC_COLLATE,
+        Node::TypeCast(_) => PREC_CAST,
         Node::AExpr(e) => aexpr_prec(e),
         // `IN (subquery)` 与 `AEXPR_IN` 同级别；标量/EXISTS 子查询是原子。
         Node::SubLink(n)
@@ -1068,6 +1078,11 @@ fn expr_bare(node: &Node) -> String {
         Node::AExpr(e) => aexpr_sql(e),
         Node::BoolExpr(b) => boolexpr_sql(b),
         Node::NullTest(n) => nulltest_sql(n),
+        Node::BooleanTest(b) => booleantest_sql(b),
+        Node::TypeCast(t) => typecast_sql(t),
+        Node::CollateClause(c) => collate_sql(c),
+        Node::CaseExpr(c) => caseexpr_sql(c),
+        Node::RowExpr(r) => rowexpr_sql(r),
         Node::FuncCall(f) => funccall_sql(f),
         Node::SubLink(n) => sublink_sql(n),
         other => unsupported(other),
@@ -1248,6 +1263,168 @@ fn nulltest_sql(n: &NullTest) -> String {
         ""
     };
     format!("{} IS{} NULL", expr_prec(&n.arg, PREC_IS + 1), neg)
+}
+
+/// `BooleanTest`：`arg IS [NOT] TRUE/FALSE/UNKNOWN`。
+fn booleantest_sql(b: &BooleanTest) -> String {
+    if b.arg.is_empty() {
+        return "/* unsupported: BooleanTest without arg */".to_string();
+    }
+    let (neg, kw) = match b.booltesttype {
+        BoolTestType::IsTrue => ("", "TRUE"),
+        BoolTestType::IsNotTrue => (" NOT", "TRUE"),
+        BoolTestType::IsFalse => ("", "FALSE"),
+        BoolTestType::IsNotFalse => (" NOT", "FALSE"),
+        BoolTestType::IsUnknown => ("", "UNKNOWN"),
+        BoolTestType::IsNotUnknown => (" NOT", "UNKNOWN"),
+    };
+    format!("{} IS{} {}", expr_prec(&b.arg, PREC_IS + 1), neg, kw)
+}
+
+/// 类型转换节点的“起始字节偏移”近似值（用于区分 `CAST` / `::` / 类型化字面量，
+/// 三者 `TypeCast.location` 相对参数位置的差异是本镜像唯一的形态信息）。
+///
+/// 部分节点（`A_Expr` / `BoolExpr` / `NullTest` …）的 `location` 是**运算符**
+/// 位置而非表达式起点；对形态判定无影响：`CAST` 的关键字永远在所有参数 token
+/// 之前，而 `::` 永远在参数之后。
+fn node_location(node: &Node) -> Option<i32> {
+    match node {
+        Node::AConst(c) => Some(c.location),
+        Node::ColumnRef(c) => Some(c.location),
+        Node::AExpr(e) => Some(e.location),
+        Node::BoolExpr(b) => Some(b.location),
+        Node::NullTest(n) => Some(n.location),
+        Node::BooleanTest(b) => Some(b.location),
+        Node::FuncCall(f) => Some(f.location),
+        Node::SubLink(s) => Some(s.location),
+        Node::TypeCast(t) => Some(t.location),
+        Node::CollateClause(c) => Some(c.location),
+        Node::CaseExpr(c) => Some(c.location),
+        Node::RowExpr(r) => Some(r.location),
+        _ => None,
+    }
+}
+
+/// `TypeCast` 的 canonical 重建，按 `location` 还原三种书写形态：
+/// - 类型化字面量（`DATE '2020-01-01'`）：`arg` 是字符串常量且与节点同位置；
+/// - `CAST(expr AS type)`：节点位置在参数之前（`CAST` 关键字）；
+/// - `expr::type`：节点位置在参数之后（`::`）。
+///
+/// 三者位置互不相同，因此按形态重建才能让 `parse -> unparse -> parse` 的
+/// AST（含字节位置）完全同构。
+fn typecast_sql(t: &TypeCast) -> String {
+    if t.arg.is_empty() {
+        return "/* unsupported: TypeCast without arg */".to_string();
+    }
+    let ty = type_sql(&t.type_name);
+    if ty.contains("/* unsupported") {
+        return "/* unsupported: TypeCast type */".to_string();
+    }
+    if let Node::AConst(c) = t.arg.as_ref() {
+        if c.sval.is_some() && c.location == t.location {
+            return format!("{ty} {}", expr_sql(&t.arg));
+        }
+    }
+    match node_location(&t.arg) {
+        Some(start) if t.location < start => {
+            format!("CAST({} AS {ty})", expr_sql(&t.arg))
+        }
+        _ => format!("{}::{ty}", expr_prec(&t.arg, PREC_CAST)),
+    }
+}
+
+/// 排序规则名（`any_name`：首段 `ColId`，其余 `ColLabel` 口径）。
+fn collation_name_sql(names: &[Node]) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    for (i, n) in names.iter().enumerate() {
+        let Node::String(s) = n else {
+            return None;
+        };
+        if i > 0 {
+            out.push('.');
+        }
+        let ctx = if i == 0 {
+            IdentCtx::Column
+        } else {
+            IdentCtx::Label
+        };
+        out.push_str(&ident(s, ctx));
+    }
+    Some(out)
+}
+
+/// `CollateClause`：`arg COLLATE collname`。
+fn collate_sql(c: &CollateClause) -> String {
+    if c.arg.is_empty() {
+        return "/* unsupported: CollateClause without arg */".to_string();
+    }
+    let Some(name) = collation_name_sql(&c.collname) else {
+        return "/* unsupported: CollateClause name */".to_string();
+    };
+    format!("{} COLLATE {name}", expr_prec(&c.arg, PREC_COLLATE))
+}
+
+/// `CaseExpr`：`CASE [arg] WHEN … THEN … [ELSE …] END`。
+fn caseexpr_sql(c: &CaseExpr) -> String {
+    if c.casetype != 0 || c.casecollid != 0 {
+        return "/* unsupported: CaseExpr type fields */".to_string();
+    }
+    let mut out = String::from("CASE");
+    if !c.arg.is_empty() {
+        out.push(' ');
+        out.push_str(&expr_sql(&c.arg));
+    }
+    for arm in &c.args {
+        let Node::CaseWhen(w) = arm else {
+            return "/* unsupported: CaseExpr arm */".to_string();
+        };
+        if w.expr.is_empty() || w.result.is_empty() {
+            return "/* unsupported: CaseWhen arm */".to_string();
+        }
+        out.push_str(" WHEN ");
+        out.push_str(&expr_sql(&w.expr));
+        out.push_str(" THEN ");
+        out.push_str(&expr_sql(&w.result));
+    }
+    if !c.defresult.is_empty() {
+        out.push_str(" ELSE ");
+        out.push_str(&expr_sql(&c.defresult));
+    }
+    out.push_str(" END");
+    out
+}
+
+/// `RowExpr`：显式 `ROW(a, b)`（`ExplicitCall`）或隐式 `(a, b)`（`ImplicitCast`）。
+///
+/// `row_format` 是区分两种书写形态的唯一 AST 信息，因此必须按它重建（否则 AST
+/// 漂移）。`colnames` 解析期恒空，非空时标记 unsupported。
+fn rowexpr_sql(r: &RowExpr) -> String {
+    if r.row_typeid != 0 || !r.colnames.is_empty() {
+        return "/* unsupported: RowExpr fields */".to_string();
+    }
+    let (open, close) = match r.row_format {
+        CoercionForm::ExplicitCall => ("ROW(", ")"),
+        CoercionForm::ImplicitCast => {
+            // 隐式行语法要求至少两个元素（单元素行必须写 `ROW(x)`）。
+            if r.args.len() < 2 {
+                return "/* unsupported: implicit row arity */".to_string();
+            }
+            ("(", ")")
+        }
+        _ => return "/* unsupported: RowExpr format */".to_string(),
+    };
+    let mut out = String::from(open);
+    for (i, arg) in r.args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(arg));
+    }
+    out.push_str(close);
+    out
 }
 
 /// `FuncCall`：`name(args [ORDER BY …])` / `name(*)`。
@@ -1714,6 +1891,12 @@ fn node_kind(node: &Node) -> &'static str {
         Node::AExpr(_) => "A_Expr",
         Node::BoolExpr(_) => "BoolExpr",
         Node::NullTest(_) => "NullTest",
+        Node::BooleanTest(_) => "BooleanTest",
+        Node::TypeCast(_) => "TypeCast",
+        Node::CollateClause(_) => "CollateClause",
+        Node::CaseExpr(_) => "CaseExpr",
+        Node::CaseWhen(_) => "CaseWhen",
+        Node::RowExpr(_) => "RowExpr",
         Node::FuncCall(_) => "FuncCall",
         Node::List(_) => "List",
         Node::SortBy(_) => "SortBy",

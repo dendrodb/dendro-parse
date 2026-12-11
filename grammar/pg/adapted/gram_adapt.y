@@ -19694,19 +19694,20 @@ YYERROR();
 ConstTypename:
 			Numeric									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| ConstBit								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "BIT types are not supported");
+YYERROR();
 }
 			| ConstCharacter						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| ConstDatetime							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -19986,8 +19987,7 @@ ConstCharacter:  CharacterWithLength
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| CharacterWithoutLength
 				{
@@ -20000,8 +20000,7 @@ ConstCharacter:  CharacterWithLength
 // C: 					 */
 // C: 					$$ = $1;
 // C: 					$$->typmods = NIL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -20330,9 +20329,9 @@ $$ = $1;
 			| a_expr TYPECAST Typename
 					{
 // C:  $$ = makeTypeCast($1, $3, @2);
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let ty: ast::TypeName = $3;
+$$ = ast::make_type_cast(arg, ty, @2.first as i32);
 }
 			| a_expr COLLATE any_name
 				{
@@ -20344,9 +20343,13 @@ $$ = $1;
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let collname: Vec<ast::Node> = $3;
+let mut n = ast::CollateClause::default();
+n.arg = Box::new(arg);
+n.collname = collname;
+n.location = @2.first as i32;
+$$ = ast::Node::CollateClause(Box::new(n));
 }
 			| a_expr AT TIME ZONE a_expr			%prec AT
 				{
@@ -20420,9 +20423,9 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::Op, "%", l, r, @2.first as i32);
 			| a_expr '^' a_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "^", $1, $3, @2);
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+$$ = ast::make_simple_a_expr(ast::AExprKind::Op, "^", l, r, @2.first as i32);
 }
 			| a_expr '<' a_expr
 				{
@@ -20840,9 +20843,12 @@ $$ = ast::Node::NullTest(n);
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let mut b = ast::BooleanTest::default();
+b.arg = Box::new(arg);
+b.booltesttype = ast::BoolTestType::IsTrue;
+b.location = @2.first as i32;
+$$ = ast::Node::BooleanTest(Box::new(b));
 }
 			| a_expr IS NOT TRUE_P						%prec IS
 				{
@@ -20854,9 +20860,12 @@ $$ = ast::Node::NullTest(n);
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let mut b = ast::BooleanTest::default();
+b.arg = Box::new(arg);
+b.booltesttype = ast::BoolTestType::IsNotTrue;
+b.location = @2.first as i32;
+$$ = ast::Node::BooleanTest(Box::new(b));
 }
 			| a_expr IS FALSE_P							%prec IS
 				{
@@ -20868,9 +20877,12 @@ $$ = ast::Node::NullTest(n);
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let mut b = ast::BooleanTest::default();
+b.arg = Box::new(arg);
+b.booltesttype = ast::BoolTestType::IsFalse;
+b.location = @2.first as i32;
+$$ = ast::Node::BooleanTest(Box::new(b));
 }
 			| a_expr IS NOT FALSE_P						%prec IS
 				{
@@ -20882,9 +20894,12 @@ $$ = ast::Node::NullTest(n);
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let mut b = ast::BooleanTest::default();
+b.arg = Box::new(arg);
+b.booltesttype = ast::BoolTestType::IsNotFalse;
+b.location = @2.first as i32;
+$$ = ast::Node::BooleanTest(Box::new(b));
 }
 			| a_expr IS UNKNOWN							%prec IS
 				{
@@ -20896,9 +20911,12 @@ $$ = ast::Node::NullTest(n);
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let mut b = ast::BooleanTest::default();
+b.arg = Box::new(arg);
+b.booltesttype = ast::BoolTestType::IsUnknown;
+b.location = @2.first as i32;
+$$ = ast::Node::BooleanTest(Box::new(b));
 }
 			| a_expr IS NOT UNKNOWN						%prec IS
 				{
@@ -20910,9 +20928,12 @@ $$ = ast::Node::NullTest(n);
 // C: 					b->location = @2;
 // C: 					$$ = (Node *) b;
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let mut b = ast::BooleanTest::default();
+b.arg = Box::new(arg);
+b.booltesttype = ast::BoolTestType::IsNotUnknown;
+b.location = @2.first as i32;
+$$ = ast::Node::BooleanTest(Box::new(b));
 }
 			| a_expr IS DISTINCT FROM a_expr			%prec IS
 				{
@@ -21304,9 +21325,9 @@ $$ = $1;
 			| b_expr TYPECAST Typename
 				{
 // C:  $$ = makeTypeCast($1, $3, @2);
-  // 未翻译的 b_expr 形式：显式拒绝（不允许静默丢类型转换）。
-  yyerror(&yyflocs[(2) - 1], "type cast is not supported");
-  YYERROR();
+let arg: ast::Node = $1;
+let ty: ast::TypeName = $3;
+$$ = ast::make_type_cast(arg, ty, @2.first as i32);
 }
 			| '+' b_expr					%prec UMINUS
 				{
@@ -21359,9 +21380,9 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::Op, "%", l, r, @2.first as i32);
 			| b_expr '^' b_expr
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "^", $1, $3, @2);
-  // 未翻译的 b_expr 形式：显式拒绝（指数运算符与 a_expr 的拒绝口径一致）。
-  yyerror(&yyflocs[(2) - 1], "exponent operator is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+$$ = ast::make_simple_a_expr(ast::AExprKind::Op, "^", l, r, @2.first as i32);
 }
 			| b_expr '<' b_expr
 				{
@@ -21524,9 +21545,7 @@ if !indirection.is_empty() {
 			| case_expr
 				{
 // C:  $$ = $1;
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+$$ = $1;
 }
 			| func_expr
 				{
@@ -21654,9 +21673,13 @@ $$ = ast::Node::SubLink(Box::new(n));
 // C: 					r->location = @1;
 // C: 					$$ = (Node *) r;
 
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+let args: Vec<ast::Node> = $1;
+let mut r = ast::RowExpr::default();
+r.args = args;
+r.row_typeid = 0;
+r.row_format = ast::CoercionForm::ExplicitCall;
+r.location = @1.first as i32;
+$$ = ast::Node::RowExpr(Box::new(r));
 }
 			| implicit_row
 				{
@@ -21670,9 +21693,13 @@ $$ = ast::Node::SubLink(Box::new(n));
 // C: 					r->location = @1;
 // C: 					$$ = (Node *) r;
 
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+let args: Vec<ast::Node> = $1;
+let mut r = ast::RowExpr::default();
+r.args = args;
+r.row_typeid = 0;
+r.row_format = ast::CoercionForm::ImplicitCast;
+r.location = @1.first as i32;
+$$ = ast::Node::RowExpr(Box::new(r));
 }
 			| GROUPING '(' expr_list ')'
 			  {
@@ -21898,10 +21925,15 @@ if !within.is_empty() {
 			| func_expr_common_subexpr
 				{
 // C:  $$ = $1;
-  // SQL 特殊函数语法（COALESCE/NULLIF/CAST/EXTRACT/CURRENT_DATE 等）未翻译：
-  // 显式拒绝，只接受通用 func_application 形态。
-  yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls)");
-  YYERROR();
+// SQL 特殊函数语法（COALESCE/NULLIF/EXTRACT/CURRENT_DATE 等）未翻译：
+// 显式拒绝，只接受通用 func_application 形态与已直译的 CAST（TypeCast 节点）。
+let node: ast::Node = $1;
+if matches!(node, ast::Node::TypeCast(_)) {
+    $$ = node;
+} else {
+    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls and CAST)");
+    YYERROR();
+}
 }
 		;
 
@@ -21918,9 +21950,14 @@ $$ = $1;
 }
 			| func_expr_common_subexpr				{
 // C:  $$ = $1;
-  // SQL 特殊函数语法未翻译：显式拒绝（与 func_expr 同口径）。
-  yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls)");
-  YYERROR();
+// SQL 特殊函数语法未翻译：显式拒绝（与 func_expr 同口径；CAST 已直译）。
+let node: ast::Node = $1;
+if matches!(node, ast::Node::TypeCast(_)) {
+    $$ = node;
+} else {
+    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls and CAST)");
+    YYERROR();
+}
 }
 			| json_aggregate_func					{
 // C:  $$ = $1;
@@ -22062,7 +22099,9 @@ func_expr_common_subexpr:
 			| CAST '(' a_expr AS Typename ')'
 				{
 // C:  $$ = makeTypeCast($3, $5, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let arg: ast::Node = $3;
+let ty: ast::TypeName = $5;
+$$ = ast::make_type_cast(arg, ty, @1.first as i32);
 }
 			| EXTRACT '(' extract_list ')'
 				{
@@ -22990,31 +23029,39 @@ opt_window_exclusion_clause:
  */
 row:		ROW '(' expr_list ')'					{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let items: Vec<ast::Node> = $3;
+$$ = items;
 }
 			| ROW '(' ')'							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 			| '(' expr_list ',' a_expr ')'			{
 // C:  $$ = lappend($2, $4);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut items: Vec<ast::Node> = $2;
+let last: ast::Node = $4;
+items.push(last);
+$$ = items;
 }
 		;
 
 explicit_row:	ROW '(' expr_list ')'				{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let items: Vec<ast::Node> = $3;
+$$ = items;
 }
 			| ROW '(' ')'							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 implicit_row:	'(' expr_list ',' a_expr ')'		{
 // C:  $$ = lappend($2, $4);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut items: Vec<ast::Node> = $2;
+let last: ast::Node = $4;
+items.push(last);
+$$ = items;
 }
 		;
 
@@ -23518,7 +23565,17 @@ case_expr:	CASE case_arg when_clause_list case_default END_P
 // C: 					c->location = @1;
 // C: 					$$ = (Node *) c;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let arg: ast::Node = $2;
+let args: Vec<ast::Node> = $3;
+let defresult: ast::Node = $4;
+let mut c = ast::CaseExpr::default();
+c.casetype = 0;
+c.casecollid = 0;
+c.arg = Box::new(arg);
+c.args = args;
+c.defresult = Box::new(defresult);
+c.location = @1.first as i32;
+$$ = ast::Node::CaseExpr(Box::new(c));
 }
 		;
 
@@ -23526,11 +23583,15 @@ when_clause_list:
 			/* There must be at least one */
 			when_clause								{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let arm: ast::Node = $1;
+$$ = vec![arm];
 }
 			| when_clause_list when_clause			{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut arms: Vec<ast::Node> = $1;
+let arm: ast::Node = $2;
+arms.push(arm);
+$$ = arms;
 }
 		;
 
@@ -23545,28 +23606,34 @@ when_clause:
 // C: 					w->location = @1;
 // C: 					$$ = (Node *) w;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let cond: ast::Node = $2;
+let result: ast::Node = $4;
+let mut w = ast::CaseWhen::default();
+w.expr = Box::new(cond);
+w.result = Box::new(result);
+w.location = @1.first as i32;
+$$ = ast::Node::CaseWhen(Box::new(w));
 }
 		;
 
 case_default:
 			ELSE a_expr								{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
 case_arg:	a_expr									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -24241,7 +24308,21 @@ $$ = ast::Node::AConst(c);
 // C: 					t->location = @1;
 // C: 					$$ = makeStringConstCast($2, @2, t);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 类型化字面量的类型名白名单 = GenericType 白名单（func_name 只可能是
+// IDENT / unreserved / type_func_name 关键字，故仅这些 simple 名字可达）。
+let names: Vec<ast::Node> = $1;
+let sval: String = $2;
+let supported = names.len() == 1
+    && matches!(
+        names[0],
+        ast::Node::String(ref s) if matches!(s.as_str(), "text" | "bool" | "date" | "uuid")
+    );
+if !supported {
+    yyerror(&yyflocs[(1) - 1], "typed literal type is not supported");
+    YYERROR();
+}
+let t = ast::type_name_from_names(names, @1.first as i32);
+$$ = ast::make_string_const_cast(sval, @2.first as i32, t);
 }
 			| func_name '(' func_arg_list opt_sort_clause ')' Sconst
 				{
@@ -24276,14 +24357,18 @@ $$ = ast::Node::AConst(c);
 // C: 					t->location = @1;
 // C: 					$$ = makeStringConstCast($6, @6, t);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 带类型修饰符的通用类型化字面量（`text(10) 'x'`）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "type modifier in typed literal is not supported");
+  YYERROR();
 }
 			| ConstTypename Sconst
 				{
 
 // C: 					$$ = makeStringConstCast($2, @2, $1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let ty: ast::TypeName = $1;
+let sval: String = $2;
+$$ = ast::make_string_const_cast(sval, @2.first as i32, ty);
 }
 			| ConstInterval Sconst opt_interval
 				{
@@ -24293,7 +24378,9 @@ $$ = ast::Node::AConst(c);
 // C: 					t->typmods = $3;
 // C: 					$$ = makeStringConstCast($2, @2, t);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // ConstInterval 已显式拒绝（INTERVAL 类型未支持），此路径不可达；保持响亮。
+  yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
+  YYERROR();
 }
 			| ConstInterval '(' Iconst ')' Sconst
 				{
@@ -24304,7 +24391,9 @@ $$ = ast::Node::AConst(c);
 // C: 											makeIntConst($3, @3));
 // C: 					$$ = makeStringConstCast($5, @5, t);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // ConstInterval 已显式拒绝（INTERVAL 类型未支持），此路径不可达；保持响亮。
+  yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
+  YYERROR();
 }
 			| TRUE_P
 				{
