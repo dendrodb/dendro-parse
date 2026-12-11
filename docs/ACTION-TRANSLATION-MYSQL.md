@@ -7,7 +7,8 @@
 > WHERE 表达式片：**2026-12-12**（同日第二片）；ORDER BY/LIMIT 片：
 > **2026-12-12**（同日第三片）；JOIN 片：**2026-12-12**（同日第四片）；
 > GROUP BY/HAVING/聚合片：**2026-12-12**（同日第五片）；
-> 集合运算片：**2026-12-12**（同日第六片）。
+> 集合运算片：**2026-12-12**（同日第六片）；DML 片（INSERT/UPDATE/DELETE）：
+> **2026-12-12**（同日第七片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -70,6 +71,16 @@ GROUP/HAVING/聚合片新增实测撞名：`group` / `having` / `with` / `rollup
 动作局部名沿用 `v_nodes_item` / `v_list1` / `v_tp` / `v_sub` / `v_sel` /
 `v_set` / `v_inner`。`except` 是 Rust 关键字，生成物同时提供 `r#except`
 与 `except_` 别名（词法器用别名）。
+DML 片新增撞名：`insert` / `update` / `set` / `deleteKwd` / `into` / `key` /
+`values` / `value` / `duplicate` / `defaultKwd` / `partition` / `ignore` /
+`quick` / `lowPriority` / `highPriority` / `delayed` / `replace`（全是 token
+常量）。动作局部名一律 `v_` 前缀且语义化：`v_ins` / `v_cols` / `v_lists` /
+`v_row` / `v_assigns` / `v_refs` / `v_tn` / `v_where` / `v_order` / `v_limit` /
+`v_priority` / `v_ignore` / `v_quick` / `v_hints` / `v_partitions` /
+`v_index_hints` / `v_on_duplicate` / `v_sel` / `v_sub` / `v_stmt` /
+`v_as_name`。另有两条**原本无动作**的备选（`PriorityOpt: Priority`、
+`TableOptimizerHintsOpt: TableOptimizerHints`）本片补了拒绝动作，因此原生臂
+从 19 降到 17（见 §6.1）。
 
 ### 1.4 `<ident>` → `<item>` 的默认传递陷阱
 
@@ -92,12 +103,12 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（集合运算片实测）：
-  `e4e97b35d240e868d9f1a3463746eb6e1192f08eb1b49854b26553f4c1cdec9e`，
-  生成物 **56,620 行**，`grep -c "TODO(adapt)"` = **1,698**，
-  `grep -c "yyerror("` = **243**（带 `unsupported: ` 前缀 **239**）。
-  （GROUP/HAVING/聚合片后 hash 为 `120ec63a…` / 56,015 行 / 1,722 / 190；
-  差异来自本片 19 臂直译 + 5 臂改为纯拒绝。）
+- 同路径连续两次生成 **sha256 相同**（DML 片实测）：
+  `5953e241c7fade1c3803e64e58bc7c974ff1962ef50270e4eb186f8af71c9425`，
+  生成物 **57,237 行**，`grep -c "TODO(adapt)"` = **1,646**，
+  `grep -c "yyerror("` = **317**（带 `unsupported: ` 前缀 **313**）。
+  （集合运算片后 hash 为 `e4e97b35…` / 56,620 行 / 1,698 / 243；
+  差异来自本片 32 臂直译 + 22 臂改为纯拒绝 + 52 处直译动作内防御。）
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -332,7 +343,74 @@ ALL`/`INTERSECT`/`INTERSECT ALL` 输出；嵌套分组（`SetOprItem::SelectList
   `SelectStmt: "VALUES" …`（1708）拒绝臂可达；集合运算里
   `UNION TABLE t` / `UNION VALUES ROW(…)` 同样命中（不静默当操作数）。
 
-## 4. 已直译账本（138 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19）
+### 3.6 DML 片（2026-12-12 第七片）
+
+golden：`tests/my_dml_roundtrip.rs`（11 例）。AST 镜像 TiDB
+`ast.InsertStmt` / `ast.UpdateStmt` / `ast.DeleteStmt` / `ast.Assignment`，
+`Statement` 增加 `Insert` / `Update` / `Delete` 三个变体（`Box` 包装），
+`StatementList` 的接收判据由 `is_select()` 放宽为 `is_parsed()`（SELECT /
+集合运算 / INSERT / UPDATE / DELETE）；`is_select()` 语义不变（测试仍可用）。
+
+| 输入 | AST 形状 |
+|---|---|
+| `INSERT INTO t VALUES (1)` | `InsertStmt{offset:0, table:{Join{left:TableSource{t, offset:12}}}, columns:None, lists:[[ValueExpr{Int(1), offset:22}]], select:None, is_replace:false, ignore_err:false, setlist:false}` |
+| `INSERT INTO t (a, b) VALUES (1, 'x')` | `columns:Some([ColumnName{a}, ColumnName{b}])`；`lists:[[Int(1)@29, Str("x")@32]]` |
+| `INSERT INTO t VALUES (1, 2), (3, 4)` | `lists` 两行：`[[Int(1)@22, Int(2)@25], [Int(3)@30, Int(4)@33]]` |
+| `INSERT INTO t () VALUES ()` | `columns:Some([])`（显式空清单）；`lists:[[]]`（空行） |
+| `INSERT INTO t SELECT a FROM t` | `columns:None`、`lists:[]`、`select:Some(Select(SelectStmt{fields:[a@21], …}))` |
+| `INSERT INTO t (a) SELECT 1` | `columns:Some([a])` + 同上 `select` |
+| `INSERT INTO t SELECT 1 UNION SELECT 2` | `select:Some(SetOpr(SetOprStmt{…}))` |
+| `INSERT INTO t (SELECT 1)` / `(a) (SELECT 1)` | `select:Some(Select(SelectStmt{is_in_braces:true}))`（上游 `x.IsInBraces = true`） |
+| `UPDATE t SET a = 1, b = 2 WHERE c = 3` | `UpdateStmt{offset:0, table_refs:{Join{TableSource{t,offset:7}}}, list:[Assignment{a, offset:13}, Assignment{b, offset:20}], where_clause:Some(BinaryOperationExpr{Eq, c@32, 3@36, offset:32})}` |
+| `UPDATE t AS x SET a = x.a` | `TableSource{as_name:"x"}`；`Assignment.expr = ColumnNameExpr{table:"x", name:"a"}` |
+| `DELETE FROM t WHERE a = 1` | `DeleteStmt{offset:0, table_refs:{Join{TableSource{t,offset:12}}}, where_clause:Some(Eq{a@20,1@24}), is_multi_table:false, quick:false}` |
+| `DELETE FROM t` | `where_clause:None` |
+| `DELETE FROM t AS x WHERE …` | `TableSource{as_name:"x"}` |
+
+位置口径（TiDB 节点没有的新增字段）：
+- `InsertStmt.offset` / `UpdateStmt.offset` / `DeleteStmt.offset` = `INSERT` /
+  `UPDATE` / `DELETE` 关键字起点（`@1.first`）；
+- `InsertStmt.table` 是上游同款 `TableRefsClause{Join{left:TableSource}}`
+  包装，`TableSource.offset` / `Join.offset` = 表名起点（INSERT 取 `@6`、
+  DELETE 取 `@7`；UPDATE 取 `@5` 的 `TableSource.offset`）；
+- `Assignment.offset` = 赋值左值列名起点（`@1.first`）；
+- `ColumnName` 本身不带位置（TiDB 节点无，且它与 `ColumnNameExpr` 共用，
+  不新增字段）；INSERT 列清单的列位置因此不建模（值与顺序完整）；
+- `columns` 用 `Option<Vec<ColumnName>>` 复刻上游 `nil` vs 空切片的区别：
+  `INSERT INTO t VALUES …` → `None`，`INSERT INTO t () VALUES …` → `Some([])`。
+
+**canonical 拼写**：`INSERT INTO <table_refs> [(cols)] VALUES (…), (…)`；
+`INSERT … SELECT …` 直接接查询（括号化子查询按 `is_in_braces` 重建括号，
+`INSERT INTO t (SELECT 1)` 与 `INSERT INTO t SELECT 1` 是**不同 AST**，各自
+canonical 稳定）；`UPDATE <table_refs> SET col = expr, … [WHERE …]`；
+`DELETE FROM <table_refs> [WHERE …]`。`INSERT` 的 `INTO` 恒输出（输入可省略，
+规范化后稳定）；裸表别名规范化为 `AS`（与 SELECT 片一致）。
+
+**显式拒绝**（`yyerror` + `YYERROR`，不静默）：
+
+| 形态 | 产生式臂（yyn） | 消息 |
+|---|---|---|
+| `REPLACE INTO …` | `ReplaceIntoStmt`（1377） | `REPLACE statement` |
+| `ON DUPLICATE KEY UPDATE …` | `OnDuplicateKeyUpdate: "ON" …`（1376） | `INSERT ... ON DUPLICATE KEY UPDATE` |
+| `INSERT IGNORE` / `UPDATE IGNORE` | `IgnoreOptional: "IGNORE"`（768） | `IGNORE modifier` |
+| `LOW_PRIORITY` / `HIGH_PRIORITY` / `DELAYED` | `Priority`（1647–1649）+ `PriorityOpt: Priority`（1651） | `statement priority` |
+| `PARTITION (…)` | `PartitionNameListOpt` 非空臂 | `PARTITION selection` |
+| table optimizer hint | `TableOptimizerHintsOpt` 非空（1857） | `table optimizer hint` |
+| `DELETE QUICK` | `QuickOptional: "QUICK"`（1664） | `QUICK modifier` |
+| 多表 UPDATE（`TableRef` 为 Join / `TableRefs` 备选） | 2490（Join 分支）/ 2491 | `multi-table UPDATE` |
+| 多表 DELETE（`DELETE t1 FROM …` / `… USING …`） | 532 / 533 | `multi-table DELETE` / `multi-table DELETE (USING)` |
+| `UPDATE/DELETE … ORDER BY` | 2490 / 531 的动作内校验 | `ORDER BY in UPDATE` / `ORDER BY in DELETE` |
+| `UPDATE/DELETE … LIMIT` | `LimitClause: "LIMIT" …`（1827） | `LIMIT clause (UPDATE/DELETE)` |
+| `INSERT … SET col = …` | `InsertValues: "SET" …`（1361）+ `ColumnSetValueList`（1373/1374） | `INSERT ... SET` |
+| `VALUES (DEFAULT)` / `SET a = DEFAULT` | `ExprOrDefault: "DEFAULT"`（1372） | `DEFAULT value` |
+| `WITH …` + DML | `DeleteFromStmt` WITH（536/537）、`UpdateStmt` WITH（2489）、`InsertValues: SelectStmtWithClause`（1354/1359） | `WITH clause (CTE)` |
+
+`INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE …` 的拒绝位置在 `ON`
+（`@1` 为该产生式起点）；`INSERT INTO t SET a = 1` 的拒绝发生在
+`ColumnSetValueList` 归约时，因此 span 是首个列名（不是 `SET`）——
+测试断言实测值。
+
+## 4. 已直译账本（170 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
 语法行号快照（后续片插入动作会移动行号；以生成注释里的行号为准）。
@@ -528,7 +606,49 @@ GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
 `SetOprItem::set_after_set_operator` 统一处理（`Select` 写
 `SelectStmt.after_set_operator`，嵌套 `SelectList` 写分组字段）。
 
-### 4.1 已直译动作内的防御性拒绝（126 处）
+DML 片新增 32 臂（另 22 臂改为纯拒绝，见 §5；2 个既有 wrapper 备选
+`DeleteFromStmt: DeleteWithoutUsingStmt` / `UpdateStmt: UpdateStmtNoWith`
+是上游无动作的 `<statement>` 直通，依赖骨架默认整 union 克隆）：
+
+| yyn / 用户号 | 产生式 | adapted 行 |
+|---|---|---|
+| 235 / 234 | `Assignment: ColumnName EqOrAssignmentEq ExprOrDefault` | 4009 |
+| 236 / 235 | `AssignmentList: Assignment` | 4032 |
+| 237 / 236 | `AssignmentList: AssignmentList ',' Assignment` | 4048 |
+| 250 / 249 | `ColumnName: Identifier` | 4190 |
+| 251 / 250 | `ColumnName: Identifier '.' Identifier` | 4204 |
+| 252 / 251 | `ColumnName: Identifier '.' Identifier '.' Identifier` | 4217 |
+| 253 / 252 | `ColumnNameList: ColumnName` | 4233 |
+| 254 / 253 | `ColumnNameList: ColumnNameList ',' ColumnName` | 4249 |
+| 255 / 254 | `ColumnNameListOpt: %empty`（`Item::ColumnNames([])`） | 4275 |
+| 531 / 530 | `DeleteWithoutUsingStmt: "DELETE" … "FROM" TableName … WhereClauseOptional OrderByOptional LimitClause` | 6668 |
+| 767 / 766 | `IgnoreOptional: %empty`（`$$ = false`） | 9028 |
+| 1348 / 1347 | `InsertIntoStmt: "INSERT" … TableName … InsertValues OnDuplicateKeyUpdate` | 9926 |
+| 1351 / 1350 | `InsertValues: '(' ColumnNameListOpt ')' ValueSym ValuesList` | 10027 |
+| 1352 / 1351 | `InsertValues: '(' ColumnNameListOpt ')' SetOprStmt` | 10058 |
+| 1353 / 1352 | `InsertValues: '(' ColumnNameListOpt ')' SelectStmt` | 10086 |
+| 1355 / 1354 | `InsertValues: '(' ColumnNameListOpt ')' SubSelect`（置 `IsInBraces`） | 10123 |
+| 1356 / 1355 | `InsertValues: ValueSym ValuesList` | 10174 |
+| 1357 / 1356 | `InsertValues: SetOprStmt` | 10192 |
+| 1358 / 1357 | `InsertValues: SelectStmt` | 10210 |
+| 1360 / 1359 | `InsertValues: SubSelect`（置 `IsInBraces`） | 10237 |
+| 1364 / 1363 | `ValuesList: RowValue` | 10293 |
+| 1365 / 1364 | `ValuesList: ValuesList ',' RowValue` | 10309 |
+| 1366 / 1365 | `RowValue: '(' ValuesOpt ')'` | 10335 |
+| 1367 / 1366 | `ValuesOpt: %empty`（`Item::ExprList([])`） | 10344 |
+| 1369 / 1368 | `Values: Values ',' ExprOrDefault` | 10354 |
+| 1370 / 1369 | `Values: ExprOrDefault` | 10372 |
+| 1375 / 1374 | `OnDuplicateKeyUpdate: %empty`（`Item::Empty`） | 10425 |
+| 1650 / 1649 | `PriorityOpt: %empty`（`Item::Empty` = `NoPriority`） | 13050 |
+| 1663 / 1662 | `QuickOptional: %empty`（`$$ = false`） | 13159 |
+| 1826 / 1825 | `LimitClause: %empty`（`Item::Empty`） | 14986 |
+| 1856 / 1855 | `TableOptimizerHintsOpt: %empty`（`Item::Empty`） | 15396 |
+| 2490 / 2489 | `UpdateStmtNoWith: "UPDATE" … TableRef "SET" AssignmentList WhereClauseOptional OrderByOptional LimitClause` | 20684 |
+
+`IntoOpt` 的两个备选（`%empty` / `"INTO"`）上游本就无动作，保持直通（语义只
+影响 `INSERT` 是否写 `INTO`，canonical 恒输出 `INTO`）。
+
+### 4.1 已直译动作内的防御性拒绝（178 处）
 
 这些臂同时构造 AST 并校验子项类型；命中即 `ParseError::Unsupported`：
 
@@ -575,14 +695,24 @@ GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
 | 1895 | `subquery expression` / `set operation select clause` |
 | 1896–1898 | `set operation option`（各 1 处） |
 | 2237 | `subquery expression`（2 处） |
+| 235 | `assignment column` |
+| 236–237 | `assignment list` / `assignment`（3 处） |
+| 253–254 | `column name list` / `column name`（3 处） |
+| 1348 | `INSERT values` / `table optimizer hint` / `INSERT priority` / `INSERT IGNORE` / `PARTITION selection` / `INSERT ... ON DUPLICATE KEY UPDATE` / `table name`（7 处） |
+| 1351–1353, 1356–1358 | `column name list` / `values list` / `set operation statement` / `select statement`（17 处） |
+| 1355, 1360 | `column name list` / `subquery expression`（各 3 处） |
+| 1364–1365 | `values row` / `values list`（3 处） |
+| 1369 | `values` |
+| 531 | `table optimizer hint` / `DELETE priority` / `QUICK modifier` / `IGNORE modifier` / `PARTITION selection` / `index hint` / `ORDER BY in DELETE` / `LIMIT clause in DELETE` / `table name` / `table alias` / `WHERE clause`（11 处） |
+| 2490 | `table optimizer hint` / `UPDATE priority` / `IGNORE modifier` / `ORDER BY in UPDATE` / `LIMIT clause in UPDATE` / `multi-table UPDATE` / `table reference` / `assignment list` / `WHERE clause`（9 处） |
 
-统计口径（生成物实测）：`yyerror(` 共 **243** 次 = 纯拒绝 **114** + 直译动作
-防御 **126**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
+统计口径（生成物实测）：`yyerror(` 共 **317** 次 = 纯拒绝 **136** + 直译动作
+防御 **178**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
 + ALL/DISTINCT 冲突消息 1 + 骨架自身 `syntax error` 1 + `memory exhausted` 1。
-带 `unsupported: ` 前缀 **239** 条（243 - 4）。FULL JOIN 的拒绝在词法器，
+带 `unsupported: ` 前缀 **313** 条（317 - 4）。FULL JOIN 的拒绝在词法器，
 不计入 `yyerror(`。
 
-## 5. 显式拒绝臂（114 臂）
+## 5. 显式拒绝臂（136 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -617,12 +747,31 @@ GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
 | `TableFactor` | 6 | 1784–1785, 2932–2935 | FROM 子查询 / 括号表引用 / LATERAL 派生表 / 表函数 |
 | `EscapedTableRef` | 1 | 1780 | ODBC 转义表引用 |
 | `TableName` | 1 | 1654 | `*.*` 表名 |
+| `Priority` | 3 | 1647–1649 | statement priority（LOW_PRIORITY/HIGH_PRIORITY/DELAYED） |
+| `PriorityOpt` | 1 | 1651 | statement priority（防线；`Priority` 已先拒绝） |
+| `IgnoreOptional` | 1 | 768 | IGNORE modifier |
+| `QuickOptional` | 1 | 1664 | QUICK modifier |
+| `TableOptimizerHintsOpt` | 1 | 1857 | table optimizer hint |
+| `LimitClause` | 1 | 1827 | LIMIT clause（UPDATE/DELETE） |
+| `ExprOrDefault` | 1 | 1372 | DEFAULT value |
+| `ColumnSetValueList` | 2 | 1373–1374 | INSERT ... SET |
+| `OnDuplicateKeyUpdate` | 1 | 1376 | INSERT ... ON DUPLICATE KEY UPDATE |
+| `InsertValues` | 3 | 1354, 1359, 1361 | WITH clause (CTE)（2）/ INSERT ... SET（1） |
+| `ReplaceIntoStmt` | 1 | 1377 | REPLACE statement |
+| `DeleteWithoutUsingStmt` | 1 | 532 | multi-table DELETE |
+| `DeleteWithUsingStmt` | 1 | 533 | multi-table DELETE (USING) |
+| `DeleteFromStmt` | 2 | 536–537 | WITH clause (CTE) |
+| `UpdateStmt` | 1 | 2489 | WITH clause (CTE) |
+| `UpdateStmtNoWith` | 1 | 2491 | multi-table UPDATE |
 
-> 注意：其中 WINDOW / TABLESAMPLE / PARTITION / index hint 等族**当前词法器
-> 不识别其首关键字**（见 §7），实际输入会先得到语法错误；这些拒绝臂是词法器
-> 扩展后的防线，不是“当前可达”的判定。`ORDER BY` / `LIMIT` / `GROUP BY` /
-> `HAVING` 的非空臂已直译；`FETCH` / `?`（LIMIT 参数标记）因词法未覆盖仍
-> 不可达（拒绝臂留作防线）。当前可达的拒绝路径见 §6.2。
+DML 片新增 22 臂（上表 `Priority` 至 `UpdateStmtNoWith`）。
+
+> 注意：其中 WINDOW / TABLESAMPLE / index hint 等族**当前词法器不识别其首
+> 关键字**（见 §7），实际输入会先得到语法错误；这些拒绝臂是词法器扩展后的
+> 防线，不是“当前可达”的判定。`PARTITION` 已在 DML 片词法化
+> （`INSERT/DELETE … PARTITION (…)` 可达）；`ORDER BY` / `LIMIT` /
+> `GROUP BY` / `HAVING` 的非空臂已直译；`FETCH` / `?`（LIMIT 参数标记）因
+> 词法未覆盖仍不可达（拒绝臂留作防线）。当前可达的拒绝路径见 §6.2。
 >
 > WHERE 片后**已可达**的拒绝臂（测试断言）：
 > `IS TRUE/FALSE`（675/676）、`IN subquery`（732）、`row constructor`
@@ -647,19 +796,29 @@ GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
 > 含 `SELECT 1 UNION TABLE t` / `SELECT 1 UNION VALUES ROW(1)` 形态；
 > `UNION`/`INTERSECT`/`EXCEPT`/`TABLE`/`VALUES`/`ROW` 作裸列名 → 语法错误
 > （保留字），反引号形式仍是标识符。
+> DML 片后新增可达（测试断言，消息见 §3.6）：`REPLACE INTO`、`ON DUPLICATE
+> KEY UPDATE`、`INSERT/UPDATE IGNORE`、`LOW_PRIORITY/HIGH_PRIORITY/DELAYED`、
+> `PARTITION (…)`、`DELETE QUICK`、多表 `UPDATE`/`DELETE`、`UPDATE/DELETE` 的
+> `ORDER BY`/`LIMIT`、`INSERT … SET`、`VALUES (DEFAULT)` / `SET a = DEFAULT`、
+> `WITH` + DML。`INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/`KEY`/
+> `DEFAULT`/`PARTITION` 作裸列名 → 语法错误（保留字）；`DUPLICATE`/`QUICK`/
+> `VALUE` 是非保留字，裸写仍是标识符（`IGNORE` 是保留字）。
 
 ## 6. 剩余桩与风险表
 
 ### 6.1 总量
 
-生成动作臂 **1,969** = 已直译 **138** + 纯拒绝 **114** + 上游原本就无动作的
-空/原生臂 **19** + 仍是 `TODO(adapt)` 的桩 **1,698**。
+生成动作臂 **1,969** = 已直译 **170** + 纯拒绝 **136** + 上游原本就无动作的
+空/原生臂 **17** + 仍是 `TODO(adapt)` 的桩 **1,646**。
 
-19 个原生臂（未改动，上游动作本身就是空/直通）：
+17 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
 `AsOpt`(2)、`RestrictOrCascadeOpt`、`EqOpt`、`IntoOpt`、`OptionalBraces`(2)、
 `OptWild`(2)、`OuterOpt`、`StatsPersistentVal`(2)、`OptTable`、`OptInteger`、
 `optValue`。
+
+DML 片把原本无动作的 `PriorityOpt: Priority` 与
+`TableOptimizerHintsOpt: TableOptimizerHints` 补成显式拒绝（19 → 17）。
 
 ### 6.2 静默默认桩风险表（必须逐条记住）
 
@@ -700,6 +859,15 @@ GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
 | WITH/CTE 的静默风险 | `SelectStmtWithClause` / `SetOprStmt` 的 WITH 备选若是桩，`<statement>` 默认克隆会丢弃 WITH 子句 | 全部改纯拒绝 `WITH clause (CTE)`（1709/1710/1867/1882/1883），测试断言 span |
 | `TABLE`/`VALUES`/`ROW` 保留字 | 上游是保留字；本片此前未词法化，`TABLE t` 先得语法错误 | 词法器新增三 token，使 1707/1708 拒绝臂可达（`Unsupported{TABLE statement}` / `{VALUES statement}`）；裸列名报语法错误，反引号可作标识符 |
 | 关键字 token 的 `ident` 载荷 | TiDB scanner 对标识符与关键字都写 `lval.ident` | 本片同左。若遗漏，`SELECT escape/offset` 会经 `UnReservedKeyword` 得到**空串**列名（静默错误）；`tests/my_lexer.rs::*` 与 `my_order_limit_roundtrip.rs::keyword_identifiers_need_backticks` 断言 |
+| `INSERT` 的列清单 nil vs 空切片 | 上游 `Columns []*ast.ColumnName` 用 nil 表示“无列清单”，空切片表示 `INSERT INTO t () …` | AST 用 `Option<Vec<ColumnName>>` 区分；canonical 分别输出无清单 / `()`。两者不同构，各自稳定 |
+| `INSERT … SELECT` 与括号化查询 | 上游 `InsertValues` 的 `SelectStmt` 与 `SubSelect` 两个入口都把查询写进 `Select`，后者置 `IsInBraces` | 同左：`INSERT INTO t SELECT 1` 与 `INSERT INTO t (SELECT 1)` 是不同 AST（`is_in_braces`），canonical 各自稳定 |
+| DML 的 `OFFSET`/位置语义 | 上游 DML 节点无位置字段（`dmlNode` 只有 `text`） | 本片补 `InsertStmt.offset`/`UpdateStmt.offset`/`DeleteStmt.offset` 与 `Assignment.offset`（字节偏移）；`ColumnName` 不新增字段（与 `ColumnNameExpr` 共用），INSERT 列清单的列位置不建模 |
+| DML 的 `ORDER BY`/`LIMIT` | 上游 `DeleteStmt.Order/Limit`、`UpdateStmt.Order/Limit` 支持 | 本片显式拒绝（`ORDER BY in UPDATE|DELETE` / `LIMIT clause (UPDATE/DELETE)`）；`OrderByOptional`/`LimitClause` 的空臂直译、非空臂拒绝 |
+| `Priority` 的默认值 | 上游 `NoPriority` 是枚举零值 | 本片用 `Item::Empty` 表示“未写”；`LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED` 全部显式拒绝（`statement priority`），不进入 AST |
+| `INSERT … SET` 与 `INSERT IGNORE` | 上游 `Setlist=true` / `IgnoreErr=true` | 二者均显式拒绝；`InsertStmt.setlist`/`ignore_err`/`is_replace` 字段存在但解析恒为 `false`（unparse 对手工构造的 `true` 输出 `/* unsupported: … */`，不输出错误 SQL） |
+| `VALUES (DEFAULT)` | 上游构造 `ast.DefaultExpr` | AST 无 `DefaultExpr`；`ExprOrDefault: "DEFAULT"` 显式拒绝 `DEFAULT value`。`DEFAULT` 已词法化为保留字，避免被静默当成列引用 |
+| 多表 DML | 上游 `DeleteStmt.IsMultiTable`/`Tables`、`UpdateStmt` 的 `TableRefs` | 多表 `UPDATE`/`DELETE` 全部显式拒绝；单表 `UPDATE` 的 `TableRef` 只接受 `*ast.TableSource`（Join 即拒绝） |
+| `SET` 作为 TiDB 双词前缀 | `SET CONFIG` 是 TiDB 专有语句（词法器语句起始双词拒绝） | `SET` 现在是关键字 token；词法器的前缀保留判据从“identifier”放宽为“带 ident 载荷的非字符串 token”，`SET CONFIG` 的 `Unsupported` 行为不变（`my_lexer.rs` 断言） |
 
 ### 6.3 明确未覆盖
 
@@ -709,7 +877,14 @@ GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
   连接）与集合运算（`UNION [ALL|DISTINCT]` / `INTERSECT` / `EXCEPT`、
   括号操作数、尾 `ORDER BY`/`LIMIT` 上提）外仍未译：子查询表达式
   （`SimpleExpr: SubSelect` 显式拒绝）、`WITH`/CTE、`TABLE`/`VALUES` 语句
-  （显式拒绝）、WINDOW、`FETCH`，以及 DML/DDL/utility；
+  （显式拒绝）、WINDOW、`FETCH`，以及 DDL/utility；
+- DML 只覆盖 `INSERT INTO … VALUES`（多行）/ `INSERT INTO … SELECT`、
+  单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；
+  `REPLACE`、`INSERT … ON DUPLICATE KEY UPDATE`、`INSERT/UPDATE IGNORE`、
+  `LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED`、`INSERT/DELETE … PARTITION`、
+  `DELETE QUICK`、多表 `UPDATE`/`DELETE`、`UPDATE/DELETE … ORDER BY/LIMIT`、
+  `INSERT … SET`、`VALUES (DEFAULT)`、`WITH` + DML 均显式 Unsupported；
+  普通函数与算术表达式未译，因此 `UPDATE t SET a = a + 1` 仍是语法错误；
 - 集合运算边界：`WITH … UNION …`（CTE）、`UNION TABLE t`、
   `UNION VALUES ROW(…)` 均显式 Unsupported；`UNION` 操作数只能是
   `SelectStmt` 或括号化的 `SelectStmt`/`SetOprStmt`；
@@ -726,14 +901,17 @@ GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
   （REGEXP/ILIKE/MEMBER OF）仍显式拒绝或先报语法错误；
 - `_charset` 引导符、hex/bit、参数 `?`、用户变量、ODBC 转义（`LIMIT ?` 的
   拒绝臂已就位但 `?` 未词法化）；
-- 1,698 个动作桩对应的产生式（含 `ColumnName` 本身：路径走 `SimpleIdent`，
-  不经 `ColumnName`）。
+- 1,646 个动作桩对应的产生式（DML 片后 `ColumnName`/`ColumnNameList`/
+  `Assignment`/`Values`/`InsertValues` 等已直译；`ColumnNameExpr` 表达式路径
+  仍走 `SimpleIdent`）。
 
 ## 7. 词法偏差（`src/dialect/my/lexer.rs`）
 
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
-| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/PARTITION/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2） |
+| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2）；`DEFAULT` 是保留字（`VALUES (DEFAULT)` 的拒绝臂可达） |
+| `PARTITION` token | MySQL 保留字（上游 `partition`） | DML 片词法化（此前按标识符，`PARTITION (…)` 只能得到语法错误） | `INSERT/DELETE … PARTITION (…)` 命中 `PartitionNameListOpt` 的显式拒绝；裸 `partition` 列名需反引号 |
+| `SET` 与 TiDB 双词前缀 | `SET CONFIG` 是 TiDB 专有语句 | `SET` 现在是关键字 token；语句起始“词”判据从 `identifier` 放宽为“带 ident 载荷的非字符串 token” | `SET CONFIG` 的双词 Unsupported 行为不变 |
 | `LATERAL` token | TiDB v8.5 语法没有 LATERAL；MySQL 8 中为保留字 | 本片在 adapted 语法新增 `lateral` token（仅用于 2932–2935 拒绝规则） | `SELECT lateral` 不再能裸写为列名（MySQL 8 本就保留）；``` `lateral` ``` 可用 |
 | 标识符大小写 | 保留原样；比较规则依对象而定 | 保留原样（不做折叠）；关键字 ASCII 大小写不敏感 | 表名/列名 AST 保留输入拼写；`unparse` 只在关键字/特殊字符时加反引号 |
 | 关键字 token 载荷 | scanner 对标识符/关键字都写 `lval.ident` | 同左：`sval` = 原文拼写（含关键字） | 非保留字可回填列名；关键字 token 不再有“空 ident”风险 |
@@ -788,6 +966,11 @@ GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
 | `JoinType` | `JOIN` / `LEFT JOIN` / `RIGHT JOIN` | 由 `CrossJoin`/`LeftJoin`/`RightJoin` 决定 |
 | `TableSource` | `table [AS alias]` | alias 为空省略；`offset` 不参与渲染 |
 | `TableName` | `[schema.]name` | |
+| `Statement::Insert` | `INSERT INTO tbl [(cols)] VALUES (…), (…)` 或 `INSERT INTO tbl [(cols)] <query>` | 恒输出 `INTO`；`columns:None` 省略清单、`Some([])` 输出 `()`；`select` 为 `is_in_braces` 的查询时括号由 `select_sql` 重建；`is_replace`/`setlist` 输出占位注释 |
+| `InsertStmt.table` | `[schema.]tbl` | 单表 `TableRefsClause{Join{TableSource}}`，别名省略（语法不允许 INSERT 别名） |
+| `Statement::Update` | `UPDATE tbl SET a = 1, … [WHERE …]` | 复用 `TableRefs`/`expr_sql` 渲染 |
+| `Assignment` | `col = expr` | `UPDATE`/`ON DUPLICATE` 共用（后者解析不可达） |
+| `Statement::Delete` | `DELETE FROM tbl [WHERE …]` | 表别名按 `TableSource` 输出 `AS x` |
 | 子集外节点 | `/* unsupported: … */` | 不静默输出错误 SQL |
 
 `parse -> unparse -> parse` 的 AST（含 `offset`/`pos` 字节位置）同构要求输入为
@@ -816,31 +999,36 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_join_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_group_agg_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_setop_roundtrip'
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_dml_roundtrip'
 
 # 5) 账本核对
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,698
-grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 243
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,646
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 317
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
-2026-12-12 实测（集合运算片后）：`my_lexer` 14 例、
+2026-12-12 实测（DML 片后）：`my_lexer` 14 例、
 `my_select_roundtrip` 8 例、`my_where_roundtrip` 13 例、
 `my_order_limit_roundtrip` 7 例、`my_join_roundtrip` 10 例、
-`my_group_agg_roundtrip` 7 例、`my_setop_roundtrip` 8 例；
-`dendro-parse` 全量（含既有 PG/SQLite）全绿。生成物 **56,620 行**，
-sha256 `e4e97b35…`（两次生成同 hash）。
+`my_group_agg_roundtrip` 7 例、`my_setop_roundtrip` 8 例、
+`my_dml_roundtrip` 11 例；`dendro-parse` 全量（含既有 PG/SQLite）全绿。
+生成物 **57,237 行**，sha256 `5953e241…`（两次生成同 hash）。
 
 ## 10. 下一片建议与阻塞
 
-集合运算片已完成原清单的第 1 项（集合运算）。剩余建议按优先级：
+DML 片已完成原清单的“DML/utility”中的 DML 三分支（INSERT/UPDATE/DELETE）。
+剩余建议按优先级：
 
 1. **子查询表达式**：`SimpleExpr: SubSelect`（当前显式拒绝）——`SubqueryExpr`
-   节点已就位（集合运算操作数已在用），只需接 `SimpleExpr` 与 unparse 的
-   表达式路径。
+   节点已就位（集合运算操作数与 `INSERT … (SELECT …)` 已在用），只需接
+   `SimpleExpr` 与 unparse 的表达式路径。
 2. **WITH/CTE**：`WithClause`/`WithList`/`CommonTableExpr` 仍是桩；当前
-   `SelectStmtWithClause` 与 `SetOprStmt: WithClause …` 显式拒绝。
+   `SelectStmtWithClause`、`SetOprStmt: WithClause …` 与 DML 的 WITH 入口
+   显式拒绝。
 3. **算术/一元表达式**：`BitExpr '+'/'-'/'*'/'/'` 与 `SimpleExpr` 的
    `-/+ / ! / ~`（Lexer 需补 `+ - / %` 与 `!` 单目；注意 `--` 注释）。
+   DML 片后 `UPDATE/DELETE … WHERE` 与 `SET a = expr` 已接线，补算术后
+   `UPDATE t SET a = a + 1` 即可用。
 4. **聚合扩展**（本片显式拒绝）：`COUNT/SUM/… DISTINCT`、
    `GROUP_CONCAT`（`ORDER BY`/`SEPARATOR`）、`OVER` 窗口、`BIT_AND/OR/XOR`/
    `STDDEV*`/`VAR_*`/`JSON_*AGG`/`APPROX_*`；需要 `AggregateFuncExpr.Order`/

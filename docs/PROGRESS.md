@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | 🚧 六片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（56,620 行，sha256 `e4e97b35…`，1,698 桩，`yyerror(` 243）。词法 + AST + 动作直译 138 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19）+ 显式拒绝 114 臂 + 防御性拒绝 126 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）与集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 七片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（57,237 行，sha256 `5953e241…`，1,646 桩，`yyerror(` 317）。词法 + AST + 动作直译 170 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32）+ 显式拒绝 136 臂 + 防御性拒绝 178 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）与 DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/PARTITION/多表/ORDER BY/LIMIT 显式拒绝）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -553,6 +553,45 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 - **统计**：动作臂 1,969 = 直译 138（含 126 处防御性拒绝，其中 1 条
   ESCAPE 为 Syntax）+ 纯拒绝 114 + 原生 19 + 桩 1,698；`yyerror(` 243 次
   （其中 239 条带 `unsupported: ` 前缀；FULL JOIN 由词法器拒绝，不计入）。
+
+### P2 第七片（2026-12-12）：DML（INSERT/UPDATE/DELETE）
+
+- **再生成**：同一命令，实测 sha256
+  `5953e241c7fade1c3803e64e58bc7c974ff1962ef50270e4eb186f8af71c9425`，
+  57,237 行，`TODO(adapt)` 1,646，`yyerror(` 317（连续两次同 hash）。
+- **词法**：新增 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/
+  IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION`
+  （`DUPLICATE/QUICK/VALUE` 非保留字仍可裸作标识符；`DEFAULT`/`PARTITION`
+  保留字）；`SET` 成为关键字后，TiDB 双词前缀判据改为“带 ident 载荷的
+  非字符串 token”，`SET CONFIG` 的显式拒绝保持不变。
+- **AST**：TiDB 形状 `InsertStmt{table, columns:Option<Vec<ColumnName>>,
+  lists, select, is_replace, ignore_err, setlist, offset}`、
+  `UpdateStmt{table_refs, list, where_clause, offset}`、
+  `DeleteStmt{table_refs, where_clause, is_multi_table, quick, offset}`、
+  `Assignment{column, expr, offset}`；`Statement::{Insert,Update,Delete}`；
+  `StatementList` 接收判据放宽为 `Statement::is_parsed()`。
+  `columns` 区分上游 `nil`（无清单）与空切片（`INSERT INTO t () …`）。
+- **动作**（32 臂 + 22 臂纯拒绝）：`ColumnName` ×3、`ColumnNameList` ×2、
+  `ColumnNameListOpt(空)`、`Assignment`、`AssignmentList` ×2、
+  `InsertIntoStmt`、`InsertValues` ×8（列清单/无列清单、`VALUES` 多行、
+  `SelectStmt`/`SetOprStmt`/`SubSelect`）、`ValuesList` ×2、`RowValue`、
+  `ValuesOpt(空)`、`Values` ×2、`DeleteWithoutUsingStmt`（单表）、
+  `UpdateStmtNoWith`（单表）、`PriorityOpt(空)`、`IgnoreOptional(空)`、
+  `QuickOptional(空)`、`TableOptimizerHintsOpt(空)`、`LimitClause(空)`、
+  `OnDuplicateKeyUpdate(空)`。显式拒绝：`REPLACE`、`ON DUPLICATE KEY
+  UPDATE`、`INSERT/UPDATE IGNORE`、`LOW/HIGH_PRIORITY`/`DELAYED`、
+  `PARTITION`、`DELETE QUICK`、多表 UPDATE/DELETE、UPDATE/DELETE 的
+  `ORDER BY`/`LIMIT`、`INSERT … SET`、`VALUES (DEFAULT)`、`WITH` + DML。
+- **unparse**：`INSERT INTO t [(cols)] VALUES (…), (…)` /
+  `INSERT INTO t [(cols)] <query>`、`UPDATE t SET col = expr, … [WHERE …]`、
+  `DELETE FROM t [WHERE …]`；`INTO` 恒输出，括号化 `INSERT … SELECT`
+  按 `is_in_braces` 重建。
+- **测试**：`tests/my_dml_roundtrip.rs` 11 例（AST/offset、多行 VALUES、
+  INSERT SELECT、UPDATE/DELETE、canonical/roundtrip、负例 span、显式拒绝、
+  DML 关键字词法）。全量测试 0 失败。
+- **统计**：动作臂 1,969 = 直译 170（含 178 处防御性拒绝，其中 1 条
+  ESCAPE 为 Syntax）+ 纯拒绝 136 + 原生 17 + 桩 1,646；`yyerror(` 317 次
+  （其中 313 条带 `unsupported: ` 前缀）。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

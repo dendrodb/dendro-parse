@@ -4010,7 +4010,21 @@ Assignment:
 
 // C: 		$$ = &ast.Assignment{Column: $1.(*ast.ColumnName), Expr: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_col_item: ast::Item = $1;
+let v_col = match v_col_item {
+    ast::Item::ColumnName(c) => c,
+    _ => {
+        yyerror(&@1, "unsupported: assignment column");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+let v_expr: ast::Expr = $3;
+(yyval).item = ast::Item::Assignment(ast::Assignment {
+    column: v_col,
+    expr: v_expr,
+    offset: yyflocs[(1) - 1].first,
+});
 }
 
 AssignmentList:
@@ -4019,14 +4033,40 @@ AssignmentList:
 
 // C: 		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_assign_item: ast::Item = $1;
+let v_assigns = match v_assign_item {
+    ast::Item::Assignment(a) => vec![a],
+    _ => {
+        yyerror(&@1, "unsupported: assignment list");
+        YYERROR();
+        Vec::new()
+    }
+};
+(yyval).item = ast::Item::Assignments(v_assigns);
 }
 |	AssignmentList ',' Assignment
 	{
 
 // C: 		$$ = append($1.([]*ast.Assignment), $3.(*ast.Assignment))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_list_item: ast::Item = $1;
+let mut v_assigns = match v_list_item {
+    ast::Item::Assignments(v) => v,
+    _ => {
+        yyerror(&@1, "unsupported: assignment list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_assign_item: ast::Item = $3;
+match v_assign_item {
+    ast::Item::Assignment(a) => v_assigns.push(a),
+    _ => {
+        yyerror(&@3, "unsupported: assignment");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::Assignments(v_assigns);
 }
 
 BeginTransactionStmt:
@@ -4151,21 +4191,41 @@ ColumnName:
 
 // C: 		$$ = &ast.ColumnName{Name: model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`*ast.ColumnName`（列清单 / SET 左值 / `t.col` / `db.t.col`）。
+// TiDB 节点无位置字段；偏移由上层（Assignment / InsertStmt）记录。
+let v_name: String = $1;
+(yyval).item = ast::Item::ColumnName(ast::ColumnName {
+    schema: String::new(),
+    table: String::new(),
+    name: v_name,
+});
 }
 |	Identifier '.' Identifier
 	{
 
 // C: 		$$ = &ast.ColumnName{Table: model.NewCIStr($1), Name: model.NewCIStr($3)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_table: String = $1;
+let v_name: String = $3;
+(yyval).item = ast::Item::ColumnName(ast::ColumnName {
+    schema: String::new(),
+    table: v_table,
+    name: v_name,
+});
 }
 |	Identifier '.' Identifier '.' Identifier
 	{
 
 // C: 		$$ = &ast.ColumnName{Schema: model.NewCIStr($1), Table: model.NewCIStr($3), Name: model.NewCIStr($5)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_schema: String = $1;
+let v_table: String = $3;
+let v_name: String = $5;
+(yyval).item = ast::Item::ColumnName(ast::ColumnName {
+    schema: v_schema,
+    table: v_table,
+    name: v_name,
+});
 }
 
 ColumnNameList:
@@ -4174,14 +4234,40 @@ ColumnNameList:
 
 // C: 		$$ = []*ast.ColumnName{$1.(*ast.ColumnName)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_col_item: ast::Item = $1;
+let v_cols = match v_col_item {
+    ast::Item::ColumnName(c) => vec![c],
+    _ => {
+        yyerror(&@1, "unsupported: column name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+(yyval).item = ast::Item::ColumnNames(v_cols);
 }
 |	ColumnNameList ',' ColumnName
 	{
 
 // C: 		$$ = append($1.([]*ast.ColumnName), $3.(*ast.ColumnName))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_list_item: ast::Item = $1;
+let mut v_cols = match v_list_item {
+    ast::Item::ColumnNames(v) => v,
+    _ => {
+        yyerror(&@1, "unsupported: column name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_col_item: ast::Item = $3;
+match v_col_item {
+    ast::Item::ColumnName(c) => v_cols.push(c),
+    _ => {
+        yyerror(&@3, "unsupported: column name");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::ColumnNames(v_cols);
 }
 
 ColumnNameListOpt:
@@ -4190,7 +4276,9 @@ ColumnNameListOpt:
 
 // C: 		$$ = []*ast.ColumnName{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：空切片；`'(' ColumnNameListOpt ')'` 一定带括号，故 InsertStmt 用
+// `Some(vec![])` 区分“显式空清单”与“无列清单”。
+(yyval).item = ast::Item::ColumnNames(Vec::new());
 }
 |	ColumnNameList
 
@@ -6605,7 +6693,120 @@ DeleteWithoutUsingStmt:
 
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：单表 `DELETE FROM tbl [WHERE …]`。hint/priority/QUICK/IGNORE/
+// PARTITION/index hint 的非空形态已在各自规则里显式拒绝，这里再做防御性
+// 校验；`ORDER BY`/`LIMIT` 未译——显式拒绝（不静默丢弃）。
+let v_hints: ast::Item = $2;
+match v_hints {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: table optimizer hint");
+        YYERROR();
+    }
+}
+let v_priority: ast::Item = $3;
+match v_priority {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@3, "unsupported: DELETE priority");
+        YYERROR();
+    }
+}
+let v_quick: ast::Item = $4;
+match v_quick {
+    ast::Item::Bool(false) => {}
+    _ => {
+        yyerror(&@4, "unsupported: QUICK modifier");
+        YYERROR();
+    }
+}
+let v_ignore: ast::Item = $5;
+match v_ignore {
+    ast::Item::Bool(false) => {}
+    _ => {
+        yyerror(&@5, "unsupported: IGNORE modifier");
+        YYERROR();
+    }
+}
+let v_partitions: ast::Item = $8;
+match v_partitions {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@8, "unsupported: PARTITION selection");
+        YYERROR();
+    }
+}
+let v_index_hints: ast::Item = $10;
+match v_index_hints {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@10, "unsupported: index hint");
+        YYERROR();
+    }
+}
+let v_order: ast::Item = $12;
+match v_order {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@12, "unsupported: ORDER BY in DELETE");
+        YYERROR();
+    }
+}
+let v_limit: ast::Item = $13;
+match v_limit {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@13, "unsupported: LIMIT clause in DELETE");
+        YYERROR();
+    }
+}
+let v_tn_item: ast::Item = $7;
+let v_tn = match v_tn_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@7, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let v_alias_item: ast::Item = $9;
+let v_as_name = match v_alias_item {
+    ast::Item::Str(s) => s,
+    ast::Item::Empty => String::new(),
+    _ => {
+        yyerror(&@9, "unsupported: table alias");
+        YYERROR();
+        String::new()
+    }
+};
+let v_where_item: ast::Item = $11;
+let v_where = match v_where_item {
+    ast::Item::Empty => None,
+    ast::Item::Expr(e) => Some(e),
+    _ => {
+        yyerror(&@11, "unsupported: WHERE clause");
+        YYERROR();
+        None
+    }
+};
+let v_join = ast::Join {
+    left: Some(Box::new(ast::ResultSetNode::TableSource(ast::TableSource {
+        source: v_tn,
+        as_name: v_as_name,
+        offset: yyflocs[(7) - 1].first,
+    }))),
+    right: None,
+    tp: ast::JoinType::CrossJoin,
+    on: None,
+    offset: yyflocs[(7) - 1].first,
+};
+(yyval).statement = ast::Statement::Delete(Box::new(ast::DeleteStmt {
+    table_refs: ast::TableRefsClause { table_refs: Box::new(v_join) },
+    where_clause: v_where,
+    is_multi_table: false,
+    quick: false,
+    offset: yyflocs[(1) - 1].first,
+}));
 }
 |	"DELETE" TableOptimizerHintsOpt PriorityOpt QuickOptional IgnoreOptional TableAliasRefList "FROM" TableRefs WhereClauseOptional
 	{
@@ -6628,7 +6829,9 @@ DeleteWithoutUsingStmt:
 // C: 		}
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：多表 DELETE（`DELETE t1 FROM …` 形态）未译——显式拒绝。
+yyerror(&@1, "unsupported: multi-table DELETE");
+YYERROR();
 }
 
 DeleteWithUsingStmt:
@@ -6652,7 +6855,9 @@ DeleteWithUsingStmt:
 // C: 		}
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：多表 DELETE（`DELETE FROM t1 USING …` 形态）未译——显式拒绝。
+yyerror(&@1, "unsupported: multi-table DELETE (USING)");
+YYERROR();
 }
 
 DeleteFromStmt:
@@ -6665,7 +6870,9 @@ DeleteFromStmt:
 // C: 		d.With = $1.(*ast.WithClause)
 // C: 		$$ = d
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`WITH`/CTE 未译——显式拒绝（不静默丢弃 WITH 子句）。
+yyerror(&@1, "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 |	WithClause DeleteWithUsingStmt
 	{
@@ -6674,7 +6881,8 @@ DeleteFromStmt:
 // C: 		d.With = $1.(*ast.WithClause)
 // C: 		$$ = d
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 
 DatabaseSym:
@@ -8821,14 +9029,16 @@ IgnoreOptional:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(false);
 }
 |	"IGNORE"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`INSERT IGNORE` / `UPDATE IGNORE` 未译——显式拒绝（不静默当普通 DML）。
+yyerror(&@1, "unsupported: IGNORE modifier");
+YYERROR();
 }
 
 IndexName:
@@ -9730,7 +9940,82 @@ InsertIntoStmt:
 // C: 		x.PartitionNames = $7.([]model.CIStr)
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`INSERT [INTO] tbl [(cols)] VALUES …` / `… SELECT …`。
+// 选项位（$2 hint / $3 priority / $4 IGNORE / $7 PARTITION / $9 ON DUPLICATE）
+// 的非空形态已在各自规则里显式拒绝，这里再做一次防御性校验（不静默丢）。
+let v_ins_item: ast::Item = $8;
+let mut v_ins = match v_ins_item {
+    ast::Item::InsertStmt(x) => x,
+    _ => {
+        yyerror(&@8, "unsupported: INSERT values");
+        YYERROR();
+        ast::InsertStmt::default()
+    }
+};
+let v_hints: ast::Item = $2;
+match v_hints {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: table optimizer hint");
+        YYERROR();
+    }
+}
+let v_priority: ast::Item = $3;
+match v_priority {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@3, "unsupported: INSERT priority");
+        YYERROR();
+    }
+}
+let v_ignore: ast::Item = $4;
+match v_ignore {
+    ast::Item::Bool(false) => {}
+    _ => {
+        yyerror(&@4, "unsupported: INSERT IGNORE");
+        YYERROR();
+    }
+}
+let v_partitions: ast::Item = $7;
+match v_partitions {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@7, "unsupported: PARTITION selection");
+        YYERROR();
+    }
+}
+let v_on_duplicate: ast::Item = $9;
+match v_on_duplicate {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@9, "unsupported: INSERT ... ON DUPLICATE KEY UPDATE");
+        YYERROR();
+    }
+}
+let v_tn_item: ast::Item = $6;
+let v_tn = match v_tn_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@6, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+v_ins.table = ast::TableRefsClause {
+    table_refs: Box::new(ast::Join {
+        left: Some(Box::new(ast::ResultSetNode::TableSource(ast::TableSource {
+            source: v_tn,
+            as_name: String::new(),
+            offset: yyflocs[(6) - 1].first,
+        }))),
+        right: None,
+        tp: ast::JoinType::CrossJoin,
+        on: None,
+        offset: yyflocs[(6) - 1].first,
+    }),
+};
+v_ins.offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::Insert(Box::new(v_ins));
 }
 
 IntoOpt:
@@ -9746,28 +10031,93 @@ InsertValues:
 // C: 			Lists:   $5.([][]ast.ExprNode),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_cols_item: ast::Item = $2;
+let v_cols = match v_cols_item {
+    ast::Item::ColumnNames(c) => c,
+    _ => {
+        yyerror(&@2, "unsupported: column name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_lists_item: ast::Item = $5;
+let v_lists = match v_lists_item {
+    ast::Item::ExprLists(l) => l,
+    _ => {
+        yyerror(&@5, "unsupported: values list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.columns = Some(v_cols);
+v_ins.lists = v_lists;
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	'(' ColumnNameListOpt ')' SetOprStmt
 	{
 
 // C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_cols_item: ast::Item = $2;
+let v_cols = match v_cols_item {
+    ast::Item::ColumnNames(c) => c,
+    _ => {
+        yyerror(&@2, "unsupported: column name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_stmt: ast::Statement = $4;
+let v_sel = match v_stmt {
+    ast::Statement::SetOpr(s) => Some(ast::ResultSetNode::SetOpr(s)),
+    _ => {
+        yyerror(&@4, "unsupported: set operation statement");
+        YYERROR();
+        None
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.columns = Some(v_cols);
+v_ins.select = v_sel.map(Box::new);
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	'(' ColumnNameListOpt ')' SelectStmt
 	{
 
 // C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_cols_item: ast::Item = $2;
+let v_cols = match v_cols_item {
+    ast::Item::ColumnNames(c) => c,
+    _ => {
+        yyerror(&@2, "unsupported: column name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_stmt: ast::Statement = $4;
+let v_sel = match v_stmt {
+    ast::Statement::Select(s) => Some(ast::ResultSetNode::Select(s)),
+    _ => {
+        yyerror(&@4, "unsupported: select statement");
+        YYERROR();
+        None
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.columns = Some(v_cols);
+v_ins.select = v_sel.map(Box::new);
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	'(' ColumnNameListOpt ')' SelectStmtWithClause
 	{
 
 // C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`WITH`/CTE 未译——显式拒绝，绝不静默丢弃 WITH 子句。
+yyerror(&@1, "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 |	'(' ColumnNameListOpt ')' SubSelect
 	{
@@ -9783,35 +10133,105 @@ InsertValues:
 // C: 		}
 // C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: sel}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_cols_item: ast::Item = $2;
+let v_cols = match v_cols_item {
+    ast::Item::ColumnNames(c) => c,
+    _ => {
+        yyerror(&@2, "unsupported: column name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_sub: ast::Expr = $4;
+let v_sel = match v_sub {
+    ast::Expr::SubqueryExpr(sub) => match *sub.query {
+        ast::ResultSetNode::Select(mut s) => {
+            s.is_in_braces = true;
+            Some(ast::ResultSetNode::Select(s))
+        }
+        ast::ResultSetNode::SetOpr(mut s) => {
+            s.is_in_braces = true;
+            Some(ast::ResultSetNode::SetOpr(s))
+        }
+        _ => {
+            yyerror(&@4, "unsupported: subquery expression");
+            YYERROR();
+            None
+        }
+    },
+    _ => {
+        yyerror(&@4, "unsupported: subquery expression");
+        YYERROR();
+        None
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.columns = Some(v_cols);
+v_ins.select = v_sel.map(Box::new);
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	ValueSym ValuesList %prec insertValues
 	{
 
 // C: 		$$ = &ast.InsertStmt{Lists: $2.([][]ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_lists_item: ast::Item = $2;
+let v_lists = match v_lists_item {
+    ast::Item::ExprLists(l) => l,
+    _ => {
+        yyerror(&@2, "unsupported: values list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.lists = v_lists;
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	SetOprStmt
 	{
 
 // C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_stmt: ast::Statement = $1;
+let v_sel = match v_stmt {
+    ast::Statement::SetOpr(s) => Some(ast::ResultSetNode::SetOpr(s)),
+    _ => {
+        yyerror(&@1, "unsupported: set operation statement");
+        YYERROR();
+        None
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.select = v_sel.map(Box::new);
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	SelectStmt
 	{
 
 // C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_stmt: ast::Statement = $1;
+let v_sel = match v_stmt {
+    ast::Statement::Select(s) => Some(ast::ResultSetNode::Select(s)),
+    _ => {
+        yyerror(&@1, "unsupported: select statement");
+        YYERROR();
+        None
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.select = v_sel.map(Box::new);
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	SelectStmtWithClause
 	{
 
 // C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`WITH`/CTE 未译——显式拒绝。
+yyerror(&@1, "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 |	SubSelect
 	{
@@ -9827,14 +10247,41 @@ InsertValues:
 // C: 		}
 // C: 		$$ = &ast.InsertStmt{Select: sel}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_sub: ast::Expr = $1;
+let v_sel = match v_sub {
+    ast::Expr::SubqueryExpr(sub) => match *sub.query {
+        ast::ResultSetNode::Select(mut s) => {
+            s.is_in_braces = true;
+            Some(ast::ResultSetNode::Select(s))
+        }
+        ast::ResultSetNode::SetOpr(mut s) => {
+            s.is_in_braces = true;
+            Some(ast::ResultSetNode::SetOpr(s))
+        }
+        _ => {
+            yyerror(&@1, "unsupported: subquery expression");
+            YYERROR();
+            None
+        }
+    },
+    _ => {
+        yyerror(&@1, "unsupported: subquery expression");
+        YYERROR();
+        None
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.select = v_sel.map(Box::new);
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	"SET" ColumnSetValueList
 	{
 
 // C: 		$$ = $2.(*ast.InsertStmt)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`INSERT … SET col = expr` 未译——显式拒绝（不静默改写成 VALUES）。
+yyerror(&@1, "unsupported: INSERT ... SET");
+YYERROR();
 }
 
 ValueSym:
@@ -9847,14 +10294,40 @@ ValuesList:
 
 // C: 		$$ = [][]ast.ExprNode{$1.([]ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_row_item: ast::Item = $1;
+let v_row = match v_row_item {
+    ast::Item::ExprList(r) => r,
+    _ => {
+        yyerror(&@1, "unsupported: values row");
+        YYERROR();
+        Vec::new()
+    }
+};
+(yyval).item = ast::Item::ExprLists(vec![v_row]);
 }
 |	ValuesList ',' RowValue
 	{
 
 // C: 		$$ = append($1.([][]ast.ExprNode), $3.([]ast.ExprNode))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_lists_item: ast::Item = $1;
+let mut v_lists = match v_lists_item {
+    ast::Item::ExprLists(l) => l,
+    _ => {
+        yyerror(&@1, "unsupported: values list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_row_item: ast::Item = $3;
+match v_row_item {
+    ast::Item::ExprList(r) => v_lists.push(r),
+    _ => {
+        yyerror(&@3, "unsupported: values row");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::ExprLists(v_lists);
 }
 
 RowValue:
@@ -9863,7 +10336,8 @@ RowValue:
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_row: ast::Item = $2;
+(yyval).item = v_row;
 }
 
 ValuesOpt:
@@ -9871,7 +10345,7 @@ ValuesOpt:
 
 // C: 		$$ = []ast.ExprNode{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::ExprList(Vec::new());
 }
 |	Values
 
@@ -9881,14 +10355,26 @@ Values:
 
 // C: 		$$ = append($1.([]ast.ExprNode), $3)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_list_item: ast::Item = $1;
+let mut v_list = match v_list_item {
+    ast::Item::ExprList(l) => l,
+    _ => {
+        yyerror(&@1, "unsupported: values");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_expr: ast::Expr = $3;
+v_list.push(v_expr);
+(yyval).item = ast::Item::ExprList(v_list);
 }
 |	ExprOrDefault
 	{
 
 // C: 		$$ = []ast.ExprNode{$1}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_expr: ast::Expr = $1;
+(yyval).item = ast::Item::ExprList(vec![v_expr]);
 }
 
 ExprOrDefault:
@@ -9898,7 +10384,10 @@ ExprOrDefault:
 
 // C: 		$$ = &ast.DefaultExpr{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`DEFAULT` 值未译（AST 无 `DefaultExpr`）——显式拒绝，绝不把
+// `DEFAULT` 静默当成列引用。
+yyerror(&@1, "unsupported: DEFAULT value");
+YYERROR();
 }
 
 ColumnSetValueList:
@@ -9911,7 +10400,10 @@ ColumnSetValueList:
 // C: 			Setlist: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`INSERT … SET` 未译（`InsertValues: "SET" ColumnSetValueList`
+// 已显式拒绝；此臂留作防线）。
+yyerror(&@1, "unsupported: INSERT ... SET");
+YYERROR();
 }
 |	ColumnSetValueList ',' ColumnName EqOrAssignmentEq ExprOrDefault
 	{
@@ -9921,7 +10413,8 @@ ColumnSetValueList:
 // C: 		ins.Lists[0] = append(ins.Lists[0], $5.(ast.ExprNode))
 // C: 		$$ = ins
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: INSERT ... SET");
+YYERROR();
 }
 
 /*
@@ -9933,14 +10426,16 @@ OnDuplicateKeyUpdate:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"ON" "DUPLICATE" "KEY" "UPDATE" AssignmentList
 	{
 
 // C: 		$$ = $5
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`ON DUPLICATE KEY UPDATE` 未译——显式拒绝（不静默丢弃 upsert）。
+yyerror(&@1, "unsupported: INSERT ... ON DUPLICATE KEY UPDATE");
+YYERROR();
 }
 
 /************************************************************************************
@@ -9963,7 +10458,9 @@ ReplaceIntoStmt:
 // C: 		x.PartitionNames = $6.([]model.CIStr)
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`REPLACE INTO` 未译（`InsertStmt.IsReplace` 语义未接入）——显式拒绝。
+yyerror(&@1, "unsupported: REPLACE statement");
+YYERROR();
 }
 
 Literal:
@@ -12528,21 +13025,25 @@ Priority:
 
 // C: 		$$ = mysql.LowPriority
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：语句优先级（LOW_PRIORITY/HIGH_PRIORITY/DELAYED）未译——显式拒绝。
+yyerror(&@1, "unsupported: statement priority");
+YYERROR();
 }
 |	"HIGH_PRIORITY"
 	{
 
 // C: 		$$ = mysql.HighPriority
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: statement priority");
+YYERROR();
 }
 |	"DELAYED"
 	{
 
 // C: 		$$ = mysql.DelayedPriority
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "unsupported: statement priority");
+YYERROR();
 }
 
 PriorityOpt:
@@ -12550,9 +13051,16 @@ PriorityOpt:
 
 // C: 		$$ = mysql.NoPriority
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 `NoPriority`（0）；本片用 Item::Empty 表示“未写优先级”。
+(yyval).item = ast::Item::Empty;
 }
 |	Priority
+	{
+
+// C: 上游无动作（`$$ = $1`）。Priority 的三个臂均已显式拒绝，这里留防线。
+yyerror(&@1, "unsupported: statement priority");
+YYERROR();
+}
 
 TableName:
 	Identifier
@@ -12652,14 +13160,16 @@ QuickOptional:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(false);
 }
 |	"QUICK"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`DELETE QUICK` 未译——显式拒绝。
+yyerror(&@1, "unsupported: QUICK modifier");
+YYERROR();
 }
 
 /***************************Prepared Statement Start******************************
@@ -14477,14 +14987,16 @@ LimitClause:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"LIMIT" LimitOption
 	{
 
 // C: 		$$ = &ast.Limit{Count: $2.(ast.ValueExpr)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`UPDATE/DELETE … LIMIT` 未译——显式拒绝（不静默丢弃 LIMIT）。
+yyerror(&@1, "unsupported: LIMIT clause (UPDATE/DELETE)");
+YYERROR();
 }
 
 LimitOption:
@@ -14885,9 +15397,17 @@ TableOptimizerHintsOpt:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	TableOptimizerHints
+	{
+
+// C: 上游无动作（`$$ = $1`）。
+
+// DML 片：`/*+ … */` 优化器 hint 未译——显式拒绝（不静默丢弃 hint）。
+yyerror(&@1, "unsupported: table optimizer hint");
+YYERROR();
+}
 
 SelectStmtSQLCache:
 	"SQL_CACHE"
@@ -18488,7 +19008,7 @@ StatementList:
 // C: 		}
 
 let st: ast::Statement = $1;
-if st.is_select() {
+if st.is_parsed() {
     parse_tree.stmts.push(st);
 } else if st.is_unsupported() {
     // 非 SELECT 语句族未翻译：响亮拒绝（不是静默跳过）。
@@ -18510,7 +19030,7 @@ $$ = ast::Item::Empty;
 // C: 		}
 
 let st: ast::Statement = $3;
-if st.is_select() {
+if st.is_parsed() {
     parse_tree.stmts.push(st);
 } else if st.is_unsupported() {
     yyerror(&@3, "unsupported: statement");
@@ -20154,7 +20674,9 @@ UpdateStmt:
 // C: 		u.With = $1.(*ast.WithClause)
 // C: 		$$ = u
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：`WITH`/CTE 未译——显式拒绝（不静默丢弃 WITH 子句）。
+yyerror(&@1, "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 
 UpdateStmtNoWith:
@@ -20187,7 +20709,94 @@ UpdateStmtNoWith:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：单表 `UPDATE tbl SET … [WHERE …]`。hint/priority/IGNORE 的非空
+// 形态已在各自规则里显式拒绝，这里再做防御性校验；`ORDER BY`/`LIMIT` 与
+// 多表（`TableRef` 是 `*ast.Join`）未译——显式拒绝。
+let v_hints: ast::Item = $2;
+match v_hints {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: table optimizer hint");
+        YYERROR();
+    }
+}
+let v_priority: ast::Item = $3;
+match v_priority {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@3, "unsupported: UPDATE priority");
+        YYERROR();
+    }
+}
+let v_ignore: ast::Item = $4;
+match v_ignore {
+    ast::Item::Bool(false) => {}
+    _ => {
+        yyerror(&@4, "unsupported: IGNORE modifier");
+        YYERROR();
+    }
+}
+let v_order: ast::Item = $9;
+match v_order {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@9, "unsupported: ORDER BY in UPDATE");
+        YYERROR();
+    }
+}
+let v_limit: ast::Item = $10;
+match v_limit {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@10, "unsupported: LIMIT clause in UPDATE");
+        YYERROR();
+    }
+}
+let v_ref_item: ast::Item = $5;
+let v_refs = match v_ref_item {
+    ast::Item::TableSource(ts) => ast::Join {
+        left: Some(Box::new(ast::ResultSetNode::TableSource(ts))),
+        right: None,
+        tp: ast::JoinType::CrossJoin,
+        on: None,
+        offset: yyflocs[(5) - 1].first,
+    },
+    ast::Item::Join(j) => {
+        yyerror(&@5, "unsupported: multi-table UPDATE");
+        YYERROR();
+        j
+    }
+    _ => {
+        yyerror(&@5, "unsupported: table reference");
+        YYERROR();
+        ast::Join::default()
+    }
+};
+let v_list_item: ast::Item = $7;
+let v_list = match v_list_item {
+    ast::Item::Assignments(l) => l,
+    _ => {
+        yyerror(&@7, "unsupported: assignment list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_where_item: ast::Item = $8;
+let v_where = match v_where_item {
+    ast::Item::Empty => None,
+    ast::Item::Expr(e) => Some(e),
+    _ => {
+        yyerror(&@8, "unsupported: WHERE clause");
+        YYERROR();
+        None
+    }
+};
+(yyval).statement = ast::Statement::Update(Box::new(ast::UpdateStmt {
+    table_refs: ast::TableRefsClause { table_refs: Box::new(v_refs) },
+    list: v_list,
+    where_clause: v_where,
+    offset: yyflocs[(1) - 1].first,
+}));
 }
 |	"UPDATE" TableOptimizerHintsOpt PriorityOpt IgnoreOptional TableRefs "SET" AssignmentList WhereClauseOptional
 	{
@@ -20206,7 +20815,9 @@ UpdateStmtNoWith:
 // C: 		}
 // C: 		$$ = st
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML 片：多表 UPDATE（`UPDATE t1, t2 SET …` / 连接形态）未译——显式拒绝。
+yyerror(&@1, "unsupported: multi-table UPDATE");
+YYERROR();
 }
 
 UseStmt:

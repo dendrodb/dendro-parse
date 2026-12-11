@@ -37,11 +37,17 @@
 //!   上提的 `ORDER BY`/`LIMIT`；嵌套分组（`(SELECT …)` / `(… UNION …)`）
 //!   按上游 `SetOprSelectList.Restore` **恒加括号**；顶层 `is_in_braces` 同样
 //!   重建括号。`SubqueryExpr` 恒输出 `( … )`。
+//! - DML 片：`INSERT INTO <table> [(cols)] VALUES (…), (…)` /
+//!   `INSERT INTO <table> [(cols)] <query>`；`UPDATE <table> SET col = expr, …
+//!   [WHERE …]`；`DELETE FROM <table> [WHERE …]`。`columns:None` 省略清单、
+//!   `Some([])` 输出 `()`（复刻上游 nil vs 空切片）；`INTO` 恒输出；
+//!   `is_replace`/`setlist` 不可由解析产生，输出 `/* unsupported: … */`。
 
 use super::ast::{
-    AggregateFuncExpr, ByItem, ColumnName, Expr, FieldList, GroupByClause, Join, JoinType, Limit,
-    Op, ParseTree, ResultSetNode, SelectField, SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt,
-    Statement, TableName, TableRefsClause, TableSource, Value, ValueExpr,
+    AggregateFuncExpr, Assignment, ByItem, ColumnName, DeleteStmt, Expr, FieldList,
+    GroupByClause, InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField,
+    SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, Statement, TableName, TableRefsClause,
+    TableSource, UpdateStmt, Value, ValueExpr,
 };
 
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -60,9 +66,95 @@ fn stmt_sql(stmt: &Statement) -> String {
     match stmt {
         Statement::Select(sel) => select_sql(sel),
         Statement::SetOpr(s) => set_op_stmt_sql(s),
+        Statement::Insert(ins) => insert_sql(ins),
+        Statement::Update(u) => update_sql(u),
+        Statement::Delete(d) => delete_sql(d),
         Statement::Empty => String::new(),
         Statement::Unsupported => "/* unsupported: statement */".to_string(),
     }
+}
+
+/// `InsertStmt` → `INSERT INTO tbl [(cols)] VALUES (…), (…)` 或
+/// `INSERT INTO tbl [(cols)] <select>`。
+///
+/// `is_replace` / `setlist` 不可由解析产生（`REPLACE` 与 `INSERT … SET` 均被
+/// 显式拒绝），按 AST 诚实标记而不输出语义错误的 SQL。
+fn insert_sql(ins: &InsertStmt) -> String {
+    if ins.is_replace {
+        return "/* unsupported: REPLACE statement */".to_string();
+    }
+    if ins.setlist {
+        return "/* unsupported: INSERT ... SET */".to_string();
+    }
+    let mut out = String::from("INSERT INTO ");
+    out.push_str(&table_refs_sql(&ins.table));
+    if let Some(cols) = &ins.columns {
+        out.push_str(" (");
+        for (i, c) in cols.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&column_name_sql(c));
+        }
+        out.push(')');
+    }
+    if let Some(sel) = &ins.select {
+        out.push(' ');
+        out.push_str(&rsn_sql(sel));
+    } else {
+        out.push_str(" VALUES ");
+        for (i, row) in ins.lists.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push('(');
+            for (j, e) in row.iter().enumerate() {
+                if j > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&expr_sql(e));
+            }
+            out.push(')');
+        }
+    }
+    out
+}
+
+/// `UpdateStmt` → `UPDATE tbl SET a = 1, … [WHERE …]`。
+fn update_sql(u: &UpdateStmt) -> String {
+    let mut out = String::from("UPDATE ");
+    out.push_str(&table_refs_sql(&u.table_refs));
+    out.push_str(" SET ");
+    out.push_str(&assignments_sql(&u.list));
+    if let Some(w) = &u.where_clause {
+        out.push_str(" WHERE ");
+        out.push_str(&expr_sql(w));
+    }
+    out
+}
+
+/// `DeleteStmt` → `DELETE FROM tbl [WHERE …]`。
+fn delete_sql(d: &DeleteStmt) -> String {
+    let mut out = String::from("DELETE FROM ");
+    out.push_str(&table_refs_sql(&d.table_refs));
+    if let Some(w) = &d.where_clause {
+        out.push_str(" WHERE ");
+        out.push_str(&expr_sql(w));
+    }
+    out
+}
+
+/// `[]ast.Assignment` → `col = expr, …`。
+fn assignments_sql(list: &[Assignment]) -> String {
+    if list.is_empty() {
+        // 解析不会产生空赋值列表（`SET` 至少一项）。
+        return "/* unsupported: empty assignment list */".to_string();
+    }
+    let parts: Vec<String> = list
+        .iter()
+        .map(|a| format!("{} = {}", column_name_sql(&a.column), expr_sql(&a.expr)))
+        .collect();
+    parts.join(", ")
 }
 
 fn select_sql(sel: &SelectStmt) -> String {
@@ -497,7 +589,9 @@ const KEYWORDS: &[&str] = &[
     "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT", "RIGHT", "CROSS", "OUTER", "ON", "NATURAL",
     "USING", "STRAIGHT_JOIN", "FULL", "LATERAL", "GROUP", "HAVING", "WITH", "ROLLUP", "OVER",
     "COUNT", "SUM", "MIN", "MAX", "AVG", "GROUP_CONCAT", "UNION", "INTERSECT", "EXCEPT", "TABLE",
-    "VALUES", "ROW",
+    "VALUES", "ROW", "INSERT", "INTO", "UPDATE", "SET", "DELETE", "REPLACE", "DUPLICATE", "KEY",
+    "IGNORE", "QUICK", "LOW_PRIORITY", "HIGH_PRIORITY", "DELAYED", "VALUE", "DEFAULT",
+    "PARTITION",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

@@ -16,7 +16,10 @@
 //!   `FULL`/`LATERAL`）、`GROUP`/`HAVING`/`WITH`/`ROLLUP`/`OVER`（GROUP BY/
 //!   HAVING 片；`OVER` 仅用于显式拒绝窗口）、`UNION`/`INTERSECT`/`EXCEPT` 与
 //!   `TABLE`/`VALUES`/`ROW`（集合运算片；后三者使 `TABLE`/`VALUES` 语句的
-//!   显式拒绝臂可达）
+//!   显式拒绝臂可达）、`INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/
+//!   `DUPLICATE`/`KEY` 与仅用于显式拒绝的 `IGNORE`/`QUICK`/`LOW_PRIORITY`/
+//!   `HIGH_PRIORITY`/`DELAYED`/`DEFAULT`/`PARTITION`（DML 片；`VALUE` 与
+//!   `VALUES` 同表），
 //!   与聚合函数 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`（`COUNT`/`SUM`/`MIN`/`MAX`
 //!   仅在紧跟 `(` 时映射到上游 `builtin*` token；`AVG` 与其余位置分别落到
 //!   非保留字 token），以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；
@@ -38,12 +41,14 @@
 
 use super::parser_gen::{
     all_, and_, as_, asc_, avg_, between_, builtinCount_, builtinGroupConcat_, builtinMax_,
-    builtinMin_, builtinSum_, by_, cross_, decLit_, desc_, distinct_, dual_, eq_, escape_, except_,
-    falseKwd_, floatLit_, from_, full_, ge_, group_, having_, identifier_, in_, inner_, intLit_,
-    intersect_, is_, join_, lateral_, le_, left_, like_, limit_, max_, min_, natural_, neqSynonym_,
-    neq_, not_, null_, nulleq_, offset_, on_, or_, order_, outer_, over_, right_, rollup_, row_,
-    selectKwd_, straightJoin_, stringLit_, sum_, tableKwd_, trueKwd_, union_, using_, values_,
-    where_, with_,
+    builtinMin_, builtinSum_, by_, cross_, decLit_, defaultKwd_, delayed_, deleteKwd_, desc_,
+    distinct_, dual_, duplicate_, eq_, escape_, except_, falseKwd_, floatLit_, from_, full_, ge_,
+    group_, having_, highPriority_, identifier_, ignore_, in_, inner_, insert_, intersect_, into_,
+    intLit_, is_, join_, key_, lateral_, le_, left_, like_, limit_, lowPriority_, max_, min_,
+    natural_, neqSynonym_, neq_, not_, null_, nulleq_, offset_, on_, or_, order_, outer_, over_,
+    partition_, quick_, replace_, right_, rollup_, row_, selectKwd_, set_, straightJoin_,
+    stringLit_, sum_, tableKwd_, trueKwd_, union_, update_, using_, value_, values_, where_,
+    with_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -168,6 +173,32 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             // `ROW` 是 MySQL 8 保留字；词法化后 `VALUES ROW(…)` 才能走完
             // `ValuesStmtList` 并命中 `SelectStmt: "VALUES" …` 的显式拒绝臂。
             ("ROW", row_),
+            // DML 片：`INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY`
+            // 是 MySQL 保留字（`KEY` 保留、`DUPLICATE` 非保留）；`IGNORE`/
+            // `QUICK`/`VALUE`/`OFFSET` 是非保留字（经 `UnReservedKeyword`
+            // 仍可裸写作标识符）。`LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED`
+            // 仅用于把语句优先级显式拒绝。`DEFAULT` 是保留字：词法化后
+            // `VALUES (DEFAULT)` 命中 `ExprOrDefault: "DEFAULT"` 的拒绝臂，
+            // 不会静默当成列引用。
+            ("INSERT", insert_),
+            ("INTO", into_),
+            ("UPDATE", update_),
+            ("SET", set_),
+            ("DELETE", deleteKwd_),
+            ("REPLACE", replace_),
+            ("DUPLICATE", duplicate_),
+            ("KEY", key_),
+            ("IGNORE", ignore_),
+            ("QUICK", quick_),
+            ("LOW_PRIORITY", lowPriority_),
+            ("HIGH_PRIORITY", highPriority_),
+            ("DELAYED", delayed_),
+            ("VALUE", value_),
+            ("DEFAULT", defaultKwd_),
+            // `PARTITION` 是 MySQL 保留字（上游 token `partition`）；词法化后
+            // `INSERT/DELETE … PARTITION (…)` 的分区选择才能命中
+            // `PartitionNameListOpt` 的显式拒绝臂（此前只能得到语法错误）。
+            ("PARTITION", partition_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -455,13 +486,17 @@ impl<'a> MyLexer<'a> {
         };
         // 语句起始状态：分号后为真，其余 token 消费后为假。
         // 双词 TiDB 前缀（`CREATE PLACEMENT` 等）只在语句起始后紧跟第二个
-        // 标识符时有效；任何非标识符 token 都清空前缀。
+        // 标识符时有效；任何非“词”token 都清空前缀。DML 片起 `SET` 等也是
+        // 关键字 token，故“词”的判据从 `identifier_` 放宽为“带 ident 载荷
+        // 且不是字符串字面量”（`SET CONFIG` 的双词拒绝因此保持可达）。
         if tok.sym == b';' as i32 {
             self.at_stmt_start = true;
             self.stmt_prefix = None;
         } else {
             self.at_stmt_start = false;
-            if tok.sym != identifier_ {
+            let is_word = tok.sym == identifier_
+                || (tok.sval.is_some() && tok.sym != stringLit_);
+            if !is_word {
                 self.stmt_prefix = None;
             }
         }

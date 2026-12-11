@@ -17,20 +17,23 @@
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**
-  - 现状（2026-12-12 六片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
+  - 现状（2026-12-12 七片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
     （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
-    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（56,620 行，sha256
-    `e4e97b35…`，`TODO(adapt)` 1,698，`yyerror(` 243）。已落地：
+    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（57,237 行，sha256
+    `5953e241…`，`TODO(adapt)` 1,646，`yyerror(` 317）。已落地：
     - 词法器 `src/dialect/my/lexer.rs`（标识符/反引号/整数/小数/浮点/单双引号
       字符串转义/`SELECT FROM WHERE AS TRUE FALSE NULL DUAL` + WHERE 片
       `AND OR NOT DISTINCT IS LIKE IN BETWEEN ESCAPE` + ORDER/LIMIT 片
       `ALL ORDER BY ASC DESC LIMIT OFFSET` + JOIN 片
       `JOIN INNER LEFT RIGHT CROSS OUTER ON NATURAL USING STRAIGHT_JOIN FULL
       LATERAL` + GROUP/HAVING/聚合片 `GROUP HAVING WITH ROLLUP OVER AVG SUM
-      MIN MAX` + 集合运算片 `UNION INTERSECT EXCEPT TABLE VALUES ROW`，
+      MIN MAX` + 集合运算片 `UNION INTERSECT EXCEPT TABLE VALUES ROW` + DML 片
+      `INSERT INTO UPDATE SET DELETE REPLACE DUPLICATE KEY IGNORE QUICK
+      LOW_PRIORITY HIGH_PRIORITY DELAYED VALUE DEFAULT PARTITION`，
       以及仅在紧跟 `(` 时映射为 `builtin*` 的 `COUNT`/`SUM`/`MIN`/
       `MAX`/`GROUP_CONCAT`/比较运算符/注释；关键字 token 携带 ident 原文，
-      非保留字（`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`SUM`/`MIN`/`MAX`/`AVG`）
+      非保留字（`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`SUM`/`MIN`/`MAX`/`AVG`/
+      DML 片 `DUPLICATE`/`QUICK`/`VALUE`）
       可作裸列名；TiDB 专有语句首关键字/双词前缀在语句起始位置显式
       Unsupported）；
     - AST `src/dialect/my/ast.rs`（TiDB 节点镜像：`SelectStmt`/`SelectField`/
@@ -40,31 +43,37 @@
       `PatternLikeOrIlikeExpr`，ORDER/LIMIT 片的 `OrderByClause`/`ByItem`/
       `Limit`/`PositionExpr`，GROUP/HAVING/聚合片的 `GroupByClause`/
       `HavingClause`/`AggregateFuncExpr`，集合运算片的 `SetOprStmt`/
-      `SetOprSelectList`/`SetOprType`/`SubqueryExpr` 等）；
-    - 动作直译 **138 臂** + 显式拒绝 **114 臂** + 防御性拒绝 126 处；首片五形态
+      `SetOprSelectList`/`SetOprType`/`SubqueryExpr`，DML 片的
+      `InsertStmt`/`UpdateStmt`/`DeleteStmt`/`Assignment` 等）；
+    - 动作直译 **170 臂** + 显式拒绝 **136 臂** + 防御性拒绝 178 处；首片五形态
       `SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
       `SELECT * FROM t`、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/
       BETWEEN/LIKE）、`SELECT DISTINCT/ALL … GROUP BY … HAVING … ORDER BY …
       LIMIT … OFFSET …`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/
       `AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）、JOIN
       （`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、
-      链式/逗号连接、表别名）与集合运算（`UNION [ALL|DISTINCT]`/
+      链式/逗号连接、表别名）、集合运算（`UNION [ALL|DISTINCT]`/
       `INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；
-      WITH/CTE、TABLE、VALUES 显式拒绝）端到端可用；
+      WITH/CTE、TABLE、VALUES 显式拒绝）与 DML（`INSERT INTO … VALUES`
+      （多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表
+      `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/
+      PARTITION/多表/ORDER BY/LIMIT 显式拒绝）端到端可用；
     - `my::parse` + `my::unparse`，`tests/my_select_roundtrip.rs`（8 例）、
       `tests/my_where_roundtrip.rs`（13 例）、`tests/my_order_limit_roundtrip.rs`
       （7 例）、`tests/my_join_roundtrip.rs`（10 例）、
       `tests/my_group_agg_roundtrip.rs`（7 例）、
-      `tests/my_setop_roundtrip.rs`（8 例）与 `tests/my_lexer.rs`
+      `tests/my_setop_roundtrip.rs`（8 例）、
+      `tests/my_dml_roundtrip.rs`（11 例）与 `tests/my_lexer.rs`
       （14 例）全绿；账本
       [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
   - 下一步：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE →
-    算术/一元 → 聚合扩展（DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展
+    算术/一元（DML 的 `SET a = a + 1` 依赖此项）→ 聚合扩展
+    （DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展
     （USING/NATURAL/STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE →
-    类型化字面量；并生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）
-    对齐 PG 账本检索。
+    类型化字面量 → DML 扩展（REPLACE/ON DUPLICATE/多表/ORDER BY/LIMIT）；
+    并生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）对齐 PG 账本检索。
   - 验收：可解析语句覆盖率清单 + golden；未译产生式必须显式 Unsupported，
     禁止静默空值；TiDB 专有特性按 token/语句维度显式拒绝。
 
@@ -160,12 +169,13 @@
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
     连接族、未译 a_expr/c_expr 族与第四/五片子句族已显式拒绝）。
 
-- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算片已开）**
-  - 现状（2026-12-12，六片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
-    PG 机制；已直译 **138** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
-    ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19），
-    **114** 个纯显式拒绝臂 + 126 处直译动作内防御性拒绝，**1,698** 臂仍是
-    `TODO(adapt)` 桩（`yyerror(` 243；生成物 56,620 行）。账本
+- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML 片已开）**
+  - 现状（2026-12-12，七片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
+    PG 机制；已直译 **170** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
+    ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 +
+    DML 片 32），
+    **136** 个纯显式拒绝臂 + 178 处直译动作内防御性拒绝，**1,646** 臂仍是
+    `TODO(adapt)` 桩（`yyerror(` 317；生成物 57,237 行）。账本
     [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 第二片（WHERE 表达式）：词法补 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/
     ESCAPE` 与 `= != <> < <= > >= <=>`（最长匹配）；AST 补
@@ -232,17 +242,47 @@
     `SELECT 1 UNION SELECT 2` 不同构）。`tests/my_setop_roundtrip.rs` 8 例
     （AST/offset/算子与 ALL-DISTINCT/括号/结合性/上提/canonical/roundtrip/
     负例 span/WITH·TABLE·VALUES 显式拒绝），`my_lexer` 增至 14 例。
+  - 第七片（DML：INSERT/UPDATE/DELETE）：词法补 `INSERT/INTO/UPDATE/SET/
+    DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/
+    DELAYED/VALUE/DEFAULT/PARTITION`（`SET` 变关键字后，TiDB 双词前缀判据
+    改为“带 ident 载荷的非字符串 token”，`SET CONFIG` 行为不变）。AST 补
+    TiDB 形状 `InsertStmt{table, columns:Option<Vec<ColumnName>>, lists,
+    select, is_replace, ignore_err, setlist, offset}`、`UpdateStmt{table_refs,
+    list, where_clause, offset}`、`DeleteStmt{table_refs, where_clause,
+    is_multi_table, quick, offset}`、`Assignment{column, expr, offset}`；
+    `Statement::{Insert,Update,Delete}`，`StatementList` 接收判据放宽为
+    `Statement::is_parsed()`。直译 32 臂：`ColumnName`/`ColumnNameList(Opt)`、
+    `Assignment`/`AssignmentList`、`InsertIntoStmt`、`InsertValues`（列清单/
+    无列清单、`VALUES` 多行、`SelectStmt`/`SetOprStmt`/`SubSelect`）、
+    `ValuesList`/`RowValue`/`ValuesOpt`/`Values`、单表 `DeleteWithoutUsingStmt`、
+    单表 `UpdateStmtNoWith`、`PriorityOpt`/`IgnoreOptional`/`QuickOptional`/
+    `TableOptimizerHintsOpt`/`LimitClause`/`OnDuplicateKeyUpdate` 空臂。
+    显式拒绝 22 臂：`REPLACE`、`ON DUPLICATE KEY UPDATE`、`INSERT/UPDATE
+    IGNORE`、`LOW/HIGH_PRIORITY`/`DELAYED`、`PARTITION`、`DELETE QUICK`、
+    多表 UPDATE/DELETE、UPDATE/DELETE 的 `ORDER BY`/`LIMIT`、
+    `INSERT … SET`、`VALUES (DEFAULT)`、`WITH` + DML。canonical unparse：
+    `INSERT INTO t [(cols)] VALUES …` / `INSERT INTO t [(cols)] <query>`、
+    `UPDATE t SET col = expr, … [WHERE …]`、`DELETE FROM t [WHERE …]`。
+    `tests/my_dml_roundtrip.rs` 11 例（AST/offset、多行 VALUES、INSERT
+    SELECT、UPDATE/DELETE、canonical/roundtrip、负例 span、显式拒绝、DML
+    关键字词法）。
   - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
     `fields`/`not`/`list`/`escape`/`inner`/`first`/`next`/`tp`/`group`/
-    `having`/`sum`/`min`/`max`…），Rust 中同名局部绑定会退化成常量模式；
-    `%parse-param` 用 `parse_tree`，局部名加 `v_` 前缀。
+    `having`/`sum`/`min`/`max`/`insert`/`update`/`set`/`key`/`values`/
+    `duplicate`/`partition`…），Rust 中同名局部绑定会退化成常量模式；
+    `%parse-param` 用 `parse_tree`，局部名加 `v_` 前缀（DML 片：
+    `v_ins`/`v_cols`/`v_lists`/`v_row`/`v_assigns`/`v_refs`/`v_tn`/
+    `v_where`/`v_order`/`v_limit`/`v_priority`/`v_ignore`/`v_quick`/
+    `v_hints`/`v_partitions`/`v_index_hints`/`v_on_duplicate`/`v_sel`/
+    `v_sub`/`v_stmt`/`v_as_name`）。
     `<ident>` → `<item>` 的默认传递会丢载荷（`TableAsName: Identifier` 已显式
     搬运）。`SimpleExpr: SubSelect` 原本是静默桩，已改显式拒绝（否则括号直译后
     子查询会静默得到 `Expr::Empty`）。`Limit.Offset` 占用 `offset` 名，节点
     自身位置字段统一叫 `pos`（`Join`/`TableSource` 无同名上游字段，直接用
     `offset`）。
-  - 下一批：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE → 算术/一元 →
-    聚合扩展（DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展
-    （USING/NATURAL/STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE →
-    类型化字面量/变量/参数 → 生成 MySQL `rules_gen.rs`。
+  - 下一批：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE → 算术/一元
+    （DML `SET a = a + 1` 依赖）→ 聚合扩展（DISTINCT/GROUP_CONCAT/OVER）→
+    JOIN 扩展（USING/NATURAL/STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE →
+    类型化字面量/变量/参数 → DML 扩展（REPLACE/ON DUPLICATE/多表/
+    ORDER BY/LIMIT）→ 生成 MySQL `rules_gen.rs`。
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。

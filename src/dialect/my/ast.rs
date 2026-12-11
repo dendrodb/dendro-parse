@@ -1,5 +1,5 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
-//! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片。
+//! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片 + DML 片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -9,7 +9,8 @@
 //! `PatternInExpr`/`BetweenExpr`/`PatternLikeOrIlikeExpr`，ORDER/LIMIT 片的
 //! `OrderByClause`/`ByItem`/`Limit`/`PositionExpr`，GROUP/HAVING/聚合片的
 //! `GroupByClause`/`HavingClause`/`AggregateFuncExpr`，集合运算片的
-//! `SetOprStmt`/`SetOprSelectList`/`SetOprType`/`SubqueryExpr`），`model.CIStr` 展平为
+//! `SetOprStmt`/`SetOprSelectList`/`SetOprType`/`SubqueryExpr`，DML 片的
+//! `InsertStmt`/`UpdateStmt`/`DeleteStmt`/`Assignment`），`model.CIStr` 展平为
 //! `String`（本片不做大小写折叠，见 docs 的“词法偏差”）。未入本片的字段以
 //! `Option`/`Vec`/默认值显式保留，不静默丢弃。
 //!
@@ -65,13 +66,26 @@ pub enum Statement {
     Select(Box<SelectStmt>),
     /// `*ast.SetOprStmt`（`UNION`/`INTERSECT`/`EXCEPT` 集合运算语句）。
     SetOpr(Box<SetOprStmt>),
+    /// `*ast.InsertStmt`（`INSERT INTO … VALUES …` / `INSERT INTO … SELECT …`）。
+    Insert(Box<InsertStmt>),
+    /// `*ast.UpdateStmt`（单表 `UPDATE … SET … [WHERE …]`）。
+    Update(Box<UpdateStmt>),
+    /// `*ast.DeleteStmt`（单表 `DELETE FROM … [WHERE …]`）。
+    Delete(Box<DeleteStmt>),
 }
 
 impl Statement {
     /// 本片把“可入 `parse_tree.stmts` 的查询语句”统称 select（`StatementList`
     /// 只跳过 `Empty`、拒绝 `Unsupported`）：`SelectStmt` 与 `SetOprStmt` 都算。
+    /// DML 片起，DML 另由 [`Statement::is_parsed`] 纳入接收面。
     pub fn is_select(&self) -> bool {
         matches!(self, Statement::Select(_) | Statement::SetOpr(_))
+    }
+
+    /// `StatementList` 的接收判据：已直译并可入 `parse_tree.stmts` 的语句
+    /// （SELECT / 集合运算 / INSERT / UPDATE / DELETE）。
+    pub fn is_parsed(&self) -> bool {
+        self.is_select() || matches!(self, Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_))
     }
 
     pub fn is_unsupported(&self) -> bool {
@@ -266,6 +280,82 @@ impl SetOprItem {
             SetOprItem::SelectList(l) => l.after_set_operator = Some(tp),
         }
     }
+}
+
+/// TiDB `ast.InsertStmt`（DML 片；`INSERT INTO … VALUES …` /
+/// `INSERT INTO … SELECT …`）。
+///
+/// 上游字段 `Priority`/`TableHints`/`PartitionNames`/`OnDuplicate`/`Setlist`
+/// 由解析器显式拒绝（`LOW_PRIORITY`/`DELAYED`/hint/`PARTITION`/
+/// `ON DUPLICATE KEY UPDATE`/`INSERT … SET`），因此只有 `IsReplace`/
+/// `IgnoreErr`/`Setlist` 三个布尔保留为可写字段（结构形状对齐上游）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InsertStmt {
+    /// `Table *ast.TableRefsClause`（单表；`Join{left:TableSource}` 包装，
+    /// 与上游 `x.Table = &ast.TableRefsClause{TableRefs: &ast.Join{Left: ts}}`
+    /// 同形）。
+    pub table: TableRefsClause,
+    /// `Columns []*ast.ColumnName`：`None` = 无列清单（上游 `nil`），
+    /// `Some(vec![])` = 显式空清单 `INSERT INTO t () …`（上游空切片）。
+    pub columns: Option<Vec<ColumnName>>,
+    /// `Lists [][]ast.ExprNode`（多行 `VALUES (…), (…)`）。
+    pub lists: Vec<Vec<Expr>>,
+    /// `Select ast.ResultSetNode`（`INSERT INTO … SELECT …`；与 `Lists` 互斥）。
+    pub select: Option<Box<ResultSetNode>>,
+    /// `IsReplace bool`（`REPLACE INTO`；本片解析器显式拒绝，恒 `false`）。
+    pub is_replace: bool,
+    /// `IgnoreErr bool`（`INSERT IGNORE`；本片解析器显式拒绝，恒 `false`）。
+    pub ignore_err: bool,
+    /// `Setlist bool`（`INSERT … SET col = expr`；本片显式拒绝，恒 `false`）。
+    pub setlist: bool,
+    /// `INSERT` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.UpdateStmt`（DML 片；单表 `UPDATE t SET … [WHERE …]`）。
+///
+/// `Order`/`Limit`/`Priority`/`IgnoreErr`/`TableHints` 由解析器显式拒绝
+/// （多表 / `ORDER BY` / `LIMIT` / `LOW_PRIORITY` / `IGNORE` / hint）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UpdateStmt {
+    /// `TableRefs *ast.TableRefsClause`
+    pub table_refs: TableRefsClause,
+    /// `List []*ast.Assignment`
+    pub list: Vec<Assignment>,
+    /// `Where ast.ExprNode`（无 WHERE 为 `None`）。
+    pub where_clause: Option<Expr>,
+    /// `UPDATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.DeleteStmt`（DML 片；单表 `DELETE FROM t [WHERE …]`）。
+///
+/// `Order`/`Limit`/`Priority`/`IgnoreErr`/`Quick`/`IsMultiTable`/`Tables`
+/// 中，多表 / `ORDER BY` / `LIMIT` / `QUICK` / `IGNORE` / priority 均被
+/// 解析器显式拒绝。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeleteStmt {
+    /// `TableRefs *ast.TableRefsClause`
+    pub table_refs: TableRefsClause,
+    /// `Where ast.ExprNode`（无 WHERE 为 `None`）。
+    pub where_clause: Option<Expr>,
+    /// `IsMultiTable bool`（多表删除；本片显式拒绝，恒 `false`）。
+    pub is_multi_table: bool,
+    /// `Quick bool`（`DELETE QUICK`；本片显式拒绝，恒 `false`）。
+    pub quick: bool,
+    /// `DELETE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.Assignment`（`UPDATE … SET col = expr` / `ON DUPLICATE KEY UPDATE`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Assignment {
+    /// `Column *ast.ColumnName`
+    pub column: ColumnName,
+    /// `Expr ast.ExprNode`
+    pub expr: Expr,
+    /// 列名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
 }
 
 /// TiDB `ast.OrderByClause`。
@@ -744,6 +834,19 @@ pub enum Item {
     /// `[]ast.Node`（`SetOprClause` / `SetOprClauseList`：元素为
     /// [`SetOprItem`]）。
     SetOprNodes(Vec<SetOprItem>),
+    /// `*ast.ColumnName`（`ColumnName` 规则）。
+    ColumnName(ColumnName),
+    /// `[]*ast.ColumnName`（`ColumnNameList` / `ColumnNameListOpt`）。
+    ColumnNames(Vec<ColumnName>),
+    /// `*ast.Assignment`（`Assignment` 规则）。
+    Assignment(Assignment),
+    /// `[]*ast.Assignment`（`AssignmentList` / `OnDuplicateKeyUpdate`）。
+    Assignments(Vec<Assignment>),
+    /// `[][]ast.ExprNode`（`ValuesList`）。
+    ExprLists(Vec<Vec<Expr>>),
+    /// `*ast.InsertStmt` 的部分构造（`InsertValues`；`Table` 由
+    /// `InsertIntoStmt` 补齐）。
+    InsertStmt(InsertStmt),
 }
 
 impl ResultSetNode {
