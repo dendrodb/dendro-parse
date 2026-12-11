@@ -218,14 +218,43 @@ fn comparison_operators_longest_match() {
         vec![(0, 1), (2, 4), (5, 7), (8, 9), (10, 12), (13, 14), (15, 17), (18, 21)]
     );
 
-    // 单独的 `!` 仍是词法错误（`!` 运算符本身未译）。
-    let mut lx = MyLexer::new("!x");
-    let t = lx.next_token().expect("error token");
-    assert_eq!(t.sym, LEX_ILLEGAL);
-    assert!(matches!(
-        lx.take_error(),
-        Some(ParseError::Syntax { ref message, .. }) if message.contains("unexpected character")
-    ));
+    // 单独的 `!` 是一元取反 token（`!=` 已最长匹配）。
+    let ts = lex_all("! ~ + - * / %");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![
+            b'!' as i32,
+            b'~' as i32,
+            b'+' as i32,
+            b'-' as i32,
+            b'*' as i32,
+            b'/' as i32,
+            b'%' as i32,
+        ]
+    );
+    let spans: Vec<(usize, usize)> = ts.iter().map(|t| (t.start, t.end)).collect();
+    assert_eq!(
+        spans,
+        vec![(0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10, 11), (12, 13)]
+    );
+
+    // `=>` 命名实参记号：词法层显式 Unsupported（带精确 span）。
+    let mut lx = MyLexer::new("f(a => 1)");
+    let mut hit = None;
+    while let Some(t) = lx.next_token() {
+        if t.sym == LEX_ILLEGAL {
+            hit = lx.take_error();
+            break;
+        }
+    }
+    match hit {
+        Some(ParseError::Unsupported { production, span }) => {
+            assert_eq!(production, "named function argument (=>)");
+            assert_eq!((span.start.offset, span.end.offset), (4, 6));
+        }
+        other => panic!("expected named-arg Unsupported, got {other:?}"),
+    }
 }
 
 #[test]

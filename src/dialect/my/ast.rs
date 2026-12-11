@@ -1,5 +1,6 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
-//! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片 + DML 片。
+//! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片 + DML 片 +
+//! 算术/一元/普通函数片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -10,9 +11,10 @@
 //! `OrderByClause`/`ByItem`/`Limit`/`PositionExpr`，GROUP/HAVING/聚合片的
 //! `GroupByClause`/`HavingClause`/`AggregateFuncExpr`，集合运算片的
 //! `SetOprStmt`/`SetOprSelectList`/`SetOprType`/`SubqueryExpr`，DML 片的
-//! `InsertStmt`/`UpdateStmt`/`DeleteStmt`/`Assignment`），`model.CIStr` 展平为
-//! `String`（本片不做大小写折叠，见 docs 的“词法偏差”）。未入本片的字段以
-//! `Option`/`Vec`/默认值显式保留，不静默丢弃。
+//! `InsertStmt`/`UpdateStmt`/`DeleteStmt`/`Assignment`，算术/一元/函数片的
+//! `FuncCallExpr`/`FuncCallExprType` 与 `opcode` 的算术/一元变体），
+//! `model.CIStr` 展平为 `String`（本片不做大小写折叠，见 docs 的“词法偏差”）。
+//! 未入本片的字段以 `Option`/`Vec`/默认值显式保留，不静默丢弃。
 //!
 //! 位置：`offset` 为**字节偏移**（TiDB 的 `Offset int` 同义），取自 `@n.first`。
 //! 例外：`Limit` 的 `Offset` 是上游语义字段（offset 表达式），故节点自身的
@@ -498,6 +500,8 @@ pub enum Expr {
     PatternLikeOrIlikeExpr(PatternLikeOrIlikeExpr),
     /// `*ast.AggregateFuncExpr`（`COUNT`/`SUM`/`MIN`/`MAX`/`AVG`）
     AggregateFuncExpr(AggregateFuncExpr),
+    /// `*ast.FuncCallExpr`（普通函数调用 `f(args…)`；算术/一元/普通函数片）
+    FuncCallExpr(FuncCallExpr),
     /// `*ast.SubqueryExpr`（`( SELECT … )`；集合运算片由 `SubSelect` 产生）
     SubqueryExpr(SubqueryExpr),
     /// `*ast.PositionExpr`（`ORDER BY <整数>`；由 `ByItem` 动作改写而来）
@@ -531,6 +535,20 @@ pub enum Op {
     Ge,
     /// `opcode.NullEQ`（`<=>`）
     NullEq,
+    /// `opcode.Plus`（二元 `+` 与一元 `+`）
+    Plus,
+    /// `opcode.Minus`（二元 `-` 与一元 `-`）
+    Minus,
+    /// `opcode.Mul`（`*`）
+    Mul,
+    /// `opcode.Div`（`/`；普通除法。`DIV` 的 `IntDiv` 未译）
+    Div,
+    /// `opcode.Mod`（`%`；上游 `MOD` 同值）
+    Mod,
+    /// `opcode.BitNeg`（一元 `~`）
+    BitNeg,
+    /// `opcode.Not2`（一元 `!`；区别于 `NOT` 的 `Op::Not`）
+    Not2,
 }
 
 /// TiDB `ast.BinaryOperationExpr`。
@@ -633,6 +651,36 @@ pub struct AggregateFuncExpr {
     pub args: Vec<Expr>,
     /// `Distinct bool`（本片解析器显式拒绝 `DISTINCT` 聚合，恒为 `false`）。
     pub distinct: bool,
+    /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.FuncCallExprType`（函数名类别；本片解析只产生 `Generic`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FuncCallExprType {
+    /// `ast.FuncCallExprTypeGeneric`（普通标识符函数名）。
+    #[default]
+    Generic,
+    /// `ast.FuncCallExprTypeKeyword`（关键字函数名，如 `LEFT`/`COALESCE`）。
+    Keyword,
+}
+
+/// TiDB `ast.FuncCallExpr`（普通函数调用；算术/一元/普通函数片）。
+///
+/// 本片只产生非聚合、无 `DISTINCT`/`ORDER BY`/`OVER`/`FILTER` 的
+/// `f()` / `f(a)` / `f(a, b, …)`；函数名为裸标识符或反引号标识符
+/// （`Tp = Generic`，`Schema` 恒为空）。模式限定 `db.f(…)` 与关键字函数名
+/// （`COALESCE`/`LEFT` 等）走显式拒绝臂。
+#[derive(Clone, Debug, PartialEq)]
+pub struct FuncCallExpr {
+    /// `Tp ast.FuncCallExprType`
+    pub tp: FuncCallExprType,
+    /// `Schema model.CIStr`（模式限定函数；本片恒为空串）。
+    pub schema: String,
+    /// `FnName model.CIStr`（保留词法原文拼写）。
+    pub fn_name: String,
+    /// `Args []ast.ExprNode`
+    pub args: Vec<Expr>,
     /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }

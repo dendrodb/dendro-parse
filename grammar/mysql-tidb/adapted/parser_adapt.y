@@ -161,6 +161,10 @@ use crate::dialect::my::ast;
 	/* JOIN 片新增：TiDB v8.5 语法没有 LATERAL；本 token 仅用于把
 	   `LATERAL (…)` 派生表显式拒绝（MySQL 8 里 LATERAL 是保留字）。 */
 	lateral           "LATERAL"
+	/* 普通函数片：SQL 标准 `FILTER (WHERE …)` 在 TiDB/MySQL 语法里没有产生式。
+	   本 token 只在词法器看到 `FILTER (` 时产出，供 `SimpleExpr` 的显式拒绝
+	   臂使用；裸 `filter` 列名仍是 `identifier`。 */
+	filterKwd         "FILTER"
 	like              "LIKE"
 	limit             "LIMIT"
 	linear            "LINEAR"
@@ -8267,9 +8271,16 @@ ExpressionListOpt:
 
 // C: 		$$ = []ast.ExprNode{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 普通函数片：零实参形态（`f()`）。显式写空 `ExprList`，否则骨架默认
+// 的 `Item::Empty` 会被 FunctionCallGeneric 当成“未译子臂”拒绝。
+$$ = ast::Item::ExprList(Vec::new());
 }
 |	ExpressionList
+	{
+
+// 上游无动作（`$$ = $1`）；同为 `<item>`，显式上传避免整 union 克隆歧义。
+$$ = $1;
+}
 
 FuncDatetimePrecListOpt:
 	{
@@ -10933,9 +10944,15 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Plus, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (addition)");
-  YYERROR();
+// 算术片：上游同款 BinaryOperationExpr；offset 取 L 起点（与比较/逻辑一致）。
+let v_add_l: ast::Expr = $1;
+let v_add_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Plus,
+    l: Box::new(v_add_l),
+    r: Box::new(v_add_r),
+    offset: @1.first,
+});
 }
 |	BitExpr '-' BitExpr %prec '-'
 	{
@@ -10943,9 +10960,15 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Minus, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (subtraction)");
-  YYERROR();
+// 算术片：`-` 左结合，优先级由 `%left '-' '+'` 声明裁决。
+let v_sub_l: ast::Expr = $1;
+let v_sub_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Minus,
+    l: Box::new(v_sub_l),
+    r: Box::new(v_sub_r),
+    offset: @1.first,
+});
 }
 |	BitExpr '+' "INTERVAL" Expression TimeUnit %prec '+'
 	{
@@ -11004,9 +11027,15 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mul, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (multiplication)");
-  YYERROR();
+// 算术片：`*` 优先级高于 '+'/'-'（`%left '*' '/' '%' div mod`）。
+let v_mul_l: ast::Expr = $1;
+let v_mul_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Mul,
+    l: Box::new(v_mul_l),
+    r: Box::new(v_mul_r),
+    offset: @1.first,
+});
 }
 |	BitExpr '/' BitExpr %prec '/'
 	{
@@ -11014,9 +11043,15 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Div, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (division)");
-  YYERROR();
+// 算术片：opcode.Div（普通除法，与 MySQL 一致；`DIV` 整除法未译）。
+let v_div_l: ast::Expr = $1;
+let v_div_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Div,
+    l: Box::new(v_div_l),
+    r: Box::new(v_div_r),
+    offset: @1.first,
+});
 }
 |	BitExpr '%' BitExpr %prec '%'
 	{
@@ -11024,9 +11059,15 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (modulo)");
-  YYERROR();
+// 算术片：`%` 与 `MOD` 上游同值（opcode.Mod）；本片只词法化 `%`。
+let v_mod_l: ast::Expr = $1;
+let v_mod_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Mod,
+    l: Box::new(v_mod_l),
+    r: Box::new(v_mod_r),
+    offset: @1.first,
+});
 }
 |	BitExpr "DIV" BitExpr %prec div
 	{
@@ -11129,8 +11170,36 @@ SimpleExpr:
 |	FunctionCallGeneric
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: function call");
+// 算术/一元/普通函数片：`$$ = $1`（`<expr>` 直通），节点由
+// FunctionCallGeneric 各臂构造；空表达式说明子臂未译，显式拒绝而不静默。
+let v_fn_expr: ast::Expr = $1;
+if matches!(v_fn_expr, ast::Expr::Empty) {
+    yyerror(&@1, "unsupported: function call");
+    YYERROR();
+}
+$$ = v_fn_expr;
+}
+|	FunctionCallGeneric WindowingClause
+	{
+
+// 普通函数的窗口形态（`f(...) OVER …`）不在本片支持面；聚合窗口由
+// SumExpr 的 OptWindowingClause 拒绝，这里补普通函数同路径的响亮拒绝。
+  yyerror(&@1, "unsupported: function call window (OVER)");
+  YYERROR();
+}
+|	FunctionCallGeneric filterKwd '(' "WHERE" Expression ')'
+	{
+
+// SQL 标准 `FILTER (WHERE …)` 聚合过滤：TiDB/MySQL 语法没有该产生式；
+// 词法器只在 `FILTER (` 处产出 filterKwd，本臂显式拒绝（不静默当别名）。
+  yyerror(&@1, "unsupported: function call FILTER clause");
+  YYERROR();
+}
+|	SumExpr filterKwd '(' "WHERE" Expression ')'
+	{
+
+// 聚合函数的 `FILTER (WHERE …)`（`COUNT(*) FILTER (…)`）同路径显式拒绝。
+  yyerror(&@1, "unsupported: aggregate function FILTER clause");
   YYERROR();
 }
 |	SimpleExpr "COLLATE" CollationName
@@ -11180,9 +11249,14 @@ $$ = $1;
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Not2, V: $2}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: unary !");
-  YYERROR();
+// 算术/一元片：`!` → opcode.Not2（与 `NOT` 的 opcode.Not 区分，
+// unparse 才能逐字节重建 `!x`）。
+let v_not2_v: ast::Expr = $2;
+$$ = ast::Expr::UnaryOperationExpr(ast::UnaryOperationExpr {
+    op: ast::Op::Not2,
+    v: Box::new(v_not2_v),
+    offset: @1.first,
+});
 }
 |	'~' SimpleExpr %prec neg
 	{
@@ -11190,9 +11264,13 @@ $$ = $1;
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.BitNeg, V: $2}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: unary ~");
-  YYERROR();
+// 算术/一元片：`~` → opcode.BitNeg；`%prec neg` 使其高于二元算术。
+let v_bitneg_v: ast::Expr = $2;
+$$ = ast::Expr::UnaryOperationExpr(ast::UnaryOperationExpr {
+    op: ast::Op::BitNeg,
+    v: Box::new(v_bitneg_v),
+    offset: @1.first,
+});
 }
 |	'-' SimpleExpr %prec neg
 	{
@@ -11200,9 +11278,14 @@ $$ = $1;
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Minus, V: $2}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: unary -");
-  YYERROR();
+// 算术/一元片：一元负号是显式 UnaryOperationExpr（不折叠进字面量），
+// 与上游 AST 同形。
+let v_neg_v: ast::Expr = $2;
+$$ = ast::Expr::UnaryOperationExpr(ast::UnaryOperationExpr {
+    op: ast::Op::Minus,
+    v: Box::new(v_neg_v),
+    offset: @1.first,
+});
 }
 |	'+' SimpleExpr %prec neg
 	{
@@ -11210,9 +11293,13 @@ $$ = $1;
 
 // C: 		$$ = &ast.UnaryOperationExpr{Op: opcode.Plus, V: $2}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: unary +");
-  YYERROR();
+// 算术/一元片：一元正号保留为节点（与上游一致，不消去）。
+let v_uplus_v: ast::Expr = $2;
+$$ = ast::Expr::UnaryOperationExpr(ast::UnaryOperationExpr {
+    op: ast::Op::Plus,
+    v: Box::new(v_uplus_v),
+    offset: @1.first,
+});
 }
 |	SimpleExpr pipes SimpleExpr
 	{
@@ -11342,6 +11429,30 @@ $$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
 
   // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
   yyerror(&@1, "unsupported: BINARY expression");
+  YYERROR();
+}
+|	builtinCast '(' Expression "AS" identifier ')'
+	{
+
+// CAST 目标类型在 TiDB 语法里走 `CastType`（关键字 token 族，随 `VECTOR`
+// 等扩展持续增长）；本片词法器不产出这些类型关键字，`SIGNED`/`CHAR` 等
+// 落为 `identifier`。因此补三条以 `identifier` 为目标的显式拒绝臂，命中
+// 后仍走 yyerror+YYERROR，不静默当成普通函数并丢失 CAST 语义。
+  yyerror(&@1, "unsupported: CAST expression");
+  YYERROR();
+}
+|	builtinCast '(' Expression "AS" identifier '(' intLit ')' ')'
+	{
+
+// CAST 带精度：`CAST(x AS CHAR(10))` / `CAST(x AS DECIMAL(10))`。
+  yyerror(&@1, "unsupported: CAST expression");
+  YYERROR();
+}
+|	builtinCast '(' Expression "AS" identifier '(' intLit ',' intLit ')' ')'
+	{
+
+// CAST 带精度与小数位：`CAST(x AS DECIMAL(10, 2))`。
+  yyerror(&@1, "unsupported: CAST expression");
   YYERROR();
 }
 |	builtinCast '(' Expression "AS" CastType ArrayKwdOpt ')'
@@ -12506,7 +12617,27 @@ FunctionCallGeneric:
 // C: 			Args:   $3.([]ast.ExprNode),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 普通函数片：`f()` / `f(a)` / `f(a, b, …)`（非聚合）直译。
+// `identifier` 是词法层的裸词/反引号标识符（保留原文拼写），因此
+// FnName 保留大小写；Tp 恒为 Generic。TiDB 节点无位置字段，offset 取
+// 函数名起点（`@1.first`）。
+let v_fc_name: String = $1;
+let v_fc_args_item: ast::Item = $3;
+let v_fc_args = match v_fc_args_item {
+    ast::Item::ExprList(v) => v,
+    _ => {
+        yyerror(&@3, "unsupported: function call arguments");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: v_fc_name,
+    args: v_fc_args,
+    offset: @1.first,
+});
 }
 |	Identifier '.' Identifier '(' ExpressionListOpt ')'
 	{
@@ -12524,7 +12655,10 @@ FunctionCallGeneric:
 // C: 			Args:   $5.([]ast.ExprNode),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 模式限定函数 `db.f(...)` 需要复刻 isInTokenMap 的关键字判定；本片
+// 未译，显式拒绝（不静默丢 Schema/Tp）。
+  yyerror(&@1, "unsupported: schema-qualified function call");
+  YYERROR();
 }
 
 FuncDatetimePrec:

@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | 🚧 七片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（57,237 行，sha256 `5953e241…`，1,646 桩，`yyerror(` 317）。词法 + AST + 动作直译 170 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32）+ 显式拒绝 136 臂 + 防御性拒绝 178 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）与 DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/PARTITION/多表/ORDER BY/LIMIT 显式拒绝）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 八片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（57,383 行，sha256 `e1c41538…`，1,643 桩，`yyerror(` 316，动作臂 1,979）。词法 + AST + 动作直译 183 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13）+ 显式拒绝 133 臂 + 防御性拒绝 180 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；CASE/CAST/COALESCE/窗口/FILTER 显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER/FILTER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）与 DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/PARTITION/多表/ORDER BY/LIMIT 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -632,6 +632,37 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 - **统计**：动作臂 1,969 = 直译 170（含 178 处防御性拒绝，其中 1 条
   ESCAPE 为 Syntax）+ 纯拒绝 136 + 原生 17 + 桩 1,646；`yyerror(` 317 次
   （其中 313 条带 `unsupported: ` 前缀）。
+
+### MySQL P2 第八片：算术/一元/普通函数（2026-12-12）
+
+- **词法**：补 `+ - / % ! ~`（ASCII token；`!=`/`-- ` 注释/`/* */` 注释
+  保持最长匹配）；`CASE/WHEN/THEN/ELSE/END/COALESCE` 关键字化，`CAST` 恒产出
+  `builtinCast`，`FILTER` 仅在 `)` 后紧跟 `(` 时产出 `filterKwd`；实参位置的 `=>` / `VARIADIC` 在
+  词法层显式 `Unsupported`（`named function argument (=>)` / `VARIADIC function argument`）。
+- **语法**：直译 `BitExpr '+'/'-'/'*'/'/'/'%'`（`Plus/Minus/Mul/Div/Mod`，
+  优先级/结合性完全交给 `%left` 声明）、`SimpleExpr` 一元
+  `'!'/'~'/'-'/'+'`（`Not2/BitNeg/Minus/Plus`，`%prec neg`）、
+  `ExpressionListOpt`（空/非空）、`FunctionCallGeneric: identifier '(' … ')'`
+  （普通函数 `f()`/`f(a)`/`f(a,b,…)`）。`SimpleExpr: FunctionCallGeneric`
+  由纯拒绝改为 `<expr>` 直通 + 防御。
+- **新显式拒绝**（yyerror+YYERROR）：`CASE …`（1456）、`CAST(x AS 类型)`
+  三条 `identifier` 目标臂（1452–1454）、普通函数 `OVER`（1430）、普通函数
+  `FILTER (WHERE …)`（1431）、聚合 `FILTER`（1432）、模式限定
+  `db.f(…)`（1599）。`COALESCE(…)`/`LEFT(…)` 沿用 `FunctionCallKeyword`
+  （1427）拒绝；`VARIADIC` 无产生式 → 语法错误。
+- **AST**：`Expr::FuncCallExpr` + `FuncCallExpr{tp,schema,fn_name,args,offset}`
+  + `FuncCallExprType`；`Op` 新增 `Plus/Minus/Mul/Div/Mod/BitNeg/Not2`。
+- **unparse**：优先级感知渲染（镜像 `%left`/`%prec`；左子 `<`、右子 `<=`
+  补括号），一元 `-x/+x/~x/!x`、`- -x` 空格防注释，`NOT` 平铺；函数名保留
+  词法拼写并必要时反引号。
+- **测试**：`tests/my_expr_roundtrip.rs` 10 例（AST/offset、优先级/结合性、
+  一元、函数、WHERE/DML 接线、canonical/roundtrip、负例 span、显式拒绝、
+  手写 AST 括号化）；更新 `my_lexer`（`!` 不再是词法错误 + 算术算子 + `=>`）
+  与 `my_where/my_select` 的旧 Unsupported 断言。全量 0 失败。
+- **统计**：`grep` 动作臂 1,979（+7）；`TODO(adapt)` 1,643（−3）；
+  `yyerror(` 316（−1）；`unsupported: ` 前缀 312；已直译 183（+13）、
+  纯拒绝 133（−3）、原生 16（−1）。生成物 57,383 行，sha256
+  `e1c41538…`（两次同 hash）。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

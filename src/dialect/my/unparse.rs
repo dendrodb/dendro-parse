@@ -16,9 +16,10 @@
 //!   `table [AS alias]`；
 //! - WHERE 表达式（WHERE 片）：`AND`/`OR`/`NOT`、比较（`= <> < <= > >= <=>`）、
 //!   `IS [NOT] NULL`、`[NOT] IN (list)`、`[NOT] BETWEEN a AND b`、
-//!   `[NOT] LIKE p [ESCAPE c]`、括号表达式；结构由 AST 决定，括号只在 AST
-//!   里有 `ParenthesesExpr` 时才输出（解析时任何优先级偏移都伴随该节点，故
-//!   渲染后重解析得到同构 AST；`LIKE` 的缺省 escape 反斜杠不输出 `ESCAPE`）；
+//!   `[NOT] LIKE p [ESCAPE c]`、括号表达式；结构由 AST 决定，解析产生的
+//!   括号组带显式 `ParenthesesExpr`（原样输出），手写 AST 中违反优先级/
+//!   结合性的子节点由渲染器补括号（见下方算术片）；`LIKE` 的缺省 escape
+//!   反斜杠不输出 `ESCAPE`；
 //! - SELECT 选项：`DISTINCT` / 显式 `ALL`（ORDER/LIMIT 片）；
 //! - 聚合（GROUP/HAVING/聚合片）：`COUNT(*)` / `COUNT(e)` / `SUM`/`MIN`/`MAX`/
 //!   `AVG(e)`（`GROUP_CONCAT` 与聚合内 DISTINCT/ORDER BY/OVER 不进入 AST）；
@@ -41,10 +42,19 @@
 //!   `INSERT INTO <table> [(cols)] <query>`；`UPDATE <table> SET col = expr, …
 //!   [WHERE …]`；`DELETE FROM <table> [WHERE …]`。`columns:None` 省略清单、
 //!   `Some([])` 输出 `()`（复刻上游 nil vs 空切片）；`INTO` 恒输出；
-//!   `is_replace`/`setlist` 不可由解析产生，输出 `/* unsupported: … */`。
+//!   `is_replace`/`setlist` 不可由解析产生，输出 `/* unsupported: … */`；
+//! - 算术/一元/普通函数片：二元 `+ - * / %` 与比较/逻辑共用**优先级感知**
+//!   渲染（镜像语法 `%left`/`%right`/`%prec` 声明）：左子 `prec < parent`、
+//!   右子 `prec <= parent` 时补括号，因此 `Mul(Plus(a,b),c)` 输出
+//!   `(a + b) * c`、`Minus(a,Minus(b,c))` 输出 `a - (b - c)`；解析产生的
+//!   括号组是显式 `ParenthesesExpr`，canonical 输出与输入逐字节相同。
+//!   一元 `+ - ~ !` 输出 `+x`/`-x`/`~x`/`!x`（`-` 的操作数以 `-` 开头时
+//!   输出 `- -x`，避免 `--` 注释）；`NOT` 按“紧随其后的完整 Expression”
+//!   平铺输出（解析产生的 `NOT(a = 1)` 不会额外加括号）。普通函数调用输出
+//!   `name(args…)`，函数名保留词法原文拼写（必要时反引号）。
 
 use super::ast::{
-    AggregateFuncExpr, Assignment, ByItem, ColumnName, DeleteStmt, Expr, FieldList,
+    AggregateFuncExpr, Assignment, ByItem, ColumnName, DeleteStmt, Expr, FieldList, FuncCallExpr,
     GroupByClause, InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField,
     SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, Statement, TableName, TableRefsClause,
     TableSource, UpdateStmt, Value, ValueExpr,
@@ -428,18 +438,94 @@ fn table_name_sql(t: &TableName) -> String {
     out
 }
 
+// —— 运算符优先级（镜像 grammar 的 `%left`/`%right`/`%prec` 声明）——
+//
+// 顺序（低 → 高）：`||/OR` < `AND` < `BETWEEN` < 比较 < `|` < `&` <
+// `<< >>` < `+ -` < `* / % DIV MOD` < `^` < 一元 `~ +/-`/`neg` < `NOT`。
+// 本片只产生/渲染其中一批算子，但保留完整层级，供手写 AST 也得到正确括号。
+const PREC_OR: u8 = 1;
+const PREC_AND: u8 = 2;
+const PREC_CMP: u8 = 4;
+const PREC_ADD: u8 = 8;
+const PREC_MUL: u8 = 9;
+const PREC_NEG: u8 = 11;
+const PREC_NOT: u8 = 12;
+/// 原子表达式（字面量/列/函数/聚合/子查询/括号）：任何位置都不需要括号。
+const PREC_ATOM: u8 = 100;
+
 fn expr_sql(e: &Expr) -> String {
+    expr_sql_at(e, 0, false)
+}
+
+/// 渲染子表达式；`parent` 为父算子的优先级，`right` 表示是否为右操作数。
+///
+/// 左结合二元算子：左子 `prec < parent`、右子 `prec <= parent` 时加括号
+/// （右子同优先级必须括号化才能保留 AST 结构，如 `a - (b - c)`）。
+fn expr_sql_at(e: &Expr, parent: u8, right: bool) -> String {
+    let sql = expr_node_sql(e);
+    let prec = expr_prec(e);
+    let need_parens = if parent == 0 {
+        false
+    } else if right {
+        prec <= parent
+    } else {
+        prec < parent
+    };
+    if need_parens {
+        format!("({sql})")
+    } else {
+        sql
+    }
+}
+
+fn expr_prec(e: &Expr) -> u8 {
+    match e {
+        Expr::BinaryOperationExpr(b) => binary_prec(b.op),
+        Expr::UnaryOperationExpr(u) => match u.op {
+            Op::Not => PREC_NOT,
+            _ => PREC_NEG,
+        },
+        Expr::IsNullExpr(_)
+        | Expr::PatternInExpr(_)
+        | Expr::BetweenExpr(_)
+        | Expr::PatternLikeOrIlikeExpr(_) => PREC_CMP,
+        Expr::ValueExpr(_)
+        | Expr::ColumnNameExpr(_)
+        | Expr::FuncCallExpr(_)
+        | Expr::AggregateFuncExpr(_)
+        | Expr::SubqueryExpr(_)
+        | Expr::PositionExpr(_)
+        | Expr::ParenthesesExpr(_)
+        | Expr::Empty => PREC_ATOM,
+    }
+}
+
+fn binary_prec(op: Op) -> u8 {
+    match op {
+        Op::LogicOr => PREC_OR,
+        Op::LogicAnd => PREC_AND,
+        Op::Plus | Op::Minus => PREC_ADD,
+        Op::Mul | Op::Div | Op::Mod => PREC_MUL,
+        _ => PREC_CMP,
+    }
+}
+
+fn expr_node_sql(e: &Expr) -> String {
     match e {
         Expr::ValueExpr(v) => value_sql(v),
         Expr::ColumnNameExpr(c) => column_name_sql(&c.name),
         Expr::BinaryOperationExpr(b) => match binary_op_sql(b.op) {
-            Some(sym) => format!("{} {} {}", expr_sql(&b.l), sym, expr_sql(&b.r)),
+            Some(sym) => {
+                let prec = binary_prec(b.op);
+                format!(
+                    "{} {sym} {}",
+                    expr_sql_at(&b.l, prec, false),
+                    expr_sql_at(&b.r, prec, true)
+                )
+            }
             None => format!("/* unsupported: binary op {:?} */", b.op),
         },
-        Expr::UnaryOperationExpr(u) => match u.op {
-            Op::Not => format!("NOT {}", expr_sql(&u.v)),
-            other => format!("/* unsupported: unary op {other:?} */"),
-        },
+        Expr::UnaryOperationExpr(u) => unary_sql(u),
         Expr::ParenthesesExpr(p) => format!("({})", expr_sql(&p.expr)),
         Expr::IsNullExpr(n) => {
             format!("{} IS {}NULL", expr_sql(&n.expr), not_kw(n.not))
@@ -479,10 +565,60 @@ fn expr_sql(e: &Expr) -> String {
             out
         }
         Expr::AggregateFuncExpr(a) => aggregate_sql(a),
+        Expr::FuncCallExpr(f) => func_call_sql(f),
         Expr::SubqueryExpr(s) => format!("({})", rsn_sql(&s.query)),
         Expr::PositionExpr(p) => p.n.to_string(),
         Expr::Empty => "/* unsupported: empty expression */".to_string(),
     }
+}
+
+/// `UnaryOperationExpr` → `OP v`。
+///
+/// - `NOT`：操作数按“紧随其后的完整 Expression”渲染（TiDB 语法里
+///   `NOT a = 1` 解析为 `NOT(a = 1)`），加括号反而会引入 `ParenthesesExpr`
+///   破坏 AST 同构，故不做括号化；
+/// - `!`/`~`/`+`/`-`：`%prec neg` 优先级；操作数优先级更低时补括号
+///   （解析产生的低优先级操作数一定已被 `ParenthesesExpr` 包裹）；
+/// - `-` 的操作数以 `-` 开头时插入空格（避免生成 `--` 注释起始）。
+fn unary_sql(u: &super::ast::UnaryOperationExpr) -> String {
+    // 前缀一元算子：操作数只在 `prec < PREC_NEG` 时加括号（同优先级可连写，
+    // 如 `- -1`）；用 `right=false` 复用左结合规则的 `<` 阈值。
+    let operand = |e: &Expr| expr_sql_at(e, PREC_NEG, false);
+    match u.op {
+        Op::Not => format!("NOT {}", expr_sql(&u.v)),
+        Op::Not2 => format!("!{}", operand(&u.v)),
+        Op::BitNeg => format!("~{}", operand(&u.v)),
+        Op::Plus => format!("+{}", operand(&u.v)),
+        Op::Minus => {
+            let inner = operand(&u.v);
+            // 避免 `-` 紧跟 `-` 生成 `--`（MySQL 行注释起始）。
+            if inner.starts_with('-') {
+                format!("- {inner}")
+            } else {
+                format!("-{inner}")
+            }
+        }
+        other => format!("/* unsupported: unary op {other:?} */"),
+    }
+}
+
+/// `FuncCallExpr` → `[schema.]name(args…)`（canonical 保留函数名拼写）。
+fn func_call_sql(f: &FuncCallExpr) -> String {
+    let mut out = String::new();
+    if !f.schema.is_empty() {
+        out.push_str(&ident(&f.schema));
+        out.push('.');
+    }
+    out.push_str(&ident(&f.fn_name));
+    out.push('(');
+    for (i, arg) in f.args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(arg));
+    }
+    out.push(')');
+    out
 }
 
 /// `AggregateFuncExpr` → `NAME(args)`（`DISTINCT` 前缀按 AST 重建）。
@@ -530,7 +666,12 @@ fn binary_op_sql(op: Op) -> Option<&'static str> {
         Op::Gt => Some(">"),
         Op::Ge => Some(">="),
         Op::NullEq => Some("<=>"),
-        Op::Not | Op::LogicXor => None,
+        Op::Plus => Some("+"),
+        Op::Minus => Some("-"),
+        Op::Mul => Some("*"),
+        Op::Div => Some("/"),
+        Op::Mod => Some("%"),
+        Op::Not | Op::LogicXor | Op::BitNeg | Op::Not2 => None,
     }
 }
 
@@ -591,7 +732,7 @@ const KEYWORDS: &[&str] = &[
     "COUNT", "SUM", "MIN", "MAX", "AVG", "GROUP_CONCAT", "UNION", "INTERSECT", "EXCEPT", "TABLE",
     "VALUES", "ROW", "INSERT", "INTO", "UPDATE", "SET", "DELETE", "REPLACE", "DUPLICATE", "KEY",
     "IGNORE", "QUICK", "LOW_PRIORITY", "HIGH_PRIORITY", "DELAYED", "VALUE", "DEFAULT",
-    "PARTITION",
+    "PARTITION", "CASE", "WHEN", "THEN", "ELSE", "END", "CAST", "COALESCE", "FILTER",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

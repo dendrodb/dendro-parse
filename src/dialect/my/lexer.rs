@@ -19,14 +19,19 @@
 //!   显式拒绝臂可达）、`INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/
 //!   `DUPLICATE`/`KEY` 与仅用于显式拒绝的 `IGNORE`/`QUICK`/`LOW_PRIORITY`/
 //!   `HIGH_PRIORITY`/`DELAYED`/`DEFAULT`/`PARTITION`（DML 片；`VALUE` 与
-//!   `VALUES` 同表），
+//!   `VALUES` 同表），算术/一元/普通函数片 `CASE`/`WHEN`/`THEN`/`ELSE`/`END`
+//!   （CASE 表达式显式拒绝）、`COALESCE`（关键字函数名显式拒绝）、
+//!   `CAST`（保留字，恒产出 `builtinCast`，CAST 表达式显式拒绝）、
+//!   `FILTER`（仅在 `)` 之后且紧跟 `(` 时产出，供 FILTER 子句显式拒绝），
 //!   与聚合函数 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`（`COUNT`/`SUM`/`MIN`/`MAX`
 //!   仅在紧跟 `(` 时映射到上游 `builtin*` token；`AVG` 与其余位置分别落到
 //!   非保留字 token），以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；
 //!   其余单词一律按标识符；
 //! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
-//!   单字符 token）；`=` `!=` `<>` `<=` `>=` `<=>` 返回具名 token（`eq`/`neq`/
-//!   `neqSynonym`/`le`/`ge`/`nulleq`）；
+//!   单字符 token）；算术/一元片新增 `+ - / % ! ~`（同样 ASCII）；`=` `!=`
+//!   `<>` `<=` `>=` `<=>` 返回具名 token（`eq`/`neq`/`neqSynonym`/`le`/`ge`/
+//!   `nulleq`）；`=>` 与实参位置的 `VARIADIC` 是 SQL 标准命名/可变实参记号，
+//!   词法层显式 [`ParseError::Unsupported`]（TiDB/MySQL 语法无该产生式）；
 //! - 注释：`-- `（后随空白）、`#` 行注释、`/* … */` 块注释（不做
 //!   `/*! … */` 可执行注释语义，按普通注释跳过）；
 //! - 输入结束返回 [`YYEOF_`](super::parser_gen::YYEOF_)。
@@ -40,15 +45,15 @@
 //! 带字节区间的 [`ParseError`]；绝不静默跳过。
 
 use super::parser_gen::{
-    all_, and_, as_, asc_, avg_, between_, builtinCount_, builtinGroupConcat_, builtinMax_,
-    builtinMin_, builtinSum_, by_, cross_, decLit_, defaultKwd_, delayed_, deleteKwd_, desc_,
-    distinct_, dual_, duplicate_, eq_, escape_, except_, falseKwd_, floatLit_, from_, full_, ge_,
-    group_, having_, highPriority_, identifier_, ignore_, in_, inner_, insert_, intersect_, into_,
-    intLit_, is_, join_, key_, lateral_, le_, left_, like_, limit_, lowPriority_, max_, min_,
-    natural_, neqSynonym_, neq_, not_, null_, nulleq_, offset_, on_, or_, order_, outer_, over_,
-    partition_, quick_, replace_, right_, rollup_, row_, selectKwd_, set_, straightJoin_,
-    stringLit_, sum_, tableKwd_, trueKwd_, union_, update_, using_, value_, values_, where_,
-    with_,
+    all_, and_, as_, asc_, avg_, between_, builtinCast_, builtinCount_, builtinGroupConcat_,
+    builtinMax_, builtinMin_, builtinSum_, by_, caseKwd_, coalesce_, cross_, decLit_, defaultKwd_,
+    delayed_, deleteKwd_, desc_, distinct_, dual_, duplicate_, elseKwd_, end_, eq_, escape_,
+    except_, falseKwd_, filterKwd_, floatLit_, from_, full_, ge_, group_, having_, highPriority_,
+    identifier_, ignore_, in_, inner_, insert_, intersect_, into_, intLit_, is_, join_, key_,
+    lateral_, le_, left_, like_, limit_, lowPriority_, max_, min_, natural_, neqSynonym_, neq_,
+    not_, null_, nulleq_, offset_, on_, or_, order_, outer_, over_, partition_, quick_, replace_,
+    right_, rollup_, row_, selectKwd_, set_, straightJoin_, stringLit_, sum_, tableKwd_, then_,
+    trueKwd_, union_, update_, using_, value_, values_, when_, where_, with_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -199,6 +204,16 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             // `INSERT/DELETE … PARTITION (…)` 的分区选择才能命中
             // `PartitionNameListOpt` 的显式拒绝臂（此前只能得到语法错误）。
             ("PARTITION", partition_),
+            // 算术/一元/普通函数片：`CASE … WHEN … THEN … ELSE … END` 是保留字，
+            // 词法化后 `SimpleExpr: "CASE" …` 的显式拒绝臂才可达；`COALESCE`
+            // 是上游非保留字 token（`coalesce`），词法化后 `COALESCE(…)` 走
+            // FunctionCallKeyword 的显式拒绝（不静默当普通函数）。
+            ("CASE", caseKwd_),
+            ("WHEN", when_),
+            ("THEN", then_),
+            ("ELSE", elseKwd_),
+            ("END", end_),
+            ("COALESCE", coalesce_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -452,10 +467,26 @@ impl<'a> MyLexer<'a> {
             b'(' => self.punct(start, b'(' as i32),
             b')' => self.punct(start, b')' as i32),
             b'*' => self.punct(start, b'*' as i32),
+            // 算术/一元片：`+ - / %` 与一元 `! ~`。`-` 只有在 `-- `（后随
+            // 空白）时才是注释，已在 skip_trivia 处理；`/` 的 `/* */` 同理。
+            b'+' => self.punct(start, b'+' as i32),
+            b'-' => self.punct(start, b'-' as i32),
+            b'/' => self.punct(start, b'/' as i32),
+            b'%' => self.punct(start, b'%' as i32),
+            b'~' => self.punct(start, b'~' as i32),
             b'.' => self.punct(start, b'.' as i32),
-            b'=' => self.punct(start, eq_),
+            b'=' => {
+                // 普通函数片：`=>` 是 SQL 标准命名实参记号，TiDB/MySQL 语法
+                // 没有该产生式；在词法层响亮拒绝（带 `=>` 的精确 span），
+                // 不让它退化成 `=` + `>` 的语法错误。
+                if self.b(start + 1) == b'>' {
+                    self.unsupported(start, start + 2, "named function argument (=>)")
+                } else {
+                    self.punct(start, eq_)
+                }
+            }
             // 比较运算符：最长匹配（`<=>` > `<=`/`<>` > `<`；`>=` > `>`；
-            // `!=`；`!` 单独出现仍是词法错误）。
+            // `!=` > `!`）。
             b'<' => {
                 if self.b(start + 1) == b'=' && self.b(start + 2) == b'>' {
                     self.punct_n(start, nulleq_, 3)
@@ -475,6 +506,8 @@ impl<'a> MyLexer<'a> {
                 }
             }
             b'!' if self.b(start + 1) == b'=' => self.punct_n(start, neq_, 2),
+            // 一元 `!`（`!=` 已在上一臂最长匹配）。
+            b'!' => self.punct(start, b'!' as i32),
             _ => {
                 let mut end = start + 1;
                 while end < self.src.len() && !self.src[end].is_ascii() {
@@ -672,6 +705,14 @@ impl<'a> MyLexer<'a> {
         }
     }
 
+    /// 跳过空白（不含注释）后是否紧跟 `(`；用于 `FILTER (` 的上下文识别。
+    fn next_nonspace_is_lparen(&self, mut i: usize) -> bool {
+        while i < self.src.len() && is_space(self.b(i)) {
+            i += 1;
+        }
+        self.b(i) == b'('
+    }
+
     /// 标识符/关键字；语句起始处的 TiDB 专有首关键字（及 `CREATE PLACEMENT`
     /// 这类双词前缀）显式 Unsupported。
     fn ident_or_keyword(&mut self, start: usize) -> MyToken {
@@ -726,6 +767,32 @@ impl<'a> MyLexer<'a> {
         if let Some(sym) = aggregate_sym {
             let s = String::from_utf8_lossy(raw).into_owned();
             return self.tok_s(sym, start, end, s);
+        }
+        // `CAST` 是 MySQL 保留字且上游 token 是 `builtinCast`（CAST 表达式
+        // 专用，`CastType` 关键字族不词法化）。始终产出该 token：任何
+        // `CAST …` 形态都会命中 SimpleExpr 的显式拒绝臂，而不是被静默当成
+        // 普通函数 `CAST(...)`。
+        if upper.as_deref() == Some("CAST") {
+            let s = String::from_utf8_lossy(raw).into_owned();
+            return self.tok_s(builtinCast_, start, end, s);
+        }
+        // `FILTER (WHERE …)`：TiDB/MySQL 语法没有该产生式。只在函数调用
+        // 之后（上一 token 是 `)`）且后面紧跟 `(` 时识别，裸 `filter` 列名 /
+        // 别名仍是标识符。
+        if upper.as_deref() == Some("FILTER")
+            && self.prev_sym == b')' as i32
+            && self.next_nonspace_is_lparen(end)
+        {
+            let s = String::from_utf8_lossy(raw).into_owned();
+            return self.tok_s(filterKwd_, start, end, s);
+        }
+        // `VARIADIC`（SQL 标准的可变实参记号）在 TiDB/MySQL 语法里没有产生式。
+        // 只在实参位置（上一 token 是 `(` 或 `,`）显式拒绝；其他位置仍是
+        // 普通标识符（如 `SELECT variadic`）。
+        if upper.as_deref() == Some("VARIADIC")
+            && (self.prev_sym == b'(' as i32 || self.prev_sym == b',' as i32)
+        {
+            return self.unsupported(start, end, "VARIADIC function argument");
         }
         if let Some(sym) = keyword_sym(raw) {
             // 上游 TiDB scanner 对标识符与关键字都写 `lval.ident = lit`；

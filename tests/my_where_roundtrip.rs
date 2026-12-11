@@ -412,8 +412,6 @@ fn explicit_unsupported_paths() {
         ("SELECT (SELECT 1)", "subquery expression", 7, 17),
         ("SELECT a = (SELECT 1)", "subquery expression", 11, 21),
         ("SELECT a IN (SELECT 1)", "IN subquery", 7, 8),
-        ("SELECT a * 2", "arithmetic/bit operation (multiplication)", 7, 8),
-        ("SELECT f()", "function call", 7, 10),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {

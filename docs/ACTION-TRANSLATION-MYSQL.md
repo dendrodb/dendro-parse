@@ -8,7 +8,8 @@
 > **2026-12-12**（同日第三片）；JOIN 片：**2026-12-12**（同日第四片）；
 > GROUP BY/HAVING/聚合片：**2026-12-12**（同日第五片）；
 > 集合运算片：**2026-12-12**（同日第六片）；DML 片（INSERT/UPDATE/DELETE）：
-> **2026-12-12**（同日第七片）。
+> **2026-12-12**（同日第七片）；算术/一元/普通函数片：**2026-12-12**
+> （同日第八片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -81,6 +82,12 @@ DML 片新增撞名：`insert` / `update` / `set` / `deleteKwd` / `into` / `key`
 `v_as_name`。另有两条**原本无动作**的备选（`PriorityOpt: Priority`、
 `TableOptimizerHintsOpt: TableOptimizerHints`）本片补了拒绝动作，因此原生臂
 从 19 降到 17（见 §6.1）。
+算术/一元/普通函数片新增实测撞名：`caseKwd` / `when` / `then` / `elseKwd` /
+`end` / `builtinCast` / `coalesce` / `filterKwd`（全是 token 常量）。
+动作局部名一律语义化：`v_add_*` / `v_sub_*` / `v_mul_*` / `v_div_*` /
+`v_mod_*` / `v_neg_v` / `v_uplus_v` / `v_not2_v` / `v_bitneg_v` /
+`v_fc_name` / `v_fc_args`。`-` 与 `-- ` 注释、`/` 与 `/* */` 注释的分界
+仍在 `skip_trivia`；`=>` 在词法器直接拒绝（见 §7）。
 
 ### 1.4 `<ident>` → `<item>` 的默认传递陷阱
 
@@ -103,12 +110,15 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（DML 片实测）：
-  `5953e241c7fade1c3803e64e58bc7c974ff1962ef50270e4eb186f8af71c9425`，
-  生成物 **57,237 行**，`grep -c "TODO(adapt)"` = **1,646**，
-  `grep -c "yyerror("` = **317**（带 `unsupported: ` 前缀 **313**）。
-  （集合运算片后 hash 为 `e4e97b35…` / 56,620 行 / 1,698 / 243；
-  差异来自本片 32 臂直译 + 22 臂改为纯拒绝 + 52 处直译动作内防御。）
+- 同路径连续两次生成 **sha256 相同**（算术片实测）：
+  `e1c41538f033ba9871d59299a5c7e0c0bd680c56e66d3bb4680dbcbc1d2e98de`，
+  生成物 **57,383 行**，`grep -c "TODO(adapt)"` = **1,643**，
+  `grep -c "yyerror("` = **316**（带 `unsupported: ` 前缀 **312**），
+  `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,979**（上片 1,972，+7）。
+  （DML 片后 hash 为 `5953e241…` / 57,237 行 / 1,646 / 317 / 1,972；
+  算术片 +7 臂 = 新增 6 条拒绝规则（CAST×3、普通函数窗口、普通函数
+  FILTER、聚合 FILTER）+ `ExpressionListOpt: ExpressionList` 直通显式化；
+  TODO −3 = `FunctionCallGeneric` 两条 + `ExpressionListOpt` 空臂转直译/拒绝。）
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -410,7 +420,93 @@ canonical 稳定）；`UPDATE <table_refs> SET col = expr, … [WHERE …]`；
 `ColumnSetValueList` 归约时，因此 span 是首个列名（不是 `SET`）——
 测试断言实测值。
 
-## 4. 已直译账本（170 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32）
+### 3.7 算术/一元/普通函数片（2026-12-12 第八片）
+
+golden：`tests/my_expr_roundtrip.rs`（10 例）。表达式位置 `offset` 沿用
+WHERE 片口径：`BinaryOperationExpr.offset` / `UnaryOperationExpr.offset` =
+表达式起始（一元算子起点）；`FuncCallExpr.offset` = 函数名起点
+（TiDB 节点无该字段）。
+
+| 输入 | AST 形状 |
+|---|---|
+| `SELECT a + 1` | `BinaryOperationExpr{Plus, l:ColumnNameExpr(a,7), r:ValueExpr(1,11), offset:7}` |
+| `SELECT a - 1` / `a * 1` / `a / 1` / `a % 1` | `Minus` / `Mul` / `Div` / `Mod`（opcode 同名） |
+| `SELECT 1 + 2 * 3` | `Plus(1@7, Mul(2@11, 3@15)@11)@7`（`* / %` 高于 `+ -`） |
+| `SELECT 1 * 2 + 3` | `Plus(Mul(1@7,2@11)@7, 3@15)@7` |
+| `SELECT a - b - c` | `Minus(Minus(a,b)@7, c@15)@7`（左结合） |
+| `SELECT a / b % c` | `Mod(Div(a,b)@7, c@15)@7`（同级左结合） |
+| `SELECT a + 1 = 2` | `Eq(Plus(a,1)@7, 2@15)@7`（算术高于比较） |
+| `SELECT -a` / `+1` / `~a` / `!a` | `UnaryOperationExpr{Minus/Plus/BitNeg/Not2, offset:7}` |
+| `SELECT NOT a` | `UnaryOperationExpr{Not, offset:7}`（复用 WHERE 片） |
+| `SELECT - -1` | 两层 `UnaryOperationExpr{Minus}`（offset 7 / 9，字面量 10） |
+| `SELECT -a * b` | `Mul(Unary(-,a)@7, b@12)@7`（`neg` 高于二元算术） |
+| `SELECT -(a + b)` | `Unary(-, ParenthesesExpr(Plus)@8)@7` |
+| `SELECT f()` | `FuncCallExpr{tp:Generic, schema:"", fn_name:"f", args:[], offset:7}` |
+| `SELECT f(1)` | `args=[ValueExpr(1,9)]` |
+| `SELECT f(a, 1, 'x')` | `args=[a@9, 1@12, Str("x")@15]` |
+| `SELECT f(g(1), 2)` | 嵌套 `FuncCallExpr`（g@9，1@11）+ `2@15` |
+| `SELECT my_f(a + 1)` | 实参为 `Plus(a@12, 1@16)`；`FuncCallExpr@7` |
+| `SELECT a FROM t WHERE f(a) > 0` | `Gt(FuncCallExpr(f,[a@24])@22, 0@29)@22` |
+| `UPDATE t SET a = a + 1` | `Assignment{column:a@13, expr:Plus(a@17,1@21)@17}` |
+| `UPDATE t SET a = f(b)` | `Assignment.expr = FuncCallExpr(f,[b@19])@17` |
+| `INSERT INTO t VALUES (1 + 2)` | `lists[0] = [Plus(1@22,2@26)@22]` |
+| `DELETE FROM t WHERE a - 1 = 0` | `Eq(Minus(a@20,1@24)@20, 0@28)@20` |
+
+**优先级/结合性**完全交给语法声明（`%left '|'` < `%left '&'` <
+`%left rsh lsh` < `%left '-' '+'` < `%left '*' '/' '%' div mod` < `%left '^'`
+< `%left '~' neg` < `%right not not2`）；本片只产生 `+ - * / %` 与
+`neg` 一元族，其余（`| & ^ << >>`、`DIV`/`MOD` 二元关键字、`||` 拼接、
+`INTERVAL` 算术）仍是显式拒绝臂/语法错误（见 §5/§6.3）。
+一元 `-`/`+`/`~`/`!` 的 `%prec neg` 高于二元算术：
+`-a * b` → `Mul(Unary(-,a), b)`；`NOT` 复用 `Expression: "NOT" Expression`
+（`%right not`），`NOT a = 1` 与 TiDB 一样解析为 `NOT(a = 1)`。
+
+**普通函数调用**：
+- 只有 `FunctionCallGeneric: identifier '(' ExpressionListOpt ')'` 直译
+  （裸标识符/反引号标识符，`identifier` 是词法 token，不含关键字 token）；
+- `ExpressionListOpt` 空臂显式构造 `Item::ExprList([])`（否则骨架默认
+  `Item::Empty` 会被防御性拒绝）；
+- `FuncCallExpr` 镜像 TiDB `Tp`/`Schema`/`FnName`/`Args`，本片只产生
+  `Tp=FuncCallExprTypeGeneric`、`Schema=""`；`FnName` 保留词法原文拼写
+  （`Now()` 仍是 `"Now"`，canonical 不折叠大小写）；
+- 聚合名（`COUNT`/`SUM`/`MIN`/`MAX`/`AVG`）仍走 `SumExpr` →
+  `AggregateFuncExpr`，不被普通函数路径吞并（词法器的 `builtin*`/
+  `avg` 映射不变）；`COUNT(*)` 的 canonical 仍是 `COUNT(*)`。
+
+**canonical unparse（优先级感知）**：二元 `+ - * / %` 与比较/逻辑共用
+`expr_sql_at(parent, right)`：左子 `prec < parent`、右子 `prec <= parent`
+时补括号（左结合），故 `Mul(Plus(a,b),c)` → `(a + b) * c`、
+`Minus(a,Minus(b,c))` → `a - (b - c)`、`Minus(Minus(a,b),c)` → `a - b - c`；
+解析产生的括号组是显式 `ParenthesesExpr`，因此 canonical 输入
+`parse -> unparse -> parse` 逐字段（含 offset）同构。一元输出
+`-x`/`+x`/`~x`/`!x`；`-` 的操作数以 `-` 开头时输出 `- -x`（避免 `--`
+注释起始）；`NOT` 按紧随其后的完整 Expression 平铺输出，解析产生的
+`NOT(a = 1)` 不会额外加括号。
+
+**显式拒绝**（`yyerror` + `YYERROR`，不静默）：
+
+| 形态 | 产生式臂（yyn） | 消息 |
+|---|---|---|
+| `CASE [expr] WHEN … THEN … [ELSE …] END` | `SimpleExpr: "CASE" …`（1456） | `CASE expression` |
+| `CAST(x AS 类型)` / `CAST(x AS 类型(n[,m]))` | 本片新增 3 条 `builtinCast … identifier …` 臂（1452–1454） | `CAST expression` |
+| `COALESCE(…)` 等关键字函数名 | `SimpleExpr: FunctionCallKeyword`（1427） | `function call (keyword)` |
+| `f(…) OVER …`（普通函数） | 本片新增 `SimpleExpr: FunctionCallGeneric WindowingClause`（1430） | `function call window (OVER)` |
+| `f(…) FILTER (WHERE …)` | 本片新增 `SimpleExpr: FunctionCallGeneric filterKwd …`（1431） | `function call FILTER clause` |
+| `COUNT(*) FILTER (WHERE …)` | 本片新增 `SimpleExpr: SumExpr filterKwd …`（1432） | `aggregate function FILTER clause` |
+| `db.f(…)`（模式限定） | `FunctionCallGeneric: Identifier '.' Identifier …`（1599，并入拒绝） | `schema-qualified function call` |
+| `f(a => 1)`（命名实参） | 词法器（`=>` 无产生式） | `named function argument (=>)` |
+| `f(VARIADIC a)` | 词法器（实参位置的 `VARIADIC` 无产生式） | `VARIADIC function argument` |
+| `LEFT(…)` 等非保留字关键字函数 | `SimpleExpr: FunctionCallKeyword`（1427） | `function call (keyword)` |
+| 窗口帧函数调用 `ROW_NUMBER() OVER …` | 同上普通函数 OVER 臂（1430） | `function call window (OVER)` |
+
+`CASE` 需要词法化 `WHEN`/`THEN`/`ELSE`/`END` 才能走到既有拒绝臂；
+`CAST` 是保留字，词法器恒产出 `builtinCast`（`CastType` 关键字族不词法化，
+目标类型落为 `identifier`，因此用 `identifier` 目标的 3 条拒绝臂覆盖
+`SIGNED`/`CHAR`/`CHAR(n)`/`DECIMAL(n[,m])` 等常见形态）；`FILTER` 只在
+上一 token 是 `)` 且后面紧跟 `(` 时成为 `filterKwd`（裸 `filter` 仍是
+标识符）。`=>` 在词法层直接 `Unsupported`（带 `=>` 精确 span）。
+
+## 4. 已直译账本（183 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
 语法行号快照（后续片插入动作会移动行号；以生成注释里的行号为准）。
@@ -645,6 +741,29 @@ DML 片新增 32 臂（另 22 臂改为纯拒绝，见 §5；2 个既有 wrapper
 | 1856 / 1855 | `TableOptimizerHintsOpt: %empty`（`Item::Empty`） | 15396 |
 | 2490 / 2489 | `UpdateStmtNoWith: "UPDATE" … TableRef "SET" AssignmentList WhereClauseOptional OrderByOptional LimitClause` | 20684 |
 
+算术/一元/普通函数片新增 13 臂（另 6 条新增拒绝规则 + 1 条转纯直通，见 §5）：
+
+| yyn / 用户号 | 产生式 | adapted 行 |
+|---|---|---|
+| 698 / 697 | `ExpressionListOpt: %empty`（`$$ = []ast.ExprNode{}`） | 8270 |
+| 699 / 698 | `ExpressionListOpt: ExpressionList`（显式直通） | 8279 |
+| 1411 / 1410 | `BitExpr: BitExpr '+' BitExpr`（`Plus`） | 10942 |
+| 1412 / 1411 | `BitExpr: BitExpr '-' BitExpr`（`Minus`） | 10958 |
+| 1416 / 1415 | `BitExpr: BitExpr '*' BitExpr`（`Mul`） | 11025 |
+| 1417 / 1416 | `BitExpr: BitExpr '/' BitExpr`（`Div`） | 11041 |
+| 1418 / 1417 | `BitExpr: BitExpr '%' BitExpr`（`Mod`） | 11057 |
+| 1429 / 1428 | `SimpleExpr: FunctionCallGeneric`（`<expr>` 直通 + 防御） | 11171 |
+| 1439 / 1438 | `SimpleExpr: '!' SimpleExpr`（`Not2`） | 11247 |
+| 1440 / 1439 | `SimpleExpr: '~' SimpleExpr`（`BitNeg`） | 11262 |
+| 1441 / 1440 | `SimpleExpr: '-' SimpleExpr`（`Minus`） | 11276 |
+| 1442 / 1441 | `SimpleExpr: '+' SimpleExpr`（`Plus`） | 11291 |
+| 1598 / 1597 | `FunctionCallGeneric: identifier '(' ExpressionListOpt ')'` | 12613 |
+
+外加既有臂接线（非新增规则）：`SimpleExpr: Literal` / `SumExpr` / 括号等
+路径保持不变；`FuncCallExpr` 由 `SimpleExpr` 直通进入字段/WHERE/HAVING/
+DML 赋值。`Op` 新增 `Plus`/`Minus`/`Mul`/`Div`/`Mod`/`BitNeg`/`Not2`；
+`Expr` 新增 `FuncCallExpr`；`Item` 复用 `ExprList`（零实参为空 Vec）。
+
 `IntoOpt` 的两个备选（`%empty` / `"INTO"`）上游本就无动作，保持直通（语义只
 影响 `INSERT` 是否写 `INTO`，canonical 恒输出 `INTO`）。
 
@@ -705,14 +824,16 @@ DML 片新增 32 臂（另 22 臂改为纯拒绝，见 §5；2 个既有 wrapper
 | 1369 | `values` |
 | 531 | `table optimizer hint` / `DELETE priority` / `QUICK modifier` / `IGNORE modifier` / `PARTITION selection` / `index hint` / `ORDER BY in DELETE` / `LIMIT clause in DELETE` / `table name` / `table alias` / `WHERE clause`（11 处） |
 | 2490 | `table optimizer hint` / `UPDATE priority` / `IGNORE modifier` / `ORDER BY in UPDATE` / `LIMIT clause in UPDATE` / `multi-table UPDATE` / `table reference` / `assignment list` / `WHERE clause`（9 处） |
+| 1429 | `function call`（子臂未译时防御） |
+| 1598 | `function call arguments`（`ExpressionListOpt` 载荷异常） |
 
-统计口径（生成物实测）：`yyerror(` 共 **317** 次 = 纯拒绝 **136** + 直译动作
-防御 **178**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
+统计口径（生成物实测）：`yyerror(` 共 **316** 次 = 纯拒绝 **133** + 直译动作
+防御 **180**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
 + ALL/DISTINCT 冲突消息 1 + 骨架自身 `syntax error` 1 + `memory exhausted` 1。
-带 `unsupported: ` 前缀 **313** 条（317 - 4）。FULL JOIN 的拒绝在词法器，
-不计入 `yyerror(`。
+带 `unsupported: ` 前缀 **312** 条（316 - 4）。FULL JOIN 的拒绝在词法器，
+不计入 `yyerror(`；`=>` 命名实参同样在词法器。
 
-## 5. 显式拒绝臂（136 臂）
+## 5. 显式拒绝臂（133 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -722,8 +843,8 @@ DML 片新增 32 臂（另 22 臂改为纯拒绝，见 §5；2 个既有 wrapper
 | `Expression` | 6 | 669, 671, 674–677 | @var:= / XOR / MATCH…AGAINST / IS TRUE|FALSE|UNKNOWN |
 | `BoolPri` | 2 | 705–706 | comparison subquery / comparison @var |
 | `PredicateExpr` | 4 | 732, 735–737 | IN subquery / ILIKE / REGEXP / MEMBER OF |
-| `BitExpr` | 15 | 1407–1421 | 算术/位运算/INTERVAL 表达式 |
-| `SimpleExpr` | 27 | 1427–1456 | 函数/窗口/参数/变量/一元/子查询/行构造/CAST/CASE/CONVERT/COLLATE/JSON 提取等（`SumExpr` 已直通） |
+| `BitExpr` | 10 | 1407–1410, 1413–1415, 1419–1421 | 位运算 / 移位 / INTERVAL 算术 / `DIV`/`MOD` / `^`（`+ - * / %` 已直译） |
+| `SimpleExpr` | 28 | 1427–1456（本片新增 1430–1432、1452–1454；1429/1439–1442 转直译） | 关键字函数/非关键字函数/窗口/参数/变量/子查询/行构造/CAST/CASE/CONVERT/COLLATE/JSON/FILTER 等 |
 | `SumExpr` | 3 | 1572, 1573, 1576 | 聚合 DISTINCT / 聚合 ALL / GROUP_CONCAT（ORDER BY inside aggregate） |
 | `OptWindowingClause` | 1 | 1750 | aggregate function window (OVER) |
 | `Literal` | 5 | 1385–1389 | UNDERSCORE_CHARSET / hex / bit |
@@ -732,6 +853,7 @@ DML 片新增 32 臂（另 22 臂改为纯拒绝，见 §5；2 个既有 wrapper
 | `SelectStmtWithClause` | 2 | 1709–1710 | `WITH clause (CTE)` |
 | `SetOprStmt` | 2 | 1882–1883 | `WITH clause (CTE)` |
 | `SubSelect` | 1 | 1867 | `WITH clause (CTE)`（`'(' SelectStmtWithClause ')'`） |
+| `FunctionCallGeneric` | 1 | 1599 | `schema-qualified function call`（`Identifier '.' Identifier …`） |
 | `SelectStmtFromDualTable` | 1 | 1690 | `SELECT … FROM DUAL` |
 | `SelectStmtOpt` | 8 | 1842, 1844–1850 | table hints / priority / SQL_* / STRAIGHT_JOIN（DISTINCT/ALL 已直译） |
 | `LimitOption` | 1 | 1829 | LIMIT parameter marker（`?`） |
@@ -765,6 +887,11 @@ DML 片新增 32 臂（另 22 臂改为纯拒绝，见 §5；2 个既有 wrapper
 | `UpdateStmtNoWith` | 1 | 2491 | multi-table UPDATE |
 
 DML 片新增 22 臂（上表 `Priority` 至 `UpdateStmtNoWith`）。
+算术/一元/普通函数片：133 臂 = 上片 136 − 9（`BitExpr` 的 `+ - * / %` 与
+`SimpleExpr` 一元 `! ~ - +` 转直译）− 1（`SimpleExpr: FunctionCallGeneric`
+转直译）+ 6（新增 `SimpleExpr` 的普通函数 OVER、普通函数 FILTER、聚合
+FILTER 与 3 条 CAST `identifier` 目标臂）+ 1（`FunctionCallGeneric` 的
+模式限定臂由桩转拒绝）。
 
 > 注意：其中 WINDOW / TABLESAMPLE / index hint 等族**当前词法器不识别其首
 > 关键字**（见 §7），实际输入会先得到语法错误；这些拒绝臂是词法器扩展后的
@@ -776,9 +903,13 @@ DML 片新增 22 臂（上表 `Priority` 至 `UpdateStmtNoWith`）。
 > WHERE 片后**已可达**的拒绝臂（测试断言）：
 > `IS TRUE/FALSE`（675/676）、`IN subquery`（732）、`row constructor`
 > （SimpleExpr 1427 范围内的臂）、`subquery expression`、
-> `arithmetic/bit operation`（`*` 等，1407+）、DECIMAL/hex/bit 字面量等。
-> `IS UNKNOWN`（677）与 XOR/MATCH、ILIKE/REGEXP/MEMBER OF、`!`/`~`/`-`/`+`
-> 一元与算术族仍因词法缺 token 而先报语法错误。
+> `arithmetic/bit operation`（剩余位运算/移位/`DIV`/`MOD`/`^`，1407+）、
+> DECIMAL/hex/bit 字面量等。`IS UNKNOWN`（677）与 XOR/MATCH、ILIKE/REGEXP/
+> MEMBER OF 仍因词法缺 token 而先报语法错误。
+> 算术/一元/普通函数片后：`+ - * / %` 与一元 `+ - ~ !` 已直译；仍可达的
+> 拒绝臂为 `BitExpr` 的 `| & << >> DIV MOD ^`（1407–1410、1413–1415、
+> 1419–1421）、`||` 拼接（1443 区段）、`BINARY`/`COLLATE`/JSON 提取等
+> `SimpleExpr` 臂。
 > ORDER/LIMIT 片后新增可达：`ALL` 与 `DISTINCT` 共存 → `ParseError::Syntax`
 > （`ALL and DISTINCT can't be used together`）；`SELECT ALL/ORDER/BY/ASC/
 > DESC/LIMIT` 作裸列名 → 语法错误（保留字）。
@@ -803,22 +934,33 @@ DML 片新增 22 臂（上表 `Priority` 至 `UpdateStmtNoWith`）。
 > `WITH` + DML。`INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/`KEY`/
 > `DEFAULT`/`PARTITION` 作裸列名 → 语法错误（保留字）；`DUPLICATE`/`QUICK`/
 > `VALUE` 是非保留字，裸写仍是标识符（`IGNORE` 是保留字）。
+> 算术/一元/普通函数片后新增可达（测试断言）：`CASE [expr] WHEN … END`
+> （1456）、`CAST(x AS 类型[精度])`（1452–1454）、`COALESCE(…)` /
+> `LEFT(…)` 等关键字函数（1427）、普通函数 `OVER`（1430）、普通函数与聚合
+> `FILTER (WHERE …)`（1431/1432）、模式限定 `db.f(…)`（1599）、命名实参
+> `=>`（词法器）；`CASE`/`WHEN`/`THEN`/`ELSE`/`END`/`CAST`/`COALESCE`/
+> `FILTER` 作裸列名 → 语法错误（保留字/上下文 token），反引号形式仍是
+> 标识符；实参位置的 `VARIADIC` 与 `=>` 由词法器显式 Unsupported。
 
 ## 6. 剩余桩与风险表
 
 ### 6.1 总量
 
-生成动作臂 **1,969** = 已直译 **170** + 纯拒绝 **136** + 上游原本就无动作的
-空/原生臂 **17** + 仍是 `TODO(adapt)` 的桩 **1,646**。
+`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,979**（上片同法
+1,972，+7）。其中已直译 **183** 臂（上片 170，+13）、纯拒绝 **133** 臂
+（上片 136，−3）、上游原本就无动作的空/原生臂 **16**（上片 17，−1）、
+仍是 `TODO(adapt)` 的桩 **1,643**（上片 1,646，−3）；分类合计 1,975，与
+grep 臂数的差额为生成器骨架/合并臂口径（上片同法差 3，本片 +1）。
 
-17 个原生臂（未改动，上游动作本身就是空/直通）：
+16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
 `AsOpt`(2)、`RestrictOrCascadeOpt`、`EqOpt`、`IntoOpt`、`OptionalBraces`(2)、
 `OptWild`(2)、`OuterOpt`、`StatsPersistentVal`(2)、`OptTable`、`OptInteger`、
 `optValue`。
 
 DML 片把原本无动作的 `PriorityOpt: Priority` 与
-`TableOptimizerHintsOpt: TableOptimizerHints` 补成显式拒绝（19 → 17）。
+`TableOptimizerHintsOpt: TableOptimizerHints` 补成显式拒绝（19 → 17）；
+算术片把 `ExpressionListOpt: ExpressionList` 补成显式直通（17 → 16）。
 
 ### 6.2 静默默认桩风险表（必须逐条记住）
 
@@ -868,11 +1010,24 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | `VALUES (DEFAULT)` | 上游构造 `ast.DefaultExpr` | AST 无 `DefaultExpr`；`ExprOrDefault: "DEFAULT"` 显式拒绝 `DEFAULT value`。`DEFAULT` 已词法化为保留字，避免被静默当成列引用 |
 | 多表 DML | 上游 `DeleteStmt.IsMultiTable`/`Tables`、`UpdateStmt` 的 `TableRefs` | 多表 `UPDATE`/`DELETE` 全部显式拒绝；单表 `UPDATE` 的 `TableRef` 只接受 `*ast.TableSource`（Join 即拒绝） |
 | `SET` 作为 TiDB 双词前缀 | `SET CONFIG` 是 TiDB 专有语句（词法器语句起始双词拒绝） | `SET` 现在是关键字 token；词法器的前缀保留判据从“identifier”放宽为“带 ident 载荷的非字符串 token”，`SET CONFIG` 的 `Unsupported` 行为不变（`my_lexer.rs` 断言） |
+| 算术优先级/结合性 | 上游完全由 `%left '|'` … `%left '~' neg` / `%right not` 声明裁决（`^` 高于 `* /`，位运算低于比较） | 本片不改优先级声明；只直译 `+ - * / %` 与 `neg` 一元族，`| & ^ << >> DIV MOD` 仍拒绝。测试断言 `1 + 2 * 3`、`1 * 2 + 3`、`a - b - c`、`a / b % c` |
+| 一元 `-` 不折叠 | 上游 `'-' SimpleExpr` 构造 `UnaryOperationExpr{opcode.Minus}`，负数常量不并入字面量 | 同左：`SELECT -1` 是 `UnaryOperationExpr` 包 `ValueExpr(1)`；unparse 输出 `-1`，再解析同构 |
+| 一元 `!` 与 `NOT` 区分 | 上游 `'!' SimpleExpr` → `opcode.Not2`；`"NOT" Expression` → `opcode.Not`（另有未词法化的 `not2` 备选） | 本片 `!` 返回 ASCII `'!'` 走 1439 臂（`Not2`），`NOT` 走 673 臂（`Not`）；unparse 分别输出 `!x` / `NOT x`，AST 可区分 |
+| 普通函数名的词法边界 | 上游 `FunctionCallGeneric` 用 `identifier` 终端（真标识符），关键字函数名走 `FunctionCallKeyword`；聚合名只在紧跟 `(` 时成为 `builtin*` | 同左：`f(...)` 直译；`COALESCE(...)`/`LEFT(...)` 等关键字名走 `FunctionCallKeyword` 显式拒绝；`COUNT(...)`/`SUM(...)` 仍走聚合。`IF(...)`/`DATE(...)` 等本词法器未词法化的非保留字会落为普通标识符（`Tp=Generic`，FnName 保留原文），记入 §7 偏差 |
+| 零实参函数 | 上游 `ExpressionListOpt: %empty` 返回空切片 | 显式构造 `Item::ExprList([])`；`f()` 与 `f(a)` AST 分别是空/单元素 `args` |
+| 函数名 canonical 拼写 | 上游 `Restore` 用 `FnName` 原文 | unparse 保留词法拼写（`Now()` → `Now()`），必要时反引号；不做大小写折叠，保证 `parse -> unparse -> parse` 的 `fn_name` 相同 |
+| 优先级感知 unparse | 上游 `Restore` 依赖语法树里已有的 `ParenthesesExpr` | 本片额外按 `%left`/`%prec` 层级给**手写 AST** 补括号（左子 `<`、右子 `<=`）；解析产生的 AST 中偏离优先级的子节点本就带 `ParenthesesExpr`，因此 canonical 输出不变。`NOT` 按紧随其后的完整 Expression 平铺（不加括号） |
+| `- -1` 与 `--` 注释 | MySQL `-- `（后随空白）是行注释 | unparse 在一元 `-` 的操作数以 `-` 开头时输出 `- -1`（带空格），避免生成注释；词法器 `--1` 仍按两个 `-` 处理 |
+| `CASE`/`CAST`/`COALESCE` 的可达性 | 上游分别走 CASE 表达式、`builtinCast` 表达式、`FunctionNameConflict` 关键字函数 | `CASE`/`WHEN`/`THEN`/`ELSE`/`END`/`COALESCE` 词法化；`CAST` 恒产出 `builtinCast`；三者命中 yyerror 拒绝。`CAST` 目标类型不词法化，用 `identifier` 目标的 3 条臂覆盖常见形态（`SIGNED`/`CHAR(n)`/`DECIMAL(n,m)`），更复杂类型仍是语法错误 |
+| `FILTER (WHERE …)` | TiDB/MySQL 语法无该产生式 | 词法器仅在 `)` 之后且紧跟 `(` 时产出 `filterKwd`；普通函数与聚合两条 `SimpleExpr` 拒绝臂（1431/1432）。裸 `filter` 列名仍是标识符 |
+| 命名实参 `=>` / `VARIADIC` | SQL 标准命名实参/可变实参；TiDB/MySQL 无产生式 | 词法器把 `=>` 报 `Unsupported{named function argument (=>)}`（精确 span）；实参位置（`(`/`,` 之后）的 `VARIADIC` 报 `Unsupported{VARIADIC function argument}`，其他位置仍是标识符 |
+| 模式限定函数 `db.f(...)` | 上游按 `isInTokenMap($3)` 决定 `Tp`（Keyword/Generic）并写 `Schema` | 本片未复刻 `isInTokenMap`，整臂显式拒绝 `schema-qualified function call`，不静默丢 `Schema`/`Tp` |
+| 普通函数窗口 `f(...) OVER …` | 上游普通函数没有 OVER（窗口函数是具名 `WindowFuncCall`，聚合才有 `OptWindowingClause`） | 本片为普通函数补 `SimpleExpr: FunctionCallGeneric WindowingClause` 拒绝（1430），`ROW_NUMBER() OVER …` 也会落到该臂（`ROW_NUMBER` 未词法化为关键字） |
 
 ### 6.3 明确未覆盖
 
-- SELECT 子句除首片五形态、WHERE 表达式、DISTINCT/ALL、ORDER BY、LIMIT、
-  GROUP BY、HAVING、`COUNT/SUM/MIN/MAX/AVG` 聚合、JOIN
+- SELECT 子句除首片五形态、WHERE 表达式、算术/一元/普通函数、DISTINCT/ALL、
+  ORDER BY、LIMIT、GROUP BY、HAVING、`COUNT/SUM/MIN/MAX/AVG` 聚合、JOIN
   （`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号
   连接）与集合运算（`UNION [ALL|DISTINCT]` / `INTERSECT` / `EXCEPT`、
   括号操作数、尾 `ORDER BY`/`LIMIT` 上提）外仍未译：子查询表达式
@@ -884,32 +1039,34 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
   `LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED`、`INSERT/DELETE … PARTITION`、
   `DELETE QUICK`、多表 `UPDATE`/`DELETE`、`UPDATE/DELETE … ORDER BY/LIMIT`、
   `INSERT … SET`、`VALUES (DEFAULT)`、`WITH` + DML 均显式 Unsupported；
-  普通函数与算术表达式未译，因此 `UPDATE t SET a = a + 1` 仍是语法错误；
+  算术/一元/普通函数已直译，`UPDATE t SET a = a + 1`、`SET a = f(b)` 可用；
 - 集合运算边界：`WITH … UNION …`（CTE）、`UNION TABLE t`、
   `UNION VALUES ROW(…)` 均显式 Unsupported；`UNION` 操作数只能是
   `SelectStmt` 或括号化的 `SelectStmt`/`SetOprStmt`；
 - 聚合扩展：`DISTINCT`/`ALL` 聚合、聚合内 `ORDER BY`/`SEPARATOR`
-  （`GROUP_CONCAT`）、`OVER` 窗口、其余聚合族（`BIT_AND/OR/XOR`、
-  `STDDEV*`、`VAR_*`、`JSON_ARRAYAGG/OBJECTAGG`、`APPROX_*`）均显式
-  Unsupported 或先报语法错误；
+  （`GROUP_CONCAT`）、`OVER` 窗口、`FILTER`、其余聚合族
+  （`BIT_AND/OR/XOR`、`STDDEV*`、`VAR_*`、`JSON_ARRAYAGG/OBJECTAGG`、
+  `APPROX_*`）均显式 Unsupported 或先报语法错误；
 - JOIN 边界：`NATURAL JOIN`、`USING (…)`、`STRAIGHT_JOIN`、`FULL JOIN`、
   `LATERAL` 派生表、表函数、`FROM` 子查询 / 括号表引用均显式 Unsupported；
-- 表达式族只覆盖**比较 / AND / OR / NOT / 括号 / IS [NOT] NULL /
+- 表达式族覆盖**比较 / AND / OR / NOT / 括号 / IS [NOT] NULL /
   [NOT] IN (list) / [NOT] BETWEEN / [NOT] LIKE [ESCAPE] /
-  聚合函数调用**；算术/位运算、一元 `! ~ - +`、普通函数、CAST/CASE/JSON/
-  变量/参数、`IS TRUE|FALSE`、`<=>` 以外的 MySQL 特有谓词
-  （REGEXP/ILIKE/MEMBER OF）仍显式拒绝或先报语法错误；
+  聚合函数调用 / 算术 `+ - * / %` / 一元 `+ - ~ !` / 普通函数 `f(…)`**；
+  位运算 `| & ^ << >>`、二元 `DIV`/`MOD` 关键字、`||` 拼接、`INTERVAL`
+  算术、CAST/CASE/CONVERT/COALESCE/JSON/变量/参数、`IS TRUE|FALSE`、
+  `<=>` 以外的 MySQL 特有谓词（REGEXP/ILIKE/MEMBER OF）、窗口与 FILTER
+  仍显式拒绝或先报语法错误；
 - `_charset` 引导符、hex/bit、参数 `?`、用户变量、ODBC 转义（`LIMIT ?` 的
   拒绝臂已就位但 `?` 未词法化）；
-- 1,646 个动作桩对应的产生式（DML 片后 `ColumnName`/`ColumnNameList`/
-  `Assignment`/`Values`/`InsertValues` 等已直译；`ColumnNameExpr` 表达式路径
-  仍走 `SimpleIdent`）。
+- 1,643 个动作桩对应的产生式（算术片后 `BitExpr` 的 `+ - * / %`、
+  `SimpleExpr` 一元族、`ExpressionListOpt`、`FunctionCallGeneric` 已直译；
+  `ColumnNameExpr` 表达式路径仍走 `SimpleIdent`）。
 
 ## 7. 词法偏差（`src/dialect/my/lexer.rs`）
 
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
-| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2）；`DEFAULT` 是保留字（`VALUES (DEFAULT)` 的拒绝臂可达） |
+| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝） | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST` 是保留字 |
 | `PARTITION` token | MySQL 保留字（上游 `partition`） | DML 片词法化（此前按标识符，`PARTITION (…)` 只能得到语法错误） | `INSERT/DELETE … PARTITION (…)` 命中 `PartitionNameListOpt` 的显式拒绝；裸 `partition` 列名需反引号 |
 | `SET` 与 TiDB 双词前缀 | `SET CONFIG` 是 TiDB 专有语句 | `SET` 现在是关键字 token；语句起始“词”判据从 `identifier` 放宽为“带 ident 载荷的非字符串 token” | `SET CONFIG` 的双词 Unsupported 行为不变 |
 | `LATERAL` token | TiDB v8.5 语法没有 LATERAL；MySQL 8 中为保留字 | 本片在 adapted 语法新增 `lateral` token（仅用于 2932–2935 拒绝规则） | `SELECT lateral` 不再能裸写为列名（MySQL 8 本就保留）；``` `lateral` ``` 可用 |
@@ -919,8 +1076,10 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | 双引号 | 默认 sql_mode 下 = 字符串；ANSI_QUOTES 下 = 标识符 | 一律字符串 | 无 `ANSI_QUOTES` 模式 |
 | 数字 | 十进制/hex/bit；uint64 范围 | 十进制 int(i64)/decLit/floatLit；hex/bit 显式 Unsupported；i64 溢出报错 | `0x1f`/`0b101` 不会静默拆词 |
 | `.5` / `1.5` / `1e3` | 分别 decimal/float | 已覆盖：`.` 后必须数字才进小数；指数需至少一位数字 | `1.` 目前按整数 `1` + `.`（语法错误） |
-| 比较/谓词运算符 | `= != <> < <= > >= <=>` | 最长匹配：`<=>`>`<=`/`<>`>`<`；`>=`>`>`；`!=`；单字符 `<` `>` 用 ASCII token 码，其余用具名 token（`eq/neq/neqSynonym/le/ge/nulleq`） | 单独 `!` 仍是词法错误（`unexpected character "!"`），`! expr` 未译 |
-| 算术运算符 | `+ - * / % DIV MOD \| & ^ << >>` | 仅 `*` 已词法化（`Field: '*'` 需要）；`+ - / %` 等未加 | 算术表达式先得语法错误；`*` 会到达 `BitExpr` 的显式拒绝臂 |
+| 比较/谓词运算符 | `= != <> < <= > >= <=>` | 最长匹配：`<=>`>`<=`/`<>`>`<`；`>=`>`>`；`!=`>`!`；单字符 `<` `>` `!` 用 ASCII token 码，其余用具名 token（`eq/neq/neqSynonym/le/ge/nulleq`） | 单独 `!` 是一元取反 token（走 `SimpleExpr: '!' SimpleExpr` → `Op::Not2`） |
+| 算术运算符 | `+ - * / % DIV MOD \| & ^ << >>` | `+ - * / %` 与一元 `! ~` 已词法化（ASCII token）；`DIV`/`MOD`/`\|`/`&`/`^`/`<<`/`>>` 未词法化 | `+ - * / %` 已直译；`DIV`/`MOD` 裸写先得语法错误；位运算/移位到达 `BitExpr` 的显式拒绝臂 |
+| `=>` / `VARIADIC` 实参记号 | SQL 标准命名实参/可变实参记号 | 词法器直接 `Unsupported`（`named function argument (=>)` / `VARIADIC function argument`） | TiDB/MySQL 无产生式；不会退化成 `=` + `>` 或“标识符 + 语法错误” |
+| `CAST` / `FILTER` 上下文 token | `CAST` 是保留字（上游 `builtinCast`）；`FILTER` 无产生式 | `CAST` 恒产出 `builtinCast`；`FILTER` 仅在上一 token 是 `)` 且后面紧跟 `(` 时产出 `filterKwd` | CAST 表达式与 FILTER 子句命中显式拒绝；裸 `filter` 仍是标识符，裸 `cast` 报语法错误（保留字） |
 | 字符串转义 | `\0 \' \" \b \n \r \t \Z \\ \% \_`；未知 `\x` 丢弃反斜杠 | 同左；同引号加倍 | `\%`/`\_` 保留反斜杠（LIKE 语义） |
 | 注释 | `-- `（需空白）、`#`、`/* */`、`/*! */` 可执行 | 前三种按注释跳过；`/*! */` 也按普通注释 | 版本注释不执行 |
 | 语句起始 TiDB 关键字 | TiDB 专有语句 | 语句起始（含 `;` 后）的单关键字与双词前缀（如 `CREATE PLACEMENT`）显式 Unsupported；其他位置为标识符 | 不误伤 `SELECT admin` / `CREATE TABLE binding` |
@@ -940,14 +1099,15 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | `Value::Str` | `'…'` | `\'` `\\` `\0` `\n` `\r` `\t` `\b` `\Z` 转义 |
 | `Value::Bool` / `Null` | `TRUE`/`FALSE`/`NULL` | |
 | `ColumnNameExpr` | `[schema.][table.]name` | 关键字/特殊字符加反引号 |
-| `BinaryOperationExpr` | `l OP r`（`AND OR = <> < <= > >= <=>`） | 只按 AST 重放，不隐式加括号；`!=` 规范为 `<>`；未产生的 op（`Xor`/`Not`）输出 `/* unsupported: binary op … */` |
-| `UnaryOperationExpr` | `NOT v` | 仅 `Op::Not`；其他 op 输出占位注释 |
+| `BinaryOperationExpr` | `l OP r`（`AND OR = <> < <= > >= <=> + - * / %`） | 优先级感知：镜像语法 `%left`/`%prec`，左子 `prec < parent`、右子 `prec <= parent` 时补括号（`(a + b) * c`、`a - (b - c)`）；解析产生的括号组是显式 `ParenthesesExpr`，canonical 输入逐字节同构。`!=` 规范为 `<>`；未产生的 op（`Xor`/`Not`）输出 `/* unsupported: binary op … */` |
+| `UnaryOperationExpr` | `NOT v` / `-v` / `+v` / `~v` / `!v` | `NOT` 复用 WHERE 片（操作数平铺，`NOT(a = 1)` 不再括号化）；`- + ~ !` 为 `%prec neg`，操作数优先级更低时补括号；`-` 的操作数以 `-` 开头时输出 `- -v`（避免 `--` 注释）。其他 op 输出占位注释 |
 | `ParenthesesExpr` | `(e)` | 括号是 AST 节点，逐层输出 |
 | `IsNullExpr` | `e IS [NOT] NULL` | |
 | `PatternInExpr` | `e [NOT] IN (a, b)` | 空列表（不会由解析产生）渲染 `IN ()` |
 | `BetweenExpr` | `e [NOT] BETWEEN a AND b` | |
 | `PatternLikeOrIlikeExpr` | `e [NOT] LIKE p [ESCAPE 'c']` | 缺省 escape `\\` 省略 ESCAPE；非缺省按单字符输出；`is_like=false`（不可由解析产生）输出占位注释 |
 | `AggregateFuncExpr` | `COUNT(*)` / `COUNT(e)` / `SUM(e)` / `MIN(e)` / `MAX(e)` / `AVG(e)` | 函数名大写；`DISTINCT` 前缀按 AST 重建（解析不会产生）；`f=count && args=[Int(1)]` 统一输出 `COUNT(*)`（上游 `COUNT(*)`/`COUNT(1)` 同构） |
+| `FuncCallExpr` | `[schema.]name(args…)` | 函数名保留词法原文拼写（不折叠大小写，必要时反引号）；零实参输出 `name()`、多实参逗号+空格；`schema` 为空省略（解析只产生 Generic/空 schema） |
 | `SelectStmt` 选项 | `SELECT` / `SELECT DISTINCT` / `SELECT ALL` | 依 `distinct` 与 `select_stmt_opts.explicit_all`；两者同时为真时 DISTINCT 优先 |
 | `SelectStmt.group_by` | `… GROUP BY item [ASC|DESC], … [WITH ROLLUP]` | 复用 `ByItem` 渲染；`rollup=true` 追加 `WITH ROLLUP`；位于 WHERE 之后、HAVING 之前 |
 | `SelectStmt.having` | `… HAVING <expr>` | 表达式直接复用 WHERE 片 `expr_sql`；聚合在表达式内按上行重建 |
@@ -1000,24 +1160,27 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_group_agg_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_setop_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_dml_roundtrip'
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_expr_roundtrip'
 
 # 5) 账本核对
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,646
-grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 317
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,643
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 316
+grep -cE '^\s+[0-9]+ => \{ //' src/dialect/my/parser_gen.rs  # 1,979
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
-2026-12-12 实测（DML 片后）：`my_lexer` 14 例、
+2026-12-12 实测（算术/一元/普通函数片后）：`my_lexer` 14 例、
 `my_select_roundtrip` 8 例、`my_where_roundtrip` 13 例、
 `my_order_limit_roundtrip` 7 例、`my_join_roundtrip` 10 例、
 `my_group_agg_roundtrip` 7 例、`my_setop_roundtrip` 8 例、
-`my_dml_roundtrip` 11 例；`dendro-parse` 全量（含既有 PG/SQLite）全绿。
-生成物 **57,237 行**，sha256 `5953e241…`（两次生成同 hash）。
+`my_dml_roundtrip` 11 例、`my_expr_roundtrip` 10 例；
+`dendro-parse` 全量（含既有 PG/SQLite）全绿。
+生成物 **57,383 行**，sha256 `e1c41538…`（两次生成同 hash）。
 
 ## 10. 下一片建议与阻塞
 
-DML 片已完成原清单的“DML/utility”中的 DML 三分支（INSERT/UPDATE/DELETE）。
-剩余建议按优先级：
+DML 片已完成原清单的“DML/utility”中的 DML 三分支（INSERT/UPDATE/DELETE）；
+算术/一元/普通函数片已完成原第 3 项。剩余建议按优先级：
 
 1. **子查询表达式**：`SimpleExpr: SubSelect`（当前显式拒绝）——`SubqueryExpr`
    节点已就位（集合运算操作数与 `INSERT … (SELECT …)` 已在用），只需接
@@ -1025,22 +1188,25 @@ DML 片已完成原清单的“DML/utility”中的 DML 三分支（INSERT/UPDAT
 2. **WITH/CTE**：`WithClause`/`WithList`/`CommonTableExpr` 仍是桩；当前
    `SelectStmtWithClause`、`SetOprStmt: WithClause …` 与 DML 的 WITH 入口
    显式拒绝。
-3. **算术/一元表达式**：`BitExpr '+'/'-'/'*'/'/'` 与 `SimpleExpr` 的
-   `-/+ / ! / ~`（Lexer 需补 `+ - / %` 与 `!` 单目；注意 `--` 注释）。
-   DML 片后 `UPDATE/DELETE … WHERE` 与 `SET a = expr` 已接线，补算术后
-   `UPDATE t SET a = a + 1` 即可用。
-4. **聚合扩展**（本片显式拒绝）：`COUNT/SUM/… DISTINCT`、
-   `GROUP_CONCAT`（`ORDER BY`/`SEPARATOR`）、`OVER` 窗口、`BIT_AND/OR/XOR`/
-   `STDDEV*`/`VAR_*`/`JSON_*AGG`/`APPROX_*`；需要 `AggregateFuncExpr.Order`/
-   `WindowFuncExpr` 等 AST 扩展。
-5. **JOIN 扩展**（本片显式拒绝）：`USING (…)`（AST 补 `Join.Using`）、
+3. **位运算/整除法/`||`/`INTERVAL` 算术**：`BitExpr` 的 `| & ^ << >>`、
+   `DIV`/`MOD` 关键字、`SimpleExpr: SimpleExpr pipes SimpleExpr` 与
+   `BitExpr ± INTERVAL` 仍显式拒绝，需要补 `Op::Or/And/Xor/LeftShift/
+   RightShift/IntDiv` 与 `TimeUnit` AST 后直译。
+4. **CAST/CASE/COALESCE 与类型系统**：当前全部显式拒绝；直译需要
+   `FuncCastExpr`/`CaseExpr`/`WhenClause`/`FieldType` 与 `CastType`
+   关键字族词法化。
+5. **聚合扩展**（显式拒绝）：`COUNT/SUM/… DISTINCT`、
+   `GROUP_CONCAT`（`ORDER BY`/`SEPARATOR`）、`OVER` 窗口、`FILTER`、
+   `BIT_AND/OR/XOR`/`STDDEV*`/`VAR_*`/`JSON_*AGG`/`APPROX_*`；需要
+   `AggregateFuncExpr.Order`/`WindowFuncExpr` 等 AST 扩展。
+6. **JOIN 扩展**（显式拒绝）：`USING (…)`（AST 补 `Join.Using`）、
    `NATURAL JOIN`（`NaturalJoin`）、`STRAIGHT_JOIN`（`StraightJoin`）、
    `LATERAL` / 派生表 / 表函数（需 `TableSource.Source` 支持
    `SubqueryExpr`/`Join`）。
-6. **`IS TRUE/FALSE`**：`IsTruthExpr`；`IS UNKNOWN` 需 `UNKNOWN` 关键字。
-7. **类型化字面量 / 参数 / 变量**：`Literal` 其余臂与 `SimpleExpr` 的变量族；
+7. **`IS TRUE/FALSE`**：`IsTruthExpr`；`IS UNKNOWN` 需 `UNKNOWN` 关键字。
+8. **类型化字面量 / 参数 / 变量**：`Literal` 其余臂与 `SimpleExpr` 的变量族；
    `LIMIT ?` 的拒绝臂已就位。
-8. **FETCH FIRST/NEXT … ONLY**：如需支持，补 `FETCH/FIRST/NEXT/ROWS/ONLY`
+9. **FETCH FIRST/NEXT … ONLY**：如需支持，补 `FETCH/FIRST/NEXT/ROWS/ONLY`
    关键字并直译 1839 臂（`ROW` 已在集合运算片词法化）。
-9. 生成 MySQL 侧 `rules_gen.rs`（`R_*` + `RULE_TEXT`）以对齐 PG 的账本检索方式
-   （当前只有 `yyn` + 生成注释）。
+10. 生成 MySQL 侧 `rules_gen.rs`（`R_*` + `RULE_TEXT`）以对齐 PG 的账本检索方式
+    （当前只有 `yyn` + 生成注释）。
