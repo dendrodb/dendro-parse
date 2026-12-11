@@ -3,9 +3,10 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第七片：集合运算 `UNION [ALL|DISTINCT]` /
-> `INTERSECT [ALL]` / `EXCEPT [ALL]` 与括号 SELECT `select_with_parens`；
-> `VALUES` / `TABLE` 语句改为显式拒绝）。
+> 账本更新时间：2026-12-12（第八片：DML `INSERT` / `UPDATE` / `DELETE`；
+> `VALUES`/`valuesLists` 建模并复用为 `INSERT … VALUES` 的源查询；
+> `WITH` / `ON CONFLICT` / `OVERRIDING` / `DEFAULT VALUES` / `UPDATE … FROM` /
+> `DELETE … USING` 等显式拒绝）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -101,11 +102,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第七片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第八片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 1b64df7d1b9351c95443feab95d9f26e4e548ed407091961dd32bc132fbc23e1`，
-  生成物 `56,251` 行，`grep -c "TODO(adapt)"` = `1,861`。
-  （第六片基线：`885ffc2f…` / 56,211 行 / 1,871 桩。注意：`-o` 路径会写进
+  `sha256 7d1f7ab0cb13f64a150fe78db8e14333a9245ffa5cb68030b9d60639cb9a7230`，
+  生成物 `56,367` 行，`grep -c "TODO(adapt)"` = `1,826`。
+  （第七片基线：`1b64df7d…` / 56,251 行 / 1,861 桩。注意：`-o` 路径会写进
   生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
@@ -483,16 +484,14 @@ golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
     时必须加括号，否则会被外层 `select_no_parens` 抢走。
   - `all = false` 不输出量词（`DISTINCT`/默认同形），`all = true` 输出 `ALL`；
     关键字 `UNION`/`INTERSECT`/`EXCEPT` 由 `op` 决定。
-- 显式拒绝（新增 4 条，防静默丢行数据/整表语义）：
-  - `values_clause` 两条（`VALUES (…)` / `values_clause ',' (…)`）→
-    `VALUES is not supported`（`valuesLists` 未建模）；
-  - `simple_select: values_clause`（防线）→ 同上；
+- 显式拒绝（本片新增 1 条；`values_clause` 在第八片 DML 切片改为直译）：
   - `simple_select: TABLE relation_expr` → `TABLE is not supported`。
-  集合运算一侧若是 VALUES/TABLE，会先在对应动作报错，不会静默当成空
-  `SelectStmt`。
-- 仍显式拒绝的 select 相邻形态（本片复核，均走既有拒绝臂）：`WITH`/CTE、
-  标量子查询 `c_expr: select_with_parens`、`EXISTS`/`ARRAY` 子查询、
-  `IN (subquery)`、子查询 `ANY`/`ALL`、FROM 子查询/函数表/`LATERAL`/`TABLESAMPLE`。
+- 第八片起 `values_clause` / `simple_select: values_clause` 已直译
+  （`SelectStmt.values_lists`），`VALUES (…)` 可作为独立语句或集合运算操作数；
+  详见 §4.7。仍显式拒绝的 select 相邻形态（本片复核，均走既有拒绝臂）：
+  `WITH`/CTE、标量子查询 `c_expr: select_with_parens`、`EXISTS`/`ARRAY`
+  子查询、`IN (subquery)`、子查询 `ANY`/`ALL`、FROM 子查询/函数表/
+  `LATERAL`/`TABLESAMPLE`。
 - roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
   位置）同构（22 条）；非 canonical 输入（`UNION DISTINCT`、冗余括号、
   `(… UNION …) ORDER BY …` 的外层括号）单独断言 canonical 文本。
@@ -504,17 +503,114 @@ golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
   注意：`SELECT 1 UNION SELECT` 是**合法**输入（`SELECT` 的空目标列表
   `opt_target_list` 为空，与上游语法一致），不作为负例。
 
-## 5. 覆盖账本（2026-12-12 第七片）
+## 4.7 切片八：DML（`INSERT` / `UPDATE` / `DELETE`）
+
+golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
+
+- `VALUES` / `valuesLists`（第七片曾显式拒绝，本片建模）：
+  - `values_clause: VALUES '(' expr_list ')'` → 新建 `SelectStmt`，
+    `values_lists = [Node::List(expr_list)]`（上游 `n->valuesLists =
+    list_make1($3)`）；`values_clause: values_clause ',' '(' expr_list ')'`
+    → 追加一行（`lappend`）。
+  - `simple_select: values_clause` → `$$ = $1`。因此 `VALUES (1), (2)` 是
+    合法顶层语句，也可作为集合运算操作数（`SELECT 1 UNION VALUES (2)`）。
+  - canonical unparse：`VALUES (r1, …), (r2, …)`，尾部 `ORDER BY`/`LIMIT`
+    与普通 SELECT 共用 `select_tail_sql`。
+- `INSERT`：
+  - `InsertStmt: opt_with_clause INSERT INTO insert_target insert_rest
+    opt_on_conflict returning_clause` 直译上级字段装配：`relation`、`cols`、
+    `select_stmt`、`on_conflict_clause`、`returning_list`、`with_clause`。
+  - `insert_target`（`%type <range>`）：`qualified_name` / `qualified_name
+    AS ColId`；上游 `makeRangeVar` 置 `inh = true`，本实现补同值，避免
+    unparse 把目标表误渲染为 `ONLY t`。
+  - `insert_rest`（`%type <istmt>`）：`SelectStmt`（`INSERT … VALUES` 或
+    `INSERT … SELECT`，二者共用 `SelectStmt`）与
+    `'(' insert_column_list ')' SelectStmt`；`cols` 元素为 `ResTarget
+    { name, indirection, val = NULL, location }`。
+  - `returning_clause`：`RETURNING target_list` → `returning_list`；空 →
+    `Vec::new()`（上游 `NIL`）。
+  - `insert_column_list` ×2、`insert_column_item`、`opt_with_clause` ×2
+    直译。`insert_column_item` 的 `opt_indirection` 非空（下标/`*`）显式
+    拒绝（上游 `check_indirection` 至少拒绝 `A_Star`）。
+- `UPDATE`：
+  - `set_clause_list` / `set_clause` / `set_target` / `set_target_list`
+    直译。`set_clause: set_target '=' a_expr` 把表达式写入
+    `ResTarget.val`，返回单元素列表；`set_clause_list` 逗号拼接（上游
+    `list_concat`）。
+  - `UpdateStmt` 装配 `relation` / `target_list` / `where_clause` /
+    `from_clause` / `returning_list` / `with_clause`。`from_clause` 非空
+    （`UPDATE … FROM`）显式拒绝。
+- `DELETE`：
+  - `DeleteStmt` 装配 `relation` / `using_clause` / `where_clause` /
+    `returning_list` / `with_clause`。`using_clause: USING from_list` 显式
+    拒绝（`DELETE … USING`）。
+- `relation_expr_opt_alias` ×3（`relation_expr` / `relation_expr ColId` /
+  `relation_expr AS ColId`）直译，为 UPDATE/DELETE 目标表挂别名。
+- `where_or_current_clause`：`WHERE a_expr` → 表达式；空 → `Node::Empty`；
+  `WHERE CURRENT OF cursor` 显式拒绝（`CurrentOfExpr` 未建模）。
+- AST（`src/dialect/pg/ast.rs`）：
+  - `Node::InsertStmt` / `Node::UpdateStmt` / `Node::DeleteStmt`；
+  - `InsertStmt { relation, cols, select_stmt, on_conflict_clause,
+    returning_list, with_clause, override_kind }`（上游 `OnConflictClause *` /
+    `WithClause *` 恒为 `Node::Empty`；`OverridingKind::{None,User,System}`
+    正常路径恒 `None`）；
+  - `UpdateStmt { relation, target_list, where_clause, from_clause,
+    returning_list, with_clause }`；
+  - `DeleteStmt { relation, using_clause, where_clause, returning_list,
+    with_clause }`；
+  - `SelectStmt.values_lists`（`VALUES` 行列表，元素为 `Node::List`）；
+  - `CoreYySType` 补 `istmt`（`InsertStmt`）、`onconflict`（`Node` 占位）、
+    `with`（`Node` 占位）。
+- 显式拒绝（新增 8 条拒绝臂，防静默丢 DML 语义）：
+  - `insert_rest: OVERRIDING …` ×2 → `OVERRIDING is not supported`；
+  - `insert_rest: DEFAULT VALUES` → `DEFAULT VALUES is not supported`；
+  - `opt_on_conflict` 两条非空形态 → `ON CONFLICT is not supported`；
+  - `using_clause: USING from_list` → `DELETE ... USING is not supported`；
+  - `set_clause: '(' set_target_list ')' '=' a_expr` →
+    `multi-column UPDATE SET is not supported`；
+  - `where_or_current_clause: WHERE CURRENT OF …` →
+    `WHERE CURRENT OF is not supported`。
+  - 另：`WITH`（`with_clause` 既有拒绝臂）在三个 DML 入口的
+    `opt_with_clause` 处继续显式报错；`insert_column_item` / `set_target`
+    的 indirection 在动作内防御性拒绝；`UPDATE … FROM` 在 `UpdateStmt`
+    动作内拒绝。
+  - 多表书写形态（`UPDATE t1, t2 SET …`、`DELETE t1 FROM t1`）不是 PG
+    语法，由 bison 语法错误响亮拒绝。
+- unparse（`src/dialect/pg/unparse.rs`）：
+  - `INSERT INTO <relation>[(cols)] VALUES …/SELECT … [RETURNING …]`
+    （`<relation>` 复用 `rangevar_sql`，别名 `AS x`；`op`/集合运算源查询
+    直接走 `select_sql`）；
+  - `UPDATE <relation> SET col = expr, … [WHERE …] [RETURNING …]`；
+  - `DELETE FROM <relation> [WHERE …] [RETURNING …]`；
+  - 未建模字段（with / on conflict / override / FROM / USING）非空时整句
+    输出 `/* unsupported: … */`，不静默丢子句。
+- roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
+  位置）同构（18 条，含多语句 `INSERT …; DELETE …`）；非 canonical 输入
+  （`t(a)VALUES(1)`、`a=b+1` 等空白差异）单独断言 canonical 文本。
+- 负例 span：`INSERT INTO` → `[7,11)`（INTO）；
+  `INSERT INTO t VALUES` → `[14,20)`（VALUES）；
+  `INSERT INTO t VALUES ()` → `[22,23)`（`)`）；
+  `INSERT INTO t VALUES (1) RETURNING` → `[25,34)`（RETURNING）；
+  `UPDATE t SET a =` → `[15,16)`（`=`）；
+  `UPDATE t SET a = 1 WHERE` → `[19,24)`（WHERE）；
+  `DELETE FROM` → `[7,11)`（FROM）；`DELETE FROM t WHERE` → `[14,19)`（WHERE）。
+- 显式拒绝 span：`WITH` 锚 `[0,4)`；`ON CONFLICT` 锚 `[25,27)`（ON）；
+  `OVERRIDING` 锚 `[14,24)`；`DEFAULT VALUES` 锚 `[14,21)`；
+  `UPDATE … FROM` 锚 FROM 子句 `[19,25)`；`DELETE … USING` 锚 `[14,19)`
+  （USING）；多列赋值锚 `[13,14)`（`(`）；`WHERE CURRENT OF` 锚 WHERE
+  `[19,24)` / `[14,19)`；目标列下标锚列名 `[15,16)`。
+
+## 5. 覆盖账本（2026-12-12 第八片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **214 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
-第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6），
-**102 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,861 条仍是 `TODO(adapt)` 桩**（214 + 102 + 1,861 = 2,177）。
+其中 **244 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
+第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6 + 第八片 DML 30），
+**107 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,826 条仍是 `TODO(adapt)` 桩**（244 + 107 + 1,826 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（214 条）
+### 5.1 已翻译（244 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -721,7 +817,46 @@ golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
 | 1683 / 1684 | `simple_select: select_clause INTERSECT set_quantifier select_clause` | `make_set_op(Intersect, …)` |
 | 1684 / 1685 | `simple_select: select_clause EXCEPT set_quantifier select_clause` | `make_set_op(Except, …)` |
 
-### 5.1.1 显式拒绝臂（102 条，不计入已翻译）
+#### 第八片新增直译（30 条）
+
+编号写法同 §5.1（用户号 / yyn）。其中 `values_clause` ×2 与
+`simple_select: values_clause` 原为第七片的显式拒绝臂，本片改为直译；
+其余 27 条由 `TODO(adapt)` 桩改为直译。
+
+| 用户号/yyn | 产生式 | 翻译要点 |
+|---|---|---|
+| 1587 / 1588 | `InsertStmt: opt_with_clause INSERT INTO insert_target insert_rest opt_on_conflict returning_clause` | 装配 `InsertStmt`；with/on conflict 兜底检查 |
+| 1588 / 1589 | `insert_target: qualified_name` | `RangeVar` + `inh = true` |
+| 1589 / 1590 | `insert_target: qualified_name AS ColId` | `makeAlias($3, NIL)` |
+| 1590 / 1591 | `insert_rest: SelectStmt` | `InsertStmt { cols = NIL, selectStmt = $1 }` |
+| 1592 / 1593 | `insert_rest: '(' insert_column_list ')' SelectStmt` | `cols = $2`、`selectStmt = $4` |
+| 1597 / 1598 | `insert_column_list: insert_column_item` | `list_make1` |
+| 1598 / 1599 | `insert_column_list: insert_column_list ',' insert_column_item` | `lappend` |
+| 1599 / 1600 | `insert_column_item: ColId opt_indirection` | `ResTarget { name, indirection, val = NULL, location = @1 }`；非空 indirection 拒绝 |
+| 1603 / 1604 | `opt_on_conflict: %empty` | `Node::Empty`（上游 `NULL`） |
+| 1606 / 1607 | `returning_clause: RETURNING target_list` | `$$ = $2` |
+| 1607 / 1608 | `returning_clause: %empty` | `Vec::new()`（上游 `NIL`） |
+| 1608 / 1609 | `DeleteStmt: opt_with_clause DELETE_P FROM relation_expr_opt_alias using_clause where_or_current_clause returning_clause` | 装配 `DeleteStmt`；with/using 兜底检查 |
+| 1610 / 1611 | `using_clause: %empty` | `Vec::new()` |
+| 1627 / 1628 | `UpdateStmt: opt_with_clause UPDATE relation_expr_opt_alias SET set_clause_list from_clause where_or_current_clause returning_clause` | 装配 `UpdateStmt`；with/from 兜底检查 |
+| 1628 / 1629 | `set_clause_list: set_clause` | `$$ = $1` |
+| 1629 / 1630 | `set_clause_list: set_clause_list ',' set_clause` | `list_concat` → `Vec::append` |
+| 1630 / 1631 | `set_clause: set_target '=' a_expr` | `target.val = $3`；`list_make1` |
+| 1632 / 1633 | `set_target: ColId opt_indirection` | `ResTarget { name, indirection, val = NULL, location = @1 }`；非空 indirection 拒绝 |
+| 1633 / 1634 | `set_target_list: set_target` | `list_make1` |
+| 1634 / 1635 | `set_target_list: set_target_list ',' set_target` | `lappend` |
+| 1700 / 1701 | `opt_with_clause: with_clause` | `$$ = $1`（非空已在 `with_clause` 拒绝） |
+| 1701 / 1702 | `opt_with_clause: %empty` | `Node::Empty`（上游 `NULL`） |
+| 1785 / 1786 | `values_clause: VALUES '(' expr_list ')'` | `SelectStmt { valuesLists = list_make1($3) }` |
+| 1786 / 1787 | `values_clause: values_clause ',' '(' expr_list ')'` | `valuesLists` 追加一行 |
+| 1680 / 1681 | `simple_select: values_clause` | `$$ = $1` |
+| 1835 / 1836 | `relation_expr_opt_alias: relation_expr` | `$$ = $1` |
+| 1836 / 1837 | `relation_expr_opt_alias: relation_expr ColId` | `$1.alias = Alias { $2, NIL }` |
+| 1837 / 1838 | `relation_expr_opt_alias: relation_expr AS ColId` | 同上（`$3`） |
+| 1852 / 1853 | `where_or_current_clause: WHERE a_expr` | `$$ = $2` |
+| 1854 / 1855 | `where_or_current_clause: %empty` | `Node::Empty`（上游 `NULL`） |
+
+### 5.1.1 显式拒绝臂（107 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -750,9 +885,13 @@ golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
 | 1766 `empty_grouping_set`、1767 `rollup_clause`、1768 `cube_clause`、1769 `grouping_sets_clause` | 4 | 同上（内层先归约，成功拦截） |
 | 1776、1777 `for_locking_items` | 2 | `FOR UPDATE/SHARE is not supported` |
 | 2156 `window_clause: WINDOW window_definition_list` | 1 | `WINDOW clause is not supported` |
-| 1680 `simple_select: values_clause` | 1 | `VALUES is not supported`（防线；内层 `values_clause` 已先报错） |
 | 1681 `simple_select: TABLE relation_expr` | 1 | `TABLE is not supported`（锚 `@1` = TABLE） |
-| 1785、1786 `values_clause` ×2 | 2 | `VALUES is not supported`（`valuesLists` 未建模） |
+| 1591、1593 `insert_rest: [cols] OVERRIDING …` | 2 | `OVERRIDING is not supported` |
+| 1594 `insert_rest: DEFAULT VALUES` | 1 | `DEFAULT VALUES is not supported` |
+| 1600、1601 `opt_on_conflict` 非空形态 | 2 | `ON CONFLICT is not supported`（锚 `@1` = ON） |
+| 1609 `using_clause: USING from_list` | 1 | `DELETE ... USING is not supported`（锚 `@1` = USING） |
+| 1631 `set_clause: '(' set_target_list ')' '=' a_expr` | 1 | `multi-column UPDATE SET is not supported`（锚 `@1` = `(`） |
+| 1853 `where_or_current_clause: WHERE CURRENT_P OF cursor_name` | 1 | `WHERE CURRENT OF is not supported`（锚 WHERE） |
 
 ### 5.2 归约路径上未翻译、但默认值恰好等价（**不计入已翻译**）
 
@@ -795,7 +934,8 @@ golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,861 个动作臂未翻译（DML/DDL/utility/其余表达式运算符族等）。
+- 其余 1,826 个动作臂未翻译（DDL/utility/其余表达式运算符族等；DML 已在
+  第八片直译）。
 - 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
   `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
   `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
@@ -803,7 +943,12 @@ golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
 - `WINDOW` / `WITH`（CTE）/ `SELECT INTO` / `FOR UPDATE/SHARE` 子句、
   `ORDER BY … USING`、grouping set 族均未译且已显式拒绝。集合运算
   （`UNION`/`INTERSECT`/`EXCEPT`）与括号 SELECT 自第七片起已支持；
-  `VALUES` / `TABLE` 语句自第七片起显式拒绝（此前是静默桩）。
+  `VALUES` / `valuesLists` 自第八片起已支持（`INSERT … VALUES` 复用），
+  `TABLE` 语句自第七片起显式拒绝。
+- DML 自第八片起支持：`INSERT [(cols)] VALUES/SELECT [RETURNING]`、
+  `UPDATE SET … [WHERE] [RETURNING]`、`DELETE FROM … [WHERE] [RETURNING]`；
+  `WITH` / `ON CONFLICT` / `OVERRIDING` / `DEFAULT VALUES` / `UPDATE … FROM` /
+  `DELETE … USING` / `WHERE CURRENT OF` / 多列赋值 / 目标列下标均显式拒绝。
 - 括号 SELECT（`select_with_parens`）已直译：顶层 `(SELECT 1)`、
   `(SELECT … UNION …)` 等产出真实 `SelectStmt`（括号不入 AST）；但
   **子查询**形态（`c_expr` 标量子查询、`EXISTS`/`ARRAY`、`IN (subquery)`、
@@ -884,7 +1029,7 @@ golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第七片后 = 1,861）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第八片后 = 1,826）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -898,4 +1043,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_roundtrip'
 # 10) 第七片 golden（集合运算 UNION/INTERSECT/EXCEPT + 括号 SELECT + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_setop_roundtrip'
+# 11) 第八片 golden（DML INSERT/UPDATE/DELETE + VALUES + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_roundtrip'
 ```

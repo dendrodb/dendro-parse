@@ -28,9 +28,9 @@
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, ColumnRef, FuncCall, JoinExpr, JoinType,
-    LimitOption, Node, NullTest, NullTestType, ParseTree, RangeVar, SelectStmt, SetOperation,
-    SortBy, SortByDir, SortByNulls,
+    AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, ColumnRef, DeleteStmt, FuncCall, InsertStmt,
+    JoinExpr, JoinType, LimitOption, Node, NullTest, NullTestType, OverridingKind, ParseTree,
+    RangeVar, SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls, UpdateStmt,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -50,13 +50,132 @@ fn stmt_sql(node: &Node) -> String {
     match node {
         Node::RawStmt(raw) => stmt_sql(&raw.stmt),
         Node::SelectStmt(sel) => select_sql(sel),
+        Node::InsertStmt(ins) => insert_sql(ins),
+        Node::UpdateStmt(upd) => update_sql(upd),
+        Node::DeleteStmt(del) => delete_sql(del),
         other => unsupported(other),
     }
+}
+
+/// `INSERT INTO relation [(cols)] <VALUES|SELECT> [RETURNING …]`。
+///
+/// `WITH` / `ON CONFLICT` / `OVERRIDING` / `DEFAULT VALUES` 在解析期显式拒绝；
+/// 若手工构造出这些形态则整句标记 unsupported，绝不静默丢冲突/覆盖语义。
+fn insert_sql(n: &InsertStmt) -> String {
+    if !n.with_clause.is_empty()
+        || !n.on_conflict_clause.is_empty()
+        || n.override_kind != OverridingKind::None
+        || n.select_stmt.is_empty()
+    {
+        return "/* unsupported: InsertStmt clauses */".to_string();
+    }
+    let mut out = String::from("INSERT INTO ");
+    out.push_str(&rangevar_sql(&n.relation));
+    if !n.cols.is_empty() {
+        out.push_str(" (");
+        for (i, col) in n.cols.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            match col {
+                Node::ResTarget(rt) if !rt.indirection.is_empty() || rt.name.is_none() => {
+                    return "/* unsupported: INSERT column list */".to_string();
+                }
+                Node::ResTarget(rt) => {
+                    out.push_str(&ident(
+                        rt.name.as_deref().unwrap_or_default(),
+                        IdentCtx::Column,
+                    ));
+                }
+                _ => return "/* unsupported: INSERT column list */".to_string(),
+            }
+        }
+        out.push(')');
+    }
+    out.push(' ');
+    match n.select_stmt.as_ref() {
+        Node::SelectStmt(sel) => out.push_str(&select_sql(sel)),
+        _ => return "/* unsupported: INSERT source */".to_string(),
+    }
+    if !n.returning_list.is_empty() {
+        out.push_str(" RETURNING ");
+        out.push_str(&target_list_sql(&n.returning_list));
+    }
+    out
+}
+
+/// `UPDATE relation SET col = expr, … [WHERE …] [RETURNING …]`。
+fn update_sql(n: &UpdateStmt) -> String {
+    if !n.with_clause.is_empty() || !n.from_clause.is_empty() {
+        return "/* unsupported: UpdateStmt clauses */".to_string();
+    }
+    let mut out = String::from("UPDATE ");
+    out.push_str(&rangevar_sql(&n.relation));
+    out.push_str(" SET ");
+    for (i, item) in n.target_list.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::ResTarget(rt) = item else {
+            return "/* unsupported: UPDATE assignment */".to_string();
+        };
+        if !rt.indirection.is_empty() || rt.name.is_none() || rt.val.is_empty() {
+            return "/* unsupported: UPDATE assignment */".to_string();
+        }
+        out.push_str(&ident(
+            rt.name.as_deref().unwrap_or_default(),
+            IdentCtx::Column,
+        ));
+        out.push_str(" = ");
+        out.push_str(&expr_sql(&rt.val));
+    }
+    if !n.where_clause.is_empty() {
+        out.push_str(" WHERE ");
+        out.push_str(&expr_sql(&n.where_clause));
+    }
+    if !n.returning_list.is_empty() {
+        out.push_str(" RETURNING ");
+        out.push_str(&target_list_sql(&n.returning_list));
+    }
+    out
+}
+
+/// `DELETE FROM relation [WHERE …] [RETURNING …]`。
+fn delete_sql(n: &DeleteStmt) -> String {
+    if !n.with_clause.is_empty() || !n.using_clause.is_empty() {
+        return "/* unsupported: DeleteStmt clauses */".to_string();
+    }
+    let mut out = String::from("DELETE FROM ");
+    out.push_str(&rangevar_sql(&n.relation));
+    if !n.where_clause.is_empty() {
+        out.push_str(" WHERE ");
+        out.push_str(&expr_sql(&n.where_clause));
+    }
+    if !n.returning_list.is_empty() {
+        out.push_str(" RETURNING ");
+        out.push_str(&target_list_sql(&n.returning_list));
+    }
+    out
+}
+
+/// `target_list`：`ResTarget` 逗号列表（SELECT / RETURNING 共用）。
+fn target_list_sql(items: &[Node]) -> String {
+    let mut out = String::new();
+    for (i, t) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&target_sql(t));
+    }
+    out
 }
 
 fn select_sql(sel: &SelectStmt) -> String {
     if sel.op != SetOperation::None {
         return setop_sql(sel);
+    }
+    if !sel.values_lists.is_empty() {
+        return values_sql(sel);
     }
     let mut out = String::from("SELECT");
     out.push_str(&distinct_sql(sel));
@@ -105,6 +224,42 @@ fn select_sql(sel: &SelectStmt) -> String {
 /// 叶子 `SelectStmt` 与集合运算节点共享的尾部子句：`ORDER BY` + `LIMIT`/`OFFSET`，
 /// 以及“未建模子句非空”的显式标记。`insertSelectOptions` 会把 ORDER BY/LIMIT
 /// 挂到整个 `SelectStmt`（含集合运算节点）上，因此两侧复用同一渲染。
+/// `VALUES (…), (…)`（`SelectStmt.values_lists`；`INSERT … VALUES` 复用）。
+///
+/// 每行是上游 `List *` 的镜像 `Node::List`；尾部 `ORDER BY`/`LIMIT` 与普通
+/// SELECT 共用 [`select_tail_sql`]。正常解析路径上 `target_list`/`from_clause`
+/// 等为空；若手工填入则显式标记，避免静默丢弃。
+fn values_sql(sel: &SelectStmt) -> String {
+    let mut out = String::from("VALUES ");
+    for (i, row) in sel.values_lists.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::List(items) = row else {
+            return "/* unsupported: VALUES row */".to_string();
+        };
+        out.push('(');
+        for (j, item) in items.iter().enumerate() {
+            if j > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&expr_sql(item));
+        }
+        out.push(')');
+    }
+    out.push_str(&select_tail_sql(sel));
+    if !sel.target_list.is_empty()
+        || !sel.from_clause.is_empty()
+        || !sel.where_clause.is_empty()
+        || !sel.distinct_clause.is_empty()
+        || !sel.group_clause.is_empty()
+        || !sel.having_clause.is_empty()
+    {
+        out.push_str(" /* unsupported: VALUES with SELECT clauses */");
+    }
+    out
+}
+
 fn select_tail_sql(sel: &SelectStmt) -> String {
     let mut out = String::new();
     if !sel.sort_clause.is_empty() {
@@ -948,5 +1103,8 @@ fn node_kind(node: &Node) -> &'static str {
         Node::FuncCall(_) => "FuncCall",
         Node::List(_) => "List",
         Node::SortBy(_) => "SortBy",
+        Node::InsertStmt(_) => "InsertStmt",
+        Node::UpdateStmt(_) => "UpdateStmt",
+        Node::DeleteStmt(_) => "DeleteStmt",
     }
 }

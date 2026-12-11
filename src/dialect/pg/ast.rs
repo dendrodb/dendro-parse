@@ -6,7 +6,9 @@
 //! 表达式族（`A_Expr` 的运算符/IN/LIKE/BETWEEN、`BoolExpr` 的
 //! AND/OR/NOT、`NullTest` 的 IS [NOT] NULL、`FuncCall` 函数调用）、
 //! `DISTINCT [ON]`、`GROUP BY`/`HAVING`、`ORDER BY`（`SortBy`）与
-//! `LIMIT`/`OFFSET`（`limitCount`/`limitOffset`/`limitOption`）所实际
+//! `LIMIT`/`OFFSET`（`limitCount`/`limitOffset`/`limitOption`）、
+//! 集合运算（`SetOperation` / `larg` / `rarg`）、`VALUES`（`valuesLists`）与
+//! DML（`InsertStmt` / `UpdateStmt` / `DeleteStmt`）所实际
 //! 构造的节点与字段；字段名与上游一致（`stmt_location`/`stmt_len`/
 //! `target_list`/`sort_clause` 等按 Rust 风格命名），未入本片的字段以默认值
 //! （`Node::Empty` / `Vec::new()`）显式保留，不做静默丢弃。
@@ -52,6 +54,12 @@ pub enum Node {
     List(Vec<Node>),
     /// 排序项（`SortBy`，`ORDER BY` 列表元素）。
     SortBy(SortBy),
+    /// `INSERT` 语句（`InsertStmt`）。
+    InsertStmt(Box<InsertStmt>),
+    /// `UPDATE` 语句（`UpdateStmt`）。
+    UpdateStmt(Box<UpdateStmt>),
+    /// `DELETE` 语句（`DeleteStmt`）。
+    DeleteStmt(Box<DeleteStmt>),
 }
 
 impl Node {
@@ -97,6 +105,10 @@ pub struct SelectStmt {
     pub distinct_clause: Vec<Node>,
     /// `targetList`。
     pub target_list: Vec<Node>,
+    /// `valuesLists`：`VALUES` 的行列表，每个元素是 `Node::List`（一行表达式）。
+    /// 非空时表示该 `SelectStmt` 是 `VALUES (…), (…)`（`target_list`/`from_clause`
+    /// 为空）；`INSERT … VALUES` 经 `insert_rest: SelectStmt` 复用本字段。
+    pub values_lists: Vec<Node>,
     /// `intoClause`（对应上游 `IntoClause *`）。
     pub into_clause: Box<Node>,
     /// `fromClause`。
@@ -179,6 +191,82 @@ impl SelectStmt {
         }
         Ok(())
     }
+}
+
+/// PG `OverridingKind`（`INSERT … OVERRIDING {USER|SYSTEM} VALUE`）。
+///
+/// `OVERRIDING` 本片显式拒绝，正常路径恒为 [`OverridingKind::None`]；保留
+/// 判别值以对齐上游 `InsertStmt.override` 字段。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OverridingKind {
+    /// `OVERRIDING_NOT_SET`。
+    #[default]
+    None,
+    /// `OVERRIDING_USER_VALUE`。
+    User,
+    /// `OVERRIDING_SYSTEM_VALUE`。
+    System,
+}
+
+/// PG `InsertStmt`（`parsenodes.h`）。
+///
+/// 字段名与上游一致（Rust 风格命名）。`onConflictClause` / `withClause` 未建模
+/// （`ON CONFLICT` 与 `WITH` 均在语法动作里显式拒绝）：空形态分别用
+/// `Node::Empty` 表示上游 `NULL`。`selectStmt` 为 `INSERT … VALUES` 或
+/// `INSERT … SELECT` 的源查询（`Node::SelectStmt`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InsertStmt {
+    /// `relation`（目标表，含可选 `AS alias`）。
+    pub relation: RangeVar,
+    /// `cols`（`INSERT INTO t (a, b)` 的目标列，元素为 `ResTarget`，`val` 为空）。
+    pub cols: Vec<Node>,
+    /// `selectStmt`（源查询：`VALUES` 或 `SELECT`；`DEFAULT VALUES` 已拒绝）。
+    pub select_stmt: Box<Node>,
+    /// `onConflictClause`（`ON CONFLICT` 显式拒绝，恒为 `Node::Empty`）。
+    pub on_conflict_clause: Box<Node>,
+    /// `returningList`（`RETURNING` 的 `ResTarget` 列表；无则空）。
+    pub returning_list: Vec<Node>,
+    /// `withClause`（`WITH` 显式拒绝，恒为 `Node::Empty`）。
+    pub with_clause: Box<Node>,
+    /// `override`（`OVERRIDING` 显式拒绝，恒为 [`OverridingKind::None`]）。
+    pub override_kind: OverridingKind,
+}
+
+/// PG `UpdateStmt`（`parsenodes.h`）。
+///
+/// `targetList` 的元素是 `ResTarget { name, val }`（`SET col = expr`）；
+/// `UPDATE … FROM` 显式拒绝，`fromClause` 正常路径恒为空。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UpdateStmt {
+    /// `relation`（目标表，含可选别名）。
+    pub relation: RangeVar,
+    /// `targetList`（`SET` 赋值列表，元素为 `ResTarget`）。
+    pub target_list: Vec<Node>,
+    /// `whereClause`（`Node::Empty` = 无 WHERE）。
+    pub where_clause: Box<Node>,
+    /// `fromClause`（`UPDATE … FROM` 显式拒绝，正常路径恒为空）。
+    pub from_clause: Vec<Node>,
+    /// `returningList`（`RETURNING` 的 `ResTarget` 列表；无则空）。
+    pub returning_list: Vec<Node>,
+    /// `withClause`（`WITH` 显式拒绝，恒为 `Node::Empty`）。
+    pub with_clause: Box<Node>,
+}
+
+/// PG `DeleteStmt`（`parsenodes.h`）。
+///
+/// `DELETE … USING` 显式拒绝，`usingClause` 正常路径恒为空。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeleteStmt {
+    /// `relation`（目标表，含可选别名）。
+    pub relation: RangeVar,
+    /// `usingClause`（`DELETE … USING` 显式拒绝，正常路径恒为空）。
+    pub using_clause: Vec<Node>,
+    /// `whereClause`（`Node::Empty` = 无 WHERE）。
+    pub where_clause: Box<Node>,
+    /// `returningList`（`RETURNING` 的 `ResTarget` 列表；无则空）。
+    pub returning_list: Vec<Node>,
+    /// `withClause`（`WITH` 显式拒绝，恒为 `Node::Empty`）。
+    pub with_clause: Box<Node>,
 }
 
 /// PG `ResTarget`。
@@ -865,4 +953,13 @@ pub struct CoreYySType {
     /// 上游是 `WindowDef *`，`NULL` 用 `Option::None` 表示。`OVER` 子句本片
     /// 显式拒绝，正常路径恒为 `None`）
     pub windef: Option<WindowDef>,
+    /// `%type <istmt>`（insert_rest；上游是 `InsertStmt *`，这里用值类型 +
+    /// `Node::InsertStmt` 包装）
+    pub istmt: InsertStmt,
+    /// `%type <onconflict>`（opt_on_conflict；上游是 `OnConflictClause *`，
+    /// `ON CONFLICT` 显式拒绝，空形态用 `Node::Empty` 占位）
+    pub onconflict: Node,
+    /// `%type <with>`（with_clause / opt_with_clause；上游是 `WithClause *`，
+    /// `WITH` 显式拒绝，空形态用 `Node::Empty` 占位）
+    pub with: Node,
 }
