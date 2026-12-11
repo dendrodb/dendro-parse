@@ -1,0 +1,48 @@
+# TODO — dendro-parse（SQL 解析实现）
+
+- 基线：`main` @ `e8db1b4`（2026-12-11 review）
+- 边界：本仓负责 SQL 文本 → 方言 AST；spec 见 `dendro-ir/spec/sql-frontend.allium`
+- 架构问题见 [ARCH-TODO.md](ARCH-TODO.md)
+
+## P0 — 解析闭环
+
+- [ ] **PP1 PG P1：AST/动作直译完成**
+  - 现状：`docs/PROGRESS.md` 显示 PG 奠基已提交（519 终端/3285 规则/6223 状态），
+    YyLexer 接胶与端到端 smoke 已绿；AST 节点镜像与动作直译仍待补全。
+  - 验收：PG 16 常用语句（SELECT/DML/DDL/CTE/窗口/事务）AST 与上游 `pg_query` 对齐；
+    golden 语料 + 错误位置测试。
+
+- [ ] **PP2 PG 验收语料与缺口清单**
+  - 要求：建立 PG slt/golden 语料，逐语句标注 supported/unsupported；禁止静默降级。
+  - 验收：CI 分类基线与 oracle 零错位。
+
+- [ ] **PP3 MySQL P2**
+  - 现状：`sql_yacc.yy @ mysql-8.0.46` 未开始，`%expect 63` 冲突需处理。
+  - 验收：bison 表提取 + AST 镜像 + 可解析语句覆盖率清单 + golden。
+
+- [ ] **PP4 SQLite P0 边界收口**
+  - 现状：虚拟表族 13 条规则显式 Unsupported；WITHIN GROUP 依赖 build flag。
+  - 验收：明确产品是否需要 vtab/ORDERED SET；若需要则实现，否则在 README/错误信息中冻结。
+
+## P1 — 契约与工程
+
+- [ ] **PP5 稳定 AST 接口与版本**
+  - 现状：AST 为上游节点镜像，未声明版本/兼容策略；dendro-sql 钉旧 rev。
+  - 验收：AST schema 版本号 + 语义化变更规则 + 与 dendro-sql 的 conformance 测试。
+
+- [ ] **PP6 错误模型**
+  - 要求：语法错误带位置；unsupported 带产生式名；错误码映射到 SQLSTATE（与
+    `dendro-ir/spec/wire.allium` 对齐）。
+  - 验收：错误 golden + 与 dendro-sql 的协议错误映射测试。
+
+- [ ] **PP7 上游 grammar 同步 SOP**
+  - 现状：`docs/UPSTREAM-GRAMMAR.md` 已有锁定与抓取流程。
+  - 验收：升级脚本可复现；升级后全量 golden/roundtrip 绿。
+
+- [ ] **PP8 性能与内存纪律**
+  - 要求：大 SQL/深嵌套不 OOM；解析时间有基准；遵守 HANDOFF 的 1G 内存约束。
+  - 验收：深嵌套/大 IN 列表/长表达式基准与上限。
+
+- [ ] **PP9 与 dendro-sql 的 lowering 契约**
+  - 要求：dendro-sql WS1 直接从方言 AST lowering 到 Plan IR；本仓提供稳定遍历 API。
+  - 验收：PG/SQLite 各一组 AST→Plan IR 端到端测试。
