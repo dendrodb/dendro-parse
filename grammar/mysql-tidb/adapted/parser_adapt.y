@@ -11030,7 +11030,10 @@ DefaultTrueDistinctOpt:
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 集合运算片：`SetOprOpt: DefaultTrueDistinctOpt` 的“未写 = DISTINCT”语义。
+// 空规则置 true；`DistinctOpt` 分支（ALL=false / DISTINCT=true）默认直通
+// `<item>` 同标签克隆。`SetOpr` 再按 `$2 == false` 反转成 `*All` 变体。
+$$ = ast::Item::Bool(true);
 }
 |	DistinctOpt
 
@@ -13353,7 +13356,10 @@ SelectStmtWithClause:
 // C: 		sel.With = $1.(*ast.WithClause)
 // C: 		$$ = sel
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 集合运算片：WITH/CTE 未译——显式拒绝；否则 `<statement>` 默认克隆会把
+// 内层 SelectStmt 静默上传（WITH 子句被丢弃）。
+yyerror(&yyflocs[(1) - 1], "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 |	WithClause SubSelect
 	{
@@ -13372,7 +13378,9 @@ SelectStmtWithClause:
 // C: 		}
 // C: 		$$ = sel
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 集合运算片：WITH/CTE 未译——显式拒绝。
+yyerror(&yyflocs[(1) - 1], "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 
 WithClause:
@@ -14977,7 +14985,23 @@ SubSelect:
 // C: 		rs.SetText(parser.lexer.client, src[yyS[yypt-1].offset:yyS[yypt].offset])
 // C: 		$$ = &ast.SubqueryExpr{Query: rs}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 集合运算片：`SubSelect` 是 `<expr>`（上游 `*ast.SubqueryExpr`）。这里只
+// 构造 `SubqueryExpr{Query}`；`SetText` 是 projection 源文本切片，本片
+// `SelectField.text` 恒空，跳过。`SimpleExpr: SubSelect` 仍是显式拒绝，
+// 因此本节点目前只经集合运算操作数路径进入 AST。
+let v_stmt: ast::Statement = (::std::mem::take(&mut yyframe[(2) - 1])).statement;
+match v_stmt {
+    ast::Statement::Select(v_sel) => {
+        (yyval).expr = ast::Expr::SubqueryExpr(ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(v_sel)),
+            offset: yyflocs[(1) - 1].first,
+        });
+    }
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: select statement");
+        YYERROR();
+    }
+}
 }
 |	'(' SetOprStmt ')'
 	{
@@ -14987,7 +15011,19 @@ SubSelect:
 // C: 		rs.SetText(parser.lexer.client, src[yyS[yypt-1].offset:yyS[yypt].offset])
 // C: 		$$ = &ast.SubqueryExpr{Query: rs}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_stmt: ast::Statement = (::std::mem::take(&mut yyframe[(2) - 1])).statement;
+match v_stmt {
+    ast::Statement::SetOpr(v_set) => {
+        (yyval).expr = ast::Expr::SubqueryExpr(ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::SetOpr(v_set)),
+            offset: yyflocs[(1) - 1].first,
+        });
+    }
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operation statement");
+        YYERROR();
+    }
+}
 }
 |	'(' SelectStmtWithClause ')'
 	{
@@ -15006,7 +15042,9 @@ SubSelect:
 // C: 			$$ = &ast.SubqueryExpr{Query: rs}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 集合运算片：WITH/CTE 未译——显式拒绝（绝不静默丢弃 WITH 子句）。
+yyerror(&yyflocs[(1) - 1], "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 |	'(' SubSelect ')'
 	{
@@ -15032,7 +15070,22 @@ SubSelect:
 // C: 			$$ = &ast.SubqueryExpr{Query: rs}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 去掉多余括号（`((SELECT 1))`）：本片 `SubqueryExpr.Query` 已直接指向
+// SelectStmt/SetOprStmt（不会嵌套 SubqueryExpr），保持上游语义；外层括号
+// 起点覆盖 offset。
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(2) - 1])).expr;
+match v_expr {
+    ast::Expr::SubqueryExpr(v_sub) => {
+        (yyval).expr = ast::Expr::SubqueryExpr(ast::SubqueryExpr {
+            query: v_sub.query,
+            offset: yyflocs[(1) - 1].first,
+        });
+    }
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: subquery expression");
+        YYERROR();
+    }
+}
 }
 
 // See https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html
@@ -15178,7 +15231,9 @@ SetOprStmt:
 // C: 		setOpr.With = $1.(*ast.WithClause)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 集合运算片：WITH/CTE 未译——显式拒绝，绝不静默丢弃 WITH 子句。
+yyerror(&@1, "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 |	WithClause SetOprStmtWoutLimitOrderBy
 	{
@@ -15187,7 +15242,9 @@ SetOprStmt:
 // C: 		setOpr.With = $1.(*ast.WithClause)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 集合运算片：WITH/CTE 未译——显式拒绝，绝不静默丢弃 WITH 子句。
+yyerror(&@1, "unsupported: WITH clause (CTE)");
+YYERROR();
 }
 
 // See https://dev.mysql.com/doc/refman/5.7/en/union.html
@@ -15212,7 +15269,54 @@ SetOprStmtWoutLimitOrderBy:
 // C: 		setOpr.SelectList.Selects = append(setOpr.SelectList.Selects, st)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 尾操作数 `SelectStmt`：其 ORDER BY / LIMIT 上提到 SetOprStmt，随后在
+// SelectStmt 上清空（与上游同序）。`setLastSelectFieldText` 只写 projection
+// 源文本切片，本片 `SelectField.text` 恒空，跳过。
+let v_nodes_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut v_selects = match v_nodes_item {
+    ast::Item::SetOprNodes(v) => v,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_tp_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_tp = match v_tp_item {
+    ast::Item::SetOprType(t) => t,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operator");
+        YYERROR();
+        ast::SetOprType::Union
+    }
+};
+let v_stmt: ast::Statement = (::std::mem::take(&mut yyframe[(3) - 1])).statement;
+let mut st = match v_stmt {
+    ast::Statement::Select(s) => *s,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+st.after_set_operator = Some(v_tp);
+let v_order_by = st.order_by.take();
+let v_limit = st.limit.take();
+v_selects.push(ast::SetOprItem::Select(Box::new(st)));
+let v_offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::SetOpr(Box::new(ast::SetOprStmt {
+    select_list: ast::SetOprSelectList {
+        selects: v_selects,
+        after_set_operator: None,
+        limit: None,
+        order_by: None,
+        offset: v_offset,
+    },
+    order_by: v_order_by,
+    limit: v_limit,
+    is_in_braces: false,
+    offset: v_offset,
+}));
 }
 |	SetOprClauseList SetOpr SubSelect
 	{
@@ -15244,7 +15348,62 @@ SetOprStmtWoutLimitOrderBy:
 // C: 		setOpr := &ast.SetOprStmt{SelectList: &ast.SetOprSelectList{Selects: setOprList}}
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 尾操作数 `SubSelect`：解包成嵌套 `SetOprSelectList`（`from_subquery` 复刻
+// 上游两分支；`With` 恒 nil，CTE 走显式拒绝）。
+let v_nodes_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut v_selects = match v_nodes_item {
+    ast::Item::SetOprNodes(v) => v,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_tp_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_tp = match v_tp_item {
+    ast::Item::SetOprType(t) => t,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operator");
+        YYERROR();
+        ast::SetOprType::Union
+    }
+};
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(3) - 1])).expr;
+let v_sub = match v_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: subquery expression");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: yyflocs[(3) - 1].first,
+        }
+    }
+};
+let mut v_inner = match ast::SetOprSelectList::from_subquery(v_sub) {
+    Some(l) => l,
+    None => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: set operation select clause");
+        YYERROR();
+        ast::SetOprSelectList::default()
+    }
+};
+v_inner.after_set_operator = Some(v_tp);
+v_selects.push(ast::SetOprItem::SelectList(Box::new(v_inner)));
+let v_offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::SetOpr(Box::new(ast::SetOprStmt {
+    select_list: ast::SetOprSelectList {
+        selects: v_selects,
+        after_set_operator: None,
+        limit: None,
+        order_by: None,
+        offset: v_offset,
+    },
+    order_by: None,
+    limit: None,
+    is_in_braces: false,
+    offset: v_offset,
+}));
 }
 
 SetOprStmtWithLimitOrderBy:
@@ -15277,7 +15436,69 @@ SetOprStmtWithLimitOrderBy:
 // C: 		setOpr.OrderBy = $4.(*ast.OrderByClause)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_nodes_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut v_selects = match v_nodes_item {
+    ast::Item::SetOprNodes(v) => v,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_tp_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_tp = match v_tp_item {
+    ast::Item::SetOprType(t) => t,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operator");
+        YYERROR();
+        ast::SetOprType::Union
+    }
+};
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(3) - 1])).expr;
+let v_sub = match v_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: subquery expression");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: yyflocs[(3) - 1].first,
+        }
+    }
+};
+let mut v_inner = match ast::SetOprSelectList::from_subquery(v_sub) {
+    Some(l) => l,
+    None => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: set operation select clause");
+        YYERROR();
+        ast::SetOprSelectList::default()
+    }
+};
+v_inner.after_set_operator = Some(v_tp);
+v_selects.push(ast::SetOprItem::SelectList(Box::new(v_inner)));
+let v_ob_item: ast::Item = (::std::mem::take(&mut yyframe[(4) - 1])).item;
+let v_order_by = match v_ob_item {
+    ast::Item::OrderByClause(ob) => Some(ob),
+    _ => {
+        yyerror(&yyflocs[(4) - 1], "unsupported: ORDER BY clause");
+        YYERROR();
+        None
+    }
+};
+let v_offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::SetOpr(Box::new(ast::SetOprStmt {
+    select_list: ast::SetOprSelectList {
+        selects: v_selects,
+        after_set_operator: None,
+        limit: None,
+        order_by: None,
+        offset: v_offset,
+    },
+    order_by: v_order_by,
+    limit: None,
+    is_in_braces: false,
+    offset: v_offset,
+}));
 }
 |	SetOprClauseList SetOpr SubSelect SelectStmtLimit
 	{
@@ -15308,7 +15529,69 @@ SetOprStmtWithLimitOrderBy:
 // C: 		setOpr.Limit = $4.(*ast.Limit)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_nodes_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut v_selects = match v_nodes_item {
+    ast::Item::SetOprNodes(v) => v,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_tp_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_tp = match v_tp_item {
+    ast::Item::SetOprType(t) => t,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operator");
+        YYERROR();
+        ast::SetOprType::Union
+    }
+};
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(3) - 1])).expr;
+let v_sub = match v_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: subquery expression");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: yyflocs[(3) - 1].first,
+        }
+    }
+};
+let mut v_inner = match ast::SetOprSelectList::from_subquery(v_sub) {
+    Some(l) => l,
+    None => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: set operation select clause");
+        YYERROR();
+        ast::SetOprSelectList::default()
+    }
+};
+v_inner.after_set_operator = Some(v_tp);
+v_selects.push(ast::SetOprItem::SelectList(Box::new(v_inner)));
+let v_lim_item: ast::Item = (::std::mem::take(&mut yyframe[(4) - 1])).item;
+let v_limit = match v_lim_item {
+    ast::Item::Limit(lim) => Some(lim),
+    _ => {
+        yyerror(&yyflocs[(4) - 1], "unsupported: LIMIT clause");
+        YYERROR();
+        None
+    }
+};
+let v_offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::SetOpr(Box::new(ast::SetOprStmt {
+    select_list: ast::SetOprSelectList {
+        selects: v_selects,
+        after_set_operator: None,
+        limit: None,
+        order_by: None,
+        offset: v_offset,
+    },
+    order_by: None,
+    limit: v_limit,
+    is_in_braces: false,
+    offset: v_offset,
+}));
 }
 |	SetOprClauseList SetOpr SubSelect OrderBy SelectStmtLimit
 	{
@@ -15340,7 +15623,78 @@ SetOprStmtWithLimitOrderBy:
 // C: 		setOpr.Limit = $5.(*ast.Limit)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_nodes_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut v_selects = match v_nodes_item {
+    ast::Item::SetOprNodes(v) => v,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_tp_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_tp = match v_tp_item {
+    ast::Item::SetOprType(t) => t,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operator");
+        YYERROR();
+        ast::SetOprType::Union
+    }
+};
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(3) - 1])).expr;
+let v_sub = match v_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: subquery expression");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: yyflocs[(3) - 1].first,
+        }
+    }
+};
+let mut v_inner = match ast::SetOprSelectList::from_subquery(v_sub) {
+    Some(l) => l,
+    None => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: set operation select clause");
+        YYERROR();
+        ast::SetOprSelectList::default()
+    }
+};
+v_inner.after_set_operator = Some(v_tp);
+v_selects.push(ast::SetOprItem::SelectList(Box::new(v_inner)));
+let v_ob_item: ast::Item = (::std::mem::take(&mut yyframe[(4) - 1])).item;
+let v_order_by = match v_ob_item {
+    ast::Item::OrderByClause(ob) => Some(ob),
+    _ => {
+        yyerror(&yyflocs[(4) - 1], "unsupported: ORDER BY clause");
+        YYERROR();
+        None
+    }
+};
+let v_lim_item: ast::Item = (::std::mem::take(&mut yyframe[(5) - 1])).item;
+let v_limit = match v_lim_item {
+    ast::Item::Limit(lim) => Some(lim),
+    _ => {
+        yyerror(&yyflocs[(5) - 1], "unsupported: LIMIT clause");
+        YYERROR();
+        None
+    }
+};
+let v_offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::SetOpr(Box::new(ast::SetOprStmt {
+    select_list: ast::SetOprSelectList {
+        selects: v_selects,
+        after_set_operator: None,
+        limit: None,
+        order_by: None,
+        offset: v_offset,
+    },
+    order_by: v_order_by,
+    limit: v_limit,
+    is_in_braces: false,
+    offset: v_offset,
+}));
 }
 |	SubSelect OrderBy
 	{
@@ -15356,7 +15710,49 @@ SetOprStmtWithLimitOrderBy:
 // C: 		setOpr.OrderBy = $2.(*ast.OrderByClause)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(1) - 1])).expr;
+let v_sub = match v_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: subquery expression");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: yyflocs[(1) - 1].first,
+        }
+    }
+};
+let v_inner = match ast::SetOprSelectList::from_subquery(v_sub) {
+    Some(l) => l,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select clause");
+        YYERROR();
+        ast::SetOprSelectList::default()
+    }
+};
+let v_ob_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_order_by = match v_ob_item {
+    ast::Item::OrderByClause(ob) => Some(ob),
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: ORDER BY clause");
+        YYERROR();
+        None
+    }
+};
+let v_offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::SetOpr(Box::new(ast::SetOprStmt {
+    select_list: ast::SetOprSelectList {
+        selects: vec![ast::SetOprItem::SelectList(Box::new(v_inner))],
+        after_set_operator: None,
+        limit: None,
+        order_by: None,
+        offset: v_offset,
+    },
+    order_by: v_order_by,
+    limit: None,
+    is_in_braces: false,
+    offset: v_offset,
+}));
 }
 |	SubSelect SelectStmtLimit
 	{
@@ -15372,7 +15768,49 @@ SetOprStmtWithLimitOrderBy:
 // C: 		setOpr.Limit = $2.(*ast.Limit)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(1) - 1])).expr;
+let v_sub = match v_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: subquery expression");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: yyflocs[(1) - 1].first,
+        }
+    }
+};
+let v_inner = match ast::SetOprSelectList::from_subquery(v_sub) {
+    Some(l) => l,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select clause");
+        YYERROR();
+        ast::SetOprSelectList::default()
+    }
+};
+let v_lim_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_limit = match v_lim_item {
+    ast::Item::Limit(lim) => Some(lim),
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: LIMIT clause");
+        YYERROR();
+        None
+    }
+};
+let v_offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::SetOpr(Box::new(ast::SetOprStmt {
+    select_list: ast::SetOprSelectList {
+        selects: vec![ast::SetOprItem::SelectList(Box::new(v_inner))],
+        after_set_operator: None,
+        limit: None,
+        order_by: None,
+        offset: v_offset,
+    },
+    order_by: None,
+    limit: v_limit,
+    is_in_braces: false,
+    offset: v_offset,
+}));
 }
 |	SubSelect OrderBy SelectStmtLimit
 	{
@@ -15389,7 +15827,58 @@ SetOprStmtWithLimitOrderBy:
 // C: 		setOpr.Limit = $3.(*ast.Limit)
 // C: 		$$ = setOpr
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(1) - 1])).expr;
+let v_sub = match v_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: subquery expression");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: yyflocs[(1) - 1].first,
+        }
+    }
+};
+let v_inner = match ast::SetOprSelectList::from_subquery(v_sub) {
+    Some(l) => l,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select clause");
+        YYERROR();
+        ast::SetOprSelectList::default()
+    }
+};
+let v_ob_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_order_by = match v_ob_item {
+    ast::Item::OrderByClause(ob) => Some(ob),
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: ORDER BY clause");
+        YYERROR();
+        None
+    }
+};
+let v_lim_item: ast::Item = (::std::mem::take(&mut yyframe[(3) - 1])).item;
+let v_limit = match v_lim_item {
+    ast::Item::Limit(lim) => Some(lim),
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: LIMIT clause");
+        YYERROR();
+        None
+    }
+};
+let v_offset = yyflocs[(1) - 1].first;
+(yyval).statement = ast::Statement::SetOpr(Box::new(ast::SetOprStmt {
+    select_list: ast::SetOprSelectList {
+        selects: vec![ast::SetOprItem::SelectList(Box::new(v_inner))],
+        after_set_operator: None,
+        limit: None,
+        order_by: None,
+        offset: v_offset,
+    },
+    order_by: v_order_by,
+    limit: v_limit,
+    is_in_braces: false,
+    offset: v_offset,
+}));
 }
 
 SetOprClauseList:
@@ -15411,7 +15900,42 @@ SetOprClauseList:
 // C: 		}
 // C: 		$$ = append(setOprList1, setOprList2...)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_list1_item: ast::Item = (::std::mem::take(&mut yyframe[(1) - 1])).item;
+let mut v_list1 = match v_list1_item {
+    ast::Item::SetOprNodes(v) => v,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select clause list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_tp_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_tp = match v_tp_item {
+    ast::Item::SetOprType(t) => t,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operator");
+        YYERROR();
+        ast::SetOprType::Union
+    }
+};
+let v_list2_item: ast::Item = (::std::mem::take(&mut yyframe[(3) - 1])).item;
+let mut v_list2 = match v_list2_item {
+    ast::Item::SetOprNodes(v) => v,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: set operation select clause");
+        YYERROR();
+        Vec::new()
+    }
+};
+match v_list2.first_mut() {
+    Some(v_first) => v_first.set_after_set_operator(v_tp),
+    None => {
+        yyerror(&yyflocs[(3) - 1], "unsupported: set operation select clause list");
+        YYERROR();
+    }
+}
+v_list1.extend(v_list2);
+$$ = ast::Item::SetOprNodes(v_list1);
 }
 
 SetOprClause:
@@ -15420,7 +15944,16 @@ SetOprClause:
 
 // C: 		$$ = []ast.Node{$1.(*ast.SelectStmt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_stmt: ast::Statement = (::std::mem::take(&mut yyframe[(1) - 1])).statement;
+match v_stmt {
+    ast::Statement::Select(s) => {
+        $$ = ast::Item::SetOprNodes(vec![ast::SetOprItem::Select(s)]);
+    }
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: select statement");
+        YYERROR();
+    }
+}
 }
 |	SubSelect
 	{
@@ -15434,7 +15967,27 @@ SetOprClause:
 // C: 		}
 // C: 		$$ = setOprList
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(1) - 1])).expr;
+let v_sub = match v_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: subquery expression");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: yyflocs[(1) - 1].first,
+        }
+    }
+};
+match ast::SetOprSelectList::from_subquery(v_sub) {
+    Some(l) => {
+        $$ = ast::Item::SetOprNodes(vec![ast::SetOprItem::SelectList(Box::new(l))]);
+    }
+    None => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: set operation select clause");
+        YYERROR();
+    }
+}
 }
 
 SetOpr:
@@ -15448,7 +16001,17 @@ SetOpr:
 // C: 		}
 // C: 		$$ = &tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_opt_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_distinct = match v_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operation option");
+        YYERROR();
+        true
+    }
+};
+let v_tp = if v_distinct { ast::SetOprType::Union } else { ast::SetOprType::UnionAll };
+$$ = ast::Item::SetOprType(v_tp);
 }
 |	"EXCEPT" SetOprOpt
 	{
@@ -15460,7 +16023,17 @@ SetOpr:
 // C: 		}
 // C: 		$$ = &tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_opt_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_distinct = match v_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operation option");
+        YYERROR();
+        true
+    }
+};
+let v_tp = if v_distinct { ast::SetOprType::Except } else { ast::SetOprType::ExceptAll };
+$$ = ast::Item::SetOprType(v_tp);
 }
 |	"INTERSECT" SetOprOpt
 	{
@@ -15472,7 +16045,17 @@ SetOpr:
 // C: 		}
 // C: 		$$ = &tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_opt_item: ast::Item = (::std::mem::take(&mut yyframe[(2) - 1])).item;
+let v_distinct = match v_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&yyflocs[(2) - 1], "unsupported: set operation option");
+        YYERROR();
+        true
+    }
+};
+let v_tp = if v_distinct { ast::SetOprType::Intersect } else { ast::SetOprType::IntersectAll };
+$$ = ast::Item::SetOprType(v_tp);
 }
 
 SetOprOpt:
@@ -17787,7 +18370,29 @@ Statement:
 // C: 		}
 // C: 		$$ = sel
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 集合运算片：顶层 `(SELECT …)` / `(… UNION …)`——解包 SubqueryExpr 并把
+// `IsInBraces` 置位（canonical unparse 重建括号）。
+let v_expr: ast::Expr = (::std::mem::take(&mut yyframe[(1) - 1])).expr;
+match v_expr {
+    ast::Expr::SubqueryExpr(v_sub) => match *v_sub.query {
+        ast::ResultSetNode::Select(mut v_sel) => {
+            v_sel.is_in_braces = true;
+            (yyval).statement = ast::Statement::Select(v_sel);
+        }
+        ast::ResultSetNode::SetOpr(mut v_set) => {
+            v_set.is_in_braces = true;
+            (yyval).statement = ast::Statement::SetOpr(v_set);
+        }
+        _ => {
+            yyerror(&yyflocs[(1) - 1], "unsupported: subquery expression");
+            YYERROR();
+        }
+    },
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "unsupported: subquery expression");
+        YYERROR();
+    }
+}
 }
 |	SetStmt
 |	SetBindingStmt

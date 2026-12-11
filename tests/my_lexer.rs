@@ -7,10 +7,11 @@
 use dendro_parse::dialect::my::lexer::{LexLit, MyLexer, MyToken, LEX_ILLEGAL};
 use dendro_parse::dialect::my::parser_gen::{
     all_, and_, as_, asc_, avg_, between_, builtinCount_, builtinGroupConcat_, builtinMax_,
-    builtinMin_, builtinSum_, by_, decLit_, desc_, distinct_, dual_, eq_, escape_, falseKwd_,
-    floatLit_, from_, ge_, group_, having_, identifier_, in_, intLit_, is_, le_, like_, limit_,
-    max_, min_, neqSynonym_, neq_, not_, null_, nulleq_, offset_, or_, order_, over_, rollup_,
-    selectKwd_, stringLit_, sum_, trueKwd_, where_, with_,
+    builtinMin_, builtinSum_, by_, decLit_, desc_, distinct_, dual_, eq_, escape_, except_,
+    falseKwd_, floatLit_, from_, ge_, group_, having_, identifier_, in_, intLit_, intersect_, is_,
+    le_, like_, limit_, max_, min_, neqSynonym_, neq_, not_, null_, nulleq_, offset_, or_, order_,
+    over_, rollup_, row_, selectKwd_, stringLit_, sum_, tableKwd_, trueKwd_, union_, values_,
+    where_, with_,
 };
 use dendro_parse::ParseError;
 
@@ -160,6 +161,36 @@ fn group_having_and_aggregate_keywords() {
     assert!(ts.iter().all(|t| t.sym == identifier_));
     assert_eq!(ts[0].sval.as_deref(), Some("group"));
     assert_eq!(ts[2].sval.as_deref(), Some("count"));
+}
+
+#[test]
+fn set_operation_keywords() {
+    // 集合运算片新增关键字：UNION/INTERSECT/EXCEPT 与 TABLE/VALUES/ROW
+    // （MySQL 保留字；不在上游 UnReservedKeyword/NotKeywordToken/TiDBKeyword）。
+    let ts = lex_all("UNION INTERSECT EXCEPT TABLE VALUES ROW");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![union_, intersect_, except_, tableKwd_, values_, row_]
+    );
+    // 关键字 token 携带原文拼写（保留输入大小写）。
+    let svals: Vec<&str> = ts.iter().map(|t| t.sval.as_deref().unwrap()).collect();
+    assert_eq!(
+        svals,
+        vec!["UNION", "INTERSECT", "EXCEPT", "TABLE", "VALUES", "ROW"]
+    );
+    // 大小写不敏感。
+    let ts = lex_all("uNiOn InTeRsEcT eXcEpT tAbLe VaLuEs RoW");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![union_, intersect_, except_, tableKwd_, values_, row_]
+    );
+    // 反引号形式仍是标识符。
+    let ts = lex_all("`union` `intersect` `except` `table` `values` `row`");
+    assert!(ts.iter().all(|t| t.sym == identifier_));
+    assert_eq!(ts[0].sval.as_deref(), Some("union"));
+    assert_eq!(ts[5].sval.as_deref(), Some("row"));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
-//! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片。
+//! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -8,7 +8,8 @@
 //! `BinaryOperationExpr`/`UnaryOperationExpr`/`ParenthesesExpr`/`IsNullExpr`/
 //! `PatternInExpr`/`BetweenExpr`/`PatternLikeOrIlikeExpr`，ORDER/LIMIT 片的
 //! `OrderByClause`/`ByItem`/`Limit`/`PositionExpr`，GROUP/HAVING/聚合片的
-//! `GroupByClause`/`HavingClause`/`AggregateFuncExpr`），`model.CIStr` 展平为
+//! `GroupByClause`/`HavingClause`/`AggregateFuncExpr`，集合运算片的
+//! `SetOprStmt`/`SetOprSelectList`/`SetOprType`/`SubqueryExpr`），`model.CIStr` 展平为
 //! `String`（本片不做大小写折叠，见 docs 的“词法偏差”）。未入本片的字段以
 //! `Option`/`Vec`/默认值显式保留，不静默丢弃。
 //!
@@ -62,11 +63,15 @@ pub enum Statement {
     Empty,
     /// `*ast.SelectStmt`
     Select(Box<SelectStmt>),
+    /// `*ast.SetOprStmt`（`UNION`/`INTERSECT`/`EXCEPT` 集合运算语句）。
+    SetOpr(Box<SetOprStmt>),
 }
 
 impl Statement {
+    /// 本片把“可入 `parse_tree.stmts` 的查询语句”统称 select（`StatementList`
+    /// 只跳过 `Empty`、拒绝 `Unsupported`）：`SelectStmt` 与 `SetOprStmt` 都算。
     pub fn is_select(&self) -> bool {
-        matches!(self, Statement::Select(_))
+        matches!(self, Statement::Select(_) | Statement::SetOpr(_))
     }
 
     pub fn is_unsupported(&self) -> bool {
@@ -97,6 +102,12 @@ pub struct SelectStmt {
     pub limit: Option<Limit>,
     /// `Kind ast.SelectStmtKind`
     pub kind: SelectStmtKind,
+    /// `AfterSetOperator *ast.SetOprType`（集合运算里紧邻其前的算子；首项为
+    /// `None`）。由 `SetOprClauseList` 动作写入。
+    pub after_set_operator: Option<SetOprType>,
+    /// `IsInBraces bool`（单独成句的 `(SELECT …)`；集合运算操作数不置位，
+    /// 与 TiDB `SubSelect` 一致）。
+    pub is_in_braces: bool,
 }
 
 /// TiDB `ast.SelectStmtOpts`（本片字段子集）。
@@ -127,6 +138,134 @@ pub enum SelectStmtKind {
     Table,
     /// `ast.SelectStmtKindValues`（2）
     Values,
+}
+
+/// TiDB `ast.SetOprType`（集合运算算子；`ALL` 变体对应上游 `UnionAll` 等）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetOprType {
+    /// `ast.Union`（`UNION` / `UNION DISTINCT`）
+    Union,
+    /// `ast.UnionAll`
+    UnionAll,
+    /// `ast.Except`（`EXCEPT` / `EXCEPT DISTINCT`）
+    Except,
+    /// `ast.ExceptAll`
+    ExceptAll,
+    /// `ast.Intersect`（`INTERSECT` / `INTERSECT DISTINCT`）
+    Intersect,
+    /// `ast.IntersectAll`
+    IntersectAll,
+}
+
+impl SetOprType {
+    /// 上游 `SetOprType.String()`（canonical SQL 拼写）。
+    pub fn sql(self) -> &'static str {
+        match self {
+            SetOprType::Union => "UNION",
+            SetOprType::UnionAll => "UNION ALL",
+            SetOprType::Except => "EXCEPT",
+            SetOprType::ExceptAll => "EXCEPT ALL",
+            SetOprType::Intersect => "INTERSECT",
+            SetOprType::IntersectAll => "INTERSECT ALL",
+        }
+    }
+}
+
+/// TiDB `ast.SetOprStmt`（`SELECT … UNION SELECT … [_ ORDER BY …] [_ LIMIT …]`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetOprStmt {
+    /// `SelectList *ast.SetOprSelectList`
+    pub select_list: SetOprSelectList,
+    /// `OrderBy *ast.OrderByClause`（尾操作数的 ORDER BY 被上提到这里）。
+    pub order_by: Option<OrderByClause>,
+    /// `Limit *ast.Limit`（尾操作数的 LIMIT 被上提到这里）。
+    pub limit: Option<Limit>,
+    /// `IsInBraces bool`（顶层 `( … UNION … )`；集合运算操作数不置位）。
+    pub is_in_braces: bool,
+    /// 首个操作数起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.SetOprSelectList`（集合运算的一个操作数分组）。
+///
+/// 顶层分组的 `selects` 元素通常是 [`SetOprItem::Select`]；带括号的操作数
+/// （`(SELECT …)` / `(… UNION …)`）是嵌套的 [`SetOprItem::SelectList`]，
+/// 与 TiDB `SetOprSelectList.Restore` 的括号规则一致。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetOprSelectList {
+    /// `Selects []ast.Node`（`*ast.SelectStmt` 或 `*ast.SetOprSelectList`）。
+    pub selects: Vec<SetOprItem>,
+    /// `AfterSetOperator *ast.SetOprType`（本分组紧邻其前的算子）。
+    pub after_set_operator: Option<SetOprType>,
+    /// `Limit *ast.Limit`（仅从被括号化的 `SetOprStmt` 解包时携带）。
+    pub limit: Option<Limit>,
+    /// `OrderBy *ast.OrderByClause`（同上）。
+    pub order_by: Option<OrderByClause>,
+    /// 分组起始字节偏移（`(` 或首操作数起点；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+impl SetOprSelectList {
+    /// `SubqueryExpr` → 分组：复刻上游 `SetOprClause` / `SetOprStmt*` 动作里
+    /// `switch x := $n.(*ast.SubqueryExpr).Query.(type)` 的两分支。
+    ///
+    /// - `SelectStmt`：`Selects = [x]`（`limit`/`order_by` 留在 `SelectStmt`）；
+    /// - `SetOprStmt`：解包 `x.SelectList.Selects` 并把 `x.Limit`/`x.OrderBy`
+    ///   挂到本分组（上游注释：child setOprStmt's limit and order should also
+    ///   make sense）。
+    ///
+    /// `TableSource`/`Join` 等非查询载荷不在本片用例内，返回 `None` 由动作
+    /// 显式拒绝（不静默）。
+    pub fn from_subquery(sub: SubqueryExpr) -> Option<SetOprSelectList> {
+        match *sub.query {
+            ResultSetNode::Select(s) => Some(SetOprSelectList {
+                selects: vec![SetOprItem::Select(s)],
+                after_set_operator: None,
+                limit: None,
+                order_by: None,
+                offset: sub.offset,
+            }),
+            ResultSetNode::SetOpr(x) => {
+                let SetOprStmt { select_list, order_by, limit, .. } = *x;
+                Some(SetOprSelectList {
+                    selects: select_list.selects,
+                    after_set_operator: None,
+                    limit,
+                    order_by,
+                    offset: sub.offset,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// TiDB `SetOprSelectList.Selects` 的元素（`*ast.SelectStmt` 或
+/// `*ast.SetOprSelectList`）。
+#[derive(Clone, Debug, PartialEq)]
+pub enum SetOprItem {
+    /// `*ast.SelectStmt`
+    Select(Box<SelectStmt>),
+    /// `*ast.SetOprSelectList`（带括号的操作数，canonical 输出括号）
+    SelectList(Box<SetOprSelectList>),
+}
+
+impl SetOprItem {
+    /// 元素紧邻其前的集合算子（`i != 0` 时用于重建 SQL；首项为 `None`）。
+    pub fn after_set_operator(&self) -> Option<SetOprType> {
+        match self {
+            SetOprItem::Select(s) => s.after_set_operator,
+            SetOprItem::SelectList(l) => l.after_set_operator,
+        }
+    }
+
+    /// 写入算子（`SetOprClauseList` 动作只需改分组首元素）。
+    pub fn set_after_set_operator(&mut self, tp: SetOprType) {
+        match self {
+            SetOprItem::Select(s) => s.after_set_operator = Some(tp),
+            SetOprItem::SelectList(l) => l.after_set_operator = Some(tp),
+        }
+    }
 }
 
 /// TiDB `ast.OrderByClause`。
@@ -269,6 +408,8 @@ pub enum Expr {
     PatternLikeOrIlikeExpr(PatternLikeOrIlikeExpr),
     /// `*ast.AggregateFuncExpr`（`COUNT`/`SUM`/`MIN`/`MAX`/`AVG`）
     AggregateFuncExpr(AggregateFuncExpr),
+    /// `*ast.SubqueryExpr`（`( SELECT … )`；集合运算片由 `SubSelect` 产生）
+    SubqueryExpr(SubqueryExpr),
     /// `*ast.PositionExpr`（`ORDER BY <整数>`；由 `ByItem` 动作改写而来）
     PositionExpr(PositionExpr),
 }
@@ -504,6 +645,19 @@ pub enum ResultSetNode {
     TableSource(TableSource),
     /// 嵌套 `*ast.Join`（`a, b, c` 与链式 JOIN 左结合）。
     Join(Box<Join>),
+    /// `*ast.SelectStmt`（`SubqueryExpr.Query`；FROM 子查询仍显式拒绝）。
+    Select(Box<SelectStmt>),
+    /// `*ast.SetOprStmt`（`SubqueryExpr.Query`；集合运算片）。
+    SetOpr(Box<SetOprStmt>),
+}
+
+/// TiDB `ast.SubqueryExpr`（本片只由 `SubSelect` 产生）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubqueryExpr {
+    /// `Query ast.ResultSetNode`（`SelectStmt` 或 `SetOprStmt`）。
+    pub query: Box<ResultSetNode>,
+    /// 左括号字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
 }
 
 /// TiDB `ast.TableSource`。
@@ -585,6 +739,11 @@ pub enum Item {
     HavingClause(HavingClause),
     /// `*ast.Limit`
     Limit(Limit),
+    /// `ast.SetOprType`（`SetOpr` 规则）。
+    SetOprType(SetOprType),
+    /// `[]ast.Node`（`SetOprClause` / `SetOprClauseList`：元素为
+    /// [`SetOprItem`]）。
+    SetOprNodes(Vec<SetOprItem>),
 }
 
 impl ResultSetNode {

@@ -17,17 +17,18 @@
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**
-  - 现状（2026-12-12 五片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
+  - 现状（2026-12-12 六片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
     （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
-    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（56,015 行，sha256
-    `120ec63a…`，`TODO(adapt)` 1,722，`yyerror(` 190）。已落地：
+    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（56,620 行，sha256
+    `e4e97b35…`，`TODO(adapt)` 1,698，`yyerror(` 243）。已落地：
     - 词法器 `src/dialect/my/lexer.rs`（标识符/反引号/整数/小数/浮点/单双引号
       字符串转义/`SELECT FROM WHERE AS TRUE FALSE NULL DUAL` + WHERE 片
       `AND OR NOT DISTINCT IS LIKE IN BETWEEN ESCAPE` + ORDER/LIMIT 片
       `ALL ORDER BY ASC DESC LIMIT OFFSET` + JOIN 片
       `JOIN INNER LEFT RIGHT CROSS OUTER ON NATURAL USING STRAIGHT_JOIN FULL
       LATERAL` + GROUP/HAVING/聚合片 `GROUP HAVING WITH ROLLUP OVER AVG SUM
-      MIN MAX`，以及仅在紧跟 `(` 时映射为 `builtin*` 的 `COUNT`/`SUM`/`MIN`/
+      MIN MAX` + 集合运算片 `UNION INTERSECT EXCEPT TABLE VALUES ROW`，
+      以及仅在紧跟 `(` 时映射为 `builtin*` 的 `COUNT`/`SUM`/`MIN`/
       `MAX`/`GROUP_CONCAT`/比较运算符/注释；关键字 token 携带 ident 原文，
       非保留字（`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`SUM`/`MIN`/`MAX`/`AVG`）
       可作裸列名；TiDB 专有语句首关键字/双词前缀在语句起始位置显式
@@ -38,24 +39,29 @@
       `ParenthesesExpr`/`IsNullExpr`/`PatternInExpr`/`BetweenExpr`/
       `PatternLikeOrIlikeExpr`，ORDER/LIMIT 片的 `OrderByClause`/`ByItem`/
       `Limit`/`PositionExpr`，GROUP/HAVING/聚合片的 `GroupByClause`/
-      `HavingClause`/`AggregateFuncExpr` 等）；
-    - 动作直译 **119 臂** + 显式拒绝 **109 臂** + 防御性拒绝 79 处；首片五形态
+      `HavingClause`/`AggregateFuncExpr`，集合运算片的 `SetOprStmt`/
+      `SetOprSelectList`/`SetOprType`/`SubqueryExpr` 等）；
+    - 动作直译 **138 臂** + 显式拒绝 **114 臂** + 防御性拒绝 126 处；首片五形态
       `SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
       `SELECT * FROM t`、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/
       BETWEEN/LIKE）、`SELECT DISTINCT/ALL … GROUP BY … HAVING … ORDER BY …
       LIMIT … OFFSET …`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/
-      `AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）与 JOIN
+      `AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）、JOIN
       （`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、
-      链式/逗号连接、表别名）端到端可用；
+      链式/逗号连接、表别名）与集合运算（`UNION [ALL|DISTINCT]`/
+      `INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；
+      WITH/CTE、TABLE、VALUES 显式拒绝）端到端可用；
     - `my::parse` + `my::unparse`，`tests/my_select_roundtrip.rs`（8 例）、
       `tests/my_where_roundtrip.rs`（13 例）、`tests/my_order_limit_roundtrip.rs`
       （7 例）、`tests/my_join_roundtrip.rs`（10 例）、
-      `tests/my_group_agg_roundtrip.rs`（7 例）与 `tests/my_lexer.rs`
-      （13 例）全绿；账本
+      `tests/my_group_agg_roundtrip.rs`（7 例）、
+      `tests/my_setop_roundtrip.rs`（8 例）与 `tests/my_lexer.rs`
+      （14 例）全绿；账本
       [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
-  - 下一步：算术/一元 → 聚合扩展（DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展
+  - 下一步：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE →
+    算术/一元 → 聚合扩展（DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展
     （USING/NATURAL/STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE →
     类型化字面量；并生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）
     对齐 PG 账本检索。
@@ -149,12 +155,12 @@
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
     连接族、未译 a_expr/c_expr 族与第四/五片子句族已显式拒绝）。
 
-- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合片已开）**
-  - 现状（2026-12-12，五片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
-    PG 机制；已直译 **119** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
-    ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16），**109** 个纯显式
-    拒绝臂 + 79 处直译动作内防御性拒绝，**1,722** 臂仍是 `TODO(adapt)` 桩
-    （`yyerror(` 190）。账本
+- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算片已开）**
+  - 现状（2026-12-12，六片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
+    PG 机制；已直译 **138** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
+    ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19），
+    **114** 个纯显式拒绝臂 + 126 处直译动作内防御性拒绝，**1,698** 臂仍是
+    `TODO(adapt)` 桩（`yyerror(` 243；生成物 56,620 行）。账本
     [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 第二片（WHERE 表达式）：词法补 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/
     ESCAPE` 与 `= != <> < <= > >= <=>`（最长匹配）；AST 补
@@ -204,6 +210,23 @@
     `tests/my_group_agg_roundtrip.rs` 7 例（AST/offset/单多键/ROLLUP/
     HAVING 表达式/聚合 in SELECT+HAVING/canonical/roundtrip/负例 span/
     显式拒绝），`my_lexer` 增至 13 例。
+  - 第六片（集合运算 + 括号 SELECT）：词法补 `UNION/INTERSECT/EXCEPT`（保留字）
+    与 `TABLE/VALUES/ROW`（使既有 `SelectStmt: "TABLE"/"VALUES"` 拒绝臂可达）。
+    AST 补 TiDB 形状 `SetOprStmt{select_list, order_by, limit, is_in_braces,
+    offset}`、`SetOprSelectList{selects, after_set_operator, limit, order_by,
+    offset}`、`SetOprType`（6 值）、`SetOprItem`（`Select`/`SelectList`）、
+    `SubqueryExpr` 与 `ResultSetNode::{Select,SetOpr}`、`Statement::SetOpr`；
+    `SelectStmt` 增加 `after_set_operator`/`is_in_braces`。直译
+    `DefaultTrueDistinctOpt(空)`、`SubSelect` 三形态、`SetOprStmt*` 7 臂、
+    `SetOprClauseList`/`SetOprClause`、`SetOpr` ×3、`Statement: SubSelect`
+    （共 19 臂）；`SetOprStmt: WithClause …`、`SelectStmtWithClause`、
+    `SubSelect: '(' SelectStmtWithClause ')'` 共 5 臂改纯拒绝
+    （`WITH clause (CTE)`）。TiDB 语法把三种算子放在同一左递归列表（无
+    INTERSECT 高优先级）；尾操作数 `ORDER BY`/`LIMIT` 上提到 `SetOprStmt`；
+    嵌套分组 canonical 恒加括号（`(SELECT 1) UNION (SELECT 2)` 与
+    `SELECT 1 UNION SELECT 2` 不同构）。`tests/my_setop_roundtrip.rs` 8 例
+    （AST/offset/算子与 ALL-DISTINCT/括号/结合性/上提/canonical/roundtrip/
+    负例 span/WITH·TABLE·VALUES 显式拒绝），`my_lexer` 增至 14 例。
   - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
     `fields`/`not`/`list`/`escape`/`inner`/`first`/`next`/`tp`/`group`/
     `having`/`sum`/`min`/`max`…），Rust 中同名局部绑定会退化成常量模式；
@@ -213,7 +236,8 @@
     子查询会静默得到 `Expr::Empty`）。`Limit.Offset` 占用 `offset` 名，节点
     自身位置字段统一叫 `pos`（`Join`/`TableSource` 无同名上游字段，直接用
     `offset`）。
-  - 下一批：算术/一元 → 聚合扩展（DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展
+  - 下一批：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE → 算术/一元 →
+    聚合扩展（DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展
     （USING/NATURAL/STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE →
     类型化字面量/变量/参数 → 生成 MySQL `rules_gen.rs`。
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。

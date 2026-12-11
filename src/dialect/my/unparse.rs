@@ -31,12 +31,17 @@
 //!   `LIMIT offset, count`（`LIMIT n OFFSET m` 输入会改写为逗号形式，属
 //!   canonical 化偏差，见 docs）；
 //! - 子集外节点/字段渲染为 `/* unsupported: … */` 显式标记，绝不静默输出
-//!   语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
+//!   语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）；
+//! - 集合运算片：`SetOprStmt` 先渲染 `SetOprSelectList`（逐项按
+//!   `AfterSetOperator` 写 `UNION`/`UNION ALL`/`INTERSECT`/`EXCEPT`），再追加
+//!   上提的 `ORDER BY`/`LIMIT`；嵌套分组（`(SELECT …)` / `(… UNION …)`）
+//!   按上游 `SetOprSelectList.Restore` **恒加括号**；顶层 `is_in_braces` 同样
+//!   重建括号。`SubqueryExpr` 恒输出 `( … )`。
 
 use super::ast::{
     AggregateFuncExpr, ByItem, ColumnName, Expr, FieldList, GroupByClause, Join, JoinType, Limit,
-    Op, ParseTree, ResultSetNode, SelectField, SelectStmt, SelectStmtKind, Statement, TableName,
-    TableRefsClause, TableSource, Value, ValueExpr,
+    Op, ParseTree, ResultSetNode, SelectField, SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt,
+    Statement, TableName, TableRefsClause, TableSource, Value, ValueExpr,
 };
 
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -54,6 +59,7 @@ pub fn unparse(tree: &ParseTree) -> String {
 fn stmt_sql(stmt: &Statement) -> String {
     match stmt {
         Statement::Select(sel) => select_sql(sel),
+        Statement::SetOpr(s) => set_op_stmt_sql(s),
         Statement::Empty => String::new(),
         Statement::Unsupported => "/* unsupported: statement */".to_string(),
     }
@@ -95,6 +101,72 @@ fn select_sql(sel: &SelectStmt) -> String {
         out.push_str(&order_by_sql(ob));
     }
     if let Some(lim) = &sel.limit {
+        out.push_str(" LIMIT ");
+        out.push_str(&limit_sql(lim));
+    }
+    // 单独成句的 `(SELECT …)`（上游 `SelectStmt.IsInBraces`）。
+    if sel.is_in_braces {
+        return format!("({out})");
+    }
+    out
+}
+
+/// `SetOprStmt` → `操作数列表 [ORDER BY …] [LIMIT …]`（顶层括号按 AST 重建）。
+fn set_op_stmt_sql(s: &SetOprStmt) -> String {
+    let mut out = set_op_select_list_sql(&s.select_list);
+    if let Some(ob) = &s.order_by {
+        out.push_str(" ORDER BY ");
+        out.push_str(&order_by_sql(ob));
+    }
+    if let Some(lim) = &s.limit {
+        out.push_str(" LIMIT ");
+        out.push_str(&limit_sql(lim));
+    }
+    if s.is_in_braces {
+        return format!("({out})");
+    }
+    out
+}
+
+/// `SetOprSelectList` → 逐项拼接；`i != 0` 时按本项 `AfterSetOperator` 写算子。
+///
+/// 嵌套分组**恒加括号**（上游 `SetOprSelectList.Restore` 对
+/// `*ast.SetOprSelectList` 元素固定输出 `(` … `)`），因此
+/// `(SELECT 1) UNION (SELECT 2)` 与 `SELECT 1 UNION SELECT 2` 的 AST 不同构、
+/// canonical 输出也不同（各自稳定）。分组自身的 `ORDER BY`/`LIMIT`（从被
+/// 括号化的 `SetOprStmt` 解包而来）输出在括号内。
+fn set_op_select_list_sql(l: &super::ast::SetOprSelectList) -> String {
+    if l.selects.is_empty() {
+        // 解析不会产生空分组（至少一个操作数）。
+        return "/* unsupported: empty set operation */".to_string();
+    }
+    let mut out = String::new();
+    for (i, item) in l.selects.iter().enumerate() {
+        if i > 0 {
+            match item.after_set_operator() {
+                Some(tp) => {
+                    out.push(' ');
+                    out.push_str(tp.sql());
+                    out.push(' ');
+                }
+                // 解析产生的非首项必然带算子；显式标记而非输出错误 SQL。
+                None => out.push_str(" /* unsupported: missing set operator */ "),
+            }
+        }
+        match item {
+            SetOprItem::Select(sel) => out.push_str(&select_sql(sel)),
+            SetOprItem::SelectList(inner) => {
+                out.push('(');
+                out.push_str(&set_op_select_list_sql(inner));
+                out.push(')');
+            }
+        }
+    }
+    if let Some(ob) = &l.order_by {
+        out.push_str(" ORDER BY ");
+        out.push_str(&order_by_sql(ob));
+    }
+    if let Some(lim) = &l.limit {
         out.push_str(" LIMIT ");
         out.push_str(&limit_sql(lim));
     }
@@ -240,6 +312,8 @@ fn rsn_sql(node: &ResultSetNode) -> String {
     match node {
         ResultSetNode::TableSource(ts) => table_source_sql(ts),
         ResultSetNode::Join(j) => join_sql(j),
+        ResultSetNode::Select(sel) => select_sql(sel),
+        ResultSetNode::SetOpr(s) => set_op_stmt_sql(s),
     }
 }
 
@@ -313,6 +387,7 @@ fn expr_sql(e: &Expr) -> String {
             out
         }
         Expr::AggregateFuncExpr(a) => aggregate_sql(a),
+        Expr::SubqueryExpr(s) => format!("({})", rsn_sql(&s.query)),
         Expr::PositionExpr(p) => p.n.to_string(),
         Expr::Empty => "/* unsupported: empty expression */".to_string(),
     }
@@ -421,7 +496,8 @@ const KEYWORDS: &[&str] = &[
     "DISTINCT", "IS", "LIKE", "IN", "BETWEEN", "ESCAPE", "ALL", "ORDER", "BY", "ASC", "DESC",
     "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT", "RIGHT", "CROSS", "OUTER", "ON", "NATURAL",
     "USING", "STRAIGHT_JOIN", "FULL", "LATERAL", "GROUP", "HAVING", "WITH", "ROLLUP", "OVER",
-    "COUNT", "SUM", "MIN", "MAX", "AVG", "GROUP_CONCAT",
+    "COUNT", "SUM", "MIN", "MAX", "AVG", "GROUP_CONCAT", "UNION", "INTERSECT", "EXCEPT", "TABLE",
+    "VALUES", "ROW",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

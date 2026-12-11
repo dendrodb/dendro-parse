@@ -10,15 +10,18 @@
 //! 首关键字显式报 [`crate::error::ParseError::Unsupported`]（见 `lexer.rs`），
 //! 不静默当普通标识符。
 //!
-//! P2 状态（2026-12-12，五片）：词法（标识符/数字/字符串/关键字 +
-//! WHERE 片比较运算符 + JOIN 片连接关键字 + GROUP/HAVING/聚合函数名）+
+//! P2 状态（2026-12-12，六片）：词法（标识符/数字/字符串/关键字 +
+//! WHERE 片比较运算符 + JOIN 片连接关键字 + GROUP/HAVING/聚合函数名 +
+//! 集合运算 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW`）+
 //! `SELECT` 五形态（`SELECT 1` / `SELECT 'x'` / `SELECT col` /
 //! `SELECT col FROM t` / `SELECT * FROM t`）+
 //! WHERE 表达式（比较 / AND-OR-NOT / 括号 / IS NULL / IN / BETWEEN / LIKE）+
 //! `DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT … OFFSET …` +
 //! 聚合函数（`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/`AVG`）+ JOIN
 //! （`[INNER|CROSS] JOIN … ON` / `LEFT|RIGHT [OUTER] JOIN … ON` / 链式/逗号
-//! 连接 / 表别名）的动作直译 + canonical unparse；其余到达路径显式拒绝。
+//! 连接 / 表别名）+ 集合运算（`UNION [ALL|DISTINCT]` / `INTERSECT` /
+//! `EXCEPT`、括号操作数与顶层 `(SELECT …)`；`WITH`/CTE、`TABLE`/`VALUES`
+//! 显式拒绝）的动作直译 + canonical unparse；其余到达路径显式拒绝。
 //! 账本：[`docs/ACTION-TRANSLATION-MYSQL.md`]。
 
 pub mod ast;

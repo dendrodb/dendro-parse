@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | 🚧 五片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（56,015 行，sha256 `120ec63a…`，1,722 桩，`yyerror(` 190）。词法 + AST + 动作直译 119 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16）+ 显式拒绝 109 臂 + 防御性拒绝 79 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）与 JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 六片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（56,620 行，sha256 `e4e97b35…`，1,698 桩，`yyerror(` 243）。词法 + AST + 动作直译 138 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19）+ 显式拒绝 114 臂 + 防御性拒绝 126 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）与集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -486,6 +486,42 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 - **统计**：动作臂 1,969 = 直译 119（含 79 处防御性拒绝）+ 纯拒绝 109 +
   原生 19 + 桩 1,722；`yyerror(` 190 次（其中 186 条带 `unsupported: ` 前缀；
   FULL JOIN 由词法器拒绝，不计入）。
+
+### P2 第六片（2026-12-12）：集合运算（UNION/INTERSECT/EXCEPT）与括号 SELECT
+
+- **再生成**：同一命令，实测 sha256
+  `e4e97b35d240e868d9f1a3463746eb6e1192f08eb1b49854b26553f4c1cdec9e`，
+  56,620 行，`TODO(adapt)` 1,698，`yyerror(` 243（连续两次同 hash）。
+- **词法**：新增保留字 `UNION/INTERSECT/EXCEPT`（上游不在
+  `UnReservedKeyword`/`NotKeywordToken`/`TiDBKeyword`）与 `TABLE/VALUES/ROW`
+  （MySQL 保留字；`ROW` 使 `VALUES ROW(…)` 走完 `ValuesStmtList`）。
+  裸写为列名 → 语法错误，反引号仍可作标识符。
+- **AST**：TiDB 形状 `SetOprStmt{select_list, order_by, limit, is_in_braces,
+  offset}`、`SetOprSelectList{selects, after_set_operator, limit, order_by,
+  offset}`、`SetOprType`（`Union/UnionAll/Except/ExceptAll/Intersect/
+  IntersectAll`）、`SetOprItem::{Select,SelectList}`、`SubqueryExpr`、
+  `ResultSetNode::{Select,SetOpr}`、`Statement::SetOpr`；`SelectStmt` 增加
+  `after_set_operator`/`is_in_braces`；`Item::{SetOprType,SetOprNodes}`。
+- **动作**（19 臂 + 5 臂纯拒绝）：`DefaultTrueDistinctOpt(空=true)`、
+  `SubSelect` 的 `(SelectStmt)`/`(SetOprStmt)`/`(SubSelect)` 三形态、
+  `SetOprStmtWoutLimitOrderBy` ×2、`SetOprStmtWithLimitOrderBy` ×6、
+  `SetOprClauseList`（写 `AfterSetOperator` + 拼接）、`SetOprClause` ×2、
+  `SetOpr` ×3、`Statement: SubSelect`（解包 + `IsInBraces=true`）。
+  `SetOprStmt: WithClause …` ×2、`SelectStmtWithClause` ×2、
+  `SubSelect: '(' SelectStmtWithClause ')'` 改纯拒绝（`WITH clause (CTE)`、
+  `TABLE statement`、`VALUES statement` 均响亮拒绝）。
+- **语义**：TiDB 语法把三种算子放在同一左递归列表（无 MySQL 8 的
+  INTERSECT 高优先级）；尾操作数 `ORDER BY`/`LIMIT` 上提到 `SetOprStmt` 并从
+  尾 `SelectStmt` 清空；括号操作数产生嵌套 `SetOprSelectList`，canonical
+  恒加括号（`(SELECT 1) UNION (SELECT 2)` 与 `SELECT 1 UNION SELECT 2`
+  不同构）；`UNION DISTINCT` 规范化为 `UNION`；`SubqueryExpr` 恒输出 `( … )`。
+- **测试**：`tests/my_setop_roundtrip.rs` 8 例（AST/offset、算子与
+  ALL/DISTINCT、括号操作数与顶层 `(SELECT …)`、左结合平铺、ORDER BY/LIMIT
+  上提、canonical/roundtrip、负例 span、WITH/CTE/TABLE/VALUES 显式拒绝）；
+  `my_lexer` 增至 14 例。全量测试 0 失败。
+- **统计**：动作臂 1,969 = 直译 138（含 126 处防御性拒绝，其中 1 条
+  ESCAPE 为 Syntax）+ 纯拒绝 114 + 原生 19 + 桩 1,698；`yyerror(` 243 次
+  （其中 239 条带 `unsupported: ` 前缀；FULL JOIN 由词法器拒绝，不计入）。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

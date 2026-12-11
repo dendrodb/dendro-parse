@@ -14,7 +14,9 @@
 //!   选项 + ORDER BY/LIMIT 片）、`JOIN`/`INNER`/`LEFT`/`RIGHT`/`CROSS`/`OUTER`/
 //!   `ON`（JOIN 片；连同仅用于显式拒绝的 `NATURAL`/`USING`/`STRAIGHT_JOIN`/
 //!   `FULL`/`LATERAL`）、`GROUP`/`HAVING`/`WITH`/`ROLLUP`/`OVER`（GROUP BY/
-//!   HAVING 片；`OVER` 仅用于显式拒绝窗口）
+//!   HAVING 片；`OVER` 仅用于显式拒绝窗口）、`UNION`/`INTERSECT`/`EXCEPT` 与
+//!   `TABLE`/`VALUES`/`ROW`（集合运算片；后三者使 `TABLE`/`VALUES` 语句的
+//!   显式拒绝臂可达）
 //!   与聚合函数 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`（`COUNT`/`SUM`/`MIN`/`MAX`
 //!   仅在紧跟 `(` 时映射到上游 `builtin*` token；`AVG` 与其余位置分别落到
 //!   非保留字 token），以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；
@@ -36,11 +38,12 @@
 
 use super::parser_gen::{
     all_, and_, as_, asc_, avg_, between_, builtinCount_, builtinGroupConcat_, builtinMax_,
-    builtinMin_, builtinSum_, by_, cross_, decLit_, desc_, distinct_, dual_, eq_, escape_,
+    builtinMin_, builtinSum_, by_, cross_, decLit_, desc_, distinct_, dual_, eq_, escape_, except_,
     falseKwd_, floatLit_, from_, full_, ge_, group_, having_, identifier_, in_, inner_, intLit_,
-    is_, join_, lateral_, le_, left_, like_, limit_, max_, min_, natural_, neqSynonym_, neq_,
-    not_, null_, nulleq_, offset_, on_, or_, order_, outer_, over_, right_, rollup_,
-    selectKwd_, straightJoin_, stringLit_, sum_, trueKwd_, using_, where_, with_,
+    intersect_, is_, join_, lateral_, le_, left_, like_, limit_, max_, min_, natural_, neqSynonym_,
+    neq_, not_, null_, nulleq_, offset_, on_, or_, order_, outer_, over_, right_, rollup_, row_,
+    selectKwd_, straightJoin_, stringLit_, sum_, tableKwd_, trueKwd_, union_, using_, values_,
+    where_, with_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -152,6 +155,19 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("SUM", sum_),
             ("MIN", min_),
             ("MAX", max_),
+            // 集合运算片：`UNION`/`INTERSECT`/`EXCEPT` 是 MySQL 保留字（不在
+            // 上游 `UnReservedKeyword`/`NotKeywordToken`/`TiDBKeyword` 中），
+            // 裸写作列名是语法错误。`TABLE`/`VALUES` 同为保留字：词法化后
+            // `SelectStmt: "TABLE" …` / `"VALUES" …` 的显式拒绝臂才可达，
+            // 集合运算的 `UNION TABLE t` / `UNION VALUES …` 也才能响亮拒绝。
+            ("UNION", union_),
+            ("INTERSECT", intersect_),
+            ("EXCEPT", except_),
+            ("TABLE", tableKwd_),
+            ("VALUES", values_),
+            // `ROW` 是 MySQL 8 保留字；词法化后 `VALUES ROW(…)` 才能走完
+            // `ValuesStmtList` 并命中 `SelectStmt: "VALUES" …` 的显式拒绝臂。
+            ("ROW", row_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
