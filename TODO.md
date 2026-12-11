@@ -46,3 +46,18 @@
 - [ ] **PP9 与 dendro-sql 的 lowering 契约**
   - 要求：dendro-sql WS1 直接从方言 AST lowering 到 Plan IR；本仓提供稳定遍历 API。
   - 验收：PG/SQLite 各一组 AST→Plan IR 端到端测试。
+
+## 新方向（2026-12-11）
+
+- [ ] **PP10 bison Rust skeleton 接入**
+  - 使用 `dendrodb/bison#feat/lalr1-rust` 生成 Rust parser；按 `docs/ADR-parser-layering.md`
+    为 PG/MySQL 方言增加 `api.value.type`/`YyLexer` 适配。
+  - 验收：表一致性 + C/Rust 双跑对拍 + 上游 golden；PG 6223 状态保持绿。
+
+- [ ] **PP11 Level 1：SQL→IR→SQL 完全一致**
+  - AST 保留 source span/原文；未改写语句由 dendro-sql 直接回放原文。
+  - 验收：语句级字节一致测试（含空白/注释）；改写语句 canonical 一致。
+
+- [ ] **PP12 sqlite 库边界**
+  - `sqlite/`（C + Rust 重写）作为 parse 相关库/oracle，不进入 dendro-sql wire 依赖。
+  - 验收：目录/依赖边界 + oracle 测试说明。
