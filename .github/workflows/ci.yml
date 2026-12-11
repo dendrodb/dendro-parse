@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # parser_gen.rs 单文件很大；限制并行度，避免 runner OOM
+      CARGO_BUILD_JOBS: "1"
+      CARGO_NET_RETRY: "3"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: dendro-parse-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: dendro-parse-${{ runner.os }}-
+      - name: cargo test (SQLite/PG/MySQL + corpus + fuzz)
+        run: cargo test --locked -p dendro-parse
