@@ -148,8 +148,15 @@
 ## P1 — 契约与工程
 
 - [ ] **PP5 稳定 AST 接口与版本**
-  - 现状：AST 为上游节点镜像，未声明版本/兼容策略；dendro-gate 钉旧 rev。
-  - 验收：AST schema 版本号 + 语义化变更规则 + 与 dendro-gate 的 conformance 测试。
+  - 现状：AST 为上游节点镜像，未声明版本/兼容策略；dendro-gate 钉旧 rev
+    `fc5f852`。
+  - 升级试验（2026-12-12）：改用 dendro-ir `788e813` 后 API 可编译（仅
+    `TableDef.constraints` 新字段），但 lowering 验证失败——新 IR 已改为关系
+    算子模型（Scan/Filter/Project/Join/Aggregate/...），`std.column`/`std.binary`/
+    `std.cte` 已删除。升级必须整体重写 `lowering/sqlite.rs`，不是改 rev 能完成。
+  - 方向：先冻结 AST→IR 最低契约（关系算子映射表），再迁移 lowering；期间保持旧 rev。
+  - 验收：AST schema 版本号 + 语义化变更规则 + 与 dendro-gate 的 conformance 测试
+    + lowering 迁移到关系算子并有 corpus 对拍。
 
 - [ ] **PP6 错误模型**
   - 要求：语法错误带位置；unsupported 带产生式名；错误码映射到 SQLSTATE（与

@@ -4,9 +4,14 @@
 - 一般问题见 [TODO.md](TODO.md)
 
 - [ ] **PA1 AST 契约与版本化**
-  - 现状：AST 直接镜像上游节点，无版本字段；dendro-gate 以 git rev 钉住。
+  - 现状：AST 直接镜像上游节点，无版本字段；dendro-gate 以 git rev 钉住
+    （`fc5f852`）。
+  - 试验（2026-12-12）：升到 dendro-ir `788e813` 后，API 只差 `TableDef.constraints`
+    字段；但新 IR 已切换为关系算子模型（Scan/Filter/Project/Join/Aggregate/Sort/
+    Limit/SetOp/...），`std.column`/`std.binary`/`std.cte` 被删除，lowering 验证
+    整体失败。结论：AST→IR 需先定义稳定的关系算子映射，再迁移 lowering。
   - 方向：定义 AST schema 版本、兼容窗口与变更流程；与 `spec/sql-frontend.allium` 对齐。
-  - 验收：版本矩阵 + 破坏性变更 ADR + conformance 测试。
+  - 验收：版本矩阵 + 破坏性变更 ADR + conformance 测试 + lowering 关系算子迁移。
 
 - [ ] **PA2 生成物/手写物边界**
   - 现状：grammar 表/栈机器/动作直译与手写 lexer/glue 混合；升级成本高。
