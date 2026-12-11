@@ -2,8 +2,8 @@
 //! 多行 `VALUES`、`INSERT … SELECT`、canonical unparse、`parse -> unparse ->
 //! parse` 同构，以及负例 span / 显式拒绝（REPLACE、ON DUPLICATE KEY UPDATE、
 //! IGNORE、LOW_PRIORITY/DELAYED、PARTITION、QUICK、多表 UPDATE/DELETE、
-//! UPDATE/DELETE 的 ORDER BY/LIMIT、`INSERT … SET`、`VALUES (DEFAULT)`、
-//! `WITH`/CTE）。
+//! UPDATE/DELETE 的 ORDER BY/LIMIT、`INSERT … SET`、`VALUES (DEFAULT)`）；
+//! WITH/CTE 自查询组合片起支持（见 `my_compose_roundtrip`）。
 //!
 //! 账本：`docs/ACTION-TRANSLATION-MYSQL.md`（yyn 235–237、250–256、531–537、
 //! 767–768、1347–1377、1647–1651、1663–1664、1826–1827、1856–1857、2489–2491）。
@@ -56,7 +56,10 @@ fn only_select(tree: &ParseTree) -> &SelectStmt {
 /// `InsertStmt` / `DeleteStmt` 的单表 `Join{left: TableSource}` 包装。
 fn table_name_of_insert(ins: &dendro_parse::dialect::my::ast::InsertStmt) -> (&str, usize) {
     match ins.table.table_refs.left.as_deref() {
-        Some(ResultSetNode::TableSource(ts)) => (&ts.source.name, ts.offset),
+        Some(ResultSetNode::TableSource(ts)) => {
+            let t = ts.table_name().expect("base table");
+            (&t.name, ts.offset)
+        }
         other => panic!("expected TableSource, got {other:?}"),
     }
 }
@@ -210,7 +213,7 @@ fn update_shapes_and_offsets() {
     assert_eq!(u.offset, 0, "UPDATE keyword offset");
     match u.table_refs.table_refs.left.as_deref() {
         Some(ResultSetNode::TableSource(ts)) => {
-            assert_eq!(ts.source.name, "t");
+            assert_eq!(ts.table_name().expect("base table").name, "t");
             assert_eq!(ts.offset, 7);
         }
         other => panic!("expected TableSource, got {other:?}"),
@@ -272,7 +275,7 @@ fn delete_shapes_and_offsets() {
     assert!(!d.quick);
     match d.table_refs.table_refs.left.as_deref() {
         Some(ResultSetNode::TableSource(ts)) => {
-            assert_eq!(ts.source.name, "t");
+            assert_eq!(ts.table_name().expect("base table").name, "t");
             assert_eq!(ts.offset, 12);
         }
         other => panic!("expected TableSource, got {other:?}"),
@@ -547,25 +550,6 @@ fn explicit_rejects_for_unsupported_dml_forms() {
             29,
         ),
         ("UPDATE t SET a = DEFAULT", "DEFAULT value", 17, 24),
-        // WITH / CTE
-        (
-            "WITH x AS (SELECT 1) DELETE FROM t",
-            "WITH clause (CTE)",
-            0,
-            20,
-        ),
-        (
-            "WITH x AS (SELECT 1) UPDATE t SET a = 1",
-            "WITH clause (CTE)",
-            0,
-            20,
-        ),
-        (
-            "INSERT INTO t WITH x AS (SELECT 1) SELECT 1",
-            "WITH clause (CTE)",
-            14,
-            34,
-        ),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {

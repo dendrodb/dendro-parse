@@ -98,7 +98,13 @@ fn slice_five_required_shapes() {
     assert_eq!(j.tp, dendro_parse::dialect::my::ast::JoinType::CrossJoin);
     match j.left.as_deref().expect("left") {
         ResultSetNode::TableSource(TableSource { source, as_name, offset }) => {
-            assert_eq!(source, &TableName { schema: String::new(), name: "t".to_string() });
+            assert_eq!(
+                source.as_ref(),
+                &ResultSetNode::TableName(TableName {
+                    schema: String::new(),
+                    name: "t".to_string()
+                })
+            );
             assert_eq!(as_name, "");
             assert_eq!(*offset, 16);
         }
@@ -176,7 +182,10 @@ fn noncanonical_inputs_keep_ast() {
     let from = s.from.as_ref().expect("FROM");
     match from.table_refs.left.as_deref().expect("left") {
         ResultSetNode::TableSource(TableSource { source, as_name, .. }) => {
-            assert_eq!(source.name, "t");
+            match source.as_ref() {
+                ResultSetNode::TableName(t) => assert_eq!(t.name, "t"),
+                other => panic!("expected TableName, got {other:?}"),
+            }
             assert_eq!(as_name, "x");
         }
         other => panic!("expected TableSource, got {other:?}"),
@@ -254,7 +263,6 @@ fn explicit_unsupported_paths() {
         // WHERE 表达式片已直译比较/AND-OR-NOT/括号；下列仍是显式拒绝。
         ("SELECT a IS TRUE", "IS TRUE expression", 7, 8),
         ("SELECT (1, 2)", "row constructor", 7, 8),
-        ("SELECT (SELECT 1)", "subquery expression", 7, 17),
         ("SELECT t.* FROM t", "qualified wildcard (t.*)", 7, 8),
         ("SELECT 1 FROM DUAL", "SELECT ... FROM DUAL", 0, 13),
         ("ADMIN SHOW PLACEMENT", "TiDB-specific statement ADMIN", 0, 5),

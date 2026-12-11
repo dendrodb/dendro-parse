@@ -4478,14 +4478,15 @@ IdentListWithParenOpt:
 
 // C: 		$$ = []model.CIStr{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：空切片（无列清单）。
+(yyval).item = ast::Item::Strings(Vec::new());
 }
 |	'(' IdentList ')'
 	{
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = $2;
 }
 
 IdentList:
@@ -4494,14 +4495,26 @@ IdentList:
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_first: String = $1;
+(yyval).item = ast::Item::Strings(vec![v_first]);
 }
 |	IdentList ',' Identifier
 	{
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_list_item: ast::Item = $1;
+let mut v_idents = match v_list_item {
+    ast::Item::Strings(v) => v,
+    _ => {
+        yyerror(&@1, "unsupported: identifier list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_next: String = $3;
+v_idents.push(v_next);
+(yyval).item = ast::Item::Strings(v_idents);
 }
 
 ColumnNameOrUserVarListOpt:
@@ -7505,7 +7518,7 @@ let v_where = match v_where_item {
 };
 let v_join = ast::Join {
     left: Some(Box::new(ast::ResultSetNode::TableSource(ast::TableSource {
-        source: v_tn,
+        source: Box::new(ast::ResultSetNode::TableName(v_tn)),
         as_name: v_as_name,
         offset: yyflocs[(7) - 1].first,
     }))),
@@ -7517,6 +7530,7 @@ let v_join = ast::Join {
 (yyval).statement = ast::Statement::Delete(Box::new(ast::DeleteStmt {
     table_refs: ast::TableRefsClause { table_refs: Box::new(v_join) },
     where_clause: v_where,
+    with: None,
     is_multi_table: false,
     quick: false,
     offset: yyflocs[(1) - 1].first,
@@ -7584,9 +7598,26 @@ DeleteFromStmt:
 // C: 		d.With = $1.(*ast.WithClause)
 // C: 		$$ = d
 
-// DML 片：`WITH`/CTE 未译——显式拒绝（不静默丢弃 WITH 子句）。
-yyerror(&@1, "unsupported: WITH clause (CTE)");
-YYERROR();
+let v_with_item: ast::Item = $1;
+let v_with = match v_with_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: WITH clause");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+let v_stmt: ast::Statement = $2;
+match v_stmt {
+    ast::Statement::Delete(mut v_del) => {
+        v_del.with = Some(v_with);
+        (yyval).statement = ast::Statement::Delete(v_del);
+    }
+    _ => {
+        yyerror(&@2, "unsupported: delete statement");
+        YYERROR();
+    }
+}
 }
 |	WithClause DeleteWithUsingStmt
 	{
@@ -8859,14 +8890,22 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 // C: 			$$ = &ast.UnaryOperationExpr{Op: opcode.Not, V: $2}
 // C: 		}
 
-// 上游的 ExistsSubqueryExpr 特例不适用（子查询表达式未译，见 SimpleExpr:
-// SubSelect 的显式拒绝）；本臂只构造 UnaryOperationExpr。
-let v: ast::Expr = $2;
-$$ = ast::Expr::UnaryOperationExpr(ast::UnaryOperationExpr {
-    op: ast::Op::Not,
-    v: Box::new(v),
-    offset: @1.first,
-});
+// 上游特例：`NOT EXISTS (…)` 翻转 ExistsSubqueryExpr.Not，而不是包一层
+// UnaryOperationExpr（AST 镜像 + canonical 输出 `NOT EXISTS`）。
+let v_expr: ast::Expr = $2;
+match v_expr {
+    ast::Expr::ExistsSubqueryExpr(mut v_exists) => {
+        v_exists.not = !v_exists.not;
+        (yyval).expr = ast::Expr::ExistsSubqueryExpr(v_exists);
+    }
+    v_other => {
+        (yyval).expr = ast::Expr::UnaryOperationExpr(ast::UnaryOperationExpr {
+            op: ast::Op::Not,
+            v: Box::new(v_other),
+            offset: @1.first,
+        });
+    }
+}
 }
 |	"MATCH" '(' ColumnNameList ')' "AGAINST" '(' BitExpr FulltextSearchModifierOpt ')'
 	{
@@ -9128,14 +9167,48 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 |	BoolPri CompareOp AnyOrAll SubSelect %prec eq
 	{
 
-
 // C: 		sq := $4.(*ast.SubqueryExpr)
 // C: 		sq.MultiRows = true
 // C: 		$$ = &ast.CompareSubqueryExpr{Op: $2.(opcode.Op), L: $1, R: sq, All: $3.(bool)}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: comparison subquery");
-  YYERROR();
+let v_l: ast::Expr = $1;
+let v_op_item: ast::Item = $2;
+let v_op = match v_op_item {
+    ast::Item::Op(o) => o,
+    _ => {
+        yyerror(&@2, "unsupported: comparison subquery");
+        YYERROR();
+        ast::Op::Eq
+    }
+};
+let v_all_item: ast::Item = $3;
+let v_all = match v_all_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: ANY/SOME/ALL");
+        YYERROR();
+        false
+    }
+};
+let v_sq_expr: ast::Expr = $4;
+let v_sq = match v_sq_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&@4, "unsupported: comparison subquery");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: @4.first,
+        }
+    }
+};
+$$ = ast::Expr::CompareSubqueryExpr(ast::CompareSubqueryExpr {
+    op: v_op,
+    l: Box::new(v_l),
+    r: v_sq,
+    all: v_all,
+    offset: @1.first,
+});
 }
 |	BoolPri CompareOp singleAtIdentifier assignmentEq PredicateExpr %prec assignmentEq
 	{
@@ -9318,21 +9391,21 @@ AnyOrAll:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"SOME"
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"ALL"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 
 PredicateExpr:
@@ -9366,20 +9439,46 @@ $$ = ast::Expr::PatternInExpr(ast::PatternInExpr {
     expr: Box::new(expr),
     not: v_not,
     list: v_list,
+    sel: None,
     offset: @1.first,
 });
 }
 |	BitExpr InOrNotOp SubSelect
 	{
 
-
 // C: 		sq := $3.(*ast.SubqueryExpr)
 // C: 		sq.MultiRows = true
 // C: 		$$ = &ast.PatternInExpr{Expr: $1, Not: !$2.(bool), Sel: sq}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: IN subquery");
-  YYERROR();
+let v_expr: ast::Expr = $1;
+let v_not_item: ast::Item = $2;
+let v_not = match v_not_item {
+    ast::Item::Bool(b) => !b,
+    _ => {
+        yyerror(&@2, "unsupported: IN subquery");
+        YYERROR();
+        false
+    }
+};
+let v_sq_expr: ast::Expr = $3;
+let v_sq = match v_sq_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&@3, "unsupported: IN subquery");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: @3.first,
+        }
+    }
+};
+$$ = ast::Expr::PatternInExpr(ast::PatternInExpr {
+    expr: Box::new(v_expr),
+    not: v_not,
+    list: Vec::new(),
+    sel: Some(v_sq),
+    offset: @1.first,
+});
 }
 |	BitExpr BetweenOrNotOp BitExpr "AND" PredicateExpr
 	{
@@ -10807,7 +10906,7 @@ let v_tn = match v_tn_item {
 v_ins.table = ast::TableRefsClause {
     table_refs: Box::new(ast::Join {
         left: Some(Box::new(ast::ResultSetNode::TableSource(ast::TableSource {
-            source: v_tn,
+            source: Box::new(ast::ResultSetNode::TableName(v_tn)),
             as_name: String::new(),
             offset: yyflocs[(6) - 1].first,
         }))),
@@ -10918,9 +11017,29 @@ v_ins.select = v_sel.map(Box::new);
 
 // C: 		$$ = &ast.InsertStmt{Columns: $2.([]*ast.ColumnName), Select: $4.(ast.ResultSetNode)}
 
-// DML 片：`WITH`/CTE 未译——显式拒绝，绝不静默丢弃 WITH 子句。
-yyerror(&@1, "unsupported: WITH clause (CTE)");
-YYERROR();
+let v_cols_item: ast::Item = $2;
+let v_cols = match v_cols_item {
+    ast::Item::ColumnNames(c) => c,
+    _ => {
+        yyerror(&@2, "unsupported: column name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_stmt: ast::Statement = $4;
+let v_sel = match v_stmt {
+    ast::Statement::Select(s) => Some(ast::ResultSetNode::Select(s)),
+    ast::Statement::SetOpr(s) => Some(ast::ResultSetNode::SetOpr(s)),
+    _ => {
+        yyerror(&@4, "unsupported: WITH select statement");
+        YYERROR();
+        None
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.columns = Some(v_cols);
+v_ins.select = v_sel.map(Box::new);
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	'(' ColumnNameListOpt ')' SubSelect
 	{
@@ -11032,9 +11151,19 @@ v_ins.select = v_sel.map(Box::new);
 
 // C: 		$$ = &ast.InsertStmt{Select: $1.(ast.ResultSetNode)}
 
-// DML 片：`WITH`/CTE 未译——显式拒绝。
-yyerror(&@1, "unsupported: WITH clause (CTE)");
-YYERROR();
+let v_stmt: ast::Statement = $1;
+let v_sel = match v_stmt {
+    ast::Statement::Select(s) => Some(ast::ResultSetNode::Select(s)),
+    ast::Statement::SetOpr(s) => Some(ast::ResultSetNode::SetOpr(s)),
+    _ => {
+        yyerror(&@1, "unsupported: WITH select statement");
+        YYERROR();
+        None
+    }
+};
+let mut v_ins = ast::InsertStmt::default();
+v_ins.select = v_sel.map(Box::new);
+(yyval).item = ast::Item::InsertStmt(v_ins);
 }
 |	SubSelect
 	{
@@ -12122,11 +12251,8 @@ $$ = ast::Expr::UnaryOperationExpr(ast::UnaryOperationExpr {
 |	SubSelect %prec neg
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  // （SubSelect 本身仍是桩，但 `(` Expression `)` 已直译后，这里必须先于
-  // 语法层把子查询表达式拒掉，否则会静默得到 Expr::Empty。）
-  yyerror(&@1, "unsupported: subquery expression");
-  YYERROR();
+// 标量子查询：`SubSelect` 已是 `<expr>`（`*ast.SubqueryExpr`），直接上传。
+$$ = $1;
 }
 |	'(' Expression ')'
 	{
@@ -12171,14 +12297,27 @@ $$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
 |	"EXISTS" SubSelect
 	{
 
-
 // C: 		sq := $2.(*ast.SubqueryExpr)
 // C: 		sq.Exists = true
 // C: 		$$ = &ast.ExistsSubqueryExpr{Sel: sq}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: EXISTS subquery");
-  YYERROR();
+let v_sq_expr: ast::Expr = $2;
+let v_sq = match v_sq_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&@2, "unsupported: EXISTS subquery");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: @2.first,
+        }
+    }
+};
+$$ = ast::Expr::ExistsSubqueryExpr(ast::ExistsSubqueryExpr {
+    sel: v_sq,
+    not: false,
+    offset: @1.first,
+});
 }
 |	'{' Identifier Expression '}'
 	{
@@ -15172,10 +15311,26 @@ SelectStmtWithClause:
 // C: 		sel.With = $1.(*ast.WithClause)
 // C: 		$$ = sel
 
-// 集合运算片：WITH/CTE 未译——显式拒绝；否则 `<statement>` 默认克隆会把
-// 内层 SelectStmt 静默上传（WITH 子句被丢弃）。
-yyerror(&yyflocs[(1) - 1], "unsupported: WITH clause (CTE)");
-YYERROR();
+let v_with_item: ast::Item = $1;
+let v_with = match v_with_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: WITH clause");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+let v_stmt: ast::Statement = $2;
+match v_stmt {
+    ast::Statement::Select(mut v_sel) => {
+        v_sel.with = Some(v_with);
+        (yyval).statement = ast::Statement::Select(v_sel);
+    }
+    _ => {
+        yyerror(&@2, "unsupported: select statement");
+        YYERROR();
+    }
+}
 }
 |	WithClause SubSelect
 	{
@@ -15194,9 +15349,39 @@ YYERROR();
 // C: 		}
 // C: 		$$ = sel
 
-// 集合运算片：WITH/CTE 未译——显式拒绝。
-yyerror(&yyflocs[(1) - 1], "unsupported: WITH clause (CTE)");
-YYERROR();
+let v_with_item: ast::Item = $1;
+let v_with = match v_with_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: WITH clause");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+let v_expr: ast::Expr = $2;
+match v_expr {
+    ast::Expr::SubqueryExpr(v_sub) => match *v_sub.query {
+        ast::ResultSetNode::Select(mut v_sel) => {
+            v_sel.is_in_braces = true;
+            v_sel.with_before_braces = true;
+            v_sel.with = Some(v_with);
+            (yyval).statement = ast::Statement::Select(v_sel);
+        }
+        ast::ResultSetNode::SetOpr(mut v_set) => {
+            v_set.is_in_braces = true;
+            v_set.with = Some(v_with);
+            (yyval).statement = ast::Statement::SetOpr(v_set);
+        }
+        _ => {
+            yyerror(&@2, "unsupported: subquery expression");
+            YYERROR();
+        }
+    },
+    _ => {
+        yyerror(&@2, "unsupported: subquery expression");
+        YYERROR();
+    }
+}
 }
 
 WithClause:
@@ -15205,7 +15390,18 @@ WithClause:
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游：`$$ = $2`（WithList 已构造 WithClause，offset 取 WITH 起点）。
+let v_list_item: ast::Item = $2;
+let mut v_ws = match v_list_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@2, "unsupported: WITH list");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+v_ws.offset = @1.first;
+(yyval).item = ast::Item::WithClause(v_ws);
 }
 |	"WITH" recursive WithList
 	{
@@ -15217,7 +15413,23 @@ WithClause:
 // C: 		}
 // C: 		$$ = ws
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 递归 CTE 只做**结构性**支持：记录 IsRecursive 并传播到各 CTE，不校验
+// 递归体（执行/绑定层语义不在解析器范围）。
+let v_list_item: ast::Item = $3;
+let mut v_ws = match v_list_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@3, "unsupported: WITH list");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+v_ws.is_recursive = true;
+for v_cte in v_ws.ctes.iter_mut() {
+    v_cte.is_recursive = true;
+}
+v_ws.offset = @1.first;
+(yyval).item = ast::Item::WithClause(v_ws);
 }
 
 WithList:
@@ -15228,7 +15440,24 @@ WithList:
 // C: 		ws.CTEs = append(ws.CTEs, $3.(*ast.CommonTableExpression))
 // C: 		$$ = ws
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_ws_item: ast::Item = $1;
+let mut v_ws = match v_ws_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: WITH list");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+let v_cte_item: ast::Item = $3;
+match v_cte_item {
+    ast::Item::CommonTableExpr(c) => v_ws.ctes.push(c),
+    _ => {
+        yyerror(&@3, "unsupported: common table expression");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::WithClause(v_ws);
 }
 |	CommonTableExpr
 	{
@@ -15238,7 +15467,29 @@ WithList:
 // C: 		ws.CTEs = append(ws.CTEs, $1.(*ast.CommonTableExpression))
 // C: 		$$ = ws
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_cte_item: ast::Item = $1;
+let v_cte = match v_cte_item {
+    ast::Item::CommonTableExpr(c) => c,
+    _ => {
+        yyerror(&@1, "unsupported: common table expression");
+        YYERROR();
+        ast::CommonTableExpression {
+            name: String::new(),
+            col_name_list: Vec::new(),
+            query: ast::SubqueryExpr {
+                query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+                offset: @1.first,
+            },
+            is_recursive: false,
+            offset: @1.first,
+        }
+    }
+};
+(yyval).item = ast::Item::WithClause(ast::WithClause {
+    ctes: vec![v_cte],
+    is_recursive: false,
+    offset: @1.first,
+});
 }
 
 CommonTableExpr:
@@ -15251,7 +15502,35 @@ CommonTableExpr:
 // C: 		cte.Query = $4.(*ast.SubqueryExpr)
 // C: 		$$ = cte
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+let v_cols_item: ast::Item = $2;
+let v_cols = match v_cols_item {
+    ast::Item::Strings(v) => v,
+    _ => {
+        yyerror(&@2, "unsupported: CTE column list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_query_expr: ast::Expr = $4;
+let v_query = match v_query_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&@4, "unsupported: CTE query");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: @4.first,
+        }
+    }
+};
+(yyval).item = ast::Item::CommonTableExpr(ast::CommonTableExpression {
+    name: v_name,
+    col_name_list: v_cols,
+    query: v_query,
+    is_recursive: false,
+    offset: @1.first,
+});
 }
 
 FromDual:
@@ -15873,7 +16152,11 @@ let as_name = match alias_item {
 };
 // $2 PARTITION / $4 AS OF / $5 index hints / $6 TABLESAMPLE 的非空臂
 // 在各自规则里显式拒绝。
-$$ = ast::Item::TableSource(ast::TableSource { source: tn, as_name, offset: @1.first });
+$$ = ast::Item::TableSource(ast::TableSource {
+    source: Box::new(ast::ResultSetNode::TableName(tn)),
+    as_name,
+    offset: @1.first,
+});
 }
 |	SubSelect TableAsNameOpt
 	{
@@ -15882,9 +16165,40 @@ $$ = ast::Item::TableSource(ast::TableSource { source: tn, as_name, offset: @1.f
 // C: 		resultNode := $1.(*ast.SubqueryExpr).Query
 // C: 		$$ = &ast.TableSource{Source: resultNode, AsName: $2.(model.CIStr)}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: subquery in FROM");
-  YYERROR();
+// 派生表：`(SELECT …) [AS] alias`。MySQL 要求派生表必须有别名；上游
+// AST 允许空 AsName（语义层再报错），本片在解析层显式拒绝缺别名形态，
+// 保证 canonical 输出一定可再解析。
+let v_sub_expr: ast::Expr = $1;
+let v_sub = match v_sub_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: derived table");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: @1.first,
+        }
+    }
+};
+let v_alias_item: ast::Item = $2;
+let v_as_name = match v_alias_item {
+    ast::Item::Str(s) => s,
+    ast::Item::Empty => String::new(),
+    _ => {
+        yyerror(&@2, "unsupported: derived table alias");
+        YYERROR();
+        String::new()
+    }
+};
+if v_as_name.is_empty() {
+    yyerror(&@1, "unsupported: derived table without alias");
+    YYERROR();
+}
+$$ = ast::Item::TableSource(ast::TableSource {
+    source: v_sub.query,
+    as_name: v_as_name,
+    offset: @1.first,
+});
 }
 |	'(' TableRefs ')'
 	{
@@ -15894,9 +16208,10 @@ $$ = ast::Item::TableSource(ast::TableSource { source: tn, as_name, offset: @1.f
 // C: 		j.ExplicitParens = true
 // C: 		$$ = $2
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: parenthesized table reference in FROM");
-  YYERROR();
+// 仅当派生表语法需要时才支持 `( TableRefs )`；本片派生表走
+// `SubSelect TableAsNameOpt`，该形态仍显式拒绝（不猜测 ExplicitParens 语义）。
+yyerror(&@1, "unsupported: parenthesized table reference in FROM");
+YYERROR();
 }
 
 PartitionNameListOpt:
@@ -16868,9 +17183,27 @@ match v_stmt {
 // C: 			$$ = &ast.SubqueryExpr{Query: rs}
 // C: 		}
 
-// 集合运算片：WITH/CTE 未译——显式拒绝（绝不静默丢弃 WITH 子句）。
-yyerror(&yyflocs[(1) - 1], "unsupported: WITH clause (CTE)");
-YYERROR();
+// `(WITH … SELECT …)`：内层 `<statement>` 已携带 WithClause；直接包成
+// SubqueryExpr（源文本切片 SetText 不建模）。
+let v_stmt: ast::Statement = $2;
+match v_stmt {
+    ast::Statement::Select(v_sel) => {
+        (yyval).expr = ast::Expr::SubqueryExpr(ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(v_sel)),
+            offset: @1.first,
+        });
+    }
+    ast::Statement::SetOpr(v_set) => {
+        (yyval).expr = ast::Expr::SubqueryExpr(ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::SetOpr(v_set)),
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@2, "unsupported: subquery statement");
+        YYERROR();
+    }
+}
 }
 |	'(' SubSelect ')'
 	{
@@ -17057,9 +17390,26 @@ SetOprStmt:
 // C: 		setOpr.With = $1.(*ast.WithClause)
 // C: 		$$ = setOpr
 
-// 集合运算片：WITH/CTE 未译——显式拒绝，绝不静默丢弃 WITH 子句。
-yyerror(&@1, "unsupported: WITH clause (CTE)");
-YYERROR();
+let v_with_item: ast::Item = $1;
+let v_with = match v_with_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: WITH clause");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+let v_stmt: ast::Statement = $2;
+match v_stmt {
+    ast::Statement::SetOpr(mut v_set) => {
+        v_set.with = Some(v_with);
+        (yyval).statement = ast::Statement::SetOpr(v_set);
+    }
+    _ => {
+        yyerror(&@2, "unsupported: set operation statement");
+        YYERROR();
+    }
+}
 }
 |	WithClause SetOprStmtWoutLimitOrderBy
 	{
@@ -17068,9 +17418,26 @@ YYERROR();
 // C: 		setOpr.With = $1.(*ast.WithClause)
 // C: 		$$ = setOpr
 
-// 集合运算片：WITH/CTE 未译——显式拒绝，绝不静默丢弃 WITH 子句。
-yyerror(&@1, "unsupported: WITH clause (CTE)");
-YYERROR();
+let v_with_item: ast::Item = $1;
+let v_with = match v_with_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: WITH clause");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+let v_stmt: ast::Statement = $2;
+match v_stmt {
+    ast::Statement::SetOpr(mut v_set) => {
+        v_set.with = Some(v_with);
+        (yyval).statement = ast::Statement::SetOpr(v_set);
+    }
+    _ => {
+        yyerror(&@2, "unsupported: set operation statement");
+        YYERROR();
+    }
+}
 }
 
 // See https://dev.mysql.com/doc/refman/5.7/en/union.html
@@ -17141,6 +17508,7 @@ let v_offset = yyflocs[(1) - 1].first;
     order_by: v_order_by,
     limit: v_limit,
     is_in_braces: false,
+    with: None,
     offset: v_offset,
 }));
 }
@@ -17228,6 +17596,7 @@ let v_offset = yyflocs[(1) - 1].first;
     order_by: None,
     limit: None,
     is_in_braces: false,
+    with: None,
     offset: v_offset,
 }));
 }
@@ -17323,6 +17692,7 @@ let v_offset = yyflocs[(1) - 1].first;
     order_by: v_order_by,
     limit: None,
     is_in_braces: false,
+    with: None,
     offset: v_offset,
 }));
 }
@@ -17416,6 +17786,7 @@ let v_offset = yyflocs[(1) - 1].first;
     order_by: None,
     limit: v_limit,
     is_in_braces: false,
+    with: None,
     offset: v_offset,
 }));
 }
@@ -17519,6 +17890,7 @@ let v_offset = yyflocs[(1) - 1].first;
     order_by: v_order_by,
     limit: v_limit,
     is_in_braces: false,
+    with: None,
     offset: v_offset,
 }));
 }
@@ -17577,6 +17949,7 @@ let v_offset = yyflocs[(1) - 1].first;
     order_by: v_order_by,
     limit: None,
     is_in_braces: false,
+    with: None,
     offset: v_offset,
 }));
 }
@@ -17635,6 +18008,7 @@ let v_offset = yyflocs[(1) - 1].first;
     order_by: None,
     limit: v_limit,
     is_in_braces: false,
+    with: None,
     offset: v_offset,
 }));
 }
@@ -17703,6 +18077,7 @@ let v_offset = yyflocs[(1) - 1].first;
     order_by: v_order_by,
     limit: v_limit,
     is_in_braces: false,
+    with: None,
     offset: v_offset,
 }));
 }
@@ -22323,9 +22698,26 @@ UpdateStmt:
 // C: 		u.With = $1.(*ast.WithClause)
 // C: 		$$ = u
 
-// DML 片：`WITH`/CTE 未译——显式拒绝（不静默丢弃 WITH 子句）。
-yyerror(&@1, "unsupported: WITH clause (CTE)");
-YYERROR();
+let v_with_item: ast::Item = $1;
+let v_with = match v_with_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: WITH clause");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+let v_stmt: ast::Statement = $2;
+match v_stmt {
+    ast::Statement::Update(mut v_upd) => {
+        v_upd.with = Some(v_with);
+        (yyval).statement = ast::Statement::Update(v_upd);
+    }
+    _ => {
+        yyerror(&@2, "unsupported: update statement");
+        YYERROR();
+    }
+}
 }
 
 UpdateStmtNoWith:
@@ -22444,6 +22836,7 @@ let v_where = match v_where_item {
     table_refs: ast::TableRefsClause { table_refs: Box::new(v_refs) },
     list: v_list,
     where_clause: v_where,
+    with: None,
     offset: yyflocs[(1) - 1].first,
 }));
 }

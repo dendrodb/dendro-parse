@@ -1,6 +1,7 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
 //! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片 + DML 片 +
-//! 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片。
+//! 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片（WITH/CTE、
+//! 派生表、子查询表达式）。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -119,6 +120,35 @@ impl Statement {
     }
 }
 
+/// TiDB `ast.WithClause`（`WITH [RECURSIVE] cte, …`）。
+///
+/// 本片只做**语法结构性**支持：`is_recursive` 按输入记录并参与 canonical
+/// 输出，但不校验递归体是否自引用（递归语义留给后续执行/绑定层）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WithClause {
+    /// `CTEs []*ast.CommonTableExpression`
+    pub ctes: Vec<CommonTableExpression>,
+    /// `IsRecursive bool`（`WITH RECURSIVE`）。
+    pub is_recursive: bool,
+    /// `WITH` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.CommonTableExpression`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommonTableExpression {
+    /// `Name model.CIStr`
+    pub name: String,
+    /// `ColNameList []model.CIStr`（`cte(a, b)` 的列清单；无括号为空）。
+    pub col_name_list: Vec<String>,
+    /// `Query *ast.SubqueryExpr`
+    pub query: SubqueryExpr,
+    /// `IsRecursive bool`（由 `WITH RECURSIVE` 传播；结构性字段）。
+    pub is_recursive: bool,
+    /// CTE 名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
 /// TiDB `ast.SelectStmt`（本片字段子集）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelectStmt {
@@ -148,6 +178,11 @@ pub struct SelectStmt {
     /// `IsInBraces bool`（单独成句的 `(SELECT …)`；集合运算操作数不置位，
     /// 与 TiDB `SubSelect` 一致）。
     pub is_in_braces: bool,
+    /// `With *ast.WithClause`（`WITH … SELECT …`；无 WITH 为 `None`）。
+    pub with: Option<WithClause>,
+    /// `WithBeforeBraces bool`（`WITH … (SELECT …)` 形态：`WITH` 在括号外）。
+    /// 递归 CTE 只保留语法结构，不做递归语义校验（见 docs）。
+    pub with_before_braces: bool,
 }
 
 /// TiDB `ast.SelectStmtOpts`（本片字段子集）。
@@ -222,6 +257,8 @@ pub struct SetOprStmt {
     pub limit: Option<Limit>,
     /// `IsInBraces bool`（顶层 `( … UNION … )`；集合运算操作数不置位）。
     pub is_in_braces: bool,
+    /// `With *ast.WithClause`（`WITH … SELECT … UNION …`；无 WITH 为 `None`）。
+    pub with: Option<WithClause>,
     /// 首个操作数起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -350,6 +387,8 @@ pub struct UpdateStmt {
     pub list: Vec<Assignment>,
     /// `Where ast.ExprNode`（无 WHERE 为 `None`）。
     pub where_clause: Option<Expr>,
+    /// `With *ast.WithClause`（`WITH … UPDATE …`；无 WITH 为 `None`）。
+    pub with: Option<WithClause>,
     /// `UPDATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -365,6 +404,8 @@ pub struct DeleteStmt {
     pub table_refs: TableRefsClause,
     /// `Where ast.ExprNode`（无 WHERE 为 `None`）。
     pub where_clause: Option<Expr>,
+    /// `With *ast.WithClause`（`WITH … DELETE …`；无 WITH 为 `None`）。
+    pub with: Option<WithClause>,
     /// `IsMultiTable bool`（多表删除；本片显式拒绝，恒 `false`）。
     pub is_multi_table: bool,
     /// `Quick bool`（`DELETE QUICK`；本片显式拒绝，恒 `false`）。
@@ -838,12 +879,16 @@ pub enum Expr {
     ParenthesesExpr(ParenthesesExpr),
     /// `*ast.IsNullExpr`（`expr IS [NOT] NULL`）
     IsNullExpr(IsNullExpr),
-    /// `*ast.PatternInExpr`（`expr [NOT] IN (list)`）
+    /// `*ast.PatternInExpr`（`expr [NOT] IN (list)` / `expr [NOT] IN (SELECT …)`）
     PatternInExpr(PatternInExpr),
     /// `*ast.BetweenExpr`（`expr [NOT] BETWEEN a AND b`）
     BetweenExpr(BetweenExpr),
     /// `*ast.PatternLikeOrIlikeExpr`（`expr [NOT] LIKE pattern [ESCAPE c]`）
     PatternLikeOrIlikeExpr(PatternLikeOrIlikeExpr),
+    /// `*ast.ExistsSubqueryExpr`（`[NOT] EXISTS (SELECT …)`）
+    ExistsSubqueryExpr(ExistsSubqueryExpr),
+    /// `*ast.CompareSubqueryExpr`（`expr op ANY|SOME|ALL (SELECT …)`）
+    CompareSubqueryExpr(CompareSubqueryExpr),
     /// `*ast.AggregateFuncExpr`（`COUNT`/`SUM`/`MIN`/`MAX`/`AVG`）
     AggregateFuncExpr(AggregateFuncExpr),
     /// `*ast.FuncCallExpr`（普通函数调用 `f(args…)`；算术/一元/普通函数片；
@@ -948,15 +993,17 @@ pub struct IsNullExpr {
     pub offset: usize,
 }
 
-/// TiDB `ast.PatternInExpr`（本片只有值列表形态，`Sel` 子查询未译）。
+/// TiDB `ast.PatternInExpr`（值列表与子查询两种形态）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct PatternInExpr {
     /// `Expr ast.ExprNode`
     pub expr: Box<Expr>,
     /// `Not bool`（`NOT IN` 为 `true`）。
     pub not: bool,
-    /// `List []ast.ExprNode`
+    /// `List []ast.ExprNode`（值列表形态；子查询形态为空）。
     pub list: Vec<Expr>,
+    /// `Sel *ast.SubqueryExpr`（`IN (SELECT …)`；值列表形态为 `None`）。
+    pub sel: Option<SubqueryExpr>,
     /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -989,6 +1036,36 @@ pub struct PatternLikeOrIlikeExpr {
     pub escape: u8,
     /// `IsLike bool`（`LIKE` 为 `true`，`ILIKE` 为 `false`）。
     pub is_like: bool,
+    /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.ExistsSubqueryExpr`（`[NOT] EXISTS (SELECT …)`）。
+///
+/// 上游 `Sel.MultiRows`/`Sel.Exists` 不进入本 AST；存在性由节点种类表达。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExistsSubqueryExpr {
+    /// `Sel *ast.SubqueryExpr`
+    pub sel: SubqueryExpr,
+    /// `Not bool`（`NOT EXISTS` 为 `true`；上游由 `"NOT" Expression` 翻转）。
+    pub not: bool,
+    /// `EXISTS` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.CompareSubqueryExpr`（`expr op ANY|SOME|ALL (SELECT …)`）。
+///
+/// 上游 `R.MultiRows = true` 不进入本 AST。
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompareSubqueryExpr {
+    /// `Op opcode.Op`（比较算子）
+    pub op: Op,
+    /// `L ast.ExprNode`
+    pub l: Box<Expr>,
+    /// `R *ast.SubqueryExpr`
+    pub r: SubqueryExpr,
+    /// `All bool`（`ALL` 为 `true`，`ANY`/`SOME` 为 `false`）。
+    pub all: bool,
     /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -1213,11 +1290,13 @@ pub struct OnCondition {
 /// TiDB `ast.ResultSetNode` 的本片子集。
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResultSetNode {
+    /// `*ast.TableName`（`TableSource.Source` 的基表形态）。
+    TableName(TableName),
     /// `*ast.TableSource`
     TableSource(TableSource),
     /// 嵌套 `*ast.Join`（`a, b, c` 与链式 JOIN 左结合）。
     Join(Box<Join>),
-    /// `*ast.SelectStmt`（`SubqueryExpr.Query`；FROM 子查询仍显式拒绝）。
+    /// `*ast.SelectStmt`（`SubqueryExpr.Query` / 派生表）。
     Select(Box<SelectStmt>),
     /// `*ast.SetOprStmt`（`SubqueryExpr.Query`；集合运算片）。
     SetOpr(Box<SetOprStmt>),
@@ -1233,14 +1312,35 @@ pub struct SubqueryExpr {
 }
 
 /// TiDB `ast.TableSource`。
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TableSource {
-    /// `Source ast.ResultSetNode`（本片只有 `*ast.TableName`）。
-    pub source: TableName,
-    /// `AsName model.CIStr`（无别名为空串）。
+    /// `Source ast.ResultSetNode`：基表为 [`ResultSetNode::TableName`]，派生表
+    /// 为 [`ResultSetNode::Select`]/[`ResultSetNode::SetOpr`]（上游为接口）。
+    pub source: Box<ResultSetNode>,
+    /// `AsName model.CIStr`（无别名为空串；派生表在本片中要求非空）。
     pub as_name: String,
-    /// 表名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    /// 表名/派生表起点字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
+}
+
+impl Default for TableSource {
+    fn default() -> Self {
+        TableSource {
+            source: Box::new(ResultSetNode::TableName(TableName::default())),
+            as_name: String::new(),
+            offset: 0,
+        }
+    }
+}
+
+impl TableSource {
+    /// 基表名（派生表返回 `None`）。
+    pub fn table_name(&self) -> Option<&TableName> {
+        match self.source.as_ref() {
+            ResultSetNode::TableName(t) => Some(t),
+            _ => None,
+        }
+    }
 }
 
 /// TiDB `ast.TableName`。
@@ -1270,6 +1370,12 @@ pub enum Item {
     Decimal(String),
     /// `model.CIStr` / 裸字符串（`TableAsNameOpt` / `FieldAsNameOpt` 等）。
     Str(String),
+    /// `[]model.CIStr`（`IdentList` / `IdentListWithParenOpt`：CTE 列清单）。
+    Strings(Vec<String>),
+    /// `*ast.WithClause`（`WithClause` / `WithList`）。
+    WithClause(WithClause),
+    /// `*ast.CommonTableExpression`（`CommonTableExpr`）。
+    CommonTableExpr(CommonTableExpression),
     /// `bool`（`IsOrNotOp` / `InOrNotOp` / `LikeOrNotOp` / `BetweenOrNotOp`：
     /// 无 `NOT` 为 `true`）。
     Bool(bool),

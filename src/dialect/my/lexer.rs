@@ -16,7 +16,9 @@
 //!   `FULL`/`LATERAL`）、`GROUP`/`HAVING`/`WITH`/`ROLLUP`/`OVER`（GROUP BY/
 //!   HAVING 片；`OVER` 仅用于显式拒绝窗口）、`UNION`/`INTERSECT`/`EXCEPT` 与
 //!   `TABLE`/`VALUES`/`ROW`（集合运算片；后三者使 `TABLE`/`VALUES` 语句的
-//!   显式拒绝臂可达）、`INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/
+//!   显式拒绝臂可达）、查询组合片 `RECURSIVE`（CTE 修饰，保留字）、
+//!   `ANY`/`SOME`（非保留字 token，子查询量词；`ALL`/`EXISTS` 已在前述表中）、
+//!   `INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/
 //!   `DUPLICATE`/`KEY` 与仅用于显式拒绝的 `IGNORE`/`QUICK`/`LOW_PRIORITY`/
 //!   `HIGH_PRIORITY`/`DELAYED`/`DEFAULT`/`PARTITION`（DML 片；`VALUE` 与
 //!   `VALUES` 同表），算术/一元/普通函数片 `CASE`/`WHEN`/`THEN`/`ELSE`/`END`
@@ -61,7 +63,8 @@ use super::parser_gen::{
     nulleq_, offset_, on_, or_, order_, outer_, over_, partition_, primary_, quick_, references_,
     replace_, right_, rollup_, row_, selectKwd_, set_, signed_, straightJoin_, stringLit_, sum_,
     tableKwd_, textType_, then_, timeType_, timestampType_, trueKwd_, union_, unique_, unsigned_,
-    update_, using_, value_, values_, varcharType_, view_, when_, where_, with_,
+    update_, using_, value_, values_, varcharType_, view_, when_, where_, with_, any_, recursive_,
+    some_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -162,6 +165,12 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("GROUP", group_),
             ("HAVING", having_),
             ("WITH", with_),
+            // 查询组合片：`RECURSIVE` 是 MySQL 8 保留字（CTE 修饰）；
+            // `ANY`/`SOME` 在 TiDB 是非保留字 token（经 `UnReservedKeyword`
+            // 仍可裸写作标识符），词法化以支持 `op ANY|SOME (subquery)`。
+            ("RECURSIVE", recursive_),
+            ("ANY", any_),
+            ("SOME", some_),
             ("ROLLUP", rollup_),
             // `OVER` 是 MySQL 保留字；词法化后窗口子句才能到达
             // `OptWindowingClause` 的显式拒绝臂（否则先报语法错误）。

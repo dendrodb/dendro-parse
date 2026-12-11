@@ -62,15 +62,22 @@
 //!   `date`/`time`/`timestamp` + 单字符串实参）输出 `DATE '…'` 形态。
 //!   不可由解析产生的形态（`BINARY` 运算符、显式字符集、空 `WHEN` 列表）
 //!   输出 `/* unsupported: … */`。
+//! - 查询组合片：`WITH [RECURSIVE] name[(cols)] AS (query), …` 按
+//!   `SelectStmt.with` / `SetOprStmt.with` / `UpdateStmt.with` /
+//!   `DeleteStmt.with` 前置；`with_before_braces` 区分 `WITH … (SELECT …)`
+//!   与 `(WITH … SELECT …)`。派生表渲染 `(query) AS alias`；标量子查询、
+//!   `IN (subquery)`、`[NOT] EXISTS`、`op ANY|ALL (subquery)` 恒带括号
+//!   （`SOME` 规范化为 `ANY`）。递归 CTE 只重建关键字，不做语义校验。
 
 use super::ast::{
     AggregateFuncExpr, AlterTableSpec, AlterTableStmt, AlterTableType, Assignment, ByItem,
-    CastFunctionType, ColumnDef, ColumnName, ColumnOption, ColumnOptionType, CreateIndexStmt,
-    CreateTableStmt, DeleteStmt, DropTableStmt, Expr, FieldList, FieldType, FieldTypeTp,
-    FuncCallExpr, GroupByClause, IndexDef, IndexDefType, IndexPartSpecification, IndexKeyType,
-    InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField, SelectStmt,
-    SelectStmtKind, SetOprItem, SetOprStmt, Statement, TableName, TableOption, TableOptionType,
-    TableRefsClause, TableSource, UpdateStmt, Value, ValueExpr, typed_literal_name,
+    CastFunctionType, ColumnDef, ColumnName, ColumnOption, ColumnOptionType, CommonTableExpression,
+    CreateIndexStmt, CreateTableStmt, DeleteStmt, DropTableStmt, Expr, FieldList, FieldType,
+    FieldTypeTp, FuncCallExpr, GroupByClause, IndexDef, IndexDefType, IndexPartSpecification,
+    IndexKeyType, InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField,
+    SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, Statement, TableName, TableOption,
+    TableOptionType, TableRefsClause, TableSource, UpdateStmt, Value, ValueExpr, WithClause,
+    typed_literal_name,
 };
 
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -394,7 +401,12 @@ fn insert_sql(ins: &InsertStmt) -> String {
 
 /// `UpdateStmt` → `UPDATE tbl SET a = 1, … [WHERE …]`。
 fn update_sql(u: &UpdateStmt) -> String {
-    let mut out = String::from("UPDATE ");
+    let mut out = String::new();
+    if let Some(w) = &u.with {
+        out.push_str(&with_sql(w));
+        out.push(' ');
+    }
+    out.push_str("UPDATE ");
     out.push_str(&table_refs_sql(&u.table_refs));
     out.push_str(" SET ");
     out.push_str(&assignments_sql(&u.list));
@@ -405,9 +417,14 @@ fn update_sql(u: &UpdateStmt) -> String {
     out
 }
 
-/// `DeleteStmt` → `DELETE FROM tbl [WHERE …]`。
+/// `DeleteStmt` → `[WITH … ]DELETE FROM tbl [WHERE …]`。
 fn delete_sql(d: &DeleteStmt) -> String {
-    let mut out = String::from("DELETE FROM ");
+    let mut out = String::new();
+    if let Some(w) = &d.with {
+        out.push_str(&with_sql(w));
+        out.push(' ');
+    }
+    out.push_str("DELETE FROM ");
     out.push_str(&table_refs_sql(&d.table_refs));
     if let Some(w) = &d.where_clause {
         out.push_str(" WHERE ");
@@ -427,6 +444,41 @@ fn assignments_sql(list: &[Assignment]) -> String {
         .map(|a| format!("{} = {}", column_name_sql(&a.column), expr_sql(&a.expr)))
         .collect();
     parts.join(", ")
+}
+
+/// `WithClause` → `WITH [RECURSIVE] cte, …`。
+fn with_sql(w: &WithClause) -> String {
+    if w.ctes.is_empty() {
+        // 解析不会产生空 WITH（WithList 至少一个 CTE）。
+        return "/* unsupported: empty WITH clause */".to_string();
+    }
+    let mut out = String::from("WITH ");
+    if w.is_recursive {
+        out.push_str("RECURSIVE ");
+    }
+    let ctes: Vec<String> = w.ctes.iter().map(cte_sql).collect();
+    out.push_str(&ctes.join(", "));
+    out
+}
+
+/// `CommonTableExpression` → `name [(cols)] AS (query)`。
+fn cte_sql(c: &CommonTableExpression) -> String {
+    let mut out = String::new();
+    out.push_str(&ident(&c.name));
+    if !c.col_name_list.is_empty() {
+        out.push('(');
+        for (i, col) in c.col_name_list.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&ident(col));
+        }
+        out.push(')');
+    }
+    out.push_str(" AS (");
+    out.push_str(&rsn_sql(&c.query.query));
+    out.push(')');
+    out
 }
 
 fn select_sql(sel: &SelectStmt) -> String {
@@ -468,11 +520,17 @@ fn select_sql(sel: &SelectStmt) -> String {
         out.push_str(" LIMIT ");
         out.push_str(&limit_sql(lim));
     }
-    // 单独成句的 `(SELECT …)`（上游 `SelectStmt.IsInBraces`）。
-    if sel.is_in_braces {
-        return format!("({out})");
+    // WITH 的括号位置（上游 `With` / `WithBeforeBraces` / `IsInBraces`）：
+    // - `WITH … (SELECT …)`：with_before_braces = true；
+    // - `(WITH … SELECT …)`：is_in_braces = true 且 with_before_braces = false；
+    // - 顶层 `WITH … SELECT …`：两者皆 false。
+    match (&sel.with, sel.with_before_braces, sel.is_in_braces) {
+        (Some(w), true, _) => format!("{} ({out})", with_sql(w)),
+        (Some(w), false, true) => format!("({} {out})", with_sql(w)),
+        (Some(w), false, false) => format!("{} {out}", with_sql(w)),
+        (None, _, true) => format!("({out})"),
+        (None, _, false) => out,
     }
-    out
 }
 
 /// `SetOprStmt` → `操作数列表 [ORDER BY …] [LIMIT …]`（顶层括号按 AST 重建）。
@@ -486,10 +544,12 @@ fn set_op_stmt_sql(s: &SetOprStmt) -> String {
         out.push_str(" LIMIT ");
         out.push_str(&limit_sql(lim));
     }
-    if s.is_in_braces {
-        return format!("({out})");
+    match (&s.with, s.is_in_braces) {
+        (Some(w), true) => format!("({} {out})", with_sql(w)),
+        (Some(w), false) => format!("{} {out}", with_sql(w)),
+        (None, true) => format!("({out})"),
+        (None, false) => out,
     }
-    out
 }
 
 /// `SetOprSelectList` → 逐项拼接；`i != 0` 时按本项 `AfterSetOperator` 写算子。
@@ -674,6 +734,7 @@ fn join_sql(j: &Join) -> String {
 
 fn rsn_sql(node: &ResultSetNode) -> String {
     match node {
+        ResultSetNode::TableName(t) => table_name_sql(t),
         ResultSetNode::TableSource(ts) => table_source_sql(ts),
         ResultSetNode::Join(j) => join_sql(j),
         ResultSetNode::Select(sel) => select_sql(sel),
@@ -682,7 +743,14 @@ fn rsn_sql(node: &ResultSetNode) -> String {
 }
 
 fn table_source_sql(ts: &TableSource) -> String {
-    let mut out = table_name_sql(&ts.source);
+    // `TableSource.Source`：基表渲染裸表名；派生表（SELECT/UNION）恒加括号。
+    let mut out = match ts.source.as_ref() {
+        ResultSetNode::TableName(t) => table_name_sql(t),
+        ResultSetNode::Select(_) | ResultSetNode::SetOpr(_) => {
+            format!("({})", rsn_sql(ts.source.as_ref()))
+        }
+        other => format!("/* unsupported: table source {other:?} */"),
+    };
     if !ts.as_name.is_empty() {
         out.push_str(" AS ");
         out.push_str(&ident(&ts.as_name));
@@ -750,7 +818,8 @@ fn expr_prec(e: &Expr) -> u8 {
         Expr::IsNullExpr(_)
         | Expr::PatternInExpr(_)
         | Expr::BetweenExpr(_)
-        | Expr::PatternLikeOrIlikeExpr(_) => PREC_CMP,
+        | Expr::PatternLikeOrIlikeExpr(_)
+        | Expr::CompareSubqueryExpr(_) => PREC_CMP,
         Expr::ValueExpr(_)
         | Expr::ColumnNameExpr(_)
         | Expr::FuncCallExpr(_)
@@ -758,6 +827,7 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::FuncCastExpr(_)
         | Expr::AggregateFuncExpr(_)
         | Expr::SubqueryExpr(_)
+        | Expr::ExistsSubqueryExpr(_)
         | Expr::PositionExpr(_)
         | Expr::ParenthesesExpr(_)
         | Expr::Empty => PREC_ATOM,
@@ -795,6 +865,14 @@ fn expr_node_sql(e: &Expr) -> String {
             format!("{} IS {}NULL", expr_sql(&n.expr), not_kw(n.not))
         }
         Expr::PatternInExpr(p) => {
+            if let Some(sel) = &p.sel {
+                return format!(
+                    "{} {}IN ({})",
+                    expr_sql(&p.expr),
+                    not_kw(p.not),
+                    rsn_sql(&sel.query)
+                );
+            }
             let list: Vec<String> = p.list.iter().map(expr_sql).collect();
             format!(
                 "{} {}IN ({})",
@@ -833,6 +911,21 @@ fn expr_node_sql(e: &Expr) -> String {
         Expr::CaseExpr(c) => case_expr_sql(c),
         Expr::FuncCastExpr(c) => func_cast_sql(c),
         Expr::SubqueryExpr(s) => format!("({})", rsn_sql(&s.query)),
+        Expr::ExistsSubqueryExpr(e) => {
+            format!("{}EXISTS ({})", not_kw(e.not), rsn_sql(&e.sel.query))
+        }
+        Expr::CompareSubqueryExpr(c) => match binary_op_sql(c.op) {
+            Some(sym) => {
+                let quant = if c.all { "ALL" } else { "ANY" };
+                let prec = binary_prec(c.op);
+                format!(
+                    "{} {sym} {quant} ({})",
+                    expr_sql_at(&c.l, prec, false),
+                    rsn_sql(&c.r.query)
+                )
+            }
+            None => format!("/* unsupported: comparison subquery op {:?} */", c.op),
+        },
         Expr::PositionExpr(p) => p.n.to_string(),
         Expr::Empty => "/* unsupported: empty expression */".to_string(),
     }

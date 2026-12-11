@@ -39,10 +39,10 @@
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**
-  - 现状（2026-12-12 十片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
+  - 现状（2026-12-12 第十一片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
     （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
-    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（58,926 行，sha256
-    `e3b156d2…`，`TODO(adapt)` 1,464，`yyerror(` 493，动作臂 1,982）。已落地：
+    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（59,319 行，sha256
+    `6b7ed192…`，`TODO(adapt)` 1,452，`yyerror(` 513，动作臂 1,982）。已落地：
     - 词法器 `src/dialect/my/lexer.rs`（标识符/反引号/整数/小数/浮点/单双引号
       字符串转义/`SELECT FROM WHERE AS TRUE FALSE NULL DUAL` + WHERE 片
       `AND OR NOT DISTINCT IS LIKE IN BETWEEN ESCAPE` + ORDER/LIMIT 片
@@ -81,7 +81,7 @@
       `IndexDef`（TiDB `Constraint`）/`IndexPartSpecification`/
       `CreateIndexStmt`/`DropTableStmt`/`AlterTableStmt`/`AlterTableSpec`/
       `TableOption`）；
-    - 动作直译 **302 臂** + 显式拒绝 **199 臂** + 防御性拒绝 291 处；首片五形态
+    - 动作直译 **328 臂** + 显式拒绝 **185 臂** + 防御性拒绝 311 处；首片五形态
       `SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
       `SELECT * FROM t`、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/
       BETWEEN/LIKE）、算术（`+ - * / %`，语法优先级/结合性）与一元
@@ -93,7 +93,9 @@
       （`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、
       链式/逗号连接、表别名）、集合运算（`UNION [ALL|DISTINCT]`/
       `INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；
-      WITH/CTE、TABLE、VALUES 显式拒绝）与 DML（`INSERT INTO … VALUES`
+      TABLE、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE
+      （SELECT/UPDATE/DELETE 与 `INSERT … WITH … SELECT`；递归仅结构性）、
+      FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）与 DML（`INSERT INTO … VALUES`
       （多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表
       `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/
       PARTITION/多表/ORDER BY/LIMIT 显式拒绝）、DDL（`CREATE TABLE`
@@ -120,7 +122,7 @@
       `tests/my_case_cast_roundtrip.rs`（14 例）与 `tests/my_lexer.rs`
       （14 例）全绿；
     - 语料/fuzz（2026-12-12）：`tests/my_corpus.rs` + `tests/corpus/my_compat.txt`
-      （364 distinct canonical statements；checked 317，gaps 47——全部为显式
+      （390 distinct canonical statements；checked 347，gaps 43——全部为显式
       未支持族，快照 `tests/corpus/my_compat.gaps`，`UPDATE_GAPS=1` 重生成）；
       `tests/my_fuzz.rs`（std-only xorshift64，2000 轮 token/随机字节/变异 +
       supported 语句全前缀，`catch_unwind` 断言 `parse`/`unparse` 无 panic）。
@@ -128,11 +130,10 @@
       [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
-  - 下一步：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE →
-    位运算/`DIV`/`MOD`/`||`/`INTERVAL` 算术 → COALESCE 等关键字函数与
+  - 下一步：位运算/`DIV`/`MOD`/`||`/`INTERVAL` 算术 → COALESCE 等关键字函数与
     CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标（需类型系统
     扩展）→ 聚合扩展（DISTINCT/GROUP_CONCAT/OVER/FILTER）→ JOIN 扩展
-    （USING/NATURAL/STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE →
+    （USING/NATURAL/STRAIGHT_JOIN/LATERAL/表函数）→ IS TRUE/FALSE →
     DML 扩展（REPLACE/ON DUPLICATE/多表/ORDER BY/LIMIT）→
     DDL 扩展（CREATE TABLE SELECT/LIKE、分区、字符集、生成列、FK/CHECK、
     函数索引、CREATE VIEW、ALTER MODIFY/CHANGE/DROP INDEX）；
@@ -253,13 +254,14 @@
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
     连接族、未译 a_expr/c_expr 族、第四/五片子句族与 DDL 高级子句已显式拒绝）。
 
-- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片）**
-  - 现状（2026-12-12，十片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
-    PG 机制；已直译 **302** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
+- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片）**
+  - 现状（2026-12-12，第十一片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
+    PG 机制；已直译 **328** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
     ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 +
-    DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27），
-    **199** 个纯显式拒绝臂 + 291 处直译动作内防御性拒绝，**1,464** 臂仍是
-    `TODO(adapt)` 桩（`yyerror(` 493；生成物 58,926 行，sha256 `e3b156d2…`）。
+    DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 +
+    查询组合片 26），**185** 个纯显式拒绝臂 + 311 处直译动作内防御性拒绝，
+    **1,452** 臂仍是 `TODO(adapt)` 桩（`yyerror(` 513；生成物 59,319 行，
+    sha256 `6b7ed192…`）。
     账本
     [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 第二片（WHERE 表达式）：词法补 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/
@@ -345,14 +347,14 @@
     显式拒绝 22 臂：`REPLACE`、`ON DUPLICATE KEY UPDATE`、`INSERT/UPDATE
     IGNORE`、`LOW/HIGH_PRIORITY`/`DELAYED`、`PARTITION`、`DELETE QUICK`、
     多表 UPDATE/DELETE、UPDATE/DELETE 的 `ORDER BY`/`LIMIT`、
-    `INSERT … SET`、`VALUES (DEFAULT)`、`WITH` + DML。canonical unparse：
+    `INSERT … SET`、`VALUES (DEFAULT)`。canonical unparse：
     `INSERT INTO t [(cols)] VALUES …` / `INSERT INTO t [(cols)] <query>`、
     `UPDATE t SET col = expr, … [WHERE …]`、`DELETE FROM t [WHERE …]`。
     `tests/my_dml_roundtrip.rs` 11 例（AST/offset、多行 VALUES、INSERT
     SELECT、UPDATE/DELETE、canonical/roundtrip、负例 span、显式拒绝、DML
     关键字词法）。
-  - 第八至十片（算术/一元/普通函数、DDL、CASE/CAST；逐片细节见 PP3 与
-    `docs/ACTION-TRANSLATION-MYSQL.md` §3.7–§3.9）：算术 `+ - * / %` 与一元
+  - 第八至第十一片（算术/一元/普通函数、DDL、CASE/CAST、查询组合；逐片细节见 PP3 与
+    `docs/ACTION-TRANSLATION-MYSQL.md` §3.7–§3.10）：算术 `+ - * / %` 与一元
     `+ - ~ !`、普通函数 `f(…)`；`CREATE TABLE`/`CREATE INDEX`/`DROP
     TABLE|VIEW`/`ALTER TABLE ADD|DROP`；CASE/CAST 片补简单/搜索 `CASE`、
     `CAST(expr AS type)`、`CONVERT(expr, type)`、类型化字面量
@@ -360,9 +362,13 @@
     `SIGNED/UNSIGNED/CHAR[(n)]/VARCHAR[(n)]/TEXT[(n)]/DECIMAL[(p[, s])]/
     DATE/TIME[(fsp)]/DATETIME[(fsp)]/TIMESTAMP[(fsp)]`（后三种为 adapt
     增补），CAST 默认长度/小数位按上游
-    `mysql.GetDefaultFieldLengthAndDecimalForCast` 补齐；
+    `mysql.GetDefaultFieldLengthAndDecimalForCast` 补齐；查询组合片补
+    `WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 `INSERT … WITH … SELECT`；
+    递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL`
+    子查询，派生表缺别名显式拒绝；
     `tests/my_expr_roundtrip.rs` 10 例、`tests/my_ddl_roundtrip.rs` 12 例、
-    `tests/my_case_cast_roundtrip.rs` 14 例。
+    `tests/my_case_cast_roundtrip.rs` 14 例、`tests/my_compose_roundtrip.rs`
+    15 例。
   - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
     `fields`/`not`/`list`/`escape`/`inner`/`first`/`next`/`tp`/`group`/
     `having`/`sum`/`min`/`max`/`insert`/`update`/`set`/`key`/`values`/
