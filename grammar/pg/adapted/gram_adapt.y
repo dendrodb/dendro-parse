@@ -754,7 +754,16 @@ stmt:
 			| AlterPolicyStmt
 			| AlterSeqStmt
 			| AlterSystemStmt
-			| AlterTableStmt
+			| AlterTableStmt {
+// DDL 切片只支持 ALTER TABLE ADD/DROP COLUMN；其余 ALTER 变体（INDEX/VIEW/
+// SEQUENCE/… 与 PARTITION/TABLESPACE）的动作桩返回 Node::Empty，在此显式拒绝。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterTableStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "only ALTER TABLE ADD/DROP COLUMN is supported");
+    YYERROR();
+}
+$$ = node;
+}
 			| AlterTblSpcStmt
 			| AlterCompositeTypeStmt
 			| AlterPublicationStmt
@@ -774,7 +783,11 @@ stmt:
 			| ConstraintsSetStmt
 			| CopyStmt
 			| CreateAmStmt
-			| CreateAsStmt
+			| CreateAsStmt {
+// CREATE TABLE … AS SELECT 未实现：显式拒绝（不静默产出空语句）。
+yyerror(&yyflocs[(1) - 1], "CREATE TABLE AS is not supported");
+YYERROR();
+}
 			| CreateAssertionStmt
 			| CreateCastStmt
 			| CreateConversionStmt
@@ -782,7 +795,11 @@ stmt:
 			| CreateExtensionStmt
 			| CreateFdwStmt
 			| CreateForeignServerStmt
-			| CreateForeignTableStmt
+			| CreateForeignTableStmt {
+// CREATE FOREIGN TABLE 未实现：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "CREATE FOREIGN TABLE is not supported");
+YYERROR();
+}
 			| CreateFunctionStmt
 			| CreateGroupStmt
 			| CreateMatViewStmt
@@ -794,7 +811,15 @@ stmt:
 			| CreatePLangStmt
 			| CreateSchemaStmt
 			| CreateSeqStmt
-			| CreateStmt
+			| CreateStmt {
+// 非基础形态（OF type / PARTITION OF）的动作桩返回 Node::Empty：显式拒绝。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE TABLE form is not supported");
+    YYERROR();
+}
+$$ = node;
+}
 			| CreateSubscriptionStmt
 			| CreateStatsStmt
 			| CreateTableSpaceStmt
@@ -870,48 +895,52 @@ $$ = ast::Node::Empty;
 opt_single_name:
 			ColId							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 NULL 用空串占位（合法标识符不可能为空）；IndexStmt 再还原 None。
+$$ = $1;
 }
 			| /* EMPTY */					{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 		;
 
 opt_qualified_name:
 			any_name						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 操作符类（opclass）未支持：非空即显式拒绝，不静默丢。
+yyerror(&yyflocs[(1) - 1], "operator class is not supported");
+YYERROR();
 }
 			| /*EMPTY*/						{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 opt_concurrently:
 			CONCURRENTLY					{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "CONCURRENTLY is not supported");
+YYERROR();
 }
 			| /*EMPTY*/						{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 opt_drop_behavior:
 			CASCADE							{
 // C:  $$ = DROP_CASCADE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::DropBehavior::Cascade;
 }
 			| RESTRICT						{
 // C:  $$ = DROP_RESTRICT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::DropBehavior::Restrict;
 }
 			| /* EMPTY */					{
 // C:  $$ = DROP_RESTRICT; /* default */
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::DropBehavior::Restrict;
 }
 		;
 
@@ -2211,8 +2240,12 @@ AlterTableStmt:
 // C: 					n->objtype = OBJECT_TABLE;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableStmt::default();
+n.relation = $3;
+n.cmds = $4;
+n.objtype = ast::ObjectType::Table;
+n.missing_ok = false;
+$$ = ast::Node::AlterTableStmt(Box::new(n));
 }
 		|	ALTER TABLE IF_P EXISTS relation_expr alter_table_cmds
 				{
@@ -2224,8 +2257,12 @@ AlterTableStmt:
 // C: 					n->objtype = OBJECT_TABLE;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableStmt::default();
+n.relation = $5;
+n.cmds = $6;
+n.objtype = ast::ObjectType::Table;
+n.missing_ok = true;
+$$ = ast::Node::AlterTableStmt(Box::new(n));
 }
 		|	ALTER TABLE relation_expr partition_cmd
 				{
@@ -2491,11 +2528,24 @@ AlterTableStmt:
 alter_table_cmds:
 			alter_table_cmd							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 未翻译的 ALTER TABLE 子命令桩返回 Node::Empty；在此显式拒绝，绝不静默。
+let cmd: ast::Node = $1;
+if !matches!(cmd, ast::Node::AlterTableCmd(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER TABLE subcommand is not supported");
+    YYERROR();
+}
+$$ = vec![cmd];
 }
 			| alter_table_cmds ',' alter_table_cmd	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let cmd: ast::Node = $3;
+if !matches!(cmd, ast::Node::AlterTableCmd(_)) {
+    yyerror(&yyflocs[(3) - 1], "ALTER TABLE subcommand is not supported");
+    YYERROR();
+}
+list.push(cmd);
+$$ = list;
 }
 		;
 
@@ -2582,8 +2632,11 @@ alter_table_cmd:
 // C: 					n->def = $2;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::AddColumn;
+n.def = Box::new($2);
+n.missing_ok = false;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ADD IF NOT EXISTS <coldef> */
 			| ADD_P IF_P NOT EXISTS columnDef
@@ -2595,8 +2648,11 @@ alter_table_cmd:
 // C: 					n->def = $5;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::AddColumn;
+n.def = Box::new($5);
+n.missing_ok = true;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ADD COLUMN <coldef> */
 			| ADD_P COLUMN columnDef
@@ -2608,8 +2664,11 @@ alter_table_cmd:
 // C: 					n->def = $3;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::AddColumn;
+n.def = Box::new($3);
+n.missing_ok = false;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ADD COLUMN IF NOT EXISTS <coldef> */
 			| ADD_P COLUMN IF_P NOT EXISTS columnDef
@@ -2621,8 +2680,11 @@ alter_table_cmd:
 // C: 					n->def = $6;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::AddColumn;
+n.def = Box::new($6);
+n.missing_ok = true;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> {SET DEFAULT <expr>|DROP DEFAULT} */
 			| ALTER opt_column ColId alter_column_default
@@ -2840,8 +2902,12 @@ alter_table_cmd:
 // C: 					n->behavior = $6;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DropColumn;
+n.name = Some($5);
+n.behavior = $6;
+n.missing_ok = true;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> DROP [COLUMN] <colname> [RESTRICT|CASCADE] */
 			| DROP opt_column ColId opt_drop_behavior
@@ -2854,8 +2920,12 @@ alter_table_cmd:
 // C: 					n->behavior = $4;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DropColumn;
+n.name = Some($3);
+n.behavior = $4;
+n.missing_ok = false;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/*
 			 * ALTER TABLE <name> ALTER [COLUMN] <colname> [SET DATA] TYPE <typename>
@@ -3435,11 +3505,12 @@ reloptions:
 
 opt_reloptions:		WITH reloptions					{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "WITH storage parameters are not supported");
+YYERROR();
 }
 			 |		/* EMPTY */						{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -4185,8 +4256,27 @@ CreateStmt:	CREATE OptTemp TABLE qualified_name '(' OptTableElementList ')'
 // C: 					n->tablespacename = $13;
 // C: 					n->if_not_exists = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let persistence: i64 = $2;
+if persistence != ('p' as i64) {
+    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED TABLE is not supported");
+    YYERROR();
+}
+let mut relation: ast::RangeVar = $4;
+relation.relpersistence = 'p';
+relation.inh = true;
+let mut n = ast::CreateStmt::default();
+n.relation = relation;
+n.table_elts = $6;
+n.inh_relations = $8;
+n.part_spec = Box::new($9);
+n.of_typename = None;
+n.constraints = Vec::new();
+n.access_method = None;
+n.options = $11;
+n.oncommit = $12;
+n.tablespacename = None;
+n.if_not_exists = false;
+$$ = ast::Node::CreateStmt(Box::new(n));
 }
 		| CREATE OptTemp TABLE IF_P NOT EXISTS qualified_name '('
 			OptTableElementList ')' OptInherit OptPartitionSpec table_access_method_clause
@@ -4208,8 +4298,27 @@ CreateStmt:	CREATE OptTemp TABLE qualified_name '(' OptTableElementList ')'
 // C: 					n->tablespacename = $16;
 // C: 					n->if_not_exists = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let persistence: i64 = $2;
+if persistence != ('p' as i64) {
+    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED TABLE is not supported");
+    YYERROR();
+}
+let mut relation: ast::RangeVar = $7;
+relation.relpersistence = 'p';
+relation.inh = true;
+let mut n = ast::CreateStmt::default();
+n.relation = relation;
+n.table_elts = $9;
+n.inh_relations = $11;
+n.part_spec = Box::new($12);
+n.of_typename = None;
+n.constraints = Vec::new();
+n.access_method = None;
+n.options = $14;
+n.oncommit = $15;
+n.tablespacename = None;
+n.if_not_exists = true;
+$$ = ast::Node::CreateStmt(Box::new(n));
 }
 		| CREATE OptTemp TABLE qualified_name OF any_name
 			OptTypedTableElementList OptPartitionSpec table_access_method_clause
@@ -4362,18 +4471,19 @@ OptTemp:	TEMPORARY					{
 }
 			| /*EMPTY*/					{
 // C:  $$ = RELPERSISTENCE_PERMANENT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 其余 OptTemp 形态保持未译桩（返回 0）；CreateStmt 显式拒绝非 'p' 值。
+$$ = 'p' as i64;
 }
 		;
 
 OptTableElementList:
 			TableElementList					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /*EMPTY*/							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -4393,15 +4503,15 @@ TableElementList:
 				{
 
 // C: 					$$ = list_make1($1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| TableElementList ',' TableElement
 				{
 
 // C: 					$$ = lappend($1, $3);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($3);
+$$ = list;
 }
 		;
 
@@ -4425,15 +4535,16 @@ TypedTableElementList:
 TableElement:
 			columnDef							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| TableLikeClause					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "CREATE TABLE ... LIKE is not supported");
+YYERROR();
 }
 			| TableConstraint					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -4470,8 +4581,23 @@ columnDef:	ColId Typename opt_column_storage opt_column_compression create_gener
 // C: 									 yyscanner);
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::ColumnDef::default();
+n.colname = $1;
+n.type_name = Some($2);
+n.compression = None;
+n.inhcount = 0;
+n.is_local = true;
+n.is_not_null = false;
+n.is_from_type = false;
+n.storage = 0;
+n.raw_default = Box::new(ast::Node::Empty);
+n.cooked_default = Box::new(ast::Node::Empty);
+n.coll_clause = Box::new(ast::Node::Empty);
+n.fdwoptions = $5;
+// PG 16 的 SplitColQualList 保留全部 Constraint（DEFAULT 不搬到 raw_default）。
+n.constraints = $6;
+n.location = @1.first as i32;
+$$ = ast::Node::ColumnDef(Box::new(n));
 }
 		;
 
@@ -4524,55 +4650,63 @@ columnOptions:	ColId ColQualList
 column_compression:
 			COMPRESSION ColId						{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "COLUMN COMPRESSION is not supported");
+YYERROR();
 }
 			| COMPRESSION DEFAULT					{
 // C:  $$ = pstrdup("default");
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "COLUMN COMPRESSION is not supported");
+YYERROR();
 }
 		;
 
 opt_column_compression:
 			column_compression						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 非空形态在 column_compression 已显式拒绝；此臂不会到达。
+$$ = String::new();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 		;
 
 column_storage:
 			STORAGE ColId							{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "COLUMN STORAGE is not supported");
+YYERROR();
 }
 			| STORAGE DEFAULT						{
 // C:  $$ = pstrdup("default");
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "COLUMN STORAGE is not supported");
+YYERROR();
 }
 		;
 
 opt_column_storage:
 			column_storage							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 非空形态在 column_storage 已显式拒绝；此臂不会到达。
+$$ = String::new();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 		;
 
 ColQualList:
 			ColQualList ColConstraint				{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($2);
+$$ = list;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -4585,16 +4719,27 @@ ColConstraint:
 // C: 					n->conname = $2;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let elem: ast::Node = $3;
+let mut c = match elem {
+    ast::Node::Constraint(c) => *c,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "column constraint is not supported");
+        YYERROR();
+        ast::Constraint::default()
+    }
+};
+c.conname = Some($2);
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| ColConstraintElem						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| ConstraintAttr						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "constraint attributes are not supported");
+YYERROR();
 }
 			| COLLATE any_name
 				{
@@ -4610,8 +4755,8 @@ ColConstraint:
 // C: 					n->collname = $2;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "COLLATE is not supported");
+YYERROR();
 }
 		;
 
@@ -4639,8 +4784,10 @@ ColConstraintElem:
 // C: 					n->contype = CONSTR_NOTNULL;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::NotNull;
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| NULL_P
 				{
@@ -4650,8 +4797,10 @@ ColConstraintElem:
 // C: 					n->contype = CONSTR_NULL;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::Null;
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| UNIQUE opt_unique_null_treatment opt_definition OptConsTableSpace
 				{
@@ -4666,8 +4815,16 @@ ColConstraintElem:
 // C: 					n->indexname = NULL;
 // C: 					n->indexspace = $4;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let nulls_distinct: bool = $2;
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::Unique;
+c.location = @1.first as i32;
+c.nulls_not_distinct = !nulls_distinct;
+c.keys = Vec::new();
+c.options = $3;
+c.indexname = None;
+c.indexspace = None;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| PRIMARY KEY opt_definition OptConsTableSpace
 				{
@@ -4681,8 +4838,14 @@ ColConstraintElem:
 // C: 					n->indexname = NULL;
 // C: 					n->indexspace = $4;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::Primary;
+c.location = @1.first as i32;
+c.keys = Vec::new();
+c.options = $3;
+c.indexname = None;
+c.indexspace = None;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| CHECK '(' a_expr ')' opt_no_inherit
 				{
@@ -4697,8 +4860,8 @@ ColConstraintElem:
 // C: 					n->skip_validation = false;
 // C: 					n->initially_valid = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "CHECK constraint is not supported");
+YYERROR();
 }
 			| DEFAULT b_expr
 				{
@@ -4710,8 +4873,12 @@ ColConstraintElem:
 // C: 					n->raw_expr = $2;
 // C: 					n->cooked_expr = NULL;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::Default;
+c.location = @1.first as i32;
+c.raw_expr = Box::new($2);
+c.cooked_expr = Box::new(ast::Node::Empty);
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| GENERATED generated_when AS IDENTITY_P OptParenthesizedSeqOptList
 				{
@@ -4723,8 +4890,8 @@ ColConstraintElem:
 // C: 					n->options = $5;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "GENERATED column is not supported");
+YYERROR();
 }
 			| GENERATED generated_when AS '(' a_expr ')' STORED
 				{
@@ -4750,8 +4917,8 @@ ColConstraintElem:
 // C: 								 parser_errposition(@2)));
 
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "GENERATED column is not supported");
+YYERROR();
 }
 			| REFERENCES qualified_name opt_column_list key_match key_actions
 				{
@@ -4770,23 +4937,23 @@ ColConstraintElem:
 // C: 					n->skip_validation = false;
 // C: 					n->initially_valid = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "FOREIGN KEY is not supported");
+YYERROR();
 }
 		;
 
 opt_unique_null_treatment:
 			NULLS_P DISTINCT		{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| NULLS_P NOT DISTINCT	{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 			| /*EMPTY*/				{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 		;
 
@@ -4951,12 +5118,22 @@ TableConstraint:
 // C: 					n->conname = $2;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let elem: ast::Node = $3;
+let mut c = match elem {
+    ast::Node::Constraint(c) => *c,
+    _ => {
+        yyerror(&yyflocs[(3) - 1], "table constraint is not supported");
+        YYERROR();
+        ast::Constraint::default()
+    }
+};
+c.conname = Some($2);
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| ConstraintElem						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -4975,8 +5152,8 @@ ConstraintElem:
 // C: 								   &n->is_no_inherit, yyscanner);
 // C: 					n->initially_valid = !n->skip_validation;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "CHECK constraint is not supported");
+YYERROR();
 }
 			| UNIQUE opt_unique_null_treatment '(' columnList ')' opt_c_include opt_definition OptConsTableSpace
 				ConstraintAttributeSpec
@@ -4996,8 +5173,19 @@ ConstraintElem:
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let nulls_distinct: bool = $2;
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::Unique;
+c.location = @1.first as i32;
+c.nulls_not_distinct = !nulls_distinct;
+c.keys = $4;
+c.including = $6;
+c.options = $7;
+c.indexname = None;
+c.indexspace = None;
+c.deferrable = false;
+c.initdeferred = false;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| UNIQUE ExistingIndex ConstraintAttributeSpec
 				{
@@ -5015,8 +5203,8 @@ ConstraintElem:
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "UNIQUE USING INDEX is not supported");
+YYERROR();
 }
 			| PRIMARY KEY '(' columnList ')' opt_c_include opt_definition OptConsTableSpace
 				ConstraintAttributeSpec
@@ -5035,8 +5223,17 @@ ConstraintElem:
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::Primary;
+c.location = @1.first as i32;
+c.keys = $4;
+c.including = $6;
+c.options = $7;
+c.indexname = None;
+c.indexspace = None;
+c.deferrable = false;
+c.initdeferred = false;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| PRIMARY KEY ExistingIndex ConstraintAttributeSpec
 				{
@@ -5054,8 +5251,8 @@ ConstraintElem:
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(3) - 1], "PRIMARY KEY USING INDEX is not supported");
+YYERROR();
 }
 			| EXCLUDE access_method_clause '(' ExclusionConstraintList ')'
 				opt_c_include opt_definition OptConsTableSpace OptWhereClause
@@ -5077,8 +5274,8 @@ ConstraintElem:
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "EXCLUDE constraint is not supported");
+YYERROR();
 }
 			| FOREIGN KEY '(' columnList ')' REFERENCES qualified_name
 				opt_column_list key_match key_actions ConstraintAttributeSpec
@@ -5101,40 +5298,42 @@ ConstraintElem:
 // C: 								   yyscanner);
 // C: 					n->initially_valid = !n->skip_validation;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "FOREIGN KEY is not supported");
+YYERROR();
 }
 		;
 
 opt_no_inherit:	NO INHERIT							{
 // C:   $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /* EMPTY */							{
 // C:   $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 opt_column_list:
 			'(' columnList ')'						{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 columnList:
 			columnElem								{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| columnList ',' columnElem				{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($3);
+$$ = list;
 }
 		;
 
@@ -5142,18 +5341,18 @@ columnElem: ColId
 				{
 
 // C: 					$$ = (Node *) makeString($1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::String($1);
 }
 		;
 
 opt_c_include:	INCLUDE '(' columnList ')'			{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "INCLUDE is not supported");
+YYERROR();
 }
 			 |		/* EMPTY */						{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -5381,22 +5580,24 @@ key_action:
 
 OptInherit: INHERITS '(' qualified_name_list ')'	{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "INHERITS is not supported");
+YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 /* Optional partition key specification */
 OptPartitionSpec: PartitionSpec	{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// PARTITION BY 在 PartitionSpec 动作里已显式拒绝；此臂不会到达。
+$$ = ast::Node::Empty;
 }
 			| /*EMPTY*/			{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -5410,8 +5611,8 @@ PartitionSpec: PARTITION BY ColId '(' part_params ')'
 // C: 					n->location = @1;
 
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "PARTITION BY is not supported");
+YYERROR();
 }
 		;
 
@@ -5472,11 +5673,12 @@ part_elem: ColId opt_collate opt_qualified_name
 table_access_method_clause:
 			USING name							{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "USING table access method is not supported");
+YYERROR();
 }
 			| /*EMPTY*/							{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 		;
 
@@ -5484,59 +5686,67 @@ table_access_method_clause:
 OptWith:
 			WITH reloptions				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "WITH storage parameters are not supported");
+YYERROR();
 }
 			| WITHOUT OIDS				{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 WITHOUT OIDS 是 no-op（NIL），接受并规范化掉。
+$$ = Vec::new();
 }
 			| /*EMPTY*/					{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 OnCommitOption:  ON COMMIT DROP				{
 // C:  $$ = ONCOMMIT_DROP;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "ON COMMIT is not supported");
+YYERROR();
 }
 			| ON COMMIT DELETE_P ROWS		{
 // C:  $$ = ONCOMMIT_DELETE_ROWS;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "ON COMMIT is not supported");
+YYERROR();
 }
 			| ON COMMIT PRESERVE ROWS		{
 // C:  $$ = ONCOMMIT_PRESERVE_ROWS;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "ON COMMIT is not supported");
+YYERROR();
 }
 			| /*EMPTY*/						{
 // C:  $$ = ONCOMMIT_NOOP;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::OnCommitAction::Noop;
 }
 		;
 
 OptTableSpace:   TABLESPACE name					{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "TABLESPACE is not supported");
+YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 		;
 
 OptConsTableSpace:   USING INDEX TABLESPACE name	{
 // C:  $$ = $4;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "USING INDEX TABLESPACE is not supported");
+YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 		;
 
 ExistingIndex:   USING INDEX name					{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "USING INDEX is not supported");
+YYERROR();
 }
 		;
 
@@ -6676,11 +6886,12 @@ AlterFdwStmt: ALTER FOREIGN DATA_P WRAPPER name opt_fdw_options alter_generic_op
 create_generic_options:
 			OPTIONS '(' generic_option_list ')'			{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "OPTIONS is not supported");
+YYERROR();
 }
 			| /*EMPTY*/									{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -7683,7 +7894,7 @@ ConstraintAttributeSpec:
 			/*EMPTY*/
 				{
 // C:  $$ = 0;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 0;
 }
 			| ConstraintAttributeSpec ConstraintAttributeElem
 				{
@@ -7709,8 +7920,8 @@ ConstraintAttributeSpec:
 // C: 								 errmsg("conflicting constraint properties"),
 // C: 								 parser_errposition(@2)));
 // C: 					$$ = newspec;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "constraint attributes are not supported");
+YYERROR();
 }
 		;
 
@@ -8656,8 +8867,18 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $6;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let remove_type: ast::ObjectType = $2;
+if remove_type != ast::ObjectType::Table {
+    yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+    YYERROR();
+}
+let mut n = ast::DropStmt::default();
+n.remove_type = remove_type;
+n.missing_ok = true;
+n.objects = $5;
+n.behavior = $6;
+n.concurrent = false;
+$$ = ast::Node::DropStmt(Box::new(n));
 }
 			| DROP object_type_any_name any_name_list opt_drop_behavior
 				{
@@ -8670,8 +8891,18 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $4;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let remove_type: ast::ObjectType = $2;
+if remove_type != ast::ObjectType::Table {
+    yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+    YYERROR();
+}
+let mut n = ast::DropStmt::default();
+n.remove_type = remove_type;
+n.missing_ok = false;
+n.objects = $3;
+n.behavior = $4;
+n.concurrent = false;
+$$ = ast::Node::DropStmt(Box::new(n));
 }
 			| DROP drop_type_name IF_P EXISTS name_list opt_drop_behavior
 				{
@@ -8684,8 +8915,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $6;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP drop_type_name name_list opt_drop_behavior
 				{
@@ -8698,8 +8929,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $4;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP object_type_name_on_any_name name ON any_name opt_drop_behavior
 				{
@@ -8712,8 +8943,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->missing_ok = false;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP object_type_name_on_any_name IF_P EXISTS name ON any_name opt_drop_behavior
 				{
@@ -8726,8 +8957,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->missing_ok = true;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP TYPE_P type_name_list opt_drop_behavior
 				{
@@ -8740,8 +8971,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $4;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP TYPE_P IF_P EXISTS type_name_list opt_drop_behavior
 				{
@@ -8754,8 +8985,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $6;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP DOMAIN_P type_name_list opt_drop_behavior
 				{
@@ -8768,8 +8999,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $4;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP DOMAIN_P IF_P EXISTS type_name_list opt_drop_behavior
 				{
@@ -8782,8 +9013,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $6;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP INDEX CONCURRENTLY any_name_list opt_drop_behavior
 				{
@@ -8796,8 +9027,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $5;
 // C: 					n->concurrent = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 			| DROP INDEX CONCURRENTLY IF_P EXISTS any_name_list opt_drop_behavior
 				{
@@ -8810,8 +9041,8 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 // C: 					n->behavior = $7;
 // C: 					n->concurrent = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
+YYERROR();
 }
 		;
 
@@ -8819,7 +9050,7 @@ DropStmt:	DROP object_type_any_name IF_P EXISTS any_name_list opt_drop_behavior
 object_type_any_name:
 			TABLE									{
 // C:  $$ = OBJECT_TABLE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Table;
 }
 			| SEQUENCE								{
 // C:  $$ = OBJECT_SEQUENCE;
@@ -8954,33 +9185,45 @@ object_type_name_on_any_name:
 any_name_list:
 			any_name								{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: Vec<ast::Node> = $1;
+$$ = vec![ast::Node::List(name)];
 }
 			| any_name_list ',' any_name			{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let name: Vec<ast::Node> = $3;
+list.push(ast::Node::List(name));
+$$ = list;
 }
 		;
 
 any_name:	ColId						{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+$$ = vec![ast::Node::String(name)];
 }
 			| ColId attrs				{
 // C:  $$ = lcons(makeString($1), $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let mut parts: Vec<ast::Node> = vec![ast::Node::String(name)];
+parts.extend($2);
+$$ = parts;
 }
 		;
 
 attrs:		'.' attr_name
 					{
 // C:  $$ = list_make1(makeString($2));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $2;
+$$ = vec![ast::Node::String(name)];
 }
 			| attrs '.' attr_name
 					{
 // C:  $$ = lappend($1, makeString($3));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let name: String = $3;
+list.push(ast::Node::String(name));
+$$ = list;
 }
 		;
 
@@ -10489,8 +10732,49 @@ IndexStmt:	CREATE opt_unique INDEX opt_concurrently opt_single_name
 // C: 					n->if_not_exists = false;
 // C: 					n->reset_default_tblspc = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let idxname: String = $5;
+let access_method: String = $8;
+let nulls_distinct: bool = $13;
+let table_space: String = $15;
+let where_clause: ast::Node = $16;
+if !where_clause.is_empty() {
+    yyerror(&yyflocs[(16) - 1], "partial index WHERE is not supported");
+    YYERROR();
+}
+let params = match ast::index_elems_from_nodes($10) {
+    Some(p) => p,
+    None => {
+        yyerror(&yyflocs[(10) - 1], "index element is not supported");
+        YYERROR();
+        Vec::new()
+    }
+};
+let mut n = ast::IndexStmt::default();
+n.unique = $2;
+n.concurrent = $4;
+n.idxname = if idxname.is_empty() { None } else { Some(idxname) };
+n.relation = $7;
+n.access_method = Some(access_method);
+n.index_params = params;
+n.index_including_params = Vec::new();
+n.nulls_not_distinct = !nulls_distinct;
+n.options = $14;
+n.table_space = if table_space.is_empty() { None } else { Some(table_space) };
+n.where_clause = Box::new(ast::Node::Empty);
+n.exclude_op_names = Vec::new();
+n.idxcomment = None;
+n.index_oid = 0;
+n.old_number = 0;
+n.old_create_subid = 0;
+n.old_first_relfilelocator_subid = 0;
+n.primary = false;
+n.isconstraint = false;
+n.deferrable = false;
+n.initdeferred = false;
+n.transformed = false;
+n.if_not_exists = false;
+n.reset_default_tblspc = false;
+$$ = ast::Node::IndexStmt(Box::new(n));
 }
 			| CREATE opt_unique INDEX opt_concurrently IF_P NOT EXISTS name
 			ON relation_expr access_method_clause '(' index_params ')'
@@ -10524,40 +10808,84 @@ IndexStmt:	CREATE opt_unique INDEX opt_concurrently opt_single_name
 // C: 					n->if_not_exists = true;
 // C: 					n->reset_default_tblspc = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let idxname: String = $8;
+let access_method: String = $11;
+let nulls_distinct: bool = $16;
+let table_space: String = $18;
+let where_clause: ast::Node = $19;
+if !where_clause.is_empty() {
+    yyerror(&yyflocs[(19) - 1], "partial index WHERE is not supported");
+    YYERROR();
+}
+let params = match ast::index_elems_from_nodes($13) {
+    Some(p) => p,
+    None => {
+        yyerror(&yyflocs[(13) - 1], "index element is not supported");
+        YYERROR();
+        Vec::new()
+    }
+};
+let mut n = ast::IndexStmt::default();
+n.unique = $2;
+n.concurrent = $4;
+n.idxname = if idxname.is_empty() { None } else { Some(idxname) };
+n.relation = $10;
+n.access_method = Some(access_method);
+n.index_params = params;
+n.index_including_params = Vec::new();
+n.nulls_not_distinct = !nulls_distinct;
+n.options = $17;
+n.table_space = if table_space.is_empty() { None } else { Some(table_space) };
+n.where_clause = Box::new(ast::Node::Empty);
+n.exclude_op_names = Vec::new();
+n.idxcomment = None;
+n.index_oid = 0;
+n.old_number = 0;
+n.old_create_subid = 0;
+n.old_first_relfilelocator_subid = 0;
+n.primary = false;
+n.isconstraint = false;
+n.deferrable = false;
+n.initdeferred = false;
+n.transformed = false;
+n.if_not_exists = true;
+n.reset_default_tblspc = false;
+$$ = ast::Node::IndexStmt(Box::new(n));
 }
 		;
 
 opt_unique:
 			UNIQUE									{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /*EMPTY*/								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 access_method_clause:
 			USING name								{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "USING index access method is not supported");
+YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = DEFAULT_INDEX_TYPE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::from("btree");
 }
 		;
 
 index_params:	index_elem							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![ast::Node::IndexElem(Box::new($1))];
 }
 			| index_params ',' index_elem			{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push(ast::Node::IndexElem(Box::new($3)));
+$$ = list;
 }
 		;
 
@@ -10575,8 +10903,18 @@ index_elem_options:
 // C: 			$$->opclassopts = NIL;
 // C: 			$$->ordering = $3;
 // C: 			$$->nulls_ordering = $4;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let ordering_code: i64 = $3;
+let nulls_code: i64 = $4;
+let mut e = ast::IndexElem::default();
+e.name = None;
+e.expr = Box::new(ast::Node::Empty);
+e.indexcolname = None;
+e.collation = $1;
+e.opclass = $2;
+e.opclassopts = Vec::new();
+e.ordering = ast::SortByDir::from_code(ordering_code);
+e.nulls_ordering = ast::SortByNulls::from_code(nulls_code);
+$$ = e;
 }
 	| opt_collate any_name reloptions opt_asc_desc opt_nulls_order
 		{
@@ -10590,8 +10928,8 @@ index_elem_options:
 // C: 			$$->opclassopts = $3;
 // C: 			$$->ordering = $4;
 // C: 			$$->nulls_ordering = $5;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "index operator class is not supported");
+YYERROR();
 }
 	;
 
@@ -10605,34 +10943,36 @@ index_elem: ColId index_elem_options
 
 // C: 					$$ = $2;
 // C: 					$$->name = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut e: ast::IndexElem = $2;
+e.name = Some($1);
+$$ = e;
 }
 			| func_expr_windowless index_elem_options
 				{
 
 // C: 					$$ = $2;
 // C: 					$$->expr = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "expression index is not supported");
+YYERROR();
 }
 			| '(' a_expr ')' index_elem_options
 				{
 
 // C: 					$$ = $4;
 // C: 					$$->expr = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "expression index is not supported");
+YYERROR();
 }
 		;
 
 opt_include:		INCLUDE '(' index_including_params ')'			{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "INCLUDE is not supported");
+YYERROR();
 }
 			 |		/* EMPTY */						{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -10648,11 +10988,12 @@ index_including_params:	index_elem						{
 
 opt_collate: COLLATE any_name						{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "COLLATE is not supported");
+YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -11465,11 +11806,12 @@ transform_type_list:
 opt_definition:
 			WITH definition							{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "WITH storage parameters are not supported");
+YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -19228,8 +19570,8 @@ Typename:	SimpleTypename opt_array_bounds
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// opt_array_bounds 的空形态返回空表；非空（数组维度）已在自身动作里拒绝。
+$$ = $1;
 }
 			| SETOF SimpleTypename opt_array_bounds
 				{
@@ -19237,8 +19579,8 @@ Typename:	SimpleTypename opt_array_bounds
 // C: 					$$ = $2;
 // C: 					$$->arrayBounds = $3;
 // C: 					$$->setof = true;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "SETOF types are not supported");
+YYERROR();
 }
 			/* SQL standard syntax, currently only one-dimensional */
 			| SimpleTypename ARRAY '[' Iconst ']'
@@ -19246,8 +19588,8 @@ Typename:	SimpleTypename opt_array_bounds
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = list_make1(makeInteger($4));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "array types are not supported");
+YYERROR();
 }
 			| SETOF SimpleTypename ARRAY '[' Iconst ']'
 				{
@@ -19255,16 +19597,16 @@ Typename:	SimpleTypename opt_array_bounds
 // C: 					$$ = $2;
 // C: 					$$->arrayBounds = list_make1(makeInteger($5));
 // C: 					$$->setof = true;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "SETOF types are not supported");
+YYERROR();
 }
 			| SimpleTypename ARRAY
 				{
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = list_make1(makeInteger(-1));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "array types are not supported");
+YYERROR();
 }
 			| SETOF SimpleTypename ARRAY
 				{
@@ -19272,8 +19614,8 @@ Typename:	SimpleTypename opt_array_bounds
 // C: 					$$ = $2;
 // C: 					$$->arrayBounds = list_make1(makeInteger(-1));
 // C: 					$$->setof = true;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "SETOF types are not supported");
+YYERROR();
 }
 		;
 
@@ -19281,48 +19623,51 @@ opt_array_bounds:
 			opt_array_bounds '[' ']'
 					{
 // C:   $$ = lappend($1, makeInteger(-1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "array types are not supported");
+YYERROR();
 }
 			| opt_array_bounds '[' Iconst ']'
 					{
 // C:   $$ = lappend($1, makeInteger($3));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "array types are not supported");
+YYERROR();
 }
 			| /*EMPTY*/
 					{
 // C:   $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 SimpleTypename:
 			GenericType								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| Numeric								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| Bit									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "BIT types are not supported");
+YYERROR();
 }
 			| Character								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| ConstDatetime							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| ConstInterval opt_interval
 				{
 
 // C: 					$$ = $1;
 // C: 					$$->typmods = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
+YYERROR();
 }
 			| ConstInterval '(' Iconst ')'
 				{
@@ -19330,8 +19675,8 @@ SimpleTypename:
 // C: 					$$ = $1;
 // C: 					$$->typmods = list_make2(makeIntConst(INTERVAL_FULL_RANGE, -1),
 // C: 											 makeIntConst($3, @3));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
+YYERROR();
 }
 		;
 
@@ -19379,8 +19724,19 @@ GenericType:
 // C: 					$$ = makeTypeName($1);
 // C: 					$$->typmods = $2;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let typmods: Vec<ast::Node> = $2;
+// 白名单：TEXT / BOOL / DATE / UUID（其余基础类型由 Numeric/Character/
+// ConstDatetime 专用规则处理）。未知名/高级类型语法显式拒绝。
+if !matches!(name.as_str(), "text" | "bool" | "date" | "uuid") {
+    yyerror(&yyflocs[(1) - 1], "type name is not supported");
+    YYERROR();
+}
+if !typmods.is_empty() {
+    yyerror(&yyflocs[(2) - 1], "type modifiers are not supported for this type");
+    YYERROR();
+}
+$$ = ast::simple_type_name(&name, @1.first as i32);
 }
 			| type_function_name attrs opt_type_modifiers
 				{
@@ -19388,18 +19744,18 @@ GenericType:
 // C: 					$$ = makeTypeNameFromNameList(lcons(makeString($1), $2));
 // C: 					$$->typmods = $3;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(2) - 1], "qualified type names are not supported");
+YYERROR();
 }
 		;
 
 opt_type_modifiers: '(' expr_list ')'				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 					| /* EMPTY */					{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -19411,56 +19767,52 @@ Numeric:	INT_P
 
 // C: 					$$ = SystemTypeName("int4");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::system_type_name("int4", @1.first as i32);
 }
 			| INTEGER
 				{
 
 // C: 					$$ = SystemTypeName("int4");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::system_type_name("int4", @1.first as i32);
 }
 			| SMALLINT
 				{
 
 // C: 					$$ = SystemTypeName("int2");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::system_type_name("int2", @1.first as i32);
 }
 			| BIGINT
 				{
 
 // C: 					$$ = SystemTypeName("int8");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::system_type_name("int8", @1.first as i32);
 }
 			| REAL
 				{
 
 // C: 					$$ = SystemTypeName("float4");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "floating-point types are not supported");
+YYERROR();
 }
 			| FLOAT_P opt_float
 				{
 
 // C: 					$$ = $2;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "floating-point types are not supported");
+YYERROR();
 }
 			| DOUBLE_P PRECISION
 				{
 
 // C: 					$$ = SystemTypeName("float8");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "floating-point types are not supported");
+YYERROR();
 }
 			| DECIMAL_P opt_type_modifiers
 				{
@@ -19468,8 +19820,8 @@ Numeric:	INT_P
 // C: 					$$ = SystemTypeName("numeric");
 // C: 					$$->typmods = $2;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "DECIMAL is not supported (use NUMERIC)");
+YYERROR();
 }
 			| DEC opt_type_modifiers
 				{
@@ -19477,8 +19829,8 @@ Numeric:	INT_P
 // C: 					$$ = SystemTypeName("numeric");
 // C: 					$$->typmods = $2;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "DEC is not supported (use NUMERIC)");
+YYERROR();
 }
 			| NUMERIC opt_type_modifiers
 				{
@@ -19486,16 +19838,21 @@ Numeric:	INT_P
 // C: 					$$ = SystemTypeName("numeric");
 // C: 					$$->typmods = $2;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let typmods: Vec<ast::Node> = $2;
+if ast::typmod_ints(&typmods).is_none() {
+    yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
+    YYERROR();
+}
+let mut t = ast::system_type_name("numeric", @1.first as i32);
+t.typmods = typmods;
+$$ = t;
 }
 			| BOOLEAN_P
 				{
 
 // C: 					$$ = SystemTypeName("bool");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::system_type_name("bool", @1.first as i32);
 }
 		;
 
@@ -19615,15 +19972,13 @@ Character:  CharacterWithLength
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| CharacterWithoutLength
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -19656,8 +20011,15 @@ CharacterWithLength:  character '(' Iconst ')'
 // C: 					$$ = SystemTypeName($1);
 // C: 					$$->typmods = list_make1(makeIntConst($3, @3));
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+if name != "varchar" {
+    yyerror(&yyflocs[(1) - 1], "only VARCHAR is supported for character types");
+    YYERROR();
+}
+let value: i64 = $3;
+let mut t = ast::system_type_name(&name, @1.first as i32);
+t.typmods = vec![ast::make_int_const(value, @3.first as i32)];
+$$ = t;
 }
 		;
 
@@ -19669,51 +20031,64 @@ CharacterWithoutLength:	 character
 // C: 					if (strcmp($1, "bpchar") == 0)
 // C: 						$$->typmods = list_make1(makeIntConst(1, -1));
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+if name != "varchar" {
+    yyerror(&yyflocs[(1) - 1], "only VARCHAR is supported for character types");
+    YYERROR();
+}
+let mut t = ast::system_type_name(&name, @1.first as i32);
+if name == "bpchar" {
+    t.typmods = vec![ast::make_int_const(1, -1)];
+}
+$$ = t;
 }
 		;
 
 character:	CHARACTER opt_varying
 										{
 // C:  $$ = $2 ? "varchar": "bpchar";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "CHARACTER is not supported (use VARCHAR)");
+YYERROR();
 }
 			| CHAR_P opt_varying
 										{
 // C:  $$ = $2 ? "varchar": "bpchar";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "CHAR is not supported (use VARCHAR)");
+YYERROR();
 }
 			| VARCHAR
 										{
 // C:  $$ = "varchar";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::from("varchar");
 }
 			| NATIONAL CHARACTER opt_varying
 										{
 // C:  $$ = $3 ? "varchar": "bpchar";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "NATIONAL CHARACTER is not supported");
+YYERROR();
 }
 			| NATIONAL CHAR_P opt_varying
 										{
 // C:  $$ = $3 ? "varchar": "bpchar";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "NATIONAL CHAR is not supported");
+YYERROR();
 }
 			| NCHAR opt_varying
 										{
 // C:  $$ = $2 ? "varchar": "bpchar";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "NCHAR is not supported");
+YYERROR();
 }
 		;
 
 opt_varying:
 			VARYING									{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /*EMPTY*/								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -19730,8 +20105,11 @@ ConstDatetime:
 // C: 						$$ = SystemTypeName("timestamp");
 // C: 					$$->typmods = list_make1(makeIntConst($3, @3));
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let _tz: bool = $5;
+let value: i64 = $3;
+let mut t = ast::system_type_name("timestamp", @1.first as i32);
+t.typmods = vec![ast::make_int_const(value, @3.first as i32)];
+$$ = t;
 }
 			| TIMESTAMP opt_timezone
 				{
@@ -19741,8 +20119,8 @@ ConstDatetime:
 // C: 					else
 // C: 						$$ = SystemTypeName("timestamp");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let _tz: bool = $2;
+$$ = ast::system_type_name("timestamp", @1.first as i32);
 }
 			| TIME '(' Iconst ')' opt_timezone
 				{
@@ -19753,8 +20131,8 @@ ConstDatetime:
 // C: 						$$ = SystemTypeName("time");
 // C: 					$$->typmods = list_make1(makeIntConst($3, @3));
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "TIME types are not supported");
+YYERROR();
 }
 			| TIME opt_timezone
 				{
@@ -19764,8 +20142,8 @@ ConstDatetime:
 // C: 					else
 // C: 						$$ = SystemTypeName("time");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "TIME types are not supported");
+YYERROR();
 }
 		;
 
@@ -19775,23 +20153,25 @@ ConstInterval:
 
 // C: 					$$ = SystemTypeName("interval");
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
+YYERROR();
 }
 		;
 
 opt_timezone:
 			WITH_LA TIME ZONE						{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "WITH TIME ZONE is not supported");
+YYERROR();
 }
 			| WITHOUT_LA TIME ZONE					{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "WITHOUT TIME ZONE is not supported");
+YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 

@@ -328,3 +328,53 @@
   列名列表、materialized、FROM 子查询、标量/EXISTS/IN 子查询、CTE 用于
   SELECT/DML、DML 作 CTE 体、canonical 文本、22 条 span 同构、负例 span、
   显式拒绝）。
+
+## D-37 PG 基础 DDL 直译的 AST 镜像与受控限制（第十片）
+
+- AST 形状与上游对齐：`CreateStmt`（`relation`/`tableElts`/`inhRelations`/
+  `partspec`/`ofTypename`/`constraints`/`accessMethod`/`options`/`oncommit`/
+  `tablespacename`/`if_not_exists`/`partbound`）、`ColumnDef`（`colname`/
+  `typeName`/`compression`/`inhcount`/`is_local`/`is_not_null`/`is_from_type`/
+  `storage`/`raw_default`/`cooked_default`/`collClause`/`constraints`/
+  `fdwoptions`/`location`）、`Constraint`、`TypeName`、`IndexStmt` /
+  `IndexElem`、`DropStmt`、`AlterTableStmt` / `AlterTableCmd`。未建模/被拒绝
+  的子句以 `Node::Empty` / 空 `Vec` / `None` / 中性枚举显式保留，不做静默
+  丢弃。
+- `TypeName` 记录上游字段 `names` / `typmods` / `location` 等；系统类型用
+  `["pg_catalog", "int4"]` 形态（`SystemTypeName`），普通类型用
+  `["text"]`/`["bool"]`/`["date"]`/`["uuid"]`（`makeTypeName`）。canonical
+  unparse 对 `INT`→`INTEGER` 等同义拼写归一，但保留 `BOOL`（普通类型）与
+  `BOOLEAN`（系统类型）的差异以维持 AST 的 `names` 同构。
+- PG 16 的 `SplitColQualList` 不再把 `DEFAULT` 搬到 `ColumnDef.raw_default`；
+  本实现同样把 `DEFAULT` 保留为 `Constraint { contype: Default, raw_expr }`，
+  `raw_default`/`cooked_default` 恒为 `Node::Empty`。这是与旧版 PG AST 的
+  有意差异，按锁定版本 REL_16_16 实现。
+- `ObjectType` 只建模 `Unknown`（默认）与 `Table`：`object_type_any_name`
+  的其余 12 个对象类型保持动作桩，默认值 `Unknown` 被 `DropStmt` 动作显式
+  拒绝（`only DROP TABLE is supported`），避免默认值恰好等于 `TABLE` 而
+  静默接受 `DROP VIEW/INDEX/…`。
+- 父规则校验（防止桩静默变空语句）：`stmt: CreateStmt` 要求
+  `Node::CreateStmt`（拒绝 `OF type`/`PARTITION OF` 等非基础形态）；
+  `stmt: AlterTableStmt` 要求 `Node::AlterTableStmt`（拒绝 `ALTER INDEX/
+  SEQUENCE/VIEW/MATVIEW/FOREIGN TABLE` 与 partition/tablespace 变体）；
+  `alter_table_cmds` 要求每个元素是 `Node::AlterTableCmd`（拒绝其余 52 条
+  子命令）；`DropStmt` 校验 `ObjectType::Table`。这些桩不计入 177 条显式
+  拒绝臂，但同样不会静默丢语义。
+- 基础类型白名单（受控限制）：`INT`/`INTEGER`/`SMALLINT`/`BIGINT`/
+  `BOOLEAN`/`BOOL`/`TEXT`/`VARCHAR[(n)]`/`NUMERIC[(p[,s])]`/`DATE`/
+  `TIMESTAMP[(p)]`/`UUID`；`REAL`/`FLOAT`/`DOUBLE`/`DECIMAL`/`DEC`/`BIT`/
+  `INTERVAL`/`TIME`/`CHAR`/`CHARACTER`/`NCHAR`、数组/`SETOF`、限定类型名与
+  未知类型名显式拒绝。`VARCHAR` 无长度与 `TIMESTAMP(p)` 作为白名单的
+  自然扩展接受；`WITH/WITHOUT TIME ZONE` 显式拒绝。
+- `OptTemp` 只接受空形态（`'p'`）；`CREATE TEMP/TEMPORARY/UNLOGGED/
+  GLOBAL/LOCAL TABLE` 由 `CreateStmt` 检查 `!= 'p'` 显式拒绝。
+  `OptWith` 的 `WITHOUT OIDS` 是上游 no-op（`NIL`），接受并 canonical 化掉。
+- canonical unparse：DDL 目标名不带 `ONLY`/别名；`CREATE INDEX` 的
+  relation 仍走 `rangevar_sql`（`ONLY` 可保留）；`DROP TABLE … RESTRICT`
+  与 `ALTER TABLE DROP COLUMN … RESTRICT` 省略默认值，`CASCADE` 保留；
+  `ADD`/`DROP` 统一渲染 `COLUMN` 关键字。非 canonical 输入的字节位置会
+  变化，只有 canonical 输入参与 span 同构断言。
+- 测试：`tests/pg_ddl_roundtrip.rs`（15 例：AST/位置、类型/typmod、
+  可空/默认值/PK/UNIQUE、复合/命名键、CREATE INDEX UNIQUE/ASC/DESC/
+  NULLS、DROP IF EXISTS/CASCADE、ALTER ADD/DROP/多命令、canonical 文本、
+  18 条 span 同构、负例 span、显式拒绝）。

@@ -68,6 +68,22 @@ pub enum Node {
     RangeSubselect(Box<RangeSubselect>),
     /// 子查询表达式（`SubLink`：标量 / `EXISTS` / `IN (subquery)`）。
     SubLink(Box<SubLink>),
+    /// `CREATE TABLE`（`CreateStmt`）。
+    CreateStmt(Box<CreateStmt>),
+    /// 表元素（`ColumnDef` / `Constraint` 等，`tableElts` 元素）。
+    ColumnDef(Box<ColumnDef>),
+    /// 约束（`Constraint`：列约束 / 表约束）。
+    Constraint(Box<Constraint>),
+    /// `CREATE INDEX`（`IndexStmt`）。
+    IndexStmt(Box<IndexStmt>),
+    /// `DROP TABLE`（`DropStmt`）。
+    DropStmt(Box<DropStmt>),
+    /// `ALTER TABLE`（`AlterTableStmt`）。
+    AlterTableStmt(Box<AlterTableStmt>),
+    /// `ALTER TABLE` 子命令（`AlterTableCmd`）。
+    AlterTableCmd(Box<AlterTableCmd>),
+    /// 索引列（`IndexElem`，`index_params` 列表元素）。
+    IndexElem(Box<IndexElem>),
 }
 
 impl Node {
@@ -1056,6 +1072,446 @@ pub struct RangeSubselect {
     pub location: i32,
 }
 
+/// PG `TypeName`（`parsenodes.h`）。`names` 是限定类型名（元素为
+/// `Node::String`；系统类型为 `["pg_catalog", "int4"]` 形态）。
+///
+/// 本片只构造白名单内的基础类型（见 [`system_type_name`] /
+/// [`simple_type_name`]）；`setof` / `pct_type` / `array_bounds` 等高级形态在
+/// 语法动作里显式拒绝，字段保留并对齐上游形状。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TypeName {
+    /// `names`（`List *`，元素为 `String`）。
+    pub names: Vec<Node>,
+    /// `typeOid`（解析期恒为 `InvalidOid` = 0）。
+    pub type_oid: u32,
+    /// `setof`（`SETOF` 显式拒绝，恒 `false`）。
+    pub setof: bool,
+    /// `pct_type`（`%TYPE` 形态，未支持，恒 `false`）。
+    pub pct_type: bool,
+    /// `typmods`（类型修饰符；`NUMERIC(p,s)` / `VARCHAR(n)` / `TIMESTAMP(p)`）。
+    pub typmods: Vec<Node>,
+    /// `typemod`（解析期恒为 -1）。
+    pub typemod: i32,
+    /// `arrayBounds`（数组维度；数组类型显式拒绝，恒为空）。
+    pub array_bounds: Vec<Node>,
+    /// 类型名起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+impl TypeName {
+    /// 名前限定段（`String` 载荷）的借用视图；非 `String` 元素返回 `None`。
+    pub fn name_parts(&self) -> Option<Vec<&str>> {
+        self.names
+            .iter()
+            .map(|n| match n {
+                Node::String(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// 上游 `SystemTypeName(name)`：`names = [String("pg_catalog"), String(name)]`。
+pub fn system_type_name(name: &str, location: i32) -> TypeName {
+    TypeName {
+        names: vec![
+            Node::String("pg_catalog".to_string()),
+            Node::String(name.to_string()),
+        ],
+        type_oid: 0,
+        setof: false,
+        pct_type: false,
+        typmods: Vec::new(),
+        typemod: -1,
+        array_bounds: Vec::new(),
+        location,
+    }
+}
+
+/// 上游 `makeTypeName(name)` 的镜像（非系统类型，`names = [String(name)]`）。
+pub fn simple_type_name(name: &str, location: i32) -> TypeName {
+    TypeName {
+        names: vec![Node::String(name.to_string())],
+        location,
+        ..TypeName::default()
+    }
+}
+
+/// 上游 `makeIntConst(value, location)`。
+pub fn make_int_const(value: i64, location: i32) -> Node {
+    Node::AConst(AConst {
+        ival: value,
+        location,
+        ..AConst::default()
+    })
+}
+
+/// 校验 `typmods` 全为整数常量（`NUMERIC(p,s)` / `VARCHAR(n)` 等基础形态）；
+/// 返回整数值列表，任一元素非整数常量时返回 `None`。
+pub fn typmod_ints(typmods: &[Node]) -> Option<Vec<i64>> {
+    typmods
+        .iter()
+        .map(|n| match n {
+            Node::AConst(c)
+                if !c.isnull
+                    && c.fval.is_none()
+                    && c.sval.is_none()
+                    && c.bool.is_none()
+                    && c.bsval.is_none() =>
+            {
+                Some(c.ival)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// PG `ConstrType`（`parsenodes.h`；判别值与上游枚举顺序一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConstrType {
+    /// `CONSTR_NULL`。
+    #[default]
+    Null,
+    /// `CONSTR_NOTNULL`。
+    NotNull,
+    /// `CONSTR_DEFAULT`。
+    Default,
+    /// `CONSTR_IDENTITY`（`GENERATED … AS IDENTITY`；显式拒绝）。
+    Identity,
+    /// `CONSTR_GENERATED`（`GENERATED … AS (expr) STORED`；显式拒绝）。
+    Generated,
+    /// `CONSTR_CHECK`（显式拒绝）。
+    Check,
+    /// `CONSTR_PRIMARY`。
+    Primary,
+    /// `CONSTR_UNIQUE`。
+    Unique,
+    /// `CONSTR_EXCLUSION`（显式拒绝）。
+    Exclusion,
+    /// `CONSTR_FOREIGN`（显式拒绝）。
+    Foreign,
+    /// `CONSTR_ATTR_DEFERRABLE`（显式拒绝）。
+    AttrDeferrable,
+    /// `CONSTR_ATTR_NOT_DEFERRABLE`（显式拒绝）。
+    AttrNotDeferrable,
+    /// `CONSTR_ATTR_DEFERRED`（显式拒绝）。
+    AttrDeferred,
+    /// `CONSTR_ATTR_IMMEDIATE`（显式拒绝）。
+    AttrImmediate,
+}
+
+/// PG `Constraint`（列约束与表约束共用）。
+///
+/// 本片只构造 `NOT NULL` / `NULL` / `DEFAULT` / `PRIMARY KEY` / `UNIQUE`
+/// （含 `NULLS [NOT] DISTINCT`）；`CHECK` / `FOREIGN KEY` / `GENERATED` /
+/// `EXCLUDE` / 约束属性（`DEFERRABLE` 等）在语法动作里显式拒绝。未建模的
+/// `fk_*` 等字段保留默认值以对齐上游形状。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Constraint {
+    /// `contype`。
+    pub contype: ConstrType,
+    /// `conname`（`CONSTRAINT name …`；无则 `None`）。
+    pub conname: Option<String>,
+    /// `deferrable`。
+    pub deferrable: bool,
+    /// `initdeferred`。
+    pub initdeferred: bool,
+    /// 约束关键字起始字节偏移（`@1`）。
+    pub location: i32,
+    /// `is_no_inherit`。
+    pub is_no_inherit: bool,
+    /// `raw_expr`（`DEFAULT` 的表达式；其余形态为 `Node::Empty`）。
+    pub raw_expr: Box<Node>,
+    /// `cooked_expr`。
+    pub cooked_expr: Box<Node>,
+    /// `generated_when`（`generated_when` 的上游枚举序号）。
+    pub generated_when: i32,
+    /// `nulls_not_distinct`（`UNIQUE NULLS NOT DISTINCT`）。
+    pub nulls_not_distinct: bool,
+    /// `keys`（表级约束的列名列表，元素为 `Node::String`）。
+    pub keys: Vec<Node>,
+    /// `including`（`INCLUDE (…)`；显式拒绝，恒为空）。
+    pub including: Vec<Node>,
+    /// `exclusions`（`EXCLUDE`；显式拒绝，恒为空）。
+    pub exclusions: Vec<Node>,
+    /// `options`（`WITH (…)`；显式拒绝，恒为空）。
+    pub options: Vec<Node>,
+    /// `where_clause`（部分索引谓词；`CREATE INDEX` 显式拒绝）。
+    pub where_clause: Box<Node>,
+    /// `indexname`（`UNIQUE USING INDEX name`；显式拒绝，恒 `None`）。
+    pub indexname: Option<String>,
+    /// `indexspace`（`USING INDEX TABLESPACE`；显式拒绝，恒 `None`）。
+    pub indexspace: Option<String>,
+    /// `access_method`（`EXCLUDE USING`；显式拒绝，恒 `None`）。
+    pub access_method: Option<String>,
+    /// `skip_validation`。
+    pub skip_validation: bool,
+    /// `initially_valid`。
+    pub initially_valid: bool,
+}
+
+/// PG `ColumnDef`（`CREATE TABLE` 的列定义，也是 `ALTER TABLE ADD COLUMN`
+/// 的 `def` 载荷）。
+///
+/// 上游 `SplitColQualList`（PG 16）把 `Constraint` 节点全部保留在
+/// `constraints` 里（`DEFAULT` 不再搬到 `raw_default`），因此 `raw_default`
+/// 正常路径恒为 `Node::Empty`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ColumnDef {
+    /// `colname`。
+    pub colname: String,
+    /// `typeName`（`TypeName *`）。
+    pub type_name: Option<TypeName>,
+    /// `compression`（`COMPRESSION`；显式拒绝，恒 `None`）。
+    pub compression: Option<String>,
+    /// `inhcount`。
+    pub inhcount: i32,
+    /// `is_local`。
+    pub is_local: bool,
+    /// `is_not_null`（PG 16 由分析阶段填；解析期恒 `false`）。
+    pub is_not_null: bool,
+    /// `is_from_type`。
+    pub is_from_type: bool,
+    /// `storage`。
+    pub storage: i8,
+    /// `raw_default`。
+    pub raw_default: Box<Node>,
+    /// `cooked_default`。
+    pub cooked_default: Box<Node>,
+    /// `coll_clause`（`COLLATE`；显式拒绝，恒 `Node::Empty`）。
+    pub coll_clause: Box<Node>,
+    /// `constraints`（`ColConstraint` 列表，元素为 `Node::Constraint`）。
+    pub constraints: Vec<Node>,
+    /// `fdwoptions`（`OPTIONS (…)`；显式拒绝，恒为空）。
+    pub fdwoptions: Vec<Node>,
+    /// 列名起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `IndexElem`（`CREATE INDEX` 的索引列）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IndexElem {
+    /// `name`（列名；表达式索引为 `None`）。
+    pub name: Option<String>,
+    /// `expr`（表达式索引；显式拒绝，恒 `Node::Empty`）。
+    pub expr: Box<Node>,
+    /// `indexcolname`。
+    pub indexcolname: Option<String>,
+    /// `collation`（`COLLATE`；显式拒绝，恒为空）。
+    pub collation: Vec<Node>,
+    /// `opclass`（操作符类；显式拒绝，恒为空）。
+    pub opclass: Vec<Node>,
+    /// `opclassopts`（操作符类参数；显式拒绝，恒为空）。
+    pub opclassopts: Vec<Node>,
+    /// `ordering`（`ASC` / `DESC` / 默认）。
+    pub ordering: SortByDir,
+    /// `nulls_ordering`（`NULLS FIRST` / `NULLS LAST` / 默认）。
+    pub nulls_ordering: SortByNulls,
+}
+
+/// 把 `index_params` 的 `Node` 列表展开为 `IndexElem` 列表；出现非
+/// `Node::IndexElem` 元素时返回 `None`（动作层转成显式拒绝）。
+pub fn index_elems_from_nodes(nodes: Vec<Node>) -> Option<Vec<IndexElem>> {
+    let mut out = Vec::with_capacity(nodes.len());
+    for n in nodes {
+        match n {
+            Node::IndexElem(e) => out.push(*e),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// PG `OnCommitAction`（`ON COMMIT`；本片显式拒绝，恒 [`OnCommitAction::Noop`]）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnCommitAction {
+    /// `ONCOMMIT_NOOP`。
+    #[default]
+    Noop,
+    /// `ONCOMMIT_PRESERVE_ROWS`。
+    PreserveRows,
+    /// `ONCOMMIT_DELETE_ROWS`。
+    DeleteRows,
+    /// `ONCOMMIT_DROP`。
+    Drop,
+}
+
+/// PG `CreateStmt`（`CREATE TABLE`）。
+///
+/// 本片支持 `CREATE TABLE [IF NOT EXISTS] [schema.]tbl (col …, 约束 …)`；
+/// `INHERITS` / `PARTITION BY` / 表访问方法（`USING`）/ `WITH (…)` /
+/// `ON COMMIT` / `TABLESPACE` 在对应辅助规则里显式拒绝，字段保留为中性值。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateStmt {
+    /// `relation`（目标表；`inh = true`，无别名）。
+    pub relation: RangeVar,
+    /// `tableElts`（`ColumnDef` / 表级 `Constraint`）。
+    pub table_elts: Vec<Node>,
+    /// `inhRelations`（`INHERITS (…)`；显式拒绝，恒为空）。
+    pub inh_relations: Vec<Node>,
+    /// `partspec`（`PARTITION BY`；显式拒绝，恒 `Node::Empty`）。
+    pub part_spec: Box<Node>,
+    /// `ofTypename`（`CREATE TABLE … OF type`；显式拒绝，恒 `None`）。
+    pub of_typename: Option<TypeName>,
+    /// `constraints`（`CREATE TABLE … (LIKE …)` 之外的额外约束；恒为空）。
+    pub constraints: Vec<Node>,
+    /// `accessMethod`（`USING method`；显式拒绝，恒 `None`）。
+    pub access_method: Option<String>,
+    /// `options`（`WITH (…)`；显式拒绝，恒为空）。
+    pub options: Vec<Node>,
+    /// `oncommit`（`ON COMMIT`；显式拒绝，恒 `Noop`）。
+    pub oncommit: OnCommitAction,
+    /// `tablespacename`（`TABLESPACE`；显式拒绝，恒 `None`）。
+    pub tablespacename: Option<String>,
+    /// `if_not_exists`。
+    pub if_not_exists: bool,
+    /// `partbound`（`PARTITION OF`；显式拒绝，恒 `Node::Empty`）。
+    pub partbound: Box<Node>,
+}
+
+/// PG `IndexStmt`（`CREATE [UNIQUE] INDEX`）。
+///
+/// 支持 `[UNIQUE] INDEX [IF NOT EXISTS] [name] ON tbl (col [ASC|DESC]
+/// [NULLS …], …)`；`CONCURRENTLY` / `USING method` / `INCLUDE` / `COLLATE` /
+/// 操作符类 / `WITH (…)` / `TABLESPACE` / 部分索引 `WHERE` 均显式拒绝。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IndexStmt {
+    /// `unique`。
+    pub unique: bool,
+    /// `concurrent`（`CONCURRENTLY`；显式拒绝，恒 `false`）。
+    pub concurrent: bool,
+    /// `idxname`（`opt_single_name`；未写时为 `None`）。
+    pub idxname: Option<String>,
+    /// `relation`（`relation_expr`）。
+    pub relation: RangeVar,
+    /// `accessMethod`（未写时上游为 `DEFAULT_INDEX_TYPE` = `"btree"`）。
+    pub access_method: Option<String>,
+    /// `indexParams`（`IndexElem` 列表）。
+    pub index_params: Vec<IndexElem>,
+    /// `indexIncludingParams`（`INCLUDE`；显式拒绝，恒为空）。
+    pub index_including_params: Vec<IndexElem>,
+    /// `nulls_not_distinct`（`UNIQUE NULLS NOT DISTINCT`）。
+    pub nulls_not_distinct: bool,
+    /// `options`（`WITH (…)`；显式拒绝，恒为空）。
+    pub options: Vec<Node>,
+    /// `tableSpace`（`TABLESPACE`；显式拒绝，恒 `None`）。
+    pub table_space: Option<String>,
+    /// `whereClause`（部分索引谓词；显式拒绝，恒 `Node::Empty`）。
+    pub where_clause: Box<Node>,
+    /// `excludeOpNames`。
+    pub exclude_op_names: Vec<Node>,
+    /// `idxcomment`。
+    pub idxcomment: Option<String>,
+    /// `indexOid`。
+    pub index_oid: u32,
+    /// `oldNumber`。
+    pub old_number: u32,
+    /// `oldCreateSubid`。
+    pub old_create_subid: u32,
+    /// `oldFirstRelfilelocatorSubid`。
+    pub old_first_relfilelocator_subid: u32,
+    /// `primary`。
+    pub primary: bool,
+    /// `isconstraint`。
+    pub isconstraint: bool,
+    /// `deferrable`。
+    pub deferrable: bool,
+    /// `initdeferred`。
+    pub initdeferred: bool,
+    /// `transformed`。
+    pub transformed: bool,
+    /// `if_not_exists`。
+    pub if_not_exists: bool,
+    /// `reset_default_tblspc`。
+    pub reset_default_tblspc: bool,
+}
+
+/// PG `ObjectType`（`nodes/parsenodes.h`）。
+///
+/// 本片只支持 `DROP TABLE`；其余对象类型在 `object_type_any_name` 的
+/// 未翻译分支上保持 [`ObjectType::Unknown`] 并被 `DropStmt` 动作显式拒绝。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ObjectType {
+    /// 未知 / 未支持对象类型（默认值，防止静默当作 TABLE）。
+    #[default]
+    Unknown,
+    /// `OBJECT_TABLE`。
+    Table,
+}
+
+/// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DropBehavior {
+    /// `DROP_RESTRICT`（默认）。
+    #[default]
+    Restrict,
+    /// `DROP_CASCADE`。
+    Cascade,
+}
+
+/// PG `DropStmt`（本片只支持 `DROP TABLE [IF EXISTS] name[, …]`）。
+///
+/// `objects` 的元素是 `Node::List`（限定名 `String` 列表），与上游
+/// `List *objects` 的“列表的列表”形状一致。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropStmt {
+    /// `removeType`。
+    pub remove_type: ObjectType,
+    /// `objects`（每个元素为 `Node::List`）。
+    pub objects: Vec<Node>,
+    /// `behavior`。
+    pub behavior: DropBehavior,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+    /// `concurrent`（`DROP INDEX CONCURRENTLY`；本片拒绝，恒 `false`）。
+    pub concurrent: bool,
+}
+
+/// PG `AlterTableType`（`AlterTableCmd.subtype`；本片只构造 ADD/DROP COLUMN）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlterTableType {
+    /// `AT_AddColumn`。
+    #[default]
+    AddColumn,
+    /// `AT_DropColumn`。
+    DropColumn,
+}
+
+/// PG `AlterTableCmd`（`ALTER TABLE` 的单个子命令）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTableCmd {
+    /// `subtype`。
+    pub subtype: AlterTableType,
+    /// `name`（ADD/DROP COLUMN 的列名）。
+    pub name: Option<String>,
+    /// `num`（列号形态；未支持，恒 0）。
+    pub num: i16,
+    /// `newowner`（`OWNER TO`；未支持，恒 `Node::Empty`）。
+    pub newowner: Box<Node>,
+    /// `def`（ADD COLUMN 的 `ColumnDef`；DROP COLUMN 为 `Node::Empty`）。
+    pub def: Box<Node>,
+    /// `behavior`（`RESTRICT` / `CASCADE`）。
+    pub behavior: DropBehavior,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+    /// `recurse`。
+    pub recurse: bool,
+}
+
+/// PG `AlterTableStmt`（本片只支持 `ALTER TABLE [IF EXISTS] tbl
+/// ADD [COLUMN] … / DROP [COLUMN] …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTableStmt {
+    /// `relation`。
+    pub relation: RangeVar,
+    /// `cmds`（`AlterTableCmd` 列表）。
+    pub cmds: Vec<Node>,
+    /// `objtype`（本片恒 [`ObjectType::Table`]）。
+    pub objtype: ObjectType,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+}
+
 /// CTE 体是否以表引用形式引用关系 `name`（用于拒绝递归 CTE 体）。
 ///
 /// 递归 CTE 的自引用在语法上只能是表引用（`FROM x`），因此只匹配
@@ -1143,6 +1599,15 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
                 || query_references_relation(&sl.subselect, name)
         }
         Node::List(items) => items.iter().any(|n| query_references_relation(n, name)),
+        // DDL 语句不是 `PreparableStmt`，不会出现在 CTE 体中；显式返回 false。
+        Node::CreateStmt(_)
+        | Node::ColumnDef(_)
+        | Node::Constraint(_)
+        | Node::IndexStmt(_)
+        | Node::DropStmt(_)
+        | Node::AlterTableStmt(_)
+        | Node::AlterTableCmd(_)
+        | Node::IndexElem(_) => false,
         Node::ColumnRef(_) | Node::AConst(_) | Node::String(_) | Node::AStar | Node::Empty => false,
     }
 }
@@ -1257,4 +1722,21 @@ pub struct CoreYySType {
     /// `%type <with>`（with_clause / opt_with_clause；上游是 `WithClause *`，
     /// `WITH` 显式拒绝，空形态用 `Node::Empty` 占位）
     pub with: Node,
+    /// `%type <typnam>`（Typename / SimpleTypename / ConstTypename；上游是
+    /// `TypeName *`，这里用值类型）
+    pub typnam: TypeName,
+    /// `%type <ielem>`（index_elem / index_elem_options；上游是 `IndexElem *`）
+    pub ielem: IndexElem,
+    /// `%type <objtype>`（object_type_any_name 等；上游 `ObjectType` 枚举）
+    pub objtype: ObjectType,
+    /// `%type <dbehavior>`（opt_drop_behavior；上游 `DropBehavior` 枚举）
+    pub dbehavior: DropBehavior,
+    /// `%type <boolean>`（opt_unique / opt_concurrently / opt_if_exists /
+    /// opt_if_not_exists / opt_unique_null_treatment / opt_varying / opt_timezone）
+    pub boolean: bool,
+    /// `%type <partspec>`（PartitionSpec / OptPartitionSpec；上游是
+    /// `PartitionSpec *`，本片显式拒绝，空形态用 `Node::Empty` 占位）
+    pub partspec: Node,
+    /// `%type <oncommit>`（OnCommitOption；上游 `OnCommitAction` 枚举）
+    pub oncommit: OnCommitAction,
 }

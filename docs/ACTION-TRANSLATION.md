@@ -3,10 +3,12 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第九片：CTE `WITH [RECURSIVE]` 与子查询；
-> `WithClause`/`CommonTableExpr`、FROM 子查询 `RangeSubselect`、标量 /
-> `EXISTS` / `IN (subquery)` 的 `SubLink` 建模；递归 CTE 体、`SEARCH`/`CYCLE`、
-> `LATERAL`、`ANY`/`ALL`/`ARRAY (subquery)` 显式拒绝）。
+> 账本更新时间：2026-12-12（第十片：基础 DDL —— `CREATE TABLE` /
+> `CREATE [UNIQUE] INDEX` / `DROP TABLE` / `ALTER TABLE ADD|DROP COLUMN`；
+> `CreateStmt`/`ColumnDef`/`Constraint`/`IndexStmt`/`DropStmt`/`AlterTableStmt`
+> 与基础类型名白名单；`FOREIGN KEY`/`CHECK`/`GENERATED`/`PARTITION`/
+> `TABLESPACE`/`INHERITS`/`ON COMMIT`/`CREATE TABLE AS`/`EXCLUDE`/`USING`
+> 索引方法等显式拒绝）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -102,11 +104,12 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第九片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第十片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 a4386f13927954f57e61bcb5be19abf5f0745e352abf3e2d63170136b04fcee2`，
-  生成物 `56,512` 行，`grep -c "TODO(adapt)"` = `1,809`。
-  （第八片基线：`7d1f7ab0…` / 56,367 行 / 1,826 桩；第七片基线：
+  `sha256 ddf00798b40efa024295efb7d85d1d2fcac7006285e18eb87ef2ea5a023761f7`，
+  生成物 `56,908` 行，`grep -c "TODO(adapt)"` = `1,621`。
+  （第九片基线：`a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
+  `7d1f7ab0…` / 56,367 行 / 1,826 桩；第七片基线：
   `1b64df7d…` / 56,251 行 / 1,861 桩。注意：`-o` 路径会写进
   生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
@@ -692,18 +695,149 @@ golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
   `CYCLE` `[21,26)`；`LATERAL` 子查询 `[14,21)` / `[21,28)`；
   `ANY`/`SOME`/`ALL` 锚 `[11,14)` / `[11,15)`；`ARRAY` 锚 `[7,12)`。
 
-## 5. 覆盖账本（2026-12-12 第九片）
+## 4.9 切片十：基础 DDL（`CREATE TABLE` / `CREATE INDEX` / `DROP TABLE` / `ALTER TABLE`）
+
+golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
+
+- `CREATE TABLE [IF NOT EXISTS] [schema.]tbl (…)`（用户规则 445/446）：
+  - `CreateStmt` 字段：`relation`（`inh = true`，`relpersistence = 'p'`）/
+    `tableElts` / `if_not_exists`；`inhRelations` / `partspec` / `ofTypename` /
+    `accessMethod` / `options` / `oncommit` / `tablespacename` / `partbound`
+    保留默认值。
+  - `tableElts` 元素：`Node::ColumnDef` 或表级 `Node::Constraint`；
+    `TableElementList` ×2、`TableElement` 的列/表约束两条直译，
+    `TableLikeClause`（`LIKE`）显式拒绝。
+  - `columnDef`（472）：`ColumnDef { colname, typeName, constraints,
+    location }`；`opt_column_storage` / `opt_column_compression` 的空形态
+    返回空串、非空形态显式拒绝；`create_generic_options` 的 `OPTIONS (…)`
+    显式拒绝。PG 16 的 `SplitColQualList` 把全部 `Constraint`（含 `DEFAULT`）
+    保留在 `constraints` 中，因此 `raw_default` / `cooked_default` 恒为
+    `Node::Empty`（与上游一致）。
+  - 列约束 `ColConstraint` / `ColConstraintElem`：`NOT NULL` / `NULL` /
+    `UNIQUE [NULLS [NOT] DISTINCT]` / `PRIMARY KEY` / `DEFAULT b_expr`；
+    `CONSTRAINT name …` 把 `conname` 与 `location`（`CONSTRAINT` 起点）写入
+    同一 `Constraint`。`CHECK` / `GENERATED` ×2 / `REFERENCES` /
+    `ConstraintAttr`（`DEFERRABLE` 等）/ `COLLATE` 显式拒绝。
+  - 表约束 `TableConstraint` / `ConstraintElem`：`PRIMARY KEY (cols)` /
+    `UNIQUE [NULLS [NOT] DISTINCT] (cols)`（`keys` 为 `Node::String` 列表）；
+    `CHECK` / `UNIQUE USING INDEX` / `PRIMARY KEY USING INDEX` / `EXCLUDE` /
+    `FOREIGN KEY` 显式拒绝；`INCLUDE` / `WITH (…)` / `USING INDEX
+    TABLESPACE` / 约束属性（`DEFERRABLE` 等）同样显式拒绝。
+  - 尾随子句：`OptInherit`（`INHERITS`）、`PartitionSpec`（`PARTITION BY`）、
+    `table_access_method_clause`（`USING method`）、`OptWith` 的
+    `WITH (…)`、`OnCommitOption`（`ON COMMIT`）、`OptTableSpace`
+    （`TABLESPACE`）全部显式拒绝；`OptWith` 的 `WITHOUT OIDS` 是上游
+    no-op（`NIL`），接受并 canonical 化掉。`OptTemp` 的空形态直译为 `'p'`，
+    `TEMP`/`TEMPORARY`/`UNLOGGED`/`GLOBAL`/`LOCAL` 由 `CreateStmt` 检查并
+    显式拒绝。
+  - `CREATE TABLE … OF type` / `PARTITION OF` 的 `CreateStmt` 非基础形态
+    动作桩返回 `Node::Empty`，由 `stmt: CreateStmt` 校验显式拒绝；
+    `CreateAsStmt`（`CREATE TABLE … AS`）与 `CreateForeignTableStmt` 在
+    `stmt` 入口直接拒绝。
+- 基础类型名（第十片白名单）：
+  - `Numeric`：`INT`/`INTEGER` → `SystemTypeName("int4")`、
+    `SMALLINT` → `int2`、`BIGINT` → `int8`、`BOOLEAN` → `bool`、
+    `NUMERIC[(p[,s])]` → `numeric` + 整数 `typmods`；`REAL`/`FLOAT`/
+    `DOUBLE PRECISION`/`DECIMAL`/`DEC` 显式拒绝。
+  - `Character` / `CharacterWithLength` / `CharacterWithoutLength`：
+    仅 `VARCHAR[(n)]`；`CHARACTER`/`CHAR`/`NATIONAL`/`NCHAR` 显式拒绝。
+  - `ConstDatetime`：`TIMESTAMP[(p)]`；`TIME` ×2 与 `WITH/WITHOUT TIME
+    ZONE` 显式拒绝。`DATE` / `TEXT` / `BOOL` / `UUID` 经 `GenericType`
+    白名单（`simple_type_name`）接受；未知名与限定类型名
+    （`pg_catalog.int4`）显式拒绝。
+  - `Typename` / `opt_array_bounds`：数组维度（`int[]` / `int ARRAY`）与
+    `SETOF` 显式拒绝；`opt_type_modifiers` 直译为表达式列表，由
+    `Numeric` 校验全为整数常量。
+- `CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON
+  tbl (col [ASC|DESC] [NULLS FIRST|LAST], …)`（1073/1074）：
+  - `IndexStmt` 装配 `unique` / `if_not_exists` / `idxname`（`opt_single_name`
+    空串 → `None`）/ `relation` / `accessMethod`（空形态 `"btree"`）/
+    `indexParams` / `nulls_not_distinct`。
+  - `index_params` ×2、`index_elem` 的列形态、`index_elem_options`
+    第一形态（`opt_collate` 空、`opt_qualified_name` 空、`opt_asc_desc` /
+    `opt_nulls_order` 复用既有 `<ival>`）直译；表达式索引、函数索引、
+    操作符类形态显式拒绝。
+  - `CONCURRENTLY`、`USING method`、`INCLUDE`、`COLLATE`、`WITH (…)`、
+    `TABLESPACE`、`NULLS` 处理、部分索引 `WHERE` 全部显式拒绝。
+- `DROP TABLE [IF EXISTS] name[, …] [RESTRICT|CASCADE]`（891/892）：
+  - `object_type_any_name` 的 `TABLE` 直译为 `ObjectType::Table`，其余对象
+    类型保持 `ObjectType::Unknown` 由 `DropStmt` 动作显式拒绝（消息
+    `only DROP TABLE is supported`）；`DROPStmt` 的其余 10 条产生式
+    （`drop_type_name` / `TYPE` / `DOMAIN` / `INDEX CONCURRENTLY` 等）同样
+    显式拒绝。
+  - `any_name_list` ×2、`any_name` ×2、`attrs` ×2 直译：`objects` 的元素是
+    `Node::List`（限定名 `String` 列表），与上游“列表的列表”形状一致。
+    `opt_drop_behavior` ×3 直译（`RESTRICT` 默认、`CASCADE`）。
+- `ALTER TABLE [IF EXISTS] tbl ADD [COLUMN] col type /
+  DROP [COLUMN] col`（274–295、301–304、320/321）：
+  - `AlterTableStmt` 前两条（普通 / `IF EXISTS`）装配 `relation` / `cmds` /
+    `objtype = OBJECT_TABLE` / `missing_ok`；其余 19 条（`ALTER INDEX` /
+    `SEQUENCE` / `VIEW` / `MATERIALIZED VIEW` / `FOREIGN TABLE` /
+    `PARTITION` / `TABLESPACE`）动作桩返回 `Node::Empty`，由
+    `stmt: AlterTableStmt` 校验显式拒绝。
+  - `alter_table_cmds` ×2 直译并校验每个元素必须是 `Node::AlterTableCmd`；
+    `alter_table_cmd` 只直译 `ADD [COLUMN] [IF NOT EXISTS] columnDef` ×4 与
+    `DROP [COLUMN] [IF EXISTS] ColId [behavior]` ×2；其余 52 条产生式保持
+    桩，由 `alter_table_cmds` 的校验统一显式拒绝
+    （`ALTER TABLE subcommand is not supported`）。
+- AST（`src/dialect/pg/ast.rs`）：
+  - `Node::{CreateStmt, ColumnDef, Constraint, IndexStmt, DropStmt,
+    AlterTableStmt, AlterTableCmd, IndexElem}`；
+  - `TypeName { names, type_oid, setof, pct_type, typmods, typemod,
+    array_bounds, location }`；`ColumnDef` / `Constraint` / `IndexElem` /
+    `IndexStmt` / `CreateStmt` / `DropStmt` / `AlterTableStmt` /
+    `AlterTableCmd` 按上游字段（Rust 风格命名）；枚举
+    `ConstrType` / `ObjectType` / `DropBehavior` / `OnCommitAction` /
+    `AlterTableType`；
+  - `CoreYySType` 补 `typnam` / `ielem` / `objtype` / `dbehavior` /
+    `boolean` / `partspec` / `oncommit`；辅助函数
+    `system_type_name` / `simple_type_name` / `make_int_const` /
+    `typmod_ints` / `index_elems_from_nodes`。
+- unparse（`src/dialect/pg/unparse.rs`）：
+  - `CREATE TABLE [IF NOT EXISTS] rel (col type [约束], …)`；类型名
+    canonical 化（`INT`→`INTEGER`、`INT2`/`SMALLINT` 等；`BOOL` 与
+    `BOOLEAN` 保持两种拼写以维持 AST 的 `names` 差异）；`NUMERIC(p, s)`
+    / `VARCHAR(n)` / `TIMESTAMP(p)` 保留 typmod；
+  - 列约束按 AST 顺序渲染 `[CONSTRAINT name] NOT NULL / NULL /
+    DEFAULT expr / UNIQUE [NULLS NOT DISTINCT] / PRIMARY KEY`；表级约束
+    渲染 `[CONSTRAINT name] PRIMARY KEY (a, b)` / `UNIQUE [NULLS NOT
+    DISTINCT] (…)`；
+  - `CREATE [UNIQUE] INDEX [IF NOT EXISTS] [name] ON rel (col [ASC|DESC]
+    [NULLS FIRST|LAST], …) [NULLS NOT DISTINCT]`；
+  - `DROP TABLE [IF EXISTS] name[, …] [CASCADE]`（`RESTRICT` 省略）；
+  - `ALTER TABLE [IF EXISTS] rel ADD COLUMN … / DROP COLUMN …`（多命令
+    逗号分隔，`RESTRICT` 省略）；
+  - 未建模/解析期拒绝的字段非空时整句输出 `/* unsupported: … */`。
+- roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
+  位置）同构（18 条，含多语句 `CREATE TABLE …; DROP TABLE …`）；非 canonical
+  输入（`INT`、`ADD a TEXT`、`DROP … RESTRICT`、`if exists` 小写等）单独
+  断言 canonical 文本。
+- 负例 span：`CREATE TABLE` 锚 `TABLE` `[7,12)`；`CREATE TABLE t (` 锚 `(`
+  `[15,16)`；`CREATE TABLE t (a)` 锚 `)` `[17,18)`；`DROP TABLE` 锚
+  `[5,10)`；`ALTER TABLE t ADD COLUMN a` 锚列名 `[25,26)`。
+- 显式拒绝 span/文案（部分）：`FOREIGN KEY` / `CHECK` / `GENERATED` /
+  `PARTITION BY` / `TABLESPACE` / `INHERITS` / `ON COMMIT` 锚在对应关键字；
+  `CREATE TABLE AS` / `CREATE FOREIGN TABLE` 在 `stmt` 入口锚 `CREATE`
+  `[0,6)`；`EXCLUDE` 锚 `EXCLUDE`；`USING INDEX`（`ExistingIndex`）锚
+  `USING`；约束属性锚 `DEFERRABLE`；`COLLATE` 锚 `COLLATE`；类型
+  `REAL` / `DECIMAL` / `TIME` / `CHAR` / 未知名锚类型名；数组锚 `[`；
+  `WITH TIME ZONE` 锚 `WITH`；索引 `CONCURRENTLY` / `USING` / `INCLUDE` /
+  `WHERE` / 表达式索引 / `COLLATE` 分别锚各自关键字；`DROP INDEX` /
+  `DROP VIEW` 锚对象类型关键字；`ALTER INDEX …` 锚整个 `ALTER` 语句；
+  `ALTER TABLE` 的非 ADD/DROP 子命令锚子命令起点。
+
+## 5. 覆盖账本（2026-12-12 第十片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **268 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
+其中 **379 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
 第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6 + 第八片 DML 30 +
-第九片 CTE/子查询 24），
-**100 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,809 条仍是 `TODO(adapt)` 桩**（268 + 100 + 1,809 = 2,177）。
+第九片 CTE/子查询 24 + 第十片 DDL 111），
+**177 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,621 条仍是 `TODO(adapt)` 桩**（379 + 177 + 1,621 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（268 条）
+### 5.1 已翻译（379 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -980,7 +1114,40 @@ golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
 | 2328 / 2329 | `name_list: name_list ',' name` | `lappend(makeString($3))` |
 | 2329 / 2330 | `name: ColId` | `$$ = $1`（`str` 载荷） |
 
-### 5.1.1 显式拒绝臂（100 条，不计入已翻译）
+#### 第十片新增直译（111 条）
+
+编号写法同 §5.1（常量值 / yyn = 值 + 1）。其中 77 条显式拒绝臂见 §5.1.1；
+本表只列直译臂（含空形态直译与校验动作）。
+
+| 用户号/yyn | 产生式族 | 翻译要点 |
+|---|---|---|
+| 136–144 | `opt_single_name` / `opt_qualified_name` / `opt_concurrently` / `opt_drop_behavior` | 名字空串→`None`；opclass/`CONCURRENTLY` 显式拒绝；`RESTRICT`/`CASCADE` → `DropBehavior` |
+| 274–275 | `AlterTableStmt: ALTER TABLE [IF EXISTS] relation_expr alter_table_cmds` | 装配 `objtype = Table` / `missing_ok` |
+| 295–296 | `alter_table_cmds` ×2 | 列表拼接 + 校验元素为 `Node::AlterTableCmd` |
+| 301–304 | `alter_table_cmd: ADD [COLUMN] [IF NOT EXISTS] columnDef` ×4 | `AlterTableType::AddColumn` + `def`/`missing_ok` |
+| 320–321 | `alter_table_cmd: DROP [COLUMN] [IF EXISTS] ColId opt_drop_behavior` ×2 | `AlterTableType::DropColumn` + `name`/`behavior`/`missing_ok` |
+| 372–373 | `opt_reloptions` | 空形态 `NIL`；`WITH (…)` 显式拒绝 |
+| 445–446 | `CreateStmt` 基础两形态 | `relation`（`inh = true`）/ `tableElts` / `if_not_exists`；`OptTemp` 非 `'p'` 拒绝 |
+| 458 | `OptTemp: %empty` | `RELPERSISTENCE_PERMANENT`（`'p'`） |
+| 459–460、463–464、467、469 | `OptTableElementList` / `TableElementList` / `TableElement` 的列定义/表约束 | 列定义/表约束直译；`LIKE` 拒绝（468） |
+| 472 | `columnDef` | `ColumnDef` + `SplitColQualList` 等价（DEFAULT 留在 constraints） |
+| 477–478、481–482 | `opt_column_compression` / `opt_column_storage` 空形态 | 空串；非空在 `column_*` 规则拒绝（475–476、479–480） |
+| 483–486 | `ColQualList` ×2 / `ColConstraint` 前两条 | 列表拼接；命名约束写 `conname`/`location` |
+| 489–492、494 | `ColConstraintElem` 的 NOT NULL/NULL/UNIQUE/PRIMARY KEY/DEFAULT | `ConstrType` + `nulls_not_distinct` / `raw_expr` |
+| 498–500 | `opt_unique_null_treatment` ×3 | `NULLS [NOT] DISTINCT` → bool |
+| 521–522、524、526 | `TableConstraint` ×2 / `ConstraintElem` UNIQUE/PRIMARY KEY | `keys` / `including` / `options` / `nulls_not_distinct` |
+| 530–536、538 | `opt_no_inherit` / `opt_column_list` / `columnList` / `columnElem` / `opt_c_include` 空形态 | 布尔/列表/`Node::String`；`INCLUDE` 拒绝（537） |
+| 562–564、572、574–575、579、581、583 | `OptInherit` / `OptPartitionSpec` / `table_access_method_clause` / `OptWith` / `OnCommitOption` / `OptTableSpace` / `OptConsTableSpace` 的空形态 | 中性值；非空分别显式拒绝（见 §5.1.1） |
+| 695–696 | `create_generic_options` | 空 `NIL`；`OPTIONS (…)` 拒绝 |
+| 799–800 | `ConstraintAttributeSpec` | 空 `0`；非空显式拒绝 |
+| 891–892 | `DropStmt` 的 `object_type_any_name [IF EXISTS] any_name_list` ×2 | `DropStmt` 装配；非 TABLE 拒绝 |
+| 903 | `object_type_any_name: TABLE` | `ObjectType::Table` |
+| 932–937 | `any_name_list` ×2 / `any_name` ×2 / `attrs` ×2 | 限定名列表（`Node::List` + `Node::String`） |
+| 1073–1076、1078–1081、1083 | `IndexStmt` ×2 / `opt_unique` ×2 / `access_method_clause` 空 / `index_params` ×2 / `index_elem_options` 第一形态 / `index_elem` 列形态 | `IndexStmt` / `IndexElem`；空 access method = `"btree"` |
+| 1087、1091、1185 | `opt_include` / `opt_collate` / `opt_definition` 空形态 | `NIL`；非空显式拒绝（1086、1090、1184） |
+| 1877、1885、1886–1887、1889–1890、1897、1899–1900、1901–1904、1910–1911、1920–1921、1924–1925、1928、1932–1935、1941 | 类型族：`Typename` 基础形态、`opt_array_bounds` 空、`SimpleTypename` 的 Generic/Numeric/Character/ConstDatetime、`GenericType` 首形态、`opt_type_modifiers` ×2、`Numeric` 的 INT/INTEGER/SMALLINT/BIGINT/NUMERIC/BOOLEAN、`Character` ×2、`CharacterWithLength`、`CharacterWithoutLength`、`character: VARCHAR`、`opt_varying` ×2、`ConstDatetime` 的 TIMESTAMP ×2、`opt_timezone` 空 | 基础类型白名单与 `TypeName`；数组/`SETOF`/高级类型显式拒绝 |
+
+### 5.1.1 显式拒绝臂（177 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -1015,6 +1182,49 @@ golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
 | 1609 `using_clause: USING from_list` | 1 | `DELETE ... USING is not supported`（锚 `@1` = USING） |
 | 1631 `set_clause: '(' set_target_list ')' '=' a_expr` | 1 | `multi-column UPDATE SET is not supported`（锚 `@1` = `(`） |
 | 1853 `where_or_current_clause: WHERE CURRENT_P OF cursor_name` | 1 | `WHERE CURRENT OF is not supported`（锚 WHERE） |
+| 468 `TableElement: TableLikeClause` | 1 | `CREATE TABLE ... LIKE is not supported`（锚 `LIKE`） |
+| 487、488 `ColConstraint: COLLATE any_name` / `ConstraintAttr` | 2 | `COLLATE is not supported` / `constraint attributes are not supported` |
+| 493、495–497 `ColConstraintElem: CHECK / GENERATED ×2 / REFERENCES` | 4 | `CHECK constraint…` / `GENERATED column…` / `FOREIGN KEY…`（锚对应关键字） |
+| 523、525、527、528、529 `ConstraintElem: CHECK / UNIQUE ExistingIndex / PRIMARY KEY ExistingIndex / EXCLUDE / FOREIGN KEY` | 5 | 对应文案；`USING INDEX` 由 `ExistingIndex` 先拒绝 |
+| 537 `opt_c_include: INCLUDE (…)` | 1 | `INCLUDE is not supported` |
+| 561 `OptInherit: INHERITS (…)` | 1 | `INHERITS is not supported` |
+| 565 `PartitionSpec: PARTITION BY …` | 1 | `PARTITION BY is not supported` |
+| 571 `table_access_method_clause: USING name` | 1 | `USING table access method is not supported` |
+| 573 `OptWith: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
+| 576–578 `OnCommitOption` 的 3 个非空形态 | 3 | `ON COMMIT is not supported` |
+| 580 `OptTableSpace: TABLESPACE name` | 1 | `TABLESPACE is not supported` |
+| 582 `OptConsTableSpace: USING INDEX TABLESPACE name` | 1 | `USING INDEX TABLESPACE is not supported` |
+| 584 `ExistingIndex: USING INDEX name` | 1 | `USING INDEX is not supported` |
+| 695 `create_generic_options: OPTIONS (…)` | 1 | `OPTIONS is not supported` |
+| 800 `ConstraintAttributeSpec` 非空形态 | 1 | `constraint attributes are not supported`（锚属性） |
+| 893–902 `DropStmt` 其余 10 条（`drop_type_name` / `TYPE` / `DOMAIN` / `INDEX CONCURRENTLY` ×2 等） | 10 | `only DROP TABLE is supported`（锚对象类型关键字） |
+| 1077 `access_method_clause: USING name` | 1 | `USING index access method is not supported` |
+| 1082 `index_elem_options` 第二形态（opclass + reloptions） | 1 | `index operator class is not supported` |
+| 1084–1085 `index_elem` 的函数/表达式形态 | 2 | `expression index is not supported` |
+| 1086 `opt_include: INCLUDE (…)` | 1 | `INCLUDE is not supported` |
+| 1090 `opt_collate: COLLATE any_name` | 1 | `COLLATE is not supported` |
+| 372 `opt_reloptions: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
+| 1184 `opt_definition: WITH definition` | 1 | `WITH storage parameters are not supported` |
+| 138 `opt_qualified_name: any_name` | 1 | `operator class is not supported` |
+| 140 `opt_concurrently: CONCURRENTLY` | 1 | `CONCURRENTLY is not supported` |
+| 1878–1880、1881–1882 `Typename` 的 SETOF / ARRAY ×4 | 5 | `SETOF types…` / `array types…` |
+| 1883–1884 `opt_array_bounds` 非空 ×2 | 2 | `array types are not supported` |
+| 1888、1891–1892 `SimpleTypename` 的 BIT / INTERVAL ×2 | 3 | `BIT types…` / `INTERVAL types…` |
+| 1898 `GenericType` 的限定名形态 | 1 | `qualified type names are not supported` |
+| 1905–1907、1908–1909 `Numeric` 的 REAL/FLOAT/DOUBLE/DECIMAL/DEC | 5 | `floating-point types…` / `DECIMAL…` / `DEC…` |
+| 1926–1927、1929–1931 `character` 的非 VARCHAR ×5 | 5 | `CHARACTER/CHAR/NATIONAL/NCHAR is not supported (use VARCHAR)` |
+| 1936–1937 `ConstDatetime` 的 TIME ×2 | 2 | `TIME types are not supported` |
+| 1938 `ConstInterval: INTERVAL` | 1 | `INTERVAL types are not supported` |
+| 1939–1940 `opt_timezone` 的 WITH/WITHOUT TIME ZONE | 2 | `WITH TIME ZONE…` / `WITHOUT TIME ZONE…` |
+| 475–476、479–480 `column_compression` / `column_storage` 的非空形态 ×4 | 4 | `COLUMN COMPRESSION…` / `COLUMN STORAGE…` |
+| `stmt: CreateAsStmt` / `CreateForeignTableStmt` 入口 | 2 | `CREATE TABLE AS…` / `CREATE FOREIGN TABLE…`（锚 `CREATE`） |
+
+> 说明：第十片还有一批产生式**仍是桩**，由父规则校验统一拒绝（不计入
+> 177 条显式拒绝臂）：`CreateStmt` 的 `OF type`/`PARTITION OF` ×4、
+> `OptTemp` 非空 ×7、`object_type_any_name` 非 TABLE ×12、
+> `AlterTableStmt` 其余 19 条、`alter_table_cmd` 其余 52 条等。父规则
+> 分别为 `stmt: CreateStmt` / `stmt: AlterTableStmt` / `DropStmt` /
+> `alter_table_cmds`；拒绝文案与 span 见 §4.9。
 
 ### 5.2 归约路径上未翻译、但默认值恰好等价（**不计入已翻译**）
 
@@ -1046,6 +1256,9 @@ golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
 | `c_expr: '(' a_expr ')' opt_indirection` 的非空 indirection | 括号本身直译；`(expr)[1]` / `(expr).f` 的 `A_Indirection` 未译 → 显式拒绝 |
 | `SELECT INTO` / `WINDOW` / `FOR UPDATE/SHARE` | 子句族未译，入口规则显式拒绝（见 §5.1.1）；`FOR READ ONLY` 上游即 NIL，正常接受；`WITH` 自第九片起支持（§4.8） |
 | `ORDER BY … USING <op>` / grouping set（`()`/CUBE/ROLLUP/GROUPING SETS） / `LIMIT #,#` / 带符号 FETCH 值 | 显式拒绝（见 §5.1.1），与上游文案/语义对齐 |
+| `CREATE TABLE` 的 `OF type` / `PARTITION OF`、`OptTemp` 非空、`object_type_any_name` 非 TABLE、`AlterTableStmt` 非 TABLE、`alter_table_cmd` 非 ADD/DROP COLUMN | 动作桩保留，但父规则（`stmt` / `DropStmt` / `alter_table_cmds`）校验并为非预期节点显式拒绝；不静默产出空语句 |
+| DDL 高级子句（`INHERITS`/`PARTITION BY`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE`/`CHECK`/`FOREIGN KEY`/`GENERATED`/`EXCLUDE`/约束属性/`COLLATE`） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1 与 §4.9）；不使用“默认值恰好等价”的静默桩 |
+| 高级类型语法（`REAL`/`FLOAT`/`DOUBLE`/`DECIMAL`/`DEC`/`BIT`/`INTERVAL`/`TIME`/`CHAR`/`CHARACTER`/`NCHAR`/数组/`SETOF`/限定类型名/未知类型） | 类型族动作显式拒绝；基础白名单：`INT`/`INTEGER`/`SMALLINT`/`BIGINT`/`BOOLEAN`/`BOOL`/`TEXT`/`VARCHAR[(n)]`/`NUMERIC[(p[,s])]`/`DATE`/`TIMESTAMP[(p)]`/`UUID` |
 
 #### 5.2.2 关键字载荷通道（非“桩”，无需逐条翻译）
 
@@ -1057,8 +1270,8 @@ golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,809 个动作臂未翻译（DDL/utility/其余表达式运算符族等；DML 已在
-  第八片直译，CTE/子查询在第九片直译）。
+- 其余 1,621 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
+  第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译）。
 - 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
   `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
   `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
@@ -1096,7 +1309,19 @@ golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
   谓词与 WHERE 同面（`a AND b`、`a = b AND c = d`、`IS NULL` 等均可用）。
 - `LIMIT`/`FETCH` 与 `INNER`/`OUTER` 噪音词的 canonical 化（§4.3/§4.4）会改变
   字节位置，故只有 canonical 输入参与 `parse -> unparse -> parse` 的 span 同构断言。
-- `unparse` 只覆盖 §4.1–§4.8 子集；子集外节点输出 `/* unsupported: … */` 标记。
+- DDL 自第十片起支持基础子集：`CREATE TABLE [IF NOT EXISTS] [schema.]tbl
+  (col type [NOT NULL|NULL] [DEFAULT expr] [PRIMARY KEY] [UNIQUE], …,
+  PRIMARY KEY (cols), UNIQUE (cols))`、`CREATE [UNIQUE] INDEX [IF NOT
+  EXISTS] [name] ON tbl (col [ASC|DESC] [NULLS FIRST|LAST], …)`、
+  `DROP TABLE [IF EXISTS] tbl[, …] [CASCADE|RESTRICT]`、`ALTER TABLE
+  [IF EXISTS] tbl ADD|DROP [COLUMN] …`。显式拒绝：`FOREIGN KEY`、`CHECK`、
+  `GENERATED`、`PARTITION`、`TABLESPACE`、`INHERITS`、`ON COMMIT`、
+  `CREATE TABLE AS`、`CREATE FOREIGN TABLE`、`LIKE`、`WITH (…)` 存储参数、
+  约束属性（`DEFERRABLE` 等）、`EXCLUDE`、`USING INDEX`/`USING method`、
+  `CONCURRENTLY`、`INCLUDE`、`COLLATE`、部分索引 `WHERE`、表达式/函数索引、
+  高级或未知类型、数组/`SETOF`、`CREATE TEMP/UNLOGGED TABLE`。基础类型
+  白名单与 typmod 校验见 §4.9。
+- `unparse` 只覆盖 §4.1–§4.9 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -1151,6 +1376,13 @@ golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
 | `SubLink { Exists }` | `EXISTS (select)` | 同上 |
 | `SubLink { Any }`（`operName=NIL`） | `<expr> IN (select)` | `operName` 非空（`= ANY`）标记 unsupported |
 | `BoolExpr { Not }(SubLink Any)` | `<expr> NOT IN (select)` | 仅当 `SubLink.location == NOT location`；否则前缀 `NOT …` |
+| `CreateStmt` | `CREATE TABLE [IF NOT EXISTS] rel (col …, 约束 …, PRIMARY KEY (…), UNIQUE (…))` | 基础类型白名单；`INHERITS`/`PARTITION`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 非空时标记 unsupported |
+| `ColumnDef` / `Constraint` | `col type [CONSTRAINT name] NOT NULL/NULL/DEFAULT expr/UNIQUE [NULLS NOT DISTINCT]/PRIMARY KEY` | `DEFAULT` 表达式走 `expr_sql`；其他约束类型标记 unsupported |
+| 表级 `Constraint` | `[CONSTRAINT name] PRIMARY KEY (a, b)` / `UNIQUE [NULLS NOT DISTINCT] (…)` | `keys` 为 `Node::String`；空列清单标记 unsupported |
+| `TypeName` | `INTEGER` / `SMALLINT` / `BIGINT` / `BOOLEAN` / `BOOL` / `TEXT` / `VARCHAR[(n)]` / `NUMERIC[(p[,s])]` / `DATE` / `TIMESTAMP[(p)]` / `UUID` | 系统类型 canonical 化；typmod 只接受整数常量；未知/限定/数组类型标记 unsupported |
+| `IndexStmt` / `IndexElem` | `CREATE [UNIQUE] INDEX [IF NOT EXISTS] [name] ON rel (col [ASC|DESC] [NULLS FIRST|LAST], …) [NULLS NOT DISTINCT]` | 表达式索引/opclass/`INCLUDE`/`WHERE`/`TABLESPACE` 等标记 unsupported；空 access method 视为 `btree` |
+| `DropStmt` | `DROP TABLE [IF EXISTS] name[, …] [CASCADE]` | `RESTRICT` 省略；非 TABLE 对象类型标记 unsupported |
+| `AlterTableStmt` / `AlterTableCmd` | `ALTER TABLE [IF EXISTS] rel ADD COLUMN … / DROP COLUMN …` | 多命令 `, ` 分隔；`RESTRICT` 省略；其他 subtype 标记 unsupported |
 
 ## 6. 新增规则的验证清单
 
@@ -1162,7 +1394,7 @@ golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第九片后 = 1,809）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十片后 = 1,621）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -1180,4 +1412,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_roundtrip'
 # 12) 第九片 golden（CTE/WITH + FROM 子查询 + 标量/EXISTS/IN 子查询 + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_cte_subquery_roundtrip'
+# 13) 第十片 golden（CREATE TABLE/INDEX、DROP TABLE、ALTER TABLE + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_ddl_roundtrip'
 ```

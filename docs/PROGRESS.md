@@ -31,7 +31,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
-| P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
+| P1 PG | 🚧 第十片完成（2026-12-12） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（56,908 行，sha256 `ddf00798…`，1,621 桩，动作臂 2,177）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL（CREATE TABLE/INDEX、DROP TABLE、ALTER TABLE ADD|DROP COLUMN）；直译 379 / 显式拒绝 177 / 桩 1,621。账本 `docs/ACTION-TRANSLATION.md` |
 | P2 MySQL | 🚧 九片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（58,539 行，sha256 `627cb793…`，1,491 桩，`yyerror(` 472，动作臂 1,979）。词法 + AST + 动作直译 275 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89）+ 显式拒绝 194 臂 + 防御性拒绝 275 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；CASE/CAST/COALESCE/窗口/FILTER 显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER/FILTER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）、DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/PARTITION/多表/ORDER BY/LIMIT 显式拒绝）与 DDL（`CREATE TABLE` 类型/可空/默认值/PK/UNIQUE/复合键/ENGINE、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]`；SELECT/LIKE 变体、TEMPORARY、分区、字符集、AUTO_INCREMENT、生成列、FK/CHECK、函数索引、CREATE VIEW 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
@@ -323,6 +323,46 @@ EXPLAIN。
   `TODO(adapt)` 1,809。账本见 `docs/ACTION-TRANSLATION.md` §4.8/§5。
 - 统计：直译 268 条、显式拒绝 100 条、桩 1,809 条
   （268 + 100 + 1,809 = 2,177）。全量 `cargo test -p dendro-parse` 通过。
+
+### PP10b 第十片（2026-12-12）：基础 DDL（CREATE TABLE/INDEX、DROP、ALTER）
+
+- `CREATE TABLE [IF NOT EXISTS] [schema.]tbl (…)`：基础列定义
+  `ColId Typename [NOT NULL|NULL] [DEFAULT b_expr] [PRIMARY KEY] [UNIQUE]`
+  与表级 `PRIMARY KEY (cols)` / `UNIQUE (cols)`（含 `CONSTRAINT name` 与
+  `NULLS [NOT] DISTINCT`）；`ColumnDef` / `Constraint` / `CreateStmt` 按上游
+  字段建模，PG 16 的 `SplitColQualList` 语义（DEFAULT 留在 constraints）。
+- 基础类型白名单：`INT`/`INTEGER`/`SMALLINT`/`BIGINT`/`BOOLEAN`/`BOOL`/
+  `TEXT`/`VARCHAR[(n)]`/`NUMERIC[(p[,s])]`/`DATE`/`TIMESTAMP[(p)]`/`UUID`；
+  `TypeName` 记录 names/typmods/location，typmod 只接受整数常量。
+- `CREATE [UNIQUE] INDEX [IF NOT EXISTS] [name] ON tbl (col [ASC|DESC]
+  [NULLS FIRST|LAST], …) [NULLS NOT DISTINCT]`：`IndexStmt` / `IndexElem`，
+  空 access method = `"btree"`。
+- `DROP TABLE [IF EXISTS] tbl[, …] [RESTRICT|CASCADE]`：`DropStmt` /
+  `ObjectType::Table` / `DropBehavior`；`any_name_list` 的限定名列表。
+- `ALTER TABLE [IF EXISTS] tbl ADD|DROP [COLUMN] …`：`AlterTableStmt` /
+  `AlterTableCmd`（`AT_AddColumn` / `AT_DropColumn`），多子命令逗号分隔。
+- 显式拒绝（`yyerror` + `YYERROR`）：`FOREIGN KEY`、`CHECK`、`GENERATED`、
+  `PARTITION`、`TABLESPACE`、`INHERITS`、`ON COMMIT`、`CREATE TABLE AS`、
+  `CREATE FOREIGN TABLE`、`LIKE`、`WITH (…)`、`OPTIONS`、`EXCLUDE`、
+  `USING INDEX`/`USING method`、约束属性（`DEFERRABLE` 等）、`COLLATE`、
+  `INCLUDE`、部分索引 `WHERE`、`CONCURRENTLY`、表达式/函数索引、高级/
+  未知/限定/数组/`SETOF` 类型、`CREATE TEMP/UNLOGGED TABLE`。非 ADD/DROP
+  的 `ALTER TABLE` 子命令与 `ALTER INDEX/VIEW/SEQUENCE/…` 由父规则校验
+  统一拒绝。
+- unparse：`CREATE TABLE`（类型 canonical 化、列/表约束）、
+  `CREATE [UNIQUE] INDEX`、`DROP TABLE`（`RESTRICT` 省略）、
+  `ALTER TABLE ADD/DROP COLUMN`；未建模字段非空时整句标记
+  `/* unsupported: … */`。
+- 测试：`tests/pg_ddl_roundtrip.rs`（15 例：AST/位置、类型/typmod、
+  可空/默认值/PK/UNIQUE、复合/命名键、CREATE INDEX UNIQUE/ASC/DESC/
+  NULLS、DROP IF EXISTS/CASCADE、ALTER ADD/DROP/多命令、canonical 文本、
+  18 条 span 同构 roundtrip、负例 span、显式拒绝）。
+- 生成物：`parser_gen.rs` 56,908 行，sha256
+  `ddf00798b40efa024295efb7d85d1d2fcac7006285e18eb87ef2ea5a023761f7`，
+  `TODO(adapt)` 1,621。账本见 `docs/ACTION-TRANSLATION.md` §4.9/§5。
+- 统计：直译 379 条、显式拒绝 177 条、桩 1,621 条
+  （379 + 177 + 1,621 = 2,177）；第十片新增直译 111 条、显式拒绝 76 条。
+  全量 `cargo test -p dendro-parse` 通过（33 个测试二进制 0 失败）。
 
 ## P1 入口（续作指引）
 

@@ -28,10 +28,12 @@
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, CTEMaterialize, ColumnRef, CommonTableExpr,
-    DeleteStmt, FuncCall, InsertStmt, JoinExpr, JoinType, LimitOption, Node, NullTest,
-    NullTestType, OverridingKind, ParseTree, RangeSubselect, RangeVar, SelectStmt, SetOperation,
-    SortBy, SortByDir, SortByNulls, SubLink, SubLinkType, UpdateStmt, WithClause,
+    AConst, AExpr, AExprKind, AlterTableStmt, AlterTableType, BoolExpr, BoolExprOp, CTEMaterialize,
+    ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint, CreateStmt, DeleteStmt,
+    DropBehavior, DropStmt, FuncCall, IndexElem, IndexStmt, InsertStmt, JoinExpr, JoinType,
+    LimitOption, Node, NullTest, NullTestType, ObjectType, OnCommitAction, OverridingKind,
+    ParseTree, RangeSubselect, RangeVar, SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls,
+    SubLink, SubLinkType, TypeName, UpdateStmt,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -54,6 +56,10 @@ fn stmt_sql(node: &Node) -> String {
         Node::InsertStmt(ins) => insert_sql(ins),
         Node::UpdateStmt(upd) => update_sql(upd),
         Node::DeleteStmt(del) => delete_sql(del),
+        Node::CreateStmt(n) => create_table_sql(n),
+        Node::IndexStmt(n) => index_sql(n),
+        Node::DropStmt(n) => drop_sql(n),
+        Node::AlterTableStmt(n) => alter_table_sql(n),
         other => unsupported(other),
     }
 }
@@ -171,6 +177,417 @@ fn delete_sql(n: &DeleteStmt) -> String {
         out.push_str(&target_list_sql(&n.returning_list));
     }
     out
+}
+
+/// `CREATE TABLE [IF NOT EXISTS] rel (col …, 表约束 …)`。
+///
+/// 解析期只允许基础列定义与 `PRIMARY KEY` / `UNIQUE` 约束；其余子句
+/// （`INHERITS`/`PARTITION BY`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 等）
+/// 已在语法动作里显式拒绝。若手工构造出这些字段，整句标记 unsupported。
+fn create_table_sql(n: &CreateStmt) -> String {
+    if !n.inh_relations.is_empty()
+        || !n.part_spec.is_empty()
+        || n.of_typename.is_some()
+        || n.access_method.is_some()
+        || !n.options.is_empty()
+        || n.oncommit != OnCommitAction::Noop
+        || n.tablespacename.is_some()
+        || !n.partbound.is_empty()
+        || !n.constraints.is_empty()
+    {
+        return "/* unsupported: CreateStmt clauses */".to_string();
+    }
+    if n.relation.alias.is_some() {
+        return "/* unsupported: CREATE TABLE alias */".to_string();
+    }
+    let mut out = String::from("CREATE TABLE ");
+    if n.if_not_exists {
+        out.push_str("IF NOT EXISTS ");
+    }
+    out.push_str(&rel_name_sql(&n.relation));
+    out.push_str(" (");
+    for (i, elt) in n.table_elts.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        match elt {
+            Node::ColumnDef(c) => out.push_str(&column_def_sql(c)),
+            Node::Constraint(c) => out.push_str(&table_constraint_sql(c)),
+            other => return format!("/* unsupported: table element {} */", node_kind(other)),
+        }
+    }
+    out.push(')');
+    out
+}
+
+/// 关系名（`[catalog.][schema.]relname`，不含 `ONLY`/别名；DDL 目标表）。
+fn rel_name_sql(rv: &RangeVar) -> String {
+    let mut out = String::new();
+    if let Some(c) = &rv.catalogname {
+        out.push_str(&ident(c, IdentCtx::Column));
+        out.push('.');
+    }
+    if let Some(s) = &rv.schemaname {
+        out.push_str(&ident(s, IdentCtx::Column));
+        out.push('.');
+    }
+    out.push_str(&ident(&rv.relname, IdentCtx::Column));
+    out
+}
+
+/// 列定义：`col type [约束 …]`。
+fn column_def_sql(c: &ColumnDef) -> String {
+    if !c.raw_default.is_empty()
+        || !c.cooked_default.is_empty()
+        || !c.coll_clause.is_empty()
+        || !c.fdwoptions.is_empty()
+        || c.compression.is_some()
+    {
+        return "/* unsupported: ColumnDef clauses */".to_string();
+    }
+    let Some(type_name) = &c.type_name else {
+        return "/* unsupported: ColumnDef without type */".to_string();
+    };
+    let mut out = ident(&c.colname, IdentCtx::Column);
+    out.push(' ');
+    out.push_str(&type_sql(type_name));
+    for con in &c.constraints {
+        match con {
+            Node::Constraint(con) => out.push_str(&column_constraint_sql(con)),
+            other => {
+                return format!(
+                    "/* unsupported: column constraint {} */",
+                    node_kind(other)
+                )
+            }
+        }
+    }
+    out
+}
+
+/// 列级约束（`[CONSTRAINT name] NOT NULL / NULL / DEFAULT / UNIQUE / PRIMARY KEY`）。
+fn column_constraint_sql(c: &Constraint) -> String {
+    if !c.including.is_empty()
+        || !c.exclusions.is_empty()
+        || !c.options.is_empty()
+        || !c.where_clause.is_empty()
+        || c.indexname.is_some()
+        || c.indexspace.is_some()
+        || c.access_method.is_some()
+        || c.deferrable
+        || c.initdeferred
+        || c.skip_validation
+        || c.is_no_inherit
+        || c.generated_when != 0
+    {
+        return " /* unsupported: Constraint clauses */".to_string();
+    }
+    let mut out = String::new();
+    if let Some(name) = &c.conname {
+        out.push_str(" CONSTRAINT ");
+        out.push_str(&ident(name, IdentCtx::Column));
+    }
+    match c.contype {
+        ConstrType::NotNull => out.push_str(" NOT NULL"),
+        ConstrType::Null => out.push_str(" NULL"),
+        ConstrType::Default => {
+            if c.raw_expr.is_empty() {
+                return " /* unsupported: DEFAULT without expression */".to_string();
+            }
+            out.push_str(" DEFAULT ");
+            out.push_str(&expr_sql(&c.raw_expr));
+        }
+        ConstrType::Unique if c.keys.is_empty() => {
+            out.push_str(" UNIQUE");
+            if c.nulls_not_distinct {
+                out.push_str(" NULLS NOT DISTINCT");
+            }
+        }
+        ConstrType::Primary if c.keys.is_empty() => out.push_str(" PRIMARY KEY"),
+        _ => return " /* unsupported: constraint kind */".to_string(),
+    }
+    out
+}
+
+/// 表级约束：`[CONSTRAINT name] PRIMARY KEY (a, b)` / `UNIQUE [NULLS NOT DISTINCT] (…)`。
+fn table_constraint_sql(c: &Constraint) -> String {
+    if !c.including.is_empty()
+        || !c.exclusions.is_empty()
+        || !c.options.is_empty()
+        || !c.where_clause.is_empty()
+        || c.indexname.is_some()
+        || c.indexspace.is_some()
+        || c.access_method.is_some()
+        || c.deferrable
+        || c.initdeferred
+        || c.skip_validation
+        || c.is_no_inherit
+        || c.generated_when != 0
+        || !c.raw_expr.is_empty()
+    {
+        return "/* unsupported: table constraint clauses */".to_string();
+    }
+    let mut out = String::new();
+    if let Some(name) = &c.conname {
+        out.push_str("CONSTRAINT ");
+        out.push_str(&ident(name, IdentCtx::Column));
+        out.push(' ');
+    }
+    match c.contype {
+        ConstrType::Primary => out.push_str("PRIMARY KEY"),
+        ConstrType::Unique => {
+            out.push_str("UNIQUE");
+            if c.nulls_not_distinct {
+                out.push_str(" NULLS NOT DISTINCT");
+            }
+        }
+        _ => return "/* unsupported: table constraint kind */".to_string(),
+    }
+    if c.keys.is_empty() {
+        return "/* unsupported: table constraint without columns */".to_string();
+    }
+    out.push_str(" (");
+    for (i, key) in c.keys.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        match key {
+            Node::String(s) => out.push_str(&ident(s, IdentCtx::Column)),
+            other => return format!("/* unsupported: key {} */", node_kind(other)),
+        }
+    }
+    out.push(')');
+    out
+}
+
+/// `TypeName`：本片白名单基础类型的 canonical 拼写。
+fn type_sql(t: &TypeName) -> String {
+    if t.setof || t.pct_type || !t.array_bounds.is_empty() {
+        return "/* unsupported: TypeName modifiers */".to_string();
+    }
+    let Some(parts) = t.name_parts() else {
+        return "/* unsupported: qualified TypeName */".to_string();
+    };
+    let (base, allows_typmods) = match parts.as_slice() {
+        ["pg_catalog", "int4"] => ("INTEGER", false),
+        ["pg_catalog", "int2"] => ("SMALLINT", false),
+        ["pg_catalog", "int8"] => ("BIGINT", false),
+        ["pg_catalog", "bool"] => ("BOOLEAN", false),
+        ["pg_catalog", "numeric"] => ("NUMERIC", true),
+        ["pg_catalog", "varchar"] => ("VARCHAR", true),
+        ["pg_catalog", "timestamp"] => ("TIMESTAMP", true),
+        ["text"] => ("TEXT", false),
+        ["bool"] => ("BOOL", false),
+        ["date"] => ("DATE", false),
+        ["uuid"] => ("UUID", false),
+        _ => return "/* unsupported: TypeName */".to_string(),
+    };
+    if t.typmods.is_empty() {
+        return base.to_string();
+    }
+    if !allows_typmods || crate::dialect::pg::ast::typmod_ints(&t.typmods).is_none() {
+        return "/* unsupported: TypeName typmods */".to_string();
+    }
+    let mut out = base.to_string();
+    out.push('(');
+    for (i, m) in t.typmods.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(m));
+    }
+    out.push(')');
+    out
+}
+
+/// `CREATE [UNIQUE] INDEX [IF NOT EXISTS] [name] ON rel (col [ASC|DESC] …)`。
+fn index_sql(n: &IndexStmt) -> String {
+    if n.concurrent
+        || !n.index_including_params.is_empty()
+        || !n.options.is_empty()
+        || n.table_space.is_some()
+        || !n.where_clause.is_empty()
+        || !n.exclude_op_names.is_empty()
+        || n.idxcomment.is_some()
+        || n.primary
+        || n.isconstraint
+        || n.deferrable
+        || n.initdeferred
+        || n.transformed
+        || n.reset_default_tblspc
+    {
+        return "/* unsupported: IndexStmt clauses */".to_string();
+    }
+    match n.access_method.as_deref() {
+        None | Some("btree") => {}
+        _ => return "/* unsupported: index access method */".to_string(),
+    }
+    if n.relation.alias.is_some() {
+        return "/* unsupported: index relation alias */".to_string();
+    }
+    let mut out = String::from("CREATE ");
+    if n.unique {
+        out.push_str("UNIQUE ");
+    }
+    out.push_str("INDEX ");
+    if n.if_not_exists {
+        out.push_str("IF NOT EXISTS ");
+    }
+    if let Some(name) = &n.idxname {
+        out.push_str(&ident(name, IdentCtx::Column));
+        out.push(' ');
+    }
+    out.push_str("ON ");
+    out.push_str(&rangevar_sql(&n.relation));
+    out.push_str(" (");
+    for (i, p) in n.index_params.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&index_elem_sql(p));
+    }
+    out.push(')');
+    if n.nulls_not_distinct {
+        out.push_str(" NULLS NOT DISTINCT");
+    }
+    out
+}
+
+/// 索引列：`col [ASC|DESC] [NULLS FIRST|LAST]`（表达式索引/操作符类已拒绝）。
+fn index_elem_sql(e: &IndexElem) -> String {
+    if !e.expr.is_empty()
+        || !e.collation.is_empty()
+        || !e.opclass.is_empty()
+        || !e.opclassopts.is_empty()
+        || e.indexcolname.is_some()
+    {
+        return "/* unsupported: IndexElem */".to_string();
+    }
+    let Some(name) = &e.name else {
+        return "/* unsupported: IndexElem without name */".to_string();
+    };
+    let mut out = ident(name, IdentCtx::Column);
+    match e.ordering {
+        SortByDir::Default => {}
+        SortByDir::Asc => out.push_str(" ASC"),
+        SortByDir::Desc => out.push_str(" DESC"),
+        SortByDir::Using => out.push_str(" /* unsupported: index USING */"),
+    }
+    match e.nulls_ordering {
+        SortByNulls::Default => {}
+        SortByNulls::First => out.push_str(" NULLS FIRST"),
+        SortByNulls::Last => out.push_str(" NULLS LAST"),
+    }
+    out
+}
+
+/// `DROP TABLE [IF EXISTS] name[, …] [CASCADE]`（`RESTRICT` 是默认值，省略）。
+fn drop_sql(n: &DropStmt) -> String {
+    if n.remove_type != ObjectType::Table || n.concurrent {
+        return "/* unsupported: DropStmt object type */".to_string();
+    }
+    if n.objects.is_empty() {
+        return "/* unsupported: DropStmt without objects */".to_string();
+    }
+    let mut out = String::from("DROP TABLE ");
+    if n.missing_ok {
+        out.push_str("IF EXISTS ");
+    }
+    for (i, obj) in n.objects.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::List(parts) = obj else {
+            return "/* unsupported: DropStmt object */".to_string();
+        };
+        let mut first = true;
+        for part in parts {
+            let Node::String(part) = part else {
+                return "/* unsupported: DropStmt name */".to_string();
+            };
+            if !first {
+                out.push('.');
+            }
+            first = false;
+            out.push_str(&ident(part, IdentCtx::Column));
+        }
+        if first {
+            return "/* unsupported: empty DROP name */".to_string();
+        }
+    }
+    if n.behavior == DropBehavior::Cascade {
+        out.push_str(" CASCADE");
+    }
+    out
+}
+
+/// `ALTER TABLE [IF EXISTS] rel ADD COLUMN … / DROP COLUMN …`（逗号分隔多命令）。
+fn alter_table_sql(n: &AlterTableStmt) -> String {
+    if n.objtype != ObjectType::Table {
+        return "/* unsupported: AlterTableStmt object type */".to_string();
+    }
+    if n.relation.alias.is_some() {
+        return "/* unsupported: ALTER TABLE alias */".to_string();
+    }
+    let mut out = String::from("ALTER TABLE ");
+    if n.missing_ok {
+        out.push_str("IF EXISTS ");
+    }
+    out.push_str(&rel_name_sql(&n.relation));
+    if n.cmds.is_empty() {
+        return format!("{out} /* unsupported: no commands */");
+    }
+    for (i, cmd) in n.cmds.iter().enumerate() {
+        if i == 0 {
+            out.push(' ');
+        } else {
+            out.push_str(", ");
+        }
+        match cmd {
+            Node::AlterTableCmd(cmd) => out.push_str(&alter_cmd_sql(cmd)),
+            other => {
+                return format!(
+                    "{out} /* unsupported: ALTER command {} */",
+                    node_kind(other)
+                )
+            }
+        }
+    }
+    out
+}
+
+/// 单个 `AlterTableCmd`（本片只支持 ADD/DROP COLUMN）。
+fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
+    if !n.newowner.is_empty() || n.recurse || n.num != 0 {
+        return "/* unsupported: AlterTableCmd fields */".to_string();
+    }
+    match n.subtype {
+        AlterTableType::AddColumn => {
+            let Node::ColumnDef(def) = n.def.as_ref() else {
+                return "/* unsupported: ADD COLUMN without definition */".to_string();
+            };
+            let mut out = String::from("ADD COLUMN ");
+            if n.missing_ok {
+                out.push_str("IF NOT EXISTS ");
+            }
+            out.push_str(&column_def_sql(def));
+            out
+        }
+        AlterTableType::DropColumn => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: DROP COLUMN without name */".to_string();
+            };
+            let mut out = String::from("DROP COLUMN ");
+            if n.missing_ok {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&ident(name, IdentCtx::Column));
+            if n.behavior == DropBehavior::Cascade {
+                out.push_str(" CASCADE");
+            }
+            out
+        }
+    }
 }
 
 /// `target_list`：`ResTarget` 逗号列表（SELECT / RETURNING 共用）。
@@ -1307,5 +1724,13 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CommonTableExpr(_) => "CommonTableExpr",
         Node::RangeSubselect(_) => "RangeSubselect",
         Node::SubLink(_) => "SubLink",
+        Node::CreateStmt(_) => "CreateStmt",
+        Node::ColumnDef(_) => "ColumnDef",
+        Node::Constraint(_) => "Constraint",
+        Node::IndexStmt(_) => "IndexStmt",
+        Node::DropStmt(_) => "DropStmt",
+        Node::AlterTableStmt(_) => "AlterTableStmt",
+        Node::AlterTableCmd(_) => "AlterTableCmd",
+        Node::IndexElem(_) => "IndexElem",
     }
 }
