@@ -17,6 +17,8 @@
   - 保持 `$1/$$/$@` 动作语法，避免改写上游语义。
 - 验证：表一致性 + C/Rust 双跑 stdout 对拍 + 上游 golden 语料。
   PG `gram.y` 适配版已对拍 6223 状态。
+- 当前状态（2026-12-12）：管线已落地——`gram_adapt.y` → `parser_gen.rs`（PG 51,935 行），
+  lexer smoke 全绿；剩余工作是 C 动作按规则族直译（`core_YYSType` 补字段）。
 
 ## 2. 解析分层（Level 1 → 3）
 

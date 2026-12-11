@@ -49,11 +49,13 @@
 
 ## 新方向（2026-12-11）
 
-- [ ] **PP10 bison Rust skeleton 接入**
+- [x] **PP10 bison Rust skeleton 接入**
   - 使用 `dendrodb/bison#feat/lalr1-rust` 生成 Rust parser；按 `docs/ADR-parser-layering.md`
     为 PG/MySQL 方言增加 `api.value.type`/`YyLexer` 适配。
   - 验证（2026-12-12）：`dendrodb/bison#feat/lalr1-rust`（783a4896）在 GNU Bison 3.8.2
     下 `examples/rust-calc/run.sh` 全绿：九表逐值一致、C/Rust stdout 双跑一致。
+  - 完成（2026-12-01 管线 / 2026-12-12 复验）：`grammar/pg/adapted/gram_adapt.y`
+    → `src/dialect/pg/parser_gen.rs`（51,935 行）；lexer smoke 全绿；fork 对拍通过。
   - 验收：表一致性 + C/Rust 双跑对拍 + 上游 golden；PG 6223 状态保持绿。
 
 - [ ] **PP11 Level 1：SQL→IR→SQL canonical 一致**
@@ -63,3 +65,9 @@
 - [ ] **PP12 sqlite 库边界**
   - `sqlite/`（C + Rust 重写）作为 parse 相关库/oracle，不进入 dendro-gate wire 依赖。
   - 验收：目录/依赖边界 + oracle 测试说明。
+
+- [ ] **PP10b PG 动作族直译**
+  - 现状：`gram_adapt.y` 的 C 动作先以注释桩生成；`core_YYSType` 为空壳。
+  - 要求：按规则族把 C 动作译成 Rust（`RULE_C_ACTION`/`RULE_TEXT` 对照），逐批
+    golden 驱动；每批一个原子提交。
+  - 验收：PG 常用语句 AST 非空且与上游语义一致；unparsed/unsupported 显式。

@@ -201,6 +201,11 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
 - MySQL 侧缺口形态 golden：SHOW VARIABLES LIKE、SET @a:=1、CAST … CHARACTER SET；
 - 语料：官方文档示例语句清单 + 逐构造覆盖率账本（本文件更新），不许假装完成。
 
+> **2026-12-12 更新**：本节的“维持 (a)、不 fork bison”是 2026-11-29 的历史结论；
+> 2026-12-01 已转为 fork bison 直出管线（`scripts/adapt-for-rust-bison.py` →
+> `gram_adapt.y` → `dendrodb/bison#feat/lalr1-rust -L rust` → `parser_gen.rs`，
+> PG 51,935 行、lexer smoke 全绿）。本节保留作决策考古，不再代表当前方案。
+
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 
 **推荐：维持 (a)，不写 `lalr1.rust` skeleton / 不 fork bison 输出 Rust。**
