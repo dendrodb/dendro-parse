@@ -60,6 +60,14 @@ pub enum Node {
     UpdateStmt(Box<UpdateStmt>),
     /// `DELETE` 语句（`DeleteStmt`）。
     DeleteStmt(Box<DeleteStmt>),
+    /// `WITH` 子句（`WithClause`）。
+    WithClause(Box<WithClause>),
+    /// 单个 CTE（`CommonTableExpr`）。
+    CommonTableExpr(Box<CommonTableExpr>),
+    /// FROM 子查询（`RangeSubselect`）。
+    RangeSubselect(Box<RangeSubselect>),
+    /// 子查询表达式（`SubLink`：标量 / `EXISTS` / `IN (subquery)`）。
+    SubLink(Box<SubLink>),
 }
 
 impl Node {
@@ -95,8 +103,10 @@ impl RawStmt {
 /// `targetList` / `fromClause` / `whereClause` / `groupClause` / `groupDistinct` /
 /// `havingClause`，以及 `select_no_parens` 阶段由 `insertSelectOptions` 插入的
 /// `sortClause` / `limitOffset` / `limitCount` / `limitOption`。集合运算节点上
-/// 这些“两侧通用”的字段（`sortClause`/`limit*`）同样有效（ORDER BY/LIMIT 作用
-/// 于整个集合运算）。`intoClause` 与 `withClause` 未支持（显式拒绝）。
+/// 这些“两侧通用”的字段（`sortClause`/`limit*`/`withClause`）同样有效
+/// （ORDER BY/LIMIT/`WITH` 作用于整个集合运算）。`intoClause` 未支持（显式
+/// 拒绝）；`withClause` 自第九片起建模（`Node::WithClause`，空形态
+/// `Node::Empty`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelectStmt {
     /// `distinctClause`：`[Node::Empty]` = 上游 `list_make1(NIL)`（`SELECT
@@ -141,6 +151,10 @@ pub struct SelectStmt {
     pub larg: Option<Box<SelectStmt>>,
     /// `rarg`（集合运算右操作数；对应上游 `SelectStmt *rarg`，叶子为 `None`）。
     pub rarg: Option<Box<SelectStmt>>,
+    /// `withClause`（`WITH …`；无则 `Node::Empty`，对应上游 `WithClause *`）。
+    /// 由 `select_no_parens` 的 `insertSelectOptions` 等价路径挂上，对叶子
+    /// SELECT、`VALUES` 与集合运算节点同样有效。
+    pub with_clause: Box<Node>,
 }
 
 impl SelectStmt {
@@ -148,14 +162,15 @@ impl SelectStmt {
     /// `OFFSET` 插入已构造的 `SelectStmt`。
     ///
     /// 上游的检查逐条保留（多 ORDER BY / 多 OFFSET / 多 LIMIT / 多 limit option、
-    /// 以及 `WITH TIES` 必须带 `ORDER BY`）。锁定子句（`FOR UPDATE` 等）未建模：
-    /// 非空即返回错误（调用方转成 `yyerror`），不静默丢弃。
+    /// `WITH TIES` 必须带 `ORDER BY`、多 `WITH`）。锁定子句（`FOR UPDATE` 等）
+    /// 未建模：非空即返回错误（调用方转成 `yyerror`），不静默丢弃。
     /// 返回的错误消息与上游 `errmsg` 文案一致。
     pub fn insert_select_options(
         &mut self,
         sort_clause: Vec<Node>,
         locking_clause: Vec<Node>,
         limit: Option<SelectLimit>,
+        with_clause: Node,
     ) -> Result<(), &'static str> {
         if !sort_clause.is_empty() {
             if !self.sort_clause.is_empty() {
@@ -165,6 +180,12 @@ impl SelectStmt {
         }
         if !locking_clause.is_empty() {
             return Err("locking clause is not supported");
+        }
+        if !with_clause.is_empty() {
+            if !self.with_clause.is_empty() {
+                return Err("multiple WITH clauses not allowed");
+            }
+            self.with_clause = Box::new(with_clause);
         }
         if let Some(limit) = limit {
             if !limit.limit_offset.is_empty() {
@@ -210,9 +231,10 @@ pub enum OverridingKind {
 
 /// PG `InsertStmt`（`parsenodes.h`）。
 ///
-/// 字段名与上游一致（Rust 风格命名）。`onConflictClause` / `withClause` 未建模
-/// （`ON CONFLICT` 与 `WITH` 均在语法动作里显式拒绝）：空形态分别用
-/// `Node::Empty` 表示上游 `NULL`。`selectStmt` 为 `INSERT … VALUES` 或
+/// 字段名与上游一致（Rust 风格命名）。`onConflictClause` 未建模
+/// （`ON CONFLICT` 在语法动作里显式拒绝）：空形态用 `Node::Empty` 表示上游
+/// `NULL`；`withClause` 自第九片起建模（`Node::WithClause`，空形态
+/// `Node::Empty`）。`selectStmt` 为 `INSERT … VALUES` 或
 /// `INSERT … SELECT` 的源查询（`Node::SelectStmt`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InsertStmt {
@@ -226,7 +248,7 @@ pub struct InsertStmt {
     pub on_conflict_clause: Box<Node>,
     /// `returningList`（`RETURNING` 的 `ResTarget` 列表；无则空）。
     pub returning_list: Vec<Node>,
-    /// `withClause`（`WITH` 显式拒绝，恒为 `Node::Empty`）。
+    /// `withClause`（`WITH …`；无则 `Node::Empty`）。
     pub with_clause: Box<Node>,
     /// `override`（`OVERRIDING` 显式拒绝，恒为 [`OverridingKind::None`]）。
     pub override_kind: OverridingKind,
@@ -248,7 +270,7 @@ pub struct UpdateStmt {
     pub from_clause: Vec<Node>,
     /// `returningList`（`RETURNING` 的 `ResTarget` 列表；无则空）。
     pub returning_list: Vec<Node>,
-    /// `withClause`（`WITH` 显式拒绝，恒为 `Node::Empty`）。
+    /// `withClause`（`WITH …`；无则 `Node::Empty`）。
     pub with_clause: Box<Node>,
 }
 
@@ -265,7 +287,7 @@ pub struct DeleteStmt {
     pub where_clause: Box<Node>,
     /// `returningList`（`RETURNING` 的 `ResTarget` 列表；无则空）。
     pub returning_list: Vec<Node>,
-    /// `withClause`（`WITH` 显式拒绝，恒为 `Node::Empty`）。
+    /// `withClause`（`WITH …`；无则 `Node::Empty`）。
     pub with_clause: Box<Node>,
 }
 
@@ -896,6 +918,279 @@ pub struct GroupClause {
     pub distinct: bool,
     /// `list`：`group_by_item` 列表（本片只支持 `a_expr` 形态）。
     pub list: Vec<Node>,
+}
+
+/// PG `CTEMaterialize`（`parsenodes.h`；判别值与上游枚举序号一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CTEMaterialize {
+    /// `CTEMaterializeDefault`（未写 `MATERIALIZED`）。
+    #[default]
+    Default,
+    /// `CTEMaterializeAlways`（`AS MATERIALIZED (…)`）。
+    Always,
+    /// `CTEMaterializeNever`（`AS NOT MATERIALIZED (…)`）。
+    Never,
+}
+
+impl CTEMaterialize {
+    /// 判别值 → 上游枚举序号（`opt_materialized` 走 `%type <ival>`）。
+    pub fn code(self) -> i64 {
+        match self {
+            CTEMaterialize::Default => 0,
+            CTEMaterialize::Always => 1,
+            CTEMaterialize::Never => 2,
+        }
+    }
+
+    /// 上游枚举序号 → 判别值。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => CTEMaterialize::Always,
+            2 => CTEMaterialize::Never,
+            _ => CTEMaterialize::Default,
+        }
+    }
+}
+
+/// PG `WithClause`（`parsenodes.h`）。
+///
+/// `ctes` 的元素是 `Node::CommonTableExpr`；`location` 是 `WITH` 关键字的
+/// 字节偏移（上游 `@1`）。`WITH RECURSIVE` 记 `recursive = true`；递归的
+/// CTE 体（在自身查询里引用自身名字）在语法动作里显式拒绝（未实现递归）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WithClause {
+    /// `ctes`（`CommonTableExpr` 列表）。
+    pub ctes: Vec<Node>,
+    /// `recursive`（`WITH RECURSIVE`）。
+    pub recursive: bool,
+    /// `WITH` 关键字起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `CommonTableExpr`（`parsenodes.h`）。
+///
+/// `aliascolnames` 是列名列表（元素为 `Node::String`，对应上游 `List *` 的
+/// `String` 值）；`ctequery` 是 `PreparableStmt`（SELECT / INSERT / UPDATE /
+/// DELETE）。`search_clause` / `cycle_clause` 未建模：`SEARCH` / `CYCLE`
+/// 在语法动作里显式拒绝，正常路径恒为 `Node::Empty`（上游 `NULL`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CommonTableExpr {
+    /// `ctename`（CTE 名，不带限定）。
+    pub ctename: String,
+    /// `aliascolnames`（`name (a, b)` 的列名列表；无则空）。
+    pub aliascolnames: Vec<Node>,
+    /// `ctematerialized`。
+    pub ctematerialized: CTEMaterialize,
+    /// `ctequery`（CTE 体：`PreparableStmt`）。
+    pub ctequery: Box<Node>,
+    /// `search_clause`（`SEARCH` 显式拒绝，恒为 `Node::Empty`）。
+    pub search_clause: Box<Node>,
+    /// `cycle_clause`（`CYCLE` 显式拒绝，恒为 `Node::Empty`）。
+    pub cycle_clause: Box<Node>,
+    /// CTE 名起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `SubLinkType`（`primnodes.h`；判别值与上游枚举序号一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubLinkType {
+    /// `EXISTS_SUBLINK`。
+    #[default]
+    Exists,
+    /// `ALL_SUBLINK`（`= ALL (subquery)`；显式拒绝）。
+    All,
+    /// `ANY_SUBLINK`（`IN (subquery)` / `= ANY (subquery)`）。
+    Any,
+    /// `ROWCOMPARE_SUBLINK`（未支持）。
+    RowCompare,
+    /// `EXPR_SUBLINK`（标量子查询）。
+    Expr,
+    /// `MULTIEXPR_SUBLINK`（未支持）。
+    MultiExpr,
+    /// `ARRAY_SUBLINK`（`ARRAY (subquery)`；显式拒绝）。
+    Array,
+    /// `CTE_SUBLINK`（`WITH RECURSIVE` 的 `cterefcount` 产物，解析期不可达）。
+    Cte,
+}
+
+/// PG `SubLink`（`primnodes.h`）。
+///
+/// 覆盖本片直译的三种形态：标量子查询（`EXPR_SUBLINK`，`testexpr` 为
+/// `Node::Empty`）、`EXISTS (select)` 与 `IN (select)`（`ANY_SUBLINK`，
+/// `testexpr` 为左侧表达式、`oper_name` 为空表示 `IN` 而不是 `= ANY`）。
+/// ANY/ALL/ARRAY 子查询在语法动作里显式拒绝，`All` / `Array` 等判别值保留
+/// 以对齐上游形状。`location` 语义：`EXPR`/`EXISTS` 取 `(` / `EXISTS` 起点；
+/// `IN` 取 `IN` 起点；`NOT IN (subquery)` 的 `SubLink.location` = `NOT` 起点
+/// （上游 `makeNotExpr(…, @2)` 用同一位置，见 `with_clause` 相邻的账本说明）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SubLink {
+    /// `subLinkType`。
+    pub sub_link_type: SubLinkType,
+    /// `subLinkId`（`IN` 形态恒为 0）。
+    pub sub_link_id: i32,
+    /// `testexpr`（`IN` 的左侧表达式；标量/EXISTS 为 `Node::Empty`）。
+    pub testexpr: Box<Node>,
+    /// `operName`（`IN` 形态为 `NIL`；本片不构造非空值）。
+    pub oper_name: Vec<Node>,
+    /// `subselect`（子查询的 `SelectStmt`）。
+    pub subselect: Box<Node>,
+    /// 子查询表达式起始字节偏移。
+    pub location: i32,
+}
+
+/// PG `RangeSubselect`（`parsenodes.h`）。
+///
+/// `subquery` 是 `select_with_parens` 的产物（`Node::SelectStmt`）；
+/// `alias` 是可选表别名。**受控扩展**：上游 `RangeSubselect` 没有 `location`
+/// 字段，本镜像记录 `(` 的起始字节偏移以便错误定位与测试（见
+/// `docs/DEVIATIONS.md` D-36），不影响语义/重建。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RangeSubselect {
+    /// `lateral`（`LATERAL` 显式拒绝，正常路径恒为 `false`）。
+    pub lateral: bool,
+    /// `subquery`（子查询）。
+    pub subquery: Box<Node>,
+    /// `alias`（用户书写的别名；无则 `None`）。
+    pub alias: Option<Alias>,
+    /// `(` 的起始字节偏移（受控扩展；上游无此字段）。
+    pub location: i32,
+}
+
+/// CTE 体是否以表引用形式引用关系 `name`（用于拒绝递归 CTE 体）。
+///
+/// 递归 CTE 的自引用在语法上只能是表引用（`FROM x`），因此只匹配
+/// [`Node::RangeVar`]，避免把同名列引用误判为递归。遍历覆盖本片所有已建模
+/// 的语句/表达式节点（含嵌套子查询与 CTE）。
+pub fn query_references_relation(node: &Node, name: &str) -> bool {
+    match node {
+        Node::RawStmt(raw) => query_references_relation(&raw.stmt, name),
+        Node::SelectStmt(sel) => select_references(sel, name),
+        Node::InsertStmt(ins) => {
+            ins.relation.relname == name
+                || query_references_relation(&ins.select_stmt, name)
+                || ins.cols.iter().any(|n| query_references_relation(n, name))
+                || ins
+                    .returning_list
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                || query_references_relation(&ins.with_clause, name)
+        }
+        Node::UpdateStmt(upd) => {
+            upd.relation.relname == name
+                || upd
+                    .target_list
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                || query_references_relation(&upd.where_clause, name)
+                || upd
+                    .from_clause
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                || upd
+                    .returning_list
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                || query_references_relation(&upd.with_clause, name)
+        }
+        Node::DeleteStmt(del) => {
+            del.relation.relname == name
+                || del
+                    .using_clause
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                || query_references_relation(&del.where_clause, name)
+                || del
+                    .returning_list
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                || query_references_relation(&del.with_clause, name)
+        }
+        Node::WithClause(with) => with.ctes.iter().any(|n| query_references_relation(n, name)),
+        Node::CommonTableExpr(cte) => {
+            cte.aliascolnames
+                .iter()
+                .any(|n| query_references_relation(n, name))
+                || query_references_relation(&cte.ctequery, name)
+                || query_references_relation(&cte.search_clause, name)
+                || query_references_relation(&cte.cycle_clause, name)
+        }
+        Node::RangeSubselect(sub) => query_references_relation(&sub.subquery, name),
+        Node::RangeVar(rv) => {
+            rv.catalogname.is_none() && rv.schemaname.is_none() && rv.relname == name
+        }
+        Node::JoinExpr(j) => {
+            query_references_relation(&j.larg, name)
+                || query_references_relation(&j.rarg, name)
+                || query_references_relation(&j.quals, name)
+        }
+        Node::AExpr(e) => {
+            e.name.iter().any(|n| query_references_relation(n, name))
+                || query_references_relation(&e.lexpr, name)
+                || query_references_relation(&e.rexpr, name)
+        }
+        Node::BoolExpr(b) => b.args.iter().any(|n| query_references_relation(n, name)),
+        Node::NullTest(n) => query_references_relation(&n.arg, name),
+        Node::FuncCall(f) => {
+            f.funcname
+                .iter()
+                .any(|n| query_references_relation(n, name))
+                || f.args.iter().any(|n| query_references_relation(n, name))
+        }
+        Node::ResTarget(rt) => query_references_relation(&rt.val, name),
+        Node::SortBy(sb) => query_references_relation(&sb.node, name),
+        Node::SubLink(sl) => {
+            query_references_relation(&sl.testexpr, name)
+                || query_references_relation(&sl.subselect, name)
+        }
+        Node::List(items) => items.iter().any(|n| query_references_relation(n, name)),
+        Node::ColumnRef(_) | Node::AConst(_) | Node::String(_) | Node::AStar | Node::Empty => false,
+    }
+}
+
+/// `SelectStmt` 内所有子节点是否引用关系 `name`（见
+/// [`query_references_relation`]）。
+fn select_references(sel: &SelectStmt, name: &str) -> bool {
+    sel.target_list
+        .iter()
+        .any(|n| query_references_relation(n, name))
+        || sel
+            .distinct_clause
+            .iter()
+            .any(|n| query_references_relation(n, name))
+        || sel
+            .values_lists
+            .iter()
+            .any(|n| query_references_relation(n, name))
+        || query_references_relation(&sel.into_clause, name)
+        || sel
+            .from_clause
+            .iter()
+            .any(|n| query_references_relation(n, name))
+        || query_references_relation(&sel.where_clause, name)
+        || sel
+            .group_clause
+            .iter()
+            .any(|n| query_references_relation(n, name))
+        || query_references_relation(&sel.having_clause, name)
+        || sel
+            .window_clause
+            .iter()
+            .any(|n| query_references_relation(n, name))
+        || sel
+            .sort_clause
+            .iter()
+            .any(|n| query_references_relation(n, name))
+        || query_references_relation(&sel.limit_offset, name)
+        || query_references_relation(&sel.limit_count, name)
+        || sel
+            .larg
+            .as_deref()
+            .is_some_and(|c| select_references(c, name))
+        || sel
+            .rarg
+            .as_deref()
+            .is_some_and(|c| select_references(c, name))
+        || query_references_relation(&sel.with_clause, name)
 }
 
 /// `parse_toplevel` 的产物（对应 `pg_yyget_extra(yyscanner)->parsetree`）：

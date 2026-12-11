@@ -3,10 +3,10 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第八片：DML `INSERT` / `UPDATE` / `DELETE`；
-> `VALUES`/`valuesLists` 建模并复用为 `INSERT … VALUES` 的源查询；
-> `WITH` / `ON CONFLICT` / `OVERRIDING` / `DEFAULT VALUES` / `UPDATE … FROM` /
-> `DELETE … USING` 等显式拒绝）。
+> 账本更新时间：2026-12-12（第九片：CTE `WITH [RECURSIVE]` 与子查询；
+> `WithClause`/`CommonTableExpr`、FROM 子查询 `RangeSubselect`、标量 /
+> `EXISTS` / `IN (subquery)` 的 `SubLink` 建模；递归 CTE 体、`SEARCH`/`CYCLE`、
+> `LATERAL`、`ANY`/`ALL`/`ARRAY (subquery)` 显式拒绝）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -102,11 +102,12 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第八片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第九片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 7d1f7ab0cb13f64a150fe78db8e14333a9245ffa5cb68030b9d60639cb9a7230`，
-  生成物 `56,367` 行，`grep -c "TODO(adapt)"` = `1,826`。
-  （第七片基线：`1b64df7d…` / 56,251 行 / 1,861 桩。注意：`-o` 路径会写进
+  `sha256 a4386f13927954f57e61bcb5be19abf5f0745e352abf3e2d63170136b04fcee2`，
+  生成物 `56,512` 行，`grep -c "TODO(adapt)"` = `1,809`。
+  （第八片基线：`7d1f7ab0…` / 56,367 行 / 1,826 桩；第七片基线：
+  `1b64df7d…` / 56,251 行 / 1,861 桩。注意：`-o` 路径会写进
   生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
@@ -359,6 +360,8 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
   lexpr, rexpr: Node::List(expr_list), location: @2 }`。`in_expr` 两条直译：
   `'(' expr_list ')'` → `Node::List`；`select_with_parens`（子查询 SubLink）
   显式拒绝 `subquery in IN is not supported`（锚 `@1`，即括号 SELECT 的区间）。
+  **第九片更新**：该形态已直译（`in_expr` 产出占位 `SubLink`，由
+  `a_expr IN_P` 补 `ANY_SUBLINK` 字段），见 §4.8。
 - `[NOT] BETWEEN [SYMMETRIC] low AND high` ×4 → `A_Expr { kind:
   Between|NotBetween|BetweenSym|NotBetweenSym, name: ["BETWEEN"|…],
   rexpr: Node::List([low, high]), location: @2 }`（NOT 形式 `@2` = NOT）。
@@ -488,10 +491,9 @@ golden：`tests/pg_setop_roundtrip.rs`（10 个用例）。
   - `simple_select: TABLE relation_expr` → `TABLE is not supported`。
 - 第八片起 `values_clause` / `simple_select: values_clause` 已直译
   （`SelectStmt.values_lists`），`VALUES (…)` 可作为独立语句或集合运算操作数；
-  详见 §4.7。仍显式拒绝的 select 相邻形态（本片复核，均走既有拒绝臂）：
-  `WITH`/CTE、标量子查询 `c_expr: select_with_parens`、`EXISTS`/`ARRAY`
-  子查询、`IN (subquery)`、子查询 `ANY`/`ALL`、FROM 子查询/函数表/
-  `LATERAL`/`TABLESAMPLE`。
+  详见 §4.7。第九片起 `WITH`/CTE、标量子查询、`EXISTS`、`IN (subquery)`、
+  FROM 子查询也已直译（§4.8）；仍显式拒绝的 select 相邻形态：
+  `ARRAY (subquery)`、子查询 `ANY`/`ALL`、`LATERAL`/函数表/`TABLESAMPLE`。
 - roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
   位置）同构（22 条）；非 canonical 输入（`UNION DISTINCT`、冗余括号、
   `(… UNION …) ORDER BY …` 的外层括号）单独断言 canonical 文本。
@@ -570,8 +572,8 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
     `multi-column UPDATE SET is not supported`；
   - `where_or_current_clause: WHERE CURRENT OF …` →
     `WHERE CURRENT OF is not supported`。
-  - 另：`WITH`（`with_clause` 既有拒绝臂）在三个 DML 入口的
-    `opt_with_clause` 处继续显式报错；`insert_column_item` / `set_target`
+  - 另：`WITH` 自第九片起直译（`opt_with_clause` → 节点 `with_clause`，
+    见 §4.8）；`insert_column_item` / `set_target`
     的 indirection 在动作内防御性拒绝；`UPDATE … FROM` 在 `UpdateStmt`
     动作内拒绝。
   - 多表书写形态（`UPDATE t1, t2 SET …`、`DELETE t1 FROM t1`）不是 PG
@@ -582,8 +584,9 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
     直接走 `select_sql`）；
   - `UPDATE <relation> SET col = expr, … [WHERE …] [RETURNING …]`；
   - `DELETE FROM <relation> [WHERE …] [RETURNING …]`；
-  - 未建模字段（with / on conflict / override / FROM / USING）非空时整句
-    输出 `/* unsupported: … */`，不静默丢子句。
+  - 未建模字段（on conflict / override / FROM / USING）非空时整句
+    输出 `/* unsupported: … */`，不静默丢子句；`with_clause` 自第九片起
+    以 `WITH …` 前缀重建（§4.8）。
 - roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
   位置）同构（18 条，含多语句 `INSERT …; DELETE …`）；非 canonical 输入
   （`t(a)VALUES(1)`、`a=b+1` 等空白差异）单独断言 canonical 文本。
@@ -594,23 +597,113 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
   `UPDATE t SET a =` → `[15,16)`（`=`）；
   `UPDATE t SET a = 1 WHERE` → `[19,24)`（WHERE）；
   `DELETE FROM` → `[7,11)`（FROM）；`DELETE FROM t WHERE` → `[14,19)`（WHERE）。
-- 显式拒绝 span：`WITH` 锚 `[0,4)`；`ON CONFLICT` 锚 `[25,27)`（ON）；
+- 显式拒绝 span：`ON CONFLICT` 锚 `[25,27)`（ON）；
   `OVERRIDING` 锚 `[14,24)`；`DEFAULT VALUES` 锚 `[14,21)`；
   `UPDATE … FROM` 锚 FROM 子句 `[19,25)`；`DELETE … USING` 锚 `[14,19)`
   （USING）；多列赋值锚 `[13,14)`（`(`）；`WHERE CURRENT OF` 锚 WHERE
   `[19,24)` / `[14,19)`；目标列下标锚列名 `[15,16)`。
 
-## 5. 覆盖账本（2026-12-12 第八片）
+## 4.8 切片九：CTE（`WITH`）与子查询
+
+golden：`tests/pg_cte_subquery_roundtrip.rs`（17 个用例）。
+
+- `WITH` 子句（`with_clause` / `cte_list` / `common_table_expr` /
+  `opt_materialized` / `opt_name_list`）：
+  - `with_clause: WITH cte_list` / `WITH_LA cte_list` →
+    `WithClause { ctes, recursive: false, location: @1 }`；
+    `WITH RECURSIVE cte_list` → `recursive: true`。`WITH_LA` 是词法器为
+    `WITH TIME` / `WITH ORDINALITY` 合成的变体（CTE 可命名为 `TIME`），
+    语义与 `WITH` 相同。
+  - `cte_list`：`list_make1` / `lappend`（元素 `Node::CommonTableExpr`）。
+  - `common_table_expr: name opt_name_list AS opt_materialized '('
+    PreparableStmt ')' opt_search_clause opt_cycle_clause` → 直译
+    `ctename` / `aliascolnames` / `ctematerialized` / `ctequery` /
+    `search_clause` / `cycle_clause` / `location = @1`（CTE 名起点）。
+    `PreparableStmt` 使 CTE 体可复用 SELECT / INSERT / UPDATE / DELETE。
+  - `opt_materialized`：`CTEMaterialize::{Default,Always,Never}` ↔ 上游
+    `CTEMaterializeDefault/Always/Never`（0/1/2）；`opt_name_list` 与
+    `name_list` 产出 `Node::String` 列表（CTE 列名）。
+  - `WITH` 挂载：`select_no_parens` 的 4 条 `with_clause select_clause …`
+    产生式走 `SelectStmt::insert_select_options(..., with_clause)`（上游
+    `insertSelectOptions` 的镜像，含“multiple WITH clauses not allowed”）；
+    `opt_with_clause` 供三个 DML 入口直接写入 `with_clause`。
+  - 递归 CTE 体未实现：`WITH RECURSIVE` 逐 CTE 以
+    `query_references_relation(ctequery, ctename)` 检查表引用自引用
+    （`FROM x`，含嵌套子查询），命中即 `yyerror` + `YYERROR`
+    （`recursive CTE is not supported`，锚在 `RECURSIVE`）；非递归的
+    `WITH RECURSIVE` 仍按语法接受。
+  - `SEARCH DEPTH/BREADTH …` 与 `CYCLE …` 各 2 条非空产生式改为显式拒绝
+    （`SEARCH`/`CYCLE clause in CTE is not supported`），空形态返回
+    `Node::Empty`；`CTESearchClause`/`CTECycleClause` 未建模。
+- FROM 子查询（`table_ref: select_with_parens opt_alias_clause`）：
+  - `RangeSubselect { lateral: false, subquery, alias, location }`；
+    `subquery` 是括号 SELECT 的 `Node::SelectStmt`；别名沿用
+    `alias_clause`（列别名表仍显式拒绝）。`location` 是本镜像的受控扩展
+    （上游无该字段，见 DEVIATIONS D-36）。
+  - `LATERAL_P select_with_parens …` 继续显式拒绝（`LATERAL subquery in
+    FROM is not supported`）；`LATERAL` 函数表/XMLTABLE 同理。
+- 子查询表达式（`SubLink`）：
+  - `c_expr: select_with_parens %prec UMINUS` → `EXPR_SUBLINK`，
+    `testexpr = NULL`、`operName = NIL`、`location = @1`（`(`）；
+  - `c_expr: EXISTS select_with_parens` → `EXISTS_SUBLINK`，
+    `location = @1`（`EXISTS`）；
+  - `in_expr: select_with_parens` → 先构造只填 `subselect` 的占位
+    `SubLink`；`a_expr IN_P in_expr` 检测到 `SubLink` 后填
+    `ANY_SUBLINK` / `subLinkId = 0` / `testexpr = 左值` / `operName = NIL`
+    / `location = @2`（`IN`）；表达式列表仍走标量 `A_Expr(AEXPR_IN)`。
+  - `a_expr NOT_LA IN_P in_expr` 的 SubLink 形态 → `NOT (SubLink ANY)`，
+    `makeNotExpr(…, @2)` 与 `SubLink.location` 同为 `NOT` 位置。
+  - 显式拒绝：`ARRAY (subquery)` → `ARRAY subquery is not supported`
+    （锚 `ARRAY`）；`a_expr subquery_Op sub_type select_with_parens`（ANY/
+    SOME/ALL 子查询）→ `ANY/ALL subquery is not supported`（锚 `sub_type`）；
+    `a_expr subquery_Op sub_type '(' a_expr ')'` →
+    `ANY/ALL with parenthesized expression is not supported`；
+    `select_with_parens indirection` 仍走 `c_expr form is not supported`。
+  - 子查询 `SubLink` 不能直接引用未建模的 `A_Indirection`，也不支持
+    `= ANY (array)`（`AEXPR_OP_ANY/ALL` 未译）。
+- AST（`src/dialect/pg/ast.rs`）：
+  - `Node::{WithClause, CommonTableExpr, RangeSubselect, SubLink}`；
+  - `WithClause { ctes, recursive, location }`；
+  - `CommonTableExpr { ctename, aliascolnames, ctematerialized, ctequery,
+    search_clause, cycle_clause, location }`；`CTEMaterialize`；
+  - `RangeSubselect { lateral, subquery, alias, location }`；
+  - `SubLink { sub_link_type, sub_link_id, testexpr, oper_name, subselect,
+    location }` 与 `SubLinkType`（上游判别值顺序）；
+  - `SelectStmt.with_clause`（新字段）；`InsertStmt/UpdateStmt/DeleteStmt`
+    的 `with_clause` 由占位改为真实装配；
+  - `query_references_relation()`：递归 CTE 体自引用检测（只匹配
+    `RangeVar`，避免同名列引用误判）。
+- unparse（`src/dialect/pg/unparse.rs`）：
+  - `WITH [RECURSIVE] cte [(cols)] AS [MATERIALIZED|NOT MATERIALIZED]
+    (query), …`，CTE 体走 `stmt_sql`（支持 DML 体）；
+  - `FROM (select) [AS alias]`（`RangeSubselect`；`lateral` 手工构造时
+    输出 `/* unsupported: LATERAL */` 标记）；
+  - 标量 `(select)`、`EXISTS (select)`、`<expr> IN (select)`；`NOT IN`
+    由外层 `BoolExpr NOT` 在位置相同（`SubLink.location == NOT location`）
+    时还原为中缀 `NOT IN`，否则按前缀 `NOT …` 渲染（保持 AST 位置同构）；
+  - `WITH` 前缀在 SELECT/VALUES/集合运算与 DML 语句上重建；集合运算操作数
+    自带 `WITH` 时强制加括号（`setop_operand_has_tail`），避免子句被外层抢走。
+- roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
+  位置）同构（22 条）；`WITH time …`（WITH_LA）与非 canonical 空白差异
+  单独断言。
+- 负例 span：`WITH x AS ()` / `WITH x (a AS …` / `SELECT (SELECT 1` /
+  `SELECT a IN (SELECT 1` / `SELECT * FROM (SELECT 1` 均为 `syntax error`。
+- 显式拒绝 span：递归 CTE 锚 `RECURSIVE` `[5,14)`；`SEARCH` `[21,27)`；
+  `CYCLE` `[21,26)`；`LATERAL` 子查询 `[14,21)` / `[21,28)`；
+  `ANY`/`SOME`/`ALL` 锚 `[11,14)` / `[11,15)`；`ARRAY` 锚 `[7,12)`。
+
+## 5. 覆盖账本（2026-12-12 第九片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **244 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
-第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6 + 第八片 DML 30），
-**107 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,826 条仍是 `TODO(adapt)` 桩**（244 + 107 + 1,826 = 2,177）。
+其中 **268 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
+第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6 + 第八片 DML 30 +
+第九片 CTE/子查询 24），
+**100 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,809 条仍是 `TODO(adapt)` 桩**（268 + 100 + 1,809 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（244 条）
+### 5.1 已翻译（268 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -825,7 +918,7 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
 
 | 用户号/yyn | 产生式 | 翻译要点 |
 |---|---|---|
-| 1587 / 1588 | `InsertStmt: opt_with_clause INSERT INTO insert_target insert_rest opt_on_conflict returning_clause` | 装配 `InsertStmt`；with/on conflict 兜底检查 |
+| 1587 / 1588 | `InsertStmt: opt_with_clause INSERT INTO insert_target insert_rest opt_on_conflict returning_clause` | 装配 `InsertStmt`；with 自第九片起装配，on conflict 兜底检查 |
 | 1588 / 1589 | `insert_target: qualified_name` | `RangeVar` + `inh = true` |
 | 1589 / 1590 | `insert_target: qualified_name AS ColId` | `makeAlias($3, NIL)` |
 | 1590 / 1591 | `insert_rest: SelectStmt` | `InsertStmt { cols = NIL, selectStmt = $1 }` |
@@ -836,16 +929,16 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
 | 1603 / 1604 | `opt_on_conflict: %empty` | `Node::Empty`（上游 `NULL`） |
 | 1606 / 1607 | `returning_clause: RETURNING target_list` | `$$ = $2` |
 | 1607 / 1608 | `returning_clause: %empty` | `Vec::new()`（上游 `NIL`） |
-| 1608 / 1609 | `DeleteStmt: opt_with_clause DELETE_P FROM relation_expr_opt_alias using_clause where_or_current_clause returning_clause` | 装配 `DeleteStmt`；with/using 兜底检查 |
+| 1608 / 1609 | `DeleteStmt: opt_with_clause DELETE_P FROM relation_expr_opt_alias using_clause where_or_current_clause returning_clause` | 装配 `DeleteStmt`；with 自第九片起装配，using 兜底检查 |
 | 1610 / 1611 | `using_clause: %empty` | `Vec::new()` |
-| 1627 / 1628 | `UpdateStmt: opt_with_clause UPDATE relation_expr_opt_alias SET set_clause_list from_clause where_or_current_clause returning_clause` | 装配 `UpdateStmt`；with/from 兜底检查 |
+| 1627 / 1628 | `UpdateStmt: opt_with_clause UPDATE relation_expr_opt_alias SET set_clause_list from_clause where_or_current_clause returning_clause` | 装配 `UpdateStmt`；with 自第九片起装配，from 兜底检查 |
 | 1628 / 1629 | `set_clause_list: set_clause` | `$$ = $1` |
 | 1629 / 1630 | `set_clause_list: set_clause_list ',' set_clause` | `list_concat` → `Vec::append` |
 | 1630 / 1631 | `set_clause: set_target '=' a_expr` | `target.val = $3`；`list_make1` |
 | 1632 / 1633 | `set_target: ColId opt_indirection` | `ResTarget { name, indirection, val = NULL, location = @1 }`；非空 indirection 拒绝 |
 | 1633 / 1634 | `set_target_list: set_target` | `list_make1` |
 | 1634 / 1635 | `set_target_list: set_target_list ',' set_target` | `lappend` |
-| 1700 / 1701 | `opt_with_clause: with_clause` | `$$ = $1`（非空已在 `with_clause` 拒绝） |
+| 1700 / 1701 | `opt_with_clause: with_clause` | `$$ = $1`（第九片起三个 DML 入口直接写入 `with_clause`） |
 | 1701 / 1702 | `opt_with_clause: %empty` | `Node::Empty`（上游 `NULL`） |
 | 1785 / 1786 | `values_clause: VALUES '(' expr_list ')'` | `SelectStmt { valuesLists = list_make1($3) }` |
 | 1786 / 1787 | `values_clause: values_clause ',' '(' expr_list ')'` | `valuesLists` 追加一行 |
@@ -856,27 +949,57 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
 | 1852 / 1853 | `where_or_current_clause: WHERE a_expr` | `$$ = $2` |
 | 1854 / 1855 | `where_or_current_clause: %empty` | `Node::Empty`（上游 `NULL`） |
 
-### 5.1.1 显式拒绝臂（107 条，不计入已翻译）
+#### 第九片新增直译（24 条）
+
+编号写法同 §5.1（用户号 / yyn）。其中 11 条原为显式拒绝臂（`select_no_parens`
+的 4 条 `WITH` 产生式、`with_clause` ×3、`table_ref` 的 FROM 子查询、
+`c_expr` 的标量子查询与 `EXISTS`、`in_expr` 的子查询形态），其余 13 条由
+`TODO(adapt)` 桩改为直译。
+
+| 用户号/yyn | 产生式 | 翻译要点 |
+|---|---|---|
+| 1672–1675 / 1673–1676 | `select_no_parens: with_clause select_clause [sort_clause] [locking] [limit]` ×4 | `insert_select_options(..., with_clause)`；多 WITH 报错 |
+| 1685 / 1686 | `with_clause: WITH cte_list` | `WithClause { recursive:false, location:@1 }` |
+| 1686 / 1687 | `with_clause: WITH_LA cte_list` | 同上（`WITH TIME` 变体） |
+| 1687 / 1688 | `with_clause: WITH RECURSIVE cte_list` | `recursive:true`；逐 CTE 检测自引用并拒绝 |
+| 1688 / 1689 | `cte_list: common_table_expr` | `list_make1` |
+| 1689 / 1690 | `cte_list: cte_list ',' common_table_expr` | `lappend` |
+| 1690 / 1691 | `common_table_expr: name opt_name_list AS opt_materialized '(' PreparableStmt ')' opt_search_clause opt_cycle_clause` | 装配 `CommonTableExpr`；`location:@1` |
+| 1691 / 1692 | `opt_materialized: MATERIALIZED` | `CTEMaterialize::Always` |
+| 1692 / 1693 | `opt_materialized: NOT MATERIALIZED` | `CTEMaterialize::Never` |
+| 1693 / 1694 | `opt_materialized: %empty` | `CTEMaterialize::Default` |
+| 1696 / 1697 | `opt_search_clause: %empty` | `Node::Empty`（非空形态拒绝） |
+| 1699 / 1700 | `opt_cycle_clause: %empty` | `Node::Empty`（非空形态拒绝） |
+| 1549 / 1550 | `opt_name_list: '(' name_list ')'` | `$$ = $2` |
+| 1550 / 1551 | `opt_name_list: %empty` | `Vec::new()` |
+| 1797 / 1798 | `table_ref: select_with_parens opt_alias_clause` | `RangeSubselect { lateral:false, subquery, alias, location:@1 }` |
+| 2047 / 2048 | `c_expr: select_with_parens %prec UMINUS` | `SubLink { Expr, testexpr:NULL, operName:NIL, location:@1 }` |
+| 2055 / 2056 | `c_expr: EXISTS select_with_parens` | `SubLink { Exists, …, location:@1 }` |
+| 2258 / 2259 | `in_expr: select_with_parens` | 占位 `SubLink`（只填 `subselect`） |
+| 2327 / 2328 | `name_list: name` | `list_make1(makeString($1))` |
+| 2328 / 2329 | `name_list: name_list ',' name` | `lappend(makeString($3))` |
+| 2329 / 2330 | `name: ColId` | `$$ = $1`（`str` 载荷） |
+
+### 5.1.1 显式拒绝臂（100 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
-| 1792–1798 `table_ref`（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE / FROM 子查询） | 7 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点 |
+| 1792–1796、1798 `table_ref`（TABLESAMPLE / 函数表 / LATERAL ×2 / XMLTABLE ×2） | 6 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点（1797 FROM 子查询自第九片起直译） |
 | 1805、1806 `joined_table` 的 NATURAL 形态 | 2 | `NATURAL JOIN is not supported`（锚 `@2` = NATURAL） |
 | 1826 `join_qual: USING '(' name_list ')' …` | 1 | `JOIN USING (…) is not supported`（锚 `@1` = USING） |
 | 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
-| `a_expr` 其余 31 条运算符/谓词（TYPECAST/COLLATE/`^`/SIMILAR/IS TRUE 族/IS DISTINCT/子查询 ANY/ALL/JSON 等） | 31 | `a_expr form is not supported`，span 锚在运算符/左操作数（`@1`） |
-| `c_expr` 其余 10 条（PARAM/case/subquery/EXISTS/ARRAY/row/GROUPING/…） | 10 | `c_expr form is not supported` |
+| `a_expr` 其余 31 条运算符/谓词（TYPECAST/COLLATE/`^`/SIMILAR/IS TRUE 族/IS DISTINCT/子查询 ANY/ALL/JSON 等） | 31 | 多数 `a_expr form is not supported`；ANY/ALL 子查询两条改为 `ANY/ALL subquery is not supported`（锚 `sub_type`）与 `ANY/ALL with parenthesized expression is not supported` |
+| `c_expr` 其余 8 条（PARAM/case/子查询 indirection/ARRAY ×2/row/GROUPING/…） | 8 | `c_expr form is not supported`；`ARRAY (subquery)` 改为 `ARRAY subquery is not supported`（锚 `ARRAY`） |
 | 2026、2034、2041、2042、2043–2046 `b_expr`（TYPECAST / `^` / qual_Op ×2 / IS [NOT] DISTINCT / IS [NOT] DOCUMENT） | 8 | `type cast …` / `exponent operator …` / `custom operator is not supported` / `IS DISTINCT FROM is not supported` / `IS DOCUMENT is not supported` |
 | 2063、2064、2066 `func_application`（VARIADIC ×2 / DISTINCT） | 3 | `VARIADIC function arguments are not supported` / `aggregate DISTINCT is not supported` |
 | 2223、2224 `func_arg_expr` 命名实参（`:=` / `=>`） | 2 | `named function arguments are not supported` |
 | 2069、2070 `func_expr`（JSON 聚合 / func_expr_common_subexpr） | 2 | `JSON aggregate function is not supported` / `SQL function syntax is not supported (only generic function calls)` |
 | 2072、2073 `func_expr_windowless`（common subexpr / JSON 聚合） | 2 | 同上 |
-| 2258 `in_expr: select_with_parens` | 1 | `subquery in IN is not supported`（锚括号 SELECT 区间） |
+| 1694、1695 `opt_search_clause` 的 SEARCH DEPTH/BREADTH | 2 | `SEARCH clause in CTE is not supported`（锚 `@1`） |
+| 1697、1698 `opt_cycle_clause` 的 CYCLE ×2 | 2 | `CYCLE clause in CTE is not supported`（锚 `@1`） |
 | 2152 `within_group_clause: WITHIN GROUP (…)` | 1 | `WITHIN GROUP is not supported` |
 | 2154 `filter_clause: FILTER (WHERE …)` | 1 | `FILTER clause is not supported` |
 | 2161、2162 `over_clause: OVER …` ×2 | 2 | `OVER clause is not supported` |
-| 1672–1675 `select_no_parens` 的 WITH 产生式 | 4 | `WITH clause is not supported`（锚 `@1`） |
-| 1685–1687 `with_clause`（WITH / WITH_LA / WITH RECURSIVE） | 3 | `WITH clause is not supported` |
 | 1702 `into_clause: INTO OptTempTableName` | 1 | `INTO clause in SELECT is not supported` |
 | 1729 `sortby: a_expr USING qual_all_Op …` | 1 | `ORDER BY USING operator is not supported`（锚 `@2` = USING） |
 | 1738 `limit_clause: LIMIT a ',' b` | 1 | `LIMIT #,# syntax is not supported`（上游同文案） |
@@ -915,13 +1038,13 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
 | 产生式 | 现状 |
 |---|---|
 | `indirection_el: '[' a_expr ']'` / `'[' opt_slice_bound ':' opt_slice_bound ']'` | 未译（桩 → `Node::Empty`）；`columnref: ColId indirection` 动作检测到非 String/A_Star 元素即以列引用起点 `yyerror("subscripting is not supported")` + `YYERROR()`，`SELECT a[1]` 显式报错（span 锚在 `a`），而不是静默丢下标 |
-| `table_ref` 其余 7 条（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE / FROM 子查询） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项 |
+| `table_ref` 其余 6 条（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项；FROM 子查询自第九片起支持 |
 | `joined_table` 的 NATURAL ×2、`join_qual` 的 USING ×1 | 显式拒绝（`NATURAL JOIN is not supported` / `JOIN USING (…) is not supported`） |
 | `alias_clause` 的列别名表 2 条 | 显式拒绝（`column alias list in FROM is not supported`） |
-| `a_expr` 其余 60 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`）；避免 `WHERE a AND b` 之类静默丢谓词 |
-| `c_expr` 其余 11 条 | 显式拒绝（`c_expr form is not supported`）；避免函数/子查询/行构造静默变 `Node::Empty` |
+| `a_expr` 其余 31 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`；ANY/ALL 两条用专门文案）；避免 `WHERE a AND b` 之类静默丢谓词 |
+| `c_expr` 其余 8 条 | 显式拒绝（`c_expr form is not supported`；`ARRAY (subquery)` 用专门文案）；避免函数/行构造静默变 `Node::Empty` |
 | `c_expr: '(' a_expr ')' opt_indirection` 的非空 indirection | 括号本身直译；`(expr)[1]` / `(expr).f` 的 `A_Indirection` 未译 → 显式拒绝 |
-| `WITH` / `SELECT INTO` / `WINDOW` / `FOR UPDATE/SHARE` | 子句族未译，入口规则显式拒绝（见 §5.1.1）；`FOR READ ONLY` 上游即 NIL，正常接受 |
+| `SELECT INTO` / `WINDOW` / `FOR UPDATE/SHARE` | 子句族未译，入口规则显式拒绝（见 §5.1.1）；`FOR READ ONLY` 上游即 NIL，正常接受；`WITH` 自第九片起支持（§4.8） |
 | `ORDER BY … USING <op>` / grouping set（`()`/CUBE/ROLLUP/GROUPING SETS） / `LIMIT #,#` / 带符号 FETCH 值 | 显式拒绝（见 §5.1.1），与上游文案/语义对齐 |
 
 #### 5.2.2 关键字载荷通道（非“桩”，无需逐条翻译）
@@ -934,28 +1057,31 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,826 个动作臂未翻译（DDL/utility/其余表达式运算符族等；DML 已在
-  第八片直译）。
+- 其余 1,809 个动作臂未翻译（DDL/utility/其余表达式运算符族等；DML 已在
+  第八片直译，CTE/子查询在第九片直译）。
 - 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
   `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
   `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
   **不得当作已支持**（下一批优先：要么翻译 `makeStringConstCast` 族，要么显式拒绝）。
-- `WINDOW` / `WITH`（CTE）/ `SELECT INTO` / `FOR UPDATE/SHARE` 子句、
+- `WINDOW` / `SELECT INTO` / `FOR UPDATE/SHARE` 子句、
   `ORDER BY … USING`、grouping set 族均未译且已显式拒绝。集合运算
   （`UNION`/`INTERSECT`/`EXCEPT`）与括号 SELECT 自第七片起已支持；
   `VALUES` / `valuesLists` 自第八片起已支持（`INSERT … VALUES` 复用），
   `TABLE` 语句自第七片起显式拒绝。
 - DML 自第八片起支持：`INSERT [(cols)] VALUES/SELECT [RETURNING]`、
   `UPDATE SET … [WHERE] [RETURNING]`、`DELETE FROM … [WHERE] [RETURNING]`；
-  `WITH` / `ON CONFLICT` / `OVERRIDING` / `DEFAULT VALUES` / `UPDATE … FROM` /
-  `DELETE … USING` / `WHERE CURRENT OF` / 多列赋值 / 目标列下标均显式拒绝。
+  `WITH` 自第九片起支持（挂 DML 节点）；`ON CONFLICT` / `OVERRIDING` /
+  `DEFAULT VALUES` / `UPDATE … FROM` / `DELETE … USING` /
+  `WHERE CURRENT OF` / 多列赋值 / 目标列下标仍显式拒绝。
 - 括号 SELECT（`select_with_parens`）已直译：顶层 `(SELECT 1)`、
-  `(SELECT … UNION …)` 等产出真实 `SelectStmt`（括号不入 AST）；但
-  **子查询**形态（`c_expr` 标量子查询、`EXISTS`/`ARRAY`、`IN (subquery)`、
-  `ANY`/`ALL`、FROM 子查询）仍显式拒绝（见 §4.6）。
+  `(SELECT … UNION …)` 等产出真实 `SelectStmt`（括号不入 AST）；子查询自
+  第九片起支持标量/`EXISTS`/`IN (subquery)`/FROM 子查询（§4.8）；
+  `ANY`/`ALL`/`ARRAY (subquery)`、`LATERAL`、递归 CTE 体、CTE
+  `SEARCH`/`CYCLE` 仍显式拒绝。
 - FROM 支持裸表/别名与 JOIN 连接树（`CROSS` / `[INNER]` / `LEFT` / `RIGHT` /
-  `FULL [OUTER] JOIN … ON`，含括号连接树与连接别名）；`NATURAL JOIN` /
-  `JOIN … USING (…)` / 子查询 / 函数表 / `TABLESAMPLE` / 列别名表仍显式拒绝。
+  `FULL [OUTER] JOIN … ON`，含括号连接树与连接别名），以及 FROM 子查询
+  `(select) [AS alias]`（第九片）；`NATURAL JOIN` / `JOIN … USING (…)` /
+  `LATERAL` / 函数表 / `TABLESAMPLE` / 列别名表仍显式拒绝。
   受控偏差：`CROSS JOIN` 在上游是 `JOIN_INNER`，本镜像产生
   `JoinType::Cross`（语义等价，见 `docs/DEVIATIONS.md` D-32）。
 - WHERE/HAVING/ORDER BY/GROUP BY/ON/LIMIT 的表达式走同一 `a_expr` 子集（第六片
@@ -970,7 +1096,7 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
   谓词与 WHERE 同面（`a AND b`、`a = b AND c = d`、`IS NULL` 等均可用）。
 - `LIMIT`/`FETCH` 与 `INNER`/`OUTER` 噪音词的 canonical 化（§4.3/§4.4）会改变
   字节位置，故只有 canonical 输入参与 `parse -> unparse -> parse` 的 span 同构断言。
-- `unparse` 只覆盖 §4.1–§4.6 子集；子集外节点输出 `/* unsupported: … */` 标记。
+- `unparse` 只覆盖 §4.1–§4.8 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -1018,6 +1144,13 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
 | `SelectStmt.op = Union/Intersect/Except` | `larg UNION/INTERSECT/EXCEPT [ALL] rarg` | `all=false` 不输出量词（`DISTINCT`/默认同形） |
 | 集合运算操作数括号 | `(子查询)` | 右操作数同级/低优先级、左操作数低优先级、或任一侧带 ORDER/LIMIT 时加括号 |
 | 集合运算节点的 `sort_clause`/`limit_*` | `… ORDER BY … LIMIT …`（在整体尾部） | 与叶子共用 `select_tail_sql` |
+| `SelectStmt.with_clause` / DML `with_clause` | `WITH [RECURSIVE] cte, … <语句>` | 前缀重建；CTE 体走 `stmt_sql`（SELECT/DML） |
+| `WithClause` / `CommonTableExpr` | `name [(cols)] AS [MATERIALIZED|NOT MATERIALIZED] (query)` | `SEARCH`/`CYCLE` 非空时标记 unsupported；空 ctes 标记 |
+| `RangeSubselect` | `[LATERAL ](select) [AS alias]` | `lateral=true` 时带 unsupported 标记；别名用 `AS` |
+| `SubLink { Expr }` | `(select)` | 要求 `testexpr`/`operName` 为空 |
+| `SubLink { Exists }` | `EXISTS (select)` | 同上 |
+| `SubLink { Any }`（`operName=NIL`） | `<expr> IN (select)` | `operName` 非空（`= ANY`）标记 unsupported |
+| `BoolExpr { Not }(SubLink Any)` | `<expr> NOT IN (select)` | 仅当 `SubLink.location == NOT location`；否则前缀 `NOT …` |
 
 ## 6. 新增规则的验证清单
 
@@ -1029,7 +1162,7 @@ golden：`tests/pg_dml_roundtrip.rs`（12 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第八片后 = 1,826）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第九片后 = 1,809）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -1045,4 +1178,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_setop_roundtrip'
 # 11) 第八片 golden（DML INSERT/UPDATE/DELETE + VALUES + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_roundtrip'
+# 12) 第九片 golden（CTE/WITH + FROM 子查询 + 标量/EXISTS/IN 子查询 + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_cte_subquery_roundtrip'
 ```

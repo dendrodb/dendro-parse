@@ -15,7 +15,8 @@
 //!   （`select_no_parens: select_clause …`）。
 //!
 //! 同时覆盖：canonical unparse（优先级/括号最小化）、`parse -> unparse -> parse`
-//! span 同构、负例 span，以及 TABLE/子查询/ANY/ALL 等相邻形态的显式拒绝。
+//! span 同构、负例 span，以及 TABLE/ARRAY/ANY/ALL 等相邻形态的显式拒绝
+//! （CTE 与子查询自第九片起支持，见 tests/pg_cte_subquery_roundtrip.rs）。
 
 use dendro_parse::pg::ast::{LimitOption, Node, ParseTree, SelectStmt, SetOperation, SortBy};
 use dendro_parse::pg::{parse, unparse};
@@ -421,35 +422,27 @@ fn unsupported_select_adjacent_forms_are_explicit() {
     let (msg, _, _) = syntax_error("SELECT 1 UNION TABLE t");
     assert_eq!(msg, "TABLE is not supported");
 
-    // CTE / WITH（未译，入口显式拒绝）。
-    let (msg, start, end) = syntax_error("WITH x AS (SELECT 1) SELECT 1");
-    assert_eq!(msg, "WITH clause is not supported");
-    assert_eq!((start, end), (0, 4));
+    // CTE / WITH 自第九片起支持（细节见 tests/pg_cte_subquery_roundtrip.rs）；
+    // 这里只验证集合运算入口可用。
+    parse("WITH x AS (SELECT 1) SELECT 1 UNION SELECT 2").expect("WITH + UNION should parse");
 
-    // 标量子查询：c_expr 的 select_with_parens 形态显式拒绝。
-    let (msg, start, end) = syntax_error("SELECT (SELECT 1)");
-    assert_eq!(msg, "c_expr form is not supported");
-    assert_eq!((start, end), (7, 17));
+    // 标量子查询自第九片起支持（SubLink EXPR）。
+    parse("SELECT (SELECT 1)").expect("scalar subquery should parse");
 
-    // IN (subquery)：SubLink 未译。
-    let (msg, start, end) = syntax_error("SELECT a IN (SELECT 1)");
-    assert_eq!(msg, "subquery in IN is not supported");
-    assert_eq!((start, end), (12, 22));
+    // IN (subquery) 自第九片起支持（SubLink ANY）。
+    parse("SELECT a IN (SELECT 1)").expect("IN subquery should parse");
 
-    // EXISTS / ARRAY 子查询。
-    let (msg, _, _) = syntax_error("SELECT EXISTS (SELECT 1)");
-    assert_eq!(msg, "c_expr form is not supported");
+    // EXISTS 自第九片起支持；ARRAY (subquery) 仍显式拒绝。
+    parse("SELECT EXISTS (SELECT 1)").expect("EXISTS should parse");
     let (msg, _, _) = syntax_error("SELECT ARRAY (SELECT 1)");
-    assert_eq!(msg, "c_expr form is not supported");
+    assert_eq!(msg, "ARRAY subquery is not supported");
 
-    // 子查询 ANY / ALL。
+    // 子查询 ANY / ALL 仍显式拒绝。
     let (msg, _, _) = syntax_error("SELECT a = ANY (SELECT 1)");
-    assert_eq!(msg, "a_expr form is not supported");
+    assert_eq!(msg, "ANY/ALL subquery is not supported");
     let (msg, _, _) = syntax_error("SELECT a = ALL (SELECT 1)");
-    assert_eq!(msg, "a_expr form is not supported");
+    assert_eq!(msg, "ANY/ALL subquery is not supported");
 
-    // FROM 子查询仍是拒绝面（括号 SELECT 直译不放开 FROM 子查询）。
-    let (msg, start, _) = syntax_error("SELECT * FROM (SELECT 1) s");
-    assert_eq!(msg, "subquery in FROM is not supported");
-    assert_eq!(start, 14);
+    // FROM 子查询自第九片起支持。
+    parse("SELECT * FROM (SELECT 1) s").expect("FROM subquery should parse");
 }

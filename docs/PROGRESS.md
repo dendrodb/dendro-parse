@@ -277,6 +277,53 @@ EXPLAIN。
   `TODO(adapt)` 1,826。账本见 `docs/ACTION-TRANSLATION.md` §4.7/§5。
 - 统计：直译 244 条、显式拒绝 107 条、桩 1,826 条（244 + 107 + 1,826 = 2,177）。
 
+### PP10b 第九片（2026-12-12）：CTE（`WITH`）与子查询
+
+- `WITH [RECURSIVE]` 与 CTE：
+  - `with_clause` ×3（`WITH` / `WITH_LA` / `WITH RECURSIVE`）、`cte_list` ×2、
+    `common_table_expr`、`opt_materialized` ×3、`opt_search_clause` /
+    `opt_cycle_clause` 的空形态、`opt_name_list` ×2、`name_list` ×2、
+    `name` 直译；`select_no_parens` 的 4 条 `with_clause select_clause …`
+    走 `insert_select_options`（含“多 WITH”检查），三个 DML 入口的
+    `opt_with_clause` 直接装配 `with_clause`。
+  - CTE 体复用 `PreparableStmt`（SELECT / INSERT / UPDATE / DELETE）。
+    `CTEMaterialize::{Default,Always,Never}`（0/1/2）；
+    `CommonTableExpr { ctename, aliascolnames, ctematerialized, ctequery,
+    search_clause, cycle_clause, location }`。
+  - 递归 CTE 体未实现：`WITH RECURSIVE` 逐 CTE 检测表引用自引用
+    （`query_references_relation`，含嵌套子查询），命中即拒绝（锚
+    `RECURSIVE`，`recursive CTE is not supported`）；非递归体接受。
+  - `SEARCH` / `CYCLE` 的非空产生式改为显式拒绝（`… clause in CTE is not
+    supported`），空形态 `Node::Empty`。
+- FROM 子查询：`table_ref: select_with_parens opt_alias_clause` →
+  `RangeSubselect { lateral:false, subquery, alias, location }`（`location`
+  为受控扩展，见 DEVIATIONS D-36）；`LATERAL` 仍显式拒绝。
+- 子查询表达式：`SubLink`（`EXPR_SUBLINK` / `EXISTS_SUBLINK` /
+  `ANY_SUBLINK`）与 `SubLinkType`；`IN (subquery)` 与 `NOT IN (subquery)`
+  复用 `in_expr` 占位 + `a_expr` 补字段（`testexpr`、`operName = NIL`、
+  `location = @2`）。`ARRAY (subquery)`、`ANY`/`SOME`/`ALL` 子查询、
+  `ANY/ALL (expr)` 与子查询 indirection 显式拒绝。
+- AST：`Node::{WithClause, CommonTableExpr, RangeSubselect, SubLink}`；
+  `SelectStmt.with_clause` 新字段；DML `with_clause` 由占位改为真实装配。
+- unparse：`WITH [RECURSIVE] cte [(cols)] AS [MATERIALIZED|NOT MATERIALIZED]
+  (query), …`、`FROM (select) [AS alias]`、`(select)`、`EXISTS (select)`、
+  `<expr> [NOT] IN (select)`；`NOT IN` 依据 `SubLink.location == NOT
+  location` 还原中缀形态以保持位置同构；集合运算操作数自带 `WITH` 时强制
+  括号。
+- 显式拒绝：递归 CTE 体、`SEARCH`/`CYCLE`、`LATERAL`、
+  `ARRAY (subquery)`、`ANY`/`SOME`/`ALL` 子查询（`yyerror` + `YYERROR`）。
+- 测试：`tests/pg_cte_subquery_roundtrip.rs`（17 例：AST/位置、多 CTE、
+  列名列表、materialized、FROM 子查询、标量/EXISTS/IN 子查询、CTE 用于
+  SELECT/DML、DML 作 CTE 体、canonical 文本、22 条 span 同构 roundtrip、
+  负例 span、显式拒绝）。既有 `pg_setop_roundtrip` / `pg_expr_roundtrip` /
+  `pg_dml_roundtrip` / `pg_distinct_order_limit` / `pg_join_roundtrip` 中
+  “WITH/子查询被拒绝”的断言改为正例。
+- 生成物：`parser_gen.rs` 56,512 行，sha256
+  `a4386f13927954f57e61bcb5be19abf5f0745e352abf3e2d63170136b04fcee2`，
+  `TODO(adapt)` 1,809。账本见 `docs/ACTION-TRANSLATION.md` §4.8/§5。
+- 统计：直译 268 条、显式拒绝 100 条、桩 1,809 条
+  （268 + 100 + 1,809 = 2,177）。全量 `cargo test -p dendro-parse` 通过。
+
 ## P1 入口（续作指引）
 
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定

@@ -28,9 +28,10 @@
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, ColumnRef, DeleteStmt, FuncCall, InsertStmt,
-    JoinExpr, JoinType, LimitOption, Node, NullTest, NullTestType, OverridingKind, ParseTree,
-    RangeVar, SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls, UpdateStmt,
+    AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, CTEMaterialize, ColumnRef, CommonTableExpr,
+    DeleteStmt, FuncCall, InsertStmt, JoinExpr, JoinType, LimitOption, Node, NullTest,
+    NullTestType, OverridingKind, ParseTree, RangeSubselect, RangeVar, SelectStmt, SetOperation,
+    SortBy, SortByDir, SortByNulls, SubLink, SubLinkType, UpdateStmt, WithClause,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -57,19 +58,23 @@ fn stmt_sql(node: &Node) -> String {
     }
 }
 
-/// `INSERT INTO relation [(cols)] <VALUES|SELECT> [RETURNING …]`。
+/// `[WITH …] INSERT INTO relation [(cols)] <VALUES|SELECT> [RETURNING …]`。
 ///
-/// `WITH` / `ON CONFLICT` / `OVERRIDING` / `DEFAULT VALUES` 在解析期显式拒绝；
+/// `ON CONFLICT` / `OVERRIDING` / `DEFAULT VALUES` 在解析期显式拒绝；
 /// 若手工构造出这些形态则整句标记 unsupported，绝不静默丢冲突/覆盖语义。
 fn insert_sql(n: &InsertStmt) -> String {
-    if !n.with_clause.is_empty()
-        || !n.on_conflict_clause.is_empty()
+    if !n.on_conflict_clause.is_empty()
         || n.override_kind != OverridingKind::None
         || n.select_stmt.is_empty()
     {
         return "/* unsupported: InsertStmt clauses */".to_string();
     }
-    let mut out = String::from("INSERT INTO ");
+    let mut out = String::new();
+    if !n.with_clause.is_empty() {
+        out.push_str(&with_clause_sql(&n.with_clause));
+        out.push(' ');
+    }
+    out.push_str("INSERT INTO ");
     out.push_str(&rangevar_sql(&n.relation));
     if !n.cols.is_empty() {
         out.push_str(" (");
@@ -104,12 +109,17 @@ fn insert_sql(n: &InsertStmt) -> String {
     out
 }
 
-/// `UPDATE relation SET col = expr, … [WHERE …] [RETURNING …]`。
+/// `[WITH …] UPDATE relation SET col = expr, … [WHERE …] [RETURNING …]`。
 fn update_sql(n: &UpdateStmt) -> String {
-    if !n.with_clause.is_empty() || !n.from_clause.is_empty() {
+    if !n.from_clause.is_empty() {
         return "/* unsupported: UpdateStmt clauses */".to_string();
     }
-    let mut out = String::from("UPDATE ");
+    let mut out = String::new();
+    if !n.with_clause.is_empty() {
+        out.push_str(&with_clause_sql(&n.with_clause));
+        out.push(' ');
+    }
+    out.push_str("UPDATE ");
     out.push_str(&rangevar_sql(&n.relation));
     out.push_str(" SET ");
     for (i, item) in n.target_list.iter().enumerate() {
@@ -140,12 +150,17 @@ fn update_sql(n: &UpdateStmt) -> String {
     out
 }
 
-/// `DELETE FROM relation [WHERE …] [RETURNING …]`。
+/// `[WITH …] DELETE FROM relation [WHERE …] [RETURNING …]`。
 fn delete_sql(n: &DeleteStmt) -> String {
-    if !n.with_clause.is_empty() || !n.using_clause.is_empty() {
+    if !n.using_clause.is_empty() {
         return "/* unsupported: DeleteStmt clauses */".to_string();
     }
-    let mut out = String::from("DELETE FROM ");
+    let mut out = String::new();
+    if !n.with_clause.is_empty() {
+        out.push_str(&with_clause_sql(&n.with_clause));
+        out.push(' ');
+    }
+    out.push_str("DELETE FROM ");
     out.push_str(&rangevar_sql(&n.relation));
     if !n.where_clause.is_empty() {
         out.push_str(" WHERE ");
@@ -170,7 +185,82 @@ fn target_list_sql(items: &[Node]) -> String {
     out
 }
 
+/// `WITH [RECURSIVE] cte, …`（`SelectStmt` / DML 共用）。
+///
+/// 单个 CTE：`name [(col, …)] AS [MATERIALIZED|NOT MATERIALIZED] (query)`。
+/// CTE 体可为 SELECT / INSERT / UPDATE / DELETE（`PreparableStmt`），走
+/// [`stmt_sql`]。`SEARCH`/`CYCLE` 未建模：手工构造非空时显式标记，不静默丢。
+fn with_clause_sql(node: &Node) -> String {
+    let with = match node {
+        Node::WithClause(w) => w.as_ref(),
+        other => return unsupported(other),
+    };
+    let mut out = String::from(if with.recursive {
+        "WITH RECURSIVE "
+    } else {
+        "WITH "
+    });
+    if with.ctes.is_empty() {
+        return "/* unsupported: empty WITH */".to_string();
+    }
+    for (i, cte) in with.ctes.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&cte_sql(cte));
+    }
+    out
+}
+
+/// 单个 `CommonTableExpr`（见 [`with_clause_sql`]）。
+fn cte_sql(node: &Node) -> String {
+    let cte: &CommonTableExpr = match node {
+        Node::CommonTableExpr(cte) => cte.as_ref(),
+        other => return unsupported(other),
+    };
+    if !cte.search_clause.is_empty() || !cte.cycle_clause.is_empty() {
+        return "/* unsupported: CTE SEARCH/CYCLE */".to_string();
+    }
+    if cte.ctequery.is_empty() {
+        return "/* unsupported: CTE without query */".to_string();
+    }
+    let mut out = ident(&cte.ctename, IdentCtx::Column);
+    if !cte.aliascolnames.is_empty() {
+        out.push_str(" (");
+        for (i, col) in cte.aliascolnames.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            match col {
+                Node::String(s) => out.push_str(&ident(s, IdentCtx::Column)),
+                _ => return "/* unsupported: CTE column list */".to_string(),
+            }
+        }
+        out.push(')');
+    }
+    out.push_str(" AS ");
+    match cte.ctematerialized {
+        CTEMaterialize::Default => {}
+        CTEMaterialize::Always => out.push_str("MATERIALIZED "),
+        CTEMaterialize::Never => out.push_str("NOT MATERIALIZED "),
+    }
+    out.push('(');
+    out.push_str(&stmt_sql(&cte.ctequery));
+    out.push(')');
+    out
+}
+
 fn select_sql(sel: &SelectStmt) -> String {
+    let body = select_body_sql(sel);
+    if sel.with_clause.is_empty() {
+        body
+    } else {
+        format!("{} {}", with_clause_sql(&sel.with_clause), body)
+    }
+}
+
+/// `SelectStmt` 主体（不含 `WITH` 前缀）。
+fn select_body_sql(sel: &SelectStmt) -> String {
     if sel.op != SetOperation::None {
         return setop_sql(sel);
     }
@@ -341,12 +431,14 @@ fn setop_operand_sql(child: &SelectStmt, parent_prec: u8, right: bool) -> String
 }
 
 /// 操作数是否携带只能出现在括号 SELECT 内部的尾部子句
-/// （`ORDER BY` / `LIMIT` / `OFFSET`；均来自 `insertSelectOptions`）。
+/// （`ORDER BY` / `LIMIT` / `OFFSET` / `WITH`；前四者来自
+/// `insertSelectOptions`，`WITH` 只能经括号 SELECT 出现在操作数上）。
 fn setop_operand_has_tail(sel: &SelectStmt) -> bool {
     !sel.sort_clause.is_empty()
         || !sel.limit_count.is_empty()
         || !sel.limit_offset.is_empty()
         || sel.limit_option != LimitOption::Default
+        || !sel.with_clause.is_empty()
 }
 
 /// `DISTINCT` 子句：`[Node::Empty]` = 上游 `list_make1(NIL)`（所有目标列）；
@@ -539,7 +631,15 @@ fn node_prec(node: &Node) -> u8 {
         },
         Node::NullTest(_) => PREC_IS,
         Node::AExpr(e) => aexpr_prec(e),
-        // 常量 / 列引用 / 函数调用 / 列表：原子形态。
+        // `IN (subquery)` 与 `AEXPR_IN` 同级别；标量/EXISTS 子查询是原子。
+        Node::SubLink(n)
+            if n.sub_link_type == SubLinkType::Any
+                && n.oper_name.is_empty()
+                && !n.testexpr.is_empty() =>
+        {
+            PREC_BETWEEN
+        }
+        // 常量 / 列引用 / 函数调用 / 子查询表达式 / 列表：原子形态。
         _ => PREC_ATOM,
     }
 }
@@ -552,7 +652,60 @@ fn expr_bare(node: &Node) -> String {
         Node::BoolExpr(b) => boolexpr_sql(b),
         Node::NullTest(n) => nulltest_sql(n),
         Node::FuncCall(f) => funccall_sql(f),
+        Node::SubLink(n) => sublink_sql(n),
         other => unsupported(other),
+    }
+}
+
+/// 子查询节点（`SubLink.subselect`）→ SQL；只接受 `SelectStmt`。
+fn subselect_sql(node: &Node) -> Option<String> {
+    match node {
+        Node::SelectStmt(sel) => Some(select_sql(sel)),
+        _ => None,
+    }
+}
+
+/// `SubLink`：
+/// - `Expr` → `(select)`（标量子查询）；
+/// - `Exists` → `EXISTS (select)`；
+/// - `Any`（`operName = NIL`）→ `<testexpr> IN (select)`；`NOT IN` 由外层
+///   `BoolExpr NOT` 识别同位置（见 [`boolexpr_sql`]）；
+/// - `All` / `Array` / `ROWCOMPARE` 等解析期显式拒绝，手工构造时标记
+///   unsupported，绝不静默丢语义。
+fn sublink_sql(n: &SubLink) -> String {
+    let Some(subselect) = subselect_sql(&n.subselect) else {
+        return "/* unsupported: SubLink without SELECT */".to_string();
+    };
+    match n.sub_link_type {
+        SubLinkType::Expr => {
+            if !n.testexpr.is_empty() || !n.oper_name.is_empty() {
+                return "/* unsupported: EXPR_SUBLINK fields */".to_string();
+            }
+            format!("({subselect})")
+        }
+        SubLinkType::Exists => {
+            if !n.testexpr.is_empty() || !n.oper_name.is_empty() {
+                return "/* unsupported: EXISTS_SUBLINK fields */".to_string();
+            }
+            format!("EXISTS ({subselect})")
+        }
+        SubLinkType::Any => {
+            if !n.oper_name.is_empty() {
+                return "/* unsupported: = ANY (subquery) */".to_string();
+            }
+            if n.testexpr.is_empty() {
+                return "/* unsupported: IN subquery without testexpr */".to_string();
+            }
+            format!(
+                "{} IN ({subselect})",
+                expr_prec(&n.testexpr, PREC_BETWEEN + 1)
+            )
+        }
+        SubLinkType::All
+        | SubLinkType::RowCompare
+        | SubLinkType::MultiExpr
+        | SubLinkType::Array
+        | SubLinkType::Cte => "/* unsupported: SubLink type */".to_string(),
     }
 }
 
@@ -622,6 +775,23 @@ fn boolexpr_sql(b: &BoolExpr) -> String {
             };
             if b.args.len() != 1 {
                 return "/* unsupported: BoolExpr NOT arity */".to_string();
+            }
+            // `x NOT IN (subquery)`：上游生成 `makeNotExpr(SubLink, @2)`，NOT 与
+            // SubLink 共用位置。识别该形态并还原为中缀 `NOT IN` 才能保持
+            // `SubLink.location`（前缀 `NOT x IN …` 会把位置记在 IN 上）。
+            if let Node::SubLink(n) = arg {
+                if n.sub_link_type == SubLinkType::Any
+                    && n.oper_name.is_empty()
+                    && !n.testexpr.is_empty()
+                    && n.location == b.location
+                {
+                    if let Some(subselect) = subselect_sql(&n.subselect) {
+                        return format!(
+                            "{} NOT IN ({subselect})",
+                            expr_prec(&n.testexpr, PREC_BETWEEN + 1)
+                        );
+                    }
+                }
             }
             format!("NOT {}", expr_prec(arg, PREC_NOT))
         }
@@ -865,13 +1035,40 @@ fn aexpr_between_sql(e: &AExpr) -> String {
     )
 }
 
-/// FROM 项：裸表（`RangeVar`，可带别名）或连接树（`JoinExpr`）。
+/// FROM 项：裸表（`RangeVar`，可带别名）、FROM 子查询（`RangeSubselect`）
+/// 或连接树（`JoinExpr`）。
 fn from_item_sql(node: &Node) -> String {
     match node {
         Node::RangeVar(rv) => rangevar_sql(rv),
+        Node::RangeSubselect(sub) => rangesubselect_sql(sub),
         Node::JoinExpr(j) => join_sql(j),
         other => unsupported(other),
     }
+}
+
+/// `RangeSubselect`：`[LATERAL] (subquery) [AS alias]`。
+///
+/// `LATERAL` 在解析期显式拒绝（正常路径恒 `false`）；若手工构造为 `true`
+/// 则显式标记，避免静默丢掉相关性语义。别名统一渲染为 `AS`。
+fn rangesubselect_sql(sub: &RangeSubselect) -> String {
+    let Node::SelectStmt(sel) = sub.subquery.as_ref() else {
+        return "/* unsupported: RangeSubselect without SELECT */".to_string();
+    };
+    let mut out = String::new();
+    if sub.lateral {
+        out.push_str("/* unsupported: LATERAL */ ");
+    }
+    out.push('(');
+    out.push_str(&select_sql(sel));
+    out.push(')');
+    if let Some(a) = &sub.alias {
+        out.push_str(" AS ");
+        out.push_str(&ident(&a.aliasname, IdentCtx::Column));
+        if !a.colnames.is_empty() {
+            out.push_str(" /* unsupported: Alias.colnames */");
+        }
+    }
+    out
 }
 
 /// `JoinExpr` → SQL。
@@ -1106,5 +1303,9 @@ fn node_kind(node: &Node) -> &'static str {
         Node::InsertStmt(_) => "InsertStmt",
         Node::UpdateStmt(_) => "UpdateStmt",
         Node::DeleteStmt(_) => "DeleteStmt",
+        Node::WithClause(_) => "WithClause",
+        Node::CommonTableExpr(_) => "CommonTableExpr",
+        Node::RangeSubselect(_) => "RangeSubselect",
+        Node::SubLink(_) => "SubLink",
     }
 }

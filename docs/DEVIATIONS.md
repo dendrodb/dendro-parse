@@ -300,3 +300,31 @@
 - 测试：`tests/pg_dml_roundtrip.rs`（AST/位置、多行 VALUES、INSERT … SELECT、
   UPDATE SET/WHERE/RETURNING、DELETE WHERE/RETURNING、canonical 文本、
   18 条 span 同构、负例 span、显式拒绝）。
+
+## D-36 PG CTE/子查询片：RangeSubselect.location 扩展与受控限制（第九片）
+
+- **受控扩展**：上游 `RangeSubselect`（`parsenodes.h`）只有 `lateral` /
+  `subquery` / `alias` 三个字段，没有位置信息；本镜像增加 `location`（括号
+  SELECT 的 `(` 起点），用于错误定位与 golden 断言。该字段不改变语义，也不
+  参与 unparse；`parse -> unparse -> parse` 两侧一致，故不影响同构断言。
+- `WithClause` / `CommonTableExpr` / `SubLink` 与上游同形（字段名 Rust 风格），
+  `CTESearchClause` / `CTECycleClause` 未建模：`SEARCH` / `CYCLE` 非空形态
+  显式拒绝，字段保留为 `Node::Empty`（对应上游 `NULL`）。
+- 递归 CTE 体未实现：`WITH RECURSIVE` 仍可解析（`recursive = true`），但
+  CTE 体内以表引用形式引用自身（`FROM x`，含嵌套子查询）会被
+  `query_references_relation` 检出并显式拒绝（`recursive CTE is not
+  supported`）。这是**语法期近似检测**（只看 `RangeVar`），不做语义级递归
+  分析；非递归的 `WITH RECURSIVE` 接受。
+- `NOT IN (subquery)`：上游 `makeNotExpr(SubLink, @2)` 让 `BoolExpr NOT` 与
+  `SubLink` 共用位置。unparse 仅在两者位置相同且 `operName` 为空时还原中缀
+  `x NOT IN (SELECT …)`；其余 `NOT (x IN …)` 形态按前缀 `NOT …` 渲染。两者
+  再解析均得到同一 AST 位置，属 canonical 化而非语义偏差。
+- 受控限制（显式拒绝，不静默）：`ARRAY (subquery)`、`ANY`/`SOME`/`ALL`
+  子查询、`ANY/ALL (expr)`、`LATERAL`（子查询/函数表/XMLTABLE）、CTE
+  `SEARCH`/`CYCLE`、递归 CTE 体、子查询 indirection、列别名表（沿用既有
+  拒绝）。`SELECT INTO` / `ON CONFLICT` / `UPDATE … FROM` / `DELETE … USING`
+  等仍按前片策略拒绝。
+- 测试：`tests/pg_cte_subquery_roundtrip.rs`（17 例：AST/位置、多 CTE、
+  列名列表、materialized、FROM 子查询、标量/EXISTS/IN 子查询、CTE 用于
+  SELECT/DML、DML 作 CTE 体、canonical 文本、22 条 span 同构、负例 span、
+  显式拒绝）。

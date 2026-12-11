@@ -15603,11 +15603,11 @@ opt_freeze: FREEZE									{
 opt_name_list:
 			'(' name_list ')'						{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -15899,12 +15899,8 @@ let relation: ast::RangeVar = $4;
 let rest: ast::InsertStmt = $5;
 let on_conflict: ast::Node = $6;
 let returning_list: Vec<ast::Node> = $7;
-// WITH / ON CONFLICT 未建模：两条产生式各自已显式拒绝；这里再兜底检查，
-// 避免静默丢子句（例如后续若放开对应规则而忘记填充字段）。
-if !with_clause.is_empty() {
-    yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-    YYERROR();
-}
+// WITH 自第九片起直译（opt_with_clause → Node::WithClause）；ON CONFLICT
+// 仍未建模：非空即显式拒绝，避免静默丢冲突语义。
 if !on_conflict.is_empty() {
     yyerror(&yyflocs[(6) - 1], "ON CONFLICT is not supported");
     YYERROR();
@@ -16162,10 +16158,7 @@ let relation: ast::RangeVar = $4;
 let using_clause: Vec<ast::Node> = $5;
 let where_clause: ast::Node = $6;
 let returning_list: Vec<ast::Node> = $7;
-if !with_clause.is_empty() {
-    yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-    YYERROR();
-}
+// WITH 自第九片起直译；DELETE ... USING 仍未实现，非空即显式拒绝。
 if !using_clause.is_empty() {
     yyerror(&yyflocs[(5) - 1], "DELETE ... USING is not supported");
     YYERROR();
@@ -16314,11 +16307,7 @@ let target_list: Vec<ast::Node> = $5;
 let from_clause: Vec<ast::Node> = $6;
 let where_clause: ast::Node = $7;
 let returning_list: Vec<ast::Node> = $8;
-if !with_clause.is_empty() {
-    yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-    YYERROR();
-}
-// UPDATE ... FROM 未实现：显式拒绝（锚在 FROM 子句起点）。
+// WITH 自第九片起直译；UPDATE ... FROM 仍未实现，非空即显式拒绝。
 if !from_clause.is_empty() {
     yyerror(&yyflocs[(6) - 1], "UPDATE ... FROM is not supported");
     YYERROR();
@@ -16797,7 +16786,7 @@ let mut stmt: ast::Node = $1;
 let sort_clause: Vec<ast::Node> = $2;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
-        sel.insert_select_options(sort_clause, Vec::new(), None),
+        sel.insert_select_options(sort_clause, Vec::new(), None, ast::Node::Empty),
     _ => Err("select_clause is not a SELECT"),
 };
 match res {
@@ -16824,7 +16813,7 @@ let locking_clause: Vec<ast::Node> = $3;
 let limit: Option<ast::SelectLimit> = $4;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
-        sel.insert_select_options(sort_clause, locking_clause, limit),
+        sel.insert_select_options(sort_clause, locking_clause, limit, ast::Node::Empty),
     _ => Err("select_clause is not a SELECT"),
 };
 match res {
@@ -16849,7 +16838,7 @@ let limit: Option<ast::SelectLimit> = $3;
 let locking_clause: Vec<ast::Node> = $4;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
-        sel.insert_select_options(sort_clause, locking_clause, limit),
+        sel.insert_select_options(sort_clause, locking_clause, limit, ast::Node::Empty),
     _ => Err("select_clause is not a SELECT"),
 };
 match res {
@@ -16868,9 +16857,22 @@ match res {
 // C: 										$1,
 // C: 										yyscanner);
 // C: 					$$ = $2;
-  // WITH 子句（WithClause/CTE）未翻译：显式拒绝，不静默丢 CTE。
-  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-  YYERROR();
+// WITH 经 insertSelectOptions 挂到 $2（含“多 WITH”检查）；$2 必须是
+// SelectStmt（select_clause 的 VALUES/TABLE/括号形态都归 SelectStmt）。
+let mut stmt: ast::Node = $2;
+let with_clause: ast::Node = $1;
+let res = match &mut stmt {
+    ast::Node::SelectStmt(sel) =>
+        sel.insert_select_options(Vec::new(), Vec::new(), None, with_clause),
+    _ => Err("select_clause is not a SELECT"),
+};
+match res {
+    Ok(()) => { $$ = stmt; }
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| with_clause select_clause sort_clause
 				{
@@ -16880,9 +16882,21 @@ match res {
 // C: 										$1,
 // C: 										yyscanner);
 // C: 					$$ = $2;
-  // WITH 子句（WithClause/CTE）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-  YYERROR();
+let mut stmt: ast::Node = $2;
+let with_clause: ast::Node = $1;
+let sort_clause: Vec<ast::Node> = $3;
+let res = match &mut stmt {
+    ast::Node::SelectStmt(sel) =>
+        sel.insert_select_options(sort_clause, Vec::new(), None, with_clause),
+    _ => Err("select_clause is not a SELECT"),
+};
+match res {
+    Ok(()) => { $$ = stmt; }
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| with_clause select_clause opt_sort_clause for_locking_clause opt_select_limit
 				{
@@ -16892,9 +16906,23 @@ match res {
 // C: 										$1,
 // C: 										yyscanner);
 // C: 					$$ = $2;
-  // WITH 子句（WithClause/CTE）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-  YYERROR();
+let mut stmt: ast::Node = $2;
+let with_clause: ast::Node = $1;
+let sort_clause: Vec<ast::Node> = $3;
+let locking_clause: Vec<ast::Node> = $4;
+let limit: Option<ast::SelectLimit> = $5;
+let res = match &mut stmt {
+    ast::Node::SelectStmt(sel) =>
+        sel.insert_select_options(sort_clause, locking_clause, limit, with_clause),
+    _ => Err("select_clause is not a SELECT"),
+};
+match res {
+    Ok(()) => { $$ = stmt; }
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| with_clause select_clause opt_sort_clause select_limit opt_for_locking_clause
 				{
@@ -16904,9 +16932,23 @@ match res {
 // C: 										$1,
 // C: 										yyscanner);
 // C: 					$$ = $2;
-  // WITH 子句（WithClause/CTE）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-  YYERROR();
+let mut stmt: ast::Node = $2;
+let with_clause: ast::Node = $1;
+let sort_clause: Vec<ast::Node> = $3;
+let limit: Option<ast::SelectLimit> = $4;
+let locking_clause: Vec<ast::Node> = $5;
+let res = match &mut stmt {
+    ast::Node::SelectStmt(sel) =>
+        sel.insert_select_options(sort_clause, locking_clause, limit, with_clause),
+    _ => Err("select_clause is not a SELECT"),
+};
+match res {
+    Ok(()) => { $$ = stmt; }
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
 		;
 
@@ -17119,9 +17161,13 @@ with_clause:
 // C: 				$$->ctes = $2;
 // C: 				$$->recursive = false;
 // C: 				$$->location = @1;
-  // WITH 子句（WithClause/CTE/SEARCH/CYCLE）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-  YYERROR();
+// WITH cte_list：recursive = false。
+let ctes: Vec<ast::Node> = $2;
+let mut n = ast::WithClause::default();
+n.ctes = ctes;
+n.recursive = false;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::WithClause(Box::new(n));
 }
 		| WITH_LA cte_list
 			{
@@ -17130,9 +17176,14 @@ with_clause:
 // C: 				$$->ctes = $2;
 // C: 				$$->recursive = false;
 // C: 				$$->location = @1;
-  // WITH 子句（WithClause/CTE/SEARCH/CYCLE）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-  YYERROR();
+// WITH_LA 是词法器为 `WITH TIME` / `WITH ORDINALITY` 合成的 WITH 变体
+// （CTE 可命名为 TIME），语义与 WITH 相同。
+let ctes: Vec<ast::Node> = $2;
+let mut n = ast::WithClause::default();
+n.ctes = ctes;
+n.recursive = false;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::WithClause(Box::new(n));
 }
 		| WITH RECURSIVE cte_list
 			{
@@ -17141,20 +17192,37 @@ with_clause:
 // C: 				$$->ctes = $3;
 // C: 				$$->recursive = true;
 // C: 				$$->location = @1;
-  // WITH 子句（WithClause/CTE/SEARCH/CYCLE）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
-  YYERROR();
+// 递归 CTE 体（在自身查询里以表引用形式引用自身）未实现：遇到即显式
+// 拒绝（锚在 RECURSIVE）。非递归的 WITH RECURSIVE 仍按语法接受。
+let ctes: Vec<ast::Node> = $3;
+for cte in &ctes {
+    if let ast::Node::CommonTableExpr(n) = cte {
+        if ast::query_references_relation(&n.ctequery, &n.ctename) {
+            yyerror(&yyflocs[(2) - 1], "recursive CTE is not supported");
+            YYERROR();
+        }
+    }
+}
+let mut n = ast::WithClause::default();
+n.ctes = ctes;
+n.recursive = true;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::WithClause(Box::new(n));
 }
 		;
 
 cte_list:
 		common_table_expr						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let cte: ast::Node = $1;
+$$ = vec![cte];
 }
 		| cte_list ',' common_table_expr		{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let cte: ast::Node = $3;
+list.push(cte);
+$$ = list;
 }
 		;
 
@@ -17172,22 +17240,36 @@ common_table_expr:  name opt_name_list AS opt_materialized '(' PreparableStmt ')
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let ctename: String = $1;
+let aliascolnames: Vec<ast::Node> = $2;
+let ctematerialized = ast::CTEMaterialize::from_code($4);
+let ctequery: ast::Node = $6;
+let search_clause: ast::Node = $8;
+let cycle_clause: ast::Node = $9;
+let mut n = ast::CommonTableExpr::default();
+n.ctename = ctename;
+n.aliascolnames = aliascolnames;
+n.ctematerialized = ctematerialized;
+n.ctequery = Box::new(ctequery);
+n.search_clause = Box::new(search_clause);
+n.cycle_clause = Box::new(cycle_clause);
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::CommonTableExpr(Box::new(n));
 }
 		;
 
 opt_materialized:
 		MATERIALIZED							{
 // C:  $$ = CTEMaterializeAlways;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CTEMaterialize::Always.code();
 }
 		| NOT MATERIALIZED						{
 // C:  $$ = CTEMaterializeNever;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CTEMaterialize::Never.code();
 }
 		| /*EMPTY*/								{
 // C:  $$ = CTEMaterializeDefault;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CTEMaterialize::Default.code();
 }
 		;
 
@@ -17203,7 +17285,9 @@ opt_search_clause:
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // CTE 的 SEARCH 子句（CTESearchClause）未实现：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "SEARCH clause in CTE is not supported");
+  YYERROR();
 }
 		| SEARCH BREADTH FIRST_P BY columnList SET ColId
 			{
@@ -17216,14 +17300,16 @@ opt_search_clause:
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // CTE 的 SEARCH 子句（CTESearchClause）未实现：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "SEARCH clause in CTE is not supported");
+  YYERROR();
 }
 		| /*EMPTY*/
 			{
 
 // C: 				$$ = NULL;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -17241,7 +17327,9 @@ opt_cycle_clause:
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // CTE 的 CYCLE 子句（CTECycleClause）未实现：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "CYCLE clause in CTE is not supported");
+  YYERROR();
 }
 		| CYCLE columnList SET ColId USING ColId
 			{
@@ -17256,21 +17344,23 @@ opt_cycle_clause:
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // CTE 的 CYCLE 子句（CTECycleClause）未实现：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "CYCLE clause in CTE is not supported");
+  YYERROR();
 }
 		| /*EMPTY*/
 			{
 
 // C: 				$$ = NULL;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
 opt_with_clause:
 		with_clause								{
 // C:  $$ = $1;
-// with_clause 的非空产生式已显式拒绝（WITH/CTE 未译）；本臂仅保留类型通路。
+// WITH 子句自第九片起直译（SelectStmt / DML 均可用）。
 $$ = $1;
 }
 		| /*EMPTY*/								{
@@ -18202,9 +18292,17 @@ $$ = ast::Node::RangeVar(rv);
 // C: 					n->alias = $2;
 // C: 					$$ = (Node *) n;
 
-  // FROM 子查询（RangeSubselect）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "subquery in FROM is not supported");
-  YYERROR();
+// FROM 子查询（RangeSubselect）：subquery 是 select_with_parens 的产物，
+// alias 为可选表别名；location 为本实现为错误定位补的受控扩展字段
+// （上游 RangeSubselect 无 location，见 DEVIATIONS D-36）。
+let subquery: ast::Node = $1;
+let alias: Option<ast::Alias> = $2;
+let mut n = ast::RangeSubselect::default();
+n.lateral = false;
+n.subquery = Box::new(subquery);
+n.alias = alias;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::RangeSubselect(Box::new(n));
 }
 			| LATERAL_P select_with_parens opt_alias_clause
 				{
@@ -20556,10 +20654,22 @@ $$ = ast::make_simple_a_expr(
 // C: 						$$ = (Node *) makeSimpleA_Expr(AEXPR_IN, "=", $1, $3, @2);
 // C: 					}
 
-// in_expr 的 SubLink 形态（子查询）在 in_expr 动作里显式拒绝，此处只可能是列表。
+// in_expr 返回 SubLink（子查询）或表达式列表：
+// - SubLink：生成 `foo = ANY (subquery)`（type=ANY、testexpr=左值、operName
+//   NIL 表示 IN 而非 = ANY、location=@2 即 IN）。
+// - 列表：生成标量 IN 的 A_Expr（`=`）。
 let l: ast::Node = $1;
-let list: ast::Node = $3;
-$$ = ast::make_simple_a_expr(ast::AExprKind::In, "=", l, list, @2.first as i32);
+let mut rhs: ast::Node = $3;
+if let ast::Node::SubLink(n) = &mut rhs {
+    n.sub_link_type = ast::SubLinkType::Any;
+    n.sub_link_id = 0;
+    n.testexpr = Box::new(l);
+    n.oper_name = Vec::new();
+    n.location = yyflocs[(2) - 1].first as i32;
+    $$ = rhs;
+} else {
+    $$ = ast::make_simple_a_expr(ast::AExprKind::In, "=", l, rhs, @2.first as i32);
+}
 }
 			| a_expr NOT_LA IN_P in_expr						%prec NOT_LA
 				{
@@ -20585,10 +20695,22 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::In, "=", l, list, @2.first as i32);
 // C: 						$$ = (Node *) makeSimpleA_Expr(AEXPR_IN, "<>", $1, $4, @2);
 // C: 					}
 
-// in_expr 的 SubLink 形态（子查询）在 in_expr 动作里显式拒绝，此处只可能是列表。
+// in_expr 返回 SubLink（子查询）或表达式列表：
+// - SubLink：生成 `NOT (foo = ANY (subquery))`，location 仍取 @2（NOT），
+//   与上游 `makeNotExpr((Node *) n, @2)` 同一位置。
+// - 列表：生成标量 NOT IN 的 A_Expr（`<>`）。
 let l: ast::Node = $1;
-let list: ast::Node = $4;
-$$ = ast::make_simple_a_expr(ast::AExprKind::In, "<>", l, list, @2.first as i32);
+let mut rhs: ast::Node = $4;
+if let ast::Node::SubLink(n) = &mut rhs {
+    n.sub_link_type = ast::SubLinkType::Any;
+    n.sub_link_id = 0;
+    n.testexpr = Box::new(l);
+    n.oper_name = Vec::new();
+    n.location = yyflocs[(2) - 1].first as i32;
+    $$ = ast::make_not_expr(rhs, @2.first as i32);
+} else {
+    $$ = ast::make_simple_a_expr(ast::AExprKind::In, "<>", l, rhs, @2.first as i32);
+}
 }
 			| a_expr subquery_Op sub_type select_with_parens	%prec Op
 				{
@@ -20603,8 +20725,8 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::In, "<>", l, list, @2.first as i32)
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  // ANY/ALL 子查询（SOME 同 ANY）未实现：显式拒绝（锚在 sub_type）。
+  yyerror(&yyflocs[(3) - 1], "ANY/ALL subquery is not supported");
   YYERROR();
 }
 			| a_expr subquery_Op sub_type '(' a_expr ')'		%prec Op
@@ -20615,8 +20737,8 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::In, "<>", l, list, @2.first as i32)
 // C: 					else
 // C: 						$$ = (Node *) makeA_Expr(AEXPR_OP_ALL, $2, $1, $5, @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
+  // ANY/ALL + 括号表达式（`= ANY (array)`）未实现：显式拒绝（锚在 sub_type）。
+  yyerror(&yyflocs[(3) - 1], "ANY/ALL with parenthesized expression is not supported");
   YYERROR();
 }
 			| UNIQUE opt_unique_null_treatment select_with_parens
@@ -21044,9 +21166,17 @@ $$ = $1;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// 标量子查询：SubLink{EXPR_SUBLINK}，testexpr = NULL，operName = NIL，
+// location = @1（`(` 的位置）。
+let subselect: ast::Node = $1;
+let mut n = ast::SubLink::default();
+n.sub_link_type = ast::SubLinkType::Expr;
+n.sub_link_id = 0;
+n.testexpr = Box::new(ast::Node::Empty);
+n.oper_name = Vec::new();
+n.subselect = Box::new(subselect);
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::SubLink(Box::new(n));
 }
 			| select_with_parens indirection
 				{
@@ -21091,9 +21221,16 @@ $$ = $1;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// EXISTS (select)：SubLink{EXISTS_SUBLINK}，location = @1（EXISTS 关键字）。
+let subselect: ast::Node = $2;
+let mut n = ast::SubLink::default();
+n.sub_link_type = ast::SubLinkType::Exists;
+n.sub_link_id = 0;
+n.testexpr = Box::new(ast::Node::Empty);
+n.oper_name = Vec::new();
+n.subselect = Box::new(subselect);
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::SubLink(Box::new(n));
 }
 			| ARRAY select_with_parens
 				{
@@ -21108,8 +21245,8 @@ $$ = $1;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
+  // ARRAY (subquery)（ARRAY_SUBLINK）未实现：显式拒绝（锚在 ARRAY）。
+  yyerror(&yyflocs[(1) - 1], "ARRAY subquery is not supported");
   YYERROR();
 }
 			| ARRAY array_expr
@@ -22967,9 +23104,13 @@ in_expr:	select_with_parens
 // C: 					/* other fields will be filled later */
 // C: 					$$ = (Node *) n;
 
-  // IN (subquery) 的 SubLink 未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "subquery in IN is not supported");
-  YYERROR();
+// IN (subquery)：先产出只填 subselect 的 SubLink 占位（与上游一致），
+// 其余字段由 `a_expr IN_P in_expr` / `NOT IN` 动作补齐。
+let subselect: ast::Node = $1;
+let mut n = ast::SubLink::default();
+n.subselect = Box::new(subselect);
+n.location = -1;
+$$ = ast::Node::SubLink(Box::new(n));
 }
 			| '(' expr_list ')'						{
 // C:  $$ = (Node *) $2;
@@ -23593,19 +23734,23 @@ $$ = rv;
 name_list:	name
 					{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+$$ = vec![ast::Node::String(name)];
 }
 			| name_list ',' name
 					{
 // C:  $$ = lappend($1, makeString($3));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let name: String = $3;
+list.push(ast::Node::String(name));
+$$ = list;
 }
 		;
 
 
 name:		ColId									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 };
 
 attr_name:	ColLabel								{
