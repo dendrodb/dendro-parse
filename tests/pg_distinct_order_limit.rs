@@ -471,10 +471,11 @@ fn explicit_rejects() {
     assert_eq!(msg, "WITH clause is not supported");
     assert_eq!((start, end), (0, 4));
 
-    // ORDER BY / LIMIT 里的未译 a_expr 形态仍由 a_expr 自己拒绝（不静默）。
-    let (msg, _, _) = error("SELECT 1 ORDER BY 1 + 1");
-    assert_eq!(msg, "a_expr form is not supported");
-    let (msg, _, _) = error("SELECT 1 LIMIT 1 + 1");
+    // ORDER BY / LIMIT 的算术表达式自第六片起已支持；仍未译的运算符族
+    // （指数 / 类型转换 / SIMILAR 等）继续由 a_expr 显式拒绝。
+    parse("SELECT 1 ORDER BY 1 + 1").expect("arithmetic in ORDER BY");
+    parse("SELECT 1 LIMIT 1 + 1").expect("arithmetic in LIMIT");
+    let (msg, _, _) = error("SELECT 1 ORDER BY 1 ^ 2");
     assert_eq!(msg, "a_expr form is not supported");
 }
 

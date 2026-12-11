@@ -173,6 +173,39 @@ EXPLAIN。
   `89765ca556d76527027a3a01e9f672539d3b4469a7e7e00a1fde2cf4d05ca494`。
   账本见 `docs/ACTION-TRANSLATION.md` §4.4/§5。
 
+### PP10b 第六片（2026-12-12）
+
+- 表达式族：布尔逻辑 `AND`/`OR`/`NOT`（含上游 `makeAndExpr`/`makeOrExpr`
+  扁平化与 `NOT_LA` 前瞻）、`IS [NOT] NULL`（含 `ISNULL`/`NOTNULL`）、
+  `[NOT] IN (expr_list)`、`[NOT] BETWEEN [SYMMETRIC] … AND …`、
+  `[NOT] LIKE/ILIKE [ESCAPE]`（ESCAPE 按上游包 `like_escape` FuncCall）、
+  算术/一元 `+ - * / %`（`doNegate` 常量折叠）、通用函数调用
+  `f(...)` / `f(... ORDER BY ...)` / `count(*)` / 限定函数名。
+  新增 62 条直译（累计 208 条）；新增 22 条显式拒绝（`FILTER` / `OVER` /
+  `WITHIN GROUP` / 聚合 `DISTINCT` / `VARIADIC` / 命名实参 / SQL 特殊函数
+  语法 / JSON 聚合 / IN 子查询），并保留 31 条 `a_expr` 与 10 条 `c_expr`
+  未译族拒绝；累计拒绝 98 条，剩余桩 1,871 条。
+- AST：新增 `BoolExpr`（`BoolExprOp::{And,Or,Not}`，n 元 args）、
+  `NullTest`（`NullTestType`）、`FuncCall`（`funcname/args/agg_order/
+  agg_filter/over/.../funcformat/location`）、`WindowDef`、
+  `Node::List(Vec<Node>)`（上游 `List *`）；`AExprKind` 补齐 14 个上游判别值；
+  `CoreYySType` 补 `windef: Option<WindowDef>`。`doNegate` 对整数/浮点常量
+  折叠并把 `location` 改为 `-` 的位置（与上游一致）。
+- unparse：引入优先级渲染（OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE <
+  Op < `+ -` < `* / %` < `^` < UMINUS），只在必要时补括号；覆盖
+  `BoolExpr` / `NullTest` / `A_Expr` 的 IN/LIKE/BETWEEN 族 / `FuncCall`
+  （含 `ESCAPE` 与聚合内 `ORDER BY`）。装饰子句非默认时输出
+  `/* unsupported: … */`，不静默丢语义。
+- 测试：`tests/pg_expr_roundtrip.rs`（16 例：AST/位置、优先级与扁平化、
+  每个运算符/谓词、函数调用、canonical 文本、41 条 span 同构 roundtrip、
+  负例 span、22 条显式拒绝）。`tests/pg_from_where_roundtrip.rs`、
+  `tests/pg_join_roundtrip.rs`、`tests/pg_distinct_order_limit.rs` 里
+  “AND/算术被拒绝”的旧断言改为正例 + 仍未译族（SIMILAR/`^`/IS DISTINCT）拒绝。
+  全量 `cargo test -p dendro-parse` 通过（16G 编译 / 同口径运行）。
+- 生成物：`parser_gen.rs` 56,211 行，sha256
+  `885ffc2f3d6b0c4f3570b0a1de2945bec02e318a9248f54d8cbdae1cc9541e59`，
+  `TODO(adapt)` 1,871。账本见 `docs/ACTION-TRANSLATION.md` §4.5/§5。
+
 ## P1 入口（续作指引）
 
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定

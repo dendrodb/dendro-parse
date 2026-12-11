@@ -412,8 +412,10 @@ fn join_rejects_are_explicit() {
     assert_eq!((start, end), (28, 33));
 
     // ON 谓词里的未译 a_expr 族仍显式拒绝（不会静默丢谓词）。
-    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u ON a AND b");
+    // AND/OR/NOT 自第六片起已支持；这里用仍未译的 IS DISTINCT FROM。
+    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u ON a IS DISTINCT FROM b");
     assert_eq!(msg, "a_expr form is not supported");
+    parse("SELECT * FROM t JOIN u ON a AND b").expect("AND in ON should be supported");
 }
 
 #[test]

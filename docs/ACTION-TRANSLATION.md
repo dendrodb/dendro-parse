@@ -3,9 +3,11 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第五片：FROM 的 JOIN 族——`CROSS` /
-> `[INNER]` / `LEFT` / `RIGHT` / `FULL [OUTER] JOIN … ON` + 括号连接树 +
-> 连接别名；`NATURAL`/`USING` 等显式拒绝）。
+> 账本更新时间：2026-12-12（第六片：表达式族——布尔逻辑 `AND`/`OR`/`NOT`、
+> `IS [NOT] NULL`、`[NOT] IN (expr_list)`、`[NOT] BETWEEN [SYMMETRIC]`、
+> `[NOT] LIKE/ILIKE [ESCAPE]`、算术/一元 `+ - * / %`、通用函数调用与
+> `COUNT(*)`；`FILTER`/`OVER`/`WITHIN GROUP`/聚合 `DISTINCT`/`VARIADIC`
+> 显式拒绝）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -101,11 +103,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第五片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第六片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 89765ca556d76527027a3a01e9f672539d3b4469a7e7e00a1fde2cf4d05ca494`，
-  生成物 `56,018` 行，`grep -c "TODO(adapt)"` = `1,925`。
-  （第四片基线：`d2827735…` / 55,984 行 / 1,939 桩。注意：`-o` 路径会写进
+  `sha256 885ffc2f3d6b0c4f3570b0a1de2945bec02e318a9248f54d8cbdae1cc9541e59`，
+  生成物 `56,211` 行，`grep -c "TODO(adapt)"` = `1,871`。
+  （第五片基线：`89765ca5…` / 56,018 行 / 1,925 桩。注意：`-o` 路径会写进
   生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
@@ -336,17 +338,116 @@ golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
 
 
 
-## 5. 覆盖账本（2026-12-12 第五片）
+## 4.5 切片六：表达式族（布尔/谓词/算术/函数调用）
+
+golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
+
+- 布尔逻辑（`a_expr` 直译，语法优先级沿用上游 `%left OR` / `%left AND` /
+  `%right NOT`）：
+  - `a AND b` → `make_and_expr`：若左操作数已是 `AND` 的 `BoolExpr` 则
+    `args.push`（`a AND b AND c` 扁平为一个三元节点），否则新建
+    `BoolExpr { boolop: And, args: [a, b], location: @2 }`；`OR` 同构。
+    扁平节点的 `location` 保持**第一个** AND/OR 的位置（上游 `makeAndExpr`
+    不更新 location）。
+  - `NOT a_expr` / `NOT_LA a_expr` → `make_not_expr($2, @1)`，一元
+    `BoolExpr { Not, args: [a], location: @1 }`。
+- `IS [NOT] NULL` ×4（`IS NULL` / `ISNULL` / `IS NOT NULL` / `NOTNULL`）→
+  `NullTest { arg, nulltesttype: IsNull|IsNotNull, argisrow: false,
+  location: @2 }`（`@2` = IS/ISNULL/NOTNULL 关键字起点）。`ISNULL`/`NOTNULL`
+  与 `IS [NOT] NULL` 的 NullTest location 相同，因此 canonical unparse 统一
+  渲染为 `IS [NOT] NULL` 不改变 AST。
+- `[NOT] IN (expr_list)` → `A_Expr { kind: In, name: ["="]|["<>"],
+  lexpr, rexpr: Node::List(expr_list), location: @2 }`。`in_expr` 两条直译：
+  `'(' expr_list ')'` → `Node::List`；`select_with_parens`（子查询 SubLink）
+  显式拒绝 `subquery in IN is not supported`（锚 `@1`，即括号 SELECT 的区间）。
+- `[NOT] BETWEEN [SYMMETRIC] low AND high` ×4 → `A_Expr { kind:
+  Between|NotBetween|BetweenSym|NotBetweenSym, name: ["BETWEEN"|…],
+  rexpr: Node::List([low, high]), location: @2 }`（NOT 形式 `@2` = NOT）。
+  下界走上游 `b_expr`：本片把 `b_expr` 的 `c_expr`、一元/二元算术与
+  6 种比较直译；`b_expr` 的其余形态（TYPECAST / `^` / `qual_Op` /
+  `IS [NOT] DISTINCT FROM` / `IS [NOT] DOCUMENT`）显式拒绝，避免
+  `a BETWEEN 1 + 1 AND 3` 之类静默丢 `+1`。
+- `[NOT] LIKE/ILIKE [ESCAPE]` ×8 → `A_Expr { kind: Like|ILike,
+  name: ["~~"|"!~~"|"~~*"|"!~~*"], location: @2 }`。带 `ESCAPE` 时按上游
+  包装：
+  `rexpr = myFuncCall(SystemFuncName("like_escape"), list_make2(pattern, escape),
+  COERCE_EXPLICIT_CALL, @2)`，即 `FuncCall { funcname: ["pg_catalog",
+  "like_escape"], args: [pattern, escape], location: @2 }`。
+- 算术/一元：
+  - `+ - * / %` 二元 → `A_Expr { kind: Op, name: [op], lexpr, rexpr, location: @2 }`；
+  - `'+' a_expr` → `A_Expr { Op, "+", lexpr: NULL, rexpr, location: @1 }`；
+  - `'-' a_expr` → `do_negate`：整数常量 `ival = -ival`、浮点常量翻转
+    `fval` 字符串（去掉前导 `+`，有 `-` 去 `-`，否则加 `-`），两者都把
+    `location` 改为 `-` 的位置；NULL 常量保持；字符串/位串/布尔常量与非
+    const 表达式构造一元 `A_Expr("−", NULL, operand)`。
+  - `'^'` 与 `qual_Op`（自定义运算符）未翻译，仍显式拒绝
+    （`a_expr form is not supported`）；`b_expr` 侧对应 `^`/`qual_Op` 的
+    文案是 `exponent operator …` / `custom operator …`。
+- 通用函数调用（`c_expr: func_expr` 直译）：
+  - `func_name '(' ')'`、`func_name '(' func_arg_list opt_sort_clause ')'`、
+    `func_name '(' ALL func_arg_list opt_sort_clause ')'`（`ALL` 是噪音词，
+    AST 不记录）、`func_name '(' '*' ')'`（`agg_star = true`）→
+    `FuncCall { funcname, args, agg_order, agg_star, funcformat:
+    ExplicitCall, location: @1 }`；
+  - `func_arg_list` ×2 / `func_arg_expr: a_expr` 直译；命名实参
+    （`a := …` / `a => …`，NamedArgExpr）显式拒绝；
+  - `func_name`：`type_function_name`（IDENT / unreserved / type_func_name
+    关键字）与 `ColId indirection` 直译；后者按上游 `check_func_name`
+    校验所有分段为 String（下标 / `*` → `syntax error`，span 锚 indirection）；
+  - `func_expr: func_application within_group_clause filter_clause over_clause`
+    直译并核对三个装饰载荷；
+  - 显式拒绝：`VARIADIC`（2 条）、聚合 `DISTINCT`（1 条）、
+    `WITHIN GROUP`（非空规则）、`FILTER`（非空规则）、`OVER`（2 条非空规则）、
+    `func_expr: func_expr_common_subexpr`（CAST/COALESCE/NULLIF/EXTRACT/
+    CURRENT_DATE 等 SQL 特殊函数语法）、JSON 聚合函数（`func_expr` /
+    `func_expr_windowless` 各 1 条）。
+- AST（`src/dialect/pg/ast.rs`）：
+  - `BoolExpr { boolop: BoolExprOp(And|Or|Not), args: Vec<Node>, location }`；
+  - `NullTest { arg, nulltesttype: NullTestType, argisrow, location }`；
+  - `FuncCall { funcname, args, agg_order, agg_filter, over: Option<WindowDef>,
+    agg_within_group, agg_star, agg_distinct, func_variadic, funcformat,
+    location }`（`over` 对应上游 `WindowDef *`，本片恒 `None`）；
+  - `WindowDef`（上游字段镜像；`OVER`/`WINDOW` 显式拒绝，仅作 union 载荷）；
+  - `Node::List(Vec<Node>)` 对应上游 `List *`（`A_Expr.rexpr` 的
+    IN/BETWEEN 列表；与上游 `IsA(x, List)` 一致）；
+  - `AExprKind` 补齐上游 14 个判别值（本片构造 `Op`/`In`/`Like`/`ILike`/
+    `Between` 族）；`CoercionForm` 4 值；
+  - `CoreYySType` 补 `windef: Option<WindowDef>`（`%type <windef>`）。
+- unparse（`src/dialect/pg/unparse.rs`）：
+  - 引入优先级渲染（OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE < Op <
+    `+ -` < `* / %` < `^` < UMINUS），只在**必要**处补括号；比较（非结合）
+    两侧同级都加括号，左结合运算符右侧同级加括号，同种 `BoolExpr` 嵌套加
+    括号以保住树形；括号不产生 AST 节点；
+  - `BoolExpr`：AND/OR 以 ` AND `/` OR ` 连接扁平参数；NOT 一元；
+  - `NullTest`：`arg IS [NOT] NULL`；
+  - `A_Expr`：`Op`（含一元，`-x` 无空格）、`IN (a, b)` / `NOT IN`、
+    `[NOT] LIKE/ILIKE`（`like_escape` 形态渲染为 `pat ESCAPE esc`）、
+    BETWEEN 四形态；
+  - `FuncCall`：`name(args)` / `name(*)` / `name(args ORDER BY …)`；
+    装饰字段非默认（FILTER/OVER/WITHIN GROUP/DISTINCT/VARIADIC）或函数名
+    含非 String 分量时输出 `/* unsupported: … */`，不静默丢语义；
+  - `count(ALL x)` 与 `count(x)` 的 AST 相同（ALL 不记录），canonical 去掉
+    `ALL`；`ISNULL`/`NOTNULL` canonical 为 `IS [NOT] NULL`（location 不变）。
+- roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
+  位置）同构（41 条）；非 canonical 输入（`- 1`、`ISNULL`、`count(ALL x)`、
+  括号组、`ESCAPE` 外的空白差异等）单独断言 canonical 文本。
+- 负例 span：WHERE 上下文里 `a AND` / `a IN` / `a IS` / `a BETWEEN 1 AND` /
+  `a LIKE 'x' ESCAPE` 均锚在最后一个 token；`SELECT NOT` 锚 NOT；
+  `SELECT f(` 锚 `(`。
+- 显式拒绝（新增 22 条拒绝臂）：见 §5.1.1；其中 `FILTER`/`OVER`/`WITHIN
+  GROUP`/聚合 `DISTINCT`/`VARIADIC` 的拒绝点在装饰子句/参数关键字上。
+
+## 5. 覆盖账本（2026-12-12 第六片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **146 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
-第五片 13），
-**106 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,925 条仍是 `TODO(adapt)` 桩**（146 + 106 + 1,925 = 2,177）。
+其中 **208 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
+第五片 13 + 第六片表达式 62），
+**98 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,871 条仍是 `TODO(adapt)` 桩**（208 + 98 + 1,871 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（146 条）
+### 5.1 已翻译（208 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -499,7 +600,50 @@ golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
 | 1823 / 1824 | `R_join_type_4` | `join_type: INNER_P` | `JoinType::Inner` |
 | 1827 / 1828 | `R_join_qual_2` | `join_qual: ON a_expr` | `$$ = $2`（与 WHERE 共用 `a_expr`） |
 
-### 5.1.1 显式拒绝臂（106 条，不计入已翻译）
+#### 第六片新增直译（62 条）
+
+编号写法同 §5.1（用户号 / yyn）。
+
+| 用户号/yyn | 产生式 | 翻译要点 |
+|---|---|---|
+| 1962 / 1963 | `a_expr: '+' a_expr` | `makeSimpleA_Expr(Op,"+",NULL,$2,@1)` |
+| 1963 / 1964 | `a_expr: '-' a_expr` | `doNegate($2,@1)`（整数/浮点折叠，location 改 `-`） |
+| 1964–1968 / 1965–1969 | `a_expr: a_expr '+'/'-'/'*'/'/'/'%' a_expr` | `A_Expr { Op, name, lexpr, rexpr, location:@2 }` |
+| 1978 / 1979 | `a_expr: a_expr AND a_expr` | `makeAndExpr`（同 op 左树扁平化，location 保持首个 AND） |
+| 1979 / 1980 | `a_expr: a_expr OR a_expr` | `makeOrExpr` |
+| 1980 / 1981 | `a_expr: NOT a_expr` | `makeNotExpr($2,@1)` |
+| 1981 / 1982 | `a_expr: NOT_LA a_expr` | 同上 |
+| 1982–1985 / 1983–1986 | `a_expr: [NOT_LA] LIKE a_expr [ESCAPE]` ×4 | `AEXPR_LIKE`（`~~`/`!~~`）；ESCAPE 包 `like_escape` FuncCall（location `@2`） |
+| 1986–1989 / 1987–1990 | `a_expr: [NOT_LA] ILIKE a_expr [ESCAPE]` ×4 | `AEXPR_ILIKE`（`~~*`/`!~~*`） |
+| 1994 / 1995 | `a_expr: a_expr IS NULL_P` | `NullTest { IsNull, arg, location:@2 }` |
+| 1995 / 1996 | `a_expr: a_expr ISNULL` | 同上 |
+| 1996 / 1997 | `a_expr: a_expr IS NOT NULL_P` | `NullTest { IsNotNull, … }` |
+| 1997 / 1998 | `a_expr: a_expr NOTNULL` | 同上 |
+| 2007–2010 / 2008–2011 | `a_expr: [NOT_LA] BETWEEN [SYMMETRIC] b_expr AND a_expr` ×4 | `A_Expr { Between 族, rexpr: List([low,high]), location:@2 }` |
+| 2011 / 2012 | `a_expr: a_expr IN_P in_expr` | `A_Expr { In, "=", rexpr: in_expr, location:@2 }` |
+| 2012 / 2013 | `a_expr: a_expr NOT_LA IN_P in_expr` | 同上（name `"<>"`） |
+| 2025 / 2026 | `b_expr: c_expr` | `$$ = $1` |
+| 2027 / 2028、2028 / 2029 | `b_expr: '+'/'-' b_expr` | 一元 `+` / `doNegate` |
+| 2029–2033 / 2030–2034 | `b_expr: b_expr '+'/'-'/'*'/'/'/'%' b_expr` | `A_Expr { Op, … }` |
+| 2035–2040 / 2036–2041 | `b_expr: b_expr 比较 b_expr` ×6 | `A_Expr { Op, "<"/">"/"="/"<="/">="/"<>" }` |
+| 2052 / 2053 | `c_expr: func_expr` | `$$ = $1` |
+| 2061 / 2062 | `func_application: func_name '(' ')'` | `FuncCall { args: NIL, ExplicitCall, @1 }` |
+| 2062 / 2063 | `func_application: func_name '(' func_arg_list opt_sort_clause ')'` | `FuncCall` + `agg_order = $4` |
+| 2065 / 2066 | `func_application: func_name '(' ALL func_arg_list opt_sort_clause ')'` | 同普通形态（`ALL` 不入 AST） |
+| 2067 / 2068 | `func_application: func_name '(' '*' ')'` | `FuncCall { args: NIL, agg_star: true }` |
+| 2068 / 2069 | `func_expr: func_application within_group_clause filter_clause over_clause` | `$$ = $1`；三装饰载荷为空断言（非空已在下述规则拒绝） |
+| 2071 / 2072 | `func_expr_windowless: func_application` | `$$ = $1` |
+| 2220 / 2221、2221 / 2222 | `func_arg_list` ×2 | `list_make1` / `lappend` |
+| 2222 / 2223 | `func_arg_expr: a_expr` | `$$ = $1` |
+| 2259 / 2260 | `in_expr: '(' expr_list ')'` | `$$ = Node::List($2)` |
+| 2153 / 2154 | `within_group_clause: %empty` | `Vec::new()`（非空形态显式拒绝） |
+| 2155 / 2156 | `filter_clause: %empty` | `Node::Empty`（非空形态显式拒绝） |
+| 2163 / 2164 | `over_clause: %empty` | `None`（非空形态显式拒绝；`CoreYySType.windef`） |
+| 2332 / 2333 | `func_name: type_function_name` | `list_make1(makeString($1))` |
+| 2333 / 2334 | `func_name: ColId indirection` | `check_func_name`：非 String 分量 → `syntax error`（锚 indirection） |
+| 2368–2370 / 2369–2371 | `type_function_name: IDENT / unreserved_keyword / type_func_name_keyword` | `$$ = $1`（keyword 载荷 → `str`） |
+
+### 5.1.1 显式拒绝臂（98 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -507,8 +651,17 @@ golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
 | 1805、1806 `joined_table` 的 NATURAL 形态 | 2 | `NATURAL JOIN is not supported`（锚 `@2` = NATURAL） |
 | 1826 `join_qual: USING '(' name_list ')' …` | 1 | `JOIN USING (…) is not supported`（锚 `@1` = USING） |
 | 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
-| `a_expr` 其余 60 条运算符/谓词（AND/OR/NOT/算术/LIKE/IS/BETWEEN/IN/…） | 60 | `a_expr form is not supported`，span 锚在运算符（`@1`） |
-| `c_expr` 其余 11 条（PARAM/case/func/subquery/ARRAY/row/GROUPING/…） | 11 | `c_expr form is not supported` |
+| `a_expr` 其余 31 条运算符/谓词（TYPECAST/COLLATE/`^`/SIMILAR/IS TRUE 族/IS DISTINCT/子查询 ANY/ALL/JSON 等） | 31 | `a_expr form is not supported`，span 锚在运算符/左操作数（`@1`） |
+| `c_expr` 其余 10 条（PARAM/case/subquery/EXISTS/ARRAY/row/GROUPING/…） | 10 | `c_expr form is not supported` |
+| 2026、2034、2041、2042、2043–2046 `b_expr`（TYPECAST / `^` / qual_Op ×2 / IS [NOT] DISTINCT / IS [NOT] DOCUMENT） | 8 | `type cast …` / `exponent operator …` / `custom operator is not supported` / `IS DISTINCT FROM is not supported` / `IS DOCUMENT is not supported` |
+| 2063、2064、2066 `func_application`（VARIADIC ×2 / DISTINCT） | 3 | `VARIADIC function arguments are not supported` / `aggregate DISTINCT is not supported` |
+| 2223、2224 `func_arg_expr` 命名实参（`:=` / `=>`） | 2 | `named function arguments are not supported` |
+| 2069、2070 `func_expr`（JSON 聚合 / func_expr_common_subexpr） | 2 | `JSON aggregate function is not supported` / `SQL function syntax is not supported (only generic function calls)` |
+| 2072、2073 `func_expr_windowless`（common subexpr / JSON 聚合） | 2 | 同上 |
+| 2258 `in_expr: select_with_parens` | 1 | `subquery in IN is not supported`（锚括号 SELECT 区间） |
+| 2152 `within_group_clause: WITHIN GROUP (…)` | 1 | `WITHIN GROUP is not supported` |
+| 2154 `filter_clause: FILTER (WHERE …)` | 1 | `FILTER clause is not supported` |
+| 2161、2162 `over_clause: OVER …` ×2 | 2 | `OVER clause is not supported` |
 | 1672–1675 `select_no_parens` 的 WITH 产生式 | 4 | `WITH clause is not supported`（锚 `@1`） |
 | 1685–1687 `with_clause`（WITH / WITH_LA / WITH RECURSIVE） | 3 | `WITH clause is not supported` |
 | 1702 `into_clause: INTO OptTempTableName` | 1 | `INTO clause in SELECT is not supported` |
@@ -560,7 +713,7 @@ golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,925 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
+- 其余 1,871 个动作臂未翻译（DML/DDL/utility/其余表达式运算符族等）。
 - 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
   `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
   `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
@@ -577,15 +730,19 @@ golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
   `JOIN … USING (…)` / 子查询 / 函数表 / `TABLESAMPLE` / 列别名表仍显式拒绝。
   受控偏差：`CROSS JOIN` 在上游是 `JOIN_INNER`，本镜像产生
   `JoinType::Cross`（语义等价，见 `docs/DEVIATIONS.md` D-32）。
-- WHERE/HAVING/ORDER BY/GROUP BY/ON 的表达式受同一 `a_expr` 子集限制：只支持
-  常量、列引用与 6 种二元比较；AND/OR/NOT/LIKE/IS/BETWEEN/IN/算术、函数/
-  子查询等 `a_expr`/`c_expr` 形式均显式拒绝。`LIMIT`/`OFFSET` 的计数表达式
-  同样走 `a_expr`，因此 `LIMIT 1 + 1` 会被拒绝；带符号值经
-  `select_fetch_first_value` 的 `'+'/'-'` 规则显式拒绝。因此 JOIN 的复杂
-  `ON` 谓词（`a AND b`、`a = b AND c = d`、`IS NULL` 等）仍不可用。
+- WHERE/HAVING/ORDER BY/GROUP BY/ON/LIMIT 的表达式走同一 `a_expr` 子集（第六片
+  已含布尔逻辑、IS NULL、IN、BETWEEN、LIKE/ILIKE、算术与通用函数调用）。
+  仍未译并显式拒绝：`^` / `qual_Op`（自定义运算符）、`TYPECAST`（`::`）、
+  `COLLATE`、`SIMILAR TO`、`IS TRUE/FALSE/UNKNOWN`、`IS [NOT] DISTINCT FROM`、
+  `AT TIME ZONE`、`IS DOCUMENT/NORMALIZED`、SQL/JSON 谓词、子查询 ANY/ALL、
+  CASE、CAST/COALESCE 等 SQL 特殊函数语法、`FILTER`/`OVER`/`WITHIN GROUP`/
+  聚合 `DISTINCT`/`VARIADIC`。`LIMIT`/`OFFSET` 的计数表达式同样走 `a_expr`，
+  因此 `LIMIT 1 + 1` 现已可解析（带符号 FETCH 值仍经
+  `select_fetch_first_value` 的 `'+'/'-'` 规则显式拒绝）。JOIN 的 `ON`
+  谓词与 WHERE 同面（`a AND b`、`a = b AND c = d`、`IS NULL` 等均可用）。
 - `LIMIT`/`FETCH` 与 `INNER`/`OUTER` 噪音词的 canonical 化（§4.3/§4.4）会改变
   字节位置，故只有 canonical 输入参与 `parse -> unparse -> parse` 的 span 同构断言。
-- `unparse` 只覆盖 §4.1–§4.4 子集；子集外节点输出 `/* unsupported: … */` 标记。
+- `unparse` 只覆盖 §4.1–§4.5 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -595,7 +752,7 @@ golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
 | AST 形态 | 重建 | 备注 |
 |---|---|---|
 | `RawStmt` / `SelectStmt.target_list` | `SELECT t1, t2` | 多语句 `; ` 分隔，末句无分号 |
-| `AConst { ival }` | `123` | 负整数需运算符族（未译） |
+| `AConst { ival }` | `123` / `-123` | 负值是 `doNegate` 折叠产物（location = `-`） |
 | `AConst { fval }` | FCONST 原文 | 保留输入拼写 |
 | `AConst { sval }` | `'…'` | 单引号加倍 |
 | `AConst { bool }` | `TRUE` / `FALSE` | |
@@ -613,7 +770,15 @@ golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
 | `JoinExpr { Cross }` | `larg CROSS JOIN rarg` | 无 `ON`；带 `quals` 时标记 unsupported |
 | `JoinExpr.alias` | `(连接树) AS x` | 连接别名必须括号形式 |
 | `JoinExpr.rarg: JoinExpr` | `(右子树连接树)` | `JOIN` 左结合，右子树必须括号 |
-| `A_Expr { kind: Op }` | `l OP r` | 嵌套 `A_Expr` 加括号；运算符取自 `name` 的 String 列表 |
+| `A_Expr { kind: Op }` | `l OP r` / 一元 `-x` / `+x` | 优先级渲染：必要时加括号；运算符取自 `name` 的 String 列表 |
+| `BoolExpr { And/Or }` | `a AND b AND c` | n 元扁平；同 op 嵌套加括号 |
+| `BoolExpr { Not }` | `NOT a` | 操作数低于 NOT 优先级时加括号 |
+| `NullTest` | `arg IS [NOT] NULL` | `ISNULL`/`NOTNULL` canonical 化为 `IS [NOT] NULL` |
+| `A_Expr { In }` | `a IN (1, 2)` / `a NOT IN (…)` | `rexpr: Node::List`；`name` = `=`/`<>` |
+| `A_Expr { Like/ILike }` | `a [NOT] LIKE/ILIKE p [ESCAPE e]` | ESCAPE 形态识别 `pg_catalog.like_escape` |
+| `A_Expr { Between 族 }` | `a [NOT] BETWEEN [SYMMETRIC] lo AND hi` | `rexpr` 为二元 List |
+| `FuncCall` | `f(a, b)` / `f(*)` / `f(a ORDER BY b)` | 装饰字段非默认时标记 unsupported |
+| `Node::List`（独立出现） | `/* unsupported: List */` | 仅作为 IN/BETWEEN 的 `rexpr` 有意义 |
 | `SelectStmt.where_clause` | `WHERE expr` | `Node::Empty` = 无 WHERE |
 | `SelectStmt.group_clause` | `GROUP BY [DISTINCT] e, …` | `GROUP BY ALL` canonical 化去掉 `ALL` |
 | `SelectStmt.having_clause` | `HAVING expr` | `Node::Empty` = 无 HAVING |
@@ -633,7 +798,7 @@ golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第五片后 = 1,925）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第六片后 = 1,871）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -643,4 +808,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_distinct_order_limit'
 # 8) 第五片 golden（JOIN 族：各 jointype/括号/别名/链式 + 负例 span + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_join_roundtrip'
+# 9) 第六片 golden（表达式族：布尔/IS NULL/IN/BETWEEN/LIKE/算术/函数调用）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_roundtrip'
 ```
