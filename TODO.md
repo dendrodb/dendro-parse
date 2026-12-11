@@ -96,34 +96,38 @@
   - 验收：目录/依赖边界 + oracle 测试说明。
 
 - [ ] **PP10b PG 动作族直译**
-  - 现状（2026-12-12 第四片）：已直译 **133** 条规则（首片 16 + 第二片 28 +
-    第三片 28 + 第四片 61），另有 **105** 条未译动作改为显式拒绝
+  - 现状（2026-12-12 第五片）：已直译 **146** 条规则（首片 16 + 第二片 28 +
+    第三片 28 + 第四片 61 + 第五片 JOIN 13），另有 **106** 条未译动作改为显式拒绝
     （`yyerror` + `YYERROR`），账本见
     [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)。
     `pg::parse()` 返回 `ParseTree`，覆盖 `SELECT` 的整数/浮点/字符串/位串/
     布尔/NULL 常量、列引用（`col`/`schema.col`/`t.*`）、target 别名
-    （`AS ColLabel`/`BareColLabel`）、`SELECT *`、基础 FROM（裸表 /
-    `schema.t` / `db.schema.t` / `AS` 与裸别名 / `ONLY` / 逗号列表）、
+    （`AS ColLabel`/`BareColLabel`）、`SELECT *`、FROM（裸表 /
+    `schema.t` / `db.schema.t` / `AS` 与裸别名 / `ONLY` / 逗号列表 +
+    `CROSS JOIN` / `[INNER] JOIN … ON` / `LEFT|RIGHT|FULL [OUTER] JOIN … ON`
+    / 括号连接树 / 连接别名 / 链式连接）、
     `WHERE` 的布尔常量/6 种二元比较、`SELECT DISTINCT [ON (…)]`、
     `GROUP BY [DISTINCT]`/`HAVING`、`ORDER BY … [ASC|DESC] [NULLS FIRST|LAST]`、
     `LIMIT`/`OFFSET`（含 `LIMIT ALL`、`FETCH FIRST … ONLY/WITH TIES`，
-    无计数 FETCH 保留 `location=-1`）；位置均为字节偏移。FROM 的 JOIN/子查询/
-    函数表/列别名表、AND/OR 等未译表达式族、`WITH`/`INTO`/`WINDOW`/
-    `FOR UPDATE|SHARE`/`ORDER BY USING`/grouping set 族/`LIMIT #,#` 显式拒绝。
+    无计数 FETCH 保留 `location=-1`）；位置均为字节偏移。`NATURAL JOIN`/
+    `JOIN … USING`/子查询/函数表/列别名表、AND/OR 等未译表达式族、
+    `WITH`/`INTO`/`WINDOW`/`FOR UPDATE|SHARE`/`ORDER BY USING`/grouping set 族/
+    `LIMIT #,#` 显式拒绝。
     `pg::unparse()`（`src/dialect/pg/unparse.rs`）对同一子集做 canonical 重建，
     `parse -> unparse -> parse` AST 同构测试在
     `tests/pg_consts_roundtrip.rs`（13 例）、
-    `tests/pg_from_where_roundtrip.rs`（16 例）与
-    `tests/pg_distinct_order_limit.rs`（19 例，含负例 span/显式拒绝）。
-    其余 **1,939** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）。
+    `tests/pg_from_where_roundtrip.rs`（16 例）、
+    `tests/pg_distinct_order_limit.rs`（19 例）与
+    `tests/pg_join_roundtrip.rs`（12 例，含负例 span/显式拒绝）。
+    其余 **1,925** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）。
   - 要求：按规则族把 C 动作译成 Rust（`RULE_C_ACTION`/`RULE_TEXT` 对照），逐批
     golden 驱动；每批一个原子提交。下一批建议：类型化字面量
     （`ConstTypename Sconst`/`ConstInterval`，当前静默桩）→ 括号 SELECT
     （`select_with_parens`，当前静默桩）→ `AND`/`OR`/`NOT` 与 `IS NULL`
     （解锁 HAVING/ORDER BY/LIMIT 的表达式面）→ 集合运算（`UNION` 等）。
   - 验收：PG 常用语句 AST 非空且与上游语义一致；未译产生式必须显式 Unsupported，
-    禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、未译
-    a_expr/c_expr 族与第四片子句族已显式拒绝）。
+    禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
+    连接族、未译 a_expr/c_expr 族与第四/五片子句族已显式拒绝）。
 
 - [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE 片 + ORDER/LIMIT 片已开）**
   - 现状（2026-12-12，三片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用

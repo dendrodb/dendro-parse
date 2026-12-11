@@ -18072,9 +18072,7 @@ $$ = ast::Node::RangeVar(rv);
 
 // C: 					$$ = (Node *) $1;
 
-  // JOIN 族（JoinExpr）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "JOIN in FROM is not supported");
-  YYERROR();
+$$ = ast::Node::JoinExpr($1);
 }
 			| '(' joined_table ')' alias_clause
 				{
@@ -18082,9 +18080,10 @@ $$ = ast::Node::RangeVar(rv);
 // C: 					$2->alias = $4;
 // C: 					$$ = (Node *) $2;
 
-  // 带括号的 JOIN 未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "parenthesized JOIN in FROM is not supported");
-  YYERROR();
+// 带括号的连接树可再挂别名：`(t JOIN u ON …) AS x`。
+let mut j: ast::JoinExpr = $2;
+j.alias = $4;
+$$ = ast::Node::JoinExpr(j);
 }
 		;
 
@@ -18112,7 +18111,8 @@ joined_table:
 
 // C: 					$$ = $2;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 括号不产生 AST 节点（与上游同）：`(a JOIN b ON …)` 直接返回内层树。
+$$ = $2;
 }
 			| table_ref CROSS JOIN table_ref
 				{
@@ -18129,7 +18129,17 @@ joined_table:
 // C: 					n->quals = NULL;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游把 CROSS JOIN 归为 JOIN_INNER；本镜像保留 Cross 判别值以便
+// unparse 区分书写形态（无 ON，见 ast::JoinType 注释与账本 §4.4）。
+let mut n = ast::JoinExpr::default();
+n.jointype = ast::JoinType::Cross;
+n.is_natural = false;
+n.larg = Box::new($1);
+n.rarg = Box::new($4);
+n.using_clause = Vec::new();
+n.join_using_alias = None;
+n.quals = Box::new(ast::Node::Empty);
+$$ = n;
 }
 			| table_ref join_type JOIN table_ref join_qual
 				{
@@ -18153,7 +18163,14 @@ joined_table:
 // C: 					}
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// USING 形态在 join_qual 动作里已显式拒绝，$5 只可能是 ON 的 a_expr。
+let mut n = ast::JoinExpr::default();
+n.jointype = $2;
+n.is_natural = false;
+n.larg = Box::new($1);
+n.rarg = Box::new($4);
+n.quals = Box::new($5);
+$$ = n;
 }
 			| table_ref JOIN table_ref join_qual
 				{
@@ -18178,7 +18195,13 @@ joined_table:
 // C: 					}
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::JoinExpr::default();
+n.jointype = ast::JoinType::Inner;
+n.is_natural = false;
+n.larg = Box::new($1);
+n.rarg = Box::new($3);
+n.quals = Box::new($4);
+$$ = n;
 }
 			| table_ref NATURAL join_type JOIN table_ref
 				{
@@ -18194,7 +18217,9 @@ joined_table:
 // C: 					n->quals = NULL; /* fill later */
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // NATURAL JOIN 隐式列匹配未建模：显式拒绝（锚在 NATURAL）。
+  yyerror(&yyflocs[(2) - 1], "NATURAL JOIN is not supported");
+  YYERROR();
 }
 			| table_ref NATURAL JOIN table_ref
 				{
@@ -18211,7 +18236,9 @@ joined_table:
 // C: 					n->quals = NULL; /* fill later */
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // NATURAL JOIN 隐式列匹配未建模：显式拒绝（锚在 NATURAL）。
+  yyerror(&yyflocs[(2) - 1], "NATURAL JOIN is not supported");
+  YYERROR();
 }
 		;
 
@@ -18284,11 +18311,14 @@ opt_alias_clause_for_join_using:
 // C: 					$$->aliasname = $2;
 // C: 					/* the column name list will be inserted later */
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 仅在 JOIN … USING 路径可达；USING 本身在 join_qual 动作显式拒绝。
+let mut a = ast::Alias::default();
+a.aliasname = $2;
+$$ = Some(a);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = None;
 }
 		;
 
@@ -18342,19 +18372,19 @@ func_alias_clause:
 
 join_type:	FULL opt_outer							{
 // C:  $$ = JOIN_FULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JoinType::Full;
 }
 			| LEFT opt_outer						{
 // C:  $$ = JOIN_LEFT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JoinType::Left;
 }
 			| RIGHT opt_outer						{
 // C:  $$ = JOIN_RIGHT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JoinType::Right;
 }
 			| INNER_P								{
 // C:  $$ = JOIN_INNER;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JoinType::Inner;
 }
 		;
 
@@ -18380,14 +18410,18 @@ join_qual: USING '(' name_list ')' opt_alias_clause_for_join_using
 
 // C: 					$$ = (Node *) list_make2($3, $5);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // JOIN … USING (…) 的列名合并语义未建模：显式拒绝（锚在 USING）。
+  yyerror(&yyflocs[(1) - 1], "JOIN USING (…) is not supported");
+  YYERROR();
 }
 			| ON a_expr
 				{
 
 // C: 					$$ = $2;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 与上游区分 ON/USING 的 `IsA($5, List)` 判定等价：USING 已在上一条
+// 规则显式拒绝，本规则只会是 ON 谓词。
+$$ = $2;
 }
 		;
 

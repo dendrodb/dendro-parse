@@ -8,7 +8,9 @@
 //!   `B'...'` / `X'...'` 前缀；标识符仅在语法位置不接受该关键字（或非常规
 //!   字符）时加双引号，裸写关键字不改变再解析结果；
 //! - `SELECT *` 由 `ColumnRef { fields: [A_Star] }` 还原为 `*`；
-//! - FROM 项为 `RangeVar`：`[ONLY ][catalog.][schema.]relname [AS alias]`;
+//! - FROM 项为 `RangeVar`：`[ONLY ][catalog.][schema.]relname [AS alias]`；
+//!   连接树为 `JoinExpr`：`larg <JOIN 关键字> rarg ON quals`，`(…) AS alias`
+//!   形式保留括号，右子树是连接树时加括号（`JOIN` 左结合）；
 //! - WHERE 为二元 `A_Expr`：`l OP r`（嵌套比较加括号）；
 //! - `DISTINCT` / `DISTINCT ON (…)`、`GROUP BY [DISTINCT] …`、`HAVING …`、
 //!   `ORDER BY … [ASC|DESC] [NULLS FIRST|LAST]` 按原语义重建；
@@ -23,8 +25,8 @@
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    AConst, AExpr, AExprKind, ColumnRef, LimitOption, Node, ParseTree, RangeVar, SelectStmt,
-    SortBy, SortByDir, SortByNulls,
+    AConst, AExpr, AExprKind, ColumnRef, JoinExpr, JoinType, LimitOption, Node, ParseTree,
+    RangeVar, SelectStmt, SortBy, SortByDir, SortByNulls,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -258,11 +260,74 @@ fn expr_sql(node: &Node) -> String {
     }
 }
 
-/// FROM 项：本片只支持裸表（`RangeVar`，可带别名）。
+/// FROM 项：裸表（`RangeVar`，可带别名）或连接树（`JoinExpr`）。
 fn from_item_sql(node: &Node) -> String {
     match node {
         Node::RangeVar(rv) => rangevar_sql(rv),
+        Node::JoinExpr(j) => join_sql(j),
         other => unsupported(other),
+    }
+}
+
+/// `JoinExpr` → SQL。
+///
+/// - 连接别名：`(<连接树>) AS x`（上游只允许括号形式挂别名）；
+/// - `NATURAL` / `USING` 本片不可达（解析期显式拒绝），若手工构造则标记
+///   unsupported，绝不静默丢掉列匹配语义。
+fn join_sql(j: &JoinExpr) -> String {
+    if j.is_natural || !j.using_clause.is_empty() || j.join_using_alias.is_some() {
+        return "/* unsupported: JoinExpr NATURAL/USING */".to_string();
+    }
+    let mut out = join_core_sql(j);
+    if let Some(a) = &j.alias {
+        out = format!("({}) AS {}", out, ident(&a.aliasname, IdentCtx::Column));
+        if !a.colnames.is_empty() {
+            out.push_str(" /* unsupported: Alias.colnames */");
+        }
+    }
+    out
+}
+
+/// 连接主体：`larg <JOIN> rarg [ON quals]`（不含连接别名）。
+///
+/// 关键字口径（AST 不记录 `INNER`/`OUTER` 噪音词，canonical 化）：
+/// `Inner` → `JOIN`，`Left`→`LEFT JOIN`，`Right` → `RIGHT JOIN`，
+/// `Full` → `FULL JOIN`，`Cross` → `CROSS JOIN`（无 `ON`）。
+fn join_core_sql(j: &JoinExpr) -> String {
+    let mut out = join_operand_sql(&j.larg, false);
+    out.push(' ');
+    out.push_str(match j.jointype {
+        JoinType::Inner => "JOIN",
+        JoinType::Left => "LEFT JOIN",
+        JoinType::Right => "RIGHT JOIN",
+        JoinType::Full => "FULL JOIN",
+        JoinType::Cross => "CROSS JOIN",
+    });
+    out.push(' ');
+    out.push_str(&join_operand_sql(&j.rarg, true));
+    if j.jointype == JoinType::Cross {
+        if !j.quals.is_empty() {
+            out.push_str(" /* unsupported: CROSS JOIN quals */");
+        }
+    } else if j.quals.is_empty() {
+        out.push_str(" /* unsupported: JOIN without ON */");
+    } else {
+        out.push_str(" ON ");
+        out.push_str(&expr_sql(&j.quals));
+    }
+    out
+}
+
+/// 连接操作数。`JOIN` 左结合，因此：
+/// - 右子树是连接树时**必须加括号**（否则会变成左深树）；
+/// - 左子树是连接树时无需括号（再解析仍是同一棵左深树），但带连接别名的
+///   子树由 [`join_sql`] 自行包成 `(…) AS alias`。
+fn join_operand_sql(node: &Node, right: bool) -> String {
+    match node {
+        Node::JoinExpr(j) if j.alias.is_some() => join_sql(j),
+        Node::JoinExpr(j) if right => format!("({})", join_core_sql(j)),
+        Node::JoinExpr(j) => join_core_sql(j),
+        other => from_item_sql(other),
     }
 }
 
@@ -457,6 +522,7 @@ fn node_kind(node: &Node) -> &'static str {
         Node::AStar => "A_Star",
         Node::ColumnRef(_) => "ColumnRef",
         Node::RangeVar(_) => "RangeVar",
+        Node::JoinExpr(_) => "JoinExpr",
         Node::AExpr(_) => "A_Expr",
         Node::SortBy(_) => "SortBy",
     }

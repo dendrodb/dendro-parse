@@ -148,6 +148,31 @@ EXPLAIN。
   `d2827735b156802c3bc3ac7b243032fdf9942804732517bf0266862a398356c9`。
   账本见 `docs/ACTION-TRANSLATION.md` §4.3/§5。
 
+### PP10b 第五片（2026-12-12）
+
+- FROM 的 JOIN 族：`CROSS JOIN`、`[INNER] JOIN … ON`、
+  `LEFT/RIGHT/FULL [OUTER] JOIN … ON`，含括号连接树
+  （`'(' joined_table ')'` 与 `'(' joined_table ')' alias_clause`）与链式连接：
+  新增 13 条直译（累计 146 条），新增 3 条显式拒绝（`NATURAL JOIN` ×2、
+  `JOIN … USING (…)` ×1），累计拒绝 106 条，剩余桩 1,925 条。
+- AST：新增 `JoinExpr`（`jointype/is_natural/larg/rarg/using_clause/
+  join_using_alias/quals/alias/rtindex`）与 `JoinType`
+  （`Inner/Left/Right/Full/Cross`）；`Node::JoinExpr`；`CoreYySType` 补
+  `jexpr`/`jtype`。上游 `JoinExpr` 无 `location`，区间由子节点携带。
+  `CROSS JOIN` 上游归 `JOIN_INNER`，本镜像保留 `Cross` 以区分书写形态
+  （语义等价，偏差登记 `docs/DEVIATIONS.md` D-32）。
+- unparse：`FROM` 连接树 canonical 重建（`INNER`/`OUTER` 省略、连接别名
+  括号化、右子树连接树加括号、`CROSS JOIN` 无 `ON`）。
+- 测试：`tests/pg_join_roundtrip.rs`（12 例：AST/位置、各 jointype、
+  表别名与连接别名、括号/链式、ON 与 WHERE 同一 `a_expr`、canonical 文本、
+  `parse -> unparse -> parse` span 同构、负例 span、NATURAL/USING/
+  LATERAL/TABLESAMPLE/函数表/子查询显式拒绝）。
+  `tests/pg_from_where_roundtrip.rs` 的 JOIN 拒绝断言改为 LATERAL。
+  全量 `cargo test -p dendro-parse` 通过（16G 编译 / 1G 运行口径）。
+- 生成物：`parser_gen.rs` 56,018 行，sha256
+  `89765ca556d76527027a3a01e9f672539d3b4469a7e7e00a1fde2cf4d05ca494`。
+  账本见 `docs/ACTION-TRANSLATION.md` §4.4/§5。
+
 ## P1 入口（续作指引）
 
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定
