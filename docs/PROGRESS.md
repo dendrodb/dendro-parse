@@ -72,6 +72,16 @@ cargo run -p dendro-parse --bin regen -- sqlite
   Unsupported 带产生式名（tests/error_spans.rs）。
 - 测试合计 21 个用例 0 失败，编译零警告。
 
+### 前缀 fuzz 回归（2026-12-12）
+
+- `tests/sqlite_fuzz.rs`：随机 token/字节/变异 2000 轮 + supported 语句截断前缀 +
+  **全部 corpus 语句的截断前缀**（每 3 个 char 边界）均不得 panic。
+- 首轮暴露并修复 7 处动作直译缺陷（详见提交）：`WITH RECURSIVE` 栈槽错位、
+  `COLLATE`/`FOREIGN KEY`/`ALTER TABLE`/`setlist` 向量 rhs 索引、
+  `DEFAULT scantok` 取值类型、`WINDOW` 多定义与 `conslist` 的 None 归一。
+- corpus e2e：checked 1300→**1403**，gaps 858→**854**，panic gap **0**；
+  回归下限提高到 1400。
+
 ### 已支持面（P0）
 
 SELECT 族（复合/CTE/joins/子查询/窗口含 EXCLUDE/FILTER/DISTINCT/VALUES/ORDER/LIMIT）；
