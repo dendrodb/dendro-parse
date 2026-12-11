@@ -108,8 +108,18 @@ EXPLAIN。
 - 机制与账本：`docs/ACTION-TRANSLATION.md`（编号映射、重生成命令、覆盖表、
   默认值风险表）；入口 `pg::parse()`，AST 在 `src/dialect/pg/ast.rs`。
 - 测试：`tests/pg_ast_select.rs`（AST 形状/位置/分号 stmt_len + SELEC 负例）。
-- 剩余：2,161 个动作臂仍为桩；未译 = bison 默认 `$$ = $1`（会静默空值），
-  非整数常量与 FROM/WHERE 族是下一批。
+
+### PP10b 第二片（2026-12-12）
+
+- 非整数常量（SCONST/FCONST/BCONST/XCONST/TRUE/FALSE/NULL）+ 列引用
+  （`col`/`schema.col`/`t.*`）+ target 别名（`AS ColLabel`/`BareColLabel`）：
+  新增 28 条直译（累计 44 条）。
+- `pg::unparse()`（`src/dialect/pg/unparse.rs`）对已支持子集做 canonical 重建；
+  `tests/pg_consts_roundtrip.rs` 验证 AST 字段/位置、canonical 文本与
+  `parse -> unparse -> parse` 同构，并覆盖负例 span 与下标族显式拒绝。
+- 剩余：2,133 个动作臂仍为桩；未译 = bison 默认 `$$ = $1`（会静默空值）。
+  下一批：类型化字面量（当前静默桩）→ `SELECT *` → FROM/WHERE 族。
+  账本与重生成结果见 `docs/ACTION-TRANSLATION.md` §2/§5。
 - 资源注记：`parser_gen.rs` 单文件 ~55k 行，rustc 在 1G `ulimit -v` 下 SIGABRT；
   编译按 HANDOFF 用 16G，测试二进制仍按 1G 运行。
 

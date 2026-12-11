@@ -39,6 +39,9 @@ pub struct PgToken {
     pub sval: Option<String>,
     /// yylval.ival：ICONST / PARAM
     pub ival: Option<i64>,
+    /// yylval.keyword：关键字 token 的 kwlist 规范拼写（小写），与上游
+    /// `GetScanKeyword(kwnum, ...)` 一致；非关键字 token 为 None。
+    pub keyword: Option<String>,
 }
 
 impl PgToken {
@@ -168,11 +171,16 @@ impl<'a> PgLexer<'a> {
     }
 
     fn tok(&self, sym: i32, start: usize, end: usize) -> PgToken {
-        PgToken { sym, start, end, sval: None, ival: None }
+        PgToken { sym, start, end, sval: None, ival: None, keyword: None }
     }
 
     fn tok_s(&self, sym: i32, start: usize, end: usize, s: String) -> PgToken {
-        PgToken { sym, start, end, sval: Some(s), ival: None }
+        PgToken { sym, start, end, sval: Some(s), ival: None, keyword: None }
+    }
+
+    /// 关键字 token：载荷走 yylval.keyword（上游 `%token <keyword>`）。
+    fn tok_k(&self, sym: i32, start: usize, end: usize, k: String) -> PgToken {
+        PgToken { sym, start, end, sval: None, ival: None, keyword: Some(k) }
     }
 
     fn err_tok(&mut self, start: usize, end: usize, msg: &str) -> PgToken {
@@ -235,6 +243,7 @@ impl<'a> PgLexer<'a> {
                 end: self.pos,
                 sval: None,
                 ival: None,
+                keyword: None,
             },
         };
         let nxt_name = cur_name(nxt.sym);
@@ -387,7 +396,8 @@ impl<'a> PgLexer<'a> {
         if (c == b'n' || c == b'N') && self.b(start + 1) == b'\'' {
             self.pos += 1;
             return Some(match keyword_map().get("nchar").copied() {
-                Some(sym) => self.tok(sym, start, start + 1),
+                // 上游 NCHAR 规则：yylval.keyword = "nchar"
+                Some(sym) => self.tok_k(sym, start, start + 1, "nchar".to_string()),
                 None => self.tok_s(sym_by_name("IDENT"), start, start + 1, "n".into()),
             });
         }
@@ -451,6 +461,7 @@ impl<'a> PgLexer<'a> {
                 end,
                 sval: None,
                 ival: Some(ival),
+                keyword: None,
             });
         }
         // dollar-quote
@@ -548,7 +559,8 @@ impl<'a> PgLexer<'a> {
             let lower = word.to_ascii_lowercase();
             if let Some(&sym) = keyword_map().get(lower.as_str()) {
                 self.pos = end;
-                return Some(self.tok(sym, start, end));
+                // 上游：yylval.keyword = GetScanKeyword(kwnum)（kwlist 规范小写）。
+                return Some(self.tok_k(sym, start, end, lower));
             }
             self.pos = end;
             let ident = self.downcase_truncate(&word_bytes);
@@ -770,7 +782,14 @@ impl<'a> PgLexer<'a> {
         let v = i32::from_str_radix(digits, base).ok();
         self.pos = end;
         match v {
-            Some(i) => PgToken { sym: sym_by_name("ICONST"), start, end, sval: None, ival: Some(i as i64) },
+            Some(i) => PgToken {
+                sym: sym_by_name("ICONST"),
+                start,
+                end,
+                sval: None,
+                ival: Some(i as i64),
+                keyword: None,
+            },
             None => self.tok_s(sym_by_name("FCONST"), start, end, text),
         }
     }

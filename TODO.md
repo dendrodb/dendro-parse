@@ -67,13 +67,18 @@
   - 验收：目录/依赖边界 + oracle 测试说明。
 
 - [ ] **PP10b PG 动作族直译**
-  - 现状（2026-12-12）：首片 `SELECT <integer-literal>` 已落地——16 条规则直译
-    （规则号/产物见 [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)），
-    `pg::parse()` 返回 `ParseTree`（`RawStmt`/`SelectStmt`/`ResTarget`/`A_Const`，
-    含字节偏移位置）；golden + `SELEC` 负例在 `tests/pg_ast_select.rs`。
-    其余 **2,161** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）。
+  - 现状（2026-12-12 第二片）：已直译 **44** 条规则（首片 16 + 第二片 28），
+    账本见 [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)。
+    `pg::parse()` 返回 `ParseTree`，覆盖 `SELECT` 的整数/浮点/字符串/位串/
+    布尔/NULL 常量、列引用（`col`/`schema.col`/`t.*`）、target 别名
+    （`AS ColLabel`/`BareColLabel`），位置均为字节偏移；
+    `pg::unparse()`（`src/dialect/pg/unparse.rs`）对同一子集做 canonical 重建，
+    `parse -> unparse -> parse` AST 同构测试在
+    `tests/pg_consts_roundtrip.rs`（13 例，含负例 span）。
+    其余 **2,133** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）。
   - 要求：按规则族把 C 动作译成 Rust（`RULE_C_ACTION`/`RULE_TEXT` 对照），逐批
-    golden 驱动；每批一个原子提交。下一批建议：非整数常量（SCONST/FCONST/
-    TRUE/NULL）→ 列引用 `columnref` → `FROM`/`WHERE`，同时补齐 §5.2 的默认覆盖风险表。
+    golden 驱动；每批一个原子提交。下一批建议：类型化字面量
+    （`ConstTypename Sconst`/`ConstInterval`，当前静默桩）→ `SELECT *` →
+    `FROM`/`WHERE`，同时补齐账本 §5.2 的默认覆盖风险表。
   - 验收：PG 常用语句 AST 非空且与上游语义一致；未译产生式必须显式 Unsupported，
-    禁止静默空值（当前 v0 桩行为待收敛）。
+    禁止静默空值（当前 v0 桩行为待收敛；下标族已由 `columnref` 动作显式拒绝）。

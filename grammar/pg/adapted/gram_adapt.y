@@ -20278,7 +20278,7 @@ b_expr:		c_expr
  */
 c_expr:		columnref								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| AexprConst							{
 // C:  $$ = $1;
@@ -22262,15 +22262,42 @@ columnref:	ColId
 				{
 
 // C: 					$$ = makeColumnRef($1, NIL, @1, yyscanner);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let mut c = ast::ColumnRef::default();
+c.fields = vec![ast::Node::String(name)];
+c.location = @1.first as i32;
+$$ = ast::Node::ColumnRef(c);
 }
 			| ColId indirection
 				{
 
 // C: 					$$ = makeColumnRef($1, $2, @1, yyscanner);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let indirection: Vec<ast::Node> = $2;
+let mut fields: Vec<ast::Node> = vec![ast::Node::String(name)];
+let mut rejected = false;
+for f in indirection {
+    match f {
+        ast::Node::String(s) => fields.push(ast::Node::String(s)),
+        ast::Node::AStar => {
+            // 上游 ColumnRef：'*' 只能是字段选择末尾，后续元素被截断丢弃。
+            fields.push(ast::Node::AStar);
+            break;
+        }
+        // '[' a_expr ']' / '[' opt_slice_bound ':' ... ']' 动作未翻译，
+        // 默认值落到 Node::Empty：显式拒绝，避免静默造出错误列引用。
+        _ => rejected = true,
+    }
+}
+let mut c = ast::ColumnRef::default();
+c.fields = fields;
+c.location = @1.first as i32;
+$$ = ast::Node::ColumnRef(c);
+if rejected {
+    // YYERROR 本身不产生诊断；带上列引用起点显式报告，避免落到 START 哨兵。
+    yyerror(&yyflocs[(1) - 1], "subscripting is not supported");
+    YYERROR();
+}
 }
 		;
 
@@ -22279,15 +22306,13 @@ indirection_el:
 				{
 
 // C: 					$$ = (Node *) makeString($2);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::String($2);
 }
 			| '.' '*'
 				{
 
 // C: 					$$ = (Node *) makeNode(A_Star);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::AStar;
 }
 			| '[' a_expr ']'
 				{
@@ -22329,11 +22354,13 @@ opt_slice_bound:
 indirection:
 			indirection_el							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| indirection indirection_el			{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($2);
+$$ = list;
 }
 		;
 
@@ -22629,8 +22656,13 @@ target_el:	a_expr AS ColLabel
 // C: 					$$->indirection = NIL;
 // C: 					$$->val = (Node *) $1;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let expr: ast::Node = $1;
+let alias: String = $3;
+let mut rt = ast::ResTarget::default();
+rt.name = Some(alias);
+rt.val = Box::new(expr);
+rt.location = @1.first as i32;
+$$ = rt;
 }
 			| a_expr BareColLabel
 				{
@@ -22640,8 +22672,13 @@ target_el:	a_expr AS ColLabel
 // C: 					$$->indirection = NIL;
 // C: 					$$->val = (Node *) $1;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let expr: ast::Node = $1;
+let alias: String = $2;
+let mut rt = ast::ResTarget::default();
+rt.name = Some(alias);
+rt.val = Box::new(expr);
+rt.location = @1.first as i32;
+$$ = rt;
 }
 			| a_expr
 				{
@@ -22735,7 +22772,7 @@ name:		ColId									{
 
 attr_name:	ColLabel								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 };
 
 file_name:	Sconst									{
@@ -22782,22 +22819,28 @@ $$ = ast::Node::AConst(c);
 				{
 
 // C: 					$$ = makeFloatConst($1, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.fval = Some($1);
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 			| Sconst
 				{
 
 // C: 					$$ = makeStringConst($1, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.sval = Some($1);
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 			| BCONST
 				{
 
 // C: 					$$ = makeBitStringConst($1, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.bsval = Some($1);
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 			| XCONST
 				{
@@ -22808,8 +22851,10 @@ $$ = ast::Node::AConst(c);
 // C: 					 * <bit string literal> or a <hex string literal>.
 // C: 					 */
 // C: 					$$ = makeBitStringConst($1, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.bsval = Some($1);
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 			| func_name Sconst
 				{
@@ -22889,22 +22934,28 @@ $$ = ast::Node::AConst(c);
 				{
 
 // C: 					$$ = makeBoolAConst(true, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.bool = Some(true);
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 			| FALSE_P
 				{
 
 // C: 					$$ = makeBoolAConst(false, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.bool = Some(false);
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 			| NULL_P
 				{
 
 // C: 					$$ = makeNullAConst(@1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.isnull = true;
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 		;
 
@@ -22914,7 +22965,7 @@ $$ = $1;
 };
 Sconst:		SCONST									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 };
 
 SignedIconst: Iconst								{
@@ -23137,15 +23188,15 @@ plassign_equals: COLON_EQUALS
  */
 ColId:		IDENT									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| unreserved_keyword					{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| col_name_keyword						{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -23190,23 +23241,23 @@ NonReservedWord:	IDENT							{
  */
 ColLabel:	IDENT									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| unreserved_keyword					{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| col_name_keyword						{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| type_func_name_keyword				{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| reserved_keyword						{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -23215,11 +23266,11 @@ ColLabel:	IDENT									{
  */
 BareColLabel:	IDENT								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| bare_label_keyword					{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 

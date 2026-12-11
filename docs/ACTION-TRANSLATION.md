@@ -3,7 +3,7 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12。
+> 账本更新时间：2026-12-12（第二片：非整数常量 + 列引用 + 别名 + unparse）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -70,7 +70,14 @@ bison 原样复制动作文本（`$n`/`@n` 由 skeleton 宏展开），生成：
 - `$$` → `(yyval).<union-tag>`（赋值位置）。
 - `@n` → `yyflocs[n-1]`（`YyLoc { first, last }`，字节半开区间；`@2.first` 即 C 的 `@2`）。
 - `%union` 的 Rust 镜像 = `ast::CoreYySType`（`src/dialect/pg/ast.rs`），字段名必须与
-  上游 union 成员名一致（`node` / `list` / `target` / `ival` / …）。
+  上游 union 成员名一致（`node` / `list` / `target` / `ival` / `str` / `keyword`）。
+- `%type <str>` / `%token <str>` 与 `%type <keyword>` / `%token <keyword>` 是**两个**
+  union 成员（上游同为 `char *`）：接胶把词法器 `PgToken.sval` 写入 `str`、
+  `PgToken.keyword` 写入 `keyword`。关键字值的口径 = kwlist 规范小写拼写
+  （对应上游 `GetScanKeyword(kwnum)`），不是输入原文大小写。
+- 关键字类别规则（`unreserved_keyword: ABORT_P | …` 等）上游**没有动作**，
+  bison 默认 `$$ = $1`；Rust 骨架默认 `yyval = yyframe[0].clone()`（整 union 克隆），
+  因此 `keyword` 载荷会自动穿过这些规则，无需逐条翻译。
 
 ### 1.4 解析产物输出通道
 
@@ -92,7 +99,9 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**（本账本更新时连续两次生成的 sha256 相同）。
+- 输出对同一输入**逐字节可复现**。第二片实测（连续两次生成 sha256 相同）：
+  `sha256 69eb449b96a3840b305f793e8d3617b11d8e37a2bf0eadbbb207e2165f32a1c2`，
+  生成物 `55,514` 行，`grep -c "TODO(adapt)"` = `2,133`。
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
 - 改动 `parser_gen.rs` 后跑 `cargo test -p dendro-parse` 全量门禁。
@@ -110,7 +119,7 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 4. 重生成（§2）→ 加/改 golden → 全量测试。
 5. 在本文 §5 账本登记；每批一个原子提交。
 
-## 4. 首片：`SELECT <integer-literal>`
+## 4. 切片一：`SELECT <integer-literal>`
 
 入口：`dendro_parse::pg::parse(&str) -> Result<pg::ast::ParseTree, ParseError>`
 （`src/dialect/pg/bison_glue.rs`）。AST 定义：`src/dialect/pg/ast.rs`。
@@ -121,13 +130,45 @@ golden：`tests/pg_ast_select.rs`。
 location: 7 }`；`SELECT 1;` 的 `stmt_len=8`；负例 `SELEC 1` 返回
 `syntax error`，span = `[0,5)` / `1:1-1:6`。
 
-## 5. 覆盖账本（2026-12-12 首片）
+## 4.1 切片二：非整数常量 + 列引用 + 别名 + unparse
+
+golden：`tests/pg_consts_roundtrip.rs`（13 个用例）。
+
+- 常量：`SELECT 'x'` / `SELECT 1.5` / `SELECT TRUE, FALSE, NULL` /
+  `SELECT B'1010', X'1f'`。`AConst` 按上游 `A_Const` 建模：
+  `ival`（整数）、`fval`（FCONST 原文）、`sval`（SCONST 已解转义）、
+  `bool`（TRUE/FALSE）、`bsval`（位串原文，含 `b`/`x` 前缀）、`isnull`、
+  `location`。不变量：值字段至多一个为 `Some`。
+- 列引用：`SELECT col` / `SELECT schema.col` / `SELECT t.*` →
+  `ColumnRef { fields: [Node::String|Node::AStar], location }`。
+- 别名：`SELECT 1 AS one`（`ColLabel`）与 `SELECT 1 one`（`BareColLabel`）→
+  `ResTarget.name = Some("one")`；关键字别名（如 `AS select`）取值 = kwlist
+  规范小写拼写。
+- 关键字名：`ColId` 支持 IDENT / unreserved / col_name 关键字，`ColLabel`
+  另支持 type_func_name / reserved 关键字（上游同一分类）。
+- 负例：`SELECT 'x`（EOF 零宽 span `[9,9)`）、`SELECT 1 AS`（span 指向
+  最后一个 token `AS`，`[9,11)`）；`SELECT a[1]` 因下标族未译，由 `columnref`
+  动作显式报错 `subscripting is not supported`（span 锚在 `a`，`[7,8)`），
+  不产出丢了 `[1]` 的静默列引用。
+- unparse：`src/dialect/pg/unparse.rs`，导出
+  `dendro_parse::pg::unparse(&ParseTree) -> String`。覆盖上述常数/列引用/别名
+  子集：整数/浮点/布尔/NULL 原值、字符串 `''` 转义、位串 `B'…'`/`X'…'`、
+  多语句 `; ` 分隔且末句不带分号、别名统一 `AS`。关键字标识符按语法位置
+  决定是否加引号（`ColId` 只接受 unreserved/col_name；`ColLabel` 接受全部），
+  保证再解析 AST（含字节位置）同构。子集外节点渲染为
+  `/* unsupported: <kind> */`，不静默输出错误 SQL。
+- 尾分号口径：unparse 不追加尾分号。输入带尾分号时重建后仅 `stmt_len`
+  不同（如 `SELECT 1;` 的 8 → 0）；`parse -> unparse -> parse` 的同构测试
+  使用 canonical 无尾分号输入（多语句以 `; ` 分隔）。
+
+## 5. 覆盖账本（2026-12-12 第二片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **16 条已直译**，**2,161 条仍是 `TODO(adapt)` 桩**。
-（另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译。）
+其中 **44 条已直译**（首片 16 + 第二片 28），**2,133 条仍是 `TODO(adapt)` 桩**。
+（另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
+关键字类别规则即属此类。）
 
-### 5.1 已翻译（16 条）
+### 5.1 已翻译（44 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -141,18 +182,46 @@ location: 7 }`；`SELECT 1;` 的 `stmt_len=8`；负例 `SELEC 1` 返回
 | 1676 / 1677 | `R_select_clause_1` | `select_clause: simple_select` | `$$ = $1` |
 | 1678 / 1679 | `R_simple_select_1` | `simple_select: SELECT opt_all_clause opt_target_list into_clause from_clause where_clause group_clause having_clause window_clause` | 构造 `SelectStmt`，填 `target_list = $3` |
 | 1958 / 1959 | `R_a_expr_1` | `a_expr: c_expr` | `$$ = $1` |
+| 2047 / 2048 | `R_c_expr_1` | `c_expr: columnref` | `$$ = $1` |
 | 2048 / 2049 | `R_c_expr_2` | `c_expr: AexprConst` | `$$ = $1` |
+| 2268 / 2269 | `R_columnref_1` | `columnref: ColId` | `makeColumnRef`（fields = [name]） |
+| 2269 / 2270 | `R_columnref_2` | `columnref: ColId indirection` | `makeColumnRef`；String/A_Star 进 fields，`'*'` 之后截断；其余（未译下标族）→ `YYERROR` |
+| 2270 / 2271 | `R_indirection_el_1` | `indirection_el: '.' attr_name` | `makeString($2)` → `Node::String` |
+| 2271 / 2272 | `R_indirection_el_2` | `indirection_el: '.' '*'` | `makeNode(A_Star)` → `Node::AStar` |
+| 2276 / 2277 | `R_indirection_1` | `indirection: indirection_el` | `list_make1` |
+| 2277 / 2278 | `R_indirection_2` | `indirection: indirection indirection_el` | `lappend` |
 | 2315 / 2316 | `R_opt_target_list_1` | `opt_target_list: target_list` | `$$ = $1` |
 | 2316 / 2317 | `R_opt_target_list_2` | `opt_target_list: %empty` | `$$ = Vec::new()`（上游 `NIL`） |
 | 2317 / 2318 | `R_target_list_1` | `target_list: target_el` | `list_make1` |
 | 2318 / 2319 | `R_target_list_2` | `target_list: target_list ',' target_el` | `lappend` |
+| 2319 / 2320 | `R_target_el_1` | `target_el: a_expr AS ColLabel` | `ResTarget { name: Some($3), val: $1, location: @1 }` |
+| 2320 / 2321 | `R_target_el_2` | `target_el: a_expr BareColLabel` | 同上（`name: Some($2)`） |
 | 2321 / 2322 | `R_target_el_3` | `target_el: a_expr` | 构造 `ResTarget { name: None, val, location: @1 }` |
+| 2330 / 2331 | `R_attr_name_1` | `attr_name: ColLabel` | `$$ = $1`（`str`） |
 | 2334 / 2335 | `R_AexprConst_1` | `AexprConst: Iconst` | `makeIntConst($1, @1)` → `A_Const { ival, location }` |
+| 2335 / 2336 | `R_AexprConst_2` | `AexprConst: FCONST` | `makeFloatConst` → `fval: Some(原文)` |
+| 2336 / 2337 | `R_AexprConst_3` | `AexprConst: Sconst` | `makeStringConst` → `sval: Some(已解转义)` |
+| 2337 / 2338 | `R_AexprConst_4` | `AexprConst: BCONST` | `makeBitStringConst` → `bsval: Some("b…")` |
+| 2338 / 2339 | `R_AexprConst_5` | `AexprConst: XCONST` | `makeBitStringConst` → `bsval: Some("x…")` |
+| 2344 / 2345 | `R_AexprConst_11` | `AexprConst: TRUE_P` | `makeBoolAConst(true)` → `bool: Some(true)` |
+| 2345 / 2346 | `R_AexprConst_12` | `AexprConst: FALSE_P` | `makeBoolAConst(false)` → `bool: Some(false)` |
+| 2346 / 2347 | `R_AexprConst_13` | `AexprConst: NULL_P` | `makeNullAConst` → `isnull: true` |
 | 2347 / 2348 | `R_Iconst_1` | `Iconst: ICONST` | `$$ = $1`（`%token <ival>`，接胶写入 `lval.ival`） |
+| 2348 / 2349 | `R_Sconst_1` | `Sconst: SCONST` | `$$ = $1`（`%token <str>`，接胶写入 `lval.str`） |
+| 2365 / 2366 | `R_ColId_1` | `ColId: IDENT` | `$$ = $1`（`str`） |
+| 2366 / 2367 | `R_ColId_2` | `ColId: unreserved_keyword` | `$$ = $1`（`keyword` → `str`） |
+| 2367 / 2368 | `R_ColId_3` | `ColId: col_name_keyword` | 同上 |
+| 2375 / 2376 | `R_ColLabel_1` | `ColLabel: IDENT` | `$$ = $1`（`str`） |
+| 2376 / 2377 | `R_ColLabel_2` | `ColLabel: unreserved_keyword` | `$$ = $1`（`keyword` → `str`） |
+| 2377 / 2378 | `R_ColLabel_3` | `ColLabel: col_name_keyword` | 同上 |
+| 2378 / 2379 | `R_ColLabel_4` | `ColLabel: type_func_name_keyword` | 同上 |
+| 2379 / 2380 | `R_ColLabel_5` | `ColLabel: reserved_keyword` | 同上 |
+| 2380 / 2381 | `R_BareColLabel_1` | `BareColLabel: IDENT` | `$$ = $1`（`str`） |
+| 2381 / 2382 | `R_BareColLabel_2` | `BareColLabel: bare_label_keyword` | `$$ = $1`（`keyword` → `str`） |
 
 ### 5.2 归约路径上未翻译、但默认值恰好等价（**不计入已翻译**）
 
-| 用户号/yyn | 产生式 | 上游动作 | 首片行为 |
+| 用户号/yyn | 产生式 | 上游动作 | 当前行为 |
 |---|---|---|---|
 | 9 / 10 | `toplevel_stmt: stmt` | 无动作 | bison 默认 `$$ = $1`（上游同） |
 | 125 / 126 | `stmt: SelectStmt` | 无动作 | bison 默认 `$$ = $1`（上游同） |
@@ -168,14 +237,49 @@ location: 7 }`；`SELECT 1;` 的 `stmt_len=8`；负例 `SELEC 1` 返回
 > 这张表是**风险清单**：一旦后续动作开始读取这些字段（如 `simple_select` 填
 > `from_clause`），必须先翻译对应空规则，否则会静默拿到默认值。
 
+#### 5.2.1 未译但已显式拒绝的路径
+
+| 产生式 | 现状 |
+|---|---|
+| `indirection_el: '[' a_expr ']'` / `'[' opt_slice_bound ':' opt_slice_bound ']'` | 未译（桩 → `Node::Empty`）；`columnref: ColId indirection` 动作检测到非 String/A_Star 元素即以列引用起点 `yyerror("subscripting is not supported")` + `YYERROR()`，`SELECT a[1]` 显式报错（span 锚在 `a`），而不是静默丢下标 |
+
+#### 5.2.2 关键字载荷通道（非“桩”，无需逐条翻译）
+
+`unreserved_keyword` / `col_name_keyword` / `type_func_name_keyword` /
+`reserved_keyword` / `bare_label_keyword` 在上游没有动作（默认 `$$ = $1`）。
+本实现的接胶把词法器的 `PgToken.keyword`（kwlist 规范小写拼写）写入
+`CoreYySType.keyword`；骨架默认臂整 union 克隆，载荷自动穿过这些规则。
+`ColId`/`ColLabel`/`BareColLabel` 的关键字分支再把 `.keyword` 搬到 `.str`。
+
 ### 5.3 明确未覆盖
 
-- 其余 2,161 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
-- 非整数常量（`FCONST`/`Sconst`/`BCONST`/`XCONST`/`TRUE/FALSE/NULL`）规则未译：
-  `SELECT 'x'`、`SELECT 1.5` 目前**能通过语法**，但 `AexprConst` 值为
-  `Node::Empty`——这是 v0 桩的已知语义缺口，**不得当作已支持**。
-- `target_el` 的别名（`AS ColLabel` / `BareColLabel`）、`*`、`DISTINCT`、
-  `FROM`/`WHERE`/`GROUP`/`HAVING`/`WINDOW`、集合运算均未译。
+- 其余 2,133 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
+- 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
+  `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
+  `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
+  **不得当作已支持**（下一批优先：要么翻译 `makeStringConstCast` 族，要么显式拒绝）。
+- `target_el: '*'`（`SELECT *`）未译：产生 `ResTarget.val = Node::Empty`，
+  仍属静默缺口；`SELECT t.*` 走 `columnref`，已支持。
+- `DISTINCT`、`FROM`/`WHERE`/`GROUP`/`HAVING`/`WINDOW`、集合运算、运算符表达式
+  均未译。
+- `unparse` 只覆盖 §4.1 子集；子集外节点输出 `/* unsupported: … */` 标记。
+- 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
+  不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
+  AST 中已折叠的名字；修复词法器需同步更新该 golden。
+
+### 5.4 unparse 覆盖矩阵（`pg::unparse`）
+
+| AST 形态 | 重建 | 备注 |
+|---|---|---|
+| `RawStmt` / `SelectStmt.target_list` | `SELECT t1, t2` | 多语句 `; ` 分隔，末句无分号 |
+| `AConst { ival }` | `123` | 负整数需运算符族（未译） |
+| `AConst { fval }` | FCONST 原文 | 保留输入拼写 |
+| `AConst { sval }` | `'…'` | 单引号加倍 |
+| `AConst { bool }` | `TRUE` / `FALSE` | |
+| `AConst { isnull }` | `NULL` | |
+| `AConst { bsval }` | `B'…'` / `X'…'` | 按 `b`/`x` 前缀 |
+| `ColumnRef { fields }` | `a.b` / `t.*` | 关键字按 `ColId` 白名单决定引号 |
+| `ResTarget { name }` | `expr AS name` | 裸别名 canonical 化为 `AS` |
 
 ## 6. 新增规则的验证清单
 
@@ -189,4 +293,6 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
 # 4) 账本核对：生成物中仍带 TODO 的动作臂数
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
+# 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
 ```

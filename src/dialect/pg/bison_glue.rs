@@ -8,7 +8,8 @@
 //! - 词法错误：PgLexer 挂 err + LEX_ILLEGAL(-3) 占位 —— 接胶取走 err 暂存
 //!   到诊断列表，向解析器回 `YYerror_`(256)，触发 yacc.c:1848 直入恢复；
 //! - 语义值：`%union` 的 Rust 镜像见 [`super::ast::CoreYySType`]；接胶把
-//!   yylval 载荷搬到对应字段（首片只有 ICONST→`ival`）；
+//!   yylval 载荷搬到对应字段（ICONST/PARAM→`ival`，串/标识符→`str`，
+//!   关键字→`keyword`）；
 //! - 位置：YyLoc{first,last} = token 字节区间（last 为半开终点）。
 //!
 //! 解析产物经 `%parse-param { out: &mut ParseTree }` 输出（对应上游
@@ -125,8 +126,16 @@ impl<'a> YyLexer for BisonGlue<'a> {
             return YYerror_;
         }
         if let Some(i) = t.ival {
-            // 首片：只有 ICONST 载荷（%token <ival>）。其余载荷随动作族补。
+            // ICONST / PARAM 载荷（%token <ival>）。
             lval.ival = i;
+        }
+        if let Some(s) = &t.sval {
+            // IDENT/SCONST/FCONST/BCONST/XCONST/Op（%token <str>）。
+            lval.str.clone_from(s);
+        }
+        if let Some(k) = &t.keyword {
+            // 关键字载荷（%token <keyword>）。
+            lval.keyword.clone_from(k);
         }
         lloc.first = t.start;
         lloc.last = t.end;

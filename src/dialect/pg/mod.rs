@@ -15,6 +15,9 @@ pub mod parser_gen;
 pub mod rules_gen;
 #[allow(non_upper_case_globals)]
 pub mod tables_gen;
+// 已支持 AST 子集的 canonical SQL 重建（parse -> unparse -> parse 同构）。
+pub mod unparse;
 
 pub use ast::ParseTree;
 pub use bison_glue::parse;
+pub use unparse::unparse;
