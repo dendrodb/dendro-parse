@@ -113,7 +113,13 @@
       `tests/my_expr_roundtrip.rs`（10 例）、
       `tests/my_ddl_roundtrip.rs`（12 例）、
       `tests/my_case_cast_roundtrip.rs`（14 例）与 `tests/my_lexer.rs`
-      （14 例）全绿；账本
+      （14 例）全绿；
+    - 语料/fuzz（2026-12-12）：`tests/my_corpus.rs` + `tests/corpus/my_compat.txt`
+      （364 distinct canonical statements；checked 317，gaps 47——全部为显式
+      未支持族，快照 `tests/corpus/my_compat.gaps`，`UPDATE_GAPS=1` 重生成）；
+      `tests/my_fuzz.rs`（std-only xorshift64，2000 轮 token/随机字节/变异 +
+      supported 语句全前缀，`catch_unwind` 断言 `parse`/`unparse` 无 panic）。
+      账本
       [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。

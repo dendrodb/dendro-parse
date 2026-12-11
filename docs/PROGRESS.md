@@ -34,6 +34,16 @@ cargo run -p dendro-parse --bin regen -- sqlite
 | P1 PG | 🚧 第十片完成（2026-12-12） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（56,908 行，sha256 `ddf00798…`，1,621 桩，动作臂 2,177）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL（CREATE TABLE/INDEX、DROP TABLE、ALTER TABLE ADD|DROP COLUMN）；直译 379 / 显式拒绝 177 / 桩 1,621。账本 `docs/ACTION-TRANSLATION.md` |
 | P2 MySQL | 🚧 十片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（58,926 行，sha256 `e3b156d2…`，1,464 桩，`yyerror(` 493，动作臂 1,982）。词法 + AST + 动作直译 302 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27）+ 显式拒绝 199 臂 + 防御性拒绝 291 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；COALESCE/窗口/FILTER 显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标、ARRAY 后缀、CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER/FILTER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）、DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/PARTITION/多表/ORDER BY/LIMIT 显式拒绝）与 DDL（`CREATE TABLE` 类型/可空/默认值/PK/UNIQUE/复合键/ENGINE、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]`；SELECT/LIKE 变体、TEMPORARY、分区、字符集、AUTO_INCREMENT、生成列、FK/CHECK、函数索引、CREATE VIEW 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
+- **P2 MySQL 语料/fuzz（2026-12-12）**：`tests/my_corpus.rs` 对
+  `tests/corpus/my_compat.txt`（364 distinct canonical statements，覆盖
+  SELECT/字面量/运算符/函数/CASE/CAST/聚合/JOIN/GROUP/HAVING/ORDER/LIMIT/
+  集合运算/DML/DDL/多语句）做 parse→unparse→parse：**checked 317，gaps 47**
+  （全部为显式未支持族；`tests/corpus/my_compat.gaps` 快照必须逐行一致，
+  `UPDATE_GAPS=1` 重生成）；AST（含 offset 字节位置）与二次 unparse 均要求
+  不动点。`tests/my_fuzz.rs` 用 std-only xorshift64（种子 `0x9E3779B97F4A7C15`）
+  跑 2000 轮 token 串/随机字节（`from_utf8_lossy`）/截断·删除·复制·插入变异
+  ＋ supported 语句全前缀，`catch_unwind` 断言 `parse`/`unparse` 无 panic。
+
 ## P0（SQLite 3.50.4）——已完成
 
 | 步骤 | 状态 | 说明 |
