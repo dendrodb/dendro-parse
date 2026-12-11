@@ -1,10 +1,12 @@
 //! PG AST（`parsenodes.h` 的 Rust 镜像）——PP10b 已直译的 `SELECT` 子集。
 //!
 //! 包含常量（整数/浮点/字符串/位串/布尔/NULL）、列引用、`SELECT *`、
-//! 基础 FROM（`RangeVar`/`Alias`）与 WHERE 的二元比较（`A_Expr`）所实际
+//! 基础 FROM（`RangeVar`/`Alias`）、WHERE 的二元比较（`A_Expr`）、
+//! `DISTINCT [ON]`、`GROUP BY`/`HAVING`、`ORDER BY`（`SortBy`）与
+//! `LIMIT`/`OFFSET`（`limitCount`/`limitOffset`/`limitOption`）所实际
 //! 构造的节点与字段；字段名与上游一致（`stmt_location`/`stmt_len`/
-//! `target_list` 等按 Rust 风格命名），未入本片的字段以默认值（`Node::Empty` /
-//! `Vec::new()`）显式保留，不做静默丢弃。
+//! `target_list`/`sort_clause` 等按 Rust 风格命名），未入本片的字段以默认值
+//! （`Node::Empty` / `Vec::new()`）显式保留，不做静默丢弃。
 //!
 //! 位置语义与上游一致：`location` / `stmt_location` / `stmt_len` 均为**字节偏移**
 //! （i32，和 PG 的 `int` 相同）；`YyLoc.first` 是 token 起点，`YyLoc.last` 是终点
@@ -35,6 +37,8 @@ pub enum Node {
     RangeVar(RangeVar),
     /// 表达式树节点（`A_Expr`，本片只有 `AEXPR_OP` 的二元比较）。
     AExpr(AExpr),
+    /// 排序项（`SortBy`，`ORDER BY` 列表元素）。
+    SortBy(SortBy),
 }
 
 impl Node {
@@ -60,11 +64,16 @@ impl RawStmt {
     }
 }
 
-/// PG `SelectStmt`。由用户规则 1678（生成臂 1679）构造：本片仅 `target_list`
-/// 有值，其余字段对应上游默认（`NIL` / `NULL` / `false`）。
+/// PG `SelectStmt`。由用户规则 1678（无 DISTINCT）与 1679（`DISTINCT [ON]`）
+/// 构造；本片已填 `distinctClause` / `targetList` / `fromClause` / `whereClause` /
+/// `groupClause` / `groupDistinct` / `havingClause`，以及 `select_no_parens`
+/// 阶段由 `insertSelectOptions` 插入的 `sortClause` / `limitOffset` /
+/// `limitCount` / `limitOption`。`intoClause` 与 `withClause` 未支持（显式拒绝）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelectStmt {
-    /// `distinctClause`（`SELECT DISTINCT` 规则未译，本片为空）。
+    /// `distinctClause`：`[Node::Empty]` = 上游 `list_make1(NIL)`（`SELECT
+    /// DISTINCT`，表示“所有目标列”）；非空表达式列表 = `DISTINCT ON (…)`；
+    /// 空列表 = 没有 DISTINCT。
     pub distinct_clause: Vec<Node>,
     /// `targetList`。
     pub target_list: Vec<Node>,
@@ -76,12 +85,71 @@ pub struct SelectStmt {
     pub where_clause: Box<Node>,
     /// `groupClause`（PG 16 拆成 `groupClause` + `groupDistinct`）。
     pub group_clause: Vec<Node>,
-    /// `groupDistinct`。
+    /// `groupDistinct`（`GROUP BY [ALL|DISTINCT]`；只有 DISTINCT 为 `true`）。
     pub group_distinct: bool,
     /// `havingClause`（对应上游 `Node *`）。
     pub having_clause: Box<Node>,
-    /// `windowClause`。
+    /// `windowClause`（`WINDOW` 子句显式拒绝，恒为空）。
     pub window_clause: Vec<Node>,
+    /// `sortClause`（`ORDER BY` 的 `SortBy` 列表；`insertSelectOptions` 填入）。
+    pub sort_clause: Vec<Node>,
+    /// `limitOffset`（对应上游 `Node *`；无 OFFSET 为 `Node::Empty`）。
+    pub limit_offset: Box<Node>,
+    /// `limitCount`（对应上游 `Node *`；`LIMIT ALL` 是 `isnull` 常量，无 LIMIT
+    /// 为 `Node::Empty`）。
+    pub limit_count: Box<Node>,
+    /// `limitOption`（上游 `LimitOption`）。
+    pub limit_option: LimitOption,
+}
+
+impl SelectStmt {
+    /// 上游 `insertSelectOptions()` 的本子集镜像：把 `ORDER BY` / `LIMIT` /
+    /// `OFFSET` 插入已构造的 `SelectStmt`。
+    ///
+    /// 上游的检查逐条保留（多 ORDER BY / 多 OFFSET / 多 LIMIT / 多 limit option、
+    /// 以及 `WITH TIES` 必须带 `ORDER BY`）。锁定子句（`FOR UPDATE` 等）未建模：
+    /// 非空即返回错误（调用方转成 `yyerror`），不静默丢弃。
+    /// 返回的错误消息与上游 `errmsg` 文案一致。
+    pub fn insert_select_options(
+        &mut self,
+        sort_clause: Vec<Node>,
+        locking_clause: Vec<Node>,
+        limit: Option<SelectLimit>,
+    ) -> Result<(), &'static str> {
+        if !sort_clause.is_empty() {
+            if !self.sort_clause.is_empty() {
+                return Err("multiple ORDER BY clauses not allowed");
+            }
+            self.sort_clause = sort_clause;
+        }
+        if !locking_clause.is_empty() {
+            return Err("locking clause is not supported");
+        }
+        if let Some(limit) = limit {
+            if !limit.limit_offset.is_empty() {
+                if !self.limit_offset.is_empty() {
+                    return Err("multiple OFFSET clauses not allowed");
+                }
+                self.limit_offset = limit.limit_offset;
+            }
+            if !limit.limit_count.is_empty() {
+                if !self.limit_count.is_empty() {
+                    return Err("multiple LIMIT clauses not allowed");
+                }
+                self.limit_count = limit.limit_count;
+            }
+            if limit.limit_option != LimitOption::Default {
+                if self.limit_option != LimitOption::Default {
+                    return Err("multiple limit options not allowed");
+                }
+                if self.sort_clause.is_empty() && limit.limit_option == LimitOption::WithTies {
+                    return Err("WITH TIES cannot be specified without ORDER BY clause");
+                }
+                self.limit_option = limit.limit_option;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// PG `ResTarget`。
@@ -205,6 +273,141 @@ pub struct AExpr {
     pub location: i32,
 }
 
+/// PG `SortByDir`（`parsenodes.h`）。判别值用上游枚举序号（`code`/`from_code`），
+/// 供 `%type <ival> opt_asc_desc` 动作在 bison union 中传递。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SortByDir {
+    /// `SORTBY_DEFAULT`（未写 ASC/DESC）。
+    #[default]
+    Default,
+    /// `SORTBY_ASC`。
+    Asc,
+    /// `SORTBY_DESC`。
+    Desc,
+    /// `SORTBY_USING`（本片显式拒绝：`ORDER BY expr USING op`）。
+    Using,
+}
+
+impl SortByDir {
+    /// 上游枚举序号（0..=3）。
+    pub fn code(self) -> i64 {
+        match self {
+            SortByDir::Default => 0,
+            SortByDir::Asc => 1,
+            SortByDir::Desc => 2,
+            SortByDir::Using => 3,
+        }
+    }
+
+    /// 由 `opt_asc_desc` 的 `<ival>` 载荷还原。其余值只可能来自未译动作，
+    /// 归为 `Default`（`opt_asc_desc` 已直译，正常路径只会给 0..=2）。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => SortByDir::Asc,
+            2 => SortByDir::Desc,
+            3 => SortByDir::Using,
+            _ => SortByDir::Default,
+        }
+    }
+}
+
+/// PG `SortByNulls`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SortByNulls {
+    /// `SORTBY_NULLS_DEFAULT`。
+    #[default]
+    Default,
+    /// `SORTBY_NULLS_FIRST`。
+    First,
+    /// `SORTBY_NULLS_LAST`。
+    Last,
+}
+
+impl SortByNulls {
+    /// 上游枚举序号（0..=2）。
+    pub fn code(self) -> i64 {
+        match self {
+            SortByNulls::Default => 0,
+            SortByNulls::First => 1,
+            SortByNulls::Last => 2,
+        }
+    }
+
+    /// 由 `opt_nulls_order` 的 `<ival>` 载荷还原。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => SortByNulls::First,
+            2 => SortByNulls::Last,
+            _ => SortByNulls::Default,
+        }
+    }
+}
+
+/// PG `SortBy`（`ORDER BY` 列表项）。字段名与上游一致。
+///
+/// `location` 只有在 `SORTBY_USING`（`use_op` 非空）时才是运算符位置；本片
+/// `a_expr opt_asc_desc opt_nulls_order` 这一形态上游恒写 `-1`（“no operator”）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SortBy {
+    /// 排序表达式（对应上游 `Node *`）。
+    pub node: Box<Node>,
+    /// 排序方向（默认/ASC/DESC/USING）。
+    pub sortby_dir: SortByDir,
+    /// NULL 位置（默认/FIRST/LAST）。
+    pub sortby_nulls: SortByNulls,
+    /// `useOp`（`USING` 的运算符名；本片恒为空，USING 形态显式拒绝）。
+    pub use_op: Vec<Node>,
+    /// 运算符起始字节偏移（无运算符为 -1）。
+    pub location: i32,
+}
+
+/// PG `LimitOption`（PG 16 含 `LIMIT_OPTION_DEFAULT`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LimitOption {
+    /// `LIMIT_OPTION_DEFAULT`（没有 limit 子句）。
+    #[default]
+    Default,
+    /// `LIMIT_OPTION_COUNT`（`LIMIT n` / `FETCH FIRST n ROWS ONLY`）。
+    Count,
+    /// `LIMIT_OPTION_WITH_TIES`（`FETCH FIRST n ROWS WITH TIES`）。
+    WithTies,
+}
+
+/// PG grammar 私有结构 `SelectLimit`（`limit_clause` / `offset_clause` 的产物，
+/// 由 `insertSelectOptions` 搬进 `SelectStmt`）。括号里的 `Node *` 用
+/// `Node::Empty` 表示上游 `NULL`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SelectLimit {
+    /// `limitOffset`。
+    pub limit_offset: Box<Node>,
+    /// `limitCount`。
+    pub limit_count: Box<Node>,
+    /// `limitOption`。
+    pub limit_option: LimitOption,
+}
+
+/// PG `SetQuantifier`（`set_quantifier`：`ALL` / `DISTINCT` / 空）。
+/// `GROUP BY` 只关心是否 `DISTINCT`；集合运算族本片未支持。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SetQuantifier {
+    /// `SET_QUANTIFIER_DEFAULT`。
+    #[default]
+    Default,
+    /// `SET_QUANTIFIER_ALL`。
+    All,
+    /// `SET_QUANTIFIER_DISTINCT`。
+    Distinct,
+}
+
+/// PG grammar 私有结构 `GroupClause`（`group_clause` 的产物）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GroupClause {
+    /// `distinct`：`GROUP BY DISTINCT` 时为 `true`。
+    pub distinct: bool,
+    /// `list`：`group_by_item` 列表（本片只支持 `a_expr` 形态）。
+    pub list: Vec<Node>,
+}
+
 /// `parse_toplevel` 的产物（对应 `pg_yyget_extra(yyscanner)->parsetree`）：
 /// 语句列表，元素为 `Node::RawStmt`。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -239,4 +442,16 @@ pub struct CoreYySType {
     /// `%type <alias>`（alias_clause / opt_alias_clause；上游是 `Alias *`，
     /// `NULL` 用 `Option::None` 表示）
     pub alias: Option<Alias>,
+    /// `%type <into>`（into_clause；上游是 `IntoClause *`，本片未建模：空形态
+    /// 用 `Node::Empty` 占位，非空形态在规则动作里显式拒绝）
+    pub into: Node,
+    /// `%type <sortby>`（sortby；上游是 `SortBy *`）
+    pub sortby: SortBy,
+    /// `%type <selectlimit>`（select_limit / limit_clause / opt_select_limit；
+    /// 上游是 `SelectLimit *`，`NULL` 用 `Option::None` 表示）
+    pub selectlimit: Option<SelectLimit>,
+    /// `%type <groupclause>`（group_clause；上游是 `GroupClause *`）
+    pub groupclause: GroupClause,
+    /// `%type <setquantifier>`（set_quantifier；上游 `SetQuantifier` 枚举）
+    pub setquantifier: SetQuantifier,
 }

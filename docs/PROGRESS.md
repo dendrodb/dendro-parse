@@ -123,6 +123,31 @@ EXPLAIN。
 - 资源注记：`parser_gen.rs` 单文件 ~55k 行，rustc 在 1G `ulimit -v` 下 SIGABRT；
   编译按 HANDOFF 用 16G，测试二进制仍按 1G 运行。
 
+### PP10b 第四片（2026-12-12）
+
+- `SELECT DISTINCT` / `DISTINCT ON (…)`、`ORDER BY`（ASC/DESC、NULLS
+  FIRST/LAST、默认方向）、`LIMIT`/`OFFSET`（`LIMIT n`、`LIMIT ALL`、
+  `OFFSET n`、`FETCH FIRST … ONLY`、`FETCH … WITH TIES`）、
+  `GROUP BY`（含 `DISTINCT`/`ALL`）/`HAVING`：新增 61 条直译
+  （累计 133 条），并新增 23 条显式拒绝（WITH / SELECT INTO / WINDOW /
+  FOR UPDATE-SHARE / ORDER BY USING / grouping set 族 / LIMIT #,# /
+  带符号 FETCH 值），累计拒绝 105 条，剩余桩 1,939 条。
+- AST：`SelectStmt` 补 `distinct_clause` 语义（`[Empty]`=DISTINCT）、
+  `sort_clause`（`SortBy`）、`limit_offset`/`limit_count`/`limit_option`、
+  `group_clause`/`group_distinct`/`having_clause`；新增
+  `SortByDir`/`SortByNulls`/`LimitOption`/`SetQuantifier`/`SelectLimit`/
+  `GroupClause`；`insertSelectOptions` 逐条镜像为
+  `SelectStmt::insert_select_options`。
+- unparse：`SELECT [DISTINCT [ON]] … [GROUP BY] [HAVING] [ORDER BY]
+  [LIMIT] [OFFSET]` canonical 重建；`LIMIT ALL`→`LIMIT NULL`、
+  `FETCH FIRST n ROWS ONLY`→`LIMIT n`，无计数 FETCH 保留 `location=-1` 形态。
+- 测试：`tests/pg_distinct_order_limit.rs`（19 例：AST/位置、方向与 NULLS、
+  canonical 文本、`parse -> unparse -> parse` span 同构、负例 span、显式拒绝）。
+  全量 `cargo test -p dendro-parse` 通过。
+- 生成物：`parser_gen.rs` 55,984 行，sha256
+  `d2827735b156802c3bc3ac7b243032fdf9942804732517bf0266862a398356c9`。
+  账本见 `docs/ACTION-TRANSLATION.md` §4.3/§5。
+
 ## P1 入口（续作指引）
 
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定
