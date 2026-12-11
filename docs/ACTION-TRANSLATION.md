@@ -3,7 +3,14 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第十一片：表达式补全 —— `CASE`（简单/搜索）/
+> 账本更新时间：2026-12-12（第十二片：窗口与聚合装饰 —— `OVER ()` /
+> `OVER (PARTITION BY … [ORDER BY …] [frame])` / `OVER w` / 命名窗口
+> `WINDOW w AS (…)` 与继承 `OVER (w …)`；frame `ROWS|RANGE|GROUPS`、
+> `BETWEEN … AND …`、`UNBOUNDED|CURRENT ROW|n PRECEDING|n FOLLOWING`、
+> `EXCLUDE CURRENT ROW|GROUP|TIES|NO OTHERS`；`FILTER (WHERE …)`；
+> 聚合 `DISTINCT`/`ALL`；有序集 `WITHIN GROUP (ORDER BY …)`；窗口函数在
+> 投影与 `ORDER BY`。`VARIADIC`/命名实参仍显式拒绝。上一片：表达式补全 ——
+> `CASE`（简单/搜索）/
 > `CAST` 与 `::`（同一 `TypeCast`）/`COLLATE`/行构造器（`ROW(…)` 与隐式
 > `(a, b)`）/类型化字面量（`DATE '…'`、`TIMESTAMP[(p)] '…'`、`NUMERIC(p,s)
 > '…'`、`VARCHAR '…'`、`TEXT '…'` 等白名单）/`IS [NOT] TRUE|FALSE|UNKNOWN`
@@ -104,11 +111,12 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第十一片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第十二片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 4d59b8cb24b2ff47eef9f119a1e16fa4a06342534ac0de56618d10bb4a83a523`，
-  生成物 `56,997` 行，`grep -c "TODO(adapt)"` = `1,595`。
-  （第十片基线：`ddf00798…` / 56,908 行 / 1,621 桩；第九片基线：
+  `sha256 9181192565617b9ad7b6d8911d64bcda6ca969ceda4e12ff18ee5930d7171737`，
+  生成物 `57,207` 行，`grep -c "TODO(adapt)"` = `1,571`。
+  （第十一片基线：`4d59b8cb…` / 56,997 行 / 1,595 桩；第十片基线：
+  `ddf00798…` / 56,908 行 / 1,621 桩；第九片基线：
   `a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
   `7d1f7ab0…` / 56,367 行 / 1,826 桩。注意：`-o` 路径会写进
   生成物注释，可复现性比较必须使用同一路径。）
@@ -927,18 +935,53 @@ golden：`tests/pg_case_cast_roundtrip.rs`（14 个用例）。
   注：`SELECT a COLLATE` 是合法输入（`collate` 为保留字但可作 `ColLabel`
   别名 → `a AS collate`），与上游一致，不作为负例。
 
-## 5. 覆盖账本（2026-12-12 第十一片）
+## 4.11 切片十二：窗口 / `FILTER` / 聚合 `DISTINCT` / `WITHIN GROUP`
+
+golden：`tests/pg_window_roundtrip.rs`（17 个用例）。
+
+- 支持面：
+  - `over_clause`：`OVER ()`、`OVER (PARTITION BY … [ORDER BY …] [frame])`、
+    `OVER w`（命名引用）；`window_specification` 的 `refname` 支持继承
+    `OVER (w ORDER BY …)`；
+  - `WINDOW w AS (…)`（`SelectStmt.windowClause`，可多个定义）；
+  - frame：`ROWS`/`RANGE`/`GROUPS`；单边界（`UNBOUNDED PRECEDING`、
+    `n PRECEDING`、`CURRENT ROW`）与 `BETWEEN … AND …`
+    （`UNBOUNDED PRECEDING/FOLLOWING`、`CURRENT ROW`、`n PRECEDING/FOLLOWING`）；
+    `EXCLUDE CURRENT ROW`/`GROUP`/`TIES`/`NO OTHERS`；
+  - `FILTER (WHERE expr)`；聚合 `DISTINCT`/`ALL`（`ALL` 与默认同形）；
+    `WITHIN GROUP (ORDER BY …)`；窗口函数出现在投影与 `ORDER BY`。
+- AST：`WindowDef`（字段名对齐 `parsenodes.h`）+ `FRAMEOPTION_*` 位掩码常量；
+  `Node::WindowDef`（`WINDOW` 定义列表元素）；`FuncCall` 既有字段
+  `agg_order`/`agg_filter`/`over`/`agg_within_group`/`agg_distinct` 全部启用。
+- 上游互斥检查逐条直译：`WITHIN GROUP` 与聚合内 `ORDER BY` / `DISTINCT` /
+  `VARIADIC` 互斥；frame 非法组合（起点 `UNBOUNDED FOLLOWING`、终点
+  `UNBOUNDED PRECEDING`、`CURRENT ROW` 起点带前置行、`FOLLOWING` 起点带
+  前置/当前行、单边界 `n FOLLOWING`）均 `yyerror` + `YYERROR`，文案与上游一致。
+- unparse：`OVER w` / `OVER (<spec>)`；`WINDOW name AS (<spec>)`；frame 按
+  位掩码还原（`BETWEEN` 位决定单/双边界；`EXCLUDE` 位还原；`NO OTHERS` 与
+  缺省同为零位，canonical 省略）；`DISTINCT`/`ALL`/`WITHIN GROUP`/`FILTER`/
+  `OVER` 按 PG 语法顺序重建；`OVER` 位置（`(` 或名字）与 frame 表达式位置
+  保持，`parse -> unparse -> parse` AST 同构。
+- 仍显式拒绝：`VARIADIC` 实参、命名实参（`f(a => 1)`）；函数表
+  （`FROM f()`）等不在本片范围。
+- 负例：`ROWS BETWEEN UNBOUNDED FOLLOWING AND CURRENT ROW`、单边界
+  `ROWS UNBOUNDED FOLLOWING`、`ROWS 1 FOLLOWING`、`BETWEEN CURRENT ROW AND
+  1 PRECEDING`、`BETWEEN 1 FOLLOWING AND CURRENT ROW`、终点
+  `UNBOUNDED PRECEDING`、`DISTINCT … WITHIN GROUP`、聚合内 `ORDER BY` 与
+  `WITHIN GROUP` 并存，均带上游文案。
+
+## 5. 覆盖账本（2026-12-12 第十二片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **415 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
+其中 **445 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
 第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6 + 第八片 DML 30 +
-第九片 CTE/子查询 24 + 第十片 DDL 111 + 第十一片 36），
-**167 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,595 条仍是 `TODO(adapt)` 桩**（415 + 167 + 1,595 = 2,177）。
+第九片 CTE/子查询 24 + 第十片 DDL 111 + 第十一片 36 + 第十二片 30），
+**161 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,571 条仍是 `TODO(adapt)` 桩**（445 + 161 + 1,571 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（415 条）
+### 5.1 已翻译（445 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -1128,7 +1171,7 @@ golden：`tests/pg_case_cast_roundtrip.rs`（14 个用例）。
 | 2222 / 2223 | `func_arg_expr: a_expr` | `$$ = $1` |
 | 2259 / 2260 | `in_expr: '(' expr_list ')'` | `$$ = Node::List($2)` |
 | 2153 / 2154 | `within_group_clause: %empty` | `Vec::new()`（非空形态显式拒绝） |
-| 2155 / 2156 | `filter_clause: %empty` | `Node::Empty`（非空形态显式拒绝） |
+| 2155 / 2156 | `filter_clause: %empty` | `Node::Empty`（非空形态自第十二片起直译） |
 | 2163 / 2164 | `over_clause: %empty` | `None`（非空形态显式拒绝；`CoreYySType.windef`） |
 | 2332 / 2333 | `func_name: type_function_name` | `list_make1(makeString($1))` |
 | 2333 / 2334 | `func_name: ColId indirection` | `check_func_name`：非 String 分量 → `syntax error`（锚 indirection） |
@@ -1268,7 +1311,30 @@ golden：`tests/pg_case_cast_roundtrip.rs`（14 个用例）。
 | 1893、1895、1896 | `ConstTypename` 的 Numeric/ConstCharacter/ConstDatetime | `$$ = $1`（`ConstBit` 改为显式拒绝） |
 | 1922、1923 | `ConstCharacter` ×2 | `$$ = $1`（VARCHAR 白名单在 Character* 内校验） |
 
-### 5.1.1 显式拒绝臂（167 条，不计入已翻译）
+#### 第十二片新增直译（30 条）
+
+编号写法同 §5.1（用户号 / yyn = 值 + 1）。其中 6 条原为显式拒绝臂
+（`func_application` 的 `DISTINCT`、`within_group_clause`、`filter_clause`、
+`over_clause` ×2、`window_clause`），其余 24 条由 `TODO(adapt)` 桩改为直译。
+
+| 用户号/yyn | 产生式族 | 翻译要点 |
+|---|---|---|
+| 2066 | `func_application: func_name '(' DISTINCT func_arg_list opt_sort_clause ')'` | `makeFuncCall` + `agg_order` + `agg_distinct = true` |
+| 2152 | `within_group_clause: WITHIN GROUP ( sort_clause )` | 返回 `sort_clause`；与聚合内 ORDER BY / DISTINCT / VARIADIC 的互斥检查在 `func_expr` |
+| 2156 | `window_clause: WINDOW window_definition_list` | `SelectStmt.windowClause`（`Node::WindowDef` 列表） |
+| 2157–2158 | `window_definition_list` ×2 | `list_make1` / `lappend` → `Vec<Node>` |
+| 2159 | `window_definition: ColId AS window_specification` | `WindowDef.name = $1`（location 保持规格左括号） |
+| 2160、2161、2162 | `over_clause` ×3 | `OVER (…)` 直传规格；`OVER ColId` 构造 `name` + `FRAMEOPTION_DEFAULTS`；空 → `None` |
+| 2164 | `window_specification: '(' … ')'` | 装配 `refname`/`partitionClause`/`orderClause`/frame 三字段，`location = @1`（`(`） |
+| 2165、2166 | `opt_existing_window_name` ×2 | `ColId` 名 / 空串哨兵（转 `Option<String>`） |
+| 2167、2168 | `opt_partition_clause` ×2 | `expr_list` / 空 `Vec` |
+| 2169–2172 | `opt_frame_clause` ×4 | `RANGE`/`ROWS`/`GROUPS` + extent + exclusion；空形态 `FRAMEOPTION_DEFAULTS` |
+| 2173、2174 | `frame_extent` ×2 | 单边界补 `END_CURRENT_ROW`；`BETWEEN` 合并（`n2 << 1`）并按上游逐条拒绝非法组合 |
+| 2175–2179 | `frame_bound` ×5 | `UNBOUNDED PRECEDING/FOLLOWING`、`CURRENT ROW`、`a_expr PRECEDING/FOLLOWING`（offset 进 `startOffset`） |
+| 2180–2184 | `opt_window_exclusion_clause` ×5 | `FRAMEOPTION_EXCLUDE_*` 位；`NO OTHERS`/空 → `0` |
+| 2070 | `func_expr: func_application within_group_clause filter_clause over_clause` | 互斥检查后写 `agg_order`/`agg_within_group`/`agg_filter`/`over` |
+
+### 5.1.1 显式拒绝臂（161 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -1279,15 +1345,12 @@ golden：`tests/pg_case_cast_roundtrip.rs`（14 个用例）。
 | `a_expr` 其余 22 条运算符/谓词（SIMILAR/IS DISTINCT/AT TIME ZONE/IS DOCUMENT/IS NORMALIZED/子查询 ANY/ALL/JSON/DEFAULT 等） | 22 | 多数 `a_expr form is not supported`；ANY/ALL 子查询两条改为 `ANY/ALL subquery is not supported`（锚 `sub_type`）与 `ANY/ALL with parenthesized expression is not supported`（TYPECAST/COLLATE/`^`/IS TRUE 族 9 条自第十一片起直译） |
 | `c_expr` 其余 5 条（PARAM/子查询 indirection/ARRAY ×2/GROUPING） | 5 | `c_expr form is not supported`；`ARRAY (subquery)` 改为 `ARRAY subquery is not supported`（锚 `ARRAY`）；case/显式行/隐式行 3 条自第十一片起直译 |
 | 2026、2034、2041、2042、2043–2046 `b_expr`（qual_Op ×2 / IS [NOT] DISTINCT / IS [NOT] DOCUMENT） | 6 | `custom operator is not supported` / `IS DISTINCT FROM is not supported` / `IS DOCUMENT is not supported`（TYPECAST/`^` 自第十一片起直译） |
-| 2063、2064、2066 `func_application`（VARIADIC ×2 / DISTINCT） | 3 | `VARIADIC function arguments are not supported` / `aggregate DISTINCT is not supported` |
+| 2063、2064 `func_application`（VARIADIC ×2） | 2 | `VARIADIC function arguments are not supported`（DISTINCT 自第十二片起直译） |
 | 2223、2224 `func_arg_expr` 命名实参（`:=` / `=>`） | 2 | `named function arguments are not supported` |
 | 2069、2070 `func_expr`（JSON 聚合 / func_expr_common_subexpr） | 2 | `JSON aggregate function is not supported` / `SQL function syntax is not supported (only generic function calls and CAST)`（CAST 自第十一片起在动作内放行） |
 | 2072、2073 `func_expr_windowless`（common subexpr / JSON 聚合） | 2 | 同上 |
 | 1694、1695 `opt_search_clause` 的 SEARCH DEPTH/BREADTH | 2 | `SEARCH clause in CTE is not supported`（锚 `@1`） |
 | 1697、1698 `opt_cycle_clause` 的 CYCLE ×2 | 2 | `CYCLE clause in CTE is not supported`（锚 `@1`） |
-| 2152 `within_group_clause: WITHIN GROUP (…)` | 1 | `WITHIN GROUP is not supported` |
-| 2154 `filter_clause: FILTER (WHERE …)` | 1 | `FILTER clause is not supported` |
-| 2161、2162 `over_clause: OVER …` ×2 | 2 | `OVER clause is not supported` |
 | 1702 `into_clause: INTO OptTempTableName` | 1 | `INTO clause in SELECT is not supported` |
 | 1729 `sortby: a_expr USING qual_all_Op …` | 1 | `ORDER BY USING operator is not supported`（锚 `@2` = USING） |
 | 1738 `limit_clause: LIMIT a ',' b` | 1 | `LIMIT #,# syntax is not supported`（上游同文案） |
@@ -1295,7 +1358,6 @@ golden：`tests/pg_case_cast_roundtrip.rs`（14 个用例）。
 | 1762–1765 `group_by_item` 的 grouping set 族 | 4 | `… in GROUP BY is not supported` |
 | 1766 `empty_grouping_set`、1767 `rollup_clause`、1768 `cube_clause`、1769 `grouping_sets_clause` | 4 | 同上（内层先归约，成功拦截） |
 | 1776、1777 `for_locking_items` | 2 | `FOR UPDATE/SHARE is not supported` |
-| 2156 `window_clause: WINDOW window_definition_list` | 1 | `WINDOW clause is not supported` |
 | 1681 `simple_select: TABLE relation_expr` | 1 | `TABLE is not supported`（锚 `@1` = TABLE） |
 | 1591、1593 `insert_rest: [cols] OVERRIDING …` | 2 | `OVERRIDING is not supported` |
 | 1594 `insert_rest: DEFAULT VALUES` | 1 | `DEFAULT VALUES is not supported` |
@@ -1394,9 +1456,10 @@ golden：`tests/pg_case_cast_roundtrip.rs`（14 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,595 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
+- 其余 1,571 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
   第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译，
-  CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译）。
+  CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译，
+  窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 在第十二片直译）。
 - 类型化字面量自第十一片起支持白名单子集（`DATE '…'`、`TIMESTAMP[(p)] '…'`、
   `NUMERIC(p[,s]) '…'`、`VARCHAR '…'`、`TEXT/BOOL/UUID '…'`、`INTEGER '…'`
   等）；`BIT '…'`、`INTERVAL …`、`TIME '…'`、非白名单类型名与带类型修饰符的
@@ -1526,7 +1589,7 @@ golden：`tests/pg_case_cast_roundtrip.rs`（14 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十一片后 = 1,595）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十二片后 = 1,571）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -1548,4 +1611,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_ddl_roundtrip'
 # 14) 第十一片 golden（CASE/CAST/::/COLLATE/行构造器/类型化字面量/IS TRUE/^）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_case_cast_roundtrip'
+# 15) 第十二片 golden（窗口规格/命名窗口/FILTER/聚合 DISTINCT/WITHIN GROUP）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_window_roundtrip'
 ```

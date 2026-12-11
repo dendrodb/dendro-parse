@@ -50,7 +50,6 @@ parse	SELECT * FROM t NATURAL JOIN u	syntax error at 1:17-24: NATURAL JOIN is no
 parse	SELECT /*	syntax error at 1:10-10: unterminated /* comment
 parse	SELECT 1 FROM t FOR UPDATE	syntax error at 1:17-27: FOR UPDATE/SHARE is not supported
 parse	SELECT 1 INTO t	syntax error at 1:10-14: INTO clause in SELECT is not supported
-parse	SELECT 1 WINDOW w AS ()	syntax error at 1:10-16: WINDOW clause is not supported
 parse	SELECT ARRAY (SELECT 1)	syntax error at 1:8-13: ARRAY subquery is not supported
 parse	SELECT B'1	syntax error at 1:11-11: unterminated bit string literal
 parse	SELECT BIT '1'	syntax error at 1:8-15: BIT types are not supported
@@ -64,13 +63,9 @@ parse	SELECT a IS DISTINCT FROM b	syntax error at 1:8-9: a_expr form is not supp
 parse	SELECT a SIMILAR TO b	syntax error at 1:8-9: a_expr form is not supported
 parse	SELECT a::mytype	syntax error at 1:11-17: type name is not supported
 parse	SELECT a::real	syntax error at 1:11-15: floating-point types are not supported
-parse	SELECT f(DISTINCT x)	syntax error at 1:10-18: aggregate DISTINCT is not supported
 parse	SELECT f(VARIADIC x)	syntax error at 1:10-18: VARIADIC function arguments are not supported
 parse	SELECT f(a => 1)	syntax error at 1:12-14: named function arguments are not supported
-parse	SELECT f(x) FILTER (WHERE y)	syntax error at 1:13-19: FILTER clause is not supported
-parse	SELECT f(x) OVER (PARTITION BY y)	syntax error at 1:13-17: OVER clause is not supported
 parse	SELECT mytype 'x'	syntax error at 1:8-14: typed literal type is not supported
-parse	SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x)	syntax error at 1:29-35: WITHIN GROUP is not supported
 parse	SELECT text(1) 'x'	syntax error at 1:8-12: type modifier in typed literal is not supported
 parse	UPDATE t SET (a, b) = 1	syntax error at 1:14-15: multi-column UPDATE SET is not supported
 parse	UPDATE t SET a = 1 FROM u	syntax error at 1:20-26: UPDATE ... FROM is not supported

@@ -7,7 +7,7 @@
 //! AND/OR/NOT、`NullTest` 的 IS [NOT] NULL、`BooleanTest` 的
 //! IS [NOT] TRUE/FALSE/UNKNOWN、`CaseExpr`/`CaseWhen`、`TypeCast`
 //! （CAST/`::`/类型化字面量）、`CollateClause`、`RowExpr`、`FuncCall`
-//! 函数调用）、
+//! 函数调用）、WindowDef（`OVER` / `WINDOW` / frame）、
 //! `DISTINCT [ON]`、`GROUP BY`/`HAVING`、`ORDER BY`（`SortBy`）与
 //! `LIMIT`/`OFFSET`（`limitCount`/`limitOffset`/`limitOption`）、
 //! 集合运算（`SetOperation` / `larg` / `rarg`）、`VALUES`（`valuesLists`）与
@@ -65,6 +65,9 @@ pub enum Node {
     RowExpr(Box<RowExpr>),
     /// 函数/聚合调用（`FuncCall`）。
     FuncCall(FuncCall),
+    /// 窗口定义（`WindowDef`：`WINDOW w AS (…)` 列表元素；`FuncCall.over`
+    /// 直接持有 `Option<WindowDef>`，不经过本变体）。
+    WindowDef(Box<WindowDef>),
     /// 上游 `List *`（作为 `Node *` 出现时，如 `A_Expr.rexpr` 的 IN/BETWEEN 列表）。
     List(Vec<Node>),
     /// 排序项（`SortBy`，`ORDER BY` 列表元素）。
@@ -162,7 +165,8 @@ pub struct SelectStmt {
     pub group_distinct: bool,
     /// `havingClause`（对应上游 `Node *`）。
     pub having_clause: Box<Node>,
-    /// `windowClause`（`WINDOW` 子句显式拒绝，恒为空）。
+    /// `windowClause`（`WINDOW` 子句的 `WindowDef` 列表，元素为
+    /// `Node::WindowDef`；无则空）。
     pub window_clause: Vec<Node>,
     /// `sortClause`（`ORDER BY` 的 `SortBy` 列表；`insertSelectOptions` 填入）。
     pub sort_clause: Vec<Node>,
@@ -806,8 +810,11 @@ pub enum CoercionForm {
 
 /// PG `WindowDef`（`OVER` / `WINDOW` 的窗口定义）。
 ///
-/// 本片 `OVER` 与 `WINDOW` 子句显式拒绝，因此 `FuncCall.over` 恒为 `None`；
-/// 结构按上游字段保留，供后续窗口切片直译。
+/// 字段与上游 `parsenodes.h` 一致；`name` 只出现在 `WINDOW w AS (…)` 的
+/// 定义节点上（`OVER w` 的引用也写 `name`、`refname = None`，与上游
+/// `over_clause: OVER ColId` 相同），`refname` 是 `OVER (w …)` 的继承名。
+/// `frame_options` 是 `FRAMEOPTION_*` 位掩码（见模块常量），默认值
+/// [`FRAMEOPTION_DEFAULTS`] 表示没有显式 frame 子句。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WindowDef {
     /// `name`。
@@ -828,12 +835,54 @@ pub struct WindowDef {
     pub location: i32,
 }
 
+// `parsenodes.h` 的 FRAMEOPTION_* 位掩码（PG 16）。
+/// `FRAMEOPTION_NONDEFAULT`。
+pub const FRAMEOPTION_NONDEFAULT: i32 = 0x00001;
+/// `FRAMEOPTION_RANGE`。
+pub const FRAMEOPTION_RANGE: i32 = 0x00002;
+/// `FRAMEOPTION_ROWS`。
+pub const FRAMEOPTION_ROWS: i32 = 0x00004;
+/// `FRAMEOPTION_GROUPS`。
+pub const FRAMEOPTION_GROUPS: i32 = 0x00008;
+/// `FRAMEOPTION_BETWEEN`。
+pub const FRAMEOPTION_BETWEEN: i32 = 0x00010;
+/// `FRAMEOPTION_START_UNBOUNDED_PRECEDING`。
+pub const FRAMEOPTION_START_UNBOUNDED_PRECEDING: i32 = 0x00020;
+/// `FRAMEOPTION_END_UNBOUNDED_PRECEDING`。
+pub const FRAMEOPTION_END_UNBOUNDED_PRECEDING: i32 = 0x00040;
+/// `FRAMEOPTION_START_UNBOUNDED_FOLLOWING`。
+pub const FRAMEOPTION_START_UNBOUNDED_FOLLOWING: i32 = 0x00080;
+/// `FRAMEOPTION_END_UNBOUNDED_FOLLOWING`。
+pub const FRAMEOPTION_END_UNBOUNDED_FOLLOWING: i32 = 0x00100;
+/// `FRAMEOPTION_START_CURRENT_ROW`。
+pub const FRAMEOPTION_START_CURRENT_ROW: i32 = 0x00200;
+/// `FRAMEOPTION_END_CURRENT_ROW`。
+pub const FRAMEOPTION_END_CURRENT_ROW: i32 = 0x00400;
+/// `FRAMEOPTION_START_OFFSET_PRECEDING`。
+pub const FRAMEOPTION_START_OFFSET_PRECEDING: i32 = 0x00800;
+/// `FRAMEOPTION_END_OFFSET_PRECEDING`。
+pub const FRAMEOPTION_END_OFFSET_PRECEDING: i32 = 0x01000;
+/// `FRAMEOPTION_START_OFFSET_FOLLOWING`。
+pub const FRAMEOPTION_START_OFFSET_FOLLOWING: i32 = 0x02000;
+/// `FRAMEOPTION_END_OFFSET_FOLLOWING`。
+pub const FRAMEOPTION_END_OFFSET_FOLLOWING: i32 = 0x04000;
+/// `FRAMEOPTION_EXCLUDE_CURRENT_ROW`。
+pub const FRAMEOPTION_EXCLUDE_CURRENT_ROW: i32 = 0x08000;
+/// `FRAMEOPTION_EXCLUDE_GROUP`。
+pub const FRAMEOPTION_EXCLUDE_GROUP: i32 = 0x10000;
+/// `FRAMEOPTION_EXCLUDE_TIES`。
+pub const FRAMEOPTION_EXCLUDE_TIES: i32 = 0x20000;
+/// `FRAMEOPTION_DEFAULTS`（`RANGE UNBOUNDED PRECEDING`，即无显式 frame）。
+pub const FRAMEOPTION_DEFAULTS: i32 = FRAMEOPTION_RANGE
+    | FRAMEOPTION_START_UNBOUNDED_PRECEDING
+    | FRAMEOPTION_END_CURRENT_ROW;
+
 /// PG `FuncCall`（原始解析树的函数/聚合调用）。
 ///
-/// 本片支持 `func_name '(' [args] ')'`、聚合 `ORDER BY` 与 `COUNT(*)`；
-/// `FILTER` / `OVER` / `WITHIN GROUP` / 聚合 `DISTINCT` / `VARIADIC` 显式拒绝，
-/// 因此 `agg_filter` 恒为 `Node::Empty`、`over` 恒为 `None`、其余布尔标志为
-/// `false`（字段保留以对齐上游形状）。
+/// 支持 `func_name '(' [args] ')'`、聚合 `ORDER BY`、`COUNT(*)`、
+/// `DISTINCT`/`ALL`、`WITHIN GROUP (ORDER BY …)`、`FILTER (WHERE …)` 与
+/// `OVER …`（见 [`WindowDef`]）。`VARIADIC` 实参仍显式拒绝，
+/// `func_variadic` 正常路径恒为 `false`。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FuncCall {
     /// `funcname`（限定名，元素为 `Node::String`）。
@@ -842,15 +891,15 @@ pub struct FuncCall {
     pub args: Vec<Node>,
     /// `agg_order`（`f(x ORDER BY y)`）。
     pub agg_order: Vec<Node>,
-    /// `agg_filter`（`FILTER (WHERE …)`；本片显式拒绝）。
+    /// `agg_filter`（`FILTER (WHERE …)`；无则 `Node::Empty`）。
     pub agg_filter: Box<Node>,
-    /// `over`（`OVER …`；本片显式拒绝）。
+    /// `over`（`OVER …`；无则 `None`）。
     pub over: Option<WindowDef>,
-    /// `agg_within_group`（`WITHIN GROUP`；本片显式拒绝）。
+    /// `agg_within_group`（`WITHIN GROUP (ORDER BY …)`）。
     pub agg_within_group: bool,
     /// `agg_star`（`f(*)`）。
     pub agg_star: bool,
-    /// `agg_distinct`（`f(DISTINCT …)`；本片显式拒绝）。
+    /// `agg_distinct`（`f(DISTINCT …)`）。
     pub agg_distinct: bool,
     /// `func_variadic`（`VARIADIC`；本片显式拒绝）。
     pub func_variadic: bool,
@@ -1745,7 +1794,15 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
                 .iter()
                 .any(|n| query_references_relation(n, name))
                 || f.args.iter().any(|n| query_references_relation(n, name))
+                || f.agg_order
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                || query_references_relation(&f.agg_filter, name)
+                || f.over
+                    .as_ref()
+                    .is_some_and(|w| window_def_references(w, name))
         }
+        Node::WindowDef(w) => window_def_references(w, name),
         Node::ResTarget(rt) => query_references_relation(&rt.val, name),
         Node::SortBy(sb) => query_references_relation(&sb.node, name),
         Node::SubLink(sl) => {
@@ -1765,6 +1822,18 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         Node::ColumnRef(_) | Node::AConst(_) | Node::String(_) | Node::AStar | Node::Empty => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
+}
+
+/// `WindowDef` 内的表达式是否引用关系 `name`（`WINDOW` 定义/`OVER` 规格）。
+fn window_def_references(w: &WindowDef, name: &str) -> bool {
+    w.partition_clause
+        .iter()
+        .any(|n| query_references_relation(n, name))
+        || w.order_clause
+            .iter()
+            .any(|n| query_references_relation(n, name))
+        || query_references_relation(&w.start_offset, name)
+        || query_references_relation(&w.end_offset, name)
 }
 
 /// `SelectStmt` 内所有子节点是否引用关系 `name`（见

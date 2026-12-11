@@ -16,7 +16,10 @@
 //!   补括号；覆盖 `A_Expr`（运算符/IN/LIKE/BETWEEN）、`BoolExpr`、`NullTest`、
 //!   `BooleanTest`、`CaseExpr`/`CaseWhen`、`TypeCast`（按 `location` 保留
 //!   `CAST`/`::`/类型化字面量三种形态）、`CollateClause`、`RowExpr`、
-//!   `FuncCall`（含 `ESCAPE` 与聚合内 `ORDER BY`）；
+//!   `FuncCall`（含 `ESCAPE`、聚合内 `ORDER BY`、`DISTINCT`/`ALL`、
+//!   `WITHIN GROUP`、`FILTER`、`OVER` 窗口规格/命名窗口）；
+//! - 窗口：`OVER w` / `OVER (PARTITION BY … ORDER BY … ROWS/RANGE/GROUPS …)`、
+//!   `WINDOW w AS (…)`，frame 按 `FRAMEOPTION_*` 位还原（含 `EXCLUDE`）；
 //! - `DISTINCT` / `DISTINCT ON (…)`、`GROUP BY [DISTINCT] …`、`HAVING …`、
 //!   `ORDER BY … [ASC|DESC] [NULLS FIRST|LAST]` 按原语义重建；
 //! - `LIMIT`/`OFFSET` 统一渲染为 `LIMIT <expr>` / `OFFSET <expr>`（顺序固定
@@ -36,7 +39,15 @@ use super::ast::{
     FuncCall, IndexElem, IndexStmt, InsertStmt, JoinExpr, JoinType, LimitOption, Node, NullTest,
     NullTestType, ObjectType, OnCommitAction, OverridingKind, ParseTree, RangeSubselect, RangeVar,
     RowExpr, SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls, SubLink, SubLinkType,
-    TypeCast, TypeName, UpdateStmt,
+    TypeCast, TypeName, UpdateStmt, WindowDef, FRAMEOPTION_BETWEEN,
+    FRAMEOPTION_DEFAULTS, FRAMEOPTION_END_CURRENT_ROW, FRAMEOPTION_END_OFFSET_FOLLOWING,
+    FRAMEOPTION_END_OFFSET_PRECEDING, FRAMEOPTION_END_UNBOUNDED_FOLLOWING,
+    FRAMEOPTION_END_UNBOUNDED_PRECEDING, FRAMEOPTION_EXCLUDE_CURRENT_ROW,
+    FRAMEOPTION_EXCLUDE_GROUP, FRAMEOPTION_EXCLUDE_TIES, FRAMEOPTION_GROUPS,
+    FRAMEOPTION_NONDEFAULT, FRAMEOPTION_RANGE, FRAMEOPTION_ROWS,
+    FRAMEOPTION_START_CURRENT_ROW, FRAMEOPTION_START_OFFSET_FOLLOWING,
+    FRAMEOPTION_START_OFFSET_PRECEDING, FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
+    FRAMEOPTION_START_UNBOUNDED_PRECEDING,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -727,6 +738,15 @@ fn select_body_sql(sel: &SelectStmt) -> String {
         out.push_str(" HAVING ");
         out.push_str(&expr_sql(&sel.having_clause));
     }
+    if !sel.window_clause.is_empty() {
+        out.push_str(" WINDOW ");
+        for (i, w) in sel.window_clause.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&window_definition_sql(w));
+        }
+    }
     out.push_str(&select_tail_sql(sel));
     out
 }
@@ -764,6 +784,7 @@ fn values_sql(sel: &SelectStmt) -> String {
         || !sel.distinct_clause.is_empty()
         || !sel.group_clause.is_empty()
         || !sel.having_clause.is_empty()
+        || !sel.window_clause.is_empty()
     {
         out.push_str(" /* unsupported: VALUES with SELECT clauses */");
     }
@@ -784,9 +805,8 @@ fn select_tail_sql(sel: &SelectStmt) -> String {
     out.push_str(&limit_sql(sel));
     // 未直译/未建模的子句在 AST 里是默认值；若有人手工填入则显式标记，
     // 避免 unparse 静默丢掉子句。
-    let unsupported_clauses = !sel.into_clause.is_empty()
-        || !sel.window_clause.is_empty()
-        || (sel.group_distinct && sel.group_clause.is_empty());
+    let unsupported_clauses =
+        !sel.into_clause.is_empty() || (sel.group_distinct && sel.group_clause.is_empty());
     if unsupported_clauses {
         out.push_str(" /* unsupported: select clauses */");
     }
@@ -1427,43 +1447,237 @@ fn rowexpr_sql(r: &RowExpr) -> String {
     out
 }
 
-/// `FuncCall`：`name(args [ORDER BY …])` / `name(*)`。
+/// `FuncCall`：`name(args [ORDER BY …] | DISTINCT … | *)`
+/// `[WITHIN GROUP (ORDER BY …)] [FILTER (WHERE …)] [OVER …]`。
 ///
-/// 装饰子句（FILTER / OVER / WITHIN GROUP / 聚合 DISTINCT / VARIADIC）在解析期
-/// 显式拒绝；若手工构造则整节点标记 unsupported，绝不静默丢弃。
+/// `VARIADIC` 在解析期显式拒绝；若手工构造则整节点标记 unsupported，
+/// 绝不静默丢弃标志/装饰子句。
 fn funccall_sql(f: &FuncCall) -> String {
-    if !f.agg_filter.is_empty()
-        || f.over.is_some()
-        || f.agg_within_group
-        || f.agg_distinct
-        || f.func_variadic
-    {
+    if f.func_variadic {
         return "/* unsupported: FuncCall decoration */".to_string();
     }
     let Some(name) = func_name_sql(&f.funcname) else {
         return "/* unsupported: FuncCall name */".to_string();
     };
-    let mut args = String::new();
+    let mut out = String::new();
+    out.push_str(&name);
+    out.push('(');
     if f.agg_star {
-        args.push('*');
+        if !f.args.is_empty() || f.agg_distinct {
+            return "/* unsupported: FuncCall decoration */".to_string();
+        }
+        out.push('*');
     } else {
+        if f.agg_distinct {
+            out.push_str("DISTINCT ");
+        }
         for (i, a) in f.args.iter().enumerate() {
             if i > 0 {
-                args.push_str(", ");
+                out.push_str(", ");
             }
-            args.push_str(&expr_sql(a));
+            out.push_str(&expr_sql(a));
+        }
+        // WITHIN GROUP 与聚合内 ORDER BY 共用 `agg_order`；前者在括号外渲染。
+        if !f.agg_within_group && !f.agg_order.is_empty() {
+            out.push_str(" ORDER BY ");
+            out.push_str(&sortby_list_sql(&f.agg_order));
         }
     }
-    if !f.agg_order.is_empty() {
-        args.push_str(" ORDER BY ");
-        for (i, s) in f.agg_order.iter().enumerate() {
+    out.push(')');
+    if f.agg_within_group {
+        if f.agg_order.is_empty() {
+            return "/* unsupported: WITHIN GROUP without ORDER BY */".to_string();
+        }
+        out.push_str(" WITHIN GROUP (ORDER BY ");
+        out.push_str(&sortby_list_sql(&f.agg_order));
+        out.push(')');
+    }
+    if !f.agg_filter.is_empty() {
+        out.push_str(" FILTER (WHERE ");
+        out.push_str(&expr_sql(&f.agg_filter));
+        out.push(')');
+    }
+    if let Some(over) = &f.over {
+        out.push_str(" OVER ");
+        out.push_str(&window_over_sql(over));
+    }
+    out
+}
+
+/// `SortBy` 列表（`ORDER BY` / 聚合内 `ORDER BY` / `WITHIN GROUP` 共用）。
+fn sortby_list_sql(items: &[Node]) -> String {
+    let mut out = String::new();
+    for (i, s) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&sortby_sql(s));
+    }
+    out
+}
+
+/// `FuncCall.over` 的窗口部分：`w`（`OVER w`）或 `(…spec…)`。
+///
+/// `OVER w` 的 AST 形态（上游 `over_clause: OVER ColId`）是 `name = Some(w)` +
+/// 其余全默认；`OVER (…)` 的形态是 `name = None` + `location = '('`。两者按
+/// 字段判定，保持字节位置与再次解析同构。
+fn window_over_sql(n: &WindowDef) -> String {
+    let name_only = n.name.is_some()
+        && n.refname.is_none()
+        && n.partition_clause.is_empty()
+        && n.order_clause.is_empty()
+        && n.frame_options == FRAMEOPTION_DEFAULTS
+        && n.start_offset.is_empty()
+        && n.end_offset.is_empty();
+    if name_only {
+        return ident(n.name.as_deref().unwrap_or_default(), IdentCtx::Column);
+    }
+    if n.name.is_some() {
+        // 只有 `WINDOW w AS (…)` 定义节点带 name，不应出现在 OVER 位置。
+        return "/* unsupported: WindowDef name in OVER */".to_string();
+    }
+    format!("({})", window_spec_body_sql(n))
+}
+
+/// `WINDOW <name> AS (<spec>)` 列表元素。
+fn window_definition_sql(node: &Node) -> String {
+    let Node::WindowDef(n) = node else {
+        return unsupported(node);
+    };
+    let Some(name) = n.name.as_deref() else {
+        return "/* unsupported: WINDOW definition without name */".to_string();
+    };
+    format!(
+        "{} AS ({})",
+        ident(name, IdentCtx::Column),
+        window_spec_body_sql(n)
+    )
+}
+
+/// 窗口规格括号内的部分：[refname] [PARTITION BY …] [ORDER BY …] [frame]。
+fn window_spec_body_sql(n: &WindowDef) -> String {
+    let mut out = String::new();
+    let mut need_space = false;
+    if let Some(refname) = n.refname.as_deref() {
+        out.push_str(&ident(refname, IdentCtx::Column));
+        need_space = true;
+    }
+    if !n.partition_clause.is_empty() {
+        if need_space {
+            out.push(' ');
+        }
+        out.push_str("PARTITION BY ");
+        for (i, e) in n.partition_clause.iter().enumerate() {
             if i > 0 {
-                args.push_str(", ");
+                out.push_str(", ");
             }
-            args.push_str(&sortby_sql(s));
+            out.push_str(&expr_sql(e));
         }
+        need_space = true;
     }
-    format!("{name}({args})")
+    if !n.order_clause.is_empty() {
+        if need_space {
+            out.push(' ');
+        }
+        out.push_str("ORDER BY ");
+        out.push_str(&sortby_list_sql(&n.order_clause));
+        need_space = true;
+    }
+    if n.frame_options != FRAMEOPTION_DEFAULTS {
+        if need_space {
+            out.push(' ');
+        }
+        out.push_str(&window_frame_sql(n));
+    }
+    out
+}
+
+/// frame 子句：`ROWS|RANGE|GROUPS <bound> | BETWEEN <start> AND <end>`
+/// `[EXCLUDE …]`。无法识别的位组合显式标记 unsupported。
+fn window_frame_sql(n: &WindowDef) -> String {
+    let opts = n.frame_options;
+    let mode = match opts & (FRAMEOPTION_RANGE | FRAMEOPTION_ROWS | FRAMEOPTION_GROUPS) {
+        FRAMEOPTION_RANGE => "RANGE",
+        FRAMEOPTION_ROWS => "ROWS",
+        FRAMEOPTION_GROUPS => "GROUPS",
+        _ => return "/* unsupported: frame mode */".to_string(),
+    };
+    if opts & FRAMEOPTION_NONDEFAULT == 0 {
+        return "/* unsupported: frame options */".to_string();
+    }
+    let mut out = String::from(mode);
+    let start = frame_bound_sql(opts, true, &n.start_offset);
+    let end = frame_bound_sql(opts, false, &n.end_offset);
+    if opts & FRAMEOPTION_BETWEEN != 0 {
+        let (Some(start), Some(end)) = (start, end) else {
+            return "/* unsupported: frame bounds */".to_string();
+        };
+        out.push_str(" BETWEEN ");
+        out.push_str(&start);
+        out.push_str(" AND ");
+        out.push_str(&end);
+    } else {
+        let Some(start) = start else {
+            return "/* unsupported: frame bounds */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&start);
+    }
+    let exclude = opts
+        & (FRAMEOPTION_EXCLUDE_CURRENT_ROW | FRAMEOPTION_EXCLUDE_GROUP | FRAMEOPTION_EXCLUDE_TIES);
+    if exclude != 0 {
+        out.push_str(" EXCLUDE ");
+        out.push_str(match exclude {
+            FRAMEOPTION_EXCLUDE_CURRENT_ROW => "CURRENT ROW",
+            FRAMEOPTION_EXCLUDE_GROUP => "GROUP",
+            FRAMEOPTION_EXCLUDE_TIES => "TIES",
+            _ => return "/* unsupported: frame exclusion */".to_string(),
+        });
+    }
+    out
+}
+
+/// 单个 frame 边界。`start=true` 读 `START_*` 位与 `startOffset`，
+/// 否则读 `END_*` 位与 `endOffset`。
+fn frame_bound_sql(opts: i32, start: bool, offset: &Node) -> Option<String> {
+    let (unbounded_prec, unbounded_foll, current_row, offset_prec, offset_foll) = if start {
+        (
+            FRAMEOPTION_START_UNBOUNDED_PRECEDING,
+            FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
+            FRAMEOPTION_START_CURRENT_ROW,
+            FRAMEOPTION_START_OFFSET_PRECEDING,
+            FRAMEOPTION_START_OFFSET_FOLLOWING,
+        )
+    } else {
+        (
+            FRAMEOPTION_END_UNBOUNDED_PRECEDING,
+            FRAMEOPTION_END_UNBOUNDED_FOLLOWING,
+            FRAMEOPTION_END_CURRENT_ROW,
+            FRAMEOPTION_END_OFFSET_PRECEDING,
+            FRAMEOPTION_END_OFFSET_FOLLOWING,
+        )
+    };
+    if opts & unbounded_prec != 0 {
+        Some("UNBOUNDED PRECEDING".to_string())
+    } else if opts & unbounded_foll != 0 {
+        Some("UNBOUNDED FOLLOWING".to_string())
+    } else if opts & current_row != 0 {
+        Some("CURRENT ROW".to_string())
+    } else if opts & offset_prec != 0 {
+        if offset.is_empty() {
+            None
+        } else {
+            Some(format!("{} PRECEDING", expr_sql(offset)))
+        }
+    } else if opts & offset_foll != 0 {
+        if offset.is_empty() {
+            None
+        } else {
+            Some(format!("{} FOLLOWING", expr_sql(offset)))
+        }
+    } else {
+        None
+    }
 }
 
 /// 限定函数名：`[schema.]name`；不接受非字符串分量。
@@ -1898,6 +2112,7 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CaseWhen(_) => "CaseWhen",
         Node::RowExpr(_) => "RowExpr",
         Node::FuncCall(_) => "FuncCall",
+        Node::WindowDef(_) => "WindowDef",
         Node::List(_) => "List",
         Node::SortBy(_) => "SortBy",
         Node::InsertStmt(_) => "InsertStmt",

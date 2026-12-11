@@ -454,10 +454,9 @@ fn explicit_rejects() {
         assert_eq!((start, end), (want_start, want_end), "span for {src:?}");
     }
 
-    // WINDOW / INTO / FOR UPDATE / WITH 子句未译：显式拒绝。
-    let (msg, start, end) = error("SELECT 1 WINDOW w AS ()");
-    assert_eq!(msg, "WINDOW clause is not supported");
-    assert_eq!((start, end), (9, 15));
+    // WINDOW 自第十二片起支持（细节见 tests/pg_window_roundtrip.rs）；
+    // INTO / FOR UPDATE 仍未译：显式拒绝。
+    parse("SELECT 1 WINDOW w AS ()").expect("WINDOW should parse");
 
     let (msg, start, end) = error("SELECT 1 INTO t");
     assert_eq!(msg, "INTO clause in SELECT is not supported");
