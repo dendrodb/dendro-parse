@@ -511,7 +511,7 @@ WITH RECURSIVE c(x) AS ( VALUES(1) UNION ALL SELECT x + 1 FROM c WHERE x < 1000 
 CREATE TABLE Parents(id INTEGER PRIMARY KEY)  # delete.sqltest
 CREATE TABLE audit(parent_id INTEGER)  # delete.sqltest
 CREATE TABLE children(parent_id REFERENCES PARENTS(id) ON DELETE CASCADE)  # delete.sqltest
-CREATE TRIGGER audit_parent_delete AFTER DELETE ON parents BEGIN INSERT INTO audit VALUES(old.id)  # delete.sqltest
+CREATE TRIGGER audit_parent_delete AFTER DELETE ON parents BEGIN INSERT INTO audit VALUES(old.id); END  # delete.sqltest
 DELETE FROM parents  # delete.sqltest
 END  # delete.sqltest
 INSERT INTO children VALUES(1), (2), (3)  # delete.sqltest
@@ -561,7 +561,7 @@ SELECT changes()  # delete.sqltest
 CREATE INDEX cleared_value ON cleared(value)  # delete.sqltest
 CREATE TABLE cleared(id INTEGER PRIMARY KEY, value TEXT)  # delete.sqltest
 CREATE TABLE trigger_source(id INTEGER PRIMARY KEY)  # delete.sqltest
-CREATE TRIGGER clear_on_insert AFTER INSERT ON trigger_source BEGIN DELETE FROM cleared  # delete.sqltest
+CREATE TRIGGER clear_on_insert AFTER INSERT ON trigger_source BEGIN DELETE FROM cleared; END  # delete.sqltest
 INSERT INTO cleared VALUES(1, 'a'), (2, 'b'), (3, 'c')  # delete.sqltest
 INSERT INTO cleared VALUES(4, 'd')  # delete.sqltest
 INSERT INTO trigger_source VALUES(1)  # delete.sqltest
@@ -1175,20 +1175,20 @@ INSERT INTO co VALUES ('aLiCe', 9) ON CONFLICT DO UPDATE SET v = excluded.v  # i
 SELECT name, v FROM co  # insert.sqltest
 CREATE TABLE log(msg TEXT)  # insert.sqltest
 CREATE TABLE t(id INTEGER PRIMARY KEY, val INT)  # insert.sqltest
-CREATE TRIGGER trg AFTER UPDATE ON t BEGIN INSERT INTO log VALUES ('updated')  # insert.sqltest
+CREATE TRIGGER trg AFTER UPDATE ON t BEGIN INSERT INTO log VALUES ('updated'); END  # insert.sqltest
 INSERT INTO t VALUES (1, 100)  # insert.sqltest
 INSERT INTO t VALUES (1, 200) ON CONFLICT(id) DO UPDATE SET val=excluded.val  # insert.sqltest
 SELECT * FROM log  # insert.sqltest
-CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('before')  # insert.sqltest
-CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('after')  # insert.sqltest
+CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('before'); END  # insert.sqltest
+CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('after'); END  # insert.sqltest
 CREATE TABLE log(seq INTEGER PRIMARY KEY, msg TEXT)  # insert.sqltest
-CREATE TRIGGER trg_after AFTER UPDATE ON t BEGIN INSERT INTO log(msg) VALUES ('after')  # insert.sqltest
-CREATE TRIGGER trg_before BEFORE UPDATE ON t BEGIN INSERT INTO log(msg) VALUES ('before')  # insert.sqltest
+CREATE TRIGGER trg_after AFTER UPDATE ON t BEGIN INSERT INTO log(msg) VALUES ('after'); END  # insert.sqltest
+CREATE TRIGGER trg_before BEFORE UPDATE ON t BEGIN INSERT INTO log(msg) VALUES ('before'); END  # insert.sqltest
 SELECT msg FROM log ORDER BY seq  # insert.sqltest
 CREATE TABLE child_deferred(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)  # insert.sqltest
 CREATE TABLE child_immediate(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES parent(id))  # insert.sqltest
 CREATE TABLE parent(id PRIMARY KEY)  # insert.sqltest
-CREATE TRIGGER trg AFTER UPDATE OF pid ON child_deferred BEGIN INSERT INTO child_immediate VALUES (NEW.id + 1000, NEW.pid)  # insert.sqltest
+CREATE TRIGGER trg AFTER UPDATE OF pid ON child_deferred BEGIN INSERT INTO child_immediate VALUES (NEW.id + 1000, NEW.pid); END  # insert.sqltest
 INSERT INTO child_deferred VALUES (1, 1)  # insert.sqltest
 INSERT INTO child_deferred VALUES (1, 999) ON CONFLICT(id) DO UPDATE SET pid=excluded.pid  # insert.sqltest
 INSERT INTO parent VALUES (1)  # insert.sqltest
@@ -1289,7 +1289,7 @@ CREATE UNIQUE INDEX idx_b ON t(upper(c0)) WHERE c0 BETWEEN -6 AND -6  # insert.s
 INSERT INTO t VALUES (NULL, 'B', NULL)  # insert.sqltest
 SELECT id, k, c0 FROM t  # insert.sqltest
 CREATE TABLE rowid_trigger_target (id INTEGER PRIMARY KEY, value TEXT)  # insert.sqltest
-CREATE TRIGGER rowid_trigger BEFORE INSERT ON rowid_trigger_target BEGIN UPDATE rowid_trigger_target SET value = 'updated'  # insert.sqltest
+CREATE TRIGGER rowid_trigger BEFORE INSERT ON rowid_trigger_target BEGIN UPDATE rowid_trigger_target SET value = 'updated'; END  # insert.sqltest
 INSERT INTO rowid_trigger_target VALUES (-915518, 'first'), (-513681, 'second'), (NULL, 'generated')  # insert.sqltest
 INSERT INTO rowid_trigger_target VALUES (591505, 'prior')  # insert.sqltest
 SELECT id, value FROM rowid_trigger_target ORDER BY id  # insert.sqltest
@@ -1662,7 +1662,7 @@ SELECT * FROM t WHERE c > 0  # update.sqltest
 UPDATE t SET a = 2, b = 3  # update.sqltest
 CREATE INDEX t_a ON t(a)  # update.sqltest
 CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, c INTEGER)  # update.sqltest
-CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN SELECT 1  # update.sqltest
+CREATE TRIGGER trg BEFORE UPDATE ON t BEGIN SELECT 1; END  # update.sqltest
 INSERT INTO t VALUES (1, 1, 10, 100), (2, 2, 20, 200), (3, 3, 30, 300)  # update.sqltest
 UPDATE t SET b = b + 1 WHERE a = 2  # update.sqltest
 INSERT INTO test (name) VALUES ('test')  # update.sqltest
@@ -1743,7 +1743,7 @@ INSERT INTO items VALUES(1, 'a', 1), (2, 'b', 1), (3, 'c', 2)  # update.sqltest
 SELECT id, item_count FROM categories ORDER BY id  # update.sqltest
 UPDATE categories SET item_count = (SELECT count(*) FROM items WHERE items.category_id = categories.id)  # update.sqltest
 CREATE TABLE t(a INT, c INT AS (a) NOT NULL)  # update.sqltest
-CREATE TRIGGER tr BEFORE UPDATE ON t BEGIN SELECT 1  # update.sqltest
+CREATE TRIGGER tr BEFORE UPDATE ON t BEGIN SELECT 1; END  # update.sqltest
 INSERT INTO t(a) VALUES (1)  # update.sqltest
 UPDATE t SET a = NULL  # update.sqltest
 CREATE TABLE t(a INT, b TEXT NOT NULL ON CONFLICT IGNORE)  # update.sqltest
@@ -1763,7 +1763,7 @@ CREATE TABLE t(a INT, b INT NOT NULL DEFAULT 'zz', c INT AS (a + 1)) STRICT  # u
 INSERT INTO t(a, b) VALUES (1, 2)  # update.sqltest
 UPDATE OR REPLACE t SET b = NULL  # update.sqltest
 CREATE TABLE log(x)  # update.sqltest
-CREATE TRIGGER tr BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('fired')  # update.sqltest
+CREATE TRIGGER tr BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES ('fired'); END  # update.sqltest
 CREATE TABLE t(b TEXT NOT NULL DEFAULT 'd', c TEXT AS (b) NOT NULL) STRICT  # update.sqltest
 INSERT INTO t(b) VALUES ('x')  # update.sqltest
 CREATE TABLE t(b TEXT NOT NULL ON CONFLICT REPLACE DEFAULT 'd', c TEXT AS (b), CHECK (c IS NOT NULL)) STRICT  # update.sqltest
@@ -1837,8 +1837,8 @@ INSERT INTO r5 VALUES (1, 'b'), (2, 'c') ON CONFLICT DO UPDATE SET name = exclud
 INSERT INTO r5x VALUES (1), (2)  # upsert.sqltest
 CREATE TABLE r6 (id INTEGER PRIMARY KEY, name)  # upsert.sqltest
 CREATE TABLE r6log (x)  # upsert.sqltest
-CREATE TRIGGER r6i AFTER INSERT ON r6 BEGIN INSERT INTO r6log VALUES ('i')  # upsert.sqltest
-CREATE TRIGGER r6u AFTER UPDATE ON r6 BEGIN INSERT INTO r6log VALUES ('u')  # upsert.sqltest
+CREATE TRIGGER r6i AFTER INSERT ON r6 BEGIN INSERT INTO r6log VALUES ('i'); END  # upsert.sqltest
+CREATE TRIGGER r6u AFTER UPDATE ON r6 BEGIN INSERT INTO r6log VALUES ('u'); END  # upsert.sqltest
 DELETE FROM r6log  # upsert.sqltest
 INSERT INTO r6 VALUES (1, 'a')  # upsert.sqltest
 INSERT INTO r6 VALUES (1, 'b'), (2, 'c') ON CONFLICT DO UPDATE SET name = excluded.name RETURNING id, (SELECT count(*) FROM r6log)  # upsert.sqltest
@@ -1902,7 +1902,7 @@ SELECT * FROM w2  # upsert.sqltest
 CREATE TABLE tg (id INTEGER PRIMARY KEY, c)  # upsert.sqltest
 CREATE TABLE tglog (k)  # upsert.sqltest
 CREATE TABLE tgx (x)  # upsert.sqltest
-CREATE TRIGGER tglog_ai AFTER INSERT ON tglog BEGIN INSERT INTO tg VALUES (new.k, 'q') ON CONFLICT(id) DO UPDATE SET c = (SELECT max(x) FROM tgx WHERE x <= new.k) WHERE EXISTS (SELECT 1 FROM tgx WHERE x = new.k)  # upsert.sqltest
+CREATE TRIGGER tglog_ai AFTER INSERT ON tglog BEGIN INSERT INTO tg VALUES (new.k, 'q') ON CONFLICT(id) DO UPDATE SET c = (SELECT max(x) FROM tgx WHERE x <= new.k) WHERE EXISTS (SELECT 1 FROM tgx WHERE x = new.k); END  # upsert.sqltest
 INSERT INTO tg VALUES (1, 'a'), (2, 'b')  # upsert.sqltest
 INSERT INTO tglog VALUES (7), (1), (2)  # upsert.sqltest
 INSERT INTO tgx VALUES (1), (2), (5)  # upsert.sqltest
@@ -2057,13 +2057,13 @@ SELECT rowid, v FROM t WHERE v > 0 ORDER BY v  # upsert.sqltest
 INSERT INTO t VALUES ('a', 3) ON CONFLICT(k) DO UPDATE SET rowid = 2  # upsert.sqltest
 INSERT INTO t VALUES ('a', 1)  # upsert.sqltest
 INSERT INTO t VALUES ('a', 3) ON CONFLICT(k) DO UPDATE SET rowid = 'x'  # upsert.sqltest
-CREATE TRIGGER ta AFTER UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('after ' || old.rowid || '->' || new.rowid)  # upsert.sqltest
-CREATE TRIGGER tb BEFORE UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('before ' || old.rowid || '->' || new.rowid)  # upsert.sqltest
-CREATE TRIGGER tv AFTER UPDATE OF v ON t BEGIN INSERT INTO log VALUES ('v changed')  # upsert.sqltest
+CREATE TRIGGER ta AFTER UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('after ' || old.rowid || '->' || new.rowid); END  # upsert.sqltest
+CREATE TRIGGER tb BEFORE UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('before ' || old.rowid || '->' || new.rowid); END  # upsert.sqltest
+CREATE TRIGGER tv AFTER UPDATE OF v ON t BEGIN INSERT INTO log VALUES ('v changed'); END  # upsert.sqltest
 INSERT INTO t VALUES ('a', 2) ON CONFLICT(k) DO UPDATE SET rowid = 8  # upsert.sqltest
 SELECT x FROM log ORDER BY rowid  # upsert.sqltest
-CREATE TRIGGER tr AFTER UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('rowid ' || old.rowid || '->' || new.rowid)  # upsert.sqltest
-CREATE TRIGGER tr_id AFTER UPDATE OF id ON t BEGIN INSERT INTO log VALUES ('id ' || old.id || '->' || new.id)  # upsert.sqltest
+CREATE TRIGGER tr AFTER UPDATE OF rowid ON t BEGIN INSERT INTO log VALUES ('rowid ' || old.rowid || '->' || new.rowid); END  # upsert.sqltest
+CREATE TRIGGER tr_id AFTER UPDATE OF id ON t BEGIN INSERT INTO log VALUES ('id ' || old.id || '->' || new.id); END  # upsert.sqltest
 INSERT INTO t VALUES (2, 'a', 2) ON CONFLICT(k) DO UPDATE SET rowid = 5  # upsert.sqltest
 INSERT INTO t VALUES (3, 'a', 3) ON CONFLICT(k) DO UPDATE SET id = 6  # upsert.sqltest
 INSERT INTO t VALUES (4, 'a', 4) ON CONFLICT(k) DO UPDATE SET oid = 7  # upsert.sqltest
@@ -2112,7 +2112,7 @@ CREATE TABLE t_upnulls(a UNIQUE)  # upsert.sqltest
 INSERT INTO t_upnulls VALUES (1) ON CONFLICT (a NULLS FIRST) DO NOTHING  # upsert.sqltest
 CREATE INDEX i ON t(c)  # upsert.sqltest
 CREATE TABLE t(a INTEGER PRIMARY KEY, c INTEGER)  # upsert.sqltest
-CREATE TRIGGER tg BEFORE UPDATE ON t BEGIN UPDATE t SET c=c+1 WHERE a=NEW.a  # upsert.sqltest
+CREATE TRIGGER tg BEFORE UPDATE ON t BEGIN UPDATE t SET c=c+1 WHERE a=NEW.a; END  # upsert.sqltest
 DELETE FROM t WHERE a=1  # upsert.sqltest
 INSERT INTO t VALUES(1,1)  # upsert.sqltest
 INSERT INTO t VALUES(1,9) ON CONFLICT(a) DO UPDATE SET c=c+5  # upsert.sqltest
@@ -2121,7 +2121,7 @@ SELECT count(*), group_concat(c) FROM (SELECT c FROM t WHERE c>0 ORDER BY c)  # 
 -- The trigger changes c, which is not in the SET list. The final row -- must keep the trigger's c value; only b gets the SET value. CREATE TABLE t(a INTEGER PRIMARY KEY, b INTEGER, c INTEGER); CREATE INDEX i ON t(c); INSERT INTO t VALUES(1,1,1); CREATE TRIGGER tg BEFORE UPDATE ON t BEGIN UPDATE t SET c=c+10 WHERE a=NEW.a; END; INSERT INTO t VALUES(1,9,9) ON CONFLICT(a) DO UPDATE SET b=b+5; SELECT a, b, c FROM t; SELECT c FROM t WHERE c>0 ORDER BY c; PRAGMA integrity_check;  # upsert.sqltest
 CREATE TABLE t(a, b INTEGER PRIMARY KEY)  # upsert.sqltest
 CREATE TABLE u(a)  # upsert.sqltest
-CREATE TRIGGER w BEFORE UPDATE ON u BEGIN INSERT INTO gone VALUES (1)  # upsert.sqltest
+CREATE TRIGGER w BEFORE UPDATE ON u BEGIN INSERT INTO gone VALUES (1); END  # upsert.sqltest
 INSERT INTO t(a) SELECT 3 ON CONFLICT DO UPDATE SET a = excluded.nosuch  # upsert.sqltest
 INSERT INTO t(a) VALUES (1) ON CONFLICT DO UPDATE SET nosuch = 1  # upsert.sqltest
 INSERT INTO t(a) VALUES (2) ON CONFLICT(b) DO UPDATE SET nosuch = 1  # upsert.sqltest
@@ -2194,8 +2194,8 @@ INSERT INTO t VALUES(7, 0) ON CONFLICT(id) DO UPDATE SET id = 9  # upsert.sqltes
 CREATE INDEX t_v_id ON t(v, id)  # upsert.sqltest
 CREATE TABLE log(o, n, r, g)  # upsert.sqltest
 CREATE TABLE t(id INTEGER PRIMARY KEY, v INTEGER, g AS (id * 2))  # upsert.sqltest
-CREATE TRIGGER ta AFTER UPDATE ON t BEGIN INSERT INTO log VALUES(old.id, new.id, new.rowid, new.g)  # upsert.sqltest
-CREATE TRIGGER tb BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES(old.id, new.id, new.rowid, new.g)  # upsert.sqltest
+CREATE TRIGGER ta AFTER UPDATE ON t BEGIN INSERT INTO log VALUES(old.id, new.id, new.rowid, new.g); END  # upsert.sqltest
+CREATE TRIGGER tb BEFORE UPDATE ON t BEGIN INSERT INTO log VALUES(old.id, new.id, new.rowid, new.g); END  # upsert.sqltest
 INSERT INTO t(id, v) VALUES(7, 0)  # upsert.sqltest
 INSERT INTO t(id, v) VALUES(7, 0) ON CONFLICT(id) DO UPDATE SET id = 30 RETURNING id, rowid, g, v  # upsert.sqltest
 INSERT INTO t(id, v) VALUES(7, 0) ON CONFLICT(id) DO UPDATE SET v = v + 1 RETURNING id, rowid, g, v  # upsert.sqltest
