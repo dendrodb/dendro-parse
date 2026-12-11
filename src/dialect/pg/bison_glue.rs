@@ -117,11 +117,17 @@ impl<'a> YyLexer for BisonGlue<'a> {
             // （yacc.c:1848：不留 lookahead，直入恢复）。
             if let Some(e) = self.lexer.take_error() {
                 let span = e.span();
-                self.diags.lock().unwrap().push((
-                    span.start.offset,
-                    span.end.offset,
-                    format!("{}", e),
-                ));
+                // 诊断通道只存 message（span 单独存）：直接 push `e`（Display）
+                // 会让 into_error 再包一层位置，形成“syntax error at …: syntax
+                // error at …: …”的重复前缀。
+                let message = match &e {
+                    ParseError::Syntax { message, .. } => message.clone(),
+                    ParseError::Unsupported { production, .. } => production.clone(),
+                };
+                self.diags
+                    .lock()
+                    .unwrap()
+                    .push((span.start.offset, span.end.offset, message));
             }
             return YYerror_;
         }

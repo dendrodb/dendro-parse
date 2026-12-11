@@ -364,8 +364,33 @@ EXPLAIN。
   （379 + 177 + 1,621 = 2,177）；第十片新增直译 111 条、显式拒绝 76 条。
   全量 `cargo test -p dendro-parse` 通过（33 个测试二进制 0 失败）。
 
-## P1 入口（续作指引）
+### PP10b 语料与无 panic fuzz（2026-12-12）
 
+- `tests/pg_corpus.rs` + `tests/corpus/pg_compat.txt`：**496 条**语句
+  （**419 checked** + **77 gaps**，全部 distinct）。checked 行要求
+  `parse -> unparse -> parse` 后 `ParseTree`（含字节位置）完全相等，且
+  unparse 文本不动点；语料写作 canonical unparse 形态（位置相等的前提）。
+  覆盖字面量/运算符优先级/函数与聚合/JOIN/DISTINCT/GROUP/HAVING/ORDER
+  NULLS/LIMIT/OFFSET/FETCH/集合运算/CTE/子查询/DML/基础 DDL。gap 快照
+  `tests/corpus/pg_compat.gaps`（`kind\tSQL\tmessage`，`UPDATE_GAPS=1`
+  重生成）锁定 77 条显式拒绝/词法错误（CASE/CAST/`::`/COLLATE/`^`/
+  SIMILAR/IS TRUE/窗口/FILTER/OVER/WITHIN GROUP/聚合 DISTINCT/VARIADIC/
+  命名实参/NATURAL/USING/LATERAL/ANY/ALL/ARRAY/递归 CTE/SEARCH/CYCLE/
+  ON CONFLICT/OVERRIDING/DEFAULT VALUES/UPDATE FROM/DELETE USING/多列
+  SET/CURRENT OF/高级 DDL/未闭合注释与串等）。
+- `tests/pg_fuzz.rs`：std-only xorshift64，**2100 次**（token 字母表随机、
+  任意字节 lossy、种子 token 变异 + 17 条有效种子基线）；`catch_unwind`
+  断言 parse 与 Ok 树的 unparse 均不 panic（不要求 Ok）。
+- **fuzz 暴露并修复 2 个真 bug**（`src/dialect/pg/`）：
+  1. `lexer.rs` 未闭合 `/*` 注释在 EOF 时 `scan_comment_body` 只挂 err、
+     不离开 `Xc` 状态 → `core_next` 死循环。改为 EOF 产出 `LEX_ILLEGAL`
+     （err 已挂起）并回 `Initial`；
+  2. `bison_glue.rs` 词法错误把 `ParseError` 的 Display（含 span）塞进诊断
+     message，`into_error` 再包一层，产生 "syntax error at …: syntax error
+     at …: …" 重复前缀。改为只存 message（span 单独存）。
+- 生成物未改动（`parser_gen.rs` sha256 仍为 `ddf00798…`）。
+
+## P1 入口（续作指引）
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定
    REL_16_16，逐文件哈希已核）；bison 3.8.2 直通验证
    （519 终端 / 3285 规则 / 6223 状态 / 0 冲突）。

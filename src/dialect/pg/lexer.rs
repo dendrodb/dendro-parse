@@ -322,7 +322,13 @@ impl<'a> PgLexer<'a> {
                         return None;
                     }
                 }
-                St::Xc => self.scan_comment_body(),
+                St::Xc => {
+                    // 块注释在 EOF 上必须产出 LEX_ILLEGAL（携带 err），
+                    // 否则仍在 Xc 状态会反复进本分支形成死循环。
+                    if let Some(t) = self.scan_comment_body() {
+                        return Some(t);
+                    }
+                }
                 St::Xqs => {
                     if let Some(t) = self.scan_xqs() {
                         if t.sym == LEX_ILLEGAL {
@@ -828,14 +834,18 @@ impl<'a> PgLexer<'a> {
     }
 
     /// <xc> 注释体：嵌套 /* */，EOF 报错。
-    fn scan_comment_body(&mut self) {
+    ///
+    /// 返回 `Some(LEX_ILLEGAL)` 仅用于 EOF 未闭合注释（错误已挂 `err`）；
+    /// 其余情况返回 `None`（注释体继续/结束，由 `core_next` 状态机推进）。
+    fn scan_comment_body(&mut self) -> Option<PgToken> {
         loop {
             if self.eof() {
+                self.st = St::Initial;
                 self.err = Some(ParseError::syntax(
                     Span::from_offsets(self.src_str, self.pos, self.pos),
                     "unterminated /* comment",
                 ));
-                return;
+                return Some(self.tok(LEX_ILLEGAL, self.pos, self.pos));
             }
             if self.b(self.pos) == b'/' && self.b(self.pos + 1) == b'*' {
                 // 嵌套开始（必须先于 */ 检查：/* 的第二字节会被误判为 */）
@@ -845,7 +855,7 @@ impl<'a> PgLexer<'a> {
             if self.b(self.pos) == b'*' && self.b(self.pos + 1) == b'/' {
                 self.pos += 2;
                 self.st = St::Initial;
-                return;
+                return None;
             }
             self.pos += 1;
         }
