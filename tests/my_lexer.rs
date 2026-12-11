@@ -391,10 +391,13 @@ fn tidb_statement_keywords_unsupported_only_at_statement_start() {
         }
     }
 
-    // 反引号第二个词不参与双词前缀匹配（CREATE `x` PLACEMENT 不是 TiDB 语句）。
+    // 反引号第二个词不参与双词前缀匹配（CREATE `x` PLACEMENT 不是 TiDB 语句）；
+    // DDL 片起 `CREATE` 是关键字 token，反引号标识符与 `PLACEMENT` 仍是 identifier。
     let ts = lex_all("CREATE `x` PLACEMENT");
     assert_eq!(ts.len(), 3);
-    assert!(ts.iter().all(|t| t.sym == identifier_));
+    assert_eq!(ts[0].sym, dendro_parse::dialect::my::parser_gen::create_);
+    assert_eq!(ts[1].sym, identifier_);
+    assert_eq!(ts[2].sym, identifier_);
 
     // 非语句起始：同名单词是普通标识符。
     let ts = lex_all("SELECT admin, flashback");

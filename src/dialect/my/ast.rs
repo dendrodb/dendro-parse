@@ -1,6 +1,6 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
 //! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片 + DML 片 +
-//! 算术/一元/普通函数片。
+//! 算术/一元/普通函数片 + DDL 片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -12,7 +12,10 @@
 //! `GroupByClause`/`HavingClause`/`AggregateFuncExpr`，集合运算片的
 //! `SetOprStmt`/`SetOprSelectList`/`SetOprType`/`SubqueryExpr`，DML 片的
 //! `InsertStmt`/`UpdateStmt`/`DeleteStmt`/`Assignment`，算术/一元/函数片的
-//! `FuncCallExpr`/`FuncCallExprType` 与 `opcode` 的算术/一元变体），
+//! `FuncCallExpr`/`FuncCallExprType` 与 `opcode` 的算术/一元变体，DDL 片的
+//! `CreateTableStmt`/`ColumnDef`/`FieldType`/`ColumnOption`/`IndexDef`/
+//! `IndexPartSpecification`/`CreateIndexStmt`/`DropTableStmt`/`AlterTableStmt`/
+//! `AlterTableSpec`/`TableOption`），
 //! `model.CIStr` 展平为 `String`（本片不做大小写折叠，见 docs 的“词法偏差”）。
 //! 未入本片的字段以 `Option`/`Vec`/默认值显式保留，不静默丢弃。
 //!
@@ -74,6 +77,14 @@ pub enum Statement {
     Update(Box<UpdateStmt>),
     /// `*ast.DeleteStmt`（单表 `DELETE FROM … [WHERE …]`）。
     Delete(Box<DeleteStmt>),
+    /// `*ast.CreateTableStmt`（DDL 片）。
+    CreateTable(Box<CreateTableStmt>),
+    /// `*ast.CreateIndexStmt`（DDL 片）。
+    CreateIndex(Box<CreateIndexStmt>),
+    /// `*ast.DropTableStmt`（`DROP TABLE` / `DROP VIEW`）。
+    DropTable(Box<DropTableStmt>),
+    /// `*ast.AlterTableStmt`（DDL 片）。
+    AlterTable(Box<AlterTableStmt>),
 }
 
 impl Statement {
@@ -85,9 +96,19 @@ impl Statement {
     }
 
     /// `StatementList` 的接收判据：已直译并可入 `parse_tree.stmts` 的语句
-    /// （SELECT / 集合运算 / INSERT / UPDATE / DELETE）。
+    /// （SELECT / 集合运算 / INSERT / UPDATE / DELETE / DDL）。
     pub fn is_parsed(&self) -> bool {
-        self.is_select() || matches!(self, Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_))
+        self.is_select()
+            || matches!(
+                self,
+                Statement::Insert(_)
+                    | Statement::Update(_)
+                    | Statement::Delete(_)
+                    | Statement::CreateTable(_)
+                    | Statement::CreateIndex(_)
+                    | Statement::DropTable(_)
+                    | Statement::AlterTable(_)
+            )
     }
 
     pub fn is_unsupported(&self) -> bool {
@@ -358,6 +379,276 @@ pub struct Assignment {
     pub expr: Expr,
     /// 列名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
+}
+
+/// TiDB `ast.CreateTableStmt`（DDL 片；基础 `CREATE TABLE` 形态）。
+///
+/// 上游的 `TemporaryKeyword`/`Partition`/`OnDuplicate`/`OnCommitDelete`/
+/// `ReferTable` 由解析器显式拒绝（`TEMPORARY`、`PARTITION BY`、
+/// `CREATE TABLE … SELECT` 的 `IGNORE/REPLACE`、`ON COMMIT`）；
+/// `Options` 只承载 `ENGINE`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateTableStmt {
+    /// `Table *ast.TableName`
+    pub table: TableName,
+    /// `IfNotExists bool`
+    pub if_not_exists: bool,
+    /// `Cols []*ast.ColumnDef`
+    pub cols: Vec<ColumnDef>,
+    /// `Constraints []*ast.Constraint`（本片只收 PK/UNIQUE/KEY，节点名
+    /// [`IndexDef`]）
+    pub constraints: Vec<IndexDef>,
+    /// `Options []*ast.TableOption`（本片只有 `ENGINE`）
+    pub options: Vec<TableOption>,
+    /// `Select ast.ResultSetNode`（`CREATE TABLE … SELECT`；本片显式拒绝，
+    /// 解析恒为 `None`）
+    pub select: Option<Box<ResultSetNode>>,
+    /// `CREATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.ColumnDef`（`col_name type [options…]`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ColumnDef {
+    /// `Name *ast.ColumnName`
+    pub name: ColumnName,
+    /// `Tp *types.FieldType`
+    pub tp: FieldType,
+    /// `Options []*ast.ColumnOption`
+    pub options: Vec<ColumnOption>,
+    /// 列名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `types.FieldType` 的本片子集（TiDB AST 通过 `types.FieldType` 引用）。
+///
+/// `flen` / `decimal` 用 `-1` 表示上游 `types.UnspecifiedLength`。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldType {
+    /// `Tp byte`（`mysql.Type*` 的子集）。
+    pub tp: FieldTypeTp,
+    /// `Flen int`（`-1` = 未指定）。
+    pub flen: i64,
+    /// `Decimal int`（`-1` = 未指定）。
+    pub decimal: i64,
+    /// `UNSIGNED` 标志（本片词法器未词法化 `UNSIGNED`，恒 `false`）。
+    pub unsigned: bool,
+    /// `ZEROFILL` 标志（本片词法器未词法化 `ZEROFILL`，恒 `false`）。
+    pub zerofill: bool,
+    /// 类型关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `mysql.Type*` 子集（DDL 片词法器可产生的类型）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FieldTypeTp {
+    /// `mysql.TypeTiny`（`BOOL` / `BOOLEAN`）
+    #[default]
+    Tiny,
+    /// `mysql.TypeLong`（`INT` / `INTEGER`）
+    Long,
+    /// `mysql.TypeLonglong`（`BIGINT`）
+    Longlong,
+    /// `mysql.TypeNewDecimal`（`DECIMAL`）
+    NewDecimal,
+    /// `mysql.TypeVarchar`（`VARCHAR`）
+    Varchar,
+    /// `mysql.TypeBlob`（`TEXT`）
+    Blob,
+}
+
+/// TiDB `ast.ColumnOption`（本片只收 `NOT NULL`/`NULL`/`DEFAULT`/
+/// `PRIMARY KEY`/`UNIQUE`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ColumnOption {
+    /// `Tp ast.ColumnOptionType`
+    pub tp: ColumnOptionType,
+    /// `Expr ast.ExprNode`（仅 `DEFAULT` 使用）。
+    pub expr: Option<Expr>,
+    /// 选项起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `ast.ColumnOptionType` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColumnOptionType {
+    /// `ast.ColumnOptionNotNull`
+    #[default]
+    NotNull,
+    /// `ast.ColumnOptionNull`
+    Null,
+    /// `ast.ColumnOptionDefaultValue`
+    DefaultValue,
+    /// `ast.ColumnOptionPrimaryKey`
+    PrimaryKey,
+    /// `ast.ColumnOptionUniqKey`
+    UniqKey,
+}
+
+/// TiDB `ast.Constraint` 的索引约束子集（`PRIMARY KEY` / `UNIQUE` / `KEY`）。
+///
+/// 命名说明：任务与账本用 `IndexDef` 指代本节点；字段与 TiDB
+/// `ast.Constraint` 对齐（`Tp`/`Name`/`Keys`/`IfNotExists`/`IsEmptyIndex`）。
+/// 类型别名 [`Constraint`] 保留 TiDB 命名入口。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IndexDef {
+    /// `Tp ast.ConstraintType`（本片 `PrimaryKey`/`Uniq`/`Index`）
+    pub tp: IndexDefType,
+    /// `Name string`（`CONSTRAINT name …` 或 `KEY name (…)` 的索引名）
+    pub name: String,
+    /// `IfNotExists bool`
+    pub if_not_exists: bool,
+    /// `Keys []*ast.IndexPartSpecification`
+    pub keys: Vec<IndexPartSpecification>,
+    /// `IsEmptyIndex bool`（上游 `NullString.Empty` 的展平：空名视为空索引）
+    pub is_empty_index: bool,
+    /// 约束/索引定义起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB 命名入口：`ast.Constraint`。
+pub type Constraint = IndexDef;
+
+/// `ast.ConstraintType` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IndexDefType {
+    /// `ast.ConstraintPrimaryKey`
+    #[default]
+    PrimaryKey,
+    /// `ast.ConstraintUniq`
+    Uniq,
+    /// `ast.ConstraintIndex`
+    Index,
+}
+
+/// TiDB `ast.IndexPartSpecification`（索引键列）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct IndexPartSpecification {
+    /// `Column *ast.ColumnName`
+    pub column: ColumnName,
+    /// `Length int`（`-1` = `types.UnspecifiedLength`）
+    pub length: i64,
+    /// `Desc bool`
+    pub desc: bool,
+    /// 列名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+impl Default for IndexPartSpecification {
+    fn default() -> Self {
+        IndexPartSpecification {
+            column: ColumnName::default(),
+            length: -1,
+            desc: false,
+            offset: 0,
+        }
+    }
+}
+
+/// TiDB `ast.CreateIndexStmt`（`CREATE [UNIQUE] INDEX name ON tbl (col, …)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateIndexStmt {
+    /// `IfNotExists bool`
+    pub if_not_exists: bool,
+    /// `IndexName string`
+    pub index_name: String,
+    /// `Table *ast.TableName`
+    pub table: TableName,
+    /// `IndexPartSpecifications []*ast.IndexPartSpecification`
+    pub index_part_specifications: Vec<IndexPartSpecification>,
+    /// `KeyType ast.IndexKeyType`（本片 `None`/`Unique`）
+    pub key_type: IndexKeyType,
+    /// `CREATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `ast.IndexKeyType` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IndexKeyType {
+    /// `ast.IndexKeyTypeNone`
+    #[default]
+    None,
+    /// `ast.IndexKeyTypeUnique`
+    Unique,
+}
+
+/// TiDB `ast.DropTableStmt`（`DROP [TABLE|VIEW] [IF EXISTS] a[, b…]`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropTableStmt {
+    /// `IfExists bool`
+    pub if_exists: bool,
+    /// `Tables []*ast.TableName`
+    pub tables: Vec<TableName>,
+    /// `IsView bool`（`DROP VIEW` 为 `true`）
+    pub is_view: bool,
+    /// `DROP` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.AlterTableStmt`（本片只收 `ADD [COLUMN] …` / `DROP [COLUMN] …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTableStmt {
+    /// `Table *ast.TableName`
+    pub table: TableName,
+    /// `Specs []*ast.AlterTableSpec`
+    pub specs: Vec<AlterTableSpec>,
+    /// `ALTER` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.AlterTableSpec`（本片只产生 `AddColumns`/`DropColumn`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTableSpec {
+    /// `Tp ast.AlterTableType`
+    pub tp: AlterTableType,
+    /// `IfNotExists bool`（`ADD COLUMN IF NOT EXISTS …`）
+    pub if_not_exists: bool,
+    /// `IfExists bool`（`DROP COLUMN IF EXISTS …`）
+    pub if_exists: bool,
+    /// `NewColumns []*ast.ColumnDef`
+    pub new_columns: Vec<ColumnDef>,
+    /// `OldColumnName *ast.ColumnName`
+    pub old_column_name: Option<ColumnName>,
+    /// `ADD` / `DROP` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `ast.AlterTableType` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlterTableType {
+    /// `ast.AlterTableAddColumns`
+    #[default]
+    AddColumns,
+    /// `ast.AlterTableDropColumn`
+    DropColumn,
+}
+
+/// TiDB `ast.TableOption`（本片只有 `ENGINE`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableOption {
+    /// `Tp ast.TableOptionType`
+    pub tp: TableOptionType,
+    /// `StrValue string`
+    pub str_value: String,
+    /// 选项关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `ast.TableOptionType` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TableOptionType {
+    /// `ast.TableOptionEngine`
+    #[default]
+    Engine,
+}
+
+/// `TableElement`（`ast.ColumnDef` 或索引约束）。
+#[derive(Clone, Debug, PartialEq)]
+pub enum TableElement {
+    /// `*ast.ColumnDef`
+    ColumnDef(ColumnDef),
+    /// `*ast.Constraint`（本片 [`IndexDef`]）
+    IndexDef(IndexDef),
 }
 
 /// TiDB `ast.OrderByClause`。
@@ -895,6 +1186,39 @@ pub enum Item {
     /// `*ast.InsertStmt` 的部分构造（`InsertValues`；`Table` 由
     /// `InsertIntoStmt` 补齐）。
     InsertStmt(InsertStmt),
+    /// DDL 片：`*ast.CreateTableStmt`（`TableElementListOpt`/`TableElementList`
+    /// 的中间载荷也复用它，`Table` 由外层规则补齐）。
+    CreateTableStmt(CreateTableStmt),
+    /// DDL 片：`*ast.ColumnDef`。
+    ColumnDef(ColumnDef),
+    /// DDL 片：`*types.FieldType`（`Type`/`NumericType`/`StringType` 等）。
+    FieldType(FieldType),
+    /// DDL 片：`mysql.Type*`（`IntegerType`/`BooleanType`/`FixedPointType`）。
+    TypeTp(FieldTypeTp),
+    /// DDL 片：`*ast.FloatOpt`（`Flen`/`Decimal`，`-1` = 未指定）。
+    FloatOpt { flen: i64, decimal: i64 },
+    /// DDL 片：`[]*ast.ColumnOption`（`ColumnOptionList`）。
+    ColumnOptions(Vec<ColumnOption>),
+    /// DDL 片：`*ast.Constraint`（本片 [`IndexDef`]）。
+    IndexDef(IndexDef),
+    /// DDL 片：`[]*ast.IndexPartSpecification`。
+    IndexPartSpecifications(Vec<IndexPartSpecification>),
+    /// DDL 片：`TableElement`（`ColumnDef` 或索引约束）。
+    TableElement(TableElement),
+    /// DDL 片：`[]interface{}`（`TableElementList`）。
+    TableElements(Vec<TableElement>),
+    /// DDL 片：`[]*ast.TableName`（`TableNameList`）。
+    TableNames(Vec<TableName>),
+    /// DDL 片：`*ast.TableOption`。
+    TableOption(TableOption),
+    /// DDL 片：`[]*ast.TableOption`（`TableOptionList`）。
+    TableOptions(Vec<TableOption>),
+    /// DDL 片：`ast.IndexKeyType`。
+    IndexKeyType(IndexKeyType),
+    /// DDL 片：`*ast.AlterTableSpec`。
+    AlterTableSpec(AlterTableSpec),
+    /// DDL 片：`[]*ast.AlterTableSpec`。
+    AlterTableSpecs(Vec<AlterTableSpec>),
 }
 
 impl ResultSetNode {

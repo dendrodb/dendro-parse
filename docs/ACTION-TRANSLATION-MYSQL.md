@@ -9,7 +9,8 @@
 > GROUP BY/HAVING/聚合片：**2026-12-12**（同日第五片）；
 > 集合运算片：**2026-12-12**（同日第六片）；DML 片（INSERT/UPDATE/DELETE）：
 > **2026-12-12**（同日第七片）；算术/一元/普通函数片：**2026-12-12**
-> （同日第八片）。
+> （同日第八片）；DDL 片（CREATE TABLE/INDEX、DROP、ALTER）：**2026-12-12**
+> （同日第九片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -88,6 +89,18 @@ DML 片新增撞名：`insert` / `update` / `set` / `deleteKwd` / `into` / `key`
 `v_mod_*` / `v_neg_v` / `v_uplus_v` / `v_not2_v` / `v_bitneg_v` /
 `v_fc_name` / `v_fc_args`。`-` 与 `-- ` 注释、`/` 与 `/* */` 注释的分界
 仍在 `skip_trivia`；`=>` 在词法器直接拒绝（见 §7）。
+DDL 片新增实测撞名：`create` / `tableKwd` / `index` / `drop` / `alter` /
+`add` / `column` / `view` / `primary` / `unique` / `engine` / `ifKwd` /
+`exists` / `intType` / `integerType` / `bigIntType` / `varcharType` /
+`textType` / `boolType` / `booleanType` / `decimalType` / `check` /
+`foreign` / `references` / `generated` / `always` / `autoIncrement` /
+`comment` / `character` / `charsetKwd` / `collate` / `btree` / `hash`
+（全是 token 常量；生成物同时提供 `r#name` 与 `name_` 别名）。
+DDL 动作局部名统一 `v_` 前缀且语义化：`v_tbl` / `v_ine` / `v_elem` /
+`v_cols` / `v_constraints` / `v_tn` / `v_cn` / `v_tp` / `v_len` / `v_dec` /
+`v_keys` / `v_parts` / `v_opts` / `v_tables` / `v_specs` / `v_single` /
+`v_name` / `v_key` / `v_itype` / `v_iopt` / `v_lockalg` / `v_temp` /
+`v_dup` / `v_select` / `v_oncommit` / `v_part` / `v_pos` / `v_te`。
 
 ### 1.4 `<ident>` → `<item>` 的默认传递陷阱
 
@@ -110,15 +123,15 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（算术片实测）：
-  `e1c41538f033ba9871d59299a5c7e0c0bd680c56e66d3bb4680dbcbc1d2e98de`，
-  生成物 **57,383 行**，`grep -c "TODO(adapt)"` = **1,643**，
-  `grep -c "yyerror("` = **316**（带 `unsupported: ` 前缀 **312**），
-  `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,979**（上片 1,972，+7）。
-  （DML 片后 hash 为 `5953e241…` / 57,237 行 / 1,646 / 317 / 1,972；
-  算术片 +7 臂 = 新增 6 条拒绝规则（CAST×3、普通函数窗口、普通函数
-  FILTER、聚合 FILTER）+ `ExpressionListOpt: ExpressionList` 直通显式化；
-  TODO −3 = `FunctionCallGeneric` 两条 + `ExpressionListOpt` 空臂转直译/拒绝。）
+- 同路径连续两次生成 **sha256 相同**（DDL 片实测）：
+  `627cb793aba1dafc750f6d67bad903ccca8049ea9a5d35f951def3e01607e52f`，
+  生成物 **58,539 行**，`grep -c "TODO(adapt)"` = **1,491**，
+  `grep -c "yyerror("` = **472**（带 `unsupported: ` 前缀 **468**），
+  `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,979**（与上片同数：
+  DDL 片只改既有臂的动作，不新增产生式）。
+  （算术片后 hash 为 `e1c41538…` / 57,383 行 / 1,643 / 316 / 1,979；
+  DDL 片 TODO −152 = 90 臂转直译 + 62 臂转纯拒绝；`yyerror(` +156 =
+  新增 62 条纯拒绝 + 直译动作内新增的防御性校验。）
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -148,7 +161,10 @@ re-export，路径经 `dialect::my`。）
 AST 镜像 TiDB `pkg/parser/ast` 节点：`SelectStmt` / `SelectStmtOpts` /
 `FieldList` / `SelectField` / `WildCardField` / `ColumnNameExpr` /
 `ColumnName` / `ValueExpr` / `Value` / `TableRefsClause` / `Join` /
-`ResultSetNode` / `TableSource` / `TableName`。差异：`model.CIStr` 展平为
+`ResultSetNode` / `TableSource` / `TableName`，DDL 片的 `CreateTableStmt` /
+`ColumnDef` / `FieldType` / `ColumnOption` / `IndexDef`（`Constraint`）/
+`IndexPartSpecification` / `CreateIndexStmt` / `DropTableStmt` /
+`AlterTableStmt` / `AlterTableSpec` / `TableOption`。差异：`model.CIStr` 展平为
 `String`；`ValueExpr.offset` / `ColumnNameExpr.offset` 为新增位置字段
 （TiDB 节点无）；`SelectField.text` 保留但恒为空；`SelectField` 的
 projection offset 语义未建模。
@@ -506,7 +522,84 @@ WHERE 片口径：`BinaryOperationExpr.offset` / `UnaryOperationExpr.offset` =
 上一 token 是 `)` 且后面紧跟 `(` 时成为 `filterKwd`（裸 `filter` 仍是
 标识符）。`=>` 在词法层直接 `Unsupported`（带 `=>` 精确 span）。
 
-## 4. 已直译账本（183 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13）
+### 3.8 DDL 片（2026-12-12 第九片）
+
+golden：`tests/my_ddl_roundtrip.rs`（12 例）。AST 镜像 TiDB
+`ast.CreateTableStmt` / `ast.ColumnDef` / `types.FieldType` /
+`ast.ColumnOption` / `ast.Constraint`（本片节点名 [`IndexDef`]，别名
+`Constraint`）/ `ast.IndexPartSpecification` / `ast.CreateIndexStmt` /
+`ast.DropTableStmt` / `ast.AlterTableStmt` / `ast.AlterTableSpec` /
+`ast.TableOption`，`Statement` 增加 `CreateTable` / `CreateIndex` /
+`DropTable` / `AlterTable` 四个变体（`Box` 包装）；`is_parsed()` 接收面
+扩到 DDL（`StatementList` 不再拒绝）。
+
+| 输入 | AST 形状 |
+|---|---|
+| `CREATE TABLE t (a INT)` | `CreateTableStmt{offset:0, table:t, if_not_exists:false, cols:[ColumnDef{name:a, offset:16, tp:FieldType{Long, flen:-1, decimal:-1, offset:18}, options:[]}], constraints:[], options:[]}` |
+| `CREATE TABLE IF NOT EXISTS t (a INT)` | `if_not_exists:true` |
+| `CREATE TABLE t (a INT NOT NULL, b VARCHAR(10) DEFAULT 'x', c BOOL DEFAULT TRUE, PRIMARY KEY (a, b))` | 列选项 `[NotNull@36]` / `[DefaultValue@60, ValueExpr(Str("x")@68)]` / `[DefaultValue@83, ValueExpr(Bool(true)@91)]`；`IndexDef{PrimaryKey, name:"", keys:[a@110, b@113], offset:97}` |
+| `CREATE TABLE t (a INT PRIMARY KEY, b INT UNIQUE, c INT DEFAULT -1)` | 列级 `PrimaryKey@22` / `UniqKey@41`；`DEFAULT -1` → `UnaryOperationExpr{Minus, offset:63, v:ValueExpr(Int(1))}` |
+| `CREATE TABLE t (a INT, b VARCHAR(10), PRIMARY KEY (a), UNIQUE KEY (b))` | 单列约束：`PrimaryKey@38`、`Uniq@55`；键列 offset = 列名起点（51 / 67） |
+| `CREATE TABLE t (a INT, b INT, PRIMARY KEY pk (a, b), UNIQUE KEY uk (b))` | 命名约束：`IndexDef.name = "pk"/"uk"`（`CONSTRAINT pk …` 输入同值） |
+| `CREATE TABLE t (a INT) ENGINE = InnoDB` | `TableOption{Engine, "InnoDB", offset:23}` |
+| `CREATE TABLE t (a INT, b INTEGER, c BIGINT, d VARCHAR(5), e TEXT, f BOOL, g BOOLEAN, h DECIMAL, i DECIMAL(10), j DECIMAL(10, 2))` | `FieldType.tp = Long/Long/Varchar/Blob/Tiny/Tiny/NewDecimal…`；`flen`/`decimal` 用 `-1` = `types.UnspecifiedLength`；`BOOLEAN` → `Tiny, flen:1` |
+| `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON t (col[(len)] [DESC], …)` | `CreateIndexStmt{offset:0, if_not_exists, index_name, table, index_part_specifications:[IndexPartSpecification{column, length, desc, offset}], key_type:None/Unique}` |
+| `DROP TABLE [IF EXISTS] t1, t2` | `DropTableStmt{offset:0, if_exists, tables:[…], is_view:false}` |
+| `DROP VIEW [IF EXISTS] v` | 同上 `is_view:true` |
+| `ALTER TABLE t ADD [COLUMN] [IF NOT EXISTS] a INT` | `AlterTableStmt{offset:0, table:t, specs:[AlterTableSpec{AddColumns, offset:14, new_columns:[ColumnDef@25]}]}` |
+| `ALTER TABLE t DROP [COLUMN] [IF EXISTS] a` | `AlterTableSpec{DropColumn, offset:14, old_column_name:Some(a)}` |
+| `ALTER TABLE t ADD COLUMN b INT, DROP COLUMN a` | 两个 `AlterTableSpec` 按输入顺序 |
+
+位置口径（TiDB 节点没有的新增字段）：
+- `CreateTableStmt.offset` / `CreateIndexStmt.offset` / `DropTableStmt.offset`
+  / `AlterTableStmt.offset` = `CREATE` / `DROP` / `ALTER` 关键字起点
+  （`@1.first`）；
+- `ColumnDef.offset` = 列名起点；`FieldType.offset` = 类型关键字起点；
+- `ColumnOption.offset` = 选项关键字起点（`NOT NULL` 取 `NOT`；`PRIMARY KEY`
+  取 `PRIMARY`；`DEFAULT` 取 `DEFAULT`）；
+- `IndexDef.offset` = 约束/索引定义起点（`PRIMARY` / `UNIQUE` / `KEY` /
+  `CONSTRAINT` 的 `@1.first`）；`IndexPartSpecification.offset` = 列名起点；
+- `AlterTableSpec.offset` = `ADD` / `DROP` 关键字起点；
+- `TableOption.offset` = `ENGINE` 关键字起点；
+- `TableName` / `ColumnName` 仍不带位置字段（与既有片一致）；`DROP TABLE`
+  多表时各表明细位置不建模（`TableNameList` 载荷只有表名）。
+
+**canonical 拼写**：
+- `CREATE TABLE [IF NOT EXISTS] t (col TYPE [NOT NULL|NULL] [DEFAULT expr]
+  [PRIMARY KEY] [UNIQUE], …, PRIMARY KEY [name] (cols), UNIQUE KEY [name]
+  (cols), KEY [IF NOT EXISTS] [name] (cols)) [ENGINE = value]`；
+  列定义先于约束（TiDB AST 把 `Cols`/`Constraints` 分开存储，交错输入会被
+  规范化）；`INTEGER`→`INT`、`BOOLEAN`→`BOOL`、`INDEX` 约束→`KEY`；
+  `CONSTRAINT name …` 规范化为索引名形式（`PRIMARY KEY name (…)`），
+  再解析得到同一 `IndexDef`；
+- `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON t (col[(len)] [DESC], …)`；
+  `ASC`/缺省同值（`desc:false` 省略方向）；
+- `DROP TABLE|VIEW [IF EXISTS] t1, t2`；
+- `ALTER TABLE t ADD COLUMN [IF NOT EXISTS] col TYPE [options],
+  DROP COLUMN [IF EXISTS] col`（多 spec 逗号分隔）；
+- `ENGINE = InnoDB`（简单标识符裸写，否则字符串）。
+
+**显式拒绝**（`yyerror` + `YYERROR`，不静默）：
+- 列级：`AUTO_INCREMENT`、`COMMENT '…'`、`CHECK (…)`、`REFERENCES …`、
+  `GENERATED ALWAYS AS (…)`、`COLLATE …`、`SERIAL`、`ON UPDATE …`、
+  `COLUMN_FORMAT` / `STORAGE` / `AUTO_RANDOM`、`UNIQUE GLOBAL/LOCAL`、
+  聚簇 `PRIMARY KEY`；
+- 表级约束：`FOREIGN KEY (…) REFERENCES …`、`CHECK (…)`、`FULLTEXT`、
+  `VECTOR INDEX`；
+- 表选项/类型：`DEFAULT CHARSET …` / `COLLATE …`、`AUTO_INCREMENT=n`、
+  `COMMENT='…'`、`PARTITION BY KEY (…)`（`HASH`/`RANGE`/`LIST` 未词法化，
+  先报语法错误）、`CREATE TABLE … SELECT`、`TEMPORARY`、
+  `IGNORE/REPLACE`（CREATE TABLE SELECT 修饰）、`ON COMMIT …`、
+  `UNSIGNED/SIGNED/ZEROFILL`、函数索引键 `((expr))`、索引
+  `USING`/`TYPE`/`COMMENT`/`LOCK`/`ALGORITHM`；
+- 语句级：`CREATE VIEW`、空 `ALTER TABLE t`、`ALTER TABLE ADD (cols)`、
+  `ADD constraint`（PK/UNIQUE/FK/CHECK）、`DROP PRIMARY KEY`、
+  `DROP INDEX/KEY`、`DROP FOREIGN KEY`、`MODIFY`/`CHANGE`、
+  `ALTER TABLE … ENGINE=…`。
+- `CREATE TABLE … LIKE …` 当前先得语法错误（`LIKE` 与 `TableElementListOpt`
+  的 LALR 冲突路径未走到拒绝臂），已记入 §6.2 风险表。
+
+## 4. 已直译账本（275 臂 = 上片实测 185 + DDL 片 90）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
 语法行号快照（后续片插入动作会移动行号；以生成注释里的行号为准）。
@@ -767,7 +860,66 @@ DML 赋值。`Op` 新增 `Plus`/`Minus`/`Mul`/`Div`/`Mod`/`BitNeg`/`Not2`；
 `IntoOpt` 的两个备选（`%empty` / `"INTO"`）上游本就无动作，保持直通（语义只
 影响 `INSERT` 是否写 `INTO`，canonical 恒输出 `INTO`）。
 
-### 4.1 已直译动作内的防御性拒绝（178 处）
+DDL 片新增 90 臂（另 62 臂改为纯拒绝，见 §5）：
+
+| yyn / 用户号 | 产生式 | adapted 行 |
+|---|---|---|
+| 3 | `AlterTableStmt: "ALTER" IgnoreOptional "TABLE" TableName AlterTableSpecListOpt AlterTableSpecSingleOpt` | 1671 |
+| 88, 100 | `AlterTableSpec: "ADD" ColumnKeywordOpt IfNotExists ColumnDef ColumnPosition` / `"DROP" ColumnKeywordOpt IfExists ColumnName RestrictOrCascadeOpt` | 2511, 2737 |
+| 170 | `ColumnPosition: %empty` | 3473 |
+| 173 | `AlterTableSpecListOpt: %empty` | 3499 |
+| 175–176 | `AlterTableSpecList: AlterTableSpec` / `AlterTableSpecList ',' AlterTableSpec` | 3509, 3524 |
+| 179–181 | `ConstraintKeywordOpt: %empty` / `"CONSTRAINT"` / `"CONSTRAINT" Symbol` | 3566, 3573, 3580 |
+| 248 | `ColumnDef: ColumnName Type ColumnOptionListOpt` | 4315 |
+| 281–282, 284, 288–290 | `ColumnOption: NotSym "NULL"` / `"NULL"` / `PrimaryOpt "KEY" GlobalOrLocalOpt` / `"UNIQUE"` / `"UNIQUE" "KEY" GlobalOrLocalOpt` / `"DEFAULT" DefaultValueExpr` | 4648–4745 |
+| 315–317 | `ColumnOptionList` 两条 + `ColumnOptionListOpt: %empty` | 4962–5010 |
+| 319, 321–322 | `ConstraintElem: PRIMARY KEY …` / `KeyOrIndex …` / `UNIQUE …` | 5020, 5093, 5158 |
+| 347–350 | `BuiltinFunction: '(' BuiltinFunction ')'` / `identifier '(' ')'` / `identifier '(' ExpressionList ')'` / `"REPLACE" '(' ExpressionList ')'` | 5412–5462 |
+| 371–373 | `SignedLiteral: Literal` / `'+' NumLiteral` / `'-' NumLiteral` | 5594–5628 |
+| 384 | `CreateIndexStmt: "CREATE" IndexKeyTypeOpt "INDEX" …` | 5753 |
+| 387–388 | `IndexPartSpecificationList` 两条 | 5892, 5907 |
+| 389 | `IndexPartSpecification: ColumnName OptFieldLen OptOrder` | 5933 |
+| 391 | `IndexLockAndAlgorithmOpt: %empty` | 6101 |
+| 396–397 | `IndexKeyTypeOpt: %empty` / `"UNIQUE"` | 6038, 6045 |
+| 418 | `CreateTableStmt: "CREATE" OptTemporary "TABLE" …` | 6254 |
+| 420 | `OnCommitOpt: %empty` | 6385 |
+| 425 | `PartitionOpt: %empty` | 6416 |
+| 477 | `PartDefOption: "ENGINE" EqOpt StringName` | 6909 |
+| 494 | `DuplicateOpt: %empty` | 7056 |
+| 499 | `CreateTableSelectOpt: %empty` | 7088 |
+| 542 | `DropTableStmt: "DROP" OptTemporary TableOrTables …` | 7652 |
+| 543 | `OptTemporary: %empty` | 7692 |
+| 546–547 | `DropViewStmt: "DROP" "VIEW" [IF EXISTS] …` | 7719, 7740 |
+| 763–766 | `IfExists: %empty` / `"IF" "EXISTS"`；`IfNotExists: %empty` / `"IF" NotSym "EXISTS"` | 9782–9804 |
+| 769–770 | `IndexName: %empty` / `Identifier` | 9829, 9839 |
+| 771 | `IndexOptionList: %empty` | 9851 |
+| 781 | `IndexNameAndTypeOpt: IndexName` | 9986 |
+| 784 | `IndexTypeOpt: %empty` | 10020 |
+| 1402–1404 | `OptOrder: %empty` / `"ASC"` / `"DESC"` | 11654–11668 |
+| 1661–1662 | `TableNameList: TableName` / `TableNameList ',' TableName` | 14029, 14045 |
+| 2291, 2293 | `Constraint` / `ConstraintWithVectorIndex: ConstraintKeywordOpt ConstraintElem` | 19995, 20075 |
+| 2299–2300 | `TableElementList` 两条 | 20128, 20149 |
+| 2301–2302 | `TableElementListOpt: %empty` / `'(' TableElementList ')'` | 20181, 20193 |
+| 2344 | `CreateTableOptionListOpt: %empty` | 20584 |
+| 2346–2348 | `TableOptionList` 三条 | 20594–20633 |
+| 2370–2372 | `NumericType: IntegerType OptFieldLen FieldOpts` / `BooleanType FieldOpts` / `FixedPointType FloatOpt FieldOpts` | 20785–20878 |
+| 2379, 2385–2386 | `IntegerType: "INT"` / `"INTEGER"` / `"BIGINT"` | 21008–21057 |
+| 2387–2388 | `BooleanType: "BOOL"` / `"BOOLEAN"` | 21066, 21073 |
+| 2392 | `FixedPointType: "DECIMAL"` | 21087 |
+| 2406, 2411 | `StringType: Varchar FieldLen OptBinary` / `TextType OptCharsetWithOptBinary` | 21217, 21302 |
+| 2443 | `TextType: "TEXT" OptFieldLen` | 21522 |
+| 2455–2456 | `FieldLen: '(' LengthNum ')'` / `OptFieldLen: %empty` | 21665, 21681 |
+| 2461 | `FieldOpts: %empty` | 21713 |
+| 2463–2464 | `FloatOpt: %empty` / `FieldLen` | 21730, 21737 |
+| 2466 | `Precision: '(' LengthNum ',' LengthNum ')'` | 21756 |
+| 2472 | `OptBinary: %empty` | 21825 |
+
+`TableElement: ColumnDef` / `ConstraintWithVectorIndex`、`Type: NumericType` /
+`StringType` / `DateAndTimeType`、`TableOption: PartDefOption`、
+`TableOptionList` 直通、`OptCharsetWithOptBinary: OptBinary` 等为上游无动作
+（或 `<item>` 同标签直通）臂，保持默认整 union 克隆。
+
+### 4.1 已直译动作内的防御性拒绝（275 处）
 
 这些臂同时构造 AST 并校验子项类型；命中即 `ParseError::Unsupported`：
 
@@ -826,14 +978,46 @@ DML 赋值。`Op` 新增 `Plus`/`Minus`/`Mul`/`Div`/`Mod`/`BitNeg`/`Not2`；
 | 2490 | `table optimizer hint` / `UPDATE priority` / `IGNORE modifier` / `ORDER BY in UPDATE` / `LIMIT clause in UPDATE` / `multi-table UPDATE` / `table reference` / `assignment list` / `WHERE clause`（9 处） |
 | 1429 | `function call`（子臂未译时防御） |
 | 1598 | `function call arguments`（`ExpressionListOpt` 载荷异常） |
+| 3 | `IF NOT EXISTS` / `empty ALTER TABLE` / `table name` |
+| 83–92 | `ALTER TABLE table option` / `column definition` / `IF NOT EXISTS` / `column position (FIRST/AFTER)` |
+| 100 | `IF EXISTS` / `column name` |
+| 175–176 | `alter table specification` / `alter table specification list` |
+| 179–181 | `constraint name` |
+| 248 | `column name` / `column type` / `column options` |
+| 315–317 | `column option` / `column option list` |
+| 319–324 | `index name` / `index part list` / `index option` / `constraint` |
+| 347–350 | `function call arguments` |
+| 371–373 | `numeric literal` |
+| 384 | `index key type` / `IF NOT EXISTS` / `index type` / `table name` / `index part list` / `index option` / `index algorithm/lock option` |
+| 387–390 | `index part specification` / `index part list` / `column name` / `index part length` / `index part order` |
+| 396–400 | `index key type` |
+| 418 | `TEMPORARY table` / `IF NOT EXISTS` / `table name` / `table element list` / `table options` / `partition definition` / `CREATE TABLE ... SELECT modifier` / `CREATE TABLE ... SELECT` / `ON COMMIT clause` |
+| 420–426 | `ON COMMIT clause` / `partition definition` |
+| 477 | `table comment` |
+| 494–496 | `CREATE TABLE ... SELECT modifier` |
+| 499–503 | `CREATE TABLE ... SELECT` |
+| 542–547 | `TEMPORARY table` / `IF EXISTS` / `table name list` / `table name` |
+| 763–766 | `IF EXISTS` / `IF NOT EXISTS` |
+| 769–772 | `index name` / `index option` |
+| 781–787 | `index name` / `index type (USING)` / `index type (TYPE)` |
+| 1402–1404 | `index part order` |
+| 1661–1662 | `table name` / `table name list` |
+| 2291–2294 | `constraint name` / `constraint` |
+| 2299–2302 | `table element` / `table element list` |
+| 2344–2348 | `table option` / `table option list` |
+| 2370–2392 | `integer type` / `field length` / `type option (UNSIGNED/SIGNED/ZEROFILL)` / `boolean type` / `fixed-point type` / `float option` |
+| 2406–2411 | `field length` / `charset/binary type option` / `text type` |
+| 2443 | `field length` |
+| 2455–2464 | `field length` / `decimal length` |
+| 2466–2472 | `field length` / `decimal length` / `charset/binary type option` |
 
-统计口径（生成物实测）：`yyerror(` 共 **316** 次 = 纯拒绝 **133** + 直译动作
-防御 **180**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
+统计口径（生成物实测）：`yyerror(` 共 **472** 次 = 纯拒绝 **194** + 直译动作
+防御 **275**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
 + ALL/DISTINCT 冲突消息 1 + 骨架自身 `syntax error` 1 + `memory exhausted` 1。
-带 `unsupported: ` 前缀 **312** 条（316 - 4）。FULL JOIN 的拒绝在词法器，
-不计入 `yyerror(`；`=>` 命名实参同样在词法器。
+带 `unsupported: ` 前缀 **468** 条（472 - 4）。FULL JOIN 的拒绝在词法器，
+不计入 `yyerror(`；`=>` 命名实参、hex/bit 字面量同样在词法器。
 
-## 5. 显式拒绝臂（133 臂）
+## 5. 显式拒绝臂（194 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -885,8 +1069,32 @@ DML 赋值。`Op` 新增 `Plus`/`Minus`/`Mul`/`Div`/`Mod`/`BitNeg`/`Not2`；
 | `DeleteFromStmt` | 2 | 536–537 | WITH clause (CTE) |
 | `UpdateStmt` | 1 | 2489 | WITH clause (CTE) |
 | `UpdateStmtNoWith` | 1 | 2491 | multi-table UPDATE |
+| `AlterTableSpec` | 10 | 83, 89–92, 101, 114–115, 119–120 | ALTER table option / ADD (columns) / ADD constraint / ADD vector index / ADD PARTITION / DROP PRIMARY KEY / DROP INDEX / DROP FOREIGN KEY / MODIFY / CHANGE |
+| `ColumnOption` | 14 | 283, 285–287, 291–300 | AUTO_INCREMENT / clustered PK / UNIQUE GLOBAL/LOCAL / SERIAL / ON UPDATE / COMMENT / CHECK / GENERATED / REFERENCES / COLLATE / COLUMN_FORMAT / STORAGE / AUTO_RANDOM |
+| `ConstraintElem` | 3 | 320, 323–324 | FULLTEXT / FOREIGN KEY / CHECK |
+| `ConstraintVectorIndex` | 1 | 2292 | VECTOR INDEX |
+| `ConstraintWithVectorIndex` | 1 | 2294 | VECTOR INDEX |
+| `IndexNameAndTypeOpt` | 2 | 782–783 | index type (USING/TYPE) |
+| `IndexOptionList` | 1 | 772 | index option |
+| `IndexType` | 2 | 786–787 | index type (USING/TYPE) |
+| `IndexKeyTypeOpt` | 3 | 398–400 | SPATIAL / FULLTEXT / VECTOR |
+| `IndexPartSpecification` | 1 | 390 | functional index part |
+| `IndexLockAndAlgorithmOpt` | 4 | 392–395 | index algorithm/lock option |
+| `CreateTableStmt` | 1 | 419 | CREATE TABLE ... LIKE |
+| `CreateTableSelectOpt` | 4 | 500–503 | CREATE TABLE ... SELECT |
+| `DuplicateOpt` | 2 | 495–496 | CREATE TABLE ... SELECT modifier |
+| `OnCommitOpt` | 2 | 421–422 | ON COMMIT clause |
+| `PartitionOpt` | 1 | 426 | partition definition |
+| `OptTemporary` | 2 | 544–545 | TEMPORARY / GLOBAL TEMPORARY table |
+| `PartDefOption` | 1 | 476 | table comment |
+| `TableOption` | 3 | 2304–2306 | table charset / collation / AUTO_INCREMENT |
+| `NumericType` | 2 | 2373–2374 | floating-point / BIT type |
+| `FieldOpts` | 1 | 2462 | UNSIGNED/SIGNED/ZEROFILL |
+| `CreateViewStmt` | 1 | 510 | CREATE VIEW statement |
 
 DML 片新增 22 臂（上表 `Priority` 至 `UpdateStmtNoWith`）。
+DDL 片新增 62 臂（`AlterTableSpec` 至 `CreateViewStmt`）；
+`AlterTableStmt` 的空 spec 拒绝并入选为防御性拒绝（§4.1）。
 算术/一元/普通函数片：133 臂 = 上片 136 − 9（`BitExpr` 的 `+ - * / %` 与
 `SimpleExpr` 一元 `! ~ - +` 转直译）− 1（`SimpleExpr: FunctionCallGeneric`
 转直译）+ 6（新增 `SimpleExpr` 的普通函数 OVER、普通函数 FILTER、聚合
@@ -946,11 +1154,12 @@ FILTER 与 3 条 CAST `identifier` 目标臂）+ 1（`FunctionCallGeneric` 的
 
 ### 6.1 总量
 
-`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,979**（上片同法
-1,972，+7）。其中已直译 **183** 臂（上片 170，+13）、纯拒绝 **133** 臂
-（上片 136，−3）、上游原本就无动作的空/原生臂 **16**（上片 17，−1）、
-仍是 `TODO(adapt)` 的桩 **1,643**（上片 1,646，−3）；分类合计 1,975，与
-grep 臂数的差额为生成器骨架/合并臂口径（上片同法差 3，本片 +1）。
+`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,979**（DDL 片只改
+既有臂动作，数量不变）。其中已直译 **275** 臂（含 DDL 片 89 臂）、纯拒绝
+**194** 臂（含 DDL 片 57 臂：56 条规则族 + `CreateViewStmt`）、上游原本就
+无动作的空/原生臂 **16**、仍是 `TODO(adapt)` 的桩 **1,491**（上片 1,643，
+−152）；分类合计 1,976，与 grep 臂数的差额为生成器骨架/合并臂口径
+（本片同法差 3）。
 
 16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -1023,6 +1232,15 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | 命名实参 `=>` / `VARIADIC` | SQL 标准命名实参/可变实参；TiDB/MySQL 无产生式 | 词法器把 `=>` 报 `Unsupported{named function argument (=>)}`（精确 span）；实参位置（`(`/`,` 之后）的 `VARIADIC` 报 `Unsupported{VARIADIC function argument}`，其他位置仍是标识符 |
 | 模式限定函数 `db.f(...)` | 上游按 `isInTokenMap($3)` 决定 `Tp`（Keyword/Generic）并写 `Schema` | 本片未复刻 `isInTokenMap`，整臂显式拒绝 `schema-qualified function call`，不静默丢 `Schema`/`Tp` |
 | 普通函数窗口 `f(...) OVER …` | 上游普通函数没有 OVER（窗口函数是具名 `WindowFuncCall`，聚合才有 `OptWindowingClause`） | 本片为普通函数补 `SimpleExpr: FunctionCallGeneric WindowingClause` 拒绝（1430），`ROW_NUMBER() OVER …` 也会落到该臂（`ROW_NUMBER` 未词法化为关键字） |
+| DDL 的列/约束顺序 | TiDB `CreateTableStmt` 把 `Cols`/`Constraints` 分开存储，原始交错顺序不保留 | AST 与上游同形；canonical 先列后约束，交错输入只保证 AST 结构/值等价（位置在规范化后变化） |
+| DDL 的命名约束 canonical | `CONSTRAINT pk PRIMARY KEY (…)`、`PRIMARY KEY pk (…)` 上游同一种 `Constraint.Name` | canonical 统一为索引名形式 `PRIMARY KEY pk (…)`；两种输入再解析得到同一 `IndexDef`（`name`/`tp`/`keys` 相同） |
+| `BOOLEAN`/`INTEGER` 同义拼写 | `BOOL`/`BOOLEAN` 都是 `mysql.TypeTiny`，`INT`/`INTEGER` 都是 `mysql.TypeLong` | canonical 分别输出 `BOOL` / `INT`；输入拼写不进入 AST，`parse -> unparse -> parse` 按类型值同构 |
+| `FieldType.Flen/Decimal` 的 `-1` | 上游 `types.UnspecifiedLength = -1` | AST 同值；`DECIMAL` 无精度输出 `DECIMAL`、`DECIMAL(10)`、`DECIMAL(10, 2)` 分别稳定 |
+| DDL 的位置字段 | TiDB DDL 节点没有位置 | 新增 `CreateTableStmt.offset` / `ColumnDef.offset` / `FieldType.offset` / `ColumnOption.offset` / `IndexDef.offset` / `IndexPartSpecification.offset` / `CreateIndexStmt.offset` / `DropTableStmt.offset` / `AlterTableStmt.offset` / `AlterTableSpec.offset` / `TableOption.offset`；`TableName`/`ColumnName` 仍不带位置 |
+| `CREATE TABLE … LIKE` | 上游 `LikeTableWithOrWithoutParen` 支持 | 词法器已识别 `LIKE`，但当前 LALR 路径在 `TableElementListOpt` 之后先报语法错误，未走到 `CreateTableStmt` 的拒绝臂；测试只断言 `is_err()`，已记入 §3.8/§6.3 |
+| `PARTITION BY HASH/RANGE/LIST` | 上游 `PartitionMethod` 有这些关键字 | 词法器只词法化 `PARTITION`/`KEY`；`PARTITION BY KEY (…)` 可达并命中断言 `partition definition`，`HASH/RANGE/LIST` 当前先报语法错误（拒绝动作已就位，词法扩展后可达） |
+| `ALTER TABLE` 的高级 spec | MODIFY/CHANGE 等关键字未词法化 | 已把 `MODIFY`/`CHANGE` 之外可达的 `ADD constraint`/`DROP PRIMARY KEY`/`DROP INDEX`/`DROP FOREIGN KEY`/`ADD (cols)` 显式拒绝；其余未词法化分支先报语法错误 |
+| DDL 关键字的标识符代价 | MySQL 中 `INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/PRIMARY/UNIQUE/CHECK/FOREIGN/REFERENCES/GENERATED/ALWAYS/CONSTRAINT/CHARACTER/CHARSET/COLLATE/COMMENT/AUTO_INCREMENT` 多为保留字；`ENGINE/BTREE/HASH/ALWAYS/COMMENT/CHARSET` 非保留 | 本片按关键字词法化；非保留字经 `UnReservedKeyword` 仍可裸写为列名（`ENGINE`/`BTREE`/`HASH` 作裸列名也可用），保留字需反引号；unparse 的 `KEYWORDS` 已同步，canonical 会对同名标识符加反引号 |
 
 ### 6.3 明确未覆盖
 
@@ -1032,7 +1250,14 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
   连接）与集合运算（`UNION [ALL|DISTINCT]` / `INTERSECT` / `EXCEPT`、
   括号操作数、尾 `ORDER BY`/`LIMIT` 上提）外仍未译：子查询表达式
   （`SimpleExpr: SubSelect` 显式拒绝）、`WITH`/CTE、`TABLE`/`VALUES` 语句
-  （显式拒绝）、WINDOW、`FETCH`，以及 DDL/utility；
+  （显式拒绝）、WINDOW、`FETCH`；
+- DDL 只覆盖 `CREATE TABLE`（列类型/可空/默认值/PK/UNIQUE/复合键/ENGINE）、
+  `CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、
+  `ALTER TABLE ADD|DROP [COLUMN]`；`CREATE TABLE … SELECT/LIKE`、
+  `TEMPORARY`、分区、字符集/排序、`AUTO_INCREMENT`、`COMMENT`、生成列、
+  `FOREIGN KEY`/`CHECK`、函数索引、索引 `USING/TYPE/LOCK/ALGORITHM`、
+  `CREATE VIEW`、`ALTER TABLE` 的 `MODIFY/CHANGE/ADD constraint/DROP PRIMARY
+  KEY/DROP INDEX` 等均显式 Unsupported 或先报语法错误；
 - DML 只覆盖 `INSERT INTO … VALUES`（多行）/ `INSERT INTO … SELECT`、
   单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；
   `REPLACE`、`INSERT … ON DUPLICATE KEY UPDATE`、`INSERT/UPDATE IGNORE`、
@@ -1058,15 +1283,19 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
   仍显式拒绝或先报语法错误；
 - `_charset` 引导符、hex/bit、参数 `?`、用户变量、ODBC 转义（`LIMIT ?` 的
   拒绝臂已就位但 `?` 未词法化）；
-- 1,643 个动作桩对应的产生式（算术片后 `BitExpr` 的 `+ - * / %`、
-  `SimpleExpr` 一元族、`ExpressionListOpt`、`FunctionCallGeneric` 已直译；
+- 1,491 个动作桩对应的产生式（DDL 片后 `CreateTableStmt`/`CreateIndexStmt`/
+  `DropTableStmt`/`AlterTableStmt` 主路径、类型/列选项/索引/表元素/表选项/
+  `DROP`/`ALTER ADD|DROP` 已直译；`BitExpr` 的 `+ - * / %`、`SimpleExpr`
+  一元族、`ExpressionListOpt`、`FunctionCallGeneric` 仍为直译；
   `ColumnNameExpr` 表达式路径仍走 `SimpleIdent`）。
 
 ## 7. 词法偏差（`src/dialect/my/lexer.rs`）
 
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
-| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝） | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST` 是保留字 |
+| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝）+ DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/VIEW/IF/EXISTS/PRIMARY/UNIQUE/DEFAULT/ENGINE/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST` 是保留字；DDL 片 `ENGINE/BTREE/HASH/ALWAYS/COMMENT/CHARSET/CHARACTER` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符 |
+| DDL 类型关键字 | `INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOL/BOOLEAN/DECIMAL`（MySQL 多为保留/非保留混合） | 词法化为类型 token；`BOOLEAN`/`BOOL` 同为 `TypeTiny`，`INTEGER`/`INT` 同为 `TypeLong` | 裸写 `int` 等作列名会先报语法错误（MySQL 保留字语义）；非保留类型名经 `UnReservedKeyword` 可作列名 |
+| DDL 高级子句关键字 | `FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/CONSTRAINT/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE` | 词法化后命中对应 `ColumnOption`/`ConstraintElem`/`TableOption` 的显式拒绝臂 | 不再静默把 `CHECK`/`FOREIGN` 当列名或表别名；反引号形式仍是标识符 |
 | `PARTITION` token | MySQL 保留字（上游 `partition`） | DML 片词法化（此前按标识符，`PARTITION (…)` 只能得到语法错误） | `INSERT/DELETE … PARTITION (…)` 命中 `PartitionNameListOpt` 的显式拒绝；裸 `partition` 列名需反引号 |
 | `SET` 与 TiDB 双词前缀 | `SET CONFIG` 是 TiDB 专有语句 | `SET` 现在是关键字 token；语句起始“词”判据从 `identifier` 放宽为“带 ident 载荷的非字符串 token” | `SET CONFIG` 的双词 Unsupported 行为不变 |
 | `LATERAL` token | TiDB v8.5 语法没有 LATERAL；MySQL 8 中为保留字 | 本片在 adapted 语法新增 `lateral` token（仅用于 2932–2935 拒绝规则） | `SELECT lateral` 不再能裸写为列名（MySQL 8 本就保留）；``` `lateral` ``` 可用 |
@@ -1131,6 +1360,14 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | `Statement::Update` | `UPDATE tbl SET a = 1, … [WHERE …]` | 复用 `TableRefs`/`expr_sql` 渲染 |
 | `Assignment` | `col = expr` | `UPDATE`/`ON DUPLICATE` 共用（后者解析不可达） |
 | `Statement::Delete` | `DELETE FROM tbl [WHERE …]` | 表别名按 `TableSource` 输出 `AS x` |
+| `Statement::CreateTable` | `CREATE TABLE [IF NOT EXISTS] t (col TYPE …, PRIMARY KEY …, …) [ENGINE = value]` | 列先于约束（`Cols`/`Constraints` 分开存储）；空列/约束时省略 `()`；`select` 非空（解析不可产生）输出占位注释 |
+| `ColumnDef` | `col TYPE [NOT NULL|NULL] [DEFAULT expr] [PRIMARY KEY] [UNIQUE]` | 选项按 AST 顺序输出；`NOT NULL` 重建 `NOT` + `NULL` |
+| `FieldType` | `INT[(n)]` / `BIGINT[(n)]` / `DECIMAL[(p[, s])]` / `VARCHAR(n)` / `TEXT[(n)]` / `BOOL` | `-1` = 未指定；`BOOLEAN`→`BOOL`、`INTEGER`→`INT`；`UNSIGNED`/`ZEROFILL` 仅手写 AST 可能出现，输出后不可再解析（词法未覆盖） |
+| `IndexDef` | `PRIMARY KEY [name] (keys)` / `UNIQUE KEY [name] (keys)` / `KEY [IF NOT EXISTS] [name] (keys)` | `CONSTRAINT name …` 输入统一改写成索引名形式；键列 `col[(len)] [DESC]`，升序省略方向 |
+| `Statement::CreateIndex` | `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON t (parts)` | `key_type == Unique` 输出 `UNIQUE`；`IndexPartSpecification.length`/`desc` 按 AST 重建 |
+| `Statement::DropTable` | `DROP TABLE|VIEW [IF EXISTS] t1, t2` | `is_view` 决定 `VIEW`；多表逗号分隔 |
+| `Statement::AlterTable` | `ALTER TABLE t ADD COLUMN [IF NOT EXISTS] col TYPE …, DROP COLUMN [IF EXISTS] col` | `AlterTableType::AddColumns`/`DropColumn` 按 AST 重建；多 spec 逗号分隔 |
+| `TableOption` | `ENGINE = InnoDB` | 简单标识符裸写，否则单引号字符串 |
 | 子集外节点 | `/* unsupported: … */` | 不静默输出错误 SQL |
 
 `parse -> unparse -> parse` 的 AST（含 `offset`/`pos` 字节位置）同构要求输入为
@@ -1161,26 +1398,30 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_setop_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_dml_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_expr_roundtrip'
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_ddl_roundtrip'
 
 # 5) 账本核对
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,643
-grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 316
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,491
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 472
 grep -cE '^\s+[0-9]+ => \{ //' src/dialect/my/parser_gen.rs  # 1,979
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
-2026-12-12 实测（算术/一元/普通函数片后）：`my_lexer` 14 例、
+2026-12-12 实测（DDL 片后）：`my_lexer` 14 例、
 `my_select_roundtrip` 8 例、`my_where_roundtrip` 13 例、
 `my_order_limit_roundtrip` 7 例、`my_join_roundtrip` 10 例、
 `my_group_agg_roundtrip` 7 例、`my_setop_roundtrip` 8 例、
-`my_dml_roundtrip` 11 例、`my_expr_roundtrip` 10 例；
+`my_dml_roundtrip` 11 例、`my_expr_roundtrip` 10 例、
+`my_ddl_roundtrip` 12 例；
 `dendro-parse` 全量（含既有 PG/SQLite）全绿。
-生成物 **57,383 行**，sha256 `e1c41538…`（两次生成同 hash）。
+生成物 **58,539 行**，sha256 `627cb793…`（两次生成同 hash）。
 
 ## 10. 下一片建议与阻塞
 
 DML 片已完成原清单的“DML/utility”中的 DML 三分支（INSERT/UPDATE/DELETE）；
-算术/一元/普通函数片已完成原第 3 项。剩余建议按优先级：
+算术/一元/普通函数片已完成原第 3 项；DDL 片已完成基础
+`CREATE TABLE`/`CREATE INDEX`/`DROP TABLE|VIEW`/`ALTER TABLE ADD|DROP`。
+剩余建议按优先级：
 
 1. **子查询表达式**：`SimpleExpr: SubSelect`（当前显式拒绝）——`SubqueryExpr`
    节点已就位（集合运算操作数与 `INSERT … (SELECT …)` 已在用），只需接
@@ -1208,5 +1449,11 @@ DML 片已完成原清单的“DML/utility”中的 DML 三分支（INSERT/UPDAT
    `LIMIT ?` 的拒绝臂已就位。
 9. **FETCH FIRST/NEXT … ONLY**：如需支持，补 `FETCH/FIRST/NEXT/ROWS/ONLY`
    关键字并直译 1839 臂（`ROW` 已在集合运算片词法化）。
-10. 生成 MySQL 侧 `rules_gen.rs`（`R_*` + `RULE_TEXT`）以对齐 PG 的账本检索方式
+10. **DDL 扩展**：`CREATE TABLE … SELECT/LIKE`、`TEMPORARY`、分区
+    （`PARTITION BY HASH/RANGE/LIST` 需补关键字与 `PartitionOptions` AST）、
+    字符集/排序、`AUTO_INCREMENT`/`COMMENT`/生成列/`CHECK`/`FOREIGN KEY`、
+    函数索引、索引 `USING/TYPE/COMMENT/LOCK`、`CREATE VIEW` /
+    `ALTER TABLE MODIFY/CHANGE/RENAME`、`DROP INDEX`；需要
+    `Constraint.Refer`/`ColumnOption` 扩展与 `IndexOption` AST。
+11. 生成 MySQL 侧 `rules_gen.rs`（`R_*` + `RULE_TEXT`）以对齐 PG 的账本检索方式
     （当前只有 `yyn` + 生成注释）。

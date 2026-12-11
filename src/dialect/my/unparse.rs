@@ -54,9 +54,12 @@
 //!   `name(args…)`，函数名保留词法原文拼写（必要时反引号）。
 
 use super::ast::{
-    AggregateFuncExpr, Assignment, ByItem, ColumnName, DeleteStmt, Expr, FieldList, FuncCallExpr,
-    GroupByClause, InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField,
-    SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, Statement, TableName, TableRefsClause,
+    AggregateFuncExpr, AlterTableSpec, AlterTableStmt, AlterTableType, Assignment, ByItem,
+    ColumnDef, ColumnName, ColumnOption, ColumnOptionType, CreateIndexStmt, CreateTableStmt,
+    DeleteStmt, DropTableStmt, Expr, FieldList, FieldType, FieldTypeTp, FuncCallExpr,
+    GroupByClause, IndexDef, IndexDefType, IndexPartSpecification, IndexKeyType, InsertStmt, Join,
+    JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField, SelectStmt, SelectStmtKind,
+    SetOprItem, SetOprStmt, Statement, TableName, TableOption, TableOptionType, TableRefsClause,
     TableSource, UpdateStmt, Value, ValueExpr,
 };
 
@@ -79,8 +82,242 @@ fn stmt_sql(stmt: &Statement) -> String {
         Statement::Insert(ins) => insert_sql(ins),
         Statement::Update(u) => update_sql(u),
         Statement::Delete(d) => delete_sql(d),
+        Statement::CreateTable(c) => create_table_sql(c),
+        Statement::CreateIndex(c) => create_index_sql(c),
+        Statement::DropTable(d) => drop_table_sql(d),
+        Statement::AlterTable(a) => alter_table_sql(a),
         Statement::Empty => String::new(),
         Statement::Unsupported => "/* unsupported: statement */".to_string(),
+    }
+}
+
+/// DDL 片：`CreateTableStmt` → `CREATE TABLE [IF NOT EXISTS] tbl (defs…) [ENGINE = …]`。
+///
+/// 复刻上游 `CreateTableStmt.Restore` 的顺序：先列定义、再约束（TiDB AST
+/// 把两者分开存储，交错输入会被规范化），最后表选项。
+fn create_table_sql(c: &CreateTableStmt) -> String {
+    if c.select.is_some() {
+        return "/* unsupported: CREATE TABLE ... SELECT */".to_string();
+    }
+    let mut out = String::from("CREATE TABLE ");
+    if c.if_not_exists {
+        out.push_str("IF NOT EXISTS ");
+    }
+    out.push_str(&table_name_sql(&c.table));
+    if !c.cols.is_empty() || !c.constraints.is_empty() {
+        let mut defs: Vec<String> = Vec::new();
+        for col in &c.cols {
+            defs.push(column_def_sql(col));
+        }
+        for cst in &c.constraints {
+            defs.push(index_def_sql(cst));
+        }
+        out.push_str(" (");
+        out.push_str(&defs.join(", "));
+        out.push(')');
+    }
+    for opt in &c.options {
+        out.push(' ');
+        out.push_str(&table_option_sql(opt));
+    }
+    out
+}
+
+/// `ColumnDef` → `name TYPE [options…]`。
+fn column_def_sql(c: &ColumnDef) -> String {
+    let mut out = String::new();
+    out.push_str(&column_name_sql(&c.name));
+    out.push(' ');
+    out.push_str(&field_type_sql(&c.tp));
+    for opt in &c.options {
+        out.push(' ');
+        out.push_str(&column_option_sql(opt));
+    }
+    out
+}
+
+/// `types.FieldType` 子集 → canonical 类型拼写。
+///
+/// `-1` 表示 `types.UnspecifiedLength`；`BOOL`/`INT`/`BIGINT`/`DECIMAL`/
+/// `VARCHAR`/`TEXT` 为上游 `FieldType.Restore` 的等价拼写（本片只产生这些）。
+fn field_type_sql(t: &FieldType) -> String {
+    let base = match t.tp {
+        FieldTypeTp::Tiny => "BOOL",
+        FieldTypeTp::Long => "INT",
+        FieldTypeTp::Longlong => "BIGINT",
+        FieldTypeTp::NewDecimal => "DECIMAL",
+        FieldTypeTp::Varchar => "VARCHAR",
+        FieldTypeTp::Blob => "TEXT",
+    };
+    let mut out = String::from(base);
+    match t.tp {
+        FieldTypeTp::Long | FieldTypeTp::Longlong | FieldTypeTp::NewDecimal => {
+            if t.flen != -1 {
+                if t.decimal != -1 {
+                    out.push_str(&format!("({}, {})", t.flen, t.decimal));
+                } else {
+                    out.push_str(&format!("({})", t.flen));
+                }
+            }
+        }
+        FieldTypeTp::Varchar | FieldTypeTp::Blob => {
+            if t.flen != -1 {
+                out.push_str(&format!("({})", t.flen));
+            }
+        }
+        // BOOL 无长度语法（上游 `SetFlen(1)` 是语义字段，不重建）。
+        FieldTypeTp::Tiny => {}
+    }
+    if t.unsigned {
+        out.push_str(" UNSIGNED");
+    }
+    if t.zerofill {
+        out.push_str(" ZEROFILL");
+    }
+    out
+}
+
+/// `ColumnOption` → `NOT NULL` / `NULL` / `DEFAULT expr` / `PRIMARY KEY` / `UNIQUE`。
+fn column_option_sql(o: &ColumnOption) -> String {
+    match o.tp {
+        ColumnOptionType::NotNull => "NOT NULL".to_string(),
+        ColumnOptionType::Null => "NULL".to_string(),
+        ColumnOptionType::DefaultValue => match &o.expr {
+            Some(e) => format!("DEFAULT {}", expr_sql(e)),
+            None => "/* unsupported: DEFAULT without expression */".to_string(),
+        },
+        ColumnOptionType::PrimaryKey => "PRIMARY KEY".to_string(),
+        ColumnOptionType::UniqKey => "UNIQUE".to_string(),
+    }
+}
+
+/// `IndexDef`（TiDB `ast.Constraint` 子集）→ 约束/索引定义。
+///
+/// canonical 把命名约束写成索引名形式（`PRIMARY KEY pk (…)` /
+/// `UNIQUE KEY uk (…)` / `KEY name (…)`）；`CONSTRAINT name …` 输入在
+/// 再解析后得到同一 `IndexDef`（`name` 相同），故 canonical 输出稳定。
+fn index_def_sql(c: &IndexDef) -> String {
+    let mut out = String::new();
+    match c.tp {
+        IndexDefType::PrimaryKey => out.push_str("PRIMARY KEY"),
+        IndexDefType::Uniq => out.push_str("UNIQUE KEY"),
+        IndexDefType::Index => {
+            out.push_str("KEY");
+            if c.if_not_exists {
+                out.push_str(" IF NOT EXISTS");
+            }
+        }
+    }
+    if !c.name.is_empty() {
+        out.push(' ');
+        out.push_str(&ident(&c.name));
+    }
+    out.push_str(" (");
+    let keys: Vec<String> = c.keys.iter().map(index_part_sql).collect();
+    out.push_str(&keys.join(", "));
+    out.push(')');
+    out
+}
+
+/// `IndexPartSpecification` → `col[(len)] [DESC]`（升序省略 `ASC`）。
+fn index_part_sql(p: &IndexPartSpecification) -> String {
+    let mut out = column_name_sql(&p.column);
+    if p.length != -1 {
+        out.push_str(&format!("({})", p.length));
+    }
+    if p.desc {
+        out.push_str(" DESC");
+    }
+    out
+}
+
+/// `CreateIndexStmt` → `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON tbl (parts…)`。
+fn create_index_sql(c: &CreateIndexStmt) -> String {
+    let mut out = String::from("CREATE ");
+    if c.key_type == IndexKeyType::Unique {
+        out.push_str("UNIQUE ");
+    }
+    out.push_str("INDEX ");
+    if c.if_not_exists {
+        out.push_str("IF NOT EXISTS ");
+    }
+    out.push_str(&ident(&c.index_name));
+    out.push_str(" ON ");
+    out.push_str(&table_name_sql(&c.table));
+    out.push_str(" (");
+    let parts: Vec<String> = c.index_part_specifications.iter().map(index_part_sql).collect();
+    out.push_str(&parts.join(", "));
+    out.push(')');
+    out
+}
+
+/// `DropTableStmt` → `DROP [TABLE|VIEW] [IF EXISTS] t1, t2`.
+fn drop_table_sql(d: &DropTableStmt) -> String {
+    let mut out = String::from("DROP ");
+    out.push_str(if d.is_view { "VIEW " } else { "TABLE " });
+    if d.if_exists {
+        out.push_str("IF EXISTS ");
+    }
+    let tables: Vec<String> = d.tables.iter().map(table_name_sql).collect();
+    out.push_str(&tables.join(", "));
+    out
+}
+
+/// `AlterTableStmt` → `ALTER TABLE tbl spec[, spec…]`.
+fn alter_table_sql(a: &AlterTableStmt) -> String {
+    let mut out = String::from("ALTER TABLE ");
+    out.push_str(&table_name_sql(&a.table));
+    if a.specs.is_empty() {
+        out.push_str(" /* unsupported: empty ALTER TABLE */");
+        return out;
+    }
+    out.push(' ');
+    let specs: Vec<String> = a.specs.iter().map(alter_table_spec_sql).collect();
+    out.push_str(&specs.join(", "));
+    out
+}
+
+/// `AlterTableSpec` → `ADD COLUMN …` / `DROP COLUMN …`（本片只产生这两种）。
+fn alter_table_spec_sql(s: &AlterTableSpec) -> String {
+    match s.tp {
+        AlterTableType::AddColumns => {
+            if s.new_columns.len() != 1 {
+                return "/* unsupported: ALTER TABLE ADD multiple columns */".to_string();
+            }
+            let mut out = String::from("ADD COLUMN ");
+            if s.if_not_exists {
+                out.push_str("IF NOT EXISTS ");
+            }
+            out.push_str(&column_def_sql(&s.new_columns[0]));
+            out
+        }
+        AlterTableType::DropColumn => match &s.old_column_name {
+            Some(name) => {
+                let mut out = String::from("DROP COLUMN ");
+                if s.if_exists {
+                    out.push_str("IF EXISTS ");
+                }
+                out.push_str(&column_name_sql(name));
+                out
+            }
+            None => "/* unsupported: ALTER TABLE DROP COLUMN without name */".to_string(),
+        },
+    }
+}
+
+/// `TableOption` → `ENGINE = value`（值可裸标识符，否则字符串）。
+fn table_option_sql(o: &TableOption) -> String {
+    match o.tp {
+        TableOptionType::Engine => {
+            let value = if is_simple_ident(&o.str_value)
+                && !KEYWORDS.contains(&o.str_value.to_ascii_uppercase().as_str())
+            {
+                o.str_value.clone()
+            } else {
+                quoted_string(&o.str_value)
+            };
+            format!("ENGINE = {value}")
+        }
     }
 }
 
@@ -733,6 +970,10 @@ const KEYWORDS: &[&str] = &[
     "VALUES", "ROW", "INSERT", "INTO", "UPDATE", "SET", "DELETE", "REPLACE", "DUPLICATE", "KEY",
     "IGNORE", "QUICK", "LOW_PRIORITY", "HIGH_PRIORITY", "DELAYED", "VALUE", "DEFAULT",
     "PARTITION", "CASE", "WHEN", "THEN", "ELSE", "END", "CAST", "COALESCE", "FILTER",
+    "CREATE", "DROP", "ALTER", "ADD", "COLUMN", "INDEX", "VIEW", "PRIMARY", "UNIQUE",
+    "ENGINE", "INT", "INTEGER", "BIGINT", "VARCHAR", "TEXT", "BOOL", "BOOLEAN", "DECIMAL",
+    "CONSTRAINT", "FOREIGN", "REFERENCES", "CHECK", "GENERATED", "ALWAYS", "AUTO_INCREMENT",
+    "COMMENT", "CHARACTER", "CHARSET", "COLLATE",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

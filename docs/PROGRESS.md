@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | 🚧 八片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（57,383 行，sha256 `e1c41538…`，1,643 桩，`yyerror(` 316，动作臂 1,979）。词法 + AST + 动作直译 183 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13）+ 显式拒绝 133 臂 + 防御性拒绝 180 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；CASE/CAST/COALESCE/窗口/FILTER 显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER/FILTER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）与 DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/PARTITION/多表/ORDER BY/LIMIT 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 九片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（58,539 行，sha256 `627cb793…`，1,491 桩，`yyerror(` 472，动作臂 1,979）。词法 + AST + 动作直译 275 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89）+ 显式拒绝 194 臂 + 防御性拒绝 275 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；CASE/CAST/COALESCE/窗口/FILTER 显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER/FILTER 显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；WITH/CTE、TABLE、VALUES 显式拒绝）、DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/PARTITION/多表/ORDER BY/LIMIT 显式拒绝）与 DDL（`CREATE TABLE` 类型/可空/默认值/PK/UNIQUE/复合键/ENGINE、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]`；SELECT/LIKE 变体、TEMPORARY、分区、字符集、AUTO_INCREMENT、生成列、FK/CHECK、函数索引、CREATE VIEW 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -663,6 +663,40 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
   `yyerror(` 316（−1）；`unsupported: ` 前缀 312；已直译 183（+13）、
   纯拒绝 133（−3）、原生 16（−1）。生成物 57,383 行，sha256
   `e1c41538…`（两次同 hash）。
+
+### MySQL P2 第九片：DDL（2026-12-12）
+
+- **词法**：补 `CREATE/DROP/ALTER/ADD/COLUMN/INDEX/VIEW/PRIMARY/UNIQUE/
+  ENGINE/IF/EXISTS/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOL/BOOLEAN/DECIMAL`
+  与高级子句关键字 `CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/
+  AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH`；关键字 token
+  携带 ident 原文，非保留字（`ENGINE/BTREE/HASH` 等）经 `UnReservedKeyword`
+  仍可作裸标识符。
+- **语法/AST**：直译 `CreateTableStmt`（`ColumnDef`/`types.FieldType`/
+  `ColumnOption`/`Constraint`（`IndexDef`）/`IndexPartSpecification`/
+  `TableOption`/`ENGINE`）、`CreateIndexStmt`、`DropTableStmt`（含
+  `DropViewStmt`）、`AlterTableStmt` 的 `ADD [COLUMN]` / `DROP [COLUMN]`；
+  `Statement` 增加 `CreateTable/CreateIndex/DropTable/AlterTable`，
+  `is_parsed()` 接收 DDL。所有 DDL 节点补字节 `offset`。
+- **显式拒绝**（yyerror+YYERROR）：AUTO_INCREMENT、COMMENT、CHECK、
+  FOREIGN KEY、REFERENCES、GENERATED、COLLATE、SERIAL、ON UPDATE、
+  PARTITION BY、字符集/排序、表 AUTO_INCREMENT、CREATE TABLE
+  SELECT/LIKE、TEMPORARY、ON COMMIT、UNSIGNED/ZEROFILL、函数索引键、
+  索引 USING/TYPE/COMMENT/LOCK/ALGORITHM、CREATE VIEW、空 ALTER TABLE、
+  ALTER ADD (cols)/constraint、DROP PRIMARY KEY/INDEX/FOREIGN KEY、
+  MODIFY/CHANGE、ALTER TABLE 表选项。
+- **unparse**：`CREATE TABLE`（列→约束→ENGINE；INTEGER→INT、
+  BOOLEAN→BOOL、CONSTRAINT name→索引名形式）、`CREATE [UNIQUE] INDEX`、
+  `DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD/DROP COLUMN`；
+  canonical 再解析 AST 同构。
+- **测试**：`tests/my_ddl_roundtrip.rs` 12 例（AST/offset、全部基础类型、
+  可空/默认值/PK/UNIQUE、复合/命名键、CREATE INDEX UNIQUE/前缀长度/DESC、
+  DROP IF EXISTS、ALTER ADD/DROP、ENGINE、负例 span、显式拒绝、关键字
+  token）；更新 `my_lexer` 的 `CREATE` 关键字断言。全量 0 失败。
+- **统计**：`grep` 动作臂 1,979（不变）；`TODO(adapt)` 1,491（−152）；
+  `yyerror(` 472（+156）；`unsupported: ` 前缀 468；已直译 275（+92）、
+  纯拒绝 194（+61）、原生 16。生成物 58,539 行，sha256
+  `627cb793…`（两次同 hash）。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

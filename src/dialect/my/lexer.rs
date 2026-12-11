@@ -45,15 +45,19 @@
 //! 带字节区间的 [`ParseError`]；绝不静默跳过。
 
 use super::parser_gen::{
-    all_, and_, as_, asc_, avg_, between_, builtinCast_, builtinCount_, builtinGroupConcat_,
-    builtinMax_, builtinMin_, builtinSum_, by_, caseKwd_, coalesce_, cross_, decLit_, defaultKwd_,
-    delayed_, deleteKwd_, desc_, distinct_, dual_, duplicate_, elseKwd_, end_, eq_, escape_,
-    except_, falseKwd_, filterKwd_, floatLit_, from_, full_, ge_, group_, having_, highPriority_,
-    identifier_, ignore_, in_, inner_, insert_, intersect_, into_, intLit_, is_, join_, key_,
-    lateral_, le_, left_, like_, limit_, lowPriority_, max_, min_, natural_, neqSynonym_, neq_,
-    not_, null_, nulleq_, offset_, on_, or_, order_, outer_, over_, partition_, quick_, replace_,
-    right_, rollup_, row_, selectKwd_, set_, straightJoin_, stringLit_, sum_, tableKwd_, then_,
-    trueKwd_, union_, update_, using_, value_, values_, when_, where_, with_,
+    add_, all_, alter_, always_, and_, as_, asc_, autoIncrement_, avg_, between_, bigIntType_, boolType_,
+    booleanType_, btree_, builtinCast_, builtinCount_, builtinGroupConcat_, builtinMax_, builtinMin_,
+    builtinSum_, by_, caseKwd_, character_, charsetKwd_, check_, coalesce_, collate_, column_,
+    comment_, constraint_, create_, cross_, decLit_, decimalType_, defaultKwd_, delayed_,
+    deleteKwd_, desc_, distinct_, drop_, dual_, duplicate_, elseKwd_, end_, engine_, eq_, escape_,
+    except_, exists_, falseKwd_, filterKwd_, floatLit_, foreign_, from_, full_, ge_, generated_,
+    group_, hash_, having_, highPriority_, identifier_, ifKwd_, ignore_, in_, index_, inner_,
+    insert_, intLit_, intType_, integerType_, intersect_, into_, is_, join_, key_, lateral_, le_,
+    left_, like_, limit_, lowPriority_, max_, min_, natural_, neqSynonym_, neq_, not_, null_,
+    nulleq_, offset_, on_, or_, order_, outer_, over_, partition_, primary_, quick_, references_,
+    replace_, right_, rollup_, row_, selectKwd_, set_, straightJoin_, stringLit_, sum_, tableKwd_,
+    textType_, then_, trueKwd_, union_, unique_, update_, using_, value_, values_, varcharType_,
+    view_, when_, where_, with_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -214,6 +218,50 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("ELSE", elseKwd_),
             ("END", end_),
             ("COALESCE", coalesce_),
+            // DDL 片：`CREATE TABLE/INDEX`、`DROP TABLE/VIEW`、`ALTER TABLE`、
+            // 类型关键字与列/表约束关键字。MySQL 保留字（`ALTER/ADD/COLUMN/
+            // CREATE/TABLE/INDEX/DROP/VIEW/INT/INTEGER/BIGINT/VARCHAR/TEXT/
+            // BOOLEAN/BOOL/DECIMAL/PRIMARY/UNIQUE/CHECK/FOREIGN/REFERENCES/
+            // GENERATED/ALWAYS/CONSTRAINT/CHARACTER/CHARSET/COLLATE/COMMENT/
+            // AUTO_INCREMENT`）词法化后裸写作标识符需反引号；`ENGINE` 在
+            // MySQL 是非保留字，本片按关键字处理（经 `UnReservedKeyword`
+            // 仍可作标识符，canonical unparse 会反引号化）。
+            ("CREATE", create_),
+            ("DROP", drop_),
+            ("ALTER", alter_),
+            ("ADD", add_),
+            ("IF", ifKwd_),
+            ("EXISTS", exists_),
+            ("COLUMN", column_),
+            ("INDEX", index_),
+            ("VIEW", view_),
+            ("PRIMARY", primary_),
+            ("UNIQUE", unique_),
+            ("ENGINE", engine_),
+            ("INT", intType_),
+            ("INTEGER", integerType_),
+            ("BIGINT", bigIntType_),
+            ("VARCHAR", varcharType_),
+            ("TEXT", textType_),
+            ("BOOL", boolType_),
+            ("BOOLEAN", booleanType_),
+            ("DECIMAL", decimalType_),
+            // DDL 片：仅用于把高级子句显式拒绝（不静默当标识符/表别名）。
+            ("CONSTRAINT", constraint_),
+            ("FOREIGN", foreign_),
+            ("REFERENCES", references_),
+            ("CHECK", check_),
+            ("GENERATED", generated_),
+            ("ALWAYS", always_),
+            ("AUTO_INCREMENT", autoIncrement_),
+            ("COMMENT", comment_),
+            ("CHARACTER", character_),
+            ("CHARSET", charsetKwd_),
+            ("COLLATE", collate_),
+            // 索引类型名：词法化后 `CREATE INDEX … USING BTREE` 才能到达
+            // `IndexType` 的显式拒绝臂（否则先报 BTREE 语法错误）。
+            ("BTREE", btree_),
+            ("HASH", hash_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;

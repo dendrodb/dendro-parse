@@ -10,12 +10,13 @@
 //! 首关键字显式报 [`crate::error::ParseError::Unsupported`]（见 `lexer.rs`），
 //! 不静默当普通标识符。
 //!
-//! P2 状态（2026-12-12，八片）：词法（标识符/数字/字符串/关键字 +
+//! P2 状态（2026-12-12，九片）：词法（标识符/数字/字符串/关键字 +
 //! WHERE 片比较运算符 + JOIN 片连接关键字 + GROUP/HAVING/聚合函数名 +
 //! 集合运算 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML
 //! `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/DEFAULT/
 //! PARTITION` + 算术/一元/普通函数片 `+ - * / % ! ~ CASE WHEN THEN ELSE END
-//! CAST COALESCE FILTER` 等）+
+//! CAST COALESCE FILTER` + DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/
+//! VIEW/IF/EXISTS/PRIMARY/UNIQUE/ENGINE` 与类型/约束关键字等）+
 //! `SELECT` 五形态（`SELECT 1` / `SELECT 'x'` / `SELECT col` /
 //! `SELECT col FROM t` / `SELECT * FROM t`）+
 //! WHERE 表达式（比较 / AND-OR-NOT / 括号 / IS NULL / IN / BETWEEN / LIKE）+
@@ -29,8 +30,12 @@
 //! 显式拒绝）+ DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、
 //! 单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；
 //! `REPLACE`/`ON DUPLICATE KEY UPDATE`/`IGNORE`/优先级/`PARTITION`/多表/
-//! `ORDER BY`/`LIMIT` 显式拒绝）的动作直译 + canonical unparse；其余到达
-//! 路径显式拒绝。账本：[`docs/ACTION-TRANSLATION-MYSQL.md`]。
+//! `ORDER BY`/`LIMIT` 显式拒绝）+ DDL（`CREATE TABLE` 列类型/可空/默认值/
+//! PK/UNIQUE/复合键/`ENGINE`、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW`、
+//! `ALTER TABLE ADD|DROP [COLUMN]`；`SELECT/LIKE` 变体、`TEMPORARY`、分区、
+//! 字符集、`AUTO_INCREMENT`、生成列、`FOREIGN KEY`/`CHECK`、函数索引、
+//! `CREATE VIEW` 与高级 `ALTER` 显式拒绝）的动作直译 + canonical unparse；
+//! 其余到达路径显式拒绝。账本：[`docs/ACTION-TRANSLATION-MYSQL.md`]。
 
 pub mod ast;
 // 接胶层：lexer.rs（TiDB lexer.go 最小移植）<-> parser_gen（YyLexer 协议）。
