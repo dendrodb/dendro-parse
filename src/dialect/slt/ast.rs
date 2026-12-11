@@ -519,9 +519,13 @@ pub enum OnConflictAction {
 /// INSERT（镜像 sqlite3Insert 参数组）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Insert {
+    /// 前置 WITH/CTE（cmd ::= with insert_cmd …）
+    pub with: Option<Box<With>>,
     pub replace_or: Option<OnConflictAction>,
     pub db: Option<SStr>,
     pub table: SStr,
+    /// 目标表别名（INSERT INTO t AS x）
+    pub alias: Option<SStr>,
     pub columns: Option<IdList>,
     pub source: Option<Box<Select>>,
     pub default_values: bool,
@@ -545,9 +549,13 @@ pub struct Upsert {
 /// UPDATE。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Update {
+    /// 前置 WITH/CTE
+    pub with: Option<Box<With>>,
     pub replace_or: Option<OnConflictAction>,
     pub db: Option<SStr>,
     pub table: SStr,
+    /// 目标表别名（UPDATE t AS x）
+    pub alias: Option<SStr>,
     pub indexed_by: Option<SStr>,
     pub not_indexed: bool,
     pub sets: ExprList,
@@ -560,9 +568,13 @@ pub struct Update {
 /// DELETE。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Delete {
+    /// 前置 WITH/CTE
+    pub with: Option<Box<With>>,
     pub replace_or: Option<OnConflictAction>,
     pub db: Option<SStr>,
     pub table: SStr,
+    /// 目标表别名（DELETE FROM t AS x）
+    pub alias: Option<SStr>,
     pub indexed_by: Option<SStr>,
     pub not_indexed: bool,
     pub where_: Option<Box<Expr>>,
@@ -897,6 +909,142 @@ impl IdList {
     }
 }
 
+impl With {
+    /// 紧凑渲染（不含 span）。
+    pub fn render(&self, out: &mut String) {
+        let _ = write!(out, "(with{}", if self.recursive { " RECURSIVE" } else { "" });
+        for c in &self.ctes {
+            let _ = write!(out, " (cte {:?}", c.name.text);
+            if let Some(cols) = &c.columns {
+                out.push(' ');
+                cols.render(out);
+            }
+            if let Some(m) = c.materialized {
+                let _ = write!(out, " {}", if m { "MATERIALIZED" } else { "NOT-MATERIALIZED" });
+            }
+            out.push(' ');
+            c.select.render(out);
+            out.push(')');
+        }
+        out.push(')');
+    }
+}
+
+impl Upsert {
+    /// 紧凑渲染（不含 span；含链式 next）。
+    pub fn render_shape(&self, out: &mut String) {
+        out.push_str("(upsert");
+        if let Some(t) = &self.target {
+            out.push(' ');
+            t.render(out);
+        }
+        if let Some(w) = &self.target_where {
+            out.push_str(" (tw ");
+            w.render(out);
+            out.push(')');
+        }
+        if let Some((sets, w)) = &self.update {
+            out.push_str(" (do-update ");
+            sets.render(out);
+            if let Some(w) = w {
+                out.push_str(" (where ");
+                w.render(out);
+                out.push(')');
+            }
+            out.push(')');
+        }
+        if let Some(n) = &self.next {
+            out.push_str(" (next ");
+            n.render_shape(out);
+            out.push(')');
+        }
+        out.push(')');
+    }
+}
+
+impl ColumnConstraintKind {
+    /// 紧凑渲染（不含 span；含约束名/冲突动作）。
+    pub fn render_shape(&self, out: &mut String) {
+        match self {
+            ColumnConstraintKind::NotNull => out.push_str("NotNull"),
+            ColumnConstraintKind::Primary { autoincrement, sort } => {
+                let _ = write!(out, "Primary {} {}", autoincrement, sort_name(*sort));
+            }
+            ColumnConstraintKind::Unique { sort } => {
+                let _ = write!(out, "Unique {}", sort_name(*sort));
+            }
+            ColumnConstraintKind::Check(e) => {
+                out.push_str("Check ");
+                e.render(out);
+            }
+            ColumnConstraintKind::Default(e) => {
+                out.push_str("Default ");
+                e.render(out);
+            }
+            ColumnConstraintKind::Collate(n) => {
+                let _ = write!(out, "Collate {:?}", n.text);
+            }
+            ColumnConstraintKind::References(fk) => {
+                out.push_str("References ");
+                fk.render_shape(out);
+            }
+            ColumnConstraintKind::Generated { expr, stored } => {
+                let _ = write!(out, "Generated {} ", stored);
+                expr.render(out);
+            }
+        }
+    }
+}
+
+fn sort_name(s: Option<SortDir>) -> &'static str {
+    match s {
+        Some(SortDir::Asc) => "ASC",
+        Some(SortDir::Desc) => "DESC",
+        None => "-",
+    }
+}
+
+impl FkClause {
+    pub fn render_shape(&self, out: &mut String) {
+        let _ = write!(out, "{:?}", self.target.text);
+        if let Some(cols) = &self.columns {
+            out.push(' ');
+            cols.render(out);
+        }
+        out.push_str(" [");
+        for a in &self.actions {
+            out.push_str(&format!("{:?} ", a));
+        }
+        out.push_str("] defer=");
+        let _ = write!(out, "{:?}", self.defer);
+    }
+}
+
+impl TableConstraint {
+    pub fn render_shape(&self, out: &mut String) {
+        match self {
+            TableConstraint::Primary { name, columns, on_conflict, .. } => {
+                let _ = write!(out, "Primary name={:?} {:?} ", name.as_ref().map(|n| n.text.clone()), on_conflict);
+                columns.render(out);
+            }
+            TableConstraint::Unique { name, columns, on_conflict, .. } => {
+                let _ = write!(out, "Unique name={:?} {:?} ", name.as_ref().map(|n| n.text.clone()), on_conflict);
+                columns.render(out);
+            }
+            TableConstraint::Check { name, expr, on_conflict, .. } => {
+                let _ = write!(out, "Check name={:?} {:?} ", name.as_ref().map(|n| n.text.clone()), on_conflict);
+                expr.render(out);
+            }
+            TableConstraint::ForeignKey { name, columns, fk, .. } => {
+                let _ = write!(out, "ForeignKey name={:?} ", name.as_ref().map(|n| n.text.clone()));
+                columns.render(out);
+                out.push(' ');
+                fk.render_shape(out);
+            }
+        }
+    }
+}
+
 impl SrcList {
     pub fn render(&self, out: &mut String) {
         let _ = write!(out, "(src");
@@ -1015,21 +1163,7 @@ impl Select {
     pub fn render(&self, out: &mut String) {
         let _ = write!(out, "(select");
         if let Some(w) = &self.with {
-            let _ = write!(out, " (with{}", if w.recursive { " RECURSIVE" } else { "" });
-            for c in &w.ctes {
-                let _ = write!(out, " (cte {:?}", c.name.text);
-                if let Some(cols) = &c.columns {
-                    let _ = write!(out, " ");
-                    cols.render(out);
-                }
-                if let Some(m) = c.materialized {
-                    let _ = write!(out, " {}", if m { "MATERIALIZED" } else { "NOT-MATERIALIZED" });
-                }
-                out.push(' ');
-                c.select.render(out);
-                out.push(')');
-            }
-            out.push(')');
+            w.render(out);
         }
         if let Some(d) = self.distinct {
             let _ = write!(out, " {}", if d { "DISTINCT" } else { "ALL" });
@@ -1173,10 +1307,16 @@ impl SltCmd {
                 let _ = write!(out, " (release {:?})", name.text);
             }
             SltCmd::Insert(i) => {
+                let _ = write!(out, " (insert");
+                if let Some(w) = &i.with {
+                    out.push(' ');
+                    w.render(out);
+                }
                 let _ = write!(
                     out,
-                    " (insert table {:?} cols {:?} default-values {:?} or {:?}",
-                    i.table,
+                    " table {:?} alias {:?} cols {:?} default-values {:?} or {:?}",
+                    i.table.text,
+                    i.alias.as_ref().map(|a| a.text.clone()),
                     i.columns.as_ref().map(|c| { let mut s = String::new(); c.render(&mut s); s }),
                     i.default_values,
                     i.replace_or
@@ -1186,33 +1326,8 @@ impl SltCmd {
                     s.render(out);
                 }
                 if let Some(u) = &i.upsert {
-                    let _ = write!(out, " (upsert");
-                    if let Some(t) = &u.target {
-                        let _ = write!(out, " ");
-                        t.render(out);
-                    }
-                    if let Some(w) = &u.target_where {
-                        let _ = write!(out, " (tw ");
-                        w.render(out);
-                        out.push(')');
-                    }
-                    if let Some((sets, w)) = &u.update {
-                        let _ = write!(out, " (do-update ");
-                        sets.render(out);
-                        if let Some(w) = w {
-                            let _ = write!(out, " (where ");
-                            w.render(out);
-                            out.push(')');
-                        }
-                        out.push(')');
-                    }
-                    if let Some(n) = &u.next {
-                        let _ = write!(out, " (next ");
-                        let u2 = Upsert { target: n.target.clone(), target_where: n.target_where.clone(), update: n.update.clone(), next: None };
-                        let _ = write!(out, "{:?}", u2);
-                        out.push(')');
-                    }
-                    out.push(')');
+                    out.push(' ');
+                    u.render_shape(out);
                 }
                 if let Some(r) = &i.returning {
                     let _ = write!(out, " (returning ");
@@ -1222,7 +1337,15 @@ impl SltCmd {
                 out.push(')');
             }
             SltCmd::Update(u) => {
-                let _ = write!(out, " (update table {:?} or {:?}", u.table, u.replace_or);
+                let _ = write!(out, " (update");
+                if let Some(w) = &u.with {
+                    out.push(' ');
+                    w.render(out);
+                }
+                let _ = write!(out, " table {:?} or {:?}", u.table.text, u.replace_or);
+                if let Some(a) = &u.alias {
+                    let _ = write!(out, " alias {:?}", a.text);
+                }
                 if u.not_indexed {
                     out.push_str(" NOT-INDEXED");
                 }
@@ -1249,7 +1372,15 @@ impl SltCmd {
                 out.push(')');
             }
             SltCmd::Delete(d) => {
-                let _ = write!(out, " (delete table {:?} or {:?}", d.table, d.replace_or);
+                let _ = write!(out, " (delete");
+                if let Some(w) = &d.with {
+                    out.push(' ');
+                    w.render(out);
+                }
+                let _ = write!(out, " table {:?} or {:?}", d.table.text, d.replace_or);
+                if let Some(a) = &d.alias {
+                    let _ = write!(out, " alias {:?}", a.text);
+                }
                 if d.not_indexed {
                     out.push_str(" NOT-INDEXED");
                 }
@@ -1295,13 +1426,16 @@ impl SltCmd {
                         TableElem::Column(c) => {
                             let _ = write!(out, " (col {:?} type {:?}", c.name.text, c.type_.as_ref().map(|t| t.text.clone()));
                             for cst in &c.constraints {
-                                let _ = write!(out, " (cst {:?}", cst.kind);
-                                let _ = write!(out, ")");
+                                out.push_str(" (cst ");
+                                cst.kind.render_shape(out);
+                                out.push(')');
                             }
                             out.push(')');
                         }
                         TableElem::Constraint(c) => {
-                            let _ = write!(out, " (tcst {:?})", c);
+                            out.push_str(" (tcst ");
+                            c.render_shape(out);
+                            out.push(')');
                         }
                     }
                 }

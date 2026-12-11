@@ -66,8 +66,8 @@ cargo run -p dendro-parse --bin regen -- sqlite
   NOT INDEXED ✓、窗口 frame EXCLUDE ✓、upsert（target+where+do-update+where）✓、
   RETURNING ✓。**7 个 sqlparser 缺口中 SQLite 侧全部覆盖**；
   SHOW VARIABLES LIKE 与 SET @a:=1 属 MySQL 语法，随 P2 验收。
-- **round-trip 不动点**：30 个代表性形状（SELECT/DML/表达式族）AST→文本→再解析
-  紧凑渲染同构（tests/roundtrip.rs）。
+- **round-trip 不动点**：48 个代表性形状（SELECT/DML/表达式族/DDL 约束/索引/视图/CTE-DML）
+  AST→文本→再解析紧凑渲染同构（tests/roundtrip.rs）。
 - **错误位置**：SELEC 1（near "SELEC"）、跨行偏移、非法 token（!）、incomplete input、
   Unsupported 带产生式名（tests/error_spans.rs）。
 - 测试合计 21 个用例 0 失败，编译零警告。
@@ -82,6 +82,30 @@ cargo run -p dendro-parse --bin regen -- sqlite
 - unparse 补齐 `OVER name` 与 `WINDOW ... AS (...)`，窗口语句回到往返同构。
 - corpus e2e：checked 1300→**1408**，gaps 858→**849**，panic gap **0**；
   回归下限提高到 1400。
+
+### unparse 覆盖补全（2026-12-12）
+
+- 目标：把**已能解析**的形状补齐 canonical 重建，不做新解析特性。
+- 表达式：按 SQLite 优先级加必要括号（OR<AND<NOT<比较<位<加减<乘除<CONCAT<PTR<
+  COLLATE<一元<ISNULL/NOTNULL），修复 `(a+b)*c`、`(x<<1)<<(y<<1)`、`(1/0) IS NULL`、
+  `NOT (a AND b)` 等 reparse/漂移；补 `f(*)`（num 星号）、RAISE、IN 表值函数。
+- DML：INSERT 的 `OR REPLACE/IGNORE/...`、UPSERT SET 列表（原先误用 selcollist）、
+  链式 `ON CONFLICT`、`RETURNING` 位置（upsert 之后）；UPDATE/DELETE 的 `OR`、
+  `INDEXED BY`/`NOT INDEXED`、`FROM`、`RETURNING`；DML 目标表 `AS alias`。
+  修复 `WITH [RECURSIVE] … INSERT/UPDATE/DELETE` 前置 CTE 在动作层被丢弃。
+- DDL：CREATE TABLE 列/表约束（PK/UNIQUE/CHECK/FK/REFERENCES、命名约束、冲突子句、
+  DEFAULT/COLLATE/生成列）、WITHOUT ROWID/STRICT、AS SELECT；CREATE INDEX
+  （UNIQUE/IF NOT EXISTS/表达式/COLLATE/ASC/DESC/部分 WHERE）；CREATE VIEW；
+  CREATE TRIGGER 及 trigger body；DROP/PRAGMA/事务/ATTACH/VACUUM/ANALYZE/REINDEX/
+  ALTER/EXPLAIN。
+- 顺手修复动作直译缺陷：`nm dbnm` 的 schema/表名映射反向（`split_dbnm`）、
+  xfullname 的 `nm DOT nm`/`nm AS nm` rhs 槽位（含字面 token）误读、
+  `WITH RECURSIVE` 的 recursive 标志在 `with` 非终结符上丢失。
+- `render_compact` 真正抹去 span（此前 Insert/Update/Delete 的 table 名与
+  CREATE TABLE 约束的 Expr 走 `Debug` 泄漏 span），与文档契约一致。
+- corpus e2e：checked 1408→**2229**，gaps 849→**28**（全部为 `parse`：
+  trigger 语料缺 `END`、非法/扩展语法），ast-drift/reparse/rebuild-unsupported **归零**；
+  回归下限提高到 2229。
 
 ### 已支持面（P0）
 

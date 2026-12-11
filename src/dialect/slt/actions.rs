@@ -108,8 +108,10 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             // create_table ::= createkw temp TABLE ifnotexists nm dbnm
             let temp = rhs[1].as_int() != 0;
             let ifne = rhs[3].as_int() != 0;
-            let name = rhs[4].take_sstr(aux);
-            let db = opt_sstr(&rhs[5], aux);
+            // nm=首段（schema），dbnm=点后段（表名）
+            let nm = rhs[4].take_sstr(aux);
+            let dbnm = opt_sstr(&rhs[5], aux);
+            let (db, name) = split_nm_dbnm(nm, dbnm);
             Ok(Val::Cmd(Box::new(SltCmd::CreateTable(Box::new(CreateTable {
                 temp,
                 if_not_exists: ifne,
@@ -488,8 +490,9 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         r::R_ifexists_2 => Ok(Val::Int(0)),
         r::R_cmd_8 => {
             // cmd ::= createkw temp VIEW ifnotexists nm dbnm eidlist_opt AS select
-            let name = rhs[4].take_sstr(aux);
-            let db = opt_sstr(&rhs[5], aux);
+            let nm = rhs[4].take_sstr(aux);
+            let dbnm = opt_sstr(&rhs[5], aux);
+            let (db, name) = split_nm_dbnm(nm, dbnm);
             let cols = rhs[6].take_opt_id_list();
             let sel = rhs[8].take_select();
             let span = Span::merge(name.span, sel.span);
@@ -775,9 +778,18 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         r::R_fullname_1 | r::R_fullname_2 | r::R_xfullname_1 | r::R_xfullname_2
         | r::R_xfullname_3 | r::R_xfullname_4 => {
             // fullname/xfullname ::= nm [DOT nm] [AS nm]
+            // 注意 RHS 含字面 DOT/AS token，按规则号取 nm 槽位。
+            let (second_i, alias_i): (Option<usize>, Option<usize>) = match rule {
+                r::R_fullname_1 | r::R_xfullname_1 => (None, None),
+                r::R_fullname_2 | r::R_xfullname_2 => (Some(2), None),
+                r::R_xfullname_3 => (Some(2), Some(4)),
+                _ => (None, Some(2)), // R_xfullname_4: nm AS nm
+            };
             let nm_tok = take_opt_tok(&mut rhs[0], aux);
-            let second = if rhs.len() > 1 { take_opt_tok(&mut rhs[1], aux) } else { None };
-            let alias = if rhs.len() > 2 { take_opt_tok(&mut rhs[2], aux).map(|t| sstr_of(&t, aux)) } else { None };
+            let second = second_i.and_then(|i| take_opt_tok(&mut rhs[i], aux));
+            let alias = alias_i
+                .and_then(|i| take_opt_tok(&mut rhs[i], aux))
+                .map(|t| sstr_of(&t, aux));
             let (db, table) = split_dbnm(nm_tok, second, aux);
             Ok(Val::SrcList(SrcList {
                 items: vec![SrcItem {
@@ -903,7 +915,8 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         }
         r::R_cmd_11 => {
             // cmd ::= with DELETE FROM xfullname indexed_opt where_opt_ret
-            let (db, table) = take_fullname(rhs[3].take(), aux);
+            let with = take_opt_with(rhs[0].take());
+            let (db, table, alias) = take_fullname_alias(rhs[3].take(), aux);
             let (idx, notidx) = match rhs[4].take() {
                 Val::IndexedBy(i, n) => (i, n),
                 Val::None => (None, false),
@@ -913,9 +926,11 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             let returning = aux.pending_returning.take();
             let span = table.as_ref().map(|t| t.span).unwrap_or(Span::START);
             Ok(cmd(SltCmd::Delete(Box::new(Delete {
+                with,
                 replace_or: None,
                 db,
                 table: table.unwrap_or_else(|| SStr::new("", Span::START)),
+                alias,
                 indexed_by: idx,
                 not_indexed: notidx,
                 where_: w,
@@ -925,8 +940,9 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         }
         r::R_cmd_12 => {
             // cmd ::= with UPDATE orconf xfullname indexed_opt SET setlist from where_opt_ret
+            let with = take_opt_with(rhs[0].take());
             let or = int_to_onconf(Some(rhs[2].as_int()));
-            let (db, table) = take_fullname(rhs[3].take(), aux);
+            let (db, table, alias) = take_fullname_alias(rhs[3].take(), aux);
             let (idx, notidx) = match rhs[4].take() {
                 Val::IndexedBy(i, n) => (i, n),
                 Val::None => (None, false),
@@ -942,9 +958,11 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             let returning = aux.pending_returning.take();
             let span = table.as_ref().map(|t| t.span).unwrap_or(Span::START);
             Ok(cmd(SltCmd::Update(Box::new(Update {
+                with,
                 replace_or: or,
                 db,
                 table: table.unwrap_or_else(|| SStr::new("", Span::START)),
+                alias,
                 indexed_by: idx,
                 not_indexed: notidx,
                 sets,
@@ -993,17 +1011,20 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         }
         r::R_cmd_13 => {
             // cmd ::= with insert_cmd INTO xfullname idlist_opt select upsert
+            let with = take_opt_with(rhs[0].take());
             let ic = rhs[1].as_int();
-            let (db, table) = take_fullname(rhs[3].take(), aux);
+            let (db, table, alias) = take_fullname_alias(rhs[3].take(), aux);
             let cols = rhs[4].take_opt_id_list();
             let source = rhs[5].take_select();
             let upsert = take_opt_upsert(rhs[6].take());
             let returning = aux.pending_returning.take();
             let span = table.as_ref().map(|t| t.span).unwrap_or(Span::START);
             Ok(cmd(SltCmd::Insert(Box::new(Insert {
+                with,
                 replace_or: int_to_onconf(if ic == 0 { None } else { Some(ic) }),
                 db,
                 table: table.unwrap_or_else(|| SStr::new("", Span::START)),
+                alias,
                 columns: cols,
                 source: Some(source),
                 default_values: false,
@@ -1013,15 +1034,18 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             }))))
         }
         r::R_cmd_14 => {
+            let with = take_opt_with(rhs[0].take());
             let ic = rhs[1].as_int();
-            let (db, table) = take_fullname(rhs[3].take(), aux);
+            let (db, table, alias) = take_fullname_alias(rhs[3].take(), aux);
             let cols = rhs[4].take_opt_id_list();
             let returning = aux.pending_returning.take();
             let span = table.as_ref().map(|t| t.span).unwrap_or(Span::START);
             Ok(cmd(SltCmd::Insert(Box::new(Insert {
+                with,
                 replace_or: int_to_onconf(if ic == 0 { None } else { Some(ic) }),
                 db,
                 table: table.unwrap_or_else(|| SStr::new("", Span::START)),
+                alias,
                 columns: cols,
                 source: None,
                 default_values: true,
@@ -1560,7 +1584,9 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         // ---- CREATE INDEX / VACUUM / PRAGMA ----
         r::R_cmd_15 => {
             // createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt
-            let name = rhs[4].take_sstr(aux);
+            let nm = rhs[4].take_sstr(aux);
+            let dbnm = opt_sstr(&rhs[5], aux);
+            let (db, name) = split_nm_dbnm(nm, dbnm);
             let table = rhs[7].take_sstr(aux);
             let cols = rhs[9].take_expr_list();
             let w = take_opt_boxed_expr(&mut rhs[11]);
@@ -1568,7 +1594,7 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             Ok(cmd(SltCmd::CreateIndex(Box::new(CreateIndex {
                 unique: rhs[1].as_int() != 0,
                 if_not_exists: rhs[3].as_int() != 0,
-                db: opt_sstr(&rhs[5], aux),
+                db,
                 name,
                 table,
                 columns: cols,
@@ -1705,8 +1731,9 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         }
         r::R_trigger_decl_1 => {
             // temp TRIGGER ifnotexists nm dbnm trigger_time trigger_event ON fullname foreach_clause when_clause
-            let name = rhs[3].take_sstr(aux);
-            let db = opt_sstr(&rhs[4], aux);
+            let nm = rhs[3].take_sstr(aux);
+            let dbnm = opt_sstr(&rhs[4], aux);
+            let (db, name) = split_nm_dbnm(nm, dbnm);
             let tt = rhs[5].as_int();
             let (before, instead) = match tt {
                 0 => (false, false), // AFTER（默认）
@@ -1925,7 +1952,12 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             // with ::= WITH wqlist {sqlite3WithPush}
             Ok(rhs[1].take())
         }
-        r::R_with_2 => Ok(rhs[2].take()), // WITH RECURSIVE wqlist
+        r::R_with_2 => {
+            // WITH RECURSIVE wqlist
+            let mut w = *take_with(rhs[2].take());
+            w.recursive = true;
+            Ok(Val::With(Box::new(w)))
+        }
         r::R_wqas_1 => Ok(Val::Int(0)),   // AS {M10d_Any}
         r::R_wqas_2 => Ok(Val::Int(1)),   // AS MATERIALIZED {M10d_Yes}
         r::R_wqas_3 => Ok(Val::Int(2)),   // AS NOT MATERIALIZED {M10d_No}
@@ -2615,11 +2647,22 @@ fn star_span(v: &Val, aux: &Aux) -> Span {
     }
 }
 
-/// nm + dbnm → (db, table)。
+/// nm + dbnm → (db, table)。`dbnm` 为 `DOT nm`（点后段）或空：
+/// - 有点：nm 是 schema，dbnm 是表名；
+/// - 无点：nm 本身即表名，db 为空。
 fn split_dbnm(nm: Option<Token>, dbnm: Option<Token>, aux: &Aux) -> (Option<SStr>, Option<SStr>) {
-    let table = nm.map(|t| sstr_of(&t, aux));
-    let db = dbnm.map(|t| sstr_of(&t, aux));
-    (db, table)
+    match dbnm {
+        Some(t) => (nm.map(|x| sstr_of(&x, aux)), Some(sstr_of(&t, aux))),
+        None => (None, nm.map(|x| sstr_of(&x, aux))),
+    }
+}
+
+/// DDL 名称：`nm dbnm` → (db, name)。dbnm 为空时 nm 即名字本身。
+fn split_nm_dbnm(nm: SStr, dbnm: Option<SStr>) -> (Option<SStr>, SStr) {
+    match dbnm {
+        Some(d) => (Some(nm), d),
+        None => (None, nm),
+    }
 }
 
 /// fullname SrcList → (db, 表名)。
@@ -2630,6 +2673,17 @@ fn take_fullname(v: Val, _aux: &Aux) -> (Option<SStr>, Option<SStr>) {
             (it.db, it.table)
         }
         other => panic!("fullname 取值错误 {other:?}"),
+    }
+}
+
+/// xfullname SrcList → (db, 表名, 别名)。
+fn take_fullname_alias(v: Val, _aux: &Aux) -> (Option<SStr>, Option<SStr>, Option<SStr>) {
+    match v {
+        Val::SrcList(s) => {
+            let it = s.items.into_iter().next().unwrap_or_default();
+            (it.db, it.table, it.alias)
+        }
+        other => panic!("xfullname 取值错误 {other:?}"),
     }
 }
 
@@ -2778,6 +2832,14 @@ fn take_window_def_list(v: Val) -> Vec<WindowDef> {
     match v {
         Val::WindowDefList(l) => l,
         other => panic!("windowdefn_list 取值错误 {other:?}"),
+    }
+}
+
+fn take_opt_with(v: Val) -> Option<Box<With>> {
+    match v {
+        Val::None => None,
+        Val::With(w) => Some(w),
+        other => panic!("with 取值错误 {other:?}"),
     }
 }
 
