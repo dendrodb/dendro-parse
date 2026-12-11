@@ -141,7 +141,6 @@ CREATE TABLE t(a primary key, b primary key)  # create_table.sqltest
 CREATE TABLE t(a primary key, b,c, primary key(b,c))  # create_table.sqltest
 CREATE TABLE t(a,b,c,d,primary key(a,b), primary key(c,d))  # create_table.sqltest
 CREATE TABLE t(a primary key primary key)  # create_table.sqltest
--- should allow regular update and not throw unique constraint select count(*) from t where rowid = 1  # create_table.sqltest
 create table t(rowid, a)  # create_table.sqltest
 insert into t values (1,2), (2,3), (3,4)  # create_table.sqltest
 update t set rowid = 1  # create_table.sqltest
@@ -456,7 +455,6 @@ INSERT INTO t4 VALUES (3)  # delete.sqltest
 INSERT INTO t4 VALUES (4)  # delete.sqltest
 INSERT INTO t4 VALUES (5)  # delete.sqltest
 SELECT * FROM t4 ORDER BY x  # delete.sqltest
--- Delete from both ends DELETE FROM t5 WHERE x = 1  # delete.sqltest
 CREATE TABLE t5 (x INTEGER PRIMARY KEY)  # delete.sqltest
 DELETE FROM t5 WHERE x = 5  # delete.sqltest
 INSERT INTO t5 VALUES (1)  # delete.sqltest
@@ -465,7 +463,6 @@ INSERT INTO t5 VALUES (3)  # delete.sqltest
 INSERT INTO t5 VALUES (4)  # delete.sqltest
 INSERT INTO t5 VALUES (5)  # delete.sqltest
 SELECT * FROM t5 ORDER BY x  # delete.sqltest
--- Reuse same value SELECT * FROM t6 ORDER BY x  # delete.sqltest
 CREATE TABLE t6 (x INTEGER PRIMARY KEY)  # delete.sqltest
 DELETE FROM t6 WHERE x = 2  # delete.sqltest
 INSERT INTO t6 VALUES (1)  # delete.sqltest
@@ -1077,9 +1074,6 @@ INSERT OR IGNORE INTO t VALUES (2)  # insert.sqltest
 INSERT INTO t VALUES (1,'x'),(2,'y')  # insert.sqltest
 INSERT OR IGNORE INTO t VALUES (3,'y')  # insert.sqltest
 SELECT a,b FROM t ORDER BY a  # insert.sqltest
--- conflicts on a INSERT OR IGNORE INTO t VALUES (3,20,300)  # insert.sqltest
--- conflicts on b INSERT OR IGNORE INTO t VALUES (1,20,300)  # insert.sqltest
--- conflicts on both SELECT a,b,c FROM t ORDER BY a  # insert.sqltest
 CREATE TABLE t(a UNIQUE, b UNIQUE, c)  # insert.sqltest
 INSERT INTO t VALUES (1,10,100),(2,20,200)  # insert.sqltest
 INSERT OR IGNORE INTO t VALUES (1,30,300)  # insert.sqltest
@@ -1420,11 +1414,8 @@ select 997623670 >> 0, 997623670 >> -1, 997623670 >> -10, 997623670 >> -30  # se
 select 'bar' like 'bar%'  # select_default.sqltest
 select 'bar' not like 'bar%'  # select_default.sqltest
 select 2 % 0.5  # select_default.sqltest
--- f64::MAX + 1e308  # select_default.sqltest
 SELECT 1.7976931348623157E+308 + 1e308  # select_default.sqltest
 SELECT -1.7976931348623157E+308 - 1e308 -- f64::MIN - 1e308  # select_default.sqltest
--- i64::MAX  # select_default.sqltest
--- i64::MIN SELECT 1 << 9223372036854775807  # select_default.sqltest
 SELECT 1 << -1e19  # select_default.sqltest
 SELECT 1 << -9223372036854775808  # select_default.sqltest
 SELECT 1 << 0, 1 << 1, 1 << 2, 1 << 3  # select_default.sqltest
@@ -1574,9 +1565,6 @@ UPDATE temp SET a = 10, b = 20, c = 30  # update.sqltest
 UPDATE temp SET a = 10, b = 20, c = 30 WHERE 1  # update.sqltest
 INSERT INTO t VALUES (randomblob(4096))  # update.sqltest
 UPDATE t SET x = randomblob(4096) WHERE rowid = 1  # update.sqltest
--- uses tx index SELECT y FROM t  # update.sqltest
--- uses ty index  # update.sqltest
--- uses ty index UPDATE t SET x=2, y=2  # update.sqltest
 CREATE INDEX tx ON t (x)  # update.sqltest
 CREATE UNIQUE INDEX tyu ON t (y)  # update.sqltest
 SELECT x FROM t  # update.sqltest
@@ -1655,7 +1643,6 @@ SELECT a = b, a IS NOT NULL, b IS NOT NULL FROM t  # update.sqltest
 UPDATE t SET (a, b) = ( SELECT x, x FROM (SELECT abs(random()) AS x) )  # update.sqltest
 CREATE TABLE src(new_name TEXT, new_value INTEGER, ignored INTEGER)  # update.sqltest
 INSERT INTO src VALUES ('new', 10, 99)  # update.sqltest
--- massage optimizer into using b and c indexes respectively SELECT * FROM t WHERE b > 0  # update.sqltest
 CREATE TABLE t (a INTEGER PRIMARY KEY, b UNIQUE, c UNIQUE)  # update.sqltest
 INSERT INTO t VALUES (1,1,1)  # update.sqltest
 SELECT * FROM t WHERE c > 0  # update.sqltest
@@ -1918,7 +1905,6 @@ CREATE TABLE idx (a UNIQUE, b UNIQUE)  # upsert.sqltest
 INSERT INTO idx VALUES (1,1)  # upsert.sqltest
 INSERT INTO idx VALUES (1,2) ON CONFLICT(a) DO UPDATE SET b = excluded.b  # upsert.sqltest
 SELECT * FROM idx  # upsert.sqltest
--- conflict is on b, target is a → error  # upsert.sqltest
 CREATE TABLE tm (a, b UNIQUE)  # upsert.sqltest
 INSERT INTO tm VALUES (1,1)  # upsert.sqltest
 INSERT INTO tm VALUES (2,1) ON CONFLICT(a) DO UPDATE SET a = excluded.a  # upsert.sqltest
@@ -1929,8 +1915,6 @@ SELECT * FROM pkalias  # upsert.sqltest
 CREATE TABLE rv (a INTEGER PRIMARY KEY, b, c)  # upsert.sqltest
 INSERT INTO rv VALUES (1,'B','C') ON CONFLICT DO UPDATE SET (b,c) = (excluded.b, excluded.c)  # upsert.sqltest
 INSERT INTO rv VALUES (1,'x','y')  # upsert.sqltest
--- 10 > 5 → yes SELECT * FROM wh  # upsert.sqltest
--- 3 > 5 → no INSERT INTO wh VALUES (1,10) ON CONFLICT(a) DO UPDATE SET b = excluded.b WHERE excluded.b > b  # upsert.sqltest
 CREATE TABLE wh (a UNIQUE, b)  # upsert.sqltest
 INSERT INTO wh VALUES (1,3) ON CONFLICT(a) DO UPDATE SET b = excluded.b WHERE excluded.b > b  # upsert.sqltest
 INSERT INTO wh VALUES (1,5)  # upsert.sqltest
@@ -1943,12 +1927,10 @@ INSERT INTO accounts(id, owner, version) VALUES (1, 'a', 1)  # upsert.sqltest
 CREATE TABLE mix (k UNIQUE, v)  # upsert.sqltest
 INSERT INTO mix VALUES (1,'one')  # upsert.sqltest
 INSERT INTO mix VALUES (1,'uno'), (2,'dos') ON CONFLICT(k) DO UPDATE SET v = excluded.v RETURNING k, v  # upsert.sqltest
--- no explicit collate on index CREATE UNIQUE INDEX ci_name ON ci(name)  # upsert.sqltest
 CREATE TABLE ci (name TEXT COLLATE NOCASE, v)  # upsert.sqltest
 INSERT INTO ci VALUES ('Alice', 1)  # upsert.sqltest
 INSERT INTO ci VALUES ('aLiCe', 2) ON CONFLICT(name COLLATE NOCASE) DO UPDATE SET v = excluded.v  # upsert.sqltest
 SELECT * FROM ci  # upsert.sqltest
--- only "a" given → no match → error  # upsert.sqltest
 CREATE TABLE ct (a, b, val)  # upsert.sqltest
 CREATE UNIQUE INDEX ct_ab ON ct(a,b)  # upsert.sqltest
 INSERT INTO ct VALUES (1,1,'x')  # upsert.sqltest
@@ -1975,7 +1957,6 @@ CREATE TABLE pw (id INTEGER PRIMARY KEY, name)  # upsert.sqltest
 INSERT INTO pw VALUES (7,'drop') ON CONFLICT DO UPDATE SET name = excluded.name WHERE 0  # upsert.sqltest
 INSERT INTO pw VALUES (7,'keep')  # upsert.sqltest
 SELECT * FROM pw  # upsert.sqltest
--- 12 >= 10 + 2 → yes SELECT * FROM wc  # upsert.sqltest
 CREATE TABLE wc (a UNIQUE, b)  # upsert.sqltest
 INSERT INTO wc VALUES (1, 10)  # upsert.sqltest
 INSERT INTO wc VALUES (1, 12) ON CONFLICT(a) DO UPDATE SET b = excluded.b WHERE excluded.b >= b + 2  # upsert.sqltest
@@ -1986,7 +1967,6 @@ CREATE TABLE uk (a UNIQUE, b)  # upsert.sqltest
 INSERT INTO uk VALUES (1,'new') ON CONFLICT(a) DO UPDATE SET a = 2, b = excluded.b  # upsert.sqltest
 INSERT INTO uk VALUES (1,'old')  # upsert.sqltest
 SELECT * FROM uk  # upsert.sqltest
--- no change SELECT * FROM nu  # upsert.sqltest
 CREATE TABLE nu (a UNIQUE, b)  # upsert.sqltest
 INSERT INTO nu VALUES (5,'irrelevant') ON CONFLICT(a) DO UPDATE SET b = b  # upsert.sqltest
 INSERT INTO nu VALUES (5,'same')  # upsert.sqltest
@@ -1995,7 +1975,6 @@ CREATE TABLE uv (a UNIQUE, b UNIQUE)  # upsert.sqltest
 INSERT INTO uv VALUES (1, 10)  # upsert.sqltest
 INSERT INTO uv VALUES (1, 20) ON CONFLICT(a) DO UPDATE SET b = excluded.b  # upsert.sqltest
 INSERT INTO uv VALUES (2, 20)  # upsert.sqltest
--- skip the 'zzz' update SELECT * FROM mm ORDER BY k  # upsert.sqltest
 CREATE TABLE mm (k UNIQUE, v)  # upsert.sqltest
 INSERT INTO mm VALUES (1,'one')  # upsert.sqltest
 INSERT INTO mm VALUES (1,'two'), (2,'dos'), (1,'zzz') ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE excluded.v != 'zzz'  # upsert.sqltest
@@ -2033,8 +2012,6 @@ CREATE UNIQUE INDEX cc_nc ON cc(name COLLATE NOCASE, city)  # upsert.sqltest
 INSERT INTO cc VALUES ('Alice','SF','old')  # upsert.sqltest
 INSERT INTO cc VALUES ('aLiCe','SF','new') ON CONFLICT(city, name COLLATE NOCASE) DO UPDATE SET val = excluded.val  # upsert.sqltest
 SELECT * FROM cc  # upsert.sqltest
--- Conflict on u1, then update the rowid alias (id) INSERT INTO t VALUES (3,'new_a','ignored_b',10,'ignored_u2') ON CONFLICT(u1) DO UPDATE SET id = excluded.id, a = excluded.a  # upsert.sqltest
--- Old rowid must be gone. SELECT id FROM t ORDER BY id  # upsert.sqltest
 CREATE TABLE t ( id INTEGER PRIMARY KEY, a TEXT, b TEXT UNIQUE, u1 INTEGER UNIQUE, u2 TEXT UNIQUE )  # upsert.sqltest
 INSERT INTO t VALUES (1,'old_a','old_b',10,'old_u2')  # upsert.sqltest
 INSERT INTO t VALUES (2,'a2','b2',20,'u2b')  # upsert.sqltest
@@ -2118,7 +2095,6 @@ INSERT INTO t VALUES(1,1)  # upsert.sqltest
 INSERT INTO t VALUES(1,9) ON CONFLICT(a) DO UPDATE SET c=c+5  # upsert.sqltest
 SELECT count(*) FROM t WHERE c>0  # upsert.sqltest
 SELECT count(*), group_concat(c) FROM (SELECT c FROM t WHERE c>0 ORDER BY c)  # upsert.sqltest
--- The trigger changes c, which is not in the SET list. The final row -- must keep the trigger's c value; only b gets the SET value. CREATE TABLE t(a INTEGER PRIMARY KEY, b INTEGER, c INTEGER); CREATE INDEX i ON t(c); INSERT INTO t VALUES(1,1,1); CREATE TRIGGER tg BEFORE UPDATE ON t BEGIN UPDATE t SET c=c+10 WHERE a=NEW.a; END; INSERT INTO t VALUES(1,9,9) ON CONFLICT(a) DO UPDATE SET b=b+5; SELECT a, b, c FROM t; SELECT c FROM t WHERE c>0 ORDER BY c; PRAGMA integrity_check;  # upsert.sqltest
 CREATE TABLE t(a, b INTEGER PRIMARY KEY)  # upsert.sqltest
 CREATE TABLE u(a)  # upsert.sqltest
 CREATE TRIGGER w BEFORE UPDATE ON u BEGIN INSERT INTO gone VALUES (1); END  # upsert.sqltest

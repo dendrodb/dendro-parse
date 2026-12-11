@@ -106,14 +106,15 @@ cargo run -p dendro-parse --bin regen -- sqlite
   `WITH RECURSIVE` 的 recursive 标志在 `with` 非终结符上丢失。
 - `render_compact` 真正抹去 span（此前 Insert/Update/Delete 的 table 名与
   CREATE TABLE 约束的 Expr 走 `Debug` 泄漏 span），与文档契约一致。
-- corpus e2e：checked 1408→**2254**，gaps 849→**4**（全部为 `parse`：
+- corpus e2e：checked 1408→**2230**（另有 4 条 SQLite 也判非法的负例），gaps 849→**4**（全部为 `parse`：
   trigger 语料缺 `END`、非法/扩展语法），ast-drift/reparse/rebuild-unsupported **归零**；
-  回归下限提高到 2250、gaps 上限 10。
+  回归下限提高到 2225、gaps 上限 10；清理 24 条把 `--` 注释与 SQL 拼在
+  一行导致“空解析空重建”的污染语料。
 - 语料行按 `;` 切分会截断 CREATE TRIGGER 体；补全 24 条 `; END;` 后
   全部可解析（checked +24）。
 - 差分审计 `tests/sqlite_oracle.rs`（双向，无 python3/sqlite3 时跳过）：
-  接受的 2254 条 SQLite 均认可（误接受 0）；拒绝的 4 条 SQLite 也判语法错误
-  （误拒绝 0）。
+  接受的 2230 条 SQLite 均认可（误接受 0）；unparse 重建文本亦被 SQLite 接受
+  （重建语法错误 0）；拒绝的 4 条 SQLite 也判语法错误（误拒绝 0）。
 - 生成列（`GENERATED ALWAYS AS … STORED` / `AS … VIRTUAL`）此前被 `%fallback`
   并入类型名并丢弃表达式；现按 `GENERATED ALWAYS` 上下文禁用 fallback，并补齐
   `ccons ::= GENERATED ALWAYS AS generated` / `AS generated` 动作。

@@ -8,6 +8,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use dendro_parse::slt::parse;
+use dendro_parse::slt::unparse::unparse_batch;
 
 const PY: &str = r#"
 import sqlite3, sys
@@ -68,6 +69,7 @@ fn accepted_corpus_is_sqlite_valid() {
     }
     let corpus = include_str!("corpus/sqlite_compat.txt");
     let mut accepted = Vec::new();
+    let mut rebuilt = Vec::new();
     let mut rejected = Vec::new();
     for line in corpus.lines() {
         let line = line.trim();
@@ -75,8 +77,9 @@ fn accepted_corpus_is_sqlite_valid() {
             continue;
         }
         let sql = line.split("  # ").next().unwrap_or(line).trim();
-        if parse(sql).is_ok() {
+        if let Ok(tree) = parse(sql) {
             accepted.push(sql);
+            rebuilt.push(unparse_batch(&tree));
         } else {
             rejected.push(sql);
         }
@@ -105,6 +108,30 @@ fn accepted_corpus_is_sqlite_valid() {
         String::from_utf8_lossy(&out.stderr)
     );
     eprintln!("{}", String::from_utf8_lossy(&out.stdout).trim());
+
+    // 重建文本也必须被 SQLite 接受（验证 unparse 产物的语法有效性）。
+    let path = std::env::temp_dir().join(format!("slt-rebuilt-{}.txt", std::process::id()));
+    {
+        let mut f = std::fs::File::create(&path).expect("temp file");
+        for sql in &rebuilt {
+            writeln!(f, "{sql}").expect("write");
+        }
+    }
+    let out = Command::new("python3")
+        .args(["-c", PY, path.to_str().expect("utf8 path")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("python3");
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "SQLite rejects rebuilt SQL:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    eprintln!("rebuilt: {}", String::from_utf8_lossy(&out.stdout).trim());
 
     // 反向：本解析器拒绝的语句，SQLite 也必须是语法错误。
     let path = std::env::temp_dir().join(format!("slt-rejected-{}.txt", std::process::id()));
