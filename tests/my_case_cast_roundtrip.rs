@@ -533,9 +533,9 @@ fn explicit_unsupported_forms() {
         ("SELECT CAST(a AS CHAR ARRAY)", "CAST ... ARRAY", 22, 27),
         // CONVERT 的字符集形态未译。
         ("SELECT CONVERT(a USING utf8)", "CONVERT ... USING", 7, 14),
-        // 其它关键字函数仍走显式拒绝（类型化字面量之外）。
-        ("SELECT COALESCE(a, b)", "function call (keyword)", 7, 21),
-        ("SELECT LEFT(a, 1)", "function call (keyword)", 7, 17),
+        // 其它关键字函数仍走显式拒绝（COALESCE/LEFT/RIGHT 已由窗口/关键字
+        // 函数片直译；`IF` 仍拒绝）。
+        ("SELECT IF(a, 1, 2)", "function call (keyword)", 7, 18),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {

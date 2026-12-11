@@ -83,15 +83,17 @@
       `IndexDef`（TiDB `Constraint`）/`IndexPartSpecification`/
       `CreateIndexStmt`/`DropTableStmt`/`AlterTableStmt`/`AlterTableSpec`/
       `TableOption`）；
-    - 动作直译 **341 臂** + 显式拒绝 **174 臂** + 防御性拒绝 342 处；首片五形态
+    - 动作直译 **404 臂** + 显式拒绝 **168 臂** + 防御性拒绝 407 处；首片五形态
       `SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
       `SELECT * FROM t`、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/
       BETWEEN/LIKE）、算术（`+ - * / %`，语法优先级/结合性）与一元
-      （`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；CASE/CAST/COALESCE/
-      窗口/FILTER/命名实参/模式限定函数显式拒绝）、`SELECT DISTINCT/ALL …
+      （`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`）、关键字函数（`COALESCE`/`LEFT`/
+      `RIGHT`/`MOD`；`IF(...)` 等非白名单仍显式拒绝）、窗口（`OVER`/命名
+      `WINDOW`/帧/`ROW_NUMBER` 等具名窗口函数；普通函数 FILTER 显式拒绝）、`SELECT DISTINCT/ALL …
       GROUP BY … HAVING … ORDER BY … LIMIT … OFFSET …`、聚合
-      （`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/`AVG`；聚合内
-      DISTINCT/ALL/ORDER BY/OVER/FILTER 显式拒绝）、JOIN
+      （`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/`AVG`，含 `DISTINCT`/
+      `ALL`、`OVER` 与 adapt 扩展 `FILTER`；`GROUP_CONCAT` 的 ORDER BY 仍
+      显式拒绝）、JOIN
       （`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、
       `NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`
       （adapt 扩展）、链式/逗号连接、表别名）、集合运算（`UNION [ALL|DISTINCT]`/
@@ -126,10 +128,11 @@
       `tests/my_ddl_roundtrip.rs`（12 例）、
       `tests/my_case_cast_roundtrip.rs`（14 例）、
       `tests/my_compose_roundtrip.rs`（15 例）、
-      `tests/my_join_using_upsert.rs`（11 例）与 `tests/my_lexer.rs`
+      `tests/my_join_using_upsert.rs`（11 例）、
+      `tests/my_window_roundtrip.rs`（7 例）与 `tests/my_lexer.rs`
       （14 例）全绿；
     - 语料/fuzz（2026-12-12）：`tests/my_corpus.rs` + `tests/corpus/my_compat.txt`
-      （416 distinct canonical statements；checked 377，gaps 39——全部为显式
+      （446 distinct canonical statements；checked 417，gaps 29——全部为显式
       未支持族，快照 `tests/corpus/my_compat.gaps`，`UPDATE_GAPS=1` 重生成）；
       `tests/my_fuzz.rs`（std-only xorshift64，2000 轮 token/随机字节/变异 +
       supported 语句全前缀，`catch_unwind` 断言 `parse`/`unparse` 无 panic）。
@@ -137,10 +140,10 @@
       [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
-  - 下一步：位运算/`DIV`/`MOD`/`||`/`INTERVAL` 算术 → COALESCE 等关键字函数与
-    CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标（需类型系统
-    扩展）→ 聚合扩展（DISTINCT/GROUP_CONCAT/OVER/FILTER）→ JOIN 剩余
-    （LATERAL/表函数）→ IS TRUE/FALSE →
+  - 下一步：位运算/`DIV`/`||`/`INTERVAL` 算术 → CAST 的 BINARY/YEAR/
+    JSON/DOUBLE/FLOAT/REAL/VECTOR 目标（需类型系统扩展）→ 聚合/窗口剩余
+    （GROUP_CONCAT ORDER BY、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧
+    `?`/`INTERVAL`、普通函数 FILTER）→ JOIN 剩余（LATERAL/表函数）→
     DML 剩余（多表 UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`）→
     DDL 扩展（CREATE TABLE SELECT/LIKE、分区、字符集、生成列、FK/CHECK、
     函数索引、CREATE VIEW、ALTER MODIFY/CHANGE/DROP INDEX）；
@@ -401,9 +404,12 @@
     子查询，派生表缺别名显式拒绝；JOIN/DML 扩展片补 NATURAL/USING/
     STRAIGHT_JOIN/FULL（FULL 经 `fullJoin` 上下文 token，adapt 扩展）、
     REPLACE/ON DUPLICATE/INSERT+UPDATE IGNORE、UPDATE/DELETE ORDER BY+LIMIT；
+    窗口/关键字函数片补 OVER/WINDOW/帧、具名窗口函数、聚合 DISTINCT/ALL、
+    FILTER、COALESCE/LEFT/RIGHT/MOD 与 IS TRUE/FALSE/UNKNOWN；
     `tests/my_expr_roundtrip.rs` 10 例、`tests/my_ddl_roundtrip.rs` 12 例、
     `tests/my_case_cast_roundtrip.rs` 14 例、`tests/my_compose_roundtrip.rs`
-    15 例、`tests/my_join_using_upsert.rs` 11 例。
+    15 例、`tests/my_join_using_upsert.rs` 11 例、
+    `tests/my_window_roundtrip.rs` 7 例。
   - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
     `fields`/`not`/`list`/`escape`/`inner`/`first`/`next`/`tp`/`group`/
     `having`/`sum`/`min`/`max`/`insert`/`update`/`set`/`key`/`values`/
@@ -418,11 +424,10 @@
     子查询会静默得到 `Expr::Empty`）。`Limit.Offset` 占用 `offset` 名，节点
     自身位置字段统一叫 `pos`（`Join`/`TableSource` 无同名上游字段，直接用
     `offset`）。
-  - 下一批：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE →
-    位运算/`DIV`/`MOD`/`||`/`INTERVAL` 算术 → COALESCE 等关键字函数与
-    CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标 → 聚合扩展
-    （DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展（USING/NATURAL/
-    STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE → 变量/参数 →
-    DML 扩展（REPLACE/ON DUPLICATE/多表/ORDER BY/LIMIT）→ 生成 MySQL
+  - 下一批：位运算/`DIV`/`||`/`INTERVAL` 算术 → CAST 的 BINARY/YEAR/
+    JSON/DOUBLE/FLOAT/REAL/VECTOR 目标 → 聚合/窗口剩余（GROUP_CONCAT
+    ORDER BY、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、普通函数
+    FILTER）→ JOIN 剩余（LATERAL/表函数）→ 变量/参数 → DML 剩余（多表
+    UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`）→ 生成 MySQL
     `rules_gen.rs`。
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。

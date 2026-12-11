@@ -10,7 +10,7 @@
 //! 首关键字显式报 [`crate::error::ParseError::Unsupported`]（见 `lexer.rs`），
 //! 不静默当普通标识符。
 //!
-//! P2 状态（2026-12-12，十一篇）：词法（标识符/数字/字符串/关键字 +
+//! P2 状态（2026-12-12，十三篇）：词法（标识符/数字/字符串/关键字 +
 //! WHERE 片比较运算符 + JOIN 片连接关键字 + GROUP/HAVING/聚合函数名 +
 //! 集合运算 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML
 //! `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/DEFAULT/
@@ -22,12 +22,15 @@
 //! `SELECT col FROM t` / `SELECT * FROM t`）+
 //! WHERE 表达式（比较 / AND-OR-NOT / 括号 / IS NULL / IN / BETWEEN / LIKE）+
 //! 算术与一元（`+ - * / %`、一元 `+ - ~ !`）+ 普通函数调用（`f()`/`f(a)`/
-//! `f(a, b, …)`；COALESCE/窗口/FILTER 显式拒绝）+ CASE/CAST
+//! `f(a, b, …)`）+ 关键字函数（`COALESCE`/`LEFT`/`RIGHT`/`MOD`）+
+//! 窗口（`OVER`/命名 `WINDOW`/帧/具名窗口函数；普通函数 FILTER 显式拒绝）+
+//! 聚合 `DISTINCT`/`ALL` 与 adapt 扩展 `FILTER` + `IS [NOT] TRUE/FALSE/
+//! UNKNOWN` + CASE/CAST
 //! （简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、
 //! 类型化字面量 `DATE '…'`/`TIME '…'`/`TIMESTAMP '…'`；未译目标类型与
 //! `ARRAY`/`CHAR … CHARACTER SET` 显式拒绝）+
 //! `DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT … OFFSET …` +
-//! 聚合函数（`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/`AVG`）+ JOIN
+//! 聚合函数（`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/`AVG`，含 `DISTINCT`/`OVER`/`FILTER`）+ JOIN
 //! （`[INNER|CROSS] JOIN … ON` / `LEFT|RIGHT [OUTER] JOIN … ON` / 链式/逗号
 //! 连接 / 表别名）+ 集合运算（`UNION [ALL|DISTINCT]` / `INTERSECT` /
 //! `EXCEPT`、括号操作数与顶层 `(SELECT …)`）+ 查询组合（`WITH [RECURSIVE]`

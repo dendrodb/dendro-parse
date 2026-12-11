@@ -72,6 +72,14 @@
 //!   与 `(WITH … SELECT …)`。派生表渲染 `(query) AS alias`；标量子查询、
 //!   `IN (subquery)`、`[NOT] EXISTS`、`op ANY|ALL (subquery)` 恒带括号
 //!   （`SOME` 规范化为 `ANY`）。递归 CTE 只重建关键字，不做语义校验。
+//! - 窗口/关键字函数片：`WindowFuncExpr` 输出
+//!   `NAME(args…) [FROM LAST] [IGNORE NULLS] OVER spec [FILTER (WHERE …)]`
+//!   （聚合窗口名大写、具名窗口函数名保留拼写、`COUNT(*)` 同构）；`OVER w`
+//!   纯别名不加括号，`OVER ( … )` 依次 ref/PARTITION BY/ORDER BY/帧；
+//!   `WINDOW` 定义在 HAVING 后、ORDER BY 前；帧单边界（`end == CURRENT ROW`）
+//!   输出单边界，否则 `BETWEEN a AND b`；`IsTruthExpr` 输出
+//!   `expr IS [NOT] TRUE|FALSE`；`COALESCE`/`LEFT`/`RIGHT` 关键字裸写，
+//!   `MOD(a,b)` 折成 `a % b`，`IS UNKNOWN` 折成 `IS NULL`。
 
 use super::ast::{
     AggregateFuncExpr, AlterTableSpec, AlterTableStmt, AlterTableType, Assignment, ByItem,
@@ -83,7 +91,6 @@ use super::ast::{
     TableOptionType, TableRefsClause, TableSource, UpdateStmt, Value, ValueExpr, WithClause,
     typed_literal_name,
 };
-
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
 pub fn unparse(tree: &ParseTree) -> String {
     let mut out = String::new();
@@ -542,6 +549,11 @@ fn select_sql(sel: &SelectStmt) -> String {
         out.push_str(" HAVING ");
         out.push_str(&expr_sql(&h.expr));
     }
+    if !sel.window_specs.is_empty() {
+        out.push_str(" WINDOW ");
+        let defs: Vec<String> = sel.window_specs.iter().map(window_definition_sql).collect();
+        out.push_str(&defs.join(", "));
+    }
     if let Some(ob) = &sel.order_by {
         out.push_str(" ORDER BY ");
         out.push_str(&order_by_sql(ob));
@@ -895,13 +907,15 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::PatternInExpr(_)
         | Expr::BetweenExpr(_)
         | Expr::PatternLikeOrIlikeExpr(_)
-        | Expr::CompareSubqueryExpr(_) => PREC_CMP,
+        | Expr::CompareSubqueryExpr(_)
+        | Expr::IsTruthExpr(_) => PREC_CMP,
         Expr::ValueExpr(_)
         | Expr::ColumnNameExpr(_)
         | Expr::FuncCallExpr(_)
         | Expr::CaseExpr(_)
         | Expr::FuncCastExpr(_)
         | Expr::AggregateFuncExpr(_)
+        | Expr::WindowFuncExpr(_)
         | Expr::SubqueryExpr(_)
         | Expr::ExistsSubqueryExpr(_)
         | Expr::PositionExpr(_)
@@ -983,6 +997,8 @@ fn expr_node_sql(e: &Expr) -> String {
             out
         }
         Expr::AggregateFuncExpr(a) => aggregate_sql(a),
+        Expr::WindowFuncExpr(w) => window_func_sql(w),
+        Expr::IsTruthExpr(t) => is_truth_sql(t),
         Expr::FuncCallExpr(f) => func_call_sql(f),
         Expr::CaseExpr(c) => case_expr_sql(c),
         Expr::FuncCastExpr(c) => func_cast_sql(c),
@@ -1055,7 +1071,13 @@ fn func_call_sql(f: &FuncCallExpr) -> String {
         out.push_str(&ident(&f.schema));
         out.push('.');
     }
-    out.push_str(&ident(&f.fn_name));
+    // 关键字函数名（`COALESCE`/`LEFT`/`RIGHT`）必须裸写：反引号形式会被
+    // 再解析成普通标识符（`Tp` 从 Keyword 变 Generic），破坏 AST 同构。
+    if f.tp == super::ast::FuncCallExprType::Keyword {
+        out.push_str(&f.fn_name);
+    } else {
+        out.push_str(&ident(&f.fn_name));
+    }
     out.push('(');
     for (i, arg) in f.args.iter().enumerate() {
         if i > 0 {
@@ -1202,7 +1224,7 @@ fn aggregate_sql(a: &AggregateFuncExpr) -> String {
     // 本片解析只产生小写函数名；canonical 统一大写关键字。
     let name = a.f.to_ascii_uppercase();
     let is_count = a.f.eq_ignore_ascii_case("count");
-    if is_count
+    let core = if is_count
         && !a.distinct
         && a.args.len() == 1
         && matches!(
@@ -1210,11 +1232,181 @@ fn aggregate_sql(a: &AggregateFuncExpr) -> String {
             Expr::ValueExpr(ValueExpr { value: Value::Int(1), .. })
         )
     {
-        return "COUNT(*)".to_string();
+        // 上游 `COUNT(*)` 与 `COUNT(1)` 同构（合成 ValueExpr(1)），canonical
+        // 统一输出 `COUNT(*)`。
+        "COUNT(*)".to_string()
+    } else {
+        let args: Vec<String> = a.args.iter().map(expr_sql).collect();
+        let distinct = if a.distinct { "DISTINCT " } else { "" };
+        format!("{name}({distinct}{})", args.join(", "))
+    };
+    filter_sql(&core, a.filter.as_deref())
+}
+
+/// `FILTER (WHERE …)` 后缀（adapt 扩展；`None` 不输出）。
+fn filter_sql(core: &str, filter: Option<&Expr>) -> String {
+    match filter {
+        Some(cond) => format!("{core} FILTER (WHERE {})", expr_sql(cond)),
+        None => core.to_string(),
     }
-    let args: Vec<String> = a.args.iter().map(expr_sql).collect();
-    let distinct = if a.distinct { "DISTINCT " } else { "" };
-    format!("{name}({distinct}{})", args.join(", "))
+}
+
+/// `WindowFuncExpr` → `NAME(args…) [OVER spec] [FILTER (WHERE …)]`。
+///
+/// 上游窗口函数必然带 `OVER`；普通函数 `f(…) OVER …` 是 adapt 扩展，同样
+/// 由本节点承载。`DISTINCT`/`IGNORE NULLS`/`FROM LAST` 按 AST 重建。
+fn window_func_sql(w: &super::ast::WindowFuncExpr) -> String {
+    let mut core = String::new();
+    core.push_str(&window_func_name_sql(&w.name));
+    // 窗口聚合的 `COUNT(*)` 与普通聚合同构（上游合成 ValueExpr(1)），
+    // canonical 统一输出 `COUNT(*)`。
+    let is_count_star = w.name.eq_ignore_ascii_case("count")
+        && !w.distinct
+        && w.args.len() == 1
+        && matches!(
+            &w.args[0],
+            Expr::ValueExpr(ValueExpr { value: Value::Int(1), .. })
+        );
+    if is_count_star {
+        core.push_str("(*)");
+    } else {
+        core.push('(');
+        if w.distinct {
+            core.push_str("DISTINCT ");
+        }
+        let args: Vec<String> = w.args.iter().map(expr_sql).collect();
+        core.push_str(&args.join(", "));
+        core.push(')');
+    }
+    // 修饰顺序镜像语法：`OptFromFirstLast` 在 `OptNullTreatment` 之前。
+    if w.from_last {
+        core.push_str(" FROM LAST");
+    }
+    if w.ignore_null {
+        core.push_str(" IGNORE NULLS");
+    }
+    // `OVER` 规范：纯别名 `OVER w`；否则 `OVER ( details )`。
+    core.push(' ');
+    core.push_str(&window_spec_sql(&w.spec));
+    filter_sql(&core, w.filter.as_deref())
+}
+
+/// 窗口函数的 canonical 函数名：
+/// - 聚合窗口（`count/sum/min/max/avg`）统一大写（与 [`aggregate_sql`] 一致，
+///   再解析仍得到小写 `f`）；
+/// - 具名窗口函数（`ROW_NUMBER` 等）保留输入拼写（词法 token 大小写不敏感，
+///   裸写即可，不反引号化）；
+/// - 其它（adapt 扩展的普通函数 `f(…) OVER …`）按标识符规则渲染。
+fn window_func_name_sql(name: &str) -> String {
+    let upper = name.to_ascii_uppercase();
+    match upper.as_str() {
+        "COUNT" | "SUM" | "MIN" | "MAX" | "AVG" => upper,
+        "ROW_NUMBER" | "RANK" | "DENSE_RANK" | "CUME_DIST" | "PERCENT_RANK" | "NTILE"
+        | "LEAD" | "LAG" | "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE" => name.to_string(),
+        _ => ident(name),
+    }
+}
+
+/// `WindowSpec` → `OVER w` 或 `OVER ( [ref] [PARTITION BY …] [ORDER BY …] [frame] )`。
+///
+/// 纯别名（`OnlyAlias`）不加括号；`WINDOW w AS (…)` 的定义体用
+/// [`window_spec_body_sql`] 渲染（不含 `OVER`）。
+fn window_spec_sql(s: &super::ast::WindowSpec) -> String {
+    if s.only_alias {
+        return format!("OVER {}", ident(&s.name));
+    }
+    format!("OVER ({})", window_spec_body_sql(s))
+}
+
+/// 窗口定义体：`AS ( … )` 内的部分（`WINDOW w AS (…)` 与 `OVER (…)` 共用）。
+fn window_spec_body_sql(s: &super::ast::WindowSpec) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !s.ref_name.is_empty() {
+        parts.push(ident(&s.ref_name));
+    }
+    if let Some(p) = &s.partition_by {
+        if p.items.is_empty() {
+            parts.push("/* unsupported: empty PARTITION BY */".to_string());
+        } else {
+            let items: Vec<String> = p.items.iter().map(by_item_sql).collect();
+            parts.push(format!("PARTITION BY {}", items.join(", ")));
+        }
+    }
+    if let Some(o) = &s.order_by {
+        let body = order_by_sql(o);
+        parts.push(format!("ORDER BY {body}"));
+    }
+    if let Some(f) = &s.frame {
+        parts.push(frame_clause_sql(f));
+    }
+    parts.join(" ")
+}
+
+/// `WINDOW` 定义项：`name AS ( body )`。
+fn window_definition_sql(s: &super::ast::WindowSpec) -> String {
+    format!("{} AS ({})", ident(&s.name), window_spec_body_sql(s))
+}
+
+/// `FrameClause` → `ROWS|RANGE|GROUPS <extent>`。
+fn frame_clause_sql(f: &super::ast::FrameClause) -> String {
+    format!("{} {}", f.type_.sql(), frame_extent_sql(&f.extent))
+}
+
+/// `FrameExtent` → `start` 或 `BETWEEN start AND end`。
+///
+/// 单边界形态（`WindowFrameExtent: WindowFrameStart`）在上游把 `End` 置为
+/// `CurrentRow`；因此 `end == CURRENT ROW` 时按单边界输出（再解析得到同一
+/// AST），否则输出 `BETWEEN … AND …`。
+fn frame_extent_sql(e: &super::ast::FrameExtent) -> String {
+    let end_is_implicit = e.end.type_ == super::ast::FrameBoundType::CurrentRow
+        && !e.end.unbounded
+        && e.end.expr.is_none();
+    if end_is_implicit {
+        frame_bound_sql(&e.start)
+    } else {
+        format!(
+            "BETWEEN {} AND {}",
+            frame_bound_sql(&e.start),
+            frame_bound_sql(&e.end)
+        )
+    }
+}
+
+fn frame_bound_sql(b: &super::ast::FrameBound) -> String {
+    use super::ast::FrameBoundType;
+    match b.type_ {
+        FrameBoundType::CurrentRow => "CURRENT ROW".to_string(),
+        FrameBoundType::Preceding => {
+            if b.unbounded {
+                "UNBOUNDED PRECEDING".to_string()
+            } else {
+                match &b.expr {
+                    Some(e) => format!("{} PRECEDING", expr_sql(e)),
+                    None => "/* unsupported: PRECEDING without expr */".to_string(),
+                }
+            }
+        }
+        FrameBoundType::Following => {
+            if b.unbounded {
+                "UNBOUNDED FOLLOWING".to_string()
+            } else {
+                match &b.expr {
+                    Some(e) => format!("{} FOLLOWING", expr_sql(e)),
+                    None => "/* unsupported: FOLLOWING without expr */".to_string(),
+                }
+            }
+        }
+    }
+}
+
+/// `IsTruthExpr` → `expr IS [NOT] TRUE|FALSE`。
+fn is_truth_sql(t: &super::ast::IsTruthExpr) -> String {
+    let truth = match t.true_ {
+        1 => "TRUE",
+        0 => "FALSE",
+        other => return format!("/* unsupported: IS truth value {other} */"),
+    };
+    format!("{} IS {}{truth}", expr_sql(&t.expr), not_kw(t.not))
 }
 
 /// 谓词可选项的 `NOT ` 前缀（`true` → `"NOT "`）。
@@ -1310,6 +1502,10 @@ const KEYWORDS: &[&str] = &[
     "ENGINE", "INT", "INTEGER", "BIGINT", "VARCHAR", "TEXT", "BOOL", "BOOLEAN", "DECIMAL",
     "CONSTRAINT", "FOREIGN", "REFERENCES", "CHECK", "GENERATED", "ALWAYS", "AUTO_INCREMENT",
     "COMMENT", "CHARACTER", "CHARSET", "COLLATE",
+    // 窗口/关键字函数片：命名窗口、帧单位/边界、具名窗口函数与 NULL 修饰。
+    "WINDOW", "ROWS", "RANGE", "GROUPS", "CURRENT", "UNBOUNDED", "PRECEDING", "FOLLOWING",
+    "UNKNOWN", "ROW_NUMBER", "RANK", "DENSE_RANK", "CUME_DIST", "PERCENT_RANK", "NTILE", "LEAD",
+    "LAG", "FIRST_VALUE", "LAST_VALUE", "NTH_VALUE", "RESPECT", "NULLS", "FIRST", "LAST", "MOD",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。
