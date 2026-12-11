@@ -176,3 +176,22 @@ fn pg_fuzz_parse_and_unparse_never_panic() {
     eprintln!("pg fuzz: iterations=2100 parsed_ok={parsed_ok}");
     assert!(parsed_ok > 0, "fuzz oracle never produced a parseable tree");
 }
+
+/// 语料中每条语句的截断前缀（半截 SQL）不得 panic；每 3 个 char 边界采样。
+#[test]
+fn pg_corpus_prefixes_never_panic() {
+    let corpus = include_str!("corpus/pg_compat.txt");
+    let mut checked = 0usize;
+    for line in corpus.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let sql = line.split("  # ").next().unwrap_or(line).trim();
+        for (idx, _) in sql.char_indices().step_by(3) {
+            exercise(&sql[..idx]);
+            checked += 1;
+        }
+    }
+    eprintln!("pg prefix fuzz: prefixes={checked}");
+}
