@@ -16651,11 +16651,14 @@ SelectStmt: select_no_parens			%prec UMINUS
 select_with_parens:
 			'(' select_no_parens ')'				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 括号不产生 AST 节点：直接把内层 select_no_parens 上送给调用方
+// （select_clause / SelectStmt / set-op 操作数）。
+$$ = $2;
 }
 			| '(' select_with_parens ')'			{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 多层括号：继续向内剥离，仍不产生 AST 节点。
+$$ = $2;
 }
 		;
 
@@ -16683,13 +16686,14 @@ $$ = $1;
 // C: 										yyscanner);
 // C: 					$$ = $1;
 // ORDER BY 经 insertSelectOptions 插入（含“多 ORDER BY”检查）；
-// select_clause 若不是 SelectStmt（括号形式未译）显式拒绝，不静默丢子句。
+// select_clause 现在恒为 SelectStmt（simple_select 的 VALUES/TABLE 已显式
+// 拒绝，select_with_parens 已直译），非 SelectStmt 属内部错误，显式拒绝。
 let mut stmt: ast::Node = $1;
 let sort_clause: Vec<ast::Node> = $2;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
         sel.insert_select_options(sort_clause, Vec::new(), None),
-    _ => Err("parenthesized SELECT is not supported"),
+    _ => Err("select_clause is not a SELECT"),
 };
 match res {
     Ok(()) => { $$ = stmt; }
@@ -16716,7 +16720,7 @@ let limit: Option<ast::SelectLimit> = $4;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
         sel.insert_select_options(sort_clause, locking_clause, limit),
-    _ => Err("parenthesized SELECT is not supported"),
+    _ => Err("select_clause is not a SELECT"),
 };
 match res {
     Ok(()) => { $$ = stmt; }
@@ -16741,7 +16745,7 @@ let locking_clause: Vec<ast::Node> = $4;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
         sel.insert_select_options(sort_clause, locking_clause, limit),
-    _ => Err("parenthesized SELECT is not supported"),
+    _ => Err("select_clause is not a SELECT"),
 };
 match res {
     Ok(()) => { $$ = stmt; }
@@ -16808,7 +16812,8 @@ $$ = $1;
 }
 			| select_with_parens					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 括号 SELECT 已直译（select_with_parens 返回内层 SelectStmt）。
+$$ = $1;
 }
 		;
 
@@ -16917,7 +16922,10 @@ $$ = ast::Node::SelectStmt(Box::new(n));
 }
 			| values_clause							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // VALUES 语句未翻译（valuesLists 未建模）：显式拒绝。values_clause 动作已拒绝，
+  // 本臂是防线，避免静默得到默认节点。
+  yyerror(&yyflocs[(1) - 1], "VALUES is not supported");
+  YYERROR();
 }
 			| TABLE relation_expr
 				{
@@ -16939,28 +16947,56 @@ $$ = ast::Node::SelectStmt(Box::new(n));
 // C: 					n->fromClause = list_make1($2);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // TABLE relation_expr 未翻译：显式拒绝（避免静默得到空 SelectStmt）。
+  yyerror(&yyflocs[(1) - 1], "TABLE is not supported");
+  YYERROR();
 }
 			| select_clause UNION set_quantifier select_clause
 				{
 
 // C: 					$$ = makeSetOp(SETOP_UNION, $3 == SET_QUANTIFIER_ALL, $1, $4);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// makeSetOp：左右都是 select_clause（SelectStmt）；all = set_quantifier == ALL
+// （DISTINCT 与默认都记 false，与上游一致）。非 SelectStmt 操作数显式拒绝。
+let larg: ast::Node = $1;
+let quant: ast::SetQuantifier = $3;
+let rarg: ast::Node = $4;
+match ast::make_set_op(ast::SetOperation::Union, quant == ast::SetQuantifier::All, larg, rarg) {
+    Ok(n) => { $$ = n; }
+    Err(msg) => {
+        yyerror(&yyflocs[(2) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| select_clause INTERSECT set_quantifier select_clause
 				{
 
 // C: 					$$ = makeSetOp(SETOP_INTERSECT, $3 == SET_QUANTIFIER_ALL, $1, $4);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let larg: ast::Node = $1;
+let quant: ast::SetQuantifier = $3;
+let rarg: ast::Node = $4;
+match ast::make_set_op(ast::SetOperation::Intersect, quant == ast::SetQuantifier::All, larg, rarg) {
+    Ok(n) => { $$ = n; }
+    Err(msg) => {
+        yyerror(&yyflocs[(2) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| select_clause EXCEPT set_quantifier select_clause
 				{
 
 // C: 					$$ = makeSetOp(SETOP_EXCEPT, $3 == SET_QUANTIFIER_ALL, $1, $4);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let larg: ast::Node = $1;
+let quant: ast::SetQuantifier = $3;
+let rarg: ast::Node = $4;
+match ast::make_set_op(ast::SetOperation::Except, quant == ast::SetQuantifier::All, larg, rarg) {
+    Ok(n) => { $$ = n; }
+    Err(msg) => {
+        yyerror(&yyflocs[(2) - 1], msg);
+        YYERROR();
+    }
+}
 }
 		;
 
@@ -17914,7 +17950,9 @@ values_clause:
 // C: 					n->valuesLists = list_make1($3);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // valuesLists 未建模：VALUES 语句显式拒绝（不静默丢行数据）。
+  yyerror(&yyflocs[(1) - 1], "VALUES is not supported");
+  YYERROR();
 }
 			| values_clause ',' '(' expr_list ')'
 				{
@@ -17924,7 +17962,9 @@ values_clause:
 // C: 					n->valuesLists = lappend(n->valuesLists, $4);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 多行 VALUES 同上：显式拒绝（锚在首个 VALUES）。
+  yyerror(&yyflocs[(1) - 1], "VALUES is not supported");
+  YYERROR();
 }
 		;
 

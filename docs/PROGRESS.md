@@ -206,6 +206,37 @@ EXPLAIN。
   `885ffc2f3d6b0c4f3570b0a1de2945bec02e318a9248f54d8cbdae1cc9541e59`，
   `TODO(adapt)` 1,871。账本见 `docs/ACTION-TRANSLATION.md` §4.5/§5。
 
+### PP10b 第七片（2026-12-12）
+
+- 集合运算与括号 SELECT：
+  - `select_with_parens` ×2（`'(' select_no_parens ')'` / `'(' select_with_parens ')'`
+    → `$$ = $2`，括号不入 AST）与 `select_clause: select_with_parens` 直译；
+  - `simple_select` 的 `UNION` / `INTERSECT` / `EXCEPT` ×3 直译上游 `makeSetOp`
+    （`op`/`all`/`larg`/`rarg`；`all = set_quantifier == ALL`，`DISTINCT` 与默认
+    同记 false）。优先级/结合性由上游 `%left UNION EXCEPT`（同级左结合）与
+    `%left INTERSECT`（更高）决定。
+  - `ORDER BY`/`LIMIT` 经 `insertSelectOptions` 作用于整个集合运算节点。
+  新增 6 条直译（累计 214 条）；新增 4 条显式拒绝（`values_clause` ×2、
+  `simple_select: values_clause` 防线、`simple_select: TABLE relation_expr`），
+  累计拒绝 102 条，剩余桩 1,861 条。
+- AST：`SelectStmt` 新增 `op: SetOperation` / `all: bool` /
+  `larg/rarg: Option<Box<SelectStmt>>`；新增 `SetOperation`
+  （`None/Union/Intersect/Except`）与 `make_set_op`（上游 `makeSetOp` 镜像）。
+  集合运算节点无 `location`（上游同），位置由叶子携带。
+- unparse：集合运算按 `INTERSECT(2) > UNION/EXCEPT(1) > 叶子(3)` 最小化括号；
+  右操作数同级/低优先级、左操作数低优先级、或任一侧自带 ORDER/LIMIT 时加括号；
+  `all=false` 不输出量词。ORDER BY/LIMIT 抽成 `select_tail_sql` 供叶子与集合
+  运算共用。
+- 显式拒绝（相邻形态）：`VALUES` / `TABLE` 语句（此前静默桩）改为
+  `yyerror` + `YYERROR`；CTE/`WITH`、标量子查询、`EXISTS`/`ARRAY`、
+  `IN (subquery)`、子查询 `ANY`/`ALL`、FROM 子查询继续显式拒绝。
+- 测试：`tests/pg_setop_roundtrip.rs`（10 例：AST/位置、量词、优先级/结合性、
+  括号操作数、ORDER/LIMIT 归属、canonical 文本、22 条 span 同构 roundtrip、
+  负例 span、相邻形态拒绝）。全量 `cargo test -p dendro-parse` 通过。
+- 生成物：`parser_gen.rs` 56,251 行，sha256
+  `1b64df7d1b9351c95443feab95d9f26e4e548ed407091961dd32bc132fbc23e1`，
+  `TODO(adapt)` 1,861。账本见 `docs/ACTION-TRANSLATION.md` §4.6/§5。
+
 ## P1 入口（续作指引）
 
 1. ✅ 已完成：grammar/pg/ 三件套入库（入库时 @ REL_16_STABLE，现锁定

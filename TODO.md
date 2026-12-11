@@ -115,10 +115,10 @@
   - 验收：目录/依赖边界 + oracle 测试说明。
 
 - [ ] **PP10b PG 动作族直译**
-  - 现状（2026-12-12 第六片）：已直译 **208** 条规则（首片 16 + 第二片 28 +
-    第三片 28 + 第四片 61 + 第五片 JOIN 13 + 第六片表达式 62），另有 **98** 条
-    未译动作改为显式拒绝（`yyerror` + `YYERROR`），账本见
-    [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)。
+  - 现状（2026-12-12 第七片）：已直译 **214** 条规则（首片 16 + 第二片 28 +
+    第三片 28 + 第四片 61 + 第五片 JOIN 13 + 第六片表达式 62 + 第七片集合运算/
+    括号 6），另有 **102** 条未译动作改为显式拒绝（`yyerror` + `YYERROR`），
+    账本见 [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)。
     `pg::parse()` 返回 `ParseTree`，覆盖 `SELECT` 的整数/浮点/字符串/位串/
     布尔/NULL 常量、列引用（`col`/`schema.col`/`t.*`）、target 别名
     （`AS ColLabel`/`BareColLabel`）、`SELECT *`、FROM（裸表 /
@@ -132,24 +132,29 @@
     `SELECT DISTINCT [ON (…)]`、`GROUP BY [DISTINCT]`/`HAVING`、
     `ORDER BY … [ASC|DESC] [NULLS FIRST|LAST]`、
     `LIMIT`/`OFFSET`（含 `LIMIT ALL`、`FETCH FIRST … ONLY/WITH TIES`，
-    无计数 FETCH 保留 `location=-1`）；位置均为字节偏移。`NATURAL JOIN`/
-    `JOIN … USING`/子查询/函数表/列别名表、`^`/`::`/`COLLATE`/SIMILAR/
+    无计数 FETCH 保留 `location=-1`）、集合运算
+    （`UNION [ALL|DISTINCT]` / `INTERSECT [ALL]` / `EXCEPT [ALL]`，
+    含优先级/结合性与括号操作数，ORDER BY/LIMIT 作用于整个集合运算）、
+    括号 SELECT（`select_with_parens`，多层括号）；位置均为字节偏移。
+    `NATURAL JOIN`/`JOIN … USING`/子查询/函数表/列别名表、`VALUES`/`TABLE`
+    语句、`^`/`::`/`COLLATE`/SIMILAR/
     `IS TRUE` 族/`IS DISTINCT` 等未译表达式族、`FILTER`/`OVER`/
     `WITHIN GROUP`/聚合 `DISTINCT`/`VARIADIC`、`WITH`/`INTO`/`WINDOW`/
     `FOR UPDATE|SHARE`/`ORDER BY USING`/grouping set 族/`LIMIT #,#` 显式拒绝。
     `pg::unparse()`（`src/dialect/pg/unparse.rs`）对同一子集做 canonical 重建
-    （优先级感知的括号最小化），`parse -> unparse -> parse` AST 同构测试在
+    （优先级感知的括号最小化，含集合运算优先级与操作数括号），
+    `parse -> unparse -> parse` AST 同构测试在
     `tests/pg_consts_roundtrip.rs`（13 例）、
     `tests/pg_from_where_roundtrip.rs`（16 例）、
     `tests/pg_distinct_order_limit.rs`（19 例）、
-    `tests/pg_join_roundtrip.rs`（12 例）与
-    `tests/pg_expr_roundtrip.rs`（16 例，含负例 span/显式拒绝）。
-    其余 **1,871** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）。
+    `tests/pg_join_roundtrip.rs`（12 例）、
+    `tests/pg_expr_roundtrip.rs`（16 例，含负例 span/显式拒绝）与
+    `tests/pg_setop_roundtrip.rs`（10 例，集合运算/括号 SELECT）。
+    其余 **1,861** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）。
   - 要求：按规则族把 C 动作译成 Rust（`RULE_C_ACTION`/`RULE_TEXT` 对照），逐批
     golden 驱动；每批一个原子提交。下一批建议：类型化字面量
-    （`ConstTypename Sconst`/`ConstInterval`，当前静默桩）→ 括号 SELECT
-    （`select_with_parens`，当前静默桩）→ CASE/CAST/COLLATE/`::`/`^`/
-    `IS TRUE` 族 → 集合运算（`UNION` 等）→ 窗口函数（`OVER`/`WITHIN GROUP`/
+    （`ConstTypename Sconst`/`ConstInterval`，当前静默桩）→ CASE/CAST/COLLATE/
+    `::`/`^`/`IS TRUE` 族 → 窗口函数（`OVER`/`WITHIN GROUP`/
     `FILTER`，AST 已预留 `WindowDef`/`agg_filter` 字段）。
   - 验收：PG 常用语句 AST 非空且与上游语义一致；未译产生式必须显式 Unsupported，
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
