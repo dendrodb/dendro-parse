@@ -471,11 +471,12 @@ fn explicit_rejects() {
     // tests/pg_cte_subquery_roundtrip.rs）。
     parse("WITH x AS (SELECT 1) SELECT 1").expect("WITH should parse");
 
-    // ORDER BY / LIMIT 的算术表达式自第六片起已支持；仍未译的运算符族
-    // （指数 / 类型转换 / SIMILAR 等）继续由 a_expr 显式拒绝。
+    // ORDER BY / LIMIT 的算术表达式自第六片起已支持；`^` 自第十一片起直译；
+    // 仍未译的运算符族（IS DISTINCT FROM / SIMILAR 等）继续由 a_expr 显式拒绝。
     parse("SELECT 1 ORDER BY 1 + 1").expect("arithmetic in ORDER BY");
     parse("SELECT 1 LIMIT 1 + 1").expect("arithmetic in LIMIT");
-    let (msg, _, _) = error("SELECT 1 ORDER BY 1 ^ 2");
+    parse("SELECT 1 ORDER BY 1 ^ 2").expect("exponent in ORDER BY");
+    let (msg, _, _) = error("SELECT 1 ORDER BY 1 IS DISTINCT FROM 2");
     assert_eq!(msg, "a_expr form is not supported");
 }
 

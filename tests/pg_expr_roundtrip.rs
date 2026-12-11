@@ -638,11 +638,12 @@ fn explicit_rejects_for_unsupported_expression_forms() {
     assert_eq!(msg, "VARIADIC function arguments are not supported");
     assert_eq!((start, end), (9, 17));
 
-    // SQL 特殊函数语法（CAST/COALESCE 等）与 JSON 聚合。
-    let (msg, start, _) = syntax_error("SELECT CAST(x AS int)");
+    // SQL 特殊函数语法（COALESCE/EXTRACT 等）与 JSON 聚合；CAST 已直译
+    // （见 tests/pg_case_cast_roundtrip.rs），因此负例改用 COALESCE。
+    let (msg, start, _) = syntax_error("SELECT COALESCE(x, y)");
     assert_eq!(
         msg,
-        "SQL function syntax is not supported (only generic function calls)"
+        "SQL function syntax is not supported (only generic function calls and CAST)"
     );
     assert_eq!(start, 7);
 
@@ -655,14 +656,14 @@ fn explicit_rejects_for_unsupported_expression_forms() {
     assert_eq!(msg, "named function arguments are not supported");
 
     // 仍未翻译的 a_expr 运算符/谓词族继续显式拒绝。
-    let (msg, _, _) = syntax_error("SELECT a ^ b");
-    assert_eq!(msg, "a_expr form is not supported");
-    let (msg, _, _) = syntax_error("SELECT a IS TRUE");
-    assert_eq!(msg, "a_expr form is not supported");
-    let (msg, _, _) = syntax_error("SELECT a::int");
-    assert_eq!(msg, "a_expr form is not supported");
+    // （`^` / `IS TRUE` 族 / `::` / CASE / CAST 已自第十一片直译，见
+    // tests/pg_case_cast_roundtrip.rs。）
     let (msg, _, _) = syntax_error("SELECT a SIMILAR TO b");
     assert_eq!(msg, "a_expr form is not supported");
+    let (msg, _, _) = syntax_error("SELECT a IS DISTINCT FROM b");
+    assert_eq!(msg, "a_expr form is not supported");
+    let (msg, _, _) = syntax_error("SELECT a::real");
+    assert_eq!(msg, "floating-point types are not supported");
 
     // FROM 里的函数表仍是拒绝面（不因函数调用直译而放开）。
     let (msg, start, _) = syntax_error("SELECT * FROM f()");

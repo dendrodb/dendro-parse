@@ -3,12 +3,12 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第十片：基础 DDL —— `CREATE TABLE` /
-> `CREATE [UNIQUE] INDEX` / `DROP TABLE` / `ALTER TABLE ADD|DROP COLUMN`；
-> `CreateStmt`/`ColumnDef`/`Constraint`/`IndexStmt`/`DropStmt`/`AlterTableStmt`
-> 与基础类型名白名单；`FOREIGN KEY`/`CHECK`/`GENERATED`/`PARTITION`/
-> `TABLESPACE`/`INHERITS`/`ON COMMIT`/`CREATE TABLE AS`/`EXCLUDE`/`USING`
-> 索引方法等显式拒绝）。
+> 账本更新时间：2026-12-12（第十一片：表达式补全 —— `CASE`（简单/搜索）/
+> `CAST` 与 `::`（同一 `TypeCast`）/`COLLATE`/行构造器（`ROW(…)` 与隐式
+> `(a, b)`）/类型化字面量（`DATE '…'`、`TIMESTAMP[(p)] '…'`、`NUMERIC(p,s)
+> '…'`、`VARCHAR '…'`、`TEXT '…'` 等白名单）/`IS [NOT] TRUE|FALSE|UNKNOWN`
+> /`^`；`BIT`/`INTERVAL`/`TIME`/非白名单类型化字面量与带类型修饰符的
+> 通用类型化字面量显式拒绝）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -104,13 +104,13 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第十片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第十一片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 ddf00798b40efa024295efb7d85d1d2fcac7006285e18eb87ef2ea5a023761f7`，
-  生成物 `56,908` 行，`grep -c "TODO(adapt)"` = `1,621`。
-  （第九片基线：`a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
-  `7d1f7ab0…` / 56,367 行 / 1,826 桩；第七片基线：
-  `1b64df7d…` / 56,251 行 / 1,861 桩。注意：`-o` 路径会写进
+  `sha256 4d59b8cb24b2ff47eef9f119a1e16fa4a06342534ac0de56618d10bb4a83a523`，
+  生成物 `56,997` 行，`grep -c "TODO(adapt)"` = `1,595`。
+  （第十片基线：`ddf00798…` / 56,908 行 / 1,621 桩；第九片基线：
+  `a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
+  `7d1f7ab0…` / 56,367 行 / 1,826 桩。注意：`-o` 路径会写进
   生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
@@ -385,9 +385,10 @@ golden：`tests/pg_expr_roundtrip.rs`（16 个用例）。
     `fval` 字符串（去掉前导 `+`，有 `-` 去 `-`，否则加 `-`），两者都把
     `location` 改为 `-` 的位置；NULL 常量保持；字符串/位串/布尔常量与非
     const 表达式构造一元 `A_Expr("−", NULL, operand)`。
-  - `'^'` 与 `qual_Op`（自定义运算符）未翻译，仍显式拒绝
-    （`a_expr form is not supported`）；`b_expr` 侧对应 `^`/`qual_Op` 的
-    文案是 `exponent operator …` / `custom operator …`。
+  - `'^'` 与 `qual_Op`（自定义运算符）本片未翻译、显式拒绝
+    （`a_expr form is not supported`；`b_expr` 侧对应 `^`/`qual_Op` 的
+    文案是 `exponent operator …` / `custom operator …`）。**第十一片更新**：
+    `^` 已在 a_expr/b_expr 两侧直译（§4.10）；`qual_Op` 仍显式拒绝。
 - 通用函数调用（`c_expr: func_expr` 直译）：
   - `func_name '(' ')'`、`func_name '(' func_arg_list opt_sort_clause ')'`、
     `func_name '(' ALL func_arg_list opt_sort_clause ')'`（`ALL` 是噪音词，
@@ -826,18 +827,118 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
   `DROP VIEW` 锚对象类型关键字；`ALTER INDEX …` 锚整个 `ALTER` 语句；
   `ALTER TABLE` 的非 ADD/DROP 子命令锚子命令起点。
 
-## 5. 覆盖账本（2026-12-12 第十片）
+## 4.10 切片十一：`CASE` / `CAST`+`::` / `COLLATE` / 行构造器 / 类型化字面量 / `IS TRUE` / `^`
+
+golden：`tests/pg_case_cast_roundtrip.rs`（14 个用例）。
+
+- `CASE`（`case_expr` / `when_clause_list` / `when_clause` / `case_default` /
+  `case_arg`，用户规则 2260–2267）直译上游 `CaseExpr`/`CaseWhen`：
+  - `CaseExpr { casetype: 0, casecollid: 0, arg, args, defresult, location: @1 }`；
+    `CaseWhen { expr, result, location: @1 }`；
+  - 搜索形态 `CASE WHEN …` 的 `case_arg` 为空 → `arg = Node::Empty`；简单形态
+    `CASE x WHEN …` 的 `arg` 是操作数；
+  - 无 `ELSE` 时 `defresult = Node::Empty`（上游 `NULL`），与 `ELSE NULL`
+    （`A_Const` 空值）在 AST 中不同，canonical unparse 也区分；
+  - `c_expr: case_expr` 由显式拒绝改为 `$$ = $1`，因此 `CASE` 可出现在
+    target/WHERE/HAVING/GROUP BY/ORDER BY/ON/函数实参中，且是原子表达式。
+- `CAST(expr AS type)` 与 `expr::type` 共用 `TypeCast { arg, type_name,
+  location }`：
+  - `a_expr TYPECAST Typename` / `b_expr TYPECAST Typename` → `location = @2`
+    （`::`）；`CAST '(' a_expr AS Typename ')'` → `location = @1`（`CAST`）；
+  - 类型名走第十片的 `Typename` 白名单（`INTEGER/SMALLINT/BIGINT/BOOLEAN/
+    NUMERIC(p[,s])/VARCHAR[(n)]/TEXT/BOOL/DATE/TIMESTAMP[(p)]/UUID`）；
+    `REAL/FLOAT/DECIMAL/DEC/TIME/CHAR`/数组/`SETOF`/限定名/未知名由类型族
+    既有拒绝臂响亮报错；
+  - `func_expr: func_expr_common_subexpr` 与 `func_expr_windowless` 的同一
+    产生式原先一律拒绝；现在只放行 `Node::TypeCast`，其余 SQL 特殊函数语法
+    （`COALESCE`/`NULLIF`/`EXTRACT`/`CURRENT_DATE` 等）仍显式拒绝，文案更新为
+    `SQL function syntax is not supported (only generic function calls and CAST)`。
+- `COLLATE`：`a_expr COLLATE any_name` → `CollateClause { arg, collname,
+  location: @2 }`；`collname` 复用 `any_name`（`Node::String` 列表，支持
+  `s.c`）。上游 `%left COLLATE` 的优先级（高于算术/比较、低于 `::`）由语法
+  自动处理；unparse 按同一优先级最小化括号。
+- 行构造器：
+  - `row` / `explicit_row`（`ROW '(' expr_list ')'`、`ROW '(' ')'`）与
+    `implicit_row`（`'(' expr_list ',' a_expr ')'`）直译为表达式列表
+    （`ROW '(' ')'` → 空列表）；
+  - `c_expr: explicit_row` → `RowExpr { args, row_typeid: 0,
+    row_format: ExplicitCall, colnames: NIL, location: @1 }`；
+    `c_expr: implicit_row` → 同结构但 `row_format = ImplicitCast`
+    （上游用该字段区分 `ROW(a,b)` 与 `(a,b)`，是唯一形态信息）；
+  - 因此 `(a, b) = (c, d)`、`(a, b) IS NULL`、`a IN (ROW(1,2))`、
+    `ROW(1)` / `ROW()` 均可解析。
+- `IS [NOT] TRUE/FALSE/UNKNOWN` ×6（用户规则 1999–2004）→
+  `BooleanTest { arg, booltesttype, location: @2 }`；`BoolTestType` 六值与
+  上游同序。`IS` 优先级沿用 `%nonassoc IS`（高于 NOT/AND，低于比较）。
+- `^`：`a_expr '^' a_expr` 与 `b_expr '^' b_expr` →
+  `A_Expr { Op, "^", lexpr, rexpr, location: @2 }`；结合性/优先级沿用
+  `%left '^'`（高于 `* / %`，低于一元 `-`，左结合），`2 ^ 3 ^ 4` =
+  `(2 ^ 3) ^ 4`，`-2 ^ 2` = `(-2) ^ 2`。
+- 类型化字面量（`AexprConst`）：
+  - `func_name Sconst`：`makeTypeNameFromNameList` + `makeStringConstCast`；
+    仅接受 GenericType 白名单（`text`/`bool`/`date`/`uuid`，因此 `DATE
+    '2020-01-01'`、`TEXT 'x'` 可用），其余名字显式拒绝
+    `typed literal type is not supported`；AST 中 `TypeCast.location` 与
+    字符串常量同位置（上游行为）；
+  - `ConstTypename Sconst`：`ConstTypename` 的 `Numeric` / `ConstCharacter` /
+    `ConstDatetime` 直译为 `$$ = $1`（`TIMESTAMP '…'`、`NUMERIC(10,2)
+    '1.5'`、`VARCHAR 'x'`），`ConstBit` 显式拒绝
+    `BIT types are not supported`；
+  - `ConstCharacter` 的两条直译（VARCHAR 白名单由 `CharacterWithLength` /
+    `CharacterWithoutLength` 校验）；
+  - `func_name '(' func_arg_list opt_sort_clause ')' Sconst`（带类型修饰符的
+    通用类型化字面量，如 `text(10) 'x'`）显式拒绝
+    `type modifier in typed literal is not supported`；
+  - `ConstInterval` 本就拒绝 `INTERVAL types are not supported`，其两条
+    `AexprConst` 产生式也改为同一显式拒绝（原为静默桩；路径实际不可达，
+    保持响亮）。
+- AST（`src/dialect/pg/ast.rs`）：`Node::{CaseExpr, CaseWhen, TypeCast,
+  CollateClause, BooleanTest, RowExpr}`；结构按上游字段镜像；
+  `BoolTestType` 六值；辅助 `make_type_cast` / `make_string_const_cast` /
+  `type_name_from_names`；`query_references_relation` 递归覆盖新节点
+  （递归 CTE 自引用检测不漏）。
+- unparse（`src/dialect/pg/unparse.rs`）：
+  - 优先级链补 `COLLATE` / `TYPECAST`：`OR < AND < NOT < IS < 比较 <
+    BETWEEN/IN/LIKE < Op < +- < */% < ^ < COLLATE < UMINUS < TYPECAST`；
+  - `CASE [arg] WHEN … THEN … [ELSE …] END`；`CASE` 是原子形态；
+  - `TypeCast` 按 `location` 相对参数位置还原三种书写形态（类型化字面量 /
+    `CAST(… AS …)` / `expr::type`），从而三种输入都能通过含字节位置的
+    span 同构；类型名 canonical 化（`INT`→`INTEGER` 等）；
+  - `CollateClause` → `arg COLLATE name`（首段 `ColId`、后续 `ColLabel` 引号
+    口径）；`BooleanTest` → `arg IS [NOT] TRUE/FALSE/UNKNOWN`；
+  - `RowExpr` → 显式 `ROW(a, b)` / 隐式 `(a, b)`（按 `row_format`，否则
+    AST 漂移）；`row_typeid`/`colnames` 非默认时标记 unsupported；
+  - 子集外节点仍输出 `/* unsupported: … */`。
+- roundtrip 口径：canonical 输入（含 `CAST`/`::`/类型化字面量三种形态与
+  规范化类型拼写）的 `parse -> unparse -> parse` AST（含字节位置）同构
+  （59 条）；非 canonical 输入（`INT '5'`、`a::int`、`(2 ^ 3) ^ 4`、
+  `a COLLATE "C"` 等）单独断言 canonical 文本。
+- 负例 span：`SELECT CAST(a)` 锚 `)` `[13,14)`；`SELECT a::` 锚 `::`
+  `[8,10)`；`SELECT CASE END` 锚 `END` `[12,15)`；`SELECT ROW(` 锚 `(`
+  `[10,11)`；`SELECT a ^` 锚 `^` `[9,10)`。
+- 显式拒绝 span/文案：`a::real` → `floating-point types are not supported`
+  `[10,14)`；`a::mytype` → `type name is not supported` `[10,16)`；
+  `CAST(a AS int[])` → `array types are not supported` `[20,21)`；
+  `INTERVAL '1 day'` `[7,15)`、`BIT '1'` `[7,14)`、`TIME '10:00'` `[7,11)`；
+  `mytype 'x'` → `typed literal type is not supported` `[7,13)`；
+  `text(1) 'x'` → `type modifier in typed literal is not supported` `[7,11)`；
+  `COALESCE(a, b)` 沿用 SQL 特殊函数文案 `[7,21)`；`SIMILAR TO` /
+  `IS DISTINCT FROM` 等仍走 `a_expr form is not supported`。
+  注：`SELECT a COLLATE` 是合法输入（`collate` 为保留字但可作 `ColLabel`
+  别名 → `a AS collate`），与上游一致，不作为负例。
+
+## 5. 覆盖账本（2026-12-12 第十一片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **379 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
+其中 **415 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
 第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6 + 第八片 DML 30 +
-第九片 CTE/子查询 24 + 第十片 DDL 111），
-**177 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,621 条仍是 `TODO(adapt)` 桩**（379 + 177 + 1,621 = 2,177）。
+第九片 CTE/子查询 24 + 第十片 DDL 111 + 第十一片 36），
+**167 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,595 条仍是 `TODO(adapt)` 桩**（415 + 167 + 1,595 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（379 条）
+### 5.1 已翻译（415 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -1147,7 +1248,27 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
 | 1087、1091、1185 | `opt_include` / `opt_collate` / `opt_definition` 空形态 | `NIL`；非空显式拒绝（1086、1090、1184） |
 | 1877、1885、1886–1887、1889–1890、1897、1899–1900、1901–1904、1910–1911、1920–1921、1924–1925、1928、1932–1935、1941 | 类型族：`Typename` 基础形态、`opt_array_bounds` 空、`SimpleTypename` 的 Generic/Numeric/Character/ConstDatetime、`GenericType` 首形态、`opt_type_modifiers` ×2、`Numeric` 的 INT/INTEGER/SMALLINT/BIGINT/NUMERIC/BOOLEAN、`Character` ×2、`CharacterWithLength`、`CharacterWithoutLength`、`character: VARCHAR`、`opt_varying` ×2、`ConstDatetime` 的 TIMESTAMP ×2、`opt_timezone` 空 | 基础类型白名单与 `TypeName`；数组/`SETOF`/高级类型显式拒绝 |
 
-### 5.1.1 显式拒绝臂（177 条，不计入已翻译）
+#### 第十一片新增直译（36 条）
+
+编号写法同 §5.1（用户号 / yyn = 值 + 1）。其中 14 条原为显式拒绝臂
+（`a_expr` 的 TYPECAST/COLLATE/`^`/IS TRUE 族 9 条、`c_expr` 的 case_expr 与
+显式/隐式行 3 条、`b_expr` 的 TYPECAST/`^` 2 条），其余 22 条由
+`TODO(adapt)` 桩改为直译。
+
+| 用户号/yyn | 产生式族 | 翻译要点 |
+|---|---|---|
+| 1959、1960、1969 | `a_expr TYPECAST Typename` / `a_expr COLLATE any_name` / `a_expr '^' a_expr` | `makeTypeCast($1,$3,@2)` / `CollateClause` / `makeSimpleA_Expr(Op,"^")` |
+| 1999–2004 | `a_expr IS [NOT] TRUE/FALSE/UNKNOWN` ×6 | `BooleanTest` + `BoolTestType`，`location = @2` |
+| 2026、2034 | `b_expr TYPECAST Typename` / `b_expr '^' b_expr` | 同 a_expr（b_expr 侧原拒绝臂） |
+| 2051、2058、2059 | `c_expr: case_expr` / `explicit_row` / `implicit_row` | `$$ = $1` / `RowExpr`（`ExplicitCall` / `ImplicitCast`） |
+| 2091 | `func_expr_common_subexpr: CAST '(' a_expr AS Typename ')'` | `makeTypeCast($3,$5,@1)`；`func_expr`/`func_expr_windowless` 只放行 `TypeCast` |
+| 2185–2190 | `row` ×3 / `explicit_row` ×2 / `implicit_row` ×1 | 表达式列表；`ROW()` → 空列表；`lappend` |
+| 2260–2267 | `case_expr` / `when_clause_list` ×2 / `when_clause` / `case_default` ×2 / `case_arg` ×2 | `CaseExpr` / `CaseWhen`；空 `case_arg`/`case_default` → `Node::Empty` |
+| 2339、2341 | `AexprConst: func_name Sconst` / `ConstTypename Sconst` | `makeStringConstCast`；`func_name` 走 GenericType 白名单 |
+| 1893、1895、1896 | `ConstTypename` 的 Numeric/ConstCharacter/ConstDatetime | `$$ = $1`（`ConstBit` 改为显式拒绝） |
+| 1922、1923 | `ConstCharacter` ×2 | `$$ = $1`（VARCHAR 白名单在 Character* 内校验） |
+
+### 5.1.1 显式拒绝臂（167 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -1155,12 +1276,12 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
 | 1805、1806 `joined_table` 的 NATURAL 形态 | 2 | `NATURAL JOIN is not supported`（锚 `@2` = NATURAL） |
 | 1826 `join_qual: USING '(' name_list ')' …` | 1 | `JOIN USING (…) is not supported`（锚 `@1` = USING） |
 | 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
-| `a_expr` 其余 31 条运算符/谓词（TYPECAST/COLLATE/`^`/SIMILAR/IS TRUE 族/IS DISTINCT/子查询 ANY/ALL/JSON 等） | 31 | 多数 `a_expr form is not supported`；ANY/ALL 子查询两条改为 `ANY/ALL subquery is not supported`（锚 `sub_type`）与 `ANY/ALL with parenthesized expression is not supported` |
-| `c_expr` 其余 8 条（PARAM/case/子查询 indirection/ARRAY ×2/row/GROUPING/…） | 8 | `c_expr form is not supported`；`ARRAY (subquery)` 改为 `ARRAY subquery is not supported`（锚 `ARRAY`） |
-| 2026、2034、2041、2042、2043–2046 `b_expr`（TYPECAST / `^` / qual_Op ×2 / IS [NOT] DISTINCT / IS [NOT] DOCUMENT） | 8 | `type cast …` / `exponent operator …` / `custom operator is not supported` / `IS DISTINCT FROM is not supported` / `IS DOCUMENT is not supported` |
+| `a_expr` 其余 22 条运算符/谓词（SIMILAR/IS DISTINCT/AT TIME ZONE/IS DOCUMENT/IS NORMALIZED/子查询 ANY/ALL/JSON/DEFAULT 等） | 22 | 多数 `a_expr form is not supported`；ANY/ALL 子查询两条改为 `ANY/ALL subquery is not supported`（锚 `sub_type`）与 `ANY/ALL with parenthesized expression is not supported`（TYPECAST/COLLATE/`^`/IS TRUE 族 9 条自第十一片起直译） |
+| `c_expr` 其余 5 条（PARAM/子查询 indirection/ARRAY ×2/GROUPING） | 5 | `c_expr form is not supported`；`ARRAY (subquery)` 改为 `ARRAY subquery is not supported`（锚 `ARRAY`）；case/显式行/隐式行 3 条自第十一片起直译 |
+| 2026、2034、2041、2042、2043–2046 `b_expr`（qual_Op ×2 / IS [NOT] DISTINCT / IS [NOT] DOCUMENT） | 6 | `custom operator is not supported` / `IS DISTINCT FROM is not supported` / `IS DOCUMENT is not supported`（TYPECAST/`^` 自第十一片起直译） |
 | 2063、2064、2066 `func_application`（VARIADIC ×2 / DISTINCT） | 3 | `VARIADIC function arguments are not supported` / `aggregate DISTINCT is not supported` |
 | 2223、2224 `func_arg_expr` 命名实参（`:=` / `=>`） | 2 | `named function arguments are not supported` |
-| 2069、2070 `func_expr`（JSON 聚合 / func_expr_common_subexpr） | 2 | `JSON aggregate function is not supported` / `SQL function syntax is not supported (only generic function calls)` |
+| 2069、2070 `func_expr`（JSON 聚合 / func_expr_common_subexpr） | 2 | `JSON aggregate function is not supported` / `SQL function syntax is not supported (only generic function calls and CAST)`（CAST 自第十一片起在动作内放行） |
 | 2072、2073 `func_expr_windowless`（common subexpr / JSON 聚合） | 2 | 同上 |
 | 1694、1695 `opt_search_clause` 的 SEARCH DEPTH/BREADTH | 2 | `SEARCH clause in CTE is not supported`（锚 `@1`） |
 | 1697、1698 `opt_cycle_clause` 的 CYCLE ×2 | 2 | `CYCLE clause in CTE is not supported`（锚 `@1`） |
@@ -1215,6 +1336,9 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
 | 1926–1927、1929–1931 `character` 的非 VARCHAR ×5 | 5 | `CHARACTER/CHAR/NATIONAL/NCHAR is not supported (use VARCHAR)` |
 | 1936–1937 `ConstDatetime` 的 TIME ×2 | 2 | `TIME types are not supported` |
 | 1938 `ConstInterval: INTERVAL` | 1 | `INTERVAL types are not supported` |
+| 2340 `AexprConst: func_name '(' func_arg_list … ')' Sconst` | 1 | `type modifier in typed literal is not supported`（第十一片新增） |
+| 2342、2343 `AexprConst: ConstInterval Sconst opt_interval` / `ConstInterval '(' Iconst ')' Sconst` | 2 | `INTERVAL types are not supported`（第十一片新增；ConstInterval 已拒绝，路径不可达但保持响亮） |
+| 1894 `ConstTypename: ConstBit` | 1 | `BIT types are not supported`（第十一片新增） |
 | 1939–1940 `opt_timezone` 的 WITH/WITHOUT TIME ZONE | 2 | `WITH TIME ZONE…` / `WITHOUT TIME ZONE…` |
 | 475–476、479–480 `column_compression` / `column_storage` 的非空形态 ×4 | 4 | `COLUMN COMPRESSION…` / `COLUMN STORAGE…` |
 | `stmt: CreateAsStmt` / `CreateForeignTableStmt` 入口 | 2 | `CREATE TABLE AS…` / `CREATE FOREIGN TABLE…`（锚 `CREATE`） |
@@ -1251,8 +1375,8 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
 | `table_ref` 其余 6 条（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项；FROM 子查询自第九片起支持 |
 | `joined_table` 的 NATURAL ×2、`join_qual` 的 USING ×1 | 显式拒绝（`NATURAL JOIN is not supported` / `JOIN USING (…) is not supported`） |
 | `alias_clause` 的列别名表 2 条 | 显式拒绝（`column alias list in FROM is not supported`） |
-| `a_expr` 其余 31 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`；ANY/ALL 两条用专门文案）；避免 `WHERE a AND b` 之类静默丢谓词 |
-| `c_expr` 其余 8 条 | 显式拒绝（`c_expr form is not supported`；`ARRAY (subquery)` 用专门文案）；避免函数/行构造静默变 `Node::Empty` |
+| `a_expr` 其余 22 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`；ANY/ALL 两条用专门文案）；避免 `WHERE a AND b` 之类静默丢谓词（TYPECAST/COLLATE/`^`/IS TRUE 族自第十一片起直译） |
+| `c_expr` 其余 5 条 | 显式拒绝（`c_expr form is not supported`；`ARRAY (subquery)` 用专门文案）；避免函数/ARRAY/GROUPING 静默变 `Node::Empty`（case/行构造自第十一片起直译） |
 | `c_expr: '(' a_expr ')' opt_indirection` 的非空 indirection | 括号本身直译；`(expr)[1]` / `(expr).f` 的 `A_Indirection` 未译 → 显式拒绝 |
 | `SELECT INTO` / `WINDOW` / `FOR UPDATE/SHARE` | 子句族未译，入口规则显式拒绝（见 §5.1.1）；`FOR READ ONLY` 上游即 NIL，正常接受；`WITH` 自第九片起支持（§4.8） |
 | `ORDER BY … USING <op>` / grouping set（`()`/CUBE/ROLLUP/GROUPING SETS） / `LIMIT #,#` / 带符号 FETCH 值 | 显式拒绝（见 §5.1.1），与上游文案/语义对齐 |
@@ -1270,12 +1394,13 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,621 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
-  第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译）。
-- 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
-  `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
-  `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
-  **不得当作已支持**（下一批优先：要么翻译 `makeStringConstCast` 族，要么显式拒绝）。
+- 其余 1,595 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
+  第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译，
+  CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译）。
+- 类型化字面量自第十一片起支持白名单子集（`DATE '…'`、`TIMESTAMP[(p)] '…'`、
+  `NUMERIC(p[,s]) '…'`、`VARCHAR '…'`、`TEXT/BOOL/UUID '…'`、`INTEGER '…'`
+  等）；`BIT '…'`、`INTERVAL …`、`TIME '…'`、非白名单类型名与带类型修饰符的
+  通用类型化字面量（`text(10) 'x'`）显式拒绝，不再有静默桩。
 - `WINDOW` / `SELECT INTO` / `FOR UPDATE/SHARE` 子句、
   `ORDER BY … USING`、grouping set 族均未译且已显式拒绝。集合运算
   （`UNION`/`INTERSECT`/`EXCEPT`）与括号 SELECT 自第七片起已支持；
@@ -1298,12 +1423,14 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
   受控偏差：`CROSS JOIN` 在上游是 `JOIN_INNER`，本镜像产生
   `JoinType::Cross`（语义等价，见 `docs/DEVIATIONS.md` D-32）。
 - WHERE/HAVING/ORDER BY/GROUP BY/ON/LIMIT 的表达式走同一 `a_expr` 子集（第六片
-  已含布尔逻辑、IS NULL、IN、BETWEEN、LIKE/ILIKE、算术与通用函数调用）。
-  仍未译并显式拒绝：`^` / `qual_Op`（自定义运算符）、`TYPECAST`（`::`）、
-  `COLLATE`、`SIMILAR TO`、`IS TRUE/FALSE/UNKNOWN`、`IS [NOT] DISTINCT FROM`、
-  `AT TIME ZONE`、`IS DOCUMENT/NORMALIZED`、SQL/JSON 谓词、子查询 ANY/ALL、
-  CASE、CAST/COALESCE 等 SQL 特殊函数语法、`FILTER`/`OVER`/`WITHIN GROUP`/
-  聚合 `DISTINCT`/`VARIADIC`。`LIMIT`/`OFFSET` 的计数表达式同样走 `a_expr`，
+  已含布尔逻辑、IS NULL、IN、BETWEEN、LIKE/ILIKE、算术与通用函数调用；
+  第十一片补 `CASE`、`CAST`/`::`、`COLLATE`、行构造器、`IS [NOT]
+  TRUE/FALSE/UNKNOWN` 与 `^`）。
+  仍未译并显式拒绝：`qual_Op`（自定义运算符）、`SIMILAR TO`、
+  `IS [NOT] DISTINCT FROM`、`AT TIME ZONE`、`IS DOCUMENT/NORMALIZED`、
+  SQL/JSON 谓词、子查询 ANY/ALL、`COALESCE` 等 SQL 特殊函数语法、
+  `FILTER`/`OVER`/`WITHIN GROUP`/聚合 `DISTINCT`/`VARIADIC`。
+  `LIMIT`/`OFFSET` 的计数表达式同样走 `a_expr`，
   因此 `LIMIT 1 + 1` 现已可解析（带符号 FETCH 值仍经
   `select_fetch_first_value` 的 `'+'/'-'` 规则显式拒绝）。JOIN 的 `ON`
   谓词与 WHERE 同面（`a AND b`、`a = b AND c = d`、`IS NULL` 等均可用）。
@@ -1321,7 +1448,7 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
   `CONCURRENTLY`、`INCLUDE`、`COLLATE`、部分索引 `WHERE`、表达式/函数索引、
   高级或未知类型、数组/`SETOF`、`CREATE TEMP/UNLOGGED TABLE`。基础类型
   白名单与 typmod 校验见 §4.9。
-- `unparse` 只覆盖 §4.1–§4.9 子集；子集外节点输出 `/* unsupported: … */` 标记。
+- `unparse` 只覆盖 §4.1–§4.10 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -1353,6 +1480,11 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
 | `BoolExpr { And/Or }` | `a AND b AND c` | n 元扁平；同 op 嵌套加括号 |
 | `BoolExpr { Not }` | `NOT a` | 操作数低于 NOT 优先级时加括号 |
 | `NullTest` | `arg IS [NOT] NULL` | `ISNULL`/`NOTNULL` canonical 化为 `IS [NOT] NULL` |
+| `BooleanTest` | `arg IS [NOT] TRUE/FALSE/UNKNOWN` | 六形态按 `booltesttype` |
+| `CaseExpr` / `CaseWhen` | `CASE [arg] WHEN e THEN r … [ELSE d] END` | `defresult` 为空时不输出 `ELSE`（`ELSE NULL` 是 `A_Const`，会输出） |
+| `TypeCast` | 类型化字面量 / `CAST(x AS t)` / `x::t` | 按 `location` 相对参数位置还原书写形态；类型名 canonical 化 |
+| `CollateClause` | `arg COLLATE [schema.]name` | 首段 `ColId`、后续 `ColLabel` 引号口径 |
+| `RowExpr` | `ROW(a, b)` / `(a, b)` | 按 `row_format`（`ExplicitCall` / `ImplicitCast`）；`ROW()` 空行 |
 | `A_Expr { In }` | `a IN (1, 2)` / `a NOT IN (…)` | `rexpr: Node::List`；`name` = `=`/`<>` |
 | `A_Expr { Like/ILike }` | `a [NOT] LIKE/ILIKE p [ESCAPE e]` | ESCAPE 形态识别 `pg_catalog.like_escape` |
 | `A_Expr { Between 族 }` | `a [NOT] BETWEEN [SYMMETRIC] lo AND hi` | `rexpr` 为二元 List |
@@ -1394,7 +1526,7 @@ golden：`tests/pg_ddl_roundtrip.rs`（15 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十片后 = 1,621）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十一片后 = 1,595）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -1414,4 +1546,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_cte_subquery_roundtrip'
 # 13) 第十片 golden（CREATE TABLE/INDEX、DROP TABLE、ALTER TABLE + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_ddl_roundtrip'
+# 14) 第十一片 golden（CASE/CAST/::/COLLATE/行构造器/类型化字面量/IS TRUE/^）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_case_cast_roundtrip'
 ```

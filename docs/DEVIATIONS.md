@@ -378,3 +378,24 @@
   可空/默认值/PK/UNIQUE、复合/命名键、CREATE INDEX UNIQUE/ASC/DESC/
   NULLS、DROP IF EXISTS/CASCADE、ALTER ADD/DROP/多命令、canonical 文本、
   18 条 span 同构、负例 span、显式拒绝）。
+
+## D-38 PG CASE/CAST/COLLATE/行构造器/类型化字面量的 AST 镜像（第十一片）
+
+- `CaseExpr` / `CaseWhen` / `TypeCast` / `CollateClause` / `BooleanTest` /
+  `RowExpr` 的字段按上游 `parsenodes.h` 镜像；`casetype` / `casecollid` /
+  `row_typeid` 在原始解析树中恒 `InvalidOid`（0），`colnames` 恒空。
+- `TypeCast` 的三种书写形态（`CAST(x AS t)` / `x::t` / `TYPE 'literal'`）
+  在 AST 中只靠 `location` 相对参数位置区分。本实现的 canonical unparse
+  **保留**输入形态（`location` 在参数前 → `CAST`，在参数后 → `::`，
+  与字符串常量同位置 → 类型化字面量）；上游 ruleutils 会把三种形态统一
+  打印为 `x::t`。这是**有意偏差**：保留形态才能让含字节位置的
+  `parse -> unparse -> parse` AST 同构；语义与上游一致。
+- 类型化字面量只支持 `Typename` 白名单的子集（`DATE`/`TIMESTAMP[(p)]`/
+  `NUMERIC(p[,s])`/`VARCHAR`/`TEXT`/`BOOL`/`UUID`/`INTEGER` 等）；
+  `BIT`/`INTERVAL`/`TIME` 与非白名单类型名显式拒绝（`ParseError`），
+  不使用“默认值恰好等价”的静默桩。
+- `RowExpr.row_format` 区分 `ROW(a, b)`（`COERCE_EXPLICIT_CALL`）与
+  `(a, b)`（`COERCE_IMPLICIT_CAST`，上游注释“abuse”该字段）；canonical
+  unparse 按该字段重建，不把两种形态互相归一。
+- 测试：`tests/pg_case_cast_roundtrip.rs`（14 例：AST/位置、优先级、嵌套、
+  canonical 文本、59 条 span 同构、负例 span、显式拒绝）。
