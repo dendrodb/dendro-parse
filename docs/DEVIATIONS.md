@@ -198,3 +198,17 @@
 - 发射：`plan_to_sql` 将根 CTE 链扁平化为单个 `WITH a AS (...), b AS (...) body`（避免嵌套 WITH）。
 - caps：`std.cte = native`（pg/mysql/sqlite），regen-caps。
 - 测试：cte 2 条（简单/列别名+链）。
+
+## D-32 PG JOIN 直译：`CROSS JOIN` 的 `JoinType` 判别与上游不同
+
+- 上游 `gram.y` 的 `table_ref CROSS JOIN table_ref` 动作写 `n->jointype =
+  JOIN_INNER`（`JoinType` 里没有 `JOIN_CROSS`），因此 `CROSS JOIN` 与无修饰
+  `JOIN` 在 AST 上不可区分。
+- 本仓 `src/dialect/pg/ast.rs` 的 `JoinType` 增加 `Cross` 判别值，
+  `CROSS JOIN` 产出 `JoinType::Cross`（`quals = NULL`，无 `ON`）。
+  目的是让 `pg::unparse` 能原样重建 `CROSS JOIN` 并区分“无 ON 的 INNER JOIN”
+  这一不可解析形态；语义与 `JOIN_INNER` 等价。
+- 影响面：与上游 AST 的逐字段对拍时，`CROSS JOIN` 节点的 `jointype` 需把
+  `Cross` 归一为 `Inner`。`NATURAL`/`USING` 未实现（显式拒绝），不涉及。
+- 测试：`tests/pg_join_roundtrip.rs::each_join_type` /
+  `parse_unparse_parse_ast_isomorphic` 覆盖。

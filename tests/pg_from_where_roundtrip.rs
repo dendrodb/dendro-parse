@@ -327,8 +327,9 @@ fn malformed_where_spans() {
 #[test]
 fn unsupported_from_and_where_forms_are_explicit() {
     // 未翻译的 FROM 形态必须响亮拒绝，不允许静默产出空 FROM 项。
-    let (msg, start, _) = syntax_error("SELECT * FROM t JOIN u ON TRUE");
-    assert_eq!(msg, "JOIN in FROM is not supported");
+    // （JOIN 自第五片起已支持；此处保留仍拒绝的 LATERAL 子查询形态。）
+    let (msg, start, _) = syntax_error("SELECT * FROM LATERAL (SELECT 1) x");
+    assert_eq!(msg, "LATERAL subquery in FROM is not supported");
     assert_eq!(start, 14);
 
     let (msg, start, _) = syntax_error("SELECT * FROM f()");

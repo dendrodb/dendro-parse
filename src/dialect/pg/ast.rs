@@ -1,7 +1,9 @@
 //! PG AST（`parsenodes.h` 的 Rust 镜像）——PP10b 已直译的 `SELECT` 子集。
 //!
 //! 包含常量（整数/浮点/字符串/位串/布尔/NULL）、列引用、`SELECT *`、
-//! 基础 FROM（`RangeVar`/`Alias`）、WHERE 的二元比较（`A_Expr`）、
+//! 基础 FROM（`RangeVar`/`Alias`）、JOIN 树（`JoinExpr`/`JoinType`：
+//! `CROSS` / `[INNER]` / `LEFT` / `RIGHT` / `FULL [OUTER]` + `ON`）、
+//! WHERE 的二元比较（`A_Expr`）、
 //! `DISTINCT [ON]`、`GROUP BY`/`HAVING`、`ORDER BY`（`SortBy`）与
 //! `LIMIT`/`OFFSET`（`limitCount`/`limitOffset`/`limitOption`）所实际
 //! 构造的节点与字段；字段名与上游一致（`stmt_location`/`stmt_len`/
@@ -35,6 +37,8 @@ pub enum Node {
     ColumnRef(ColumnRef),
     /// 范围表项（`RangeVar`，FROM 的基表；`table_ref: relation_expr …`）。
     RangeVar(RangeVar),
+    /// 连接树（`JoinExpr`，`joined_table` 的产物）。
+    JoinExpr(JoinExpr),
     /// 表达式树节点（`A_Expr`，本片只有 `AEXPR_OP` 的二元比较）。
     AExpr(AExpr),
     /// 排序项（`SortBy`，`ORDER BY` 列表元素）。
@@ -247,6 +251,65 @@ impl Default for RangeVar {
     }
 }
 
+/// PG `JoinType`（`parsenodes.h`）。
+///
+/// 上游 `CROSS JOIN` 与无修饰 `JOIN` 都归约为 `JOIN_INNER`；本镜像额外保留
+/// [`JoinType::Cross`] 以记录 `CROSS JOIN` 的书写形态（unparse 需要区分，
+/// 且 `CROSS JOIN` 不带 `ON`）。语义上 `Cross` 与 `Inner` 等价，账本
+/// §4.4 已登记这一处相对上游 AST 的**受控偏差**。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JoinType {
+    /// `JOIN_INNER`（`[INNER] JOIN … ON`）。
+    #[default]
+    Inner,
+    /// `JOIN_LEFT`。
+    Left,
+    /// `JOIN_RIGHT`。
+    Right,
+    /// `JOIN_FULL`。
+    Full,
+    /// `CROSS JOIN`（上游归 `JOIN_INNER`；见类型注释）。
+    Cross,
+}
+
+/// PG `JoinExpr`（`parsenodes.h`）。
+///
+/// 上游字段：`jointype` / `isNatural` / `larg` / `rarg` / `usingClause` /
+/// `join_using_alias` / `quals` / `alias` / `rtindex`。Rust 镜像按 Rust 风格
+/// 命名（`is_natural` / `using_clause` 等），子节点用 `Box<Node>`（对应
+/// `Node *`），`NULL` 用 `Node::Empty`，`NIL` 用空 `Vec`。
+///
+/// **位置**：上游 `JoinExpr` 本身没有 `location` 字段（`makeNode` 只清零），
+/// 因此本镜像也不加；连接表达式的区间由子节点携带——
+/// `larg`/`rarg` 各自记录起点（`RangeVar.location` 或内层 `A_Expr.location`），
+/// `quals` 记录 `ON` 谓词的运算符偏移。`joined_table` 的语法错误按 token
+/// 锚定（`@n`），不依赖该结构。
+///
+/// `using_clause` / `join_using_alias` 本片恒为空/`None`（`USING` 显式拒绝，
+/// 见账本 §5.1.1），字段保留以对齐上游形状；`rtindex` 由后续分析阶段填充，
+/// 解析期恒为 0。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JoinExpr {
+    /// `jointype`。
+    pub jointype: JoinType,
+    /// `isNatural`（`NATURAL` 显式拒绝，正常路径恒为 `false`）。
+    pub is_natural: bool,
+    /// `larg`（左子树，对应上游 `Node *`）。
+    pub larg: Box<Node>,
+    /// `rarg`（右子树）。
+    pub rarg: Box<Node>,
+    /// `usingClause`（`USING (…)` 的列名列表；本片恒为空）。
+    pub using_clause: Vec<Node>,
+    /// `join_using_alias`（`JOIN … USING (…) AS x`；本片恒为 `None`）。
+    pub join_using_alias: Option<Alias>,
+    /// `quals`（`ON` 谓词；无 ON 为 `Node::Empty`，对应上游 `NULL`）。
+    pub quals: Box<Node>,
+    /// `alias`（`(a JOIN b ON …) AS x` 的连接别名；无则 `None`）。
+    pub alias: Option<Alias>,
+    /// `rtindex`（解析期恒为 0，由分析阶段回填）。
+    pub rtindex: i32,
+}
+
 /// PG `A_Expr_Kind`（本片只翻译 `AEXPR_OP` 的二元形式）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AExprKind {
@@ -454,4 +517,9 @@ pub struct CoreYySType {
     pub groupclause: GroupClause,
     /// `%type <setquantifier>`（set_quantifier；上游 `SetQuantifier` 枚举）
     pub setquantifier: SetQuantifier,
+    /// `%type <jexpr>`（joined_table；上游是 `JoinExpr *`，这里用值类型 +
+    /// `Node::JoinExpr` 包装）
+    pub jexpr: JoinExpr,
+    /// `%type <jtype>`（join_type；上游 `JoinType` 枚举）
+    pub jtype: JoinType,
 }

@@ -3,8 +3,9 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第四片：`DISTINCT`/`ORDER BY`/`LIMIT`/`OFFSET` +
-> `GROUP BY`/`HAVING` + 新显式拒绝族）。
+> 账本更新时间：2026-12-12（第五片：FROM 的 JOIN 族——`CROSS` /
+> `[INNER]` / `LEFT` / `RIGHT` / `FULL [OUTER] JOIN … ON` + 括号连接树 +
+> 连接别名；`NATURAL`/`USING` 等显式拒绝）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -100,11 +101,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第四片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第五片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 d2827735b156802c3bc3ac7b243032fdf9942804732517bf0266862a398356c9`，
-  生成物 `55,984` 行，`grep -c "TODO(adapt)"` = `1,939`。
-  （第三片基线：`c211c3f1…` / 55,802 行 / 2,023 桩。注意：`-o` 路径会写进
+  `sha256 89765ca556d76527027a3a01e9f672539d3b4469a7e7e00a1fde2cf4d05ca494`，
+  生成物 `56,018` 行，`grep -c "TODO(adapt)"` = `1,925`。
+  （第四片基线：`d2827735…` / 55,984 行 / 1,939 桩。注意：`-o` 路径会写进
   生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
@@ -271,16 +272,81 @@ golden：`tests/pg_distinct_order_limit.rs`（19 个用例）。
   `FETCH FIRST n ROWS ONLY` / `GROUP BY ALL` / `OFFSET n ROWS` 等
   “写法不同、AST 同形”的输入单独断言 canonical 文本与再解析结果。
 
-## 5. 覆盖账本（2026-12-12 第四片）
+## 4.4 切片五：FROM 的 JOIN 族
+
+golden：`tests/pg_join_roundtrip.rs`（12 个用例）。
+
+- `table_ref` 的两条 JOIN 入口直译：
+  - `table_ref: joined_table` → `Node::JoinExpr($1)`；
+  - `table_ref: '(' joined_table ')' alias_clause` → `$2.alias = $4` 后包成
+    `Node::JoinExpr`（连接别名只允许括号形式，与上游一致）。
+- `joined_table`（`%type <jexpr>`，union 新成员 `jexpr`）：
+  - `'(' joined_table ')'` → `$$ = $2`（括号不产生 AST 节点）；
+  - `table_ref CROSS JOIN table_ref` → `JoinExpr { jointype: Cross,
+    larg, rarg, quals = NULL }`；
+  - `table_ref join_type JOIN table_ref join_qual` → `jointype = $2`，
+    `quals = $5`；
+  - `table_ref JOIN table_ref join_qual` → `jointype = Inner`；
+  - 上游在此按 `IsA($5, List)` 区分 `USING`/`ON`；本实现 `USING` 已在
+    `join_qual` 动作显式拒绝，`$5` 只会是 `ON` 的 `a_expr`。
+  - `table_ref NATURAL [join_type] JOIN table_ref` ×2：显式拒绝
+    `NATURAL JOIN is not supported`（锚 `@2` = `NATURAL`）。
+- `join_type`（`%type <jtype>`，union 新成员 `jtype`）：`FULL opt_outer` /
+  `LEFT opt_outer` / `RIGHT opt_outer` / `INNER_P` → `JoinType::{Full,Left,
+  Right,Inner}`。`opt_outer` 是噪音词（上游无动作），`INNER`/`OUTER` 不进 AST。
+- `join_qual`：`ON a_expr` → `$$ = $2`（与 WHERE 共用同一 `a_expr` 子集：
+  常量/列引用/6 种二元比较；`ON a AND b` 等仍被 `a_expr` 显式拒绝）；
+  `USING '(' name_list ')' …` → 显式拒绝 `JOIN USING (…) is not supported`
+  （锚 `@1` = `USING`）。
+- `opt_alias_clause_for_join_using` ×2 直译为 `Some(Alias)` / `None`。该
+  非终结符只在 `USING` 路径可达，而 `USING` 在 `join_qual` 处即拒绝，属
+  防御性直译（避免静默桩）。
+- AST（`src/dialect/pg/ast.rs`）：
+  - `JoinExpr { jointype, is_natural, larg, rarg, using_clause,
+    join_using_alias, quals, alias, rtindex }`，字段名/语义对齐上游
+    （`Box<Node>` 对应 `Node *`，`NULL`→`Node::Empty`，`NIL`→空 `Vec`）；
+  - **上游 `JoinExpr` 没有 `location` 字段**，本镜像同样不加：连接表达式的
+    区间由子节点携带（`larg`/`rarg` 的 `RangeVar.location`、`quals` 的
+    `A_Expr.location`），语法错误按 token（`@n`）锚定；
+  - `JoinType::{Inner, Left, Right, Full, Cross}`。上游 `CROSS JOIN` 归
+    `JOIN_INNER`（`JOIN_CROSS` 不存在）；本镜像保留 `Cross` 判别值以便
+    unparse 区分书写形态（`CROSS JOIN` 无 `ON`）。语义等价，偏差登记在
+    `docs/DEVIATIONS.md`（D-32）与 §§5.3。
+- unparse（`src/dialect/pg/unparse.rs`）：
+  - `Inner` → `JOIN`，`Left/Right/Full` → `LEFT/RIGHT/FULL JOIN`，
+    `Cross` → `CROSS JOIN`（canonical 省略 `INNER`/`OUTER`）；
+  - `ON` 谓词走 `expr_sql`；`Cross` 不渲染 `ON`，其余 jointype 缺 `quals`
+    时渲染 `/* unsupported: JOIN without ON */`；
+  - 连接别名渲染 `(<连接树>) AS x`；
+  - `JOIN` 左结合：右子树是连接树时**必须加括号**，左子树无需（再解析
+    仍是同一棵左深树）；无别名的括号在 AST 中无痕迹，canonical 去掉；
+  - `NATURAL`/`USING`（解析期不可达，防手工构造）与 `CROSS` 携带 `quals`
+    的异常形态都渲染 `/* unsupported: … */`。
+- roundtrip 口径：canonical 输入的 `parse -> unparse -> parse` AST（含字节
+  位置）同构（15 条）；非 canonical 输入（`INNER JOIN`/`LEFT OUTER JOIN`/
+  无别名括号/`ON (…)`）单独断言 canonical 文本。
+- 负例 span：`SELECT * FROM t JOIN` → `[16,20)`（JOIN）；
+  `SELECT * FROM t JOIN u ON` → `[23,25)`（ON）；
+  `SELECT * FROM t LEFT JOIN u` → `[26,27)`（u，缺 `join_qual`）；
+  `SELECT * FROM t CROSS JOIN` → `[22,26)`（JOIN）；未闭合括号
+  `(t JOIN u ON TRUE` → `[27,31)`（TRUE）。
+- 显式拒绝（新增 3 条臂，既有拒绝在 JOIN 内部同样生效）：
+  `NATURAL JOIN` ×2、`JOIN … USING (…)` ×1；`LATERAL`（子查询/函数表）、
+  `TABLESAMPLE`、函数表、FROM 子查询在 JOIN 任一侧仍是原有拒绝文案。
+
+
+
+## 5. 覆盖账本（2026-12-12 第五片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **133 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61），
-**105 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,939 条仍是 `TODO(adapt)` 桩**（133 + 105 + 1,939 = 2,177）。
+其中 **146 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
+第五片 13），
+**106 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,925 条仍是 `TODO(adapt)` 桩**（146 + 106 + 1,925 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（133 条）
+### 5.1 已翻译（146 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -419,12 +485,27 @@ golden：`tests/pg_distinct_order_limit.rs`（19 个用例）。
 | 2157 / 2158 | `R_window_clause_2` | `window_clause: %empty` | `Vec::new()`（非空形态显式拒绝） |
 | 2218 / 2219 | `R_expr_list_1` | `expr_list: a_expr` | `list_make1` |
 | 2219 / 2220 | `R_expr_list_2` | `expr_list: expr_list ',' a_expr` | `lappend` |
+| 1799 / 1800 | `R_table_ref_9` | `table_ref: joined_table` | `Node::JoinExpr($1)` |
+| 1800 / 1801 | `R_table_ref_10` | `table_ref: '(' joined_table ')' alias_clause` | `$2.alias = $4` → `Node::JoinExpr` |
+| 1801 / 1802 | `R_joined_table_1` | `joined_table: '(' joined_table ')'` | `$$ = $2`（括号不入 AST） |
+| 1802 / 1803 | `R_joined_table_2` | `joined_table: table_ref CROSS JOIN table_ref` | `JoinExpr { Cross, larg, rarg, quals=NULL }` |
+| 1803 / 1804 | `R_joined_table_3` | `joined_table: table_ref join_type JOIN table_ref join_qual` | `jointype=$2`，`quals=$5`（USING 已被拒） |
+| 1804 / 1805 | `R_joined_table_4` | `joined_table: table_ref JOIN table_ref join_qual` | `jointype=Inner`，`quals=$4` |
+| 1813 / 1814 | `R_opt_alias_clause_for_join_using_1` | `opt_alias_clause_for_join_using: AS ColId` | `Some(Alias)`（仅 USING 路径，防御性直译） |
+| 1814 / 1815 | `R_opt_alias_clause_for_join_using_2` | `opt_alias_clause_for_join_using: %empty` | `None`（上游 `NULL`） |
+| 1820 / 1821 | `R_join_type_1` | `join_type: FULL opt_outer` | `JoinType::Full` |
+| 1821 / 1822 | `R_join_type_2` | `join_type: LEFT opt_outer` | `JoinType::Left` |
+| 1822 / 1823 | `R_join_type_3` | `join_type: RIGHT opt_outer` | `JoinType::Right` |
+| 1823 / 1824 | `R_join_type_4` | `join_type: INNER_P` | `JoinType::Inner` |
+| 1827 / 1828 | `R_join_qual_2` | `join_qual: ON a_expr` | `$$ = $2`（与 WHERE 共用 `a_expr`） |
 
-### 5.1.1 显式拒绝臂（105 条，不计入已翻译）
+### 5.1.1 显式拒绝臂（106 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
-| 1792–1800 `table_ref`（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE / FROM 子查询 / JOIN） | 9 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点 |
+| 1792–1798 `table_ref`（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE / FROM 子查询） | 7 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点 |
+| 1805、1806 `joined_table` 的 NATURAL 形态 | 2 | `NATURAL JOIN is not supported`（锚 `@2` = NATURAL） |
+| 1826 `join_qual: USING '(' name_list ')' …` | 1 | `JOIN USING (…) is not supported`（锚 `@1` = USING） |
 | 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
 | `a_expr` 其余 60 条运算符/谓词（AND/OR/NOT/算术/LIKE/IS/BETWEEN/IN/…） | 60 | `a_expr form is not supported`，span 锚在运算符（`@1`） |
 | `c_expr` 其余 11 条（PARAM/case/func/subquery/ARRAY/row/GROUPING/…） | 11 | `c_expr form is not supported` |
@@ -460,7 +541,8 @@ golden：`tests/pg_distinct_order_limit.rs`（19 个用例）。
 | 产生式 | 现状 |
 |---|---|
 | `indirection_el: '[' a_expr ']'` / `'[' opt_slice_bound ':' opt_slice_bound ']'` | 未译（桩 → `Node::Empty`）；`columnref: ColId indirection` 动作检测到非 String/A_Star 元素即以列引用起点 `yyerror("subscripting is not supported")` + `YYERROR()`，`SELECT a[1]` 显式报错（span 锚在 `a`），而不是静默丢下标 |
-| `table_ref` 其余 9 条（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE / FROM 子查询 / JOIN） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项 |
+| `table_ref` 其余 7 条（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE / FROM 子查询） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项 |
+| `joined_table` 的 NATURAL ×2、`join_qual` 的 USING ×1 | 显式拒绝（`NATURAL JOIN is not supported` / `JOIN USING (…) is not supported`） |
 | `alias_clause` 的列别名表 2 条 | 显式拒绝（`column alias list in FROM is not supported`） |
 | `a_expr` 其余 60 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`）；避免 `WHERE a AND b` 之类静默丢谓词 |
 | `c_expr` 其余 11 条 | 显式拒绝（`c_expr form is not supported`）；避免函数/子查询/行构造静默变 `Node::Empty` |
@@ -478,7 +560,7 @@ golden：`tests/pg_distinct_order_limit.rs`（19 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,939 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
+- 其余 1,925 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
 - 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
   `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
   `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
@@ -490,15 +572,20 @@ golden：`tests/pg_distinct_order_limit.rs`（19 个用例）。
 - 括号 SELECT（`select_with_parens`）仍是静默桩：顶层 `(SELECT 1)` 会得到
   `Node::Empty`；但 `select_no_parens` 内若拿到非 `SelectStmt` 会显式报
   `parenthesized SELECT is not supported`（见 §5.2 风险表）。
-- FROM 只支持裸表与别名；JOIN/子查询/函数表/TABLESAMPLE/列别名表均显式拒绝。
-- WHERE/HAVING/ORDER BY/GROUP BY 的表达式受同一 `a_expr` 子集限制：只支持
+- FROM 支持裸表/别名与 JOIN 连接树（`CROSS` / `[INNER]` / `LEFT` / `RIGHT` /
+  `FULL [OUTER] JOIN … ON`，含括号连接树与连接别名）；`NATURAL JOIN` /
+  `JOIN … USING (…)` / 子查询 / 函数表 / `TABLESAMPLE` / 列别名表仍显式拒绝。
+  受控偏差：`CROSS JOIN` 在上游是 `JOIN_INNER`，本镜像产生
+  `JoinType::Cross`（语义等价，见 `docs/DEVIATIONS.md` D-32）。
+- WHERE/HAVING/ORDER BY/GROUP BY/ON 的表达式受同一 `a_expr` 子集限制：只支持
   常量、列引用与 6 种二元比较；AND/OR/NOT/LIKE/IS/BETWEEN/IN/算术、函数/
   子查询等 `a_expr`/`c_expr` 形式均显式拒绝。`LIMIT`/`OFFSET` 的计数表达式
   同样走 `a_expr`，因此 `LIMIT 1 + 1` 会被拒绝；带符号值经
-  `select_fetch_first_value` 的 `'+'/'-'` 规则显式拒绝。
-- `LIMIT`/`FETCH` 的 canonical 化（§4.3）会改变字节位置，故只有 canonical
-  输入参与 `parse -> unparse -> parse` 的 span 同构断言。
-- `unparse` 只覆盖 §4.1–§4.3 子集；子集外节点输出 `/* unsupported: … */` 标记。
+  `select_fetch_first_value` 的 `'+'/'-'` 规则显式拒绝。因此 JOIN 的复杂
+  `ON` 谓词（`a AND b`、`a = b AND c = d`、`IS NULL` 等）仍不可用。
+- `LIMIT`/`FETCH` 与 `INNER`/`OUTER` 噪音词的 canonical 化（§4.3/§4.4）会改变
+  字节位置，故只有 canonical 输入参与 `parse -> unparse -> parse` 的 span 同构断言。
+- `unparse` 只覆盖 §4.1–§4.4 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -521,6 +608,11 @@ golden：`tests/pg_distinct_order_limit.rs`（19 个用例）。
 | `SelectStmt.distinct_clause = [expr…]` | `SELECT DISTINCT ON (…) …` | 表达式列表 |
 | `SelectStmt.from_clause` | `FROM t, s.u AS x` | 表项逗号分隔 |
 | `RangeVar` | `[ONLY ][catalog.][schema.]relname [AS alias]` | `inh=false` 才输出 `ONLY`；别名用 `ColId` 引号口径 |
+| `JoinExpr { Inner }` | `larg JOIN rarg ON quals` | `INNER`/`OUTER` 噪音词 canonical 去掉 |
+| `JoinExpr { Left/Right/Full }` | `LEFT/RIGHT/FULL JOIN … ON …` | 同上 |
+| `JoinExpr { Cross }` | `larg CROSS JOIN rarg` | 无 `ON`；带 `quals` 时标记 unsupported |
+| `JoinExpr.alias` | `(连接树) AS x` | 连接别名必须括号形式 |
+| `JoinExpr.rarg: JoinExpr` | `(右子树连接树)` | `JOIN` 左结合，右子树必须括号 |
 | `A_Expr { kind: Op }` | `l OP r` | 嵌套 `A_Expr` 加括号；运算符取自 `name` 的 String 列表 |
 | `SelectStmt.where_clause` | `WHERE expr` | `Node::Empty` = 无 WHERE |
 | `SelectStmt.group_clause` | `GROUP BY [DISTINCT] e, …` | `GROUP BY ALL` canonical 化去掉 `ALL` |
@@ -541,7 +633,7 @@ golden：`tests/pg_distinct_order_limit.rs`（19 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第四片后 = 1,939）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第五片后 = 1,925）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -549,4 +641,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_from_where_roundtrip'
 # 7) 第四片 golden（DISTINCT/ORDER BY/LIMIT/OFFSET + GROUP BY/HAVING + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_distinct_order_limit'
+# 8) 第五片 golden（JOIN 族：各 jointype/括号/别名/链式 + 负例 span + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_join_roundtrip'
 ```
