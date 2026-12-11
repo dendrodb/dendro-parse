@@ -207,7 +207,7 @@ fn is_null_shapes() {
 fn in_predicate_shapes() {
     let t = parse_ok("SELECT a IN (1, 'x', b)");
     match field_expr(&t) {
-        Expr::PatternInExpr(PatternInExpr { expr, not, list, offset }) => {
+        Expr::PatternInExpr(PatternInExpr { expr, not, list, offset, .. }) => {
             assert!(!not);
             assert_eq!(*offset, 7);
             assert_eq!(column(expr), ("a", 7));
@@ -409,9 +409,6 @@ fn explicit_unsupported_paths() {
         ("SELECT a IS TRUE", "IS TRUE expression", 7, 8),
         ("SELECT a IS FALSE", "IS FALSE expression", 7, 8),
         ("SELECT (1, 2)", "row constructor", 7, 8),
-        ("SELECT (SELECT 1)", "subquery expression", 7, 17),
-        ("SELECT a = (SELECT 1)", "subquery expression", 11, 21),
-        ("SELECT a IN (SELECT 1)", "IN subquery", 7, 8),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {

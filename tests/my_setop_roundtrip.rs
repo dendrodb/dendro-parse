@@ -2,7 +2,8 @@
 //! 的 AST 形状与字节位置、`UNION`/`INTERSECT`/`EXCEPT` 的 `ALL`/`DISTINCT`
 //! 变体、括号操作数、左结合平铺（TiDB 语法无 INTERSECT 高优先级）、
 //! 尾操作数 `ORDER BY`/`LIMIT` 上提、canonical unparse、`parse -> unparse ->
-//! parse` 同构，以及负例 span / 显式拒绝（WITH/CTE、TABLE、VALUES）。
+//! parse` 同构，以及负例 span / 显式拒绝（TABLE、VALUES）。
+//! WITH/CTE 自查询组合片起支持（见 `my_compose_roundtrip`）。
 //!
 //! 账本：`docs/ACTION-TRANSLATION-MYSQL.md`（yyn 1465、1709–1710、1865–1868、
 //! 1882–1898、2237）。
@@ -411,31 +412,6 @@ fn negative_syntax_spans() {
 fn explicit_rejects_for_union_adjacent_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // WITH/CTE（普通 SELECT、括号 SELECT、集合运算三种入口）。
-        (
-            "WITH x AS (SELECT 1) SELECT * FROM x",
-            "WITH clause (CTE)",
-            0,
-            20,
-        ),
-        (
-            "WITH x AS (SELECT 1) (SELECT * FROM x)",
-            "WITH clause (CTE)",
-            0,
-            20,
-        ),
-        (
-            "WITH x AS (SELECT 1) SELECT * FROM x UNION SELECT 2",
-            "WITH clause (CTE)",
-            0,
-            20,
-        ),
-        (
-            "SELECT 1 UNION (WITH x AS (SELECT 1) SELECT * FROM x)",
-            "WITH clause (CTE)",
-            16,
-            36,
-        ),
         // TABLE 语句（含作为集合运算操作数）。
         ("TABLE t", "TABLE statement", 0, 5),
         ("TABLE t UNION SELECT 1", "TABLE statement", 0, 5),

@@ -35,7 +35,11 @@ fn from_join(tree: &ParseTree) -> &Join {
 fn table_source(node: &ResultSetNode) -> (&str, &str, &str, usize) {
     match node {
         ResultSetNode::TableSource(TableSource { source, as_name, offset }) => {
-            (source.schema.as_str(), source.name.as_str(), as_name.as_str(), *offset)
+            let t = match source.as_ref() {
+                ResultSetNode::TableName(t) => t,
+                other => panic!("expected TableName, got {other:?}"),
+            };
+            (t.schema.as_str(), t.name.as_str(), as_name.as_str(), *offset)
         }
         other => panic!("expected TableSource, got {other:?}"),
     }
@@ -445,13 +449,6 @@ fn explicit_unsupported_join_forms() {
             "LATERAL derived table",
             18,
             25,
-        ),
-        ("SELECT * FROM (SELECT 1) x", "subquery in FROM", 14, 24),
-        (
-            "SELECT * FROM t1 JOIN (SELECT 1) x ON TRUE",
-            "subquery in FROM",
-            22,
-            32,
         ),
         (
             "SELECT * FROM (t1)",

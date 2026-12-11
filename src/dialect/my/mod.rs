@@ -10,7 +10,7 @@
 //! 首关键字显式报 [`crate::error::ParseError::Unsupported`]（见 `lexer.rs`），
 //! 不静默当普通标识符。
 //!
-//! P2 状态（2026-12-12，十片）：词法（标识符/数字/字符串/关键字 +
+//! P2 状态（2026-12-12，十一篇）：词法（标识符/数字/字符串/关键字 +
 //! WHERE 片比较运算符 + JOIN 片连接关键字 + GROUP/HAVING/聚合函数名 +
 //! 集合运算 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML
 //! `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/DEFAULT/
@@ -30,8 +30,10 @@
 //! 聚合函数（`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/`AVG`）+ JOIN
 //! （`[INNER|CROSS] JOIN … ON` / `LEFT|RIGHT [OUTER] JOIN … ON` / 链式/逗号
 //! 连接 / 表别名）+ 集合运算（`UNION [ALL|DISTINCT]` / `INTERSECT` /
-//! `EXCEPT`、括号操作数与顶层 `(SELECT …)`；`WITH`/CTE、`TABLE`/`VALUES`
-//! 显式拒绝）+ DML（`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、
+//! `EXCEPT`、括号操作数与顶层 `(SELECT …)`）+ 查询组合（`WITH [RECURSIVE]`
+//! /CTE（SELECT/UPDATE/DELETE 与 `INSERT … WITH … SELECT`；递归仅结构性）、
+//! FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）+ DML
+//! （`INSERT INTO … VALUES`（多行）/`INSERT … SELECT`、
 //! 单表 `UPDATE … SET … [WHERE]`、单表 `DELETE FROM … [WHERE]`；
 //! `REPLACE`/`ON DUPLICATE KEY UPDATE`/`IGNORE`/优先级/`PARTITION`/多表/
 //! `ORDER BY`/`LIMIT` 显式拒绝）+ DDL（`CREATE TABLE` 列类型/可空/默认值/
@@ -47,9 +49,9 @@ pub mod bison_glue;
 #[allow(non_upper_case_globals)]
 pub mod lexer;
 // fork bison（coreseekdev/bison feat/lalr1-rust）-L rust 直出解析器。
-// 动作按规则族手译（P2 首片/WHERE/ORDER-LIMIT/JOIN/GROUP-AGG/集合运算/DML 片）；
-// 未译规则是空动作（默认 $$ = $1），但到达路径上的未译族已在动作里显式拒绝
-// （`yyerror` + `YYERROR`）。
+// 动作按规则族手译（P2 首片/WHERE/ORDER-LIMIT/JOIN/GROUP-AGG/集合运算/DML/
+// 查询组合片）；未译规则是空动作（默认 $$ = $1），但到达路径上的未译族已在
+// 动作里显式拒绝（`yyerror` + `YYERROR`）。
 #[allow(dead_code)]
 pub mod parser_gen;
 // 已支持 AST 子集的 canonical SQL 重建（parse -> unparse -> parse 同构）。
