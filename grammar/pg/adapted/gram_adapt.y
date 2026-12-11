@@ -10659,29 +10659,29 @@ opt_collate: COLLATE any_name						{
 
 opt_asc_desc: ASC							{
 // C:  $$ = SORTBY_ASC;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SortByDir::Asc.code();
 }
 			| DESC							{
 // C:  $$ = SORTBY_DESC;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SortByDir::Desc.code();
 }
 			| /*EMPTY*/						{
 // C:  $$ = SORTBY_DEFAULT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SortByDir::Default.code();
 }
 		;
 
 opt_nulls_order: NULLS_LA FIRST_P			{
 // C:  $$ = SORTBY_NULLS_FIRST;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SortByNulls::First.code();
 }
 			| NULLS_LA LAST_P				{
 // C:  $$ = SORTBY_NULLS_LAST;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SortByNulls::Last.code();
 }
 			| /*EMPTY*/						{
 // C:  $$ = SORTBY_NULLS_DEFAULT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SortByNulls::Default.code();
 }
 		;
 
@@ -16682,8 +16682,22 @@ $$ = $1;
 // C: 										NULL, NULL,
 // C: 										yyscanner);
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// ORDER BY 经 insertSelectOptions 插入（含“多 ORDER BY”检查）；
+// select_clause 若不是 SelectStmt（括号形式未译）显式拒绝，不静默丢子句。
+let mut stmt: ast::Node = $1;
+let sort_clause: Vec<ast::Node> = $2;
+let res = match &mut stmt {
+    ast::Node::SelectStmt(sel) =>
+        sel.insert_select_options(sort_clause, Vec::new(), None),
+    _ => Err("parenthesized SELECT is not supported"),
+};
+match res {
+    Ok(()) => { $$ = stmt; }
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| select_clause opt_sort_clause for_locking_clause opt_select_limit
 				{
@@ -16693,8 +16707,24 @@ $$ = $1;
 // C: 										NULL,
 // C: 										yyscanner);
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// for_locking_clause 的非空规则已显式拒绝；FOR READ ONLY 给 NIL。
+// opt_select_limit 为 NULL 时 $4 = None。
+let mut stmt: ast::Node = $1;
+let sort_clause: Vec<ast::Node> = $2;
+let locking_clause: Vec<ast::Node> = $3;
+let limit: Option<ast::SelectLimit> = $4;
+let res = match &mut stmt {
+    ast::Node::SelectStmt(sel) =>
+        sel.insert_select_options(sort_clause, locking_clause, limit),
+    _ => Err("parenthesized SELECT is not supported"),
+};
+match res {
+    Ok(()) => { $$ = stmt; }
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| select_clause opt_sort_clause select_limit opt_for_locking_clause
 				{
@@ -16704,8 +16734,22 @@ $$ = $1;
 // C: 										NULL,
 // C: 										yyscanner);
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut stmt: ast::Node = $1;
+let sort_clause: Vec<ast::Node> = $2;
+let limit: Option<ast::SelectLimit> = $3;
+let locking_clause: Vec<ast::Node> = $4;
+let res = match &mut stmt {
+    ast::Node::SelectStmt(sel) =>
+        sel.insert_select_options(sort_clause, locking_clause, limit),
+    _ => Err("parenthesized SELECT is not supported"),
+};
+match res {
+    Ok(()) => { $$ = stmt; }
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| with_clause select_clause
 				{
@@ -16715,8 +16759,9 @@ $$ = $1;
 // C: 										$1,
 // C: 										yyscanner);
 // C: 					$$ = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WITH 子句（WithClause/CTE）未翻译：显式拒绝，不静默丢 CTE。
+  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+  YYERROR();
 }
 			| with_clause select_clause sort_clause
 				{
@@ -16726,8 +16771,9 @@ $$ = $1;
 // C: 										$1,
 // C: 										yyscanner);
 // C: 					$$ = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WITH 子句（WithClause/CTE）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+  YYERROR();
 }
 			| with_clause select_clause opt_sort_clause for_locking_clause opt_select_limit
 				{
@@ -16737,8 +16783,9 @@ $$ = $1;
 // C: 										$1,
 // C: 										yyscanner);
 // C: 					$$ = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WITH 子句（WithClause/CTE）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+  YYERROR();
 }
 			| with_clause select_clause opt_sort_clause select_limit opt_for_locking_clause
 				{
@@ -16748,8 +16795,9 @@ $$ = $1;
 // C: 										$1,
 // C: 										yyscanner);
 // C: 					$$ = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WITH 子句（WithClause/CTE）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+  YYERROR();
 }
 		;
 
@@ -16809,16 +16857,25 @@ simple_select:
 // C: 					n->havingClause = $8;
 // C: 					n->windowClause = $9;
 // C: 					$$ = (Node *) n;
-// 本片：$4 into_clause / $7 group_clause / $8 having_clause / $9 window_clause
-// 的对应用户规则仍未翻译（空规则桩 = 上游 NULL/NIL/空列表），这里不读取，
-// 保持 AST 默认值；见 docs/ACTION-TRANSLATION.md §5.2 风险表。
+// $4 into_clause / $7 group_clause / $8 having_clause / $9 window_clause 对应的
+// 规则均已直译：空形态给 NULL/NIL/空列表；非空形态（INTO/WINDOW）在规则动作里
+// 显式拒绝，因此这里读到的都是上游默认值。
 let target_list: Vec<ast::Node> = $3;
+let into_clause: ast::Node = $4;
 let from_clause: Vec<ast::Node> = $5;
 let where_clause: ast::Node = $6;
+let group: ast::GroupClause = $7;
+let having_clause: ast::Node = $8;
+let window_clause: Vec<ast::Node> = $9;
 let mut n = ast::SelectStmt::default();
 n.target_list = target_list;
+n.into_clause = Box::new(into_clause);
 n.from_clause = from_clause;
 n.where_clause = Box::new(where_clause);
+n.group_clause = group.list;
+n.group_distinct = group.distinct;
+n.having_clause = Box::new(having_clause);
+n.window_clause = window_clause;
 $$ = ast::Node::SelectStmt(Box::new(n));
 }
 			| SELECT distinct_clause target_list
@@ -16838,8 +16895,25 @@ $$ = ast::Node::SelectStmt(Box::new(n));
 // C: 					n->havingClause = $8;
 // C: 					n->windowClause = $9;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let distinct_clause: Vec<ast::Node> = $2;
+let target_list: Vec<ast::Node> = $3;
+let into_clause: ast::Node = $4;
+let from_clause: Vec<ast::Node> = $5;
+let where_clause: ast::Node = $6;
+let group: ast::GroupClause = $7;
+let having_clause: ast::Node = $8;
+let window_clause: Vec<ast::Node> = $9;
+let mut n = ast::SelectStmt::default();
+n.distinct_clause = distinct_clause;
+n.target_list = target_list;
+n.into_clause = Box::new(into_clause);
+n.from_clause = from_clause;
+n.where_clause = Box::new(where_clause);
+n.group_clause = group.list;
+n.group_distinct = group.distinct;
+n.having_clause = Box::new(having_clause);
+n.window_clause = window_clause;
+$$ = ast::Node::SelectStmt(Box::new(n));
 }
 			| values_clause							{
 // C:  $$ = $1;
@@ -16906,8 +16980,9 @@ with_clause:
 // C: 				$$->ctes = $2;
 // C: 				$$->recursive = false;
 // C: 				$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WITH 子句（WithClause/CTE/SEARCH/CYCLE）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+  YYERROR();
 }
 		| WITH_LA cte_list
 			{
@@ -16916,8 +16991,9 @@ with_clause:
 // C: 				$$->ctes = $2;
 // C: 				$$->recursive = false;
 // C: 				$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WITH 子句（WithClause/CTE/SEARCH/CYCLE）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+  YYERROR();
 }
 		| WITH RECURSIVE cte_list
 			{
@@ -16926,8 +17002,9 @@ with_clause:
 // C: 				$$->ctes = $3;
 // C: 				$$->recursive = true;
 // C: 				$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WITH 子句（WithClause/CTE/SEARCH/CYCLE）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "WITH clause is not supported");
+  YYERROR();
 }
 		;
 
@@ -17074,13 +17151,14 @@ into_clause:
 // C: 					$$->tableSpaceName = NULL;
 // C: 					$$->viewQuery = NULL;
 // C: 					$$->skipData = false;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // SELECT INTO（IntoClause）未翻译：显式拒绝，不静默丢目标表。
+  yyerror(&yyflocs[(1) - 1], "INTO clause in SELECT is not supported");
+  YYERROR();
 }
 			| /*EMPTY*/
 				{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -17176,15 +17254,15 @@ opt_table:	TABLE
 set_quantifier:
 			ALL										{
 // C:  $$ = SET_QUANTIFIER_ALL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SetQuantifier::All;
 }
 			| DISTINCT								{
 // C:  $$ = SET_QUANTIFIER_DISTINCT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SetQuantifier::Distinct;
 }
 			| /*EMPTY*/								{
 // C:  $$ = SET_QUANTIFIER_DEFAULT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SetQuantifier::Default;
 }
 		;
 
@@ -17194,11 +17272,12 @@ set_quantifier:
 distinct_clause:
 			DISTINCT								{
 // C:  $$ = list_make1(NIL);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// list_make1(NIL) 在 Rust 里 = 只含一个 Node::Empty 的列表。
+$$ = vec![ast::Node::Empty];
 }
 			| DISTINCT ON '(' expr_list ')'			{
 // C:  $$ = $4;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $4;
 }
 		;
 
@@ -17210,40 +17289,44 @@ opt_all_clause:
 opt_distinct_clause:
 			distinct_clause							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| opt_all_clause						{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 opt_sort_clause:
 			sort_clause								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 sort_clause:
 			ORDER BY sortby_list					{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $3;
 }
 		;
 
 sortby_list:
 			sortby									{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let sb: ast::SortBy = $1;
+$$ = vec![ast::Node::SortBy(sb)];
 }
 			| sortby_list ',' sortby				{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let sb: ast::SortBy = $3;
+list.push(ast::Node::SortBy(sb));
+$$ = list;
 }
 		;
 
@@ -17256,8 +17339,9 @@ sortby:		a_expr USING qual_all_Op opt_nulls_order
 // C: 					$$->sortby_nulls = $4;
 // C: 					$$->useOp = $3;
 // C: 					$$->location = @3;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // ORDER BY ... USING <op>（qual_all_Op/操作符名族）未翻译：显式拒绝。
+  yyerror(&yyflocs[(2) - 1], "ORDER BY USING operator is not supported");
+  YYERROR();
 }
 			| a_expr opt_asc_desc opt_nulls_order
 				{
@@ -17268,8 +17352,16 @@ sortby:		a_expr USING qual_all_Op opt_nulls_order
 // C: 					$$->sortby_nulls = $3;
 // C: 					$$->useOp = NIL;
 // C: 					$$->location = -1;		/* no operator */
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let expr: ast::Node = $1;
+let dir: ast::SortByDir = ast::SortByDir::from_code($2);
+let nulls: ast::SortByNulls = ast::SortByNulls::from_code($3);
+let mut sb = ast::SortBy::default();
+sb.node = Box::new(expr);
+sb.sortby_dir = dir;
+sb.sortby_nulls = nulls;
+sb.use_op = Vec::new();
+sb.location = -1;
+$$ = sb;
 }
 		;
 
@@ -17280,23 +17372,44 @@ select_limit:
 
 // C: 					$$ = $1;
 // C: 					($$)->limitOffset = $2;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// <selectlimit> 的 union 载荷是 Option（opt_select_limit 的空形态为 NULL）；
+// limit_clause 一定产 Some，None 说明是未译路径，显式报错而非静默。
+let n0: Option<ast::SelectLimit> = $1;
+let offset: ast::Node = $2;
+let mut n = match n0 {
+    Some(n) => n,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: limit_clause produced no SelectLimit");
+        YYERROR();
+        ast::SelectLimit::default()
+    }
+};
+n.limit_offset = Box::new(offset);
+$$ = Some(n);
 }
 			| offset_clause limit_clause
 				{
 
 // C: 					$$ = $2;
 // C: 					($$)->limitOffset = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let offset: ast::Node = $1;
+let n0: Option<ast::SelectLimit> = $2;
+let mut n = match n0 {
+    Some(n) => n,
+    None => {
+        yyerror(&yyflocs[(2) - 1], "internal: limit_clause produced no SelectLimit");
+        YYERROR();
+        ast::SelectLimit::default()
+    }
+};
+n.limit_offset = Box::new(offset);
+$$ = Some(n);
 }
 			| limit_clause
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| offset_clause
 				{
@@ -17307,19 +17420,22 @@ select_limit:
 // C: 					n->limitCount = NULL;
 // C: 					n->limitOption = LIMIT_OPTION_COUNT;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::SelectLimit::default();
+n.limit_offset = Box::new($1);
+n.limit_count = Box::new(ast::Node::Empty);
+n.limit_option = ast::LimitOption::Count;
+$$ = Some(n);
 }
 		;
 
 opt_select_limit:
 			select_limit						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /* EMPTY */						{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = None;
 }
 		;
 
@@ -17333,8 +17449,11 @@ limit_clause:
 // C: 					n->limitCount = $2;
 // C: 					n->limitOption = LIMIT_OPTION_COUNT;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::SelectLimit::default();
+n.limit_offset = Box::new(ast::Node::Empty);
+n.limit_count = Box::new($2);
+n.limit_option = ast::LimitOption::Count;
+$$ = Some(n);
 }
 			| LIMIT select_limit_value ',' select_offset_value
 				{
@@ -17345,8 +17464,9 @@ limit_clause:
 // C: 							 errmsg("LIMIT #,# syntax is not supported"),
 // C: 							 errhint("Use separate LIMIT and OFFSET clauses."),
 // C: 							 parser_errposition(@1)));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 上游同一语义：LIMIT #,# 禁用（文案与上游一致）。
+  yyerror(&yyflocs[(1) - 1], "LIMIT #,# syntax is not supported");
+  YYERROR();
 }
 			/* SQL:2008 syntax */
 			/* to avoid shift/reduce conflicts, handle the optional value with
@@ -17364,8 +17484,11 @@ limit_clause:
 // C: 					n->limitCount = $3;
 // C: 					n->limitOption = LIMIT_OPTION_COUNT;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::SelectLimit::default();
+n.limit_offset = Box::new(ast::Node::Empty);
+n.limit_count = Box::new($3);
+n.limit_option = ast::LimitOption::Count;
+$$ = Some(n);
 }
 			| FETCH first_or_next select_fetch_first_value row_or_rows WITH TIES
 				{
@@ -17376,8 +17499,11 @@ limit_clause:
 // C: 					n->limitCount = $3;
 // C: 					n->limitOption = LIMIT_OPTION_WITH_TIES;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::SelectLimit::default();
+n.limit_offset = Box::new(ast::Node::Empty);
+n.limit_count = Box::new($3);
+n.limit_option = ast::LimitOption::WithTies;
+$$ = Some(n);
 }
 			| FETCH first_or_next row_or_rows ONLY
 				{
@@ -17388,8 +17514,14 @@ limit_clause:
 // C: 					n->limitCount = makeIntConst(1, -1);
 // C: 					n->limitOption = LIMIT_OPTION_COUNT;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::SelectLimit::default();
+n.limit_offset = Box::new(ast::Node::Empty);
+let mut c = ast::AConst::default();
+c.ival = 1;
+c.location = -1;
+n.limit_count = Box::new(ast::Node::AConst(c));
+n.limit_option = ast::LimitOption::Count;
+$$ = Some(n);
 }
 			| FETCH first_or_next row_or_rows WITH TIES
 				{
@@ -17400,8 +17532,14 @@ limit_clause:
 // C: 					n->limitCount = makeIntConst(1, -1);
 // C: 					n->limitOption = LIMIT_OPTION_WITH_TIES;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::SelectLimit::default();
+n.limit_offset = Box::new(ast::Node::Empty);
+let mut c = ast::AConst::default();
+c.ival = 1;
+c.location = -1;
+n.limit_count = Box::new(ast::Node::AConst(c));
+n.limit_option = ast::LimitOption::WithTies;
+$$ = Some(n);
 }
 		;
 
@@ -17409,35 +17547,38 @@ offset_clause:
 			OFFSET select_offset_value
 				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			/* SQL:2008 syntax */
 			| OFFSET select_fetch_first_value row_or_rows
 				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 		;
 
 select_limit_value:
 			a_expr									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| ALL
 				{
 
 // C: 					/* LIMIT ALL is represented as a NULL constant */
 // C: 					$$ = makeNullAConst(@1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// makeNullAConst：isnull=true 的 A_Const，位置 = ALL 的起点。
+let mut c = ast::AConst::default();
+c.isnull = true;
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 		;
 
 select_offset_value:
 			a_expr									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -17460,49 +17601,59 @@ select_offset_value:
 select_fetch_first_value:
 			c_expr									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| '+' I_or_F_const
 				{
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", NULL, $2, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 一元 +/- 运算族未翻译（A_Expr 一元形态）；显式拒绝，不静默丢符号。
+  yyerror(&yyflocs[(1) - 1], "signed FETCH/OFFSET value is not supported");
+  YYERROR();
 }
 			| '-' I_or_F_const
 				{
 // C:  $$ = doNegate($2, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 一元 +/- 运算族未翻译（doNegate 的 A_Const 取负分支）；显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "signed FETCH/OFFSET value is not supported");
+  YYERROR();
 }
 		;
 
 I_or_F_const:
 			Iconst									{
 // C:  $$ = makeIntConst($1,@1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.ival = $1;
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 			| FCONST								{
 // C:  $$ = makeFloatConst($1,@1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::AConst::default();
+c.fval = Some($1);
+c.location = @1.first as i32;
+$$ = ast::Node::AConst(c);
 }
 		;
 
 /* noise words */
 row_or_rows: ROW									{
 // C:  $$ = 0;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 0;
 }
 			| ROWS									{
 // C:  $$ = 0;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 0;
 }
 		;
 
 first_or_next: FIRST_P								{
 // C:  $$ = 0;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 0;
 }
 			| NEXT									{
 // C:  $$ = 0;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 0;
 }
 		;
 
@@ -17536,8 +17687,12 @@ group_clause:
 // C: 					n->distinct = $3 == SET_QUANTIFIER_DISTINCT;
 // C: 					n->list = $4;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let quant: ast::SetQuantifier = $3;
+let list: Vec<ast::Node> = $4;
+let mut n = ast::GroupClause::default();
+n.distinct = quant == ast::SetQuantifier::Distinct;
+n.list = list;
+$$ = n;
 }
 			| /*EMPTY*/
 				{
@@ -17547,42 +17702,56 @@ group_clause:
 // C: 					n->distinct = false;
 // C: 					n->list = NIL;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::GroupClause::default();
+n.distinct = false;
+n.list = Vec::new();
+$$ = n;
 }
 		;
 
 group_by_list:
 			group_by_item							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let item: ast::Node = $1;
+$$ = vec![item];
 }
 			| group_by_list ',' group_by_item		{
 // C:  $$ = lappend($1,$3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let item: ast::Node = $3;
+list.push(item);
+$$ = list;
 }
 		;
 
 group_by_item:
 			a_expr									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| empty_grouping_set					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // GROUP BY ()（GroupingSet EMPTY）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "grouping set in GROUP BY is not supported");
+  YYERROR();
 }
 			| cube_clause							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // GROUP BY CUBE（GroupingSet）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "CUBE in GROUP BY is not supported");
+  YYERROR();
 }
 			| rollup_clause							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // GROUP BY ROLLUP（GroupingSet）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "ROLLUP in GROUP BY is not supported");
+  YYERROR();
 }
 			| grouping_sets_clause					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // GROUP BY GROUPING SETS（GroupingSet）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "GROUPING SETS in GROUP BY is not supported");
+  YYERROR();
 }
 		;
 
@@ -17591,8 +17760,10 @@ empty_grouping_set:
 				{
 
 // C: 					$$ = (Node *) makeGroupingSet(GROUPING_SET_EMPTY, NIL, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 空 grouping set（GROUP BY ()）未翻译：显式拒绝（由 group_by_item 兜底，
+  // 这里再报一次，防止直接归约路径静默变成 Node::Empty）。
+  yyerror(&yyflocs[(1) - 1], "empty grouping set in GROUP BY is not supported");
+  YYERROR();
 }
 		;
 
@@ -17607,8 +17778,9 @@ rollup_clause:
 				{
 
 // C: 					$$ = (Node *) makeGroupingSet(GROUPING_SET_ROLLUP, $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // ROLLUP（GroupingSet）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "ROLLUP in GROUP BY is not supported");
+  YYERROR();
 }
 		;
 
@@ -17617,8 +17789,9 @@ cube_clause:
 				{
 
 // C: 					$$ = (Node *) makeGroupingSet(GROUPING_SET_CUBE, $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // CUBE（GroupingSet）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "CUBE in GROUP BY is not supported");
+  YYERROR();
 }
 		;
 
@@ -17627,52 +17800,57 @@ grouping_sets_clause:
 				{
 
 // C: 					$$ = (Node *) makeGroupingSet(GROUPING_SET_SETS, $4, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // GROUPING SETS（GroupingSet）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "GROUPING SETS in GROUP BY is not supported");
+  YYERROR();
 }
 		;
 
 having_clause:
 			HAVING a_expr							{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
 for_locking_clause:
 			for_locking_items						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| FOR READ ONLY							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 opt_for_locking_clause:
 			for_locking_clause						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /* EMPTY */							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 for_locking_items:
 			for_locking_item						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // FOR UPDATE / FOR SHARE 等锁定子句（LockingClause）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "FOR UPDATE/SHARE is not supported");
+  YYERROR();
 }
 			| for_locking_items for_locking_item	{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // 锁定子句（LockingClause）未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "FOR UPDATE/SHARE is not supported");
+  YYERROR();
 }
 		;
 
@@ -21601,11 +21779,13 @@ filter_clause:
 window_clause:
 			WINDOW window_definition_list			{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // WINDOW 子句（WindowDef）未翻译：显式拒绝，不静默丢窗口定义。
+  yyerror(&yyflocs[(1) - 1], "WINDOW clause is not supported");
+  YYERROR();
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -22106,15 +22286,17 @@ expr_list:	a_expr
 				{
 
 // C: 					$$ = list_make1($1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let expr: ast::Node = $1;
+$$ = vec![expr];
 }
 			| expr_list ',' a_expr
 				{
 
 // C: 					$$ = lappend($1, $3);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let expr: ast::Node = $3;
+list.push(expr);
+$$ = list;
 }
 		;
 

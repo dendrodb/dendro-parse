@@ -8,14 +8,24 @@
 //!   `B'...'` / `X'...'` 前缀；标识符仅在语法位置不接受该关键字（或非常规
 //!   字符）时加双引号，裸写关键字不改变再解析结果；
 //! - `SELECT *` 由 `ColumnRef { fields: [A_Star] }` 还原为 `*`；
-//! - FROM 项为 `RangeVar`：`[ONLY ][catalog.][schema.]relname [AS alias]`；
+//! - FROM 项为 `RangeVar`：`[ONLY ][catalog.][schema.]relname [AS alias]`;
 //! - WHERE 为二元 `A_Expr`：`l OP r`（嵌套比较加括号）；
+//! - `DISTINCT` / `DISTINCT ON (…)`、`GROUP BY [DISTINCT] …`、`HAVING …`、
+//!   `ORDER BY … [ASC|DESC] [NULLS FIRST|LAST]` 按原语义重建；
+//! - `LIMIT`/`OFFSET` 统一渲染为 `LIMIT <expr>` / `OFFSET <expr>`（顺序固定
+//!   LIMIT 在前）；`FETCH FIRST … ONLY` 的计数与 `LIMIT n` 同形，canonical 化
+//!   为 `LIMIT n`；没有显式计数的 `FETCH FIRST ROW ONLY`（上游
+//!   `makeIntConst(1, -1)`）保留 `FETCH` 形态以维持 `location = -1`；
+//!   `WITH TIES` 只能渲染为 `FETCH FIRST … ROWS WITH TIES`；
 //! - 别名统一渲染为 `AS <name>`（`BareColLabel` / 裸表别名的 AST 语义等价）。
 //!
 //! 子集外的 AST 节点渲染为 `/* unsupported: <kind> */` 显式标记，绝不静默
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
-use super::ast::{AConst, AExpr, AExprKind, ColumnRef, Node, ParseTree, RangeVar, SelectStmt};
+use super::ast::{
+    AConst, AExpr, AExprKind, ColumnRef, LimitOption, Node, ParseTree, RangeVar, SelectStmt,
+    SortBy, SortByDir, SortByNulls,
+};
 use super::keywords_gen::KEYWORDS;
 
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -40,6 +50,7 @@ fn stmt_sql(node: &Node) -> String {
 
 fn select_sql(sel: &SelectStmt) -> String {
     let mut out = String::from("SELECT");
+    out.push_str(&distinct_sql(sel));
     if !sel.target_list.is_empty() {
         out.push(' ');
         for (i, t) in sel.target_list.iter().enumerate() {
@@ -62,18 +73,163 @@ fn select_sql(sel: &SelectStmt) -> String {
         out.push_str(" WHERE ");
         out.push_str(&expr_sql(&sel.where_clause));
     }
-    // 本片未直译的子句在 AST 里是默认值；若有人手工填入则显式标记，
+    if !sel.group_clause.is_empty() {
+        out.push_str(" GROUP BY ");
+        if sel.group_distinct {
+            out.push_str("DISTINCT ");
+        }
+        for (i, e) in sel.group_clause.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&expr_sql(e));
+        }
+    }
+    if !sel.having_clause.is_empty() {
+        out.push_str(" HAVING ");
+        out.push_str(&expr_sql(&sel.having_clause));
+    }
+    if !sel.sort_clause.is_empty() {
+        out.push_str(" ORDER BY ");
+        for (i, s) in sel.sort_clause.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&sortby_sql(s));
+        }
+    }
+    out.push_str(&limit_sql(sel));
+    // 未直译/未建模的子句在 AST 里是默认值；若有人手工填入则显式标记，
     // 避免 unparse 静默丢掉子句。
-    let unsupported_clauses = !sel.distinct_clause.is_empty()
-        || !sel.into_clause.is_empty()
-        || !sel.group_clause.is_empty()
-        || sel.group_distinct
-        || !sel.having_clause.is_empty()
-        || !sel.window_clause.is_empty();
+    let unsupported_clauses = !sel.into_clause.is_empty()
+        || !sel.window_clause.is_empty()
+        || (sel.group_distinct && sel.group_clause.is_empty());
     if unsupported_clauses {
         out.push_str(" /* unsupported: select clauses */");
     }
     out
+}
+
+/// `DISTINCT` 子句：`[Node::Empty]` = 上游 `list_make1(NIL)`（所有目标列）；
+/// 表达式列表 = `DISTINCT ON (…)`；空列表 = 无 DISTINCT。
+fn distinct_sql(sel: &SelectStmt) -> String {
+    if sel.distinct_clause.is_empty() {
+        return String::new();
+    }
+    if sel.distinct_clause.len() == 1 && sel.distinct_clause[0].is_empty() {
+        return " DISTINCT".to_string();
+    }
+    let mut out = String::from(" DISTINCT ON (");
+    for (i, e) in sel.distinct_clause.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(e));
+    }
+    out.push(')');
+    out
+}
+
+/// `ORDER BY` 列表项：`expr [ASC|DESC] [NULLS FIRST|LAST]`。
+///
+/// 上游 `sortby: a_expr opt_asc_desc opt_nulls_order` 的 `location` 恒为 -1，
+/// 因此重建只依赖表达式与两个枚举。`USING op` 形态（`use_op` 非空 /
+/// `SORTBY_USING`）本片未支持，显式标记。
+fn sortby_sql(node: &Node) -> String {
+    match node {
+        Node::SortBy(sb) => sortby_item_sql(sb),
+        other => unsupported(other),
+    }
+}
+
+fn sortby_item_sql(sb: &SortBy) -> String {
+    if sb.sortby_dir == SortByDir::Using || !sb.use_op.is_empty() {
+        return "/* unsupported: SortBy USING */".to_string();
+    }
+    if sb.node.is_empty() {
+        return "/* unsupported: SortBy node */".to_string();
+    }
+    let mut out = expr_sql(&sb.node);
+    match sb.sortby_dir {
+        SortByDir::Asc => out.push_str(" ASC"),
+        SortByDir::Desc => out.push_str(" DESC"),
+        _ => {}
+    }
+    match sb.sortby_nulls {
+        SortByNulls::First => out.push_str(" NULLS FIRST"),
+        SortByNulls::Last => out.push_str(" NULLS LAST"),
+        _ => {}
+    }
+    out
+}
+
+/// `LIMIT` / `OFFSET`（含 `FETCH FIRST` 的上游两种计数形态）。
+///
+/// - 顺序固定：先 `LIMIT` 后 `OFFSET`（上游 AST 不记录书写顺序）；
+/// - `LIMIT ALL` 与 `LIMIT NULL` 在上游都是 `isnull` 常量，统一渲染 `LIMIT NULL`；
+/// - 没有显式计数的 `FETCH FIRST ROW ONLY` 上游是 `makeIntConst(1, -1)`，
+///   保留 `FETCH` 形态才能再解析回同样的 `location = -1`；
+/// - `WITH TIES` 只能渲染为 `FETCH FIRST … ROWS WITH TIES`。
+fn limit_sql(sel: &SelectStmt) -> String {
+    let count_empty = sel.limit_count.is_empty();
+    let offset_empty = sel.limit_offset.is_empty();
+    match sel.limit_option {
+        LimitOption::Default => {
+            if count_empty && offset_empty {
+                String::new()
+            } else {
+                " /* unsupported: limit option */".to_string()
+            }
+        }
+        LimitOption::Count => {
+            let mut out = String::new();
+            if !count_empty {
+                if is_untracked_one(&sel.limit_count) {
+                    out.push_str(" FETCH FIRST ROW ONLY");
+                } else {
+                    out.push_str(" LIMIT ");
+                    out.push_str(&expr_sql(&sel.limit_count));
+                }
+            } else if offset_empty {
+                out.push_str(" /* unsupported: empty limit */");
+            }
+            if !offset_empty {
+                out.push_str(" OFFSET ");
+                out.push_str(&expr_sql(&sel.limit_offset));
+            }
+            out
+        }
+        LimitOption::WithTies => {
+            let mut out = String::new();
+            if count_empty {
+                out.push_str(" /* unsupported: FETCH WITH TIES without count */");
+            } else if is_untracked_one(&sel.limit_count) {
+                out.push_str(" FETCH FIRST ROW WITH TIES");
+            } else {
+                out.push_str(" FETCH FIRST ");
+                out.push_str(&expr_sql(&sel.limit_count));
+                out.push_str(" ROWS WITH TIES");
+            }
+            if !offset_empty {
+                out.push_str(" OFFSET ");
+                out.push_str(&expr_sql(&sel.limit_offset));
+            }
+            out
+        }
+    }
+}
+
+/// 上游 `FETCH FIRST ROW ONLY/WITH TIES`（无计数）的标记：`makeIntConst(1, -1)`。
+/// 正常字面量 `1` 的 `location >= 0`，因此不会与 `LIMIT 1` 混淆。
+fn is_untracked_one(node: &Node) -> bool {
+    matches!(node, Node::AConst(c)
+        if c.ival == 1
+            && !c.isnull
+            && c.fval.is_none()
+            && c.sval.is_none()
+            && c.bool.is_none()
+            && c.bsval.is_none()
+            && c.location == -1)
 }
 
 fn target_sql(node: &Node) -> String {
@@ -302,5 +458,6 @@ fn node_kind(node: &Node) -> &'static str {
         Node::ColumnRef(_) => "ColumnRef",
         Node::RangeVar(_) => "RangeVar",
         Node::AExpr(_) => "A_Expr",
+        Node::SortBy(_) => "SortBy",
     }
 }

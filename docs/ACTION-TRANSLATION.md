@@ -3,7 +3,8 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第三片：`SELECT *` + 基础 FROM/WHERE + 显式拒绝）。
+> 账本更新时间：2026-12-12（第四片：`DISTINCT`/`ORDER BY`/`LIMIT`/`OFFSET` +
+> `GROUP BY`/`HAVING` + 新显式拒绝族）。
 
 ## 1. 机制：C 动作如何映射到生成桩
 
@@ -99,11 +100,12 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第三片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第四片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 c211c3f160bc62b36a7ebf3592be06d2ef21566a41e3dc6268982e216b1a0ce4`，
-  生成物 `55,802` 行，`grep -c "TODO(adapt)"` = `2,023`。
-  （注意：`-o` 路径会写进生成物注释，可复现性比较必须使用同一路径。）
+  `sha256 d2827735b156802c3bc3ac7b243032fdf9942804732517bf0266862a398356c9`，
+  生成物 `55,984` 行，`grep -c "TODO(adapt)"` = `1,939`。
+  （第三片基线：`c211c3f1…` / 55,802 行 / 2,023 桩。注意：`-o` 路径会写进
+  生成物注释，可复现性比较必须使用同一路径。）
 - **不要**对 `gram_adapt.y` 重跑 `scripts/adapt-for-rust-bison.py`：该脚本会把
   非空 Rust 动作重新注释化（脚本头注释已声明“翻译开始后仅手工维护 adapted 文件”）。
 - 改动 `parser_gen.rs` 后跑 `cargo test -p dendro-parse` 全量门禁。
@@ -210,16 +212,75 @@ golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
   带括号的 WHERE 可解析但 unparse 会去掉括号，字节位置随之变化，不属于
   同构用例（与上游“括号不入 AST”一致）。
 
-## 5. 覆盖账本（2026-12-12 第三片）
+## 4.3 切片四：`DISTINCT` / `ORDER BY` / `LIMIT` / `OFFSET` + `GROUP BY` / `HAVING`
+
+golden：`tests/pg_distinct_order_limit.rs`（19 个用例）。
+
+- `SELECT DISTINCT`：`distinct_clause: DISTINCT` 直译为
+  `distinct_clause = [Node::Empty]`（对应上游 `list_make1(NIL)` 的
+  “所有目标列”占位）；`DISTINCT ON (expr_list)` 直译为表达式列表
+  （`expr_list` ×2 同批直译）。`simple_select` 的 DISTINCT 产生式（用户规则
+  1679）按上游逐字段构造 `SelectStmt`。
+- `ORDER BY`：`sort_clause` / `sortby_list` / `sortby: a_expr opt_asc_desc
+  opt_nulls_order` 直译；`opt_asc_desc` / `opt_nulls_order` 以 `<ival>` 携带
+  上游枚举序号（`ast::SortByDir::code/from_code`、
+  `ast::SortByNulls::code/from_code`）。`SortBy.location` 按上游恒为 `-1`
+  （“no operator”），`useOp = NIL`。`sortby: a_expr USING qual_all_Op …`
+  依赖操作符名族（`qual_all_Op`/`all_Op` 未译），显式拒绝。
+- `LIMIT`/`OFFSET`：PG 16 的 `SelectLimit` 私有结构在 Rust 镜像为
+  `ast::SelectLimit { limit_offset, limit_count, limit_option }`；
+  `select_limit` ×4（LIMIT+OFFSET 两种书写顺序 / 仅 LIMIT / 仅 OFFSET）、
+  `opt_select_limit`（空形态 `None` = 上游 NULL）、`limit_clause` ×6、
+  `offset_clause` ×2、`select_limit_value`（`a_expr` / `LIMIT ALL` →
+  `makeNullAConst(@1)`）、`select_offset_value`、`select_fetch_first_value`
+  （`c_expr` 形态）、`I_or_F_const`、`row_or_rows`、`first_or_next` 全部直译。
+  - `FETCH FIRST n ROWS ONLY` → `limit_option=Count`、`limit_count` 为计数表达式；
+  - `FETCH FIRST ROW ONLY`（无计数）→ `makeIntConst(1, -1)`（位置 -1）；
+  - `FETCH … WITH TIES` → `limit_option=WithTies`（带 `ORDER BY` 才合法，
+    校验在 `insertSelectOptions` 镜像里）；
+  - `LIMIT #,#` 按上游同一文案 `LIMIT #,# syntax is not supported` 拒绝；
+  - `'+'/'-' I_or_F_const`（一元取负/取正族未译）显式拒绝
+    `signed FETCH/OFFSET value is not supported`。
+- `insertSelectOptions`：`ast::SelectStmt::insert_select_options` 逐条镜像
+  上游检查（多 ORDER BY / 多 OFFSET / 多 LIMIT / 多 limit option、`WITH TIES`
+  必须带 ORDER BY）；`select_no_parens` 的三条非 WITH 产生式（用户规则
+  1669–1671）直译，`select_clause` 若不是 `SelectStmt`（括号 SELECT 未译）
+  显式拒绝 `parenthesized SELECT is not supported`。
+- `GROUP BY` / `HAVING`：`group_clause` ×2（`ast::GroupClause{distinct,list}`）、
+  `group_by_list` ×2、`group_by_item: a_expr`、`having_clause` ×2 直译；
+  `set_quantifier` ×3 直译为 `ast::SetQuantifier`。`GROUP BY ()` / `CUBE` /
+  `ROLLUP` / `GROUPING SETS`（GroupingSet 族）显式拒绝。
+- 新显式拒绝族（防止静默丢子句，均 `yyerror` + `YYERROR`）：
+  `WITH`（with_clause ×3 + select_no_parens 的 4 条 WITH 产生式）、
+  `SELECT … INTO`、`WINDOW`、`FOR UPDATE/SHARE`（`FOR READ ONLY` 上游即 NIL，
+  正常接受且不产生 AST 字段）、以及上文的 USING / grouping set / `LIMIT #,#`
+  / 带符号 FETCH 值。
+- canonical unparse（`src/dialect/pg/unparse.rs`）：
+  `SELECT [DISTINCT [ON (…)]] targets [FROM] [WHERE] [GROUP BY [DISTINCT] …]
+  [HAVING] [ORDER BY expr [ASC|DESC] [NULLS FIRST|LAST]] [LIMIT] [OFFSET]`。
+  口径：
+  - `LIMIT` 恒在 `OFFSET` 前（上游 AST 不记录书写顺序）；
+  - `LIMIT ALL` 与 `LIMIT NULL` 同形，统一渲染 `LIMIT NULL`；
+  - `FETCH FIRST n ROWS ONLY` 与 `LIMIT n` 同形，统一渲染 `LIMIT n`；
+  - 无计数的 `FETCH FIRST ROW ONLY`（`location = -1`）保留 `FETCH` 形态，
+    否则无法再解析回同一 `location`；
+  - `WITH TIES` 只能渲染为 `FETCH FIRST … ROWS WITH TIES`；
+  - `ORDER BY … USING` / 非建模字段仍渲染 `/* unsupported: … */`。
+- roundtrip 口径：canonical 输入（unparse 输出与输入逐字节一致）的
+  `parse -> unparse -> parse` AST（含字节位置）同构；`LIMIT ALL` /
+  `FETCH FIRST n ROWS ONLY` / `GROUP BY ALL` / `OFFSET n ROWS` 等
+  “写法不同、AST 同形”的输入单独断言 canonical 文本与再解析结果。
+
+## 5. 覆盖账本（2026-12-12 第四片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **72 条已直译**（首片 16 + 第二片 28 + 第三片 28），**82 条为显式拒绝
-臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），**2,023 条仍是
-`TODO(adapt)` 桩**（72 + 82 + 2,023 = 2,177）。
+其中 **133 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61），
+**105 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
+**1,939 条仍是 `TODO(adapt)` 桩**（133 + 105 + 1,939 = 2,177）。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（72 条）
+### 5.1 已翻译（133 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -297,8 +358,69 @@ golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
 | 2050 / 2051 | `R_c_expr_4` | `c_expr: '(' a_expr ')' opt_indirection` | 空 indirection → `$$ = $2`；非空显式拒绝 |
 | 2278 / 2279 | `R_opt_indirection_1` | `opt_indirection: %empty` | `$$ = Vec::new()`（上游 `NIL`） |
 | 2279 / 2280 | `R_opt_indirection_2` | `opt_indirection: opt_indirection indirection_el` | `lappend` |
+| 1669 / 1670 | `R_select_no_parens_2` | `select_no_parens: select_clause sort_clause` | `insertSelectOptions($1,$2,NIL,NULL)` |
+| 1670 / 1671 | `R_select_no_parens_3` | `select_no_parens: select_clause opt_sort_clause for_locking_clause opt_select_limit` | 同上（`$2/$3/$4`） |
+| 1671 / 1672 | `R_select_no_parens_4` | `select_no_parens: select_clause opt_sort_clause select_limit opt_for_locking_clause` | 同上（`$2/$4/$3`） |
+| 1679 / 1680 | `R_simple_select_2` | `simple_select: SELECT distinct_clause … group_clause having_clause window_clause` | 构造 `SelectStmt`（distinct/group/having 全填） |
+| 1703 / 1704 | `R_into_clause_2` | `into_clause: %empty` | `Node::Empty`（上游 `NULL`） |
+| 1715 / 1716 | `R_set_quantifier_1` | `set_quantifier: ALL` | `SetQuantifier::All` |
+| 1716 / 1717 | `R_set_quantifier_2` | `set_quantifier: DISTINCT` | `SetQuantifier::Distinct` |
+| 1717 / 1718 | `R_set_quantifier_3` | `set_quantifier: %empty` | `SetQuantifier::Default` |
+| 1718 / 1719 | `R_distinct_clause_1` | `distinct_clause: DISTINCT` | `vec![Node::Empty]`（`list_make1(NIL)`） |
+| 1719 / 1720 | `R_distinct_clause_2` | `distinct_clause: DISTINCT ON '(' expr_list ')'` | `$$ = $4` |
+| 1722 / 1723 | `R_opt_distinct_clause_1` | `opt_distinct_clause: distinct_clause` | `$$ = $1` |
+| 1723 / 1724 | `R_opt_distinct_clause_2` | `opt_distinct_clause: opt_all_clause` | `Vec::new()`（上游 `NIL`） |
+| 1724 / 1725 | `R_opt_sort_clause_1` | `opt_sort_clause: sort_clause` | `$$ = $1` |
+| 1725 / 1726 | `R_opt_sort_clause_2` | `opt_sort_clause: %empty` | `Vec::new()` |
+| 1726 / 1727 | `R_sort_clause_1` | `sort_clause: ORDER BY sortby_list` | `$$ = $3` |
+| 1727 / 1728 | `R_sortby_list_1` | `sortby_list: sortby` | `vec![Node::SortBy(..)]` |
+| 1728 / 1729 | `R_sortby_list_2` | `sortby_list: sortby_list ',' sortby` | `push` |
+| 1730 / 1731 | `R_sortby_2` | `sortby: a_expr opt_asc_desc opt_nulls_order` | `SortBy { dir/nulls 由 ival 还原，use_op=[]，location=-1 }` |
+| 1092 / 1093 | `R_opt_asc_desc_1` | `opt_asc_desc: ASC` | `SortByDir::Asc.code()` |
+| 1093 / 1094 | `R_opt_asc_desc_2` | `opt_asc_desc: DESC` | `SortByDir::Desc.code()` |
+| 1094 / 1095 | `R_opt_asc_desc_3` | `opt_asc_desc: %empty` | `SortByDir::Default.code()` |
+| 1095 / 1096 | `R_opt_nulls_order_1` | `opt_nulls_order: NULLS FIRST` | `SortByNulls::First.code()` |
+| 1096 / 1097 | `R_opt_nulls_order_2` | `opt_nulls_order: NULLS LAST` | `SortByNulls::Last.code()` |
+| 1097 / 1098 | `R_opt_nulls_order_3` | `opt_nulls_order: %empty` | `SortByNulls::Default.code()` |
+| 1731 / 1732 | `R_select_limit_1` | `select_limit: limit_clause offset_clause` | `$1` + `limit_offset=$2` |
+| 1732 / 1733 | `R_select_limit_2` | `select_limit: offset_clause limit_clause` | `$2` + `limit_offset=$1` |
+| 1733 / 1734 | `R_select_limit_3` | `select_limit: limit_clause` | `$$ = $1` |
+| 1734 / 1735 | `R_select_limit_4` | `select_limit: offset_clause` | `SelectLimit { offset, count=NULL, option=Count }` |
+| 1735 / 1736 | `R_opt_select_limit_1` | `opt_select_limit: select_limit` | `$$ = $1`（`Some`） |
+| 1736 / 1737 | `R_opt_select_limit_2` | `opt_select_limit: %empty` | `None`（上游 `NULL`） |
+| 1737 / 1738 | `R_limit_clause_1` | `limit_clause: LIMIT select_limit_value` | `SelectLimit { count, option=Count }` |
+| 1739 / 1740 | `R_limit_clause_3` | `limit_clause: FETCH … select_fetch_first_value … ONLY` | 同上（`count=$3`） |
+| 1740 / 1741 | `R_limit_clause_4` | `limit_clause: FETCH … select_fetch_first_value … WITH TIES` | `option=WithTies` |
+| 1741 / 1742 | `R_limit_clause_5` | `limit_clause: FETCH … row_or_rows ONLY` | `count=makeIntConst(1,-1)`、`Count` |
+| 1742 / 1743 | `R_limit_clause_6` | `limit_clause: FETCH … row_or_rows WITH TIES` | 同上 + `WithTies` |
+| 1743 / 1744 | `R_offset_clause_1` | `offset_clause: OFFSET select_offset_value` | `$$ = $2` |
+| 1744 / 1745 | `R_offset_clause_2` | `offset_clause: OFFSET select_fetch_first_value row_or_rows` | `$$ = $2` |
+| 1745 / 1746 | `R_select_limit_value_1` | `select_limit_value: a_expr` | `$$ = $1` |
+| 1746 / 1747 | `R_select_limit_value_2` | `select_limit_value: ALL` | `makeNullAConst(@1)`（`isnull` + 位置） |
+| 1747 / 1748 | `R_select_offset_value_1` | `select_offset_value: a_expr` | `$$ = $1` |
+| 1748 / 1749 | `R_select_fetch_first_value_1` | `select_fetch_first_value: c_expr` | `$$ = $1` |
+| 1751 / 1752 | `R_I_or_F_const_1` | `I_or_F_const: Iconst` | `makeIntConst($1,@1)` |
+| 1752 / 1753 | `R_I_or_F_const_2` | `I_or_F_const: FCONST` | `makeFloatConst($1,@1)` |
+| 1753 / 1754 | `R_row_or_rows_1` | `row_or_rows: ROW` | `$$ = 0`（噪音词） |
+| 1754 / 1755 | `R_row_or_rows_2` | `row_or_rows: ROWS` | `$$ = 0` |
+| 1755 / 1756 | `R_first_or_next_1` | `first_or_next: FIRST_P` | `$$ = 0` |
+| 1756 / 1757 | `R_first_or_next_2` | `first_or_next: NEXT` | `$$ = 0` |
+| 1757 / 1758 | `R_group_clause_1` | `group_clause: GROUP_P BY set_quantifier group_by_list` | `GroupClause{distinct=$3==DISTINCT,list=$4}` |
+| 1758 / 1759 | `R_group_clause_2` | `group_clause: %empty` | `GroupClause{false, []}` |
+| 1759 / 1760 | `R_group_by_list_1` | `group_by_list: group_by_item` | `list_make1` |
+| 1760 / 1761 | `R_group_by_list_2` | `group_by_list: group_by_list ',' group_by_item` | `lappend` |
+| 1761 / 1762 | `R_group_by_item_1` | `group_by_item: a_expr` | `$$ = $1` |
+| 1770 / 1771 | `R_having_clause_1` | `having_clause: HAVING a_expr` | `$$ = $2` |
+| 1771 / 1772 | `R_having_clause_2` | `having_clause: %empty` | `Node::Empty`（上游 `NULL`） |
+| 1772 / 1773 | `R_for_locking_clause_1` | `for_locking_clause: for_locking_items` | `$$ = $1`（元素族已显式拒绝） |
+| 1773 / 1774 | `R_for_locking_clause_2` | `for_locking_clause: FOR READ ONLY` | `Vec::new()`（上游 `NIL`） |
+| 1774 / 1775 | `R_opt_for_locking_clause_1` | `opt_for_locking_clause: for_locking_clause` | `$$ = $1` |
+| 1775 / 1776 | `R_opt_for_locking_clause_2` | `opt_for_locking_clause: %empty` | `Vec::new()` |
+| 2157 / 2158 | `R_window_clause_2` | `window_clause: %empty` | `Vec::new()`（非空形态显式拒绝） |
+| 2218 / 2219 | `R_expr_list_1` | `expr_list: a_expr` | `list_make1` |
+| 2219 / 2220 | `R_expr_list_2` | `expr_list: expr_list ',' a_expr` | `lappend` |
 
-### 5.1.1 显式拒绝臂（82 条，不计入已翻译）
+### 5.1.1 显式拒绝臂（105 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -306,6 +428,16 @@ golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
 | 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
 | `a_expr` 其余 60 条运算符/谓词（AND/OR/NOT/算术/LIKE/IS/BETWEEN/IN/…） | 60 | `a_expr form is not supported`，span 锚在运算符（`@1`） |
 | `c_expr` 其余 11 条（PARAM/case/func/subquery/ARRAY/row/GROUPING/…） | 11 | `c_expr form is not supported` |
+| 1672–1675 `select_no_parens` 的 WITH 产生式 | 4 | `WITH clause is not supported`（锚 `@1`） |
+| 1685–1687 `with_clause`（WITH / WITH_LA / WITH RECURSIVE） | 3 | `WITH clause is not supported` |
+| 1702 `into_clause: INTO OptTempTableName` | 1 | `INTO clause in SELECT is not supported` |
+| 1729 `sortby: a_expr USING qual_all_Op …` | 1 | `ORDER BY USING operator is not supported`（锚 `@2` = USING） |
+| 1738 `limit_clause: LIMIT a ',' b` | 1 | `LIMIT #,# syntax is not supported`（上游同文案） |
+| 1749、1750 `select_fetch_first_value: '+'/'-' I_or_F_const` | 2 | `signed FETCH/OFFSET value is not supported` |
+| 1762–1765 `group_by_item` 的 grouping set 族 | 4 | `… in GROUP BY is not supported` |
+| 1766 `empty_grouping_set`、1767 `rollup_clause`、1768 `cube_clause`、1769 `grouping_sets_clause` | 4 | 同上（内层先归约，成功拦截） |
+| 1776、1777 `for_locking_items` | 2 | `FOR UPDATE/SHARE is not supported` |
+| 2156 `window_clause: WINDOW window_definition_list` | 1 | `WINDOW clause is not supported` |
 
 ### 5.2 归约路径上未翻译、但默认值恰好等价（**不计入已翻译**）
 
@@ -314,15 +446,14 @@ golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
 | 9 / 10 | `toplevel_stmt: stmt` | 无动作 | bison 默认 `$$ = $1`（上游同） |
 | 125 / 126 | `stmt: SelectStmt` | 无动作 | bison 默认 `$$ = $1`（上游同） |
 | 1664 / 1665 | `SelectStmt: select_no_parens` | 无动作 | bison 默认 `$$ = $1`（上游同） |
-| 1721 / 1722 | `opt_all_clause: %empty` | 无动作 | 默认 `Default::default()`（未被读取） |
-| 1703 / 1704 | `into_clause: %empty` | `$$ = NULL` | 未译桩 → `Default` = `Node::Empty`（`$4` 未被读取） |
-| 1758 / 1759 | `group_clause: %empty` | 构造 `GroupClause{NIL,false}` | 未译桩 → `Default`（`$7` 未被读取） |
-| 1771 / 1772 | `having_clause: %empty` | `$$ = NULL` | 未译桩 → `Node::Empty`（`$8` 未被读取） |
-| 2157 / 2158 | `window_clause: %empty` | `$$ = NIL` | 未译桩 → `Vec::new()`（`$9` 未被读取） |
+| 1720 / 1721 | `opt_all_clause: %empty` | 无动作 | 默认 `Default::default()`（上游动作也不读） |
+| 1666、1667 `select_with_parens`；1677 `select_clause: select_with_parens` | `'(' select_no_parens ')'` | `$$ = $2` | **已知静默桩**：顶层 `(SELECT 1)` 会得到 `Node::Empty`。`a_expr`/`c_expr` 里的子查询先由 `c_expr` 拒绝；`select_no_parens` 的 `select_clause` 若不是 `SelectStmt` 已显式报 `parenthesized SELECT is not supported`。括号 SELECT 直译是下一批候选 |
 
 > 这张表是**风险清单**：一旦后续动作开始读取这些字段（如翻译
 > `GROUP BY` 时读 `$7`），必须先翻译对应空规则，否则会静默拿到默认值。
-> 第三片已把 `from_clause` / `where_clause` 的空规则翻译并从本表移除。
+> 第三片已把 `from_clause` / `where_clause` 的空规则翻译并从本表移除；
+> 第四片把 `into_clause` / `group_clause` / `having_clause` / `window_clause`
+> 的空规则翻译并从本表移除（它们的非空形态均已显式拒绝）。
 
 #### 5.2.1 未译但已显式拒绝的路径
 
@@ -334,6 +465,8 @@ golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
 | `a_expr` 其余 60 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`）；避免 `WHERE a AND b` 之类静默丢谓词 |
 | `c_expr` 其余 11 条 | 显式拒绝（`c_expr form is not supported`）；避免函数/子查询/行构造静默变 `Node::Empty` |
 | `c_expr: '(' a_expr ')' opt_indirection` 的非空 indirection | 括号本身直译；`(expr)[1]` / `(expr).f` 的 `A_Indirection` 未译 → 显式拒绝 |
+| `WITH` / `SELECT INTO` / `WINDOW` / `FOR UPDATE/SHARE` | 子句族未译，入口规则显式拒绝（见 §5.1.1）；`FOR READ ONLY` 上游即 NIL，正常接受 |
+| `ORDER BY … USING <op>` / grouping set（`()`/CUBE/ROLLUP/GROUPING SETS） / `LIMIT #,#` / 带符号 FETCH 值 | 显式拒绝（见 §5.1.1），与上游文案/语义对齐 |
 
 #### 5.2.2 关键字载荷通道（非“桩”，无需逐条翻译）
 
@@ -345,18 +478,27 @@ golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 2,023 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
+- 其余 1,939 个动作臂未翻译（DML/DDL/utility/表达式运算符族等）。
 - 类型化字面量仍为静默桩：`AexprConst: func_name Sconst` /
   `ConstTypename Sconst` / `ConstInterval …`（如 `DATE '2020-01-01'`、
   `INTERVAL '1 day'`）能把语法走通，但 `AexprConst` 值为 `Node::Empty`，
   **不得当作已支持**（下一批优先：要么翻译 `makeStringConstCast` 族，要么显式拒绝）。
-- `DISTINCT`（`simple_select` 规则 1679 未译：未译桩默认值会让整条 SELECT
-  静默变 `Node::Empty`，本片未拦截）、`GROUP BY`/`HAVING`/`WINDOW`（对应空规则
-  仍为桩且 `$7/$8/$9` 未被读取）、集合运算（`UNION` 等）均未译。
+- `WINDOW` / `WITH`（CTE）/ `SELECT INTO` / `FOR UPDATE/SHARE` 子句、
+  `ORDER BY … USING`、grouping set 族均未译且已显式拒绝；`simple_select` 的
+  其余 5 条产生式（`values_clause` / `TABLE relation_expr` / `UNION` /
+  `INTERSECT` / `EXCEPT`）仍是静默桩（下一批候选）。
+- 括号 SELECT（`select_with_parens`）仍是静默桩：顶层 `(SELECT 1)` 会得到
+  `Node::Empty`；但 `select_no_parens` 内若拿到非 `SelectStmt` 会显式报
+  `parenthesized SELECT is not supported`（见 §5.2 风险表）。
 - FROM 只支持裸表与别名；JOIN/子查询/函数表/TABLESAMPLE/列别名表均显式拒绝。
-- WHERE 只支持单个二元比较或常量；AND/OR/NOT/LIKE/IS/BETWEEN/IN/算术等
-  `a_expr` 形式、以及函数/子查询等 `c_expr` 形式均显式拒绝。
-- `unparse` 只覆盖 §4.1/§4.2 子集；子集外节点输出 `/* unsupported: … */` 标记。
+- WHERE/HAVING/ORDER BY/GROUP BY 的表达式受同一 `a_expr` 子集限制：只支持
+  常量、列引用与 6 种二元比较；AND/OR/NOT/LIKE/IS/BETWEEN/IN/算术、函数/
+  子查询等 `a_expr`/`c_expr` 形式均显式拒绝。`LIMIT`/`OFFSET` 的计数表达式
+  同样走 `a_expr`，因此 `LIMIT 1 + 1` 会被拒绝；带符号值经
+  `select_fetch_first_value` 的 `'+'/'-'` 规则显式拒绝。
+- `LIMIT`/`FETCH` 的 canonical 化（§4.3）会改变字节位置，故只有 canonical
+  输入参与 `parse -> unparse -> parse` 的 span 同构断言。
+- `unparse` 只覆盖 §4.1–§4.3 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -370,15 +512,24 @@ golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
 | `AConst { fval }` | FCONST 原文 | 保留输入拼写 |
 | `AConst { sval }` | `'…'` | 单引号加倍 |
 | `AConst { bool }` | `TRUE` / `FALSE` | |
-| `AConst { isnull }` | `NULL` | |
+| `AConst { isnull }` | `NULL` | `LIMIT ALL` 也走这里 |
 | `AConst { bsval }` | `B'…'` / `X'…'` | 按 `b`/`x` 前缀 |
 | `ColumnRef { fields }` | `a.b` / `t.*` | 关键字按 `ColId` 白名单决定引号 |
 | `ResTarget { val: ColumnRef[A_Star] }` | `*` | `target_el: '*'` |
 | `ResTarget { name }` | `expr AS name` | 裸别名 canonical 化为 `AS` |
+| `SelectStmt.distinct_clause = [Empty]` | `SELECT DISTINCT …` | 上游 `list_make1(NIL)` |
+| `SelectStmt.distinct_clause = [expr…]` | `SELECT DISTINCT ON (…) …` | 表达式列表 |
 | `SelectStmt.from_clause` | `FROM t, s.u AS x` | 表项逗号分隔 |
 | `RangeVar` | `[ONLY ][catalog.][schema.]relname [AS alias]` | `inh=false` 才输出 `ONLY`；别名用 `ColId` 引号口径 |
 | `A_Expr { kind: Op }` | `l OP r` | 嵌套 `A_Expr` 加括号；运算符取自 `name` 的 String 列表 |
 | `SelectStmt.where_clause` | `WHERE expr` | `Node::Empty` = 无 WHERE |
+| `SelectStmt.group_clause` | `GROUP BY [DISTINCT] e, …` | `GROUP BY ALL` canonical 化去掉 `ALL` |
+| `SelectStmt.having_clause` | `HAVING expr` | `Node::Empty` = 无 HAVING |
+| `SortBy` | `expr [ASC|DESC] [NULLS FIRST|LAST]` | `location` 不参与重建；`USING` 形态标记 unsupported |
+| `SelectStmt.limit_count` + `limit_option=Count` | `LIMIT expr` | `FETCH FIRST n ROWS ONLY` canonical 为 `LIMIT n` |
+| `limit_option=Count` + `location=-1` 的 `AConst 1` | `FETCH FIRST ROW ONLY` | 保住上游 `makeIntConst(1,-1)` |
+| `SelectStmt.limit_offset` | `OFFSET expr` | 恒在 `LIMIT` 之后；`OFFSET n ROWS` 省略 `ROWS` |
+| `limit_option=WithTies` | `FETCH FIRST … ROWS WITH TIES` | 无计数时 `ROW WITH TIES` |
 
 ## 6. 新增规则的验证清单
 
@@ -390,10 +541,12 @@ golden：`tests/pg_from_where_roundtrip.rs`（16 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第四片后 = 1,939）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
 # 6) 第三片 golden（SELECT * / FROM / WHERE + 负例 span + 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_from_where_roundtrip'
+# 7) 第四片 golden（DISTINCT/ORDER BY/LIMIT/OFFSET + GROUP BY/HAVING + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_distinct_order_limit'
 ```
