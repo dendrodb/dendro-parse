@@ -420,7 +420,8 @@ fn join_rejects_are_explicit() {
 
 #[test]
 fn unsupported_from_forms_stay_rejected_inside_joins() {
-    // LATERAL 子查询/函数表、TABLESAMPLE、函数表、FROM 子查询。
+    // LATERAL 子查询/函数表、TABLESAMPLE、函数表仍未支持；FROM 子查询自
+    // 第九片起支持（细节见 tests/pg_cte_subquery_roundtrip.rs）。
     let (msg, start, _) = syntax_error("SELECT * FROM t JOIN LATERAL (SELECT 1) x ON TRUE");
     assert_eq!(msg, "LATERAL subquery in FROM is not supported");
     assert_eq!(start, 21);
@@ -432,9 +433,9 @@ fn unsupported_from_forms_stay_rejected_inside_joins() {
     assert_eq!(msg, "TABLESAMPLE in FROM is not supported");
     assert_eq!(start, 14);
 
-    let (msg, start, _) = syntax_error("SELECT * FROM (SELECT 1) s");
-    assert_eq!(msg, "subquery in FROM is not supported");
-    assert_eq!(start, 14);
+    parse("SELECT * FROM (SELECT 1) s").expect("FROM subquery should parse");
+    parse("SELECT * FROM t JOIN (SELECT 1) s ON TRUE")
+        .expect("FROM subquery as join operand should parse");
 }
 
 #[test]

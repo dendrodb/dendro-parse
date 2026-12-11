@@ -646,10 +646,9 @@ fn explicit_rejects_for_unsupported_expression_forms() {
     );
     assert_eq!(start, 7);
 
-    // IN (subquery) 的 SubLink 形态。
-    let (msg, start, end) = syntax_error("SELECT a IN (SELECT 1)");
-    assert_eq!(msg, "subquery in IN is not supported");
-    assert_eq!((start, end), (12, 22));
+    // IN (subquery) 自第九片起支持（SubLink ANY）；细节见
+    // tests/pg_cte_subquery_roundtrip.rs。
+    parse("SELECT a IN (SELECT 1)").expect("IN subquery should parse");
 
     // 命名实参。
     let (msg, _, _) = syntax_error("SELECT f(a => 1)");

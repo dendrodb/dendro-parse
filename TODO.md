@@ -8,7 +8,20 @@
 
 - [ ] **PP1 PG P1：AST/动作直译完成**
   - 现状：`docs/PROGRESS.md` 显示 PG 奠基已提交（519 终端/3285 规则/6223 状态），
-    YyLexer 接胶与端到端 smoke 已绿；AST 节点镜像与动作直译仍待补全。
+    YyLexer 接胶与端到端 smoke 已绿；PP10b 已推进到第九片（2026-12-12）：
+    直译 268 / 显式拒绝 100 / 桩 1,809（2,177 动作臂）。已支持
+    SELECT（常量/列/别名/`*`/FROM/JOIN/WHERE/GROUP/HAVING/ORDER/LIMIT/
+    集合运算/`VALUES`/`DISTINCT`/函数）、DML（`INSERT`/`UPDATE`/`DELETE` +
+    `RETURNING`）、`WITH [RECURSIVE]`/CTE、FROM 子查询、标量/`EXISTS`/
+    `IN (subquery)`；递归 CTE 体、`SEARCH`/`CYCLE`、`LATERAL`、
+    `ANY`/`ALL`/`ARRAY (subquery)` 等显式拒绝。账本
+    `docs/ACTION-TRANSLATION.md`；切片 golden 见 `tests/pg_*_roundtrip.rs`
+    （第九片：`tests/pg_cte_subquery_roundtrip.rs`）。
+  - 下一步（PG）：`WINDOW`/窗口函数、`CASE`/`CAST`/`::`/`COLLATE`/`^`、
+    类型化字面量（`DATE '…'` 当前为静默桩，优先处理）、
+    `ON CONFLICT`/`OVERRIDING`/`DEFAULT VALUES`、`UPDATE … FROM`/
+    `DELETE … USING`、`NATURAL`/`USING` JOIN、`FILTER`/`OVER`、
+    `ANY`/`ALL` 数组形态、CTE `SEARCH`/`CYCLE` 与递归体；DDL/utility 族。
   - 验收：PG 16 常用语句（SELECT/DML/DDL/CTE/窗口/事务）AST 与上游 `pg_query` 对齐；
     golden 语料 + 错误位置测试。
 

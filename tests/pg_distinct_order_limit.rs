@@ -467,9 +467,9 @@ fn explicit_rejects() {
     assert_eq!(msg, "FOR UPDATE/SHARE is not supported");
     assert_eq!((start, end), (16, 26));
 
-    let (msg, start, end) = error("WITH x AS (SELECT 1) SELECT 1");
-    assert_eq!(msg, "WITH clause is not supported");
-    assert_eq!((start, end), (0, 4));
+    // WITH/CTE 自第九片起支持（此处只验证入口不再拒绝；细节见
+    // tests/pg_cte_subquery_roundtrip.rs）。
+    parse("WITH x AS (SELECT 1) SELECT 1").expect("WITH should parse");
 
     // ORDER BY / LIMIT 的算术表达式自第六片起已支持；仍未译的运算符族
     // （指数 / 类型转换 / SIMILAR 等）继续由 a_expr 显式拒绝。

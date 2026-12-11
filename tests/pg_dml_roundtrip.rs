@@ -12,7 +12,7 @@
 //! - canonical unparse：`INSERT INTO t [(cols)] VALUES …/SELECT … [RETURNING …]`、
 //!   `UPDATE t SET col = expr, … [WHERE …] [RETURNING …]`、
 //!   `DELETE FROM t [WHERE …] [RETURNING …]`；
-//! - 显式拒绝：`WITH`/CTE、`ON CONFLICT`、`OVERRIDING`、`DEFAULT VALUES`、
+//! - 显式拒绝：`ON CONFLICT`、`OVERRIDING`、`DEFAULT VALUES`、
 //!   `UPDATE … FROM`、`DELETE … USING`、`WHERE CURRENT OF`、多列赋值、
 //!   目标列下标、以及多表书写形态（语法错误），均 `yyerror` + `YYERROR`
 //!   （或 bison 语法错误），不静默丢语义。
@@ -478,16 +478,15 @@ fn malformed_dml_spans() {
 
 #[test]
 fn unsupported_dml_forms_are_explicit() {
-    // WITH / CTE：三个 DML 入口都在 opt_with_clause → with_clause 处拒绝。
-    for src in [
-        "WITH x AS (SELECT 1) INSERT INTO t SELECT 1",
-        "WITH x AS (SELECT 1) UPDATE t SET a = 1",
-        "WITH x AS (SELECT 1) DELETE FROM t",
-    ] {
-        let (msg, start, end) = syntax_error(src);
-        assert_eq!(msg, "WITH clause is not supported", "{src:?}");
-        assert_eq!((start, end), (0, 4), "{src:?}");
-    }
+    // WITH / CTE 自第九片起支持（细节见 tests/pg_cte_subquery_roundtrip.rs）；
+    // 这里验证三个 DML 入口不再拒绝，且 CTE 挂在 DML 节点上。
+    let tree = parse("WITH x AS (SELECT 1) INSERT INTO t SELECT 1").expect("WITH INSERT");
+    assert!(matches!(
+        raw(&tree).stmt.as_ref(),
+        Node::InsertStmt(ins) if !ins.with_clause.is_empty()
+    ));
+    assert!(parse("WITH x AS (SELECT 1) UPDATE t SET a = 1").is_ok());
+    assert!(parse("WITH x AS (SELECT 1) DELETE FROM t").is_ok());
 
     // ON CONFLICT：两种动作均拒绝（锚在 ON）。
     let (msg, start, end) = syntax_error("INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING");
