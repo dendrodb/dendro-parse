@@ -6,10 +6,11 @@
 
 use dendro_parse::dialect::my::lexer::{LexLit, MyLexer, MyToken, LEX_ILLEGAL};
 use dendro_parse::dialect::my::parser_gen::{
-    all_, and_, as_, asc_, between_, by_, decLit_, desc_, distinct_, dual_, eq_, escape_,
-    falseKwd_, floatLit_, from_, ge_, identifier_, in_, intLit_, is_, le_, like_, limit_, neq_,
-    neqSynonym_, not_, null_, nulleq_, offset_, or_, order_, selectKwd_, stringLit_, trueKwd_,
-    where_,
+    all_, and_, as_, asc_, avg_, between_, builtinCount_, builtinGroupConcat_, builtinMax_,
+    builtinMin_, builtinSum_, by_, decLit_, desc_, distinct_, dual_, eq_, escape_, falseKwd_,
+    floatLit_, from_, ge_, group_, having_, identifier_, in_, intLit_, is_, le_, like_, limit_,
+    max_, min_, neqSynonym_, neq_, not_, null_, nulleq_, offset_, or_, order_, over_, rollup_,
+    selectKwd_, stringLit_, sum_, trueKwd_, where_, with_,
 };
 use dendro_parse::ParseError;
 
@@ -97,6 +98,68 @@ fn order_limit_keywords() {
     let ts = lex_all("`all` `order` `offset`");
     assert!(ts.iter().all(|t| t.sym == identifier_));
     assert_eq!(ts[0].sval.as_deref(), Some("all"));
+}
+
+#[test]
+fn group_having_and_aggregate_keywords() {
+    // GROUP/HAVING/WITH/OVER 是 MySQL 保留字；ROLLUP/AVG/SUM/MIN/MAX 是
+    // 非保留字 token（仍可经 UnReservedKeyword 作标识符）。
+    let ts = lex_all("GROUP HAVING WITH ROLLUP OVER AVG SUM MIN MAX");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![
+            group_, having_, with_, rollup_, over_, avg_, sum_, min_, max_,
+        ]
+    );
+    // 关键字 token 携带原文拼写（非保留字回填列名依赖它）。
+    let svals: Vec<&str> = ts.iter().map(|t| t.sval.as_deref().unwrap()).collect();
+    assert_eq!(
+        svals,
+        vec!["GROUP", "HAVING", "WITH", "ROLLUP", "OVER", "AVG", "SUM", "MIN", "MAX"]
+    );
+
+    // COUNT/SUM/MIN/MAX/GROUP_CONCAT 只在**紧跟** `(` 时映射到 builtin token。
+    let ts = lex_all("COUNT(*) COUNT (a) count");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![
+            builtinCount_, b'(' as i32, b'*' as i32, b')' as i32,
+            identifier_, b'(' as i32, identifier_, b')' as i32,
+            identifier_,
+        ]
+    );
+    assert_eq!(ts[0].sval.as_deref(), Some("COUNT"));
+
+    let ts = lex_all("SUM(a) SUM MIN(b) max MAX(c)");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![
+            builtinSum_, b'(' as i32, identifier_, b')' as i32,
+            sum_, builtinMin_, b'(' as i32, identifier_, b')' as i32,
+            max_, builtinMax_, b'(' as i32, identifier_, b')' as i32,
+        ]
+    );
+
+    // AVG 两种情况同一 token；GROUP_CONCAT 也只在紧跟 `(` 时成为 builtin。
+    let ts = lex_all("AVG(a) AVG GROUP_CONCAT(a) GROUP_CONCAT");
+    let syms: Vec<i32> = ts.iter().map(|t| t.sym).collect();
+    assert_eq!(
+        syms,
+        vec![
+            avg_, b'(' as i32, identifier_, b')' as i32,
+            avg_, builtinGroupConcat_, b'(' as i32, identifier_, b')' as i32,
+            identifier_,
+        ]
+    );
+
+    // 反引号里的关键字不参与匹配。
+    let ts = lex_all("`group` `having` `count` `sum` `over`");
+    assert!(ts.iter().all(|t| t.sym == identifier_));
+    assert_eq!(ts[0].sval.as_deref(), Some("group"));
+    assert_eq!(ts[2].sval.as_deref(), Some("count"));
 }
 
 #[test]

@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 奠基已提交 | grammar/pg/ 三件套入库（现锁定 REL_16_16）；bison 3.8.2 直通 gram.y 验证：519 终端 / 3285 规则 / 6223 状态 / 0 冲突，yytname/yydefact/yydefgoto/yypact/yypgoto/yytable/yycheck/yyr1/yyr2 全套可提取 |
-| P2 MySQL | 🚧 四片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（55,791 行，sha256 `ac3fee52…`，1,738 桩）。词法 + AST + 动作直译 103 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6）+ 显式拒绝 109 臂 + 防御性拒绝 58 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、`DISTINCT/ALL … ORDER BY … LIMIT/OFFSET` 与 JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 五片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（56,015 行，sha256 `120ec63a…`，1,722 桩，`yyerror(` 190）。词法 + AST + 动作直译 119 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16）+ 显式拒绝 109 臂 + 防御性拒绝 79 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`；聚合内 DISTINCT/ALL/ORDER BY/OVER 显式拒绝）与 JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接/表别名）端到端 + canonical unparse + golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 ## P0（SQLite 3.50.4）——已完成
 
@@ -420,6 +420,38 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
   显式拒绝、关键字与 FULL 别名边界）。全量 180 例 0 失败。
 - **统计**：动作臂 1,969 = 直译 103（含 58 处防御性拒绝）+ 纯拒绝 109 +
   原生 19 + 桩 1,738；`yyerror(` 169 次（其中 165 条带 `unsupported: ` 前缀；
+  FULL JOIN 由词法器拒绝，不计入）。
+
+### P2 第五片（2026-12-12）：GROUP BY / HAVING / 聚合
+
+- **再生成**：同一命令，实测 sha256
+  `120ec63a43ce57e3c4f61ea3bbd53360658c6bdd569173b0bf0bb571035e5cf6`，
+  56,015 行，`TODO(adapt)` 1,722，`yyerror(` 190（连续两次同 hash）。
+- **词法**：关键字表增加 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`；
+  `COUNT/SUM/MIN/MAX/GROUP_CONCAT` 仅在紧跟 `(` 时映射到上游 `builtin*`
+  token（`COUNT (*)` 与 TiDB 一样先得语法错误）；`OVER` 使窗口子句到达
+  显式拒绝臂。`GROUP/HAVING/WITH/OVER` 是保留字；`ROLLUP/SUM/MIN/MAX/AVG`
+  经 `UnReservedKeyword` 仍可裸写作列名。
+- **AST**：新增 `GroupByClause{items, rollup, pos}`（复用 `ByItem`）、
+  `HavingClause{expr, offset}`、`AggregateFuncExpr{f, args, distinct, offset}`；
+  `SelectStmt` 增加 `group_by`，`having` 由 `Option<Expr>` 改为
+  `Option<HavingClause>`；`Item::GroupByClause`/`Item::HavingClause`。
+- **动作**（16 臂 + 4 臂纯拒绝）：`WithRollupClause`（false/true）、
+  `GroupByClause`、`HavingClause`、`DefaultFalseDistinctOpt`、
+  `BuggyDefaultFalseDistinctOpt`、`OptWindowingClause(空)`、`SumExpr` 的
+  `AVG`/`COUNT(expr)`/`COUNT(*)`/`MAX`/`MIN`/`SUM`、`SimpleExpr: SumExpr`
+  直通；`COUNT(DISTINCT …)`/`COUNT(ALL …)`/`GROUP_CONCAT(…)`/
+  `OptWindowingClause: WindowingClause` 改纯拒绝。`SelectStmtBasic`/
+  `SelectStmtFromTable`/无 FROM `SelectStmt` 三处接线 `group_by`/`having`。
+- **unparse**：`GROUP BY item[, …] [WITH ROLLUP]`（复用 `ByItem`）、
+  `HAVING <expr>`、聚合 `NAME(args)`（大写函数名）；`COUNT(*)`/`COUNT(1)`
+  同构，统一输出 `COUNT(*)`。
+- **测试**：`tests/my_group_agg_roundtrip.rs` 7 例（AST/offset、单/多键、
+  ROLLUP、HAVING 表达式复用、聚合 in SELECT+HAVING、canonical/roundtrip、
+  负例 span、DISTINCT/ALL/GROUP_CONCAT/OVER 显式拒绝）；`my_lexer` 增至 13 例。
+  全量测试 0 失败。
+- **统计**：动作臂 1,969 = 直译 119（含 79 处防御性拒绝）+ 纯拒绝 109 +
+  原生 19 + 桩 1,722；`yyerror(` 190 次（其中 186 条带 `unsupported: ` 前缀；
   FULL JOIN 由词法器拒绝，不计入）。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）

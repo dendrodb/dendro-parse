@@ -8694,14 +8694,14 @@ WithRollupClause:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"WITH" "ROLLUP"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 
 GroupByClause:
@@ -8710,7 +8710,29 @@ GroupByClause:
 
 // C: 		$$ = &ast.GroupByClause{Items: $3.([]*ast.ByItem), Rollup: $4.(bool)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_group_list_item: ast::Item = $3;
+let v_group_items = match v_group_list_item {
+    ast::Item::ByItems(items) => items,
+    _ => {
+        yyerror(&@3, "unsupported: GROUP BY item list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_rollup_item: ast::Item = $4;
+let v_rollup = match v_rollup_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@4, "unsupported: GROUP BY rollup");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Item::GroupByClause(ast::GroupByClause {
+    items: v_group_items,
+    rollup: v_rollup,
+    pos: @1.first,
+});
 }
 
 HavingClause:
@@ -8728,9 +8750,11 @@ $$ = ast::Item::Empty;
 
 // C: 		$$ = &ast.HavingClause{Expr: $2}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: HAVING clause");
-  YYERROR();
+let v_having_expr: ast::Expr = $2;
+$$ = ast::Item::HavingClause(ast::HavingClause {
+    expr: v_having_expr,
+    offset: @1.first,
+});
 }
 
 AsOfClauseOpt:
@@ -10650,9 +10674,8 @@ SimpleExpr:
 |	SumExpr
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: aggregate function");
-  YYERROR();
+// 上游 `$$ = $1`（`<expr>` 直通）；聚合节点由 SumExpr 各臂构造。
+$$ = $1;
 }
 |	'!' SimpleExpr %prec neg
 	{
@@ -10998,7 +11021,7 @@ DefaultFalseDistinctOpt:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	DistinctOpt
 
@@ -11013,12 +11036,20 @@ DefaultTrueDistinctOpt:
 
 BuggyDefaultFalseDistinctOpt:
 	DefaultFalseDistinctOpt
+	{
+
+// C: 		（上游无显式动作；`DefaultFalseDistinctOpt` 直通）
+
+// 上游 `$$ = $1`；同为 `<item>` 标签，显式上传避免默认整 union 克隆歧义。
+$$ = $1;
+}
 |	DistinctKwd "ALL"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游的 buggy 形态：`DISTINCT ALL` 仍置 Distinct=true，由聚合动作显式拒绝。
+$$ = ast::Item::Bool(true);
 }
 
 FunctionNameConflict:
@@ -11518,7 +11549,35 @@ SumExpr:
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 本片只支持非 DISTINCT、非窗口的 AVG(expr)。
+let v_avg_opt_item: ast::Item = $3;
+let v_avg_distinct = match v_avg_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_avg_arg: ast::Expr = $4;
+let v_avg_win_item: ast::Item = $6;
+match v_avg_win_item {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
+if v_avg_distinct {
+    yyerror(&@1, "unsupported: aggregate function DISTINCT");
+    YYERROR();
+}
+$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+    f: "avg".to_string(),
+    args: vec![v_avg_arg],
+    distinct: false,
+    offset: @1.first,
+});
 }
 |	builtinApproxCountDistinct '(' ExpressionList ')'
 	{
@@ -11605,7 +11664,9 @@ SumExpr:
 
 // C: 		$$ = &ast.AggregateFuncExpr{F: $1, Args: $4.([]ast.ExprNode), Distinct: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合内 DISTINCT 不在本片支持面：显式拒绝（不静默按普通 COUNT 处理）。
+yyerror(&@1, "unsupported: aggregate function DISTINCT");
+YYERROR();
 }
 |	builtinCount '(' "ALL" Expression ')' OptWindowingClause
 	{
@@ -11616,7 +11677,9 @@ SumExpr:
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// COUNT(ALL expr) 不在支持面：显式拒绝。
+yyerror(&@1, "unsupported: aggregate function ALL");
+YYERROR();
 }
 |	builtinCount '(' Expression ')' OptWindowingClause
 	{
@@ -11627,7 +11690,21 @@ SumExpr:
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_count_arg: ast::Expr = $3;
+let v_count_win_item: ast::Item = $5;
+match v_count_win_item {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@5, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
+$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+    f: "count".to_string(),
+    args: vec![v_count_arg],
+    distinct: false,
+    offset: @1.first,
+});
 }
 |	builtinCount '(' '*' ')' OptWindowingClause
 	{
@@ -11639,7 +11716,24 @@ SumExpr:
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: args}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游把 COUNT(*) 记为合成的 `ValueExpr(1)`；位置取 `*` 起点。
+let v_count_star_win_item: ast::Item = $5;
+match v_count_star_win_item {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@5, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
+$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+    f: "count".to_string(),
+    args: vec![ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Int(1),
+        offset: @3.first,
+    })],
+    distinct: false,
+    offset: @1.first,
+});
 }
 |	builtinGroupConcat '(' BuggyDefaultFalseDistinctOpt ExpressionList OrderByOptional OptGConcatSeparator ')' OptWindowingClause
 	{
@@ -11656,7 +11750,9 @@ SumExpr:
 // C: 			$$ = agg
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// GROUP_CONCAT 带聚合内 ORDER BY / SEPARATOR：本片显式拒绝。
+yyerror(&@1, "unsupported: aggregate function GROUP_CONCAT (ORDER BY inside aggregate)");
+YYERROR();
 }
 |	builtinMax '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -11667,7 +11763,35 @@ SumExpr:
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 本片只支持非 DISTINCT、非窗口的 MAX(expr)。
+let v_max_opt_item: ast::Item = $3;
+let v_max_distinct = match v_max_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_max_arg: ast::Expr = $4;
+let v_max_win_item: ast::Item = $6;
+match v_max_win_item {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
+if v_max_distinct {
+    yyerror(&@1, "unsupported: aggregate function DISTINCT");
+    YYERROR();
+}
+$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+    f: "max".to_string(),
+    args: vec![v_max_arg],
+    distinct: false,
+    offset: @1.first,
+});
 }
 |	builtinMin '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -11678,7 +11802,35 @@ SumExpr:
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 本片只支持非 DISTINCT、非窗口的 MIN(expr)。
+let v_min_opt_item: ast::Item = $3;
+let v_min_distinct = match v_min_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_min_arg: ast::Expr = $4;
+let v_min_win_item: ast::Item = $6;
+match v_min_win_item {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
+if v_min_distinct {
+    yyerror(&@1, "unsupported: aggregate function DISTINCT");
+    YYERROR();
+}
+$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+    f: "min".to_string(),
+    args: vec![v_min_arg],
+    distinct: false,
+    offset: @1.first,
+});
 }
 |	builtinSum '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -11689,7 +11841,35 @@ SumExpr:
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 本片只支持非 DISTINCT、非窗口的 SUM(expr)。
+let v_sum_opt_item: ast::Item = $3;
+let v_sum_distinct = match v_sum_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_sum_arg: ast::Expr = $4;
+let v_sum_win_item: ast::Item = $6;
+match v_sum_win_item {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
+if v_sum_distinct {
+    yyerror(&@1, "unsupported: aggregate function DISTINCT");
+    YYERROR();
+}
+$$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+    f: "sum".to_string(),
+    args: vec![v_sum_arg],
+    distinct: false,
+    offset: @1.first,
+});
 }
 |	builtinStddevPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -12729,6 +12909,16 @@ st.distinct = opts.distinct;
 st.select_stmt_opts = opts;
 st.fields = v_fields;
 st.kind = ast::SelectStmtKind::Select;
+// $4 HavingClause：空臂 Item::Empty；非空为 Item::HavingClause。
+let v_basic_having_item: ast::Item = $4;
+match v_basic_having_item {
+    ast::Item::Empty => {}
+    ast::Item::HavingClause(h) => st.having = Some(h),
+    _ => {
+        yyerror(&@4, "unsupported: HAVING clause");
+        YYERROR();
+    }
+}
 $$ = ast::Item::SelectStmt(st);
 }
 
@@ -12805,7 +12995,26 @@ match where_item {
         YYERROR();
     }
 }
-// $5 GROUP BY / $6 HAVING / $7 WINDOW 的非空臂在各自 wrapper 动作里拒绝。
+// $5 GROUP BY / $6 HAVING：空臂 Item::Empty；非空为对应节点。
+let v_from_group_item: ast::Item = $5;
+match v_from_group_item {
+    ast::Item::Empty => {}
+    ast::Item::GroupByClause(g) => st.group_by = Some(g),
+    _ => {
+        yyerror(&@5, "unsupported: GROUP BY clause");
+        YYERROR();
+    }
+}
+let v_from_having_item: ast::Item = $6;
+match v_from_having_item {
+    ast::Item::Empty => {}
+    ast::Item::HavingClause(h) => st.having = Some(h),
+    _ => {
+        yyerror(&@6, "unsupported: HAVING clause");
+        YYERROR();
+    }
+}
+// $7 WINDOW 的非空臂在 WindowClauseOptional 自身动作里拒绝。
 // 上游对末字段的 SetText 依赖源文本切片，本片不填充 SelectField::text
 // （见 docs 偏差）。
 $$ = ast::Item::SelectStmt(st);
@@ -12972,7 +13181,17 @@ match where_item {
         YYERROR();
     }
 }
-// $3 GROUP BY / $6 lock / $7 INTO 的非空臂在各自 wrapper 动作里拒绝；
+// $3 GROUP BY：空臂 Item::Empty；非空为 GroupByClause。
+let v_plain_group_item: ast::Item = $3;
+match v_plain_group_item {
+    ast::Item::Empty => {}
+    ast::Item::GroupByClause(g) => st.group_by = Some(g),
+    _ => {
+        yyerror(&@3, "unsupported: GROUP BY clause");
+        YYERROR();
+    }
+}
+// $6 lock / $7 INTO 的非空臂在各自 wrapper 动作里拒绝；
 // $4 ORDER BY 与 $5 LIMIT 已直译（本片）。
 let v_ob_item: ast::Item = $4;
 match v_ob_item {
@@ -13473,7 +13692,7 @@ OptWindowingClause:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	WindowingClause
 	{
@@ -13481,7 +13700,9 @@ OptWindowingClause:
 // C: 		spec := $1.(ast.WindowSpec)
 // C: 		$$ = &spec
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 窗口 `OVER` 不在本片支持面：显式拒绝（聚合与普通函数同路径）。
+yyerror(&@1, "unsupported: aggregate function window (OVER)");
+YYERROR();
 }
 
 WindowingClause:
@@ -14707,9 +14928,9 @@ $$ = ast::Item::Empty;
 |	GroupByClause
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: GROUP BY clause");
-  YYERROR();
+// 上游 `$$ = $1`（`<item>` 直通）；GroupByClause 自身动作已构造节点。
+let v_select_group_item: ast::Item = $1;
+$$ = v_select_group_item;
 }
 
 SelectStmtIntoOption:

@@ -20,6 +20,10 @@
 //!   里有 `ParenthesesExpr` 时才输出（解析时任何优先级偏移都伴随该节点，故
 //!   渲染后重解析得到同构 AST；`LIKE` 的缺省 escape 反斜杠不输出 `ESCAPE`）；
 //! - SELECT 选项：`DISTINCT` / 显式 `ALL`（ORDER/LIMIT 片）；
+//! - 聚合（GROUP/HAVING/聚合片）：`COUNT(*)` / `COUNT(e)` / `SUM`/`MIN`/`MAX`/
+//!   `AVG(e)`（`GROUP_CONCAT` 与聚合内 DISTINCT/ORDER BY/OVER 不进入 AST）；
+//! - `GROUP BY`：复用 `ByItem` 逐项 `expr [ASC|DESC]`，`WITH ROLLUP` 按 AST
+//!   追加；`HAVING` 表达式直接复用 WHERE 的 `expr_sql`；
 //! - `ORDER BY`：逐项 `expr [ASC|DESC]`；隐式升序不写 `ASC`（`null_order`
 //!   为 `true`），显式 `ASC` 必须保留（`null_order = false`），以保证 AST
 //!   同构；
@@ -30,9 +34,9 @@
 //!   语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    ByItem, ColumnName, Expr, FieldList, Join, JoinType, Limit, Op, ParseTree, ResultSetNode,
-    SelectField, SelectStmt, SelectStmtKind, Statement, TableName, TableRefsClause, TableSource,
-    Value, ValueExpr,
+    AggregateFuncExpr, ByItem, ColumnName, Expr, FieldList, GroupByClause, Join, JoinType, Limit,
+    Op, ParseTree, ResultSetNode, SelectField, SelectStmt, SelectStmtKind, Statement, TableName,
+    TableRefsClause, TableSource, Value, ValueExpr,
 };
 
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -78,9 +82,13 @@ fn select_sql(sel: &SelectStmt) -> String {
         out.push_str(" WHERE ");
         out.push_str(&expr_sql(w));
     }
+    if let Some(g) = &sel.group_by {
+        out.push_str(" GROUP BY ");
+        out.push_str(&group_by_sql(g));
+    }
     if let Some(h) = &sel.having {
         out.push_str(" HAVING ");
-        out.push_str(&expr_sql(h));
+        out.push_str(&expr_sql(&h.expr));
     }
     if let Some(ob) = &sel.order_by {
         out.push_str(" ORDER BY ");
@@ -89,6 +97,28 @@ fn select_sql(sel: &SelectStmt) -> String {
     if let Some(lim) = &sel.limit {
         out.push_str(" LIMIT ");
         out.push_str(&limit_sql(lim));
+    }
+    out
+}
+
+/// `GROUP BY` 子句：`item, …`；`WITH ROLLUP` 按 AST 重建。
+///
+/// `GroupByClause` 与 `OrderByClause` 同用 `ByItem`（含整数位置改写），
+/// 因此逐项渲染与 ORDER BY 一致；`rollup` 为 `true` 时追加 `WITH ROLLUP`。
+fn group_by_sql(g: &GroupByClause) -> String {
+    if g.items.is_empty() {
+        // 解析不会产生空列表（`GROUP BY` 至少一项）。
+        return "/* unsupported: empty GROUP BY */".to_string();
+    }
+    let mut out = String::new();
+    for (i, item) in g.items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&by_item_sql(item));
+    }
+    if g.rollup {
+        out.push_str(" WITH ROLLUP");
     }
     out
 }
@@ -282,9 +312,34 @@ fn expr_sql(e: &Expr) -> String {
             }
             out
         }
+        Expr::AggregateFuncExpr(a) => aggregate_sql(a),
         Expr::PositionExpr(p) => p.n.to_string(),
         Expr::Empty => "/* unsupported: empty expression */".to_string(),
     }
+}
+
+/// `AggregateFuncExpr` → `NAME(args)`（`DISTINCT` 前缀按 AST 重建）。
+///
+/// `COUNT(*)` 在上游 AST 里与 `COUNT(1)` 同构（合成 `ValueExpr(1)`）；
+/// canonical 统一重建为 `COUNT(*)`（两者字节长度相同的实参位置也相同，
+/// 因此再解析 AST 仍同构，见 docs）。
+fn aggregate_sql(a: &AggregateFuncExpr) -> String {
+    // 本片解析只产生小写函数名；canonical 统一大写关键字。
+    let name = a.f.to_ascii_uppercase();
+    let is_count = a.f.eq_ignore_ascii_case("count");
+    if is_count
+        && !a.distinct
+        && a.args.len() == 1
+        && matches!(
+            &a.args[0],
+            Expr::ValueExpr(ValueExpr { value: Value::Int(1), .. })
+        )
+    {
+        return "COUNT(*)".to_string();
+    }
+    let args: Vec<String> = a.args.iter().map(expr_sql).collect();
+    let distinct = if a.distinct { "DISTINCT " } else { "" };
+    format!("{name}({distinct}{})", args.join(", "))
 }
 
 /// 谓词可选项的 `NOT ` 前缀（`true` → `"NOT "`）。
@@ -359,12 +414,14 @@ fn quoted_string(s: &str) -> String {
     out
 }
 
-/// 本词法器识别的关键字（与 `lexer::keyword_sym` 保持一致）。
+/// 本词法器识别的关键字（与 `lexer::keyword_sym` 保持一致；聚合名与
+/// `GROUP_CONCAT` 为上下文关键字，也一并反引号化以保持 canonical 稳定）。
 const KEYWORDS: &[&str] = &[
     "SELECT", "FROM", "WHERE", "AS", "TRUE", "FALSE", "NULL", "DUAL", "AND", "OR", "NOT",
     "DISTINCT", "IS", "LIKE", "IN", "BETWEEN", "ESCAPE", "ALL", "ORDER", "BY", "ASC", "DESC",
     "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT", "RIGHT", "CROSS", "OUTER", "ON", "NATURAL",
-    "USING", "STRAIGHT_JOIN", "FULL", "LATERAL",
+    "USING", "STRAIGHT_JOIN", "FULL", "LATERAL", "GROUP", "HAVING", "WITH", "ROLLUP", "OVER",
+    "COUNT", "SUM", "MIN", "MAX", "AVG", "GROUP_CONCAT",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

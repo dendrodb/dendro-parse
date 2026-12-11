@@ -13,7 +13,11 @@
 //!   表达式片）、`ALL`/`ORDER`/`BY`/`ASC`/`DESC`/`LIMIT`/`OFFSET`（SELECT
 //!   选项 + ORDER BY/LIMIT 片）、`JOIN`/`INNER`/`LEFT`/`RIGHT`/`CROSS`/`OUTER`/
 //!   `ON`（JOIN 片；连同仅用于显式拒绝的 `NATURAL`/`USING`/`STRAIGHT_JOIN`/
-//!   `FULL`/`LATERAL`）以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；
+//!   `FULL`/`LATERAL`）、`GROUP`/`HAVING`/`WITH`/`ROLLUP`/`OVER`（GROUP BY/
+//!   HAVING 片；`OVER` 仅用于显式拒绝窗口）
+//!   与聚合函数 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`（`COUNT`/`SUM`/`MIN`/`MAX`
+//!   仅在紧跟 `(` 时映射到上游 `builtin*` token；`AVG` 与其余位置分别落到
+//!   非保留字 token），以及 `DUAL`（避免 `FROM DUAL` 被静默当作表名）；
 //!   其余单词一律按标识符；
 //! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
 //!   单字符 token）；`=` `!=` `<>` `<=` `>=` `<=>` 返回具名 token（`eq`/`neq`/
@@ -31,11 +35,12 @@
 //! 带字节区间的 [`ParseError`]；绝不静默跳过。
 
 use super::parser_gen::{
-    all_, and_, as_, asc_, between_, by_, cross_, decLit_, desc_, distinct_, dual_, eq_, escape_,
-    falseKwd_, floatLit_, from_, full_, ge_, identifier_, in_, inner_, intLit_, is_, join_,
-    lateral_, le_, left_, like_, limit_, natural_, neqSynonym_, neq_, not_, null_, nulleq_,
-    offset_, on_, or_, order_, outer_, right_, selectKwd_, straightJoin_, stringLit_, trueKwd_,
-    using_, where_,
+    all_, and_, as_, asc_, avg_, between_, builtinCount_, builtinGroupConcat_, builtinMax_,
+    builtinMin_, builtinSum_, by_, cross_, decLit_, desc_, distinct_, dual_, eq_, escape_,
+    falseKwd_, floatLit_, from_, full_, ge_, group_, having_, identifier_, in_, inner_, intLit_,
+    is_, join_, lateral_, le_, left_, like_, limit_, max_, min_, natural_, neqSynonym_, neq_,
+    not_, null_, nulleq_, offset_, on_, or_, order_, outer_, over_, right_, rollup_,
+    selectKwd_, straightJoin_, stringLit_, sum_, trueKwd_, using_, where_, with_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -130,6 +135,23 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("STRAIGHT_JOIN", straightJoin_),
             ("FULL", full_),
             ("LATERAL", lateral_),
+            // GROUP/HAVING 片：`GROUP`/`HAVING`/`WITH` 是 MySQL 保留字；
+            // `ROLLUP` 在 TiDB 是非保留字（经 `UnReservedKeyword` 仍可作
+            // 标识符），这里词法化以支持 `GROUP BY … WITH ROLLUP`。
+            ("GROUP", group_),
+            ("HAVING", having_),
+            ("WITH", with_),
+            ("ROLLUP", rollup_),
+            // `OVER` 是 MySQL 保留字；词法化后窗口子句才能到达
+            // `OptWindowingClause` 的显式拒绝臂（否则先报语法错误）。
+            ("OVER", over_),
+            // 聚合片：`AVG`/`SUM`/`MIN`/`MAX` 本身是上游非保留字 token；
+            // `COUNT` 没有同名关键字 token（只在紧跟 `(` 时由 scanner 映射到
+            // `builtinCount`）。见 `ident_or_keyword` 的相邻 `(` 判定。
+            ("AVG", avg_),
+            ("SUM", sum_),
+            ("MIN", min_),
+            ("MAX", max_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -621,14 +643,14 @@ impl<'a> MyLexer<'a> {
                 return self.unsupported(start, phrase_end, "FULL JOIN");
             }
         }
-        if let Some(upper) = upper {
+        if let Some(ref upper) = upper {
             if self.at_stmt_start {
                 if TIDB_ONLY_STMT_START.contains(&upper.as_str()) {
                     let production = format!("TiDB-specific statement {upper}");
                     return self.unsupported(start, end, &production);
                 }
                 // 记录第一个词，供下一 token 做双词前缀判定。
-                self.stmt_prefix = Some(upper);
+                self.stmt_prefix = Some(upper.clone());
             } else if let Some(first) = self.stmt_prefix.take() {
                 if TIDB_ONLY_STMT_PREFIX
                     .iter()
@@ -638,6 +660,21 @@ impl<'a> MyLexer<'a> {
                     return self.unsupported(start, end, &production);
                 }
             }
+        }
+        // 聚合函数：TiDB scanner 只在函数名**紧跟** `(` 时把 `COUNT`/`SUM`/
+        // `MIN`/`MAX`/`GROUP_CONCAT` 映射到 `builtin*` token（不跳过空白）。
+        // `AVG` 在语法里用的是非保留字 token `avg`，两种位置同一 token。
+        let aggregate_sym = match upper.as_deref() {
+            Some("COUNT") if self.b(end) == b'(' => Some(builtinCount_),
+            Some("SUM") if self.b(end) == b'(' => Some(builtinSum_),
+            Some("MIN") if self.b(end) == b'(' => Some(builtinMin_),
+            Some("MAX") if self.b(end) == b'(' => Some(builtinMax_),
+            Some("GROUP_CONCAT") if self.b(end) == b'(' => Some(builtinGroupConcat_),
+            _ => None,
+        };
+        if let Some(sym) = aggregate_sym {
+            let s = String::from_utf8_lossy(raw).into_owned();
+            return self.tok_s(sym, start, end, s);
         }
         if let Some(sym) = keyword_sym(raw) {
             // 上游 TiDB scanner 对标识符与关键字都写 `lval.ident = lit`；

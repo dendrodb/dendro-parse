@@ -5,7 +5,8 @@
 > 上游锁定 TiDB `parser.y @ v8.5.0`（`grammar/upstreams.tsv`；BSD-style QL-LICENSE
 > + Apache-2.0，非 MySQL GPL 派生）。首片完成/校验时间：**2026-12-12**；
 > WHERE 表达式片：**2026-12-12**（同日第二片）；ORDER BY/LIMIT 片：
-> **2026-12-12**（同日第三片）；JOIN 片：**2026-12-12**（同日第四片）。
+> **2026-12-12**（同日第三片）；JOIN 片：**2026-12-12**（同日第四片）；
+> GROUP BY/HAVING/聚合片：**2026-12-12**（同日第五片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -60,6 +61,9 @@ WHERE 片新增实测撞名（局部名一律 `v_` 前缀或语义化重命名�
 JOIN 片新增实测撞名：`join` / `cross` / `outer` / `natural` / `using` /
 `full` / `on`（连接关键字 token）与 `tp`（TYPE token）；动作内统一用
 `left_item` / `right_item` / `v_left` / `v_right` / `v_tp` / `v_expr`。
+GROUP/HAVING/聚合片新增实测撞名：`group` / `having` / `with` / `rollup` /
+`over`（关键字 token）与 `max` / `min` / `sum` / `avg`（非保留字 token）；
+本片动作局部名一律 `v_group_*` / `v_having_*` / `v_rollup` / `v_max_*` 等。
 
 ### 1.4 `<ident>` → `<item>` 的默认传递陷阱
 
@@ -82,11 +86,12 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（JOIN 片实测）：
-  `ac3fee52fa049df74de100304e121908d5d8197400f3fbb283b2d99ab339e46f`，
-  生成物 **55,791 行**，`grep -c "TODO(adapt)"` = **1,738**。
-  （ORDER/LIMIT 片后 hash 为 `98d73b08…` / 55,373 行 / 1,750；差异来自
-  JOIN 片 6 臂手译 + 11 条纯拒绝臂 + 4 条新增拒绝规则 + 既有臂字段接线。）
+- 同路径连续两次生成 **sha256 相同**（GROUP/HAVING/聚合片实测）：
+  `120ec63a43ce57e3c4f61ea3bbd53360658c6bdd569173b0bf0bb571035e5cf6`，
+  生成物 **56,015 行**，`grep -c "TODO(adapt)"` = **1,722**，
+  `grep -c "yyerror("` = **190**。
+  （JOIN 片后 hash 为 `ac3fee52…` / 55,791 行 / 1,738；差异来自本片
+  16 臂直译 + 4 臂改为纯拒绝 + 既有 SELECT/Field 臂的 GROUP/HAVING 接线。）
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -232,9 +237,47 @@ golden：`tests/my_join_roundtrip.rs`（10 例）。上游 `JoinTable` / `JoinTy
   末尾追加 4 条拒绝规则（`lateral` token 为 JOIN 片新增，仅用于拒绝）。
 - `FROM` 子查询 / 括号表引用沿用既有 `TableFactor` 拒绝臂。
 
-## 4. 已直译账本（103 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6）
+### 3.4 GROUP BY / HAVING / 聚合片（2026-12-12 第五片）
 
-编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为当前语法行号。
+golden：`tests/my_group_agg_roundtrip.rs`（7 例）。
+
+| 输入 | AST 形状 |
+|---|---|
+| `SELECT COUNT(*) FROM t` | `AggregateFuncExpr{f:"count", args:[ValueExpr(Int(1), offset=`*` 起点)], distinct:false, offset:7}`（上游把 `*` 改写成合成 `ValueExpr(1)`） |
+| `SELECT COUNT(a) FROM t` | `AggregateFuncExpr{count, [ColumnNameExpr(a,13)], offset:7}` |
+| `SELECT SUM(a), MIN(b), MAX(c), AVG(d) FROM t` | 四个 `AggregateFuncExpr`，`f` = `sum`/`min`/`max`/`avg`（小写，同 TiDB `ast.AggFunc*` 常量）；函数名起点分别为 7/15/23/31 |
+| `SELECT a FROM t GROUP BY a` | `GroupByClause{items:[ByItem{expr:ColumnNameExpr(a,25), desc:false, null_order:true, pos:25}], rollup:false, pos:16}` |
+| `GROUP BY a, b` | 同一 `GroupByClause`，`items` 两项（复用 `ByList`/`ByItem`） |
+| `GROUP BY 1` | `ByItem.expr = PositionExpr{n:1}`（`ByItem::new` 的整数改写，与 ORDER BY 同源） |
+| `GROUP BY a DESC` | `ByItem{desc:true, null_order:false}`（上游 GROUP BY/ORDER BY 共用 `ByList`，方向语法同样可达） |
+| `GROUP BY a WITH ROLLUP` | `GroupByClause.rollup = true` |
+| `SELECT a FROM t HAVING a > 1` / `… GROUP BY a HAVING COUNT(*) > 1` | `HavingClause{expr: <Expression 节点>, offset: HAVING 起点}`；表达式直接复用 WHERE 片（比较 / AND / OR / 括号 / 聚合左操作数） |
+
+位置口径：`GroupByClause.pos` / `HavingClause.offset` / `AggregateFuncExpr.offset`
+= `GROUP` / `HAVING` / 函数名起始字节（`@1.first`；TiDB 节点无这些字段）。
+`ByItem.pos` 沿用 ORDER BY 片口径（表达式起点）；`COUNT(*)` 的合成实参
+`ValueExpr.offset` 取 `*` 起点。**canonical 形态**：`COUNT(*)` 与 `COUNT(1)`
+在上游 AST 同构，本片 unparse 统一输出 `COUNT(*)`（两者实参占同一字节位置，
+`parse -> unparse -> parse` 仍逐字段同构）；聚合名统一大写。
+
+**显式拒绝**（`yyerror` + `YYERROR`，不静默当普通函数/聚合）：
+
+- 聚合内 `DISTINCT`：`COUNT(DISTINCT …)`（独立备选 1572）与
+  `SUM|MIN|MAX|AVG(DISTINCT …)`（`BuggyDefaultFalseDistinctOpt` 返回 true 后
+  在动作里拒绝）；`COUNT(ALL …)`（1573）同样显式拒绝。
+- 聚合内 `ORDER BY`：上游只有 `GROUP_CONCAT` 带 `OrderByOptional`；
+  `GROUP_CONCAT(…)`（1576）整臂显式拒绝（消息含
+  `ORDER BY inside aggregate`）。
+- 窗口 `OVER`：`OptWindowingClause: WindowingClause`（1750）纯拒绝；
+  `COUNT/SUM/… (…) OVER …` 与普通函数窗口同路径拒绝。
+- 其余聚合族（`BIT_AND/OR/XOR`、`STDDEV*`、`VAR_*`、`JSON_ARRAYAGG/
+  OBJECTAGG`、`APPROX_*`、`GROUP_CONCAT`）仍为未译桩，但本片词法器只
+  产出 `COUNT/SUM/MIN/MAX/AVG` 的 token，不可达（见 §7）。
+
+## 4. 已直译账本（119 臂 = 首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16）
+
+编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
+语法行号快照（后续片插入动作会移动行号；以生成注释里的行号为准）。
 
 | yyn / 用户号 | 产生式 | adapted 行 |
 |---|---|---|
@@ -368,7 +411,34 @@ JOIN 片新增 6 臂（另 11 臂改为纯拒绝、4 条新增拒绝规则，见
 上游无动作，保持默认直通；`Tp` 由 `JoinType` 决定，`CrossOpt` 分支恒为
 `CrossJoin`。`FULL JOIN` 的拒绝在词法器（见 §3.3 / §6.2），不占语法动作臂。
 
-### 4.1 已直译动作内的防御性拒绝（58 处）
+GROUP/HAVING/聚合片新增 16 臂（另 4 臂改为纯拒绝，见 §5）：
+
+| yyn / 用户号 | 产生式 | adapted 行 |
+|---|---|---|
+| 755 / 754 | `WithRollupClause: %empty`（`$$ = false`） | 8693 |
+| 756 / 755 | `WithRollupClause: "WITH" "ROLLUP"`（`$$ = true`） | 8700 |
+| 757 / 756 | `GroupByClause: "GROUP" "BY" ByList WithRollupClause` | 8709 |
+| 759 / 758 | `HavingClause: "HAVING" Expression` | 8748 |
+| 1463 / 1462 | `DefaultFalseDistinctOpt: %empty`（`$$ = false`） | 11020 |
+| 1467 / 1466 | `BuggyDefaultFalseDistinctOpt: DefaultFalseDistinctOpt`（直通） | 11039 |
+| 1468 / 1467 | `BuggyDefaultFalseDistinctOpt: DistinctKwd "ALL"`（`$$ = true`） | 11047 |
+| 1563 / 1562 | `SumExpr: "AVG" '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause` | 11544 |
+| 1574 / 1573 | `SumExpr: builtinCount '(' Expression ')' OptWindowingClause` | 11685 |
+| 1575 / 1574 | `SumExpr: builtinCount '(' '*' ')' OptWindowingClause` | 11710 |
+| 1577 / 1576 | `SumExpr: builtinMax '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause` | 11758 |
+| 1578 / 1577 | `SumExpr: builtinMin '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause` | 11797 |
+| 1579 / 1578 | `SumExpr: builtinSum '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause` | 11836 |
+| 1749 / 1748 | `OptWindowingClause: %empty`（`$$ = nil`） | 13691 |
+| 1862 / 1861 | `SelectStmtGroup: GroupByClause`（直通上传） | 14929 |
+| 1435 / 1434 | `SimpleExpr: SumExpr`（`<expr>` 直通；替换原纯拒绝臂） | 10675 |
+
+外加既有臂接线（非新增规则）：
+`SelectStmtBasic`（1689）把 `$4 HavingClause` 写入 `SelectStmt.having`；
+`SelectStmtFromTable`（1691）把 `$5 GROUP BY` / `$6 HAVING` 写入
+`group_by` / `having`；无 FROM 的 `SelectStmt`（1704）把 `$3` 写入
+`group_by`。空臂仍为 `Item::Empty`。
+
+### 4.1 已直译动作内的防御性拒绝（79 处）
 
 这些臂同时构造 AST 并校验子项类型；命中即 `ParseError::Unsupported`：
 
@@ -378,9 +448,9 @@ JOIN 片新增 6 臂（另 11 臂改为纯拒绝、4 条新增拒绝规则，见
 | 754 | `SELECT field list` / `SELECT field` |
 | 1381–1383 | `float literal` / `decimal literal` / `integer literal` |
 | 1391 | `string literal concatenation` |
-| 1689 | `SELECT options` / `SELECT field list` |
-| 1691 | `select statement` / `FROM clause` / `WHERE clause` |
-| 1704 | `select statement` / `WHERE clause` / `ORDER BY clause` / `LIMIT clause` |
+| 1689 | `SELECT options` / `SELECT field list` / `HAVING clause` |
+| 1691 | `select statement` / `FROM clause` / `WHERE clause` / `GROUP BY clause` / `HAVING clause` |
+| 1704 | `select statement` / `WHERE clause` / `GROUP BY clause` / `ORDER BY clause` / `LIMIT clause` |
 | 1706 | `select statement` / `ORDER BY clause` / `LIMIT clause` |
 | 1776–1778 | `table reference` |
 | 1783 | `table name` / `table alias` |
@@ -401,10 +471,13 @@ JOIN 片新增 6 臂（另 11 臂改为纯拒绝、4 条新增拒绝规则，见
 | 1836–1838 | `LIMIT count` / `LIMIT offset` |
 | 1843 | `SELECT options` |
 | 1853 | `SELECT options`（两处）（另有 1 处非 Unsupported：`ALL and DISTINCT can't be used together` → `ParseError::Syntax`） |
+| 757 | `GROUP BY item list` / `GROUP BY rollup` |
+| 1563/1577–1579 | `aggregate function distinct option` / `aggregate function window (OVER)` / `aggregate function DISTINCT`（AVG/MAX/MIN/SUM 各 3 处） |
+| 1574–1575 | `aggregate function window (OVER)`（COUNT(expr) / COUNT(*)） |
 
-统计口径（生成物实测）：`yyerror(` 共 **169** 次（含骨架自身的 `syntax error`
-1 次）= 纯拒绝 109 + 直译动作防御 58 + ALL/DISTINCT 冲突消息 1 + 骨架 1。
-其中带 `unsupported: ` 前缀 **165** 条（防御中的 ESCAPE 单字符错误与
+统计口径（生成物实测）：`yyerror(` 共 **190** 次（含骨架自身的 `syntax error`
+1 次）= 纯拒绝 109 + 直译动作防御 79 + ALL/DISTINCT 冲突消息 1 + 骨架 1。
+其中带 `unsupported: ` 前缀 **186** 条（防御中的 ESCAPE 单字符错误与
 ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器，
 不计入 `yyerror(`。
 
@@ -419,19 +492,19 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器
 | `BoolPri` | 2 | 705–706 | comparison subquery / comparison @var |
 | `PredicateExpr` | 4 | 732, 735–737 | IN subquery / ILIKE / REGEXP / MEMBER OF |
 | `BitExpr` | 15 | 1407–1421 | 算术/位运算/INTERVAL 表达式 |
-| `SimpleExpr` | 28 | 1427–1456 | 函数/窗口/参数/变量/聚合/一元/子查询/行构造/CAST/CASE/CONVERT/COLLATE/JSON 提取等 |
+| `SimpleExpr` | 27 | 1427–1456 | 函数/窗口/参数/变量/一元/子查询/行构造/CAST/CASE/CONVERT/COLLATE/JSON 提取等（`SumExpr` 已直通） |
+| `SumExpr` | 3 | 1572, 1573, 1576 | 聚合 DISTINCT / 聚合 ALL / GROUP_CONCAT（ORDER BY inside aggregate） |
+| `OptWindowingClause` | 1 | 1750 | aggregate function window (OVER) |
 | `Literal` | 5 | 1385–1389 | UNDERSCORE_CHARSET / hex / bit |
 | `Field` | 2 | 744–745 | `t.*` / `db.t.*` |
 | `SelectStmt` | 3 | 1705–1708 | `SELECT … FROM DUAL` / `TABLE` / `VALUES` |
 | `SelectStmtFromDualTable` | 1 | 1690 | `SELECT … FROM DUAL` |
 | `SelectStmtOpt` | 8 | 1842, 1844–1850 | table hints / priority / SQL_* / STRAIGHT_JOIN（DISTINCT/ALL 已直译） |
-| `SelectStmtGroup` | 1 | 1862 | GROUP BY |
 | `LimitOption` | 1 | 1829 | LIMIT parameter marker（`?`） |
 | `SelectStmtLimit` | 1 | 1839 | FETCH FIRST/NEXT … ONLY |
 | `SelectLockOpt` | 8 | 1870–1877 | FOR UPDATE/SHARE / NOWAIT / WAIT / SKIP LOCKED / LOCK IN SHARE MODE |
 | `SelectStmtIntoOption` | 1 | 1864 | INTO OUTFILE |
 | `WindowClauseOptional` | 1 | 1718 | WINDOW |
-| `HavingClause` | 1 | 759 | HAVING |
 | `AsOfClauseOpt` | 1 | 761 | AS OF TIMESTAMP |
 | `PartitionNameListOpt` | 1 | 1787 | PARTITION 选择 |
 | `IndexHintListOpt` | 1 | 1808 | index hint |
@@ -441,11 +514,11 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器
 | `EscapedTableRef` | 1 | 1780 | ODBC 转义表引用 |
 | `TableName` | 1 | 1654 | `*.*` 表名 |
 
-> 注意：其中 GROUP BY / HAVING / WINDOW / TABLESAMPLE / PARTITION /
-> index hint 等族**当前词法器不识别其首关键字**（见 §7），实际输入会先得到
-> 语法错误；这些拒绝臂是词法器扩展后的防线，不是“当前可达”的判定。
-> `ORDER BY` / `LIMIT` 的非空臂已直译；`FETCH` / `?`（LIMIT 参数标记）因
-> 词法未覆盖仍不可达（拒绝臂留作防线）。当前可达的拒绝路径见 §6.2。
+> 注意：其中 WINDOW / TABLESAMPLE / PARTITION / index hint 等族**当前词法器
+> 不识别其首关键字**（见 §7），实际输入会先得到语法错误；这些拒绝臂是词法器
+> 扩展后的防线，不是“当前可达”的判定。`ORDER BY` / `LIMIT` / `GROUP BY` /
+> `HAVING` 的非空臂已直译；`FETCH` / `?`（LIMIT 参数标记）因词法未覆盖仍
+> 不可达（拒绝臂留作防线）。当前可达的拒绝路径见 §6.2。
 >
 > WHERE 片后**已可达**的拒绝臂（测试断言）：
 > `IS TRUE/FALSE`（675/676）、`IN subquery`（732）、`row constructor`
@@ -460,13 +533,17 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器
 > （1811/1813）、`STRAIGHT_JOIN`（1816–1818）、`FULL JOIN`（词法器：别名
 > 位置 + `[OUTER] JOIN` 前瞻，不占 `yyerror`）、`LATERAL` 派生表与表函数
 > （2932–2935）、`FROM` 子查询 / 括号表引用（1784–1785）。
+> GROUP/HAVING/聚合片后新增可达（测试断言）：`COUNT(DISTINCT …)`（1572）、
+> `COUNT(ALL …)`（1573）、`SUM/MIN/MAX/AVG(DISTINCT …)`（1563/1577–1579 内
+> 防御）、`GROUP_CONCAT(…)`（1576）、`… OVER w`（1750）；`GROUP`/`HAVING`/
+> `WITH`/`OVER` 作裸列名 → 语法错误（保留字）。
 
 ## 6. 剩余桩与风险表
 
 ### 6.1 总量
 
-生成动作臂 **1,969** = 已直译 **103** + 纯拒绝 **109** + 上游原本就无动作的
-空/原生臂 **19** + 仍是 `TODO(adapt)` 的桩 **1,738**。
+生成动作臂 **1,969** = 已直译 **119** + 纯拒绝 **109** + 上游原本就无动作的
+空/原生臂 **19** + 仍是 `TODO(adapt)` 的桩 **1,722**。
 
 19 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -481,7 +558,7 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器
 | 顶层 `Statement` 的 96 个非 SELECT 备选仍是桩 | 若其子动作不写 `.statement`，骨架默认得到 `Statement::Unsupported`（**默认哨兵**） | `StatementList` 动作检测 `Unsupported` → `unsupported: statement`，不静默跳过。当前最小词法器下多数非 SELECT 语句在更早处语法错误 |
 | `EmptyStmt` 与“未译语句”同形 | `EmptyStmt` 显式写 `Statement::Empty`；未译桩是 `Unsupported` | `StatementList` 只跳过 `Empty`，拒绝 `Unsupported` |
 | `<item>` 规则默认整 union 克隆 | 同标签默认传递安全；`<ident>` → `<item>` 会丢载荷 | `TableAsName: Identifier` 已显式搬运（§1.4） |
-| 未译子句的非空备选只改 wrapper | 若 wrapper 是 `A: B`（`B` 是 action 桩），默认会把 `B` 的 `Default` 传上来 | 在 wrapper 备选上直接插入拒绝动作（如 `SelectStmtGroup: GroupByClause`），**不依赖** `GroupByClause` 自身动作；已直译的 wrapper（`OrderByOptional`/`SelectStmtLimitOpt`）改为显式上传 `Item` |
+| 未译子句的非空备选只改 wrapper | 若 wrapper 是 `A: B`（`B` 是 action 桩），默认会把 `B` 的 `Default` 传上来 | 在 wrapper 备选上直接插入拒绝动作（如 `WindowClauseOptional: WindowClause`），**不依赖**子产生式自身动作；已直译的 wrapper（`OrderByOptional`/`SelectStmtLimitOpt`/`SelectStmtGroup`/`OptWindowingClause`）改为显式上传 `Item` |
 | `simple_select` 的选项/子句被忽略 | `SelectStmtOpts` 空臂/`SELECT DISTINCT`/`SELECT ALL` 已直译；其余选项（hints/priority/SQL_*）显式拒绝 | `DISTINCT`/`ALL` 不会静默变成普通 SELECT；`SELECT ALL` 的 `explicit_all` 进入 AST 并由 unparse 重建。`ALL`+`DISTINCT` 共存报 Syntax |
 | ORDER BY 的 `NullOrder` | 上游：未写方向 → `NullOrder=true`，显式 ASC/DESC → `false` | AST 保留该布尔；unparse 只在 `null_order && !desc` 时省略方向，显式 `ASC` 必须重建，否则再解析 AST 不同构 |
 | LIMIT 的 canonical 形态 | 上游三种拼写（`n` / `offset, n` / `n OFFSET m`）同一 `ast.Limit` | AST 同构；unparse 统一为 `LIMIT [offset,] count`。`n OFFSET m` 输入规范化后 `ValueExpr.offset` 数值位置会变，故只在 canonical 输入上要求逐字节同构 |
@@ -499,31 +576,42 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器
 | 比较链 | MySQL 左结合 | `a = b = 1` → `Eq(Eq(a,b),1)`，不报错、不改写 |
 | `LIKE … ESCAPE` | 上游要求单字节；空串回退 `\\` | 同左；超过 1 字节 → `ParseError::Syntax`（`ESCAPE must be a single character`）。AST 存 `escape: u8`，缺省反斜杠不输出 ESCAPE |
 | `SimpleExpr: SubSelect` | 上游构造 `SubqueryExpr` | 本臂**显式拒绝**（`unsupported: subquery expression`）。若不改，`(` Expression `)` 直译后 `SELECT (SELECT 1)` 会落进骨架默认值得到 `Expr::Empty`（静默桩） |
-| 新关键字的标识符代价 | MySQL 里 `OFFSET`/`ESCAPE` 是非保留字，`ALL/ORDER/BY/ASC/DESC/LIMIT` 是保留字 | 本片按关键字词法化；**非保留字**经语法 `Identifier: UnReservedKeyword` 仍可裸写为标识符，且关键字 token 现在携带 `ident` 原文（修复此前空串名字）；保留字裸写作列名 → 语法错误，需反引号。`GROUP/HAVING/JOIN/UNION/XOR/ILIKE/REGEXP` 仍未词法化 |
+| 新关键字的标识符代价 | MySQL 里 `ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`SUM`/`MIN`/`MAX`/`AVG` 是非保留字；`GROUP`/`HAVING`/`WITH`/`OVER`/`ALL`/`ORDER`/`BY`/`ASC`/`DESC`/`LIMIT` 是保留字 | 本片按关键字词法化；**非保留字**经语法 `Identifier: UnReservedKeyword` 仍可裸写为标识符，且关键字 token 携带 `ident` 原文（修复空串名字）；保留字裸写作列名 → 语法错误，需反引号。`UNION/XOR/ILIKE/REGEXP/SEPARATOR/PARTITION` 仍未词法化 |
+| 聚合函数名的上下文 token | TiDB scanner 只在标识符**紧跟** `(` 时把 `COUNT`/`SUM`/`MIN`/`MAX`/`GROUP_CONCAT` 映射到 `builtin*`；`AVG` 始终是非保留字 token `avg` | 同左（`lexer::ident_or_keyword` 检查 `end` 处字节是否为 `(`，不跳过空白） | `COUNT(*)` 可解析；`COUNT (*)`/`SUM (a)` 先得语法错误（与 TiDB 一致），不会被静默当成聚合 |
+| 聚合的 canonical 形态 | 上游 `COUNT(*)` 与 `COUNT(1)` 同构（合成 `ValueExpr(1)`，无法区分） | `unparse` 对 `f=count && args=[Int(1)] && !distinct` 统一输出 `COUNT(*)`；其余输出 `NAME(args)`（大写函数名，`DISTINCT` 前缀按 AST 重建） | 两种输入得到同一 AST；canonical 输入（`COUNT(*)`）再解析逐字段同构 |
+| 聚合内 DISTINCT/ALL/ORDER BY/OVER | 上游支持 `COUNT(DISTINCT …)`、`SUM(DISTINCT …)`、`GROUP_CONCAT(… ORDER BY …)`、`… OVER …` | 本片**全部显式拒绝**（`aggregate function DISTINCT`/`ALL`/`GROUP_CONCAT (ORDER BY inside aggregate)`/`window (OVER)`）；`GROUP_CONCAT` 仍可词法化为 `builtinGroupConcat` 以便到达拒绝臂 | 不静默降级为普通聚合；窗口/聚合扩展未实现前不会产生错误 AST |
+| GROUP BY 复用 `ByItem` | 上游 `GroupByClause.Items` 与 `OrderByClause.Items` 同型，整数字面量改写为 `PositionExpr`，且 `ByList` 允许 `ASC`/`DESC` | 同左：`GROUP BY 1` → `PositionExpr{n:1}`；`GROUP BY a DESC` 可解析并进入 `ByItem.desc` | canonical unparse 与 ORDER BY 逐项一致；`WITH ROLLUP` 独立布尔 |
+| HAVING 的位置与表达式 | 上游 `HavingClause` 只有 `Expr`；表达式走完整 `Expression` | AST 增加 `offset`（`HAVING` 起点）；表达式复用 WHERE 片全部优先级/括号节点 | HAVING 中聚合、比较、AND/OR 均按 WHERE 同构重建 |
+| GROUP/HAVING 的接线 | 上游在 `SelectStmtBasic`/`SelectStmtFromTable`/非 FROM `SelectStmt` 三处写入 `GroupBy`/`Having` | 三处均已接线；`SelectStmtBasic` 的 `HavingClause` 在 FROM 形态下为空臂，`SelectStmtFromTable` 的非空 HAVING 覆盖之（与上游同序） | `SELECT 1 HAVING …`、`SELECT … FROM t … HAVING …`、`GROUP BY … HAVING …` 均进入 AST |
 | 关键字 token 的 `ident` 载荷 | TiDB scanner 对标识符与关键字都写 `lval.ident` | 本片同左。若遗漏，`SELECT escape/offset` 会经 `UnReservedKeyword` 得到**空串**列名（静默错误）；`tests/my_lexer.rs::*` 与 `my_order_limit_roundtrip.rs::keyword_identifiers_need_backticks` 断言 |
 
 ### 6.3 明确未覆盖
 
 - SELECT 子句除首片五形态、WHERE 表达式、DISTINCT/ALL、ORDER BY、LIMIT、
-  JOIN（`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号
-  连接）外仍未译：GROUP/HAVING/子查询/WINDOW/UNION/FETCH，以及 DML/DDL/utility；
+  GROUP BY、HAVING、`COUNT/SUM/MIN/MAX/AVG` 聚合、JOIN
+  （`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号
+  连接）外仍未译：子查询/WINDOW/UNION/FETCH，以及 DML/DDL/utility；
+- 聚合扩展：`DISTINCT`/`ALL` 聚合、聚合内 `ORDER BY`/`SEPARATOR`
+  （`GROUP_CONCAT`）、`OVER` 窗口、其余聚合族（`BIT_AND/OR/XOR`、
+  `STDDEV*`、`VAR_*`、`JSON_ARRAYAGG/OBJECTAGG`、`APPROX_*`）均显式
+  Unsupported 或先报语法错误；
 - JOIN 边界：`NATURAL JOIN`、`USING (…)`、`STRAIGHT_JOIN`、`FULL JOIN`、
   `LATERAL` 派生表、表函数、`FROM` 子查询 / 括号表引用均显式 Unsupported；
 - 表达式族只覆盖**比较 / AND / OR / NOT / 括号 / IS [NOT] NULL /
-  [NOT] IN (list) / [NOT] BETWEEN / [NOT] LIKE [ESCAPE]**；算术/位运算、
-  一元 `! ~ - +`、函数、CAST/CASE/JSON/变量/参数、`IS TRUE|FALSE`、
-  `<=>` 以外的 MySQL 特有谓词（REGEXP/ILIKE/MEMBER OF）仍显式拒绝或先报
-  语法错误；
+  [NOT] IN (list) / [NOT] BETWEEN / [NOT] LIKE [ESCAPE] /
+  聚合函数调用**；算术/位运算、一元 `! ~ - +`、普通函数、CAST/CASE/JSON/
+  变量/参数、`IS TRUE|FALSE`、`<=>` 以外的 MySQL 特有谓词
+  （REGEXP/ILIKE/MEMBER OF）仍显式拒绝或先报语法错误；
 - `_charset` 引导符、hex/bit、参数 `?`、用户变量、ODBC 转义（`LIMIT ?` 的
   拒绝臂已就位但 `?` 未词法化）；
-- 1,738 个动作桩对应的产生式（含 `ColumnName` 本身：路径走 `SimpleIdent`，
+- 1,722 个动作桩对应的产生式（含 `ColumnName` 本身：路径走 `SimpleIdent`，
   不经 `ColumnName`）。
 
 ## 7. 词法偏差（`src/dialect/my/lexer.rs`）
 
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
-| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` | 其余（`GROUP/HAVING/UNION/XOR/ILIKE/REGEXP/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2） |
+| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`） | 其余（`UNION/XOR/ILIKE/REGEXP/SEPARATOR/PARTITION/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2） |
 | `LATERAL` token | TiDB v8.5 语法没有 LATERAL；MySQL 8 中为保留字 | 本片在 adapted 语法新增 `lateral` token（仅用于 2932–2935 拒绝规则） | `SELECT lateral` 不再能裸写为列名（MySQL 8 本就保留）；``` `lateral` ``` 可用 |
 | 标识符大小写 | 保留原样；比较规则依对象而定 | 保留原样（不做折叠）；关键字 ASCII 大小写不敏感 | 表名/列名 AST 保留输入拼写；`unparse` 只在关键字/特殊字符时加反引号 |
 | 关键字 token 载荷 | scanner 对标识符/关键字都写 `lval.ident` | 同左：`sval` = 原文拼写（含关键字） | 非保留字可回填列名；关键字 token 不再有“空 ident”风险 |
@@ -559,10 +647,13 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器
 | `PatternInExpr` | `e [NOT] IN (a, b)` | 空列表（不会由解析产生）渲染 `IN ()` |
 | `BetweenExpr` | `e [NOT] BETWEEN a AND b` | |
 | `PatternLikeOrIlikeExpr` | `e [NOT] LIKE p [ESCAPE 'c']` | 缺省 escape `\\` 省略 ESCAPE；非缺省按单字符输出；`is_like=false`（不可由解析产生）输出占位注释 |
+| `AggregateFuncExpr` | `COUNT(*)` / `COUNT(e)` / `SUM(e)` / `MIN(e)` / `MAX(e)` / `AVG(e)` | 函数名大写；`DISTINCT` 前缀按 AST 重建（解析不会产生）；`f=count && args=[Int(1)]` 统一输出 `COUNT(*)`（上游 `COUNT(*)`/`COUNT(1)` 同构） |
 | `SelectStmt` 选项 | `SELECT` / `SELECT DISTINCT` / `SELECT ALL` | 依 `distinct` 与 `select_stmt_opts.explicit_all`；两者同时为真时 DISTINCT 优先 |
+| `SelectStmt.group_by` | `… GROUP BY item [ASC|DESC], … [WITH ROLLUP]` | 复用 `ByItem` 渲染；`rollup=true` 追加 `WITH ROLLUP`；位于 WHERE 之后、HAVING 之前 |
+| `SelectStmt.having` | `… HAVING <expr>` | 表达式直接复用 WHERE 片 `expr_sql`；聚合在表达式内按上行重建 |
 | `SelectStmt.order_by` | `… ORDER BY item [ASC|DESC], …` | 隐式升序（`null_order=true`）省略方向；显式 ASC 必须输出 |
 | `SelectStmt.limit` | `… LIMIT count` / `… LIMIT offset, count` | 规范化为逗号形式；缺 count 的时间不会由解析产生，渲染占位注释 |
-| `ByItem.expr` | 表达式或 `PositionExpr` → `n` | 位置引用输出整数 |
+| `ByItem.expr` | 表达式或 `PositionExpr` → `n` | 位置引用输出整数（GROUP BY 与 ORDER BY 共用） |
 | `SelectStmt.where_clause` | `… WHERE <expr>` | 位于 FROM 之后 |
 | `SelectStmt.from` | `FROM …` | |
 | `Join` | `t1, t2` / `t1 JOIN t2 ON c` / `t1 LEFT JOIN t2 ON c` / `t1 RIGHT JOIN t2 ON c` | 左结合展平；`CrossJoin` 无 ON → 逗号，有 ON → `JOIN … ON`；`INNER`/`CROSS`/`OUTER` 拼写不进入 AST，不可重建；无 ON 的 LEFT/RIGHT 输出占位注释（解析不会产生） |
@@ -574,7 +665,7 @@ ALL/DISTINCT 冲突为 `ParseError::Syntax`）。FULL JOIN 的拒绝在词法器
 
 `parse -> unparse -> parse` 的 AST（含 `offset`/`pos` 字节位置）同构要求输入为
 canonical 形式（＝ unparse 输出）。带尾分号、双引号字符串、相邻字符串拼接、
-`LIMIT n OFFSET m`、小写关键字等非 canonical 输入只保证值/结构等价，
+`LIMIT n OFFSET m`、`COUNT(1)`、小写关键字等非 canonical 输入只保证值/结构等价，
 位置可能随空白/拼写长度变化。
 
 ## 9. 验证清单
@@ -596,24 +687,29 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_where_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_order_limit_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_join_roundtrip'
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_group_agg_roundtrip'
 
 # 5) 账本核对
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,738
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,722
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 190
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
-2026-12-12 实测（JOIN 片后）：`my_lexer` 12 例、`my_select_roundtrip` 8 例、
-`my_where_roundtrip` 13 例、`my_order_limit_roundtrip` 7 例、
-`my_join_roundtrip` 10 例；`dendro-parse` 全量 180 例（含既有 PG/SQLite）全绿。
+2026-12-12 实测（GROUP/HAVING/聚合片后）：`my_lexer` 13 例、
+`my_select_roundtrip` 8 例、`my_where_roundtrip` 13 例、
+`my_order_limit_roundtrip` 7 例、`my_join_roundtrip` 10 例、
+`my_group_agg_roundtrip` 7 例；`dendro-parse` 全量（含既有 PG/SQLite）全绿。
 
 ## 10. 下一片建议与阻塞
 
-JOIN 片已完成原清单的第 2 项（JOIN）；剩余建议按优先级：
+GROUP BY/HAVING/聚合片已完成原清单的第 1 项；剩余建议按优先级：
 
-1. **GROUP BY / HAVING**：`GroupByClause` 复用 `ByList`/`ByItem`；
-   `HAVING` 复用已直译的 `Expression`。
-2. **算术/一元表达式**：`BitExpr '+'/'-'/'*'/'/'` 与 `SimpleExpr` 的
+1. **算术/一元表达式**：`BitExpr '+'/'-'/'*'/'/'` 与 `SimpleExpr` 的
    `-/+ / ! / ~`（Lexer 需补 `+ - / %` 与 `!` 单目；注意 `--` 注释）。
+2. **聚合扩展**（本片显式拒绝）：`COUNT/SUM/… DISTINCT`、
+   `GROUP_CONCAT`（`ORDER BY`/`SEPARATOR`）、`OVER` 窗口、`BIT_AND/OR/XOR`/
+   `STDDEV*`/`VAR_*`/`JSON_*AGG`/`APPROX_*`；需要 `AggregateFuncExpr.Order`/
+   `WindowFuncExpr` 等 AST 扩展。
 3. **JOIN 扩展**（本片显式拒绝）：`USING (…)`（AST 补 `Join.Using`）、
    `NATURAL JOIN`（`NaturalJoin`）、`STRAIGHT_JOIN`（`StraightJoin`）、
    `LATERAL` / 派生表 / 表函数（需 `TableSource.Source` 支持

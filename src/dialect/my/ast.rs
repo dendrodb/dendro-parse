@@ -1,5 +1,5 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
-//! ORDER/LIMIT 片 + JOIN 片。
+//! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -7,7 +7,8 @@
 //! `OnCondition`/`TableSource`/`TableName`，WHERE 片的
 //! `BinaryOperationExpr`/`UnaryOperationExpr`/`ParenthesesExpr`/`IsNullExpr`/
 //! `PatternInExpr`/`BetweenExpr`/`PatternLikeOrIlikeExpr`，ORDER/LIMIT 片的
-//! `OrderByClause`/`ByItem`/`Limit`/`PositionExpr`），`model.CIStr` 展平为
+//! `OrderByClause`/`ByItem`/`Limit`/`PositionExpr`，GROUP/HAVING/聚合片的
+//! `GroupByClause`/`HavingClause`/`AggregateFuncExpr`），`model.CIStr` 展平为
 //! `String`（本片不做大小写折叠，见 docs 的“词法偏差”）。未入本片的字段以
 //! `Option`/`Vec`/默认值显式保留，不静默丢弃。
 //!
@@ -86,8 +87,10 @@ pub struct SelectStmt {
     pub from: Option<TableRefsClause>,
     /// `Where ast.ExprNode`（无 WHERE 为 `None`；`WhereClause` 直译）。
     pub where_clause: Option<Expr>,
-    /// `Having *ast.HavingClause`（本片未译 HAVING，恒为 `None`）。
-    pub having: Option<Expr>,
+    /// `GroupBy *ast.GroupByClause`（无 GROUP BY 为 `None`）。
+    pub group_by: Option<GroupByClause>,
+    /// `Having *ast.HavingClause`（无 HAVING 为 `None`）。
+    pub having: Option<HavingClause>,
     /// `OrderBy *ast.OrderByClause`（无 ORDER BY 为 `None`）。
     pub order_by: Option<OrderByClause>,
     /// `Limit *ast.Limit`（无 LIMIT 为 `None`）。
@@ -165,6 +168,30 @@ impl ByItem {
     }
 }
 
+/// TiDB `ast.GroupByClause`。
+///
+/// 复用 ORDER BY 片的 [`ByItem`]（上游 `GroupByClause.Items []*ast.ByItem`
+/// 与 `OrderByClause.Items` 同型；`GROUP BY 1` 同样被改写成
+/// [`PositionExpr`]）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GroupByClause {
+    /// `Items []*ast.ByItem`
+    pub items: Vec<ByItem>,
+    /// `Rollup bool`（`GROUP BY … WITH ROLLUP`）。
+    pub rollup: bool,
+    /// `GROUP` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub pos: usize,
+}
+
+/// TiDB `ast.HavingClause`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct HavingClause {
+    /// `Expr ast.ExprNode`
+    pub expr: Expr,
+    /// `HAVING` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
 /// TiDB `ast.Limit`。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Limit {
@@ -240,6 +267,8 @@ pub enum Expr {
     BetweenExpr(BetweenExpr),
     /// `*ast.PatternLikeOrIlikeExpr`（`expr [NOT] LIKE pattern [ESCAPE c]`）
     PatternLikeOrIlikeExpr(PatternLikeOrIlikeExpr),
+    /// `*ast.AggregateFuncExpr`（`COUNT`/`SUM`/`MIN`/`MAX`/`AVG`）
+    AggregateFuncExpr(AggregateFuncExpr),
     /// `*ast.PositionExpr`（`ORDER BY <整数>`；由 `ByItem` 动作改写而来）
     PositionExpr(PositionExpr),
 }
@@ -359,6 +388,21 @@ pub struct PatternLikeOrIlikeExpr {
     /// `IsLike bool`（`LIKE` 为 `true`，`ILIKE` 为 `false`）。
     pub is_like: bool,
     /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.AggregateFuncExpr`（本片只产生 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`
+/// 的非 `DISTINCT`、非 `ORDER BY`、非窗口形态）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct AggregateFuncExpr {
+    /// `F string`：小写函数名（TiDB `ast.AggFuncCount` 等常量同义：
+    /// `"count"`/`"sum"`/`"min"`/`"max"`/`"avg"`）。
+    pub f: String,
+    /// `Args []ast.ExprNode`（`COUNT(*)` 的合成实参为 `ValueExpr(Int(1))`）。
+    pub args: Vec<Expr>,
+    /// `Distinct bool`（本片解析器显式拒绝 `DISTINCT` 聚合，恒为 `false`）。
+    pub distinct: bool,
+    /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
@@ -535,6 +579,10 @@ pub enum Item {
     ByItems(Vec<ByItem>),
     /// `*ast.ByItem`
     ByItem(ByItem),
+    /// `*ast.GroupByClause`
+    GroupByClause(GroupByClause),
+    /// `*ast.HavingClause`
+    HavingClause(HavingClause),
     /// `*ast.Limit`
     Limit(Limit),
 }
