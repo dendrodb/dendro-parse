@@ -10,7 +10,8 @@
 > 集合运算片：**2026-12-12**（同日第六片）；DML 片（INSERT/UPDATE/DELETE）：
 > **2026-12-12**（同日第七片）；算术/一元/普通函数片：**2026-12-12**
 > （同日第八片）；DDL 片（CREATE TABLE/INDEX、DROP、ALTER）：**2026-12-12**
-> （同日第九片）。
+> （同日第九片）；CASE/CAST 片（CASE/CAST/CONVERT/类型化字面量）：
+> **2026-12-12**（同日第十片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -123,15 +124,17 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（DDL 片实测）：
-  `627cb793aba1dafc750f6d67bad903ccca8049ea9a5d35f951def3e01607e52f`，
-  生成物 **58,539 行**，`grep -c "TODO(adapt)"` = **1,491**，
-  `grep -c "yyerror("` = **472**（带 `unsupported: ` 前缀 **468**），
-  `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,979**（与上片同数：
-  DDL 片只改既有臂的动作，不新增产生式）。
-  （算术片后 hash 为 `e1c41538…` / 57,383 行 / 1,643 / 316 / 1,979；
-  DDL 片 TODO −152 = 90 臂转直译 + 62 臂转纯拒绝；`yyerror(` +156 =
-  新增 62 条纯拒绝 + 直译动作内新增的防御性校验。）
+- 同路径连续两次生成 **sha256 相同**（CASE/CAST 片实测）：
+  `e3b156d23c82336a8e2704628467f09163bd880e19452102f207439e567e9b72`，
+  生成物 **58,926 行**，`grep -c "TODO(adapt)"` = **1,464**，
+  `grep -c "yyerror("` = **493**（带 `unsupported: ` 前缀 **489**），
+  `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,982**（+3：
+  `CastType` 新增 `VARCHAR`/`TEXT`/`TIMESTAMP` 三条 adapt 增补臂）。
+  （DDL 片后 hash 为 `627cb793…` / 58,539 行 / 1,491 / 472 / 1,979；
+  CASE/CAST 片 TODO −27 = 27 臂转直译；`yyerror(` +21 = 9 条纯拒绝
+  （CastType 7 + ArrayKwdOpt 1 + CAST 主臂 ARRAY 防御 1）+ 直译动作内
+  新增的 16 处防御性校验 − 4 条转直译的旧拒绝臂 + 3 条 identifier 臂改
+  文案（±0）。）
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -503,9 +506,7 @@ WHERE 片口径：`BinaryOperationExpr.offset` / `UnaryOperationExpr.offset` =
 
 | 形态 | 产生式臂（yyn） | 消息 |
 |---|---|---|
-| `CASE [expr] WHEN … THEN … [ELSE …] END` | `SimpleExpr: "CASE" …`（1456） | `CASE expression` |
-| `CAST(x AS 类型)` / `CAST(x AS 类型(n[,m]))` | 本片新增 3 条 `builtinCast … identifier …` 臂（1452–1454） | `CAST expression` |
-| `COALESCE(…)` 等关键字函数名 | `SimpleExpr: FunctionCallKeyword`（1427） | `function call (keyword)` |
+| `COALESCE(…)` 等关键字函数名 | `SimpleExpr: FunctionCallKeyword`（1427；CASE/CAST 片改为 Empty 防御） | `function call (keyword)` |
 | `f(…) OVER …`（普通函数） | 本片新增 `SimpleExpr: FunctionCallGeneric WindowingClause`（1430） | `function call window (OVER)` |
 | `f(…) FILTER (WHERE …)` | 本片新增 `SimpleExpr: FunctionCallGeneric filterKwd …`（1431） | `function call FILTER clause` |
 | `COUNT(*) FILTER (WHERE …)` | 本片新增 `SimpleExpr: SumExpr filterKwd …`（1432） | `aggregate function FILTER clause` |
@@ -515,12 +516,10 @@ WHERE 片口径：`BinaryOperationExpr.offset` / `UnaryOperationExpr.offset` =
 | `LEFT(…)` 等非保留字关键字函数 | `SimpleExpr: FunctionCallKeyword`（1427） | `function call (keyword)` |
 | 窗口帧函数调用 `ROW_NUMBER() OVER …` | 同上普通函数 OVER 臂（1430） | `function call window (OVER)` |
 
-`CASE` 需要词法化 `WHEN`/`THEN`/`ELSE`/`END` 才能走到既有拒绝臂；
-`CAST` 是保留字，词法器恒产出 `builtinCast`（`CastType` 关键字族不词法化，
-目标类型落为 `identifier`，因此用 `identifier` 目标的 3 条拒绝臂覆盖
-`SIGNED`/`CHAR`/`CHAR(n)`/`DECIMAL(n[,m])` 等常见形态）；`FILTER` 只在
-上一 token 是 `)` 且后面紧跟 `(` 时成为 `filterKwd`（裸 `filter` 仍是
-标识符）。`=>` 在词法层直接 `Unsupported`（带 `=>` 精确 span）。
+`CASE`/`CAST`/`CONVERT` 与类型化字面量已由 CASE/CAST 片直译（§3.9），
+本片摘要中的拒绝形态只剩关键字函数族；`FILTER` 只在上一 token 是 `)` 且
+后面紧跟 `(` 时成为 `filterKwd`（裸 `filter` 仍是标识符）。`=>` 在词法层
+直接 `Unsupported`（带 `=>` 精确 span）。
 
 ### 3.8 DDL 片（2026-12-12 第九片）
 
@@ -599,7 +598,95 @@ golden：`tests/my_ddl_roundtrip.rs`（12 例）。AST 镜像 TiDB
 - `CREATE TABLE … LIKE …` 当前先得语法错误（`LIKE` 与 `TableElementListOpt`
   的 LALR 冲突路径未走到拒绝臂），已记入 §6.2 风险表。
 
-## 4. 已直译账本（275 臂 = 上片实测 185 + DDL 片 90）
+### 3.9 CASE/CAST 片（2026-12-12 第十片）
+
+golden：`tests/my_case_cast_roundtrip.rs`（14 例）。AST 镜像 TiDB
+`ast.CaseExpr` / `ast.WhenClause` / `ast.FuncCastExpr` /
+`ast.CastFunctionType`；`Expr` 新增 `CaseExpr` / `FuncCastExpr` 两个变体，
+`Item` 新增 `WhenClause` / `WhenClauses`。
+
+- **CONVERT 与 FuncConvertExpr**：TiDB 没有独立的 CONVERT 节点，
+  `CONVERT(expr, type)` 构造 `FuncCastExpr{FunctionType: CastConvertFunction}`。
+  本片 `pub type FuncConvertExpr = FuncCastExpr` 保留任务口径的命名入口；
+  unparse 按 `FunctionType` 选择 `CAST(… AS …)` / `CONVERT(…, …)`。
+- **类型化字面量**：语法里是 `FunctionCallKeyword: "DATE" stringLit` 等三条
+  （`SimpleExpr` 经 `FunctionCallKeyword` 进入，原「整臂拒绝」改为
+  `Expr::Empty` 防御 + 直通，避免其它关键字函数分支静默）。TiDB 构造
+  `FuncCallExpr{FnName: ast.DateLiteral/TimeLiteral/TimestampLiteral,
+  Args: [ValueExpr(string)]}`（`ast.DateLiteral = "date"` 等），没有独立的
+  Value 变体；本片同形，`ast::typed_literal_name` 是「函数名 → 关键字」的
+  唯一映射，unparse 对「该名 + 单个字符串实参」输出 `DATE '…'`。
+- **CastType 接受面**（TiDB v8.5 的 `CastType` + 本片 3 条 adapt 增补臂）：
+
+| 目标类型 | AST `FieldType` | canonical |
+|---|---|---|
+| `SIGNED [INTEGER]` | `Longlong`, `unsigned:false` | `SIGNED` |
+| `UNSIGNED [INTEGER]` | `Longlong`, `unsigned:true` | `UNSIGNED` |
+| `CHAR` | `VarString`，flen/decimal `-1` | `CHAR` |
+| `CHAR(n)` | `String`，flen `n`，decimal `-1` | `CHAR(n)` |
+| `VARCHAR[(n)]`（adapt 增补） | `Varchar` | `VARCHAR[(n)]` |
+| `TEXT[(n)]`（adapt 增补） | `Blob` | `TEXT[(n)]` |
+| `DECIMAL[(p[, s])]` | `NewDecimal` | `DECIMAL[(p[, s])]` |
+| `DATE` | `Date` | `DATE` |
+| `TIME[(fsp)]` | `Duration` | `TIME[(fsp)]` |
+| `DATETIME[(fsp)]` | `Datetime` | `DATETIME[(fsp)]` |
+| `TIMESTAMP[(fsp)]`（adapt 增补） | `Timestamp` | `TIMESTAMP[(fsp)]` |
+
+CAST/CONVERT 动作按上游 `mysql.GetDefaultFieldLengthAndDecimalForCast`
+（TiDB v8.5 `pkg/parser/mysql/util.go` 的 `defaultLengthAndDecimalForCast`）
+补齐未指定长度/小数位：`String (0,-1)`、`Date (10,0)`、`Datetime (19,0)`、
+`NewDecimal (10,0)`、`Duration (10,0)`、`Longlong (22,0)`、`Double (22,-1)`、
+`Float (12,-1)`、`JSON (4194304,0)`，未列出的类型保持 `(-1,-1)`。
+`DATETIME`/`TIME` 在 CastType 里以 19/10 为基准，`fsp > 0` 时
+`flen += 1 + fsp`。本片 adapt 把 `Timestamp` 也放进默认表并取 `(19,0)`，
+使 `TIMESTAMP` 与 `TIMESTAMP(0)` 同构（与 DATETIME 一致）；TiDB 的默认表
+没有 `TypeTimestamp`，这是本片偏差。
+
+位置口径（TiDB 节点没有位置字段的新增字段）：
+- `CaseExpr.offset` = `CASE` 起点；`WhenClause.offset` = `WHEN` 起点；
+- `FuncCastExpr.offset` = `CAST`/`CONVERT` 起点；`FieldType.offset` = 目标
+  类型关键字起点（`SIGNED`/`CHAR`/`DATE`/… 的 `@1.first`）；
+- 类型化字面量：`FuncCallExpr.offset` = `DATE`/`TIME`/`TIMESTAMP` 起点，
+  `ValueExpr.offset` = 字符串字面量起点（`@2.first`）。
+
+| 输入 | AST 形状 |
+|---|---|
+| `CASE WHEN a = 1 THEN 1 ELSE 2 END` | `CaseExpr{value:None, when_clauses:[WhenClause{offset:12, expr:Eq(a@17,1@21), result:1@28}], else_clause:Some(2@35), offset:7}` |
+| `CASE a WHEN 1 THEN 'x' …` | `value:Some(ColumnNameExpr(a@12))`；`WhenClause.offset` = `WHEN` 起点 |
+| `CASE WHEN … THEN CASE WHEN … END ELSE 4 END` | `result` 是嵌套 `CaseExpr`（`offset` 为内层 `CASE` 起点） |
+| `CAST(a AS SIGNED)` | `FuncCastExpr{offset:7, expr:a@12, tp:FieldType{Longlong,22,0,offset:17}, FunctionType:CastFunction}` |
+| `CAST(a AS CHAR(10))` | `tp:FieldType{String,10,-1}` |
+| `CAST(a AS DECIMAL(10, 2))` | `tp:FieldType{NewDecimal,10,2}` |
+| `CONVERT(a, SIGNED)` | 同 CAST，`FunctionType:CastConvertFunction`，`tp.offset` = `SIGNED` 起点 |
+| `DATE '2020-01-01'` | `FuncCallExpr{tp:Generic, fn_name:"date", args:[ValueExpr(Str)], offset:7}`，`ValueExpr.offset` = 字面量起点 |
+
+**canonical 拼写**（`unparse`）：CASE 逐项 `WHEN … THEN …`；CAST 目标类型由
+`cast_type_sql` 渲染（与 DDL 的 `field_type_sql` 分开：CAST 的 `SIGNED`/
+`CHAR`/`TIME` 拼写不能借用 DDL 类型名）；与默认值等价的显式精度
+（`DECIMAL(10, 0)`、`TIME(0)`、`DATETIME(0)`、`TIMESTAMP(0)`）规范化为更短
+拼写，再解析 AST 仍同构；`SIGNED INTEGER`/`UNSIGNED INT` 的 `INTEGER` 拼写
+不进入 AST；类型化字面量输出 `DATE '…'`。词法器对
+`DATE/TIME/TIMESTAMP/SIGNED/DATETIME/TEXT` 保留 `ident` 载荷（非保留字仍可
+裸写作列名）；`CHAR`/`CONVERT`/`UNSIGNED`/`ARRAY` 是保留字（裸写作列名报
+语法错误，反引号可用）。
+
+**显式拒绝**（`yyerror` + `YYERROR`，不静默）：
+
+| 形态 | 产生式臂（yyn） | 消息 |
+|---|---|---|
+| `CAST(x AS BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR)` | `CastType` 的 7 条 `"<TYPE>"` 臂（1639/1642/1648–1652） | `CAST target type (BINARY)` 等 |
+| 未词法化的目标类型（`NCHAR`/`TINYINT`/…） | `SimpleExpr: builtinCast … identifier …` 三臂（1452–1454） | `CAST target type`（span = 类型标识符） |
+| `CAST(x AS CHAR CHARACTER SET …)` / `CHAR BINARY` | `CastType: Char …` 对 `OptBinary` 的校验（1640） | `CAST target type CHAR with charset/BINARY` |
+| `CAST(… AS type ARRAY)` | `ArrayKwdOpt: "ARRAY"`（1464）；CAST 主臂另有防御（1455） | `CAST ... ARRAY` |
+| `CONVERT(x, 未译类型)` | `CONVERT` 主臂的 `Item::FieldType` 校验（1457） | `CONVERT target type` |
+| `CONVERT(x USING charset)` | `SimpleExpr: "CONVERT" '(' Expression "USING" …`（1458） | `CONVERT ... USING` |
+| `DATE(` / `TIME(` / `TIMESTAMP(` 等关键字函数形态 | `SimpleExpr: FunctionCallKeyword`（1427）的 Empty 防御 | `function call (keyword)` |
+
+`OptBinary` 的 `BINARY` / `Character Set` 两臂以 `Item::Bool(true)` 标记
+「存在修饰」（不再静默丢 charset/BinaryFlag）；DDL 的 `StringType` 与 CAST
+的 `CastType` 各自显式拒绝。
+
+## 4. 已直译账本（302 臂 = 上片 275 + CASE/CAST 片 27）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
 语法行号快照（后续片插入动作会移动行号；以生成注释里的行号为准）。
@@ -919,7 +1006,42 @@ DDL 片新增 90 臂（另 62 臂改为纯拒绝，见 §5）：
 `TableOptionList` 直通、`OptCharsetWithOptBinary: OptBinary` 等为上游无动作
 （或 `<item>` 同标签直通）臂，保持默认整 union 克隆。
 
-### 4.1 已直译动作内的防御性拒绝（275 处）
+CASE/CAST 片新增 27 臂（`adapted 行`取生成注释；`yyn` = 用户号 + 1）：
+
+| yyn / 用户号 | 产生式 | adapted 行 |
+|---|---|---|
+| 1463 / 1462 | `ArrayKwdOpt: %empty`（`Item::Bool(false)`） | 12463 |
+| 1464 / 1463 | `ArrayKwdOpt: "ARRAY"`（拒绝，见 §3.9） | 12471 |
+| 1632 / 1631 | `ExpressionOpt: %empty`（`Expr::Empty`；`Expression` 臂仍是同标签默认） | 13799 |
+| 1634 / 1633 | `WhenClauseList: WhenClause` | 13811 |
+| 1635 / 1634 | `WhenClauseList: WhenClauseList WhenClause` | 13826 |
+| 1636 / 1635 | `WhenClause: "WHEN" Expression "THEN" Expression` | 13852 |
+| 1637 / 1636 | `ElseOpt: %empty`（`Item::Empty`） | 13871 |
+| 1638 / 1637 | `ElseOpt: "ELSE" Expression` | 13879 |
+| 1640 / 1639 | `CastType: Char OptFieldLen OptBinary` | 13907 |
+| 1641 / 1640 | `CastType: "DATE"` | 13962 |
+| 1643 / 1642 | `CastType: "DATETIME" OptFieldLen` | 13995 |
+| 1644 / 1643 | `CastType: "DECIMAL" FloatOpt` | 14034 |
+| 1645 / 1644 | `CastType: "TIME" OptFieldLen` | 14066 |
+| 1646 / 1645 | `CastType: "SIGNED" OptInteger` | 14105 |
+| 1647 / 1646 | `CastType: "UNSIGNED" OptInteger` | 14125 |
+| 1653 / 1652 | `CastType: "VARCHAR" OptFieldLen`（adapt 增补） | 14225 |
+| 1654 / 1653 | `CastType: "TEXT" OptFieldLen`（adapt 增补） | 14250 |
+| 1655 / 1654 | `CastType: "TIMESTAMP" OptFieldLen`（adapt 增补） | 14273 |
+| 1427 / 1426 | `SimpleExpr: FunctionCallKeyword`（Empty 防御 + 直通） | 11949 |
+| 1455 / 1454 | `SimpleExpr: builtinCast '(' Expression "AS" CastType ArrayKwdOpt ')'` | 12257 |
+| 1456 / 1455 | `SimpleExpr: "CASE" ExpressionOpt WhenClauseList ElseOpt "END"` | 12316 |
+| 1457 / 1456 | `SimpleExpr: "CONVERT" '(' Expression ',' CastType ')'` | 12361 |
+| 1526 / 1525 | `FunctionCallKeyword: "DATE" stringLit` | 12658 |
+| 1527 / 1526 | `FunctionCallKeyword: "TIME" stringLit` | 12679 |
+| 1528 / 1527 | `FunctionCallKeyword: "TIMESTAMP" stringLit` | 12698 |
+| 2476 / 2475 | `OptBinary: "BINARY" OptCharset`（`Item::Bool(true)` 标记） | 22190 |
+| 2477 / 2476 | `OptBinary: CharsetKw CharsetName OptBinMod`（同上） | 22202 |
+
+`CastType` 的其余 7 臂（`BINARY`/`YEAR`/`JSON`/`DOUBLE`/`FLOAT`/`REAL`/
+`VECTOR`）与 `ArrayKwdOpt: "ARRAY"` 是纯拒绝臂（见 §5）。
+
+### 4.1 已直译动作内的防御性拒绝（291 处）
 
 这些臂同时构造 AST 并校验子项类型；命中即 `ParseError::Unsupported`：
 
@@ -976,7 +1098,13 @@ DDL 片新增 90 臂（另 62 臂改为纯拒绝，见 §5）：
 | 1369 | `values` |
 | 531 | `table optimizer hint` / `DELETE priority` / `QUICK modifier` / `IGNORE modifier` / `PARTITION selection` / `index hint` / `ORDER BY in DELETE` / `LIMIT clause in DELETE` / `table name` / `table alias` / `WHERE clause`（11 处） |
 | 2490 | `table optimizer hint` / `UPDATE priority` / `IGNORE modifier` / `ORDER BY in UPDATE` / `LIMIT clause in UPDATE` / `multi-table UPDATE` / `table reference` / `assignment list` / `WHERE clause`（9 处） |
+| 1427 | `function call (keyword)`（FunctionCallKeyword 子臂未译时防御） |
 | 1429 | `function call`（子臂未译时防御） |
+| 1455 | `CAST target type` / `CAST ... ARRAY` |
+| 1456 | `CASE WHEN clause list` / `CASE ELSE clause` |
+| 1457 | `CONVERT target type` |
+| 1634–1635 | `CASE WHEN clause` / `CASE WHEN clause list` |
+| 1640–1655 | `CAST target type length`（CHAR/DATETIME/TIME/VARCHAR/TEXT/TIMESTAMP）/ `CAST target type precision`（DECIMAL）/ `CAST target type CHAR with charset/BINARY` |
 | 1598 | `function call arguments`（`ExpressionListOpt` 载荷异常） |
 | 3 | `IF NOT EXISTS` / `empty ALTER TABLE` / `table name` |
 | 83–92 | `ALTER TABLE table option` / `column definition` / `IF NOT EXISTS` / `column position (FIRST/AFTER)` |
@@ -1011,13 +1139,15 @@ DDL 片新增 90 臂（另 62 臂改为纯拒绝，见 §5）：
 | 2455–2464 | `field length` / `decimal length` |
 | 2466–2472 | `field length` / `decimal length` / `charset/binary type option` |
 
-统计口径（生成物实测）：`yyerror(` 共 **472** 次 = 纯拒绝 **194** + 直译动作
-防御 **275**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
+统计口径（生成物实测）：`yyerror(` 共 **493** 次 = 纯拒绝 **199** + 直译动作
+防御 **291**（其中 1 条为 `ESCAPE must be a single character` → `Syntax`）
 + ALL/DISTINCT 冲突消息 1 + 骨架自身 `syntax error` 1 + `memory exhausted` 1。
-带 `unsupported: ` 前缀 **468** 条（472 - 4）。FULL JOIN 的拒绝在词法器，
+带 `unsupported: ` 前缀 **489** 条（493 - 4）。FULL JOIN 的拒绝在词法器，
 不计入 `yyerror(`；`=>` 命名实参、hex/bit 字面量同样在词法器。
+CASE/CAST 片净增 21 条 = 9 条纯拒绝（CastType 7 + ArrayKwdOpt 1 + CAST 主臂
+ARRAY 1）+ 16 处直译动作防御 − 4 条转直译的旧拒绝臂。
 
-## 5. 显式拒绝臂（194 臂）
+## 5. 显式拒绝臂（199 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -1028,7 +1158,9 @@ DDL 片新增 90 臂（另 62 臂改为纯拒绝，见 §5）：
 | `BoolPri` | 2 | 705–706 | comparison subquery / comparison @var |
 | `PredicateExpr` | 4 | 732, 735–737 | IN subquery / ILIKE / REGEXP / MEMBER OF |
 | `BitExpr` | 10 | 1407–1410, 1413–1415, 1419–1421 | 位运算 / 移位 / INTERVAL 算术 / `DIV`/`MOD` / `^`（`+ - * / %` 已直译） |
-| `SimpleExpr` | 28 | 1427–1456（本片新增 1430–1432、1452–1454；1429/1439–1442 转直译） | 关键字函数/非关键字函数/窗口/参数/变量/子查询/行构造/CAST/CASE/CONVERT/COLLATE/JSON/FILTER 等 |
+| `SimpleExpr` | 24 | 1428, 1433–1434, 1436–1437, 1443–1454, 1458–1462（CASE/CAST/CONVERT/FunctionCallKeyword 已转直译；1452–1454 为未词法化 CAST 目标类型） | 非关键字函数/窗口/参数/变量/`\|\|`/子查询/行构造/CAST 目标类型/CONVERT USING/COLLATE/JSON/FILTER 等 |
+| `CastType` | 7 | 1639, 1642, 1648–1652 | `CAST target type (BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR)` |
+| `ArrayKwdOpt` | 1 | 1464 | `CAST ... ARRAY` |
 | `SumExpr` | 3 | 1572, 1573, 1576 | 聚合 DISTINCT / 聚合 ALL / GROUP_CONCAT（ORDER BY inside aggregate） |
 | `OptWindowingClause` | 1 | 1750 | aggregate function window (OVER) |
 | `Literal` | 5 | 1385–1389 | UNDERSCORE_CHARSET / hex / bit |
@@ -1092,6 +1224,8 @@ DDL 片新增 90 臂（另 62 臂改为纯拒绝，见 §5）：
 | `FieldOpts` | 1 | 2462 | UNSIGNED/SIGNED/ZEROFILL |
 | `CreateViewStmt` | 1 | 510 | CREATE VIEW statement |
 
+CASE/CAST 片新增 9 臂（`CastType` 7 + `ArrayKwdOpt` 1 + CAST 主臂 ARRAY 1），
+并把 CASE/CAST/CONVERT/`SimpleExpr: FunctionCallKeyword` 四臂转直译。
 DML 片新增 22 臂（上表 `Priority` 至 `UpdateStmtNoWith`）。
 DDL 片新增 62 臂（`AlterTableSpec` 至 `CreateViewStmt`）；
 `AlterTableStmt` 的空 spec 拒绝并入选为防御性拒绝（§4.1）。
@@ -1142,24 +1276,31 @@ FILTER 与 3 条 CAST `identifier` 目标臂）+ 1（`FunctionCallGeneric` 的
 > `WITH` + DML。`INSERT`/`INTO`/`UPDATE`/`SET`/`DELETE`/`REPLACE`/`KEY`/
 > `DEFAULT`/`PARTITION` 作裸列名 → 语法错误（保留字）；`DUPLICATE`/`QUICK`/
 > `VALUE` 是非保留字，裸写仍是标识符（`IGNORE` 是保留字）。
-> 算术/一元/普通函数片后新增可达（测试断言）：`CASE [expr] WHEN … END`
-> （1456）、`CAST(x AS 类型[精度])`（1452–1454）、`COALESCE(…)` /
+> 算术/一元/普通函数片后新增可达（测试断言）：`COALESCE(…)` /
 > `LEFT(…)` 等关键字函数（1427）、普通函数 `OVER`（1430）、普通函数与聚合
 > `FILTER (WHERE …)`（1431/1432）、模式限定 `db.f(…)`（1599）、命名实参
-> `=>`（词法器）；`CASE`/`WHEN`/`THEN`/`ELSE`/`END`/`CAST`/`COALESCE`/
-> `FILTER` 作裸列名 → 语法错误（保留字/上下文 token），反引号形式仍是
-> 标识符；实参位置的 `VARIADIC` 与 `=>` 由词法器显式 Unsupported。
+> `=>`（词法器）；`COALESCE`/`FILTER` 作裸列名 → 语法错误（保留字/上下文
+> token），反引号形式仍是标识符；实参位置的 `VARIADIC` 与 `=>` 由词法器
+> 显式 Unsupported。CASE/CAST 片后 `CASE`/`CAST`/`CONVERT` 作裸列名仍是
+> 语法错误（保留字），但表达式本身已直译。
+> CASE/CAST 片后新增可达（测试断言，消息见 §3.9）：`CAST(a AS BINARY/JSON/
+> DOUBLE/FLOAT/REAL/YEAR/NCHAR)` → `CAST target type`；`CAST(a AS CHAR
+> CHARACTER SET utf8)` → `CAST target type CHAR with charset/BINARY`；
+> `CAST(a AS CHAR ARRAY)` → `CAST ... ARRAY`；`CONVERT(a USING utf8)` →
+> `CONVERT ... USING`；`DATE(...)`/`TIME(...)`/`TIMESTAMP(...)` 等关键字
+> 函数仍走 `function call (keyword)`。`DATE`/`TIME`/`TIMESTAMP`/`SIGNED`/
+> `DATETIME`/`TEXT` 是非保留字，裸写作列名仍可用；`CHAR`/`CONVERT`/
+> `UNSIGNED`/`ARRAY` 是保留字，裸写作列名 → 语法错误。
 
 ## 6. 剩余桩与风险表
 
 ### 6.1 总量
 
-`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,979**（DDL 片只改
-既有臂动作，数量不变）。其中已直译 **275** 臂（含 DDL 片 89 臂）、纯拒绝
-**194** 臂（含 DDL 片 57 臂：56 条规则族 + `CreateViewStmt`）、上游原本就
-无动作的空/原生臂 **16**、仍是 `TODO(adapt)` 的桩 **1,491**（上片 1,643，
-−152）；分类合计 1,976，与 grep 臂数的差额为生成器骨架/合并臂口径
-（本片同法差 3）。
+`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,982**（CASE/CAST
+片新增 `CastType` 的 3 条 adapt 增补臂）。其中已直译 **302** 臂（上片 275 +
+CASE/CAST 片 27）、纯拒绝 **199** 臂（上片 194 − 4 转直译 + 9 新增）、上游
+原本就无动作的空/原生臂 **16**、仍是 `TODO(adapt)` 的桩 **1,464**（上片
+1,491，−27）；分类合计 1,981，与 grep 臂数的差额为生成器骨架/合并臂口径。
 
 16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -1227,7 +1368,14 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | 函数名 canonical 拼写 | 上游 `Restore` 用 `FnName` 原文 | unparse 保留词法拼写（`Now()` → `Now()`），必要时反引号；不做大小写折叠，保证 `parse -> unparse -> parse` 的 `fn_name` 相同 |
 | 优先级感知 unparse | 上游 `Restore` 依赖语法树里已有的 `ParenthesesExpr` | 本片额外按 `%left`/`%prec` 层级给**手写 AST** 补括号（左子 `<`、右子 `<=`）；解析产生的 AST 中偏离优先级的子节点本就带 `ParenthesesExpr`，因此 canonical 输出不变。`NOT` 按紧随其后的完整 Expression 平铺（不加括号） |
 | `- -1` 与 `--` 注释 | MySQL `-- `（后随空白）是行注释 | unparse 在一元 `-` 的操作数以 `-` 开头时输出 `- -1`（带空格），避免生成注释；词法器 `--1` 仍按两个 `-` 处理 |
-| `CASE`/`CAST`/`COALESCE` 的可达性 | 上游分别走 CASE 表达式、`builtinCast` 表达式、`FunctionNameConflict` 关键字函数 | `CASE`/`WHEN`/`THEN`/`ELSE`/`END`/`COALESCE` 词法化；`CAST` 恒产出 `builtinCast`；三者命中 yyerror 拒绝。`CAST` 目标类型不词法化，用 `identifier` 目标的 3 条臂覆盖常见形态（`SIGNED`/`CHAR(n)`/`DECIMAL(n,m)`），更复杂类型仍是语法错误 |
+| `CASE`/`CAST`/`CONVERT` 的可达性 | 上游分别走 CASE 表达式、`builtinCast` + `CastType`、`"CONVERT" '(' Expression ',' CastType ')'` | 三者已直译（§3.9）。`CastType` 的 `SIGNED/CHAR/DATE/DATETIME/DECIMAL/TIME/UNSIGNED` 及 adapt 增补的 `VARCHAR/TEXT/TIMESTAMP` 词法化为类型 token；未词法化的目标名（`BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/NCHAR/VECTOR`）经 `SIGNED` 之外的 `identifier` 臂或 `CastType` 拒绝臂显式 Unsupported。`COALESCE` 仍是关键字函数拒绝 |
+| CAST 的默认长度/小数位 | 上游 `mysql.GetDefaultFieldLengthAndDecimalForCast` 补齐 `types.UnspecifiedLength` | 同左（表见 §3.9）：`SIGNED` → (22,0)、`DATE` → (10,0)、`TIME`/`DATETIME` 基准 10/19、`DECIMAL` → (10,0)；`CHAR`/`VARCHAR`/`TEXT`/`TIMESTAMP` 的未指定值按上游表（本片为 Timestamp 增补 `(19,0)`） |
+| CAST 目标类型的 canonical 拼写 | 上游 `FieldType.Restore` 用类型名 + 精度 | `cast_type_sql` 与 DDL 的 `field_type_sql` 分开：`SIGNED`/`UNSIGNED`/`CHAR`/`CHAR(n)`/`VARCHAR(n)`/`TEXT(n)`/`DECIMAL(p[, s])`/`DATE`/`TIME(fsp)`/`DATETIME(fsp)`/`TIMESTAMP(fsp)`；与默认值等价的显式精度规范化为短拼写（`DECIMAL(10, 0)` → `DECIMAL`），再解析 AST 同构 |
+| 类型化字面量的 AST 形态 | 上游 `"DATE" stringLit` → `FuncCallExpr{FnName: ast.DateLiteral("date"), Args:[ValueExpr]}` | 同形（本片不新增 Value 变体）；`ValueExpr.offset` = 字符串起点；unparse 只对「函数名 `date`/`time`/`timestamp` + 单个字符串实参」输出 `DATE '…'`，因此 `` `date`('x') `` 这类反引号普通函数会被 canonical 化为 `DATE 'x'`（语义同构，位置随拼写变化） |
+| `DATE`/`TIME`/`TIMESTAMP` 的双重身份 | 非保留字（可作标识符）且是类型化字面量首 token | 词法器产出 `dateType/timeType/timestampType` token，靠语法 `%prec lowerThanStringLitToken` 在「后随字符串」时移进（类型化字面量）、否则经 `UnReservedKeyword` 归约为标识符；`SELECT date` 仍是列名。`CHAR`/`CONVERT`/`UNSIGNED`/`ARRAY` 是保留字，裸写作列名报语法错误 |
+| `CAST(… ARRAY)` | TiDB 数组转换（`ArrayKwdOpt: "ARRAY"`） | `ARRAY` 词法化为 token（MySQL 8 保留字），`ArrayKwdOpt` 的 `"ARRAY"` 臂显式拒绝 `CAST ... ARRAY`；CAST 主臂按 `Bool(false)` 防御 |
+| `CHAR BINARY` / `CHAR CHARACTER SET x` | 上游 `OptBinary` 携带 charset/BinaryFlag | `OptBinary` 的非空臂以 `Item::Bool(true)` 标记存在修饰，`CastType` 显式拒绝（`CAST target type CHAR with charset/BINARY`）；DDL 的 `StringType` 仍按 `Item::Empty` 校验拒绝（消息 `charset/binary type option`） |
+| `VARCHAR`/`TEXT`/`TIMESTAMP` 作为 CAST 目标 | TiDB v8.5 `CastType` 不含这三种；MySQL 官方 CAST 也不含 | 本片按任务口径新增 3 条 adapt 增补臂（`TypeVarchar`/`TypeBlob`/`TypeTimestamp`），是相对上游的**接受面扩展**；其余未译类型仍显式拒绝 |
 | `FILTER (WHERE …)` | TiDB/MySQL 语法无该产生式 | 词法器仅在 `)` 之后且紧跟 `(` 时产出 `filterKwd`；普通函数与聚合两条 `SimpleExpr` 拒绝臂（1431/1432）。裸 `filter` 列名仍是标识符 |
 | 命名实参 `=>` / `VARIADIC` | SQL 标准命名实参/可变实参；TiDB/MySQL 无产生式 | 词法器把 `=>` 报 `Unsupported{named function argument (=>)}`（精确 span）；实参位置（`(`/`,` 之后）的 `VARIADIC` 报 `Unsupported{VARIADIC function argument}`，其他位置仍是标识符 |
 | 模式限定函数 `db.f(...)` | 上游按 `isInTokenMap($3)` 决定 `Tp`（Keyword/Generic）并写 `Schema` | 本片未复刻 `isInTokenMap`，整臂显式拒绝 `schema-qualified function call`，不静默丢 `Schema`/`Tp` |
@@ -1244,11 +1392,12 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 
 ### 6.3 明确未覆盖
 
-- SELECT 子句除首片五形态、WHERE 表达式、算术/一元/普通函数、DISTINCT/ALL、
-  ORDER BY、LIMIT、GROUP BY、HAVING、`COUNT/SUM/MIN/MAX/AVG` 聚合、JOIN
-  （`[INNER|CROSS] JOIN … ON`、`LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号
-  连接）与集合运算（`UNION [ALL|DISTINCT]` / `INTERSECT` / `EXCEPT`、
-  括号操作数、尾 `ORDER BY`/`LIMIT` 上提）外仍未译：子查询表达式
+- SELECT 子句除首片五形态、WHERE 表达式、算术/一元/普通函数、CASE/CAST/
+  CONVERT/类型化字面量、DISTINCT/ALL、ORDER BY、LIMIT、GROUP BY、HAVING、
+  `COUNT/SUM/MIN/MAX/AVG` 聚合、JOIN（`[INNER|CROSS] JOIN … ON`、
+  `LEFT|RIGHT [OUTER] JOIN … ON`、链式/逗号连接）与集合运算
+  （`UNION [ALL|DISTINCT]` / `INTERSECT` / `EXCEPT`、括号操作数、尾
+  `ORDER BY`/`LIMIT` 上提）外仍未译：子查询表达式
   （`SimpleExpr: SubSelect` 显式拒绝）、`WITH`/CTE、`TABLE`/`VALUES` 语句
   （显式拒绝）、WINDOW、`FETCH`；
 - DDL 只覆盖 `CREATE TABLE`（列类型/可空/默认值/PK/UNIQUE/复合键/ENGINE）、
@@ -1276,16 +1425,21 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
   `LATERAL` 派生表、表函数、`FROM` 子查询 / 括号表引用均显式 Unsupported；
 - 表达式族覆盖**比较 / AND / OR / NOT / 括号 / IS [NOT] NULL /
   [NOT] IN (list) / [NOT] BETWEEN / [NOT] LIKE [ESCAPE] /
-  聚合函数调用 / 算术 `+ - * / %` / 一元 `+ - ~ !` / 普通函数 `f(…)`**；
+  聚合函数调用 / 算术 `+ - * / %` / 一元 `+ - ~ !` / 普通函数 `f(…)` /
+  简单与搜索 `CASE` / `CAST`/`CONVERT`（§3.9 的目标类型）/ 类型化字面量
+  `DATE '…'`/`TIME '…'`/`TIMESTAMP '…'`**；
   位运算 `| & ^ << >>`、二元 `DIV`/`MOD` 关键字、`||` 拼接、`INTERVAL`
-  算术、CAST/CASE/CONVERT/COALESCE/JSON/变量/参数、`IS TRUE|FALSE`、
+  算术、COALESCE/JSON/变量/参数、`IS TRUE|FALSE`、
   `<=>` 以外的 MySQL 特有谓词（REGEXP/ILIKE/MEMBER OF）、窗口与 FILTER
-  仍显式拒绝或先报语法错误；
+  仍显式拒绝或先报语法错误；BINARY 运算符、CAST 的 `BINARY/YEAR/JSON/
+  DOUBLE/FLOAT/REAL/VECTOR` 目标、`ARRAY` 后缀、`CHAR … CHARACTER SET`
+  显式拒绝；
 - `_charset` 引导符、hex/bit、参数 `?`、用户变量、ODBC 转义（`LIMIT ?` 的
   拒绝臂已就位但 `?` 未词法化）；
-- 1,491 个动作桩对应的产生式（DDL 片后 `CreateTableStmt`/`CreateIndexStmt`/
+- 1,464 个动作桩对应的产生式（DDL 片后 `CreateTableStmt`/`CreateIndexStmt`/
   `DropTableStmt`/`AlterTableStmt` 主路径、类型/列选项/索引/表元素/表选项/
-  `DROP`/`ALTER ADD|DROP` 已直译；`BitExpr` 的 `+ - * / %`、`SimpleExpr`
+  `DROP`/`ALTER ADD|DROP` 已直译；CASE/CAST 片后 `CaseExpr`/`WhenClause`/
+  `CastType`/`ArrayKwdOpt`/`OptBinary` 已直译；`BitExpr` 的 `+ - * / %`、`SimpleExpr`
   一元族、`ExpressionListOpt`、`FunctionCallGeneric` 仍为直译；
   `ColumnNameExpr` 表达式路径仍走 `SimpleIdent`）。
 
@@ -1293,7 +1447,7 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
-| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝）+ DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/VIEW/IF/EXISTS/PRIMARY/UNIQUE/DEFAULT/ENGINE/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST` 是保留字；DDL 片 `ENGINE/BTREE/HASH/ALWAYS/COMMENT/CHARSET/CHARACTER` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符 |
+| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ CASE/CAST 片 `CONVERT/CHAR/SIGNED/UNSIGNED/DATE/DATETIME/TIME/TIMESTAMP/ARRAY` + 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝）+ DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/VIEW/IF/EXISTS/PRIMARY/UNIQUE/DEFAULT/ENGINE/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 仅在裸表别名 + 紧跟 `[OUTER] JOIN` 时被词法拒绝，见 §6.2）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST`/`CONVERT`/`CHAR`/`UNSIGNED`/`ARRAY` 是保留字；`SIGNED`/`DATE`/`DATETIME`/`TIME`/`TIMESTAMP`/`TEXT` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符；DDL 片 `ENGINE/BTREE/HASH/ALWAYS/COMMENT/CHARSET/CHARACTER` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符 |
 | DDL 类型关键字 | `INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOL/BOOLEAN/DECIMAL`（MySQL 多为保留/非保留混合） | 词法化为类型 token；`BOOLEAN`/`BOOL` 同为 `TypeTiny`，`INTEGER`/`INT` 同为 `TypeLong` | 裸写 `int` 等作列名会先报语法错误（MySQL 保留字语义）；非保留类型名经 `UnReservedKeyword` 可作列名 |
 | DDL 高级子句关键字 | `FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/CONSTRAINT/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE` | 词法化后命中对应 `ColumnOption`/`ConstraintElem`/`TableOption` 的显式拒绝臂 | 不再静默把 `CHECK`/`FOREIGN` 当列名或表别名；反引号形式仍是标识符 |
 | `PARTITION` token | MySQL 保留字（上游 `partition`） | DML 片词法化（此前按标识符，`PARTITION (…)` 只能得到语法错误） | `INSERT/DELETE … PARTITION (…)` 命中 `PartitionNameListOpt` 的显式拒绝；裸 `partition` 列名需反引号 |
@@ -1308,7 +1462,7 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | 比较/谓词运算符 | `= != <> < <= > >= <=>` | 最长匹配：`<=>`>`<=`/`<>`>`<`；`>=`>`>`；`!=`>`!`；单字符 `<` `>` `!` 用 ASCII token 码，其余用具名 token（`eq/neq/neqSynonym/le/ge/nulleq`） | 单独 `!` 是一元取反 token（走 `SimpleExpr: '!' SimpleExpr` → `Op::Not2`） |
 | 算术运算符 | `+ - * / % DIV MOD \| & ^ << >>` | `+ - * / %` 与一元 `! ~` 已词法化（ASCII token）；`DIV`/`MOD`/`\|`/`&`/`^`/`<<`/`>>` 未词法化 | `+ - * / %` 已直译；`DIV`/`MOD` 裸写先得语法错误；位运算/移位到达 `BitExpr` 的显式拒绝臂 |
 | `=>` / `VARIADIC` 实参记号 | SQL 标准命名实参/可变实参记号 | 词法器直接 `Unsupported`（`named function argument (=>)` / `VARIADIC function argument`） | TiDB/MySQL 无产生式；不会退化成 `=` + `>` 或“标识符 + 语法错误” |
-| `CAST` / `FILTER` 上下文 token | `CAST` 是保留字（上游 `builtinCast`）；`FILTER` 无产生式 | `CAST` 恒产出 `builtinCast`；`FILTER` 仅在上一 token 是 `)` 且后面紧跟 `(` 时产出 `filterKwd` | CAST 表达式与 FILTER 子句命中显式拒绝；裸 `filter` 仍是标识符，裸 `cast` 报语法错误（保留字） |
+| `CAST`/`CONVERT` / `FILTER` 上下文 token | `CAST`/`CONVERT` 是保留字；`FILTER` 无产生式 | `CAST` 恒产出 `builtinCast`、`CONVERT` 恒产出 `convert`；`FILTER` 仅在上一 token 是 `)` 且后面紧跟 `(` 时产出 `filterKwd` | CAST/CONVERT 表达式已直译（§3.9）；FILTER 子句仍显式拒绝；裸 `filter` 仍是标识符，裸 `cast`/`convert` 报语法错误（保留字） |
 | 字符串转义 | `\0 \' \" \b \n \r \t \Z \\ \% \_`；未知 `\x` 丢弃反斜杠 | 同左；同引号加倍 | `\%`/`\_` 保留反斜杠（LIKE 语义） |
 | 注释 | `-- `（需空白）、`#`、`/* */`、`/*! */` 可执行 | 前三种按注释跳过；`/*! */` 也按普通注释 | 版本注释不执行 |
 | 语句起始 TiDB 关键字 | TiDB 专有语句 | 语句起始（含 `;` 后）的单关键字与双词前缀（如 `CREATE PLACEMENT`）显式 Unsupported；其他位置为标识符 | 不误伤 `SELECT admin` / `CREATE TABLE binding` |
@@ -1327,6 +1481,9 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | `Value::Float` / `Decimal` | 原文拼写 | 如 `1e3` / `1.5` |
 | `Value::Str` | `'…'` | `\'` `\\` `\0` `\n` `\r` `\t` `\b` `\Z` 转义 |
 | `Value::Bool` / `Null` | `TRUE`/`FALSE`/`NULL` | |
+| `CaseExpr` | `CASE [value] WHEN e THEN r … [ELSE e] END` | 简单/搜索 CASE 同节点；`WHEN`/`THEN` 表达式复用 WHERE 片渲染；空 `WHEN` 列表（解析不可产生）输出占位注释 |
+| `FuncCastExpr` | `CAST(expr AS type)` / `CONVERT(expr, type)` | 按 `FunctionType` 选择；目标类型见 `cast_type_sql`（`SIGNED`/`UNSIGNED`/`CHAR[(n)]`/`VARCHAR[(n)]`/`TEXT[(n)]`/`DECIMAL[(p[, s])]`/`DATE`/`TIME[(fsp)]`/`DATETIME[(fsp)]`/`TIMESTAMP[(fsp)]`）；`explicit_charset` 与 `CastBinaryOperator`（解析不可产生）输出占位注释 |
+| 类型化字面量 `FuncCallExpr` | `DATE '…'` / `TIME '…'` / `TIMESTAMP '…'` | 仅当 `fn_name` 为 `date`/`time`/`timestamp` 且单个字符串实参；其余普通函数调用仍输出 `name(args…)` |
 | `ColumnNameExpr` | `[schema.][table.]name` | 关键字/特殊字符加反引号 |
 | `BinaryOperationExpr` | `l OP r`（`AND OR = <> < <= > >= <=> + - * / %`） | 优先级感知：镜像语法 `%left`/`%prec`，左子 `prec < parent`、右子 `prec <= parent` 时补括号（`(a + b) * c`、`a - (b - c)`）；解析产生的括号组是显式 `ParenthesesExpr`，canonical 输入逐字节同构。`!=` 规范为 `<>`；未产生的 op（`Xor`/`Not`）输出 `/* unsupported: binary op … */` |
 | `UnaryOperationExpr` | `NOT v` / `-v` / `+v` / `~v` / `!v` | `NOT` 复用 WHERE 片（操作数平铺，`NOT(a = 1)` 不再括号化）；`- + ~ !` 为 `%prec neg`，操作数优先级更低时补括号；`-` 的操作数以 `-` 开头时输出 `- -v`（避免 `--` 注释）。其他 op 输出占位注释 |
@@ -1399,22 +1556,24 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_dml_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_expr_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_ddl_roundtrip'
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_case_cast_roundtrip'
 
 # 5) 账本核对
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,491
-grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 472
-grep -cE '^\s+[0-9]+ => \{ //' src/dialect/my/parser_gen.rs  # 1,979
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,464
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 493
+grep -cE '^\s+[0-9]+ => \{ //' src/dialect/my/parser_gen.rs  # 1,982
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
-2026-12-12 实测（DDL 片后）：`my_lexer` 14 例、
+2026-12-12 实测（CASE/CAST 片后）：`my_lexer` 14 例、
 `my_select_roundtrip` 8 例、`my_where_roundtrip` 13 例、
 `my_order_limit_roundtrip` 7 例、`my_join_roundtrip` 10 例、
 `my_group_agg_roundtrip` 7 例、`my_setop_roundtrip` 8 例、
-`my_dml_roundtrip` 11 例、`my_expr_roundtrip` 10 例、
-`my_ddl_roundtrip` 12 例；
+`my_dml_roundtrip` 11 例、`my_expr_roundtrip` 10 例（CASE/CAST 两条拒绝
+断言已移出，见 `my_case_cast_roundtrip`）、`my_ddl_roundtrip` 12 例、
+`my_case_cast_roundtrip` 14 例；
 `dendro-parse` 全量（含既有 PG/SQLite）全绿。
-生成物 **58,539 行**，sha256 `627cb793…`（两次生成同 hash）。
+生成物 **58,926 行**，sha256 `e3b156d2…`（两次生成同 hash）。
 
 ## 10. 下一片建议与阻塞
 
@@ -1433,9 +1592,11 @@ DML 片已完成原清单的“DML/utility”中的 DML 三分支（INSERT/UPDAT
    `DIV`/`MOD` 关键字、`SimpleExpr: SimpleExpr pipes SimpleExpr` 与
    `BitExpr ± INTERVAL` 仍显式拒绝，需要补 `Op::Or/And/Xor/LeftShift/
    RightShift/IntDiv` 与 `TimeUnit` AST 后直译。
-4. **CAST/CASE/COALESCE 与类型系统**：当前全部显式拒绝；直译需要
-   `FuncCastExpr`/`CaseExpr`/`WhenClause`/`FieldType` 与 `CastType`
-   关键字族词法化。
+4. **CAST/CASE/COALESCE 与类型系统**：CAST/CONVERT/CASE/类型化字面量已完成
+   （§3.9，含 `CastType` 关键字族、`FuncCastExpr`/`CaseExpr`/`WhenClause`、
+   CAST 默认长度/小数位）；剩余 `COALESCE` 等关键字函数、`BINARY` 运算符、
+   CAST 的 `BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR` 目标与 `ARRAY`
+   后缀（均显式拒绝），需要对应 Value/类型支持后再直译。
 5. **聚合扩展**（显式拒绝）：`COUNT/SUM/… DISTINCT`、
    `GROUP_CONCAT`（`ORDER BY`/`SEPARATOR`）、`OVER` 窗口、`FILTER`、
    `BIT_AND/OR/XOR`/`STDDEV*`/`VAR_*`/`JSON_*AGG`/`APPROX_*`；需要

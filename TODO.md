@@ -34,10 +34,10 @@
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**
-  - 现状（2026-12-12 九片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
+  - 现状（2026-12-12 十片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
     （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
-    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（58,539 行，sha256
-    `627cb793…`，`TODO(adapt)` 1,491，`yyerror(` 472，动作臂 1,979）。已落地：
+    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（58,926 行，sha256
+    `e3b156d2…`，`TODO(adapt)` 1,464，`yyerror(` 493，动作臂 1,982）。已落地：
     - 词法器 `src/dialect/my/lexer.rs`（标识符/反引号/整数/小数/浮点/单双引号
       字符串转义/`SELECT FROM WHERE AS TRUE FALSE NULL DUAL` + WHERE 片
       `AND OR NOT DISTINCT IS LIKE IN BETWEEN ESCAPE` + ORDER/LIMIT 片
@@ -47,7 +47,9 @@
       MIN MAX` + 集合运算片 `UNION INTERSECT EXCEPT TABLE VALUES ROW` + DML 片
       `INSERT INTO UPDATE SET DELETE REPLACE DUPLICATE KEY IGNORE QUICK
       LOW_PRIORITY HIGH_PRIORITY DELAYED VALUE DEFAULT PARTITION` + 算术/一元/
-      普通函数片 `CASE WHEN THEN ELSE END CAST COALESCE` 与上下文 `FILTER`
+      普通函数片 `CASE WHEN THEN ELSE END CAST COALESCE` + CASE/CAST 片
+      `CONVERT CHAR SIGNED UNSIGNED DATE DATETIME TIME TIMESTAMP ARRAY`
+      与上下文 `FILTER`
       + DDL 片 `CREATE TABLE INDEX DROP ALTER ADD COLUMN VIEW IF EXISTS
       PRIMARY UNIQUE ENGINE INT INTEGER BIGINT VARCHAR TEXT BOOL BOOLEAN
       DECIMAL CONSTRAINT FOREIGN REFERENCES CHECK GENERATED ALWAYS
@@ -74,7 +76,7 @@
       `IndexDef`（TiDB `Constraint`）/`IndexPartSpecification`/
       `CreateIndexStmt`/`DropTableStmt`/`AlterTableStmt`/`AlterTableSpec`/
       `TableOption`）；
-    - 动作直译 **275 臂** + 显式拒绝 **194 臂** + 防御性拒绝 275 处；首片五形态
+    - 动作直译 **302 臂** + 显式拒绝 **199 臂** + 防御性拒绝 291 处；首片五形态
       `SELECT 1` / `SELECT 'x'` / `SELECT col` / `SELECT col FROM t` /
       `SELECT * FROM t`、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/
       BETWEEN/LIKE）、算术（`+ - * / %`，语法优先级/结合性）与一元
@@ -89,11 +91,17 @@
       WITH/CTE、TABLE、VALUES 显式拒绝）与 DML（`INSERT INTO … VALUES`
       （多行）/`INSERT … SELECT`、单表 `UPDATE … SET … [WHERE]`、单表
       `DELETE FROM … [WHERE]`；REPLACE/ON DUPLICATE/IGNORE/优先级/
-      PARTITION/多表/ORDER BY/LIMIT 显式拒绝）与 DDL（`CREATE TABLE`
+      PARTITION/多表/ORDER BY/LIMIT 显式拒绝）、DDL（`CREATE TABLE`
       类型/可空/默认值/PK/UNIQUE/复合键/ENGINE、`CREATE [UNIQUE] INDEX`、
       `DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]`；
       SELECT/LIKE 变体、TEMPORARY、分区、字符集、AUTO_INCREMENT、生成列、
-      FOREIGN KEY/CHECK、函数索引、CREATE VIEW 与高级 ALTER 显式拒绝）
+      FOREIGN KEY/CHECK、函数索引、CREATE VIEW 与高级 ALTER 显式拒绝）与
+      CASE/CAST 片（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr,
+      type)`、`SIGNED/UNSIGNED/CHAR[(n)]/VARCHAR[(n)]/TEXT[(n)]/DECIMAL[(p[,
+      s])]/DATE/TIME[(fsp)]/DATETIME[(fsp)]/TIMESTAMP[(fsp)]` 目标类型（后三种
+      为本片 adapt 增补）、类型化字面量 `DATE '…'`/`TIME '…'`/`TIMESTAMP
+      '…'`；CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标、`ARRAY`
+      后缀、`CHAR … CHARACTER SET`、`CONVERT … USING` 显式拒绝）
       端到端可用；
     - `my::parse` + `my::unparse`（优先级感知渲染），`tests/my_select_roundtrip.rs`
       （8 例）、`tests/my_where_roundtrip.rs`（13 例）、
@@ -103,16 +111,18 @@
       `tests/my_setop_roundtrip.rs`（8 例）、
       `tests/my_dml_roundtrip.rs`（11 例）、
       `tests/my_expr_roundtrip.rs`（10 例）、
-      `tests/my_ddl_roundtrip.rs`（12 例）与 `tests/my_lexer.rs`
+      `tests/my_ddl_roundtrip.rs`（12 例）、
+      `tests/my_case_cast_roundtrip.rs`（14 例）与 `tests/my_lexer.rs`
       （14 例）全绿；账本
       [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
   - 下一步：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE →
-    位运算/`DIV`/`MOD`/`||`/`INTERVAL` 算术 → CAST/CASE 类型系统 →
-    聚合扩展（DISTINCT/GROUP_CONCAT/OVER/FILTER）→ JOIN 扩展
+    位运算/`DIV`/`MOD`/`||`/`INTERVAL` 算术 → COALESCE 等关键字函数与
+    CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标（需类型系统
+    扩展）→ 聚合扩展（DISTINCT/GROUP_CONCAT/OVER/FILTER）→ JOIN 扩展
     （USING/NATURAL/STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE →
-    类型化字面量 → DML 扩展（REPLACE/ON DUPLICATE/多表/ORDER BY/LIMIT）→
+    DML 扩展（REPLACE/ON DUPLICATE/多表/ORDER BY/LIMIT）→
     DDL 扩展（CREATE TABLE SELECT/LIKE、分区、字符集、生成列、FK/CHECK、
     函数索引、CREATE VIEW、ALTER MODIFY/CHANGE/DROP INDEX）；
     并生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）对齐 PG 账本检索。
@@ -232,13 +242,13 @@
     禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、`NATURAL`/`USING`
     连接族、未译 a_expr/c_expr 族、第四/五片子句族与 DDL 高级子句已显式拒绝）。
 
-- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片已开）**
-  - 现状（2026-12-12，九片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
-    PG 机制；已直译 **275** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
+- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片）**
+  - 现状（2026-12-12，十片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
+    PG 机制；已直译 **302** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
     ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 +
-    DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89），
-    **194** 个纯显式拒绝臂 + 275 处直译动作内防御性拒绝，**1,491** 臂仍是
-    `TODO(adapt)` 桩（`yyerror(` 472；生成物 58,539 行，sha256 `627cb793…`）。
+    DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27），
+    **199** 个纯显式拒绝臂 + 291 处直译动作内防御性拒绝，**1,464** 臂仍是
+    `TODO(adapt)` 桩（`yyerror(` 493；生成物 58,926 行，sha256 `e3b156d2…`）。
     账本
     [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 第二片（WHERE 表达式）：词法补 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/
@@ -330,6 +340,18 @@
     `tests/my_dml_roundtrip.rs` 11 例（AST/offset、多行 VALUES、INSERT
     SELECT、UPDATE/DELETE、canonical/roundtrip、负例 span、显式拒绝、DML
     关键字词法）。
+  - 第八至十片（算术/一元/普通函数、DDL、CASE/CAST；逐片细节见 PP3 与
+    `docs/ACTION-TRANSLATION-MYSQL.md` §3.7–§3.9）：算术 `+ - * / %` 与一元
+    `+ - ~ !`、普通函数 `f(…)`；`CREATE TABLE`/`CREATE INDEX`/`DROP
+    TABLE|VIEW`/`ALTER TABLE ADD|DROP`；CASE/CAST 片补简单/搜索 `CASE`、
+    `CAST(expr AS type)`、`CONVERT(expr, type)`、类型化字面量
+    `DATE '…'`/`TIME '…'`/`TIMESTAMP '…'`，`CastType` 支持
+    `SIGNED/UNSIGNED/CHAR[(n)]/VARCHAR[(n)]/TEXT[(n)]/DECIMAL[(p[, s])]/
+    DATE/TIME[(fsp)]/DATETIME[(fsp)]/TIMESTAMP[(fsp)]`（后三种为 adapt
+    增补），CAST 默认长度/小数位按上游
+    `mysql.GetDefaultFieldLengthAndDecimalForCast` 补齐；
+    `tests/my_expr_roundtrip.rs` 10 例、`tests/my_ddl_roundtrip.rs` 12 例、
+    `tests/my_case_cast_roundtrip.rs` 14 例。
   - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
     `fields`/`not`/`list`/`escape`/`inner`/`first`/`next`/`tp`/`group`/
     `having`/`sum`/`min`/`max`/`insert`/`update`/`set`/`key`/`values`/
@@ -344,9 +366,11 @@
     子查询会静默得到 `Expr::Empty`）。`Limit.Offset` 占用 `offset` 名，节点
     自身位置字段统一叫 `pos`（`Join`/`TableSource` 无同名上游字段，直接用
     `offset`）。
-  - 下一批：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE → 算术/一元
-    （DML `SET a = a + 1` 依赖）→ 聚合扩展（DISTINCT/GROUP_CONCAT/OVER）→
-    JOIN 扩展（USING/NATURAL/STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE →
-    类型化字面量/变量/参数 → DML 扩展（REPLACE/ON DUPLICATE/多表/
-    ORDER BY/LIMIT）→ 生成 MySQL `rules_gen.rs`。
+  - 下一批：子查询表达式（`SimpleExpr: SubSelect`）→ WITH/CTE →
+    位运算/`DIV`/`MOD`/`||`/`INTERVAL` 算术 → COALESCE 等关键字函数与
+    CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标 → 聚合扩展
+    （DISTINCT/GROUP_CONCAT/OVER）→ JOIN 扩展（USING/NATURAL/
+    STRAIGHT_JOIN/LATERAL/派生表）→ IS TRUE/FALSE → 变量/参数 →
+    DML 扩展（REPLACE/ON DUPLICATE/多表/ORDER BY/LIMIT）→ 生成 MySQL
+    `rules_gen.rs`。
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。

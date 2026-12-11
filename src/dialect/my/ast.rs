@@ -1,6 +1,6 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
 //! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片 + DML 片 +
-//! 算术/一元/普通函数片 + DDL 片。
+//! 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -15,7 +15,10 @@
 //! `FuncCallExpr`/`FuncCallExprType` 与 `opcode` 的算术/一元变体，DDL 片的
 //! `CreateTableStmt`/`ColumnDef`/`FieldType`/`ColumnOption`/`IndexDef`/
 //! `IndexPartSpecification`/`CreateIndexStmt`/`DropTableStmt`/`AlterTableStmt`/
-//! `AlterTableSpec`/`TableOption`），
+//! `AlterTableSpec`/`TableOption`，CASE/CAST 片的 `CaseExpr`/`WhenClause`/
+//! `FuncCastExpr`/`CastFunctionType`（CONVERT 同节点，别名 `FuncConvertExpr`；
+//! 类型化字面量是 `FuncCallExpr{FnName: "date"|"time"|"timestamp"}`，见
+//! [`typed_literal_name`]）），
 //! `model.CIStr` 展平为 `String`（本片不做大小写折叠，见 docs 的“词法偏差”）。
 //! 未入本片的字段以 `Option`/`Vec`/默认值显式保留，不静默丢弃。
 //!
@@ -431,7 +434,8 @@ pub struct FieldType {
     pub flen: i64,
     /// `Decimal int`（`-1` = 未指定）。
     pub decimal: i64,
-    /// `UNSIGNED` 标志（本片词法器未词法化 `UNSIGNED`，恒 `false`）。
+    /// `UNSIGNED` 标志（DDL 的 `FieldOpts` 仍显式拒绝 `UNSIGNED`；CAST 目标
+    /// `CAST(x AS UNSIGNED)` 由 `CastType` 置位）。
     pub unsigned: bool,
     /// `ZEROFILL` 标志（本片词法器未词法化 `ZEROFILL`，恒 `false`）。
     pub zerofill: bool,
@@ -439,7 +443,8 @@ pub struct FieldType {
     pub offset: usize,
 }
 
-/// `mysql.Type*` 子集（DDL 片词法器可产生的类型）。
+/// `mysql.Type*` 子集（DDL 片词法器可产生的类型 + CAST 片 `CastType` 的
+/// 基本类型）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FieldTypeTp {
     /// `mysql.TypeTiny`（`BOOL` / `BOOLEAN`）
@@ -447,7 +452,7 @@ pub enum FieldTypeTp {
     Tiny,
     /// `mysql.TypeLong`（`INT` / `INTEGER`）
     Long,
-    /// `mysql.TypeLonglong`（`BIGINT`）
+    /// `mysql.TypeLonglong`（`BIGINT`；CAST 的 `SIGNED` / `UNSIGNED`）
     Longlong,
     /// `mysql.TypeNewDecimal`（`DECIMAL`）
     NewDecimal,
@@ -455,6 +460,56 @@ pub enum FieldTypeTp {
     Varchar,
     /// `mysql.TypeBlob`（`TEXT`）
     Blob,
+    /// `mysql.TypeString`（定长 `CHAR(n)`；CAST 的 `CHAR(n)`）
+    String,
+    /// `mysql.TypeVarString`（无长度 `CHAR`；CAST 的 `CHAR`）
+    VarString,
+    /// `mysql.TypeDate`（CAST 的 `DATE`）
+    Date,
+    /// `mysql.TypeDuration`（CAST 的 `TIME`）
+    Duration,
+    /// `mysql.TypeDatetime`（CAST 的 `DATETIME`）
+    Datetime,
+    /// `mysql.TypeTimestamp`（CAST 的 `TIMESTAMP`，本片 adapt 增补臂）
+    Timestamp,
+}
+
+impl FieldTypeTp {
+    /// `mysql.GetDefaultFieldLengthAndDecimalForCast` 的本片镜像（TiDB v8.5
+    /// `pkg/parser/mysql/util.go` 的 `defaultLengthAndDecimalForCast`）。
+    ///
+    /// 未列出的类型（`TypeVarString`/`TypeVarchar`/`TypeBlob`/`TypeTimestamp`
+    /// /`TypeTiny`/`TypeLong` 等）返回 `(-1, -1)`，即保持
+    /// `types.UnspecifiedLength`。
+    pub fn default_flen_decimal_for_cast(self) -> (i64, i64) {
+        match self {
+            FieldTypeTp::String => (0, -1),
+            FieldTypeTp::Date => (10, 0),
+            FieldTypeTp::Datetime => (19, 0),
+            FieldTypeTp::NewDecimal => (10, 0),
+            FieldTypeTp::Duration => (10, 0),
+            FieldTypeTp::Longlong => (22, 0),
+            // 本片 adapt 增补：`TypeTimestamp` 不在 TiDB 的 CAST 默认表里；
+            // 取 (19, 0) 使 `TIMESTAMP` 与 `TIMESTAMP(0)` 同构（同 DATETIME）。
+            FieldTypeTp::Timestamp => (19, 0),
+            _ => (-1, -1),
+        }
+    }
+}
+
+impl FieldType {
+    /// 复刻 CAST/CONVERT 动作里的默认值补齐：`flen`/`decimal` 为
+    /// `-1`（`types.UnspecifiedLength`）时替换为
+    /// [`FieldTypeTp::default_flen_decimal_for_cast`] 的值。
+    pub fn apply_cast_defaults(&mut self) {
+        let (flen, decimal) = self.tp.default_flen_decimal_for_cast();
+        if self.flen == -1 {
+            self.flen = flen;
+        }
+        if self.decimal == -1 {
+            self.decimal = decimal;
+        }
+    }
 }
 
 /// TiDB `ast.ColumnOption`（本片只收 `NOT NULL`/`NULL`/`DEFAULT`/
@@ -791,8 +846,15 @@ pub enum Expr {
     PatternLikeOrIlikeExpr(PatternLikeOrIlikeExpr),
     /// `*ast.AggregateFuncExpr`（`COUNT`/`SUM`/`MIN`/`MAX`/`AVG`）
     AggregateFuncExpr(AggregateFuncExpr),
-    /// `*ast.FuncCallExpr`（普通函数调用 `f(args…)`；算术/一元/普通函数片）
+    /// `*ast.FuncCallExpr`（普通函数调用 `f(args…)`；算术/一元/普通函数片；
+    /// CASE/CAST 片的类型化字面量 `DATE '…'` 也用它，见
+    /// [`typed_literal_name`]）
     FuncCallExpr(FuncCallExpr),
+    /// `*ast.CaseExpr`（`CASE [expr] WHEN … THEN … [ELSE …] END`）
+    CaseExpr(CaseExpr),
+    /// `*ast.FuncCastExpr`（`CAST(expr AS type)` / `CONVERT(expr, type)`；
+    /// TiDB 用同一节点 + `FunctionType` 区分，故 [`FuncConvertExpr`] 是别名）
+    FuncCastExpr(FuncCastExpr),
     /// `*ast.SubqueryExpr`（`( SELECT … )`；集合运算片由 `SubSelect` 产生）
     SubqueryExpr(SubqueryExpr),
     /// `*ast.PositionExpr`（`ORDER BY <整数>`；由 `ByItem` 动作改写而来）
@@ -974,6 +1036,87 @@ pub struct FuncCallExpr {
     pub args: Vec<Expr>,
     /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
+}
+
+/// TiDB `ast.CaseExpr`（CASE 片；简单 CASE 与搜索 CASE 同节点）。
+///
+/// 上游字段：`Value ast.ExprNode`（简单 CASE 的被比较表达式；搜索 CASE 为
+/// `nil`）、`WhenClauses []*ast.WhenClause`、`ElseClause ast.ExprNode`。
+/// TiDB 节点没有位置字段，`offset` 取 `CASE` 关键字起点（`@1.first`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CaseExpr {
+    /// `Value ast.ExprNode`（`None` = 搜索 CASE / 上游 `nil`）。
+    pub value: Option<Box<Expr>>,
+    /// `WhenClauses []*ast.WhenClause`（语法至少一项）。
+    pub when_clauses: Vec<WhenClause>,
+    /// `ElseClause ast.ExprNode`（无 `ELSE` 为 `None`）。
+    pub else_clause: Option<Box<Expr>>,
+    /// `CASE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.WhenClause`（`WhenClause: "WHEN" Expression "THEN" Expression`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct WhenClause {
+    /// `Expr ast.ExprNode`（`WHEN` 条件；简单 CASE 里是与 `Value` 比较的值）。
+    pub expr: Box<Expr>,
+    /// `Result ast.ExprNode`（`THEN` 结果）。
+    pub result: Box<Expr>,
+    /// `WHEN` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.CastFunctionType`（`FuncCastExpr.FunctionType`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CastFunctionType {
+    /// `ast.CastFunction`（`CAST(expr AS type)`）
+    #[default]
+    CastFunction,
+    /// `ast.CastConvertFunction`（`CONVERT(expr, type)`）
+    CastConvertFunction,
+    /// `ast.CastBinaryOperator`（`BINARY expr`；本片未词法化 `BINARY`，不可达）
+    CastBinaryOperator,
+}
+
+/// TiDB `ast.FuncCastExpr`（CAST/CONVERT 共用的节点）。
+///
+/// 上游字段：`Expr ast.ExprNode`、`Tp *types.FieldType`、
+/// `FunctionType ast.CastFunctionType`、`ExplicitCharSet bool`、`Array bool`。
+/// 本片只产生非 ARRAY、无显式字符集的形态（`ARRAY` 与 `CHAR CHARACTER SET`
+/// 显式拒绝），`explicit_charset` 恒 `false`。TiDB 没有独立的 CONVERT 节点，
+/// 故 [`FuncConvertExpr`] 是 `FuncCastExpr` 的类型别名。
+#[derive(Clone, Debug, PartialEq)]
+pub struct FuncCastExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// `Tp *types.FieldType`（CAST 默认长度/小数位已按上游
+    /// `mysql.GetDefaultFieldLengthAndDecimalForCast` 补齐）
+    pub tp: FieldType,
+    /// `FunctionType ast.CastFunctionType`
+    pub function_type: CastFunctionType,
+    /// `ExplicitCharSet bool`（目标类型带显式字符集；本片恒 `false`）
+    pub explicit_charset: bool,
+    /// `CAST` / `CONVERT` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB 命名入口：`CONVERT(expr, type)` 在 TiDB 里是
+/// `FuncCastExpr{FunctionType: ast.CastConvertFunction}`，没有独立节点。
+pub type FuncConvertExpr = FuncCastExpr;
+
+/// 类型化字面量（`DATE '…'` / `TIME '…'` / `TIMESTAMP '…'`）在 TiDB AST 里的
+/// 形态：`FuncCallExpr{FnName: "<name>", Args: [ValueExpr(string)]}`，函数名取
+/// `ast.DateLiteral` / `ast.TimeLiteral` / `ast.TimestampLiteral` 常量。
+///
+/// 返回 `Some("<name>")` 表示该小写函数名是类型化字面量的标记；`None` 表示
+/// 普通函数调用。unparse 只对“该名 + 单个字符串实参”输出字面量拼写。
+pub fn typed_literal_name(fn_name: &str) -> Option<&'static str> {
+    match fn_name {
+        "date" => Some("DATE"),
+        "time" => Some("TIME"),
+        "timestamp" => Some("TIMESTAMP"),
+        _ => None,
+    }
 }
 
 /// TiDB `ast.ValueExpr`（`Value interface{}` 展平为 [`Value`]）。
@@ -1175,6 +1318,10 @@ pub enum Item {
     SetOprNodes(Vec<SetOprItem>),
     /// `*ast.ColumnName`（`ColumnName` 规则）。
     ColumnName(ColumnName),
+    /// CASE 片：`*ast.WhenClause`（`WhenClause` 规则）。
+    WhenClause(WhenClause),
+    /// CASE 片：`[]*ast.WhenClause`（`WhenClauseList` 规则）。
+    WhenClauses(Vec<WhenClause>),
     /// `[]*ast.ColumnName`（`ColumnNameList` / `ColumnNameListOpt`）。
     ColumnNames(Vec<ColumnName>),
     /// `*ast.Assignment`（`Assignment` 规则）。

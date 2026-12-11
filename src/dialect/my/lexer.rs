@@ -20,8 +20,11 @@
 //!   `DUPLICATE`/`KEY` 与仅用于显式拒绝的 `IGNORE`/`QUICK`/`LOW_PRIORITY`/
 //!   `HIGH_PRIORITY`/`DELAYED`/`DEFAULT`/`PARTITION`（DML 片；`VALUE` 与
 //!   `VALUES` 同表），算术/一元/普通函数片 `CASE`/`WHEN`/`THEN`/`ELSE`/`END`
-//!   （CASE 表达式显式拒绝）、`COALESCE`（关键字函数名显式拒绝）、
-//!   `CAST`（保留字，恒产出 `builtinCast`，CAST 表达式显式拒绝）、
+//!   （CASE 表达式）、`COALESCE`（关键字函数名显式拒绝）、
+//!   `CAST`（保留字，恒产出 `builtinCast`）、CASE/CAST 片
+//!   `CONVERT`/`CHAR`/`SIGNED`/`UNSIGNED`/`DATE`/`DATETIME`/`TIME`/
+//!   `TIMESTAMP`（`CastType` 关键字族；`DATE`/`TIME`/`TIMESTAMP` 同时是
+//!   类型化字面量首 token）与仅用于显式拒绝的 `ARRAY`（`CAST … ARRAY`）、
 //!   `FILTER`（仅在 `)` 之后且紧跟 `(` 时产出，供 FILTER 子句显式拒绝），
 //!   与聚合函数 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`（`COUNT`/`SUM`/`MIN`/`MAX`
 //!   仅在紧跟 `(` 时映射到上游 `builtin*` token；`AVG` 与其余位置分别落到
@@ -45,19 +48,20 @@
 //! 带字节区间的 [`ParseError`]；绝不静默跳过。
 
 use super::parser_gen::{
-    add_, all_, alter_, always_, and_, as_, asc_, autoIncrement_, avg_, between_, bigIntType_, boolType_,
-    booleanType_, btree_, builtinCast_, builtinCount_, builtinGroupConcat_, builtinMax_, builtinMin_,
-    builtinSum_, by_, caseKwd_, character_, charsetKwd_, check_, coalesce_, collate_, column_,
-    comment_, constraint_, create_, cross_, decLit_, decimalType_, defaultKwd_, delayed_,
-    deleteKwd_, desc_, distinct_, drop_, dual_, duplicate_, elseKwd_, end_, engine_, eq_, escape_,
-    except_, exists_, falseKwd_, filterKwd_, floatLit_, foreign_, from_, full_, ge_, generated_,
-    group_, hash_, having_, highPriority_, identifier_, ifKwd_, ignore_, in_, index_, inner_,
-    insert_, intLit_, intType_, integerType_, intersect_, into_, is_, join_, key_, lateral_, le_,
-    left_, like_, limit_, lowPriority_, max_, min_, natural_, neqSynonym_, neq_, not_, null_,
+    add_, all_, alter_, always_, and_, array_, as_, asc_, autoIncrement_, avg_, between_,
+    bigIntType_, boolType_, booleanType_, btree_, builtinCast_, builtinCount_,
+    builtinGroupConcat_, builtinMax_, builtinMin_, builtinSum_, by_, caseKwd_, charType_,
+    character_, charsetKwd_, check_, coalesce_, collate_, column_, comment_, constraint_,
+    convert_, create_, cross_, dateType_, datetimeType_, decLit_, decimalType_, defaultKwd_,
+    delayed_, deleteKwd_, desc_, distinct_, drop_, dual_, duplicate_, elseKwd_, end_, engine_, eq_,
+    escape_, except_, exists_, falseKwd_, filterKwd_, floatLit_, foreign_, from_, full_, ge_,
+    generated_, group_, hash_, having_, highPriority_, identifier_, ifKwd_, ignore_, in_, index_,
+    inner_, insert_, intLit_, intType_, integerType_, intersect_, into_, is_, join_, key_, lateral_,
+    le_, left_, like_, limit_, lowPriority_, max_, min_, natural_, neqSynonym_, neq_, not_, null_,
     nulleq_, offset_, on_, or_, order_, outer_, over_, partition_, primary_, quick_, references_,
-    replace_, right_, rollup_, row_, selectKwd_, set_, straightJoin_, stringLit_, sum_, tableKwd_,
-    textType_, then_, trueKwd_, union_, unique_, update_, using_, value_, values_, varcharType_,
-    view_, when_, where_, with_,
+    replace_, right_, rollup_, row_, selectKwd_, set_, signed_, straightJoin_, stringLit_, sum_,
+    tableKwd_, textType_, then_, timeType_, timestampType_, trueKwd_, union_, unique_, unsigned_,
+    update_, using_, value_, values_, varcharType_, view_, when_, where_, with_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -218,6 +222,23 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("ELSE", elseKwd_),
             ("END", end_),
             ("COALESCE", coalesce_),
+            // CASE/CAST 片：CastType 关键字族与 CONVERT。`CHAR`/`CONVERT`/
+            // `UNSIGNED` 是 MySQL 保留字；`SIGNED`/`DATE`/`DATETIME`/`TIME`/
+            // `TIMESTAMP` 在 TiDB 是非保留字，经 `UnReservedKeyword` 仍可裸写
+            // 作标识符（`DATE`/`TIME`/`TIMESTAMP` 同时是类型化字面量的首
+            // token，靠 `%prec lowerThanStringLitToken` 裁决）。
+            ("CONVERT", convert_),
+            ("CHAR", charType_),
+            ("SIGNED", signed_),
+            ("UNSIGNED", unsigned_),
+            ("DATE", dateType_),
+            ("DATETIME", datetimeType_),
+            ("TIME", timeType_),
+            ("TIMESTAMP", timestampType_),
+            // `ARRAY` 是 MySQL 8 保留字（TiDB `array` token）；词法化后
+            // `CAST(expr AS type ARRAY)` 才能命中 `ArrayKwdOpt` 的显式拒绝臂
+            // （否则先报 ARRAY 语法错误）。裸 `array` 列名需反引号。
+            ("ARRAY", array_),
             // DDL 片：`CREATE TABLE/INDEX`、`DROP TABLE/VIEW`、`ALTER TABLE`、
             // 类型关键字与列/表约束关键字。MySQL 保留字（`ALTER/ADD/COLUMN/
             // CREATE/TABLE/INDEX/DROP/VIEW/INT/INTEGER/BIGINT/VARCHAR/TEXT/
