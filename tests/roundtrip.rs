@@ -18,6 +18,7 @@ fn roundtrip_fixed_point() {
         "SELECT count(*) FROM t GROUP BY k HAVING count(*) > 2 ORDER BY k DESC LIMIT 5 OFFSET 2",
         "SELECT DISTINCT x FROM t",
         "WITH w AS (SELECT 1 AS v) SELECT * FROM w",
+        "WITH RECURSIVE w(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM w WHERE x < 5) SELECT * FROM w",
         "INSERT INTO t VALUES (1, 'a')",
         "INSERT INTO t (a, b) SELECT a, b FROM s",
         "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING",

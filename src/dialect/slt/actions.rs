@@ -522,8 +522,9 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             Ok(Val::Select(Box::new(sel)))
         }
         r::R_select_2 => {
-            let mut sel = *rhs[2].take_select();
-            let w = take_with(rhs[1].take());
+            // select ::= WITH RECURSIVE wqlist selectnowith
+            let mut sel = *rhs[3].take_select();
+            let w = take_with(rhs[2].take());
             sel.with = Some(Box::new(With { recursive: true, ..*w }));
             Ok(Val::Select(Box::new(sel)))
         }
