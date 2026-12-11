@@ -31,6 +31,27 @@ for sql, msg in bad[:10]:
 sys.exit(1 if bad else 0)
 "#;
 
+const PY_REJECT: &str = r#"
+import sqlite3, sys
+db = sqlite3.connect(':memory:')
+accepted = []
+total = 0
+for line in open(sys.argv[1], encoding='utf-8'):
+    sql = line.rstrip('\n')
+    if not sql:
+        continue
+    total += 1
+    try:
+        db.execute(sql)
+    except sqlite3.Error:
+        continue
+    accepted.append(sql)
+print(f"checked={total} unexpectedly_accepted={len(accepted)}")
+for sql in accepted[:10]:
+    print("ACCEPTED:", sql[:120])
+sys.exit(1 if accepted else 0)
+"#;
+
 fn have_python_sqlite() -> bool {
     Command::new("python3")
         .args(["-c", "import sqlite3"])
@@ -47,6 +68,7 @@ fn accepted_corpus_is_sqlite_valid() {
     }
     let corpus = include_str!("corpus/sqlite_compat.txt");
     let mut accepted = Vec::new();
+    let mut rejected = Vec::new();
     for line in corpus.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -55,6 +77,8 @@ fn accepted_corpus_is_sqlite_valid() {
         let sql = line.split("  # ").next().unwrap_or(line).trim();
         if parse(sql).is_ok() {
             accepted.push(sql);
+        } else {
+            rejected.push(sql);
         }
     }
 
@@ -77,6 +101,30 @@ fn accepted_corpus_is_sqlite_valid() {
     assert!(
         out.status.success(),
         "SQLite rejected accepted statements:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    eprintln!("{}", String::from_utf8_lossy(&out.stdout).trim());
+
+    // 反向：本解析器拒绝的语句，SQLite 也必须是语法错误。
+    let path = std::env::temp_dir().join(format!("slt-rejected-{}.txt", std::process::id()));
+    {
+        let mut f = std::fs::File::create(&path).expect("temp file");
+        for sql in &rejected {
+            writeln!(f, "{sql}").expect("write");
+        }
+    }
+    let out = Command::new("python3")
+        .args(["-c", PY_REJECT, path.to_str().expect("utf8 path")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("python3");
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "SQLite accepts statements we reject:\n{}{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );

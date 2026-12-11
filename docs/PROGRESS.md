@@ -110,8 +110,9 @@ cargo run -p dendro-parse --bin regen -- sqlite
   回归下限提高到 2250、gaps 上限 10。
 - 语料行按 `;` 切分会截断 CREATE TRIGGER 体；补全 24 条 `; END;` 后
   全部可解析（checked +24）。
-- 差分审计 `tests/sqlite_oracle.rs`：解析器接受的 2254 条语料交 Python
-  `sqlite3` 校验，语法误接受 **0**（无 python3/sqlite3 时跳过）。
+- 差分审计 `tests/sqlite_oracle.rs`（双向，无 python3/sqlite3 时跳过）：
+  接受的 2254 条 SQLite 均认可（误接受 0）；拒绝的 4 条 SQLite 也判语法错误
+  （误拒绝 0）。
 - 生成列（`GENERATED ALWAYS AS … STORED` / `AS … VIRTUAL`）此前被 `%fallback`
   并入类型名并丢弃表达式；现按 `GENERATED ALWAYS` 上下文禁用 fallback，并补齐
   `ccons ::= GENERATED ALWAYS AS generated` / `AS generated` 动作。
