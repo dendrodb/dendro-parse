@@ -52,15 +52,25 @@
 //!   输出 `- -x`，避免 `--` 注释）；`NOT` 按“紧随其后的完整 Expression”
 //!   平铺输出（解析产生的 `NOT(a = 1)` 不会额外加括号）。普通函数调用输出
 //!   `name(args…)`，函数名保留词法原文拼写（必要时反引号）。
+//! - CASE/CAST 片：`CaseExpr` 输出 `CASE [value] WHEN … THEN … [ELSE …] END`
+//!   （简单/搜索 CASE 同节点）；`FuncCastExpr` 按 `FunctionType` 输出
+//!   `CAST(expr AS type)` 或 `CONVERT(expr, type)`，目标类型由
+//!   `cast_type_sql` 渲染（`SIGNED`/`UNSIGNED`/`CHAR[(n)]`/`VARCHAR[(n)]`/
+//!   `TEXT[(n)]`/`DECIMAL[(p[, s])]`/`DATE`/`TIME[(fsp)]`/`DATETIME[(fsp)]`/
+//!   `TIMESTAMP[(fsp)]`）；与默认值等价的显式精度（`DECIMAL(10, 0)`、
+//!   `TIME(0)` 等）规范化为更短拼写。类型化字面量（`FuncCallExpr` 的
+//!   `date`/`time`/`timestamp` + 单字符串实参）输出 `DATE '…'` 形态。
+//!   不可由解析产生的形态（`BINARY` 运算符、显式字符集、空 `WHEN` 列表）
+//!   输出 `/* unsupported: … */`。
 
 use super::ast::{
     AggregateFuncExpr, AlterTableSpec, AlterTableStmt, AlterTableType, Assignment, ByItem,
-    ColumnDef, ColumnName, ColumnOption, ColumnOptionType, CreateIndexStmt, CreateTableStmt,
-    DeleteStmt, DropTableStmt, Expr, FieldList, FieldType, FieldTypeTp, FuncCallExpr,
-    GroupByClause, IndexDef, IndexDefType, IndexPartSpecification, IndexKeyType, InsertStmt, Join,
-    JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField, SelectStmt, SelectStmtKind,
-    SetOprItem, SetOprStmt, Statement, TableName, TableOption, TableOptionType, TableRefsClause,
-    TableSource, UpdateStmt, Value, ValueExpr,
+    CastFunctionType, ColumnDef, ColumnName, ColumnOption, ColumnOptionType, CreateIndexStmt,
+    CreateTableStmt, DeleteStmt, DropTableStmt, Expr, FieldList, FieldType, FieldTypeTp,
+    FuncCallExpr, GroupByClause, IndexDef, IndexDefType, IndexPartSpecification, IndexKeyType,
+    InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField, SelectStmt,
+    SelectStmtKind, SetOprItem, SetOprStmt, Statement, TableName, TableOption, TableOptionType,
+    TableRefsClause, TableSource, UpdateStmt, Value, ValueExpr, typed_literal_name,
 };
 
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -148,6 +158,12 @@ fn field_type_sql(t: &FieldType) -> String {
         FieldTypeTp::NewDecimal => "DECIMAL",
         FieldTypeTp::Varchar => "VARCHAR",
         FieldTypeTp::Blob => "TEXT",
+        FieldTypeTp::String => "CHAR",
+        FieldTypeTp::VarString => "VARCHAR",
+        FieldTypeTp::Date => "DATE",
+        FieldTypeTp::Duration => "TIME",
+        FieldTypeTp::Datetime => "DATETIME",
+        FieldTypeTp::Timestamp => "TIMESTAMP",
     };
     let mut out = String::from(base);
     match t.tp {
@@ -160,13 +176,22 @@ fn field_type_sql(t: &FieldType) -> String {
                 }
             }
         }
-        FieldTypeTp::Varchar | FieldTypeTp::Blob => {
+        FieldTypeTp::Varchar
+        | FieldTypeTp::Blob
+        | FieldTypeTp::String
+        | FieldTypeTp::VarString => {
             if t.flen != -1 {
                 out.push_str(&format!("({})", t.flen));
             }
         }
         // BOOL 无长度语法（上游 `SetFlen(1)` 是语义字段，不重建）。
         FieldTypeTp::Tiny => {}
+        // 时间族在 DDL 里未直译；CAST 类型（时间族以 `decimal` 表示 fsp）
+        // 由 `cast_type_sql` 渲染，这里只兜底输出类型名。
+        FieldTypeTp::Date
+        | FieldTypeTp::Duration
+        | FieldTypeTp::Datetime
+        | FieldTypeTp::Timestamp => {}
     }
     if t.unsigned {
         out.push_str(" UNSIGNED");
@@ -729,6 +754,8 @@ fn expr_prec(e: &Expr) -> u8 {
         Expr::ValueExpr(_)
         | Expr::ColumnNameExpr(_)
         | Expr::FuncCallExpr(_)
+        | Expr::CaseExpr(_)
+        | Expr::FuncCastExpr(_)
         | Expr::AggregateFuncExpr(_)
         | Expr::SubqueryExpr(_)
         | Expr::PositionExpr(_)
@@ -803,6 +830,8 @@ fn expr_node_sql(e: &Expr) -> String {
         }
         Expr::AggregateFuncExpr(a) => aggregate_sql(a),
         Expr::FuncCallExpr(f) => func_call_sql(f),
+        Expr::CaseExpr(c) => case_expr_sql(c),
+        Expr::FuncCastExpr(c) => func_cast_sql(c),
         Expr::SubqueryExpr(s) => format!("({})", rsn_sql(&s.query)),
         Expr::PositionExpr(p) => p.n.to_string(),
         Expr::Empty => "/* unsupported: empty expression */".to_string(),
@@ -840,7 +869,18 @@ fn unary_sql(u: &super::ast::UnaryOperationExpr) -> String {
 }
 
 /// `FuncCallExpr` → `[schema.]name(args…)`（canonical 保留函数名拼写）。
+///
+/// 类型化字面量（TiDB `FuncCallExpr{FnName: ast.DateLiteral/TimeLiteral/
+/// TimestampLiteral}` + 单个字符串实参）重建为 `DATE '…'` 形态：这是它唯一
+/// 可再解析的拼写（`DATE(…)` 走 FunctionCallKeyword 的其他臂并显式拒绝）。
 fn func_call_sql(f: &FuncCallExpr) -> String {
+    if f.schema.is_empty() && f.tp == super::ast::FuncCallExprType::Generic {
+        if let Some(kw) = typed_literal_name(&f.fn_name) {
+            if let [Expr::ValueExpr(ValueExpr { value: Value::Str(s), .. })] = f.args.as_slice() {
+                return format!("{kw} {}", quoted_string(s));
+            }
+        }
+    }
     let mut out = String::new();
     if !f.schema.is_empty() {
         out.push_str(&ident(&f.schema));
@@ -856,6 +896,132 @@ fn func_call_sql(f: &FuncCallExpr) -> String {
     }
     out.push(')');
     out
+}
+
+/// `CaseExpr` → `CASE [value] WHEN e THEN r … [ELSE e] END`。
+///
+/// 简单 CASE（`value` 非空）与搜索 CASE（`value` 为空）共用节点；`WHEN`/`THEN`
+/// 都是完整 `Expression`，直接复用优先级感知渲染（与语法一致：子表达式无需
+/// 额外括号）。`when_clauses` 为空（解析不可产生）显式标记。
+fn case_expr_sql(c: &super::ast::CaseExpr) -> String {
+    if c.when_clauses.is_empty() {
+        return "/* unsupported: CASE without WHEN */".to_string();
+    }
+    let mut out = String::from("CASE");
+    if let Some(v) = &c.value {
+        out.push(' ');
+        out.push_str(&expr_sql(v));
+    }
+    for w in &c.when_clauses {
+        out.push_str(" WHEN ");
+        out.push_str(&expr_sql(&w.expr));
+        out.push_str(" THEN ");
+        out.push_str(&expr_sql(&w.result));
+    }
+    if let Some(e) = &c.else_clause {
+        out.push_str(" ELSE ");
+        out.push_str(&expr_sql(e));
+    }
+    out.push_str(" END");
+    out
+}
+
+/// `FuncCastExpr` → `CAST(expr AS type)` / `CONVERT(expr, type)`。
+fn func_cast_sql(c: &super::ast::FuncCastExpr) -> String {
+    if c.explicit_charset {
+        // 解析不可产生（CAST 目标 CHAR 带字符集已在 CastType 显式拒绝）。
+        return "/* unsupported: CAST with explicit charset */".to_string();
+    }
+    match c.function_type {
+        CastFunctionType::CastFunction => {
+            format!("CAST({} AS {})", expr_sql(&c.expr), cast_type_sql(&c.tp))
+        }
+        CastFunctionType::CastConvertFunction => {
+            format!("CONVERT({}, {})", expr_sql(&c.expr), cast_type_sql(&c.tp))
+        }
+        // `BINARY expr` 运算符形态不可由解析产生（`BINARY` 未词法化）。
+        CastFunctionType::CastBinaryOperator => {
+            "/* unsupported: BINARY operator */".to_string()
+        }
+    }
+}
+
+/// CAST/CONVERT 目标类型 → canonical 拼写。
+///
+/// 与 DDL 的 [`field_type_sql`] 不同：CAST 的 `CHAR`/`SIGNED`/`TIME` 等
+/// 拼写由 CAST 语法决定，不能借用 DDL 类型名。未指定长度/小数位的形态
+/// （`-1`）不输出参数；默认值与 `GetDefaultFieldLengthAndDecimalForCast`
+/// 相同的形态（`DECIMAL(10, 0)` / `TIME(0)` 等）也不输出参数——两种拼写
+/// 产生同一 `FieldType`，canonical 取更短者，再解析仍同构。
+fn cast_type_sql(t: &FieldType) -> String {
+    match t.tp {
+        FieldTypeTp::Longlong => {
+            if t.unsigned {
+                "UNSIGNED".to_string()
+            } else {
+                "SIGNED".to_string()
+            }
+        }
+        FieldTypeTp::VarString => "CHAR".to_string(),
+        FieldTypeTp::String => {
+            if t.flen == -1 {
+                "CHAR".to_string()
+            } else {
+                format!("CHAR({})", t.flen)
+            }
+        }
+        FieldTypeTp::Varchar => {
+            if t.flen == -1 {
+                "VARCHAR".to_string()
+            } else {
+                format!("VARCHAR({})", t.flen)
+            }
+        }
+        FieldTypeTp::Blob => {
+            if t.flen == -1 {
+                "TEXT".to_string()
+            } else {
+                format!("TEXT({})", t.flen)
+            }
+        }
+        FieldTypeTp::NewDecimal => {
+            if t.flen == -1 {
+                "DECIMAL".to_string()
+            } else if t.flen == 10 && (t.decimal == 0 || t.decimal == -1) {
+                "DECIMAL".to_string()
+            } else if t.decimal == -1 {
+                format!("DECIMAL({})", t.flen)
+            } else {
+                format!("DECIMAL({}, {})", t.flen, t.decimal)
+            }
+        }
+        FieldTypeTp::Date => "DATE".to_string(),
+        FieldTypeTp::Duration => {
+            if t.decimal > 0 {
+                format!("TIME({})", t.decimal)
+            } else {
+                "TIME".to_string()
+            }
+        }
+        FieldTypeTp::Datetime => {
+            if t.decimal > 0 {
+                format!("DATETIME({})", t.decimal)
+            } else {
+                "DATETIME".to_string()
+            }
+        }
+        FieldTypeTp::Timestamp => {
+            if t.decimal > 0 {
+                format!("TIMESTAMP({})", t.decimal)
+            } else {
+                "TIMESTAMP".to_string()
+            }
+        }
+        // 解析不可产生（CAST 不接受 BOOL/INT/BIGINT 目标）。
+        FieldTypeTp::Tiny | FieldTypeTp::Long => {
+            "/* unsupported: CAST target type */".to_string()
+        }
+    }
 }
 
 /// `AggregateFuncExpr` → `NAME(args)`（`DISTINCT` 前缀按 AST 重建）。
@@ -970,6 +1136,7 @@ const KEYWORDS: &[&str] = &[
     "VALUES", "ROW", "INSERT", "INTO", "UPDATE", "SET", "DELETE", "REPLACE", "DUPLICATE", "KEY",
     "IGNORE", "QUICK", "LOW_PRIORITY", "HIGH_PRIORITY", "DELAYED", "VALUE", "DEFAULT",
     "PARTITION", "CASE", "WHEN", "THEN", "ELSE", "END", "CAST", "COALESCE", "FILTER",
+    "CONVERT", "CHAR", "SIGNED", "UNSIGNED", "DATE", "DATETIME", "TIME", "TIMESTAMP", "ARRAY",
     "CREATE", "DROP", "ALTER", "ADD", "COLUMN", "INDEX", "VIEW", "PRIMARY", "UNIQUE",
     "ENGINE", "INT", "INTEGER", "BIGINT", "VARCHAR", "TEXT", "BOOL", "BOOLEAN", "DECIMAL",
     "CONSTRAINT", "FOREIGN", "REFERENCES", "CHECK", "GENERATED", "ALWAYS", "AUTO_INCREMENT",

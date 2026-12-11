@@ -11948,9 +11948,15 @@ SimpleExpr:
 |	FunctionCallKeyword
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: function call (keyword)");
-  YYERROR();
+// CASE/CAST 片：类型化字面量（`DATE '…'` / `TIME '…'` / `TIMESTAMP '…'`）
+// 由 FunctionCallKeyword 构造 FuncCallExpr；其余关键字函数臂仍是桩
+// （`Expr::Empty`），这里显式拒绝，不静默当普通函数。
+let v_kw_fn_expr: ast::Expr = $1;
+if matches!(v_kw_fn_expr, ast::Expr::Empty) {
+    yyerror(&@1, "unsupported: function call (keyword)");
+    YYERROR();
+}
+$$ = v_kw_fn_expr;
 }
 |	FunctionCallNonKeyword
 	{
@@ -12226,25 +12232,25 @@ $$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
 |	builtinCast '(' Expression "AS" identifier ')'
 	{
 
-// CAST 目标类型在 TiDB 语法里走 `CastType`（关键字 token 族，随 `VECTOR`
-// 等扩展持续增长）；本片词法器不产出这些类型关键字，`SIGNED`/`CHAR` 等
-// 落为 `identifier`。因此补三条以 `identifier` 为目标的显式拒绝臂，命中
-// 后仍走 yyerror+YYERROR，不静默当成普通函数并丢失 CAST 语义。
-  yyerror(&@1, "unsupported: CAST expression");
+// CAST 片：非 CastType 关键字的目标类型（`BINARY`/`YEAR`/`JSON`/`DOUBLE`/
+// `FLOAT`/`REAL`/`VECTOR`/`NCHAR` 等未词法化的类型名）在这里落为
+// `identifier`，显式拒绝；不静默当成普通函数并丢失 CAST 语义。
+// span 取目标类型标识符（`@5`），不是 `CAST` 关键字。
+  yyerror(&@5, "unsupported: CAST target type");
   YYERROR();
 }
 |	builtinCast '(' Expression "AS" identifier '(' intLit ')' ')'
 	{
 
-// CAST 带精度：`CAST(x AS CHAR(10))` / `CAST(x AS DECIMAL(10))`。
-  yyerror(&@1, "unsupported: CAST expression");
+// CAST 带精度：`CAST(x AS BINARY(10))` 等未译目标类型（带长度）。
+  yyerror(&@5, "unsupported: CAST target type");
   YYERROR();
 }
 |	builtinCast '(' Expression "AS" identifier '(' intLit ',' intLit ')' ')'
 	{
 
-// CAST 带精度与小数位：`CAST(x AS DECIMAL(10, 2))`。
-  yyerror(&@1, "unsupported: CAST expression");
+// CAST 带精度与小数位：`CAST(x AS FLOAT(10, 2))` 等未译目标类型。
+  yyerror(&@5, "unsupported: CAST target type");
   YYERROR();
 }
 |	builtinCast '(' Expression "AS" CastType ArrayKwdOpt ')'
@@ -12275,9 +12281,36 @@ $$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
 // C: 			ExplicitCharSet: explicitCharset,
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: CAST expression");
-  YYERROR();
+// CAST 片：`CAST(expr AS type)`。`$5` 由 CastType 各臂构造，缺省长度/小数位
+// 按 `mysql.GetDefaultFieldLengthAndDecimalForCast` 补齐；`ARRAY` 后缀
+// 显式拒绝（ArrayKwdOpt 空臂为 Bool(false)）；`explicitCharset` 只在
+// CastType CHAR 分支可能置位，而带字符集的 CHAR 已在 CastType 拒绝，故恒 false。
+let v_cast_operand: ast::Expr = $3;
+let v_cast_tp_item: ast::Item = $5;
+let mut v_cast_tp = match v_cast_tp_item {
+    ast::Item::FieldType(t) => t,
+    _ => {
+        yyerror(&@5, "unsupported: CAST target type");
+        YYERROR();
+        ast::FieldType::default()
+    }
+};
+let v_cast_array: ast::Item = $6;
+match v_cast_array {
+    ast::Item::Bool(false) => {}
+    _ => {
+        yyerror(&@6, "unsupported: CAST ... ARRAY");
+        YYERROR();
+    }
+}
+v_cast_tp.apply_cast_defaults();
+$$ = ast::Expr::FuncCastExpr(ast::FuncCastExpr {
+    expr: Box::new(v_cast_operand),
+    tp: v_cast_tp,
+    function_type: ast::CastFunctionType::CastFunction,
+    explicit_charset: false,
+    offset: @1.first,
+});
 }
 |	"CASE" ExpressionOpt WhenClauseList ElseOpt "END"
 	{
@@ -12292,9 +12325,37 @@ $$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
 // C: 		}
 // C: 		$$ = x
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: CASE expression");
-  YYERROR();
+// CASE 片：简单 CASE（`$2` 非 Empty）与搜索 CASE（`$2` 为 Empty）同节点；
+// `$3` 至少一项（WhenClauseList 语法保证），`$4` 为 Item::Empty / Item::Expr。
+let v_case_value: ast::Expr = $2;
+let v_case_whens_item: ast::Item = $3;
+let v_case_whens = match v_case_whens_item {
+    ast::Item::WhenClauses(w) => w,
+    _ => {
+        yyerror(&@3, "unsupported: CASE WHEN clause list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let mut v_case = ast::CaseExpr {
+    value: None,
+    when_clauses: v_case_whens,
+    else_clause: None,
+    offset: @1.first,
+};
+if !matches!(v_case_value, ast::Expr::Empty) {
+    v_case.value = Some(Box::new(v_case_value));
+}
+let v_case_else: ast::Item = $4;
+match v_case_else {
+    ast::Item::Empty => {}
+    ast::Item::Expr(e) => v_case.else_clause = Some(Box::new(e)),
+    _ => {
+        yyerror(&@4, "unsupported: CASE ELSE clause");
+        YYERROR();
+    }
+}
+$$ = ast::Expr::CaseExpr(v_case);
 }
 |	"CONVERT" '(' Expression ',' CastType ')'
 	{
@@ -12318,9 +12379,26 @@ $$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
 // C: 			ExplicitCharSet: explicitCharset,
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: CONVERT ... type");
-  YYERROR();
+// CAST 片：`CONVERT(expr, type)`。TiDB 与 CAST 共用 `ast.FuncCastExpr`，
+// 靠 `FunctionType = CastConvertFunction` 区分（本片别名 FuncConvertExpr）。
+let v_conv_operand: ast::Expr = $3;
+let v_conv_tp_item: ast::Item = $5;
+let mut v_conv_tp = match v_conv_tp_item {
+    ast::Item::FieldType(t) => t,
+    _ => {
+        yyerror(&@5, "unsupported: CONVERT target type");
+        YYERROR();
+        ast::FieldType::default()
+    }
+};
+v_conv_tp.apply_cast_defaults();
+$$ = ast::Expr::FuncCastExpr(ast::FuncCastExpr {
+    expr: Box::new(v_conv_operand),
+    tp: v_conv_tp,
+    function_type: ast::CastFunctionType::CastConvertFunction,
+    explicit_charset: false,
+    offset: @1.first,
+});
 }
 |	"CONVERT" '(' Expression "USING" CharsetName ')'
 	{
@@ -12386,14 +12464,18 @@ ArrayKwdOpt:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：无 `ARRAY` 后缀（`Item::Bool(false)`；CAST 动作按此校验）。
+$$ = ast::Item::Bool(false);
 }
 |	"ARRAY"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`CAST(expr AS type ARRAY)` 是 TiDB 的数组转换，本片未译——显式
+// 拒绝（词法器暂不产出 `array` token，本臂是词法扩展后的防线）。
+yyerror(&@1, "unsupported: CAST ... ARRAY");
+YYERROR();
 }
 
 DistinctKwd:
@@ -12578,7 +12660,20 @@ FunctionCallKeyword:
 // C: 		expr := ast.NewValueExpr($2, "", "")
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.DateLiteral), Args: []ast.ExprNode{expr}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CASE/CAST 片：类型化字面量 `DATE '…'`。TiDB 的 AST 形态是
+// `FuncCallExpr{FnName: ast.DateLiteral("date"), Args: [ValueExpr(string)]}`，
+// 没有独立的 Value 变体；`ValueExpr.offset` 取字符串字面量起点。
+let v_date_str: String = $2;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: "date".to_string(),
+    args: vec![ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Str(v_date_str),
+        offset: @2.first,
+    })],
+    offset: @1.first,
+});
 }
 |	"TIME" stringLit
 	{
@@ -12586,7 +12681,18 @@ FunctionCallKeyword:
 // C: 		expr := ast.NewValueExpr($2, "", "")
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.TimeLiteral), Args: []ast.ExprNode{expr}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CASE/CAST 片：类型化字面量 `TIME '…'`（`ast.TimeLiteral` = "time"）。
+let v_time_str: String = $2;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: "time".to_string(),
+    args: vec![ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Str(v_time_str),
+        offset: @2.first,
+    })],
+    offset: @1.first,
+});
 }
 |	"TIMESTAMP" stringLit
 	{
@@ -12594,7 +12700,19 @@ FunctionCallKeyword:
 // C: 		expr := ast.NewValueExpr($2, "", "")
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr(ast.TimestampLiteral), Args: []ast.ExprNode{expr}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CASE/CAST 片：类型化字面量 `TIMESTAMP '…'`（`ast.TimestampLiteral` =
+// "timestamp"）。
+let v_ts_str: String = $2;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: "timestamp".to_string(),
+    args: vec![ast::Expr::ValueExpr(ast::ValueExpr {
+        value: ast::Value::Str(v_ts_str),
+        offset: @2.first,
+    })],
+    offset: @1.first,
+});
 }
 |	"INSERT" '(' ExpressionListOpt ')'
 	{
@@ -13682,7 +13800,9 @@ ExpressionOpt:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CASE 片：`CASE WHEN …`（搜索 CASE）没有被比较表达式；上游 `nil` 在本片用
+// `Expr::Empty` 哨兵表示（`SimpleExpr` 的 Empty 另有显式拒绝，不会混淆）。
+$$ = ast::Expr::Empty;
 }
 |	Expression
 
@@ -13692,14 +13812,39 @@ WhenClauseList:
 
 // C: 		$$ = []*ast.WhenClause{$1.(*ast.WhenClause)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_when: ast::Item = $1;
+$$ = match v_when {
+    ast::Item::WhenClause(w) => ast::Item::WhenClauses(vec![w]),
+    _ => {
+        yyerror(&@1, "unsupported: CASE WHEN clause");
+        YYERROR();
+        ast::Item::Empty
+    }
+};
 }
 |	WhenClauseList WhenClause
 	{
 
 // C: 		$$ = append($1.([]*ast.WhenClause), $2.(*ast.WhenClause))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_whens_item: ast::Item = $1;
+let mut v_whens = match v_whens_item {
+    ast::Item::WhenClauses(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: CASE WHEN clause list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_when: ast::Item = $2;
+match v_when {
+    ast::Item::WhenClause(w) => v_whens.push(w),
+    _ => {
+        yyerror(&@2, "unsupported: CASE WHEN clause");
+        YYERROR();
+    }
+}
+$$ = ast::Item::WhenClauses(v_whens);
 }
 
 WhenClause:
@@ -13711,7 +13856,14 @@ WhenClause:
 // C: 			Result: $4,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CASE 片：`offset` 取 `WHEN` 关键字起点（TiDB 节点无位置字段）。
+let v_when_expr: ast::Expr = $2;
+let v_when_result: ast::Expr = $4;
+$$ = ast::Item::WhenClause(ast::WhenClause {
+    expr: Box::new(v_when_expr),
+    result: Box::new(v_when_result),
+    offset: @1.first,
+});
 }
 
 ElseOpt:
@@ -13720,14 +13872,16 @@ ElseOpt:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 `nil`（无 ELSE）；本片用 Item::Empty 表示。
+$$ = ast::Item::Empty;
 }
 |	"ELSE" Expression
 	{
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_else_expr: ast::Expr = $2;
+$$ = ast::Item::Expr(v_else_expr);
 }
 
 CastType:
@@ -13744,7 +13898,10 @@ CastType:
 // C: 		tp.AddFlag(mysql.BinaryFlag)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`BINARY` 目标类型未译——显式拒绝（词法器暂不产出 binaryType，
+// 本臂是词法扩展后的防线，不静默当普通标识符目标）。
+yyerror(&@1, "unsupported: CAST target type (BINARY)");
+YYERROR();
 }
 |	Char OptFieldLen OptBinary
 	{
@@ -13758,10 +13915,7 @@ CastType:
 // C: 			tp.SetCollate(charset.CollationBin)
 // C: 		} else if tp.GetCharset() != "" {
 // C: 			co, err := charset.GetDefaultCollation(tp.GetCharset())
-// C: 			if err != nil {
-// C: 				yylex.AppendError(yylex.Errorf("Get collation error for charset: %s", tp.GetCharset()))
-// C: 				return 1
-// C: 			}
+// C: 			if err != nil { … }
 // C: 			tp.SetCollate(co)
 // C: 			parser.explicitCharset = true
 // C: 		} else {
@@ -13770,7 +13924,39 @@ CastType:
 // C: 		}
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`CHAR[(n)]`。上游无长度时是 `TypeVarString`、有长度时改
+// `TypeString`（本片保留该区分，供 canonical 重建 `CHAR` / `CHAR(n)`）。
+// 字符集/BINARY 修饰（`$3` 非 Empty）本片未译——显式拒绝，不静默丢 charset。
+let v_char_len_item: ast::Item = $2;
+let v_char_len = match v_char_len_item {
+    ast::Item::Int(n) => n,
+    _ => {
+        yyerror(&@2, "unsupported: CAST target type length");
+        YYERROR();
+        -1
+    }
+};
+let v_char_opt: ast::Item = $3;
+match v_char_opt {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@3, "unsupported: CAST target type CHAR with charset/BINARY");
+        YYERROR();
+    }
+}
+let v_char_tp = if v_char_len != -1 {
+    ast::FieldTypeTp::String
+} else {
+    ast::FieldTypeTp::VarString
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: v_char_tp,
+    flen: v_char_len,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
 }
 |	"DATE"
 	{
@@ -13781,7 +13967,16 @@ CastType:
 // C: 		tp.AddFlag(mysql.BinaryFlag)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：默认长度/小数位由 CAST/CONVERT 动作按
+// `mysql.GetDefaultFieldLengthAndDecimalForCast` 补齐（Date → (10, 0)）。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Date,
+    flen: -1,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
 }
 |	"YEAR"
 	{
@@ -13792,7 +13987,9 @@ CastType:
 // C: 		tp.AddFlag(mysql.BinaryFlag)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`YEAR` 目标类型未译——显式拒绝（词法器未产出 yearType token）。
+yyerror(&@1, "unsupported: CAST target type (YEAR)");
+YYERROR();
 }
 |	"DATETIME" OptFieldLen
 	{
@@ -13809,7 +14006,29 @@ CastType:
 // C: 		tp.AddFlag(mysql.BinaryFlag)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`DATETIME[(fsp)]`；上游以 19 为基准，小数位 > 0 时
+// `flen += 1 + decimal`。未指定小数位保留 -1，由 CAST 动作补成 0。
+let v_dt_len_item: ast::Item = $2;
+let v_dt_dec = match v_dt_len_item {
+    ast::Item::Int(n) => n,
+    _ => {
+        yyerror(&@2, "unsupported: CAST target type length");
+        YYERROR();
+        -1
+    }
+};
+let mut v_dt_flen: i64 = 19;
+if v_dt_dec > 0 {
+    v_dt_flen += 1 + v_dt_dec;
+}
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Datetime,
+    flen: v_dt_flen,
+    decimal: v_dt_dec,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
 }
 |	"DECIMAL" FloatOpt
 	{
@@ -13823,7 +14042,25 @@ CastType:
 // C: 		tp.AddFlag(mysql.BinaryFlag)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`DECIMAL[(p[, s])]`；未指定的 p/s 保留 -1，由 CAST 动作补成
+// (10, 0)（`GetDefaultFieldLengthAndDecimalForCast(TypeNewDecimal)`）。
+let v_dec_fopt_item: ast::Item = $2;
+let (v_dec_flen, v_dec_scale) = match v_dec_fopt_item {
+    ast::Item::FloatOpt { flen, decimal } => (flen, decimal),
+    _ => {
+        yyerror(&@2, "unsupported: CAST target type precision");
+        YYERROR();
+        (-1, -1)
+    }
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::NewDecimal,
+    flen: v_dec_flen,
+    decimal: v_dec_scale,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
 }
 |	"TIME" OptFieldLen
 	{
@@ -13840,7 +14077,29 @@ CastType:
 // C: 		tp.AddFlag(mysql.BinaryFlag)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`TIME[(fsp)]`（TypeDuration）；基准 10，小数位 > 0 时
+// `flen += 1 + decimal`。
+let v_time_len_item: ast::Item = $2;
+let v_time_dec = match v_time_len_item {
+    ast::Item::Int(n) => n,
+    _ => {
+        yyerror(&@2, "unsupported: CAST target type length");
+        YYERROR();
+        -1
+    }
+};
+let mut v_time_flen: i64 = 10;
+if v_time_dec > 0 {
+    v_time_flen += 1 + v_time_dec;
+}
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Duration,
+    flen: v_time_flen,
+    decimal: v_time_dec,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
 }
 |	"SIGNED" OptInteger
 	{
@@ -13851,7 +14110,16 @@ CastType:
 // C: 		tp.AddFlag(mysql.BinaryFlag)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`SIGNED [INTEGER]` → TypeLonglong（默认长度 22 / 小数位 0 由
+// CAST 动作补齐；`OptInteger` 的 INT/INTEGER 拼写不进 AST）。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Longlong,
+    flen: -1,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
 }
 |	"UNSIGNED" OptInteger
 	{
@@ -13862,7 +14130,16 @@ CastType:
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`UNSIGNED [INTEGER]` → TypeLonglong + UnsignedFlag（canonical
+// 输出 `UNSIGNED`，与 `SIGNED` 靠 `unsigned` 布尔区分）。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Longlong,
+    flen: -1,
+    decimal: -1,
+    unsigned: true,
+    zerofill: false,
+    offset: @1.first,
+});
 }
 |	"JSON"
 	{
@@ -13873,7 +14150,9 @@ CastType:
 // C: 		tp.SetCollate(mysql.DefaultCollationName)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`JSON` 目标类型未译——显式拒绝。
+yyerror(&@1, "unsupported: CAST target type (JSON)");
+YYERROR();
 }
 |	"DOUBLE"
 	{
@@ -13887,18 +14166,16 @@ CastType:
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`DOUBLE` 目标类型未译——显式拒绝。
+yyerror(&@1, "unsupported: CAST target type (DOUBLE)");
+YYERROR();
 }
 |	"FLOAT" FloatOpt
 	{
 
 // C: 		tp := types.NewFieldType(mysql.TypeFloat)
 // C: 		fopt := $2.(*ast.FloatOpt)
-// C: 		if fopt.Flen >= 54 {
-// C: 			yylex.AppendError(ErrTooBigPrecision.GenWithStackByArgs(fopt.Flen, "CAST", 53))
-// C: 		} else if fopt.Flen >= 25 {
-// C: 			tp = types.NewFieldType(mysql.TypeDouble)
-// C: 		}
+// C: 		if fopt.Flen >= 54 { … } else if fopt.Flen >= 25 { tp = TypeDouble }
 // C: 		flen, decimal := mysql.GetDefaultFieldLengthAndDecimalForCast(tp.GetType())
 // C: 		tp.SetFlen(flen)
 // C: 		tp.SetDecimal(decimal)
@@ -13907,17 +14184,15 @@ CastType:
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`FLOAT[(p)]` 目标类型未译——显式拒绝。
+yyerror(&@1, "unsupported: CAST target type (FLOAT)");
+YYERROR();
 }
 |	"REAL"
 	{
 
 // C: 		var tp *types.FieldType
-// C: 		if parser.lexer.GetSQLMode().HasRealAsFloatMode() {
-// C: 			tp = types.NewFieldType(mysql.TypeFloat)
-// C: 		} else {
-// C: 			tp = types.NewFieldType(mysql.TypeDouble)
-// C: 		}
+// C: 		if parser.lexer.GetSQLMode().HasRealAsFloatMode() { tp = TypeFloat } else { tp = TypeDouble }
 // C: 		flen, decimal := mysql.GetDefaultFieldLengthAndDecimalForCast(tp.GetType())
 // C: 		tp.SetFlen(flen)
 // C: 		tp.SetDecimal(decimal)
@@ -13926,15 +14201,15 @@ CastType:
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`REAL` 目标类型未译（依赖 REAL_AS_FLOAT sql_mode）——显式拒绝。
+yyerror(&@1, "unsupported: CAST target type (REAL)");
+YYERROR();
 }
 |	"VECTOR" OptVectorElementType OptFieldLen
 	{
 
 // C: 		elementType := $2.(*ast.VectorElementType)
-// C: 		if elementType.Tp != mysql.TypeFloat {
-// C: 			yylex.AppendError(yylex.Errorf("Only VECTOR is supported for now"))
-// C: 		}
+// C: 		if elementType.Tp != mysql.TypeFloat { … }
 // C: 		tp := types.NewFieldType(mysql.TypeTiDBVectorFloat32)
 // C: 		tp.SetFlen($3.(int))
 // C: 		tp.SetDecimal(0)
@@ -13942,7 +14217,87 @@ CastType:
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：TiDB 专有 `VECTOR` 目标类型——显式拒绝。
+yyerror(&@1, "unsupported: CAST target type (VECTOR)");
+YYERROR();
+}
+|	"VARCHAR" OptFieldLen
+	{
+
+// CAST 片（adapt 增补臂）：TiDB `CastType` 没有 `VARCHAR` 备选，但本片按
+// 任务口径把 `VARCHAR` 列为基本目标类型。语义按 `TypeVarchar` 处理：
+// 未指定长度保留 -1（`GetDefaultFieldLengthAndDecimalForCast` 未列该类型）。
+// 该臂是相对 TiDB v8.5 的**接受面扩展**，已记入 docs 偏差。
+let v_vc_len_item: ast::Item = $2;
+let v_vc_len = match v_vc_len_item {
+    ast::Item::Int(n) => n,
+    _ => {
+        yyerror(&@2, "unsupported: CAST target type length");
+        YYERROR();
+        -1
+    }
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Varchar,
+    flen: v_vc_len,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
+}
+|	"TEXT" OptFieldLen
+	{
+
+// CAST 片（adapt 增补臂）：`TEXT[(n)]` → `TypeBlob`。同 `VARCHAR`，TiDB
+// `CastType` 无该备选，属本片接受面扩展；未指定长度保留 -1。
+let v_txt_len_item: ast::Item = $2;
+let v_txt_len = match v_txt_len_item {
+    ast::Item::Int(n) => n,
+    _ => {
+        yyerror(&@2, "unsupported: CAST target type length");
+        YYERROR();
+        -1
+    }
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Blob,
+    flen: v_txt_len,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
+}
+|	"TIMESTAMP" OptFieldLen
+	{
+
+// CAST 片（adapt 增补臂）：`TIMESTAMP[(fsp)]` → `TypeTimestamp`。TiDB
+// `CastType` 无该备选（MySQL 的 CAST 目标也不含 TIMESTAMP），本片按任务
+// 口径接受；基准长度 19 与小数位规则同 `DATETIME`。为了让
+// `TIMESTAMP` 与 `TIMESTAMP(0)` 同构，`TypeTimestamp` 的默认
+// (flen, decimal) 取 (19, 0)，与 DATETIME 一致（已记入 docs 偏差）。
+let v_ts_len_item: ast::Item = $2;
+let v_ts_dec = match v_ts_len_item {
+    ast::Item::Int(n) => n,
+    _ => {
+        yyerror(&@2, "unsupported: CAST target type length");
+        YYERROR();
+        -1
+    }
+};
+let mut v_ts_flen: i64 = 19;
+if v_ts_dec > 0 {
+    v_ts_flen += 1 + v_ts_dec;
+}
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Timestamp,
+    flen: v_ts_flen,
+    decimal: v_ts_dec,
+    unsigned: false,
+    zerofill: false,
+    offset: @1.first,
+});
 }
 
 Priority:
@@ -21839,7 +22194,9 @@ $$ = ast::Item::Empty;
 // C: 			Charset:  $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`CHAR BINARY` 修饰存在性标记（Bool(true)）。消费方（DDL 的
+// StringType、CAST 的 CastType）都显式拒绝，避免静默丢 BinaryFlag。
+$$ = ast::Item::Bool(true);
 }
 |	CharsetKw CharsetName OptBinMod
 	{
@@ -21849,7 +22206,9 @@ $$ = ast::Item::Empty;
 // C: 			Charset:  $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// CAST 片：`CHAR CHARACTER SET x` / `CHARSET x` 修饰存在性标记
+// （Bool(true)）；字符集名/COLLATE 细节未译，消费方显式拒绝，不静默丢弃。
+$$ = ast::Item::Bool(true);
 }
 
 OptCharset:

@@ -1,8 +1,9 @@
 //! MySQL 算术/一元/普通函数片 golden：`+ - * / %` 的优先级与结合性、
 //! 一元 `+ - ~ !`、普通函数调用 `f()` / `f(a)` / `f(a, b, …)` 的 AST 形状
 //! 与字节位置、canonical unparse（含优先级括号）、`parse -> unparse -> parse`
-//! 同构、手写 AST 的括号化渲染，以及负例 span / 显式拒绝（CASE/CAST/
-//! COALESCE/窗口 OVER/FILTER/命名实参/模式限定函数/关键字函数）。
+//! 同构、手写 AST 的括号化渲染，以及负例 span / 显式拒绝（COALESCE/窗口
+//! OVER/FILTER/命名实参/模式限定函数/关键字函数；CASE/CAST/CONVERT 已由
+//! CASE/CAST 片直译，golden 见 `tests/my_case_cast_roundtrip.rs`）。
 //!
 //! 账本：`docs/ACTION-TRANSLATION-MYSQL.md`（yyn 1411–1418、1436–1439、
 //! 698–699、1429–1433、1597–1598、11380/11445 等）。
@@ -415,17 +416,8 @@ fn negative_spans() {
 fn explicit_unsupported_function_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // CASE：词法化 WHEN/THEN/ELSE/END 后 1450 臂可达。
-        (
-            "SELECT CASE WHEN a = 1 THEN 1 ELSE 2 END",
-            "CASE expression",
-            7,
-            11,
-        ),
-        ("SELECT CASE a WHEN 1 THEN 'x' END", "CASE expression", 7, 11),
-        // CAST：词法器固定产出 builtinCast，目标类型走 identifier 拒绝臂。
-        ("SELECT CAST(a AS SIGNED)", "CAST expression", 7, 11),
-        ("SELECT CAST(a AS CHAR(10))", "CAST expression", 7, 11),
+        // CASE/CAST/CONVERT/类型化字面量已由 CASE/CAST 片直译（golden 见
+        // `tests/my_case_cast_roundtrip.rs`）；这里只剩关键字函数族。
         // COALESCE：上游 FunctionNameConflict → FunctionCallKeyword 拒绝。
         ("SELECT COALESCE(a, b)", "function call (keyword)", 7, 21),
         ("SELECT LEFT(a, 1)", "function call (keyword)", 7, 17),

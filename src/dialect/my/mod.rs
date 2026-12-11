@@ -10,18 +10,22 @@
 //! 首关键字显式报 [`crate::error::ParseError::Unsupported`]（见 `lexer.rs`），
 //! 不静默当普通标识符。
 //!
-//! P2 状态（2026-12-12，九片）：词法（标识符/数字/字符串/关键字 +
+//! P2 状态（2026-12-12，十片）：词法（标识符/数字/字符串/关键字 +
 //! WHERE 片比较运算符 + JOIN 片连接关键字 + GROUP/HAVING/聚合函数名 +
 //! 集合运算 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML
 //! `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/DEFAULT/
 //! PARTITION` + 算术/一元/普通函数片 `+ - * / % ! ~ CASE WHEN THEN ELSE END
-//! CAST COALESCE FILTER` + DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/
+//! CAST CONVERT CHAR SIGNED UNSIGNED DATE TIME DATETIME TIMESTAMP ARRAY
+//! COALESCE FILTER` + DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/
 //! VIEW/IF/EXISTS/PRIMARY/UNIQUE/ENGINE` 与类型/约束关键字等）+
 //! `SELECT` 五形态（`SELECT 1` / `SELECT 'x'` / `SELECT col` /
 //! `SELECT col FROM t` / `SELECT * FROM t`）+
 //! WHERE 表达式（比较 / AND-OR-NOT / 括号 / IS NULL / IN / BETWEEN / LIKE）+
 //! 算术与一元（`+ - * / %`、一元 `+ - ~ !`）+ 普通函数调用（`f()`/`f(a)`/
-//! `f(a, b, …)`；CASE/CAST/COALESCE/窗口/FILTER 显式拒绝）+
+//! `f(a, b, …)`；COALESCE/窗口/FILTER 显式拒绝）+ CASE/CAST
+//! （简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、
+//! 类型化字面量 `DATE '…'`/`TIME '…'`/`TIMESTAMP '…'`；未译目标类型与
+//! `ARRAY`/`CHAR … CHARACTER SET` 显式拒绝）+
 //! `DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT … OFFSET …` +
 //! 聚合函数（`COUNT(*)`/`COUNT(expr)`/`SUM`/`MIN`/`MAX`/`AVG`）+ JOIN
 //! （`[INNER|CROSS] JOIN … ON` / `LEFT|RIGHT [OUTER] JOIN … ON` / 链式/逗号
