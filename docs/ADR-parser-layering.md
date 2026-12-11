@@ -1,7 +1,7 @@
 # ADR: 解析分层、bison Rust 生成与 sqlite 库边界
 
 - 状态：已接受（2026-12-11）
-- 关联：dendro-parse、dendro-sql、dendro-ir `spec/sql-frontend.allium`
+- 关联：dendro-parse、dendro-gate、dendro-ir `spec/sql-frontend.allium`
 - 参考实现：`~/src.db/bison`（`dendrodb/bison` fork，分支 `feat/lalr1-rust`）、
   `~/src.db/readonly.refer/sqlite`、`~/src.db/readonly.refer/turso`、
   `~/src.db/ref-projects/sqlparser-rs`（仅 oracle）
@@ -22,22 +22,22 @@
 
 | Level | 目标 | 判据 |
 |---|---|---|
-| **L1** | SQL → IR → SQL，还原 SQL 与输入“完全一致” | 未改写语句字节级一致（含空白/注释）；改写语句 canonical 一致 |
+| **L1** | SQL → IR → SQL，还原 SQL 与输入 canonical 一致 | 归一化空白/注释后完全一致；未改写语句可回放原文 |
 | **L2** | 语义保持的优化/重写 | 结果集与副作用等价；有 oracle 对拍 |
 | **L3** | 功能等价（跨方言转写） | 目标方言可执行且结果等价；loss 显式 |
 
-L1 的实现要求：AST 保留 source span 与原始文本；dendro-sql 对未改写语句直接回放
-原文，而不是从 AST 重新打印。L2 之后才允许规范化打印。
+L1 的验收口径是 **canonical 一致**：比较前归一化空白/注释。未改写语句可选择直接回放
+原文（体验更好），但验收不要求字节级一致。L2 之后允许语义保持的规范化/优化。
 
 ## 3. sqlite 库边界
 
 - `sqlite/`（含 C SQLite 与 Rust 重写/Turso 系）作为**解析相关库**存在，
   可用于语法参考、AST/golden oracle 与嵌入式解析；
-- 它**不属于 dendro-sql 的 wire protocol**，也不作为网关运行时依赖；
-- 与 dendro-sql 的交互仅限“解析产物/测试 oracle”边界，避免把嵌入式引擎耦合进网关。
+- 它**不属于 dendro-gate 的 wire protocol**，也不作为网关运行时依赖；
+- 与 dendro-gate 的交互仅限“解析产物/测试 oracle”边界，避免把嵌入式引擎耦合进网关。
 
 ## 4. 后果
 
-- dendro-parse 提供稳定 AST/span 接口；dendro-sql 负责 L1 回放与后续重写；
+- dendro-parse 提供稳定 AST/span 接口；dendro-gate 负责 L1 回放与后续重写；
 - bison fork 固定在 `dendrodb/bison`，升级上游时先合 master 再重放 Rust skeleton 补丁；
 - 上游语法升级、Rust skeleton 变更都必须跑表一致性与双跑对拍。

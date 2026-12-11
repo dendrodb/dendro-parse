@@ -4,7 +4,7 @@
 - 一般问题见 [TODO.md](TODO.md)
 
 - [ ] **PA1 AST 契约与版本化**
-  - 现状：AST 直接镜像上游节点，无版本字段；dendro-sql 以 git rev 钉住。
+  - 现状：AST 直接镜像上游节点，无版本字段；dendro-gate 以 git rev 钉住。
   - 方向：定义 AST schema 版本、兼容窗口与变更流程；与 `spec/sql-frontend.allium` 对齐。
   - 验收：版本矩阵 + 破坏性变更 ADR + conformance 测试。
 

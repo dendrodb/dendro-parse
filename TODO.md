@@ -27,13 +27,13 @@
 ## P1 — 契约与工程
 
 - [ ] **PP5 稳定 AST 接口与版本**
-  - 现状：AST 为上游节点镜像，未声明版本/兼容策略；dendro-sql 钉旧 rev。
-  - 验收：AST schema 版本号 + 语义化变更规则 + 与 dendro-sql 的 conformance 测试。
+  - 现状：AST 为上游节点镜像，未声明版本/兼容策略；dendro-gate 钉旧 rev。
+  - 验收：AST schema 版本号 + 语义化变更规则 + 与 dendro-gate 的 conformance 测试。
 
 - [ ] **PP6 错误模型**
   - 要求：语法错误带位置；unsupported 带产生式名；错误码映射到 SQLSTATE（与
     `dendro-ir/spec/wire.allium` 对齐）。
-  - 验收：错误 golden + 与 dendro-sql 的协议错误映射测试。
+  - 验收：错误 golden + 与 dendro-gate 的协议错误映射测试。
 
 - [ ] **PP7 上游 grammar 同步 SOP**
   - 现状：`docs/UPSTREAM-GRAMMAR.md` 已有锁定与抓取流程。
@@ -43,8 +43,8 @@
   - 要求：大 SQL/深嵌套不 OOM；解析时间有基准；遵守 HANDOFF 的 1G 内存约束。
   - 验收：深嵌套/大 IN 列表/长表达式基准与上限。
 
-- [ ] **PP9 与 dendro-sql 的 lowering 契约**
-  - 要求：dendro-sql WS1 直接从方言 AST lowering 到 Plan IR；本仓提供稳定遍历 API。
+- [ ] **PP9 与 dendro-gate 的 lowering 契约**
+  - 要求：dendro-gate WS1 直接从方言 AST lowering 到 Plan IR；本仓提供稳定遍历 API。
   - 验收：PG/SQLite 各一组 AST→Plan IR 端到端测试。
 
 ## 新方向（2026-12-11）
@@ -54,10 +54,10 @@
     为 PG/MySQL 方言增加 `api.value.type`/`YyLexer` 适配。
   - 验收：表一致性 + C/Rust 双跑对拍 + 上游 golden；PG 6223 状态保持绿。
 
-- [ ] **PP11 Level 1：SQL→IR→SQL 完全一致**
-  - AST 保留 source span/原文；未改写语句由 dendro-sql 直接回放原文。
-  - 验收：语句级字节一致测试（含空白/注释）；改写语句 canonical 一致。
+- [ ] **PP11 Level 1：SQL→IR→SQL canonical 一致**
+  - 归一化空白/注释后语句完全一致；未改写语句可回放原文。
+  - 验收：canonical roundtrip 测试；改写语句 AST/结构等价。
 
 - [ ] **PP12 sqlite 库边界**
-  - `sqlite/`（C + Rust 重写）作为 parse 相关库/oracle，不进入 dendro-sql wire 依赖。
+  - `sqlite/`（C + Rust 重写）作为 parse 相关库/oracle，不进入 dendro-gate wire 依赖。
   - 验收：目录/依赖边界 + oracle 测试说明。
