@@ -1,7 +1,9 @@
 //! MySQL AST（TiDB `pkg/parser/ast` 节点镜像）——P2 首片 + WHERE 表达式片 +
 //! ORDER/LIMIT 片 + JOIN 片 + GROUP/HAVING/聚合片 + 集合运算片 + DML 片 +
 //! 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片（WITH/CTE、
-//! 派生表、子查询表达式）。
+//! 派生表、子查询表达式）+ JOIN/DML 扩展片（NATURAL/USING/FULL/
+//! STRAIGHT_JOIN、REPLACE/ON DUPLICATE/INSERT+UPDATE IGNORE、UPDATE/DELETE
+//! ORDER BY+LIMIT）。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -346,12 +348,12 @@ impl SetOprItem {
 }
 
 /// TiDB `ast.InsertStmt`（DML 片；`INSERT INTO … VALUES …` /
-/// `INSERT INTO … SELECT …`）。
+/// `INSERT INTO … SELECT …` / `REPLACE INTO …`）。
 ///
-/// 上游字段 `Priority`/`TableHints`/`PartitionNames`/`OnDuplicate`/`Setlist`
-/// 由解析器显式拒绝（`LOW_PRIORITY`/`DELAYED`/hint/`PARTITION`/
-/// `ON DUPLICATE KEY UPDATE`/`INSERT … SET`），因此只有 `IsReplace`/
-/// `IgnoreErr`/`Setlist` 三个布尔保留为可写字段（结构形状对齐上游）。
+/// 上游字段 `Priority`/`TableHints`/`PartitionNames`/`Setlist` 由解析器显式
+/// 拒绝（`LOW_PRIORITY`/`DELAYED`/hint/`PARTITION`/`INSERT … SET`）；
+/// `IsReplace`/`IgnoreErr`/`OnDuplicate` 已直译（`REPLACE [INTO]`、
+/// `INSERT IGNORE`、`ON DUPLICATE KEY UPDATE`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InsertStmt {
     /// `Table *ast.TableRefsClause`（单表；`Join{left:TableSource}` 包装，
@@ -365,20 +367,23 @@ pub struct InsertStmt {
     pub lists: Vec<Vec<Expr>>,
     /// `Select ast.ResultSetNode`（`INSERT INTO … SELECT …`；与 `Lists` 互斥）。
     pub select: Option<Box<ResultSetNode>>,
-    /// `IsReplace bool`（`REPLACE INTO`；本片解析器显式拒绝，恒 `false`）。
+    /// `IsReplace bool`（`REPLACE [INTO] …`）。
     pub is_replace: bool,
-    /// `IgnoreErr bool`（`INSERT IGNORE`；本片解析器显式拒绝，恒 `false`）。
+    /// `IgnoreErr bool`（`INSERT IGNORE …`）。
     pub ignore_err: bool,
-    /// `Setlist bool`（`INSERT … SET col = expr`；本片显式拒绝，恒 `false`）。
+    /// `OnDuplicate []*ast.Assignment`（`ON DUPLICATE KEY UPDATE col = expr, …`；
+    /// 无该子句为空）。
+    pub on_duplicate: Vec<Assignment>,    /// `Setlist bool`（`INSERT … SET col = expr`；本片显式拒绝，恒 `false`）。
     pub setlist: bool,
-    /// `INSERT` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    /// `INSERT` / `REPLACE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
-/// TiDB `ast.UpdateStmt`（DML 片；单表 `UPDATE t SET … [WHERE …]`）。
+/// TiDB `ast.UpdateStmt`（DML 片；单表 `UPDATE t SET … [WHERE …]
+/// [ORDER BY …] [LIMIT n]`）。
 ///
-/// `Order`/`Limit`/`Priority`/`IgnoreErr`/`TableHints` 由解析器显式拒绝
-/// （多表 / `ORDER BY` / `LIMIT` / `LOW_PRIORITY` / `IGNORE` / hint）。
+/// `Priority`/`TableHints` 与多表形态由解析器显式拒绝；`IgnoreErr`/`Order`/
+/// `Limit` 已直译。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpdateStmt {
     /// `TableRefs *ast.TableRefsClause`
@@ -387,23 +392,34 @@ pub struct UpdateStmt {
     pub list: Vec<Assignment>,
     /// `Where ast.ExprNode`（无 WHERE 为 `None`）。
     pub where_clause: Option<Expr>,
+    /// `Order *ast.OrderByClause`（`UPDATE … ORDER BY …`；无 ORDER BY 为 `None`）。
+    pub order: Option<OrderByClause>,
+    /// `Limit *ast.Limit`（`UPDATE … LIMIT n`；无 LIMIT 为 `None`）。
+    pub limit: Option<Limit>,
+    /// `IgnoreErr bool`（`UPDATE IGNORE …`）。
+    pub ignore_err: bool,
     /// `With *ast.WithClause`（`WITH … UPDATE …`；无 WITH 为 `None`）。
     pub with: Option<WithClause>,
     /// `UPDATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
-/// TiDB `ast.DeleteStmt`（DML 片；单表 `DELETE FROM t [WHERE …]`）。
+/// TiDB `ast.DeleteStmt`（DML 片；单表 `DELETE FROM t [WHERE …]
+/// [ORDER BY …] [LIMIT n]`）。
 ///
-/// `Order`/`Limit`/`Priority`/`IgnoreErr`/`Quick`/`IsMultiTable`/`Tables`
-/// 中，多表 / `ORDER BY` / `LIMIT` / `QUICK` / `IGNORE` / priority 均被
-/// 解析器显式拒绝。
+/// `Priority`/`TableHints`/`IgnoreErr`/`Quick`/`IsMultiTable`/`Tables` 中，
+/// 多表 / `QUICK` / `IGNORE` / priority 仍由解析器显式拒绝；`Order`/`Limit`
+/// 已直译。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeleteStmt {
     /// `TableRefs *ast.TableRefsClause`
     pub table_refs: TableRefsClause,
     /// `Where ast.ExprNode`（无 WHERE 为 `None`）。
     pub where_clause: Option<Expr>,
+    /// `Order *ast.OrderByClause`（`DELETE … ORDER BY …`；无 ORDER BY 为 `None`）。
+    pub order: Option<OrderByClause>,
+    /// `Limit *ast.Limit`（`DELETE … LIMIT n`；无 LIMIT 为 `None`）。
+    pub limit: Option<Limit>,
     /// `With *ast.WithClause`（`WITH … DELETE …`；无 WITH 为 `None`）。
     pub with: Option<WithClause>,
     /// `IsMultiTable bool`（多表删除；本片显式拒绝，恒 `false`）。
@@ -1249,8 +1265,9 @@ pub struct TableRefsClause {
     pub table_refs: Box<Join>,
 }
 
-/// TiDB `ast.Join`（`JOIN` 片：逗号交叉连接 / `[INNER|CROSS] JOIN … ON` /
-/// `LEFT|RIGHT [OUTER] JOIN … ON`）。
+/// TiDB `ast.Join`（`JOIN` 片：逗号交叉连接 / `[INNER|CROSS] JOIN … ON|USING` /
+/// `LEFT|RIGHT [OUTER] JOIN` / `NATURAL [LEFT|RIGHT] JOIN` / `STRAIGHT_JOIN` /
+/// `FULL [OUTER] JOIN`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Join {
     /// `Left ast.ResultSetNode`
@@ -1259,14 +1276,25 @@ pub struct Join {
     pub right: Option<Box<ResultSetNode>>,
     /// `Tp JoinType`
     pub tp: JoinType,
-    /// `On *ast.OnCondition`（无 `ON` 为 `None`；`USING` 由解析器显式拒绝）。
+    /// `On *ast.OnCondition`（无 `ON` 为 `None`）。
     pub on: Option<OnCondition>,
+    /// `Using []*ast.ColumnName`（`JOIN … USING (col, …)`；无 USING 为空）。
+    pub r#using: Vec<ColumnName>,
+    /// `NaturalJoin bool`（`NATURAL [LEFT|RIGHT] JOIN`）。
+    pub natural_join: bool,
+    /// `StraightJoin bool`（`STRAIGHT_JOIN`）。
+    pub straight_join: bool,
     /// 左表引用起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
-/// TiDB `ast.JoinType`（零值 = `CrossJoin`；本片只产生
-/// `CrossJoin`/`LeftJoin`/`RightJoin`）。
+/// TiDB `ast.JoinType`（零值 = `CrossJoin`；本片产生
+/// `CrossJoin`/`LeftJoin`/`RightJoin`/`FullJoin`）。
+///
+/// `FullJoin` 是 **adapt 扩展**：TiDB v8.5 语法没有 `FULL JOIN`（`FULL` 是
+/// 非保留字，`t1 FULL JOIN …` 会先被当成裸表别名）。本片在词法层识别
+/// “表引用/`ON` 表达式之后 + 紧跟 `[OUTER] JOIN`”并产出专用 token（见
+/// `docs/ACTION-TRANSLATION-MYSQL.md` §3.11/§7），因此 AST 需要第四种取值。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JoinType {
     /// `ast.CrossJoin`（0）：逗号连接与 `[INNER|CROSS] JOIN`。
@@ -1276,6 +1304,8 @@ pub enum JoinType {
     LeftJoin,
     /// `ast.RightJoin`（2）：`RIGHT [OUTER] JOIN`。
     RightJoin,
+    /// `FULL [OUTER] JOIN`（adapt 扩展；TiDB 无此取值）。
+    FullJoin,
 }
 
 /// TiDB `ast.OnCondition`。

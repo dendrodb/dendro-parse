@@ -396,48 +396,6 @@ fn negative_syntax_spans() {
 fn explicit_unsupported_join_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // FULL 是非保留字：词法层在“表别名位置 + 紧跟 [OUTER] JOIN”时拒绝
-        // （语法会先把它当裸别名）；span 覆盖 `FULL [OUTER] JOIN` 短语。
-        ("SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a", "FULL JOIN", 17, 26),
-        (
-            "SELECT * FROM t1 FULL OUTER JOIN t2 ON t1.a = t2.a",
-            "FULL JOIN",
-            17,
-            32,
-        ),
-        (
-            "SELECT * FROM t1 a FULL JOIN t2 ON TRUE",
-            "FULL JOIN",
-            19,
-            28,
-        ),
-        ("SELECT * FROM t1 NATURAL JOIN t2", "NATURAL JOIN", 14, 24),
-        (
-            "SELECT * FROM t1 NATURAL LEFT OUTER JOIN t2",
-            "NATURAL JOIN",
-            14,
-            24,
-        ),
-        ("SELECT * FROM t1 JOIN t2 USING (a)", "USING join condition", 14, 21),
-        (
-            "SELECT * FROM t1 LEFT JOIN t2 USING (a)",
-            "USING join condition",
-            14,
-            21,
-        ),
-        (
-            "SELECT * FROM t1 RIGHT JOIN t2 USING (a)",
-            "USING join condition",
-            14,
-            22,
-        ),
-        ("SELECT * FROM t1 STRAIGHT_JOIN t2", "STRAIGHT_JOIN", 14, 30),
-        (
-            "SELECT * FROM t1 STRAIGHT_JOIN t2 ON t1.a = t2.a",
-            "STRAIGHT_JOIN",
-            14,
-            30,
-        ),
         (
             "SELECT * FROM t1 JOIN LATERAL (SELECT 1) x ON TRUE",
             "LATERAL derived table",
@@ -522,9 +480,12 @@ fn join_keywords_and_full_alias_boundaries() {
         "SELECT * FROM t1 AS `FULL` JOIN t2 ON TRUE"
     );
 
-    // 小写拼写同样命中 FULL JOIN 拒绝（关键字大小写不敏感）。
+    // 小写拼写同样按 FULL JOIN 解析（关键字大小写不敏感），canonical 大写。
+    let t = parse_ok("SELECT * FROM t1 full join t2 on t1.a = t2.a");
+    assert_eq!(from_join(&t).tp, JoinType::FullJoin);
     assert_eq!(
-        unsupported("SELECT * FROM t1 full join t2 on t1.a = t2.a"),
-        ("FULL JOIN".to_string(), 17, 26)
+        unparse(&t),
+        "SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a"
     );
+    assert_roundtrip("SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a");
 }

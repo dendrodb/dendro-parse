@@ -1,9 +1,11 @@
 //! MySQL DML 片 golden：`INSERT` / `UPDATE` / `DELETE` 的 AST 形状、字节位置、
 //! 多行 `VALUES`、`INSERT … SELECT`、canonical unparse、`parse -> unparse ->
-//! parse` 同构，以及负例 span / 显式拒绝（REPLACE、ON DUPLICATE KEY UPDATE、
-//! IGNORE、LOW_PRIORITY/DELAYED、PARTITION、QUICK、多表 UPDATE/DELETE、
-//! UPDATE/DELETE 的 ORDER BY/LIMIT、`INSERT … SET`、`VALUES (DEFAULT)`）；
-//! WITH/CTE 自查询组合片起支持（见 `my_compose_roundtrip`）。
+//! parse` 同构，以及负例 span / 显式拒绝（LOW_PRIORITY/DELAYED、PARTITION、
+//! QUICK、DELETE IGNORE、多表 UPDATE/DELETE、`INSERT … SET`、
+//! `VALUES (DEFAULT)`）；REPLACE / ON DUPLICATE / INSERT+UPDATE IGNORE /
+//! UPDATE+DELETE ORDER BY+LIMIT 自 DML 扩展片起支持（见
+//! `my_join_using_upsert`）。WITH/CTE 自查询组合片起支持（见
+//! `my_compose_roundtrip`）。
 //!
 //! 账本：`docs/ACTION-TRANSLATION-MYSQL.md`（yyn 235–237、250–256、531–537、
 //! 767–768、1347–1377、1647–1651、1663–1664、1826–1827、1856–1857、2489–2491）。
@@ -435,19 +437,35 @@ fn negative_syntax_spans() {
 fn explicit_rejects_for_unsupported_dml_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // REPLACE INTO
-        ("REPLACE INTO t VALUES (1)", "REPLACE statement", 0, 7),
-        // ON DUPLICATE KEY UPDATE
+        // 多表 UPDATE / DELETE
         (
-            "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 2",
-            "INSERT ... ON DUPLICATE KEY UPDATE",
-            25,
-            27,
+            "UPDATE t1 JOIN t2 ON a = b SET x = 1",
+            "multi-table UPDATE",
+            7,
+            26,
         ),
-        // INSERT IGNORE
         (
-            "INSERT IGNORE INTO t VALUES (1)",
-            "IGNORE modifier",
+            "UPDATE t1, t2 SET x = 1",
+            "multi-table UPDATE",
+            0,
+            6,
+        ),
+        (
+            "DELETE t1 FROM t1 JOIN t2 ON a = b",
+            "multi-table DELETE",
+            0,
+            6,
+        ),
+        (
+            "DELETE FROM t1 USING t1 JOIN t2 ON a = b",
+            "multi-table DELETE (USING)",
+            0,
+            6,
+        ),
+        // DELETE IGNORE 仍显式拒绝（INSERT/UPDATE 的 IGNORE 已支持）。
+        (
+            "DELETE IGNORE FROM t WHERE a = 1",
+            "DELETE IGNORE",
             7,
             13,
         ),
@@ -489,56 +507,6 @@ fn explicit_rejects_for_unsupported_dml_forms() {
             "QUICK modifier",
             7,
             12,
-        ),
-        // 多表 UPDATE / DELETE
-        (
-            "UPDATE t1 JOIN t2 ON a = b SET x = 1",
-            "multi-table UPDATE",
-            7,
-            26,
-        ),
-        (
-            "UPDATE t1, t2 SET x = 1",
-            "multi-table UPDATE",
-            0,
-            6,
-        ),
-        (
-            "DELETE t1 FROM t1 JOIN t2 ON a = b",
-            "multi-table DELETE",
-            0,
-            6,
-        ),
-        (
-            "DELETE FROM t1 USING t1 JOIN t2 ON a = b",
-            "multi-table DELETE (USING)",
-            0,
-            6,
-        ),
-        // UPDATE/DELETE 的 ORDER BY / LIMIT
-        (
-            "UPDATE t SET a = 1 ORDER BY a",
-            "ORDER BY in UPDATE",
-            19,
-            29,
-        ),
-        (
-            "UPDATE t SET a = 1 LIMIT 1",
-            "LIMIT clause (UPDATE/DELETE)",
-            19,
-            24,
-        ),
-        (
-            "DELETE FROM t ORDER BY a",
-            "ORDER BY in DELETE",
-            14,
-            24,
-        ),
-        (
-            "DELETE FROM t LIMIT 1",
-            "LIMIT clause (UPDATE/DELETE)",
-            14,
-            19,
         ),
         // INSERT … SET（拒绝发生在 ColumnSetValueList 归约时，位置是列名）。
         ("INSERT INTO t SET a = 1", "INSERT ... SET", 18, 19),
