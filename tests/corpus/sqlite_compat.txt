@@ -2260,3 +2260,4 @@ SELECT sum(price between 1 and 50) OVER () FROM products  # window_default.sqlte
 WITH t(v) AS ( VALUES (3), (1), (2) ) SELECT v, row_number() OVER (ORDER BY v) FROM t ORDER BY v  # window_default.sqltest
 WITH t(v) AS ( VALUES (3), (1), (2) ) SELECT v, row_number() OVER () FROM t ORDER BY 2  # window_default.sqltest
 WITH t(p, o, val) AS ( VALUES ('x', 1, 'a'), ('x', 1, 'b'), ('x', 2, 'c'), ('y', 1, 'd'), ('y', 1, 'e') ) SELECT p, o, row_number(*) OVER (PARTITION BY p ORDER BY o), count(*) OVER (PARTITION BY p ORDER BY o) FROM t ORDER BY p, 3  # window_default.sqltest
+CREATE TABLE t (a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) STORED, c INTEGER AS (a + 1) VIRTUAL)  # generated_columns

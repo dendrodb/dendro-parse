@@ -55,6 +55,7 @@ fn roundtrip_fixed_point() {
         // --- CREATE TABLE 约束族 ---
         "CREATE TABLE t (a INTEGER PRIMARY KEY AUTOINCREMENT, b TEXT NOT NULL DEFAULT 'x', c UNIQUE ON CONFLICT IGNORE, d CHECK (d > 0), e REFERENCES p(id) ON DELETE CASCADE ON UPDATE SET NULL, CONSTRAINT u UNIQUE (a, b)) WITHOUT ROWID, STRICT",
         "CREATE TABLE IF NOT EXISTS t (a INT DEFAULT (1 + 2), b INT COLLATE BINARY, PRIMARY KEY (a, b) ON CONFLICT REPLACE)",
+        "CREATE TABLE t (a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) STORED, c INTEGER AS (a + 1) VIRTUAL)",
         // --- CREATE INDEX / VIEW ---
         "CREATE UNIQUE INDEX IF NOT EXISTS main.i ON t (a COLLATE NOCASE DESC, b + 1) WHERE a > 0",
         "CREATE VIEW IF NOT EXISTS main.v (a, b) AS SELECT 1, 2",
@@ -152,7 +153,7 @@ fn sqlite_compat_corpus_rebuilds() {
         gaps.len(),
         snapshot.len()
     );
-    assert!(checked >= 2229, "supported corpus regressed: checked={checked}");
+    assert!(checked >= 2230, "supported corpus regressed: checked={checked}");
     assert_eq!(
         gaps.len(),
         snapshot.len(),

@@ -344,6 +344,14 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
             let span = c.span;
             Ok(constraint(ColumnConstraintKind::Collate(c), None, span, aux))
         }
+        r::R_ccons_15 => {
+            // ccons ::= GENERATED ALWAYS AS generated
+            Ok(rhs[3].take())
+        }
+        r::R_ccons_16 => {
+            // ccons ::= AS generated
+            Ok(rhs[1].take())
+        }
         r::R_generated_1 => {
             // generated ::= LP expr RP {sqlite3AddGenerated(pParse,E,0);}
             let e = rhs[1].take_expr();

@@ -52,7 +52,7 @@ fn keyword_map() -> &'static HashMap<&'static str, i32> {
     })
 }
 
-fn sym_by_name(name: &str) -> i32 {
+pub(crate) fn sym_by_name(name: &str) -> i32 {
     let m = keyword_map(); // 借道同一个 OnceLock 初始化路径
     let _ = m;
     static NAME2SYM: OnceLock<HashMap<&'static str, i32>> = OnceLock::new();

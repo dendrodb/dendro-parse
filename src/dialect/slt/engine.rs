@@ -361,9 +361,15 @@ impl<'a> Engine<'a> {
     /// 运行整个 token 流（以 EOF(sym=0) 结尾），返回归约树根值。
     pub fn run(mut self, tokens: &[Token]) -> Result<Val, ParseError> {
         let mut steps: u64 = 0;
+        let gen_sym = crate::dialect::slt::lexer::sym_by_name("GENERATED");
+        let always_sym = crate::dialect::slt::lexer::sym_by_name("ALWAYS");
         for (i, tok) in tokens.iter().enumerate() {
             self.aux.look = *tok;
             let major = tok.sym;
+            // GENERATED ALWAYS 是两个可 fallback 的关键字；表里该状态只有默认
+            // 归约，若允许 fallback 会把它们并进类型名。此上下文禁用 fallback。
+            let suppress_fallback = major == gen_sym
+                && tokens.get(i + 1).map(|t| t.sym == always_sym).unwrap_or(false);
             let mut act = self.stack.last().unwrap().stateno;
             loop {
                 steps += 1;
@@ -377,7 +383,7 @@ impl<'a> Engine<'a> {
                         ),
                     ));
                 }
-                act = find_shift_action(major, act);
+                act = find_shift_action(major, act, !suppress_fallback);
                 if act >= t::YY_MIN_REDUCE {
                     let ruleno = (act - t::YY_MIN_REDUCE) as usize;
                     act = self.reduce(ruleno)?;
@@ -424,7 +430,7 @@ impl<'a> Engine<'a> {
 }
 
 /// lempar.c yy_find_shift_action 移植（fallback + wildcard + default）。
-fn find_shift_action(mut ila: i32, stateno: i32) -> i32 {
+fn find_shift_action(mut ila: i32, stateno: i32, allow_fallback: bool) -> i32 {
     if stateno > t::YY_MAX_SHIFT {
         return stateno; // 栈上"待归约"态直接返回
     }
@@ -434,7 +440,11 @@ fn find_shift_action(mut ila: i32, stateno: i32) -> i32 {
             Some(&la) if la == ila => return t::YY_ACTION[i as usize],
             _ => {
                 // 查表失败：%fallback 重试（lemon yyFallback 语义）
-                let fb = t::YY_FALLBACK.get(ila as usize).copied().unwrap_or(0);
+                let fb = if allow_fallback {
+                    t::YY_FALLBACK.get(ila as usize).copied().unwrap_or(0)
+                } else {
+                    0
+                };
                 if fb != 0 {
                     ila = fb;
                     continue;
