@@ -31,6 +31,11 @@
 
 - [ ] **PP2 PG 验收语料与缺口清单**
   - 要求：建立 PG slt/golden 语料，逐语句标注 supported/unsupported；禁止静默降级。
+  - 现状（2026-12-12）：`tests/pg_corpus.rs` 语料 496 条语句
+    （419 checked + 77 gaps，快照 `tests/corpus/pg_compat.gaps`）；
+    `tests/pg_fuzz.rs` 2100 次确定性无 panic fuzz。fuzz 暴露并修复
+    未闭合块注释 EOF 死循环与词法错误消息双前缀两个真 bug。
+  - 剩余：与 `pg_query`/regress `src/test/regress/sql/` oracle 的分类比对。
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**

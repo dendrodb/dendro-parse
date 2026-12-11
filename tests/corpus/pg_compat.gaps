@@ -1,0 +1,77 @@
+parse	123abc	syntax error at 1:1-5: trailing junk after numeric literal
+parse	ALTER INDEX i ATTACH PARTITION p	syntax error at 1:1-33: only ALTER TABLE ADD/DROP COLUMN is supported
+parse	ALTER TABLE t ADD CONSTRAINT c UNIQUE (a)	syntax error at 1:15-42: ALTER TABLE subcommand is not supported
+parse	ALTER TABLE t ALTER COLUMN a SET NOT NULL	syntax error at 1:15-42: ALTER TABLE subcommand is not supported
+parse	CREATE FOREIGN TABLE t (a INTEGER) SERVER s	syntax error at 1:1-44: CREATE FOREIGN TABLE is not supported
+parse	CREATE INDEX CONCURRENTLY i ON t (a)	syntax error at 1:14-26: CONCURRENTLY is not supported
+parse	CREATE INDEX i ON t ((a + 1))	syntax error at 1:22-23: expression index is not supported
+parse	CREATE INDEX i ON t (a COLLATE c)	syntax error at 1:24-31: COLLATE is not supported
+parse	CREATE INDEX i ON t (a) INCLUDE (b)	syntax error at 1:25-32: INCLUDE is not supported
+parse	CREATE INDEX i ON t (a) WHERE a > 0	syntax error at 1:25-36: partial index WHERE is not supported
+parse	CREATE INDEX i ON t USING hash (a)	syntax error at 1:21-26: USING index access method is not supported
+parse	CREATE TABLE t (a CHAR(3))	syntax error at 1:19-23: CHAR is not supported (use VARCHAR)
+parse	CREATE TABLE t (a DECIMAL(10, 2))	syntax error at 1:19-26: DECIMAL is not supported (use NUMERIC)
+parse	CREATE TABLE t (a INTEGER CHECK (a > 0))	syntax error at 1:27-32: CHECK constraint is not supported
+parse	CREATE TABLE t (a INTEGER COLLATE c)	syntax error at 1:27-34: COLLATE is not supported
+parse	CREATE TABLE t (a INTEGER GENERATED ALWAYS AS IDENTITY)	syntax error at 1:27-36: GENERATED column is not supported
+parse	CREATE TABLE t (a INTEGER UNIQUE DEFERRABLE)	syntax error at 1:34-44: constraint attributes are not supported
+parse	CREATE TABLE t (a INTEGER) INHERITS (u)	syntax error at 1:28-36: INHERITS is not supported
+parse	CREATE TABLE t (a INTEGER) ON COMMIT DROP	syntax error at 1:28-30: ON COMMIT is not supported
+parse	CREATE TABLE t (a INTEGER) PARTITION BY RANGE (a)	syntax error at 1:28-37: PARTITION BY is not supported
+parse	CREATE TABLE t (a INTEGER) TABLESPACE ts	syntax error at 1:28-38: TABLESPACE is not supported
+parse	CREATE TABLE t (a INTEGER) USING heap	syntax error at 1:28-33: USING table access method is not supported
+parse	CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)	syntax error at 1:28-32: WITH storage parameters are not supported
+parse	CREATE TABLE t (a INTEGER, CONSTRAINT x EXCLUDE (a WITH =))	syntax error at 1:41-48: EXCLUDE constraint is not supported
+parse	CREATE TABLE t (a INTEGER, FOREIGN KEY (a) REFERENCES u (a))	syntax error at 1:28-35: FOREIGN KEY is not supported
+parse	CREATE TABLE t (a INTEGER, UNIQUE USING INDEX i)	syntax error at 1:35-40: USING INDEX is not supported
+parse	CREATE TABLE t (a INT[])	syntax error at 1:22-23: array types are not supported
+parse	CREATE TABLE t (a REAL)	syntax error at 1:19-23: floating-point types are not supported
+parse	CREATE TABLE t (a TIME)	syntax error at 1:19-23: TIME types are not supported
+parse	CREATE TABLE t (a TIMESTAMP WITH TIME ZONE)	syntax error at 1:29-33: WITH TIME ZONE is not supported
+parse	CREATE TABLE t (a mytype)	syntax error at 1:19-25: type name is not supported
+parse	CREATE TABLE t (a pg_catalog.int4)	syntax error at 1:29-34: qualified type names are not supported
+parse	CREATE TABLE t AS SELECT 1	syntax error at 1:1-27: CREATE TABLE AS is not supported
+parse	CREATE TEMP TABLE t (a INTEGER)	syntax error at 1:8-12: CREATE TEMP/UNLOGGED TABLE is not supported
+parse	DELETE FROM t USING u	syntax error at 1:15-20: DELETE ... USING is not supported
+parse	DROP INDEX i	syntax error at 1:6-11: only DROP TABLE is supported
+parse	DROP VIEW v	syntax error at 1:6-10: only DROP TABLE is supported
+parse	INSERT INTO t (a[1]) VALUES (1)	syntax error at 1:16-17: column indirection in INSERT is not supported
+parse	INSERT INTO t DEFAULT VALUES	syntax error at 1:15-22: DEFAULT VALUES is not supported
+parse	INSERT INTO t OVERRIDING USER VALUE VALUES (1)	syntax error at 1:15-25: OVERRIDING is not supported
+parse	INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING	syntax error at 1:26-28: ON CONFLICT is not supported
+parse	SELECT "x	syntax error at 1:10-10: unterminated quoted identifier
+parse	SELECT $tag$ x	syntax error at 1:15-15: unterminated dollar-quoted string
+parse	SELECT 'x	syntax error at 1:10-10: unterminated quoted string
+parse	SELECT * FROM LATERAL (SELECT 1) x	syntax error at 1:15-22: LATERAL subquery in FROM is not supported
+parse	SELECT * FROM f()	syntax error at 1:15-18: function in FROM is not supported
+parse	SELECT * FROM t JOIN u ON a = b AND a = c JOIN v USING (a)	syntax error at 1:50-55: JOIN USING (…) is not supported
+parse	SELECT * FROM t JOIN u USING (a)	syntax error at 1:24-29: JOIN USING (…) is not supported
+parse	SELECT * FROM t NATURAL JOIN u	syntax error at 1:17-24: NATURAL JOIN is not supported
+parse	SELECT /*	syntax error at 1:10-10: unterminated /* comment
+parse	SELECT 1 FROM t FOR UPDATE	syntax error at 1:17-27: FOR UPDATE/SHARE is not supported
+parse	SELECT 1 INTO t	syntax error at 1:10-14: INTO clause in SELECT is not supported
+parse	SELECT 1 WINDOW w AS ()	syntax error at 1:10-16: WINDOW clause is not supported
+parse	SELECT ARRAY (SELECT 1)	syntax error at 1:8-13: ARRAY subquery is not supported
+parse	SELECT B'1	syntax error at 1:11-11: unterminated bit string literal
+parse	SELECT CASE WHEN a > 1 THEN 'x' ELSE 'y' END	syntax error at 1:8-45: c_expr form is not supported
+parse	SELECT CAST(a AS INTEGER)	syntax error at 1:8-26: SQL function syntax is not supported (only generic function calls)
+parse	SELECT a = ALL (SELECT 1)	syntax error at 1:12-15: ANY/ALL subquery is not supported
+parse	SELECT a = ANY (SELECT 1)	syntax error at 1:12-15: ANY/ALL subquery is not supported
+parse	SELECT a COLLATE "C"	syntax error at 1:8-9: a_expr form is not supported
+parse	SELECT a FROM t WHERE (a, b) IS NULL	syntax error at 1:23-29: c_expr form is not supported
+parse	SELECT a IS TRUE	syntax error at 1:8-9: a_expr form is not supported
+parse	SELECT a SIMILAR TO b	syntax error at 1:8-9: a_expr form is not supported
+parse	SELECT a ^ b	syntax error at 1:8-9: a_expr form is not supported
+parse	SELECT a::int	syntax error at 1:8-9: a_expr form is not supported
+parse	SELECT f(DISTINCT x)	syntax error at 1:10-18: aggregate DISTINCT is not supported
+parse	SELECT f(VARIADIC x)	syntax error at 1:10-18: VARIADIC function arguments are not supported
+parse	SELECT f(a => 1)	syntax error at 1:12-14: named function arguments are not supported
+parse	SELECT f(x) FILTER (WHERE y)	syntax error at 1:13-19: FILTER clause is not supported
+parse	SELECT f(x) OVER (PARTITION BY y)	syntax error at 1:13-17: OVER clause is not supported
+parse	SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x)	syntax error at 1:29-35: WITHIN GROUP is not supported
+parse	UPDATE t SET (a, b) = 1	syntax error at 1:14-15: multi-column UPDATE SET is not supported
+parse	UPDATE t SET a = 1 FROM u	syntax error at 1:20-26: UPDATE ... FROM is not supported
+parse	UPDATE t SET a = 1 WHERE CURRENT OF c	syntax error at 1:20-25: WHERE CURRENT OF is not supported
+parse	WITH RECURSIVE x AS (SELECT 1 FROM x) SELECT * FROM x	syntax error at 1:6-15: recursive CTE is not supported
+parse	WITH x AS (SELECT 1) CYCLE a SET b USING c SELECT * FROM x	syntax error at 1:22-27: CYCLE clause in CTE is not supported
+parse	WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY a SET b SELECT * FROM x	syntax error at 1:22-28: SEARCH clause in CTE is not supported
