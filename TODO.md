@@ -8,8 +8,8 @@
 
 - [ ] **PP1 PG P1：AST/动作直译完成**
   - 现状：`docs/PROGRESS.md` 显示 PG 奠基已提交（519 终端/3285 规则/6223 状态），
-    YyLexer 接胶与端到端 smoke 已绿；PP10b 已推进到第十三片（2026-12-12）：
-    直译 464 / 显式拒绝 149 / 桩 1,564（2,177 动作臂）。已支持
+    YyLexer 接胶与端到端 smoke 已绿；PP10b 已推进到第十四片（2026-12-12）：
+    桩 1,513（动作臂 2,185；本片新增/改写 55 臂：47 直译 + 8 显式拒绝）。已支持
     SELECT（常量/列/别名/`*`/FROM/JOIN/WHERE/GROUP/HAVING/ORDER/LIMIT/
     集合运算/`VALUES`/`DISTINCT`/函数/CASE/CAST/`::`/COLLATE/行构造器/
     类型化字面量/`IS TRUE` 族/`^`/窗口 `OVER` 与 `WINDOW`/frame/
@@ -17,24 +17,31 @@
     （`INSERT`/`UPDATE`/`DELETE` + `RETURNING`、`ON CONFLICT`、
     `DEFAULT VALUES`、`OVERRIDING`、`UPDATE … FROM`、行赋值、`DELETE …
     USING`）、`WITH [RECURSIVE]`/CTE、FROM 子查询、标量/`EXISTS`/
-    `IN (subquery)`、基础 DDL（`CREATE TABLE`/`CREATE [UNIQUE] INDEX`/
-    `DROP TABLE|VIEW|INDEX`/`ALTER TABLE ADD|DROP COLUMN`）；递归 CTE 体、
-    `SEARCH`/`CYCLE`、`LATERAL`、`ANY`/`ALL`/`ARRAY (subquery)`、`VARIADIC`/
-    命名实参、`WHERE CURRENT OF`、DDL 高级子句（FK/CHECK/GENERATED/
-    PARTITION/INHERITS/ON COMMIT/TABLESPACE/`CREATE TABLE AS`）等显式拒绝。
+    `IN (subquery)`、DDL（`CREATE TABLE` 基础约束 + `CHECK`/`FOREIGN KEY`/
+    `GENERATED … AS IDENTITY`、`CREATE [UNIQUE] INDEX` 含 `CONCURRENTLY`/
+    `USING`/`INCLUDE`/部分 `WHERE`/表达式键/`COLLATE`、`DROP
+    TABLE|VIEW|INDEX [IF EXISTS]`、`ALTER TABLE ADD|DROP COLUMN`/`RENAME
+    TO`/`RENAME COLUMN`/`ALTER COLUMN TYPE`/`SET|DROP DEFAULT`/`ADD
+    CONSTRAINT`、`CREATE TABLE AS SELECT`、`CREATE [OR REPLACE] VIEW …
+    AS SELECT`）；递归 CTE 体、`SEARCH`/`CYCLE`、`LATERAL`、`ANY`/`ALL`/
+    `ARRAY (subquery)`、`VARIADIC`/命名实参、`WHERE CURRENT OF`、
+    PARTITION/INHERITS/ON COMMIT/TABLESPACE/`WITH (…)`/约束属性/
+    opclass/`MATCH PARTIAL`/identity 序列选项/`WITH CHECK OPTION`/
+    `CREATE VIEW IF NOT EXISTS` 等显式拒绝。
     账本 `docs/ACTION-TRANSLATION.md`；切片 golden 见 `tests/pg_*_roundtrip.rs`
-    （第十三片：`tests/pg_dml_join_ext_roundtrip.rs`）。
+    （第十四片：`tests/pg_ddl_advanced_roundtrip.rs`）。
   - 下一步（PG）：`SIMILAR TO`/`IS [NOT] DISTINCT FROM`/
     `AT TIME ZONE`、`COALESCE`/`NULLIF`/`EXTRACT` 等 SQL 特殊函数语法、
     `ANY`/`ALL` 数组形态、CTE `SEARCH`/`CYCLE` 与递归体、`WHERE CURRENT OF`；
-    剩余 DDL（CHECK/FK/生成列/分区/`CREATE VIEW`）、utility/事务族。
+    剩余 DDL（生成列 STORED/分区/INHERITS/ON COMMIT/TABLESPACE/opclass/
+    外键属性/其余 ALTER 子命令）、utility/事务族。
   - 验收：PG 16 常用语句（SELECT/DML/DDL/CTE/窗口/事务）AST 与上游 `pg_query` 对齐；
     golden 语料 + 错误位置测试。
 
 - [ ] **PP2 PG 验收语料与缺口清单**
   - 要求：建立 PG slt/golden 语料，逐语句标注 supported/unsupported；禁止静默降级。
-  - 现状（2026-12-12 第十三片）：`tests/pg_corpus.rs` 语料 600 条语句
-    （536 checked + 64 gaps，快照 `tests/corpus/pg_compat.gaps`）；
+  - 现状（2026-12-12 第十四片）：`tests/pg_corpus.rs` 语料 634 条语句
+    （573 checked + 61 gaps，快照 `tests/corpus/pg_compat.gaps`）；
     `tests/pg_fuzz.rs` 2100 次确定性无 panic fuzz。fuzz 暴露并修复
     未闭合块注释 EOF 死循环与词法错误消息双前缀两个真 bug。
   - 剩余：与 `pg_query`/regress `src/test/regress/sql/` oracle 的分类比对。
