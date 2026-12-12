@@ -16,7 +16,10 @@
 > STRAIGHT_JOIN、REPLACE/ON DUPLICATE/INSERT+UPDATE IGNORE、UPDATE/DELETE
 > ORDER BY+LIMIT）：**2026-12-12**（同日第十二片）；窗口/关键字函数片
 > （`OVER`/`WINDOW`/帧、聚合 `DISTINCT`/`ALL`、`FILTER`、`COALESCE`/`LEFT`/
-> `RIGHT`/`MOD`、`IS [NOT] TRUE/FALSE/UNKNOWN`）：**2026-12-12**（同日第十三片）。
+> `RIGHT`/`MOD`、`IS [NOT] TRUE/FALSE/UNKNOWN`）：**2026-12-12**（同日第十三片）；
+> DDL 类型片（列选项 `AUTO_INCREMENT`/`UNSIGNED`/`ZEROFILL`/显示宽度、
+> 列/表 `CHECK`、`ALTER TABLE ADD PRIMARY KEY`、`CREATE VIEW`、CTAS、
+> 类型矩阵、`CAST … BINARY`）：**2026-12-12**（同日第十四片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -878,7 +881,89 @@ adapt 扩展的普通函数 `f(…) OVER …` 按标识符渲染；`COUNT(*)` �
 | `WINDOW`/`ROWS`/`RANGE`/`GROUPS`/`RANK`/`ROW_NUMBER`/`LEAD`/`LAG` 等保留字裸写列名 | Syntax（反引号可用）；`UNBOUNDED`/`PRECEDING`/`FOLLOWING`/`CURRENT`/`UNKNOWN`/`RESPECT`/`NULLS`/`FIRST`/`LAST` 非保留字仍可裸写列名 |
 | 窗口帧 `?` 参数 / `INTERVAL … PRECEDING|FOLLOWING` | 保留 `Unsupported`（`?` 与 INTERVAL 边界未词法化，先报 Syntax） |
 
-## 4. 已直译账本（404 臂 = 上片 341 + 窗口/关键字函数片 63）
+### 3.13 DDL 类型片（2026-12-12 第十四片）
+
+golden：`tests/my_ddl_types_roundtrip.rs`（9 个测试函数）。语料新增
+`tests/corpus/my_compat.txt` 的 DDL 类型段；`my_compat.gaps` 中
+`AUTO_INCREMENT`/`CHECK`/CTAS/`CREATE VIEW`/`ALTER … ADD PRIMARY KEY`/
+`TINYINT`/`CAST … BINARY` 七个 gap 转 checked（29 → 36 个 gap 全部是
+本片新增的显式拒绝负例 + 既有未支持族；checked 417 → 450）。
+
+| 输入 | AST 形状 |
+|---|---|
+| `CREATE TABLE t (a INT AUTO_INCREMENT)` | `ColumnOption{tp:AutoIncrement, offset:AUTO_INCREMENT}` |
+| `… (a INT(11))` | `FieldType{flen:11}`（`NumericType: IntegerType OptFieldLen FieldOpts`） |
+| `… (a INT UNSIGNED)` / `… ZEROFILL` | `FieldType.unsigned` / `zerofill`；`ZEROFILL` 同时置 `unsigned`（上游 `FieldOpt`） |
+| `… (a INT CHECK (a > 0))` | 列选项 `ColumnOption{tp:Check, expr, enforced:true, constraint_name}` |
+| `… CONSTRAINT ck CHECK (…)` | `constraint_name:"ck"` |
+| `… CHECK (…) NOT ENFORCED` | `enforced:false`（`EnforcedOrNot` / `EnforcedOrNotOrNotNullOpt` 0/1/2 编码照搬） |
+| `… CHECK (…) NOT NULL` | 展开为 `[Check(enforced=true), NotNull]` 两项列选项 |
+| `… (a INT, CHECK (a > 0))` | `constraints[0] = IndexDef{tp:Check, expr, enforced}`（表级） |
+| `… (a INT, CONSTRAINT ck CHECK (…))` | `IndexDef.name:"ck"`（`Constraint` 外层补名） |
+| `ALTER TABLE t ADD PRIMARY KEY (a)` | `AlterTableSpec{tp:AddConstraint, constraint:IndexDef{PrimaryKey, keys:[a]}}` |
+| `CREATE VIEW v AS SELECT 1` | `Statement::CreateView(CreateViewStmt{or_replace:false, view_name, cols:[], select:ResultSetNode::Select, algorithm:Undefined, definer:None, security:Definer, check_option:None})` |
+| `CREATE OR REPLACE VIEW v (a, b) AS SELECT 1, 2` | `or_replace:true`、`cols:["a","b"]` |
+| `CREATE VIEW v AS (SELECT 1)` | `SubSelect` 臂置 `SelectStmt.is_in_braces = true` |
+| `CREATE VIEW v AS SELECT 1 UNION SELECT 2` | `select:ResultSetNode::SetOpr` |
+| `CREATE TABLE t (a INT) SELECT 1` | `CreateTableStmt.select = Some(ResultSetNode::Select)`（CTAS） |
+| `CREATE TABLE t [AS] SELECT 1` | 同上；`AS` 不进入 AST（canonical 省略） |
+| `CREATE TABLE t (a INT) (SELECT 1)` | `is_in_braces = true` |
+| `CREATE TABLE t (a INT) ENGINE = InnoDB SELECT 1` | 选项在前、SELECT 在后（语法顺序） |
+| `a TINYINT` / `SMALLINT` / `MEDIUMINT` / `INT` / `INTEGER` / `BIGINT` | `FieldTypeTp::Tiny`/`Short`/`Int24`/`Long`/`Long`/`Longlong` |
+| `a DECIMAL[(p[,s])]` / `NUMERIC` / `FIXED` | `NewDecimal`（`FloatOpt` 的 flen/decimal） |
+| `a FLOAT[(p[,s])]` / `DOUBLE` / `REAL` / `FLOAT4`/`FLOAT8` | `Float`/`Double`；`FLOAT(p)` 无小数位时 flen 归一 `-1`，`p>24` 改判 `Double` |
+| `a BOOL` / `BOOLEAN` | `Tiny` + `flen:1` |
+| `a CHAR[(n)]` / `VARCHAR(n)` / `TEXT[(n)]` | `String`/`Varchar`/`Blob`（`binary:false`） |
+| `a BINARY[(n)]` / `VARBINARY(n)` / `BLOB`/`TINYBLOB`/`MEDIUMBLOB`/`LONGBLOB` | 同类型码 + `binary:true`（`mysql.BinaryFlag`） |
+| `TINYTEXT`/`MEDIUMTEXT`/`LONGTEXT` | `TinyBlob`/`MediumBlob`/`LongBlob`（`binary:false`） |
+| `a DATE` / `DATETIME[(fsp)]` / `TIMESTAMP[(fsp)]` / `TIME[(fsp)]` | `Date`/`Datetime`/`Timestamp`/`Duration`；`flen` 按上游宽度公式（19/10 + `1+fsp`），`decimal=fsp` |
+| `CAST(a AS BINARY[(n)])` | `FieldType{tp:VarString/String, binary:true}`（CAST 默认 flen 补齐照旧） |
+| `CAST(a AS CHAR[(n)])` | 既有 `VarString`/`String`（`binary:false`） |
+
+**AST 镜像**：`FieldType` 新增 `binary: bool`（`mysql.BinaryFlag`，DDL 与
+CAST 共用）；`FieldTypeTp` 新增 `Short`/`Int24`/`Float`/`Double`/`TinyBlob`/
+`MediumBlob`/`LongBlob`；`ColumnOption` 新增 `constraint_name`/`enforced`，
+`ColumnOptionType` 新增 `AutoIncrement`/`Check`；`IndexDef`（TiDB
+`ast.Constraint`）新增 `expr`/`enforced`，`IndexDefType` 新增 `Check`；
+`AlterTableSpec` 新增 `constraint: Option<IndexDef>`，`AlterTableType` 新增
+`AddConstraint`；新增 `Statement::CreateView` + `CreateViewStmt`、
+`ViewAlgorithm`/`ViewSecurity`/`ViewCheckOption`、`TypeOpt`；`Item` 新增
+`TypeOpts`/`ResultSetNode`/`ViewAlgorithm`/`ViewSecurity`/`ViewCheckOption`。
+`CreateViewStmt.select` 为 `Box<ResultSetNode>`（与 CTAS 同型）；上游
+`Select ast.StmtNode` 在 `CreateViewSelectOpt` 里转成 `Select`/`SetOpr`。
+
+**canonical 拼写**：类型别名归一（`INTEGER→INT`、`BOOLEAN→BOOL`、
+`NUMERIC/FIXED→DECIMAL`、`REAL→DOUBLE`、`TINYINT(1)→BOOL`、
+`FLOAT(p)→FLOAT/DOUBLE`）；整数保留显示宽度 `INT(11)`；`UNSIGNED`
+`ZEROFILL` 显式输出（`ZEROFILL` 输入补 `UNSIGNED`）；`binary` 决定
+`CHAR/BINARY`、`TEXT/BLOB`、`TINYTEXT/TINYBLOB` 等拼写；`CHECK` 输出
+`[CONSTRAINT name] CHECK (expr) [NOT ENFORCED]`；`ALTER … ADD` 约束输出
+索引名形态（`ADD PRIMARY KEY pk (…)`）或 `ADD CONSTRAINT c CHECK (…)`；
+CTAS 不输出 `AS`，选项在 SELECT 前；`CREATE VIEW` 输出
+`CREATE [OR REPLACE] VIEW name [(cols)] AS <select>`，默认
+`ALGORITHM/DEFINER/SQL SECURITY` 不输出。
+
+**已知 canonical 化/偏差**（canonical 输入才要求 AST 逐字段同构；别名/`AS`
+省略等输入只要求 unparse 不动点，因为字节长度变化会移动后续节点 offset）：
+`TINYINT(1)` 与 `BOOL` 同构（上游同为 `TypeTiny` + flen 1）；`FLOAT(p>24)`
+改判 `DOUBLE`；`INT SIGNED` 的 `SIGNED` 不改变 AST；`BINARY`/`BLOB` 族依
+`binary` 区分（上游靠 charset/BinaryFlag，本片不建 charset 字段）；
+`CreateViewStmt` 不填上游 `SourceText`（同 `SelectField.Text` 偏差）。
+
+**显式拒绝/语法边界**（不静默接受）：
+
+| 形态 | 结果 |
+|---|---|
+| `ENUM(...)` / `SET(...)` / `JSON` / `BIT` / `YEAR` / `VECTOR(n)` | `Unsupported{<TYPE> type}`（词法器词法化后命中显式拒绝臂） |
+| `CHAR … BINARY` / `CHAR … CHARACTER SET …` 等修饰 | `Unsupported{charset/binary type option}`（`OptBinary` 非空） |
+| `CAST(a AS FLOAT/DOUBLE/REAL/JSON/YEAR)` | `Unsupported{CAST target type (TYPE)}`；`CAST(a AS BIT)` 为 Syntax（CastType 无该备选） |
+| `CREATE TABLE … PARTITION BY …` | 保持 `Unsupported{partition definition}`；分区不静默 |
+| `CREATE TABLE … LIKE` / CTAS 的 `IGNORE/REPLACE` 修饰 | 拒绝（`LIKE` 当前先报 Syntax；`DuplicateOpt` 显式拒绝） |
+| `CREATE ALGORITHM/DEFINER/SQL SECURITY … VIEW`、`WITH … CHECK OPTION` | 关键词语法化未纳入 → Syntax（不静默接受）；对应规则的非空臂保留显式拒绝防线 |
+| `AUTO_RANDOM`/`FOREIGN KEY`/`GENERATED`/`COMMENT`/`COLLATE`/`ON UPDATE`/`SERIAL` | 既有显式拒绝（不变） |
+
+
+## 4. 已直译账本（458 臂 = 上片 404 + DDL 类型片 54）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
 语法行号快照（后续片插入动作会移动行号；以生成注释里的行号为准）。
@@ -1595,13 +1680,15 @@ FILTER 与 3 条 CAST `identifier` 目标臂）+ 1（`FunctionCallGeneric` 的
 
 ### 6.1 总量
 
-`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,985**。其中已直译
-**404** 臂（上片 341 + 本片 63：53 个原 `TODO(adapt)` 桩转直译 + 10 条旧
-纯拒绝臂转直译）、纯拒绝 **168** 臂（上片 174，−10 转直译，+4 窗口帧
-`paramMarker`/`INTERVAL` 桩转拒绝）、上游原本就无动作的空/原生臂 **16**、
-仍是 `TODO(adapt)` 的桩 **1,399**（−53）；分类合计 1,987，与 grep 臂数的
-差额 2 为生成器骨架/合并臂口径。防御性拒绝由 342 处增至 **407** 处（本片
-直译动作内新增 65 条载荷/窗口规范校验）。
+`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,988**。其中已直译
+**458** 臂（上片 404 + 本片 54：DDL 类型片把 68 个 `TODO(adapt)` 桩转写，
+54 个转直译、14 个转显式拒绝）、纯拒绝 **182** 臂（上片 168 + 14 个桩转
+拒绝）、上游原本就无动作的空/原生臂 **16**（`CreateViewSelectOpt` 的
+`SetOprStmt`/`SelectStmt`/`SelectStmtWithClause` 三臂补了显式直通，仍属
+原生形态）、仍是 `TODO(adapt)` 的桩 **1,331**（生成物口径；adapted 语法里
+1,332 处，差额 1 为合并/不可达臂）；分项合计 1,987，与 grep 臂数的差额 1
+为生成器骨架/合并臂口径。防御性拒绝由 577 处增至 **617** 处（本片动作内
+新增 40 条载荷/类型/视图校验）。
 
 16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -1714,13 +1801,16 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
   `ORDER BY`/`LIMIT` 上提）与查询组合（`WITH [RECURSIVE]`/CTE、派生表、
   标量/`IN`/`EXISTS`/`ANY|SOME|ALL` 子查询；递归 CTE 仅结构性）外仍未译：
   `TABLE`/`VALUES` 语句（显式拒绝）、`FETCH`、`LATERAL` 派生表；
-- DDL 只覆盖 `CREATE TABLE`（列类型/可空/默认值/PK/UNIQUE/复合键/ENGINE）、
-  `CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、
-  `ALTER TABLE ADD|DROP [COLUMN]`；`CREATE TABLE … SELECT/LIKE`、
-  `TEMPORARY`、分区、字符集/排序、`AUTO_INCREMENT`、`COMMENT`、生成列、
-  `FOREIGN KEY`/`CHECK`、函数索引、索引 `USING/TYPE/LOCK/ALGORITHM`、
-  `CREATE VIEW`、`ALTER TABLE` 的 `MODIFY/CHANGE/ADD constraint/DROP PRIMARY
-  KEY/DROP INDEX` 等均显式 Unsupported 或先报语法错误；
+- DDL 覆盖 `CREATE TABLE`（列类型矩阵/可空/默认值/PK/UNIQUE/复合键/
+  `ENGINE`/`AUTO_INCREMENT`/`UNSIGNED`/`ZEROFILL`/显示宽度/列与表 `CHECK`/
+  CTAS）、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、
+  `ALTER TABLE ADD|DROP [COLUMN]`/`ADD PRIMARY KEY|UNIQUE|KEY|CHECK`、
+  `CREATE [OR REPLACE] VIEW … AS SELECT`；仍拒绝 `CREATE TABLE … LIKE`、
+  `TEMPORARY`、分区、字符集/排序修饰（含 `CHAR BINARY`）、`COMMENT`、
+  生成列、`FOREIGN KEY`、函数索引、索引 `USING/TYPE/LOCK/ALGORITHM`、
+  `ALTER TABLE` 的 `MODIFY/CHANGE/DROP PRIMARY KEY/DROP INDEX`，
+  以及 `ENUM/SET/JSON/BIT/YEAR/VECTOR` 异种类型与视图
+  `ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION`（后四者先报语法错误）；
 - DML 只覆盖 `INSERT [IGNORE] INTO … VALUES`（多行）/ `INSERT INTO … SELECT`
   + `ON DUPLICATE KEY UPDATE`、`REPLACE [INTO] …`、单表
   `UPDATE [IGNORE] … SET … [WHERE] [ORDER BY] [LIMIT]`、单表
@@ -1777,8 +1867,9 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
-| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 查询组合片 `RECURSIVE/ANY/SOME`（`ALL` 已在前；`EXISTS` 为 DDL 片既有）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ CASE/CAST 片 `CONVERT/CHAR/SIGNED/UNSIGNED/DATE/DATETIME/TIME/TIMESTAMP/ARRAY` + 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝）+ 窗口/关键字函数片 `WINDOW/ROWS/RANGE/GROUPS/UNBOUNDED/PRECEDING/FOLLOWING/CURRENT/UNKNOWN/ROW_NUMBER/RANK/DENSE_RANK/CUME_DIST/PERCENT_RANK/NTILE/LEAD/LAG/FIRST_VALUE/LAST_VALUE/NTH_VALUE/RESPECT/NULLS/FIRST/LAST/MOD` + DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/VIEW/IF/EXISTS/PRIMARY/UNIQUE/DEFAULT/ENGINE/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 在“表引用/`ON` 表达式之后 + 紧跟 `[OUTER] JOIN`”时词法化为 `fullJoin`，见 §3.11）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST`/`CONVERT`/`CHAR`/`UNSIGNED`/`ARRAY` 是保留字；`SIGNED`/`DATE`/`DATETIME`/`TIME`/`TIMESTAMP`/`TEXT` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符；DDL 片 `ENGINE/BTREE/HASH/ALWAYS/COMMENT/CHARSET/CHARACTER` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符；窗口片 `WINDOW/ROWS/RANGE/GROUPS/ROW_NUMBER/RANK/DENSE_RANK/CUME_DIST/PERCENT_RANK/NTILE/LEAD/LAG/FIRST_VALUE/LAST_VALUE/NTH_VALUE/MOD` 是保留字（裸写列名报语法错误，反引号可用），`UNBOUNDED/PRECEDING/FOLLOWING/CURRENT/UNKNOWN/RESPECT/NULLS/FIRST/LAST` 是非保留字（仍可裸写列名） |
-| DDL 类型关键字 | `INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOL/BOOLEAN/DECIMAL`（MySQL 多为保留/非保留混合） | 词法化为类型 token；`BOOLEAN`/`BOOL` 同为 `TypeTiny`，`INTEGER`/`INT` 同为 `TypeLong` | 裸写 `int` 等作列名会先报语法错误（MySQL 保留字语义）；非保留类型名经 `UnReservedKeyword` 可作列名 |
+| 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`）+ 查询组合片 `RECURSIVE/ANY/SOME`（`ALL` 已在前；`EXISTS` 为 DDL 片既有）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ CASE/CAST 片 `CONVERT/CHAR/SIGNED/UNSIGNED/DATE/DATETIME/TIME/TIMESTAMP/ARRAY` + 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝）+ 窗口/关键字函数片 `WINDOW/ROWS/RANGE/GROUPS/UNBOUNDED/PRECEDING/FOLLOWING/CURRENT/UNKNOWN/ROW_NUMBER/RANK/DENSE_RANK/CUME_DIST/PERCENT_RANK/NTILE/LEAD/LAG/FIRST_VALUE/LAST_VALUE/NTH_VALUE/RESPECT/NULLS/FIRST/LAST/MOD` + DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/VIEW/IF/EXISTS/PRIMARY/UNIQUE/DEFAULT/ENGINE/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH` + DDL 类型片 `TINYINT/SMALLINT/MEDIUMINT/MIDDLEINT/INT1..INT8/NUMERIC/FIXED/FLOAT/REAL/PRECISION/DOUBLE/FLOAT4/FLOAT8/BINARY/VARBINARY/TINYBLOB/BLOB/MEDIUMBLOB/LONGBLOB/TINYTEXT/MEDIUMTEXT/LONGTEXT/ZEROFILL/ENFORCED` 与显式拒绝用 `ENUM/JSON/BIT/YEAR/VECTOR` | 其余（`XOR/ILIKE/REGEXP/SEPARATOR/DIV/MOD/IF/DATE/…`）按标识符处理，相关子句常先得语法错误而非 Unsupported；`ESCAPE`/`OFFSET`/`FULL`/`ROLLUP`/`AVG`/`SUM`/`MIN`/`MAX`/`END`/`COALESCE` 以及 DML 片 `DUPLICATE`/`QUICK`/`VALUE`/`IGNORE` 在 MySQL 是非保留字，经 `UnReservedKeyword` 仍可裸写作标识符（`FULL` 在“表引用/`ON` 表达式之后 + 紧跟 `[OUTER] JOIN`”时词法化为 `fullJoin`，见 §3.11）；`DEFAULT`/`CASE`/`WHEN`/`THEN`/`ELSE`/`CAST`/`CONVERT`/`CHAR`/`UNSIGNED`/`ARRAY` 是保留字；`SIGNED`/`DATE`/`DATETIME`/`TIME`/`TIMESTAMP`/`TEXT` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符；DDL 片 `ENGINE/BTREE/HASH/ALWAYS/COMMENT/CHARSET/CHARACTER` 是非保留字，经 `UnReservedKeyword` 仍可裸写为标识符；窗口片 `WINDOW/ROWS/RANGE/GROUPS/ROW_NUMBER/RANK/DENSE_RANK/CUME_DIST/PERCENT_RANK/NTILE/LEAD/LAG/FIRST_VALUE/LAST_VALUE/NTH_VALUE/MOD` 是保留字（裸写列名报语法错误，反引号可用），`UNBOUNDED/PRECEDING/FOLLOWING/CURRENT/UNKNOWN/RESPECT/NULLS/FIRST/LAST` 是非保留字（仍可裸写列名） |
+| DDL 类型关键字 | `INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOL/BOOLEAN/DECIMAL` + 本片 `TINYINT/SMALLINT/MEDIUMINT/MIDDLEINT/INT1..INT8/NUMERIC/FIXED/FLOAT/REAL/PRECISION/DOUBLE/FLOAT4/FLOAT8/BINARY/VARBINARY/{TINY,{MEDIUM,LONG}}BLOB/{TINY,{MEDIUM,LONG}}TEXT/ZEROFILL`（MySQL 保留字或同义别名） | 全部词法化为类型 token；`BOOLEAN`/`BOOL` 同为 `TypeTiny`，`INTEGER`/`INT` 同为 `TypeLong`，`NUMERIC`/`FIXED` 同为 `TypeNewDecimal`，`REAL`/`DOUBLE` 同为 `TypeDouble` | 裸写 `int` 等作列名会先报语法错误（MySQL 保留字语义）；`ENFORCED` 及非保留类型名经 `UnReservedKeyword` 可作列名 |
+| 异种类型 token | `ENUM/SET/JSON/BIT/YEAR/VECTOR` | 词法化后命中 `StringType`/`DateAndTimeType`/`BitValueType`/`CastType` 的显式拒绝臂 | 不再把 `JSON`/`BIT` 当列名/普通类型静默吞掉；裸写仍可经 `UnReservedKeyword`（除 `SET` 为保留字） |
 | DDL 高级子句关键字 | `FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/CONSTRAINT/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE` | 词法化后命中对应 `ColumnOption`/`ConstraintElem`/`TableOption` 的显式拒绝臂 | 不再静默把 `CHECK`/`FOREIGN` 当列名或表别名；反引号形式仍是标识符 |
 | `PARTITION` token | MySQL 保留字（上游 `partition`） | DML 片词法化（此前按标识符，`PARTITION (…)` 只能得到语法错误） | `INSERT/DELETE … PARTITION (…)` 命中 `PartitionNameListOpt` 的显式拒绝；裸 `partition` 列名需反引号 |
 | `SET` 与 TiDB 双词前缀 | `SET CONFIG` 是 TiDB 专有语句 | `SET` 现在是关键字 token；语句起始“词”判据从 `identifier` 放宽为“带 ident 载荷的非字符串 token” | `SET CONFIG` 的双词 Unsupported 行为不变 |
@@ -1954,11 +2045,16 @@ sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
    `LIMIT ?` 的拒绝臂已就位。
 8. **FETCH FIRST/NEXT … ONLY**：如需支持，补 `FETCH/FIRST/NEXT/ROWS/ONLY`
    关键字并直译 1839 臂（`ROW` 已在集合运算片词法化）。
-9. **DDL 扩展**：`CREATE TABLE … SELECT/LIKE`、`TEMPORARY`、分区
+9. **DDL 扩展**：DDL 类型片（§3.13）已完成 `AUTO_INCREMENT`/`UNSIGNED`/
+   `ZEROFILL`/显示宽度、列/表 `CHECK`、`ALTER TABLE ADD PRIMARY KEY`、
+   `CREATE [OR REPLACE] VIEW`、CTAS、类型矩阵与 `CAST … BINARY`。仍待：
+   `CREATE TABLE … LIKE`、`TEMPORARY`、分区
    （`PARTITION BY HASH/RANGE/LIST` 需补关键字与 `PartitionOptions` AST）、
-   字符集/排序、`AUTO_INCREMENT`/`COMMENT`/生成列/`CHECK`/`FOREIGN KEY`、
-   函数索引、索引 `USING/TYPE/COMMENT/LOCK`、`CREATE VIEW` /
-   `ALTER TABLE MODIFY/CHANGE/RENAME`、`DROP INDEX`；需要
-   `Constraint.Refer`/`ColumnOption` 扩展与 `IndexOption` AST。
+   字符集/排序（含 `CHAR BINARY`）、`COMMENT`/生成列/`FOREIGN KEY`、
+   函数索引、索引 `USING/TYPE/COMMENT/LOCK`、
+   `ALTER TABLE MODIFY/CHANGE/RENAME/DROP PRIMARY KEY/DROP INDEX`、
+   视图 `ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION`；需要
+   `Constraint.Refer`/`ReferenceDef` 与 `IndexOption` AST、
+   `ColumnOption` 的 `Comment`/`OnUpdate`/`Generated` 子集。
 10. 生成 MySQL 侧 `rules_gen.rs`（`R_*` + `RULE_TEXT`）以对齐 PG 的账本检索方式
     （当前只有 `yyn` + 生成注释）。

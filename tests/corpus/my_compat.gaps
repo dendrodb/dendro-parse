@@ -1,10 +1,14 @@
-parse	ALTER TABLE t ADD PRIMARY KEY (a)	unsupported production `ALTER TABLE ADD constraint` at 1:15-18
-parse	CREATE TABLE t (a INT AUTO_INCREMENT)	unsupported production `AUTO_INCREMENT column option` at 1:23-37
-parse	CREATE TABLE t (a INT CHECK (a > 0))	unsupported production `CHECK constraint` at 1:23-28
+parse	CREATE ALGORITHM = MERGE VIEW v AS SELECT 1	syntax error at 1:8-17: syntax error
+parse	CREATE TABLE t (a BIT)	unsupported production `BIT type` at 1:19-22
+parse	CREATE TABLE t (a CHAR BINARY)	unsupported production `charset/binary type option` at 1:24-31
+parse	CREATE TABLE t (a ENUM('a', 'b'))	unsupported production `ENUM type` at 1:19-23
 parse	CREATE TABLE t (a INT) PARTITION BY KEY (a)	unsupported production `partition definition` at 1:24-33
-parse	CREATE TABLE t (a INT) SELECT 1	unsupported production `CREATE TABLE ... SELECT` at 1:24-32
-parse	CREATE TABLE t (a TINYINT)	syntax error at 1:19-26: syntax error
-parse	CREATE VIEW v AS SELECT 1	unsupported production `CREATE VIEW statement` at 1:1-7
+parse	CREATE TABLE t (a JSON)	unsupported production `JSON type` at 1:19-23
+parse	CREATE TABLE t (a LONG VARCHAR)	syntax error at 1:19-23: syntax error
+parse	CREATE TABLE t (a SET('a', 'b'))	unsupported production `SET type` at 1:19-22
+parse	CREATE TABLE t (a VECTOR(3))	unsupported production `VECTOR type` at 1:19-25
+parse	CREATE TABLE t (a YEAR)	unsupported production `YEAR type` at 1:19-23
+parse	CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION	syntax error at 1:32-40: syntax error
 parse	DELETE FROM t1 USING t1 JOIN t2 ON TRUE	unsupported production `multi-table DELETE (USING)` at 1:1-7
 parse	DELETE IGNORE FROM t WHERE a = 1	unsupported production `DELETE IGNORE` at 1:8-14
 parse	DELETE t1 FROM t1 JOIN t2 ON TRUE	unsupported production `multi-table DELETE` at 1:1-7
@@ -16,7 +20,10 @@ parse	SELECT * FROM t1 JOIN (SELECT 1) ON TRUE	unsupported production `derived t
 parse	SELECT 0x1f	unsupported production `hexadecimal/bit literal` at 1:8-12
 parse	SELECT 1 FROM DUAL	unsupported production `SELECT ... FROM DUAL` at 1:1-14
 parse	SELECT 1 UNION TABLE t	unsupported production `TABLE statement` at 1:16-21
-parse	SELECT CAST(a AS BINARY)	unsupported production `CAST target type` at 1:18-24
+parse	SELECT CAST(a AS BIT)	syntax error at 1:18-21: syntax error
+parse	SELECT CAST(a AS DOUBLE)	unsupported production `CAST target type (DOUBLE)` at 1:18-24
+parse	SELECT CAST(a AS FLOAT)	unsupported production `CAST target type (FLOAT)` at 1:18-23
+parse	SELECT CAST(a AS JSON)	unsupported production `CAST target type (JSON)` at 1:18-22
 parse	SELECT GROUP_CONCAT(a ORDER BY b) FROM t	unsupported production `aggregate function GROUP_CONCAT (ORDER BY inside aggregate)` at 1:8-20
 parse	SELECT a COLLATE utf8_bin	unsupported production `COLLATE` at 1:8-9
 parse	SELECT db.f(1)	unsupported production `schema-qualified function call` at 1:8-10

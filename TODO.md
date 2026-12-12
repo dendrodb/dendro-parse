@@ -41,10 +41,11 @@
   - 验收：CI 分类基线与 oracle 零错位。
 
 - [ ] **PP3 MySQL P2**
-  - 现状（2026-12-12 第十二片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
+  - 现状（2026-12-12 第十四片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
     （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
-    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（59,725 行，sha256
-    `9ce6ba6b…`，`TODO(adapt)` 1,452，`yyerror(` 533，动作臂 1,984）。已落地：
+    `-L rust` 直出 `src/dialect/my/parser_gen.rs`（61,247 行，sha256
+    `2fed2ee6…`，`TODO(adapt)` 1,331，`yyerror(` 619，动作臂 1,988；直译
+    458 / 显式拒绝 182）。已落地：
     - 词法器 `src/dialect/my/lexer.rs`（标识符/反引号/整数/小数/浮点/单双引号
       字符串转义/`SELECT FROM WHERE AS TRUE FALSE NULL DUAL` + WHERE 片
       `AND OR NOT DISTINCT IS LIKE IN BETWEEN ESCAPE` + ORDER/LIMIT 片
@@ -62,6 +63,10 @@
       PRIMARY UNIQUE ENGINE INT INTEGER BIGINT VARCHAR TEXT BOOL BOOLEAN
       DECIMAL CONSTRAINT FOREIGN REFERENCES CHECK GENERATED ALWAYS
       AUTO_INCREMENT COMMENT CHARACTER CHARSET COLLATE BTREE HASH`
+      + DDL 类型片 `TINYINT SMALLINT MEDIUMINT MIDDLEINT INT1..INT8 NUMERIC
+      FIXED FLOAT REAL PRECISION DOUBLE FLOAT4 FLOAT8 BINARY VARBINARY
+      TINYBLOB BLOB MEDIUMBLOB LONGBLOB TINYTEXT MEDIUMTEXT LONGTEXT
+      ZEROFILL ENFORCED` 与显式拒绝用 `ENUM JSON BIT YEAR VECTOR`
       （`CAST` 恒产出 `builtinCast`；`FILTER` 仅在 `)` 后紧跟 `(`；
       `=>` 词法层显式 Unsupported），
       以及仅在紧跟 `(` 时映射为 `builtin*` 的 `COUNT`/`SUM`/`MIN`/
@@ -127,28 +132,32 @@
       `tests/my_dml_roundtrip.rs`（11 例）、
       `tests/my_expr_roundtrip.rs`（10 例）、
       `tests/my_ddl_roundtrip.rs`（12 例）、
+      `tests/my_ddl_types_roundtrip.rs`（9 例）、
       `tests/my_case_cast_roundtrip.rs`（14 例）、
       `tests/my_compose_roundtrip.rs`（15 例）、
       `tests/my_join_using_upsert.rs`（11 例）、
       `tests/my_window_roundtrip.rs`（7 例）与 `tests/my_lexer.rs`
       （14 例）全绿；
     - 语料/fuzz（2026-12-12）：`tests/my_corpus.rs` + `tests/corpus/my_compat.txt`
-      （446 distinct canonical statements；checked 417，gaps 29——全部为显式
-      未支持族，快照 `tests/corpus/my_compat.gaps`，`UPDATE_GAPS=1` 重生成）；
+      （486 distinct canonical statements；checked 450，gaps 36——7 个旧 gap
+      转 checked，其余全部为显式未支持族（含本片新增 ENUM/SET/JSON/BIT/YEAR/
+      VECTOR、`CHAR BINARY`、视图修饰、CAST FLOAT/DOUBLE/JSON/BIT 负例），
+      快照 `tests/corpus/my_compat.gaps`，`UPDATE_GAPS=1` 重生成）；
       `tests/my_fuzz.rs`（std-only xorshift64，2000 轮 token/随机字节/变异 +
       supported 语句全前缀，`catch_unwind` 断言 `parse`/`unparse` 无 panic）。
       账本
       [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
-  - 下一步：位运算/`DIV`/`||`/`INTERVAL` 算术 → CAST 的 BINARY/YEAR/
-    JSON/DOUBLE/FLOAT/REAL/VECTOR 目标（需类型系统扩展）→ 聚合/窗口剩余
-    （GROUP_CONCAT ORDER BY、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧
-    `?`/`INTERVAL`、普通函数 FILTER）→ JOIN 剩余（LATERAL/表函数）→
+  - 下一步：位运算/`DIV`/`||`/`INTERVAL` 算术 → CAST 剩余目标
+    （YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR，BINARY/CHAR 已完成）→
+    聚合/窗口剩余（GROUP_CONCAT ORDER BY、BIT_AND/OR/XOR、STDDEV/VAR、
+    窗口帧 `?`/`INTERVAL`、普通函数 FILTER）→ JOIN 剩余（LATERAL/表函数）→
     DML 剩余（多表 UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`）→
-    DDL 扩展（CREATE TABLE SELECT/LIKE、分区、字符集、生成列、FK/CHECK、
-    函数索引、CREATE VIEW、ALTER MODIFY/CHANGE/DROP INDEX）；
-    并生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）对齐 PG 账本检索。
+    DDL 剩余（CREATE TABLE LIKE、分区、字符集/`CHAR BINARY`、生成列、FK、
+    函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION、
+    ALTER MODIFY/CHANGE/DROP INDEX）；并生成 MySQL 侧 `rules_gen.rs`
+    （`R_*`/`RULE_TEXT`）对齐 PG 账本检索。
   - 验收：可解析语句覆盖率清单 + golden；未译产生式必须显式 Unsupported，
     禁止静默空值；TiDB 专有特性按 token/语句维度显式拒绝。
 
@@ -293,14 +302,15 @@
     a_expr/c_expr 族、第四/五片子句族、高级类型/类型化字面量族与 DDL 高级
     子句已显式拒绝）。
 
-- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片 + JOIN/DML 扩展片）**
-  - 现状（2026-12-12，第十二片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
-    PG 机制；已直译 **341** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
+- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片 + JOIN/DML 扩展片 + 窗口/关键字函数片 + DDL 类型片）**
+  - 现状（2026-12-12，第十四片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
+    PG 机制；已直译 **458** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
     ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 +
     DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 +
-    查询组合片 26 + JOIN/DML 扩展片 13），**174** 个纯显式拒绝臂 + 342 处
-    直译动作内防御性拒绝，**1,452** 臂仍是 `TODO(adapt)` 桩（`yyerror(` 533；
-    生成物 59,725 行，sha256 `9ce6ba6b…`）。
+    查询组合片 26 + JOIN/DML 扩展片 13 + 窗口/关键字函数片 63 +
+    DDL 类型片 54），**182** 个纯显式拒绝臂 + 447 处
+    直译动作内防御性拒绝，**1,331** 臂仍是 `TODO(adapt)` 桩（`yyerror(` 619；
+    生成物 61,247 行，sha256 `2fed2ee6…`）。
     账本
     [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 第二片（WHERE 表达式）：词法补 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/
@@ -421,7 +431,8 @@
     `tests/my_expr_roundtrip.rs` 10 例、`tests/my_ddl_roundtrip.rs` 12 例、
     `tests/my_case_cast_roundtrip.rs` 14 例、`tests/my_compose_roundtrip.rs`
     15 例、`tests/my_join_using_upsert.rs` 11 例、
-    `tests/my_window_roundtrip.rs` 7 例。
+    `tests/my_window_roundtrip.rs` 7 例、`tests/my_ddl_types_roundtrip.rs`
+    9 例（DDL 类型片：列选项/CHECK/视图/CTAS/类型矩阵/CAST BINARY）。
   - 关键实现约束（已踩坑）：MySQL token 名多为英文单词（`out`/`left`/`right`/
     `fields`/`not`/`list`/`escape`/`inner`/`first`/`next`/`tp`/`group`/
     `having`/`sum`/`min`/`max`/`insert`/`update`/`set`/`key`/`values`/
@@ -430,14 +441,24 @@
     `v_ins`/`v_cols`/`v_lists`/`v_row`/`v_assigns`/`v_refs`/`v_tn`/
     `v_where`/`v_order`/`v_limit`/`v_priority`/`v_ignore`/`v_quick`/
     `v_hints`/`v_partitions`/`v_index_hints`/`v_on_duplicate`/`v_sel`/
-    `v_sub`/`v_stmt`/`v_as_name`）。
+    `v_sub`/`v_stmt`/`v_as_name`；DDL 类型片新增撞名 `set`（`ResultSetNode::SetOpr`
+    绑定改 `v_set`）、`type`/`binary`/`char` 系列 token 常量）。
+  - 第十四片（DDL 类型）：直译类型矩阵（TINYINT/SMALLINT/MEDIUMINT/INT/
+    INTEGER/BIGINT + UNSIGNED/ZEROFILL/显示宽度、DECIMAL/NUMERIC/FIXED、
+    FLOAT/DOUBLE/REAL/FLOAT4/FLOAT8、CHAR/VARCHAR/TEXT/BLOB/BINARY/VARBINARY
+    族、DATE/DATETIME/TIMESTAMP/TIME、BOOL/BOOLEAN）、`AUTO_INCREMENT`、
+    列/表 `CHECK`（命名 + `[NOT] ENFORCED`）、`ALTER TABLE ADD PRIMARY KEY|
+    UNIQUE|KEY|CHECK`、`CREATE [OR REPLACE] VIEW … AS SELECT`、CTAS、
+    `CAST … BINARY[(n)]`；AST 扩展见账本 §3.13。ENUM/SET/JSON/BIT/YEAR/
+    VECTOR 与 `CHAR BINARY`、CAST FLOAT/DOUBLE/REAL/JSON/BIT 等显式拒绝。
     `<ident>` → `<item>` 的默认传递会丢载荷（`TableAsName: Identifier` 已显式
     搬运）。`SimpleExpr: SubSelect` 原本是静默桩，已改显式拒绝（否则括号直译后
     子查询会静默得到 `Expr::Empty`）。`Limit.Offset` 占用 `offset` 名，节点
     自身位置字段统一叫 `pos`（`Join`/`TableSource` 无同名上游字段，直接用
     `offset`）。
-  - 下一批：位运算/`DIV`/`||`/`INTERVAL` 算术 → CAST 的 BINARY/YEAR/
-    JSON/DOUBLE/FLOAT/REAL/VECTOR 目标 → 聚合/窗口剩余（GROUP_CONCAT
+  - 下一批：位运算/`DIV`/`||`/`INTERVAL` 算术 → CAST 剩余目标
+    （YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR；BINARY/CHAR 已完成）→
+    聚合/窗口剩余（GROUP_CONCAT
     ORDER BY、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、普通函数
     FILTER）→ JOIN 剩余（LATERAL/表函数）→ 变量/参数 → DML 剩余（多表
     UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`）→ 生成 MySQL

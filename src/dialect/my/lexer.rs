@@ -80,6 +80,13 @@ use super::parser_gen::{
     window_, rows_, rangeKwd_, groups_, unbounded_, preceding_, following_, current_, unknown_,
     rowNumber_, rank_, denseRank_, cumeDist_, percentRank_, ntile_, lead_, lag_, firstValue_,
     lastValue_, nthValue_, respect_, nulls_, first_, last_, mod_,
+    // DDL 类型片：整数/字符串/浮点/二进制族类型名、类型修饰与 CHECK 的
+    // `ENFORCED`，以及显式拒绝用的异种类型名（ENUM/SET/JSON/BIT/YEAR/VECTOR）。
+    tinyIntType_, smallIntType_, mediumIntType_, middleIntType_, int1Type_, int2Type_,
+    int3Type_, int4Type_, int8Type_, numericType_, fixed_, floatType_, realType_, precisionType_,
+    doubleType_, float4Type_, float8Type_, binaryType_, varbinaryType_, tinyblobType_, blobType_,
+    mediumblobType_, longblobType_, tinytextType_, mediumtextType_, longtextType_, zerofill_,
+    enforced_, enum_, jsonType_, bitType_, yearType_, vectorType_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -338,6 +345,51 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             // `IndexType` 的显式拒绝臂（否则先报 BTREE 语法错误）。
             ("BTREE", btree_),
             ("HASH", hash_),
+            // DDL 类型片：整数/定点/浮点族。保留字（不在 UnReservedKeyword）
+            // 词法化后裸写作列名即语法错误，与 MySQL 一致；INT1..INT8 /
+            // MIDDLEINT 是 MySQL 同义别名。
+            ("TINYINT", tinyIntType_),
+            ("SMALLINT", smallIntType_),
+            ("MEDIUMINT", mediumIntType_),
+            ("MIDDLEINT", middleIntType_),
+            ("INT1", int1Type_),
+            ("INT2", int2Type_),
+            ("INT3", int3Type_),
+            ("INT4", int4Type_),
+            ("INT8", int8Type_),
+            ("NUMERIC", numericType_),
+            ("FIXED", fixed_),
+            ("FLOAT", floatType_),
+            ("REAL", realType_),
+            ("PRECISION", precisionType_),
+            ("DOUBLE", doubleType_),
+            ("FLOAT4", float4Type_),
+            ("FLOAT8", float8Type_),
+            // DDL 类型片：字符串/二进制族。`BINARY`/`VARBINARY`/BLOB 族
+            // 置 `mysql.BinaryFlag`（canonical 用 `binary` 区分 TEXT/BLOB、
+            // CHAR/BINARY）；BLOB 系是 MySQL 保留字。
+            ("BINARY", binaryType_),
+            ("VARBINARY", varbinaryType_),
+            ("TINYBLOB", tinyblobType_),
+            ("BLOB", blobType_),
+            ("MEDIUMBLOB", mediumblobType_),
+            ("LONGBLOB", longblobType_),
+            ("TINYTEXT", tinytextType_),
+            ("MEDIUMTEXT", mediumtextType_),
+            ("LONGTEXT", longtextType_),
+            // 数值类型修饰（`ZEROFILL` 隐含 `UNSIGNED`）。
+            ("ZEROFILL", zerofill_),
+            // `CHECK (…) [NOT] ENFORCED`。ENFORCED 是非保留字（经
+            // `UnReservedKeyword` 仍可裸写作标识符）。
+            ("ENFORCED", enforced_),
+            // 异种类型名：仅用于把不支持的类型显式拒绝（不静默当列名/
+            // 类型载荷）。ENUM/JSON/BIT/YEAR/VECTOR 是非保留字 token，经
+            // `UnReservedKeyword` 仍可裸写作标识符；SET 是既有保留字 token。
+            ("ENUM", enum_),
+            ("JSON", jsonType_),
+            ("BIT", bitType_),
+            ("YEAR", yearType_),
+            ("VECTOR", vectorType_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;

@@ -399,3 +399,27 @@
   unparse 按该字段重建，不把两种形态互相归一。
 - 测试：`tests/pg_case_cast_roundtrip.rs`（14 例：AST/位置、优先级、嵌套、
   canonical 文本、59 条 span 同构、负例 span、显式拒绝）。
+
+## D-39 MySQL DDL 类型片：`binary` 标志、类型别名 canonical 化与 offset 口径（第十四片）
+
+- `types.FieldType` 新增 `binary: bool` 镜像 `mysql.BinaryFlag`：DDL 的
+  `BINARY`/`VARBINARY`/BLOB 族与 CAST 的 `CAST(x AS BINARY)` 都置位。
+  上游用 charset/collation + BinaryFlag 双重区分，本片不建 charset 字段，
+  canonical unparse 依 `binary` 区分 `CHAR/BINARY`、`TEXT/BLOB`、
+  `TINYTEXT/TINYBLOB`、`MEDIUMTEXT/MEDIUMBLOB`、`LONGTEXT/LONGBLOB`
+  （同一 `mysql.Type*`）。
+- 类型别名与等价拼写按 MySQL 语义归一：`INTEGER→INT`、`BOOLEAN→BOOL`、
+  `NUMERIC/FIXED→DECIMAL`、`REAL→DOUBLE`（本片不实现 `REAL_AS_FLOAT`
+  sql_mode）、`TINYINT(1)→BOOL`（上游同为 `TypeTiny` + flen 1）。
+  `FLOAT(p)` 在无小数位时按上游把 flen 归一为 `UnspecifiedLength`，
+  `p>24` 改判 `TypeDouble`，canonical 输出 `FLOAT`/`DOUBLE`。
+- `FieldOpt` 的 `ZEROFILL` 隐含 `unsigned`；`SIGNED` 只追加
+  `IsUnsigned:false`（不撤销先前的 `UNSIGNED`），因此不改变 AST。
+- **offset 口径**：别名/`AS` 省略等 canonical 化会改变字节长度，从而移动
+  后续节点的 offset。与既有 DDL/DML 片一致：只有 canonical 输入才要求
+  `parse → unparse → parse` 的 AST（含 offset）逐字段相等；非 canonical
+  输入只要求 unparse 是稳定不动点。
+- `CreateViewStmt` 不填充上游 `SourceText`（`selStmt.SetText`）——yyparse
+  不持有源文本，与 `SelectField.Text` 的既有偏差同源。
+- `CHECK` 的 `Enforced` 布尔独立于索引约束；表级命名 CHECK 在 canonical
+  输出为 `CONSTRAINT name CHECK (…)`（索引约束仍输出索引名形态）。
