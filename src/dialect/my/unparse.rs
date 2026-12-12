@@ -84,12 +84,12 @@
 use super::ast::{
     AggregateFuncExpr, AlterTableSpec, AlterTableStmt, AlterTableType, Assignment, ByItem,
     CastFunctionType, ColumnDef, ColumnName, ColumnOption, ColumnOptionType, CommonTableExpression,
-    CreateIndexStmt, CreateTableStmt, DeleteStmt, DropTableStmt, Expr, FieldList, FieldType,
-    FieldTypeTp, FuncCallExpr, GroupByClause, IndexDef, IndexDefType, IndexPartSpecification,
-    IndexKeyType, InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField,
-    SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, Statement, TableName, TableOption,
-    TableOptionType, TableRefsClause, TableSource, UpdateStmt, Value, ValueExpr, WithClause,
-    typed_literal_name,
+    CreateIndexStmt, CreateTableStmt, CreateViewStmt, DeleteStmt, DropTableStmt, Expr, FieldList,
+    FieldType, FieldTypeTp, FuncCallExpr, GroupByClause, IndexDef, IndexDefType,
+    IndexPartSpecification, IndexKeyType, InsertStmt, Join, JoinType, Limit, Op, ParseTree,
+    ResultSetNode, SelectField, SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, Statement,
+    TableName, TableOption, TableOptionType, TableRefsClause, TableSource, UpdateStmt,
+    ViewCheckOption, Value, ValueExpr, WithClause, typed_literal_name,
 };
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
 pub fn unparse(tree: &ParseTree) -> String {
@@ -114,19 +114,20 @@ fn stmt_sql(stmt: &Statement) -> String {
         Statement::CreateIndex(c) => create_index_sql(c),
         Statement::DropTable(d) => drop_table_sql(d),
         Statement::AlterTable(a) => alter_table_sql(a),
+        Statement::CreateView(v) => create_view_sql(v),
         Statement::Empty => String::new(),
         Statement::Unsupported => "/* unsupported: statement */".to_string(),
     }
 }
 
-/// DDL 片：`CreateTableStmt` → `CREATE TABLE [IF NOT EXISTS] tbl (defs…) [ENGINE = …]`。
+/// DDL 片：`CreateTableStmt` → `CREATE TABLE [IF NOT EXISTS] tbl (defs…)
+/// [options…] [SELECT …]`。
 ///
 /// 复刻上游 `CreateTableStmt.Restore` 的顺序：先列定义、再约束（TiDB AST
-/// 把两者分开存储，交错输入会被规范化），最后表选项。
+/// 把两者分开存储，交错输入会被规范化），随后表选项，最后 CTAS 查询
+/// （与语法 `TableElementListOpt CreateTableOptionListOpt … CreateTableSelectOpt`
+/// 的解析顺序一致，保证 canonical 可再解析）。
 fn create_table_sql(c: &CreateTableStmt) -> String {
-    if c.select.is_some() {
-        return "/* unsupported: CREATE TABLE ... SELECT */".to_string();
-    }
     let mut out = String::from("CREATE TABLE ");
     if c.if_not_exists {
         out.push_str("IF NOT EXISTS ");
@@ -148,7 +149,20 @@ fn create_table_sql(c: &CreateTableStmt) -> String {
         out.push(' ');
         out.push_str(&table_option_sql(opt));
     }
+    if let Some(sel) = &c.select {
+        out.push(' ');
+        out.push_str(&result_set_sql(sel));
+    }
     out
+}
+
+/// `ast.ResultSetNode` → SQL（CTAS / CREATE VIEW 的查询载荷）。
+fn result_set_sql(node: &ResultSetNode) -> String {
+    match node {
+        ResultSetNode::Select(s) => select_sql(s),
+        ResultSetNode::SetOpr(s) => set_op_stmt_sql(s),
+        _ => "/* unsupported: result set node */".to_string(),
+    }
 }
 
 /// `ColumnDef` → `name TYPE [options…]`。
@@ -164,28 +178,71 @@ fn column_def_sql(c: &ColumnDef) -> String {
     out
 }
 
+/// 整数显示宽度 `(n)`（`-1` = 未指定，省略）。
+fn int_width_sql(t: &FieldType) -> String {
+    if t.flen != -1 {
+        format!("({})", t.flen)
+    } else {
+        String::new()
+    }
+}
+
+/// 浮点精度 `(p[, s])`（`-1` = 未指定）。
+fn float_opt_sql(t: &FieldType) -> String {
+    if t.flen == -1 {
+        return String::new();
+    }
+    if t.decimal != -1 {
+        format!("({}, {})", t.flen, t.decimal)
+    } else {
+        format!("({})", t.flen)
+    }
+}
+
 /// `types.FieldType` 子集 → canonical 类型拼写。
 ///
-/// `-1` 表示 `types.UnspecifiedLength`；`BOOL`/`INT`/`BIGINT`/`DECIMAL`/
-/// `VARCHAR`/`TEXT` 为上游 `FieldType.Restore` 的等价拼写（本片只产生这些）。
+/// `-1` 表示 `types.UnspecifiedLength`。同一 `mysql.Type*` 的别名按 canonical
+/// 归一：`INTEGER→INT`、`BOOLEAN→BOOL`、`NUMERIC/FIXED→DECIMAL`、
+/// `REAL→DOUBLE`，`TINYINT(1)`（上游与 BOOL 同构，flen=1）→`BOOL`。
+/// `mysql.BinaryFlag`（`FieldType.binary`）区分 `CHAR/BINARY`、`TEXT/BLOB`
+/// 等共用类型码的族。
 fn field_type_sql(t: &FieldType) -> String {
-    let base = match t.tp {
-        FieldTypeTp::Tiny => "BOOL",
-        FieldTypeTp::Long => "INT",
-        FieldTypeTp::Longlong => "BIGINT",
-        FieldTypeTp::NewDecimal => "DECIMAL",
-        FieldTypeTp::Varchar => "VARCHAR",
-        FieldTypeTp::Blob => "TEXT",
-        FieldTypeTp::String => "CHAR",
-        FieldTypeTp::VarString => "VARCHAR",
-        FieldTypeTp::Date => "DATE",
-        FieldTypeTp::Duration => "TIME",
-        FieldTypeTp::Datetime => "DATETIME",
-        FieldTypeTp::Timestamp => "TIMESTAMP",
-    };
-    let mut out = String::from(base);
+    let mut out = String::new();
     match t.tp {
-        FieldTypeTp::Long | FieldTypeTp::Longlong | FieldTypeTp::NewDecimal => {
+        FieldTypeTp::Tiny => {
+            if t.flen == 1 && t.decimal == -1 && !t.unsigned && !t.zerofill {
+                out.push_str("BOOL");
+            } else {
+                out.push_str("TINYINT");
+                out.push_str(&int_width_sql(t));
+            }
+        }
+        FieldTypeTp::Short => {
+            out.push_str("SMALLINT");
+            out.push_str(&int_width_sql(t));
+        }
+        FieldTypeTp::Int24 => {
+            out.push_str("MEDIUMINT");
+            out.push_str(&int_width_sql(t));
+        }
+        FieldTypeTp::Long => {
+            out.push_str("INT");
+            out.push_str(&int_width_sql(t));
+        }
+        FieldTypeTp::Longlong => {
+            out.push_str("BIGINT");
+            out.push_str(&int_width_sql(t));
+        }
+        FieldTypeTp::Float => {
+            out.push_str("FLOAT");
+            out.push_str(&float_opt_sql(t));
+        }
+        FieldTypeTp::Double => {
+            out.push_str("DOUBLE");
+            out.push_str(&float_opt_sql(t));
+        }
+        FieldTypeTp::NewDecimal => {
+            out.push_str("DECIMAL");
             if t.flen != -1 {
                 if t.decimal != -1 {
                     out.push_str(&format!("({}, {})", t.flen, t.decimal));
@@ -194,22 +251,55 @@ fn field_type_sql(t: &FieldType) -> String {
                 }
             }
         }
-        FieldTypeTp::Varchar
-        | FieldTypeTp::Blob
-        | FieldTypeTp::String
-        | FieldTypeTp::VarString => {
+        FieldTypeTp::String => {
+            out.push_str(if t.binary { "BINARY" } else { "CHAR" });
             if t.flen != -1 {
                 out.push_str(&format!("({})", t.flen));
             }
         }
-        // BOOL 无长度语法（上游 `SetFlen(1)` 是语义字段，不重建）。
-        FieldTypeTp::Tiny => {}
-        // 时间族在 DDL 里未直译；CAST 类型（时间族以 `decimal` 表示 fsp）
-        // 由 `cast_type_sql` 渲染，这里只兜底输出类型名。
-        FieldTypeTp::Date
-        | FieldTypeTp::Duration
-        | FieldTypeTp::Datetime
-        | FieldTypeTp::Timestamp => {}
+        FieldTypeTp::VarString => {
+            // DDL 不产生 VarString；CAST 由 `cast_type_sql` 渲染。
+            out.push_str(if t.binary { "BINARY" } else { "VARCHAR" });
+            if t.flen != -1 {
+                out.push_str(&format!("({})", t.flen));
+            }
+        }
+        FieldTypeTp::Varchar => {
+            out.push_str(if t.binary { "VARBINARY" } else { "VARCHAR" });
+            if t.flen != -1 {
+                out.push_str(&format!("({})", t.flen));
+            }
+        }
+        FieldTypeTp::Blob => {
+            out.push_str(if t.binary { "BLOB" } else { "TEXT" });
+            if t.flen != -1 {
+                out.push_str(&format!("({})", t.flen));
+            }
+        }
+        FieldTypeTp::TinyBlob => out.push_str(if t.binary { "TINYBLOB" } else { "TINYTEXT" }),
+        FieldTypeTp::MediumBlob => {
+            out.push_str(if t.binary { "MEDIUMBLOB" } else { "MEDIUMTEXT" })
+        }
+        FieldTypeTp::LongBlob => out.push_str(if t.binary { "LONGBLOB" } else { "LONGTEXT" }),
+        FieldTypeTp::Date => out.push_str("DATE"),
+        FieldTypeTp::Duration => {
+            out.push_str("TIME");
+            if t.decimal > 0 {
+                out.push_str(&format!("({})", t.decimal));
+            }
+        }
+        FieldTypeTp::Datetime => {
+            out.push_str("DATETIME");
+            if t.decimal > 0 {
+                out.push_str(&format!("({})", t.decimal));
+            }
+        }
+        FieldTypeTp::Timestamp => {
+            out.push_str("TIMESTAMP");
+            if t.decimal > 0 {
+                out.push_str(&format!("({})", t.decimal));
+            }
+        }
     }
     if t.unsigned {
         out.push_str(" UNSIGNED");
@@ -220,7 +310,8 @@ fn field_type_sql(t: &FieldType) -> String {
     out
 }
 
-/// `ColumnOption` → `NOT NULL` / `NULL` / `DEFAULT expr` / `PRIMARY KEY` / `UNIQUE`。
+/// `ColumnOption` → `NOT NULL` / `NULL` / `DEFAULT expr` / `PRIMARY KEY` /
+/// `UNIQUE` / `AUTO_INCREMENT` / `[CONSTRAINT name] CHECK (expr) [NOT ENFORCED]`。
 fn column_option_sql(o: &ColumnOption) -> String {
     match o.tp {
         ColumnOptionType::NotNull => "NOT NULL".to_string(),
@@ -231,15 +322,54 @@ fn column_option_sql(o: &ColumnOption) -> String {
         },
         ColumnOptionType::PrimaryKey => "PRIMARY KEY".to_string(),
         ColumnOptionType::UniqKey => "UNIQUE".to_string(),
+        ColumnOptionType::AutoIncrement => "AUTO_INCREMENT".to_string(),
+        ColumnOptionType::Check => {
+            let mut out = String::new();
+            if !o.constraint_name.is_empty() {
+                out.push_str("CONSTRAINT ");
+                out.push_str(&ident(&o.constraint_name));
+                out.push(' ');
+            }
+            out.push_str("CHECK (");
+            match &o.expr {
+                Some(e) => out.push_str(&expr_sql(e)),
+                None => out.push_str("/* unsupported: CHECK without expression */"),
+            }
+            out.push(')');
+            if !o.enforced {
+                out.push_str(" NOT ENFORCED");
+            }
+            out
+        }
     }
 }
 
 /// `IndexDef`（TiDB `ast.Constraint` 子集）→ 约束/索引定义。
 ///
-/// canonical 把命名约束写成索引名形式（`PRIMARY KEY pk (…)` /
+/// canonical 把命名索引约束写成索引名形式（`PRIMARY KEY pk (…)` /
 /// `UNIQUE KEY uk (…)` / `KEY name (…)`）；`CONSTRAINT name …` 输入在
 /// 再解析后得到同一 `IndexDef`（`name` 相同），故 canonical 输出稳定。
+/// `CHECK` 约束没有索引名形态，统一写成 `CONSTRAINT name CHECK (…)` /
+/// `CHECK (…)`，与列级 CHECK 的拼写一致。
 fn index_def_sql(c: &IndexDef) -> String {
+    if c.tp == IndexDefType::Check {
+        let mut out = String::new();
+        if !c.name.is_empty() {
+            out.push_str("CONSTRAINT ");
+            out.push_str(&ident(&c.name));
+            out.push(' ');
+        }
+        out.push_str("CHECK (");
+        match &c.expr {
+            Some(e) => out.push_str(&expr_sql(e)),
+            None => out.push_str("/* unsupported: CHECK without expression */"),
+        }
+        out.push(')');
+        if !c.enforced {
+            out.push_str(" NOT ENFORCED");
+        }
+        return out;
+    }
     let mut out = String::new();
     match c.tp {
         IndexDefType::PrimaryKey => out.push_str("PRIMARY KEY"),
@@ -250,6 +380,8 @@ fn index_def_sql(c: &IndexDef) -> String {
                 out.push_str(" IF NOT EXISTS");
             }
         }
+        // 上面已提前返回。
+        IndexDefType::Check => {}
     }
     if !c.name.is_empty() {
         out.push(' ');
@@ -320,7 +452,7 @@ fn alter_table_sql(a: &AlterTableStmt) -> String {
     out
 }
 
-/// `AlterTableSpec` → `ADD COLUMN …` / `DROP COLUMN …`（本片只产生这两种）。
+/// `AlterTableSpec` → `ADD COLUMN …` / `DROP COLUMN …` / `ADD <constraint>`。
 fn alter_table_spec_sql(s: &AlterTableSpec) -> String {
     match s.tp {
         AlterTableType::AddColumns => {
@@ -345,7 +477,45 @@ fn alter_table_spec_sql(s: &AlterTableSpec) -> String {
             }
             None => "/* unsupported: ALTER TABLE DROP COLUMN without name */".to_string(),
         },
+        AlterTableType::AddConstraint => match &s.constraint {
+            Some(c) => format!("ADD {}", index_def_sql(c)),
+            None => "/* unsupported: ALTER TABLE ADD constraint without definition */".to_string(),
+        },
     }
+}
+
+/// `CreateViewStmt` → `CREATE [OR REPLACE] VIEW name [(cols)] AS <select>
+/// [WITH CASCADED|LOCAL CHECK OPTION]`。
+///
+/// 非默认 `ALGORITHM`/`DEFINER`/`SQL SECURITY` 不可由解析产生；若手工构造，
+/// 输出显式 unsupported 标记而不是丢语义。
+fn create_view_sql(v: &CreateViewStmt) -> String {
+    if v.algorithm != super::ast::ViewAlgorithm::Undefined
+        || v.definer.is_some()
+        || v.security != super::ast::ViewSecurity::Definer
+    {
+        return "/* unsupported: CREATE VIEW with ALGORITHM/DEFINER/SQL SECURITY */".to_string();
+    }
+    let mut out = String::from("CREATE ");
+    if v.or_replace {
+        out.push_str("OR REPLACE ");
+    }
+    out.push_str("VIEW ");
+    out.push_str(&table_name_sql(&v.view_name));
+    if !v.cols.is_empty() {
+        out.push_str(" (");
+        let cols: Vec<String> = v.cols.iter().map(|c| ident(c)).collect();
+        out.push_str(&cols.join(", "));
+        out.push(')');
+    }
+    out.push_str(" AS ");
+    out.push_str(&result_set_sql(&v.select));
+    match v.check_option {
+        Some(ViewCheckOption::Cascaded) => out.push_str(" WITH CASCADED CHECK OPTION"),
+        Some(ViewCheckOption::Local) => out.push_str(" WITH LOCAL CHECK OPTION"),
+        None => {}
+    }
+    out
 }
 
 /// `TableOption` → `ENGINE = value`（值可裸标识符，否则字符串）。
@@ -1153,26 +1323,36 @@ fn cast_type_sql(t: &FieldType) -> String {
                 "SIGNED".to_string()
             }
         }
-        FieldTypeTp::VarString => "CHAR".to_string(),
-        FieldTypeTp::String => {
-            if t.flen == -1 {
-                "CHAR".to_string()
+        FieldTypeTp::VarString => {
+            // `CAST(x AS CHAR)` / `CAST(x AS BINARY)`（同 TypeVarString）。
+            if t.binary {
+                "BINARY".to_string()
             } else {
-                format!("CHAR({})", t.flen)
+                "CHAR".to_string()
+            }
+        }
+        FieldTypeTp::String => {
+            let base = if t.binary { "BINARY" } else { "CHAR" };
+            if t.flen == -1 {
+                base.to_string()
+            } else {
+                format!("{base}({})", t.flen)
             }
         }
         FieldTypeTp::Varchar => {
+            let base = if t.binary { "VARBINARY" } else { "VARCHAR" };
             if t.flen == -1 {
-                "VARCHAR".to_string()
+                base.to_string()
             } else {
-                format!("VARCHAR({})", t.flen)
+                format!("{base}({})", t.flen)
             }
         }
         FieldTypeTp::Blob => {
+            let base = if t.binary { "BLOB" } else { "TEXT" };
             if t.flen == -1 {
-                "TEXT".to_string()
+                base.to_string()
             } else {
-                format!("TEXT({})", t.flen)
+                format!("{base}({})", t.flen)
             }
         }
         FieldTypeTp::NewDecimal => {
@@ -1208,10 +1388,17 @@ fn cast_type_sql(t: &FieldType) -> String {
                 "TIMESTAMP".to_string()
             }
         }
-        // 解析不可产生（CAST 不接受 BOOL/INT/BIGINT 目标）。
-        FieldTypeTp::Tiny | FieldTypeTp::Long => {
-            "/* unsupported: CAST target type */".to_string()
-        }
+        // 解析不可产生（CAST 不接受整数/浮点/BLOB 族目标；FLOAT/DOUBLE/REAL
+        // 与 BIT 在 CastType 显式拒绝）。
+        FieldTypeTp::Tiny
+        | FieldTypeTp::Short
+        | FieldTypeTp::Int24
+        | FieldTypeTp::Long
+        | FieldTypeTp::Float
+        | FieldTypeTp::Double
+        | FieldTypeTp::TinyBlob
+        | FieldTypeTp::MediumBlob
+        | FieldTypeTp::LongBlob => "/* unsupported: CAST target type */".to_string(),
     }
 }
 

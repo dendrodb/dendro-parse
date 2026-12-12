@@ -185,6 +185,21 @@ fn cast_types_and_defaults() {
         assert_eq!(c.tp.flen, flen, "flen for {sql}");
         assert_eq!(c.tp.decimal, decimal, "decimal for {sql}");
         assert_eq!(c.tp.unsigned, unsigned, "unsigned for {sql}");
+        assert!(!c.tp.binary, "binary flag for {sql}");
+        assert_eq!(c.tp.offset, 17, "type keyword offset for {sql}");
+    }
+
+    // `CAST(x AS BINARY[(n)])`：TypeVarString/TypeString + BinaryFlag。
+    for (sql, tp, flen) in [
+        ("SELECT CAST(a AS BINARY)", FieldTypeTp::VarString, -1),
+        ("SELECT CAST(a AS BINARY(10))", FieldTypeTp::String, 10),
+    ] {
+        let t = parse_ok(sql);
+        let c = cast(field_expr(&t));
+        assert_eq!(c.tp.tp, tp, "type for {sql}");
+        assert_eq!(c.tp.flen, flen, "flen for {sql}");
+        assert_eq!(c.tp.decimal, -1, "decimal for {sql}");
+        assert!(c.tp.binary, "binary flag for {sql}");
         assert_eq!(c.tp.offset, 17, "type keyword offset for {sql}");
     }
 }
@@ -329,6 +344,8 @@ fn canonical_unparse_and_roundtrip() {
         "SELECT CAST(a AS UNSIGNED)",
         "SELECT CAST(a AS CHAR)",
         "SELECT CAST(a AS CHAR(10))",
+        "SELECT CAST(a AS BINARY)",
+        "SELECT CAST(a AS BINARY(10))",
         "SELECT CAST(a AS VARCHAR)",
         "SELECT CAST(a AS VARCHAR(5))",
         "SELECT CAST(a AS TEXT)",
@@ -510,19 +527,15 @@ fn negative_spans() {
 fn explicit_unsupported_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // 未词法化的 CAST 目标类型落为 identifier，命中显式拒绝（span =
-        // 目标类型标识符）。
-        ("SELECT CAST(a AS BINARY)", "CAST target type", 17, 23),
-        ("SELECT CAST(a AS BINARY(10))", "CAST target type", 17, 23),
-        ("SELECT CAST(a AS JSON)", "CAST target type", 17, 21),
-        ("SELECT CAST(a AS DOUBLE)", "CAST target type", 17, 23),
-        ("SELECT CAST(a AS FLOAT)", "CAST target type", 17, 22),
-        ("SELECT CAST(a AS FLOAT(10, 2))", "CAST target type", 17, 22),
-        ("SELECT CAST(a AS REAL)", "CAST target type", 17, 21),
-        ("SELECT CAST(a AS YEAR)", "CAST target type", 17, 21),
+        // `JSON/DOUBLE/FLOAT/REAL/YEAR` 已词法化为 CastType token，命中
+        // CastType 的具名拒绝臂；未词法化的 `NCHAR` 仍经 identifier 兜底臂。
+        ("SELECT CAST(a AS JSON)", "CAST target type (JSON)", 17, 21),
+        ("SELECT CAST(a AS DOUBLE)", "CAST target type (DOUBLE)", 17, 23),
+        ("SELECT CAST(a AS FLOAT)", "CAST target type (FLOAT)", 17, 22),
+        ("SELECT CAST(a AS FLOAT(10, 2))", "CAST target type (FLOAT)", 17, 22),
+        ("SELECT CAST(a AS REAL)", "CAST target type (REAL)", 17, 21),
+        ("SELECT CAST(a AS YEAR)", "CAST target type (YEAR)", 17, 21),
         ("SELECT CAST(a AS NCHAR)", "CAST target type", 17, 22),
-        // CastType 关键字族的未译目标（`YEAR` 除外：落到上面的 identifier 臂
-        // 需词法扩展，当前先经 identifier）。
         (
             "SELECT CAST(a AS CHAR CHARACTER SET utf8)",
             "CAST target type CHAR with charset/BINARY",
@@ -582,6 +595,7 @@ fn unparse_marks_unreachable_cast_and_case_forms() {
                 decimal: -1,
                 unsigned: false,
                 zerofill: false,
+                binary: false,
                 offset: 0,
             },
             function_type,

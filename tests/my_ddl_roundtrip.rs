@@ -396,14 +396,7 @@ fn ddl_negative_spans() {
 fn explicit_rejects_for_unsupported_ddl() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        (
-            "CREATE TABLE t (a INT AUTO_INCREMENT)",
-            "AUTO_INCREMENT column option",
-            22,
-            36,
-        ),
         ("CREATE TABLE t (a INT COMMENT 'x')", "column comment", 22, 29),
-        ("CREATE TABLE t (a INT CHECK (a > 0))", "CHECK constraint", 22, 27),
         (
             "CREATE TABLE t (a INT, FOREIGN KEY (a) REFERENCES t(b))",
             "FOREIGN KEY constraint",
@@ -434,19 +427,6 @@ fn explicit_rejects_for_unsupported_ddl() {
             "partition definition",
             23,
             32,
-        ),
-        (
-            "CREATE TABLE t (a INT) SELECT 1",
-            "CREATE TABLE ... SELECT",
-            23,
-            31,
-        ),
-        ("CREATE VIEW v AS SELECT 1", "CREATE VIEW statement", 0, 6),
-        (
-            "ALTER TABLE t ADD PRIMARY KEY (a)",
-            "ALTER TABLE ADD constraint",
-            14,
-            17,
         ),
         ("ALTER TABLE t DROP PRIMARY KEY", "ALTER TABLE DROP PRIMARY KEY", 14, 18),
         ("ALTER TABLE t ADD (a INT)", "ALTER TABLE ADD (columns)", 14, 17),
@@ -550,9 +530,10 @@ fn ddl_keyword_tokens() {
 #[test]
 fn other_unsupported_ddl_forms_are_errors() {
     for sql in [
-        "CREATE TABLE t (a TINYINT)",
-        "CREATE TABLE t (a DATE)",
-        "CREATE TABLE t (a INT UNSIGNED)",
+        "CREATE TABLE t (a ENUM('a', 'b'))",
+        "CREATE TABLE t (a JSON)",
+        "CREATE TABLE t (a YEAR)",
+        "CREATE TABLE t (a VECTOR(3))",
         "CREATE TABLE t (a INT, b INT, INDEX (a - b))",
         "CREATE TABLE t (a INT) LIKE s",
         "CREATE UNIQUE INDEX u ON t ((a + 1))",

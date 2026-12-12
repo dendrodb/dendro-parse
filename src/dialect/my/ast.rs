@@ -93,6 +93,8 @@ pub enum Statement {
     DropTable(Box<DropTableStmt>),
     /// `*ast.AlterTableStmt`（DDL 片）。
     AlterTable(Box<AlterTableStmt>),
+    /// `*ast.CreateViewStmt`（DDL 类型片：`CREATE [OR REPLACE] VIEW … AS SELECT`）。
+    CreateView(Box<CreateViewStmt>),
 }
 
 impl Statement {
@@ -116,6 +118,7 @@ impl Statement {
                     | Statement::CreateIndex(_)
                     | Statement::DropTable(_)
                     | Statement::AlterTable(_)
+                    | Statement::CreateView(_)
             )
     }
 
@@ -445,12 +448,12 @@ pub struct Assignment {
     pub offset: usize,
 }
 
-/// TiDB `ast.CreateTableStmt`（DDL 片；基础 `CREATE TABLE` 形态）。
+/// TiDB `ast.CreateTableStmt`（DDL 类型片）。
 ///
 /// 上游的 `TemporaryKeyword`/`Partition`/`OnDuplicate`/`OnCommitDelete`/
 /// `ReferTable` 由解析器显式拒绝（`TEMPORARY`、`PARTITION BY`、
 /// `CREATE TABLE … SELECT` 的 `IGNORE/REPLACE`、`ON COMMIT`）；
-/// `Options` 只承载 `ENGINE`。
+/// `Options` 承载 `ENGINE`。`Select` 为 CTAS（`CREATE TABLE … [AS] SELECT`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreateTableStmt {
     /// `Table *ast.TableName`
@@ -459,13 +462,13 @@ pub struct CreateTableStmt {
     pub if_not_exists: bool,
     /// `Cols []*ast.ColumnDef`
     pub cols: Vec<ColumnDef>,
-    /// `Constraints []*ast.Constraint`（本片只收 PK/UNIQUE/KEY，节点名
+    /// `Constraints []*ast.Constraint`（PK/UNIQUE/KEY/CHECK，节点名
     /// [`IndexDef`]）
     pub constraints: Vec<IndexDef>,
     /// `Options []*ast.TableOption`（本片只有 `ENGINE`）
     pub options: Vec<TableOption>,
-    /// `Select ast.ResultSetNode`（`CREATE TABLE … SELECT`；本片显式拒绝，
-    /// 解析恒为 `None`）
+    /// `Select ast.ResultSetNode`（`CREATE TABLE … SELECT`；CTAS 的查询，
+    /// 普通建表为 `None`）
     pub select: Option<Box<ResultSetNode>>,
     /// `CREATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
@@ -495,41 +498,58 @@ pub struct FieldType {
     pub flen: i64,
     /// `Decimal int`（`-1` = 未指定）。
     pub decimal: i64,
-    /// `UNSIGNED` 标志（DDL 的 `FieldOpts` 仍显式拒绝 `UNSIGNED`；CAST 目标
+    /// `UNSIGNED` 标志（`FieldOpt` 的 `UNSIGNED`/`ZEROFILL`；CAST 目标
     /// `CAST(x AS UNSIGNED)` 由 `CastType` 置位）。
     pub unsigned: bool,
-    /// `ZEROFILL` 标志（本片词法器未词法化 `ZEROFILL`，恒 `false`）。
+    /// `ZEROFILL` 标志（`FieldOpt` 的 `ZEROFILL`；隐含 `unsigned`）。
     pub zerofill: bool,
+    /// `mysql.BinaryFlag`：`BINARY`/`VARBINARY`/`BLOB` 族与 CAST 目标
+    /// `CAST(x AS BINARY)` 置位。用于把 `CHAR`/`BINARY`、`TEXT`/`BLOB`
+    /// （同一 `mysql.Type*`）在 canonical 输出里区分开。
+    pub binary: bool,
     /// 类型关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
-/// `mysql.Type*` 子集（DDL 片词法器可产生的类型 + CAST 片 `CastType` 的
-/// 基本类型）。
+/// `mysql.Type*` 子集（DDL 类型矩阵 + CAST 片 `CastType` 的基本类型）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FieldTypeTp {
-    /// `mysql.TypeTiny`（`BOOL` / `BOOLEAN`）
+    /// `mysql.TypeTiny`：`BOOL` / `BOOLEAN`（flen 1）与 `TINYINT`
     #[default]
     Tiny,
+    /// `mysql.TypeShort`（`SMALLINT`）
+    Short,
+    /// `mysql.TypeInt24`（`MEDIUMINT`）
+    Int24,
     /// `mysql.TypeLong`（`INT` / `INTEGER`）
     Long,
     /// `mysql.TypeLonglong`（`BIGINT`；CAST 的 `SIGNED` / `UNSIGNED`）
     Longlong,
-    /// `mysql.TypeNewDecimal`（`DECIMAL`）
+    /// `mysql.TypeFloat`（`FLOAT`；`FLOAT(p<=24)` 归一）
+    Float,
+    /// `mysql.TypeDouble`（`DOUBLE` / `REAL` / `DOUBLE PRECISION`）
+    Double,
+    /// `mysql.TypeNewDecimal`（`DECIMAL` / `NUMERIC` / `FIXED`）
     NewDecimal,
-    /// `mysql.TypeVarchar`（`VARCHAR`）
+    /// `mysql.TypeVarchar`（`VARCHAR` / `VARBINARY`）
     Varchar,
-    /// `mysql.TypeBlob`（`TEXT`）
+    /// `mysql.TypeBlob`（`TEXT` / `BLOB`）
     Blob,
-    /// `mysql.TypeString`（定长 `CHAR(n)`；CAST 的 `CHAR(n)`）
+    /// `mysql.TypeTinyBlob`（`TINYTEXT` / `TINYBLOB`）
+    TinyBlob,
+    /// `mysql.TypeMediumBlob`（`MEDIUMTEXT` / `MEDIUMBLOB`）
+    MediumBlob,
+    /// `mysql.TypeLongBlob`（`LONGTEXT` / `LONGBLOB`）
+    LongBlob,
+    /// `mysql.TypeString`（定长 `CHAR(n)` / `BINARY(n)`；CAST 的 `CHAR(n)`）
     String,
-    /// `mysql.TypeVarString`（无长度 `CHAR`；CAST 的 `CHAR`）
+    /// `mysql.TypeVarString`（无长度 `CHAR` / `BINARY`；CAST 的 `CHAR`）
     VarString,
     /// `mysql.TypeDate`（CAST 的 `DATE`）
     Date,
-    /// `mysql.TypeDuration`（CAST 的 `TIME`）
+    /// `mysql.TypeDuration`（CAST 的 `TIME` / DDL 的 `TIME`）
     Duration,
-    /// `mysql.TypeDatetime`（CAST 的 `DATETIME`）
+    /// `mysql.TypeDatetime`（CAST 的 `DATETIME` / DDL 的 `DATETIME`）
     Datetime,
     /// `mysql.TypeTimestamp`（CAST 的 `TIMESTAMP`，本片 adapt 增补臂）
     Timestamp,
@@ -573,14 +593,18 @@ impl FieldType {
     }
 }
 
-/// TiDB `ast.ColumnOption`（本片只收 `NOT NULL`/`NULL`/`DEFAULT`/
-/// `PRIMARY KEY`/`UNIQUE`）。
+/// TiDB `ast.ColumnOption`（`AUTO_INCREMENT`/`NOT NULL`/`NULL`/`DEFAULT`/
+/// `PRIMARY KEY`/`UNIQUE`/`CHECK`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColumnOption {
     /// `Tp ast.ColumnOptionType`
     pub tp: ColumnOptionType,
-    /// `Expr ast.ExprNode`（仅 `DEFAULT` 使用）。
+    /// `Expr ast.ExprNode`（`DEFAULT` 的默认值 / `CHECK` 的谓词）。
     pub expr: Option<Expr>,
+    /// `ConstraintName string`（列级 `CONSTRAINT name CHECK (…)`）。
+    pub constraint_name: String,
+    /// `Enforced bool`（`CHECK … [NOT] ENFORCED`；非 CHECK 选项恒 `false`）。
+    pub enforced: bool,
     /// 选项起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -599,16 +623,22 @@ pub enum ColumnOptionType {
     PrimaryKey,
     /// `ast.ColumnOptionUniqKey`
     UniqKey,
+    /// `ast.ColumnOptionAutoIncrement`（`AUTO_INCREMENT`）。
+    AutoIncrement,
+    /// `ast.ColumnOptionCheck`（列级 `CHECK (expr)`）。
+    Check,
 }
 
-/// TiDB `ast.Constraint` 的索引约束子集（`PRIMARY KEY` / `UNIQUE` / `KEY`）。
+/// TiDB `ast.Constraint` 的索引/检查约束子集（`PRIMARY KEY` / `UNIQUE` /
+/// `KEY` / `CHECK`）。
 ///
 /// 命名说明：任务与账本用 `IndexDef` 指代本节点；字段与 TiDB
-/// `ast.Constraint` 对齐（`Tp`/`Name`/`Keys`/`IfNotExists`/`IsEmptyIndex`）。
+/// `ast.Constraint` 对齐（`Tp`/`Name`/`Keys`/`Expr`/`Enforced`/
+/// `IfNotExists`/`IsEmptyIndex`）。
 /// 类型别名 [`Constraint`] 保留 TiDB 命名入口。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IndexDef {
-    /// `Tp ast.ConstraintType`（本片 `PrimaryKey`/`Uniq`/`Index`）
+    /// `Tp ast.ConstraintType`（本片 `PrimaryKey`/`Uniq`/`Index`/`Check`）
     pub tp: IndexDefType,
     /// `Name string`（`CONSTRAINT name …` 或 `KEY name (…)` 的索引名）
     pub name: String,
@@ -616,6 +646,10 @@ pub struct IndexDef {
     pub if_not_exists: bool,
     /// `Keys []*ast.IndexPartSpecification`
     pub keys: Vec<IndexPartSpecification>,
+    /// `Expr ast.ExprNode`（表级 `CHECK (expr)` 的谓词；索引约束为 `None`）。
+    pub expr: Option<Expr>,
+    /// `Enforced bool`（`CHECK … [NOT] ENFORCED`；索引约束恒 `false`）。
+    pub enforced: bool,
     /// `IsEmptyIndex bool`（上游 `NullString.Empty` 的展平：空名视为空索引）
     pub is_empty_index: bool,
     /// 约束/索引定义起始字节偏移（`@1.first`；TiDB 节点无此字段）。
@@ -635,6 +669,8 @@ pub enum IndexDefType {
     Uniq,
     /// `ast.ConstraintIndex`
     Index,
+    /// `ast.ConstraintCheck`（表级 `CHECK (expr)`）
+    Check,
 }
 
 /// TiDB `ast.IndexPartSpecification`（索引键列）。
@@ -712,7 +748,8 @@ pub struct AlterTableStmt {
     pub offset: usize,
 }
 
-/// TiDB `ast.AlterTableSpec`（本片只产生 `AddColumns`/`DropColumn`）。
+/// TiDB `ast.AlterTableSpec`（本片产生 `AddColumns`/`DropColumn`/
+/// `AddConstraint`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AlterTableSpec {
     /// `Tp ast.AlterTableType`
@@ -725,6 +762,9 @@ pub struct AlterTableSpec {
     pub new_columns: Vec<ColumnDef>,
     /// `OldColumnName *ast.ColumnName`
     pub old_column_name: Option<ColumnName>,
+    /// `Constraint *ast.Constraint`（`ADD PRIMARY KEY (…)` /
+    /// `ADD CONSTRAINT c CHECK (…)`）。
+    pub constraint: Option<IndexDef>,
     /// `ADD` / `DROP` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -737,6 +777,76 @@ pub enum AlterTableType {
     AddColumns,
     /// `ast.AlterTableDropColumn`
     DropColumn,
+    /// `ast.AlterTableAddConstraint`
+    AddConstraint,
+}
+
+/// TiDB `ast.CreateViewStmt`（DDL 类型片：
+/// `CREATE [OR REPLACE] VIEW name [(cols)] AS <select>`）。
+///
+/// `Algorithm`/`Definer`/`Security`/`CheckOption` 的非默认形态由解析器显式
+/// 拒绝；canonical 只重建默认形态（`ALGORITHM`/`DEFINER`/`SQL SECURITY` 不
+/// 输出，`CheckOption` 在非 `None` 时输出 `WITH … CHECK OPTION`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct CreateViewStmt {
+    /// `OrReplace bool`
+    pub or_replace: bool,
+    /// `ViewName *ast.TableName`
+    pub view_name: TableName,
+    /// `Cols []model.CIStr`（`(a, b)` 视图列清单；无括号为空）。
+    pub cols: Vec<String>,
+    /// `Select ast.StmtNode`（`SelectStmt` 或 `SetOprStmt`）。
+    pub select: Box<ResultSetNode>,
+    /// `Algorithm model.ViewAlgorithm`（非默认形态被拒绝，恒 `Undefined`）。
+    pub algorithm: ViewAlgorithm,
+    /// `Definer *auth.UserIdentity`（非 `CURRENT_USER` 被拒绝，恒 `None`）。
+    pub definer: Option<String>,
+    /// `Security model.ViewSecurity`（非默认形态被拒绝，恒 `Definer`）。
+    pub security: ViewSecurity,
+    /// `CheckOption model.ViewCheckOption`（`WITH … CHECK OPTION`；无则 `None`）。
+    pub check_option: Option<ViewCheckOption>,
+    /// `CREATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `model.ViewAlgorithm` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewAlgorithm {
+    /// `model.AlgorithmUndefined`
+    #[default]
+    Undefined,
+    /// `model.AlgorithmMerge`
+    Merge,
+    /// `model.AlgorithmTemptable`
+    Temptable,
+}
+
+/// `model.ViewSecurity` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewSecurity {
+    /// `model.SecurityDefiner`
+    #[default]
+    Definer,
+    /// `model.SecurityInvoker`
+    Invoker,
+}
+
+/// `model.ViewCheckOption` 子集。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewCheckOption {
+    /// `model.CheckOptionCascaded`
+    Cascaded,
+    /// `model.CheckOptionLocal`
+    Local,
+}
+
+/// `ast.TypeOpt`（`UNSIGNED` / `SIGNED` / `ZEROFILL` 类型修饰）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TypeOpt {
+    /// `IsUnsigned bool`
+    pub unsigned: bool,
+    /// `IsZerofill bool`（上游同时置 `IsUnsigned`）
+    pub zerofill: bool,
 }
 
 /// TiDB `ast.TableOption`（本片只有 `ENGINE`）。
@@ -1683,10 +1793,76 @@ pub enum Item {
     AlterTableSpec(AlterTableSpec),
     /// DDL 片：`[]*ast.AlterTableSpec`。
     AlterTableSpecs(Vec<AlterTableSpec>),
+    /// DDL 类型片：`[]*ast.TypeOpt`（`FieldOpts`）。
+    TypeOpts(Vec<TypeOpt>),
+    /// DDL 类型片：`ast.ResultSetNode`（`CreateTableSelectOpt` /
+    /// `CreateViewSelectOpt` 的查询载荷）。
+    ResultSetNode(Box<ResultSetNode>),
+    /// DDL 类型片：`model.ViewAlgorithm`（`ViewAlgorithm`）。
+    ViewAlgorithm(ViewAlgorithm),
+    /// DDL 类型片：`model.ViewSecurity`（`ViewSQLSecurity`）。
+    ViewSecurity(ViewSecurity),
+    /// DDL 类型片：`model.ViewCheckOption`（`ViewCheckOption`）。
+    ViewCheckOption(ViewCheckOption),
 }
 
-impl ResultSetNode {
-    /// `<item>` → `ast.ResultSetNode`（JOIN 动作里 `TableRef` 的两种形态：
+impl Item {
+    /// `FieldOpts` 载荷 → `(unsigned, zerofill)`：`Empty` 表示无修饰
+    /// （`false, false`），`TypeOpts` 归并各 `ast.TypeOpt`；其它载荷返回
+    /// `None`，由动作显式 `yyerror`（不静默丢修饰）。
+    pub fn type_opt_flags(&self) -> Option<(bool, bool)> {
+        match self {
+            Item::Empty => Some((false, false)),
+            Item::TypeOpts(opts) => {
+                let mut unsigned = false;
+                let mut zerofill = false;
+                for o in opts {
+                    if o.unsigned {
+                        unsigned = true;
+                    }
+                    if o.zerofill {
+                        zerofill = true;
+                    }
+                }
+                Some((unsigned, zerofill))
+            }
+            _ => None,
+        }
+    }
+
+    /// `Statement::Select` / `Statement::SetOpr` → `Item::ResultSetNode`
+    /// （`CreateTableSelectOpt` / `CreateViewSelectOpt` 的非括号臂）。
+    /// 其它语句返回 `None`，由动作显式 `yyerror`。
+    pub fn result_set_from_statement(st: Statement) -> Option<Item> {
+        match st {
+            Statement::Select(s) => {
+                Some(Item::ResultSetNode(Box::new(ResultSetNode::Select(s))))
+            }
+            Statement::SetOpr(s) => {
+                Some(Item::ResultSetNode(Box::new(ResultSetNode::SetOpr(s))))
+            }
+            _ => None,
+        }
+    }
+
+    /// `SubSelect`（`Expr::SubqueryExpr`）→ `Item::ResultSetNode`，并按上游
+    /// 置内层 `IsInBraces = true`（`CREATE TABLE … (SELECT …)` 形态）。
+    pub fn result_set_from_subselect(e: Expr) -> Option<Item> {
+        let sub = match e {
+            Expr::SubqueryExpr(s) => s,
+            _ => return None,
+        };
+        let mut query = sub.query;
+        match query.as_mut() {
+            ResultSetNode::Select(s) => s.is_in_braces = true,
+            ResultSetNode::SetOpr(s) => s.is_in_braces = true,
+            _ => return None,
+        }
+        Some(Item::ResultSetNode(query))
+    }
+}
+
+impl ResultSetNode {    /// `<item>` → `ast.ResultSetNode`（JOIN 动作里 `TableRef` 的两种形态：
     /// `*ast.TableSource` 与 `*ast.Join`）。其他载荷返回 `None`，由动作
     /// 显式 `yyerror` 拒绝（不静默丢弃）。
     pub fn from_item(item: Item) -> Option<ResultSetNode> {
