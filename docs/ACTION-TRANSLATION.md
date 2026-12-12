@@ -3,7 +3,15 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第十三片：DML + JOIN 扩展 ——
+> 账本更新时间：2026-12-12（第十四片：高级 DDL ——
+> `CREATE TABLE` 的 `CHECK` / `FOREIGN KEY … REFERENCES` /
+> `GENERATED {ALWAYS|BY DEFAULT} AS IDENTITY`（序列选项显式拒绝）；
+> `CREATE TABLE … AS SELECT`（CTAS）与 `CREATE [OR REPLACE] VIEW … AS SELECT`；
+> `CREATE INDEX` 的 `CONCURRENTLY` / `IF NOT EXISTS` / `USING method` /
+> `INCLUDE` / 部分 `WHERE` / 表达式键与 `COLLATE`（opclass 仍拒绝）；
+> `ALTER TABLE RENAME TO` / `RENAME COLUMN` / `ALTER COLUMN TYPE [USING]` /
+> `SET|DROP DEFAULT` / `ADD CONSTRAINT`（CHECK/UNIQUE/FK）；
+> `DROP INDEX/VIEW … IF EXISTS` 复核。上一片：DML + JOIN 扩展 ——
 > `NATURAL [INNER|LEFT|RIGHT|FULL] [OUTER] JOIN`、`JOIN … USING (cols) [AS alias]`；
 > `UPDATE … SET (a,b) = row`（`MultiAssignRef`）与 `UPDATE … FROM`；
 > `DELETE FROM … USING …`；`INSERT … ON CONFLICT [target] DO NOTHING |
@@ -118,11 +126,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第十三片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第十四片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 52e0d02d93515d81d7391d9eaeaddcc288a294619c4099ca68ff0c68c138ff66`，
-  生成物 `57,291` 行，`grep -c "TODO(adapt)"` = `1,564`。
-  （第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
+  `sha256 e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`，
+  生成物 `57,751` 行，`grep -c "TODO(adapt)"` = `1,513`。
+  （第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
   `4d59b8cb…` / 56,997 行 / 1,595 桩；第十片基线：
   `ddf00798…` / 56,908 行 / 1,621 桩；第九片基线：
   `a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
@@ -1046,20 +1054,76 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
   语法错误（span 按 bison 末 token 锚定）。
 
 
+## 4.13 切片十四：高级 DDL
 
-## 5. 覆盖账本（2026-12-12 第十三片）
+golden：`tests/pg_ddl_advanced_roundtrip.rs`（15 个用例，正例 + 负例）。
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；生成动作臂 **2,177** 个；
-其中 **464 条已直译**（首片 16 + 第二片 28 + 第三片 28 + 第四片 61 +
-第五片 13 + 第六片表达式 62 + 第七片集合运算/括号 6 + 第八片 DML 30 +
-第九片 CTE/子查询 24 + 第十片 DDL 111 + 第十一片 36 + 第十二片 30 +
-第十三片 19），
-**149 条为显式拒绝臂**（未译语义，但 `yyerror` + `YYERROR`，不静默），
-**1,564 条仍是 `TODO(adapt)` 桩**（464 + 149 + 1,564 = 2,177）。
+- `CHECK (…)`：列级 `ColConstraintElem: CHECK '(' a_expr ')' opt_no_inherit`
+  与表级 `ConstraintElem: CHECK '(' a_expr ')' ConstraintAttributeSpec` 直译，
+  `Constraint { contype: Check, raw_expr, is_no_inherit }`；表级约束属性
+  （`DEFERRABLE`/`NOT VALID`/`NO INHERIT`）仍由 `ConstraintAttributeSpec`
+  显式拒绝。
+- `FOREIGN KEY`：列级 `REFERENCES qualified_name opt_column_list key_match
+  key_actions` 与表级 `FOREIGN KEY (cols) REFERENCES …` 直译。`Constraint`
+  新增 `pktable`/`fk_attrs`/`pk_attrs`/`fk_matchtype`/`fk_upd_action`/
+  `fk_del_action`/`fk_del_set_cols`；`key_action` 产出上游 `FKCONSTR_ACTION_*`
+  字符码，`key_actions` 组合 update/delete。`MATCH PARTIAL`（上游本就报错）、
+  `ON UPDATE SET NULL/DEFAULT (cols)`（上游仅允许 ON DELETE 带列）显式拒绝。
+- `GENERATED {ALWAYS|BY DEFAULT} AS IDENTITY`：`generated_when` 产出
+  `ATTRIBUTE_IDENTITY_ALWAYS('a')` / `_BY_DEFAULT('d')`，`Constraint.options`
+  为空；`OptParenthesizedSeqOptList` 的非空形态（`START`/`INCREMENT`/…）
+  显式拒绝（未建模序列选项，绝不静默丢）。`GENERATED … AS (expr) STORED`
+  仍显式拒绝。
+- `CREATE TABLE … AS SELECT`（CTAS）：`CreateAsStmt` 两条产生式直译，
+  `CreateTableAsStmt { query, into: IntoClause, if_not_exists }`；
+  `create_as_target` 构造 `IntoClause`（列别名、`WITH NO DATA` 的
+  `skip_data`）。`TEMP/UNLOGGED`、`USING`、`WITH (…)`、`ON COMMIT`、
+  `TABLESPACE` 仍显式拒绝。
+- `CREATE [OR REPLACE] VIEW … AS SELECT`：`ViewStmt { view, aliases, query,
+  replace }` 直译；`WITH CHECK OPTION`（CASCADED/LOCAL）显式拒绝。
+  `CREATE VIEW IF NOT EXISTS` 不在 PG 16 语法中：新增两条产生式专门给出
+  `CREATE VIEW IF NOT EXISTS is not supported by PostgreSQL`，避免通用
+  syntax error。`CREATE RECURSIVE VIEW` 仍拒绝。
+- `CREATE INDEX` 选项：`access_method_clause` 的 `USING name` 直译
+  （`IndexStmt.access_method`），`CONCURRENTLY` 由 `opt_concurrently` 直译，
+  `INCLUDE (index_including_params)`、部分 `WHERE where_clause`、表达式键
+  （`func_expr_windowless` / `'(' a_expr ')'`）与 `COLLATE any_name` 直译。
+  操作符类（`opt_qualified_name` / `any_name reloptions`）仍显式拒绝。
+  canonical 顺序：`CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] name
+  ON rel [USING method] (…) [INCLUDE (…)] [NULLS NOT DISTINCT] [WHERE …]`；
+  `btree` 省略。表达式键必须自带括号（`((a + 1))`）。
+- `ALTER TABLE`：`RENAME TO` / `RENAME [COLUMN]` 走 `RenameStmt`
+  （`rename_type`/`relationType`/`subname`/`newname`/`missing_ok`）；
+  `ALTER [COLUMN] c TYPE t [USING expr]` 构造 `AlterColumnType` +
+  `ColumnDef { type_name, raw_default: using }`；`SET/DROP DEFAULT` 构造
+  `ColumnDefault`（`def` 空 = DROP）；`ADD TableConstraint` 构造
+  `AddConstraint`（CHECK/UNIQUE/PK/FK 可达）。`SET NOT NULL`、`RENAME
+  CONSTRAINT` 等其余子命令仍由 `alter_table_cmds` / `stmt` 显式拒绝。
+- 负例：`MATCH PARTIAL`、`ON UPDATE SET NULL (a)`、identity 序列选项、
+  opclass、`EXCLUDE`、约束属性、PARTITION/INHERITS/ON COMMIT/TABLESPACE/
+  WITH、TEMP VIEW、`WITH CHECK OPTION`、`CREATE VIEW IF NOT EXISTS`、
+  `ALTER COLUMN SET NOT NULL`、`RENAME CONSTRAINT` 均带位置拒绝。
+- 栈帧纪律：`core_YYSType` 体积直接决定 `yyparse` 的栈帧（每个 `$n`
+  展开会 `mem::take` 整个 union）。本片把 `<into>` / `<partspec>` 改为
+  `Option<Box<Node>>`，把生成器栈帧从基线 1.82 MiB 控到 1.78 MiB，
+  保证默认 2 MiB 测试线程栈仍可解析（新增 `$n` 引用约 86 处）。
+
+
+
+## 5. 覆盖账本（2026-12-12 第十四片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 57,751 行，
+sha256 `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`；
+生成动作臂 **2,185** 个；其中 **1,513 条仍是 `TODO(adapt)` 桩**（第十三片后
+1,564，本片 −51）。本片新增/改写 **55** 个动作臂：**47 条直译** + **8 条
+显式拒绝**（`MATCH PARTIAL`、identity 序列选项、`WITH CHECK OPTION` ×3、
+`ALTER COLUMN TYPE COLLATE`、`CREATE VIEW IF NOT EXISTS` ×2）。历史累计
+直译 464、显式拒绝 149（第十三片口径）见 §5.1 / §5.1.1；本片增量列于
+§5.1.2。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 条）
+### 5.1 已翻译（464 + 第十四片 47 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -1430,7 +1494,30 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
 | 905、907 | `object_type_any_name: VIEW` / `INDEX` | `ObjectType::{View,Index}` |
 | 895、896 | `DROP INDEX CONCURRENTLY …` ×2 | `DropStmt { remove_type: Index, concurrent: true }` |
 
-### 5.1.1 显式拒绝臂（149 条，不计入已翻译）
+#### 5.1.2 第十四片新增直译（47 条）
+
+编号写法同 §5.1；用户号按本片重生成后的 `gram_adapt.y` 规则序（新增 2 条
+`ViewStmt` 产生式导致后续规则号顺延，故不逐条列用户号，按产生式族对账）。
+
+| 产生式族 | 条数 | 翻译要点 |
+|---|---|---|
+| `ColConstraintElem: CHECK …` / `ConstraintElem: CHECK …` | 2 | `Constraint { Check, raw_expr, is_no_inherit }` |
+| `ColConstraintElem: REFERENCES …` / `ConstraintElem: FOREIGN KEY …` | 2 | FK 七字段 + `KeyActions` |
+| `generated_when: ALWAYS / BY DEFAULT` | 2 | `'a'` / `'d'` 字符码 |
+| `key_actions` ×5 / `key_update` / `key_delete` / `key_action` ×5 | 12 | `KeyActions` / `KeyAction`（NO ACTION/RESTRICT/CASCADE/SET NULL/SET DEFAULT） |
+| `CreateAsStmt` ×2 / `create_as_target` / `opt_with_data` ×3 | 6 | `CreateTableAsStmt` + `IntoClause`；`WITH NO DATA` |
+| `ViewStmt` 普通 / OR REPLACE | 2 | `ViewStmt { view, aliases, query, replace }` |
+| `stmt: ViewStmt` / `stmt: RenameStmt` 转发 | 2 | 校验节点类型后透传 |
+| `alter_table_cmd: ALTER COLUMN … SET/DROP DEFAULT` / `ALTER COLUMN … TYPE …` / `ADD TableConstraint` | 3 | `ColumnDefault` / `AlterColumnType` / `AddConstraint` |
+| `alter_column_default` ×2 / `alter_using` ×2 / `opt_set_data` ×2 / `opt_collate_clause` 空臂 | 7 | `SET/DROP DEFAULT`、`USING`、`SET DATA` 噪音词 |
+| `RenameStmt: ALTER TABLE RENAME TO` ×2 / `RENAME [COLUMN]` ×2 / `ALTER VIEW RENAME TO` ×2 | 6 | `RenameStmt` 六字段 |
+| `index_elem` 表达式 ×2 / `index_including_params` ×2 / `opt_include` / `opt_collate` 非空 / `access_method_clause` / `IndexStmt` ×2 | 9 | 表达式键、`INCLUDE`、`COLLATE`、`USING method`、`WHERE` |
+
+> 另：`OptPartitionSpec` / `into_clause` 的空臂改为 `Option<Box<Node>>`
+> 以压小 `core_YYSType`（生成器栈帧 1.82 MiB → 1.78 MiB），语义不变。
+
+
+### 5.1.1 显式拒绝臂（149 + 第十四片 8 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -1456,8 +1543,8 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
 | 1853 `where_or_current_clause: WHERE CURRENT_P OF cursor_name` | 1 | `WHERE CURRENT OF is not supported`（锚 WHERE） |
 | 468 `TableElement: TableLikeClause` | 1 | `CREATE TABLE ... LIKE is not supported`（锚 `LIKE`） |
 | 487、488 `ColConstraint: COLLATE any_name` / `ConstraintAttr` | 2 | `COLLATE is not supported` / `constraint attributes are not supported` |
-| 493、495–497 `ColConstraintElem: CHECK / GENERATED ×2 / REFERENCES` | 4 | `CHECK constraint…` / `GENERATED column…` / `FOREIGN KEY…`（锚对应关键字） |
-| 523、525、527、528、529 `ConstraintElem: CHECK / UNIQUE ExistingIndex / PRIMARY KEY ExistingIndex / EXCLUDE / FOREIGN KEY` | 5 | 对应文案；`USING INDEX` 由 `ExistingIndex` 先拒绝 |
+| 495 `ColConstraintElem: GENERATED … AS '(' a_expr ')' STORED` | 1 | `GENERATED column is not supported`（锚 `GENERATED`；CHECK/REFERENCES/IDENTITY 自第十四片起直译） |
+| 525、527、528 `ConstraintElem: UNIQUE ExistingIndex / PRIMARY KEY ExistingIndex / EXCLUDE` | 3 | `USING INDEX` / `EXCLUDE` 文案；`ExistingIndex` 先拒绝（CHECK/FOREIGN KEY 自第十四片起直译） |
 | 537 `opt_c_include: INCLUDE (…)` | 1 | `INCLUDE is not supported` |
 | 561 `OptInherit: INHERITS (…)` | 1 | `INHERITS is not supported` |
 | 565 `PartitionSpec: PARTITION BY …` | 1 | `PARTITION BY is not supported` |
@@ -1470,15 +1557,10 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
 | 695 `create_generic_options: OPTIONS (…)` | 1 | `OPTIONS is not supported` |
 | 800 `ConstraintAttributeSpec` 非空形态 | 1 | `constraint attributes are not supported`（锚属性） |
 | 893–902 中其余 8 条 `DropStmt`（`drop_type_name` / `TYPE` / `DOMAIN` 等） | 8 | `only DROP TABLE/VIEW/INDEX is supported`（锚对象类型关键字） |
-| 1077 `access_method_clause: USING name` | 1 | `USING index access method is not supported` |
 | 1082 `index_elem_options` 第二形态（opclass + reloptions） | 1 | `index operator class is not supported` |
-| 1084–1085 `index_elem` 的函数/表达式形态 | 2 | `expression index is not supported` |
-| 1086 `opt_include: INCLUDE (…)` | 1 | `INCLUDE is not supported` |
-| 1090 `opt_collate: COLLATE any_name` | 1 | `COLLATE is not supported` |
 | 372 `opt_reloptions: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
 | 1184 `opt_definition: WITH definition` | 1 | `WITH storage parameters are not supported` |
 | 138 `opt_qualified_name: any_name` | 1 | `operator class is not supported` |
-| 140 `opt_concurrently: CONCURRENTLY` | 1 | `CONCURRENTLY is not supported` |
 | 1878–1880、1881–1882 `Typename` 的 SETOF / ARRAY ×4 | 5 | `SETOF types…` / `array types…` |
 | 1883–1884 `opt_array_bounds` 非空 ×2 | 2 | `array types are not supported` |
 | 1888、1891–1892 `SimpleTypename` 的 BIT / INTERVAL ×2 | 3 | `BIT types…` / `INTERVAL types…` |
@@ -1492,12 +1574,17 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
 | 1894 `ConstTypename: ConstBit` | 1 | `BIT types are not supported`（第十一片新增） |
 | 1939–1940 `opt_timezone` 的 WITH/WITHOUT TIME ZONE | 2 | `WITH TIME ZONE…` / `WITHOUT TIME ZONE…` |
 | 475–476、479–480 `column_compression` / `column_storage` 的非空形态 ×4 | 4 | `COLUMN COMPRESSION…` / `COLUMN STORAGE…` |
-| `stmt: CreateAsStmt` / `CreateForeignTableStmt` 入口 | 2 | `CREATE TABLE AS…` / `CREATE FOREIGN TABLE…`（锚 `CREATE`） |
+| `stmt: CreateForeignTableStmt` 入口 | 1 | `CREATE FOREIGN TABLE is not supported`（锚 `CREATE`；`CreateAsStmt` 自第十四片起直译） |
+| `key_match: MATCH PARTIAL` | 1 | `MATCH PARTIAL is not supported`（上游本就未实现） |
+| `OptParenthesizedSeqOptList: '(' SeqOptList ')'` | 1 | `identity sequence options are not supported` |
+| `opt_check_option` 的 3 个非空形态 | 3 | `WITH CHECK OPTION is not supported` |
+| `opt_collate_clause: COLLATE any_name` | 1 | `ALTER COLUMN TYPE COLLATE is not supported` |
+| `ViewStmt: CREATE [OR REPLACE] … VIEW IF_P NOT EXISTS …` ×2 | 2 | `CREATE VIEW IF NOT EXISTS is not supported by PostgreSQL` |
 
 > 说明：第十片还有一批产生式**仍是桩**，由父规则校验统一拒绝（不计入
-> 177 条显式拒绝臂）：`CreateStmt` 的 `OF type`/`PARTITION OF` ×4、
+> 149 + 第十四片 8 条显式拒绝臂）：`CreateStmt` 的 `OF type`/`PARTITION OF` ×4、
 > `OptTemp` 非空 ×7、`object_type_any_name` 非 TABLE/VIEW/INDEX ×10、
-> `AlterTableStmt` 其余 19 条、`alter_table_cmd` 其余 52 条等。父规则
+> `AlterTableStmt` 其余 19 条、`alter_table_cmd` 其余 49 条等。父规则
 > 分别为 `stmt: CreateStmt` / `stmt: AlterTableStmt` / `DropStmt` /
 > `alter_table_cmds`；拒绝文案与 span 见 §4.9。
 
@@ -1544,12 +1631,13 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,564 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
+- 其余 1,513 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
   第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译，
   CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译，
   窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 在第十二片直译，
   NATURAL/USING、UPDATE FROM/DELETE USING、ON CONFLICT、DROP INDEX/VIEW
-  在第十三片直译）。
+  在第十三片直译；CHECK/FK/IDENTITY/CTAS/VIEW/索引选项/高级 ALTER
+  在第十四片直译）。
 - 类型化字面量自第十一片起支持白名单子集（`DATE '…'`、`TIMESTAMP[(p)] '…'`、
   `NUMERIC(p[,s]) '…'`、`VARCHAR '…'`、`TEXT/BOOL/UUID '…'`、`INTEGER '…'`
   等）；`BIT '…'`、`INTERVAL …`、`TIME '…'`、非白名单类型名与带类型修饰符的
@@ -1591,20 +1679,30 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
   谓词与 WHERE 同面（`a AND b`、`a = b AND c = d`、`IS NULL` 等均可用）。
 - `LIMIT`/`FETCH` 与 `INNER`/`OUTER` 噪音词的 canonical 化（§4.3/§4.4）会改变
   字节位置，故只有 canonical 输入参与 `parse -> unparse -> parse` 的 span 同构断言。
-- DDL 自第十片起支持基础子集：`CREATE TABLE [IF NOT EXISTS] [schema.]tbl
-  (col type [NOT NULL|NULL] [DEFAULT expr] [PRIMARY KEY] [UNIQUE], …,
-  PRIMARY KEY (cols), UNIQUE (cols))`、`CREATE [UNIQUE] INDEX [IF NOT
-  EXISTS] [name] ON tbl (col [ASC|DESC] [NULLS FIRST|LAST], …)`、
+- DDL 自第十片起支持基础子集，第十四片补齐高级形态：
+  `CREATE TABLE [IF NOT EXISTS] [schema.]tbl (col type [NOT NULL|NULL]
+  [DEFAULT expr] [PRIMARY KEY] [UNIQUE] [CHECK (expr)] [REFERENCES …]
+  [GENERATED {ALWAYS|BY DEFAULT} AS IDENTITY], …, PRIMARY KEY (cols),
+  UNIQUE [NULLS NOT DISTINCT] (cols), CHECK (expr), FOREIGN KEY (cols)
+  REFERENCES … [MATCH FULL] [ON UPDATE/DELETE action])`；
+  `CREATE TABLE [IF NOT EXISTS] rel [(cols)] AS SELECT … [WITH NO DATA]`；
+  `CREATE [OR REPLACE] VIEW rel [(cols)] AS SELECT …`；
+  `CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON rel
+  [USING method] (key [COLLATE c] [ASC|DESC] [NULLS …], …) [INCLUDE (…)]
+  [NULLS NOT DISTINCT] [WHERE expr]`（key 可为 `((expr))`）；
   `DROP {TABLE|VIEW|INDEX} [CONCURRENTLY] [IF EXISTS] tbl[, …]
-  [CASCADE|RESTRICT]`（VIEW/INDEX 与 CONCURRENTLY 为第十三片）、`ALTER TABLE
-  [IF EXISTS] tbl ADD|DROP [COLUMN] …`。显式拒绝：`FOREIGN KEY`、`CHECK`、
-  `GENERATED`、`PARTITION`、`TABLESPACE`、`INHERITS`、`ON COMMIT`、
-  `CREATE TABLE AS`、`CREATE FOREIGN TABLE`、`LIKE`、`WITH (…)` 存储参数、
-  约束属性（`DEFERRABLE` 等）、`EXCLUDE`、`USING INDEX`/`USING method`、
-  `CONCURRENTLY`、`INCLUDE`、`COLLATE`、部分索引 `WHERE`、表达式/函数索引、
-  高级或未知类型、数组/`SETOF`、`CREATE TEMP/UNLOGGED TABLE`。基础类型
-  白名单与 typmod 校验见 §4.9。
-- `unparse` 只覆盖 §4.1–§4.10 子集；子集外节点输出 `/* unsupported: … */` 标记。
+  [CASCADE|RESTRICT]`；`ALTER TABLE [IF EXISTS] tbl {ADD|DROP [COLUMN] …
+  | RENAME TO name | RENAME [COLUMN] old TO new | ALTER [COLUMN] c TYPE t
+  [USING expr] | ALTER [COLUMN] c SET/DROP DEFAULT [expr] |
+  ADD TableConstraint}`；`ALTER VIEW … RENAME TO`。
+  显式拒绝：`MATCH PARTIAL`、identity 序列选项、`GENERATED … STORED`、
+  操作符类、约束属性（`DEFERRABLE` 等）、`EXCLUDE`、`USING INDEX`、
+  `PARTITION`、`TABLESPACE`、`INHERITS`、`ON COMMIT`、`CREATE FOREIGN
+  TABLE`、`LIKE`、`WITH (…)` 存储参数、`WITH CHECK OPTION`、
+  `CREATE VIEW IF NOT EXISTS`、`SET NOT NULL`/`RENAME CONSTRAINT` 等其余
+  ALTER 子命令、高级或未知类型、数组/`SETOF`、`CREATE TEMP/UNLOGGED`。
+  基础类型白名单与 typmod 校验见 §4.9。
+- `unparse` 覆盖 §4.1–§4.13 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
   AST 中已折叠的名字；修复词法器需同步更新该 golden。
@@ -1666,13 +1764,16 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
 | `SubLink { Exists }` | `EXISTS (select)` | 同上 |
 | `SubLink { Any }`（`operName=NIL`） | `<expr> IN (select)` | `operName` 非空（`= ANY`）标记 unsupported |
 | `BoolExpr { Not }(SubLink Any)` | `<expr> NOT IN (select)` | 仅当 `SubLink.location == NOT location`；否则前缀 `NOT …` |
-| `CreateStmt` | `CREATE TABLE [IF NOT EXISTS] rel (col …, 约束 …, PRIMARY KEY (…), UNIQUE (…))` | 基础类型白名单；`INHERITS`/`PARTITION`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 非空时标记 unsupported |
-| `ColumnDef` / `Constraint` | `col type [CONSTRAINT name] NOT NULL/NULL/DEFAULT expr/UNIQUE [NULLS NOT DISTINCT]/PRIMARY KEY` | `DEFAULT` 表达式走 `expr_sql`；其他约束类型标记 unsupported |
-| 表级 `Constraint` | `[CONSTRAINT name] PRIMARY KEY (a, b)` / `UNIQUE [NULLS NOT DISTINCT] (…)` | `keys` 为 `Node::String`；空列清单标记 unsupported |
+| `CreateStmt` | `CREATE TABLE [IF NOT EXISTS] rel (col …, 约束 …, PRIMARY KEY (…), UNIQUE [NULLS NOT DISTINCT] (…), CHECK (…), FOREIGN KEY (…) REFERENCES …)` | 基础类型白名单；`INHERITS`/`PARTITION`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 非空时标记 unsupported |
+| `ColumnDef` / `Constraint` | `col type [CONSTRAINT name] NOT NULL/NULL/DEFAULT expr/UNIQUE [NULLS NOT DISTINCT]/PRIMARY KEY/CHECK (…)/REFERENCES …/GENERATED … AS IDENTITY` | `DEFAULT`/`CHECK` 表达式走 `expr_sql`；FK 动作 canonical 省略 `NO ACTION`/`MATCH SIMPLE`；其余标记 unsupported |
+| 表级 `Constraint` | `[CONSTRAINT name] PRIMARY KEY (a, b)` / `UNIQUE [NULLS NOT DISTINCT] (…)` / `CHECK (…)` / `FOREIGN KEY (…) REFERENCES …` | `keys`/`fk_attrs` 为 `Node::String`；空列清单标记 unsupported |
 | `TypeName` | `INTEGER` / `SMALLINT` / `BIGINT` / `BOOLEAN` / `BOOL` / `TEXT` / `VARCHAR[(n)]` / `NUMERIC[(p[,s])]` / `DATE` / `TIMESTAMP[(p)]` / `UUID` | 系统类型 canonical 化；typmod 只接受整数常量；未知/限定/数组类型标记 unsupported |
-| `IndexStmt` / `IndexElem` | `CREATE [UNIQUE] INDEX [IF NOT EXISTS] [name] ON rel (col [ASC|DESC] [NULLS FIRST|LAST], …) [NULLS NOT DISTINCT]` | 表达式索引/opclass/`INCLUDE`/`WHERE`/`TABLESPACE` 等标记 unsupported；空 access method 视为 `btree` |
+| `IndexStmt` / `IndexElem` | `CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON rel [USING method] (key [COLLATE c] [ASC|DESC] [NULLS FIRST|LAST], …) [INCLUDE (…)] [NULLS NOT DISTINCT] [WHERE expr]` | key 可为 `col` 或 `(expr)`；opclass/`TABLESPACE`/`WITH` 标记 unsupported；`btree` 省略 |
 | `DropStmt` | `DROP {TABLE|VIEW|INDEX} [CONCURRENTLY] [IF EXISTS] name[, …] [CASCADE]` | `RESTRICT` 省略；`CONCURRENTLY` 仅 INDEX；其他对象类型标记 unsupported |
-| `AlterTableStmt` / `AlterTableCmd` | `ALTER TABLE [IF EXISTS] rel ADD COLUMN … / DROP COLUMN …` | 多命令 `, ` 分隔；`RESTRICT` 省略；其他 subtype 标记 unsupported |
+| `AlterTableStmt` / `AlterTableCmd` | `ALTER TABLE [IF EXISTS] rel ADD COLUMN … / DROP COLUMN … / ALTER COLUMN c TYPE t [USING e] / ALTER COLUMN c SET|DROP DEFAULT / ADD [CONSTRAINT] …` | 多命令 `, ` 分隔；`RESTRICT` 省略；其他 subtype 标记 unsupported |
+| `CreateTableAsStmt` / `IntoClause` | `CREATE TABLE [IF NOT EXISTS] rel [(cols)] AS select [WITH NO DATA]` | `TEMP`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 标记 unsupported |
+| `ViewStmt` | `CREATE [OR REPLACE] VIEW rel [(cols)] AS select` | `WITH CHECK OPTION`/`TEMP` 标记 unsupported |
+| `RenameStmt` | `ALTER {TABLE|VIEW} [IF EXISTS] rel RENAME [COLUMN] old TO new` | `OBJECT_COLUMN` + `relationType` 决定 `TABLE`/`VIEW` 前缀 |
 | `InsertStmt.on_conflict_clause` | `ON CONFLICT [(cols) [WHERE …]|ON CONSTRAINT name] DO NOTHING|DO UPDATE SET … [WHERE …]` | 目标 `Node::Empty` 表示无 target；异常组合标记 unsupported |
 | `InsertStmt.select_stmt = Empty` | `DEFAULT VALUES` | 带 cols 的异常组合标记 unsupported |
 | `InsertStmt.override_kind` | `OVERRIDING USER|SYSTEM VALUE` | 位于列清单与源查询之间 |
@@ -1690,7 +1791,7 @@ golden：`tests/pg_dml_join_ext_roundtrip.rs`（13 个用例）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十三片后 = 1,564）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十四片后 = 1,513）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -1716,4 +1817,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_window_roundtrip'
 # 16) 第十三片 golden（NATURAL/USING、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT、DROP INDEX/VIEW）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_join_ext_roundtrip'
+# 17) 第十四片 golden（CHECK/FK/IDENTITY/CTAS/VIEW/索引选项/高级 ALTER + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_ddl_advanced_roundtrip'
 ```

@@ -1,6 +1,11 @@
 //! PP10b 第十片 golden：PG 基础 DDL —— `CREATE TABLE` / `CREATE INDEX` /
 //! `DROP TABLE` / `ALTER TABLE ADD|DROP COLUMN`。
 //!
+//! 本文件保留第十片的基础 DDL 断言。更高级的 DDL 形态（`CHECK` /
+//! `FOREIGN KEY` / `GENERATED … AS IDENTITY` / CTAS / `CREATE VIEW` /
+//! 索引选项 / `ALTER TABLE RENAME & ALTER COLUMN`）见
+//! `tests/pg_ddl_advanced_roundtrip.rs`（第十四片）。
+//!
 //! 断言口径（与上游 PG 16 `parsenodes.h` / `gram.y` 对齐）：
 //! - `CreateStmt`：`relation`（`inh = true`）/ `tableElts`（`ColumnDef` 与表级
 //!   `Constraint`）/ `if_not_exists`；`ColumnDef` 携带 `typeName`（系统类型为
@@ -21,11 +26,9 @@
 //!   `BOOLEAN` → `BOOLEAN` 等），约束与列之间单空格，`PRIMARY KEY`/`UNIQUE`
 //!   表级约束在列清单之后；`DROP TABLE … CASCADE` 保留、`RESTRICT` 省略；
 //!   `ALTER TABLE … ADD COLUMN` / `DROP COLUMN` 统一带 `COLUMN` 关键字；
-//! - 显式拒绝（`yyerror` + `YYERROR`）：`FOREIGN KEY` / `CHECK` / `GENERATED`
-//!   / `PARTITION` / `TABLESPACE` / `INHERITS` / `ON COMMIT` / `CREATE TABLE
-//!   AS` / `CREATE FOREIGN TABLE` / `EXCLUDE` / `USING INDEX` / `DEFERRABLE`
-//!   等约束属性 / `USING` 索引方法 / `CONCURRENTLY` / `INCLUDE` / 部分索引
-//!   `WHERE` / 表达式索引 / 未知或高级类型语法。
+//! - 显式拒绝（`yyerror` + `YYERROR`）：`PARTITION` / `TABLESPACE` /
+//!   `INHERITS` / `ON COMMIT` / `CREATE FOREIGN TABLE` / `EXCLUDE` /
+//!   `USING INDEX` / `DEFERRABLE` 等约束属性 / 未知或高级类型语法。
 
 use dendro_parse::pg::ast::{
     AlterTableStmt, AlterTableType, ColumnDef, ConstrType, Constraint, CreateStmt, DropBehavior,
@@ -552,18 +555,6 @@ fn malformed_ddl_spans() {
 fn unsupported_ddl_forms_are_explicit() {
     let cases = [
         (
-            "CREATE TABLE t (a INTEGER, FOREIGN KEY (a) REFERENCES u (a))",
-            "FOREIGN KEY is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER CHECK (a > 0))",
-            "CHECK constraint is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER GENERATED ALWAYS AS IDENTITY)",
-            "GENERATED column is not supported",
-        ),
-        (
             "CREATE TABLE t (a INTEGER) PARTITION BY RANGE (a)",
             "PARTITION BY is not supported",
         ),
@@ -578,10 +569,6 @@ fn unsupported_ddl_forms_are_explicit() {
         (
             "CREATE TABLE t (a INTEGER) ON COMMIT DROP",
             "ON COMMIT is not supported",
-        ),
-        (
-            "CREATE TABLE t AS SELECT 1",
-            "CREATE TABLE AS is not supported",
         ),
         (
             "CREATE FOREIGN TABLE t (a INTEGER) SERVER s",
@@ -641,34 +628,6 @@ fn unsupported_ddl_forms_are_explicit() {
         (
             "CREATE TABLE t (a pg_catalog.int4)",
             "qualified type names are not supported",
-        ),
-        (
-            "CREATE INDEX CONCURRENTLY i ON t (a)",
-            "CONCURRENTLY is not supported",
-        ),
-        (
-            "CREATE INDEX i ON t USING hash (a)",
-            "USING index access method is not supported",
-        ),
-        (
-            "CREATE INDEX i ON t (a) INCLUDE (b)",
-            "INCLUDE is not supported",
-        ),
-        (
-            "CREATE INDEX i ON t (a) WHERE a > 0",
-            "partial index WHERE is not supported",
-        ),
-        (
-            "CREATE INDEX i ON t ((a + 1))",
-            "expression index is not supported",
-        ),
-        (
-            "CREATE INDEX i ON t (a COLLATE c)",
-            "COLLATE is not supported",
-        ),
-        (
-            "ALTER TABLE t ADD CONSTRAINT c UNIQUE (a)",
-            "ALTER TABLE subcommand is not supported",
         ),
         (
             "ALTER TABLE t ALTER COLUMN a SET NOT NULL",

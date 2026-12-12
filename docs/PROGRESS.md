@@ -31,7 +31,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
-| P1 PG | 🚧 第十三片完成（2026-12-12） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（57,291 行，sha256 `52e0d02d…`，1,564 桩，动作臂 2,177）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；直译 464 / 显式拒绝 149 / 桩 1,564。账本 `docs/ACTION-TRANSLATION.md` |
+| P1 PG | 🚧 第十四片完成（2026-12-12） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（57,751 行，sha256 `e7f77941…`，1,513 桩，动作臂 2,185）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；第十四片补 CHECK/FOREIGN KEY/GENERATED IDENTITY/CTAS/CREATE VIEW/索引选项（CONCURRENTLY/USING/INCLUDE/WHERE/表达式键/COLLATE）/ALTER RENAME·ALTER COLUMN TYPE·SET/DROP DEFAULT·ADD CONSTRAINT。账本 `docs/ACTION-TRANSLATION.md` |
 | P2 MySQL | 🚧 第十四片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（61,247 行，sha256 `2fed2ee6…`，1,331 桩，`yyerror(` 619，动作臂 1,988）。词法 + AST + 动作直译 458 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 + 查询组合片 26 + JOIN/DML 扩展片 13 + 窗口/关键字函数片 63 + DDL 类型片 54）+ 显式拒绝 182 臂 + 防御性拒绝 447 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`）、关键字函数（`COALESCE`/`LEFT`/`RIGHT`/`MOD`；`IF(...)` 等非白名单仍显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标、ARRAY 后缀、CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`，含 `DISTINCT`/`ALL`、`OVER` 窗口（命名 `WINDOW`/帧/`ROW_NUMBER` 等具名窗口函数）与 adapt 扩展 `FILTER`；`GROUP_CONCAT` 的 ORDER BY 仍显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`（adapt 扩展）、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；TABLE、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 INSERT…WITH…SELECT；递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）、DML（`INSERT [IGNORE] INTO … VALUES`（多行）/`INSERT … SELECT` + `ON DUPLICATE KEY UPDATE`、`REPLACE [INTO] …`、单表 `UPDATE [IGNORE] … SET … [WHERE] [ORDER BY] [LIMIT]`、单表 `DELETE FROM … [WHERE] [ORDER BY] [LIMIT]`；优先级/PARTITION/hint/多表/`INSERT … SET`/`DELETE IGNORE` 显式拒绝）与 DDL（`CREATE TABLE` 类型矩阵（TINYINT/SMALLINT/MEDIUMINT/INT/INTEGER/BIGINT（+UNSIGNED/ZEROFILL/显示宽度）/DECIMAL/NUMERIC/FLOAT/DOUBLE/REAL/CHAR/VARCHAR/TEXT/BLOB 族/BINARY/VARBINARY/DATE/DATETIME/TIMESTAMP/TIME/BOOL）、可空/默认值/PK/UNIQUE/复合键/ENGINE、`AUTO_INCREMENT`、列/表 `CHECK`（含命名与 `[NOT] ENFORCED`）、CTAS（`CREATE TABLE … [AS] SELECT`）、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]` 与 `ADD PRIMARY KEY|UNIQUE|KEY|CHECK`、`CREATE [OR REPLACE] VIEW … AS SELECT`；LIKE 变体、TEMPORARY、分区、字符集/`CHAR BINARY`、COMMENT/生成列/FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 - **P2 MySQL 语料/fuzz（2026-12-12）**：`tests/my_corpus.rs` 对
@@ -510,22 +510,56 @@ EXPLAIN。
 - 统计：直译 464 / 显式拒绝 149 / 桩 1,564（464 + 149 + 1,564 = 2,177）；
   第十三片新增直译 19 条（12 条由拒绝臂转正、7 条由桩转正）。
 
+### PP10b 第十四片（2026-12-12）：高级 DDL（CHECK/FK/IDENTITY/CTAS/VIEW/索引选项/ALTER）
+
+- `CREATE TABLE` 约束补齐：`CHECK (expr)`（列级含 `NO INHERIT`、表级）、
+  `FOREIGN KEY (cols) REFERENCES tbl [(cols)] [MATCH FULL] [ON UPDATE/DELETE
+  NO ACTION|RESTRICT|CASCADE|SET NULL|SET DEFAULT [(cols)]]`（列级
+  `REFERENCES` 同）、`GENERATED {ALWAYS|BY DEFAULT} AS IDENTITY`；
+  `Constraint` 增加 `pktable/fk_attrs/pk_attrs/fk_matchtype/fk_upd_action/
+  fk_del_action/fk_del_set_cols`，`generated_when` 改为上游字符码。
+- CTAS：`CREATE TABLE [IF NOT EXISTS] rel [(cols)] AS SELECT … [WITH NO
+  DATA]`（`CreateTableAsStmt` / `IntoClause`）；`CREATE [OR REPLACE] VIEW
+  rel [(cols)] AS SELECT …`（`ViewStmt`）。`CREATE VIEW IF NOT EXISTS`
+  不在 PG 16 语法中，新增产生式显式拒绝并给出专门文案。
+- `CREATE INDEX`：`CONCURRENTLY`、`IF NOT EXISTS`、`USING method`、
+  `INCLUDE (…)`、部分 `WHERE`、表达式键（`((expr))` / 函数调用）、
+  `COLLATE`；opclass 仍显式拒绝。canonical 省略 `btree`。
+- `ALTER TABLE`：`RENAME TO` / `RENAME [COLUMN]`（`RenameStmt`）、
+  `ALTER [COLUMN] c TYPE t [USING e]`、`SET/DROP DEFAULT`、`ADD
+  TableConstraint`（CHECK/UNIQUE/PK/FK）。其余子命令仍显式拒绝。
+- 栈帧：`core_YYSType` 的 `$n` 展开会 `mem::take` 整个 union；新增约 86
+  个 `$n` 引用使 `yyparse` 栈帧从 1.82 MiB 涨到 2.08 MiB，超过默认 2 MiB
+  测试线程栈。把 `<into>`/`<partspec>` 改为 `Option<Box<Node>>` 后回落到
+  1.78 MiB（低于基线），默认栈即可运行全部测试。
+- 测试：`tests/pg_ddl_advanced_roundtrip.rs`（15 例：CHECK/FK/IDENTITY、
+  CTAS/VIEW、索引选项、RENAME/ALTER COLUMN/ADD CONSTRAINT、DROP IF
+  EXISTS、canonical 文本、29 条 span 同构 roundtrip、负例 span、20 条
+  显式拒绝）。`pg_ddl_roundtrip` 的 CHECK/FK/GENERATED/CTAS/索引选项
+  拒绝断言改为正例。
+- 生成物：`parser_gen.rs` 57,751 行，sha256
+  `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`，
+  `TODO(adapt)` 1,513；动作臂 2,185；本片新增/改写 55 臂
+  （47 直译 + 8 显式拒绝）。
+
 ### PP10b 语料与无 panic fuzz（2026-12-12）
 
-- `tests/pg_corpus.rs` + `tests/corpus/pg_compat.txt`：**600 条**语句
-  （**536 checked** + **64 gaps**，全部 distinct）。checked 行要求
+- `tests/pg_corpus.rs` + `tests/corpus/pg_compat.txt`：**634 条**语句
+  （**573 checked** + **61 gaps**，全部 distinct）。checked 行要求
   `parse -> unparse -> parse` 后 `ParseTree`（含字节位置）完全相等，且
   unparse 文本不动点；语料写作 canonical unparse 形态（位置相等的前提）。
   覆盖字面量/运算符优先级/函数与聚合/JOIN/DISTINCT/GROUP/HAVING/ORDER
   NULLS/LIMIT/OFFSET/FETCH/集合运算/CTE/子查询/DML/基础 DDL/第十一片
   表达式/第十二片窗口与聚合装饰/第十三片 NATURAL/USING、UPDATE FROM 与
   行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、
-  DROP INDEX/VIEW。gap 快照 `tests/corpus/pg_compat.gaps`
-  （`kind\tSQL\tmessage`，`UPDATE_GAPS=1` 重生成）锁定 64 条显式拒绝/
-  词法错误（SIMILAR/IS DISTINCT/`::real`/未知类型/`INTERVAL`/`BIT`/`TIME`/
-  非白名单类型化字面量/`COALESCE`/`VARIADIC`/命名实参/
-  LATERAL/ANY/ALL/ARRAY/递归 CTE/SEARCH/CYCLE/CURRENT OF/高级 DDL/
-  未闭合注释与串等）。
+  DROP INDEX/VIEW、第十四片 CHECK/FK/IDENTITY/CTAS/VIEW/索引选项/
+  RENAME/ALTER COLUMN/ADD CONSTRAINT。gap 快照
+  `tests/corpus/pg_compat.gaps`（`kind\tSQL\tmessage`，`UPDATE_GAPS=1`
+  重生成）锁定 61 条显式拒绝/词法错误（SIMILAR/IS DISTINCT/`::real`/
+  未知类型/`INTERVAL`/`BIT`/`TIME`/非白名单类型化字面量/`COALESCE`/
+  VARIADIC/命名实参/LATERAL/ANY/ALL/ARRAY/递归 CTE/SEARCH/CYCLE/
+  CURRENT OF/identity 序列选项/MATCH PARTIAL/VIEW IF NOT EXISTS/
+  CHECK OPTION/opclass/未闭合注释与串等）。
 - `tests/pg_fuzz.rs`：std-only xorshift64，**2100 次**（token 字母表随机、
   任意字节 lossy、种子 token 变异 + 17 条有效种子基线）；`catch_unwind`
   断言 parse 与 Ok 树的 unparse 均不 panic（不要求 Ok）。
