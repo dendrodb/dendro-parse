@@ -198,9 +198,12 @@
   - 验收：可解析语句覆盖率清单 + golden；未译产生式必须显式 Unsupported，
     禁止静默空值；TiDB 专有特性按 token/语句维度显式拒绝。
 
-- [ ] **PP4 SQLite P0 边界收口**
-  - 现状：虚拟表族 13 条规则显式 Unsupported；WITHIN GROUP 依赖 build flag。
-  - 验收：明确产品是否需要 vtab/ORDERED SET；若需要则实现，否则在 README/错误信息中冻结。
+- [x] **PP4 SQLite P0 边界收口**（2026-12-13 决策：冻结）
+  - 决策：vtab 族（13 条规则）与 ORDERED SET/WITHIN GROUP（依赖
+    `SQLITE_ENABLE_ORDERED_SETS` build flag，不引入）**冻结不实现**；边界在
+    错误信息显式保持（`ParseError::Unsupported` + 产生式名，见
+    `tests/error_spans.rs`）；完整决策与理由见 `docs/BOUNDARY-sqlite.md` §1。
+  - 验收：明确产品决策 ✓（冻结）；错误信息冻结面 ✓（带位置可识别）。
 
 ## P1 — 契约与工程
 
@@ -251,9 +254,14 @@
   - 归一化空白/注释后语句完全一致；未改写语句可回放原文。
   - 验收：canonical roundtrip 测试；改写语句 AST/结构等价。
 
-- [ ] **PP12 sqlite 库边界**
-  - `sqlite/`（C + Rust 重写）作为 parse 相关库/oracle，不进入 dendro-gate wire 依赖。
-  - 验收：目录/依赖边界 + oracle 测试说明。
+- [x] **PP12 sqlite 库边界**（2026-12-13）
+  - 事实与决策：无独立 `sqlite/` 目录——slt 方言即 crate 内 Rust 重写
+    （`src/dialect/slt/`），构建期无 C sqlite 依赖（`cc` 仅 regen 期用，产物
+    不入库）；dendro-gate wire 仅依赖 `dendro-parse` Rust 库（workspace/git
+    双钉）；oracle = committed 快照（`tests/corpus/slt_oracle.json`，sqlite3
+    3.46.1 生成，测试域专用，运行期不调 sqlite3 进程）。
+    见 `docs/BOUNDARY-sqlite.md` §2。
+  - 验收：目录/依赖边界 ✓ + oracle 测试说明 ✓。
 
 - [ ] **PP10b PG 动作族直译**
   - 已完成切片（golden 驱动，每片一个原子提交；逐臂明细见账本

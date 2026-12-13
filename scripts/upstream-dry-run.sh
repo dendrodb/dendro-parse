@@ -29,8 +29,10 @@ for arg in "$@"; do
   bash "$ROOT/scripts/fetch-grammar.sh" --ref "$d=$ref" --dest "$dest" "$d"
   echo
   echo "== $d -> $ref 版本差异报告 =="
+  # fetch-grammar.sh --dest 会在目标目录下再建方言子目录（dest/<dialect>/…）
+  if [ -d "$dest/$d" ]; then filedir="$dest/$d"; else filedir="$dest"; fi
   changed=0
-  for f in "$dest"/*; do
+  for f in "$filedir"/*; do
     name=$(basename "$f")
     committed="$ROOT/grammar/$d/$name"
     if [ ! -f "$committed" ]; then
