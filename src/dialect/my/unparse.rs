@@ -1118,6 +1118,8 @@ fn rsn_sql(node: &ResultSetNode) -> String {
 
 fn table_source_sql(ts: &TableSource) -> String {
     // `TableSource.Source`：基表渲染裸表名；派生表（SELECT/UNION）恒加括号。
+    // 别名非空才输出 `AS`（聚合/JOIN 剩余片起无别名派生表可解析，canonical
+    // 保持无别名形态，再解析同构——上游 `AsName` 亦为空 `model.CIStr`）。
     let mut out = match ts.source.as_ref() {
         ResultSetNode::TableName(t) => table_name_sql(t),
         ResultSetNode::Select(_) | ResultSetNode::SetOpr(_) => {
@@ -1715,15 +1717,17 @@ fn window_func_sql(w: &super::ast::WindowFuncExpr) -> String {
 }
 
 /// 窗口函数的 canonical 函数名：
-/// - 聚合窗口（`count/sum/min/max/avg`）统一大写（与 [`aggregate_sql`] 一致，
-///   再解析仍得到小写 `f`）；
+/// - 聚合窗口（`count/sum/min/max/avg` 与聚合/JOIN 剩余片的
+///   `bit_and/bit_or/bit_xor/stddev_pop/stddev_samp/var_pop/var_samp`）
+///   统一大写（与 [`aggregate_sql`] 一致，再解析仍得到小写 `f`）；
 /// - 具名窗口函数（`ROW_NUMBER` 等）保留输入拼写（词法 token 大小写不敏感，
 ///   裸写即可，不反引号化）；
 /// - 其它（adapt 扩展的普通函数 `f(…) OVER …`）按标识符规则渲染。
 fn window_func_name_sql(name: &str) -> String {
     let upper = name.to_ascii_uppercase();
     match upper.as_str() {
-        "COUNT" | "SUM" | "MIN" | "MAX" | "AVG" => upper,
+        "COUNT" | "SUM" | "MIN" | "MAX" | "AVG" | "BIT_AND" | "BIT_OR" | "BIT_XOR"
+        | "STDDEV_POP" | "STDDEV_SAMP" | "VAR_POP" | "VAR_SAMP" => upper,
         "ROW_NUMBER" | "RANK" | "DENSE_RANK" | "CUME_DIST" | "PERCENT_RANK" | "NTILE"
         | "LEAD" | "LAG" | "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE" => name.to_string(),
         _ => ident(name),
@@ -1803,9 +1807,18 @@ fn frame_bound_sql(b: &super::ast::FrameBound) -> String {
             if b.unbounded {
                 "UNBOUNDED PRECEDING".to_string()
             } else {
-                match &b.expr {
-                    Some(e) => format!("{} PRECEDING", expr_sql(e)),
-                    None => "/* unsupported: PRECEDING without expr */".to_string(),
+                match (&b.expr, &b.unit) {
+                    // 聚合/JOIN 剩余片：`INTERVAL <amount> <UNIT> PRECEDING`
+                    // 边界；数量与日期算术同形，平铺渲染不加括号。
+                    (Some(e), Some(u)) => {
+                        format!(
+                            "INTERVAL {} {} PRECEDING",
+                            expr_sql(e),
+                            time_unit_sql(u)
+                        )
+                    }
+                    (Some(e), None) => format!("{} PRECEDING", expr_sql(e)),
+                    (None, _) => "/* unsupported: PRECEDING without expr */".to_string(),
                 }
             }
         }
@@ -1813,9 +1826,16 @@ fn frame_bound_sql(b: &super::ast::FrameBound) -> String {
             if b.unbounded {
                 "UNBOUNDED FOLLOWING".to_string()
             } else {
-                match &b.expr {
-                    Some(e) => format!("{} FOLLOWING", expr_sql(e)),
-                    None => "/* unsupported: FOLLOWING without expr */".to_string(),
+                match (&b.expr, &b.unit) {
+                    (Some(e), Some(u)) => {
+                        format!(
+                            "INTERVAL {} {} FOLLOWING",
+                            expr_sql(e),
+                            time_unit_sql(u)
+                        )
+                    }
+                    (Some(e), None) => format!("{} FOLLOWING", expr_sql(e)),
+                    (None, _) => "/* unsupported: FOLLOWING without expr */".to_string(),
                 }
             }
         }
@@ -1935,6 +1955,10 @@ const KEYWORDS: &[&str] = &[
     "VALUES", "ROW", "INSERT", "INTO", "UPDATE", "SET", "DELETE", "REPLACE", "DUPLICATE", "KEY",
     "IGNORE", "QUICK", "LOW_PRIORITY", "HIGH_PRIORITY", "DELAYED", "VALUE", "DEFAULT",
     "PARTITION", "CASE", "WHEN", "THEN", "ELSE", "END", "CAST", "COALESCE", "FILTER",
+    // 聚合/JOIN 剩余片：位聚合与方差族聚合名（与 COUNT/SUM/MIN/MAX/AVG 同为
+    // 上下文关键字——仅紧跟 `(` 时成为 `builtin*` token，也一并反引号化以
+    // 保持 canonical 稳定）。
+    "BIT_AND", "BIT_OR", "BIT_XOR", "STDDEV_POP", "STDDEV_SAMP", "VAR_POP", "VAR_SAMP",
     "CONVERT", "CHAR", "SIGNED", "UNSIGNED", "DATE", "DATETIME", "TIME", "TIMESTAMP", "ARRAY",
     "CREATE", "DROP", "ALTER", "ADD", "COLUMN", "INDEX", "VIEW", "PRIMARY", "UNIQUE",
     "ENGINE", "INT", "INTEGER", "BIGINT", "VARCHAR", "TEXT", "BOOL", "BOOLEAN", "DECIMAL",

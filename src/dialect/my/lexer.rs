@@ -34,7 +34,10 @@
 //!   `FILTER`（仅在 `)` 之后且紧跟 `(` 时产出：聚合 FILTER 直译，普通函数
 //!   FILTER 显式拒绝），与聚合函数 `COUNT`/`SUM`/`MIN`/`MAX`/`AVG`
 //!   （`COUNT`/`SUM`/`MIN`/`MAX` 仅在紧跟 `(` 时映射到上游 `builtin*`
-//!   token；`AVG` 与其余位置分别落到非保留字 token），以及 `DUAL`（避免
+//!   token；`AVG` 与其余位置分别落到非保留字 token；聚合/JOIN 剩余片起
+//!   `BIT_AND`/`BIT_OR`/`BIT_XOR`/`STDDEV_POP`/`STDDEV_SAMP`/`VAR_POP`/
+//!   `VAR_SAMP` 亦仅在紧跟 `(` 时映射到 `builtin*`，非 `(` 位置仍是
+//!   标识符——上游同款），以及 `DUAL`（避免
 //!   `FROM DUAL` 被静默当作表名）、窗口/关键字函数片 `WINDOW`/`ROWS`/
 //!   `RANGE`/`GROUPS`/`UNBOUNDED`/`PRECEDING`/`FOLLOWING`/`CURRENT`/
 //!   `UNKNOWN`/`ROW_NUMBER`/`RANK`/`DENSE_RANK`/`CUME_DIST`/`PERCENT_RANK`/
@@ -102,6 +105,9 @@ use super::parser_gen::{
     // → `function call (keyword)` 显式拒绝，不静默当普通函数（上游会补
     // TimeUnit 第三实参）。
     dateAdd_, dateSub_, addDate_, subDate_, builtinDateAdd_, builtinDateSub_,
+    // 聚合/JOIN 剩余片：位聚合与方差族聚合的 `builtin*` token（紧跟 `(` 时）。
+    builtinBitAnd_, builtinBitOr_, builtinBitXor_,
+    builtinStddevPop_, builtinStddevSamp_, builtinVarPop_, builtinVarSamp_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -1098,12 +1104,24 @@ impl<'a> MyLexer<'a> {
         // 聚合函数：TiDB scanner 只在函数名**紧跟** `(` 时把 `COUNT`/`SUM`/
         // `MIN`/`MAX`/`GROUP_CONCAT` 映射到 `builtin*` token（不跳过空白）。
         // `AVG` 在语法里用的是非保留字 token `avg`，两种位置同一 token。
+        // 聚合/JOIN 剩余片：位聚合 `BIT_AND/BIT_OR/BIT_XOR` 与方差族
+        // `STDDEV_POP/STDDEV_SAMP/VAR_POP/VAR_SAMP` 同款（上游 TiDBKeyword
+        // 节的 `builtin*` token；非 `(` 位置与 MySQL/TiDB 一致仍是普通
+        // 标识符——上游 UnReservedKeyword 节的同名 keyword token 经
+        // `Identifier` 规则等价于标识符，故不进 keyword_sym 表）。
         let aggregate_sym = match upper.as_deref() {
             Some("COUNT") if self.b(end) == b'(' => Some(builtinCount_),
             Some("SUM") if self.b(end) == b'(' => Some(builtinSum_),
             Some("MIN") if self.b(end) == b'(' => Some(builtinMin_),
             Some("MAX") if self.b(end) == b'(' => Some(builtinMax_),
             Some("GROUP_CONCAT") if self.b(end) == b'(' => Some(builtinGroupConcat_),
+            Some("BIT_AND") if self.b(end) == b'(' => Some(builtinBitAnd_),
+            Some("BIT_OR") if self.b(end) == b'(' => Some(builtinBitOr_),
+            Some("BIT_XOR") if self.b(end) == b'(' => Some(builtinBitXor_),
+            Some("STDDEV_POP") if self.b(end) == b'(' => Some(builtinStddevPop_),
+            Some("STDDEV_SAMP") if self.b(end) == b'(' => Some(builtinStddevSamp_),
+            Some("VAR_POP") if self.b(end) == b'(' => Some(builtinVarPop_),
+            Some("VAR_SAMP") if self.b(end) == b'(' => Some(builtinVarSamp_),
             _ => None,
         };
         if let Some(sym) = aggregate_sym {

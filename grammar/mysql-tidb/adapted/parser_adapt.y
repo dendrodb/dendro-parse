@@ -158,8 +158,9 @@ use crate::dialect::my::ast;
 	leading           "LEADING"
 	leave             "LEAVE"
 	left              "LEFT"
-	/* JOIN 片新增：TiDB v8.5 语法没有 LATERAL；本 token 仅用于把
-	   `LATERAL (…)` 派生表显式拒绝（MySQL 8 里 LATERAL 是保留字）。 */
+	/* JOIN 片新增：TiDB v8.5 语法没有 LATERAL（聚合/JOIN 剩余片复核：
+	   parser.y 全文 grep LATERAL 零命中）；本 token 仅用于把 `LATERAL (…)`
+	   派生表显式拒绝（MySQL 8 里 LATERAL 是保留字）。 */
 	lateral           "LATERAL"
 	/* 普通函数片：SQL 标准 `FILTER (WHERE …)` 在 TiDB/MySQL 语法里没有产生式。
 	   本 token 只在词法器看到 `FILTER (` 时产出，供 `SimpleExpr` 的显式拒绝
@@ -14229,7 +14230,37 @@ match v_avg_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`BIT_AND(expr)` 直译（含 `OVER` 窗口形态；canonical 小写 `bit_and`，与 TiDB `ast.AggFunc` 常量同义）。位聚合没有 `DISTINCT` 修饰备选（语法无该产生式）；上游两分支均不写 `Distinct`（goyacc 零值 = false）。
+let v_bitand_arg: ast::Expr = $3;
+let v_bitand_win_item: ast::Item = $5;
+match v_bitand_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "bit_and".to_string(),
+            args: vec![v_bitand_arg],
+            distinct: false,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_bitand_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "bit_and".to_string(),
+            args: vec![v_bitand_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_bitand_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@5, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinBitAnd '(' "ALL" Expression ')' OptWindowingClause
 	{
@@ -14240,7 +14271,37 @@ match v_avg_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`BIT_AND(ALL expr)` 与无修饰同构（`ALL` 不进 AST，上游同款）。
+let v_bitand_arg: ast::Expr = $4;
+let v_bitand_win_item: ast::Item = $6;
+match v_bitand_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "bit_and".to_string(),
+            args: vec![v_bitand_arg],
+            distinct: false,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_bitand_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "bit_and".to_string(),
+            args: vec![v_bitand_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_bitand_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinBitOr '(' Expression ')' OptWindowingClause
 	{
@@ -14251,7 +14312,37 @@ match v_avg_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`BIT_OR(expr)` 直译（含 `OVER` 窗口形态；canonical 小写 `bit_or`，与 TiDB `ast.AggFunc` 常量同义）。位聚合没有 `DISTINCT` 修饰备选（语法无该产生式）；上游两分支均不写 `Distinct`（goyacc 零值 = false）。
+let v_bitor_arg: ast::Expr = $3;
+let v_bitor_win_item: ast::Item = $5;
+match v_bitor_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "bit_or".to_string(),
+            args: vec![v_bitor_arg],
+            distinct: false,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_bitor_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "bit_or".to_string(),
+            args: vec![v_bitor_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_bitor_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@5, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinBitOr '(' "ALL" Expression ')' OptWindowingClause
 	{
@@ -14262,7 +14353,37 @@ match v_avg_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`BIT_OR(ALL expr)` 与无修饰同构（`ALL` 不进 AST，上游同款）。
+let v_bitor_arg: ast::Expr = $4;
+let v_bitor_win_item: ast::Item = $6;
+match v_bitor_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "bit_or".to_string(),
+            args: vec![v_bitor_arg],
+            distinct: false,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_bitor_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "bit_or".to_string(),
+            args: vec![v_bitor_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_bitor_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinBitXor '(' Expression ')' OptWindowingClause
 	{
@@ -14273,7 +14394,37 @@ match v_avg_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$3}}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`BIT_XOR(expr)` 直译（含 `OVER` 窗口形态；canonical 小写 `bit_xor`，与 TiDB `ast.AggFunc` 常量同义）。位聚合没有 `DISTINCT` 修饰备选（语法无该产生式）；上游两分支均不写 `Distinct`（goyacc 零值 = false）。
+let v_bitxor_arg: ast::Expr = $3;
+let v_bitxor_win_item: ast::Item = $5;
+match v_bitxor_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "bit_xor".to_string(),
+            args: vec![v_bitxor_arg],
+            distinct: false,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_bitxor_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "bit_xor".to_string(),
+            args: vec![v_bitxor_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_bitxor_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@5, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinBitXor '(' "ALL" Expression ')' OptWindowingClause
 	{
@@ -14284,7 +14435,37 @@ match v_avg_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`BIT_XOR(ALL expr)` 与无修饰同构（`ALL` 不进 AST，上游同款）。
+let v_bitxor_arg: ast::Expr = $4;
+let v_bitxor_win_item: ast::Item = $6;
+match v_bitxor_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "bit_xor".to_string(),
+            args: vec![v_bitxor_arg],
+            distinct: false,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_bitxor_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "bit_xor".to_string(),
+            args: vec![v_bitxor_arg],
+            distinct: false,
+            ignore_null: false,
+            from_last: false,
+            spec: v_bitxor_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinCount '(' DistinctKwd ExpressionList ')'
 	{
@@ -14682,7 +14863,46 @@ match v_sum_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: ast.AggFuncStddevPop, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`STDDEV_POP([DISTINCT] expr)` 直译（含 `OVER` 窗口形态）。名称用上游显式写的 `ast.AggFuncStddevPop`（canonical 小写 `stddev_pop`），支持 `DISTINCT`。
+let v_stddevpop_opt_item: ast::Item = $3;
+let v_stddevpop_distinct = match v_stddevpop_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_stddevpop_arg: ast::Expr = $4;
+let v_stddevpop_win_item: ast::Item = $6;
+match v_stddevpop_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "stddev_pop".to_string(),
+            args: vec![v_stddevpop_arg],
+            distinct: v_stddevpop_distinct,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_stddevpop_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "stddev_pop".to_string(),
+            args: vec![v_stddevpop_arg],
+            distinct: v_stddevpop_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_stddevpop_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinStddevSamp '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -14693,7 +14913,46 @@ match v_sum_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`STDDEV_SAMP([DISTINCT] expr)` 直译（含 `OVER` 窗口形态）。上游名称取 `$1`（token 文本）；本片按 TiDB `ast.AggFuncStddevSamp` 常量写 canonical 小写 `stddev_samp`（与 SUM/COUNT 片同名约定），支持 `DISTINCT`。
+let v_stddevsamp_opt_item: ast::Item = $3;
+let v_stddevsamp_distinct = match v_stddevsamp_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_stddevsamp_arg: ast::Expr = $4;
+let v_stddevsamp_win_item: ast::Item = $6;
+match v_stddevsamp_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "stddev_samp".to_string(),
+            args: vec![v_stddevsamp_arg],
+            distinct: v_stddevsamp_distinct,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_stddevsamp_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "stddev_samp".to_string(),
+            args: vec![v_stddevsamp_arg],
+            distinct: v_stddevsamp_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_stddevsamp_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinVarPop '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -14704,7 +14963,46 @@ match v_sum_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: ast.AggFuncVarPop, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`VAR_POP([DISTINCT] expr)` 直译（含 `OVER` 窗口形态）。名称用上游显式写的 `ast.AggFuncVarPop`（canonical 小写 `var_pop`），支持 `DISTINCT`。
+let v_varpop_opt_item: ast::Item = $3;
+let v_varpop_distinct = match v_varpop_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_varpop_arg: ast::Expr = $4;
+let v_varpop_win_item: ast::Item = $6;
+match v_varpop_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "var_pop".to_string(),
+            args: vec![v_varpop_arg],
+            distinct: v_varpop_distinct,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_varpop_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "var_pop".to_string(),
+            args: vec![v_varpop_arg],
+            distinct: v_varpop_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_varpop_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	builtinVarSamp '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -14715,7 +15013,46 @@ match v_sum_win_item {
 // C: 			$$ = &ast.AggregateFuncExpr{F: $1, Args: []ast.ExprNode{$4}, Distinct: $3.(bool)}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 聚合/窗口剩余片：`VAR_SAMP([DISTINCT] expr)` 直译（含 `OVER` 窗口形态）。上游名称取 `$1`（token 文本）；本片按 TiDB `ast.AggFuncVarSamp` 常量写 canonical 小写 `var_samp`（与 SUM/COUNT 片同名约定），支持 `DISTINCT`。
+let v_varsamp_opt_item: ast::Item = $3;
+let v_varsamp_distinct = match v_varsamp_opt_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_varsamp_arg: ast::Expr = $4;
+let v_varsamp_win_item: ast::Item = $6;
+match v_varsamp_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "var_samp".to_string(),
+            args: vec![v_varsamp_arg],
+            distinct: v_varsamp_distinct,
+            order: None,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    ast::Item::WindowSpec(v_varsamp_spec) => {
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "var_samp".to_string(),
+            args: vec![v_varsamp_arg],
+            distinct: v_varsamp_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_varsamp_spec,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@6, "unsupported: aggregate function window (OVER)");
+        YYERROR();
+    }
+}
 }
 |	"JSON_ARRAYAGG" '(' Expression ')' OptWindowingClause
 	{
@@ -17372,9 +17709,24 @@ let v_prec_expr = match ast::expr_from_num_literal(v_prec_num_item, @1.first) {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: $2, Unit: $3.(ast.TimeUnitType)}
 
-// `INTERVAL` 帧边界需要 TimeUnit AST，本片显式拒绝。
-  yyerror(&@1, "unsupported: WINDOW frame INTERVAL");
-  YYERROR();
+// 聚合/窗口剩余片：`INTERVAL <expr> <unit> PRECEDING` 帧边界直译。上游 `FrameBound.Unit` 为 `ast.TimeUnitType`、`Expr` 为完整 `Expression`（与日期算术同形）；本片以 `FrameBound.unit: Option<TimeUnit>`（TimeUnit 枚举）+ `expr` 承载，canonical 平铺输出 `INTERVAL <amount> <UNIT> PRECEDING`。
+let v_fint_expr: ast::Expr = $2;
+let v_fint_unit_item: ast::Item = $3;
+let v_fint_unit = match v_fint_unit_item {
+    ast::Item::TimeUnit(u) => u,
+    _ => {
+        yyerror(&@3, "unsupported: INTERVAL time unit");
+        YYERROR();
+        ast::TimeUnit::Second
+    }
+};
+(yyval).item = ast::Item::FrameBound(ast::FrameBound {
+    type_: ast::FrameBoundType::Preceding,
+    unbounded: false,
+    expr: Some(Box::new(v_fint_expr)),
+    unit: Some(v_fint_unit),
+    offset: @1.first,
+});
 }
 |	"CURRENT" "ROW"
 	{
@@ -17465,9 +17817,24 @@ let v_foll_expr = match ast::expr_from_num_literal(v_foll_num_item, @1.first) {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: $2, Unit: $3.(ast.TimeUnitType)}
 
-// `INTERVAL` 帧边界需要 TimeUnit AST，本片显式拒绝。
-  yyerror(&@1, "unsupported: WINDOW frame INTERVAL");
-  YYERROR();
+// 聚合/窗口剩余片：`INTERVAL <expr> <unit> FOLLOWING` 帧边界直译。上游 `FrameBound.Unit` 为 `ast.TimeUnitType`、`Expr` 为完整 `Expression`（与日期算术同形）；本片以 `FrameBound.unit: Option<TimeUnit>`（TimeUnit 枚举）+ `expr` 承载，canonical 平铺输出 `INTERVAL <amount> <UNIT> FOLLOWING`。
+let v_fint_expr: ast::Expr = $2;
+let v_fint_unit_item: ast::Item = $3;
+let v_fint_unit = match v_fint_unit_item {
+    ast::Item::TimeUnit(u) => u,
+    _ => {
+        yyerror(&@3, "unsupported: INTERVAL time unit");
+        YYERROR();
+        ast::TimeUnit::Second
+    }
+};
+(yyval).item = ast::Item::FrameBound(ast::FrameBound {
+    type_: ast::FrameBoundType::Following,
+    unbounded: false,
+    expr: Some(Box::new(v_fint_expr)),
+    unit: Some(v_fint_unit),
+    offset: @1.first,
+});
 }
 
 OptWindowingClause:
@@ -18189,9 +18556,10 @@ $$ = ast::Item::TableSource(ast::TableSource {
 // C: 		resultNode := $1.(*ast.SubqueryExpr).Query
 // C: 		$$ = &ast.TableSource{Source: resultNode, AsName: $2.(model.CIStr)}
 
-// 派生表：`(SELECT …) [AS] alias`。MySQL 要求派生表必须有别名；上游
-// AST 允许空 AsName（语义层再报错），本片在解析层显式拒绝缺别名形态，
-// 保证 canonical 输出一定可再解析。
+// 派生表：`(SELECT …) [AS] alias`。上游 `TableAsNameOpt` 可选，缺别名时
+// `AsName` 是空 `model.CIStr`（语义/计划层才补名），本片同构接受：空别名
+// 进入 AST，canonical 输出无别名形态（再解析仍同构）。聚合/JOIN 剩余片
+// 起由显式拒绝改为直译。
 let v_sub_expr: ast::Expr = $1;
 let v_sub = match v_sub_expr {
     ast::Expr::SubqueryExpr(s) => s,
@@ -18214,10 +18582,6 @@ let v_as_name = match v_alias_item {
         String::new()
     }
 };
-if v_as_name.is_empty() {
-    yyerror(&@1, "unsupported: derived table without alias");
-    YYERROR();
-}
 $$ = ast::Item::TableSource(ast::TableSource {
     source: v_sub.query,
     as_name: v_as_name,
@@ -29757,7 +30121,10 @@ $$ = ast::Item::Join(ast::Join {
 }
 
 TableFactor:
-	/* MySQL 8 的 LATERAL 派生表；TiDB v8.5 语法不识别，显式拒绝。
+	/* MySQL 8 的 LATERAL 派生表；TiDB v8.5 parser.y 全文（含 hint 语法）
+	   没有 LATERAL 产生式（聚合/JOIN 剩余片核对：grep LATERAL 零命中），
+	   上游对 `LATERAL (SELECT …) d` 直接报语法错误。本 token 仅用于把该
+	   形态显式拒绝（比裸语法错误更精确，不猜测语义）。
 	   `FROM t, LATERAL (...)` 与 `FROM t JOIN LATERAL (...)` 都经 TableRef
 	   → TableFactor 到达这里。 */
 	"LATERAL" SubSelect TableAsNameOpt
@@ -29772,7 +30139,10 @@ TableFactor:
   yyerror(&@1, "unsupported: LATERAL derived table");
   YYERROR();
 }
-|	/* 表函数（如 `FROM f()`）不在 TiDB v8.5 / 本片范围；显式拒绝。 */
+|	/* 表函数（`FROM f()` / `FROM f(args)`，如 MySQL 8 的 JSON_TABLE）
+	   不在 TiDB v8.5 parser.y 范围（聚合/JOIN 剩余片核对：无
+	   TableFunc/JSON_TABLE 产生式），显式拒绝；消息即上游语法边界的
+	   忠实描述。 */
 	Identifier '(' ')' TableAsNameOpt
 	{
 

@@ -32,24 +32,25 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 第十六片完成（2026-12-13） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（58,140 行，sha256 `206a49f6…`，1,445 桩，动作臂 2,185）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；第十四片补 CHECK/FOREIGN KEY/GENERATED IDENTITY/CTAS/CREATE VIEW/索引选项（CONCURRENTLY/USING/INCLUDE/WHERE/表达式键/COLLATE）/ALTER RENAME·ALTER COLUMN TYPE·SET/DROP DEFAULT·ADD CONSTRAINT；第十五片补 类型矩阵（CHAR/CHARACTER、DECIMAL/NUMERIC、REAL/DOUBLE PRECISION、TIME/TIMESTAMP [WITH TIME ZONE]、SERIAL 族、BYTEA/JSON/JSONB/INET/MONEY/INTERVAL、数组 `INT[]`、`pg_catalog` 限定与用户定义类型）/列 `COLLATE`/生成列 `GENERATED ALWAYS AS (expr) STORED`/`DEFERRABLE`/`ALTER COLUMN SET|DROP NOT NULL`/`RENAME CONSTRAINT`/索引 opclass；第十六片补 表达式谓词族与 SQL 特殊函数（`[NOT] SIMILAR TO [ESCAPE]`、`IS [NOT] DISTINCT FROM`（a_expr/b_expr）、`AT TIME ZONE`、`COALESCE`/`NULLIF`/`GREATEST`/`LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/`POSITION`/`OVERLAY`；`CURRENT_DATE` 等值函数与 XML/JSON 族仍显式拒绝）。union 瘦身（istmt/onconflict/with/jqual 改堆承载）使 `yyparse` 栈帧 ~2.05 MiB → ~1.45 MiB。账本 `docs/ACTION-TRANSLATION.md` |
-| P2 MySQL | 🚧 第十六片完成（2026-12-13） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（62,156 行，sha256 `fcb7933e…`，1,297 桩，`yyerror(` 638，动作臂 1,989）。词法 + AST + 动作直译 527 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 + 查询组合片 26 + JOIN/DML 扩展片 13 + 窗口/关键字函数片 63 + DDL 类型片 54 + DML/查询杂项片 25 + 算术补全/CAST 剩余目标片 44）+ 显式拒绝 148 臂 + 防御性拒绝 487 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`、位运算 `| & ^ << >>`、`DIV`/`MOD`、`||`/`&&`、`expr ± INTERVAL n unit` 日期算术）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`）、关键字函数（`COALESCE`/`LEFT`/`RIGHT`/`MOD`；`IF(...)` 等非白名单仍显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 目标已直译、VECTOR 目标/ARRAY 后缀/CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`，含 `DISTINCT`/`ALL`、`OVER` 窗口（命名 `WINDOW`/帧/`ROW_NUMBER` 等具名窗口函数）与 adapt 扩展 `FILTER`；`GROUP_CONCAT` 的聚合内 ORDER BY/SEPARATOR 自 DML/查询杂项片起直译，OVER 形态仍拒绝）、JOIN（`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`（adapt 扩展）、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；`TABLE t` 含集合操作数自杂项片起直译、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 INSERT…WITH…SELECT；递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）、DML/查询杂项片（多表 `UPDATE t1, t2 SET …`/连接形态、多表 `DELETE t1, t2 FROM …` 与 `DELETE FROM t1 USING …`、`DELETE` 的 `LOW_PRIORITY/HIGH_PRIORITY/DELAYED/QUICK/IGNORE`、`INSERT/REPLACE … SET col = expr, …`、`SELECT … FROM DUAL`（DUAL 不进 AST）、十六进制字面量 `0x…`/`X'…'`、行构造器 `(a, b)`/`ROW(a, b)`（含 `IN ((1,2),(3,4))`）、`TABLE t [ORDER BY] [LIMIT]`（含 `WITH` 前置与集合操作数）；INSERT/UPDATE/REPLACE 优先级、PARTITION/hint/`VALUES (DEFAULT)`/位字面量仍显式拒绝）与 DDL（`CREATE TABLE` 类型矩阵（TINYINT/SMALLINT/MEDIUMINT/INT/INTEGER/BIGINT（+UNSIGNED/ZEROFILL/显示宽度）/DECIMAL/NUMERIC/FLOAT/DOUBLE/REAL/CHAR/VARCHAR/TEXT/BLOB 族/BINARY/VARBINARY/DATE/DATETIME/TIMESTAMP/TIME/BOOL）、可空/默认值/PK/UNIQUE/复合键/ENGINE、`AUTO_INCREMENT`、列/表 `CHECK`（含命名与 `[NOT] ENFORCED`）、CTAS（`CREATE TABLE … [AS] SELECT`）、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]` 与 `ADD PRIMARY KEY|UNIQUE|KEY|CHECK`、`CREATE [OR REPLACE] VIEW … AS SELECT`；LIKE 变体、TEMPORARY、分区、字符集/`CHAR BINARY`、COMMENT/生成列/FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 第十七片完成（2026-12-13） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（62,519 行，sha256 `e63925aa…`，1,287 桩，`yyerror(` 651，动作臂 1,989）。词法 + AST + 动作直译 539 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 + 查询组合片 26 + JOIN/DML 扩展片 13 + 窗口/关键字函数片 63 + DDL 类型片 54 + DML/查询杂项片 25 + 算术补全/CAST 剩余目标片 44 + 聚合/窗口剩余 + JOIN 剩余片 12）+ 显式拒绝 146 臂 + 防御性拒绝 502 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`、位运算 `| & ^ << >>`、`DIV`/`MOD`、`||`/`&&`、`expr ± INTERVAL n unit` 日期算术）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；`STDDEV`/`VARIANCE` 按上游 SumExpr 族边界留普通函数路径）、关键字函数（`COALESCE`/`LEFT`/`RIGHT`/`MOD`；`IF(...)` 等非白名单仍显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 目标已直译、VECTOR 目标/ARRAY 后缀/CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`/`BIT_AND`/`BIT_OR`/`BIT_XOR`/`STDDEV_POP`/`STDDEV_SAMP`/`VAR_POP`/`VAR_SAMP`，含 `DISTINCT`/`ALL`、`OVER` 窗口（命名 `WINDOW`/帧含 `INTERVAL <expr> <unit>` 边界/`ROW_NUMBER` 等具名窗口函数）与 adapt 扩展 `FILTER`；`GROUP_CONCAT` 的聚合内 ORDER BY/SEPARATOR 自 DML/查询杂项片起直译，OVER 形态仍拒绝）、JOIN（`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`（adapt 扩展）、链式/逗号连接/表别名、无别名派生表（上游 `TableAsNameOpt` 可选，canonical 无别名形态；`LATERAL`/表函数为上游语法边界显式拒绝））、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；`TABLE t` 含集合操作数自杂项片起直译、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 INSERT…WITH…SELECT；递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）、DML/查询杂项片（多表 `UPDATE t1, t2 SET …`/连接形态、多表 `DELETE t1, t2 FROM …` 与 `DELETE FROM t1 USING …`、`DELETE` 的 `LOW_PRIORITY/HIGH_PRIORITY/DELAYED/QUICK/IGNORE`、`INSERT/REPLACE … SET col = expr, …`、`SELECT … FROM DUAL`（DUAL 不进 AST）、十六进制字面量 `0x…`/`X'…'`、行构造器 `(a, b)`/`ROW(a, b)`（含 `IN ((1,2),(3,4))`）、`TABLE t [ORDER BY] [LIMIT]`（含 `WITH` 前置与集合操作数）；INSERT/UPDATE/REPLACE 优先级、PARTITION/hint/`VALUES (DEFAULT)`/位字面量仍显式拒绝）与 DDL（`CREATE TABLE` 类型矩阵（TINYINT/SMALLINT/MEDIUMINT/INT/INTEGER/BIGINT（+UNSIGNED/ZEROFILL/显示宽度）/DECIMAL/NUMERIC/FLOAT/DOUBLE/REAL/CHAR/VARCHAR/TEXT/BLOB 族/BINARY/VARBINARY/DATE/DATETIME/TIMESTAMP/TIME/BOOL）、可空/默认值/PK/UNIQUE/复合键/ENGINE、`AUTO_INCREMENT`、列/表 `CHECK`（含命名与 `[NOT] ENFORCED`）、CTAS（`CREATE TABLE … [AS] SELECT`）、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]` 与 `ADD PRIMARY KEY|UNIQUE|KEY|CHECK`、`CREATE [OR REPLACE] VIEW … AS SELECT`；LIKE 变体、TEMPORARY、分区、字符集/`CHAR BINARY`、COMMENT/生成列/FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 - **P2 MySQL 语料/fuzz（2026-12-13）**：`tests/my_corpus.rs` 对
-  `tests/corpus/my_compat.txt`（548 distinct canonical statements，覆盖
-  SELECT/字面量/运算符/函数/CASE/CAST/聚合（含 GROUP_CONCAT 排序）/JOIN（含
-  NATURAL/USING/FULL/STRAIGHT_JOIN）/GROUP/HAVING/ORDER/LIMIT/集合运算（含
+  `tests/corpus/my_compat.txt`（579 distinct canonical statements，覆盖
+  SELECT/字面量/运算符/函数/CASE/CAST/聚合（含 GROUP_CONCAT 排序与
+  BIT/STDDEV/VAR 聚合族）/JOIN（含 NATURAL/USING/FULL/STRAIGHT_JOIN 与
+  无别名派生表）/GROUP/HAVING/ORDER/LIMIT/集合运算（含
   `TABLE` 操作数）/查询组合/DML（含 REPLACE/ON DUPLICATE/IGNORE/
   UPDATE-DELETE ORDER+LIMIT/多表 UPDATE/DELETE/`INSERT … SET`/DELETE 修饰）/
-  窗口（OVER/WINDOW/帧/具名窗口函数）/聚合 DISTINCT/FILTER/关键字函数/
-  IS TRUE/DDL 类型片（列选项/CHECK/视图/CTAS/类型矩阵/CAST BINARY）/
-  DUAL/十六进制/行构造器/`TABLE t`/多语句/位运算与 `INTERVAL` 算术/CAST
-  YEAR·JSON·DOUBLE·FLOAT）做
-  parse→unparse→parse：**checked 520，gaps 28**
-  （3 个旧 CAST gap 转 checked + 5 个新负例 gap——`CAST … VECTOR`、
-  `DATE_ADD(…)`/`ADDDATE(…)` 函数形态、`INTERVAL (expr) UNIT` 括号化
-  数量、裸写 `interval` 列名；28 个全部为显式未支持族——含既有
-  ENUM/SET/JSON/BIT/YEAR/VECTOR 列类型、`CHAR BINARY`、视图修饰、
-  `CAST … BIT/VECTOR` 与派生表无别名/表函数等负例；
+  窗口（OVER/WINDOW/帧含 `INTERVAL` 边界/具名窗口函数）/聚合 DISTINCT/FILTER/
+  关键字函数/IS TRUE/DDL 类型片（列选项/CHECK/视图/CTAS/类型矩阵/
+  CAST BINARY）/DUAL/十六进制/行构造器/`TABLE t`/多语句/位运算与
+  `INTERVAL` 算术/CAST YEAR·JSON·DOUBLE·FLOAT）做
+  parse→unparse→parse：**checked 544，gaps 35**
+  （第十七片：2 个旧无别名派生表 gap 转 checked + 9 个新负例 gap——
+  `FROM f(a)`、`LATERAL` 两形态、`BIT_AND(DISTINCT …)`、`STDDEV_POP(a, b)`
+  、单边界 `FOLLOWING`、`BETWEEN` 缺 `AND`、帧 `?`、`GROUP_CONCAT … OVER`；
+  35 个全部为显式未支持族——含既有 ENUM/SET/JSON/BIT/YEAR/VECTOR 列类型、
+  `CHAR BINARY`、视图修饰、`CAST … BIT/VECTOR` 与表函数等负例；
   `tests/corpus/my_compat.gaps` 快照必须逐行一致，`UPDATE_GAPS=1` 重生成）；
   AST（含 offset 字节位置）与二次 unparse 均要求不动点。
   `tests/my_fuzz.rs` 用 std-only xorshift64（种子 `0x9E3779B97F4A7C15`）
@@ -1345,6 +1346,65 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
   BitExpr + 28 TimeUnit + 5 CastType + 1 新增 adapt 臂）、纯拒绝 163 →
   148（−15）、防御 482 → 487（+5）；动作臂 1,988 → 1,989（+1 新产生式）。
   生成物 61,835 → 62,156 行，sha256 `fcb7933e…`（两次同 hash）。全量
+  `cargo test -p dendro-parse`（16G 门禁）通过。
+
+
+### MySQL P2 第十七片：聚合/窗口剩余 + JOIN 剩余（位聚合/方差族/帧 INTERVAL 边界/无别名派生表，2026-12-13）
+
+- **语法/AST**：`SumExpr` 的 10 个原桩直译——位聚合
+  `BIT_AND/BIT_OR/BIT_XOR` 各 2 臂（普通 + `"ALL"`，位聚合没有 `DISTINCT`
+  修饰备选）与方差族 `STDDEV_POP/STDDEV_SAMP/VAR_POP/VAR_SAMP` 各 1 臂
+  （`BuggyDefaultFalseDistinctOpt`，支持 `DISTINCT`；`STDDEV_POP`/`VAR_POP`
+  上游动作显式写 `ast.AggFuncStddevPop`/`AggFuncVarPop`，本片按 TiDB
+  `ast.AggFunc*` 常量写 canonical 小写名）；全部带 `OptWindowingClause`
+  双分支（无 `OVER` → `AggregateFuncExpr`，有 → `WindowFuncExpr`）。
+  窗口帧 `WindowFrameStart`（1751）/`WindowFrameBound`（1758）的
+  `"INTERVAL" Expression TimeUnit PRECEDING/FOLLOWING` 2 纯拒绝臂转直译：
+  `FrameBound.unit` 自 `Option<String>` 改为 `Option<TimeUnit>`（`TimeUnit`
+  规则 = `TimestampUnit`（简单单位 + `YEAR` + `SQL_TSI_*`）+ 11 复合单位，
+  与日期算术同一非终结符）。`TableFactor: SubSelect TableAsNameOpt`（1794）
+  移除无别名拒绝——上游 `TableAsNameOpt` 可选（空 `AsName` 进 AST，
+  语义层才补名），canonical 保持无别名形态。词法器新增 7 个上下文聚合
+  token（`BIT_AND`/`BIT_OR`/`BIT_XOR`/`STDDEV_POP`/`STDDEV_SAMP`/`VAR_POP`/
+  `VAR_SAMP` 仅在紧跟 `(` 时产出 `builtin*`，非 `(` 位置仍是标识符——上游
+  TiDBKeyword/UnReservedKeyword 双 token 同款）；unparse `KEYWORDS` 反引号
+  集合同步。
+- **上游边界核对（保持精确拒绝）**：`LATERAL`——parser.y **全文**（含
+  hint 语法）grep 零命中，上游对 `LATERAL (SELECT …) d` 直接语法错误，
+  拒绝臂保留为该边界的精确描述；表函数——无 `TableFunc`/`JSON_TABLE`
+  产生式，`FROM f()`/`FROM f(a)` 拒绝保留；普通函数
+  `FILTER (WHERE …)`——上游无 FILTER 产生式（`FunctionCallGeneric FILTER`
+  不存在；聚合 FILTER 是 adapt 扩展），拒绝保留；`STDDEV(a)`/`VARIANCE(a)`
+  ——上游 `SumExpr` 族没有这两个臂（`variance`/`stddev` token 除声明外
+  零使用），parse 级为普通函数调用，本片保持普通函数路径不私自扩成聚合。
+- **canonical**：聚合名大写（`BIT_AND(a)`、`STDDEV_POP(DISTINCT a)`，窗口
+  渲染同表，再解析仍得小写 `f`）；帧 `INTERVAL` 边界平铺输出
+  `INTERVAL <amount> <UNIT> PRECEDING/FOLLOWING`（数量是完整 `Expression`
+  不加括号，`SQL_TSI_YEAR` → `YEAR`）；无别名派生表省略 `AS`（再解析
+  同构）；裸 `bit_and`/`stddev_pop` 列名 canonical 反引号化（上下文
+  关键字，同 `COUNT` 约定）。
+- **仍显式拒绝/语法错误**：`BIT_AND(DISTINCT …)`（位聚合无 DISTINCT
+  备选，Syntax span = `DISTINCT`）；`STDDEV_POP(a, b)`（单实参产生式，
+  span = `,`）；单边界 `ROWS n FOLLOWING`（`WindowFrameStart` 无
+  FOLLOWING 备选——`WindowFrameExtent` 只有 `WindowFrameStart` 与
+  `WindowFrameBetween`，上游同形，Syntax span = `FOLLOWING`）；`BETWEEN`
+  缺 `AND`（Syntax）；帧 `?`（未词法化，`unexpected character "?"`）；
+  `ROWS INTERVAL DAY PRECEDING`（数量缺失，`DAY` 被当列名 Expression，
+  span = `PRECEDING`）；`JSON_*AGG`/`APPROX_*` 保持原桩（本片范围外）。
+- **测试**：新增 `tests/my_agg_join_rest_roundtrip.rs` 10 个测试函数
+  （聚合正例/AST 形状/裸标识符、帧 INTERVAL 正例与形状、无别名派生表
+  四形态、LATERAL/表函数/FILTER/GROUP_CONCAT-OVER 拒绝 span、帧与
+  实参语法边界 span）；更新 `tests/my_compose_roundtrip.rs` 的派生表
+  拒绝断言为直译断言（`derived_table_requires_alias` →
+  `derived_table_alias_opt_is_upstream_faithful`）。
+- **语料**：`tests/corpus/my_compat.txt` 548 → 579 distinct（+31），
+  checked 520 → 544（+24），gaps 28 → 35（−2 旧无别名派生表 gap +
+  9 新负例 gap）。
+- **统计**：`TODO(adapt)` 1,297 → 1,287（−10：位聚合 6 + 方差族 4）；
+  `yyerror(` 638 → 651（+13：新增 16 处防御校验 − 移除 derived-table-alias
+  1 处 − 帧 INTERVAL 2 处纯拒绝转防御）；已直译 527 → 539（+12）、纯拒绝
+  148 → 146（−2）、防御 487 → 502（+15）；动作臂 1,989 不变（无新产生式）。
+  生成物 62,156 → 62,519 行，sha256 `e63925aa…`（两次同 hash）。全量
   `cargo test -p dendro-parse`（16G 门禁）通过。
 
 
