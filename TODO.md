@@ -178,18 +178,23 @@
       [docs/ACTION-TRANSLATION-MYSQL.md](docs/ACTION-TRANSLATION-MYSQL.md)。
   - 原“`sql_yacc.yy @ mysql-8.0.46` + `%expect 63`”条目已过时：MySQL 官方
     语法为 GPLv2-only，仅作行为参考；语法/表/动作一律来自 TiDB 源。
-  - 下一步：位运算/`DIV`/`||`/`INTERVAL` 算术 → CAST 剩余目标
-    （YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR，BINARY/CHAR 已完成）→
-    聚合/窗口剩余（GROUP_CONCAT OVER（上游丢聚合内 ORDER BY，保持拒绝）、
-    BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、普通函数 FILTER）→
-    JOIN 剩余（LATERAL/表函数、派生表无别名）→
-    DML 剩余（INSERT/UPDATE/REPLACE 优先级消费、PARTITION、`VALUES (DEFAULT)`、
-    table optimizer hint；多表 UPDATE/DELETE/`DELETE IGNORE`/`INSERT … SET`
-    已完成）→
-    DDL 剩余（CREATE TABLE LIKE、分区、字符集/`CHAR BINARY`、生成列、FK、
-    函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION、
-    ALTER MODIFY/CHANGE/DROP INDEX）；并生成 MySQL 侧 `rules_gen.rs`
-    （`R_*`/`RULE_TEXT`）对齐 PG 账本检索。
+  - 下一步：
+    - [x] 多表 UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`、
+      `FROM DUAL`/十六进制字面量/行构造器/`TABLE t`/`GROUP_CONCAT`
+      排序（第十五片：DML/查询杂项，2026-12-13）
+    - [ ] 位运算/`DIV`/`||`/`INTERVAL` 算术
+    - [ ] CAST 剩余目标（YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR；
+      BINARY/CHAR 已完成）
+    - [ ] 聚合/窗口剩余（GROUP_CONCAT OVER——上游丢聚合内 ORDER BY，
+      保持拒绝、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、
+      普通函数 FILTER）
+    - [ ] JOIN 剩余（LATERAL/表函数、派生表无别名）
+    - [ ] DML 剩余（INSERT/UPDATE/REPLACE 优先级消费、PARTITION、
+      `VALUES (DEFAULT)`、table optimizer hint）
+    - [ ] DDL 剩余（CREATE TABLE LIKE、分区、字符集/`CHAR BINARY`、生成列、
+      FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION、
+      ALTER MODIFY/CHANGE/DROP INDEX）
+    - [ ] 生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）对齐 PG 账本检索
   - 验收：可解析语句覆盖率清单 + golden；未译产生式必须显式 Unsupported，
     禁止静默空值；TiDB 专有特性按 token/语句维度显式拒绝。
 
@@ -460,12 +465,18 @@
     `','`；OVER 形态仍拒绝）、`TABLE t [ORDER BY] [LIMIT]`（含 `WITH` 前置
     与集合操作数）；AST 扩展见账本 §3.14。INSERT/UPDATE/REPLACE 优先级、
     位字面量、`_charset` 引导 hex、`VALUES (DEFAULT)` 仍显式拒绝。
-  - 下一批：位运算/`DIV`/`||`/`INTERVAL` 算术 → CAST 剩余目标
-    （YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR；BINARY/CHAR 已完成）→
-    聚合/窗口剩余（GROUP_CONCAT OVER（上游丢聚合内
-    ORDER BY，保持拒绝）、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、
-    普通函数 FILTER）→ JOIN 剩余（LATERAL/表函数）→ 变量/参数 → DML 剩余
-    （INSERT/UPDATE/REPLACE 优先级消费、PARTITION、`VALUES (DEFAULT)`、
-    hint；多表 UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET` 已完成）→
-    生成 MySQL `rules_gen.rs`。
+  - 下一批：
+    - [x] 多表 UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`、
+      `FROM DUAL`/十六进制/行构造器/`TABLE t`/`GROUP_CONCAT` 排序
+      （第十五片：DML/查询杂项，2026-12-13）
+    - [ ] 位运算/`DIV`/`||`/`INTERVAL` 算术
+    - [ ] CAST 剩余目标（YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR；
+      BINARY/CHAR 已完成）
+    - [ ] 聚合/窗口剩余（GROUP_CONCAT OVER——上游丢聚合内 ORDER BY，
+      保持拒绝、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、
+      普通函数 FILTER）
+    - [ ] JOIN 剩余（LATERAL/表函数）→ 变量/参数
+    - [ ] DML 剩余（INSERT/UPDATE/REPLACE 优先级消费、PARTITION、
+      `VALUES (DEFAULT)`、hint）
+    - [ ] 生成 MySQL `rules_gen.rs`
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。
