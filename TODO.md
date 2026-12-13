@@ -51,10 +51,10 @@
   - 验收：PG 16 常用语句（SELECT/DML/DDL/CTE/窗口/事务）AST 与上游 `pg_query` 对齐；
     golden 语料 + 错误位置测试。
 
-- [ ] **PP2 PG 验收语料与缺口清单**
+- [x] **PP2 PG 验收语料与缺口清单**（2026-12-13 oracle 对齐达成）
   - 要求：建立 PG slt/golden 语料，逐语句标注 supported/unsupported；禁止静默降级。
-  - 现状（2026-12-12 第十五片）：`tests/pg_corpus.rs` 语料 667 条语句
-    （627 checked + 40 gaps，快照 `tests/corpus/pg_compat.gaps`）；
+  - 现状（2026-12-13 第十七片）：`tests/pg_corpus.rs` 语料 721 条语句
+    （683 checked + 38 gaps，快照 `tests/corpus/pg_compat.gaps`）；
     `tests/pg_fuzz.rs` 2100 次确定性无 panic fuzz。fuzz 暴露并修复
     未闭合块注释 EOF 死循环与词法错误消息双前缀两个真 bug。
   - oracle（2026-12-13）：真实 PostgreSQL 16.11 服务器（mise，与 grammar

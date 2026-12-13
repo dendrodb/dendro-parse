@@ -1,0 +1,3611 @@
+{
+ "tool": "PostgreSQL 16.11 server (mise install; matches grammar lock REL_16_16 major version)",
+ "criterion": "syntax validity: psql error contains 'syntax error' => syntax-error; other SQLSTATE classes are execution-level",
+ "statements": [
+  {
+   "sql": "SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 0",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 42",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT -1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT +1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1.5",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT -1.5",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1e3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 'x'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 'it''s'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT ''",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT TRUE, FALSE, NULL",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT B'1010'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT X'1f'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT B'0', X'ff'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT col",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"col\" does not exist"
+  },
+  {
+   "sql": "SELECT schema.col",
+   "verdict": "exec-error",
+   "message": "ERROR:  missing FROM-clause entry for table \"schema\""
+  },
+  {
+   "sql": "SELECT db.schema.col",
+   "verdict": "exec-error",
+   "message": "ERROR:  missing FROM-clause entry for table \"schema\""
+  },
+  {
+   "sql": "SELECT t.*",
+   "verdict": "exec-error",
+   "message": "ERROR:  missing FROM-clause entry for table \"t\""
+  },
+  {
+   "sql": "SELECT *, col",
+   "verdict": "exec-error",
+   "message": "ERROR:  SELECT * with no tables specified is not valid"
+  },
+  {
+   "sql": "SELECT 1 AS one",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 AS select",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT value, bigint",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"value\" does not exist"
+  },
+  {
+   "sql": "SELECT \"select\"",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"select\" does not exist"
+  },
+  {
+   "sql": "SELECT 1; SELECT 'x'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1; SELECT 2; SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a, b, c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a AS x, b AS y",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 AS a, 2 AS b, 3 AS c",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 'a', 'b', 'c'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1, 1.5, 'x', TRUE, NULL",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "VALUES (1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "VALUES (1, 2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "VALUES (1, 2), (3, 4)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "VALUES ('a', TRUE, NULL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a AND b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a OR b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a AND b OR c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a OR b AND c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a AND b AND c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a AND b OR c AND d",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NOT a",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NOT a AND b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NOT (a AND b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT (a OR b) AND c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NOT a IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = b IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IN (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT IN (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IN (1, 2, 3)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a BETWEEN 1 AND 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT BETWEEN 1 AND 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a BETWEEN SYMMETRIC 1 AND 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT BETWEEN SYMMETRIC 1 AND 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a BETWEEN b AND c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a LIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT LIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a ILIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT ILIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a LIKE 'x%' ESCAPE '!'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT LIKE 'x%' ESCAPE '!'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a ILIKE 'x%' ESCAPE '!'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 + 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 - 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 * 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 / 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 % 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 + 2 * 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT (1 + 2) * 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 - 2 - 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 / 2 % 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a + b * c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a * b + c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT -a",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT +a",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT -(a + b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a <> b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a < b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a > b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a <= b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a >= b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = b AND c <> d",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a > 1 OR b < 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a + 1 = b * 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT (a + 1) * (b - 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NOT a IS NULL AND b > 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IN (1, 2) AND b BETWEEN 1 AND 3",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a LIKE 'x%' ESCAPE '!' AND b NOT IN (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a AND b OR NOT c IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a + b * c FROM t GROUP BY a HAVING count(*) > 1 ORDER BY a + 1 LIMIT 1 + 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT f()",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT f(1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f(integer) does not exist"
+  },
+  {
+   "sql": "SELECT f(1, a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT f(1, 'x', TRUE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f(integer, unknown, boolean) does not exist"
+  },
+  {
+   "sql": "SELECT s.f(1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT count(x)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x), avg(x), min(x), max(x)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT min(a) + max(b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*) AS n",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT f(a ORDER BY b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT f(a ORDER BY b DESC NULLS LAST)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT f(g(x), h(y))",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT upper(name), lower(name)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"name\" does not exist"
+  },
+  {
+   "sql": "SELECT pg_catalog.lower(name)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"name\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(price) FROM products",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"products\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*) FROM t GROUP BY k",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*) FROM t GROUP BY k HAVING count(*) > 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t AS x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM s.t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"s.t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM db.s.t",
+   "verdict": "exec-error",
+   "message": "ERROR:  cross-database references are not implemented: \"db.s.t\""
+  },
+  {
+   "sql": "SELECT * FROM ONLY t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t, u AS v",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t, u, v",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE FALSE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE col = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE col <> 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE t.col <> 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE col <= 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a = 1 AND b = 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a = 1 OR b = 2 AND c = 3",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a IN (1, 2) AND b LIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a BETWEEN 1 AND 9",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a NOT BETWEEN 1 AND 9",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE NOT a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a IS NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE (a + b) * 2 > 10",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON t.a = u.a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t LEFT JOIN u ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t RIGHT JOIN u ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t FULL JOIN u ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t CROSS JOIN u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t CROSS JOIN u CROSS JOIN v",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t AS a JOIN u AS b ON a.x = b.x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON TRUE JOIN v ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t LEFT JOIN u ON TRUE RIGHT JOIN v ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON t.a = u.a AND t.b = u.b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (t JOIN u ON TRUE) AS j",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (t JOIN u ON TRUE) AS j JOIN v ON j.a = v.a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN (u JOIN v ON TRUE) ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN (u CROSS JOIN v) ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t, u JOIN v ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t LEFT JOIN u ON t.a = u.a WHERE u.b = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON t.a = u.a JOIN v ON u.b = v.b WHERE v.c > 0",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t AS a CROSS JOIN u AS b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM ONLY t JOIN u ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT t.a, u.b FROM t JOIN u ON t.a = u.b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON TRUE LEFT JOIN v ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t CROSS JOIN u JOIN v ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT DISTINCT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT DISTINCT col FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT DISTINCT ON (col) col, 1 FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT DISTINCT ON (col, 2) 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"col\" does not exist"
+  },
+  {
+   "sql": "SELECT DISTINCT ON (a, b) a, b, c FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 ASC",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 DESC",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 NULLS FIRST",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 NULLS LAST",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY col DESC NULLS LAST",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"col\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 ASC, 2 DESC",
+   "verdict": "exec-error",
+   "message": "ERROR:  ORDER BY position 2 is not in select list"
+  },
+  {
+   "sql": "SELECT col FROM t ORDER BY col LIMIT 5",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT col FROM t ORDER BY col DESC LIMIT 5 OFFSET 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 LIMIT 5",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 LIMIT NULL",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 OFFSET 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 LIMIT 5 OFFSET 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 LIMIT 1 + 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 LIMIT 10 OFFSET 20",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 FETCH FIRST ROW ONLY",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 FETCH FIRST 5 ROWS WITH TIES",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 FETCH FIRST ROW WITH TIES",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 GROUP BY 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 GROUP BY DISTINCT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 GROUP BY col, 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"col\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 HAVING TRUE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 GROUP BY 1 HAVING 1 = 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a, count(*) FROM t GROUP BY a HAVING count(*) > 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a, sum(b) FROM t GROUP BY a ORDER BY a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT DISTINCT ON (col) col, 1 FROM t WHERE col = 1 GROUP BY col HAVING TRUE ORDER BY col DESC NULLS LAST LIMIT 5 OFFSET 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 GROUP BY a, b HAVING a > 1 AND b < 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY a NULLS FIRST, b DESC NULLS LAST LIMIT 10 OFFSET 20",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a ORDER BY count(*) DESC LIMIT 3",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION ALL SELECT 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 INTERSECT SELECT 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 INTERSECT ALL SELECT 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 EXCEPT SELECT 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 EXCEPT ALL SELECT 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 INTERSECT SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 INTERSECT SELECT 2 UNION SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 EXCEPT SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 UNION SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 EXCEPT SELECT 2 EXCEPT SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION ALL SELECT 2 UNION SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 INTERSECT SELECT 2 EXCEPT SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION (SELECT 2 UNION SELECT 3)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "(SELECT 1 UNION SELECT 2) INTERSECT SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION ALL SELECT 2 INTERSECT SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 ORDER BY 1 LIMIT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 LIMIT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION ALL SELECT 2 ORDER BY 2 DESC LIMIT 1 OFFSET 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  ORDER BY position 2 is not in select list"
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 ORDER BY 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION (SELECT 2 ORDER BY 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  ORDER BY position 2 is not in select list"
+  },
+  {
+   "sql": "SELECT 1 UNION (SELECT 2 LIMIT 1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT col FROM t UNION SELECT col FROM u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT col FROM t UNION ALL SELECT col FROM u ORDER BY col LIMIT 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 UNION VALUES (2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "VALUES (1) UNION VALUES (2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SELECT * FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1 UNION SELECT 2) SELECT * FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (WITH y AS (SELECT 1) SELECT * FROM y) SELECT * FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH RECURSIVE x AS (SELECT 1) SELECT * FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH time AS (SELECT 1) SELECT * FROM time",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH a AS (SELECT 1), b AS (SELECT 2) SELECT * FROM a, b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x (a, b) AS (SELECT 1, 2) SELECT * FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS MATERIALIZED (SELECT 1) SELECT * FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS NOT MATERIALIZED (SELECT 1) SELECT * FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SELECT 1 UNION SELECT 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SELECT 1 UNION SELECT 2 ORDER BY 1 LIMIT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH a AS (SELECT 1), b AS (SELECT 2), c AS (SELECT 3) SELECT * FROM a, b, c",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x (a) AS (SELECT 1) SELECT a FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT col FROM t WHERE col > 1) SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT 1) AS s",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT * FROM (WITH x AS (SELECT 1) SELECT * FROM x) AS s",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT * FROM (SELECT a FROM t WHERE b = 1) AS s",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT (SELECT 1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT EXISTS (SELECT 1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a IN (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT IN (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t WHERE a = (SELECT 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT EXISTS (SELECT 1 FROM t WHERE a = 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a IN (SELECT b FROM u WHERE c = 1) AND d = 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT 1 UNION SELECT 2) AS s",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) UPDATE t SET a = 1 WHERE b IN (SELECT 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) DELETE FROM t WHERE a = (SELECT 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "WITH x AS (INSERT INTO t VALUES (1) RETURNING a) SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a) VALUES (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a, b) VALUES (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a, b, c) VALUES (1, 'x', TRUE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1), (2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1), (2), (3)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1, 'x'), (2, 'y')",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO s.t AS x (a) VALUES (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"s.t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t SELECT a FROM u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a) SELECT a FROM u WHERE b = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t SELECT * FROM u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t SELECT a FROM u ORDER BY a LIMIT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) RETURNING a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) RETURNING a, b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) RETURNING *",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) RETURNING a, b + 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a, b) VALUES (1, 2) RETURNING a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = a + 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = a + 1, b = b * 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 1, b = b + 1 WHERE c = 2 RETURNING *",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 1 WHERE b IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 1 WHERE b IN (1, 2) AND c LIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t AS x SET a = 1 WHERE b = 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = f(b) WHERE c = 1 RETURNING a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a IN (1, 2) AND b LIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a = (SELECT 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t RETURNING *",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a = 1 RETURNING a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1); DELETE FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, b TEXT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (id INTEGER NOT NULL, name TEXT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER NOT NULL, b TEXT NULL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER DEFAULT 0)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a TEXT DEFAULT 'x', b BOOLEAN DEFAULT TRUE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER DEFAULT NULL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER PRIMARY KEY)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a TEXT UNIQUE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, b TEXT, PRIMARY KEY (a, b))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, b TEXT, UNIQUE (b))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, b TEXT, CONSTRAINT pk PRIMARY KEY (a))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, b TEXT, PRIMARY KEY (a, b), UNIQUE (b))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, CONSTRAINT uq UNIQUE NULLS NOT DISTINCT (a))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT UNIQUE, c INTEGER NULL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE IF NOT EXISTS s.t (a INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a SMALLINT, b BIGINT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a BOOLEAN, b BOOL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a VARCHAR(10))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a NUMERIC(10, 2))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a TIMESTAMP)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a UUID, b DATE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a TEXT, b VARCHAR(20), c NUMERIC(5, 2))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER); DROP TABLE t",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, b INTEGER, CONSTRAINT u UNIQUE (a, b))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX ON t (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE UNIQUE INDEX i ON t (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a ASC)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a DESC NULLS LAST)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE UNIQUE INDEX IF NOT EXISTS idx ON s.t (a ASC, b DESC NULLS LAST)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE UNIQUE INDEX i ON t (a) NULLS NOT DISTINCT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DROP TABLE t",
+   "verdict": "exec-error",
+   "message": "ERROR:  table \"t\" does not exist"
+  },
+  {
+   "sql": "DROP TABLE IF EXISTS t",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP TABLE IF EXISTS a, s.b CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP TABLE s.t",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN a TEXT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE s.t ADD COLUMN a INTEGER NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN a TEXT, DROP COLUMN b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t DROP COLUMN b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t DROP COLUMN IF EXISTS b CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE IF EXISTS t ADD COLUMN a INTEGER",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER TABLE IF EXISTS t ADD COLUMN a INTEGER, DROP COLUMN b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER TABLE IF EXISTS t DROP COLUMN IF EXISTS b CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT \"a b\"",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a b\" does not exist"
+  },
+  {
+   "sql": "SELECT t.\"a b\"",
+   "verdict": "exec-error",
+   "message": "ERROR:  missing FROM-clause entry for table \"t\""
+  },
+  {
+   "sql": "SELECT \"a b\" AS \"c d\"",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a b\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 AS \"a b\"",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 LIMIT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 LIMIT 0",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 OFFSET 0",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 ASC NULLS FIRST",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 DESC NULLS LAST",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY a ASC NULLS FIRST, b DESC NULLS LAST",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 0.0",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT .5",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1.0e3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT f(1) + g(2) * h(3)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f(integer) does not exist"
+  },
+  {
+   "sql": "SELECT f(count(*))",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f(bigint) does not exist"
+  },
+  {
+   "sql": "SELECT count(sum(x))",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT f(a, b, c)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT f(s.x)",
+   "verdict": "exec-error",
+   "message": "ERROR:  missing FROM-clause entry for table \"s\""
+  },
+  {
+   "sql": "SELECT f(a) AS x, g(b) AS y",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT * FROM (SELECT 1) AS a) AS b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT * FROM (SELECT a FROM t) AS s WHERE s.a > 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT a FROM t ORDER BY a LIMIT 1) AS s",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT (SELECT a FROM t WHERE b = 1) AS x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT EXISTS (SELECT 1 UNION SELECT 2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a IN (SELECT b FROM u UNION SELECT c FROM v)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT IN (SELECT b FROM u)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 WHERE EXISTS (SELECT 1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a = 1 AND (b = 2 OR c = 3)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE NOT (a = 1 AND b = 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE NOT a BETWEEN 1 AND 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a NOT LIKE 'x%' ESCAPE '!'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t AS a JOIN u AS b ON a.x = b.x AND a.y = b.y WHERE a.z > 0",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t AS a LEFT JOIN u AS b ON TRUE LEFT JOIN v AS c ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON TRUE, v",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t, u JOIN v ON TRUE, w",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (t CROSS JOIN u) AS j",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (t LEFT JOIN u ON TRUE) AS j",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (t JOIN u ON TRUE) AS j JOIN (v JOIN w ON TRUE) AS k ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 EXCEPT SELECT 2 INTERSECT SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION (SELECT 2 EXCEPT SELECT 3)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT (SELECT 1 INTERSECT SELECT 2) UNION SELECT 3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 ORDER BY 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "VALUES (1) INTERSECT VALUES (2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 UNION VALUES (2) UNION VALUES (3)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SELECT * FROM x WHERE a = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1), y AS (SELECT 2) SELECT * FROM x JOIN y ON TRUE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SELECT * FROM (SELECT * FROM x) AS s",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SELECT (SELECT * FROM x)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (VALUES (1)) SELECT * FROM x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) INSERT INTO t (a) SELECT * FROM x RETURNING a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "WITH x AS (INSERT INTO t VALUES (1)) INSERT INTO u SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "WITH x AS (UPDATE t SET a = 1 RETURNING a) SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "WITH x AS (DELETE FROM t RETURNING a) SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a, b) VALUES (1, 2), (3, 4)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1 + 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (-1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES ('it''s')",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a) VALUES (1) RETURNING a AS x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t SELECT a, b FROM u WHERE c = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t SELECT a FROM u UNION SELECT b FROM v",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = b + c * 2 WHERE d = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = -1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 1 RETURNING a + 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 1 RETURNING a AS x",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 1 WHERE a IN (SELECT b FROM u)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t WHERE EXISTS (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a = 1 RETURNING a, b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a NOT IN (SELECT b FROM u)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE \"t t\" (\"a a\" INTEGER, \"b b\" TEXT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (\"select\" INTEGER, \"a b\" TEXT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER NOT NULL DEFAULT 0)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a TEXT NOT NULL, b INTEGER NULL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a NUMERIC)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a VARCHAR)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a TIMESTAMP(3))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a VARCHAR(1))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, CONSTRAINT uq UNIQUE (a))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE INDEX \"i i\" ON \"t t\" (\"a a\")",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (\"a b\")",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a NULLS FIRST)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a DESC)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DROP TABLE \"t t\"",
+   "verdict": "exec-error",
+   "message": "ERROR:  table \"t t\" does not exist"
+  },
+  {
+   "sql": "DROP TABLE IF EXISTS \"t t\" CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER TABLE \"t t\" ADD COLUMN \"a a\" TEXT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN a INTEGER DEFAULT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN a INTEGER PRIMARY KEY",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t DROP COLUMN a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER); CREATE INDEX i ON t (a)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a); DROP TABLE t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a HAVING sum(b) > 1 AND count(*) < 10",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT DISTINCT a FROM t WHERE b = 1 ORDER BY a LIMIT 1 OFFSET 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b DESC",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a, b FROM t ORDER BY 1, 2 DESC LIMIT 5",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT f(a) FROM t GROUP BY f(a) HAVING f(a) > 1 ORDER BY f(a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT CASE WHEN a = 1 THEN 'one' WHEN a = 2 THEN 'two' ELSE 'many' END",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CASE a WHEN 1 THEN 'one' ELSE 'other' END",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CASE a WHEN 1 THEN 2 WHEN 3 THEN 4 END",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CASE WHEN a THEN 1 ELSE CASE WHEN b THEN 2 ELSE 3 END END",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CASE WHEN a THEN b END",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CASE WHEN a THEN b ELSE NULL END",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CASE WHEN a THEN 1 ELSE 2 END + 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CASE WHEN a THEN 1 ELSE 2 END AS x",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*) FROM t GROUP BY CASE WHEN a THEN 1 ELSE 2 END",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE CASE WHEN a THEN b ELSE c END = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 ORDER BY CASE WHEN a THEN 1 ELSE 2 END",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS VARCHAR(10))",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS TIMESTAMP(3))",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS NUMERIC(10, 2))",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS BOOLEAN) IS NOT FALSE",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST('2020-01-01' AS DATE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CAST(1 + 2 AS NUMERIC(10, 2))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CAST(a AS INTEGER)::TEXT",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::INTEGER",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::INTEGER::TEXT",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::NUMERIC(10, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::TIMESTAMP",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::DATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT (a + b)::INTEGER",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a + b::INTEGER",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT -1::INTEGER",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a::INTEGER ^ b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a BETWEEN 1::INTEGER AND 3",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON a::INTEGER = b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a::DATE = '2020-01-01'::DATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a COLLATE c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a COLLATE \"C\"",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a COLLATE c = b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a COLLATE c COLLATE d",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a COLLATE s.c = b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a COLLATE c + b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT (a COLLATE c)::TEXT",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT ROW(1, 2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT ROW()",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT ROW(1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT ROW(a, b) = ROW(c, d)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT (a, b) = (c, d)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT (a, b) IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT (a, b) IS NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IN (ROW(1, 2))",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT DATE '2020-01-01'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT TIMESTAMP '2020-01-01 00:00:00'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT TIMESTAMP(3) '2020-01-01 00:00:00'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT NUMERIC(10, 2) '1.5'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT VARCHAR 'x'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT TEXT 'x'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT INTEGER '5'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT BOOL 't'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT UUID 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  invalid input syntax for type uuid: \"x\""
+  },
+  {
+   "sql": "SELECT a IS TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NOT TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS FALSE, a IS NOT FALSE",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS UNKNOWN",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NOT UNKNOWN",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NOT a IS TRUE AND b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a ^ b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT 2 ^ 3 ^ 4",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 2 * 3 ^ 4",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 2 ^ 3 + 4",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT -2 ^ 2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a BETWEEN 2 ^ 3 AND 10",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*) OVER () FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (PARTITION BY a) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (PARTITION BY a, b ORDER BY c DESC NULLS LAST) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ORDER BY c) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ROWS UNBOUNDED PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ROWS 1 PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ROWS CURRENT ROW) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (GROUPS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE CURRENT ROW) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE GROUP) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE TIES) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER w FROM t WINDOW w AS (PARTITION BY a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER w FROM t WINDOW w AS ()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER (w ORDER BY b) FROM t WINDOW w AS (PARTITION BY a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT sum(x) OVER w1, sum(y) OVER w2 FROM t WINDOW w1 AS (PARTITION BY a), w2 AS (ORDER BY b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*) FILTER (WHERE a > 0) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT count(DISTINCT a) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY a) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT count(*) FILTER (WHERE a > 0) OVER (PARTITION BY b ORDER BY c ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY row_number() OVER (ORDER BY b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t NATURAL JOIN u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t NATURAL LEFT JOIN u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t NATURAL RIGHT JOIN u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t NATURAL FULL JOIN u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u USING (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u USING (a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u USING (a) AS j",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t LEFT JOIN u USING (a) WHERE u.b = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN u ON a = b AND a = c JOIN v USING (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET (a, b) = (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET (a, b) = (1, 2), c = 3",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = u.a FROM u, v WHERE t.a = u.a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET (a, b) = (1, 2) FROM u WHERE t.a = u.a RETURNING a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t USING u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t USING u, v WHERE t.a = u.a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) ON CONFLICT (a) DO NOTHING",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) ON CONFLICT (a, b) WHERE a > 0 DO UPDATE SET b = 1 WHERE c = 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) ON CONFLICT ON CONSTRAINT c DO NOTHING",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t DEFAULT VALUES",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t DEFAULT VALUES RETURNING *",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t OVERRIDING USER VALUE VALUES (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a) OVERRIDING SYSTEM VALUE VALUES (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DROP INDEX i",
+   "verdict": "exec-error",
+   "message": "ERROR:  index \"i\" does not exist"
+  },
+  {
+   "sql": "DROP INDEX CONCURRENTLY IF EXISTS a, s.b CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  DROP INDEX CONCURRENTLY cannot run inside a transaction block"
+  },
+  {
+   "sql": "DROP VIEW v",
+   "verdict": "exec-error",
+   "message": "ERROR:  view \"v\" does not exist"
+  },
+  {
+   "sql": "DROP VIEW IF EXISTS s.v CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a SIMILAR TO b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT SIMILAR TO b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a SIMILAR TO 'x%' ESCAPE '!'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT SIMILAR TO 'x' ESCAPE '!'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS DISTINCT FROM b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NOT DISTINCT FROM b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a AND b IS NOT DISTINCT FROM c",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a AT TIME ZONE 'UTC'",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a AT TIME ZONE tz",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"tz\" does not exist"
+  },
+  {
+   "sql": "SELECT a AT TIME ZONE tz AT TIME ZONE tz2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"tz2\" does not exist"
+  },
+  {
+   "sql": "SELECT a AT TIME ZONE (b AT TIME ZONE c)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"c\" does not exist"
+  },
+  {
+   "sql": "SELECT a AND b AT TIME ZONE utc",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT COALESCE(a, b, 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NULLIF(a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT GREATEST(1, 2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT LEAST(1, 2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT COALESCE(a) = 1 AND NULLIF(b, c) IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT EXTRACT(year FROM ts)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"ts\" does not exist"
+  },
+  {
+   "sql": "SELECT EXTRACT(minute FROM ts)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"ts\" does not exist"
+  },
+  {
+   "sql": "SELECT EXTRACT(junk FROM ts)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"ts\" does not exist"
+  },
+  {
+   "sql": "SELECT SUBSTRING(x FROM 1 FOR 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT SUBSTRING(x FROM 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT SUBSTRING(x FOR 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT SUBSTRING(a FROM 6 FOR 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT TRIM(x)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT TRIM('xy' FROM 'xxa')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT TRIM(LEADING 'x' FROM y)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"y\" does not exist"
+  },
+  {
+   "sql": "SELECT TRIM(TRAILING ' ' FROM y)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"y\" does not exist"
+  },
+  {
+   "sql": "SELECT POSITION('b' IN 'abc')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT OVERLAY(x PLACING 'y' FROM 2 FOR 3)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT OVERLAY(x PLACING 'y' FROM 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a SIMILAR TO b AND c IS DISTINCT FROM d ORDER BY COALESCE(a, 0) LIMIT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 10) SELECT * FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"n\" does not exist"
+  },
+  {
+   "sql": "WITH RECURSIVE t (n) AS (SELECT 1 UNION SELECT n FROM t) SELECT * FROM t",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH RECURSIVE x AS (SELECT 1 FROM x) SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  recursive query \"x\" does not have the form non-recursive-term UNION [ALL] recursive-term"
+  },
+  {
+   "sql": "WITH RECURSIVE a AS (SELECT 1), b AS (SELECT 2 FROM a) SELECT * FROM b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "WITH RECURSIVE t AS MATERIALIZED (SELECT 1) INSERT INTO u SELECT * FROM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "WITH RECURSIVE r AS (VALUES (1) UNION ALL SELECT n + 1 FROM r WHERE n < 5) SELECT sum(n) FROM r",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"n\" does not exist"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY a SET b SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  WITH query is not recursive"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SEARCH BREADTH FIRST BY a, b SET c SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  WITH query is not recursive"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) CYCLE a SET b USING c SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  WITH query is not recursive"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) CYCLE a SET b TO TRUE DEFAULT FALSE USING c SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "ERROR:  WITH query is not recursive"
+  },
+  {
+   "sql": "SELECT a = ANY (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = ALL (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = ALL (SELECT b FROM t)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a LIKE ANY (SELECT b FROM t)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a NOT LIKE ALL (SELECT b FROM t)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a OPERATOR (public.+) ANY (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT ARRAY (SELECT 1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT ARRAY (SELECT b FROM t)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a = ANY (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = ALL (1 + 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NOT a = ANY (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = ANY (SELECT 1) OR b = ALL (SELECT 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = 1 WHERE CURRENT OF c",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DELETE FROM t WHERE CURRENT OF c",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a::real",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::mytype",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"mytype\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS int[])",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT INTERVAL '1 day'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT BIT '1'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT TIME '10:00'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT mytype 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"mytype\" does not exist"
+  },
+  {
+   "sql": "SELECT text(1) 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  type modifier is not allowed for type \"text\""
+  },
+  {
+   "sql": "SELECT CURRENT_DATE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_TIMESTAMP",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT COLLATION FOR (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NORMALIZE(a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT TREAT(a AS text)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLCONCAT(a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT f(VARIADIC x)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT f(a => 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f(a => integer) does not exist"
+  },
+  {
+   "sql": "SELECT * FROM f()",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT a = ANY (ARRAY[1, 2])",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = ALL (ARRAY[1, 2])",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM LATERAL (SELECT 1) x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 INTO t",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR UPDATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a[1]) VALUES (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, FOREIGN KEY (a) REFERENCES u (a))",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER CHECK (a > 0))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER GENERATED ALWAYS AS IDENTITY)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER) PARTITION BY RANGE (a)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER) TABLESPACE ts",
+   "verdict": "exec-error",
+   "message": "ERROR:  tablespace \"ts\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER) INHERITS (u)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER) ON COMMIT DROP",
+   "verdict": "exec-error",
+   "message": "ERROR:  ON COMMIT can only be used on temporary tables"
+  },
+  {
+   "sql": "CREATE TABLE t AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FOREIGN TABLE t (a INTEGER) SERVER s",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, CONSTRAINT x EXCLUDE (a WITH =))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, UNIQUE USING INDEX i)",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot use an existing index in CREATE TABLE"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER UNIQUE DEFERRABLE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER COLLATE c)",
+   "verdict": "exec-error",
+   "message": "ERROR:  collation \"c\" for encoding \"UTF8\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER) USING heap",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TEMP TABLE t (a INTEGER)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a REAL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a DECIMAL(10, 2))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INT[])",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a TIMESTAMP WITH TIME ZONE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a TIME)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a CHAR(3))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a mytype)",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"mytype\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t (a pg_catalog.int4)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE INDEX CONCURRENTLY i ON t (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE INDEX CONCURRENTLY cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE INDEX i ON t USING hash (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a) INCLUDE (b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a) WHERE a > 0",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t ((a + 1))",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a COLLATE c)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ADD CONSTRAINT c UNIQUE (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a SET NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER INDEX i ATTACH PARTITION p",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"i\" does not exist"
+  },
+  {
+   "sql": "SELECT /*",
+   "verdict": "exec-error",
+   "message": "ERROR:  unterminated /* comment at or near \"/*\""
+  },
+  {
+   "sql": "SELECT 'x",
+   "verdict": "exec-error",
+   "message": "ERROR:  unterminated quoted string at or near \"'x\""
+  },
+  {
+   "sql": "SELECT \"x",
+   "verdict": "exec-error",
+   "message": "ERROR:  unterminated quoted identifier at or near \"\"x\""
+  },
+  {
+   "sql": "SELECT $tag$ x",
+   "verdict": "exec-error",
+   "message": "ERROR:  unterminated dollar-quoted string at or near \"$tag$ x\""
+  },
+  {
+   "sql": "SELECT B'1",
+   "verdict": "exec-error",
+   "message": "ERROR:  unterminated bit string literal at or near \"B'1\""
+  },
+  {
+   "sql": "123abc",
+   "verdict": "exec-error",
+   "message": "ERROR:  trailing junk after numeric literal at or near \"123abc\""
+  },
+  {
+   "sql": "CREATE TABLE t2 (a INTEGER CHECK (a > 0))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t2 (a INTEGER, CHECK (a > 0))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t2 (a INTEGER CONSTRAINT ck CHECK (a > 0) NO INHERIT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t2 (a INTEGER REFERENCES u (id))",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t2 (a INTEGER REFERENCES u ON UPDATE CASCADE ON DELETE SET NULL (a))",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t2 (a INTEGER, b INTEGER, CONSTRAINT fk FOREIGN KEY (a, b) REFERENCES s.u (x, y) MATCH FULL ON UPDATE RESTRICT ON DELETE SET DEFAULT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t2 (id INTEGER GENERATED BY DEFAULT AS IDENTITY)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE IF NOT EXISTS t2 (a, b) AS SELECT 1, 2 WITH NO DATA",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t2 AS SELECT 1, 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"?column?\" specified more than once"
+  },
+  {
+   "sql": "CREATE VIEW v2 AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OR REPLACE VIEW s.v2 (a) AS SELECT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS i2 ON t USING hash (a COLLATE c DESC, b) INCLUDE (c) NULLS NOT DISTINCT WHERE a > 0",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE INDEX CONCURRENTLY cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE INDEX i2 ON t ((a + 1))",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i2 ON t ((a + 1) COLLATE c)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE s.t RENAME TO u2",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE IF EXISTS t RENAME COLUMN a TO b2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER VIEW v2 RENAME TO w2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"v2\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a TYPE BIGINT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a TYPE INTEGER USING a + 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a SET DEFAULT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a DROP DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ADD CONSTRAINT ck2 CHECK (a > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ADD CONSTRAINT fk2 FOREIGN KEY (a) REFERENCES u (id)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ADD CONSTRAINT uq2 UNIQUE (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "DROP INDEX IF EXISTS i2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP VIEW IF EXISTS v2 CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t3 (a INTEGER GENERATED ALWAYS AS IDENTITY (START 1))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t3 (a INTEGER GENERATED ALWAYS AS (a + 1) STORED)",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot use generated column \"a\" in column generation expression"
+  },
+  {
+   "sql": "CREATE TABLE t3 (a INTEGER REFERENCES u MATCH PARTIAL)",
+   "verdict": "exec-error",
+   "message": "ERROR:  MATCH PARTIAL not yet implemented"
+  },
+  {
+   "sql": "CREATE INDEX i3 ON t (a text_pattern_ops)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE VIEW IF NOT EXISTS v3 AS SELECT 1",
+   "verdict": "syntax-error",
+   "message": "ERROR:  syntax error at or near \"NOT\""
+  },
+  {
+   "sql": "CREATE TEMP VIEW v3 AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE VIEW v3 AS SELECT 1 WITH CHECK OPTION",
+   "verdict": "exec-error",
+   "message": "ERROR:  WITH CHECK OPTION is supported only on automatically updatable views"
+  },
+  {
+   "sql": "ALTER TABLE t RENAME CONSTRAINT c TO d",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE ty (a CHAR(1), b CHAR(3), c VARCHAR(10))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a NUMERIC(10, 2), b NUMERIC(5), c NUMERIC(4, 1))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a REAL, b DOUBLE PRECISION)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a TIME, b TIME(3), c TIME WITH TIME ZONE, d TIME(3) WITH TIME ZONE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a TIMESTAMP, b TIMESTAMP(3), c TIMESTAMP WITH TIME ZONE, d TIMESTAMP(3) WITH TIME ZONE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a SMALLSERIAL, b SERIAL, c BIGSERIAL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a BYTEA, b JSON, c JSONB)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a INET, b MONEY, c INTERVAL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a INTEGER[], b INTEGER[3], c TEXT[][2])",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a pg_catalog.int4)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (b pg_catalog.bytea)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (c pg_catalog.timestamptz)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a mytype, b s.mytype, c pg_catalog.bytea)",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"mytype\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE ty (a INTEGER COLLATE c, b TEXT COLLATE s.c NOT NULL)",
+   "verdict": "exec-error",
+   "message": "ERROR:  collation \"c\" for encoding \"UTF8\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE ty (a INTEGER GENERATED ALWAYS AS (a + 1) STORED)",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot use generated column \"a\" in column generation expression"
+  },
+  {
+   "sql": "CREATE TABLE ty (a INTEGER UNIQUE DEFERRABLE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a INTEGER UNIQUE NOT DEFERRABLE INITIALLY IMMEDIATE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a INTEGER, CONSTRAINT uq UNIQUE (a) DEFERRABLE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a INTEGER, CONSTRAINT uq2 UNIQUE (a) DEFERRABLE INITIALLY DEFERRED)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE ty (a INTEGER, CONSTRAINT fk2 FOREIGN KEY (a) REFERENCES u (id) DEFERRABLE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a DROP NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE IF EXISTS t RENAME CONSTRAINT c TO d",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE INDEX i4 ON t (a text_pattern_ops)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE INDEX i4 ON t (a COLLATE c text_pattern_ops DESC)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS DECIMAL(10, 2))",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS CHAR(3))",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS DOUBLE PRECISION)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT CAST(a AS TIMESTAMP WITH TIME ZONE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::BYTEA",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::JSONB",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::INET",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a::INTEGER[]",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT s.mytype 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  }
+ ]
+}
