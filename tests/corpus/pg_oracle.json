@@ -4046,6 +4046,521 @@
    "sql": "SELECT s.mytype 'x'",
    "verdict": "exec-error",
    "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "BEGIN",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "START TRANSACTION",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "BEGIN ISOLATION LEVEL serializable READ ONLY",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "START TRANSACTION ISOLATION LEVEL read committed READ ONLY DEFERRABLE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "COMMIT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "COMMIT AND CHAIN",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ROLLBACK",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ROLLBACK AND CHAIN",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SAVEPOINT sp1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "RELEASE sp1",
+   "verdict": "exec-error",
+   "message": "ERROR:  savepoint \"sp1\" does not exist"
+  },
+  {
+   "sql": "ROLLBACK TO sp1",
+   "verdict": "exec-error",
+   "message": "ERROR:  savepoint \"sp1\" does not exist"
+  },
+  {
+   "sql": "PREPARE TRANSACTION 'gid-1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  prepared transactions are disabled"
+  },
+  {
+   "sql": "COMMIT PREPARED 'gid-1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  COMMIT PREPARED cannot run inside a transaction block"
+  },
+  {
+   "sql": "ROLLBACK PREPARED 'gid-1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  ROLLBACK PREPARED cannot run inside a transaction block"
+  },
+  {
+   "sql": "SET a TO 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized configuration parameter \"a\""
+  },
+  {
+   "sql": "SET a TO 1, 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  SET a takes only one argument"
+  },
+  {
+   "sql": "SET a.b TO 'x'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET LOCAL a TO 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized configuration parameter \"a\""
+  },
+  {
+   "sql": "SET a TO DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized configuration parameter \"a\""
+  },
+  {
+   "sql": "SET a FROM CURRENT",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized configuration parameter \"a\""
+  },
+  {
+   "sql": "SET TIME ZONE 'UTC'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET TIME ZONE DEFAULT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET client_encoding TO 'UTF8'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET client_encoding TO DEFAULT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET role TO 'admin'",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"admin\" does not exist"
+  },
+  {
+   "sql": "SET session_authorization TO 'admin'",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"admin\" does not exist"
+  },
+  {
+   "sql": "SET session_authorization TO DEFAULT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET search_path TO 's1'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET xmloption TO 'DOCUMENT'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET TRANSACTION ISOLATION LEVEL serializable",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL serializable READ ONLY",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET TRANSACTION SNAPSHOT 'snap-1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  a snapshot-importing transaction must have isolation level SERIALIZABLE or REPEATABLE READ"
+  },
+  {
+   "sql": "RESET a",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized configuration parameter \"a\""
+  },
+  {
+   "sql": "RESET ALL",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "RESET timezone",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "RESET transaction_isolation",
+   "verdict": "exec-error",
+   "message": "ERROR:  parameter \"transaction_isolation\" cannot be reset"
+  },
+  {
+   "sql": "SHOW a",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized configuration parameter \"a\""
+  },
+  {
+   "sql": "SHOW ALL",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SHOW timezone",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SHOW transaction_isolation",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "PREPARE p1 AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "PREPARE p1 (INTEGER, TEXT) AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "EXECUTE p1",
+   "verdict": "exec-error",
+   "message": "ERROR:  prepared statement \"p1\" does not exist"
+  },
+  {
+   "sql": "EXECUTE p1 (1, 'x')",
+   "verdict": "exec-error",
+   "message": "ERROR:  prepared statement \"p1\" does not exist"
+  },
+  {
+   "sql": "DEALLOCATE p1",
+   "verdict": "exec-error",
+   "message": "ERROR:  prepared statement \"p1\" does not exist"
+  },
+  {
+   "sql": "DEALLOCATE ALL",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t AS EXECUTE p1",
+   "verdict": "exec-error",
+   "message": "ERROR:  prepared statement \"p1\" does not exist"
+  },
+  {
+   "sql": "VACUUM",
+   "verdict": "exec-error",
+   "message": "ERROR:  VACUUM cannot run inside a transaction block"
+  },
+  {
+   "sql": "VACUUM (\"full\")",
+   "verdict": "exec-error",
+   "message": "ERROR:  VACUUM cannot run inside a transaction block"
+  },
+  {
+   "sql": "VACUUM (\"full\", \"analyze\")",
+   "verdict": "exec-error",
+   "message": "ERROR:  VACUUM cannot run inside a transaction block"
+  },
+  {
+   "sql": "VACUUM t",
+   "verdict": "exec-error",
+   "message": "ERROR:  VACUUM cannot run inside a transaction block"
+  },
+  {
+   "sql": "VACUUM (\"verbose\") t, u (a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  ANALYZE option must be specified when a column list is provided"
+  },
+  {
+   "sql": "ANALYZE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ANALYZE (\"verbose\") t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "EXPLAIN SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "EXPLAIN (\"analyze\") SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "EXPLAIN (\"analyze\", \"verbose\") SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "LISTEN ch",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "NOTIFY ch",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "NOTIFY ch, 'payload'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "UNLISTEN ch",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "UNLISTEN *",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DISCARD ALL",
+   "verdict": "exec-error",
+   "message": "ERROR:  DISCARD ALL cannot run inside a transaction block"
+  },
+  {
+   "sql": "DISCARD PLANS",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DISCARD SEQUENCES",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DISCARD TEMP",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CLOSE c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "CLOSE ALL",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "FETCH c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "FETCH ALL c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "FETCH 5 c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "FETCH FIRST c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "FETCH LAST c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "FETCH ABSOLUTE 3 c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "FETCH RELATIVE -2 c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "FETCH BACKWARD 3 c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "FETCH BACKWARD ALL c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "MOVE c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "MOVE BACKWARD 3 c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  cursor \"c1\" does not exist"
+  },
+  {
+   "sql": "DECLARE c1 CURSOR FOR SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DECLARE c1 SCROLL CURSOR WITH HOLD FOR SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DECLARE c1 BINARY NO SCROLL INSENSITIVE CURSOR FOR SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "LOCK t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "LOCK t, u IN SHARE MODE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "LOCK t IN ROW EXCLUSIVE MODE NOWAIT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE SEQUENCE s1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TEMP SEQUENCE s1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE SEQUENCE IF NOT EXISTS s1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE SEQUENCE s1 AS BIGINT START 1 INCREMENT 2 CACHE 5 MINVALUE 1 MAXVALUE 99 CYCLE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE SEQUENCE s1 OWNED BY t.a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE SEQUENCE s1 NO CYCLE NO MAXVALUE NO MINVALUE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER SEQUENCE s1 RESTART",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"s1\" does not exist"
+  },
+  {
+   "sql": "ALTER SEQUENCE s1 RESTART 5 NO CYCLE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"s1\" does not exist"
+  },
+  {
+   "sql": "ALTER SEQUENCE IF EXISTS s1 START 10",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP SEQUENCE s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  sequence \"s1\" does not exist"
+  },
+  {
+   "sql": "DROP SEQUENCE IF EXISTS s1, s2 CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE SCHEMA sch1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE SCHEMA IF NOT EXISTS sch1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE SCHEMA sch1 AUTHORIZATION admin",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"admin\" does not exist"
+  },
+  {
+   "sql": "CREATE SCHEMA AUTHORIZATION admin",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"admin\" does not exist"
+  },
+  {
+   "sql": "CREATE SCHEMA IF NOT EXISTS sch1 AUTHORIZATION current_role",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP SCHEMA sch1",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"sch1\" does not exist"
+  },
+  {
+   "sql": "DROP SCHEMA IF EXISTS s1, s2 CASCADE",
+   "verdict": "ok",
+   "message": ""
   }
  ]
 }

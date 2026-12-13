@@ -56,7 +56,15 @@
     - [ ] 剩余 DDL（分区/INHERITS/ON COMMIT/TABLESPACE/`EXCLUDE`/
       `UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT` 约束属性/
       opclass 参数 `WITH (…)`/其余 ALTER 子命令）
-    - [ ] utility/事务族
+    - [x] utility/事务族（第二十片，2026-12-14）：事务全族
+      （BEGIN/START/COMMIT/ROLLBACK/ABORT/END/SAVEPOINT/RELEASE/
+      ROLLBACK TO/PREPARE TRANSACTION/COMMIT|ROLLBACK PREPARED + modes）、
+      SET/RESET/SHOW 全族（TIME ZONE/NAMES/ROLE/SESSION AUTHORIZATION/
+      SCHEMA/XML OPTION/TRANSACTION…）、PREPARE/EXECUTE/DEALLOCATE、
+      VACUUM/ANALYZE、LISTEN/NOTIFY/UNLISTEN、DISCARD/CLOSE/FETCH|MOVE/
+      DECLARE CURSOR、EXPLAIN、LOCK、序列族 CREATE/ALTER/DROP SEQUENCE、
+      CREATE/DROP SCHEMA；`stmt:` 拒绝门 ×90（TRUNCATE/COPY/GRANT/MERGE/
+      COMMENT ON 等——消除静默桩偏差）
   - 验收：PG 16 常用语句（SELECT/DML/DDL/CTE/窗口/事务）AST 与上游 `pg_query` 对齐；
     golden 语料 + 错误位置测试。
 
@@ -364,7 +372,8 @@
     - [ ] 剩余 DDL 拒绝面转正：分区/INHERITS/ON COMMIT/TABLESPACE/
       `EXCLUDE`/`UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT`/opclass
       参数 `WITH (…)`/其余 ALTER 子命令
-    - [ ] utility/事务族
+    - [x] utility/事务族（第二十片，2026-12-14；事务/SET/PREPARE/VACUUM/
+      序列/SCHEMA/游标/EXPLAIN/LOCK 全族 + `stmt:` 拒绝门 ×90）
   - 验收：PG 常用语句 AST 非空且与上游语义一致；golden 语料 + 错误位置测试。
 
 - [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片 + JOIN/DML 扩展片 + 窗口/关键字函数片 + DDL 类型片 + DML/查询杂项片）**
