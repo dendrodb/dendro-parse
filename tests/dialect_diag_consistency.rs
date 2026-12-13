@@ -86,7 +86,9 @@ fn explicit_rejections_are_not_silent() {
 
     // pg/my：未翻译面显式拒绝且带定位（pg 走 yyerror 文案 = Syntax；
     // my 未译产生式经 glue 转 Unsupported——形态虽异，绝不静默）。
-    let e_pg = pg_parse("SELECT 1 FROM t FOR UPDATE").expect_err("pg FOR UPDATE 显式拒绝");
+    // 样例用仍拒绝的 TABLESAMPLE（FOR UPDATE 自第十九片起直译）。
+    let e_pg = pg_parse("SELECT * FROM t TABLESAMPLE system (1)")
+        .expect_err("pg TABLESAMPLE 显式拒绝");
     match &e_pg {
         ParseError::Syntax { message, span } => {
             assert!(!message.is_empty());

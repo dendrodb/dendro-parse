@@ -19,11 +19,12 @@ parse	INSERT INTO t (a[1]) VALUES (1)	syntax error at 1:16-17: column indirectio
 parse	SELECT "x	syntax error at 1:10-10: unterminated quoted identifier
 parse	SELECT $tag$ x	syntax error at 1:15-15: unterminated dollar-quoted string
 parse	SELECT 'x	syntax error at 1:10-10: unterminated quoted string
-parse	SELECT * FROM LATERAL (SELECT 1) x	syntax error at 1:15-22: LATERAL subquery in FROM is not supported
-parse	SELECT * FROM f()	syntax error at 1:15-18: function in FROM is not supported
+parse	SELECT * FROM LATERAL XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)	syntax error at 1:15-22: LATERAL XMLTABLE in FROM is not supported
+parse	SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)	syntax error at 1:15-54: XMLTABLE in FROM is not supported
+parse	SELECT * FROM f() AS (a INTEGER COLLATE "C")	syntax error at 1:33-40: ALTER COLUMN TYPE COLLATE is not supported
+parse	SELECT * FROM t TABLESAMPLE system (1)	syntax error at 1:15-16: TABLESAMPLE in FROM is not supported
 parse	SELECT /*	syntax error at 1:10-10: unterminated /* comment
-parse	SELECT 1 FROM t FOR UPDATE	syntax error at 1:17-27: FOR UPDATE/SHARE is not supported
-parse	SELECT 1 INTO t	syntax error at 1:10-14: INTO clause in SELECT is not supported
+parse	SELECT 1 LIMIT 1, 2	syntax error at 1:10-15: LIMIT #,# syntax is not supported
 parse	SELECT B'1	syntax error at 1:11-11: unterminated bit string literal
 parse	SELECT BIT '1'	syntax error at 1:8-15: BIT types are not supported
 parse	SELECT JSON_ARRAY(1)	syntax error at 1:8-18: SQL/JSON array constructor is not supported

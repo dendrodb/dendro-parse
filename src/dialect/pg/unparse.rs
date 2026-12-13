@@ -34,7 +34,16 @@
 //!   为 `LIMIT n`；没有显式计数的 `FETCH FIRST ROW ONLY`（上游
 //!   `makeIntConst(1, -1)`）保留 `FETCH` 形态以维持 `location = -1`；
 //!   `WITH TIES` 只能渲染为 `FETCH FIRST … ROWS WITH TIES`；
-//! - 别名统一渲染为 `AS <name>`（`BareColLabel` / 裸表别名的 AST 语义等价）。
+//! - 别名统一渲染为 `AS <name>`（`BareColLabel` / 裸表别名的 AST 语义等价）；
+//!   别名列名表渲染 ` (c1, c2)`（第十九片）。
+//!
+//! - 第十九片（查询面杂项收官）：`LATERAL` 子查询/函数表前缀还原、
+//!   `RangeFunction`（`FROM f()` / `ROWS FROM (…)` [WITH ORDINALITY] +
+//!   逐函数/整体列定义表）、`TABLE t` 哨兵还原（合成目标列
+//!   `location = -1`）、锁定子句 `FOR … [OF …] [NOWAIT|SKIP LOCKED]`、
+//!   `SELECT … INTO [TEMP|UNLOGGED] rel`、分组集 `()`/`ROLLUP`/`CUBE`/
+//!   `GROUPING SETS` 与 `GROUPING()`、`ORDER BY … USING <op>`
+//!   （`OPERATOR (schema.op)` 多段限定名还原）。
 //!
 //! - DML 扩展（第十三片）：`UPDATE … SET (a, b) = row`（按 `MultiAssignRef`
 //!   折叠）、`UPDATE … FROM`、`DELETE … USING`、`INSERT … ON CONFLICT` /
@@ -48,10 +57,12 @@ use super::ast::{
     BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CaseExpr, CoercionForm,
     CoalesceExpr,
     CollateClause, ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint, CreateStmt,
-    CreateTableAsStmt, CurrentOfExpr, DeleteStmt, DropBehavior, DropStmt, FuncCall, IndexElem,
-    IndexStmt, InferClause, InsertStmt, IntoClause, JoinExpr, JoinType, LimitOption, MinMaxExpr,
+    CreateTableAsStmt, CurrentOfExpr, DeleteStmt, DropBehavior, DropStmt, FuncCall, GroupingFunc,
+    GroupingSet, GroupingSetKind, IndexElem, IndexStmt, InferClause, InsertStmt, IntoClause,
+    JoinExpr, JoinType, LimitOption, LockClauseStrength, LockWaitPolicy, LockingClause, MinMaxExpr,
     MinMaxOp, Node, NullTest, NullTestType, ObjectType, OnCommitAction, OnConflictAction,
-    OnConflictClause, OverridingKind, ParseTree, RangeSubselect, RangeVar, RenameStmt, RowExpr,
+    OnConflictClause, OverridingKind, ParseTree, RangeFunction, RangeSubselect, RangeVar,
+    RenameStmt, RowExpr,
     SQLValueFunction, SQLValueFunctionOp, SelectStmt, SetOperation, SortBy, SortByDir,
     SortByNulls, SubLink, SubLinkType, TypeCast, TypeName, UpdateStmt, ViewStmt, WindowDef,
     XmlExpr, XmlExprOp, XmlOptionType, XmlSerialize, ATTRIBUTE_IDENTITY_ALWAYS,
@@ -1431,6 +1442,13 @@ fn select_body_sql(sel: &SelectStmt) -> String {
     if !sel.values_lists.is_empty() {
         return values_sql(sel);
     }
+    // `TABLE t`（上游合成目标列 `*` 的 location 恒为 -1，第十九片）；依据该
+    // 哨兵还原 `TABLE` 书写形态——普通 `SELECT *` 的目标列携带真实位置。
+    if is_table_statement(sel) {
+        let mut out = format!("TABLE {}", from_item_sql(&sel.from_clause[0]));
+        out.push_str(&select_tail_sql(sel));
+        return out;
+    }
     let mut out = String::from("SELECT");
     out.push_str(&distinct_sql(sel));
     if !sel.target_list.is_empty() {
@@ -1441,6 +1459,10 @@ fn select_body_sql(sel: &SelectStmt) -> String {
             }
             out.push_str(&target_sql(t));
         }
+    }
+    if !sel.into_clause.is_empty() {
+        out.push(' ');
+        out.push_str(&into_clause_sql(&sel.into_clause));
     }
     if !sel.from_clause.is_empty() {
         out.push_str(" FROM ");
@@ -1536,12 +1558,250 @@ fn select_tail_sql(sel: &SelectStmt) -> String {
         }
     }
     out.push_str(&limit_sql(sel));
+    // 锁定子句（第十九片）：`FOR … [OF …] [NOWAIT|SKIP LOCKED]`，渲染在
+    // ORDER BY/LIMIT 之后（上游 `select_clause … select_limit opt_for_locking_clause`
+    // 允许该书写顺序，AST 不记录书写顺序）。
+    for lock in &sel.locking_clause {
+        out.push(' ');
+        out.push_str(&locking_clause_sql(lock));
+    }
     // 未直译/未建模的子句在 AST 里是默认值；若有人手工填入则显式标记，
     // 避免 unparse 静默丢掉子句。
-    let unsupported_clauses =
-        !sel.into_clause.is_empty() || (sel.group_distinct && sel.group_clause.is_empty());
-    if unsupported_clauses {
+    if sel.group_distinct && sel.group_clause.is_empty() {
         out.push_str(" /* unsupported: select clauses */");
+    }
+    out
+}
+
+/// `TABLE t` 判定：上游 `simple_select: TABLE relation_expr` 合成的目标列是
+/// `ResTarget{val: ColumnRef{fields: [A_Star], location: -1}, location: -1}`
+/// （见账本 §4.18），普通 `SELECT *` 携带真实位置，不会误判。
+fn is_table_statement(sel: &SelectStmt) -> bool {
+    if sel.from_clause.len() != 1 || sel.target_list.len() != 1 {
+        return false;
+    }
+    let Node::ResTarget(rt) = &sel.target_list[0] else {
+        return false;
+    };
+    rt.name.is_none()
+        && rt.indirection.is_empty()
+        && rt.location == -1
+        && matches!(
+            rt.val.as_ref(),
+            Node::ColumnRef(cr)
+                if cr.fields.len() == 1
+                    && matches!(&cr.fields[0], Node::AStar)
+                    && cr.location == -1
+        )
+}
+
+/// `IntoClause` → `INTO [TEMP|UNLOGGED|TABLE] <rel>`（SELECT INTO，第十九片）。
+///
+/// canonical 口径：`'p'`（PERMANENT）不带关键字（`INTO newtbl` 与
+/// `INTO TABLE newtbl` 的 AST 同形）；`'t'`（TEMP）渲染 `TEMP`；
+/// `'u'`（UNLOGGED）渲染 `UNLOGGED`；其余 persistence 值标记 unsupported。
+/// `colNames` / `options` / `tableSpaceName` / `viewQuery` / `skipData` /
+/// 非 Noop 的 `onCommit` 非默认时显式标记。
+fn into_clause_sql(node: &Node) -> String {
+    let Node::IntoClause(into) = node else {
+        return format!("INTO {}", unsupported(node));
+    };
+    let mut out = String::from("INTO ");
+    match into.rel.relpersistence {
+        'p' => {}
+        't' => out.push_str("TEMP "),
+        'u' => out.push_str("UNLOGGED "),
+        _ => return format!("INTO /* unsupported: relpersistence */ {}", rel_name_sql(&into.rel)),
+    }
+    out.push_str(&rel_name_sql(&into.rel));
+    let extra = !into.col_names.is_empty()
+        || !into.options.is_empty()
+        || into.table_space_name.is_some()
+        || !into.view_query.is_empty()
+        || into.skip_data
+        || into.on_commit != OnCommitAction::Noop
+        || into.rel.alias.is_some();
+    if extra {
+        out.push_str(" /* unsupported: IntoClause extras */");
+    }
+    out
+}
+
+/// `LockingClause` → `FOR <strength> [OF r1, r2] [NOWAIT|SKIP LOCKED]`（第十九片）。
+///
+/// canonical 省略缺省 `LockWaitBlock`；`OF` 列表元素必须是 `RangeVar`。
+fn locking_clause_sql(node: &Node) -> String {
+    let Node::LockingClause(lock) = node else {
+        return unsupported(node);
+    };
+    let mut out = match lock.strength {
+        LockClauseStrength::ForUpdate => String::from("FOR UPDATE"),
+        LockClauseStrength::ForNoKeyUpdate => String::from("FOR NO KEY UPDATE"),
+        LockClauseStrength::ForShare => String::from("FOR SHARE"),
+        LockClauseStrength::ForKeyShare => String::from("FOR KEY SHARE"),
+        LockClauseStrength::None => {
+            return "/* unsupported: LCS_NONE locking clause */".to_string();
+        }
+    };
+    if !lock.locked_rels.is_empty() {
+        out.push_str(" OF ");
+        for (i, rel) in lock.locked_rels.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            match rel {
+                Node::RangeVar(rv) => out.push_str(&rangevar_sql(rv)),
+                other => {
+                    out.push_str(&unsupported(other));
+                }
+            }
+        }
+    }
+    match lock.wait_policy {
+        LockWaitPolicy::Block => {}
+        LockWaitPolicy::Skip => out.push_str(" SKIP LOCKED"),
+        LockWaitPolicy::Error => out.push_str(" NOWAIT"),
+    }
+    out
+}
+
+/// `RangeFunction` → SQL（第十九片）。
+///
+/// - `FROM f(args) [WITH ORDINALITY] [AS alias] [(coldefs)]`（非 ROWS FROM；
+///   `LATERAL` 前缀按 `lateral` 还原）；
+/// - `ROWS FROM (f1 [AS (c t, …)], f2 […]) [WITH ORDINALITY] [AS alias] [(coldefs)]`；
+/// - 每个函数元素是上游 `(funcexpr, coldeflist)` 二元 List 的镜像
+///   `Node::List`；整体列定义表渲染在别名之后（`(c type, …)`，元素为
+///   `Node::ColumnDef`）。
+fn rangefunction_sql(rf: &RangeFunction) -> String {
+    let mut out = String::new();
+    if rf.lateral {
+        out.push_str("LATERAL ");
+    }
+    if rf.is_rowsfrom {
+        out.push_str("ROWS FROM (");
+        for (i, item) in rf.functions.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            let Some(func_sql) = func_coldef_pair_sql(item) else {
+                return "/* unsupported: ROWS FROM item */".to_string();
+            };
+            out.push_str(&func_sql);
+        }
+        out.push(')');
+    } else {
+        if rf.functions.len() != 1 {
+            return "/* unsupported: RangeFunction functions */".to_string();
+        }
+        let Some(func_sql) = func_coldef_pair_sql(&rf.functions[0]) else {
+            return "/* unsupported: RangeFunction function */".to_string();
+        };
+        out.push_str(&func_sql);
+        // 非 ROWS FROM 形态的函数内 coldeflist 恒为 NIL（上游同）；非空说明
+        // 是手工构造的异常形态。
+        if let Some(Node::List(pair)) = &rf.functions.first() {
+            if let Some(Node::List(coldefs)) = pair.get(1) {
+                if !coldefs.is_empty() {
+                    out.push_str(" /* unsupported: per-function coldeflist */");
+                }
+            }
+        }
+    }
+    if rf.ordinality {
+        out.push_str(" WITH ORDINALITY");
+    }
+    // 别名 / 整体列定义表：`AS name` / `AS name (defs)` / `AS (defs)`
+    //（coldeflist 无别名时 `AS` 不可省——语法只接受 `AS '(' … ')'` 与
+    // `AS|ColId … '(' … ')'` 书写形态）。
+    if !rf.coldeflist.is_empty() || rf.alias.is_some() {
+        out.push_str(" AS");
+        if let Some(a) = &rf.alias {
+            out.push(' ');
+            out.push_str(&ident(&a.aliasname, IdentCtx::Column));
+        }
+    }
+    if !rf.coldeflist.is_empty() {
+        out.push_str(" (");
+        for (i, c) in rf.coldeflist.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            match c {
+                Node::ColumnDef(cd) => out.push_str(&column_def_sql(cd)),
+                other => {
+                    out.push_str(&unsupported(other));
+                }
+            }
+        }
+        out.push(')');
+    }
+    out
+}
+
+/// `(funcexpr, coldeflist)` 对 → `expr [AS (c type, …)]`。
+fn func_coldef_pair_sql(item: &Node) -> Option<String> {
+    let Node::List(pair) = item else {
+        return None;
+    };
+    let (Some(funcexpr), Some(Node::List(coldefs))) = (pair.first(), pair.get(1)) else {
+        return None;
+    };
+    let mut out = expr_sql(funcexpr);
+    if !coldefs.is_empty() {
+        out.push_str(" AS (");
+        for (i, c) in coldefs.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            match c {
+                Node::ColumnDef(cd) => out.push_str(&column_def_sql(cd)),
+                other => {
+                    out.push_str(&unsupported(other));
+                }
+            }
+        }
+        out.push(')');
+    }
+    Some(out)
+}
+
+/// `GroupingSet` → SQL（第十九片）：`()` / `ROLLUP(…)` / `CUBE(…)` /
+/// `GROUPING SETS(…)`；`Simple` / `Multi` 是分析阶段产物，解析期不可达。
+fn groupingset_sql(g: &GroupingSet) -> String {
+    let content_sql = |items: &[Node]| -> String {
+        let mut out = String::new();
+        for (i, e) in items.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&expr_sql(e));
+        }
+        out
+    };
+    match g.kind {
+        GroupingSetKind::Empty => "()".to_string(),
+        GroupingSetKind::Rollup => format!("ROLLUP({})", content_sql(&g.content)),
+        GroupingSetKind::Cube => format!("CUBE({})", content_sql(&g.content)),
+        GroupingSetKind::Sets => format!("GROUPING SETS({})", content_sql(&g.content)),
+        GroupingSetKind::Simple | GroupingSetKind::Multi => {
+            "/* unsupported: GroupingSet kind */".to_string()
+        }
+    }
+}
+
+/// `GroupingFunc` → `GROUPING(a, b)`（第十九片）。
+fn groupingfunc_sql(g: &GroupingFunc) -> String {
+    let mut out = String::from("GROUPING(");
+    for (i, e) in g.args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(e));
+    }
+    out.push(')');
+    if !g.refs.is_empty() || !g.coltypes.is_empty() {
+        out.push_str(" /* unsupported: GroupingFunc analysis fields */");
     }
     out
 }
@@ -1611,6 +1871,7 @@ fn setop_operand_has_tail(sel: &SelectStmt) -> bool {
         || !sel.limit_count.is_empty()
         || !sel.limit_offset.is_empty()
         || sel.limit_option != LimitOption::Default
+        || !sel.locking_clause.is_empty()
         || !sel.with_clause.is_empty()
 }
 
@@ -1634,11 +1895,13 @@ fn distinct_sql(sel: &SelectStmt) -> String {
     out
 }
 
-/// `ORDER BY` 列表项：`expr [ASC|DESC] [NULLS FIRST|LAST]`。
+/// `ORDER BY` 列表项：`expr [ASC|DESC|USING op] [NULLS FIRST|LAST]`。
 ///
 /// 上游 `sortby: a_expr opt_asc_desc opt_nulls_order` 的 `location` 恒为 -1，
-/// 因此重建只依赖表达式与两个枚举。`USING op` 形态（`use_op` 非空 /
-/// `SORTBY_USING`）本片未支持，显式标记。
+/// 因此重建只依赖表达式与两个枚举。`USING op` 形态（第十九片）：`use_op` 是
+/// 运算符名列表——单段还原为裸运算符，`OPERATOR (schema.op)` 的多段限定名
+/// 还原为 `OPERATOR (a.b)`（两种书写形态对 `qual_all_Op` 的 AST 同形，
+/// canonical 取裸运算符）。
 fn sortby_sql(node: &Node) -> String {
     match node {
         Node::SortBy(sb) => sortby_item_sql(sb),
@@ -1647,9 +1910,6 @@ fn sortby_sql(node: &Node) -> String {
 }
 
 fn sortby_item_sql(sb: &SortBy) -> String {
-    if sb.sortby_dir == SortByDir::Using || !sb.use_op.is_empty() {
-        return "/* unsupported: SortBy USING */".to_string();
-    }
     if sb.node.is_empty() {
         return "/* unsupported: SortBy node */".to_string();
     }
@@ -1657,7 +1917,18 @@ fn sortby_item_sql(sb: &SortBy) -> String {
     match sb.sortby_dir {
         SortByDir::Asc => out.push_str(" ASC"),
         SortByDir::Desc => out.push_str(" DESC"),
-        _ => {}
+        SortByDir::Using => match sortby_using_op_sql(&sb.use_op) {
+            Some(op) => {
+                out.push_str(" USING ");
+                out.push_str(&op);
+            }
+            None => return "/* unsupported: SortBy USING operator */".to_string(),
+        },
+        _ => {
+            if !sb.use_op.is_empty() {
+                return "/* unsupported: SortBy useOp without USING */".to_string();
+            }
+        }
     }
     match sb.sortby_nulls {
         SortByNulls::First => out.push_str(" NULLS FIRST"),
@@ -1665,6 +1936,39 @@ fn sortby_item_sql(sb: &SortBy) -> String {
         _ => {}
     }
     out
+}
+
+/// `SortBy.useOp` 运算符名列表 → SQL：单段 = 裸运算符；多段（限定名）=
+/// `OPERATOR (schema.op)`。末段是运算符拼写（非标识符，裸写），前段是
+/// schema 名（`ColId` 引号口径）；空列表或含非 String 元素时 `None`。
+fn sortby_using_op_sql(use_op: &[Node]) -> Option<String> {
+    if use_op.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::with_capacity(use_op.len());
+    for n in use_op {
+        match n {
+            Node::String(s) => parts.push(s.as_str()),
+            _ => return None,
+        }
+    }
+    if parts.len() == 1 {
+        Some(parts[0].to_string())
+    } else {
+        let mut out = String::from("OPERATOR (");
+        for (i, p) in parts.iter().enumerate() {
+            if i > 0 {
+                out.push('.');
+            }
+            if i + 1 == parts.len() {
+                out.push_str(p);
+            } else {
+                out.push_str(&ident(p, IdentCtx::Column));
+            }
+        }
+        out.push(')');
+        Some(out)
+    }
 }
 
 /// `LIMIT` / `OFFSET`（含 `FETCH FIRST` 的上游两种计数形态）。
@@ -1862,6 +2166,9 @@ fn expr_bare(node: &Node) -> String {
         // `WHERE CURRENT OF <cursor>`（第十七片）；上游无 location 字段，
         // 渲染为原语法位置。
         Node::CurrentOfExpr(n) => current_of_sql(n),
+        // 分组集族（第十九片）：`GROUP BY` 项与 `GROUPING()` 函数。
+        Node::GroupingSet(g) => groupingset_sql(g),
+        Node::GroupingFunc(g) => groupingfunc_sql(g),
         other => unsupported(other),
     }
 }
@@ -3341,21 +3648,22 @@ fn from_item_sql(node: &Node) -> String {
         Node::RangeVar(rv) => rangevar_sql(rv),
         Node::RangeSubselect(sub) => rangesubselect_sql(sub),
         Node::JoinExpr(j) => join_sql(j),
+        Node::RangeFunction(rf) => rangefunction_sql(rf),
         other => unsupported(other),
     }
 }
 
-/// `RangeSubselect`：`[LATERAL] (subquery) [AS alias]`。
+/// `RangeSubselect`：`[LATERAL] (subquery) [AS alias [(cols)]]`。
 ///
-/// `LATERAL` 在解析期显式拒绝（正常路径恒 `false`）；若手工构造为 `true`
-/// 则显式标记，避免静默丢掉相关性语义。别名统一渲染为 `AS`。
+/// `LATERAL` 自第十九片起直译（`table_ref: LATERAL_P select_with_parens …`），
+/// 按前缀还原；别名统一渲染为 `AS`，列别名表渲染为 `(c1, c2)`。
 fn rangesubselect_sql(sub: &RangeSubselect) -> String {
     let Node::SelectStmt(sel) = sub.subquery.as_ref() else {
         return "/* unsupported: RangeSubselect without SELECT */".to_string();
     };
     let mut out = String::new();
     if sub.lateral {
-        out.push_str("/* unsupported: LATERAL */ ");
+        out.push_str("LATERAL ");
     }
     out.push('(');
     out.push_str(&select_sql(sel));
@@ -3364,9 +3672,28 @@ fn rangesubselect_sql(sub: &RangeSubselect) -> String {
         out.push_str(" AS ");
         out.push_str(&ident(&a.aliasname, IdentCtx::Column));
         if !a.colnames.is_empty() {
-            out.push_str(" /* unsupported: Alias.colnames */");
+            out.push_str(&alias_colnames_sql(&a.colnames));
         }
     }
+    out
+}
+
+/// 别名列名表 → ` (c1, c2)`（元素必须为 `Node::String`；异常元素在调用处
+/// 由各自函数标记，这里遇到即 `None`）。
+fn alias_colnames_sql(colnames: &[Node]) -> String {
+    let mut out = String::from(" (");
+    for (i, c) in colnames.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        match c {
+            Node::String(s) => out.push_str(&ident(s, IdentCtx::Column)),
+            other => {
+                out.push_str(&unsupported(other));
+            }
+        }
+    }
+    out.push(')');
     out
 }
 
@@ -3384,7 +3711,7 @@ fn join_sql(j: &JoinExpr) -> String {
     if let Some(a) = &j.alias {
         out = format!("({}) AS {}", out, ident(&a.aliasname, IdentCtx::Column));
         if !a.colnames.is_empty() {
-            out.push_str(" /* unsupported: Alias.colnames */");
+            out.push_str(&alias_colnames_sql(&a.colnames));
         }
     }
     out
@@ -3438,7 +3765,7 @@ fn join_core_sql(j: &JoinExpr) -> String {
             out.push_str(" AS ");
             out.push_str(&ident(&a.aliasname, IdentCtx::Column));
             if !a.colnames.is_empty() {
-                out.push_str(" /* unsupported: Alias.colnames */");
+                out.push_str(&alias_colnames_sql(&a.colnames));
             }
         }
     } else if j.join_using_alias.is_some() {
@@ -3492,7 +3819,7 @@ fn rangevar_sql(rv: &RangeVar) -> String {
         out.push_str(" AS ");
         out.push_str(&ident(&a.aliasname, IdentCtx::Column));
         if !a.colnames.is_empty() {
-            out.push_str(" /* unsupported: Alias.colnames */");
+            out.push_str(&alias_colnames_sql(&a.colnames));
         }
     }
     out
@@ -3672,5 +3999,10 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CreateTableAsStmt(_) => "CreateTableAsStmt",
         Node::IntoClause(_) => "IntoClause",
         Node::RenameStmt(_) => "RenameStmt",
+        Node::Alias(_) => "Alias",
+        Node::RangeFunction(_) => "RangeFunction",
+        Node::LockingClause(_) => "LockingClause",
+        Node::GroupingSet(_) => "GroupingSet",
+        Node::GroupingFunc(_) => "GroupingFunc",
     }
 }

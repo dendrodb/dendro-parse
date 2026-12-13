@@ -327,18 +327,16 @@ fn malformed_where_spans() {
 #[test]
 fn unsupported_from_and_where_forms_are_explicit() {
     // 未翻译的 FROM 形态必须响亮拒绝，不允许静默产出空 FROM 项。
-    // （JOIN 自第五片起已支持；此处保留仍拒绝的 LATERAL 子查询形态。）
-    let (msg, start, _) = syntax_error("SELECT * FROM LATERAL (SELECT 1) x");
-    assert_eq!(msg, "LATERAL subquery in FROM is not supported");
+    // （JOIN 自第五片起支持；LATERAL 子查询/函数表、列别名表与函数表
+    // `RangeFunction` 自第十九片起直译，见 tests/pg_query_misc_roundtrip.rs；
+    // TABLESAMPLE / XMLTABLE 仍拒绝。）
+    let (msg, start, _) = syntax_error("SELECT * FROM t TABLESAMPLE system (1)");
+    assert_eq!(msg, "TABLESAMPLE in FROM is not supported");
     assert_eq!(start, 14);
 
-    let (msg, start, _) = syntax_error("SELECT * FROM f()");
-    assert_eq!(msg, "function in FROM is not supported");
+    let (msg, start, _) = syntax_error("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)");
+    assert_eq!(msg, "XMLTABLE in FROM is not supported");
     assert_eq!(start, 14);
-
-    let (msg, start, _) = syntax_error("SELECT * FROM t AS x(a)");
-    assert_eq!(msg, "column alias list in FROM is not supported");
-    assert_eq!(start, 16);
 
     // 未翻译的 a_expr 谓词族仍显式拒绝（IS [NOT] DOCUMENT 自第十八片起
     // 直译，见 tests/pg_value_funcs_roundtrip.rs；SIMILAR TO /

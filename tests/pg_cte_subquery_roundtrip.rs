@@ -15,10 +15,11 @@
 //! - canonical unparse：`WITH [RECURSIVE] cte [(cols)] AS [MATERIALIZED|NOT
 //!   MATERIALIZED] (query), …`、`FROM (select) AS alias`、`(select)` /
 //!   `EXISTS (select)` / `<expr> [NOT] IN (select)`；
-//! - 显式拒绝（`yyerror` + `YYERROR`）：`LATERAL` 子查询。递归 CTE 体、
+//! - 显式拒绝（`yyerror` + `YYERROR`）：递归 CTE 体曾在第九片拒绝，
 //!   `SEARCH`/`CYCLE`、`ANY`/`ALL`/`SOME`/`ARRAY (select)` 自第十七片起
 //!   直译（见 tests/pg_recursive_anyall_roundtrip.rs），此处保留最小转正
-//!   断言。
+//!   断言；`LATERAL` 子查询自第十九片起直译
+//!   （见 tests/pg_query_misc_roundtrip.rs）。
 //!
 //! `parse -> unparse -> parse` 的 AST（含字节位置）同构只对 canonical 输入断言。
 
@@ -539,14 +540,16 @@ fn search_and_cycle_clauses_are_now_translated() {
 }
 
 #[test]
-fn lateral_is_explicitly_rejected() {
-    let (msg, start, end) = syntax_error("SELECT * FROM LATERAL (SELECT 1) x");
-    assert_eq!(msg, "LATERAL subquery in FROM is not supported");
-    assert_eq!((start, end), (14, 21));
-
-    let (msg, start, end) = syntax_error("SELECT * FROM t JOIN LATERAL (SELECT 1) x ON TRUE");
-    assert_eq!(msg, "LATERAL subquery in FROM is not supported");
-    assert_eq!((start, end), (21, 28));
+fn lateral_subquery_is_now_translated() {
+    // `LATERAL (subquery) alias` 自第十九片起直译
+    // （`RangeSubselect { lateral: true }`，见 tests/pg_query_misc_roundtrip.rs）；
+    // 相关性实参（引用外层列）由分析阶段处理，解析期不做检查（上游同）。
+    for src in [
+        "SELECT * FROM LATERAL (SELECT 1) x",
+        "SELECT * FROM t JOIN LATERAL (SELECT 1) x ON TRUE",
+    ] {
+        parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
+    }
 }
 
 #[test]

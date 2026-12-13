@@ -416,15 +416,15 @@ fn malformed_clause_spans() {
 
 #[test]
 fn explicit_rejects() {
-    // LIMIT #,# 上游同一文案（parser_errposition(@1) -> LIMIT）。
+    // LIMIT #,# 上游同一文案（parser_errposition(@1) -> LIMIT）；上游 PG 16
+    // 保持禁用（bjm 2002-02-18），第十九片复核后维持显式拒绝。
     let (msg, start, end) = error("SELECT 1 LIMIT 1, 2");
     assert_eq!(msg, "LIMIT #,# syntax is not supported");
     assert_eq!((start, end), (9, 14));
 
-    // ORDER BY ... USING <op>（qual_all_Op 未译）锚在 USING。
-    let (msg, start, end) = error("SELECT 1 ORDER BY 1 USING <");
-    assert_eq!(msg, "ORDER BY USING operator is not supported");
-    assert_eq!((start, end), (20, 25));
+    // ORDER BY ... USING <op> 自第十九片起直译
+    // （见 tests/pg_query_misc_roundtrip.rs）。
+    parse("SELECT 1 ORDER BY 1 USING <").expect("ORDER BY USING should parse");
 
     // 带符号的 FETCH 值（一元 +/- 未译）锚在符号。
     let (msg, start, end) = error("SELECT 1 FETCH FIRST -1 ROWS ONLY");
@@ -436,35 +436,39 @@ fn explicit_rejects() {
     assert_eq!(msg, "WITH TIES cannot be specified without ORDER BY clause");
     assert_eq!(start, 0);
 
-    // GROUP BY 的 grouping set 族未译：逐形态显式拒绝。
-    let cases = [
-        ("SELECT 1 GROUP BY ()", "empty grouping set in GROUP BY is not supported", 18, 19),
-        ("SELECT 1 GROUP BY CUBE (1)", "CUBE in GROUP BY is not supported", 18, 22),
-        ("SELECT 1 GROUP BY ROLLUP (1)", "ROLLUP in GROUP BY is not supported", 18, 24),
-        (
-            "SELECT 1 GROUP BY GROUPING SETS (1)",
-            "GROUPING SETS in GROUP BY is not supported",
-            18,
-            26,
-        ),
-    ];
-    for (src, want_msg, want_start, want_end) in cases {
-        let (msg, start, end) = error(src);
-        assert_eq!(msg, want_msg, "message for {src:?}");
-        assert_eq!((start, end), (want_start, want_end), "span for {src:?}");
+    // GROUP BY 的 grouping set 族自第十九片起直译
+    // （见 tests/pg_query_misc_roundtrip.rs）。
+    for src in [
+        "SELECT 1 GROUP BY ()",
+        "SELECT 1 GROUP BY CUBE (1)",
+        "SELECT 1 GROUP BY ROLLUP (1)",
+        "SELECT 1 GROUP BY GROUPING SETS (1)",
+    ] {
+        parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
     }
 
     // WINDOW 自第十二片起支持（细节见 tests/pg_window_roundtrip.rs）；
-    // INTO / FOR UPDATE 仍未译：显式拒绝。
+    // INTO / FOR UPDATE 自第十九片起直译
+    // （见 tests/pg_query_misc_roundtrip.rs）。
     parse("SELECT 1 WINDOW w AS ()").expect("WINDOW should parse");
 
-    let (msg, start, end) = error("SELECT 1 INTO t");
-    assert_eq!(msg, "INTO clause in SELECT is not supported");
-    assert_eq!((start, end), (9, 13));
+    let tree = parse("SELECT 1 INTO t").expect("SELECT INTO should parse");
+    let Node::RawStmt(raw) = &tree.stmts[0] else {
+        panic!("expected RawStmt");
+    };
+    let Node::SelectStmt(sel) = raw.stmt.as_ref() else {
+        panic!("expected SelectStmt");
+    };
+    assert!(matches!(sel.into_clause.as_ref(), Node::IntoClause(_)));
 
-    let (msg, start, end) = error("SELECT 1 FROM t FOR UPDATE");
-    assert_eq!(msg, "FOR UPDATE/SHARE is not supported");
-    assert_eq!((start, end), (16, 26));
+    let tree = parse("SELECT 1 FROM t FOR UPDATE").expect("FOR UPDATE should parse");
+    let Node::RawStmt(raw) = &tree.stmts[0] else {
+        panic!("expected RawStmt");
+    };
+    let Node::SelectStmt(sel) = raw.stmt.as_ref() else {
+        panic!("expected SelectStmt");
+    };
+    assert_eq!(sel.locking_clause.len(), 1);
 
     // WITH/CTE 自第九片起支持（此处只验证入口不再拒绝；细节见
     // tests/pg_cte_subquery_roundtrip.rs）。

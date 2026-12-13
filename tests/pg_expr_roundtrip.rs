@@ -653,8 +653,7 @@ fn explicit_rejects_for_unsupported_expression_forms() {
     assert_eq!(msg, "a_expr form is not supported");
     // `::real` 等类型自第十五片（类型矩阵）起支持，见 tests/pg_types_roundtrip.rs。
 
-    // FROM 里的函数表仍是拒绝面（不因函数调用直译而放开）。
-    let (msg, start, _) = syntax_error("SELECT * FROM f()");
-    assert_eq!(msg, "function in FROM is not supported");
-    assert_eq!(start, 14);
+    // FROM 里的函数表自第十九片起直译（RangeFunction，见
+    // tests/pg_query_misc_roundtrip.rs），不再因函数调用直译而拒绝。
+    parse("SELECT * FROM f()").expect("function table should parse");
 }
