@@ -80,9 +80,13 @@
     utility 全族）golden 语料 960 条（931 checked）+ 错误位置测试全套件绿；
     **oracle 零错位**：真实 PostgreSQL 16.11 逐条分类，本仓接受 ⇒ PG 语法
     接受（硬违例 0，`tests/pg_oracle_align.rs`）。
-  - 余量（非开放任务，按需逐片转正）：`TODO(adapt)` 桩 989 个为不可达/
-    冷门深层产生式（语句级入口已有 `stmt:` 拒绝门 ×90 防静默）；决策性
-    冻结面见 PP10b 条目。
+  - 余量审计（2026-12-14，`scripts/pg-stub-reach.py` 可复跑）：989 桩中
+    **可达静默桩仅 7 臂/3 产生式**（`func_type` ×3、`indirection_el`/
+    `opt_slice_bound` ×4），逐一触发验证全部被**父动作校验或语句门响亮
+    拒绝**（`SELECT a[1]` → `subscripting is not supported`；`CREATE
+    FUNCTION` → stmt 门）——**实际静默错译路径：0**。兼容性结论：常用面
+    实证（oracle 零错位）、冷门面响亮拒绝（无静默）、决策性冻结面显式
+    拒绝（文案经上游复核）。
 
 - [x] **PP2 PG 验收语料与缺口清单**（2026-12-13 oracle 对齐达成）
   - 要求：建立 PG slt/golden 语料，逐语句标注 supported/unsupported；禁止静默降级。
