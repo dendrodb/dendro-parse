@@ -13,14 +13,16 @@ parse	SELECT * FROM (SELECT 1)	unsupported production `derived table without ali
 parse	SELECT * FROM (t1)	unsupported production `parenthesized table reference in FROM` at 1:15-16
 parse	SELECT * FROM f()	unsupported production `table function in FROM` at 1:15-16
 parse	SELECT * FROM t1 JOIN (SELECT 1) ON TRUE	unsupported production `derived table without alias` at 1:23-33
+parse	SELECT ADDDATE(a, 1)	unsupported production `function call (non-keyword)` at 1:8-21
 parse	SELECT CAST(a AS BIT)	syntax error at 1:18-21: syntax error
-parse	SELECT CAST(a AS DOUBLE)	unsupported production `CAST target type (DOUBLE)` at 1:18-24
-parse	SELECT CAST(a AS FLOAT)	unsupported production `CAST target type (FLOAT)` at 1:18-23
-parse	SELECT CAST(a AS JSON)	unsupported production `CAST target type (JSON)` at 1:18-22
+parse	SELECT CAST(a AS VECTOR(3))	unsupported production `CAST target type (VECTOR)` at 1:18-24
+parse	SELECT DATE_ADD(a, INTERVAL 1 DAY)	unsupported production `function call (non-keyword)` at 1:8-35
 parse	SELECT a COLLATE utf8_bin	unsupported production `COLLATE` at 1:8-9
+parse	SELECT d + INTERVAL (1 + 2) HOUR	unsupported production `function call (keyword)` at 1:12-28
 parse	SELECT db.f(1)	unsupported production `schema-qualified function call` at 1:8-10
 parse	SELECT foo(VARIADIC a)	unsupported production `VARIADIC function argument` at 1:12-20
 parse	SELECT foo(a => 1)	unsupported production `named function argument (=>)` at 1:14-16
 parse	SELECT foo(a) FILTER (WHERE a > 0)	unsupported production `function call FILTER clause` at 1:8-14
+parse	SELECT interval FROM t	syntax error at 1:17-21: syntax error
 parse	SELECT t.* FROM t	unsupported production `qualified wildcard (t.*)` at 1:8-9
 parse	VALUES ROW(1)	unsupported production `VALUES statement` at 1:1-7

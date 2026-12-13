@@ -527,14 +527,11 @@ fn negative_spans() {
 fn explicit_unsupported_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // `JSON/DOUBLE/FLOAT/REAL/YEAR` 已词法化为 CastType token，命中
-        // CastType 的具名拒绝臂；未词法化的 `NCHAR` 仍经 identifier 兜底臂。
-        ("SELECT CAST(a AS JSON)", "CAST target type (JSON)", 17, 21),
-        ("SELECT CAST(a AS DOUBLE)", "CAST target type (DOUBLE)", 17, 23),
-        ("SELECT CAST(a AS FLOAT)", "CAST target type (FLOAT)", 17, 22),
-        ("SELECT CAST(a AS FLOAT(10, 2))", "CAST target type (FLOAT)", 17, 22),
-        ("SELECT CAST(a AS REAL)", "CAST target type (REAL)", 17, 21),
-        ("SELECT CAST(a AS YEAR)", "CAST target type (YEAR)", 17, 21),
+        // `JSON/DOUBLE/FLOAT/REAL/YEAR` 目标类型自算术补全片起已直译（见
+        // `tests/my_arith_cast_roundtrip.rs`）；`VECTOR` 仍显式拒绝（TiDB
+        // 专有 `TypeTiDBVectorFloat32` 形状不可表示）。未词法化的 `NCHAR`
+        // 经 identifier 兜底臂。
+        ("SELECT CAST(a AS VECTOR(3))", "CAST target type (VECTOR)", 17, 23),
         ("SELECT CAST(a AS NCHAR)", "CAST target type", 17, 22),
         (
             "SELECT CAST(a AS CHAR CHARACTER SET utf8)",

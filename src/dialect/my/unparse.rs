@@ -56,16 +56,21 @@
 //!   输出 `- -x`，避免 `--` 注释）；`NOT` 按“紧随其后的完整 Expression”
 //!   平铺输出（解析产生的 `NOT(a = 1)` 不会额外加括号）。普通函数调用输出
 //!   `name(args…)`，函数名保留词法原文拼写（必要时反引号）。
+//! - 算术补全片：`BinaryOperationExpr` 的位运算/移位/`DIV` 与新优先级层级
+//!   （`OR` < `XOR` < `AND` < 比较 < `|` < `&` < 移位 < `+ -` <
+//!   `* / % DIV` < `^` < 一元）；`DATE_ADD`/`DATE_SUB`（`expr ± INTERVAL
+//!   n unit`）重建 `INTERVAL` 拼写（数量平铺渲染，不加括号）。
 //! - CASE/CAST 片：`CaseExpr` 输出 `CASE [value] WHEN … THEN … [ELSE …] END`
 //!   （简单/搜索 CASE 同节点）；`FuncCastExpr` 按 `FunctionType` 输出
 //!   `CAST(expr AS type)` 或 `CONVERT(expr, type)`，目标类型由
 //!   `cast_type_sql` 渲染（`SIGNED`/`UNSIGNED`/`CHAR[(n)]`/`VARCHAR[(n)]`/
 //!   `TEXT[(n)]`/`DECIMAL[(p[, s])]`/`DATE`/`TIME[(fsp)]`/`DATETIME[(fsp)]`/
-//!   `TIMESTAMP[(fsp)]`）；与默认值等价的显式精度（`DECIMAL(10, 0)`、
-//!   `TIME(0)` 等）规范化为更短拼写。类型化字面量（`FuncCallExpr` 的
-//!   `date`/`time`/`timestamp` + 单字符串实参）输出 `DATE '…'` 形态。
-//!   不可由解析产生的形态（`BINARY` 运算符、显式字符集、空 `WHEN` 列表）
-//!   输出 `/* unsupported: … */`。
+//!   `TIMESTAMP[(fsp)]`/`YEAR`/`JSON`/`DOUBLE`/`FLOAT`）；与默认值等价的
+//!   显式精度（`DECIMAL(10, 0)`、`TIME(0)` 等）规范化为更短拼写
+//!   （`REAL`/`FLOAT(30)`/`DOUBLE PRECISION` → `DOUBLE`）。类型化字面量
+//!   （`FuncCallExpr` 的 `date`/`time`/`timestamp` + 单字符串实参）输出
+//!   `DATE '…'` 形态。不可由解析产生的形态（`BINARY` 运算符、显式字符集、
+//!   空 `WHEN` 列表）输出 `/* unsupported: … */`。
 //! - 查询组合片：`WITH [RECURSIVE] name[(cols)] AS (query), …` 按
 //!   `SelectStmt.with` / `SetOprStmt.with` / `UpdateStmt.with` /
 //!   `DeleteStmt.with` 前置；`with_before_braces` 区分 `WITH … (SELECT …)`
@@ -299,6 +304,11 @@ fn field_type_sql(t: &FieldType) -> String {
             if t.decimal > 0 {
                 out.push_str(&format!("({})", t.decimal));
             }
+        }
+        // `Year`/`Json` 只由 CAST 目标类型产生（DDL 侧显式拒绝），DDL 渲染
+        // 不可达；占位标记而不是错译。
+        FieldTypeTp::Year | FieldTypeTp::Json => {
+            out.push_str("/* unsupported: DDL type */");
         }
     }
     if t.unsigned {
@@ -1140,8 +1150,16 @@ fn table_name_sql(t: &TableName) -> String {
 const PREC_OR: u8 = 1;
 const PREC_AND: u8 = 2;
 const PREC_CMP: u8 = 4;
+/// 位或 `|`（`%left '|'`：低于比较、高于 `&`）。
+const PREC_BIT_OR: u8 = 5;
+/// 位与 `&`（`%left '&'`）。
+const PREC_BIT_AND: u8 = 6;
+/// 移位 `<<`/`>>`（`%left rsh lsh`）。
+const PREC_SHIFT: u8 = 7;
 const PREC_ADD: u8 = 8;
 const PREC_MUL: u8 = 9;
+/// 位异或 `^`（`%left '^'`：高于 `*`/`/`，低于一元）。
+const PREC_BIT_XOR: u8 = 10;
 const PREC_NEG: u8 = 11;
 const PREC_NOT: u8 = 12;
 /// 原子表达式（字面量/列/函数/聚合/子查询/括号）：任何位置都不需要括号。
@@ -1197,16 +1215,26 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::PositionExpr(_)
         | Expr::ParenthesesExpr(_)
         | Expr::RowExpr(_)
+        | Expr::TimeUnitExpr(_)
         | Expr::Empty => PREC_ATOM,
     }
 }
 
+/// 语法声明的二元优先级层级（`%left` 越后越高）：`pipes/or` < `xor` <
+/// `andand/and` < 比较 < `'|'` < `'&'` < 移位 < `+ -` < `* / % div mod` <
+/// `'^'`。逻辑 XOR（`Expression XOR Expression`）不可由解析产生（显式拒绝
+/// 臂），层级仅供 `binary_prec` 全域覆盖。
 fn binary_prec(op: Op) -> u8 {
     match op {
         Op::LogicOr => PREC_OR,
+        Op::LogicXor => 2,
         Op::LogicAnd => PREC_AND,
+        Op::Or => PREC_BIT_OR,
+        Op::And => PREC_BIT_AND,
+        Op::LeftShift | Op::RightShift => PREC_SHIFT,
         Op::Plus | Op::Minus => PREC_ADD,
-        Op::Mul | Op::Div | Op::Mod => PREC_MUL,
+        Op::Mul | Op::Div | Op::Mod | Op::IntDiv => PREC_MUL,
+        Op::Xor => PREC_BIT_XOR,
         _ => PREC_CMP,
     }
 }
@@ -1304,6 +1332,9 @@ fn expr_node_sql(e: &Expr) -> String {
             None => format!("/* unsupported: comparison subquery op {:?} */", c.op),
         },
         Expr::PositionExpr(p) => p.n.to_string(),
+        // `TimeUnitExpr` 只作为 DATE_ADD/DATE_SUB 的第三实参出现（在
+        // `func_call_sql` 里按 `INTERVAL …` 拼写拦截）；独立渲染不可再解析。
+        Expr::TimeUnitExpr(_) => "/* unsupported: INTERVAL time unit */".to_string(),
         Expr::Empty => "/* unsupported: empty expression */".to_string(),
     }
 }
@@ -1350,6 +1381,25 @@ fn func_call_sql(f: &FuncCallExpr) -> String {
                 return format!("{kw} {}", quoted_string(s));
             }
         }
+        // 算术补全片：`expr ± INTERVAL n unit` 的 FuncCallExpr（FnName
+        // DATE_ADD/DATE_SUB，第三实参 TimeUnitExpr）重建为 `INTERVAL` 拼写
+        // ——通用 `DATE_ADD(a, b, DAY)` 形态不可再解析成同一 AST。
+        if matches!(f.fn_name.as_str(), "DATE_ADD" | "DATE_SUB") {
+            if let [date, amount, Expr::TimeUnitExpr(u)] = f.args.as_slice() {
+                let op = if f.fn_name == "DATE_ADD" { "+" } else { "-" };
+                // 日期操作数与 `+`/`-` 同级；数量表达式按平铺渲染——语法里
+                // 它是完整 `Expression`（`INTERVAL 1 + 2 HOUR` 的 `1 + 2`
+                // 整体进 AST），补括号反而会被 `INTERVAL(…)` 关键字函数路径
+                // 截走；显式 ParenthesesExpr 自带括号，不受影响。
+                return format!(
+                    "{} {} INTERVAL {} {}",
+                    expr_sql_at(date, PREC_ADD, false),
+                    op,
+                    expr_sql(amount),
+                    time_unit_sql(&u.unit)
+                );
+            }
+        }
     }
     let mut out = String::new();
     if !f.schema.is_empty() {
@@ -1372,6 +1422,33 @@ fn func_call_sql(f: &FuncCallExpr) -> String {
     }
     out.push(')');
     out
+}
+
+/// `TimeUnit` → canonical 拼写（`INTERVAL … DAY`；`SQL_TSI_*` 同义拼写
+/// 折叠为基础单位，与上游动作一致）。
+fn time_unit_sql(u: &super::ast::TimeUnit) -> &'static str {
+    match u {
+        super::ast::TimeUnit::Microsecond => "MICROSECOND",
+        super::ast::TimeUnit::Second => "SECOND",
+        super::ast::TimeUnit::Minute => "MINUTE",
+        super::ast::TimeUnit::Hour => "HOUR",
+        super::ast::TimeUnit::Day => "DAY",
+        super::ast::TimeUnit::Week => "WEEK",
+        super::ast::TimeUnit::Month => "MONTH",
+        super::ast::TimeUnit::Quarter => "QUARTER",
+        super::ast::TimeUnit::Year => "YEAR",
+        super::ast::TimeUnit::SecondMicrosecond => "SECOND_MICROSECOND",
+        super::ast::TimeUnit::MinuteMicrosecond => "MINUTE_MICROSECOND",
+        super::ast::TimeUnit::MinuteSecond => "MINUTE_SECOND",
+        super::ast::TimeUnit::HourMicrosecond => "HOUR_MICROSECOND",
+        super::ast::TimeUnit::HourSecond => "HOUR_SECOND",
+        super::ast::TimeUnit::HourMinute => "HOUR_MINUTE",
+        super::ast::TimeUnit::DayMicrosecond => "DAY_MICROSECOND",
+        super::ast::TimeUnit::DaySecond => "DAY_SECOND",
+        super::ast::TimeUnit::DayMinute => "DAY_MINUTE",
+        super::ast::TimeUnit::DayHour => "DAY_HOUR",
+        super::ast::TimeUnit::YearMonth => "YEAR_MONTH",
+    }
 }
 
 /// `CaseExpr` → `CASE [value] WHEN e THEN r … [ELSE e] END`。
@@ -1503,14 +1580,24 @@ fn cast_type_sql(t: &FieldType) -> String {
                 "TIMESTAMP".to_string()
             }
         }
-        // 解析不可产生（CAST 不接受整数/浮点/BLOB 族目标；FLOAT/DOUBLE/REAL
-        // 与 BIT 在 CastType 显式拒绝）。
+        FieldTypeTp::Year => "YEAR".to_string(),
+        FieldTypeTp::Json => "JSON".to_string(),
+        FieldTypeTp::Double => {
+            // `DOUBLE` 与 `DOUBLE PRECISION` 同值（adapt 增补臂），canonical
+            // 统一 `DOUBLE`；flen/decimal 是臂内写死的默认值，不输出参数。
+            "DOUBLE".to_string()
+        }
+        FieldTypeTp::Float => {
+            // `FLOAT`/`FLOAT(p)`：输入精度只影响 TypeFloat/TypeDouble 改判，
+            // 不进入 AST，canonical 恒 `FLOAT`。
+            "FLOAT".to_string()
+        }
+        // 解析不可产生（CAST 不接受整数/BLOB 族目标；BIT 在 CastType 显式
+        // 拒绝）。
         FieldTypeTp::Tiny
         | FieldTypeTp::Short
         | FieldTypeTp::Int24
         | FieldTypeTp::Long
-        | FieldTypeTp::Float
-        | FieldTypeTp::Double
         | FieldTypeTp::TinyBlob
         | FieldTypeTp::MediumBlob
         | FieldTypeTp::LongBlob => "/* unsupported: CAST target type */".to_string(),
@@ -1770,7 +1857,13 @@ fn binary_op_sql(op: Op) -> Option<&'static str> {
         Op::Minus => Some("-"),
         Op::Mul => Some("*"),
         Op::Div => Some("/"),
+        Op::IntDiv => Some("DIV"),
         Op::Mod => Some("%"),
+        Op::Or => Some("|"),
+        Op::And => Some("&"),
+        Op::Xor => Some("^"),
+        Op::LeftShift => Some("<<"),
+        Op::RightShift => Some(">>"),
         Op::Not | Op::LogicXor | Op::BitNeg | Op::Not2 => None,
     }
 }
@@ -1853,6 +1946,12 @@ const KEYWORDS: &[&str] = &[
     "LAG", "FIRST_VALUE", "LAST_VALUE", "NTH_VALUE", "RESPECT", "NULLS", "FIRST", "LAST", "MOD",
     // DML/查询杂项片：`GROUP_CONCAT(… SEPARATOR '…')` 的保留字。
     "SEPARATOR",
+    // 算术补全片：`DIV`/`INTERVAL` 与复合时间单位是保留字（裸写作列名需
+    // 反引号才能再解析）；简单时间单位（`DAY`/`SECOND` 等）与 `SQL_TSI_*`
+    // 是非保留字，裸写仍可再解析，不在此列。
+    "DIV", "INTERVAL", "SECOND_MICROSECOND", "MINUTE_MICROSECOND", "MINUTE_SECOND",
+    "HOUR_MICROSECOND", "HOUR_SECOND", "HOUR_MINUTE", "DAY_MICROSECOND", "DAY_SECOND",
+    "DAY_MINUTE", "DAY_HOUR", "YEAR_MONTH",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。
