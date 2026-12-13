@@ -88,8 +88,17 @@ pub enum Node {
     CommonTableExpr(Box<CommonTableExpr>),
     /// FROM 子查询（`RangeSubselect`）。
     RangeSubselect(Box<RangeSubselect>),
-    /// 子查询表达式（`SubLink`：标量 / `EXISTS` / `IN (subquery)`）。
+    /// 子查询表达式（`SubLink`：标量 / `EXISTS` / `IN (subquery)` /
+    /// `<expr> <op> ANY|ALL (subquery)` / `ARRAY (subquery)`，第十七片）。
     SubLink(Box<SubLink>),
+    /// `WHERE CURRENT OF cursor`（`CurrentOfExpr`，第十七片）。
+    CurrentOfExpr(Box<CurrentOfExpr>),
+    /// CTE `SEARCH [DEPTH|BREADTH] FIRST BY … SET …`（`CTESearchClause`，
+    /// 第十七片）。
+    CTESearchClause(Box<CTESearchClause>),
+    /// CTE `CYCLE … SET … [TO … DEFAULT …] USING …`（`CTECycleClause`，
+    /// 第十七片）。
+    CTECycleClause(Box<CTECycleClause>),
     /// `CREATE TABLE`（`CreateStmt`）。
     CreateStmt(Box<CreateStmt>),
     /// 表元素（`ColumnDef` / `Constraint` 等，`tableElts` 元素）。
@@ -599,9 +608,10 @@ pub enum AExprKind {
     /// `AEXPR_OP`（`+`/`-`/`=`/`<` 等普通运算符，含一元）。
     #[default]
     Op,
-    /// `AEXPR_OP_ANY`（`= ANY (array)`；未翻译）。
+    /// `AEXPR_OP_ANY`（`<expr> <op> ANY (expr)` 数组形态；第十七片，
+    /// `name` 为运算符名列表）。
     OpAny,
-    /// `AEXPR_OP_ALL`（`= ALL (array)`；未翻译）。
+    /// `AEXPR_OP_ALL`（`<expr> <op> ALL (expr)` 数组形态；第十七片）。
     OpAll,
     /// `AEXPR_DISTINCT`（`IS DISTINCT FROM`；`name` = `"="`，第十六片）。
     Distinct,
@@ -659,6 +669,18 @@ pub fn make_simple_a_expr(
     Node::AExpr(AExpr {
         kind,
         name: vec![Node::String(name.to_string())],
+        lexpr: Box::new(lexpr),
+        rexpr: Box::new(rexpr),
+        location,
+    })
+}
+
+/// `makeA_Expr` 的镜像：运算符名取整个列表（`makeA_Expr(AEXPR_OP_ANY, $2,
+/// …)` 等，`subquery_Op` 产物可能是多段 `schema.op`）。
+pub fn make_a_expr(kind: AExprKind, name: Vec<Node>, lexpr: Node, rexpr: Node, location: i32) -> Node {
+    Node::AExpr(AExpr {
+        kind,
+        name,
         lexpr: Box::new(lexpr),
         rexpr: Box::new(rexpr),
         location,
@@ -1301,7 +1323,8 @@ impl CTEMaterialize {
 ///
 /// `ctes` 的元素是 `Node::CommonTableExpr`；`location` 是 `WITH` 关键字的
 /// 字节偏移（上游 `@1`）。`WITH RECURSIVE` 记 `recursive = true`；递归的
-/// CTE 体（在自身查询里引用自身名字）在语法动作里显式拒绝（未实现递归）。
+/// CTE 体（`initial-SELECT UNION [ALL] recursive-SELECT`）自第十七片起
+/// 与普通 `SelectStmt` 集合运算同形，不再显式拒绝。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WithClause {
     /// `ctes`（`CommonTableExpr` 列表）。
@@ -1312,12 +1335,56 @@ pub struct WithClause {
     pub location: i32,
 }
 
+/// PG `CTESearchClause`（`parsenodes.h`；第十七片建模）。
+///
+/// `SEARCH [DEPTH|BREADTH] FIRST BY col, … SET seqcol`。`search_col_list`
+/// 是列名列表（`Node::String`）；`location` 是 `SEARCH` 关键字起点（上游
+/// `@1`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CTESearchClause {
+    /// `search_col_list`（搜索列名列表，元素 `Node::String`）。
+    pub search_col_list: Vec<Node>,
+    /// `search_breadth_first`（`BREADTH` = true / `DEPTH` = false）。
+    pub search_breadth_first: bool,
+    /// `search_seq_column`（`SET <seqcol>` 的排序序列列名）。
+    pub search_seq_column: String,
+    /// `SEARCH` 关键字起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `CTECycleClause`（`parsenodes.h`；第十七片建模）。
+///
+/// 长形态 `CYCLE col, … SET mark TO value DEFAULT default USING path`；
+/// 短形态 `CYCLE col, … SET mark USING path` 的 `cycle_mark_value` /
+/// `cycle_mark_default` 由上游填 `makeBoolAConst(true/false, -1)` 哨兵
+/// （`location = -1`），unparse 据此还原短形态。`location` 是 `CYCLE`
+/// 关键字起点（上游 `@1`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CTECycleClause {
+    /// `cycle_col_list`（环检测列名列表，元素 `Node::String`）。
+    pub cycle_col_list: Vec<Node>,
+    /// `cycle_mark_column`（`SET <mark>` 的标记列名）。
+    pub cycle_mark_column: String,
+    /// `cycle_mark_value`（`TO <value>`；短形态为 `A_Const{bool: true,
+    /// location: -1}` 哨兵）。
+    pub cycle_mark_value: Box<Node>,
+    /// `cycle_mark_default`（`DEFAULT <default>`；短形态为
+    /// `A_Const{bool: false, location: -1}` 哨兵）。
+    pub cycle_mark_default: Box<Node>,
+    /// `cycle_path_column`（`USING <path>` 的路径列名）。
+    pub cycle_path_column: String,
+    /// `CYCLE` 关键字起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
 /// PG `CommonTableExpr`（`parsenodes.h`）。
 ///
 /// `aliascolnames` 是列名列表（元素为 `Node::String`，对应上游 `List *` 的
 /// `String` 值）；`ctequery` 是 `PreparableStmt`（SELECT / INSERT / UPDATE /
-/// DELETE）。`search_clause` / `cycle_clause` 未建模：`SEARCH` / `CYCLE`
-/// 在语法动作里显式拒绝，正常路径恒为 `Node::Empty`（上游 `NULL`）。
+/// DELETE）。`WITH RECURSIVE` 下的递归体只是集合运算形态的 `SelectStmt`
+/// （`larg UNION [ALL] rarg`），不需要独立字段。`search_clause` /
+/// `cycle_clause` 自第十七片起建模（`Node::CTESearchClause` /
+/// `Node::CTECycleClause`，无则 `Node::Empty` 对应上游 `NULL`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CommonTableExpr {
     /// `ctename`（CTE 名，不带限定）。
@@ -1328,9 +1395,9 @@ pub struct CommonTableExpr {
     pub ctematerialized: CTEMaterialize,
     /// `ctequery`（CTE 体：`PreparableStmt`）。
     pub ctequery: Box<Node>,
-    /// `search_clause`（`SEARCH` 显式拒绝，恒为 `Node::Empty`）。
+    /// `search_clause`（`SEARCH …`；无则 `Node::Empty`）。
     pub search_clause: Box<Node>,
-    /// `cycle_clause`（`CYCLE` 显式拒绝，恒为 `Node::Empty`）。
+    /// `cycle_clause`（`CYCLE …`；无则 `Node::Empty`）。
     pub cycle_clause: Box<Node>,
     /// CTE 名起始字节偏移（`@1`）。
     pub location: i32,
@@ -1342,9 +1409,10 @@ pub enum SubLinkType {
     /// `EXISTS_SUBLINK`。
     #[default]
     Exists,
-    /// `ALL_SUBLINK`（`= ALL (subquery)`；显式拒绝）。
+    /// `ALL_SUBLINK`（`<expr> <op> ALL (subquery)`，第十七片）。
     All,
-    /// `ANY_SUBLINK`（`IN (subquery)` / `= ANY (subquery)`）。
+    /// `ANY_SUBLINK`（`IN (subquery)`，`operName = NIL`；或
+    /// `<expr> <op> ANY|SOME (subquery)`，`operName` 非空）。
     Any,
     /// `ROWCOMPARE_SUBLINK`（未支持）。
     RowCompare,
@@ -1352,35 +1420,92 @@ pub enum SubLinkType {
     Expr,
     /// `MULTIEXPR_SUBLINK`（未支持）。
     MultiExpr,
-    /// `ARRAY_SUBLINK`（`ARRAY (subquery)`；显式拒绝）。
+    /// `ARRAY_SUBLINK`（`ARRAY (subquery)`，第十七片）。
     Array,
     /// `CTE_SUBLINK`（`WITH RECURSIVE` 的 `cterefcount` 产物，解析期不可达）。
     Cte,
 }
 
+impl SubLinkType {
+    /// 判别值 → 上游枚举序号（`sub_type` 走 `%type <ival>`）。
+    pub fn code(self) -> i64 {
+        match self {
+            SubLinkType::Exists => 1,
+            SubLinkType::All => 2,
+            SubLinkType::Any => 3,
+            SubLinkType::RowCompare => 4,
+            SubLinkType::Expr => 5,
+            SubLinkType::MultiExpr => 6,
+            SubLinkType::Array => 7,
+            SubLinkType::Cte => 8,
+        }
+    }
+
+    /// 上游枚举序号 → 判别值。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => SubLinkType::Exists,
+            2 => SubLinkType::All,
+            3 => SubLinkType::Any,
+            4 => SubLinkType::RowCompare,
+            5 => SubLinkType::Expr,
+            6 => SubLinkType::MultiExpr,
+            7 => SubLinkType::Array,
+            _ => SubLinkType::Cte,
+        }
+    }
+}
+
 /// PG `SubLink`（`primnodes.h`）。
 ///
-/// 覆盖本片直译的三种形态：标量子查询（`EXPR_SUBLINK`，`testexpr` 为
-/// `Node::Empty`）、`EXISTS (select)` 与 `IN (select)`（`ANY_SUBLINK`，
-/// `testexpr` 为左侧表达式、`oper_name` 为空表示 `IN` 而不是 `= ANY`）。
-/// ANY/ALL/ARRAY 子查询在语法动作里显式拒绝，`All` / `Array` 等判别值保留
-/// 以对齐上游形状。`location` 语义：`EXPR`/`EXISTS` 取 `(` / `EXISTS` 起点；
-/// `IN` 取 `IN` 起点；`NOT IN (subquery)` 的 `SubLink.location` = `NOT` 起点
-/// （上游 `makeNotExpr(…, @2)` 用同一位置，见 `with_clause` 相邻的账本说明）。
+/// 覆盖本仓直译的六种形态：
+/// - 标量子查询（`EXPR_SUBLINK`，`testexpr` 为 `Node::Empty`）；
+/// - `EXISTS (select)`；
+/// - `IN (select)`（`ANY_SUBLINK`，`testexpr` 为左侧表达式、`oper_name`
+///   为空表示 `IN` 而不是 `= ANY`）；
+/// - `<expr> <op> ANY|SOME (select)` / `<expr> <op> ALL (select)`
+///   （第十七片：`oper_name` 携带 `A_Expr` 风格运算符名，`SOME` 归一为
+///   `ANY`）；
+/// - `NOT IN (select)` / `NOT (expr = ANY …)`：上游在 SubLink 之上包
+///   `makeNotExpr(…, @2)`（`BoolExpr::Not`）；
+/// - `ARRAY (select)`（`ARRAY_SUBLINK`，第十七片）。
+///
+/// `location` 语义：`EXPR`/`EXISTS`/`ARRAY` 取 `(` / `EXISTS` / `ARRAY`
+/// 起点；`IN` / ANY/ALL 取运算符（或 `IN`）起点；`NOT IN (subquery)` 的
+/// `SubLink.location` = `NOT` 起点（上游 `makeNotExpr(…, @2)` 用同一位置）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SubLink {
     /// `subLinkType`。
     pub sub_link_type: SubLinkType,
-    /// `subLinkId`（`IN` 形态恒为 0）。
+    /// `subLinkId`（解析期恒为 0）。
     pub sub_link_id: i32,
-    /// `testexpr`（`IN` 的左侧表达式；标量/EXISTS 为 `Node::Empty`）。
+    /// `testexpr`（`IN`/ANY/ALL 的左侧表达式；标量/EXISTS/ARRAY 为
+    /// `Node::Empty`）。
     pub testexpr: Box<Node>,
-    /// `operName`（`IN` 形态为 `NIL`；本片不构造非空值）。
+    /// `operName`（`IN` 形态为 `NIL`——"show it's IN not = ANY"；
+    /// ANY/ALL 形态为运算符名列表）。
     pub oper_name: Vec<Node>,
     /// `subselect`（子查询的 `SelectStmt`）。
     pub subselect: Box<Node>,
     /// 子查询表达式起始字节偏移。
     pub location: i32,
+}
+
+/// PG `CurrentOfExpr`（`parsenodes.h`；第十七片建模）。
+///
+/// `UPDATE`/`DELETE` 的 `WHERE CURRENT OF <cursor>`。上游 `cvarno` 由
+/// 分析阶段回填（解析期恒 0）；`cursor_name` 为 `cursor_name` 规则的
+/// 产物；`cursor_param` 仅在 PL/pgSQL 上下文出现（解析期恒 0）。
+/// **上游没有 `location` 字段**（`makeNode` 只清零），本镜像同样不加；
+/// 语法错误按 token（`@n`）锚定。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CurrentOfExpr {
+    /// `cvarno`（分析阶段回填，解析期恒 0）。
+    pub cvarno: i32,
+    /// `cursorName`（`WHERE CURRENT OF <name>` 的游标名）。
+    pub cursor_name: Option<String>,
+    /// `cursorParam`（解析期恒 0）。
+    pub cursor_param: i32,
 }
 
 /// PG `RangeSubselect`（`parsenodes.h`）。
@@ -2014,7 +2139,11 @@ pub struct RenameStmt {
     pub missing_ok: bool,
 }
 
-/// CTE 体是否以表引用形式引用关系 `name`（用于拒绝递归 CTE 体）。
+/// CTE 体是否以表引用形式引用关系 `name`（自引用检测辅助）。
+///
+/// 第九片至第十六片用于拒绝递归 CTE 体（`WITH RECURSIVE` 下的自引用
+/// `FROM x`）；第十七片起递归体已建模，解析器不再调用本函数，保留为
+/// `pub` 辅助供下游分析阶段（引用检查/内联判断）使用。
 ///
 /// 递归 CTE 的自引用在语法上只能是表引用（`FROM x`），因此只匹配
 /// [`Node::RangeVar`]，避免把同名列引用误判为递归。遍历覆盖本片所有已建模
@@ -2144,13 +2273,31 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         Node::ResTarget(rt) => query_references_relation(&rt.val, name),
         Node::SortBy(sb) => query_references_relation(&sb.node, name),
         Node::SubLink(sl) => {
-            query_references_relation(&sl.testexpr, name)
+            sl.oper_name
+                .iter()
+                .any(|n| query_references_relation(n, name))
+                || query_references_relation(&sl.testexpr, name)
                 || query_references_relation(&sl.subselect, name)
         }
         Node::List(items) => items.iter().any(|n| query_references_relation(n, name)),
         // SQL 特殊函数（第十六片）：实参可能含标量子查询，与 A_Expr 同口径递归。
         Node::CoalesceExpr(c) => c.args.iter().any(|n| query_references_relation(n, name)),
         Node::MinMaxExpr(v) => v.args.iter().any(|n| query_references_relation(n, name)),
+        // 第十七片：CTE SEARCH/CYCLE 装饰（列名为 String，不匹配关系；
+        // CYCLE 的 value/default 按上游 AexprConst 白名单，仍递归保安全）。
+        Node::CTESearchClause(s) => s
+            .search_col_list
+            .iter()
+            .any(|n| query_references_relation(n, name)),
+        Node::CTECycleClause(c) => {
+            c.cycle_col_list
+                .iter()
+                .any(|n| query_references_relation(n, name))
+                || query_references_relation(&c.cycle_mark_value, name)
+                || query_references_relation(&c.cycle_mark_default, name)
+        }
+        // WHERE CURRENT OF 只携带游标名（非关系引用）。
+        Node::CurrentOfExpr(_) => false,
         // DDL 语句不是 `PreparableStmt`，不会出现在 CTE 体中；显式返回 false。
         Node::CreateStmt(_)
         | Node::ColumnDef(_)

@@ -15,7 +15,8 @@
 //!   （`select_no_parens: select_clause …`）。
 //!
 //! 同时覆盖：canonical unparse（优先级/括号最小化）、`parse -> unparse -> parse`
-//! span 同构、负例 span，以及 TABLE/ARRAY/ANY/ALL 等相邻形态的显式拒绝
+//! span 同构、负例 span，以及 TABLE 相邻形态的显式拒绝（ARRAY/ANY/ALL
+//! 子查询自第十七片起直译）
 //! （CTE 与子查询自第九片起支持，见 tests/pg_cte_subquery_roundtrip.rs）。
 
 use dendro_parse::pg::ast::{LimitOption, Node, ParseTree, SelectStmt, SetOperation, SortBy};
@@ -432,16 +433,12 @@ fn unsupported_select_adjacent_forms_are_explicit() {
     // IN (subquery) 自第九片起支持（SubLink ANY）。
     parse("SELECT a IN (SELECT 1)").expect("IN subquery should parse");
 
-    // EXISTS 自第九片起支持；ARRAY (subquery) 仍显式拒绝。
+    // EXISTS 自第九片起支持；ARRAY (subquery) / 子查询 ANY/ALL 自第十七片起
+    // 直译（见 tests/pg_recursive_anyall_roundtrip.rs）。
     parse("SELECT EXISTS (SELECT 1)").expect("EXISTS should parse");
-    let (msg, _, _) = syntax_error("SELECT ARRAY (SELECT 1)");
-    assert_eq!(msg, "ARRAY subquery is not supported");
-
-    // 子查询 ANY / ALL 仍显式拒绝。
-    let (msg, _, _) = syntax_error("SELECT a = ANY (SELECT 1)");
-    assert_eq!(msg, "ANY/ALL subquery is not supported");
-    let (msg, _, _) = syntax_error("SELECT a = ALL (SELECT 1)");
-    assert_eq!(msg, "ANY/ALL subquery is not supported");
+    parse("SELECT ARRAY (SELECT 1)").expect("ARRAY subquery should parse");
+    parse("SELECT a = ANY (SELECT 1)").expect("ANY subquery should parse");
+    parse("SELECT a = ALL (SELECT 1)").expect("ALL subquery should parse");
 
     // FROM 子查询自第九片起支持。
     parse("SELECT * FROM (SELECT 1) s").expect("FROM subquery should parse");

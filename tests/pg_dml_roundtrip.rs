@@ -12,7 +12,8 @@
 //! - canonical unparse：`INSERT INTO t [(cols)] VALUES …/SELECT … [RETURNING …]`、
 //!   `UPDATE t SET col = expr, … [WHERE …] [RETURNING …]`、
 //!   `DELETE FROM t [WHERE …] [RETURNING …]`；
-//! - 显式拒绝：`WHERE CURRENT OF`、目标列下标、以及多表书写形态
+//! - 显式拒绝：目标列下标、以及多表书写形态（`WHERE CURRENT OF` 自第十七片
+//!   起直译）
 //!   （语法错误），均 `yyerror` + `YYERROR`（或 bison 语法错误），不静默
 //!   丢语义；`ON CONFLICT`/`OVERRIDING`/`DEFAULT VALUES`/`UPDATE … FROM`/
 //!   `DELETE … USING`/多列赋值自第十三片起支持
@@ -492,14 +493,12 @@ fn unsupported_dml_forms_are_explicit() {
     // ON CONFLICT / OVERRIDING / DEFAULT VALUES / UPDATE FROM / DELETE USING /
     // 多列赋值自第十三片起支持（见 tests/pg_dml_join_ext_roundtrip.rs）。
 
-    // WHERE CURRENT OF（CurrentOfExpr 未建模）。
-    let (msg, start, end) = syntax_error("UPDATE t SET a = 1 WHERE CURRENT OF c");
-    assert_eq!(msg, "WHERE CURRENT OF is not supported");
-    assert_eq!((start, end), (19, 24));
-
-    let (msg, start, end) = syntax_error("DELETE FROM t WHERE CURRENT OF c");
-    assert_eq!(msg, "WHERE CURRENT OF is not supported");
-    assert_eq!((start, end), (14, 19));
+    // WHERE CURRENT OF 自第十七片起直译（CurrentOfExpr；见
+    // tests/pg_recursive_anyall_roundtrip.rs）。
+    parse("UPDATE t SET a = 1 WHERE CURRENT OF c")
+        .expect("UPDATE WHERE CURRENT OF should parse");
+    parse("DELETE FROM t WHERE CURRENT OF c")
+        .expect("DELETE WHERE CURRENT OF should parse");
 
     // 目标列下标（indirection 未建模）：锚在列名。
     let (msg, start, end) = syntax_error("INSERT INTO t (a[1]) VALUES (1)");

@@ -3,7 +3,16 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第十六片：表达式补全（谓词族 + SQL 特殊函数）
+> 账本更新时间：2026-12-13（第十七片：递归 CTE 与 `ANY`/`ALL` ——
+> `WITH RECURSIVE` 递归体直译（集合运算同形，移除自引用拒绝）、
+> CTE `SEARCH [DEPTH|BREADTH] FIRST BY … SET …` 与 `CYCLE … SET …
+> [TO … DEFAULT …] USING …`（`CTESearchClause`/`CTECycleClause` 建模，
+> 短形态 `-1` 位置哨兵还原）、`<expr> <op> ANY|SOME|ALL (subquery)`
+> （`SubLink` 携带 `operName`）与 `= ANY|ALL (expr)` 数组形态
+> （`A_Expr OpAny/OpAll`）、`ARRAY (subquery)`（PG 16 产物即
+> `ARRAY_SUBLINK` SubLink）、`WHERE CURRENT OF cursor`
+> （`CurrentOfExpr`）；`ARRAY[...]` 数组字面量族仍显式拒绝。
+> 上一片：第十六片：表达式补全（谓词族 + SQL 特殊函数）
 > —— `a [NOT] SIMILAR TO [ESCAPE c]`、`a IS [NOT] DISTINCT FROM`
 > （a_expr/b_expr 两侧）、`a AT TIME ZONE zone` 与
 > `func_expr_common_subexpr` 直译子集 `COALESCE`/`NULLIF`/`GREATEST`/
@@ -138,11 +147,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第十六片实测（同一 `-o` 路径连续两次生成
-  sha256 相同）：
-  `sha256 206a49f62a360919b0688f2df9b3930382e343661caa610d8e0294ad751452ea`，
-  生成物 `58,140` 行，`grep -c "TODO(adapt)"` = `1,445`。
-  （第十五片基线：`05935ebe…` / 57,955 行 / 1,481 桩；第十四片基线：`e7f77941…` / 57,751 行 / 1,513 桩；第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
+- 输出对同一输入**逐字节可复现**。第十七片实测（同一 `-o` 路径连续两次生成
+  sha256 相同；`scripts/regen.sh --check pg` 字节一致）：
+  `sha256 635301c63816fa45d7ede444ccaa9ac574a1ab5b2d8fef99dca81c3bdbbfac62`，
+  生成物 `58,227` 行，`grep -c "TODO(adapt)"` = `1,419`。
+  （第十六片基线：`206a49f6…` / 58,140 行 / 1,445 桩；第十五片基线：`05935ebe…` / 57,955 行 / 1,481 桩；第十四片基线：`e7f77941…` / 57,751 行 / 1,513 桩；第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
   `4d59b8cb…` / 56,997 行 / 1,595 桩；第十片基线：
   `ddf00798…` / 56,908 行 / 1,621 桩；第九片基线：
   `a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
@@ -1298,22 +1307,130 @@ span + 显式拒绝）。
   动作臂 2,185（不变），`TODO(adapt)` 1,481 → 1,445（净转正 36 桩；
   另有 9 条显式拒绝臂改为直译，共改写 45 个动作臂）。
 
+## 4.16 切片十七：递归 CTE 与 `ANY`/`ALL`
+
+golden：`tests/pg_recursive_anyall_roundtrip.rs`（21 个用例：AST 断言 +
+canonical 文本 + 含 span 的 `parse -> unparse -> parse` 同构 + malformed
+span + 保留拒绝）。
+
+- **递归 CTE 体**：`WITH RECURSIVE name[(cols)] AS (initial-SELECT
+  UNION [ALL] recursive-SELECT)` 无需独立 AST——递归体就是集合运算形态的
+  `SelectStmt`（`op`/`all`/`larg`/`rarg`），与普通 CTE 共用
+  `WithClause { recursive: true }` + `CommonTableExpr { ctequery }`。
+  `with_clause: WITH RECURSIVE cte_list` 移除第九片的
+  `query_references_relation` 自引用检查（`recursive CTE is not
+  supported`），解析期不再拒绝递归体；递归语义（迭代/终止检测）由分析
+  阶段完成。`query_references_relation` 保留为 `pub` 辅助（下游引用
+  检查可用），不再被解析器调用。DML 体、`MATERIALIZED`/`NOT MATERIALIZED`、
+  多 CTE 混合、`VALUES (…)` 初始成员、列名列表均复用既有直译路径。
+- **`SEARCH` / `CYCLE`**（原显式拒绝转直译，AST 路径干净）：
+  - `opt_search_clause` ×2 → `CTESearchClause { search_col_list,
+    search_breadth_first（DEPTH=false/BREADTH=true）, search_seq_column,
+    location=@1 }`；
+  - `opt_cycle_clause` 长形态 `CYCLE … SET … TO AexprConst DEFAULT
+    AexprConst USING …` → `CTECycleClause`；短形态 `CYCLE … SET … USING …`
+    的 `cycle_mark_value/default` 按上游填 `makeBoolAConst(true/false, -1)`
+    哨兵，canonical unparse 检测 `bool + location=-1` 哨兵还原短形态
+    （长形态会引入真实 token 位置，破坏 span 同构——与
+    `FETCH FIRST ROW ONLY` 哨兵同口径）；二者写进
+    `CommonTableExpr.search_clause/cycle_clause`（上游字段已建模，
+    `Node::Empty` = 上游 NULL）。
+- **`ANY`/`ALL` 子查询**（原显式拒绝转直译）：
+  - `sub_type` ×3（`ANY`/`SOME`/`ALL`）→ 上游枚举序号经 `<ival>`
+    （`SubLinkType::code/from_code`；`SOME` 与 `ANY` 同一判别值）；
+  - `subquery_Op` ×6 → 运算符名列表：`all_Op`（`Op` 原文）、
+    `OPERATOR (any_operator)`（限定名列表）、`LIKE`→`~~`、
+    `NOT_LA LIKE`→`!~~`、`ILIKE`→`~~*`、`NOT_LA ILIKE`→`!~~*`；
+  - `a_expr subquery_Op sub_type select_with_parens` →
+    `SubLink { subLinkType: Any|All, operName: [op], testexpr: 左值,
+    subselect, location=@2 }`（`@2` = 运算符起点；`IN (…)` 仍是
+    `operName = NIL` 特例，由 `IN_P in_expr` 两条产生式处理不受影响；
+    `NOT IN (subquery)` 沿上游 `makeNotExpr(SubLink, @2)` 的
+    `BoolExpr Not` 包装）；
+  - `a_expr subquery_Op sub_type '(' a_expr ')'`（数组形态 `= ANY
+    (expr)` / `= ALL (expr)`）→ `A_Expr { kind: OpAny|OpAll, name:
+    运算符名列表, lexpr, rexpr, location=@2 }`（新增
+    `make_a_expr` 镜像 `makeA_Expr`——名字取整个列表而非单元素）；
+  - `any_operator` ×2（`all_Op` / `ColId '.' any_operator` → `lcons`）
+    直译，`OPERATOR (schema.op)` 形态可用；`all_Op` ×2（`Op` / `MathOp`）
+    与 `MathOp` ×12（12 个内建运算符拼写还原）直译；
+    `qual_Op`/`qual_all_Op`（自定义运算符前缀形态）保持桩，由
+    `a_expr`/`sortby` 消费端显式拒绝，不受影响。
+- **`ARRAY (subquery)`**（原显式拒绝转直译）：PG 16 的
+  `c_expr: ARRAY select_with_parens` 产物就是
+  `SubLink { subLinkType: ARRAY_SUBLINK, testexpr: NULL, operName: NIL,
+  location=@1 }`——与 `EXISTS` 同构，**不是独立节点族**
+  （`ArraySelect`/`ArrayExpr` 不适用；`a_expr: ARRAY array_expr` 的
+  `A_ArrayExpr` 是数组字面量，未译，见下），无需新 AST 族，直译。
+- **`WHERE CURRENT OF cursor`**（原显式拒绝转直译）：
+  `where_or_current_clause: WHERE CURRENT_P OF cursor_name` →
+  `CurrentOfExpr { cvarno: 0（分析阶段回填）, cursor_name: Some(name),
+  cursor_param: 0 }`，写进 `UpdateStmt`/`DeleteStmt.where_clause`；
+  上游无 `location` 字段（`makeNode` 只清零），本镜像同样不加；
+  `cursor_name: name` 直译（`str` 载荷）。
+- 仍显式拒绝：`ARRAY[...]` 数组字面量（`array_expr`/
+  `array_expr_list` ×4 + `c_expr: ARRAY array_expr`——`A_ArrayExpr`
+  族未建模，`= ANY (ARRAY[1,2])` 经 c_expr 门报
+  `c_expr form is not supported`，锚 `ARRAY`）、`qual_Op` 自定义
+  运算符、`LATERAL`、`UNIQUE select` 谓词等不变。
+- canonical unparse（`src/dialect/pg/unparse.rs`）：
+  - `SubLink`：`Any`（`operName` 非空）→ `<testexpr> <op> ANY (select)`、
+    `All` → `<testexpr> <op> ALL (select)`；运算符名经 `subquery_op_sql`
+    还原关键字书写（`~~`→`LIKE`、`!~~`→`NOT LIKE`、`~~*`→`ILIKE`、
+    `!~~*`→`NOT ILIKE`），多段限定名还原 `OPERATOR (schema.op)`；
+    左操作数按 `%prec Op` 决定括号（`expr_prec(…, PREC_OP)`）；
+    `Array` → `ARRAY (select)`；
+  - `A_Expr`：`OpAny|OpAll` → `<l> <op> ANY|ALL (r)`（右操作数按语法
+    恒带括号），优先级 `PREC_OP`（`%prec Op`）；
+  - `CTESearchClause` → `SEARCH DEPTH|BREADTH FIRST BY col, … SET seq`；
+    `CTECycleClause` → `CYCLE col, … SET mark [TO v DEFAULT d] USING p`；
+  - `CurrentOfExpr` → `CURRENT OF cursor`（`WHERE` 体渲染共用）；
+  - `node_prec` 补 ANY/ALL SubLink 与 OpAny/OpAll 的 `PREC_OP`。
+- AST（`src/dialect/pg/ast.rs`）：`Node::{CurrentOfExpr, CTESearchClause,
+  CTECycleClause}`（新节点，均按上游字段镜像）；`SubLinkType` 补
+  `code/from_code`（上游枚举序号，供 `<ival>` 通道）；`AExprKind::
+  OpAny/OpAll` 文档转正；`SubLink`/`WithClause`/`CommonTableExpr` 文档
+  更新（ANY/ALL/ARRAY/递归体不再「显式拒绝」）；`query_references_relation`
+  补三个新节点与 `SubLink.oper_name` 遍历。
+- 语料：`tests/corpus/pg_compat.txt` 扩至 **721 条**（**683 checked** +
+  **38 gaps**；较第十六片 +19 语句/+24 checked/−5 gaps——新增 17 条
+  第十七片 canonical 正例，原有 7 条拒绝行（`ANY`/`ALL`/`ARRAY`
+  子查询、递归体、`SEARCH`/`CYCLE`、`CURRENT OF`）移入支持区，另补
+  2 条保留拒绝形态（`= ANY|ALL (ARRAY[...])` 数组字面量）锁定文案）。
+- 生成物：`parser_gen.rs` 58,227 行，sha256
+  `635301c63816fa45d7ede444ccaa9ac574a1ab5b2d8fef99dca81c3bdbbfac62`；
+  动作臂 2,185（不变），`TODO(adapt)` 1,445 → 1,419（净转正 26 桩；
+  另有 8 条显式拒绝臂改为直译 + 1 条已直译臂移除自引用检查，共改写
+  35 个动作臂）。
+- 栈帧纪律：本片**未新增** `CoreYySType` 成员（`sub_type` 走既有
+  `<ival>`、`subquery_Op`/`any_operator` 走 `<list>`、`MathOp`/
+  `cursor_name` 走 `<str>`、新节点均装在既有 `<node>` 槽），union 体积
+  维持 1,352 字节；`yyparse` 栈帧维持第十六片后的 ~1.45 MiB 量级
+  （2 MiB 测试线程栈下安全余量不变）。
 
 
-## 5. 覆盖账本（2026-12-13 第十六片）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 58,140 行，
-sha256 `206a49f62a360919b0688f2df9b3930382e343661caa610d8e0294ad751452ea`；
-生成动作臂 **2,185** 个；其中 **1,445 条仍是 `TODO(adapt)` 桩**（第十五片后
-1,481，本片 −36）。本片改写 **45** 个动作臂：**45 条直译**（36 条由
-`TODO(adapt)` 桩转正 + 9 条由显式拒绝臂转正：SIMILAR TO ×4、
+## 5. 覆盖账本（2026-12-13 第十七片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 58,227 行，
+sha256 `635301c63816fa45d7ede444ccaa9ac574a1ab5b2d8fef99dca81c3bdbbfac62`；
+生成动作臂 **2,185** 个；其中 **1,419 条仍是 `TODO(adapt)` 桩**（第十六片后
+1,445，本片 −26）。本片改写 **35** 个动作臂：**27 条直译**（26 条由
+`TODO(adapt)` 桩转正 + 1 条已直译臂 `WITH RECURSIVE` 移除自引用检查）+
+**8 条由显式拒绝臂转正**（`SEARCH` ×2、`CYCLE` ×2、ANY/ALL 子查询 ×2、
+`ARRAY (subquery)` ×1、`WHERE CURRENT OF` ×1）。无新增拒绝臂；保留拒绝
+（`ARRAY[...]` 数组字面量族）文案与锚点不变。
+历史累计直译 464、显式拒绝 149（第十三片口径）见 §5.1 / §5.1.1；
+各片增量列于 §5.1.2。
+（另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
+关键字类别规则即属此类。）
 a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂。
 历史累计直译 464、显式拒绝 149（第十三片口径）见 §5.1 / §5.1.1；
 各片增量列于 §5.1.2。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -1728,6 +1845,32 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 > union 2,184 → 1,352 字节，生成器栈帧 ~2.05 MiB → ~1.45 MiB；语义不变
 > （见 §4.15）。
 
+#### 第十七片新增直译（35 个动作臂）
+
+编号写法同 §5.1（用户号按产生式族对账，详见 §4.16）。其中 26 条由
+`TODO(adapt)` 桩转正、8 条由显式拒绝臂转正、1 条已直译臂（`WITH
+RECURSIVE`）移除自引用拒绝检查。
+
+| 产生式族 | 条数 | 翻译要点 |
+|---|---|---|
+| `with_clause: WITH RECURSIVE cte_list` | 1 | 移除 `query_references_relation` 拒绝；递归体 = 集合运算 `SelectStmt`，AST 与普通 WITH 同构（已直译臂改写） |
+| `opt_search_clause` 的 SEARCH DEPTH/BREADTH ×2 | 2 | `CTESearchClause { search_col_list, search_breadth_first, search_seq_column, location:@1 }`（原显式拒绝臂） |
+| `opt_cycle_clause` 的 CYCLE ×2 | 2 | `CTECycleClause`；短形态 `makeBoolAConst(true/false, -1)` 哨兵（原显式拒绝臂） |
+| `sub_type` ×3（ANY/SOME/ALL） | 3 | 上游枚举序号经 `<ival>`（`SubLinkType::code/from_code`）；SOME 同 ANY |
+| `all_Op` ×2（`Op` / `MathOp`） | 2 | 运算符原文（`<str>`） |
+| `MathOp` ×12 | 12 | 12 个内建运算符拼写还原（`+ - * / % ^ < > = <= >= <>`） |
+| `subquery_Op` ×6 | 6 | 运算符名列表：`all_Op` / `OPERATOR (any_operator)` / LIKE 族映射 `~~`·`!~~`·`~~*`·`!~~*` |
+| `any_operator` ×2 | 2 | 名列表；`ColId '.' any_operator` → `lcons`（限定运算符 `schema.op`） |
+| `a_expr subquery_Op sub_type select_with_parens` | 1 | `SubLink { Any|All, operName: [op], testexpr, location:@2 }`（原显式拒绝臂；`IN` 特例 operName=NIL 不变） |
+| `a_expr subquery_Op sub_type '(' a_expr ')'` | 1 | `A_Expr { OpAny|OpAll, name: 运算符名列表, location:@2 }`（`make_a_expr` 镜像 `makeA_Expr`；原显式拒绝臂） |
+| `c_expr: ARRAY select_with_parens` | 1 | `SubLink { Array, testexpr: NULL, operName: NIL, location:@1 }`——PG 16 产物即 SubLink，无独立节点族（原显式拒绝臂） |
+| `where_or_current_clause: WHERE CURRENT_P OF cursor_name` | 1 | `CurrentOfExpr { cvarno: 0, cursor_name: Some, cursor_param: 0 }`（原显式拒绝臂） |
+| `cursor_name: name` | 1 | `$$ = $1`（`<str>` 载荷） |
+
+> 栈帧：本片未新增 `CoreYySType` 成员（新载荷全部走既有 `<node>` /
+> `<list>` / `<str>` / `<ival>` 槽），union 维持 1,352 字节，`yyparse`
+> 栈帧维持 ~1.45 MiB 量级（见 §4.16）。
+
 
 ### 5.1.1 显式拒绝臂（149 + 第十四片 8 条，不计入已翻译）
 
@@ -1735,15 +1878,15 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 |---|---|---|
 | 1792–1796、1798 `table_ref`（TABLESAMPLE / 函数表 / LATERAL ×2 / XMLTABLE ×2） | 6 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点（1797 FROM 子查询自第九片起直译） |
 | 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
-| `a_expr` 其余 13 条运算符/谓词（IS DOCUMENT/IS NORMALIZED/子查询 ANY/ALL/JSON/DEFAULT 等；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译） | 13 | 多数 `a_expr form is not supported`；ANY/ALL 子查询两条改为 `ANY/ALL subquery is not supported`（锚 `sub_type`）与 `ANY/ALL with parenthesized expression is not supported` |
-| `c_expr` 其余 5 条（PARAM/子查询 indirection/ARRAY ×2/GROUPING） | 5 | `c_expr form is not supported`；`ARRAY (subquery)` 改为 `ARRAY subquery is not supported`（锚 `ARRAY`）；case/显式行/隐式行 3 条自第十一片起直译 |
+| `a_expr` 其余 13 条运算符/谓词（IS DOCUMENT/IS NORMALIZED/JSON/DEFAULT 等；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译，子查询 ANY/ALL ×2 自第十七片起直译） | 13 | 多数 `a_expr form is not supported` |
+| `c_expr` 其余 5 条（PARAM/子查询 indirection/ARRAY ×2/GROUPING；`ARRAY select_with_parens` 自第十七片起直译，剩 `ARRAY array_expr` 数组字面量） | 5 | `c_expr form is not supported`；`= ANY|ALL (ARRAY[…])` 经此门报错（锚 `ARRAY`）；case/显式行/隐式行 3 条自第十一片起直译 |
 | 2026、2034、2041、2042、2043–2046 `b_expr`（qual_Op ×2 / IS [NOT] DOCUMENT；IS [NOT] DISTINCT 自第十六片起直译） | 4 | `custom operator is not supported` / `IS DOCUMENT is not supported`（TYPECAST/`^` 自第十一片起直译） |
 | 2063、2064 `func_application`（VARIADIC ×2） | 2 | `VARIADIC function arguments are not supported`（DISTINCT 自第十二片起直译） |
 | 2223、2224 `func_arg_expr` 命名实参（`:=` / `=>`） | 2 | `named function arguments are not supported` |
 | 2069、2070 `func_expr`（JSON 聚合 / func_expr_common_subexpr） | 2 | `JSON aggregate function is not supported` / `SQL function syntax is not supported (only generic function calls and CAST)`（CAST 自第十一片起在动作内放行） |
 | 2072、2073 `func_expr_windowless`（common subexpr / JSON 聚合） | 2 | 同上 |
-| 1694、1695 `opt_search_clause` 的 SEARCH DEPTH/BREADTH | 2 | `SEARCH clause in CTE is not supported`（锚 `@1`） |
-| 1697、1698 `opt_cycle_clause` 的 CYCLE ×2 | 2 | `CYCLE clause in CTE is not supported`（锚 `@1`） |
+| 1694、1695 `opt_search_clause` 的 SEARCH DEPTH/BREADTH | 2 | `SEARCH clause in CTE is not supported`（锚 `@1`；自第十七片起直译） |
+| 1697、1698 `opt_cycle_clause` 的 CYCLE ×2 | 2 | `CYCLE clause in CTE is not supported`（锚 `@1`；自第十七片起直译） |
 | 1702 `into_clause: INTO OptTempTableName` | 1 | `INTO clause in SELECT is not supported` |
 | 1729 `sortby: a_expr USING qual_all_Op …` | 1 | `ORDER BY USING operator is not supported`（锚 `@2` = USING） |
 | 1738 `limit_clause: LIMIT a ',' b` | 1 | `LIMIT #,# syntax is not supported`（上游同文案） |
@@ -1752,7 +1895,7 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 | 1766 `empty_grouping_set`、1767 `rollup_clause`、1768 `cube_clause`、1769 `grouping_sets_clause` | 4 | 同上（内层先归约，成功拦截） |
 | 1776、1777 `for_locking_items` | 2 | `FOR UPDATE/SHARE is not supported` |
 | 1681 `simple_select: TABLE relation_expr` | 1 | `TABLE is not supported`（锚 `@1` = TABLE） |
-| 1853 `where_or_current_clause: WHERE CURRENT_P OF cursor_name` | 1 | `WHERE CURRENT OF is not supported`（锚 WHERE） |
+| 1853 `where_or_current_clause: WHERE CURRENT_P OF cursor_name` | 1 | `WHERE CURRENT OF is not supported`（锚 WHERE；自第十七片起直译） |
 | 468 `TableElement: TableLikeClause` | 1 | `CREATE TABLE ... LIKE is not supported`（锚 `LIKE`） |
 | 487、488 `ColConstraint: COLLATE any_name` / `ConstraintAttr` | 2 | `COLLATE is not supported` / `constraint attributes are not supported` |
 | 495 `ColConstraintElem: GENERATED … AS '(' a_expr ')' STORED` | 1 | `GENERATED column is not supported`（锚 `GENERATED`；CHECK/REFERENCES/IDENTITY 自第十四片起直译） |
@@ -1824,8 +1967,8 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 | `indirection_el: '[' a_expr ']'` / `'[' opt_slice_bound ':' opt_slice_bound ']'` | 未译（桩 → `Node::Empty`）；`columnref: ColId indirection` 动作检测到非 String/A_Star 元素即以列引用起点 `yyerror("subscripting is not supported")` + `YYERROR()`，`SELECT a[1]` 显式报错（span 锚在 `a`），而不是静默丢下标 |
 | `table_ref` 其余 6 条（TABLESAMPLE / 函数表 / LATERAL / XMLTABLE） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项；FROM 子查询自第九片起支持 |
 | `alias_clause` 的列别名表 2 条 | 显式拒绝（`column alias list in FROM is not supported`） |
-| `a_expr` 其余 22 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`；ANY/ALL 两条用专门文案）；避免 `WHERE a AND b` 之类静默丢谓词（TYPECAST/COLLATE/`^`/IS TRUE 族自第十一片起直译） |
-| `c_expr` 其余 5 条 | 显式拒绝（`c_expr form is not supported`；`ARRAY (subquery)` 用专门文案）；避免函数/ARRAY/GROUPING 静默变 `Node::Empty`（case/行构造自第十一片起直译） |
+| `a_expr` 其余 22 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`）；避免 `WHERE a AND b` 之类静默丢谓词（TYPECAST/COLLATE/`^`/IS TRUE 族自第十一片起直译，SIMILAR TO/IS DISTINCT/AT TIME ZONE 自第十六片起直译，子查询 ANY/ALL 两条自第十七片起直译） |
+| `c_expr` 其余 5 条 | 显式拒绝（`c_expr form is not supported`）；避免函数/ARRAY/GROUPING 静默变 `Node::Empty`（case/行构造自第十一片起直译；`ARRAY (subquery)` 自第十七片起直译，剩 `ARRAY[...]` 数组字面量 `A_ArrayExpr` 族未译，`= ANY (ARRAY[…])` 经此门报错） |
 | `c_expr: '(' a_expr ')' opt_indirection` 的非空 indirection | 括号本身直译；`(expr)[1]` / `(expr).f` 的 `A_Indirection` 未译 → 显式拒绝 |
 | `SELECT INTO` / `WINDOW` / `FOR UPDATE/SHARE` | 子句族未译，入口规则显式拒绝（见 §5.1.1）；`FOR READ ONLY` 上游即 NIL，正常接受；`WITH` 自第九片起支持（§4.8） |
 | `ORDER BY … USING <op>` / grouping set（`()`/CUBE/ROLLUP/GROUPING SETS） / `LIMIT #,#` / 带符号 FETCH 值 | 显式拒绝（见 §5.1.1），与上游文案/语义对齐 |
@@ -1843,14 +1986,15 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 
 ### 5.3 明确未覆盖
 
-- 其余 1,445 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
+- 其余 1,419 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
   第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译，
   CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译，
   窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 在第十二片直译，
   NATURAL/USING、UPDATE FROM/DELETE USING、ON CONFLICT、DROP INDEX/VIEW
   在第十三片直译；CHECK/FK/IDENTITY/CTAS/VIEW/索引选项/高级 ALTER
   在第十四片直译；SIMILAR TO/IS DISTINCT FROM/AT TIME ZONE 与 SQL 特殊
-  函数子集在第十六片直译）。
+  函数子集在第十六片直译；递归 CTE 体/SEARCH/CYCLE/ANY-ALL/ARRAY 子查询/
+  CURRENT OF 在第十七片直译）。
 - 类型化字面量自第十一片起支持白名单子集（`DATE '…'`、`TIMESTAMP[(p)] '…'`、
   `NUMERIC(p[,s]) '…'`、`VARCHAR '…'`、`TEXT/BOOL/UUID '…'`、`INTEGER '…'`
   等）；`BIT '…'`、`INTERVAL …`、`TIME '…'`、非白名单类型名与带类型修饰符的
@@ -1865,12 +2009,14 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
   `WITH` 自第九片起支持（挂 DML 节点）；第十三片补
   `INSERT … ON CONFLICT …`、`DEFAULT VALUES`、`OVERRIDING {USER|SYSTEM}
   VALUE`、`UPDATE … SET (a,b)=row`、`UPDATE … FROM`、`DELETE … USING`。
-  `WHERE CURRENT OF` 与目标列下标仍显式拒绝。
+  `WHERE CURRENT OF` 自第十七片起支持；目标列下标仍显式拒绝。
 - 括号 SELECT（`select_with_parens`）已直译：顶层 `(SELECT 1)`、
   `(SELECT … UNION …)` 等产出真实 `SelectStmt`（括号不入 AST）；子查询自
   第九片起支持标量/`EXISTS`/`IN (subquery)`/FROM 子查询（§4.8）；
-  `ANY`/`ALL`/`ARRAY (subquery)`、`LATERAL`、递归 CTE 体、CTE
-  `SEARCH`/`CYCLE` 仍显式拒绝。
+  第十七片补 `<expr> <op> ANY|SOME|ALL (subquery)`、`= ANY|ALL (expr)`
+  数组形态与 `ARRAY (subquery)`。`LATERAL` 仍显式拒绝；递归 CTE 体与
+  CTE `SEARCH`/`CYCLE` 自第十七片起支持（§4.16）；
+  `= ANY (ARRAY[...])` 数组字面量（`A_ArrayExpr` 族未译）仍显式拒绝。
 - FROM 支持裸表/别名与 JOIN 连接树（`CROSS` / `[INNER]` / `LEFT` / `RIGHT` /
   `FULL [OUTER] JOIN … ON`，含括号连接树与连接别名），
   `NATURAL [INNER|LEFT|RIGHT|FULL] [OUTER] JOIN` 与 `JOIN … USING (…)`
@@ -1885,8 +2031,10 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
   第十六片补 `SIMILAR TO [ESCAPE]`、`IS [NOT] DISTINCT FROM`、
   `AT TIME ZONE` 与 SQL 特殊函数子集（`COALESCE`/`NULLIF`/`GREATEST`/
   `LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/`POSITION`/`OVERLAY`）。
+  第十七片补 `<expr> <op> ANY|SOME|ALL (subquery)` 与 `= ANY|ALL (expr)`
+  数组形态（`OpAny`/`OpAll`，`%prec Op`）。
   仍未译并显式拒绝：`qual_Op`（自定义运算符）、`IS DOCUMENT/NORMALIZED`、
-  SQL/JSON 谓词、子查询 ANY/ALL、`CURRENT_DATE` 等值函数、
+  SQL/JSON 谓词、`ARRAY[...]` 数组字面量、`CURRENT_DATE` 等值函数、
   `COLLATION FOR`/`NORMALIZE`/`TREAT`、XML/JSON 族、
   `FILTER`/`OVER`/`WITHIN GROUP`/聚合 `DISTINCT`/`VARIADIC`。
   `LIMIT`/`OFFSET` 的计数表达式同样走 `a_expr`，
@@ -1949,6 +2097,7 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 | `JoinExpr.alias` | `(连接树) AS x` | 连接别名必须括号形式 |
 | `JoinExpr.rarg: JoinExpr` | `(右子树连接树)` | `JOIN` 左结合，右子树必须括号 |
 | `A_Expr { kind: Op }` | `l OP r` / 一元 `-x` / `+x` | 优先级渲染：必要时加括号；运算符取自 `name` 的 String 列表 |
+| `A_Expr { kind: OpAny/OpAll }` | `l <op> ANY|ALL (r)` | 第十七片；`%prec Op`；右操作数按语法恒带括号；LIKE 族内部名还原关键字、多段名还原 `OPERATOR (schema.op)` |
 | `BoolExpr { And/Or }` | `a AND b AND c` | n 元扁平；同 op 嵌套加括号 |
 | `BoolExpr { Not }` | `NOT a` | 操作数低于 NOT 优先级时加括号 |
 | `NullTest` | `arg IS [NOT] NULL` | `ISNULL`/`NOTNULL` canonical 化为 `IS [NOT] NULL` |
@@ -1980,11 +2129,15 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 | 集合运算操作数括号 | `(子查询)` | 右操作数同级/低优先级、左操作数低优先级、或任一侧带 ORDER/LIMIT 时加括号 |
 | 集合运算节点的 `sort_clause`/`limit_*` | `… ORDER BY … LIMIT …`（在整体尾部） | 与叶子共用 `select_tail_sql` |
 | `SelectStmt.with_clause` / DML `with_clause` | `WITH [RECURSIVE] cte, … <语句>` | 前缀重建；CTE 体走 `stmt_sql`（SELECT/DML） |
-| `WithClause` / `CommonTableExpr` | `name [(cols)] AS [MATERIALIZED|NOT MATERIALIZED] (query)` | `SEARCH`/`CYCLE` 非空时标记 unsupported；空 ctes 标记 |
+| `WithClause` / `CommonTableExpr` | `name [(cols)] AS [MATERIALIZED|NOT MATERIALIZED] (query) [SEARCH …] [CYCLE …]` | 第十七片起 SEARCH/CYCLE 走专用重建；空 ctes 标记 |
+| `CTESearchClause` | `SEARCH DEPTH|BREADTH FIRST BY col, … SET seq` | 第十七片；列名裸写（无括号，`columnList` 语法） |
+| `CTECycleClause` | `CYCLE col, … SET mark [TO v DEFAULT d] USING path` | 第十七片；`bool+location=-1` 哨兵还原短形态（长形态会改变字节位置） |
 | `RangeSubselect` | `[LATERAL ](select) [AS alias]` | `lateral=true` 时带 unsupported 标记；别名用 `AS` |
 | `SubLink { Expr }` | `(select)` | 要求 `testexpr`/`operName` 为空 |
 | `SubLink { Exists }` | `EXISTS (select)` | 同上 |
-| `SubLink { Any }`（`operName=NIL`） | `<expr> IN (select)` | `operName` 非空（`= ANY`）标记 unsupported |
+| `SubLink { Array }` | `ARRAY (select)` | 第十七片；要求 `testexpr`/`operName` 为空 |
+| `SubLink { Any }`（`operName=NIL`） | `<expr> IN (select)` | `IN` 特例（上游 "show it's IN not = ANY"） |
+| `SubLink { Any/All }`（`operName` 非空） | `<expr> <op> ANY|ALL (select)` | 第十七片；`SOME` 归一为 `ANY`；LIKE 族内部名还原关键字书写、多段名还原 `OPERATOR (schema.op)`；左操作数按 `%prec Op` 加括号 |
 | `BoolExpr { Not }(SubLink Any)` | `<expr> NOT IN (select)` | 仅当 `SubLink.location == NOT location`；否则前缀 `NOT …` |
 | `CreateStmt` | `CREATE TABLE [IF NOT EXISTS] rel (col …, 约束 …, PRIMARY KEY (…), UNIQUE [NULLS NOT DISTINCT] (…), CHECK (…), FOREIGN KEY (…) REFERENCES …)` | 基础类型白名单；`INHERITS`/`PARTITION`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 非空时标记 unsupported |
 | `ColumnDef` / `Constraint` | `col type [COLLATE c] [CONSTRAINT name] NOT NULL/NULL/DEFAULT expr/UNIQUE [NULLS NOT DISTINCT]/PRIMARY KEY/CHECK (…)/REFERENCES …/GENERATED … AS IDENTITY/GENERATED ALWAYS AS (expr) STORED/[NOT] DEFERRABLE [INITIALLY …]` | `DEFAULT`/`CHECK`/生成列表达式走 `expr_sql`；FK 动作 canonical 省略 `NO ACTION`/`MATCH SIMPLE`；`NOT VALID`/`NO INHERIT`/`GENERATED BY DEFAULT AS` 标记 unsupported |
@@ -2002,6 +2155,7 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 | `UpdateStmt.from_clause` | `UPDATE … SET … FROM … WHERE …` | FROM 在 SET 之后、WHERE 之前 |
 | `UpdateStmt.target_list: MultiAssignRef` | `SET (a, b) = <source>` | 按 `colno/ncolumns/source` 折叠连续目标；形状不完整标记 unsupported |
 | `DeleteStmt.using_clause` | `DELETE FROM … USING … WHERE …` | USING 在目标表之后、WHERE 之前 |
+| `CurrentOfExpr`（`Update/Delete.where_clause`） | `WHERE CURRENT OF cursor` | 第十七片；上游无 location 字段，`cvarno` 恒 0 |
 
 ## 6. 新增规则的验证清单
 
@@ -2013,7 +2167,7 @@ a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂�
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十六片后 = 1,445）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十七片后 = 1,419）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -2045,4 +2199,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_types_roundtrip'
 # 19) 第十六片 golden（SIMILAR TO/IS DISTINCT FROM/AT TIME ZONE/SQL 特殊函数子集 + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_special_roundtrip'
+# 20) 第十七片 golden（递归 CTE/SEARCH/CYCLE/ANY-ALL 子查询与数组形态/ARRAY 子查询/CURRENT OF + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_recursive_anyall_roundtrip'
 ```
