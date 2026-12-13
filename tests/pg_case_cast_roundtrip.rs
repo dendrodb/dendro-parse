@@ -689,39 +689,23 @@ fn malformed_case_cast_collate_row_spans() {
 
 #[test]
 fn explicit_rejects_for_unsupported_types_and_forms() {
-    // 不支持的类型名（CAST / :: 共用 Typename 白名单）。
-    let (msg, start, end) = syntax_error("SELECT a::real");
-    assert_eq!(msg, "floating-point types are not supported");
-    assert_eq!((start, end), (10, 14));
-
-    let (msg, start, end) = syntax_error("SELECT a::mytype");
-    assert_eq!(msg, "type name is not supported");
-    assert_eq!((start, end), (10, 16));
-
-    let (msg, start, end) = syntax_error("SELECT CAST(a AS int[])");
-    assert_eq!(msg, "array types are not supported");
-    assert_eq!((start, end), (20, 21));
-
-    // 类型化字面量：仅白名单类型；INTERVAL/BIT/TIME 与非白名单名显式拒绝。
-    let (msg, start, end) = syntax_error("SELECT INTERVAL '1 day'");
-    assert_eq!(msg, "INTERVAL types are not supported");
-    assert_eq!((start, end), (7, 15));
+    // 第十五片起 REAL / 用户定义类型 / 数组 / INTERVAL / TIME / 类型化字面量
+    // 均已支持：此测试只保留仍显式拒绝的形态。
+    for src in [
+        "SELECT a::real",
+        "SELECT a::mytype",
+        "SELECT CAST(a AS int[])",
+        "SELECT INTERVAL '1 day'",
+        "SELECT TIME '10:00'",
+        "SELECT mytype 'x'",
+        "SELECT text(1) 'x'",
+    ] {
+        parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
+    }
 
     let (msg, start, end) = syntax_error("SELECT BIT '1'");
     assert_eq!(msg, "BIT types are not supported");
     assert_eq!((start, end), (7, 14));
-
-    let (msg, start, end) = syntax_error("SELECT TIME '10:00'");
-    assert_eq!(msg, "TIME types are not supported");
-    assert_eq!((start, end), (7, 11));
-
-    let (msg, start, end) = syntax_error("SELECT mytype 'x'");
-    assert_eq!(msg, "typed literal type is not supported");
-    assert_eq!((start, end), (7, 13));
-
-    let (msg, start, end) = syntax_error("SELECT text(1) 'x'");
-    assert_eq!(msg, "type modifier in typed literal is not supported");
-    assert_eq!((start, end), (7, 11));
 
     // 其余 SQL 特殊函数语法仍拒绝（CAST 已放开）。
     let (msg, start, end) = syntax_error("SELECT COALESCE(a, b)");

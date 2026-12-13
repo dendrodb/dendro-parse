@@ -31,7 +31,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
-| P1 PG | 🚧 第十四片完成（2026-12-12） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（57,751 行，sha256 `e7f77941…`，1,513 桩，动作臂 2,185）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；第十四片补 CHECK/FOREIGN KEY/GENERATED IDENTITY/CTAS/CREATE VIEW/索引选项（CONCURRENTLY/USING/INCLUDE/WHERE/表达式键/COLLATE）/ALTER RENAME·ALTER COLUMN TYPE·SET/DROP DEFAULT·ADD CONSTRAINT。账本 `docs/ACTION-TRANSLATION.md` |
+| P1 PG | 🚧 第十五片完成（2026-12-12） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（57,751 行，sha256 `e7f77941…`，1,513 桩，动作臂 2,185）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；第十四片补 CHECK/FOREIGN KEY/GENERATED IDENTITY/CTAS/CREATE VIEW/索引选项（CONCURRENTLY/USING/INCLUDE/WHERE/表达式键/COLLATE）/ALTER RENAME·ALTER COLUMN TYPE·SET/DROP DEFAULT·ADD CONSTRAINT；第十五片补 类型矩阵（CHAR/CHARACTER、DECIMAL/NUMERIC、REAL/DOUBLE PRECISION、TIME/TIMESTAMP [WITH TIME ZONE]、SERIAL 族、BYTEA/JSON/JSONB/INET/MONEY/INTERVAL、数组 `INT[]`、`pg_catalog` 限定与用户定义类型）/列 `COLLATE`/生成列 `GENERATED ALWAYS AS (expr) STORED`/`DEFERRABLE`/`ALTER COLUMN SET|DROP NOT NULL`/`RENAME CONSTRAINT`/索引 opclass。账本 `docs/ACTION-TRANSLATION.md` |
 | P2 MySQL | 🚧 第十四片完成（2026-12-12） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（61,247 行，sha256 `2fed2ee6…`，1,331 桩，`yyerror(` 619，动作臂 1,988）。词法 + AST + 动作直译 458 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 + 查询组合片 26 + JOIN/DML 扩展片 13 + 窗口/关键字函数片 63 + DDL 类型片 54）+ 显式拒绝 182 臂 + 防御性拒绝 447 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`）、关键字函数（`COALESCE`/`LEFT`/`RIGHT`/`MOD`；`IF(...)` 等非白名单仍显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR 目标、ARRAY 后缀、CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`，含 `DISTINCT`/`ALL`、`OVER` 窗口（命名 `WINDOW`/帧/`ROW_NUMBER` 等具名窗口函数）与 adapt 扩展 `FILTER`；`GROUP_CONCAT` 的 ORDER BY 仍显式拒绝）、JOIN（`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`（adapt 扩展）、链式/逗号连接/表别名）、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；TABLE、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 INSERT…WITH…SELECT；递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）、DML（`INSERT [IGNORE] INTO … VALUES`（多行）/`INSERT … SELECT` + `ON DUPLICATE KEY UPDATE`、`REPLACE [INTO] …`、单表 `UPDATE [IGNORE] … SET … [WHERE] [ORDER BY] [LIMIT]`、单表 `DELETE FROM … [WHERE] [ORDER BY] [LIMIT]`；优先级/PARTITION/hint/多表/`INSERT … SET`/`DELETE IGNORE` 显式拒绝）与 DDL（`CREATE TABLE` 类型矩阵（TINYINT/SMALLINT/MEDIUMINT/INT/INTEGER/BIGINT（+UNSIGNED/ZEROFILL/显示宽度）/DECIMAL/NUMERIC/FLOAT/DOUBLE/REAL/CHAR/VARCHAR/TEXT/BLOB 族/BINARY/VARBINARY/DATE/DATETIME/TIMESTAMP/TIME/BOOL）、可空/默认值/PK/UNIQUE/复合键/ENGINE、`AUTO_INCREMENT`、列/表 `CHECK`（含命名与 `[NOT] ENFORCED`）、CTAS（`CREATE TABLE … [AS] SELECT`）、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]` 与 `ADD PRIMARY KEY|UNIQUE|KEY|CHECK`、`CREATE [OR REPLACE] VIEW … AS SELECT`；LIKE 变体、TEMPORARY、分区、字符集/`CHAR BINARY`、COMMENT/生成列/FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 - **P2 MySQL 语料/fuzz（2026-12-12）**：`tests/my_corpus.rs` 对
@@ -541,6 +541,39 @@ EXPLAIN。
   `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`，
   `TODO(adapt)` 1,513；动作臂 2,185；本片新增/改写 55 臂
   （47 直译 + 8 显式拒绝）。
+
+### PP10b 第十五片（2026-12-12）：类型矩阵、列 COLLATE、GENERATED STORED 与剩余 ALTER
+
+- `TypeName` 类型矩阵补齐：`CHAR(n)`/`CHARACTER(n)`、
+  `DECIMAL(p,s)`/`NUMERIC(p,s)`、`REAL`、`DOUBLE PRECISION`、
+  `TIME [(p)] [WITH|WITHOUT TIME ZONE]`、`TIMESTAMP [(p)] [WITH|WITHOUT
+  TIME ZONE]`、`SMALLSERIAL`/`SERIAL`/`BIGSERIAL`、`BYTEA`、`JSON`/
+  `JSONB`、`INET`、`MONEY`、`INTERVAL`（简单形态）、数组后缀
+  `INT[]`/`INT[3]`；限定名 `pg_catalog.int4` 与用户定义类型（`mytype`、
+  `schema.type`）作为通用 `TypeName` 接受。别名 canonical 化为系统内建
+  （`CHARACTER`→`CHAR`、`DECIMAL`/`DEC`→`NUMERIC`、`WITHOUT TIME ZONE`
+  省略、`pg_catalog.int4`→`INTEGER`、`pg_catalog.timestamptz`→
+  `TIMESTAMP WITH TIME ZONE`、`pg_catalog.float8`→`DOUBLE PRECISION`、
+  `int[]`→`INTEGER[]`）；`BIT`/`SETOF` 等仍显式拒绝。
+- 列 `COLLATE name`（`ColumnDef.coll_clause`）；`GENERATED ALWAYS AS
+  (expr) STORED`（`GENERATED BY DEFAULT AS` 因 PG 语法约束显式拒绝）。
+- 约束属性：`DEFERRABLE [INITIALLY DEFERRED|IMMEDIATE]`；
+  `NOT VALID`/`NO INHERIT` 属性显式拒绝。
+- `ALTER TABLE`：`ALTER [COLUMN] c SET|DROP NOT NULL`、
+  `RENAME CONSTRAINT old TO new`（`RenameStmt`）。
+- `CREATE INDEX` 键 opclass（`text_pattern_ops` 等 `IndexElem`）放开。
+- 测试：`tests/pg_types_roundtrip.rs`（16 例：类型矩阵 AST、数组、
+  限定/用户定义类型、COLLATE、GENERATED STORED、DEFERRABLE、
+  SET/DROP NOT NULL、RENAME CONSTRAINT、opclass、canonical 文本、
+  别名 unparse 到内建、malformed span、显式拒绝）。四个既有 golden 的
+  拒绝断言改为正例（`pg_ddl_roundtrip` 的 COLLATE、`pg_expr_roundtrip`
+  与 `pg_case_cast_roundtrip` 的 `::real`/`mytype`/数组/INTERVAL/TIME/
+  类型化字面量、`pg_ddl_advanced_roundtrip` 的 GENERATED STORED）。
+- 语料：`tests/corpus/pg_compat.txt` 扩至 **667 条**（**627 checked** +
+  **40 gaps**，较第十四片 +33 语句/+54 checked/−21 gaps）。
+- 生成物：`parser_gen.rs` 57,955 行，sha256
+  `05935ebe84e4c525fe515643481199cef9adf86bee779b5a28ce4492930c1d57`，
+  `TODO(adapt)` 1,481（净转正 32 桩）；动作臂 2,185（不变）。
 
 ### PP10b 语料与无 panic fuzz（2026-12-12）
 

@@ -586,14 +586,7 @@ fn unsupported_ddl_forms_are_explicit() {
             "CREATE TABLE t (a INTEGER, PRIMARY KEY USING INDEX i)",
             "USING INDEX is not supported",
         ),
-        (
-            "CREATE TABLE t (a INTEGER UNIQUE DEFERRABLE)",
-            "constraint attributes are not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER COLLATE c)",
-            "COLLATE is not supported",
-        ),
+        // 列 COLLATE 自第十五片起已支持（见 pg_types_roundtrip）。
         (
             "CREATE TABLE t (a INTEGER) USING heap",
             "USING table access method is not supported",
@@ -607,31 +600,13 @@ fn unsupported_ddl_forms_are_explicit() {
             "CREATE TEMP/UNLOGGED TABLE is not supported",
         ),
         (
-            "CREATE TABLE t (a REAL)",
-            "floating-point types are not supported",
+            "CREATE TABLE t (a SETOF INTEGER)",
+            "SETOF types are not supported",
         ),
+        ("CREATE TABLE t (a BIT(3))", "BIT types are not supported"),
         (
-            "CREATE TABLE t (a DECIMAL(10, 2))",
-            "DECIMAL is not supported (use NUMERIC)",
-        ),
-        ("CREATE TABLE t (a INT[])", "array types are not supported"),
-        (
-            "CREATE TABLE t (a TIMESTAMP WITH TIME ZONE)",
-            "WITH TIME ZONE is not supported",
-        ),
-        ("CREATE TABLE t (a TIME)", "TIME types are not supported"),
-        (
-            "CREATE TABLE t (a CHAR(3))",
-            "CHAR is not supported (use VARCHAR)",
-        ),
-        ("CREATE TABLE t (a mytype)", "type name is not supported"),
-        (
-            "CREATE TABLE t (a pg_catalog.int4)",
-            "qualified type names are not supported",
-        ),
-        (
-            "ALTER TABLE t ALTER COLUMN a SET NOT NULL",
-            "ALTER TABLE subcommand is not supported",
+            "CREATE TABLE t (a INTEGER, UNIQUE (a) NOT VALID)",
+            "NOT VALID constraint attributes are not supported",
         ),
         (
             "ALTER INDEX i ATTACH PARTITION p",

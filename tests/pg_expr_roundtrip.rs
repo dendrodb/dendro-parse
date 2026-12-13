@@ -653,8 +653,7 @@ fn explicit_rejects_for_unsupported_expression_forms() {
     assert_eq!(msg, "a_expr form is not supported");
     let (msg, _, _) = syntax_error("SELECT a IS DISTINCT FROM b");
     assert_eq!(msg, "a_expr form is not supported");
-    let (msg, _, _) = syntax_error("SELECT a::real");
-    assert_eq!(msg, "floating-point types are not supported");
+    // `::real` 等类型自第十五片（类型矩阵）起支持，见 tests/pg_types_roundtrip.rs。
 
     // FROM 里的函数表仍是拒绝面（不因函数调用直译而放开）。
     let (msg, start, _) = syntax_error("SELECT * FROM f()");
