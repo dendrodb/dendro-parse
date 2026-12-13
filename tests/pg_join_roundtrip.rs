@@ -398,7 +398,7 @@ fn join_rejects_are_explicit() {
     // （IS [NOT] DISTINCT FROM 自第十六片起直译，现为正例）。
     parse("SELECT * FROM t JOIN u ON a IS DISTINCT FROM b")
         .expect("IS DISTINCT FROM in ON should parse");
-    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u ON a IS DOCUMENT");
+    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u ON a IS JSON");
     assert_eq!(msg, "a_expr form is not supported");
     parse("SELECT * FROM t JOIN u ON a AND b").expect("AND in ON should be supported");
 

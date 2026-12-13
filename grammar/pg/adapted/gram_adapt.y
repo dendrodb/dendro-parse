@@ -21878,9 +21878,17 @@ $$ = ast::make_a_expr(
 // C: 					$$ = makeXmlExpr(IS_DOCUMENT, NULL, NIL,
 // C: 									 list_make1($1), @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第十八片放行：XmlExpr{IsDocument}（makeXmlExpr 等价构造）。
+let arg: ast::Node = $1;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsDocument,
+    name: None,
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: vec![arg],
+    xmloption: ast::XmlOptionType::Document,
+    location: @2.first as i32,
+}));
 }
 			| a_expr IS NOT DOCUMENT_P				%prec IS
 				{
@@ -21889,9 +21897,19 @@ $$ = ast::make_a_expr(
 // C: 												 list_make1($1), @2),
 // C: 									 @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第十八片放行：NOT 包装与 XmlExpr 共用同一位置（@2 = IS），unparse
+// 据此还原中缀 `IS NOT DOCUMENT`。
+let arg: ast::Node = $1;
+let xml = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsDocument,
+    name: None,
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: vec![arg],
+    xmloption: ast::XmlOptionType::Document,
+    location: @2.first as i32,
+}));
+$$ = ast::make_not_expr(xml, @2.first as i32);
 }
 			| a_expr IS NORMALIZED								%prec IS
 				{
@@ -21901,9 +21919,15 @@ $$ = ast::make_a_expr(
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第十八片放行：pg_catalog.is_normalized（COERCE_SQL_SYNTAX，位置 @2）。
+let arg: ast::Node = $1;
+let call = ast::make_func_call(
+    ast::system_func_name("is_normalized"),
+    vec![arg],
+    ast::CoercionForm::SqlSyntax,
+    @2.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| a_expr IS unicode_normal_form NORMALIZED			%prec IS
 				{
@@ -21913,9 +21937,19 @@ $$ = ast::make_a_expr(
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第十八片放行：规范化形式是 A_Const 字符串常量（makeStringConst 镜像）。
+let arg: ast::Node = $1;
+let form: String = $3;
+let mut c = ast::AConst::default();
+c.sval = Some(form);
+c.location = @3.first as i32;
+let call = ast::make_func_call(
+    ast::system_func_name("is_normalized"),
+    vec![arg, ast::Node::AConst(c)],
+    ast::CoercionForm::SqlSyntax,
+    @2.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| a_expr IS NOT NORMALIZED							%prec IS
 				{
@@ -21926,9 +21960,15 @@ $$ = ast::make_a_expr(
 // C: 														   @2),
 // C: 									 @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第十八片放行：NOT 包装与 FuncCall 共用同一位置（@2 = IS）。
+let arg: ast::Node = $1;
+let call = ast::make_func_call(
+    ast::system_func_name("is_normalized"),
+    vec![arg],
+    ast::CoercionForm::SqlSyntax,
+    @2.first as i32,
+);
+$$ = ast::make_not_expr(ast::Node::FuncCall(call), @2.first as i32);
 }
 			| a_expr IS NOT unicode_normal_form NORMALIZED		%prec IS
 				{
@@ -21939,9 +21979,19 @@ $$ = ast::make_a_expr(
 // C: 														   @2),
 // C: 									 @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第十八片放行：同上，形式常量记 @4。
+let arg: ast::Node = $1;
+let form: String = $4;
+let mut c = ast::AConst::default();
+c.sval = Some(form);
+c.location = @4.first as i32;
+let call = ast::make_func_call(
+    ast::system_func_name("is_normalized"),
+    vec![arg, ast::Node::AConst(c)],
+    ast::CoercionForm::SqlSyntax,
+    @2.first as i32,
+);
+$$ = ast::make_not_expr(ast::Node::FuncCall(call), @2.first as i32);
 }
 			| a_expr IS json_predicate_type_constraint
 					json_key_uniqueness_constraint_opt		%prec IS
@@ -22173,9 +22223,17 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::NotDistinct, "=", l, r, @2.first as
 // C: 					$$ = makeXmlExpr(IS_DOCUMENT, NULL, NIL,
 // C: 									 list_make1($1), @2);
 
-  // XML IS DOCUMENT 未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "IS DOCUMENT is not supported");
-  YYERROR();
+// 第十八片放行：与 a_expr 形态同构（XmlExpr{IsDocument}，位置 @2）。
+let arg: ast::Node = $1;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsDocument,
+    name: None,
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: vec![arg],
+    xmloption: ast::XmlOptionType::Document,
+    location: @2.first as i32,
+}));
 }
 			| b_expr IS NOT DOCUMENT_P				%prec IS
 				{
@@ -22184,9 +22242,18 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::NotDistinct, "=", l, r, @2.first as
 // C: 												 list_make1($1), @2),
 // C: 									 @2);
 
-  // XML IS NOT DOCUMENT 未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "IS DOCUMENT is not supported");
-  YYERROR();
+// 第十八片放行：NOT 外包同位置 BoolExpr（unparse 还原中缀书写）。
+let arg: ast::Node = $1;
+let xml = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsDocument,
+    name: None,
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: vec![arg],
+    xmloption: ast::XmlOptionType::Document,
+    location: @2.first as i32,
+}));
+$$ = ast::make_not_expr(xml, @2.first as i32);
 }
 		;
 
@@ -22666,9 +22733,11 @@ $$ = ast::Node::FuncCall(call);
 // C:  $$ = $1;
 // 第十六片起放行：CAST（TypeCast）、COALESCE（CoalesceExpr）、NULLIF
 //（A_Expr Nullif）、GREATEST/LEAST（MinMaxExpr）与 EXTRACT/SUBSTRING/
-// TRIM/POSITION/OVERLAY（FuncCall SqlSyntax/ExplicitCall）；其余 SQL 特殊
-// 函数语法（CURRENT_DATE 等值函数、COLLATION FOR、NORMALIZE、TREAT、
-// XML/JSON 族）仍显式拒绝。
+// TRIM/POSITION/OVERLAY（FuncCall SqlSyntax/ExplicitCall）；第十八片起
+// 放行 SQL 值函数（SQLValueFunction）、XML 表达式（XmlExpr/XmlSerialize）
+// 与 COLLATION FOR/NORMALIZE/TREAT/IS NORMALIZED/XMLEXISTS/legacy
+// JSON_OBJECT（FuncCall）；其余 SQL 特殊函数语法（SQL/JSON 构造器族）
+// 仍显式拒绝。
 let node: ast::Node = $1;
 let supported = matches!(
     node,
@@ -22676,11 +22745,14 @@ let supported = matches!(
         | ast::Node::FuncCall(_)
         | ast::Node::CoalesceExpr(_)
         | ast::Node::MinMaxExpr(_)
+        | ast::Node::SQLValueFunction(_)
+        | ast::Node::XmlExpr(_)
+        | ast::Node::XmlSerialize(_)
 ) || matches!(&node, ast::Node::AExpr(e) if e.kind == ast::AExprKind::Nullif);
 if supported {
     $$ = node;
 } else {
-    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY)");
+    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY, SQL value functions, XML expressions)");
     YYERROR();
 }
 }
@@ -22707,11 +22779,14 @@ let supported = matches!(
         | ast::Node::FuncCall(_)
         | ast::Node::CoalesceExpr(_)
         | ast::Node::MinMaxExpr(_)
+        | ast::Node::SQLValueFunction(_)
+        | ast::Node::XmlExpr(_)
+        | ast::Node::XmlSerialize(_)
 ) || matches!(&node, ast::Node::AExpr(e) if e.kind == ast::AExprKind::Nullif);
 if supported {
     $$ = node;
 } else {
-    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY)");
+    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY, SQL value functions, XML expressions)");
     YYERROR();
 }
 }
@@ -22735,91 +22810,152 @@ func_expr_common_subexpr:
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：pg_catalog.pg_collation_for（SqlSyntax）。
+let arg: ast::Node = $4;
+let call = ast::make_func_call(
+    ast::system_func_name("pg_collation_for"),
+    vec![arg],
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| CURRENT_DATE
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_DATE, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：SQLValueFunction（第十八片建模）。
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentDate,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| CURRENT_TIME
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIME, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentTime,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| CURRENT_TIME '(' Iconst ')'
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIME_N, $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let prec: i64 = $3;
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentTimeN,
+    typmod: prec as i32,
+    location: @1.first as i32,
+});
 }
 			| CURRENT_TIMESTAMP
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentTimestamp,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| CURRENT_TIMESTAMP '(' Iconst ')'
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP_N, $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let prec: i64 = $3;
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentTimestampN,
+    typmod: prec as i32,
+    location: @1.first as i32,
+});
 }
 			| LOCALTIME
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIME, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::Localtime,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| LOCALTIME '(' Iconst ')'
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIME_N, $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let prec: i64 = $3;
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::LocaltimeN,
+    typmod: prec as i32,
+    location: @1.first as i32,
+});
 }
 			| LOCALTIMESTAMP
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIMESTAMP, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::Localtimestamp,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| LOCALTIMESTAMP '(' Iconst ')'
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIMESTAMP_N, $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let prec: i64 = $3;
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::LocaltimestampN,
+    typmod: prec as i32,
+    location: @1.first as i32,
+});
 }
 			| CURRENT_ROLE
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_ROLE, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentRole,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| CURRENT_USER
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_USER, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentUser,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| SESSION_USER
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_SESSION_USER, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::SessionUser,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| SYSTEM_USER
 				{
@@ -22829,28 +22965,48 @@ func_expr_common_subexpr:
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：SYSTEM_USER 不在 SQLValueFunction 族（上游注释：与
+// 会话用户无关），按 FuncCall(system_user) 直译。
+let call = ast::make_func_call(
+    ast::system_func_name("system_user"),
+    Vec::new(),
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| USER
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_USER, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::User,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| CURRENT_CATALOG
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_CATALOG, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentCatalog,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| CURRENT_SCHEMA
 				{
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_SCHEMA, -1, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
+    op: ast::SQLValueFunctionOp::CurrentSchema,
+    typmod: -1,
+    location: @1.first as i32,
+});
 }
 			| CAST '(' a_expr AS Typename ')'
 				{
@@ -22884,7 +23040,15 @@ $$ = ast::Node::FuncCall(call);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：pg_catalog.normalize（SqlSyntax）。
+let arg: ast::Node = $3;
+let call = ast::make_func_call(
+    ast::system_func_name("normalize"),
+    vec![arg],
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| NORMALIZE '(' a_expr ',' unicode_normal_form ')'
 				{
@@ -22894,7 +23058,19 @@ $$ = ast::Node::FuncCall(call);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：规范化形式是 A_Const 字符串常量（makeStringConst 镜像）。
+let arg: ast::Node = $3;
+let form: String = $5;
+let mut c = ast::AConst::default();
+c.sval = Some(form);
+c.location = @5.first as i32;
+let call = ast::make_func_call(
+    ast::system_func_name("normalize"),
+    vec![arg, ast::Node::AConst(c)],
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| OVERLAY '(' overlay_list ')'
 				{
@@ -23016,7 +23192,26 @@ $$ = ast::Node::FuncCall(call);
 // C: 											   COERCE_EXPLICIT_CALL,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：上游产物是 FuncCall（目标类型名末段 + pg_catalog 前缀，
+// ExplicitCall），不是 TypeCast。类型名末段非 String（语法上不可达）
+// 显式拒绝，不静默。
+let arg: ast::Node = $3;
+let ty: ast::TypeName = $5;
+let name = match ty.names.last() {
+    Some(ast::Node::String(name)) => name.clone(),
+    _ => {
+        yyerror(&yyflocs[(5) - 1], "TREAT target type without a name is not supported");
+        YYERROR();
+        String::new()
+    }
+};
+let call = ast::make_func_call(
+    ast::system_func_name(&name),
+    vec![arg],
+    ast::CoercionForm::ExplicitCall,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| TRIM '(' BOTH trim_list ')'
 				{
@@ -23152,35 +23347,81 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 
 // C: 					$$ = makeXmlExpr(IS_XMLCONCAT, NULL, NIL, $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：XmlExpr{IsXmlConcat}（makeXmlExpr 等价构造）。
+let args: Vec<ast::Node> = $3;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlConcat,
+    name: None,
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args,
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLELEMENT '(' NAME_P ColLabel ')'
 				{
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, NIL, NIL, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlElement,
+    name: Some($4),
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: Vec::new(),
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLELEMENT '(' NAME_P ColLabel ',' xml_attributes ')'
 				{
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, $6, NIL, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let named: Vec<ast::Node> = $6;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlElement,
+    name: Some($4),
+    named_args: named,
+    arg_names: Vec::new(),
+    args: Vec::new(),
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLELEMENT '(' NAME_P ColLabel ',' expr_list ')'
 				{
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, NIL, $6, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $6;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlElement,
+    name: Some($4),
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args,
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLELEMENT '(' NAME_P ColLabel ',' xml_attributes ',' expr_list ')'
 				{
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, $6, $8, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let named: Vec<ast::Node> = $6;
+let args: Vec<ast::Node> = $8;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlElement,
+    name: Some($4),
+    named_args: named,
+    arg_names: Vec::new(),
+    args,
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLEXISTS '(' c_expr xmlexists_argument ')'
 				{
@@ -23192,14 +23433,32 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：xmlexists(A, B)（SqlSyntax；BY REF/VALUE 装饰仅语法）。
+let doc: ast::Node = $3;
+let passing: ast::Node = $4;
+let call = ast::make_func_call(
+    ast::system_func_name("xmlexists"),
+    vec![doc, passing],
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| XMLFOREST '(' xml_attribute_list ')'
 				{
 
 // C: 					$$ = makeXmlExpr(IS_XMLFOREST, NULL, $3, NIL, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let named: Vec<ast::Node> = $3;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlForest,
+    name: None,
+    named_args: named,
+    arg_names: Vec::new(),
+    args: Vec::new(),
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLPARSE '(' document_or_content a_expr xml_whitespace_option ')'
 				{
@@ -23212,21 +23471,53 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					x->xmloption = $3;
 // C: 					$$ = (Node *) x;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：保留空白标志是 makeBoolAConst(bool, -1) 哨兵常量。
+let xmloption: i64 = $3;
+let arg: ast::Node = $4;
+let whitespace: bool = $5;
+let mut c = ast::AConst::default();
+c.bool = Some(whitespace);
+c.location = -1;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlParse,
+    name: None,
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: vec![arg, ast::Node::AConst(c)],
+    xmloption: ast::XmlOptionType::from_code(xmloption),
+    location: @1.first as i32,
+}));
 }
 			| XMLPI '(' NAME_P ColLabel ')'
 				{
 
 // C: 					$$ = makeXmlExpr(IS_XMLPI, $4, NULL, NIL, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlPi,
+    name: Some($4),
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: Vec::new(),
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLPI '(' NAME_P ColLabel ',' a_expr ')'
 				{
 
 // C: 					$$ = makeXmlExpr(IS_XMLPI, $4, NULL, list_make1($6), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let arg: ast::Node = $6;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlPi,
+    name: Some($4),
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: vec![arg],
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLROOT '(' a_expr ',' xml_root_version opt_xml_root_standalone ')'
 				{
@@ -23234,7 +23525,21 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					$$ = makeXmlExpr(IS_XMLROOT, NULL, NIL,
 // C: 									 list_make3($3, $5, $6), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：version/standalone 是哨兵常量（VERSION NO VALUE =
+// isnull A_Const@-1；STANDALONE … = ival A_Const@-1，见
+// ast::XML_STANDALONE_*），unparse 据哨兵还原 OMITTED 省略形态。
+let arg: ast::Node = $3;
+let version: ast::Node = $5;
+let standalone: ast::Node = $6;
+$$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
+    op: ast::XmlExprOp::IsXmlRoot,
+    name: None,
+    named_args: Vec::new(),
+    arg_names: Vec::new(),
+    args: vec![arg, version, standalone],
+    xmloption: ast::XmlOptionType::Document,
+    location: @1.first as i32,
+}));
 }
 			| XMLSERIALIZE '(' document_or_content a_expr AS SimpleTypename xml_indent_option ')'
 				{
@@ -23248,7 +23553,18 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：XmlSerialize 独立节点（PG 16 形态）。
+let xmloption: i64 = $3;
+let arg: ast::Node = $4;
+let ty: ast::TypeName = $6;
+let indent: bool = $7;
+$$ = ast::Node::XmlSerialize(Box::new(ast::XmlSerialize {
+    xmloption: ast::XmlOptionType::from_code(xmloption),
+    expr: Box::new(arg),
+    type_name: ty,
+    indent,
+    location: @1.first as i32,
+}));
 }
 			| JSON_OBJECT '(' func_arg_list ')'
 				{
@@ -23257,7 +23573,15 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("json_object"),
 // C: 											   $3, COERCE_EXPLICIT_CALL, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：legacy json_object()（普通实参列表，ExplicitCall）。
+let args: Vec<ast::Node> = $3;
+let call = ast::make_func_call(
+    ast::system_func_name("json_object"),
+    args,
+    ast::CoercionForm::ExplicitCall,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| JSON_OBJECT '(' json_name_and_value_list
 				json_object_constructor_null_clause_opt
@@ -23274,7 +23598,10 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // SQL/JSON 构造器族未翻译（JsonObjectConstructor 节点未建模）：
+  // 显式拒绝（不能走桩的默认 `$$ = $1` 静默丢语义）。
+  yyerror(&yyflocs[(1) - 1], "SQL/JSON object constructor is not supported");
+  YYERROR();
 }
 			| JSON_OBJECT '(' json_output_clause_opt ')'
 				{
@@ -23288,7 +23615,9 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // SQL/JSON 构造器族未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "SQL/JSON object constructor is not supported");
+  YYERROR();
 }
 			| JSON_ARRAY '('
 				json_value_expr_list
@@ -23305,7 +23634,10 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // SQL/JSON 构造器族未翻译（JsonArrayConstructor 节点未建模）：
+  // 显式拒绝（legacy json_array() 形态 PG 16 语法未提供）。
+  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
+  YYERROR();
 }
 			| JSON_ARRAY '('
 				select_no_parens
@@ -23324,7 +23656,10 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // SQL/JSON 构造器族未翻译（JsonArrayQueryConstructor 节点未建模）：
+  // 显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
+  YYERROR();
 }
 			| JSON_ARRAY '('
 				json_output_clause_opt
@@ -23339,7 +23674,9 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // SQL/JSON 构造器族未翻译：显式拒绝。
+  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
+  YYERROR();
 }
 		;
 
@@ -23349,50 +23686,61 @@ $$ = ast::Node::MinMaxExpr(Box::new(v));
 xml_root_version: VERSION_P a_expr
 				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：版本表达式原样（XmlExpr.args[1]）。
+$$ = $2;
 }
 			| VERSION_P NO VALUE_P
 				{
 // C:  $$ = makeNullAConst(-1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：`NO VALUE` 是 isnull A_Const 哨兵（location = -1）。
+$$ = ast::Node::AConst(ast::AConst {
+    isnull: true,
+    location: -1,
+    ..ast::AConst::default()
+});
 }
 		;
 
 opt_xml_root_standalone: ',' STANDALONE_P YES_P
 				{
 // C:  $$ = makeIntConst(XML_STANDALONE_YES, -1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：standalone 哨兵常量（utils/xml.h 序号 + location = -1）。
+$$ = ast::make_int_const(ast::XML_STANDALONE_YES, -1);
 }
 			| ',' STANDALONE_P NO
 				{
 // C:  $$ = makeIntConst(XML_STANDALONE_NO, -1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::make_int_const(ast::XML_STANDALONE_NO, -1);
 }
 			| ',' STANDALONE_P NO VALUE_P
 				{
 // C:  $$ = makeIntConst(XML_STANDALONE_NO_VALUE, -1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::make_int_const(ast::XML_STANDALONE_NO_VALUE, -1);
 }
 			| /*EMPTY*/
 				{
 // C:  $$ = makeIntConst(XML_STANDALONE_OMITTED, -1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::make_int_const(ast::XML_STANDALONE_OMITTED, -1);
 }
 		;
 
 xml_attributes: XMLATTRIBUTES '(' xml_attribute_list ')'	{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $3;
 }
 		;
 
 xml_attribute_list:	xml_attribute_el					{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let el: ast::ResTarget = $1;
+$$ = vec![ast::Node::ResTarget(el)];
 }
 			| xml_attribute_list ',' xml_attribute_el	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let el: ast::ResTarget = $3;
+list.push(ast::Node::ResTarget(el));
+$$ = list;
 }
 		;
 
@@ -23405,7 +23753,14 @@ xml_attribute_el: a_expr AS ColLabel
 // C: 					$$->val = (Node *) $1;
 // C: 					$$->location = @1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：XML 属性 = ResTarget{name, val}（XmlExpr.named_args 元素）。
+let val: ast::Node = $1;
+let name: String = $3;
+let mut rt = ast::ResTarget::default();
+rt.name = Some(name);
+rt.val = Box::new(val);
+rt.location = @1.first as i32;
+$$ = rt;
 }
 			| a_expr
 				{
@@ -23416,45 +23771,50 @@ xml_attribute_el: a_expr AS ColLabel
 // C: 					$$->val = (Node *) $1;
 // C: 					$$->location = @1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let val: ast::Node = $1;
+let mut rt = ast::ResTarget::default();
+rt.val = Box::new(val);
+rt.location = @1.first as i32;
+$$ = rt;
 }
 		;
 
 document_or_content: DOCUMENT_P						{
 // C:  $$ = XMLOPTION_DOCUMENT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：上游枚举序号（<ival> 通道）。
+$$ = ast::XmlOptionType::Document as i64;
 }
 			| CONTENT_P								{
 // C:  $$ = XMLOPTION_CONTENT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::XmlOptionType::Content as i64;
 }
 		;
 
 xml_indent_option: INDENT							{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| NO INDENT								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 			| /*EMPTY*/								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 xml_whitespace_option: PRESERVE WHITESPACE_P		{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| STRIP_P WHITESPACE_P					{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 			| /*EMPTY*/								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -23465,28 +23825,33 @@ xmlexists_argument:
 
 // C: 					$$ = $2;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：PASSING 实参（BY REF/VALUE 装饰仅语法，上游动作丢弃）。
+let arg: ast::Node = $2;
+$$ = arg;
 }
 			| PASSING c_expr xml_passing_mech
 				{
 
 // C: 					$$ = $2;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let arg: ast::Node = $2;
+$$ = arg;
 }
 			| PASSING xml_passing_mech c_expr
 				{
 
 // C: 					$$ = $3;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let arg: ast::Node = $3;
+$$ = arg;
 }
 			| PASSING xml_passing_mech c_expr xml_passing_mech
 				{
 
 // C: 					$$ = $3;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let arg: ast::Node = $3;
+$$ = arg;
 }
 		;
 
@@ -24432,19 +24797,21 @@ $$ = $1;
 unicode_normal_form:
 			NFC										{
 // C:  $$ = "NFC";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十八片放行：规范化形式拼写（<str> 通道；上游原文即大写字面量，
+// 经 makeStringConst 进 is_normalized/normalize 实参）。
+$$ = "NFC".to_string();
 }
 			| NFD									{
 // C:  $$ = "NFD";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "NFD".to_string();
 }
 			| NFKC									{
 // C:  $$ = "NFKC";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "NFKC".to_string();
 }
 			| NFKD									{
 // C:  $$ = "NFKD";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "NFKD".to_string();
 }
 		;
 

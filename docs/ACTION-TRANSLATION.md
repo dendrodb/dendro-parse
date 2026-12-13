@@ -147,11 +147,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第十七片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第十八片实测（同一 `-o` 路径连续两次生成
   sha256 相同；`scripts/regen.sh --check pg` 字节一致）：
-  `sha256 635301c63816fa45d7ede444ccaa9ac574a1ab5b2d8fef99dca81c3bdbbfac62`，
-  生成物 `58,227` 行，`grep -c "TODO(adapt)"` = `1,419`。
-  （第十六片基线：`206a49f6…` / 58,140 行 / 1,445 桩；第十五片基线：`05935ebe…` / 57,955 行 / 1,481 桩；第十四片基线：`e7f77941…` / 57,751 行 / 1,513 桩；第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
+  `sha256 28914b15ef44421d850e519349f82442638b0c223ecbb2f6a424fcc22c7399f2`，
+  生成物 `58,594` 行，`grep -c "TODO(adapt)"` = `1,354`。
+  （第十七片基线：`635301c6…` / 58,227 行 / 1,419 桩；第十六片基线：`206a49f6…` / 58,140 行 / 1,445 桩；第十五片基线：`05935ebe…` / 57,955 行 / 1,481 桩；第十四片基线：`e7f77941…` / 57,751 行 / 1,513 桩；第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
   `4d59b8cb…` / 56,997 行 / 1,595 桩；第十片基线：
   `ddf00798…` / 56,908 行 / 1,621 桩；第九片基线：
   `a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
@@ -1410,27 +1410,150 @@ span + 保留拒绝）。
 
 
 
-## 5. 覆盖账本（2026-12-13 第十七片）
+## 4.17 切片十八：SQL 值函数与表达式收尾
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 58,227 行，
-sha256 `635301c63816fa45d7ede444ccaa9ac574a1ab5b2d8fef99dca81c3bdbbfac62`；
-生成动作臂 **2,185** 个；其中 **1,419 条仍是 `TODO(adapt)` 桩**（第十六片后
-1,445，本片 −26）。本片改写 **35** 个动作臂：**27 条直译**（26 条由
-`TODO(adapt)` 桩转正 + 1 条已直译臂 `WITH RECURSIVE` 移除自引用检查）+
-**8 条由显式拒绝臂转正**（`SEARCH` ×2、`CYCLE` ×2、ANY/ALL 子查询 ×2、
-`ARRAY (subquery)` ×1、`WHERE CURRENT OF` ×1）。无新增拒绝臂；保留拒绝
-（`ARRAY[...]` 数组字面量族）文案与锚点不变。
-历史累计直译 464、显式拒绝 149（第十三片口径）见 §5.1 / §5.1.1；
-各片增量列于 §5.1.2。
+golden：`tests/pg_value_funcs_roundtrip.rs`（23 个用例：AST 断言 +
+canonical 文本 + 含 span 的 `parse -> unparse -> parse` 同构 + malformed
+span + 保留拒绝）。
+
+- **SQLValueFunction 族**（原 `TODO` 桩转直译）：
+  `CURRENT_DATE`、`CURRENT_TIME[(p)]`、`CURRENT_TIMESTAMP[(p)]`、
+  `LOCALTIME[(p)]`、`LOCALTIMESTAMP[(p)]`、`CURRENT_ROLE`、
+  `CURRENT_USER`、`USER`（裸拼写）、`SESSION_USER`、`CURRENT_CATALOG`、
+  `CURRENT_SCHEMA` → 上游 `SQLValueFunction { op, typmod, location=@1 }`
+  （新 AST 节点；`SQLValueFunctionOp` 判别值序与上游 15 值枚举一致，
+  `_N` 变体携带显式 typmod，无 typmod 形态恒 -1）。
+  **`SYSTEM_USER` 不在此族**：上游注释明确它与会话状态无关，动作产出
+  `FuncCall(pg_catalog.system_user, NIL, COERCE_SQL_SYNTAX, @1)`，按
+  FuncCall 直译（unparse 走 `sql_syntax_funccall_sql` 还原关键字书写）。
+- **`IS [NOT] DOCUMENT`**（原 a_expr/b_expr 门显式拒绝转直译）：上游动作是
+  `makeXmlExpr(IS_DOCUMENT, NULL, NIL, list_make1(x), @2)`——产物是
+  **XmlExpr**（`op: IsDocument`，位置 = `IS` 关键字），不是
+  `xml_is_document` FuncCall（后者是执行期实现）。`a_expr` 与 `b_expr`
+  两条产生式同构直译（后者覆盖 `CHECK`/`DEFAULT` 上下文）。`NOT` 形态外包
+  `makeNotExpr(…, @2)`，NOT 与 XmlExpr 共用同一位置——unparse 的
+  `boolexpr_sql` 按同位置识别还原中缀 `x IS NOT DOCUMENT`（与
+  `NOT IN` 哨兵同口径）；前缀 `NOT x IS DOCUMENT`（位置不同）走通用
+  `NOT …` 渲染，roundtrip 仍稳定。
+- **`IS [NOT] [form] NORMALIZED`**（原 a_expr 门显式拒绝转直译）：
+  `FuncCall(pg_catalog.is_normalized, [x] | [x, form], SqlSyntax,
+  location=@2(IS))`；形式实参 = `makeStringConst("NFC"|"NFD"|"NFKC"|
+  "NFKD", @3/@4/@5)`（上游 C 字面量为大写）。`unicode_normal_form` ×4
+  直译（`<str>` 载荷，保留上游大写原文）。`NOT` 形态同位置 BoolExpr
+  包装，unparse 还原 `x IS NOT [form] NORMALIZED`。
+- **`NORMALIZE(x[, form])`** ×2（原桩转直译）：
+  `FuncCall(pg_catalog.normalize, …, SqlSyntax, @1)`。
+- **`COLLATION FOR (x)`**（原桩转直译）：
+  `FuncCall(pg_catalog.pg_collation_for, [x], SqlSyntax, @1)`（上游
+  函数名带 `pg_` 前缀）。
+- **`TREAT(x AS t)`**（原桩转直译）：上游动作**不是 TypeCast**——
+  `makeFuncCall(SystemFuncName(strVal(llast($5->names))), list_make1(x),
+  COERCE_EXPLICIT_CALL, @1)`：取目标类型名末段 + `pg_catalog` 前缀的
+  普通 FuncCall（与手写 `pg_catalog.text(x)` 同 AST）。canonical unparse
+  为通用调用拼写；限定类型取末段（`s.mytype` → `pg_catalog.mytype`；
+  系统别名 `int` → 末段 `int4`）。类型名末段非 String（语法不可达）
+  时显式拒绝不静默。
+- **SQL/XML 族**（判断性收尾，AST 形状干净者直译）：
+  - 新节点 `XmlExpr { op, name, named_args, arg_names, args, xmloption,
+    location }`（PG 16 镜像；`arg_names` 解析期恒空、`xmloption` 仅
+    `XMLPARSE` 覆盖）与 `XmlSerialize { xmloption, expr, typeName,
+    indent, location }`（PG 16 独立节点，含 `indent` 布尔）；
+  - `XMLCONCAT(expr_list)`、`XMLELEMENT(NAME n [, XMLATTRIBUTES(…)]
+    [, expr_list])`（4 形态）、`XMLFOREST(xml_attribute_list)`、
+    `XMLPARSE(DOCUMENT|CONTENT x [PRESERVE|STRIP WHITESPACE])`、
+    `XMLPI(NAME n [, x])`、`XMLROOT(x, VERSION v|NO VALUE [,
+    STANDALONE YES|NO|NO VALUE])` → `XmlExpr` 各 op；
+    `XMLSERIALIZE(DOCUMENT|CONTENT x AS SimpleTypename [INDENT])` →
+    `XmlSerialize`；
+  - `xml_attribute_el` ×2 → `ResTarget { name: Some|None, val,
+    location=@1 }`（`XmlExpr.named_args` 元素；`<target>` 槽复用），
+    `xml_attributes`/`xml_attribute_list` ×3 直译；
+  - 哨兵常量（与 CYCLE/FETCH 哨兵同口径）：`VERSION NO VALUE` =
+    `makeNullAConst(-1)`；`STANDALONE …` = `makeIntConst(
+    XML_STANDALONE_YES/NO/NO_VALUE/OMITTED, -1)`（`utils/xml.h` 序号
+    0..=3，`ast::XML_STANDALONE_*`）；unparse 检测哨兵还原
+    `VERSION NO VALUE` / `STANDALONE …`（OMITTED 省略渲染，保持
+    `location = -1` 同构）；
+  - `XMLEXISTS(x PASSING y [BY REF|VALUE])` →
+    `FuncCall(pg_catalog.xmlexists, [x, y], COERCE_SQL_SYNTAX, @1)`；
+    `xmlexists_argument` ×4 直译（BY 装饰仅语法，上游动作即丢弃，
+    canonical 去装饰）。
+- **JSON 收尾**（判断性）：
+  - legacy `JSON_OBJECT(func_arg_list)` ×1（原桩转直译）→
+    `FuncCall(pg_catalog.json_object, args, COERCE_EXPLICIT_CALL, @1)`
+    （canonical 为带引号函数名 `pg_catalog."json_object"(…)`——
+    `json_object` 是 col_name_keyword，func_name 位置须加引号）；
+  - SQL/JSON 构造器族 5 条由**静默桩转精确显式拒绝**（`Json*` 节点族
+    未建模，桩的默认 `$$ = $1` 会静默丢语义）：`JSON_OBJECT(
+    json_name_and_value_list …)` / `JSON_OBJECT(json_output_clause_opt)`
+    → `SQL/JSON object constructor is not supported`；`JSON_ARRAY`
+    三形态 → `SQL/JSON array constructor is not supported`（均锚在
+    关键字 `@1`；PG 16 语法无 JSON_TABLE，`JSON_ARRAYAGG`/
+    `JSON_OBJECTAGG` 仍走既有 json_aggregate_func 门拒绝）。
+- **`func_expr` / `func_expr_windowless` 门 ×2**：放行清单扩
+  `SQLValueFunction` / `XmlExpr` / `XmlSerialize`，文案补
+  `SQL value functions, XML expressions`。
+- 仍显式拒绝：`IS JSON`（a_expr 门）、`UNIQUE select` 谓词、
+  `ARRAY[...]` 数组字面量族、SQL/JSON 构造器/聚合族、`XMLTABLE`
+  （FROM）、`JSON_TABLE`（PG 16 无此语法 → 纯语法错误）。
+- canonical unparse（`src/dialect/pg/unparse.rs`）：
+  - `SQLValueFunction` → `CURRENT_DATE` / `CURRENT_TIME(3)` /
+    `CURRENT_TIMESTAMP` / `LOCALTIMESTAMP` / `USER` / …（typmod ≥ 0
+    还原 `(p)`；`_N`/非 `_N` 与 typmod 交叉的手工构造标记
+    unsupported）；
+  - `XmlExpr` → 各 op 原语法形态（`IS DOCUMENT`、`XMLCONCAT(…)`、
+    `XMLELEMENT(NAME …)`、`XMLFOREST(…)`、`XMLPARSE(DOCUMENT|CONTENT …
+    [PRESERVE WHITESPACE])`、`XMLPI(NAME …)`、`XMLROOT(…, VERSION …[,
+    STANDALONE …])`）；`XmlSerialize` → `XMLSERIALIZE(… AS type
+    [INDENT])`（`indent = false` 缺省省略）；
+  - `sql_syntax_funccall_sql` 补 `pg_collation_for` / `normalize` /
+    `is_normalized` / `xmlexists` / `system_user`；形式常量只接受上游
+    四拼写（`NFC/NFD/NFKC/NFKD`）；
+  - `boolexpr_sql` NOT 臂补同位置 `IS NOT DOCUMENT` /
+    `IS NOT [form] NORMALIZED` 中缀还原；
+  - `node_prec`：三个新节点均为 c_expr 原子（PREC_ATOM，IS 谓词族
+    本身携带上游 `%prec IS` 语义，无需独立优先级）；
+  - `query_references_relation` 补三个新节点的遍历（XmlExpr 的
+    args/named_args 与 XmlSerialize.expr 可能含子查询）。
+- AST（`src/dialect/pg/ast.rs`）：`Node::{SQLValueFunction, XmlExpr,
+  XmlSerialize}`（新节点，均按上游字段镜像；`XmlOptionType` 补
+  `from_code` 供 `<ival>` 通道；`XML_STANDALONE_*` 常量入册）。
+- 语料：`tests/corpus/pg_compat.txt` 扩至 **766 条**（**729 checked** +
+  **37 gaps**；较第十七片 +45 语句/+46 checked/−1 gaps——新增 47 条
+  第十八片 canonical 正例（含 `DEFAULT CURRENT_TIMESTAMP`、
+  `pg_catalog.text(a)` 与带引号 `pg_catalog."json_object"()`），原 6 条
+  拒绝行（值函数 ×2、COLLATION FOR、NORMALIZE、TREAT、XMLCONCAT）移入
+  支持区，另补 5 条新拒绝形态（SQL/JSON 构造器 ×4 + JSON 聚合）锁定
+  文案）。
+- 生成物：`parser_gen.rs` 58,594 行，sha256
+  `28914b15ef44421d850e519349f82442638b0c223ecbb2f6a424fcc22c7399f2`；
+  动作臂 2,185（不变），`TODO(adapt)` 1,419 → 1,354（净转正 65 桩；
+  另有 8 条显式拒绝臂转直译（a_expr IS DOCUMENT ×2 / IS NORMALIZED ×4 /
+  b_expr IS DOCUMENT ×2）+ 2 条门臂扩放行清单，共改写 75 个动作臂）。
+- 栈帧纪律：本片**未新增** `CoreYySType` 成员（`unicode_normal_form` 走
+  `<str>`、`document_or_content` 走 `<ival>`、`xml_indent_option`/
+  `xml_whitespace_option` 走 `<boolean>`、`xml_attribute_el` 走既有
+  `<target>`、其余走 `<node>`/`<list>`；新节点均小于 `Node` 现有最大
+  变体，`Node` 维持 216 字节），union 体积维持 1,352 字节；`yyparse`
+  栈帧维持 ~1.45 MiB 量级（2 MiB 测试线程栈下安全余量不变）。
+
+
+
+## 5. 覆盖账本（2026-12-13 第十八片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 58,594 行，
+sha256 `28914b15ef44421d850e519349f82442638b0c223ecbb2f6a424fcc22c7399f2`；
+生成动作臂 **2,185** 个；其中 **1,354 条仍是 `TODO(adapt)` 桩**（第十七片后
+1,419，本片 −65）。本片改写 **75** 个动作臂：**68 条直译**（60 条由
+`TODO(adapt)` 桩转正 + 8 条由显式拒绝臂转正：a_expr IS DOCUMENT ×2、
+IS NORMALIZED ×4、b_expr IS DOCUMENT ×2）+ **5 条由静默桩转精确显式拒绝**
+（SQL/JSON 构造器 `JSON_OBJECT` ×2、`JSON_ARRAY` ×3）+ **2 条已直译门臂
+扩放行清单**（`func_expr` / `func_expr_windowless`）。历史累计直译 464、
+显式拒绝 149（第十三片口径）见 §5.1 / §5.1.1；各片增量列于 §5.1.2。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
-a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂。
-历史累计直译 464、显式拒绝 149（第十三片口径）见 §5.1 / §5.1.1；
-各片增量列于 §5.1.2。
-（另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
-关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -1871,20 +1994,52 @@ RECURSIVE`）移除自引用拒绝检查。
 > `<list>` / `<str>` / `<ival>` 槽），union 维持 1,352 字节，`yyparse`
 > 栈帧维持 ~1.45 MiB 量级（见 §4.16）。
 
+#### 第十八片新增直译（68 条直译动作臂 + 2 门臂 + 5 新拒绝）
 
-### 5.1.1 显式拒绝臂（149 + 第十四片 8 条，不计入已翻译）
+编号写法同 §5.1（产生式族对账，详见 §4.17）。其中 60 条由 `TODO(adapt)`
+桩转正、8 条由显式拒绝臂转正（a_expr/b_expr `IS [NOT] DOCUMENT` ×4、
+`IS [NOT] … NORMALIZED` ×4）；另有 5 条静默桩转为精确显式拒绝
+（SQL/JSON 构造器族，见 §5.1.1 补充）；`func_expr` /
+`func_expr_windowless` 门 ×2 为已直译臂扩放行清单与文案。
+
+| 产生式族 | 条数 | 翻译要点 |
+|---|---|---|
+| `a_expr` / `b_expr IS [NOT] DOCUMENT_P` ×4 | 4 | `XmlExpr { IsDocument, args:[x], location:@2 }`；NOT 外包同位置 BoolExpr（原显式拒绝臂；b_expr 形态覆盖 CHECK/DEFAULT 上下文） |
+| `a_expr IS [NOT] [unicode_normal_form] NORMALIZED` ×4 | 4 | `FuncCall(pg_catalog.is_normalized, [x[, form]], SqlSyntax, @2)`；形式 = `makeStringConst("NFC"…, @n)`；NOT 同位置包装（原显式拒绝臂） |
+| `func_expr_common_subexpr`：SQL 值函数族 | 15 | `SQLValueFunction { op, typmod, location:@1 }`：CURRENT_DATE / CURRENT_TIME[(p)] / CURRENT_TIMESTAMP[(p)] / LOCALTIME[(p)] / LOCALTIMESTAMP[(p)] / CURRENT_ROLE / CURRENT_USER / SESSION_USER / USER / CURRENT_CATALOG / CURRENT_SCHEMA（原桩） |
+| `func_expr_common_subexpr: SYSTEM_USER` | 1 | 上游不属值函数族：`FuncCall(pg_catalog.system_user, NIL, SqlSyntax, @1)`（原桩） |
+| `func_expr_common_subexpr: COLLATION FOR '(' a_expr ')'` | 1 | `FuncCall(pg_catalog.pg_collation_for, [x], SqlSyntax, @1)`（原桩） |
+| `func_expr_common_subexpr: NORMALIZE…` ×2 | 2 | `FuncCall(pg_catalog.normalize, …, SqlSyntax, @1)`（原桩） |
+| `func_expr_common_subexpr: TREAT '(' a_expr AS Typename ')'` | 1 | 上游产物是 FuncCall（类型名末段 + pg_catalog，ExplicitCall，@1），**不是 TypeCast**；末段非 String 显式拒绝（原桩） |
+| `func_expr_common_subexpr`：XMLCONCAT/XMLELEMENT ×4/XMLFOREST/XMLPARSE/XMLPI ×2/XMLROOT | 10 | `XmlExpr` 各 op（makeXmlExpr 等价构造；XMLELEMENT 4 形态含 XMLATTRIBUTES/expr_list 组合）（原桩） |
+| `func_expr_common_subexpr: XMLSERIALIZE…` | 1 | `XmlSerialize { xmloption, expr, typeName, indent, location:@1 }`（PG 16 独立节点）（原桩） |
+| `func_expr_common_subexpr: XMLEXISTS '(' c_expr xmlexists_argument ')'` | 1 | `FuncCall(pg_catalog.xmlexists, [doc, passing], SqlSyntax, @1)`（原桩） |
+| `xmlexists_argument` ×4 | 4 | PASSING c_expr；BY REF/VALUE 装饰仅语法（上游动作即丢弃）（原桩） |
+| `xml_root_version` ×2 | 2 | `VERSION a_expr` 原样；`VERSION NO VALUE` = `makeNullAConst(-1)` 哨兵（原桩） |
+| `opt_xml_root_standalone` ×4 | 4 | `makeIntConst(XML_STANDALONE_YES/NO/NO_VALUE/OMITTED, -1)` 哨兵（原桩） |
+| `xml_attributes` / `xml_attribute_list` ×2 / `xml_attribute_el` ×2 | 5 | `ResTarget { name: Some|None, val, location:@1 }`（`XmlExpr.named_args` 元素，`<target>` 槽）（原桩） |
+| `document_or_content` ×2 | 2 | `XmlOptionType` 枚举序号（`<ival>` 通道，`from_code`）（原桩） |
+| `xml_indent_option` ×3 / `xml_whitespace_option` ×3 | 6 | `<boolean>` 载荷（XMLPARSE 缺省 = STRIP）（原桩） |
+| `unicode_normal_form` ×4 | 4 | 上游 C 字面量大写 `"NFC"/"NFD"/"NFKC"/"NFKD"`（`<str>` 载荷）（原桩） |
+| `func_expr_common_subexpr: JSON_OBJECT '(' func_arg_list ')'` | 1 | legacy `FuncCall(pg_catalog.json_object, args, ExplicitCall, @1)`（原桩） |
+| `func_expr` / `func_expr_windowless` 门 ×2 | 2 | 放行清单扩 `SQLValueFunction`/`XmlExpr`/`XmlSerialize`；文案补 `SQL value functions, XML expressions`（已直译臂改写） |
+
+
+
+### 5.1.1 显式拒绝臂（149 + 第十四片 8 条 + 第十八片 5 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
 | 1792–1796、1798 `table_ref`（TABLESAMPLE / 函数表 / LATERAL ×2 / XMLTABLE ×2） | 6 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点（1797 FROM 子查询自第九片起直译） |
 | 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
-| `a_expr` 其余 13 条运算符/谓词（IS DOCUMENT/IS NORMALIZED/JSON/DEFAULT 等；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译，子查询 ANY/ALL ×2 自第十七片起直译） | 13 | 多数 `a_expr form is not supported` |
+| `a_expr` 其余 7 条运算符/谓词（UNIQUE 谓词 / IS JSON ×2 / DEFAULT 等；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译，子查询 ANY/ALL ×2 自第十七片起直译，IS DOCUMENT ×2 / IS NORMALIZED ×4 自第十八片起直译） | 7 | 多数 `a_expr form is not supported` |
 | `c_expr` 其余 5 条（PARAM/子查询 indirection/ARRAY ×2/GROUPING；`ARRAY select_with_parens` 自第十七片起直译，剩 `ARRAY array_expr` 数组字面量） | 5 | `c_expr form is not supported`；`= ANY|ALL (ARRAY[…])` 经此门报错（锚 `ARRAY`）；case/显式行/隐式行 3 条自第十一片起直译 |
-| 2026、2034、2041、2042、2043–2046 `b_expr`（qual_Op ×2 / IS [NOT] DOCUMENT；IS [NOT] DISTINCT 自第十六片起直译） | 4 | `custom operator is not supported` / `IS DOCUMENT is not supported`（TYPECAST/`^` 自第十一片起直译） |
+| 2026、2034、2043–2046 `b_expr`（qual_Op ×2；IS [NOT] DISTINCT 自第十六片起直译，IS [NOT] DOCUMENT ×2 自第十八片起直译） | 2 | `custom operator is not supported`（TYPECAST/`^` 自第十一片起直译） |
 | 2063、2064 `func_application`（VARIADIC ×2） | 2 | `VARIADIC function arguments are not supported`（DISTINCT 自第十二片起直译） |
 | 2223、2224 `func_arg_expr` 命名实参（`:=` / `=>`） | 2 | `named function arguments are not supported` |
-| 2069、2070 `func_expr`（JSON 聚合 / func_expr_common_subexpr） | 2 | `JSON aggregate function is not supported` / `SQL function syntax is not supported (only generic function calls and CAST)`（CAST 自第十一片起在动作内放行） |
-| 2072、2073 `func_expr_windowless`（common subexpr / JSON 聚合） | 2 | 同上 |
+| 2069 `func_expr`（JSON 聚合） | 1 | `JSON aggregate function is not supported`（common_subexpr 门自第十一片起逐步放行；SQL 值函数/XML 表达式自第十八片起放行，防御性文案补 `SQL value functions, XML expressions`） |
+| 2073 `func_expr_windowless`（JSON 聚合） | 1 | 同上 |
+| `func_expr_common_subexpr` 的 SQL/JSON 构造器 ×5（第十八片新增；原静默桩） | 5 | `JSON_OBJECT` 构造器 ×2 → `SQL/JSON object constructor is not supported`、`JSON_ARRAY` ×3 → `SQL/JSON array constructor is not supported`（锚 `@1` = 关键字；`Json*` 节点族未建模） |
 | 1694、1695 `opt_search_clause` 的 SEARCH DEPTH/BREADTH | 2 | `SEARCH clause in CTE is not supported`（锚 `@1`；自第十七片起直译） |
 | 1697、1698 `opt_cycle_clause` 的 CYCLE ×2 | 2 | `CYCLE clause in CTE is not supported`（锚 `@1`；自第十七片起直译） |
 | 1702 `into_clause: INTO OptTempTableName` | 1 | `INTO clause in SELECT is not supported` |
@@ -2113,6 +2268,12 @@ RECURSIVE`）移除自引用拒绝检查。
 | `A_Expr { Nullif }` | `NULLIF(a, b)` | c_expr 原子 |
 | `CoalesceExpr` | `COALESCE(a, b, …)` | c_expr 原子 |
 | `MinMaxExpr` | `GREATEST(…)` / `LEAST(…)` | 按 `op` 还原关键字 |
+| `SQLValueFunction` | `CURRENT_DATE` / `CURRENT_TIME(3)` / `CURRENT_TIMESTAMP` / `LOCALTIMESTAMP` / `USER` / … | 第十八片；`typmod >= 0` 还原 `(p)`；`_N`/非 `_N` 与 typmod 交叉标记 unsupported |
+| `XmlExpr { IsDocument }` | `x IS [NOT] DOCUMENT` | 第十八片；NOT 形态按同位置 BoolExpr 识别还原中缀 |
+| `XmlExpr { IsXmlConcat/IsXmlElement/IsXmlForest/IsXmlParse/IsXmlPi/IsXmlRoot }` | `XMLCONCAT(…)` / `XMLELEMENT(NAME …)` / `XMLFOREST(…)` / `XMLPARSE(DOCUMENT\|CONTENT …)` / `XMLPI(NAME …)` / `XMLROOT(…, VERSION …[, STANDALONE …])` | 第十八片；哨兵还原 `VERSION NO VALUE` / `STANDALONE …`（OMITTED 省略）；属性 = `expr AS name` |
+| `XmlSerialize` | `XMLSERIALIZE(DOCUMENT\|CONTENT x AS type [INDENT])` | 第十八片；`indent = false` 缺省省略 |
+| `FuncCall { SqlSyntax }`（第十八片族） | `COLLATION FOR (x)` / `NORMALIZE(x[, form])` / `x IS [form] NORMALIZED` / `XMLEXISTS(x PASSING y)` / `SYSTEM_USER` | `sql_syntax_funccall_sql` 按名+实参数识别；形式常量仅接受 `NFC/NFD/NFKC/NFKD` |
+| `FuncCall`（TREAT 产物） | `pg_catalog.<type-last-name>(x)` | 上游 TREAT 产物即普通 FuncCall，canonical 化为通用调用拼写 |
 | `A_Expr { Between 族 }` | `a [NOT] BETWEEN [SYMMETRIC] lo AND hi` | `rexpr` 为二元 List |
 | `FuncCall` | `f(a, b)` / `f(*)` / `f(a ORDER BY b)` | 装饰字段非默认时标记 unsupported；保留字函数名（`"substring"`）按 `FuncName` 引号口径 |
 | `FuncCall { funcformat = SqlSyntax }` | `expr AT TIME ZONE zone` / `EXTRACT(field FROM x)` / `SUBSTRING(s FROM a [FOR b])` / `SUBSTRING(s FOR x)`（int4 哨兵形态）/ `TRIM(x)`·`TRIM(chars FROM x)`·`TRIM(LEADING/TRAILING …)` / `POSITION(needle IN haystack)` / `OVERLAY(a PLACING b FROM c [FOR d])` | 按 `pg_catalog.<name>` + 实参数识别（`timezone`/`extract`/`substring`/`btrim`/`ltrim`/`rtrim`/`position`/`overlay`）；`timezone` 结合级别为 `AT`（`%left AT`，右侧同级加括号）；字段名小写标识符裸写、其余字符串字面量；形态不符标记 unsupported |
@@ -2167,7 +2328,7 @@ RECURSIVE`）移除自引用拒绝检查。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十七片后 = 1,419）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十八片后 = 1,354）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -2201,4 +2362,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_special_roundtrip'
 # 20) 第十七片 golden（递归 CTE/SEARCH/CYCLE/ANY-ALL 子查询与数组形态/ARRAY 子查询/CURRENT OF + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_recursive_anyall_roundtrip'
+# 21) 第十八片 golden（SQL 值函数/IS DOCUMENT/IS NORMALIZED/TREAT/NORMALIZE/COLLATION FOR/XML 族 + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_value_funcs_roundtrip'
 ```

@@ -708,12 +708,10 @@ fn explicit_rejects_for_unsupported_types_and_forms() {
     assert_eq!((start, end), (7, 14));
 
     // COALESCE / SIMILAR TO / IS DISTINCT FROM 自第十六片起直译
-    // （见 tests/pg_expr_special_roundtrip.rs）；其余 SQL 特殊函数语法
-    // （CURRENT_DATE 等值函数）仍拒绝。
-    let (msg, start, _) = syntax_error("SELECT CURRENT_DATE");
-    assert_eq!(
-        msg,
-        "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY)"
-    );
+    // （见 tests/pg_expr_special_roundtrip.rs）；SQL 值函数自第十八片起
+    // 直译（见 tests/pg_value_funcs_roundtrip.rs）。仍拒绝面：
+    // SQL/JSON 聚合。
+    let (msg, start, _) = syntax_error("SELECT JSON_ARRAYAGG(a)");
+    assert_eq!(msg, "JSON aggregate function is not supported");
     assert_eq!(start, 7);
 }
