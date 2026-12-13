@@ -41,8 +41,9 @@
       `POSITION`/`OVERLAY` 等 SQL 特殊函数语法（第十六片，2026-12-13）
     - [ ] `CURRENT_DATE` 等值函数族、`XML*`/`JSON*`、`TREAT`/`NORMALIZE`/
       `COLLATION FOR`（第十六片后仍显式拒绝的 SQL 特殊函数）
-    - [ ] `ANY`/`ALL` 数组形态、CTE `SEARCH`/`CYCLE` 与递归体、
-      `WHERE CURRENT OF`
+    - [x] 递归 CTE 体、CTE `SEARCH`/`CYCLE`、`ANY`/`SOME`/`ALL` 子查询与
+      `= ANY|ALL (expr)` 数组形态、`ARRAY (subquery)`、`WHERE CURRENT OF`
+      （第十七片，2026-12-13）
     - [ ] 剩余 DDL（分区/INHERITS/ON COMMIT/TABLESPACE/`EXCLUDE`/
       `UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT` 约束属性/
       opclass 参数 `WITH (…)`/其余 ALTER 子命令）
@@ -56,8 +57,12 @@
     （627 checked + 40 gaps，快照 `tests/corpus/pg_compat.gaps`）；
     `tests/pg_fuzz.rs` 2100 次确定性无 panic fuzz。fuzz 暴露并修复
     未闭合块注释 EOF 死循环与词法错误消息双前缀两个真 bug。
-  - 剩余：与 `pg_query`/regress `src/test/regress/sql/` oracle 的分类比对。
-  - 验收：CI 分类基线与 oracle 零错位。
+  - oracle（2026-12-13）：真实 PostgreSQL 16.11 服务器（mise，与 grammar
+    锁定 REL_16_16 同大版本）逐条分类语料 → committed 快照
+    `tests/corpus/pg_oracle.json`（CI 无需 PG）；`tests/pg_oracle_align.rs`
+    硬验收「本仓接受 ⇒ PG 语法必须接受」（零错位）+ 缺口规模统计。
+    快照生成 `scripts/pg-oracle.sh`。
+  - 验收：CI 分类基线与 oracle 零错位 ✓（硬错位 = 测试失败）。
 
 - [ ] **PP3 MySQL P2**
   - 现状（2026-12-13 第十五片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
@@ -189,10 +194,13 @@
       2026-12-13）
     - [x] CAST 剩余目标（YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 完成；
       VECTOR 为 TiDB 专有形状，保持显式拒绝）（第十六片，2026-12-13）
-    - [ ] 聚合/窗口剩余（GROUP_CONCAT OVER——上游丢聚合内 ORDER BY，
-      保持拒绝、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、
-      普通函数 FILTER）
-    - [ ] JOIN 剩余（LATERAL/表函数、派生表无别名）
+    - [x] BIT_AND/BIT_OR/BIT_XOR、STDDEV_POP/STDDEV_SAMP/VAR_POP/VAR_SAMP、
+      窗口帧 `INTERVAL n unit PRECEDING/FOLLOWING`（第十七片，2026-12-13；
+      STDDEV/VARIANCE 按 TiDB 上游保持普通函数，GROUP_CONCAT OVER 与
+      `?` 帧边界按上游保持拒绝）
+    - [x] 无别名派生表（上游 `TableAsNameOpt` 可空）（第十七片，
+      2026-12-13）；LATERAL/表函数经核验 TiDB v8.5 parser.y 无对应产生式，
+      保持忠实拒绝
     - [ ] DML 剩余（INSERT/UPDATE/REPLACE 优先级消费、PARTITION、
       `VALUES (DEFAULT)`、table optimizer hint）
     - [ ] DDL 剩余（CREATE TABLE LIKE、分区、字符集/`CHAR BINARY`、生成列、
@@ -323,8 +331,8 @@
       `TRIM`/`POSITION`/`OVERLAY`（第十六片）
     - [ ] `IS DOCUMENT`/`IS …NORMALIZED`、`CURRENT_DATE` 等值函数族、
       `XML*`/`JSON*`、`TREAT`/`NORMALIZE`/`COLLATION FOR`
-    - [ ] 子查询 `ANY`/`ALL` 数组形态、`ARRAY (subquery)`、递归 CTE 体与
-      `SEARCH`/`CYCLE`
+    - [x] 递归 CTE 体、`SEARCH`/`CYCLE`、子查询 `ANY`/`ALL` 数组形态、
+      `ARRAY (subquery)`（第十七片，2026-12-13）
     - [ ] `LATERAL`/函数表/列别名表、`TABLE` 语句、`WHERE CURRENT OF`、
       `FOR UPDATE|SHARE`、`SELECT INTO`、grouping set 族、
       `ORDER BY USING`、`LIMIT #,#`
@@ -509,9 +517,10 @@
       2026-12-13）
     - [x] CAST 剩余目标（YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 完成；
       VECTOR 为 TiDB 专有形状，保持显式拒绝）（第十六片，2026-12-13）
-    - [ ] 聚合/窗口剩余（GROUP_CONCAT OVER——上游丢聚合内 ORDER BY，
-      保持拒绝、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、
-      普通函数 FILTER）
+    - [x] BIT_AND/BIT_OR/BIT_XOR、STDDEV_POP/STDDEV_SAMP/VAR_POP/VAR_SAMP、
+      窗口帧 `INTERVAL n unit PRECEDING/FOLLOWING`（第十七片，2026-12-13；
+      STDDEV/VARIANCE 按 TiDB 上游保持普通函数，GROUP_CONCAT OVER 与
+      `?` 帧边界按上游保持拒绝）
     - [ ] JOIN 剩余（LATERAL/表函数）→ 变量/参数
     - [ ] DML 剩余（INSERT/UPDATE/REPLACE 优先级消费、PARTITION、
       `VALUES (DEFAULT)`、hint）
