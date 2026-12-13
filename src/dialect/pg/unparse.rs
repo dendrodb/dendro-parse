@@ -15,11 +15,16 @@
 //! - 表达式按优先级渲染（OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE/SIMILAR
 //!   < Op < `+ -` < `* / %` < `^` < AT TIME ZONE < COLLATE < UMINUS <
 //!   TYPECAST），只在必要时补括号；覆盖 `A_Expr`（运算符/IN/LIKE/BETWEEN/
-//!   SIMILAR TO/IS [NOT] DISTINCT FROM/NULLIF）、`BoolExpr`、`NullTest`、
-//!   `BooleanTest`、`CaseExpr`/`CaseWhen`、`TypeCast`（按 `location` 保留
-//!   `CAST`/`::`/类型化字面量三种形态）、`CollateClause`、`RowExpr`、
-//!   `FuncCall`（含 `ESCAPE`、聚合内 `ORDER BY`、`DISTINCT`/`ALL`、
-//!   `WITHIN GROUP`、`FILTER`、`OVER` 窗口规格/命名窗口）；
+//!   SIMILAR TO/IS [NOT] DISTINCT FROM/NULLIF）、`BoolExpr`（含同位置
+//!   `NOT IN`/`IS NOT DOCUMENT`/`IS NOT [form] NORMALIZED` 的中缀还原）、
+//!   `NullTest`、`BooleanTest`、`CaseExpr`/`CaseWhen`、`TypeCast`（按
+//!   `location` 保留 `CAST`/`::`/类型化字面量三种形态）、`CollateClause`、
+//!   `RowExpr`、`FuncCall`（含 `ESCAPE`、聚合内 `ORDER BY`、`DISTINCT`/`ALL`、
+//!   `WITHIN GROUP`、`FILTER`、`OVER` 窗口规格/命名窗口）、SQL 值函数
+//!   （`CURRENT_TIMESTAMP` 族，第十八片）与 XML 表达式（`XMLCONCAT`/
+//!   `XMLELEMENT`/`XMLFOREST`/`XMLPARSE`/`XMLPI`/`XMLROOT`/`IS DOCUMENT`/
+//!   `XMLSERIALIZE`、`COLLATION FOR`/`NORMALIZE`/`IS NORMALIZED`/`XMLEXISTS`/
+//!   `SYSTEM_USER`，第十八片）；
 //! - 窗口：`OVER w` / `OVER (PARTITION BY … ORDER BY … ROWS/RANGE/GROUPS …)`、
 //!   `WINDOW w AS (…)`，frame 按 `FRAMEOPTION_*` 位还原（含 `EXCLUDE`）；
 //! - `DISTINCT` / `DISTINCT ON (…)`、`GROUP BY [DISTINCT] …`、`HAVING …`、
@@ -47,8 +52,9 @@ use super::ast::{
     IndexStmt, InferClause, InsertStmt, IntoClause, JoinExpr, JoinType, LimitOption, MinMaxExpr,
     MinMaxOp, Node, NullTest, NullTestType, ObjectType, OnCommitAction, OnConflictAction,
     OnConflictClause, OverridingKind, ParseTree, RangeSubselect, RangeVar, RenameStmt, RowExpr,
-    SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls, SubLink, SubLinkType, TypeCast,
-    TypeName, UpdateStmt, ViewStmt, WindowDef, ATTRIBUTE_IDENTITY_ALWAYS,
+    SQLValueFunction, SQLValueFunctionOp, SelectStmt, SetOperation, SortBy, SortByDir,
+    SortByNulls, SubLink, SubLinkType, TypeCast, TypeName, UpdateStmt, ViewStmt, WindowDef,
+    XmlExpr, XmlExprOp, XmlOptionType, XmlSerialize, ATTRIBUTE_IDENTITY_ALWAYS,
     ATTRIBUTE_IDENTITY_BY_DEFAULT, FKCONSTR_ACTION_CASCADE, FKCONSTR_ACTION_NOACTION,
     FKCONSTR_ACTION_RESTRICT, FKCONSTR_ACTION_SETDEFAULT, FKCONSTR_ACTION_SETNULL,
     FKCONSTR_MATCH_FULL, FKCONSTR_MATCH_SIMPLE, FRAMEOPTION_BETWEEN, FRAMEOPTION_DEFAULTS,
@@ -59,6 +65,7 @@ use super::ast::{
     FRAMEOPTION_NONDEFAULT, FRAMEOPTION_RANGE, FRAMEOPTION_ROWS, FRAMEOPTION_START_CURRENT_ROW,
     FRAMEOPTION_START_OFFSET_FOLLOWING, FRAMEOPTION_START_OFFSET_PRECEDING,
     FRAMEOPTION_START_UNBOUNDED_FOLLOWING, FRAMEOPTION_START_UNBOUNDED_PRECEDING,
+    XML_STANDALONE_NO, XML_STANDALONE_NO_VALUE, XML_STANDALONE_OMITTED, XML_STANDALONE_YES,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -1846,6 +1853,10 @@ fn expr_bare(node: &Node) -> String {
         Node::RowExpr(r) => rowexpr_sql(r),
         Node::CoalesceExpr(c) => coalesceexpr_sql(c),
         Node::MinMaxExpr(v) => minmaxexpr_sql(v),
+        // SQL 值函数与 XML 表达式（第十八片）。
+        Node::SQLValueFunction(s) => sqlvaluefunction_sql(s),
+        Node::XmlExpr(x) => xml_expr_sql(x),
+        Node::XmlSerialize(s) => xml_serialize_sql(s),
         Node::FuncCall(f) => funccall_sql(f),
         Node::SubLink(n) => sublink_sql(n),
         // `WHERE CURRENT OF <cursor>`（第十七片）；上游无 location 字段，
@@ -2065,6 +2076,28 @@ fn boolexpr_sql(b: &BoolExpr) -> String {
                             expr_prec(&n.testexpr, PREC_BETWEEN + 1)
                         );
                     }
+                }
+            }
+            // `x IS NOT DOCUMENT`（第十八片）：上游 makeNotExpr(XmlExpr{IsDocument,
+            // @2}, @2) 共用同一位置（IS 关键字），识别同位置形态还原中缀书写。
+            if let Node::XmlExpr(x) = arg {
+                if x.op == XmlExprOp::IsDocument
+                    && x.location == b.location
+                    && x.args.len() == 1
+                    && x.name.is_none()
+                    && x.named_args.is_empty()
+                {
+                    return format!("{} IS NOT DOCUMENT", expr_prec(&x.args[0], PREC_IS + 1));
+                }
+            }
+            // `x IS NOT [form] NORMALIZED`（第十八片）：上游 makeNotExpr(
+            // FuncCall{is_normalized, SqlSyntax, @2}, @2) 共用同一位置。
+            if let Node::FuncCall(f) = arg {
+                if f.funcformat == CoercionForm::SqlSyntax
+                    && f.location == b.location
+                    && is_is_normalized_call(f)
+                {
+                    return is_normalized_sql(f, true);
                 }
             }
             format!("NOT {}", expr_prec(arg, PREC_NOT))
@@ -2809,6 +2842,300 @@ fn minmaxexpr_sql(v: &MinMaxExpr) -> String {
     out
 }
 
+/// `SQLValueFunction`（第十八片）：`CURRENT_DATE` / `CURRENT_TIME[(p)]` /
+/// `CURRENT_TIMESTAMP[(p)]` / `LOCALTIME[(p)]` / `LOCALTIMESTAMP[(p)]` /
+/// `CURRENT_ROLE` / `CURRENT_USER` / `USER` / `SESSION_USER` /
+/// `CURRENT_CATALOG` / `CURRENT_SCHEMA`。`typmod >= 0` 还原 `(p)`（`_N`
+/// 形态），`typmod = -1` 不带括号；其余 typmod（手工构造）显式标记。
+fn sqlvaluefunction_sql(s: &SQLValueFunction) -> String {
+    let kw = match s.op {
+        SQLValueFunctionOp::CurrentDate => "CURRENT_DATE".to_string(),
+        SQLValueFunctionOp::CurrentTime => "CURRENT_TIME".to_string(),
+        SQLValueFunctionOp::CurrentTimeN => "CURRENT_TIME".to_string(),
+        SQLValueFunctionOp::CurrentTimestamp => "CURRENT_TIMESTAMP".to_string(),
+        SQLValueFunctionOp::CurrentTimestampN => "CURRENT_TIMESTAMP".to_string(),
+        SQLValueFunctionOp::Localtime => "LOCALTIME".to_string(),
+        SQLValueFunctionOp::LocaltimeN => "LOCALTIME".to_string(),
+        SQLValueFunctionOp::Localtimestamp => "LOCALTIMESTAMP".to_string(),
+        SQLValueFunctionOp::LocaltimestampN => "LOCALTIMESTAMP".to_string(),
+        SQLValueFunctionOp::CurrentRole => "CURRENT_ROLE".to_string(),
+        SQLValueFunctionOp::CurrentUser => "CURRENT_USER".to_string(),
+        SQLValueFunctionOp::User => "USER".to_string(),
+        SQLValueFunctionOp::SessionUser => "SESSION_USER".to_string(),
+        SQLValueFunctionOp::CurrentCatalog => "CURRENT_CATALOG".to_string(),
+        SQLValueFunctionOp::CurrentSchema => "CURRENT_SCHEMA".to_string(),
+    };
+    let n_form = matches!(
+        s.op,
+        SQLValueFunctionOp::CurrentTimeN
+            | SQLValueFunctionOp::CurrentTimestampN
+            | SQLValueFunctionOp::LocaltimeN
+            | SQLValueFunctionOp::LocaltimestampN
+    );
+    if s.typmod < 0 {
+        if s.typmod != -1 || n_form {
+            // 语法路径上：无 typmod 形态恒 -1；`_N` 形态恒为非负 Iconst。
+            return "/* unsupported: SQLValueFunction typmod */".to_string();
+        }
+        return kw;
+    }
+    if !n_form {
+        return "/* unsupported: SQLValueFunction typmod */".to_string();
+    }
+    format!("{kw}({})", s.typmod)
+}
+
+/// `XmlExpr`（第十八片）：按 op 还原原语法形态。全部是 c_expr 原子。
+fn xml_expr_sql(x: &XmlExpr) -> String {
+    if !x.arg_names.is_empty() {
+        return "/* unsupported: XmlExpr arg_names */".to_string();
+    }
+    match x.op {
+        XmlExprOp::IsDocument => {
+            if !x.name.is_none() || !x.named_args.is_empty() || x.args.len() != 1 {
+                return "/* unsupported: IS DOCUMENT shape */".to_string();
+            }
+            format!("{} IS DOCUMENT", expr_prec(&x.args[0], PREC_IS + 1))
+        }
+        XmlExprOp::IsXmlConcat => {
+            if x.name.is_some() || !x.named_args.is_empty() {
+                return "/* unsupported: XMLCONCAT shape */".to_string();
+            }
+            format!("XMLCONCAT({})", expr_list_sql(&x.args))
+        }
+        XmlExprOp::IsXmlElement => {
+            let Some(name) = &x.name else {
+                return "/* unsupported: XMLELEMENT without NAME */".to_string();
+            };
+            let mut out = format!("XMLELEMENT(NAME {}", ident(name, IdentCtx::Label));
+            if !x.named_args.is_empty() {
+                let Some(attrs) = xml_attributes_sql(&x.named_args) else {
+                    return "/* unsupported: XMLELEMENT attribute */".to_string();
+                };
+                out.push_str(", XMLATTRIBUTES(");
+                out.push_str(&attrs);
+                out.push(')');
+            }
+            if !x.args.is_empty() {
+                out.push_str(", ");
+                out.push_str(&expr_list_sql(&x.args));
+            }
+            out.push(')');
+            out
+        }
+        XmlExprOp::IsXmlForest => {
+            if x.name.is_some() || !x.args.is_empty() {
+                return "/* unsupported: XMLFOREST shape */".to_string();
+            }
+            if x.named_args.is_empty() {
+                return "/* unsupported: XMLFOREST without attributes */".to_string();
+            }
+            let Some(attrs) = xml_attributes_sql(&x.named_args) else {
+                return "/* unsupported: XMLFOREST attribute */".to_string();
+            };
+            format!("XMLFOREST({attrs})")
+        }
+        XmlExprOp::IsXmlParse => {
+            if x.name.is_some() || !x.named_args.is_empty() || x.args.len() != 2 {
+                return "/* unsupported: XMLPARSE shape */".to_string();
+            }
+            let opt = match x.xmloption {
+                XmlOptionType::Document => "DOCUMENT",
+                XmlOptionType::Content => "CONTENT",
+            };
+            let Some(whitespace) = bool_const_sentinel(&x.args[1]) else {
+                return "/* unsupported: XMLPARSE whitespace */".to_string();
+            };
+            let mut out = format!("XMLPARSE({opt} {}", expr_sql(&x.args[0]));
+            if whitespace {
+                out.push_str(" PRESERVE WHITESPACE");
+            }
+            out.push(')');
+            out
+        }
+        XmlExprOp::IsXmlPi => {
+            let Some(name) = &x.name else {
+                return "/* unsupported: XMLPI without NAME */".to_string();
+            };
+            if !x.named_args.is_empty() || x.args.len() > 1 {
+                return "/* unsupported: XMLPI shape */".to_string();
+            }
+            let mut out = format!("XMLPI(NAME {}", ident(name, IdentCtx::Label));
+            if let Some(arg) = x.args.first() {
+                out.push_str(", ");
+                out.push_str(&expr_sql(arg));
+            }
+            out.push(')');
+            out
+        }
+        XmlExprOp::IsXmlRoot => {
+            if x.name.is_some() || !x.named_args.is_empty() || x.args.len() != 3 {
+                return "/* unsupported: XMLROOT shape */".to_string();
+            }
+            // version：`VERSION NO VALUE` 是 isnull A_Const@-1 哨兵。
+            let version = if is_novalue_sentinel(&x.args[1]) {
+                "VERSION NO VALUE".to_string()
+            } else {
+                format!("VERSION {}", expr_sql(&x.args[1]))
+            };
+            // standalone：XML_STANDALONE_* ival@-1 哨兵；OMITTED（缺省）省略。
+            let Some(standalone) = standalone_sentinel_code(&x.args[2]) else {
+                return "/* unsupported: XMLROOT standalone */".to_string();
+            };
+            let mut out = format!("XMLROOT({}, {}", expr_sql(&x.args[0]), version);
+            match standalone {
+                XML_STANDALONE_YES => out.push_str(", STANDALONE YES"),
+                XML_STANDALONE_NO => out.push_str(", STANDALONE NO"),
+                XML_STANDALONE_NO_VALUE => out.push_str(", STANDALONE NO VALUE"),
+                XML_STANDALONE_OMITTED => {}
+                _ => return "/* unsupported: XMLROOT standalone */".to_string(),
+            }
+            out.push(')');
+            out
+        }
+    }
+}
+
+/// `XmlSerialize`（第十八片）：`XMLSERIALIZE(DOCUMENT|CONTENT expr AS type
+/// [INDENT])`。`indent = false` 是缺省（含 `NO INDENT`），canonical 省略。
+fn xml_serialize_sql(s: &XmlSerialize) -> String {
+    let opt = match s.xmloption {
+        XmlOptionType::Document => "DOCUMENT",
+        XmlOptionType::Content => "CONTENT",
+    };
+    let ty = type_sql(&s.type_name);
+    if ty.contains("/* unsupported") {
+        return "/* unsupported: XMLSERIALIZE type */".to_string();
+    }
+    let mut out = format!("XMLSERIALIZE({opt} {} AS {ty}", expr_sql(&s.expr));
+    if s.indent {
+        out.push_str(" INDENT");
+    }
+    out.push(')');
+    out
+}
+
+/// `expr_list` 的逗号渲染（XMLCONCAT/XMLELEMENT 内容实参）。
+fn expr_list_sql(items: &[Node]) -> String {
+    let mut out = String::new();
+    for (i, arg) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(arg));
+    }
+    out
+}
+
+/// `XmlExpr.named_args`（`xml_attribute_el` 的 `ResTarget` 列表）：
+/// `expr AS name` / 裸 `expr`。非 ResTarget 元素返回 `None`。
+fn xml_attributes_sql(items: &[Node]) -> Option<String> {
+    let mut out = String::new();
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::ResTarget(rt) = item else {
+            return None;
+        };
+        if !rt.indirection.is_empty() {
+            return None;
+        }
+        out.push_str(&expr_sql(&rt.val));
+        if let Some(name) = &rt.name {
+            out.push_str(" AS ");
+            out.push_str(&ident(name, IdentCtx::Label));
+        }
+    }
+    Some(out)
+}
+
+/// 是否 `pg_catalog.is_normalized` 的 `COERCE_SQL_SYNTAX` 形态
+/// （`IS [NOT] [form] NORMALIZED` 的产物）。
+fn is_is_normalized_call(f: &FuncCall) -> bool {
+    f.funcname.len() == 2
+        && matches!(&f.funcname[0], Node::String(s) if s == "pg_catalog")
+        && matches!(&f.funcname[1], Node::String(s) if s == "is_normalized")
+}
+
+/// `IS [NOT] [form] NORMALIZED` 的还原（不含外层 NOT 时 `neg = false`）。
+/// 形式实参必须是规范拼写（`NFC`/`NFD`/`NFKC`/`NFKD`，上游 C 字面量），
+/// 其余（手工构造）返回 unsupported 标记。
+fn is_normalized_sql(f: &FuncCall, neg: bool) -> String {
+    if f.args.is_empty() || f.args.len() > 2 {
+        return "/* unsupported: IS NORMALIZED shape */".to_string();
+    }
+    let mut out = format!("{} IS", expr_prec(&f.args[0], PREC_IS + 1));
+    if neg {
+        out.push_str(" NOT");
+    }
+    if f.args.len() == 2 {
+        let Some(form) = normal_form_sql(&f.args[1]) else {
+            return "/* unsupported: IS NORMALIZED form */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&form);
+    }
+    out.push_str(" NORMALIZED");
+    out
+}
+
+/// 规范化形式常量（`makeStringConst("NFC"…)`）：仅接受上游四拼写。
+fn normal_form_sql(node: &Node) -> Option<String> {
+    let Node::AConst(c) = node else {
+        return None;
+    };
+    match c.sval.as_deref() {
+        Some(form @ ("NFC" | "NFD" | "NFKC" | "NFKD")) => Some(form.to_string()),
+        _ => None,
+    }
+}
+
+/// `makeBoolAConst(bool, -1)` 哨兵（`XMLPARSE` 的 PRESERVE/STRIP WHITESPACE
+/// 标志）。非哨兵形态返回 `None`。
+fn bool_const_sentinel(node: &Node) -> Option<bool> {
+    let Node::AConst(c) = node else {
+        return None;
+    };
+    if c.location != -1
+        || c.isnull
+        || c.ival != 0
+        || c.fval.is_some()
+        || c.sval.is_some()
+        || c.bsval.is_some()
+    {
+        return None;
+    }
+    c.bool
+}
+
+/// `VERSION NO VALUE` 的 isnull A_Const@-1 哨兵（`XMLROOT` version）。
+fn is_novalue_sentinel(node: &Node) -> bool {
+    matches!(node, Node::AConst(c) if c.isnull && c.location == -1)
+}
+
+/// `STANDALONE …` 的 `makeIntConst(XML_STANDALONE_*, -1)` 哨兵
+/// （`XMLROOT` standalone）。返回上游 `XmlStandaloneType` 序号。
+fn standalone_sentinel_code(node: &Node) -> Option<i64> {
+    let Node::AConst(c) = node else {
+        return None;
+    };
+    if c.location != -1
+        || c.isnull
+        || c.fval.is_some()
+        || c.sval.is_some()
+        || c.bool.is_some()
+        || c.bsval.is_some()
+    {
+        return None;
+    }
+    if (XML_STANDALONE_YES..=XML_STANDALONE_OMITTED).contains(&c.ival) {
+        Some(c.ival)
+    } else {
+        None
+    }
+}
+
 /// `COERCE_SQL_SYNTAX` 的 `FuncCall`：`func_expr_common_subexpr` 产出的
 /// SQL 专用语法形态。返回 `None` 表示形态不符（无法无损重建）。
 ///
@@ -2899,6 +3226,26 @@ fn sql_syntax_funccall_sql(f: &FuncCall) -> Option<String> {
             expr_sql(&f.args[2]),
             expr_sql(&f.args[3])
         )),
+        // 第十八片：`COLLATION FOR (x)`（上游函数名 pg_collation_for）。
+        ("pg_collation_for", 1) => Some(format!("COLLATION FOR ({})", expr_sql(&f.args[0]))),
+        // `NORMALIZE(x[, form])`。
+        ("normalize", 1) => Some(format!("NORMALIZE({})", expr_sql(&f.args[0]))),
+        ("normalize", 2) => {
+            let Some(form) = normal_form_sql(&f.args[1]) else {
+                return None;
+            };
+            Some(format!("NORMALIZE({}, {form})", expr_sql(&f.args[0])))
+        }
+        // `x IS [form] NORMALIZED`（`NOT` 形态在 boolexpr NOT 里按同位置识别）。
+        ("is_normalized", 1) | ("is_normalized", 2) => Some(is_normalized_sql(f, false)),
+        // `XMLEXISTS(x PASSING y)`（BY REF/VALUE 装饰仅语法，AST 无痕）。
+        ("xmlexists", 2) => Some(format!(
+            "XMLEXISTS({} PASSING {})",
+            expr_sql(&f.args[0]),
+            expr_sql(&f.args[1])
+        )),
+        // `SYSTEM_USER`（SQLValueFunction 族外的特例，PG 16 用 FuncCall 表达）。
+        ("system_user", 0) => Some("SYSTEM_USER".to_string()),
         _ => None,
     }
 }
@@ -3294,6 +3641,9 @@ fn node_kind(node: &Node) -> &'static str {
         Node::RowExpr(_) => "RowExpr",
         Node::CoalesceExpr(_) => "CoalesceExpr",
         Node::MinMaxExpr(_) => "MinMaxExpr",
+        Node::SQLValueFunction(_) => "SQLValueFunction",
+        Node::XmlExpr(_) => "XmlExpr",
+        Node::XmlSerialize(_) => "XmlSerialize",
         Node::FuncCall(_) => "FuncCall",
         Node::WindowDef(_) => "WindowDef",
         Node::List(_) => "List",

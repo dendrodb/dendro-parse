@@ -631,13 +631,10 @@ fn explicit_rejects_for_unsupported_expression_forms() {
 
     // SQL 特殊函数自第十六片起直译子集（COALESCE/NULLIF/GREATEST/LEAST/
     // EXTRACT/SUBSTRING/TRIM/POSITION/OVERLAY，见
-    // tests/pg_expr_special_roundtrip.rs）；其余 SQL 特殊函数语法（CURRENT_DATE
-    // 等值函数）与 JSON 聚合仍拒绝（负例改用 CURRENT_DATE）。
-    let (msg, start, _) = syntax_error("SELECT CURRENT_DATE");
-    assert_eq!(
-        msg,
-        "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY)"
-    );
+    // tests/pg_expr_special_roundtrip.rs）；SQL 值函数自第十八片起直译
+    // （见 tests/pg_value_funcs_roundtrip.rs）。仍拒绝面：SQL/JSON 构造器。
+    let (msg, start, _) = syntax_error("SELECT JSON_OBJECT('a' : 1)");
+    assert_eq!(msg, "SQL/JSON object constructor is not supported");
     assert_eq!(start, 7);
 
     // IN (subquery) 自第九片起支持（SubLink ANY）；细节见
@@ -651,8 +648,8 @@ fn explicit_rejects_for_unsupported_expression_forms() {
     // 仍未翻译的 a_expr 运算符/谓词族继续显式拒绝。
     // （`^` / `IS TRUE` 族 / `::` / CASE / CAST 已自第十一片直译；
     // SIMILAR TO / IS DISTINCT FROM / AT TIME ZONE / SQL 特殊函数子集已自
-    // 第十六片直译，见 tests/pg_expr_special_roundtrip.rs。）
-    let (msg, _, _) = syntax_error("SELECT a IS DOCUMENT");
+    // 第十六片直译；IS [NOT] DOCUMENT 自第十八片直译。）
+    let (msg, _, _) = syntax_error("SELECT a IS JSON");
     assert_eq!(msg, "a_expr form is not supported");
     // `::real` 等类型自第十五片（类型矩阵）起支持，见 tests/pg_types_roundtrip.rs。
 

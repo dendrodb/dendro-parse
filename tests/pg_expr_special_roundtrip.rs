@@ -605,12 +605,14 @@ fn explicit_rejects() {
         parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
     }
 
-    // 仍拒绝的 SQL 特殊函数语法：SQL 值函数（SQLValueFunction 未建模）、
-    // COLLATION FOR / NORMALIZE / TREAT / XML 族，统一由 func_expr 门
-    // 显式拒绝（文案列明已放行的子集）。
-    let cases = [
+    // 第十六片拒绝面自第十八片起直译（SQLValueFunction 族、COLLATION FOR /
+    // NORMALIZE / TREAT、XML 族、IS [NOT] DOCUMENT / IS [NOT] NORMALIZED）；
+    // 此处只验证入口不再拒绝，AST/roundtrip 细节见
+    // tests/pg_value_funcs_roundtrip.rs。
+    for src in [
         "SELECT CURRENT_DATE",
         "SELECT CURRENT_TIMESTAMP",
+        "SELECT CURRENT_TIME(3)",
         "SELECT LOCALTIME",
         "SELECT CURRENT_USER",
         "SELECT COLLATION FOR (a)",
@@ -618,20 +620,14 @@ fn explicit_rejects() {
         "SELECT NORMALIZE(a, NFC)",
         "SELECT TREAT(a AS text)",
         "SELECT XMLCONCAT(a, b)",
-    ];
-    for src in cases {
-        let (msg, start, _) = syntax_error(src);
-        assert_eq!(
-            msg,
-            "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY)",
-            "message for {src:?}"
-        );
-        assert_eq!(start, 7, "span for {src:?}");
+        "SELECT a IS DOCUMENT",
+        "SELECT a IS NFC NORMALIZED",
+    ] {
+        parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
     }
 
-    // 仍未翻译的谓词族继续显式拒绝（文案不变）。
-    let (msg, _, _) = syntax_error("SELECT a IS DOCUMENT");
+    // 仍未翻译的谓词族继续显式拒绝（IS JSON / UNIQUE 谓词；文案不变）。
+    let (msg, start, _) = syntax_error("SELECT a IS JSON");
     assert_eq!(msg, "a_expr form is not supported");
-    let (msg, _, _) = syntax_error("SELECT a IS NFC NORMALIZED");
-    assert_eq!(msg, "a_expr form is not supported");
+    assert_eq!(start, 7);
 }

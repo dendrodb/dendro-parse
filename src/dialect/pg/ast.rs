@@ -7,7 +7,9 @@
 //! AND/OR/NOT、`NullTest` 的 IS [NOT] NULL、`BooleanTest` 的
 //! IS [NOT] TRUE/FALSE/UNKNOWN、`CaseExpr`/`CaseWhen`、`TypeCast`
 //! （CAST/`::`/类型化字面量）、`CollateClause`、`RowExpr`、`FuncCall`
-//! 函数调用）、WindowDef（`OVER` / `WINDOW` / frame）、
+//! 函数调用）、SQL 值函数（`SQLValueFunction`：`CURRENT_TIMESTAMP` 族）
+//! 与 XML 表达式（`XmlExpr`/`XmlSerialize`：`IS DOCUMENT`、`XMLCONCAT`
+//! 等，第十八片）、WindowDef（`OVER` / `WINDOW` / frame）、
 //! `DISTINCT [ON]`、`GROUP BY`/`HAVING`、`ORDER BY`（`SortBy`）与
 //! `LIMIT`/`OFFSET`（`limitCount`/`limitOffset`/`limitOption`）、
 //! 集合运算（`SetOperation` / `larg` / `rarg`）、`VALUES`（`valuesLists`）与
@@ -67,6 +69,19 @@ pub enum Node {
     CoalesceExpr(Box<CoalesceExpr>),
     /// `GREATEST(…)` / `LEAST(…)`（`MinMaxExpr`，第十六片）。
     MinMaxExpr(Box<MinMaxExpr>),
+    /// SQL 值函数（`SQLValueFunction`：`CURRENT_DATE`/`CURRENT_TIME(p)`/
+    /// `CURRENT_TIMESTAMP(p)`/`LOCALTIME(p)`/`LOCALTIMESTAMP(p)`/
+    /// `CURRENT_ROLE`/`CURRENT_USER`/`USER`/`SESSION_USER`/
+    /// `CURRENT_CATALOG`/`CURRENT_SCHEMA`，第十八片；`SYSTEM_USER` 上游
+    /// 走 `FuncCall(system_user)`，不经本节点）。
+    SQLValueFunction(SQLValueFunction),
+    /// SQL/XML 表达式（`XmlExpr`：`IS DOCUMENT`、`XMLCONCAT`/`XMLELEMENT`/
+    /// `XMLFOREST`/`XMLPARSE`/`XMLPI`/`XMLROOT`，第十八片；
+    /// `XMLSERIALIZE` 上游产出独立的 `XmlSerialize` 节点）。
+    XmlExpr(Box<XmlExpr>),
+    /// `XMLSERIALIZE(DOCUMENT|CONTENT expr AS type [INDENT])`
+    /// （`XmlSerialize`，第十八片）。
+    XmlSerialize(Box<XmlSerialize>),
     /// 函数/聚合调用（`FuncCall`）。
     FuncCall(FuncCall),
     /// 窗口定义（`WindowDef`：`WINDOW w AS (…)` 列表元素；`FuncCall.over`
@@ -945,6 +960,157 @@ pub struct MinMaxExpr {
     /// 关键字的字节偏移（`@1`）。
     pub location: i32,
 }
+
+/// PG `SQLValueFunctionOp`（`primnodes.h`；判别值顺序与上游枚举一致，
+/// 第十八片建模）。带 `_N` 的变体表示书写了显式 typmod（`CURRENT_TIME(3)`），
+/// 与不带 typmod 的变体一一对应；`typmod` 字段只在 `_N` 形态非负。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SQLValueFunctionOp {
+    /// `SVFOP_CURRENT_DATE`。
+    #[default]
+    CurrentDate,
+    /// `SVFOP_CURRENT_TIME`。
+    CurrentTime,
+    /// `SVFOP_CURRENT_TIME_N`。
+    CurrentTimeN,
+    /// `SVFOP_CURRENT_TIMESTAMP`。
+    CurrentTimestamp,
+    /// `SVFOP_CURRENT_TIMESTAMP_N`。
+    CurrentTimestampN,
+    /// `SVFOP_LOCALTIME`。
+    Localtime,
+    /// `SVFOP_LOCALTIME_N`。
+    LocaltimeN,
+    /// `SVFOP_LOCALTIMESTAMP`。
+    Localtimestamp,
+    /// `SVFOP_LOCALTIMESTAMP_N`。
+    LocaltimestampN,
+    /// `SVFOP_CURRENT_ROLE`。
+    CurrentRole,
+    /// `SVFOP_CURRENT_USER`。
+    CurrentUser,
+    /// `SVFOP_USER`（裸 `USER`）。
+    User,
+    /// `SVFOP_SESSION_USER`。
+    SessionUser,
+    /// `SVFOP_CURRENT_CATALOG`。
+    CurrentCatalog,
+    /// `SVFOP_CURRENT_SCHEMA`。
+    CurrentSchema,
+}
+
+/// PG `SQLValueFunction`（`primnodes.h`；第十八片建模）。
+///
+/// 覆盖 `func_expr_common_subexpr` 里 `makeSQLValueFunction(SVFOP_*,
+/// typmod, @1)` 的 11 个无实参值函数族；`SYSTEM_USER` 上游不在此族
+/// （产出 `FuncCall(pg_catalog.system_user, NIL, COERCE_SQL_SYNTAX, @1)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SQLValueFunction {
+    /// `op`（哪个值函数）。
+    pub op: SQLValueFunctionOp,
+    /// `typmod`（`CURRENT_TIME(3)` 等显式精度；未写为 -1）。
+    pub typmod: i32,
+    /// 关键字起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `XmlExprOp`（`primnodes.h` PG 16；判别值顺序与上游枚举一致，
+/// 第十八片建模）。本镜像覆盖钉定版本（PG 16，2023）语法动作产出的
+/// 7 个 op；`XMLSERIALIZE` 在该版本产出独立的 [`XmlSerialize`] 节点，
+/// 不占用 `IS_XMLSERIALIZE` 形态。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum XmlExprOp {
+    /// `IS_XMLCONCAT`（`XMLCONCAT(args)`）。
+    #[default]
+    IsXmlConcat,
+    /// `IS_XMLELEMENT`（`XMLELEMENT(name, attrs, args)`）。
+    IsXmlElement,
+    /// `IS_XMLFOREST`（`XMLFOREST(attrs)`）。
+    IsXmlForest,
+    /// `IS_XMLPARSE`（`XMLPARSE(doc, is_doc, preserve_ws)`）。
+    IsXmlParse,
+    /// `IS_XMLPI`（`XMLPI(name [, args])`）。
+    IsXmlPi,
+    /// `IS_XMLROOT`（`XMLROOT(xml, version, standalone)`）。
+    IsXmlRoot,
+    /// `IS_DOCUMENT`（`xmlval IS DOCUMENT`）。
+    IsDocument,
+}
+
+/// PG `XmlOptionType`（`primnodes.h`；判别值顺序与上游一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum XmlOptionType {
+    /// `XMLOPTION_DOCUMENT`（`DOCUMENT`）。
+    #[default]
+    Document,
+    /// `XMLOPTION_CONTENT`（`CONTENT`）。
+    Content,
+}
+
+impl XmlOptionType {
+    /// `document_or_content` 的 `<ival>` 载荷 → 判别值（其余值只可能来自
+    /// 未译动作，归为 `Document`）。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => XmlOptionType::Content,
+            _ => XmlOptionType::Document,
+        }
+    }
+}
+
+/// PG `XmlExpr`（`primnodes.h` PG 16；第十八片建模）。
+///
+/// 上游 `makeXmlExpr(op, name, named_args, args, loc)` 后，`arg_names`
+/// 由分析阶段拆出（解析期恒 `NIL`）、`xmloption` 由调用方补（`XMLPARSE`/
+/// `XMLSERIALIZE`；其余形态保持枚举第 0 值 `Document`）。`named_args`
+/// 的元素是 [`ResTarget`]（`xml_attribute_el` 的产物，`name = None` 表示
+/// 裸表达式属性）。`XMLROOT` 的 `version`/`standalone` 是哨兵常量：
+/// `VERSION NO VALUE` = `A_Const{isnull, location:-1}`；`STANDALONE …`
+/// = `A_Const{ival: XML_STANDALONE_*, location:-1}`（见
+/// [`XML_STANDALONE_YES`] 族）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct XmlExpr {
+    /// `op`。
+    pub op: XmlExprOp,
+    /// `name`（`XMLELEMENT`/`XMLPI` 的 `NAME <label>`；其余形态 `None`）。
+    pub name: Option<String>,
+    /// `named_args`（`XMLATTRIBUTES` 列表，元素 `Node::ResTarget`）。
+    pub named_args: Vec<Node>,
+    /// `arg_names`（分析阶段拆出，解析期恒空）。
+    pub arg_names: Vec<Node>,
+    /// `args`（位置实参列表）。
+    pub args: Vec<Node>,
+    /// `xmloption`（`XMLPARSE` 的 `DOCUMENT`/`CONTENT`）。
+    pub xmloption: XmlOptionType,
+    /// 关键字起始字节偏移（`@1`/`@2`：`IS DOCUMENT` 取 `IS`）。
+    pub location: i32,
+}
+
+/// PG `XmlSerialize`（`parsenodes.h` PG 16；第十八片建模）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct XmlSerialize {
+    /// `xmloption`（`DOCUMENT`/`CONTENT`）。
+    pub xmloption: XmlOptionType,
+    /// `expr`。
+    pub expr: Box<Node>,
+    /// `typeName`。
+    pub type_name: TypeName,
+    /// `indent`（`INDENT` / `NO INDENT`，缺省 `false`）。
+    pub indent: bool,
+    /// `XMLSERIALIZE` 关键字起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// `utils/xml.h` 的 `XmlStandaloneType` 序号（PG 16；`XMLROOT` 的
+/// `STANDALONE …` 哨兵常量经 `makeIntConst(…, -1)` 进 `XmlExpr.args[2]`，
+/// `OMITTED`（缺省形态）在 canonical unparse 里省略渲染）。
+pub const XML_STANDALONE_YES: i64 = 0;
+/// `XML_STANDALONE_NO`。
+pub const XML_STANDALONE_NO: i64 = 1;
+/// `XML_STANDALONE_NO_VALUE`。
+pub const XML_STANDALONE_NO_VALUE: i64 = 2;
+/// `XML_STANDALONE_OMITTED`。
+pub const XML_STANDALONE_OMITTED: i64 = 3;
 
 /// PG `RowExpr`（`ROW(a, b)` / 隐式 `(a, b)`）。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2283,6 +2449,16 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         // SQL 特殊函数（第十六片）：实参可能含标量子查询，与 A_Expr 同口径递归。
         Node::CoalesceExpr(c) => c.args.iter().any(|n| query_references_relation(n, name)),
         Node::MinMaxExpr(v) => v.args.iter().any(|n| query_references_relation(n, name)),
+        // 第十八片：SQL 值函数无子节点；XML 表达式的实参/命名属性可能含
+        // 子查询，同口径递归（XmlSerialize.expr 同理）。
+        Node::SQLValueFunction(_) => false,
+        Node::XmlExpr(x) => {
+            x.args.iter().any(|n| query_references_relation(n, name))
+                || x.named_args
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+        }
+        Node::XmlSerialize(s) => query_references_relation(&s.expr, name),
         // 第十七片：CTE SEARCH/CYCLE 装饰（列名为 String，不匹配关系；
         // CYCLE 的 value/default 按上游 AexprConst 白名单，仍递归保安全）。
         Node::CTESearchClause(s) => s

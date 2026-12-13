@@ -31,7 +31,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
-| P1 PG | 🚧 第十七片完成（2026-12-13） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（58,227 行，sha256 `635301c6…`，1,419 桩，动作臂 2,185）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；第十四片补 CHECK/FOREIGN KEY/GENERATED IDENTITY/CTAS/CREATE VIEW/索引选项（CONCURRENTLY/USING/INCLUDE/WHERE/表达式键/COLLATE）/ALTER RENAME·ALTER COLUMN TYPE·SET/DROP DEFAULT·ADD CONSTRAINT；第十五片补 类型矩阵（CHAR/CHARACTER、DECIMAL/NUMERIC、REAL/DOUBLE PRECISION、TIME/TIMESTAMP [WITH TIME ZONE]、SERIAL 族、BYTEA/JSON/JSONB/INET/MONEY/INTERVAL、数组 `INT[]`、`pg_catalog` 限定与用户定义类型）/列 `COLLATE`/生成列 `GENERATED ALWAYS AS (expr) STORED`/`DEFERRABLE`/`ALTER COLUMN SET|DROP NOT NULL`/`RENAME CONSTRAINT`/索引 opclass；第十六片补 表达式谓词族与 SQL 特殊函数（`[NOT] SIMILAR TO [ESCAPE]`、`IS [NOT] DISTINCT FROM`（a_expr/b_expr）、`AT TIME ZONE`、`COALESCE`/`NULLIF`/`GREATEST`/`LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/`POSITION`/`OVERLAY`）；第十七片补 递归 CTE 体（`WITH RECURSIVE` 集合运算同形直译，移除自引用拒绝）、CTE `SEARCH [DEPTH|BREADTH] FIRST`/`CYCLE`（`CTESearchClause`/`CTECycleClause`，短形态 `-1` 位置哨兵还原）、`<expr> <op> ANY|SOME|ALL (subquery)`（`SubLink` 携带 `operName`，LIKE 族映射 `~~` 等）、`= ANY|ALL (expr)` 数组形态（`A_Expr OpAny/OpAll`）、`ARRAY (subquery)`（PG 16 即 `ARRAY_SUBLINK` SubLink）、`WHERE CURRENT OF`（`CurrentOfExpr`）；`CURRENT_DATE` 等值函数、XML/JSON 族与 `ARRAY[...]` 数组字面量族仍显式拒绝。union 瘦身（istmt/onconflict/with/jqual 改堆承载）使 `yyparse` 栈帧 ~2.05 MiB → ~1.45 MiB（第十七片未新增 union 成员，维持该量级）。账本 `docs/ACTION-TRANSLATION.md` |
+| P1 PG | 🚧 第十八片完成（2026-12-13） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（58,594 行，sha256 `28914b15…`，1,354 桩，动作臂 2,185）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；第十四片补 CHECK/FOREIGN KEY/GENERATED IDENTITY/CTAS/CREATE VIEW/索引选项（CONCURRENTLY/USING/INCLUDE/WHERE/表达式键/COLLATE）/ALTER RENAME·ALTER COLUMN TYPE·SET/DROP DEFAULT·ADD CONSTRAINT；第十五片补 类型矩阵（CHAR/CHARACTER、DECIMAL/NUMERIC、REAL/DOUBLE PRECISION、TIME/TIMESTAMP [WITH TIME ZONE]、SERIAL 族、BYTEA/JSON/JSONB/INET/MONEY/INTERVAL、数组 `INT[]`、`pg_catalog` 限定与用户定义类型）/列 `COLLATE`/生成列 `GENERATED ALWAYS AS (expr) STORED`/`DEFERRABLE`/`ALTER COLUMN SET|DROP NOT NULL`/`RENAME CONSTRAINT`/索引 opclass；第十六片补 表达式谓词族与 SQL 特殊函数（`[NOT] SIMILAR TO [ESCAPE]`、`IS [NOT] DISTINCT FROM`（a_expr/b_expr）、`AT TIME ZONE`、`COALESCE`/`NULLIF`/`GREATEST`/`LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/`POSITION`/`OVERLAY`）；第十七片补 递归 CTE 体（`WITH RECURSIVE` 集合运算同形直译，移除自引用拒绝）、CTE `SEARCH [DEPTH|BREADTH] FIRST`/`CYCLE`（`CTESearchClause`/`CTECycleClause`，短形态 `-1` 位置哨兵还原）、`<expr> <op> ANY|SOME|ALL (subquery)`（`SubLink` 携带 `operName`，LIKE 族映射 `~~` 等）、`= ANY|ALL (expr)` 数组形态（`A_Expr OpAny/OpAll`）、`ARRAY (subquery)`（PG 16 即 `ARRAY_SUBLINK` SubLink）、`WHERE CURRENT OF`（`CurrentOfExpr`）；第十八片补 SQL 值函数（`CURRENT_DATE`/`CURRENT_TIME[(p)]`/`CURRENT_TIMESTAMP[(p)]`/`LOCALTIME[(p)]`/`LOCALTIMESTAMP[(p)]`/`CURRENT_ROLE`/`CURRENT_USER`/`USER`/`SESSION_USER`/`CURRENT_CATALOG`/`CURRENT_SCHEMA` → `SQLValueFunction`，`SYSTEM_USER` 按上游走 `FuncCall(system_user)`）、`IS [NOT] DOCUMENT`（a_expr/b_expr → `XmlExpr{IsDocument}`）、`IS [NOT] [NFC|NFD|NFKC|NFKD] NORMALIZED`（→ `FuncCall(pg_catalog.is_normalized)`）、`NORMALIZE`、`COLLATION FOR`（→ `pg_collation_for`）、`TREAT`（上游产物即 FuncCall，canonical 化为 `pg_catalog.<type>(x)`）、SQL/XML 族（`XMLCONCAT`/`XMLELEMENT`/`XMLFOREST`/`XMLPARSE`/`XMLPI`/`XMLROOT` → `XmlExpr`、`XMLSERIALIZE` → `XmlSerialize`、`XMLEXISTS` → `FuncCall`，version/standalone 哨兵还原）、legacy `json_object()`（→ `FuncCall`）；SQL/JSON 构造器族（`JSON_OBJECT`/`JSON_ARRAY` 非参数化形态）由静默桩转精确显式拒绝，`IS JSON`/`UNIQUE` 谓词、`ARRAY[...]` 数组字面量族与 SQL/JSON 聚合仍显式拒绝。union 瘦身（istmt/onconflict/with/jqual 改堆承载）使 `yyparse` 栈帧 ~2.05 MiB → ~1.45 MiB（第十七/十八片未新增 union 成员，维持该量级）。账本 `docs/ACTION-TRANSLATION.md` |
 | P2 MySQL | 🚧 第十七片完成（2026-12-13） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（62,519 行，sha256 `e63925aa…`，1,287 桩，`yyerror(` 651，动作臂 1,989）。词法 + AST + 动作直译 539 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 + 查询组合片 26 + JOIN/DML 扩展片 13 + 窗口/关键字函数片 63 + DDL 类型片 54 + DML/查询杂项片 25 + 算术补全/CAST 剩余目标片 44 + 聚合/窗口剩余 + JOIN 剩余片 12）+ 显式拒绝 146 臂 + 防御性拒绝 502 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`、位运算 `| & ^ << >>`、`DIV`/`MOD`、`||`/`&&`、`expr ± INTERVAL n unit` 日期算术）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；`STDDEV`/`VARIANCE` 按上游 SumExpr 族边界留普通函数路径）、关键字函数（`COALESCE`/`LEFT`/`RIGHT`/`MOD`；`IF(...)` 等非白名单仍显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 目标已直译、VECTOR 目标/ARRAY 后缀/CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`/`BIT_AND`/`BIT_OR`/`BIT_XOR`/`STDDEV_POP`/`STDDEV_SAMP`/`VAR_POP`/`VAR_SAMP`，含 `DISTINCT`/`ALL`、`OVER` 窗口（命名 `WINDOW`/帧含 `INTERVAL <expr> <unit>` 边界/`ROW_NUMBER` 等具名窗口函数）与 adapt 扩展 `FILTER`；`GROUP_CONCAT` 的聚合内 ORDER BY/SEPARATOR 自 DML/查询杂项片起直译，OVER 形态仍拒绝）、JOIN（`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`（adapt 扩展）、链式/逗号连接/表别名、无别名派生表（上游 `TableAsNameOpt` 可选，canonical 无别名形态；`LATERAL`/表函数为上游语法边界显式拒绝））、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；`TABLE t` 含集合操作数自杂项片起直译、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 INSERT…WITH…SELECT；递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）、DML/查询杂项片（多表 `UPDATE t1, t2 SET …`/连接形态、多表 `DELETE t1, t2 FROM …` 与 `DELETE FROM t1 USING …`、`DELETE` 的 `LOW_PRIORITY/HIGH_PRIORITY/DELAYED/QUICK/IGNORE`、`INSERT/REPLACE … SET col = expr, …`、`SELECT … FROM DUAL`（DUAL 不进 AST）、十六进制字面量 `0x…`/`X'…'`、行构造器 `(a, b)`/`ROW(a, b)`（含 `IN ((1,2),(3,4))`）、`TABLE t [ORDER BY] [LIMIT]`（含 `WITH` 前置与集合操作数）；INSERT/UPDATE/REPLACE 优先级、PARTITION/hint/`VALUES (DEFAULT)`/位字面量仍显式拒绝）与 DDL（`CREATE TABLE` 类型矩阵（TINYINT/SMALLINT/MEDIUMINT/INT/INTEGER/BIGINT（+UNSIGNED/ZEROFILL/显示宽度）/DECIMAL/NUMERIC/FLOAT/DOUBLE/REAL/CHAR/VARCHAR/TEXT/BLOB 族/BINARY/VARBINARY/DATE/DATETIME/TIMESTAMP/TIME/BOOL）、可空/默认值/PK/UNIQUE/复合键/ENGINE、`AUTO_INCREMENT`、列/表 `CHECK`（含命名与 `[NOT] ENFORCED`）、CTAS（`CREATE TABLE … [AS] SELECT`）、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]` 与 `ADD PRIMARY KEY|UNIQUE|KEY|CHECK`、`CREATE [OR REPLACE] VIEW … AS SELECT`；LIKE 变体、TEMPORARY、分区、字符集/`CHAR BINARY`、COMMENT/生成列/FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 - **P2 MySQL 语料/fuzz（2026-12-13）**：`tests/my_corpus.rs` 对
@@ -680,6 +680,78 @@ EXPLAIN。
   `TODO(adapt)` 1,445 → 1,419（26 桩转正 + 8 显式拒绝臂转直译 +
   1 已直译臂移除自引用检查，共改写 35 个动作臂）；动作臂 2,185
   （不变）；`scripts/regen.sh --check pg` 字节一致。
+
+### PP10b 第十八片（2026-12-13）：SQL 值函数与表达式收尾
+
+- **SQLValueFunction 族**（原 `TODO` 桩转直译）：
+  `CURRENT_DATE`、`CURRENT_TIME[(p)]`、`CURRENT_TIMESTAMP[(p)]`、
+  `LOCALTIME[(p)]`、`LOCALTIMESTAMP[(p)]`、`CURRENT_ROLE`、
+  `CURRENT_USER`、`USER`、`SESSION_USER`、`CURRENT_CATALOG`、
+  `CURRENT_SCHEMA` → 新节点 `SQLValueFunction { op, typmod, location=@1 }`
+  （`SQLValueFunctionOp` 判别值序与上游 15 值枚举一致；`_N` 变体携带
+  显式 typmod，无 typmod 形态恒 -1）。`SYSTEM_USER` 上游不属此族
+  （与会话状态无关）→ `FuncCall(pg_catalog.system_user, NIL, SqlSyntax,
+  @1)`。unparse 按关键字书写还原（`CURRENT_TIME(3)` 保留 `(p)`）。
+- **`IS [NOT] DOCUMENT`**（原 a_expr/b_expr 门显式拒绝转直译）：
+  上游产物是 `XmlExpr { IsDocument, args:[x], location=@2(IS) }`
+  （不是 `xml_is_document` FuncCall——那是执行期实现）；`NOT` 外包
+  同位置 `BoolExpr Not`，unparse 按同位置识别还原中缀
+  `x IS NOT DOCUMENT`（与 `NOT IN` 哨兵同口径）。a_expr 与 b_expr
+  两条产生式同构直译（后者覆盖 `CHECK`/`DEFAULT` 上下文）。
+- **`IS [NOT] [form] NORMALIZED`**（原显式拒绝转直译）：
+  `FuncCall(pg_catalog.is_normalized, [x[, form-const]], SqlSyntax,
+  @2)`；形式 = `makeStringConst("NFC"/"NFD"/"NFKC"/"NFKD", @n)`（上游
+  C 字面量大写）；`NOT` 同位置包装，unparse 还原
+  `x IS NOT [form] NORMALIZED`。
+- **`NORMALIZE(x[, form])`** / **`COLLATION FOR (x)`**（原桩转直译）：
+  `FuncCall(pg_catalog.normalize/pg_collation_for, …, SqlSyntax, @1)`。
+- **`TREAT(x AS t)`**（原桩转直译）：上游产物**不是 TypeCast**——
+  `FuncCall(SystemFuncName(llast(type names)), [x], ExplicitCall, @1)`
+  （目标类型名末段 + `pg_catalog` 前缀，与手写 `pg_catalog.text(x)`
+  同 AST）；canonical unparse 为通用调用拼写（限定类型取末段、系统
+  别名取系统名末段：`int` → `pg_catalog.int4(x)`）。
+- **SQL/XML 族**（判断性收尾，AST 干净者直译）：新节点
+  `XmlExpr { op, name, named_args, arg_names, args, xmloption,
+  location }`（PG 16 镜像）与 `XmlSerialize { xmloption, expr,
+  typeName, indent, location }`。`XMLCONCAT`/`XMLELEMENT`（4 形态）/
+  `XMLFOREST`/`XMLPARSE`/`XMLPI`/`XMLROOT` → `XmlExpr`；
+  `XMLSERIALIZE` → `XmlSerialize`（PG 16 独立节点，含 `INDENT` 布尔）；
+  `XMLEXISTS(x PASSING y [BY REF|VALUE])` → `FuncCall(xmlexists)`
+  （BY 装饰仅语法无 AST 痕迹）。哨兵常量：`VERSION NO VALUE` =
+  isnull `A_Const@-1`，`STANDALONE …` = `A_Const{ival:
+  XML_STANDALONE_*}@-1`，canonical 检测哨兵还原（OMITTED 省略渲染）。
+  `xml_attribute_el` → `ResTarget`（`named_args` 元素）。
+- **JSON 收尾**（判断性）：legacy `JSON_OBJECT(args)` → 普通
+  `FuncCall(pg_catalog.json_object)`（canonical 为带引号函数名——
+  col_name_keyword 在 func_name 位置须加引号）；SQL/JSON 构造器族
+  5 条由**静默桩转精确显式拒绝**（`SQL/JSON object|array constructor
+  is not supported`，锚关键字——`Json*` 节点族未建模，桩默认
+  `$$ = $1` 会静默丢语义）；PG 16 无 `JSON_TABLE` 语法，
+  `JSON_ARRAYAGG`/`JSON_OBJECTAGG` 仍走聚合门拒绝。
+- `func_expr` / `func_expr_windowless` 门放行清单扩三个新节点；
+  `query_references_relation` 补新节点遍历。
+- 测试：`tests/pg_value_funcs_roundtrip.rs`（23 例：值函数族 op/typmod/
+  location、`SYSTEM_USER` FuncCall 形态、COLLATION FOR/NORMALIZE/
+  IS NORMALIZED 四形态、TREAT 三种类型形态、IS [NOT] DOCUMENT
+  a_expr+b_expr、XML 全族哨兵断言、legacy json_object、JSON 构造器/
+  聚合保留拒绝 span、malformed span、布尔上下文组合）。四个既有
+  golden 的第十六片拒绝臂同步转正（`pg_expr_special_roundtrip`/
+  `pg_from_where_roundtrip`/`pg_join_roundtrip`/`pg_expr_roundtrip`/
+  `pg_case_cast_roundtrip`，改用仍拒绝的 `IS JSON`/SQL/JSON 构造器）。
+- 栈帧：本片未新增 `CoreYySType` 成员（`unicode_normal_form` 走
+  `<str>`、`document_or_content` 走 `<ival>`、indent/whitespace 走
+  `<boolean>`、`xml_attribute_el` 走 `<target>`、新节点装在既有
+  `<node>` 槽且小于 `Node` 最大变体——`Node` 维持 216 字节），union
+  维持 1,352 字节，`yyparse` 栈帧维持 ~1.45 MiB 量级。
+- 语料：`tests/corpus/pg_compat.txt` 扩至 **766 条**（**729 checked** +
+  **37 gaps**；较第十七片 +45 语句/+46 checked/−1 gaps：新增 47 条
+  第十八片 canonical 正例、6 条原拒绝行移入支持区、5 条新拒绝形态
+  （SQL/JSON 构造器 ×4 + JSON 聚合）锁定文案）。
+- 生成物：`parser_gen.rs` 58,594 行，sha256
+  `28914b15ef44421d850e519349f82442638b0c223ecbb2f6a424fcc22c7399f2`，
+  `TODO(adapt)` 1,419 → 1,354（60 桩转正 + 5 桩转精确拒绝 +
+  8 显式拒绝臂转直译 + 2 门臂扩放行清单，共改写 75 个动作臂）；
+  动作臂 2,185（不变）；`scripts/regen.sh --check pg` 字节一致。
 
 ### PP10b 语料与无 panic fuzz（2026-12-12）
 
