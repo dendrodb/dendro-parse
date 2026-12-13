@@ -5,7 +5,11 @@
 //! STRAIGHT_JOIN、REPLACE/ON DUPLICATE/INSERT+UPDATE IGNORE、UPDATE/DELETE
 //! ORDER BY+LIMIT）+ 窗口/关键字函数片（`OVER`/命名 `WINDOW`/帧、
 //! `WindowFuncExpr`/`WindowSpec`、聚合 `DISTINCT`/`ALL`、adapt 扩展
-//! `FILTER`、`COALESCE`/`LEFT`/`RIGHT`/`MOD`、`IS [NOT] TRUE/FALSE`）。
+//! `FILTER`、`COALESCE`/`LEFT`/`RIGHT`/`MOD`、`IS [NOT] TRUE/FALSE`）+
+//! DDL 剩余 + 变量/参数片（DML 优先级/`PARTITION (…)`/`VALUES (DEFAULT)`、
+//! `ALTER TABLE` 全族可表达子集、`CREATE TABLE … LIKE`、`USING BTREE|HASH`、
+//! `DROP INDEX … ON`、视图 `ALGORITHM`/`SQL SECURITY`、`@var`/`@@var`/
+//! `?`/`SetStmt` 子集）。
 //!
 //! 口径与 `docs/ACTION-TRANSLATION-MYSQL.md` 一致：节点名/字段名尽量与 TiDB
 //! 上游一致（`SelectStmt`/`SelectField`/`FieldList`/`ColumnName`/
@@ -95,6 +99,11 @@ pub enum Statement {
     AlterTable(Box<AlterTableStmt>),
     /// `*ast.CreateViewStmt`（DDL 类型片：`CREATE [OR REPLACE] VIEW … AS SELECT`）。
     CreateView(Box<CreateViewStmt>),
+    /// `*ast.DropIndexStmt`（DDL 剩余片：`DROP INDEX [IF EXISTS] i ON tbl`）。
+    DropIndex(Box<DropIndexStmt>),
+    /// `*ast.SetStmt`（DDL 剩余片：`SET @a = 1` / `SET [GLOBAL|SESSION] x = 1`
+    /// / `SET @@x = 1` 的 `VariableAssignmentList` 子集）。
+    Set(Box<SetStmt>),
 }
 
 impl Statement {
@@ -119,6 +128,8 @@ impl Statement {
                     | Statement::DropTable(_)
                     | Statement::AlterTable(_)
                     | Statement::CreateView(_)
+                    | Statement::DropIndex(_)
+                    | Statement::Set(_)
             )
     }
 
@@ -357,10 +368,10 @@ impl SetOprItem {
 /// TiDB `ast.InsertStmt`（DML 片；`INSERT INTO … VALUES …` /
 /// `INSERT INTO … SELECT …` / `INSERT INTO … SET …` / `REPLACE INTO …`）。
 ///
-/// 上游字段 `Priority`/`TableHints`/`PartitionNames` 由解析器显式拒绝
-/// （`LOW_PRIORITY`/`DELAYED`/hint/`PARTITION`）；`IsReplace`/`IgnoreErr`/
-/// `OnDuplicate`/`Setlist` 已直译（`REPLACE [INTO]`、`INSERT IGNORE`、
-/// `ON DUPLICATE KEY UPDATE`、`INSERT … SET`）。
+/// 上游字段 `TableHints` 由解析器显式拒绝（`/*+ … */` hint 无词法通道）；
+/// `IsReplace`/`IgnoreErr`/`OnDuplicate`/`Setlist`/`Priority`/`PartitionNames`
+/// 已直译（`REPLACE [INTO]`、`INSERT IGNORE`、`ON DUPLICATE KEY UPDATE`、
+/// `INSERT … SET`、`LOW_PRIORITY/HIGH_PRIORITY/DELAYED`、`PARTITION (…)`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InsertStmt {
     /// `Table *ast.TableRefsClause`（单表；`Join{left:TableSource}` 包装，
@@ -378,6 +389,13 @@ pub struct InsertStmt {
     pub is_replace: bool,
     /// `IgnoreErr bool`（`INSERT IGNORE …`）。
     pub ignore_err: bool,
+    /// `Priority mysql.PriorityEnum`（`INSERT/REPLACE
+    /// LOW_PRIORITY|HIGH_PRIORITY|DELAYED`；缺省 [`Priority::NoPriority`]）。
+    pub priority: Priority,
+    /// `PartitionNames []model.CIStr`（`INSERT … tbl PARTITION (p0, …)`；
+    /// 上游同名字段——注意与 [`TableName::partition_names`]（SELECT/DELETE/
+    /// UPDATE 路径）分属两处，与上游存储位置一致）。
+    pub partition_names: Vec<String>,
     /// `OnDuplicate []*ast.Assignment`（`ON DUPLICATE KEY UPDATE col = expr, …`；
     /// 无该子句为空）。
     pub on_duplicate: Vec<Assignment>,
@@ -391,7 +409,7 @@ pub struct InsertStmt {
 /// TiDB `ast.UpdateStmt`（单表 `UPDATE t SET … [WHERE …] [ORDER BY …]
 /// [LIMIT n]` 与多表 `UPDATE t1, t2 SET … [WHERE …]`）。
 ///
-/// `Priority`/`TableHints` 仍由解析器显式拒绝；`IgnoreErr`/`Order`/`Limit`
+/// `TableHints` 仍由解析器显式拒绝；`IgnoreErr`/`Order`/`Limit`/`Priority`
 /// 已直译；多表形态由 `TableRefs` 承载（无 ORDER BY/LIMIT）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpdateStmt {
@@ -407,6 +425,10 @@ pub struct UpdateStmt {
     pub limit: Option<Limit>,
     /// `IgnoreErr bool`（`UPDATE IGNORE …`）。
     pub ignore_err: bool,
+    /// `Priority mysql.PriorityEnum`（`UPDATE LOW_PRIORITY|HIGH_PRIORITY …`；
+    /// 缺省 [`Priority::NoPriority`]。上游无 `DELAYED` 语义但语法允许，
+    /// 与上游一致按 DelayedPriority 记录）。
+    pub priority: Priority,
     /// `With *ast.WithClause`（`WITH … UPDATE …`；无 WITH 为 `None`）。
     pub with: Option<WithClause>,
     /// `UPDATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
@@ -456,9 +478,10 @@ pub struct DeleteTableList {
     pub tables: Vec<TableName>,
 }
 
-/// `mysql.PriorityEnum` 的本片镜像（`DML` 片只由 `DELETE` 的
-/// `LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED` 产生；UPDATE/INSERT 的优先级
-/// 仍显式拒绝，见 `docs/ACTION-TRANSLATION-MYSQL.md` §3.14）。
+/// `mysql.PriorityEnum` 的本片镜像（`DELETE`/`INSERT`/`REPLACE`/`UPDATE`
+/// 的 `LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED`；DELETE 自 DML/查询杂项片、
+/// INSERT/REPLACE/UPDATE 自 DDL 剩余 + 变量/参数片起消费，见
+/// `docs/ACTION-TRANSLATION-MYSQL.md` §3.14/§3.17）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Priority {
     /// `mysql.NoPriority`
@@ -493,6 +516,10 @@ pub struct Assignment {
 pub struct CreateTableStmt {
     /// `Table *ast.TableName`
     pub table: TableName,
+    /// `ReferTable *ast.TableName`（`CREATE TABLE … [AS] LIKE tbl` /
+    /// `CREATE TABLE … LIKE (tbl)` 的源表；无 LIKE 为 `None`。与 `Select`
+    /// （CTAS）互斥）。
+    pub refer_table: Option<TableName>,
     /// `IfNotExists bool`
     pub if_not_exists: bool,
     /// `Cols []*ast.ColumnDef`
@@ -756,8 +783,25 @@ pub struct CreateIndexStmt {
     pub index_part_specifications: Vec<IndexPartSpecification>,
     /// `KeyType ast.IndexKeyType`（本片 `None`/`Unique`）
     pub key_type: IndexKeyType,
+    /// `IndexOption.Tp model.IndexType`（`USING BTREE|HASH`——语法里
+    /// `IndexTypeOpt`（`ON` 之前）与 `IndexOption: IndexType`（parts 之后）
+    /// 两个入口在上游动作里写同一个 `IndexOption.Tp` 字段；缺省
+    /// [`IndexType::Invalid`]，canonical 恒输出 `ON` 之前的 `USING` 形态）。
+    pub index_type: IndexType,
     /// `CREATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
+}
+
+/// `model.IndexType` 子集（`IndexOption.Tp`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IndexType {
+    /// `model.IndexTypeInvalid`（未写 USING）
+    #[default]
+    Invalid,
+    /// `model.IndexTypeBtree`（`USING BTREE`）
+    Btree,
+    /// `model.IndexTypeHash`（`USING HASH`）
+    Hash,
 }
 
 /// `ast.IndexKeyType` 子集。
@@ -783,7 +827,55 @@ pub struct DropTableStmt {
     pub offset: usize,
 }
 
-/// TiDB `ast.AlterTableStmt`（本片只收 `ADD [COLUMN] …` / `DROP [COLUMN] …`）。
+/// TiDB `ast.DropIndexStmt`（`DROP INDEX [IF EXISTS] name ON tbl`；DDL 剩余片）。
+///
+/// 上游的 `LockAlg`/`IsHypo` 字段由解析器显式拒绝（`ALGORITHM`/`LOCK`
+/// 后缀与 `DROP HYPO INDEX`），不进入本节点。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropIndexStmt {
+    /// `IfExists bool`
+    pub if_exists: bool,
+    /// `IndexName string`
+    pub index_name: String,
+    /// `Table *ast.TableName`
+    pub table: TableName,
+    /// `DROP` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.SetStmt`（`SET …` 的 `VariableAssignmentList` 子集；DDL 剩余片）。
+///
+/// 上游其余 `SET` 形态（`SET PASSWORD`/`SET TRANSACTION`/`SET NAMES`/
+/// `SET CHARSET`/`SET CONFIG`…）由解析器显式拒绝。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetStmt {
+    /// `Variables []*ast.VariableAssignment`
+    pub variables: Vec<VariableAssignment>,
+    /// `SET` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.VariableAssignment`（`SET` 的单个赋值项）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VariableAssignment {
+    /// `Name string`（用户变量去掉 `@` 后的原文；系统变量小写并去掉
+    /// `@@` 与可选 scope 前缀——与上游动作一致）。
+    pub name: String,
+    /// `Value ast.ExprNode`
+    pub value: Expr,
+    /// `IsGlobal bool`（`SET GLOBAL …` / `@@global.`）
+    pub is_global: bool,
+    /// `IsSystem bool`（系统变量赋值为 `true`；`SET @a = …` 为 `false`）
+    pub is_system: bool,
+    /// 赋值名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.AlterTableStmt`（本片收 `AlterTableSpec` 的 DDL 剩余片子集：
+/// `ADD [COLUMN]`（含 FIRST/AFTER）、`MODIFY [COLUMN]`、`CHANGE [COLUMN]`、
+/// `DROP [COLUMN|PRIMARY KEY|INDEX|KEY|FOREIGN KEY|CHECK|CONSTRAINT]`、
+/// `RENAME [TO|AS|=]`、`RENAME COLUMN`、`RENAME INDEX|KEY`、
+/// `ALTER [COLUMN] … SET|DROP DEFAULT`、`ADD <constraint>`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AlterTableStmt {
     /// `Table *ast.TableName`
@@ -794,24 +886,59 @@ pub struct AlterTableStmt {
     pub offset: usize,
 }
 
+/// TiDB `ast.ColumnPosition`（`ADD/MODIFY/CHANGE` 的列位置）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ColumnPosition {
+    /// `Tp ast.ColumnPositionType`
+    pub tp: ColumnPositionType,
+    /// `RelativeColumn model.CIStr`（`AFTER col` 的列名，仅名字部分）。
+    pub relative_column: String,
+    /// `FIRST` / `AFTER` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `ast.ColumnPositionType` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColumnPositionType {
+    /// `ast.ColumnPositionNone`
+    #[default]
+    None,
+    /// `ast.ColumnPositionFirst`
+    First,
+    /// `ast.ColumnPositionAfter`
+    After,
+}
+
 /// TiDB `ast.AlterTableSpec`（本片产生 `AddColumns`/`DropColumn`/
-/// `AddConstraint`）。
+/// `AddConstraint` + DDL 剩余片的
+/// `ModifyColumn`/`ChangeColumn`/`AlterColumn`/`RenameColumn`/`RenameTable`/
+/// `RenameIndex`/`DropIndex`/`DropPrimaryKey`/`DropForeignKey`/`DropCheck`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AlterTableSpec {
     /// `Tp ast.AlterTableType`
     pub tp: AlterTableType,
     /// `IfNotExists bool`（`ADD COLUMN IF NOT EXISTS …`）
     pub if_not_exists: bool,
-    /// `IfExists bool`（`DROP COLUMN IF EXISTS …`）
+    /// `IfExists bool`（`DROP/MODIFY/CHANGE … IF EXISTS …`）
     pub if_exists: bool,
     /// `NewColumns []*ast.ColumnDef`
     pub new_columns: Vec<ColumnDef>,
-    /// `OldColumnName *ast.ColumnName`
+    /// `OldColumnName *ast.ColumnName`（`DROP COLUMN` / `CHANGE old new`）
     pub old_column_name: Option<ColumnName>,
+    /// `NewColumnName *ast.ColumnName`（`RENAME COLUMN old TO new`）
+    pub new_column_name: Option<ColumnName>,
     /// `Constraint *ast.Constraint`（`ADD PRIMARY KEY (…)` /
     /// `ADD CONSTRAINT c CHECK (…)`）。
     pub constraint: Option<IndexDef>,
-    /// `ADD` / `DROP` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    /// `Name string`（`DROP INDEX|KEY|FOREIGN KEY|CHECK|CONSTRAINT name` 与
+    /// `RENAME INDEX a TO b` 的索引/约束名）。
+    pub name: String,
+    /// `NewTable *ast.TableName`（`RENAME [TO|AS|=] tbl`）
+    pub new_table: Option<TableName>,
+    /// `Position *ast.ColumnPosition`（`ADD/MODIFY/CHANGE … FIRST|AFTER col`）
+    pub position: Option<ColumnPosition>,
+    /// `ADD` / `DROP` / `RENAME` / `ALTER` / `MODIFY` / `CHANGE` 关键字起始
+    /// 字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
@@ -825,6 +952,27 @@ pub enum AlterTableType {
     DropColumn,
     /// `ast.AlterTableAddConstraint`
     AddConstraint,
+    /// `ast.AlterTableModifyColumn`（`MODIFY [COLUMN] [IF EXISTS] def [pos]`）
+    ModifyColumn,
+    /// `ast.AlterTableChangeColumn`（`CHANGE [COLUMN] [IF EXISTS] old def [pos]`）
+    ChangeColumn,
+    /// `ast.AlterTableAlterColumn`（`ALTER [COLUMN] col SET DEFAULT v` /
+    /// `ALTER [COLUMN] col DROP DEFAULT`）
+    AlterColumn,
+    /// `ast.AlterTableRenameColumn`（`RENAME COLUMN old TO new`）
+    RenameColumn,
+    /// `ast.AlterTableRenameTable`（`RENAME [TO|AS|=] tbl`）
+    RenameTable,
+    /// `ast.AlterTableRenameIndex`（`RENAME INDEX|KEY a TO b`）
+    RenameIndex,
+    /// `ast.AlterTableDropIndex`（`DROP [INDEX|KEY] [IF EXISTS] name`）
+    DropIndex,
+    /// `ast.AlterTableDropPrimaryKey`（`DROP PRIMARY KEY`）
+    DropPrimaryKey,
+    /// `ast.AlterTableDropForeignKey`（`DROP FOREIGN KEY name`）
+    DropForeignKey,
+    /// `ast.AlterTableDropCheck`（`DROP [CHECK|CONSTRAINT] name`）
+    DropCheck,
 }
 
 /// TiDB `ast.CreateViewStmt`（DDL 类型片：
@@ -1004,6 +1152,48 @@ pub struct PositionExpr {
     pub n: i64,
     /// 整数字面量起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub pos: usize,
+}
+
+/// TiDB `ast.DefaultExpr`（`DEFAULT` 值标记；DDL 剩余片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DefaultExpr {
+    /// `Name *ast.ColumnName`（`DEFAULT(col)` 的列名形态；本片只产生无名的
+    /// 裸 `DEFAULT`（`VALUES (DEFAULT)` / `… SET col = DEFAULT` /
+    /// `ALTER TABLE … SET DEFAULT` 里由上游规则改写），带列名的 `DEFAULT(col)`
+    /// 仍显式拒绝）。
+    pub name: Option<ColumnName>,
+    /// `DEFAULT` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.ParamMarkerExpr`（`?` 占位符；DDL 剩余片）。
+///
+/// 上游 `ast.NewParamMarkerExpr(offset)`：`Offset int` 既是节点字段也是
+/// 记录的源偏移（执行层按位置替换参数值），本片同名镜像。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ParamMarkerExpr {
+    /// `Offset int`：`?` token 的起始字节偏移。
+    pub offset: usize,
+}
+
+/// TiDB `ast.VariableExpr`（`@var` / `@@[global.|session.|local.]var`；
+/// DDL 剩余片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VariableExpr {
+    /// `Name string`（用户变量保留词法原文大小写，仅去掉 `@`；系统变量按
+    /// 上游动作 `strings.ToLower` 归一为小写，并去掉 `@@` 与可选的
+    /// `global.`/`session.`/`local.` 前缀）。
+    pub name: String,
+    /// `IsGlobal bool`（`@@global.x` 为 `true`）。
+    pub is_global: bool,
+    /// `IsSystem bool`（`@@…` 为 `true`；`@user` 为 `false`）。
+    pub is_system: bool,
+    /// `ExplicitScope bool`（`@@global.`/`@@session.`/`@@local.` 显式写了
+    /// 作用域为 `true`；裸 `@@x` 为 `false`。canonical 输出依赖此字段区分
+    /// `@@x` 与 `@@session.x`）。
+    pub explicit_scope: bool,
+    /// `@` / `@@` token 起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
 }
 
 /// TiDB `ast.TimeUnitType` 子集（`INTERVAL` 算术的时间单位；本片新增）。
@@ -1263,6 +1453,15 @@ pub enum Expr {
     /// `*ast.TimeUnitExpr`（`INTERVAL n unit` 的单位；`DATE_ADD`/`DATE_SUB`
     /// 第三个实参，算术补全片新增）
     TimeUnitExpr(TimeUnitExpr),
+    /// `*ast.DefaultExpr`（`VALUES (DEFAULT)` / `INSERT … SET col = DEFAULT`
+    /// 的 DEFAULT 值标记；DDL 剩余片）
+    DefaultExpr(DefaultExpr),
+    /// `*ast.ParamMarkerExpr`（`?` 占位符；DDL 剩余片；`Offset` 即上游
+    /// `NewParamMarkerExpr` 记录的字节偏移）
+    ParamMarkerExpr(ParamMarkerExpr),
+    /// `*ast.VariableExpr`（`@var` 用户变量 / `@@[global.|session.]var`
+    /// 系统变量；DDL 剩余片）
+    VariableExpr(VariableExpr),
 }
 
 /// TiDB `opcode.Op` 的本片子集（节点名沿用上游 `Op` 字段的取值名；
@@ -1799,6 +1998,12 @@ pub struct TableName {
     pub schema: String,
     /// `Name model.CIStr`
     pub name: String,
+    /// `PartitionNames []model.CIStr`（`FROM t PARTITION (p0, …)` /
+    /// `DELETE FROM t PARTITION (p0)` 的分区选择；无该子句为空。上游
+    /// `TableFactor`/`DELETE` 动作写在 `TableName` 上；`INSERT`/`REPLACE`
+    /// 例外——分区清单写在其自身的 [`InsertStmt::partition_names`]，与
+    /// 上游存储位置一致）。
+    pub partition_names: Vec<String>,
 }
 
 /// `<item>`（TiDB `interface{}`）的本片收窄。
@@ -1904,6 +2109,9 @@ pub enum Item {
     Assignment(Assignment),
     /// `[]*ast.Assignment`（`AssignmentList` / `OnDuplicateKeyUpdate`）。
     Assignments(Vec<Assignment>),
+    /// DDL 剩余片：`[]*ast.VariableAssignment`（`VariableAssignmentList`，
+    /// `SET` 语句）。
+    VariableAssignments(Vec<VariableAssignment>),
     /// `[][]ast.ExprNode`（`ValuesList`）。
     ExprLists(Vec<Vec<Expr>>),
     /// `*ast.InsertStmt` 的部分构造（`InsertValues`；`Table` 由
@@ -1938,6 +2146,12 @@ pub enum Item {
     TableOptions(Vec<TableOption>),
     /// DDL 片：`ast.IndexKeyType`。
     IndexKeyType(IndexKeyType),
+    /// DDL 剩余片：`model.IndexType`（`IndexTypeOpt`/`IndexType`：`USING
+    /// BTREE|HASH`）。
+    IndexType(IndexType),
+    /// DDL 剩余片：`*ast.ColumnPosition`（`FIRST` / `AFTER col`；空规则为
+    /// `Empty`）。
+    ColumnPosition(ColumnPosition),
     /// DDL 片：`*ast.AlterTableSpec`。
     AlterTableSpec(AlterTableSpec),
     /// DDL 片：`[]*ast.AlterTableSpec`。

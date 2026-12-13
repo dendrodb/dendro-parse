@@ -391,10 +391,9 @@ fn group_concat_order_and_separator() {
 fn explicit_rejects_remain() {
     // (SQL, 产生式名)
     for (sql, production) in [
-        // 优先级只由 DELETE 消费；INSERT/UPDATE 仍显式拒绝（不静默丢修饰）。
-        ("INSERT LOW_PRIORITY INTO t VALUES (1)", "INSERT priority"),
-        ("UPDATE HIGH_PRIORITY t SET a = 1", "UPDATE priority"),
-        ("REPLACE DELAYED INTO t VALUES (1)", "REPLACE priority"),
+        // DDL 剩余片：INSERT/UPDATE/REPLACE 优先级转直译（正例见
+        // `my_dml_ddl_rest_roundtrip.rs`）；optimizer hint 仍显式拒绝。
+        ("SELECT /*+ USE_INDEX(t) */ 1", "table optimizer hint (/*+ ... */)"),
         // GROUP_CONCAT 的窗口形态上游会丢 ORDER BY，本片显式拒绝。
         (
             "SELECT GROUP_CONCAT(a ORDER BY b) OVER (ORDER BY c) FROM t",

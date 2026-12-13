@@ -32,7 +32,7 @@ cargo run -p dendro-parse --bin regen -- sqlite
 |---|---|---|
 | P0 SQLite 全链路 | ✅ 完成（2026-11-26） | parse.y@3.50.4 + tokenize.c 直译；验收全绿 |
 | P1 PG | 🚧 第十八片完成（2026-12-13） | grammar/pg/ 三件套入库（现锁定 REL_16_16）；fork bison 直出 `src/dialect/pg/parser_gen.rs`（58,594 行，sha256 `28914b15…`，1,354 桩，动作臂 2,185）。已直译 SELECT/表达式/JOIN/GROUP/ORDER/LIMIT/集合运算/DML/CTE/子查询 + 基础 DDL + CASE/CAST/`::`/COLLATE/行构造器/类型化字面量/IS TRUE/`^` + 窗口（`OVER` 规格/命名窗口/frame ROWS/RANGE/GROUPS/BETWEEN/EXCLUDE）/`FILTER`/聚合 `DISTINCT`/`WITHIN GROUP` + NATURAL/USING JOIN、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW；第十四片补 CHECK/FOREIGN KEY/GENERATED IDENTITY/CTAS/CREATE VIEW/索引选项（CONCURRENTLY/USING/INCLUDE/WHERE/表达式键/COLLATE）/ALTER RENAME·ALTER COLUMN TYPE·SET/DROP DEFAULT·ADD CONSTRAINT；第十五片补 类型矩阵（CHAR/CHARACTER、DECIMAL/NUMERIC、REAL/DOUBLE PRECISION、TIME/TIMESTAMP [WITH TIME ZONE]、SERIAL 族、BYTEA/JSON/JSONB/INET/MONEY/INTERVAL、数组 `INT[]`、`pg_catalog` 限定与用户定义类型）/列 `COLLATE`/生成列 `GENERATED ALWAYS AS (expr) STORED`/`DEFERRABLE`/`ALTER COLUMN SET|DROP NOT NULL`/`RENAME CONSTRAINT`/索引 opclass；第十六片补 表达式谓词族与 SQL 特殊函数（`[NOT] SIMILAR TO [ESCAPE]`、`IS [NOT] DISTINCT FROM`（a_expr/b_expr）、`AT TIME ZONE`、`COALESCE`/`NULLIF`/`GREATEST`/`LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/`POSITION`/`OVERLAY`）；第十七片补 递归 CTE 体（`WITH RECURSIVE` 集合运算同形直译，移除自引用拒绝）、CTE `SEARCH [DEPTH|BREADTH] FIRST`/`CYCLE`（`CTESearchClause`/`CTECycleClause`，短形态 `-1` 位置哨兵还原）、`<expr> <op> ANY|SOME|ALL (subquery)`（`SubLink` 携带 `operName`，LIKE 族映射 `~~` 等）、`= ANY|ALL (expr)` 数组形态（`A_Expr OpAny/OpAll`）、`ARRAY (subquery)`（PG 16 即 `ARRAY_SUBLINK` SubLink）、`WHERE CURRENT OF`（`CurrentOfExpr`）；第十八片补 SQL 值函数（`CURRENT_DATE`/`CURRENT_TIME[(p)]`/`CURRENT_TIMESTAMP[(p)]`/`LOCALTIME[(p)]`/`LOCALTIMESTAMP[(p)]`/`CURRENT_ROLE`/`CURRENT_USER`/`USER`/`SESSION_USER`/`CURRENT_CATALOG`/`CURRENT_SCHEMA` → `SQLValueFunction`，`SYSTEM_USER` 按上游走 `FuncCall(system_user)`）、`IS [NOT] DOCUMENT`（a_expr/b_expr → `XmlExpr{IsDocument}`）、`IS [NOT] [NFC|NFD|NFKC|NFKD] NORMALIZED`（→ `FuncCall(pg_catalog.is_normalized)`）、`NORMALIZE`、`COLLATION FOR`（→ `pg_collation_for`）、`TREAT`（上游产物即 FuncCall，canonical 化为 `pg_catalog.<type>(x)`）、SQL/XML 族（`XMLCONCAT`/`XMLELEMENT`/`XMLFOREST`/`XMLPARSE`/`XMLPI`/`XMLROOT` → `XmlExpr`、`XMLSERIALIZE` → `XmlSerialize`、`XMLEXISTS` → `FuncCall`，version/standalone 哨兵还原）、legacy `json_object()`（→ `FuncCall`）；SQL/JSON 构造器族（`JSON_OBJECT`/`JSON_ARRAY` 非参数化形态）由静默桩转精确显式拒绝，`IS JSON`/`UNIQUE` 谓词、`ARRAY[...]` 数组字面量族与 SQL/JSON 聚合仍显式拒绝。union 瘦身（istmt/onconflict/with/jqual 改堆承载）使 `yyparse` 栈帧 ~2.05 MiB → ~1.45 MiB（第十七/十八片未新增 union 成员，维持该量级）。账本 `docs/ACTION-TRANSLATION.md` |
-| P2 MySQL | 🚧 第十七片完成（2026-12-13） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（62,519 行，sha256 `e63925aa…`，1,287 桩，`yyerror(` 651，动作臂 1,989）。词法 + AST + 动作直译 539 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 + 查询组合片 26 + JOIN/DML 扩展片 13 + 窗口/关键字函数片 63 + DDL 类型片 54 + DML/查询杂项片 25 + 算术补全/CAST 剩余目标片 44 + 聚合/窗口剩余 + JOIN 剩余片 12）+ 显式拒绝 146 臂 + 防御性拒绝 502 处；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`、位运算 `| & ^ << >>`、`DIV`/`MOD`、`||`/`&&`、`expr ± INTERVAL n unit` 日期算术）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；`STDDEV`/`VARIANCE` 按上游 SumExpr 族边界留普通函数路径）、关键字函数（`COALESCE`/`LEFT`/`RIGHT`/`MOD`；`IF(...)` 等非白名单仍显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 目标已直译、VECTOR 目标/ARRAY 后缀/CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`/`BIT_AND`/`BIT_OR`/`BIT_XOR`/`STDDEV_POP`/`STDDEV_SAMP`/`VAR_POP`/`VAR_SAMP`，含 `DISTINCT`/`ALL`、`OVER` 窗口（命名 `WINDOW`/帧含 `INTERVAL <expr> <unit>` 边界/`ROW_NUMBER` 等具名窗口函数）与 adapt 扩展 `FILTER`；`GROUP_CONCAT` 的聚合内 ORDER BY/SEPARATOR 自 DML/查询杂项片起直译，OVER 形态仍拒绝）、JOIN（`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`（adapt 扩展）、链式/逗号连接/表别名、无别名派生表（上游 `TableAsNameOpt` 可选，canonical 无别名形态；`LATERAL`/表函数为上游语法边界显式拒绝））、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；`TABLE t` 含集合操作数自杂项片起直译、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 INSERT…WITH…SELECT；递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）、DML/查询杂项片（多表 `UPDATE t1, t2 SET …`/连接形态、多表 `DELETE t1, t2 FROM …` 与 `DELETE FROM t1 USING …`、`DELETE` 的 `LOW_PRIORITY/HIGH_PRIORITY/DELAYED/QUICK/IGNORE`、`INSERT/REPLACE … SET col = expr, …`、`SELECT … FROM DUAL`（DUAL 不进 AST）、十六进制字面量 `0x…`/`X'…'`、行构造器 `(a, b)`/`ROW(a, b)`（含 `IN ((1,2),(3,4))`）、`TABLE t [ORDER BY] [LIMIT]`（含 `WITH` 前置与集合操作数）；INSERT/UPDATE/REPLACE 优先级、PARTITION/hint/`VALUES (DEFAULT)`/位字面量仍显式拒绝）与 DDL（`CREATE TABLE` 类型矩阵（TINYINT/SMALLINT/MEDIUMINT/INT/INTEGER/BIGINT（+UNSIGNED/ZEROFILL/显示宽度）/DECIMAL/NUMERIC/FLOAT/DOUBLE/REAL/CHAR/VARCHAR/TEXT/BLOB 族/BINARY/VARBINARY/DATE/DATETIME/TIMESTAMP/TIME/BOOL）、可空/默认值/PK/UNIQUE/复合键/ENGINE、`AUTO_INCREMENT`、列/表 `CHECK`（含命名与 `[NOT] ENFORCED`）、CTAS（`CREATE TABLE … [AS] SELECT`）、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]` 与 `ADD PRIMARY KEY|UNIQUE|KEY|CHECK`、`CREATE [OR REPLACE] VIEW … AS SELECT`；LIKE 变体、TEMPORARY、分区、字符集/`CHAR BINARY`、COMMENT/生成列/FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION 与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
+| P2 MySQL | 🚧 第十八片完成（2026-12-13） | 语法源 = TiDB parser.y @ v8.5.0（许可结论见上）；fork bison 直出 `src/dialect/my/parser_gen.rs`（63,357 行，sha256 `7304ecc8…`，1,238 桩，`yyerror(` 682，动作臂 1,989）。词法 + AST + 动作直译 590 臂（首片 48 + WHERE 片 31 + ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 + DML 片 32 + 算术/一元/普通函数片 13 + DDL 片 89 + CASE/CAST 片 27 + 查询组合片 26 + JOIN/DML 扩展片 13 + 窗口/关键字函数片 63 + DDL 类型片 54 + DML/查询杂项片 25 + 算术补全/CAST 剩余目标片 44 + 聚合/窗口剩余 + JOIN 剩余片 12 + DDL 剩余/变量参数片 51）+ 显式拒绝 144 臂 + 防御性拒绝 538 处（`yyerror(` 682 − 纯拒绝臂 144）；`SELECT` 五形态、WHERE 表达式（比较/AND-OR-NOT/括号/IS NULL/IN/BETWEEN/LIKE）、算术（`+ - * / %`、位运算 `| & ^ << >>`、`DIV`/`MOD`、`||`/`&&`、`expr ± INTERVAL n unit` 日期算术）与一元（`+ - ~ !`）、普通函数（`f()`/`f(a)`/`f(a,b,…)`；`STDDEV`/`VARIANCE` 按上游 SumExpr 族边界留普通函数路径）、关键字函数（`COALESCE`/`LEFT`/`RIGHT`/`MOD`；`IF(...)` 等非白名单仍显式拒绝）、CASE/CAST（简单/搜索 `CASE`、`CAST(expr AS type)`、`CONVERT(expr, type)`、`DATE/TIME/TIMESTAMP` 类型化字面量；CAST 的 BINARY/YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 目标已直译、VECTOR 目标/ARRAY 后缀/CHAR 字符集显式拒绝）、`DISTINCT/ALL … GROUP BY … HAVING … ORDER BY … LIMIT/OFFSET`、聚合（`COUNT(*)`/`COUNT(expr)`/`SUM/MIN/MAX/AVG`/`BIT_AND`/`BIT_OR`/`BIT_XOR`/`STDDEV_POP`/`STDDEV_SAMP`/`VAR_POP`/`VAR_SAMP`，含 `DISTINCT`/`ALL`、`OVER` 窗口（命名 `WINDOW`/帧含 `INTERVAL <expr> <unit>` 边界/`ROW_NUMBER` 等具名窗口函数）与 adapt 扩展 `FILTER`；`GROUP_CONCAT` 的聚合内 ORDER BY/SEPARATOR 自 DML/查询杂项片起直译，OVER 形态仍拒绝）、JOIN（`[INNER|CROSS] JOIN … ON|USING`、`LEFT|RIGHT [OUTER] JOIN … ON|USING`、`NATURAL [LEFT|RIGHT] JOIN`、`STRAIGHT_JOIN`、`FULL [OUTER] JOIN`（adapt 扩展）、链式/逗号连接/表别名、无别名派生表（上游 `TableAsNameOpt` 可选，canonical 无别名形态；`LATERAL`/表函数为上游语法边界显式拒绝））、集合运算（`UNION [ALL|DISTINCT]`/`INTERSECT`/`EXCEPT`、括号操作数、尾 ORDER BY/LIMIT 上提；`TABLE t` 含集合操作数自杂项片起直译、VALUES 显式拒绝）、查询组合（`WITH [RECURSIVE]`/CTE（SELECT/UPDATE/DELETE 与 INSERT…WITH…SELECT；递归仅结构性）、FROM 派生表、标量/`IN`/`[NOT] EXISTS`/`ANY|SOME|ALL` 子查询）、DML/查询杂项片（多表 `UPDATE t1, t2 SET …`/连接形态、多表 `DELETE t1, t2 FROM …` 与 `DELETE FROM t1 USING …`、`DELETE` 的 `LOW_PRIORITY/HIGH_PRIORITY/DELAYED/QUICK/IGNORE`、`INSERT/REPLACE … SET col = expr, …`、`SELECT … FROM DUAL`（DUAL 不进 AST）、十六进制字面量 `0x…`/`X'…'`、行构造器 `(a, b)`/`ROW(a, b)`（含 `IN ((1,2),(3,4))`）、`TABLE t [ORDER BY] [LIMIT]`（含 `WITH` 前置与集合操作数））；INSERT/UPDATE/REPLACE 优先级、`PARTITION (…)`、`VALUES (DEFAULT)` 自第十八片起直译，hint 与位字面量仍显式拒绝）与 DDL（`CREATE TABLE` 类型矩阵（TINYINT/SMALLINT/MEDIUMINT/INT/INTEGER/BIGINT（+UNSIGNED/ZEROFILL/显示宽度）/DECIMAL/NUMERIC/FLOAT/DOUBLE/REAL/CHAR/VARCHAR/TEXT/BLOB 族/BINARY/VARBINARY/DATE/DATETIME/TIMESTAMP/TIME/BOOL）、可空/默认值/PK/UNIQUE/复合键/ENGINE、`AUTO_INCREMENT`、列/表 `CHECK`（含命名与 `[NOT] ENFORCED`）、CTAS（`CREATE TABLE … [AS] SELECT`）、`CREATE [UNIQUE] INDEX`、`DROP TABLE|VIEW [IF EXISTS]`、`ALTER TABLE ADD|DROP [COLUMN]` 与 `ADD PRIMARY KEY|UNIQUE|KEY|CHECK`、`CREATE [OR REPLACE] VIEW … AS SELECT`、第十八片 DDL 剩余（`MODIFY/CHANGE [COLUMN]` 含 `FIRST/AFTER`、`DROP [INDEX|KEY|FOREIGN KEY|PRIMARY KEY|CHECK|CONSTRAINT]`、`RENAME [TO|AS|=|COLUMN|INDEX|KEY]`、`ALTER COLUMN SET|DROP DEFAULT`、`CREATE TABLE … LIKE`、`CREATE INDEX … USING BTREE|HASH`、`DROP INDEX … ON tbl`、视图 `ALGORITHM`/`SQL SECURITY`）与变量/参数（`@var`、`@@[global.|session.|local.]var`、`?` 占位符含帧/`LIMIT ?`/`LEAD(a,?)`、`SET @a = 1`/`SET @@x = 1` 语句子集）；TEMPORARY、分区管理、字符集/`CHAR BINARY`、COMMENT/生成列/FK、函数索引、视图 `DEFINER`/CHECK OPTION、`SET NAMES/PASSWORD/TRANSACTION`、`/*+ */` hint（本片起词法层拒绝）与高级 ALTER 显式拒绝）端到端 + canonical unparse（优先级感知）+ golden 全绿。账本 `docs/ACTION-TRANSLATION-MYSQL.md` |
 
 - **P2 MySQL 语料/fuzz（2026-12-13）**：`tests/my_corpus.rs` 对
   `tests/corpus/my_compat.txt`（579 distinct canonical statements，覆盖
@@ -1537,6 +1537,83 @@ HANDOFF「未提交 WIP」五文件审计完毕，pg_token_diff **10/10 全绿**
   生成物 62,156 → 62,519 行，sha256 `e63925aa…`（两次同 hash）。全量
   `cargo test -p dendro-parse`（16G 门禁）通过。
 
+### MySQL P2 第十八片：DDL 剩余 + 变量/参数（2026-12-13）
+
+- **DML 剩余转正**（20 个既有纯拒绝臂 → 直译）：`INSERT/REPLACE
+  LOW_PRIORITY/HIGH_PRIORITY/DELAYED`（`InsertStmt.priority`）、
+  `UPDATE <priority>`（`UpdateStmt.priority`）、DML 目标表
+  `INSERT/REPLACE … tbl PARTITION (p0, …)`（`InsertStmt.partition_names`，
+  上游动作同位）与 SELECT/DELETE/UPDATE 源 `… FROM t PARTITION (…)`
+  （`TableName.partition_names`，上游 `TableFactor`/`DELETE` 动作写
+  `tn.PartitionNames`）、`VALUES (DEFAULT)` / `INSERT … SET col = DEFAULT`
+  （`Expr::DefaultExpr{name:None}`，上游 `ast.DefaultExpr{}`）。
+- **DDL 剩余**：`ALTER TABLE` 可表达子集全家族——`ADD/MODIFY/CHANGE
+  [COLUMN]`（含 `FIRST`/`AFTER col`，`ColumnPosition` 新节点；ADD 的位置
+  拒绝一并转正）、`DROP [COLUMN|PRIMARY KEY|INDEX|KEY|FOREIGN KEY|
+  CHECK|CONSTRAINT]`、`RENAME [COLUMN a TO b|TO|=|AS tbl|INDEX|KEY a TO b]`
+  （`AlterTableSpec` 新字段 `new_column_name`/`name`/`new_table`/`position`，
+  新枚举值 ModifyColumn/ChangeColumn/AlterColumn/RenameColumn/RenameTable/
+  RenameIndex/DropIndex/DropPrimaryKey/DropForeignKey/DropCheck）、
+  `ALTER [COLUMN] col SET DEFAULT <literal|(expr)>|DROP DEFAULT`（单列
+  `ColumnDef` 承载，括号形态按惯例显式 `ParenthesesExpr`）、
+  `CREATE TABLE [IF NOT EXISTS] tbl (LIKE src)`（`CreateTableStmt.refer_table`，
+  括号形态归一无括号）、`CREATE [UNIQUE] INDEX … USING BTREE|HASH`
+  （`CreateIndexStmt.index_type` = `model.IndexType` 镜像；`IndexTypeOpt`
+  与 `IndexOption` 两入口上游同写字段，canonical 恒输出 `ON` 前位置）、
+  `DROP INDEX [IF EXISTS] i ON tbl`（新语句族 `Statement::DropIndex`）、
+  视图修饰 `ALGORITHM = UNDEFINED|MERGE|TEMPTABLE` / `SQL SECURITY
+  DEFINER|INVOKER`（`CreateViewStmt` 字段早已可表达；`DEFINER` 判断成本后
+  保持显式拒绝并文档化）。
+- **变量/参数**：`@var`（`VariableExpr`，名字保留原文仅去 `@`——上游不做
+  Lower）、`@@[global.|session.|local.]var`（名字 `strings.ToLower` + 前缀
+  剥离，`@@local.` 与 `@@session.` 同一节点）、`?` 占位符
+  （`ParamMarkerExpr`，上游 `NewParamMarkerExpr(offset)` 的 `Offset` 即
+  token 偏移；帧 `? PRECEDING/FOLLOWING`（第十七片两拒绝臂转正）、
+  `LIMIT ?`/`LIMIT ?, ?`、`LEAD/LAG(a, ?)` 同模式直译）、`SET @a = 1`/
+  `SET @@x = 1`/`SET [GLOBAL|SESSION|LOCAL] name = expr` 语句子集（新语句
+  族 `Statement::Set(SetStmt{variables})` + `VariableAssignment`，作用域
+  不进 AST——canonical 归一 `GLOBAL name = …` / 裸 `name = …`；`SetExpr`
+  的 `ON`/`BINARY` 直译为字符串 `ValueExpr`）。
+- **词法器**：新增 `?`（`paramMarker`）、`@name`/`@@a.b`（`singleAt`/
+  `doubleAtIdentifier` 整词 token，`@@` 含点链）、`:=`（`assignmentEq`；
+  裸 `:` 语法错误）、`ALGORITHM/MERGE/TEMPTABLE/UNDEFINED/DEFINER/INVOKER/
+  SECURITY/SQL/GLOBAL/LOCAL/SESSION/MODIFY/CHANGE/RENAME/TEMPORARY/NAMES/
+  TO/AFTER`（多为非保留字，经 `UnReservedKeyword` 仍可裸写作标识符）；
+  unparse `KEYWORDS` 反引号集合同步扩充。**`/*+ … */` optimizer hint 自本片
+  起词法层显式 Unsupported**（此前按普通注释静默跳过——无 hint 词法通道/
+  AST 节点，静默吞掉丢语义；`/*! … */` 仍按普通注释跳过的既有偏差不变）。
+- **保持精确拒绝**：`SET NAMES/CHARACTER SET`（上游 `ast.SetNames`/
+  `ast.SetCharset` 特殊名不进本片 AST；词法化 `NAMES` 后拒绝臂可达）、
+  `SET PASSWORD/TRANSACTION/RESOURCE GROUP/CONFIG/SESSION_STATES`（9 臂自
+  桩转拒绝）、`CREATE DEFINER = … VIEW`、引号变量名 `@'…'`（上游词法支持
+  ——`DEFINER` user@host 场景；本片不镜像 quoting 语义）、
+  `@a := b` 表达式赋值、`DEFAULT(col)`、`USING RTREE`/`HYPO` 索引类型、
+  `DROP HYPO INDEX`、`ALTER TABLE ADD (cols)`/表选项/分区管理（不变）。
+- **canonical 归一**（同一上游节点多拼写取一）：`RENAME AS/= → RENAME TO`、
+  `RENAME KEY → RENAME INDEX`、`DROP KEY → DROP INDEX`、
+  `DROP CONSTRAINT → DROP CHECK`、`MODIFY/CHANGE` 恒带 `COLUMN`、
+  `(LIKE t) → LIKE t`、`IndexOption` 位置 `USING` → `ON` 前、
+  `SET @@global.x → SET GLOBAL x`、`@@local.x → @@session.x`、
+  `SET @a := v → SET @a = v`、`SET SESSION/LOCAL x → SET x`、
+  `SET @@x = ON → SET x = 'ON'`。
+- **测试**：新增 `tests/my_dml_ddl_rest_roundtrip.rs` 22 个测试函数
+  （优先级/PARTITION/DEFAULT/ALTER 全族/CREATE LIKE/USING/DROP INDEX/
+  视图修饰/变量/?/SET 语句的 canonical 与 AST 形状断言 + 拒绝与语法边界
+  span 断言 + 多语句混合）；更新 `my_dml_roundtrip`/`my_dml_misc_roundtrip`/
+  `my_ddl_roundtrip`/`my_ddl_types_roundtrip`/`my_agg_join_rest_roundtrip`
+  的旧拒绝断言（转正形态移入正例或改仍拒绝形态）、
+  `dialect_diag_consistency`/`error_sqlstate` 的 PARTITION 样例改用 hint
+  样例。
+- **语料**：`tests/corpus/my_compat.txt` 579 → 639 distinct（+60），
+  checked 544 → 606（+62），gaps 35 → 33（`CREATE ALGORITHM = MERGE VIEW`
+  与帧 `?` 两条转 checked）。
+- **统计**：`TODO(adapt)` 1,287 → 1,238（−49：直译 31 + 转显式拒绝 18）；
+  `yyerror(` 651 → 682（+31：新纯拒绝臂 18 + 新直译臂内载荷防御 + 原
+  reject 消费位改防御 match）；已直译 539 → 590（+51）、纯拒绝 146 → 144
+  （−20 转直译 + 18 桩转拒绝）；动作臂 1,989 不变（无新产生式）。
+  生成物 62,519 → 63,357 行，sha256 `7304ecc8…`（`scripts/regen.sh
+  --check my` 字节一致）。全量 `bash -c 'ulimit -v 16777216;
+  CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-fail-fast'` 通过。
 
 ## 研究：点 3「类似 goyacc，造一个 Rust target 的 bison」——调研结论（2026-11-29）
 

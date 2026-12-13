@@ -31,7 +31,14 @@
 > `BIT_XOR`、方差族 `STDDEV_POP`/`STDDEV_SAMP`/`VAR_POP`/`VAR_SAMP`、
 > 窗口帧 `INTERVAL <expr> <unit>` 边界、无别名派生表；`LATERAL`/表函数/
 > 普通函数 `FILTER` 保持精确拒绝并核对上游语法边界）：**2026-12-13**
-> （第十七片）。
+> （第十七片）；DDL 剩余 + 变量/参数片（DML 剩余转正：INSERT/UPDATE/
+> REPLACE 的 `LOW_PRIORITY/HIGH_PRIORITY/DELAYED`、DML 目标表与 SELECT 源
+> 的 `PARTITION (…)`、`VALUES (DEFAULT)`；DDL 剩余：`ALTER TABLE` 的
+> `MODIFY`/`CHANGE`/`DROP` 全族/`RENAME`/`ALTER COLUMN SET|DROP DEFAULT`、
+> `CREATE TABLE … LIKE`、`CREATE INDEX … USING BTREE|HASH`、
+> `DROP INDEX … ON`、视图修饰 `ALGORITHM`/`SQL SECURITY`（`DEFINER` 保持
+> 拒绝）；变量/参数：`@var`、`@@[global.|session.|local.]var`、`?` 占位符
+> 与 `SET @a = 1`/`SET @@x = 1` 语句子集）：**2026-12-13**（第十八片）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -162,18 +169,18 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（聚合/窗口剩余 + JOIN 剩余片实测）：
-  `e63925aa0e35c7a6e747c3ce2700d20281d229eb2719281ac26727c9ef7fd571`，
-  生成物 **62,519 行**，`grep -c "TODO(adapt)"` = **1,287**，
-  `grep -c "yyerror("` = **651**（带 `unsupported: ` 前缀 **646**），
+- 同路径连续两次生成 **sha256 相同**（DDL 剩余 + 变量/参数片实测）：
+  `7304ecc8d4c782af129a7907e1ab4db0d3f25b6070e20d656b97b68254166ff6`，
+  生成物 **63,357 行**，`grep -c "TODO(adapt)"` = **1,238**，
+  `grep -c "yyerror("` = **682**（带 `unsupported: ` 前缀 **677**），
   `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,989**。
-  （算术补全 + CAST 剩余目标片后 hash 为 `fcb7933e…` / 62,156 行 / 1,297 /
-  638 / 633 / 1,989；本片把 10 个 `TODO(adapt)` 桩（位聚合 6 + 方差族 4）
-  直译，并把窗口帧 `INTERVAL` 边界 2 个纯拒绝臂转直译、移除无别名派生表
-  的动作内拒绝；直译动作内新增 15 处防御校验（4 处 DISTINCT 选项 +
-  10 处 OVER 载荷 + 1 处 TimeUnit 载荷）→ `yyerror(` 净 +13。
-  `TODO(adapt)` 净 −10；动作臂数不变（无新产生式，`JSON_*AGG`/`APPROX_*`
-  聚合与 `?` 帧边界等其余桩保持原样）。）
+  （聚合/窗口剩余 + JOIN 剩余片后 hash 为
+  `e63925aa…` / 62,519 行 / 1,287 / 651 / 646 / 1,989；本片把 49 个
+  `TODO(adapt)` 桩直译（31）或转显式拒绝（18），并把 20 个既有纯拒绝臂
+  转直译（含 `VALUES (DEFAULT)`、`PARTITION (…)`、帧/LIMIT 的 `?`、
+  ALTER 族 10 臂、`USING BTREE/HASH`、视图修饰 5 臂）→ `yyerror(` 净 +31
+  （新纯拒绝臂 18 + 新直译臂内的载荷防御校验 + 原 reject 消费位改防御
+  match）。`TODO(adapt)` 净 −49；动作臂数不变（无新产生式）。）
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -1177,7 +1184,83 @@ unparse 的 `KEYWORDS` 反引号集合（标识符位置 canonical 反引号化�
 | `ROWS INTERVAL DAY PRECEDING`（数量缺失） | Syntax（`DAY` 被当列名 `Expression`，span = `PRECEDING`） |
 | `JSON_ARRAYAGG`/`JSON_OBJECTAGG`/`APPROX_COUNT_DISTINCT`/`APPROX_PERCENTILE` | 仍为 `TODO(adapt)` 桩（本片范围外；未词法化，`JSON_ARRAYAGG(…)` 先落普通函数路径） |
 
-## 4. 已直译账本（539 臂 = 上片 527 + 聚合/窗口剩余 + JOIN 剩余片 12）
+### 3.17 DDL 剩余 + 变量/参数片（2026-12-13 第十八片）
+
+golden：`tests/my_dml_ddl_rest_roundtrip.rs`（22 个测试函数）。语料新增
+`tests/corpus/my_compat.txt` 的“DDL 剩余 + 变量/参数”段；gap 快照更新后
+35 → 33 个 gap（`CREATE ALGORITHM = MERGE VIEW` 与帧 `?` 两条转 checked，
+checked 544 → 606，distinct 579 → 639）。
+
+**DML 剩余转正**（既有纯拒绝臂 → 直译）：
+
+| 形态 | AST 形状 | canonical |
+|---|---|---|
+| `INSERT/REPLACE [LOW_PRIORITY\|HIGH_PRIORITY\|DELAYED] …` | `InsertStmt.priority`（上游 `Priority mysql.PriorityEnum` 同位写入） | 关键字紧随 `INSERT/REPLACE`、在 `IGNORE` 之前 |
+| `UPDATE [priority] [IGNORE] …` | `UpdateStmt.priority` | `UPDATE <priority> <IGNORE> tbl` |
+| `… tbl PARTITION (p0, p1)`（INSERT/REPLACE） | `InsertStmt.partition_names`（上游动作写 `InsertStmt.PartitionNames`） | 表名之后、VALUES/SELECT 之前 |
+| `… FROM t PARTITION (p0)`（SELECT/DELETE/UPDATE） | `TableName.partition_names`（上游 `TableFactor`/`DELETE` 动作写 `tn.PartitionNames`） | 表名之后 `PARTITION (…)` |
+| `VALUES (DEFAULT)` / `INSERT … SET col = DEFAULT` / `SET @@x = DEFAULT` | `Expr::DefaultExpr{name:None}`（上游 `ast.DefaultExpr{}`） | 恒 `DEFAULT` |
+
+**DDL 剩余**：
+
+| 形态 | AST 形状 |
+|---|---|
+| `ALTER TABLE … ADD/MODIFY/CHANGE … [FIRST\|AFTER col]` | `AlterTableSpec{tp: AddColumns/ModifyColumn/ChangeColumn, position: Option<ColumnPosition>}`（`ColumnPosition{tp, relative_column}` 新节点；第十六片前 ADD 的位置拒绝一并转正） |
+| `DROP [COLUMN\|PRIMARY KEY\|INDEX\|KEY\|FOREIGN KEY\|CHECK\|CONSTRAINT] …` | `AlterTableSpec{tp: DropColumn/DropPrimaryKey/DropIndex/DropForeignKey/DropCheck, name}`；`KEY`/`CONSTRAINT` 拼写同一节点（canonical 归一 `DROP INDEX`/`DROP CHECK`） |
+| `RENAME [COLUMN a TO b\|TO tbl\|= tbl\|AS tbl\|INDEX a TO b]` | `AlterTableSpec{tp: RenameColumn/RenameTable/RenameIndex, new_column_name/new_table/name}`；`RENAME [=\|AS]` 归一 `RENAME TO`、`RENAME KEY` 归一 `RENAME INDEX` |
+| `ALTER [COLUMN] col SET DEFAULT <signed-literal\|(expr)>` / `DROP DEFAULT` | `AlterTableSpec{tp: AlterColumn, new_columns: [ColumnDef{name, options: [DefaultValue?]}]}`；上游把默认值包成单列 `ColumnDef`（无类型形态 `Tp` 为零值）。括号形态的显式括号按本片惯例承载为 `ParenthesesExpr`（canonical 重建 `SET DEFAULT (…)`） |
+| `CREATE TABLE [IF NOT EXISTS] tbl [\|(] LIKE src[)]` | `CreateTableStmt{refer_table: Option<TableName>}`（上游 `ReferTable`）；括号形态 canonical 去括号 |
+| `CREATE [UNIQUE] INDEX … USING BTREE\|HASH …` | `CreateIndexStmt.index_type`（`model.IndexType` 镜像：`IndexTypeOpt` 与 `IndexOption: IndexType` 两个入口在上游写同一 `IndexOption.Tp`；canonical 恒输出 `ON` 之前的 `USING`） |
+| `DROP INDEX [IF EXISTS] name ON tbl` | `Statement::DropIndex(DropIndexStmt)`（新语句族；`LockAlg`/`HYPO` 变体仍拒绝） |
+| `CREATE … [ALGORITHM = UNDEFINED\|MERGE\|TEMPTABLE] [SQL SECURITY DEFINER\|INVOKER] VIEW …` | `CreateViewStmt.algorithm/security`（字段早已可表达；缺省值 canonical 不输出）。`DEFINER`（`auth.UserIdentity`）判断成本后保持显式拒绝（`VIEW DEFINER`），canonical 对非 `None` 的手工构造输出 unsupported 标记 |
+
+**变量/参数**：
+
+| 形态 | AST 形状 | canonical |
+|---|---|---|
+| `@var` | `Expr::VariableExpr{is_system:false}`（名字保留词法原文，仅去 `@`——上游不做 Lower） | `@name`（名字按标识符反引号化） |
+| `@@[global.\|session.\|local.]var` | `Expr::VariableExpr{is_system:true, is_global, explicit_scope}`（名字按上游动作 `strings.ToLower` 归一小写并剥前缀；`@@local.` 与 `@@session.` 同一节点） | `@@global.x` / `@@session.x` / 裸 `@@x`（按 `explicit_scope` 区分） |
+| `?` | `Expr::ParamMarkerExpr{offset}`（上游 `ast.NewParamMarkerExpr(offset)`：`Offset` 既是节点字段也是记录的 token 偏移） | 恒 `?`（无参数名） |
+| `SET @a = 1` / `SET @a := 2` | `Statement::Set(SetStmt{variables})`（`ast.SetStmt` 子集；`EqOrAssignmentEq` 两拼写同一节点，canonical 归一 `=`） | `SET @a = 1` |
+| `SET [GLOBAL\|SESSION\|LOCAL] name = expr` / `SET @@… = expr` | `VariableAssignment{is_system:true, is_global}`（作用域不进 AST，上游同形） | `GLOBAL name = …`（is_global）或裸 `name = …` |
+| `SET x = ON` / `SET x = BINARY` | `ValueExpr{Str("ON"/"BINARY")}`（上游 `NewValueExpr` 字符串） | `'ON'`/`'BINARY'` 字符串拼写 |
+
+`?` 的其他直译臂（同一 `NewParamMarkerExpr` 模式）：窗口帧
+`ROWS ? PRECEDING/FOLLOWING`（`FrameBound.expr`，第十七片的两个拒绝臂转
+正）、`LIMIT ?` / `LIMIT ?, ?`（`Limit.count/offset`）、
+`LEAD/LAG(a, ?[, default])`（`args[1]`）。
+
+**词法器**（§7 同步）：`?`（`paramMarker`）、`@name`/`@@[a.b]`（
+`singleAtIdentifier`/`doubleAtIdentifier`——`@@` 点链整词一个 token，语法
+动作剥前缀）、`:=`（`assignmentEq`）、视图修饰 `ALGORITHM/MERGE/TEMPTABLE/
+UNDEFINED/DEFINER/INVOKER/SECURITY/SQL`、`SET` 作用域 `GLOBAL/LOCAL/
+SESSION`、ALTER 族 `MODIFY/CHANGE/RENAME`、`TEMPORARY`、`NAMES`（`SET
+NAMES` 拒绝臂可达所需）、`TO`（保留字，RENAME 族）、`AFTER`
+（`ColumnPosition`）。
+
+**保持精确拒绝**（不静默）：
+
+| 形态 | 结果 |
+|---|---|
+| `/*+ … */` optimizer hint | **本片起词法层显式 Unsupported**（此前按普通注释静默跳过——无 hint 词法通道/AST 节点，静默吞掉会丢语义；span 覆盖整个注释）。`/*! … */` 可执行注释仍按普通注释跳过（既有偏差） |
+| `SET NAMES …` / `SET CHARACTER SET …` | `SET NAMES` / `SET CHARACTER SET / SET CHARSET`（上游 `ast.SetNames`/`SetCharset` 特殊名不进本片 AST；词法化 `NAMES` 后拒绝臂可达） |
+| `SET PASSWORD` / `SET [GLOBAL\|SESSION\|] TRANSACTION` / `SET RESOURCE GROUP` | 各自精确拒绝（`SetStmt` 其余 8 臂由桩转拒绝） |
+| `CREATE DEFINER = … VIEW` | `VIEW DEFINER`（引号 user@host 形态 `@'…'` 先被词法层引号变量名拒绝拦截） |
+| 引号变量名 `@'a b'` / `` @`a` `` / `@@"a"` | 词法层 Unsupported（上游词法支持——`DEFINER = 'root'@'localhost'` 场景；本片不镜像 quoting 语义，span 覆盖完整名字） |
+| `USING RTREE` / `HYPO` 索引类型 | Syntax（未词法化；`IndexTypeName` RTREE/HYPO 臂由桩转拒绝防线）/ `DROP HYPO INDEX` 同理 |
+| `@a := b`（表达式内赋值）与比较赋值 | 仍显式拒绝（`VariableExpr.Value` 载荷形态不进本片 AST） |
+| `DEFAULT(col)` | 仍显式拒绝（`DefaultExpr.name` 载荷形态不进本片 AST） |
+
+**canonical 归一要点**：同一上游节点的多拼写按一种形态重建——
+`RENAME AS/= → RENAME TO`、`RENAME KEY → RENAME INDEX`、`DROP KEY →
+DROP INDEX`、`DROP CONSTRAINT → DROP CHECK`、`MODIFY/CHANGE 无 COLUMN →
+带 COLUMN`、`LIKE (tbl) → LIKE tbl`、`IndexOption` 位置的 `USING` → `ON`
+之前、`SET @@global.x → SET GLOBAL x`、`@@local.x → @@session.x`、
+`SET @a := v → SET @a = v`、`MODIFY/CHANGE/ADD` 的 `ColumnKeywordOpt`
+恒输出。`ALTER TABLE … RENAME COLUMN a TO b` 的列名走
+`ColumnName`（与上游 `NewCIStr` 展平一致）。
+
+## 4. 已直译账本（590 臂 = 上片 539 + DDL 剩余 + 变量/参数片 51）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
 语法行号快照（后续片插入动作会移动行号；以生成注释里的行号为准）。
@@ -1679,6 +1762,76 @@ token，无新臂；`SimpleExpr pipes SimpleExpr` 的 CONCAT 拒绝臂保留为�
 `Double (22,-1)` / `Float (12,-1)` / `Json (4194304, 0)`（此前目标被拒、
 不可达）。
 
+
+DDL 剩余 + 变量/参数片新增 51 臂（`adapted 行`取生成注释；另有 7 个已直译
+臂做字段接线/防御升级：1348 INSERT、1377 REPLACE、2500/2501 UPDATE、531
+DELETE FROM、1793 TableFactor、384 CreateIndexStmt、88 ADD、510
+CreateViewStmt）：
+
+| yyn / 用户号 | 产生式 | adapted 行 |
+|---|---|---|
+| 88 / 87 | `AlterTableSpec: "ADD" ColumnKeywordOpt IfNotExists ColumnDef ColumnPosition`（接线 `position`） | 2518 |
+| 100 / 99 | `AlterTableSpec: "DROP" ColumnKeywordOpt IfExists ColumnName RestrictOrCascadeOpt`（既有直译，构造补新字段） | 2771 |
+| 101 / 100 | `AlterTableSpec: "DROP" "PRIMARY" "KEY"`（拒绝→直译） | 2813 |
+| 114 / 113 | `AlterTableSpec: "DROP" KeyOrIndex IfExists Identifier`（拒绝→直译） | 3007 |
+| 115 / 114 | `AlterTableSpec: "DROP" "FOREIGN" "KEY" Symbol`（拒绝→直译） | 3043 |
+| 119 / 118 | `AlterTableSpec: "MODIFY" ColumnKeywordOpt IfExists ColumnDef ColumnPosition`（拒绝→直译） | 3096 |
+| 120 / 119 | `AlterTableSpec: "CHANGE" ColumnKeywordOpt IfExists ColumnName ColumnDef ColumnPosition`（拒绝→直译） | 3149 |
+| 121 / 120 | `AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" SignedLiteral`（桩→直译） | 3212 |
+| 122 / 121 | `AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" '(' Expression ')'`（桩→直译） | 3262 |
+| 123 / 122 | `AlterTableSpec: "ALTER" ColumnKeywordOpt ColumnName "DROP" "DEFAULT"`（桩→直译） | 3316 |
+| 124 / 123 | `AlterTableSpec: "RENAME" "COLUMN" Identifier "TO" Identifier`（桩→直译） | 3357 |
+| 125 / 124 | `AlterTableSpec: "RENAME" "TO" TableName`（桩→直译） | 3393 |
+| 126 / 125 | `AlterTableSpec: "RENAME" EqOpt TableName`（桩→直译） | 3425 |
+| 127 / 126 | `AlterTableSpec: "RENAME" "AS" TableName`（桩→直译） | 3458 |
+| 128 / 127 | `AlterTableSpec: "RENAME" KeyOrIndex Identifier "TO" Identifier`（桩→直译） | 3491 |
+| 138 / 137 | `AlterTableSpec: "DROP" CheckConstraintKeyword Identifier`（桩→拒绝） | 3625 |
+| 171 / 170 | `ColumnPosition: "FIRST"`（桩→直译） | 3886 |
+| 172 / 171 | `ColumnPosition: "AFTER" ColumnName`（桩→直译） | 3898 |
+| 177 / 176 | `PartitionNameList: Identifier`（桩→直译） | 3976 |
+| 178 / 177 | `PartitionNameList: PartitionNameList ',' Identifier`（桩→直译） | 3986 |
+| 384 / 383 | `CreateIndexStmt: … IndexTypeOpt …`（接线 `index_type`） | 6489 |
+| 419 / 418 | `CreateTableStmt: … LikeTableWithOrWithoutParen …`（拒绝→直译 `ReferTable`） | 6929 |
+| 508 / 507 | `LikeTableWithOrWithoutParen: "LIKE" TableName`（桩→直译） | 7877 |
+| 509 / 508 | `LikeTableWithOrWithoutParen: '(' "LIKE" TableName ')'`（桩→直译） | 7894 |
+| 514 / 513 | `ViewAlgorithm: "ALGORITHM" "=" "UNDEFINED"`（拒绝→直译） | 8059 |
+| 515 / 514 | `ViewAlgorithm: "ALGORITHM" "=" "MERGE"`（拒绝→直译） | 8069 |
+| 516 / 515 | `ViewAlgorithm: "ALGORITHM" "=" "TEMPTABLE"`（拒绝→直译） | 8078 |
+| 520 / 519 | `ViewSQLSecurity: "SQL" "SECURITY" "DEFINER"`（拒绝→直译） | 8119 |
+| 521 / 520 | `ViewSQLSecurity: "SQL" "SECURITY" "INVOKER"`（拒绝→直译） | 8128 |
+| 531 / 530 | `DeleteWithoutUsingStmt: "DELETE" … "FROM" TableName PartitionNameListOpt …`（接线 `partition_names`） | 8103 |
+| 540 / 539 | `DropIndexStmt: "DROP" "INDEX" IfExists Identifier "ON" TableName …`（桩→直译，新 `Statement::DropIndex`） | 8701 |
+| 541 / 540 | `DropIndexStmt: "DROP" "HYPO" …`（桩→拒绝） | 8742 |
+| 786 / 785 | `IndexType: "USING" IndexTypeName`（拒绝→直译） | 11713 |
+| 788 / 787 | `IndexTypeName: "BTREE"`（桩→直译） | 11734 |
+| 789 / 788 | `IndexTypeName: "HASH"`（桩→直译） | 11742 |
+| 790 / 789 | `IndexTypeName: "RTREE"`（桩→拒绝） | 11751 |
+| 791 / 790 | `IndexTypeName: "HYPO"`（桩→拒绝） | 11759 |
+| 1348 / 1347 | `InsertIntoStmt: "INSERT" …`（接线 `priority`/`partition_names`） | 12326 |
+| 1372 / 1371 | `ExprOrDefault: "DEFAULT"`（拒绝→直译 `DefaultExpr`） | 12752 |
+| 1377 / 1376 | `ReplaceIntoStmt: "REPLACE" …`（接线 `priority`/`partition_names`） | 12796 |
+| 1436 / 1435 | `SimpleExpr: "?"`（拒绝→直译 `ParamMarkerExpr`） | 15113 |
+| 1437 / 1436 | `SimpleExpr: Variable`（拒绝→直译） | 15130 |
+| 1750 / 1749 | `WindowFrameStart: "?" "PRECEDING"`（拒绝→直译） | 19004 |
+| 1757 / 1756 | `WindowFrameBound: "?" "FOLLOWING"`（拒绝→直译） | 19118 |
+| 1777 / 1776 | `OptLeadLagInfo: ',' "?" OptLLDefault`（拒绝→直译） | 20248 |
+| 1793 / 1792 | `TableFactor: TableName PartitionNameListOpt …`（接线 `partition_names`） | 20632 |
+| 1797 / 1796 | `PartitionNameListOpt: "PARTITION" '(' PartitionNameList ')'`（拒绝→直译） | 20768 |
+| 1839 / 1838 | `LimitOption: "?"`（拒绝→直译） | 21312 |
+| 1910 / 1909 | `SetStmt: "SET" VariableAssignmentList`（桩→直译，新 `Statement::Set`） | 21695 |
+| 1911–1919 / 1910–1918 | `SetStmt` 其余 9 臂（PASSWORD/TRANSACTION/CONFIG/SESSION_STATES/RESOURCE GROUP）（桩→拒绝） | 21721–21803 |
+| 1938 / 1937 | `SetExpr: "ON"`（桩→直译） | 21976 |
+| 1939 / 1938 | `SetExpr: "BINARY"`（桩→直译） | 21985 |
+| 1944 / 1943 | `VariableName: Identifier '.' Identifier`（桩→直译） | 22007 |
+| 1948–1953 / 1947–1952 | `VariableAssignment`：VariableName / GLOBAL / SESSION / LOCAL / @@ / @ 六臂（桩→直译） | 22030–22151 |
+| 1954–1958 / 1953–1957 | `VariableAssignment`：NAMES ×4 / CharsetKw 五臂（桩→拒绝） | 22157–22207 |
+| 1965 / 1964 | `VariableAssignmentList: VariableAssignment`（桩→直译） | 22211 |
+| 1966 / 1965 | `VariableAssignmentList: VariableAssignmentList ',' …`（桩→直译） | 22224 |
+| 1969 / 1968 | `SystemVariable: doubleAtIdentifier`（桩→直译） | 22258 |
+| 1970 / 1969 | `UserVariable: singleAtIdentifier`（桩→直译） | 22295 |
+| 2500 / 2499 | `UpdateStmtNoWith: "UPDATE" … TableRef …`（接线 `priority`） | 28493 |
+| 2501 / 2500 | `UpdateStmtNoWith: "UPDATE" … TableRefs …`（接线 `priority`） | 28580 |
+
 ### 4.1 已直译动作内的防御性拒绝（407 处 + 第十四/十五/十六片新增 40+29+5 处）
 
 > 第十四片（DDL 类型片）与第十五片（DML/查询杂项片）的防御校验按片归入
@@ -1830,7 +1983,7 @@ DML/查询杂项片：19 条原纯拒绝臂与 6 个原 `TODO(adapt)` 桩转直�
 移除 derived-table-alias 1 处；纯拒绝 148 → 146（帧 `INTERVAL` 2 臂转
 直译；帧 `?` 2 臂保留纯拒绝），防御 487 → 502。
 
-## 5. 显式拒绝臂（146 臂）
+## 5. 显式拒绝臂（144 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -1845,9 +1998,9 @@ GROUP_CONCAT 臂/`Literal` 的 hex 臂/`SimpleExpr` 的行构造两臂），表�
 | `Expression` | 3 | 669, 671, 674 | @var:= / XOR / MATCH…AGAINST（`IS TRUE|FALSE|UNKNOWN` 已直译） |
 | `BoolPri` | 1 | 706 | comparison @var（`CompareOp AnyOrAll SubSelect` 已直译） |
 | `PredicateExpr` | 3 | 735–737 | ILIKE / REGEXP / MEMBER OF（IN subquery 已直译） |
-| `SimpleExpr` | 17 | 1428, 1433–1434, 1436–1437, 1443–1444, 1446, 1450–1462（CASE/CAST/CONVERT/FunctionCallKeyword/子查询/EXISTS/普通函数窗口/聚合 FILTER/WindowFuncCall/行构造已转直译；1452–1454 为未词法化 CAST 目标类型；1443 区段的 `\|\|` CONCAT 臂自算术补全片起不可达——词法器恒产出 `pipesAsOr`，臂保留为防线） | 非关键字函数/参数/变量/`\|\|`（防线）/CAST 目标类型/CONVERT USING/COLLATE/JSON/普通函数 FILTER 等 |
+| `SimpleExpr` | 15 | 1428, 1433–1434, 1443–1444, 1446, 1450–1462（CASE/CAST/CONVERT/FunctionCallKeyword/子查询/EXISTS/普通函数窗口/聚合 FILTER/WindowFuncCall/行构造已转直译；1452–1454 为未词法化 CAST 目标类型；1443 区段的 `\|\|` CONCAT 臂自算术补全片起不可达——词法器恒产出 `pipesAsOr`，臂保留为防线） | 非关键字函数/`\|\|`（防线）/CAST 目标类型/CONVERT USING/COLLATE/JSON/普通函数 FILTER 等（参数 `?` 1436 与变量 1437 自 DDL 剩余片直译） |
 | `CastType` | 1 | 1653 | `CAST target type (VECTOR)`（`YEAR/JSON/DOUBLE/FLOAT/REAL` 已直译；1639 `BINARY` 第十四片已直译，本行同步修正） |
-| `WindowFrameStart`/`WindowFrameBound` | 2 | 1750, 1757 | WINDOW frame parameter（`?` 未词法化，先报 Syntax；`INTERVAL` 边界 2 臂 1751/1758 已于第十七片直译） |
+| ~~`WindowFrameStart`/`WindowFrameBound`~~ | ~~2~~ | ~~1750, 1757~~ | ~~WINDOW frame parameter（`?`）~~ → 直译（DDL 剩余片：`?` 词法化，`FrameBound.expr` 装 `ParamMarkerExpr`） |
 | `ArrayKwdOpt` | 1 | 1464 | `CAST ... ARRAY` |
 | ~~`SumExpr`~~ | ~~1~~ | ~~1576~~ | ~~GROUP_CONCAT（ORDER BY inside aggregate）~~ → 直译（聚合内 ORDER BY/SEPARATOR 入 AST；OVER 形态转为动作内显式拒绝） |
 | `Literal` | 4 | 1385, 1387–1389 | UNDERSCORE_CHARSET / bit（hex 1386 已直译） |
@@ -1856,12 +2009,12 @@ GROUP_CONCAT 臂/`Literal` 的 hex 臂/`SimpleExpr` 的行构造两臂），表�
 | `FunctionCallGeneric` | 1 | 1599 | `schema-qualified function call`（`Identifier '.' Identifier …`） |
 | ~~`SelectStmtFromDualTable`~~ | ~~1~~ | ~~1690~~ | ~~`SELECT … FROM DUAL`~~ → 直译（DUAL 不进 AST，canonical 省略） |
 | `SelectStmtOpt` | 8 | 1842, 1844–1850 | table hints / priority / SQL_* / STRAIGHT_JOIN（DISTINCT/ALL 已直译） |
-| `LimitOption` | 1 | 1829 | LIMIT parameter marker（`?`） |
+| ~~`LimitOption`~~ | ~~1~~ | ~~1829~~ | ~~LIMIT parameter marker（`?`）~~ → 直译（`Limit.count/offset` 装 `ParamMarkerExpr`；`OptLeadLagInfo` 的 `?` 臂 1777 同片转直译） |
 | `SelectStmtLimit` | 1 | 1839 | FETCH FIRST/NEXT … ONLY |
 | `SelectLockOpt` | 8 | 1870–1877 | FOR UPDATE/SHARE / NOWAIT / WAIT / SKIP LOCKED / LOCK IN SHARE MODE |
 | `SelectStmtIntoOption` | 1 | 1864 | INTO OUTFILE |
 | `AsOfClauseOpt` | 1 | 761 | AS OF TIMESTAMP |
-| `PartitionNameListOpt` | 1 | 1787 | PARTITION 选择 |
+| ~~`PartitionNameListOpt`~~ | ~~1~~ | ~~1787~~ | ~~PARTITION 选择~~ → 直译（DDL 剩余片：`Item::Strings` 写入 `TableName/InsertStmt.partition_names`） |
 | `IndexHintListOpt` | 1 | 1808 | index hint |
 | `TableSampleOpt` | 2 | 1693–1694 | TABLESAMPLE |
 | `TableFactor` | 5 | 1794, 2941–2944 | 括号表引用 / LATERAL 派生表 / 表函数（`SubSelect TableAsNameOpt` 已直译） |
@@ -1871,25 +2024,25 @@ GROUP_CONCAT 臂/`Literal` 的 hex 臂/`SimpleExpr` 的行构造两臂），表�
 | ~~`PriorityOpt`~~ | ~~1~~ | ~~1651~~ | ~~statement priority~~ → 直译（原样上传） |
 | ~~`QuickOptional`~~ | ~~1~~ | ~~1664~~ | ~~QUICK modifier~~ → 直译（`DeleteStmt.quick`） |
 | `TableOptimizerHintsOpt` | 1 | 1857 | table optimizer hint |
-| `ExprOrDefault` | 1 | 1372 | DEFAULT value |
+| ~~`ExprOrDefault`~~ | ~~1~~ | ~~1372~~ | ~~DEFAULT value~~ → 直译（`Expr::DefaultExpr{name:None}`；`DEFAULT(col)` 走 SimpleExpr 1459 的独立拒绝臂） |
 | ~~`ColumnSetValueList`~~ | ~~2~~ | ~~1373–1374~~ | ~~INSERT ... SET~~ → 直译（`Setlist` 形态） |
 | ~~`InsertValues`~~ | ~~1~~ | ~~1361~~ | ~~INSERT ... SET~~ → 直译 |
 | ~~`DeleteWithoutUsingStmt`~~ | ~~1~~ | ~~532~~ | ~~multi-table DELETE~~ → 直译（`before_from: true`；动作内 `DELETE IGNORE` 拒绝同步移除） |
 | ~~`DeleteWithUsingStmt`~~ | ~~1~~ | ~~533~~ | ~~multi-table DELETE (USING)~~ → 直译（`before_from: false`） |
 | ~~`DeleteFromStmt`~~ | ~~1~~ | ~~537~~ | ~~WITH clause (CTE)（仅多表 USING 形态）~~ → 直译 |
 | ~~`UpdateStmtNoWith`~~ | ~~1~~ | ~~2500~~ | ~~multi-table UPDATE~~ → 直译（ORDER BY/LIMIT 自扩展片起直译） |
-| `AlterTableSpec` | 10 | 83, 89–92, 101, 114–115, 119–120 | ALTER table option / ADD (columns) / ADD constraint / ADD vector index / ADD PARTITION / DROP PRIMARY KEY / DROP INDEX / DROP FOREIGN KEY / MODIFY / CHANGE |
+| `AlterTableSpec` | 5 | 83, 89, 91, 92, 138 | ALTER table option / ADD (columns) / ADD vector index / ADD PARTITION / DROP CHECK\|CONSTRAINT（DROP PRIMARY KEY / DROP INDEX / DROP FOREIGN KEY / MODIFY / CHANGE 已直译；ALTER COLUMN ×3 与 RENAME ×5 自桩直译/拒绝；138 为 DDL 剩余片新增拒绝臂） |
 | `ColumnOption` | 14 | 283, 285–287, 291–300 | AUTO_INCREMENT / clustered PK / UNIQUE GLOBAL/LOCAL / SERIAL / ON UPDATE / COMMENT / CHECK / GENERATED / REFERENCES / COLLATE / COLUMN_FORMAT / STORAGE / AUTO_RANDOM |
 | `ConstraintElem` | 3 | 320, 323–324 | FULLTEXT / FOREIGN KEY / CHECK |
 | `ConstraintVectorIndex` | 1 | 2292 | VECTOR INDEX |
 | `ConstraintWithVectorIndex` | 1 | 2294 | VECTOR INDEX |
 | `IndexNameAndTypeOpt` | 2 | 782–783 | index type (USING/TYPE) |
 | `IndexOptionList` | 1 | 772 | index option |
-| `IndexType` | 2 | 786–787 | index type (USING/TYPE) |
+| `IndexType` | 1 | 787 | index type (TYPE)（`USING` 臂 786 已直译；`TYPE` 未词法化，臂为防线；`IndexTypeName` 的 RTREE/HYPO 两臂自桩转拒绝） |
 | `IndexKeyTypeOpt` | 3 | 398–400 | SPATIAL / FULLTEXT / VECTOR |
 | `IndexPartSpecification` | 1 | 390 | functional index part |
 | `IndexLockAndAlgorithmOpt` | 4 | 392–395 | index algorithm/lock option |
-| `CreateTableStmt` | 1 | 419 | CREATE TABLE ... LIKE |
+| ~~`CreateTableStmt`~~ | ~~1~~ | ~~419~~ | ~~CREATE TABLE ... LIKE~~ → 直译（`CreateTableStmt.refer_table`；`LikeTableWithOrWithoutParen` 两臂 508/509 自桩直译） |
 | `CreateTableSelectOpt` | 4 | 500–503 | CREATE TABLE ... SELECT |
 | `DuplicateOpt` | 2 | 495–496 | CREATE TABLE ... SELECT modifier |
 | `OnCommitOpt` | 2 | 421–422 | ON COMMIT clause |
@@ -1899,7 +2052,11 @@ GROUP_CONCAT 臂/`Literal` 的 hex 臂/`SimpleExpr` 的行构造两臂），表�
 | `TableOption` | 3 | 2304–2306 | table charset / collation / AUTO_INCREMENT |
 | `NumericType` | 2 | 2373–2374 | floating-point / BIT type |
 | `FieldOpts` | 1 | 2462 | UNSIGNED/SIGNED/ZEROFILL |
-| `CreateViewStmt` | 1 | 510 | CREATE VIEW statement |
+| `CreateViewStmt` | 1 | 510 | CREATE VIEW statement（`ViewAlgorithm`/`ViewSQLSecurity` 的非空臂 514–516/520–521 已直译；`ViewDefiner` 513 区段保持拒绝） |
+| `IndexTypeName` | 2 | 790–791 | index type name (RTREE/HYPO)（DDL 剩余片自桩转拒绝；未词法化，臂为防线） |
+| `DropIndexStmt` | 1 | 541 | DROP HYPO INDEX（DDL 剩余片自桩转拒绝；`HYPO` 未词法化，臂为防线） |
+| `SetStmt` | 9 | 1911–1919 | SET PASSWORD / PASSWORD FOR / GLOBAL\|SESSION\|(空) TRANSACTION / CONFIG ×2 / SESSION_STATES / RESOURCE GROUP（DDL 剩余片自桩转拒绝；arm1 `SET <VariableAssignmentList>` 已直译） |
+| `VariableAssignment` | 5 | 1954–1958 | SET NAMES ×3 形态 + NAMES DEFAULT + SET CHARACTER SET/CHARSET（上游 `ast.SetNames`/`ast.SetCharset` 特殊名不进本片 AST；DDL 剩余片自桩转拒绝） |
 
 CASE/CAST 片新增 9 臂（`CastType` 7 + `ArrayKwdOpt` 1 + CAST 主臂 ARRAY 1），
 并把 CASE/CAST/CONVERT/`SimpleExpr: FunctionCallKeyword` 四臂转直译。
@@ -1918,6 +2075,12 @@ FILTER 与 3 条 CAST `identifier` 目标臂）+ 1（`FunctionCallGeneric` 的
 聚合/窗口剩余 + JOIN 剩余片：146 臂 = 148 − 2（窗口帧 `INTERVAL`
 PRECEDING/FOLLOWING 2 臂转直译；帧 `?` 2 臂保留；无别名派生表为动作内
 移除拒绝，不计入）。
+DDL 剩余 + 变量/参数片：144 臂 = 146 − 20（转直译：`PARTITION (…)`、
+`VALUES (DEFAULT)`、帧 `?` ×2、`LIMIT ?`、`LEAD/LAG ?`、`SimpleExpr` 的
+`?`/`Variable`、ALTER 族 5、`USING` 索引类型、`CREATE TABLE … LIKE`、
+视图 `ALGORITHM` ×3 + `SQL SECURITY` ×2）+ 18（`SetStmt` 其余 9 臂、
+`VariableAssignment` NAMES/CHARSET 5 臂、`IndexTypeName` RTREE/HYPO 2、
+`DropIndexStmt` HYPO、`AlterTableSpec` DROP CHECK——全部自桩转拒绝）。
 
 > 注意：其中 WINDOW / TABLESAMPLE / index hint 等族**当前词法器不识别其首
 > 关键字**（见 §7），实际输入会先得到语法错误；这些拒绝臂是词法器扩展后的
@@ -2013,12 +2176,32 @@ PRECEDING/FOLLOWING 2 臂转直译；帧 `?` 2 臂保留；无别名派生表为
 > `table function in FROM`；`LATERAL (SELECT 1) d` 与
 > `t1 JOIN LATERAL …` → `LATERAL derived table`；`GROUP_CONCAT(… ORDER BY …)
 > OVER (…)` → `GROUP_CONCAT ... OVER`；单边界 `ROWS 1 FOLLOWING`、
-> `BETWEEN` 缺 `AND`、帧 `?`、`ROWS INTERVAL DAY PRECEDING`（数量缺失）→
-> Syntax。
+> `BETWEEN` 缺 `AND`、`ROWS INTERVAL DAY PRECEDING`（数量缺失）→
+> Syntax。（帧 `?` 同片还是 Syntax，第十八片起转直译。）
 > 自本片起**不再可达**（已转直译/移除拒绝）：`BIT_AND/BIT_OR/BIT_XOR`、
 > `STDDEV_POP/STDDEV_SAMP/VAR_POP/VAR_SAMP` 聚合（含 `DISTINCT`/`ALL`
 > 与 `OVER` 窗口）、窗口帧 `INTERVAL <expr> <unit>` 边界、无别名派生表
 > `FROM (SELECT …)`（含 JOIN/逗号清单/集合运算内）。
+> DDL 剩余 + 变量/参数片后新增可达（测试断言，消息见 §3.17）：
+> `/*+ … */` → 词法层 `table optimizer hint (/*+ ... */)`（此前按注释
+> 静默跳过——本片转为显式拒绝）；`SET NAMES …` / `SET CHARACTER SET …` →
+> 精确拒绝（词法化 `NAMES` 后可达）；`CREATE DEFINER = CURRENT_USER VIEW`
+> → `VIEW DEFINER`；`SET @'a b'` → 词法层 `quoted variable name`；
+> `USING RTREE` → Syntax；`DROP INDEX i`（缺 ON）→ Syntax；
+> `UPDATE t SET @a := 1` → Syntax（左值必须是 ColumnName）；裸 `@` →
+> Syntax。自本片起**不再可达**（已转直译）：`INSERT/UPDATE/REPLACE` 的
+> `LOW_PRIORITY/HIGH_PRIORITY/DELAYED`、DML 目标表与 SELECT 源的
+> `PARTITION (…)`、`VALUES (DEFAULT)` / `SET col = DEFAULT`、ALTER TABLE
+> 的 `MODIFY`/`CHANGE`/`DROP PRIMARY KEY`/`DROP INDEX`/`DROP FOREIGN KEY`/
+> `RENAME`（全形态）/`ALTER COLUMN SET\|DROP DEFAULT`、`ADD … FIRST/AFTER`、
+> `CREATE TABLE … LIKE`、`CREATE INDEX … USING BTREE\|HASH`、
+> `DROP INDEX … ON`、`ALGORITHM`/`SQL SECURITY` 视图修饰、帧 `?`、
+> `LIMIT ?`、`LEAD/LAG(a, ?)`、`@var`/`@@var` 表达式与 `SET @a = 1`/
+> `SET @@x = 1` 语句。`ALGORITHM`/`SECURITY`/`SQL`/`GLOBAL`/`LOCAL`/
+> `SESSION`/`MODIFY`/`TEMPORARY`/`NAMES`/`DEFINER`/`INVOKER`/`MERGE`/
+> `TEMPTABLE`/`UNDEFINED` 等自本片词法化（多为非保留字，canonical unparse
+> 的 `KEYWORDS` 反引号集合同步扩充；裸写作列名需反引号才能保持 canonical
+> 稳定）。`?` 自本片词法化（`paramMarker`）。
 
 ## 6. 剩余桩与风险表
 
@@ -2244,6 +2427,10 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | 项 | TiDB/MySQL | 本片 | 影响 |
 |---|---|---|---|
 | 关键字集 | 数百个保留/非保留字 | `SELECT/FROM/WHERE/AS/TRUE/FALSE/NULL/DUAL` + WHERE 片 `AND/OR/NOT/DISTINCT/IS/LIKE/IN/BETWEEN/ESCAPE` + ORDER/LIMIT 片 `ALL/ORDER/BY/ASC/DESC/LIMIT/OFFSET` + JOIN 片 `JOIN/INNER/LEFT/RIGHT/CROSS/OUTER/ON/NATURAL/USING/STRAIGHT_JOIN/FULL/LATERAL` + GROUP/HAVING/聚合片 `GROUP/HAVING/WITH/ROLLUP/OVER/AVG/SUM/MIN/MAX`（`COUNT`/`GROUP_CONCAT` 仅在紧跟 `(` 时成为 `builtinCount`/`builtinGroupConcat`；聚合/JOIN 剩余片起 `BIT_AND/BIT_OR/BIT_XOR/STDDEV_POP/STDDEV_SAMP/VAR_POP/VAR_SAMP` 同款仅在紧跟 `(` 时成为 `builtin*`，非 `(` 位置仍是标识符）+ 查询组合片 `RECURSIVE/ANY/SOME`（`ALL` 已在前；`EXISTS` 为 DDL 片既有）+ 集合运算片 `UNION/INTERSECT/EXCEPT/TABLE/VALUES/ROW` + DML 片 `INSERT/INTO/UPDATE/SET/DELETE/REPLACE/DUPLICATE/KEY/IGNORE/QUICK/LOW_PRIORITY/HIGH_PRIORITY/DELAYED/VALUE/DEFAULT/PARTITION` + 算术/一元/函数片 `CASE/WHEN/THEN/ELSE/END/COALESCE/CAST`（`CAST` 恒产出 `builtinCast`）+ CASE/CAST 片 `CONVERT/CHAR/SIGNED/UNSIGNED/DATE/DATETIME/TIME/TIMESTAMP/ARRAY` + 上下文 token `FILTER`（仅 `)` 后紧跟 `(`）与实参位置的 `VARIADIC`（仅用于显式拒绝）+ 窗口/关键字函数片 `WINDOW/ROWS/RANGE/GROUPS/UNBOUNDED/PRECEDING/FOLLOWING/CURRENT/UNKNOWN/ROW_NUMBER/RANK/DENSE_RANK/CUME_DIST/PERCENT_RANK/NTILE/LEAD/LAG/FIRST_VALUE/LAST_VALUE/NTH_VALUE/RESPECT/NULLS/FIRST/LAST/MOD` + DDL 片 `CREATE/TABLE/INDEX/DROP/ALTER/ADD/COLUMN/VIEW/IF/EXISTS/PRIMARY/UNIQUE/DEFAULT/ENGINE/INT/INTEGER/BIGINT/VARCHAR/TEXT/BOOLEAN/BOOL/DECIMAL/CONSTRAINT/FOREIGN/REFERENCES/CHECK/GENERATED/ALWAYS/AUTO_INCREMENT/COMMENT/CHARACTER/CHARSET/COLLATE/BTREE/HASH` + DDL 类型片 `TINYINT/SMALLINT/MEDIUMINT/MIDDLEINT/INT1..INT8/NUMERIC/FIXED/FLOAT/REAL/PRECISION/DOUBLE/FLOAT4/FLOAT8/BINARY/VARBINARY/TINYBLOB/BLOB/MEDIUMBLOB/LONGBLOB/TINYTEXT/MEDIUMTEXT/LONGTEXT/ZEROFILL/ENFORCED` 与显式拒绝用 `ENUM/JSON/BIT/YEAR/VECTOR` + DML/查询杂项片 `SEPARATOR` + 算术补全片 `DIV/INTERVAL`（保留字）、
+  DDL 剩余 + 变量/参数片 `ALGORITHM/MERGE/TEMPTABLE/UNDEFINED/DEFINER/
+  INVOKER/SECURITY/SQL/GLOBAL/LOCAL/SESSION/MODIFY/CHANGE/RENAME/TEMPORARY/
+  NAMES/TO/AFTER`（多为非保留字——经 `Identifier: UnReservedKeyword` 仍可
+  裸写作标识符；`TO`/`SQL` 是保留字）、
   时间单位族（简单单位 `MICROSECOND/SECOND/MINUTE/HOUR/DAY/WEEK/MONTH/
   QUARTER` 与 `SQL_TSI_*` 8 词为非保留字、复合单位 `SECOND_MICROSECOND/
   MINUTE_MICROSECOND/MINUTE_SECOND/HOUR_MICROSECOND/HOUR_SECOND/
@@ -2272,6 +2459,9 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | 注释 | `-- `（需空白）、`#`、`/* */`、`/*! */` 可执行 | 前三种按注释跳过；`/*! */` 也按普通注释 | 版本注释不执行 |
 | 语句起始 TiDB 关键字 | TiDB 专有语句 | 语句起始（含 `;` 后）的单关键字与双词前缀（如 `CREATE PLACEMENT`）显式 Unsupported；其他位置为标识符 | 不误伤 `SELECT admin` / `CREATE TABLE binding` |
 | i64 溢出 | 上游可能为 uint64/decimal | Syntax 错误 | 见 §6.2 |
+
+| `?` / `@var` / `@@var` / `:=` | `paramMarker` / `singleAtIdentifier`、`doubleAtIdentifier`（词法支持引号名） / `assignmentEq` | `?` 直出；`@`/`@@` 整词一个 token（`@@` 含 `.` 链，如 `@@session.sql_mode`），载荷为含 `@` 的原文（动作剥前缀并 Lower）；`:=` 直出（裸 `:` 语法错误） | `SELECT @a`/`@@x`/`?` 与 `SET @a = 1`/`SET @@x = 1` 可达；引号变量名 `@'…'`/`` @`…` `` 显式 Unsupported（上游词法支持——`DEFINER = 'root'@'localhost'` 场景；本片不镜像 quoting 语义） |
+| `/*+ … */` | optimizer hint（`hintComment` token + hint 语法） | 显式 Unsupported（span = 整个注释） | 第十八片前按普通注释**静默跳过**（丢语义）；本片起拒绝。`/*! … */` 仍按普通注释跳过（既有偏差） |
 
 ## 8. unparse 覆盖矩阵（`my::unparse`）
 
@@ -2303,6 +2493,16 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | `BetweenExpr` | `e [NOT] BETWEEN a AND b` | |
 | `PatternLikeOrIlikeExpr` | `e [NOT] LIKE p [ESCAPE 'c']` | 缺省 escape `\\` 省略 ESCAPE；非缺省按单字符输出；`is_like=false`（不可由解析产生）输出占位注释 |
 | `AggregateFuncExpr` | `COUNT(*)` / `COUNT(e)` / `SUM(e)` / `MIN(e)` / `MAX(e)` / `AVG(e)` / `BIT_AND(e)` / `BIT_OR(e)` / `BIT_XOR(e)` / `STDDEV_POP(e)` / `STDDEV_SAMP(e)` / `VAR_POP(e)` / `VAR_SAMP(e)` / `GROUP_CONCAT([DISTINCT] e, … [ORDER BY …] [SEPARATOR 's'])` | 函数名大写；`DISTINCT` 前缀按 AST 重建；`f=count && args=[Int(1)]` 统一输出 `COUNT(*)`（上游 `COUNT(*)`/`COUNT(1)` 同构）；`filter` 非空追加 `FILTER (WHERE …)`；GROUP_CONCAT 把末位实参当分隔符（缺省 `','` 省略 `SEPARATOR`，再解析仍合成同一 AST），聚合内 `order` 输出 `ORDER BY …` |
+| `Expr::DefaultExpr` | `DEFAULT` | 无名形态（`VALUES (DEFAULT)` / `SET col = DEFAULT`）；带列名形态输出占位注释 |
+| `Expr::ParamMarkerExpr` | `?` | canonical 无参数名；`offset` 即 token 偏移 |
+| `Expr::VariableExpr` | `@name` / `@@x` / `@@global.x` / `@@session.x` | 系统变量按 `is_global`/`explicit_scope` 选拼写（`@@local.` 归一 `@@session.`）；名字按标识符反引号化；`SetStmt` 里系统变量输出 `GLOBAL name = …`（is_global）或裸 `name = …` |
+| `Statement::Set` | `SET @a = 1, GLOBAL x = 'y'` | `ast.SetStmt` 子集；`:=` 归一 `=`；`ON`/`BINARY` 值按字符串字面量拼写 |
+| `Statement::DropIndex` | `DROP INDEX [IF EXISTS] name ON tbl` | DDL 剩余片 |
+| `CreateTableStmt.refer_table` | `CREATE TABLE t2 LIKE t1` | `(LIKE t1)` 括号形态归一无括号 |
+| `CreateIndexStmt.index_type` | `CREATE INDEX i USING BTREE ON t (a)` | 恒输出 `ON` 之前的 `IndexTypeOpt` 位置；`RTREE`/`HYPO` 不可由解析产生 |
+| `AlterTableSpec`（DDL 剩余片） | `MODIFY COLUMN … [FIRST\|AFTER col]` / `CHANGE COLUMN old new …` / `DROP INDEX\|PRIMARY KEY\|FOREIGN KEY\|CHECK name` / `RENAME TO\|COLUMN a TO b\|INDEX a TO b` / `ALTER COLUMN col SET DEFAULT v\|(expr)\|DROP DEFAULT` | `ADD/MODIFY/CHANGE` 的位置恒输出；`KEY`/`CONSTRAINT`/`AS`/`=`/无 `COLUMN` 拼写归一（见 §3.17） |
+| `InsertStmt.priority` / `UpdateStmt.priority` | `INSERT LOW_PRIORITY …` / `UPDATE HIGH_PRIORITY …` | 紧随语句关键字、`IGNORE` 之前 |
+| `InsertStmt.partition_names` / `TableName.partition_names` | `INSERT INTO t PARTITION (p0) VALUES …` / `SELECT * FROM t PARTITION (p0)` | 前者在表引用之后；后者由 `table_name_sql` 渲染（DDL 上下文恒空） |
 | `WindowFuncExpr` | `NAME(args…) [FROM LAST] [IGNORE NULLS] OVER spec [FILTER (WHERE …)]` | 聚合窗口名大写（含第十七片聚合族）、具名窗口函数名保留拼写、adapt 扩展普通函数按标识符；`COUNT(*)` 同构；修饰顺序镜像语法；`OVER w` 纯别名不加括号 |
 | `IsTruthExpr` | `expr IS [NOT] TRUE|FALSE` | `true_` 1/0；其他值（解析不可产生）输出占位注释；`IS UNKNOWN` 折叠为 `IS NULL` |
 | `WindowSpec` | `OVER w` / `OVER ( [ref] [PARTITION BY …] [ORDER BY …] [frame] )` | `only_alias` 决定括号；`WINDOW w AS (…)` 复用同一 body |

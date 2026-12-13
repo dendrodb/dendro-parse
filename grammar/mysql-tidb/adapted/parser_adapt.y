@@ -2544,20 +2544,26 @@ let v_cd = match v_cd_item {
     }
 };
 let v_pos: ast::Item = $5;
-match v_pos {
-    ast::Item::Empty => {}
+let v_pos = match v_pos {
+    ast::Item::Empty => None,
+    ast::Item::ColumnPosition(p) => Some(p),
     _ => {
         yyerror(&@5, "unsupported: column position (FIRST/AFTER)");
         YYERROR();
+        None
     }
-}
+};
 $$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
     tp: ast::AlterTableType::AddColumns,
     if_not_exists: v_ine,
     if_exists: false,
     new_columns: vec![v_cd],
     old_column_name: None,
+    new_column_name: None,
     constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: v_pos,
     offset: @1.first,
 });
 }
@@ -2611,7 +2617,11 @@ $$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
     if_exists: false,
     new_columns: Vec::new(),
     old_column_name: None,
+    new_column_name: None,
     constraint: Some(v_cst),
+    name: String::new(),
+    new_table: None,
+    position: None,
     offset: @1.first,
 });
 }
@@ -2791,7 +2801,11 @@ $$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
     if_exists: v_ie,
     new_columns: Vec::new(),
     old_column_name: Some(v_cn),
+    new_column_name: None,
     constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: None,
     offset: @1.first,
 });
 }
@@ -2800,9 +2814,21 @@ $$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
 
 // C: 		$$ = &ast.AlterTableSpec{Tp: ast.AlterTableDropPrimaryKey}
 
-// DDL 片：DROP PRIMARY KEY 未译——显式拒绝（本片只支持 DROP [COLUMN]）。
-yyerror(&@1, "unsupported: ALTER TABLE DROP PRIMARY KEY");
-YYERROR();
+// DDL 剩余片：`DROP PRIMARY KEY` 直译（`AlterTableSpec{Tp:
+// DropPrimaryKey}`，无载荷）。
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::DropPrimaryKey,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: Vec::new(),
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	"DROP" "PARTITION" IfExists PartitionNameList %prec lowerThanComma
 	{
@@ -2986,9 +3012,32 @@ YYERROR();
 // C: 			Name:     $4,
 // C: 		}
 
-// DDL 片：DROP INDEX/KEY 未译——显式拒绝（本片只支持 DROP [COLUMN]）。
-yyerror(&@1, "unsupported: ALTER TABLE DROP INDEX");
-YYERROR();
+// DDL 剩余片：`DROP [INDEX|KEY] [IF EXISTS] name` 直译（`Name` 镜像为
+// `AlterTableSpec.name`；INDEX 与 KEY 两拼写同一节点，canonical 输出
+// `DROP INDEX`）。
+let v_di_ie_item: ast::Item = $3;
+let v_di_ie = match v_di_ie_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: IF EXISTS");
+        YYERROR();
+        false
+    }
+};
+let v_di_name: String = $4;
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::DropIndex,
+    if_not_exists: false,
+    if_exists: v_di_ie,
+    new_columns: Vec::new(),
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: v_di_name,
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	"DROP" "FOREIGN" "KEY" Symbol
 	{
@@ -2998,9 +3047,22 @@ YYERROR();
 // C: 			Name: $4,
 // C: 		}
 
-// DDL 片：DROP FOREIGN KEY 未译——显式拒绝（不静默丢约束）。
-yyerror(&@1, "unsupported: ALTER TABLE DROP FOREIGN KEY");
-YYERROR();
+// DDL 剩余片：`DROP FOREIGN KEY name` 直译（`Name` 镜像为
+// `AlterTableSpec.name`）。
+let v_dfk_name: String = $4;
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::DropForeignKey,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: Vec::new(),
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: v_dfk_name,
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	"ORDER" "BY" AlterOrderList %prec lowerThenOrder
 	{
@@ -3040,9 +3102,48 @@ YYERROR();
 // C: 			Position:   $5.(*ast.ColumnPosition),
 // C: 		}
 
-// DDL 片：MODIFY COLUMN 未译——显式拒绝（本片只支持 ADD/DROP [COLUMN]）。
-yyerror(&@1, "unsupported: ALTER TABLE MODIFY column");
-YYERROR();
+// DDL 剩余片：`MODIFY [COLUMN] [IF EXISTS] def [pos]` 直译。
+let v_mod_ie_item: ast::Item = $3;
+let v_mod_ie = match v_mod_ie_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: IF EXISTS");
+        YYERROR();
+        false
+    }
+};
+let v_mod_cd_item: ast::Item = $4;
+let v_mod_cd = match v_mod_cd_item {
+    ast::Item::ColumnDef(c) => c,
+    _ => {
+        yyerror(&@4, "unsupported: column definition");
+        YYERROR();
+        ast::ColumnDef::default()
+    }
+};
+let v_mod_pos: ast::Item = $5;
+let v_mod_pos = match v_mod_pos {
+    ast::Item::Empty => None,
+    ast::Item::ColumnPosition(p) => Some(p),
+    _ => {
+        yyerror(&@5, "unsupported: column position (FIRST/AFTER)");
+        YYERROR();
+        None
+    }
+};
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::ModifyColumn,
+    if_not_exists: false,
+    if_exists: v_mod_ie,
+    new_columns: vec![v_mod_cd],
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: v_mod_pos,
+    offset: @1.first,
+});
 }
 |	"CHANGE" ColumnKeywordOpt IfExists ColumnName ColumnDef ColumnPosition
 	{
@@ -3055,9 +3156,57 @@ YYERROR();
 // C: 			Position:      $6.(*ast.ColumnPosition),
 // C: 		}
 
-// DDL 片：CHANGE COLUMN 未译——显式拒绝（本片只支持 ADD/DROP [COLUMN]）。
-yyerror(&@1, "unsupported: ALTER TABLE CHANGE column");
-YYERROR();
+// DDL 剩余片：`CHANGE [COLUMN] [IF EXISTS] old def [pos]` 直译。
+let v_chg_ie_item: ast::Item = $3;
+let v_chg_ie = match v_chg_ie_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: IF EXISTS");
+        YYERROR();
+        false
+    }
+};
+let v_chg_old_item: ast::Item = $4;
+let v_chg_old = match v_chg_old_item {
+    ast::Item::ColumnName(c) => c,
+    _ => {
+        yyerror(&@4, "unsupported: column name");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+let v_chg_cd_item: ast::Item = $5;
+let v_chg_cd = match v_chg_cd_item {
+    ast::Item::ColumnDef(c) => c,
+    _ => {
+        yyerror(&@5, "unsupported: column definition");
+        YYERROR();
+        ast::ColumnDef::default()
+    }
+};
+let v_chg_pos: ast::Item = $6;
+let v_chg_pos = match v_chg_pos {
+    ast::Item::Empty => None,
+    ast::Item::ColumnPosition(p) => Some(p),
+    _ => {
+        yyerror(&@6, "unsupported: column position (FIRST/AFTER)");
+        YYERROR();
+        None
+    }
+};
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::ChangeColumn,
+    if_not_exists: false,
+    if_exists: v_chg_ie,
+    new_columns: vec![v_chg_cd],
+    old_column_name: Some(v_chg_old),
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: v_chg_pos,
+    offset: @1.first,
+});
 }
 |	"ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" SignedLiteral
 	{
@@ -3072,7 +3221,42 @@ YYERROR();
 // C: 			NewColumns: []*ast.ColumnDef{colDef},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`ALTER [COLUMN] col SET DEFAULT <signed literal>` 直译。
+// 上游把默认值包成 `ColumnOption{DefaultValue}` 挂在单列 `ColumnDef` 上。
+let v_ac_name_item: ast::Item = $3;
+let v_ac_name = match v_ac_name_item {
+    ast::Item::ColumnName(c) => c,
+    _ => {
+        yyerror(&@3, "unsupported: column name");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+let v_ac_lit: ast::Expr = $6;
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::AlterColumn,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: vec![ast::ColumnDef {
+        name: v_ac_name,
+        tp: ast::FieldType::default(),
+        options: vec![ast::ColumnOption {
+            tp: ast::ColumnOptionType::DefaultValue,
+            expr: Some(v_ac_lit),
+            constraint_name: String::new(),
+            enforced: false,
+            offset: @5.first,
+        }],
+        offset: @3.first,
+    }],
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	"ALTER" ColumnKeywordOpt ColumnName "SET" "DEFAULT" '(' Expression ')'
 	{
@@ -3087,7 +3271,46 @@ YYERROR();
 // C: 			NewColumns: []*ast.ColumnDef{colDef},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`ALTER [COLUMN] col SET DEFAULT (expr)` 直译。源里的显式
+// 括号按本片惯例承载为 `ParenthesesExpr`（同 `SimpleExpr: '(' Expression
+// ')'`），canonical 输出 `SET DEFAULT (expr)` 后再解析同构。
+let v_acp_name_item: ast::Item = $3;
+let v_acp_name = match v_acp_name_item {
+    ast::Item::ColumnName(c) => c,
+    _ => {
+        yyerror(&@3, "unsupported: column name");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+let v_acp_expr: ast::Expr = $7;
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::AlterColumn,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: vec![ast::ColumnDef {
+        name: v_acp_name,
+        tp: ast::FieldType::default(),
+        options: vec![ast::ColumnOption {
+            tp: ast::ColumnOptionType::DefaultValue,
+            expr: Some(ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
+                expr: Box::new(v_acp_expr),
+                offset: @6.first,
+            })),
+            constraint_name: String::new(),
+            enforced: false,
+            offset: @5.first,
+        }],
+        offset: @3.first,
+    }],
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	"ALTER" ColumnKeywordOpt ColumnName "DROP" "DEFAULT"
 	{
@@ -3100,7 +3323,35 @@ YYERROR();
 // C: 			NewColumns: []*ast.ColumnDef{colDef},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`ALTER [COLUMN] col DROP DEFAULT` 直译（无 DEFAULT 选项的
+// 单列 `ColumnDef`）。
+let v_acd_name_item: ast::Item = $3;
+let v_acd_name = match v_acd_name_item {
+    ast::Item::ColumnName(c) => c,
+    _ => {
+        yyerror(&@3, "unsupported: column name");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::AlterColumn,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: vec![ast::ColumnDef {
+        name: v_acd_name,
+        tp: ast::FieldType::default(),
+        options: Vec::new(),
+        offset: @3.first,
+    }],
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	"RENAME" "COLUMN" Identifier "TO" Identifier
 	{
@@ -3113,7 +3364,30 @@ YYERROR();
 // C: 			NewColumnName: newColName,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`RENAME COLUMN old TO new` 直译。
+let v_rc_old: String = $3;
+let v_rc_new: String = $5;
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::RenameColumn,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: Vec::new(),
+    old_column_name: Some(ast::ColumnName {
+        schema: String::new(),
+        table: String::new(),
+        name: v_rc_old,
+    }),
+    new_column_name: Some(ast::ColumnName {
+        schema: String::new(),
+        table: String::new(),
+        name: v_rc_new,
+    }),
+    constraint: None,
+    name: String::new(),
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	"RENAME" "TO" TableName
 	{
@@ -3123,7 +3397,29 @@ YYERROR();
 // C: 			NewTable: $3.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`RENAME TO tbl` 直译（canonical 统一输出 `RENAME TO`）。
+let v_rt_to_item: ast::Item = $3;
+let v_rt_to = match v_rt_to_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@3, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::RenameTable,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: Vec::new(),
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: Some(v_rt_to),
+    position: None,
+    offset: @1.first,
+});
 }
 |	"RENAME" EqOpt TableName
 	{
@@ -3133,7 +3429,30 @@ YYERROR();
 // C: 			NewTable: $3.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`RENAME [=] tbl` 直译（同一 `RenameTable` 节点，canonical
+// 归一为 `RENAME TO` 拼写）。
+let v_rt_eq_item: ast::Item = $3;
+let v_rt_eq = match v_rt_eq_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@3, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::RenameTable,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: Vec::new(),
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: Some(v_rt_eq),
+    position: None,
+    offset: @1.first,
+});
 }
 |	"RENAME" "AS" TableName
 	{
@@ -3143,7 +3462,30 @@ YYERROR();
 // C: 			NewTable: $3.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`RENAME AS tbl` 直译（同一 `RenameTable` 节点，canonical
+// 归一为 `RENAME TO` 拼写）。
+let v_rt_as_item: ast::Item = $3;
+let v_rt_as = match v_rt_as_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@3, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::RenameTable,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: Vec::new(),
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: String::new(),
+    new_table: Some(v_rt_as),
+    position: None,
+    offset: @1.first,
+});
 }
 |	"RENAME" KeyOrIndex Identifier "TO" Identifier
 	{
@@ -3154,7 +3496,29 @@ YYERROR();
 // C: 			ToKey:   model.NewCIStr($5),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`RENAME [INDEX|KEY] a TO b` 直译（上游 `FromKey`/`ToKey`
+// 镜像为 `name` + `new_column_name`——本片 `AlterTableSpec` 没有
+// FromKey/ToKey 字段，用 `name`（源索引名）与 `new_column_name.name`
+// （目标索引名）承载，canonical 输出 `RENAME INDEX a TO b`）。
+let v_ri_from: String = $3;
+let v_ri_to: String = $5;
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::RenameIndex,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: Vec::new(),
+    old_column_name: None,
+    new_column_name: Some(ast::ColumnName {
+        schema: String::new(),
+        table: String::new(),
+        name: v_ri_to,
+    }),
+    constraint: None,
+    name: v_ri_from,
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	LockClause
 	{
@@ -3269,7 +3633,24 @@ YYERROR();
 // C: 			Constraint: c,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`DROP [CHECK|CONSTRAINT] name` 直译。上游把名字包进空
+// `Constraint`（`Constraint.Name`）；本片 `AlterTableSpec` 没有 Check 变体
+// 的 Constraint 载荷，镜像为 `name` 字段（`CHECK` 与 `CONSTRAINT` 两拼写
+// 同一节点，canonical 输出 `DROP CHECK`）。
+let v_dck_name: String = $3;
+$$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
+    tp: ast::AlterTableType::DropCheck,
+    if_not_exists: false,
+    if_exists: false,
+    new_columns: Vec::new(),
+    old_column_name: None,
+    new_column_name: None,
+    constraint: None,
+    name: v_dck_name,
+    new_table: None,
+    position: None,
+    offset: @1.first,
+});
 }
 |	"ALTER" "INDEX" Identifier IndexInvisible
 	{
@@ -3506,17 +3887,37 @@ $$ = ast::Item::Empty;
 
 // C: 		$$ = &ast.ColumnPosition{Tp: ast.ColumnPositionFirst}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`FIRST` 列位置直译（`ast.ColumnPosition{Tp: First}`）。
+$$ = ast::Item::ColumnPosition(ast::ColumnPosition {
+    tp: ast::ColumnPositionType::First,
+    relative_column: String::new(),
+    offset: @1.first,
+});
 }
 |	"AFTER" ColumnName
 	{
 
 // C: 		$$ = &ast.ColumnPosition{
 // C: 			Tp:             ast.ColumnPositionAfter,
-// C: 			RelativeColumn: $2.(*ast.ColumnName),
+// C: 			RelativeColumn: $2.(*ast.ColumnName).Name,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`AFTER col` 列位置直译（`RelativeColumn` 取列名部分，与
+// 上游 `$2.(*ast.ColumnName).Name` 同形）。
+let v_after_cn_item: ast::Item = $2;
+let v_after_cn = match v_after_cn_item {
+    ast::Item::ColumnName(c) => c,
+    _ => {
+        yyerror(&@2, "unsupported: column name");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+$$ = ast::Item::ColumnPosition(ast::ColumnPosition {
+    tp: ast::ColumnPositionType::After,
+    relative_column: v_after_cn.name,
+    offset: @1.first,
+});
 }
 
 AlterTableSpecListOpt:
@@ -3576,14 +3977,29 @@ PartitionNameList:
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：分区名清单直译（保留输入拼写，与 `model.CIStr` 展平口径
+// 一致——本片不做大小写折叠，见 docs“词法偏差”）。
+let v_part_name: String = $1;
+$$ = ast::Item::Strings(vec![v_part_name]);
 }
 |	PartitionNameList ',' Identifier
 	{
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：追加分区名。
+let v_parts_item: ast::Item = $1;
+let mut v_parts = match v_parts_item {
+    ast::Item::Strings(p) => p,
+    _ => {
+        yyerror(&@1, "unsupported: PARTITION name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_part_name: String = $3;
+v_parts.push(v_part_name);
+$$ = ast::Item::Strings(v_parts);
 }
 
 ConstraintKeywordOpt:
@@ -5966,13 +6382,15 @@ let v_ine = match v_ine_item {
 };
 let v_name: String = $5;
 let v_itype: ast::Item = $6;
-match v_itype {
-    ast::Item::Empty => {}
+let v_itype = match v_itype {
+    ast::Item::Empty => ast::IndexType::Invalid,
+    ast::Item::IndexType(t) => t,
     _ => {
         yyerror(&@6, "unsupported: index type");
         YYERROR();
+        ast::IndexType::Invalid
     }
-}
+};
 let v_tbl_item: ast::Item = $8;
 let v_tbl = match v_tbl_item {
     ast::Item::TableName(t) => t,
@@ -6013,6 +6431,7 @@ match v_lockalg {
     table: v_tbl,
     index_part_specifications: v_parts,
     key_type: v_key,
+    index_type: v_itype,
     offset: @1.first,
 }));
 }
@@ -6497,6 +6916,7 @@ match v_oncommit {
 }
 (yyval).statement = ast::Statement::CreateTable(Box::new(ast::CreateTableStmt {
     table: v_tbl,
+    refer_table: None,
     if_not_exists: v_ine,
     cols: v_elem.cols,
     constraints: v_elem.constraints,
@@ -6523,9 +6943,61 @@ match v_oncommit {
 // C: 		}
 // C: 		$$ = tmp
 
-// DDL 片：`CREATE TABLE … LIKE …` 未译——显式拒绝。
-yyerror(&@1, "unsupported: CREATE TABLE ... LIKE");
-YYERROR();
+// DDL 剩余片：`CREATE TABLE [IF NOT EXISTS] tbl LIKE src` 直译
+// （`CreateTableStmt{ReferTable}`；TEMPORARY 与 ON COMMIT 仍显式拒绝）。
+let v_like_temp: ast::Item = $2;
+match v_like_temp {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: TEMPORARY table");
+        YYERROR();
+    }
+}
+let v_like_ine_item: ast::Item = $4;
+let v_like_ine = match v_like_ine_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@4, "unsupported: IF NOT EXISTS");
+        YYERROR();
+        false
+    }
+};
+let v_like_tbl_item: ast::Item = $5;
+let v_like_tbl = match v_like_tbl_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@5, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let v_like_ref_item: ast::Item = $6;
+let v_like_ref = match v_like_ref_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@6, "unsupported: LIKE source table");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let v_like_oncommit: ast::Item = $7;
+match v_like_oncommit {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@7, "unsupported: ON COMMIT clause");
+        YYERROR();
+    }
+}
+(yyval).statement = ast::Statement::CreateTable(Box::new(ast::CreateTableStmt {
+    table: v_like_tbl,
+    refer_table: Some(v_like_ref),
+    if_not_exists: v_like_ine,
+    cols: Vec::new(),
+    constraints: Vec::new(),
+    options: Vec::new(),
+    select: None,
+    offset: @1.first,
+}));
 }
 
 OnCommitOpt:
@@ -7406,14 +7878,35 @@ LikeTableWithOrWithoutParen:
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`LIKE tbl` 直传（`*ast.TableName`）。
+let v_lk_tbl_item: ast::Item = $2;
+let v_lk_tbl = match v_lk_tbl_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@2, "unsupported: LIKE source table");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Item::TableName(v_lk_tbl);
 }
 |	'(' "LIKE" TableName ')'
 	{
 
 // C: 		$$ = $3
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`LIKE (tbl)` 直传（括号不进 AST，与上游同构；canonical
+// 输出无括号形态）。
+let v_lkp_tbl_item: ast::Item = $3;
+let v_lkp_tbl = match v_lkp_tbl_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@3, "unsupported: LIKE source table");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Item::TableName(v_lkp_tbl);
 }
 
 /*******************************************************************
@@ -7569,25 +8062,25 @@ $$ = ast::Item::ViewAlgorithm(ast::ViewAlgorithm::Undefined);
 
 // C: 		$$ = model.AlgorithmUndefined
 
-// DDL 类型片：显式 ALGORITHM 未译——显式拒绝（不静默接受）。
-yyerror(&@1, "unsupported: VIEW ALGORITHM");
-YYERROR();
+// DDL 剩余片：`ALGORITHM = UNDEFINED` 直译（缺省同值；canonical 不输出）。
+$$ = ast::Item::ViewAlgorithm(ast::ViewAlgorithm::Undefined);
 }
 |	"ALGORITHM" "=" "MERGE"
 	{
 
 // C: 		$$ = model.AlgorithmMerge
 
-yyerror(&@1, "unsupported: VIEW ALGORITHM");
-YYERROR();
+// DDL 剩余片：`ALGORITHM = MERGE` 直译（`CreateViewStmt.Algorithm` 字段
+// 已可表达）。
+$$ = ast::Item::ViewAlgorithm(ast::ViewAlgorithm::Merge);
 }
 |	"ALGORITHM" "=" "TEMPTABLE"
 	{
 
 // C: 		$$ = model.AlgorithmTemptable
 
-yyerror(&@1, "unsupported: VIEW ALGORITHM");
-YYERROR();
+// DDL 剩余片：`ALGORITHM = TEMPTABLE` 直译。
+$$ = ast::Item::ViewAlgorithm(ast::ViewAlgorithm::Temptable);
 }
 
 ViewDefiner:
@@ -7621,16 +8114,17 @@ $$ = ast::Item::ViewSecurity(ast::ViewSecurity::Definer);
 
 // C: 		$$ = model.SecurityDefiner
 
-yyerror(&@1, "unsupported: VIEW SQL SECURITY");
-YYERROR();
+// DDL 剩余片：`SQL SECURITY DEFINER` 直译（缺省同值；canonical 不输出）。
+$$ = ast::Item::ViewSecurity(ast::ViewSecurity::Definer);
 }
 |	"SQL" "SECURITY" "INVOKER"
 	{
 
 // C: 		$$ = model.SecurityInvoker
 
-yyerror(&@1, "unsupported: VIEW SQL SECURITY");
-YYERROR();
+// DDL 剩余片：`SQL SECURITY INVOKER` 直译（`CreateViewStmt.Security`
+// 字段已可表达）。
+$$ = ast::Item::ViewSecurity(ast::ViewSecurity::Invoker);
 }
 
 ViewName:
@@ -7761,9 +8255,11 @@ DeleteWithoutUsingStmt:
 // C: 		$$ = x
 
 // DML 扩展片：单表 `DELETE FROM tbl [WHERE …] [ORDER BY …] [LIMIT n]`。
-// hint/PARTITION/index hint 的非空形态已在各自规则里显式拒绝，这里再做
-// 防御性校验。DML/查询杂项片起 `LOW_PRIORITY`/`QUICK`/`IGNORE` 直译
-// （`DeleteStmt.priority`/`quick`/`ignore_err`），不再拒绝。
+// hint/index hint 的非空形态已在各自规则里显式拒绝，这里再做防御性校验。
+// DML/查询杂项片起 `LOW_PRIORITY`/`QUICK`/`IGNORE` 直译
+// （`DeleteStmt.priority`/`quick`/`ignore_err`），不再拒绝。DDL 剩余片起
+// `$8` PARTITION 直译（上游 `tn.PartitionNames = $8`，写在
+// `TableName.partition_names` 上）。
 let v_hints: ast::Item = $2;
 match v_hints {
     ast::Item::Empty => {}
@@ -7801,13 +8297,15 @@ let v_ignore = match v_ignore {
     }
 };
 let v_partitions: ast::Item = $8;
-match v_partitions {
-    ast::Item::Empty => {}
+let v_partitions = match v_partitions {
+    ast::Item::Empty => Vec::new(),
+    ast::Item::Strings(p) => p,
     _ => {
         yyerror(&@8, "unsupported: PARTITION selection");
         YYERROR();
+        Vec::new()
     }
-}
+};
 let v_index_hints: ast::Item = $10;
 match v_index_hints {
     ast::Item::Empty => {}
@@ -7837,7 +8335,7 @@ let v_limit = match v_limit_item {
     }
 };
 let v_tn_item: ast::Item = $7;
-let v_tn = match v_tn_item {
+let mut v_tn = match v_tn_item {
     ast::Item::TableName(t) => t,
     _ => {
         yyerror(&@7, "unsupported: table name");
@@ -7845,6 +8343,7 @@ let v_tn = match v_tn_item {
         ast::TableName::default()
     }
 };
+v_tn.partition_names = v_partitions;
 let v_alias_item: ast::Item = $9;
 let v_as_name = match v_alias_item {
     ast::Item::Str(s) => s,
@@ -8201,14 +8700,51 @@ DropIndexStmt:
 // C: 		}
 // C: 		$$ = &ast.DropIndexStmt{IfExists: $3.(bool), IndexName: $4, Table: $6.(*ast.TableName), LockAlg: indexLockAndAlgorithm}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`DROP INDEX [IF EXISTS] name ON tbl` 直译。
+// `IndexLockAndAlgorithm`（`ALGORITHM`/`LOCK` 后缀）仍显式拒绝。
+let v_dix_ie_item: ast::Item = $3;
+let v_dix_ie = match v_dix_ie_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: IF EXISTS");
+        YYERROR();
+        false
+    }
+};
+let v_dix_name: String = $4;
+let v_dix_tbl_item: ast::Item = $6;
+let v_dix_tbl = match v_dix_tbl_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@6, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let v_dix_lockalg: ast::Item = $7;
+match v_dix_lockalg {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@7, "unsupported: index algorithm/lock option");
+        YYERROR();
+    }
+}
+(yyval).statement = ast::Statement::DropIndex(Box::new(ast::DropIndexStmt {
+    if_exists: v_dix_ie,
+    index_name: v_dix_name,
+    table: v_dix_tbl,
+    offset: @1.first,
+}));
 }
 |	"DROP" "HYPO" "INDEX" IfExists Identifier "ON" TableName
 	{
 
 // C: 		$$ = &ast.DropIndexStmt{IfExists: $4.(bool), IndexName: $5, Table: $7.(*ast.TableName), IsHypo: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`DROP HYPO INDEX`（TiDB 假想索引）未译——显式拒绝
+// （`HYPO` 未词法化，该臂为防线）。
+yyerror(&@1, "unsupported: DROP HYPO INDEX");
+YYERROR();
 }
 
 DropTableStmt:
@@ -10707,16 +11243,25 @@ IndexType:
 
 // C: 		$$ = $2
 
-// DDL 片：索引类型 USING BTREE/HASH 未译——显式拒绝。
-yyerror(&@1, "unsupported: index type (USING)");
-YYERROR();
+// DDL 剩余片：`USING BTREE|HASH` 直译（`model.IndexType` →
+// `Item::IndexType`；`TYPE` 变体未词法化 `TYPE` token，仍显式拒绝）。
+let v_it_item: ast::Item = $2;
+let v_it = match v_it_item {
+    ast::Item::IndexType(t) => t,
+    _ => {
+        yyerror(&@2, "unsupported: index type name");
+        YYERROR();
+        ast::IndexType::Invalid
+    }
+};
+$$ = ast::Item::IndexType(v_it);
 }
 |	"TYPE" IndexTypeName
 	{
 
 // C: 		$$ = $2
 
-// DDL 片：索引类型 TYPE 未译——显式拒绝。
+// DDL 片：索引类型 TYPE 未译（`TYPE` 未词法化）——显式拒绝。
 yyerror(&@1, "unsupported: index type (TYPE)");
 YYERROR();
 }
@@ -10727,28 +11272,35 @@ IndexTypeName:
 
 // C: 		$$ = model.IndexTypeBtree
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`BTREE` → `model.IndexTypeBtree`。
+$$ = ast::Item::IndexType(ast::IndexType::Btree);
 }
 |	"HASH"
 	{
 
 // C: 		$$ = model.IndexTypeHash
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`HASH` → `model.IndexTypeHash`。
+$$ = ast::Item::IndexType(ast::IndexType::Hash);
 }
 |	"RTREE"
 	{
 
 // C: 		$$ = model.IndexTypeRtree
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`RTREE` 未入本片 `IndexType` 子集——显式拒绝（不静默）。
+yyerror(&@1, "unsupported: index type name (RTREE)");
+YYERROR();
 }
 |	"HYPO"
 	{
 
 // C: 		$$ = model.IndexTypeHypo
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`HYPO`（TiDB 假想索引）未入本片 `IndexType` 子集——显式
+// 拒绝（不静默）。
+yyerror(&@1, "unsupported: index type name (HYPO)");
+YYERROR();
 }
 |	"HNSW"
 	{
@@ -11422,7 +11974,8 @@ InsertIntoStmt:
 // DML 扩展片：`INSERT [INTO] tbl [(cols)] VALUES …` / `… SELECT …`，含
 // `IGNORE` 与 `ON DUPLICATE KEY UPDATE`。选项位（$2 hint / $3 priority /
 // $7 PARTITION）的非空形态已在各自规则里显式拒绝，这里再做一次防御性校验
-// （不静默丢）。
+// （不静默丢）。DDL 剩余片起 `$3` priority 与 `$7` PARTITION 直译
+// （`InsertStmt.priority` / `InsertStmt.partition_names`，与上游动作同位）。
 let v_ins_item: ast::Item = $8;
 let mut v_ins = match v_ins_item {
     ast::Item::InsertStmt(x) => x,
@@ -11441,13 +11994,15 @@ match v_hints {
     }
 }
 let v_priority: ast::Item = $3;
-match v_priority {
-    ast::Item::Empty => {}
+let v_priority = match v_priority {
+    ast::Item::Empty => ast::Priority::NoPriority,
+    ast::Item::Priority(p) => p,
     _ => {
         yyerror(&@3, "unsupported: INSERT priority");
         YYERROR();
+        ast::Priority::NoPriority
     }
-}
+};
 let v_ignore: ast::Item = $4;
 match v_ignore {
     ast::Item::Bool(b) => v_ins.ignore_err = b,
@@ -11457,13 +12012,15 @@ match v_ignore {
     }
 }
 let v_partitions: ast::Item = $7;
-match v_partitions {
-    ast::Item::Empty => {}
+let v_partitions = match v_partitions {
+    ast::Item::Empty => Vec::new(),
+    ast::Item::Strings(p) => p,
     _ => {
         yyerror(&@7, "unsupported: PARTITION selection");
         YYERROR();
+        Vec::new()
     }
-}
+};
 let v_on_duplicate: ast::Item = $9;
 match v_on_duplicate {
     ast::Item::Empty => {}
@@ -11498,6 +12055,8 @@ v_ins.table = ast::TableRefsClause {
         offset: yyflocs[(6) - 1].first,
     }),
 };
+v_ins.priority = v_priority;
+v_ins.partition_names = v_partitions;
 v_ins.offset = yyflocs[(1) - 1].first;
 (yyval).statement = ast::Statement::Insert(Box::new(v_ins));
 }
@@ -11909,10 +12468,14 @@ ExprOrDefault:
 
 // C: 		$$ = &ast.DefaultExpr{}
 
-// DML 片：`DEFAULT` 值未译（AST 无 `DefaultExpr`）——显式拒绝，绝不把
-// `DEFAULT` 静默当成列引用。
-yyerror(&@1, "unsupported: DEFAULT value");
-YYERROR();
+// DDL 剩余片：`VALUES (DEFAULT)` / `INSERT … SET col = DEFAULT` /
+// `SET @@x = DEFAULT` 的 DEFAULT 值标记直译为 `ast.DefaultExpr{Name: nil}`
+// （canonical 恒输出 `DEFAULT`，无名形态可再解析同构）。带列名的
+// `DEFAULT(col)` 走 FunctionCallNonKeyword 的独立拒绝臂。
+$$ = ast::Expr::DefaultExpr(ast::DefaultExpr {
+    name: None,
+    offset: @1.first,
+});
 }
 
 ColumnSetValueList:
@@ -12037,8 +12600,9 @@ ReplaceIntoStmt:
 // C: 		$$ = x
 
 // DML 扩展片：直译 `REPLACE [INTO] tbl [(cols)] VALUES … / SELECT …`。
-// `InsertStmt.IsReplace` 置位；hint/priority/PARTITION 的非空形态已在各自
-// 规则里显式拒绝，这里故作防御性校验。
+// `InsertStmt.IsReplace` 置位；hint 的非空形态已在各自规则里显式拒绝。
+// DDL 剩余片起 `$3` priority 与 `$6` PARTITION 直译
+// （`InsertStmt.priority` / `InsertStmt.partition_names`）。
 let v_ins_item: ast::Item = $7;
 let mut v_ins = match v_ins_item {
     ast::Item::InsertStmt(x) => x,
@@ -12057,21 +12621,25 @@ match v_hints {
     }
 }
 let v_priority: ast::Item = $3;
-match v_priority {
-    ast::Item::Empty => {}
+let v_priority = match v_priority {
+    ast::Item::Empty => ast::Priority::NoPriority,
+    ast::Item::Priority(p) => p,
     _ => {
         yyerror(&@3, "unsupported: REPLACE priority");
         YYERROR();
+        ast::Priority::NoPriority
     }
-}
+};
 let v_partitions: ast::Item = $6;
-match v_partitions {
-    ast::Item::Empty => {}
+let v_partitions = match v_partitions {
+    ast::Item::Empty => Vec::new(),
+    ast::Item::Strings(p) => p,
     _ => {
         yyerror(&@6, "unsupported: PARTITION selection");
         YYERROR();
+        Vec::new()
     }
-}
+};
 let v_tn_item: ast::Item = $5;
 let v_tn = match v_tn_item {
     ast::Item::TableName(t) => t,
@@ -12098,6 +12666,8 @@ v_ins.table = ast::TableRefsClause {
     }),
 };
 v_ins.is_replace = true;
+v_ins.priority = v_priority;
+v_ins.partition_names = v_partitions;
 v_ins.offset = yyflocs[(1) - 1].first;
 (yyval).statement = ast::Statement::Insert(Box::new(v_ins));
 }
@@ -13040,19 +13610,27 @@ $$ = v_winfunc_expr;
 |	paramMarker
 	{
 
-
 // C: 		$$ = ast.NewParamMarkerExpr(yyS[yypt].offset)
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: parameter marker");
-  YYERROR();
+// DDL 剩余片：`?` 占位符直译（`ast.ParamMarkerExpr{Offset}`——上游 `Offset`
+// 字段即记录的 token 偏移；canonical 恒输出 `?`，无参数名）。
+$$ = ast::Expr::ParamMarkerExpr(ast::ParamMarkerExpr {
+    offset: @1.first,
+});
 }
 |	Variable
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: user/system variable");
-  YYERROR();
+// C: 		$$ = $1
+
+// DDL 剩余片：`@var` / `@@var` 直传（`VariableExpr` 由 SystemVariable/
+// UserVariable 两臂构造；空表达式说明子臂未译，显式拒绝而不静默）。
+let v_var_expr: ast::Expr = $1;
+if matches!(v_var_expr, ast::Expr::Empty) {
+    yyerror(&@1, "unsupported: user/system variable");
+    YYERROR();
+}
+$$ = v_var_expr;
 }
 |	SumExpr
 	{
@@ -16125,7 +16703,7 @@ TableName:
 // C: 		$$ = &ast.TableName{Name: model.NewCIStr($1)}
 
 let name: String = $1;
-$$ = ast::Item::TableName(ast::TableName { schema: String::new(), name });
+$$ = ast::Item::TableName(ast::TableName { schema: String::new(), name, partition_names: Vec::new() });
 }
 |	Identifier '.' Identifier
 	{
@@ -16140,7 +16718,7 @@ $$ = ast::Item::TableName(ast::TableName { schema: String::new(), name });
 
 let schema: String = $1;
 let name: String = $3;
-$$ = ast::Item::TableName(ast::TableName { schema, name });
+$$ = ast::Item::TableName(ast::TableName { schema, name, partition_names: Vec::new() });
 }
 |	'*' '.' Identifier
 	{
@@ -16207,6 +16785,7 @@ let v_tnw_name: String = $1;
 (yyval).item = ast::Item::TableName(ast::TableName {
     schema: String::new(),
     name: v_tnw_name,
+    partition_names: Vec::new(),
 });
 }
 |	Identifier '.' Identifier OptWild
@@ -16219,6 +16798,7 @@ let v_tnw_name: String = $3;
 (yyval).item = ast::Item::TableName(ast::TableName {
     schema: v_tnw_schema,
     name: v_tnw_name,
+    partition_names: Vec::new(),
 });
 }
 
@@ -17700,9 +18280,17 @@ let v_prec_expr = match ast::expr_from_num_literal(v_prec_num_item, @1.first) {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Preceding, Expr: ast.NewParamMarkerExpr(yyS[yypt].offset)}
 
-// 参数标记（`?`）未词法化；保留显式拒绝。
-  yyerror(&@1, "unsupported: WINDOW frame parameter");
-  YYERROR();
+// DDL 剩余片：`? PRECEDING` 帧边界直译（`FrameBound.Expr` = `?`
+// `ParamMarkerExpr`，与上游 `NewParamMarkerExpr` 同构）。
+$$ = ast::Item::FrameBound(ast::FrameBound {
+    type_: ast::FrameBoundType::Preceding,
+    unbounded: false,
+    expr: Some(Box::new(ast::Expr::ParamMarkerExpr(ast::ParamMarkerExpr {
+        offset: @1.first,
+    }))),
+    unit: None,
+    offset: @1.first,
+});
 }
 |	"INTERVAL" Expression TimeUnit "PRECEDING"
 	{
@@ -17808,9 +18396,16 @@ let v_foll_expr = match ast::expr_from_num_literal(v_foll_num_item, @1.first) {
 
 // C: 		$$ = ast.FrameBound{Type: ast.Following, Expr: ast.NewParamMarkerExpr(yyS[yypt].offset)}
 
-// 参数标记（`?`）未词法化；保留显式拒绝。
-  yyerror(&@1, "unsupported: WINDOW frame parameter");
-  YYERROR();
+// DDL 剩余片：`? FOLLOWING` 帧边界直译（仅 `BETWEEN` 形态可达，同上游）。
+$$ = ast::Item::FrameBound(ast::FrameBound {
+    type_: ast::FrameBoundType::Following,
+    unbounded: false,
+    expr: Some(Box::new(ast::Expr::ParamMarkerExpr(ast::ParamMarkerExpr {
+        offset: @1.first,
+    }))),
+    unit: None,
+    offset: @1.first,
+});
 }
 |	"INTERVAL" Expression TimeUnit "FOLLOWING"
 	{
@@ -18323,9 +18918,17 @@ match v_ll_default_item {
 // C: 		}
 // C: 		$$ = args
 
-// 参数标记（`?`）未词法化；保留显式拒绝。
-  yyerror(&@2, "unsupported: LEAD/LAG parameter");
-  YYERROR();
+// DDL 剩余片：`LEAD/LAG(a, ?[, default])` 的偏移占位符直译
+// （args[1] = `ParamMarkerExpr`）。
+let mut v_llp_args: Vec<ast::Expr> = Vec::new();
+v_llp_args.push(ast::Expr::ParamMarkerExpr(ast::ParamMarkerExpr {
+    offset: @2.first,
+}));
+let v_llp_default: ast::Item = $3;
+if let ast::Item::Expr(e) = v_llp_default {
+    v_llp_args.push(e);
+}
+$$ = ast::Item::ExprList(v_llp_args);
 }
 
 OptLLDefault:
@@ -18523,7 +19126,7 @@ TableFactor:
 // C: 		$$ = &ast.TableSource{Source: tn, AsName: $3.(model.CIStr)}
 
 let tn_item: ast::Item = $1;
-let tn = match tn_item {
+let mut tn = match tn_item {
     ast::Item::TableName(t) => t,
     _ => {
         yyerror(&@1, "unsupported: table name");
@@ -18531,6 +19134,19 @@ let tn = match tn_item {
         ast::TableName::default()
     }
 };
+// DDL 剩余片：`$2` PARTITION 直译（上游 `tn.PartitionNames = $2`，写进
+// `TableName.partition_names`；`SELECT/UPDATE` 的分区选择经此路径）。
+let v_parts_item: ast::Item = $2;
+let v_parts = match v_parts_item {
+    ast::Item::Empty => Vec::new(),
+    ast::Item::Strings(p) => p,
+    _ => {
+        yyerror(&@2, "unsupported: PARTITION selection");
+        YYERROR();
+        Vec::new()
+    }
+};
+tn.partition_names = v_parts;
 let alias_item: ast::Item = $3;
 let as_name = match alias_item {
     ast::Item::Str(s) => s,
@@ -18541,7 +19157,7 @@ let as_name = match alias_item {
         String::new()
     }
 };
-// $2 PARTITION / $4 AS OF / $5 index hints / $6 TABLESAMPLE 的非空臂
+// $4 AS OF / $5 index hints / $6 TABLESAMPLE 的非空臂
 // 在各自规则里显式拒绝。
 $$ = ast::Item::TableSource(ast::TableSource {
     source: Box::new(ast::ResultSetNode::TableName(tn)),
@@ -18615,12 +19231,21 @@ $$ = ast::Item::Empty;
 |	"PARTITION" '(' PartitionNameList ')'
 	{
 
-
 // C: 		$$ = $3
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: PARTITION selection");
-  YYERROR();
+// DDL 剩余片：`PARTITION (p0, …)` 分区选择直译（`[]model.CIStr` →
+// `Item::Strings`；消费者写进 `TableName.partition_names` 或
+// `InsertStmt.partition_names`）。
+let v_parts_item: ast::Item = $3;
+let v_parts = match v_parts_item {
+    ast::Item::Strings(p) => p,
+    _ => {
+        yyerror(&@3, "unsupported: PARTITION name list");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Item::Strings(v_parts);
 }
 
 TableAsNameOpt:
@@ -19284,9 +19909,11 @@ $$ = ast::Item::Expr(ast::Expr::ValueExpr(ast::ValueExpr {
 
 // C: 		$$ = ast.NewParamMarkerExpr(yyS[yypt].offset)
 
-// 参数标记 `?` 尚未词法化；显式拒绝而不是让默认动作给出 Empty 表达式。
-yyerror(&@1, "unsupported: LIMIT parameter marker");
-YYERROR();
+// DDL 剩余片：`LIMIT ?` / `LIMIT ?, ?` 的占位符直译（`ParamMarkerExpr`
+// 走 `Item::Expr` 通道，与 LengthNum 臂同形；canonical 恒输出 `?`）。
+$$ = ast::Item::Expr(ast::Expr::ParamMarkerExpr(ast::ParamMarkerExpr {
+    offset: @1.first,
+}));
 }
 
 RowOrRows:
@@ -20907,21 +21534,40 @@ SetStmt:
 
 // C: 		$$ = &ast.SetStmt{Variables: $2.([]*ast.VariableAssignment)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET @a = 1` / `SET @@x = 1` / `SET [GLOBAL|SESSION] x = 1`
+// 的 `VariableAssignmentList` 子集直译（TiDB `ast.SetStmt`）。其余 `SET`
+// 形态（PASSWORD/TRANSACTION/CONFIG…）在各自臂显式拒绝。
+let v_set_list_item: ast::Item = $2;
+let v_set_list = match v_set_list_item {
+    ast::Item::VariableAssignments(l) => l,
+    _ => {
+        yyerror(&@2, "unsupported: variable assignment list");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Statement::Set(Box::new(ast::SetStmt {
+    variables: v_set_list,
+    offset: @1.first,
+}));
 }
 |	"SET" "PASSWORD" EqOrAssignmentEq PasswordOpt
 	{
 
 // C: 		$$ = &ast.SetPwdStmt{Password: $4}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET PASSWORD` 未译——显式拒绝。
+yyerror(&@1, "unsupported: SET PASSWORD");
+YYERROR();
 }
 |	"SET" "PASSWORD" "FOR" Username EqOrAssignmentEq PasswordOpt
 	{
 
 // C: 		$$ = &ast.SetPwdStmt{User: $4.(*auth.UserIdentity), Password: $6}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET PASSWORD FOR` 未译——显式拒绝。
+yyerror(&@1, "unsupported: SET PASSWORD FOR");
+YYERROR();
 }
 |	"SET" "GLOBAL" "TRANSACTION" TransactionChars
 	{
@@ -20932,14 +21578,18 @@ SetStmt:
 // C: 		}
 // C: 		$$ = &ast.SetStmt{Variables: vars}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET GLOBAL TRANSACTION` 未译——显式拒绝。
+yyerror(&@1, "unsupported: SET GLOBAL TRANSACTION");
+YYERROR();
 }
 |	"SET" "SESSION" "TRANSACTION" TransactionChars
 	{
 
 // C: 		$$ = &ast.SetStmt{Variables: $4.([]*ast.VariableAssignment)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET SESSION TRANSACTION` 未译——显式拒绝。
+yyerror(&@1, "unsupported: SET SESSION TRANSACTION");
+YYERROR();
 }
 |	"SET" "TRANSACTION" TransactionChars
 	{
@@ -20953,35 +21603,46 @@ SetStmt:
 // C: 		}
 // C: 		$$ = &ast.SetStmt{Variables: assigns}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET TRANSACTION` 未译——显式拒绝。
+yyerror(&@1, "unsupported: SET TRANSACTION");
+YYERROR();
 }
 |	"SET" "CONFIG" Identifier ConfigItemName EqOrAssignmentEq SetExpr
 	{
 
 // C: 		$$ = &ast.SetConfigStmt{Type: strings.ToLower($3), Name: $4, Value: $6}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET CONFIG`（TiDB 专有）未译——显式拒绝（词法器另有
+// `SET CONFIG` 双词前缀防线）。
+yyerror(&@1, "unsupported: SET CONFIG");
+YYERROR();
 }
 |	"SET" "CONFIG" stringLit ConfigItemName EqOrAssignmentEq SetExpr
 	{
 
 // C: 		$$ = &ast.SetConfigStmt{Instance: $3, Name: $4, Value: $6}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET CONFIG <instance>`（TiDB 专有）未译——显式拒绝。
+yyerror(&@1, "unsupported: SET CONFIG instance");
+YYERROR();
 }
 |	"SET" "SESSION_STATES" stringLit
 	{
 
 // C: 		$$ = &ast.SetSessionStatesStmt{SessionStates: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET SESSION_STATES`（TiDB 专有）未译——显式拒绝。
+yyerror(&@1, "unsupported: SET SESSION_STATES");
+YYERROR();
 }
 |	"SET" "RESOURCE" "GROUP" ResourceGroupName
 	{
 
 // C: 		$$ = &ast.SetResourceGroupStmt{Name: model.NewCIStr($4)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET RESOURCE GROUP` 未译——显式拒绝。
+yyerror(&@1, "unsupported: SET RESOURCE GROUP");
+YYERROR();
 }
 
 SetRoleStmt:
@@ -21152,14 +21813,23 @@ SetExpr:
 
 // C: 		$$ = ast.NewValueExpr("ON", parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET … = ON` 的字面值直译（`ValueExpr{Str("ON")}`；canonical
+// 输出字符串字面量拼写 `'ON'`，再解析同值）。
+$$ = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Str("ON".to_string()),
+    offset: @1.first,
+});
 }
 |	"BINARY"
 	{
 
 // C: 		$$ = ast.NewValueExpr("BINARY", parser.charset, parser.collation)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET … = BINARY` 的字面值直译（`ValueExpr{Str("BINARY")}`）。
+$$ = ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Str("BINARY".to_string()),
+    offset: @1.first,
+});
 }
 |	ExprOrDefault
 
@@ -21174,7 +21844,11 @@ VariableName:
 
 // C: 		$$ = $1 + "." + $3
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：点分变量名（`SET GLOBAL a.b = 1`）直译（字符串拼接；
+// VariableName 是 <ident>，`$$ = $1` 单臂由骨架默认克隆携带）。
+let v_vn_l: String = $1;
+let v_vn_r: String = $3;
+(yyval).ident = format!("{v_vn_l}.{v_vn_r}");
 }
 
 ConfigItemName:
@@ -21200,28 +21874,66 @@ VariableAssignment:
 
 // C: 		$$ = &ast.VariableAssignment{Name: $1, Value: $3, IsSystem: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET name = expr` 直译（`IsSystem: true`，无显式作用域——
+// canonical 输出裸 `name = expr`，可再解析同构）。
+let v_va_name: String = $1;
+let v_va_value: ast::Expr = $3;
+$$ = ast::Item::VariableAssignments(vec![ast::VariableAssignment {
+    name: v_va_name,
+    value: v_va_value,
+    is_global: false,
+    is_system: true,
+    offset: @1.first,
+}]);
 }
 |	"GLOBAL" VariableName EqOrAssignmentEq SetExpr
 	{
 
 // C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsGlobal: true, IsSystem: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET GLOBAL name = expr` 直译。
+let v_va_gname: String = $2;
+let v_va_gvalue: ast::Expr = $4;
+$$ = ast::Item::VariableAssignments(vec![ast::VariableAssignment {
+    name: v_va_gname,
+    value: v_va_gvalue,
+    is_global: true,
+    is_system: true,
+    offset: @1.first,
+}]);
 }
 |	"SESSION" VariableName EqOrAssignmentEq SetExpr
 	{
 
 // C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsSystem: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET SESSION name = expr` 直译（作用域不进 AST，canonical
+// 输出裸 `name = expr`，与上游节点同构）。
+let v_va_sname: String = $2;
+let v_va_svalue: ast::Expr = $4;
+$$ = ast::Item::VariableAssignments(vec![ast::VariableAssignment {
+    name: v_va_sname,
+    value: v_va_svalue,
+    is_global: false,
+    is_system: true,
+    offset: @1.first,
+}]);
 }
 |	"LOCAL" VariableName EqOrAssignmentEq SetExpr
 	{
 
 // C: 		$$ = &ast.VariableAssignment{Name: $2, Value: $4, IsSystem: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET LOCAL name = expr` 直译（同 SESSION：作用域不进 AST）。
+let v_va_lname: String = $2;
+let v_va_lvalue: ast::Expr = $4;
+$$ = ast::Item::VariableAssignments(vec![ast::VariableAssignment {
+    name: v_va_lname,
+    value: v_va_lvalue,
+    is_global: false,
+    is_system: true,
+    offset: @1.first,
+}]);
 }
 |	doubleAtIdentifier EqOrAssignmentEq SetExpr
 	{
@@ -21240,7 +21952,30 @@ VariableAssignment:
 // C: 		}
 // C: 		$$ = &ast.VariableAssignment{Name: v, Value: $3, IsGlobal: isGlobal, IsSystem: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET @@[global.|session.|local.]name = expr` 直译（名字
+// Lower + 前缀剥离，与上游一致；canonical 归一为 `GLOBAL name = expr` /
+// 裸 `name = expr`）。
+let v_va_sys_raw: String = $1;
+let mut v_va_sys = v_va_sys_raw.to_lowercase();
+let mut v_va_is_global = false;
+if let Some(v_rest) = v_va_sys.strip_prefix("@@global.") {
+    v_va_is_global = true;
+    v_va_sys = v_rest.to_string();
+} else if let Some(v_rest) = v_va_sys.strip_prefix("@@session.") {
+    v_va_sys = v_rest.to_string();
+} else if let Some(v_rest) = v_va_sys.strip_prefix("@@local.") {
+    v_va_sys = v_rest.to_string();
+} else if let Some(v_rest) = v_va_sys.strip_prefix("@@") {
+    v_va_sys = v_rest.to_string();
+}
+let v_va_sys_value: ast::Expr = $3;
+$$ = ast::Item::VariableAssignments(vec![ast::VariableAssignment {
+    name: v_va_sys,
+    value: v_va_sys_value,
+    is_global: v_va_is_global,
+    is_system: true,
+    offset: @1.first,
+}]);
 }
 |	singleAtIdentifier EqOrAssignmentEq Expression
 	{
@@ -21249,7 +21984,21 @@ VariableAssignment:
 // C: 		v = strings.TrimPrefix(v, "@")
 // C: 		$$ = &ast.VariableAssignment{Name: v, Value: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET @name = expr` 直译（用户变量，`IsSystem: false`，
+// canonical 输出 `@name = expr`）。
+let v_va_usr_raw: String = $1;
+let v_va_usr_name = v_va_usr_raw
+    .strip_prefix('@')
+    .unwrap_or(&v_va_usr_raw)
+    .to_string();
+let v_va_usr_value: ast::Expr = $3;
+$$ = ast::Item::VariableAssignments(vec![ast::VariableAssignment {
+    name: v_va_usr_name,
+    value: v_va_usr_value,
+    is_global: false,
+    is_system: false,
+    offset: @1.first,
+}]);
 }
 |	"NAMES" CharsetName
 	{
@@ -21259,7 +22008,10 @@ VariableAssignment:
 // C: 			Value: ast.NewValueExpr($2, "", ""),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET NAMES` 未译（上游 `ast.SetNames` 特殊名不进本片
+// AST）——显式拒绝。
+yyerror(&@1, "unsupported: SET NAMES");
+YYERROR();
 }
 |	"NAMES" CharsetName "COLLATE" "DEFAULT"
 	{
@@ -21269,7 +22021,9 @@ VariableAssignment:
 // C: 			Value: ast.NewValueExpr($2, "", ""),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET NAMES … COLLATE DEFAULT` 未译——显式拒绝。
+yyerror(&@1, "unsupported: SET NAMES ... COLLATE");
+YYERROR();
 }
 |	"NAMES" CharsetName "COLLATE" StringName
 	{
@@ -21280,7 +22034,10 @@ VariableAssignment:
 // C: 			ExtendValue: ast.NewValueExpr($4, "", ""),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET NAMES … COLLATE …` 未译（`ExtendValue` 字段不进本片
+// AST）——显式拒绝。
+yyerror(&@1, "unsupported: SET NAMES ... COLLATE");
+YYERROR();
 }
 |	"NAMES" "DEFAULT"
 	{
@@ -21288,14 +22045,19 @@ VariableAssignment:
 // C: 		v := &ast.DefaultExpr{}
 // C: 		$$ = &ast.VariableAssignment{Name: ast.SetNames, Value: v}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET NAMES DEFAULT` 未译——显式拒绝。
+yyerror(&@1, "unsupported: SET NAMES DEFAULT");
+YYERROR();
 }
 |	CharsetKw CharsetNameOrDefault
 	{
 
 // C: 		$$ = &ast.VariableAssignment{Name: ast.SetCharset, Value: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：`SET CHARSET` 未译（上游 `ast.SetCharset` 特殊名不进本片
+// AST）——显式拒绝。
+yyerror(&@1, "unsupported: SET CHARACTER SET / SET CHARSET");
+YYERROR();
 }
 
 CharsetNameOrDefault:
@@ -21365,14 +22127,45 @@ VariableAssignmentList:
 
 // C: 		$$ = []*ast.VariableAssignment{$1.(*ast.VariableAssignment)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：单赋值项直传（各 VariableAssignment 臂已直译为
+// `Item::VariableAssignments`）。
+let v_val_item: ast::Item = $1;
+let v_val = match v_val_item {
+    ast::Item::VariableAssignments(l) => l,
+    _ => {
+        yyerror(&@1, "unsupported: variable assignment");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Item::VariableAssignments(v_val);
 }
 |	VariableAssignmentList ',' VariableAssignment
 	{
 
-// C: 		$$ = append($1.([]*ast.VariableAssignment), $3.(*ast.VariableAssignment))
+// C: 		$$ = append($1.([]*ast.VariableAssignment), $3.([]*ast.VariableAssignment))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：追加赋值项。
+let v_val_list_item: ast::Item = $1;
+let mut v_val_list = match v_val_list_item {
+    ast::Item::VariableAssignments(l) => l,
+    _ => {
+        yyerror(&@1, "unsupported: variable assignment list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_val_next_item: ast::Item = $3;
+let v_val_next = match v_val_next_item {
+    ast::Item::VariableAssignments(l) => l,
+    _ => {
+        yyerror(&@3, "unsupported: variable assignment");
+        YYERROR();
+        Vec::new()
+    }
+};
+v_val_list.extend(v_val_next);
+$$ = ast::Item::VariableAssignments(v_val_list);
 }
 
 Variable:
@@ -21398,7 +22191,31 @@ SystemVariable:
 // C: 		}
 // C: 		$$ = &ast.VariableExpr{Name: v, IsGlobal: isGlobal, IsSystem: true, ExplicitScope: explicitScope}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：系统变量 `@@[global.|session.|local.]name` 直译。名字按
+// 上游 `strings.ToLower` 归一小写（canonical 输出小写）；`@@local.` 与
+// `@@session.` 同一节点（canonical 归一 `@@session.`）。
+let v_sys_raw: String = $1;
+let mut v_sys = v_sys_raw.to_lowercase();
+let mut v_is_global = false;
+let mut v_explicit_scope = true;
+if let Some(v_rest) = v_sys.strip_prefix("@@global.") {
+    v_is_global = true;
+    v_sys = v_rest.to_string();
+} else if let Some(v_rest) = v_sys.strip_prefix("@@session.") {
+    v_sys = v_rest.to_string();
+} else if let Some(v_rest) = v_sys.strip_prefix("@@local.") {
+    v_sys = v_rest.to_string();
+} else if let Some(v_rest) = v_sys.strip_prefix("@@") {
+    v_explicit_scope = false;
+    v_sys = v_rest.to_string();
+}
+$$ = ast::Expr::VariableExpr(ast::VariableExpr {
+    name: v_sys,
+    is_global: v_is_global,
+    is_system: true,
+    explicit_scope: v_explicit_scope,
+    offset: @1.first,
+});
 }
 
 UserVariable:
@@ -21409,7 +22226,20 @@ UserVariable:
 // C: 		v = strings.TrimPrefix(v, "@")
 // C: 		$$ = &ast.VariableExpr{Name: v, IsGlobal: false, IsSystem: false}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DDL 剩余片：用户变量 `@name` 直译（名字保留词法原文大小写，仅去 `@`；
+// 与上游一致不做 Lower）。
+let v_usr_raw: String = $1;
+let v_usr_name = v_usr_raw
+    .strip_prefix('@')
+    .unwrap_or(&v_usr_raw)
+    .to_string();
+$$ = ast::Expr::VariableExpr(ast::VariableExpr {
+    name: v_usr_name,
+    is_global: false,
+    is_system: false,
+    explicit_scope: false,
+    offset: @1.first,
+});
 }
 
 Username:
@@ -23595,6 +24425,7 @@ for v_te in v_tes {
 }
 $$ = ast::Item::CreateTableStmt(ast::CreateTableStmt {
     table: ast::TableName::default(),
+    refer_table: None,
     if_not_exists: false,
     cols: v_cols,
     constraints: v_constraints,
@@ -25708,9 +26539,10 @@ UpdateStmtNoWith:
 // C: 		$$ = st
 
 // DML 扩展片：单表 `UPDATE [IGNORE] tbl SET … [WHERE …] [ORDER BY …]
-// [LIMIT n]`。hint/priority 的非空形态已在各自规则里显式拒绝，这里再做
-// 防御性校验。DML/查询杂项片起 `TableRef` 为 `*ast.Join` 的形态（连接/
-// 逗号表引用 + ORDER/LIMIT）也直译，不再拒绝。
+// [LIMIT n]`。hint 的非空形态已在各自规则里显式拒绝，这里再做防御性校验。
+// DML/查询杂项片起 `TableRef` 为 `*ast.Join` 的形态（连接/逗号表引用 +
+// ORDER/LIMIT）也直译，不再拒绝。DDL 剩余片起 `$3` priority 直译
+// （`UpdateStmt.priority`）。
 let v_hints: ast::Item = $2;
 match v_hints {
     ast::Item::Empty => {}
@@ -25720,13 +26552,15 @@ match v_hints {
     }
 }
 let v_priority: ast::Item = $3;
-match v_priority {
-    ast::Item::Empty => {}
+let v_priority = match v_priority {
+    ast::Item::Empty => ast::Priority::NoPriority,
+    ast::Item::Priority(p) => p,
     _ => {
         yyerror(&@3, "unsupported: UPDATE priority");
         YYERROR();
+        ast::Priority::NoPriority
     }
-}
+};
 let v_ignore_item: ast::Item = $4;
 let v_ignore = match v_ignore_item {
     ast::Item::Bool(b) => b,
@@ -25801,6 +26635,7 @@ let v_where = match v_where_item {
     order: v_order,
     limit: v_limit,
     ignore_err: v_ignore,
+    priority: v_priority,
     with: None,
     offset: yyflocs[(1) - 1].first,
 }));
@@ -25823,8 +26658,8 @@ let v_where = match v_where_item {
 // C: 		$$ = st
 
 // DML/查询杂项片：多表 UPDATE（`UPDATE t1, t2 SET …` / 连接形态）直译。
-// `TableRefs` 直接承载表引用（无 ORDER/LIMIT，与上游同形）；hint/priority
-// 仍显式拒绝（priority 只有 DELETE 消费）。
+// `TableRefs` 直接承载表引用（无 ORDER/LIMIT，与上游同形）；hint 仍显式
+// 拒绝。DDL 剩余片起 `$3` priority 直译（`UpdateStmt.priority`）。
 let v_hints: ast::Item = $2;
 match v_hints {
     ast::Item::Empty => {}
@@ -25834,13 +26669,15 @@ match v_hints {
     }
 }
 let v_priority: ast::Item = $3;
-match v_priority {
-    ast::Item::Empty => {}
+let v_priority = match v_priority {
+    ast::Item::Empty => ast::Priority::NoPriority,
+    ast::Item::Priority(p) => p,
     _ => {
         yyerror(&@3, "unsupported: UPDATE priority");
         YYERROR();
+        ast::Priority::NoPriority
     }
-}
+};
 let v_ignore_item: ast::Item = $4;
 let v_ignore = match v_ignore_item {
     ast::Item::Bool(b) => b,
@@ -25895,6 +26732,7 @@ let v_where = match v_where_item {
     order: None,
     limit: None,
     ignore_err: v_ignore,
+    priority: v_priority,
     with: None,
     offset: yyflocs[(1) - 1].first,
 }));

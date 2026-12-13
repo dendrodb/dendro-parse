@@ -46,7 +46,21 @@
 //!   `UPDATE [IGNORE] <table> SET col = expr, … [WHERE …] [ORDER BY …]
 //!   [LIMIT n]`；`DELETE FROM <table> [WHERE …] [ORDER BY …] [LIMIT n]`。
 //!   `columns:None` 省略清单、`Some([])` 输出 `()`（复刻上游 nil vs 空切片）；
-//!   `INTO` 恒输出；`setlist` 不可由解析产生，输出 `/* unsupported: … */`；
+//!   `INTO` 恒输出；`setlist`（`INSERT … SET col = expr`，DML/查询杂项片起
+//!   可由解析产生）输出 `SET` 形态；
+//! - DDL 剩余 + 变量/参数片：`INSERT/UPDATE/REPLACE` 的优先级在语句关键字
+//!   之后、`IGNORE` 之前输出；`PARTITION (…)`（`InsertStmt.partition_names`
+//!   在表引用之后、`TableName.partition_names` 由 `table_name_sql` 渲染）；
+//!   `DEFAULT`（无名 `DefaultExpr`）与 `?`（`ParamMarkerExpr`）恒输出该
+//!   单词；`@var`/`@@[global.|session.]var`（名字反引号化，`@@local.` 归一
+//!   `@@session.`）；`SET @a = 1, GLOBAL x = 'y'`（`:=` 归一 `=`、
+//!   `ON`/`BINARY` 值按字符串字面量拼写）；`ALTER TABLE` 全族直译子集
+//!   （多拼写归一见 docs §3.17：`RENAME AS/= → TO`、`RENAME KEY → INDEX`、
+//!   `DROP KEY → INDEX`、`DROP CONSTRAINT → CHECK`、`MODIFY/CHANGE` 恒带
+//!   `COLUMN`）；`CREATE TABLE … LIKE src`（括号形态归一）；
+//!   `CREATE INDEX … USING BTREE|HASH ON …`（恒输出 `ON` 之前位置）；
+//!   `DROP INDEX [IF EXISTS] i ON t`；视图 `ALGORITHM = MERGE|TEMPTABLE`/
+//!   `SQL SECURITY INVOKER` 缺省不输出（`DEFINER` 不可由解析产生）；
 //! - 算术/一元/普通函数片：二元 `+ - * / %` 与比较/逻辑共用**优先级感知**
 //!   渲染（镜像语法 `%left`/`%right`/`%prec` 声明）：左子 `prec < parent`、
 //!   右子 `prec <= parent` 时补括号，因此 `Mul(Plus(a,b),c)` 输出
@@ -88,12 +102,13 @@
 
 use super::ast::{
     AggregateFuncExpr, AlterTableSpec, AlterTableStmt, AlterTableType, Assignment, ByItem,
-    CastFunctionType, ColumnDef, ColumnName, ColumnOption, ColumnOptionType, CommonTableExpression,
-    CreateIndexStmt, CreateTableStmt, CreateViewStmt, DeleteStmt, DropTableStmt, Expr, FieldList,
-    FieldType, FieldTypeTp, FuncCallExpr, GroupByClause, IndexDef, IndexDefType,
-    IndexPartSpecification, IndexKeyType, InsertStmt, Join, JoinType, Limit, Op, ParseTree,
-    ResultSetNode, SelectField, SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, Statement,
-    TableName, TableOption, TableOptionType, TableRefsClause, TableSource, UpdateStmt,
+    CastFunctionType, ColumnDef, ColumnName, ColumnOption, ColumnOptionType,
+    CommonTableExpression, CreateIndexStmt, CreateTableStmt, CreateViewStmt, DeleteStmt,
+    DropIndexStmt, DropTableStmt, Expr, FieldList, FieldType, FieldTypeTp, FuncCallExpr,
+    GroupByClause, IndexDef, IndexDefType, IndexPartSpecification, IndexKeyType, IndexType,
+    InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField, SelectStmt,
+    SelectStmtKind, SetOprItem, SetOprStmt, SetStmt, Statement, TableName, TableOption,
+    TableOptionType, TableRefsClause, TableSource, UpdateStmt, VariableAssignment, VariableExpr,
     ViewCheckOption, Value, ValueExpr, WithClause, typed_literal_name,
 };
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
@@ -120,6 +135,8 @@ fn stmt_sql(stmt: &Statement) -> String {
         Statement::DropTable(d) => drop_table_sql(d),
         Statement::AlterTable(a) => alter_table_sql(a),
         Statement::CreateView(v) => create_view_sql(v),
+        Statement::DropIndex(d) => drop_index_sql(d),
+        Statement::Set(s) => set_stmt_sql(s),
         Statement::Empty => String::new(),
         Statement::Unsupported => "/* unsupported: statement */".to_string(),
     }
@@ -138,6 +155,13 @@ fn create_table_sql(c: &CreateTableStmt) -> String {
         out.push_str("IF NOT EXISTS ");
     }
     out.push_str(&table_name_sql(&c.table));
+    // DDL 剩余片：`CREATE TABLE … LIKE src`（`ReferTable` 镜像；括号形态
+    // `LIKE (src)` 解析即归一为无括号，与上游同构）。与列定义/CTAS 互斥。
+    if let Some(refer) = &c.refer_table {
+        out.push_str(" LIKE ");
+        out.push_str(&table_name_sql(refer));
+        return out;
+    }
     if !c.cols.is_empty() || !c.constraints.is_empty() {
         let mut defs: Vec<String> = Vec::new();
         for col in &c.cols {
@@ -416,7 +440,12 @@ fn index_part_sql(p: &IndexPartSpecification) -> String {
     out
 }
 
-/// `CreateIndexStmt` → `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON tbl (parts…)`。
+/// `CreateIndexStmt` → `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name
+/// [USING BTREE|HASH] ON tbl (parts…)`。
+///
+/// DDL 剩余片：`IndexOption.Tp`（`USING BTREE|HASH`）canonical 恒输出在
+/// `ON` 之前的 `IndexTypeOpt` 位置（`IndexOption: IndexType` 的 parts 后
+/// 形态解析即归一）；`USING RTREE`/`HYPO` 不可由解析产生（防御输出）。
 fn create_index_sql(c: &CreateIndexStmt) -> String {
     let mut out = String::from("CREATE ");
     if c.key_type == IndexKeyType::Unique {
@@ -427,12 +456,60 @@ fn create_index_sql(c: &CreateIndexStmt) -> String {
         out.push_str("IF NOT EXISTS ");
     }
     out.push_str(&ident(&c.index_name));
+    match c.index_type {
+        IndexType::Invalid => {}
+        IndexType::Btree => out.push_str(" USING BTREE"),
+        IndexType::Hash => out.push_str(" USING HASH"),
+    }
     out.push_str(" ON ");
     out.push_str(&table_name_sql(&c.table));
     out.push_str(" (");
     let parts: Vec<String> = c.index_part_specifications.iter().map(index_part_sql).collect();
     out.push_str(&parts.join(", "));
     out.push(')');
+    out
+}
+
+/// `DropIndexStmt` → `DROP INDEX [IF EXISTS] name ON tbl`（DDL 剩余片）。
+fn drop_index_sql(d: &DropIndexStmt) -> String {
+    let mut out = String::from("DROP INDEX ");
+    if d.if_exists {
+        out.push_str("IF EXISTS ");
+    }
+    out.push_str(&ident(&d.index_name));
+    out.push_str(" ON ");
+    out.push_str(&table_name_sql(&d.table));
+    out
+}
+
+/// `SetStmt` → `SET a = v, …`（DDL 剩余片；`VariableAssignmentList` 子集）。
+///
+/// canonical 拼写（与上游 `VariableAssignment` 节点同构再解析）：
+/// - 用户变量：`@name = value`；
+/// - 系统变量带 GLOBAL：`GLOBAL name = value`；
+/// - 系统变量其余（SESSION/LOCAL/`@@`/裸名解析后同一节点）：`name = value`。
+fn set_stmt_sql(s: &SetStmt) -> String {
+    if s.variables.is_empty() {
+        return "/* unsupported: empty SET */".to_string();
+    }
+    let mut out = String::from("SET ");
+    let items: Vec<String> = s
+        .variables
+        .iter()
+        .map(|v: &VariableAssignment| {
+            let lhs = if v.is_system {
+                if v.is_global {
+                    format!("GLOBAL {}", ident(&v.name))
+                } else {
+                    ident(&v.name)
+                }
+            } else {
+                format!("@{}", ident(&v.name))
+            };
+            format!("{lhs} = {}", expr_sql(&v.value))
+        })
+        .collect();
+    out.push_str(&items.join(", "));
     out
 }
 
@@ -462,7 +539,19 @@ fn alter_table_sql(a: &AlterTableStmt) -> String {
     out
 }
 
-/// `AlterTableSpec` → `ADD COLUMN …` / `DROP COLUMN …` / `ADD <constraint>`。
+/// `ColumnPosition` → ` FIRST` / ` AFTER col`（DDL 剩余片）。
+fn column_position_sql(p: &super::ast::ColumnPosition) -> String {
+    match p.tp {
+        super::ast::ColumnPositionType::First => " FIRST".to_string(),
+        super::ast::ColumnPositionType::After => {
+            format!(" AFTER {}", ident(&p.relative_column))
+        }
+        super::ast::ColumnPositionType::None => String::new(),
+    }
+}
+
+/// `AlterTableSpec` → DDL 片 + DDL 剩余片的直译子集
+/// （`ADD|MODIFY|CHANGE|DROP|RENAME|ALTER COLUMN`）。
 fn alter_table_spec_sql(s: &AlterTableSpec) -> String {
     match s.tp {
         AlterTableType::AddColumns => {
@@ -474,6 +563,9 @@ fn alter_table_spec_sql(s: &AlterTableSpec) -> String {
                 out.push_str("IF NOT EXISTS ");
             }
             out.push_str(&column_def_sql(&s.new_columns[0]));
+            if let Some(p) = &s.position {
+                out.push_str(&column_position_sql(p));
+            }
             out
         }
         AlterTableType::DropColumn => match &s.old_column_name {
@@ -491,24 +583,115 @@ fn alter_table_spec_sql(s: &AlterTableSpec) -> String {
             Some(c) => format!("ADD {}", index_def_sql(c)),
             None => "/* unsupported: ALTER TABLE ADD constraint without definition */".to_string(),
         },
+        // —— DDL 剩余片 ——
+        AlterTableType::ModifyColumn => {
+            if s.new_columns.len() != 1 {
+                return "/* unsupported: ALTER TABLE MODIFY without column */".to_string();
+            }
+            let mut out = String::from("MODIFY COLUMN ");
+            if s.if_exists {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&column_def_sql(&s.new_columns[0]));
+            if let Some(p) = &s.position {
+                out.push_str(&column_position_sql(p));
+            }
+            out
+        }
+        AlterTableType::ChangeColumn => {
+            if s.new_columns.len() != 1 || s.old_column_name.is_none() {
+                return "/* unsupported: ALTER TABLE CHANGE without columns */".to_string();
+            }
+            let mut out = String::from("CHANGE COLUMN ");
+            if s.if_exists {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&column_name_sql(s.old_column_name.as_ref().unwrap()));
+            out.push(' ');
+            out.push_str(&column_def_sql(&s.new_columns[0]));
+            if let Some(p) = &s.position {
+                out.push_str(&column_position_sql(p));
+            }
+            out
+        }
+        AlterTableType::AlterColumn => {
+            if s.new_columns.len() != 1 {
+                return "/* unsupported: ALTER TABLE ALTER COLUMN without column */".to_string();
+            }
+            let col = &s.new_columns[0];
+            let mut out = String::from("ALTER COLUMN ");
+            out.push_str(&column_name_sql(&col.name));
+            match col.options.first() {
+                Some(o) if o.tp == ColumnOptionType::DefaultValue => match &o.expr {
+                    Some(e) => {
+                        out.push_str(" SET DEFAULT ");
+                        out.push_str(&expr_sql(e));
+                    }
+                    None => return "/* unsupported: ALTER COLUMN DEFAULT without value */".to_string(),
+                },
+                // 空选项清单 = `DROP DEFAULT`（解析产生的唯一无值形态）。
+                None => out.push_str(" DROP DEFAULT"),
+                _ => return "/* unsupported: ALTER COLUMN option */".to_string(),
+            }
+            out
+        }
+        AlterTableType::RenameColumn => match (&s.old_column_name, &s.new_column_name) {
+            (Some(old), Some(new)) => format!(
+                "RENAME COLUMN {} TO {}",
+                column_name_sql(old),
+                column_name_sql(new)
+            ),
+            _ => "/* unsupported: ALTER TABLE RENAME COLUMN without names */".to_string(),
+        },
+        AlterTableType::RenameTable => match &s.new_table {
+            Some(t) => format!("RENAME TO {}", table_name_sql(t)),
+            None => "/* unsupported: ALTER TABLE RENAME without table */".to_string(),
+        },
+        AlterTableType::RenameIndex => match &s.new_column_name {
+            Some(to) => format!(
+                "RENAME INDEX {} TO {}",
+                ident(&s.name),
+                ident(&to.name)
+            ),
+            None => "/* unsupported: ALTER TABLE RENAME INDEX without target */".to_string(),
+        },
+        AlterTableType::DropIndex => {
+            let mut out = String::from("DROP INDEX ");
+            if s.if_exists {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&ident(&s.name));
+            out
+        }
+        AlterTableType::DropPrimaryKey => "DROP PRIMARY KEY".to_string(),
+        AlterTableType::DropForeignKey => format!("DROP FOREIGN KEY {}", ident(&s.name)),
+        AlterTableType::DropCheck => format!("DROP CHECK {}", ident(&s.name)),
     }
 }
 
-/// `CreateViewStmt` → `CREATE [OR REPLACE] VIEW name [(cols)] AS <select>
+/// `CreateViewStmt` → `CREATE [OR REPLACE] [ALGORITHM = <alg>]
+/// [SQL SECURITY <DEFINER|INVOKER>] VIEW name [(cols)] AS <select>
 /// [WITH CASCADED|LOCAL CHECK OPTION]`。
 ///
-/// 非默认 `ALGORITHM`/`DEFINER`/`SQL SECURITY` 不可由解析产生；若手工构造，
-/// 输出显式 unsupported 标记而不是丢语义。
+/// DDL 剩余片起 `ALGORITHM`/`SQL SECURITY` 可由解析产生，canonical 按语法
+/// 顺序输出（缺省值不输出，再解析同构）；`DEFINER`（`auth.UserIdentity`）
+/// 仍不可由解析产生——若手工构造输出显式 unsupported 标记。
 fn create_view_sql(v: &CreateViewStmt) -> String {
-    if v.algorithm != super::ast::ViewAlgorithm::Undefined
-        || v.definer.is_some()
-        || v.security != super::ast::ViewSecurity::Definer
-    {
-        return "/* unsupported: CREATE VIEW with ALGORITHM/DEFINER/SQL SECURITY */".to_string();
+    if v.definer.is_some() {
+        return "/* unsupported: CREATE VIEW with DEFINER */".to_string();
     }
     let mut out = String::from("CREATE ");
     if v.or_replace {
         out.push_str("OR REPLACE ");
+    }
+    match v.algorithm {
+        super::ast::ViewAlgorithm::Undefined => {}
+        super::ast::ViewAlgorithm::Merge => out.push_str("ALGORITHM = MERGE "),
+        super::ast::ViewAlgorithm::Temptable => out.push_str("ALGORITHM = TEMPTABLE "),
+    }
+    match v.security {
+        super::ast::ViewSecurity::Definer => {}
+        super::ast::ViewSecurity::Invoker => out.push_str("SQL SECURITY INVOKER "),
     }
     out.push_str("VIEW ");
     out.push_str(&table_name_sql(&v.view_name));
@@ -553,11 +736,25 @@ fn table_option_sql(o: &TableOption) -> String {
 /// 是左值清单、`Lists[0]` 是对应表达式，canonical 输出 `SET` 形态。
 fn insert_sql(ins: &InsertStmt) -> String {
     let mut out = String::from(if ins.is_replace { "REPLACE" } else { "INSERT" });
+    // DDL 剩余片：`LOW_PRIORITY|HIGH_PRIORITY|DELAYED`（上游 Restore 在
+    // INSERT/REPLACE 关键字之后、IGNORE 之前输出优先级）。
+    if let Some(p) = priority_kw(ins.priority) {
+        out.push(' ');
+        out.push_str(p);
+    }
     if ins.ignore_err {
         out.push_str(" IGNORE");
     }
     out.push_str(" INTO ");
     out.push_str(&table_refs_sql(&ins.table));
+    // DDL 剩余片：`PARTITION (p0, …)`（`InsertStmt.PartitionNames` 镜像，
+    // 语法位置在表名之后、VALUES/SELECT 之前）。
+    if !ins.partition_names.is_empty() {
+        out.push_str(" PARTITION (");
+        let parts: Vec<String> = ins.partition_names.iter().map(|p| ident(p)).collect();
+        out.push_str(&parts.join(", "));
+        out.push(')');
+    }
     if ins.setlist {
         let row = ins.lists.first();
         let cols = ins.columns.as_ref();
@@ -623,6 +820,12 @@ fn update_sql(u: &UpdateStmt) -> String {
         out.push(' ');
     }
     out.push_str("UPDATE ");
+    // DDL 剩余片：`LOW_PRIORITY|HIGH_PRIORITY|DELAYED`（语法顺序：
+    // UPDATE <priority> <IGNORE> tbl）。
+    if let Some(p) = priority_kw(u.priority) {
+        out.push_str(p);
+        out.push(' ');
+    }
     if u.ignore_err {
         out.push_str("IGNORE ");
     }
@@ -1141,6 +1344,15 @@ fn table_name_sql(t: &TableName) -> String {
         out.push('.');
     }
     out.push_str(&ident(&t.name));
+    // DDL 剩余片：分区选择 `PARTITION (p0, …)`（`TableName.PartitionNames`
+    // 镜像；`INSERT`/`REPLACE` 的分区在 `InsertStmt.partition_names` 上，
+    // 由 `insert_sql` 另行渲染——解析不会给 INSERT 的内层 TableName 填值）。
+    if !t.partition_names.is_empty() {
+        out.push_str(" PARTITION (");
+        let parts: Vec<String> = t.partition_names.iter().map(|p| ident(p)).collect();
+        out.push_str(&parts.join(", "));
+        out.push(')');
+    }
     out
 }
 
@@ -1218,6 +1430,9 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::ParenthesesExpr(_)
         | Expr::RowExpr(_)
         | Expr::TimeUnitExpr(_)
+        | Expr::DefaultExpr(_)
+        | Expr::ParamMarkerExpr(_)
+        | Expr::VariableExpr(_)
         | Expr::Empty => PREC_ATOM,
     }
 }
@@ -1334,6 +1549,19 @@ fn expr_node_sql(e: &Expr) -> String {
             None => format!("/* unsupported: comparison subquery op {:?} */", c.op),
         },
         Expr::PositionExpr(p) => p.n.to_string(),
+        // DDL 剩余片：`DEFAULT` 值标记（`VALUES (DEFAULT)` /
+        // `SET col = DEFAULT`）；带列名形态不可由解析产生。
+        Expr::DefaultExpr(d) => match &d.name {
+            None => "DEFAULT".to_string(),
+            Some(_) => "/* unsupported: DEFAULT(column) */".to_string(),
+        },
+        // DDL 剩余片：`?` 占位符（`ParamMarkerExpr`；canonical 无参数名，
+        // 恒输出 `?`）。
+        Expr::ParamMarkerExpr(_) => "?".to_string(),
+        // DDL 剩余片：`@var` 用户变量 / `@@[global.|session.]var` 系统变量。
+        // canonical 用显式作用域拼写（`@@global.x` / `@@session.x` / `@@x`），
+        // 再解析同构（`@@local.` 归一 `@@session.`）。
+        Expr::VariableExpr(v) => variable_expr_sql(v),
         // `TimeUnitExpr` 只作为 DATE_ADD/DATE_SUB 的第三实参出现（在
         // `func_call_sql` 里按 `INTERVAL …` 拼写拦截）；独立渲染不可再解析。
         Expr::TimeUnitExpr(_) => "/* unsupported: INTERVAL time unit */".to_string(),
@@ -1902,6 +2130,24 @@ fn column_name_sql(c: &ColumnName) -> String {
     out
 }
 
+/// `VariableExpr` → `@name` / `@@name` / `@@global.name` / `@@session.name`
+/// （DDL 剩余片）。名字按标识符规则反引号化（`@select` 等）；系统变量名
+/// 已由解析 Lower。
+fn variable_expr_sql(v: &VariableExpr) -> String {
+    if v.is_system {
+        let prefix = if v.is_global {
+            "@@global."
+        } else if v.explicit_scope {
+            "@@session."
+        } else {
+            "@@"
+        };
+        format!("{prefix}{}", ident(&v.name))
+    } else {
+        format!("@{}", ident(&v.name))
+    }
+}
+
 fn value_sql(v: &ValueExpr) -> String {
     match &v.value {
         Value::Int(i) => i.to_string(),
@@ -1976,6 +2222,11 @@ const KEYWORDS: &[&str] = &[
     "DIV", "INTERVAL", "SECOND_MICROSECOND", "MINUTE_MICROSECOND", "MINUTE_SECOND",
     "HOUR_MICROSECOND", "HOUR_SECOND", "HOUR_MINUTE", "DAY_MICROSECOND", "DAY_SECOND",
     "DAY_MINUTE", "DAY_HOUR", "YEAR_MONTH",
+    // DDL 剩余片：视图修饰、SET 作用域与 ALTER 族关键字（`GLOBAL`/`LOCAL`/
+    // `SESSION`/`MODIFY`/`TEMPORARY`/`ALGORITHM` 等在上游是 UnReservedKeyword，
+    // 但本片词法化后裸写需反引号以保持 canonical 稳定）。
+    "ALGORITHM", "MERGE", "TEMPTABLE", "UNDEFINED", "DEFINER", "INVOKER", "SECURITY", "SQL",
+    "GLOBAL", "LOCAL", "SESSION", "MODIFY", "CHANGE", "RENAME", "TEMPORARY", "NAMES", "TO",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

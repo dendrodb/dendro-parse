@@ -427,9 +427,9 @@ fn frame_and_arity_syntax_boundaries() {
     let (s, e) = syntax_error("SELECT BIT_AND(a, b) FROM t");
     assert_eq!((s, e), (16, 17));
 
-    // 帧参数 `?` 未词法化：先报语法错误（拒绝臂留作防线）。
-    let (s, e) = syntax_error("SELECT SUM(a) OVER (ROWS ? PRECEDING) FROM t");
-    assert_eq!((s, e), (25, 26));
+    // 帧参数 `?`：DDL 剩余片起 `paramMarker` 词法化并直译为
+    // `ParamMarkerExpr`（`FrameBound.Expr`），不再是语法错误——正例见
+    // `my_dml_ddl_rest_roundtrip.rs` 的 `param_marker_frame_bound`。
 
     // 帧单边界不允许 FOLLOWING（WindowFrameStart 只有 PRECEDING/CURRENT ROW；
     // FOLLOWING 需要 BETWEEN——上游同形）。
