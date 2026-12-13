@@ -3,7 +3,15 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-12（第十五片：类型矩阵、列 COLLATE、
+> 账本更新时间：2026-12-12（第十六片：表达式补全（谓词族 + SQL 特殊函数）
+> —— `a [NOT] SIMILAR TO [ESCAPE c]`、`a IS [NOT] DISTINCT FROM`
+> （a_expr/b_expr 两侧）、`a AT TIME ZONE zone` 与
+> `func_expr_common_subexpr` 直译子集 `COALESCE`/`NULLIF`/`GREATEST`/
+> `LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/`POSITION`/`OVERLAY`（含
+> `extract_arg`/`substr_list`/`trim_list`/`position_list`/`overlay_list`/
+> `func_arg_list_opt` 助记规则族）；其余 SQL 特殊函数（CURRENT_DATE 等
+> 值函数、COLLATION FOR、NORMALIZE、TREAT、XML/JSON 族）显式拒绝。
+> 上一片：第十五片：类型矩阵、列 COLLATE、
 > `GENERATED ALWAYS AS (expr) STORED`、`DEFERRABLE` 属性、
 > `ALTER COLUMN SET|DROP NOT NULL`、`RENAME CONSTRAINT`、索引 opclass；
 > `TypeName` 矩阵在 `CREATE TABLE`/`CAST`/`::`/类型化字面量共用。
@@ -130,11 +138,11 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第十四片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第十六片实测（同一 `-o` 路径连续两次生成
   sha256 相同）：
-  `sha256 e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`，
-  生成物 `57,751` 行，`grep -c "TODO(adapt)"` = `1,513`。
-  （第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
+  `sha256 206a49f62a360919b0688f2df9b3930382e343661caa610d8e0294ad751452ea`，
+  生成物 `58,140` 行，`grep -c "TODO(adapt)"` = `1,445`。
+  （第十五片基线：`05935ebe…` / 57,955 行 / 1,481 桩；第十四片基线：`e7f77941…` / 57,751 行 / 1,513 桩；第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
   `4d59b8cb…` / 56,997 行 / 1,595 桩；第十片基线：
   `ddf00798…` / 56,908 行 / 1,621 桩；第九片基线：
   `a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
@@ -1160,22 +1168,152 @@ canonical 文本 + 别名 unparse 断言）。
   `05935ebe84e4c525fe515643481199cef9adf86bee779b5a28ce4492930c1d57`；
   动作臂 2,185（不变），`TODO(adapt)` 1,513 → 1,481（净转正 32 桩）。
 
+## 4.15 切片十六：表达式补全（谓词族 + SQL 特殊函数）
+
+golden：`tests/pg_expr_special_roundtrip.rs`（13 个用例：AST 断言 +
+canonical 文本 + 含 span 的 `parse -> unparse -> parse` 同构 + malformed
+span + 显式拒绝）。
+
+- `[NOT] SIMILAR TO [ESCAPE]`（a_expr ×4，用户规则 21274 起）转直译：
+  `A_Expr { kind: Similar, name: "~"/"!~", rexpr: FuncCall(pg_catalog.
+  similar_to_escape, [pattern[, escape]], ExplicitCall, @2), location: @2 }`
+  （上游 `makeSimpleA_Expr(AEXPR_SIMILAR, "~", …)` + `makeFuncCall`
+  镜像；ESCAPE 形态实参为二元）。与 LIKE 的 `like_escape` 不同，
+  SIMILAR 复用 `similar_to_escape`（同 LIKE ESCAPE 的语义路径：包装
+  调用锚在 `@2`，unparse 按 `FuncCall.location == A_Expr.location` 识别
+  并还原 SQL 语法，用户手写同名调用不会被误还原）。
+- `IS [NOT] DISTINCT FROM`（a_expr ×2 + b_expr ×2，用户规则 21532 起）：
+  `A_Expr { kind: Distinct|NotDistinct, name: "=", lexpr, rexpr,
+  location: @2 }`（`%nonassoc IS`，优先级与 `IS NULL` 同级，unparse 按
+  `PREC_IS` 最小化括号）。b_expr 侧（BETWEEN 边界 / ON 谓词上下文）
+  原显式拒绝臂同步转直译。
+- `a_expr AT TIME ZONE zone`（用户规则 20948）：上游动作是
+  `makeFuncCall(SystemFuncName("timezone"), list_make2($5, $1),
+  COERCE_SQL_SYNTAX, @2)` —— 产 `FuncCall`（不是 TypeCast），注意
+  **实参顺序是 [zone, expr]**（zone 在前）。unparse 以中缀
+  `expr AT TIME ZONE zone` 还原：`%left AT` 在优先级链中介于 `^` 与
+  `COLLATE` 之间（`prec::AT`），左操作数同级不加括号（左结合）、
+  右操作数为同级 timezone 调用时必须加括号（`node_prec` 对
+  `pg_catalog.timezone` SqlSyntax 调用返回 `PREC_AT`）。
+- `func_expr_common_subexpr` 直译子集（原一律在 `func_expr` /
+  `func_expr_windowless` 门被拒绝，第十六片起放行 `TypeCast |
+  FuncCall | CoalesceExpr | MinMaxExpr | AExpr(Nullif)`，其余仍拒绝
+  且文案列明放行清单）：
+  - `COALESCE(expr_list)` → 新 AST 节点 `CoalesceExpr { args,
+    location: @1 }`；
+  - `NULLIF(a, b)` → `A_Expr { kind: Nullif, name: "=", lexpr, rexpr,
+    location: @1 }`；
+  - `GREATEST(…)` / `LEAST(…)` → 新 AST 节点 `MinMaxExpr { args,
+    op: Greatest|Least, location: @1 }`；
+  - `EXTRACT(field FROM expr)` → `FuncCall(pg_catalog.extract,
+    [A_Const(sval=field, @1), expr], SqlSyntax, @1)`；`extract_list` +
+    `extract_arg` ×8（IDENT / YEAR..SECOND 关键字 / Sconst，均
+    `$$ = $1`）转直译，字段名是 `makeStringConst($1, @1)` 的字符串常量；
+  - `SUBSTRING(s FROM a [FOR b])` / `FOR … FROM` / `SIMILAR … ESCAPE`
+    五形态 → `FuncCall(pg_catalog.substring, args, SqlSyntax, @1)`；
+    `FOR` 单形态按上游注入哨兵 `[s, makeIntConst(1, -1),
+    makeTypeCast(b, SystemTypeName("int4"), -1)]`；`SUBSTRING(s, …)`
+    通用调用形态 → 同名普通 `FuncCall`（无 pg_catalog、
+    `ExplicitCall`）；`func_arg_list_opt` ×2 转直译；
+  - `TRIM([[BOTH|LEADING|TRAILING] [chars] FROM] x)` ×4 →
+    `FuncCall(pg_catalog.btrim/ltrim/rtrim, [x[, chars]], SqlSyntax,
+    @1)`（`trim_list` ×3 转直译，`a_expr FROM expr_list` 产出
+    `[x, chars]`——chars 追加在末尾）；
+  - `POSITION(b IN a)` → `FuncCall(pg_catalog.position, [a, b],
+    SqlSyntax, @1)`（实参反转，`position_list` 转直译）；
+  - `OVERLAY(a PLACING b FROM c [FOR d])` →
+    `FuncCall(pg_catalog.overlay, [a, b, c[, d]], SqlSyntax, @1)`
+    （`overlay_list` ×2 转直译）；`OVERLAY(a, …)` 通用调用形态 →
+    同名普通 `FuncCall`。
+- 仍显式拒绝（文案更新，锚 `@1`）：`CURRENT_DATE`/`CURRENT_TIME`/
+  `CURRENT_TIMESTAMP`/`LOCALTIME`/`LOCALTIMESTAMP`/`CURRENT_ROLE`/
+  `CURRENT_USER`/`SESSION_USER`/`SYSTEM_USER`/`USER`/
+  `CURRENT_CATALOG`/`CURRENT_SCHEMA`（`SQLValueFunction` 未建模）、
+  `COLLATION FOR`、`NORMALIZE`、`TREAT`、`XMLCONCAT`/`XMLELEMENT`/
+  `XMLEXISTS`/`XMLFOREST`/`XMLPARSE`/`XMLPI`/`XMLROOT`/
+  `XMLSERIALIZE`、`JSON_OBJECT`/`JSON_ARRAY` 族，统一经 `func_expr`
+  门报 `SQL function syntax is not supported (only generic function
+  calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING,
+  TRIM, POSITION, OVERLAY)`。`IS DOCUMENT` / `IS … NORMALIZED` /
+  子查询 `ANY`/`ALL` / `qual_Op` 等谓词族拒绝面不变。
+- canonical unparse（`src/dialect/pg/unparse.rs`）：
+  - 优先级链补 `AT`：`… < ^ < AT < COLLATE < UMINUS < TYPECAST`；
+  - `A_Expr`：`Similar`（识别 `similar_to_escape` 包装还原
+    `[NOT] SIMILAR TO p [ESCAPE e]`）、`Distinct|NotDistinct`
+    （`IS [NOT] DISTINCT FROM`，两侧同级加括号）、`Nullif`
+    （`NULLIF(a, b)`，c_expr 原子）；
+  - `FuncCall.funcformat == SqlSyntax` 走专用重建
+    （`sql_syntax_funccall_sql`）：`timezone` → 中缀
+    `AT TIME ZONE`；`extract` → `EXTRACT(field FROM …)`（字段名
+    小写标识符裸写、其余按字符串字面量——裸标识符会被 lexer 折叠
+    小写，已是小写时再解析不变）；`substring` 二/三元 →
+    `SUBSTRING(s FROM … [FOR …])`（三元命中哨兵形态时还原
+    `SUBSTRING(s FOR x)`）；`btrim/ltrim/rtrim` →
+    `TRIM(x)` / `TRIM(chars FROM x)`（`LEADING`/`TRAILING` 按函数名
+    还原，`BOTH` 噪音词省略）；`position` →
+    `POSITION(arg2 IN arg1)`；`overlay` →
+    `OVERLAY(a PLACING b FROM c [FOR d])`。形态不符（实参数不匹配
+    等）渲染 `/* unsupported: SQL syntax function */`，绝不输出会
+    被重排实参的通用调用；`ExplicitCall` 的同名函数照常按
+    `name(args)` 重建（`substring`/`overlay` 是保留字级 col_name
+    关键字，generic 形态自动加引号为 `"substring"(…)`）；
+  - `CoalesceExpr` → `COALESCE(a, b)`；`MinMaxExpr` →
+    `GREATEST(…)`/`LEAST(…)`；两者为 c_expr 原子
+    （`node_prec` = ATOM）。
+- AST（`src/dialect/pg/ast.rs`）：`Node::{CoalesceExpr, MinMaxExpr}`
+  （`CoalesceExpr { args, location }`、`MinMaxExpr { args, op,
+  location }`、`MinMaxOp`）；`AExprKind::Distinct/NotDistinct/Nullif/
+  Similar` 的文档注释从「未翻译」更新为第十六片语义；
+  `query_references_relation` 补两个新节点（实参递归，与 `A_Expr`
+  同口径——实参可能含标量子查询）。
+- 栈帧纪律（复用第十四片手法）：`core_YYSType` 是**按成员并排的
+  struct**（Rust 无 union-with-Vec），每个值成员都放大每个 union
+  槽位；本片把 4 个 216 字节成员改为堆承载——
+  `<istmt> InsertStmt` → `Box<Node>`（`Node::InsertStmt`）、
+  `<onconflict> Node` → `Option<Box<Node>>`（`None` = 上游 NULL）、
+  `<with> Node` → `Option<Box<Node>>`、
+  `<jqual> JoinQual` → `Box<JoinQual>`——
+  并把 `SelectStmt::insert_select_options` 的 `with_clause` 参数改为
+  `Option<Box<Node>>`。union 体积 2,184 → 1,352 字节，`yyparse`
+  栈帧实测从 ~2.05 MiB 回落到 ~1.45 MiB（1472 KiB 线程栈可解析、
+  1408 KiB 溢出），恢复 2 MiB 测试线程栈下的安全余量
+  （第十六片动作展开曾使栈帧逼近 2 MiB 阈值导致全量测试栈溢出）。
+  语义不变：装配臂做 `None → Node::Empty` / `match *rest` 还原；
+  `InsertStmt.on_conflict_clause` / `*.with_clause` 等 AST 字段仍为
+  `Box<Node>`。
+- 既有 golden 同步：`pg_expr_roundtrip`（COALESCE 负例改 CURRENT_DATE、
+  SIMILAR/DISTINCT 拒绝断言删除）、`pg_case_cast_roundtrip`
+  （同上，负例改 CURRENT_DATE）、`pg_distinct_order_limit`
+  （`ORDER BY 1 IS DISTINCT FROM 2` 转正例）、
+  `pg_from_where_roundtrip`（WHERE SIMILAR TO 转正例侧、负例改
+  `IS DOCUMENT`）、`pg_join_roundtrip`（`ON a IS DISTINCT FROM b`
+  转正例、负例改 `IS DOCUMENT`）。
+- 语料：`tests/corpus/pg_compat.txt` 扩至 **702 条**（**659 checked**
+  + **43 gaps**；较第十五片 +35 语句/+32 checked/+3 gaps——新增
+  32 条第十六片 canonical 正例，原有 `SIMILAR TO`/`IS DISTINCT FROM`/
+  `COALESCE` 三条从拒绝区移入支持区，另补 6 条仍拒绝的 SQL 特殊函数
+  形态锁定文案）。
+- 生成物：`parser_gen.rs` 58,140 行，sha256
+  `206a49f62a360919b0688f2df9b3930382e343661caa610d8e0294ad751452ea`；
+  动作臂 2,185（不变），`TODO(adapt)` 1,481 → 1,445（净转正 36 桩；
+  另有 9 条显式拒绝臂改为直译，共改写 45 个动作臂）。
 
 
-## 5. 覆盖账本（2026-12-12 第十五片）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 57,751 行，
-sha256 `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`；
-生成动作臂 **2,185** 个；其中 **1,513 条仍是 `TODO(adapt)` 桩**（第十三片后
-1,564，本片 −51）。本片新增/改写 **55** 个动作臂：**47 条直译** + **8 条
-显式拒绝**（`MATCH PARTIAL`、identity 序列选项、`WITH CHECK OPTION` ×3、
-`ALTER COLUMN TYPE COLLATE`、`CREATE VIEW IF NOT EXISTS` ×2）。历史累计
-直译 464、显式拒绝 149（第十三片口径）见 §5.1 / §5.1.1；本片增量列于
-§5.1.2。
+## 5. 覆盖账本（2026-12-13 第十六片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 58,140 行，
+sha256 `206a49f62a360919b0688f2df9b3930382e343661caa610d8e0294ad751452ea`；
+生成动作臂 **2,185** 个；其中 **1,445 条仍是 `TODO(adapt)` 桩**（第十五片后
+1,481，本片 −36）。本片改写 **45** 个动作臂：**45 条直译**（36 条由
+`TODO(adapt)` 桩转正 + 9 条由显式拒绝臂转正：SIMILAR TO ×4、
+a_expr/b_expr IS [NOT] DISTINCT ×4、AT TIME ZONE ×1），无新增拒绝臂。
+历史累计直译 464、显式拒绝 149（第十三片口径）见 §5.1 / §5.1.1；
+各片增量列于 §5.1.2。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -1568,6 +1706,28 @@ sha256 `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`；
 > 另：`OptPartitionSpec` / `into_clause` 的空臂改为 `Option<Box<Node>>`
 > 以压小 `core_YYSType`（生成器栈帧 1.82 MiB → 1.78 MiB），语义不变。
 
+#### 第十六片新增直译（45 条）
+
+编号写法同 §5.1（用户号按产生式族对账，详见 §4.15）。其中 36 条由
+`TODO(adapt)` 桩转正、9 条由显式拒绝臂转正。
+
+| 产生式族 | 条数 | 翻译要点 |
+|---|---|---|
+| `a_expr SIMILAR TO a_expr [ESCAPE a_expr]` / `NOT_LA SIMILAR …` ×4 | 4 | `AExprKind::Similar`（`"~"`/`"!~"`）+ `similar_to_escape` 包装（原显式拒绝臂） |
+| `a_expr IS [NOT] DISTINCT FROM a_expr` / `b_expr …` ×4 | 4 | `AExprKind::{Distinct,NotDistinct}` + `name = "="`（原显式拒绝臂） |
+| `a_expr AT TIME ZONE a_expr` | 1 | `FuncCall(pg_catalog.timezone, [zone, expr], SqlSyntax, @2)`（原显式拒绝臂） |
+| `COALESCE` / `NULLIF` / `GREATEST` / `LEAST` | 4 | `CoalesceExpr` / `A_Expr(Nullif)` / `MinMaxExpr`（新 AST 节点 ×2） |
+| `EXTRACT` / `SUBSTRING` ×2 / `TRIM` ×4 / `POSITION` / `OVERLAY` ×2 | 10 | `FuncCall` SqlSyntax 形态 + 同名 ExplicitCall 通用形态 |
+| `extract_list` / `extract_arg` ×8 | 9 | 字段名 `makeStringConst($1, @1)`；关键字/IDENT/Sconst 均 `$$ = $1` |
+| `substr_list` ×5 / `trim_list` ×3 / `position_list` / `overlay_list` ×2 | 11 | FOR 哨兵（`makeIntConst(1,-1)` + `int4` TypeCast）、chars 追加尾部、POSITION 反转 |
+| `func_arg_list_opt` ×2 | 2 | `$$ = $1` / `Vec::new()` |
+| `func_expr` / `func_expr_windowless` 门 | 2 | 放行 `TypeCast | FuncCall | CoalesceExpr | MinMaxExpr | AExpr(Nullif)`；拒绝文案列明放行清单 |
+
+> 另（栈帧）：`<istmt>`/`<onconflict>`/`<with>`/`<jqual>` 四个 union
+> 成员改为堆承载（`Box<Node>` / `Option<Box<Node>>` / `Box<JoinQual>`），
+> union 2,184 → 1,352 字节，生成器栈帧 ~2.05 MiB → ~1.45 MiB；语义不变
+> （见 §4.15）。
+
 
 ### 5.1.1 显式拒绝臂（149 + 第十四片 8 条，不计入已翻译）
 
@@ -1575,9 +1735,9 @@ sha256 `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`；
 |---|---|---|
 | 1792–1796、1798 `table_ref`（TABLESAMPLE / 函数表 / LATERAL ×2 / XMLTABLE ×2） | 6 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点（1797 FROM 子查询自第九片起直译） |
 | 1807、1809 `alias_clause` 列别名表 | 2 | `column alias list in FROM is not supported` |
-| `a_expr` 其余 22 条运算符/谓词（SIMILAR/IS DISTINCT/AT TIME ZONE/IS DOCUMENT/IS NORMALIZED/子查询 ANY/ALL/JSON/DEFAULT 等） | 22 | 多数 `a_expr form is not supported`；ANY/ALL 子查询两条改为 `ANY/ALL subquery is not supported`（锚 `sub_type`）与 `ANY/ALL with parenthesized expression is not supported`（TYPECAST/COLLATE/`^`/IS TRUE 族 9 条自第十一片起直译） |
+| `a_expr` 其余 13 条运算符/谓词（IS DOCUMENT/IS NORMALIZED/子查询 ANY/ALL/JSON/DEFAULT 等；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译） | 13 | 多数 `a_expr form is not supported`；ANY/ALL 子查询两条改为 `ANY/ALL subquery is not supported`（锚 `sub_type`）与 `ANY/ALL with parenthesized expression is not supported` |
 | `c_expr` 其余 5 条（PARAM/子查询 indirection/ARRAY ×2/GROUPING） | 5 | `c_expr form is not supported`；`ARRAY (subquery)` 改为 `ARRAY subquery is not supported`（锚 `ARRAY`）；case/显式行/隐式行 3 条自第十一片起直译 |
-| 2026、2034、2041、2042、2043–2046 `b_expr`（qual_Op ×2 / IS [NOT] DISTINCT / IS [NOT] DOCUMENT） | 6 | `custom operator is not supported` / `IS DISTINCT FROM is not supported` / `IS DOCUMENT is not supported`（TYPECAST/`^` 自第十一片起直译） |
+| 2026、2034、2041、2042、2043–2046 `b_expr`（qual_Op ×2 / IS [NOT] DOCUMENT；IS [NOT] DISTINCT 自第十六片起直译） | 4 | `custom operator is not supported` / `IS DOCUMENT is not supported`（TYPECAST/`^` 自第十一片起直译） |
 | 2063、2064 `func_application`（VARIADIC ×2） | 2 | `VARIADIC function arguments are not supported`（DISTINCT 自第十二片起直译） |
 | 2223、2224 `func_arg_expr` 命名实参（`:=` / `=>`） | 2 | `named function arguments are not supported` |
 | 2069、2070 `func_expr`（JSON 聚合 / func_expr_common_subexpr） | 2 | `JSON aggregate function is not supported` / `SQL function syntax is not supported (only generic function calls and CAST)`（CAST 自第十一片起在动作内放行） |
@@ -1683,13 +1843,14 @@ sha256 `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`；
 
 ### 5.3 明确未覆盖
 
-- 其余 1,513 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
+- 其余 1,445 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
   第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译，
   CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译，
   窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 在第十二片直译，
   NATURAL/USING、UPDATE FROM/DELETE USING、ON CONFLICT、DROP INDEX/VIEW
   在第十三片直译；CHECK/FK/IDENTITY/CTAS/VIEW/索引选项/高级 ALTER
-  在第十四片直译）。
+  在第十四片直译；SIMILAR TO/IS DISTINCT FROM/AT TIME ZONE 与 SQL 特殊
+  函数子集在第十六片直译）。
 - 类型化字面量自第十一片起支持白名单子集（`DATE '…'`、`TIMESTAMP[(p)] '…'`、
   `NUMERIC(p[,s]) '…'`、`VARCHAR '…'`、`TEXT/BOOL/UUID '…'`、`INTEGER '…'`
   等）；`BIT '…'`、`INTERVAL …`、`TIME '…'`、非白名单类型名与带类型修饰符的
@@ -1721,9 +1882,12 @@ sha256 `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`；
   已含布尔逻辑、IS NULL、IN、BETWEEN、LIKE/ILIKE、算术与通用函数调用；
   第十一片补 `CASE`、`CAST`/`::`、`COLLATE`、行构造器、`IS [NOT]
   TRUE/FALSE/UNKNOWN` 与 `^`）。
-  仍未译并显式拒绝：`qual_Op`（自定义运算符）、`SIMILAR TO`、
-  `IS [NOT] DISTINCT FROM`、`AT TIME ZONE`、`IS DOCUMENT/NORMALIZED`、
-  SQL/JSON 谓词、子查询 ANY/ALL、`COALESCE` 等 SQL 特殊函数语法、
+  第十六片补 `SIMILAR TO [ESCAPE]`、`IS [NOT] DISTINCT FROM`、
+  `AT TIME ZONE` 与 SQL 特殊函数子集（`COALESCE`/`NULLIF`/`GREATEST`/
+  `LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/`POSITION`/`OVERLAY`）。
+  仍未译并显式拒绝：`qual_Op`（自定义运算符）、`IS DOCUMENT/NORMALIZED`、
+  SQL/JSON 谓词、子查询 ANY/ALL、`CURRENT_DATE` 等值函数、
+  `COLLATION FOR`/`NORMALIZE`/`TREAT`、XML/JSON 族、
   `FILTER`/`OVER`/`WITHIN GROUP`/聚合 `DISTINCT`/`VARIADIC`。
   `LIMIT`/`OFFSET` 的计数表达式同样走 `a_expr`，
   因此 `LIMIT 1 + 1` 现已可解析（带符号 FETCH 值仍经
@@ -1795,8 +1959,14 @@ sha256 `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`；
 | `RowExpr` | `ROW(a, b)` / `(a, b)` | 按 `row_format`（`ExplicitCall` / `ImplicitCast`）；`ROW()` 空行 |
 | `A_Expr { In }` | `a IN (1, 2)` / `a NOT IN (…)` | `rexpr: Node::List`；`name` = `=`/`<>` |
 | `A_Expr { Like/ILike }` | `a [NOT] LIKE/ILIKE p [ESCAPE e]` | ESCAPE 形态识别 `pg_catalog.like_escape` |
+| `A_Expr { Similar }` | `a [NOT] SIMILAR TO p [ESCAPE e]` | ESCAPE 形态识别 `pg_catalog.similar_to_escape`（要求与 `A_Expr.location` 同位） |
+| `A_Expr { Distinct/NotDistinct }` | `a IS [NOT] DISTINCT FROM b` | `%nonassoc IS` 级；两侧同级加括号 |
+| `A_Expr { Nullif }` | `NULLIF(a, b)` | c_expr 原子 |
+| `CoalesceExpr` | `COALESCE(a, b, …)` | c_expr 原子 |
+| `MinMaxExpr` | `GREATEST(…)` / `LEAST(…)` | 按 `op` 还原关键字 |
 | `A_Expr { Between 族 }` | `a [NOT] BETWEEN [SYMMETRIC] lo AND hi` | `rexpr` 为二元 List |
-| `FuncCall` | `f(a, b)` / `f(*)` / `f(a ORDER BY b)` | 装饰字段非默认时标记 unsupported |
+| `FuncCall` | `f(a, b)` / `f(*)` / `f(a ORDER BY b)` | 装饰字段非默认时标记 unsupported；保留字函数名（`"substring"`）按 `FuncName` 引号口径 |
+| `FuncCall { funcformat = SqlSyntax }` | `expr AT TIME ZONE zone` / `EXTRACT(field FROM x)` / `SUBSTRING(s FROM a [FOR b])` / `SUBSTRING(s FOR x)`（int4 哨兵形态）/ `TRIM(x)`·`TRIM(chars FROM x)`·`TRIM(LEADING/TRAILING …)` / `POSITION(needle IN haystack)` / `OVERLAY(a PLACING b FROM c [FOR d])` | 按 `pg_catalog.<name>` + 实参数识别（`timezone`/`extract`/`substring`/`btrim`/`ltrim`/`rtrim`/`position`/`overlay`）；`timezone` 结合级别为 `AT`（`%left AT`，右侧同级加括号）；字段名小写标识符裸写、其余字符串字面量；形态不符标记 unsupported |
 | `Node::List`（独立出现） | `/* unsupported: List */` | 仅作为 IN/BETWEEN 的 `rexpr` 有意义 |
 | `SelectStmt.where_clause` | `WHERE expr` | `Node::Empty` = 无 WHERE |
 | `SelectStmt.group_clause` | `GROUP BY [DISTINCT] e, …` | `GROUP BY ALL` canonical 化去掉 `ALL` |
@@ -1843,7 +2013,7 @@ sha256 `e7f77941ca1ca937bfa5dc506785501b33c57288844e656256b318682d1f5377`；
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十五片后 = 1,481）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第十六片后 = 1,445）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -1873,4 +2043,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_ddl_advanced_roundtrip'
 # 18) 第十五片 golden（类型矩阵/列 COLLATE/GENERATED STORED/DEFERRABLE/剩余 ALTER + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_types_roundtrip'
+# 19) 第十六片 golden（SIMILAR TO/IS DISTINCT FROM/AT TIME ZONE/SQL 特殊函数子集 + 拒绝）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_special_roundtrip'
 ```

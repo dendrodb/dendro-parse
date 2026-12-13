@@ -707,17 +707,13 @@ fn explicit_rejects_for_unsupported_types_and_forms() {
     assert_eq!(msg, "BIT types are not supported");
     assert_eq!((start, end), (7, 14));
 
-    // 其余 SQL 特殊函数语法仍拒绝（CAST 已放开）。
-    let (msg, start, end) = syntax_error("SELECT COALESCE(a, b)");
+    // COALESCE / SIMILAR TO / IS DISTINCT FROM 自第十六片起直译
+    // （见 tests/pg_expr_special_roundtrip.rs）；其余 SQL 特殊函数语法
+    // （CURRENT_DATE 等值函数）仍拒绝。
+    let (msg, start, _) = syntax_error("SELECT CURRENT_DATE");
     assert_eq!(
         msg,
-        "SQL function syntax is not supported (only generic function calls and CAST)"
+        "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY)"
     );
-    assert_eq!((start, end), (7, 21));
-
-    // SIMILAR TO / IS DISTINCT FROM 等表达式族仍显式拒绝。
-    let (msg, _, _) = syntax_error("SELECT a SIMILAR TO b");
-    assert_eq!(msg, "a_expr form is not supported");
-    let (msg, _, _) = syntax_error("SELECT a IS DISTINCT FROM b");
-    assert_eq!(msg, "a_expr form is not supported");
+    assert_eq!(start, 7);
 }

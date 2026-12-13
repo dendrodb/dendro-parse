@@ -16666,17 +16666,24 @@ InsertStmt:
 // C: 					$5->returningList = $7;
 // C: 					$5->withClause = $1;
 // C: 					$$ = (Node *) $5;
-let with_clause: ast::Node = $1;
+let with_clause: Option<Box<ast::Node>> = $1;
 let relation: ast::RangeVar = $4;
-let rest: ast::InsertStmt = $5;
-let on_conflict: ast::Node = $6;
+let rest: Box<ast::Node> = $5;
+let on_conflict: Option<Box<ast::Node>> = $6;
 let returning_list: Vec<ast::Node> = $7;
 // WITH 自第九片起直译；ON CONFLICT 自本片起直译为 Node::OnConflictClause。
-let mut n = rest;
+let mut n = match *rest {
+    ast::Node::InsertStmt(ins) => *ins,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "insert_rest is not an INSERT");
+        YYERROR();
+        ast::InsertStmt::default()
+    }
+};
 n.relation = relation;
-n.on_conflict_clause = Box::new(on_conflict);
+n.on_conflict_clause = on_conflict.unwrap_or_else(|| Box::new(ast::Node::Empty));
 n.returning_list = returning_list;
-n.with_clause = Box::new(with_clause);
+n.with_clause = with_clause.unwrap_or_else(|| Box::new(ast::Node::Empty));
 $$ = ast::Node::InsertStmt(Box::new(n));
 }
 		;
@@ -16720,7 +16727,7 @@ insert_rest:
 let mut n = ast::InsertStmt::default();
 n.cols = Vec::new();
 n.select_stmt = Box::new($1);
-$$ = n;
+$$ = Box::new(ast::Node::InsertStmt(Box::new(n)));
 }
 			| OVERRIDING override_kind VALUE_P SelectStmt
 				{
@@ -16734,7 +16741,7 @@ let mut n = ast::InsertStmt::default();
 n.cols = Vec::new();
 n.override_kind = ast::OverridingKind::from_code(override_code);
 n.select_stmt = Box::new($4);
-$$ = n;
+$$ = Box::new(ast::Node::InsertStmt(Box::new(n)));
 }
 			| '(' insert_column_list ')' SelectStmt
 				{
@@ -16745,7 +16752,7 @@ $$ = n;
 let mut n = ast::InsertStmt::default();
 n.cols = $2;
 n.select_stmt = Box::new($4);
-$$ = n;
+$$ = Box::new(ast::Node::InsertStmt(Box::new(n)));
 }
 			| '(' insert_column_list ')' OVERRIDING override_kind VALUE_P SelectStmt
 				{
@@ -16759,7 +16766,7 @@ let mut n = ast::InsertStmt::default();
 n.cols = $2;
 n.override_kind = ast::OverridingKind::from_code(override_code);
 n.select_stmt = Box::new($7);
-$$ = n;
+$$ = Box::new(ast::Node::InsertStmt(Box::new(n)));
 }
 			| DEFAULT VALUES
 				{
@@ -16770,7 +16777,7 @@ $$ = n;
 let mut n = ast::InsertStmt::default();
 n.cols = Vec::new();
 n.select_stmt = Box::new(ast::Node::Empty);
-$$ = n;
+$$ = Box::new(ast::Node::InsertStmt(Box::new(n)));
 }
 		;
 
@@ -16845,7 +16852,7 @@ n.infer = infer;
 n.target_list = target_list;
 n.where_clause = Box::new(where_clause);
 n.location = yyflocs[(1) - 1].first as i32;
-$$ = ast::Node::OnConflictClause(Box::new(n));
+$$ = Some(Box::new(ast::Node::OnConflictClause(Box::new(n))));
 }
 			|
 			ON CONFLICT opt_conf_expr DO NOTHING
@@ -16864,14 +16871,14 @@ n.infer = infer;
 n.target_list = Vec::new();
 n.where_clause = Box::new(ast::Node::Empty);
 n.location = yyflocs[(1) - 1].first as i32;
-$$ = ast::Node::OnConflictClause(Box::new(n));
+$$ = Some(Box::new(ast::Node::OnConflictClause(Box::new(n))));
 }
 			| /*EMPTY*/
 				{
 
 // C: 					$$ = NULL;
 
-$$ = ast::Node::Empty;
+$$ = None;
 }
 		;
 
@@ -16949,7 +16956,7 @@ DeleteStmt: opt_with_clause DELETE_P FROM relation_expr_opt_alias
 // C: 					n->returningList = $7;
 // C: 					n->withClause = $1;
 // C: 					$$ = (Node *) n;
-let with_clause: ast::Node = $1;
+let with_clause: Option<Box<ast::Node>> = $1;
 let relation: ast::RangeVar = $4;
 let using_clause: Vec<ast::Node> = $5;
 let where_clause: ast::Node = $6;
@@ -16960,7 +16967,7 @@ n.relation = relation;
 n.using_clause = using_clause;
 n.where_clause = Box::new(where_clause);
 n.returning_list = returning_list;
-n.with_clause = Box::new(with_clause);
+n.with_clause = with_clause.unwrap_or_else(|| Box::new(ast::Node::Empty));
 $$ = ast::Node::DeleteStmt(Box::new(n));
 }
 		;
@@ -17091,7 +17098,7 @@ UpdateStmt: opt_with_clause UPDATE relation_expr_opt_alias
 // C: 					n->returningList = $8;
 // C: 					n->withClause = $1;
 // C: 					$$ = (Node *) n;
-let with_clause: ast::Node = $1;
+let with_clause: Option<Box<ast::Node>> = $1;
 let relation: ast::RangeVar = $3;
 let target_list: Vec<ast::Node> = $5;
 let from_clause: Vec<ast::Node> = $6;
@@ -17104,7 +17111,7 @@ n.target_list = target_list;
 n.from_clause = from_clause;
 n.where_clause = Box::new(where_clause);
 n.returning_list = returning_list;
-n.with_clause = Box::new(with_clause);
+n.with_clause = with_clause.unwrap_or_else(|| Box::new(ast::Node::Empty));
 $$ = ast::Node::UpdateStmt(Box::new(n));
 }
 		;
@@ -17589,7 +17596,7 @@ let mut stmt: ast::Node = $1;
 let sort_clause: Vec<ast::Node> = $2;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
-        sel.insert_select_options(sort_clause, Vec::new(), None, ast::Node::Empty),
+        sel.insert_select_options(sort_clause, Vec::new(), None, None),
     _ => Err("select_clause is not a SELECT"),
 };
 match res {
@@ -17616,7 +17623,7 @@ let locking_clause: Vec<ast::Node> = $3;
 let limit: Option<ast::SelectLimit> = $4;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
-        sel.insert_select_options(sort_clause, locking_clause, limit, ast::Node::Empty),
+        sel.insert_select_options(sort_clause, locking_clause, limit, None),
     _ => Err("select_clause is not a SELECT"),
 };
 match res {
@@ -17641,7 +17648,7 @@ let limit: Option<ast::SelectLimit> = $3;
 let locking_clause: Vec<ast::Node> = $4;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
-        sel.insert_select_options(sort_clause, locking_clause, limit, ast::Node::Empty),
+        sel.insert_select_options(sort_clause, locking_clause, limit, None),
     _ => Err("select_clause is not a SELECT"),
 };
 match res {
@@ -17663,7 +17670,7 @@ match res {
 // WITH 经 insertSelectOptions 挂到 $2（含“多 WITH”检查）；$2 必须是
 // SelectStmt（select_clause 的 VALUES/TABLE/括号形态都归 SelectStmt）。
 let mut stmt: ast::Node = $2;
-let with_clause: ast::Node = $1;
+let with_clause: Option<Box<ast::Node>> = $1;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
         sel.insert_select_options(Vec::new(), Vec::new(), None, with_clause),
@@ -17686,7 +17693,7 @@ match res {
 // C: 										yyscanner);
 // C: 					$$ = $2;
 let mut stmt: ast::Node = $2;
-let with_clause: ast::Node = $1;
+let with_clause: Option<Box<ast::Node>> = $1;
 let sort_clause: Vec<ast::Node> = $3;
 let res = match &mut stmt {
     ast::Node::SelectStmt(sel) =>
@@ -17710,7 +17717,7 @@ match res {
 // C: 										yyscanner);
 // C: 					$$ = $2;
 let mut stmt: ast::Node = $2;
-let with_clause: ast::Node = $1;
+let with_clause: Option<Box<ast::Node>> = $1;
 let sort_clause: Vec<ast::Node> = $3;
 let locking_clause: Vec<ast::Node> = $4;
 let limit: Option<ast::SelectLimit> = $5;
@@ -17736,7 +17743,7 @@ match res {
 // C: 										yyscanner);
 // C: 					$$ = $2;
 let mut stmt: ast::Node = $2;
-let with_clause: ast::Node = $1;
+let with_clause: Option<Box<ast::Node>> = $1;
 let sort_clause: Vec<ast::Node> = $3;
 let limit: Option<ast::SelectLimit> = $4;
 let locking_clause: Vec<ast::Node> = $5;
@@ -17970,7 +17977,7 @@ let mut n = ast::WithClause::default();
 n.ctes = ctes;
 n.recursive = false;
 n.location = yyflocs[(1) - 1].first as i32;
-$$ = ast::Node::WithClause(Box::new(n));
+$$ = Some(Box::new(ast::Node::WithClause(Box::new(n))));
 }
 		| WITH_LA cte_list
 			{
@@ -17986,7 +17993,7 @@ let mut n = ast::WithClause::default();
 n.ctes = ctes;
 n.recursive = false;
 n.location = yyflocs[(1) - 1].first as i32;
-$$ = ast::Node::WithClause(Box::new(n));
+$$ = Some(Box::new(ast::Node::WithClause(Box::new(n))));
 }
 		| WITH RECURSIVE cte_list
 			{
@@ -18010,7 +18017,7 @@ let mut n = ast::WithClause::default();
 n.ctes = ctes;
 n.recursive = true;
 n.location = yyflocs[(1) - 1].first as i32;
-$$ = ast::Node::WithClause(Box::new(n));
+$$ = Some(Box::new(ast::Node::WithClause(Box::new(n))));
 }
 		;
 
@@ -18168,7 +18175,7 @@ $$ = $1;
 }
 		| /*EMPTY*/								{
 // C:  $$ = NULL;
-$$ = ast::Node::Empty;
+$$ = None;
 }
 		;
 
@@ -19224,8 +19231,8 @@ n.jointype = $2;
 n.is_natural = false;
 n.larg = Box::new($1);
 n.rarg = Box::new($4);
-let qual: ast::JoinQual = $5;
-match qual {
+let qual: Box<ast::JoinQual> = $5;
+match *qual {
     ast::JoinQual::Using { columns, alias } => {
         n.using_clause = columns;
         n.join_using_alias = alias;
@@ -19267,8 +19274,8 @@ n.jointype = ast::JoinType::Inner;
 n.is_natural = false;
 n.larg = Box::new($1);
 n.rarg = Box::new($3);
-let qual: ast::JoinQual = $4;
-match qual {
+let qual: Box<ast::JoinQual> = $4;
+match *qual {
     ast::JoinQual::Using { columns, alias } => {
         n.using_clause = columns;
         n.join_using_alias = alias;
@@ -19506,14 +19513,14 @@ join_qual: USING '(' name_list ')' opt_alias_clause_for_join_using
 // 上游二元 List = [列名子列表, Alias/NULL]；这里用 JoinQual::Using 显式建模。
 let columns: Vec<ast::Node> = $3;
 let alias: Option<ast::Alias> = $5;
-$$ = ast::JoinQual::Using { columns, alias };
+$$ = Box::new(ast::JoinQual::Using { columns, alias });
 }
 			| ON a_expr
 				{
 
 // C: 					$$ = $2;
 
-$$ = ast::JoinQual::On($2);
+$$ = Box::new(ast::JoinQual::On($2));
 }
 		;
 
@@ -20953,9 +20960,16 @@ $$ = ast::Node::CollateClause(Box::new(n));
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let zone: ast::Node = $5;
+let expr: ast::Node = $1;
+// makeFuncCall(SystemFuncName("timezone"), [zone, expr], COERCE_SQL_SYNTAX, @2)。
+let call = ast::make_func_call(
+    ast::system_func_name("timezone"),
+    vec![zone, expr],
+    ast::CoercionForm::SqlSyntax,
+    @2.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 		/*
 		 * These operators must be called out explicitly in order to make use
@@ -21281,9 +21295,16 @@ $$ = ast::make_simple_a_expr(
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "~",
 // C: 												   $1, (Node *) n, @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let pat: ast::Node = $4;
+let call = ast::make_func_call(
+    ast::system_func_name("similar_to_escape"),
+    vec![pat],
+    ast::CoercionForm::ExplicitCall,
+    @2.first as i32,
+);
+$$ = ast::make_simple_a_expr(
+    ast::AExprKind::Similar, "~", l, ast::Node::FuncCall(call), @2.first as i32);
 }
 			| a_expr SIMILAR TO a_expr ESCAPE a_expr			%prec SIMILAR
 				{
@@ -21295,9 +21316,17 @@ $$ = ast::make_simple_a_expr(
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "~",
 // C: 												   $1, (Node *) n, @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let pat: ast::Node = $4;
+let esc: ast::Node = $6;
+let call = ast::make_func_call(
+    ast::system_func_name("similar_to_escape"),
+    vec![pat, esc],
+    ast::CoercionForm::ExplicitCall,
+    @2.first as i32,
+);
+$$ = ast::make_simple_a_expr(
+    ast::AExprKind::Similar, "~", l, ast::Node::FuncCall(call), @2.first as i32);
 }
 			| a_expr NOT_LA SIMILAR TO a_expr					%prec NOT_LA
 				{
@@ -21309,9 +21338,16 @@ $$ = ast::make_simple_a_expr(
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "!~",
 // C: 												   $1, (Node *) n, @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let pat: ast::Node = $5;
+let call = ast::make_func_call(
+    ast::system_func_name("similar_to_escape"),
+    vec![pat],
+    ast::CoercionForm::ExplicitCall,
+    @2.first as i32,
+);
+$$ = ast::make_simple_a_expr(
+    ast::AExprKind::Similar, "!~", l, ast::Node::FuncCall(call), @2.first as i32);
 }
 			| a_expr NOT_LA SIMILAR TO a_expr ESCAPE a_expr		%prec NOT_LA
 				{
@@ -21323,9 +21359,17 @@ $$ = ast::make_simple_a_expr(
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "!~",
 // C: 												   $1, (Node *) n, @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let pat: ast::Node = $5;
+let esc: ast::Node = $7;
+let call = ast::make_func_call(
+    ast::system_func_name("similar_to_escape"),
+    vec![pat, esc],
+    ast::CoercionForm::ExplicitCall,
+    @2.first as i32,
+);
+$$ = ast::make_simple_a_expr(
+    ast::AExprKind::Similar, "!~", l, ast::Node::FuncCall(call), @2.first as i32);
 }
 
 			/* NullTest clause
@@ -21534,18 +21578,18 @@ $$ = ast::Node::BooleanTest(Box::new(b));
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_DISTINCT, "=", $1, $5, @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let r: ast::Node = $5;
+$$ = ast::make_simple_a_expr(ast::AExprKind::Distinct, "=", l, r, @2.first as i32);
 }
 			| a_expr IS NOT DISTINCT FROM a_expr		%prec IS
 				{
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NOT_DISTINCT, "=", $1, $6, @2);
 
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let r: ast::Node = $6;
+$$ = ast::make_simple_a_expr(ast::AExprKind::NotDistinct, "=", l, r, @2.first as i32);
 }
 			| a_expr BETWEEN opt_asymmetric b_expr AND a_expr		%prec BETWEEN
 				{
@@ -22039,18 +22083,18 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::Op, "<>", l, r, @2.first as i32);
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_DISTINCT, "=", $1, $5, @2);
 
-  // IS DISTINCT FROM 未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "IS DISTINCT FROM is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let r: ast::Node = $5;
+$$ = ast::make_simple_a_expr(ast::AExprKind::Distinct, "=", l, r, @2.first as i32);
 }
 			| b_expr IS NOT DISTINCT FROM b_expr	%prec IS
 				{
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NOT_DISTINCT, "=", $1, $6, @2);
 
-  // IS NOT DISTINCT FROM 未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "IS DISTINCT FROM is not supported");
-  YYERROR();
+let l: ast::Node = $1;
+let r: ast::Node = $6;
+$$ = ast::make_simple_a_expr(ast::AExprKind::NotDistinct, "=", l, r, @2.first as i32);
 }
 			| b_expr IS DOCUMENT_P					%prec IS
 				{
@@ -22541,13 +22585,23 @@ $$ = ast::Node::FuncCall(call);
 			| func_expr_common_subexpr
 				{
 // C:  $$ = $1;
-// SQL 特殊函数语法（COALESCE/NULLIF/EXTRACT/CURRENT_DATE 等）未翻译：
-// 显式拒绝，只接受通用 func_application 形态与已直译的 CAST（TypeCast 节点）。
+// 第十六片起放行：CAST（TypeCast）、COALESCE（CoalesceExpr）、NULLIF
+//（A_Expr Nullif）、GREATEST/LEAST（MinMaxExpr）与 EXTRACT/SUBSTRING/
+// TRIM/POSITION/OVERLAY（FuncCall SqlSyntax/ExplicitCall）；其余 SQL 特殊
+// 函数语法（CURRENT_DATE 等值函数、COLLATION FOR、NORMALIZE、TREAT、
+// XML/JSON 族）仍显式拒绝。
 let node: ast::Node = $1;
-if matches!(node, ast::Node::TypeCast(_)) {
+let supported = matches!(
+    node,
+    ast::Node::TypeCast(_)
+        | ast::Node::FuncCall(_)
+        | ast::Node::CoalesceExpr(_)
+        | ast::Node::MinMaxExpr(_)
+) || matches!(&node, ast::Node::AExpr(e) if e.kind == ast::AExprKind::Nullif);
+if supported {
     $$ = node;
 } else {
-    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls and CAST)");
+    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY)");
     YYERROR();
 }
 }
@@ -22566,12 +22620,19 @@ $$ = $1;
 }
 			| func_expr_common_subexpr				{
 // C:  $$ = $1;
-// SQL 特殊函数语法未翻译：显式拒绝（与 func_expr 同口径；CAST 已直译）。
+// 第十六片起与 func_expr 同口径放行 SQL 特殊函数直译子集（见上）。
 let node: ast::Node = $1;
-if matches!(node, ast::Node::TypeCast(_)) {
+let supported = matches!(
+    node,
+    ast::Node::TypeCast(_)
+        | ast::Node::FuncCall(_)
+        | ast::Node::CoalesceExpr(_)
+        | ast::Node::MinMaxExpr(_)
+) || matches!(&node, ast::Node::AExpr(e) if e.kind == ast::AExprKind::Nullif);
+if supported {
     $$ = node;
 } else {
-    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls and CAST)");
+    yyerror(&yyflocs[(1) - 1], "SQL function syntax is not supported (only generic function calls, CAST, COALESCE, NULLIF, GREATEST/LEAST, EXTRACT, SUBSTRING, TRIM, POSITION, OVERLAY)");
     YYERROR();
 }
 }
@@ -22727,7 +22788,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let call = ast::make_func_call(
+    ast::system_func_name("extract"),
+    args,
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| NORMALIZE '(' a_expr ')'
 				{
@@ -22757,7 +22825,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let call = ast::make_func_call(
+    ast::system_func_name("overlay"),
+    args,
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| OVERLAY '(' func_arg_list_opt ')'
 				{
@@ -22771,7 +22846,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_EXPLICIT_CALL,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let call = ast::make_func_call(
+    vec![ast::Node::String("overlay".to_string())],
+    args,
+    ast::CoercionForm::ExplicitCall,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| POSITION '(' position_list ')'
 				{
@@ -22788,7 +22870,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let call = ast::make_func_call(
+    ast::system_func_name("position"),
+    args,
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| SUBSTRING '(' substr_list ')'
 				{
@@ -22801,7 +22890,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let call = ast::make_func_call(
+    ast::system_func_name("substring"),
+    args,
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| SUBSTRING '(' func_arg_list_opt ')'
 				{
@@ -22815,7 +22911,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_EXPLICIT_CALL,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let call = ast::make_func_call(
+    vec![ast::Node::String("substring".to_string())],
+    args,
+    ast::CoercionForm::ExplicitCall,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| TREAT '(' a_expr AS Typename ')'
 				{
@@ -22847,7 +22950,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $4;
+let call = ast::make_func_call(
+    ast::system_func_name("btrim"),
+    args,
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| TRIM '(' LEADING trim_list ')'
 				{
@@ -22857,7 +22967,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $4;
+let call = ast::make_func_call(
+    ast::system_func_name("ltrim"),
+    args,
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| TRIM '(' TRAILING trim_list ')'
 				{
@@ -22867,7 +22984,14 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $4;
+let call = ast::make_func_call(
+    ast::system_func_name("rtrim"),
+    args,
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| TRIM '(' trim_list ')'
 				{
@@ -22877,14 +23001,23 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 											   COERCE_SQL_SYNTAX,
 // C: 											   @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let call = ast::make_func_call(
+    ast::system_func_name("btrim"),
+    args,
+    ast::CoercionForm::SqlSyntax,
+    @1.first as i32,
+);
+$$ = ast::Node::FuncCall(call);
 }
 			| NULLIF '(' a_expr ',' a_expr ')'
 				{
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NULLIF, "=", $3, $5, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let l: ast::Node = $3;
+let r: ast::Node = $5;
+$$ = ast::make_simple_a_expr(ast::AExprKind::Nullif, "=", l, r, @1.first as i32);
 }
 			| COALESCE '(' expr_list ')'
 				{
@@ -22895,7 +23028,11 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 					c->location = @1;
 // C: 					$$ = (Node *) c;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let mut c = ast::CoalesceExpr::default();
+c.args = args;
+c.location = @1.first as i32;
+$$ = ast::Node::CoalesceExpr(Box::new(c));
 }
 			| GREATEST '(' expr_list ')'
 				{
@@ -22907,7 +23044,12 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 					v->location = @1;
 // C: 					$$ = (Node *) v;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let mut v = ast::MinMaxExpr::default();
+v.args = args;
+v.op = ast::MinMaxOp::Greatest;
+v.location = @1.first as i32;
+$$ = ast::Node::MinMaxExpr(Box::new(v));
 }
 			| LEAST '(' expr_list ')'
 				{
@@ -22919,7 +23061,12 @@ $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 // C: 					v->location = @1;
 // C: 					$$ = (Node *) v;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let args: Vec<ast::Node> = $3;
+let mut v = ast::MinMaxExpr::default();
+v.args = args;
+v.op = ast::MinMaxOp::Least;
+v.location = @1.first as i32;
+$$ = ast::Node::MinMaxExpr(Box::new(v));
 }
 			| XMLCONCAT '(' expr_list ')'
 				{
@@ -24089,11 +24236,11 @@ $$ = $1;
 
 func_arg_list_opt:	func_arg_list					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -24147,7 +24294,13 @@ extract_list:
 
 // C: 					$$ = list_make2(makeStringConst($1, @1), $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let field: String = $1;
+let expr: ast::Node = $3;
+// makeStringConst(field, @1)：字段名是 A_Const 字符串常量。
+let mut c = ast::AConst::default();
+c.sval = Some(field);
+c.location = @1.first as i32;
+$$ = vec![ast::Node::AConst(c), expr];
 }
 		;
 
@@ -24157,35 +24310,35 @@ extract_list:
 extract_arg:
 			IDENT									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| YEAR_P								{
 // C:  $$ = "year";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| MONTH_P								{
 // C:  $$ = "month";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| DAY_P									{
 // C:  $$ = "day";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| HOUR_P								{
 // C:  $$ = "hour";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| MINUTE_P								{
 // C:  $$ = "minute";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| SECOND_P								{
 // C:  $$ = "second";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| Sconst								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -24216,7 +24369,11 @@ overlay_list:
 // C: 					/* overlay(A PLACING B FROM C FOR D) is converted to overlay(A, B, C, D) */
 // C: 					$$ = list_make4($1, $3, $5, $7);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let a: ast::Node = $1;
+let b: ast::Node = $3;
+let c: ast::Node = $5;
+let d: ast::Node = $7;
+$$ = vec![a, b, c, d];
 }
 			| a_expr PLACING a_expr FROM a_expr
 				{
@@ -24224,7 +24381,10 @@ overlay_list:
 // C: 					/* overlay(A PLACING B FROM C) is converted to overlay(A, B, C) */
 // C: 					$$ = list_make3($1, $3, $5);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let a: ast::Node = $1;
+let b: ast::Node = $3;
+let c: ast::Node = $5;
+$$ = vec![a, b, c];
 }
 		;
 
@@ -24232,7 +24392,10 @@ overlay_list:
 position_list:
 			b_expr IN_P b_expr						{
 // C:  $$ = list_make2($3, $1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// position(A in B) → position(B, A)：实参顺序反转。
+let needle: ast::Node = $1;
+let haystack: ast::Node = $3;
+$$ = vec![haystack, needle];
 }
 		;
 
@@ -24259,7 +24422,10 @@ substr_list:
 
 // C: 					$$ = list_make3($1, $3, $5);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let s: ast::Node = $1;
+let from: ast::Node = $3;
+let for_: ast::Node = $5;
+$$ = vec![s, from, for_];
 }
 			| a_expr FOR a_expr FROM a_expr
 				{
@@ -24267,7 +24433,10 @@ substr_list:
 // C: 					/* not legal per SQL, but might as well allow it */
 // C: 					$$ = list_make3($1, $5, $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let s: ast::Node = $1;
+let from: ast::Node = $5;
+let for_: ast::Node = $3;
+$$ = vec![s, from, for_];
 }
 			| a_expr FROM a_expr
 				{
@@ -24281,7 +24450,9 @@ substr_list:
 // C: 					 */
 // C: 					$$ = list_make2($1, $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let s: ast::Node = $1;
+let from: ast::Node = $3;
+$$ = vec![s, from];
 }
 			| a_expr FOR a_expr
 				{
@@ -24301,28 +24472,42 @@ substr_list:
 // C: 									makeTypeCast($3,
 // C: 												 SystemTypeName("int4"), -1));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let s: ast::Node = $1;
+let for_: ast::Node = $3;
+// makeIntConst(1, -1) + makeTypeCast(x, SystemTypeName("int4"), -1)：
+// 该哨兵形态由 canonical unparse 识别并还原为 `SUBSTRING(s FOR x)`。
+$$ = vec![
+    s,
+    ast::make_int_const(1, -1),
+    ast::make_type_cast(for_, ast::system_type_name("int4", -1), -1),
+];
 }
 			| a_expr SIMILAR a_expr ESCAPE a_expr
 				{
 
 // C: 					$$ = list_make3($1, $3, $5);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let s: ast::Node = $1;
+let pat: ast::Node = $3;
+let esc: ast::Node = $5;
+$$ = vec![s, pat, esc];
 }
 		;
 
 trim_list:	a_expr FROM expr_list					{
 // C:  $$ = lappend($3, $1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let chars: ast::Node = $1;
+let mut list: Vec<ast::Node> = $3;
+list.push(chars);
+$$ = list;
 }
 			| FROM expr_list						{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| expr_list								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 

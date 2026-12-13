@@ -63,6 +63,10 @@ pub enum Node {
     CaseWhen(Box<CaseWhen>),
     /// 行构造器（`RowExpr`：`ROW(a, b)` / `(a, b)`）。
     RowExpr(Box<RowExpr>),
+    /// `COALESCE(a, b, …)`（`CoalesceExpr`，第十六片）。
+    CoalesceExpr(Box<CoalesceExpr>),
+    /// `GREATEST(…)` / `LEAST(…)`（`MinMaxExpr`，第十六片）。
+    MinMaxExpr(Box<MinMaxExpr>),
     /// 函数/聚合调用（`FuncCall`）。
     FuncCall(FuncCall),
     /// 窗口定义（`WindowDef`：`WINDOW w AS (…)` 列表元素；`FuncCall.over`
@@ -217,7 +221,7 @@ impl SelectStmt {
         sort_clause: Vec<Node>,
         locking_clause: Vec<Node>,
         limit: Option<SelectLimit>,
-        with_clause: Node,
+        with_clause: Option<Box<Node>>,
     ) -> Result<(), &'static str> {
         if !sort_clause.is_empty() {
             if !self.sort_clause.is_empty() {
@@ -228,11 +232,13 @@ impl SelectStmt {
         if !locking_clause.is_empty() {
             return Err("locking clause is not supported");
         }
-        if !with_clause.is_empty() {
-            if !self.with_clause.is_empty() {
-                return Err("multiple WITH clauses not allowed");
+        if let Some(with_clause) = with_clause {
+            if !with_clause.is_empty() {
+                if !self.with_clause.is_empty() {
+                    return Err("multiple WITH clauses not allowed");
+                }
+                self.with_clause = with_clause;
             }
-            self.with_clause = Box::new(with_clause);
         }
         if let Some(limit) = limit {
             if !limit.limit_offset.is_empty() {
@@ -586,7 +592,8 @@ pub struct JoinExpr {
 }
 
 /// PG `A_Expr_Kind`（判别值与上游枚举顺序一致；本片构造
-/// `Op` / `In` / `Like` / `ILike` / `Between` 族，其余变体保留以对齐形状）。
+/// `Op` / `In` / `Like` / `ILike` / `Between` 族，以及第十六片的
+/// `Distinct` / `NotDistinct` / `Nullif` / `Similar`，其余变体保留以对齐形状）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AExprKind {
     /// `AEXPR_OP`（`+`/`-`/`=`/`<` 等普通运算符，含一元）。
@@ -596,11 +603,11 @@ pub enum AExprKind {
     OpAny,
     /// `AEXPR_OP_ALL`（`= ALL (array)`；未翻译）。
     OpAll,
-    /// `AEXPR_DISTINCT`（`IS DISTINCT FROM`；未翻译）。
+    /// `AEXPR_DISTINCT`（`IS DISTINCT FROM`；`name` = `"="`，第十六片）。
     Distinct,
-    /// `AEXPR_NOT_DISTINCT`（`IS NOT DISTINCT FROM`；未翻译）。
+    /// `AEXPR_NOT_DISTINCT`（`IS NOT DISTINCT FROM`；`name` = `"="`，第十六片）。
     NotDistinct,
-    /// `AEXPR_NULLIF`（`NULLIF`；未翻译）。
+    /// `AEXPR_NULLIF`（`NULLIF(a, b)`；`name` = `"="`，第十六片）。
     Nullif,
     /// `AEXPR_IN`（`[NOT] IN`；`name` 为 `"="` 或 `"<>"`）。
     In,
@@ -608,7 +615,8 @@ pub enum AExprKind {
     Like,
     /// `AEXPR_ILIKE`（`[NOT] ILIKE`；`name` 为 `"~~*"` / `"!~~*"`）。
     ILike,
-    /// `AEXPR_SIMILAR`（`[NOT] SIMILAR TO`；未翻译）。
+    /// `AEXPR_SIMILAR`（`[NOT] SIMILAR TO`；`name` = `"~"` / `"!~"`，
+    /// `rexpr` 包 `pg_catalog.similar_to_escape`，第十六片）。
     Similar,
     /// `AEXPR_BETWEEN`（`name = "BETWEEN"`）。
     Between,
@@ -882,6 +890,37 @@ pub struct CaseWhen {
     /// `result`（命中时的结果）。
     pub result: Box<Node>,
     /// `WHEN` 的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `CoalesceExpr`（`COALESCE(a, b, …)`，`func_expr_common_subexpr`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CoalesceExpr {
+    /// `args`（`expr_list`）。
+    pub args: Vec<Node>,
+    /// `COALESCE` 的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `MinMaxOp`（判别值顺序与上游 `IS_GREATEST`/`IS_LEAST` 一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MinMaxOp {
+    /// `IS_GREATEST`（`GREATEST(…)`）。
+    #[default]
+    Greatest,
+    /// `IS_LEAST`（`LEAST(…)`）。
+    Least,
+}
+
+/// PG `MinMaxExpr`（`GREATEST(a, b, …)` / `LEAST(a, b, …)`，
+/// `func_expr_common_subexpr`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MinMaxExpr {
+    /// `args`（`expr_list`）。
+    pub args: Vec<Node>,
+    /// `op`（GREATEST / LEAST）。
+    pub op: MinMaxOp,
+    /// 关键字的字节偏移（`@1`）。
     pub location: i32,
 }
 
@@ -2109,6 +2148,9 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
                 || query_references_relation(&sl.subselect, name)
         }
         Node::List(items) => items.iter().any(|n| query_references_relation(n, name)),
+        // SQL 特殊函数（第十六片）：实参可能含标量子查询，与 A_Expr 同口径递归。
+        Node::CoalesceExpr(c) => c.args.iter().any(|n| query_references_relation(n, name)),
+        Node::MinMaxExpr(v) => v.args.iter().any(|n| query_references_relation(n, name)),
         // DDL 语句不是 `PreparableStmt`，不会出现在 CTE 体中；显式返回 false。
         Node::CreateStmt(_)
         | Node::ColumnDef(_)
@@ -2237,20 +2279,21 @@ pub struct CoreYySType {
     /// 上游是 `WindowDef *`，`NULL` 用 `Option::None` 表示。`OVER` 子句本片
     /// 显式拒绝，正常路径恒为 `None`）
     pub windef: Option<WindowDef>,
-    /// `%type <istmt>`（insert_rest；上游是 `InsertStmt *`，这里用值类型 +
-    /// `Node::InsertStmt` 包装）
-    pub istmt: InsertStmt,
+    /// `%type <istmt>`（insert_rest；上游是 `InsertStmt *`。`Box<Node>` 承载
+    /// `Node::InsertStmt` 以压小栈帧——`core_YYSType` 是按成员并排的 struct，
+    /// 每个值成员都放大每个 union 槽位）
+    pub istmt: Box<Node>,
     /// `%type <onconflict>`（opt_on_conflict；上游是 `OnConflictClause *`，
-    /// 空形态用 `Node::Empty`，非空为 `Node::OnConflictClause`）
-    pub onconflict: Node,
+    /// 空形态 `None`，非空 `Some(Box<Node::OnConflictClause>)`。压小栈帧）
+    pub onconflict: Option<Box<Node>>,
     /// `%type <infer>`（opt_conf_expr；上游是 `InferClause *`，空形态 `None`）
     pub infer: Option<InferClause>,
     /// `%type <jqual>`（join_qual；上游 `ON` 返回 `a_expr`、`USING` 返回
-    /// 二元 `List`，这里用显式枚举区分）
-    pub jqual: JoinQual,
+    /// 二元 `List`，这里用显式枚举区分。`Box` 压小栈帧）
+    pub jqual: Box<JoinQual>,
     /// `%type <with>`（with_clause / opt_with_clause；上游是 `WithClause *`，
-    /// `WITH` 显式拒绝，空形态用 `Node::Empty` 占位）
-    pub with: Node,
+    /// 空形态 `None`，非空 `Some(Box<Node::WithClause>)`。压小栈帧）
+    pub with: Option<Box<Node>>,
     /// `%type <typnam>`（Typename / SimpleTypename / ConstTypename；上游是
     /// `TypeName *`，这里用值类型）
     pub typnam: TypeName,
