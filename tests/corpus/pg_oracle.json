@@ -2963,6 +2963,236 @@
    "message": "ERROR:  relation \"t\" does not exist"
   },
   {
+   "sql": "SELECT CURRENT_DATE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_TIME",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_TIME(3)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_TIMESTAMP",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_TIMESTAMP(6)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT LOCALTIME",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT LOCALTIME(1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT LOCALTIMESTAMP",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT LOCALTIMESTAMP(0)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_ROLE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_USER",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT USER",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT SESSION_USER",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT SYSTEM_USER",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_CATALOG",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CURRENT_SCHEMA",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT COLLATION FOR (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NORMALIZE(a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT NORMALIZE(a, NFC)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NORMALIZED",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NFC NORMALIZED",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NOT NORMALIZED",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NOT NFKC NORMALIZED",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT pg_catalog.text(a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT pg_catalog.mytype(a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS DOCUMENT",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NOT DOCUMENT",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLCONCAT(a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLELEMENT(NAME foo)",
+   "verdict": "exec-error",
+   "message": "ERROR:  unsupported XML feature"
+  },
+  {
+   "sql": "SELECT XMLELEMENT(NAME foo, XMLATTRIBUTES(a AS bar, b))",
+   "verdict": "exec-error",
+   "message": "ERROR:  unsupported XML feature"
+  },
+  {
+   "sql": "SELECT XMLELEMENT(NAME foo, a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  unsupported XML feature"
+  },
+  {
+   "sql": "SELECT XMLELEMENT(NAME foo, XMLATTRIBUTES(a), a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  unsupported XML feature"
+  },
+  {
+   "sql": "SELECT XMLFOREST(a AS x, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLPARSE(DOCUMENT a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLPARSE(CONTENT a PRESERVE WHITESPACE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLPI(NAME pi)",
+   "verdict": "exec-error",
+   "message": "ERROR:  unsupported XML feature"
+  },
+  {
+   "sql": "SELECT XMLPI(NAME pi, a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  unsupported XML feature"
+  },
+  {
+   "sql": "SELECT XMLROOT(a, VERSION 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLROOT(a, VERSION NO VALUE, STANDALONE YES)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLROOT(a, VERSION '1.0', STANDALONE NO VALUE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLSERIALIZE(DOCUMENT a AS TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLSERIALIZE(CONTENT a AS TEXT INDENT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT XMLEXISTS(x PASSING a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"x\" does not exist"
+  },
+  {
+   "sql": "SELECT pg_catalog.\"json_object\"(a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT pg_catalog.\"json_object\"()",
+   "verdict": "exec-error",
+   "message": "ERROR:  function pg_catalog.json_object() does not exist"
+  },
+  {
+   "sql": "CREATE TABLE dv (ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
    "sql": "SELECT a::real",
    "verdict": "exec-error",
    "message": "ERROR:  column \"a\" does not exist"
@@ -3003,32 +3233,27 @@
    "message": "ERROR:  type modifier is not allowed for type \"text\""
   },
   {
-   "sql": "SELECT CURRENT_DATE",
+   "sql": "SELECT JSON_OBJECT('a' : 1)",
    "verdict": "ok",
    "message": ""
   },
   {
-   "sql": "SELECT CURRENT_TIMESTAMP",
+   "sql": "SELECT JSON_OBJECT()",
    "verdict": "ok",
    "message": ""
   },
   {
-   "sql": "SELECT COLLATION FOR (a)",
-   "verdict": "exec-error",
-   "message": "ERROR:  column \"a\" does not exist"
+   "sql": "SELECT JSON_ARRAY(1)",
+   "verdict": "ok",
+   "message": ""
   },
   {
-   "sql": "SELECT NORMALIZE(a)",
+   "sql": "SELECT JSON_ARRAY(SELECT a FROM t)",
    "verdict": "exec-error",
-   "message": "ERROR:  column \"a\" does not exist"
+   "message": "ERROR:  relation \"t\" does not exist"
   },
   {
-   "sql": "SELECT TREAT(a AS text)",
-   "verdict": "exec-error",
-   "message": "ERROR:  column \"a\" does not exist"
-  },
-  {
-   "sql": "SELECT XMLCONCAT(a, b)",
+   "sql": "SELECT JSON_ARRAYAGG(a)",
    "verdict": "exec-error",
    "message": "ERROR:  column \"a\" does not exist"
   },
