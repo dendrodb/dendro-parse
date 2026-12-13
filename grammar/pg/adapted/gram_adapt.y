@@ -929,9 +929,7 @@ $$ = String::new();
 opt_qualified_name:
 			any_name						{
 // C:  $$ = $1;
-// 操作符类（opclass）未支持：非空即显式拒绝，不静默丢。
-yyerror(&yyflocs[(1) - 1], "operator class is not supported");
-YYERROR();
+$$ = $1;
 }
 			| /*EMPTY*/						{
 // C:  $$ = NIL;
@@ -2732,8 +2730,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_DropNotNull;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DropNotNull;
+n.name = Some($3);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> SET NOT NULL */
 			| ALTER opt_column ColId SET NOT NULL_P
@@ -2744,8 +2744,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_SetNotNull;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::SetNotNull;
+n.name = Some($3);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> DROP EXPRESSION */
 			| ALTER opt_column ColId DROP EXPRESSION
@@ -4641,10 +4643,27 @@ n.is_from_type = false;
 n.storage = 0;
 n.raw_default = Box::new(ast::Node::Empty);
 n.cooked_default = Box::new(ast::Node::Empty);
-n.coll_clause = Box::new(ast::Node::Empty);
 n.fdwoptions = $5;
-// PG 16 的 SplitColQualList 保留全部 Constraint（DEFAULT 不搬到 raw_default）。
-n.constraints = $6;
+// SplitColQualList（PG 16）：Constraint 全部保留在 constraints（DEFAULT 不搬到
+// raw_default），CollateClause 拆到 coll_clause；其余节点不可达。
+let quals: Vec<ast::Node> = $6;
+let mut constraints: Vec<ast::Node> = Vec::new();
+let mut coll_clause: Box<ast::Node> = Box::new(ast::Node::Empty);
+for q in quals {
+    match q {
+        ast::Node::CollateClause(c) => {
+            if !coll_clause.is_empty() {
+                yyerror(&yyflocs[(6) - 1], "multiple COLLATE clauses not allowed");
+                YYERROR();
+            } else {
+                coll_clause = Box::new(ast::Node::CollateClause(c));
+            }
+        }
+        other => constraints.push(other),
+    }
+}
+n.constraints = constraints;
+n.coll_clause = coll_clause;
 n.location = @1.first as i32;
 $$ = ast::Node::ColumnDef(Box::new(n));
 }
@@ -4787,8 +4806,7 @@ $$ = $1;
 }
 			| ConstraintAttr						{
 // C:  $$ = $1;
-yyerror(&yyflocs[(1) - 1], "constraint attributes are not supported");
-YYERROR();
+$$ = $1;
 }
 			| COLLATE any_name
 				{
@@ -4804,8 +4822,12 @@ YYERROR();
 // C: 					n->collname = $2;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(1) - 1], "COLLATE is not supported");
-YYERROR();
+let collname: Vec<ast::Node> = $2;
+let mut n = ast::CollateClause::default();
+n.arg = Box::new(ast::Node::Empty);
+n.collname = collname;
+n.location = @1.first as i32;
+$$ = ast::Node::CollateClause(Box::new(n));
 }
 		;
 
@@ -4984,8 +5006,19 @@ $$ = ast::Node::Constraint(Box::new(c));
 // C: 								 parser_errposition(@2)));
 
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(1) - 1], "GENERATED column is not supported");
-YYERROR();
+let when_code: i64 = $2;
+let raw_expr: ast::Node = $5;
+if when_code != ast::ATTRIBUTE_IDENTITY_ALWAYS as i64 {
+    yyerror(&yyflocs[(2) - 1], "for a generated column, GENERATED ALWAYS must be specified");
+    YYERROR();
+}
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::Generated;
+c.generated_when = ast::ATTRIBUTE_IDENTITY_ALWAYS;
+c.raw_expr = Box::new(raw_expr);
+c.cooked_expr = Box::new(ast::Node::Empty);
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| REFERENCES qualified_name opt_column_list key_match key_actions
 				{
@@ -5075,7 +5108,10 @@ ConstraintAttr:
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::AttrDeferrable;
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| NOT DEFERRABLE
 				{
@@ -5086,7 +5122,10 @@ ConstraintAttr:
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::AttrNotDeferrable;
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| INITIALLY DEFERRED
 				{
@@ -5097,7 +5136,10 @@ ConstraintAttr:
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::AttrDeferred;
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 			| INITIALLY IMMEDIATE
 				{
@@ -5108,7 +5150,10 @@ ConstraintAttr:
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut c = ast::Constraint::default();
+c.contype = ast::ConstrType::AttrImmediate;
+c.location = @1.first as i32;
+$$ = ast::Node::Constraint(Box::new(c));
 }
 		;
 
@@ -5234,12 +5279,20 @@ ConstraintElem:
 // C: 								   &n->is_no_inherit, yyscanner);
 // C: 					n->initially_valid = !n->skip_validation;
 // C: 					$$ = (Node *) n;
+let cas: i64 = $5;
+let raw_expr: ast::Node = $3;
+// CHECK 不支持 DEFERRABLE 属性（NOT VALID / NO INHERIT 在 Spec 动作已拒绝）。
+if cas & (ast::CAS_DEFERRABLE | ast::CAS_NOT_DEFERRABLE
+    | ast::CAS_INITIALLY_DEFERRED | ast::CAS_INITIALLY_IMMEDIATE) != 0
+{
+    yyerror(&yyflocs[(5) - 1], "CHECK constraints cannot be DEFERRABLE");
+    YYERROR();
+}
 let mut c = ast::Constraint::default();
 c.contype = ast::ConstrType::Check;
 c.location = @1.first as i32;
-c.raw_expr = Box::new($3);
+c.raw_expr = Box::new(raw_expr);
 c.cooked_expr = Box::new(ast::Node::Empty);
-// ConstraintAttributeSpec 非空在规则动作里已显式拒绝；$5 恒 0。
 c.skip_validation = false;
 c.is_no_inherit = false;
 c.initially_valid = true;
@@ -5273,8 +5326,13 @@ c.including = $6;
 c.options = $7;
 c.indexname = None;
 c.indexspace = None;
-c.deferrable = false;
-c.initdeferred = false;
+let cas: i64 = $9;
+c.deferrable = cas & ast::CAS_DEFERRABLE != 0;
+c.initdeferred = cas & ast::CAS_INITIALLY_DEFERRED != 0;
+if c.initdeferred && !c.deferrable {
+    yyerror(&yyflocs[(9) - 1], "constraint declared INITIALLY DEFERRED must be DEFERRABLE");
+    YYERROR();
+}
 $$ = ast::Node::Constraint(Box::new(c));
 }
 			| UNIQUE ExistingIndex ConstraintAttributeSpec
@@ -5313,6 +5371,7 @@ YYERROR();
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
+let cas: i64 = $9;
 let mut c = ast::Constraint::default();
 c.contype = ast::ConstrType::Primary;
 c.location = @1.first as i32;
@@ -5321,8 +5380,12 @@ c.including = $6;
 c.options = $7;
 c.indexname = None;
 c.indexspace = None;
-c.deferrable = false;
-c.initdeferred = false;
+c.deferrable = cas & ast::CAS_DEFERRABLE != 0;
+c.initdeferred = cas & ast::CAS_INITIALLY_DEFERRED != 0;
+if c.initdeferred && !c.deferrable {
+    yyerror(&yyflocs[(9) - 1], "constraint declared INITIALLY DEFERRED must be DEFERRABLE");
+    YYERROR();
+}
 $$ = ast::Node::Constraint(Box::new(c));
 }
 			| PRIMARY KEY ExistingIndex ConstraintAttributeSpec
@@ -5393,6 +5456,7 @@ let fk_attrs: Vec<ast::Node> = $4;
 let pk_attrs: Vec<ast::Node> = $8;
 let match_code: i64 = $9;
 let actions: ast::KeyActions = $10;
+let cas: i64 = $11;
 let mut c = ast::Constraint::default();
 c.contype = ast::ConstrType::Foreign;
 c.location = @1.first as i32;
@@ -5403,9 +5467,12 @@ c.fk_matchtype = char::from_u32(match_code as u32).unwrap_or(ast::FKCONSTR_MATCH
 c.fk_upd_action = actions.update_action.action;
 c.fk_del_action = actions.delete_action.action;
 c.fk_del_set_cols = actions.delete_action.cols;
-// ConstraintAttributeSpec 非空已显式拒绝（DEFERRABLE 等），$11 恒 0。
-c.deferrable = false;
-c.initdeferred = false;
+c.deferrable = cas & ast::CAS_DEFERRABLE != 0;
+c.initdeferred = cas & ast::CAS_INITIALLY_DEFERRED != 0;
+if c.initdeferred && !c.deferrable {
+    yyerror(&yyflocs[(11) - 1], "constraint declared INITIALLY DEFERRED must be DEFERRABLE");
+    YYERROR();
+}
 c.skip_validation = false;
 c.initially_valid = true;
 $$ = ast::Node::Constraint(Box::new(c));
@@ -8127,35 +8194,59 @@ $$ = 0;
 // C: 								 errmsg("conflicting constraint properties"),
 // C: 								 parser_errposition(@2)));
 // C: 					$$ = newspec;
-yyerror(&yyflocs[(2) - 1], "constraint attributes are not supported");
-YYERROR();
+let spec: i64 = $1;
+let elem: i64 = $2;
+let newspec: i64 = spec | elem;
+if (newspec & (ast::CAS_NOT_DEFERRABLE | ast::CAS_INITIALLY_DEFERRED))
+    == (ast::CAS_NOT_DEFERRABLE | ast::CAS_INITIALLY_DEFERRED)
+{
+    yyerror(&yyflocs[(2) - 1], "constraint declared INITIALLY DEFERRED must be DEFERRABLE");
+    YYERROR();
+}
+if (newspec & (ast::CAS_NOT_DEFERRABLE | ast::CAS_DEFERRABLE))
+    == (ast::CAS_NOT_DEFERRABLE | ast::CAS_DEFERRABLE)
+    || (newspec & (ast::CAS_INITIALLY_IMMEDIATE | ast::CAS_INITIALLY_DEFERRED))
+        == (ast::CAS_INITIALLY_IMMEDIATE | ast::CAS_INITIALLY_DEFERRED)
+{
+    yyerror(&yyflocs[(2) - 1], "conflicting constraint properties");
+    YYERROR();
+}
+if newspec & ast::CAS_NOT_VALID != 0 {
+    yyerror(&yyflocs[(2) - 1], "NOT VALID constraint attributes are not supported");
+    YYERROR();
+}
+if newspec & ast::CAS_NO_INHERIT != 0 {
+    yyerror(&yyflocs[(2) - 1], "NO INHERIT constraint attributes are not supported");
+    YYERROR();
+}
+$$ = newspec;
 }
 		;
 
 ConstraintAttributeElem:
 			NOT DEFERRABLE					{
 // C:  $$ = CAS_NOT_DEFERRABLE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CAS_NOT_DEFERRABLE;
 }
 			| DEFERRABLE					{
 // C:  $$ = CAS_DEFERRABLE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CAS_DEFERRABLE;
 }
 			| INITIALLY IMMEDIATE			{
 // C:  $$ = CAS_INITIALLY_IMMEDIATE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CAS_INITIALLY_IMMEDIATE;
 }
 			| INITIALLY DEFERRED			{
 // C:  $$ = CAS_INITIALLY_DEFERRED;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CAS_INITIALLY_DEFERRED;
 }
 			| NOT VALID						{
 // C:  $$ = CAS_NOT_VALID;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CAS_NOT_VALID;
 }
 			| NO INHERIT					{
 // C:  $$ = CAS_NO_INHERIT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CAS_NO_INHERIT;
 }
 		;
 
@@ -11158,8 +11249,10 @@ $$ = e;
 // C: 			$$->opclassopts = $3;
 // C: 			$$->ordering = $4;
 // C: 			$$->nulls_ordering = $5;
-yyerror(&yyflocs[(2) - 1], "index operator class is not supported");
+// 操作符类参数（`opclass WITH (...)`) 未建模：显式拒绝，不静默丢。
+yyerror(&yyflocs[(2) - 1], "index operator class options are not supported");
 YYERROR();
+$$ = ast::IndexElem::default();
 }
 	;
 
@@ -13286,8 +13379,13 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->newname = $8;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::RenameStmt::default();
+n.rename_type = ast::ObjectType::TabConstraint;
+n.relation = $3;
+n.subname = Some($6);
+n.newname = $8;
+n.missing_ok = false;
+$$ = ast::Node::RenameStmt(Box::new(n));
 }
 			| ALTER TABLE IF_P EXISTS relation_expr RENAME CONSTRAINT name TO name
 				{
@@ -13300,8 +13398,13 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->newname = $10;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::RenameStmt::default();
+n.rename_type = ast::ObjectType::TabConstraint;
+n.relation = $5;
+n.subname = Some($8);
+n.newname = $10;
+n.missing_ok = true;
+$$ = ast::Node::RenameStmt(Box::new(n));
 }
 			| ALTER FOREIGN TABLE relation_expr RENAME opt_column name TO name
 				{
@@ -19966,8 +20069,10 @@ Typename:	SimpleTypename opt_array_bounds
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = $2;
-// opt_array_bounds 的空形态返回空表；非空（数组维度）已在自身动作里拒绝。
-$$ = $1;
+let mut t: ast::TypeName = $1;
+let bounds: Vec<ast::Node> = $2;
+t.array_bounds = bounds;
+$$ = t;
 }
 			| SETOF SimpleTypename opt_array_bounds
 				{
@@ -19984,8 +20089,11 @@ YYERROR();
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = list_make1(makeInteger($4));
-yyerror(&yyflocs[(2) - 1], "array types are not supported");
-YYERROR();
+// makeInteger 无 location（上游 Integer 节点）；以 -1 占位。
+let mut t: ast::TypeName = $1;
+let n: i64 = $4;
+t.array_bounds = vec![ast::make_int_const(n, -1)];
+$$ = t;
 }
 			| SETOF SimpleTypename ARRAY '[' Iconst ']'
 				{
@@ -20001,8 +20109,9 @@ YYERROR();
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = list_make1(makeInteger(-1));
-yyerror(&yyflocs[(2) - 1], "array types are not supported");
-YYERROR();
+let mut t: ast::TypeName = $1;
+t.array_bounds = vec![ast::make_int_const(-1, -1)];
+$$ = t;
 }
 			| SETOF SimpleTypename ARRAY
 				{
@@ -20019,14 +20128,17 @@ opt_array_bounds:
 			opt_array_bounds '[' ']'
 					{
 // C:   $$ = lappend($1, makeInteger(-1));
-yyerror(&yyflocs[(2) - 1], "array types are not supported");
-YYERROR();
+let mut list: Vec<ast::Node> = $1;
+list.push(ast::make_int_const(-1, -1));
+$$ = list;
 }
 			| opt_array_bounds '[' Iconst ']'
 					{
 // C:   $$ = lappend($1, makeInteger($3));
-yyerror(&yyflocs[(2) - 1], "array types are not supported");
-YYERROR();
+let mut list: Vec<ast::Node> = $1;
+let n: i64 = $3;
+list.push(ast::make_int_const(n, -1));
+$$ = list;
 }
 			| /*EMPTY*/
 					{
@@ -20062,8 +20174,15 @@ $$ = $1;
 
 // C: 					$$ = $1;
 // C: 					$$->typmods = $2;
-yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
-YYERROR();
+let mut t: ast::TypeName = $1;
+let mods: Vec<ast::Node> = $2;
+// 字段限定（YEAR/MONTH/…）在 opt_interval 动作里显式拒绝。
+if !mods.is_empty() {
+    yyerror(&yyflocs[(2) - 1], "INTERVAL field qualifiers are not supported");
+    YYERROR();
+}
+t.typmods = Vec::new();
+$$ = t;
 }
 			| ConstInterval '(' Iconst ')'
 				{
@@ -20071,8 +20190,10 @@ YYERROR();
 // C: 					$$ = $1;
 // C: 					$$->typmods = list_make2(makeIntConst(INTERVAL_FULL_RANGE, -1),
 // C: 											 makeIntConst($3, @3));
-yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
+// 秒精度形态需要 INTERVAL_FULL_RANGE 掩码建模，暂显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL precision is not supported");
 YYERROR();
+$$ = ast::system_type_name("interval", @1.first as i32);
 }
 		;
 
@@ -20121,19 +20242,17 @@ GenericType:
 // C: 					$$ = makeTypeName($1);
 // C: 					$$->typmods = $2;
 // C: 					$$->location = @1;
+// 通用类型名（TEXT/BYTEA/JSON/SERIAL/用户自定义 …）：保留为 simple TypeName
+// 文本；仅接受整数常量修饰符（`NUMERIC`/`VARCHAR` 等专用规则不经过这里）。
 let name: String = $1;
 let typmods: Vec<ast::Node> = $2;
-// 白名单：TEXT / BOOL / DATE / UUID（其余基础类型由 Numeric/Character/
-// ConstDatetime 专用规则处理）。未知名/高级类型语法显式拒绝。
-if !matches!(name.as_str(), "text" | "bool" | "date" | "uuid") {
-    yyerror(&yyflocs[(1) - 1], "type name is not supported");
+if !typmods.is_empty() && ast::typmod_ints(&typmods).is_none() {
+    yyerror(&yyflocs[(2) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-if !typmods.is_empty() {
-    yyerror(&yyflocs[(2) - 1], "type modifiers are not supported for this type");
-    YYERROR();
-}
-$$ = ast::simple_type_name(&name, @1.first as i32);
+let mut t = ast::simple_type_name(&name, @1.first as i32);
+t.typmods = typmods;
+$$ = t;
 }
 			| type_function_name attrs opt_type_modifiers
 				{
@@ -20141,8 +20260,20 @@ $$ = ast::simple_type_name(&name, @1.first as i32);
 // C: 					$$ = makeTypeNameFromNameList(lcons(makeString($1), $2));
 // C: 					$$->typmods = $3;
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(2) - 1], "qualified type names are not supported");
-YYERROR();
+// 限定类型名（`pg_catalog.int4` / `myschema.mytype`）：各段原样保留。
+let first: String = $1;
+let rest: Vec<ast::Node> = $2;
+let typmods: Vec<ast::Node> = $3;
+if !typmods.is_empty() && ast::typmod_ints(&typmods).is_none() {
+    yyerror(&yyflocs[(3) - 1], "type modifier must be an integer constant");
+    YYERROR();
+}
+let mut names: Vec<ast::Node> = Vec::with_capacity(rest.len() + 1);
+names.push(ast::Node::String(first));
+names.extend(rest);
+let mut t = ast::type_name_from_names(names, @1.first as i32);
+t.typmods = typmods;
+$$ = t;
 }
 		;
 
@@ -20192,24 +20323,23 @@ $$ = ast::system_type_name("int8", @1.first as i32);
 
 // C: 					$$ = SystemTypeName("float4");
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(1) - 1], "floating-point types are not supported");
-YYERROR();
+$$ = ast::system_type_name("float4", @1.first as i32);
 }
 			| FLOAT_P opt_float
 				{
 
 // C: 					$$ = $2;
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(1) - 1], "floating-point types are not supported");
-YYERROR();
+let mut t: ast::TypeName = $2;
+t.location = @1.first as i32;
+$$ = t;
 }
 			| DOUBLE_P PRECISION
 				{
 
 // C: 					$$ = SystemTypeName("float8");
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(1) - 1], "floating-point types are not supported");
-YYERROR();
+$$ = ast::system_type_name("float8", @1.first as i32);
 }
 			| DECIMAL_P opt_type_modifiers
 				{
@@ -20217,8 +20347,14 @@ YYERROR();
 // C: 					$$ = SystemTypeName("numeric");
 // C: 					$$->typmods = $2;
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(1) - 1], "DECIMAL is not supported (use NUMERIC)");
-YYERROR();
+let typmods: Vec<ast::Node> = $2;
+if ast::typmod_ints(&typmods).is_none() && !typmods.is_empty() {
+    yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
+    YYERROR();
+}
+let mut t = ast::system_type_name("numeric", @1.first as i32);
+t.typmods = typmods;
+$$ = t;
 }
 			| DEC opt_type_modifiers
 				{
@@ -20226,8 +20362,14 @@ YYERROR();
 // C: 					$$ = SystemTypeName("numeric");
 // C: 					$$->typmods = $2;
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(1) - 1], "DEC is not supported (use NUMERIC)");
-YYERROR();
+let typmods: Vec<ast::Node> = $2;
+if ast::typmod_ints(&typmods).is_none() && !typmods.is_empty() {
+    yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
+    YYERROR();
+}
+let mut t = ast::system_type_name("numeric", @1.first as i32);
+t.typmods = typmods;
+$$ = t;
 }
 			| NUMERIC opt_type_modifiers
 				{
@@ -20274,15 +20416,28 @@ opt_float:	'(' Iconst ')'
 // C: 								(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 // C: 								 errmsg("precision for type float must be less than 54 bits"),
 // C: 								 parser_errposition(@2)));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let p: i64 = $2;
+let mut t = if p < 1 {
+    yyerror(&yyflocs[(2) - 1], "precision for type float must be at least 1 bit");
+    YYERROR();
+    ast::system_type_name("float8", -1)
+} else if p <= 24 {
+    ast::system_type_name("float4", -1)
+} else if p <= 53 {
+    ast::system_type_name("float8", -1)
+} else {
+    yyerror(&yyflocs[(2) - 1], "precision for type float must be less than 54 bits");
+    YYERROR();
+    ast::system_type_name("float8", -1)
+};
+t.typmods = Vec::new();
+$$ = t;
 }
 			| /*EMPTY*/
 				{
 
 // C: 					$$ = SystemTypeName("float8");
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::system_type_name("float8", -1);
 }
 		;
 
@@ -20396,7 +20551,9 @@ $$ = $1;
 // C: 					 */
 // C: 					$$ = $1;
 // C: 					$$->typmods = NIL;
-$$ = $1;
+let mut t: ast::TypeName = $1;
+t.typmods = Vec::new();
+$$ = t;
 }
 		;
 
@@ -20407,10 +20564,6 @@ CharacterWithLength:  character '(' Iconst ')'
 // C: 					$$->typmods = list_make1(makeIntConst($3, @3));
 // C: 					$$->location = @1;
 let name: String = $1;
-if name != "varchar" {
-    yyerror(&yyflocs[(1) - 1], "only VARCHAR is supported for character types");
-    YYERROR();
-}
 let value: i64 = $3;
 let mut t = ast::system_type_name(&name, @1.first as i32);
 t.typmods = vec![ast::make_int_const(value, @3.first as i32)];
@@ -20427,10 +20580,6 @@ CharacterWithoutLength:	 character
 // C: 						$$->typmods = list_make1(makeIntConst(1, -1));
 // C: 					$$->location = @1;
 let name: String = $1;
-if name != "varchar" {
-    yyerror(&yyflocs[(1) - 1], "only VARCHAR is supported for character types");
-    YYERROR();
-}
 let mut t = ast::system_type_name(&name, @1.first as i32);
 if name == "bpchar" {
     t.typmods = vec![ast::make_int_const(1, -1)];
@@ -20442,14 +20591,14 @@ $$ = t;
 character:	CHARACTER opt_varying
 										{
 // C:  $$ = $2 ? "varchar": "bpchar";
-yyerror(&yyflocs[(1) - 1], "CHARACTER is not supported (use VARCHAR)");
-YYERROR();
+let varying: bool = $2;
+$$ = if varying { String::from("varchar") } else { String::from("bpchar") };
 }
 			| CHAR_P opt_varying
 										{
 // C:  $$ = $2 ? "varchar": "bpchar";
-yyerror(&yyflocs[(1) - 1], "CHAR is not supported (use VARCHAR)");
-YYERROR();
+let varying: bool = $2;
+$$ = if varying { String::from("varchar") } else { String::from("bpchar") };
 }
 			| VARCHAR
 										{
@@ -20500,9 +20649,10 @@ ConstDatetime:
 // C: 						$$ = SystemTypeName("timestamp");
 // C: 					$$->typmods = list_make1(makeIntConst($3, @3));
 // C: 					$$->location = @1;
-let _tz: bool = $5;
+let tz: bool = $5;
 let value: i64 = $3;
-let mut t = ast::system_type_name("timestamp", @1.first as i32);
+let name = if tz { "timestamptz" } else { "timestamp" };
+let mut t = ast::system_type_name(name, @1.first as i32);
 t.typmods = vec![ast::make_int_const(value, @3.first as i32)];
 $$ = t;
 }
@@ -20514,8 +20664,9 @@ $$ = t;
 // C: 					else
 // C: 						$$ = SystemTypeName("timestamp");
 // C: 					$$->location = @1;
-let _tz: bool = $2;
-$$ = ast::system_type_name("timestamp", @1.first as i32);
+let tz: bool = $2;
+let name = if tz { "timestamptz" } else { "timestamp" };
+$$ = ast::system_type_name(name, @1.first as i32);
 }
 			| TIME '(' Iconst ')' opt_timezone
 				{
@@ -20526,8 +20677,12 @@ $$ = ast::system_type_name("timestamp", @1.first as i32);
 // C: 						$$ = SystemTypeName("time");
 // C: 					$$->typmods = list_make1(makeIntConst($3, @3));
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(1) - 1], "TIME types are not supported");
-YYERROR();
+let tz: bool = $5;
+let value: i64 = $3;
+let name = if tz { "timetz" } else { "time" };
+let mut t = ast::system_type_name(name, @1.first as i32);
+t.typmods = vec![ast::make_int_const(value, @3.first as i32)];
+$$ = t;
 }
 			| TIME opt_timezone
 				{
@@ -20537,8 +20692,9 @@ YYERROR();
 // C: 					else
 // C: 						$$ = SystemTypeName("time");
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(1) - 1], "TIME types are not supported");
-YYERROR();
+let tz: bool = $2;
+let name = if tz { "timetz" } else { "time" };
+$$ = ast::system_type_name(name, @1.first as i32);
 }
 		;
 
@@ -20548,21 +20704,18 @@ ConstInterval:
 
 // C: 					$$ = SystemTypeName("interval");
 // C: 					$$->location = @1;
-yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
-YYERROR();
+$$ = ast::system_type_name("interval", @1.first as i32);
 }
 		;
 
 opt_timezone:
 			WITH_LA TIME ZONE						{
 // C:  $$ = true;
-yyerror(&yyflocs[(1) - 1], "WITH TIME ZONE is not supported");
-YYERROR();
+$$ = true;
 }
 			| WITHOUT_LA TIME ZONE					{
 // C:  $$ = false;
-yyerror(&yyflocs[(1) - 1], "WITHOUT TIME ZONE is not supported");
-YYERROR();
+$$ = false;
 }
 			| /*EMPTY*/								{
 // C:  $$ = false;
@@ -20574,32 +20727,50 @@ opt_interval:
 			YEAR_P
 				{
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(YEAR), @1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| MONTH_P
 				{
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(MONTH), @1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| DAY_P
 				{
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(DAY), @1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| HOUR_P
 				{
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(HOUR), @1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| MINUTE_P
 				{
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(MINUTE), @1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| interval_second
 				{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| YEAR_P TO MONTH_P
 				{
@@ -20607,7 +20778,10 @@ opt_interval:
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(YEAR) |
 // C: 												 INTERVAL_MASK(MONTH), @1));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| DAY_P TO HOUR_P
 				{
@@ -20615,7 +20789,10 @@ opt_interval:
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(DAY) |
 // C: 												 INTERVAL_MASK(HOUR), @1));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| DAY_P TO MINUTE_P
 				{
@@ -20624,7 +20801,10 @@ opt_interval:
 // C: 												 INTERVAL_MASK(HOUR) |
 // C: 												 INTERVAL_MASK(MINUTE), @1));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| DAY_P TO interval_second
 				{
@@ -20635,7 +20815,10 @@ opt_interval:
 // C: 												INTERVAL_MASK(MINUTE) |
 // C: 												INTERVAL_MASK(SECOND), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| HOUR_P TO MINUTE_P
 				{
@@ -20643,7 +20826,10 @@ opt_interval:
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(HOUR) |
 // C: 												 INTERVAL_MASK(MINUTE), @1));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| HOUR_P TO interval_second
 				{
@@ -20653,7 +20839,10 @@ opt_interval:
 // C: 												INTERVAL_MASK(MINUTE) |
 // C: 												INTERVAL_MASK(SECOND), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| MINUTE_P TO interval_second
 				{
@@ -20662,12 +20851,15 @@ opt_interval:
 // C: 					linitial($$) = makeIntConst(INTERVAL_MASK(MINUTE) |
 // C: 												INTERVAL_MASK(SECOND), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| /*EMPTY*/
 				{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -20677,7 +20869,10 @@ interval_second:
 
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(SECOND), @1));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 秒精度限定未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 			| SECOND_P '(' Iconst ')'
 				{
@@ -20685,7 +20880,10 @@ interval_second:
 // C: 					$$ = list_make2(makeIntConst(INTERVAL_MASK(SECOND), @1),
 // C: 									makeIntConst($3, @3));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 秒精度限定未建模：显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL field qualifiers are not supported");
+YYERROR();
+$$ = Vec::new();
 }
 		;
 
@@ -24914,19 +25112,9 @@ $$ = ast::Node::AConst(c);
 // C: 					t->location = @1;
 // C: 					$$ = makeStringConstCast($2, @2, t);
 
-// 类型化字面量的类型名白名单 = GenericType 白名单（func_name 只可能是
-// IDENT / unreserved / type_func_name 关键字，故仅这些 simple 名字可达）。
+// 类型化字面量：类型名按通用 TypeName 文本保留（含限定名 / 用户类型）。
 let names: Vec<ast::Node> = $1;
 let sval: String = $2;
-let supported = names.len() == 1
-    && matches!(
-        names[0],
-        ast::Node::String(ref s) if matches!(s.as_str(), "text" | "bool" | "date" | "uuid")
-    );
-if !supported {
-    yyerror(&yyflocs[(1) - 1], "typed literal type is not supported");
-    YYERROR();
-}
 let t = ast::type_name_from_names(names, @1.first as i32);
 $$ = ast::make_string_const_cast(sval, @2.first as i32, t);
 }
@@ -24963,9 +25151,19 @@ $$ = ast::make_string_const_cast(sval, @2.first as i32, t);
 // C: 					t->location = @1;
 // C: 					$$ = makeStringConstCast($6, @6, t);
 
-  // 带类型修饰符的通用类型化字面量（`text(10) 'x'`）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "type modifier in typed literal is not supported");
-  YYERROR();
+// 带类型修饰符的通用类型化字面量（`text(10) 'x'`）：typmods 直接取参数列表；
+// NamedArgExpr 在 func_arg_list 动作里已拒绝，ORDER BY 在此拒绝。
+let names: Vec<ast::Node> = $1;
+let typmods: Vec<ast::Node> = $3;
+let sort: Vec<ast::Node> = $4;
+if !sort.is_empty() {
+    yyerror(&yyflocs[(4) - 1], "type modifier cannot have ORDER BY");
+    YYERROR();
+}
+let sval: String = $6;
+let mut t = ast::type_name_from_names(names, @1.first as i32);
+t.typmods = typmods;
+$$ = ast::make_string_const_cast(sval, @6.first as i32, t);
 }
 			| ConstTypename Sconst
 				{
@@ -24984,9 +25182,15 @@ $$ = ast::make_string_const_cast(sval, @2.first as i32, ty);
 // C: 					t->typmods = $3;
 // C: 					$$ = makeStringConstCast($2, @2, t);
 
-  // ConstInterval 已显式拒绝（INTERVAL 类型未支持），此路径不可达；保持响亮。
-  yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
-  YYERROR();
+let mut t: ast::TypeName = $1;
+let mods: Vec<ast::Node> = $3;
+if !mods.is_empty() {
+    yyerror(&yyflocs[(3) - 1], "INTERVAL field qualifiers are not supported");
+    YYERROR();
+}
+let sval: String = $2;
+t.typmods = Vec::new();
+$$ = ast::make_string_const_cast(sval, @2.first as i32, t);
 }
 			| ConstInterval '(' Iconst ')' Sconst
 				{
@@ -24997,9 +25201,9 @@ $$ = ast::make_string_const_cast(sval, @2.first as i32, ty);
 // C: 											makeIntConst($3, @3));
 // C: 					$$ = makeStringConstCast($5, @5, t);
 
-  // ConstInterval 已显式拒绝（INTERVAL 类型未支持），此路径不可达；保持响亮。
-  yyerror(&yyflocs[(1) - 1], "INTERVAL types are not supported");
-  YYERROR();
+// 秒精度形态需要 INTERVAL_FULL_RANGE 掩码建模，暂显式拒绝。
+yyerror(&yyflocs[(1) - 1], "INTERVAL precision is not supported");
+YYERROR();
 }
 			| TRUE_P
 				{
