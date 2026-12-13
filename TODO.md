@@ -205,11 +205,16 @@
     - [x] 无别名派生表（上游 `TableAsNameOpt` 可空）（第十七片，
       2026-12-13）；LATERAL/表函数经核验 TiDB v8.5 parser.y 无对应产生式，
       保持忠实拒绝
-    - [ ] DML 剩余（INSERT/UPDATE/REPLACE 优先级消费、PARTITION、
-      `VALUES (DEFAULT)`、table optimizer hint）
-    - [ ] DDL 剩余（CREATE TABLE LIKE、分区、字符集/`CHAR BINARY`、生成列、
-      FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION、
-      ALTER MODIFY/CHANGE/DROP INDEX）
+    - [x] DML 剩余（INSERT/UPDATE/REPLACE/DELETE 优先级、PARTITION 子句、
+      `VALUES (DEFAULT)`/`DEFAULT` 值；`/*+ … */` hint 转词法层显式
+      Unsupported——消除静默跳过偏差）（第十八片，2026-12-14）
+    - [x] DDL 剩余大半（ALTER ADD/MODIFY/CHANGE/FIRST/AFTER/DROP
+      INDEX|KEY|FK|PK|CHECK|CONSTRAINT/RENAME/SET|DROP DEFAULT、
+      CREATE TABLE LIKE、CREATE INDEX USING BTREE|HASH、DROP INDEX [IF
+      EXISTS]、视图 ALGORITHM/SQL SECURITY）（第十八片，2026-12-14）；
+      - [ ] 余项：分区管理、字符集/`CHAR BINARY`、生成列、FK 定义、
+        函数索引、`CREATE DEFINER = … VIEW`、`SET NAMES/PASSWORD/
+        TRANSACTION/…`（14 臂显式拒绝）
     - [x] 生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`/`RULE_C_ACTION`，
       `scripts/my-rules-gen.py` 机械提取；对齐 PG 账本检索形态）
       （2026-12-13）
@@ -534,8 +539,8 @@
       窗口帧 `INTERVAL n unit PRECEDING/FOLLOWING`（第十七片，2026-12-13；
       STDDEV/VARIANCE 按 TiDB 上游保持普通函数，GROUP_CONCAT OVER 与
       `?` 帧边界按上游保持拒绝）
-    - [ ] JOIN 剩余（LATERAL/表函数）→ 变量/参数
-    - [ ] DML 剩余（INSERT/UPDATE/REPLACE 优先级消费、PARTITION、
-      `VALUES (DEFAULT)`、hint）
+    - [x] JOIN 剩余 + 变量/参数（第十七/十八片；`@var`/`@@var`/`?`/
+      `SET @a := 1|@@x = 1|[GLOBAL|SESSION] x = e`）
+    - [x] DML 剩余（第十八片，2026-12-14；hint 转词法层显式 Unsupported）
     - [x] 生成 MySQL `rules_gen.rs`（2026-12-13）
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。
