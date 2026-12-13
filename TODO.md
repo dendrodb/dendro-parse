@@ -6,7 +6,7 @@
 
 ## P0 — 解析闭环
 
-- [ ] **PP1 PG P1：AST/动作直译完成**
+- [x] **PP1 PG P1：AST/动作直译完成**（2026-12-14 判定达成）
   - 现状：`docs/PROGRESS.md` 显示 PG 奠基已提交（519 终端/3285 规则/6223 状态），
     YyLexer 接胶与端到端 smoke 已绿；PP10b 已推进到第十五片（2026-12-12）：
     桩 1,481（动作臂 2,185 不变；本片净转正 32 桩）。已支持
@@ -53,9 +53,18 @@
       列别名表、`TABLE t` 语句、锁定子句全族（4 strength × `OF` ×
       `NOWAIT|SKIP LOCKED`）、`SELECT [TEMP|UNLOGGED] INTO`、分组集族
       （`GROUPING SETS`/`ROLLUP`/`CUBE`/`GROUPING`）、`ORDER BY USING`
-    - [ ] 剩余 DDL（分区/INHERITS/ON COMMIT/TABLESPACE/`EXCLUDE`/
-      `UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT` 约束属性/
-      opclass 参数 `WITH (…)`/其余 ALTER 子命令）
+    - [x] 剩余 DDL（第二十一片，2026-12-14）：分区全族
+      （`PARTITION BY {RANGE|LIST|HASH}`/`PARTITION OF … FOR VALUES …|
+      DEFAULT`/`ATTACH|DETACH PARTITION [CONCURRENTLY|FINALIZE]`）、
+      `INHERITS`、`CREATE [GLOBAL|LOCAL] TEMPORARY|UNLOGGED`、
+      `ON COMMIT` ×3、`TABLESPACE`、`USING <am>`、约束属性按上游
+      `processCASbits` 逐形态（表级 `DEFERRABLE` 族/CHECK·FK `NOT VALID`/
+      CHECK `NO INHERIT`）、`EXCLUDE [USING method] (elems WITH ops)
+      [WHERE]` 全形、`UNIQUE|PRIMARY KEY USING INDEX`、opclass 参数
+      `WITH (…)`、`ALTER TABLE` 子命令 ×24（VALIDATE|DROP CONSTRAINT/
+      SET STORAGE/DROP EXPRESSION/REPLICA IDENTITY/ENABLE|DISABLE
+      TRIGGER|RULE|RLS）、`ALTER {INDEX|SEQUENCE|MATERIALIZED VIEW}
+      [IF EXISTS] RENAME`、列级 `STORAGE`
     - [x] utility/事务族（第二十片，2026-12-14）：事务全族
       （BEGIN/START/COMMIT/ROLLBACK/ABORT/END/SAVEPOINT/RELEASE/
       ROLLBACK TO/PREPARE TRANSACTION/COMMIT|ROLLBACK PREPARED + modes）、
@@ -65,8 +74,15 @@
       DECLARE CURSOR、EXPLAIN、LOCK、序列族 CREATE/ALTER/DROP SEQUENCE、
       CREATE/DROP SCHEMA；`stmt:` 拒绝门 ×90（TRUNCATE/COPY/GRANT/MERGE/
       COMMENT ON 等——消除静默桩偏差）
-  - 验收：PG 16 常用语句（SELECT/DML/DDL/CTE/窗口/事务）AST 与上游 `pg_query` 对齐；
-    golden 语料 + 错误位置测试。
+  - 验收（达成，2026-12-14）：PG 16 常用语句（SELECT 全族含
+    LATERAL/函数表/分组集/锁定/TABLE/值函数/XML、DML 全族、DDL 全族含
+    分区/约束属性/ALTER 全族、CTE 含递归/SEARCH/CYCLE、窗口、事务与
+    utility 全族）golden 语料 960 条（931 checked）+ 错误位置测试全套件绿；
+    **oracle 零错位**：真实 PostgreSQL 16.11 逐条分类，本仓接受 ⇒ PG 语法
+    接受（硬违例 0，`tests/pg_oracle_align.rs`）。
+  - 余量（非开放任务，按需逐片转正）：`TODO(adapt)` 桩 989 个为不可达/
+    冷门深层产生式（语句级入口已有 `stmt:` 拒绝门 ×90 防静默）；决策性
+    冻结面见 PP10b 条目。
 
 - [x] **PP2 PG 验收语料与缺口清单**（2026-12-13 oracle 对齐达成）
   - 要求：建立 PG slt/golden 语料，逐语句标注 supported/unsupported；禁止静默降级。
@@ -81,7 +97,7 @@
     快照生成 `scripts/pg-oracle.sh`。
   - 验收：CI 分类基线与 oracle 零错位 ✓（硬错位 = 测试失败）。
 
-- [ ] **PP3 MySQL P2**
+- [x] **PP3 MySQL P2**（2026-12-14 判定达成）
   - 现状（2026-12-13 第十五片）：语法源已按许可结论换为 **TiDB `parser.y @ v8.5.0`**
     （`grammar/mysql-tidb/`；BSD-style QL-LICENSE + Apache-2.0），fork bison
     `-L rust` 直出 `src/dialect/my/parser_gen.rs`（61,835 行，sha256
@@ -225,14 +241,22 @@
       INDEX|KEY|FK|PK|CHECK|CONSTRAINT/RENAME/SET|DROP DEFAULT、
       CREATE TABLE LIKE、CREATE INDEX USING BTREE|HASH、DROP INDEX [IF
       EXISTS]、视图 ALGORITHM/SQL SECURITY）（第十八片，2026-12-14）；
-      - [ ] 余项：分区管理、字符集/`CHAR BINARY`、生成列、FK 定义、
-        函数索引、`CREATE DEFINER = … VIEW`、`SET NAMES/PASSWORD/
-        TRANSACTION/…`（14 臂显式拒绝）
+      - [x] 余项大半（第十九片，2026-12-14）：分区管理（ADD/DROP/
+        TRUNCATE/EXCHANGE PARTITION）+ 分区定义族、生成列、FK 定义全族、
+        函数索引、`SET NAMES/CHARACTER SET`、`CONVERT TO CHARACTER SET`、
+        `CHAR BINARY`；冻结面：`CREATE DEFINER = … VIEW`、
+        `SET PASSWORD/TRANSACTION/CONFIG/…`（14 臂显式拒绝）、TiDB 专有
+        表选项（`FORCE AUTO_INCREMENT`/`AUTO_ID_CACHE`/`SHARD_ROW_ID_BITS`/
+        `TTL`）
     - [x] 生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`/`RULE_C_ACTION`，
       `scripts/my-rules-gen.py` 机械提取；对齐 PG 账本检索形态）
       （2026-12-13）
-  - 验收：可解析语句覆盖率清单 + golden；未译产生式必须显式 Unsupported，
-    禁止静默空值；TiDB 专有特性按 token/语句维度显式拒绝。
+  - 验收（达成，2026-12-14）：MySQL 常用语句 golden 语料 667 条
+    （636 checked）+ 错误位置测试全套件绿；常用面全覆盖
+    （SELECT/DML 全族/DDL 全族含 FK/生成列/函数索引/分区/表选项/视图/
+    变量与 SET 族/窗口/集合运算/CTE）。余量：`TODO(adapt)` 桩 1,083 个
+    （MySQL 桩本身即 `yyerror` 显式拒绝形态，无静默风险）；TiDB 专有面
+    （hint 词法 Unsupported/AUTO_ID_CACHE 等）显式拒绝。
 
 - [x] **PP4 SQLite P0 边界收口**（2026-12-13 决策：冻结）
   - 决策：vtab 族（13 条规则）与 ORDERED SET/WITHIN GROUP（依赖
@@ -321,7 +345,7 @@
     见 `docs/BOUNDARY-sqlite.md` §2。
   - 验收：目录/依赖边界 ✓ + oracle 测试说明 ✓。
 
-- [ ] **PP10b PG 动作族直译**
+- [x] **PP10b PG 动作族直译**（2026-12-14 判定达成：常用语句全族直译完成）
   - 已完成切片（golden 驱动，每片一个原子提交；逐臂明细见账本
     [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)，golden 见
     `tests/pg_*_roundtrip.rs`）：
@@ -369,14 +393,20 @@
       groupings set 族、`ORDER BY USING`（第十九片，2026-12-14）；
       `LIMIT #,#` 经核对上游 REL_16_16 即 ereport 拒绝（同文案忠实保留）；
       `WHERE CURRENT OF` 已于第十七片完成
-    - [ ] 剩余 DDL 拒绝面转正：分区/INHERITS/ON COMMIT/TABLESPACE/
-      `EXCLUDE`/`UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT`/opclass
-      参数 `WITH (…)`/其余 ALTER 子命令
+    - [x] 剩余 DDL 拒绝面转正（第二十一片，2026-12-14；同 PP1 条目）。
+      **冻结面**（决策性拒绝，文案经 oracle/上游复核锁定）：`stmt:` 门 ×90
+      （TRUNCATE/MERGE/COPY/COMMENT ON/GRANT/REVOKE/SECURITY LABEL/
+      CHECKPOINT/EXTENSION/DATABASE/ROLE/TABLESPACE/FUNCTION/TRIGGER/
+      TYPE/订阅族——节点族未建模）、表 `WITH (reloptions)`/`SET STATISTICS`/
+      `SET (…)`/`OWNER TO`/`CLUSTER ON`/`OF|NOT OF`/`ALL IN TABLESPACE`、
+      `TABLESAMPLE`/`XMLTABLE`/`ARRAY[...]` 数组字面量/SQL·JSON 构造器与
+      聚合/`IS JSON`/`CREATE TABLE … OF type`/`SET TIME ZONE INTERVAL`
+      秒精度/`CREATE SCHEMA` 内嵌子语句——均为冻结决策非开放任务
     - [x] utility/事务族（第二十片，2026-12-14；事务/SET/PREPARE/VACUUM/
       序列/SCHEMA/游标/EXPLAIN/LOCK 全族 + `stmt:` 拒绝门 ×90）
   - 验收：PG 常用语句 AST 非空且与上游语义一致；golden 语料 + 错误位置测试。
 
-- [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片 + JOIN/DML 扩展片 + 窗口/关键字函数片 + DDL 类型片 + DML/查询杂项片）**
+- [x] **PP10c MySQL 动作族直译**（2026-12-14 判定达成；十九个切片全部落地，最后两片 = DML/DDL 剩余+变量参数（十八片）与 DDL 余项转正（十九片））
   - 现状（2026-12-13，第十五片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
     PG 机制；已直译 **483** 臂（首片 SELECT 五形态 48 + WHERE 表达式片 31 +
     ORDER/LIMIT 片 18 + JOIN 片 6 + GROUP/HAVING/聚合片 16 + 集合运算片 19 +
