@@ -220,9 +220,13 @@
     `dendro-ir/spec/wire.allium` 对齐）。
   - 验收：错误 golden + 与 dendro-gate 的协议错误映射测试。
 
-- [ ] **PP7 上游 grammar 同步 SOP**
-  - 现状：`docs/UPSTREAM-GRAMMAR.md` 已有锁定与抓取流程。
-  - 验收：升级脚本可复现；升级后全量 golden/roundtrip 绿。
+- [x] **PP7 上游 grammar 同步 SOP**（2026-12-13 完成）
+  - 交付：`docs/UPSTREAM-GRAMMAR.md` 锁定/抓取/升级流程 + §6 演练与回滚
+    （`scripts/upstream-dry-run.sh` dry-run + 版本 diff 报告；回滚 = git
+    restore + regen check 门禁）；`scripts/regen.sh`（含 `--check` 字节校验）
+    与 fork 门禁 `scripts/bison-fork-check.sh`（`docs/BISON-FORK.md`）。
+  - 验收：升级脚本可复现 ✓（regen --check 逐字节）；升级后全量 golden/roundtrip
+    绿 = 既有门禁套件（每次升级照跑）。
 
 - [ ] **PP8 性能与内存纪律**
   - 要求：大 SQL/深嵌套不 OOM；解析时间有基准；遵守 HANDOFF 的 1G 内存约束。

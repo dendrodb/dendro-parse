@@ -11,14 +11,29 @@
 | SQLite 词法 | `tokenize.c` 语义 | **手写移植** | `src/dialect/slt/lexer.rs` |
 | SQLite 语义动作 | `parse.y` C 动作逐条直译 | **手写移植** | `src/dialect/slt/actions.rs` |
 | LALR 栈机/错误恢复 | lemon/bison 驱动语义 | **手写移植**（一次性、稳定） | `src/dialect/slt/engine.rs` |
-| PG LALR 表 | `bison` 跑 `gram.y` → 提取 `yy_*` | **生成** | `src/dialect/pg/{tables_gen,rules_gen}.rs` |
+| PG LALR 表（词法码表/规则元数据） | `gram.y` → bison 3.8.2 提取 `yy_*`（旧管线，lexer/账本检索用） | **生成** | `src/dialect/pg/{tables_gen,rules_gen}.rs` |
+| PG 解析器+语义动作 | `grammar/pg/adapted/gram_adapt.y` → **fork bison `-L rust` 直出**（动作直译随 `.y` 落入生成物） | **生成**（committed） | `src/dialect/pg/parser_gen.rs` |
 | PG 词法 | `scan.l` 语义 | **手写移植** | `src/dialect/pg/lexer.rs` |
-| 方言 AST | 镜像上游节点模型 | 手写 | `src/dialect/slt/ast.rs` / `pg` |
+| MySQL 解析器 | `grammar/mysql-tidb/adapted/parser_adapt.y` → **fork bison `-L rust` 直出**（未译臂 = `TODO(adapt)` 桩） | **生成**（committed） | `src/dialect/my/parser_gen.rs` |
+| MySQL 语义动作 | 上游 C 动作逐条直译（`.y` 桩 → glue 转发） | **手写移植** | `src/dialect/my/bison_glue.rs` |
+| MySQL 词法 | TiDB `parser.y` 词法语义 | **手写移植** | `src/dialect/my/lexer.rs` |
+| 方言 AST | 镜像上游节点模型 | 手写 | `src/dialect/{slt,pg,my}/ast.rs` |
 | AST→IR lowering | — | 手写 | `src/lowering/` |
 | 元数据 provider | — | 手写 | `src/meta/` |
 
-**纪律**：`*_gen.rs` 只由 `regen` 生成，不手改。手写文件只在动作/词法语义处修改，
-并在注释保留上游 C 动作原文（`RULE_C_ACTION` 可查）。
+**纪律**：`*_gen.rs` 只由工具生成，不手改。手写文件只在动作/词法语义处修改，
+并在注释保留上游 C 动作原文（`RULE_C_ACTION` / `// C:` 可查）。
+
+**再生成（一条命令，ARCH PA2）**：
+
+```bash
+scripts/regen.sh               # pg + my 就地再生成（fork bison -L rust）
+scripts/regen.sh --check pg my # 字节级校验：重生成与 committed 逐字节比较，不落盘
+scripts/regen.sh slt           # SQLite：regen bin（cc + 上游 lemon），git diff 自查
+```
+
+fork 二进制指纹、偏差清单与 C/Rust 对拍门禁见 [BISON-FORK.md](BISON-FORK.md)
+（`scripts/bison-fork-check.sh`）。
 
 ## 2. 上游升级 SOP（SQLite 示例）
 
@@ -44,8 +59,10 @@ UPDATE_GAPS=1 cargo test -p dendro-parse --test roundtrip
 #    bison -v / lemon -s 报告做冲突数对照。
 ```
 
-PG/MySQL：`regen -- pg` 需 **bison 3.8.2**（`gram.y` 自带 `%expect 0`，冲突即失败）；
-MySQL P2 接入 `sql_yacc.yy`（`%expect 63`，mid-rule `$@n`）时沿用同一 SOP。
+PG/MySQL：`scripts/regen.sh pg my`——fork bison `-L rust` 从 `grammar/*/adapted/*.y`
+直出 `parser_gen.rs`（语法源为 TiDB `parser.y @ v8.5.0` 改写，非 `sql_yacc.yy`；
+PG 锁定 `REL_16_16`）。两文件自带 `%expect 0`，冲突即失败；调用必须从仓库根以
+相对路径进行（生成物内嵌路径注释需与 committed 形态一致，`--check` 会校验）。
 
 ## 3. 门禁（防维护漂移）
 

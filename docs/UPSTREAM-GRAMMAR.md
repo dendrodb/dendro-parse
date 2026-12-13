@@ -161,3 +161,28 @@ crates/dendro-parse/scripts/fetch-grammar.sh --list
 - 不在 `fetch` 里自动 `regen` 或自动改代码；升级必须留下人工 review 的
   diff 与账本记录。
 - 不用“最新版”替换锁定版；版本变更是显式提交。
+
+## 6. 升级演练与回滚（ARCH PA4，2026-12-13 补全）
+
+升级前的**无副作用演练**：
+
+```bash
+# 抓候选 ref 到临时目录，与 committed 逐文件 diff 报告（+N/-M 行），不写库
+scripts/upstream-dry-run.sh pg=REL_16_17
+scripts/upstream-dry-run.sh my=mysql-8.4.0 slt=version-3.51.0
+```
+
+脚本行为：复用 `fetch-grammar.sh` 的单文件抓取与校验到 `--dest` 临时目录；
+逐文件输出 一致/变更/新增 与增删行数；临时目录自动清理。ref 不存在（404）
+即报错退出——这就是演练结论。
+
+**回滚**：`grammar/` 与 `grammar/upstreams.tsv` 均由 git 托管，升级提交后若
+需回退：
+
+```bash
+git restore grammar/ grammar/upstreams.tsv
+scripts/regen.sh --check pg my   # 确认生成物与恢复后的语法源字节一致
+cargo test -p dendro-parse       # 全量门禁
+```
+
+上游 tag 不可变，回滚可复现（§3 的“回退”纪律不变）。

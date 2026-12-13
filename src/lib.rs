@@ -40,6 +40,15 @@ pub mod dialect;
 pub mod lowering;
 pub mod meta;
 
+/// 方言 AST schema 契约版本（ARCH PA1）。
+///
+/// 三方 AST（slt/pg/my）整体共用一个单调递增版本号；语义见
+/// `docs/ADR-ast-schema-versioning.md`（版本矩阵 + 兼容窗口 + 变更流程）。
+/// 消费方（dendro-gate lowering 等）以「git rev + 本常量」双钉：rev 保证字节级
+/// 复现，常量保证 schema 语义可比对。变更本常量必须同步更新 ADR 版本矩阵，
+/// `tests/ast_schema_conformance.rs` 强制两者一致。
+pub const AST_SCHEMA_VERSION: u32 = 1;
+
 pub use dialect::pg;
 pub use dialect::slt;
 pub use error::ParseError;
