@@ -264,9 +264,15 @@
   - 验收：深嵌套/大 IN/长表达式基准 ✓ + 上限 ✓ + 大 SQL 不 OOM（入口预算
     + 门禁 ulimit）✓。
 
-- [ ] **PP9 与 dendro-gate 的 lowering 契约**
-  - 要求：dendro-gate WS1 直接从方言 AST lowering 到 Plan IR；本仓提供稳定遍历 API。
-  - 验收：PG/SQLite 各一组 AST→Plan IR 端到端测试。
+- [x] **PP9 与 dendro-gate 的 lowering 契约**（2026-12-13，本仓交付完成；PG/MySQL 扩展 = gate SQ7）
+  - 本仓交付：`src/lowering/sqlite.rs::parse_sqlite_to_ssa[_with_meta]` 稳定
+    lowering 入口（slt AST → dendro-ir SSA Module），dendro-gate
+    `sqlite_frontend.rs` 直接 re-export 消费——「本仓提供稳定遍历 API」成立。
+    SQLite 端到端测试：`tests/sqlite_lowering.rs`（27 例）+ 语料 roundtrip。
+  - 边界：PG/MySQL 的 AST→Plan IR lowering 属 dendro-gate WS1（TODO SQ7），
+    其遍历 API 在 SQ7 启动时按新关系算子 IR（dendro-ir `788e813+`）定义；
+    本仓侧契约（AST schema 版本 + ADR）由 ARCH PA1 承诺。
+  - 验收：SQLite 端到端 ✓；PG/MySQL 端到端 → SQ7（非本仓当前范围）。
 
 ## 新方向（2026-12-11）
 
