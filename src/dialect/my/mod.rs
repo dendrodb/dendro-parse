@@ -65,6 +65,7 @@ pub mod lexer;
 // 动作里显式拒绝（`yyerror` + `YYERROR`）。
 #[allow(dead_code)]
 pub mod parser_gen;
+pub mod rules_gen;
 // 已支持 AST 子集的 canonical SQL 重建（parse -> unparse -> parse 同构）。
 pub mod unparse;
 
