@@ -48,6 +48,11 @@
     - [x] 递归 CTE 体、CTE `SEARCH`/`CYCLE`、`ANY`/`SOME`/`ALL` 子查询与
       `= ANY|ALL (expr)` 数组形态、`ARRAY (subquery)`、`WHERE CURRENT OF`
       （第十七片，2026-12-13）
+    - [x] 查询面杂项收官（第十九片，2026-12-14）：`LATERAL` 子查询/函数
+      调用、函数表（`RangeFunction`/`ROWS FROM`/`WITH ORDINALITY`/列定义表）、
+      列别名表、`TABLE t` 语句、锁定子句全族（4 strength × `OF` ×
+      `NOWAIT|SKIP LOCKED`）、`SELECT [TEMP|UNLOGGED] INTO`、分组集族
+      （`GROUPING SETS`/`ROLLUP`/`CUBE`/`GROUPING`）、`ORDER BY USING`
     - [ ] 剩余 DDL（分区/INHERITS/ON COMMIT/TABLESPACE/`EXCLUDE`/
       `UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT` 约束属性/
       opclass 参数 `WITH (…)`/其余 ALTER 子命令）
@@ -351,9 +356,11 @@
       2026-12-13）；SQL/JSON 构造器、`IS JSON`、JSON_TABLE/XMLTABLE 保持拒绝
     - [x] 递归 CTE 体、`SEARCH`/`CYCLE`、子查询 `ANY`/`ALL` 数组形态、
       `ARRAY (subquery)`（第十七片，2026-12-13）
-    - [ ] `LATERAL`/函数表/列别名表、`TABLE` 语句、`WHERE CURRENT OF`、
-      `FOR UPDATE|SHARE`、`SELECT INTO`、grouping set 族、
-      `ORDER BY USING`、`LIMIT #,#`
+    - [x] `LATERAL`/函数表/列别名表、`TABLE` 语句、`FOR UPDATE|NO KEY
+      UPDATE|SHARE|KEY SHARE [OF …] [NOWAIT|SKIP LOCKED]`、`SELECT INTO`、
+      groupings set 族、`ORDER BY USING`（第十九片，2026-12-14）；
+      `LIMIT #,#` 经核对上游 REL_16_16 即 ereport 拒绝（同文案忠实保留）；
+      `WHERE CURRENT OF` 已于第十七片完成
     - [ ] 剩余 DDL 拒绝面转正：分区/INHERITS/ON COMMIT/TABLESPACE/
       `EXCLUDE`/`UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT`/opclass
       参数 `WITH (…)`/其余 ALTER 子命令

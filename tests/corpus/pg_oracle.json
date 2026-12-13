@@ -3193,6 +3193,216 @@
    "message": ""
   },
   {
+   "sql": "SELECT * FROM f()",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM generate_series(1, 3) AS g",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT * FROM f() AS t (a INTEGER, b TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM f() AS (a INTEGER, b TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM f() WITH ORDINALITY",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM f() WITH ORDINALITY AS t",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM ROWS FROM (f(), g())",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM ROWS FROM (f() AS (a INTEGER), g() AS (x TEXT))",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM ROWS FROM (f()) WITH ORDINALITY",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM LATERAL (SELECT 1) AS x",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT * FROM LATERAL f() AS t",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM LATERAL ROWS FROM (f()) AS t",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t JOIN LATERAL (SELECT 1) AS x ON TRUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT 1) AS x (a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  table \"x\" has 1 columns available but 2 columns specified"
+  },
+  {
+   "sql": "SELECT * FROM t AS x (a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "TABLE t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "TABLE public.t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"public.t\" does not exist"
+  },
+  {
+   "sql": "TABLE t ORDER BY 1 LIMIT 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "TABLE t ORDER BY 1 LIMIT 2 FOR UPDATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR UPDATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR NO KEY UPDATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR SHARE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR KEY SHARE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR UPDATE NOWAIT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR SHARE SKIP LOCKED",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR UPDATE OF t, u NOWAIT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t FOR UPDATE FOR SHARE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 FROM t ORDER BY 1 LIMIT 3 FOR UPDATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 FOR UPDATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  FOR UPDATE is not allowed with UNION/INTERSECT/EXCEPT"
+  },
+  {
+   "sql": "SELECT 1 INTO t",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1 INTO TEMP t",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT * INTO UNLOGGED t FROM u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "SELECT a, count(*) INTO t FROM u GROUP BY a HAVING count(*) > 1 ORDER BY a LIMIT 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"u\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY ()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY ROLLUP(a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY CUBE(a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY GROUPING SETS(a, (a, b), ())",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a, ROLLUP(b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT GROUPING(a) FROM t GROUP BY a",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 USING <",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY a USING >= NULLS LAST",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY a USING OPERATOR (public.>)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
    "sql": "SELECT a::real",
    "verdict": "exec-error",
    "message": "ERROR:  column \"a\" does not exist"
@@ -3268,11 +3478,6 @@
    "message": "ERROR:  function f(a => integer) does not exist"
   },
   {
-   "sql": "SELECT * FROM f()",
-   "verdict": "exec-error",
-   "message": "ERROR:  function f() does not exist"
-  },
-  {
    "sql": "SELECT a = ANY (ARRAY[1, 2])",
    "verdict": "exec-error",
    "message": "ERROR:  column \"a\" does not exist"
@@ -3281,21 +3486,6 @@
    "sql": "SELECT a = ALL (ARRAY[1, 2])",
    "verdict": "exec-error",
    "message": "ERROR:  column \"a\" does not exist"
-  },
-  {
-   "sql": "SELECT * FROM LATERAL (SELECT 1) x",
-   "verdict": "ok",
-   "message": ""
-  },
-  {
-   "sql": "SELECT 1 INTO t",
-   "verdict": "ok",
-   "message": ""
-  },
-  {
-   "sql": "SELECT 1 FROM t FOR UPDATE",
-   "verdict": "exec-error",
-   "message": "ERROR:  relation \"t\" does not exist"
   },
   {
    "sql": "INSERT INTO t (a[1]) VALUES (1)",
@@ -3466,6 +3656,31 @@
    "sql": "ALTER INDEX i ATTACH PARTITION p",
    "verdict": "exec-error",
    "message": "ERROR:  relation \"i\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 LIMIT 1, 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  LIMIT #,# syntax is not supported"
+  },
+  {
+   "sql": "SELECT * FROM t TABLESAMPLE system (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  argument of XMLTABLE must be type xml, not type integer"
+  },
+  {
+   "sql": "SELECT * FROM LATERAL XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  argument of XMLTABLE must be type xml, not type integer"
+  },
+  {
+   "sql": "SELECT * FROM f() AS (a INTEGER COLLATE \"C\")",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
   },
   {
    "sql": "SELECT /*",
