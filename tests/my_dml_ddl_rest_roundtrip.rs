@@ -730,10 +730,9 @@ fn kept_rejections_with_spans() {
     // DEFINER（auth.UserIdentity）不可表达——保持精确拒绝。
     unsupported("CREATE DEFINER = CURRENT_USER VIEW v AS SELECT 1", "VIEW DEFINER", 7, 14);
 
-    // SET NAMES / SET CHARSET（ast.SetNames/SetCharset 特殊名不进本片 AST）。
-    // 拒绝 span 取子句首 token（@1 = NAMES / CHARACTER）。
-    unsupported("SET NAMES utf8", "SET NAMES", 4, 9);
-    unsupported("SET CHARACTER SET utf8", "SET CHARACTER SET / SET CHARSET", 4, 17);
+    // 第十九片：`SET NAMES …` / `SET CHARACTER SET …` 转直译（特殊名
+    // "SetNAMES"/"SetCharset" 进 AST，正例见 `my_ddl_rest_roundtrip.rs`）；
+    // `SET PASSWORD` / `SET TRANSACTION` 等其余 SET 族仍拒绝（见上）。
 
     // DROP HYPO INDEX（TiDB 假想索引）：HYPO 未词法化 → 语法错误（span
     // = HYPO；`DropIndexStmt` 的 HYPO 拒绝臂为防线）。

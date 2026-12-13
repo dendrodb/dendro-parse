@@ -487,18 +487,9 @@ fn explicit_rejects_for_exotic_types_and_forms() {
         ("CREATE TABLE t (a BIT)", "BIT type", 18, 21),
         ("CREATE TABLE t (a YEAR)", "YEAR type", 18, 22),
         ("CREATE TABLE t (a VECTOR(3))", "VECTOR type", 18, 24),
-        (
-            "CREATE TABLE t (a CHAR BINARY)",
-            "charset/binary type option",
-            23,
-            30,
-        ),
-        (
-            "CREATE TABLE t (a INT) PARTITION BY KEY (a)",
-            "partition definition",
-            23,
-            32,
-        ),
+        // 第十九片：`CHAR BINARY` 短形态转直译（canonical 归一 `BINARY`）；
+        // `PARTITION BY` 定义族（HASH/KEY/RANGE/LIST 基础形态）转直译
+        // （正例见 `my_ddl_rest_roundtrip.rs`）。
         // `CAST(a AS FLOAT/DOUBLE/JSON)` 自算术补全片起已直译（见
         // `tests/my_arith_cast_roundtrip.rs`）。
         (
@@ -535,10 +526,9 @@ fn explicit_rejects_for_exotic_types_and_forms() {
     }
 
     // 其它 DDL 扩展仍显式拒绝（`CREATE TABLE … LIKE`/`MODIFY` 转直译）。
-    for sql in [
-        "CREATE TABLE t (a INT) IGNORE SELECT 1",
-        "CREATE UNIQUE INDEX u ON t ((a + 1))",
-    ] {
+    // 第十九片：`CREATE UNIQUE INDEX … ((expr))` 函数索引转直译（正例见
+    // `my_ddl_rest_roundtrip.rs`）。
+    for sql in ["CREATE TABLE t (a INT) IGNORE SELECT 1"] {
         assert!(parse(sql).is_err(), "expected error for {sql:?}");
     }
 }

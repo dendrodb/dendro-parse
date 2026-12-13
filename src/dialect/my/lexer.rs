@@ -127,6 +127,19 @@ use super::parser_gen::{
     algorithm_, merge_, temptable_, undefined_, definer_, invoker_, security_,
     sql_, global_, local_, session_, modify_, change_, rename_, temporary_,
     names_, to_, after_, assignmentEq_,
+    // 第十九片（DDL 余项）：外键 `MATCH/RESTRICT/CASCADE/PARTIAL/SIMPLE` 与
+    // `NO ACTION`、分区族 `MAXVALUE/LESS/THAN/PARTITIONS/SUBPARTITION/
+    // LINEAR/LIST`、管理族 `TRUNCATE/REBUILD/OPTIMIZE/REPAIR/EXCHANGE/
+    // WITHOUT VALIDATION/NO_WRITE_TO_BINLOG`、表选项族 `MAX_ROWS/MIN_ROWS/
+    // KEY_BLOCK_SIZE/AVG_ROW_LENGTH/ROW_FORMAT/DYNAMIC/FIXED/COMPRESSED/
+    // REDUNDANT/COMPACT/FORCE`。均为 TiDB UnReservedKeyword 或 MySQL 保留字
+    //（词法化后裸写作标识符需反引号——见 docs §7 词法偏差）。
+    match_, restrict_, cascade_, partial_, simple_, no_, action_,
+    maxValue_, less_, than_, partitions_, subpartition_, linear_, list_,
+    truncate_, rebuild_, optimize_, repair_, exchange_, validation_, without_,
+    noWriteToBinLog_,
+    maxRows_, minRows_, keyBlockSize_, avgRowLength_, rowFormat_, dynamic_,
+    compressed_, redundant_, compact_, force_, virtual_, stored_, columns_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -508,6 +521,54 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             // `AFTER`（UnReservedKeyword）：ColumnPosition 的 AFTER col。
             ("TO", to_),
             ("AFTER", after_),
+            // 第十九片（DDL 余项）：外键族（MATCH 是非保留字，TiDB
+            // UnReservedKeyword；RESTRICT/CASCADE 在 TiDB 是 UnReservedKeyword，
+            // MySQL 8 中 RESTRICT 非保留、CASCADE 保留；NO/ACTION 用于
+            // `ON DELETE NO ACTION`）、分区族（MAXVALUE/LESS/THAN/PARTITIONS/
+            // SUBPARTITION/LINEAR/LIST：TiDB UnReservedKeyword）、管理族
+            // （TRUNCATE 保留字；REBUILD/OPTIMIZE/REPAIR/EXCHANGE/VALIDATION/
+            // WITHOUT/NO_WRITE_TO_BINLOG 非保留字）、表选项族（全部非保留字）。
+            ("MATCH", match_),
+            ("RESTRICT", restrict_),
+            ("CASCADE", cascade_),
+            ("PARTIAL", partial_),
+            ("SIMPLE", simple_),
+            ("NO", no_),
+            ("ACTION", action_),
+            ("MAXVALUE", maxValue_),
+            ("LESS", less_),
+            ("THAN", than_),
+            ("PARTITIONS", partitions_),
+            ("SUBPARTITION", subpartition_),
+            ("LINEAR", linear_),
+            ("LIST", list_),
+            ("TRUNCATE", truncate_),
+            ("REBUILD", rebuild_),
+            ("OPTIMIZE", optimize_),
+            ("REPAIR", repair_),
+            ("EXCHANGE", exchange_),
+            ("VALIDATION", validation_),
+            ("WITHOUT", without_),
+            ("NO_WRITE_TO_BINLOG", noWriteToBinLog_),
+            ("MAX_ROWS", maxRows_),
+            ("MIN_ROWS", minRows_),
+            ("KEY_BLOCK_SIZE", keyBlockSize_),
+            ("AVG_ROW_LENGTH", avgRowLength_),
+            ("ROW_FORMAT", rowFormat_),
+            ("DYNAMIC", dynamic_),
+            ("FIXED", fixed_),
+            ("COMPRESSED", compressed_),
+            ("REDUNDANT", redundant_),
+            ("COMPACT", compact_),
+            ("FORCE", force_),
+            // 生成列 VirtualOrStored：VIRTUAL/STORED 是 MySQL 非保留字
+            //（TiDB UnReservedKeyword）；词法化后生成列的 VIRTUAL/STORED
+            // 后缀才可达（否则被当标识符报语法错误）。
+            ("VIRTUAL", virtual_),
+            ("STORED", stored_),
+            // 分区 `RANGE|LIST COLUMNS (cols)`（FieldsOrColumns）；COLUMNS 是
+            // MySQL 非保留字（FIELDS 仅 LOAD DATA 用，不词法化）。
+            ("COLUMNS", columns_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;

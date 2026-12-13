@@ -61,6 +61,190 @@ pub struct YySymType {
     pub statement: Statement,
 }
 
+
+impl YySymType {
+    /// 第十九片：`Item` 载荷的就地收窄访问器——
+    /// `yyframe[(n) - 1].take_bool()` 直接在骨架值栈（堆上 Vec）的槽位里
+    /// `std::mem::replace` 出载荷，不在 `yyparse` 的栈帧里物化 896 字节的
+    /// union 临时（`$n` 的展开 `(mem::take(&mut yyframe[n-1])).item` 会把
+    /// 整个 union 放进临时槽——debug 构建下每个动作臂一个，直接顶爆 2 MiB
+    /// 解析线程预算，见 docs §1.2/§2）。take 语义与 `$n` 一致：取走后
+    /// 槽位回到 `Item::Empty`。载荷不符返回 `None`，由调用动作
+    /// `yyerror` + `YYERROR` 显式拒绝（镜像 goyacc 的 `$n.(*ast.T)` 断言）。
+    #[inline]
+    pub fn take_bool(&mut self) -> Option<bool> {
+        self.item.take_bool()
+    }
+    #[inline]
+    pub fn take_int(&mut self) -> Option<i64> {
+        self.item.take_int()
+    }
+    #[inline]
+    pub fn take_string(&mut self) -> Option<String> {
+        self.item.take_string()
+    }
+    #[inline]
+    pub fn take_strings(&mut self) -> Option<Vec<String>> {
+        self.item.take_strings()
+    }
+    #[inline]
+    pub fn take_expr(&mut self) -> Option<Expr> {
+        self.item.take_expr()
+    }
+    #[inline]
+    pub fn take_expr_list(&mut self) -> Option<Vec<Expr>> {
+        self.item.take_expr_list()
+    }
+    #[inline]
+    pub fn take_table_name(&mut self) -> Option<TableName> {
+        self.item.take_table_name()
+    }
+    #[inline]
+    pub fn take_column_name(&mut self) -> Option<ColumnName> {
+        self.item.take_column_name()
+    }
+    #[inline]
+    pub fn take_column_names(&mut self) -> Option<Vec<ColumnName>> {
+        self.item.take_column_names()
+    }
+    #[inline]
+    pub fn take_column_def(&mut self) -> Option<ColumnDef> {
+        self.item.take_column_def()
+    }
+    #[inline]
+    pub fn take_column_options(&mut self) -> Option<Vec<ColumnOption>> {
+        self.item.take_column_options()
+    }
+    #[inline]
+    pub fn take_index_def(&mut self) -> Option<IndexDef> {
+        self.item.take_index_def()
+    }
+    #[inline]
+    pub fn take_index_parts(&mut self) -> Option<Vec<IndexPartSpecification>> {
+        self.item.take_index_parts()
+    }
+    #[inline]
+    pub fn take_table_options(&mut self) -> Option<Vec<TableOption>> {
+        self.item.take_table_options()
+    }
+    #[inline]
+    pub fn take_alter_spec(&mut self) -> Option<AlterTableSpec> {
+        self.item.take_alter_spec()
+    }
+    #[inline]
+    pub fn take_alter_specs(&mut self) -> Option<Vec<AlterTableSpec>> {
+        self.item.take_alter_specs()
+    }
+    #[inline]
+    pub fn take_variable_assignments(&mut self) -> Option<Vec<VariableAssignment>> {
+        self.item.take_variable_assignments()
+    }
+    #[inline]
+    pub fn take_match_type(&mut self) -> Option<MatchType> {
+        self.item.take_match_type()
+    }
+    #[inline]
+    pub fn take_refer_option(&mut self) -> Option<ReferOption> {
+        self.item.take_refer_option()
+    }
+    #[inline]
+    pub fn take_reference_def(&mut self) -> Option<ReferenceDef> {
+        self.item.take_reference_def()
+    }
+    #[inline]
+    pub fn take_partition_options(&mut self) -> Option<Box<PartitionOptions>> {
+        self.item.take_partition_options()
+    }
+    #[inline]
+    pub fn take_partition_method(&mut self) -> Option<Box<PartitionMethod>> {
+        self.item.take_partition_method()
+    }
+    #[inline]
+    pub fn take_partition_definition(&mut self) -> Option<PartitionDefinition> {
+        self.item.take_partition_definition()
+    }
+    #[inline]
+    pub fn take_partition_definitions(&mut self) -> Option<Vec<PartitionDefinition>> {
+        self.item.take_partition_definitions()
+    }
+    #[inline]
+    pub fn take_by_items(&mut self) -> Option<Vec<ByItem>> {
+        self.item.take_by_items()
+    }
+    #[inline]
+    pub fn take_assignments(&mut self) -> Option<Vec<Assignment>> {
+        self.item.take_assignments()
+    }
+    #[inline]
+    pub fn take_table_names(&mut self) -> Option<Vec<TableName>> {
+        self.item.take_table_names()
+    }
+    #[inline]
+    pub fn take_time_unit(&mut self) -> Option<TimeUnit> {
+        self.item.take_time_unit()
+    }
+    #[inline]
+    pub fn take_type_tp(&mut self) -> Option<FieldTypeTp> {
+        self.item.take_type_tp()
+    }
+    #[inline]
+    pub fn take_field_type(&mut self) -> Option<FieldType> {
+        self.item.take_field_type()
+    }
+    #[inline]
+    pub fn take_join(&mut self) -> Option<Join> {
+        self.item.take_join()
+    }
+    #[inline]
+    pub fn take_expr_lists(&mut self) -> Option<Vec<Vec<Expr>>> {
+        self.item.take_expr_lists()
+    }
+    #[inline]
+    pub fn take_index_key_type(&mut self) -> Option<IndexKeyType> {
+        self.item.take_index_key_type()
+    }
+    #[inline]
+    pub fn take_create_table_stmt(&mut self) -> Option<CreateTableStmt> {
+        self.item.take_create_table_stmt()
+    }
+    #[inline]
+    pub fn take_op(&mut self) -> Option<Op> {
+        self.item.take_op()
+    }
+    #[inline]
+    pub fn take_index_type(&mut self) -> Option<IndexType> {
+        self.item.take_index_type()
+    }
+    #[inline]
+    pub fn take_frame_bound(&mut self) -> Option<FrameBound> {
+        self.item.take_frame_bound()
+    }
+    #[inline]
+    pub fn take_when_clauses(&mut self) -> Option<Vec<WhenClause>> {
+        self.item.take_when_clauses()
+    }
+    #[inline]
+    pub fn take_table_elements(&mut self) -> Option<Vec<TableElement>> {
+        self.item.take_table_elements()
+    }
+    #[inline]
+    pub fn take_select_stmt_opts(&mut self) -> Option<SelectStmtOpts> {
+        self.item.take_select_stmt_opts()
+    }
+    #[inline]
+    pub fn take_window_spec(&mut self) -> Option<WindowSpec> {
+        self.item.take_window_spec()
+    }
+    #[inline]
+    pub fn take_common_table_expr(&mut self) -> Option<CommonTableExpression> {
+        self.item.take_common_table_expr()
+    }
+    #[inline]
+    pub fn take_on_delete_update(&mut self) -> Option<(OnDeleteOpt, OnUpdateOpt)> {
+        self.item.take_on_delete_update()
+    }
+}
+
 /// 解析产物：对应 TiDB `parser.result []ast.StmtNode`（`%parse-param out`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParseTree {
@@ -508,10 +692,12 @@ pub struct Assignment {
 
 /// TiDB `ast.CreateTableStmt`（DDL 类型片）。
 ///
-/// 上游的 `TemporaryKeyword`/`Partition`/`OnDuplicate`/`OnCommitDelete`/
-/// `ReferTable` 由解析器显式拒绝（`TEMPORARY`、`PARTITION BY`、
-/// `CREATE TABLE … SELECT` 的 `IGNORE/REPLACE`、`ON COMMIT`）；
-/// `Options` 承载 `ENGINE`。`Select` 为 CTAS（`CREATE TABLE … [AS] SELECT`）。
+/// 上游的 `TemporaryKeyword`/`OnDuplicate`/`OnCommitDelete` 由解析器显式
+/// 拒绝（`TEMPORARY`、`CREATE TABLE … SELECT` 的 `IGNORE/REPLACE`、
+/// `ON COMMIT`）。`Options` 承载表选项族（第十九片起含 `AUTO_INCREMENT`/
+/// `COMMENT`/`CHARACTER SET`/`COLLATE`/uint 族/`ROW_FORMAT`）；`Partition`
+/// 承载 `PARTITION BY …` 定义族（第十九片子集）。`Select` 为 CTAS
+/// （`CREATE TABLE … [AS] SELECT`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreateTableStmt {
     /// `Table *ast.TableName`
@@ -524,16 +710,100 @@ pub struct CreateTableStmt {
     pub if_not_exists: bool,
     /// `Cols []*ast.ColumnDef`
     pub cols: Vec<ColumnDef>,
-    /// `Constraints []*ast.Constraint`（PK/UNIQUE/KEY/CHECK，节点名
+    /// `Constraints []*ast.Constraint`（PK/UNIQUE/KEY/CHECK/FK，节点名
     /// [`IndexDef`]）
     pub constraints: Vec<IndexDef>,
-    /// `Options []*ast.TableOption`（本片只有 `ENGINE`）
+    /// `Options []*ast.TableOption`（表选项族）
     pub options: Vec<TableOption>,
+    /// `Partition *ast.PartitionOptions`（`PARTITION BY …`；无分区子句为
+    /// `None`）
+    pub partition: Option<Box<PartitionOptions>>,
     /// `Select ast.ResultSetNode`（`CREATE TABLE … SELECT`；CTAS 的查询，
     /// 普通建表为 `None`）
     pub select: Option<Box<ResultSetNode>>,
     /// `CREATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
+}
+
+/// TiDB `ast.PartitionOptions`（`PARTITION BY <method> [PARTITIONS n]
+/// [(definitions…)]`；`Sub`/`UpdateIndexes` 不可由本片解析产生——
+/// `SUBPARTITION BY`/`UPDATE INDEXES` 显式拒绝）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartitionOptions {
+    /// 嵌入的 `PartitionMethod`（本片镜像为命名字段）
+    pub method: PartitionMethod,
+    /// `Num uint64`（`PARTITIONS n`；缺省 0）
+    pub num: u64,
+    /// `Definitions []*ast.PartitionDefinition`
+    pub definitions: Vec<PartitionDefinition>,
+    /// `PARTITION` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.PartitionMethod` 子集（`HASH`/`KEY`/`RANGE`/`LIST`；
+/// `SYSTEM_TIME` 为 TiDB 专有，显式拒绝）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartitionMethod {
+    /// `Tp model.PartitionType`
+    pub tp: PartitionType,
+    /// `Linear bool`（`[LINEAR] KEY|HASH`）
+    pub linear: bool,
+    /// `Expr ast.ExprNode`（`HASH (expr)` / `RANGE (expr)` / `LIST (expr)`）
+    pub expr: Option<Expr>,
+    /// `ColumnNames []*ast.ColumnName`（`KEY (cols)` /
+    /// `RANGE|LIST COLUMNS (cols)`）
+    pub column_names: Vec<ColumnName>,
+    /// `KeyAlgorithm.Type uint64`（`KEY ALGORITHM = 1|2`；未写为 `None`）
+    pub key_algorithm: Option<u64>,
+    /// `Num uint64`（`(SUB)PARTITIONS n` 经 `PartitionOpt` 动作写入；
+    /// `PartitionOptions.num` 承载顶层值，本字段镜像上游方法内同名字段，
+    /// 子分区路径不可达故恒 0）
+    pub num: u64,
+}
+
+/// `model.PartitionType` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PartitionType {
+    /// `model.PartitionTypeHash`
+    #[default]
+    Hash,
+    /// `model.PartitionTypeKey`
+    Key,
+    /// `model.PartitionTypeRange`
+    Range,
+    /// `model.PartitionTypeList`
+    List,
+}
+
+/// TiDB `ast.PartitionDefinition`（`PARTITION name [VALUES …] [options…]`；
+/// `Sub` 子分区不可由本片解析产生——显式拒绝）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartitionDefinition {
+    /// `Name model.CIStr`（展平为 String，保留输入拼写）
+    pub name: String,
+    /// `Clause ast.PartitionDefinitionClause`（`None`/`LessThan`/`In`；
+    /// `History`/`Default` 拼写显式拒绝）
+    pub clause: PartitionDefinitionClause,
+    /// `Options []*ast.TableOption`（`COMMENT`/`ENGINE` 等）
+    pub options: Vec<TableOption>,
+    /// `PARTITION` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.PartitionDefinitionClause` 子集
+/// （`None` / `LessThan` / `In`；`History` 及裸 `DEFAULT` 拼写显式拒绝）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum PartitionDefinitionClause {
+    /// `*ast.PartitionDefinitionClauseNone`（无 VALUES 子句——`HASH`/`KEY`
+    /// 定义形态）
+    #[default]
+    None,
+    /// `*ast.PartitionDefinitionClauseLessThan{Exprs}`（`VALUES LESS THAN
+    /// (expr, …)`；`VALUES LESS THAN MAXVALUE` 镜像为 `[Expr::MaxValue]`）
+    LessThan { exprs: Vec<Expr> },
+    /// `*ast.PartitionDefinitionClauseIn{Values [][]ExprNode}`
+    /// （`VALUES IN (v, (a, b))`；`RowExpr` 按上游动作解包为值组）
+    In { values: Vec<Vec<Expr>> },
 }
 
 /// TiDB `ast.ColumnDef`（`col_name type [options…]`）。
@@ -667,17 +937,25 @@ impl FieldType {
 }
 
 /// TiDB `ast.ColumnOption`（`AUTO_INCREMENT`/`NOT NULL`/`NULL`/`DEFAULT`/
-/// `PRIMARY KEY`/`UNIQUE`/`CHECK`）。
+/// `PRIMARY KEY`/`UNIQUE`/`CHECK`/生成列 `AS (expr)`/`COMMENT`/列级
+/// `REFERENCES`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColumnOption {
     /// `Tp ast.ColumnOptionType`
     pub tp: ColumnOptionType,
-    /// `Expr ast.ExprNode`（`DEFAULT` 的默认值 / `CHECK` 的谓词）。
+    /// `Expr ast.ExprNode`（`DEFAULT` 的默认值 / `CHECK` 的谓词 /
+    /// 生成列的 `AS (expr)` / `COMMENT` 的字符串字面量）。
     pub expr: Option<Expr>,
     /// `ConstraintName string`（列级 `CONSTRAINT name CHECK (…)`）。
     pub constraint_name: String,
     /// `Enforced bool`（`CHECK … [NOT] ENFORCED`；非 CHECK 选项恒 `false`）。
     pub enforced: bool,
+    /// `Stored bool`（生成列：`STORED` 为 `true`、`VIRTUAL`/缺省为 `false`；
+    /// 非 `Generated` 选项恒 `false`）。
+    pub stored: bool,
+    /// `Refer *ast.ReferenceDef`（列级 `REFERENCES tbl (cols) …`；
+    /// 非 `Reference` 选项恒 `None`）。
+    pub refer: Option<ReferenceDef>,
     /// 选项起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -700,18 +978,25 @@ pub enum ColumnOptionType {
     AutoIncrement,
     /// `ast.ColumnOptionCheck`（列级 `CHECK (expr)`）。
     Check,
+    /// `ast.ColumnOptionGenerated`（生成列 `AS (expr)`）。
+    Generated,
+    /// `ast.ColumnOptionComment`（列注释 `COMMENT '…'`）。
+    Comment,
+    /// `ast.ColumnOptionReference`（列级外键 `REFERENCES tbl (cols) …`）。
+    Reference,
 }
 
-/// TiDB `ast.Constraint` 的索引/检查约束子集（`PRIMARY KEY` / `UNIQUE` /
-/// `KEY` / `CHECK`）。
+/// TiDB `ast.Constraint` 的索引/检查/外键约束子集（`PRIMARY KEY` /
+/// `UNIQUE` / `KEY` / `CHECK` / `FOREIGN KEY … REFERENCES`）。
 ///
 /// 命名说明：任务与账本用 `IndexDef` 指代本节点；字段与 TiDB
 /// `ast.Constraint` 对齐（`Tp`/`Name`/`Keys`/`Expr`/`Enforced`/
-/// `IfNotExists`/`IsEmptyIndex`）。
+/// `IfNotExists`/`IsEmptyIndex`/`Refer`）。
 /// 类型别名 [`Constraint`] 保留 TiDB 命名入口。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IndexDef {
-    /// `Tp ast.ConstraintType`（本片 `PrimaryKey`/`Uniq`/`Index`/`Check`）
+    /// `Tp ast.ConstraintType`（本片 `PrimaryKey`/`Uniq`/`Index`/`Check`/
+    /// `ForeignKey`）
     pub tp: IndexDefType,
     /// `Name string`（`CONSTRAINT name …` 或 `KEY name (…)` 的索引名）
     pub name: String,
@@ -725,6 +1010,9 @@ pub struct IndexDef {
     pub enforced: bool,
     /// `IsEmptyIndex bool`（上游 `NullString.Empty` 的展平：空名视为空索引）
     pub is_empty_index: bool,
+    /// `Refer *ast.ReferenceDef`（`FOREIGN KEY … REFERENCES tbl (cols)
+    /// [MATCH …] [ON DELETE|UPDATE …]`；非外键约束恒 `None`）。
+    pub refer: Option<ReferenceDef>,
     /// 约束/索引定义起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -744,18 +1032,96 @@ pub enum IndexDefType {
     Index,
     /// `ast.ConstraintCheck`（表级 `CHECK (expr)`）
     Check,
+    /// `ast.ConstraintForeignKey`（表级外键）
+    ForeignKey,
 }
 
-/// TiDB `ast.IndexPartSpecification`（索引键列）。
+/// TiDB `ast.MatchType`（外键 `MATCH FULL|PARTIAL|SIMPLE` 子句）。
+///
+/// 上游动作把 `MATCH` 子句仅记入 AST（engine 端按警告忽略——"The MATCH
+/// clause is parsed but ignored by all storage engines."）；canonical 按
+/// `ReferenceDef.Restore` 原样重建。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MatchType {
+    /// `ast.MatchNone`（未写 MATCH）
+    #[default]
+    None,
+    /// `ast.MatchFull`
+    Full,
+    /// `ast.MatchPartial`
+    Partial,
+    /// `ast.MatchSimple`
+    Simple,
+}
+
+/// `model.ReferOptionType`（外键 `ON DELETE|UPDATE` 的引用动作）。
+///
+/// 数值序与上游一致：`NoOption`（0，未写）→ `Restrict` → `Cascade` →
+/// `SetNull` → `NoAction` → `SetDefault`。`RESTRICT`/`NO ACTION` 等显式
+/// 拼写按写入值还原（canonical 不把 `RESTRICT` 归一成缺省省略——上游
+/// Restore 仅在 `ReferOpt != ReferOptionNoOption` 时输出）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReferOption {
+    /// `model.ReferOptionNoOption`（未写 `ON DELETE/UPDATE …`）
+    #[default]
+    NoOption,
+    /// `model.ReferOptionRestrict`（`RESTRICT`）
+    Restrict,
+    /// `model.ReferOptionCascade`（`CASCADE`）
+    Cascade,
+    /// `model.ReferOptionSetNull`（`SET NULL`）
+    SetNull,
+    /// `model.ReferOptionNoAction`（`NO ACTION`）
+    NoAction,
+    /// `model.ReferOptionSetDefault`（`SET DEFAULT`；上游 engine 端按警告
+    /// 忽略，AST 照记）
+    SetDefault,
+}
+
+/// TiDB `ast.OnDeleteOpt`（外键 `ON DELETE <refer opt>`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OnDeleteOpt {
+    /// `ReferOpt model.ReferOptionType`
+    pub refer_opt: ReferOption,
+}
+
+/// TiDB `ast.OnUpdateOpt`（外键 `ON UPDATE <refer opt>`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OnUpdateOpt {
+    /// `ReferOpt model.ReferOptionType`
+    pub refer_opt: ReferOption,
+}
+
+/// TiDB `ast.ReferenceDef`（外键引用定义：表级
+/// `FOREIGN KEY … REFERENCES` 与列级 `REFERENCES` 共用）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReferenceDef {
+    /// `Table *ast.TableName`
+    pub table: TableName,
+    /// `IndexPartSpecifications []*ast.IndexPartSpecification`
+    pub index_part_specifications: Vec<IndexPartSpecification>,
+    /// `OnDelete *ast.OnDeleteOpt`（上游动作恒构造非 nil——`OnDeleteUpdateOpt`
+    /// 缺省臂给空选项；`refer_opt == ReferOption::NoOption` 即“未写”）。
+    pub on_delete: OnDeleteOpt,
+    /// `OnUpdate *ast.OnUpdateOpt`（同上）
+    pub on_update: OnUpdateOpt,
+    /// `Match ast.MatchType`（Rust 关键字 `match`，字段名加 `_type` 后缀）
+    pub match_type: MatchType,
+}
+
+/// TiDB `ast.IndexPartSpecification`（索引键列或表达式键）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct IndexPartSpecification {
-    /// `Column *ast.ColumnName`
+    /// `Column *ast.ColumnName`（表达式键为空）
     pub column: ColumnName,
     /// `Length int`（`-1` = `types.UnspecifiedLength`）
     pub length: i64,
     /// `Desc bool`
     pub desc: bool,
-    /// 列名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    /// `Expr ast.ExprNode`（函数索引 `((expr))` 的表达式；列键为 `None`，
+    /// 与上游同字段——`Expr != nil` 即表达式键）。
+    pub expr: Option<Expr>,
+    /// 列名/表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
@@ -765,6 +1131,7 @@ impl Default for IndexPartSpecification {
             column: ColumnName::default(),
             length: -1,
             desc: false,
+            expr: None,
             offset: 0,
         }
     }
@@ -859,10 +1226,17 @@ pub struct SetStmt {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VariableAssignment {
     /// `Name string`（用户变量去掉 `@` 后的原文；系统变量小写并去掉
-    /// `@@` 与可选 scope 前缀——与上游动作一致）。
+    /// `@@` 与可选 scope 前缀——与上游动作一致。`SET NAMES`/`SET CHARSET`
+    /// 用上游特殊名常量 `"SetNAMES"` / `"SetCharset"`（`ast.SetNames`/
+    /// `ast.SetCharset` 的字面量，非小写化路径），`IsSystem` 保持 `false`，
+    /// 与上游动作同形）。
     pub name: String,
     /// `Value ast.ExprNode`
     pub value: Expr,
+    /// `ExtendValue ast.ValueExpr`（`SET NAMES … COLLATE …` 的 collation
+    /// 载荷；上游注释 "For SetCharsetStmt, Value is charset, ExtendValue is
+    /// collation"。其余形态恒 `None`）。
+    pub extend_value: Option<Expr>,
     /// `IsGlobal bool`（`SET GLOBAL …` / `@@global.`）
     pub is_global: bool,
     /// `IsSystem bool`（系统变量赋值为 `true`；`SET @a = …` 为 `false`）
@@ -917,7 +1291,7 @@ pub enum ColumnPositionType {
 pub struct AlterTableSpec {
     /// `Tp ast.AlterTableType`
     pub tp: AlterTableType,
-    /// `IfNotExists bool`（`ADD COLUMN IF NOT EXISTS …`）
+    /// `IfNotExists bool`（`ADD COLUMN/PARTITION IF NOT EXISTS …`）
     pub if_not_exists: bool,
     /// `IfExists bool`（`DROP/MODIFY/CHANGE … IF EXISTS …`）
     pub if_exists: bool,
@@ -933,12 +1307,34 @@ pub struct AlterTableSpec {
     /// `Name string`（`DROP INDEX|KEY|FOREIGN KEY|CHECK|CONSTRAINT name` 与
     /// `RENAME INDEX a TO b` 的索引/约束名）。
     pub name: String,
-    /// `NewTable *ast.TableName`（`RENAME [TO|AS|=] tbl`）
+    /// `NewTable *ast.TableName`（`RENAME [TO|AS|=] tbl` /
+    /// `EXCHANGE PARTITION p WITH TABLE tbl`）
     pub new_table: Option<TableName>,
     /// `Position *ast.ColumnPosition`（`ADD/MODIFY/CHANGE … FIRST|AFTER col`）
     pub position: Option<ColumnPosition>,
-    /// `ADD` / `DROP` / `RENAME` / `ALTER` / `MODIFY` / `CHANGE` 关键字起始
-    /// 字节偏移（`@1.first`；TiDB 节点无此字段）。
+    /// `PartitionNames []model.CIStr`（分区管理族：`DROP/TRUNCATE/REBUILD/
+    /// OPTIMIZE/REPAIR PARTITION p0, p1` 与 `EXCHANGE PARTITION p`；
+    /// `OnAllPartitions = true` 时为空）
+    pub partition_names: Vec<String>,
+    /// `PartDefinitions []*ast.PartitionDefinition`
+    /// （`ADD PARTITION (PARTITION p …)`）
+    pub part_definitions: Vec<PartitionDefinition>,
+    /// `Num uint64`（`ADD PARTITION PARTITIONS n` / `COALESCE PARTITION n`）
+    pub num: u64,
+    /// `OnAllPartitions bool`（`TRUNCATE/REBUILD/OPTIMIZE/REPAIR PARTITION ALL`）
+    pub on_all_partitions: bool,
+    /// `NoWriteToBinlog bool`（`NO_WRITE_TO_BINLOG`/`LOCAL`；上游 engine 端
+    /// 按警告忽略，AST 照记，canonical 原样重建）
+    pub no_write_to_binlog: bool,
+    /// `WithValidation bool`（`EXCHANGE PARTITION … [WITH|WITHOUT VALIDATION]`；
+    /// 缺省 `true`，与上游 `WithValidationOpt` 空臂一致）
+    pub with_validation: bool,
+    /// `Options []*ast.TableOption`（`ALTER TABLE tbl <表选项>` /
+    /// `CONVERT TO CHARACTER SET` 的表选项清单；其余 spec 恒空）
+    pub options: Vec<TableOption>,
+    /// `ADD` / `DROP` / `RENAME` / `ALTER` / `MODIFY` / `CHANGE` /
+    /// `COALESCE` / `TRUNCATE` … 关键字起始字节偏移（`@1.first`；TiDB 节点
+    /// 无此字段）。
     pub offset: usize,
 }
 
@@ -973,6 +1369,28 @@ pub enum AlterTableType {
     DropForeignKey,
     /// `ast.AlterTableDropCheck`（`DROP [CHECK|CONSTRAINT] name`）
     DropCheck,
+    /// `ast.AlterTableAddPartitions`（`ADD PARTITION [IF NOT EXISTS]
+    /// [NO_WRITE_TO_BINLOG] [(defs…)]` / `… PARTITIONS n`）
+    AddPartitions,
+    /// `ast.AlterTableCoalescePartitions`（`COALESCE PARTITION [LOCAL] n`）
+    CoalescePartitions,
+    /// `ast.AlterTableDropPartition`（`DROP PARTITION [IF EXISTS] p0, …`）
+    DropPartitions,
+    /// `ast.AlterTableTruncatePartition`（`TRUNCATE PARTITION [ALL|p0, …]`）
+    TruncatePartitions,
+    /// `ast.AlterTableRebuildPartition`（`REBUILD PARTITION [LOCAL]
+    /// [ALL|p0, …]`）
+    RebuildPartitions,
+    /// `ast.AlterTableOptimizePartition`（`OPTIMIZE PARTITION …` 同上形）
+    OptimizePartitions,
+    /// `ast.AlterTableRepairPartition`（`REPAIR PARTITION …` 同上形）
+    RepairPartitions,
+    /// `ast.AlterTableExchangePartition`（`EXCHANGE PARTITION p WITH TABLE tbl
+    /// [WITH|WITHOUT VALIDATION]`）
+    ExchangePartition,
+    /// `ast.AlterTableOption`（`ALTER TABLE tbl <表选项族>` /
+    /// `ALTER TABLE tbl CONVERT TO CHARACTER SET …`）
+    Option,
 }
 
 /// TiDB `ast.CreateViewStmt`（DDL 类型片：
@@ -1043,13 +1461,29 @@ pub struct TypeOpt {
     pub zerofill: bool,
 }
 
-/// TiDB `ast.TableOption`（本片只有 `ENGINE`）。
+/// TiDB `ast.TableOption`（`ENGINE` / `AUTO_INCREMENT = n` / `COMMENT = '…'` /
+/// `[DEFAULT] CHARACTER SET [ = ] name` / `[DEFAULT] COLLATE [ = ] name` /
+/// `MAX_ROWS`/`MIN_ROWS`/`KEY_BLOCK_SIZE`/`AVG_ROW_LENGTH = n` /
+/// `ROW_FORMAT = …`，以及分区定义里的 `ENGINE`/`COMMENT` 复用）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableOption {
     /// `Tp ast.TableOptionType`
     pub tp: TableOptionType,
-    /// `StrValue string`
+    /// `StrValue string`（`ENGINE`/`COMMENT`/`CHARSET`/`COLLATE` 的值）
     pub str_value: String,
+    /// `UintValue uint64`（`AUTO_INCREMENT`/`MAX_ROWS`/`MIN_ROWS`/
+    /// `KEY_BLOCK_SIZE`/`AVG_ROW_LENGTH` 的值与 `ROW_FORMAT` 的上游常量
+    /// （Default=0/Dynamic=1/Fixed=2/Compressed=3/Redundant=4/Compact=5）；
+    /// `CHARSET` 上游写 `TableOptionCharsetWithoutConvertTo`(0)，
+    /// `CONVERT TO` 形态写 `WithConvertTo`(1)）
+    pub uint_value: u64,
+    /// `BoolValue bool`（`FORCE AUTO_INCREMENT` 的 FORCE 标记；本片把
+    /// `FORCE` 形态显式拒绝（TiDB 专有拼写，上游 Restore 用 TiDB 特殊注释
+    /// 重建），解析不可产生 `true`）
+    pub bool_value: bool,
+    /// `Default bool`（`STATS_* = DEFAULT` 类的 DEFAULT 标记；本片解析不
+    /// 产生 `true`，仅镜像字段）
+    pub default: bool,
     /// 选项关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -1060,6 +1494,25 @@ pub enum TableOptionType {
     /// `ast.TableOptionEngine`
     #[default]
     Engine,
+    /// `ast.TableOptionAutoIncrement`（表级 `AUTO_INCREMENT = n`）
+    AutoIncrement,
+    /// `ast.TableOptionComment`（表/分区 `COMMENT = '…'`）
+    Comment,
+    /// `ast.TableOptionCharset`（`[DEFAULT] CHARACTER SET [ = ] name`）
+    Charset,
+    /// `ast.TableOptionCollate`（`[DEFAULT] COLLATE [ = ] name`）
+    Collate,
+    /// `ast.TableOptionMaxRows`（`MAX_ROWS = n`）
+    MaxRows,
+    /// `ast.TableOptionMinRows`（`MIN_ROWS = n`）
+    MinRows,
+    /// `ast.TableOptionKeyBlockSize`（`KEY_BLOCK_SIZE = n`）
+    KeyBlockSize,
+    /// `ast.TableOptionAvgRowLength`（`AVG_ROW_LENGTH = n`）
+    AvgRowLength,
+    /// `ast.TableOptionRowFormat`（`ROW_FORMAT = DEFAULT|DYNAMIC|FIXED|
+    /// COMPRESSED|REDUNDANT|COMPACT`，值走 `uint_value` 的上游常量镜像）
+    RowFormat,
 }
 
 /// `TableElement`（`ast.ColumnDef` 或索引约束）。
@@ -1456,6 +1909,9 @@ pub enum Expr {
     /// `*ast.DefaultExpr`（`VALUES (DEFAULT)` / `INSERT … SET col = DEFAULT`
     /// 的 DEFAULT 值标记；DDL 剩余片）
     DefaultExpr(DefaultExpr),
+    /// `*ast.MaxValueExpr`（分区定义 `VALUES LESS THAN (MAXVALUE)` 的
+    /// MAXVALUE 标记；第十九片）
+    MaxValue,
     /// `*ast.ParamMarkerExpr`（`?` 占位符；DDL 剩余片；`Offset` 即上游
     /// `NewParamMarkerExpr` 记录的字节偏移）
     ParamMarkerExpr(ParamMarkerExpr),
@@ -2169,9 +2625,642 @@ pub enum Item {
     ViewCheckOption(ViewCheckOption),
     /// 算术补全片：`ast.TimeUnitType`（`TimeUnit` 规则，`INTERVAL` 算术）。
     TimeUnit(TimeUnit),
+    /// 第十九片：`ast.MatchType`（`Match`/`MatchOpt`：外键 MATCH 子句）。
+    MatchType(MatchType),
+    /// 第十九片：`model.ReferOptionType`（`ReferOpt`：外键引用动作）。
+    ReferOption(ReferOption),
+    /// 第十九片：`*ast.ReferenceDef`（`ReferDef`：外键引用定义）。
+    ReferenceDef(ReferenceDef),
+    /// 第十九片：`[2]interface{}{OnDelete, OnUpdate}`（`OnDeleteUpdateOpt`，
+    /// 上游用二元 interface 数组在外键产生式间传递）。
+    OnDeleteUpdate(OnDeleteOpt, OnUpdateOpt),
+    /// 第十九片：`*ast.PartitionOptions`（`PartitionOpt`：`PARTITION BY …`）。
+    PartitionOptions(Box<PartitionOptions>),
+    /// 第十九片：`*ast.PartitionMethod`（`PartitionMethod` 及其
+    /// `SubPartitionMethod` 子臂）。
+    PartitionMethod(Box<PartitionMethod>),
+    /// 第十九片：`*ast.PartitionDefinition`（`PARTITION name [VALUES …] …`）。
+    PartitionDefinition(PartitionDefinition),
+    /// 第十九片：`[]*ast.PartitionDefinition`（`PartitionDefinitionList`）。
+    PartitionDefinitions(Vec<PartitionDefinition>),
+    /// 第十九片：`ast.PartitionDefinitionClauseLessThan{Exprs}` 的中间载荷
+    /// （`PartDefValuesOpt` 的 `VALUES LESS THAN` 臂）。
+    PartitionLessThan(Vec<Expr>),
+    /// 第十九片：`ast.PartitionDefinitionClauseIn{Values [][]ExprNode}` 的
+    /// 中间载荷（`PartDefValuesOpt` 的 `VALUES IN` 臂；RowExpr 已解包）。
+    PartitionIn(Vec<Vec<Expr>>),
 }
 
 impl Item {
+    /// 载荷收窄访问器（第十九片）：镜像 goyacc 动作的类型断言
+    /// `$n.(*ast.T)`——把 832 字节的 `Item` 拆包收进独立小帧，避免这些
+    /// 临时槽全部驻留在 `yyparse` 的栈帧里（debug 构建的帧大小直接决定
+    /// 解析栈预算，见 `docs/ACTION-TRANSLATION-MYSQL.md` §2）。
+    /// 载荷不符返回 `None`，由调用动作 `yyerror` + `YYERROR` 显式拒绝。
+    /// 命名：`into_<载荷名>`；先例是同块的 [`Item::type_opt_flags`]。
+    #[inline]
+    pub fn into_bool(self) -> Option<bool> {
+        match self {
+            Item::Bool(b) => Some(b),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_int(self) -> Option<i64> {
+        match self {
+            Item::Int(n) => Some(n),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_string(self) -> Option<String> {
+        match self {
+            Item::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_strings(self) -> Option<Vec<String>> {
+        match self {
+            Item::Strings(s) => Some(s),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_expr(self) -> Option<Expr> {
+        match self {
+            Item::Expr(e) => Some(e),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_expr_list(self) -> Option<Vec<Expr>> {
+        match self {
+            Item::ExprList(e) => Some(e),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_table_name(self) -> Option<TableName> {
+        match self {
+            Item::TableName(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_column_name(self) -> Option<ColumnName> {
+        match self {
+            Item::ColumnName(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_column_names(self) -> Option<Vec<ColumnName>> {
+        match self {
+            Item::ColumnNames(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_column_def(self) -> Option<ColumnDef> {
+        match self {
+            Item::ColumnDef(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_column_options(self) -> Option<Vec<ColumnOption>> {
+        match self {
+            Item::ColumnOptions(o) => Some(o),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_index_def(self) -> Option<IndexDef> {
+        match self {
+            Item::IndexDef(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_index_parts(self) -> Option<Vec<IndexPartSpecification>> {
+        match self {
+            Item::IndexPartSpecifications(k) => Some(k),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_table_options(self) -> Option<Vec<TableOption>> {
+        match self {
+            Item::TableOptions(o) => Some(o),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_alter_spec(self) -> Option<AlterTableSpec> {
+        match self {
+            Item::AlterTableSpec(s) => Some(s),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_alter_specs(self) -> Option<Vec<AlterTableSpec>> {
+        match self {
+            Item::AlterTableSpecs(s) => Some(s),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_variable_assignments(self) -> Option<Vec<VariableAssignment>> {
+        match self {
+            Item::VariableAssignments(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_match_type(self) -> Option<MatchType> {
+        match self {
+            Item::MatchType(m) => Some(m),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_refer_option(self) -> Option<ReferOption> {
+        match self {
+            Item::ReferOption(r) => Some(r),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_reference_def(self) -> Option<ReferenceDef> {
+        match self {
+            Item::ReferenceDef(r) => Some(r),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_on_delete_update(self) -> Option<(OnDeleteOpt, OnUpdateOpt)> {
+        match self {
+            Item::OnDeleteUpdate(d, u) => Some((d, u)),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_partition_options(self) -> Option<Box<PartitionOptions>> {
+        match self {
+            Item::PartitionOptions(p) => Some(p),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_partition_method(self) -> Option<Box<PartitionMethod>> {
+        match self {
+            Item::PartitionMethod(m) => Some(m),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_partition_definition(self) -> Option<PartitionDefinition> {
+        match self {
+            Item::PartitionDefinition(d) => Some(d),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_partition_definitions(self) -> Option<Vec<PartitionDefinition>> {
+        match self {
+            Item::PartitionDefinitions(d) => Some(d),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_by_items(self) -> Option<Vec<ByItem>> {
+        match self {
+            Item::ByItems(i) => Some(i),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_assignments(self) -> Option<Vec<Assignment>> {
+        match self {
+            Item::Assignments(a) => Some(a),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_bool(&mut self) -> Option<bool> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Bool(b) => Some(b),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_int(&mut self) -> Option<i64> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Int(n) => Some(n),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_string(&mut self) -> Option<String> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_strings(&mut self) -> Option<Vec<String>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Strings(s) => Some(s),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_expr(&mut self) -> Option<Expr> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Expr(e) => Some(e),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_expr_list(&mut self) -> Option<Vec<Expr>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ExprList(e) => Some(e),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_table_name(&mut self) -> Option<TableName> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::TableName(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_column_name(&mut self) -> Option<ColumnName> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ColumnName(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_column_names(&mut self) -> Option<Vec<ColumnName>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ColumnNames(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_column_def(&mut self) -> Option<ColumnDef> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ColumnDef(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_column_options(&mut self) -> Option<Vec<ColumnOption>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ColumnOptions(o) => Some(o),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_index_def(&mut self) -> Option<IndexDef> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::IndexDef(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_index_parts(&mut self) -> Option<Vec<IndexPartSpecification>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::IndexPartSpecifications(k) => Some(k),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_table_options(&mut self) -> Option<Vec<TableOption>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::TableOptions(o) => Some(o),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_alter_spec(&mut self) -> Option<AlterTableSpec> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::AlterTableSpec(s) => Some(s),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_alter_specs(&mut self) -> Option<Vec<AlterTableSpec>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::AlterTableSpecs(s) => Some(s),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_variable_assignments(&mut self) -> Option<Vec<VariableAssignment>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::VariableAssignments(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_match_type(&mut self) -> Option<MatchType> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::MatchType(m) => Some(m),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_refer_option(&mut self) -> Option<ReferOption> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ReferOption(r) => Some(r),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_reference_def(&mut self) -> Option<ReferenceDef> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ReferenceDef(r) => Some(r),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_partition_options(&mut self) -> Option<Box<PartitionOptions>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::PartitionOptions(p) => Some(p),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_partition_method(&mut self) -> Option<Box<PartitionMethod>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::PartitionMethod(m) => Some(m),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_partition_definition(&mut self) -> Option<PartitionDefinition> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::PartitionDefinition(d) => Some(d),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_partition_definitions(&mut self) -> Option<Vec<PartitionDefinition>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::PartitionDefinitions(d) => Some(d),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_by_items(&mut self) -> Option<Vec<ByItem>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ByItems(i) => Some(i),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_assignments(&mut self) -> Option<Vec<Assignment>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Assignments(a) => Some(a),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_table_names(&mut self) -> Option<Vec<TableName>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::TableNames(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_time_unit(&mut self) -> Option<TimeUnit> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::TimeUnit(u) => Some(u),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_type_tp(&mut self) -> Option<FieldTypeTp> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::TypeTp(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_field_type(&mut self) -> Option<FieldType> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::FieldType(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_join(&mut self) -> Option<Join> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Join(j) => Some(j),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_expr_lists(&mut self) -> Option<Vec<Vec<Expr>>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ExprLists(l) => Some(l),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_index_key_type(&mut self) -> Option<IndexKeyType> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::IndexKeyType(k) => Some(k),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_create_table_stmt(&mut self) -> Option<CreateTableStmt> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::CreateTableStmt(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_op(&mut self) -> Option<Op> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Op(o) => Some(o),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_index_type(&mut self) -> Option<IndexType> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::IndexType(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_frame_bound(&mut self) -> Option<FrameBound> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::FrameBound(b) => Some(b),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_when_clauses(&mut self) -> Option<Vec<WhenClause>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::WhenClauses(w) => Some(w),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_table_elements(&mut self) -> Option<Vec<TableElement>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::TableElements(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_select_stmt_opts(&mut self) -> Option<SelectStmtOpts> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::SelectStmtOpts(o) => Some(o),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_window_spec(&mut self) -> Option<WindowSpec> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::WindowSpec(w) => Some(w),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_common_table_expr(&mut self) -> Option<CommonTableExpression> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::CommonTableExpr(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_on_delete_update(&mut self) -> Option<(OnDeleteOpt, OnUpdateOpt)> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::OnDeleteUpdate(d, u) => Some((d, u)),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_table_names(self) -> Option<Vec<TableName>> {
+        match self {
+            Item::TableNames(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_time_unit(self) -> Option<TimeUnit> {
+        match self {
+            Item::TimeUnit(u) => Some(u),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_type_tp(self) -> Option<FieldTypeTp> {
+        match self {
+            Item::TypeTp(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_field_type(self) -> Option<FieldType> {
+        match self {
+            Item::FieldType(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_join(self) -> Option<Join> {
+        match self {
+            Item::Join(j) => Some(j),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_expr_lists(self) -> Option<Vec<Vec<Expr>>> {
+        match self {
+            Item::ExprLists(l) => Some(l),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_index_key_type(self) -> Option<IndexKeyType> {
+        match self {
+            Item::IndexKeyType(k) => Some(k),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_create_table_stmt(self) -> Option<CreateTableStmt> {
+        match self {
+            Item::CreateTableStmt(c) => Some(c),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_op(self) -> Option<Op> {
+        match self {
+            Item::Op(o) => Some(o),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_index_type(self) -> Option<IndexType> {
+        match self {
+            Item::IndexType(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_frame_bound(self) -> Option<FrameBound> {
+        match self {
+            Item::FrameBound(b) => Some(b),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_when_clauses(self) -> Option<Vec<WhenClause>> {
+        match self {
+            Item::WhenClauses(w) => Some(w),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_table_elements(self) -> Option<Vec<TableElement>> {
+        match self {
+            Item::TableElements(t) => Some(t),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_select_stmt_opts(self) -> Option<SelectStmtOpts> {
+        match self {
+            Item::SelectStmtOpts(o) => Some(o),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_window_spec(self) -> Option<WindowSpec> {
+        match self {
+            Item::WindowSpec(w) => Some(w),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_common_table_expr(self) -> Option<CommonTableExpression> {
+        match self {
+            Item::CommonTableExpr(c) => Some(c),
+            _ => None,
+        }
+    }
+
     /// `FieldOpts` 载荷 → `(unsigned, zerofill)`：`Empty` 表示无修饰
     /// （`false, false`），`TypeOpts` 归并各 `ast.TypeOpt`；其它载荷返回
     /// `None`，由动作显式 `yyerror`（不静默丢修饰）。

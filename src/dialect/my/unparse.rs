@@ -106,10 +106,12 @@ use super::ast::{
     CommonTableExpression, CreateIndexStmt, CreateTableStmt, CreateViewStmt, DeleteStmt,
     DropIndexStmt, DropTableStmt, Expr, FieldList, FieldType, FieldTypeTp, FuncCallExpr,
     GroupByClause, IndexDef, IndexDefType, IndexPartSpecification, IndexKeyType, IndexType,
-    InsertStmt, Join, JoinType, Limit, Op, ParseTree, ResultSetNode, SelectField, SelectStmt,
-    SelectStmtKind, SetOprItem, SetOprStmt, SetStmt, Statement, TableName, TableOption,
-    TableOptionType, TableRefsClause, TableSource, UpdateStmt, VariableAssignment, VariableExpr,
-    ViewCheckOption, Value, ValueExpr, WithClause, typed_literal_name,
+    InsertStmt, Join, JoinType, Limit, MatchType, Op, ParseTree, PartitionDefinition,
+    PartitionDefinitionClause, PartitionOptions, PartitionType, ReferOption, ReferenceDef,
+    ResultSetNode, SelectField, SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, SetStmt,
+    Statement, TableName, TableOption, TableOptionType, TableRefsClause, TableSource,
+    UpdateStmt, VariableAssignment, VariableExpr, ViewCheckOption, Value, ValueExpr, WithClause,
+    typed_literal_name,
 };
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
 pub fn unparse(tree: &ParseTree) -> String {
@@ -178,9 +180,76 @@ fn create_table_sql(c: &CreateTableStmt) -> String {
         out.push(' ');
         out.push_str(&table_option_sql(opt));
     }
+    // 第十九片：`PARTITION BY <method> [PARTITIONS n] [(defs…)]`（复刻上游
+    // `PartitionOptions.Restore`：方法 → PARTITIONS n（仅当 n > 0 且无定义
+    // 清单——与上游同条件）→ 定义清单）。
+    if let Some(part) = &c.partition {
+        out.push(' ');
+        out.push_str(&partition_options_sql(part));
+    }
     if let Some(sel) = &c.select {
         out.push(' ');
         out.push_str(&result_set_sql(sel));
+    }
+    out
+}
+
+/// 第十九片：`PartitionOptions` → `PARTITION BY …`（复刻上游
+/// `PartitionOptions.Restore`：`PARTITIONS n` 仅在 `n > 0` 且无定义清单时
+/// 输出——定义清单隐含分区数）。
+fn partition_options_sql(p: &PartitionOptions) -> String {
+    let mut out = String::from("PARTITION BY ");
+    out.push_str(&partition_method_sql(&p.method));
+    if p.method.num > 0 && p.definitions.is_empty() {
+        out.push_str(&format!(" PARTITIONS {}", p.method.num));
+    }
+    if !p.definitions.is_empty() {
+        out.push_str(" (");
+        let defs: Vec<String> = p.definitions.iter().map(partition_definition_sql).collect();
+        out.push_str(&defs.join(", "));
+        out.push(')');
+    }
+    out
+}
+
+/// 第十九片：`PartitionMethod` → `HASH (expr)` / `KEY (cols)` /
+/// `RANGE (expr)` / `RANGE COLUMNS (cols)` / `LIST …`（复刻上游
+/// `PartitionMethod.Restore`：LINEAR 前缀、`ALGORITHM = n` 仅在 KEY 且
+/// 显式写出时输出、列清单逗号无空格）。
+fn partition_method_sql(m: &super::ast::PartitionMethod) -> String {
+    let mut out = String::new();
+    if m.linear {
+        out.push_str("LINEAR ");
+    }
+    out.push_str(match m.tp {
+        PartitionType::Hash => "HASH",
+        PartitionType::Key => "KEY",
+        PartitionType::Range => "RANGE",
+        PartitionType::List => "LIST",
+    });
+    if let Some(ka) = m.key_algorithm {
+        if m.tp == PartitionType::Key {
+            out.push_str(&format!(" ALGORITHM = {ka}"));
+        }
+    }
+    match (&m.expr, m.column_names.is_empty()) {
+        (Some(e), _) => {
+            out.push_str(" (");
+            out.push_str(&expr_sql(e));
+            out.push(')');
+        }
+        (None, false) => {
+            if matches!(m.tp, PartitionType::Range | PartitionType::List) {
+                out.push_str(" COLUMNS");
+            }
+            out.push_str(" (");
+            let cols: Vec<String> = m.column_names.iter().map(column_name_sql).collect();
+            out.push_str(&cols.join(","));
+            out.push(')');
+        }
+        (None, true) => {
+            out.push_str(" /* unsupported: partition method without argument */");
+        }
     }
     out
 }
@@ -375,6 +444,29 @@ fn column_option_sql(o: &ColumnOption) -> String {
             }
             out
         }
+        // 第十九片：生成列 `GENERATED ALWAYS AS (expr) [STORED|VIRTUAL]`
+        //（上游 Restore 恒写 GENERATED ALWAYS 前缀与 VIRTUAL/STORED 之一；
+        // AST 无“未指定”态）。
+        ColumnOptionType::Generated => {
+            let mut out = String::from("GENERATED ALWAYS AS (");
+            match &o.expr {
+                Some(e) => out.push_str(&expr_sql(e)),
+                None => out.push_str("/* unsupported: generated column without expression */"),
+            }
+            out.push(')');
+            out.push_str(if o.stored { " STORED" } else { " VIRTUAL" });
+            out
+        }
+        // 第十九片：列注释（上游 Restore 写 `COMMENT ` + 字符串字面量，无 `=`）。
+        ColumnOptionType::Comment => match &o.expr {
+            Some(e) => format!("COMMENT {}", expr_sql(e)),
+            None => "/* unsupported: COMMENT without value */".to_string(),
+        },
+        // 第十九片：列级外键（`ColumnOption.Restore` 委托 `ReferenceDef`）。
+        ColumnOptionType::Reference => match &o.refer {
+            Some(r) => reference_def_sql(r),
+            None => "/* unsupported: REFERENCES without definition */".to_string(),
+        },
     }
 }
 
@@ -414,6 +506,29 @@ fn index_def_sql(c: &IndexDef) -> String {
                 out.push_str(" IF NOT EXISTS");
             }
         }
+        // 第十九片：表级外键。canonical 取语法可再解析形态
+        // `FOREIGN KEY [IF NOT EXISTS] [name] (keys) <refer>`（上游 Restore
+        // 的 `CONSTRAINT name FOREIGN KEY` 拼写在语法上不可再解析——
+        // 上游自身语法要求 IfNotExists 紧跟 FOREIGN KEY，见 docs）。
+        IndexDefType::ForeignKey => {
+            out.push_str("FOREIGN KEY");
+            if c.if_not_exists {
+                out.push_str(" IF NOT EXISTS");
+            }
+            if !c.name.is_empty() {
+                out.push(' ');
+                out.push_str(&ident(&c.name));
+            }
+            out.push_str(" (");
+            let keys: Vec<String> = c.keys.iter().map(index_part_sql).collect();
+            out.push_str(&keys.join(", "));
+            out.push(')');
+            match &c.refer {
+                Some(r) => out.push_str(&format!(" {}", reference_def_sql(r))),
+                None => out.push_str(" /* unsupported: FOREIGN KEY without REFERENCES */"),
+            }
+            return out;
+        }
         // 上面已提前返回。
         IndexDefType::Check => {}
     }
@@ -428,10 +543,57 @@ fn index_def_sql(c: &IndexDef) -> String {
     out
 }
 
-/// `IndexPartSpecification` → `col[(len)] [DESC]`（升序省略 `ASC`）。
+/// 第十九片：`ReferenceDef` → `REFERENCES tbl (cols) [MATCH …]
+/// [ON DELETE <opt>] [ON UPDATE <opt>]`（复刻上游 `ReferenceDef.Restore`：
+/// MATCH 子句在 `match_type != None` 时原样重建；ON DELETE/UPDATE 仅在
+/// `refer_opt != NoOption` 时输出——显式 `RESTRICT`/`NO ACTION` 不归一省略）。
+fn reference_def_sql(r: &ReferenceDef) -> String {
+    let mut out = String::from("REFERENCES ");
+    out.push_str(&table_name_sql(&r.table));
+    if !r.index_part_specifications.is_empty() {
+        out.push_str(" (");
+        let parts: Vec<String> = r.index_part_specifications.iter().map(index_part_sql).collect();
+        out.push_str(&parts.join(", "));
+        out.push(')');
+    }
+    match r.match_type {
+        MatchType::None => {}
+        MatchType::Full => out.push_str(" MATCH FULL"),
+        MatchType::Partial => out.push_str(" MATCH PARTIAL"),
+        MatchType::Simple => out.push_str(" MATCH SIMPLE"),
+    }
+    if r.on_delete.refer_opt != ReferOption::NoOption {
+        out.push_str(" ON DELETE ");
+        out.push_str(refer_option_sql(r.on_delete.refer_opt));
+    }
+    if r.on_update.refer_opt != ReferOption::NoOption {
+        out.push_str(" ON UPDATE ");
+        out.push_str(refer_option_sql(r.on_update.refer_opt));
+    }
+    out
+}
+
+/// `model.ReferOptionType` → 关键字拼写（上游 `ReferOptionType.String()`）。
+fn refer_option_sql(r: ReferOption) -> &'static str {
+    match r {
+        ReferOption::Restrict => "RESTRICT",
+        ReferOption::Cascade => "CASCADE",
+        ReferOption::SetNull => "SET NULL",
+        ReferOption::NoAction => "NO ACTION",
+        ReferOption::SetDefault => "SET DEFAULT",
+        ReferOption::NoOption => "",
+    }
+}
+
+/// `IndexPartSpecification` → `col[(len)] [DESC]` / `((expr)) [DESC]`
+/// （第十九片：函数索引表达式键——`Expr != nil` 时输出括号表达式，
+/// 与上游 `IndexPartSpecification.Restore` 同构；升序省略 `ASC`）。
 fn index_part_sql(p: &IndexPartSpecification) -> String {
-    let mut out = column_name_sql(&p.column);
-    if p.length != -1 {
+    let mut out = match &p.expr {
+        Some(e) => format!("({})", expr_sql(e)),
+        None => column_name_sql(&p.column),
+    };
+    if p.expr.is_none() && p.length != -1 {
         out.push_str(&format!("({})", p.length));
     }
     if p.desc {
@@ -497,6 +659,21 @@ fn set_stmt_sql(s: &SetStmt) -> String {
         .variables
         .iter()
         .map(|v: &VariableAssignment| {
+            // 第十九片：`SET NAMES …` / `SET CHARACTER SET …` 的特殊名分支
+            // （上游 `VariableAssignment.Restore`：`ast.SetNames`/`ast.SetCharset`
+            // 不走 `@`/系统变量拼写；NAMES 可带 ` COLLATE <extend_value>`，
+            // charset 无 COLLATE 载荷）。canonical 用上游 `CHARSET` 短拼写。
+            if v.name == "SetNAMES" {
+                let mut piece = format!("NAMES {}", expr_sql(&v.value));
+                if let Some(ext) = &v.extend_value {
+                    piece.push_str(" COLLATE ");
+                    piece.push_str(&expr_sql(ext));
+                }
+                return piece;
+            }
+            if v.name == "SetCharset" {
+                return format!("CHARSET {}", expr_sql(&v.value));
+            }
             let lhs = if v.is_system {
                 if v.is_global {
                     format!("GLOBAL {}", ident(&v.name))
@@ -666,7 +843,167 @@ fn alter_table_spec_sql(s: &AlterTableSpec) -> String {
         AlterTableType::DropPrimaryKey => "DROP PRIMARY KEY".to_string(),
         AlterTableType::DropForeignKey => format!("DROP FOREIGN KEY {}", ident(&s.name)),
         AlterTableType::DropCheck => format!("DROP CHECK {}", ident(&s.name)),
+        // —— 第十九片（分区管理族，canonical 复刻上游 `AlterTableSpec.Restore`）——
+        AlterTableType::AddPartitions => {
+            let mut out = String::from("ADD PARTITION");
+            if s.if_not_exists {
+                out.push_str(" IF NOT EXISTS");
+            }
+            if s.no_write_to_binlog {
+                out.push_str(" NO_WRITE_TO_BINLOG");
+            }
+            if !s.part_definitions.is_empty() {
+                out.push_str(" (");
+                let defs: Vec<String> = s.part_definitions.iter().map(partition_definition_sql).collect();
+                out.push_str(&defs.join(", "));
+                out.push(')');
+            } else if s.num != 0 {
+                out.push_str(&format!(" PARTITIONS {}", s.num));
+            }
+            out
+        }
+        AlterTableType::CoalescePartitions => {
+            let mut out = String::from("COALESCE PARTITION");
+            if s.no_write_to_binlog {
+                out.push_str(" NO_WRITE_TO_BINLOG");
+            }
+            out.push_str(&format!(" {}", s.num));
+            out
+        }
+        AlterTableType::DropPartitions => {
+            let mut out = String::from("DROP PARTITION ");
+            if s.if_exists {
+                out.push_str("IF EXISTS ");
+            }
+            let names: Vec<String> = s.partition_names.iter().map(|p| ident(p)).collect();
+            out.push_str(&names.join(", "));
+            out
+        }
+        AlterTableType::TruncatePartitions => {
+            let mut out = String::from("TRUNCATE PARTITION ");
+            if s.on_all_partitions {
+                out.push_str("ALL");
+                return out;
+            }
+            let names: Vec<String> = s.partition_names.iter().map(|p| ident(p)).collect();
+            out.push_str(&names.join(", "));
+            out
+        }
+        AlterTableType::RebuildPartitions => partition_maintenance_sql(s, "REBUILD"),
+        AlterTableType::OptimizePartitions => partition_maintenance_sql(s, "OPTIMIZE"),
+        AlterTableType::RepairPartitions => partition_maintenance_sql(s, "REPAIR"),
+        AlterTableType::ExchangePartition => {
+            let mut out = String::from("EXCHANGE PARTITION ");
+            match (s.partition_names.first(), &s.new_table) {
+                (Some(p), Some(t)) => {
+                    out.push_str(&ident(p));
+                    out.push_str(" WITH TABLE ");
+                    out.push_str(&table_name_sql(t));
+                    // 上游 Restore 仅在 !WithValidation 时输出 WITHOUT
+                    // VALIDATION（缺省 true 不输出，与解析缺省臂同构）。
+                    if !s.with_validation {
+                        out.push_str(" WITHOUT VALIDATION");
+                    }
+                }
+                _ => out.push_str("/* unsupported: EXCHANGE PARTITION without table */"),
+            }
+            out
+        }
+        // `ALTER TABLE tbl <表选项族>`（第十九片；CONVERT TO 形态按上游
+        // `AlterTableSpec.Restore` 重建）。
+        AlterTableType::Option => {
+            let charset_convert = s.options.len() == 2
+                && s.options[0].tp == TableOptionType::Charset
+                && s.options[0].uint_value == 1;
+            let charset_only = s.options.len() == 1 && s.options[0].tp == TableOptionType::Charset;
+            if charset_convert {
+                let name = if s.options[0].default {
+                    "DEFAULT".to_string()
+                } else {
+                    s.options[0].str_value.clone()
+                };
+                let mut out = format!("CONVERT TO CHARACTER SET {name}");
+                if s.options.len() == 2 {
+                    out.push_str(&format!(" COLLATE {}", s.options[1].str_value));
+                }
+                out
+            } else if charset_only && s.options[0].default {
+                // 上游：`CHARACTER SET DEFAULT`（CONVERT TO 前缀已分支处理）。
+                if s.options[0].uint_value == 1 {
+                    "CONVERT TO CHARACTER SET DEFAULT".to_string()
+                } else {
+                    "CHARACTER SET DEFAULT".to_string()
+                }
+            } else {
+                let opts: Vec<String> = s.options.iter().map(table_option_sql).collect();
+                opts.join(" ")
+            }
+        }
     }
+}
+
+/// 第十九片：`REBUILD|OPTIMIZE|REPAIR PARTITION [NO_WRITE_TO_BINLOG]
+/// [ALL|p0, …]`（三家同形，上游 Restore 仅关键字不同）。
+fn partition_maintenance_sql(s: &AlterTableSpec, kw: &str) -> String {
+    let mut out = format!("{kw} PARTITION ");
+    if s.no_write_to_binlog {
+        out.push_str("NO_WRITE_TO_BINLOG ");
+    }
+    if s.on_all_partitions {
+        out.push_str("ALL");
+        return out;
+    }
+    let names: Vec<String> = s.partition_names.iter().map(|p| ident(p)).collect();
+    out.push_str(&names.join(", "));
+    out
+}
+
+/// 第十九片：`PartitionDefinition` → `PARTITION name [VALUES …] [options…]`
+/// （复刻上游 `PartitionDefinition.Restore`：LessThan 恒带括号、In 的单值
+/// 元素裸写/多值元组加括号、选项逐个空格分隔）。
+fn partition_definition_sql(d: &PartitionDefinition) -> String {
+    let mut out = format!("PARTITION {}", ident(&d.name));
+    match &d.clause {
+        PartitionDefinitionClause::None => {}
+        PartitionDefinitionClause::LessThan { exprs } => {
+            out.push_str(" VALUES LESS THAN (");
+            let vs: Vec<String> = exprs.iter().map(expr_sql).collect();
+            out.push_str(&vs.join(", "));
+            out.push(')');
+        }
+        PartitionDefinitionClause::In { values } => {
+            if values.is_empty() {
+                out.push_str(" DEFAULT");
+                return out;
+            }
+            if values.len() == 1 && values[0].len() == 1
+                && matches!(values[0][0], Expr::DefaultExpr(_))
+            {
+                out.push_str(" DEFAULT");
+                return out;
+            }
+            out.push_str(" VALUES IN (");
+            for (i, vs) in values.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                if vs.len() == 1 {
+                    out.push_str(&expr_sql(&vs[0]));
+                } else {
+                    out.push('(');
+                    let items: Vec<String> = vs.iter().map(expr_sql).collect();
+                    out.push_str(&items.join(", "));
+                    out.push(')');
+                }
+            }
+            out.push(')');
+        }
+    }
+    for opt in &d.options {
+        out.push(' ');
+        out.push_str(&table_option_sql(opt));
+    }
+    out
 }
 
 /// `CreateViewStmt` → `CREATE [OR REPLACE] [ALGORITHM = <alg>]
@@ -711,8 +1048,16 @@ fn create_view_sql(v: &CreateViewStmt) -> String {
     out
 }
 
-/// `TableOption` → `ENGINE = value`（值可裸标识符，否则字符串）。
+/// `TableOption` → 表选项族（第十九片起 `ENGINE`/`AUTO_INCREMENT`/`COMMENT`/
+/// `[DEFAULT] CHARACTER SET`/`[DEFAULT] COLLATE`/uint 族/`ROW_FORMAT`）。
+///
+/// 拼写复刻上游 `TableOption.Restore`：`ENGINE = x`、`AUTO_INCREMENT = n`、
+/// `COMMENT = '…'`、`DEFAULT CHARACTER SET = x`（CONVERT TO 形态输出
+/// `CONVERT TO CHARACTER SET x`）、`DEFAULT COLLATE = x`、
+/// `MAX_ROWS = n` 等、`ROW_FORMAT = <fmt>`（uint 常量镜像）。
+/// `BoolValue`（FORCE）不可由解析产生——手工构造输出 unsupported 标记。
 fn table_option_sql(o: &TableOption) -> String {
+    let uint_kw = |kw: &str| format!("{} = {}", kw, o.uint_value);
     match o.tp {
         TableOptionType::Engine => {
             let value = if is_simple_ident(&o.str_value)
@@ -723,6 +1068,46 @@ fn table_option_sql(o: &TableOption) -> String {
                 quoted_string(&o.str_value)
             };
             format!("ENGINE = {value}")
+        }
+        TableOptionType::AutoIncrement => {
+            if o.bool_value {
+                "/* unsupported: FORCE AUTO_INCREMENT */".to_string()
+            } else {
+                format!("AUTO_INCREMENT = {}", o.uint_value)
+            }
+        }
+        TableOptionType::Comment => format!("COMMENT = {}", quoted_string(&o.str_value)),
+        // `CONVERT TO` 形态（`UintValue: WithConvertTo(1)`）仅由
+        // `ALTER TABLE … CONVERT TO CHARACTER SET` 产生，在 alter spec 层
+        // 重建（见 `alter_table_spec_sql`）；此处兜底防御。
+        TableOptionType::Charset => {
+            let name = if o.default {
+                "DEFAULT".to_string()
+            } else {
+                o.str_value.clone()
+            };
+            if o.uint_value == 1 {
+                format!("CONVERT TO CHARACTER SET {name}")
+            } else {
+                format!("DEFAULT CHARACTER SET = {name}")
+            }
+        }
+        TableOptionType::Collate => format!("DEFAULT COLLATE = {}", o.str_value),
+        TableOptionType::MaxRows => uint_kw("MAX_ROWS"),
+        TableOptionType::MinRows => uint_kw("MIN_ROWS"),
+        TableOptionType::KeyBlockSize => uint_kw("KEY_BLOCK_SIZE"),
+        TableOptionType::AvgRowLength => uint_kw("AVG_ROW_LENGTH"),
+        TableOptionType::RowFormat => {
+            let kw = match o.uint_value {
+                0 => "DEFAULT",
+                1 => "DYNAMIC",
+                2 => "FIXED",
+                3 => "COMPRESSED",
+                4 => "REDUNDANT",
+                5 => "COMPACT",
+                _ => return "/* unsupported: ROW_FORMAT value */".to_string(),
+            };
+            format!("ROW_FORMAT = {kw}")
         }
     }
 }
@@ -1431,6 +1816,7 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::RowExpr(_)
         | Expr::TimeUnitExpr(_)
         | Expr::DefaultExpr(_)
+        | Expr::MaxValue
         | Expr::ParamMarkerExpr(_)
         | Expr::VariableExpr(_)
         | Expr::Empty => PREC_ATOM,
@@ -1557,6 +1943,9 @@ fn expr_node_sql(e: &Expr) -> String {
         },
         // DDL 剩余片：`?` 占位符（`ParamMarkerExpr`；canonical 无参数名，
         // 恒输出 `?`）。
+        // 第十九片：分区定义 `VALUES LESS THAN (MAXVALUE)` 的 MAXVALUE 标记
+        //（上游 `MaxValueExpr.Restore` → `MAXVALUE`）。
+        Expr::MaxValue => "MAXVALUE".to_string(),
         Expr::ParamMarkerExpr(_) => "?".to_string(),
         // DDL 剩余片：`@var` 用户变量 / `@@[global.|session.]var` 系统变量。
         // canonical 用显式作用域拼写（`@@global.x` / `@@session.x` / `@@x`），
@@ -2227,6 +2616,13 @@ const KEYWORDS: &[&str] = &[
     // 但本片词法化后裸写需反引号以保持 canonical 稳定）。
     "ALGORITHM", "MERGE", "TEMPTABLE", "UNDEFINED", "DEFINER", "INVOKER", "SECURITY", "SQL",
     "GLOBAL", "LOCAL", "SESSION", "MODIFY", "CHANGE", "RENAME", "TEMPORARY", "NAMES", "TO",
+    // 第十九片（DDL 余项）：外键/分区/表选项族新词法化关键字（上游多为
+    // UnReservedKeyword，词法化后裸写需反引号以保持 canonical 稳定）。
+    "MATCH", "RESTRICT", "CASCADE", "PARTIAL", "SIMPLE", "NO", "ACTION", "MAXVALUE", "LESS",
+    "THAN", "PARTITIONS", "SUBPARTITION", "LINEAR", "LIST", "TRUNCATE", "REBUILD", "OPTIMIZE",
+    "REPAIR", "EXCHANGE", "VALIDATION", "WITHOUT", "NO_WRITE_TO_BINLOG", "MAX_ROWS", "MIN_ROWS",
+    "KEY_BLOCK_SIZE", "AVG_ROW_LENGTH", "ROW_FORMAT", "DYNAMIC", "FIXED", "COMPRESSED",
+    "REDUNDANT", "COMPACT", "FORCE", "VIRTUAL", "STORED", "COLUMNS",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

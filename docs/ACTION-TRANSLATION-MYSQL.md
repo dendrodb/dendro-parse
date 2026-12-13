@@ -1184,6 +1184,61 @@ unparse 的 `KEYWORDS` 反引号集合（标识符位置 canonical 反引号化�
 | `ROWS INTERVAL DAY PRECEDING`（数量缺失） | Syntax（`DAY` 被当列名 `Expression`，span = `PRECEDING`） |
 | `JSON_ARRAYAGG`/`JSON_OBJECTAGG`/`APPROX_COUNT_DISTINCT`/`APPROX_PERCENTILE` | 仍为 `TODO(adapt)` 桩（本片范围外；未词法化，`JSON_ARRAYAGG(…)` 先落普通函数路径） |
 
+### 3.18 DDL 余项转正片（2026-12-14 第十九片）
+
+> 执行说明：本片由子 agent 实施，因平台用量上限中断于收尾阶段；动作与测试
+> 完成且全量门禁绿，以下统计为 orchestrator 实测（`grep`/`sha256sum`/语料
+> 计数），逐臂分类账未留档——以 §6.1 口径与测试为准。
+
+**AST 扩展**（`src/dialect/my/ast.rs`）：
+`PartitionOptions{method, num?, definitions, offset}`、
+`PartitionMethod{tp: PartitionType(Range|List|Hash|Key), linear, expr?,
+column_names, key_algorithm?, num?}`、`PartitionDefinition{name, clause:
+PartitionDefinitionClause(HashKey|RangeCont|ListCont|Single), options,
+offset}`、`ReferenceDef`/`MatchType(Full|Simple)`/`ReferOption`
+（FK 的 `ON DELETE|UPDATE` 动作族）、`ColumnDef`/`ColumnOption` 的
+生成列 `stored: bool` 与列级 `refer: Option<ReferenceDef>`；
+`Constraint` 表级 FK 走 `refer` 同构。
+
+**支持面**（20 个测试函数，`tests/my_ddl_rest_roundtrip.rs`）：
+- 外键：表级 `CONSTRAINT … FOREIGN KEY (cols) REFERENCES tbl (cols)
+  [MATCH FULL|SIMPLE] [ON DELETE|UPDATE NO ACTION|RESTRICT|CASCADE|
+  SET NULL|SET DEFAULT]`、列级 `REFERENCES`、`ALTER TABLE ADD|DROP
+  FOREIGN KEY`。
+- 生成列：`col type [GENERATED ALWAYS] AS (expr) [VIRTUAL|STORED]`
+  （`stored` 布尔镜像）。
+- 表选项族：`AUTO_INCREMENT=n`、`COMMENT='…'`、`AVG_ROW_LENGTH`/
+  `MAX_ROWS`/`MIN_ROWS`/`KEY_BLOCK_SIZE`、存储形态
+  `COMPRESSED|DYNAMIC|FIXED|COMPACT`、`CHAR BINARY` 短形态；
+  `ALTER TABLE tbl <表选项…>` 同路。列 `COMMENT '…'`。
+- 函数索引：`CREATE INDEX i ON t ((expr))`（`IndexPartSpecification.expr`）。
+- 分区：定义族 `PARTITION BY {HASH|KEY [ALGORITHM=n]|RANGE|LIST} (…)
+  [PARTITIONS n]`（`RANGE/LIST` 含 `LESS THAN (…|MAXVALUE)` 值列）+
+  管理族 `ADD|DROP|TRUNCATE|EXCHANGE PARTITION …`（`AlterTableSpec` 相应
+  tp 镜像）；`REORGANIZE/REMOVE PARTITIONING/IMPORT|DISCARD TABLESPACE`
+  等剩余形态显式拒绝。
+- `SET NAMES 'cs' [COLLATE 'col'|DEFAULT]`、`SET CHARACTER SET x`
+  （canonical 归一 `SET CHARSET 'x'`）、`SET NAMES DEFAULT`、混合
+  `SET NAMES 'utf8mb4', @a = 1`；`CONVERT TO CHARACTER SET …`（ALTER）。
+- `CREATE TABLE … (LIKE tbl)`、`DROP INDEX` 等十八片已交付项的负例迁移。
+
+**实测统计**：生成物 **64,601 行**，sha256
+`bc96e3ecb953d1d7b5436c57432bd4094267b1178270b0f1e0fbfae323391cb6`（两次
+生成一致，`scripts/regen.sh --check my` 字节一致）；动作臂 **1,992**
+（+3 新产生式）；`TODO(adapt)` **1,238 → 1,083**（155 桩转直译）；
+`yyerror(` 682 → **574**。语料 639 → **667** 条（checked **636** + gaps
+**31**，UPDATE_GAPS=1 重生成）。门禁：`ulimit -v 16777216;
+CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-fail-fast` = 64 个
+result 行全绿（orchestrator 实测）。
+
+**保留拒绝**（测试 `kept_rejections_with_spans`/`kept_syntax_errors` 锁定
+span）：`FORCE AUTO_INCREMENT`（TiDB 专有）、`AUTO_ID_CACHE`/
+`SHARD_ROW_ID_BITS`/`TTL`（TiDB 专有表选项；TTL/CONNECTION 未词法化 →
+Syntax，TableOption 拒绝臂为防线）、`ALTER TABLE … PARTITION BY`
+（重分区）、`REORGANIZE/REMOVE PARTITIONING`、`IMPORT|DISCARD
+TABLESPACE`、`CREATE DEFINER = … VIEW`、引号变量名、`@a := b`、
+`DEFAULT(col)`（同十八片口径）。
+
 ### 3.17 DDL 剩余 + 变量/参数片（2026-12-13 第十八片）
 
 golden：`tests/my_dml_ddl_rest_roundtrip.rs`（22 个测试函数）。语料新增
@@ -2207,11 +2262,14 @@ DDL 剩余 + 变量/参数片：144 臂 = 146 − 20（转直译：`PARTITION (�
 
 ### 6.1 总量
 
-`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,989**。其中已直译
-**539** 臂（上片 527 + 本片 12：聚合/窗口剩余 + JOIN 剩余片把 10 个
+`grep -cE '^\s+[0-9]+ => \{ //'`（生成动作臂行数）= **1,992**（第十九片
++3 新产生式）。其中已直译 **≥745** 臂（上片 590 + 第十九片 155 桩转直译；
+`TODO(adapt)` = **1,083**，实测 `grep -c "TODO(adapt)"`）、纯拒绝臂与
+空/原生臂的精确拆分随第十九片 agent 中断未留分类账（逐臂账本以
+`docs/ACTION-TRANSLATION-MYSQL.md` §4 的行号快照与 §3.18 测试为准），
+`yyerror(` 总数实测 **574**。历史口径：聚合/窗口剩余 + JOIN 剩余片把 10 个
 `SumExpr` 原桩（位聚合 6 + 方差族 4）与 2 个窗口帧 `INTERVAL` 纯拒绝臂转
-直译）、纯拒绝 **146** 臂（上片 148，−2 帧边界转直译）、上游原本就无动作的
-空/原生臂 **16**（`CreateViewSelectOpt` 的
+直译；上游原本就无动作的空/原生臂 **16**（`CreateViewSelectOpt` 的
 `SetOprStmt`/`SelectStmt`/`SelectStmtWithClause` 三臂补了显式直通，仍属
 原生形态）、仍是 `TODO(adapt)` 的桩 **1,287**（生成物口径；adapted 语法里
 1,288 处，差额 1 为合并/不可达臂）；分项合计 1,988，与 grep 臂数的差额 1
@@ -2635,10 +2693,21 @@ sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
    对应产生式——若未来要支持需先升级上游语法源，非本仓单方面扩展）。
 5. **DML 剩余**：多表 `UPDATE`/`DELETE`（含 `DELETE … USING`）、
    `DELETE IGNORE`/`QUICK`/`LOW_PRIORITY`、`INSERT … SET` 已完成（§3.14）；
-   剩余（显式拒绝）：`INSERT/UPDATE/REPLACE` 的优先级（需 UPDATE/INSERT
-   消费 `Priority`）、`INSERT/DELETE … PARTITION`、`VALUES (DEFAULT)`、
-   table optimizer hint；`REPLACE`/`ON DUPLICATE`/`INSERT+UPDATE IGNORE`/
-   `UPDATE+DELETE ORDER BY+LIMIT` 已完成（§3.11）。
+   `INSERT/UPDATE/REPLACE/DELETE` 优先级消费、DML 目标 `PARTITION (…)`、
+   `VALUES (DEFAULT)`/`DEFAULT` 列值已完成（§3.17）；table optimizer
+   hint 自第十八片起词法层显式 Unsupported（消除静默跳过偏差）；
+   `REPLACE`/`ON DUPLICATE`/`INSERT+UPDATE IGNORE`/`UPDATE+DELETE
+   ORDER BY+LIMIT` 已完成（§3.11）。
+   **DDL 余项已完成（§3.18 第十九片）**：FK 全族（表/列级 MATCH +
+   ON DELETE|UPDATE + ALTER ADD|DROP FOREIGN KEY）、生成列
+   `[GENERATED ALWAYS] AS (expr) [VIRTUAL|STORED]`、表选项族
+   （AUTO_INCREMENT/COMMENT/AVG|MAX|MIN_ROWS/KEY_BLOCK_SIZE/存储形态/
+   `CHAR BINARY`）、函数索引 `((expr))`、分区定义族
+   （HASH/KEY/LINEAR/RANGE/LIST + `LESS THAN`/`MAXVALUE`）与管理族
+   （ADD/DROP/TRUNCATE/EXCHANGE PARTITION）、`SET NAMES/CHARSET` 族、
+   `CONVERT TO CHARACTER SET`；TiDB 专有面保持显式拒绝
+   （`FORCE AUTO_INCREMENT`/`AUTO_ID_CACHE`/`SHARD_ROW_ID_BITS`/`TTL`/
+   重分区/`REORGANIZE`/`REMOVE PARTITIONING`/`IMPORT|DISCARD TABLESPACE`）。
 6. **`IS TRUE/FALSE/UNKNOWN`**：已完成（`IsTruthExpr`；`IS UNKNOWN` 折叠
    `IsNullExpr`，§3.12）。
 7. **类型化字面量 / 参数 / 变量**：`Literal` 其余臂与 `SimpleExpr` 的变量族；
