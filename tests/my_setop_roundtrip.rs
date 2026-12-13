@@ -412,11 +412,9 @@ fn negative_syntax_spans() {
 fn explicit_rejects_for_union_adjacent_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // TABLE 语句（含作为集合运算操作数）。
-        ("TABLE t", "TABLE statement", 0, 5),
-        ("TABLE t UNION SELECT 1", "TABLE statement", 0, 5),
-        ("SELECT 1 UNION TABLE t", "TABLE statement", 15, 20),
-        // VALUES（表值构造）语句（含作为集合运算操作数）。
+        // TABLE 语句自 DML/查询杂项片起支持（见
+        // `tests/my_dml_misc_roundtrip.rs`）；VALUES（表值构造）语句
+        // （含作为集合运算操作数）仍显式拒绝。
         ("VALUES ROW(1)", "VALUES statement", 0, 6),
         (
             "VALUES ROW(1) UNION VALUES ROW(2)",

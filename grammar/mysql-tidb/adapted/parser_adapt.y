@@ -7760,8 +7760,9 @@ DeleteWithoutUsingStmt:
 // C: 		$$ = x
 
 // DML 扩展片：单表 `DELETE FROM tbl [WHERE …] [ORDER BY …] [LIMIT n]`。
-// hint/priority/QUICK/IGNORE/PARTITION/index hint 的非空形态已在各自规则里
-// 显式拒绝（`DELETE IGNORE` 仍不支持），这里再做防御性校验。
+// hint/PARTITION/index hint 的非空形态已在各自规则里显式拒绝，这里再做
+// 防御性校验。DML/查询杂项片起 `LOW_PRIORITY`/`QUICK`/`IGNORE` 直译
+// （`DeleteStmt.priority`/`quick`/`ignore_err`），不再拒绝。
 let v_hints: ast::Item = $2;
 match v_hints {
     ast::Item::Empty => {}
@@ -7771,29 +7772,33 @@ match v_hints {
     }
 }
 let v_priority: ast::Item = $3;
-match v_priority {
-    ast::Item::Empty => {}
+let v_priority = match v_priority {
+    ast::Item::Empty => ast::Priority::NoPriority,
+    ast::Item::Priority(p) => p,
     _ => {
         yyerror(&@3, "unsupported: DELETE priority");
         YYERROR();
+        ast::Priority::NoPriority
     }
-}
+};
 let v_quick: ast::Item = $4;
-match v_quick {
-    ast::Item::Bool(false) => {}
+let v_quick = match v_quick {
+    ast::Item::Bool(b) => b,
     _ => {
         yyerror(&@4, "unsupported: QUICK modifier");
         YYERROR();
+        false
     }
-}
+};
 let v_ignore: ast::Item = $5;
-match v_ignore {
-    ast::Item::Bool(false) => {}
+let v_ignore = match v_ignore {
+    ast::Item::Bool(b) => b,
     _ => {
         yyerror(&@5, "unsupported: DELETE IGNORE");
         YYERROR();
+        false
     }
-}
+};
 let v_partitions: ast::Item = $8;
 match v_partitions {
     ast::Item::Empty => {}
@@ -7875,12 +7880,16 @@ let v_join = ast::Join {
 };
 (yyval).statement = ast::Statement::Delete(Box::new(ast::DeleteStmt {
     table_refs: ast::TableRefsClause { table_refs: Box::new(v_join) },
+    tables: None,
     where_clause: v_where,
     order: v_order,
     limit: v_limit,
     with: None,
+    priority: v_priority,
     is_multi_table: false,
-    quick: false,
+    before_from: false,
+    quick: v_quick,
+    ignore_err: v_ignore,
     offset: yyflocs[(1) - 1].first,
 }));
 }
@@ -7905,9 +7914,87 @@ let v_join = ast::Join {
 // C: 		}
 // C: 		$$ = x
 
-// DML 片：多表 DELETE（`DELETE t1 FROM …` 形态）未译——显式拒绝。
-yyerror(&@1, "unsupported: multi-table DELETE");
-YYERROR();
+// DML/查询杂项片：多表 DELETE（`DELETE t1, t2 FROM …` 形态）直译。
+// `Tables`/`IsMultiTable`/`BeforeFrom=true` 与 modifiers 全部入 AST；
+// table optimizer hint 仍显式拒绝（不静默丢 hint）；该产生式无 ORDER/LIMIT。
+let v_hints: ast::Item = $2;
+match v_hints {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: table optimizer hint");
+        YYERROR();
+    }
+}
+let v_priority: ast::Item = $3;
+let v_priority = match v_priority {
+    ast::Item::Empty => ast::Priority::NoPriority,
+    ast::Item::Priority(p) => p,
+    _ => {
+        yyerror(&@3, "unsupported: DELETE priority");
+        YYERROR();
+        ast::Priority::NoPriority
+    }
+};
+let v_quick: ast::Item = $4;
+let v_quick = match v_quick {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@4, "unsupported: QUICK modifier");
+        YYERROR();
+        false
+    }
+};
+let v_ignore: ast::Item = $5;
+let v_ignore = match v_ignore {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@5, "unsupported: DELETE IGNORE");
+        YYERROR();
+        false
+    }
+};
+let v_tables_item: ast::Item = $6;
+let v_tables = match v_tables_item {
+    ast::Item::TableNames(t) => t,
+    _ => {
+        yyerror(&@6, "unsupported: DELETE table list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_join_item: ast::Item = $8;
+let v_join = match v_join_item {
+    ast::Item::Join(j) => j,
+    _ => {
+        yyerror(&@8, "unsupported: table references");
+        YYERROR();
+        ast::Join::default()
+    }
+};
+let v_where_item: ast::Item = $9;
+let v_where = match v_where_item {
+    ast::Item::Empty => None,
+    ast::Item::Expr(e) => Some(e),
+    _ => {
+        yyerror(&@9, "unsupported: WHERE clause");
+        YYERROR();
+        None
+    }
+};
+(yyval).statement = ast::Statement::Delete(Box::new(ast::DeleteStmt {
+    table_refs: ast::TableRefsClause { table_refs: Box::new(v_join) },
+    tables: Some(ast::DeleteTableList { tables: v_tables }),
+    where_clause: v_where,
+    order: None,
+    limit: None,
+    with: None,
+    priority: v_priority,
+    is_multi_table: true,
+    before_from: true,
+    quick: v_quick,
+    ignore_err: v_ignore,
+    offset: yyflocs[(1) - 1].first,
+}));
 }
 
 DeleteWithUsingStmt:
@@ -7931,9 +8018,86 @@ DeleteWithUsingStmt:
 // C: 		}
 // C: 		$$ = x
 
-// DML 片：多表 DELETE（`DELETE FROM t1 USING …` 形态）未译——显式拒绝。
-yyerror(&@1, "unsupported: multi-table DELETE (USING)");
-YYERROR();
+// DML/查询杂项片：多表 DELETE（`DELETE FROM t1 USING …` 形态）直译。
+// `BeforeFrom=false`（`FROM` 在表清单之前）；modifiers 与 `Tables` 同前。
+let v_hints: ast::Item = $2;
+match v_hints {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: table optimizer hint");
+        YYERROR();
+    }
+}
+let v_priority: ast::Item = $3;
+let v_priority = match v_priority {
+    ast::Item::Empty => ast::Priority::NoPriority,
+    ast::Item::Priority(p) => p,
+    _ => {
+        yyerror(&@3, "unsupported: DELETE priority");
+        YYERROR();
+        ast::Priority::NoPriority
+    }
+};
+let v_quick: ast::Item = $4;
+let v_quick = match v_quick {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@4, "unsupported: QUICK modifier");
+        YYERROR();
+        false
+    }
+};
+let v_ignore: ast::Item = $5;
+let v_ignore = match v_ignore {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@5, "unsupported: DELETE IGNORE");
+        YYERROR();
+        false
+    }
+};
+let v_tables_item: ast::Item = $7;
+let v_tables = match v_tables_item {
+    ast::Item::TableNames(t) => t,
+    _ => {
+        yyerror(&@7, "unsupported: DELETE table list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_join_item: ast::Item = $9;
+let v_join = match v_join_item {
+    ast::Item::Join(j) => j,
+    _ => {
+        yyerror(&@9, "unsupported: table references");
+        YYERROR();
+        ast::Join::default()
+    }
+};
+let v_where_item: ast::Item = $10;
+let v_where = match v_where_item {
+    ast::Item::Empty => None,
+    ast::Item::Expr(e) => Some(e),
+    _ => {
+        yyerror(&@10, "unsupported: WHERE clause");
+        YYERROR();
+        None
+    }
+};
+(yyval).statement = ast::Statement::Delete(Box::new(ast::DeleteStmt {
+    table_refs: ast::TableRefsClause { table_refs: Box::new(v_join) },
+    tables: Some(ast::DeleteTableList { tables: v_tables }),
+    where_clause: v_where,
+    order: None,
+    limit: None,
+    with: None,
+    priority: v_priority,
+    is_multi_table: true,
+    before_from: false,
+    quick: v_quick,
+    ignore_err: v_ignore,
+    offset: yyflocs[(1) - 1].first,
+}));
 }
 
 DeleteFromStmt:
@@ -7974,8 +8138,28 @@ match v_stmt {
 // C: 		d.With = $1.(*ast.WithClause)
 // C: 		$$ = d
 
-yyerror(&@1, "unsupported: WITH clause (CTE)");
-YYERROR();
+// DML/查询杂项片：`WITH … DELETE FROM t USING …` 与无 WITH 的同形规则
+// 共用接线（多表 USING 形态自本片起支持）。
+let v_with_item: ast::Item = $1;
+let v_with = match v_with_item {
+    ast::Item::WithClause(w) => w,
+    _ => {
+        yyerror(&@1, "unsupported: WITH clause");
+        YYERROR();
+        ast::WithClause::default()
+    }
+};
+let v_stmt: ast::Statement = $2;
+match v_stmt {
+    ast::Statement::Delete(mut v_del) => {
+        v_del.with = Some(v_with);
+        (yyval).statement = ast::Statement::Delete(v_del);
+    }
+    _ => {
+        yyerror(&@2, "unsupported: delete statement");
+        YYERROR();
+    }
+}
 }
 
 DatabaseSym:
@@ -10312,7 +10496,7 @@ IgnoreOptional:
 // C: 		$$ = true
 
 // DML 扩展片：`INSERT IGNORE` / `UPDATE IGNORE` 直译（`IgnoreErr`）。
-// `DELETE IGNORE` 仍由 `DeleteWithoutUsingStmt` 动作显式拒绝（见该规则）。
+// DML/查询杂项片起 `DELETE IGNORE` 也直译（`DeleteStmt.ignore_err`）。
 (yyval).item = ast::Item::Bool(true);
 }
 
@@ -11608,9 +11792,20 @@ v_ins.select = v_sel.map(Box::new);
 
 // C: 		$$ = $2.(*ast.InsertStmt)
 
-// DML 片：`INSERT … SET col = expr` 未译——显式拒绝（不静默改写成 VALUES）。
-yyerror(&@1, "unsupported: INSERT ... SET");
-YYERROR();
+// DML/查询杂项片：`INSERT … SET col = expr, …` 直译。`ColumnSetValueList`
+// 已构造 `Columns`/单行 `Lists`/`Setlist=true`，这里只做载荷校验与置位
+// （不静默改写成 VALUES）。
+let v_set_item: ast::Item = $2;
+match v_set_item {
+    ast::Item::InsertStmt(mut v_ins) => {
+        v_ins.setlist = true;
+        (yyval).item = ast::Item::InsertStmt(v_ins);
+    }
+    _ => {
+        yyerror(&@2, "unsupported: INSERT ... SET");
+        YYERROR();
+    }
+}
 }
 
 ValueSym:
@@ -11729,10 +11924,24 @@ ColumnSetValueList:
 // C: 			Setlist: true,
 // C: 		}
 
-// DML 片：`INSERT … SET` 未译（`InsertValues: "SET" ColumnSetValueList`
-// 已显式拒绝；此臂留作防线）。
-yyerror(&@1, "unsupported: INSERT ... SET");
-YYERROR();
+// DML/查询杂项片：`INSERT/REPLACE … SET col = expr` 直译。AST 与上游同形：
+// `Columns` 是左值清单、`Lists` 恒为单行、`Setlist = true`（canonical
+// unparse 据此输出 `SET` 而不是 `VALUES`）。
+let v_csv_col_item: ast::Item = $1;
+let v_csv_col = match v_csv_col_item {
+    ast::Item::ColumnName(c) => c,
+    _ => {
+        yyerror(&@1, "unsupported: SET column name");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+let v_csv_expr: ast::Expr = $3;
+let mut v_csv_ins = ast::InsertStmt::default();
+v_csv_ins.columns = Some(vec![v_csv_col]);
+v_csv_ins.lists = vec![vec![v_csv_expr]];
+v_csv_ins.setlist = true;
+(yyval).item = ast::Item::InsertStmt(v_csv_ins);
 }
 |	ColumnSetValueList ',' ColumnName EqOrAssignmentEq ExprOrDefault
 	{
@@ -11742,8 +11951,40 @@ YYERROR();
 // C: 		ins.Lists[0] = append(ins.Lists[0], $5.(ast.ExprNode))
 // C: 		$$ = ins
 
-yyerror(&@1, "unsupported: INSERT ... SET");
-YYERROR();
+let v_csv_list_item: ast::Item = $1;
+let mut v_csv_ins = match v_csv_list_item {
+    ast::Item::InsertStmt(x) => x,
+    _ => {
+        yyerror(&@1, "unsupported: INSERT ... SET list");
+        YYERROR();
+        ast::InsertStmt::default()
+    }
+};
+let v_csv_col_item: ast::Item = $3;
+let v_csv_col = match v_csv_col_item {
+    ast::Item::ColumnName(c) => c,
+    _ => {
+        yyerror(&@3, "unsupported: SET column name");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+let v_csv_expr: ast::Expr = $5;
+match v_csv_ins.columns.as_mut() {
+    Some(cols) => cols.push(v_csv_col),
+    None => {
+        yyerror(&@3, "unsupported: INSERT ... SET column list");
+        YYERROR();
+    }
+}
+match v_csv_ins.lists.first_mut() {
+    Some(v_csv_row) => v_csv_row.push(v_csv_expr),
+    None => {
+        yyerror(&@5, "unsupported: INSERT ... SET value list");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::InsertStmt(v_csv_ins);
 }
 
 /*
@@ -11985,9 +12226,22 @@ $$ = match lit {
 
 // C: 		$$ = ast.NewValueExpr($1, parser.charset, parser.collation)
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: hexadecimal literal");
-  YYERROR();
+// DML/查询杂项片：`0x…` / `X'…'` 十六进制字面量（`hexLit` 载荷 =
+// `ast.BinaryLiteral`，词法器已规范化为大写数字串）。AST 用
+// `Value::Hex` 承载，canonical unparse 统一输出 `0x<digits>`。
+let v_hex_item: ast::Item = $1;
+match v_hex_item {
+    ast::Item::BinaryLiteral(digits) => {
+        (yyval).expr = ast::Expr::ValueExpr(ast::ValueExpr {
+            value: ast::Value::Hex(digits),
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@1, "unsupported: hexadecimal literal");
+        YYERROR();
+    }
+}
 }
 |	bitLit
 	{
@@ -12804,8 +13058,23 @@ $$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
 // C: 		$$ = &ast.RowExpr{Values: values}
 
   // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: row constructor");
-  YYERROR();
+// DML/查询杂项片：行构造器 `(a, b[, …])`（至少两项；单元素仍是
+// `ParenthesesExpr`）。`IN ((1,2),(3,4))` 的列表元素同此节点。
+let v_row_list_item: ast::Item = $2;
+let mut v_row_values = match v_row_list_item {
+    ast::Item::ExprList(v) => v,
+    _ => {
+        yyerror(&@2, "unsupported: row constructor list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_row_last: ast::Expr = $4;
+v_row_values.push(v_row_last);
+(yyval).expr = ast::Expr::RowExpr(ast::RowExpr {
+    values: v_row_values,
+    offset: @1.first,
+});
 }
 |	"ROW" '(' ExpressionList ',' Expression ')'
 	{
@@ -12815,8 +13084,23 @@ $$ = ast::Expr::ParenthesesExpr(ast::ParenthesesExpr {
 // C: 		$$ = &ast.RowExpr{Values: values}
 
   // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: ROW constructor");
-  YYERROR();
+// `ROW(a, b[, …])` 与 `(a, b[, …])` 同构（上游不记录拼写）；canonical
+// unparse 统一输出括号形态。
+let v_row_list_item: ast::Item = $3;
+let mut v_row_values = match v_row_list_item {
+    ast::Item::ExprList(v) => v,
+    _ => {
+        yyerror(&@3, "unsupported: row constructor list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_row_last: ast::Expr = $5;
+v_row_values.push(v_row_last);
+(yyval).expr = ast::Expr::RowExpr(ast::RowExpr {
+    values: v_row_values,
+    offset: @1.first,
+});
 }
 |	"EXISTS" SubSelect
 	{
@@ -13788,6 +14072,7 @@ match v_avg_win_item {
             f: "avg".to_string(),
             args: vec![v_avg_arg],
             distinct: v_avg_distinct,
+            order: None,
             filter: None,
             offset: @1.first,
         });
@@ -13909,6 +14194,7 @@ $$ = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
     f: "count".to_string(),
     args: v_cd_args,
     distinct: true,
+    order: None,
     filter: None,
     offset: @1.first,
 });
@@ -13932,6 +14218,7 @@ match v_ca_win_item {
             f: "count".to_string(),
             args: vec![v_ca_arg],
             distinct: false,
+            order: None,
             filter: None,
             offset: @1.first,
         });
@@ -13972,6 +14259,7 @@ match v_count_win_item {
             f: "count".to_string(),
             args: vec![v_count_arg],
             distinct: false,
+            order: None,
             filter: None,
             offset: @1.first,
         });
@@ -14016,6 +14304,7 @@ match v_count_star_win_item {
             f: "count".to_string(),
             args: v_count_star_args,
             distinct: false,
+            order: None,
             filter: None,
             offset: @1.first,
         });
@@ -14053,9 +14342,75 @@ match v_count_star_win_item {
 // C: 			$$ = agg
 // C: 		}
 
-// GROUP_CONCAT 带聚合内 ORDER BY / SEPARATOR：本片显式拒绝。
-yyerror(&@1, "unsupported: aggregate function GROUP_CONCAT (ORDER BY inside aggregate)");
-YYERROR();
+// DML/查询杂项片：`GROUP_CONCAT([DISTINCT] e, … [ORDER BY …]
+// [SEPARATOR '…'])` 直译。AST 与上游同形：`SEPARATOR` 的值作为**最后一个
+// 实参**追加到 `Args`（缺省 `','` 也是合成实参）；聚合内 `ORDER BY` 写入
+// `AggregateFuncExpr.order`。分隔符 `ValueExpr.offset` 固定 0（上游合成
+// 节点无位置；显式 SEPARATOR 也不建模位置，保证 canonical 省略默认分隔符
+// 后 AST 仍同构）。`GROUP_CONCAT(…) OVER (…)` 上游会丢 ORDER BY，本片仍
+// 显式拒绝（不静默丢）。
+let v_gc_args_item: ast::Item = $4;
+let mut v_gc_args = match v_gc_args_item {
+    ast::Item::ExprList(v) => v,
+    _ => {
+        yyerror(&@4, "unsupported: GROUP_CONCAT argument list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_gc_sep_item: ast::Item = $6;
+let v_gc_sep = match v_gc_sep_item {
+    ast::Item::Empty => ast::ValueExpr {
+        value: ast::Value::Str(",".to_string()),
+        offset: 0,
+    },
+    ast::Item::Expr(ast::Expr::ValueExpr(ve)) => ast::ValueExpr {
+        value: ve.value,
+        offset: 0,
+    },
+    _ => {
+        yyerror(&@6, "unsupported: GROUP_CONCAT separator");
+        YYERROR();
+        ast::ValueExpr { value: ast::Value::Str(",".to_string()), offset: 0 }
+    }
+};
+v_gc_args.push(ast::Expr::ValueExpr(v_gc_sep));
+let v_gc_distinct_item: ast::Item = $3;
+let v_gc_distinct = match v_gc_distinct_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@3, "unsupported: aggregate function distinct option");
+        YYERROR();
+        false
+    }
+};
+let v_gc_order_item: ast::Item = $5;
+let v_gc_order = match v_gc_order_item {
+    ast::Item::Empty => None,
+    ast::Item::OrderByClause(ob) => Some(ob),
+    _ => {
+        yyerror(&@5, "unsupported: ORDER BY in aggregate");
+        YYERROR();
+        None
+    }
+};
+let v_gc_win_item: ast::Item = $8;
+match v_gc_win_item {
+    ast::Item::Empty => {
+        (yyval).expr = ast::Expr::AggregateFuncExpr(ast::AggregateFuncExpr {
+            f: "group_concat".to_string(),
+            args: v_gc_args,
+            distinct: v_gc_distinct,
+            order: v_gc_order,
+            filter: None,
+            offset: @1.first,
+        });
+    }
+    _ => {
+        yyerror(&@8, "unsupported: GROUP_CONCAT ... OVER");
+        YYERROR();
+    }
+}
 }
 |	builtinMax '(' BuggyDefaultFalseDistinctOpt Expression ')' OptWindowingClause
 	{
@@ -14084,6 +14439,7 @@ match v_max_win_item {
             f: "max".to_string(),
             args: vec![v_max_arg],
             distinct: v_max_distinct,
+            order: None,
             filter: None,
             offset: @1.first,
         });
@@ -14133,6 +14489,7 @@ match v_min_win_item {
             f: "min".to_string(),
             args: vec![v_min_arg],
             distinct: v_min_distinct,
+            order: None,
             filter: None,
             offset: @1.first,
         });
@@ -14182,6 +14539,7 @@ match v_sum_win_item {
             f: "sum".to_string(),
             args: vec![v_sum_arg],
             distinct: v_sum_distinct,
+            order: None,
             filter: None,
             offset: @1.first,
         });
@@ -14320,14 +14678,23 @@ OptGConcatSeparator:
 
 // C: 		$$ = ast.NewValueExpr(",", "", "")
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML/查询杂项片：缺省分隔符由 `GROUP_CONCAT` 动作合成
+// `ValueExpr(Str(","), offset: 0)`（上游同样合成节点）；此臂返回 Empty 表示
+// “未显式写 SEPARATOR”。
+(yyval).item = ast::Item::Empty;
 }
 |	"SEPARATOR" stringLit
 	{
 
 // C: 		$$ = ast.NewValueExpr($2, "", "")
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 显式分隔符：上游 `NewValueExpr($2)`；位置固定 0（见 GROUP_CONCAT 动作
+// 注释：canonical 省略默认分隔符后仍要 AST 同构）。
+let v_gc_sep_str: String = $2;
+(yyval).item = ast::Item::Expr(ast::Expr::ValueExpr(ast::ValueExpr {
+    value: ast::Value::Str(v_gc_sep_str),
+    offset: 0,
+}));
 }
 
 FunctionCallGeneric:
@@ -15149,25 +15516,24 @@ Priority:
 
 // C: 		$$ = mysql.LowPriority
 
-// DML 片：语句优先级（LOW_PRIORITY/HIGH_PRIORITY/DELAYED）未译——显式拒绝。
-yyerror(&@1, "unsupported: statement priority");
-YYERROR();
+// DML/查询杂项片：`mysql.PriorityEnum` 直译（`Item::Priority`）。目前只有
+// `DELETE` 消费该值（`DeleteStmt.priority`）；UPDATE/INSERT 的防御校验仍
+// 显式拒绝非空优先级（不静默丢修饰）。
+(yyval).item = ast::Item::Priority(ast::Priority::LowPriority);
 }
 |	"HIGH_PRIORITY"
 	{
 
 // C: 		$$ = mysql.HighPriority
 
-yyerror(&@1, "unsupported: statement priority");
-YYERROR();
+(yyval).item = ast::Item::Priority(ast::Priority::HighPriority);
 }
 |	"DELAYED"
 	{
 
 // C: 		$$ = mysql.DelayedPriority
 
-yyerror(&@1, "unsupported: statement priority");
-YYERROR();
+(yyval).item = ast::Item::Priority(ast::Priority::DelayedPriority);
 }
 
 PriorityOpt:
@@ -15181,9 +15547,16 @@ PriorityOpt:
 |	Priority
 	{
 
-// C: 上游无动作（`$$ = $1`）。Priority 的三个臂均已显式拒绝，这里留防线。
-yyerror(&@1, "unsupported: statement priority");
-YYERROR();
+// C: 上游无动作（`$$ = $1`）。`Priority` 三个臂均已直译为 `Item::Priority`，
+// 这里原样上传；由各 DML 规则决定消费或显式拒绝。
+let v_priority_item: ast::Item = $1;
+match v_priority_item {
+    ast::Item::Priority(_) => (yyval).item = v_priority_item,
+    _ => {
+        yyerror(&@1, "unsupported: statement priority");
+        YYERROR();
+    }
+}
 }
 
 TableName:
@@ -15270,14 +15643,25 @@ TableNameOptWild:
 
 // C: 		$$ = &ast.TableName{Name: model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// DML/查询杂项片：多表 DELETE 的左值表清单。`OptWild`（`t.*` 形式）只是
+// MySQL 兼容占位（上游 AST 不记录），canonical 省略 `.*`。
+let v_tnw_name: String = $1;
+(yyval).item = ast::Item::TableName(ast::TableName {
+    schema: String::new(),
+    name: v_tnw_name,
+});
 }
 |	Identifier '.' Identifier OptWild
 	{
 
 // C: 		$$ = &ast.TableName{Schema: model.NewCIStr($1), Name: model.NewCIStr($3)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tnw_schema: String = $1;
+let v_tnw_name: String = $3;
+(yyval).item = ast::Item::TableName(ast::TableName {
+    schema: v_tnw_schema,
+    name: v_tnw_name,
+});
 }
 
 TableAliasRefList:
@@ -15287,14 +15671,38 @@ TableAliasRefList:
 // C: 		tbl := []*ast.TableName{$1.(*ast.TableName)}
 // C: 		$$ = tbl
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tarl_item: ast::Item = $1;
+match v_tarl_item {
+    ast::Item::TableName(t) => (yyval).item = ast::Item::TableNames(vec![t]),
+    _ => {
+        yyerror(&@1, "unsupported: DELETE table list");
+        YYERROR();
+    }
+}
 }
 |	TableAliasRefList ',' TableNameOptWild
 	{
 
 // C: 		$$ = append($1.([]*ast.TableName), $3.(*ast.TableName))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tarl_item: ast::Item = $1;
+let mut v_tarl_list = match v_tarl_item {
+    ast::Item::TableNames(v) => v,
+    _ => {
+        yyerror(&@1, "unsupported: DELETE table list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_tarl_next: ast::Item = $3;
+match v_tarl_next {
+    ast::Item::TableName(t) => v_tarl_list.push(t),
+    _ => {
+        yyerror(&@3, "unsupported: DELETE table name");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::TableNames(v_tarl_list);
 }
 
 OptWild:
@@ -15316,9 +15724,8 @@ QuickOptional:
 
 // C: 		$$ = true
 
-// DML 片：`DELETE QUICK` 未译——显式拒绝。
-yyerror(&@1, "unsupported: QUICK modifier");
-YYERROR();
+// DML/查询杂项片：`DELETE QUICK` 直译（`DeleteStmt.quick`）。
+(yyval).item = ast::Item::Bool(true);
 }
 
 /***************************Prepared Statement Start******************************
@@ -15599,9 +16006,28 @@ SelectStmtFromDualTable:
 // C: 			st.Where = $3.(ast.ExprNode)
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: SELECT ... FROM DUAL");
-  YYERROR();
+// DML/查询杂项片：`SELECT … FROM DUAL [WHERE …]` 直译。上游 AST 不记录
+// DUAL（`From` 保持 `nil`），canonical unparse 因此省略 `FROM DUAL`；
+// `FromDual` 无动作（只做语法占位）。
+let v_dual_st_item: ast::Item = $1;
+let mut v_dual_st = match v_dual_st_item {
+    ast::Item::SelectStmt(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+let v_dual_where_item: ast::Item = $3;
+match v_dual_where_item {
+    ast::Item::Empty => {}
+    ast::Item::Expr(cond) => v_dual_st.where_clause = Some(cond),
+    _ => {
+        yyerror(&@3, "unsupported: WHERE clause");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::SelectStmt(v_dual_st);
 }
 
 SelectStmtFromTable:
@@ -15906,9 +16332,45 @@ $$ = ast::Statement::Select(Box::new(st));
 // C: 		}
 // C: 		$$ = st
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: SELECT ... FROM DUAL");
-  YYERROR();
+// DML/查询杂项片：`SELECT … FROM DUAL [GROUP BY] [ORDER BY] [LIMIT]` 的
+// 外层接线（`From` 仍为 `None`，DUAL 不进 AST）。
+let v_dual_st_item: ast::Item = $1;
+let mut v_dual_st = match v_dual_st_item {
+    ast::Item::SelectStmt(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: select statement");
+        YYERROR();
+        ast::SelectStmt::default()
+    }
+};
+let v_dual_group_item: ast::Item = $2;
+match v_dual_group_item {
+    ast::Item::Empty => {}
+    ast::Item::GroupByClause(g) => v_dual_st.group_by = Some(g),
+    _ => {
+        yyerror(&@2, "unsupported: GROUP BY clause");
+        YYERROR();
+    }
+}
+let v_dual_ob_item: ast::Item = $3;
+match v_dual_ob_item {
+    ast::Item::Empty => {}
+    ast::Item::OrderByClause(ob) => v_dual_st.order_by = Some(ob),
+    _ => {
+        yyerror(&@3, "unsupported: ORDER BY clause");
+        YYERROR();
+    }
+}
+let v_dual_limit_item: ast::Item = $4;
+match v_dual_limit_item {
+    ast::Item::Empty => {}
+    ast::Item::Limit(lim) => v_dual_st.limit = Some(lim),
+    _ => {
+        yyerror(&@4, "unsupported: LIMIT clause");
+        YYERROR();
+    }
+}
+(yyval).statement = ast::Statement::Select(Box::new(v_dual_st));
 }
 |	SelectStmtFromTable OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
 	{
@@ -15984,9 +16446,65 @@ $$ = ast::Statement::Select(Box::new(st));
 // C: 		}
 // C: 		$$ = st
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: TABLE statement");
-  YYERROR();
+// DML/查询杂项片：`TABLE t [ORDER BY …] [LIMIT n]` 直译（MySQL
+// `query_expression` 成员；也是集合运算操作数）。上游节点：
+// `SelectStmt{Kind: SelectStmtKindTable, Fields: [*]}` + 单表 `From`。
+// `SelectField` 的 `Offset` 上游不设置（保持 0），本片同口径。
+let mut v_tbl_st = ast::SelectStmt::default();
+v_tbl_st.kind = ast::SelectStmtKind::Table;
+v_tbl_st.fields = ast::FieldList {
+    fields: vec![ast::SelectField {
+        offset: 0,
+        wild_card: Some(ast::WildCardField::default()),
+        expr: None,
+        as_name: String::new(),
+        text: String::new(),
+    }],
+};
+let v_tbl_name_item: ast::Item = $2;
+let v_tbl_name = match v_tbl_name_item {
+    ast::Item::TableName(t) => t,
+    _ => {
+        yyerror(&@2, "unsupported: table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+v_tbl_st.from = Some(ast::TableRefsClause {
+    table_refs: Box::new(ast::Join {
+        left: Some(Box::new(ast::ResultSetNode::TableSource(ast::TableSource {
+            source: Box::new(ast::ResultSetNode::TableName(v_tbl_name)),
+            as_name: String::new(),
+            offset: yyflocs[(2) - 1].first,
+        }))),
+        right: None,
+        tp: ast::JoinType::CrossJoin,
+        on: None,
+        r#using: Vec::new(),
+        natural_join: false,
+        straight_join: false,
+        offset: yyflocs[(2) - 1].first,
+    }),
+});
+let v_tbl_ob_item: ast::Item = $3;
+match v_tbl_ob_item {
+    ast::Item::Empty => {}
+    ast::Item::OrderByClause(ob) => v_tbl_st.order_by = Some(ob),
+    _ => {
+        yyerror(&@3, "unsupported: ORDER BY clause");
+        YYERROR();
+    }
+}
+let v_tbl_limit_item: ast::Item = $4;
+match v_tbl_limit_item {
+    ast::Item::Empty => {}
+    ast::Item::Limit(lim) => v_tbl_st.limit = Some(lim),
+    _ => {
+        yyerror(&@4, "unsupported: LIMIT clause");
+        YYERROR();
+    }
+}
+(yyval).statement = ast::Statement::Select(Box::new(v_tbl_st));
 }
 |	"VALUES" ValuesStmtList OrderByOptional SelectStmtLimitOpt SelectLockOpt SelectStmtIntoOption
 	{
@@ -24606,7 +25124,8 @@ UpdateStmtNoWith:
 
 // DML 扩展片：单表 `UPDATE [IGNORE] tbl SET … [WHERE …] [ORDER BY …]
 // [LIMIT n]`。hint/priority 的非空形态已在各自规则里显式拒绝，这里再做
-// 防御性校验；多表（`TableRef` 是 `*ast.Join`）未译——显式拒绝。
+// 防御性校验。DML/查询杂项片起 `TableRef` 为 `*ast.Join` 的形态（连接/
+// 逗号表引用 + ORDER/LIMIT）也直译，不再拒绝。
 let v_hints: ast::Item = $2;
 match v_hints {
     ast::Item::Empty => {}
@@ -24664,11 +25183,7 @@ let v_refs = match v_ref_item {
         straight_join: false,
         offset: yyflocs[(5) - 1].first,
     },
-    ast::Item::Join(j) => {
-        yyerror(&@5, "unsupported: multi-table UPDATE");
-        YYERROR();
-        j
-    }
+    ast::Item::Join(j) => j,
     _ => {
         yyerror(&@5, "unsupported: table reference");
         YYERROR();
@@ -24722,9 +25237,82 @@ let v_where = match v_where_item {
 // C: 		}
 // C: 		$$ = st
 
-// DML 片：多表 UPDATE（`UPDATE t1, t2 SET …` / 连接形态）未译——显式拒绝。
-yyerror(&@1, "unsupported: multi-table UPDATE");
-YYERROR();
+// DML/查询杂项片：多表 UPDATE（`UPDATE t1, t2 SET …` / 连接形态）直译。
+// `TableRefs` 直接承载表引用（无 ORDER/LIMIT，与上游同形）；hint/priority
+// 仍显式拒绝（priority 只有 DELETE 消费）。
+let v_hints: ast::Item = $2;
+match v_hints {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@2, "unsupported: table optimizer hint");
+        YYERROR();
+    }
+}
+let v_priority: ast::Item = $3;
+match v_priority {
+    ast::Item::Empty => {}
+    _ => {
+        yyerror(&@3, "unsupported: UPDATE priority");
+        YYERROR();
+    }
+}
+let v_ignore_item: ast::Item = $4;
+let v_ignore = match v_ignore_item {
+    ast::Item::Bool(b) => b,
+    _ => {
+        yyerror(&@4, "unsupported: IGNORE modifier");
+        YYERROR();
+        false
+    }
+};
+let v_refs_item: ast::Item = $5;
+let v_refs = match v_refs_item {
+    ast::Item::Join(j) => j,
+    ast::Item::TableSource(ts) => ast::Join {
+        left: Some(Box::new(ast::ResultSetNode::TableSource(ts))),
+        right: None,
+        tp: ast::JoinType::CrossJoin,
+        on: None,
+        r#using: Vec::new(),
+        natural_join: false,
+        straight_join: false,
+        offset: yyflocs[(5) - 1].first,
+    },
+    _ => {
+        yyerror(&@5, "unsupported: table references");
+        YYERROR();
+        ast::Join::default()
+    }
+};
+let v_list_item: ast::Item = $7;
+let v_list = match v_list_item {
+    ast::Item::Assignments(l) => l,
+    _ => {
+        yyerror(&@7, "unsupported: assignment list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_where_item: ast::Item = $8;
+let v_where = match v_where_item {
+    ast::Item::Empty => None,
+    ast::Item::Expr(e) => Some(e),
+    _ => {
+        yyerror(&@8, "unsupported: WHERE clause");
+        YYERROR();
+        None
+    }
+};
+(yyval).statement = ast::Statement::Update(Box::new(ast::UpdateStmt {
+    table_refs: ast::TableRefsClause { table_refs: Box::new(v_refs) },
+    list: v_list,
+    where_clause: v_where,
+    order: None,
+    limit: None,
+    ignore_err: v_ignore,
+    with: None,
+    offset: yyflocs[(1) - 1].first,
+}));
 }
 
 UseStmt:

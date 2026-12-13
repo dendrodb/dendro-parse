@@ -535,48 +535,66 @@ fn table_option_sql(o: &TableOption) -> String {
 }
 
 /// `InsertStmt` → `[REPLACE|INSERT [IGNORE]] INTO tbl [(cols)]
-/// VALUES (…), (…) [ON DUPLICATE KEY UPDATE …]` 或
-/// `… INTO tbl [(cols)] <select> [ON DUPLICATE KEY UPDATE …]`。
+/// VALUES (…), (…) [ON DUPLICATE KEY UPDATE …]` /
+/// `… INTO tbl [(cols)] <select> [ON DUPLICATE KEY UPDATE …]` /
+/// `… INTO tbl SET col = expr, … [ON DUPLICATE KEY UPDATE …]`。
 ///
-/// `setlist`（`INSERT … SET`）不可由解析产生（显式拒绝），按 AST 诚实标记
-/// 而不输出语义错误的 SQL。
+/// `setlist`（`INSERT … SET`）自 DML/查询杂项片起可由解析产生：`Columns`
+/// 是左值清单、`Lists[0]` 是对应表达式，canonical 输出 `SET` 形态。
 fn insert_sql(ins: &InsertStmt) -> String {
-    if ins.setlist {
-        return "/* unsupported: INSERT ... SET */".to_string();
-    }
     let mut out = String::from(if ins.is_replace { "REPLACE" } else { "INSERT" });
     if ins.ignore_err {
         out.push_str(" IGNORE");
     }
     out.push_str(" INTO ");
     out.push_str(&table_refs_sql(&ins.table));
-    if let Some(cols) = &ins.columns {
-        out.push_str(" (");
-        for (i, c) in cols.iter().enumerate() {
-            if i > 0 {
-                out.push_str(", ");
+    if ins.setlist {
+        let row = ins.lists.first();
+        let cols = ins.columns.as_ref();
+        match (row, cols) {
+            (Some(row), Some(cols)) if row.len() == cols.len() => {
+                out.push_str(" SET ");
+                let parts: Vec<String> = cols
+                    .iter()
+                    .zip(row.iter())
+                    .map(|(c, e)| format!("{} = {}", column_name_sql(c), expr_sql(e)))
+                    .collect();
+                out.push_str(&parts.join(", "));
             }
-            out.push_str(&column_name_sql(c));
+            _ => {
+                // 解析不会产生列/值数量不一致的 SET 表单。
+                return "/* unsupported: INSERT ... SET with mismatched columns */".to_string();
+            }
         }
-        out.push(')');
-    }
-    if let Some(sel) = &ins.select {
-        out.push(' ');
-        out.push_str(&rsn_sql(sel));
     } else {
-        out.push_str(" VALUES ");
-        for (i, row) in ins.lists.iter().enumerate() {
-            if i > 0 {
-                out.push_str(", ");
-            }
-            out.push('(');
-            for (j, e) in row.iter().enumerate() {
-                if j > 0 {
+        if let Some(cols) = &ins.columns {
+            out.push_str(" (");
+            for (i, c) in cols.iter().enumerate() {
+                if i > 0 {
                     out.push_str(", ");
                 }
-                out.push_str(&expr_sql(e));
+                out.push_str(&column_name_sql(c));
             }
             out.push(')');
+        }
+        if let Some(sel) = &ins.select {
+            out.push(' ');
+            out.push_str(&rsn_sql(sel));
+        } else {
+            out.push_str(" VALUES ");
+            for (i, row) in ins.lists.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push('(');
+                for (j, e) in row.iter().enumerate() {
+                    if j > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&expr_sql(e));
+                }
+                out.push(')');
+            }
         }
     }
     if !ins.on_duplicate.is_empty() {
@@ -616,15 +634,45 @@ fn update_sql(u: &UpdateStmt) -> String {
     out
 }
 
-/// `DeleteStmt` → `[WITH … ]DELETE FROM tbl [WHERE …] [ORDER BY …] [LIMIT n]`。
+/// `DeleteStmt` → 单表 `[WITH … ]DELETE [LOW_PRIORITY|HIGH_PRIORITY|DELAYED]
+/// [QUICK] [IGNORE] FROM tbl [WHERE …] [ORDER BY …] [LIMIT n]`；
+/// 多表按 `BeforeFrom` 重建 `DELETE … t1, t2 FROM <table_refs> [WHERE …]`
+/// 或 `DELETE … FROM t1, t2 USING <table_refs> [WHERE …]`。
 fn delete_sql(d: &DeleteStmt) -> String {
     let mut out = String::new();
     if let Some(w) = &d.with {
         out.push_str(&with_sql(w));
         out.push(' ');
     }
-    out.push_str("DELETE FROM ");
-    out.push_str(&table_refs_sql(&d.table_refs));
+    out.push_str("DELETE");
+    if let Some(p) = priority_kw(d.priority) {
+        out.push(' ');
+        out.push_str(p);
+    }
+    if d.quick {
+        out.push_str(" QUICK");
+    }
+    if d.ignore_err {
+        out.push_str(" IGNORE");
+    }
+    if d.is_multi_table {
+        let tables = d.tables.as_ref().map(delete_table_list_sql).unwrap_or_else(|| {
+            "/* unsupported: multi-table DELETE without table list */".to_string()
+        });
+        if d.before_from {
+            out.push(' ');
+            out.push_str(&tables);
+            out.push_str(" FROM ");
+        } else {
+            out.push_str(" FROM ");
+            out.push_str(&tables);
+            out.push_str(" USING ");
+        }
+        out.push_str(&table_refs_sql(&d.table_refs));
+    } else {
+        out.push_str(" FROM ");
+        out.push_str(&table_refs_sql(&d.table_refs));
+    }
     if let Some(w) = &d.where_clause {
         out.push_str(" WHERE ");
         out.push_str(&expr_sql(w));
@@ -638,6 +686,25 @@ fn delete_sql(d: &DeleteStmt) -> String {
         out.push_str(&limit_sql(lim));
     }
     out
+}
+
+/// `mysql.PriorityEnum` → 关键字；`NoPriority` 不输出。
+fn priority_kw(p: super::ast::Priority) -> Option<&'static str> {
+    match p {
+        super::ast::Priority::NoPriority => None,
+        super::ast::Priority::LowPriority => Some("LOW_PRIORITY"),
+        super::ast::Priority::HighPriority => Some("HIGH_PRIORITY"),
+        super::ast::Priority::DelayedPriority => Some("DELAYED"),
+    }
+}
+
+/// `DeleteTableList` → `t1, t2`（多表删除左值清单）。
+fn delete_table_list_sql(l: &super::ast::DeleteTableList) -> String {
+    if l.tables.is_empty() {
+        return "/* unsupported: empty DELETE table list */".to_string();
+    }
+    let names: Vec<String> = l.tables.iter().map(table_name_sql).collect();
+    names.join(", ")
 }
 
 /// `[]ast.Assignment` → `col = expr, …`。
@@ -689,8 +756,41 @@ fn cte_sql(c: &CommonTableExpression) -> String {
 }
 
 fn select_sql(sel: &SelectStmt) -> String {
-    if sel.kind != SelectStmtKind::Select {
+    if sel.kind == SelectStmtKind::Values {
         return format!("/* unsupported: SelectStmt kind {:?} */", sel.kind);
+    }
+    if sel.kind == SelectStmtKind::Table {
+        // `TABLE t [ORDER BY …] [LIMIT n]`：上游 `Kind=Table` + 通配字段 +
+        // 单表 `From`；canonical 重建为 `TABLE` 形态（改写成 `SELECT * FROM`
+        // 会改变 `Kind`，破坏 AST 同构）。
+        let mut out = String::from("TABLE ");
+        let table = match sel.from.as_ref() {
+            Some(tr) => match (tr.table_refs.left.as_deref(), tr.table_refs.right.as_deref()) {
+                (Some(ResultSetNode::TableSource(ts)), None)
+                    if ts.as_name.is_empty() && tr.table_refs.on.is_none()
+                        && tr.table_refs.r#using.is_empty()
+                        && !tr.table_refs.natural_join
+                        && !tr.table_refs.straight_join =>
+                {
+                    ts.table_name().map(table_name_sql)
+                }
+                _ => None,
+            },
+            None => None,
+        };
+        match table {
+            Some(t) => out.push_str(&t),
+            None => return "/* unsupported: TABLE statement without single table */".to_string(),
+        }
+        if let Some(ob) = &sel.order_by {
+            out.push_str(" ORDER BY ");
+            out.push_str(&order_by_sql(ob));
+        }
+        if let Some(lim) = &sel.limit {
+            out.push_str(" LIMIT ");
+            out.push_str(&limit_sql(lim));
+        }
+        return with_wrap(sel, out);
     }
     let mut out = String::from("SELECT");
     // SELECT 选项：DISTINCT 优先于显式 ALL（上游 Restore 同序）。
@@ -736,6 +836,12 @@ fn select_sql(sel: &SelectStmt) -> String {
     // - `WITH … (SELECT …)`：with_before_braces = true；
     // - `(WITH … SELECT …)`：is_in_braces = true 且 with_before_braces = false；
     // - 顶层 `WITH … SELECT …`：两者皆 false。
+    with_wrap(sel, out)
+}
+
+/// 按 `SelectStmt.with` / `with_before_braces` / `is_in_braces` 包裹已渲染的
+/// 查询主体（`SELECT …` 或 `TABLE …`）。
+fn with_wrap(sel: &SelectStmt, out: String) -> String {
     match (&sel.with, sel.with_before_braces, sel.is_in_braces) {
         (Some(w), true, _) => format!("{} ({out})", with_sql(w)),
         (Some(w), false, true) => format!("({} {out})", with_sql(w)),
@@ -1090,6 +1196,7 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::ExistsSubqueryExpr(_)
         | Expr::PositionExpr(_)
         | Expr::ParenthesesExpr(_)
+        | Expr::RowExpr(_)
         | Expr::Empty => PREC_ATOM,
     }
 }
@@ -1121,6 +1228,14 @@ fn expr_node_sql(e: &Expr) -> String {
         },
         Expr::UnaryOperationExpr(u) => unary_sql(u),
         Expr::ParenthesesExpr(p) => format!("({})", expr_sql(&p.expr)),
+        Expr::RowExpr(r) => {
+            if r.values.len() < 2 {
+                // 解析只产生 ≥2 项的行构造器（单项是 ParenthesesExpr）。
+                return "/* unsupported: row constructor with <2 values */".to_string();
+            }
+            let values: Vec<String> = r.values.iter().map(expr_sql).collect();
+            format!("({})", values.join(", "))
+        }
         Expr::IsNullExpr(n) => {
             format!("{} IS {}NULL", expr_sql(&n.expr), not_kw(n.not))
         }
@@ -1422,12 +1537,46 @@ fn aggregate_sql(a: &AggregateFuncExpr) -> String {
         // 上游 `COUNT(*)` 与 `COUNT(1)` 同构（合成 ValueExpr(1)），canonical
         // 统一输出 `COUNT(*)`。
         "COUNT(*)".to_string()
+    } else if a.f.eq_ignore_ascii_case("group_concat") {
+        group_concat_sql(a)
     } else {
         let args: Vec<String> = a.args.iter().map(expr_sql).collect();
         let distinct = if a.distinct { "DISTINCT " } else { "" };
         format!("{name}({distinct}{})", args.join(", "))
     };
     filter_sql(&core, a.filter.as_deref())
+}
+
+/// `GROUP_CONCAT` 的内部重建：上游把 `SEPARATOR` 的值作为**最后一个实参**
+/// 存进 `Args`，聚合内 `ORDER BY` 存进 `order`。canonical 输出
+/// `GROUP_CONCAT([DISTINCT ]expr, … [ORDER BY …] [SEPARATOR 'x'])`；
+/// 缺省分隔符 `','` 省略 `SEPARATOR`（再解析仍合成同一 `ValueExpr`，
+/// 其 `offset` 恒 0）。
+fn group_concat_sql(a: &AggregateFuncExpr) -> String {
+    if a.args.is_empty() {
+        return "/* unsupported: GROUP_CONCAT without arguments */".to_string();
+    }
+    let (sep, body) = a.args.split_last().expect("non-empty arguments");
+    let mut out = String::from("GROUP_CONCAT(");
+    if a.distinct {
+        out.push_str("DISTINCT ");
+    }
+    let args: Vec<String> = body.iter().map(expr_sql).collect();
+    out.push_str(&args.join(", "));
+    if let Some(ob) = &a.order {
+        out.push_str(" ORDER BY ");
+        out.push_str(&order_by_sql(ob));
+    }
+    let is_default_sep = matches!(
+        sep,
+        Expr::ValueExpr(ValueExpr { value: Value::Str(s), .. }) if s == ","
+    );
+    if !is_default_sep {
+        out.push_str(" SEPARATOR ");
+        out.push_str(&expr_sql(sep));
+    }
+    out.push(')');
+    out
 }
 
 /// `FILTER (WHERE …)` 后缀（adapt 扩展；`None` 不输出）。
@@ -1649,6 +1798,15 @@ fn value_sql(v: &ValueExpr) -> String {
         Value::Bool(true) => "TRUE".to_string(),
         Value::Bool(false) => "FALSE".to_string(),
         Value::Null => "NULL".to_string(),
+        // `ast.BinaryLiteral`：canonical 统一 `0x<digits>`（大写数字串，
+        // `X'…'` 输入也归一到此拼写）；空值只能用 `X''`（`0x` 不可解析）。
+        Value::Hex(digits) => {
+            if digits.is_empty() {
+                "X''".to_string()
+            } else {
+                format!("0x{digits}")
+            }
+        }
     }
 }
 
@@ -1693,6 +1851,8 @@ const KEYWORDS: &[&str] = &[
     "WINDOW", "ROWS", "RANGE", "GROUPS", "CURRENT", "UNBOUNDED", "PRECEDING", "FOLLOWING",
     "UNKNOWN", "ROW_NUMBER", "RANK", "DENSE_RANK", "CUME_DIST", "PERCENT_RANK", "NTILE", "LEAD",
     "LAG", "FIRST_VALUE", "LAST_VALUE", "NTH_VALUE", "RESPECT", "NULLS", "FIRST", "LAST", "MOD",
+    // DML/查询杂项片：`GROUP_CONCAT(… SEPARATOR '…')` 的保留字。
+    "SEPARATOR",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

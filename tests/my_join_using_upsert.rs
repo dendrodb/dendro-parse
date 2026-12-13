@@ -4,7 +4,7 @@
 //! `INSERT/UPDATE IGNORE`、`UPDATE/DELETE … [ORDER BY] [LIMIT]`。
 //!
 //! 断言 canonical unparse 与 `parse -> unparse -> parse` 的 AST（含字节
-//! offset）同构；负例覆盖显式 Unsupported（多表 DML / DELETE IGNORE）与
+//! offset）同构；负例覆盖显式 Unsupported 与
 //! 语法拒绝（FULL JOIN 缺 ON/USING、NATURAL JOIN 带 ON、USING 空清单）。
 //!
 //! 账本：`docs/ACTION-TRANSLATION-MYSQL.md`（JOIN 扩展与 DML 扩展）。
@@ -108,15 +108,6 @@ fn assert_reparse_stable(sql: &str) -> String {
     assert_eq!(text, text2, "unparse is not a fixed point for {sql:?}");
     assert_eq!(b, parse_ok(&text2), "canonical AST unstable for {sql:?}");
     text
-}
-
-fn unsupported(sql: &str) -> (String, usize, usize) {
-    match parse(sql) {
-        Err(ParseError::Unsupported { production, span }) => {
-            (production, span.start.offset, span.end.offset)
-        }
-        other => panic!("expected Unsupported for {sql:?}, got {other:?}"),
-    }
 }
 
 fn assert_syntax_error(sql: &str) {
@@ -471,24 +462,8 @@ fn canonical_end_to_end() {
 
 #[test]
 fn negative_rejects_and_syntax() {
-    // 多表 DML 仍显式拒绝。
-    assert_eq!(
-        unsupported("UPDATE t1, t2 SET x = 1"),
-        ("multi-table UPDATE".to_string(), 0, 6)
-    );
-    assert_eq!(
-        unsupported("DELETE t1 FROM t1 JOIN t2 ON a = b"),
-        ("multi-table DELETE".to_string(), 0, 6)
-    );
-    assert_eq!(
-        unsupported("DELETE FROM t1 USING t1 JOIN t2 ON a = b"),
-        ("multi-table DELETE (USING)".to_string(), 0, 6)
-    );
-    // DELETE IGNORE 仍显式拒绝。
-    assert_eq!(
-        unsupported("DELETE IGNORE FROM t"),
-        ("DELETE IGNORE".to_string(), 7, 13)
-    );
+    // 多表 DML 与 DELETE IGNORE 自 DML/查询杂项片起支持（见
+    // `tests/my_dml_misc_roundtrip.rs`）。
 
     // FULL JOIN 需要 ON/USING；NATURAL JOIN 不接受 ON；USING 不能为空。
     for sql in [

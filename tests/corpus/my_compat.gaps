@@ -9,28 +9,18 @@ parse	CREATE TABLE t (a SET('a', 'b'))	unsupported production `SET type` at 1:19
 parse	CREATE TABLE t (a VECTOR(3))	unsupported production `VECTOR type` at 1:19-25
 parse	CREATE TABLE t (a YEAR)	unsupported production `YEAR type` at 1:19-23
 parse	CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION	syntax error at 1:32-40: syntax error
-parse	DELETE FROM t1 USING t1 JOIN t2 ON TRUE	unsupported production `multi-table DELETE (USING)` at 1:1-7
-parse	DELETE IGNORE FROM t WHERE a = 1	unsupported production `DELETE IGNORE` at 1:8-14
-parse	DELETE t1 FROM t1 JOIN t2 ON TRUE	unsupported production `multi-table DELETE` at 1:1-7
-parse	SELECT (1, 2)	unsupported production `row constructor` at 1:8-9
 parse	SELECT * FROM (SELECT 1)	unsupported production `derived table without alias` at 1:15-25
 parse	SELECT * FROM (t1)	unsupported production `parenthesized table reference in FROM` at 1:15-16
 parse	SELECT * FROM f()	unsupported production `table function in FROM` at 1:15-16
 parse	SELECT * FROM t1 JOIN (SELECT 1) ON TRUE	unsupported production `derived table without alias` at 1:23-33
-parse	SELECT 0x1f	unsupported production `hexadecimal/bit literal` at 1:8-12
-parse	SELECT 1 FROM DUAL	unsupported production `SELECT ... FROM DUAL` at 1:1-14
-parse	SELECT 1 UNION TABLE t	unsupported production `TABLE statement` at 1:16-21
 parse	SELECT CAST(a AS BIT)	syntax error at 1:18-21: syntax error
 parse	SELECT CAST(a AS DOUBLE)	unsupported production `CAST target type (DOUBLE)` at 1:18-24
 parse	SELECT CAST(a AS FLOAT)	unsupported production `CAST target type (FLOAT)` at 1:18-23
 parse	SELECT CAST(a AS JSON)	unsupported production `CAST target type (JSON)` at 1:18-22
-parse	SELECT GROUP_CONCAT(a ORDER BY b) FROM t	unsupported production `aggregate function GROUP_CONCAT (ORDER BY inside aggregate)` at 1:8-20
 parse	SELECT a COLLATE utf8_bin	unsupported production `COLLATE` at 1:8-9
 parse	SELECT db.f(1)	unsupported production `schema-qualified function call` at 1:8-10
 parse	SELECT foo(VARIADIC a)	unsupported production `VARIADIC function argument` at 1:12-20
 parse	SELECT foo(a => 1)	unsupported production `named function argument (=>)` at 1:14-16
 parse	SELECT foo(a) FILTER (WHERE a > 0)	unsupported production `function call FILTER clause` at 1:8-14
 parse	SELECT t.* FROM t	unsupported production `qualified wildcard (t.*)` at 1:8-9
-parse	TABLE t	unsupported production `TABLE statement` at 1:1-6
-parse	UPDATE t1, t2 SET x = 1	unsupported production `multi-table UPDATE` at 1:1-7
 parse	VALUES ROW(1)	unsupported production `VALUES statement` at 1:1-7
