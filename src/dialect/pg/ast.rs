@@ -142,6 +142,20 @@ pub enum Node {
     IntoClause(Box<IntoClause>),
     /// `ALTER … RENAME`（`RenameStmt`）。
     RenameStmt(Box<RenameStmt>),
+    /// 别名节点（`T_Alias`；`func_alias_clause` 的二元素 List 以
+    /// `[Node::Alias|Node::Empty, Node::List(coldeflist)]` 携带，第十九片）。
+    Alias(Alias),
+    /// 函数表（`RangeFunction`：`FROM f()` / `ROWS FROM (…)` [WITH ORDINALITY]，
+    /// 第十九片）。
+    RangeFunction(Box<RangeFunction>),
+    /// 锁定子句（`LockingClause`：`FOR UPDATE [OF …] [NOWAIT|SKIP LOCKED]`，
+    /// `SelectStmt.lockingClause` 元素，第十九片）。
+    LockingClause(Box<LockingClause>),
+    /// 分组集（`GroupingSet`：`GROUP BY ()` / `ROLLUP(…)` / `CUBE(…)` /
+    /// `GROUPING SETS(…)`，第十九片）。
+    GroupingSet(Box<GroupingSet>),
+    /// `GROUPING(…)` 函数（`GroupingFunc`，第十九片）。
+    GroupingFunc(Box<GroupingFunc>),
 }
 
 impl Node {
@@ -217,6 +231,10 @@ pub struct SelectStmt {
     pub limit_count: Box<Node>,
     /// `limitOption`（上游 `LimitOption`）。
     pub limit_option: LimitOption,
+    /// `lockingClause`（`FOR UPDATE [OF …] [NOWAIT|SKIP LOCKED]` 等；
+    /// 元素为 `Node::LockingClause`，无则空。第十九片起建模，
+    /// `insert_select_options` 按上游语义挂载）。
+    pub locking_clause: Vec<Node>,
     /// `op`（`SetOperation`；叶子 SELECT 为 `None`，集合运算节点为
     /// `Union`/`Intersect`/`Except`）。
     pub op: SetOperation,
@@ -234,11 +252,11 @@ pub struct SelectStmt {
 
 impl SelectStmt {
     /// 上游 `insertSelectOptions()` 的本子集镜像：把 `ORDER BY` / `LIMIT` /
-    /// `OFFSET` 插入已构造的 `SelectStmt`。
+    /// `OFFSET` / 锁定子句插入已构造的 `SelectStmt`。
     ///
     /// 上游的检查逐条保留（多 ORDER BY / 多 OFFSET / 多 LIMIT / 多 limit option、
-    /// `WITH TIES` 必须带 `ORDER BY`、多 `WITH`）。锁定子句（`FOR UPDATE` 等）
-    /// 未建模：非空即返回错误（调用方转成 `yyerror`），不静默丢弃。
+    /// `WITH TIES` 必须带 `ORDER BY`、多 `FOR UPDATE`、多 `WITH`），检查顺序与
+    /// 上游一致（ORDER BY → OFFSET/LIMIT/limitOption → lockClause → withClause）。
     /// 返回的错误消息与上游 `errmsg` 文案一致。
     pub fn insert_select_options(
         &mut self,
@@ -252,17 +270,6 @@ impl SelectStmt {
                 return Err("multiple ORDER BY clauses not allowed");
             }
             self.sort_clause = sort_clause;
-        }
-        if !locking_clause.is_empty() {
-            return Err("locking clause is not supported");
-        }
-        if let Some(with_clause) = with_clause {
-            if !with_clause.is_empty() {
-                if !self.with_clause.is_empty() {
-                    return Err("multiple WITH clauses not allowed");
-                }
-                self.with_clause = with_clause;
-            }
         }
         if let Some(limit) = limit {
             if !limit.limit_offset.is_empty() {
@@ -285,6 +292,20 @@ impl SelectStmt {
                     return Err("WITH TIES cannot be specified without ORDER BY clause");
                 }
                 self.limit_option = limit.limit_option;
+            }
+        }
+        if !locking_clause.is_empty() {
+            if !self.locking_clause.is_empty() {
+                return Err("multiple FOR UPDATE clauses not allowed");
+            }
+            self.locking_clause = locking_clause;
+        }
+        if let Some(with_clause) = with_clause {
+            if !with_clause.is_empty() {
+                if !self.with_clause.is_empty() {
+                    return Err("multiple WITH clauses not allowed");
+                }
+                self.with_clause = with_clause;
             }
         }
         Ok(())
@@ -484,15 +505,15 @@ pub struct ColumnRef {
 
 /// PG `Alias`（`FROM t AS x` 的表别名）。
 ///
-/// 上游 `colnames` 是 `List *`（列别名表）；本片 `alias_clause` 只直译
-/// `AS ColId` / `ColId`，带列别名表的两个产生式显式拒绝，因此 `colnames`
-/// 恒为空（保留字段以便后续翻译）。
+/// 上游 `colnames` 是 `List *`（列别名表，元素为 String）；第十九片起
+/// `alias_clause` 的列别名表形态（`AS x(a, b)` / `x(a, b)`）与函数表的
+/// `func_alias_clause` 已直译，`colnames` 元素为 `Node::String`。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Alias {
     /// `aliasname`。
     pub aliasname: String,
-    /// `colnames`（`AS x(a, b)`；本片未支持，恒为空）。
-    pub colnames: Vec<String>,
+    /// `colnames`（`AS x(a, b)` 的列别名表；无则空）。
+    pub colnames: Vec<Node>,
 }
 
 /// PG `RangeVar`（FROM 中的基表引用）。
@@ -1682,13 +1703,178 @@ pub struct CurrentOfExpr {
 /// `docs/DEVIATIONS.md` D-36），不影响语义/重建。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RangeSubselect {
-    /// `lateral`（`LATERAL` 显式拒绝，正常路径恒为 `false`）。
+    /// `lateral`（第十九片起 `LATERAL (subquery)` 已直译，正常路径可 `true`）。
     pub lateral: bool,
     /// `subquery`（子查询）。
     pub subquery: Box<Node>,
     /// `alias`（用户书写的别名；无则 `None`）。
     pub alias: Option<Alias>,
     /// `(` 的起始字节偏移（受控扩展；上游无此字段）。
+    pub location: i32,
+}
+
+/// PG `RangeFunction`（`FROM f()` / `LATERAL f()` / `ROWS FROM (…)`，
+/// `parsenodes.h`）。
+///
+/// `functions` 元素是上游 `(funcexpr, coldeflist)` 二元 `List` 的镜像
+/// `Node::List([funcexpr, Node::List(coldeflist)])`（coldeflist 为
+/// `Node::ColumnDef` 列表；NIL = 空 `Node::List`）。`alias` /
+/// `coldeflist`（整个函数表级的列定义表）由 `table_ref` 动作从
+/// `func_alias_clause` 装配。上游无 `location` 字段，本镜像同样不加。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RangeFunction {
+    /// `lateral`（`LATERAL f()` / `LATERAL ROWS FROM (…)`）。
+    pub lateral: bool,
+    /// `ordinality`（`WITH ORDINALITY`）。
+    pub ordinality: bool,
+    /// `is_rowsfrom`（`ROWS FROM (…)` 书写形态）。
+    pub is_rowsfrom: bool,
+    /// `functions`（`(funcexpr, coldeflist)` 对列表；非 `ROWS FROM` 恰好一个）。
+    pub functions: Vec<Node>,
+    /// `alias`（表别名；无则 `None`）。
+    pub alias: Option<Alias>,
+    /// `coldeflist`（整个函数表的列定义表；无则空）。
+    pub coldeflist: Vec<Node>,
+}
+
+/// PG `LockClauseStrength`（`FOR [UPDATE|NO KEY UPDATE|SHARE|KEY SHARE]`；
+/// 判别值与上游枚举序号一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LockClauseStrength {
+    /// `LCS_NONE`（上游哨兵；语法不可达）。
+    #[default]
+    None,
+    /// `LCS_FORKEYSHARE`（`FOR KEY SHARE`）。
+    ForKeyShare,
+    /// `LCS_FORSHARE`（`FOR SHARE`）。
+    ForShare,
+    /// `LCS_FORNOKEYUPDATE`（`FOR NO KEY UPDATE`）。
+    ForNoKeyUpdate,
+    /// `LCS_FORUPDATE`（`FOR UPDATE`）。
+    ForUpdate,
+}
+
+impl LockClauseStrength {
+    /// 上游枚举数值（`for_locking_strength` 的 `<ival>` 载荷）。
+    pub fn code(self) -> i64 {
+        match self {
+            LockClauseStrength::None => 0,
+            LockClauseStrength::ForKeyShare => 1,
+            LockClauseStrength::ForShare => 2,
+            LockClauseStrength::ForNoKeyUpdate => 3,
+            LockClauseStrength::ForUpdate => 4,
+        }
+    }
+
+    /// 由 `for_locking_strength` 的 `<ival>` 载荷还原（上游枚举数值）。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => LockClauseStrength::ForKeyShare,
+            2 => LockClauseStrength::ForShare,
+            3 => LockClauseStrength::ForNoKeyUpdate,
+            4 => LockClauseStrength::ForUpdate,
+            _ => LockClauseStrength::None,
+        }
+    }
+}
+
+/// PG `LockWaitPolicy`（`[NOWAIT|SKIP LOCKED]`；判别值与上游枚举序号一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LockWaitPolicy {
+    /// `LockWaitBlock`（缺省：等待锁）。
+    #[default]
+    Block,
+    /// `LockWaitSkip`（`SKIP LOCKED`）。
+    Skip,
+    /// `LockWaitError`（`NOWAIT`）。
+    Error,
+}
+
+impl LockWaitPolicy {
+    /// 上游枚举数值（`opt_nowait_or_skip` 的 `<ival>` 载荷）。
+    pub fn code(self) -> i64 {
+        match self {
+            LockWaitPolicy::Block => 0,
+            LockWaitPolicy::Skip => 1,
+            LockWaitPolicy::Error => 2,
+        }
+    }
+
+    /// 由 `opt_nowait_or_skip` 的 `<ival>` 载荷还原（上游枚举数值）。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => LockWaitPolicy::Skip,
+            2 => LockWaitPolicy::Error,
+            _ => LockWaitPolicy::Block,
+        }
+    }
+}
+
+/// PG `LockingClause`（`SelectStmt.lockingClause` 元素，`parsenodes.h`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LockingClause {
+    /// `lockedRels`（`OF` 的表引用列表，元素为 `Node::RangeVar`；空 = 全表）。
+    pub locked_rels: Vec<Node>,
+    /// `strength`。
+    pub strength: LockClauseStrength,
+    /// `waitPolicy`。
+    pub wait_policy: LockWaitPolicy,
+}
+
+/// PG `GroupingSetKind`（`parsenodes.h`；判别值与上游枚举序号一致）。
+///
+/// 解析期只产出 `Empty` / `Rollup` / `Cube` / `Sets`（`Simple`/`Multi` 是
+/// 分析阶段的产物）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroupingSetKind {
+    /// `GROUPING_SET_EMPTY`（`GROUP BY ()`）。
+    #[default]
+    Empty,
+    /// `GROUPING_SET_SIMPLE`（分析阶段产物；解析期不可达）。
+    Simple,
+    /// `GROUPING_SET_ROLLUP`（`ROLLUP(…)`）。
+    Rollup,
+    /// `GROUPING_SET_CUBE`（`CUBE(…)`）。
+    Cube,
+    /// `GROUPING_SET_SETS`（`GROUPING SETS(…)`）。
+    Sets,
+    /// `GROUPING_SET_MULTI`（分析阶段产物；解析期不可达）。
+    Multi,
+}
+
+/// PG `GroupingSet`（`group_by_item` 的 grouping set 族产物）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GroupingSet {
+    /// `kind`。
+    pub kind: GroupingSetKind,
+    /// `content`（表达式或内层 `GroupingSet` 列表；`Empty` 为空）。
+    pub content: Vec<Node>,
+    /// 分组集起始字节偏移（`makeGroupingSet` 的 `location`）。
+    pub location: i32,
+}
+
+/// `makeGroupingSet()` 的镜像：构造 `Node::GroupingSet`。
+pub fn make_grouping_set(kind: GroupingSetKind, content: Vec<Node>, location: i32) -> Node {
+    Node::GroupingSet(Box::new(GroupingSet {
+        kind,
+        content,
+        location,
+    }))
+}
+
+/// PG `GroupingFunc`（`GROUPING(…)` 函数，`parsenodes.h`）。
+///
+/// 解析期只填 `args` / `location`；`refs` / `coltypes` 由分析阶段填充
+/// （上游同），解析期恒空。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GroupingFunc {
+    /// `args`（实参表达式列表）。
+    pub args: Vec<Node>,
+    /// `refs`（分析阶段填充；解析期恒空）。
+    pub refs: Vec<Node>,
+    /// `coltypes`（分析阶段填充；解析期恒空）。
+    pub coltypes: Vec<Node>,
+    /// `GROUPING` 关键字起始字节偏移。
     pub location: i32,
 }
 
@@ -2484,6 +2670,17 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::AlterTableCmd(_)
         | Node::IndexElem(_) => false,
         Node::ColumnRef(_) | Node::AConst(_) | Node::String(_) | Node::AStar | Node::Empty => false,
+        // 第十九片：别名节点（func_alias_clause 瞬态载体）、函数表（列定义
+        // 内无表引用子查询形态）、锁定子句与分组集族（列名/表达式，不含
+        // 子查询形态的 FROM 项）均不携带 `FROM x` 形态的关系引用。
+        Node::Alias(_) => false,
+        Node::RangeFunction(rf) => rf.functions.iter().any(|n| query_references_relation(n, name)),
+        Node::LockingClause(l) => l
+            .locked_rels
+            .iter()
+            .any(|n| query_references_relation(n, name)),
+        Node::GroupingSet(g) => g.content.iter().any(|n| query_references_relation(n, name)),
+        Node::GroupingFunc(g) => g.args.iter().any(|n| query_references_relation(n, name)),
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

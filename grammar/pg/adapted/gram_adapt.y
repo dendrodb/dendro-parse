@@ -17067,15 +17067,15 @@ opt_nowait:	NOWAIT							{
 opt_nowait_or_skip:
 			NOWAIT							{
 // C:  $$ = LockWaitError;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::LockWaitPolicy::Error.code() as i64;
 }
 			| SKIP LOCKED					{
 // C:  $$ = LockWaitSkip;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::LockWaitPolicy::Skip.code() as i64;
 }
 			| /*EMPTY*/						{
 // C:  $$ = LockWaitBlock;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::LockWaitPolicy::Block.code() as i64;
 }
 		;
 
@@ -17908,9 +17908,20 @@ $$ = $1;
 // C: 					n->fromClause = list_make1($2);
 // C: 					$$ = (Node *) n;
 
-  // TABLE relation_expr 未翻译：显式拒绝（避免静默得到空 SelectStmt）。
-  yyerror(&yyflocs[(1) - 1], "TABLE is not supported");
-  YYERROR();
+// TABLE t = SELECT * FROM t：合成目标列的 location 恒为 -1（上游同），
+// unparse 依据该哨兵还原 `TABLE` 书写形态。
+let mut cr = ast::ColumnRef::default();
+cr.fields = vec![ast::Node::AStar];
+cr.location = -1;
+let mut rt = ast::ResTarget::default();
+rt.name = None;
+rt.val = Box::new(ast::Node::ColumnRef(cr));
+rt.location = -1;
+let rel: ast::RangeVar = $2;
+let mut n = ast::SelectStmt::default();
+n.target_list = vec![ast::Node::ResTarget(rt)];
+n.from_clause = vec![ast::Node::RangeVar(rel)];
+$$ = ast::Node::SelectStmt(Box::new(n));
 }
 			| select_clause UNION set_quantifier select_clause
 				{
@@ -18231,10 +18242,20 @@ into_clause:
 // C: 					$$->tableSpaceName = NULL;
 // C: 					$$->viewQuery = NULL;
 // C: 					$$->skipData = false;
-  // SELECT INTO（IntoClause）未翻译：显式拒绝，不静默丢目标表。
-  yyerror(&yyflocs[(1) - 1], "INTO clause in SELECT is not supported");
-  YYERROR();
-  $$ = None;
+
+// SELECT INTO（IntoClause）：rel 来自 OptTempTableName（含
+// relpersistence）；其余字段为上游缺省值（colNames/options NIL、
+// ONCOMMIT_NOOP、tableSpaceName NULL、viewQuery NULL、skipData false）。
+let rel: ast::RangeVar = $2;
+let mut ic = ast::IntoClause::default();
+ic.rel = rel;
+ic.col_names = Vec::new();
+ic.options = Vec::new();
+ic.on_commit = ast::OnCommitAction::Noop;
+ic.table_space_name = None;
+ic.view_query = Box::new(ast::Node::Empty);
+ic.skip_data = false;
+$$ = Some(Box::new(ast::Node::IntoClause(Box::new(ic))));
 }
 			| /*EMPTY*/
 				{
@@ -18254,7 +18275,10 @@ OptTempTableName:
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $3;
+rv.inh = true;
+rv.relpersistence = 't';
+$$ = rv;
 }
 			| TEMP opt_table qualified_name
 				{
@@ -18262,7 +18286,10 @@ OptTempTableName:
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $3;
+rv.inh = true;
+rv.relpersistence = 't';
+$$ = rv;
 }
 			| LOCAL TEMPORARY opt_table qualified_name
 				{
@@ -18270,7 +18297,10 @@ OptTempTableName:
 // C: 					$$ = $4;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $4;
+rv.inh = true;
+rv.relpersistence = 't';
+$$ = rv;
 }
 			| LOCAL TEMP opt_table qualified_name
 				{
@@ -18278,7 +18308,10 @@ OptTempTableName:
 // C: 					$$ = $4;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $4;
+rv.inh = true;
+rv.relpersistence = 't';
+$$ = rv;
 }
 			| GLOBAL TEMPORARY opt_table qualified_name
 				{
@@ -18289,7 +18322,12 @@ OptTempTableName:
 // C: 					$$ = $4;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 ereport(WARNING)（GLOBAL 弃用）不进 AST；本镜像无 warning 通道，
+// 接受该形态并保留相同 AST（受控偏差，见账本 §4.18）。
+let mut rv: ast::RangeVar = $4;
+rv.inh = true;
+rv.relpersistence = 't';
+$$ = rv;
 }
 			| GLOBAL TEMP opt_table qualified_name
 				{
@@ -18300,7 +18338,11 @@ OptTempTableName:
 // C: 					$$ = $4;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 同上：GLOBAL 弃用告警不进 AST（受控偏差）。
+let mut rv: ast::RangeVar = $4;
+rv.inh = true;
+rv.relpersistence = 't';
+$$ = rv;
 }
 			| UNLOGGED opt_table qualified_name
 				{
@@ -18308,7 +18350,10 @@ OptTempTableName:
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_UNLOGGED;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $3;
+rv.inh = true;
+rv.relpersistence = 'u';
+$$ = rv;
 }
 			| TABLE qualified_name
 				{
@@ -18316,7 +18361,10 @@ OptTempTableName:
 // C: 					$$ = $2;
 // C: 					$$->relpersistence = RELPERSISTENCE_PERMANENT;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $2;
+rv.inh = true;
+rv.relpersistence = 'p';
+$$ = rv;
 }
 			| qualified_name
 				{
@@ -18324,7 +18372,10 @@ OptTempTableName:
 // C: 					$$ = $1;
 // C: 					$$->relpersistence = RELPERSISTENCE_PERMANENT;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut rv: ast::RangeVar = $1;
+rv.inh = true;
+rv.relpersistence = 'p';
+$$ = rv;
 }
 		;
 
@@ -18420,9 +18471,20 @@ sortby:		a_expr USING qual_all_Op opt_nulls_order
 // C: 					$$->sortby_nulls = $4;
 // C: 					$$->useOp = $3;
 // C: 					$$->location = @3;
-  // ORDER BY ... USING <op>（qual_all_Op/操作符名族）未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "ORDER BY USING operator is not supported");
-  YYERROR();
+
+// ORDER BY … USING <op>：useOp 为 qual_all_Op 的运算符名列表
+// （单段 = [String(op)]，OPERATOR (schema.op) = 限定名列表），
+// location = 运算符起点（@3）。
+let expr: ast::Node = $1;
+let use_op: Vec<ast::Node> = $3;
+let nulls = ast::SortByNulls::from_code($4);
+let mut sb = ast::SortBy::default();
+sb.node = Box::new(expr);
+sb.sortby_dir = ast::SortByDir::Using;
+sb.sortby_nulls = nulls;
+sb.use_op = use_op;
+sb.location = @3.first as i32;
+$$ = sb;
 }
 			| a_expr opt_asc_desc opt_nulls_order
 				{
@@ -18812,27 +18874,19 @@ $$ = $1;
 }
 			| empty_grouping_set					{
 // C:  $$ = $1;
-  // GROUP BY ()（GroupingSet EMPTY）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "grouping set in GROUP BY is not supported");
-  YYERROR();
+$$ = $1;
 }
 			| cube_clause							{
 // C:  $$ = $1;
-  // GROUP BY CUBE（GroupingSet）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "CUBE in GROUP BY is not supported");
-  YYERROR();
+$$ = $1;
 }
 			| rollup_clause							{
 // C:  $$ = $1;
-  // GROUP BY ROLLUP（GroupingSet）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "ROLLUP in GROUP BY is not supported");
-  YYERROR();
+$$ = $1;
 }
 			| grouping_sets_clause					{
 // C:  $$ = $1;
-  // GROUP BY GROUPING SETS（GroupingSet）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "GROUPING SETS in GROUP BY is not supported");
-  YYERROR();
+$$ = $1;
 }
 		;
 
@@ -18841,10 +18895,8 @@ empty_grouping_set:
 				{
 
 // C: 					$$ = (Node *) makeGroupingSet(GROUPING_SET_EMPTY, NIL, @1);
-  // 空 grouping set（GROUP BY ()）未翻译：显式拒绝（由 group_by_item 兜底，
-  // 这里再报一次，防止直接归约路径静默变成 Node::Empty）。
-  yyerror(&yyflocs[(1) - 1], "empty grouping set in GROUP BY is not supported");
-  YYERROR();
+
+$$ = ast::make_grouping_set(ast::GroupingSetKind::Empty, Vec::new(), @1.first as i32);
 }
 		;
 
@@ -18859,9 +18911,9 @@ rollup_clause:
 				{
 
 // C: 					$$ = (Node *) makeGroupingSet(GROUPING_SET_ROLLUP, $3, @1);
-  // ROLLUP（GroupingSet）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "ROLLUP in GROUP BY is not supported");
-  YYERROR();
+
+let content: Vec<ast::Node> = $3;
+$$ = ast::make_grouping_set(ast::GroupingSetKind::Rollup, content, @1.first as i32);
 }
 		;
 
@@ -18870,9 +18922,9 @@ cube_clause:
 				{
 
 // C: 					$$ = (Node *) makeGroupingSet(GROUPING_SET_CUBE, $3, @1);
-  // CUBE（GroupingSet）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "CUBE in GROUP BY is not supported");
-  YYERROR();
+
+let content: Vec<ast::Node> = $3;
+$$ = ast::make_grouping_set(ast::GroupingSetKind::Cube, content, @1.first as i32);
 }
 		;
 
@@ -18881,9 +18933,10 @@ grouping_sets_clause:
 				{
 
 // C: 					$$ = (Node *) makeGroupingSet(GROUPING_SET_SETS, $4, @1);
-  // GROUPING SETS（GroupingSet）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "GROUPING SETS in GROUP BY is not supported");
-  YYERROR();
+
+// content 元素可以是表达式或内层 GroupingSet（group_by_item 全族）。
+let content: Vec<ast::Node> = $4;
+$$ = ast::make_grouping_set(ast::GroupingSetKind::Sets, content, @1.first as i32);
 }
 		;
 
@@ -18923,15 +18976,15 @@ $$ = Vec::new();
 for_locking_items:
 			for_locking_item						{
 // C:  $$ = list_make1($1);
-  // FOR UPDATE / FOR SHARE 等锁定子句（LockingClause）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "FOR UPDATE/SHARE is not supported");
-  YYERROR();
+let item: ast::Node = $1;
+$$ = vec![item];
 }
 			| for_locking_items for_locking_item	{
 // C:  $$ = lappend($1, $2);
-  // 锁定子句（LockingClause）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "FOR UPDATE/SHARE is not supported");
-  YYERROR();
+let mut list: Vec<ast::Node> = $1;
+let item: ast::Node = $2;
+list.push(item);
+$$ = list;
 }
 		;
 
@@ -18946,37 +18999,46 @@ for_locking_item:
 // C: 					n->waitPolicy = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// strength / waitPolicy 是 <ival> 通道上的上游枚举数值码。
+let strength = ast::LockClauseStrength::from_code($1);
+let locked_rels: Vec<ast::Node> = $2;
+let wait_policy = ast::LockWaitPolicy::from_code($3);
+let mut n = ast::LockingClause::default();
+n.locked_rels = locked_rels;
+n.strength = strength;
+n.wait_policy = wait_policy;
+$$ = ast::Node::LockingClause(Box::new(n));
 }
 		;
 
 for_locking_strength:
 			FOR UPDATE							{
 // C:  $$ = LCS_FORUPDATE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::LockClauseStrength::ForUpdate.code() as i64;
 }
 			| FOR NO KEY UPDATE					{
 // C:  $$ = LCS_FORNOKEYUPDATE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::LockClauseStrength::ForNoKeyUpdate.code() as i64;
 }
 			| FOR SHARE							{
 // C:  $$ = LCS_FORSHARE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::LockClauseStrength::ForShare.code() as i64;
 }
 			| FOR KEY SHARE						{
 // C:  $$ = LCS_FORKEYSHARE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::LockClauseStrength::ForKeyShare.code() as i64;
 }
 		;
 
 locked_rels_list:
 			OF qualified_name_list					{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let rels: Vec<ast::Node> = $2;
+$$ = rels;
 }
 			| /* EMPTY */							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -19090,9 +19152,36 @@ $$ = ast::Node::RangeVar(rv);
 // C: 					n->coldeflist = lsecond($2);
 // C: 					$$ = (Node *) n;
 
-  // 函数表（RangeFunction）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "function in FROM is not supported");
-  YYERROR();
+// 函数表（RangeFunction）：func_alias_clause 是上游二元素 List
+// [alias_or_NULL, coldeflist] 的镜像（元素 1 = Node::Alias/Node::Empty，
+// 元素 2 = Node::List）。alias / coldeflist 由本动作装配（上游同）。
+let mut rf: ast::RangeFunction = match $1 {
+    ast::Node::RangeFunction(rf) => *rf,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "internal: func_table produced no RangeFunction");
+        YYERROR();
+        ast::RangeFunction::default()
+    }
+};
+let clause: Vec<ast::Node> = $2;
+rf.alias = match clause.first() {
+    Some(ast::Node::Alias(a)) => Some(a.clone()),
+    Some(x) if x.is_empty() => None,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "internal: func_alias_clause shape");
+        YYERROR();
+        None
+    }
+};
+rf.coldeflist = match clause.get(1) {
+    Some(ast::Node::List(items)) => items.clone(),
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "internal: func_alias_clause coldeflist");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Node::RangeFunction(Box::new(rf));
 }
 			| LATERAL_P func_table func_alias_clause
 				{
@@ -19104,9 +19193,35 @@ $$ = ast::Node::RangeVar(rv);
 // C: 					n->coldeflist = lsecond($3);
 // C: 					$$ = (Node *) n;
 
-  // LATERAL 函数表未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "LATERAL function in FROM is not supported");
-  YYERROR();
+// LATERAL 函数表：与上一形态同装配，lateral = true（上游同）。
+let mut rf: ast::RangeFunction = match $2 {
+    ast::Node::RangeFunction(rf) => *rf,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "internal: func_table produced no RangeFunction");
+        YYERROR();
+        ast::RangeFunction::default()
+    }
+};
+rf.lateral = true;
+let clause: Vec<ast::Node> = $3;
+rf.alias = match clause.first() {
+    Some(ast::Node::Alias(a)) => Some(a.clone()),
+    Some(x) if x.is_empty() => None,
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "internal: func_alias_clause shape");
+        YYERROR();
+        None
+    }
+};
+rf.coldeflist = match clause.get(1) {
+    Some(ast::Node::List(items)) => items.clone(),
+    _ => {
+        yyerror(&yyflocs[(1) - 1], "internal: func_alias_clause coldeflist");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Node::RangeFunction(Box::new(rf));
 }
 			| xmltable opt_alias_clause
 				{
@@ -19165,9 +19280,16 @@ $$ = ast::Node::RangeSubselect(Box::new(n));
 // C: 					n->alias = $3;
 // C: 					$$ = (Node *) n;
 
-  // LATERAL 子查询未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "LATERAL subquery in FROM is not supported");
-  YYERROR();
+// LATERAL 子查询：lateral = true（上游同）；location 锚在 LATERAL 起点
+// （本镜像受控扩展字段，见 DEVIATIONS D-36）。
+let subquery: ast::Node = $2;
+let alias: Option<ast::Alias> = $3;
+let mut n = ast::RangeSubselect::default();
+n.lateral = true;
+n.subquery = Box::new(subquery);
+n.alias = alias;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::RangeSubselect(Box::new(n));
 }
 			| joined_table
 				{
@@ -19390,9 +19512,13 @@ alias_clause:
 // C: 					$$->aliasname = $2;
 // C: 					$$->colnames = $4;
 
-  // 列别名表（name_list）未翻译：显式拒绝，避免静默丢弃列名。
-  yyerror(&yyflocs[(1) - 1], "column alias list in FROM is not supported");
-  YYERROR();
+// 列别名表：colnames = name_list（元素 Node::String，上游 List of String）。
+let name: String = $2;
+let colnames: Vec<ast::Node> = $4;
+let mut a = ast::Alias::default();
+a.aliasname = name;
+a.colnames = colnames;
+$$ = Some(a);
 }
 			| AS ColId
 				{
@@ -19411,9 +19537,13 @@ $$ = Some(a);
 // C: 					$$->aliasname = $1;
 // C: 					$$->colnames = $3;
 
-  // 列别名表（name_list）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "column alias list in FROM is not supported");
-  YYERROR();
+// 列别名表（无 AS 书写形态）：同上装配。
+let name: String = $1;
+let colnames: Vec<ast::Node> = $3;
+let mut a = ast::Alias::default();
+a.aliasname = name;
+a.colnames = colnames;
+$$ = Some(a);
 }
 			| ColId
 				{
@@ -19472,14 +19602,23 @@ func_alias_clause:
 
 // C: 					$$ = list_make2($1, NIL);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游二元素 List [alias, NIL] 的镜像：元素 1 = Node::Alias（第十九片起
+// Alias 亦是 Node 变体），元素 2 = 空 Node::List。
+let alias: Option<ast::Alias> = $1;
+let alias_node = match alias {
+    Some(a) => ast::Node::Alias(a),
+    None => ast::Node::Empty,
+};
+$$ = vec![alias_node, ast::Node::List(Vec::new())];
 }
 			| AS '(' TableFuncElementList ')'
 				{
 
 // C: 					$$ = list_make2(NULL, $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// [NULL, coldeflist]：仅列定义表、无表别名。
+let coldefs: Vec<ast::Node> = $3;
+$$ = vec![ast::Node::Empty, ast::Node::List(coldefs)];
 }
 			| AS ColId '(' TableFuncElementList ')'
 				{
@@ -19489,7 +19628,11 @@ func_alias_clause:
 // C: 					a->aliasname = $2;
 // C: 					$$ = list_make2(a, $4);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $2;
+let coldefs: Vec<ast::Node> = $4;
+let mut a = ast::Alias::default();
+a.aliasname = name;
+$$ = vec![ast::Node::Alias(a), ast::Node::List(coldefs)];
 }
 			| ColId '(' TableFuncElementList ')'
 				{
@@ -19499,14 +19642,18 @@ func_alias_clause:
 // C: 					a->aliasname = $1;
 // C: 					$$ = list_make2(a, $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let name: String = $1;
+let coldefs: Vec<ast::Node> = $3;
+let mut a = ast::Alias::default();
+a.aliasname = name;
+$$ = vec![ast::Node::Alias(a), ast::Node::List(coldefs)];
 }
 			| /*EMPTY*/
 				{
 
 // C: 					$$ = list_make2(NULL, NIL);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![ast::Node::Empty, ast::Node::List(Vec::new())];
 }
 		;
 
@@ -19735,7 +19882,16 @@ func_table: func_expr_windowless opt_ordinality
 // C: 					/* alias and coldeflist are set by table_ref production */
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// functions 元素 = 上游 (funcexpr, coldeflist) 二元 List 的镜像
+// Node::List([funcexpr, Node::List(NIL)])；alias / coldeflist 由 table_ref 装配。
+let funcexpr: ast::Node = $1;
+let ordinality: bool = $2;
+let mut n = ast::RangeFunction::default();
+n.lateral = false;
+n.ordinality = ordinality;
+n.is_rowsfrom = false;
+n.functions = vec![ast::Node::List(vec![funcexpr, ast::Node::List(Vec::new())])];
+$$ = ast::Node::RangeFunction(Box::new(n));
 }
 			| ROWS FROM '(' rowsfrom_list ')' opt_ordinality
 				{
@@ -19749,45 +19905,62 @@ func_table: func_expr_windowless opt_ordinality
 // C: 					/* alias and coldeflist are set by table_ref production */
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let functions: Vec<ast::Node> = $4;
+let ordinality: bool = $6;
+let mut n = ast::RangeFunction::default();
+n.lateral = false;
+n.ordinality = ordinality;
+n.is_rowsfrom = true;
+n.functions = functions;
+$$ = ast::Node::RangeFunction(Box::new(n));
 }
 		;
 
 rowsfrom_item: func_expr_windowless opt_col_def_list
 				{
 // C:  $$ = list_make2($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// (funcexpr, coldeflist) 对：<list> 槽位的值是二元素 List（上游同）——
+// 这里以 Vec 承载，由 rowsfrom_list 包装为 Node::List（RangeFunction
+// .functions 的元素）。
+let funcexpr: ast::Node = $1;
+let coldefs: Vec<ast::Node> = $2;
+$$ = vec![funcexpr, ast::Node::List(coldefs)];
 }
 		;
 
 rowsfrom_list:
 			rowsfrom_item						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let item: Vec<ast::Node> = $1;
+$$ = vec![ast::Node::List(item)];
 }
 			| rowsfrom_list ',' rowsfrom_item	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let item: Vec<ast::Node> = $3;
+list.push(ast::Node::List(item));
+$$ = list;
 }
 		;
 
 opt_col_def_list: AS '(' TableFuncElementList ')'	{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let coldefs: Vec<ast::Node> = $3;
+$$ = coldefs;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 opt_ordinality: WITH_LA ORDINALITY					{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /*EMPTY*/								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -19838,11 +20011,12 @@ $$ = ast::Node::Empty;
 OptTableFuncElementList:
 			TableFuncElementList				{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let coldefs: Vec<ast::Node> = $1;
+$$ = coldefs;
 }
 			| /*EMPTY*/							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -19852,14 +20026,18 @@ TableFuncElementList:
 
 // C: 					$$ = list_make1($1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let el: ast::Node = $1;
+$$ = vec![el];
 }
 			| TableFuncElementList ',' TableFuncElement
 				{
 
 // C: 					$$ = lappend($1, $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let el: ast::Node = $3;
+list.push(el);
+$$ = list;
 }
 		;
 
@@ -19883,7 +20061,25 @@ TableFuncElement:	ColId Typename opt_collate_clause
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 列定义表元素（函数表 `AS (c type, …)` 的列）；COLLATE 形态由
+// opt_collate_clause 的既有显式拒绝拦截（见账本 §5.1.1）。
+let colname: String = $1;
+let type_name: ast::TypeName = $2;
+let coll_clause: ast::Node = $3;
+let mut n = ast::ColumnDef::default();
+n.colname = colname;
+n.type_name = Some(type_name);
+n.inhcount = 0;
+n.is_local = true;
+n.is_not_null = false;
+n.is_from_type = false;
+n.storage = 0;
+n.raw_default = Box::new(ast::Node::Empty);
+n.cooked_default = Box::new(ast::Node::Empty);
+n.coll_clause = Box::new(coll_clause);
+n.constraints = Vec::new();
+n.location = @1.first as i32;
+$$ = ast::Node::ColumnDef(Box::new(n));
 }
 		;
 
@@ -22494,9 +22690,13 @@ $$ = ast::Node::RowExpr(Box::new(r));
 // C: 				  g->location = @1;
 // C: 				  $$ = (Node *) g;
 
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// GROUPING() 聚合函数：解析期只填 args / location（refs / coltypes 由
+// 分析阶段填充，上游同，解析期恒空）。
+let args: Vec<ast::Node> = $3;
+let mut g = ast::GroupingFunc::default();
+g.args = args;
+g.location = @1.first as i32;
+$$ = ast::Node::GroupingFunc(Box::new(g));
 }
 		;
 
@@ -24555,12 +24755,14 @@ qual_all_Op:
 			all_Op
 					{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 运算符名列表（单段拼写；第十九片起供 sortby USING 使用）。
+$$ = vec![ast::Node::String($1)];
 }
 			| OPERATOR '(' any_operator ')'
 					{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// OPERATOR (schema.op) 形态：整段限定名作为运算符名。
+$$ = $3;
 }
 		;
 
@@ -25550,11 +25752,19 @@ $$ = rt;
 qualified_name_list:
 			qualified_name							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 上游 makeRangeVar 置 inh = true（本镜像的 qualified_name 不带该缺省，
+// 由消费侧补齐，见 relation_expr / insert_target 同款做法）。
+let mut rv: ast::RangeVar = $1;
+rv.inh = true;
+$$ = vec![ast::Node::RangeVar(rv)];
 }
 			| qualified_name_list ',' qualified_name {
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+let mut rv: ast::RangeVar = $3;
+rv.inh = true;
+list.push(ast::Node::RangeVar(rv));
+$$ = list;
 }
 		;
 

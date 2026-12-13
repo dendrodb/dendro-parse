@@ -423,3 +423,21 @@
   不持有源文本，与 `SelectField.Text` 的既有偏差同源。
 - `CHECK` 的 `Enforced` 布尔独立于索引约束；表级命名 CHECK 在 canonical
   输出为 `CONSTRAINT name CHECK (…)`（索引约束仍输出索引名形态）。
+
+## D-40 PG 查询面杂项片：`GLOBAL TEMP` 弃用告警丢弃与 List 镜像口径（第十九片）
+
+- `SELECT … INTO GLOBAL TEMP t`：上游 `OptTempTableName` 动作
+  `ereport(WARNING, "GLOBAL is deprecated …")` 后照常构造 `'t'`
+  persistence 的 `RangeVar`——告警不进 AST。本镜像无 warning 通道，
+  接受该形态且 AST 与 `TEMP` 相同（告警丢弃，不丢语义；错误路径不受
+  影响）。
+- `func_alias_clause` / `rowsfrom_item` 的 `<list>` 槽位：上游把二元素
+  List 作为 List 的**元素值**传递（`List *` 可嵌套任意 Node），Rust 镜像
+  以 `Vec<Node>` 承载该值——`rowsfrom_item` 产出
+  `[funcexpr, Node::List(coldefs)]`，由 `rowsfrom_list` 包装为
+  `Node::List` 成为 `RangeFunction.functions` 的元素；`func_alias_clause`
+  的别名元素用 `Node::Alias`（`T_Alias` 本就是节点）或 `Node::Empty`
+  （上游 NULL）承载。形状与上游 List 嵌套等价。
+- `TABLE t` 的 unparse 以合成目标列 `location = -1` 哨兵区分
+  `TABLE`/`SELECT *` 书写形态——AST 与上游逐字段一致（上游同置 -1），
+  不属于偏差，登记于此仅为说明还原依据。

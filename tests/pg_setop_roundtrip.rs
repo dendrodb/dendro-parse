@@ -415,13 +415,23 @@ fn unsupported_select_adjacent_forms_are_explicit() {
     assert_eq!(select(&tree).op, SetOperation::Union);
     assert_eq!(right(select(&tree)).values_lists.len(), 1);
 
-    let (msg, start, end) = syntax_error("TABLE t");
-    assert_eq!(msg, "TABLE is not supported");
-    assert_eq!((start, end), (0, 5));
-
-    // 集合运算一侧是 TABLE：拒绝（不会静默当成空 SelectStmt）。
-    let (msg, _, _) = syntax_error("SELECT 1 UNION TABLE t");
-    assert_eq!(msg, "TABLE is not supported");
+    // `TABLE t` 自第十九片起直译（合成目标列 `*`，location = -1；见
+    // tests/pg_query_misc_roundtrip.rs），可作为集合运算操作数。
+    let tree = reparse_ok("TABLE t");
+    let sel = select(&tree);
+    assert_eq!(sel.target_list.len(), 1);
+    assert_eq!(sel.from_clause.len(), 1);
+    let tree = reparse_ok("SELECT 1 UNION TABLE t");
+    assert_eq!(select(&tree).op, SetOperation::Union);
+    assert_eq!(
+        select(&tree)
+            .rarg
+            .as_deref()
+            .expect("rarg")
+            .from_clause
+            .len(),
+        1
+    );
 
     // CTE / WITH 自第九片起支持（细节见 tests/pg_cte_subquery_roundtrip.rs）；
     // 这里只验证集合运算入口可用。
