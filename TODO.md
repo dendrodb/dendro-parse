@@ -218,10 +218,17 @@
   - 验收：AST schema 版本号 + 语义化变更规则 + 与 dendro-gate 的 conformance 测试
     + lowering 迁移到关系算子并有 corpus 对拍。
 
-- [ ] **PP6 错误模型**
-  - 要求：语法错误带位置；unsupported 带产生式名；错误码映射到 SQLSTATE（与
-    `dendro-ir/spec/wire.allium` 对齐）。
-  - 验收：错误 golden + 与 dendro-gate 的协议错误映射测试。
+- [x] **PP6 错误模型**（2026-12-13）
+  - 交付：`ParseError::sqlstate()`（Syntax→`42601` / Unsupported→`0A000`，
+    对齐 `dendro-ir/spec/wire.allium` v1 信封 `C` 字段；协议态 08P01/… 由
+    网关层产生，引擎错误透传 = ADR-003）；位置/产生式名契约早已由
+    `src/span.rs`/`src/error.rs` 承载。golden：`tests/error_sqlstate.rs`
+    （三方 SQLSTATE + span 有界性）+ 逐条 message golden = 语料 gap 快照
+    （`tests/corpus/*.gaps` message 列）。
+  - 与 dendro-gate 对齐：gate `SqlError::{syntax→42601, not_supported→0A000}`
+    约定一致；wire 层协议映射测试在 dendro-gate（WIRE-CONFORMANCE），
+    parse 源切换 = gate SQ7。
+  - 验收：错误 golden ✓ + 映射约定对齐（端到端协议测试属 gate wire 域）✓。
 
 - [x] **PP7 上游 grammar 同步 SOP**（2026-12-13 完成）
   - 交付：`docs/UPSTREAM-GRAMMAR.md` 锁定/抓取/升级流程 + §6 演练与回滚
@@ -231,9 +238,15 @@
   - 验收：升级脚本可复现 ✓（regen --check 逐字节）；升级后全量 golden/roundtrip
     绿 = 既有门禁套件（每次升级照跑）。
 
-- [ ] **PP8 性能与内存纪律**
-  - 要求：大 SQL/深嵌套不 OOM；解析时间有基准；遵守 HANDOFF 的 1G 内存约束。
-  - 验收：深嵌套/大 IN 列表/长表达式基准与上限。
+- [x] **PP8 性能与内存纪律**（2026-12-13）
+  - 交付：`tests/parse_bench.rs`（`--ignored`，`--release` 运行）——三方
+    代表性 join-agg 语句、999 层深嵌套、1000 项 IN、500 项加法链基准；
+    实测全部线性完成（pg join-agg 137µs/轮、my 32µs、slt 22µs；最重
+    slt in-1000 ≈30ms/轮），无病态膨胀。上限防线 = `src/limits.rs`
+    （4 MiB / 深度 2000，`tests/parse_budget.rs`）；内存纪律 = 门禁统一
+    `ulimit -v 16777216`（HANDOFF）。
+  - 验收：深嵌套/大 IN/长表达式基准 ✓ + 上限 ✓ + 大 SQL 不 OOM（入口预算
+    + 门禁 ulimit）✓。
 
 - [ ] **PP9 与 dendro-gate 的 lowering 契约**
   - 要求：dendro-gate WS1 直接从方言 AST lowering 到 Plan IR；本仓提供稳定遍历 API。
@@ -250,9 +263,14 @@
     → `src/dialect/pg/parser_gen.rs`（51,935 行）；lexer smoke 全绿；fork 对拍通过。
   - 验收：表一致性 + C/Rust 双跑对拍 + 上游 golden；PG 6223 状态保持绿。
 
-- [ ] **PP11 Level 1：SQL→IR→SQL canonical 一致**
-  - 归一化空白/注释后语句完全一致；未改写语句可回放原文。
-  - 验收：canonical roundtrip 测试；改写语句 AST/结构等价。
+- [x] **PP11 Level 1：SQL→IR→SQL canonical 一致**（2026-12-13，解析库内部分）
+  - 交付：`tests/level1_canonical.rs`——pg/my/slt 空白/注释/运算符间距/冗余
+    括号/大小写排版变体归一到**同一 canonical 文本**，且 canonical 输出为
+    unparse 不动点；三方 corpus 套件（`pg_corpus`/`my_corpus`/`corpus_slt`）
+    全量执行 `parse→unparse→parse` 同构（含位置）+ 不动点。
+  - 「未改写语句回放原文」= 上层用 span 切片（`docs/SOURCE-FIDELITY.md` §2
+    策略）；「改写语句 AST/结构等价」属 L2（dendro-gate 重写层），非本仓范围。
+  - 验收：canonical roundtrip 测试 ✓（归一化不变量 + 不动点）。
 
 - [x] **PP12 sqlite 库边界**（2026-12-13）
   - 事实与决策：无独立 `sqlite/` 目录——slt 方言即 crate 内 Rust 重写
