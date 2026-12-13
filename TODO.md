@@ -210,7 +210,9 @@
     - [ ] DDL 剩余（CREATE TABLE LIKE、分区、字符集/`CHAR BINARY`、生成列、
       FK、函数索引、视图 ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION、
       ALTER MODIFY/CHANGE/DROP INDEX）
-    - [ ] 生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`）对齐 PG 账本检索
+    - [x] 生成 MySQL 侧 `rules_gen.rs`（`R_*`/`RULE_TEXT`/`RULE_C_ACTION`，
+      `scripts/my-rules-gen.py` 机械提取；对齐 PG 账本检索形态）
+      （2026-12-13）
   - 验收：可解析语句覆盖率清单 + golden；未译产生式必须显式 Unsupported，
     禁止静默空值；TiDB 专有特性按 token/语句维度显式拒绝。
 
@@ -529,5 +531,5 @@
     - [ ] JOIN 剩余（LATERAL/表函数）→ 变量/参数
     - [ ] DML 剩余（INSERT/UPDATE/REPLACE 优先级消费、PARTITION、
       `VALUES (DEFAULT)`、hint）
-    - [ ] 生成 MySQL `rules_gen.rs`
+    - [x] 生成 MySQL `rules_gen.rs`（2026-12-13）
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。
