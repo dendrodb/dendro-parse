@@ -477,3 +477,48 @@
   （`CREATE SCHEMA IF NOT EXISTS cannot include schema elements`）。
 - `GLOBAL TEMP[ORARY]` 在 `CREATE SEQUENCE`/`CREATE SCHEMA` 路径同
   D-36/D-40：弃用 WARNING 丢弃，AST 与 `TEMP` 相同。
+
+## D-42 PG 剩余 DDL 片：union 标签改指与 error 位置口径（第二十一片）
+
+- **`%type` 标签改指既有 `<node>` 通道（不新增 union 成员）**：上游
+  `part_elem`/`PartitionBoundSpec`/`hash_partbound_elem`/`reloption_elem`
+  分别走 `<partelem>`/`<partboundspec>`/`<defelt>`/`<defelt>` 通道；
+  本镜像不为它们新增 `CoreYySType` 成员（struct 并排布局会让每帧槽增大
+  16 B），而是把这四个非终结符的 `%type` 标签改指既有 `<node>` 通道
+  （四者恒产出节点、无 NULL 形态，`<node>` 语义等价）。`PartitionSpec`
+  仍走既有的 `<partspec>`（`Option<Box<Node>>`）。union 维持 1,352 字节、
+  `Node` 维持 216 字节；最小可用线程栈 1850 KiB → 1895 KiB（帧
+  ~1.75 MiB 量级，libtest 2 MiB 下余量收窄但全量门禁绿）。
+- **HASH 分区 bound 校验的 error 位置**：上游对 `FOR VALUES WITH
+  (hash_partbound)` 的重复/未知/缺失键错误用具体 `DefElem` 的
+  `opt->location`（`must be specified` 两例无 `parser_errposition`）；
+  本镜像统一落在 `@3`（`FOR VALUES WITH` span），`Err(消息)` 由动作侧
+  `yyerror + YYERROR`。文案逐字对齐上游。
+- **`def_arg` 字符串三形态同 AST**：`Sconst`/`reserved_keyword`/`NONE`
+  三形态上游都是 `makeString`（`Node::String`），AST 无法区分书写形态；
+  canonical unparse 统一渲染为字符串字面量（`fast = on` →
+  `fast = 'on'`），再解析经 `def_arg: Sconst` 臂得到同一节点。
+- **列级 `STORAGE`/`SET STORAGE` 的标识符大小写**：上游 scan.l 对未加
+  引号标识符 downcase，`STORAGE EXTERNAL` 解析为 `"external"`（
+  `STORAGE DEFAULT` 上游 `pstrdup("default")`）；本镜像 lexer 同口径，
+  canonical 忠实输出解析值（大写拼写 canonical 化为小写，与 corpus 既有
+  `SELECT a COLLATE "C"` 行为一致——本镜像 lexer 对引号标识符同样
+  downcase，属 P1 词法层既有口径）。
+- **`stmt:` 门文案更新**：`AlterTableStmt` 门的
+  `only ALTER TABLE ADD/DROP COLUMN is supported`（第十四片文案）已过时，
+  更新为 `only ALTER TABLE/INDEX subcommands are supported`（本片起
+  TABLE/INDEX 的已译子命令集放行；SEQUENCE/VIEW/MATVIEW/FOREIGN TABLE
+  的 alter_table_cmds 形态与 `ALL IN TABLESPACE` 仍为桩经此门拒绝）。
+  `CREATE TABLE form is not supported`（`OF type` 桩）不变。
+- **`processCASbits` 文案修正**：第十五片镜像的
+  `CHECK constraints cannot be DEFERRABLE` 修正为上游原文
+  `CHECK constraints cannot be marked DEFERRABLE`（占位符同形：
+  `{UNIQUE|PRIMARY KEY|EXCLUDE|FOREIGN KEY} constraints cannot be marked
+  {NOT VALID|NO INHERIT|DEFERRABLE}`）。
+- **`create_as_target`（CTAS 目标）补落位**：子规则
+  （`table_access_method_clause`/`OnCommitOption`/`OptTableSpace`）转直译
+  后，CTAS 目标的 `USING am`/`ON COMMIT …`/`TABLESPACE ts` 不再被拒绝臂
+  拦截——`IntoClause` 的 `accessMethod`/`onCommit`/`tableSpaceName`
+  字段落位（`tableSpaceName` 此前恒 `None`，本片补齐避免静默丢）；
+  `CreateTableAsStmt` 的 unparse 对这些字段维持 unsupported 标记
+  （CTAS 子句不在本片 canonical 面内）。

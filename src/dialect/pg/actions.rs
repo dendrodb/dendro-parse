@@ -819,3 +819,629 @@ pub fn name_from(frame: &mut Frame, slot: usize) -> String {
 pub fn value_node(frame: &mut Frame, slot: usize) -> Node {
     node_at(frame, slot)
 }
+
+// ---- 第二十一片：剩余 DDL（分区 / INHERITS / 临时表 / TABLESPACE /
+// ---- 约束属性 / EXCLUDE / USING INDEX / ALTER TABLE 子命令）---------------
+
+/// `CreateStmt` 基础形态（`CREATE [OptTemp] TABLE [IF NOT EXISTS] qname '('
+/// OptTableElementList ')'` 之后到 `OptTableSpace` 的全部可选子句）。
+#[allow(clippy::too_many_arguments)]
+pub fn create_table(
+    frame: &mut Frame,
+    persistence_slot: usize,
+    rel_slot: usize,
+    elts_slot: usize,
+    inh_slot: usize,
+    partspec_slot: usize,
+    am_slot: usize,
+    opts_slot: usize,
+    oncommit_slot: usize,
+    tsp_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    let mut relation = range_at(frame, rel_slot);
+    relation.relpersistence = ival_at(frame, persistence_slot) as u8 as char;
+    relation.inh = true;
+    let am = str_at(frame, am_slot);
+    let tsp = str_at(frame, tsp_slot);
+    let partspec = frame[partspec_slot - 1].partspec.take();
+    let mut n = ast::CreateStmt::default();
+    n.relation = relation;
+    n.table_elts = list_at(frame, elts_slot);
+    n.inh_relations = list_at(frame, inh_slot);
+    n.part_spec = partspec.unwrap_or_else(|| Box::new(ast::Node::Empty));
+    n.of_typename = None;
+    n.constraints = Vec::new();
+    n.access_method = if am.is_empty() { None } else { Some(am) };
+    n.options = list_at(frame, opts_slot);
+    n.oncommit = frame[oncommit_slot - 1].oncommit;
+    n.tablespacename = if tsp.is_empty() { None } else { Some(tsp) };
+    n.if_not_exists = if_not_exists;
+    Node::CreateStmt(Box::new(n))
+}
+
+/// `CreateStmt` 的 `PARTITION OF parent` 形态（上游
+/// `inhRelations = list_make1($parent)`、`partbound = $bound`）。
+#[allow(clippy::too_many_arguments)]
+pub fn create_table_partition_of(
+    frame: &mut Frame,
+    persistence_slot: usize,
+    rel_slot: usize,
+    parent_slot: usize,
+    elts_slot: usize,
+    bound_slot: usize,
+    partspec_slot: usize,
+    am_slot: usize,
+    opts_slot: usize,
+    oncommit_slot: usize,
+    tsp_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    let mut relation = range_at(frame, rel_slot);
+    relation.relpersistence = ival_at(frame, persistence_slot) as u8 as char;
+    relation.inh = true;
+    let mut parent = range_at(frame, parent_slot);
+    parent.inh = true;
+    let am = str_at(frame, am_slot);
+    let tsp = str_at(frame, tsp_slot);
+    let partspec = frame[partspec_slot - 1].partspec.take();
+    let mut n = ast::CreateStmt::default();
+    n.relation = relation;
+    n.table_elts = list_at(frame, elts_slot);
+    n.inh_relations = vec![ast::Node::RangeVar(parent)];
+    n.partbound = Box::new(node_at(frame, bound_slot));
+    n.part_spec = partspec.unwrap_or_else(|| Box::new(ast::Node::Empty));
+    n.of_typename = None;
+    n.constraints = Vec::new();
+    n.access_method = if am.is_empty() { None } else { Some(am) };
+    n.options = list_at(frame, opts_slot);
+    n.oncommit = frame[oncommit_slot - 1].oncommit;
+    n.tablespacename = if tsp.is_empty() { None } else { Some(tsp) };
+    n.if_not_exists = if_not_exists;
+    Node::CreateStmt(Box::new(n))
+}
+
+/// `PartitionSpec`（strategy 字符串经 `parsePartitionStrategy` 镜像；
+/// 非法策略返回完整错误文案供动作侧 `yyerror + YYERROR`）。
+pub fn partition_spec(
+    frame: &mut Frame,
+    strategy_slot: usize,
+    params_slot: usize,
+    loc: i32,
+) -> Result<Node, String> {
+    let name = str_at(frame, strategy_slot);
+    let strategy = if name.eq_ignore_ascii_case("list") {
+        ast::PARTITION_STRATEGY_LIST
+    } else if name.eq_ignore_ascii_case("range") {
+        ast::PARTITION_STRATEGY_RANGE
+    } else if name.eq_ignore_ascii_case("hash") {
+        ast::PARTITION_STRATEGY_HASH
+    } else {
+        return Err(format!("unrecognized partitioning strategy \"{name}\""));
+    };
+    let mut n = ast::PartitionSpec::default();
+    n.strategy = strategy;
+    n.part_params = list_at(frame, params_slot);
+    n.location = loc;
+    Ok(Node::PartitionSpec(Box::new(n)))
+}
+
+/// `part_elem: ColId opt_collate opt_qualified_name`。
+pub fn part_elem_col(
+    frame: &mut Frame,
+    name_slot: usize,
+    coll_slot: usize,
+    opclass_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut n = ast::PartitionElem::default();
+    n.name = Some(str_at(frame, name_slot));
+    n.expr = Box::new(ast::Node::Empty);
+    n.collation = list_at(frame, coll_slot);
+    n.opclass = list_at(frame, opclass_slot);
+    n.location = loc;
+    Node::PartitionElem(Box::new(n))
+}
+
+/// `part_elem: func_expr_windowless|'(' a_expr ')' opt_collate
+/// opt_qualified_name`。
+pub fn part_elem_expr(
+    frame: &mut Frame,
+    expr_slot: usize,
+    coll_slot: usize,
+    opclass_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut n = ast::PartitionElem::default();
+    n.expr = Box::new(node_at(frame, expr_slot));
+    n.collation = list_at(frame, coll_slot);
+    n.opclass = list_at(frame, opclass_slot);
+    n.location = loc;
+    Node::PartitionElem(Box::new(n))
+}
+
+/// `PartitionBoundSpec` 的 LIST 形态（`FOR VALUES IN (expr_list)`）。
+pub fn partition_bound_list(frame: &mut Frame, datums_slot: usize, loc: i32) -> Node {
+    let mut n = ast::PartitionBoundSpec::default();
+    n.strategy = ast::PARTITION_STRATEGY_LIST;
+    n.modulus = -1;
+    n.remainder = -1;
+    n.listdatums = list_at(frame, datums_slot);
+    n.location = loc;
+    Node::PartitionBoundSpec(Box::new(n))
+}
+
+/// `PartitionBoundSpec` 的 RANGE 形态
+/// （`FOR VALUES FROM (expr_list) TO (expr_list)`）。
+pub fn partition_bound_range(
+    frame: &mut Frame,
+    lower_slot: usize,
+    upper_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut n = ast::PartitionBoundSpec::default();
+    n.strategy = ast::PARTITION_STRATEGY_RANGE;
+    n.modulus = -1;
+    n.remainder = -1;
+    n.lowerdatums = list_at(frame, lower_slot);
+    n.upperdatums = list_at(frame, upper_slot);
+    n.location = loc;
+    Node::PartitionBoundSpec(Box::new(n))
+}
+
+/// `PartitionBoundSpec` 的 DEFAULT 形态。
+pub fn partition_bound_default(loc: i32) -> Node {
+    let mut n = ast::PartitionBoundSpec::default();
+    n.is_default = true;
+    n.modulus = -1;
+    n.remainder = -1;
+    n.location = loc;
+    Node::PartitionBoundSpec(Box::new(n))
+}
+
+/// `PartitionBoundSpec` 的 HASH 形态（`FOR VALUES WITH (hash_partbound)`）：
+/// 上游 foreach 折叠 `modulus`/`remainder` 两个 `DefElem`（重复/未知/缺失
+/// 的上游同文案错误以 `Err(消息)` 返回，动作侧 `yyerror + YYERROR`；位置
+/// 统一为 `WITH` token——上游指向具体选项，受控偏差）。
+pub fn partition_bound_hash(frame: &mut Frame, opts_slot: usize, loc: i32) -> Result<Node, String> {
+    let opts = list_at(frame, opts_slot);
+    let mut modulus = -1i32;
+    let mut remainder = -1i32;
+    for opt in &opts {
+        let Node::DefElem(d) = opt else {
+            return Err(format!(
+                "unrecognized hash partition bound specification \"{}\"",
+                node_kind_name(opt)
+            ));
+        };
+        match d.defname.as_str() {
+            "modulus" => {
+                if modulus != -1 {
+                    return Err("modulus for hash partition provided more than once".to_string());
+                }
+                modulus = def_get_int32(&d.arg);
+            }
+            "remainder" => {
+                if remainder != -1 {
+                    return Err("remainder for hash partition provided more than once".to_string());
+                }
+                remainder = def_get_int32(&d.arg);
+            }
+            other => {
+                return Err(format!(
+                    "unrecognized hash partition bound specification \"{other}\""
+                ));
+            }
+        }
+    }
+    if modulus == -1 {
+        return Err("modulus for hash partition must be specified".to_string());
+    }
+    if remainder == -1 {
+        return Err("remainder for hash partition must be specified".to_string());
+    }
+    let mut n = ast::PartitionBoundSpec::default();
+    n.strategy = ast::PARTITION_STRATEGY_HASH;
+    n.modulus = modulus;
+    n.remainder = remainder;
+    n.location = loc;
+    Ok(Node::PartitionBoundSpec(Box::new(n)))
+}
+
+/// `hash_partbound_elem: NonReservedWord Iconst`（`makeDefElem(name,
+/// makeInteger)`）。
+pub fn hash_partbound_elem(frame: &mut Frame, name_slot: usize, val_slot: usize, loc: i32) -> Node {
+    let name = name_from(frame, name_slot);
+    let v = ival_at(frame, val_slot);
+    ast::make_def_elem(&name, ast::make_int_const(v, loc), loc)
+}
+
+/// 上游 `defGetInt32`（`makeInteger` 产物 → i32）。
+fn def_get_int32(arg: &Node) -> i32 {
+    match arg {
+        Node::AConst(c) => c.ival as i32,
+        _ => 0,
+    }
+}
+
+fn node_kind_name(node: &Node) -> &'static str {
+    match node {
+        Node::DefElem(_) => "DefElem",
+        Node::String(_) => "String",
+        _ => "Node",
+    }
+}
+
+/// 上游 `processCASbits`（`parse_utilcmd.c`）的镜像。`allow_deferrable` /
+/// `allow_not_valid` / `allow_no_inherit` 对应上游对应形参是否为非 NULL；
+/// 失败返回上游同文案（`{constrType} constraints cannot be marked …`），
+/// 动作侧 `yyerror + YYERROR`（位置用 `ConstraintAttributeSpec` 的 `@n`）。
+pub fn process_cas_bits(
+    cas: i64,
+    constr_type: &str,
+    allow_deferrable: bool,
+    allow_not_valid: bool,
+    allow_no_inherit: bool,
+) -> Result<(bool, bool, bool, bool), String> {
+    let deferrable_bit = cas & ast::CAS_DEFERRABLE != 0;
+    let initdeferred_bit = cas & ast::CAS_INITIALLY_DEFERRED != 0;
+    if (deferrable_bit || initdeferred_bit) && !allow_deferrable {
+        return Err(format!("{constr_type} constraints cannot be marked DEFERRABLE"));
+    }
+    if initdeferred_bit && !allow_deferrable {
+        return Err(format!("{constr_type} constraints cannot be marked DEFERRABLE"));
+    }
+    if cas & ast::CAS_NOT_VALID != 0 && !allow_not_valid {
+        return Err(format!("{constr_type} constraints cannot be marked NOT VALID"));
+    }
+    if cas & ast::CAS_NO_INHERIT != 0 && !allow_no_inherit {
+        return Err(format!("{constr_type} constraints cannot be marked NO INHERIT"));
+    }
+    Ok((
+        deferrable_bit,
+        initdeferred_bit,
+        cas & ast::CAS_NOT_VALID != 0,
+        cas & ast::CAS_NO_INHERIT != 0,
+    ))
+}
+
+/// `ConstraintElem: CHECK '(' a_expr ')' ConstraintAttributeSpec`。
+pub fn constraint_check(
+    frame: &mut Frame,
+    expr_slot: usize,
+    cas_slot: usize,
+    loc: i32,
+) -> Result<Node, String> {
+    let cas = ival_at(frame, cas_slot);
+    let (_, _, not_valid, no_inherit) = process_cas_bits(cas, "CHECK", false, true, true)?;
+    let mut c = ast::Constraint::default();
+    c.contype = ast::ConstrType::Check;
+    c.location = loc;
+    c.raw_expr = Box::new(node_at(frame, expr_slot));
+    c.cooked_expr = Box::new(ast::Node::Empty);
+    c.skip_validation = not_valid;
+    c.is_no_inherit = no_inherit;
+    c.initially_valid = !not_valid;
+    Ok(Node::Constraint(Box::new(c)))
+}
+
+/// `ConstraintElem` 的 `UNIQUE (cols) …` / `PRIMARY KEY (cols) …` 形态。
+#[allow(clippy::too_many_arguments)]
+pub fn constraint_unique_pk(
+    frame: &mut Frame,
+    is_pk: bool,
+    nulls_distinct: bool,
+    keys_slot: usize,
+    including_slot: usize,
+    options_slot: usize,
+    indexspace_slot: usize,
+    cas_slot: usize,
+    loc: i32,
+) -> Result<Node, String> {
+    let cas = ival_at(frame, cas_slot);
+    let (deferrable, initdeferred, _, _) =
+        process_cas_bits(cas, if is_pk { "PRIMARY KEY" } else { "UNIQUE" }, true, false, false)?;
+    let space = str_at(frame, indexspace_slot);
+    let mut c = ast::Constraint::default();
+    c.contype = if is_pk {
+        ast::ConstrType::Primary
+    } else {
+        ast::ConstrType::Unique
+    };
+    c.location = loc;
+    c.nulls_not_distinct = !is_pk && !nulls_distinct;
+    c.keys = list_at(frame, keys_slot);
+    c.including = list_at(frame, including_slot);
+    c.options = list_at(frame, options_slot);
+    c.indexname = None;
+    c.indexspace = if space.is_empty() { None } else { Some(space) };
+    c.deferrable = deferrable;
+    c.initdeferred = initdeferred;
+    Ok(Node::Constraint(Box::new(c)))
+}
+
+/// `ConstraintElem` 的 `UNIQUE|PRIMARY KEY ExistingIndex ConstraintAttributeSpec`
+/// 形态（`Constraint.indexname`）。
+pub fn constraint_using_index(
+    frame: &mut Frame,
+    is_pk: bool,
+    indexname_slot: usize,
+    cas_slot: usize,
+    loc: i32,
+) -> Result<Node, String> {
+    let cas = ival_at(frame, cas_slot);
+    let (deferrable, initdeferred, _, _) =
+        process_cas_bits(cas, if is_pk { "PRIMARY KEY" } else { "UNIQUE" }, true, false, false)?;
+    let mut c = ast::Constraint::default();
+    c.contype = if is_pk {
+        ast::ConstrType::Primary
+    } else {
+        ast::ConstrType::Unique
+    };
+    c.location = loc;
+    c.indexname = Some(str_at(frame, indexname_slot));
+    c.deferrable = deferrable;
+    c.initdeferred = initdeferred;
+    Ok(Node::Constraint(Box::new(c)))
+}
+
+/// `ConstraintElem: FOREIGN KEY … REFERENCES … ConstraintAttributeSpec`
+/// （第二十一片起按 `processCASbits` 处理 `NOT VALID`（`skip_validation`）
+/// 与 `NO INHERIT` 拒绝）。
+#[allow(clippy::too_many_arguments)]
+pub fn constraint_foreign_key(
+    frame: &mut Frame,
+    pktable_slot: usize,
+    fk_attrs_slot: usize,
+    pk_attrs_slot: usize,
+    match_slot: usize,
+    actions_slot: usize,
+    cas_slot: usize,
+    loc: i32,
+) -> Result<Node, String> {
+    let cas = ival_at(frame, cas_slot);
+    let (deferrable, initdeferred, not_valid, _) =
+        process_cas_bits(cas, "FOREIGN KEY", true, true, false)?;
+    let pktable = range_at(frame, pktable_slot);
+    let match_code = ival_at(frame, match_slot);
+    let actions = frame[actions_slot - 1].keyactions.clone();
+    let mut c = ast::Constraint::default();
+    c.contype = ast::ConstrType::Foreign;
+    c.location = loc;
+    c.pktable = Some(pktable);
+    c.fk_attrs = list_at(frame, fk_attrs_slot);
+    c.pk_attrs = list_at(frame, pk_attrs_slot);
+    c.fk_matchtype = char::from_u32(match_code as u32).unwrap_or(ast::FKCONSTR_MATCH_SIMPLE);
+    c.fk_upd_action = actions.update_action.action;
+    c.fk_del_action = actions.delete_action.action;
+    c.fk_del_set_cols = actions.delete_action.cols;
+    c.deferrable = deferrable;
+    c.initdeferred = initdeferred;
+    c.skip_validation = not_valid;
+    c.initially_valid = !not_valid;
+    Ok(Node::Constraint(Box::new(c)))
+}
+
+/// `ConstraintElem` 的 `EXCLUDE …` 形态（全字段直译）。
+#[allow(clippy::too_many_arguments)]
+pub fn constraint_exclude(
+    frame: &mut Frame,
+    am_slot: usize,
+    exclusions_slot: usize,
+    including_slot: usize,
+    options_slot: usize,
+    indexspace_slot: usize,
+    where_slot: usize,
+    cas_slot: usize,
+    loc: i32,
+) -> Result<Node, String> {
+    let cas = ival_at(frame, cas_slot);
+    let (deferrable, initdeferred, _, _) = process_cas_bits(cas, "EXCLUDE", true, false, false)?;
+    let am = str_at(frame, am_slot);
+    let space = str_at(frame, indexspace_slot);
+    let mut c = ast::Constraint::default();
+    c.contype = ast::ConstrType::Exclusion;
+    c.location = loc;
+    c.access_method = Some(am);
+    c.exclusions = list_at(frame, exclusions_slot);
+    c.including = list_at(frame, including_slot);
+    c.options = list_at(frame, options_slot);
+    c.indexname = None;
+    c.indexspace = if space.is_empty() { None } else { Some(space) };
+    c.where_clause = Box::new(node_at(frame, where_slot));
+    c.deferrable = deferrable;
+    c.initdeferred = initdeferred;
+    Ok(Node::Constraint(Box::new(c)))
+}
+
+/// `ExclusionConstraintElem`：上游 `list_make2(index_elem, any_operator)`
+/// 的形态——单元素 `Node::List`（内容 `[Node::IndexElem, Node::List(opnames)]`），
+/// 作为 `Constraint.exclusions` 的元素。
+pub fn exclusion_elem(frame: &mut Frame, ielem_slot: usize, ops_slot: usize) -> Vec<Node> {
+    let e = ::std::mem::take(&mut frame[ielem_slot - 1].ielem);
+    let ops = list_at(frame, ops_slot);
+    vec![Node::List(vec![Node::IndexElem(Box::new(e)), Node::List(ops)])]
+}
+
+/// `columnOptions`（`CREATE TABLE … PARTITION OF|OF type` 的列名形态）：
+/// `ColumnDef{typeName: NULL, is_local: true}` + `SplitColQualList` 镜像；
+/// 多 COLLATE 由动作侧按上游同文案拒绝（返回 `Err(())`）。
+pub fn column_options(
+    frame: &mut Frame,
+    name_slot: usize,
+    quals_slot: usize,
+    loc: i32,
+) -> Result<Node, ()> {
+    let quals = list_at(frame, quals_slot);
+    let mut constraints: Vec<Node> = Vec::new();
+    let mut coll_clause = Box::new(Node::Empty);
+    for q in quals {
+        match q {
+            Node::CollateClause(c) => {
+                if !coll_clause.is_empty() {
+                    return Err(());
+                }
+                coll_clause = Box::new(Node::CollateClause(c));
+            }
+            other => constraints.push(other),
+        }
+    }
+    let mut n = ast::ColumnDef::default();
+    n.colname = str_at(frame, name_slot);
+    n.type_name = None;
+    n.storage_name = None;
+    n.compression = None;
+    n.inhcount = 0;
+    n.is_local = true;
+    n.is_not_null = false;
+    n.is_from_type = false;
+    n.storage = 0;
+    n.raw_default = Box::new(Node::Empty);
+    n.cooked_default = Box::new(Node::Empty);
+    n.coll_clause = coll_clause;
+    n.constraints = constraints;
+    n.fdwoptions = Vec::new();
+    n.location = loc;
+    Ok(Node::ColumnDef(Box::new(n)))
+}
+
+/// `index_elem_options: opt_collate any_name reloptions opt_asc_desc
+/// opt_nulls_order`（opclass 参数形态；`opclassopts` 直译）。
+pub fn index_elem_options_with_opts(
+    frame: &mut Frame,
+    coll_slot: usize,
+    opclass_slot: usize,
+    opts_slot: usize,
+    order_slot: usize,
+    nulls_slot: usize,
+) -> ast::IndexElem {
+    let ordering_code = ival_at(frame, order_slot);
+    let nulls_code = ival_at(frame, nulls_slot);
+    let mut e = ast::IndexElem::default();
+    e.collation = list_at(frame, coll_slot);
+    e.opclass = list_at(frame, opclass_slot);
+    e.opclassopts = list_at(frame, opts_slot);
+    e.ordering = ast::SortByDir::from_code(ordering_code);
+    e.nulls_ordering = ast::SortByNulls::from_code(nulls_code);
+    e
+}
+
+/// `reloption_elem`：`ColLabel [= def_arg]`（`makeDefElem`）。
+pub fn reloption_elem(
+    frame: &mut Frame,
+    name_slot: usize,
+    arg_slot: Option<usize>,
+    loc: i32,
+) -> Node {
+    let name = str_at(frame, name_slot);
+    let arg = match arg_slot {
+        Some(s) => node_at(frame, s),
+        None => Node::Empty,
+    };
+    ast::make_def_elem(&name, arg, loc)
+}
+
+/// `reloption_elem`：`ColLabel '.' ColLabel [= def_arg]`
+/// （`makeDefElemExtended(ns, name, arg, DEFELEM_UNSPEC, @1)`）。
+pub fn reloption_elem_ext(
+    frame: &mut Frame,
+    ns_slot: usize,
+    name_slot: usize,
+    arg_slot: Option<usize>,
+    loc: i32,
+) -> Node {
+    let ns = str_at(frame, ns_slot);
+    let name = str_at(frame, name_slot);
+    let arg = match arg_slot {
+        Some(s) => node_at(frame, s),
+        None => Node::Empty,
+    };
+    let mut d = ast::DefElem::default();
+    d.defnamespace = Some(ns);
+    d.defname = name;
+    d.arg = Box::new(arg);
+    d.defaction = ast::DefElemAction::Unspec;
+    d.location = loc;
+    Node::DefElem(Box::new(d))
+}
+
+/// `def_arg` 的非表达式形态：`reserved_keyword` / `Sconst` / `NONE`
+/// → `makeString`（NONE 走 `.keyword` 通道，见 [`name_from`] 注记）。
+pub fn def_arg_string(frame: &mut Frame, slot: usize, from_keyword: bool) -> Node {
+    let s = if from_keyword {
+        ::std::mem::take(&mut frame[slot - 1].keyword)
+    } else {
+        str_at(frame, slot)
+    };
+    Node::String(s)
+}
+
+/// `def_arg: qual_all_Op`（运算符名列表 → `Node::List`）。
+pub fn def_arg_opnames(frame: &mut Frame, slot: usize) -> Node {
+    Node::List(list_at(frame, slot))
+}
+
+/// `AlterTableStmt`（relation 来自 qualified_name（INDEX/SEQUENCE/VIEW/
+/// MATVIEW 族）或 relation_expr（TABLE 族），objtype 由调用方给定）。
+pub fn alter_table(
+    frame: &mut Frame,
+    rel_slot: usize,
+    cmds_slot: usize,
+    objtype: ast::ObjectType,
+    missing_ok: bool,
+) -> Node {
+    let mut n = ast::AlterTableStmt::default();
+    n.relation = range_at(frame, rel_slot);
+    n.cmds = list_at(frame, cmds_slot);
+    n.objtype = objtype;
+    n.missing_ok = missing_ok;
+    Node::AlterTableStmt(Box::new(n))
+}
+
+/// `AlterTableStmt` 的单命令形态（`cmds = list_make1($cmd)`；
+/// `ALTER TABLE relation_expr partition_cmd` 族）。
+pub fn alter_table_partition(
+    frame: &mut Frame,
+    rel_slot: usize,
+    cmd_slot: usize,
+    objtype: ast::ObjectType,
+    missing_ok: bool,
+) -> Node {
+    let cmd = node_at(frame, cmd_slot);
+    let mut n = ast::AlterTableStmt::default();
+    n.relation = range_at(frame, rel_slot);
+    n.cmds = vec![cmd];
+    n.objtype = objtype;
+    n.missing_ok = missing_ok;
+    Node::AlterTableStmt(Box::new(n))
+}
+
+/// `partition_cmd` / `index_partition_cmd` →
+/// `AlterTableCmd{subtype, def: PartitionCmd}`。
+pub fn partition_cmd(
+    frame: &mut Frame,
+    subtype: ast::AlterTableType,
+    name_slot: usize,
+    bound_slot: Option<usize>,
+    concurrent: bool,
+) -> Node {
+    let mut cmd = ast::PartitionCmd::default();
+    cmd.name = range_at(frame, name_slot);
+    cmd.bound = match bound_slot {
+        Some(s) => Box::new(node_at(frame, s)),
+        None => Box::new(ast::Node::Empty),
+    };
+    cmd.concurrent = concurrent;
+    let mut n = ast::AlterTableCmd::default();
+    n.subtype = subtype;
+    n.def = Box::new(Node::PartitionCmd(Box::new(cmd)));
+    Node::AlterTableCmd(Box::new(n))
+}
+
+/// `replica_identity`（`ReplicaIdentityStmt`）。
+pub fn replica_identity(frame: &mut Frame, kind: char, name_slot: Option<usize>) -> Node {
+    let mut n = ast::ReplicaIdentityStmt::default();
+    n.identity_type = kind;
+    n.name = name_slot.map(|s| str_at(frame, s));
+    Node::ReplicaIdentityStmt(Box::new(n))
+}

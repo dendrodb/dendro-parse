@@ -213,6 +213,22 @@ pub enum Node {
     /// 类型名作为节点（`TypeName *` 直接作为 `Node *` 出现处：序列选项
     /// `AS <type>` 的 `DefElem.arg`，第二十片）。
     TypeName(Box<TypeName>),
+    /// `PARTITION BY` 规格（`PartitionSpec`：`CREATE TABLE …
+    /// PARTITION BY {RANGE|LIST|HASH} (…)`，第二十一片）。
+    PartitionSpec(Box<PartitionSpec>),
+    /// 分区键元素（`PartitionElem`：列 / 表达式 + COLLATE + opclass，
+    /// `PartitionSpec.partParams` 元素，第二十一片）。
+    PartitionElem(Box<PartitionElem>),
+    /// 分区边界（`PartitionBoundSpec`：`FOR VALUES IN/FROM…TO/WITH (…)`/
+    /// `DEFAULT`，`CreateStmt.partbound` 与 `PartitionCmd.bound`，
+    /// 第二十一片）。
+    PartitionBoundSpec(Box<PartitionBoundSpec>),
+    /// `ATTACH/DETACH PARTITION` 子命令载荷（`PartitionCmd`，
+    /// `AlterTableCmd.def`，第二十一片）。
+    PartitionCmd(Box<PartitionCmd>),
+    /// `REPLICA IDENTITY …` 载荷（`ReplicaIdentityStmt`，
+    /// `AlterTableCmd.def`，第二十一片）。
+    ReplicaIdentityStmt(Box<ReplicaIdentityStmt>),
 }
 
 impl Node {
@@ -2206,6 +2222,9 @@ pub struct ColumnDef {
     pub type_name: Option<TypeName>,
     /// `compression`（`COMPRESSION`；显式拒绝，恒 `None`）。
     pub compression: Option<String>,
+    /// `storageName`（列定义 `STORAGE <mode>`；缺省 `None`。上游存原拼写，
+    /// `STORAGE DEFAULT` 为 `"default"`，第二十一片）。
+    pub storage_name: Option<String>,
     /// `inhcount`。
     pub inhcount: i32,
     /// `is_local`。
@@ -2278,36 +2297,122 @@ pub enum OnCommitAction {
     Drop,
 }
 
+/// PG `PartitionSpec`（`CREATE TABLE … PARTITION BY <strategy> (part_params)`）。
+///
+/// 上游 `strategy` 是 `PartitionStrategy`（'h'/'l'/'r'，经
+/// `parsePartitionStrategy` 从 `RANGE`/`LIST`/`HASH` 字符串映射）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartitionSpec {
+    /// `strategy`（`PARTITION_STRATEGY_HASH`/`LIST`/`RANGE`）。
+    pub strategy: char,
+    /// `partParams`（`PartitionElem` 列表）。
+    pub part_params: Vec<Node>,
+    /// token 起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `PartitionElem`（分区键的单个元素）。
+///
+/// 上游 `opclass` 在 raw parse tree 是 any_name 列表（与 [`IndexElem::opclass`]
+/// 同形）；`opclassopts`（opclass `WITH (…)` 参数）由 grammar 预留但
+/// `part_elem` 不产出，保留对齐 parsenodes 形状。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartitionElem {
+    /// `name`（列名形态；表达式形态为 `None`）。
+    pub name: Option<String>,
+    /// `expr`（表达式形态；列形态为 `Node::Empty`）。
+    pub expr: Box<Node>,
+    /// `collation`（`COLLATE any_name` 列表；缺省为空）。
+    pub collation: Vec<Node>,
+    /// `opclass`（opclass any_name 列表；缺省为空）。
+    pub opclass: Vec<Node>,
+    /// `opclassopts`（parsenodes 形状对齐；`part_elem` 恒为空）。
+    pub opclassopts: Vec<Node>,
+    /// token 起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `PartitionBoundSpec`（`PARTITION OF` 的 `FOR VALUES …` / `DEFAULT`）。
+///
+/// 上游 `strategy` 与 [`PartitionSpec::strategy`] 同字符集；HASH 形态由
+/// grammar 动作折叠 `WITH (modulus m, remainder r)` 两个 `DefElem` 后填
+/// `modulus`/`remainder`（缺一即上游同文案报错）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartitionBoundSpec {
+    /// `strategy`（'h'/'l'/'r'；DEFAULT 形态为 `'\0'`）。
+    pub strategy: char,
+    /// token 起始字节偏移（`@3` / DEFAULT 为 `@1`）。
+    pub location: i32,
+    /// `modulus`（HASH；非 HASH 为 -1）。
+    pub modulus: i32,
+    /// `remainder`（HASH；非 HASH 为 -1）。
+    pub remainder: i32,
+    /// `is_default`（`DEFAULT` 分区）。
+    pub is_default: bool,
+    /// `listdatums`（LIST 的 `IN (expr, …)`；元素为 `Node::AConst` 等表达式）。
+    pub listdatums: Vec<Node>,
+    /// `lowerdatums`（RANGE 的 `FROM (expr, …)`）。
+    pub lowerdatums: Vec<Node>,
+    /// `upperdatums`（RANGE 的 `TO (expr, …)`）。
+    pub upperdatums: Vec<Node>,
+}
+
+/// PG `PartitionCmd`（`ALTER TABLE … ATTACH/DETACH PARTITION` 载荷）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartitionCmd {
+    /// `name`（分区子表/子索引名）。
+    pub name: RangeVar,
+    /// `bound`（ATTACH 的 `FOR VALUES …`；DETACH / `ALTER INDEX ATTACH` 为
+    /// `Node::Empty`）。
+    pub bound: Box<Node>,
+    /// `concurrent`（`DETACH PARTITION … CONCURRENTLY`）。
+    pub concurrent: bool,
+}
+
+/// PG `ReplicaIdentityStmt`（`ALTER TABLE … REPLICA IDENTITY …` 载荷）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReplicaIdentityStmt {
+    /// `identity_type`（`REPLICA_IDENTITY_*` 常量字符）。
+    pub identity_type: char,
+    /// `name`（`USING INDEX name`；其余形态为 `None`）。
+    pub name: Option<String>,
+}
+
 /// PG `CreateStmt`（`CREATE TABLE`）。
 ///
-/// 本片支持 `CREATE TABLE [IF NOT EXISTS] [schema.]tbl (col …, 约束 …)`；
-/// `INHERITS` / `PARTITION BY` / 表访问方法（`USING`）/ `WITH (…)` /
-/// `ON COMMIT` / `TABLESPACE` 在对应辅助规则里显式拒绝，字段保留为中性值。
+/// 第二十一片起支持 `CREATE [GLOBAL|LOCAL] TEMPORARY|UNLOGGED TABLE
+/// [IF NOT EXISTS] tbl (col …, 约束 …) [INHERITS (…)]
+/// [PARTITION BY {RANGE|LIST|HASH} (…)] [USING am] [ON COMMIT …]
+/// [TABLESPACE name]` 与 `… tbl PARTITION OF parent [FOR VALUES …|DEFAULT]`
+/// （`OF type` 形态仍显式拒绝；`WITH (reloptions)` 保持拒绝）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreateStmt {
     /// `relation`（目标表；`inh = true`，无别名）。
     pub relation: RangeVar,
     /// `tableElts`（`ColumnDef` / 表级 `Constraint`）。
     pub table_elts: Vec<Node>,
-    /// `inhRelations`（`INHERITS (…)`；显式拒绝，恒为空）。
+    /// `inhRelations`（`INHERITS (…)` / `PARTITION OF parent` 的父表，元素为
+    /// `Node::RangeVar`）。
     pub inh_relations: Vec<Node>,
-    /// `partspec`（`PARTITION BY`；显式拒绝，恒 `Node::Empty`）。
+    /// `partspec`（`PARTITION BY`；缺省 `Node::Empty`）。
     pub part_spec: Box<Node>,
     /// `ofTypename`（`CREATE TABLE … OF type`；显式拒绝，恒 `None`）。
     pub of_typename: Option<TypeName>,
     /// `constraints`（`CREATE TABLE … (LIKE …)` 之外的额外约束；恒为空）。
     pub constraints: Vec<Node>,
-    /// `accessMethod`（`USING method`；显式拒绝，恒 `None`）。
+    /// `accessMethod`（`USING method`；缺省 `None`）。
     pub access_method: Option<String>,
     /// `options`（`WITH (…)`；显式拒绝，恒为空）。
     pub options: Vec<Node>,
-    /// `oncommit`（`ON COMMIT`；显式拒绝，恒 `Noop`）。
+    /// `oncommit`（`ON COMMIT {DROP|DELETE ROWS|PRESERVE ROWS}`；缺省
+    /// `Noop`）。
     pub oncommit: OnCommitAction,
-    /// `tablespacename`（`TABLESPACE`；显式拒绝，恒 `None`）。
+    /// `tablespacename`（`TABLESPACE name`；缺省 `None`）。
     pub tablespacename: Option<String>,
     /// `if_not_exists`。
     pub if_not_exists: bool,
-    /// `partbound`（`PARTITION OF`；显式拒绝，恒 `Node::Empty`）。
+    /// `partbound`（`PARTITION OF` 的 `FOR VALUES …`/`DEFAULT`；缺省
+    /// `Node::Empty`）。
     pub partbound: Box<Node>,
 }
 
@@ -2392,6 +2497,8 @@ pub enum ObjectType {
     Sequence,
     /// `OBJECT_SCHEMA`（`DROP SCHEMA`，第二十片）。
     Schema,
+    /// `OBJECT_MATVIEW`（`ALTER MATERIALIZED VIEW … RENAME`，第二十一片）。
+    MatView,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -2422,8 +2529,10 @@ pub struct DropStmt {
     pub concurrent: bool,
 }
 
-/// PG `AlterTableType`（`AlterTableCmd.subtype`；本片构造
-/// ADD/DROP COLUMN、ALTER COLUMN TYPE、SET/DROP DEFAULT、ADD CONSTRAINT）。
+/// PG `AlterTableType`（`AlterTableCmd.subtype`；本片构造 ADD/DROP COLUMN、
+/// ALTER COLUMN TYPE/SET|DROP DEFAULT/SET|DROP NOT NULL/DROP EXPRESSION、
+/// SET STORAGE、ADD/VALIDATE/DROP CONSTRAINT、ATTACH/DETACH PARTITION、
+/// REPLICA IDENTITY、ENABLE/DISABLE TRIGGER|RULE|RLS（第二十一片））。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AlterTableType {
     /// `AT_AddColumn`。
@@ -2441,6 +2550,54 @@ pub enum AlterTableType {
     SetNotNull,
     /// `AT_DropNotNull`（`ALTER COLUMN … DROP NOT NULL`）。
     DropNotNull,
+    /// `AT_DropExpression`（`ALTER COLUMN … DROP EXPRESSION [IF EXISTS]`）。
+    DropExpression,
+    /// `AT_SetStorage`（`ALTER COLUMN … SET STORAGE <mode>`）。
+    SetStorage,
+    /// `AT_ValidateConstraint`（`VALIDATE CONSTRAINT name`）。
+    ValidateConstraint,
+    /// `AT_DropConstraint`（`DROP CONSTRAINT [IF EXISTS] name [CASCADE]`）。
+    DropConstraint,
+    /// `AT_AttachPartition`（`ATTACH PARTITION name [FOR VALUES …]`）。
+    AttachPartition,
+    /// `AT_DetachPartition`（`DETACH PARTITION name [CONCURRENTLY]`）。
+    DetachPartition,
+    /// `AT_DetachPartitionFinalize`（`DETACH PARTITION name FINALIZE`）。
+    DetachPartitionFinalize,
+    /// `AT_ReplicaIdentity`（`REPLICA IDENTITY …`；def = `ReplicaIdentityStmt`）。
+    ReplicaIdentity,
+    /// `AT_EnableTrig`。
+    EnableTrig,
+    /// `AT_EnableAlwaysTrig`。
+    EnableAlwaysTrig,
+    /// `AT_EnableReplicaTrig`。
+    EnableReplicaTrig,
+    /// `AT_EnableTrigAll`。
+    EnableTrigAll,
+    /// `AT_EnableTrigUser`。
+    EnableTrigUser,
+    /// `AT_DisableTrig`。
+    DisableTrig,
+    /// `AT_DisableTrigAll`。
+    DisableTrigAll,
+    /// `AT_DisableTrigUser`。
+    DisableTrigUser,
+    /// `AT_EnableRule`。
+    EnableRule,
+    /// `AT_EnableAlwaysRule`。
+    EnableAlwaysRule,
+    /// `AT_EnableReplicaRule`。
+    EnableReplicaRule,
+    /// `AT_DisableRule`。
+    DisableRule,
+    /// `AT_EnableRowSecurity`。
+    EnableRowSecurity,
+    /// `AT_DisableRowSecurity`。
+    DisableRowSecurity,
+    /// `AT_ForceRowSecurity`。
+    ForceRowSecurity,
+    /// `AT_NoForceRowSecurity`。
+    NoForceRowSecurity,
 }
 
 /// PG `AlterTableCmd`（`ALTER TABLE` 的单个子命令）。
@@ -2464,8 +2621,9 @@ pub struct AlterTableCmd {
     pub recurse: bool,
 }
 
-/// PG `AlterTableStmt`（本片只支持 `ALTER TABLE [IF EXISTS] tbl
-/// ADD [COLUMN] … / DROP [COLUMN] …`）。
+/// PG `AlterTableStmt`（本片支持 `ALTER TABLE [IF EXISTS]` 与
+/// `ALTER INDEX [IF EXISTS]` 的已翻译子命令集，第二十一片起含分区
+/// ATTACH/DETACH；其余对象类型仍显式拒绝）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AlterTableStmt {
     /// `relation`。
@@ -2592,6 +2750,24 @@ pub const SHARE_ROW_EXCLUSIVE_LOCK: i32 = 6;
 pub const EXCLUSIVE_LOCK: i32 = 7;
 /// `AccessExclusiveLock`（`LOCK TABLE` 缺省模式）。
 pub const ACCESS_EXCLUSIVE_LOCK: i32 = 8;
+
+/// `PARTITION_STRATEGY_HASH`（`PartitionSpec`/`PartitionBoundSpec.strategy`，
+/// `parsenodes.h`）。
+pub const PARTITION_STRATEGY_HASH: char = 'h';
+/// `PARTITION_STRATEGY_LIST`。
+pub const PARTITION_STRATEGY_LIST: char = 'l';
+/// `PARTITION_STRATEGY_RANGE`。
+pub const PARTITION_STRATEGY_RANGE: char = 'r';
+
+/// `REPLICA_IDENTITY_DEFAULT`（`ReplicaIdentityStmt.identity_type`，
+/// `pg_class.h` 同字符集）。
+pub const REPLICA_IDENTITY_DEFAULT: char = 'd';
+/// `REPLICA_IDENTITY_NOTHING`。
+pub const REPLICA_IDENTITY_NOTHING: char = 'n';
+/// `REPLICA_IDENTITY_FULL`。
+pub const REPLICA_IDENTITY_FULL: char = 'f';
+/// `REPLICA_IDENTITY_INDEX`。
+pub const REPLICA_IDENTITY_INDEX: char = 'i';
 
 /// PG `TransactionStmtKind`（判别值与上游枚举顺序一致）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3175,7 +3351,12 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::DropStmt(_)
         | Node::AlterTableStmt(_)
         | Node::AlterTableCmd(_)
-        | Node::IndexElem(_) => false,
+        | Node::IndexElem(_)
+        | Node::PartitionSpec(_)
+        | Node::PartitionElem(_)
+        | Node::PartitionBoundSpec(_)
+        | Node::PartitionCmd(_)
+        | Node::ReplicaIdentityStmt(_) => false,
         Node::ColumnRef(_) | Node::AConst(_) | Node::String(_) | Node::AStar | Node::Empty => false,
         // 第十九片：别名节点（func_alias_clause 瞬态载体）、函数表（列定义
         // 内无表引用子查询形态）、锁定子句与分组集族（列名/表达式，不含
