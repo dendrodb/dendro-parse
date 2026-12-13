@@ -2,13 +2,14 @@
 //!
 //! 覆盖：标识符（裸/反引号/大小写）、整数/小数/浮点、单双引号字符串
 //! （反斜杠转义 + 同引号加倍）、关键字（含 `DUAL`）、标点、`=`、注释、
-//! EOF；错误：未闭合字符串/块注释、hex/bit 字面量、TiDB 专有语句首关键字。
+//! EOF；错误：未闭合字符串/块注释、位字面量、TiDB 专有语句首关键字。
 
 use dendro_parse::dialect::my::lexer::{LexLit, MyLexer, MyToken, LEX_ILLEGAL};
 use dendro_parse::dialect::my::parser_gen::{
     all_, and_, as_, asc_, avg_, between_, builtinCount_, builtinGroupConcat_, builtinMax_,
     builtinMin_, builtinSum_, by_, decLit_, desc_, distinct_, dual_, eq_, escape_, except_,
-    falseKwd_, floatLit_, from_, ge_, group_, having_, identifier_, in_, intLit_, intersect_, is_,
+    falseKwd_, floatLit_, from_, ge_, group_, having_, hexLit_, identifier_, in_, intLit_,
+    intersect_, is_,
     le_, like_, limit_, max_, min_, neqSynonym_, neq_, not_, null_, nulleq_, offset_, or_, order_,
     over_, rollup_, row_, selectKwd_, stringLit_, sum_, tableKwd_, trueKwd_, union_, values_,
     where_, with_,
@@ -351,17 +352,34 @@ fn lexical_errors_are_loud_with_spans_and_kind() {
         Some(ParseError::Syntax { ref message, .. }) if message.contains("unterminated block comment")
     ));
 
-    // 十六进制/位字面量：显式 Unsupported（不静默拆成 0 + 标识符）。
-    for sql in ["0x1f", "0b101"] {
+    // 十六进制字面量：`0x…` 与 `X'…'` 都产出 `hexLit`，载荷规范化为大写
+    // 数字串（DML/查询杂项片）；位字面量仍显式 Unsupported。
+    for (sql, want) in [("0x1f", "1F"), ("X'1f'", "1F"), ("0x1_f", "1F")] {
         let mut lx = MyLexer::new(sql);
-        let t = lx.next_token().expect("error token");
-        assert_eq!(t.sym, LEX_ILLEGAL);
-        assert!(matches!(
-            lx.take_error(),
-            Some(ParseError::Unsupported { ref production, .. })
-                if production == "hexadecimal/bit literal"
-        ));
+        let t = lx.next_token().expect("hex token");
+        assert_eq!(t.sym, hexLit_, "token for {sql:?}");
+        assert_eq!(
+            t.lit,
+            Some(LexLit::Hex(want.to_string())),
+            "payload for {sql:?}"
+        );
+        assert_eq!(lx.next_token(), None, "trailing token for {sql:?}");
     }
+    let mut lx = MyLexer::new("0b101");
+    let t = lx.next_token().expect("error token");
+    assert_eq!(t.sym, LEX_ILLEGAL);
+    assert!(matches!(
+        lx.take_error(),
+        Some(ParseError::Unsupported { ref production, .. }) if production == "bit literal"
+    ));
+    // `X'1'`：奇数位十六进制数字是词法错误。
+    let mut lx = MyLexer::new("X'1'");
+    let t = lx.next_token().expect("error token");
+    assert_eq!(t.sym, LEX_ILLEGAL);
+    assert!(matches!(
+        lx.take_error(),
+        Some(ParseError::Syntax { ref message, .. }) if message.contains("even number of digits")
+    ));
 }
 
 #[test]

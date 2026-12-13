@@ -263,12 +263,9 @@ fn explicit_unsupported_paths() {
         // WHERE 表达式片已直译比较/AND-OR-NOT/括号；窗口/关键字函数片起
         // `IS [NOT] TRUE/FALSE/UNKNOWN` 也已直译（见 my_window_roundtrip）。
         // 下列仍是显式拒绝。
-        ("SELECT (1, 2)", "row constructor", 7, 8),
         ("SELECT t.* FROM t", "qualified wildcard (t.*)", 7, 8),
-        ("SELECT 1 FROM DUAL", "SELECT ... FROM DUAL", 0, 13),
         ("ADMIN SHOW PLACEMENT", "TiDB-specific statement ADMIN", 0, 5),
         ("SPLIT TABLE t", "TiDB-specific statement SPLIT", 0, 5),
-        ("SELECT 0x1f", "hexadecimal/bit literal", 7, 11),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {

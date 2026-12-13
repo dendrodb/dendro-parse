@@ -1,8 +1,7 @@
 //! MySQL DML 片 golden：`INSERT` / `UPDATE` / `DELETE` 的 AST 形状、字节位置、
 //! 多行 `VALUES`、`INSERT … SELECT`、canonical unparse、`parse -> unparse ->
-//! parse` 同构，以及负例 span / 显式拒绝（LOW_PRIORITY/DELAYED、PARTITION、
-//! QUICK、DELETE IGNORE、多表 UPDATE/DELETE、`INSERT … SET`、
-//! `VALUES (DEFAULT)`）；REPLACE / ON DUPLICATE / INSERT+UPDATE IGNORE /
+//! parse` 同构，以及负例 span / 显式拒绝（INSERT/UPDATE 优先级、PARTITION、
+//! table hint、`VALUES (DEFAULT)`）；REPLACE / ON DUPLICATE / INSERT+UPDATE IGNORE /
 //! UPDATE+DELETE ORDER BY+LIMIT 自 DML 扩展片起支持（见
 //! `my_join_using_upsert`）。WITH/CTE 自查询组合片起支持（见
 //! `my_compose_roundtrip`）。
@@ -437,54 +436,23 @@ fn negative_syntax_spans() {
 fn explicit_rejects_for_unsupported_dml_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // 多表 UPDATE / DELETE
-        (
-            "UPDATE t1 JOIN t2 ON a = b SET x = 1",
-            "multi-table UPDATE",
-            7,
-            26,
-        ),
-        (
-            "UPDATE t1, t2 SET x = 1",
-            "multi-table UPDATE",
-            0,
-            6,
-        ),
-        (
-            "DELETE t1 FROM t1 JOIN t2 ON a = b",
-            "multi-table DELETE",
-            0,
-            6,
-        ),
-        (
-            "DELETE FROM t1 USING t1 JOIN t2 ON a = b",
-            "multi-table DELETE (USING)",
-            0,
-            6,
-        ),
-        // DELETE IGNORE 仍显式拒绝（INSERT/UPDATE 的 IGNORE 已支持）。
-        (
-            "DELETE IGNORE FROM t WHERE a = 1",
-            "DELETE IGNORE",
-            7,
-            13,
-        ),
-        // LOW_PRIORITY / DELAYED / HIGH_PRIORITY
+        // 优先级只有 DELETE 消费；INSERT/UPDATE 的非空优先级仍显式拒绝
+        // （不静默丢修饰）。
         (
             "INSERT LOW_PRIORITY INTO t VALUES (1)",
-            "statement priority",
+            "INSERT priority",
             7,
             19,
         ),
         (
             "INSERT DELAYED INTO t VALUES (1)",
-            "statement priority",
+            "INSERT priority",
             7,
             14,
         ),
         (
             "UPDATE HIGH_PRIORITY t SET a = 1",
-            "statement priority",
+            "UPDATE priority",
             7,
             20,
         ),
@@ -501,15 +469,6 @@ fn explicit_rejects_for_unsupported_dml_forms() {
             14,
             23,
         ),
-        // DELETE QUICK
-        (
-            "DELETE QUICK FROM t WHERE a = 1",
-            "QUICK modifier",
-            7,
-            12,
-        ),
-        // INSERT … SET（拒绝发生在 ColumnSetValueList 归约时，位置是列名）。
-        ("INSERT INTO t SET a = 1", "INSERT ... SET", 18, 19),
         // VALUES (DEFAULT)
         (
             "INSERT INTO t VALUES (DEFAULT)",

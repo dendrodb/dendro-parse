@@ -401,27 +401,10 @@ fn negative_syntax_spans() {
     }
 }
 
-#[test]
-fn explicit_unsupported_paths() {
-    // (SQL, 产生式名, span start, span end)
-    for (sql, production, start, end) in [
-        // `IS [NOT] TRUE/FALSE/UNKNOWN` 已由窗口/关键字函数片直译
-        // （见 tests/my_window_roundtrip.rs）；行构造仍是显式拒绝。
-        ("SELECT (1, 2)", "row constructor", 7, 8),
-    ] {
-        match parse(sql) {
-            Err(ParseError::Unsupported { production: got, span }) => {
-                assert_eq!(got, production, "wrong production for {sql:?}");
-                assert_eq!(
-                    (span.start.offset, span.end.offset),
-                    (start, end),
-                    "wrong span for {sql:?}: {span:?}"
-                );
-            }
-            other => panic!("expected Unsupported for {sql:?}, got {other:?}"),
-        }
-    }
-}
+// `explicit_unsupported_paths`：`IS [NOT] TRUE/FALSE/UNKNOWN` 由窗口片、
+// 行构造器 `(a, b)` 由 DML/查询杂项片先后直译（见
+// tests/my_window_roundtrip.rs 与 tests/my_dml_misc_roundtrip.rs），
+// WHERE 片相关的显式拒绝臂已全部清空。
 
 #[test]
 fn keyword_identifiers_use_backticks() {

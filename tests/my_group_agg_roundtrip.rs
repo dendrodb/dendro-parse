@@ -342,15 +342,15 @@ fn negative_syntax_spans() {
 #[test]
 fn explicit_rejects_for_unsupported_aggregate_forms() {
     // 窗口/关键字函数片起 `DISTINCT`/`ALL` 聚合与 `OVER` 窗口已直译（见
-    // `tests/my_window_roundtrip.rs`）；聚合内 `ORDER BY` 仍只有
-    // `GROUP_CONCAT` 一种形态且显式拒绝。
+    // `tests/my_window_roundtrip.rs`）；DML/查询杂项片起
+    // `GROUP_CONCAT(a ORDER BY b)` / `SEPARATOR` 也已直译（见
+    // `tests/my_dml_misc_roundtrip.rs`）。仅窗口形态仍显式拒绝。
     for (sql, production, start, end) in [
-        // 聚合内 ORDER BY（GROUP_CONCAT 是上游唯一带 ORDER BY 的聚合形态）。
         (
-            "SELECT GROUP_CONCAT(a ORDER BY b) FROM t",
-            "aggregate function GROUP_CONCAT (ORDER BY inside aggregate)",
-            7,
-            19,
+            "SELECT GROUP_CONCAT(a) OVER (ORDER BY b) FROM t",
+            "GROUP_CONCAT ... OVER",
+            23,
+            40,
         ),
     ] {
         match parse(sql) {

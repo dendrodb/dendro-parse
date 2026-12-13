@@ -350,9 +350,9 @@ fn explicit_rejects_and_syntax_errors() {
     assert_eq!(production, "function call FILTER clause");
     assert_eq!((start, end), (7, 13));
 
-    // GROUP_CONCAT 的聚合内 ORDER BY 仍拒绝。
-    let (production, _, _) = unsupported("SELECT GROUP_CONCAT(a ORDER BY b) FROM t");
-    assert_eq!(production, "aggregate function GROUP_CONCAT (ORDER BY inside aggregate)");
+    // GROUP_CONCAT 的聚合内 ORDER BY / SEPARATOR 已由 DML/查询杂项片
+    // 直译（见 tests/my_dml_misc_roundtrip.rs）；其 OVER 形态仍拒绝
+    // （上游会丢聚合内 ORDER BY），归入该片的负例。
 
     // 语法错误：缺 OVER、空 spec、缺帧终点、标准序 FILTER+OVER。
     for sql in [

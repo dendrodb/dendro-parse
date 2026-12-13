@@ -149,6 +149,7 @@ impl<'a> YyLexer for BisonGlue<'a> {
                 LexLit::Int(v) => Item::Int(*v),
                 LexLit::Float(s) => Item::Float(s.clone()),
                 LexLit::Decimal(s) => Item::Decimal(s.clone()),
+                LexLit::Hex(s) => Item::BinaryLiteral(s.clone()),
             };
         }
         lloc.first = t.start;

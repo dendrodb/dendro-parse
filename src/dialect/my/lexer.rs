@@ -66,7 +66,7 @@ use super::parser_gen::{
     convert_, create_, cross_, dateType_, datetimeType_, decLit_, decimalType_, defaultKwd_,
     delayed_, deleteKwd_, desc_, distinct_, drop_, dual_, duplicate_, elseKwd_, end_, engine_, eq_,
     escape_, except_, exists_, falseKwd_, filterKwd_, floatLit_, foreign_, from_, full_, fullJoin_,
-    ge_,
+    ge_, hexLit_,
     generated_, group_, hash_, having_, highPriority_, identifier_, ifKwd_, ignore_, in_, index_,
     inner_, insert_, intLit_, intType_, integerType_, intersect_, into_, is_, join_, key_, lateral_,
     le_, left_, like_, limit_, lowPriority_, max_, min_, natural_, neqSynonym_, neq_, not_, null_,
@@ -75,11 +75,9 @@ use super::parser_gen::{
     tableKwd_, textType_, then_, timeType_, timestampType_, trueKwd_, union_, unique_, unsigned_,
     update_, using_, value_, values_, varcharType_, view_, when_, where_, with_, any_, recursive_,
     some_,
-    // 窗口/关键字函数片：命名窗口、帧单位/边界、具名窗口函数、NULL 修饰与
-    // 关键字函数 `MOD`。
     window_, rows_, rangeKwd_, groups_, unbounded_, preceding_, following_, current_, unknown_,
     rowNumber_, rank_, denseRank_, cumeDist_, percentRank_, ntile_, lead_, lag_, firstValue_,
-    lastValue_, nthValue_, respect_, nulls_, first_, last_, mod_,
+    lastValue_, nthValue_, respect_, nulls_, first_, last_, mod_, separator_,
     // DDL 类型片：整数/字符串/浮点/二进制族类型名、类型修饰与 CHECK 的
     // `ENFORCED`，以及显式拒绝用的异种类型名（ENUM/SET/JSON/BIT/YEAR/VECTOR）。
     tinyIntType_, smallIntType_, mediumIntType_, middleIntType_, int1Type_, int2Type_,
@@ -96,7 +94,7 @@ use std::sync::OnceLock;
 /// 词法非法标记（`err` 字段挂起时占位）。
 pub const LEX_ILLEGAL: i32 = -3;
 
-/// `%token <item>` 数字字面量载荷（接胶层写入 `YySymType.item`）。
+/// `%token <item>` 数字/二进制字面量载荷（接胶层写入 `YySymType.item`）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum LexLit {
     /// `intLit`：i64 值。
@@ -105,6 +103,9 @@ pub enum LexLit {
     Float(String),
     /// `decLit`：原文（含小数点）。
     Decimal(String),
+    /// `hexLit`（`ast.BinaryLiteral`）：规范化十六进制数字串（大写、无
+    /// `0x` 前缀、去掉 `_`）。`0x1f` 与 `X'1f'` 同值。
+    Hex(String),
 }
 
 /// 词法产物：符号号（generated parser 的外部 token 码或 ASCII）+ 区间 + 载荷。
@@ -228,6 +229,10 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("LAST", last_),
             // `MOD(a, b)` 关键字函数（MySQL 保留字；上游 token `mod`）。
             ("MOD", mod_),
+            // `GROUP_CONCAT(… SEPARATOR '…')`。`SEPARATOR` 是 MySQL 保留字
+            // （上游 token `separator`），词法化后 `OptGConcatSeparator` 的
+            // 非空臂才能到达；裸 `separator` 列名需反引号。
+            ("SEPARATOR", separator_),
             // 聚合片：`AVG`/`SUM`/`MIN`/`MAX` 本身是上游非保留字 token；
             // `COUNT` 没有同名关键字 token（只在紧跟 `(` 时由 scanner 映射到
             // `builtinCount`）。见 `ident_or_keyword` 的相邻 `(` 判定。
@@ -743,6 +748,40 @@ impl<'a> MyLexer<'a> {
         self.tok(sym, start, start + len)
     }
 
+    /// `X'1f'`：十六进制字符串字面量（`hexLit`）。仅当单个 `X`/`x`
+    /// **紧跟** 引号时成立（`X 'a'` 仍是标识符 + 字符串两个 token）。
+    /// 值规范化为大写十六进制数字串（与 `0x…` 同值）；位数必须为偶数
+    /// （MySQL 语义）。
+    fn hex_string_lit(&mut self, start: usize) -> MyToken {
+        self.pos = start + 2; // 'X' + '\''
+        let mut digits = String::new();
+        loop {
+            if self.eof() {
+                let end = self.src.len();
+                return self.syntax_err(start, end, "unterminated hex string literal");
+            }
+            let c = self.b(self.pos);
+            if c == b'\'' {
+                self.pos += 1;
+                break;
+            }
+            if !is_hex(c) {
+                return self.syntax_err(start, self.pos + 1, "invalid hex string literal");
+            }
+            digits.push(c as char);
+            self.pos += 1;
+        }
+        let end = self.pos;
+        if digits.len() % 2 != 0 {
+            return self.syntax_err(
+                start,
+                end,
+                "hex string literal must have an even number of digits",
+            );
+        }
+        self.tok_lit(hexLit_, start, end, LexLit::Hex(digits.to_ascii_uppercase()))
+    }
+
     /// 反引号标识符：`` `a``b` `` → `a`b`（仅做双写还原，不处理反斜杠）。
     fn backtick_ident(&mut self, start: usize) -> MyToken {
         let mut buf: Vec<u8> = Vec::new();
@@ -830,19 +869,43 @@ impl<'a> MyLexer<'a> {
         self.tok_s(stringLit_, start, self.pos, s)
     }
 
-    /// 数字：整数 / 小数 / 带指数浮点。`leading_dot` 表示以 `.` 开头。
+    /// 数字/十六进制/位字面量：整数 / 小数 / 带指数浮点。
+    /// `leading_dot` 表示以 `.` 开头。
     fn number(&mut self, start: usize, leading_dot: bool) -> MyToken {
-        // 十六进制/位字面量显式 Unsupported（不静默拆成 0 + 标识符）。
-        if !leading_dot
-            && self.b(start) == b'0'
-            && matches!(self.b(start + 1), b'x' | b'X' | b'b' | b'B')
-            && (is_hex(self.b(start + 2)) || matches!(self.b(start + 2), b'0' | b'1'))
-        {
-            let mut end = start + 2;
-            while end < self.src.len() && (is_hex(self.b(end)) || self.b(end) == b'_') {
-                end += 1;
+        if !leading_dot && self.b(start) == b'0' {
+            match self.b(start + 1) {
+                // `0x…`：十六进制字面量（MySQL/TiDB `hexLit`）。至少一位
+                // 十六进制数字；`_` 分隔符按 MySQL 语义忽略；值规范化为大写
+                // 数字串（`0x1f` 与 `X'1f'` 同值）。
+                b'x' | b'X' if is_hex(self.b(start + 2)) => {
+                    let mut end = start + 2;
+                    let mut digits = String::new();
+                    while end < self.src.len()
+                        && (is_hex(self.b(end)) || self.b(end) == b'_')
+                    {
+                        if self.b(end) != b'_' {
+                            digits.push(self.b(end) as char);
+                        }
+                        end += 1;
+                    }
+                    self.pos = end;
+                    return self.tok_lit(
+                        hexLit_,
+                        start,
+                        end,
+                        LexLit::Hex(digits.to_ascii_uppercase()),
+                    );
+                }
+                // `0b…`：位字面量仍显式 Unsupported（不静默拆成 0 + 标识符）。
+                b'b' | b'B' if matches!(self.b(start + 2), b'0' | b'1') => {
+                    let mut end = start + 2;
+                    while end < self.src.len() && (is_hex(self.b(end)) || self.b(end) == b'_') {
+                        end += 1;
+                    }
+                    return self.unsupported(start, end, "bit literal");
+                }
+                _ => {}
             }
-            return self.unsupported(start, end, "hexadecimal/bit literal");
         }
 
         let mut is_float = false;
@@ -917,6 +980,10 @@ impl<'a> MyLexer<'a> {
         }
         self.pos = end;
         let raw = &self.src[start..end];
+        // `X'…'` 十六进制字符串字面量：仅单字符 `X`/`x` 且**紧跟**引号。
+        if end - start == 1 && self.b(end) == b'\'' && (raw[0] == b'x' || raw[0] == b'X') {
+            return self.hex_string_lit(start);
+        }
         let upper = std::str::from_utf8(raw)
             .ok()
             .filter(|s| s.is_ascii())

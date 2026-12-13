@@ -355,12 +355,12 @@ impl SetOprItem {
 }
 
 /// TiDB `ast.InsertStmt`（DML 片；`INSERT INTO … VALUES …` /
-/// `INSERT INTO … SELECT …` / `REPLACE INTO …`）。
+/// `INSERT INTO … SELECT …` / `INSERT INTO … SET …` / `REPLACE INTO …`）。
 ///
-/// 上游字段 `Priority`/`TableHints`/`PartitionNames`/`Setlist` 由解析器显式
-/// 拒绝（`LOW_PRIORITY`/`DELAYED`/hint/`PARTITION`/`INSERT … SET`）；
-/// `IsReplace`/`IgnoreErr`/`OnDuplicate` 已直译（`REPLACE [INTO]`、
-/// `INSERT IGNORE`、`ON DUPLICATE KEY UPDATE`）。
+/// 上游字段 `Priority`/`TableHints`/`PartitionNames` 由解析器显式拒绝
+/// （`LOW_PRIORITY`/`DELAYED`/hint/`PARTITION`）；`IsReplace`/`IgnoreErr`/
+/// `OnDuplicate`/`Setlist` 已直译（`REPLACE [INTO]`、`INSERT IGNORE`、
+/// `ON DUPLICATE KEY UPDATE`、`INSERT … SET`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InsertStmt {
     /// `Table *ast.TableRefsClause`（单表；`Join{left:TableSource}` 包装，
@@ -380,17 +380,19 @@ pub struct InsertStmt {
     pub ignore_err: bool,
     /// `OnDuplicate []*ast.Assignment`（`ON DUPLICATE KEY UPDATE col = expr, …`；
     /// 无该子句为空）。
-    pub on_duplicate: Vec<Assignment>,    /// `Setlist bool`（`INSERT … SET col = expr`；本片显式拒绝，恒 `false`）。
+    pub on_duplicate: Vec<Assignment>,
+    /// `Setlist bool`（`INSERT [INTO] t SET col = expr, …`；`Columns` 为左值
+    /// 清单、`Lists[0]` 为对应表达式——与上游同形）。
     pub setlist: bool,
     /// `INSERT` / `REPLACE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
 
-/// TiDB `ast.UpdateStmt`（DML 片；单表 `UPDATE t SET … [WHERE …]
-/// [ORDER BY …] [LIMIT n]`）。
+/// TiDB `ast.UpdateStmt`（单表 `UPDATE t SET … [WHERE …] [ORDER BY …]
+/// [LIMIT n]` 与多表 `UPDATE t1, t2 SET … [WHERE …]`）。
 ///
-/// `Priority`/`TableHints` 与多表形态由解析器显式拒绝；`IgnoreErr`/`Order`/
-/// `Limit` 已直译。
+/// `Priority`/`TableHints` 仍由解析器显式拒绝；`IgnoreErr`/`Order`/`Limit`
+/// 已直译；多表形态由 `TableRefs` 承载（无 ORDER BY/LIMIT）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpdateStmt {
     /// `TableRefs *ast.TableRefsClause`
@@ -411,16 +413,18 @@ pub struct UpdateStmt {
     pub offset: usize,
 }
 
-/// TiDB `ast.DeleteStmt`（DML 片；单表 `DELETE FROM t [WHERE …]
-/// [ORDER BY …] [LIMIT n]`）。
+/// TiDB `ast.DeleteStmt`（单表 `DELETE FROM t [WHERE …] [ORDER BY …]
+/// [LIMIT n]` 与多表 `DELETE t1, t2 FROM …` / `DELETE FROM t1 USING …`）。
 ///
-/// `Priority`/`TableHints`/`IgnoreErr`/`Quick`/`IsMultiTable`/`Tables` 中，
-/// 多表 / `QUICK` / `IGNORE` / priority 仍由解析器显式拒绝；`Order`/`Limit`
-/// 已直译。
+/// `TableHints` 仍由解析器显式拒绝；`ForcePriority`/`Quick`/`IgnoreErr`/
+/// `IsMultiTable`/`Tables`/`BeforeFrom` 已直译（`LOW_PRIORITY`/`QUICK`/
+/// `IGNORE` 修饰与两种多表形态）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeleteStmt {
     /// `TableRefs *ast.TableRefsClause`
     pub table_refs: TableRefsClause,
+    /// `Tables *ast.DeleteTableList`（多表删除的左值表清单；单表为 `None`）。
+    pub tables: Option<DeleteTableList>,
     /// `Where ast.ExprNode`（无 WHERE 为 `None`）。
     pub where_clause: Option<Expr>,
     /// `Order *ast.OrderByClause`（`DELETE … ORDER BY …`；无 ORDER BY 为 `None`）。
@@ -429,12 +433,43 @@ pub struct DeleteStmt {
     pub limit: Option<Limit>,
     /// `With *ast.WithClause`（`WITH … DELETE …`；无 WITH 为 `None`）。
     pub with: Option<WithClause>,
-    /// `IsMultiTable bool`（多表删除；本片显式拒绝，恒 `false`）。
+    /// `ForcePriority mysql.PriorityEnum`（`DELETE LOW_PRIORITY …`；缺省
+    /// [`Priority::NoPriority`]）。
+    pub priority: Priority,
+    /// `IsMultiTable bool`（多表删除）。
     pub is_multi_table: bool,
-    /// `Quick bool`（`DELETE QUICK`；本片显式拒绝，恒 `false`）。
+    /// `BeforeFrom bool`（`DELETE t1 FROM …` 为 `true`；`DELETE FROM t1 USING
+    /// …` 为 `false`）。多表两种形态的 canonical 重建依赖此字段。
+    pub before_from: bool,
+    /// `Quick bool`（`DELETE QUICK`）。
     pub quick: bool,
+    /// `IgnoreErr bool`（`DELETE IGNORE`）。
+    pub ignore_err: bool,
     /// `DELETE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
+}
+
+/// TiDB `ast.DeleteTableList`（多表删除左值清单）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeleteTableList {
+    /// `Tables []*ast.TableName`
+    pub tables: Vec<TableName>,
+}
+
+/// `mysql.PriorityEnum` 的本片镜像（`DML` 片只由 `DELETE` 的
+/// `LOW_PRIORITY`/`HIGH_PRIORITY`/`DELAYED` 产生；UPDATE/INSERT 的优先级
+/// 仍显式拒绝，见 `docs/ACTION-TRANSLATION-MYSQL.md` §3.14）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Priority {
+    /// `mysql.NoPriority`
+    #[default]
+    NoPriority,
+    /// `mysql.LowPriority`
+    LowPriority,
+    /// `mysql.HighPriority`
+    HighPriority,
+    /// `mysql.DelayedPriority`
+    DelayedPriority,
 }
 
 /// TiDB `ast.Assignment`（`UPDATE … SET col = expr` / `ON DUPLICATE KEY UPDATE`）。
@@ -1120,6 +1155,8 @@ pub enum Expr {
     UnaryOperationExpr(UnaryOperationExpr),
     /// `*ast.ParenthesesExpr`（`( expr )`）
     ParenthesesExpr(ParenthesesExpr),
+    /// `*ast.RowExpr`（行构造器 `(a, b)` / `ROW(a, b)`；`IN` 列表元素同用）
+    RowExpr(RowExpr),
     /// `*ast.IsNullExpr`（`expr IS [NOT] NULL`）
     IsNullExpr(IsNullExpr),
     /// `*ast.PatternInExpr`（`expr [NOT] IN (list)` / `expr [NOT] IN (SELECT …)`）
@@ -1230,6 +1267,18 @@ pub struct ParenthesesExpr {
     pub offset: usize,
 }
 
+/// TiDB `ast.RowExpr`（行构造器）。
+///
+/// 上游两种拼写 `(a, b)` 与 `ROW(a, b)` 产生**同一节点**（不记录拼写），
+/// canonical unparse 统一重建为 `(a, b)`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowExpr {
+    /// `Values []ast.ExprNode`（至少两项）。
+    pub values: Vec<Expr>,
+    /// 行构造器起始字节偏移（`(` / `ROW` 起点；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
 /// TiDB `ast.IsNullExpr`。
 #[derive(Clone, Debug, PartialEq)]
 pub struct IsNullExpr {
@@ -1332,6 +1381,9 @@ pub struct AggregateFuncExpr {
     pub args: Vec<Expr>,
     /// `Distinct bool`（`COUNT(DISTINCT …)` 等；`ALL` 为显式 `false`）。
     pub distinct: bool,
+    /// `Order *ast.OrderByClause`（聚合内 `ORDER BY`；仅 `GROUP_CONCAT`
+    /// 可由解析产生，其余聚合为 `None`）。
+    pub order: Option<OrderByClause>,
     /// `FILTER (WHERE …)` 的过滤条件（adapt 扩展；TiDB 无该字段）。
     pub filter: Option<Box<Expr>>,
     /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
@@ -1512,6 +1564,10 @@ pub enum Value {
     Bool(bool),
     /// `nil`（`NULL`）。
     Null,
+    /// `ast.BinaryLiteral`（`types.BinaryLiteral`）：`0x…` / `X'…'` 十六进制
+    /// 二进制串。值为**规范化后的十六进制数字串**（大写、无 `0x` 前缀、
+    /// 去掉 `_` 分隔符），canonical unparse 统一重建为 `0x<digits>`。
+    Hex(String),
 }
 
 /// TiDB `ast.ColumnNameExpr`。
@@ -1674,6 +1730,9 @@ pub enum Item {
     Float(String),
     /// `%token <item> decLit` 的载荷（原文拼写）。
     Decimal(String),
+    /// `%token <item> hexLit` 的载荷（`ast.BinaryLiteral`：规范化十六进制
+    /// 数字串，大写、无前缀——见 [`Value::Hex`]）。
+    BinaryLiteral(String),
     /// `model.CIStr` / 裸字符串（`TableAsNameOpt` / `FieldAsNameOpt` 等）。
     Str(String),
     /// `[]model.CIStr`（`IdentList` / `IdentListWithParenOpt`：CTE 列清单）。
@@ -1687,6 +1746,9 @@ pub enum Item {
     Bool(bool),
     /// `opcode.Op`（`CompareOp`）。
     Op(Op),
+    /// `mysql.PriorityEnum`（`Priority` / `PriorityOpt`；缺省由 `Empty`
+    /// 表示，删除语句写入 [`DeleteStmt::priority`]）。
+    Priority(Priority),
     /// `[]ast.ExprNode`（`ExpressionList`）。
     ExprList(Vec<Expr>),
     /// `ast.ExprNode`（`WhereClause` 等 `<item>` 规则）。
