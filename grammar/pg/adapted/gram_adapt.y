@@ -12434,12 +12434,17 @@ any_operator:
 			all_Op
 					{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十七片起直译（限定/非限定运算符名列表；消费方为 subquery_Op 与
+// 本规则递归）。
+$$ = vec![ast::Node::String($1)];
 }
 			| ColId '.' any_operator
 					{
 // C:  $$ = lcons(makeString($1), $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 前缀限定段（schema.op）。
+let mut list = $3;
+list.insert(0, ast::Node::String($1));
+$$ = list;
 }
 		;
 
@@ -17459,7 +17464,8 @@ DeclareCursorStmt: DECLARE cursor_name cursor_options CURSOR opt_hold FOR Select
 
 cursor_name:	name						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十七片起直译（WHERE CURRENT OF 的游标名，str 载荷）。
+$$ = $1;
 }
 		;
 
@@ -18002,17 +18008,12 @@ $$ = Some(Box::new(ast::Node::WithClause(Box::new(n))));
 // C: 				$$->ctes = $3;
 // C: 				$$->recursive = true;
 // C: 				$$->location = @1;
-// 递归 CTE 体（在自身查询里以表引用形式引用自身）未实现：遇到即显式
-// 拒绝（锚在 RECURSIVE）。非递归的 WITH RECURSIVE 仍按语法接受。
+// 第十七片起递归 CTE 体直译：递归体只是集合运算形态的 SelectStmt
+// （initial-SELECT UNION [ALL] recursive-SELECT），AST 与普通 WITH 同构
+// （CommonTableExpr.ctequery + WithClause.recursive），无需独立建模；
+// 递归语义（迭代/终止检测）由分析阶段完成，解析期不做自引用检查
+// （第九片的 query_references_relation 拒绝已移除）。
 let ctes: Vec<ast::Node> = $3;
-for cte in &ctes {
-    if let ast::Node::CommonTableExpr(n) = cte {
-        if ast::query_references_relation(&n.ctequery, &n.ctename) {
-            yyerror(&yyflocs[(2) - 1], "recursive CTE is not supported");
-            YYERROR();
-        }
-    }
-}
 let mut n = ast::WithClause::default();
 n.ctes = ctes;
 n.recursive = true;
@@ -18095,9 +18096,15 @@ opt_search_clause:
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // CTE 的 SEARCH 子句（CTESearchClause）未实现：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "SEARCH clause in CTE is not supported");
-  YYERROR();
+// 第十七片起直译（CTESearchClause 建模；遍历顺序语义由分析阶段完成）。
+let search_col_list: Vec<ast::Node> = $5;
+let search_seq_column: String = $7;
+let mut n = ast::CTESearchClause::default();
+n.search_col_list = search_col_list;
+n.search_breadth_first = false;
+n.search_seq_column = search_seq_column;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::CTESearchClause(Box::new(n));
 }
 		| SEARCH BREADTH FIRST_P BY columnList SET ColId
 			{
@@ -18110,9 +18117,15 @@ opt_search_clause:
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // CTE 的 SEARCH 子句（CTESearchClause）未实现：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "SEARCH clause in CTE is not supported");
-  YYERROR();
+// 第十七片起直译（BREADTH 形态）。
+let search_col_list: Vec<ast::Node> = $5;
+let search_seq_column: String = $7;
+let mut n = ast::CTESearchClause::default();
+n.search_col_list = search_col_list;
+n.search_breadth_first = true;
+n.search_seq_column = search_seq_column;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::CTESearchClause(Box::new(n));
 }
 		| /*EMPTY*/
 			{
@@ -18137,9 +18150,20 @@ opt_cycle_clause:
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // CTE 的 CYCLE 子句（CTECycleClause）未实现：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "CYCLE clause in CTE is not supported");
-  YYERROR();
+// 第十七片起直译（CTECycleClause 建模；长形态 TO … DEFAULT …）。
+let cycle_col_list: Vec<ast::Node> = $2;
+let cycle_mark_column: String = $4;
+let cycle_mark_value: ast::Node = $6;
+let cycle_mark_default: ast::Node = $8;
+let cycle_path_column: String = $10;
+let mut n = ast::CTECycleClause::default();
+n.cycle_col_list = cycle_col_list;
+n.cycle_mark_column = cycle_mark_column;
+n.cycle_mark_value = Box::new(cycle_mark_value);
+n.cycle_mark_default = Box::new(cycle_mark_default);
+n.cycle_path_column = cycle_path_column;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::CTECycleClause(Box::new(n));
 }
 		| CYCLE columnList SET ColId USING ColId
 			{
@@ -18154,9 +18178,25 @@ opt_cycle_clause:
 // C: 				n->location = @1;
 // C: 				$$ = (Node *) n;
 
-  // CTE 的 CYCLE 子句（CTECycleClause）未实现：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "CYCLE clause in CTE is not supported");
-  YYERROR();
+// 第十七片起直译；短形态的 TRUE/FALSE 哨兵（location = -1）由 unparse
+// 还原为 `CYCLE … SET mark USING path`（长形态会改变字节位置）。
+let cycle_col_list: Vec<ast::Node> = $2;
+let cycle_mark_column: String = $4;
+let cycle_path_column: String = $6;
+let mut vc = ast::AConst::default();
+vc.bool = Some(true);
+vc.location = -1;
+let mut dc = ast::AConst::default();
+dc.bool = Some(false);
+dc.location = -1;
+let mut n = ast::CTECycleClause::default();
+n.cycle_col_list = cycle_col_list;
+n.cycle_mark_column = cycle_mark_column;
+n.cycle_mark_value = Box::new(ast::Node::AConst(vc));
+n.cycle_mark_default = Box::new(ast::Node::AConst(dc));
+n.cycle_path_column = cycle_path_column;
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::CTECycleClause(Box::new(n));
 }
 		| /*EMPTY*/
 			{
@@ -19778,9 +19818,15 @@ $$ = $2;
 // C: 					n->cursor_name = $4;
 // C: 					n->cursor_param = 0;
 // C: 					$$ = (Node *) n;
-  // WHERE CURRENT OF 未实现（CurrentOfExpr 未建模）：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "WHERE CURRENT OF is not supported");
-  YYERROR();
+
+// 第十七片起直译（CurrentOfExpr 建模；cvarno 由分析阶段回填，解析期恒 0；
+// UPDATE/DELETE 的 where_clause = Node::CurrentOfExpr）。
+let cursor_name: String = $4;
+let mut n = ast::CurrentOfExpr::default();
+n.cvarno = 0;
+n.cursor_name = Some(cursor_name);
+n.cursor_param = 0;
+$$ = ast::Node::CurrentOfExpr(Box::new(n));
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
@@ -21764,9 +21810,20 @@ if let ast::Node::SubLink(n) = &mut rhs {
 // C: 					n->location = @2;
 // C: 					$$ = (Node *) n;
 
-  // ANY/ALL 子查询（SOME 同 ANY）未实现：显式拒绝（锚在 sub_type）。
-  yyerror(&yyflocs[(3) - 1], "ANY/ALL subquery is not supported");
-  YYERROR();
+// 第十七片起直译：`<expr> <op> ANY|SOME|ALL (subquery)`（operName 携带
+// 运算符名；`IN` 特例 operName=NIL 仍由 IN_P/in_expr 两条产生式处理）。
+let testexpr: ast::Node = $1;
+let oper_name: Vec<ast::Node> = $2;
+let sub_link_type = ast::SubLinkType::from_code($3);
+let subselect: ast::Node = $4;
+let mut n = ast::SubLink::default();
+n.sub_link_type = sub_link_type;
+n.sub_link_id = 0;
+n.testexpr = Box::new(testexpr);
+n.oper_name = oper_name;
+n.subselect = Box::new(subselect);
+n.location = yyflocs[(2) - 1].first as i32;
+$$ = ast::Node::SubLink(Box::new(n));
 }
 			| a_expr subquery_Op sub_type '(' a_expr ')'		%prec Op
 				{
@@ -21776,9 +21833,23 @@ if let ast::Node::SubLink(n) = &mut rhs {
 // C: 					else
 // C: 						$$ = (Node *) makeA_Expr(AEXPR_OP_ALL, $2, $1, $5, @2);
 
-  // ANY/ALL + 括号表达式（`= ANY (array)`）未实现：显式拒绝（锚在 sub_type）。
-  yyerror(&yyflocs[(3) - 1], "ANY/ALL with parenthesized expression is not supported");
-  YYERROR();
+// 第十七片起直译：`= ANY (expr)` / `= ALL (expr)` 数组形态
+// （A_Expr kind = OpAny/OpAll，运算符名取整个 subquery_Op 列表）。
+let lexpr: ast::Node = $1;
+let oper_name: Vec<ast::Node> = $2;
+let kind = if $3 == ast::SubLinkType::Any.code() {
+    ast::AExprKind::OpAny
+} else {
+    ast::AExprKind::OpAll
+};
+let rexpr: ast::Node = $5;
+$$ = ast::make_a_expr(
+    kind,
+    oper_name,
+    lexpr,
+    rexpr,
+    yyflocs[(2) - 1].first as i32,
+);
 }
 			| UNIQUE opt_unique_null_treatment select_with_parens
 				{
@@ -22282,9 +22353,17 @@ $$ = ast::Node::SubLink(Box::new(n));
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // ARRAY (subquery)（ARRAY_SUBLINK）未实现：显式拒绝（锚在 ARRAY）。
-  yyerror(&yyflocs[(1) - 1], "ARRAY subquery is not supported");
-  YYERROR();
+// 第十七片起直译：PG 16 的 `ARRAY (subquery)` 产物就是 SubLink
+// （ARRAY_SUBLINK），不是独立节点——与 EXISTS 同形，无需新 AST 族。
+let subselect: ast::Node = $2;
+let mut n = ast::SubLink::default();
+n.sub_link_type = ast::SubLinkType::Array;
+n.sub_link_id = 0;
+n.testexpr = Box::new(ast::Node::Empty);
+n.oper_name = Vec::new();
+n.subselect = Box::new(subselect);
+n.location = yyflocs[(1) - 1].first as i32;
+$$ = ast::Node::SubLink(Box::new(n));
 }
 			| ARRAY array_expr
 				{
@@ -24018,75 +24097,80 @@ $$ = items;
 
 sub_type:	ANY										{
 // C:  $$ = ANY_SUBLINK;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十七片起直译：上游枚举序号经 <ival> 传递（a_expr 消费端还原）。
+$$ = ast::SubLinkType::Any.code();
 }
 			| SOME									{
 // C:  $$ = ANY_SUBLINK;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// SOME 与 ANY 同一 SubLink 判别值（上游同）。
+$$ = ast::SubLinkType::Any.code();
 }
 			| ALL									{
 // C:  $$ = ALL_SUBLINK;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::SubLinkType::All.code();
 }
 		;
 
 all_Op:		Op										{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十七片起直译（运算符原文，subquery_Op / any_operator 名列表的单元）。
+$$ = $1;
 }
 			| MathOp								{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// MathOp 也是拼写还原（12 个内建运算符）。
+$$ = $1;
 }
 		;
 
 MathOp:		 '+'									{
 // C:  $$ = "+";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十七片起直译（拼写还原）。
+$$ = "+".to_string();
 }
 			| '-'									{
 // C:  $$ = "-";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "-".to_string();
 }
 			| '*'									{
 // C:  $$ = "*";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "*".to_string();
 }
 			| '/'									{
 // C:  $$ = "/";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "/".to_string();
 }
 			| '%'									{
 // C:  $$ = "%";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "%".to_string();
 }
 			| '^'									{
 // C:  $$ = "^";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "^".to_string();
 }
 			| '<'									{
 // C:  $$ = "<";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "<".to_string();
 }
 			| '>'									{
 // C:  $$ = ">";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ">".to_string();
 }
 			| '='									{
 // C:  $$ = "=";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "=".to_string();
 }
 			| LESS_EQUALS							{
 // C:  $$ = "<=";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "<=".to_string();
 }
 			| GREATER_EQUALS						{
 // C:  $$ = ">=";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ">=".to_string();
 }
 			| NOT_EQUALS							{
 // C:  $$ = "<>";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "<>".to_string();
 }
 		;
 
@@ -24119,32 +24203,35 @@ subquery_Op:
 			all_Op
 					{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第十七片起直译：ANY/ALL 子查询/数组的运算符名（A_Expr 同款列表）。
+$$ = vec![ast::Node::String($1)];
 }
 			| OPERATOR '(' any_operator ')'
 					{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// OPERATOR (schema.op) 形态：整段限定名作为运算符名。
+$$ = $3;
 }
 			| LIKE
 					{
 // C:  $$ = list_make1(makeString("~~"));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// LIKE → 内部运算符 `~~`（与 A_Expr Like 同名表）。
+$$ = vec![ast::Node::String("~~".to_string())];
 }
 			| NOT_LA LIKE
 					{
 // C:  $$ = list_make1(makeString("!~~"));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![ast::Node::String("!~~".to_string())];
 }
 			| ILIKE
 					{
 // C:  $$ = list_make1(makeString("~~*"));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![ast::Node::String("~~*".to_string())];
 }
 			| NOT_LA ILIKE
 					{
 // C:  $$ = list_make1(makeString("!~~*"));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![ast::Node::String("!~~*".to_string())];
 }
 /* cannot put SIMILAR TO here, because SIMILAR TO is a hack.
  * the regular expression is preprocessed by a function (similar_to_escape),

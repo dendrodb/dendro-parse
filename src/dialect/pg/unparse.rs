@@ -40,24 +40,25 @@
 
 use super::ast::{
     AConst, AExpr, AExprKind, AlterTableStmt, AlterTableType, BoolExpr, BoolExprOp, BoolTestType,
-    BooleanTest, CTEMaterialize, CaseExpr, CoercionForm, CoalesceExpr, CollateClause, ColumnDef,
-    ColumnRef, CommonTableExpr, ConstrType, Constraint, CreateStmt, CreateTableAsStmt, DeleteStmt,
-    DropBehavior, DropStmt, FuncCall, IndexElem, IndexStmt, InferClause, InsertStmt, IntoClause,
-    JoinExpr, JoinType, LimitOption, MinMaxExpr, MinMaxOp, Node, NullTest, NullTestType,
-    ObjectType, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, ParseTree,
-    RangeSubselect, RangeVar, RenameStmt, RowExpr, SelectStmt, SetOperation, SortBy, SortByDir,
-    SortByNulls, SubLink, SubLinkType, TypeCast, TypeName, UpdateStmt, ViewStmt, WindowDef,
-    ATTRIBUTE_IDENTITY_ALWAYS, ATTRIBUTE_IDENTITY_BY_DEFAULT, FKCONSTR_ACTION_CASCADE,
-    FKCONSTR_ACTION_NOACTION, FKCONSTR_ACTION_RESTRICT, FKCONSTR_ACTION_SETDEFAULT,
-    FKCONSTR_ACTION_SETNULL, FKCONSTR_MATCH_FULL, FKCONSTR_MATCH_SIMPLE,
-    FRAMEOPTION_BETWEEN, FRAMEOPTION_DEFAULTS, FRAMEOPTION_END_CURRENT_ROW,
-    FRAMEOPTION_END_OFFSET_FOLLOWING, FRAMEOPTION_END_OFFSET_PRECEDING,
-    FRAMEOPTION_END_UNBOUNDED_FOLLOWING, FRAMEOPTION_END_UNBOUNDED_PRECEDING,
-    FRAMEOPTION_EXCLUDE_CURRENT_ROW, FRAMEOPTION_EXCLUDE_GROUP, FRAMEOPTION_EXCLUDE_TIES,
-    FRAMEOPTION_GROUPS, FRAMEOPTION_NONDEFAULT, FRAMEOPTION_RANGE, FRAMEOPTION_ROWS,
-    FRAMEOPTION_START_CURRENT_ROW, FRAMEOPTION_START_OFFSET_FOLLOWING,
-    FRAMEOPTION_START_OFFSET_PRECEDING, FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
-    FRAMEOPTION_START_UNBOUNDED_PRECEDING,
+    BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CaseExpr, CoercionForm,
+    CoalesceExpr,
+    CollateClause, ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint, CreateStmt,
+    CreateTableAsStmt, CurrentOfExpr, DeleteStmt, DropBehavior, DropStmt, FuncCall, IndexElem,
+    IndexStmt, InferClause, InsertStmt, IntoClause, JoinExpr, JoinType, LimitOption, MinMaxExpr,
+    MinMaxOp, Node, NullTest, NullTestType, ObjectType, OnCommitAction, OnConflictAction,
+    OnConflictClause, OverridingKind, ParseTree, RangeSubselect, RangeVar, RenameStmt, RowExpr,
+    SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls, SubLink, SubLinkType, TypeCast,
+    TypeName, UpdateStmt, ViewStmt, WindowDef, ATTRIBUTE_IDENTITY_ALWAYS,
+    ATTRIBUTE_IDENTITY_BY_DEFAULT, FKCONSTR_ACTION_CASCADE, FKCONSTR_ACTION_NOACTION,
+    FKCONSTR_ACTION_RESTRICT, FKCONSTR_ACTION_SETDEFAULT, FKCONSTR_ACTION_SETNULL,
+    FKCONSTR_MATCH_FULL, FKCONSTR_MATCH_SIMPLE, FRAMEOPTION_BETWEEN, FRAMEOPTION_DEFAULTS,
+    FRAMEOPTION_END_CURRENT_ROW, FRAMEOPTION_END_OFFSET_FOLLOWING,
+    FRAMEOPTION_END_OFFSET_PRECEDING, FRAMEOPTION_END_UNBOUNDED_FOLLOWING,
+    FRAMEOPTION_END_UNBOUNDED_PRECEDING, FRAMEOPTION_EXCLUDE_CURRENT_ROW,
+    FRAMEOPTION_EXCLUDE_GROUP, FRAMEOPTION_EXCLUDE_TIES, FRAMEOPTION_GROUPS,
+    FRAMEOPTION_NONDEFAULT, FRAMEOPTION_RANGE, FRAMEOPTION_ROWS, FRAMEOPTION_START_CURRENT_ROW,
+    FRAMEOPTION_START_OFFSET_FOLLOWING, FRAMEOPTION_START_OFFSET_PRECEDING,
+    FRAMEOPTION_START_UNBOUNDED_FOLLOWING, FRAMEOPTION_START_UNBOUNDED_PRECEDING,
 };
 use super::keywords_gen::KEYWORDS;
 
@@ -1267,9 +1268,10 @@ fn target_list_sql(items: &[Node]) -> String {
 
 /// `WITH [RECURSIVE] cte, …`（`SelectStmt` / DML 共用）。
 ///
-/// 单个 CTE：`name [(col, …)] AS [MATERIALIZED|NOT MATERIALIZED] (query)`。
-/// CTE 体可为 SELECT / INSERT / UPDATE / DELETE（`PreparableStmt`），走
-/// [`stmt_sql`]。`SEARCH`/`CYCLE` 未建模：手工构造非空时显式标记，不静默丢。
+/// 单个 CTE：`name [(col, …)] AS [MATERIALIZED|NOT MATERIALIZED] (query)
+/// [SEARCH …] [CYCLE …]`。CTE 体可为 SELECT / INSERT / UPDATE / DELETE
+/// （`PreparableStmt`），走 [`stmt_sql`]；递归体（`WITH RECURSIVE` 下的
+/// 集合运算 `SelectStmt`）与普通体同形，无需特殊处理。
 fn with_clause_sql(node: &Node) -> String {
     let with = match node {
         Node::WithClause(w) => w.as_ref(),
@@ -1298,9 +1300,6 @@ fn cte_sql(node: &Node) -> String {
         Node::CommonTableExpr(cte) => cte.as_ref(),
         other => return unsupported(other),
     };
-    if !cte.search_clause.is_empty() || !cte.cycle_clause.is_empty() {
-        return "/* unsupported: CTE SEARCH/CYCLE */".to_string();
-    }
     if cte.ctequery.is_empty() {
         return "/* unsupported: CTE without query */".to_string();
     }
@@ -1327,6 +1326,84 @@ fn cte_sql(node: &Node) -> String {
     out.push('(');
     out.push_str(&stmt_sql(&cte.ctequery));
     out.push(')');
+    if !cte.search_clause.is_empty() {
+        match cte.search_clause.as_ref() {
+            Node::CTESearchClause(s) => {
+                out.push(' ');
+                out.push_str(&cte_search_sql(s));
+            }
+            other => return unsupported(other),
+        }
+    }
+    if !cte.cycle_clause.is_empty() {
+        match cte.cycle_clause.as_ref() {
+            Node::CTECycleClause(c) => {
+                out.push(' ');
+                out.push_str(&cte_cycle_sql(c));
+            }
+            other => return unsupported(other),
+        }
+    }
+    out
+}
+
+/// `SEARCH [DEPTH|BREADTH] FIRST BY col, … SET seqcol`（第十七片）。
+fn cte_search_sql(s: &CTESearchClause) -> String {
+    let mut out = String::from("SEARCH ");
+    out.push_str(if s.search_breadth_first {
+        "BREADTH"
+    } else {
+        "DEPTH"
+    });
+    out.push_str(" FIRST BY ");
+    for (i, col) in s.search_col_list.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        match col {
+            Node::String(name) => out.push_str(&ident(name, IdentCtx::Column)),
+            _ => return "/* unsupported: CTE SEARCH column */".to_string(),
+        }
+    }
+    out.push_str(" SET ");
+    out.push_str(&ident(&s.search_seq_column, IdentCtx::Column));
+    out
+}
+
+/// `CYCLE col, … SET mark [TO value DEFAULT default] USING path`（第十七片）。
+///
+/// 短形态（上游 `makeBoolAConst(true/false, -1)` 哨兵）还原为省略
+/// `TO/DEFAULT` 的书写——长形态会引入真实 token 位置，改变 AST 的
+/// `location`（与 `FETCH FIRST ROW ONLY` 的哨兵还原同口径）。
+fn cte_cycle_sql(c: &CTECycleClause) -> String {
+    let mut out = String::from("CYCLE ");
+    for (i, col) in c.cycle_col_list.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        match col {
+            Node::String(name) => out.push_str(&ident(name, IdentCtx::Column)),
+            _ => return "/* unsupported: CTE CYCLE column */".to_string(),
+        }
+    }
+    out.push_str(" SET ");
+    out.push_str(&ident(&c.cycle_mark_column, IdentCtx::Column));
+    let shorthand = match (c.cycle_mark_value.as_ref(), c.cycle_mark_default.as_ref()) {
+        (Node::AConst(v), Node::AConst(d)) => {
+            v.bool == Some(true) && v.location == -1 && v.ival == 0 && v.sval.is_none() && !v.isnull
+                && d.bool == Some(false) && d.location == -1 && d.ival == 0 && d.sval.is_none()
+                && !d.isnull
+        }
+        _ => false,
+    };
+    if !shorthand {
+        out.push_str(" TO ");
+        out.push_str(&expr_sql(&c.cycle_mark_value));
+        out.push_str(" DEFAULT ");
+        out.push_str(&expr_sql(&c.cycle_mark_default));
+    }
+    out.push_str(" USING ");
+    out.push_str(&ident(&c.cycle_path_column, IdentCtx::Column));
     out
 }
 
@@ -1735,7 +1812,14 @@ fn node_prec(node: &Node) -> u8 {
         Node::FuncCall(f) if is_timezone_infix(f) => PREC_AT,
         // SQL 特殊函数（COALESCE / GREATEST/LEAST）是 c_expr 原子形态。
         Node::CoalesceExpr(_) | Node::MinMaxExpr(_) => PREC_ATOM,
-        // `IN (subquery)` 与 `AEXPR_IN` 同级别；标量/EXISTS 子查询是原子。
+        // `<expr> <op> ANY|ALL (subquery)`（第十七片）携带上游 `%prec Op`。
+        Node::SubLink(n)
+            if (n.sub_link_type == SubLinkType::Any || n.sub_link_type == SubLinkType::All)
+                && !n.oper_name.is_empty() =>
+        {
+            PREC_OP
+        }
+        // `IN (subquery)` 与 `AEXPR_IN` 同级别；标量/EXISTS/ARRAY 子查询是原子。
         Node::SubLink(n)
             if n.sub_link_type == SubLinkType::Any
                 && n.oper_name.is_empty()
@@ -1764,8 +1848,22 @@ fn expr_bare(node: &Node) -> String {
         Node::MinMaxExpr(v) => minmaxexpr_sql(v),
         Node::FuncCall(f) => funccall_sql(f),
         Node::SubLink(n) => sublink_sql(n),
+        // `WHERE CURRENT OF <cursor>`（第十七片）；上游无 location 字段，
+        // 渲染为原语法位置。
+        Node::CurrentOfExpr(n) => current_of_sql(n),
         other => unsupported(other),
     }
+}
+
+/// `CURRENT OF <cursor>`（`UpdateStmt`/`DeleteStmt` 的 `WHERE` 体）。
+fn current_of_sql(n: &CurrentOfExpr) -> String {
+    let Some(cursor) = &n.cursor_name else {
+        return "/* unsupported: CURRENT OF without cursor */".to_string();
+    };
+    if n.cursor_param != 0 {
+        return "/* unsupported: CURRENT OF param */".to_string();
+    }
+    format!("CURRENT OF {}", ident(cursor, IdentCtx::Column))
 }
 
 /// 子查询节点（`SubLink.subselect`）→ SQL；只接受 `SelectStmt`。
@@ -1781,7 +1879,10 @@ fn subselect_sql(node: &Node) -> Option<String> {
 /// - `Exists` → `EXISTS (select)`；
 /// - `Any`（`operName = NIL`）→ `<testexpr> IN (select)`；`NOT IN` 由外层
 ///   `BoolExpr NOT` 识别同位置（见 [`boolexpr_sql`]）；
-/// - `All` / `Array` / `ROWCOMPARE` 等解析期显式拒绝，手工构造时标记
+/// - `Any`/`All`（`operName` 非空，第十七片）→
+///   `<testexpr> <op> ANY|ALL (select)`；
+/// - `Array`（第十七片）→ `ARRAY (select)`；
+/// - `RowCompare` / `MultiExpr` / `Cte` 解析期不可达，手工构造时标记
 ///   unsupported，绝不静默丢语义。
 fn sublink_sql(n: &SubLink) -> String {
     let Some(subselect) = subselect_sql(&n.subselect) else {
@@ -1801,23 +1902,80 @@ fn sublink_sql(n: &SubLink) -> String {
             format!("EXISTS ({subselect})")
         }
         SubLinkType::Any => {
-            if !n.oper_name.is_empty() {
-                return "/* unsupported: = ANY (subquery) */".to_string();
+            if n.oper_name.is_empty() {
+                if n.testexpr.is_empty() {
+                    return "/* unsupported: IN subquery without testexpr */".to_string();
+                }
+                format!(
+                    "{} IN ({subselect})",
+                    expr_prec(&n.testexpr, PREC_BETWEEN + 1)
+                )
+            } else {
+                // `<expr> <op> ANY (subquery)`（`SOME` 归一为 `ANY`；
+                // `%prec Op`，左操作数同级括号规则与 Op 相同）。
+                let Some(op) = subquery_op_sql(&n.oper_name) else {
+                    return "/* unsupported: ANY operator */".to_string();
+                };
+                if n.testexpr.is_empty() {
+                    return "/* unsupported: ANY without testexpr */".to_string();
+                }
+                format!(
+                    "{} {op} ANY ({subselect})",
+                    expr_prec(&n.testexpr, PREC_OP)
+                )
             }
+        }
+        SubLinkType::All => {
+            let Some(op) = subquery_op_sql(&n.oper_name) else {
+                return "/* unsupported: ALL operator */".to_string();
+            };
             if n.testexpr.is_empty() {
-                return "/* unsupported: IN subquery without testexpr */".to_string();
+                return "/* unsupported: ALL without testexpr */".to_string();
             }
             format!(
-                "{} IN ({subselect})",
-                expr_prec(&n.testexpr, PREC_BETWEEN + 1)
+                "{} {op} ALL ({subselect})",
+                expr_prec(&n.testexpr, PREC_OP)
             )
         }
-        SubLinkType::All
-        | SubLinkType::RowCompare
-        | SubLinkType::MultiExpr
-        | SubLinkType::Array
-        | SubLinkType::Cte => "/* unsupported: SubLink type */".to_string(),
+        SubLinkType::Array => {
+            if !n.testexpr.is_empty() || !n.oper_name.is_empty() {
+                return "/* unsupported: ARRAY_SUBLINK fields */".to_string();
+            }
+            format!("ARRAY ({subselect})")
+        }
+        SubLinkType::RowCompare | SubLinkType::MultiExpr | SubLinkType::Cte => {
+            "/* unsupported: SubLink type */".to_string()
+        }
     }
+}
+
+/// `subquery_Op` / `A_Expr { OpAny|OpAll }` 的运算符名（`Node::String`
+/// 列表）→ SQL 书写：LIKE 族内部名还原为关键字（`~~`→`LIKE` 等）；
+/// 限定名（`schema.op` 多段）还原 `OPERATOR (schema.op)` 形态。
+fn subquery_op_sql(name: &[Node]) -> Option<String> {
+    if name.is_empty() {
+        return None;
+    }
+    let mut qualified = String::new();
+    for (i, n) in name.iter().enumerate() {
+        let Node::String(s) = n else {
+            return None;
+        };
+        if i > 0 {
+            qualified.push('.');
+        }
+        qualified.push_str(s);
+    }
+    if name.len() > 1 {
+        return Some(format!("OPERATOR ({qualified})"));
+    }
+    Some(match qualified.as_str() {
+        "~~" => "LIKE".to_string(),
+        "!~~" => "NOT LIKE".to_string(),
+        "~~*" => "ILIKE".to_string(),
+        "!~~*" => "NOT ILIKE".to_string(),
+        op => op.to_string(),
+    })
 }
 
 /// `A_Expr` 的结合级别（`kind` 决定谓词族，`Op` 由运算符名决定）。
@@ -1843,6 +2001,8 @@ fn aexpr_prec(e: &AExpr) -> u8 {
         | AExprKind::NotBetweenSym => PREC_BETWEEN,
         // `IS [NOT] DISTINCT FROM` 沿用 `%nonassoc IS`（与 IS NULL 同级）。
         AExprKind::Distinct | AExprKind::NotDistinct => PREC_IS,
+        // `<expr> <op> ANY|ALL (expr)` 数组形态（第十七片）携带上游 `%prec Op`。
+        AExprKind::OpAny | AExprKind::OpAll => PREC_OP,
         // NULLIF / 其余 kind 是 c_expr 原子（或未翻译）。
         _ => PREC_ATOM,
     }
@@ -2397,12 +2557,30 @@ fn aexpr_sql(e: &AExpr) -> String {
         AExprKind::Similar => aexpr_similar_sql(e),
         AExprKind::Distinct | AExprKind::NotDistinct => aexpr_distinct_sql(e),
         AExprKind::Nullif => aexpr_nullif_sql(e),
+        AExprKind::OpAny | AExprKind::OpAll => aexpr_op_any_all_sql(e),
         AExprKind::Between
         | AExprKind::NotBetween
         | AExprKind::BetweenSym
         | AExprKind::NotBetweenSym => aexpr_between_sql(e),
         _ => "/* unsupported: A_Expr kind */".to_string(),
     }
+}
+
+/// `<expr> <op> ANY|ALL (expr)` 数组形态（`a_expr subquery_Op sub_type '('
+/// a_expr ')'`，第十七片）。右操作数按语法恒带括号。
+fn aexpr_op_any_all_sql(e: &AExpr) -> String {
+    if e.lexpr.is_empty() || e.rexpr.is_empty() {
+        return "/* unsupported: A_Expr operand */".to_string();
+    }
+    let Some(op) = subquery_op_sql(&e.name) else {
+        return "/* unsupported: ANY/ALL operator */".to_string();
+    };
+    let kw = if e.kind == AExprKind::OpAny { "ANY" } else { "ALL" };
+    format!(
+        "{} {op} {kw} ({})",
+        expr_prec(&e.lexpr, PREC_OP),
+        expr_sql(&e.rexpr)
+    )
 }
 
 fn aexpr_op_sql(e: &AExpr) -> String {
@@ -3127,6 +3305,9 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CommonTableExpr(_) => "CommonTableExpr",
         Node::RangeSubselect(_) => "RangeSubselect",
         Node::SubLink(_) => "SubLink",
+        Node::CurrentOfExpr(_) => "CurrentOfExpr",
+        Node::CTESearchClause(_) => "CTESearchClause",
+        Node::CTECycleClause(_) => "CTECycleClause",
         Node::CreateStmt(_) => "CreateStmt",
         Node::ColumnDef(_) => "ColumnDef",
         Node::Constraint(_) => "Constraint",

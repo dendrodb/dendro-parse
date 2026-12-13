@@ -15,8 +15,10 @@
 //! - canonical unparse：`WITH [RECURSIVE] cte [(cols)] AS [MATERIALIZED|NOT
 //!   MATERIALIZED] (query), …`、`FROM (select) AS alias`、`(select)` /
 //!   `EXISTS (select)` / `<expr> [NOT] IN (select)`；
-//! - 显式拒绝（`yyerror` + `YYERROR`）：递归 CTE 体、`SEARCH`/`CYCLE`、
-//!   `LATERAL`、`ANY`/`ALL`/`SOME` 子查询、`ARRAY (select)`。
+//! - 显式拒绝（`yyerror` + `YYERROR`）：`LATERAL` 子查询。递归 CTE 体、
+//!   `SEARCH`/`CYCLE`、`ANY`/`ALL`/`SOME`/`ARRAY (select)` 自第十七片起
+//!   直译（见 tests/pg_recursive_anyall_roundtrip.rs），此处保留最小转正
+//!   断言。
 //!
 //! `parse -> unparse -> parse` 的 AST（含字节位置）同构只对 canonical 输入断言。
 
@@ -512,34 +514,28 @@ fn malformed_cte_and_subquery_spans() {
 
 // --------------------------------------------------------- 显式拒绝
 
+// 递归 CTE 体、`SEARCH`/`CYCLE`、`ANY`/`ALL`/`ARRAY` 子查询自第十七片起
+// 直译（深度覆盖见 tests/pg_recursive_anyall_roundtrip.rs）；这里保留
+// 最小转正断言。
+
 #[test]
-fn recursive_cte_body_is_explicitly_rejected() {
-    let (msg, start, end) = syntax_error("WITH RECURSIVE x AS (SELECT 1 FROM x) SELECT * FROM x");
-    assert_eq!(msg, "recursive CTE is not supported");
-    assert_eq!((start, end), (5, 14), "锚在 RECURSIVE");
-
-    // 嵌套子查询里的自引用同样检出。
-    let (msg, start, end) =
-        syntax_error("WITH RECURSIVE x AS (SELECT * FROM (SELECT * FROM x) s) SELECT * FROM x");
-    assert_eq!(msg, "recursive CTE is not supported");
-    assert_eq!((start, end), (5, 14));
-
-    // 带限定名的表引用不是 CTE 自引用（`s.x` 是真实表）。
+fn recursive_cte_body_is_now_translated() {
+    // 自引用体（第九片曾显式拒绝，第十七片起递归体建模）。
+    parse("WITH RECURSIVE x AS (SELECT 1 FROM x) SELECT * FROM x")
+        .expect("recursive CTE body should parse");
+    parse("WITH RECURSIVE x AS (SELECT * FROM (SELECT * FROM x) s) SELECT * FROM x")
+        .expect("nested self-reference should parse");
+    // 带限定名的表引用（`s.x` 是真实表）同样接受。
     parse("WITH RECURSIVE x AS (SELECT * FROM s.x) SELECT * FROM x")
-        .expect("qualified relation is not a recursive CTE reference");
+        .expect("qualified relation should parse");
 }
 
 #[test]
-fn search_and_cycle_clauses_are_explicitly_rejected() {
-    let (msg, start, end) =
-        syntax_error("WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY a SET b SELECT * FROM x");
-    assert_eq!(msg, "SEARCH clause in CTE is not supported");
-    assert_eq!((start, end), (21, 27));
-
-    let (msg, start, end) =
-        syntax_error("WITH x AS (SELECT 1) CYCLE a SET b USING c SELECT * FROM x");
-    assert_eq!(msg, "CYCLE clause in CTE is not supported");
-    assert_eq!((start, end), (21, 26));
+fn search_and_cycle_clauses_are_now_translated() {
+    parse("WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY a SET b SELECT * FROM x")
+        .expect("SEARCH clause should parse");
+    parse("WITH x AS (SELECT 1) CYCLE a SET b USING c SELECT * FROM x")
+        .expect("CYCLE clause should parse");
 }
 
 #[test]
@@ -554,26 +550,20 @@ fn lateral_is_explicitly_rejected() {
 }
 
 #[test]
-fn any_all_and_array_subqueries_are_explicitly_rejected() {
-    for (src, start, end) in [
-        ("SELECT a = ANY (SELECT 1)", 11, 14),
-        ("SELECT a = SOME (SELECT 1)", 11, 15),
-        ("SELECT a = ALL (SELECT 1)", 11, 14),
+fn any_all_and_array_subqueries_are_now_translated() {
+    // 子查询形态（第十七片；`SOME` 归一为 `ANY`，AST 同形）。
+    for src in [
+        "SELECT a = ANY (SELECT 1)",
+        "SELECT a = SOME (SELECT 1)",
+        "SELECT a = ALL (SELECT 1)",
+        "SELECT ARRAY (SELECT 1)",
     ] {
-        let (msg, s, e) = syntax_error(src);
-        assert_eq!(msg, "ANY/ALL subquery is not supported", "{src:?}");
-        assert_eq!((s, e), (start, end), "{src:?}");
+        parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
     }
 
-    // `= ANY (expr)`（非子查询）同样显式拒绝。
-    let (msg, start, end) = syntax_error("SELECT a = ANY (1)");
-    assert_eq!(
-        msg,
-        "ANY/ALL with parenthesized expression is not supported"
-    );
-    assert_eq!((start, end), (11, 14));
-
-    let (msg, start, end) = syntax_error("SELECT ARRAY (SELECT 1)");
-    assert_eq!(msg, "ARRAY subquery is not supported");
-    assert_eq!((start, end), (7, 12));
+    // `= ANY (ARRAY[...])` 数组字面量（`array_expr` 族未译）：仍显式拒绝，
+    // 锚在 ARRAY（c_expr 的 `ARRAY array_expr` 形态，非本片子查询路径）。
+    let (msg, start, end) = syntax_error("SELECT a = ANY (ARRAY[1, 2])");
+    assert_eq!(msg, "c_expr form is not supported");
+    assert_eq!((start, end), (16, 21));
 }
