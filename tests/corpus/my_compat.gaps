@@ -1,7 +1,5 @@
 parse	CREATE TABLE t (a BIT)	unsupported production `BIT type` at 1:19-22
-parse	CREATE TABLE t (a CHAR BINARY)	unsupported production `charset/binary type option` at 1:24-31
 parse	CREATE TABLE t (a ENUM('a', 'b'))	unsupported production `ENUM type` at 1:19-23
-parse	CREATE TABLE t (a INT) PARTITION BY KEY (a)	unsupported production `partition definition` at 1:24-33
 parse	CREATE TABLE t (a JSON)	unsupported production `JSON type` at 1:19-23
 parse	CREATE TABLE t (a LONG VARCHAR)	syntax error at 1:19-23: syntax error
 parse	CREATE TABLE t (a SET('a', 'b'))	unsupported production `SET type` at 1:19-22

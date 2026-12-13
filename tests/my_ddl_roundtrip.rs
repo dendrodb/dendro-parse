@@ -395,39 +395,18 @@ fn ddl_negative_spans() {
 #[test]
 fn explicit_rejects_for_unsupported_ddl() {
     // (SQL, 产生式名, span start, span end)
+    // 第十九片：列级 `COMMENT '…'` 转直译（正例见 `my_ddl_rest_roundtrip.rs`）。
     for (sql, production, start, end) in [
-        ("CREATE TABLE t (a INT COMMENT 'x')", "column comment", 22, 29),
-        (
-            "CREATE TABLE t (a INT, FOREIGN KEY (a) REFERENCES t(b))",
-            "FOREIGN KEY constraint",
-            23,
-            30,
-        ),
-        (
-            "CREATE TABLE t (a INT GENERATED ALWAYS AS (a + 1))",
-            "generated column",
-            22,
-            38,
-        ),
+        // 第十九片：表级/列级 `FOREIGN KEY … REFERENCES` 转直译（正例见
+        // `my_ddl_rest_roundtrip.rs`）。
+        // 第十九片：生成列转直译（正例见 `my_ddl_rest_roundtrip.rs`）。
         ("CREATE TABLE t (a INT COLLATE utf8_bin)", "column collation", 22, 29),
-        (
-            "CREATE TABLE t (a INT) ENGINE = InnoDB DEFAULT CHARSET = utf8",
-            "table charset option",
-            39,
-            46,
-        ),
-        (
-            "CREATE TABLE t (a INT) ENGINE = InnoDB COMMENT = 'x'",
-            "table comment",
-            39,
-            46,
-        ),
-        (
-            "CREATE TABLE t (a INT) PARTITION BY KEY (a)",
-            "partition definition",
-            23,
-            32,
-        ),
+        // 第十九片：`DEFAULT CHARSET` 表选项族转直译（正例见
+        // `my_ddl_rest_roundtrip.rs`；`ENGINE = InnoDB DEFAULT CHARSET = utf8`
+        // 现在解析为 ENGINE + CHARACTER SET 两选项）。
+        // 第十九片：表/分区 `COMMENT = '…'` 转直译、`PARTITION BY` 定义族
+        // （HASH/KEY/RANGE/LIST 基础形态）转直译（正例见
+        // `my_ddl_rest_roundtrip.rs`）。
         // DDL 剩余片：`DROP PRIMARY KEY` / `USING BTREE` 转直译（正例见
         // `my_dml_ddl_rest_roundtrip.rs`）。
         ("ALTER TABLE t ADD (a INT)", "ALTER TABLE ADD (columns)", 14, 17),
@@ -532,8 +511,8 @@ fn other_unsupported_ddl_forms_are_errors() {
         "CREATE TABLE t (a INT, b INT, INDEX (a - b))",
         // DDL 剩余片：`CREATE TABLE … LIKE` / `MODIFY`/`CHANGE` /
         // `DROP INDEX i ON t` 转直译（正例见 `my_dml_ddl_rest_roundtrip.rs`）。
-        "CREATE UNIQUE INDEX u ON t ((a + 1))",
-        "ALTER TABLE t ENGINE = InnoDB",
+        // 第十九片：函数索引 `((expr))` 与 `ALTER TABLE <表选项族>` 转直译
+        // （正例见 `my_ddl_rest_roundtrip.rs`）。
     ] {
         assert!(parse(sql).is_err(), "expected error for {sql:?}");
     }
