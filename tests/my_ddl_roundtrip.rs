@@ -60,7 +60,7 @@ fn cn(name: &str) -> ColumnName {
 }
 
 fn tn(name: &str) -> TableName {
-    TableName { schema: String::new(), name: name.to_string() }
+    TableName { schema: String::new(), name: name.to_string(), partition_names: Vec::new() }
 }
 
 fn col(c: &ColumnDef) -> &str {
@@ -428,15 +428,10 @@ fn explicit_rejects_for_unsupported_ddl() {
             23,
             32,
         ),
-        ("ALTER TABLE t DROP PRIMARY KEY", "ALTER TABLE DROP PRIMARY KEY", 14, 18),
+        // DDL 剩余片：`DROP PRIMARY KEY` / `USING BTREE` 转直译（正例见
+        // `my_dml_ddl_rest_roundtrip.rs`）。
         ("ALTER TABLE t ADD (a INT)", "ALTER TABLE ADD (columns)", 14, 17),
         ("ALTER TABLE t", "empty ALTER TABLE", 0, 5),
-        (
-            "CREATE INDEX i ON t (a) USING BTREE",
-            "index type (USING)",
-            24,
-            29,
-        ),
         ("CREATE INDEX i ON t (a) COMMENT 'x'", "index option", 24, 35),
     ] {
         match parse(sql) {
@@ -535,12 +530,10 @@ fn other_unsupported_ddl_forms_are_errors() {
         "CREATE TABLE t (a YEAR)",
         "CREATE TABLE t (a VECTOR(3))",
         "CREATE TABLE t (a INT, b INT, INDEX (a - b))",
-        "CREATE TABLE t (a INT) LIKE s",
+        // DDL 剩余片：`CREATE TABLE … LIKE` / `MODIFY`/`CHANGE` /
+        // `DROP INDEX i ON t` 转直译（正例见 `my_dml_ddl_rest_roundtrip.rs`）。
         "CREATE UNIQUE INDEX u ON t ((a + 1))",
-        "ALTER TABLE t MODIFY a INT",
-        "ALTER TABLE t CHANGE a b INT",
         "ALTER TABLE t ENGINE = InnoDB",
-        "DROP INDEX i ON t",
     ] {
         assert!(parse(sql).is_err(), "expected error for {sql:?}");
     }

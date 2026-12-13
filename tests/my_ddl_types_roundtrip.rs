@@ -521,25 +521,22 @@ fn explicit_rejects_for_exotic_types_and_forms() {
         }
     }
 
-    // 视图修饰（ALGORITHM/DEFINER/SQL SECURITY/CHECK OPTION）未词法化：
-    // 语法拒绝，不静默接受。
+    // 视图修饰：DDL 剩余片起 `ALGORITHM`/`SQL SECURITY` 直译（正例见
+    // `my_dml_ddl_rest_roundtrip.rs`）；`DEFINER` 与 CHECK OPTION 非
+    // CASCADED 形态仍拒绝（DEFINER 是 Unsupported、其余是 Syntax）。
     for sql in [
-        "CREATE ALGORITHM = MERGE VIEW v AS SELECT 1",
+        // `DEFINER = CURRENT_USER` 走到 ViewDefiner 的显式拒绝臂（引号
+        // user@host 形态会被词法层 `@'...'` 拒绝拦截，见 docs §7）。
+        "CREATE DEFINER = CURRENT_USER VIEW v AS SELECT 1",
         "CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION",
         "SELECT CAST(a AS BIT)",
     ] {
-        assert!(
-            matches!(parse(sql), Err(ParseError::Syntax { .. })),
-            "expected syntax error for {sql:?}, got {:?}",
-            parse(sql)
-        );
+        assert!(parse(sql).is_err(), "expected error for {sql:?}");
     }
 
-    // 其它 DDL 扩展仍显式拒绝。
+    // 其它 DDL 扩展仍显式拒绝（`CREATE TABLE … LIKE`/`MODIFY` 转直译）。
     for sql in [
-        "CREATE TABLE t (a INT) LIKE s",
         "CREATE TABLE t (a INT) IGNORE SELECT 1",
-        "ALTER TABLE t MODIFY a INT",
         "CREATE UNIQUE INDEX u ON t ((a + 1))",
     ] {
         assert!(parse(sql).is_err(), "expected error for {sql:?}");

@@ -43,7 +43,20 @@
 //!   `UNKNOWN`/`ROW_NUMBER`/`RANK`/`DENSE_RANK`/`CUME_DIST`/`PERCENT_RANK`/
 //!   `NTILE`/`LEAD`/`LAG`/`FIRST_VALUE`/`LAST_VALUE`/`NTH_VALUE`/`RESPECT`/
 //!   `NULLS`/`FIRST`/`LAST`/`MOD`；
+//!   DDL 剩余片新增视图修饰 `ALGORITHM`/`MERGE`/`TEMPTABLE`/`UNDEFINED`/
+//!   `DEFINER`/`INVOKER`/`SECURITY`/`SQL`、`SET` 作用域 `GLOBAL`/`LOCAL`/
+//!   `SESSION`、ALTER 族 `MODIFY`/`CHANGE`/`RENAME` 与 `TEMPORARY`
+//!   （ALGORITHM 族在上游是 UnReservedKeyword，经 `Identifier` 仍可裸写作
+//!   标识符，词法器携带原文载荷）；
 //!   其余单词一律按标识符；
+//! - 变量/参数（DDL 剩余片）：`?` 参数标记（`paramMarker` token）、
+//!   `@var`（`singleAtIdentifier`，载荷含 `@`）与 `@@[global.|session.|local.]var`
+//!   （`doubleAtIdentifier`，点链整词一个 token——语法动作剥离前缀并 Lower）；
+//!   引号包裹的变量名显式 Unsupported；
+//! - optimizer hint `/*+ … */`：无 hint 词法通道/AST 节点，静默跳过会丢
+//!   语义——词法层显式 [`ParseError::Unsupported`]（带整个注释的 span；
+//!   `/*! … */` 可执行注释仍按普通注释跳过，见 docs §7）；
+//! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
 //! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
 //!   单字符 token）；算术/一元片新增 `+ - / % ! ~`（同样 ASCII）；算术补全片
 //!   新增 `| & ^`（ASCII）与 `<<`/`>>`（具名 `lsh`/`rsh`）、`||`（默认
@@ -108,6 +121,12 @@ use super::parser_gen::{
     // 聚合/JOIN 剩余片：位聚合与方差族聚合的 `builtin*` token（紧跟 `(` 时）。
     builtinBitAnd_, builtinBitOr_, builtinBitXor_,
     builtinStddevPop_, builtinStddevSamp_, builtinVarPop_, builtinVarSamp_,
+    // DDL 剩余片：`?` 参数标记、`@`/`@@` 变量 token 与视图修饰 /
+    // `SET [GLOBAL|SESSION]` / ALTER 族关键字。
+    paramMarker_, singleAtIdentifier_, doubleAtIdentifier_,
+    algorithm_, merge_, temptable_, undefined_, definer_, invoker_, security_,
+    sql_, global_, local_, session_, modify_, change_, rename_, temporary_,
+    names_, to_, after_, assignmentEq_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -462,6 +481,33 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("SQL_TSI_MONTH", sqlTsiMonth_),
             ("SQL_TSI_QUARTER", sqlTsiQuarter_),
             ("SQL_TSI_YEAR", sqlTsiYear_),
+            // DDL 剩余片：视图修饰（ALGORITHM/MERGE/TEMPTABLE/UNDEFINED/
+            // DEFINER/INVOKER/SECURITY/SQL）与 `SET [GLOBAL|SESSION]`、
+            // ALTER 族（MODIFY/CHANGE/RENAME）、TEMPORARY。ALGORITHM 族
+            // 在上游是 UnReservedKeyword（经 `Identifier` 仍可裸写作标识符，
+            // 词法器携带原文载荷）；CHANGE/RENAME/SQL 是保留字。
+            ("ALGORITHM", algorithm_),
+            ("MERGE", merge_),
+            ("TEMPTABLE", temptable_),
+            ("UNDEFINED", undefined_),
+            ("DEFINER", definer_),
+            ("INVOKER", invoker_),
+            ("SECURITY", security_),
+            ("SQL", sql_),
+            ("GLOBAL", global_),
+            ("LOCAL", local_),
+            ("SESSION", session_),
+            ("MODIFY", modify_),
+            ("CHANGE", change_),
+            ("RENAME", rename_),
+            ("TEMPORARY", temporary_),
+            // `NAMES`（UnReservedKeyword）：`SET NAMES` 的显式拒绝臂需要它
+            // 可达（否则 `SET NAMES x` 先被当成 `SET names = x` 的语法错误）。
+            ("NAMES", names_),
+            // `TO`（保留字）：RENAME COLUMN/TO 与 RENAME INDEX 的 TO；
+            // `AFTER`（UnReservedKeyword）：ColumnPosition 的 AFTER col。
+            ("TO", to_),
+            ("AFTER", after_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -689,8 +735,12 @@ impl<'a> MyLexer<'a> {
                 continue;
             }
             // `/* … */` 块注释（`/*! … */` 也按普通注释处理，偏差见 docs）。
+            // `/*+ … */` 是 MySQL optimizer hint：本片无 hint 词法通道/AST
+            // 节点，静默吞掉会丢语义——显式 Unsupported（DDL 剩余片起，
+            // 精确拒绝而不是当作注释跳过）。
             if c == b'/' && self.b(self.pos + 1) == b'*' {
                 let start = self.pos;
+                let is_hint = self.b(self.pos + 2) == b'+';
                 self.pos += 2;
                 loop {
                     if self.pos + 1 >= self.src.len() {
@@ -706,6 +756,14 @@ impl<'a> MyLexer<'a> {
                         break;
                     }
                     self.pos += 1;
+                }
+                if is_hint {
+                    let err = ParseError::unsupported(
+                        Span::from_offsets(self.src_str, start, self.pos),
+                        "table optimizer hint (/*+ ... */)".to_string(),
+                    );
+                    self.err = Some(err);
+                    return false;
                 }
                 continue;
             }
@@ -792,6 +850,15 @@ impl<'a> MyLexer<'a> {
             b'&' if self.b(start + 1) == b'&' => self.punct_n(start, andand_, 2),
             b'&' => self.punct(start, b'&' as i32),
             b'^' => self.punct(start, b'^' as i32),
+            // DDL 剩余片：`?` 参数标记（`paramMarker` token；位置载荷由
+            // 语法动作从 `@n.first` 取）。
+            b'?' => self.punct(start, paramMarker_),
+            // `:=` 赋值号（EqOrAssignmentEq 的 assignmentEq；裸 `:` 上游
+            // 词法无产生式，语法错误）。
+            b':' if self.b(start + 1) == b'=' => self.punct_n(start, assignmentEq_, 2),
+            // DDL 剩余片：`@var` / `@@[global.|session.|local.]var` 变量
+            // token（整词一个 token，含 `@@` 与点链，见 `at_identifier`）。
+            b'@' => self.at_identifier(start),
             _ => {
                 let mut end = start + 1;
                 while end < self.src.len() && !self.src[end].is_ascii() {
@@ -892,6 +959,72 @@ impl<'a> MyLexer<'a> {
         // 反引号标识符不参与 TiDB 双词前缀匹配。
         self.stmt_prefix = None;
         self.tok_s(identifier_, start, self.pos, s)
+    }
+
+    /// `@var` / `@@var` 变量 token（DDL 剩余片）。
+    ///
+    /// 上游 scanner 把 `@name` / `@@name` 连前缀整词返回（`%token <ident>`
+    /// 的 `singleAtIdentifier`/`doubleAtIdentifier`，载荷为含 `@` 的原文）；
+    /// 系统变量的 `@@[global.|session.|local.]name` 点链由**同一个 token**
+    /// 吞掉（语法没有 `doubleAtIdentifier '.' Identifier` 产生式，语义动作
+    /// 从整词里剥离前缀）。用户变量不支持点链（`@a.b` 词法为 `@a` + `.b`，
+    /// 语法层拒绝，与 MySQL 一致）。引号包裹的变量名（`@"a b"` 等）本片
+    /// 不支持——显式 Unsupported（不猜测上游 quoting 语义）。
+    fn at_identifier(&mut self, start: usize) -> MyToken {
+        let mut pos = start + 1; // 越过首个 '@'
+        let double = self.b(pos) == b'@';
+        if double {
+            pos += 1;
+        }
+        // 裸标识符名；`@@` 允许 `.` 链（`@@session.sql_mode` 一个 token）。
+        if is_ident_start(self.b(pos)) {
+            let mut end = pos;
+            while end < self.src.len() && is_ident_cont(self.b(end)) {
+                end += 1;
+            }
+            if double {
+                while self.b(end) == b'.' && is_ident_start(self.b(end + 1)) {
+                    end += 1;
+                    while end < self.src.len() && is_ident_cont(self.b(end)) {
+                        end += 1;
+                    }
+                }
+            }
+            self.pos = end;
+            let s = self.src_str[start..end].to_string();
+            let sym = if double { doubleAtIdentifier_ } else { singleAtIdentifier_ };
+            return self.tok_s(sym, start, end, s);
+        }
+        // 引号包裹的变量名（`@'a b'` / `@"a b"` / `` @`a` `` / `@@"a"`）：
+        // 上游词法支持（`DEFINER = 'root'@'localhost'` 等场景），本片不
+        // 镜像——显式 Unsupported（span 覆盖完整名字，不猜测 quoting 语义）。
+        let q = self.b(pos);
+        if q == b'\'' || q == b'"' || q == b'`' {
+            let mut end = pos + 1;
+            while end < self.src.len() {
+                let c = self.b(end);
+                if c == b'\\' && q != b'`' {
+                    end += 2;
+                    continue;
+                }
+                if c == q {
+                    if q == b'`' && self.b(end + 1) == b'`' {
+                        end += 2;
+                        continue;
+                    }
+                    end += 1;
+                    break;
+                }
+                end += 1;
+            }
+            return self.unsupported(
+                start,
+                end,
+                "quoted variable name (@\"...\" / @`...`)",
+            );
+        }
+        // 其余（裸 `@` / `@@` 后无名字）：语法错误（上游同形）。
+        self.syntax_err(start, start + 1, "unexpected character \"@\"")
     }
 
     /// 单/双引号字符串：反斜杠转义 + 同引号加倍。

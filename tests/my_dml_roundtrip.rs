@@ -436,47 +436,16 @@ fn negative_syntax_spans() {
 fn explicit_rejects_for_unsupported_dml_forms() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        // 优先级只有 DELETE 消费；INSERT/UPDATE 的非空优先级仍显式拒绝
-        // （不静默丢修饰）。
+        // DDL 剩余片：优先级 / PARTITION 选择 / `VALUES (DEFAULT)` /
+        // `SET a = DEFAULT` 全部转直译（正例见
+        // `my_dml_ddl_rest_roundtrip.rs`）；optimizer hint 无词法通道，
+        // 词法层显式 Unsupported。
         (
-            "INSERT LOW_PRIORITY INTO t VALUES (1)",
-            "INSERT priority",
+            "SELECT /*+ USE_INDEX(t) */ 1",
+            "table optimizer hint (/*+ ... */)",
             7,
-            19,
+            26,
         ),
-        (
-            "INSERT DELAYED INTO t VALUES (1)",
-            "INSERT priority",
-            7,
-            14,
-        ),
-        (
-            "UPDATE HIGH_PRIORITY t SET a = 1",
-            "UPDATE priority",
-            7,
-            20,
-        ),
-        // PARTITION 选择（INSERT 与 DELETE 两处）。
-        (
-            "INSERT INTO t PARTITION (p) VALUES (1)",
-            "PARTITION selection",
-            14,
-            23,
-        ),
-        (
-            "DELETE FROM t PARTITION (p) WHERE a = 1",
-            "PARTITION selection",
-            14,
-            23,
-        ),
-        // VALUES (DEFAULT)
-        (
-            "INSERT INTO t VALUES (DEFAULT)",
-            "DEFAULT value",
-            22,
-            29,
-        ),
-        ("UPDATE t SET a = DEFAULT", "DEFAULT value", 17, 24),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {
