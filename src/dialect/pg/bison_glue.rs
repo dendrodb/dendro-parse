@@ -96,6 +96,8 @@ impl<'a> BisonGlue<'a> {
 
 /// `SQL 文本 -> PG AST` 入口。语法/词法错误带源位置返回（不 panic、不吞掉）。
 pub fn parse(src: &str) -> Result<ParseTree, ParseError> {
+    // ARCH PA5：入口预算（长度/嵌套上限），超限可识别拒绝。
+    crate::limits::check(src)?;
     let mut g = BisonGlue::new(src);
     let rc = g.parse();
     if rc == 0 {

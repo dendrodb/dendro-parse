@@ -36,8 +36,11 @@
     （第十四片：`tests/pg_ddl_advanced_roundtrip.rs`；第十五片：
     `tests/pg_types_roundtrip.rs`）。
   - 下一步（PG）：
-    - [ ] `SIMILAR TO`/`IS [NOT] DISTINCT FROM`/`AT TIME ZONE`、
-      `COALESCE`/`NULLIF`/`EXTRACT` 等 SQL 特殊函数语法
+    - [x] `SIMILAR TO`/`IS [NOT] DISTINCT FROM`/`AT TIME ZONE`、
+      `COALESCE`/`NULLIF`/`GREATEST`/`LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/
+      `POSITION`/`OVERLAY` 等 SQL 特殊函数语法（第十六片，2026-12-13）
+    - [ ] `CURRENT_DATE` 等值函数族、`XML*`/`JSON*`、`TREAT`/`NORMALIZE`/
+      `COLLATION FOR`（第十六片后仍显式拒绝的 SQL 特殊函数）
     - [ ] `ANY`/`ALL` 数组形态、CTE `SEARCH`/`CYCLE` 与递归体、
       `WHERE CURRENT OF`
     - [ ] 剩余 DDL（分区/INHERITS/ON COMMIT/TABLESPACE/`EXCLUDE`/
@@ -182,9 +185,10 @@
     - [x] 多表 UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`、
       `FROM DUAL`/十六进制字面量/行构造器/`TABLE t`/`GROUP_CONCAT`
       排序（第十五片：DML/查询杂项，2026-12-13）
-    - [ ] 位运算/`DIV`/`||`/`INTERVAL` 算术
-    - [ ] CAST 剩余目标（YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR；
-      BINARY/CHAR 已完成）
+    - [x] 位运算/`DIV`/`MOD`/`||`/`&&`/`INTERVAL` 日期算术（第十六片，
+      2026-12-13）
+    - [x] CAST 剩余目标（YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 完成；
+      VECTOR 为 TiDB 专有形状，保持显式拒绝）（第十六片，2026-12-13）
     - [ ] 聚合/窗口剩余（GROUP_CONCAT OVER——上游丢聚合内 ORDER BY，
       保持拒绝、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、
       普通函数 FILTER）
@@ -207,16 +211,14 @@
 
 ## P1 — 契约与工程
 
-- [ ] **PP5 稳定 AST 接口与版本**
-  - 现状：AST 为上游节点镜像，未声明版本/兼容策略；dendro-gate 钉旧 rev
-    `fc5f852`。
-  - 升级试验（2026-12-12）：改用 dendro-ir `788e813` 后 API 可编译（仅
-    `TableDef.constraints` 新字段），但 lowering 验证失败——新 IR 已改为关系
-    算子模型（Scan/Filter/Project/Join/Aggregate/...），`std.column`/`std.binary`/
-    `std.cte` 已删除。升级必须整体重写 `lowering/sqlite.rs`，不是改 rev 能完成。
-  - 方向：先冻结 AST→IR 最低契约（关系算子映射表），再迁移 lowering；期间保持旧 rev。
-  - 验收：AST schema 版本号 + 语义化变更规则 + 与 dendro-gate 的 conformance 测试
-    + lowering 迁移到关系算子并有 corpus 对拍。
+- [x] **PP5 稳定 AST 接口与版本**（2026-12-13，本仓部分完成；consumers 迁移 = gate SQ7）
+  - 交付（= ARCH PA1）：`AST_SCHEMA_VERSION` + 版本矩阵/兼容窗口/变更流程
+    （`docs/ADR-ast-schema-versioning.md`）+ `tests/ast_schema_conformance.rs`
+    （版本==矩阵 + 三方言根形状锚点）。升级试验结论（dendro-ir `788e813`
+    关系算子模型需 lowering 整体迁移）记录于 ADR §5，迁移工作归属
+    dendro-gate TODO SQ7（WS1）；期间消费方按「rev + 版本双钉」继续用旧 rev。
+  - 验收：AST schema 版本号 ✓ + 语义化变更规则 ✓；conformance（本仓侧）✓；
+    gate 侧 conformance 与 lowering 迁移 → SQ7（非本仓范围）。
 
 - [x] **PP6 错误模型**（2026-12-13）
   - 交付：`ParseError::sqlstate()`（Syntax→`42601` / Unsupported→`0A000`，
@@ -315,8 +317,12 @@
     `TypeCast` 按 `location` 保留三种书写形态，别名/限定类型 canonical 化）。
   - 剩余（未译产生式必须显式 Unsupported，禁止静默空值；逐批 golden 驱动，
     每批一个原子提交）：
-    - [ ] `SIMILAR TO`/`IS [NOT] DISTINCT FROM`/`AT TIME ZONE`/`IS DOCUMENT`
-    - [ ] `COALESCE`/`NULLIF`/`EXTRACT` 等 SQL 特殊函数语法
+    - [x] `SIMILAR TO [ESCAPE]`/`IS [NOT] DISTINCT FROM`/`AT TIME ZONE`
+      （第十六片，2026-12-13）
+    - [x] `COALESCE`/`NULLIF`/`GREATEST`/`LEAST`/`EXTRACT`/`SUBSTRING`/
+      `TRIM`/`POSITION`/`OVERLAY`（第十六片）
+    - [ ] `IS DOCUMENT`/`IS …NORMALIZED`、`CURRENT_DATE` 等值函数族、
+      `XML*`/`JSON*`、`TREAT`/`NORMALIZE`/`COLLATION FOR`
     - [ ] 子查询 `ANY`/`ALL` 数组形态、`ARRAY (subquery)`、递归 CTE 体与
       `SEARCH`/`CYCLE`
     - [ ] `LATERAL`/函数表/列别名表、`TABLE` 语句、`WHERE CURRENT OF`、
@@ -499,9 +505,10 @@
     - [x] 多表 UPDATE/DELETE、`DELETE IGNORE`、`INSERT … SET`、
       `FROM DUAL`/十六进制/行构造器/`TABLE t`/`GROUP_CONCAT` 排序
       （第十五片：DML/查询杂项，2026-12-13）
-    - [ ] 位运算/`DIV`/`||`/`INTERVAL` 算术
-    - [ ] CAST 剩余目标（YEAR/JSON/DOUBLE/FLOAT/REAL/VECTOR；
-      BINARY/CHAR 已完成）
+    - [x] 位运算/`DIV`/`MOD`/`||`/`&&`/`INTERVAL` 日期算术（第十六片，
+      2026-12-13）
+    - [x] CAST 剩余目标（YEAR/JSON/DOUBLE[/PRECISION]/FLOAT/REAL 完成；
+      VECTOR 为 TiDB 专有形状，保持显式拒绝）（第十六片，2026-12-13）
     - [ ] 聚合/窗口剩余（GROUP_CONCAT OVER——上游丢聚合内 ORDER BY，
       保持拒绝、BIT_AND/OR/XOR、STDDEV/VAR、窗口帧 `?`/`INTERVAL`、
       普通函数 FILTER）

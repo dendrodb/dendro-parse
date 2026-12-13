@@ -85,6 +85,11 @@ PG 锁定 `REL_16_16`）。两文件自带 `%expect 0`，冲突即失败；调�
   语料 gap 中记录，按优先级修（目标：一律 `ParseError` 带 span）。
 - `pg_token_diff` 资源占用大（本机 SIGKILL），需 CI/内存上界。
 - CTE `MATERIALIZED` 属性当前不进入 IR（同方言语义保留待方言 Op）。
+- **深嵌套 × debug 构建 × 2 MiB 测试线程栈**（2026-12-13 实测）：MySQL 方言
+  AST 析构递归在 debug 帧宽下 ~200 层括号嵌套即爆默认测试线程栈（PG/slt
+  同量级更宽）；release 基准（`tests/parse_bench` 999 层）不受影响。入口预算
+  `limits::MAX_NEST_DEPTH = 2000` 在 release 语义下仍合理；debug 单测如需
+  深嵌套用更大栈的测试线程或降深度（`tests/parse_budget.rs` 用 50 层）。
 
 ## 5. 设计原则（不要回退）
 

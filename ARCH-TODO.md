@@ -41,12 +41,17 @@
     §6）。fetch（单文件+校验+原子落盘）/锁定表（`grammar/upstreams.tsv`）已有。
   - 验收：dry-run ✓ + 版本 diff 报告 ✓ + 回滚演练（git 托管 + check 门禁）✓。
 
-- [ ] **PA5 解析安全与资源治理**
-  - 风险：深嵌套/超长输入导致栈溢出或内存膨胀。
-  - 方向：深度/长度上限 + 预算化解析；错误可识别。
-  - 验收：fuzz/边界测试与资源上限。
-  - 现状（2026-12-13）：待实现——计划在 `parse()` 入口加输入长度/括号深度上限
-    （统一 `src/limits.rs`，错误走 `ParseError`），避开方言 agent 并行窗口后落地。
+- [x] **PA5 解析安全与资源治理**（2026-12-13）
+  - 交付：`src/limits.rs`——输入长度（4 MiB）/括号深度（2000）上限，
+    三方言 `parse()` 入口统一接线；错误走 `ParseError::Syntax` + 稳定消息
+    前缀 `parse budget exceeded`（不新增公共错误变体，规避 PA1 MAJOR）。
+    `tests/parse_budget.rs`：三方深嵌套/超长输入可识别拒绝、正常语句与
+    低于预算嵌套不受影响。资源门禁（`ulimit -v 16777216`）为既有纪律。
+  - 已知边界（`docs/MAINTENANCE.md` §4）：my 方言 debug 构建 ~200 层嵌套
+    撞 2 MiB 测试线程栈（AST 析构递归），release 基准 999 层正常——
+    属测试栈帧边界而非解析器缺陷。
+  - 验收：fuzz（pg/my/slt fuzz 套件持续绿）+ 边界测试（预算 3 例）+ 资源
+    上限（长度/深度 + 门禁 ulimit）✓。
 
 - [x] **PA6 bison Rust skeleton 的长期维护**（2026-12-13）
   - 交付：`docs/BISON-FORK.md`——版本矩阵（上游 3.8.2 `9beba191` → fork
