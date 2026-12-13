@@ -34,6 +34,7 @@
 #![allow(clippy::too_many_lines)]
 
 pub mod error;
+pub mod limits;
 pub mod span;
 
 pub mod dialect;

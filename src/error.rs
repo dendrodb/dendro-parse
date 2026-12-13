@@ -31,4 +31,21 @@ impl ParseError {
             ParseError::Syntax { span, .. } | ParseError::Unsupported { span, .. } => *span,
         }
     }
+
+    /// SQLSTATE 映射（TODO PP6，与 `dendro-ir spec/wire.allium` v1 错误信封的
+    /// `C` 字段对齐；引擎错误透传自身 SQLSTATE = ADR-003，wire 协议态
+    /// 08P01/28000/… 由网关层产生，不经本映射）。
+    ///
+    /// - `Syntax` → `42601`（syntax_error_or_access_rule_violation）；
+    /// - `Unsupported` → `0A000`（feature_not_supported）。
+    ///
+    /// 与 dendro-gate `SqlError::{syntax, not_supported}` 的既有约定一致；
+    /// wire 层映射测试在 dendro-gate（WIRE-CONFORMANCE），本仓 golden 见
+    /// `tests/error_sqlstate.rs`。
+    pub fn sqlstate(&self) -> &'static str {
+        match self {
+            ParseError::Syntax { .. } => "42601",
+            ParseError::Unsupported { .. } => "0A000",
+        }
+    }
 }

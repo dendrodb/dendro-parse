@@ -29,6 +29,8 @@ use lexer::{Lexer, LEX_ILLEGAL};
 /// 铁律：词法非法 token / 语法错误 / 未翻译动作（Unsupported）全部响亮返回，
 /// 带源码位置；绝不静默错译。
 pub fn parse(src: &str) -> Result<ast::Batch, ParseError> {
+    // ARCH PA5：入口预算（长度/嵌套上限），超限可识别拒绝。
+    crate::limits::check(src)?;
     let mut lx = Lexer::new(src);
     let mut toks: Vec<Token> = Vec::new();
     while let Some(t) = lx.next_token() {
