@@ -12544,9 +12544,16 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Or, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (bit OR)");
-  YYERROR();
+// 算术补全片：位或（优先级低于比较、高于 `&`，`%left '|'` 声明裁决）；
+// offset 取 L 起点（与既有算术一致）。
+let v_bor_l: ast::Expr = $1;
+let v_bor_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Or,
+    l: Box::new(v_bor_l),
+    r: Box::new(v_bor_r),
+    offset: @1.first,
+});
 }
 |	BitExpr '&' BitExpr %prec '&'
 	{
@@ -12554,9 +12561,15 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.And, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (bit AND)");
-  YYERROR();
+// 算术补全片：位与（高于 `|`，低于移位）。`and`/`andand` 是 `AND` 逻辑与。
+let v_band_l: ast::Expr = $1;
+let v_band_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::And,
+    l: Box::new(v_band_l),
+    r: Box::new(v_band_r),
+    offset: @1.first,
+});
 }
 |	BitExpr "<<" BitExpr %prec lsh
 	{
@@ -12564,9 +12577,15 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.LeftShift, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (shift left)");
-  YYERROR();
+// 算术补全片：左移（`%left rsh lsh`，高于 `&`）。
+let v_lsh_l: ast::Expr = $1;
+let v_lsh_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::LeftShift,
+    l: Box::new(v_lsh_l),
+    r: Box::new(v_lsh_r),
+    offset: @1.first,
+});
 }
 |	BitExpr ">>" BitExpr %prec rsh
 	{
@@ -12574,9 +12593,15 @@ BitExpr:
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.RightShift, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (shift right)");
-  YYERROR();
+// 算术补全片：右移（与 `<<` 同级、左结合）。
+let v_rsh_l: ast::Expr = $1;
+let v_rsh_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::RightShift,
+    l: Box::new(v_rsh_l),
+    r: Box::new(v_rsh_r),
+    offset: @1.first,
+});
 }
 |	BitExpr '+' BitExpr %prec '+'
 	{
@@ -12623,9 +12648,31 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 // C: 			},
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (INTERVAL addition)");
-  YYERROR();
+// 算术补全片：`expr + INTERVAL n unit` → DATE_ADD 三实参（时间单位为
+// TimeUnitExpr 实参）；offset 取表达式起点（无函数名可取）。canonical
+// unparse 按 `+ INTERVAL` 拼写重建，再解析同构。
+let v_dadd_date: ast::Expr = $1;
+let v_dadd_amount: ast::Expr = $4;
+let v_dadd_unit_item: ast::Item = $5;
+let v_dadd_unit = match v_dadd_unit_item {
+    ast::Item::TimeUnit(u) => u,
+    _ => {
+        yyerror(&@5, "unsupported: time unit");
+        YYERROR();
+        ast::TimeUnit::Day
+    }
+};
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: String::from("DATE_ADD"),
+    args: vec![
+        v_dadd_date,
+        v_dadd_amount,
+        ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: v_dadd_unit }),
+    ],
+    offset: @1.first,
+});
 }
 |	BitExpr '-' "INTERVAL" Expression TimeUnit %prec '+'
 	{
@@ -12640,9 +12687,29 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 // C: 			},
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (INTERVAL subtraction)");
-  YYERROR();
+// 算术补全片：`expr - INTERVAL n unit` → DATE_SUB，同上加臂。
+let v_dsub_date: ast::Expr = $1;
+let v_dsub_amount: ast::Expr = $4;
+let v_dsub_unit_item: ast::Item = $5;
+let v_dsub_unit = match v_dsub_unit_item {
+    ast::Item::TimeUnit(u) => u,
+    _ => {
+        yyerror(&@5, "unsupported: time unit");
+        YYERROR();
+        ast::TimeUnit::Day
+    }
+};
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: String::from("DATE_SUB"),
+    args: vec![
+        v_dsub_date,
+        v_dsub_amount,
+        ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: v_dsub_unit }),
+    ],
+    offset: @1.first,
+});
 }
 |	"INTERVAL" Expression TimeUnit '+' BitExpr %prec '+'
 	{
@@ -12654,12 +12721,33 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 // C: 				$5,
 // C: 				$2,
 // C: 				&ast.TimeUnitExpr{Unit: $3.(ast.TimeUnitType)},
-// C: 			},
+// C: 		},
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (INTERVAL expression)");
-  YYERROR();
+// 算术补全片：`INTERVAL n unit + expr`（反序拼写）→ 同一 DATE_ADD 节点
+// （上游把日期表达式排首位），与 `expr + INTERVAL n unit` 同构。
+let v_rint_amount: ast::Expr = $2;
+let v_rint_unit_item: ast::Item = $3;
+let v_rint_unit = match v_rint_unit_item {
+    ast::Item::TimeUnit(u) => u,
+    _ => {
+        yyerror(&@3, "unsupported: time unit");
+        YYERROR();
+        ast::TimeUnit::Day
+    }
+};
+let v_rint_date: ast::Expr = $5;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: String::from("DATE_ADD"),
+    args: vec![
+        v_rint_date,
+        v_rint_amount,
+        ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: v_rint_unit }),
+    ],
+    offset: @1.first,
+});
 }
 |	BitExpr '*' BitExpr %prec '*'
 	{
@@ -12683,7 +12771,8 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Div, L: $1, R: $3}
 
-// 算术片：opcode.Div（普通除法，与 MySQL 一致；`DIV` 整除法未译）。
+// 算术片：opcode.Div（普通除法，与 MySQL 一致；`DIV` 整除法自算术补全片
+// 起直译为 IntDiv）。
 let v_div_l: ast::Expr = $1;
 let v_div_r: ast::Expr = $3;
 $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
@@ -12699,7 +12788,8 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
 
-// 算术片：`%` 与 `MOD` 上游同值（opcode.Mod）；本片只词法化 `%`。
+// 算术片：`%` 与 `MOD` 上游同值（opcode.Mod）；两种拼写同一节点，
+// canonical 输出 `%`。
 let v_mod_l: ast::Expr = $1;
 let v_mod_r: ast::Expr = $3;
 $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
@@ -12715,9 +12805,16 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.IntDiv, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (DIV)");
-  YYERROR();
+// 算术补全片：`DIV`（整数除法；`div` 是 MySQL 保留字 token）。canonical
+// 输出 `DIV` 拼写。
+let v_idiv_l: ast::Expr = $1;
+let v_idiv_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::IntDiv,
+    l: Box::new(v_idiv_l),
+    r: Box::new(v_idiv_r),
+    offset: @1.first,
+});
 }
 |	BitExpr "MOD" BitExpr %prec mod
 	{
@@ -12725,9 +12822,16 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Mod, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (MOD)");
-  YYERROR();
+// 算术补全片：`MOD` 与 `%` 上游同值（opcode.Mod），canonical 输出 `%`
+// （与 `MOD(a, b)` 函数形态的规范化一致）。
+let v_bmod_l: ast::Expr = $1;
+let v_bmod_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Mod,
+    l: Box::new(v_bmod_l),
+    r: Box::new(v_bmod_r),
+    offset: @1.first,
+});
 }
 |	BitExpr '^' BitExpr
 	{
@@ -12735,9 +12839,16 @@ $$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
 
 // C: 		$$ = &ast.BinaryOperationExpr{Op: opcode.Xor, L: $1, R: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: arithmetic/bit operation (bit XOR)");
-  YYERROR();
+// 算术补全片：位异或（`%left '^'`，高于 `*`/`/`；与逻辑 `XOR` 的
+// `Op::LogicXor` 区分）。
+let v_bxor_l: ast::Expr = $1;
+let v_bxor_r: ast::Expr = $3;
+$$ = ast::Expr::BinaryOperationExpr(ast::BinaryOperationExpr {
+    op: ast::Op::Xor,
+    l: Box::new(v_bxor_l),
+    r: Box::new(v_bxor_r),
+    offset: @1.first,
+});
 }
 |	SimpleExpr
 
@@ -14780,77 +14891,88 @@ TimeUnit:
 
 // C: 		$$ = ast.TimeUnitSecondMicrosecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::SecondMicrosecond);
 }
 |	"MINUTE_MICROSECOND"
 	{
 
 // C: 		$$ = ast.TimeUnitMinuteMicrosecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::MinuteMicrosecond);
 }
 |	"MINUTE_SECOND"
 	{
 
 // C: 		$$ = ast.TimeUnitMinuteSecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::MinuteSecond);
 }
 |	"HOUR_MICROSECOND"
 	{
 
 // C: 		$$ = ast.TimeUnitHourMicrosecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::HourMicrosecond);
 }
 |	"HOUR_SECOND"
 	{
 
 // C: 		$$ = ast.TimeUnitHourSecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::HourSecond);
 }
 |	"HOUR_MINUTE"
 	{
 
 // C: 		$$ = ast.TimeUnitHourMinute
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::HourMinute);
 }
 |	"DAY_MICROSECOND"
 	{
 
 // C: 		$$ = ast.TimeUnitDayMicrosecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::DayMicrosecond);
 }
 |	"DAY_SECOND"
 	{
 
 // C: 		$$ = ast.TimeUnitDaySecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::DaySecond);
 }
 |	"DAY_MINUTE"
 	{
 
 // C: 		$$ = ast.TimeUnitDayMinute
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::DayMinute);
 }
 |	"DAY_HOUR"
 	{
 
 // C: 		$$ = ast.TimeUnitDayHour
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::DayHour);
 }
 |	"YEAR_MONTH"
 	{
 
 // C: 		$$ = ast.TimeUnitYearMonth
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::YearMonth);
 }
 
 TimestampUnit:
@@ -14859,119 +14981,136 @@ TimestampUnit:
 
 // C: 		$$ = ast.TimeUnitMicrosecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Microsecond);
 }
 |	"SECOND"
 	{
 
 // C: 		$$ = ast.TimeUnitSecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Second);
 }
 |	"MINUTE"
 	{
 
 // C: 		$$ = ast.TimeUnitMinute
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Minute);
 }
 |	"HOUR"
 	{
 
 // C: 		$$ = ast.TimeUnitHour
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Hour);
 }
 |	"DAY"
 	{
 
 // C: 		$$ = ast.TimeUnitDay
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Day);
 }
 |	"WEEK"
 	{
 
 // C: 		$$ = ast.TimeUnitWeek
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Week);
 }
 |	"MONTH"
 	{
 
 // C: 		$$ = ast.TimeUnitMonth
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Month);
 }
 |	"QUARTER"
 	{
 
 // C: 		$$ = ast.TimeUnitQuarter
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Quarter);
 }
 |	"YEAR"
 	{
 
 // C: 		$$ = ast.TimeUnitYear
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Year);
 }
 |	"SQL_TSI_SECOND"
 	{
 
 // C: 		$$ = ast.TimeUnitSecond
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）；`SQL_TSI_*` 同义拼写折叠为基础单位（上游动作同款）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Second);
 }
 |	"SQL_TSI_MINUTE"
 	{
 
 // C: 		$$ = ast.TimeUnitMinute
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）；`SQL_TSI_*` 同义拼写折叠为基础单位（上游动作同款）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Minute);
 }
 |	"SQL_TSI_HOUR"
 	{
 
 // C: 		$$ = ast.TimeUnitHour
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）；`SQL_TSI_*` 同义拼写折叠为基础单位（上游动作同款）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Hour);
 }
 |	"SQL_TSI_DAY"
 	{
 
 // C: 		$$ = ast.TimeUnitDay
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）；`SQL_TSI_*` 同义拼写折叠为基础单位（上游动作同款）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Day);
 }
 |	"SQL_TSI_WEEK"
 	{
 
 // C: 		$$ = ast.TimeUnitWeek
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）；`SQL_TSI_*` 同义拼写折叠为基础单位（上游动作同款）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Week);
 }
 |	"SQL_TSI_MONTH"
 	{
 
 // C: 		$$ = ast.TimeUnitMonth
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）；`SQL_TSI_*` 同义拼写折叠为基础单位（上游动作同款）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Month);
 }
 |	"SQL_TSI_QUARTER"
 	{
 
 // C: 		$$ = ast.TimeUnitQuarter
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）；`SQL_TSI_*` 同义拼写折叠为基础单位（上游动作同款）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Quarter);
 }
 |	"SQL_TSI_YEAR"
 	{
 
 // C: 		$$ = ast.TimeUnitYear
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 算术补全片：时间单位直译（`Item::TimeUnit`）；`SQL_TSI_*` 同义拼写折叠为基础单位（上游动作同款）。
+(yyval).item = ast::Item::TimeUnit(ast::TimeUnit::Year);
 }
 
 ExpressionOpt:
@@ -15189,9 +15328,18 @@ $$ = ast::Item::FieldType(ast::FieldType {
 // C: 		tp.AddFlag(mysql.BinaryFlag)
 // C: 		$$ = tp
 
-// CAST 片：`YEAR` 目标类型未译——显式拒绝（词法器未产出 yearType token）。
-yyerror(&@1, "unsupported: CAST target type (YEAR)");
-YYERROR();
+// 算术补全片：`CAST(x AS YEAR)`。`TypeYear` 不在
+// `GetDefaultFieldLengthAndDecimalForCast` 默认表里（返回 -1/-1），长度
+// 保持未指定；上游 charset/BinaryFlag 不镜像（与 DATE/DATETIME 臂同口径）。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Year,
+    flen: -1,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    offset: @1.first,
+});
 }
 |	"DATETIME" OptFieldLen
 	{
@@ -15357,9 +15505,18 @@ $$ = ast::Item::FieldType(ast::FieldType {
 // C: 		tp.SetCollate(mysql.DefaultCollationName)
 // C: 		$$ = tp
 
-// CAST 片：`JSON` 目标类型未译——显式拒绝。
-yyerror(&@1, "unsupported: CAST target type (JSON)");
-YYERROR();
+// 算术补全片：`CAST(x AS JSON)`。`TypeJSON` 的默认 (flen, decimal) =
+// (4194304, 0)（约 4M），由 CAST/CONVERT 动作的默认值补齐；上游
+// ParseToJSONFlag/charset 不镜像（与 DATE 臂同口径）。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Json,
+    flen: -1,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    offset: @1.first,
+});
 }
 |	"DOUBLE"
 	{
@@ -15373,9 +15530,34 @@ YYERROR();
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-// CAST 片：`DOUBLE` 目标类型未译——显式拒绝。
-yyerror(&@1, "unsupported: CAST target type (DOUBLE)");
-YYERROR();
+// 算术补全片：`CAST(x AS DOUBLE)`。上游在臂内直接写默认值 (22, -1)
+// （`GetDefaultFieldLengthAndDecimalForCast(TypeDouble)`），不接输入精度。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Double,
+    flen: 22,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    offset: @1.first,
+});
+}
+|	"DOUBLE" "PRECISION"
+	{
+
+// 算术补全片（adapt 增补臂）：`CAST(x AS DOUBLE PRECISION)`。TiDB v8.5
+// `CastType` 没有 `DOUBLE PRECISION` 备选（MySQL 官方语法有），本片按任务
+// 口径接受：与 `"DOUBLE"` 臂同型（`TypeDouble` (22, -1)），属**接受面扩展**
+// ，canonical 统一输出 `DOUBLE`。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Double,
+    flen: 22,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    offset: @1.first,
+});
 }
 |	"FLOAT" FloatOpt
 	{
@@ -15391,9 +15573,39 @@ YYERROR();
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-// CAST 片：`FLOAT[(p)]` 目标类型未译——显式拒绝。
-yyerror(&@1, "unsupported: CAST target type (FLOAT)");
-YYERROR();
+// 算术补全片：`CAST(x AS FLOAT[(p)])`。输入精度只影响类型改判
+// （`p >= 25` 改 `TypeDouble`；`p >= 54` 报 `Too-big precision`，与 MySQL
+// 一致）；flen/decimal 恒为对应类型的默认值 (12, -1) / (22, -1)，输入的
+// `FloatOpt` 不进入 AST（上游同款：精度被丢弃）。
+let v_flt_fopt_item: ast::Item = $2;
+let (v_flt_flen, _v_flt_dec) = match v_flt_fopt_item {
+    ast::Item::FloatOpt { flen, decimal } => (flen, decimal),
+    _ => {
+        yyerror(&@2, "unsupported: CAST target type precision");
+        YYERROR();
+        (-1, -1)
+    }
+};
+let v_flt_tp = if v_flt_flen >= 54 {
+    let v_flt_msg = format!("Too-big precision {} specified for 'CAST'. Maximum is 53.", v_flt_flen);
+    yyerror(&@2, &v_flt_msg);
+    YYERROR();
+    ast::FieldTypeTp::Float
+} else if v_flt_flen >= 25 {
+    ast::FieldTypeTp::Double
+} else {
+    ast::FieldTypeTp::Float
+};
+let (v_flt_dflen, v_flt_ddec) = v_flt_tp.default_flen_decimal_for_cast();
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: v_flt_tp,
+    flen: v_flt_dflen,
+    decimal: v_flt_ddec,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    offset: @1.first,
+});
 }
 |	"REAL"
 	{
@@ -15408,9 +15620,18 @@ YYERROR();
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-// CAST 片：`REAL` 目标类型未译（依赖 REAL_AS_FLOAT sql_mode）——显式拒绝。
-yyerror(&@1, "unsupported: CAST target type (REAL)");
-YYERROR();
+// 算术补全片：`CAST(x AS REAL)`。上游按 `REAL_AS_FLOAT` sql_mode 二选一；
+// 本片不建模 sql_mode，按默认（无该 mode）取 `TypeDouble` (22, -1)——
+// 与 DDL 类型片 `REAL`→`Double` 的归一一致（偏差已记 docs）。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Double,
+    flen: 22,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    offset: @1.first,
+});
 }
 |	"VECTOR" OptVectorElementType OptFieldLen
 	{

@@ -588,13 +588,19 @@ pub enum FieldTypeTp {
     Datetime,
     /// `mysql.TypeTimestamp`（CAST 的 `TIMESTAMP`，本片 adapt 增补臂）
     Timestamp,
+    /// `mysql.TypeYear`（CAST 的 `YEAR`；算术补全片；DDL 侧 `YEAR` 列类型
+    /// 仍显式拒绝）
+    Year,
+    /// `mysql.TypeJSON`（CAST 的 `JSON`；算术补全片；DDL 侧 `JSON` 列类型
+    /// 仍显式拒绝）
+    Json,
 }
 
 impl FieldTypeTp {
     /// `mysql.GetDefaultFieldLengthAndDecimalForCast` 的本片镜像（TiDB v8.5
     /// `pkg/parser/mysql/util.go` 的 `defaultLengthAndDecimalForCast`）。
     ///
-    /// 未列出的类型（`TypeVarString`/`TypeVarchar`/`TypeBlob`/`TypeTimestamp`
+    /// 未列出的类型（`TypeVarString`/`TypeVarchar`/`TypeBlob`/`TypeYear`
     /// /`TypeTiny`/`TypeLong` 等）返回 `(-1, -1)`，即保持
     /// `types.UnspecifiedLength`。
     pub fn default_flen_decimal_for_cast(self) -> (i64, i64) {
@@ -605,9 +611,14 @@ impl FieldTypeTp {
             FieldTypeTp::NewDecimal => (10, 0),
             FieldTypeTp::Duration => (10, 0),
             FieldTypeTp::Longlong => (22, 0),
+            FieldTypeTp::Double => (22, -1),
+            FieldTypeTp::Float => (12, -1),
+            FieldTypeTp::Json => (4194304, 0),
             // 本片 adapt 增补：`TypeTimestamp` 不在 TiDB 的 CAST 默认表里；
             // 取 (19, 0) 使 `TIMESTAMP` 与 `TIMESTAMP(0)` 同构（同 DATETIME）。
             FieldTypeTp::Timestamp => (19, 0),
+            // `TypeYear` 不在上游默认表（`GetDefaultFieldLengthAndDecimalForCast`
+            // 返回 (-1, -1)），保持未指定。
             _ => (-1, -1),
         }
     }
@@ -995,6 +1006,64 @@ pub struct PositionExpr {
     pub pos: usize,
 }
 
+/// TiDB `ast.TimeUnitType` 子集（`INTERVAL` 算术的时间单位；本片新增）。
+///
+/// `SQL_TSI_SECOND` 等同义拼写折叠进基础单位（上游动作同款）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimeUnit {
+    /// `ast.TimeUnitMicrosecond`
+    #[default]
+    Microsecond,
+    /// `ast.TimeUnitSecond`（含 `SQL_TSI_SECOND`）
+    Second,
+    /// `ast.TimeUnitMinute`（含 `SQL_TSI_MINUTE`）
+    Minute,
+    /// `ast.TimeUnitHour`（含 `SQL_TSI_HOUR`）
+    Hour,
+    /// `ast.TimeUnitDay`（含 `SQL_TSI_DAY`）
+    Day,
+    /// `ast.TimeUnitWeek`（含 `SQL_TSI_WEEK`）
+    Week,
+    /// `ast.TimeUnitMonth`（含 `SQL_TSI_MONTH`）
+    Month,
+    /// `ast.TimeUnitQuarter`（含 `SQL_TSI_QUARTER`）
+    Quarter,
+    /// `ast.TimeUnitYear`（含 `SQL_TSI_YEAR`）
+    Year,
+    /// `ast.TimeUnitSecondMicrosecond`（`SECOND_MICROSECOND`）
+    SecondMicrosecond,
+    /// `ast.TimeUnitMinuteMicrosecond`（`MINUTE_MICROSECOND`）
+    MinuteMicrosecond,
+    /// `ast.TimeUnitMinuteSecond`（`MINUTE_SECOND`）
+    MinuteSecond,
+    /// `ast.TimeUnitHourMicrosecond`（`HOUR_MICROSECOND`）
+    HourMicrosecond,
+    /// `ast.TimeUnitHourSecond`（`HOUR_SECOND`）
+    HourSecond,
+    /// `ast.TimeUnitHourMinute`（`HOUR_MINUTE`）
+    HourMinute,
+    /// `ast.TimeUnitDayMicrosecond`（`DAY_MICROSECOND`）
+    DayMicrosecond,
+    /// `ast.TimeUnitDaySecond`（`DAY_SECOND`）
+    DaySecond,
+    /// `ast.TimeUnitDayMinute`（`DAY_MINUTE`）
+    DayMinute,
+    /// `ast.TimeUnitDayHour`（`DAY_HOUR`）
+    DayHour,
+    /// `ast.TimeUnitYearMonth`（`YEAR_MONTH`）
+    YearMonth,
+}
+
+/// TiDB `ast.TimeUnitExpr`（`INTERVAL n unit` 的单位载荷；本片新增）。
+///
+/// 只作为 `DATE_ADD`/`DATE_SUB`（`expr ± INTERVAL n unit`）的第三个实参
+/// 出现；canonical unparse 因此重建 `INTERVAL …` 拼写。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TimeUnitExpr {
+    /// `Unit ast.TimeUnitType`
+    pub unit: TimeUnit,
+}
+
 /// TiDB `ast.PartitionByClause`（窗口 `PARTITION BY …`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PartitionByClause {
@@ -1189,6 +1258,9 @@ pub enum Expr {
     SubqueryExpr(SubqueryExpr),
     /// `*ast.PositionExpr`（`ORDER BY <整数>`；由 `ByItem` 动作改写而来）
     PositionExpr(PositionExpr),
+    /// `*ast.TimeUnitExpr`（`INTERVAL n unit` 的单位；`DATE_ADD`/`DATE_SUB`
+    /// 第三个实参，算术补全片新增）
+    TimeUnitExpr(TimeUnitExpr),
 }
 
 /// TiDB `opcode.Op` 的本片子集（节点名沿用上游 `Op` 字段的取值名；
@@ -1224,10 +1296,22 @@ pub enum Op {
     Minus,
     /// `opcode.Mul`（`*`）
     Mul,
-    /// `opcode.Div`（`/`；普通除法。`DIV` 的 `IntDiv` 未译）
+    /// `opcode.Div`（`/`；普通除法）
     Div,
+    /// `opcode.IntDiv`（`DIV`；整数除法，`*`/`/` 同优先级）
+    IntDiv,
     /// `opcode.Mod`（`%`；上游 `MOD` 同值）
     Mod,
+    /// `opcode.Or`（`|`；位或，优先级低于比较）
+    Or,
+    /// `opcode.And`（`&`；位与）
+    And,
+    /// `opcode.Xor`（`^`；位异或，高于 `*`）
+    Xor,
+    /// `opcode.LeftShift`（`<<`）
+    LeftShift,
+    /// `opcode.RightShift`（`>>`）
+    RightShift,
     /// `opcode.BitNeg`（一元 `~`）
     BitNeg,
     /// `opcode.Not2`（一元 `!`；区别于 `NOT` 的 `Op::Not`）
@@ -1866,6 +1950,8 @@ pub enum Item {
     ViewSecurity(ViewSecurity),
     /// DDL 类型片：`model.ViewCheckOption`（`ViewCheckOption`）。
     ViewCheckOption(ViewCheckOption),
+    /// 算术补全片：`ast.TimeUnitType`（`TimeUnit` 规则，`INTERVAL` 算术）。
+    TimeUnit(TimeUnit),
 }
 
 impl Item {

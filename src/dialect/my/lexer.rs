@@ -42,9 +42,12 @@
 //!   `NULLS`/`FIRST`/`LAST`/`MOD`；
 //!   其余单词一律按标识符；
 //! - 标点/运算符：`,` `.` `*` `;` `(` `)` `<` `>` 以 ASCII 码直接返回（语法里的
-//!   单字符 token）；算术/一元片新增 `+ - / % ! ~`（同样 ASCII）；`=` `!=`
-//!   `<>` `<=` `>=` `<=>` 返回具名 token（`eq`/`neq`/`neqSynonym`/`le`/`ge`/
-//!   `nulleq`）；`=>` 与实参位置的 `VARIADIC` 是 SQL 标准命名/可变实参记号，
+//!   单字符 token）；算术/一元片新增 `+ - / % ! ~`（同样 ASCII）；算术补全片
+//!   新增 `| & ^`（ASCII）与 `<<`/`>>`（具名 `lsh`/`rsh`）、`||`（默认
+//!   sql_mode 下为逻辑或，恒产出 `pipesAsOr`，`pipes` 永不产出）与 `&&`
+//!   （`andand`，与 `AND` 同值）；`=` `!=` `<>` `<=` `>=` `<=>` 返回具名
+//!   token（`eq`/`neq`/`neqSynonym`/`le`/`ge`/`nulleq`）；`=>` 与实参位置的
+//!   `VARIADIC` 是 SQL 标准命名/可变实参记号，
 //!   词法层显式 [`ParseError::Unsupported`]（TiDB/MySQL 语法无该产生式）；
 //! - 注释：`-- `（后随空白）、`#` 行注释、`/* … */` 块注释（不做
 //!   `/*! … */` 可执行注释语义，按普通注释跳过）；
@@ -85,6 +88,20 @@ use super::parser_gen::{
     doubleType_, float4Type_, float8Type_, binaryType_, varbinaryType_, tinyblobType_, blobType_,
     mediumblobType_, longblobType_, tinytextType_, mediumtextType_, longtextType_, zerofill_,
     enforced_, enum_, jsonType_, bitType_, yearType_, vectorType_,
+    // 算术补全片：`&&`、`||`（默认 sql_mode 下是 `pipesAsOr`，见 `b'|'` 臂）、
+    // `DIV`、`INTERVAL` 与时间单位族。
+    andand_, pipesAsOr_, div_, interval_, lsh_, rsh_, second_, minute_, hour_, day_, week_,
+    month_, quarter_, microsecond_, secondMicrosecond_, minuteMicrosecond_,
+    minuteSecond_, hourMicrosecond_, hourSecond_, hourMinute_,
+    dayMicrosecond_, daySecond_, dayMinute_, dayHour_, yearMonth_,
+    sqlTsiSecond_, sqlTsiMinute_, sqlTsiHour_, sqlTsiDay_, sqlTsiWeek_,
+    sqlTsiMonth_, sqlTsiQuarter_, sqlTsiYear_,
+    // DATE_ADD/DATE_SUB/ADDDATE/SUBDATE 是 NotKeywordToken（日期函数专有名
+    // 形态不译）；`DATE_ADD`/`DATE_SUB` 紧跟 `(` 时是 `builtinDateAdd`/
+    // `builtinDateSub`（上游 scanner 同款），落进 `FunctionCallNonKeyword`
+    // → `function call (keyword)` 显式拒绝，不静默当普通函数（上游会补
+    // TimeUnit 第三实参）。
+    dateAdd_, dateSub_, addDate_, subDate_, builtinDateAdd_, builtinDateSub_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -395,6 +412,50 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("BIT", bitType_),
             ("YEAR", yearType_),
             ("VECTOR", vectorType_),
+            // 算术补全片：`DIV` 与 `INTERVAL` 是 MySQL 保留字（上游 token
+            // `div`/`interval`，均在 ReservedKeyword 节）；裸写作列名报语法
+            // 错误，反引号可用。
+            ("DIV", div_),
+            ("INTERVAL", interval_),
+            // 日期函数专有名（NotKeywordToken；经 `Identifier` 仍是标识符）。
+            // `DATE_ADD`/`DATE_SUB` 紧跟 `(` 时改判 `builtinDateAdd`/
+            // `builtinDateSub`（上游 scanner 同款，见 `ident_or_keyword`），
+            // 函数调用形态走 `SimpleExpr: FunctionCallNonKeyword` 的显式
+            // 拒绝（上游会补 TimeUnit 第三实参，不静默当普通函数）。
+            ("DATE_ADD", dateAdd_),
+            ("DATE_SUB", dateSub_),
+            ("ADDDATE", addDate_),
+            ("SUBDATE", subDate_),
+            // 时间单位族：简单单位与 `SQL_TSI_*` 同义拼写是 MySQL 非保留字
+            // （上游 UnReservedKeyword 节，经 `UnReservedKeyword` 仍可裸写作
+            // 列名）；复合单位（`DAY_HOUR`/`YEAR_MONTH` 等）是 MySQL 保留字。
+            ("MICROSECOND", microsecond_),
+            ("SECOND", second_),
+            ("MINUTE", minute_),
+            ("HOUR", hour_),
+            ("DAY", day_),
+            ("WEEK", week_),
+            ("MONTH", month_),
+            ("QUARTER", quarter_),
+            ("SECOND_MICROSECOND", secondMicrosecond_),
+            ("MINUTE_MICROSECOND", minuteMicrosecond_),
+            ("MINUTE_SECOND", minuteSecond_),
+            ("HOUR_MICROSECOND", hourMicrosecond_),
+            ("HOUR_SECOND", hourSecond_),
+            ("HOUR_MINUTE", hourMinute_),
+            ("DAY_MICROSECOND", dayMicrosecond_),
+            ("DAY_SECOND", daySecond_),
+            ("DAY_MINUTE", dayMinute_),
+            ("DAY_HOUR", dayHour_),
+            ("YEAR_MONTH", yearMonth_),
+            ("SQL_TSI_SECOND", sqlTsiSecond_),
+            ("SQL_TSI_MINUTE", sqlTsiMinute_),
+            ("SQL_TSI_HOUR", sqlTsiHour_),
+            ("SQL_TSI_DAY", sqlTsiDay_),
+            ("SQL_TSI_WEEK", sqlTsiWeek_),
+            ("SQL_TSI_MONTH", sqlTsiMonth_),
+            ("SQL_TSI_QUARTER", sqlTsiQuarter_),
+            ("SQL_TSI_YEAR", sqlTsiYear_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -694,6 +755,9 @@ impl<'a> MyLexer<'a> {
                     self.punct_n(start, le_, 2)
                 } else if self.b(start + 1) == b'>' {
                     self.punct_n(start, neqSynonym_, 2)
+                } else if self.b(start + 1) == b'<' {
+                    // 算术补全片：左移（具名 token `lsh`）。
+                    self.punct_n(start, lsh_, 2)
                 } else {
                     self.punct(start, b'<' as i32)
                 }
@@ -701,6 +765,9 @@ impl<'a> MyLexer<'a> {
             b'>' => {
                 if self.b(start + 1) == b'=' {
                     self.punct_n(start, ge_, 2)
+                } else if self.b(start + 1) == b'>' {
+                    // 算术补全片：右移（具名 token `rsh`）。
+                    self.punct_n(start, rsh_, 2)
                 } else {
                     self.punct(start, b'>' as i32)
                 }
@@ -708,6 +775,17 @@ impl<'a> MyLexer<'a> {
             b'!' if self.b(start + 1) == b'=' => self.punct_n(start, neq_, 2),
             // 一元 `!`（`!=` 已在上一臂最长匹配）。
             b'!' => self.punct(start, b'!' as i32),
+            // 算术补全片：位运算（最长匹配：`||`/`&&` 高于单字符）。`||` 在
+            // 默认 sql_mode（无 PIPES_AS_CONCAT）下是逻辑或——上游 scanner
+            // 同款（`lexer.go`：`pipes` 非拼接模式改判 `pipesAsOr`），本片恒
+            // 产出 `pipesAsOr`；`pipes` token 永不产出，`SimpleExpr pipes
+            // SimpleExpr` 的 CONCAT 拒绝臂保留为防线。`&&` 是逻辑与
+            // （`logAnd: "&&"`，与 `AND` 同值）。
+            b'|' if self.b(start + 1) == b'|' => self.punct_n(start, pipesAsOr_, 2),
+            b'|' => self.punct(start, b'|' as i32),
+            b'&' if self.b(start + 1) == b'&' => self.punct_n(start, andand_, 2),
+            b'&' => self.punct(start, b'&' as i32),
+            b'^' => self.punct(start, b'^' as i32),
             _ => {
                 let mut end = start + 1;
                 while end < self.src.len() && !self.src[end].is_ascii() {
@@ -1059,6 +1137,18 @@ impl<'a> MyLexer<'a> {
             return self.unsupported(start, end, "VARIADIC function argument");
         }
         if let Some(sym) = keyword_sym(raw) {
+            // `DATE_ADD`/`DATE_SUB` 紧跟 `(` 时是 `builtinDateAdd`/
+            // `builtinDateSub`（TiDB scanner 只在函数调用位置切换，不跳过
+            // 空白）；裸写仍是非保留字 `dateAdd`/`dateSub`（NotKeywordToken）。
+            let builtin = match upper.as_deref() {
+                Some("DATE_ADD") if self.b(end) == b'(' => Some(builtinDateAdd_),
+                Some("DATE_SUB") if self.b(end) == b'(' => Some(builtinDateSub_),
+                _ => None,
+            };
+            if let Some(sym) = builtin {
+                let s = String::from_utf8_lossy(raw).into_owned();
+                return self.tok_s(sym, start, end, s);
+            }
             // 上游 TiDB scanner 对标识符与关键字都写 `lval.ident = lit`；
             // 关键字 token 同样携带原文拼写，供 `Identifier: UnReservedKeyword`
             // 这类非保留字规则把它当标识符使用（如 `SELECT offset`）。

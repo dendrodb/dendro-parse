@@ -499,14 +499,14 @@ fn explicit_rejects_for_exotic_types_and_forms() {
             23,
             32,
         ),
+        // `CAST(a AS FLOAT/DOUBLE/JSON)` 自算术补全片起已直译（见
+        // `tests/my_arith_cast_roundtrip.rs`）。
         (
-            "SELECT CAST(a AS FLOAT)",
-            "CAST target type (FLOAT)",
+            "SELECT CAST(a AS VECTOR(3))",
+            "CAST target type (VECTOR)",
             17,
-            22,
+            23,
         ),
-        ("SELECT CAST(a AS DOUBLE)", "CAST target type (DOUBLE)", 17, 23),
-        ("SELECT CAST(a AS JSON)", "CAST target type (JSON)", 17, 21),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {
