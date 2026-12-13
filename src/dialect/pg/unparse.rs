@@ -12,9 +12,10 @@
 //!   连接树为 `JoinExpr`：`larg [NATURAL] <JOIN 关键字> rarg {ON quals |
 //!   USING (cols) [AS alias]}`，`(…) AS alias` 形式保留括号，右子树是连接
 //!   树时加括号（`JOIN` 左结合）；
-//! - 表达式按优先级渲染（OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE <
-//!   Op < `+ -` < `* / %` < `^` < COLLATE < UMINUS < TYPECAST），只在必要时
-//!   补括号；覆盖 `A_Expr`（运算符/IN/LIKE/BETWEEN）、`BoolExpr`、`NullTest`、
+//! - 表达式按优先级渲染（OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE/SIMILAR
+//!   < Op < `+ -` < `* / %` < `^` < AT TIME ZONE < COLLATE < UMINUS <
+//!   TYPECAST），只在必要时补括号；覆盖 `A_Expr`（运算符/IN/LIKE/BETWEEN/
+//!   SIMILAR TO/IS [NOT] DISTINCT FROM/NULLIF）、`BoolExpr`、`NullTest`、
 //!   `BooleanTest`、`CaseExpr`/`CaseWhen`、`TypeCast`（按 `location` 保留
 //!   `CAST`/`::`/类型化字面量三种形态）、`CollateClause`、`RowExpr`、
 //!   `FuncCall`（含 `ESCAPE`、聚合内 `ORDER BY`、`DISTINCT`/`ALL`、
@@ -39,13 +40,13 @@
 
 use super::ast::{
     AConst, AExpr, AExprKind, AlterTableStmt, AlterTableType, BoolExpr, BoolExprOp, BoolTestType,
-    BooleanTest, CTEMaterialize, CaseExpr, CoercionForm, CollateClause, ColumnDef, ColumnRef,
-    CommonTableExpr, ConstrType, Constraint, CreateStmt, CreateTableAsStmt, DeleteStmt,
+    BooleanTest, CTEMaterialize, CaseExpr, CoercionForm, CoalesceExpr, CollateClause, ColumnDef,
+    ColumnRef, CommonTableExpr, ConstrType, Constraint, CreateStmt, CreateTableAsStmt, DeleteStmt,
     DropBehavior, DropStmt, FuncCall, IndexElem, IndexStmt, InferClause, InsertStmt, IntoClause,
-    JoinExpr, JoinType, LimitOption, Node, NullTest, NullTestType, ObjectType, OnCommitAction,
-    OnConflictAction, OnConflictClause, OverridingKind, ParseTree, RangeSubselect, RangeVar,
-    RenameStmt, RowExpr, SelectStmt, SetOperation, SortBy, SortByDir, SortByNulls, SubLink,
-    SubLinkType, TypeCast, TypeName, UpdateStmt, ViewStmt, WindowDef,
+    JoinExpr, JoinType, LimitOption, MinMaxExpr, MinMaxOp, Node, NullTest, NullTestType,
+    ObjectType, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, ParseTree,
+    RangeSubselect, RangeVar, RenameStmt, RowExpr, SelectStmt, SetOperation, SortBy, SortByDir,
+    SortByNulls, SubLink, SubLinkType, TypeCast, TypeName, UpdateStmt, ViewStmt, WindowDef,
     ATTRIBUTE_IDENTITY_ALWAYS, ATTRIBUTE_IDENTITY_BY_DEFAULT, FKCONSTR_ACTION_CASCADE,
     FKCONSTR_ACTION_NOACTION, FKCONSTR_ACTION_RESTRICT, FKCONSTR_ACTION_SETDEFAULT,
     FKCONSTR_ACTION_SETNULL, FKCONSTR_MATCH_FULL, FKCONSTR_MATCH_SIMPLE,
@@ -1675,8 +1676,8 @@ fn expr_sql(node: &Node) -> String {
 /// 表达式在 `a_expr` 优先级体系中的级别（数值越大结合越紧）。
 ///
 /// 与上游 `gram.y` 的 `%left` / `%nonassoc` 声明同序：
-/// `OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE < Op < +- < */% < ^ <
-/// COLLATE < UMINUS < TYPECAST`。
+/// `OR < AND < NOT < IS < 比较 < BETWEEN/IN/LIKE/SIMILAR < Op < +- < */% < ^ <
+/// AT < COLLATE < UMINUS < TYPECAST`。
 /// 括号不是 AST 节点，只在**必要**时补（保住结合性，也保住 canonical 输入的
 /// 字节位置）。
 mod prec {
@@ -1691,14 +1692,16 @@ mod prec {
     pub const ADD: u8 = 8;
     pub const MUL: u8 = 9;
     pub const POW: u8 = 10;
-    pub const COLLATE: u8 = 11;
-    pub const UNARY: u8 = 12;
-    pub const CAST: u8 = 13;
-    pub const ATOM: u8 = 14;
+    /// `AT`（`AT TIME ZONE`，`%left AT`：高于 `^`、低于 `COLLATE`）。
+    pub const AT: u8 = 11;
+    pub const COLLATE: u8 = 12;
+    pub const UNARY: u8 = 13;
+    pub const CAST: u8 = 14;
+    pub const ATOM: u8 = 15;
 }
 
 use prec::{
-    ADD as PREC_ADD, AND as PREC_AND, ATOM as PREC_ATOM, BETWEEN as PREC_BETWEEN,
+    ADD as PREC_ADD, AND as PREC_AND, AT as PREC_AT, ATOM as PREC_ATOM, BETWEEN as PREC_BETWEEN,
     CAST as PREC_CAST, CMP as PREC_CMP, COLLATE as PREC_COLLATE, IS as PREC_IS,
     LOWEST as PREC_LOWEST, MUL as PREC_MUL, NOT as PREC_NOT, OP as PREC_OP, OR as PREC_OR,
     POW as PREC_POW, UNARY as PREC_UNARY,
@@ -1726,6 +1729,12 @@ fn node_prec(node: &Node) -> u8 {
         Node::CollateClause(_) => PREC_COLLATE,
         Node::TypeCast(_) => PREC_CAST,
         Node::AExpr(e) => aexpr_prec(e),
+        // `AT TIME ZONE` 是中缀形态（`%left AT`）：timezone 的
+        // COERCE_SQL_SYNTAX FuncCall 结合级别为 AT，嵌套时按左结合规则补括号。
+        // 其余 SQL 语法函数（EXTRACT/SUBSTRING/TRIM/…）与前缀形式一样是原子。
+        Node::FuncCall(f) if is_timezone_infix(f) => PREC_AT,
+        // SQL 特殊函数（COALESCE / GREATEST/LEAST）是 c_expr 原子形态。
+        Node::CoalesceExpr(_) | Node::MinMaxExpr(_) => PREC_ATOM,
         // `IN (subquery)` 与 `AEXPR_IN` 同级别；标量/EXISTS 子查询是原子。
         Node::SubLink(n)
             if n.sub_link_type == SubLinkType::Any
@@ -1751,6 +1760,8 @@ fn expr_bare(node: &Node) -> String {
         Node::CollateClause(c) => collate_sql(c),
         Node::CaseExpr(c) => caseexpr_sql(c),
         Node::RowExpr(r) => rowexpr_sql(r),
+        Node::CoalesceExpr(c) => coalesceexpr_sql(c),
+        Node::MinMaxExpr(v) => minmaxexpr_sql(v),
         Node::FuncCall(f) => funccall_sql(f),
         Node::SubLink(n) => sublink_sql(n),
         other => unsupported(other),
@@ -1825,11 +1836,14 @@ fn aexpr_prec(e: &AExpr) -> u8 {
         AExprKind::In
         | AExprKind::Like
         | AExprKind::ILike
+        | AExprKind::Similar
         | AExprKind::Between
         | AExprKind::NotBetween
         | AExprKind::BetweenSym
         | AExprKind::NotBetweenSym => PREC_BETWEEN,
-        // 其余 kind 未翻译（渲染为 unsupported 标记）。
+        // `IS [NOT] DISTINCT FROM` 沿用 `%nonassoc IS`（与 IS NULL 同级）。
+        AExprKind::Distinct | AExprKind::NotDistinct => PREC_IS,
+        // NULLIF / 其余 kind 是 c_expr 原子（或未翻译）。
         _ => PREC_ATOM,
     }
 }
@@ -1968,6 +1982,8 @@ fn node_location(node: &Node) -> Option<i32> {
         Node::TypeCast(t) => Some(t.location),
         Node::CollateClause(c) => Some(c.location),
         Node::CaseExpr(c) => Some(c.location),
+        Node::CoalesceExpr(c) => Some(c.location),
+        Node::MinMaxExpr(v) => Some(v.location),
         Node::RowExpr(r) => Some(r.location),
         _ => None,
     }
@@ -2103,6 +2119,16 @@ fn rowexpr_sql(r: &RowExpr) -> String {
 fn funccall_sql(f: &FuncCall) -> String {
     if f.func_variadic {
         return "/* unsupported: FuncCall decoration */".to_string();
+    }
+    // SQL 专用语法函数（`func_expr_common_subexpr` 第十六片子集）：
+    // `pg_catalog.<name>` 的 COERCE_SQL_SYNTAX 形态必须按原语法重建，
+    // 否则再解析会漂移成 ExplicitCall 的普通调用。形态不符时标记
+    // unsupported，绝不输出会被重排实参的通用调用。
+    if f.funcformat == CoercionForm::SqlSyntax {
+        if let Some(sql) = sql_syntax_funccall_sql(f) {
+            return sql;
+        }
+        return "/* unsupported: SQL syntax function */".to_string();
     }
     let Some(name) = func_name_sql(&f.funcname) else {
         return "/* unsupported: FuncCall name */".to_string();
@@ -2368,6 +2394,9 @@ fn aexpr_sql(e: &AExpr) -> String {
         AExprKind::Op => aexpr_op_sql(e),
         AExprKind::In => aexpr_in_sql(e),
         AExprKind::Like | AExprKind::ILike => aexpr_like_sql(e),
+        AExprKind::Similar => aexpr_similar_sql(e),
+        AExprKind::Distinct | AExprKind::NotDistinct => aexpr_distinct_sql(e),
+        AExprKind::Nullif => aexpr_nullif_sql(e),
         AExprKind::Between
         | AExprKind::NotBetween
         | AExprKind::BetweenSym
@@ -2464,6 +2493,295 @@ fn aexpr_like_sql(e: &AExpr) -> String {
     }
     out.push_str(&expr_prec(&e.rexpr, PREC_BETWEEN + 1));
     out
+}
+
+/// `A_Expr { Similar }`：`a [NOT] SIMILAR TO pattern [ESCAPE escape]`。
+///
+/// 上游把 pattern（带 `ESCAPE` 时连同 escape）包进
+/// `pg_catalog.similar_to_escape(...)`；识别该形态（与 [`is_like_escape`]
+/// 同口径，要求 `FuncCall.location == A_Expr.location`）还原 SQL 语法，
+/// 用户手写的同名调用按普通表达式渲染。
+fn aexpr_similar_sql(e: &AExpr) -> String {
+    if e.lexpr.is_empty() || e.rexpr.is_empty() {
+        return "/* unsupported: A_Expr operand */".to_string();
+    }
+    let neg = match op_name(e).as_deref() {
+        Some("~") => false,
+        Some("!~") => true,
+        _ => return "/* unsupported: SIMILAR TO operator */".to_string(),
+    };
+    let (pattern, escape): (&Node, Option<&Node>) = match e.rexpr.as_ref() {
+        Node::FuncCall(f) if is_similar_escape(e, f) => {
+            if f.args.len() == 2 {
+                (&f.args[0], Some(&f.args[1]))
+            } else {
+                (&f.args[0], None)
+            }
+        }
+        other => (other, None),
+    };
+    let mut out = String::new();
+    out.push_str(&expr_prec(&e.lexpr, PREC_BETWEEN + 1));
+    out.push(' ');
+    if neg {
+        out.push_str("NOT ");
+    }
+    out.push_str("SIMILAR TO ");
+    out.push_str(&expr_prec(pattern, PREC_BETWEEN + 1));
+    if let Some(esc) = escape {
+        out.push_str(" ESCAPE ");
+        out.push_str(&expr_prec(esc, PREC_BETWEEN + 1));
+    }
+    out
+}
+
+/// 是否 `a AT TIME ZONE zone` 的中缀形态（`pg_catalog.timezone` 的
+/// `COERCE_SQL_SYNTAX` 两元调用）。
+fn is_timezone_infix(f: &FuncCall) -> bool {
+    f.funcformat == CoercionForm::SqlSyntax
+        && f.args.len() == 2
+        && f.funcname.len() == 2
+        && matches!(&f.funcname[0], Node::String(s) if s == "pg_catalog")
+        && matches!(&f.funcname[1], Node::String(s) if s == "timezone")
+}
+
+/// 是否上游 `similar_to_escape(pattern[, escape])` 系统函数
+///（`SIMILAR TO` 的产物）。与 [`is_like_escape`] 同口径。
+fn is_similar_escape(e: &AExpr, f: &FuncCall) -> bool {
+    let args_ok = f.args.len() == 1 || f.args.len() == 2;
+    args_ok
+        && !f.agg_star
+        && f.agg_order.is_empty()
+        && f.agg_filter.is_empty()
+        && f.over.is_none()
+        && !f.agg_within_group
+        && !f.agg_distinct
+        && f.funcformat == CoercionForm::ExplicitCall
+        && f.funcname.len() == 2
+        && f.location == e.location
+        && matches!(&f.funcname[0], Node::String(s) if s == "pg_catalog")
+        && matches!(&f.funcname[1], Node::String(s) if s == "similar_to_escape")
+}
+
+/// `A_Expr { Distinct | NotDistinct }`：`a IS [NOT] DISTINCT FROM b`。
+fn aexpr_distinct_sql(e: &AExpr) -> String {
+    if e.lexpr.is_empty() || e.rexpr.is_empty() {
+        return "/* unsupported: A_Expr operand */".to_string();
+    }
+    if op_name(e).as_deref() != Some("=") {
+        return "/* unsupported: DISTINCT operator */".to_string();
+    }
+    let neg = if e.kind == AExprKind::NotDistinct {
+        " NOT"
+    } else {
+        ""
+    };
+    format!(
+        "{} IS{} DISTINCT FROM {}",
+        expr_prec(&e.lexpr, PREC_IS + 1),
+        neg,
+        expr_prec(&e.rexpr, PREC_IS + 1)
+    )
+}
+
+/// `A_Expr { Nullif }`：`NULLIF(a, b)`。
+fn aexpr_nullif_sql(e: &AExpr) -> String {
+    if e.lexpr.is_empty() || e.rexpr.is_empty() {
+        return "/* unsupported: A_Expr operand */".to_string();
+    }
+    if op_name(e).as_deref() != Some("=") {
+        return "/* unsupported: NULLIF operator */".to_string();
+    }
+    format!("NULLIF({}, {})", expr_sql(&e.lexpr), expr_sql(&e.rexpr))
+}
+
+/// `CoalesceExpr`：`COALESCE(a, b, …)`（`expr_list` 至少一元，语法保证）。
+fn coalesceexpr_sql(c: &CoalesceExpr) -> String {
+    if c.args.is_empty() {
+        return "/* unsupported: COALESCE without args */".to_string();
+    }
+    let mut out = String::from("COALESCE(");
+    for (i, arg) in c.args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(arg));
+    }
+    out.push(')');
+    out
+}
+
+/// `MinMaxExpr`：`GREATEST(a, b, …)` / `LEAST(a, b, …)`。
+fn minmaxexpr_sql(v: &MinMaxExpr) -> String {
+    if v.args.is_empty() {
+        return "/* unsupported: MINMAX without args */".to_string();
+    }
+    let kw = match v.op {
+        MinMaxOp::Greatest => "GREATEST",
+        MinMaxOp::Least => "LEAST",
+    };
+    let mut out = format!("{kw}(");
+    for (i, arg) in v.args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(arg));
+    }
+    out.push(')');
+    out
+}
+
+/// `COERCE_SQL_SYNTAX` 的 `FuncCall`：`func_expr_common_subexpr` 产出的
+/// SQL 专用语法形态。返回 `None` 表示形态不符（无法无损重建）。
+///
+/// 上游实参排布（见 gram.y）：
+/// - `timezone(zone, expr)` ← `expr AT TIME ZONE zone`；
+/// - `extract(field_const, expr)` ← `EXTRACT(field FROM expr)`；
+/// - `substring(a, b[, c])` ← `SUBSTRING(a FROM b [FOR c])`；
+///   `substring(a, 1, int4-cast)` 是 `SUBSTRING(a FOR x)` 的哨兵形态；
+/// - `btrim/ltrim/rtrim(x[, chars])` ← `TRIM([BOTH|LEADING|TRAILING]
+///   [chars] FROM) x`（2 元时 `chars` 在末尾）；
+/// - `position(haystack, needle)` ← `POSITION(needle IN haystack)`（反转）；
+/// - `overlay(a, b, c[, d])` ← `OVERLAY(a PLACING b FROM c [FOR d])`。
+fn sql_syntax_funccall_sql(f: &FuncCall) -> Option<String> {
+    let name = match &f.funcname[..] {
+        [Node::String(s), Node::String(name)] if s == "pg_catalog" => name.as_str(),
+        _ => return None,
+    };
+    match (name, f.args.len()) {
+        ("timezone", 2) => Some(format!(
+            "{} AT TIME ZONE {}",
+            expr_prec(&f.args[1], PREC_AT),
+            expr_prec(&f.args[0], PREC_AT + 1)
+        )),
+        ("extract", 2) => {
+            let field = extract_field_sql(&f.args[0])?;
+            Some(format!(
+                "EXTRACT({field} FROM {})",
+                expr_sql(&f.args[1])
+            ))
+        }
+        ("substring", 2) => Some(format!(
+            "SUBSTRING({} FROM {})",
+            expr_sql(&f.args[0]),
+            expr_sql(&f.args[1])
+        )),
+        ("substring", 3) => {
+            // `SUBSTRING(a FOR x)` 的上游哨兵形态：makeIntConst(1, -1) +
+            // makeTypeCast(x, SystemTypeName("int4"), -1)。
+            if is_substring_for_sentinel(&f.args[1], &f.args[2]) {
+                Some(format!(
+                    "SUBSTRING({} FOR {})",
+                    expr_sql(&f.args[0]),
+                    expr_sql(cast_arg(&f.args[2]))
+                ))
+            } else {
+                Some(format!(
+                    "SUBSTRING({} FROM {} FOR {})",
+                    expr_sql(&f.args[0]),
+                    expr_sql(&f.args[1]),
+                    expr_sql(&f.args[2])
+                ))
+            }
+        }
+        ("btrim", 1) | ("ltrim", 1) | ("rtrim", 1) | ("btrim", 2) | ("ltrim", 2)
+        | ("rtrim", 2) => {
+            let spec = match name {
+                "btrim" => "",
+                "ltrim" => "LEADING ",
+                _ => "TRAILING ",
+            };
+            let body = if f.args.len() == 2 {
+                // `TRIM(chars FROM x)`：实参排布为 [x, chars]。
+                format!(
+                    "{spec}{} FROM {}",
+                    expr_sql(&f.args[1]),
+                    expr_sql(&f.args[0])
+                )
+            } else {
+                format!("{spec}{}", expr_sql(&f.args[0]))
+            };
+            Some(format!("TRIM({body})"))
+        }
+        ("position", 2) => Some(format!(
+            "POSITION({} IN {})",
+            expr_sql(&f.args[1]),
+            expr_sql(&f.args[0])
+        )),
+        ("overlay", 3) => Some(format!(
+            "OVERLAY({} PLACING {} FROM {})",
+            expr_sql(&f.args[0]),
+            expr_sql(&f.args[1]),
+            expr_sql(&f.args[2])
+        )),
+        ("overlay", 4) => Some(format!(
+            "OVERLAY({} PLACING {} FROM {} FOR {})",
+            expr_sql(&f.args[0]),
+            expr_sql(&f.args[1]),
+            expr_sql(&f.args[2]),
+            expr_sql(&f.args[3])
+        )),
+        _ => None,
+    }
+}
+
+/// 哨兵第二实参：`makeIntConst(1, -1)`（其余值字段必须全空）。
+fn is_substring_for_sentinel(mid: &Node, last: &Node) -> bool {
+    let Node::AConst(c) = mid else {
+        return false;
+    };
+    if c.ival != 1
+        || c.isnull
+        || c.fval.is_some()
+        || c.sval.is_some()
+        || c.bool.is_some()
+        || c.bsval.is_some()
+        || c.location != -1
+    {
+        return false;
+    }
+    let Node::TypeCast(t) = last else {
+        return false;
+    };
+    t.location == -1
+        && t.type_name.typemod == -1
+        && t.type_name.typmods.is_empty()
+        && t.type_name.array_bounds.is_empty()
+        && !t.type_name.setof
+        && !t.type_name.pct_type
+        && t.type_name.type_oid == 0
+        && t.type_name.names
+            == (vec![
+                Node::String("pg_catalog".to_string()),
+                Node::String("int4".to_string()),
+            ])
+}
+
+/// 哨兵 TypeCast 的被转换表达式。
+fn cast_arg(node: &Node) -> &Node {
+    match node {
+        Node::TypeCast(t) => t.arg.as_ref(),
+        other => other,
+    }
+}
+
+/// EXTRACT 的字段名：关键字/标识符形态裸写（lexer 会把裸标识符折叠为小写，
+/// 已是小写标识符时再解析不变），其余渲染为字符串字面量（`Sconst` 路径
+/// 原样保留内容）。
+fn extract_field_sql(node: &Node) -> Option<String> {
+    let Node::AConst(c) = node else {
+        return None;
+    };
+    let s = c.sval.as_ref()?;
+    let ident_like = !s.is_empty()
+        && s.chars().next().is_some_and(|ch| ch == '_' || ch.is_ascii_lowercase())
+        && s.chars()
+            .all(|ch| ch == '_' || ch == '$' || ch.is_ascii_lowercase() || ch.is_ascii_digit());
+    if ident_like {
+        Some(s.clone())
+    } else {
+        Some(format!("'{}'", s.replace('\'', "''")))
+    }
 }
 
 fn aexpr_between_sql(e: &AExpr) -> String {
@@ -2796,6 +3114,8 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CaseExpr(_) => "CaseExpr",
         Node::CaseWhen(_) => "CaseWhen",
         Node::RowExpr(_) => "RowExpr",
+        Node::CoalesceExpr(_) => "CoalesceExpr",
+        Node::MinMaxExpr(_) => "MinMaxExpr",
         Node::FuncCall(_) => "FuncCall",
         Node::WindowDef(_) => "WindowDef",
         Node::List(_) => "List",

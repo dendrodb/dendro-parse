@@ -394,8 +394,11 @@ fn parse_unparse_parse_ast_isomorphic() {
 #[test]
 fn join_rejects_are_explicit() {
     // NATURAL / USING 自第十三片起支持（见 tests/pg_dml_join_ext_roundtrip.rs）；
-    // 这里只保留仍未建模的 ON 谓词族与非法 USING 形态。
-    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u ON a IS DISTINCT FROM b");
+    // 这里只保留仍未建模的 ON 谓词族与非法 USING 形态
+    // （IS [NOT] DISTINCT FROM 自第十六片起直译，现为正例）。
+    parse("SELECT * FROM t JOIN u ON a IS DISTINCT FROM b")
+        .expect("IS DISTINCT FROM in ON should parse");
+    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u ON a IS DOCUMENT");
     assert_eq!(msg, "a_expr form is not supported");
     parse("SELECT * FROM t JOIN u ON a AND b").expect("AND in ON should be supported");
 
