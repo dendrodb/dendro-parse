@@ -204,15 +204,11 @@ fn joined_derived_tables() {
 }
 
 #[test]
-fn derived_table_requires_alias() {
-    assert_eq!(
-        unsupported("SELECT * FROM (SELECT 1)"),
-        ("derived table without alias".to_string(), 14, 24)
-    );
-    assert_eq!(
-        unsupported("SELECT * FROM t JOIN (SELECT 1) ON TRUE"),
-        ("derived table without alias".to_string(), 21, 31)
-    );
+fn derived_table_alias_opt_is_upstream_faithful() {
+    // 上游 `TableAsNameOpt` 可选：无别名派生表自聚合/JOIN 剩余片起直译
+    // （AST `as_name` 为空串，canonical 保持无别名形态；不再拒绝）。
+    assert_roundtrip("SELECT * FROM (SELECT 1)");
+    assert_roundtrip("SELECT * FROM t JOIN (SELECT 1) ON TRUE");
     // 括号表引用仍显式拒绝（派生表不走该产生式）。
     assert_eq!(
         unsupported("SELECT * FROM (t1)"),

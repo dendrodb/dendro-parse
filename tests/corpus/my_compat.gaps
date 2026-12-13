@@ -9,14 +9,21 @@ parse	CREATE TABLE t (a SET('a', 'b'))	unsupported production `SET type` at 1:19
 parse	CREATE TABLE t (a VECTOR(3))	unsupported production `VECTOR type` at 1:19-25
 parse	CREATE TABLE t (a YEAR)	unsupported production `YEAR type` at 1:19-23
 parse	CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION	syntax error at 1:32-40: syntax error
-parse	SELECT * FROM (SELECT 1)	unsupported production `derived table without alias` at 1:15-25
 parse	SELECT * FROM (t1)	unsupported production `parenthesized table reference in FROM` at 1:15-16
+parse	SELECT * FROM LATERAL (SELECT 1) d	unsupported production `LATERAL derived table` at 1:15-22
 parse	SELECT * FROM f()	unsupported production `table function in FROM` at 1:15-16
-parse	SELECT * FROM t1 JOIN (SELECT 1) ON TRUE	unsupported production `derived table without alias` at 1:23-33
+parse	SELECT * FROM f(a)	unsupported production `table function in FROM` at 1:15-16
+parse	SELECT * FROM t1 JOIN LATERAL (SELECT 1) d ON TRUE	unsupported production `LATERAL derived table` at 1:23-30
 parse	SELECT ADDDATE(a, 1)	unsupported production `function call (non-keyword)` at 1:8-21
+parse	SELECT BIT_AND(DISTINCT a) FROM t	syntax error at 1:16-24: syntax error
 parse	SELECT CAST(a AS BIT)	syntax error at 1:18-21: syntax error
 parse	SELECT CAST(a AS VECTOR(3))	unsupported production `CAST target type (VECTOR)` at 1:18-24
 parse	SELECT DATE_ADD(a, INTERVAL 1 DAY)	unsupported production `function call (non-keyword)` at 1:8-35
+parse	SELECT GROUP_CONCAT(a ORDER BY b) OVER (ORDER BY c) FROM t	unsupported production `GROUP_CONCAT ... OVER` at 1:35-52
+parse	SELECT STDDEV_POP(a, b) FROM t	syntax error at 1:20-21: syntax error
+parse	SELECT SUM(a) OVER (ROWS 1 FOLLOWING) FROM t	syntax error at 1:28-37: syntax error
+parse	SELECT SUM(a) OVER (ROWS ? PRECEDING) FROM t	syntax error at 1:26-27: unexpected character "?"
+parse	SELECT SUM(a) OVER (ROWS BETWEEN INTERVAL 1 DAY PRECEDING) FROM t	syntax error at 1:58-59: syntax error
 parse	SELECT a COLLATE utf8_bin	unsupported production `COLLATE` at 1:8-9
 parse	SELECT d + INTERVAL (1 + 2) HOUR	unsupported production `function call (keyword)` at 1:12-28
 parse	SELECT db.f(1)	unsupported production `schema-qualified function call` at 1:8-10

@@ -1118,8 +1118,10 @@ pub struct FrameBound {
     pub unbounded: bool,
     /// `Expr ast.ExprNode`（`n PRECEDING/FOLLOWING` 的 `n`）。
     pub expr: Option<Box<Expr>>,
-    /// `Unit ast.TimeUnitType`（`INTERVAL …` 边界；本片显式拒绝，恒为未设置）。
-    pub unit: Option<String>,
+    /// `Unit ast.TimeUnitType`（`INTERVAL <expr> <unit> PRECEDING/FOLLOWING`
+    /// 帧边界；聚合/JOIN 剩余片起直译为 `TimeUnit` 枚举，无 `INTERVAL` 边界
+    /// 时为 `None`）。
+    pub unit: Option<TimeUnit>,
     /// 边界起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -1763,7 +1765,8 @@ pub struct TableSource {
     /// `Source ast.ResultSetNode`：基表为 [`ResultSetNode::TableName`]，派生表
     /// 为 [`ResultSetNode::Select`]/[`ResultSetNode::SetOpr`]（上游为接口）。
     pub source: Box<ResultSetNode>,
-    /// `AsName model.CIStr`（无别名为空串；派生表在本片中要求非空）。
+    /// `AsName model.CIStr`（无别名为空串；派生表缺别名自聚合/JOIN 剩余片
+    /// 起可解析，与上游同构——上游 `TableAsNameOpt` 为可选）。
     pub as_name: String,
     /// 表名/派生表起点字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
