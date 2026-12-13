@@ -1,6 +1,8 @@
 //! PG 方言（P1）：scan.l 词法移植 + gram.y 动作直译 pgAST。
 
 pub mod ast;
+// 第二十片动作辅助：动作臂内联构造挪出 `yyparse` 帧的栈外实现（见模块文档）。
+pub mod actions;
 #[allow(non_upper_case_globals)]
 pub mod keywords_gen;
 pub mod lexer;

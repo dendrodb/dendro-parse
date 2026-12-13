@@ -3,8 +3,22 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-14（第十九片：查询面杂项大补全（SELECT 语法
-> 收官）—— `LATERAL` 子查询与函数表（`RangeFunction`：
+> 账本更新时间：2026-12-14（第二十片：utility/事务族—— 事务语句全族
+> （`BEGIN/START/COMMIT/ROLLBACK/ABORT/END/SAVEPOINT/RELEASE/ROLLBACK TO/
+> PREPARE TRANSACTION/COMMIT|ROLLBACK PREPARED` + transaction modes）、
+> `SET/RESET/SHOW`（`VariableSetStmt`/`VariableShowStmt`，含 `TIME ZONE`/
+> `NAMES`/`ROLE`/`SESSION AUTHORIZATION`/`SCHEMA`/`XML OPTION`/
+> `TRANSACTION [SNAPSHOT]`/`SESSION CHARACTERISTICS` 特形）、
+> `PREPARE/EXECUTE/DEALLOCATE`（含 `CREATE TABLE AS EXECUTE`）、
+> `VACUUM/ANALYZE`（`DefElem` 选项 + `VacuumRelation`）、
+> `LISTEN/NOTIFY/UNLISTEN`、`DISCARD`、`CLOSE`、`FETCH/MOVE`、
+> `DECLARE … CURSOR`、`EXPLAIN`、`LOCK`、序列族
+> （`CREATE/ALTER/DROP SEQUENCE` + `DefElem` 选项）、
+> `CREATE/DROP SCHEMA`（无内嵌子语句形态）、`DROP SEQUENCE/SCHEMA` 转正、
+> `OptTemp` 全族；其余 utility（TRUNCATE/MERGE/COPY/COMMENT ON/GRANT/
+> REVOKE/SECURITY LABEL/SET CONSTRAINTS/CHECKPOINT/EXTENSION/DATABASE/
+> ROLE/TABLESPACE/FUNCTION/TRIGGER/TYPE 等）在 `stmt:` 层显式拒绝，
+> 不再静默空语句。第十九片（SELECT 语法收官）详见 §4.18。原第十九片摘要：`LATERAL` 子查询与函数表（`RangeFunction`：
 > `FROM f()` / `ROWS FROM (…)` [WITH ORDINALITY] + 逐函数/整体列定义表）、
 > 别名列名表（`AS x(a, b)`）、`TABLE t` 语句（合成目标列 location=-1
 > 哨兵）、锁定子句全族（`LockingClause` + `LCS_*`/`LockWaitPolicy` +
@@ -1691,24 +1705,174 @@ span + 保留拒绝）。
 
 
 
-## 5. 覆盖账本（2026-12-14 第十九片）
+## 4.19 切片二十：utility/事务族
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 58,804 行，
-sha256 `7908804f728faee0a75f57bc2ab2fbfddfb1b2fbfaf0e7677c3aa4925dc815f6`；
-生成动作臂 **2,185** 个；其中 **1,312 条仍是 `TODO(adapt)` 桩**（第十八片后
-1,354，本片 −42）。本片改写 **61** 个动作臂：**42 条由 `TODO(adapt)` 桩
-转正**（`func_alias_clause`/`func_table`/`rowsfrom_*`/`opt_col_def_list`/
-`opt_ordinality`/`TableFuncElement*`/`OptTempTableName`/`for_locking_item`
-族/`qualified_name_list`/`qual_all_Op` 等）+ **19 条由显式拒绝臂转直译**
-（`table_ref` 的 LATERAL 子查询/函数表 ×3、`alias_clause` 列别名表 ×2、
-`into_clause` INTO、`group_by_item` ×4 + grouping set 族 ×4、
-`for_locking_items` ×2、`simple_select: TABLE`、`sortby … USING`、
-`c_expr: GROUPING`）。历史累计直译 464、显式拒绝 149（第十三片口径）
-见 §5.1 / §5.1.1；各片增量列于 §5.1.2。
+golden：`tests/pg_utility_txn_roundtrip.rs`（23 个用例：AST 断言 +
+canonical 文本 + 含 span 的 `parse -> unparse -> parse` 同构 + 非canonical
+输入的 canonical 化断言 + malformed/保留拒绝 span + 多语句混合）。
+
+- **事务语句**（`TransactionStmt`，原桩转直译）：
+  - `BEGIN [WORK|TRANSACTION] [modes]`（`TransactionStmtLegacy`）→
+    `TRANS_STMT_BEGIN`；`START TRANSACTION [modes]` → `TRANS_STMT_START`；
+    `COMMIT [WORK|TRANSACTION] [AND [NO] CHAIN]` → `TRANS_STMT_COMMIT`
+    （`END` 同 kind）；`ROLLBACK …`/`ABORT …` → `TRANS_STMT_ROLLBACK`；
+    `SAVEPOINT sp` → `TRANS_STMT_SAVEPOINT`；`RELEASE [SAVEPOINT] sp` →
+    `TRANS_STMT_RELEASE`；`ROLLBACK [WORK] TO [SAVEPOINT] sp` →
+    `TRANS_STMT_ROLLBACK_TO`；`PREPARE TRANSACTION 'gid'` →
+    `TRANS_STMT_PREPARE`；`COMMIT|ROLLBACK PREPARED 'gid'` →
+    `TRANS_STMT_COMMIT_PREPARED`/`ROLLBACK_PREPARED`；
+  - transaction modes（`transaction_mode_item` ×5：`ISOLATION LEVEL <iso>`/
+    `READ [ONLY|WRITE]`/`[NOT] DEFERRABLE`）→ `TransactionCmd`
+    （上游 `makeDefElem` 的类型化镜像，DEVIATIONS D-41；`iso_level` 走
+    `<str>`，布尔走 `makeIntConst(1/0, @1)`）；
+  - canonical unparse：`WORK`/`TRANSACTION`/`SAVEPOINT`（RELEASE/ROLLBACK TO
+    后）/`AND NO CHAIN` 噪音词省略（AST 无痕迹）；`ABORT`→`ROLLBACK`、
+    `END`→`COMMIT`（上游同 kind）；modes 空格连接、顺序保留。
+- **SET/RESET/SHOW**（原桩转直译）：`VariableSetStmt`（VAR_SET_VALUE/
+  DEFAULT/CURRENT/MULTI/RESET/RESET_ALL；上游 `VariableResetStmt` 产出同一
+  节点）+ `VariableShowStmt`。特形参数 AST 内是普通参数名（与上游一致）：
+  `TIME ZONE`→`timezone`、`NAMES`→`client_encoding`、`SCHEMA`→`search_path`、
+  `ROLE`→`role`、`SESSION AUTHORIZATION`→`session_authorization`、
+  `XML OPTION`→`xmloption`；`SET TRANSACTION …`/`SET SESSION CHARACTERISTICS
+  AS TRANSACTION …`/`SET TRANSACTION SNAPSHOT 'id'` → VAR_SET_MULTI
+  （args = TransactionCmd 列表 / [StringConst]）；`SET CATALOG` 沿用上游
+  同文案拒绝（`current database cannot be changed`）。
+- **PREPARE/EXECUTE/DEALLOCATE**（原桩转直译）：`PrepareStmt`
+  （`PREPARE name [(types)] AS stmt`；`type_list` 转 `Node::TypeName`
+  列表；PreparableStmt 的 MERGE 桩 → Empty 门拒绝）；`ExecuteStmt`
+  （`EXECUTE name [(args)]` + `CREATE [OptTemp] TABLE [IF NOT EXISTS]
+  target AS EXECUTE name [(args)] [WITH DATA]`（上游 cram 进
+  `CreateTableAsStmt`，TEMP/UNLOGGED 沿用 CTAS 同口径拒绝））；
+  `DeallocateStmt`（`DEALLOCATE [PREPARE] name|ALL`）。
+- **VACUUM/ANALYZE**（原桩转直译）：`VacuumStmt{options: List<DefElem>,
+  rels: List<VacuumRelation>, is_vacuumcmd}`；legacy `FULL/FREEZE/VERBOSE/
+  ANALYZE` 旗标与括号选项 AST 同形（都是 DefElem 列表），canonical 取
+  括号形态；`vacuum_relation: qualified_name opt_name_list` →
+  `makeVacuumRelation` 镜像。
+- **LISTEN/NOTIFY/UNLISTEN/DISCARD/CLOSE/FETCH/MOVE**（原桩转直译）：
+  `ListenStmt`/`NotifyStmt{conditionname, payload}`/
+  `UnlistenStmt{conditionname}`（`UNLISTEN '*'` 与上游同为 NULL）/
+  `DiscardStmt{target}`（`TEMPORARY` 与 `TEMP` 同形）/
+  `ClosePortalStmt{portalname}`（`CLOSE ALL` 为 NULL）/
+  `FetchStmt{direction, howMany, portalname, ismove}`（`FETCH_ALL` =
+  `LONG_MAX` 镜像 `i64::MAX`；canonical：FROM/IN/FORWARD/缺省计数 1 省略，
+  `LAST` 与 `ABSOLUTE -1` 同形取关键字）。
+- **DECLARE/EXPLAIN/LOCK**（原桩转直译）：`DeclareCursorStmt{portalname,
+  options, query}`（上游恒附加 `CURSOR_OPT_FAST_PLAN` 0x0100，渲染剥离；
+  `WITHOUT HOLD` 与缺省同形）；`ExplainStmt{query, options}`（legacy
+  `ANALYZE [VERBOSE]` 与括号选项同形；ExplainableStmt 的 MERGE/物化视图/
+  CTAS 桩 → Empty 门拒绝）；`LockStmt{relations, mode, nowait}`
+  （`lock_type` ×8 走 `<ival>` 携带 `lockdefs.h` 的 LOCKMODE 1..=8，缺省
+  `AccessExclusiveLock`；canonical 省略缺省 `IN … MODE` 与 `TABLE` 噪音词）。
+- **序列族**（原桩转直译）：`CreateSeqStmt{sequence, options, ownerId=0,
+  for_identity=false, if_not_exists}`/`AlterSeqStmt{sequence, options,
+  for_identity=false, missing_ok}`；`SeqOptElem` ×16 → `DefElem`
+  （`as`/`cache`/`cycle`/`increment`/`logged`/`maxvalue`/`minvalue`/
+  `owned_by`/`sequence_name`/`start`/`restart`/`unlogged`；`NO MAXVALUE`/
+  `NO MINVALUE`/裸 `RESTART` 为 arg=NULL）；`NumericOnly` ×4（FCONST 原文
+  + `doNegateFloat` 镜像）；`DROP SEQUENCE` 经 `DropStmt`
+  （OBJECT_SEQUENCE，`object_type_any_name` 放行清单扩 SEQUENCE）；
+  `OptTemp` ×7 转直译（`'t'/'u'`；GLOBAL TEMP 弃用 WARNING 丢弃为受控
+  偏差，D-41）。
+- **CREATE/DROP SCHEMA**（原桩转直译）：`CreateSchemaStmt{schemaname,
+  authrole, schemaElts, if_not_exists}`（`RoleSpec` ×5 + `auth_ident` ×2；
+  `public` 特判 ROLESPEC_PUBLIC、`none` 沿用上游保留名报错）；内嵌子语句
+  形态（`schema_stmt` 族）本片未译：非 IF NOT EXISTS 形态显式拒绝
+  （`CREATE SCHEMA schema elements are not supported`），IF NOT EXISTS +
+  元素沿用上游同文案（`CREATE SCHEMA IF NOT EXISTS cannot include schema
+  elements`）；`DROP SCHEMA` 经 `DropStmt`（OBJECT_SCHEMA，
+  `drop_type_name` SCHEMA 臂转直译，`drop_type_name` 其余对象保持拒绝）。
+- **utility 拒绝面（`stmt:` 门 ×90）**：本片起，全部未译 utility/DDL
+  语句在 `stmt:` 层显式 `yyerror + YYERROR`（此前是桩返回 Empty 被
+  `stmtmulti` 静默丢弃）：`TRUNCATE`/`MERGE`/`CALL`/`CHECKPOINT`/`CLUSTER`/
+  `COMMENT ON`/`SET CONSTRAINTS`/`COPY`/`DO`/`LOAD`/`REINDEX`/
+  `SECURITY LABEL`/`GRANT`/`REVOKE`（含 ROLE 变体）/`CREATE|DROP|ALTER
+  DATABASE`/`CREATE|DROP|ALTER ROLE|USER|GROUP`/`CREATE|DROP|ALTER
+  TABLESPACE`/`CREATE EXTENSION`/`CREATE|ALTER FUNCTION`/
+  `DROP FUNCTION|PROCEDURE`/`DROP AGGREGATE`/`DROP OPERATOR`/
+  `CREATE|DROP TRIGGER`/`CREATE RULE`/`CREATE TYPE|OPERATOR|AGGREGATE|
+  COLLATION`（DefineStmt）/`CREATE DOMAIN|CAST|CONVERSION|TRANSFORM|
+  LANGUAGE|POLICY|PUBLICATION|SUBSCRIPTION|STATISTICS|MATERIALIZED VIEW|
+  ACCESS METHOD|EVENT TRIGGER|SERVER|FDW|USER MAPPING`/
+  `REFRESH MATERIALIZED VIEW`/`DROP OWNED`/`REASSIGN OWNED`/`ALTER …`
+  全族等。判定依据：节点族（`FunctionParameter`/`ObjectWithArgs`/
+  publication/publication 对象/文本搜索/订阅等）未建模，转正需先译
+  函数签名族与 ACL 族，超出本片范围；文案统一 `X is not supported`
+  （`CREATE ASSERTION` 沿用上游 `CREATE ASSERTION is not yet implemented`）。
+- canonical unparse（`src/dialect/pg/unparse.rs`）：`TransactionStmt`/
+  `TransactionCmd`/`VariableSetStmt`（`SET [LOCAL] name TO v[, …]`，
+  timezone 参数还原 `SET [LOCAL] TIME ZONE …` 特形——`INTERVAL` TypeCast
+  实参只能经 TIME ZONE 臂再解析）/`VariableShowStmt`（`SHOW ALL` 取关键字
+  形态）/`PrepareStmt`/`ExecuteStmt`/`DeallocateStmt`/`VacuumStmt`/
+  `ListenStmt`/`NotifyStmt`/`UnlistenStmt`（`*` 形态）/`DiscardStmt`/
+  `ClosePortalStmt`/`FetchStmt`/`DeclareCursorStmt`/`ExplainStmt`/
+  `LockStmt`/`CreateSeqStmt`/`AlterSeqStmt`（序列选项关键词还原：
+  `NO MAXVALUE`/`NO CYCLE`/裸 `RESTART` 等由 arg=NULL 区分）/
+  `CreateSchemaStmt`/`RoleSpec`；`drop_sql` 扩 SEQUENCE/SCHEMA（SCHEMA 的
+  objects 元素是裸 `Node::String`，与上游 name_list 形态一致）；
+  `node_kind` 补 24 个新变体；`query_references_relation` 补
+  `PrepareStmt`/`DeclareCursorStmt`/`ExplainStmt`/`ExecuteStmt` 遍历。
+- AST（`src/dialect/pg/ast.rs`）：`Node` 新增 24 个变体
+  （`TransactionStmt`/`TransactionCmd`（非盒，40 B）/`VariableSetStmt`/
+  `VariableShowStmt`/`PrepareStmt`/`ExecuteStmt`/`DeallocateStmt`/
+  `VacuumStmt`/`VacuumRelation`/`ListenStmt`/`NotifyStmt`/`UnlistenStmt`/
+  `DiscardStmt`/`ClosePortalStmt`/`FetchStmt`/`DeclareCursorStmt`/
+  `ExplainStmt`/`LockStmt`/`CreateSeqStmt`/`AlterSeqStmt`/
+  `CreateSchemaStmt`/`DefElem`/`RoleSpec`（非盒）/`TypeName`（非盒包装））；
+  枚举 `TransactionStmtKind`/`VariableSetKind`/`DiscardMode`/
+  `FetchDirection`/`DefElemAction`/`RoleSpecType`（判别值 = 上游枚举顺序）；
+  常量 `FETCH_ALL`/`CURSOR_OPT_*`（0x01..0x20、FAST_PLAN 0x100）/
+  `*_LOCK`（1..=8）；`ObjectType` 补 `Sequence`/`Schema`；
+  辅助 `make_string_const`/`make_boolean`/`make_def_elem`/
+  `make_vacuum_relation`/`transaction_cmd`。
+- **动作臂出栈（`src/dialect/pg/actions.rs`，新模块）**：fork 的 `$N` 展开是
+  整 union 的 `mem::take`（sret 暂存槽按臂独立、互不复用），+212 动作臂
+  内联会把 `yyparse` 帧推到 ~1.98 MiB（libtest 2 MiB 线程栈溢出）。
+  带构造的动作体挪到 `actions.rs` 的帧槽辅助函数（`&mut [CoreYySType]`
+  + 槽位号）：动作一行调用，槽位抽取在辅助帧内做**字段级** take
+  （`frame[i-1].node` 等，暂存槽只有字段本身大小），辅助帧全臂复用
+  （取 max 不叠加 sum）。帧回落 ~1.73 MiB（第十九片 ~1.63 MiB 同量级；
+  测试线程 2 MiB 栈下实测最小可用 ~1.85 MiB）；`YYERROR` 控制流留动作侧
+  （辅助返回 `Option`/`Result`）。
+- 语料：`tests/corpus/pg_compat.txt` 扩至 **912 条**（**874 checked** +
+  **38 gaps**；较第十九片 +103 语句/+103 checked/gaps 不变——103 条第二十片
+  canonical 正例全部直转，无新增拒绝行）。
+- 生成物：`parser_gen.rs` 59,731 行，sha256
+  `9396c8ea345e91db9df81adf561b0597665cf9796bc5c62c63820cb1153aa733`；
+  动作臂 2,185 → **2,275**（+90 = `stmt:` 拒绝门臂），
+  `TODO(adapt)` 1,312 → **1,072**（净转正 240 桩；另有 2 条已直译臂改写
+  （`DropStmt` 放行清单扩 SEQUENCE））。
+- 栈帧纪律：本片**未新增** `CoreYySType` 成员（事务模式项走 `<node>`
+  （`Node::TransactionCmd` 非盒 40 B < 216 B）；`TransactionCmd` 的
+  `defname` 借用上游 `makeDefElem` 的 defname 命名；union 维持 1,352
+  字节、`Node` 维持 216 字节）；`yyparse` 帧经动作臂出栈维持在
+  ~1.73 MiB（细节见 DEVIATIONS D-41）。
+
+## 5. 覆盖账本（2026-12-14 第二十片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 59,731 行，
+sha256 `9396c8ea345e91db9df81adf561b0597665cf9796bc5c62c63820cb1153aa733`；
+生成动作臂 **2,275** 个（第十九片后 2,185，本片 +90 = `stmt:` 拒绝门臂）；
+其中 **1,072 条仍是 `TODO(adapt)` 桩**（第十九片后 1,312，本片 −240）。
+本片改写 **242** 个动作臂：**240 条由 `TODO(adapt)` 桩转正**
+（`TransactionStmt`/`TransactionStmtLegacy`/transaction modes/`VariableSetStmt`
+族/`VariableShowStmt`/`PrepareStmt`/`ExecuteStmt`（含 CTAS-EXECUTE ×2）/
+`DeallocateStmt`/`VacuumStmt`/`AnalyzeStmt`/utility options/`vacuum_relation`
+族/`ListenStmt`/`NotifyStmt`/`UnlistenStmt`/`DiscardStmt`/`ClosePortalStmt`/
+`FetchStmt`/`fetch_args` ×16/`DeclareCursorStmt`/`cursor_options`/`opt_hold`/
+`LockStmt`/`lock_type` ×8/`relation_expr_list`/序列族（`CreateSeqStmt`/
+`AlterSeqStmt`/`SeqOptElem` ×16/`NumericOnly` ×4/`OptSeqOptList`/
+`SeqOptList`）/`OptTemp` ×7/`CreateSchemaStmt`/`OptSchemaEltList`/`RoleSpec`/
+`auth_ident`/`zone_value`/`var_name`/`var_value`/`var_list`/`opt_encoding`/
+`iso_level`/`SignedIconst`/`type_list` ×2/`drop_type_name` SCHEMA）+
+**2 条已直译臂改写**（`DropStmt` 前两臂放行清单扩 SEQUENCE，文案改
+`only DROP TABLE/VIEW/INDEX/SEQUENCE is supported`）。另有 **90 条新
+拒绝门臂**（`stmt:` 层，见 §4.19）。历史累计直译 464、显式拒绝 149
+（第十三片口径）见 §5.1 / §5.1.1；各片增量列于 §5.1.2。
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条）
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -2208,7 +2372,38 @@ RECURSIVE`）移除自引用拒绝检查。
 
 
 
-### 5.1.1 显式拒绝臂（现存 143 = 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条，不计入已翻译）
+#### 第二十片新增直译（240 个动作臂 + 90 个新拒绝门臂）
+
+编号写法同 §5.1（产生式族对账，详见 §4.19）。全部 240 条由 `TODO(adapt)`
+桩转正；动作体集中在 `src/dialect/pg/actions.rs`（帧槽辅助，DEVIATIONS
+D-41）。
+
+| 产生式族 | 条数 | 翻译要点 |
+|---|---|---|
+| `TransactionStmt` ×12 | 12 | `TransactionStmt{kind, options, savepoint_name, gid, chain}`（ABORT→ROLLBACK、END→COMMIT 与上游同 kind） |
+| `TransactionStmtLegacy` ×2 | 2 | `BEGIN [modes]`→BEGIN、`END [chain]`→COMMIT |
+| `transaction_mode_item` ×5 | 5 | `TransactionCmd`（`makeDefElem` 镜像，D-41）；`iso_level` 走 `<str>` |
+| `transaction_mode_list` ×3 / `transaction_mode_list_or_empty` | 4 | 逗号/空格两种分隔同归一列表 |
+| `opt_transaction_chain` ×3 | 3 | `<boolean>`：AND CHAIN=true、其余 false |
+| `VariableSetStmt` ×3 | 3 | `SET [SESSION|LOCAL] set_rest` → `is_local` |
+| `set_rest` ×2 / `generic_set` ×4 / `set_rest_more` ×11 | 17 | VAR_SET_VALUE/DEFAULT/CURRENT/MULTI；`TIME ZONE`/`NAMES`/`SCHEMA`/`ROLE`/`SESSION AUTHORIZATION`/`XML OPTION`/`TRANSACTION SNAPSHOT` 特形；`CATALOG` 上游同文案拒绝 |
+| `VariableResetStmt` / `reset_rest` ×4 / `generic_reset` ×2 | 7 | VAR_RESET/RESET_ALL（同一节点类型） |
+| `VariableShowStmt` ×5 | 5 | `SHOW name/TIME ZONE/TRANSACTION ISOLATION LEVEL/SESSION AUTHORIZATION/ALL` |
+| `opt_encoding` ×3 / `iso_level` ×4 / `var_name` ×2 / `var_value` ×2 / `var_list` ×2 / `opt_boolean_or_string` ×4 / `SignedIconst` ×3 / `zone_value` ×7 / `type_list` ×2 | 28 | 通用辅助规则；`zone_value` 的秒精度 INTERVAL 形态显式拒绝 |
+| `FetchStmt` ×2 / `fetch_args` ×16 | 18 | `FetchStmt{direction, howMany, portalname, ismove}`；`FETCH_ALL` = `i64::MAX` |
+| `ClosePortalStmt` ×2 / `DeclareCursorStmt` / `cursor_options` ×6 / `opt_hold` ×3 | 12 | `CURSOR_OPT_*` 位；上游恒附加 FAST_PLAN 0x0100 |
+| `VacuumStmt` ×2 / `AnalyzeStmt` ×2 / `vacuum_relation` / `vacuum_relation_list` ×2 / `opt_vacuum_relation_list` ×2 | 9 | `DefElem` 选项 + `VacuumRelation`；legacy 旗标与括号形态同形 |
+| `utility_option_list` ×2 / `utility_option_elem` / `utility_option_name` ×3 / `utility_option_arg` ×3 / `opt_analyze` ×2 / `opt_verbose` ×2 / `opt_full` ×2 / `opt_freeze` ×2 | 17 | `makeDefElem` 镜像；`opt_boolean_or_string` → `Node::String` |
+| `ExplainStmt` ×4 | 4 | legacy `ANALYZE [VERBOSE]` 与括号选项；ExplainableStmt 桩 → Empty 门拒绝 |
+| `prep_type_clause` ×2 / `PrepareStmt` / `execute_param_clause` ×2 / `ExecuteStmt` ×3 / `DeallocateStmt` ×4 | 12 | CTAS-EXECUTE ×2 按上游 cram 进 `CreateTableAsStmt`；MERGE 桩 → 门拒绝 |
+| `LockStmt` / `opt_lock` ×2 / `lock_type` ×8 / `opt_nowait` ×2 / `relation_expr_list` ×2 | 15 | LOCKMODE 1..=8（`lockdefs.h`），缺省 AccessExclusiveLock |
+| `NotifyStmt` / `notify_payload` ×2 / `ListenStmt` / `UnlistenStmt` ×2 / `DiscardStmt` ×5 | 11 | `UNLISTEN '*'` → conditionname NULL；`TEMPORARY`→TEMP 同形 |
+| `CreateSeqStmt` ×2 / `AlterSeqStmt` ×2 / `OptSeqOptList` ×2 / `SeqOptList` ×2 / `SeqOptElem` ×16 / `NumericOnly` ×4 | 28 | `DefElem` 选项族；`doNegateFloat` 镜像；`as` → `Node::TypeName` |
+| `CreateSchemaStmt` ×4 / `OptSchemaEltList` ×2 / `RoleSpec` ×4 / `auth_ident` ×2 | 12 | 内嵌子语句显式拒绝（IF NOT EXISTS 沿用上游文案）；`public` 特判/`none` 保留名报错 |
+| `object_type_any_name` 的 SEQUENCE / `drop_type_name` 的 SCHEMA / `OptTemp` ×7 | 9 | DROP SEQUENCE / DROP SCHEMA 转正；`'t'/'u'`（GLOBAL WARNING 丢弃，D-41） |
+| `stmt:` 拒绝门 ×90 | 90（新臂） | 未译 utility/DDL 在入口显式拒绝，不再静默空语句（清单见 §4.19） |
+
+### 5.1.1 显式拒绝臂（现存 143 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -2243,7 +2438,7 @@ RECURSIVE`）移除自引用拒绝检查。
 | 584 `ExistingIndex: USING INDEX name` | 1 | `USING INDEX is not supported` |
 | 695 `create_generic_options: OPTIONS (…)` | 1 | `OPTIONS is not supported` |
 | 800 `ConstraintAttributeSpec` 非空形态 | 1 | `constraint attributes are not supported`（锚属性） |
-| 893–902 中其余 8 条 `DropStmt`（`drop_type_name` / `TYPE` / `DOMAIN` 等） | 8 | `only DROP TABLE/VIEW/INDEX is supported`（锚对象类型关键字） |
+| 893–902 中其余 8 条 `DropStmt`（`drop_type_name` / `TYPE` / `DOMAIN` 等） | 8 | `only DROP TABLE/VIEW/INDEX/SEQUENCE is supported`（`object_type_any_name` 两臂，第二十片扩 SEQUENCE）/`only DROP SCHEMA is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA）/其余维持旧文案（锚对象类型关键字） |
 | 1082 `index_elem_options` 第二形态（opclass + reloptions） | 1 | `index operator class is not supported` |
 | 372 `opt_reloptions: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
 | 1184 `opt_definition: WITH definition` | 1 | `WITH storage parameters are not supported` |
@@ -2270,7 +2465,7 @@ RECURSIVE`）移除自引用拒绝检查。
 
 > 说明：第十片还有一批产生式**仍是桩**，由父规则校验统一拒绝（不计入
 > 149 + 第十四片 8 条显式拒绝臂）：`CreateStmt` 的 `OF type`/`PARTITION OF` ×4、
-> `OptTemp` 非空 ×7、`object_type_any_name` 非 TABLE/VIEW/INDEX ×10、
+> `object_type_any_name` 非 TABLE/VIEW/INDEX/SEQUENCE ×9（SEQUENCE 自第二十片起直译）、
 > `AlterTableStmt` 其余 19 条、`alter_table_cmd` 其余 49 条等。父规则
 > 分别为 `stmt: CreateStmt` / `stmt: AlterTableStmt` / `DropStmt` /
 > `alter_table_cmds`；拒绝文案与 span 见 §4.9。
@@ -2318,7 +2513,7 @@ RECURSIVE`）移除自引用拒绝检查。
 
 ### 5.3 明确未覆盖
 
-- 其余 1,312 个动作臂未翻译（utility/其余 DDL/其余表达式运算符族等；DML 已在
+- 其余 1,072 个动作臂未翻译（其余 DDL/其余表达式运算符族等；DML 已在
   第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译，
   CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译，
   窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 在第十二片直译，
@@ -2328,7 +2523,9 @@ RECURSIVE`）移除自引用拒绝检查。
   函数子集在第十六片直译；递归 CTE 体/SEARCH/CYCLE/ANY-ALL/ARRAY 子查询/
   CURRENT OF 在第十七片直译；SQL 值函数/XML 族在第十八片直译；
   LATERAL/函数表/锁定子句/SELECT INTO/分组集族/TABLE 语句/ORDER BY USING
-  在第十九片直译）。
+  在第十九片直译；事务族/SET-RESET-SHOW/PREPARE-EXECUTE-DEALLOCATE/
+  VACUUM-ANALYZE/LISTEN 族/DISCARD/CLOSE/FETCH-MOVE/DECLARE/EXPLAIN/LOCK/
+  序列族/CREATE-DROP SCHEMA/OptTemp 在第二十片直译）。
 - 类型化字面量自第十一片起支持白名单子集（`DATE '…'`、`TIMESTAMP[(p)] '…'`、
   `NUMERIC(p[,s]) '…'`、`VARCHAR '…'`、`TEXT/BOOL/UUID '…'`、`INTEGER '…'`
   等）；`BIT '…'`、`INTERVAL …`、`TIME '…'`、非白名单类型名与带类型修饰符的
@@ -2406,6 +2603,21 @@ RECURSIVE`）移除自引用拒绝检查。
   `CREATE VIEW IF NOT EXISTS`、`SET NOT NULL`/`RENAME CONSTRAINT` 等其余
   ALTER 子命令、高级或未知类型、数组/`SETOF`、`CREATE TEMP/UNLOGGED`。
   基础类型白名单与 typmod 校验见 §4.9。
+- utility/事务族自第二十片起支持（§4.19）：`BEGIN/START/COMMIT/ROLLBACK/
+  ABORT/END [AND [NO] CHAIN]`、`SAVEPOINT`/`RELEASE`/`ROLLBACK TO`、
+  `PREPARE TRANSACTION`/`COMMIT|ROLLBACK PREPARED`（transaction modes →
+  `TransactionCmd`，D-41）；`SET/RESET/SHOW`（含 `TIME ZONE`/`NAMES`/`ROLE`/
+  `SESSION AUTHORIZATION`/`SCHEMA`/`XML OPTION`/`TRANSACTION [SNAPSHOT]`/
+  `SESSION CHARACTERISTICS` 特形）；`PREPARE/EXECUTE/DEALLOCATE`
+  （含 `CREATE TABLE AS EXECUTE`）；`VACUUM/ANALYZE`；`LISTEN/NOTIFY/
+  UNLISTEN`；`DISCARD`；`CLOSE`；`FETCH/MOVE`；`DECLARE … CURSOR`；
+  `EXPLAIN`；`LOCK`；序列族 `CREATE/ALTER/DROP SEQUENCE`；
+  `CREATE/DROP SCHEMA`（无内嵌子语句形态）。其余 utility/DDL（`TRUNCATE`/
+  `MERGE`/`COPY`/`COMMENT ON`/`GRANT`/`REVOKE`/`SECURITY LABEL`/
+  `SET CONSTRAINTS`/`CHECKPOINT`/`EXTENSION`/`DATABASE`/`ROLE`/
+  `TABLESPACE`/`FUNCTION`/`TRIGGER`/`TYPE` 等）自第二十片起在 `stmt:` 层
+  显式拒绝（此前为静默空语句），文案清单见 §4.19；`SET CATALOG` 沿用上游
+  同文案（`current database cannot be changed`）。
 - `unparse` 覆盖 §4.1–§4.13 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
@@ -2508,6 +2720,19 @@ RECURSIVE`）移除自引用拒绝检查。
 | `UpdateStmt.target_list: MultiAssignRef` | `SET (a, b) = <source>` | 按 `colno/ncolumns/source` 折叠连续目标；形状不完整标记 unsupported |
 | `DeleteStmt.using_clause` | `DELETE FROM … USING … WHERE …` | USING 在目标表之后、WHERE 之前 |
 | `CurrentOfExpr`（`Update/Delete.where_clause`） | `WHERE CURRENT OF cursor` | 第十七片；上游无 location 字段，`cvarno` 恒 0 |
+| `TransactionStmt` / `TransactionCmd` | `BEGIN|START TRANSACTION [modes]` / `COMMIT|ROLLBACK [AND CHAIN]` / `SAVEPOINT|RELEASE sp` / `ROLLBACK TO sp` / `PREPARE TRANSACTION 'gid'` / `COMMIT|ROLLBACK PREPARED 'gid'` | 第二十片；`WORK`/`TRANSACTION`/`AND NO CHAIN`/`ABORT`/`END` canonical 化省略/改写（AST 同形）；modes 空格连接 |
+| `VariableSetStmt` | `SET [LOCAL] name TO v[, …]` / `SET name TO DEFAULT` / `SET name FROM CURRENT` / `SET TRANSACTION …` / `SET SESSION CHARACTERISTICS AS TRANSACTION …` / `SET TRANSACTION SNAPSHOT 'id'` / `RESET name` / `RESET ALL` | 第二十片；timezone 参数还原 `SET [LOCAL] TIME ZONE …` 特形（INTERVAL TypeCast 实参只能经 TIME ZONE 臂再解析）；`=`/SESSION/TO DEFAULT 噪音 canonical 化 |
+| `VariableShowStmt` | `SHOW name` / `SHOW ALL` | 第二十片；`SHOW TIME ZONE` 等 AST 内是普通参数名 |
+| `PrepareStmt` / `ExecuteStmt` / `DeallocateStmt` | `PREPARE p [(types)] AS stmt` / `EXECUTE p [(args)]` / `DEALLOCATE [PREPARE] p|ALL` | 第二十片；`DEALLOCATE PREPARE` 噪音省略；CTAS-EXECUTE 走 `CreateTableAsStmt` 渲染 |
+| `VacuumStmt` | `VACUUM|ANALYZE [(opts)] [rel [(cols)][, …]]` | 第二十片；legacy 旗标与括号选项 AST 同形，canonical 取括号形态；选项名含关键字时加引号 |
+| `ListenStmt` / `NotifyStmt` / `UnlistenStmt` | `LISTEN ch` / `NOTIFY ch[, 'payload']` / `UNLISTEN ch|*` | 第二十片；`UNLISTEN '*'` 与 NULL 同形取 `*` |
+| `DiscardStmt` / `ClosePortalStmt` | `DISCARD ALL|PLANS|SEQUENCES|TEMP` / `CLOSE c|ALL` | 第二十片；`TEMPORARY`→`TEMP` |
+| `FetchStmt` | `FETCH|MOVE [dir [n]] c` | 第二十片；FROM/IN/FORWARD/缺省计数省略；`FIRST`/`LAST` 与 `ABSOLUTE ±1` 同形取关键字 |
+| `DeclareCursorStmt` | `DECLARE c [opts] CURSOR [WITH HOLD] FOR select` | 第二十片；`CURSOR_OPT_FAST_PLAN` 恒由解析器附加，渲染剥离；`WITHOUT HOLD` 省略 |
+| `ExplainStmt` | `EXPLAIN [(opts)] stmt` | 第二十片；legacy `ANALYZE [VERBOSE]` 与括号形态同形，canonical 取括号 |
+| `LockStmt` | `LOCK r[, …] [IN mode MODE] [NOWAIT]` | 第二十片；`TABLE` 噪音与缺省 `IN ACCESS EXCLUSIVE MODE` 省略 |
+| `CreateSeqStmt` / `AlterSeqStmt` | `CREATE [TEMP|UNLOGGED] SEQUENCE [IF NOT EXISTS] name [opts]` / `ALTER SEQUENCE [IF EXISTS] name [opts]` | 第二十片；`NO MAXVALUE`/`NO CYCLE`/裸 `RESTART` 由 arg=NULL 区分还原 |
+| `CreateSchemaStmt` / `RoleSpec` | `CREATE SCHEMA [IF NOT EXISTS] [name] [AUTHORIZATION role]` | 第二十片；role 还原 `name`/`public`/`current_user`/`session_user`/`current_role` |
 
 ## 6. 新增规则的验证清单
 
@@ -2557,4 +2782,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_value_funcs_roundtrip'
 # 22) 第十九片 golden（LATERAL/函数表/列别名表/TABLE 语句/锁定子句/SELECT INTO/分组集族/ORDER BY USING + 拒绝）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_query_misc_roundtrip'
+# 23) 第二十片 golden（事务族/SET-RESET-SHOW/PREPARE-EXECUTE-DEALLOCATE/VACUUM-ANALYZE/LISTEN 族/DISCARD/CLOSE/FETCH-MOVE/DECLARE/EXPLAIN/LOCK/序列族/SCHEMA + 拒绝面）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_utility_txn_roundtrip'
 ```

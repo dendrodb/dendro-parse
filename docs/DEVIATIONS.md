@@ -441,3 +441,39 @@
 - `TABLE t` 的 unparse 以合成目标列 `location = -1` 哨兵区分
   `TABLE`/`SELECT *` 书写形态——AST 与上游逐字段一致（上游同置 -1），
   不属于偏差，登记于此仅为说明还原依据。
+
+## D-41 PG utility/事务片：`TransactionCmd` 镜像与受控限制（第二十片）
+
+- **`TransactionCmd` 专用节点**：上游 `TransactionStmt.options` /
+  `VariableSetStmt.args`（VAR_SET_MULTI）放 `DefElem`
+  （`makeDefElem("transaction_isolation"|"transaction_read_only"|
+  "transaction_deferrable", …, @1)`）；本镜像以类型化节点
+  `Node::TransactionCmd`（`defname` + `arg` + `location`）承载，字段与
+  `makeDefElem` 产物一一对应，避免为三个固定 defname 引入字符串键值对的
+  构造/比较/转义面。其余语句（VACUUM/ANALYZE/EXPLAIN 选项与序列选项）
+  仍用通用 `Node::DefElem`（字段与上游 `DefElem` 一一对应）。
+- **动作臂出栈（`dialect/pg/actions.rs`）**：fork 的 `$N` 展开是整 union 的
+  `mem::take`（`rust.m4` `b4_rhs_data`），dev（-O0）下每次引用都在
+  `yyparse` 帧留一个 `core_YYSType` sret 暂存槽且各臂互不复用。本片
+  +212 动作臂若内联会把帧推到 ~1.98 MiB（libtest 2 MiB 线程栈溢出），
+  故带构造的动作体挪到 `actions.rs` 的帧槽辅助函数：动作一行
+  `$$ = crate::dialect::pg::actions::xxx(&mut yyframe, …)`，槽位抽取在
+  辅助帧内做**字段级** take（复用 max 不叠加 sum）。帧回落到
+  ~1.73 MiB（第十九片 ~1.63 MiB 同量级；`core_YYSType` 1,352 字节、
+  `Node` 216 字节不变，未新增 union 成员）。`YYERROR` 的控制流留在
+  动作侧：辅助返回 `Option`/`Result`，动作 `match` 后 `yyerror + YYERROR`。
+- **关键字 token 的 `.str` 陈旧值**：词法 glue 对关键字 token 只写
+  `.keyword`、不清 `.str`（上游 `yylval` 复用语义），`NonReservedWord`
+  等按通道由 fork 的 `$$ = $1` 转换读取；动作内不得对可能为关键字
+  token 的槽位直接读 `.str`（本片 `RoleSpec`/`SET ROLE` 曾因此读到
+  陈旧值，已改回 `$$ = $1`）。
+- `SET TIME ZONE INTERVAL '…'`（`ConstInterval Sconst opt_interval`）
+  产出 `TypeCast`（A_Const 字符串 → interval）；秒精度形态
+  （`ConstInterval '(' Iconst ')' Sconst`）需要 `INTERVAL_FULL_RANGE`
+  掩码建模，显式拒绝（与 INTERVAL 类型化字面量同口径）。
+- `CREATE SCHEMA` 的内嵌子语句形态（`schema_stmt` 族）本片未译：
+  非 `IF NOT EXISTS` 形态显式拒绝（`CREATE SCHEMA schema elements are
+  not supported`）；`IF NOT EXISTS` + 元素沿用上游同文案报错
+  （`CREATE SCHEMA IF NOT EXISTS cannot include schema elements`）。
+- `GLOBAL TEMP[ORARY]` 在 `CREATE SEQUENCE`/`CREATE SCHEMA` 路径同
+  D-36/D-40：弃用 WARNING 丢弃，AST 与 `TEMP` 相同。
