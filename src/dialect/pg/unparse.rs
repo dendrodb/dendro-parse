@@ -56,17 +56,27 @@ use super::ast::{
     AConst, AExpr, AExprKind, AlterTableStmt, AlterTableType, BoolExpr, BoolExprOp, BoolTestType,
     BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CaseExpr, CoercionForm,
     CoalesceExpr,
-    CollateClause, ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint, CreateStmt,
-    CreateTableAsStmt, CurrentOfExpr, DeleteStmt, DropBehavior, DropStmt, FuncCall, GroupingFunc,
-    GroupingSet, GroupingSetKind, IndexElem, IndexStmt, InferClause, InsertStmt, IntoClause,
-    JoinExpr, JoinType, LimitOption, LockClauseStrength, LockWaitPolicy, LockingClause, MinMaxExpr,
-    MinMaxOp, Node, NullTest, NullTestType, ObjectType, OnCommitAction, OnConflictAction,
-    OnConflictClause, OverridingKind, ParseTree, RangeFunction, RangeSubselect, RangeVar,
-    RenameStmt, RowExpr,
+    ClosePortalStmt, CollateClause, ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint,
+    CreateSchemaStmt, AlterSeqStmt, CreateSeqStmt, CreateStmt, CreateTableAsStmt, CurrentOfExpr, DeallocateStmt,
+    DeclareCursorStmt, DefElemAction, DeleteStmt, DiscardMode, DiscardStmt, DropBehavior,
+    DropStmt,
+    ExecuteStmt, ExplainStmt, FetchDirection, FetchStmt, FuncCall, GroupingFunc, GroupingSet,
+    GroupingSetKind, IndexElem, IndexStmt, InferClause, InsertStmt, IntoClause, JoinExpr, JoinType,
+    LimitOption, ListenStmt, LockClauseStrength, LockStmt, LockWaitPolicy,
+    MinMaxExpr,
+    MinMaxOp, Node, NullTest, NullTestType, NotifyStmt, ObjectType, OnCommitAction,
+    OnConflictAction,
+    OnConflictClause, OverridingKind, ParseTree, PrepareStmt, RangeFunction, RangeSubselect,
+    RangeVar, RenameStmt, RoleSpec, RoleSpecType, RowExpr,
     SQLValueFunction, SQLValueFunctionOp, SelectStmt, SetOperation, SortBy, SortByDir,
-    SortByNulls, SubLink, SubLinkType, TypeCast, TypeName, UpdateStmt, ViewStmt, WindowDef,
-    XmlExpr, XmlExprOp, XmlOptionType, XmlSerialize, ATTRIBUTE_IDENTITY_ALWAYS,
-    ATTRIBUTE_IDENTITY_BY_DEFAULT, FKCONSTR_ACTION_CASCADE, FKCONSTR_ACTION_NOACTION,
+    SortByNulls, SubLink, SubLinkType, TransactionCmd, TransactionStmt, TransactionStmtKind,
+    TypeCast, TypeName, UnlistenStmt, UpdateStmt, VariableSetKind, VariableSetStmt,
+    VariableShowStmt, VacuumStmt, ViewStmt, WindowDef,
+    XmlExpr, XmlExprOp, XmlOptionType, XmlSerialize, ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK,
+    ATTRIBUTE_IDENTITY_ALWAYS,
+    ATTRIBUTE_IDENTITY_BY_DEFAULT, CURSOR_OPT_ASENSITIVE, CURSOR_OPT_BINARY, CURSOR_OPT_HOLD,
+    CURSOR_OPT_INSENSITIVE, CURSOR_OPT_NO_SCROLL, CURSOR_OPT_SCROLL, EXCLUSIVE_LOCK,
+    FKCONSTR_ACTION_CASCADE, FKCONSTR_ACTION_NOACTION,
     FKCONSTR_ACTION_RESTRICT, FKCONSTR_ACTION_SETDEFAULT, FKCONSTR_ACTION_SETNULL,
     FKCONSTR_MATCH_FULL, FKCONSTR_MATCH_SIMPLE, FRAMEOPTION_BETWEEN, FRAMEOPTION_DEFAULTS,
     FRAMEOPTION_END_CURRENT_ROW, FRAMEOPTION_END_OFFSET_FOLLOWING,
@@ -76,6 +86,8 @@ use super::ast::{
     FRAMEOPTION_NONDEFAULT, FRAMEOPTION_RANGE, FRAMEOPTION_ROWS, FRAMEOPTION_START_CURRENT_ROW,
     FRAMEOPTION_START_OFFSET_FOLLOWING, FRAMEOPTION_START_OFFSET_PRECEDING,
     FRAMEOPTION_START_UNBOUNDED_FOLLOWING, FRAMEOPTION_START_UNBOUNDED_PRECEDING,
+    FETCH_ALL, ROW_EXCLUSIVE_LOCK, ROW_SHARE_LOCK, SHARE_LOCK, SHARE_ROW_EXCLUSIVE_LOCK,
+    SHARE_UPDATE_EXCLUSIVE_LOCK,
     XML_STANDALONE_NO, XML_STANDALONE_NO_VALUE, XML_STANDALONE_OMITTED, XML_STANDALONE_YES,
 };
 use super::keywords_gen::KEYWORDS;
@@ -106,7 +118,690 @@ fn stmt_sql(node: &Node) -> String {
         Node::CreateTableAsStmt(n) => create_table_as_sql(n),
         Node::ViewStmt(n) => view_sql(n),
         Node::RenameStmt(n) => rename_sql(n),
+        Node::TransactionStmt(n) => transaction_sql(n),
+        Node::VariableSetStmt(n) => variable_set_sql(n),
+        Node::VariableShowStmt(n) => variable_show_sql(n),
+        Node::PrepareStmt(n) => prepare_sql(n),
+        Node::ExecuteStmt(n) => execute_sql(n),
+        Node::DeallocateStmt(n) => deallocate_sql(n),
+        Node::VacuumStmt(n) => vacuum_sql(n),
+        Node::ListenStmt(n) => listen_sql(n),
+        Node::NotifyStmt(n) => notify_sql(n),
+        Node::UnlistenStmt(n) => unlisten_sql(n),
+        Node::DiscardStmt(n) => discard_sql(n),
+        Node::ClosePortalStmt(n) => close_portal_sql(n),
+        Node::FetchStmt(n) => fetch_sql(n),
+        Node::DeclareCursorStmt(n) => declare_cursor_sql(n),
+        Node::ExplainStmt(n) => explain_sql(n),
+        Node::LockStmt(n) => lock_sql(n),
+        Node::CreateSeqStmt(n) => create_seq_sql(n),
+        Node::AlterSeqStmt(n) => alter_seq_sql(n),
+        Node::CreateSchemaStmt(n) => create_schema_sql(n),
         other => unsupported(other),
+    }
+}
+
+// ------------------------------------------------------ 第二十片：utility/事务
+
+/// 事务控制语句：`BEGIN|START TRANSACTION [modes]` / `COMMIT|ROLLBACK
+/// [AND [NO] CHAIN]` / `SAVEPOINT|RELEASE [SAVEPOINT] sp` /
+/// `ROLLBACK [WORK] TO [SAVEPOINT] sp` / `PREPARE TRANSACTION 'gid'` /
+/// `COMMIT|ROLLBACK PREPARED 'gid'`。
+///
+/// canonical 习惯：`WORK`/`TRANSACTION` 噪音词省略（AST 无痕迹）；
+/// `ABORT`→`ROLLBACK`、`END`→`COMMIT`（上游同 kind）；`RELEASE SAVEPOINT`
+/// 与 `RELEASE`、`ROLLBACK TO SAVEPOINT` 与 `ROLLBACK TO` AST 同形，取短形；
+/// `AND NO CHAIN` 与缺省同形（`chain = false`），只渲染 `AND CHAIN`。
+fn transaction_sql(n: &TransactionStmt) -> String {
+    let modes = transaction_modes_sql(&n.options);
+    match n.kind {
+        TransactionStmtKind::Begin => {
+            if modes.is_empty() {
+                "BEGIN".to_string()
+            } else {
+                format!("BEGIN {modes}")
+            }
+        }
+        TransactionStmtKind::Start => {
+            if modes.is_empty() {
+                "START TRANSACTION".to_string()
+            } else {
+                format!("START TRANSACTION {modes}")
+            }
+        }
+        TransactionStmtKind::Commit => {
+            let mut out = String::from("COMMIT");
+            if n.chain {
+                out.push_str(" AND CHAIN");
+            }
+            out
+        }
+        TransactionStmtKind::Rollback => {
+            let mut out = String::from("ROLLBACK");
+            if n.chain {
+                out.push_str(" AND CHAIN");
+            }
+            out
+        }
+        TransactionStmtKind::Savepoint => {
+            format!("SAVEPOINT {}", ident(&savepoint_name(n), IdentCtx::Column))
+        }
+        TransactionStmtKind::Release => {
+            format!("RELEASE {}", ident(&savepoint_name(n), IdentCtx::Column))
+        }
+        TransactionStmtKind::RollbackTo => {
+            format!(
+                "ROLLBACK TO {}",
+                ident(&savepoint_name(n), IdentCtx::Column)
+            )
+        }
+        TransactionStmtKind::Prepare => {
+            format!("PREPARE TRANSACTION {}", quoted_string(&gid(n)))
+        }
+        TransactionStmtKind::CommitPrepared => {
+            format!("COMMIT PREPARED {}", quoted_string(&gid(n)))
+        }
+        TransactionStmtKind::RollbackPrepared => {
+            format!("ROLLBACK PREPARED {}", quoted_string(&gid(n)))
+        }
+    }
+}
+
+fn savepoint_name(n: &TransactionStmt) -> String {
+    match &n.savepoint_name {
+        Some(s) => s.clone(),
+        None => "/* unsupported: missing savepoint name */".to_string(),
+    }
+}
+
+fn gid(n: &TransactionStmt) -> String {
+    match &n.gid {
+        Some(s) => s.clone(),
+        None => "/* unsupported: missing gid */".to_string(),
+    }
+}
+
+/// 事务模式项列表 → 空格连接（上游列表顺序保留）。
+fn transaction_modes_sql(options: &[Node]) -> String {
+    let mut parts = Vec::new();
+    for opt in options {
+        let Node::TransactionCmd(cmd) = opt else {
+            return format!("/* unsupported: transaction option {} */", node_kind(opt));
+        };
+        parts.push(transaction_cmd_sql(cmd));
+    }
+    parts.join(" ")
+}
+
+/// `TransactionCmd`（上游 `makeDefElem` 镜像）→ 模式文本。
+fn transaction_cmd_sql(cmd: &TransactionCmd) -> String {
+    match cmd.defname.as_str() {
+        "transaction_isolation" => {
+            let Node::AConst(c) = cmd.arg.as_ref() else {
+                return "/* unsupported: isolation level arg */".to_string();
+            };
+            match &c.sval {
+                Some(level) => format!("ISOLATION LEVEL {level}"),
+                None => "/* unsupported: isolation level arg */".to_string(),
+            }
+        }
+        "transaction_read_only" => {
+            let Node::AConst(c) = cmd.arg.as_ref() else {
+                return "/* unsupported: read only arg */".to_string();
+            };
+            if c.ival != 0 {
+                "READ ONLY".to_string()
+            } else {
+                "READ WRITE".to_string()
+            }
+        }
+        "transaction_deferrable" => {
+            let Node::AConst(c) = cmd.arg.as_ref() else {
+                return "/* unsupported: deferrable arg */".to_string();
+            };
+            if c.ival != 0 {
+                "DEFERRABLE".to_string()
+            } else {
+                "NOT DEFERRABLE".to_string()
+            }
+        }
+        other => format!("/* unsupported: transaction mode {other} */"),
+    }
+}
+
+/// `SET`/`RESET`：`SET [LOCAL] name TO v[, …]` / `SET name TO DEFAULT` /
+/// `SET name FROM CURRENT` / `SET TRANSACTION …` /
+/// `SET SESSION CHARACTERISTICS AS TRANSACTION …` /
+/// `SET TRANSACTION SNAPSHOT 'id'` / `RESET name` / `RESET ALL`。
+///
+/// canonical 习惯：`SESSION`（会话级缺省）与裸 `SET` AST 同形，取裸形；
+/// `TO` 与 `=` AST 同形，取 `TO`；特殊参数（`TIME ZONE`/`NAMES`/`ROLE`/
+/// `SESSION AUTHORIZATION`/`SCHEMA`/`XML OPTION`）AST 内是普通参数名
+/// （`timezone` 等），canonical 还原为普通参数形态。
+fn variable_set_sql(n: &VariableSetStmt) -> String {
+    match n.kind {
+        VariableSetKind::ResetAll => "RESET ALL".to_string(),
+        VariableSetKind::Reset => {
+            format!("RESET {}", guc_name_sql(n))
+        }
+        VariableSetKind::SetCurrent => {
+            format!("SET {} FROM CURRENT", guc_name_sql(n))
+        }
+        VariableSetKind::SetDefault => {
+            // `SET TIME ZONE DEFAULT`/`LOCAL` 与 `SET timezone TO DEFAULT`
+            // AST 同形，timezone 参数 canonical 取 TIME ZONE 特形。
+            if n.name.as_deref() == Some("timezone") {
+                return if n.is_local {
+                    "SET LOCAL TIME ZONE DEFAULT".to_string()
+                } else {
+                    "SET TIME ZONE DEFAULT".to_string()
+                };
+            }
+            let prefix = if n.is_local { "SET LOCAL " } else { "SET " };
+            format!("{}{} TO DEFAULT", prefix, guc_name_sql(n))
+        }
+        VariableSetKind::SetValue => {
+            // timezone 参数 canonical 取 `SET [LOCAL] TIME ZONE <值>` 特形：
+            // `SET TIME ZONE <值>` 与 `SET timezone TO <值>` AST 同形，而
+            // INTERVAL 形态（TypeCast 实参）只能经 TIME ZONE 臂再解析。
+            let timezone_form = n.name.as_deref() == Some("timezone");
+            let prefix = if n.is_local {
+                if timezone_form {
+                    "SET LOCAL TIME ZONE "
+                } else {
+                    "SET LOCAL "
+                }
+            } else if timezone_form {
+                "SET TIME ZONE "
+            } else {
+                "SET "
+            };
+            let mut vals = Vec::new();
+            for arg in &n.args {
+                vals.push(expr_sql(arg));
+            }
+            if timezone_form {
+                format!("{}{}", prefix, vals.join(", "))
+            } else {
+                format!("{}{} TO {}", prefix, guc_name_sql(n), vals.join(", "))
+            }
+        }
+        VariableSetKind::SetMulti => match n.name.as_deref() {
+            Some("TRANSACTION") => {
+                format!("SET TRANSACTION {}", transaction_modes_sql(&n.args))
+            }
+            Some("SESSION CHARACTERISTICS") => format!(
+                "SET SESSION CHARACTERISTICS AS TRANSACTION {}",
+                transaction_modes_sql(&n.args)
+            ),
+            Some("TRANSACTION SNAPSHOT") => {
+                let Node::AConst(c) = n.args.first().cloned().unwrap_or_default() else {
+                    return "/* unsupported: snapshot id */".to_string();
+                };
+                match &c.sval {
+                    Some(id) => format!("SET TRANSACTION SNAPSHOT {}", quoted_string(id)),
+                    None => "/* unsupported: snapshot id */".to_string(),
+                }
+            }
+            _ => "/* unsupported: SET MULTI form */".to_string(),
+        },
+    }
+}
+
+/// GUC 名（`var_name` 允许 `a.b` 点分形态）。
+fn guc_name_sql(n: &VariableSetStmt) -> String {
+    let Some(name) = &n.name else {
+        return "/* unsupported: missing variable name */".to_string();
+    };
+    name.split('.')
+        .map(|p| ident(p, IdentCtx::Column))
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+fn variable_show_sql(n: &VariableShowStmt) -> String {
+    // `SHOW ALL`（专用产生式）与 `SHOW "all"`（var_name）AST 同形，
+    // canonical 取关键字形态。
+    if n.name == "all" {
+        return "SHOW ALL".to_string();
+    }
+    let name = n.name.split('.')
+        .map(|p| ident(p, IdentCtx::Column))
+        .collect::<Vec<_>>()
+        .join(".");
+    format!("SHOW {name}")
+}
+
+fn prepare_sql(n: &PrepareStmt) -> String {
+    let mut out = format!("PREPARE {}", ident(&n.name, IdentCtx::Column));
+    if !n.argtypes.is_empty() {
+        out.push_str(" (");
+        for (i, t) in n.argtypes.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            let Node::TypeName(tn) = t else {
+                return format!("/* unsupported: PREPARE arg type {} */", node_kind(t));
+            };
+            out.push_str(&type_sql(tn));
+        }
+        out.push(')');
+    }
+    out.push_str(" AS ");
+    out.push_str(&stmt_sql(&n.query));
+    out
+}
+
+fn execute_sql(n: &ExecuteStmt) -> String {
+    let mut out = format!("EXECUTE {}", ident(&n.name, IdentCtx::Column));
+    if !n.params.is_empty() {
+        out.push_str(" (");
+        for (i, p) in n.params.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&expr_sql(p));
+        }
+        out.push(')');
+    }
+    out
+}
+
+fn deallocate_sql(n: &DeallocateStmt) -> String {
+    match &n.name {
+        Some(name) => format!("DEALLOCATE {}", ident(name, IdentCtx::Column)),
+        None => "DEALLOCATE ALL".to_string(),
+    }
+}
+
+/// `VACUUM`/`ANALYZE [(opts)] [rel [(cols)][, …]]`。legacy `FULL FREEZE …`
+/// 与括号选项 AST 同形（都是 `DefElem` 列表），canonical 取括号形态。
+fn vacuum_sql(n: &VacuumStmt) -> String {
+    let kw = if n.is_vacuumcmd { "VACUUM" } else { "ANALYZE" };
+    let mut out = String::from(kw);
+    if !n.options.is_empty() {
+        out.push_str(" (");
+        for (i, o) in n.options.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&utility_option_sql(o));
+        }
+        out.push(')');
+    }
+    for (ri, rel) in n.rels.iter().enumerate() {
+        let Node::VacuumRelation(vr) = rel else {
+            return format!("/* unsupported: vacuum relation {} */", node_kind(rel));
+        };
+        if ri == 0 {
+            out.push(' ');
+        } else {
+            out.push_str(", ");
+        }
+        out.push_str(&rel_name_sql(&vr.relation));
+        if vr.relation.alias.is_some() {
+            return "/* unsupported: vacuum relation alias */".to_string();
+        }
+        if !vr.va_cols.is_empty() {
+            out.push_str(" (");
+            for (i, c) in vr.va_cols.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let Node::String(col) = c else {
+                    return format!("/* unsupported: vacuum column {} */", node_kind(c));
+                };
+                out.push_str(&ident(col, IdentCtx::Column));
+            }
+            out.push(')');
+        }
+    }
+    out
+}
+
+/// `utility_option_elem` 的 `DefElem` → `name [arg]`。
+fn utility_option_sql(node: &Node) -> String {
+    let Node::DefElem(d) = node else {
+        return format!("/* unsupported: utility option {} */", node_kind(node));
+    };
+    if d.defnamespace.is_some() || d.defaction != DefElemAction::Unspec {
+        return "/* unsupported: utility option form */".to_string();
+    }
+    if d.arg.is_empty() {
+        ident(&d.defname, IdentCtx::Column)
+    } else {
+        format!(
+            "{} {}",
+            ident(&d.defname, IdentCtx::Column),
+            defelem_arg_sql(&d.arg)
+        )
+    }
+}
+
+/// `DefElem.arg`（典型为 `Node::String`/`Node::AConst`；`Node::String` 在
+/// 选项实参位渲染为裸词（`opt_boolean_or_string` 接受 IDENT），如
+/// `VACUUM (VERBOSE true)`——加引号也会再解析回同一 String 载荷，但裸词
+/// 与 PG 惯用书写一致）。
+fn defelem_arg_sql(arg: &Node) -> String {
+    match arg {
+        Node::String(s) => ident(s, IdentCtx::Column),
+        other => expr_sql(other),
+    }
+}
+
+fn listen_sql(n: &ListenStmt) -> String {
+    format!("LISTEN {}", ident(&n.conditionname, IdentCtx::Column))
+}
+
+fn notify_sql(n: &NotifyStmt) -> String {
+    let mut out = format!("NOTIFY {}", ident(&n.conditionname, IdentCtx::Column));
+    if let Some(payload) = &n.payload {
+        out.push_str(", ");
+        out.push_str(&quoted_string(payload));
+    }
+    out
+}
+
+fn unlisten_sql(n: &UnlistenStmt) -> String {
+    match &n.conditionname {
+        Some(name) => format!("UNLISTEN {}", ident(name, IdentCtx::Column)),
+        // `UNLISTEN '*'` 的 AST 是 conditionname = NULL（上游同）。
+        None => "UNLISTEN *".to_string(),
+    }
+}
+
+fn discard_sql(n: &DiscardStmt) -> String {
+    let kw = match n.target {
+        DiscardMode::All => "ALL",
+        DiscardMode::Plans => "PLANS",
+        DiscardMode::Sequences => "SEQUENCES",
+        // `TEMP` 与 `TEMPORARY` AST 同形，canonical 取 `TEMP`。
+        DiscardMode::Temp => "TEMP",
+    };
+    format!("DISCARD {kw}")
+}
+
+fn close_portal_sql(n: &ClosePortalStmt) -> String {
+    match &n.portalname {
+        Some(name) => format!("CLOSE {}", ident(name, IdentCtx::Column)),
+        None => "CLOSE ALL".to_string(),
+    }
+}
+
+/// `FETCH|MOVE [direction [n]] [FROM|IN] cursor`。
+///
+/// canonical 习惯：`FROM`/`IN` 噪音词省略；`FORWARD`/缺省方向与计数 1 的
+/// 缺省形态取 `FETCH c`；`ALL` 取 `FETCH ALL c`；`FIRST`/`LAST` 保留关键字
+/// （`ABSOLUTE 1`/`ABSOLUTE -1` AST 同形，取关键字形态）。
+fn fetch_sql(n: &FetchStmt) -> String {
+    let kw = if n.ismove { "MOVE" } else { "FETCH" };
+    let body = if n.how_many == FETCH_ALL {
+        match n.direction {
+            FetchDirection::Forward => "ALL".to_string(),
+            FetchDirection::Backward => "BACKWARD ALL".to_string(),
+            _ => return "/* unsupported: FETCH ALL direction */".to_string(),
+        }
+    } else if n.how_many == 1 {
+        match n.direction {
+            FetchDirection::Forward => String::new(),
+            FetchDirection::Backward => "BACKWARD".to_string(),
+            FetchDirection::Absolute => "FIRST".to_string(),
+            FetchDirection::Relative => "RELATIVE 1".to_string(),
+        }
+    } else if n.how_many == -1 && n.direction == FetchDirection::Absolute {
+        // `FETCH LAST c` 与 `FETCH ABSOLUTE -1 c` AST 同形，canonical 取关键字。
+        "LAST".to_string()
+    } else {
+        match n.direction {
+            FetchDirection::Forward => n.how_many.to_string(),
+            FetchDirection::Backward => format!("BACKWARD {}", n.how_many),
+            FetchDirection::Absolute => format!("ABSOLUTE {}", n.how_many),
+            FetchDirection::Relative => format!("RELATIVE {}", n.how_many),
+        }
+    };
+    if body.is_empty() {
+        format!("{kw} {}", ident(&n.portalname, IdentCtx::Column))
+    } else {
+        format!(
+            "{kw} {} {}",
+            body,
+            ident(&n.portalname, IdentCtx::Column)
+        )
+    }
+}
+
+/// `DECLARE name [opts] CURSOR [WITH HOLD] FOR select`。
+///
+/// 上游 `DECLARE` 动作恒附加 `CURSOR_OPT_FAST_PLAN`（规划器提示），渲染时
+/// 剥离；`WITHOUT HOLD` 与缺省同形，只渲染 `WITH HOLD`。
+fn declare_cursor_sql(n: &DeclareCursorStmt) -> String {
+    let opts = n.options & !(crate::dialect::pg::ast::CURSOR_OPT_FAST_PLAN as i32);
+    let mut out = format!("DECLARE {}", ident(&n.portalname, IdentCtx::Column));
+    if opts & (CURSOR_OPT_BINARY as i32) != 0 {
+        out.push_str(" BINARY");
+    }
+    if opts & (CURSOR_OPT_NO_SCROLL as i32) != 0 {
+        out.push_str(" NO SCROLL");
+    }
+    if opts & (CURSOR_OPT_SCROLL as i32) != 0 {
+        out.push_str(" SCROLL");
+    }
+    if opts & (CURSOR_OPT_INSENSITIVE as i32) != 0 {
+        out.push_str(" INSENSITIVE");
+    }
+    if opts & (CURSOR_OPT_ASENSITIVE as i32) != 0 {
+        out.push_str(" ASENSITIVE");
+    }
+    out.push_str(" CURSOR");
+    if opts & (CURSOR_OPT_HOLD as i32) != 0 {
+        out.push_str(" WITH HOLD");
+    }
+    out.push_str(" FOR ");
+    out.push_str(&stmt_sql(&n.query));
+    out
+}
+
+fn explain_sql(n: &ExplainStmt) -> String {
+    let mut out = String::from("EXPLAIN");
+    if !n.options.is_empty() {
+        out.push_str(" (");
+        for (i, o) in n.options.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&utility_option_sql(o));
+        }
+        out.push(')');
+    }
+    out.push(' ');
+    out.push_str(&stmt_sql(&n.query));
+    out
+}
+
+/// `LOCK [TABLE] r[, …] [IN mode MODE] [NOWAIT]`。`TABLE` 缺省无 AST 痕迹，
+/// canonical 省略；`IN ACCESS EXCLUSIVE MODE` 与缺省 AST 同形，取缺省
+/// （省略 `IN … MODE`）。
+fn lock_sql(n: &LockStmt) -> String {
+    let mut out = String::from("LOCK");
+    for (i, rel) in n.relations.iter().enumerate() {
+        let Node::RangeVar(rv) = rel else {
+            return format!("/* unsupported: lock relation {} */", node_kind(rel));
+        };
+        if rv.alias.is_some() {
+            return "/* unsupported: LOCK relation alias */".to_string();
+        }
+        if i > 0 {
+            out.push(',');
+        }
+        out.push(' ');
+        out.push_str(&rel_name_sql(rv));
+    }
+    if n.mode != ACCESS_EXCLUSIVE_LOCK {
+        let name = match n.mode {
+            ACCESS_SHARE_LOCK => "ACCESS SHARE",
+            ROW_SHARE_LOCK => "ROW SHARE",
+            ROW_EXCLUSIVE_LOCK => "ROW EXCLUSIVE",
+            SHARE_UPDATE_EXCLUSIVE_LOCK => "SHARE UPDATE EXCLUSIVE",
+            SHARE_LOCK => "SHARE",
+            SHARE_ROW_EXCLUSIVE_LOCK => "SHARE ROW EXCLUSIVE",
+            EXCLUSIVE_LOCK => "EXCLUSIVE",
+            _ => return "/* unsupported: LOCK mode */".to_string(),
+        };
+        out.push_str(" IN ");
+        out.push_str(name);
+        out.push_str(" MODE");
+    }
+    if n.nowait {
+        out.push_str(" NOWAIT");
+    }
+    out
+}
+
+/// `CREATE [TEMP|UNLOGGED] SEQUENCE [IF NOT EXISTS] name [options]`。
+fn create_seq_sql(n: &CreateSeqStmt) -> String {
+    if n.owner_id != 0 || n.for_identity {
+        return "/* unsupported: CREATE SEQUENCE extras */".to_string();
+    }
+    let mut out = String::from("CREATE ");
+    match n.sequence.relpersistence {
+        'p' => {}
+        't' => out.push_str("TEMP "),
+        'u' => out.push_str("UNLOGGED "),
+        _ => return "/* unsupported: CREATE SEQUENCE persistence */".to_string(),
+    }
+    out.push_str("SEQUENCE ");
+    if n.if_not_exists {
+        out.push_str("IF NOT EXISTS ");
+    }
+    out.push_str(&rel_name_sql(&n.sequence));
+    for opt in &n.options {
+        out.push(' ');
+        out.push_str(&seq_option_sql(opt));
+    }
+    out
+}
+
+/// `ALTER SEQUENCE [IF EXISTS] name [options]`。
+fn alter_seq_sql(n: &AlterSeqStmt) -> String {
+    if n.for_identity {
+        return "/* unsupported: ALTER SEQUENCE extras */".to_string();
+    }
+    let mut out = String::from("ALTER SEQUENCE ");
+    if n.missing_ok {
+        out.push_str("IF EXISTS ");
+    }
+    out.push_str(&rel_name_sql(&n.sequence));
+    for opt in &n.options {
+        out.push(' ');
+        out.push_str(&seq_option_sql(opt));
+    }
+    out
+}
+
+/// `SeqOptElem` 的 `DefElem` → 序列选项关键词形态。
+fn seq_option_sql(node: &Node) -> String {
+    let Node::DefElem(d) = node else {
+        return format!("/* unsupported: sequence option {} */", node_kind(node));
+    };
+    if d.defnamespace.is_some() || d.defaction != DefElemAction::Unspec {
+        return "/* unsupported: sequence option form */".to_string();
+    }
+    match d.defname.as_str() {
+        "as" => {
+            let Node::TypeName(t) = d.arg.as_ref() else {
+                return "/* unsupported: sequence AS type */".to_string();
+            };
+            format!("AS {}", type_sql(t))
+        }
+        "cache" => format!("CACHE {}", expr_sql(&d.arg)),
+        "cycle" => {
+            let Node::AConst(c) = d.arg.as_ref() else {
+                return "/* unsupported: cycle arg */".to_string();
+            };
+            match c.bool {
+                Some(true) => "CYCLE".to_string(),
+                Some(false) => "NO CYCLE".to_string(),
+                _ => "/* unsupported: cycle arg */".to_string(),
+            }
+        }
+        "increment" => format!("INCREMENT {}", expr_sql(&d.arg)),
+        "logged" => "LOGGED".to_string(),
+        "unlogged" => "UNLOGGED".to_string(),
+        // arg 为 `Node::Empty` 的 `maxvalue`/`minvalue` 是 `NO MAXVALUE`/
+        // `NO MINVALUE`（上游 makeDefElem(name, NULL)）。
+        "maxvalue" if d.arg.is_empty() => "NO MAXVALUE".to_string(),
+        "minvalue" if d.arg.is_empty() => "NO MINVALUE".to_string(),
+        "maxvalue" => format!("MAXVALUE {}", expr_sql(&d.arg)),
+        "minvalue" => format!("MINVALUE {}", expr_sql(&d.arg)),
+        "owned_by" => {
+            let Node::List(parts) = d.arg.as_ref() else {
+                return "/* unsupported: OWNED BY name */".to_string();
+            };
+            let mut out = String::from("OWNED BY ");
+            for (i, p) in parts.iter().enumerate() {
+                if i > 0 {
+                    out.push('.');
+                }
+                let Node::String(s) = p else {
+                    return "/* unsupported: OWNED BY name */".to_string();
+                };
+                out.push_str(&ident(s, IdentCtx::Column));
+            }
+            out
+        }
+        "sequence_name" => {
+            let Node::List(parts) = d.arg.as_ref() else {
+                return "/* unsupported: SEQUENCE NAME */".to_string();
+            };
+            let mut out = String::from("SEQUENCE NAME ");
+            for (i, p) in parts.iter().enumerate() {
+                if i > 0 {
+                    out.push('.');
+                }
+                let Node::String(s) = p else {
+                    return "/* unsupported: SEQUENCE NAME */".to_string();
+                };
+                out.push_str(&ident(s, IdentCtx::Column));
+            }
+            out
+        }
+        "start" => format!("START {}", expr_sql(&d.arg)),
+        // arg 为 `Node::Empty` 的 `restart` 是裸 `RESTART`。
+        "restart" if d.arg.is_empty() => "RESTART".to_string(),
+        "restart" => format!("RESTART {}", expr_sql(&d.arg)),
+        other => format!("/* unsupported: sequence option {other} */"),
+    }
+}
+
+/// `CREATE SCHEMA [IF NOT EXISTS] [name] [AUTHORIZATION role]`。
+fn create_schema_sql(n: &CreateSchemaStmt) -> String {
+    let mut out = String::from("CREATE SCHEMA ");
+    if n.if_not_exists {
+        out.push_str("IF NOT EXISTS ");
+    }
+    if let Some(name) = &n.schemaname {
+        out.push_str(&ident(name, IdentCtx::Column));
+        out.push(' ');
+    }
+    if let Node::RoleSpec(role) = n.authrole.as_ref() {
+        out.push_str("AUTHORIZATION ");
+        out.push_str(&role_spec_sql(role));
+    }
+    out.trim_end().to_string()
+}
+
+/// `RoleSpec` → `name` / `public` / `current_user` / `session_user` /
+/// `current_role`。
+fn role_spec_sql(r: &RoleSpec) -> String {
+    match r.roletype {
+        RoleSpecType::Cstring => ident(
+            r.rolename.as_deref().unwrap_or("/* unsupported: role */"),
+            IdentCtx::Column,
+        ),
+        RoleSpecType::Public => "public".to_string(),
+        RoleSpecType::CurrentUser => "current_user".to_string(),
+        RoleSpecType::SessionUser => "session_user".to_string(),
+        RoleSpecType::CurrentRole => "current_role".to_string(),
     }
 }
 
@@ -962,6 +1657,10 @@ fn drop_sql(n: &DropStmt) -> String {
         ObjectType::Table => "TABLE",
         ObjectType::View => "VIEW",
         ObjectType::Index => "INDEX",
+        // 第二十片：DROP SEQUENCE（any_name 形态）/ DROP SCHEMA（name_list
+        // 形态，objects 元素是裸 `Node::String`，与上游一致）。
+        ObjectType::Sequence => "SEQUENCE",
+        ObjectType::Schema => "SCHEMA",
         _ => return "/* unsupported: DropStmt object type */".to_string(),
     };
     if n.concurrent && n.remove_type != ObjectType::Index {
@@ -982,8 +1681,12 @@ fn drop_sql(n: &DropStmt) -> String {
         if i > 0 {
             out.push_str(", ");
         }
-        let Node::List(parts) = obj else {
-            return "/* unsupported: DropStmt object */".to_string();
+        // any_name 形态（TABLE/VIEW/INDEX/SEQUENCE）的元素是 `Node::List`；
+        // name_list 形态（SCHEMA）的元素是裸 `Node::String`（上游同）。
+        let parts: Vec<&Node> = match obj {
+            Node::List(parts) => parts.iter().collect(),
+            Node::String(_) => vec![obj],
+            _ => return "/* unsupported: DropStmt object */".to_string(),
         };
         let mut first = true;
         for part in parts {
@@ -4004,5 +4707,29 @@ fn node_kind(node: &Node) -> &'static str {
         Node::LockingClause(_) => "LockingClause",
         Node::GroupingSet(_) => "GroupingSet",
         Node::GroupingFunc(_) => "GroupingFunc",
+        Node::TransactionStmt(_) => "TransactionStmt",
+        Node::TransactionCmd(_) => "TransactionCmd",
+        Node::VariableSetStmt(_) => "VariableSetStmt",
+        Node::VariableShowStmt(_) => "VariableShowStmt",
+        Node::PrepareStmt(_) => "PrepareStmt",
+        Node::ExecuteStmt(_) => "ExecuteStmt",
+        Node::DeallocateStmt(_) => "DeallocateStmt",
+        Node::VacuumStmt(_) => "VacuumStmt",
+        Node::VacuumRelation(_) => "VacuumRelation",
+        Node::ListenStmt(_) => "ListenStmt",
+        Node::NotifyStmt(_) => "NotifyStmt",
+        Node::UnlistenStmt(_) => "UnlistenStmt",
+        Node::DiscardStmt(_) => "DiscardStmt",
+        Node::ClosePortalStmt(_) => "ClosePortalStmt",
+        Node::FetchStmt(_) => "FetchStmt",
+        Node::DeclareCursorStmt(_) => "DeclareCursorStmt",
+        Node::ExplainStmt(_) => "ExplainStmt",
+        Node::LockStmt(_) => "LockStmt",
+        Node::CreateSeqStmt(_) => "CreateSeqStmt",
+        Node::AlterSeqStmt(_) => "AlterSeqStmt",
+        Node::CreateSchemaStmt(_) => "CreateSchemaStmt",
+        Node::DefElem(_) => "DefElem",
+        Node::RoleSpec(_) => "RoleSpec",
+        Node::TypeName(_) => "TypeName",
     }
 }

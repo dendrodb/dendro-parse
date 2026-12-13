@@ -156,6 +156,63 @@ pub enum Node {
     GroupingSet(Box<GroupingSet>),
     /// `GROUPING(…)` 函数（`GroupingFunc`，第十九片）。
     GroupingFunc(Box<GroupingFunc>),
+    /// 事务控制语句（`TransactionStmt`：`BEGIN`/`START TRANSACTION`/`COMMIT`/
+    /// `ROLLBACK`/`SAVEPOINT`/`RELEASE`/`ROLLBACK TO`/`PREPARE TRANSACTION`/
+    /// `COMMIT|ROLLBACK PREPARED`/`ABORT`/`END`，第二十片）。
+    TransactionStmt(Box<TransactionStmt>),
+    /// 事务模式项（`transaction_mode_item` 产出的 `makeDefElem` 的专用镜像，
+    /// `TransactionStmt.options` / `VariableSetStmt.args`(VAR_SET_MULTI) 元素，
+    /// 第二十片；受控偏差：上游放 `DefElem`，本镜像以类型化节点承载，
+    /// 见 DEVIATIONS D-41）。
+    TransactionCmd(TransactionCmd),
+    /// `SET`/`RESET`（`VariableSetStmt`；上游 `VariableResetStmt` 产出同一
+    /// 节点类型，第二十片）。
+    VariableSetStmt(Box<VariableSetStmt>),
+    /// `SHOW`（`VariableShowStmt`，第二十片）。
+    VariableShowStmt(Box<VariableShowStmt>),
+    /// `PREPARE name [(types)] AS stmt`（`PrepareStmt`，第二十片）。
+    PrepareStmt(Box<PrepareStmt>),
+    /// `EXECUTE name [(args)]`（`ExecuteStmt`，第二十片）。
+    ExecuteStmt(Box<ExecuteStmt>),
+    /// `DEALLOCATE [PREPARE] name|ALL`（`DeallocateStmt`，第二十片）。
+    DeallocateStmt(Box<DeallocateStmt>),
+    /// `VACUUM`/`ANALYZE`（`VacuumStmt`，第二十片）。
+    VacuumStmt(Box<VacuumStmt>),
+    /// `VACUUM`/`ANALYZE` 的单表项（`VacuumRelation`，第二十片）。
+    VacuumRelation(Box<VacuumRelation>),
+    /// `LISTEN`（`ListenStmt`，第二十片）。
+    ListenStmt(Box<ListenStmt>),
+    /// `NOTIFY`（`NotifyStmt`，第二十片）。
+    NotifyStmt(Box<NotifyStmt>),
+    /// `UNLISTEN`（`UnlistenStmt`，第二十片）。
+    UnlistenStmt(Box<UnlistenStmt>),
+    /// `DISCARD`（`DiscardStmt`，第二十片）。
+    DiscardStmt(Box<DiscardStmt>),
+    /// `CLOSE`（`ClosePortalStmt`，第二十片）。
+    ClosePortalStmt(Box<ClosePortalStmt>),
+    /// `FETCH`/`MOVE`（`FetchStmt`，第二十片）。
+    FetchStmt(Box<FetchStmt>),
+    /// `DECLARE … CURSOR … FOR select`（`DeclareCursorStmt`，第二十片）。
+    DeclareCursorStmt(Box<DeclareCursorStmt>),
+    /// `EXPLAIN [options] stmt`（`ExplainStmt`，第二十片）。
+    ExplainStmt(Box<ExplainStmt>),
+    /// `LOCK [TABLE] … IN … MODE [NOWAIT]`（`LockStmt`，第二十片）。
+    LockStmt(Box<LockStmt>),
+    /// `CREATE [TEMP] SEQUENCE …`（`CreateSeqStmt`，第二十片）。
+    CreateSeqStmt(Box<CreateSeqStmt>),
+    /// `ALTER SEQUENCE …`（`AlterSeqStmt`，第二十片）。
+    AlterSeqStmt(Box<AlterSeqStmt>),
+    /// `CREATE SCHEMA …`（`CreateSchemaStmt`，第二十片；内嵌子语句形态
+    /// 显式拒绝）。
+    CreateSchemaStmt(Box<CreateSchemaStmt>),
+    /// 通用选项项（`DefElem`：`VACUUM`/`ANALYZE`/`EXPLAIN` 选项与序列选项，
+    /// 第二十片）。
+    DefElem(Box<DefElem>),
+    /// 角色规格（`RoleSpec`：`CREATE SCHEMA … AUTHORIZATION …`，第二十片）。
+    RoleSpec(RoleSpec),
+    /// 类型名作为节点（`TypeName *` 直接作为 `Node *` 出现处：序列选项
+    /// `AS <type>` 的 `DefElem.arg`，第二十片）。
+    TypeName(Box<TypeName>),
 }
 
 impl Node {
@@ -2331,6 +2388,10 @@ pub enum ObjectType {
     Column,
     /// `OBJECT_TABCONSTRAINT`（`ALTER TABLE … RENAME CONSTRAINT`）。
     TabConstraint,
+    /// `OBJECT_SEQUENCE`（`DROP SEQUENCE`，第二十片）。
+    Sequence,
+    /// `OBJECT_SCHEMA`（`DROP SCHEMA`，第二十片）。
+    Schema,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -2496,6 +2557,452 @@ pub struct RenameStmt {
 /// 第九片至第十六片用于拒绝递归 CTE 体（`WITH RECURSIVE` 下的自引用
 /// `FROM x`）；第十七片起递归体已建模，解析器不再调用本函数，保留为
 /// `pub` 辅助供下游分析阶段（引用检查/内联判断）使用。
+/// 上游 `FETCH_ALL`（`long howMany` 的哨兵值，`FETCH/MOVE ALL`）。
+pub const FETCH_ALL: i64 = i64::MAX;
+
+/// `CURSOR_OPT_BINARY`（`DeclareCursorStmt.options` 位，`nodes.h`）。
+pub const CURSOR_OPT_BINARY: i64 = 0x0001;
+/// `CURSOR_OPT_SCROLL`（`SCROLL` 显式给出）。
+pub const CURSOR_OPT_SCROLL: i64 = 0x0002;
+/// `CURSOR_OPT_NO_SCROLL`（`NO SCROLL` 显式给出）。
+pub const CURSOR_OPT_NO_SCROLL: i64 = 0x0004;
+/// `CURSOR_OPT_INSENSITIVE`。
+pub const CURSOR_OPT_INSENSITIVE: i64 = 0x0008;
+/// `CURSOR_OPT_ASENSITIVE`。
+pub const CURSOR_OPT_ASENSITIVE: i64 = 0x0010;
+/// `CURSOR_OPT_HOLD`（`WITH HOLD`）。
+pub const CURSOR_OPT_HOLD: i64 = 0x0020;
+/// `CURSOR_OPT_FAST_PLAN`（上游 `DECLARE` 动作恒置位的规划器提示）。
+pub const CURSOR_OPT_FAST_PLAN: i64 = 0x0100;
+
+/// 上游 `lockdefs.h` 的 `LOCKMODE` 数值（`LockStmt.mode`）：
+/// `AccessShareLock` = 1 … `AccessExclusiveLock` = 8，`NoLock` = 0。
+pub const ACCESS_SHARE_LOCK: i32 = 1;
+/// `RowShareLock`。
+pub const ROW_SHARE_LOCK: i32 = 2;
+/// `RowExclusiveLock`。
+pub const ROW_EXCLUSIVE_LOCK: i32 = 3;
+/// `ShareUpdateExclusiveLock`。
+pub const SHARE_UPDATE_EXCLUSIVE_LOCK: i32 = 4;
+/// `ShareLock`。
+pub const SHARE_LOCK: i32 = 5;
+/// `ShareRowExclusiveLock`。
+pub const SHARE_ROW_EXCLUSIVE_LOCK: i32 = 6;
+/// `ExclusiveLock`。
+pub const EXCLUSIVE_LOCK: i32 = 7;
+/// `AccessExclusiveLock`（`LOCK TABLE` 缺省模式）。
+pub const ACCESS_EXCLUSIVE_LOCK: i32 = 8;
+
+/// PG `TransactionStmtKind`（判别值与上游枚举顺序一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TransactionStmtKind {
+    /// `TRANS_STMT_BEGIN`（`BEGIN [WORK|TRANSACTION]`）。
+    #[default]
+    Begin,
+    /// `TRANS_STMT_START`（`START TRANSACTION`；与 BEGIN 语义相同）。
+    Start,
+    /// `TRANS_STMT_COMMIT`（`COMMIT`/`END`/`ABORT` 不走本值）。
+    Commit,
+    /// `TRANS_STMT_ROLLBACK`（`ROLLBACK`/`ABORT`）。
+    Rollback,
+    /// `TRANS_STMT_SAVEPOINT`。
+    Savepoint,
+    /// `TRANS_STMT_RELEASE`。
+    Release,
+    /// `TRANS_STMT_ROLLBACK_TO`。
+    RollbackTo,
+    /// `TRANS_STMT_PREPARE`。
+    Prepare,
+    /// `TRANS_STMT_COMMIT_PREPARED`。
+    CommitPrepared,
+    /// `TRANS_STMT_ROLLBACK_PREPARED`。
+    RollbackPrepared,
+}
+
+/// PG `TransactionStmt`（`BEGIN`/`START`/`COMMIT`/`ROLLBACK`/`SAVEPOINT` 族，
+/// 第二十片；字段与上游 `parsenodes.h` 一一对应）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TransactionStmt {
+    /// `kind`。
+    pub kind: TransactionStmtKind,
+    /// `options`（`BEGIN`/`START`/`SET TRANSACTION` 的事务模式项；
+    /// 元素为 [`Node::TransactionCmd`]）。
+    pub options: Vec<Node>,
+    /// `savepoint_name`（`SAVEPOINT`/`RELEASE`/`ROLLBACK TO`）。
+    pub savepoint_name: Option<String>,
+    /// `gid`（两阶段提交相关命令的全局事务 ID）。
+    pub gid: Option<String>,
+    /// `chain`（`AND CHAIN`）。
+    pub chain: bool,
+}
+
+/// `transaction_mode_item` 产出的 `makeDefElem` 的专用镜像（受控偏差：
+/// 上游 `TransactionStmt.options` 是 `DefElem` 列表，本镜像以类型化节点
+/// 承载固定三种种类的模式项，见 DEVIATIONS D-41；字段与
+/// `makeDefElem(defname, arg, @1)` 一一对应）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TransactionCmd {
+    /// `defname`（上游固定三选一：`transaction_isolation` /
+    /// `transaction_read_only` / `transaction_deferrable`）。
+    pub defname: String,
+    /// `arg`（`transaction_isolation` 是 [`make_string_const`] 的 A_Const
+    /// 字符串；另两个是 `makeIntConst(true/false, @1)` 的整数常量）。
+    pub arg: Box<Node>,
+    /// `location`（`makeDefElem` 的位置参数，`@1`）。
+    pub location: i32,
+}
+
+/// PG `VariableSetKind`（判别值与上游枚举顺序一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VariableSetKind {
+    /// `VAR_SET_VALUE`（`SET var = value`）。
+    #[default]
+    SetValue,
+    /// `VAR_SET_DEFAULT`（`SET var TO DEFAULT`）。
+    SetDefault,
+    /// `VAR_SET_CURRENT`（`SET var FROM CURRENT`）。
+    SetCurrent,
+    /// `VAR_SET_MULTI`（`SET TRANSACTION …` / `SET SESSION CHARACTERISTICS …`）。
+    SetMulti,
+    /// `VAR_RESET`（`RESET var`）。
+    Reset,
+    /// `VAR_RESET_ALL`（`RESET ALL`）。
+    ResetAll,
+}
+
+/// PG `VariableSetStmt`（`SET`/`RESET` 通用节点；上游 `VariableResetStmt`
+/// 产出同一节点类型，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VariableSetStmt {
+    /// `kind`。
+    pub kind: VariableSetKind,
+    /// `is_local`（`SET LOCAL`）。
+    pub is_local: bool,
+    /// `name`（要设置的变量名；`RESET ALL` 为 `None`）。
+    pub name: Option<String>,
+    /// `args`（`SET` 的值表达式列表，元素为 `Node::AConst`；
+    /// `VAR_SET_MULTI` 下为事务模式项列表，元素为
+    /// [`Node::TransactionCmd`]）。
+    pub args: Vec<Node>,
+}
+
+/// PG `VariableShowStmt`（`SHOW name|ALL`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VariableShowStmt {
+    /// `name`（`SHOW ALL` 为 `"all"`）。
+    pub name: String,
+}
+
+/// PG `PrepareStmt`（`PREPARE name [(types)] AS stmt`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PrepareStmt {
+    /// `name`。
+    pub name: String,
+    /// `argtypes`（参数类型，元素为 `Node::TypeName`）。
+    pub argtypes: Vec<Node>,
+    /// `query`（被预备的语句）。
+    pub query: Box<Node>,
+}
+
+/// PG `ExecuteStmt`（`EXECUTE name [(args)]`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExecuteStmt {
+    /// `name`。
+    pub name: String,
+    /// `params`（实参表达式列表）。
+    pub params: Vec<Node>,
+}
+
+/// PG `DeallocateStmt`（`DEALLOCATE [PREPARE] name|ALL`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeallocateStmt {
+    /// `name`（`DEALLOCATE ALL` 为 `None`）。
+    pub name: Option<String>,
+}
+
+/// PG `VacuumStmt`（`VACUUM`/`ANALYZE`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VacuumStmt {
+    /// `options`（`DefElem` 列表：legacy `FULL`/`FREEZE`/`VERBOSE`/
+    /// `ANALYZE` 与括号选项形态同形）。
+    pub options: Vec<Node>,
+    /// `rels`（`VacuumRelation` 列表；空 = 处理全部关系）。
+    pub rels: Vec<Node>,
+    /// `is_vacuumcmd`（`VACUUM` 为 `true`，`ANALYZE` 为 `false`）。
+    pub is_vacuumcmd: bool,
+}
+
+/// PG `VacuumRelation`（`VACUUM/ANALYZE` 的单表项，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VacuumRelation {
+    /// `relation`（表名）。
+    pub relation: RangeVar,
+    /// `oid`（解析期恒 `InvalidOid` = 0）。
+    pub oid: u32,
+    /// `va_cols`（列名列表，元素为 `Node::String`；空 = 全部列）。
+    pub va_cols: Vec<Node>,
+}
+
+/// PG `ListenStmt`（`LISTEN channel`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ListenStmt {
+    /// `conditionname`。
+    pub conditionname: String,
+}
+
+/// PG `NotifyStmt`（`NOTIFY channel [, payload]`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NotifyStmt {
+    /// `conditionname`。
+    pub conditionname: String,
+    /// `payload`（`NOTIFY c, 'payload'`；无载荷为 `None`）。
+    pub payload: Option<String>,
+}
+
+/// PG `UnlistenStmt`（`UNLISTEN channel | * | ALL`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UnlistenStmt {
+    /// `conditionname`（`UNLISTEN ALL` 为 `None`，`UNLISTEN *` 为 `Some("*")`，
+    /// 与上游一致）。
+    pub conditionname: Option<String>,
+}
+
+/// PG `DiscardMode`（判别值与上游枚举顺序一致：ALL/PLANS/SEQUENCES/TEMP）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DiscardMode {
+    /// `DISCARD_ALL`。
+    #[default]
+    All,
+    /// `DISCARD_PLANS`。
+    Plans,
+    /// `DISCARD_SEQUENCES`。
+    Sequences,
+    /// `DISCARD_TEMP`（`TEMP`/`TEMPORARY` 同形）。
+    Temp,
+}
+
+/// PG `DiscardStmt`（`DISCARD {ALL|PLANS|SEQUENCES|TEMP}`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DiscardStmt {
+    /// `target`。
+    pub target: DiscardMode,
+}
+
+/// PG `ClosePortalStmt`（`CLOSE cursor|ALL`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClosePortalStmt {
+    /// `portalname`（`CLOSE ALL` 为 `None`，与上游一致）。
+    pub portalname: Option<String>,
+}
+
+/// PG `FetchDirection`（判别值与上游枚举顺序一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FetchDirection {
+    /// `FETCH_FORWARD`。
+    #[default]
+    Forward,
+    /// `FETCH_BACKWARD`。
+    Backward,
+    /// `FETCH_ABSOLUTE`。
+    Absolute,
+    /// `FETCH_RELATIVE`。
+    Relative,
+}
+
+/// PG `FetchStmt`（`FETCH`/`MOVE`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FetchStmt {
+    /// `direction`。
+    pub direction: FetchDirection,
+    /// `howMany`（行数或位置；`FETCH ALL` 为 [`FETCH_ALL`]）。
+    pub how_many: i64,
+    /// `portalname`。
+    pub portalname: String,
+    /// `ismove`（`MOVE` 为 `true`）。
+    pub ismove: bool,
+}
+
+/// PG `DeclareCursorStmt`（`DECLARE name [options] CURSOR [WITH HOLD] FOR
+/// select`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeclareCursorStmt {
+    /// `portalname`。
+    pub portalname: String,
+    /// `options`（`CURSOR_OPT_*` 位；上游 `DECLARE` 动作恒附加
+    /// [`CURSOR_OPT_FAST_PLAN`]）。
+    pub options: i32,
+    /// `query`（`SelectStmt`）。
+    pub query: Box<Node>,
+}
+
+/// PG `ExplainStmt`（`EXPLAIN [options] stmt`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExplainStmt {
+    /// `query`（被解释的语句）。
+    pub query: Box<Node>,
+    /// `options`（`DefElem` 列表：legacy `ANALYZE`/`VERBOSE` 与括号选项
+    /// 形态同形）。
+    pub options: Vec<Node>,
+}
+
+/// PG `LockStmt`（`LOCK [TABLE] … IN … MODE [NOWAIT]`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LockStmt {
+    /// `relations`（`RangeVar` 列表）。
+    pub relations: Vec<Node>,
+    /// `mode`（`lockdefs.h` 的 `LOCKMODE` 数值 1..=8；缺省
+    /// [`ACCESS_EXCLUSIVE_LOCK`]）。
+    pub mode: i32,
+    /// `nowait`。
+    pub nowait: bool,
+}
+
+/// PG `CreateSeqStmt`（`CREATE [TEMP] SEQUENCE …`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateSeqStmt {
+    /// `sequence`（序列名；`relpersistence` `'p'/'t'/'u'`）。
+    pub sequence: RangeVar,
+    /// `options`（`DefElem` 列表，见 `SeqOptElem` 族）。
+    pub options: Vec<Node>,
+    /// `ownerId`（解析期恒 `InvalidOid` = 0）。
+    pub owner_id: u32,
+    /// `for_identity`（`CREATE SEQUENCE` 语法恒 `false`；IDENTITY 列的
+    /// 序列不经过本语句）。
+    pub for_identity: bool,
+    /// `if_not_exists`（`IF NOT EXISTS`）。
+    pub if_not_exists: bool,
+}
+
+/// PG `AlterSeqStmt`（`ALTER SEQUENCE …`，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterSeqStmt {
+    /// `sequence`。
+    pub sequence: RangeVar,
+    /// `options`（`DefElem` 列表）。
+    pub options: Vec<Node>,
+    /// `for_identity`（`ALTER SEQUENCE` 语法恒 `false`）。
+    pub for_identity: bool,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+}
+
+/// PG `CreateSchemaStmt`（`CREATE SCHEMA [IF NOT EXISTS] name [AUTHORIZATION
+/// role]`，第二十片；内嵌子语句形态显式拒绝）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateSchemaStmt {
+    /// `schemaname`（`AUTHORIZATION` 单独给出名字时为 `None`）。
+    pub schemaname: Option<String>,
+    /// `authrole`（`RoleSpec`；无 `AUTHORIZATION` 为 `Node::Empty`）。
+    pub authrole: Box<Node>,
+    /// `schemaElts`（内嵌子语句；本镜像显式拒绝非空形态，恒为空）。
+    pub schema_elts: Vec<Node>,
+    /// `if_not_exists`。
+    pub if_not_exists: bool,
+}
+
+/// PG `DefElemAction`（判别值与上游枚举顺序一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DefElemAction {
+    /// `DEFELEM_UNSPEC`。
+    #[default]
+    Unspec,
+    /// `DEFELEM_SET`。
+    Set,
+    /// `DEFELEM_ADD`。
+    Add,
+    /// `DEFELEM_DROP`。
+    Drop,
+}
+
+/// PG `DefElem`（`VACUUM`/`ANALYZE`/`EXPLAIN` 选项与序列选项，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DefElem {
+    /// `defnamespace`（本镜像恒 `None`）。
+    pub defnamespace: Option<String>,
+    /// `defname`。
+    pub defname: String,
+    /// `arg`（典型为 `Node::AConst` / `Node::String` / `Node::TypeName`；
+    /// 无值为 `Node::Empty`，与上游 `NULL` 一致）。
+    pub arg: Box<Node>,
+    /// `defaction`。
+    pub defaction: DefElemAction,
+    /// `location`（`makeDefElem` 的位置参数）。
+    pub location: i32,
+}
+
+/// PG `RoleSpecType`（判别值与上游枚举顺序一致：CSTRING/CURRENT_ROLE/
+/// CURRENT_USER/SESSION_USER/PUBLIC）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoleSpecType {
+    /// `ROLESPEC_CSTRING`（角色名为字符串）。
+    #[default]
+    Cstring,
+    /// `ROLESPEC_CURRENT_ROLE`（`CURRENT_ROLE`）。
+    CurrentRole,
+    /// `ROLESPEC_CURRENT_USER`（`CURRENT_USER`/`USER`）。
+    CurrentUser,
+    /// `ROLESPEC_SESSION_USER`（`SESSION_USER`）。
+    SessionUser,
+    /// `ROLESPEC_PUBLIC`（`public`）。
+    Public,
+}
+
+/// PG `RoleSpec`（角色名或特殊值，第二十片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RoleSpec {
+    /// `roletype`。
+    pub roletype: RoleSpecType,
+    /// `rolename`（仅 [`RoleSpecType::Cstring`] 有效）。
+    pub rolename: Option<String>,
+    /// `location`（上游仅用于报错定位）。
+    pub location: i32,
+}
+
+/// 上游 `makeStringConst(str, location)`。
+pub fn make_string_const(sval: &str, location: i32) -> Node {
+    let mut c = AConst::default();
+    c.sval = Some(sval.to_string());
+    c.location = location;
+    Node::AConst(c)
+}
+
+/// 上游 `makeBoolean(state)`：布尔 A_Const（`makeDefElem` 的布尔实参用）。
+pub fn make_boolean(state: bool) -> Node {
+    let mut c = AConst::default();
+    c.bool = Some(state);
+    Node::AConst(c)
+}
+
+/// 上游 `makeDefElem(defname, arg, location)`。
+pub fn make_def_elem(defname: &str, arg: Node, location: i32) -> Node {
+    Node::DefElem(Box::new(DefElem {
+        defnamespace: None,
+        defname: defname.to_string(),
+        arg: Box::new(arg),
+        defaction: DefElemAction::Unspec,
+        location,
+    }))
+}
+
+/// 事务模式项构造（`makeDefElem("transaction_isolation"|…, …, @1)` 的镜像，
+/// 第二十片）。
+pub fn transaction_cmd(defname: &str, arg: Node, location: i32) -> Node {
+    Node::TransactionCmd(TransactionCmd {
+        defname: defname.to_string(),
+        arg: Box::new(arg),
+        location,
+    })
+}
+
+/// 上游 `makeVacuumRelation(rel, InvalidOid, cols)`。
+pub fn make_vacuum_relation(relation: RangeVar, va_cols: Vec<Node>) -> Node {
+    Node::VacuumRelation(Box::new(VacuumRelation {
+        relation,
+        oid: 0,
+        va_cols,
+    }))
+}
+
 ///
 /// 递归 CTE 的自引用在语法上只能是表引用（`FROM x`），因此只匹配
 /// [`Node::RangeVar`]，避免把同名列引用误判为递归。遍历覆盖本片所有已建模
@@ -2681,6 +3188,32 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
             .any(|n| query_references_relation(n, name)),
         Node::GroupingSet(g) => g.content.iter().any(|n| query_references_relation(n, name)),
         Node::GroupingFunc(g) => g.args.iter().any(|n| query_references_relation(n, name)),
+        // 第二十片：EXPLAIN/PREPARE/DECLARE 的内嵌查询递归；EXECUTE 的实参
+        // 是表达式列表，同口径；其余 utility 语句不携带查询形态的 FROM。
+        Node::PrepareStmt(p) => query_references_relation(&p.query, name),
+        Node::DeclareCursorStmt(d) => query_references_relation(&d.query, name),
+        Node::ExplainStmt(e) => query_references_relation(&e.query, name),
+        Node::ExecuteStmt(x) => x.params.iter().any(|n| query_references_relation(n, name)),
+        Node::TransactionStmt(_)
+        | Node::TransactionCmd(_)
+        | Node::VariableSetStmt(_)
+        | Node::VariableShowStmt(_)
+        | Node::DeallocateStmt(_)
+        | Node::VacuumStmt(_)
+        | Node::VacuumRelation(_)
+        | Node::ListenStmt(_)
+        | Node::NotifyStmt(_)
+        | Node::UnlistenStmt(_)
+        | Node::DiscardStmt(_)
+        | Node::ClosePortalStmt(_)
+        | Node::FetchStmt(_)
+        | Node::LockStmt(_)
+        | Node::CreateSeqStmt(_)
+        | Node::AlterSeqStmt(_)
+        | Node::CreateSchemaStmt(_)
+        | Node::DefElem(_)
+        | Node::RoleSpec(_)
+        | Node::TypeName(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

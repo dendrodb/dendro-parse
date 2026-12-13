@@ -1,0 +1,821 @@
+//! PG 生成解析器的动作辅助（第二十片起）。
+//!
+//! 背景：fork bison 的 `$N` 展开是整 union 的 `mem::take`
+//! （`rust.m4` 的 `b4_rhs_data`：`::std::mem::take(&mut yyframe[(N) - 1])`），
+//! 在 dev（-O0）下每次引用都会在 `yyparse` 帧里留下一个 `core_YYSType`
+//! 大小的 sret 暂存槽，且各动作臂的槽位互不复用——动作臂越多、`$N` 引用越
+//! 密，`yyparse` 栈帧越大（PP10b 第十七/十八片曾靠 union 瘦身把帧从
+//! ~2.05 MiB 压回 ~1.45 MiB）。
+//!
+//! 本片动作臂约 +210 条，若继续内联会把帧推过 2 MiB（libtest 线程栈上限）。
+//! 因此把带构造的动作体挪到本模块：动作只写一行
+//! `$$ = crate::dialect::pg::actions::xxx(&mut yyframe, …)`，
+//! 槽位抽取在辅助函数内部做**字段级** take（`frame[i-1].node` 等），
+//! 辅助帧在所有臂之间复用（取 max 不取 sum）。
+//!
+//! 约定：`frame` 的下标与 `yyframe` 一致（1 起算的 `$N` → `frame[N-1]`）；
+//! 需要 `YYERROR` 的防御分支返回 `None`，由动作侧 `yyerror + YYERROR`。
+use super::ast::{self, CoreYySType, Node};
+
+type Frame = [CoreYySType];
+
+// ---- 槽位抽取（字段级 take：暂存槽只有字段本身大小）-------------------
+
+fn node_at(frame: &mut Frame, slot: usize) -> Node {
+    ::std::mem::take(&mut frame[slot - 1].node)
+}
+
+fn list_at(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    ::std::mem::take(&mut frame[slot - 1].list)
+}
+
+fn str_at(frame: &mut Frame, slot: usize) -> String {
+    ::std::mem::take(&mut frame[slot - 1].str)
+}
+
+fn bool_at(frame: &Frame, slot: usize) -> bool {
+    frame[slot - 1].boolean
+}
+
+fn ival_at(frame: &Frame, slot: usize) -> i64 {
+    frame[slot - 1].ival
+}
+
+fn range_at(frame: &mut Frame, slot: usize) -> ast::RangeVar {
+    ::std::mem::take(&mut frame[slot - 1].range)
+}
+
+fn typnam_at(frame: &mut Frame, slot: usize) -> ast::TypeName {
+    ::std::mem::take(&mut frame[slot - 1].typnam)
+}
+
+// ---- 事务 ------------------------------------------------------------
+
+/// `TransactionStmt`（12 个产生式形态共用；`None` 槽位 = 该形态无该字段）。
+pub fn transaction_stmt(
+    frame: &mut Frame,
+    kind: ast::TransactionStmtKind,
+    options_slot: Option<usize>,
+    chain_slot: Option<usize>,
+    savepoint_slot: Option<usize>,
+    gid_slot: Option<usize>,
+) -> Node {
+    let mut n = ast::TransactionStmt::default();
+    n.kind = kind;
+    if let Some(s) = options_slot {
+        n.options = list_at(frame, s);
+    }
+    if let Some(s) = chain_slot {
+        n.chain = bool_at(frame, s);
+    }
+    if let Some(s) = savepoint_slot {
+        n.savepoint_name = Some(str_at(frame, s));
+    }
+    if let Some(s) = gid_slot {
+        n.gid = Some(str_at(frame, s));
+    }
+    Node::TransactionStmt(Box::new(n))
+}
+
+/// `transaction_mode_item`：ISOLATION LEVEL（`iso_level` 走 `<str>` 槽）。
+pub fn mode_isolation(frame: &mut Frame, loc_item: i32, loc_level: i32) -> Node {
+    let level = str_at(frame, 3);
+    ast::transaction_cmd(
+        "transaction_isolation",
+        ast::make_string_const(&level, loc_level),
+        loc_item,
+    )
+}
+
+/// `transaction_mode_item`：READ ONLY / READ WRITE / [NOT] DEFERRABLE
+/// （上游 `makeIntConst(true/false, @1)`，true=1 / false=0）。
+pub fn mode_flag(defname: &str, positive: bool, loc_item: i32) -> Node {
+    ast::transaction_cmd(
+        defname,
+        ast::make_int_const(i32::from(positive) as i64, loc_item),
+        loc_item,
+    )
+}
+
+// ---- SET / RESET / SHOW ----------------------------------------------
+
+/// `VariableSetStmt: SET [SESSION|LOCAL] set_rest`：设置 `is_local`。
+/// 非 `VariableSetStmt` 节点（不可能由语法产生）返回 `None` 供动作侧拒绝。
+pub fn vset_with_local(frame: &mut Frame, is_local: bool, slot: usize) -> Option<Node> {
+    let mut node = node_at(frame, slot);
+    match node {
+        Node::VariableSetStmt(ref mut n) => {
+            n.is_local = is_local;
+            Some(node)
+        }
+        _ => None,
+    }
+}
+
+/// `set_rest`：`TRANSACTION modes` / `SESSION CHARACTERISTICS AS TRANSACTION
+/// modes`（VAR_SET_MULTI；args 取自 `<list>` 槽）。
+pub fn vset_multi(frame: &mut Frame, name: &str, args_slot: usize) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::SetMulti;
+    n.name = Some(name.to_string());
+    n.args = list_at(frame, args_slot);
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `TRANSACTION SNAPSHOT 'id'`（VAR_SET_MULTI，args = [StringConst]）。
+pub fn vset_multi_snapshot(frame: &mut Frame, id_slot: usize, loc: i32) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::SetMulti;
+    n.name = Some("TRANSACTION SNAPSHOT".to_string());
+    let id = str_at(frame, id_slot);
+    n.args = vec![ast::make_string_const(&id, loc)];
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `generic_set`：`var_name (TO|=) var_list`。
+pub fn vset_value(frame: &mut Frame, name_slot: usize, args_slot: usize) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::SetValue;
+    n.name = Some(str_at(frame, name_slot));
+    n.args = list_at(frame, args_slot);
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `generic_set`：`var_name (TO|=) DEFAULT`。
+pub fn vset_default(frame: &mut Frame, name_slot: usize) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::SetDefault;
+    n.name = Some(str_at(frame, name_slot));
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `var_name FROM CURRENT`。
+pub fn vset_current(frame: &mut Frame, name_slot: usize) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::SetCurrent;
+    n.name = Some(str_at(frame, name_slot));
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `TIME ZONE zone_value`：值空（DEFAULT/LOCAL）即 VAR_SET_DEFAULT。
+pub fn vset_timezone(frame: &mut Frame, value_slot: usize) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.name = Some("timezone".to_string());
+    let zv = node_at(frame, value_slot);
+    if zv.is_empty() {
+        n.kind = ast::VariableSetKind::SetDefault;
+    } else {
+        n.kind = ast::VariableSetKind::SetValue;
+        n.args = vec![zv];
+    }
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `SCHEMA Sconst` → `search_path`；`NAMES opt_encoding` →
+/// `client_encoding`（空 = DEFAULT）。
+pub fn vset_named(frame: &mut Frame, name: &str, value_slot: usize, loc_value: i32) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.name = Some(name.to_string());
+    let v = str_at(frame, value_slot);
+    if v.is_empty() {
+        n.kind = ast::VariableSetKind::SetDefault;
+    } else {
+        n.kind = ast::VariableSetKind::SetValue;
+        n.args = vec![ast::make_string_const(&v, loc_value)];
+    }
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `ROLE x` / `SESSION AUTHORIZATION x`（值必为字符串）。
+pub fn vset_named_value(frame: &mut Frame, name: &str, value_slot: usize, loc_value: i32) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::SetValue;
+    n.name = Some(name.to_string());
+    let v = str_at(frame, value_slot);
+    n.args = vec![ast::make_string_const(&v, loc_value)];
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `SESSION AUTHORIZATION DEFAULT`。
+pub fn vset_session_auth_default() -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::SetDefault;
+    n.name = Some("session_authorization".to_string());
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `XML OPTION DOCUMENT|CONTENT`（`document_or_content` 走 `<ival>`：
+/// 0 = DOCUMENT，1 = CONTENT，与上游 `XMLOPTION_*` 一致）。
+pub fn vset_xmloption(frame: &Frame, form_slot: usize, loc: i32) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::SetValue;
+    n.name = Some("xmloption".to_string());
+    let form = if ival_at(frame, form_slot) == 0 {
+        "DOCUMENT"
+    } else {
+        "CONTENT"
+    };
+    n.args = vec![ast::make_string_const(form, loc)];
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `RESET var_name` / `RESET TIME ZONE` / `RESET TRANSACTION ISOLATION LEVEL` /
+/// `RESET SESSION AUTHORIZATION`。
+pub fn reset_named(name: &str) -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::Reset;
+    n.name = Some(name.to_string());
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `generic_reset: var_name`。
+pub fn reset_var(frame: &mut Frame, name_slot: usize) -> Node {
+    let name = str_at(frame, name_slot);
+    reset_named(&name)
+}
+
+/// `RESET ALL`。
+pub fn reset_all() -> Node {
+    let mut n = ast::VariableSetStmt::default();
+    n.kind = ast::VariableSetKind::ResetAll;
+    Node::VariableSetStmt(Box::new(n))
+}
+
+/// `VariableShowStmt`。
+pub fn show(name: &str) -> Node {
+    let mut n = ast::VariableShowStmt::default();
+    n.name = name.to_string();
+    Node::VariableShowStmt(Box::new(n))
+}
+
+pub fn show_name(frame: &mut Frame, name_slot: usize) -> Node {
+    let name = str_at(frame, name_slot);
+    show(&name)
+}
+
+// ---- FETCH / CLOSE / DECLARE ------------------------------------------
+
+/// `FetchStmt: FETCH|MOVE fetch_args`（解包 `fetch_args` 产出的节点）。
+pub fn fetch_stmt(frame: &mut Frame, ismove: bool, slot: usize) -> Option<Node> {
+    let mut n = match node_at(frame, slot) {
+        Node::FetchStmt(b) => *b,
+        _ => return None,
+    };
+    n.ismove = ismove;
+    Some(Node::FetchStmt(Box::new(n)))
+}
+
+/// `fetch_args`：方向 + 行数（常量形态：1 / -1 / [`ast::FETCH_ALL`]）。
+pub fn fetch(
+    frame: &mut Frame,
+    portal_slot: usize,
+    direction: ast::FetchDirection,
+    how_many: i64,
+) -> Node {
+    fetch_counted(frame, portal_slot, direction, None, how_many)
+}
+
+/// `fetch_args`：行数来自 `<ival>` 槽（`FETCH n` / `FORWARD n` / `ABSOLUTE n`…）。
+pub fn fetch_counted(
+    frame: &mut Frame,
+    portal_slot: usize,
+    direction: ast::FetchDirection,
+    count_slot: Option<usize>,
+    const_how_many: i64,
+) -> Node {
+    let mut n = ast::FetchStmt::default();
+    n.portalname = str_at(frame, portal_slot);
+    n.direction = direction;
+    n.how_many = match count_slot {
+        Some(s) => ival_at(frame, s),
+        None => const_how_many,
+    };
+    Node::FetchStmt(Box::new(n))
+}
+
+/// `ClosePortalStmt`（`None` = CLOSE ALL）。
+pub fn close_portal(frame: &mut Frame, portal_slot: Option<usize>) -> Node {
+    let mut n = ast::ClosePortalStmt::default();
+    if let Some(s) = portal_slot {
+        n.portalname = Some(str_at(frame, s));
+    }
+    Node::ClosePortalStmt(Box::new(n))
+}
+
+/// `DeclareCursorStmt`：上游恒附加 `CURSOR_OPT_FAST_PLAN`。
+pub fn declare_cursor(
+    frame: &mut Frame,
+    portal_slot: usize,
+    opts_slot: usize,
+    hold_slot: usize,
+    query_slot: usize,
+) -> Node {
+    let mut n = ast::DeclareCursorStmt::default();
+    n.portalname = str_at(frame, portal_slot);
+    n.options = (ival_at(frame, opts_slot) | ival_at(frame, hold_slot) | ast::CURSOR_OPT_FAST_PLAN)
+        as i32;
+    n.query = Box::new(node_at(frame, query_slot));
+    Node::DeclareCursorStmt(Box::new(n))
+}
+
+/// `cursor_options` / `opt_hold`：按位累积。
+pub fn cursor_opt(frame: &Frame, base_slot: Option<usize>, bit: i64) -> i64 {
+    match base_slot {
+        Some(s) => ival_at(frame, s) | bit,
+        None => bit,
+    }
+}
+
+// ---- VACUUM / ANALYZE / EXPLAIN ---------------------------------------
+
+/// legacy 旗标形态的选项构造（`makeDefElem(name, NULL, @loc)`）。
+fn flag_option(name: &str, loc: i32) -> Node {
+    ast::make_def_elem(name, Node::Empty, loc)
+}
+
+/// `VacuumStmt: VACUUM opt_full opt_freeze opt_verbose opt_analyze rels`。
+pub fn vacuum_legacy(
+    frame: &mut Frame,
+    loc_full: i32,
+    loc_freeze: i32,
+    loc_verbose: i32,
+    loc_analyze: i32,
+    rels_slot: usize,
+) -> Node {
+    let mut n = ast::VacuumStmt::default();
+    let mut options: Vec<Node> = Vec::new();
+    if bool_at(frame, 2) {
+        options.push(flag_option("full", loc_full));
+    }
+    if bool_at(frame, 3) {
+        options.push(flag_option("freeze", loc_freeze));
+    }
+    if bool_at(frame, 4) {
+        options.push(flag_option("verbose", loc_verbose));
+    }
+    if bool_at(frame, 5) {
+        options.push(flag_option("analyze", loc_analyze));
+    }
+    n.options = options;
+    n.rels = list_at(frame, rels_slot);
+    n.is_vacuumcmd = true;
+    Node::VacuumStmt(Box::new(n))
+}
+
+/// `AnalyzeStmt: analyze_keyword opt_verbose rels`。
+pub fn analyze_legacy(frame: &mut Frame, loc_verbose: i32, rels_slot: usize) -> Node {
+    let mut n = ast::VacuumStmt::default();
+    let mut options: Vec<Node> = Vec::new();
+    if bool_at(frame, 2) {
+        options.push(flag_option("verbose", loc_verbose));
+    }
+    n.options = options;
+    n.rels = list_at(frame, rels_slot);
+    n.is_vacuumcmd = false;
+    Node::VacuumStmt(Box::new(n))
+}
+
+/// `VACUUM/ANALYZE '(' utility_option_list ')' rels` 括号形态。
+pub fn vacuum_options(frame: &mut Frame, options_slot: usize, rels_slot: usize, is_vacuum: bool) -> Node {
+    let mut n = ast::VacuumStmt::default();
+    n.options = list_at(frame, options_slot);
+    n.rels = list_at(frame, rels_slot);
+    n.is_vacuumcmd = is_vacuum;
+    Node::VacuumStmt(Box::new(n))
+}
+
+/// `vacuum_relation: qualified_name opt_name_list`。
+pub fn vacuum_relation(frame: &mut Frame, rel_slot: usize, cols_slot: usize) -> Node {
+    let rel = range_at(frame, rel_slot);
+    let cols = list_at(frame, cols_slot);
+    ast::make_vacuum_relation(rel, cols)
+}
+
+/// `ExplainStmt`：`query` 必须是已直译的可解释形态，否则 `None` 供动作侧
+/// `yyerror + YYERROR`（上游 ExplainableStmt 其余形态本片未译，桩为空）。
+pub fn explain(frame: &mut Frame, query_slot: usize) -> Option<Node> {
+    let query = node_at(frame, query_slot);
+    if !matches!(
+        query,
+        Node::SelectStmt(_)
+            | Node::InsertStmt(_)
+            | Node::UpdateStmt(_)
+            | Node::DeleteStmt(_)
+            | Node::DeclareCursorStmt(_)
+            | Node::ExecuteStmt(_)
+    ) {
+        return None;
+    }
+    let mut n = ast::ExplainStmt::default();
+    n.query = Box::new(query);
+    Some(Node::ExplainStmt(Box::new(n)))
+}
+
+/// legacy `EXPLAIN ANALYZE [VERBOSE]`（verbose 取 `<boolean>` 槽）。
+pub fn explain_analyze_verbose(
+    frame: &mut Frame,
+    loc_analyze: i32,
+    verbose_slot: Option<usize>,
+    loc_verbose: i32,
+    query_slot: usize,
+) -> Option<Node> {
+    explain(frame, query_slot).map(|mut node| {
+        if let Node::ExplainStmt(ref mut n) = node {
+            n.options.push(flag_option("analyze", loc_analyze));
+            if let Some(s) = verbose_slot {
+                if bool_at(frame, s) {
+                    n.options.push(flag_option("verbose", loc_verbose));
+                }
+            }
+        }
+        node
+    })
+}
+
+/// legacy `EXPLAIN VERBOSE`（仅 verbose，@2）。
+pub fn explain_verbose_only(frame: &mut Frame, loc_verbose: i32, query_slot: usize) -> Option<Node> {
+    explain(frame, query_slot).map(|mut node| {
+        if let Node::ExplainStmt(ref mut n) = node {
+            n.options.push(flag_option("verbose", loc_verbose));
+        }
+        node
+    })
+}
+
+/// `EXPLAIN '(' options ')'`。
+pub fn explain_options(frame: &mut Frame, options_slot: usize, query_slot: usize) -> Option<Node> {
+    let options = list_at(frame, options_slot);
+    explain(frame, query_slot).map(|mut node| {
+        if let Node::ExplainStmt(ref mut n) = node {
+            n.options = options;
+        }
+        node
+    })
+}
+
+// ---- PREPARE / EXECUTE / DEALLOCATE ------------------------------------
+
+/// `PrepareStmt`；`query` 非 PreparableStmt 已译形态时 `None`。
+pub fn prepare(frame: &mut Frame, name_slot: usize, types_slot: usize, query_slot: usize) -> Option<Node> {
+    let query = node_at(frame, query_slot);
+    if !matches!(
+        query,
+        Node::SelectStmt(_) | Node::InsertStmt(_) | Node::UpdateStmt(_) | Node::DeleteStmt(_)
+    ) {
+        return None;
+    }
+    let mut n = ast::PrepareStmt::default();
+    n.name = str_at(frame, name_slot);
+    n.argtypes = list_at(frame, types_slot);
+    n.query = Box::new(query);
+    Some(Node::PrepareStmt(Box::new(n)))
+}
+
+/// `ExecuteStmt: EXECUTE name params`。
+pub fn execute(frame: &mut Frame, name_slot: usize, params_slot: usize) -> Node {
+    let mut n = ast::ExecuteStmt::default();
+    n.name = str_at(frame, name_slot);
+    n.params = list_at(frame, params_slot);
+    Node::ExecuteStmt(Box::new(n))
+}
+
+/// `ExecuteStmt` 的 `CREATE [OptTemp] TABLE [IF NOT EXISTS] target AS
+/// EXECUTE name params opt_with_data` 形态（上游 cram 进 `CreateTableAsStmt`）。
+/// 失败返回 `(消息, 槽位)`，动作侧 `yyerror + YYERROR`。
+#[allow(clippy::too_many_arguments)]
+pub fn execute_ctas(
+    frame: &mut Frame,
+    temp_slot: usize,
+    target_slot: usize,
+    name_slot: usize,
+    params_slot: usize,
+    with_data_slot: usize,
+    if_not_exists: bool,
+) -> Result<Node, (&'static str, usize)> {
+    if ival_at(frame, temp_slot) != ('p' as i64) {
+        return Err(("CREATE TEMP/UNLOGGED TABLE AS EXECUTE is not supported", temp_slot));
+    }
+    // `create_as_target` 走 `<into>` 通道（Option<Box<Node>>）。
+    let into = match frame[target_slot - 1].into.take() {
+        Some(node) => match *node {
+            Node::IntoClause(b) => *b,
+            _ => return Err(("CREATE TABLE AS target is not supported", target_slot)),
+        },
+        None => return Err(("CREATE TABLE AS target is not supported", target_slot)),
+    };
+    let mut ex = ast::ExecuteStmt::default();
+    ex.name = str_at(frame, name_slot);
+    ex.params = list_at(frame, params_slot);
+    let mut into = into;
+    into.rel.relpersistence = 'p';
+    into.skip_data = !bool_at(frame, with_data_slot);
+    let mut n = ast::CreateTableAsStmt::default();
+    n.query = Box::new(Node::ExecuteStmt(Box::new(ex)));
+    n.into = Box::new(Node::IntoClause(Box::new(into)));
+    n.objtype = ast::ObjectType::Table;
+    n.is_select_into = false;
+    n.if_not_exists = if_not_exists;
+    Ok(Node::CreateTableAsStmt(Box::new(n)))
+}
+
+/// `DeallocateStmt`（`None` = DEALLOCATE ALL）。
+pub fn deallocate(frame: &mut Frame, name_slot: Option<usize>) -> Node {
+    let mut n = ast::DeallocateStmt::default();
+    if let Some(s) = name_slot {
+        n.name = Some(str_at(frame, s));
+    }
+    Node::DeallocateStmt(Box::new(n))
+}
+
+// ---- LISTEN / NOTIFY / UNLISTEN / DISCARD --------------------------------
+
+pub fn listen(frame: &mut Frame, name_slot: usize) -> Node {
+    let mut n = ast::ListenStmt::default();
+    n.conditionname = str_at(frame, name_slot);
+    Node::ListenStmt(Box::new(n))
+}
+
+pub fn notify(frame: &mut Frame, name_slot: usize, payload_slot: usize) -> Node {
+    let mut n = ast::NotifyStmt::default();
+    n.conditionname = str_at(frame, name_slot);
+    let payload = str_at(frame, payload_slot);
+    if !payload.is_empty() {
+        n.payload = Some(payload);
+    }
+    Node::NotifyStmt(Box::new(n))
+}
+
+pub fn unlisten(frame: &mut Frame, name_slot: Option<usize>) -> Node {
+    let mut n = ast::UnlistenStmt::default();
+    if let Some(s) = name_slot {
+        n.conditionname = Some(str_at(frame, s));
+    }
+    Node::UnlistenStmt(Box::new(n))
+}
+
+pub fn discard(target: ast::DiscardMode) -> Node {
+    let mut n = ast::DiscardStmt::default();
+    n.target = target;
+    Node::DiscardStmt(Box::new(n))
+}
+
+// ---- LOCK -----------------------------------------------------------------
+
+pub fn lock(frame: &mut Frame, rels_slot: usize, mode_slot: usize, nowait_slot: usize) -> Node {
+    let mut n = ast::LockStmt::default();
+    n.relations = list_at(frame, rels_slot);
+    n.mode = ival_at(frame, mode_slot) as i32;
+    n.nowait = bool_at(frame, nowait_slot);
+    Node::LockStmt(Box::new(n))
+}
+
+/// `relation_expr_list`（`RangeVar` 列表）。
+pub fn range_list(frame: &mut Frame, first_slot: usize, rest_slot: Option<usize>, rest_item_slot: Option<usize>) -> Vec<Node> {
+    let first = range_at(frame, first_slot);
+    let mut list = vec![Node::RangeVar(first)];
+    if let (Some(s), Some(item)) = (rest_slot, rest_item_slot) {
+        list = list_at(frame, s);
+        let rv = range_at(frame, item);
+        list.push(Node::RangeVar(rv));
+    }
+    list
+}
+
+// ---- SEQUENCE ----------------------------------------------------------------
+
+pub fn create_seq(frame: &mut Frame, persistence_slot: usize, seq_slot: usize, options_slot: usize, if_not_exists: bool) -> Node {
+    let persistence = ival_at(frame, persistence_slot);
+    let mut seq = range_at(frame, seq_slot);
+    seq.relpersistence = persistence as u8 as char;
+    let mut n = ast::CreateSeqStmt::default();
+    n.sequence = seq;
+    n.options = list_at(frame, options_slot);
+    n.owner_id = 0;
+    n.if_not_exists = if_not_exists;
+    Node::CreateSeqStmt(Box::new(n))
+}
+
+pub fn alter_seq(frame: &mut Frame, seq_slot: usize, options_slot: usize, missing_ok: bool) -> Node {
+    let mut n = ast::AlterSeqStmt::default();
+    n.sequence = range_at(frame, seq_slot);
+    n.options = list_at(frame, options_slot);
+    n.missing_ok = missing_ok;
+    Node::AlterSeqStmt(Box::new(n))
+}
+
+/// `SeqOptElem`（`makeDefElem` 镜像；无值选项 arg = `Node::Empty`）。
+pub fn seq_opt_elem(name: &str, arg: Node, loc: i32) -> Node {
+    ast::make_def_elem(name, arg, loc)
+}
+
+pub fn seq_opt_elem_node(frame: &mut Frame, name: &str, arg_slot: usize, loc: i32) -> Node {
+    let arg = node_at(frame, arg_slot);
+    ast::make_def_elem(name, arg, loc)
+}
+
+pub fn seq_opt_elem_typnam(frame: &mut Frame, name: &str, arg_slot: usize, loc: i32) -> Node {
+    let tn = typnam_at(frame, arg_slot);
+    ast::make_def_elem(name, Node::TypeName(Box::new(tn)), loc)
+}
+
+pub fn seq_opt_elem_list(frame: &mut Frame, name: &str, arg_slot: usize, loc: i32) -> Node {
+    let parts = list_at(frame, arg_slot);
+    ast::make_def_elem(name, Node::List(parts), loc)
+}
+
+pub fn seq_opt_cycle(frame: &mut Frame, positive: bool, loc: i32) -> Node {
+    ast::make_def_elem("cycle", ast::make_boolean(positive), loc)
+}
+
+/// `NumericOnly` 的 FCONST 形态（槽位版）。
+pub fn numeric_float_at(frame: &mut Frame, s_slot: usize, negate: bool, loc: i32) -> Node {
+    let s = str_at(frame, s_slot);
+    numeric_float(s, negate, loc)
+}
+
+/// `NumericOnly` 的 SignedIconst 形态（`makeInteger`，槽位版）。
+pub fn numeric_int_at(frame: &Frame, v_slot: usize, loc: i32) -> Node {
+    ast::make_int_const(ival_at(frame, v_slot), loc)
+}
+
+/// `NumericOnly` 的 FCONST 形态（保留原文；带符号按上游 `doNegateFloat`）。
+pub fn numeric_float(mut s: String, negate: bool, loc: i32) -> Node {
+    if negate {
+        if s.starts_with('+') {
+            s = s[1..].to_string();
+        }
+        if s.starts_with('-') {
+            s = s[1..].to_string();
+        } else {
+            s = format!("-{s}");
+        }
+    }
+    let mut c = ast::AConst::default();
+    c.fval = Some(s);
+    c.location = loc;
+    Node::AConst(c)
+}
+
+// ---- CREATE SCHEMA / RoleSpec --------------------------------------------------
+
+pub fn create_schema(
+    frame: &mut Frame,
+    name_slot: usize,
+    auth_slot: Option<usize>,
+    elts_slot: usize,
+    if_not_exists: bool,
+) -> Option<Node> {
+    let elts = list_at(frame, elts_slot);
+    // 本镜像不含内嵌子语句形态：非空元素表一律 None（上游仅对 IF NOT EXISTS
+    // 形态有专属报错，动作侧按位置区分文案）。
+    let sname = str_at(frame, name_slot);
+    let mut n = ast::CreateSchemaStmt::default();
+    n.schemaname = if sname.is_empty() { None } else { Some(sname) };
+    if let Some(s) = auth_slot {
+        n.authrole = Box::new(node_at(frame, s));
+    }
+    if !elts.is_empty() {
+        return None;
+    }
+    n.schema_elts = elts;
+    n.if_not_exists = if_not_exists;
+    Some(Node::CreateSchemaStmt(Box::new(n)))
+}
+
+/// `RoleSpec: NonReservedWord`（"public" 特判；"none" 上游保留名报错 →
+/// 返回 `None`，动作侧同文案拒绝）。
+pub fn role_spec_word(frame: &mut Frame, name_slot: usize, loc: i32) -> Option<Node> {
+    let name = name_from(frame, name_slot);
+    if name == "public" {
+        Some(Node::RoleSpec(ast::RoleSpec {
+            roletype: ast::RoleSpecType::Public,
+            rolename: None,
+            location: loc,
+        }))
+    } else if name == "none" {
+        None
+    } else {
+        Some(Node::RoleSpec(ast::RoleSpec {
+            roletype: ast::RoleSpecType::Cstring,
+            rolename: Some(name),
+            location: loc,
+        }))
+    }
+}
+
+pub fn role_spec(kind: ast::RoleSpecType, loc: i32) -> Node {
+    Node::RoleSpec(ast::RoleSpec {
+        roletype: kind,
+        rolename: None,
+        location: loc,
+    })
+}
+
+pub fn auth_ident(frame: &mut Frame, from_slot: Option<usize>, loc: i32) -> Node {
+    match from_slot {
+        Some(s) => node_at(frame, s),
+        None => role_spec(ast::RoleSpecType::CurrentUser, loc),
+    }
+}
+
+// ---- 通用列表/包装 -----------------------------------------------------------------
+
+pub fn list1_node(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    vec![node_at(frame, slot)]
+}
+
+pub fn list_push(frame: &mut Frame, list_slot: usize, item_slot: usize) -> Vec<Node> {
+    let mut list = list_at(frame, list_slot);
+    let item = node_at(frame, item_slot);
+    list.push(item);
+    list
+}
+
+pub fn list1_str(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    let s = str_at(frame, slot);
+    vec![Node::String(s)]
+}
+
+pub fn list_push_str(frame: &mut Frame, list_slot: usize, item_slot: usize) -> Vec<Node> {
+    let mut list = list_at(frame, list_slot);
+    let s = str_at(frame, item_slot);
+    list.push(Node::String(s));
+    list
+}
+
+pub fn list1_typnam(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    let tn = typnam_at(frame, slot);
+    vec![Node::TypeName(Box::new(tn))]
+}
+
+pub fn list_push_typnam(frame: &mut Frame, list_slot: usize, item_slot: usize) -> Vec<Node> {
+    let mut list = list_at(frame, list_slot);
+    let tn = typnam_at(frame, item_slot);
+    list.push(Node::TypeName(Box::new(tn)));
+    list
+}
+
+pub fn range_list1(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    let rv = range_at(frame, slot);
+    vec![Node::RangeVar(rv)]
+}
+
+/// `NumericOnly` 的 SignedIconst 形态（`makeInteger`）。
+pub fn numeric_int(v: i64, loc: i32) -> Node {
+    ast::make_int_const(v, loc)
+}
+
+/// `zone_value` / `var_value` 的字符串常量形态（`makeStringConst`）。
+pub fn string_const(frame: &mut Frame, slot: usize, loc: i32) -> Node {
+    let s = str_at(frame, slot);
+    ast::make_string_const(&s, loc)
+}
+
+/// `zone_value: ConstInterval Sconst opt_interval`（`makeStringConstCast`；
+/// typmods 取 `<list>` 槽——字段限定形态已在 `opt_interval` 内显式拒绝，
+/// 非空只可能是后续新形态，原样携带）。
+pub fn interval_string_const(frame: &mut Frame, tn_slot: usize, s_slot: usize, typmods_slot: usize, loc: i32) -> Node {
+    let mut tn = typnam_at(frame, tn_slot);
+    tn.typmods = list_at(frame, typmods_slot);
+    let s = str_at(frame, s_slot);
+    ast::make_string_const_cast(s, loc, tn)
+}
+
+/// `utility_option_arg`：`opt_boolean_or_string` → `makeString`。
+pub fn string_node(frame: &mut Frame, slot: usize) -> Node {
+    let s = str_at(frame, slot);
+    Node::String(s)
+}
+
+/// `utility_option_elem`：`makeDefElem(name, arg, @1)`。
+pub fn utility_option_elem(frame: &mut Frame, name_slot: usize, arg_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    let arg = node_at(frame, arg_slot);
+    ast::make_def_elem(&name, arg, loc)
+}
+
+/// `var_name '.' ColId`。
+pub fn dotted_name(frame: &mut Frame, a_slot: usize, b_slot: usize) -> String {
+    let a = str_at(frame, a_slot);
+    let b = str_at(frame, b_slot);
+    format!("{a}.{b}")
+}
+
+/// `NonReservedWord` 族（IDENT/关键字类别 → 字符串）。
+///
+/// `$1` 可能是 IDENT token（载荷在 `<str>` 槽）或 unreserved/col_name/
+/// type_func_name 关键字 token（载荷在 `<keyword>` 槽——上游 `pstrdup($1)`
+/// 由 bison 按 %type 做通道转换；本辅助手动做同样的事：`.str` 为空即取
+/// `.keyword`。合法标识符非空，空 `.str` 只可能是关键字 token）。
+pub fn name_from(frame: &mut Frame, slot: usize) -> String {
+    if frame[slot - 1].str.is_empty() {
+        ::std::mem::take(&mut frame[slot - 1].keyword)
+    } else {
+        ::std::mem::take(&mut frame[slot - 1].str)
+    }
+}
+
+/// `SET a = 1, b = 'x'` 里 `var_value` 的数值形态（`makeAConst`）。
+pub fn value_node(frame: &mut Frame, slot: usize) -> Node {
+    node_at(frame, slot)
+}
