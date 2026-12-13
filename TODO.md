@@ -35,12 +35,15 @@
     账本 `docs/ACTION-TRANSLATION.md`；切片 golden 见 `tests/pg_*_roundtrip.rs`
     （第十四片：`tests/pg_ddl_advanced_roundtrip.rs`；第十五片：
     `tests/pg_types_roundtrip.rs`）。
-  - 下一步（PG）：`SIMILAR TO`/`IS [NOT] DISTINCT FROM`/
-    `AT TIME ZONE`、`COALESCE`/`NULLIF`/`EXTRACT` 等 SQL 特殊函数语法、
-    `ANY`/`ALL` 数组形态、CTE `SEARCH`/`CYCLE` 与递归体、`WHERE CURRENT OF`；
-    剩余 DDL（分区/INHERITS/ON COMMIT/TABLESPACE/`EXCLUDE`/`UNIQUE USING
-    INDEX`/`NOT VALID`/`NO INHERIT` 约束属性/opclass 参数 `WITH (…)`/
-    其余 ALTER 子命令）、utility/事务族。
+  - 下一步（PG）：
+    - [ ] `SIMILAR TO`/`IS [NOT] DISTINCT FROM`/`AT TIME ZONE`、
+      `COALESCE`/`NULLIF`/`EXTRACT` 等 SQL 特殊函数语法
+    - [ ] `ANY`/`ALL` 数组形态、CTE `SEARCH`/`CYCLE` 与递归体、
+      `WHERE CURRENT OF`
+    - [ ] 剩余 DDL（分区/INHERITS/ON COMMIT/TABLESPACE/`EXCLUDE`/
+      `UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT` 约束属性/
+      opclass 参数 `WITH (…)`/其余 ALTER 子命令）
+    - [ ] utility/事务族
   - 验收：PG 16 常用语句（SELECT/DML/DDL/CTE/窗口/事务）AST 与上游 `pg_query` 对齐；
     golden 语料 + 错误位置测试。
 
@@ -228,92 +231,51 @@
   - 验收：目录/依赖边界 + oracle 测试说明。
 
 - [ ] **PP10b PG 动作族直译**
-  - 现状（2026-12-12 第十三片）：已直译 **464** 条规则（首片 16 + 第二片 28 +
-    第三片 28 + 第四片 61 + 第五片 JOIN 13 + 第六片表达式 62 + 第七片集合运算/
-    括号 6 + 第八片 DML 30 + 第九片 CTE/子查询 24 + 第十片 DDL 111 +
-    第十一片 CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 36 +
-    第十二片窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 30 +
-    第十三片 NATURAL/USING、UPDATE FROM/行赋值、DELETE USING、ON CONFLICT、
-    DROP INDEX/VIEW 19），另有 **149** 条未译动作改为显式拒绝
-    （`yyerror` + `YYERROR`），账本见
-    [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)。
-    `pg::parse()` 返回 `ParseTree`，覆盖 `SELECT` 的整数/浮点/字符串/位串/
-    布尔/NULL 常量、列引用（`col`/`schema.col`/`t.*`）、target 别名
-    （`AS ColLabel`/`BareColLabel`）、`SELECT *`、FROM（裸表 /
-    `schema.t` / `db.schema.t` / `AS` 与裸别名 / `ONLY` / 逗号列表 +
-    `CROSS JOIN` / `[INNER] JOIN … ON` / `LEFT|RIGHT|FULL [OUTER] JOIN … ON`
-    / 括号连接树 / 连接别名 / 链式连接）、
-    `WHERE`/`ON`/`HAVING`/`ORDER BY`/`GROUP BY`/`LIMIT` 的表达式
-    （常量、列引用、6 种比较、`AND`/`OR`/`NOT`、`IS [NOT] NULL`、
-    `[NOT] IN (…)`、`[NOT] BETWEEN [SYMMETRIC]`、`[NOT] LIKE/ILIKE [ESCAPE]`、
-    `+ - * / %` 与一元 `+/-`、通用函数调用 `f(...)`/`count(*)`）、
-    `SELECT DISTINCT [ON (…)]`、`GROUP BY [DISTINCT]`/`HAVING`、
-    `ORDER BY … [ASC|DESC] [NULLS FIRST|LAST]`、
-    `LIMIT`/`OFFSET`（含 `LIMIT ALL`、`FETCH FIRST … ONLY/WITH TIES`，
-    无计数 FETCH 保留 `location=-1`）、集合运算
-    （`UNION [ALL|DISTINCT]` / `INTERSECT [ALL]` / `EXCEPT [ALL]`，
-    含优先级/结合性与括号操作数，ORDER BY/LIMIT 作用于整个集合运算）、
-    括号 SELECT（`select_with_parens`，多层括号）、
-    DML（`INSERT INTO t [(cols)] VALUES …/SELECT … [RETURNING …]`、
-    `UPDATE t SET col = expr, … [WHERE …] [RETURNING …]`、
-    `DELETE FROM t [WHERE …] [RETURNING …]`，`VALUES`/`valuesLists` 已建模）、
-    `WITH [RECURSIVE]` / CTE、FROM 子查询、标量/`EXISTS`/`IN (subquery)`，
-    以及基础 DDL（`CREATE TABLE [IF NOT EXISTS] [schema.]tbl (col type
-    [NOT NULL|NULL] [DEFAULT expr] [PRIMARY KEY] [UNIQUE], …, PRIMARY KEY
-    (cols), UNIQUE (cols))`、`CREATE [UNIQUE] INDEX [IF NOT EXISTS] [name]
-    ON tbl (col [ASC|DESC] [NULLS FIRST|LAST], …)`、`DROP TABLE [IF EXISTS]
-    tbl[, …] [CASCADE|RESTRICT]`、`ALTER TABLE [IF EXISTS] tbl ADD|DROP
-    [COLUMN] …`；类型白名单 `INT/INTEGER/BIGINT/SMALLINT/BOOLEAN/BOOL/TEXT/
-    VARCHAR(n)/NUMERIC(p,s)/DATE/TIMESTAMP/UUID`），
-    以及第十一片表达式（`CASE` 简单/搜索、`CAST(expr AS type)` 与 `expr::type`、
-    `COLLATE`、`ROW(…)`/隐式 `(a, b)` 行构造器、类型化字面量
-    `DATE/TIMESTAMP[(p)]/NUMERIC(p,s)/VARCHAR/TEXT/BOOL/UUID/INTEGER '…'`、
-    `IS [NOT] TRUE|FALSE|UNKNOWN`、`^`），
-    以及第十二片窗口（`OVER ()` / `OVER (PARTITION BY … [ORDER BY …]
-    [frame])` / `OVER w`、`WINDOW w AS (…)` 与继承 `OVER (w …)`、
-    frame `ROWS/RANGE/GROUPS` + `BETWEEN` + `UNBOUNDED/PRECEDING/FOLLOWING/
-    CURRENT ROW` + `EXCLUDE`、`FILTER (WHERE …)`、聚合 `DISTINCT`/`ALL`、
-    `WITHIN GROUP (ORDER BY …)`、窗口函数在投影/`ORDER BY`）；
-    位置均为字节偏移。
-    `NATURAL JOIN`/`JOIN … USING`/子查询/函数表/列别名表、`TABLE`
-    语句、SIMILAR/`IS DISTINCT`/`AT TIME ZONE`/`IS DOCUMENT` 等未译表达式族、
-    `BIT`/`INTERVAL`/`TIME`/非白名单或带类型修饰符的类型化字面量、
-    `COALESCE` 等 SQL 特殊函数语法、`VARIADIC`/命名实参、
-    `WITH`/`INTO`/`FOR UPDATE|SHARE`/`ORDER BY USING`/grouping set 族/
-    `LIMIT #,#` 显式拒绝；
-    DML 侧 `WITH`/`ON CONFLICT`/`OVERRIDING`/`DEFAULT VALUES`/
-    `UPDATE … FROM`/`DELETE … USING`/`WHERE CURRENT OF`/多列赋值/
-    目标列下标显式拒绝。
-    `pg::unparse()`（`src/dialect/pg/unparse.rs`）对同一子集做 canonical 重建
-    （优先级感知的括号最小化，含集合运算优先级与操作数括号；`TypeCast` 按
-    `location` 保留 `CAST`/`::`/类型化字面量三种书写形态），
-    `parse -> unparse -> parse` AST 同构测试在
-    `tests/pg_consts_roundtrip.rs`（13 例）、
-    `tests/pg_from_where_roundtrip.rs`（16 例）、
-    `tests/pg_distinct_order_limit.rs`（19 例）、
-    `tests/pg_join_roundtrip.rs`（12 例）、
-    `tests/pg_expr_roundtrip.rs`（16 例，含负例 span/显式拒绝）、
-    `tests/pg_setop_roundtrip.rs`（10 例，集合运算/括号 SELECT）、
-    `tests/pg_dml_roundtrip.rs`（12 例，INSERT/UPDATE/DELETE + VALUES）、
-    `tests/pg_cte_subquery_roundtrip.rs`（17 例，CTE/子查询）、
-    `tests/pg_ddl_roundtrip.rs`（15 例，CREATE TABLE/INDEX、DROP、ALTER）、
-    `tests/pg_case_cast_roundtrip.rs`（14 例，CASE/CAST/`::`/COLLATE/行/类型化
-    字面量/IS TRUE/`^`）与
-    `tests/pg_window_roundtrip.rs`（17 例，窗口/命名窗口/frame/FILTER/
-    DISTINCT/WITHIN GROUP + 负例）与
-    `tests/pg_dml_join_ext_roundtrip.rs`（13 例，NATURAL/USING、UPDATE FROM/
-    行赋值、DELETE USING、ON CONFLICT、DROP INDEX/VIEW + 负例）。
-    其余 **1,564** 个动作臂仍是注释桩（未译 = bison 默认 `$$ = $1`，会静默丢语义）；
-    DDL 非 ADD/DROP 的 `ALTER TABLE` 子命令等由父规则校验统一拒绝。
-  - 要求：按规则族把 C 动作译成 Rust（`RULE_C_ACTION`/`RULE_TEXT` 对照），逐批
-    golden 驱动；每批一个原子提交。下一批建议：`SIMILAR TO`/
-    `IS [NOT] DISTINCT FROM`/`AT TIME ZONE`/`COALESCE` 等 SQL 特殊函数语法 →
-    子查询 `ANY`/`ALL` 数组形态 → 剩余 DDL（`CHECK`/`FOREIGN KEY`/
-    生成列/分区/`CREATE VIEW`/`CREATE TABLE AS`）。
-  - 验收：PG 常用语句 AST 非空且与上游语义一致；未译产生式必须显式 Unsupported，
-    禁止静默空值（当前 v0 桩行为待收敛；下标族、FROM 非裸表族、未译
-    a_expr/c_expr 族、第四/五片子句族、高级类型/类型化字面量族与 DDL 高级
-    子句已显式拒绝）。
+  - 已完成切片（golden 驱动，每片一个原子提交；逐臂明细见账本
+    [docs/ACTION-TRANSLATION.md](docs/ACTION-TRANSLATION.md)，golden 见
+    `tests/pg_*_roundtrip.rs`）：
+    - [x] 首片~四片：SELECT 常量/列引用/别名/`*`、FROM/WHERE、
+      DISTINCT/ORDER BY/LIMIT/OFFSET/GROUP BY/HAVING、JOIN 族
+    - [x] 五~七片：表达式族（布尔/谓词/算术/函数调用）、集合运算与
+      括号 SELECT、DML（INSERT/UPDATE/DELETE + VALUES）
+    - [x] 八~十片：CTE（`WITH [RECURSIVE]`）与子查询（FROM/标量/EXISTS/
+      `IN (subquery)`）、基础 DDL（CREATE TABLE/INDEX、DROP、ALTER
+      ADD/DROP COLUMN）
+    - [x] 十一片：CASE/`CAST`/`::`/COLLATE/行构造器/类型化字面量/
+      `IS TRUE` 族/`^`
+    - [x] 十二片：窗口（`OVER`/`WINDOW`/frame/EXCLUDE）/`FILTER`/
+      聚合 `DISTINCT`/`WITHIN GROUP`
+    - [x] 十三片：NATURAL/USING、UPDATE FROM/行赋值、DELETE USING、
+      ON CONFLICT/DEFAULT VALUES/OVERRIDING、DROP INDEX/VIEW
+    - [x] 十四片：高级 DDL（CHECK/FK/IDENTITY/CTAS/CREATE VIEW/索引选项
+      CONCURRENTLY·USING·INCLUDE·WHERE·表达式键·COLLATE/RENAME TO·COLUMN/
+      ALTER COLUMN TYPE·SET·DROP DEFAULT/ADD CONSTRAINT）
+    - [x] 十五片：类型矩阵（CHAR/CHARACTER、DECIMAL/NUMERIC/DEC、REAL/
+      DOUBLE PRECISION、TIME/TIMESTAMP [(p)] [WITH|WITHOUT TIME ZONE]/
+      SERIAL 族/BYTEA/JSON/INET/MONEY/INTERVAL/数组 `t[]`/`pg_catalog`
+      限定与用户定义类型）/列 `COLLATE`/`GENERATED ALWAYS AS (expr)
+      STORED`/`DEFERRABLE` 属性/`ALTER COLUMN SET|DROP NOT NULL`/
+      `RENAME CONSTRAINT`/索引 opclass
+  - 现状（2026-12-12 第十五片）：动作臂 2,185；直译 + 显式拒绝 704 臂；
+    `TODO(adapt)` 桩 1,481（生成物 `parser_gen.rs` 57,955 行，sha256
+    `05935ebe…`）。语料 667 条（627 checked + 40 gaps，快照
+    `tests/corpus/pg_compat.gaps`）。位置均为字节偏移；`pg::unparse()`
+    canonical 重建（优先级感知括号最小化，集合运算优先级与操作数括号，
+    `TypeCast` 按 `location` 保留三种书写形态，别名/限定类型 canonical 化）。
+  - 剩余（未译产生式必须显式 Unsupported，禁止静默空值；逐批 golden 驱动，
+    每批一个原子提交）：
+    - [ ] `SIMILAR TO`/`IS [NOT] DISTINCT FROM`/`AT TIME ZONE`/`IS DOCUMENT`
+    - [ ] `COALESCE`/`NULLIF`/`EXTRACT` 等 SQL 特殊函数语法
+    - [ ] 子查询 `ANY`/`ALL` 数组形态、`ARRAY (subquery)`、递归 CTE 体与
+      `SEARCH`/`CYCLE`
+    - [ ] `LATERAL`/函数表/列别名表、`TABLE` 语句、`WHERE CURRENT OF`、
+      `FOR UPDATE|SHARE`、`SELECT INTO`、grouping set 族、
+      `ORDER BY USING`、`LIMIT #,#`
+    - [ ] 剩余 DDL 拒绝面转正：分区/INHERITS/ON COMMIT/TABLESPACE/
+      `EXCLUDE`/`UNIQUE USING INDEX`/`NOT VALID`/`NO INHERIT`/opclass
+      参数 `WITH (…)`/其余 ALTER 子命令
+    - [ ] utility/事务族
+  - 验收：PG 常用语句 AST 非空且与上游语义一致；golden 语料 + 错误位置测试。
 
 - [ ] **PP10c MySQL 动作族直译（P2 首片 + WHERE + ORDER/LIMIT + JOIN + GROUP/聚合 + 集合运算 + DML + 算术/一元/普通函数片 + DDL 片 + CASE/CAST 片 + 查询组合片 + JOIN/DML 扩展片 + 窗口/关键字函数片 + DDL 类型片）**
   - 现状（2026-12-12，第十四片）：`parser_adapt.y` → `parser_gen.rs` 直出管线复用
