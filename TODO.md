@@ -39,8 +39,12 @@
     - [x] `SIMILAR TO`/`IS [NOT] DISTINCT FROM`/`AT TIME ZONE`、
       `COALESCE`/`NULLIF`/`GREATEST`/`LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/
       `POSITION`/`OVERLAY` 等 SQL 特殊函数语法（第十六片，2026-12-13）
-    - [ ] `CURRENT_DATE` 等值函数族、`XML*`/`JSON*`、`TREAT`/`NORMALIZE`/
-      `COLLATION FOR`（第十六片后仍显式拒绝的 SQL 特殊函数）
+    - [x] `CURRENT_DATE` 等 SQLValueFunction 族（15 op）、`IS [NOT]
+      DOCUMENT`、`IS [NOT] [NFC|NFD|NFKC|NFKD] NORMALIZED`、`TREAT`/
+      `NORMALIZE`/`COLLATION FOR`、SQL/XML 表达式族（XMLCONCAT/XMLELEMENT/
+      XMLFOREST/XMLPARSE/XMLPI/XMLROOT/XMLSERIALIZE/XMLEXISTS，XmlExpr/
+      XmlSerialize 节点）、legacy `json_object`（第十八片，2026-12-13；
+      SQL/JSON 构造器与 JSON_TABLE/XMLTABLE 保持显式拒绝）
     - [x] 递归 CTE 体、CTE `SEARCH`/`CYCLE`、`ANY`/`SOME`/`ALL` 子查询与
       `= ANY|ALL (expr)` 数组形态、`ARRAY (subquery)`、`WHERE CURRENT OF`
       （第十七片，2026-12-13）
@@ -329,8 +333,9 @@
       （第十六片，2026-12-13）
     - [x] `COALESCE`/`NULLIF`/`GREATEST`/`LEAST`/`EXTRACT`/`SUBSTRING`/
       `TRIM`/`POSITION`/`OVERLAY`（第十六片）
-    - [ ] `IS DOCUMENT`/`IS …NORMALIZED`、`CURRENT_DATE` 等值函数族、
-      `XML*`/`JSON*`、`TREAT`/`NORMALIZE`/`COLLATION FOR`
+    - [x] `IS DOCUMENT`/`IS …NORMALIZED`、`CURRENT_DATE` 等值函数族、
+      `XML*` 表达式族、`TREAT`/`NORMALIZE`/`COLLATION FOR`（第十八片，
+      2026-12-13）；SQL/JSON 构造器、`IS JSON`、JSON_TABLE/XMLTABLE 保持拒绝
     - [x] 递归 CTE 体、`SEARCH`/`CYCLE`、子查询 `ANY`/`ALL` 数组形态、
       `ARRAY (subquery)`（第十七片，2026-12-13）
     - [ ] `LATERAL`/函数表/列别名表、`TABLE` 语句、`WHERE CURRENT OF`、
