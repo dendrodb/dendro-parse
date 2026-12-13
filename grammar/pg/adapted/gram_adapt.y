@@ -259,7 +259,10 @@ use crate::dialect::pg::ast;
 
 %type <node>	TableElement TypedTableElement ConstraintElem TableFuncElement
 %type <node>	columnDef columnOptions
-%type <defelt>	def_elem reloption_elem old_aggr_elem operator_def_elem
+/* 第二十一片：reloption_elem 恒产出 DefElem 节点，走既有 <node> 通道
+ * （上游 <defelt> 不加 union 成员——见 DEVIATIONS D-42）。 */
+%type <defelt>	def_elem old_aggr_elem operator_def_elem
+%type <node>	reloption_elem
 %type <node>	def_arg columnElem where_clause where_or_current_clause
 				a_expr b_expr c_expr AexprConst indirection_el opt_slice_bound
 				columnref in_expr having_clause func_table xmltable array_expr
@@ -377,11 +380,14 @@ use crate::dialect::pg::ast;
 %type <boolean> opt_unique_null_treatment
 %type <ival>	generated_when override_kind
 %type <partspec>	PartitionSpec OptPartitionSpec
-%type <partelem>	part_elem
+/* 第二十一片：part_elem / PartitionBoundSpec / hash_partbound_elem 恒产出
+ * 节点，走既有 <node> 通道（上游 <partelem>/<partboundspec>/<defelt> 不加
+ * union 成员——见 DEVIATIONS D-42）。 */
+%type <node>	part_elem
 %type <list>		part_params
-%type <partboundspec> PartitionBoundSpec
+%type <node> PartitionBoundSpec
 %type <list>		hash_partbound
-%type <defelt>		hash_partbound_elem
+%type <node>		hash_partbound_elem
 
 %type <node>	json_format_clause_opt
 				json_value_expr
@@ -836,11 +842,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterTableStmt {
-// DDL 切片只支持 ALTER TABLE ADD/DROP COLUMN；其余 ALTER 变体（INDEX/VIEW/
-// SEQUENCE/… 与 PARTITION/TABLESPACE）的动作桩返回 Node::Empty，在此显式拒绝。
+// 第二十一片起支持 ALTER TABLE|INDEX 的已直译子命令集（含分区
+// ATTACH/DETACH）；其余 ALTER 变体（SEQUENCE/VIEW/MATERIALIZED VIEW/
+// FOREIGN TABLE 的 alter_table_cmds、ALL IN TABLESPACE）的动作桩返回
+// Node::Empty，在此显式拒绝。
 let node: ast::Node = $1;
 if !matches!(node, ast::Node::AlterTableStmt(_)) {
-    yyerror(&yyflocs[(1) - 1], "only ALTER TABLE ADD/DROP COLUMN is supported");
+    yyerror(&yyflocs[(1) - 1], "only ALTER TABLE/INDEX subcommands are supported");
     YYERROR();
 }
 $$ = node;
@@ -2709,8 +2717,7 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->objtype = OBJECT_TABLE;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_table_partition(&mut yyframe, 3, 4, ast::ObjectType::Table, false);
 }
 		|	ALTER TABLE IF_P EXISTS relation_expr partition_cmd
 				{
@@ -2722,8 +2729,7 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->objtype = OBJECT_TABLE;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_table_partition(&mut yyframe, 5, 6, ast::ObjectType::Table, true);
 }
 		|	ALTER TABLE ALL IN_P TABLESPACE name SET TABLESPACE name opt_nowait
 				{
@@ -2765,8 +2771,7 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->objtype = OBJECT_INDEX;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 3, 4, ast::ObjectType::Index, false);
 }
 		|	ALTER INDEX IF_P EXISTS qualified_name alter_table_cmds
 				{
@@ -2778,8 +2783,7 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->objtype = OBJECT_INDEX;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 5, 6, ast::ObjectType::Index, true);
 }
 		|	ALTER INDEX qualified_name index_partition_cmd
 				{
@@ -2791,8 +2795,13 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->objtype = OBJECT_INDEX;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let cmd: ast::Node = $4;
+let mut n = ast::AlterTableStmt::default();
+n.relation = $3;
+n.cmds = vec![cmd];
+n.objtype = ast::ObjectType::Index;
+n.missing_ok = false;
+$$ = ast::Node::AlterTableStmt(Box::new(n));
 }
 		|	ALTER INDEX ALL IN_P TABLESPACE name SET TABLESPACE name opt_nowait
 				{
@@ -2999,8 +3008,7 @@ partition_cmd:
 // C: 					n->def = (Node *) cmd;
 
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::partition_cmd(&mut yyframe, ast::AlterTableType::AttachPartition, 3, Some(4), false);
 }
 			/* ALTER TABLE <name> DETACH PARTITION <partition_name> [CONCURRENTLY] */
 			| DETACH PARTITION qualified_name opt_concurrently
@@ -3016,8 +3024,8 @@ partition_cmd:
 // C: 					n->def = (Node *) cmd;
 
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let concurrent: bool = $4;
+$$ = crate::dialect::pg::actions::partition_cmd(&mut yyframe, ast::AlterTableType::DetachPartition, 3, None, concurrent);
 }
 			| DETACH PARTITION qualified_name FINALIZE
 				{
@@ -3031,8 +3039,7 @@ partition_cmd:
 // C: 					cmd->concurrent = false;
 // C: 					n->def = (Node *) cmd;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::partition_cmd(&mut yyframe, ast::AlterTableType::DetachPartitionFinalize, 3, None, false);
 }
 		;
 
@@ -3051,8 +3058,7 @@ index_partition_cmd:
 // C: 					n->def = (Node *) cmd;
 
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::partition_cmd(&mut yyframe, ast::AlterTableType::AttachPartition, 3, None, false);
 }
 		;
 
@@ -3174,8 +3180,11 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_DropExpression;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DropExpression;
+n.name = Some($3);
+n.missing_ok = false;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> DROP EXPRESSION IF EXISTS */
 			| ALTER opt_column ColId DROP EXPRESSION IF_P EXISTS
@@ -3187,8 +3196,11 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->name = $3;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DropExpression;
+n.name = Some($3);
+n.missing_ok = true;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> SET STATISTICS <SignedIconst> */
 			| ALTER opt_column ColId SET STATISTICS SignedIconst
@@ -3258,8 +3270,11 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->name = $3;
 // C: 					n->def = (Node *) makeString($5);
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::SetStorage;
+n.name = Some($3);
+n.def = Box::new(ast::Node::String($5));
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> SET COMPRESSION <cm> */
 			| ALTER opt_column ColId SET column_compression
@@ -3468,8 +3483,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_ValidateConstraint;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::ValidateConstraint;
+n.name = Some($3);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> DROP CONSTRAINT IF EXISTS <name> [RESTRICT|CASCADE] */
 			| DROP CONSTRAINT IF_P EXISTS name opt_drop_behavior
@@ -3482,8 +3499,12 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->behavior = $6;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DropConstraint;
+n.name = Some($5);
+n.behavior = $6;
+n.missing_ok = true;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> DROP CONSTRAINT <name> [RESTRICT|CASCADE] */
 			| DROP CONSTRAINT name opt_drop_behavior
@@ -3496,8 +3517,12 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->behavior = $4;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DropConstraint;
+n.name = Some($3);
+n.behavior = $4;
+n.missing_ok = false;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> SET WITHOUT OIDS, for backward compat */
 			| SET WITHOUT OIDS
@@ -3565,8 +3590,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_EnableTrig;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableTrig;
+n.name = Some($3);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ENABLE ALWAYS TRIGGER <trig> */
 			| ENABLE_P ALWAYS TRIGGER name
@@ -3577,8 +3604,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_EnableAlwaysTrig;
 // C: 					n->name = $4;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableAlwaysTrig;
+n.name = Some($4);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ENABLE REPLICA TRIGGER <trig> */
 			| ENABLE_P REPLICA TRIGGER name
@@ -3589,8 +3618,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_EnableReplicaTrig;
 // C: 					n->name = $4;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableReplicaTrig;
+n.name = Some($4);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ENABLE TRIGGER ALL */
 			| ENABLE_P TRIGGER ALL
@@ -3600,8 +3631,9 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					n->subtype = AT_EnableTrigAll;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableTrigAll;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ENABLE TRIGGER USER */
 			| ENABLE_P TRIGGER USER
@@ -3611,8 +3643,9 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					n->subtype = AT_EnableTrigUser;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableTrigUser;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> DISABLE TRIGGER <trig> */
 			| DISABLE_P TRIGGER name
@@ -3623,8 +3656,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_DisableTrig;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DisableTrig;
+n.name = Some($3);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> DISABLE TRIGGER ALL */
 			| DISABLE_P TRIGGER ALL
@@ -3634,8 +3669,9 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					n->subtype = AT_DisableTrigAll;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DisableTrigAll;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> DISABLE TRIGGER USER */
 			| DISABLE_P TRIGGER USER
@@ -3645,8 +3681,9 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					n->subtype = AT_DisableTrigUser;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DisableTrigUser;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ENABLE RULE <rule> */
 			| ENABLE_P RULE name
@@ -3657,8 +3694,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_EnableRule;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableRule;
+n.name = Some($3);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ENABLE ALWAYS RULE <rule> */
 			| ENABLE_P ALWAYS RULE name
@@ -3669,8 +3708,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_EnableAlwaysRule;
 // C: 					n->name = $4;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableAlwaysRule;
+n.name = Some($4);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ENABLE REPLICA RULE <rule> */
 			| ENABLE_P REPLICA RULE name
@@ -3681,8 +3722,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_EnableReplicaRule;
 // C: 					n->name = $4;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableReplicaRule;
+n.name = Some($4);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> DISABLE RULE <rule> */
 			| DISABLE_P RULE name
@@ -3693,8 +3736,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_DisableRule;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DisableRule;
+n.name = Some($3);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> INHERIT <parent> */
 			| INHERIT qualified_name
@@ -3814,8 +3859,10 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_ReplicaIdentity;
 // C: 					n->def = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::ReplicaIdentity;
+n.def = Box::new($3);
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> ENABLE ROW LEVEL SECURITY */
 			| ENABLE_P ROW LEVEL SECURITY
@@ -3825,8 +3872,9 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					n->subtype = AT_EnableRowSecurity;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::EnableRowSecurity;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> DISABLE ROW LEVEL SECURITY */
 			| DISABLE_P ROW LEVEL SECURITY
@@ -3836,8 +3884,9 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					n->subtype = AT_DisableRowSecurity;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::DisableRowSecurity;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> FORCE ROW LEVEL SECURITY */
 			| FORCE ROW LEVEL SECURITY
@@ -3847,8 +3896,9 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					n->subtype = AT_ForceRowSecurity;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::ForceRowSecurity;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			/* ALTER TABLE <name> NO FORCE ROW LEVEL SECURITY */
 			| NO FORCE ROW LEVEL SECURITY
@@ -3858,8 +3908,9 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					n->subtype = AT_NoForceRowSecurity;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::AlterTableCmd::default();
+n.subtype = ast::AlterTableType::NoForceRowSecurity;
+$$ = ast::Node::AlterTableCmd(Box::new(n));
 }
 			| alter_generic_options
 				{
@@ -3925,8 +3976,7 @@ replica_identity:
 // C: 					n->identity_type = REPLICA_IDENTITY_NOTHING;
 // C: 					n->name = NULL;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::replica_identity(&mut yyframe, ast::REPLICA_IDENTITY_NOTHING, None);
 }
 			| FULL
 				{
@@ -3936,8 +3986,7 @@ replica_identity:
 // C: 					n->identity_type = REPLICA_IDENTITY_FULL;
 // C: 					n->name = NULL;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::replica_identity(&mut yyframe, ast::REPLICA_IDENTITY_FULL, None);
 }
 			| DEFAULT
 				{
@@ -3947,8 +3996,7 @@ replica_identity:
 // C: 					n->identity_type = REPLICA_IDENTITY_DEFAULT;
 // C: 					n->name = NULL;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::replica_identity(&mut yyframe, ast::REPLICA_IDENTITY_DEFAULT, None);
 }
 			| USING INDEX name
 				{
@@ -3958,15 +4006,14 @@ replica_identity:
 // C: 					n->identity_type = REPLICA_IDENTITY_INDEX;
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::replica_identity(&mut yyframe, ast::REPLICA_IDENTITY_INDEX, Some(3));
 }
 ;
 
 reloptions:
 			'(' reloption_list ')'					{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 		;
 
@@ -3984,11 +4031,13 @@ $$ = Vec::new();
 reloption_list:
 			reloption_elem							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| reloption_list ',' reloption_elem		{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($3);
+$$ = list;
 }
 		;
 
@@ -3998,30 +4047,26 @@ reloption_elem:
 				{
 
 // C: 					$$ = makeDefElem($1, (Node *) $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::reloption_elem(&mut yyframe, 1, Some(3), (@1).first as i32);
 }
 			| ColLabel
 				{
 
 // C: 					$$ = makeDefElem($1, NULL, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::reloption_elem(&mut yyframe, 1, None, (@1).first as i32);
 }
 			| ColLabel '.' ColLabel '=' def_arg
 				{
 
 // C: 					$$ = makeDefElemExtended($1, $3, (Node *) $5,
 // C: 											 DEFELEM_UNSPEC, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::reloption_elem_ext(&mut yyframe, 1, 3, Some(5), (@1).first as i32);
 }
 			| ColLabel '.' ColLabel
 				{
 
 // C: 					$$ = makeDefElemExtended($1, $3, NULL, DEFELEM_UNSPEC, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::reloption_elem_ext(&mut yyframe, 1, 3, None, (@1).first as i32);
 }
 		;
 
@@ -4129,8 +4174,13 @@ PartitionBoundSpec:
 // C: 					n->location = @3;
 
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::partition_bound_hash(&mut yyframe, 5, (@3).first as i32) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(3) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 
 			/* a LIST partition */
@@ -4145,8 +4195,7 @@ PartitionBoundSpec:
 // C: 					n->location = @3;
 
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::partition_bound_list(&mut yyframe, 5, (@3).first as i32);
 }
 
 			/* a RANGE partition */
@@ -4162,8 +4211,7 @@ PartitionBoundSpec:
 // C: 					n->location = @3;
 
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::partition_bound_range(&mut yyframe, 5, 9, (@3).first as i32);
 }
 
 			/* a DEFAULT partition */
@@ -4176,8 +4224,7 @@ PartitionBoundSpec:
 // C: 					n->location = @1;
 
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::partition_bound_default((@1).first as i32);
 }
 		;
 
@@ -4186,8 +4233,7 @@ hash_partbound_elem:
 			{
 
 // C: 				$$ = makeDefElem($1, (Node *) makeInteger($2), @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::hash_partbound_elem(&mut yyframe, 1, 2, (@1).first as i32);
 }
 		;
 
@@ -4196,15 +4242,15 @@ hash_partbound:
 			{
 
 // C: 				$$ = list_make1($1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 		| hash_partbound ',' hash_partbound_elem
 			{
 
 // C: 				$$ = lappend($1, $3);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($3);
+$$ = list;
 }
 		;
 
@@ -4723,27 +4769,7 @@ CreateStmt:	CREATE OptTemp TABLE qualified_name '(' OptTableElementList ')'
 // C: 					n->tablespacename = $13;
 // C: 					n->if_not_exists = false;
 // C: 					$$ = (Node *) n;
-let persistence: i64 = $2;
-if persistence != ('p' as i64) {
-    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED TABLE is not supported");
-    YYERROR();
-}
-let mut relation: ast::RangeVar = $4;
-relation.relpersistence = 'p';
-relation.inh = true;
-let mut n = ast::CreateStmt::default();
-n.relation = relation;
-n.table_elts = $6;
-n.inh_relations = $8;
-n.part_spec = $9.unwrap_or_else(|| Box::new(ast::Node::Empty));
-n.of_typename = None;
-n.constraints = Vec::new();
-n.access_method = None;
-n.options = $11;
-n.oncommit = $12;
-n.tablespacename = None;
-n.if_not_exists = false;
-$$ = ast::Node::CreateStmt(Box::new(n));
+$$ = crate::dialect::pg::actions::create_table(&mut yyframe, 2, 4, 6, 8, 9, 10, 11, 12, 13, false);
 }
 		| CREATE OptTemp TABLE IF_P NOT EXISTS qualified_name '('
 			OptTableElementList ')' OptInherit OptPartitionSpec table_access_method_clause
@@ -4765,27 +4791,7 @@ $$ = ast::Node::CreateStmt(Box::new(n));
 // C: 					n->tablespacename = $16;
 // C: 					n->if_not_exists = true;
 // C: 					$$ = (Node *) n;
-let persistence: i64 = $2;
-if persistence != ('p' as i64) {
-    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED TABLE is not supported");
-    YYERROR();
-}
-let mut relation: ast::RangeVar = $7;
-relation.relpersistence = 'p';
-relation.inh = true;
-let mut n = ast::CreateStmt::default();
-n.relation = relation;
-n.table_elts = $9;
-n.inh_relations = $11;
-n.part_spec = $12.unwrap_or_else(|| Box::new(ast::Node::Empty));
-n.of_typename = None;
-n.constraints = Vec::new();
-n.access_method = None;
-n.options = $14;
-n.oncommit = $15;
-n.tablespacename = None;
-n.if_not_exists = true;
-$$ = ast::Node::CreateStmt(Box::new(n));
+$$ = crate::dialect::pg::actions::create_table(&mut yyframe, 2, 7, 9, 11, 12, 13, 14, 15, 16, true);
 }
 		| CREATE OptTemp TABLE qualified_name OF any_name
 			OptTypedTableElementList OptPartitionSpec table_access_method_clause
@@ -4856,8 +4862,7 @@ $$ = ast::Node::CreateStmt(Box::new(n));
 // C: 					n->tablespacename = $14;
 // C: 					n->if_not_exists = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_table_partition_of(&mut yyframe, 2, 4, 7, 8, 9, 10, 11, 12, 13, 14, false);
 }
 		| CREATE OptTemp TABLE IF_P NOT EXISTS qualified_name PARTITION OF
 			qualified_name OptTypedTableElementList PartitionBoundSpec OptPartitionSpec
@@ -4880,8 +4885,7 @@ $$ = ast::Node::CreateStmt(Box::new(n));
 // C: 					n->tablespacename = $17;
 // C: 					n->if_not_exists = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_table_partition_of(&mut yyframe, 2, 7, 10, 11, 12, 13, 14, 15, 16, 17, true);
 }
 		;
 
@@ -4961,11 +4965,11 @@ $$ = Vec::new();
 OptTypedTableElementList:
 			'(' TypedTableElementList ')'		{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY*/							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -4989,15 +4993,15 @@ TypedTableElementList:
 				{
 
 // C: 					$$ = list_make1($1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| TypedTableElementList ',' TypedTableElement
 				{
 
 // C: 					$$ = lappend($1, $3);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($3);
+$$ = list;
 }
 		;
 
@@ -5020,11 +5024,11 @@ $$ = $1;
 TypedTableElement:
 			columnOptions						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| TableConstraint					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -5053,6 +5057,8 @@ columnDef:	ColId Typename opt_column_storage opt_column_compression create_gener
 let mut n = ast::ColumnDef::default();
 n.colname = $1;
 n.type_name = Some($2);
+let storage_name: String = $3;
+n.storage_name = if storage_name.is_empty() { None } else { Some(storage_name) };
 n.compression = None;
 n.inhcount = 0;
 n.is_local = true;
@@ -5106,8 +5112,13 @@ columnOptions:	ColId ColQualList
 // C: 									 yyscanner);
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::column_options(&mut yyframe, 1, 2, (@1).first as i32) {
+    Ok(node) => $$ = node,
+    Err(()) => {
+        yyerror(&yyflocs[(1) - 1], "multiple COLLATE clauses not allowed");
+        YYERROR();
+    }
+}
 }
 				| ColId WITH OPTIONS ColQualList
 				{
@@ -5128,8 +5139,13 @@ columnOptions:	ColId ColQualList
 // C: 									 yyscanner);
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::column_options(&mut yyframe, 1, 4, (@1).first as i32) {
+    Ok(node) => $$ = node,
+    Err(()) => {
+        yyerror(&yyflocs[(1) - 1], "multiple COLLATE clauses not allowed");
+        YYERROR();
+    }
+}
 }
 		;
 
@@ -5161,21 +5177,18 @@ $$ = String::new();
 column_storage:
 			STORAGE ColId							{
 // C:  $$ = $2;
-yyerror(&yyflocs[(1) - 1], "COLUMN STORAGE is not supported");
-YYERROR();
+$$ = $2;
 }
 			| STORAGE DEFAULT						{
 // C:  $$ = pstrdup("default");
-yyerror(&yyflocs[(1) - 1], "COLUMN STORAGE is not supported");
-YYERROR();
+$$ = String::from("default");
 }
 		;
 
 opt_column_storage:
 			column_storage							{
 // C:  $$ = $1;
-// 非空形态在 column_storage 已显式拒绝；此臂不会到达。
-$$ = String::new();
+$$ = $1;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
@@ -5695,24 +5708,13 @@ ConstraintElem:
 // C: 								   &n->is_no_inherit, yyscanner);
 // C: 					n->initially_valid = !n->skip_validation;
 // C: 					$$ = (Node *) n;
-let cas: i64 = $5;
-let raw_expr: ast::Node = $3;
-// CHECK 不支持 DEFERRABLE 属性（NOT VALID / NO INHERIT 在 Spec 动作已拒绝）。
-if cas & (ast::CAS_DEFERRABLE | ast::CAS_NOT_DEFERRABLE
-    | ast::CAS_INITIALLY_DEFERRED | ast::CAS_INITIALLY_IMMEDIATE) != 0
-{
-    yyerror(&yyflocs[(5) - 1], "CHECK constraints cannot be DEFERRABLE");
-    YYERROR();
+match crate::dialect::pg::actions::constraint_check(&mut yyframe, 3, 5, (@1).first as i32) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(5) - 1], &msg);
+        YYERROR();
+    }
 }
-let mut c = ast::Constraint::default();
-c.contype = ast::ConstrType::Check;
-c.location = @1.first as i32;
-c.raw_expr = Box::new(raw_expr);
-c.cooked_expr = Box::new(ast::Node::Empty);
-c.skip_validation = false;
-c.is_no_inherit = false;
-c.initially_valid = true;
-$$ = ast::Node::Constraint(Box::new(c));
 }
 			| UNIQUE opt_unique_null_treatment '(' columnList ')' opt_c_include opt_definition OptConsTableSpace
 				ConstraintAttributeSpec
@@ -5733,23 +5735,15 @@ $$ = ast::Node::Constraint(Box::new(c));
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
 let nulls_distinct: bool = $2;
-let mut c = ast::Constraint::default();
-c.contype = ast::ConstrType::Unique;
-c.location = @1.first as i32;
-c.nulls_not_distinct = !nulls_distinct;
-c.keys = $4;
-c.including = $6;
-c.options = $7;
-c.indexname = None;
-c.indexspace = None;
-let cas: i64 = $9;
-c.deferrable = cas & ast::CAS_DEFERRABLE != 0;
-c.initdeferred = cas & ast::CAS_INITIALLY_DEFERRED != 0;
-if c.initdeferred && !c.deferrable {
-    yyerror(&yyflocs[(9) - 1], "constraint declared INITIALLY DEFERRED must be DEFERRABLE");
-    YYERROR();
+match crate::dialect::pg::actions::constraint_unique_pk(
+    &mut yyframe, false, nulls_distinct, 4, 6, 7, 8, 9, (@1).first as i32,
+) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(9) - 1], &msg);
+        YYERROR();
+    }
 }
-$$ = ast::Node::Constraint(Box::new(c));
 }
 			| UNIQUE ExistingIndex ConstraintAttributeSpec
 				{
@@ -5767,8 +5761,15 @@ $$ = ast::Node::Constraint(Box::new(c));
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "UNIQUE USING INDEX is not supported");
-YYERROR();
+match crate::dialect::pg::actions::constraint_using_index(
+    &mut yyframe, false, 2, 3, (@1).first as i32,
+) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(3) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 			| PRIMARY KEY '(' columnList ')' opt_c_include opt_definition OptConsTableSpace
 				ConstraintAttributeSpec
@@ -5787,22 +5788,15 @@ YYERROR();
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-let cas: i64 = $9;
-let mut c = ast::Constraint::default();
-c.contype = ast::ConstrType::Primary;
-c.location = @1.first as i32;
-c.keys = $4;
-c.including = $6;
-c.options = $7;
-c.indexname = None;
-c.indexspace = None;
-c.deferrable = cas & ast::CAS_DEFERRABLE != 0;
-c.initdeferred = cas & ast::CAS_INITIALLY_DEFERRED != 0;
-if c.initdeferred && !c.deferrable {
-    yyerror(&yyflocs[(9) - 1], "constraint declared INITIALLY DEFERRED must be DEFERRABLE");
-    YYERROR();
+match crate::dialect::pg::actions::constraint_unique_pk(
+    &mut yyframe, true, true, 4, 6, 7, 8, 9, (@1).first as i32,
+) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(9) - 1], &msg);
+        YYERROR();
+    }
 }
-$$ = ast::Node::Constraint(Box::new(c));
 }
 			| PRIMARY KEY ExistingIndex ConstraintAttributeSpec
 				{
@@ -5820,8 +5814,15 @@ $$ = ast::Node::Constraint(Box::new(c));
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(3) - 1], "PRIMARY KEY USING INDEX is not supported");
-YYERROR();
+match crate::dialect::pg::actions::constraint_using_index(
+    &mut yyframe, true, 3, 4, (@1).first as i32,
+) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(4) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 			| EXCLUDE access_method_clause '(' ExclusionConstraintList ')'
 				opt_c_include opt_definition OptConsTableSpace OptWhereClause
@@ -5843,8 +5844,15 @@ YYERROR();
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(1) - 1], "EXCLUDE constraint is not supported");
-YYERROR();
+match crate::dialect::pg::actions::constraint_exclude(
+    &mut yyframe, 2, 4, 6, 7, 8, 9, 10, (@1).first as i32,
+) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(10) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 			| FOREIGN KEY '(' columnList ')' REFERENCES qualified_name
 				opt_column_list key_match key_actions ConstraintAttributeSpec
@@ -5867,31 +5875,15 @@ YYERROR();
 // C: 								   yyscanner);
 // C: 					n->initially_valid = !n->skip_validation;
 // C: 					$$ = (Node *) n;
-let pktable: ast::RangeVar = $7;
-let fk_attrs: Vec<ast::Node> = $4;
-let pk_attrs: Vec<ast::Node> = $8;
-let match_code: i64 = $9;
-let actions: ast::KeyActions = $10;
-let cas: i64 = $11;
-let mut c = ast::Constraint::default();
-c.contype = ast::ConstrType::Foreign;
-c.location = @1.first as i32;
-c.pktable = Some(pktable);
-c.fk_attrs = fk_attrs;
-c.pk_attrs = pk_attrs;
-c.fk_matchtype = char::from_u32(match_code as u32).unwrap_or(ast::FKCONSTR_MATCH_SIMPLE);
-c.fk_upd_action = actions.update_action.action;
-c.fk_del_action = actions.delete_action.action;
-c.fk_del_set_cols = actions.delete_action.cols;
-c.deferrable = cas & ast::CAS_DEFERRABLE != 0;
-c.initdeferred = cas & ast::CAS_INITIALLY_DEFERRED != 0;
-if c.initdeferred && !c.deferrable {
-    yyerror(&yyflocs[(11) - 1], "constraint declared INITIALLY DEFERRED must be DEFERRABLE");
-    YYERROR();
+match crate::dialect::pg::actions::constraint_foreign_key(
+    &mut yyframe, 7, 4, 8, 9, 10, 11, (@1).first as i32,
+) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(11) - 1], &msg);
+        YYERROR();
+    }
 }
-c.skip_validation = false;
-c.initially_valid = true;
-$$ = ast::Node::Constraint(Box::new(c));
 }
 		;
 
@@ -5981,12 +5973,14 @@ $$ = ast::FKCONSTR_MATCH_SIMPLE as i64;
 ExclusionConstraintList:
 			ExclusionConstraintElem					{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| ExclusionConstraintList ',' ExclusionConstraintElem
 													{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.extend($3);
+$$ = list;
 }
 		;
 
@@ -5994,27 +5988,25 @@ ExclusionConstraintElem: index_elem WITH any_operator
 			{
 
 // C: 				$$ = list_make2($1, $3);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::exclusion_elem(&mut yyframe, 1, 3);
 }
 			/* allow OPERATOR() decoration for the benefit of ruleutils.c */
 			| index_elem WITH OPERATOR '(' any_operator ')'
 			{
 
 // C: 				$$ = list_make2($1, $5);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::exclusion_elem(&mut yyframe, 1, 5);
 }
 		;
 
 OptWhereClause:
 			WHERE '(' a_expr ')'					{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $3;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -6199,8 +6191,7 @@ $$ = n;
 
 OptInherit: INHERITS '(' qualified_name_list ')'	{
 // C:  $$ = $3;
-yyerror(&yyflocs[(1) - 1], "INHERITS is not supported");
-YYERROR();
+$$ = $3;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
@@ -6211,8 +6202,7 @@ $$ = Vec::new();
 /* Optional partition key specification */
 OptPartitionSpec: PartitionSpec	{
 // C:  $$ = $1;
-// PARTITION BY 在 PartitionSpec 动作里已显式拒绝；此臂不会到达。
-$$ = None;
+$$ = $1;
 }
 			| /*EMPTY*/			{
 // C:  $$ = NULL;
@@ -6230,19 +6220,25 @@ PartitionSpec: PARTITION BY ColId '(' part_params ')'
 // C: 					n->location = @1;
 
 // C: 					$$ = n;
-yyerror(&yyflocs[(1) - 1], "PARTITION BY is not supported");
-YYERROR();
-$$ = None;
+match crate::dialect::pg::actions::partition_spec(&mut yyframe, 3, 5, (@1).first as i32) {
+    Ok(node) => $$ = Some(Box::new(node)),
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 		;
 
 part_params:	part_elem						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| part_params ',' part_elem			{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut list: Vec<ast::Node> = $1;
+list.push($3);
+$$ = list;
 }
 		;
 
@@ -6257,8 +6253,7 @@ part_elem: ColId opt_collate opt_qualified_name
 // C: 					n->opclass = $3;
 // C: 					n->location = @1;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::part_elem_col(&mut yyframe, 1, 2, 3, (@1).first as i32);
 }
 			| func_expr_windowless opt_collate opt_qualified_name
 				{
@@ -6271,8 +6266,7 @@ part_elem: ColId opt_collate opt_qualified_name
 // C: 					n->opclass = $3;
 // C: 					n->location = @1;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::part_elem_expr(&mut yyframe, 1, 2, 3, (@1).first as i32);
 }
 			| '(' a_expr ')' opt_collate opt_qualified_name
 				{
@@ -6285,16 +6279,14 @@ part_elem: ColId opt_collate opt_qualified_name
 // C: 					n->opclass = $5;
 // C: 					n->location = @1;
 // C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::part_elem_expr(&mut yyframe, 2, 4, 5, (@1).first as i32);
 }
 		;
 
 table_access_method_clause:
 			USING name							{
 // C:  $$ = $2;
-yyerror(&yyflocs[(1) - 1], "USING table access method is not supported");
-YYERROR();
+$$ = $2;
 }
 			| /*EMPTY*/							{
 // C:  $$ = NULL;
@@ -6322,18 +6314,15 @@ $$ = Vec::new();
 
 OnCommitOption:  ON COMMIT DROP				{
 // C:  $$ = ONCOMMIT_DROP;
-yyerror(&yyflocs[(1) - 1], "ON COMMIT is not supported");
-YYERROR();
+$$ = ast::OnCommitAction::Drop;
 }
 			| ON COMMIT DELETE_P ROWS		{
 // C:  $$ = ONCOMMIT_DELETE_ROWS;
-yyerror(&yyflocs[(1) - 1], "ON COMMIT is not supported");
-YYERROR();
+$$ = ast::OnCommitAction::DeleteRows;
 }
 			| ON COMMIT PRESERVE ROWS		{
 // C:  $$ = ONCOMMIT_PRESERVE_ROWS;
-yyerror(&yyflocs[(1) - 1], "ON COMMIT is not supported");
-YYERROR();
+$$ = ast::OnCommitAction::PreserveRows;
 }
 			| /*EMPTY*/						{
 // C:  $$ = ONCOMMIT_NOOP;
@@ -6343,8 +6332,7 @@ $$ = ast::OnCommitAction::Noop;
 
 OptTableSpace:   TABLESPACE name					{
 // C:  $$ = $2;
-yyerror(&yyflocs[(1) - 1], "TABLESPACE is not supported");
-YYERROR();
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
@@ -6354,8 +6342,7 @@ $$ = String::new();
 
 OptConsTableSpace:   USING INDEX TABLESPACE name	{
 // C:  $$ = $4;
-yyerror(&yyflocs[(1) - 1], "USING INDEX TABLESPACE is not supported");
-YYERROR();
+$$ = $4;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
@@ -6365,8 +6352,7 @@ $$ = String::new();
 
 ExistingIndex:   USING INDEX name					{
 // C:  $$ = $3;
-yyerror(&yyflocs[(1) - 1], "USING INDEX is not supported");
-YYERROR();
+$$ = $3;
 }
 		;
 
@@ -6620,13 +6606,14 @@ create_as_target:
 // C: 					$$->viewQuery = NULL;
 // C: 					$$->skipData = false;		/* might get changed later */
 let access_method: String = $3;
+let tsp: String = $6;
 let mut into = ast::IntoClause::default();
 into.rel = $1;
 into.col_names = $2;
 into.access_method = if access_method.is_empty() { None } else { Some(access_method) };
 into.options = $4;
 into.on_commit = $5;
-into.table_space_name = None;
+into.table_space_name = if tsp.is_empty() { None } else { Some(tsp) };
 into.view_query = Box::new(ast::Node::Empty);
 into.skip_data = false;
 $$ = Some(Box::new(ast::Node::IntoClause(Box::new(into))));
@@ -8625,14 +8612,8 @@ if (newspec & (ast::CAS_NOT_DEFERRABLE | ast::CAS_DEFERRABLE))
     yyerror(&yyflocs[(2) - 1], "conflicting constraint properties");
     YYERROR();
 }
-if newspec & ast::CAS_NOT_VALID != 0 {
-    yyerror(&yyflocs[(2) - 1], "NOT VALID constraint attributes are not supported");
-    YYERROR();
-}
-if newspec & ast::CAS_NO_INHERIT != 0 {
-    yyerror(&yyflocs[(2) - 1], "NO INHERIT constraint attributes are not supported");
-    YYERROR();
-}
+// 第二十一片起 NOT VALID / NO INHERIT 位透传，由消费臂按上游
+// processCASbits 逐形态处理（CHECK/FK NOT VALID、CHECK 列级 NO INHERIT）。
 $$ = newspec;
 }
 		;
@@ -9053,27 +9034,29 @@ def_elem:	ColLabel '=' def_arg
 /* Note: any simple identifier will be returned as a type name! */
 def_arg:	func_type						{
 // C:  $$ = (Node *) $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let tn: ast::TypeName = $1;
+$$ = ast::Node::TypeName(Box::new(tn));
 }
 			| reserved_keyword				{
 // C:  $$ = (Node *) makeString(pstrdup($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_arg_string(&mut yyframe, 1, true);
 }
 			| qual_all_Op					{
 // C:  $$ = (Node *) $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_arg_opnames(&mut yyframe, 1);
 }
 			| NumericOnly					{
 // C:  $$ = (Node *) $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| Sconst						{
 // C:  $$ = (Node *) makeString($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_arg_string(&mut yyframe, 1, false);
 }
 			| NONE							{
 // C:  $$ = (Node *) makeString(pstrdup($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// NONE 是无载荷关键字 token：经 .keyword 通道取值（上游 yylval.keyword）。
+$$ = crate::dialect::pg::actions::def_arg_string(&mut yyframe, 1, true);
 }
 		;
 
@@ -11769,10 +11752,7 @@ $$ = e;
 // C: 			$$->opclassopts = $3;
 // C: 			$$->ordering = $4;
 // C: 			$$->nulls_ordering = $5;
-// 操作符类参数（`opclass WITH (...)`) 未建模：显式拒绝，不静默丢。
-yyerror(&yyflocs[(2) - 1], "index operator class options are not supported");
-YYERROR();
-$$ = ast::IndexElem::default();
+$$ = crate::dialect::pg::actions::index_elem_options_with_opts(&mut yyframe, 1, 2, 3, 4, 5);
 }
 	;
 
@@ -13650,8 +13630,14 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->newname = $6;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::RenameStmt::default();
+n.rename_type = ast::ObjectType::Sequence;
+n.relation_type = ast::ObjectType::Sequence;
+n.relation = $3;
+n.subname = None;
+n.newname = $6;
+n.missing_ok = false;
+$$ = ast::Node::RenameStmt(Box::new(n));
 }
 			| ALTER SEQUENCE IF_P EXISTS qualified_name RENAME TO name
 				{
@@ -13664,8 +13650,14 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->newname = $8;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::RenameStmt::default();
+n.rename_type = ast::ObjectType::Sequence;
+n.relation_type = ast::ObjectType::Sequence;
+n.relation = $5;
+n.subname = None;
+n.newname = $8;
+n.missing_ok = true;
+$$ = ast::Node::RenameStmt(Box::new(n));
 }
 			| ALTER VIEW qualified_name RENAME TO name
 				{
@@ -13718,8 +13710,14 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->newname = $7;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::RenameStmt::default();
+n.rename_type = ast::ObjectType::MatView;
+n.relation_type = ast::ObjectType::MatView;
+n.relation = $4;
+n.subname = None;
+n.newname = $7;
+n.missing_ok = false;
+$$ = ast::Node::RenameStmt(Box::new(n));
 }
 			| ALTER MATERIALIZED VIEW IF_P EXISTS qualified_name RENAME TO name
 				{
@@ -13732,8 +13730,14 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->newname = $9;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::RenameStmt::default();
+n.rename_type = ast::ObjectType::MatView;
+n.relation_type = ast::ObjectType::MatView;
+n.relation = $6;
+n.subname = None;
+n.newname = $9;
+n.missing_ok = true;
+$$ = ast::Node::RenameStmt(Box::new(n));
 }
 			| ALTER INDEX qualified_name RENAME TO name
 				{
@@ -13746,8 +13750,14 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->newname = $6;
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::RenameStmt::default();
+n.rename_type = ast::ObjectType::Index;
+n.relation_type = ast::ObjectType::Index;
+n.relation = $3;
+n.subname = None;
+n.newname = $6;
+n.missing_ok = false;
+$$ = ast::Node::RenameStmt(Box::new(n));
 }
 			| ALTER INDEX IF_P EXISTS qualified_name RENAME TO name
 				{
@@ -13760,8 +13770,14 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->newname = $8;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut n = ast::RenameStmt::default();
+n.rename_type = ast::ObjectType::Index;
+n.relation_type = ast::ObjectType::Index;
+n.relation = $5;
+n.subname = None;
+n.newname = $8;
+n.missing_ok = true;
+$$ = ast::Node::RenameStmt(Box::new(n));
 }
 			| ALTER FOREIGN TABLE relation_expr RENAME TO name
 				{

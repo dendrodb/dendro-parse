@@ -66,7 +66,8 @@ use super::ast::{
     MinMaxExpr,
     MinMaxOp, Node, NullTest, NullTestType, NotifyStmt, ObjectType, OnCommitAction,
     OnConflictAction,
-    OnConflictClause, OverridingKind, ParseTree, PrepareStmt, RangeFunction, RangeSubselect,
+    OnConflictClause, OverridingKind, ParseTree, PartitionBoundSpec, PartitionElem, PartitionSpec,
+    PrepareStmt, RangeFunction, RangeSubselect,
     RangeVar, RenameStmt, RoleSpec, RoleSpecType, RowExpr,
     SQLValueFunction, SQLValueFunctionOp, SelectStmt, SetOperation, SortBy, SortByDir,
     SortByNulls, SubLink, SubLinkType, TransactionCmd, TransactionStmt, TransactionStmtKind,
@@ -86,8 +87,10 @@ use super::ast::{
     FRAMEOPTION_NONDEFAULT, FRAMEOPTION_RANGE, FRAMEOPTION_ROWS, FRAMEOPTION_START_CURRENT_ROW,
     FRAMEOPTION_START_OFFSET_FOLLOWING, FRAMEOPTION_START_OFFSET_PRECEDING,
     FRAMEOPTION_START_UNBOUNDED_FOLLOWING, FRAMEOPTION_START_UNBOUNDED_PRECEDING,
-    FETCH_ALL, ROW_EXCLUSIVE_LOCK, ROW_SHARE_LOCK, SHARE_LOCK, SHARE_ROW_EXCLUSIVE_LOCK,
-    SHARE_UPDATE_EXCLUSIVE_LOCK,
+    FETCH_ALL, PARTITION_STRATEGY_HASH, PARTITION_STRATEGY_LIST, PARTITION_STRATEGY_RANGE,
+    REPLICA_IDENTITY_DEFAULT, REPLICA_IDENTITY_FULL, REPLICA_IDENTITY_INDEX,
+    REPLICA_IDENTITY_NOTHING, ROW_EXCLUSIVE_LOCK, ROW_SHARE_LOCK, SHARE_LOCK,
+    SHARE_ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
     XML_STANDALONE_NO, XML_STANDALONE_NO_VALUE, XML_STANDALONE_OMITTED, XML_STANDALONE_YES,
 };
 use super::keywords_gen::KEYWORDS;
@@ -1071,45 +1074,220 @@ fn delete_sql(n: &DeleteStmt) -> String {
     out
 }
 
-/// `CREATE TABLE [IF NOT EXISTS] rel (col …, 表约束 …)`。
+/// `CREATE [TEMP|UNLOGGED] TABLE [IF NOT EXISTS] rel (col …, 表约束 …)`
+/// `[INHERITS (…)] [PARTITION BY …] [USING am] [ON COMMIT …]
+/// [TABLESPACE name]`；`PARTITION OF` 形态：
+/// `CREATE TABLE child PARTITION OF parent [(col …)] <bound>`。
 ///
-/// 解析期只允许基础列定义与 `PRIMARY KEY` / `UNIQUE` 约束；其余子句
-/// （`INHERITS`/`PARTITION BY`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 等）
-/// 已在语法动作里显式拒绝。若手工构造出这些字段，整句标记 unsupported。
+/// 第二十一片起全子句直译；`WITH (reloptions)` 与 `OF type` 在语法动作里
+/// 显式拒绝，出现即标记 unsupported。
 fn create_table_sql(n: &CreateStmt) -> String {
-    if !n.inh_relations.is_empty()
-        || !n.part_spec.is_empty()
-        || n.of_typename.is_some()
-        || n.access_method.is_some()
+    if n.of_typename.is_some()
         || !n.options.is_empty()
-        || n.oncommit != OnCommitAction::Noop
-        || n.tablespacename.is_some()
-        || !n.partbound.is_empty()
         || !n.constraints.is_empty()
+        || n.relation.alias.is_some()
     {
         return "/* unsupported: CreateStmt clauses */".to_string();
     }
-    if n.relation.alias.is_some() {
-        return "/* unsupported: CREATE TABLE alias */".to_string();
+    let mut out = String::from("CREATE ");
+    match n.relation.relpersistence {
+        'p' => {}
+        't' => out.push_str("TEMP "),
+        'u' => out.push_str("UNLOGGED "),
+        _ => return "/* unsupported: CREATE TABLE persistence */".to_string(),
     }
-    let mut out = String::from("CREATE TABLE ");
+    out.push_str("TABLE ");
     if n.if_not_exists {
         out.push_str("IF NOT EXISTS ");
     }
     out.push_str(&rel_name_sql(&n.relation));
+    if !n.partbound.is_empty() {
+        // `PARTITION OF` 形态：inhRelations 恰为父表一项。
+        let Node::PartitionBoundSpec(bound) = n.partbound.as_ref() else {
+            return "/* unsupported: partbound kind */".to_string();
+        };
+        if n.inh_relations.len() != 1 {
+            return "/* unsupported: PARTITION OF parent list */".to_string();
+        }
+        let Some(Node::RangeVar(parent)) = n.inh_relations.first() else {
+            return "/* unsupported: PARTITION OF parent */".to_string();
+        };
+        if parent.alias.is_some() {
+            return "/* unsupported: PARTITION OF parent alias */".to_string();
+        }
+        out.push_str(" PARTITION OF ");
+        out.push_str(&rel_name_sql(parent));
+        if !n.table_elts.is_empty() {
+            out.push_str(" (");
+            for (i, elt) in n.table_elts.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                match elt {
+                    Node::ColumnDef(c) => out.push_str(&column_def_sql(c)),
+                    Node::Constraint(c) => out.push_str(&table_constraint_sql(c)),
+                    other => {
+                        return format!("/* unsupported: table element {} */", node_kind(other))
+                    }
+                }
+            }
+            out.push(')');
+        }
+        out.push(' ');
+        out.push_str(&partition_bound_sql(bound));
+    } else {
+        // 普通形态（含 `INHERITS` / `PARTITION BY`）。
+        if !n.table_elts.is_empty() {
+            out.push_str(" (");
+            for (i, elt) in n.table_elts.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                match elt {
+                    Node::ColumnDef(c) => out.push_str(&column_def_sql(c)),
+                    Node::Constraint(c) => out.push_str(&table_constraint_sql(c)),
+                    other => {
+                        return format!("/* unsupported: table element {} */", node_kind(other))
+                    }
+                }
+            }
+            out.push(')');
+        }
+        if !n.inh_relations.is_empty() {
+            out.push_str(" INHERITS (");
+            for (i, rel) in n.inh_relations.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let Node::RangeVar(rv) = rel else {
+                    return "/* unsupported: INHERITS parent */".to_string();
+                };
+                if rv.alias.is_some() {
+                    return "/* unsupported: INHERITS parent alias */".to_string();
+                }
+                out.push_str(&rel_name_sql(rv));
+            }
+            out.push(')');
+        }
+        if !n.part_spec.is_empty() {
+            let Node::PartitionSpec(spec) = n.part_spec.as_ref() else {
+                return "/* unsupported: PARTITION BY kind */".to_string();
+            };
+            out.push(' ');
+            out.push_str(&partition_spec_sql(spec));
+        }
+    }
+    if let Some(am) = &n.access_method {
+        out.push_str(" USING ");
+        out.push_str(&ident(am, IdentCtx::Column));
+    }
+    match n.oncommit {
+        OnCommitAction::Noop => {}
+        OnCommitAction::Drop => out.push_str(" ON COMMIT DROP"),
+        OnCommitAction::DeleteRows => out.push_str(" ON COMMIT DELETE ROWS"),
+        OnCommitAction::PreserveRows => out.push_str(" ON COMMIT PRESERVE ROWS"),
+    }
+    if let Some(tsp) = &n.tablespacename {
+        out.push_str(" TABLESPACE ");
+        out.push_str(&ident(tsp, IdentCtx::Column));
+    }
+    out
+}
+
+/// `PARTITION BY {RANGE|LIST|HASH} (elem, …)`。
+fn partition_spec_sql(spec: &PartitionSpec) -> String {
+    let mut out = String::from("PARTITION BY ");
+    out.push_str(match spec.strategy {
+        PARTITION_STRATEGY_RANGE => "RANGE",
+        PARTITION_STRATEGY_LIST => "LIST",
+        PARTITION_STRATEGY_HASH => "HASH",
+        _ => return "/* unsupported: partition strategy */".to_string(),
+    });
     out.push_str(" (");
-    for (i, elt) in n.table_elts.iter().enumerate() {
+    for (i, elem) in spec.part_params.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        match elt {
-            Node::ColumnDef(c) => out.push_str(&column_def_sql(c)),
-            Node::Constraint(c) => out.push_str(&table_constraint_sql(c)),
-            other => return format!("/* unsupported: table element {} */", node_kind(other)),
-        }
+        let Node::PartitionElem(e) = elem else {
+            return format!("/* unsupported: partition element {} */", node_kind(elem));
+        };
+        out.push_str(&partition_elem_sql(e));
     }
     out.push(')');
     out
+}
+
+/// `PARTITION BY` 的单个元素：`col|expr [COLLATE c] [opclass]`。
+fn partition_elem_sql(e: &PartitionElem) -> String {
+    if !e.opclassopts.is_empty() {
+        return "/* unsupported: PartitionElem opclass options */".to_string();
+    }
+    let mut out = if !e.expr.is_empty() {
+        format!("({})", expr_sql(&e.expr))
+    } else if let Some(name) = &e.name {
+        ident(name, IdentCtx::Column)
+    } else {
+        return "/* unsupported: PartitionElem without name/expr */".to_string();
+    };
+    if !e.collation.is_empty() {
+        let Some(collation) = collation_name_sql(&e.collation) else {
+            return "/* unsupported: PartitionElem COLLATE */".to_string();
+        };
+        out.push_str(" COLLATE ");
+        out.push_str(&collation);
+    }
+    if !e.opclass.is_empty() {
+        let Some(opclass) = collation_name_sql(&e.opclass) else {
+            return "/* unsupported: PartitionElem opclass */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&opclass);
+    }
+    out
+}
+
+/// `FOR VALUES IN (…)` / `FOR VALUES FROM (…) TO (…)` /
+/// `FOR VALUES WITH (modulus m, remainder r)` / `DEFAULT`。
+fn partition_bound_sql(b: &PartitionBoundSpec) -> String {
+    if b.is_default {
+        return "DEFAULT".to_string();
+    }
+    let expr_list_sql = |items: &[Node]| -> Result<String, ()> {
+        let mut out = String::from("(");
+        for (i, e) in items.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            if e.is_empty() {
+                return Err(());
+            }
+            out.push_str(&expr_sql(e));
+        }
+        out.push(')');
+        Ok(out)
+    };
+    match b.strategy {
+        PARTITION_STRATEGY_LIST => {
+            let Ok(datums) = expr_list_sql(&b.listdatums) else {
+                return "/* unsupported: LIST partition bound */".to_string();
+            };
+            format!("FOR VALUES IN {}", datums)
+        }
+        PARTITION_STRATEGY_RANGE => {
+            let Ok(lower) = expr_list_sql(&b.lowerdatums) else {
+                return "/* unsupported: RANGE partition lower bound */".to_string();
+            };
+            let Ok(upper) = expr_list_sql(&b.upperdatums) else {
+                return "/* unsupported: RANGE partition upper bound */".to_string();
+            };
+            format!("FOR VALUES FROM {} TO {}", lower, upper)
+        }
+        PARTITION_STRATEGY_HASH => format!(
+            "FOR VALUES WITH (modulus {}, remainder {})",
+            b.modulus, b.remainder
+        ),
+        _ => "/* unsupported: partition bound strategy */".to_string(),
+    }
 }
 
 /// 关系名（`[catalog.][schema.]relname`，不含 `ONLY`/别名；DDL 目标表）。
@@ -1136,12 +1314,16 @@ fn column_def_sql(c: &ColumnDef) -> String {
     {
         return "/* unsupported: ColumnDef clauses */".to_string();
     }
-    let Some(type_name) = &c.type_name else {
-        return "/* unsupported: ColumnDef without type */".to_string();
-    };
     let mut out = ident(&c.colname, IdentCtx::Column);
-    out.push(' ');
-    out.push_str(&type_sql(type_name));
+    // 类型省略形态（`PARTITION OF|OF type` 的 columnOptions 列，第二十一片）。
+    if let Some(type_name) = &c.type_name {
+        out.push(' ');
+        out.push_str(&type_sql(type_name));
+    }
+    if let Some(storage) = &c.storage_name {
+        out.push_str(" STORAGE ");
+        out.push_str(&ident(storage, IdentCtx::Column));
+    }
     if !c.coll_clause.is_empty() {
         let Node::CollateClause(cc) = c.coll_clause.as_ref() else {
             return "/* unsupported: ColumnDef COLLATE */".to_string();
@@ -1166,6 +1348,9 @@ fn column_def_sql(c: &ColumnDef) -> String {
 
 /// 列级约束（`[CONSTRAINT name] NOT NULL / NULL / DEFAULT / UNIQUE / PRIMARY
 /// KEY / CHECK / REFERENCES / GENERATED … AS IDENTITY`）。
+///
+/// `CHECK` 支持第二十一片起的 `NOT VALID`（`skip_validation`）与
+/// `NO INHERIT`（`is_no_inherit`）；列级 `REFERENCES` 支持 `NOT VALID`。
 fn column_constraint_sql(c: &Constraint) -> String {
     if !c.including.is_empty()
         || !c.exclusions.is_empty()
@@ -1176,9 +1361,14 @@ fn column_constraint_sql(c: &Constraint) -> String {
         || c.access_method.is_some()
         || c.deferrable
         || c.initdeferred
-        || c.skip_validation
         || !c.fk_attrs.is_empty()
     {
+        return " /* unsupported: Constraint clauses */".to_string();
+    }
+    // NOT VALID / NO INHERIT 只在 CHECK（两者）/ FK（前者）上合法。
+    let allow_not_valid = matches!(c.contype, ConstrType::Check | ConstrType::Foreign);
+    let allow_no_inherit = matches!(c.contype, ConstrType::Check);
+    if (!allow_not_valid && c.skip_validation) || (!allow_no_inherit && c.is_no_inherit) {
         return " /* unsupported: Constraint clauses */".to_string();
     }
     let mut out = String::new();
@@ -1210,6 +1400,9 @@ fn column_constraint_sql(c: &Constraint) -> String {
             out.push_str(" CHECK (");
             out.push_str(&expr_sql(&c.raw_expr));
             out.push(')');
+            if c.skip_validation {
+                out.push_str(" NOT VALID");
+            }
             if c.is_no_inherit {
                 out.push_str(" NO INHERIT");
             }
@@ -1220,6 +1413,9 @@ fn column_constraint_sql(c: &Constraint) -> String {
             };
             out.push(' ');
             out.push_str(&references);
+            if c.skip_validation {
+                out.push_str(" NOT VALID");
+            }
         }
         ConstrType::Identity => match c.generated_when {
             ATTRIBUTE_IDENTITY_ALWAYS => out.push_str(" GENERATED ALWAYS AS IDENTITY"),
@@ -1244,7 +1440,8 @@ fn column_constraint_sql(c: &Constraint) -> String {
 }
 
 /// `REFERENCES rel [(cols)] [MATCH FULL|SIMPLE] [ON UPDATE action]
-/// [ON DELETE action]`（canonical 省略 `MATCH SIMPLE` 与 `NO ACTION`）。
+/// [ON DELETE action]`（canonical 省略 `MATCH SIMPLE` 与 `NO ACTION`；
+/// `NOT VALID`（`skip_validation`）由调用方追加）。
 fn references_sql(c: &Constraint) -> Option<String> {
     let pktable = c.pktable.as_ref()?;
     if !c.exclusions.is_empty()
@@ -1254,7 +1451,6 @@ fn references_sql(c: &Constraint) -> Option<String> {
         || c.indexname.is_some()
         || c.indexspace.is_some()
         || c.access_method.is_some()
-        || c.skip_validation
         || c.is_no_inherit
         || c.nulls_not_distinct
     {
@@ -1336,17 +1532,7 @@ fn column_name_list_sql(items: &[Node]) -> Option<String> {
 /// `UNIQUE [NULLS NOT DISTINCT] (…)` / `CHECK (expr)` /
 /// `FOREIGN KEY (a, b) REFERENCES …`。
 fn table_constraint_sql(c: &Constraint) -> String {
-    if !c.including.is_empty()
-        || !c.exclusions.is_empty()
-        || !c.options.is_empty()
-        || !c.where_clause.is_empty()
-        || c.indexname.is_some()
-        || c.indexspace.is_some()
-        || c.access_method.is_some()
-        || c.skip_validation
-        || c.is_no_inherit
-        || (c.initdeferred && !c.deferrable)
-    {
+    if !c.including.is_empty() || !c.options.is_empty() || (c.initdeferred && !c.deferrable) {
         return "/* unsupported: table constraint clauses */".to_string();
     }
     let mut out = String::new();
@@ -1356,12 +1542,55 @@ fn table_constraint_sql(c: &Constraint) -> String {
         out.push(' ');
     }
     match c.contype {
-        ConstrType::Primary => out.push_str("PRIMARY KEY"),
-        ConstrType::Unique => {
-            out.push_str("UNIQUE");
-            if c.nulls_not_distinct {
-                out.push_str(" NULLS NOT DISTINCT");
+        ConstrType::Primary | ConstrType::Unique => {
+            if c.is_no_inherit || c.skip_validation {
+                // UNIQUE / PRIMARY KEY 的 NOT VALID / NO INHERIT 在上游
+                // processCASbits 即拒绝（not_valid/no_inherit 形参为 NULL）。
+                return "/* unsupported: table constraint clauses */".to_string();
             }
+            if let Some(indexname) = &c.indexname {
+                // `UNIQUE|PRIMARY KEY USING INDEX name`（第二十一片）。
+                if !c.keys.is_empty() {
+                    return "/* unsupported: USING INDEX with keys */".to_string();
+                }
+                out.push_str(if c.contype == ConstrType::Unique {
+                    "UNIQUE"
+                } else {
+                    "PRIMARY KEY"
+                });
+                out.push_str(" USING INDEX ");
+                out.push_str(&ident(indexname, IdentCtx::Column));
+            } else {
+                match c.contype {
+                    ConstrType::Primary => out.push_str("PRIMARY KEY"),
+                    _ => {
+                        out.push_str("UNIQUE");
+                        if c.nulls_not_distinct {
+                            out.push_str(" NULLS NOT DISTINCT");
+                        }
+                    }
+                }
+                if c.keys.is_empty() {
+                    return "/* unsupported: table constraint without columns */".to_string();
+                }
+                out.push_str(" (");
+                for (i, key) in c.keys.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    match key {
+                        Node::String(s) => out.push_str(&ident(s, IdentCtx::Column)),
+                        other => return format!("/* unsupported: key {} */", node_kind(other)),
+                    }
+                }
+                out.push(')');
+            }
+            if let Some(space) = &c.indexspace {
+                out.push_str(" USING INDEX TABLESPACE ");
+                out.push_str(&ident(space, IdentCtx::Column));
+            }
+            append_deferrable(&mut out, c);
+            out
         }
         ConstrType::Check => {
             if c.raw_expr.is_empty() {
@@ -1370,9 +1599,18 @@ fn table_constraint_sql(c: &Constraint) -> String {
             out.push_str("CHECK (");
             out.push_str(&expr_sql(&c.raw_expr));
             out.push(')');
-            return out;
+            if c.skip_validation {
+                out.push_str(" NOT VALID");
+            }
+            if c.is_no_inherit {
+                out.push_str(" NO INHERIT");
+            }
+            out
         }
         ConstrType::Foreign => {
+            if c.is_no_inherit {
+                return "/* unsupported: table constraint clauses */".to_string();
+            }
             let Some(keys) = column_name_list_sql(&c.fk_attrs) else {
                 return "/* unsupported: FOREIGN KEY columns */".to_string();
             };
@@ -1384,26 +1622,96 @@ fn table_constraint_sql(c: &Constraint) -> String {
             out.push_str(") ");
             out.push_str(&references);
             append_deferrable(&mut out, c);
-            return out;
+            if c.skip_validation {
+                out.push_str(" NOT VALID");
+            }
+            out
+        }
+        ConstrType::Exclusion => {
+            if c.skip_validation || c.is_no_inherit || c.indexname.is_some() {
+                return "/* unsupported: EXCLUDE clauses */".to_string();
+            }
+            out.push_str("EXCLUDE");
+            // 缺省 access method（btree）省略，与 CREATE INDEX 同口径。
+            if let Some(am) = &c.access_method {
+                if am != "btree" {
+                    out.push_str(" USING ");
+                    out.push_str(&ident(am, IdentCtx::Column));
+                }
+            }
+            if c.exclusions.is_empty() {
+                return "/* unsupported: EXCLUDE without elements */".to_string();
+            }
+            out.push_str(" (");
+            for (i, elem) in c.exclusions.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let Some(elem_sql) = exclusion_elem_sql(elem) else {
+                    return "/* unsupported: EXCLUDE element */".to_string();
+                };
+                out.push_str(&elem_sql);
+            }
+            out.push(')');
+            // 语法顺序：`… (elems) [USING INDEX TABLESPACE ts] [WHERE (expr)]`。
+            if let Some(space) = &c.indexspace {
+                out.push_str(" USING INDEX TABLESPACE ");
+                out.push_str(&ident(space, IdentCtx::Column));
+            }
+            if !c.where_clause.is_empty() {
+                out.push_str(" WHERE (");
+                out.push_str(&expr_sql(&c.where_clause));
+                out.push(')');
+            }
+            append_deferrable(&mut out, c);
+            out
         }
         _ => return "/* unsupported: table constraint kind */".to_string(),
     }
-    if c.keys.is_empty() {
-        return "/* unsupported: table constraint without columns */".to_string();
+}
+
+/// `EXCLUDE` 的单元素：`index_elem WITH op[, …]`（上游 raw tree 形态为
+/// 二元素 List `[IndexElem, List(opnames)]`）。
+fn exclusion_elem_sql(elem: &Node) -> Option<String> {
+    let Node::List(parts) = elem else {
+        return None;
+    };
+    let [ielem, ops] = parts.as_slice() else {
+        return None;
+    };
+    let Node::IndexElem(e) = ielem else {
+        return None;
+    };
+    let mut out = index_elem_sql(e);
+    if out.starts_with("/* unsupported") {
+        return None;
     }
-    out.push_str(" (");
-    for (i, key) in c.keys.iter().enumerate() {
-        if i > 0 {
-            out.push_str(", ");
+    let Node::List(opnames) = ops else {
+        return None;
+    };
+    if opnames.is_empty() {
+        return None;
+    }
+    out.push_str(" WITH ");
+    // `any_operator` 的元素是名称段列表（`pg.=` -> ["pg", "="]）；除末段
+    // （运算符原文）外按限定名渲染。
+    for (i, op) in opnames.iter().enumerate() {
+        if i > 0 && i + 1 == opnames.len() {
+            out.push('.');
+        } else if i > 0 {
+            // >2 段不发生（上游 any_operator 只有前缀段 + 运算符）。
+            out.push('.');
         }
-        match key {
-            Node::String(s) => out.push_str(&ident(s, IdentCtx::Column)),
-            other => return format!("/* unsupported: key {} */", node_kind(other)),
+        let Node::String(s) = op else {
+            return None;
+        };
+        if i + 1 == opnames.len() {
+            out.push_str(s);
+        } else {
+            out.push_str(&ident(s, IdentCtx::Column));
         }
     }
-    out.push(')');
-    append_deferrable(&mut out, c);
-    out
+    Some(out)
 }
 
 /// `UNIQUE` / `PRIMARY KEY` / `FOREIGN KEY` 的 `DEFERRABLE [INITIALLY DEFERRED]`
@@ -1539,10 +1847,10 @@ fn with_tz(base: &str, mods: &str) -> Option<String> {
 }
 
 /// `CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON rel
-/// [USING method] (elem …) [INCLUDE (elem …)] [NULLS NOT DISTINCT] [WHERE …]`。
+/// [USING method] (elem …) [INCLUDE (elem …)] [NULLS NOT DISTINCT]
+/// [TABLESPACE ts] [WHERE …]`。
 fn index_sql(n: &IndexStmt) -> String {
     if !n.options.is_empty()
-        || n.table_space.is_some()
         || !n.exclude_op_names.is_empty()
         || n.idxcomment.is_some()
         || n.primary
@@ -1602,6 +1910,12 @@ fn index_sql(n: &IndexStmt) -> String {
     if n.nulls_not_distinct {
         out.push_str(" NULLS NOT DISTINCT");
     }
+    // `TABLESPACE name`（第二十一片放行；语法位置在 NULLS NOT DISTINCT 之后、
+    // WHERE 之前）。
+    if let Some(space) = &n.table_space {
+        out.push_str(" TABLESPACE ");
+        out.push_str(&ident(space, IdentCtx::Column));
+    }
     if !n.where_clause.is_empty() {
         out.push_str(" WHERE ");
         out.push_str(&expr_sql(&n.where_clause));
@@ -1612,7 +1926,7 @@ fn index_sql(n: &IndexStmt) -> String {
 /// 索引列：`col | (expr)` + `COLLATE c` + `[ASC|DESC] [NULLS FIRST|LAST]`
 /// （操作符类/opclass 参数显式拒绝）。
 fn index_elem_sql(e: &IndexElem) -> String {
-    if !e.opclassopts.is_empty() || e.indexcolname.is_some() {
+    if e.indexcolname.is_some() {
         return "/* unsupported: IndexElem */".to_string();
     }
     let mut out = if !e.expr.is_empty() {
@@ -1636,6 +1950,14 @@ fn index_elem_sql(e: &IndexElem) -> String {
         out.push(' ');
         out.push_str(&opclass);
     }
+    // 操作符类参数（`opclass WITH (k = v, …)`，第二十一片）：紧随 opclass
+    // 名的 `(k = v, …)` 形态（re-parse 经 `any_name reloptions` 臂同形）。
+    if !e.opclassopts.is_empty() {
+        let opts = def_elem_assign_list_sql(&e.opclassopts);
+        out.push('(');
+        out.push_str(&opts);
+        out.push(')');
+    }
     match e.ordering {
         SortByDir::Default => {}
         SortByDir::Asc => out.push_str(" ASC"),
@@ -1646,6 +1968,44 @@ fn index_elem_sql(e: &IndexElem) -> String {
         SortByNulls::Default => {}
         SortByNulls::First => out.push_str(" NULLS FIRST"),
         SortByNulls::Last => out.push_str(" NULLS LAST"),
+    }
+    out
+}
+
+/// `DefElem` 列表 → `k = v, …`（reloptions / opclass 参数形态；
+/// `k.v = w` 的命名空间段渲染为 `k.v = w`，arg 为 NULL 的布尔旗标渲染为裸 `k`）。
+fn def_elem_assign_list_sql(items: &[Node]) -> String {
+    let mut out = String::new();
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        match item {
+            Node::DefElem(d) => {
+                if let Some(ns) = &d.defnamespace {
+                    out.push_str(&ident(ns, IdentCtx::Column));
+                    out.push('.');
+                }
+                out.push_str(&ident(&d.defname, IdentCtx::Column));
+                match d.arg.as_ref() {
+                    Node::Empty => {}
+                    // 字符串实参（def_arg 的 Sconst / reserved_keyword / NONE
+                    // 三形态同为 Node::String）渲染为字符串字面量——再解析经
+                    // def_arg Sconst 臂得同一节点。
+                    Node::String(s) => {
+                        out.push_str(" = ");
+                        out.push_str(&quoted_string(s));
+                    }
+                    other => {
+                        out.push_str(" = ");
+                        out.push_str(&expr_sql(other));
+                    }
+                }
+            }
+            other => {
+                out.push_str(&format!("/* unsupported: option {} */", node_kind(other)));
+            }
+        }
     }
     out
 }
@@ -1709,15 +2069,19 @@ fn drop_sql(n: &DropStmt) -> String {
     out
 }
 
-/// `ALTER TABLE [IF EXISTS] rel ADD COLUMN … / DROP COLUMN …`（逗号分隔多命令）。
+/// `ALTER {TABLE|INDEX} [IF EXISTS] rel <cmd>[, …]`（第二十一片起支持
+/// `ALTER INDEX` 的子命令与 ATTACH/DETACH PARTITION；其余对象类型的
+/// `alter_table_cmds` 形态仍在语法层显式拒绝）。
 fn alter_table_sql(n: &AlterTableStmt) -> String {
-    if n.objtype != ObjectType::Table {
-        return "/* unsupported: AlterTableStmt object type */".to_string();
-    }
+    let keyword = match n.objtype {
+        ObjectType::Table => "TABLE",
+        ObjectType::Index => "INDEX",
+        _ => return "/* unsupported: AlterTableStmt object type */".to_string(),
+    };
     if n.relation.alias.is_some() {
         return "/* unsupported: ALTER TABLE alias */".to_string();
     }
-    let mut out = String::from("ALTER TABLE ");
+    let mut out = format!("ALTER {} ", keyword);
     if n.missing_ok {
         out.push_str("IF EXISTS ");
     }
@@ -1832,6 +2196,164 @@ fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
             };
             format!("ALTER COLUMN {} DROP NOT NULL", ident(name, IdentCtx::Column))
         }
+        // ---- 第二十一片：其余已直译子命令 -------------------------------
+        AlterTableType::DropExpression => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: DROP EXPRESSION without name */".to_string();
+            };
+            let mut out = format!("ALTER COLUMN {} DROP EXPRESSION", ident(name, IdentCtx::Column));
+            if n.missing_ok {
+                out.push_str(" IF EXISTS");
+            }
+            out
+        }
+        AlterTableType::SetStorage => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: SET STORAGE without name */".to_string();
+            };
+            let Node::String(mode) = n.def.as_ref() else {
+                return "/* unsupported: SET STORAGE without mode */".to_string();
+            };
+            format!(
+                "ALTER COLUMN {} SET STORAGE {}",
+                ident(name, IdentCtx::Column),
+                ident(mode, IdentCtx::Column)
+            )
+        }
+        AlterTableType::ValidateConstraint => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: VALIDATE CONSTRAINT without name */".to_string();
+            };
+            format!("VALIDATE CONSTRAINT {}", ident(name, IdentCtx::Column))
+        }
+        AlterTableType::DropConstraint => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: DROP CONSTRAINT without name */".to_string();
+            };
+            let mut out = String::from("DROP CONSTRAINT ");
+            if n.missing_ok {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&ident(name, IdentCtx::Column));
+            if n.behavior == DropBehavior::Cascade {
+                out.push_str(" CASCADE");
+            }
+            out
+        }
+        AlterTableType::AttachPartition => {
+            let Node::PartitionCmd(cmd) = n.def.as_ref() else {
+                return "/* unsupported: ATTACH PARTITION without command */".to_string();
+            };
+            let mut out = String::from("ATTACH PARTITION ");
+            out.push_str(&rel_name_sql(&cmd.name));
+            if !cmd.bound.is_empty() {
+                let Node::PartitionBoundSpec(bound) = cmd.bound.as_ref() else {
+                    return "/* unsupported: ATTACH PARTITION bound */".to_string();
+                };
+                out.push(' ');
+                out.push_str(&partition_bound_sql(bound));
+            }
+            out
+        }
+        AlterTableType::DetachPartition => {
+            let Node::PartitionCmd(cmd) = n.def.as_ref() else {
+                return "/* unsupported: DETACH PARTITION without command */".to_string();
+            };
+            let mut out = String::from("DETACH PARTITION ");
+            out.push_str(&rel_name_sql(&cmd.name));
+            if cmd.concurrent {
+                out.push_str(" CONCURRENTLY");
+            }
+            out
+        }
+        AlterTableType::DetachPartitionFinalize => {
+            let Node::PartitionCmd(cmd) = n.def.as_ref() else {
+                return "/* unsupported: DETACH PARTITION without command */".to_string();
+            };
+            format!("DETACH PARTITION {} FINALIZE", rel_name_sql(&cmd.name))
+        }
+        AlterTableType::ReplicaIdentity => {
+            let Node::ReplicaIdentityStmt(ri) = n.def.as_ref() else {
+                return "/* unsupported: REPLICA IDENTITY without payload */".to_string();
+            };
+            match ri.identity_type {
+                REPLICA_IDENTITY_DEFAULT => "REPLICA IDENTITY DEFAULT".to_string(),
+                REPLICA_IDENTITY_NOTHING => "REPLICA IDENTITY NOTHING".to_string(),
+                REPLICA_IDENTITY_FULL => "REPLICA IDENTITY FULL".to_string(),
+                REPLICA_IDENTITY_INDEX => {
+                    let Some(name) = &ri.name else {
+                        return "/* unsupported: REPLICA IDENTITY INDEX without name */"
+                            .to_string();
+                    };
+                    format!("REPLICA IDENTITY USING INDEX {}", ident(name, IdentCtx::Column))
+                }
+                _ => "/* unsupported: replica identity type */".to_string(),
+            }
+        }
+        AlterTableType::EnableTrig | AlterTableType::DisableTrig => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: TRIGGER command without name */".to_string();
+            };
+            format!(
+                "{} TRIGGER {}",
+                if n.subtype == AlterTableType::EnableTrig {
+                    "ENABLE"
+                } else {
+                    "DISABLE"
+                },
+                ident(name, IdentCtx::Column)
+            )
+        }
+        AlterTableType::EnableAlwaysTrig | AlterTableType::EnableReplicaTrig => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: TRIGGER command without name */".to_string();
+            };
+            format!(
+                "ENABLE {} TRIGGER {}",
+                if n.subtype == AlterTableType::EnableAlwaysTrig {
+                    "ALWAYS"
+                } else {
+                    "REPLICA"
+                },
+                ident(name, IdentCtx::Column)
+            )
+        }
+        AlterTableType::EnableTrigAll => "ENABLE TRIGGER ALL".to_string(),
+        AlterTableType::EnableTrigUser => "ENABLE TRIGGER USER".to_string(),
+        AlterTableType::DisableTrigAll => "DISABLE TRIGGER ALL".to_string(),
+        AlterTableType::DisableTrigUser => "DISABLE TRIGGER USER".to_string(),
+        AlterTableType::EnableRule | AlterTableType::DisableRule => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: RULE command without name */".to_string();
+            };
+            format!(
+                "{} RULE {}",
+                if n.subtype == AlterTableType::EnableRule {
+                    "ENABLE"
+                } else {
+                    "DISABLE"
+                },
+                ident(name, IdentCtx::Column)
+            )
+        }
+        AlterTableType::EnableAlwaysRule | AlterTableType::EnableReplicaRule => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: RULE command without name */".to_string();
+            };
+            format!(
+                "ENABLE {} RULE {}",
+                if n.subtype == AlterTableType::EnableAlwaysRule {
+                    "ALWAYS"
+                } else {
+                    "REPLICA"
+                },
+                ident(name, IdentCtx::Column)
+            )
+        }
+        AlterTableType::EnableRowSecurity => "ENABLE ROW LEVEL SECURITY".to_string(),
+        AlterTableType::DisableRowSecurity => "DISABLE ROW LEVEL SECURITY".to_string(),
+        AlterTableType::ForceRowSecurity => "FORCE ROW LEVEL SECURITY".to_string(),
+        AlterTableType::NoForceRowSecurity => "NO FORCE ROW LEVEL SECURITY".to_string(),
     }
 }
 
@@ -1918,7 +2440,8 @@ fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
     out
 }
 
-/// `ALTER {TABLE|VIEW} [IF EXISTS] rel RENAME [COLUMN] old TO new`。
+/// `ALTER {TABLE|VIEW|INDEX|SEQUENCE|MATERIALIZED VIEW} [IF EXISTS] rel
+/// RENAME [COLUMN|CONSTRAINT] old TO new`。
 fn rename_sql(n: &RenameStmt) -> String {
     if n.relation.alias.is_some() || n.relation.relpersistence != 'p' {
         return "/* unsupported: RENAME target */".to_string();
@@ -1946,6 +2469,25 @@ fn rename_sql(n: &RenameStmt) -> String {
                 return "/* unsupported: RENAME CONSTRAINT shape */".to_string();
             }
             String::from("ALTER TABLE ")
+        }
+        // 第二十一片：`ALTER {INDEX|SEQUENCE|MATERIALIZED VIEW} RENAME TO`。
+        ObjectType::Index => {
+            if n.subname.is_some() || n.relation_type != ObjectType::Index {
+                return "/* unsupported: RENAME INDEX shape */".to_string();
+            }
+            String::from("ALTER INDEX ")
+        }
+        ObjectType::Sequence => {
+            if n.subname.is_some() || n.relation_type != ObjectType::Sequence {
+                return "/* unsupported: RENAME SEQUENCE shape */".to_string();
+            }
+            String::from("ALTER SEQUENCE ")
+        }
+        ObjectType::MatView => {
+            if n.subname.is_some() || n.relation_type != ObjectType::MatView {
+                return "/* unsupported: RENAME MATERIALIZED VIEW shape */".to_string();
+            }
+            String::from("ALTER MATERIALIZED VIEW ")
         }
         _ => return "/* unsupported: RenameStmt object type */".to_string(),
     };
@@ -4731,5 +5273,10 @@ fn node_kind(node: &Node) -> &'static str {
         Node::DefElem(_) => "DefElem",
         Node::RoleSpec(_) => "RoleSpec",
         Node::TypeName(_) => "TypeName",
+        Node::PartitionSpec(_) => "PartitionSpec",
+        Node::PartitionElem(_) => "PartitionElem",
+        Node::PartitionBoundSpec(_) => "PartitionBoundSpec",
+        Node::PartitionCmd(_) => "PartitionCmd",
+        Node::ReplicaIdentityStmt(_) => "ReplicaIdentityStmt",
     }
 }

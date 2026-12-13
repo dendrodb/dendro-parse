@@ -555,49 +555,12 @@ fn malformed_ddl_spans() {
 fn unsupported_ddl_forms_are_explicit() {
     let cases = [
         (
-            "CREATE TABLE t (a INTEGER) PARTITION BY RANGE (a)",
-            "PARTITION BY is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) TABLESPACE ts",
-            "TABLESPACE is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) INHERITS (u)",
-            "INHERITS is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) ON COMMIT DROP",
-            "ON COMMIT is not supported",
-        ),
-        (
             "CREATE FOREIGN TABLE t (a INTEGER) SERVER s",
             "CREATE FOREIGN TABLE is not supported",
         ),
         (
-            "CREATE TABLE t (a INTEGER, CONSTRAINT x EXCLUDE (a WITH =))",
-            "EXCLUDE constraint is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER, UNIQUE USING INDEX i)",
-            "USING INDEX is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER, PRIMARY KEY USING INDEX i)",
-            "USING INDEX is not supported",
-        ),
-        // 列 COLLATE 自第十五片起已支持（见 pg_types_roundtrip）。
-        (
-            "CREATE TABLE t (a INTEGER) USING heap",
-            "USING table access method is not supported",
-        ),
-        (
             "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
             "WITH storage parameters are not supported",
-        ),
-        (
-            "CREATE TEMP TABLE t (a INTEGER)",
-            "CREATE TEMP/UNLOGGED TABLE is not supported",
         ),
         (
             "CREATE TABLE t (a SETOF INTEGER)",
@@ -606,13 +569,12 @@ fn unsupported_ddl_forms_are_explicit() {
         ("CREATE TABLE t (a BIT(3))", "BIT types are not supported"),
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NOT VALID)",
-            "NOT VALID constraint attributes are not supported",
-        ),
-        (
-            "ALTER INDEX i ATTACH PARTITION p",
-            "only ALTER TABLE ADD/DROP COLUMN is supported",
+            "UNIQUE constraints cannot be marked NOT VALID",
         ),
     ];
+    // 第二十一片起 PARTITION BY / INHERITS / ON COMMIT / TABLESPACE / USING am /
+    // TEMP|UNLOGGED / EXCLUDE / USING INDEX / ALTER INDEX ATTACH PARTITION
+    // 转正（正例见 pg_ddl_rest_roundtrip）。
     for (src, want_msg) in cases {
         let err = parse(src).expect_err(&format!("{src:?} should be rejected"));
         match err {

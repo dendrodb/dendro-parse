@@ -524,15 +524,15 @@ fn unsupported_type_and_ddl_forms_are_explicit() {
         ),
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NOT VALID)",
-            "NOT VALID constraint attributes are not supported",
+            "UNIQUE constraints cannot be marked NOT VALID",
         ),
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NO INHERIT)",
-            "NO INHERIT constraint attributes are not supported",
+            "UNIQUE constraints cannot be marked NO INHERIT",
         ),
         (
             "CREATE TABLE t (a INTEGER, CHECK (a > 0) DEFERRABLE)",
-            "CHECK constraints cannot be DEFERRABLE",
+            "CHECK constraints cannot be marked DEFERRABLE",
         ),
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NOT DEFERRABLE INITIALLY DEFERRED)",
@@ -543,10 +543,6 @@ fn unsupported_type_and_ddl_forms_are_explicit() {
             "multiple COLLATE clauses not allowed",
         ),
         (
-            "CREATE INDEX i ON t ((a) text_pattern_ops (x = 1))",
-            "index operator class options are not supported",
-        ),
-        (
             "SELECT INTERVAL '1' YEAR",
             "INTERVAL field qualifiers are not supported",
         ),
@@ -554,46 +550,16 @@ fn unsupported_type_and_ddl_forms_are_explicit() {
             "SELECT INTERVAL(3) '1 day'",
             "INTERVAL precision is not supported",
         ),
-        // 明确保持不支持的大形态。
-        (
-            "CREATE TABLE t (a INTEGER) PARTITION BY RANGE (a)",
-            "PARTITION BY is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) INHERITS (u)",
-            "INHERITS is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) TABLESPACE ts",
-            "TABLESPACE is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) USING heap",
-            "USING table access method is not supported",
-        ),
+        // 第二十一片起 PARTITION BY / INHERITS / TABLESPACE / USING am /
+        // ON COMMIT / EXCLUDE / USING INDEX / opclass 参数 / ALTER INDEX
+        // ATTACH PARTITION 转正（正例见 pg_ddl_rest_roundtrip）。
         (
             "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
             "WITH storage parameters are not supported",
         ),
         (
-            "CREATE TABLE t (a INTEGER) ON COMMIT DROP",
-            "ON COMMIT is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER, CONSTRAINT x EXCLUDE (a WITH =))",
-            "EXCLUDE constraint is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER, UNIQUE USING INDEX i)",
-            "USING INDEX is not supported",
-        ),
-        (
             "CREATE FOREIGN TABLE t (a INTEGER) SERVER s",
             "CREATE FOREIGN TABLE is not supported",
-        ),
-        (
-            "ALTER INDEX i ATTACH PARTITION p",
-            "only ALTER TABLE ADD/DROP COLUMN is supported",
         ),
         (
             "ALTER TABLE t ALTER COLUMN a SET STATISTICS 10",

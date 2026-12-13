@@ -573,11 +573,11 @@ fn advanced_ddl_unsupported_forms_are_explicit() {
         ),
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NOT VALID)",
-            "NOT VALID constraint attributes are not supported",
+            "UNIQUE constraints cannot be marked NOT VALID",
         ),
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NO INHERIT)",
-            "NO INHERIT constraint attributes are not supported",
+            "UNIQUE constraints cannot be marked NO INHERIT",
         ),
         (
             "CREATE TABLE t (a INTEGER REFERENCES u MATCH PARTIAL)",
@@ -587,30 +587,8 @@ fn advanced_ddl_unsupported_forms_are_explicit() {
             "CREATE TABLE t (a INTEGER REFERENCES u ON UPDATE SET NULL (a))",
             "a column list with SET NULL/SET DEFAULT is only supported for ON DELETE actions",
         ),
-        (
-            "CREATE INDEX i ON t ((a) text_pattern_ops (x = 1))",
-            "index operator class options are not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER, CONSTRAINT x EXCLUDE (a WITH =))",
-            "EXCLUDE constraint is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) PARTITION BY RANGE (a)",
-            "PARTITION BY is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) INHERITS (u)",
-            "INHERITS is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) ON COMMIT DROP",
-            "ON COMMIT is not supported",
-        ),
-        (
-            "CREATE TABLE t (a INTEGER) TABLESPACE ts",
-            "TABLESPACE is not supported",
-        ),
+        // 第二十一片起 EXCLUDE / PARTITION BY / INHERITS / ON COMMIT /
+        // TABLESPACE / opclass 参数转正（正例见 pg_ddl_rest_roundtrip）。
         (
             "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
             "WITH storage parameters are not supported",
