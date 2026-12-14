@@ -11,10 +11,10 @@
 |---|---|
 | 上游基线 | GNU Bison **3.8.2**（tag `v3.8.2`，commit `9beba191`） |
 | fork 分支 | `dendrodb/bison#feat/lalr1-rust` |
-| fork HEAD | `783a4896`（= `v3.8.2-5-g783a4896`，基线之上 5 个提交） |
-| 本机安装 | `/usr/local/bison-fork/bin/bison`（`3.8.2.3-7434-dirty`） |
-| fork 源码 | `/home/nzinfo/src.db/bison`（升级/重装处） |
-| Rust skeleton | `data/skeletons/lalr1.rust`（fork 新增） |
+| fork HEAD | `c51c1add`（= 基线之上 6 个提交；PA9 动作子函数化） |
+| 本机安装 | `/usr/local/bison-fork/bin/bison`（`3.8.2.3-7434-dirty`；PA9 后已重装 = c51c1add 构建） |
+| fork 源码 | `/home/nzinfo/src.db/bison`（升级/重装处；预存脏 `.gitmodules`/`src/parse-gram.{c,h}` 为 goyacc 兼容试验） |
+| Rust skeleton | `data/skeletons/lalr1.rust`（fork 新增；**PA9 起动作子函数化**——每规则臂发射 `#[inline(never)] fn yyaction_N`，yyparse 帧恒定不随臂增长，详见 PA9 NOTES） |
 | 消费方 | `grammar/pg/adapted/gram_adapt.y`、`grammar/mysql-tidb/adapted/parser_adapt.y` |
 
 生成物指纹（committed 形态；`scripts/regen.sh --check pg my` 逐字节校验）：
@@ -33,6 +33,12 @@
 3. `7434da5f` feat(rust): `-L rust` 语言集成 + README-fork + PG 规模编译冒烟（M4）
 4. `09c02a40` feat(goyacc): `%type` 重声明宽容化 + `%struct` 块吞除——goyacc 语法兼容
 5. `783a4896` fix(rust): token 常量 raw identifier + 局部变量 `yy_` 前缀——goyacc 小写 token 语法兼容
+6. `c51c1add` feat(rust): **动作子函数化**（PA9）——每规则臂发射 `fn yyaction_N`
+   （`$N`=整 frame take 所有权语义不变；`%parse-param`/yyerror/解析器状态全量
+   转发；YYACCEPT/ABORT/ERROR/NOMEM 经 Ctl 返回值统一派发；谓词规则不子函数
+   化），`yyparse` 主帧恒定不随动作臂数增长（dendro-parse 实测 SELECT 基线
+   1,224→64 KiB，19 倍）；`b4_parse_param_decl` 首参缺逗号缺陷修复；
+   `%parse-param` 前导逗号规避写法不再支持（两 adapted 语法已去除，各 1 行）
 
 行为偏差语义：仅新增 `-L rust` 语言与 Rust skeleton；C 输出路径不变（对拍同值）。
 fork 源码当前有未提交改动（`.gitmodules`、`src/parse-gram.{c,h}`——goyacc 兼容试验），
