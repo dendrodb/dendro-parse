@@ -3,7 +3,29 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-14（第二十三片：DML/utility 补充（PA8）——
+> 账本更新时间：2026-12-14（第二十五片：类型/枚举/OpClass 族（PA8）——
+> `CREATE TYPE` 五形态（`AS (attrs)` → `CompositeTypeStmt`、`AS ENUM (…)` →
+> `CreateEnumStmt`、`AS RANGE (…)` → `CreateRangeStmt`、壳类型与属性形态
+> 都产出 `DefineStmt { kind = OBJECT_TYPE }`）、`ALTER TYPE` 全族（enum
+> `ADD VALUE [IF NOT EXISTS] [BEFORE|AFTER]`/`RENAME VALUE` → `AlterEnumStmt`
+> ×4 + `opt_if_not_exists`；composite `ADD|DROP|ALTER ATTRIBUTE` →
+> `AlterCompositeTypeStmt` → `AlterTableStmt{objtype = OBJECT_TYPE}` +
+> `alter_type_cmd` ×4）、`CREATE COLLATION` ×4（`DefineStmt` collation 臂，
+> 含 `FROM` 形态）+ `ALTER COLLATION … REFRESH VERSION`（`AlterCollationStmt`
+> 桩转正）、TEXT SEARCH 全族（`CREATE TEXT SEARCH
+> {PARSER|DICTIONARY|TEMPLATE|CONFIGURATION}` 四 DefineStmt 臂 +
+> `AlterTSDictionaryStmt` + `AlterTSConfigurationStmt` 六形态）、
+> `CREATE ACCESS METHOD`（`CreateAmStmt` + `am_type` 字符码 `<chr>`→`<ival>`
+> + `handler_name` ×2）+ `DROP ACCESS METHOD`（`drop_type_name`）、
+> OpClass/OpFamily 全族（`CreateOpClassStmt` + `opclass_item` ×5 +
+> `opt_default`/`opt_opfamily`/`opclass_purpose`/`opt_recheck`、
+> `CreateOpFamilyStmt`、`AlterOpFamilyStmt` + `opclass_drop` ×2、
+> `DropOpClassStmt`/`DropOpFamilyStmt` ×2 → `DropStmt`）、
+> `ALTER TABLE … ALTER COLUMN` 身份列选项族（`alter_identity_column_option`
+> ×4 + `AT_SetIdentity`；上游同文案 `sequence option "%s" not supported
+> here`）；`stmt:` 门 13 臂放行/改节点门 + `DefineStmt` 门改纯节点门
+> （DefineStmt 面语法可达拒绝清零）。上一片：第二十四片：函数/过程/聚合/
+> 操作符/CAST/TRANSFORM 族——
 > MERGE 全族（`MergeStmt`/`MergeWhenClause` mirror parsenodes REL_16_16，
 > 四动作 + AND 条件 + DO NOTHING + INSERT 五形态）、TRUNCATE（`TruncateStmt`
 > + `opt_restart_seqs`）、COPY AST 镜像两臂 + `copy_*` 选项族 ×39（新旧
@@ -15,7 +37,7 @@
 > 受控偏差 D-43）、`CREATE TABLE … OF type`（`ofTypename` +
 > `OptTypedTableElementList` 复用）、`LIKE tbl INCLUDING …`（位掩码 +
 > canonical 全列出）、`SET CONSTRAINTS … DEFERRED|IMMEDIATE`；
-> `stmt:` 门 8 臂放行。上一片：第二十二片：表达式级补充（PA8 承接首片）——
+> `stmt:` 门 8 臂放行。上一上片：第二十二片：表达式级补充（PA8 承接首片）——
 > Bit 字面量族（`BIT [VARYING] [(p)]` → `TypeName` bit/varbit、
 > typed-literal `BIT '…'` 白名单放行 + ConstBit 缺省哨兵口径）、
 > `ARRAY[…]` 数组字面量（`array_expr` ×3 → `A_ArrayExpr`，嵌套忠实 +
@@ -2454,32 +2476,170 @@ goldens：`tests/pg_func_aggr_cast_roundtrip.rs`（11 个用例 + 1 个 `#[ignor
   30 层 ARRAY 2072 → **2093 KiB**（+21 KiB）、20 参数 + 16 语句 `BEGIN ATOMIC` 函数
   **1999 KiB**；70 套件全绿（含 1 GiB 运行期与默认 2 MiB libtest 栈）。
 
-## 5. 覆盖账本（2026-12-14 第二十四片）
+## 4.24 切片二十五：类型 / 枚举 / OpClass 族（PA8）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,707 行**，
+goldens：`tests/pg_type_enum_pa8_roundtrip.rs`（10 个用例 + 1 个 `#[ignore]`
+栈探针：`CREATE TYPE` 五形态、`ALTER TYPE` enum/attribute 全族、
+`CREATE/ALTER COLLATION`、TEXT SEARCH 全族六形态、ACCESS METHOD、
+OpClass/OpFamily、身份列选项族、负例与上游同文案校验 span、多语句混合、
+`CoreYySType`/`Node` 体积断言）。
+
+- **`CREATE TYPE` 五形态**（`DefineStmt` 类型臂 ×2 + 三个专用节点，严格镜像
+  上游 REL_16_16）：
+  - `CREATE TYPE any_name definition`（属性形态）与 `CREATE TYPE any_name`
+    （壳类型，`definition = NIL`）→ **`DefineStmt { kind = OBJECT_TYPE }`**
+    （任务书核对结论：PG16 上游壳类型**不**走 `CreateTypeStmt`/
+    `CreateShellType`——那是执行层 `DefineType` 的分派，语法产物就是
+    `DefineStmt`）；
+  - `CREATE TYPE any_name AS '(' OptTableFuncElementList ')'` →
+    `CompositeTypeStmt { typevar, coldeflist }`：`typevar` 经
+    `makeRangeVarFromAnyName` 镜像（1-3 段；>3 段上游同文案
+    `improper qualified name (too many dotted names): …`；上游 `makeNode`
+    零初始化 `inh = false`——与 `makeRangeVar` 的 `true` 不同，canonical
+    unparse 对本入口不渲染 `ONLY`），`coldeflist` 复用
+    `TableFuncElement` 形态的 `ColumnDef`；
+  - `CREATE TYPE any_name AS ENUM_P '(' opt_enum_val_list ')'` →
+    `CreateEnumStmt { typeName, vals }`（`opt_enum_val_list` ×2 +
+    `enum_val_list` ×2，空列表形态上游允许）；
+  - `CREATE TYPE any_name AS RANGE definition` →
+    `CreateRangeStmt { typeName, params }`（复用既有 `def_list`/`def_elem`
+    族）。
+- **`ALTER TYPE` 全族**：
+  - `AlterEnumStmt` ×4（`ADD VALUE [opt_if_not_exists] Sconst [BEFORE|
+    AFTER Sconst]` / `RENAME VALUE Sconst TO Sconst`）+
+    `opt_if_not_exists` ×2（该规则仅被 enum 使用）；
+  - `AlterCompositeTypeStmt`（`ALTER TYPE any_name alter_type_cmds`）→
+    **`AlterTableStmt { relation = makeRangeVarFromAnyName(…), objtype =
+    OBJECT_TYPE }`** + `alter_type_cmds` ×2 + `alter_type_cmd` ×4
+    （`ADD ATTRIBUTE` → `AT_AddColumn`、`DROP ATTRIBUTE [IF EXISTS]` →
+    `AT_DropColumn`、`ALTER ATTRIBUTE [SET DATA] TYPE` →
+    `AT_AlterColumnType`（`ColumnDef` 只填 typeName/collClause/
+    raw_default/location，上游同口径；`SET DATA` 是 AST 无字段的噪音词，
+    canonical 丢弃；COLLATE 形态由既有 `opt_collate_clause` 拒绝臂拦截））；
+    canonical unparse 的 `ALTER TYPE` 子命令按 ATTRIBUTE 拼写渲染（无
+    COLUMN 关键字）。
+- **`CREATE COLLATION` ×4**（`DefineStmt` collation 臂 → `DefineStmt
+  { kind = OBJECT_COLLATION }`，含 `IF NOT EXISTS` 两形态与
+  `CREATE COLLATION any_name FROM any_name` 两形态——FROM 形态上游构造
+  `definition = list_make1(makeDefElem("from", any_name, @from))`；注意
+  `(from = …)` 括号形态的 `def_arg` 走 `func_type`（TypeName 载体），与
+  FROM 形态的 List 载体**不同 AST**，不互相归一）+
+  **`ALTER COLLATION … REFRESH VERSION`**（`AlterCollationStmt` 既有桩
+  转正）。
+- **TEXT SEARCH 全族**：
+  - `CREATE TEXT SEARCH {PARSER|DICTIONARY|TEMPLATE|CONFIGURATION}
+    any_name definition` 四臂 → `DefineStmt { kind = OBJECT_TSPARSER|
+    TSDICTIONARY|TSTEMPLATE|TSCONFIGURATION }`（全部复用既有
+    `definition`/`def_list`/`def_elem`）；
+  - `AlterTSDictionaryStmt`（`ALTER TEXT SEARCH DICTIONARY any_name
+    definition`）；
+  - `AlterTSConfigurationStmt` ×6：`ADD MAPPING FOR name_list any_with
+    any_name_list` / `ALTER MAPPING FOR … WITH …`（override=true）/
+    `ALTER MAPPING REPLACE any_name any_with any_name`（`dicts =
+    list_make2(old, new)`，tokentype = NIL）/ `ALTER MAPPING FOR … REPLACE
+    … WITH …` / `DROP MAPPING FOR name_list` / `DROP MAPPING IF EXISTS
+    FOR …`（missing_ok=true）。`any_name_list` 元素是 `Node::List`
+    （any_name 的 String 列表），`name_list` 元素是裸 `Node::String`
+    （两者在上游同构，渲染分别按 ", " 与 `.` 语义区分——token 表逗号列表、
+    字典列表逗号分隔的 any_name）。
+- **ACCESS METHOD**：`CreateAmStmt`（`CREATE ACCESS METHOD name TYPE_P
+  am_type HANDLER handler_name`）+ `am_type` ×2（`INDEX`/`TABLE` →
+  `AMTYPE_INDEX='i'`/`AMTYPE_TABLE='t'`；`%type <chr>` 改指既有 `<ival>`
+  通道——上游 `<chr>` union 成员不镜像，D-42 口径）+ `handler_name` ×2
+  （`name` / `name attrs` → `lcons(makeString, attrs)`；`name` 只接受裸
+  标识符，限定名上游即语法错误）+ `DROP ACCESS METHOD`（`drop_type_name`
+  ACCESS METHOD 臂 → `ObjectType::AccessMethod`；`DropStmt` 的
+  `drop_type_name` 两门放行，objects 元素为裸 `Node::String`，上游同）。
+- **OpClass/OpFamily 全族**：
+  - `CreateOpClassStmt`（`CREATE OPERATOR CLASS any_name opt_default FOR
+    TYPE_P Typename USING name opt_opfamily AS opclass_item_list`）+
+    `opclass_item_list` ×2 + `opclass_item` ×5（裸 `OPERATOR Iconst
+    any_operator …` 产 `ObjectWithArgs { objargs = NIL }`；带参
+    `OPERATOR Iconst operator_with_argtypes …`；`FUNCTION Iconst
+    function_with_argtypes`；`FUNCTION Iconst '(' type_list ')'
+    function_with_argtypes`（`class_args`）；`STORAGE Typename`）+
+    `opt_default` ×2 + `opt_opfamily` ×2 + `opclass_purpose` ×3
+    （`FOR SEARCH` 与缺省**同 AST**——上游都置 NIL，canonical 统一省略）+
+    `opt_recheck` ×2（上游 NOTICE `RECHECK is no longer required` 后照常
+    接受、值不进 AST；本镜像无 warning 通道，接受且丢弃——与 D-40 的
+    `GLOBAL TEMP` 弃用告警丢弃同口径）；
+  - `CreateOpFamilyStmt`；`AlterOpFamilyStmt` ×2（ADD/DROP）+
+    `opclass_drop_list` ×2 + `opclass_drop` ×2（只带号与类型表，
+    `name = NULL`）；
+  - `DropOpClassStmt`/`DropOpFamilyStmt` ×2 各（`objects = lcons(
+    makeString(amname), any_name)`，canonical 还原 `DROP OPERATOR
+    CLASS|FAMILY <name> USING <am>` 书写形态）。
+- **身份列选项族**（`alter_table_cmd: ALTER opt_column ColId
+  alter_identity_column_option_list` → `AT_SetIdentity`，`def` 为
+  `DefElem` 列表）：`alter_identity_column_option_list` ×2 +
+  `alter_identity_column_option` ×4（裸 `RESTART` / `RESTART [WITH]
+  NumericOnly`（`opt_with` 噪音词，canonical 统一 `WITH`）/ `SET
+  SeqOptElem`（上游拒绝 `as`/`restart`/`owned_by` 三个 defname，文案
+  `sequence option "%s" not supported here` 锚 SeqOptElem）/ `SET
+  GENERATED generated_when`）。
+- **`stmt:` 门与保留拒绝**：13 臂放行/改节点门（`AlterCollationStmt`/
+  `AlterEnumStmt`/`AlterCompositeTypeStmt`/`AlterTSConfigurationStmt`/
+  `AlterTSDictionaryStmt`/`CreateAmStmt`/`CreateOpClassStmt`/
+  `CreateOpFamilyStmt`/`AlterOpFamilyStmt`（由裸产生式改节点门）/
+  `DropOpClassStmt`/`DropOpFamilyStmt` + `DropStmt` 的 `drop_type_name`
+  两门扩 ACCESS METHOD）；`stmt: DefineStmt` 门改**纯节点门**（放行
+  `Node::DefineStmt | CompositeTypeStmt | CreateEnumStmt |
+  CreateRangeStmt`——DefineStmt 全部 16 产生式臂已转直译，该门在语法可达
+  面内不再拒绝任何形态）；`ALTER TYPE any_name SET (…)`（`AlterTypeStmt`）
+  维持既有 `ALTER TYPE form is not supported` 精确拒绝；`CREATE DOMAIN`
+  / `ALTER DOMAIN` 维持精确拒绝（域族未在本片范围）。
+- **帧槽与栈预算（D-41 / D-42）**：全部新译臂走 `actions.rs` 帧槽辅助
+  （含透传臂 `take_list`、`list1_str`/`list_push_str`、`list1_node`/
+  `list_push`）；**未新增** `CoreYySType` 成员（`%type <chr> am_type` 与
+  `%type <defelt> alter_identity_column_option` 改指既有 `<ival>`/`<node>`
+  通道）；`CoreYySType` 维持 1,352 B、`Node` 维持 216 B。最小线程栈探针：
+  基线 SELECT **2028 KiB**（+33 KiB / 79 桩转正 + 门臂改写；REPLACE 两
+  臂的 `list_make2` 折叠下沉到 `alter_ts_configuration_replace` 辅助帧，
+  避免 `yyparse` 帧留 Vec 暂存槽）、30 层 ARRAY 2048 KiB 可用、
+  20 项 opclass 2048 KiB 可用；71 套件全绿（默认 2 MiB libtest 栈，
+  余量 ~20 KiB）。
+
+## 5. 覆盖账本（2026-12-14 第二十五片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,790 行**，
+sha256 `3cbab9f5252e77fca1894349ee4f8857e11deb530b24aff6a9eb0749eada4767`；
+生成规则动作臂 2,258 个（总 match 臂 2,388；`stmt: AlterOpFamilyStmt` 裸
+产生式改节点门 +1，其余门臂改写经 bison 规则归并净相抵）；
+其中 **616 条仍是 `TODO(adapt)` 桩**（第二十四片后 695，本片 **−79**）；
+`scripts/pg-stub-reach.py` 可达静默桩维持 **0**。
+本片改写 **79 条桩转正 + 15 条既有臂改写**：**79 条由 `TODO(adapt)` 桩转正**
+（CREATE TYPE 族 5：`DefineStmt` TYPE ×2/`CompositeTypeStmt`/`CreateEnumStmt`/
+`CreateRangeStmt`；COLLATION 族 5：`DefineStmt` COLLATION ×4/
+`AlterCollationStmt`；TS 族 11：`DefineStmt` TS ×4/`AlterTSDictionaryStmt`/
+`AlterTSConfigurationStmt` ×6；enum 族 10：
+`opt_enum_val_list` ×2/`enum_val_list` ×2/`AlterEnumStmt` ×4/
+`opt_if_not_exists` ×2；ALTER TYPE 族 7：`AlterCompositeTypeStmt`/
+`alter_type_cmds` ×2/`alter_type_cmd` ×4；身份列选项族 7：
+`alter_identity_column_option_list` ×2/`alter_identity_column_option` ×4 +
+AT_SetIdentity `alter_table_cmd` 臂；ACCESS METHOD 族 5：`CreateAmStmt`/
+`am_type` ×2/`handler_name` ×2；OpClass 族 17：`CreateOpClassStmt`/
+`opclass_item_list` ×2/`opclass_item` ×5/`opt_default` ×2/`opt_opfamily` ×2/
+`opclass_purpose` ×3/`opt_recheck` ×2；OpFamily 族 7：`CreateOpFamilyStmt`/
+`AlterOpFamilyStmt` ×2/`opclass_drop_list` ×2/`opclass_drop` ×2；
+DROP 族 4：`DropOpClassStmt` ×2/`DropOpFamilyStmt` ×2；`drop_type_name`
+ACCESS METHOD ×1）+ **15 条既有臂改写**（`stmt:` 门 11 臂放行/改节点门
+（AlterCollationStmt/AlterEnumStmt/AlterCompositeTypeStmt/
+AlterTSConfigurationStmt/AlterTSDictionaryStmt/CreateAmStmt/CreateOpClassStmt/
+CreateOpFamilyStmt/AlterOpFamilyStmt 裸→门/DropOpClassStmt/DropOpFamilyStmt）+
+`stmt: DefineStmt` 门改纯节点门 + `DropStmt` `drop_type_name` 两门扩
+ACCESS METHOD + `DropStmt` 门文案 `only DROP SCHEMA/ACCESS METHOD is
+supported for name-list object types`）。逐臂要点见 §4.24。
+
+第二十四片（对照基线）：`parser_gen.rs` 59,707 行，
 sha256 `fc5a6af684d78834bc9079a94fcd9b0fd2e2fed82a521ec89f4e3d78c5065539`；
-生成规则动作臂 2,259 个（总 match 臂 2,384；十条 `stmt:` 拒绝门改裸产生式）；
-其中 **695 条仍是 `TODO(adapt)` 桩**（第二十三片后 841，本片 **−146**）；
+生成规则动作臂 2,259 个（总 match 臂 2,384）；其中 **695 条仍是
+`TODO(adapt)` 桩**（第二十三片后 841，该片 **−146**）；
 `scripts/pg-stub-reach.py` 可达静默桩 **3 → 0**（`func_type` 族清零）。
-本片改写约 **162 个动作臂**：**146 条由 `TODO(adapt)` 桩转正**
-（`CreateFunctionStmt` 族 59：`CreateFunctionStmt` ×4/`opt_or_replace` ×2/
-`func_args(_list)` ×4/`func_args_with_defaults(_list)` ×4/`func_arg` ×5/
-`arg_class` ×5/`func_return` ×1/`func_type` ×3/`func_arg_with_default` ×3/
-`table_func_column(_list)` ×3/`opt_createfunc_opt_list` ×1/`createfunc_opt_list` ×2/
-`createfunc_opt_item` ×5/`common_func_opt_item` ×17/`FunctionSetResetClause` ×2/
-`func_as` ×2/`ReturnStmt` ×1/`opt_routine_body` ×3/`routine_body_stmt_list` ×2/
-`transform_type_list` ×2 中共 69 桩含选项与体；`AlterFunctionStmt` ×3 +
-`alterfunc_opt_list` ×2 = 5；`RemoveFuncStmt` ×6 + `function_with_argtypes(_list)`
-×6 = 12；聚合族 26：`DefineStmt` AGGREGATE ×2/`definition`/`def_list` ×2/`def_elem` ×2/
-`old_aggr_definition`/`old_aggr_list` ×2/`old_aggr_elem`/`aggr_arg`/`aggr_args` ×4/
-`aggr_args_list` ×2/`aggregate_with_argtypes(_list)` ×3/`RemoveAggrStmt` ×2 +
-`DefineStmt` OPERATOR ×1 = 23；操作符族 19：`AlterOperatorStmt` ×1/`operator_def_list`
-×2/`operator_def_elem` ×2/`operator_def_arg` ×5/`oper_argtypes` ×4/
-`operator_with_argtypes(_list)` ×3/`RemoveOperStmt` ×2；CAST 族 9：`CreateCastStmt` ×3/
-`cast_context` ×3/`DropCastStmt` ×1/`opt_if_exists` ×2；TRANSFORM 族 6：
-`CreateTransformStmt` ×1/`transform_element_list` ×4/`DropTransformStmt` ×1）+
-**16 条既有臂改写**（`Typename` `SETOF` 拒绝臂 ×3 转直译、`def_arg` ×2 改帧槽辅助、
-`stmt:` 门 10 臂放行 + `stmt: DefineStmt` 门收窄）。逐臂要点见 §4.23。
+该片改写约 **162 个动作臂**：146 条桩转正（`CreateFunctionStmt` 族 59 +
+`AlterFunctionStmt` 5 + `RemoveFuncStmt` 12 + 聚合族 26 + 操作符族 19 +
+CAST 族 9 + TRANSFORM 族 6）+ 16 条既有臂改写（`Typename` `SETOF` 拒绝臂
+×3 转直译、`def_arg` ×2 改帧槽辅助、`stmt:` 门 10 臂放行 +
+`stmt: DefineStmt` 门收窄）。逐臂要点见 §4.23。
 
 第二十三片（对照基线）：`parser_gen.rs` 59,757 行，
 sha256 `8dca66f90986fd251d2f64e103afbe7a7418f0442d66db03346583071129da84`；
@@ -2569,7 +2729,30 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条）
+
+第二十五片转正 79 桩（逐臂要点见 §4.24；`%type <chr> am_type` → `<ival>`、
+`%type <defelt> alter_identity_column_option` → `<node>`，未新增 union
+成员——`CoreYySType` 1,352 B / `Node` 216 B 不变；可达静默桩维持 0）：
+
+- `CREATE TYPE`：属性/壳两臂 → `DefineStmt{OBJECT_TYPE}`、
+  `CompositeTypeStmt`、`CreateEnumStmt`（`opt_enum_val_list`/
+  `enum_val_list` ×4）、`CreateRangeStmt`；
+- `ALTER TYPE`：`AlterEnumStmt` ×4 + `opt_if_not_exists` ×2、
+  `AlterCompositeTypeStmt` → `AlterTableStmt{OBJECT_TYPE}` +
+  `alter_type_cmd(s)` ×6；
+- `CREATE COLLATION` ×4（含 `FROM` 形态）；`ALTER COLLATION … REFRESH
+  VERSION`（`AlterCollationStmt`）；
+- TEXT SEARCH：CREATE ×4（`DefineStmt`）、`AlterTSDictionaryStmt`、
+  `AlterTSConfigurationStmt` ×6；
+- ACCESS METHOD：`CreateAmStmt` + `am_type` ×2 + `handler_name` ×2 +
+  `DROP ACCESS METHOD`（`drop_type_name`）；
+- OpClass/OpFamily：`CreateOpClassStmt` + `opclass_item(_list)` ×7 +
+  `opt_default`/`opt_opfamily`/`opclass_purpose`/`opt_recheck` ×9、
+  `CreateOpFamilyStmt`、`AlterOpFamilyStmt` + `opclass_drop(_list)` ×4、
+  `DropOpClassStmt`/`DropOpFamilyStmt` ×4；
+- 身份列选项族：`alter_identity_column_option(_list)` ×6 +
+  `alter_table_cmd` AT_SetIdentity 臂。
 
 第二十四片转正 146 桩（逐臂要点见 §4.23；`<objwithargs>`/`<defelt>`/
 `<fun_param>` 改指 `<node>`、`<fun_param_mode>` 改指 `<ival>`，未新增 union
@@ -3507,6 +3690,15 @@ D-41）。
 | `CreateFunctionStmt` / `ReturnStmt` | `CREATE [OR REPLACE] FUNCTION\|PROCEDURE name(args) [RETURNS type\|TABLE (…)] [opts] [RETURN expr\|BEGIN ATOMIC … END]` | 第二十四片；`SETOF`/`%TYPE` 转正；`RETURNS TABLE` 按 `mode=Table` 拆分渲染；`BEGIN ATOMIC` 按单元素外层列表还原（空体 `BEGIN ATOMIC END`）；`RETURNS NULL ON NULL INPUT`→`STRICT`、`EXTERNAL SECURITY`→`SECURITY`、`IN OUT`→`INOUT`、`=`→`DEFAULT`、`$$…$$`→单引号串 |
 | `AlterFunctionStmt` | `ALTER FUNCTION\|PROCEDURE\|ROUTINE sig opts` | 第二十四片；`RESTRICT` 噪音词省略；`args_unspecified` 省略括号 |
 | `DefineStmt`（AGGREGATE / OPERATOR） | `CREATE [OR REPLACE] AGGREGATE name(args\|*\|ORDER BY …) (defs)` / `CREATE [OR REPLACE] AGGREGATE name (old_defs)` / `CREATE OPERATOR op (defs)` | 第二十四片；ordered-set 折叠重复 VARIADIC 按 `ndirect == params.len()` 还原；旧式键名仅裸写非关键字 IDENT |
+| `DefineStmt`（TYPE / COLLATION / TS ×4） | `CREATE TYPE name [(defs)]`（壳 = 无 definition）/ `CREATE COLLATION [IF NOT EXISTS] name (defs)` / `… name FROM any_name`（from DefElem 还原 FROM 书写形态）/ `CREATE TEXT SEARCH {PARSER\|DICTIONARY\|TEMPLATE\|CONFIGURATION} name (defs)` | 第二十五片；`(from = x)` 括号形态是 TypeName 载体、与 FROM 形态不同 AST 不归一 |
+| `CompositeTypeStmt` / `CreateEnumStmt` / `CreateRangeStmt` | `CREATE TYPE name AS (col type, …)` / `CREATE TYPE name AS ENUM ('a', …)` / `CREATE TYPE name AS RANGE (defs)` | 第二十五片；typevar 经 `makeRangeVarFromAnyName`（`inh = false` 不渲染 ONLY）；空枚举合法 |
+| `AlterEnumStmt` | `ALTER TYPE name ADD VALUE [IF NOT EXISTS] 'v' [BEFORE\|AFTER 'n']` / `ALTER TYPE name RENAME VALUE 'o' TO 'n'` | 第二十五片；缺省 ADD VALUE 记 `newValIsAfter = true` 不渲染方位 |
+| `AlterTableStmt { objtype = OBJECT_TYPE }` | `ALTER TYPE name ADD\|DROP\|ALTER ATTRIBUTE …` | 第二十五片；ATTRIBUTE 拼写（无 COLUMN 关键字）；`SET DATA` 噪音词丢弃 |
+| `CreateAmStmt` | `CREATE ACCESS METHOD name TYPE {INDEX\|TABLE} HANDLER handler` | 第二十五片 |
+| `CreateOpClassStmt` / `CreateOpFamilyStmt` / `AlterOpFamilyStmt` | `CREATE OPERATOR CLASS name [DEFAULT] FOR TYPE t USING am [FAMILY f] AS items` / `CREATE OPERATOR FAMILY … USING …` / `ALTER OPERATOR FAMILY … ADD\|DROP items` | 第二十五片；`FOR SEARCH` 与缺省同 NIL 统一省略；RECHECK 不进 AST 丢弃；裸 OPERATOR 还原 `<(schema.)op` |
+| `AlterTSDictionaryStmt` / `AlterTSConfigurationStmt` | `ALTER TEXT SEARCH DICTIONARY name (defs)` / `ALTER TEXT SEARCH CONFIGURATION name {ADD\|ALTER\|DROP} MAPPING …` 六形态 | 第二十五片；REPLACE 的 `dicts = [List(old), List(new)]` 还原 `REPLACE old WITH new` |
+| `AlterCollationStmt` | `ALTER COLLATION name REFRESH VERSION` | 第二十五片 |
+| `DropStmt`（ACCESS METHOD / OPCLASS / OPFAMILY） | `DROP ACCESS METHOD name` / `DROP OPERATOR CLASS\|FAMILY name USING am` | 第二十五片；opclass objects = `lcons(amname, name)` 还原 `USING` 书写形态 |
 | `AlterOperatorStmt` | `ALTER OPERATOR op(l, r) SET (k = v\|NONE, …)` | 第二十四片；`arg = Empty` 还原 `= NONE`；`NONE` 操作数还原一元签名 |
 | `CreateCastStmt` / `CreateTransformStmt` | `CREATE CAST (s AS t) {WITH FUNCTION f\|WITHOUT FUNCTION\|WITH INOUT} [AS IMPLICIT\|ASSIGNMENT]` / `CREATE [OR REPLACE] TRANSFORM FOR t LANGUAGE l (FROM SQL …, TO SQL …)` | 第二十四片；`TO SQL, FROM SQL` canonical 归一为 `FROM SQL` 在前 |
 | `DropStmt`（FUNCTION / PROCEDURE / ROUTINE / AGGREGATE / OPERATOR / CAST / TRANSFORM） | `DROP … [IF EXISTS] … [CASCADE]` | 第二十四片；`RESTRICT` 省略；`DROP AGGREGATE` 的 ordered-set 签名按上游 `ObjectWithArgs` 归一为逗号列表 |
@@ -3521,7 +3713,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十四片后 = 695；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十五片后 = 616；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -3569,4 +3761,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_utility_pa8_roundtrip'
 # 27) 第二十四片 golden（CREATE/ALTER/DROP FUNCTION·PROCEDURE·ROUTINE 含 SQL 标准体与 SETOF/%TYPE、CREATE/DROP AGGREGATE 新旧语法、CREATE/ALTER/DROP OPERATOR、CREATE/DROP CAST·TRANSFORM + 负例 span）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_func_aggr_cast_roundtrip'
+# 28) 第二十五片 golden（CREATE TYPE 五形态/ALTER TYPE enum+attribute 全族/CREATE·ALTER COLLATION/TEXT SEARCH 全族/ACCESS METHOD/OpClass·OpFamily/身份列选项族 + 负例 span + 体积断言）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_type_enum_pa8_roundtrip'
 ```

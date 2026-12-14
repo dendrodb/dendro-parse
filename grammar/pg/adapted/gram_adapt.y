@@ -73,7 +73,9 @@ use crate::dialect::pg::ast;
 	   replica_identity partition_cmd index_partition_cmd
 %type <list>	alter_table_cmds alter_type_cmds
 %type <list>    alter_identity_column_option_list
-%type <defelt>  alter_identity_column_option
+/* 第二十五片：alter_identity_column_option 恒产出 DefElem 节点，走既有
+ * <node> 通道（上游 <defelt> 不加 union 成员——D-42 口径）。 */
+%type <node>    alter_identity_column_option
 
 %type <list>	createdb_opt_list createdb_opt_items copy_opt_list
 %type <node>	transaction_mode_item
@@ -109,7 +111,9 @@ use crate::dialect::pg::ast;
 %type <str>		parameter_name
 %type <list>	OptSchemaEltList parameter_name_list
 
-%type <chr>		am_type
+/* 第二十五片：am_type 恒产出 AMTYPE_INDEX/'i' 与 AMTYPE_TABLE/'t' 字符码，
+ * 走既有 <ival> 通道（上游 <chr> 不加 union 成员——D-42 口径）。 */
+%type <ival>	am_type
 
 %type <boolean> TriggerForSpec TriggerForType
 %type <ival>	TriggerActionTime
@@ -764,9 +768,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterCollationStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER COLLATION is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（ALTER COLLATION … REFRESH VERSION）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterCollationStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER COLLATION is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterDatabaseStmt {
 yyerror(&yyflocs[(1) - 1], "ALTER DATABASE is not supported");
@@ -789,9 +797,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterEnumStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER TYPE enum form is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（ALTER TYPE … ADD VALUE|RENAME VALUE 全族）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterEnumStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER TYPE enum form is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterExtensionStmt {
 yyerror(&yyflocs[(1) - 1], "ALTER EXTENSION is not supported");
@@ -869,9 +881,14 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterCompositeTypeStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER TYPE ADD/DROP ATTRIBUTE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（ALTER TYPE … ADD|DROP|ALTER ATTRIBUTE →
+// AlterTableStmt { objtype = OBJECT_TYPE }； AlterTableStmt 门继续兜底）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterTableStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER TYPE ADD/DROP ATTRIBUTE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterPublicationStmt {
 yyerror(&yyflocs[(1) - 1], "ALTER PUBLICATION is not supported");
@@ -899,14 +916,22 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterTSConfigurationStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER TEXT SEARCH CONFIGURATION is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（ADD|ALTER|DROP MAPPING 六形态）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterTSConfigurationStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER TEXT SEARCH CONFIGURATION is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterTSDictionaryStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER TEXT SEARCH DICTIONARY is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（ALTER TEXT SEARCH DICTIONARY … (…)）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterTSDictionaryStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER TEXT SEARCH DICTIONARY is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterUserMappingStmt {
 yyerror(&yyflocs[(1) - 1], "ALTER USER MAPPING is not supported");
@@ -934,9 +959,13 @@ $$ = ast::Node::Empty;
 			| ConstraintsSetStmt
 			| CopyStmt
 			| CreateAmStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE ACCESS METHOD is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（CREATE ACCESS METHOD name TYPE … HANDLER …）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateAmStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE ACCESS METHOD is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreateAsStmt {
 // CREATE TABLE … AS SELECT（CTAS）与 CREATE MATERIALIZED VIEW（第二十三片）
@@ -993,21 +1022,37 @@ $$ = ast::Node::Empty;
 }
 			| CreateMatViewStmt
 			| CreateOpClassStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE OPERATOR CLASS is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（CREATE OPERATOR CLASS … AS opclass_item_list）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateOpClassStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE OPERATOR CLASS is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreateOpFamilyStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE OPERATOR FAMILY is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（CREATE OPERATOR FAMILY … USING …）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateOpFamilyStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE OPERATOR FAMILY is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreatePublicationStmt {
 yyerror(&yyflocs[(1) - 1], "CREATE PUBLICATION is not supported");
 YYERROR();
 $$ = ast::Node::Empty;
 }
-			| AlterOpFamilyStmt
+			| AlterOpFamilyStmt {
+// 第二十五片起直译（ALTER OPERATOR FAMILY … ADD|DROP …）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterOpFamilyStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER OPERATOR FAMILY is not supported");
+    YYERROR();
+}
+$$ = node;
+}
 			| CreatePolicyStmt {
 yyerror(&yyflocs[(1) - 1], "CREATE POLICY is not supported");
 YYERROR();
@@ -1079,10 +1124,17 @@ $$ = ast::Node::Empty;
 			| DeclareCursorStmt
 				| DefineStmt {
 // 第二十四片起支持 CREATE [OR REPLACE] AGGREGATE（新旧语法）与 CREATE OPERATOR；
-// 其余 DefineStmt 变体（CREATE TYPE / TEXT SEARCH / COLLATION）的动作桩返回
-// Node::Empty，在此显式拒绝。
+// 第二十五片起 CREATE TYPE（壳/属性形态 DefineStmt + Composite/Enum/Range
+// 专用节点）与 TEXT SEARCH / COLLATION 全部转直译——本门成为纯节点门
+// （四类产物之外即为语法不可能形态）。
 let node = crate::dialect::pg::actions::take_node(&mut yyframe, 1);
-if !matches!(node, ast::Node::DefineStmt(_)) {
+if !matches!(
+    node,
+    ast::Node::DefineStmt(_)
+        | ast::Node::CompositeTypeStmt(_)
+        | ast::Node::CreateEnumStmt(_)
+        | ast::Node::CreateRangeStmt(_)
+) {
     yyerror(&yyflocs[(1) - 1], "CREATE TYPE/COLLATION/TEXT SEARCH is not supported");
     YYERROR();
 }
@@ -1093,14 +1145,22 @@ $$ = node;
 				| DoStmt
 				| DropCastStmt
 				| DropOpClassStmt {
-yyerror(&yyflocs[(1) - 1], "DROP OPERATOR CLASS is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（DROP OPERATOR CLASS … USING …）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::DropStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "DROP OPERATOR CLASS is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| DropOpFamilyStmt {
-yyerror(&yyflocs[(1) - 1], "DROP OPERATOR FAMILY is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十五片起直译（DROP OPERATOR FAMILY … USING …）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::DropStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "DROP OPERATOR FAMILY is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| DropOwnedStmt {
 yyerror(&yyflocs[(1) - 1], "DROP OWNED is not supported");
@@ -3276,7 +3336,7 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::set_identity(&mut yyframe, 3, 4);
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> DROP IDENTITY */
 			| ALTER opt_column ColId DROP IDENTITY_P
@@ -4030,12 +4090,12 @@ alter_identity_column_option_list:
 			alter_identity_column_option
 				{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| alter_identity_column_option_list alter_identity_column_option
 				{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 		;
 
@@ -4045,14 +4105,14 @@ alter_identity_column_option:
 
 // C: 					$$ = makeDefElem("restart", NULL, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::identity_restart(&mut yyframe, None, (@1).first as i32);
 }
 			| RESTART opt_with NumericOnly
 				{
 
 // C: 					$$ = makeDefElem("restart", (Node *) $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::identity_restart(&mut yyframe, Some(3), (@1).first as i32);
 }
 			| SET SeqOptElem
 				{
@@ -4066,14 +4126,20 @@ alter_identity_column_option:
 // C: 								 parser_errposition(@2)));
 // C: 					$$ = $2;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::identity_set_seqopt(&mut yyframe, 2) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(2) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 			| SET GENERATED generated_when
 				{
 
 // C: 					$$ = makeDefElem("generated", (Node *) makeInteger($3), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::identity_set_generated(&mut yyframe, 3, (@1).first as i32);
 }
 		;
 
@@ -4229,18 +4295,24 @@ AlterCompositeTypeStmt:
 // C: 					n->objtype = OBJECT_TYPE;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::alter_composite_type(&mut yyframe, 3, 4, (@3).first as i32) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(3) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 			;
 
 alter_type_cmds:
 			alter_type_cmd							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| alter_type_cmds ',' alter_type_cmd	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -4256,7 +4328,7 @@ alter_type_cmd:
 // C: 					n->behavior = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_type_add_attr(&mut yyframe, 3, 4);
 }
 			/* ALTER TYPE <name> DROP ATTRIBUTE IF EXISTS <attname> [RESTRICT|CASCADE] */
 			| DROP ATTRIBUTE IF_P EXISTS ColId opt_drop_behavior
@@ -4270,7 +4342,7 @@ alter_type_cmd:
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_type_drop_attr(&mut yyframe, 5, 6, true);
 }
 			/* ALTER TYPE <name> DROP ATTRIBUTE <attname> [RESTRICT|CASCADE] */
 			| DROP ATTRIBUTE ColId opt_drop_behavior
@@ -4284,7 +4356,7 @@ alter_type_cmd:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_type_drop_attr(&mut yyframe, 3, 4, false);
 }
 			/* ALTER TYPE <name> ALTER ATTRIBUTE <attname> [SET DATA] TYPE <typename> [RESTRICT|CASCADE] */
 			| ALTER ATTRIBUTE ColId opt_set_data TYPE_P Typename opt_collate_clause opt_drop_behavior
@@ -4304,7 +4376,7 @@ alter_type_cmd:
 // C: 					def->location = @3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_type_alter_attr(&mut yyframe, 3, 6, 7, 8, (@3).first as i32);
 }
 		;
 
@@ -7034,11 +7106,11 @@ opt_trusted:
 handler_name:
 			name						{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_str(&mut yyframe, 1);
 }
 			| name attrs				{
 // C:  $$ = lcons(makeString($1), $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::handler_name(&mut yyframe, 1, Some(2));
 }
 		;
 
@@ -8219,18 +8291,19 @@ CreateAmStmt: CREATE ACCESS METHOD name TYPE_P am_type HANDLER handler_name
 // C: 					n->amtype = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_am(&mut yyframe, 4, 6, 8);
 }
 		;
 
 am_type:
 			INDEX			{
 // C:  $$ = AMTYPE_INDEX;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// %type <chr> 改指既有 <ival> 通道（上游 'i'/'t' 字符码，D-42 口径）。
+$$ = ast::AmType::Index.code();
 }
 		|	TABLE			{
 // C:  $$ = AMTYPE_TABLE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::AmType::Table.code();
 }
 		;
 
@@ -8814,7 +8887,7 @@ $$ = crate::dialect::pg::actions::define_old_aggregate(&mut yyframe, 2, 4, 5);
 $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 }
 			| CREATE TYPE_P any_name definition
-				{
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8825,10 +8898,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->definition = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_type(&mut yyframe, 3, Some(4));
 }
-			| CREATE TYPE_P any_name
-				{
+				| CREATE TYPE_P any_name
+					{
 
 // C: 					/* Shell type (identified by lack of definition) */
 // C: 					DefineStmt *n = makeNode(DefineStmt);
@@ -8840,10 +8913,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->definition = NIL;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_type(&mut yyframe, 3, None);
 }
-			| CREATE TYPE_P any_name AS '(' OptTableFuncElementList ')'
-				{
+				| CREATE TYPE_P any_name AS '(' OptTableFuncElementList ')'
+					{
 
 // C: 					CompositeTypeStmt *n = makeNode(CompositeTypeStmt);
 
@@ -8852,10 +8925,16 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->coldeflist = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::composite_type(&mut yyframe, 3, 6, (@3).first as i32) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(3) - 1], &msg);
+        YYERROR();
+    }
 }
-			| CREATE TYPE_P any_name AS ENUM_P '(' opt_enum_val_list ')'
-				{
+}
+				| CREATE TYPE_P any_name AS ENUM_P '(' opt_enum_val_list ')'
+					{
 
 // C: 					CreateEnumStmt *n = makeNode(CreateEnumStmt);
 
@@ -8863,10 +8942,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->vals = $7;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_enum(&mut yyframe, 3, 7);
 }
-			| CREATE TYPE_P any_name AS RANGE definition
-				{
+				| CREATE TYPE_P any_name AS RANGE definition
+					{
 
 // C: 					CreateRangeStmt *n = makeNode(CreateRangeStmt);
 
@@ -8874,10 +8953,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->params = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_range(&mut yyframe, 3, 6);
 }
-			| CREATE TEXT_P SEARCH PARSER any_name definition
-				{
+				| CREATE TEXT_P SEARCH PARSER any_name definition
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8887,10 +8966,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->definition = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_ts(&mut yyframe, ast::ObjectType::TsParser, 5, 6);
 }
-			| CREATE TEXT_P SEARCH DICTIONARY any_name definition
-				{
+				| CREATE TEXT_P SEARCH DICTIONARY any_name definition
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8900,10 +8979,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->definition = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_ts(&mut yyframe, ast::ObjectType::TsDictionary, 5, 6);
 }
-			| CREATE TEXT_P SEARCH TEMPLATE any_name definition
-				{
+				| CREATE TEXT_P SEARCH TEMPLATE any_name definition
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8913,10 +8992,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->definition = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_ts(&mut yyframe, ast::ObjectType::TsTemplate, 5, 6);
 }
-			| CREATE TEXT_P SEARCH CONFIGURATION any_name definition
-				{
+				| CREATE TEXT_P SEARCH CONFIGURATION any_name definition
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8926,10 +9005,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->definition = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_ts(&mut yyframe, ast::ObjectType::TsConfiguration, 5, 6);
 }
-			| CREATE COLLATION any_name definition
-				{
+				| CREATE COLLATION any_name definition
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8939,10 +9018,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->definition = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_collation(&mut yyframe, 3, 4, false);
 }
-			| CREATE COLLATION IF_P NOT EXISTS any_name definition
-				{
+				| CREATE COLLATION IF_P NOT EXISTS any_name definition
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8953,10 +9032,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->if_not_exists = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_collation(&mut yyframe, 6, 7, true);
 }
-			| CREATE COLLATION any_name FROM any_name
-				{
+				| CREATE COLLATION any_name FROM any_name
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8966,10 +9045,10 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->definition = list_make1(makeDefElem("from", (Node *) $5, @5));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_collation_from(&mut yyframe, 3, 5, false, (@5).first as i32);
 }
-			| CREATE COLLATION IF_P NOT EXISTS any_name FROM any_name
-				{
+				| CREATE COLLATION IF_P NOT EXISTS any_name FROM any_name
+					{
 
 // C: 					DefineStmt *n = makeNode(DefineStmt);
 
@@ -8980,9 +9059,9 @@ $$ = crate::dialect::pg::actions::define_operator(&mut yyframe, 3, 4);
 // C: 					n->if_not_exists = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::define_collation_from(&mut yyframe, 6, 8, true, (@8).first as i32);
 }
-		;
+			;
 
 definition: '(' def_list ')'						{
 // C:  $$ = $2;
@@ -9075,27 +9154,27 @@ $$ = crate::dialect::pg::actions::reloption_elem(&mut yyframe, 1, Some(3), @1.fi
 		;
 
 opt_enum_val_list:
-		enum_val_list							{
+			enum_val_list							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 1);
 }
-		| /*EMPTY*/								{
+			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
-		;
+			;
 
 enum_val_list:	Sconst
-				{
+					{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_str(&mut yyframe, 1);
 }
-			| enum_val_list ',' Sconst
-				{
+				| enum_val_list ',' Sconst
+					{
 // C:  $$ = lappend($1, makeString($3));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push_str(&mut yyframe, 1, 3);
 }
-		;
+			;
 
 /*****************************************************************************
  *
@@ -9104,8 +9183,8 @@ enum_val_list:	Sconst
  *****************************************************************************/
 
 AlterEnumStmt:
-		ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst
-			{
+			ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst
+				{
 
 // C: 				AlterEnumStmt *n = makeNode(AlterEnumStmt);
 
@@ -9117,10 +9196,10 @@ AlterEnumStmt:
 // C: 				n->skipIfNewValExists = $6;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_enum(&mut yyframe, 3, None, 7, None, true, Some(6));
 }
-		 | ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst BEFORE Sconst
-			{
+			 | ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst BEFORE Sconst
+				{
 
 // C: 				AlterEnumStmt *n = makeNode(AlterEnumStmt);
 
@@ -9132,10 +9211,10 @@ AlterEnumStmt:
 // C: 				n->skipIfNewValExists = $6;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_enum(&mut yyframe, 3, None, 7, Some(9), false, Some(6));
 }
-		 | ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst AFTER Sconst
-			{
+			 | ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst AFTER Sconst
+				{
 
 // C: 				AlterEnumStmt *n = makeNode(AlterEnumStmt);
 
@@ -9147,10 +9226,10 @@ AlterEnumStmt:
 // C: 				n->skipIfNewValExists = $6;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_enum(&mut yyframe, 3, None, 7, Some(9), true, Some(6));
 }
-		 | ALTER TYPE_P any_name RENAME VALUE_P Sconst TO Sconst
-			{
+			 | ALTER TYPE_P any_name RENAME VALUE_P Sconst TO Sconst
+				{
 
 // C: 				AlterEnumStmt *n = makeNode(AlterEnumStmt);
 
@@ -9162,19 +9241,19 @@ AlterEnumStmt:
 // C: 				n->skipIfNewValExists = false;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_enum(&mut yyframe, 3, Some(6), 8, None, false, None);
 }
-		 ;
+			 ;
 
 opt_if_not_exists: IF_P NOT EXISTS              {
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
-		| /* EMPTY */                          {
+			| /* EMPTY */                          {
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
-		;
+			;
 
 
 /*****************************************************************************
@@ -9191,7 +9270,7 @@ opt_if_not_exists: IF_P NOT EXISTS              {
 CreateOpClassStmt:
 			CREATE OPERATOR CLASS any_name opt_default FOR TYPE_P Typename
 			USING name opt_opfamily AS opclass_item_list
-				{
+					{
 
 // C: 					CreateOpClassStmt *n = makeNode(CreateOpClassStmt);
 
@@ -9203,18 +9282,18 @@ CreateOpClassStmt:
 // C: 					n->items = $13;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_opclass(&mut yyframe, 4, 5, 8, 10, 11, 13);
 }
-		;
+			;
 
 opclass_item_list:
 			opclass_item							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| opclass_item_list ',' opclass_item	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -9233,7 +9312,7 @@ opclass_item:
 // C: 					n->order_family = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::opclass_item_op_bare(&mut yyframe, 2, 3, 4);
 }
 			| OPERATOR Iconst operator_with_argtypes opclass_purpose
 			  opt_recheck
@@ -9247,7 +9326,7 @@ opclass_item:
 // C: 					n->order_family = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::opclass_item_op_owa(&mut yyframe, 2, 3, 4);
 }
 			| FUNCTION Iconst function_with_argtypes
 				{
@@ -9259,7 +9338,7 @@ opclass_item:
 // C: 					n->number = $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::opclass_item_func(&mut yyframe, 2, 3, None);
 }
 			| FUNCTION Iconst '(' type_list ')' function_with_argtypes
 				{
@@ -9272,7 +9351,7 @@ opclass_item:
 // C: 					n->class_args = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::opclass_item_func(&mut yyframe, 2, 6, Some(4));
 }
 			| STORAGE Typename
 				{
@@ -9283,41 +9362,43 @@ opclass_item:
 // C: 					n->storedtype = $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::opclass_item_storage(&mut yyframe, 2);
 }
 		;
 
 opt_default:	DEFAULT						{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /*EMPTY*/						{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 opt_opfamily:	FAMILY any_name				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 2);
 }
 			| /*EMPTY*/						{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 opclass_purpose: FOR SEARCH					{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// FOR SEARCH 与缺省形态上游同置 NIL（AST 不可区分），canonical unparse
+// 统一按缺省形态还原。
+$$ = Vec::new();
 }
 			| FOR ORDER BY any_name			{
 // C:  $$ = $4;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 4);
 }
 			| /*EMPTY*/						{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -9336,11 +9417,13 @@ opt_recheck:	RECHECK
 // C: 							 parser_errposition(@1)));
 // C: 					$$ = true;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// RECHECK 在 opclass 定义中已无语义（上游 NOTICE 后照常接受）；本镜像
+// 无 warning 通道，接受且不进 AST（与 D-40 的 GLOBAL TEMP 告警丢弃同口径）。
+$$ = true;
 }
 			| /*EMPTY*/						{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -9355,7 +9438,7 @@ CreateOpFamilyStmt:
 // C: 					n->amname = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_opfamily(&mut yyframe, 4, 6);
 }
 		;
 
@@ -9371,7 +9454,7 @@ AlterOpFamilyStmt:
 // C: 					n->items = $8;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_opfamily(&mut yyframe, 4, 6, false, 8);
 }
 			| ALTER OPERATOR FAMILY any_name USING name DROP opclass_drop_list
 				{
@@ -9384,18 +9467,18 @@ AlterOpFamilyStmt:
 // C: 					n->items = $8;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_opfamily(&mut yyframe, 4, 6, true, 8);
 }
 		;
 
 opclass_drop_list:
 			opclass_drop							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| opclass_drop_list ',' opclass_drop	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -9410,7 +9493,7 @@ opclass_drop:
 // C: 					n->class_args = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::opclass_drop(&mut yyframe, 2, 4, true);
 }
 			| FUNCTION Iconst '(' type_list ')'
 				{
@@ -9422,7 +9505,7 @@ opclass_drop:
 // C: 					n->class_args = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::opclass_drop(&mut yyframe, 2, 4, false);
 }
 		;
 
@@ -9440,7 +9523,7 @@ DropOpClassStmt:
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_opclass_or_family(&mut yyframe, ast::ObjectType::OpClass, 4, 6, 7, false);
 }
 			| DROP OPERATOR CLASS IF_P EXISTS any_name USING name opt_drop_behavior
 				{
@@ -9454,7 +9537,7 @@ DropOpClassStmt:
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_opclass_or_family(&mut yyframe, ast::ObjectType::OpClass, 6, 8, 9, true);
 }
 		;
 
@@ -9471,7 +9554,7 @@ DropOpFamilyStmt:
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_opclass_or_family(&mut yyframe, ast::ObjectType::OpFamily, 4, 6, 7, false);
 }
 			| DROP OPERATOR FAMILY IF_P EXISTS any_name USING name opt_drop_behavior
 				{
@@ -9485,7 +9568,7 @@ DropOpFamilyStmt:
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_opclass_or_family(&mut yyframe, ast::ObjectType::OpFamily, 6, 8, 9, true);
 }
 		;
 
@@ -9607,10 +9690,10 @@ $$ = ast::Node::DropStmt(Box::new(n));
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 let remove_type: ast::ObjectType = $2;
-if remove_type != ast::ObjectType::Schema {
+if !matches!(remove_type, ast::ObjectType::Schema | ast::ObjectType::AccessMethod) {
     // drop_type_name 其余对象（EXTENSION/LANGUAGE/PUBLICATION/SERVER/…
     // 本片未译：显式拒绝，不静默丢。
-    yyerror(&yyflocs[(2) - 1], "only DROP SCHEMA is supported for name-list object types");
+    yyerror(&yyflocs[(2) - 1], "only DROP SCHEMA/ACCESS METHOD is supported for name-list object types");
     YYERROR();
 }
 let mut n = ast::DropStmt::default();
@@ -9633,8 +9716,8 @@ $$ = ast::Node::DropStmt(Box::new(n));
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 let remove_type: ast::ObjectType = $2;
-if remove_type != ast::ObjectType::Schema {
-    yyerror(&yyflocs[(2) - 1], "only DROP SCHEMA is supported for name-list object types");
+if !matches!(remove_type, ast::ObjectType::Schema | ast::ObjectType::AccessMethod) {
+    yyerror(&yyflocs[(2) - 1], "only DROP SCHEMA/ACCESS METHOD is supported for name-list object types");
     YYERROR();
 }
 let mut n = ast::DropStmt::default();
@@ -9857,7 +9940,7 @@ object_type_name:
 drop_type_name:
 			ACCESS METHOD							{
 // C:  $$ = OBJECT_ACCESS_METHOD;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::AccessMethod;
 }
 			| EVENT TRIGGER							{
 // C:  $$ = OBJECT_EVENT_TRIGGER;
@@ -16364,7 +16447,7 @@ AlterCollationStmt: ALTER COLLATION any_name REFRESH VERSION_P
 // C: 					n->collname = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_collation(&mut yyframe, 3);
 }
 		;
 
@@ -16539,7 +16622,7 @@ AlterTSDictionaryStmt:
 // C: 					n->options = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_ts_dictionary(&mut yyframe, 5, 6);
 }
 		;
 
@@ -16557,7 +16640,7 @@ AlterTSConfigurationStmt:
 // C: 					n->replace = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_ts_configuration(&mut yyframe, ast::AlterTsConfigKind::AddMapping, 5, Some(9), Some(11), false, false, false);
 }
 			| ALTER TEXT_P SEARCH CONFIGURATION any_name ALTER MAPPING FOR name_list any_with any_name_list
 				{
@@ -16572,7 +16655,7 @@ AlterTSConfigurationStmt:
 // C: 					n->replace = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_ts_configuration(&mut yyframe, ast::AlterTsConfigKind::AlterMappingForToken, 5, Some(9), Some(11), true, false, false);
 }
 			| ALTER TEXT_P SEARCH CONFIGURATION any_name ALTER MAPPING REPLACE any_name any_with any_name
 				{
@@ -16587,7 +16670,7 @@ AlterTSConfigurationStmt:
 // C: 					n->replace = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_ts_configuration_replace(&mut yyframe, ast::AlterTsConfigKind::ReplaceDict, 5, None, 9, 11, false);
 }
 			| ALTER TEXT_P SEARCH CONFIGURATION any_name ALTER MAPPING FOR name_list REPLACE any_name any_with any_name
 				{
@@ -16602,7 +16685,7 @@ AlterTSConfigurationStmt:
 // C: 					n->replace = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_ts_configuration_replace(&mut yyframe, ast::AlterTsConfigKind::ReplaceDictForToken, 5, Some(9), 11, 13, false);
 }
 			| ALTER TEXT_P SEARCH CONFIGURATION any_name DROP MAPPING FOR name_list
 				{
@@ -16615,7 +16698,7 @@ AlterTSConfigurationStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_ts_configuration(&mut yyframe, ast::AlterTsConfigKind::DropMapping, 5, Some(9), None, false, false, false);
 }
 			| ALTER TEXT_P SEARCH CONFIGURATION any_name DROP MAPPING IF_P EXISTS FOR name_list
 				{
@@ -16628,7 +16711,7 @@ AlterTSConfigurationStmt:
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_ts_configuration(&mut yyframe, ast::AlterTsConfigKind::DropMapping, 5, Some(11), None, false, false, true);
 }
 		;
 
