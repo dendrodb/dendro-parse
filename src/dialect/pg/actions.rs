@@ -2258,6 +2258,21 @@ pub fn take_typnam(frame: &mut Frame, slot: usize) -> ast::TypeName {
     typnam_at(frame, slot)
 }
 
+/// 透传帧槽的 `<str>`（第二十六片）。
+pub fn take_str(frame: &mut Frame, slot: usize) -> String {
+    str_at(frame, slot)
+}
+
+/// 透传帧槽的 `<boolean>`（第二十六片）。
+pub fn take_bool(frame: &mut Frame, slot: usize) -> bool {
+    bool_at(frame, slot)
+}
+
+/// 透传帧槽的 `<range>`（第二十六片）。
+pub fn take_range(frame: &mut Frame, slot: usize) -> ast::RangeVar {
+    range_at(frame, slot)
+}
+
 /// `def_arg` / `operator_def_arg`: `func_type` → `Node::TypeName`。
 pub fn def_arg_typename(frame: &mut Frame, slot: usize) -> Node {
     Node::TypeName(Box::new(typnam_at(frame, slot)))
@@ -3407,4 +3422,325 @@ pub fn alter_collation(frame: &mut Frame, name_slot: usize) -> Node {
     Node::AlterCollationStmt(Box::new(ast::AlterCollationStmt {
         collname: list_at(frame, name_slot),
     }))
+}
+
+// ---- 第二十六片：触发器 / 规则 / 事件触发器 ------------------------------
+
+/// `TriggerFuncArg: Iconst` → `makeString(psprintf("%d", $1))`（十进制串）。
+pub fn trigger_func_arg_int(frame: &Frame, slot: usize) -> Node {
+    Node::String(ival_at(frame, slot).to_string())
+}
+
+/// `TriggerOneEvent` 五形态统一：`list_make2(makeInteger(bit), columns|NIL)`。
+/// `columns` 槽位缺省 = `NIL`（`Node::List` 空表，与上游 NULL List 同构）。
+pub fn trigger_one_event(
+    frame: &mut Frame,
+    bit: i32,
+    columns_slot: Option<usize>,
+) -> Vec<Node> {
+    let columns = columns_slot
+        .map(|s| list_at(frame, s))
+        .unwrap_or_default();
+    vec![
+        ast::make_int_const(bit as i64, 0),
+        Node::List(columns),
+    ]
+}
+
+/// `TriggerEvents OR TriggerOneEvent`：位或合并 + 上游同文案重复事件拒绝
+/// （`duplicate trigger events specified`，`parser_yyerror` 无位置）。
+pub fn trigger_events_or(frame: &mut Frame, l_slot: usize, r_slot: usize) -> Result<Vec<Node>, String> {
+    let pair1 = list_at(frame, l_slot);
+    let pair2 = list_at(frame, r_slot);
+    let events1 = int_of(&pair1[0]);
+    let events2 = int_of(&pair2[0]);
+    if events1 & events2 != 0 {
+        return Err("duplicate trigger events specified".to_string());
+    }
+    // concat'ing the columns lists loses information about which columns
+    // went with which event, but so long as only UPDATE carries columns and
+    // we disallow multiple UPDATE items, it doesn't matter.（上游注释照录）
+    let Node::List(mut cols1) = pair1.into_iter().nth(1).unwrap() else {
+        return Err("internal: TriggerEvents columns".to_string());
+    };
+    if let Node::List(cols2) = pair2.into_iter().nth(1).unwrap() {
+        cols1.extend(cols2);
+    }
+    Ok(vec![
+        ast::make_int_const((events1 | events2) as i64, 0),
+        Node::List(cols1),
+    ])
+}
+
+/// `list_make2` 的首元素（makeInteger）取整。
+fn int_of(node: &Node) -> i32 {
+    match node {
+        Node::AConst(c) => c.ival as i32,
+        _ => 0,
+    }
+}
+
+/// `TriggerEvents` 两臂的解包：`[makeInteger(events), List(columns)]` →
+/// `(events, columns)`（供 CreateTrigStmt 消费）。
+pub fn trigger_events_split(list: &[Node]) -> (i32, Vec<Node>) {
+    match list {
+        [Node::AConst(c), Node::List(cols)] => (c.ival as i32, cols.clone()),
+        _ => (0, Vec::new()),
+    }
+}
+
+/// `CreateTrigStmt`（普通触发器形态，上游 `n->events = intVal(linitial($6));`
+/// `n->columns = lsecond($6)` 的协议展开在辅助帧内完成）。
+#[allow(clippy::too_many_arguments)]
+pub fn create_trigger(
+    frame: &mut Frame,
+    replace_slot: usize,
+    name_slot: usize,
+    timing_slot: usize,
+    events_slot: usize,
+    rel_slot: usize,
+    referencing_slot: usize,
+    for_spec_slot: usize,
+    when_slot: usize,
+    func_slot: usize,
+    args_slot: usize,
+) -> Node {
+    let events_pair = list_at(frame, events_slot);
+    let (events, columns) = trigger_events_split(&events_pair);
+    let mut n = ast::CreateTrigStmt::default();
+    n.replace = bool_at(frame, replace_slot);
+    n.isconstraint = false;
+    n.trigname = str_at(frame, name_slot);
+    n.relation = range_at(frame, rel_slot);
+    n.funcname = list_at(frame, func_slot);
+    n.args = list_at(frame, args_slot);
+    n.row = bool_at(frame, for_spec_slot);
+    n.timing = ival_at(frame, timing_slot) as i32;
+    n.events = events;
+    n.columns = columns;
+    n.when_clause = Box::new(node_at(frame, when_slot));
+    n.transition_rels = list_at(frame, referencing_slot);
+    n.deferrable = false;
+    n.initdeferred = false;
+    n.constrrel = Box::new(Node::Empty);
+    Node::CreateTrigStmt(Box::new(n))
+}
+
+/// `CreateTrigStmt`（约束触发器形态：`AFTER` 恒定、`row` 恒 true、
+/// `transitionRels` 恒 NIL、`processCASbits` 镜像 + `constrrel`）。
+///
+/// `processCASbits(bits, @bits, "TRIGGER", &deferrable, &initdeferred,
+/// NULL, NULL, …)`：DEFERRABLE 族放行；NOT VALID / NO INHERIT 上游传
+/// `valid = NULL` / `no_inherit = NULL` 静默忽略，本镜像沿用
+/// `process_cas_bits` 的显式拒绝口径（DEVIATIONS D-42 占位符同形）。
+pub fn create_constraint_trigger(
+    frame: &mut Frame,
+    replace_slot: usize,
+    name_slot: usize,
+    events_slot: usize,
+    rel_slot: usize,
+    constrrel_slot: usize,
+    cas_slot: usize,
+    when_slot: usize,
+    func_slot: usize,
+    args_slot: usize,
+) -> Result<Node, String> {
+    let events_pair = list_at(frame, events_slot);
+    let (events, columns) = trigger_events_split(&events_pair);
+    let cas = ival_at(frame, cas_slot);
+    let (deferrable, initdeferred, _, _) =
+        process_cas_bits(cas, "TRIGGER", true, false, false)?;
+    let constrrel = range_at(frame, constrrel_slot);
+    let mut n = ast::CreateTrigStmt::default();
+    n.replace = bool_at(frame, replace_slot);
+    n.isconstraint = true;
+    n.trigname = str_at(frame, name_slot);
+    n.relation = range_at(frame, rel_slot);
+    n.funcname = list_at(frame, func_slot);
+    n.args = list_at(frame, args_slot);
+    n.row = true;
+    n.timing = ast::TRIGGER_TYPE_AFTER;
+    n.events = events;
+    n.columns = columns;
+    n.when_clause = Box::new(node_at(frame, when_slot));
+    n.transition_rels = Vec::new();
+    n.deferrable = deferrable;
+    n.initdeferred = initdeferred;
+    // OptConstrFromTable EMPTY 形态在 `<range>` 通道为零值哨兵（relname 空）。
+    n.constrrel = if constrrel.relname.is_empty() {
+        Box::new(Node::Empty)
+    } else {
+        Box::new(Node::RangeVar(constrrel))
+    };
+    Ok(Node::CreateTrigStmt(Box::new(n)))
+}
+
+/// `TriggerTransition: TransitionOldOrNew TransitionRowOrTable opt_as
+/// TransitionRelName`。
+pub fn trigger_transition(
+    frame: &mut Frame,
+    old_new_slot: usize,
+    row_table_slot: usize,
+    name_slot: usize,
+) -> Node {
+    let mut n = ast::TriggerTransition::default();
+    n.name = str_at(frame, name_slot);
+    n.is_new = bool_at(frame, old_new_slot);
+    n.is_table = bool_at(frame, row_table_slot);
+    Node::TriggerTransition(Box::new(n))
+}
+
+/// `RuleStmt: CREATE [OR REPLACE] RULE name AS ON event TO qualified_name
+/// where_clause DO opt_instead RuleActionList`（上游 `event` 经 `<ival>`
+/// 通道按 CMD_* 判别值映射；多语句动作列表在此帧内过滤空语句）。
+#[allow(clippy::too_many_arguments)]
+pub fn rule_stmt(
+    frame: &mut Frame,
+    replace_slot: usize,
+    name_slot: usize,
+    event_slot: usize,
+    rel_slot: usize,
+    where_slot: usize,
+    instead_slot: usize,
+    actions_slot: usize,
+) -> Node {
+    let mut n = ast::RuleStmt::default();
+    n.replace = bool_at(frame, replace_slot);
+    n.relation = range_at(frame, rel_slot);
+    n.rulename = str_at(frame, name_slot);
+    n.event = cmd_type_of(ival_at(frame, event_slot));
+    n.instead = bool_at(frame, instead_slot);
+    n.where_clause = Box::new(node_at(frame, where_slot));
+    n.actions = list_at(frame, actions_slot);
+    Node::RuleStmt(Box::new(n))
+}
+
+/// 上游 `CMD_*` 判别值 → [`ast::CmdType`]（`nodes.h`：SELECT=1/UPDATE=2/
+/// INSERT=3/DELETE=4；其余值语法不可达）。
+pub fn cmd_type_of(event: i64) -> ast::CmdType {
+    match event {
+        1 => ast::CmdType::Select,
+        2 => ast::CmdType::Update,
+        3 => ast::CmdType::Insert,
+        4 => ast::CmdType::Delete,
+        _ => ast::CmdType::Unknown,
+    }
+}
+
+/// `RuleActionMulti` 追加臂：`if ($3 != NULL) lappend … else $$ = $1`
+/// （空语句按上游丢弃）。
+pub fn rule_action_multi_push(frame: &mut Frame, list_slot: usize, item_slot: usize) -> Vec<Node> {
+    let mut list = list_at(frame, list_slot);
+    let item = node_at(frame, item_slot);
+    if !item.is_empty() {
+        list.push(item);
+    }
+    list
+}
+
+/// `RuleActionMulti` 首臂：`if ($1 != NULL) list_make1 … else NIL`。
+pub fn rule_action_multi_first(frame: &mut Frame, item_slot: usize) -> Vec<Node> {
+    let item = node_at(frame, item_slot);
+    if item.is_empty() {
+        Vec::new()
+    } else {
+        vec![item]
+    }
+}
+
+/// `CreateEventTrigStmt` 两形态（`when_slot` 缺省 = 无 WHEN，`whenclause = NIL`）。
+pub fn create_event_trigger(
+    frame: &mut Frame,
+    name_slot: usize,
+    eventname_slot: usize,
+    when_slot: Option<usize>,
+    func_slot: usize,
+) -> Node {
+    Node::CreateEventTrigStmt(Box::new(ast::CreateEventTrigStmt {
+        trigname: str_at(frame, name_slot),
+        eventname: str_at(frame, eventname_slot),
+        whenclause: when_slot.map(|s| list_at(frame, s)).unwrap_or_default(),
+        funcname: list_at(frame, func_slot),
+    }))
+}
+
+/// `event_trigger_when_item: ColId IN_P '(' event_trigger_value_list ')'`
+/// → `makeDefElem($1, (Node *) $4, @1)`。
+pub fn event_trigger_when_item(
+    frame: &mut Frame,
+    name_slot: usize,
+    values_slot: usize,
+    loc: i32,
+) -> Node {
+    ast::make_def_elem(&str_at(frame, name_slot), Node::List(list_at(frame, values_slot)), loc)
+}
+
+/// `AlterEventTrigStmt: ALTER EVENT TRIGGER name enable_trigger`。
+pub fn alter_event_trigger(frame: &mut Frame, name_slot: usize, tgenabled_slot: usize) -> Node {
+    Node::AlterEventTrigStmt(Box::new(ast::AlterEventTrigStmt {
+        trigname: str_at(frame, name_slot),
+        tgenabled: ival_at(frame, tgenabled_slot),
+    }))
+}
+
+/// `ALTER TRIGGER name ON qualified_name opt_no DEPENDS ON EXTENSION name`
+/// （`object = list_make1(makeString($3))`；本片唯一翻译的
+/// `AlterObjectDependsStmt` 形态）。
+pub fn alter_trigger_depends(
+    frame: &mut Frame,
+    name_slot: usize,
+    rel_slot: usize,
+    opt_no_slot: usize,
+    ext_slot: usize,
+) -> Node {
+    Node::AlterObjectDependsStmt(Box::new(ast::AlterObjectDependsStmt {
+        object_type: ast::ObjectType::Trigger,
+        relation: Box::new(Node::RangeVar(range_at(frame, rel_slot))),
+        object: Box::new(Node::List(vec![Node::String(str_at(frame, name_slot))])),
+        extname: str_at(frame, ext_slot),
+        remove: bool_at(frame, opt_no_slot),
+    }))
+}
+
+/// `ALTER TRIGGER name ON qualified_name RENAME TO name`（`RenameStmt
+/// { renameType = OBJECT_TRIGGER, relation, subname, newname }`）。
+pub fn trigger_rename(
+    frame: &mut Frame,
+    name_slot: usize,
+    rel_slot: usize,
+    newname_slot: usize,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = ast::ObjectType::Trigger;
+    n.relation = range_at(frame, rel_slot);
+    n.subname = Some(str_at(frame, name_slot));
+    n.newname = str_at(frame, newname_slot);
+    n.missing_ok = false;
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `DROP object_type_name_on_any_name name ON any_name`（仅 TRIGGER 转译；
+/// objects = `list_make1(lappend(any_name, makeString(name)))`——表名段在
+/// 前、触发器名在最后一位）。
+pub fn drop_trigger(
+    frame: &mut Frame,
+    name_slot: usize,
+    any_name_slot: usize,
+    missing_ok: bool,
+    behavior_slot: usize,
+) -> Node {
+    let mut n = ast::DropStmt::default();
+    n.remove_type = ast::ObjectType::Trigger;
+    let mut parts = list_at(frame, any_name_slot);
+    parts.push(Node::String(str_at(frame, name_slot)));
+    n.objects = vec![Node::List(parts)];
+    n.behavior = drop_behavior_at(frame, behavior_slot);
+    n.missing_ok = missing_ok;
+    n.concurrent = false;
+    Node::DropStmt(Box::new(n))
+}
+
+/// `opt_drop_behavior` 的帧槽读取（`<dbehavior>` 通道）。
+fn drop_behavior_at(frame: &Frame, slot: usize) -> ast::DropBehavior {
+    frame[slot - 1].dbehavior
 }

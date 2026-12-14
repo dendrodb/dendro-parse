@@ -341,6 +341,22 @@ pub enum Node {
     AlterTSConfigurationStmt(Box<AlterTSConfigurationStmt>),
     /// `ALTER COLLATION … REFRESH VERSION`（`AlterCollationStmt`，第二十五片）。
     AlterCollationStmt(Box<AlterCollationStmt>),
+    /// `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER …`（`CreateTrigStmt`，
+    /// 第二十六片）。
+    CreateTrigStmt(Box<CreateTrigStmt>),
+    /// `REFERENCING` 的单个转换关系（`TriggerTransition`，仅作为
+    /// `CreateTrigStmt.transitionRels` 元素出现，第二十六片）。
+    TriggerTransition(Box<TriggerTransition>),
+    /// `CREATE [OR REPLACE] RULE …`（`RuleStmt`，第二十六片）。
+    RuleStmt(Box<RuleStmt>),
+    /// `CREATE EVENT TRIGGER …`（`CreateEventTrigStmt`，第二十六片）。
+    CreateEventTrigStmt(Box<CreateEventTrigStmt>),
+    /// `ALTER EVENT TRIGGER … {ENABLE|DISABLE|ENABLE [ALWAYS|REPLICA]}`
+    /// （`AlterEventTrigStmt`，第二十六片）。
+    AlterEventTrigStmt(Box<AlterEventTrigStmt>),
+    /// `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION …`
+    /// （`AlterObjectDependsStmt`；本片只译 TRIGGER 形态，第二十六片）。
+    AlterObjectDependsStmt(Box<AlterObjectDependsStmt>),
 }
 
 impl Node {
@@ -2228,6 +2244,38 @@ pub const CAS_NOT_VALID: i64 = 0x10;
 /// `CAS_NO_INHERIT`。
 pub const CAS_NO_INHERIT: i64 = 0x20;
 
+// ---- 触发器位标志（`trigger.h` REL_16，第二十六片）------------------------
+
+/// `TRIGGER_TYPE_ROW`（`CreateTrigStmt.row` / `TriggerForType`）。
+pub const TRIGGER_TYPE_ROW: i32 = 1 << 0;
+/// `TRIGGER_TYPE_STATEMENT`。
+pub const TRIGGER_TYPE_STATEMENT: i32 = 1 << 1;
+/// `TRIGGER_TYPE_BEFORE`（`TriggerActionTime`）。
+pub const TRIGGER_TYPE_BEFORE: i32 = 1 << 2;
+/// `TRIGGER_TYPE_AFTER`。
+pub const TRIGGER_TYPE_AFTER: i32 = 1 << 3;
+/// `TRIGGER_TYPE_INSTEAD`（`INSTEAD OF`）。
+pub const TRIGGER_TYPE_INSTEAD: i32 = 1 << 4;
+/// `TRIGGER_TYPE_INSERT`（`TriggerOneEvent`）。
+pub const TRIGGER_TYPE_INSERT: i32 = 1 << 5;
+/// `TRIGGER_TYPE_DELETE`。
+pub const TRIGGER_TYPE_DELETE: i32 = 1 << 6;
+/// `TRIGGER_TYPE_UPDATE`。
+pub const TRIGGER_TYPE_UPDATE: i32 = 1 << 7;
+/// `TRIGGER_TYPE_TRUNCATE`。
+pub const TRIGGER_TYPE_TRUNCATE: i32 = 1 << 8;
+
+// 触发器使能字符码（`pg_trigger.h` REL_16；上游 `<chr>` 载体，经 `<ival>`
+// 通道透传，D-42 口径）。
+/// `TRIGGER_FIRES_ON_ORIGIN`（`ENABLE`）。
+pub const TRIGGER_FIRES_ON_ORIGIN: i64 = b'O' as i64;
+/// `TRIGGER_FIRES_ON_REPLICA`（`ENABLE REPLICA`）。
+pub const TRIGGER_FIRES_ON_REPLICA: i64 = b'R' as i64;
+/// `TRIGGER_DISABLED`（`DISABLE`）。
+pub const TRIGGER_DISABLED: i64 = b'D' as i64;
+/// `TRIGGER_FIRES_ALWAYS`（`ENABLE ALWAYS`）。
+pub const TRIGGER_FIRES_ALWAYS: i64 = b'A' as i64;
+
 /// PG `KeyAction`（`ON DELETE/UPDATE` 动作 + `SET NULL/DEFAULT` 的列清单）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyAction {
@@ -2767,8 +2815,10 @@ pub struct JsonIsPredicate {
     pub location: i32,
 }
 
-/// 上游 `CmdType`（`nodes.h`；本仓只用 `MergeWhenClause.commandType` 的
-/// 判别值，全枚举照抄以保持镜像）。
+/// 上游 `CmdType`（`nodes.h`；本仓用于 `MergeWhenClause.commandType` 与
+/// 第二十六片起 `RuleStmt.event` 的载体——上游 `RuleStmt.event` 字段是
+/// `char`，语法侧即 `CMD_*` 枚举值，经 `<ival>` 通道按上游判别值
+/// （SELECT=1/UPDATE=2/INSERT=3/DELETE=4）映射到本枚举变体）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CmdType {
     /// `CMD_UNKNOWN`。
@@ -3091,6 +3141,10 @@ pub enum ObjectType {
     OpClass,
     /// `OBJECT_OPFAMILY`（`DROP OPERATOR FAMILY`，第二十五片）。
     OpFamily,
+    /// `OBJECT_TRIGGER`（`CREATE/DROP/ALTER TRIGGER`，第二十六片）。
+    Trigger,
+    /// `OBJECT_EVENT_TRIGGER`（`DROP EVENT TRIGGER`，第二十六片）。
+    EventTrigger,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -4195,6 +4249,118 @@ pub struct AlterCollationStmt {
     pub collname: Vec<Node>,
 }
 
+/// PG `CreateTrigStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十六片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateTrigStmt {
+    /// `replace`（`OR REPLACE`）。
+    pub replace: bool,
+    /// `isconstraint`（`CONSTRAINT TRIGGER` 形态）。
+    pub isconstraint: bool,
+    /// `trigname`。
+    pub trigname: String,
+    /// `relation`（触发器所在关系）。
+    pub relation: RangeVar,
+    /// `funcname`（触发函数限定名，`Node::String` 列表）。
+    pub funcname: Vec<Node>,
+    /// `args`（触发函数实参，`makeString` 列表：Iconst 的十进制串 /
+    /// FCONST / Sconst / ColLabel 同为 `Node::String`）。
+    pub args: Vec<Node>,
+    /// `row`（`FOR [EACH] ROW` = true / `FOR [EACH] STATEMENT` 或缺省 = false；
+    /// 上游缺省 STATEMENT，AST 与显式 STATEMENT 同形）。
+    pub row: bool,
+    /// `timing`（`TRIGGER_TYPE_{BEFORE|AFTER|INSTEAD}` 位标志）。
+    pub timing: i32,
+    /// `events`（`TRIGGER_TYPE_{INSERT|DELETE|UPDATE|TRUNCATE}` 位或）。
+    pub events: i32,
+    /// `columns`（`UPDATE OF col[, …]` 的列名；其余事件为空）。
+    pub columns: Vec<Node>,
+    /// `whenClause`（`WHEN (expr)`；无则 `Node::Empty`）。
+    pub when_clause: Box<Node>,
+    /// `transitionRels`（`REFERENCING` 转换关系，`TriggerTransition` 列表；
+    /// 约束触发器恒空）。
+    pub transition_rels: Vec<Node>,
+    /// `deferrable`（约束触发器 `[NOT] DEFERRABLE`）。
+    pub deferrable: bool,
+    /// `initdeferred`（约束触发器 `INITIALLY {IMMEDIATE|DEFERRED}`）。
+    pub initdeferred: bool,
+    /// `constrrel`（约束触发器 `FROM opposite_relation`；无则 `Node::Empty`）。
+    pub constrrel: Box<Node>,
+}
+
+/// PG `TriggerTransition`（`parsenodes.h` REL_16_16，第二十六片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TriggerTransition {
+    /// `name`（`TransitionRelName`）。
+    pub name: String,
+    /// `isNew`（`NEW` / `OLD`）。
+    pub is_new: bool,
+    /// `isTable`（`TABLE` / `ROW`；上游两个关键字都必须显式拼写）。
+    pub is_table: bool,
+}
+
+/// PG `RuleStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十六片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RuleStmt {
+    /// `replace`（`OR REPLACE`）。
+    pub replace: bool,
+    /// `relation`（规则所属关系）。
+    pub relation: RangeVar,
+    /// `rulename`。
+    pub rulename: String,
+    /// `event`（`CMD_*`；`ON {SELECT|UPDATE|DELETE|INSERT}`）。
+    pub event: CmdType,
+    /// `instead`（`DO INSTEAD` = true；`DO ALSO` 与缺省 = false——上游同形，
+    /// canonical 取短形 `DO`）。
+    pub instead: bool,
+    /// `whereClause`（`WHERE expr`；无则 `Node::Empty`）。
+    pub where_clause: Box<Node>,
+    /// `actions`（`DO NOTHING` → 空；单语句 → 单元素；`(a; b)` → 多元素；
+    /// 空语句（`;` 之间）按上游丢弃）。
+    pub actions: Vec<Node>,
+}
+
+/// PG `CreateEventTrigStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十六片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateEventTrigStmt {
+    /// `trigname`。
+    pub trigname: String,
+    /// `eventname`（`ON <ColLabel>`）。
+    pub eventname: String,
+    /// `whenclause`（`WHEN tag IN (…) [AND …]` 的 `DefElem` 列表；
+    /// `DefElem.arg` 为 `Node::List`（SCONST 字符串列表），无 WHEN 则空）。
+    pub whenclause: Vec<Node>,
+    /// `funcname`（`EXECUTE FUNCTION|PROCEDURE <func>`，限定名列表；
+    /// 参数表恒为空 `()`，上游同）。
+    pub funcname: Vec<Node>,
+}
+
+/// PG `AlterEventTrigStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十六片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterEventTrigStmt {
+    /// `trigname`。
+    pub trigname: String,
+    /// `tgenabled`（`pg_trigger.h` 字符码：'O'/'R'/'D'/'A'，见
+    /// [`TRIGGER_FIRES_ON_ORIGIN`] 等常量）。
+    pub tgenabled: i64,
+}
+
+/// PG `AlterObjectDependsStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十六片；
+/// 本片只译 `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION …` 形态，FUNCTION/
+/// PROCEDURE/ROUTINE/MATERIALIZED VIEW/INDEX 仍为桩）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterObjectDependsStmt {
+    /// `objectType`（仅 [`ObjectType::Trigger`] 被构造）。
+    pub object_type: ObjectType,
+    /// `relation`（`ON qualified_name`；无则 `Node::Empty`）。
+    pub relation: Box<Node>,
+    /// `object`（触发器名 `list_make1(makeString(name))`）。
+    pub object: Box<Node>,
+    /// `extname`（扩展名）。
+    pub extname: String,
+    /// `remove`（`NO DEPENDS ON` = true）。
+    pub remove: bool,
+}
+
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
     let mut c = AConst::default();
@@ -4585,7 +4751,16 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::AlterOpFamilyStmt(_)
         | Node::AlterTSDictionaryStmt(_)
         | Node::AlterTSConfigurationStmt(_)
-        | Node::AlterCollationStmt(_) => false,
+        | Node::AlterCollationStmt(_)
+        // 第二十六片：触发器/规则/事件触发器族——DDL 载体，FROM 关系引用
+        // 由 `relation`/`constrrel` 字段按需经 RangeVar 判定（本函数只服务
+        // 查询体的自引用检测，这些语句节点不参与）。
+        | Node::CreateTrigStmt(_)
+        | Node::TriggerTransition(_)
+        | Node::RuleStmt(_)
+        | Node::CreateEventTrigStmt(_)
+        | Node::AlterEventTrigStmt(_)
+        | Node::AlterObjectDependsStmt(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }
