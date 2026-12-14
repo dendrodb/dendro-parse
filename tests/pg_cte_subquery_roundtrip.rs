@@ -564,9 +564,8 @@ fn any_all_and_array_subqueries_are_now_translated() {
         parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
     }
 
-    // `= ANY (ARRAY[...])` 数组字面量（`array_expr` 族未译）：仍显式拒绝，
-    // 锚在 ARRAY（c_expr 的 `ARRAY array_expr` 形态，非本片子查询路径）。
-    let (msg, start, end) = syntax_error("SELECT a = ANY (ARRAY[1, 2])");
-    assert_eq!(msg, "c_expr form is not supported");
-    assert_eq!((start, end), (16, 21));
+    // `= ANY (ARRAY[...])` 数组字面量自第二十二片起随 array_expr 族直译
+    // （A_Expr OpAny + AArrayExpr；细节见 tests/pg_expr_pa8_roundtrip.rs）。
+    parse("SELECT a = ANY (ARRAY[1, 2])").expect("ANY over array literal should parse");
+    parse("SELECT a = ALL (ARRAY[1, 2])").expect("ALL over array literal should parse");
 }

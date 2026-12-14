@@ -566,7 +566,7 @@ fn unsupported_ddl_forms_are_explicit() {
             "CREATE TABLE t (a SETOF INTEGER)",
             "SETOF types are not supported",
         ),
-        ("CREATE TABLE t (a BIT(3))", "BIT types are not supported"),
+        // 第二十二片起 BIT 家族（BIT/BIT VARYING + 长度）转正。
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NOT VALID)",
             "UNIQUE constraints cannot be marked NOT VALID",

@@ -626,8 +626,8 @@ fn explicit_rejects() {
         parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
     }
 
-    // 仍未翻译的谓词族继续显式拒绝（IS JSON / UNIQUE 谓词；文案不变）。
-    let (msg, start, _) = syntax_error("SELECT a IS JSON");
-    assert_eq!(msg, "a_expr form is not supported");
-    assert_eq!(start, 7);
+    // IS JSON 谓词自第二十二片起直译（JsonIsPredicate；细节见
+    // tests/pg_expr_pa8_roundtrip.rs）。
+    let tree = parse("SELECT a IS JSON").expect("IS JSON should parse");
+    assert_eq!(unparse(&tree), "SELECT a IS JSON");
 }

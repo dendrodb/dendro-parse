@@ -703,15 +703,14 @@ fn explicit_rejects_for_unsupported_types_and_forms() {
         parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
     }
 
-    let (msg, start, end) = syntax_error("SELECT BIT '1'");
-    assert_eq!(msg, "BIT types are not supported");
-    assert_eq!((start, end), (7, 14));
+    // `BIT '1'` 类型化字面量自第二十二片起直译（ConstBit → TypeName
+    // pg_catalog.bit，ConstTypename 白名单放行；正例细节见
+    // tests/pg_expr_pa8_roundtrip.rs）。
+    parse("SELECT BIT '1'").expect("BIT typed literal should parse");
 
     // COALESCE / SIMILAR TO / IS DISTINCT FROM 自第十六片起直译
     // （见 tests/pg_expr_special_roundtrip.rs）；SQL 值函数自第十八片起
-    // 直译（见 tests/pg_value_funcs_roundtrip.rs）。仍拒绝面：
-    // SQL/JSON 聚合。
-    let (msg, start, _) = syntax_error("SELECT JSON_ARRAYAGG(a)");
-    assert_eq!(msg, "JSON aggregate function is not supported");
-    assert_eq!(start, 7);
+    // 直译（见 tests/pg_value_funcs_roundtrip.rs）。SQL/JSON 构造器与
+    // 聚合族自第二十二片起直译（见 tests/pg_expr_pa8_roundtrip.rs）。
+    parse("SELECT JSON_ARRAYAGG(a)").expect("JSON_ARRAYAGG should parse");
 }

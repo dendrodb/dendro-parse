@@ -338,12 +338,12 @@ fn unsupported_from_and_where_forms_are_explicit() {
     assert_eq!(msg, "XMLTABLE in FROM is not supported");
     assert_eq!(start, 14);
 
-    // 未翻译的 a_expr 谓词族仍显式拒绝（IS [NOT] DOCUMENT 自第十八片起
-    // 直译，见 tests/pg_value_funcs_roundtrip.rs；SIMILAR TO /
-    // IS [NOT] DISTINCT FROM 自第十六片直译）。
-    let (msg, start, _) = syntax_error("SELECT * FROM t WHERE a IS JSON");
-    assert_eq!(msg, "a_expr form is not supported");
-    assert_eq!(start, 22);
+    // IS [NOT] DISTINCT FROM 自第十六片直译；IS [NOT] DOCUMENT 自第十八片
+    // 直译（见 tests/pg_value_funcs_roundtrip.rs）；IS [NOT] JSON 自
+    // 第二十二片直译（谓词可出现在 WHERE，见
+    // tests/pg_expr_pa8_roundtrip.rs）。
+    let tree = parse("SELECT * FROM t WHERE a IS JSON").expect("WHERE IS JSON should parse");
+    assert_eq!(unparse(&tree), "SELECT * FROM t WHERE a IS JSON");
     // AND/OR/NOT 自第六片起已支持（不再是拒绝面）。
     parse("SELECT * FROM t WHERE a AND b").expect("AND should be supported");
 }

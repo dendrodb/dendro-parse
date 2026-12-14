@@ -565,16 +565,13 @@ fn current_of_with_regular_where_expressions() {
 // ------------------------------------------------------- 负例 span
 
 #[test]
-fn array_literal_in_any_is_still_rejected() {
-    // `array_expr`（ARRAY[...] 数组字面量族）未译：c_expr 入口显式拒绝，
-    // 锚在 ARRAY（不是本片子的 subquery 路径）。
-    let (msg, start, end) = syntax_error("SELECT a = ANY (ARRAY[1, 2])");
-    assert_eq!(msg, "c_expr form is not supported");
-    assert_eq!((start, end), (16, 21), "锚在 ARRAY");
-
-    let (msg, start, end) = syntax_error("SELECT a = ALL (ARRAY[1, 2])");
-    assert_eq!(msg, "c_expr form is not supported");
-    assert_eq!((start, end), (16, 21));
+fn array_literal_in_any_is_now_translated() {
+    // 第二十二片起 array_expr（ARRAY[...] 数组字面量族）直译，
+    // `= ANY|ALL (ARRAY[...])` 不再经 c_expr 门拒绝。
+    let tree = parse("SELECT a = ANY (ARRAY[1, 2])").expect("ANY ARRAY should parse");
+    assert_eq!(unparse(&tree), "SELECT a = ANY (ARRAY[1, 2])");
+    let tree = parse("SELECT a = ALL (ARRAY[1, 2])").expect("ALL ARRAY should parse");
+    assert_eq!(unparse(&tree), "SELECT a = ALL (ARRAY[1, 2])");
 }
 
 #[test]
