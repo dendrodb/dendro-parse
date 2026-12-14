@@ -697,7 +697,13 @@
     叠加成 2 MiB 量级。改造：大字段 → `Option<Box<T>>`（D-42 通道口径），
     struct 预计 → ~500 B，帧同比例缩小；相关动作臂 Box 构造/字段访问
     适配 + 全量回归 + 帧探针复测（目标：默认 2 MiB 线程栈恢复为深语句
-    安全基线，缓解 RUST_MIN_STACK=8M 的必要性）
+    安全基线，缓解 RUST_MIN_STACK=8M 的必要性）。
+    分配设计（用户 arena 方向的落地）：**库内 per-parse arena 否决**
+    （ParseTree 'static 逃逸 → ast.rs/gate 生命周期传染，违背 AST 镜像
+    架构——见 ARCH PA8 可讨论项 6）；**内存池落在分配器层**：建议消费方
+    二进制配置 `#[global_allocator]` = mimalloc/jemalloc（池化、低碎片、
+    线程局部缓存），库侧零改动全量受益；本片堆化沿用与既有 AST 一致的
+    `Option<Box<T>>`（无 RC，与 Node 变体同分配风格、非新模式）
   - [ ] **片 30 ALTER RENAME/OWNER/SET SCHEMA 全对象覆盖**（RenameStmt ×41、
     AlterObjectSchemaStmt ×27、AlterOwnerStmt ×24：AGGREGATE/COLLATION/
     CONVERSION/DOMAIN/FDW/FOREIGN TABLE/FUNCTION/LANGUAGE/LARGE OBJECT/

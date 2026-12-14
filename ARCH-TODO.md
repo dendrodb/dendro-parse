@@ -85,6 +85,16 @@
        镜像；是否进 Plan IR 另议。
     5. `CREATE DATABASE/DROP DATABASE`——跨库事务边界（wire 会话模型）
        需产品决策；AST 镜像无争议。
+    6. **AST 分配器与内存池**（2026-12-14，用户提出 arena 方向）：
+       库内 per-parse arena（bumpalo 式）已评估**否决**——ParseTree 是
+       'static 返回值被消费方持有，arena 生命周期会把 `ast.rs` 全部节点
+       与 dendro-gate 消费方签名参数化，违背"AST 镜像上游节点"架构。
+       **采纳的等价手段**：内存池落在**分配器层**——消费方二进制
+       （dendro-gate/wire main）配置 `#[global_allocator]` =
+       mimalloc/jemalloc（池化、低碎片、线程局部缓存），库侧零改动、
+       全量 AST Box/Vec 分配受益；片 29.5 的大字段堆化沿用与既有 AST
+       一致的 `Option<Box<T>>`（无 RC、与 Node 变体同分配风格）。
+       PA9（skeleton 动作子函数化）仍是 `yyparse` 栈帧的根治项，两者正交。
   - 验收：`TODO(adapt)` = 0；regress 抽样（2,521 条）缺口收敛至"实现相关
     可讨论项"；oracle 对齐持续零硬错位。
 
