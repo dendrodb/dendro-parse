@@ -59,6 +59,9 @@ use super::ast::{
     AlterObjectDependsStmt, CreateAmStmt, CreateEventTrigStmt, CreateTrigStmt,
     CreateEnumStmt, CreateOpClassStmt, CreateOpFamilyStmt, CompositeTypeStmt,
     CreateRangeStmt, OpClassItemKind, RuleStmt,
+    AccessPriv, AlterDefaultPrivilegesStmt, AlterPolicyStmt, AlterRoleStmt, AlterRoleSetStmt,
+    CreatePolicyStmt, CreateRoleStmt, GrantStmt, GrantRoleStmt, GrantTargetType, PrivTarget,
+    RoleStmtType, SecLabelStmt,
     BoolExpr, BoolExprOp, BoolTestType,
     BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CallStmt, CaseExpr,
     CoercionContext, CoercionForm, CoalesceExpr,
@@ -190,6 +193,15 @@ fn stmt_sql(node: &Node) -> String {
         Node::CreateEventTrigStmt(n) => create_event_trigger_sql(n),
         Node::AlterEventTrigStmt(n) => alter_event_trigger_sql(n),
         Node::AlterObjectDependsStmt(n) => alter_object_depends_sql(n),
+        Node::CreateRoleStmt(n) => create_role_sql(n),
+        Node::AlterRoleStmt(n) => alter_role_sql(n),
+        Node::AlterRoleSetStmt(n) => alter_role_set_sql(n),
+        Node::GrantStmt(n) => grant_sql(n),
+        Node::GrantRoleStmt(n) => grant_role_sql(n),
+        Node::AlterDefaultPrivilegesStmt(n) => alter_default_privileges_sql(n),
+        Node::CreatePolicyStmt(n) => create_policy_sql(n),
+        Node::AlterPolicyStmt(n) => alter_policy_sql(n),
+        Node::SecLabelStmt(n) => sec_label_sql(n),
         other => unsupported(other),
     }
 }
@@ -4061,9 +4073,14 @@ fn drop_sql(n: &DropStmt) -> String {
     }
     // 第二十六片：DROP TRIGGER 的 objects = [lappend(any_name, makeString(name))]
     // （表名段在前、触发器名在最后一位），canonical 还原
-    // `DROP TRIGGER <name> ON <tbl>` 书写形态。
-    if n.remove_type == ObjectType::Trigger {
-        let mut out = String::from("DROP TRIGGER ");
+    // `DROP TRIGGER <name> ON <tbl>` 书写形态。第二十七片：同形 DROP POLICY。
+    if matches!(n.remove_type, ObjectType::Trigger | ObjectType::Policy) {
+        let keyword = if n.remove_type == ObjectType::Trigger {
+            "TRIGGER"
+        } else {
+            "POLICY"
+        };
+        let mut out = format!("DROP {keyword} ");
         if n.missing_ok {
             out.push_str("IF EXISTS ");
         }
@@ -4756,6 +4773,22 @@ fn rename_sql(n: &RenameStmt) -> String {
             out.push_str(&ident(old, IdentCtx::Column));
             out.push_str(" ON ");
             out.push_str(&rel_name_sql(&n.relation));
+            out.push_str(" RENAME TO ");
+            out.push_str(&ident(&n.newname, IdentCtx::Column));
+            return out;
+        }
+        // 第二十七片：`ALTER ROLE|USER|GROUP old RENAME TO new`（上游三形态
+        // 同 RenameStmt { renameType = OBJECT_ROLE, subname, newname }——
+        // canonical 取 `ALTER ROLE` 短形）。
+        ObjectType::Role => {
+            if n.relation_type != ObjectType::Unknown {
+                return "/* unsupported: RENAME ROLE shape */".to_string();
+            }
+            let Some(old) = &n.subname else {
+                return "/* unsupported: RENAME ROLE without name */".to_string();
+            };
+            let mut out = String::from("ALTER ROLE ");
+            out.push_str(&ident(old, IdentCtx::Column));
             out.push_str(" RENAME TO ");
             out.push_str(&ident(&n.newname, IdentCtx::Column));
             return out;
@@ -7883,6 +7916,627 @@ fn keyword_category(s: &str) -> Option<&'static str> {
         .map(|(_, _, category, _)| *category)
 }
 
+// ------------------------------------------------------ 第二十七片：角色/权限/安全族
+
+/// 角色列表（`role_list`/`grantee_list`，元素 `Node::RoleSpec`）。
+fn role_list_sql(roles: &[Node]) -> String {
+    let mut parts = Vec::with_capacity(roles.len());
+    for r in roles {
+        let Node::RoleSpec(spec) = r else {
+            continue;
+        };
+        parts.push(role_spec_sql(spec));
+    }
+    parts.join(", ")
+}
+
+/// `CreateRoleStmt`/`AlterRoleStmt` 的单个选项 `DefElem` → canonical 片段。
+/// `member_keyword`：`rolemembers` 的还原拼写（CREATE 族 = `ROLE`，
+/// ALTER 族 = `USER`——同一 defname 按语句族取本族书写形式）。
+fn role_option_sql(defname: &str, arg: &Node, member_keyword: &str) -> Option<String> {
+    let flag = |arg: &Node| -> Option<bool> {
+        let Node::AConst(c) = arg else {
+            return None;
+        };
+        c.bool
+    };
+    match defname {
+        "superuser" => Some(if flag(arg)? { "SUPERUSER" } else { "NOSUPERUSER" }.to_string()),
+        "createrole" => Some(if flag(arg)? { "CREATEROLE" } else { "NOCREATEROLE" }.to_string()),
+        "isreplication" => {
+            Some(if flag(arg)? { "REPLICATION" } else { "NOREPLICATION" }.to_string())
+        }
+        "createdb" => Some(if flag(arg)? { "CREATEDB" } else { "NOCREATEDB" }.to_string()),
+        "canlogin" => Some(if flag(arg)? { "LOGIN" } else { "NOLOGIN" }.to_string()),
+        "bypassrls" => Some(if flag(arg)? { "BYPASSRLS" } else { "NOBYPASSRLS" }.to_string()),
+        "inherit" => Some(if flag(arg)? { "INHERIT" } else { "NOINHERIT" }.to_string()),
+        "password" => match arg {
+            Node::AConst(c) => match &c.sval {
+                Some(s) => Some(format!("PASSWORD {}", quoted_string(s))),
+                _ => None,
+            },
+            Node::Empty => Some("PASSWORD NULL".to_string()),
+            _ => None,
+        },
+        "connectionlimit" => {
+            let Node::AConst(c) = arg else { return None };
+            Some(format!("CONNECTION LIMIT {}", c.ival))
+        }
+        "validUntil" => {
+            let Node::AConst(c) = arg else { return None };
+            let s = c.sval.as_deref()?;
+            Some(format!("VALID UNTIL {}", quoted_string(s)))
+        }
+        "rolemembers" => {
+            let Node::List(roles) = arg else { return None };
+            Some(format!("{} {}", member_keyword, role_list_sql(roles)))
+        }
+        "addroleto" => {
+            let Node::List(roles) = arg else { return None };
+            Some(format!("IN ROLE {}", role_list_sql(roles)))
+        }
+        "adminmembers" => {
+            let Node::List(roles) = arg else { return None };
+            Some(format!("ADMIN {}", role_list_sql(roles)))
+        }
+        "sysid" => {
+            let Node::AConst(c) = arg else { return None };
+            Some(format!("SYSID {}", c.ival))
+        }
+        _ => None,
+    }
+}
+
+/// `CREATE ROLE|USER|GROUP <role> [options…]`。选项按书写顺序还原。
+fn create_role_sql(n: &CreateRoleStmt) -> String {
+    let keyword = match n.stmt_type {
+        RoleStmtType::Role => "ROLE",
+        RoleStmtType::User => "USER",
+        RoleStmtType::Group => "GROUP",
+    };
+    let mut out = format!("CREATE {} {}", keyword, ident(&n.role, IdentCtx::Column));
+    for opt in &n.options {
+        let Node::DefElem(d) = opt else {
+            return "/* unsupported: CreateRoleStmt option */".to_string();
+        };
+        let Some(piece) = role_option_sql(&d.defname, &d.arg, "ROLE") else {
+            return "/* unsupported: CreateRoleStmt option name */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&piece);
+    }
+    out
+}
+
+/// `ALTER ROLE|USER <rolespec> [options…]`（上游无 stmt_type——`ALTER ROLE`
+/// 与 `ALTER USER` 同 AST，canonical 取短形 `ALTER ROLE`；`rolemembers`
+/// 按 ALTER 族书写形式还原为 `USER`）。
+fn alter_role_sql(n: &AlterRoleStmt) -> String {
+    let mut out = format!("ALTER ROLE {}", role_spec_sql(&n.role));
+    for opt in &n.options {
+        let Node::DefElem(d) = opt else {
+            return "/* unsupported: AlterRoleStmt option */".to_string();
+        };
+        let Some(piece) = role_option_sql(&d.defname, &d.arg, "USER") else {
+            return "/* unsupported: AlterRoleStmt option name */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&piece);
+    }
+    out
+}
+
+/// `ALTER ROLE <rolespec>|ALL [IN DATABASE db] SET|RESET …`（setstmt 复用
+/// 第二十片的 `VariableSetStmt` 渲染）。
+fn alter_role_set_sql(n: &AlterRoleSetStmt) -> String {
+    let mut out = String::from("ALTER ROLE ");
+    match &n.role {
+        Some(r) => out.push_str(&role_spec_sql(r)),
+        None => out.push_str("ALL"),
+    }
+    if let Some(db) = &n.database {
+        out.push_str(" IN DATABASE ");
+        out.push_str(&ident(db, IdentCtx::Column));
+    }
+    let Node::VariableSetStmt(set) = n.setstmt.as_ref() else {
+        return "/* unsupported: AlterRoleSetStmt setstmt */".to_string();
+    };
+    out.push(' ');
+    out.push_str(&variable_set_sql(set));
+    out
+}
+
+/// `AccessPriv` 列表 → canonical 权限清单（空列表 = `ALL`）。
+fn privileges_sql(privs: &[Node]) -> String {
+    if privs.is_empty() {
+        return "ALL".to_string();
+    }
+    let mut parts = Vec::with_capacity(privs.len());
+    for p in privs {
+        let Node::AccessPriv(ap) = p else {
+            continue;
+        };
+        match &ap.priv_name {
+            None => {
+                // `ALL (cols)` 形态。
+                if ap.cols.is_empty() {
+                    parts.push("ALL".to_string());
+                } else {
+                    parts.push(format!("ALL ({})", column_list_sql(&ap.cols)));
+                }
+            }
+            Some(name) => {
+                let keyword = privilege_keyword_sql(name);
+                if ap.cols.is_empty() {
+                    parts.push(keyword);
+                } else {
+                    parts.push(format!("{} ({})", keyword, column_list_sql(&ap.cols)));
+                }
+            }
+        }
+    }
+    parts.join(", ")
+}
+
+/// `NumericOnly`（LARGE OBJECT 目标 / SECURITY LABEL 对象）：
+/// SignedIconst → 十进制串、FCONST → 原文拼写（重解析同形）。
+fn numeric_only_sql(c: &AConst) -> String {
+    if let Some(f) = &c.fval {
+        return f.clone();
+    }
+    c.ival.to_string()
+}
+
+/// 权限名的 canonical 拼写：语法关键字取关键字形态（大小写不敏感，重解析
+/// 仍得小写规范拼写；均在 ColId 的 unreserved/col_name 关键字类别内）；
+/// 其余按标识符/引号还原。
+fn privilege_keyword_sql(name: &str) -> String {
+    match name {
+        "select" => "SELECT".to_string(),
+        "references" => "REFERENCES".to_string(),
+        "create" => "CREATE".to_string(),
+        "update" => "UPDATE".to_string(),
+        "delete" => "DELETE".to_string(),
+        "insert" => "INSERT".to_string(),
+        "usage" => "USAGE".to_string(),
+        "trigger" => "TRIGGER".to_string(),
+        "execute" => "EXECUTE".to_string(),
+        "truncate" => "TRUNCATE".to_string(),
+        "read" => "READ".to_string(),
+        "write" => "WRITE".to_string(),
+        "set" => "SET".to_string(),
+        "maintain" => "MAINTAIN".to_string(),
+        "temporary" => "TEMPORARY".to_string(),
+        "temp" => "TEMP".to_string(),
+        "connect" => "CONNECT".to_string(),
+        "alter system" => "ALTER SYSTEM".to_string(),
+        other => ident(other, IdentCtx::Column),
+    }
+}
+
+/// `GrantStmt` 目标段：`objtype` 关键字 + 对象列表（或 `ALL … IN SCHEMA` /
+/// 默认权限的复数关键字）。
+fn grant_target_sql(n: &GrantStmt) -> String {
+    match n.targtype {
+        GrantTargetType::AllInSchema => {
+            let keyword = match n.objtype {
+                ObjectType::Table => "TABLES",
+                ObjectType::Sequence => "SEQUENCES",
+                ObjectType::Function => "FUNCTIONS",
+                ObjectType::Procedure => "PROCEDURES",
+                ObjectType::Routine => "ROUTINES",
+                _ => return "/* unsupported: GrantStmt ALL IN SCHEMA object */".to_string(),
+            };
+            let mut schemas = Vec::with_capacity(n.objects.len());
+            for o in &n.objects {
+                let Node::String(s) = o else {
+                    return "/* unsupported: GrantStmt schema name */".to_string();
+                };
+                schemas.push(ident(s, IdentCtx::Column));
+            }
+            format!("ALL {} IN SCHEMA {}", keyword, schemas.join(", "))
+        }
+        GrantTargetType::Defaults => {
+            let keyword = match n.objtype {
+                ObjectType::Table => "TABLES",
+                // 上游 ROUTINES 与 FUNCTIONS 同映射 OBJECT_FUNCTION，AST
+                // 不保留拼写——canonical 取 FUNCTIONS。
+                ObjectType::Function => "FUNCTIONS",
+                ObjectType::Sequence => "SEQUENCES",
+                ObjectType::Type => "TYPES",
+                ObjectType::Schema => "SCHEMAS",
+                _ => return "/* unsupported: GrantStmt defaults object */".to_string(),
+            };
+            keyword.to_string()
+        }
+        GrantTargetType::Object => {
+            let mut objs = Vec::with_capacity(n.objects.len());
+            for o in &n.objects {
+                match o {
+                    Node::RangeVar(rv) => objs.push(rel_name_sql(rv)),
+                    Node::ObjectWithArgs(owa) => {
+                        let Some(sig) = func_with_argtypes_sql(owa) else {
+                            return "/* unsupported: GrantStmt function */".to_string();
+                        };
+                        objs.push(sig);
+                    }
+                    Node::String(s) => {
+                        // PARAMETER 目标的 `parameter_name` 允许 `a.b` 点分
+                        // 拼接（上游 psprintf）；各段都是简单标识符时按点分
+                        // 裸写还原（重解析经 `'.' ColId` 臂得同一拼接串）。
+                        if s.contains('.') && s.split('.').all(is_simple_ident) {
+                            objs.push(s.clone());
+                        } else {
+                            objs.push(ident(s, IdentCtx::Column));
+                        }
+                    }
+                    Node::List(parts) => {
+                        // any_name_list（DOMAIN/TYPE 目标）：点分限定名。
+                        let Some(name) = name_list_sql(parts) else {
+                            return "/* unsupported: GrantStmt name */".to_string();
+                        };
+                        objs.push(name);
+                    }
+                    Node::AConst(c) => objs.push(numeric_only_sql(c)),
+                    _ => return "/* unsupported: GrantStmt object */".to_string(),
+                }
+            }
+            // `qualified_name_list` 直排形态等价 `TABLE` 关键字形态（上游同
+            // objtype），canonical 取裸形态。
+            let keyword = match n.objtype {
+                ObjectType::Table => "",
+                ObjectType::Sequence => "SEQUENCE ",
+                ObjectType::Fdw => "FOREIGN DATA WRAPPER ",
+                ObjectType::ForeignServer => "FOREIGN SERVER ",
+                ObjectType::Function => "FUNCTION ",
+                ObjectType::Procedure => "PROCEDURE ",
+                ObjectType::Routine => "ROUTINE ",
+                ObjectType::Database => "DATABASE ",
+                ObjectType::Domain => "DOMAIN ",
+                ObjectType::Language => "LANGUAGE ",
+                ObjectType::LargeObject => "LARGE OBJECT ",
+                ObjectType::ParameterAcl => "PARAMETER ",
+                ObjectType::Schema => "SCHEMA ",
+                ObjectType::Tablespace => "TABLESPACE ",
+                ObjectType::Type => "TYPE ",
+                _ => return "/* unsupported: GrantStmt object type */".to_string(),
+            };
+            format!("{}{}", keyword, objs.join(", "))
+        }
+    }
+}
+
+/// `GRANT|REVOKE … ON … TO|FROM … [WITH GRANT OPTION] [GRANTED BY …]
+/// [CASCADE]`（`ALTER DEFAULT PRIVILEGES` 的 `DefACLAction` 同节点复用）。
+fn grant_sql(n: &GrantStmt) -> String {
+    let mut out = if n.is_grant {
+        String::from("GRANT ")
+    } else if n.grant_option {
+        String::from("REVOKE GRANT OPTION FOR ")
+    } else {
+        String::from("REVOKE ")
+    };
+    out.push_str(&privileges_sql(&n.privileges));
+    out.push_str(" ON ");
+    out.push_str(&grant_target_sql(n));
+    if n.is_grant {
+        out.push_str(" TO ");
+    } else {
+        out.push_str(" FROM ");
+    }
+    out.push_str(&role_list_sql(&n.grantees));
+    if n.is_grant && n.grant_option {
+        out.push_str(" WITH GRANT OPTION");
+    }
+    if let Node::RoleSpec(grantor) = n.grantor.as_ref() {
+        out.push_str(" GRANTED BY ");
+        out.push_str(&role_spec_sql(grantor));
+    }
+    if !n.is_grant && n.behavior == DropBehavior::Cascade {
+        out.push_str(" CASCADE");
+    }
+    out
+}
+
+/// `GRANT|REVOKE role[, …] TO|FROM role[, …] [WITH opts] [GRANTED BY …]
+/// [CASCADE]`。注意上游 `granted_roles` 承载的是 `privilege_list` 产物
+/// （`AccessPriv`，角色名在 `priv_name`），镜像照录。
+fn grant_role_sql(n: &GrantRoleStmt) -> String {
+    let mut out = String::from(if n.is_grant { "GRANT " } else { "REVOKE " });
+    if !n.is_grant && !n.opt.is_empty() {
+        // 上游仅 `REVOKE <ColId> OPTION FOR …` 一种 opt 形态（值恒 false）。
+        let Node::DefElem(d) = &n.opt[0] else {
+            return "/* unsupported: GrantRoleStmt option */".to_string();
+        };
+        out.push_str(&ident(&d.defname, IdentCtx::Column));
+        out.push_str(" OPTION FOR ");
+    }
+    let mut granted = Vec::with_capacity(n.granted_roles.len());
+    for r in &n.granted_roles {
+        let Node::AccessPriv(ap) = r else {
+            return "/* unsupported: GrantRoleStmt granted role */".to_string();
+        };
+        let Some(name) = &ap.priv_name else {
+            return "/* unsupported: GrantRoleStmt role name */".to_string();
+        };
+        granted.push(ident(name, IdentCtx::Column));
+    }
+    out.push_str(&granted.join(", "));
+    if n.is_grant {
+        out.push_str(" TO ");
+    } else {
+        out.push_str(" FROM ");
+    }
+    out.push_str(&role_list_sql(&n.grantee_roles));
+    if n.is_grant && !n.opt.is_empty() {
+        let mut opts = Vec::with_capacity(n.opt.len());
+        for o in &n.opt {
+            let Node::DefElem(d) = o else {
+                return "/* unsupported: GrantRoleStmt option */".to_string();
+            };
+            let Node::AConst(c) = d.arg.as_ref() else {
+                return "/* unsupported: GrantRoleStmt option value */".to_string();
+            };
+            // 值 true 的 canonical 书写为 `<name> OPTION`（`TRUE` 同 AST）；
+            // false 为 `<name> FALSE`。
+            if c.bool == Some(true) {
+                opts.push(format!("{} OPTION", ident(&d.defname, IdentCtx::Label)));
+            } else {
+                opts.push(format!(
+                    "{} FALSE",
+                    ident(&d.defname, IdentCtx::Label)
+                ));
+            }
+        }
+        out.push_str(" WITH ");
+        out.push_str(&opts.join(", "));
+    }
+    if let Node::RoleSpec(grantor) = n.grantor.as_ref() {
+        out.push_str(" GRANTED BY ");
+        out.push_str(&role_spec_sql(grantor));
+    }
+    if !n.is_grant && n.behavior == DropBehavior::Cascade {
+        out.push_str(" CASCADE");
+    }
+    out
+}
+
+/// `ALTER DEFAULT PRIVILEGES [options] <DefACLAction>`（复用 `grant_sql`
+/// 渲染动作段：targtype = Defaults 时目标段即 `TABLES` 等复数关键字）。
+fn alter_default_privileges_sql(n: &AlterDefaultPrivilegesStmt) -> String {
+    let mut out = String::from("ALTER DEFAULT PRIVILEGES");
+    for opt in &n.options {
+        let Node::DefElem(d) = opt else {
+            return "/* unsupported: AlterDefaultPrivilegesStmt option */".to_string();
+        };
+        let Node::List(names) = d.arg.as_ref() else {
+            return "/* unsupported: AlterDefaultPrivilegesStmt option value */".to_string();
+        };
+        match d.defname.as_str() {
+            "schemas" => {
+                let mut schemas = Vec::with_capacity(names.len());
+                for o in names {
+                    let Node::String(s) = o else {
+                        return "/* unsupported: default privileges schema */".to_string();
+                    };
+                    schemas.push(ident(s, IdentCtx::Column));
+                }
+                out.push_str(" IN SCHEMA ");
+                out.push_str(&schemas.join(", "));
+            }
+            "roles" => {
+                out.push_str(" FOR ROLE ");
+                out.push_str(&role_list_sql(names));
+            }
+            _ => return "/* unsupported: AlterDefaultPrivilegesStmt option name */".to_string(),
+        }
+    }
+    let Node::GrantStmt(action) = n.action.as_ref() else {
+        return "/* unsupported: AlterDefaultPrivilegesStmt action */".to_string();
+    };
+    out.push(' ');
+    out.push_str(&grant_sql(action));
+    out
+}
+
+/// `RowSecurityDefaultToRole` 缺省哨兵：`[RoleSpec{PUBLIC, -1}]`（与显式
+/// `TO public` 的位置不同，AST 可区分——缺省形态省略 `TO` 子句）。
+fn policy_roles_is_default(roles: &[Node]) -> bool {
+    matches!(
+        roles,
+        [Node::RoleSpec(spec)]
+            if spec.roletype == RoleSpecType::Public && spec.location == -1
+    )
+}
+
+/// `CREATE [AS PERMISSIVE|RESTRICTIVE] POLICY name ON tbl [FOR cmd]
+/// [TO roles] [USING (qual)] [WITH CHECK (with_check)]`（语法顺序：AS 子句
+/// 在表之后；`AS PERMISSIVE` 与缺省同 AST → 省略；`FOR ALL` 与缺省同
+/// AST → 省略）。
+fn create_policy_sql(n: &CreatePolicyStmt) -> String {
+    let mut out = String::from("CREATE POLICY ");
+    out.push_str(&ident(&n.policy_name, IdentCtx::Column));
+    out.push_str(" ON ");
+    out.push_str(&rel_name_sql(&n.table));
+    if !n.permissive {
+        out.push_str(" AS RESTRICTIVE");
+    }
+    if n.cmd_name != "all" {
+        let keyword = match n.cmd_name.as_str() {
+            "select" => "SELECT",
+            "insert" => "INSERT",
+            "update" => "UPDATE",
+            "delete" => "DELETE",
+            _ => return "/* unsupported: CreatePolicyStmt command */".to_string(),
+        };
+        out.push_str(" FOR ");
+        out.push_str(keyword);
+    }
+    if !policy_roles_is_default(&n.roles) {
+        out.push_str(" TO ");
+        out.push_str(&role_list_sql(&n.roles));
+    }
+    if !n.qual.is_empty() {
+        out.push_str(" USING (");
+        out.push_str(&expr_sql(&n.qual));
+        out.push(')');
+    }
+    if !n.with_check.is_empty() {
+        out.push_str(" WITH CHECK (");
+        out.push_str(&expr_sql(&n.with_check));
+        out.push(')');
+    }
+    out
+}
+
+/// `ALTER POLICY name ON tbl [TO roles] [USING (qual)] [WITH CHECK (…)]`。
+fn alter_policy_sql(n: &AlterPolicyStmt) -> String {
+    let mut out = String::from("ALTER POLICY ");
+    out.push_str(&ident(&n.policy_name, IdentCtx::Column));
+    out.push_str(" ON ");
+    out.push_str(&rel_name_sql(&n.table));
+    if !n.roles.is_empty() {
+        out.push_str(" TO ");
+        out.push_str(&role_list_sql(&n.roles));
+    }
+    if !n.qual.is_empty() {
+        out.push_str(" USING (");
+        out.push_str(&expr_sql(&n.qual));
+        out.push(')');
+    }
+    if !n.with_check.is_empty() {
+        out.push_str(" WITH CHECK (");
+        out.push_str(&expr_sql(&n.with_check));
+        out.push(')');
+    }
+    out
+}
+
+/// `SECURITY LABEL [FOR provider] ON <object form> IS 'label'`。
+fn sec_label_sql(n: &SecLabelStmt) -> String {
+    let mut out = String::from("SECURITY LABEL");
+    if let Some(provider) = &n.provider {
+        out.push_str(" FOR ");
+        out.push_str(&ident(provider, IdentCtx::Label));
+    }
+    out.push_str(" ON ");
+    match (&n.objtype, n.object.as_ref()) {
+        // any_name 形态（object_type_any_name ×10 + COLUMN 特形）。
+        (ObjectType::Table, obj)
+        | (ObjectType::Sequence, obj)
+        | (ObjectType::View, obj)
+        | (ObjectType::MatView, obj)
+        | (ObjectType::Index, obj)
+        | (ObjectType::Collation, obj)
+        | (ObjectType::TsParser, obj)
+        | (ObjectType::TsDictionary, obj)
+        | (ObjectType::TsTemplate, obj)
+        | (ObjectType::TsConfiguration, obj)
+        | (ObjectType::Column, obj) => {
+            let keyword = match n.objtype {
+                ObjectType::Table => "TABLE",
+                ObjectType::Sequence => "SEQUENCE",
+                ObjectType::View => "VIEW",
+                ObjectType::MatView => "MATERIALIZED VIEW",
+                ObjectType::Index => "INDEX",
+                ObjectType::Collation => "COLLATION",
+                ObjectType::TsParser => "TEXT SEARCH PARSER",
+                ObjectType::TsDictionary => "TEXT SEARCH DICTIONARY",
+                ObjectType::TsTemplate => "TEXT SEARCH TEMPLATE",
+                ObjectType::TsConfiguration => "TEXT SEARCH CONFIGURATION",
+                ObjectType::Column => "COLUMN",
+                _ => unreachable!(),
+            };
+            let Node::List(parts) = obj else {
+                return "/* unsupported: SecLabelStmt object */".to_string();
+            };
+            let Some(name) = name_list_sql(parts) else {
+                return "/* unsupported: SecLabelStmt object name */".to_string();
+            };
+            out.push_str(keyword);
+            out.push(' ');
+            out.push_str(&name);
+        }
+        // 裸名形态（object_type_name 族）。
+        (ObjectType::AccessMethod, obj)
+        | (ObjectType::EventTrigger, obj)
+        | (ObjectType::Schema, obj)
+        | (ObjectType::Database, obj)
+        | (ObjectType::Role, obj)
+        | (ObjectType::Tablespace, obj)
+        | (ObjectType::Fdw, obj)
+        | (ObjectType::ForeignServer, obj)
+        | (ObjectType::Language, obj) => {
+            let keyword = match n.objtype {
+                ObjectType::AccessMethod => "ACCESS METHOD",
+                ObjectType::EventTrigger => "EVENT TRIGGER",
+                ObjectType::Schema => "SCHEMA",
+                ObjectType::Database => "DATABASE",
+                ObjectType::Role => "ROLE",
+                ObjectType::Tablespace => "TABLESPACE",
+                ObjectType::Fdw => "FOREIGN DATA WRAPPER",
+                ObjectType::ForeignServer => "SERVER",
+                ObjectType::Language => "LANGUAGE",
+                _ => unreachable!(),
+            };
+            let Node::String(name) = obj else {
+                return "/* unsupported: SecLabelStmt object */".to_string();
+            };
+            out.push_str(keyword);
+            out.push(' ');
+            out.push_str(&ident(name, IdentCtx::Column));
+        }
+        (ObjectType::Type, obj) | (ObjectType::Domain, obj) => {
+            let Node::TypeName(tn) = obj else {
+                return "/* unsupported: SecLabelStmt object */".to_string();
+            };
+            out.push_str(if n.objtype == ObjectType::Type {
+                "TYPE "
+            } else {
+                "DOMAIN "
+            });
+            out.push_str(&type_sql(tn));
+        }
+        (ObjectType::Aggregate, obj)
+        | (ObjectType::Function, obj)
+        | (ObjectType::Procedure, obj)
+        | (ObjectType::Routine, obj) => {
+            let Node::ObjectWithArgs(owa) = obj else {
+                return "/* unsupported: SecLabelStmt object */".to_string();
+            };
+            let keyword = match n.objtype {
+                ObjectType::Aggregate => "AGGREGATE ",
+                ObjectType::Function => "FUNCTION ",
+                ObjectType::Procedure => "PROCEDURE ",
+                ObjectType::Routine => "ROUTINE ",
+                _ => unreachable!(),
+            };
+            let Some(sig) = (match n.objtype {
+                ObjectType::Aggregate => aggr_with_argtypes_sql(owa),
+                _ => func_with_argtypes_sql(owa),
+            }) else {
+                return "/* unsupported: SecLabelStmt signature */".to_string();
+            };
+            out.push_str(keyword);
+            out.push_str(&sig);
+        }
+        (ObjectType::LargeObject, obj) => {
+            let Node::AConst(c) = obj else {
+                return "/* unsupported: SecLabelStmt object */".to_string();
+            };
+            out.push_str("LARGE OBJECT ");
+            out.push_str(&numeric_only_sql(c));
+        }
+        _ => return "/* unsupported: SecLabelStmt object type */".to_string(),
+    }
+    out.push_str(" IS ");
+    match &n.label {
+        Some(label) => out.push_str(&quoted_string(label)),
+        None => out.push_str("NULL"),
+    }
+    out
+}
+
 fn unsupported(node: &Node) -> String {
     format!("/* unsupported: {} */", node_kind(node))
 }
@@ -8026,5 +8680,16 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CreateEventTrigStmt(_) => "CreateEventTrigStmt",
         Node::AlterEventTrigStmt(_) => "AlterEventTrigStmt",
         Node::AlterObjectDependsStmt(_) => "AlterObjectDependsStmt",
+        Node::CreateRoleStmt(_) => "CreateRoleStmt",
+        Node::AlterRoleStmt(_) => "AlterRoleStmt",
+        Node::AlterRoleSetStmt(_) => "AlterRoleSetStmt",
+        Node::GrantStmt(_) => "GrantStmt",
+        Node::GrantRoleStmt(_) => "GrantRoleStmt",
+        Node::AccessPriv(_) => "AccessPriv",
+        Node::PrivTarget(_) => "PrivTarget",
+        Node::AlterDefaultPrivilegesStmt(_) => "AlterDefaultPrivilegesStmt",
+        Node::CreatePolicyStmt(_) => "CreatePolicyStmt",
+        Node::AlterPolicyStmt(_) => "AlterPolicyStmt",
+        Node::SecLabelStmt(_) => "SecLabelStmt",
     }
 }

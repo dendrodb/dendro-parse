@@ -3,7 +3,64 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-14（第二十六片：触发器/规则/事件触发器族（PA8）——
+> 账本更新时间：2026-12-14（第二十七片：角色/权限/安全族（PA8）——
+> `CREATE ROLE|USER|GROUP`（`CreateRoleStmt{stmt_type, role, options}` ×3 +
+> `RoleId`（保留角色名上游同文案拒绝）+ `OptRoleList`/`AlterOptRoleList` ×4 +
+> `CreateOptRoleElem`/`AlterOptRoleElem` ×15（superuser 族 12 路分发 +
+> `NOINHERIT` 特例 + password 族/CONNECTION LIMIT/VALID UNTIL/USER/ADMIN/
+> ROLE/IN ROLE/IN GROUP/SYSID——options 镜像 `makeDefElem`
+> "superuser"/"createrole"/"isreplication"/"createdb"/"canlogin"/"bypassrls"/
+> "inherit"/"connectionlimit"/"validUntil"/"password"/"rolemembers"/
+> "addroleto"/"adminmembers"/"sysid"）、`ALTER ROLE|USER` ×2 +
+> `opt_in_database` ×2 + `AlterRoleSetStmt` ×4（`SetResetClause` ×2 复用
+> 既有 `VariableSetStmt` 面）、`ALTER ROLE|USER|GROUP … RENAME TO` ×3
+> （`RenameStmt{OBJECT_ROLE}`，三形态同 AST——canonical 取 `ALTER ROLE`）、
+> `GRANT/REVOKE`（`GrantStmt` ×1 + `RevokeStmt` ×2 + `privileges` ×5 +
+> `privilege_list` ×2 + `privilege` ×5 + `privilege_target` ×21 +
+> `grantee_list`/`grantee` ×4 + `opt_grant_grant_option` ×2 +
+> `opt_granted_by` ×2）、`GRANT/REVOKE role`（`GrantRoleStmt`/`RevokeRoleStmt`
+> ×4 + `grant_role_opt_list`/`grant_role_opt`/`grant_role_opt_value` ×6 +
+> `role_list` ×2——上游 `granted_roles` 承载 `privilege_list` 产物
+> （元素 `AccessPriv`，角色名在 `priv_name`），镜像照录）、
+> `ALTER DEFAULT PRIVILEGES`（`AlterDefaultPrivilegesStmt` +
+> `DefACLOptionList`/`DefACLOption` ×5 + `DefACLAction` ×3 →
+> `GrantStmt{ACL_TARGET_DEFAULTS, objects = NIL}` + `defacl_privilege_target`
+> ×6——上游 ROUTINES 与 FUNCTIONS 同映射 OBJECT_FUNCTION）、
+> `CREATE/ALTER POLICY`（`CreatePolicyStmt`/`AlterPolicyStmt` +
+> `RowSecurityDefaultPermissive`/`DefaultForCmd`/`DefaultToRole`/
+> `OptionalToRole`/`OptionalExpr`/`OptionalWithCheck`/`row_security_cmd`
+> ×16——缺省 roles = `[RoleSpec{PUBLIC, -1}]` 哨兵）、
+> `DROP [IF EXISTS] POLICY … ON …`（`object_type_name_on_any_name` POLICY 臂
+> → `DropStmt{OBJECT_POLICY}`）、`SECURITY LABEL`（`SecLabelStmt` ×10 +
+> `opt_provider`/`security_label` ×4——对象类型白名单 = 已有 ObjectType
+> 承载的形态，FOREIGN TABLE/CONVERSION/STATISTICS 与 EXTENSION/PUBLICATION/
+> SUBSCRIPTION 之外全部转正（后三者同步产出 ObjectType 枚举值、经白名单
+> 精确拒绝））；`stmt:` 门 13 臂改节点门 + `RenameStmt` 门文案扩 ROLE +
+> `DropStmt` on_any_name 两门扩 POLICY；未新增 union 成员（`<rolespec>`/
+> `<accesspriv>`/`<privtarget>`/`<defelt>` ×3/`<ival>`（defacl）/
+> `<str>`（opt_provider/security_label）改指既有 `<node>`/`<objtype>` 通道，
+> D-42 口径；`CoreYySType` 1,352 B / `Node` 216 B 不变，新增 11 变体全
+> Box）；帧槽辅助 22 个新函数（`role_id`/`role_list1`/`role_list_push`/
+> `def_elem_bool`/`def_elem_str`/`def_elem_int`/`def_elem_list`/
+> `def_elem_null`/`role_option_ident`/`create_role`/`alter_role`/
+> `alter_role_set`/`role_rename`/`privilege`/`privilege_alter_system`/
+> `privilege_all_cols`/`priv_target`/`grant_stmt`/`grantee_list1`/
+> `grantee_list_push`/`grant_role_stmt`/`grant_role_opt`/
+> `alter_default_privileges`/`create_policy`/`alter_policy`/
+> `row_security_permissive`/`sec_label`/`drop_on_any_name`/
+> `parameter_name_qual`/`str_node`/`objtype_at`）；canonical unparse 按语法
+> 顺序全还原（缺省 PERMISSIVE/`FOR ALL`/缺省 `TO public` 哨兵省略、
+> `ALL PRIVILEGES`→`ALL`、`GROUP` grantee/`TABLE` 目标关键字→短形、
+> `IN GROUP`→`IN ROLE`、`FOR USER`→`FOR ROLE`、defacl `ROUTINES`→
+> `FUNCTIONS`、`WITH <opt> TRUE`→`<opt> OPTION`）；语料 1,227 条 → 1,335 条
+> （1,300 checked + 35 gaps，+94 checked）；golden
+> `tests/pg_role_grant_pa8_roundtrip.rs`（10 用例 + 1 栈探针）；parser_gen.rs
+> 59,846 行 → 59,328 行，sha256 `e514eb64…`，TODO(adapt) 546 → 383（163 桩
+> 转正 + 16 门臂改写，yyerror( 284 → 298），可达静默桩 0，regen --check pg
+> 字节一致；帧探针 SELECT 2100 KiB（2042 → +58 KiB）、grant/policy 探针各
+> 2092 KiB；73 套件全绿（D-44 门禁口径 `RUST_MIN_STACK=8388608`）；文档
+> §4.26 + §5 + §6 #30 + PROGRESS P1/PP13 片27 + DEVIATIONS D-42 注记）。
+> 上一片：第二十六片：触发器/规则/事件触发器族（PA8）——
 > `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER` 全族（`CreateTrigStmt` ×2 mirror
 > `parsenodes.h` REL_16_16 全字段 + `TriggerActionTime` ×3、`TriggerEvents`/
 > `TriggerOneEvent` ×7（重复事件上游同文案拒绝）、`TriggerWhen`、
@@ -2731,33 +2788,195 @@ goldens：`tests/pg_trigger_rule_pa8_roundtrip.rs`（9 个用例 + 1 个
   本片新构探针：20 实参触发器 2041 KiB、12 语句 RULE 2041 KiB；
   71 套件全绿（D-44 门禁口径 `RUST_MIN_STACK=8388608`）。
 
-## 5. 覆盖账本（2026-12-14 第二十六片）
+## 4.26 切片二十七：角色 / 权限 / 安全族（PA8）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,846 行**，
-sha256 `d4923e1b4ee7df71d8475d1decebf39f7c21bdc4aa2b0bad7016daa7be6ae53d`；
-生成规则动作臂 2,258 个（本片未新增产生式，门臂改写经 bison 规则归并净相抵；
-`yyerror(` 282 → 284——on_any_name 两门由无条件拒绝改条件放行）；
-其中 **546 条仍是 `TODO(adapt)` 桩**（第二十五片后 616，本片 **−70**）；
-`scripts/pg-stub-reach.py` 可达静默桩维持 **0**。
-本片改写 **70 条桩转正 + 8 条既有臂改写**：**70 条由 `TODO(adapt)` 桩转正**
-（CREATE TRIGGER 族 37：`CreateTrigStmt` ×2/`TriggerActionTime` ×3/
-`TriggerEvents` ×2/`TriggerOneEvent` ×5/`TriggerReferencing` ×2/
-`TriggerTransitions` ×2/`TriggerTransition`/`TransitionOldOrNew` ×2/
-`TransitionRowOrTable` ×2/`TransitionRelName`/`TriggerForSpec` ×2/
-`TriggerForType` ×2/`TriggerWhen` ×2/`TriggerFuncArgs` ×3/
-`TriggerFuncArg` ×4/`OptConstrFromTable` ×2；EVENT TRIGGER 族 12：
-`CreateEventTrigStmt` ×2/`event_trigger_when_list` ×2/
-`event_trigger_when_item`/`event_trigger_value_list` ×2/
-`AlterEventTrigStmt`/`enable_trigger` ×4；RULE 族 15：`RuleStmt`/
-`RuleActionList` ×3/`RuleActionMulti` ×2/`RuleActionStmtOrEmpty` ×2/
-`event` ×4/`opt_instead` ×3；ALTER TRIGGER 2：`RenameStmt` TRIGGER 臂/
-`AlterObjectDependsStmt` TRIGGER 臂；DROP 族 2：`drop_type_name` EVENT
-TRIGGER 臂/`object_type_name_on_any_name` TRIGGER 臂；`opt_no` ×2）+
-**8 条既有臂改写**（`stmt:` 门 6 臂放行/改节点门（AlterEventTrigStmt/
-CreateTrigStmt/CreateEventTrigStmt/RuleStmt/RenameStmt（文案扩 TRIGGER）/
-AlterObjectDependsStmt）+ `DropStmt` `drop_type_name` 两门扩 EVENT TRIGGER
-（文案更新）+ `DropStmt` on_any_name 两门由无条件拒绝转条件放行）。
-逐臂要点见 §4.25。
+goldens：`tests/pg_role_grant_pa8_roundtrip.rs`（10 个用例 + 1 个
+`#[ignore]` 栈探针：`CREATE ROLE/USER/GROUP` 全选项、`ALTER ROLE|USER`
+选项与 SET 形态、RENAME、`GRANT/REVOKE` 对象/角色两族、
+`ALTER DEFAULT PRIVILEGES`、POLICY 全形、SECURITY LABEL 白名单形态、
+负例与上游同文案校验 span、多语句混合、`CoreYySType`/`Node` 体积断言）。
+语料 `tests/corpus/pg_compat.txt` 扩至 1,335 条（1,300 checked + 35 gaps）。
+
+- **`CREATE ROLE/USER/GROUP`**（`CreateRoleStmt` ×3，严格镜像上游
+  REL_16_16 `parsenodes.h` 全字段——`stmt_type`（`ROLESTMT_ROLE/USER/
+  GROUP`）/`role`/`options`）：`RoleId` 臂（`RoleSpec` → 角色名，保留值
+  同上游文案拒绝：`role name "public" is reserved` /
+  `role name "none" is reserved` / `%s cannot be used as a role name here`）；
+  options = `OptRoleList` 的 `DefElem` 列表（`makeDefElem` 键名照录：
+  `"superuser"`/`"createrole"`/`"isreplication"`/`"createdb"`/`"canlogin"`/
+  `"bypassrls"`/`"inherit"`/`"connectionlimit"`/`"validUntil"`/`"password"`/
+  `"rolemembers"`/`"addroleto"`/`"adminmembers"`/`"sysid"`；布尔/整数/
+  字符串实参经 `makeBoolean`/`makeInteger`/`makeString`（location = -1，
+  上游同））；`AlterOptRoleElem: IDENT` 的 13 路分发镜像（12 个布尔选项
+  + `NOINHERIT` 特例 + `unrecognized role option "%s"` 上游同文案拒绝）；
+  `UNENCRYPTED PASSWORD` 上游同文案拒绝（`UNENCRYPTED PASSWORD is no
+  longer supported`）；`PASSWORD NULL` 的 `arg = NULL` 以 `Node::Empty`
+  承载。
+- **`ALTER ROLE/USER`**：选项形态（`AlterRoleStmt{role, action = +1,
+  options}` ×2）+ `ALTER ROLE|USER RoleSpec|ALL opt_in_database
+  SetResetClause` ×4（`AlterRoleSetStmt{role, database, setstmt}`；
+  `ALTER ROLE ALL` 的 role = NULL → `None`；`SetResetClause` ×2 复用
+  第二十片的 `VariableSetStmt` 通道——上游 `VariableResetStmt` 产出同一
+  节点）；`opt_in_database` 以 `<str>` 空串承载 NULL（`name` 为 ColId，
+  空串不可达）。
+- **`ALTER ROLE|USER|GROUP … RENAME TO`**：`RenameStmt{OBJECT_ROLE}`
+  三形态同 AST（`subname`/`newname`）——canonical 取 `ALTER ROLE` 短形；
+  `stmt: RenameStmt` 门文案扩 `ROLE`（`ALTER EVENT TRIGGER RENAME` 仍经
+  此门精确拒绝）。
+- **`GRANT/REVOKE`**（`GrantStmt{is_grant, targtype, objtype, objects,
+  privileges, grantees, grant_option, grantor, behavior}`，`RevokeStmt`
+  ×2 与 `DefACLAction` 的 GRANT 产物同节点）：
+  - `privileges` ×5：`privilege_list` / `ALL` / `ALL PRIVILEGES`（= NIL，
+    canonical 渲染 `ALL`）/ `ALL (cols)` / `ALL PRIVILEGES (cols)`
+    （`AccessPriv{priv_name = NULL, cols}`）；`privilege` ×5
+    （SELECT/REFERENCES/CREATE 关键字臂经 `<keyword>` 通道取规范小写 +
+    ColId 臂 + `ALTER SYSTEM` 特名 `"alter system"`）；
+  - `privilege_target` ×21（`PrivTarget{targtype, objtype, objs}` 语法
+    内部承载，`GrantStmt` 构造时展开）：`qualified_name_list`（裸形态 =
+    OBJECT_TABLE，与 `TABLE` 关键字同 objtype——canonical 取裸形态）/
+    SEQUENCE / FOREIGN DATA WRAPPER / FOREIGN SERVER / FUNCTION /
+    PROCEDURE / ROUTINE（函数族 = `ObjectWithArgs`）/ DATABASE / DOMAIN /
+    LANGUAGE / LARGE OBJECT（`NumericOnly_list` ×2 转译——整数与
+    FCONST 同 `AConst`，FCONST 保留原文拼写）/ PARAMETER
+    （`parameter_name_list`/`parameter_name` ×4——`a.b` 点分拼接
+    `psprintf` 镜像）/ SCHEMA / TABLESPACE / TYPE（DOMAIN/TYPE 走
+    `any_name_list`）+ `ALL {TABLES|SEQUENCES|FUNCTIONS|PROCEDURES|
+    ROUTINES} IN SCHEMA` ×5（`targtype = ACL_TARGET_ALL_IN_SCHEMA`）；
+  - `grantee_list`/`grantee` ×4（`GROUP RoleSpec` 同 `RoleSpec`——
+    canonical 去掉 GROUP）；`opt_grant_grant_option` ×2；`opt_granted_by`
+    ×2（`RoleSpec` / NULL → `Node::Empty`）；REVOKE 的
+    `opt_drop_behavior`（CASCADE 渲染，RESTRICT 缺省省略）。
+- **`GRANT/REVOKE role`**（`GrantRoleStmt` ×4）：上游 `granted_roles`
+  承载的是 `privilege_list` 产物（元素 `AccessPriv`，角色名在
+  `priv_name`），`grantee_roles` 才是 `RoleSpec` 列表——镜像照录；
+  `grant_role_opt_list`/`grant_role_opt`/`grant_role_opt_value` ×6
+  （`WITH admin OPTION, inherit TRUE, set FALSE` → `DefElem` 值布尔化，
+  `OPTION|TRUE` 同 AST——canonical 取 `<name> OPTION`、false 取
+  `<name> FALSE`）；`REVOKE <ColId> OPTION FOR` →
+  `opt = [DefElem(colid, false)]`。
+- **`ALTER DEFAULT PRIVILEGES`**：`DefACLOptionList`/`DefACLOption` ×5
+  （`IN SCHEMA` / `FOR ROLE` / `FOR USER` 同 AST——canonical 取
+  `FOR ROLE`）+ `DefACLAction` ×3 → `GrantStmt{targtype =
+  ACL_TARGET_DEFAULTS, objects = NIL}`（`defacl_privilege_target` ×6 经
+  `<objtype>` 通道；上游 ROUTINES 与 FUNCTIONS 同映射 OBJECT_FUNCTION——
+  canonical 取 `ON FUNCTIONS`）。
+- **POLICY / RLS**：`CreatePolicyStmt`/`AlterPolicyStmt` 全字段镜像
+  （`policy_name`/`table`/`cmd_name`/`permissive`/`roles`/`qual`/
+  `with_check`）+ `RowSecurityDefaultPermissive` ×2（`AS IDENT` 二选一 +
+  `unrecognized row security option "%s"` 上游同文案拒绝——errhint
+  不落，与保留拒绝口径一致）/`RowSecurityDefaultForCmd` ×2/
+  `row_security_cmd` ×5（"all"/"select"/"insert"/"update"/"delete"）/
+  `RowSecurityDefaultToRole` ×2（EMPTY → `list_make1(makeRoleSpec(
+  ROLESPEC_PUBLIC, -1))` 哨兵——显式 `TO public` 位置不同，AST 可区分）/
+  `RowSecurityOptionalToRole` ×2/`RowSecurityOptionalExpr` ×2/
+  `RowSecurityOptionalWithCheck` ×2；`AS PERMISSIVE` 与缺省、`FOR ALL`
+  与缺省同 AST → canonical 省略（短形）。
+- **`DROP POLICY`**：`object_type_name_on_any_name` POLICY 臂转正
+  （`ObjectType::Policy`）+ `DropStmt` on_any_name 两门由
+  `obj_type != Trigger` 改 `matches!(Trigger | Policy)` 条件放行（文案
+  扩 `only DROP TRIGGER/POLICY is supported for table-attached object
+  types`；objects = `lappend(any_name, makeString(name))`——表名段在前、
+  策略名最后一位，canonical 还原 `DROP POLICY <name> ON <tbl>`；
+  RULE 臂维持精确拒绝）。
+- **SECURITY LABEL**：`SecLabelStmt` ×10（`provider`/`objtype`/`object`/
+  `label` 全字段镜像）：对象类型白名单 = 已有 ObjectType 承载的形态
+  （TABLE/SEQUENCE/VIEW/MATERIALIZED VIEW/INDEX/COLLATION/TEXT SEARCH ×4
+  （`object_type_any_name` 剩余 6 臂补译）/COLUMN/ACCESS METHOD/EVENT
+  TRIGGER/SCHEMA/DATABASE/ROLE/TABLESPACE/LANGUAGE/FOREIGN DATA WRAPPER/
+  SERVER（`drop_type_name` FDW/LANGUAGE/SERVER 三臂补译）/TYPE/DOMAIN/
+  AGGREGATE/FUNCTION/PROCEDURE/ROUTINE/LARGE OBJECT）；FOREIGN TABLE/
+  CONVERSION/STATISTICS（`object_type_any_name`）与 EXTENSION/PUBLICATION/
+  SUBSCRIPTION（`object_type_name`）六臂同步产出 ObjectType 枚举值
+  （AST 镜像无条件；DROP/COMMENT 各门行为不变）但不在 SecLabel 白名单，
+  经 `sec_label` 辅助的 `Option<Node>` → 动作侧
+  `SECURITY LABEL is not supported for this object type` 精确拒绝
+  （span = 对象类型关键字）；`opt_provider`/`security_label` 改指
+  `<node>` 通道（`Node::String` 承载、`Node::Empty` 承载上游 NULL——
+  `<str>` 通道无法区分空串与 NULL；`IS NULL` → label = None）。
+- **`stmt:` 门与保留拒绝**：13 臂改节点门（`CreateRoleStmt`/
+  `CreateUserStmt`/`CreateGroupStmt`（同产出 `CreateRoleStmt`）/
+  `AlterRoleStmt`/`AlterRoleSetStmt`/`GrantStmt`/`RevokeStmt`（同产出
+  `GrantStmt`）/`GrantRoleStmt`/`RevokeRoleStmt`（同产出
+  `GrantRoleStmt`）/`AlterDefaultPrivilegesStmt`/`CreatePolicyStmt`/
+  `AlterPolicyStmt`/`SecLabelStmt`）+ `RenameStmt` 门文案扩 ROLE +
+  `DropStmt` on_any_name 两门扩 POLICY；`DROP ROLE/USER/GROUP`
+  （`DropRoleStmt`）、`ALTER GROUP`（`AlterGroupStmt` ADD/DROP USER——
+  上游 `ALTER GROUP … RENAME TO` 已随 `RenameStmt` 转正）、
+  `COMMENT ON`、`ALTER ROLE … OWNER TO`（上游语法不存在该形态）维持
+  精确拒绝。
+- **canonical unparse**（按语法顺序全还原）：选项按 `OptRoleList`
+  书写顺序还原；`ALTER USER` 与 `ALTER ROLE` 同 AST → 取 `ALTER ROLE`；
+  `rolemembers` 按语句族取本族拼写（CREATE 族 `ROLE`、ALTER 族 `USER`）；
+  `IN GROUP` → `IN ROLE`；`ALL PRIVILEGES` → `ALL`；权限名取关键字形态
+  （大小写不敏感，重解析仍得规范小写）；`GROUP` grantee 与 `TABLE` 目标
+  关键字等冗余拼写取短形；缺省 PERMISSIVE/`FOR ALL`/缺省
+  `[RoleSpec{PUBLIC, -1}]` 省略；defacl `ROUTINES` → `FUNCTIONS`；
+  `PARAMETER` 目标的点分名按各段裸写还原（重解析经 `'.' ColId` 臂得
+  同一拼接串）；`REVOKE` 的 RESTRICT 缺省省略。
+- **帧槽与栈预算（D-41 / D-42）**：全部新译臂走 `actions.rs` 帧槽辅助
+  （31 个新函数：`role_id`/`role_list1`/`role_list_push`/
+  `def_elem_bool`/`def_elem_str`/`def_elem_int`/`def_elem_list`/
+  `def_elem_null`/`role_option_ident`/`create_role`/`alter_role`/
+  `alter_role_set`/`role_rename`/`privilege`/`privilege_alter_system`/
+  `privilege_all_cols`/`priv_target`/`grant_stmt`/`grantee_list1`/
+  `grantee_list_push`/`grant_role_stmt`/`grant_role_opt`/
+  `alter_default_privileges`/`create_policy`/`alter_policy`/
+  `row_security_permissive`/`sec_label`/`drop_on_any_name`/
+  `parameter_name_qual`/`str_node`/`objtype_at`，`drop_trigger` 泛化为
+  `drop_on_any_name`）；**未新增** `CoreYySType` 成员（`%type <rolespec>
+  grantee`/`<rolespec> opt_granted_by`/`<accesspriv> privilege`/
+  `<privtarget> privilege_target`/`<defelt> CreateOptRoleElem
+  AlterOptRoleElem grant_role_opt DefACLOption` → `<node>`、
+  `%type <ival> defacl_privilege_target` → `<objtype>`、
+  `%type <str> opt_provider security_label` → `<node>`，D-42 口径）；
+  `CoreYySType` 维持 1,352 B、`Node` 维持 216 B（新增 11 变体全 Box）。
+  最小线程栈探针：基线 SELECT **2100 KiB**（2042 → +58 KiB / 163 桩转正
+  + 16 门臂改写）、本片新构探针：grant（20 表 × 5 权限 × 12 角色）
+  2092 KiB、policy（12 角色 + USING/WITH CHECK）2092 KiB；73 套件全绿
+  （D-44 门禁口径 `RUST_MIN_STACK=8388608`）。
+
+## 5. 覆盖账本（2026-12-14 第二十七片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,328 行**，
+sha256 `e514eb64747b543e423e505e114931f7aba243f2ade94586c6ba3bd5a4c884d7`；
+生成规则动作臂 2,258 个（门臂改写经 bison 规则归并净相抵；`yyerror(`
+284 → 298——SecLabel 白名单拒绝臂 ×10 / RoleId 保留名 / 角色选项 /
+行安全选项 / on_any_name 两门文案更新等）；
+其中 **383 条仍是 `TODO(adapt)` 桩**（第二十六片后 546，本片 **−163**）；
+`scripts/pg-stub-reach.py` 可达静默桩维持 **0**（SecLabel 白名单外的
+EXTENSION/PUBLICATION/SUBSCRIPTION 臂同步产出 ObjectType 枚举值，经
+白名单精确拒绝，不入静默集）。
+本片改写 **163 条桩转正 + 16 条既有臂改写**：**163 条由 `TODO(adapt)` 桩转正**
+（CREATE ROLE 族 25：`CreateRoleStmt`/`CreateUserStmt`/`CreateGroupStmt`
+×3/`RoleId`/`OptRoleList` ×2/`AlterOptRoleList` ×2/`AlterOptRoleElem`
+×9/`CreateOptRoleElem` ×6/`role_list` ×2；ALTER ROLE 族 10：
+`AlterRoleStmt` ×2/`opt_in_database` ×2/`AlterRoleSetStmt` ×4/
+`SetResetClause` ×2；GRANT 族 59：`GrantStmt`/`RevokeStmt` ×2/
+`privileges` ×5/`privilege_list` ×2/`privilege` ×5/`privilege_target`
+×21/`grantee_list` ×2/`grantee` ×2/`opt_grant_grant_option` ×2/
+`GrantRoleStmt`/`RevokeRoleStmt` ×2/`grant_role_opt_list` ×2/
+`grant_role_opt`/`grant_role_opt_value` ×3/`opt_granted_by` ×2/
+`NumericOnly_list` ×2/`parameter_name_list` ×2/`parameter_name` ×2；
+DefACL 族 15：`AlterDefaultPrivilegesStmt`/`DefACLOptionList` ×2/
+`DefACLOption` ×3/`DefACLAction` ×3/`defacl_privilege_target` ×6；
+POLICY 族 19：`CreatePolicyStmt`/`AlterPolicyStmt`/
+`RowSecurityDefaultPermissive` ×2/`RowSecurityDefaultForCmd` ×2/
+`RowSecurityDefaultToRole` ×2/`RowSecurityOptionalToRole` ×2/
+`RowSecurityOptionalExpr` ×2/`RowSecurityOptionalWithCheck` ×2/
+`row_security_cmd` ×5；SECURITY LABEL 族 14：`SecLabelStmt` ×10/
+`opt_provider` ×2/`security_label` ×2；共享对象臂 17：
+`object_type_name` ×5（passthrough/DATABASE/ROLE/SUBSCRIPTION/
+TABLESPACE）/`object_type_any_name` ×6（MATERIALIZED VIEW/COLLATION/
+TEXT SEARCH ×4）/`object_type_name_on_any_name` POLICY/
+`drop_type_name` ×5（EXTENSION/PUBLICATION/FOREIGN DATA WRAPPER/
+LANGUAGE/SERVER）；`RenameStmt` ROLE 三臂）：**16 条既有臂改写**
+（`stmt:` 门 13 臂改节点门（CreateRoleStmt/CreateUserStmt/CreateGroupStmt/
+AlterRoleStmt/AlterRoleSetStmt/GrantStmt/RevokeStmt/GrantRoleStmt/
+RevokeRoleStmt/AlterDefaultPrivilegesStmt/CreatePolicyStmt/AlterPolicyStmt/
+SecLabelStmt）+ `RenameStmt` 门文案扩 ROLE + `DropStmt` on_any_name 两门
+由 `!= Trigger` 改 `matches!(Trigger | Policy)` 条件放行（文案扩
+TRIGGER/POLICY））。
+逐臂要点见 §4.26。
 
 第二十五片（对照基线）：`parser_gen.rs` 59,790 行，
 sha256 `3cbab9f5252e77fca1894349ee4f8857e11deb530b24aff6a9eb0749eada4767`；
@@ -2868,7 +3087,33 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条）
+
+第二十七片转正 163 桩（逐臂要点见 §4.26；`%type <rolespec> grantee
+opt_granted_by` / `<accesspriv> privilege` / `<privtarget> privilege_target`
+/ `<defelt> CreateOptRoleElem AlterOptRoleElem grant_role_opt DefACLOption`
+→ `<node>`、`%type <ival> defacl_privilege_target` → `<objtype>`、
+`%type <str> opt_provider security_label` → `<node>`，未新增 union
+成员——`CoreYySType` 1,352 B / `Node` 216 B 不变；可达静默桩维持 0）：
+
+- `CREATE ROLE/USER/GROUP` ×3 + `RoleId` + `OptRoleList`/
+  `AlterOptRoleList` ×4 + `CreateOptRoleElem`/`AlterOptRoleElem` ×15 +
+  `role_list` ×2（options = `DefElem` 列表，键名照录 `makeDefElem`）；
+- `ALTER ROLE|USER` ×2 + `opt_in_database` ×2 + `AlterRoleSetStmt` ×4 +
+  `SetResetClause` ×2 + `RenameStmt` ROLE 三臂；
+- `GRANT/REVOKE` ×3 + `privileges` ×5 + `privilege_list` ×2 +
+  `privilege` ×5 + `privilege_target` ×21 + `grantee_list`/`grantee` ×4 +
+  `opt_grant_grant_option` ×2 + `opt_granted_by` ×2 + `NumericOnly_list`
+  ×2 + `parameter_name_list`/`parameter_name` ×4；
+- `GRANT/REVOKE role` ×4 + `grant_role_opt_list`/`grant_role_opt`/
+  `grant_role_opt_value` ×6；
+- `ALTER DEFAULT PRIVILEGES` + `DefACLOptionList`/`DefACLOption` ×5 +
+  `DefACLAction` ×3 + `defacl_privilege_target` ×6；
+- POLICY 族 19（`CreatePolicyStmt`/`AlterPolicyStmt` + `RowSecurity*`
+  ×12 + `row_security_cmd` ×5）+ `DROP POLICY`（on_any_name POLICY 臂）；
+- SECURITY LABEL 族 14（`SecLabelStmt` ×10 + `opt_provider`/
+  `security_label` ×4）+ 共享对象臂 17（`object_type_name` ×5/
+  `object_type_any_name` ×6/`drop_type_name` ×5）。
 
 第二十五片转正 79 桩（逐臂要点见 §4.24；`%type <chr> am_type` → `<ival>`、
 `%type <defelt> alter_identity_column_option` → `<node>`，未新增 union
@@ -3491,7 +3736,7 @@ D-41）。
 | `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION`（`AlterObjectDependsStmt` 臂）+ `opt_no` ×2 | 3 | 本片唯一翻译的 `AlterObjectDependsStmt` 形态；其余 5 臂仍桩经节点门拒绝 |
 | `drop_type_name` EVENT TRIGGER 臂 / `object_type_name_on_any_name` TRIGGER 臂 | 2 | `ObjectType::{EventTrigger|Trigger}`；DROP TRIGGER 的 objects = `lappend(any_name, makeString(name))` |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新），不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -3868,6 +4113,17 @@ D-41）。
 | `CreateEventTrigStmt` | `CREATE EVENT TRIGGER name ON event [WHEN tag IN ('v', …) [AND …]] EXECUTE FUNCTION f()` | 第二十六片；`PROCEDURE` 同 AST 统一 FUNCTION；参数表恒 `()` |
 | `AlterEventTrigStmt` | `ALTER EVENT TRIGGER name {ENABLE\|DISABLE\|ENABLE ALWAYS\|ENABLE REPLICA}` | 第二十六片；`tgenabled` 字符码还原 |
 | `DropStmt`（EVENT TRIGGER） | `DROP EVENT TRIGGER [IF EXISTS] name[, …] [CASCADE]` | 第二十六片；objects 为裸 `Node::String`（上游同） |
+| `CreateRoleStmt` | `CREATE ROLE\|USER\|GROUP <role> [options…]` | 第二十七片；选项按 `OptRoleList` 书写顺序；键名→关键字（`superuser`→SUPERUSER/NOSUPERUSER…、`rolemembers`→ROLE r[, …]（CREATE 族）、`addroleto`→IN ROLE、`adminmembers`→ADMIN、`validUntil`→VALID UNTIL '…'、`password`→PASSWORD '…'\|PASSWORD NULL、`connectionlimit`→CONNECTION LIMIT n、`sysid`→SYSID n） |
+| `AlterRoleStmt` | `ALTER ROLE <rolespec> [options…]` | 第二十七片；`ALTER USER` 同 AST 取短形；`rolemembers` 取 ALTER 族拼写 USER |
+| `AlterRoleSetStmt` | `ALTER ROLE <rolespec>\|ALL [IN DATABASE db] SET\|RESET …` | 第二十七片；setstmt 复用 `VariableSetStmt` 渲染 |
+| `RenameStmt`（ROLE） | `ALTER ROLE old RENAME TO new` | 第二十七片；ROLE/USER/GROUP 三形态同 AST 取短形 |
+| `GrantStmt` | `GRANT\|REVOKE [GRANT OPTION FOR] <privs> ON <target> TO\|FROM <grantees> [WITH GRANT OPTION] [GRANTED BY r] [CASCADE]` | 第二十七片；privileges 空 = ALL、`ALL (cols)`、`priv (cols)`；目标：裸名=TABLE（短形）/SEQUENCE/FDW/SERVER/FUNC 族（ObjectWithArgs）/DATABASE/DOMAIN/LANGUAGE/LARGE OBJECT/PARAMETER（点分裸写）/SCHEMA/TABLESPACE/TYPE/`ALL … IN SCHEMA …`/默认权限复数形（ROUTINES→FUNCTIONS） |
+| `GrantRoleStmt` | `GRANT\|REVOKE [name OPTION FOR] role[, …] TO\|FROM role[, …] [WITH opts] [GRANTED BY r] [CASCADE]` | 第二十七片；granted_roles 为 `AccessPriv`（上游 privilege_list 直传）；`WITH <opt> OPTION`（TRUE 同 AST）/`<opt> FALSE` |
+| `AlterDefaultPrivilegesStmt` | `ALTER DEFAULT PRIVILEGES [IN SCHEMA s] [FOR ROLE r] GRANT\|REVOKE …` | 第二十七片；动作段复用 `GrantStmt` 渲染（targtype=Defaults→TABLES/FUNCTIONS/SEQUENCES/TYPES/SCHEMAS） |
+| `CreatePolicyStmt` | `CREATE POLICY name ON tbl [AS RESTRICTIVE] [FOR cmd] [TO roles] [USING (…)] [WITH CHECK (…)]` | 第二十七片；缺省 PERMISSIVE/`FOR ALL`/缺省 `[PUBLIC,-1]` 哨兵省略；AS 子句在表后（语法顺序） |
+| `AlterPolicyStmt` | `ALTER POLICY name ON tbl [TO roles] [USING (…)] [WITH CHECK (…)]` | 第二十七片 |
+| `DropStmt`（POLICY） | `DROP POLICY [IF EXISTS] name ON tbl [CASCADE]` | 第二十七片；objects = 表名段 + 策略名 |
+| `SecLabelStmt` | `SECURITY LABEL [FOR provider] ON <objform> IS 'label'\|NULL` | 第二十七片；objform 27 种白名单形态（any_name 族/裸名族/TYPE·DOMAIN/函数族/LARGE OBJECT）；冷对象动作臂精确拒绝 |
 
 ## 6. 新增规则的验证清单
 
@@ -3879,7 +4135,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十五片后 = 616；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十七片后 = 383；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -3931,4 +4187,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_type_enum_pa8_roundtrip'
 # 29) 第二十六片 golden（CREATE [OR REPLACE] [CONSTRAINT] TRIGGER 全族/ALTER·DROP TRIGGER/CREATE RULE 五形态/CREATE·ALTER·DROP EVENT TRIGGER + 负例 span + 体积断言）
 bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_trigger_rule_pa8_roundtrip'
+# 30) 第二十七片 golden（CREATE ROLE·USER·GROUP 全选项/ALTER ROLE 选项与 SET/RENAME/GRANT·REVOKE 对象与角色两族/ALTER DEFAULT PRIVILEGES/POLICY·DROP POLICY/SECURITY LABEL 白名单 + 负例 span + 体积断言）
+bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_role_grant_pa8_roundtrip'
 ```

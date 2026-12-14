@@ -3719,18 +3719,502 @@ pub fn trigger_rename(
     Node::RenameStmt(Box::new(n))
 }
 
-/// `DROP object_type_name_on_any_name name ON any_name`（仅 TRIGGER 转译；
-/// objects = `list_make1(lappend(any_name, makeString(name)))`——表名段在
-/// 前、触发器名在最后一位）。
-pub fn drop_trigger(
+/// `opt_drop_behavior` 的帧槽读取（`<dbehavior>` 通道）。
+fn drop_behavior_at(frame: &Frame, slot: usize) -> ast::DropBehavior {
+    frame[slot - 1].dbehavior
+}
+
+// ---- 第二十七片：角色 / 权限 / 安全族 -------------------------------------
+
+/// 透传帧槽的 `<keyword>`（关键字 token 的 kwlist 规范小写拼写）。
+fn keyword_at(frame: &mut Frame, slot: usize) -> String {
+    ::std::mem::take(&mut frame[slot - 1].keyword)
+}
+
+/// `<str>` 槽 → `Node::String`（`opt_provider` / `security_label` 的
+/// NULL-判别承载：`Node::Empty` = 上游 NULL）。
+pub fn str_node(frame: &mut Frame, slot: usize) -> Node {
+    Node::String(str_at(frame, slot))
+}
+
+/// `RoleId`：`RoleSpec` → 角色名。保留值同上游文案拒绝（`role name
+/// "public" is reserved` / `role name "none" is reserved` /
+/// `%s cannot be used as a role name here`）。
+pub fn role_id(frame: &mut Frame, slot: usize) -> Result<String, String> {
+    let spec = match node_at(frame, slot) {
+        Node::RoleSpec(spec) => spec,
+        _ => return Err("internal: RoleId RoleSpec".to_string()),
+    };
+    match spec.roletype {
+        ast::RoleSpecType::Cstring => Ok(spec.rolename.unwrap_or_default()),
+        ast::RoleSpecType::Public => Err("role name \"public\" is reserved".to_string()),
+        ast::RoleSpecType::SessionUser => {
+            Err("SESSION_USER cannot be used as a role name here".to_string())
+        }
+        ast::RoleSpecType::CurrentUser => {
+            Err("CURRENT_USER cannot be used as a role name here".to_string())
+        }
+        ast::RoleSpecType::CurrentRole => {
+            Err("CURRENT_ROLE cannot be used as a role name here".to_string())
+        }
+    }
+}
+
+/// `role_list` 首臂（`list_make1($1)`）。
+pub fn role_list1(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    vec![node_at(frame, slot)]
+}
+
+/// `role_list` 追加臂（`lappend($1, $3)`）。
+pub fn role_list_push(frame: &mut Frame, list_slot: usize, spec_slot: usize) -> Vec<Node> {
+    let mut list = list_at(frame, list_slot);
+    list.push(node_at(frame, spec_slot));
+    list
+}
+
+/// 布尔常量选项 `DefElem`（superuser 族 / inherit；上游 `makeBoolean`
+/// 实参 location = -1）。
+pub fn def_elem_bool(defname: &str, v: bool, loc: i32) -> Node {
+    ast::make_def_elem(defname, ast::make_boolean(v), loc)
+}
+
+/// 字符串槽选项 `DefElem`（password / validUntil；上游 `makeString`
+/// 实参 location = -1）。
+pub fn def_elem_str(frame: &mut Frame, defname: &str, s_slot: usize, loc: i32) -> Node {
+    let s = str_at(frame, s_slot);
+    ast::make_def_elem(defname, ast::make_string_const(&s, -1), loc)
+}
+
+/// 整数槽选项 `DefElem`（connectionlimit / sysid；上游 `makeInteger`
+/// 实参 location = -1）。
+pub fn def_elem_int(frame: &mut Frame, defname: &str, v_slot: usize, loc: i32) -> Node {
+    let v = ival_at(frame, v_slot);
+    ast::make_def_elem(defname, ast::make_int_const(v, -1), loc)
+}
+
+/// 列表槽选项 `DefElem`（rolemembers / addroleto / adminmembers /
+/// schemas / roles；上游 `(Node *) $n` 直传 List）。
+pub fn def_elem_list(frame: &mut Frame, defname: &str, list_slot: usize, loc: i32) -> Node {
+    let l = list_at(frame, list_slot);
+    ast::make_def_elem(defname, Node::List(l), loc)
+}
+
+/// `PASSWORD NULL_P` / `DefACLOption` 空 arg 形态：`makeDefElem(name, NULL, @1)`。
+pub fn def_elem_null(defname: &str, loc: i32) -> Node {
+    ast::make_def_elem(defname, Node::Empty, loc)
+}
+
+/// `AlterOptRoleElem: IDENT`——上游 13 路分发（12 个合法布尔选项 +
+/// `NOINHERIT` 特例 + `unrecognized role option "%s"` 拒绝）。
+pub fn role_option_ident(frame: &mut Frame, s_slot: usize, loc: i32) -> Result<Node, String> {
+    let s = str_at(frame, s_slot);
+    let flag = match s.as_str() {
+        "superuser" => Some(("superuser", true)),
+        "nosuperuser" => Some(("superuser", false)),
+        "createrole" => Some(("createrole", true)),
+        "nocreaterole" => Some(("createrole", false)),
+        "replication" => Some(("isreplication", true)),
+        "noreplication" => Some(("isreplication", false)),
+        "createdb" => Some(("createdb", true)),
+        "nocreatedb" => Some(("createdb", false)),
+        "login" => Some(("canlogin", true)),
+        "nologin" => Some(("canlogin", false)),
+        "bypassrls" => Some(("bypassrls", true)),
+        "nobypassrls" => Some(("bypassrls", false)),
+        _ => None,
+    };
+    if let Some((defname, v)) = flag {
+        return Ok(def_elem_bool(defname, v, loc));
+    }
+    if s == "noinherit" {
+        // INHERIT 是关键字（主语法臂），NOINHERIT 走本臂（上游注释照录）。
+        return Ok(def_elem_bool("inherit", false, loc));
+    }
+    Err(format!("unrecognized role option \"{}\"", s))
+}
+
+/// `CreateRoleStmt` 三形态（`CREATE ROLE|USER|GROUP RoleId opt_with
+/// OptRoleList`）共用。
+pub fn create_role(
     frame: &mut Frame,
+    stmt_type: ast::RoleStmtType,
+    role_slot: usize,
+    options_slot: usize,
+) -> Node {
+    Node::CreateRoleStmt(Box::new(ast::CreateRoleStmt {
+        stmt_type,
+        role: str_at(frame, role_slot),
+        options: list_at(frame, options_slot),
+    }))
+}
+
+/// `AlterRoleStmt` 两形态（`ALTER ROLE|USER RoleSpec opt_with
+/// AlterOptRoleList`；上游 `action = +1`）。
+pub fn alter_role(frame: &mut Frame, role_slot: usize, options_slot: usize) -> Node {
+    let mut n = ast::AlterRoleStmt::default();
+    if let Node::RoleSpec(spec) = node_at(frame, role_slot) {
+        n.role = spec;
+    }
+    n.action = 1;
+    n.options = list_at(frame, options_slot);
+    Node::AlterRoleStmt(Box::new(n))
+}
+
+/// `AlterRoleSetStmt` 四形态（`ALTER ROLE|USER RoleSpec|ALL opt_in_database
+/// SetResetClause`）。`IN DATABASE ''` 不可能（name 为 ColId），空串承载
+/// 上游 NULL。
+pub fn alter_role_set(
+    frame: &mut Frame,
+    role_spec_slot: Option<usize>,
+    database_slot: usize,
+    setstmt_slot: usize,
+) -> Node {
+    let database = str_at(frame, database_slot);
+    let mut n = ast::AlterRoleSetStmt::default();
+    n.database = if database.is_empty() { None } else { Some(database) };
+    n.setstmt = Box::new(node_at(frame, setstmt_slot));
+    if let Some(s) = role_spec_slot {
+        if let Node::RoleSpec(spec) = node_at(frame, s) {
+            n.role = Some(Box::new(spec));
+        }
+    }
+    Node::AlterRoleSetStmt(Box::new(n))
+}
+
+/// `ALTER ROLE|USER|GROUP RoleId RENAME TO RoleId` 三臂共用
+/// （`RenameStmt { renameType = OBJECT_ROLE, subname, newname }`）。
+pub fn role_rename(frame: &mut Frame, old_slot: usize, new_slot: usize) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = ast::ObjectType::Role;
+    n.subname = Some(str_at(frame, old_slot));
+    n.newname = str_at(frame, new_slot);
+    n.missing_ok = false;
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `privilege` 具名臂（SELECT/REFERENCES/CREATE 关键字与 ColId 共用）：
+/// `AccessPriv { priv_name, cols }`。
+pub fn privilege(
+    frame: &mut Frame,
+    name_slot: usize,
+    from_keyword: bool,
+    cols_slot: Option<usize>,
+) -> Node {
+    let name = if from_keyword {
+        keyword_at(frame, name_slot)
+    } else {
+        str_at(frame, name_slot)
+    };
+    let cols = cols_slot.map(|s| list_at(frame, s)).unwrap_or_default();
+    Node::AccessPriv(Box::new(ast::AccessPriv {
+        priv_name: Some(name),
+        cols,
+    }))
+}
+
+/// `privilege: ALTER SYSTEM_P`（上游特名 `"alter system"`，无列清单）。
+pub fn privilege_alter_system() -> Node {
+    Node::AccessPriv(Box::new(ast::AccessPriv {
+        priv_name: Some("alter system".to_string()),
+        cols: Vec::new(),
+    }))
+}
+
+/// `privileges: ALL '(' columnList ')'` 两臂（`ALL [PRIVILEGES] (cols)`，
+/// `priv_name = NULL`）。
+pub fn privilege_all_cols(frame: &mut Frame, cols_slot: usize) -> Node {
+    Node::AccessPriv(Box::new(ast::AccessPriv {
+        priv_name: None,
+        cols: list_at(frame, cols_slot),
+    }))
+}
+
+/// `privilege_target` 21 臂共用：`PrivTarget { targtype, objtype, objs }`
+/// （`objs_slot` 缺省 = 无对象列表的臂——本族无此形态，留作对称）。
+pub fn priv_target(
+    frame: &mut Frame,
+    targtype: ast::GrantTargetType,
+    objtype: ast::ObjectType,
+    objs_slot: Option<usize>,
+) -> Node {
+    let objs = objs_slot.map(|s| list_at(frame, s)).unwrap_or_default();
+    Node::PrivTarget(Box::new(ast::PrivTarget {
+        targtype,
+        objtype,
+        objs,
+    }))
+}
+
+/// `GrantStmt`（`GRANT` 一臂 / `REVOKE` 两臂）与 `DefACLAction` 三臂共用。
+/// `grant_option`：无槽位臂的硬编码值（`REVOKE` 缺省 false / `REVOKE GRANT
+/// OPTION FOR` 硬编码 true）；`grant_option_slot` = `opt_grant_grant_option`
+/// 槽（`<boolean>` 通道），二者取其一。`defaults = true` 时强制
+/// `targtype = ACL_TARGET_DEFAULTS`、`objects = NIL`（上游 DefACLAction
+/// 直接写死，不取 PrivTarget 的 targtype）。
+#[allow(clippy::too_many_arguments)]
+pub fn grant_stmt(
+    frame: &mut Frame,
+    is_grant: bool,
+    grant_option: bool,
+    grant_option_slot: Option<usize>,
+    priv_slot: usize,
+    target_slot: usize,
+    grantee_slot: usize,
+    granted_by_slot: Option<usize>,
+    behavior_slot: Option<usize>,
+    defaults: bool,
+) -> Node {
+    let mut n = ast::GrantStmt::default();
+    n.is_grant = is_grant;
+    n.grant_option = grant_option_slot
+        .map(|s| bool_at(frame, s))
+        .unwrap_or(grant_option);
+    n.privileges = list_at(frame, priv_slot);
+    if defaults {
+        // DefACLAction：`ON <defacl_privilege_target>` 是 `<objtype>` 通道
+        // （非 PrivTarget 节点），objects 恒 NIL。
+        n.targtype = ast::GrantTargetType::Defaults;
+        n.objtype = frame[target_slot - 1].objtype;
+        n.objects = Vec::new();
+    } else if let Node::PrivTarget(t) = node_at(frame, target_slot) {
+        n.targtype = t.targtype;
+        n.objtype = t.objtype;
+        n.objects = t.objs;
+    }
+    n.grantees = list_at(frame, grantee_slot);
+    if let Some(s) = granted_by_slot {
+        n.grantor = Box::new(node_at(frame, s));
+    }
+    if let Some(s) = behavior_slot {
+        n.behavior = drop_behavior_at(frame, s);
+    }
+    Node::GrantStmt(Box::new(n))
+}
+
+/// `objtype` 槽的只读透传（`ObjectType` 为 Copy，不产生暂存槽）。
+pub fn objtype_at(frame: &Frame, slot: usize) -> ast::ObjectType {
+    frame[slot - 1].objtype
+}
+
+/// `SecLabelStmt` 的 object 槽通道（上游各臂的 `object` 形状不同：
+/// any_name → List、裸名 → String、TYPE/DOMAIN → TypeName、
+/// 函数族 / LARGE OBJECT → node）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SecLabelObject {
+    /// `<node>` 槽（函数族 / LARGE OBJECT）。
+    Node,
+    /// `<list>` 槽（any_name → `Node::List`）。
+    List,
+    /// `<str>` 槽（裸 `name` → `Node::String`）。
+    Str,
+    /// `<typnam>` 槽（`Typename` → `Node::TypeName`）。
+    Typnam,
+}
+
+/// `SecLabelStmt` 10 形态共用。对象类型白名单外的形态（`object_type_any_name`
+/// 的 FOREIGN TABLE/CONVERSION/STATISTICS 与 `object_type_name` 的
+/// EXTENSION/PUBLICATION/SUBSCRIPTION——尚无 ObjectType 承载，动作桩产出
+/// 默认值）返回 `None` 供动作侧精确拒绝，文案同本仓保留拒绝口径。
+#[allow(clippy::too_many_arguments)]
+pub fn sec_label(
+    frame: &mut Frame,
+    provider_slot: usize,
+    objtype: ast::ObjectType,
+    object_slot: usize,
+    object_kind: SecLabelObject,
+    label_slot: usize,
+) -> Option<Node> {
+    let supported = matches!(
+        objtype,
+        ast::ObjectType::Table
+            | ast::ObjectType::Sequence
+            | ast::ObjectType::View
+            | ast::ObjectType::MatView
+            | ast::ObjectType::Index
+            | ast::ObjectType::Collation
+            | ast::ObjectType::TsParser
+            | ast::ObjectType::TsDictionary
+            | ast::ObjectType::TsTemplate
+            | ast::ObjectType::TsConfiguration
+            | ast::ObjectType::Column
+            | ast::ObjectType::AccessMethod
+            | ast::ObjectType::EventTrigger
+            | ast::ObjectType::Schema
+            | ast::ObjectType::Database
+            | ast::ObjectType::Role
+            | ast::ObjectType::Tablespace
+            | ast::ObjectType::Fdw
+            | ast::ObjectType::ForeignServer
+            | ast::ObjectType::Language
+            | ast::ObjectType::Type
+            | ast::ObjectType::Domain
+            | ast::ObjectType::Aggregate
+            | ast::ObjectType::Function
+            | ast::ObjectType::Procedure
+            | ast::ObjectType::Routine
+            | ast::ObjectType::LargeObject
+    );
+    if !supported {
+        return None;
+    }
+    // `opt_provider` / `security_label` 经 `Node::String` / `Node::Empty`
+    // 承载（`Node::Empty` = 上游 NULL）。
+    let provider = match node_at(frame, provider_slot) {
+        Node::String(s) => Some(s),
+        _ => None,
+    };
+    let label = match node_at(frame, label_slot) {
+        Node::String(s) => Some(s),
+        _ => None,
+    };
+    let object = match object_kind {
+        SecLabelObject::Node => node_at(frame, object_slot),
+        SecLabelObject::List => Node::List(list_at(frame, object_slot)),
+        SecLabelObject::Str => Node::String(str_at(frame, object_slot)),
+        SecLabelObject::Typnam => Node::TypeName(Box::new(typnam_at(frame, object_slot))),
+    };
+    Some(Node::SecLabelStmt(Box::new(ast::SecLabelStmt {
+        provider,
+        objtype,
+        object: Box::new(object),
+        label,
+    })))
+}
+
+/// `grantee_list` 首臂。
+pub fn grantee_list1(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    vec![node_at(frame, slot)]
+}
+
+/// `grantee_list` 追加臂。
+pub fn grantee_list_push(frame: &mut Frame, list_slot: usize, grantee_slot: usize) -> Vec<Node> {
+    let mut list = list_at(frame, list_slot);
+    list.push(node_at(frame, grantee_slot));
+    list
+}
+
+/// `GrantRoleStmt`/`RevokeRoleStmt` 四臂共用。`opt_list_slot` = `WITH
+/// grant_role_opt_list`（GRANT）；`revocation_slot` = `REVOKE <ColId>
+/// OPTION FOR` 的 ColId（值恒 false，`makeDefElem(name, false, @2)`）。
+#[allow(clippy::too_many_arguments)]
+pub fn grant_role_stmt(
+    frame: &mut Frame,
+    is_grant: bool,
+    granted_slot: usize,
+    grantee_slot: usize,
+    opt_list_slot: Option<usize>,
+    revocation_slot: Option<usize>,
+    revocation_loc: i32,
+    granted_by_slot: Option<usize>,
+    behavior_slot: Option<usize>,
+) -> Node {
+    let mut n = ast::GrantRoleStmt::default();
+    n.is_grant = is_grant;
+    n.granted_roles = list_at(frame, granted_slot);
+    n.grantee_roles = list_at(frame, grantee_slot);
+    if let Some(s) = opt_list_slot {
+        n.opt = list_at(frame, s);
+    }
+    if let Some(s) = revocation_slot {
+        let name = str_at(frame, s);
+        n.opt = vec![ast::make_def_elem(&name, ast::make_boolean(false), revocation_loc)];
+    }
+    if let Some(s) = granted_by_slot {
+        n.grantor = Box::new(node_at(frame, s));
+    }
+    if let Some(s) = behavior_slot {
+        n.behavior = drop_behavior_at(frame, s);
+    }
+    Node::GrantRoleStmt(Box::new(n))
+}
+
+/// `grant_role_opt: ColLabel grant_role_opt_value` →
+/// `makeDefElem($1, $2, @1)`。
+pub fn grant_role_opt(frame: &mut Frame, name_slot: usize, value_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    let value = node_at(frame, value_slot);
+    ast::make_def_elem(&name, value, loc)
+}
+
+/// `AlterDefaultPrivilegesStmt`（`options` = DefACLOptionList，
+/// `action` = DefACLAction 产物 `GrantStmt`）。
+pub fn alter_default_privileges(
+    frame: &mut Frame,
+    options_slot: usize,
+    action_slot: usize,
+) -> Node {
+    Node::AlterDefaultPrivilegesStmt(Box::new(ast::AlterDefaultPrivilegesStmt {
+        options: list_at(frame, options_slot),
+        action: Box::new(node_at(frame, action_slot)),
+    }))
+}
+
+/// `CreatePolicyStmt`（缺省 roles 哨兵由 `RowSecurityDefaultToRole` EMPTY 臂
+/// 注入 `[RoleSpec{PUBLIC, -1}]`）。
+#[allow(clippy::too_many_arguments)]
+pub fn create_policy(
+    frame: &mut Frame,
+    name_slot: usize,
+    rel_slot: usize,
+    permissive_slot: usize,
+    cmd_slot: usize,
+    roles_slot: usize,
+    qual_slot: usize,
+    with_check_slot: usize,
+) -> Node {
+    let mut n = ast::CreatePolicyStmt::default();
+    n.policy_name = str_at(frame, name_slot);
+    n.table = range_at(frame, rel_slot);
+    n.permissive = bool_at(frame, permissive_slot);
+    n.cmd_name = str_at(frame, cmd_slot);
+    n.roles = list_at(frame, roles_slot);
+    n.qual = Box::new(node_at(frame, qual_slot));
+    n.with_check = Box::new(node_at(frame, with_check_slot));
+    Node::CreatePolicyStmt(Box::new(n))
+}
+
+/// `AlterPolicyStmt`。
+pub fn alter_policy(
+    frame: &mut Frame,
+    name_slot: usize,
+    rel_slot: usize,
+    roles_slot: usize,
+    qual_slot: usize,
+    with_check_slot: usize,
+) -> Node {
+    let mut n = ast::AlterPolicyStmt::default();
+    n.policy_name = str_at(frame, name_slot);
+    n.table = range_at(frame, rel_slot);
+    n.roles = list_at(frame, roles_slot);
+    n.qual = Box::new(node_at(frame, qual_slot));
+    n.with_check = Box::new(node_at(frame, with_check_slot));
+    Node::AlterPolicyStmt(Box::new(n))
+}
+
+/// `RowSecurityDefaultPermissive: AS IDENT`——上游二选一 +
+/// `unrecognized row security option "%s"` 拒绝。
+pub fn row_security_permissive(frame: &mut Frame, s_slot: usize) -> Result<bool, String> {
+    let s = str_at(frame, s_slot);
+    match s.as_str() {
+        "permissive" => Ok(true),
+        "restrictive" => Ok(false),
+        _ => Err(format!("unrecognized row security option \"{}\"", s)),
+    }
+}
+
+/// `DROP object_type_name_on_any_name name ON any_name`（TRIGGER / POLICY
+/// 两臂共用；objects = `list_make1(lappend(any_name, makeString(name)))`
+/// ——表名段在前、对象名在最后一位）。
+pub fn drop_on_any_name(
+    frame: &mut Frame,
+    obj_type: ast::ObjectType,
     name_slot: usize,
     any_name_slot: usize,
     missing_ok: bool,
     behavior_slot: usize,
 ) -> Node {
     let mut n = ast::DropStmt::default();
-    n.remove_type = ast::ObjectType::Trigger;
+    n.remove_type = obj_type;
     let mut parts = list_at(frame, any_name_slot);
     parts.push(Node::String(str_at(frame, name_slot)));
     n.objects = vec![Node::List(parts)];
@@ -3740,7 +4224,7 @@ pub fn drop_trigger(
     Node::DropStmt(Box::new(n))
 }
 
-/// `opt_drop_behavior` 的帧槽读取（`<dbehavior>` 通道）。
-fn drop_behavior_at(frame: &Frame, slot: usize) -> ast::DropBehavior {
-    frame[slot - 1].dbehavior
+/// `parameter_name: parameter_name '.' ColId` 的 `psprintf("%s.%s")`。
+pub fn parameter_name_qual(frame: &mut Frame, l_slot: usize, r_slot: usize) -> String {
+    format!("{}.{}", str_at(frame, l_slot), str_at(frame, r_slot))
 }
