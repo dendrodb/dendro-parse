@@ -55,11 +55,12 @@
 use super::ast::{
     AConst, AExpr, AExprKind, AArrayExpr, AIndirection, AlterTableStmt, AlterTableType,
     BoolExpr, BoolExprOp, BoolTestType,
-    BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CaseExpr, CoercionForm,
+    BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CallStmt, CaseExpr, CoercionForm,
     CoalesceExpr,
     ClosePortalStmt, CollateClause, ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint,
-    CreateSchemaStmt, AlterSeqStmt, CreateSeqStmt, CreateStmt, CreateTableAsStmt, CurrentOfExpr, DeallocateStmt,
-    DeclareCursorStmt, DefElemAction, DeleteStmt, DiscardMode, DiscardStmt, DropBehavior,
+    ConstraintsSetStmt, CopyStmt, CreateSchemaStmt, AlterSeqStmt, CreateSeqStmt, CreateStmt, CmdType,
+    CreateTableAsStmt, CurrentOfExpr, DeallocateStmt,
+    DeclareCursorStmt, DefElemAction, DeleteStmt, DiscardMode, DiscardStmt, DoStmt, DropBehavior,
     DropStmt,
     ExecuteStmt, ExplainStmt, FetchDirection, FetchStmt, FuncCall, GroupingFunc, GroupingSet,
     GroupingSetKind, IndexElem, IndexStmt, InferClause, InsertStmt, IntoClause, JoinExpr, JoinType,
@@ -67,19 +68,24 @@ use super::ast::{
     JsonIsPredicate, JsonObjectAgg,
     JsonObjectConstructor, JsonValueExpr, JsonValueType,
     LimitOption, ListenStmt, LockClauseStrength, LockStmt, LockWaitPolicy,
-    MinMaxExpr,
+    MergeStmt, MergeWhenClause, MinMaxExpr,
     MinMaxOp, Node, NullTest, NullTestType, NotifyStmt, ObjectType, OnCommitAction,
     OnConflictAction,
     OnConflictClause, OverridingKind, ParseTree, PartitionBoundSpec, PartitionElem, PartitionSpec,
     PrepareStmt, RangeFunction, RangeSubselect,
-    RangeVar, RenameStmt, RoleSpec, RoleSpecType, RowExpr,
+    RangeVar, RefreshMatViewStmt, RenameStmt, RoleSpec, RoleSpecType, RowExpr,
     SQLValueFunction, SQLValueFunctionOp, SelectStmt, SetOperation, SortBy, SortByDir,
-    SortByNulls, SubLink, SubLinkType, TransactionCmd, TransactionStmt, TransactionStmtKind,
+    SortByNulls, SubLink, SubLinkType, TableLikeClause, TransactionCmd, TransactionStmt,
+    TransactionStmtKind, TruncateStmt,
     TypeCast, TypeName, UnlistenStmt, UpdateStmt, VariableSetKind, VariableSetStmt,
     VariableShowStmt, VacuumStmt, ViewStmt, WindowDef,
     XmlExpr, XmlExprOp, XmlOptionType, XmlSerialize, ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK,
     ATTRIBUTE_IDENTITY_ALWAYS,
-    ATTRIBUTE_IDENTITY_BY_DEFAULT, CURSOR_OPT_ASENSITIVE, CURSOR_OPT_BINARY, CURSOR_OPT_HOLD,
+    ATTRIBUTE_IDENTITY_BY_DEFAULT, CREATE_TABLE_LIKE_ALL, CREATE_TABLE_LIKE_COMMENTS,
+    CREATE_TABLE_LIKE_COMPRESSION, CREATE_TABLE_LIKE_CONSTRAINTS, CREATE_TABLE_LIKE_DEFAULTS,
+    CREATE_TABLE_LIKE_GENERATED, CREATE_TABLE_LIKE_IDENTITY, CREATE_TABLE_LIKE_INDEXES,
+    CREATE_TABLE_LIKE_STATISTICS, CREATE_TABLE_LIKE_STORAGE, CURSOR_OPT_ASENSITIVE,
+    CURSOR_OPT_BINARY, CURSOR_OPT_HOLD,
     CURSOR_OPT_INSENSITIVE, CURSOR_OPT_NO_SCROLL, CURSOR_OPT_SCROLL, EXCLUSIVE_LOCK,
     FKCONSTR_ACTION_CASCADE, FKCONSTR_ACTION_NOACTION,
     FKCONSTR_ACTION_RESTRICT, FKCONSTR_ACTION_SETDEFAULT, FKCONSTR_ACTION_SETNULL,
@@ -144,6 +150,13 @@ fn stmt_sql(node: &Node) -> String {
         Node::CreateSeqStmt(n) => create_seq_sql(n),
         Node::AlterSeqStmt(n) => alter_seq_sql(n),
         Node::CreateSchemaStmt(n) => create_schema_sql(n),
+        Node::MergeStmt(n) => merge_sql(n),
+        Node::TruncateStmt(n) => truncate_sql(n),
+        Node::CopyStmt(n) => copy_sql(n),
+        Node::CallStmt(n) => call_sql(n),
+        Node::DoStmt(n) => do_sql(n),
+        Node::RefreshMatViewStmt(n) => refresh_matview_sql(n),
+        Node::ConstraintsSetStmt(n) => constraints_set_sql(n),
         other => unsupported(other),
     }
 }
@@ -812,6 +825,447 @@ fn role_spec_sql(r: &RoleSpec) -> String {
     }
 }
 
+// ------------------------------------------------------ 第二十三片：DML/utility 补充
+
+/// `[WITH …] MERGE INTO <target [AS alias]> USING <source> ON <cond>
+/// <when…>`。WHEN 分支按语法顺序还原；`AND` 附加条件渲染在 `MATCHED`
+/// 关键字之后；`DELETE` 分支无 `SET`。
+fn merge_sql(n: &MergeStmt) -> String {
+    let mut out = String::new();
+    if !n.with_clause.is_empty() {
+        out.push_str(&with_clause_sql(&n.with_clause));
+        out.push(' ');
+    }
+    if n.relation.relpersistence != 'p' {
+        return "/* unsupported: MERGE target persistence */".to_string();
+    }
+    out.push_str("MERGE INTO ");
+    out.push_str(&rangevar_sql(&n.relation));
+    out.push_str(" USING ");
+    out.push_str(&merge_source_sql(&n.source));
+    out.push_str(" ON ");
+    out.push_str(&expr_sql(&n.join_condition));
+    for w in &n.merge_when_list {
+        let Node::MergeWhenClause(c) = w else {
+            return format!("/* unsupported: MERGE WHEN {} */", node_kind(w));
+        };
+        out.push_str(" WHEN ");
+        if !c.matched {
+            out.push_str("NOT ");
+        }
+        out.push_str("MATCHED");
+        if !c.condition.is_empty() {
+            out.push_str(" AND ");
+            out.push_str(&expr_sql(&c.condition));
+        }
+        out.push_str(" THEN ");
+        out.push_str(&merge_action_sql(c));
+    }
+    out
+}
+
+/// `MERGE` 的 USING 源（`table_ref` 产物：`RangeVar` / 子查询 / 函数表等，
+/// 与 FROM 项同渲染通道）。
+fn merge_source_sql(node: &Node) -> String {
+    match node {
+        Node::RangeVar(_) | Node::RangeSubselect(_) | Node::RangeFunction(_) => {
+            from_item_sql(node)
+        }
+        // `USING (SELECT …)` / `USING function(…)` 的括号形态在 AST 中是
+        // 裸子查询/函数表（`table_ref` 不保留括号），按 FROM 项渲染即可；
+        // 其余（`JoinExpr` 等）同样交给 from_item_sql。
+        _ => from_item_sql(node),
+    }
+}
+
+/// `WHEN … THEN <action>` 的动作分支。
+fn merge_action_sql(c: &MergeWhenClause) -> String {
+    match c.command_type {
+        CmdType::Update => {
+            if !c.values.is_empty() {
+                return "/* unsupported: MERGE UPDATE payload */".to_string();
+            }
+            format!("UPDATE SET {}", update_assignments_sql(&c.target_list))
+        }
+        CmdType::Delete => {
+            if !c.target_list.is_empty() || !c.values.is_empty() {
+                return "/* unsupported: MERGE DELETE payload */".to_string();
+            }
+            "DELETE".to_string()
+        }
+        CmdType::Insert => {
+            if !c.target_list.is_empty() && c.values.is_empty() {
+                return "/* unsupported: MERGE INSERT columns without VALUES */".to_string();
+            }
+            // 列清单在 OVERRIDING 之前（merge_insert 产生式的语法顺序）。
+            let mut out = String::from("INSERT");
+            if !c.target_list.is_empty() {
+                out.push_str(" (");
+                for (i, col) in c.target_list.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    let Node::ResTarget(rt) = col else {
+                        return "/* unsupported: MERGE INSERT columns */".to_string();
+                    };
+                    if !rt.indirection.is_empty() || rt.name.is_none() {
+                        return "/* unsupported: MERGE INSERT columns */".to_string();
+                    }
+                    out.push_str(&ident(
+                        rt.name.as_deref().unwrap_or_default(),
+                        IdentCtx::Column,
+                    ));
+                }
+                out.push(')');
+            }
+            match c.r#override {
+                OverridingKind::None => {}
+                OverridingKind::User => out.push_str(" OVERRIDING USER VALUE"),
+                OverridingKind::System => out.push_str(" OVERRIDING SYSTEM VALUE"),
+            }
+            if c.values.is_empty() {
+                out.push_str(" DEFAULT VALUES");
+            } else {
+                out.push_str(" VALUES (");
+                for (i, v) in c.values.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&expr_sql(v));
+                }
+                out.push(')');
+            }
+            out
+        }
+        CmdType::Nothing => {
+            if !c.target_list.is_empty() || !c.values.is_empty() {
+                return "/* unsupported: MERGE DO NOTHING payload */".to_string();
+            }
+            "DO NOTHING".to_string()
+        }
+        _ => "/* unsupported: MERGE action */".to_string(),
+    }
+}
+
+/// `TRUNCATE [TABLE] rel[, …] [RESTART IDENTITY] [CASCADE]`。
+///
+/// canonical 习惯：`TABLE` 噪音词省略；`CONTINUE IDENTITY` 与缺省同形
+/// （`restart_seqs = false`）不渲染；`RESTRICT` 缺省不渲染。
+fn truncate_sql(n: &TruncateStmt) -> String {
+    if n.relations.is_empty() {
+        return "/* unsupported: TRUNCATE without relations */".to_string();
+    }
+    let mut out = String::from("TRUNCATE ");
+    for (i, rel) in n.relations.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::RangeVar(rv) = rel else {
+            return format!("/* unsupported: TRUNCATE relation {} */", node_kind(rel));
+        };
+        if rv.alias.is_some() {
+            return "/* unsupported: TRUNCATE relation alias */".to_string();
+        }
+        out.push_str(&rel_name_sql(rv));
+    }
+    if n.restart_seqs {
+        out.push_str(" RESTART IDENTITY");
+    }
+    if n.behavior == DropBehavior::Cascade {
+        out.push_str(" CASCADE");
+    }
+    out
+}
+
+/// `COPY …` 的 canonical 还原：旧式选项语法（`BINARY` 前缀 / `CSV`/
+/// `DELIMITERS`/`NULL AS`/`HEADER`/`FREEZE`/`QUOTE AS`/`ESCAPE AS`/
+/// `FORCE QUOTE|NOT NULL|NULL`/`ENCODING`）。新旧两种书写语法在 AST 层
+/// 统一为 `DefElem` 列表，无法区分书写形态，统一按旧式渲染；不能改写成
+/// 旧式语法的选项（泛型名 / 数值参数 / 嵌套列表等）整句标记 unsupported。
+///
+/// **PA8 讨论项 1**：`STDIN`/`STDOUT`/`PROGRAM` 与文件名按原文忠实还原
+/// （AST 镜像），wire 执行语义不在本仓范围。
+fn copy_sql(n: &CopyStmt) -> String {
+    // 选项先渲染（`BINARY` 前缀需要从列表抽出），再拼主体。
+    let mut binary_prefix = String::new();
+    let mut opts = String::new();
+    for (i, o) in n.options.iter().enumerate() {
+        let Node::DefElem(d) = o else {
+            return format!("/* unsupported: COPY option {} */", node_kind(o));
+        };
+        let Some(piece) = copy_option_sql(d) else {
+            return "/* unsupported: COPY option shape */".to_string();
+        };
+        if i == 0
+            && d.defname == "format"
+            && matches!(d.arg.as_ref(), Node::String(s) if s.eq_ignore_ascii_case("binary"))
+        {
+            // 上游 `opt_binary` 产物恒为 options 首项（先 lappend 再拼
+            // copy_delimiter/copy_options）；渲染为语句前缀 BINARY。
+            binary_prefix.push_str("BINARY ");
+            continue;
+        }
+        if !opts.is_empty() {
+            opts.push(' ');
+        }
+        opts.push_str(&piece);
+    }
+    let mut out = String::from("COPY ");
+    out.push_str(&binary_prefix);
+    if let Some(rel) = &n.relation {
+        if !n.query.is_empty() {
+            return "/* unsupported: COPY relation and query */".to_string();
+        }
+        out.push_str(&rangevar_sql(rel));
+        if !n.attlist.is_empty() {
+            let Some(cols) = column_name_list_sql(&n.attlist) else {
+                return "/* unsupported: COPY column list */".to_string();
+            };
+            out.push_str(" (");
+            out.push_str(&cols);
+            out.push(')');
+        }
+    } else if n.query.is_empty() {
+        return "/* unsupported: COPY without source */".to_string();
+    } else {
+        if !n.attlist.is_empty() {
+            return "/* unsupported: COPY query with column list */".to_string();
+        }
+        out.push_str("(");
+        out.push_str(&stmt_sql(&n.query));
+        out.push_str(")");
+    }
+    out.push_str(if n.is_from { " FROM " } else { " TO " });
+    if n.is_program {
+        let Some(f) = &n.filename else {
+            return "/* unsupported: COPY PROGRAM without command */".to_string();
+        };
+        out.push_str("PROGRAM ");
+        out.push_str(&quoted_string(f));
+    } else {
+        match &n.filename {
+            Some(f) => out.push_str(&quoted_string(f)),
+            // FROM + 无文件名 = STDIN；TO + 无文件名 = STDOUT（上游同语义）。
+            None => out.push_str(if n.is_from { "STDIN" } else { "STDOUT" }),
+        }
+    }
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    if !n.where_clause.is_empty() {
+        if !n.is_from {
+            return "/* unsupported: COPY TO with WHERE */".to_string();
+        }
+        out.push_str(" WHERE ");
+        out.push_str(&expr_sql(&n.where_clause));
+    }
+    out
+}
+
+/// 单个 COPY 选项（旧式语法渲染）；改写不出的形态返回 `None`。
+fn copy_option_sql(d: &super::ast::DefElem) -> Option<String> {
+    match d.defname.as_str() {
+        "format" => match d.arg.as_ref() {
+            // 泛型语法经 `NonReservedWord_or_Sconst` 保留书写大小写
+            // （`FORMAT CSV` → "CSV"）；按值小写判定，渲染大写关键字。
+            Node::String(s)
+                if s.eq_ignore_ascii_case("binary") || s.eq_ignore_ascii_case("csv") =>
+            {
+                Some(s.to_ascii_uppercase())
+            }
+            _ => None,
+        },
+        "freeze" | "header" => match d.arg.as_ref() {
+            // 旧式 `FREEZE`/`HEADER` 的 arg 是 makeBoolean(true)（bool 载荷）。
+            // 泛型裸写（`(HEADER)`，arg = NULL）与 true 语义等价（上游
+            // transformCopyOptions 同口径），canonical 化为旧式关键字
+            // （受控偏差：AST 无法区分两种书写，canonical 取旧式）；泛型
+            // 显式字符串参数（`HEADER false` 等）无法用旧式语法忠实还原。
+            Node::AConst(c) if c.bool == Some(true) => Some(d.defname.to_uppercase()),
+            Node::Empty => Some(d.defname.to_uppercase()),
+            _ => None,
+        },
+        "delimiter" => {
+            let Node::String(s) = d.arg.as_ref() else {
+                return None;
+            };
+            Some(format!("DELIMITERS {}", quoted_string(s)))
+        }
+        "null" | "quote" | "escape" | "encoding" => {
+            let Node::String(s) = d.arg.as_ref() else {
+                return None;
+            };
+            let kw = match d.defname.as_str() {
+                "null" => "NULL AS",
+                "quote" => "QUOTE AS",
+                "escape" => "ESCAPE AS",
+                _ => "ENCODING",
+            };
+            Some(format!("{} {}", kw, quoted_string(s)))
+        }
+        "force_quote" => match d.arg.as_ref() {
+            Node::List(items) => {
+                let cols = column_name_list_sql(items)?;
+                Some(format!("FORCE QUOTE {}", cols))
+            }
+            Node::AStar => Some("FORCE QUOTE *".to_string()),
+            _ => None,
+        },
+        "force_not_null" | "force_null" => {
+            let Node::List(items) = d.arg.as_ref() else {
+                return None;
+            };
+            let cols = column_name_list_sql(items)?;
+            let kw = if d.defname == "force_not_null" {
+                "FORCE NOT NULL "
+            } else {
+                "FORCE NULL "
+            };
+            Some(format!("{}{}", kw, cols))
+        }
+        _ => None,
+    }
+}
+
+/// `CALL proc(args)`。
+fn call_sql(n: &CallStmt) -> String {
+    if n.func_call.is_empty() {
+        return "/* unsupported: CALL without procedure */".to_string();
+    }
+    format!("CALL {}", expr_sql(&n.func_call))
+}
+
+/// `DO [LANGUAGE x] 'body'`（PA8 讨论项 2：体不解析，arg 为原文字符串）。
+///
+/// canonical 习惯：`LANGUAGE` 在体之前（两选项书写顺序 AST 无法区分）；
+/// 体统一渲染为字符串字面量（`$$body$$` 与 `'body'` 的 AST 同形）。
+fn do_sql(n: &DoStmt) -> String {
+    let mut language: Option<String> = None;
+    let mut body: Option<String> = None;
+    for a in &n.args {
+        let Node::DefElem(d) = a else {
+            return format!("/* unsupported: DO arg {} */", node_kind(a));
+        };
+        match d.defname.as_str() {
+            "language" => {
+                let Node::String(s) = d.arg.as_ref() else {
+                    return "/* unsupported: DO language */".to_string();
+                };
+                language = Some(ident(s, IdentCtx::Column));
+            }
+            "as" => {
+                let Node::String(s) = d.arg.as_ref() else {
+                    return "/* unsupported: DO body */".to_string();
+                };
+                body = Some(s.clone());
+            }
+            other => {
+                return format!("/* unsupported: DO option {other} */");
+            }
+        }
+    }
+    let Some(body) = body else {
+        return "/* unsupported: DO without body */".to_string();
+    };
+    let mut out = String::from("DO ");
+    if let Some(lang) = language {
+        out.push_str("LANGUAGE ");
+        out.push_str(&lang);
+        out.push(' ');
+    }
+    out.push_str(&quoted_string(&body));
+    out
+}
+
+/// `REFRESH MATERIALIZED VIEW [CONCURRENTLY] name [WITH NO DATA]`。
+fn refresh_matview_sql(n: &RefreshMatViewStmt) -> String {
+    if n.relation.relpersistence != 'p' {
+        return "/* unsupported: REFRESH target persistence */".to_string();
+    }
+    let mut out = String::from("REFRESH MATERIALIZED VIEW ");
+    if n.concurrent {
+        out.push_str("CONCURRENTLY ");
+    }
+    out.push_str(&rel_name_sql(&n.relation));
+    if n.skip_data {
+        out.push_str(" WITH NO DATA");
+    }
+    out
+}
+
+/// `SET CONSTRAINTS {ALL | a, b} {DEFERRED|IMMEDIATE}`（空列表 = `ALL`）。
+fn constraints_set_sql(n: &ConstraintsSetStmt) -> String {
+    let mut out = String::from("SET CONSTRAINTS ");
+    if n.constraints.is_empty() {
+        out.push_str("ALL");
+    } else {
+        for (i, c) in n.constraints.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            let Node::RangeVar(rv) = c else {
+                return format!("/* unsupported: constraint name {} */", node_kind(c));
+            };
+            if rv.alias.is_some() {
+                return "/* unsupported: constraint name alias */".to_string();
+            }
+            out.push_str(&rel_name_sql(rv));
+        }
+    }
+    out.push_str(if n.deferred { " DEFERRED" } else { " IMMEDIATE" });
+    out
+}
+
+/// `LIKE tbl [INCLUDING|EXCLUDING <option>…]`（位掩码按上游
+/// `CREATE_TABLE_LIKE_*` 位序全列出；`INCLUDING ALL` 的
+/// `PG_INT32_MAX` 哨兵先判 `ALL`，再补出被 `EXCLUDING` 清掉的具名位）。
+fn table_like_clause_sql(n: &TableLikeClause) -> String {
+    if n.relation.alias.is_some() {
+        return "/* unsupported: LIKE relation alias */".to_string();
+    }
+    let named = [
+        (CREATE_TABLE_LIKE_COMMENTS, "COMMENTS"),
+        (CREATE_TABLE_LIKE_COMPRESSION, "COMPRESSION"),
+        (CREATE_TABLE_LIKE_CONSTRAINTS, "CONSTRAINTS"),
+        (CREATE_TABLE_LIKE_DEFAULTS, "DEFAULTS"),
+        (CREATE_TABLE_LIKE_GENERATED, "GENERATED"),
+        (CREATE_TABLE_LIKE_IDENTITY, "IDENTITY"),
+        (CREATE_TABLE_LIKE_INDEXES, "INDEXES"),
+        (CREATE_TABLE_LIKE_STATISTICS, "STATISTICS"),
+        (CREATE_TABLE_LIKE_STORAGE, "STORAGE"),
+    ];
+    let named_mask = named.iter().fold(0i64, |acc, (bit, _)| acc | bit);
+    let unnamed = n.options & !named_mask;
+    let mut parts: Vec<String> = Vec::new();
+    if unnamed != 0 {
+        // 位只能来自 `INCLUDING ALL`（置上 23 个匿名位）；EXCLUDING 只清
+        // 具名位。形状不符（位形语法不可达）标记 unsupported。
+        if unnamed != (CREATE_TABLE_LIKE_ALL & !named_mask) {
+            return "/* unsupported: LIKE options shape */".to_string();
+        }
+        parts.push("INCLUDING ALL".to_string());
+        for (bit, name) in named {
+            if n.options & bit == 0 {
+                parts.push(format!("EXCLUDING {name}"));
+            }
+        }
+    } else {
+        for (bit, name) in named {
+            if n.options & bit != 0 {
+                parts.push(format!("INCLUDING {name}"));
+            }
+        }
+    }
+    let mut out = String::from("LIKE ");
+    out.push_str(&rel_name_sql(&n.relation));
+    for p in parts {
+        out.push(' ');
+        out.push_str(&p);
+    }
+    out
+}
+
 /// `[WITH …] INSERT INTO relation [(cols)] [OVERRIDING …] <VALUES|SELECT|DEFAULT VALUES>
 /// [ON CONFLICT …] [RETURNING …]`。
 ///
@@ -1086,11 +1540,7 @@ fn delete_sql(n: &DeleteStmt) -> String {
 /// 第二十一片起全子句直译；`WITH (reloptions)` 与 `OF type` 在语法动作里
 /// 显式拒绝，出现即标记 unsupported。
 fn create_table_sql(n: &CreateStmt) -> String {
-    if n.of_typename.is_some()
-        || !n.options.is_empty()
-        || !n.constraints.is_empty()
-        || n.relation.alias.is_some()
-    {
+    if !n.options.is_empty() || !n.constraints.is_empty() || n.relation.alias.is_some() {
         return "/* unsupported: CreateStmt clauses */".to_string();
     }
     let mut out = String::from("CREATE ");
@@ -1105,6 +1555,15 @@ fn create_table_sql(n: &CreateStmt) -> String {
         out.push_str("IF NOT EXISTS ");
     }
     out.push_str(&rel_name_sql(&n.relation));
+    if let Some(of_type) = &n.of_typename {
+        // `OF type` 形态（第二十三片）：`makeTypeNameFromNameList` 的产物
+        // 是单个点分字符串（上游 `NameListToString`）。
+        let Some(parts) = of_type.name_parts() else {
+            return "/* unsupported: OF type name */".to_string();
+        };
+        out.push_str(" OF ");
+        out.push_str(&parts.join("."));
+    }
     if !n.partbound.is_empty() {
         // `PARTITION OF` 形态：inhRelations 恰为父表一项。
         let Node::PartitionBoundSpec(bound) = n.partbound.as_ref() else {
@@ -1130,6 +1589,7 @@ fn create_table_sql(n: &CreateStmt) -> String {
                 match elt {
                     Node::ColumnDef(c) => out.push_str(&column_def_sql(c)),
                     Node::Constraint(c) => out.push_str(&table_constraint_sql(c)),
+                    Node::TableLikeClause(c) => out.push_str(&table_like_clause_sql(c)),
                     other => {
                         return format!("/* unsupported: table element {} */", node_kind(other))
                     }
@@ -1150,6 +1610,7 @@ fn create_table_sql(n: &CreateStmt) -> String {
                 match elt {
                     Node::ColumnDef(c) => out.push_str(&column_def_sql(c)),
                     Node::Constraint(c) => out.push_str(&table_constraint_sql(c)),
+                    Node::TableLikeClause(c) => out.push_str(&table_like_clause_sql(c)),
                     other => {
                         return format!("/* unsupported: table element {} */", node_kind(other))
                     }
@@ -2390,6 +2851,28 @@ fn view_sql(n: &ViewStmt) -> String {
     if n.replace {
         out.push_str("OR REPLACE ");
     }
+    if n.recursive {
+        // RECURSIVE 视图：query 是 `makeRecursiveViewSelect` 的合成
+        // `WITH RECURSIVE … SELECT …`；canonical 还原成 `CREATE RECURSIVE
+        // VIEW … AS <原查询>`（从合成 CTE 抽回 ctequery），形状不符即
+        // unsupported（不渲染合成文本——reparse 的位置无法同构）。
+        let Some(query) = recursive_view_body(&n.query) else {
+            return "/* unsupported: RECURSIVE VIEW shape */".to_string();
+        };
+        out.push_str("RECURSIVE VIEW ");
+        out.push_str(&rel_name_sql(&n.view));
+        if !n.aliases.is_empty() {
+            let Some(aliases) = column_name_list_sql(&n.aliases) else {
+                return "/* unsupported: VIEW aliases */".to_string();
+            };
+            out.push_str(" (");
+            out.push_str(&aliases);
+            out.push(')');
+        }
+        out.push_str(" AS ");
+        out.push_str(&stmt_sql(query));
+        return out;
+    }
     out.push_str("VIEW ");
     out.push_str(&rel_name_sql(&n.view));
     if !n.aliases.is_empty() {
@@ -2405,11 +2888,33 @@ fn view_sql(n: &ViewStmt) -> String {
     out
 }
 
-/// `CREATE TABLE [IF NOT EXISTS] rel [(col, …)] AS <query> [WITH NO DATA]`。
+/// 从 `makeRecursiveViewSelect` 合成形态抽回视图定义体
+/// （`WITH RECURSIVE v AS body SELECT …` 的 `body`）；形状不符返回 `None`。
+fn recursive_view_body(query: &Node) -> Option<&Node> {
+    let Node::SelectStmt(s) = query else {
+        return None;
+    };
+    let Node::WithClause(w) = s.with_clause.as_ref() else {
+        return None;
+    };
+    if !w.recursive || w.ctes.len() != 1 {
+        return None;
+    }
+    let Node::CommonTableExpr(cte) = &w.ctes[0] else {
+        return None;
+    };
+    Some(&cte.ctequery)
+}
+
+/// `CREATE TABLE [IF NOT EXISTS] rel [(col, …)] AS <query> [WITH NO DATA]`
+/// 与 `CREATE [UNLOGGED] MATERIALIZED VIEW [IF NOT EXISTS] rel [(col, …)]
+/// [USING am] [TABLESPACE ts] AS <query> [WITH NO DATA]`（第二十三片；
+/// 上游两者同为 `CreateTableAsStmt`，`objtype` 区分）。
 fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
-    if n.objtype != ObjectType::Table || n.is_select_into {
+    if n.is_select_into || (n.objtype != ObjectType::Table && n.objtype != ObjectType::MatView) {
         return "/* unsupported: CreateTableAsStmt shape */".to_string();
     }
+    let is_matview = n.objtype == ObjectType::MatView;
     let Node::IntoClause(into) = n.into.as_ref() else {
         return "/* unsupported: CreateTableAsStmt without IntoClause */".to_string();
     };
@@ -2423,21 +2928,27 @@ fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
         view_query,
         skip_data,
     } = into.as_ref();
-    if access_method.is_some()
-        || !options.is_empty()
-        || *on_commit != OnCommitAction::Noop
-        || table_space_name.is_some()
-        || !view_query.is_empty()
-    {
+    if !options.is_empty() || *on_commit != OnCommitAction::Noop || !view_query.is_empty() {
         return "/* unsupported: IntoClause clauses */".to_string();
     }
-    if rel.alias.is_some() || rel.relpersistence != 'p' {
+    // CTAS 只支持永久表；MatView 的 UNLOGGED（OptNoLog）是本片语法面。
+    if rel.alias.is_some() || (!is_matview && rel.relpersistence != 'p') {
         return "/* unsupported: CREATE TABLE AS target */".to_string();
     }
     if n.query.is_empty() {
         return "/* unsupported: CREATE TABLE AS without query */".to_string();
     }
-    let mut out = String::from("CREATE TABLE ");
+    let mut out = String::from("CREATE ");
+    if is_matview {
+        match rel.relpersistence {
+            'p' => {}
+            'u' => out.push_str("UNLOGGED "),
+            _ => return "/* unsupported: MATERIALIZED VIEW persistence */".to_string(),
+        }
+        out.push_str("MATERIALIZED VIEW ");
+    } else {
+        out.push_str("TABLE ");
+    }
     if n.if_not_exists {
         out.push_str("IF NOT EXISTS ");
     }
@@ -2449,6 +2960,18 @@ fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
         out.push_str(" (");
         out.push_str(&cols);
         out.push(')');
+    }
+    if is_matview {
+        if let Some(am) = access_method {
+            out.push_str(" USING ");
+            out.push_str(&ident(am, IdentCtx::Column));
+        }
+        if let Some(tsp) = table_space_name {
+            out.push_str(" TABLESPACE ");
+            out.push_str(&ident(tsp, IdentCtx::Column));
+        }
+    } else if access_method.is_some() || table_space_name.is_some() {
+        return "/* unsupported: IntoClause clauses */".to_string();
     }
     out.push_str(" AS ");
     out.push_str(&stmt_sql(&n.query));
@@ -5737,5 +6260,14 @@ fn node_kind(node: &Node) -> &'static str {
         Node::JsonObjectAgg(_) => "JsonObjectAgg",
         Node::JsonArrayAgg(_) => "JsonArrayAgg",
         Node::JsonIsPredicate(_) => "JsonIsPredicate",
+        Node::MergeStmt(_) => "MergeStmt",
+        Node::MergeWhenClause(_) => "MergeWhenClause",
+        Node::TruncateStmt(_) => "TruncateStmt",
+        Node::CopyStmt(_) => "CopyStmt",
+        Node::CallStmt(_) => "CallStmt",
+        Node::DoStmt(_) => "DoStmt",
+        Node::RefreshMatViewStmt(_) => "RefreshMatViewStmt",
+        Node::TableLikeClause(_) => "TableLikeClause",
+        Node::ConstraintsSetStmt(_) => "ConstraintsSetStmt",
     }
 }

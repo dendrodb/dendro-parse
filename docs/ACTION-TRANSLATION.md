@@ -3,7 +3,19 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-14（第二十二片：表达式级补充（PA8 承接首片）——
+> 账本更新时间：2026-12-14（第二十三片：DML/utility 补充（PA8）——
+> MERGE 全族（`MergeStmt`/`MergeWhenClause` mirror parsenodes REL_16_16，
+> 四动作 + AND 条件 + DO NOTHING + INSERT 五形态）、TRUNCATE（`TruncateStmt`
+> + `opt_restart_seqs`）、COPY AST 镜像两臂 + `copy_*` 选项族 ×39（新旧
+> 语法统一 `DefElem` 列表；canonical 按旧式语法还原；PA8 讨论项 1：文件
+> IO/STDIN/PROGRAM 只镜像不执行）、CALL/DO（`CallStmt`/`DoStmt`；PA8
+> 讨论项 2：体不解析）、物化视图（`CreateMatViewStmt` cram 形态 +
+> `create_mv_target` 全字段 + `RefreshMatViewStmt`）、`CREATE RECURSIVE
+> VIEW`（`makeRecursiveViewSelect` 改写镜像 + `ViewStmt.recursive`
+> 受控偏差 D-43）、`CREATE TABLE … OF type`（`ofTypename` +
+> `OptTypedTableElementList` 复用）、`LIKE tbl INCLUDING …`（位掩码 +
+> canonical 全列出）、`SET CONSTRAINTS … DEFERRED|IMMEDIATE`；
+> `stmt:` 门 8 臂放行。上一片：第二十二片：表达式级补充（PA8 承接首片）——
 > Bit 字面量族（`BIT [VARYING] [(p)]` → `TypeName` bit/varbit、
 > typed-literal `BIT '…'` 白名单放行 + ConstBit 缺省哨兵口径）、
 > `ARRAY[…]` 数组字面量（`array_expr` ×3 → `A_ArrayExpr`，嵌套忠实 +
@@ -2244,32 +2256,138 @@ FILTER/OVER）、IS [NOT] JSON 全形、malformed span、`improper use of "*"`
   ResTarget 形态）与 unparse 全链——节点族规模超出本片预算，作为 PA8
   后续片首个候选（精确拒绝文案不变，无静默丢语义路径）。
 
-## 5. 覆盖账本（2026-12-14 第二十二片）
+## 4.22 切片二十三：DML/utility 补充（PA8）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 59,771 行，
-sha256 `5763ed5d56c7537b01ceabeffe820d6878593b3c2502833f4624e34f8581e432`；
-生成动作臂 **2,275** 个（第二十片后不变，本片无新产生式）；
-其中 **939 条仍是 `TODO(adapt)` 桩**（第二十一片后 989，本片 −50）。
-本片改写 **67** 个动作臂：**50 条由 `TODO(adapt)` 桩转正**
-（Bit 族 6：`Bit` ×2/`ConstBit` ×2/`BitWithLength`/`BitWithoutLength`；
-array 族 5：`array_expr` ×3/`array_expr_list` ×2；indirection 族 4：
-`indirection_el` ×2/`opt_slice_bound` ×2；qual_Op 2；JSON helper 族 33：
-`json_value_expr`/`json_format_clause_opt` ×2/`json_encoding_clause_opt`
-×2/`json_output_clause_opt` ×2/`json_predicate_type_constraint` ×5/
-`json_key_uniqueness_constraint_opt` ×5/`json_name_and_value_list` ×2/
-`json_name_and_value` ×2/`json_object_constructor_null_clause_opt` ×3/
-`json_array_constructor_null_clause_opt` ×3/`json_value_expr_list` ×2/
-`json_aggregate_func` ×2/`json_array_aggregate_order_by_clause_opt` ×2）+
-**17 条已直译/拒绝臂改写**（拒绝臂转直译 15：`SimpleTypename: Bit`/
-`ConstTypename: ConstBit`（BIT 拒绝门）、`c_expr: ARRAY array_expr`
-（数组字面量门）、`columnref: ColId indirection`（makeColumnRef 镜像 +
-`subscripting is not supported` 门移除）、`c_expr: '(' a_expr ')'
-opt_indirection`、`c_expr: select_with_parens indirection`、
-`a_expr`/`b_expr` 的 qual_Op ×4、`func_expr` 的 JSON_OBJECT ×2/
-JSON_ARRAY ×3、`func_expr`/`func_expr_windowless` 的裸
-`json_aggregate_func` ×2、`a_expr` 的 `IS JSON` ×2；白名单门扩容 2：
-`func_expr`/`func_expr_windowless` 的 `func_expr_common_subexpr`
-消费臂加入 Json 构造器三节点）。逐臂要点见 §4.21。
+goldens：`tests/pg_dml_utility_pa8_roundtrip.rs`（11 个用例：MERGE 全形
+（UPDATE/DELETE/DO NOTHING/INSERT 四动作 + AND 条件 + 别名 + WITH + 子查询
+源 + OVERRIDING + DEFAULT VALUES + 多分支顺序）、TRUNCATE 全形、COPY 两臂
++ 选项全形 + 上游同文案错误、CALL/DO、物化视图（含 UNLOGGED/WITH NO
+DATA/USING/TABLESPACE）、REFRESH、RECURSIVE VIEW、OF type、LIKE 位掩码、
+SET CONSTRAINTS、拒绝面 span、多语句混合）。
+
+- **MERGE**（PG15+ DML；`MergeStmt` + `MergeWhenClause` mirror parsenodes
+  REL_16_16）：`opt_with_clause MERGE INTO relation_expr_opt_alias USING
+  table_ref ON a_expr merge_when_list` → `MergeStmt{relation(含别名),
+  source(table_ref 产物), join_condition, merge_when_list, with_clause}`；
+  `merge_when_clause` ×5 → `MergeWhenClause{matched, command_type
+  (CmdType 镜像 nodes.h 全枚举), override, condition, target_list,
+  values}`；`merge_insert` ×5（VALUES/`OVERRIDING`/`(cols)`/组合/
+  `DEFAULT VALUES`）、`merge_update`（`targetList = set_clause_list`）、
+  `merge_delete`（无 SET）、`opt_merge_when_condition`（`AND` 附加条件，
+  空形态 `Node::Empty`）。`merge_when_list` 按语法顺序 append（unparse
+  忠实还原）。`%type <mergewhen>` 标签改指既有 `<node>` 通道（恒产出
+  `MergeWhenClause` 节点，D-42 同款口径，不新增 union 成员）。
+  canonical：目标别名 `AS`；INSERT 列清单在 OVERRIDING 之前（产生式顺序）。
+  注意：`EXPLAIN`/`PREPARE` 的白名单未含 `MergeStmt`（本片未扩，维持
+  `EXPLAIN of this statement form is not supported` 拒绝，PA8 后续候选）。
+- **TRUNCATE**：`TRUNCATE opt_table relation_expr_list opt_restart_seqs
+  opt_drop_behavior` → `TruncateStmt{relations: List<RangeVar>, restart_seqs,
+  behavior}`；`opt_restart_seqs` ×3（`RESTART IDENTITY` = true）、
+  `opt_drop_behavior` 既有通道。canonical：`TABLE` 噪音词、缺省
+  `CONTINUE IDENTITY`/`RESTRICT` 省略。
+- **COPY AST 镜像**（**PA8 讨论项 1**：文件 IO/`STDIN`/`STDOUT`/`PROGRAM`
+  无条件 AST 镜像；wire 执行语义未支持，unparse 忠实还原 file/PROGRAM
+  字符串原文）：`CopyStmt` 两臂（表形态 `copy_stmt_table` / 子查询形态
+  `copy_stmt_query`）→ `CopyStmt{relation, query, attlist, is_from,
+  is_program, filename, options, whereClause}`；选项族 ×39 桩转正——
+  旧式 `copy_opt_item` ×13 / `copy_opt_list` ×2 / `opt_binary` ×2 /
+  `copy_delimiter` ×2 与新式 `copy_generic_opt_*` ×9 / `copy_options` ×2
+  / `copy_from` ×2 / `opt_program` ×2 / `copy_file_name` ×3 统一为
+  `DefElem` 列表（上游同构：`BINARY` → `format=binary`、`DELIMITERS` →
+  `delimiter`，`location` 保留各关键字位置）。`%type <defelt>` 五个
+  （`opt_binary`/`copy_delimiter`/`copy_opt_item`/`copy_generic_opt_elem`/
+  `dostmt_opt_item`）改指既有 `<node>` 通道。上游同文案错误保留：
+  `STDIN/STDOUT not allowed with PROGRAM`（`parser_errposition(@8/@5)`）、
+  `WHERE clause not allowed with COPY TO`（`@11`）。
+  canonical unparse：**旧式语法**（`BINARY` 前缀（options 首位的
+  `format=binary` 抽出）、`CSV`、`DELIMITERS 'x'`、`NULL AS`、`HEADER`/
+  `FREEZE`（bool 载荷或泛型裸写 NULL arg——NULL 与 true 语义等价，受控
+  偏差）、`QUOTE AS`、`ESCAPE AS`、`FORCE QUOTE (cols|*)`、`FORCE NOT
+  NULL`、`FORCE NULL`、`ENCODING 'x'`）；泛型语法 canonical 化为旧式
+  （`WITH (FORMAT CSV, HEADER)` → `CSV HEADER`）；改写不出旧式的形态
+  （泛型字符串参数 `HEADER false`、未知 defname、数值/嵌套列表参数等）
+  整句 `/* unsupported: COPY option shape */` 标记（不在 canonical 面，
+  语料与 golden 均不用）。
+- **CALL / DO**：`CALL func_application` → `CallStmt{func_call}`（上游
+  `castNode(FuncCall, $2)`）；`DO dostmt_opt_list` → `DoStmt{args:
+  List<DefElem>}`——`dostmt_opt_item` ×2（`Sconst` → `DefElem("as",
+  makeString)`、`LANGUAGE NonReservedWord_or_Sconst` → `DefElem("language",
+  makeString)`）。**PA8 讨论项 2**：体不解析，arg 为原文字符串
+  （上游 `DO` 无 LANGUAGE 时 body 即 Sconst DefElem 'body'）。canonical：
+  `LANGUAGE` 在体之前、体统一字符串字面量（`$$body$$` 与 `'body'` AST
+  同形）。
+- **物化视图**：`CreateMatViewStmt` ×2 → 上游 cram 形态
+  `CreateTableAsStmt{objtype = OBJECT_MATVIEW, is_select_into = false,
+  if_not_exists}` + `IntoClause` 携带 `relpersistence`（`OptNoLog` ×2：
+  UNLOGGED = 'u'）与 `skipData`（`opt_with_data` 取反）；
+  `create_mv_target`（`qualified_name opt_column_list
+  table_access_method_clause opt_reloptions OptTableSpace` → `IntoClause`
+  全字段落位；`opt_reloptions` 的 WITH (…) 沿用规则层拒绝）。
+  `RefreshMatViewStmt`（`opt_concurrently qualified_name opt_with_data`）→
+  `RefreshMatViewStmt{concurrent, relation, skipData}`。canonical：
+  `CREATE [UNLOGGED] MATERIALIZED VIEW [IF NOT EXISTS] rel [(cols)]
+  [USING am] [TABLESPACE ts] AS query [WITH NO DATA]`（CTAS 分支对
+  `accessMethod`/`tableSpaceName` 的 unsupported 标记仅限 objtype=TABLE，
+  D-42 口径不变）。
+- **`CREATE RECURSIVE VIEW`**（`ViewStmt` RECURSIVE 两臂 ×2 转正）：上游
+  `makeRecursiveViewSelect`（gram.y）改写——`WITH RECURSIVE v (aliases)
+  AS query SELECT alias, … FROM v` 塞进 `ViewStmt.query`（合成位置全
+  `-1`）；本镜像照抄改写并新增 `ViewStmt.recursive` 布尔保留书写形态
+  （**受控偏差 D-43**：上游 AST 无此字段，canonical unparse 需要它从
+  合成 CTE 抽回 `ctequery` 还原 `CREATE RECURSIVE VIEW` 而不是渲染合成
+  文本——渲染合成文本时 WITH/CTE/ResTarget 的 `location = -1` 无法在
+  reparse 中复现）。上游 RECURSIVE 臂的 `(columnList)` 为必选；
+  `WITH CHECK OPTION` 的 recursive 专属文案
+  （`WITH CHECK OPTION not supported on recursive views`）在
+  `opt_check_option` 规则层不可达（规则已拒绝一切 CHECK OPTION 形态，
+  文案 `WITH CHECK OPTION is not supported`），受控限制。
+- **`CREATE TABLE … OF type`**（`CreateStmt` 两臂 ×2 转正）：`ofTypename
+  = makeTypeNameFromNameList($6)`——`names` 为 `NameListToString` 的
+  单个点分字符串、`location = @names`；`OptTypedTableElementList` 复用
+  第二十一片 `TypedTableElement`（`columnOptions` 的 `WITH OPTIONS`
+  标记上游即丢弃——两形态同 AST，canonical 取裸写）。
+- **`LIKE tbl INCLUDING …`**（`TableLikeClause` 族 ×14 转正 +
+  `TableElement` 拒绝臂改直译 ×1）：`TableLikeClause{relation, options
+  位掩码}`（上游位掩码镜像——`CREATE_TABLE_LIKE_*` 常量按 PG16
+  `parsenodes.h`：`COMMENTS=1<<0 … GENERATED=1<<4、IDENTITY=1<<5、
+  STORAGE=1<<8`，`INCLUDING ALL` = `PG_INT32_MAX` 哨兵而非九位按位或；
+  canonical 全列出有效位——置位枚举 `INCLUDING x`；`ALL` 先判哨兵再补
+  `EXCLUDING <被清具名位>`，位形语法不可达的组合 unsupported 标记）。
+- **`SET CONSTRAINTS`**（`ConstraintsSetStmt` 族 ×5 转正）：
+  `ConstraintsSetStmt{constraints, deferred}`——`constraints_set_list`
+  ×2（`ALL` = 空列表 = 上游 NIL）、`constraints_set_mode` ×2。
+- **`stmt:` 门**：TRUNCATE/MERGE/COPY/SET CONSTRAINTS/DO/CALL/
+  CreateMatViewStmt/RefreshMatViewStmt 八臂改放行；`CreateAsStmt` 门
+  （CTAS 与 MatView 同产 `CreateTableAsStmt`）与 `ViewStmt` 门注释/文案
+  更新（RECURSIVE 转正，防御文案改 `CREATE VIEW form is not supported`）；
+  `CreateStmt` 的 `CREATE TABLE form is not supported` 门（OF 桩）退役。
+
+## 5. 覆盖账本（2026-12-14 第二十三片）生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 59,757 行，
+sha256 `8dca66f90986fd251d2f64e103afbe7a7418f0442d66db03346583071129da84`；
+生成动作臂 2,384 个（二十三片：8 条 `stmt:` 门臂改裸产生式触发 bison 默认
+归并、新增 ~110 条已译产生式动作，生成 match 臂净 −3）；
+其中 **841 条仍是 `TODO(adapt)` 桩**（第二十二片后 939，本片 −98）。
+本片改写 **约 120 个动作臂**：**96 条由 `TODO(adapt)` 桩转正**
+（MERGE 族 18：`MergeStmt`/`merge_when_list` ×2/`merge_when_clause` ×5/
+`opt_merge_when_condition` ×2/`merge_update`/`merge_delete`/`merge_insert`
+×5/`merge_values_clause`；TRUNCATE 族 4：`TruncateStmt`/`opt_restart_seqs`
+×3；COPY 族 39：`CopyStmt` ×2/`copy_from` ×2/`opt_program` ×2/
+`copy_file_name` ×3/`copy_options` ×2/`copy_opt_list` ×2/`copy_opt_item`
+×13/`opt_binary` ×2/`copy_delimiter` ×2/`copy_generic_opt_list` ×2/
+`copy_generic_opt_elem`/`copy_generic_opt_arg` ×5/
+`copy_generic_opt_arg_list` ×2/`copy_generic_opt_arg_list_item`；
+ConstraintsSet 族 5：`ConstraintsSetStmt`/`constraints_set_list` ×2/
+`constraints_set_mode` ×2；`CallStmt`；DO 族 5：`DoStmt`/
+`dostmt_opt_list` ×2/`dostmt_opt_item` ×2；物化视图族 6：
+`CreateMatViewStmt` ×2/`create_mv_target`/`OptNoLog` ×2/
+`RefreshMatViewStmt`；`ViewStmt` RECURSIVE 两臂 2；`CreateStmt` OF 两臂 2；
+LIKE 族 14：`TableLikeClause`/`TableLikeOptionList` ×3/`TableLikeOption`
+×10）+ **约 24 条已直译/拒绝臂改写**（`stmt:` 门 8 臂放行
+（TRUNCATE/MERGE/COPY/SET CONSTRAINTS/DO/CALL/CreateMatViewStmt/
+RefreshMatViewStmt）+ `CreateAsStmt`/`ViewStmt` 门注释与文案更新 +
+`TableElement` 的 `TableLikeClause` 拒绝臂转直译 + `CreateStmt`
+OF 桩门（`CREATE TABLE form is not supported`）退役 + `copy_stmt_*`
+两臂补上游 PROGRAM/WHERE 校验）。逐臂要点见 §4.22。
 
 第二十一片（对照基线）：生成物 59,741 行，sha256
 `8a29d3378753e693ab552e0a4df7cd488cf290080b9ae92fd9ffe5ffdb32b96b`；
@@ -2332,7 +2450,25 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条）
+
+第二十三片转正 96 桩（逐臂要点见 §4.22；`<mergewhen>` 与五个 `<defelt>`
+标签按 D-42 口径改指既有 `<node>` 通道，未新增 union 成员——
+`core_YYSType` 1,352 字节 / `Node` 216 字节不变）：
+
+| 产生式族 | 条数 | 翻译要点 |
+|---|---|---|
+| MERGE 族（`MergeStmt`/`merge_when_list` ×2/`merge_when_clause` ×5/`opt_merge_when_condition` ×2/`merge_update`/`merge_delete`/`merge_insert` ×5/`merge_values_clause`） | 18 | `MergeStmt{relation, source, join_condition, merge_when_list, with_clause}` + `MergeWhenClause{matched, command_type: CmdType, override, condition, target_list, values}` mirror parsenodes REL_16_16；`CmdType` 全枚举镜像 |
+| COPY 族（`CopyStmt` ×2/`copy_from` ×2/`opt_program` ×2/`copy_file_name` ×3/`copy_options` ×2/`copy_opt_list` ×2/`copy_opt_item` ×13/`opt_binary` ×2/`copy_delimiter` ×2/`copy_generic_opt_*` ×9） | 39 | `CopyStmt{relation, query, attlist, is_from, is_program, filename, options, whereClause}`（PA8 讨论项 1：文件 IO/STDIN/PROGRAM 无条件 AST 镜像）；新旧选项语法统一 `DefElem` 列表；PROGRAM×STDIN、TO×WHERE 上游同文案校验 |
+| LIKE 族（`TableLikeClause`/`TableLikeOptionList` ×3/`TableLikeOption` ×10） | 14 | 位掩码镜像（PG16 `CREATE_TABLE_LIKE_*`：GENERATED=1<<4、IDENTITY=1<<5，`ALL` = `PG_INT32_MAX`）；canonical 全列出有效位 |
+| 物化视图族（`CreateMatViewStmt` ×2/`create_mv_target`/`OptNoLog` ×2/`RefreshMatViewStmt`） | 6 | 上游 cram 形态：`CreateTableAsStmt{objtype = OBJECT_MATVIEW}` + IntoClause 携带 relpersistence/skipData；`RefreshMatViewStmt{concurrent, relation, skipData}` |
+| DO 族（`DoStmt`/`dostmt_opt_list` ×2/`dostmt_opt_item` ×2） | 5 | `DefElem("as"/"language", makeString)`；体不解析（PA8 讨论项 2） |
+| ConstraintsSet 族（`ConstraintsSetStmt`/`constraints_set_list` ×2/`constraints_set_mode` ×2） | 5 | `ALL` = 空列表 = 上游 NIL；`deferred` 布尔 |
+| `ViewStmt` RECURSIVE 两臂 | 2 | `makeRecursiveViewSelect` 改写镜像（合成 `WITH RECURSIVE v AS q SELECT cols FROM v`）+ `ViewStmt.recursive` 标记（D-43 受控偏差） |
+| `CreateStmt` OF 两臂 | 2 | `ofTypename = makeTypeNameFromNameList`（单个点分字符串）；`OptTypedTableElementList` 复用第二十一片 |
+| `CallStmt` | 1 | `CallStmt{func_call}`（`castNode(FuncCall)`） |
+| `TruncateStmt` 族（`TruncateStmt`/`opt_restart_seqs` ×3） | 4 | `relations: List<RangeVar>` + `restart_seqs` + `behavior`（既有 `<dbehavior>` 通道） |
+| （合计） | **96** | `stmt:` 门 8 臂放行 + 3 门改写另计，见 §4.22 |
 
 第二十二片转正 50 桩（逐臂要点见 §4.21；%type 标签上游本就走既有
 通道，无 D-42 式改指）：
@@ -2881,7 +3017,7 @@ D-41）。
 | `object_type_any_name` 的 SEQUENCE / `drop_type_name` 的 SCHEMA / `OptTemp` ×7 | 9 | DROP SEQUENCE / DROP SCHEMA 转正；`'t'/'u'`（GLOBAL WARNING 丢弃，D-41） |
 | `stmt:` 拒绝门 ×90 | 90（新臂） | 未译 utility/DDL 在入口显式拒绝，不再静默空语句（清单见 §4.19） |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条，不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -2901,7 +3037,7 @@ D-41）。
 | 1738 `limit_clause: LIMIT a ',' b` | 1 | `LIMIT #,# syntax is not supported`（上游同文案；第十九片复核上游 REL_16_16 保持禁用，维持拒绝） |
 | 1749、1750 `select_fetch_first_value: '+'/'-' I_or_F_const` | 2 | `signed FETCH/OFFSET value is not supported` |
 | 1853 `where_or_current_clause: WHERE CURRENT_P OF cursor_name` | 1 | `WHERE CURRENT OF is not supported`（锚 WHERE；自第十七片起直译） |
-| 468 `TableElement: TableLikeClause` | 1 | `CREATE TABLE ... LIKE is not supported`（锚 `LIKE`） |
+| 468 `TableElement: TableLikeClause` | 0 | 自第二十三片起直译（`TableLikeClause` 位掩码 + canonical 全列出），从本表移除 |
 | 487、488 `ColConstraint: COLLATE any_name` / `ConstraintAttr` | 2 | `COLLATE is not supported` / `constraint attributes are not supported` |
 | 495 `ColConstraintElem: GENERATED … AS '(' a_expr ')' STORED` | 1 | `GENERATED column is not supported`（锚 `GENERATED`；CHECK/REFERENCES/IDENTITY 自第十四片起直译） |
 | 525、527、528 `ConstraintElem: UNIQUE ExistingIndex / PRIMARY KEY ExistingIndex / EXCLUDE` | 3 | `USING INDEX` / `EXCLUDE` 文案；`ExistingIndex` 先拒绝（CHECK/FOREIGN KEY 自第十四片起直译） |
@@ -3103,12 +3239,14 @@ D-41）。
   （含 `CREATE TABLE AS EXECUTE`）；`VACUUM/ANALYZE`；`LISTEN/NOTIFY/
   UNLISTEN`；`DISCARD`；`CLOSE`；`FETCH/MOVE`；`DECLARE … CURSOR`；
   `EXPLAIN`；`LOCK`；序列族 `CREATE/ALTER/DROP SEQUENCE`；
-  `CREATE/DROP SCHEMA`（无内嵌子语句形态）。其余 utility/DDL（`TRUNCATE`/
-  `MERGE`/`COPY`/`COMMENT ON`/`GRANT`/`REVOKE`/`SECURITY LABEL`/
-  `SET CONSTRAINTS`/`CHECKPOINT`/`EXTENSION`/`DATABASE`/`ROLE`/
-  `TABLESPACE`/`FUNCTION`/`TRIGGER`/`TYPE` 等）自第二十片起在 `stmt:` 层
-  显式拒绝（此前为静默空语句），文案清单见 §4.19；`SET CATALOG` 沿用上游
-  同文案（`current database cannot be changed`）。
+  `CREATE/DROP SCHEMA`（无内嵌子语句形态）。其余 utility/DDL（`COMMENT ON`/
+  `GRANT`/`REVOKE`/`SECURITY LABEL`/`CHECKPOINT`/`EXTENSION`/`DATABASE`/
+  `ROLE`/`TABLESPACE`/`FUNCTION`/`TRIGGER`/`TYPE` 等）自第二十片起在
+  `stmt:` 层显式拒绝（此前为静默空语句），文案清单见 §4.19；
+  `TRUNCATE`/`MERGE`/`COPY`/`SET CONSTRAINTS`/`DO`/`CALL`/
+  `CREATE|REFRESH MATERIALIZED VIEW`/`CREATE RECURSIVE VIEW`/
+  `CREATE TABLE … OF type|LIKE …` 自第二十三片起转正（§4.22）；
+  `SET CATALOG` 沿用上游同文案（`current database cannot be changed`）。
 - `unparse` 覆盖 §4.1–§4.13 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
@@ -3244,7 +3382,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十二片后 = 939）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十三片后 = 841）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -3288,4 +3426,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_ddl_rest_roundtrip'
 # 25) 第二十二片 golden（Bit 字面量/ARRAY 字面量/下标切片/qual_Op/JSON 构造器族/IS JSON + 负例 span）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_pa8_roundtrip'
+# 26) 第二十三片 golden（MERGE/TRUNCATE/COPY/CALL/DO/物化视图/RECURSIVE VIEW/OF type/LIKE/SET CONSTRAINTS + 负例 span）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_utility_pa8_roundtrip'
 ```

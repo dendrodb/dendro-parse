@@ -79,8 +79,10 @@ use crate::dialect::pg::ast;
 %type <node>	transaction_mode_item
 %type <list>	transaction_mode_list
 				create_extension_opt_list alter_extension_opt_list
-%type <defelt>	createdb_opt_item copy_opt_item
+%type <defelt>	createdb_opt_item
 				create_extension_opt_item alter_extension_opt_item
+/* 第二十三片：copy_opt_item 恒产出 DefElem 节点，走既有 <node> 通道。 */
+%type <node>	copy_opt_item
 
 %type <ival>	opt_lock lock_type cast_context
 %type <str>		utility_option_name
@@ -203,7 +205,9 @@ use crate::dialect::pg::ast;
 %type <range>	OptTempTableName
 %type <into>	into_clause create_as_target create_mv_target
 
-%type <defelt>	createfunc_opt_item common_func_opt_item dostmt_opt_item
+%type <defelt>	createfunc_opt_item common_func_opt_item
+/* 第二十三片：dostmt_opt_item 恒产出 DefElem 节点，走既有 <node> 通道。 */
+%type <node>	dostmt_opt_item
 %type <fun_param> func_arg func_arg_with_default table_func_column aggr_arg
 %type <fun_param_mode> arg_class
 %type <typnam>	func_return func_type
@@ -230,7 +234,9 @@ use crate::dialect::pg::ast;
 %type <boolean> opt_instead
 %type <boolean> opt_unique opt_verbose opt_full
 %type <boolean> opt_freeze opt_analyze opt_default opt_recheck
-%type <defelt>	opt_binary copy_delimiter
+/* 第二十三片：opt_binary / copy_delimiter 恒产出 DefElem 节点（NULL 形态 =
+ * Node::Empty），走既有 <node> 通道。 */
+%type <node>	opt_binary copy_delimiter
 
 %type <boolean> copy_from opt_program
 
@@ -249,7 +255,10 @@ use crate::dialect::pg::ast;
 %type <istmt>	insert_rest
 %type <infer>	opt_conf_expr
 %type <onconflict> opt_on_conflict
-%type <mergewhen>	merge_insert merge_update merge_delete
+/* 第二十三片：merge_insert/merge_update/merge_delete 恒产出 MergeWhenClause
+ * 节点，走既有 <node> 通道（上游 <mergewhen> 不加 union 成员——D-42 同款
+ * 口径）。 */
+%type <node>	merge_insert merge_update merge_delete
 
 %type <node>	merge_when_clause opt_merge_when_condition
 %type <list>	merge_when_list
@@ -301,7 +310,8 @@ use crate::dialect::pg::ast;
 %type <list>	opt_reindex_option_list
 
 %type <node>	copy_generic_opt_arg copy_generic_opt_arg_list_item
-%type <defelt>	copy_generic_opt_elem
+/* 第二十三片：copy_generic_opt_elem 恒产出 DefElem 节点，走既有 <node> 通道。 */
+%type <node>	copy_generic_opt_elem
 %type <list>	copy_generic_opt_list copy_generic_opt_arg_list
 %type <list>	copy_options
 
@@ -904,11 +914,7 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AnalyzeStmt
-			| CallStmt {
-yyerror(&yyflocs[(1) - 1], "CALL is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
+			| CallStmt
 			| CheckPointStmt {
 yyerror(&yyflocs[(1) - 1], "CHECKPOINT is not supported");
 YYERROR();
@@ -925,23 +931,17 @@ yyerror(&yyflocs[(1) - 1], "COMMENT ON is not supported");
 YYERROR();
 $$ = ast::Node::Empty;
 }
-			| ConstraintsSetStmt {
-yyerror(&yyflocs[(1) - 1], "SET CONSTRAINTS is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
-			| CopyStmt {
-yyerror(&yyflocs[(1) - 1], "COPY is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
+			| ConstraintsSetStmt
+			| CopyStmt
 			| CreateAmStmt {
 yyerror(&yyflocs[(1) - 1], "CREATE ACCESS METHOD is not supported");
 YYERROR();
 $$ = ast::Node::Empty;
 }
 			| CreateAsStmt {
-// CREATE TABLE … AS SELECT（CTAS）本片支持；CreateMatViewStmt 仍走各自桩。
+// CREATE TABLE … AS SELECT（CTAS）与 CREATE MATERIALIZED VIEW（第二十三片）
+// 都产出 CreateTableAsStmt（objtype 区分）；SELECT INTO 等非 CreateTableAsStmt
+// 产物仍在此显式拒绝。
 let node: ast::Node = $1;
 if !matches!(node, ast::Node::CreateTableAsStmt(_)) {
     yyerror(&yyflocs[(1) - 1], "CREATE TABLE AS form is not supported");
@@ -999,11 +999,7 @@ yyerror(&yyflocs[(1) - 1], "CREATE GROUP is not supported");
 YYERROR();
 $$ = ast::Node::Empty;
 }
-			| CreateMatViewStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE MATERIALIZED VIEW is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
+			| CreateMatViewStmt
 			| CreateOpClassStmt {
 yyerror(&yyflocs[(1) - 1], "CREATE OPERATOR CLASS is not supported");
 YYERROR();
@@ -1100,11 +1096,7 @@ $$ = ast::Node::Empty;
 }
 			| DeleteStmt
 			| DiscardStmt
-			| DoStmt {
-yyerror(&yyflocs[(1) - 1], "DO is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
+			| DoStmt
 			| DropCastStmt {
 yyerror(&yyflocs[(1) - 1], "DROP CAST is not supported");
 YYERROR();
@@ -1177,22 +1169,14 @@ $$ = ast::Node::Empty;
 			| IndexStmt
 			| InsertStmt
 			| ListenStmt
-			| RefreshMatViewStmt {
-yyerror(&yyflocs[(1) - 1], "REFRESH MATERIALIZED VIEW is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
+			| RefreshMatViewStmt
 			| LoadStmt {
 yyerror(&yyflocs[(1) - 1], "LOAD is not supported");
 YYERROR();
 $$ = ast::Node::Empty;
 }
 			| LockStmt
-			| MergeStmt {
-yyerror(&yyflocs[(1) - 1], "MERGE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
+			| MergeStmt
 			| NotifyStmt
 			| PrepareStmt
 			| ReassignOwnedStmt {
@@ -1252,11 +1236,7 @@ $$ = ast::Node::Empty;
 }
 			| SelectStmt
 			| TransactionStmt
-			| TruncateStmt {
-yyerror(&yyflocs[(1) - 1], "TRUNCATE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
+			| TruncateStmt
 			| UnlistenStmt
 			| UpdateStmt
 			| VacuumStmt
@@ -1264,11 +1244,11 @@ $$ = ast::Node::Empty;
 			| VariableSetStmt
 			| VariableShowStmt
 			| ViewStmt {
-// CREATE [OR REPLACE] VIEW … AS SELECT 本片支持；RECURSIVE 视图桩恒 Empty，
-// 在此显式拒绝。
+// CREATE [OR REPLACE] [RECURSIVE] VIEW … AS SELECT 本片支持（RECURSIVE 为
+// 第二十三片转正）；其余形态的桩仍返回 Node::Empty，在此显式拒绝。
 let node: ast::Node = $1;
 if !matches!(node, ast::Node::ViewStmt(_)) {
-    yyerror(&yyflocs[(1) - 1], "CREATE RECURSIVE VIEW is not supported");
+    yyerror(&yyflocs[(1) - 1], "CREATE VIEW form is not supported");
     YYERROR();
 }
 $$ = node;
@@ -1346,8 +1326,9 @@ CallStmt:	CALL func_application
 // C: 					n->funccall = castNode(FuncCall, $2);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::call_stmt(&mut yyframe, 2);
 }
+
 		;
 
 /*****************************************************************************
@@ -2560,31 +2541,32 @@ ConstraintsSetStmt:
 // C: 					n->deferred = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::constraints_set(&mut yyframe, 3, 4);
 }
 		;
 
 constraints_set_list:
-			ALL										{
+			ALL											{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 			| qualified_name_list					{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
 constraints_set_mode:
 			DEFERRED								{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| IMMEDIATE								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
+
 
 
 /*
@@ -4445,7 +4427,14 @@ CopyStmt:	COPY opt_binary qualified_name opt_column_list
 // C: 						n->options = list_concat(n->options, $10);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::copy_stmt_table(&mut yyframe, 3, 4, 5, 6, 7, 8, 11, 2, 10) {
+    Ok(node) => $$ = node,
+    Err((msg, slot)) => {
+        yyerror(&yyflocs[(slot) - 1], msg);
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 			| COPY '(' PreparableStmt ')' TO opt_program copy_file_name opt_with copy_options
 				{
@@ -4468,29 +4457,36 @@ CopyStmt:	COPY opt_binary qualified_name opt_column_list
 
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::copy_stmt_query(&mut yyframe, 3, 6, 7, 9) {
+    Ok(node) => $$ = node,
+    Err((msg, slot)) => {
+        yyerror(&yyflocs[(slot) - 1], msg);
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 		;
 
 copy_from:
 			FROM									{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
-			| TO									{
+			| TO										{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 opt_program:
 			PROGRAM									{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /* EMPTY */							{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -4502,25 +4498,25 @@ opt_program:
 copy_file_name:
 			Sconst									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| STDIN									{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
-			| STDOUT								{
+			| STDOUT									{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 		;
 
 copy_options: copy_opt_list							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| '(' copy_generic_opt_list ')'			{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 		;
 
@@ -4528,11 +4524,11 @@ copy_options: copy_opt_list							{
 copy_opt_list:
 			copy_opt_list copy_opt_item				{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 			| /* EMPTY */							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -4542,91 +4538,91 @@ copy_opt_item:
 
 // C: 					$$ = makeDefElem("format", (Node *) makeString("binary"), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_flag_option("format", "binary", @1.first as i32);
 }
 			| FREEZE
 				{
 
 // C: 					$$ = makeDefElem("freeze", (Node *) makeBoolean(true), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_bool_option("freeze", true, @1.first as i32);
 }
 			| DELIMITER opt_as Sconst
 				{
 
 // C: 					$$ = makeDefElem("delimiter", (Node *) makeString($3), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_str_option(&mut yyframe, 3, "delimiter", @1.first as i32);
 }
 			| NULL_P opt_as Sconst
 				{
 
 // C: 					$$ = makeDefElem("null", (Node *) makeString($3), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_str_option(&mut yyframe, 3, "null", @1.first as i32);
 }
 			| CSV
 				{
 
 // C: 					$$ = makeDefElem("format", (Node *) makeString("csv"), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_flag_option("format", "csv", @1.first as i32);
 }
 			| HEADER_P
 				{
 
 // C: 					$$ = makeDefElem("header", (Node *) makeBoolean(true), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_bool_option("header", true, @1.first as i32);
 }
 			| QUOTE opt_as Sconst
 				{
 
 // C: 					$$ = makeDefElem("quote", (Node *) makeString($3), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_str_option(&mut yyframe, 3, "quote", @1.first as i32);
 }
 			| ESCAPE opt_as Sconst
 				{
 
 // C: 					$$ = makeDefElem("escape", (Node *) makeString($3), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_str_option(&mut yyframe, 3, "escape", @1.first as i32);
 }
 			| FORCE QUOTE columnList
 				{
 
 // C: 					$$ = makeDefElem("force_quote", (Node *) $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_list_option_at(&mut yyframe, "force_quote", 3, @1.first as i32);
 }
 			| FORCE QUOTE '*'
 				{
 
 // C: 					$$ = makeDefElem("force_quote", (Node *) makeNode(A_Star), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_star_option("force_quote", @1.first as i32);
 }
 			| FORCE NOT NULL_P columnList
 				{
 
 // C: 					$$ = makeDefElem("force_not_null", (Node *) $4, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_list_option_at(&mut yyframe, "force_not_null", 4, @1.first as i32);
 }
 			| FORCE NULL_P columnList
 				{
 
 // C: 					$$ = makeDefElem("force_null", (Node *) $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_list_option_at(&mut yyframe, "force_null", 3, @1.first as i32);
 }
 			| ENCODING Sconst
 				{
 
 // C: 					$$ = makeDefElem("encoding", (Node *) makeString($2), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_str_option(&mut yyframe, 2, "encoding", @1.first as i32);
 }
 		;
 
@@ -4638,11 +4634,11 @@ opt_binary:
 
 // C: 					$$ = makeDefElem("format", (Node *) makeString("binary"), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_flag_option("format", "binary", @1.first as i32);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -4652,11 +4648,11 @@ copy_delimiter:
 
 // C: 					$$ = makeDefElem("delimiter", (Node *) makeString($3), @2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_str_option(&mut yyframe, 3, "delimiter", @2.first as i32);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -4672,14 +4668,14 @@ copy_generic_opt_list:
 
 // C: 					$$ = list_make1($1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| copy_generic_opt_list ',' copy_generic_opt_elem
 				{
 
 // C: 					$$ = lappend($1, $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -4689,30 +4685,31 @@ copy_generic_opt_elem:
 
 // C: 					$$ = makeDefElem($1, $2, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_generic_opt_elem(&mut yyframe, 1, 2, @1.first as i32);
 }
 		;
 
 copy_generic_opt_arg:
-			opt_boolean_or_string			{
+			opt_boolean_or_string		{
 // C:  $$ = (Node *) makeString($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::string_node(&mut yyframe, 1);
 }
 			| NumericOnly					{
 // C:  $$ = (Node *) $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
-			| '*'							{
+			| '*'								{
 // C:  $$ = (Node *) makeNode(A_Star);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::AStar;
 }
 			| '(' copy_generic_opt_arg_list ')'		{
 // C:  $$ = (Node *) $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let items: Vec<ast::Node> = $2;
+$$ = ast::Node::List(items);
 }
 			| /* EMPTY */					{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -4722,14 +4719,14 @@ copy_generic_opt_arg_list:
 
 // C: 					$$ = list_make1($1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| copy_generic_opt_arg_list ',' copy_generic_opt_arg_list_item
 				{
 
 // C: 					$$ = lappend($1, $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -4737,7 +4734,7 @@ copy_generic_opt_arg_list:
 copy_generic_opt_arg_list_item:
 			opt_boolean_or_string	{
 // C:  $$ = (Node *) makeString($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::string_node(&mut yyframe, 1);
 }
 		;
 
@@ -4808,14 +4805,10 @@ $$ = crate::dialect::pg::actions::create_table(&mut yyframe, 2, 7, 9, 11, 12, 13
 // C: 					n->ofTypename = makeTypeNameFromNameList($6);
 // C: 					n->ofTypename->location = @6;
 // C: 					n->constraints = NIL;
-// C: 					n->accessMethod = $9;
-// C: 					n->options = $10;
-// C: 					n->oncommit = $11;
-// C: 					n->tablespacename = $12;
-// C: 					n->if_not_exists = false;
+// C: 					n-// C: 					n->if_not_exists = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_table_of_type(&mut yyframe, 2, 4, 6, 7, 8, 9, 10, 11, 12, false, @6.first as i32);
 }
 		| CREATE OptTemp TABLE IF_P NOT EXISTS qualified_name OF any_name
 			OptTypedTableElementList OptPartitionSpec table_access_method_clause
@@ -4839,7 +4832,7 @@ $$ = crate::dialect::pg::actions::create_table(&mut yyframe, 2, 7, 9, 11, 12, 13
 // C: 					n->if_not_exists = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_table_of_type(&mut yyframe, 2, 7, 9, 10, 11, 12, 13, 14, 15, true, @9.first as i32);
 }
 		| CREATE OptTemp TABLE qualified_name PARTITION OF qualified_name
 			OptTypedTableElementList PartitionBoundSpec OptPartitionSpec
@@ -5012,8 +5005,8 @@ $$ = $1;
 }
 			| TableLikeClause					{
 // C:  $$ = $1;
-yyerror(&yyflocs[(1) - 1], "CREATE TABLE ... LIKE is not supported");
-YYERROR();
+// 第二十三片转正（TableLikeClause 位掩码 + canonical 全列出）。
+$$ = $1;
 }
 			| TableConstraint					{
 // C:  $$ = $1;
@@ -5598,65 +5591,69 @@ TableLikeClause:
 // C: 					n->relationOid = InvalidOid;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::table_like_clause(&mut yyframe, 2, 3);
 }
 		;
 
 TableLikeOptionList:
 				TableLikeOptionList INCLUDING TableLikeOption	{
 // C:  $$ = $1 | $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let base: i64 = $1;
+let bit: i64 = $3;
+$$ = base | bit;
 }
 				| TableLikeOptionList EXCLUDING TableLikeOption	{
 // C:  $$ = $1 & ~$3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let base: i64 = $1;
+let bit: i64 = $3;
+$$ = base & !bit;
 }
 				| /* EMPTY */						{
 // C:  $$ = 0;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 0;
 }
 		;
 
 TableLikeOption:
 				COMMENTS			{
 // C:  $$ = CREATE_TABLE_LIKE_COMMENTS;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_COMMENTS;
 }
 				| COMPRESSION		{
 // C:  $$ = CREATE_TABLE_LIKE_COMPRESSION;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_COMPRESSION;
 }
 				| CONSTRAINTS		{
 // C:  $$ = CREATE_TABLE_LIKE_CONSTRAINTS;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_CONSTRAINTS;
 }
 				| DEFAULTS			{
 // C:  $$ = CREATE_TABLE_LIKE_DEFAULTS;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_DEFAULTS;
 }
 				| IDENTITY_P		{
 // C:  $$ = CREATE_TABLE_LIKE_IDENTITY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_IDENTITY;
 }
 				| GENERATED			{
 // C:  $$ = CREATE_TABLE_LIKE_GENERATED;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_GENERATED;
 }
 				| INDEXES			{
 // C:  $$ = CREATE_TABLE_LIKE_INDEXES;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_INDEXES;
 }
 				| STATISTICS		{
 // C:  $$ = CREATE_TABLE_LIKE_STATISTICS;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_STATISTICS;
 }
 				| STORAGE			{
 // C:  $$ = CREATE_TABLE_LIKE_STORAGE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_STORAGE;
 }
 				| ALL				{
 // C:  $$ = CREATE_TABLE_LIKE_ALL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::CREATE_TABLE_LIKE_ALL;
 }
 		;
 
@@ -6659,7 +6656,14 @@ CreateMatViewStmt:
 // C: 					$5->skipData = !($8);
 // C: 					$$ = (Node *) ctas;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::create_matview(&mut yyframe, 2, 5, 7, 8, false) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(5) - 1], msg);
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 		| CREATE OptNoLog MATERIALIZED VIEW IF_P NOT EXISTS create_mv_target AS SelectStmt opt_with_data
 				{
@@ -6676,7 +6680,14 @@ CreateMatViewStmt:
 // C: 					$8->skipData = !($11);
 // C: 					$$ = (Node *) ctas;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::create_matview(&mut yyframe, 2, 8, 10, 11, true) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(8) - 1], msg);
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 		;
 
@@ -6694,17 +6705,17 @@ create_mv_target:
 // C: 					$$->viewQuery = NULL;		/* filled at analysis time */
 // C: 					$$->skipData = false;		/* might get changed later */
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_mv_target(&mut yyframe, 1, 2, 3, 4, 5);
 }
 		;
 
 OptNoLog:	UNLOGGED					{
 // C:  $$ = RELPERSISTENCE_UNLOGGED;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 'u' as i64;
 }
 			| /*EMPTY*/					{
 // C:  $$ = RELPERSISTENCE_PERMANENT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 'p' as i64;
 }
 		;
 
@@ -6727,7 +6738,7 @@ RefreshMatViewStmt:
 // C: 					n->skipData = !($6);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::refresh_matview(&mut yyframe, 4, 5, 6);
 }
 		;
 
@@ -9995,22 +10006,22 @@ TruncateStmt:
 // C: 					n->behavior = $5;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::truncate_stmt(&mut yyframe, 3, 4, 5);
 }
 		;
 
 opt_restart_seqs:
 			CONTINUE_P IDENTITY_P		{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 			| RESTART IDENTITY_P		{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /* EMPTY */				{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -12991,18 +13002,18 @@ DoStmt: DO dostmt_opt_list
 // C: 					n->args = $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::do_stmt(&mut yyframe, 2);
 }
 		;
 
 dostmt_opt_list:
-			dostmt_opt_item						{
+			dostmt_opt_item							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| dostmt_opt_list dostmt_opt_item	{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 		;
 
@@ -13012,14 +13023,14 @@ dostmt_opt_item:
 
 // C: 					$$ = makeDefElem("as", (Node *) makeString($1), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_str_option(&mut yyframe, 1, "as", @1.first as i32);
 }
 			| LANGUAGE NonReservedWord_or_Sconst
 				{
 
 // C: 					$$ = makeDefElem("language", (Node *) makeString($2), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::copy_str_option(&mut yyframe, 2, "language", @1.first as i32);
 }
 		;
 
@@ -15994,9 +16005,17 @@ YYERROR();
 // C: 								 parser_errposition(@12)));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// opt_check_option 已在规则内拒绝一切 WITH CHECK OPTION 形态（上游
+// recursive 专属文案在其语义层，规则层不可达——见 ACTION-TRANSLATION §4.22）。
+// opt_reloptions 同理在规则内拒绝 WITH (…) 非空形态。
+let persistence: i64 = $2;
+if persistence != ('p' as i64) {
+    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED VIEW is not supported");
+    YYERROR();
 }
-		| CREATE OR REPLACE OptTemp RECURSIVE VIEW qualified_name '(' columnList ')' opt_reloptions
+$$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 5, 7, 11, false);
+}
+			| CREATE OR REPLACE OptTemp RECURSIVE VIEW qualified_name '(' columnList ')' opt_reloptions
 				AS SelectStmt opt_check_option
 				{
 
@@ -16016,8 +16035,14 @@ YYERROR();
 // C: 								 parser_errposition(@14)));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let persistence: i64 = $4;
+if persistence != ('p' as i64) {
+    yyerror(&yyflocs[(4) - 1], "CREATE TEMP/UNLOGGED VIEW is not supported");
+    YYERROR();
 }
+$$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 7, 9, 13, true);
+}
+
 		;
 
 opt_check_option:
@@ -17837,20 +17862,18 @@ MergeStmt:
 // C: 					m->joinCondition = $8;
 // C: 					m->mergeWhenClauses = $9;
 
-// C: 					$$ = (Node *) m;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_stmt(&mut yyframe, 1, 4, 6, 8, 9);
 }
 		;
 
 merge_when_list:
 			merge_when_clause						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| merge_when_list merge_when_clause		{
 // C:  $$ = lappend($1,$2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 		;
 
@@ -17863,7 +17886,15 @@ merge_when_clause:
 
 // C: 					$$ = (Node *) $5;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// merge_update 恒产出 MergeWhenClause；防御分支不可达，保持 Option 口径。
+match crate::dialect::pg::actions::merge_when_matched(&mut yyframe, true, 5, 3) {
+    Some(node) => $$ = node,
+    None => {
+        yyerror(&yyflocs[(5) - 1], "MERGE WHEN clause is not supported");
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 			| WHEN MATCHED opt_merge_when_condition THEN merge_delete
 				{
@@ -17873,7 +17904,14 @@ merge_when_clause:
 
 // C: 					$$ = (Node *) $5;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::merge_when_matched(&mut yyframe, true, 5, 3) {
+    Some(node) => $$ = node,
+    None => {
+        yyerror(&yyflocs[(5) - 1], "MERGE WHEN clause is not supported");
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 			| WHEN NOT MATCHED opt_merge_when_condition THEN merge_insert
 				{
@@ -17883,7 +17921,14 @@ merge_when_clause:
 
 // C: 					$$ = (Node *) $6;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::merge_when_matched(&mut yyframe, false, 6, 4) {
+    Some(node) => $$ = node,
+    None => {
+        yyerror(&yyflocs[(6) - 1], "MERGE WHEN clause is not supported");
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 			| WHEN MATCHED opt_merge_when_condition THEN DO NOTHING
 				{
@@ -17896,7 +17941,7 @@ merge_when_clause:
 
 // C: 					$$ = (Node *) m;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_when_nothing(&mut yyframe, true, 3);
 }
 			| WHEN NOT MATCHED opt_merge_when_condition THEN DO NOTHING
 				{
@@ -17909,18 +17954,18 @@ merge_when_clause:
 
 // C: 					$$ = (Node *) m;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_when_nothing(&mut yyframe, false, 4);
 }
 		;
 
 opt_merge_when_condition:
 			AND a_expr				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
-			|						{
+			|							{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -17936,7 +17981,7 @@ merge_update:
 
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_update(&mut yyframe, 3);
 }
 		;
 
@@ -17952,7 +17997,7 @@ merge_delete:
 
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_when_command(ast::CmdType::Delete);
 }
 		;
 
@@ -17967,7 +18012,7 @@ merge_insert:
 // C: 					n->values = $2;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_insert(&mut yyframe, None, None, Some(2));
 }
 			| INSERT OVERRIDING override_kind VALUE_P merge_values_clause
 				{
@@ -17979,7 +18024,7 @@ merge_insert:
 // C: 					n->values = $5;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_insert(&mut yyframe, Some(3), None, Some(5));
 }
 			| INSERT '(' insert_column_list ')' merge_values_clause
 				{
@@ -17991,7 +18036,7 @@ merge_insert:
 // C: 					n->values = $5;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_insert(&mut yyframe, None, Some(3), Some(5));
 }
 			| INSERT '(' insert_column_list ')' OVERRIDING override_kind VALUE_P merge_values_clause
 				{
@@ -18003,7 +18048,7 @@ merge_insert:
 // C: 					n->values = $8;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_insert(&mut yyframe, Some(6), Some(3), Some(8));
 }
 			| INSERT DEFAULT VALUES
 				{
@@ -18015,7 +18060,7 @@ merge_insert:
 // C: 					n->values = NIL;
 // C: 					$$ = n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::merge_when_command(ast::CmdType::Insert);
 }
 		;
 
@@ -18025,9 +18070,8 @@ merge_values_clause:
 
 // C: 					$$ = $3;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $3;
 }
-		;
 
 /*****************************************************************************
  *

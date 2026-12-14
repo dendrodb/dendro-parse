@@ -31,7 +31,7 @@
 //! - RENAME：`ALTER {INDEX|SEQUENCE|MATERIALIZED VIEW} [IF EXISTS] … RENAME TO`
 //!   （`RenameStmt.renameType`/`relationType`）。
 //!
-//! 拒绝面：`CREATE TABLE … OF type`（桩）、表级 `WITH (reloptions)`
+//! 拒绝面：表级 `WITH (reloptions)`（`CREATE TABLE … OF type` 已由第二十三片转正）
 //! （`OptWith`）、`UNIQUE/PRIMARY KEY/EXCLUDE NOT VALID`、
 //! `CHECK DEFERRABLE`、`NO INHERIT` 非 CHECK、HASH bound 缺
 //! modulus/remainder / 重复 / 未知键、非法分区策略、
@@ -593,12 +593,11 @@ fn column_storage_in_table_def() {
 
 #[test]
 fn rejects_with_spans() {
-    // CREATE TABLE … OF type（动作桩；`(cols)` 前置列清单形态是上游语法错误）。
+    // CREATE TABLE … OF type 已由第二十三片转正
+    // （tests/pg_dml_utility_pa8_roundtrip.rs）；`(cols)` 前置列清单形态
+    // 仍是上游语法错误。
     let (msg, _, _) = syntax_error("CREATE TABLE t (a INTEGER) OF mytype");
     assert!(msg.starts_with("syntax error"));
-    let (msg, s, e) = syntax_error("CREATE TABLE t OF mytype");
-    assert_eq!(msg, "CREATE TABLE form is not supported");
-    assert_eq!((s, e), (0, 24));
 
     // 表级 WITH (reloptions) 保持拒绝（OptWith）。
     let (msg, s, e) = syntax_error("CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)");
