@@ -4228,3 +4228,316 @@ pub fn drop_on_any_name(
 pub fn parameter_name_qual(frame: &mut Frame, l_slot: usize, r_slot: usize) -> String {
     format!("{}.{}", str_at(frame, l_slot), str_at(frame, r_slot))
 }
+
+// ---- 第二十八片：数据库 / 表空间 / 统计 / 维护族 -----------------------------
+
+/// `createdb_opt_item` 的 `opt_boolean_or_string` 臂
+/// （`makeDefElem($1, (Node *) makeString($3), @1)`——上游 `makeString`
+/// 产物为裸 `Node::String`，非 `AConst`；名字槽为 `createdb_opt_name`
+/// 的 `<str>`）。
+pub fn createdb_opt_str(frame: &mut Frame, name_slot: usize, s_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    let v = str_at(frame, s_slot);
+    ast::make_def_elem(&name, Node::String(v), loc)
+}
+
+/// `createdb_opt_item` 数值臂（`makeDefElem($1, $3, @1)`——`NumericOnly`
+/// 产物 `Node::AConst` 直传）。
+pub fn createdb_opt_numeric(frame: &mut Frame, name_slot: usize, val_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    let arg = node_at(frame, val_slot);
+    ast::make_def_elem(&name, arg, loc)
+}
+
+/// `createdb_opt_item` DEFAULT 臂（`makeDefElem($1, NULL, @1)`）。
+pub fn createdb_opt_default(frame: &mut Frame, name_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    ast::make_def_elem(&name, Node::Empty, loc)
+}
+
+/// `CreatedbStmt`（`CREATE DATABASE name opt_with createdb_opt_list`）。
+pub fn createdb(frame: &mut Frame, name_slot: usize, options_slot: usize) -> Node {
+    Node::CreatedbStmt(Box::new(ast::CreatedbStmt {
+        dbname: str_at(frame, name_slot),
+        options: list_at(frame, options_slot),
+    }))
+}
+
+/// `AlterDatabaseStmt` 两 options 形态（`ALTER DATABASE name [WITH]
+/// createdb_opt_list`）。
+pub fn alter_database(frame: &mut Frame, name_slot: usize, options_slot: usize) -> Node {
+    Node::AlterDatabaseStmt(Box::new(ast::AlterDatabaseStmt {
+        dbname: str_at(frame, name_slot),
+        options: list_at(frame, options_slot),
+    }))
+}
+
+/// `ALTER DATABASE name SET TABLESPACE name`——options =
+/// `list_make1(makeDefElem("tablespace", makeString($6), @6))`
+/// （上游 `makeString` 产物为裸 `Node::String`）。
+pub fn alter_database_set_tablespace(
+    frame: &mut Frame,
+    name_slot: usize,
+    tbl_slot: usize,
+    loc: i32,
+) -> Node {
+    let ts = str_at(frame, tbl_slot);
+    Node::AlterDatabaseStmt(Box::new(ast::AlterDatabaseStmt {
+        dbname: str_at(frame, name_slot),
+        options: vec![ast::make_def_elem("tablespace", Node::String(ts), loc)],
+    }))
+}
+
+/// `ALTER DATABASE name REFRESH COLLATION VERSION`（独立节点
+/// `AlterDatabaseRefreshCollStmt`，上游同）。
+pub fn alter_database_refresh_coll(frame: &mut Frame, name_slot: usize) -> Node {
+    Node::AlterDatabaseRefreshCollStmt(Box::new(ast::AlterDatabaseRefreshCollStmt {
+        dbname: str_at(frame, name_slot),
+    }))
+}
+
+/// `AlterDatabaseSetStmt`（`ALTER DATABASE name SetResetClause`）。
+pub fn alter_database_set(frame: &mut Frame, name_slot: usize, setstmt_slot: usize) -> Node {
+    Node::AlterDatabaseSetStmt(Box::new(ast::AlterDatabaseSetStmt {
+        dbname: str_at(frame, name_slot),
+        setstmt: Box::new(node_at(frame, setstmt_slot)),
+    }))
+}
+
+/// `DropdbStmt` 四形态（`DROP DATABASE [IF EXISTS] name [opt_with '('
+/// drop_option_list ')']`；无选项形态 options 恒空列表 = 上游 NULL）。
+pub fn drop_db(
+    frame: &mut Frame,
+    name_slot: usize,
+    missing_ok: bool,
+    options_slot: Option<usize>,
+) -> Node {
+    Node::DropdbStmt(Box::new(ast::DropdbStmt {
+        dbname: str_at(frame, name_slot),
+        missing_ok,
+        options: match options_slot {
+            Some(s) => list_at(frame, s),
+            None => Vec::new(),
+        },
+    }))
+}
+
+/// `drop_option: FORCE`（`makeDefElem("force", NULL, @1)`）。
+pub fn drop_option_force(loc: i32) -> Node {
+    ast::make_def_elem("force", Node::Empty, loc)
+}
+
+/// `CreateTableSpaceStmt`（`OptTableSpaceOwner` 经 `<node>` 通道：
+/// `Node::RoleSpec` / `Node::Empty` = 上游 NULL）。
+pub fn create_tablespace(
+    frame: &mut Frame,
+    name_slot: usize,
+    owner_slot: usize,
+    loc_slot: usize,
+    options_slot: usize,
+) -> Node {
+    let owner = match node_at(frame, owner_slot) {
+        Node::RoleSpec(spec) => Some(Box::new(spec)),
+        _ => None,
+    };
+    Node::CreateTableSpaceStmt(Box::new(ast::CreateTableSpaceStmt {
+        tablespacename: str_at(frame, name_slot),
+        owner,
+        location: str_at(frame, loc_slot),
+        options: list_at(frame, options_slot),
+    }))
+}
+
+/// `AlterTableSpaceOptionsStmt` 两形态（`ALTER TABLESPACE name
+/// SET|RESET reloptions`）。
+pub fn alter_tablespace_options(
+    frame: &mut Frame,
+    name_slot: usize,
+    options_slot: usize,
+    is_reset: bool,
+) -> Node {
+    Node::AlterTableSpaceOptionsStmt(Box::new(ast::AlterTableSpaceOptionsStmt {
+        tablespacename: str_at(frame, name_slot),
+        options: list_at(frame, options_slot),
+        is_reset,
+    }))
+}
+
+/// `DropTableSpaceStmt` 两形态。
+pub fn drop_tablespace(frame: &mut Frame, name_slot: usize, missing_ok: bool) -> Node {
+    Node::DropTableSpaceStmt(Box::new(ast::DropTableSpaceStmt {
+        tablespacename: str_at(frame, name_slot),
+        missing_ok,
+    }))
+}
+
+/// `CreateStatsStmt` 两形态（`stxcomment` 语法无来源恒 NULL）。
+pub fn create_stats(
+    frame: &mut Frame,
+    defnames_slot: usize,
+    stat_types_slot: usize,
+    exprs_slot: usize,
+    relations_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    Node::CreateStatsStmt(Box::new(ast::CreateStatsStmt {
+        defnames: list_at(frame, defnames_slot),
+        stat_types: list_at(frame, stat_types_slot),
+        exprs: list_at(frame, exprs_slot),
+        relations: list_at(frame, relations_slot),
+        stxcomment: None,
+        if_not_exists,
+    }))
+}
+
+/// `stats_param: ColId`（`StatsElem { name, expr = NULL }`）。
+pub fn stats_param_name(frame: &mut Frame, name_slot: usize) -> Node {
+    Node::StatsElem(Box::new(ast::StatsElem {
+        name: Some(str_at(frame, name_slot)),
+        expr: Box::new(Node::Empty),
+    }))
+}
+
+/// `stats_param` 表达式两臂（`StatsElem { name = NULL, expr }`）。
+pub fn stats_param_expr(frame: &mut Frame, expr_slot: usize) -> Node {
+    Node::StatsElem(Box::new(ast::StatsElem {
+        name: None,
+        expr: Box::new(node_at(frame, expr_slot)),
+    }))
+}
+
+/// `AlterStatsStmt` 两形态。
+pub fn alter_stats(
+    frame: &mut Frame,
+    defnames_slot: usize,
+    missing_ok: bool,
+    target_slot: usize,
+) -> Node {
+    Node::AlterStatsStmt(Box::new(ast::AlterStatsStmt {
+        defnames: list_at(frame, defnames_slot),
+        missing_ok,
+        stxstattarget: ival_at(frame, target_slot),
+    }))
+}
+
+/// `ClusterStmt` 三组形态共用（`relation`/`indexname` 缺省为 `None` =
+/// 上游 NULL；`params` 由调用方给出 verbose/选项列表）。
+pub fn cluster(
+    frame: &mut Frame,
+    verbose_params: Vec<Node>,
+    rel_slot: Option<usize>,
+    index_slot: Option<usize>,
+) -> Node {
+    Node::ClusterStmt(Box::new(ast::ClusterStmt {
+        relation: match rel_slot {
+            Some(s) => Some(Box::new(range_at(frame, s))),
+            None => None,
+        },
+        indexname: match index_slot {
+            Some(s) => {
+                let n = str_at(frame, s);
+                if n.is_empty() {
+                    None // opt_single_name 空串占位（pre-8.3 臂不用该通道）
+                } else {
+                    Some(n)
+                }
+            }
+            None => None,
+        },
+        params: verbose_params,
+    }))
+}
+
+/// `CLUSTER [opt_verbose]` 的 `params`（`verbose` 开关时
+/// `lappend(NIL, makeDefElem("verbose", NULL, @2))`）。
+pub fn cluster_verbose_params(frame: &Frame, verbose_slot: usize, loc: i32) -> Vec<Node> {
+    if bool_at(frame, verbose_slot) {
+        vec![ast::make_def_elem("verbose", Node::Empty, loc)]
+    } else {
+        Vec::new()
+    }
+}
+
+/// `ReindexStmt` 三形态共用（`relation` 槽省略 = 该形态无该字段；
+/// `name` 为 SCHEMA/all 形态的 `<str>`——`opt_single_name` 空串承载
+/// 上游 NULL）。
+pub fn reindex(
+    frame: &mut Frame,
+    kind_slot: usize,
+    relation_slot: Option<usize>,
+    name_slot: Option<usize>,
+    params: Vec<Node>,
+) -> Node {
+    let name = match name_slot {
+        Some(s) => {
+            let n = str_at(frame, s);
+            if n.is_empty() {
+                None
+            } else {
+                Some(n)
+            }
+        }
+        None => None,
+    };
+    Node::ReindexStmt(Box::new(ast::ReindexStmt {
+        kind: ast::ReindexObjectType::from_code(ival_at(frame, kind_slot)),
+        relation: match relation_slot {
+            Some(s) => Some(Box::new(range_at(frame, s))),
+            None => None,
+        },
+        name,
+        params,
+    }))
+}
+
+/// `REINDEX opt_reindex_option_list SCHEMA opt_concurrently name`——该臂
+/// `kind` 是语法常量（`REINDEX_OBJECT_SCHEMA`），不经 `<ival>` 槽。
+pub fn reindex_schema(frame: &mut Frame, name_slot: usize, params: Vec<Node>) -> Node {
+    Node::ReindexStmt(Box::new(ast::ReindexStmt {
+        kind: ast::ReindexObjectType::Schema,
+        relation: None,
+        name: {
+            let n = str_at(frame, name_slot);
+            if n.is_empty() {
+                None
+            } else {
+                Some(n)
+            }
+        },
+        params,
+    }))
+}
+
+/// `REINDEX` 的 `params`（`opt_reindex_option_list` + `CONCURRENTLY` 时
+/// `lappend(params, makeDefElem("concurrently", NULL, @4))`）。
+pub fn reindex_params(
+    frame: &mut Frame,
+    opts_slot: usize,
+    concurrently_slot: usize,
+    loc: i32,
+) -> Vec<Node> {
+    let mut params = list_at(frame, opts_slot);
+    if bool_at(frame, concurrently_slot) {
+        params.push(ast::make_def_elem("concurrently", Node::Empty, loc));
+    }
+    params
+}
+
+/// `CheckPointStmt`（上游叶节点，无字段）。
+pub fn check_point() -> Node {
+    Node::CheckPointStmt
+}
+
+/// `LoadStmt`（`LOAD file_name`）。
+pub fn load(frame: &mut Frame, file_slot: usize) -> Node {
+    Node::LoadStmt(Box::new(ast::LoadStmt {
+        filename: str_at(frame, file_slot),
+    }))
+}
+
+/// `AlterSystemStmt`（`ALTER SYSTEM SET|RESET …`）。
+pub fn alter_system(frame: &mut Frame, setstmt_slot: usize) -> Node {
+    Node::AlterSystemStmt(Box::new(ast::AlterSystemStmt {
+        setstmt: Box::new(node_at(frame, setstmt_slot)),
+    }))
+}

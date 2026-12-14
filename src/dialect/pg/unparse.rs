@@ -60,6 +60,10 @@ use super::ast::{
     CreateEnumStmt, CreateOpClassStmt, CreateOpFamilyStmt, CompositeTypeStmt,
     CreateRangeStmt, OpClassItemKind, RuleStmt,
     AccessPriv, AlterDefaultPrivilegesStmt, AlterPolicyStmt, AlterRoleStmt, AlterRoleSetStmt,
+    AlterDatabaseRefreshCollStmt, AlterDatabaseSetStmt, AlterDatabaseStmt, AlterStatsStmt,
+    AlterSystemStmt, AlterTableSpaceOptionsStmt, ClusterStmt, CreateStatsStmt,
+    CreateTableSpaceStmt, CreatedbStmt, DropdbStmt, DropTableSpaceStmt, LoadStmt,
+    ReindexObjectType, ReindexStmt,
     CreatePolicyStmt, CreateRoleStmt, GrantStmt, GrantRoleStmt, GrantTargetType, PrivTarget,
     RoleStmtType, SecLabelStmt,
     BoolExpr, BoolExprOp, BoolTestType,
@@ -202,6 +206,21 @@ fn stmt_sql(node: &Node) -> String {
         Node::CreatePolicyStmt(n) => create_policy_sql(n),
         Node::AlterPolicyStmt(n) => alter_policy_sql(n),
         Node::SecLabelStmt(n) => sec_label_sql(n),
+        Node::CreatedbStmt(n) => createdb_sql(n),
+        Node::AlterDatabaseStmt(n) => alter_database_sql(n),
+        Node::AlterDatabaseRefreshCollStmt(n) => alter_database_refresh_coll_sql(n),
+        Node::AlterDatabaseSetStmt(n) => alter_database_set_sql(n),
+        Node::DropdbStmt(n) => dropdb_sql(n),
+        Node::CreateTableSpaceStmt(n) => create_tablespace_sql(n),
+        Node::AlterTableSpaceOptionsStmt(n) => alter_tablespace_options_sql(n),
+        Node::DropTableSpaceStmt(n) => drop_tablespace_sql(n),
+        Node::CreateStatsStmt(n) => create_stats_sql(n),
+        Node::AlterStatsStmt(n) => alter_stats_sql(n),
+        Node::ClusterStmt(n) => cluster_sql(n),
+        Node::ReindexStmt(n) => reindex_sql(n),
+        Node::CheckPointStmt => "CHECKPOINT".to_string(),
+        Node::LoadStmt(n) => load_sql(n),
+        Node::AlterSystemStmt(n) => alter_system_sql(n),
         other => unsupported(other),
     }
 }
@@ -4129,6 +4148,8 @@ fn drop_sql(n: &DropStmt) -> String {
         ObjectType::Routine => "ROUTINE",
         ObjectType::Aggregate => "AGGREGATE",
         ObjectType::Operator => "OPERATOR",
+        // 第二十八片：DROP STATISTICS（any_name 形态，元素为 `Node::List`）。
+        ObjectType::StatisticExt => "STATISTICS",
         _ => return "/* unsupported: DropStmt object type */".to_string(),
     };
     let mut out = format!("DROP {}", keyword);
@@ -8541,6 +8562,398 @@ fn unsupported(node: &Node) -> String {
     format!("/* unsupported: {} */", node_kind(node))
 }
 
+// ------------------------------------------------------ 第二十八片：数据库/表空间/统计/维护
+
+/// `createdb_opt_name` 的渲染：六个保留关键字名渲染关键字拼写
+/// （`CONNECTION LIMIT` 拼回两词关键字；重解析经各自关键字臂得同一键名），
+/// 其余按 `IDENT` 臂渲染（`ident` 对关键字拼写加引号 → 词法器回 IDENT 臂）。
+fn createdb_opt_name_sql(defname: &str) -> String {
+    match defname {
+        "connection_limit" => "CONNECTION LIMIT".to_string(),
+        "encoding" => "ENCODING".to_string(),
+        "location" => "LOCATION".to_string(),
+        "owner" => "OWNER".to_string(),
+        "tablespace" => "TABLESPACE".to_string(),
+        "template" => "TEMPLATE".to_string(),
+        other => ident(other, IdentCtx::Column),
+    }
+}
+
+/// `createdb_opt_item` 的渲染（`name [value]`——`opt_equal` 缺省无 AST
+/// 痕迹，canonical 省略 `=`）：数值 `AConst` 走 `expr_sql`（重解析经
+/// `NumericOnly` 臂），字符串值走裸词 `ident`（重解析经
+/// `opt_boolean_or_string` → `NonReservedWord_or_Sconst`；关键字拼写真值
+/// 被 `ident` 加引号 → `IDENT` 臂），`Node::Empty`（上游 NULL）渲染
+/// `DEFAULT`。
+fn createdb_opt_item_sql(item: &Node) -> Option<String> {
+    let Node::DefElem(d) = item else {
+        return None;
+    };
+    if d.defnamespace.is_some() || d.defaction != DefElemAction::Unspec {
+        return None;
+    }
+    let mut out = createdb_opt_name_sql(&d.defname);
+    match d.arg.as_ref() {
+        Node::Empty => {
+            out.push_str(" DEFAULT");
+        }
+        // 字符串值渲染为单引号字面量（重解析经 `Sconst` 臂；裸词/双引号
+        // 形态经词法器 downcase 会丢大小写——encoding/locale 等实参
+        // 大小写敏感，不可用）。
+        Node::String(s) => {
+            out.push(' ');
+            out.push_str(&quoted_string(s));
+        }
+        arg @ (Node::AConst(_) | Node::List(_) | Node::SubLink(_)) => {
+            out.push(' ');
+            out.push_str(&expr_sql(arg));
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// `CREATE DATABASE name [WITH] createdb_opt_list`——`WITH` 无 AST 痕迹，
+/// canonical 取短形；选项按 `createdb_opt_items` 书写顺序还原。
+fn createdb_sql(n: &CreatedbStmt) -> String {
+    let mut out = format!("CREATE DATABASE {}", ident(&n.dbname, IdentCtx::Column));
+    for item in &n.options {
+        let Some(text) = createdb_opt_item_sql(item) else {
+            return "/* unsupported: CreatedbStmt option */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&text);
+    }
+    out
+}
+
+/// `ALTER DATABASE name [WITH] createdb_opt_list` 与
+/// `ALTER DATABASE name SET TABLESPACE name`（两者同 AST——canonical 取
+/// `SET TABLESPACE` 专用形态；选项单 `tablespace` 项以外走通用选项渲染）。
+fn alter_database_sql(n: &AlterDatabaseStmt) -> String {
+    let mut out = format!("ALTER DATABASE {}", ident(&n.dbname, IdentCtx::Column));
+    if let [item] = n.options.as_slice() {
+        let Node::DefElem(d) = item else {
+            return "/* unsupported: AlterDatabaseStmt option */".to_string();
+        };
+        if d.defname == "tablespace" {
+            if let Node::String(ts) = d.arg.as_ref() {
+                if d.defnamespace.is_none() && d.defaction == DefElemAction::Unspec {
+                    out.push_str(" SET TABLESPACE ");
+                    out.push_str(&ident(ts, IdentCtx::Column));
+                    return out;
+                }
+            }
+        }
+    }
+    for item in &n.options {
+        let Some(text) = createdb_opt_item_sql(item) else {
+            return "/* unsupported: AlterDatabaseStmt option */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&text);
+    }
+    out
+}
+
+/// `ALTER DATABASE name REFRESH COLLATION VERSION`。
+fn alter_database_refresh_coll_sql(n: &AlterDatabaseRefreshCollStmt) -> String {
+    format!(
+        "ALTER DATABASE {} REFRESH COLLATION VERSION",
+        ident(&n.dbname, IdentCtx::Column)
+    )
+}
+
+/// `ALTER DATABASE name SET|RESET …`（setstmt 复用第二十片的
+/// `VariableSetStmt` 渲染）。
+fn alter_database_set_sql(n: &AlterDatabaseSetStmt) -> String {
+    let Node::VariableSetStmt(_) = n.setstmt.as_ref() else {
+        return "/* unsupported: AlterDatabaseSetStmt setstmt */".to_string();
+    };
+    format!(
+        "ALTER DATABASE {} {}",
+        ident(&n.dbname, IdentCtx::Column),
+        stmt_sql(&n.setstmt)
+    )
+}
+
+/// `DROP DATABASE [IF EXISTS] name [(options)]`——`WITH` 无 AST 痕迹，
+/// canonical 省略；`force` 项渲染关键字 `FORCE`（arg = NULL 无痕迹）。
+fn dropdb_sql(n: &DropdbStmt) -> String {
+    let mut out = format!("DROP DATABASE");
+    if n.missing_ok {
+        out.push_str(" IF EXISTS");
+    }
+    out.push(' ');
+    out.push_str(&ident(&n.dbname, IdentCtx::Column));
+    if !n.options.is_empty() {
+        out.push_str(" (");
+        for (i, item) in n.options.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            let Node::DefElem(d) = item else {
+                return "/* unsupported: DropdbStmt option */".to_string();
+            };
+            if d.defnamespace.is_some() || d.defaction != DefElemAction::Unspec {
+                return "/* unsupported: DropdbStmt option form */".to_string();
+            }
+            match (d.defname.as_str(), d.arg.is_empty()) {
+                ("force", true) => out.push_str("FORCE"),
+                _ => return "/* unsupported: DropdbStmt option name */".to_string(),
+            }
+        }
+        out.push(')');
+    }
+    out
+}
+
+/// `CREATE TABLESPACE name [OWNER role] LOCATION 'path' [WITH (opts)]`。
+/// LOCATION 是服务端路径（PA8 讨论项）：AST 镜像原样，canonical 按语法
+/// 要求加引号（`Sconst`）。本仓 `WITH reloptions` 维持 `opt_reloptions`
+/// 门既有拒绝，解析期 options 恒空。
+fn create_tablespace_sql(n: &CreateTableSpaceStmt) -> String {
+    let mut out = format!(
+        "CREATE TABLESPACE {}",
+        ident(&n.tablespacename, IdentCtx::Column)
+    );
+    if let Some(owner) = &n.owner {
+        out.push_str(" OWNER ");
+        out.push_str(&role_spec_sql(owner));
+    }
+    out.push_str(" LOCATION ");
+    out.push_str(&quoted_string(&n.location));
+    if !n.options.is_empty() {
+        out.push_str(" WITH (");
+        out.push_str(&def_elem_assign_list_sql(&n.options));
+        out.push(')');
+    }
+    out
+}
+
+/// `ALTER TABLESPACE name SET|RESET (opts)`（reloptions 复用
+/// `def_elem_assign_list_sql` 渲染——`k` / `k = v` 按 `reloption_elem` 各臂
+/// 重解析得同节点）。
+fn alter_tablespace_options_sql(n: &AlterTableSpaceOptionsStmt) -> String {
+    format!(
+        "ALTER TABLESPACE {} {} ({})",
+        ident(&n.tablespacename, IdentCtx::Column),
+        if n.is_reset { "RESET" } else { "SET" },
+        def_elem_assign_list_sql(&n.options)
+    )
+}
+
+/// `DROP TABLESPACE [IF EXISTS] name`（无 drop behavior——上游同）。
+fn drop_tablespace_sql(n: &DropTableSpaceStmt) -> String {
+    let mut out = String::from("DROP TABLESPACE");
+    if n.missing_ok {
+        out.push_str(" IF EXISTS");
+    }
+    out.push(' ');
+    out.push_str(&ident(&n.tablespacename, IdentCtx::Column));
+    out
+}
+
+/// `CREATE STATISTICS [IF NOT EXISTS] name [(types)] ON params FROM rels`。
+/// `opt_name_list` 缺省（无类型名单）无括号痕迹；表达式参数恒带括号
+/// （`'(' a_expr ')'` 臂），纯函数应用参数走 `func_expr_windowless` 裸形
+/// （canonical 取裸形——与 pg_dump 一致）。
+fn create_stats_sql(n: &CreateStatsStmt) -> String {
+    let mut out = String::from("CREATE STATISTICS");
+    if n.if_not_exists {
+        out.push_str(" IF NOT EXISTS");
+    }
+    let Some(name) = name_list_sql(&n.defnames) else {
+        return "/* unsupported: CreateStatsStmt name */".to_string();
+    };
+    out.push(' ');
+    out.push_str(&name);
+    if !n.stat_types.is_empty() {
+        let Some(types) = bare_name_list_sql(&n.stat_types) else {
+            return "/* unsupported: CreateStatsStmt types */".to_string();
+        };
+        out.push_str(&format!(" ({})", types));
+    }
+    out.push_str(" ON ");
+    let mut params = Vec::with_capacity(n.exprs.len());
+    for e in &n.exprs {
+        let Node::StatsElem(se) = e else {
+            return "/* unsupported: CreateStatsStmt param */".to_string();
+        };
+        if let Some(name) = &se.name {
+            params.push(ident(name, IdentCtx::Column));
+        } else if is_plain_func_application(se.expr.as_ref()) {
+            params.push(expr_sql(se.expr.as_ref()));
+        } else {
+            params.push(format!("({})", expr_sql(se.expr.as_ref())));
+        }
+    }
+    out.push_str(&params.join(", "));
+    out.push_str(" FROM ");
+    let mut rels = Vec::with_capacity(n.relations.len());
+    for r in &n.relations {
+        let Node::RangeVar(rv) = r else {
+            return "/* unsupported: CreateStatsStmt relation */".to_string();
+        };
+        rels.push(rangevar_name_sql(rv));
+    }
+    out.push_str(&rels.join(", "));
+    out
+}
+
+/// `name_list` 元素（`name: ColId`）。
+fn bare_name_list_sql(names: &[Node]) -> Option<String> {
+    let mut out = String::new();
+    for (i, n) in names.iter().enumerate() {
+        let Node::String(s) = n else {
+            return None;
+        };
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&ident(s, IdentCtx::Column));
+    }
+    Some(out)
+}
+
+/// 纯函数应用判定（`func_expr_windowless: func_application` 的形态）：
+/// 无聚合装饰/窗口/VARIADIC 的普通 `FuncCall`。
+fn is_plain_func_application(node: &Node) -> bool {
+    let Node::FuncCall(f) = node else {
+        return false;
+    };
+    f.agg_order.is_empty()
+        && f.agg_filter.is_empty()
+        && f.over.is_none()
+        && !f.agg_within_group
+        && !f.agg_star
+        && !f.agg_distinct
+        && !f.func_variadic
+}
+
+/// `ALTER STATISTICS [IF EXISTS] name SET STATISTICS <n>`。
+fn alter_stats_sql(n: &AlterStatsStmt) -> String {
+    let Some(name) = name_list_sql(&n.defnames) else {
+        return "/* unsupported: AlterStatsStmt name */".to_string();
+    };
+    format!(
+        "ALTER STATISTICS {}{} SET STATISTICS {}",
+        if n.missing_ok { "IF EXISTS " } else { "" },
+        name,
+        n.stxstattarget
+    )
+}
+
+/// `CLUSTER [(opts)] [table [USING index]]`——`opt_verbose` 短形与
+/// `CLUSTER (VERBOSE)` 括号形同 AST（arg = NULL 的 `verbose` `DefElem`），
+/// canonical 统一取 `'(' opts ')'` 形态（与 VACUUM/EXPLAIN 渲染一致，
+/// `utility_option_sql` 承载）；pre-8.3 兼容形态 `CLUSTER index ON table`
+/// 与 `USING` 形态同节点，canonical 取 `table USING index` 现代书写。
+fn cluster_sql(n: &ClusterStmt) -> String {
+    let mut out = String::from("CLUSTER");
+    if let Some(rel) = &n.relation {
+        // 有关系的两臂（opt_verbose 短形 / '(' opts ')' 括号形同 AST）→
+        // canonical 统一取 `'(' opts ')'` 形态（与 VACUUM/EXPLAIN 渲染一致，
+        // `utility_option_sql` 承载）；pre-8.3 `CLUSTER index ON table` 与
+        // `USING` 形态同节点，canonical 取 `table USING index` 现代书写。
+        if !n.params.is_empty() {
+            out.push_str(" (");
+            for (i, o) in n.params.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&utility_option_sql(o));
+            }
+            out.push(')');
+        }
+        out.push(' ');
+        out.push_str(&rangevar_name_sql(rel));
+        if let Some(idx) = &n.indexname {
+            out.push_str(" USING ");
+            out.push_str(&ident(idx, IdentCtx::Column));
+        }
+        out
+    } else if n.indexname.is_none() {
+        // 全库形态（arm 3 `CLUSTER opt_verbose`）：括号选项形态在该臂
+        // 不存在（arm 2 要求 qualified_name），canonical 渲染 `VERBOSE`
+        // 关键字短形（opt_verbose 臂重解析）。
+        if !n.params.is_empty() {
+            out.push_str(" VERBOSE");
+        }
+        out
+    } else {
+        "/* unsupported: ClusterStmt index without relation */".to_string()
+    }
+}
+
+/// `REINDEX [(opts)] target [CONCURRENTLY]`——`opt_reindex_option_list`
+/// 恒括号形态；`CONCURRENTLY` 是 params 里的 arg = NULL `concurrently`
+/// `DefElem`，canonical 按语法位置还原为尾缀关键字（与 VACUUM/EXPLAIN
+/// 的选项渲染区分——上游同为此节点形状）。
+fn reindex_sql(n: &ReindexStmt) -> String {
+    let mut out = String::from("REINDEX");
+    let mut concurrently = false;
+    let mut opts: Vec<String> = Vec::new();
+    for o in &n.params {
+        let Node::DefElem(d) = o else {
+            return "/* unsupported: ReindexStmt option */".to_string();
+        };
+        if d.defnamespace.is_some() || d.defaction != DefElemAction::Unspec {
+            return "/* unsupported: ReindexStmt option form */".to_string();
+        }
+        if d.defname == "concurrently" && d.arg.is_empty() {
+            concurrently = true;
+        } else {
+            opts.push(utility_option_sql(o));
+        }
+    }
+    if !opts.is_empty() {
+        out.push_str(&format!(" ({})", opts.join(", ")));
+    }
+    let keyword = match n.kind {
+        ReindexObjectType::Index => "INDEX",
+        ReindexObjectType::Table => "TABLE",
+        ReindexObjectType::Schema => "SCHEMA",
+        ReindexObjectType::Database => "DATABASE",
+        ReindexObjectType::System => "SYSTEM",
+    };
+    out.push(' ');
+    out.push_str(keyword);
+    // `CONCURRENTLY` 在语法里位于目标关键字之后、对象名之前
+    // （`reindex_target_relation opt_concurrently qualified_name`）。
+    if concurrently {
+        out.push_str(" CONCURRENTLY");
+    }
+    match (&n.relation, &n.name) {
+        (Some(rel), None) => {
+            out.push(' ');
+            out.push_str(&rangevar_name_sql(rel));
+        }
+        (None, name) => {
+            if let Some(name) = name {
+                out.push(' ');
+                out.push_str(&ident(name, IdentCtx::Column));
+            }
+        }
+        _ => return "/* unsupported: ReindexStmt target */".to_string(),
+    }
+    out
+}
+
+/// `LOAD 'file'`（`file_name` 恒 `Sconst`——canonical 加引号）。
+fn load_sql(n: &LoadStmt) -> String {
+    format!("LOAD {}", quoted_string(&n.filename))
+}
+
+/// `ALTER SYSTEM SET|RESET …`（setstmt 复用第二十片的
+/// `VariableSetStmt` 渲染）。
+fn alter_system_sql(n: &AlterSystemStmt) -> String {
+    let Node::VariableSetStmt(_) = n.setstmt.as_ref() else {
+        return "/* unsupported: AlterSystemStmt setstmt */".to_string();
+    };
+    format!("ALTER SYSTEM {}", stmt_sql(&n.setstmt))
+}
+
 fn node_kind(node: &Node) -> &'static str {
     match node {
         Node::Empty => "NULL",
@@ -8691,5 +9104,21 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CreatePolicyStmt(_) => "CreatePolicyStmt",
         Node::AlterPolicyStmt(_) => "AlterPolicyStmt",
         Node::SecLabelStmt(_) => "SecLabelStmt",
+        Node::CreatedbStmt(_) => "CreatedbStmt",
+        Node::AlterDatabaseStmt(_) => "AlterDatabaseStmt",
+        Node::AlterDatabaseRefreshCollStmt(_) => "AlterDatabaseRefreshCollStmt",
+        Node::AlterDatabaseSetStmt(_) => "AlterDatabaseSetStmt",
+        Node::DropdbStmt(_) => "DropdbStmt",
+        Node::CreateTableSpaceStmt(_) => "CreateTableSpaceStmt",
+        Node::AlterTableSpaceOptionsStmt(_) => "AlterTableSpaceOptionsStmt",
+        Node::DropTableSpaceStmt(_) => "DropTableSpaceStmt",
+        Node::CreateStatsStmt(_) => "CreateStatsStmt",
+        Node::AlterStatsStmt(_) => "AlterStatsStmt",
+        Node::StatsElem(_) => "StatsElem",
+        Node::ClusterStmt(_) => "ClusterStmt",
+        Node::ReindexStmt(_) => "ReindexStmt",
+        Node::CheckPointStmt => "CheckPointStmt",
+        Node::LoadStmt(_) => "LoadStmt",
+        Node::AlterSystemStmt(_) => "AlterSystemStmt",
     }
 }
