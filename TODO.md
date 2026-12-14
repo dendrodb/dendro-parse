@@ -650,10 +650,17 @@
     ADD|DROP|RENAME VALUE`（枚举）、`ALTER TYPE` 属性/操作符
     （alter_type_cmd 族）、`CREATE/DROP OPERATOR CLASS|FAMILY`
     （opclass_item 族）、`ALTER OPERATOR FAMILY`
-  - [ ] **片 26 触发器/规则/事件触发器族**：`CREATE [CONSTRAINT] TRIGGER`
-    （Trigger* 族 ×25）、`ALTER TRIGGER … ENABLE|DISABLE|DEPENDS`、
-    `CREATE/DROP RULE`（Rule* 族）、`CREATE/ALTER EVENT TRIGGER`
-    （event_trigger_* 族）
+  - [x] **片 26 触发器/规则/事件触发器族**（2026-12-14）：CREATE [OR
+    REPLACE] [CONSTRAINT] TRIGGER 全族（CreateTrigStmt ×2 mirror
+    parsenodes 全字段 + ActionTime/Events 位或合并（重复事件上游同文案）/
+    WHEN/REFERENCING TRANSITION 族/FOR SPEC/FuncArgs/OptConstrFromTable）、
+    ALTER TRIGGER RENAME TO + [NO] DEPENDS ON EXTENSION（上游无
+    ENABLE|DISABLE 独立语句——经 gram.y 归属核对维持语法拒绝）、
+    DROP [IF EXISTS] TRIGGER … ON …、CREATE/DROP RULE（RuleStmt + 动作
+    族 ×9 + event ×4，动作复用 stmt 面）、CREATE EVENT TRIGGER（WHEN
+    tag IN 族）+ ALTER ENABLE|DISABLE|ENABLE ALWAYS|REPLICA + DROP。
+    桩 616→546；语料 1,188→1,227（1,206 checked）；regress 缺口
+    220→172（双接受 827）
   - [ ] **片 27 角色/权限/安全族**：`CREATE ROLE|USER|GROUP`（OptRoleList）、
     `ALTER ROLE`（AlterOptRoleElem）、`GRANT/REVOKE`（privileges/
     privilege_target/grantee 族）、`ALTER DEFAULT PRIVILEGES`（DefACL 族）、
