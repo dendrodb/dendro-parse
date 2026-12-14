@@ -609,14 +609,16 @@
 > 语料 + oracle 对齐。
 
 - [ ] **PP13 PG 语法面全量转正（承接 PA8）**
-  - [ ] **片 22 表达式级补充**：`Bit '...'`/`BIT(n)` 字面量（Bit 家族）、
-    `ARRAY[...]` 数组字面量（array_expr 族 ×6——最常用冻结面）、
-    下标/切片间接（indirection_el/opt_slice_bound ×4，解除
-    `subscripting is not supported` 父级拒绝）、`qual_Op`（
-    `OPERATOR(schema.op)` 运算符限定）、JSON 构造器族
-    （`JSON_OBJECT/JSON_ARRAY/JSON_OBJECTAGG/JSON_ARRAYAGG` +
-    null/unique/format/returning 子句 ×30）、`IS JSON` 谓词 +
-    `json_predicate_type_constraint`/`json_key_uniqueness_constraint_opt`
+  - [x] **片 22 表达式级补充**（2026-12-14）：Bit 字面量族
+    （`BIT [(p)]`/`BIT VARYING [(p)]` → bit/varbit TypeName + typed
+    literal 放行）、`ARRAY[...]` 数组字面量（`A_ArrayExpr` 嵌套忠实 +
+    `= ANY|ALL (ARRAY[...])` 转正）、下标/切片（`A_Indices`/
+    `A_Indirection` + `columnref` makeColumnRef 完整镜像，门移除）、
+    `qual_Op`（`OPERATOR (schema.op)`）、JSON 构造器族（Json* 节点 ×12：
+    OBJECT/ARRAY/OBJECTAGG/ARRAYAGG + FORMAT/ENCODING/RETURNING/
+    NULL|UNIQUE 子句）与 `IS [NOT] JSON` 谓词全形。XMLTABLE 维持精确
+    拒绝（节点族超预算，后续 PA8 候选）。桩 989→939；regress 真实语句
+    双接受 680→802、缺口 491→287
   - [ ] **片 23 DML/utility 补充**：`MERGE INTO … USING … [WHEN MATCHED|
     NOT MATCHED …]`（merge_* 族 ×12）、`TRUNCATE [TABLE] …
     [RESTART|CONTINUE IDENTITY] [CASCADE|RESTRICT]`、`COPY` AST 镜像

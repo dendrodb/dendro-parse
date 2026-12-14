@@ -3403,6 +3403,296 @@
    "message": "ERROR:  relation \"t\" does not exist"
   },
   {
+   "sql": "SELECT BIT '1'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT BIT VARYING '01'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT BIT(3) '010101'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CAST(1 AS BIT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT CAST(1 AS BIT(3))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 1::BIT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE bt (a BIT, b BIT VARYING(3))",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT ARRAY[1, 2, 3]",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT ARRAY[]",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot determine type of empty array"
+  },
+  {
+   "sql": "SELECT ARRAY[ARRAY[1, 2], ARRAY[3]]",
+   "verdict": "exec-error",
+   "message": "ERROR:  multidimensional arrays must have array expressions with matching dimensions"
+  },
+  {
+   "sql": "SELECT ARRAY['a', 'b']",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT ARRAY[1 + 2, 3 * 4]",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT a = ANY (ARRAY[1, 2])",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a = ALL (ARRAY[1, 2])",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 = ANY (ARRAY[1, 2, 3])",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a = ANY (ARRAY[1, 2])",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT a[1]",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a[1][2]",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a.b[1]",
+   "verdict": "exec-error",
+   "message": "ERROR:  missing FROM-clause entry for table \"a\""
+  },
+  {
+   "sql": "SELECT t.a[1].b",
+   "verdict": "exec-error",
+   "message": "ERROR:  missing FROM-clause entry for table \"t\""
+  },
+  {
+   "sql": "SELECT a[1:2]",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a[:2]",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a[1:]",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a[:]",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT m[1].*",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"m\" does not exist"
+  },
+  {
+   "sql": "SELECT (a + b)[1]",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT (SELECT 1)[1]",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot subscript type integer because it does not support subscripting"
+  },
+  {
+   "sql": "SELECT a OPERATOR (myschema.+) b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT OPERATOR (myschema.+) b",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"b\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_OBJECT('k' : 1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_OBJECT()",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_OBJECT(a : b, c : d)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_OBJECT('a' : 1 ABSENT ON NULL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_OBJECT('a' : 1 WITH UNIQUE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_OBJECT(RETURNING TEXT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_OBJECT(RETURNING TEXT FORMAT JSON)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_OBJECT(RETURNING TEXT FORMAT JSON ENCODING UTF8)",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot set JSON encoding for non-bytea output types"
+  },
+  {
+   "sql": "SELECT JSON_ARRAY(1)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_ARRAY(1, 2)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_ARRAY(1 NULL ON NULL)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT JSON_ARRAY(1, 'x' FORMAT JSON)",
+   "verdict": "exec-error",
+   "message": "ERROR:  invalid input syntax for type json"
+  },
+  {
+   "sql": "SELECT JSON_ARRAY(SELECT a FROM t)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_ARRAY(SELECT a FROM t FORMAT JSON)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_ARRAY(SELECT a FROM t FORMAT JSON RETURNING TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_OBJECTAGG(k : v)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"k\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_OBJECTAGG(k : v WITH UNIQUE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"k\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_OBJECTAGG(k : v RETURNING TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"k\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_ARRAYAGG(a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_ARRAYAGG(v ORDER BY w)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"v\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_ARRAYAGG(v ORDER BY w ASC, x DESC NULLS LAST RETURNING jsonb)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"v\" does not exist"
+  },
+  {
+   "sql": "SELECT JSON_ARRAYAGG(a) FILTER (WHERE x > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS JSON",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS NOT JSON",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS JSON SCALAR",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS JSON ARRAY",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS JSON OBJECT",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT a IS JSON WITH UNIQUE",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE c IS NOT JSON ARRAY",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
    "sql": "SELECT a::real",
    "verdict": "exec-error",
    "message": "ERROR:  column \"a\" does not exist"
@@ -3423,11 +3713,6 @@
    "message": ""
   },
   {
-   "sql": "SELECT BIT '1'",
-   "verdict": "ok",
-   "message": ""
-  },
-  {
    "sql": "SELECT TIME '10:00'",
    "verdict": "ok",
    "message": ""
@@ -3443,31 +3728,6 @@
    "message": "ERROR:  type modifier is not allowed for type \"text\""
   },
   {
-   "sql": "SELECT JSON_OBJECT('a' : 1)",
-   "verdict": "ok",
-   "message": ""
-  },
-  {
-   "sql": "SELECT JSON_OBJECT()",
-   "verdict": "ok",
-   "message": ""
-  },
-  {
-   "sql": "SELECT JSON_ARRAY(1)",
-   "verdict": "ok",
-   "message": ""
-  },
-  {
-   "sql": "SELECT JSON_ARRAY(SELECT a FROM t)",
-   "verdict": "exec-error",
-   "message": "ERROR:  relation \"t\" does not exist"
-  },
-  {
-   "sql": "SELECT JSON_ARRAYAGG(a)",
-   "verdict": "exec-error",
-   "message": "ERROR:  column \"a\" does not exist"
-  },
-  {
    "sql": "SELECT f(VARIADIC x)",
    "verdict": "exec-error",
    "message": "ERROR:  column \"x\" does not exist"
@@ -3476,16 +3736,6 @@
    "sql": "SELECT f(a => 1)",
    "verdict": "exec-error",
    "message": "ERROR:  function f(a => integer) does not exist"
-  },
-  {
-   "sql": "SELECT a = ANY (ARRAY[1, 2])",
-   "verdict": "exec-error",
-   "message": "ERROR:  column \"a\" does not exist"
-  },
-  {
-   "sql": "SELECT a = ALL (ARRAY[1, 2])",
-   "verdict": "exec-error",
-   "message": "ERROR:  column \"a\" does not exist"
   },
   {
    "sql": "INSERT INTO t (a[1]) VALUES (1)",
