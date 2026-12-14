@@ -695,7 +695,7 @@
     （片 25）核验全覆盖零新增；约束侧 `WITH (storage parameters)` 五臂
     原位守门（上游同文案）。桩 319→226；语料 1,396→1,485
     （1,436 checked）
-  - [ ] **片 29.5 CoreYySType 大字段堆化（帧缩小工程，优先于片 30）**：
+  - [x] **片 29.5 CoreYySType 大字段堆化（帧缩小工程，优先于片 30）**（2026-12-14）：
     实测（2026-12-14）：`CoreYySType` 为 **struct**（上游 %union 的 Rust 镜像
     用 struct，字段共存）= **1,352 B**，30 字段中 10 个大字段
     （jexpr 152/range 136/ielem 136/windef 120/typnam 88/target·infer·
