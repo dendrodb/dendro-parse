@@ -24,10 +24,12 @@
 //! - `CREATE/DROP SCHEMA`（`CreateSchemaStmt`/OBJECT_SCHEMA；内嵌子语句形态
 //!   显式拒绝，IF NOT EXISTS 形态沿用上游文案）；
 //! - 拒绝面：`SET CATALOG`（上游同文案）、`SET TIME ZONE INTERVAL` 秒精度、
-//!   本片未译的 utility（TRUNCATE/MERGE/COPY/COMMENT ON/GRANT/REVOKE/
-//!   SECURITY LABEL/SET CONSTRAINTS/CHECKPOINT/CREATE EXTENSION/DATABASE/
-//!   ROLE/TABLESPACE/FUNCTION/TRIGGER/TYPE 等）在 `stmt:` 层显式拒绝；
-//!   CREATE SCHEMA 内嵌子语句拒绝。
+//!   本片未译的 utility（COMMENT ON/GRANT/REVOKE/SECURITY LABEL/CHECKPOINT/
+//!   CREATE EXTENSION/DATABASE/ROLE/TABLESPACE/FUNCTION/TRIGGER/TYPE 等）
+//!   在 `stmt:` 层显式拒绝；CREATE SCHEMA 内嵌子语句拒绝。
+//!   TRUNCATE/MERGE/COPY/SET CONSTRAINTS/REFRESH MATERIALIZED VIEW/DO 与
+//!   `CREATE RECURSIVE VIEW`/`CREATE TABLE … OF|LIKE` 已由第二十三片转正
+//!   （见 tests/pg_dml_utility_pa8_roundtrip.rs 与 ACTION-TRANSLATION §4.22）。
 //!
 //! `parse -> unparse -> parse` 的 AST（含字节位置）同构只对 canonical 输入
 //! 断言；非 canonical 输入（`BEGIN WORK`、`RELEASE SAVEPOINT` 等）单独断言
@@ -614,15 +616,13 @@ fn kept_rejects_with_spans() {
     assert_eq!((s, e), (19, 41));
 
     // 本片未译的 utility/DDL 族在 stmt: 层显式拒绝（不再静默空语句）。
+    // TRUNCATE/MERGE/COPY/SET CONSTRAINTS/REFRESH MATERIALIZED VIEW/DO 由
+    // 第二十三片转正（tests/pg_dml_utility_pa8_roundtrip.rs）。
     for (sql, msg) in [
-        ("TRUNCATE t", "TRUNCATE is not supported"),
-        ("MERGE INTO t USING u ON true WHEN MATCHED THEN DELETE", "MERGE is not supported"),
-        ("COPY t TO STDOUT", "COPY is not supported"),
         ("COMMENT ON TABLE t IS 'x'", "COMMENT ON is not supported"),
         ("GRANT SELECT ON t TO PUBLIC", "GRANT is not supported"),
         ("REVOKE SELECT ON t FROM PUBLIC", "REVOKE is not supported"),
         ("SECURITY LABEL ON TABLE t IS 'x'", "SECURITY LABEL is not supported"),
-        ("SET CONSTRAINTS ALL DEFERRED", "SET CONSTRAINTS is not supported"),
         ("CHECKPOINT", "CHECKPOINT is not supported"),
         ("CREATE EXTENSION pgcrypto", "CREATE EXTENSION is not supported"),
         ("CREATE DATABASE d1", "CREATE DATABASE is not supported"),
@@ -633,8 +633,6 @@ fn kept_rejects_with_spans() {
         ("DROP FUNCTION f", "DROP FUNCTION/PROCEDURE is not supported"),
         ("CREATE TRIGGER tr AFTER INSERT ON t EXECUTE FUNCTION f()", "CREATE TRIGGER is not supported"),
         ("CREATE TYPE t1 AS (a int)", "CREATE TYPE/OPERATOR/AGGREGATE/COLLATION is not supported"),
-        ("REFRESH MATERIALIZED VIEW mv", "REFRESH MATERIALIZED VIEW is not supported"),
-        ("DO $$ BEGIN END $$", "DO is not supported"),
         ("REINDEX TABLE t", "REINDEX is not supported"),
         ("CLUSTER t", "CLUSTER is not supported"),
         ("LOAD 'lib'", "LOAD is not supported"),

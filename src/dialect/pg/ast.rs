@@ -267,6 +267,31 @@ pub enum Node {
     JsonArrayAgg(Box<JsonArrayAgg>),
     /// `expr IS [NOT] JSON …` 谓词（`JsonIsPredicate`，第二十二片）。
     JsonIsPredicate(Box<JsonIsPredicate>),
+    /// `MERGE INTO … USING … ON … WHEN …`（`MergeStmt` + `MergeWhenClause`，
+    /// 第二十三片）。
+    MergeStmt(Box<MergeStmt>),
+    /// `MERGE` 的 `WHEN [NOT] MATCHED [AND …] THEN …` 分支
+    /// （`MergeWhenClause`，仅作为 `MergeStmt.mergeWhenClauses` 元素出现，
+    /// 第二十三片）。
+    MergeWhenClause(Box<MergeWhenClause>),
+    /// `TRUNCATE [TABLE] …`（`TruncateStmt`，第二十三片）。
+    TruncateStmt(Box<TruncateStmt>),
+    /// `COPY … FROM|TO …`（`CopyStmt`，第二十三片；文件 IO/STDIN 只在 AST
+    /// 层镜像，wire 执行语义未支持——PA8 讨论项 1）。
+    CopyStmt(Box<CopyStmt>),
+    /// `CALL proc(args)`（`CallStmt`，第二十三片）。
+    CallStmt(Box<CallStmt>),
+    /// `DO [LANGUAGE x] $$body$$`（`DoStmt`，第二十三片；体不解析——PA8
+    /// 讨论项 2）。
+    DoStmt(Box<DoStmt>),
+    /// `REFRESH MATERIALIZED VIEW …`（`RefreshMatViewStmt`，第二十三片）。
+    RefreshMatViewStmt(Box<RefreshMatViewStmt>),
+    /// `CREATE TABLE … (LIKE tbl INCLUDING …)`（`TableLikeClause`，
+    /// `CreateStmt.tableElts` 元素，第二十三片）。
+    TableLikeClause(Box<TableLikeClause>),
+    /// `SET CONSTRAINTS … {DEFERRED|IMMEDIATE}`（`ConstraintsSetStmt`，
+    /// 第二十三片）。
+    ConstraintsSetStmt(Box<ConstraintsSetStmt>),
 }
 
 impl Node {
@@ -2692,13 +2717,181 @@ pub struct JsonIsPredicate {
     pub location: i32,
 }
 
+/// 上游 `CmdType`（`nodes.h`；本仓只用 `MergeWhenClause.commandType` 的
+/// 判别值，全枚举照抄以保持镜像）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CmdType {
+    /// `CMD_UNKNOWN`。
+    #[default]
+    Unknown,
+    /// `CMD_SELECT`。
+    Select,
+    /// `CMD_UPDATE`。
+    Update,
+    /// `CMD_INSERT`。
+    Insert,
+    /// `CMD_DELETE`。
+    Delete,
+    /// `CMD_UTILITY`。
+    Utility,
+    /// `CMD_NOTHING`（`MERGE … WHEN … THEN DO NOTHING`）。
+    Nothing,
+    /// `CMD_MERGE`。
+    Merge,
+}
+
+/// PG `MergeStmt`（PG15+ `MERGE`，REL_16_16 `parsenodes.h`，第二十三片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MergeStmt {
+    /// `relation`（目标关系，`relation_expr_opt_alias`，含可选别名）。
+    pub relation: RangeVar,
+    /// `sourceRelation`（`USING` 的源，`table_ref` 产物：
+    /// `RangeVar` / 子查询 / 函数表等 `Node`）。
+    pub source: Box<Node>,
+    /// `joinCondition`（`ON` 条件；对应上游 `Node *`）。
+    pub join_condition: Box<Node>,
+    /// `mergeWhenClauses`（`MergeWhenClause` 列表，语法顺序）。
+    pub merge_when_list: Vec<Node>,
+    /// `withClause`（`WITH …`；无则 `Node::Empty`）。
+    pub with_clause: Box<Node>,
+}
+
+/// PG `MergeWhenClause`（`WHEN [NOT] MATCHED [AND …] THEN …` 分支，
+/// REL_16_16 `parsenodes.h`；字段与上游一一对应）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MergeWhenClause {
+    /// `matched`（`MATCHED` = true / `NOT MATCHED` = false）。
+    pub matched: bool,
+    /// `commandType`（`CMD_UPDATE`/`CMD_INSERT`/`CMD_DELETE`/`CMD_NOTHING`）。
+    pub command_type: CmdType,
+    /// `override`（`OVERRIDING {USER|SYSTEM} VALUE`；仅 INSERT 形态；
+    /// Rust 保留字，按 raw identifier 承载上游字段名）。
+    pub r#override: OverridingKind,
+    /// `condition`（`AND cond` 的附加条件；未书写为 `Node::Empty`）。
+    pub condition: Box<Node>,
+    /// `targetList`（`UPDATE SET …` 的赋值列表；其余形态为空）。
+    pub target_list: Vec<Node>,
+    /// `values`（`INSERT [cols] VALUES (…)` 的值列表；其余形态为空）。
+    pub values: Vec<Node>,
+}
+
+/// PG `TruncateStmt`（`TRUNCATE [TABLE] …`，第二十三片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TruncateStmt {
+    /// `relations`（目标关系列表，元素为 `Node::RangeVar`）。
+    pub relations: Vec<Node>,
+    /// `restart_seqs`（`RESTART IDENTITY` / 缺省 `CONTINUE IDENTITY`）。
+    pub restart_seqs: bool,
+    /// `behavior`（`CASCADE|RESTRICT`；缺省 `Restrict`）。
+    pub behavior: DropBehavior,
+}
+
+/// PG `CopyStmt`（`COPY … FROM|TO …`，第二十三片）。
+///
+/// **PA8 讨论项 1**：文件 IO / `STDIN`/`STDOUT` / `PROGRAM` 只做 AST 镜像与
+/// canonical unparse，wire 执行语义（服务端读写文件/管道）未支持。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CopyStmt {
+    /// `relation`（表形态的目标关系；`COPY (query) TO …` 形态为 `None`）。
+    pub relation: Option<Box<RangeVar>>,
+    /// `query`（`COPY (query) TO …` 的子查询；表形态为 `Node::Empty`）。
+    pub query: Box<Node>,
+    /// `attlist`（`COPY t (col, …)` 的列名列表，元素为 `Node::String`）。
+    pub attlist: Vec<Node>,
+    /// `is_from`（`FROM` = true / `TO` = false）。
+    pub is_from: bool,
+    /// `is_program`（`PROGRAM 'cmd'`）。
+    pub is_program: bool,
+    /// `filename`（文件路径；`STDIN`/`STDOUT` 为 `None`）。
+    pub filename: Option<String>,
+    /// `options`（新旧两种选项语法统一为 `DefElem` 列表：`opt_binary` /
+    /// `copy_delimiter` 的产物在前，`copy_options` 的产物在后）。
+    pub options: Vec<Node>,
+    /// `whereClause`（`COPY … FROM … WHERE …`；无则 `Node::Empty`）。
+    pub where_clause: Box<Node>,
+}
+
+/// PG `CallStmt`（`CALL proc(args)`，第二十三片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CallStmt {
+    /// `funccall`（`func_application` 产物）。
+    pub func_call: Box<Node>,
+}
+
+/// PG `DoStmt`（`DO [LANGUAGE x] $$body$$`，第二十三片）。
+///
+/// **PA8 讨论项 2**：体不解析——`DefElem("as", …)` 的 arg 为原文
+/// `A_Const`/字符串（上游 `makeString`），字段与上游 `DefElem` 一致。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DoStmt {
+    /// `args`（`dostmt_opt_list`：`DefElem` 列表——`"as"` = 体、
+    /// `"language"` = 语言名）。
+    pub args: Vec<Node>,
+}
+
+/// PG `RefreshMatViewStmt`（`REFRESH MATERIALIZED VIEW …`，第二十三片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RefreshMatViewStmt {
+    /// `concurrent`（`CONCURRENTLY`）。
+    pub concurrent: bool,
+    /// `relation`（目标物化视图）。
+    pub relation: RangeVar,
+    /// `skipData`（`WITH NO DATA`；`WITH DATA`/缺省为 false）。
+    pub skip_data: bool,
+}
+
+/// `CREATE_TABLE_LIKE_*` 位掩码（PG16 `parsenodes.h` 的
+/// `TableLikeOption` 枚举；`TableLikeClause.options`）。
+pub const CREATE_TABLE_LIKE_COMMENTS: i64 = 1 << 0;
+/// `CREATE_TABLE_LIKE_COMPRESSION`。
+pub const CREATE_TABLE_LIKE_COMPRESSION: i64 = 1 << 1;
+/// `CREATE_TABLE_LIKE_CONSTRAINTS`。
+pub const CREATE_TABLE_LIKE_CONSTRAINTS: i64 = 1 << 2;
+/// `CREATE_TABLE_LIKE_DEFAULTS`。
+pub const CREATE_TABLE_LIKE_DEFAULTS: i64 = 1 << 3;
+/// `CREATE_TABLE_LIKE_GENERATED`。
+pub const CREATE_TABLE_LIKE_GENERATED: i64 = 1 << 4;
+/// `CREATE_TABLE_LIKE_IDENTITY`。
+pub const CREATE_TABLE_LIKE_IDENTITY: i64 = 1 << 5;
+/// `CREATE_TABLE_LIKE_INDEXES`。
+pub const CREATE_TABLE_LIKE_INDEXES: i64 = 1 << 6;
+/// `CREATE_TABLE_LIKE_STATISTICS`。
+pub const CREATE_TABLE_LIKE_STATISTICS: i64 = 1 << 7;
+/// `CREATE_TABLE_LIKE_STORAGE`。
+pub const CREATE_TABLE_LIKE_STORAGE: i64 = 1 << 8;
+/// `CREATE_TABLE_LIKE_ALL`（上游 `PG_INT32_MAX`——注意不是九位按位或）。
+pub const CREATE_TABLE_LIKE_ALL: i64 = i32::MAX as i64;
+
+/// PG `TableLikeClause`（`CREATE TABLE … (LIKE tbl [INCLUDING|EXCLUDING …])`，
+/// 第二十三片）。上游 `options` 为位掩码，镜像保持位掩码（canonical unparse
+/// 把有效位全列出）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableLikeClause {
+    /// `relation`（被 LIKE 的表）。
+    pub relation: RangeVar,
+    /// `options`（`CREATE_TABLE_LIKE_*` 位掩码；`INCLUDING` 置位、
+    /// `EXCLUDING` 清位）。
+    pub options: i64,
+}
+
+/// PG `ConstraintsSetStmt`（`SET CONSTRAINTS … {DEFERRED|IMMEDIATE}`，
+/// 第二十三片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ConstraintsSetStmt {
+    /// `constraints`（约束名列表，元素为 `Node::RangeVar`；`ALL` 为空列表）。
+    pub constraints: Vec<Node>,
+    /// `deferred`（`DEFERRED` = true / `IMMEDIATE` = false）。
+    pub deferred: bool,
+}
+
 /// PG `CreateStmt`（`CREATE TABLE`）。
 ///
 /// 第二十一片起支持 `CREATE [GLOBAL|LOCAL] TEMPORARY|UNLOGGED TABLE
 /// [IF NOT EXISTS] tbl (col …, 约束 …) [INHERITS (…)]
 /// [PARTITION BY {RANGE|LIST|HASH} (…)] [USING am] [ON COMMIT …]
-/// [TABLESPACE name]` 与 `… tbl PARTITION OF parent [FOR VALUES …|DEFAULT]`
-/// （`OF type` 形态仍显式拒绝；`WITH (reloptions)` 保持拒绝）。
+/// [TABLESPACE name]`、`… tbl PARTITION OF parent [FOR VALUES …|DEFAULT]`
+/// 与第二十三片的 `… tbl OF type [(typed elements)] …`
+/// （`WITH (reloptions)` 保持拒绝）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreateStmt {
     /// `relation`（目标表；`inh = true`，无别名）。
@@ -2710,7 +2903,9 @@ pub struct CreateStmt {
     pub inh_relations: Vec<Node>,
     /// `partspec`（`PARTITION BY`；缺省 `Node::Empty`）。
     pub part_spec: Box<Node>,
-    /// `ofTypename`（`CREATE TABLE … OF type`；显式拒绝，恒 `None`）。
+    /// `ofTypename`（`CREATE TABLE … OF type`；`makeTypeNameFromNameList`
+    /// 产物——`names` 为单个点分字符串，`location` 指向类型名；其余形态
+    /// 恒 `None`）。
     pub of_typename: Option<TypeName>,
     /// `constraints`（`CREATE TABLE … (LIKE …)` 之外的额外约束；恒为空）。
     pub constraints: Vec<Node>,
@@ -2989,14 +3184,22 @@ pub struct CreateTableAsStmt {
     pub if_not_exists: bool,
 }
 
-/// PG `ViewStmt`（`CREATE [OR REPLACE] VIEW`）。
+/// PG `ViewStmt`（`CREATE [OR REPLACE] [RECURSIVE] VIEW`）。
+///
+/// `RECURSIVE VIEW`（第二十三片）上游无标记——`makeRecursiveViewSelect`
+/// 把递归形态改写成 `WITH RECURSIVE v (cols) AS query SELECT cols FROM v`
+/// 塞进 `query`。本镜像照抄该改写（`query` 持有合成 SELECT），另加
+/// `recursive` 布尔保留书写形态（受控偏差：上游 AST 无此字段，canonical
+/// unparse 需要它还原 `CREATE RECURSIVE VIEW` 而不是合成的 WITH 文本），
+/// 见 DEVIATIONS D-43。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewStmt {
     /// `view`（目标视图；`relpersistence` 恒 `'p'`）。
     pub view: RangeVar,
     /// `aliases`（列别名；元素为 `Node::String`）。
     pub aliases: Vec<Node>,
-    /// `query`（`SelectStmt`）。
+    /// `query`（`SelectStmt`；`RECURSIVE VIEW` 形态为 `makeRecursiveViewSelect`
+    /// 的合成产物）。
     pub query: Box<Node>,
     /// `replace`（`OR REPLACE`）。
     pub replace: bool,
@@ -3004,6 +3207,9 @@ pub struct ViewStmt {
     pub options: Vec<Node>,
     /// `withCheckOption`（`CHECK OPTION`；显式拒绝，恒 `0`）。
     pub with_check_option: i32,
+    /// `recursive`（`CREATE [OR REPLACE] RECURSIVE VIEW`；受控偏差，上游
+    /// AST 无此字段——见上）。
+    pub recursive: bool,
 }
 
 /// PG `RenameStmt`（本片只构造 `ALTER TABLE … RENAME TO` /
@@ -3790,6 +3996,29 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::JsonArrayAgg(_)
         | Node::JsonIsPredicate(_) => false,
         Node::JsonArrayQueryConstructor(j) => query_references_relation(&j.query, name),
+        // 第二十三片：utility/DML 补充——MERGE 的源是 `table_ref` 产物
+        // （可含子查询），递归检查；其余语句不携带查询形态的 FROM。
+        Node::MergeStmt(m) => {
+            query_references_relation(&m.source, name)
+                || query_references_relation(&m.join_condition, name)
+                || m.merge_when_list
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+        }
+        Node::MergeWhenClause(c) => {
+            query_references_relation(&c.condition, name)
+                || c.target_list
+                    .iter()
+                    .any(|n| query_references_relation(n, name))
+                || c.values.iter().any(|n| query_references_relation(n, name))
+        }
+        Node::TruncateStmt(_)
+        | Node::CopyStmt(_)
+        | Node::CallStmt(_)
+        | Node::DoStmt(_)
+        | Node::RefreshMatViewStmt(_)
+        | Node::TableLikeClause(_)
+        | Node::ConstraintsSetStmt(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

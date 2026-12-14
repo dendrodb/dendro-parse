@@ -522,3 +522,40 @@
   字段落位（`tableSpaceName` 此前恒 `None`，本片补齐避免静默丢）；
   `CreateTableAsStmt` 的 unparse 对这些字段维持 unsupported 标记
   （CTAS 子句不在本片 canonical 面内）。
+
+## D-43 PG 第二十三片（DML/utility 补充）：受控偏差与受控限制
+
+- **`ViewStmt.recursive` 额外字段**：上游无递归视图标记——`CREATE
+  RECURSIVE VIEW v (cols) AS query` 的语法糖由 `makeRecursiveViewSelect`
+  改写为合成 `WITH RECURSIVE v (cols) AS query SELECT cols FROM v` 塞进
+  `ViewStmt.query`（合成位置全 `-1`）。本镜像照抄该改写，另加
+  `recursive: bool` 字段保留书写形态：canonical unparse 据此从合成 CTE
+  抽回 `ctequery` 还原 `CREATE RECURSIVE VIEW` 书写文本（渲染合成文本
+  时 `location = -1` 无法在 reparse 中复现，AST 位置同构会被破坏）。
+  字段为 additive（带 `Default`），消费方 match 不受影响。
+- **COPY 选项的 canonical 形态**：新旧两种书写语法在 AST 层统一为
+  `DefElem` 列表（上游同构），书写形态不可区分，canonical unparse 统一
+  按旧式语法渲染（`BINARY` 前缀/`CSV`/`DELIMITERS`/`NULL AS`/`HEADER`/
+  `FREEZE`/`QUOTE AS`/`ESCAPE AS`/`FORCE QUOTE|NOT NULL|NULL`/`ENCODING`）。
+  泛型裸写布尔选项（`WITH (HEADER)`，arg = NULL）与旧式 `HEADER`
+  （arg = `makeBoolean(true)`）AST 不同但语义等价（上游
+  transformCopyOptions 同把 NULL 当 true），canonical 化为旧式关键字——
+  两种 AST 经 canonical 文本后收敛为旧式 AST。泛型显式字符串参数
+  （`HEADER false`）、未知 defname、数值/嵌套列表参数等改写不出旧式语法
+  的形态 unparse 输出 `/* unsupported: COPY option shape */`（不在
+  canonical 面）。
+- **RECURSIVE VIEW 的 CHECK OPTION 文案**：上游对 recursive 视图的
+  `WITH CHECK OPTION` 有专属文案（`WITH CHECK OPTION not supported on
+  recursive views`）；本镜像 `opt_check_option` 规则先于 ViewStmt 臂
+  YYERROR（`WITH CHECK OPTION is not supported`），recursive 专属文案
+  不可达——所有视图形态统一规则层文案，属既有口径的延伸。
+- **MERGE 的 EXPLAIN/PREPARE 白名单未扩**：`ExplainStmt`/`PrepareStmt`
+  的可解释/可预备白名单（Select/Insert/Update/Delete/DeclareCursor/
+  Execute）本片未加入 `MergeStmt`（虽 MERGE 已转正）——`EXPLAIN MERGE
+  …`/`PREPARE … AS MERGE …` 维持 `EXPLAIN|PREPARE of this statement form
+  is not supported` 拒绝，PA8 后续片候选。
+- **`CREATE TABLE … OF type` 的 `ofTypename.names`**：上游
+  `makeTypeNameFromNameList` 产出 `makeTypeName(NameListToString(names))`
+  ——`names` 是**单个点分字符串**（非名字列表）；本镜像逐字段照抄
+  （`names = [String("s.typ")]`），消费方渲染按 `name_parts().join(".")`
+  还原。

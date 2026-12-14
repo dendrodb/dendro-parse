@@ -1801,3 +1801,442 @@ pub fn json_is_predicate(
     let format = ast::make_json_format(ast::JsonFormatType::Default, ast::JsonEncoding::Default, -1);
     ast::make_json_is_predicate(expr, format, item_type, unique_keys, loc)
 }
+
+// ---- 第二十三片：DML/utility 补充（MERGE / TRUNCATE / COPY / CALL / DO /
+// ---- 物化视图 / RECURSIVE VIEW / OF type / LIKE / SET CONSTRAINTS）------
+
+/// `MergeStmt: opt_with_clause MERGE INTO relation_expr_opt_alias USING
+/// table_ref ON a_expr merge_when_list`。
+pub fn merge_stmt(
+    frame: &mut Frame,
+    with_slot: usize,
+    rel_slot: usize,
+    source_slot: usize,
+    cond_slot: usize,
+    whens_slot: usize,
+) -> Node {
+    let mut n = ast::MergeStmt::default();
+    n.with_clause = match frame[with_slot - 1].with.take() {
+        Some(node) => node,
+        None => Box::new(ast::Node::Empty),
+    };
+    n.relation = range_at(frame, rel_slot);
+    n.source = Box::new(node_at(frame, source_slot));
+    n.join_condition = Box::new(node_at(frame, cond_slot));
+    n.merge_when_list = list_at(frame, whens_slot);
+    Node::MergeStmt(Box::new(n))
+}
+
+/// `merge_when_clause` 的 UPDATE/DELETE/INSERT 形态：命令分支已由
+/// `merge_update`/`merge_when_command`/`merge_insert` 构造，本步补
+/// `matched`/`condition`（上游 `$n->matched = …; $n->condition = $m;`）。
+/// 非 `MergeWhenClause` 产物返回 `None` 供动作侧拒绝。
+pub fn merge_when_matched(
+    frame: &mut Frame,
+    matched: bool,
+    cmd_slot: usize,
+    cond_slot: usize,
+) -> Option<Node> {
+    let mut node = node_at(frame, cmd_slot);
+    match node {
+        Node::MergeWhenClause(ref mut n) => {
+            n.matched = matched;
+            n.condition = Box::new(node_at(frame, cond_slot));
+            Some(node)
+        }
+        _ => None,
+    }
+}
+
+/// `merge_when_clause` 的 `DO NOTHING` 形态（上游现造 `MergeWhenClause`）。
+pub fn merge_when_nothing(frame: &mut Frame, matched: bool, cond_slot: usize) -> Node {
+    let mut n = ast::MergeWhenClause::default();
+    n.matched = matched;
+    n.command_type = ast::CmdType::Nothing;
+    n.condition = Box::new(node_at(frame, cond_slot));
+    Node::MergeWhenClause(Box::new(n))
+}
+
+/// `merge_delete: DELETE_P` 与 `merge_insert: INSERT DEFAULT VALUES`
+/// 共用的无载荷命令分支（`targetList = NIL; values = NIL`）。
+pub fn merge_when_command(command_type: ast::CmdType) -> Node {
+    let mut n = ast::MergeWhenClause::default();
+    n.command_type = command_type;
+    Node::MergeWhenClause(Box::new(n))
+}
+
+/// `merge_update: UPDATE SET set_clause_list`。
+pub fn merge_update(frame: &mut Frame, set_slot: usize) -> Node {
+    let mut n = ast::MergeWhenClause::default();
+    n.command_type = ast::CmdType::Update;
+    n.target_list = list_at(frame, set_slot);
+    Node::MergeWhenClause(Box::new(n))
+}
+
+/// `merge_insert` 的四个 VALUES 形态 + `INSERT DEFAULT VALUES` 之外的
+/// 载荷组合（`None` 槽位 = 该形态无该字段）。
+pub fn merge_insert(
+    frame: &mut Frame,
+    override_slot: Option<usize>,
+    cols_slot: Option<usize>,
+    values_slot: Option<usize>,
+) -> Node {
+    let mut n = ast::MergeWhenClause::default();
+    n.command_type = ast::CmdType::Insert;
+    if let Some(s) = override_slot {
+        n.r#override = ast::OverridingKind::from_code(ival_at(frame, s));
+    }
+    if let Some(s) = cols_slot {
+        n.target_list = list_at(frame, s);
+    }
+    if let Some(s) = values_slot {
+        n.values = list_at(frame, s);
+    }
+    Node::MergeWhenClause(Box::new(n))
+}
+
+/// `TruncateStmt: TRUNCATE opt_table relation_expr_list opt_restart_seqs
+/// opt_drop_behavior`。
+pub fn truncate_stmt(
+    frame: &mut Frame,
+    rels_slot: usize,
+    restart_slot: usize,
+    behavior_slot: usize,
+) -> Node {
+    let mut n = ast::TruncateStmt::default();
+    n.relations = list_at(frame, rels_slot);
+    n.restart_seqs = bool_at(frame, restart_slot);
+    n.behavior = frame[behavior_slot - 1].dbehavior;
+    Node::TruncateStmt(Box::new(n))
+}
+
+/// `CopyStmt` 表形态（`COPY [BINARY] rel [(cols)] FROM|TO … [WHERE …]`）：
+/// 三个选项来源按上游顺序拼接（`opt_binary` → `copy_delimiter` →
+/// `copy_options`）。
+#[allow(clippy::too_many_arguments)]
+pub fn copy_stmt_table(
+    frame: &mut Frame,
+    rel_slot: usize,
+    cols_slot: usize,
+    from_slot: usize,
+    prog_slot: usize,
+    file_slot: usize,
+    delim_slot: usize,
+    where_slot: usize,
+    binary_slot: usize,
+    options_slot: usize,
+) -> Result<Node, (&'static str, usize)> {
+    let mut n = ast::CopyStmt::default();
+    let mut rel = range_at(frame, rel_slot);
+    rel.inh = true;
+    n.relation = Some(Box::new(rel));
+    n.attlist = list_at(frame, cols_slot);
+    n.is_from = bool_at(frame, from_slot);
+    n.is_program = bool_at(frame, prog_slot);
+    let file = str_at(frame, file_slot);
+    if !file.is_empty() {
+        n.filename = Some(file);
+    }
+    if n.is_program && n.filename.is_none() {
+        return Err(("STDIN/STDOUT not allowed with PROGRAM", file_slot));
+    }
+    let where_clause = node_at(frame, where_slot);
+    if !n.is_from && !where_clause.is_empty() {
+        return Err(("WHERE clause not allowed with COPY TO", where_slot));
+    }
+    n.where_clause = Box::new(where_clause);
+    let mut options = Vec::new();
+    let binary = node_at(frame, binary_slot);
+    if !binary.is_empty() {
+        options.push(binary);
+    }
+    let delim = node_at(frame, delim_slot);
+    if !delim.is_empty() {
+        options.push(delim);
+    }
+    options.extend(list_at(frame, options_slot));
+    n.options = options;
+    Ok(Node::CopyStmt(Box::new(n)))
+}
+
+/// `CopyStmt` 子查询形态（`COPY (query) TO …`）。
+pub fn copy_stmt_query(
+    frame: &mut Frame,
+    query_slot: usize,
+    prog_slot: usize,
+    file_slot: usize,
+    options_slot: usize,
+) -> Result<Node, (&'static str, usize)> {
+    let mut n = ast::CopyStmt::default();
+    n.query = Box::new(node_at(frame, query_slot));
+    n.is_from = false;
+    n.is_program = bool_at(frame, prog_slot);
+    let file = str_at(frame, file_slot);
+    if !file.is_empty() {
+        n.filename = Some(file);
+    }
+    if n.is_program && n.filename.is_none() {
+        return Err(("STDIN/STDOUT not allowed with PROGRAM", file_slot));
+    }
+    n.options = list_at(frame, options_slot);
+    Ok(Node::CopyStmt(Box::new(n)))
+}
+
+/// `makeDefElem(name, makeString(value), @loc)`（COPY 旧式字符串选项）。
+pub fn copy_flag_option(name: &str, value: &str, loc: i32) -> Node {
+    ast::make_def_elem(name, Node::String(value.to_string()), loc)
+}
+
+/// `makeDefElem(name, makeBoolean(v), @loc)`（FREEZE / HEADER）。
+pub fn copy_bool_option(name: &str, v: bool, loc: i32) -> Node {
+    ast::make_def_elem(name, ast::make_boolean(v), loc)
+}
+
+/// `makeDefElem(name, makeString($s), @loc)`（槽位版：DELIMITER/NULL/QUOTE/
+/// ESCAPE/ENCODING 与 DO 的 as/language 共用）。
+pub fn copy_str_option(frame: &mut Frame, slot: usize, name: &str, loc: i32) -> Node {
+    let s = str_at(frame, slot);
+    ast::make_def_elem(name, Node::String(s), loc)
+}
+
+/// `makeDefElem(name, (Node *) $list, @loc)`（FORCE QUOTE/NOT NULL/NULL 的
+/// 列名列表形态）。
+pub fn copy_list_option_at(frame: &mut Frame, name: &str, slot: usize, loc: i32) -> Node {
+    let items = list_at(frame, slot);
+    ast::make_def_elem(name, Node::List(items), loc)
+}
+
+/// `makeDefElem(name, makeNode(A_Star), @loc)`（`FORCE QUOTE *`）。
+pub fn copy_star_option(name: &str, loc: i32) -> Node {
+    ast::make_def_elem(name, Node::AStar, loc)
+}
+
+/// `copy_generic_opt_elem: ColLabel copy_generic_opt_arg`
+/// （`makeDefElem($1, $2, @1)`）。
+pub fn copy_generic_opt_elem(frame: &mut Frame, name_slot: usize, arg_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    let arg = node_at(frame, arg_slot);
+    ast::make_def_elem(&name, arg, loc)
+}
+
+/// `ConstraintsSetStmt: SET CONSTRAINTS constraints_set_list
+/// constraints_set_mode`（`ALL` 的空列表 = 上游 NIL）。
+pub fn constraints_set(frame: &mut Frame, list_slot: usize, mode_slot: usize) -> Node {
+    let mut n = ast::ConstraintsSetStmt::default();
+    n.constraints = list_at(frame, list_slot);
+    n.deferred = bool_at(frame, mode_slot);
+    Node::ConstraintsSetStmt(Box::new(n))
+}
+
+/// `CallStmt: CALL func_application`。
+pub fn call_stmt(frame: &mut Frame, func_slot: usize) -> Node {
+    let mut n = ast::CallStmt::default();
+    n.func_call = Box::new(node_at(frame, func_slot));
+    Node::CallStmt(Box::new(n))
+}
+
+/// `DoStmt: DO dostmt_opt_list`。
+pub fn do_stmt(frame: &mut Frame, args_slot: usize) -> Node {
+    let mut n = ast::DoStmt::default();
+    n.args = list_at(frame, args_slot);
+    Node::DoStmt(Box::new(n))
+}
+
+/// `create_mv_target: qualified_name opt_column_list
+/// table_access_method_clause opt_reloptions OptTableSpace`（`IntoClause`，
+/// `viewQuery = NULL` / `skipData = false` / `onCommit = NOOP`）。
+pub fn create_mv_target(
+    frame: &mut Frame,
+    rel_slot: usize,
+    cols_slot: usize,
+    am_slot: usize,
+    opts_slot: usize,
+    tsp_slot: usize,
+) -> Option<Box<Node>> {
+    let mut rel = range_at(frame, rel_slot);
+    rel.inh = true;
+    let am = str_at(frame, am_slot);
+    let tsp = str_at(frame, tsp_slot);
+    let mut into = ast::IntoClause::default();
+    into.rel = rel;
+    into.col_names = list_at(frame, cols_slot);
+    into.access_method = if am.is_empty() { None } else { Some(am) };
+    into.options = list_at(frame, opts_slot);
+    into.on_commit = ast::OnCommitAction::Noop;
+    into.table_space_name = if tsp.is_empty() { None } else { Some(tsp) };
+    into.view_query = Box::new(ast::Node::Empty);
+    into.skip_data = false;
+    Some(Box::new(Node::IntoClause(Box::new(into))))
+}
+
+/// `CreateMatViewStmt`（上游 cram 进 `CreateTableAsStmt`：
+/// `objtype = OBJECT_MATVIEW`，`relpersistence`/`skipData` 塞进 IntoClause）。
+/// `into` 槽非 `IntoClause` 时返回错误供动作侧拒绝（语法上不可达）。
+pub fn create_matview(
+    frame: &mut Frame,
+    persistence_slot: usize,
+    into_slot: usize,
+    query_slot: usize,
+    with_data_slot: usize,
+    if_not_exists: bool,
+) -> Result<Node, &'static str> {
+    let into = match frame[into_slot - 1].into.take() {
+        Some(node) => match *node {
+            ast::Node::IntoClause(b) => *b,
+            _ => return Err("CREATE MATERIALIZED VIEW target is not supported"),
+        },
+        None => return Err("CREATE MATERIALIZED VIEW target is not supported"),
+    };
+    let mut into = into;
+    into.rel.relpersistence = ival_at(frame, persistence_slot) as u8 as char;
+    into.skip_data = !bool_at(frame, with_data_slot);
+    let mut n = ast::CreateTableAsStmt::default();
+    n.query = Box::new(node_at(frame, query_slot));
+    n.into = Box::new(ast::Node::IntoClause(Box::new(into)));
+    n.objtype = ast::ObjectType::MatView;
+    n.is_select_into = false;
+    n.if_not_exists = if_not_exists;
+    Ok(Node::CreateTableAsStmt(Box::new(n)))
+}
+
+/// `RefreshMatViewStmt: REFRESH MATERIALIZED VIEW opt_concurrently
+/// qualified_name opt_with_data`。
+pub fn refresh_matview(
+    frame: &mut Frame,
+    concurrent_slot: usize,
+    rel_slot: usize,
+    with_data_slot: usize,
+) -> Node {
+    let mut rel = range_at(frame, rel_slot);
+    rel.inh = true;
+    let mut n = ast::RefreshMatViewStmt::default();
+    n.concurrent = bool_at(frame, concurrent_slot);
+    n.relation = rel;
+    n.skip_data = !bool_at(frame, with_data_slot);
+    Node::RefreshMatViewStmt(Box::new(n))
+}
+
+/// 上游 `makeRecursiveViewSelect(relname, aliases, query)`（gram.y）：
+/// `WITH RECURSIVE relname (aliases) AS query SELECT alias, … FROM relname`。
+/// 全部合成位置为 `-1`（上游 `makeColumnRef(…, NIL, -1, 0)` 等）。
+fn recursive_view_select(relname: &str, aliases: &[Node], query: Node) -> Node {
+    let mut cte = ast::CommonTableExpr::default();
+    cte.ctename = relname.to_string();
+    cte.aliascolnames = aliases.to_vec();
+    cte.ctematerialized = ast::CTEMaterialize::Default;
+    cte.ctequery = Box::new(query);
+    cte.location = -1;
+    let mut w = ast::WithClause::default();
+    w.recursive = true;
+    w.ctes = vec![ast::Node::CommonTableExpr(Box::new(cte))];
+    w.location = -1;
+    let mut tl = Vec::with_capacity(aliases.len());
+    for a in aliases {
+        let Node::String(col) = a else {
+            continue;
+        };
+        let mut cr = ast::ColumnRef::default();
+        cr.fields = vec![Node::String(col.clone())];
+        cr.location = -1;
+        let mut rt = ast::ResTarget::default();
+        rt.val = Box::new(Node::ColumnRef(cr));
+        rt.location = -1;
+        tl.push(ast::Node::ResTarget(rt));
+    }
+    let mut rv = ast::RangeVar::default();
+    rv.relname = relname.to_string();
+    rv.inh = true;
+    rv.location = -1;
+    let mut s = ast::SelectStmt::default();
+    s.with_clause = Box::new(ast::Node::WithClause(Box::new(w)));
+    s.target_list = tl;
+    s.from_clause = vec![ast::Node::RangeVar(rv)];
+    Node::SelectStmt(Box::new(s))
+}
+
+/// `CREATE [OR REPLACE] [OptTemp] RECURSIVE VIEW qname '(' columnList ')'
+/// opt_reloptions AS SelectStmt opt_check_option`（`makeRecursiveViewSelect`
+/// 改写 + 本镜像的 `ViewStmt.recursive` 标记，见 DEVIATIONS D-43）。
+pub fn recursive_view_stmt(
+    frame: &mut Frame,
+    name_slot: usize,
+    cols_slot: usize,
+    query_slot: usize,
+    replace: bool,
+) -> Node {
+    let mut view = range_at(frame, name_slot);
+    view.relpersistence = 'p';
+    let aliases = list_at(frame, cols_slot);
+    let relname = view.relname.clone();
+    let query = node_at(frame, query_slot);
+    let mut n = ast::ViewStmt::default();
+    n.view = view;
+    n.aliases = aliases.clone();
+    n.query = Box::new(recursive_view_select(&relname, &aliases, query));
+    n.replace = replace;
+    n.recursive = true;
+    Node::ViewStmt(Box::new(n))
+}
+
+/// `CreateStmt` 的 `OF any_name` 形态（`ofTypename =
+/// makeTypeNameFromNameList($names)`——`names` 折叠为单个点分字符串，
+/// `location` 指向类型名）。
+#[allow(clippy::too_many_arguments)]
+pub fn create_table_of_type(
+    frame: &mut Frame,
+    persistence_slot: usize,
+    rel_slot: usize,
+    names_slot: usize,
+    elts_slot: usize,
+    partspec_slot: usize,
+    am_slot: usize,
+    opts_slot: usize,
+    oncommit_slot: usize,
+    tsp_slot: usize,
+    if_not_exists: bool,
+    names_loc: i32,
+) -> Node {
+    let mut relation = range_at(frame, rel_slot);
+    relation.relpersistence = ival_at(frame, persistence_slot) as u8 as char;
+    relation.inh = true;
+    let am = str_at(frame, am_slot);
+    let tsp = str_at(frame, tsp_slot);
+    let partspec = frame[partspec_slot - 1].partspec.take();
+    // 上游 NameListToString：点分连接（元素已是 Node::String）。
+    let parts = list_at(frame, names_slot);
+    let joined = parts
+        .iter()
+        .map(|p| match p {
+            Node::String(s) => s.clone(),
+            _ => String::new(),
+        })
+        .collect::<Vec<_>>()
+        .join(".");
+    let mut of_typename = ast::TypeName::default();
+    of_typename.names = vec![Node::String(joined)];
+    of_typename.location = names_loc;
+    let mut n = ast::CreateStmt::default();
+    n.relation = relation;
+    n.table_elts = list_at(frame, elts_slot);
+    n.inh_relations = Vec::new();
+    n.part_spec = partspec.unwrap_or_else(|| Box::new(ast::Node::Empty));
+    n.of_typename = Some(of_typename);
+    n.constraints = Vec::new();
+    n.access_method = if am.is_empty() { None } else { Some(am) };
+    n.options = list_at(frame, opts_slot);
+    n.oncommit = frame[oncommit_slot - 1].oncommit;
+    n.tablespacename = if tsp.is_empty() { None } else { Some(tsp) };
+    n.if_not_exists = if_not_exists;
+    Node::CreateStmt(Box::new(n))
+}
+
+/// `TableLikeClause: LIKE qualified_name TableLikeOptionList`
+/// （`options` 为位掩码；`relationOid` 恒 `InvalidOid` = 0）。
+pub fn table_like_clause(frame: &mut Frame, rel_slot: usize, opts_slot: usize) -> Node {
+    let mut rel = range_at(frame, rel_slot);
+    rel.inh = true;
+    let mut n = ast::TableLikeClause::default();
+    n.relation = rel;
+    n.options = ival_at(frame, opts_slot);
+    Node::TableLikeClause(Box::new(n))
+}
