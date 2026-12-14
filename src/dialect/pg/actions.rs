@@ -5239,3 +5239,353 @@ pub fn reassign_owned(frame: &mut Frame, roles_slot: usize, newrole_slot: usize)
         }),
     }))
 }
+
+// ---- 第三十片：ALTER RENAME / SET SCHEMA / OWNER 全对象族 ------------------
+//
+// 三条语句族的字段分工与上游一致：关系类对象（TABLE/VIEW/INDEX/SEQUENCE/
+// MATVIEW/FOREIGN TABLE）走 `relation`（`<range>` 通道），列/约束/触发器/
+// RULE/POLICY 走 `relation` + `subname`（宿主表 + 子对象名），非关系对象
+// 走 `object`（`makeString` 单名 / any_name 列表 / lcons 形态 /
+// ObjectWithArgs 签名），DATABASE/SCHEMA/TABLESPACE/ROLE 走 `subname`。
+// 帮助函数按对象名承载形态分族（帧槽字段级 take，D-41/D-42 口径）。
+
+/// `RenameStmt` 关系形态（`ALTER {TABLE|VIEW|INDEX|SEQUENCE|MATERIALIZED
+/// VIEW|FOREIGN TABLE} [IF EXISTS] rel RENAME TO name`；片 21/已译臂同形，
+/// 本片 FOREIGN TABLE 两臂并入）。
+pub fn rename_relation(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    rel_slot: usize,
+    newname_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = object_type;
+    n.relation_type = object_type;
+    n.relation = *range_at(frame, rel_slot);
+    n.subname = None;
+    n.newname = str_at(frame, newname_slot);
+    n.missing_ok = missing_ok;
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `RenameStmt` 列形态（`ALTER {VIEW|MATERIALIZED VIEW|FOREIGN TABLE}
+/// [IF EXISTS] rel RENAME [COLUMN] old TO new`；TABLE 两臂已译同形）。
+pub fn rename_column(
+    frame: &mut Frame,
+    relation_type: ast::ObjectType,
+    rel_slot: usize,
+    subname_slot: usize,
+    newname_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = ast::ObjectType::Column;
+    n.relation_type = relation_type;
+    n.relation = *range_at(frame, rel_slot);
+    n.subname = Some(str_at(frame, subname_slot));
+    n.newname = str_at(frame, newname_slot);
+    n.missing_ok = missing_ok;
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `RenameStmt` 签名形态（AGGREGATE/FUNCTION/PROCEDURE/ROUTINE/OPERATOR，
+/// `object = $n` 的 `ObjectWithArgs`）。
+pub fn rename_object_args(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    args_slot: usize,
+    newname_slot: usize,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = object_type;
+    n.object = Box::new(node_at(frame, args_slot));
+    n.newname = str_at(frame, newname_slot);
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `RenameStmt` any_name 形态（COLLATION/CONVERSION/DOMAIN/STATISTICS/
+/// TEXT SEARCH ×4/TYPE，`object = $n` 的限定名列表）。
+pub fn rename_object_any_name(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    name_slot: usize,
+    newname_slot: usize,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = object_type;
+    n.object = Box::new(Node::List(list_at(frame, name_slot)));
+    n.newname = str_at(frame, newname_slot);
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `RenameStmt` 单名字符串形态（上游 `object = makeString($n)`：FDW/
+/// LANGUAGE/PUBLICATION/SERVER/SUBSCRIPTION/EVENT TRIGGER）。
+pub fn rename_object_string(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    name_slot: usize,
+    newname_slot: usize,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = object_type;
+    n.object = Box::new(Node::String(str_at(frame, name_slot)));
+    n.newname = str_at(frame, newname_slot);
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `RenameStmt` lcons 形态（OPCLASS/OPFAMILY，上游
+/// `object = lcons(makeString(am), any_name)`——access method 名前插）。
+pub fn rename_object_lcons(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    am_slot: usize,
+    name_slot: usize,
+    newname_slot: usize,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = object_type;
+    let mut parts = vec![Node::String(str_at(frame, am_slot))];
+    parts.extend(list_at(frame, name_slot));
+    n.object = Box::new(Node::List(parts));
+    n.newname = str_at(frame, newname_slot);
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `RenameStmt` 裸名形态（DATABASE/SCHEMA/TABLESPACE，上游 `subname = $n`）。
+pub fn rename_subname(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    subname_slot: usize,
+    newname_slot: usize,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = object_type;
+    n.subname = Some(str_at(frame, subname_slot));
+    n.newname = str_at(frame, newname_slot);
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `RenameStmt` 宿主对象形态（POLICY/RULE，上游 `relation + subname`；
+/// IF EXISTS 形态置 `missing_ok`）。
+pub fn rename_rel_subname(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    subname_slot: usize,
+    rel_slot: usize,
+    newname_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = object_type;
+    n.relation = *range_at(frame, rel_slot);
+    n.subname = Some(str_at(frame, subname_slot));
+    n.newname = str_at(frame, newname_slot);
+    n.missing_ok = missing_ok;
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `ALTER DOMAIN any_name RENAME CONSTRAINT name TO name`
+/// （`RenameStmt { renameType = OBJECT_DOMCONSTRAINT, object, subname }`）。
+pub fn rename_dom_constraint(
+    frame: &mut Frame,
+    name_slot: usize,
+    subname_slot: usize,
+    newname_slot: usize,
+) -> Node {
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = ast::ObjectType::DomConstraint;
+    n.object = Box::new(Node::List(list_at(frame, name_slot)));
+    n.subname = Some(str_at(frame, subname_slot));
+    n.newname = str_at(frame, newname_slot);
+    Node::RenameStmt(Box::new(n))
+}
+
+/// `ALTER TYPE any_name RENAME ATTRIBUTE name TO name [opt_drop_behavior]`
+/// （`RenameStmt { renameType = OBJECT_ATTRIBUTE, relationType = OBJECT_TYPE,
+/// relation = makeRangeVarFromAnyName(...) }`）。
+pub fn rename_attribute(
+    frame: &mut Frame,
+    name_slot: usize,
+    loc: i32,
+    subname_slot: usize,
+    newname_slot: usize,
+    beh_slot: usize,
+) -> Result<Node, String> {
+    let names = list_at(frame, name_slot);
+    let mut n = ast::RenameStmt::default();
+    n.rename_type = ast::ObjectType::Attribute;
+    n.relation_type = ast::ObjectType::Type;
+    n.relation = range_var_from_any_name(names, loc)?;
+    n.subname = Some(str_at(frame, subname_slot));
+    n.newname = str_at(frame, newname_slot);
+    n.behavior = drop_behavior_at(frame, beh_slot);
+    Ok(Node::RenameStmt(Box::new(n)))
+}
+
+/// `AlterObjectSchemaStmt` 关系形态（`ALTER {TABLE|SEQUENCE|VIEW|MATERIALIZED
+/// VIEW|FOREIGN TABLE} [IF EXISTS] rel SET SCHEMA name`）。
+pub fn alter_obj_schema_relation(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    rel_slot: usize,
+    newschema_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    Node::AlterObjectSchemaStmt(Box::new(ast::AlterObjectSchemaStmt {
+        object_type,
+        relation: *range_at(frame, rel_slot),
+        object: Box::new(Node::Empty),
+        newschema: str_at(frame, newschema_slot),
+        missing_ok,
+    }))
+}
+
+/// `AlterObjectSchemaStmt` 签名形态（AGGREGATE/FUNCTION/OPERATOR/PROCEDURE/
+/// ROUTINE，`object = $n` 的 `ObjectWithArgs`）。
+pub fn alter_obj_schema_args(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    args_slot: usize,
+    newschema_slot: usize,
+) -> Node {
+    Node::AlterObjectSchemaStmt(Box::new(ast::AlterObjectSchemaStmt {
+        object_type,
+        relation: ast::RangeVar::default(),
+        object: Box::new(node_at(frame, args_slot)),
+        newschema: str_at(frame, newschema_slot),
+        missing_ok: false,
+    }))
+}
+
+/// `AlterObjectSchemaStmt` any_name 形态（COLLATION/CONVERSION/DOMAIN/
+/// STATISTICS/TEXT SEARCH ×4/TYPE）。
+pub fn alter_obj_schema_any_name(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    name_slot: usize,
+    newschema_slot: usize,
+) -> Node {
+    Node::AlterObjectSchemaStmt(Box::new(ast::AlterObjectSchemaStmt {
+        object_type,
+        relation: ast::RangeVar::default(),
+        object: Box::new(Node::List(list_at(frame, name_slot))),
+        newschema: str_at(frame, newschema_slot),
+        missing_ok: false,
+    }))
+}
+
+/// `AlterObjectSchemaStmt` 单名字符串形态（EXTENSION，上游
+/// `object = makeString($3)`）。
+pub fn alter_obj_schema_string(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    name_slot: usize,
+    newschema_slot: usize,
+) -> Node {
+    Node::AlterObjectSchemaStmt(Box::new(ast::AlterObjectSchemaStmt {
+        object_type,
+        relation: ast::RangeVar::default(),
+        object: Box::new(Node::String(str_at(frame, name_slot))),
+        newschema: str_at(frame, newschema_slot),
+        missing_ok: false,
+    }))
+}
+
+/// `AlterObjectSchemaStmt` lcons 形态（OPCLASS/OPFAMILY，上游
+/// `object = lcons(makeString(am), any_name)`）。
+pub fn alter_obj_schema_lcons(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    am_slot: usize,
+    name_slot: usize,
+    newschema_slot: usize,
+) -> Node {
+    let mut parts = vec![Node::String(str_at(frame, am_slot))];
+    parts.extend(list_at(frame, name_slot));
+    Node::AlterObjectSchemaStmt(Box::new(ast::AlterObjectSchemaStmt {
+        object_type,
+        relation: ast::RangeVar::default(),
+        object: Box::new(Node::List(parts)),
+        newschema: str_at(frame, newschema_slot),
+        missing_ok: false,
+    }))
+}
+
+/// `AlterOwnerStmt` 签名/大对象号形态（`object = $n` 的 `<node>` 槽直取：
+/// AGGREGATE/FUNCTION/PROCEDURE/ROUTINE/OPERATOR 的 `ObjectWithArgs` 与
+/// LARGE OBJECT 的 `NumericOnly`）。
+pub fn alter_owner_node(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    obj_slot: usize,
+    newowner_slot: usize,
+) -> Node {
+    Node::AlterOwnerStmt(Box::new(ast::AlterOwnerStmt {
+        object_type,
+        relation: ast::RangeVar::default(),
+        object: Box::new(node_at(frame, obj_slot)),
+        newowner: role_spec_at(frame, newowner_slot),
+    }))
+}
+
+/// `AlterOwnerStmt` any_name 形态（COLLATION/CONVERSION/DOMAIN/STATISTICS/
+/// TEXT SEARCH DICTIONARY|CONFIGURATION/TYPE，`object = $n` 的限定名列表）。
+pub fn alter_owner_any_name(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    name_slot: usize,
+    newowner_slot: usize,
+) -> Node {
+    Node::AlterOwnerStmt(Box::new(ast::AlterOwnerStmt {
+        object_type,
+        relation: ast::RangeVar::default(),
+        object: Box::new(Node::List(list_at(frame, name_slot))),
+        newowner: role_spec_at(frame, newowner_slot),
+    }))
+}
+
+/// `AlterOwnerStmt` 单名字符串形态（DATABASE/LANGUAGE/PUBLICATION/SCHEMA/
+/// SERVER/SUBSCRIPTION/TABLESPACE/EVENT TRIGGER/FOREIGN DATA WRAPPER，
+/// 上游 `object = makeString($n)`）。
+pub fn alter_owner_string(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    name_slot: usize,
+    newowner_slot: usize,
+) -> Node {
+    Node::AlterOwnerStmt(Box::new(ast::AlterOwnerStmt {
+        object_type,
+        relation: ast::RangeVar::default(),
+        object: Box::new(Node::String(str_at(frame, name_slot))),
+        newowner: role_spec_at(frame, newowner_slot),
+    }))
+}
+
+/// `AlterOwnerStmt` lcons 形态（OPCLASS/OPFAMILY，上游
+/// `object = lcons(makeString(am), any_name)`）。
+pub fn alter_owner_lcons(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    am_slot: usize,
+    name_slot: usize,
+    newowner_slot: usize,
+) -> Node {
+    let mut parts = vec![Node::String(str_at(frame, am_slot))];
+    parts.extend(list_at(frame, name_slot));
+    Node::AlterOwnerStmt(Box::new(ast::AlterOwnerStmt {
+        object_type,
+        relation: ast::RangeVar::default(),
+        object: Box::new(Node::List(parts)),
+        newowner: role_spec_at(frame, newowner_slot),
+    }))
+}
+
+/// `<node>` 槽 → `RoleSpec`（`OWNER TO RoleSpec` / `TO` 目标；非 RoleSpec
+/// 槽位回退默认值——`RoleSpec` 通道恒定，防御分支）。
+fn role_spec_at(frame: &mut Frame, slot: usize) -> ast::RoleSpec {
+    match node_at(frame, slot) {
+        Node::RoleSpec(r) => r,
+        _ => ast::RoleSpec::default(),
+    }
+}
