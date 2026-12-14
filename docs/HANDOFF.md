@@ -12,6 +12,14 @@
   OOM 的主因是 workspace 全量构建 + 多 cargo 并发，不是 1G 本身。
 - **运行期**：程序/被测目标按 **1G** 约束（`ulimit -v 1048576`；
   后续可能调 **2G** = `2097152`）。1G/2G 只用于**运行**，不要包 `cargo build`。
+- **测试线程栈（2026-12-14 升级，D-44）**：PA8 全语法面转正后 `yyparse`
+  帧随真实 regress 深语句逼近 libtest 默认 2 MiB 线程栈（实测溢出：
+  `tests/regress_align.rs`）。门禁统一加
+  **`RUST_MIN_STACK=8388608`（8 MiB）**：
+  `bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-fail-fast'`。
+  "默认 2 MiB 可跑"不再作为验收指标（解析深度是语法面的函数；深度上限
+  防线在 `src/limits.rs`），2 MiB 下的临界深语句改由帧槽辅助（actions.rs，
+  D-41/D-42）逐片下沉，目标值记录于 PROGRESS 每片"帧探针"段。
 
 1. **上下文装载纪律**（真正的内存杠杆）：
    - 禁止整读大文件：`grammar/pg/gram.y`（18,915 行 / 484KB）、
