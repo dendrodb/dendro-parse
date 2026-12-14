@@ -688,6 +688,16 @@
     FOREIGN DATA WRAPPER/SERVER/USER MAPPING/IMPORT FOREIGN SCHEMA）、
     SUBSCRIPTION/PUBLICATION 族、TEXT SEARCH 族、ACCESS METHOD、
     `ALTER EXTENSION`、`ALTER COLLATION`、`DROP OWNED/REASSIGN OWNED`
+  - [ ] **片 29.5 CoreYySType 大字段堆化（帧缩小工程，优先于片 30）**：
+    实测（2026-12-14）：`CoreYySType` 为 **struct**（上游 %union 的 Rust 镜像
+    用 struct，字段共存）= **1,352 B**，30 字段中 10 个大字段
+    （jexpr 152/range 136/ielem 136/windef 120/typnam 88/target·infer·
+    keyactions 各 64/groupclause 32/sortby 40/alias 48）贡献 ~800 B——
+    fork 的 `$N = mem::take(整 struct)` 使 `yyparse` 帧内数百个 `$N` 槽
+    叠加成 2 MiB 量级。改造：大字段 → `Option<Box<T>>`（D-42 通道口径），
+    struct 预计 → ~500 B，帧同比例缩小；相关动作臂 Box 构造/字段访问
+    适配 + 全量回归 + 帧探针复测（目标：默认 2 MiB 线程栈恢复为深语句
+    安全基线，缓解 RUST_MIN_STACK=8M 的必要性）
   - [ ] **片 30 ALTER RENAME/OWNER/SET SCHEMA 全对象覆盖**（RenameStmt ×41、
     AlterObjectSchemaStmt ×27、AlterOwnerStmt ×24：AGGREGATE/COLLATION/
     CONVERSION/DOMAIN/FDW/FOREIGN TABLE/FUNCTION/LANGUAGE/LARGE OBJECT/
