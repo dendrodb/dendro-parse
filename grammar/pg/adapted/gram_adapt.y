@@ -13,8 +13,9 @@ pub type core_YYSType = crate::dialect::pg::ast::CoreYySType;
 use crate::dialect::pg::ast;
 }
 // %parse-param 对应 pg_yyget_extra(yyscanner)->parsetree 的输出通道。
-// 前导逗号是 fork skeleton（b4_remove_comma）已知缺陷的规避：首参缺逗号。
-%parse-param {, out: &mut ast::ParseTree }
+// PA9 起 fork skeleton 已修复首参逗号缺陷（b4_parse_param_decl 改 m4_map 直连），
+// 前导逗号规避写法不再支持（会双逗号），不要再加回。
+%parse-param {out: &mut ast::ParseTree }
 
 
 %type <node>	stmt toplevel_stmt schema_stmt routine_body_stmt

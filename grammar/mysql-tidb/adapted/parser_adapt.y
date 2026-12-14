@@ -13,8 +13,9 @@ pub type yySymType = crate::dialect::my::ast::YySymType;
 use crate::dialect::my::ast;
 }
 // %parse-param 对应上游 parser.result 的输出通道（`parse_tree.stmts`）。
-// 前导逗号是 fork skeleton（b4_remove_comma）已知缺陷的规避：首参缺逗号。
-%parse-param {, parse_tree: &mut ast::ParseTree }
+// PA9 起 fork skeleton 已修复首参逗号缺陷（b4_parse_param_decl 改 m4_map 直连），
+// 前导逗号规避写法不再支持（会双逗号），不要再加回。
+%parse-param {parse_tree: &mut ast::ParseTree }
 
 
 %token	<ident>
