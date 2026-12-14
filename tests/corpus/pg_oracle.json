@@ -5351,6 +5351,306 @@
    "sql": "CREATE TABLE t15 (a INTEGER STORAGE external)",
    "verdict": "exec-error",
    "message": "ERROR:  column data type integer can only have storage PLAIN"
+  },
+  {
+   "sql": "CREATE FUNCTION fn_basic() RETURNS INTEGER LANGUAGE sql AS 'SELECT 1'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OR REPLACE FUNCTION s.fn_add(a INTEGER, b INTEGER) RETURNS INTEGER LANGUAGE sql IMMUTABLE STRICT PARALLEL safe COST 10 ROWS 100 AS 'SELECT $1 + $2'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE FUNCTION fn_c(INTEGER) RETURNS INTEGER LANGUAGE c AS 'mylib', 'my_sym'",
+   "verdict": "exec-error",
+   "message": "ERROR:  could not access file \"mylib\": No such file or directory"
+  },
+  {
+   "sql": "CREATE FUNCTION fn_win(INTEGER) RETURNS INTEGER LANGUAGE internal WINDOW LEAKPROOF SECURITY DEFINER AS 'win_impl'",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no built-in function named \"win_impl\""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_opts(INTEGER) RETURNS INTEGER LANGUAGE sql STABLE NOT LEAKPROOF CALLED ON NULL INPUT SECURITY INVOKER SUPPORT myschema.sup_fn TRANSFORM FOR TYPE hstore, FOR TYPE INTEGER SET search_path TO 'public' SET TIME ZONE DEFAULT RESET work_mem RESET ALL AS 'SELECT 1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  function myschema.sup_fn(internal) does not exist"
+  },
+  {
+   "sql": "CREATE FUNCTION fn_set_cur(INTEGER) RETURNS INTEGER LANGUAGE sql VOLATILE SET search_path FROM CURRENT AS 'SELECT 1'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_plpgsql(x INTEGER) RETURNS INTEGER LANGUAGE plpgsql AS 'BEGIN RETURN x + 1; END;'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_modes(IN a INTEGER, OUT b TEXT, INOUT c BIGINT, VARIADIC d INTEGER[]) LANGUAGE sql AS 'SELECT 1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  return type mismatch in function declared to return record"
+  },
+  {
+   "sql": "CREATE FUNCTION fn_defaults(a INTEGER DEFAULT 1, b TEXT DEFAULT 'hi') RETURNS INTEGER LANGUAGE sql AS 'SELECT 1'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_unnamed(IN INTEGER, OUT TEXT, VARIADIC BIGINT[]) LANGUAGE sql AS 'SELECT 1'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_tbl1(x INTEGER) RETURNS TABLE (id INTEGER) LANGUAGE sql AS 'SELECT x'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_tbl2(x INTEGER) RETURNS TABLE (id INTEGER, label TEXT) LANGUAGE sql AS 'SELECT x, ''a'''",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_setof() RETURNS SETOF INTEGER LANGUAGE sql AS 'SELECT 1'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_setof_arr() RETURNS SETOF INTEGER[] LANGUAGE sql AS 'SELECT ARRAY[1]'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_pct(x mytab.mycol%TYPE) RETURNS SETOF s.mytab.mycol%TYPE LANGUAGE sql AS 'SELECT x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"mytab\" does not exist"
+  },
+  {
+   "sql": "CREATE FUNCTION fn_sql_ret(a INTEGER, b INTEGER) RETURNS INTEGER RETURN a + b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_sql_ret_lang(a INTEGER, b INTEGER) RETURNS INTEGER LANGUAGE sql IMMUTABLE RETURN a + b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FUNCTION fn_sql_atomic(x INTEGER) RETURNS INTEGER BEGIN ATOMIC SELECT x; RETURN x + 1; END",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE PROCEDURE proc_empty() BEGIN ATOMIC END",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE PROCEDURE proc_dml(x INTEGER) BEGIN ATOMIC INSERT INTO t VALUES (x); UPDATE t SET a = x; END",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE OR REPLACE PROCEDURE s.proc_plpgsql(a INTEGER DEFAULT 0, INOUT b TEXT DEFAULT 'x') LANGUAGE plpgsql SET search_path TO 'public' AS 'BEGIN NULL; END;'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER FUNCTION fn_basic() IMMUTABLE STRICT PARALLEL safe COST 50",
+   "verdict": "exec-error",
+   "message": "ERROR:  function fn_basic() does not exist"
+  },
+  {
+   "sql": "ALTER FUNCTION s.fn_add SET search_path TO 'public'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER FUNCTION verbose IMMUTABLE",
+   "verdict": "exec-error",
+   "message": "ERROR:  could not find a function named \"verbose\""
+  },
+  {
+   "sql": "ALTER PROCEDURE proc_dml(INTEGER) SET work_mem TO '4MB'",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure proc_dml(integer) does not exist"
+  },
+  {
+   "sql": "ALTER ROUTINE fn_basic() LEAKPROOF RESET work_mem",
+   "verdict": "exec-error",
+   "message": "ERROR:  function fn_basic() does not exist"
+  },
+  {
+   "sql": "DROP FUNCTION fn_basic()",
+   "verdict": "exec-error",
+   "message": "ERROR:  function fn_basic() does not exist"
+  },
+  {
+   "sql": "DROP FUNCTION IF EXISTS fn_modes(OUT x INTEGER, y TEXT), s.fn_add CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP FUNCTION verbose",
+   "verdict": "exec-error",
+   "message": "ERROR:  could not find a function named \"verbose\""
+  },
+  {
+   "sql": "DROP PROCEDURE proc_dml(INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure proc_dml(integer) does not exist"
+  },
+  {
+   "sql": "DROP PROCEDURE IF EXISTS s.proc_plpgsql CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP ROUTINE IF EXISTS fn_basic(), fn_setof",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE AGGREGATE agg_sum(INTEGER) (sfunc = int4pl, stype = INTEGER, initcond = '0', parallel = safe)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OR REPLACE AGGREGATE agg_cnt(*) (sfunc = int8inc, stype = BIGINT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  must not omit initial value when transition function is strict and transition type is not compatible with input type"
+  },
+  {
+   "sql": "CREATE AGGREGATE agg_mode(ORDER BY anyelement) (sfunc = ordered_set_transition, stype = internal, finalfunc = mode_final, hypothetical)",
+   "verdict": "exec-error",
+   "message": "ERROR:  a hypothetical-set aggregate must have direct arguments matching its aggregated arguments"
+  },
+  {
+   "sql": "CREATE AGGREGATE agg_pct(DOUBLE PRECISION ORDER BY DOUBLE PRECISION) (sfunc = ordered_set_transition, stype = internal, finalfunc = percentile_disc_final)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function percentile_disc_final(internal, double precision) does not exist"
+  },
+  {
+   "sql": "CREATE AGGREGATE agg_rank(INTEGER, VARIADIC \"any\" ORDER BY VARIADIC \"any\") (sfunc = ordered_set_transition_multi, stype = internal, finalfunc = rank_final, hypothetical)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function rank_final(internal, integer, \"any\") does not exist"
+  },
+  {
+   "sql": "CREATE AGGREGATE agg_old (basetype = INTEGER, sfunc = int4pl, stype = INTEGER, sortop = <, initcond = '0')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OR REPLACE AGGREGATE s.agg_old2 (basetype = 'any', sfunc = f1, stype = INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "DROP AGGREGATE agg_sum(INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  aggregate agg_sum(integer) does not exist"
+  },
+  {
+   "sql": "DROP AGGREGATE IF EXISTS agg_cnt(*), s.agg_pct(DOUBLE PRECISION, DOUBLE PRECISION) CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OPERATOR + (leftarg = INTEGER, rightarg = INTEGER, function = int4pl, commutator = +, negator = OPERATOR (pg_catalog.<>), hashes, merges)",
+   "verdict": "exec-error",
+   "message": "ERROR:  only boolean operators can have negators"
+  },
+  {
+   "sql": "CREATE OPERATOR myschema.### (rightarg = INTEGER, function = my_neg)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"myschema\" does not exist"
+  },
+  {
+   "sql": "ALTER OPERATOR myschema.+(INTEGER, INTEGER) SET (restrict = NONE, join = eqjoinsel, commutator = +)",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator does not exist: integer myschema.+ integer"
+  },
+  {
+   "sql": "ALTER OPERATOR -(NONE, INTEGER) SET (restrict = NONE)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER OPERATOR !(INTEGER, NONE) SET (join = NONE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  postfix operators are not supported"
+  },
+  {
+   "sql": "DROP OPERATOR +(INTEGER, INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot drop operator +(integer,integer) because it is required by the database system"
+  },
+  {
+   "sql": "DROP OPERATOR IF EXISTS -(NONE, INTEGER), myschema.!(INTEGER, NONE) CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE CAST (INTEGER AS TEXT) WITH FUNCTION int4_to_text(INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function int4_to_text(integer) does not exist"
+  },
+  {
+   "sql": "CREATE CAST (INTEGER AS BIGINT) WITH FUNCTION pg_catalog.int8(INTEGER) AS IMPLICIT",
+   "verdict": "exec-error",
+   "message": "ERROR:  cast from type integer to type bigint already exists"
+  },
+  {
+   "sql": "CREATE CAST (TEXT AS VARCHAR) WITHOUT FUNCTION AS ASSIGNMENT",
+   "verdict": "exec-error",
+   "message": "ERROR:  cast from type text to type character varying already exists"
+  },
+  {
+   "sql": "CREATE CAST (TEXT AS INTEGER) WITH INOUT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE CAST (TEXT AS INTEGER) WITH INOUT AS ASSIGNMENT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP CAST (INTEGER AS TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  cast from type integer to type text does not exist"
+  },
+  {
+   "sql": "DROP CAST IF EXISTS (INTEGER AS BIGINT) CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot drop cast from integer to bigint because it is required by the database system"
+  },
+  {
+   "sql": "CREATE TRANSFORM FOR hstore LANGUAGE plpython3u (FROM SQL WITH FUNCTION hstore_to_plpython(internal), TO SQL WITH FUNCTION plpython_to_hstore(internal))",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"hstore\" does not exist"
+  },
+  {
+   "sql": "CREATE OR REPLACE TRANSFORM FOR INTEGER LANGUAGE plperl (FROM SQL WITH FUNCTION f1(internal))",
+   "verdict": "exec-error",
+   "message": "ERROR:  language \"plperl\" does not exist"
+  },
+  {
+   "sql": "CREATE TRANSFORM FOR INTEGER LANGUAGE plperl (TO SQL WITH FUNCTION f2(internal))",
+   "verdict": "exec-error",
+   "message": "ERROR:  language \"plperl\" does not exist"
+  },
+  {
+   "sql": "DROP TRANSFORM FOR hstore LANGUAGE plpython3u",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"hstore\" does not exist"
+  },
+  {
+   "sql": "DROP TRANSFORM IF EXISTS FOR INTEGER LANGUAGE plperl CASCADE",
+   "verdict": "ok",
+   "message": ""
   }
  ]
 }

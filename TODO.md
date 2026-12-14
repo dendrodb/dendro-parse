@@ -633,13 +633,19 @@
     桩 939→841；语料 1,010→1,070（1,049 checked）。
     oracle 判据修正：`syntax error at character`（SQL 解析器特征）才算
     语法拒绝——排除 plpgsql 体编译错误误判（`DO 'body'` 归执行层语义）
-  - [ ] **片 24 函数/过程/聚合族**：`CREATE [OR REPLACE] FUNCTION`
-    （签名族 func_args/func_arg/func_type/createfunc_opt_item ×40+；
-    函数体保留原文——PA8 可讨论 2）、`ALTER FUNCTION`、
-    `DROP FUNCTION|AGGREGATE|OPERATOR`（Remove* 族）、
-    `CREATE/ALTER/DROP AGGREGATE`（aggr_* 族）、`CREATE OPERATOR`?
-    （oper_argtypes）、`ALTER OPERATOR`、`CREATE/DROP CAST`、
-    `CREATE/DROP TRANSFORM`
+  - [x] **片 24 函数/过程/聚合/操作符/CAST/TRANSFORM 族**（2026-12-14）：
+    CREATE [OR REPLACE] FUNCTION|PROCEDURE（普通 RETURNS/RETURNS TABLE/
+    无 RETURNS/PROCEDURE 四形态 + 参数全族 IN|OUT|INOUT|VARIADIC/
+    DEFAULT|`t.col%TYPE` + SETOF + 选项全族 LANGUAGE/TRANSFORM/WINDOW/
+    VOLATILE 族/LEAKPROOF/COST/ROWS/SUPPORT/PARALLEL/SECURITY）、
+    SQL 标准体**按上游真解析**（RETURN/BEGIN ATOMIC，零降级）、字符串体
+    保留原文（PA8 可讨论 2）；ALTER/DROP FUNCTION|PROCEDURE|ROUTINE；
+    CREATE/DROP AGGREGATE 新旧两语法（aggr_args 含 (*)/ORDER BY/
+    makeOrderedSetArgs 校验镜像）；CREATE OPERATOR/ALTER OPERATOR SET/
+    DROP OPERATOR（oper_argtypes 含 NONE 一元）；CREATE CAST ×3 上下文/
+    DROP CAST；CREATE TRANSFORM/DROP TRANSFORM。**可达静默桩清零**
+    （`pg-stub-reach.py` = 0）；桩 841→695；regress 缺口 287→230
+    （双接受 821）
   - [ ] **片 25 类型/域/枚举族**：`CREATE DOMAIN`、`ALTER TYPE …
     ADD|DROP|RENAME VALUE`（枚举）、`ALTER TYPE` 属性/操作符
     （alter_type_cmd 族）、`CREATE/DROP OPERATOR CLASS|FAMILY`
