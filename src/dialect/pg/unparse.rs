@@ -53,7 +53,8 @@
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    AConst, AExpr, AExprKind, AlterTableStmt, AlterTableType, BoolExpr, BoolExprOp, BoolTestType,
+    AConst, AExpr, AExprKind, AArrayExpr, AIndirection, AlterTableStmt, AlterTableType,
+    BoolExpr, BoolExprOp, BoolTestType,
     BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CaseExpr, CoercionForm,
     CoalesceExpr,
     ClosePortalStmt, CollateClause, ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint,
@@ -62,6 +63,9 @@ use super::ast::{
     DropStmt,
     ExecuteStmt, ExplainStmt, FetchDirection, FetchStmt, FuncCall, GroupingFunc, GroupingSet,
     GroupingSetKind, IndexElem, IndexStmt, InferClause, InsertStmt, IntoClause, JoinExpr, JoinType,
+    JsonArrayAgg, JsonArrayConstructor, JsonArrayQueryConstructor, JsonEncoding, JsonFormatType,
+    JsonIsPredicate, JsonObjectAgg,
+    JsonObjectConstructor, JsonValueExpr, JsonValueType,
     LimitOption, ListenStmt, LockClauseStrength, LockStmt, LockWaitPolicy,
     MinMaxExpr,
     MinMaxOp, Node, NullTest, NullTestType, NotifyStmt, ObjectType, OnCommitAction,
@@ -1777,6 +1781,12 @@ fn type_sql(t: &TypeName) -> String {
         ["pg_catalog", "int2"] => plain("SMALLINT", &mods, false),
         ["pg_catalog", "int8"] => plain("BIGINT", &mods, false),
         ["pg_catalog", "bool"] => plain("BOOLEAN", &mods, false),
+        // BIT 家族（第二十二片）：`BitWithoutLength` 的缺省 `bit(1)` 是
+        // `makeIntConst(1, -1)` 哨兵，canonical 省略 `(1)` 才能再解析回
+        // 同一 `location = -1`；显式长度（`BIT(3)`）保留。
+        ["pg_catalog", "bit"] if is_bit_default_typmods(&t.typmods) => plain("BIT", "", true),
+        ["pg_catalog", "bit"] => plain("BIT", &mods, true),
+        ["pg_catalog", "varbit"] => plain("BIT VARYING", &mods, true),
         ["pg_catalog", "numeric"] => plain("NUMERIC", &mods, true),
         ["pg_catalog", "varchar"] => plain("VARCHAR", &mods, true),
         // bpchar 无 typmod 时 CHARACTER 规则会补 (1)；保留限定名以免改写 AST。
@@ -1839,6 +1849,14 @@ fn plain(base: &str, mods: &str, allow_mods: bool) -> Option<String> {
         return None;
     }
     Some(format!("{base}{mods}"))
+}
+
+/// `pg_catalog.bit` 的 typmods 是否为 `BitWithoutLength` 的缺省哨兵
+/// `[makeIntConst(1, -1)]`（`BIT` 裸拼写 canonical 化的判据）。
+fn is_bit_default_typmods(typmods: &[Node]) -> bool {
+    matches!(typmods, [Node::AConst(c)] if c.ival == 1 && c.location == -1 && {
+        c.fval.is_none() && c.sval.is_none() && c.bool.is_none() && c.bsval.is_none() && !c.isnull
+    })
 }
 
 /// `TIMESTAMP`/`TIME` 的时区形态：typmod 在 `WITH TIME ZONE` 之前。
@@ -3383,6 +3401,16 @@ fn node_prec(node: &Node) -> u8 {
         {
             PREC_BETWEEN
         }
+        // `IS [NOT] JSON` 谓词（第二十二片）与 `IS NULL` 等同级（`%prec IS`）。
+        Node::JsonIsPredicate(_) => PREC_IS,
+        // 数组字面量 / 下标间接 / JSON 构造器族：c_expr 原子形态。
+        Node::AArrayExpr(_)
+        | Node::AIndirection(_)
+        | Node::JsonObjectConstructor(_)
+        | Node::JsonArrayConstructor(_)
+        | Node::JsonArrayQueryConstructor(_)
+        | Node::JsonObjectAgg(_)
+        | Node::JsonArrayAgg(_) => PREC_ATOM,
         // 常量 / 列引用 / 函数调用 / 子查询表达式 / 列表：原子形态。
         _ => PREC_ATOM,
     }
@@ -3414,8 +3442,375 @@ fn expr_bare(node: &Node) -> String {
         // 分组集族（第十九片）：`GROUP BY` 项与 `GROUPING()` 函数。
         Node::GroupingSet(g) => groupingset_sql(g),
         Node::GroupingFunc(g) => groupingfunc_sql(g),
+        // 第二十二片：数组字面量 / 下标间接 / JSON 构造器族 / IS JSON。
+        Node::AArrayExpr(a) => array_expr_sql(a),
+        Node::AIndirection(i) => a_indirection_sql(i),
+        Node::JsonObjectConstructor(n) => json_object_constructor_sql(n),
+        Node::JsonArrayConstructor(n) => json_array_constructor_sql(n),
+        Node::JsonArrayQueryConstructor(n) => json_array_query_constructor_sql(n),
+        Node::JsonObjectAgg(n) => json_object_agg_sql(n),
+        Node::JsonArrayAgg(n) => json_array_agg_sql(n),
+        Node::JsonIsPredicate(n) => json_is_predicate_sql(n, false),
         other => unsupported(other),
     }
+}
+
+/// `A_ArrayExpr`：`ARRAY[e, …]`，嵌套数组按元素递归（`ARRAY[ARRAY[…], …]`）。
+fn array_expr_sql(a: &AArrayExpr) -> String {
+    let mut out = String::from("ARRAY[");
+    for (i, e) in a.elements.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&expr_sql(e));
+    }
+    out.push(']');
+    out
+}
+
+/// `A_Indirection`：`<arg>[…]…`（下标 / 切片 / 字段 / `.*` 链）。
+///
+/// 语法上只有 `ColumnRef`（`columnref` 臂）与 `(SELECT …)`（专用的
+/// `select_with_parens indirection` 臂）能直接携带 indirection 链——两者裸渲染；
+/// 其余 arg 只能来自 `'(' a_expr ')' opt_indirection`（括号是下标化任意
+/// `a_expr` 的唯一途径，AST 无括号节点），必须补回括号才能再解析：
+/// `(a + b)[1]` / `(1)[1]` / `(f(x))[1]`。
+fn a_indirection_sql(i: &AIndirection) -> String {
+    if i.indirection.is_empty() {
+        return "/* unsupported: A_Indirection without indirection */".to_string();
+    }
+    let mut out = match i.arg.as_ref() {
+        Node::ColumnRef(_) | Node::SubLink(_) => expr_sql(&i.arg),
+        _ => format!("({})", expr_sql(&i.arg)),
+    };
+    for el in &i.indirection {
+        match el {
+            Node::String(s) => {
+                out.push('.');
+                out.push_str(&ident(s, IdentCtx::Column));
+            }
+            Node::AStar => out.push_str(".*"),
+            Node::AIndices(ai) => {
+                if ai.is_slice {
+                    // 切片：任一侧可省（Node::Empty = 上游 NULL）。
+                    out.push('[');
+                    if !ai.lidx.is_empty() {
+                        out.push_str(&expr_sql(&ai.lidx));
+                    }
+                    out.push(':');
+                    if !ai.uidx.is_empty() {
+                        out.push_str(&expr_sql(&ai.uidx));
+                    }
+                    out.push(']');
+                } else {
+                    // 下标：lidx 恒 NULL，uidx 携带下标表达式。
+                    if ai.lidx.is_empty() && ai.uidx.is_empty() {
+                        return "/* unsupported: A_Indices without subscript */".to_string();
+                    }
+                    out.push('[');
+                    out.push_str(&expr_sql(&ai.uidx));
+                    out.push(']');
+                }
+            }
+            _ => return "/* unsupported: A_Indirection element */".to_string(),
+        }
+    }
+    out
+}
+
+/// `JsonOutput`：`RETURNING <type> [FORMAT JSON [ENCODING …]]`。
+fn json_output_sql(node: &Node) -> Option<String> {
+    let Node::JsonOutput(n) = node else {
+        return None;
+    };
+    let ty = type_sql(&n.type_name);
+    if ty.contains("/* unsupported") {
+        return None;
+    }
+    let Node::JsonReturning(ret) = n.returning.as_ref() else {
+        return None;
+    };
+    let Node::JsonFormat(f) = ret.format.as_ref() else {
+        return None;
+    };
+    Some(format!(
+        "RETURNING {ty}{}",
+        json_format_suffix(f)
+    ))
+}
+
+/// `JsonFormat` 尾段：``（缺省哨兵）/ ` FORMAT JSON` / ` FORMAT JSON ENCODING UTF8`。
+fn json_format_suffix(f: &super::ast::JsonFormat) -> String {
+    if f.format_type == JsonFormatType::Default {
+        if f.encoding == JsonEncoding::Default && f.location == -1 {
+            return String::new();
+        }
+        return " /* unsupported: JsonFormat default fields */".to_string();
+    }
+    let mut out = String::from(" FORMAT JSON");
+    if f.encoding != JsonEncoding::Default {
+        out.push_str(" ENCODING ");
+        out.push_str(json_encoding_name(f.encoding));
+    }
+    out
+}
+
+/// `JsonEncoding` 的 canonical 拼写（再解析大小写不敏感）。
+fn json_encoding_name(enc: JsonEncoding) -> &'static str {
+    match enc {
+        JsonEncoding::Utf8 => "UTF8",
+        JsonEncoding::Utf16 => "UTF16",
+        JsonEncoding::Utf32 => "UTF32",
+        JsonEncoding::Default => "",
+    }
+}
+
+/// `JsonValueExpr`（作为构造器实参 / 键值对的值出现）：
+/// `<raw_expr>[ FORMAT JSON [ENCODING …]]`。
+fn json_value_expr_sql(n: &JsonValueExpr) -> String {
+    if !n.formatted_expr.is_empty() {
+        return "/* unsupported: JsonValueExpr formatted_expr */".to_string();
+    }
+    let Node::JsonFormat(f) = n.format.as_ref() else {
+        return "/* unsupported: JsonValueExpr format */".to_string();
+    };
+    format!("{}{}", expr_sql(&n.raw_expr), json_format_suffix(f))
+}
+
+/// JSON 构造器实参（`JsonValueExpr` 原样；其余节点按通用表达式渲染）。
+fn json_arg_sql(node: &Node) -> String {
+    match node {
+        Node::JsonValueExpr(v) => json_value_expr_sql(v),
+        other => expr_sql(other),
+    }
+}
+
+/// JSON 构造器/聚合的公共尾段：FILTER / OVER（`JsonAggConstructor`）。
+fn json_agg_decoration_sql(constructor: &Node, out: &mut String) -> bool {
+    let Node::JsonAggConstructor(c) = constructor else {
+        return false;
+    };
+    if !c.agg_filter.is_empty() {
+        out.push_str(" FILTER (WHERE ");
+        out.push_str(&expr_sql(&c.agg_filter));
+        out.push(')');
+    }
+    if let Some(over) = &c.over {
+        out.push_str(" OVER ");
+        out.push_str(&window_over_sql(over));
+    }
+    true
+}
+
+/// `JSON_OBJECT(k : v [, …]) [ABSENT ON NULL] [WITH UNIQUE] [RETURNING …]`。
+///
+/// 子句书写顺序按语法产生式（null 处理 → UNIQUE → RETURNING）；
+/// `ABSENT ON NULL` = true、`WITH UNIQUE` = true 时输出，缺省形态省略
+/// （AST 只记录判别值，缺省与显式同形，canonical 取短形态）。
+fn json_object_constructor_sql(n: &JsonObjectConstructor) -> String {
+    let mut out = String::from("JSON_OBJECT(");
+    for (i, kv) in n.exprs.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::JsonKeyValue(pair) = kv else {
+            return "/* unsupported: JSON_OBJECT element */".to_string();
+        };
+        out.push_str(&expr_sql(&pair.key));
+        out.push_str(" : ");
+        out.push_str(&json_arg_sql(&pair.value));
+    }
+    // 子句全部在括号内（产生式：`JSON_OBJECT '(' kv-list null-clause
+    // unique-clause output ')'`），顺序按产生式书写；空对形态无可省略
+    // 项，clause 与 `(` 之间不留双空格。
+    let clause_sep = if n.exprs.is_empty() { "" } else { " " };
+    if n.absent_on_null {
+        out.push_str(clause_sep);
+        out.push_str("ABSENT ON NULL");
+    }
+    if n.unique {
+        out.push_str(clause_sep);
+        out.push_str("WITH UNIQUE");
+    }
+    match &n.output {
+        Some(o) => match json_output_sql(o) {
+            Some(s) => {
+                out.push_str(clause_sep);
+                out.push_str(&s);
+            }
+            None => return "/* unsupported: JSON_OBJECT RETURNING */".to_string(),
+        },
+        None => {}
+    }
+    out.push(')');
+    out
+}
+
+/// `JSON_ARRAY(v, …) [NULL ON NULL] [RETURNING …]`（缺省 ABSENT 形态省略）。
+fn json_array_constructor_sql(n: &JsonArrayConstructor) -> String {
+    let mut out = String::from("JSON_ARRAY(");
+    for (i, a) in n.exprs.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&json_arg_sql(a));
+    }
+    // NULL 处理与 RETURNING 在括号内（`ABSENT ON NULL` 缺省形态省略）。
+    if !n.absent_on_null {
+        out.push_str(" NULL ON NULL");
+    }
+    match &n.output {
+        Some(o) => match json_output_sql(o) {
+            Some(s) => {
+                out.push(' ');
+                out.push_str(&s);
+            }
+            None => return "/* unsupported: JSON_ARRAY RETURNING */".to_string(),
+        },
+        None => {}
+    }
+    out.push(')');
+    out
+}
+
+/// `JSON_ARRAY(subquery [FORMAT JSON …]) [RETURNING …]`（absent 恒 true）。
+fn json_array_query_constructor_sql(n: &JsonArrayQueryConstructor) -> String {
+    let Some(subselect) = subselect_sql(&n.query) else {
+        return "/* unsupported: JSON_ARRAY without SELECT */".to_string();
+    };
+    let mut out = String::from("JSON_ARRAY(");
+    out.push_str(&subselect);
+    if let Some(f) = &n.format {
+        let Node::JsonFormat(fmt) = f.as_ref() else {
+            return "/* unsupported: JSON_ARRAY format */".to_string();
+        };
+        if fmt.format_type == JsonFormatType::Default {
+            if !(fmt.encoding == JsonEncoding::Default && fmt.location == -1) {
+                return "/* unsupported: JSON_ARRAY default format */".to_string();
+            }
+        } else {
+            // `FORMAT JSON` 哨兵在语法上不产出（json_format_clause_opt 的
+            // 缺省形态位置恒 -1）；带显式 FORMAT 时按原语法还原。
+            out.push_str(&json_format_suffix(fmt));
+        }
+    }
+    // RETURNING 在括号内（产生式：`JSON_ARRAY '(' select format output ')'`）。
+    match &n.output {
+        Some(o) => match json_output_sql(o) {
+            Some(s) => {
+                out.push(' ');
+                out.push_str(&s);
+            }
+            None => return "/* unsupported: JSON_ARRAY RETURNING */".to_string(),
+        },
+        None => {}
+    }
+    out.push(')');
+    out
+}
+
+/// `JSON_OBJECTAGG(k : v) [ABSENT ON NULL] [WITH UNIQUE] [RETURNING …]
+/// [FILTER (WHERE …)] [OVER …]`。
+fn json_object_agg_sql(n: &JsonObjectAgg) -> String {
+    let Node::JsonKeyValue(pair) = n.arg.as_ref() else {
+        return "/* unsupported: JSON_OBJECTAGG argument */".to_string();
+    };
+    let Node::JsonAggConstructor(c) = n.constructor.as_ref() else {
+        return "/* unsupported: JSON_OBJECTAGG constructor */".to_string();
+    };
+    let mut out = String::from("JSON_OBJECTAGG(");
+    out.push_str(&expr_sql(&pair.key));
+    out.push_str(" : ");
+    out.push_str(&json_arg_sql(&pair.value));
+    // 子句全部在括号内（产生式：`JSON_OBJECTAGG '(' kv null-clause
+    // unique-clause output ')'`）。
+    if n.absent_on_null {
+        out.push_str(" ABSENT ON NULL");
+    }
+    if n.unique {
+        out.push_str(" WITH UNIQUE");
+    }
+    match &c.output {
+        Some(o) => match json_output_sql(o) {
+            Some(s) => {
+                out.push(' ');
+                out.push_str(&s);
+            }
+            None => return "/* unsupported: JSON_OBJECTAGG RETURNING */".to_string(),
+        },
+        None => {}
+    }
+    out.push(')');
+    if !json_agg_decoration_sql(&n.constructor, &mut out) {
+        return "/* unsupported: JSON_OBJECTAGG constructor */".to_string();
+    }
+    out
+}
+
+/// `JSON_ARRAYAGG(v) [ORDER BY …] [NULL ON NULL] [RETURNING …]
+/// [FILTER (WHERE …)] [OVER …]`。
+fn json_array_agg_sql(n: &JsonArrayAgg) -> String {
+    let Node::JsonAggConstructor(c) = n.constructor.as_ref() else {
+        return "/* unsupported: JSON_ARRAYAGG constructor */".to_string();
+    };
+    let mut out = String::from("JSON_ARRAYAGG(");
+    out.push_str(&json_arg_sql(&n.arg));
+    // 子句全部在括号内（产生式：`JSON_ARRAYAGG '(' value order_by
+    // null-clause output ')'`）。
+    if !c.agg_order.is_empty() {
+        out.push_str(" ORDER BY ");
+        out.push_str(&sortby_list_sql(&c.agg_order));
+    }
+    if !n.absent_on_null {
+        out.push_str(" NULL ON NULL");
+    }
+    match &c.output {
+        Some(o) => match json_output_sql(o) {
+            Some(s) => {
+                out.push(' ');
+                out.push_str(&s);
+            }
+            None => return "/* unsupported: JSON_ARRAYAGG RETURNING */".to_string(),
+        },
+        None => {}
+    }
+    out.push(')');
+    if !json_agg_decoration_sql(&n.constructor, &mut out) {
+        return "/* unsupported: JSON_ARRAYAGG constructor */".to_string();
+    }
+    out
+}
+
+/// `JsonIsPredicate`：`<expr> IS JSON [SCALAR|ARRAY|OBJECT] [WITH UNIQUE]`。
+///
+/// 位置约定：`location` 是主语表达式起点（上游 `@1`）；`NOT` 形态由
+/// [`boolexpr_sql`] 按同位置哨兵识别后以 `neg = true` 调用。
+fn json_is_predicate_sql(n: &JsonIsPredicate, neg: bool) -> String {
+    let Node::JsonFormat(f) = n.format.as_ref() else {
+        return "/* unsupported: IS JSON format */".to_string();
+    };
+    if !(f.format_type == JsonFormatType::Default
+        && f.encoding == JsonEncoding::Default
+        && f.location == -1)
+    {
+        return "/* unsupported: IS JSON format fields */".to_string();
+    }
+    let mut out = expr_prec(&n.expr, PREC_IS + 1);
+    out.push_str(" IS ");
+    if neg {
+        out.push_str("NOT ");
+    }
+    out.push_str("JSON");
+    match n.item_type {
+        JsonValueType::Any => {}
+        JsonValueType::Object => out.push_str(" OBJECT"),
+        JsonValueType::Array => out.push_str(" ARRAY"),
+        JsonValueType::Scalar => out.push_str(" SCALAR"),
+    }
+    if n.unique_keys {
+        out.push_str(" WITH UNIQUE");
+    }
+    out
 }
 
 /// `CURRENT OF <cursor>`（`UpdateStmt`/`DeleteStmt` 的 `WHERE` 体）。
@@ -3652,6 +4047,13 @@ fn boolexpr_sql(b: &BoolExpr) -> String {
                     return is_normalized_sql(f, true);
                 }
             }
+            // `x IS NOT JSON …`（第二十二片）：上游 makeNotExpr(
+            // JsonIsPredicate{@1}, @1) 共用主语起点位置。
+            if let Node::JsonIsPredicate(p) = arg {
+                if p.location == b.location {
+                    return json_is_predicate_sql(p, true);
+                }
+            }
             format!("NOT {}", expr_prec(arg, PREC_NOT))
         }
         BoolExprOp::And | BoolExprOp::Or => {
@@ -3730,6 +4132,12 @@ fn node_location(node: &Node) -> Option<i32> {
         Node::CoalesceExpr(c) => Some(c.location),
         Node::MinMaxExpr(v) => Some(v.location),
         Node::RowExpr(r) => Some(r.location),
+        // 第二十二片：带 location 的表达式节点（TypeCast 位置判定用）。
+        Node::AArrayExpr(a) => Some(a.location),
+        Node::JsonIsPredicate(p) => Some(p.location),
+        Node::JsonObjectConstructor(n) => Some(n.location),
+        Node::JsonArrayConstructor(n) => Some(n.location),
+        Node::JsonArrayQueryConstructor(n) => Some(n.location),
         _ => None,
     }
 }
@@ -4169,7 +4577,9 @@ fn aexpr_op_any_all_sql(e: &AExpr) -> String {
 }
 
 fn aexpr_op_sql(e: &AExpr) -> String {
-    let Some(op) = op_name(e) else {
+    // 运算符名：单段 = 裸拼写；多段（`qual_Op` 的 `OPERATOR (schema.op)`，
+    // 第二十二片）= `OPERATOR (schema.op)` 限定书写，否则无法再解析。
+    let Some(op) = aexpr_op_render(e) else {
         return "/* unsupported: A_Expr operator */".to_string();
     };
     let prec = aexpr_prec(e);
@@ -4177,7 +4587,10 @@ fn aexpr_op_sql(e: &AExpr) -> String {
         if e.rexpr.is_empty() {
             return "/* unsupported: A_Expr operand */".to_string();
         }
-        return format!("{op}{}", expr_prec(&e.rexpr, prec));
+        // `OPERATOR (schema.op)` 前缀形态与操作数之间必须留空格
+        // （裸单字符运算符 `-x` 保持紧排）。
+        let sep = if op.ends_with(')') { " " } else { "" };
+        return format!("{op}{sep}{}", expr_prec(&e.rexpr, prec));
     }
     if e.rexpr.is_empty() {
         return "/* unsupported: A_Expr operand */".to_string();
@@ -4190,6 +4603,37 @@ fn aexpr_op_sql(e: &AExpr) -> String {
         expr_prec(&e.lexpr, left_parent),
         expr_prec(&e.rexpr, prec + 1)
     )
+}
+
+/// `A_Expr.name` → 运算符书写：全部为 `Node::String` 时，单段裸写、
+/// 多段还原 `OPERATOR (a.b)`（末段是运算符拼写裸写，前段按标识符口径）。
+fn aexpr_op_render(e: &AExpr) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::with_capacity(e.name.len());
+    for n in &e.name {
+        match n {
+            Node::String(s) => parts.push(s.as_str()),
+            _ => return None,
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    if parts.len() == 1 {
+        return Some(parts[0].to_string());
+    }
+    let mut out = String::from("OPERATOR (");
+    for (i, p) in parts.iter().enumerate() {
+        if i > 0 {
+            out.push('.');
+        }
+        if i + 1 == parts.len() {
+            out.push_str(p);
+        } else {
+            out.push_str(&ident(p, IdentCtx::Column));
+        }
+    }
+    out.push(')');
+    Some(out)
 }
 
 fn aexpr_list(e: &AExpr) -> Option<&[Node]> {
@@ -5278,5 +5722,20 @@ fn node_kind(node: &Node) -> &'static str {
         Node::PartitionBoundSpec(_) => "PartitionBoundSpec",
         Node::PartitionCmd(_) => "PartitionCmd",
         Node::ReplicaIdentityStmt(_) => "ReplicaIdentityStmt",
+        Node::AArrayExpr(_) => "AArrayExpr",
+        Node::AIndices(_) => "AIndices",
+        Node::AIndirection(_) => "AIndirection",
+        Node::JsonFormat(_) => "JsonFormat",
+        Node::JsonReturning(_) => "JsonReturning",
+        Node::JsonOutput(_) => "JsonOutput",
+        Node::JsonValueExpr(_) => "JsonValueExpr",
+        Node::JsonKeyValue(_) => "JsonKeyValue",
+        Node::JsonObjectConstructor(_) => "JsonObjectConstructor",
+        Node::JsonArrayConstructor(_) => "JsonArrayConstructor",
+        Node::JsonArrayQueryConstructor(_) => "JsonArrayQueryConstructor",
+        Node::JsonAggConstructor(_) => "JsonAggConstructor",
+        Node::JsonObjectAgg(_) => "JsonObjectAgg",
+        Node::JsonArrayAgg(_) => "JsonArrayAgg",
+        Node::JsonIsPredicate(_) => "JsonIsPredicate",
     }
 }

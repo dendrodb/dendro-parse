@@ -513,7 +513,7 @@ fn malformed_type_spans() {
 fn unsupported_type_and_ddl_forms_are_explicit() {
     let cases = [
         ("CREATE TABLE t (a SETOF INTEGER)", "SETOF types are not supported"),
-        ("CREATE TABLE t (a BIT(3))", "BIT types are not supported"),
+        // 第二十二片起 BIT 家族（BIT/BIT VARYING + 长度）转正。
         (
             "CREATE TABLE t (a NATIONAL CHARACTER(3))",
             "NATIONAL CHARACTER is not supported",

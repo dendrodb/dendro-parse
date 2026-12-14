@@ -398,8 +398,9 @@ fn join_rejects_are_explicit() {
     // （IS [NOT] DISTINCT FROM 自第十六片起直译，现为正例）。
     parse("SELECT * FROM t JOIN u ON a IS DISTINCT FROM b")
         .expect("IS DISTINCT FROM in ON should parse");
-    let (msg, _, _) = syntax_error("SELECT * FROM t JOIN u ON a IS JSON");
-    assert_eq!(msg, "a_expr form is not supported");
+    // IS JSON 谓词自第二十二片起直译（可出现在 ON 谓词）。
+    let tree = parse("SELECT * FROM t JOIN u ON a IS JSON").expect("ON IS JSON should parse");
+    assert_eq!(unparse(&tree), "SELECT * FROM t JOIN u ON a IS JSON");
     parse("SELECT * FROM t JOIN u ON a AND b").expect("AND in ON should be supported");
 
     // USING 必须有列名（空列表 / 缺括号直接语法错误，不静默接受）。

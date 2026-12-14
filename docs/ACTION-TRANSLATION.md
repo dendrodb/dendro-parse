@@ -3,7 +3,23 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-14（第二十一片：剩余 DDL——分区族
+> 账本更新时间：2026-12-14（第二十二片：表达式级补充（PA8 承接首片）——
+> Bit 字面量族（`BIT [VARYING] [(p)]` → `TypeName` bit/varbit、
+> typed-literal `BIT '…'` 白名单放行 + ConstBit 缺省哨兵口径）、
+> `ARRAY[…]` 数组字面量（`array_expr` ×3 → `A_ArrayExpr`，嵌套忠实 +
+> `c_expr: ARRAY array_expr` 外层位置改指 ARRAY）、下标/切片间接
+> （`indirection_el` ×2/`opt_slice_bound` ×2 → `A_Indices` +
+> `columnref`/`c_expr` 的 `makeColumnRef`/`check_indirection` 镜像 →
+> `A_Indirection`，`SELECT (SELECT 1)[1]` 放行，`subscripting is not
+> supported` 门移除）、`qual_Op`（`OPERATOR (schema.op)` 中缀/前缀，
+> `A_Expr` 名列表 + canonical `OPERATOR (…)`）、JSON 构造器族
+> （`JSON_OBJECT` ×2 形态、`JSON_ARRAY` ×3 形态、`JSON_OBJECTAGG`/
+> `JSON_ARRAYAGG` + FILTER/OVER、`json_value_expr`/`JsonFormat`/
+> `JsonOutput`/RETURNING 全形、NULL/UNIQUE 子句）与
+> `IS [NOT] JSON [{VALUE|SCALAR|ARRAY|OBJECT}] [WITH|WITHOUT UNIQUE
+> [KEYS]]` 谓词（`JsonIsPredicate`）；XMLTABLE 维持精确拒绝
+> （`XMLTABLE in FROM is not supported`，见 §4.21 末）。
+> 上一片：第二十一片：剩余 DDL——分区族
 > （`CREATE TABLE … PARTITION BY {RANGE|LIST|HASH} (…)`/`PARTITION OF …
 > FOR VALUES …|DEFAULT` + `PartitionSpec`/`PartitionElem`/
 > `PartitionBoundSpec`/`PartitionCmd` 节点族 + `ALTER TABLE|INDEX …
@@ -187,11 +203,13 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   版本串 `3.8.2.3-7434-dirty`）。
-- 输出对同一输入**逐字节可复现**。第十九片实测（同一 `-o` 路径连续两次生成
+- 输出对同一输入**逐字节可复现**。第二十二片实测（同一 `-o` 路径连续两次生成
   sha256 相同；`scripts/regen.sh --check pg` 字节一致）：
-  `sha256 7908804f728faee0a75f57bc2ab2fbfddfb1b2fbfaf0e7677c3aa4925dc815f6`，
-  生成物 `58,804` 行，`grep -c "TODO(adapt)"` = `1,312`。
-  （第十八片基线：`28914b15…` / 58,594 行 / 1,354 桩；第十七片基线：`635301c6…` / 58,227 行 / 1,419 桩；第十六片基线：`206a49f6…` / 58,140 行 / 1,445 桩；第十五片基线：`05935ebe…` / 57,955 行 / 1,481 桩；第十四片基线：`e7f77941…` / 57,751 行 / 1,513 桩；第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
+  `sha256 5763ed5d56c7537b01ceabeffe820d6878593b3c2502833f4624e34f8581e432`，
+  生成物 `59,771` 行，`grep -c "TODO(adapt)"` = `939`。
+  （第二十一片基线：`8a29d337…` / 59,741 行 / 989 桩；第二十片基线：
+  `9396c8ea…` / 59,731 行 / 1,072 桩；第十九片基线：
+  `7908804f…` / 58,804 行 / 1,312 桩；第十八片基线：`28914b15…` / 58,594 行 / 1,354 桩；第十七片基线：`635301c6…` / 58,227 行 / 1,419 桩；第十六片基线：`206a49f6…` / 58,140 行 / 1,445 桩；第十五片基线：`05935ebe…` / 57,955 行 / 1,481 桩；第十四片基线：`e7f77941…` / 57,751 行 / 1,513 桩；第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
   `4d59b8cb…` / 56,997 行 / 1,595 桩；第十片基线：
   `ddf00798…` / 56,908 行 / 1,621 桩；第九片基线：
   `a4386f13…` / 56,512 行 / 1,809 桩；第八片基线：
@@ -2015,13 +2033,247 @@ DEFERRABLE、CHECK/FK `NOT VALID`、`NO INHERIT`、EXCLUDE 全形（含 WHERE �
   DEFERRABLE`；opclass 参数 / `ALTER INDEX ATTACH PARTITION` 等转正用例
   移入正例。
 
-## 5. 覆盖账本（2026-12-14 第二十一片）
+## 4.21 切片二十二：表达式级补充（PA8 承接首片）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 59,741 行，
-sha256 `8a29d3378753e693ab552e0a4df7cd488cf290080b9ae92fd9ffe5ffdb32b96b`；
+goldens：`tests/pg_expr_pa8_roundtrip.rs`（21 个用例：Bit 字面量/TypeName
+矩阵、ARRAY 字面量（含嵌套与空数组）、ANY/ALL 数组形态、下标/切片/多级/
+混合链/`.*`/括号表达式/子查询下标、qual_Op 中缀与前缀、JSON_OBJECT 键值对
+与子句全形、JSON_ARRAY 三形态、JSON_OBJECTAGG/JSON_ARRAYAGG（ORDER BY/
+FILTER/OVER）、IS [NOT] JSON 全形、malformed span、`improper use of "*"`
+上游同文案）。
+
+- **Bit 字面量**（6 桩转正 + 2 拒绝臂改直译）：
+  - `BitWithLength: BIT opt_varying '(' expr_list ')'` →
+    `SystemTypeName("varbit"|"bit")` + `typmods = expr_list`、
+    `location = @1`；`BitWithoutLength: BIT opt_varying` → varbit 无
+    typmods、bit 缺省 `bit(1)`（`typmods = [makeIntConst(1, -1)]` 哨兵，
+    unparse 据此 canonical 化裸 `BIT`）；`Bit` ×2 / `ConstBit` ×2 为
+    `$$ = $1`（ConstBit 的 BitWithoutLength 臂按上游清 `typmods = NIL`
+    ——typed-literal / ConstTypename 语境下 BIT 缺省为未知长度）；
+  - `SimpleTypename: Bit` 与 `ConstTypename: ConstBit` 的
+    `BIT types are not supported` 拒绝门移除（后者即 typed-literal
+    白名单：`BIT '…'` / `BIT VARYING '…'` / `BIT(p) '…'` →
+    `TypeCast`）。`CREATE TABLE` 列类型、`CAST`/`::` 共用同一 TypeName
+    矩阵。`B'…'`/`X'…'` 位串字面量本就直译（`A_Const.bsval`，第二片），
+    本片不动。
+  - canonical：`bit(1)` 缺省哨兵省略 `(1)`（`location = -1` 哨兵，
+    `FETCH FIRST ROW ONLY` 同口径）；显式长度保留 `BIT(3)`；
+    `BIT VARYING` / `BIT VARYING(2)` 按 varbit 名还原。
+- **`ARRAY[…]` 数组字面量**（原 `c_expr form is not supported` 门移除）：
+  - `array_expr` ×3 → `makeAArrayExpr` 镜像
+    `A_ArrayExpr{elements, location=@1}`（`'[' ']'` 空数组 elements =
+    NIL）；`array_expr_list` ×2 → `list_make1`/`lappend`；
+  - `c_expr: ARRAY array_expr` → 上游 `castNode(A_ArrayExpr, $2)` +
+    最外层 `location` 改指 `ARRAY` 关键字（内部防御：非 A_ArrayExpr
+    产物 `internal: ARRAY literal shape`）；
+  - 嵌套数组逐层 `AArrayExpr` 忠实（`ARRAY[ARRAY[1], ARRAY[2, 3]]`）；
+    `ARRAY[1][1]` 与上游同响应亮语法错误（下标化数组字面量必须先加括号，
+    `(ARRAY[1])[1]` 可解析且 canonical 忠实保留括号）；
+  - 第十七片的 `= ANY|ALL (ARRAY[1, 2])` c_expr 门随之转正：
+    `A_Expr{OpAny|OpAll}` 的 `rexpr` 为 `Node::AArrayExpr`。
+- **下标/切片间接**（4 桩转正 + 2 拒绝臂改直译）：
+  - `indirection_el: '[' a_expr ']'` →
+    `A_Indices{is_slice: false, lidx: NULL, uidx: $2}`；
+    `'[' opt_slice_bound ':' opt_slice_bound ']'` →
+    `{is_slice: true, lidx: $2, uidx: $4}`（任一侧可省 = `Node::Empty`
+    = 上游 NULL）；`opt_slice_bound` ×2（`$$ = $1` / `$$ = NULL`）；
+  - `columnref: ColId indirection` 重写为上游 `makeColumnRef` 完整镜像：
+    无下标时全部 indirection 并入 `ColumnRef.fields`（`lcons(colname, …)`）；
+    出现 `A_Indices` 时按 `nfields` 切分——前段字段留在
+    `ColumnRef.fields`、尾段（含首个下标）进
+    `A_Indirection{arg: ColumnRef, indirection: tail}`；
+    `A_Star` 不在末尾报上游同文案 `improper use of "*"`（锚列引用起点；
+    `check_indirection` 镜像），**`subscripting is not supported` 门移除**；
+  - `c_expr: '(' a_expr ')' opt_indirection` →
+    `expr_with_indirection`（`check_indirection` + 非 indirection 为空时
+    包装 `A_Indirection`；`(a + b)[1]` canonical 按 arg 形态补括号）；
+  - `c_expr: select_with_parens indirection` →
+    `SubLink{EXPR_SUBLINK, @1}` 外包 `A_Indirection`
+    （`SELECT (SELECT 1)[1]` 直译）；
+  - `c_expr: PARAM opt_indirection` 保持显式拒绝（`ParamRef` 未建模，
+    `c_expr form is not supported`）。
+- **`qual_Op`**（2 桩转正 + 4 拒绝臂改直译）：`Op` →
+  `list_make1(makeString($1))`（与 `qual_all_Op`/`subquery_Op` 同形）；
+  `OPERATOR '(' any_operator ')'` → `$$ = $3`（限定名列表）；
+  `a_expr qual_Op a_expr` / `qual_Op a_expr` / `b_expr` 两侧 ×4 →
+  `makeA_Expr(AEXPR_OP, $2, …)` 镜像（名取整个列表；前缀形态
+  `lexpr = NULL`）。canonical：单段裸运算符拼写；多段
+  `OPERATOR (schema.op)`（末段运算符裸写、前段标识符口径，与
+  `ORDER BY … USING` 第十九片同口径）；前缀 `OPERATOR (…) x` 与
+  操作数间保留空格。单段 `OPERATOR (+)` 与裸运算符同 AST（仅
+  `location` 不同）→ canonical 取裸形态（非 canonical 输入，
+  单独断言 canonical 文本）。
+- **JSON 构造器族**（33 桩转正 + 5 拒绝臂改直译 + 2 白名单门扩容）：
+  - `json_value_expr` → `makeJsonValueExpr($1, NULL, castNode(JsonFormat,
+    $2))` 镜像 `JsonValueExpr{raw_expr, formatted_expr: NULL, format}`；
+  - `json_format_clause_opt` ×2 → `makeJsonFormat(JS_FORMAT_JSON, enc,
+    @1)` / 缺省哨兵 `makeJsonFormat(JS_FORMAT_DEFAULT, JS_ENC_DEFAULT,
+    -1)`；`json_encoding_clause_opt` ×2 → `makeJsonEncoding(name)`
+    镜像（utf8/utf16/utf32 大小写不敏感，未知名上游同文案
+    `unrecognized JSON encoding: <name>` 锚编码名）；
+  - `json_output_clause_opt` ×2 → `JsonOutput{typeName,
+    returning: JsonReturning{format}}` / NULL（`Node::Empty`）；
+  - `json_predicate_type_constraint` ×5 → `<ival>` 上游枚举序号
+    （`JSON`/`JSON VALUE_P` → `JS_TYPE_ANY`、`JSON ARRAY`、
+    `JSON OBJECT_P`、`JSON SCALAR`）；`json_key_uniqueness_constraint_opt`
+    ×5 → `<boolean>`（WITH UNIQUE [KEYS] = true；EMPTY = false，
+    `%prec KEYS` 沿上游）；
+  - `json_name_and_value` ×2 → `makeJsonKeyValue`（value 恒为
+    `JsonValueExpr`，防御分支 `internal: JSON key/value shape`）；
+    `json_name_and_value_list` / `json_value_expr_list` 列表 ×4；
+  - null 子句：对象 `json_object_constructor_null_clause_opt` ×3
+    （EMPTY = false）、数组 `json_array_constructor_null_clause_opt` ×3
+    （EMPTY = **true**——上游注释 "empty means false for objects, true
+    for arrays"）；
+  - `JSON_OBJECT` ×2（`func_expr_common_subexpr`）：kv-list 形态 →
+    `JsonObjectConstructor{exprs, absent_on_null=$4, unique=$5,
+    output=$6, location=@1}`；`JSON_OBJECT(RETURNING …)` 空对形态 →
+    `exprs = NULL`；legacy `JSON_OBJECT(args)` 普通实参形态维持
+    第十八片 FuncCall（`pg_catalog.json_object`）；
+  - `JSON_ARRAY` ×3：元素列表 → `JsonArrayConstructor{exprs, $4, $5,
+    @1}`；`JSON_ARRAY()` → `exprs = NIL` + absent = true；子查询形态 →
+    `JsonArrayQueryConstructor{query, format=$4, output=$5, absent_on_null
+    = true /* XXX */, location=@1}`（`select_no_parens` 可携带 WITH/
+    集合运算）；
+  - `json_aggregate_func` ×2 → `JsonObjectAgg{arg, absent_on_null=$4,
+    unique=$5, constructor: JsonAggConstructor{output=$6,
+    agg_order = NULL, location=@1}}` / `JsonArrayAgg{arg, absent_on_null
+    =$5, constructor: {agg_order=$4, output=$6, location=@1}}`；
+    `func_expr: json_aggregate_func filter_clause over_clause` 把
+    FILTER/OVER 写进 `JsonAggConstructor`（over 复用 `<windef>` 通道；
+    空 clause 恒 None）；`func_expr` / `func_expr_windowless` 的裸
+    `json_aggregate_func` 臂 `$$ = $1`（`JSON aggregate function is not
+    supported` 门移除；func_expr_windowless 即 `func_expr_windowless`
+    语境如分区键表达式）；
+  - **`func_expr_common_subexpr` 白名单门扩容**：`JsonObjectConstructor`
+    /`JsonArrayConstructor`/`JsonArrayQueryConstructor` 三节点加入
+    `func_expr` / `func_expr_windowless` 两个消费臂的直译白名单（上游
+    `$$ = $1` 无条件放行，白名单是本镜像的受控面）。
+- **`IS [NOT] JSON` 谓词**（2 拒绝臂改直译）：
+  `makeJsonIsPredicate($1, makeJsonFormat(DEFAULT, DEFAULT, -1),
+  item_type, unique_keys, @1)` 镜像 `JsonIsPredicate{expr, format(恒
+  缺省哨兵), item_type, unique_keys, location=@1(主语起点)}`；`IS NOT`
+  形态外包 `makeNotExpr(pred, @1)`——NOT 与谓词共用主语起点位置，
+  unparse 按同位置哨兵还原中缀 `x IS NOT JSON …`（`IS NOT DOCUMENT`/
+  `IS NOT NORMALIZED` 同口径）。带 `FORMAT JSON` 的变体上游因语法冲突
+  注释掉（gram.y 同），不产出。`JsonValueType` 的 `JSON VALUE_P` 与
+  `JSON` 同判别值（`JS_TYPE_ANY`）、`WITHOUT UNIQUE [KEYS]` 与缺省同
+  false——canonical 省略。
+- **canonical unparse**（`src/dialect/pg/unparse.rs`）：
+  - `AArrayExpr` → `ARRAY[e, …]`（嵌套递归；空 `ARRAY[]`）；
+  - `A_Indirection` → `<arg><chain>`：链元素 `.` 字段（`ColId` 口径）、
+    `.*`、`[expr]`、`[l:u]`（省略侧空）；arg 仅 `ColumnRef`（columnref
+    臂形态）与 `SubLink`（`(SELECT …)` 自带括号）裸渲染，其余
+    （paren 臂的任意 `a_expr`）按语法补括号 `(a + b)[1]`；
+  - `A_Expr{Op}` 多段名 → `OPERATOR (schema.op)`（`aexpr_op_render`，
+    与 `sortby_using_op_sql` 同口径）；前缀形态 `OPERATOR (…) x` 空格；
+  - Bit TypeName：`pg_catalog.bit` typmods `[IntConst(1, -1)]` 哨兵 →
+    裸 `BIT`；其余 typmods → `BIT(p)`；`pg_catalog.varbit` →
+    `BIT VARYING`（+`(p)`）；
+  - `JsonObjectConstructor` → `JSON_OBJECT(k : v, …[ ABSENT ON NULL]
+    [ WITH UNIQUE] [ RETURNING …])`（子句全部在括号内、顺序按产生式；
+    空对形态无 kv 时子句紧随 `(`）；`JsonArrayConstructor` →
+    `JSON_ARRAY(v, …[ NULL ON NULL] [ RETURNING …])`（数组缺省
+    ABSENT → 省略，显式 `NULL ON NULL` 保留）；`JsonArrayQueryConstructor`
+    → `JSON_ARRAY(select[ FORMAT JSON[ ENCODING …]] [ RETURNING …])`；
+  - `JsonObjectAgg` → `JSON_OBJECTAGG(k : v[ ABSENT ON NULL]
+    [ WITH UNIQUE][ RETURNING …])`；`JsonArrayAgg` →
+    `JSON_ARRAYAGG(v[ ORDER BY …][ NULL ON NULL][ RETURNING …])`
+    （ORDER BY 在括号内）；两者 FILTER/OVER 尾段与 `FuncCall` 同渲染；
+  - `JsonValueExpr` → `<expr>[ FORMAT JSON[ ENCODING UTF8|UTF16|UTF32]]`
+    （缺省哨兵省略）；`JsonOutput` → `RETURNING <type>[ FORMAT …]`；
+  - `JsonIsPredicate` → `<expr> IS [NOT] JSON [SCALAR|ARRAY|OBJECT]
+    [WITH UNIQUE]`（`Any` 省略项类型；`neg` 由 `boolexpr_sql` 的
+    NOT 同位置哨兵识别后传入）。
+- **AST**（`src/dialect/pg/ast.rs`）：`Node` 新增 15 个变体
+  （`AArrayExpr`/`AIndices`/`AIndirection`/`JsonFormat`/`JsonReturning`/
+  `JsonOutput`/`JsonValueExpr`/`JsonKeyValue`/`JsonObjectConstructor`/
+  `JsonArrayConstructor`/`JsonArrayQueryConstructor`/`JsonAggConstructor`/
+  `JsonObjectAgg`/`JsonArrayAgg`/`JsonIsPredicate`，均按上游字段镜像、
+  全部 Box——`Node` 维持 216 字节）；枚举 `JsonFormatType`/
+  `JsonEncoding`/`JsonValueType`（判别值序与上游一致，`code`/`from_code`
+  供 `<ival>` 通道）；镜像辅助 `make_json_format`/`make_json_value_expr`/
+  `make_json_key_value`/`make_json_is_predicate`/`make_json_encoding`
+  （未知名返回上游同文案 `Err`）；`query_references_relation` 补 15 个
+  新变体（`JsonArrayQueryConstructor` 递归 query——`JSON_ARRAY(subquery)`
+  可引用 FROM 关系，其余返回 false）。
+- **动作臂出栈**：延续 D-41 帧槽辅助模式，本片带构造的臂全部一行调用
+  `actions.rs` 辅助（`bit_with_length`/`array_expr`/`ind_el_subscript`/
+  `make_column_ref`/`expr_with_indirection`/`sub_link_indirection`/
+  `json_*` 族，槽位字段级 take；`Err(msg)`/`Err(())` 返回，动作侧
+  `yyerror + YYERROR`）；标量 `$n`（boolean/ival）先绑定局部变量再传
+  `&mut yyframe`（fork 的 `$N` 展开是整 union take，直接混用会双重借用）。
+  **未新增** `CoreYySType` 成员——JSON helper 非终结符的 `%type` 标签
+  上游本就走 `<node>`/`<list>`/`<ival>`/`<boolean>` 通道（gram.y 648–660），
+  `array_expr`/`indirection_el`/`opt_slice_bound` 走既有 `<node>` 通道；
+  union 维持 1,352 字节、`Node` 维持 216 字节。
+- 栈帧纪律：yyparse 帧从第十九/二十一片的 ~1.75 MiB 量级增至 **~2.0 MiB
+  量级**（本镜像探针：极深组合构造——嵌套 JSON_ARRAY(子查询)+嵌套
+  ARRAY+多级下标+IS JSON 同句——最小可用线程栈 1895 KiB → **~2051 KiB**；
+  30 层嵌套 ARRAY + 多级下标形态 2048 KiB（libtest 线程栈）可用）。
+  全量门禁（`ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test
+  --no-fail-fast`）绿；语料/fuzz/golden 输入均远浅于探针输入。
+- 语料：`tests/corpus/pg_compat.txt` 扩至 **1,010 条**（**989 checked** +
+  **21 gaps**；较第二十一片 +50 语句/+58 checked/gaps −8——本片新增 54 条
+  canonical 正例，8 条旧拒绝行转 checked：`BIT '1'`、`JSON_OBJECT('a' : 1)`
+  /`JSON_OBJECT()`、`JSON_ARRAY(1)`/`JSON_ARRAY(SELECT …)`、
+  `JSON_ARRAYAGG(a)`、`= ANY (ARRAY[1, 2])`/`= ALL (ARRAY[1, 2])`；
+  保留 gap：`SELECT B'1`（词法）、XMLTABLE ×2（本片维持精确拒绝）、
+  `INSERT INTO t (a[1])`（目标列 indirection 门）等）。
+- 生成物：`parser_gen.rs` 59,741 → **59,771 行**，sha256
+  `5763ed5d56c7537b01ceabeffe820d6878593b3c2502833f4624e34f8581e432`；
+  动作臂 2,275（不变，无新产生式）；`TODO(adapt)` 989 → **939**
+  （净转正 50 桩：Bit 6 + array 5 + indirection_el 2 + opt_slice_bound 2 +
+  qual_Op 2 + JSON helper 33；`json_name_and_value` 的 KEY 形态仍在
+  bison 注释块内——上游注释掉的产生式，语法不可达，不计入桩数）
+  另有 **17 条已直译/拒绝臂改写**：Bit 门 ×2（SimpleTypename/ConstTypename）、
+  `c_expr: ARRAY array_expr`、`columnref: ColId indirection`（makeColumnRef
+  镜像）、`c_expr: '(' a_expr ')' opt_indirection`、
+  `c_expr: select_with_parens indirection`、`a_expr`/`b_expr` 的
+  qual_Op ×4、`func_expr_common_subexpr` 白名单门 ×2（`func_expr`/
+  `func_expr_windowless` 消费臂）、JSON 构造器 ×5（`JSON_OBJECT` ×2/
+  `JSON_ARRAY` ×3）、`json_aggregate_func` 消费臂 ×3（filter/over + 两处
+  裸形态）、`IS JSON` ×2。
+- **XMLTABLE 维持精确拒绝**（本片 best-effort 评估后暂缓）：
+  `table_ref` 的 `xmltable` ×2 维持 `XMLTABLE in FROM is not supported` /
+  `LATERAL XMLTABLE in FROM is not supported`（语料 gap ×2 锁定）。转正
+  需要 `RangeTableFunc`/`RangeTableFuncCol` 节点族、
+  `xmltable_column_el` ×3（含 foreach 选项折叠与上游同文案校验）、
+  `xmltable_column_option_el` ×4（`%type <defelt>` 标签改指，D-42 口径）、
+  `xml_namespace_list`/`xml_namespace_el` ×4（`<target>` 通道承载
+  ResTarget 形态）与 unparse 全链——节点族规模超出本片预算，作为 PA8
+  后续片首个候选（精确拒绝文案不变，无静默丢语义路径）。
+
+## 5. 覆盖账本（2026-12-14 第二十二片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 59,771 行，
+sha256 `5763ed5d56c7537b01ceabeffe820d6878593b3c2502833f4624e34f8581e432`；
 生成动作臂 **2,275** 个（第二十片后不变，本片无新产生式）；
-其中 **989 条仍是 `TODO(adapt)` 桩**（第二十片后 1,072，本片 −83）。
-本片改写 **108** 个动作臂：**83 条由 `TODO(adapt)` 桩转正**
+其中 **939 条仍是 `TODO(adapt)` 桩**（第二十一片后 989，本片 −50）。
+本片改写 **67** 个动作臂：**50 条由 `TODO(adapt)` 桩转正**
+（Bit 族 6：`Bit` ×2/`ConstBit` ×2/`BitWithLength`/`BitWithoutLength`；
+array 族 5：`array_expr` ×3/`array_expr_list` ×2；indirection 族 4：
+`indirection_el` ×2/`opt_slice_bound` ×2；qual_Op 2；JSON helper 族 33：
+`json_value_expr`/`json_format_clause_opt` ×2/`json_encoding_clause_opt`
+×2/`json_output_clause_opt` ×2/`json_predicate_type_constraint` ×5/
+`json_key_uniqueness_constraint_opt` ×5/`json_name_and_value_list` ×2/
+`json_name_and_value` ×2/`json_object_constructor_null_clause_opt` ×3/
+`json_array_constructor_null_clause_opt` ×3/`json_value_expr_list` ×2/
+`json_aggregate_func` ×2/`json_array_aggregate_order_by_clause_opt` ×2）+
+**17 条已直译/拒绝臂改写**（拒绝臂转直译 15：`SimpleTypename: Bit`/
+`ConstTypename: ConstBit`（BIT 拒绝门）、`c_expr: ARRAY array_expr`
+（数组字面量门）、`columnref: ColId indirection`（makeColumnRef 镜像 +
+`subscripting is not supported` 门移除）、`c_expr: '(' a_expr ')'
+opt_indirection`、`c_expr: select_with_parens indirection`、
+`a_expr`/`b_expr` 的 qual_Op ×4、`func_expr` 的 JSON_OBJECT ×2/
+JSON_ARRAY ×3、`func_expr`/`func_expr_windowless` 的裸
+`json_aggregate_func` ×2、`a_expr` 的 `IS JSON` ×2；白名单门扩容 2：
+`func_expr`/`func_expr_windowless` 的 `func_expr_common_subexpr`
+消费臂加入 Json 构造器三节点）。逐臂要点见 §4.21。
+
+第二十一片（对照基线）：生成物 59,741 行，sha256
+`8a29d3378753e693ab552e0a4df7cd488cf290080b9ae92fd9ffe5ffdb32b96b`；
+989 桩（−83）；改写 108 臂：**83 条由 `TODO(adapt)` 桩转正**
 （分区族 14：`CreateStmt` `PARTITION OF` ×2/`part_params` ×2/`part_elem`
 ×3/`PartitionBoundSpec` ×4/`hash_partbound_elem`/`hash_partbound` ×2；
 ALTER 分区 9：`partition_cmd` ×3/`index_partition_cmd`/
@@ -2080,7 +2332,25 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条）
+
+第二十二片转正 50 桩（逐臂要点见 §4.21；%type 标签上游本就走既有
+通道，无 D-42 式改指）：
+
+| 产生式族 | 条数 | 翻译要点 |
+|---|---|---|
+| `Bit` ×2 / `ConstBit` ×2 / `BitWithLength` / `BitWithoutLength` | 6 | `SystemTypeName("bit"/"varbit")` + typmods；裸 `BIT` 缺省 `bit(1)`（`makeIntConst(1, -1)` 哨兵）、`ConstBit` 清 typmods（typed-literal 语境缺省未知长度） |
+| `array_expr` ×3 / `array_expr_list` ×2 | 5 | `makeAArrayExpr` 镜像（嵌套数组元素为内层 `AArrayExpr`；`ARRAY[]` elements = NIL） |
+| `indirection_el` ×2 / `opt_slice_bound` ×2 | 4 | `A_Indices{is_slice, lidx, uidx}`（下标形态 lidx 恒 NULL；切片任一侧可省 = `Node::Empty`） |
+| `qual_Op` ×2 | 2 | `Op` → 名列表；`OPERATOR (any_operator)` → 限定名列表（与 `qual_all_Op`/`subquery_Op` 同形） |
+| `json_value_expr` | 1 | `makeJsonValueExpr($1, NULL, castNode(JsonFormat, $2))` |
+| `json_format_clause_opt` ×2 / `json_encoding_clause_opt` ×2 | 4 | `makeJsonFormat`（缺省哨兵 `DEFAULT/DEFAULT/-1`）；`makeJsonEncoding` 大小写不敏感，未知名上游同文案 |
+| `json_output_clause_opt` ×2 | 2 | `JsonOutput{typeName, returning: JsonReturning{format}}` / `Node::Empty` |
+| `json_predicate_type_constraint` ×5 / `json_key_uniqueness_constraint_opt` ×5 | 10 | `<ival>` 上游枚举序号（ANY/OBJECT/ARRAY/SCALAR）；`<boolean>`（WITH UNIQUE [KEYS] = true） |
+| `json_name_and_value` ×2 / `json_name_and_value_list` ×2 / `json_value_expr_list` ×2 | 6 | `makeJsonKeyValue`；列表 `list_make1`/`lappend` |
+| null 子句 ×6 | 6 | 对象 EMPTY = false、数组 EMPTY = true（上游注释口径） |
+| `json_aggregate_func` ×2 / `json_array_aggregate_order_by_clause_opt` ×2 | 4 | `JsonObjectAgg`/`JsonArrayAgg` + `JsonAggConstructor{output, agg_order, location=@1}` |
+| （合计） | **50** | 消费端（`func_expr`/`func_expr_windowless`/`c_expr`/`columnref`/`a_expr`/`b_expr`/`SimpleTypename`/`ConstTypename`）17 臂改写另计，见 §4.21 |
 
 编号写法：`用户号 / yyn`（`R_*` 常量值 / 生成臂号）。
 
@@ -2611,19 +2881,19 @@ D-41）。
 | `object_type_any_name` 的 SEQUENCE / `drop_type_name` 的 SCHEMA / `OptTemp` ×7 | 9 | DROP SEQUENCE / DROP SCHEMA 转正；`'t'/'u'`（GLOBAL WARNING 丢弃，D-41） |
 | `stmt:` 拒绝门 ×90 | 90（新臂） | 未译 utility/DDL 在入口显式拒绝，不再静默空语句（清单见 §4.19） |
 
-### 5.1.1 显式拒绝臂（现存 143 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条，不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条，不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
 | 1792、1793、1811 `table_ref`（TABLESAMPLE / XMLTABLE ×2） | 3 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点（1797 FROM 子查询自第九片起直译；函数表/LATERAL 子查询/LATERAL 函数表自第十九片起直译） |
-| `a_expr` 其余 7 条运算符/谓词（UNIQUE 谓词 / IS JSON ×2 / DEFAULT 等；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译，子查询 ANY/ALL ×2 自第十七片起直译，IS DOCUMENT ×2 / IS NORMALIZED ×4 自第十八片起直译） | 7 | 多数 `a_expr form is not supported` |
-| `c_expr` 其余 4 条（PARAM/子查询 indirection/`ARRAY array_expr` 数组字面量；GROUPING 自第十九片起直译，`ARRAY select_with_parens` 自第十七片起直译） | 4 | `c_expr form is not supported`；`= ANY|ALL (ARRAY[…])` 经此门报错（锚 `ARRAY`）；case/显式行/隐式行 3 条自第十一片起直译 |
-| 2026、2034、2043–2046 `b_expr`（qual_Op ×2；IS [NOT] DISTINCT 自第十六片起直译，IS [NOT] DOCUMENT ×2 自第十八片起直译） | 2 | `custom operator is not supported`（TYPECAST/`^` 自第十一片起直译） |
+| `a_expr` 其余 3 条运算符/谓词（`row OVERLAPS row` / UNIQUE select 谓词 / `DEFAULT` SetToDefault；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译，子查询 ANY/ALL ×2 自第十七片起直译，IS DOCUMENT ×2 / IS NORMALIZED ×4 自第十八片起直译，IS JSON ×2 自第二十二片起直译） | 3 | `a_expr form is not supported` |
+| `c_expr` 其余 1 条（PARAM opt_indirection——`ParamRef` 未建模；子查询 indirection / `ARRAY array_expr` 数组字面量自第二十二片起直译，`= ANY|ALL (ARRAY[…])` 随之转正；GROUPING 自第十九片起直译，`ARRAY select_with_parens` 自第十七片起直译） | 1 | `c_expr form is not supported`；case/显式行/隐式行 3 条自第十一片起直译 |
+| 2026、2034、2043–2046 `b_expr`（qual_Op ×2 自第二十二片起直译，从本表移除；IS [NOT] DISTINCT 自第十六片起直译，IS [NOT] DOCUMENT ×2 自第十八片起直译） | 0 | （TYPECAST/`^` 自第十一片起直译） |
 | 2063、2064 `func_application`（VARIADIC ×2） | 2 | `VARIADIC function arguments are not supported`（DISTINCT 自第十二片起直译） |
 | 2223、2224 `func_arg_expr` 命名实参（`:=` / `=>`） | 2 | `named function arguments are not supported` |
-| 2069 `func_expr`（JSON 聚合） | 1 | `JSON aggregate function is not supported`（common_subexpr 门自第十一片起逐步放行；SQL 值函数/XML 表达式自第十八片起放行，防御性文案补 `SQL value functions, XML expressions`） |
-| 2073 `func_expr_windowless`（JSON 聚合） | 1 | 同上 |
-| `func_expr_common_subexpr` 的 SQL/JSON 构造器 ×5（第十八片新增；原静默桩） | 5 | `JSON_OBJECT` 构造器 ×2 → `SQL/JSON object constructor is not supported`、`JSON_ARRAY` ×3 → `SQL/JSON array constructor is not supported`（锚 `@1` = 关键字；`Json*` 节点族未建模） |
+| 2069 `func_expr`（JSON 聚合；自第二十二片起直译，从本表移除） | 0 | `json_aggregate_func` 直译为 `JsonObjectAgg`/`JsonArrayAgg`（common_subexpr 门自第十一片起逐步放行；SQL 值函数/XML 表达式自第十八片起放行，防御性文案补 `SQL value functions, XML expressions`） |
+| 2073 `func_expr_windowless`（JSON 聚合；自第二十二片起直译，从本表移除） | 0 | 同上 |
+| `func_expr_common_subexpr` 的 SQL/JSON 构造器 ×5（自第二十二片起直译，从本表移除） | 0 | `JSON_OBJECT` ×2 → `JsonObjectConstructor`、`JSON_ARRAY` ×3 → `JsonArrayConstructor`/`JsonArrayQueryConstructor`（`Json*` 节点族第二十二片建模；`func_expr`/`func_expr_windowless` 白名单门同步扩容） |
 | 1694、1695 `opt_search_clause` 的 SEARCH DEPTH/BREADTH | 2 | `SEARCH clause in CTE is not supported`（锚 `@1`；自第十七片起直译） |
 | 1697、1698 `opt_cycle_clause` 的 CYCLE ×2 | 2 | `CYCLE clause in CTE is not supported`（锚 `@1`；自第十七片起直译） |
 | 1702 `into_clause: INTO OptTempTableName` | 1 | 自第十九片起直译（`IntoClause`），从拒绝清单移除 |
@@ -2653,7 +2923,7 @@ D-41）。
 | 138 `opt_qualified_name: any_name` | 1 | `operator class is not supported` |
 | 1878–1880、1881–1882 `Typename` 的 SETOF / ARRAY ×4 | 5 | `SETOF types…` / `array types…` |
 | 1883–1884 `opt_array_bounds` 非空 ×2 | 2 | `array types are not supported` |
-| 1888、1891–1892 `SimpleTypename` 的 BIT / INTERVAL ×2 | 3 | `BIT types…` / `INTERVAL types…` |
+| 1888、1891–1892 `SimpleTypename` 的 BIT（自第二十二片起直译，从本表移除）/ INTERVAL ×2 | 2 | `INTERVAL types…`（Bit 族直译为 bit/varbit TypeName） |
 | 1898 `GenericType` 的限定名形态 | 1 | `qualified type names are not supported` |
 | 1905–1907、1908–1909 `Numeric` 的 REAL/FLOAT/DOUBLE/DECIMAL/DEC | 5 | `floating-point types…` / `DECIMAL…` / `DEC…` |
 | 1926–1927、1929–1931 `character` 的非 VARCHAR ×5 | 5 | `CHARACTER/CHAR/NATIONAL/NCHAR is not supported (use VARCHAR)` |
@@ -2661,7 +2931,7 @@ D-41）。
 | 1938 `ConstInterval: INTERVAL` | 1 | `INTERVAL types are not supported` |
 | 2340 `AexprConst: func_name '(' func_arg_list … ')' Sconst` | 1 | `type modifier in typed literal is not supported`（第十一片新增） |
 | 2342、2343 `AexprConst: ConstInterval Sconst opt_interval` / `ConstInterval '(' Iconst ')' Sconst` | 2 | `INTERVAL types are not supported`（第十一片新增；ConstInterval 已拒绝，路径不可达但保持响亮） |
-| 1894 `ConstTypename: ConstBit` | 1 | `BIT types are not supported`（第十一片新增） |
+| 1894 `ConstTypename: ConstBit`（自第二十二片起直译——typed-literal `BIT '…'` 白名单放行，从本表移除） | 0 | `TypeCast`（ConstBit 清 `bit(1)` 哨兵 typmods） |
 | 1939–1940 `opt_timezone` 的 WITH/WITHOUT TIME ZONE | 2 | `WITH TIME ZONE…` / `WITHOUT TIME ZONE…` |
 | 475–476、479–480 `column_compression` / `column_storage` 的非空形态 ×4 | 4 | `COLUMN COMPRESSION…` / `COLUMN STORAGE…` |
 | `stmt: CreateForeignTableStmt` 入口 | 1 | `CREATE FOREIGN TABLE is not supported`（锚 `CREATE`；`CreateAsStmt` 自第十四片起直译） |
@@ -2711,7 +2981,7 @@ D-41）。
 | `LIMIT #,#` / 带符号 FETCH 值 | 显式拒绝（见 §5.1.1），与上游文案/语义对齐（`LIMIT #,#` 第十九片复核上游 REL_16_16 保持禁用） |
 | `CREATE TABLE` 的 `OF type`、`object_type_any_name` 非 TABLE/VIEW/INDEX/SEQUENCE、`AlterTableStmt` 非 TABLE/INDEX（SEQUENCE/VIEW/MATVIEW/FOREIGN TABLE 的 cmds 形态与 `ALL IN TABLESPACE`）、`alter_table_cmd` 未译子命令（`SET STATISTICS`/`SET (…)`/`SET LOGGED|UNLOGGED`/`OWNER TO`/`OF|NOT OF`/`CLUSTER ON` 等） | 动作桩保留，但父规则（`stmt` / `DropStmt` / `alter_table_cmds`）校验并为非预期节点显式拒绝；不静默产出空语句（`PARTITION OF`/`OptTemp` 非空自第二十一片起直译） |
 | DDL 高级子句（`INHERITS`/`PARTITION BY`/`USING`/`ON COMMIT`/`TABLESPACE`/`CHECK`/`FOREIGN KEY`/`GENERATED`/`EXCLUDE`/约束属性/`COLLATE`） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1 与 §4.9）；不使用“默认值恰好等价”的静默桩（`INHERITS`/`PARTITION BY`/`USING`/`ON COMMIT`/`TABLESPACE`/表级约束属性/EXCLUDE 自第二十一片起转正；表级 `WITH (reloptions)` 存储参数仍显式拒绝） |
-| 高级类型语法（`REAL`/`FLOAT`/`DOUBLE`/`DECIMAL`/`DEC`/`BIT`/`INTERVAL`/`TIME`/`CHAR`/`CHARACTER`/`NCHAR`/数组/`SETOF`/限定类型名/未知类型） | 类型族动作显式拒绝；基础白名单：`INT`/`INTEGER`/`SMALLINT`/`BIGINT`/`BOOLEAN`/`BOOL`/`TEXT`/`VARCHAR[(n)]`/`NUMERIC[(p[,s])]`/`DATE`/`TIMESTAMP[(p)]`/`UUID` |
+| 高级类型语法（`REAL`/`FLOAT`/`DOUBLE`/`DECIMAL`/`DEC`/`INTERVAL`/`TIME`/`CHAR`/`CHARACTER`/`NCHAR`/数组/`SETOF`/限定类型名/未知类型） | 类型族动作显式拒绝；基础白名单：`INT`/`INTEGER`/`SMALLINT`/`BIGINT`/`BOOLEAN`/`BOOL`/`TEXT`/`VARCHAR[(n)]`/`NUMERIC[(p[,s])]`/`DATE`/`TIMESTAMP[(p)]`/`UUID`（第二十二片补 `BIT[(p)]`/`BIT VARYING[(p)]` → bit/varbit） |
 
 #### 5.2.2 关键字载荷通道（非“桩”，无需逐条翻译）
 
@@ -2723,7 +2993,7 @@ D-41）。
 
 ### 5.3 明确未覆盖
 
-- 其余 989 个动作臂未翻译（其余 DDL/其余表达式运算符族等；DML 已在
+- 其余 939 个动作臂未翻译（其余 DDL/其余表达式运算符族等；DML 已在
   第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译，
   CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译，
   窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 在第十二片直译，
@@ -2738,10 +3008,12 @@ D-41）。
   序列族/CREATE-DROP SCHEMA/OptTemp 在第二十片直译；分区族/INHERITS/
   临时表/ON COMMIT/TABLESPACE/USING am/约束属性（processCASbits）/
   EXCLUDE/USING INDEX/opclass 参数/ALTER TABLE 分区与启停子命令/
-  SEQUENCE|INDEX|MATVIEW RENAME 在第二十一片直译）。
+  SEQUENCE|INDEX|MATVIEW RENAME 在第二十一片直译；Bit 字面量/ARRAY[…]/
+  下标切片间接/qual_Op/JSON 构造器族/IS JSON 谓词在第二十二片直译）。
 - 类型化字面量自第十一片起支持白名单子集（`DATE '…'`、`TIMESTAMP[(p)] '…'`、
   `NUMERIC(p[,s]) '…'`、`VARCHAR '…'`、`TEXT/BOOL/UUID '…'`、`INTEGER '…'`
-  等）；`BIT '…'`、`INTERVAL …`、`TIME '…'`、非白名单类型名与带类型修饰符的
+  等、第二十二片起 `BIT '…'`/`BIT VARYING '…'`/`BIT(p) '…'`）；
+  `INTERVAL …`、`TIME '…'`、非白名单类型名与带类型修饰符的
   通用类型化字面量（`text(10) 'x'`）显式拒绝，不再有静默桩。
 - `SELECT INTO` / `FOR UPDATE/SHARE`（含 `OF` 表列表与
   `NOWAIT`/`SKIP LOCKED`） / `ORDER BY … USING <op>` / grouping set 族
@@ -2762,7 +3034,7 @@ D-41）。
   数组形态与 `ARRAY (subquery)`。`LATERAL (subquery) alias` 自第十九片起
   直译（`RangeSubselect.lateral`）；递归 CTE 体与
   CTE `SEARCH`/`CYCLE` 自第十七片起支持（§4.16）；
-  `= ANY (ARRAY[...])` 数组字面量（`A_ArrayExpr` 族未译）仍显式拒绝。
+  `= ANY (ARRAY[...])` 数组字面量自第二十二片起直译（`A_ArrayExpr`）。
 - FROM 支持裸表/别名（含列别名表 `AS x(a, b)`，第十九片）与 JOIN 连接树
   （`CROSS` / `[INNER]` / `LEFT` / `RIGHT` /
   `FULL [OUTER] JOIN … ON`，含括号连接树与连接别名），
@@ -2782,9 +3054,15 @@ D-41）。
   `LEAST`/`EXTRACT`/`SUBSTRING`/`TRIM`/`POSITION`/`OVERLAY`）。
   第十七片补 `<expr> <op> ANY|SOME|ALL (subquery)` 与 `= ANY|ALL (expr)`
   数组形态（`OpAny`/`OpAll`，`%prec Op`）。
-  仍未译并显式拒绝：`qual_Op`（自定义运算符）、
-  SQL/JSON 构造器/聚合、`IS JSON` 谓词、`ARRAY[...]` 数组字面量、
-  `FILTER`/`OVER`/`WITHIN GROUP`/聚合 `DISTINCT`/`VARIADIC`
+  第二十二片补 `qual_Op`（`OPERATOR (schema.op)` 中缀/前缀）、
+  `ARRAY[...]` 数组字面量、下标/切片间接（`a[1]`/`a[e1:e2]`/
+  多级/`(expr)[1]`/`(SELECT 1)[1]`）、Bit 类型与 `BIT '…'` 字面量、
+  SQL/JSON 构造器/聚合（`JSON_OBJECT`/`JSON_ARRAY`/`JSON_OBJECTAGG`/
+  `JSON_ARRAYAGG` 全形）与 `IS [NOT] JSON` 谓词。
+  仍未译并显式拒绝：`row OVERLAPS row`、UNIQUE select 谓词、
+  `DEFAULT`（SetToDefault）、`FILTER`/`OVER`/`WITHIN GROUP`/聚合
+  `DISTINCT`/`VARIADIC`（装饰族对 FuncCall 已直译，仅 JSON 聚合外的
+  防御面）、XMLTABLE（§4.21 末，精确拒绝待后续片）
   （`IS DOCUMENT`/`IS NORMALIZED`、`CURRENT_DATE` 等值函数、
   `COLLATION FOR`/`NORMALIZE`/`TREAT`、XML 族自第十八片起直译，§4.17）。
   `LIMIT`/`OFFSET` 的计数表达式同样走 `a_expr`，
@@ -2946,6 +3224,15 @@ D-41）。
 | `LockStmt` | `LOCK r[, …] [IN mode MODE] [NOWAIT]` | 第二十片；`TABLE` 噪音与缺省 `IN ACCESS EXCLUSIVE MODE` 省略 |
 | `CreateSeqStmt` / `AlterSeqStmt` | `CREATE [TEMP|UNLOGGED] SEQUENCE [IF NOT EXISTS] name [opts]` / `ALTER SEQUENCE [IF EXISTS] name [opts]` | 第二十片；`NO MAXVALUE`/`NO CYCLE`/裸 `RESTART` 由 arg=NULL 区分还原 |
 | `CreateSchemaStmt` / `RoleSpec` | `CREATE SCHEMA [IF NOT EXISTS] [name] [AUTHORIZATION role]` | 第二十片；role 还原 `name`/`public`/`current_user`/`session_user`/`current_role` |
+| `AArrayExpr` | `ARRAY[e, …]`（嵌套递归）/`ARRAY[]` | 第二十二片；元素 c_expr 原子 |
+| `AIndirection` / `AIndices` | `<arg>.f[expr][l:u].*` | 第二十二片；arg 仅 ColumnRef/SubLink 裸渲染（columnref/select 专用臂形态），其余按语法补括号 `(a + b)[1]`；切片省略侧留空 |
+| Bit TypeName | `BIT[(p)]` / `BIT VARYING[(p)]` | 第二十二片；`bit(1)` 缺省哨兵 `IntConst(1, -1)` 省略 `(1)` |
+| `JsonObjectConstructor` | `JSON_OBJECT(k : v, …[ ABSENT ON NULL] [ WITH UNIQUE] [ RETURNING t [FORMAT JSON [ENCODING e]]])` | 第二十二片；子句全在括号内、按产生式顺序；空对形态省略项紧随 `(` |
+| `JsonArrayConstructor` | `JSON_ARRAY(v, …[ NULL ON NULL] [ RETURNING …])` / `JSON_ARRAY()` | 第二十二片；数组缺省 ABSENT 省略 |
+| `JsonArrayQueryConstructor` | `JSON_ARRAY(select [FORMAT JSON…] [RETURNING …])` | 第二十二片；absent 恒 true 省略 |
+| `JsonObjectAgg` / `JsonArrayAgg` | `JSON_OBJECTAGG(k : v[ ABSENT ON NULL] [ WITH UNIQUE][ RETURNING …])` / `JSON_ARRAYAGG(v[ ORDER BY …][ NULL ON NULL][ RETURNING …])` | 第二十二片；ORDER BY 在括号内；FILTER/OVER 尾段与 FuncCall 同渲染 |
+| `JsonIsPredicate` | `<expr> IS [NOT] JSON [SCALAR\|ARRAY\|OBJECT] [WITH UNIQUE]` | 第二十二片；`Any` 项类型省略；NOT 由 boolexpr_sql 同位置哨兵还原中缀 |
+| `AExpr{Op}` 多段运算符名 | `a OPERATOR (schema.op) b` / 前缀 `OPERATOR (schema.op) b` | 第二十二片；单段裸拼写；前缀与操作数间保留空格 |
 
 ## 6. 新增规则的验证清单
 
@@ -2957,7 +3244,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十一片后 = 989）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十二片后 = 939）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -2999,4 +3286,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_utility_txn_roundtrip'
 # 24) 第二十一片 golden（分区族/INHERITS/临时表/ON COMMIT/TABLESPACE+USING/约束属性/EXCLUDE/USING INDEX/opclass 参数/ALTER 子命令/RENAME + 拒绝面 span）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_ddl_rest_roundtrip'
+# 25) 第二十二片 golden（Bit 字面量/ARRAY 字面量/下标切片/qual_Op/JSON 构造器族/IS JSON + 负例 span）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_pa8_roundtrip'
 ```

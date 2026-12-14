@@ -53134,8 +53134,8 @@ list.push(ast::make_int_const(n, -1));
                 1891 => { // SimpleTypename: Bit/* "grammar/pg/adapted/gram_adapt.y":20991  */
                                                                                                 {
 // C:  $$ = $1;
-yyerror(&yyflocs[(1) - 1], "BIT types are not supported");
-YYERROR();
+// 第二十二片起直译：Bit 族（BIT/BIT VARYING + 可选长度）放行。
+(yyval).typnam = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 }
                 }
 
@@ -53193,26 +53193,27 @@ YYERROR();
                 1897 => { // ConstTypename: ConstBit/* "grammar/pg/adapted/gram_adapt.y":21048  */
                                                                                                 {
 // C:  $$ = $1;
-yyerror(&yyflocs[(1) - 1], "BIT types are not supported");
-YYERROR();
+// 第二十二片起直译：ConstBit 族放行（typed literal `BIT '…'` 白名单，
+// ConstBit 已清 bit(1) 哨兵 typmods）。
+(yyval).typnam = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 }
                 }
 
-                1898 => { // ConstTypename: ConstCharacter/* "grammar/pg/adapted/gram_adapt.y":21053  */
+                1898 => { // ConstTypename: ConstCharacter/* "grammar/pg/adapted/gram_adapt.y":21054  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).typnam = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 }
                 }
 
-                1899 => { // ConstTypename: ConstDatetime/* "grammar/pg/adapted/gram_adapt.y":21057  */
+                1899 => { // ConstTypename: ConstDatetime/* "grammar/pg/adapted/gram_adapt.y":21058  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).typnam = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 }
                 }
 
-                1900 => { // GenericType: type_function_name opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21072  */
+                1900 => { // GenericType: type_function_name opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21073  */
                                 {
 
 // C: 					$$ = makeTypeName($1);
@@ -53232,7 +53233,7 @@ t.typmods = typmods;
 }
                 }
 
-                1901 => { // GenericType: type_function_name attrs opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21090  */
+                1901 => { // GenericType: type_function_name attrs opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21091  */
                                 {
 
 // C: 					$$ = makeTypeNameFromNameList(lcons(makeString($1), $2));
@@ -53255,21 +53256,21 @@ t.typmods = typmods;
 }
                 }
 
-                1902 => { // opt_type_modifiers: '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":21112  */
+                1902 => { // opt_type_modifiers: '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":21113  */
                                                                 {
 // C:  $$ = $2;
 (yyval).list = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 }
                 }
 
-                1903 => { // opt_type_modifiers: %empty/* "grammar/pg/adapted/gram_adapt.y":21116  */
+                1903 => { // opt_type_modifiers: %empty/* "grammar/pg/adapted/gram_adapt.y":21117  */
                                                                                         {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                1904 => { // Numeric: INT_P/* "grammar/pg/adapted/gram_adapt.y":21126  */
+                1904 => { // Numeric: INT_P/* "grammar/pg/adapted/gram_adapt.y":21127  */
                                 {
 
 // C: 					$$ = SystemTypeName("int4");
@@ -53278,7 +53279,7 @@ t.typmods = typmods;
 }
                 }
 
-                1905 => { // Numeric: INTEGER/* "grammar/pg/adapted/gram_adapt.y":21133  */
+                1905 => { // Numeric: INTEGER/* "grammar/pg/adapted/gram_adapt.y":21134  */
                                 {
 
 // C: 					$$ = SystemTypeName("int4");
@@ -53287,7 +53288,7 @@ t.typmods = typmods;
 }
                 }
 
-                1906 => { // Numeric: SMALLINT/* "grammar/pg/adapted/gram_adapt.y":21140  */
+                1906 => { // Numeric: SMALLINT/* "grammar/pg/adapted/gram_adapt.y":21141  */
                                 {
 
 // C: 					$$ = SystemTypeName("int2");
@@ -53296,7 +53297,7 @@ t.typmods = typmods;
 }
                 }
 
-                1907 => { // Numeric: BIGINT/* "grammar/pg/adapted/gram_adapt.y":21147  */
+                1907 => { // Numeric: BIGINT/* "grammar/pg/adapted/gram_adapt.y":21148  */
                                 {
 
 // C: 					$$ = SystemTypeName("int8");
@@ -53305,7 +53306,7 @@ t.typmods = typmods;
 }
                 }
 
-                1908 => { // Numeric: REAL/* "grammar/pg/adapted/gram_adapt.y":21154  */
+                1908 => { // Numeric: REAL/* "grammar/pg/adapted/gram_adapt.y":21155  */
                                 {
 
 // C: 					$$ = SystemTypeName("float4");
@@ -53314,7 +53315,7 @@ t.typmods = typmods;
 }
                 }
 
-                1909 => { // Numeric: FLOAT_P opt_float/* "grammar/pg/adapted/gram_adapt.y":21161  */
+                1909 => { // Numeric: FLOAT_P opt_float/* "grammar/pg/adapted/gram_adapt.y":21162  */
                                 {
 
 // C: 					$$ = $2;
@@ -53325,7 +53326,7 @@ t.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                1910 => { // Numeric: DOUBLE_P PRECISION/* "grammar/pg/adapted/gram_adapt.y":21170  */
+                1910 => { // Numeric: DOUBLE_P PRECISION/* "grammar/pg/adapted/gram_adapt.y":21171  */
                                 {
 
 // C: 					$$ = SystemTypeName("float8");
@@ -53334,7 +53335,7 @@ t.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                1911 => { // Numeric: DECIMAL_P opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21177  */
+                1911 => { // Numeric: DECIMAL_P opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21178  */
                                 {
 
 // C: 					$$ = SystemTypeName("numeric");
@@ -53351,7 +53352,7 @@ t.typmods = typmods;
 }
                 }
 
-                1912 => { // Numeric: DEC opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21192  */
+                1912 => { // Numeric: DEC opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21193  */
                                 {
 
 // C: 					$$ = SystemTypeName("numeric");
@@ -53368,7 +53369,7 @@ t.typmods = typmods;
 }
                 }
 
-                1913 => { // Numeric: NUMERIC opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21207  */
+                1913 => { // Numeric: NUMERIC opt_type_modifiers/* "grammar/pg/adapted/gram_adapt.y":21208  */
                                 {
 
 // C: 					$$ = SystemTypeName("numeric");
@@ -53385,7 +53386,7 @@ t.typmods = typmods;
 }
                 }
 
-                1914 => { // Numeric: BOOLEAN_P/* "grammar/pg/adapted/gram_adapt.y":21222  */
+                1914 => { // Numeric: BOOLEAN_P/* "grammar/pg/adapted/gram_adapt.y":21223  */
                                 {
 
 // C: 					$$ = SystemTypeName("bool");
@@ -53394,7 +53395,7 @@ t.typmods = typmods;
 }
                 }
 
-                1915 => { // opt_float: '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":21231  */
+                1915 => { // opt_float: '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":21232  */
                                 {
 
 // C: 					/*
@@ -53434,7 +53435,7 @@ t.typmods = Vec::new();
 }
                 }
 
-                1916 => { // opt_float: %empty/* "grammar/pg/adapted/gram_adapt.y":21269  */
+                1916 => { // opt_float: %empty/* "grammar/pg/adapted/gram_adapt.y":21270  */
                                 {
 
 // C: 					$$ = SystemTypeName("float8");
@@ -53442,12 +53443,11 @@ t.typmods = Vec::new();
 }
                 }
 
-                1917 => { // Bit: BitWithLength/* "grammar/pg/adapted/gram_adapt.y":21281  */
+                1917 => { // Bit: BitWithLength/* "grammar/pg/adapted/gram_adapt.y":21282  */
                                 {
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).typnam = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 }
                 }
 
@@ -53455,31 +53455,30 @@ t.typmods = Vec::new();
                                 {
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).typnam = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 }
                 }
 
-                1919 => { // ConstBit: BitWithLength/* "grammar/pg/adapted/gram_adapt.y":21299  */
+                1919 => { // ConstBit: BitWithLength/* "grammar/pg/adapted/gram_adapt.y":21298  */
                                 {
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).typnam = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 }
                 }
 
-                1920 => { // ConstBit: BitWithoutLength/* "grammar/pg/adapted/gram_adapt.y":21306  */
+                1920 => { // ConstBit: BitWithoutLength/* "grammar/pg/adapted/gram_adapt.y":21304  */
                                 {
 
 // C: 					$$ = $1;
 // C: 					$$->typmods = NIL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// ConstTypename 语境：BIT 缺省为未知长度（清掉 BitWithoutLength 的
+// bit(1) 哨兵 typmods）。
+(yyval).typnam = crate::dialect::pg::actions::const_bit_without_length(&mut yyframe);
 }
                 }
 
-                1921 => { // BitWithLength: BIT opt_varying '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":21317  */
+                1921 => { // BitWithLength: BIT opt_varying '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":21316  */
                                 {
 
 // C: 					char *typname;
@@ -53488,8 +53487,9 @@ t.typmods = Vec::new();
 // C: 					$$ = SystemTypeName(typname);
 // C: 					$$->typmods = $4;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：bit/varbit 系统类型名（typmods = expr_list）。
+let varying: bool = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
+(yyval).typnam = crate::dialect::pg::actions::bit_with_length(&mut yyframe, varying, 4, yyflocs[(1) - 1].first as i32);
 }
                 }
 
@@ -53507,12 +53507,13 @@ t.typmods = Vec::new();
 // C: 						$$->typmods = list_make1(makeIntConst(1, -1));
 // C: 					}
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：bit 缺省 bit(1)（makeIntConst(1, -1) 哨兵），varbit
+// 无 typmods。
+(yyval).typnam = crate::dialect::pg::actions::bit_without_length((::std::mem::take(&mut yyframe[(2) - 1])).boolean, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                1923 => { // Character: CharacterWithLength/* "grammar/pg/adapted/gram_adapt.y":21356  */
+                1923 => { // Character: CharacterWithLength/* "grammar/pg/adapted/gram_adapt.y":21357  */
                                 {
 
 // C: 					$$ = $1;
@@ -53520,7 +53521,7 @@ t.typmods = Vec::new();
 }
                 }
 
-                1924 => { // Character: CharacterWithoutLength/* "grammar/pg/adapted/gram_adapt.y":21362  */
+                1924 => { // Character: CharacterWithoutLength/* "grammar/pg/adapted/gram_adapt.y":21363  */
                                 {
 
 // C: 					$$ = $1;
@@ -53528,7 +53529,7 @@ t.typmods = Vec::new();
 }
                 }
 
-                1925 => { // ConstCharacter: CharacterWithLength/* "grammar/pg/adapted/gram_adapt.y":21370  */
+                1925 => { // ConstCharacter: CharacterWithLength/* "grammar/pg/adapted/gram_adapt.y":21371  */
                                 {
 
 // C: 					$$ = $1;
@@ -53536,7 +53537,7 @@ t.typmods = Vec::new();
 }
                 }
 
-                1926 => { // ConstCharacter: CharacterWithoutLength/* "grammar/pg/adapted/gram_adapt.y":21376  */
+                1926 => { // ConstCharacter: CharacterWithoutLength/* "grammar/pg/adapted/gram_adapt.y":21377  */
                                 {
 
 // C: 					/* Length was not specified so allow to be unrestricted.
@@ -53553,7 +53554,7 @@ t.typmods = Vec::new();
 }
                 }
 
-                1927 => { // CharacterWithLength: character '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":21393  */
+                1927 => { // CharacterWithLength: character '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":21394  */
                                 {
 
 // C: 					$$ = SystemTypeName($1);
@@ -53567,7 +53568,7 @@ t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 }
                 }
 
-                1928 => { // CharacterWithoutLength: character/* "grammar/pg/adapted/gram_adapt.y":21407  */
+                1928 => { // CharacterWithoutLength: character/* "grammar/pg/adapted/gram_adapt.y":21408  */
                                 {
 
 // C: 					$$ = SystemTypeName($1);
@@ -53584,7 +53585,7 @@ if name == "bpchar" {
 }
                 }
 
-                1929 => { // character: CHARACTER opt_varying/* "grammar/pg/adapted/gram_adapt.y":21424  */
+                1929 => { // character: CHARACTER opt_varying/* "grammar/pg/adapted/gram_adapt.y":21425  */
                                                                                 {
 // C:  $$ = $2 ? "varchar": "bpchar";
 let varying: bool = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
@@ -53592,7 +53593,7 @@ let varying: bool = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
 }
                 }
 
-                1930 => { // character: CHAR_P opt_varying/* "grammar/pg/adapted/gram_adapt.y":21430  */
+                1930 => { // character: CHAR_P opt_varying/* "grammar/pg/adapted/gram_adapt.y":21431  */
                                                                                 {
 // C:  $$ = $2 ? "varchar": "bpchar";
 let varying: bool = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
@@ -53600,14 +53601,14 @@ let varying: bool = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
 }
                 }
 
-                1931 => { // character: VARCHAR/* "grammar/pg/adapted/gram_adapt.y":21436  */
+                1931 => { // character: VARCHAR/* "grammar/pg/adapted/gram_adapt.y":21437  */
                                                                                 {
 // C:  $$ = "varchar";
 (yyval).str = String::from("varchar");
 }
                 }
 
-                1932 => { // character: NATIONAL CHARACTER opt_varying/* "grammar/pg/adapted/gram_adapt.y":21441  */
+                1932 => { // character: NATIONAL CHARACTER opt_varying/* "grammar/pg/adapted/gram_adapt.y":21442  */
                                                                                 {
 // C:  $$ = $3 ? "varchar": "bpchar";
 yyerror(&yyflocs[(1) - 1], "NATIONAL CHARACTER is not supported");
@@ -53615,7 +53616,7 @@ YYERROR();
 }
                 }
 
-                1933 => { // character: NATIONAL CHAR_P opt_varying/* "grammar/pg/adapted/gram_adapt.y":21447  */
+                1933 => { // character: NATIONAL CHAR_P opt_varying/* "grammar/pg/adapted/gram_adapt.y":21448  */
                                                                                 {
 // C:  $$ = $3 ? "varchar": "bpchar";
 yyerror(&yyflocs[(1) - 1], "NATIONAL CHAR is not supported");
@@ -53623,7 +53624,7 @@ YYERROR();
 }
                 }
 
-                1934 => { // character: NCHAR opt_varying/* "grammar/pg/adapted/gram_adapt.y":21453  */
+                1934 => { // character: NCHAR opt_varying/* "grammar/pg/adapted/gram_adapt.y":21454  */
                                                                                 {
 // C:  $$ = $2 ? "varchar": "bpchar";
 yyerror(&yyflocs[(1) - 1], "NCHAR is not supported");
@@ -53631,21 +53632,21 @@ YYERROR();
 }
                 }
 
-                1935 => { // opt_varying: VARYING/* "grammar/pg/adapted/gram_adapt.y":21461  */
+                1935 => { // opt_varying: VARYING/* "grammar/pg/adapted/gram_adapt.y":21462  */
                                                                                                 {
 // C:  $$ = true;
 (yyval).boolean = true;
 }
                 }
 
-                1936 => { // opt_varying: %empty/* "grammar/pg/adapted/gram_adapt.y":21465  */
+                1936 => { // opt_varying: %empty/* "grammar/pg/adapted/gram_adapt.y":21466  */
                                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
 }
                 }
 
-                1937 => { // ConstDatetime: TIMESTAMP '(' Iconst ')' opt_timezone/* "grammar/pg/adapted/gram_adapt.y":21476  */
+                1937 => { // ConstDatetime: TIMESTAMP '(' Iconst ')' opt_timezone/* "grammar/pg/adapted/gram_adapt.y":21477  */
                                 {
 
 // C: 					if ($5)
@@ -53663,7 +53664,7 @@ t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 }
                 }
 
-                1938 => { // ConstDatetime: TIMESTAMP opt_timezone/* "grammar/pg/adapted/gram_adapt.y":21492  */
+                1938 => { // ConstDatetime: TIMESTAMP opt_timezone/* "grammar/pg/adapted/gram_adapt.y":21493  */
                                 {
 
 // C: 					if ($2)
@@ -53677,7 +53678,7 @@ let name = if tz { "timestamptz" } else { "timestamp" };
 }
                 }
 
-                1939 => { // ConstDatetime: TIME '(' Iconst ')' opt_timezone/* "grammar/pg/adapted/gram_adapt.y":21504  */
+                1939 => { // ConstDatetime: TIME '(' Iconst ')' opt_timezone/* "grammar/pg/adapted/gram_adapt.y":21505  */
                                 {
 
 // C: 					if ($5)
@@ -53695,7 +53696,7 @@ t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 }
                 }
 
-                1940 => { // ConstDatetime: TIME opt_timezone/* "grammar/pg/adapted/gram_adapt.y":21520  */
+                1940 => { // ConstDatetime: TIME opt_timezone/* "grammar/pg/adapted/gram_adapt.y":21521  */
                                 {
 
 // C: 					if ($2)
@@ -53709,7 +53710,7 @@ let name = if tz { "timetz" } else { "time" };
 }
                 }
 
-                1941 => { // ConstInterval: INTERVAL/* "grammar/pg/adapted/gram_adapt.y":21535  */
+                1941 => { // ConstInterval: INTERVAL/* "grammar/pg/adapted/gram_adapt.y":21536  */
                                 {
 
 // C: 					$$ = SystemTypeName("interval");
@@ -53718,28 +53719,28 @@ let name = if tz { "timetz" } else { "time" };
 }
                 }
 
-                1942 => { // opt_timezone: WITH_LA TIME ZONE/* "grammar/pg/adapted/gram_adapt.y":21544  */
+                1942 => { // opt_timezone: WITH_LA TIME ZONE/* "grammar/pg/adapted/gram_adapt.y":21545  */
                                                                                         {
 // C:  $$ = true;
 (yyval).boolean = true;
 }
                 }
 
-                1943 => { // opt_timezone: WITHOUT_LA TIME ZONE/* "grammar/pg/adapted/gram_adapt.y":21548  */
+                1943 => { // opt_timezone: WITHOUT_LA TIME ZONE/* "grammar/pg/adapted/gram_adapt.y":21549  */
                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
 }
                 }
 
-                1944 => { // opt_timezone: %empty/* "grammar/pg/adapted/gram_adapt.y":21552  */
+                1944 => { // opt_timezone: %empty/* "grammar/pg/adapted/gram_adapt.y":21553  */
                                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
 }
                 }
 
-                1945 => { // opt_interval: YEAR_P/* "grammar/pg/adapted/gram_adapt.y":21560  */
+                1945 => { // opt_interval: YEAR_P/* "grammar/pg/adapted/gram_adapt.y":21561  */
                                 {
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(YEAR), @1));
 // 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
@@ -53749,7 +53750,7 @@ YYERROR();
 }
                 }
 
-                1946 => { // opt_interval: MONTH_P/* "grammar/pg/adapted/gram_adapt.y":21568  */
+                1946 => { // opt_interval: MONTH_P/* "grammar/pg/adapted/gram_adapt.y":21569  */
                                 {
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(MONTH), @1));
 // 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
@@ -53759,7 +53760,7 @@ YYERROR();
 }
                 }
 
-                1947 => { // opt_interval: DAY_P/* "grammar/pg/adapted/gram_adapt.y":21576  */
+                1947 => { // opt_interval: DAY_P/* "grammar/pg/adapted/gram_adapt.y":21577  */
                                 {
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(DAY), @1));
 // 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
@@ -53769,7 +53770,7 @@ YYERROR();
 }
                 }
 
-                1948 => { // opt_interval: HOUR_P/* "grammar/pg/adapted/gram_adapt.y":21584  */
+                1948 => { // opt_interval: HOUR_P/* "grammar/pg/adapted/gram_adapt.y":21585  */
                                 {
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(HOUR), @1));
 // 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
@@ -53779,7 +53780,7 @@ YYERROR();
 }
                 }
 
-                1949 => { // opt_interval: MINUTE_P/* "grammar/pg/adapted/gram_adapt.y":21592  */
+                1949 => { // opt_interval: MINUTE_P/* "grammar/pg/adapted/gram_adapt.y":21593  */
                                 {
 // C:  $$ = list_make1(makeIntConst(INTERVAL_MASK(MINUTE), @1));
 // 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
@@ -53789,7 +53790,7 @@ YYERROR();
 }
                 }
 
-                1950 => { // opt_interval: interval_second/* "grammar/pg/adapted/gram_adapt.y":21600  */
+                1950 => { // opt_interval: interval_second/* "grammar/pg/adapted/gram_adapt.y":21601  */
                                 {
 // C:  $$ = $1;
 // 字段限定（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND）未建模：显式拒绝。
@@ -53799,7 +53800,7 @@ YYERROR();
 }
                 }
 
-                1951 => { // opt_interval: YEAR_P TO MONTH_P/* "grammar/pg/adapted/gram_adapt.y":21608  */
+                1951 => { // opt_interval: YEAR_P TO MONTH_P/* "grammar/pg/adapted/gram_adapt.y":21609  */
                                 {
 
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(YEAR) |
@@ -53812,7 +53813,7 @@ YYERROR();
 }
                 }
 
-                1952 => { // opt_interval: DAY_P TO HOUR_P/* "grammar/pg/adapted/gram_adapt.y":21619  */
+                1952 => { // opt_interval: DAY_P TO HOUR_P/* "grammar/pg/adapted/gram_adapt.y":21620  */
                                 {
 
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(DAY) |
@@ -53825,7 +53826,7 @@ YYERROR();
 }
                 }
 
-                1953 => { // opt_interval: DAY_P TO MINUTE_P/* "grammar/pg/adapted/gram_adapt.y":21630  */
+                1953 => { // opt_interval: DAY_P TO MINUTE_P/* "grammar/pg/adapted/gram_adapt.y":21631  */
                                 {
 
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(DAY) |
@@ -53839,7 +53840,7 @@ YYERROR();
 }
                 }
 
-                1954 => { // opt_interval: DAY_P TO interval_second/* "grammar/pg/adapted/gram_adapt.y":21642  */
+                1954 => { // opt_interval: DAY_P TO interval_second/* "grammar/pg/adapted/gram_adapt.y":21643  */
                                 {
 
 // C: 					$$ = $3;
@@ -53855,7 +53856,7 @@ YYERROR();
 }
                 }
 
-                1955 => { // opt_interval: HOUR_P TO MINUTE_P/* "grammar/pg/adapted/gram_adapt.y":21656  */
+                1955 => { // opt_interval: HOUR_P TO MINUTE_P/* "grammar/pg/adapted/gram_adapt.y":21657  */
                                 {
 
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(HOUR) |
@@ -53868,7 +53869,7 @@ YYERROR();
 }
                 }
 
-                1956 => { // opt_interval: HOUR_P TO interval_second/* "grammar/pg/adapted/gram_adapt.y":21667  */
+                1956 => { // opt_interval: HOUR_P TO interval_second/* "grammar/pg/adapted/gram_adapt.y":21668  */
                                 {
 
 // C: 					$$ = $3;
@@ -53883,7 +53884,7 @@ YYERROR();
 }
                 }
 
-                1957 => { // opt_interval: MINUTE_P TO interval_second/* "grammar/pg/adapted/gram_adapt.y":21680  */
+                1957 => { // opt_interval: MINUTE_P TO interval_second/* "grammar/pg/adapted/gram_adapt.y":21681  */
                                 {
 
 // C: 					$$ = $3;
@@ -53897,14 +53898,14 @@ YYERROR();
 }
                 }
 
-                1958 => { // opt_interval: %empty/* "grammar/pg/adapted/gram_adapt.y":21692  */
+                1958 => { // opt_interval: %empty/* "grammar/pg/adapted/gram_adapt.y":21693  */
                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                1959 => { // interval_second: SECOND_P/* "grammar/pg/adapted/gram_adapt.y":21700  */
+                1959 => { // interval_second: SECOND_P/* "grammar/pg/adapted/gram_adapt.y":21701  */
                                 {
 
 // C: 					$$ = list_make1(makeIntConst(INTERVAL_MASK(SECOND), @1));
@@ -53916,7 +53917,7 @@ YYERROR();
 }
                 }
 
-                1960 => { // interval_second: SECOND_P '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":21710  */
+                1960 => { // interval_second: SECOND_P '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":21711  */
                                 {
 
 // C: 					$$ = list_make2(makeIntConst(INTERVAL_MASK(SECOND), @1),
@@ -53929,14 +53930,14 @@ YYERROR();
 }
                 }
 
-                1961 => { // a_expr: c_expr/* "grammar/pg/adapted/gram_adapt.y":21751  */
+                1961 => { // a_expr: c_expr/* "grammar/pg/adapted/gram_adapt.y":21752  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                1962 => { // a_expr: a_expr TYPECAST Typename/* "grammar/pg/adapted/gram_adapt.y":21756  */
+                1962 => { // a_expr: a_expr TYPECAST Typename/* "grammar/pg/adapted/gram_adapt.y":21757  */
                                         {
 // C:  $$ = makeTypeCast($1, $3, @2);
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -53945,7 +53946,7 @@ let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(3) - 1])).typnam;
 }
                 }
 
-                1963 => { // a_expr: a_expr COLLATE any_name/* "grammar/pg/adapted/gram_adapt.y":21763  */
+                1963 => { // a_expr: a_expr COLLATE any_name/* "grammar/pg/adapted/gram_adapt.y":21764  */
                                 {
 
 // C: 					CollateClause *n = makeNode(CollateClause);
@@ -53965,7 +53966,7 @@ n.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1964 => { // a_expr: a_expr AT TIME ZONE a_expr/* "grammar/pg/adapted/gram_adapt.y":21781  */
+                1964 => { // a_expr: a_expr AT TIME ZONE a_expr/* "grammar/pg/adapted/gram_adapt.y":21782  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("timezone"),
@@ -53986,7 +53987,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1965 => { // a_expr: '+' a_expr/* "grammar/pg/adapted/gram_adapt.y":21809  */
+                1965 => { // a_expr: '+' a_expr/* "grammar/pg/adapted/gram_adapt.y":21810  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", NULL, $2, @1);
 let operand: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
@@ -53995,7 +53996,7 @@ let operand: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                1966 => { // a_expr: '-' a_expr/* "grammar/pg/adapted/gram_adapt.y":21816  */
+                1966 => { // a_expr: '-' a_expr/* "grammar/pg/adapted/gram_adapt.y":21817  */
                                 {
 // C:  $$ = doNegate($2, @1);
 let operand: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
@@ -54003,7 +54004,7 @@ let operand: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                1967 => { // a_expr: a_expr '+' a_expr/* "grammar/pg/adapted/gram_adapt.y":21822  */
+                1967 => { // a_expr: a_expr '+' a_expr/* "grammar/pg/adapted/gram_adapt.y":21823  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54012,7 +54013,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1968 => { // a_expr: a_expr '-' a_expr/* "grammar/pg/adapted/gram_adapt.y":21829  */
+                1968 => { // a_expr: a_expr '-' a_expr/* "grammar/pg/adapted/gram_adapt.y":21830  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "-", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54021,7 +54022,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1969 => { // a_expr: a_expr '*' a_expr/* "grammar/pg/adapted/gram_adapt.y":21836  */
+                1969 => { // a_expr: a_expr '*' a_expr/* "grammar/pg/adapted/gram_adapt.y":21837  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "*", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54030,7 +54031,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1970 => { // a_expr: a_expr '/' a_expr/* "grammar/pg/adapted/gram_adapt.y":21843  */
+                1970 => { // a_expr: a_expr '/' a_expr/* "grammar/pg/adapted/gram_adapt.y":21844  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "/", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54039,7 +54040,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1971 => { // a_expr: a_expr '%' a_expr/* "grammar/pg/adapted/gram_adapt.y":21850  */
+                1971 => { // a_expr: a_expr '%' a_expr/* "grammar/pg/adapted/gram_adapt.y":21851  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "%", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54048,7 +54049,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1972 => { // a_expr: a_expr '^' a_expr/* "grammar/pg/adapted/gram_adapt.y":21857  */
+                1972 => { // a_expr: a_expr '^' a_expr/* "grammar/pg/adapted/gram_adapt.y":21858  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "^", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54057,7 +54058,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1973 => { // a_expr: a_expr '<' a_expr/* "grammar/pg/adapted/gram_adapt.y":21864  */
+                1973 => { // a_expr: a_expr '<' a_expr/* "grammar/pg/adapted/gram_adapt.y":21865  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54072,7 +54073,7 @@ e.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1974 => { // a_expr: a_expr '>' a_expr/* "grammar/pg/adapted/gram_adapt.y":21877  */
+                1974 => { // a_expr: a_expr '>' a_expr/* "grammar/pg/adapted/gram_adapt.y":21878  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, ">", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54087,7 +54088,7 @@ e.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1975 => { // a_expr: a_expr '=' a_expr/* "grammar/pg/adapted/gram_adapt.y":21890  */
+                1975 => { // a_expr: a_expr '=' a_expr/* "grammar/pg/adapted/gram_adapt.y":21891  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "=", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54102,7 +54103,7 @@ e.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1976 => { // a_expr: a_expr LESS_EQUALS a_expr/* "grammar/pg/adapted/gram_adapt.y":21903  */
+                1976 => { // a_expr: a_expr LESS_EQUALS a_expr/* "grammar/pg/adapted/gram_adapt.y":21904  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<=", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54117,7 +54118,7 @@ e.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1977 => { // a_expr: a_expr GREATER_EQUALS a_expr/* "grammar/pg/adapted/gram_adapt.y":21916  */
+                1977 => { // a_expr: a_expr GREATER_EQUALS a_expr/* "grammar/pg/adapted/gram_adapt.y":21917  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, ">=", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54132,7 +54133,7 @@ e.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1978 => { // a_expr: a_expr NOT_EQUALS a_expr/* "grammar/pg/adapted/gram_adapt.y":21929  */
+                1978 => { // a_expr: a_expr NOT_EQUALS a_expr/* "grammar/pg/adapted/gram_adapt.y":21930  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<>", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54147,25 +54148,28 @@ e.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1979 => { // a_expr: a_expr qual_Op a_expr/* "grammar/pg/adapted/gram_adapt.y":21943  */
+                1979 => { // a_expr: a_expr qual_Op a_expr/* "grammar/pg/adapted/gram_adapt.y":21944  */
                                 {
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $2, $1, $3, @2);
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：限定运算符（OPERATOR (schema.op) / 自定义拼写）。
+let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
+let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
+let name: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
+(yyval).node = ast::make_a_expr(ast::AExprKind::Op, name, l, r, yyflocs[(2) - 1].first as i32);
 }
                 }
 
-                1980 => { // a_expr: qual_Op a_expr/* "grammar/pg/adapted/gram_adapt.y":21950  */
+                1980 => { // a_expr: qual_Op a_expr/* "grammar/pg/adapted/gram_adapt.y":21953  */
                                 {
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $1, NULL, $2, @1);
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：限定前缀运算符。
+let r: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
+let name: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
+(yyval).node = ast::make_a_expr(ast::AExprKind::Op, name, ast::Node::Empty, r, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                1981 => { // a_expr: a_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":21958  */
+                1981 => { // a_expr: a_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":21962  */
                                 {
 // C:  $$ = makeAndExpr($1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54174,7 +54178,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1982 => { // a_expr: a_expr OR a_expr/* "grammar/pg/adapted/gram_adapt.y":21965  */
+                1982 => { // a_expr: a_expr OR a_expr/* "grammar/pg/adapted/gram_adapt.y":21969  */
                                 {
 // C:  $$ = makeOrExpr($1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -54183,7 +54187,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1983 => { // a_expr: NOT a_expr/* "grammar/pg/adapted/gram_adapt.y":21972  */
+                1983 => { // a_expr: NOT a_expr/* "grammar/pg/adapted/gram_adapt.y":21976  */
                                 {
 // C:  $$ = makeNotExpr($2, @1);
 let e: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
@@ -54191,7 +54195,7 @@ let e: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                1984 => { // a_expr: NOT_LA a_expr/* "grammar/pg/adapted/gram_adapt.y":21978  */
+                1984 => { // a_expr: NOT_LA a_expr/* "grammar/pg/adapted/gram_adapt.y":21982  */
                                 {
 // C:  $$ = makeNotExpr($2, @1);
 let e: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
@@ -54199,7 +54203,7 @@ let e: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                1985 => { // a_expr: a_expr LIKE a_expr/* "grammar/pg/adapted/gram_adapt.y":21985  */
+                1985 => { // a_expr: a_expr LIKE a_expr/* "grammar/pg/adapted/gram_adapt.y":21989  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "~~",
@@ -54211,7 +54215,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1986 => { // a_expr: a_expr LIKE a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":21995  */
+                1986 => { // a_expr: a_expr LIKE a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":21999  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall(SystemFuncName("like_escape"),
@@ -54235,7 +54239,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1987 => { // a_expr: a_expr NOT_LA LIKE a_expr/* "grammar/pg/adapted/gram_adapt.y":22017  */
+                1987 => { // a_expr: a_expr NOT_LA LIKE a_expr/* "grammar/pg/adapted/gram_adapt.y":22021  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "!~~",
@@ -54247,7 +54251,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(4) - 1])).node;
 }
                 }
 
-                1988 => { // a_expr: a_expr NOT_LA LIKE a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22027  */
+                1988 => { // a_expr: a_expr NOT_LA LIKE a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22031  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall(SystemFuncName("like_escape"),
@@ -54271,7 +54275,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1989 => { // a_expr: a_expr ILIKE a_expr/* "grammar/pg/adapted/gram_adapt.y":22049  */
+                1989 => { // a_expr: a_expr ILIKE a_expr/* "grammar/pg/adapted/gram_adapt.y":22053  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "~~*",
@@ -54283,7 +54287,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                1990 => { // a_expr: a_expr ILIKE a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22059  */
+                1990 => { // a_expr: a_expr ILIKE a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22063  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall(SystemFuncName("like_escape"),
@@ -54307,7 +54311,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1991 => { // a_expr: a_expr NOT_LA ILIKE a_expr/* "grammar/pg/adapted/gram_adapt.y":22081  */
+                1991 => { // a_expr: a_expr NOT_LA ILIKE a_expr/* "grammar/pg/adapted/gram_adapt.y":22085  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "!~~*",
@@ -54319,7 +54323,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(4) - 1])).node;
 }
                 }
 
-                1992 => { // a_expr: a_expr NOT_LA ILIKE a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22091  */
+                1992 => { // a_expr: a_expr NOT_LA ILIKE a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22095  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall(SystemFuncName("like_escape"),
@@ -54343,7 +54347,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1993 => { // a_expr: a_expr SIMILAR TO a_expr/* "grammar/pg/adapted/gram_adapt.y":22114  */
+                1993 => { // a_expr: a_expr SIMILAR TO a_expr/* "grammar/pg/adapted/gram_adapt.y":22118  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall(SystemFuncName("similar_to_escape"),
@@ -54366,7 +54370,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1994 => { // a_expr: a_expr SIMILAR TO a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22135  */
+                1994 => { // a_expr: a_expr SIMILAR TO a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22139  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall(SystemFuncName("similar_to_escape"),
@@ -54390,7 +54394,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1995 => { // a_expr: a_expr NOT_LA SIMILAR TO a_expr/* "grammar/pg/adapted/gram_adapt.y":22157  */
+                1995 => { // a_expr: a_expr NOT_LA SIMILAR TO a_expr/* "grammar/pg/adapted/gram_adapt.y":22161  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall(SystemFuncName("similar_to_escape"),
@@ -54413,7 +54417,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1996 => { // a_expr: a_expr NOT_LA SIMILAR TO a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22178  */
+                1996 => { // a_expr: a_expr NOT_LA SIMILAR TO a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":22182  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall(SystemFuncName("similar_to_escape"),
@@ -54437,7 +54441,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                1997 => { // a_expr: a_expr IS NULL_P/* "grammar/pg/adapted/gram_adapt.y":22210  */
+                1997 => { // a_expr: a_expr IS NULL_P/* "grammar/pg/adapted/gram_adapt.y":22214  */
                                 {
 
 // C: 					NullTest   *n = makeNode(NullTest);
@@ -54456,7 +54460,7 @@ n.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1998 => { // a_expr: a_expr ISNULL/* "grammar/pg/adapted/gram_adapt.y":22227  */
+                1998 => { // a_expr: a_expr ISNULL/* "grammar/pg/adapted/gram_adapt.y":22231  */
                                 {
 
 // C: 					NullTest   *n = makeNode(NullTest);
@@ -54475,7 +54479,7 @@ n.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                1999 => { // a_expr: a_expr IS NOT NULL_P/* "grammar/pg/adapted/gram_adapt.y":22244  */
+                1999 => { // a_expr: a_expr IS NOT NULL_P/* "grammar/pg/adapted/gram_adapt.y":22248  */
                                 {
 
 // C: 					NullTest   *n = makeNode(NullTest);
@@ -54494,7 +54498,7 @@ n.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2000 => { // a_expr: a_expr NOTNULL/* "grammar/pg/adapted/gram_adapt.y":22261  */
+                2000 => { // a_expr: a_expr NOTNULL/* "grammar/pg/adapted/gram_adapt.y":22265  */
                                 {
 
 // C: 					NullTest   *n = makeNode(NullTest);
@@ -54513,7 +54517,7 @@ n.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2001 => { // a_expr: row OVERLAPS row/* "grammar/pg/adapted/gram_adapt.y":22278  */
+                2001 => { // a_expr: row OVERLAPS row/* "grammar/pg/adapted/gram_adapt.y":22282  */
                                 {
 
 // C: 					if (list_length($1) != 2)
@@ -54537,7 +54541,7 @@ n.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2002 => { // a_expr: a_expr IS TRUE_P/* "grammar/pg/adapted/gram_adapt.y":22300  */
+                2002 => { // a_expr: a_expr IS TRUE_P/* "grammar/pg/adapted/gram_adapt.y":22304  */
                                 {
 
 // C: 					BooleanTest *b = makeNode(BooleanTest);
@@ -54556,7 +54560,7 @@ b.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2003 => { // a_expr: a_expr IS NOT TRUE_P/* "grammar/pg/adapted/gram_adapt.y":22317  */
+                2003 => { // a_expr: a_expr IS NOT TRUE_P/* "grammar/pg/adapted/gram_adapt.y":22321  */
                                 {
 
 // C: 					BooleanTest *b = makeNode(BooleanTest);
@@ -54575,7 +54579,7 @@ b.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2004 => { // a_expr: a_expr IS FALSE_P/* "grammar/pg/adapted/gram_adapt.y":22334  */
+                2004 => { // a_expr: a_expr IS FALSE_P/* "grammar/pg/adapted/gram_adapt.y":22338  */
                                 {
 
 // C: 					BooleanTest *b = makeNode(BooleanTest);
@@ -54594,7 +54598,7 @@ b.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2005 => { // a_expr: a_expr IS NOT FALSE_P/* "grammar/pg/adapted/gram_adapt.y":22351  */
+                2005 => { // a_expr: a_expr IS NOT FALSE_P/* "grammar/pg/adapted/gram_adapt.y":22355  */
                                 {
 
 // C: 					BooleanTest *b = makeNode(BooleanTest);
@@ -54613,7 +54617,7 @@ b.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2006 => { // a_expr: a_expr IS UNKNOWN/* "grammar/pg/adapted/gram_adapt.y":22368  */
+                2006 => { // a_expr: a_expr IS UNKNOWN/* "grammar/pg/adapted/gram_adapt.y":22372  */
                                 {
 
 // C: 					BooleanTest *b = makeNode(BooleanTest);
@@ -54632,7 +54636,7 @@ b.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2007 => { // a_expr: a_expr IS NOT UNKNOWN/* "grammar/pg/adapted/gram_adapt.y":22385  */
+                2007 => { // a_expr: a_expr IS NOT UNKNOWN/* "grammar/pg/adapted/gram_adapt.y":22389  */
                                 {
 
 // C: 					BooleanTest *b = makeNode(BooleanTest);
@@ -54651,7 +54655,7 @@ b.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2008 => { // a_expr: a_expr IS DISTINCT FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":22402  */
+                2008 => { // a_expr: a_expr IS DISTINCT FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":22406  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_DISTINCT, "=", $1, $5, @2);
@@ -54662,7 +54666,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(5) - 1])).node;
 }
                 }
 
-                2009 => { // a_expr: a_expr IS NOT DISTINCT FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":22411  */
+                2009 => { // a_expr: a_expr IS NOT DISTINCT FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":22415  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NOT_DISTINCT, "=", $1, $6, @2);
@@ -54673,7 +54677,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
 }
                 }
 
-                2010 => { // a_expr: a_expr BETWEEN opt_asymmetric b_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":22420  */
+                2010 => { // a_expr: a_expr BETWEEN opt_asymmetric b_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":22424  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_BETWEEN,
@@ -54695,7 +54699,7 @@ let high: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
 }
                 }
 
-                2011 => { // a_expr: a_expr NOT_LA BETWEEN opt_asymmetric b_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":22440  */
+                2011 => { // a_expr: a_expr NOT_LA BETWEEN opt_asymmetric b_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":22444  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NOT_BETWEEN,
@@ -54717,7 +54721,7 @@ let high: ast::Node = (::std::mem::take(&mut yyframe[(7) - 1])).node;
 }
                 }
 
-                2012 => { // a_expr: a_expr BETWEEN SYMMETRIC b_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":22460  */
+                2012 => { // a_expr: a_expr BETWEEN SYMMETRIC b_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":22464  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_BETWEEN_SYM,
@@ -54739,7 +54743,7 @@ let high: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
 }
                 }
 
-                2013 => { // a_expr: a_expr NOT_LA BETWEEN SYMMETRIC b_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":22480  */
+                2013 => { // a_expr: a_expr NOT_LA BETWEEN SYMMETRIC b_expr AND a_expr/* "grammar/pg/adapted/gram_adapt.y":22484  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NOT_BETWEEN_SYM,
@@ -54761,7 +54765,7 @@ let high: ast::Node = (::std::mem::take(&mut yyframe[(7) - 1])).node;
 }
                 }
 
-                2014 => { // a_expr: a_expr IN_P in_expr/* "grammar/pg/adapted/gram_adapt.y":22500  */
+                2014 => { // a_expr: a_expr IN_P in_expr/* "grammar/pg/adapted/gram_adapt.y":22504  */
                                 {
 
 // C: 					/* in_expr returns a SubLink or a list of a_exprs */
@@ -54802,7 +54806,7 @@ if let ast::Node::SubLink(n) = &mut rhs {
 }
                 }
 
-                2015 => { // a_expr: a_expr NOT_LA IN_P in_expr/* "grammar/pg/adapted/gram_adapt.y":22539  */
+                2015 => { // a_expr: a_expr NOT_LA IN_P in_expr/* "grammar/pg/adapted/gram_adapt.y":22543  */
                                 {
 
 // C: 					/* in_expr returns a SubLink or a list of a_exprs */
@@ -54845,7 +54849,7 @@ if let ast::Node::SubLink(n) = &mut rhs {
 }
                 }
 
-                2016 => { // a_expr: a_expr subquery_Op sub_type select_with_parens/* "grammar/pg/adapted/gram_adapt.y":22580  */
+                2016 => { // a_expr: a_expr subquery_Op sub_type select_with_parens/* "grammar/pg/adapted/gram_adapt.y":22584  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -54875,7 +54879,7 @@ n.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2017 => { // a_expr: a_expr subquery_Op sub_type '(' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":22608  */
+                2017 => { // a_expr: a_expr subquery_Op sub_type '(' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":22612  */
                                 {
 
 // C: 					if ($3 == ANY_SUBLINK)
@@ -54903,7 +54907,7 @@ let rexpr: ast::Node = (::std::mem::take(&mut yyframe[(5) - 1])).node;
 }
                 }
 
-                2018 => { // a_expr: UNIQUE opt_unique_null_treatment select_with_parens/* "grammar/pg/adapted/gram_adapt.y":22634  */
+                2018 => { // a_expr: UNIQUE opt_unique_null_treatment select_with_parens/* "grammar/pg/adapted/gram_adapt.y":22638  */
                                 {
 
 // C: 					/* Not sure how to get rid of the parentheses
@@ -54926,7 +54930,7 @@ let rexpr: ast::Node = (::std::mem::take(&mut yyframe[(5) - 1])).node;
 }
                 }
 
-                2019 => { // a_expr: a_expr IS DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":22655  */
+                2019 => { // a_expr: a_expr IS DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":22659  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_DOCUMENT, NULL, NIL,
@@ -54946,7 +54950,7 @@ let arg: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2020 => { // a_expr: a_expr IS NOT DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":22673  */
+                2020 => { // a_expr: a_expr IS NOT DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":22677  */
                                 {
 
 // C: 					$$ = makeNotExpr(makeXmlExpr(IS_DOCUMENT, NULL, NIL,
@@ -54969,7 +54973,7 @@ let xml = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
 }
                 }
 
-                2021 => { // a_expr: a_expr IS NORMALIZED/* "grammar/pg/adapted/gram_adapt.y":22694  */
+                2021 => { // a_expr: a_expr IS NORMALIZED/* "grammar/pg/adapted/gram_adapt.y":22698  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("is_normalized"),
@@ -54989,7 +54993,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2022 => { // a_expr: a_expr IS unicode_normal_form NORMALIZED/* "grammar/pg/adapted/gram_adapt.y":22712  */
+                2022 => { // a_expr: a_expr IS unicode_normal_form NORMALIZED/* "grammar/pg/adapted/gram_adapt.y":22716  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("is_normalized"),
@@ -55013,7 +55017,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2023 => { // a_expr: a_expr IS NOT NORMALIZED/* "grammar/pg/adapted/gram_adapt.y":22734  */
+                2023 => { // a_expr: a_expr IS NOT NORMALIZED/* "grammar/pg/adapted/gram_adapt.y":22738  */
                                 {
 
 // C: 					$$ = makeNotExpr((Node *) makeFuncCall(SystemFuncName("is_normalized"),
@@ -55034,7 +55038,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2024 => { // a_expr: a_expr IS NOT unicode_normal_form NORMALIZED/* "grammar/pg/adapted/gram_adapt.y":22753  */
+                2024 => { // a_expr: a_expr IS NOT unicode_normal_form NORMALIZED/* "grammar/pg/adapted/gram_adapt.y":22757  */
                                 {
 
 // C: 					$$ = makeNotExpr((Node *) makeFuncCall(SystemFuncName("is_normalized"),
@@ -55059,33 +55063,35 @@ let call = ast::make_func_call(
 }
                 }
 
-                2025 => { // a_expr: a_expr IS json_predicate_type_constraint json_key_uniqueness_constraint_opt/* "grammar/pg/adapted/gram_adapt.y":22777  */
+                2025 => { // a_expr: a_expr IS json_predicate_type_constraint json_key_uniqueness_constraint_opt/* "grammar/pg/adapted/gram_adapt.y":22781  */
                                 {
 
 // C: 					JsonFormat *format = makeJsonFormat(JS_FORMAT_DEFAULT, JS_ENC_DEFAULT, -1);
 
 // C: 					$$ = makeJsonIsPredicate($1, format, $3, $4, @1);
-
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：IS JSON 谓词（format 恒为缺省哨兵；位置 = 主语起点）。
+let item_type: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
+let unique: bool = (::std::mem::take(&mut yyframe[(4) - 1])).boolean;
+(yyval).node = crate::dialect::pg::actions::json_is_predicate(&mut yyframe, 1, ast::JsonValueType::from_code(item_type), unique, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2026 => { // a_expr: a_expr IS NOT json_predicate_type_constraint json_key_uniqueness_constraint_opt/* "grammar/pg/adapted/gram_adapt.y":22803  */
+                2026 => { // a_expr: a_expr IS NOT json_predicate_type_constraint json_key_uniqueness_constraint_opt/* "grammar/pg/adapted/gram_adapt.y":22807  */
                                 {
 
 // C: 					JsonFormat *format = makeJsonFormat(JS_FORMAT_DEFAULT, JS_ENC_DEFAULT, -1);
 
 // C: 					$$ = makeNotExpr(makeJsonIsPredicate($1, format, $4, $5, @1), @1);
-
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：IS NOT JSON（NOT 与谓词共用主语起点 @1，
+// unparse 按同位置哨兵还原中缀 `IS NOT JSON`）。
+let item_type: i64 = (::std::mem::take(&mut yyframe[(4) - 1])).ival;
+let unique: bool = (::std::mem::take(&mut yyframe[(5) - 1])).boolean;
+let pred = crate::dialect::pg::actions::json_is_predicate(&mut yyframe, 1, ast::JsonValueType::from_code(item_type), unique, yyflocs[(1) - 1].first as i32);
+(yyval).node = ast::make_not_expr(pred, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2027 => { // a_expr: DEFAULT/* "grammar/pg/adapted/gram_adapt.y":22828  */
+                2027 => { // a_expr: DEFAULT/* "grammar/pg/adapted/gram_adapt.y":22834  */
                                 {
 
 // C: 					/*
@@ -55107,14 +55113,14 @@ let call = ast::make_func_call(
 }
                 }
 
-                2028 => { // b_expr: c_expr/* "grammar/pg/adapted/gram_adapt.y":22859  */
+                2028 => { // b_expr: c_expr/* "grammar/pg/adapted/gram_adapt.y":22865  */
                                 {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2029 => { // b_expr: b_expr TYPECAST Typename/* "grammar/pg/adapted/gram_adapt.y":22864  */
+                2029 => { // b_expr: b_expr TYPECAST Typename/* "grammar/pg/adapted/gram_adapt.y":22870  */
                                 {
 // C:  $$ = makeTypeCast($1, $3, @2);
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55123,7 +55129,7 @@ let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(3) - 1])).typnam;
 }
                 }
 
-                2030 => { // b_expr: '+' b_expr/* "grammar/pg/adapted/gram_adapt.y":22871  */
+                2030 => { // b_expr: '+' b_expr/* "grammar/pg/adapted/gram_adapt.y":22877  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", NULL, $2, @1);
 let operand: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
@@ -55132,7 +55138,7 @@ let operand: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                2031 => { // b_expr: '-' b_expr/* "grammar/pg/adapted/gram_adapt.y":22878  */
+                2031 => { // b_expr: '-' b_expr/* "grammar/pg/adapted/gram_adapt.y":22884  */
                                 {
 // C:  $$ = doNegate($2, @1);
 let operand: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
@@ -55140,7 +55146,7 @@ let operand: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                2032 => { // b_expr: b_expr '+' b_expr/* "grammar/pg/adapted/gram_adapt.y":22884  */
+                2032 => { // b_expr: b_expr '+' b_expr/* "grammar/pg/adapted/gram_adapt.y":22890  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55149,7 +55155,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2033 => { // b_expr: b_expr '-' b_expr/* "grammar/pg/adapted/gram_adapt.y":22891  */
+                2033 => { // b_expr: b_expr '-' b_expr/* "grammar/pg/adapted/gram_adapt.y":22897  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "-", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55158,7 +55164,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2034 => { // b_expr: b_expr '*' b_expr/* "grammar/pg/adapted/gram_adapt.y":22898  */
+                2034 => { // b_expr: b_expr '*' b_expr/* "grammar/pg/adapted/gram_adapt.y":22904  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "*", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55167,7 +55173,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2035 => { // b_expr: b_expr '/' b_expr/* "grammar/pg/adapted/gram_adapt.y":22905  */
+                2035 => { // b_expr: b_expr '/' b_expr/* "grammar/pg/adapted/gram_adapt.y":22911  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "/", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55176,7 +55182,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2036 => { // b_expr: b_expr '%' b_expr/* "grammar/pg/adapted/gram_adapt.y":22912  */
+                2036 => { // b_expr: b_expr '%' b_expr/* "grammar/pg/adapted/gram_adapt.y":22918  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "%", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55185,7 +55191,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2037 => { // b_expr: b_expr '^' b_expr/* "grammar/pg/adapted/gram_adapt.y":22919  */
+                2037 => { // b_expr: b_expr '^' b_expr/* "grammar/pg/adapted/gram_adapt.y":22925  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "^", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55194,7 +55200,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2038 => { // b_expr: b_expr '<' b_expr/* "grammar/pg/adapted/gram_adapt.y":22926  */
+                2038 => { // b_expr: b_expr '<' b_expr/* "grammar/pg/adapted/gram_adapt.y":22932  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55203,7 +55209,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2039 => { // b_expr: b_expr '>' b_expr/* "grammar/pg/adapted/gram_adapt.y":22933  */
+                2039 => { // b_expr: b_expr '>' b_expr/* "grammar/pg/adapted/gram_adapt.y":22939  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, ">", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55212,7 +55218,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2040 => { // b_expr: b_expr '=' b_expr/* "grammar/pg/adapted/gram_adapt.y":22940  */
+                2040 => { // b_expr: b_expr '=' b_expr/* "grammar/pg/adapted/gram_adapt.y":22946  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "=", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55221,7 +55227,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2041 => { // b_expr: b_expr LESS_EQUALS b_expr/* "grammar/pg/adapted/gram_adapt.y":22947  */
+                2041 => { // b_expr: b_expr LESS_EQUALS b_expr/* "grammar/pg/adapted/gram_adapt.y":22953  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<=", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55230,7 +55236,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2042 => { // b_expr: b_expr GREATER_EQUALS b_expr/* "grammar/pg/adapted/gram_adapt.y":22954  */
+                2042 => { // b_expr: b_expr GREATER_EQUALS b_expr/* "grammar/pg/adapted/gram_adapt.y":22960  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, ">=", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55239,7 +55245,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2043 => { // b_expr: b_expr NOT_EQUALS b_expr/* "grammar/pg/adapted/gram_adapt.y":22961  */
+                2043 => { // b_expr: b_expr NOT_EQUALS b_expr/* "grammar/pg/adapted/gram_adapt.y":22967  */
                                 {
 // C:  $$ = (Node *) makeSimpleA_Expr(AEXPR_OP, "<>", $1, $3, @2);
 let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -55248,25 +55254,28 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2044 => { // b_expr: b_expr qual_Op b_expr/* "grammar/pg/adapted/gram_adapt.y":22968  */
+                2044 => { // b_expr: b_expr qual_Op b_expr/* "grammar/pg/adapted/gram_adapt.y":22974  */
                                 {
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $2, $1, $3, @2);
-  // 自定义运算符族（qual_Op）未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "custom operator is not supported");
-  YYERROR();
+// 第二十二片起直译：限定运算符（CHECK/DEFAULT 上下文的 b_expr 侧）。
+let l: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
+let r: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
+let name: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
+(yyval).node = ast::make_a_expr(ast::AExprKind::Op, name, l, r, yyflocs[(2) - 1].first as i32);
 }
                 }
 
-                2045 => { // b_expr: qual_Op b_expr/* "grammar/pg/adapted/gram_adapt.y":22975  */
+                2045 => { // b_expr: qual_Op b_expr/* "grammar/pg/adapted/gram_adapt.y":22983  */
                                 {
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $1, NULL, $2, @1);
-  // 自定义前缀运算符族（qual_Op）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "custom operator is not supported");
-  YYERROR();
+// 第二十二片起直译：限定前缀运算符（b_expr 侧）。
+let r: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
+let name: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
+(yyval).node = ast::make_a_expr(ast::AExprKind::Op, name, ast::Node::Empty, r, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2046 => { // b_expr: b_expr IS DISTINCT FROM b_expr/* "grammar/pg/adapted/gram_adapt.y":22982  */
+                2046 => { // b_expr: b_expr IS DISTINCT FROM b_expr/* "grammar/pg/adapted/gram_adapt.y":22991  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_DISTINCT, "=", $1, $5, @2);
@@ -55277,7 +55286,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(5) - 1])).node;
 }
                 }
 
-                2047 => { // b_expr: b_expr IS NOT DISTINCT FROM b_expr/* "grammar/pg/adapted/gram_adapt.y":22991  */
+                2047 => { // b_expr: b_expr IS NOT DISTINCT FROM b_expr/* "grammar/pg/adapted/gram_adapt.y":23000  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NOT_DISTINCT, "=", $1, $6, @2);
@@ -55288,7 +55297,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
 }
                 }
 
-                2048 => { // b_expr: b_expr IS DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":23000  */
+                2048 => { // b_expr: b_expr IS DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":23009  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_DOCUMENT, NULL, NIL,
@@ -55308,7 +55317,7 @@ let arg: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2049 => { // b_expr: b_expr IS NOT DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":23018  */
+                2049 => { // b_expr: b_expr IS NOT DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":23027  */
                                 {
 
 // C: 					$$ = makeNotExpr(makeXmlExpr(IS_DOCUMENT, NULL, NIL,
@@ -55330,21 +55339,21 @@ let xml = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
 }
                 }
 
-                2050 => { // c_expr: columnref/* "grammar/pg/adapted/gram_adapt.y":23047  */
+                2050 => { // c_expr: columnref/* "grammar/pg/adapted/gram_adapt.y":23056  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2051 => { // c_expr: AexprConst/* "grammar/pg/adapted/gram_adapt.y":23051  */
+                2051 => { // c_expr: AexprConst/* "grammar/pg/adapted/gram_adapt.y":23060  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2052 => { // c_expr: PARAM opt_indirection/* "grammar/pg/adapted/gram_adapt.y":23056  */
+                2052 => { // c_expr: PARAM opt_indirection/* "grammar/pg/adapted/gram_adapt.y":23065  */
                                 {
 
 // C: 					ParamRef   *p = makeNode(ParamRef);
@@ -55368,7 +55377,7 @@ let xml = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
 }
                 }
 
-                2053 => { // c_expr: '(' a_expr ')' opt_indirection/* "grammar/pg/adapted/gram_adapt.y":23078  */
+                2053 => { // c_expr: '(' a_expr ')' opt_indirection/* "grammar/pg/adapted/gram_adapt.y":23087  */
                                 {
 
 // C: 					if ($4)
@@ -55381,33 +55390,34 @@ let xml = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
 // C: 					}
 // C: 					else
 // C: 						$$ = $2;
+// 第二十二片起直译：括号表达式带下标/字段选择（A_Indirection）。
 let expr: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 let indirection: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(4) - 1])).list;
-(yyval).node = expr;
-if !indirection.is_empty() {
-    // A_Indirection（`(expr)[1]` / `(expr).f`）族未翻译：显式拒绝，
-    // 不允许静默丢掉括号后的 indirection。
-    yyerror(&yyflocs[(4) - 1], "indirection on parenthesized expression is not supported");
-    YYERROR();
+match crate::dialect::pg::actions::expr_with_indirection(expr, indirection) {
+    Ok(node) => (yyval).node = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(4) - 1], msg);
+        YYERROR();
+    }
 }
 }
                 }
 
-                2054 => { // c_expr: case_expr/* "grammar/pg/adapted/gram_adapt.y":23101  */
+                2054 => { // c_expr: case_expr/* "grammar/pg/adapted/gram_adapt.y":23111  */
                                 {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2055 => { // c_expr: func_expr/* "grammar/pg/adapted/gram_adapt.y":23106  */
+                2055 => { // c_expr: func_expr/* "grammar/pg/adapted/gram_adapt.y":23116  */
                                 {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2056 => { // c_expr: select_with_parens/* "grammar/pg/adapted/gram_adapt.y":23111  */
+                2056 => { // c_expr: select_with_parens/* "grammar/pg/adapted/gram_adapt.y":23121  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -55434,7 +55444,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2057 => { // c_expr: select_with_parens indirection/* "grammar/pg/adapted/gram_adapt.y":23136  */
+                2057 => { // c_expr: select_with_parens indirection/* "grammar/pg/adapted/gram_adapt.y":23146  */
                                 {
 
 // C: 					/*
@@ -55459,14 +55469,18 @@ n.location = yyflocs[(1) - 1].first as i32;
 // C: 					a->arg = (Node *) n;
 // C: 					a->indirection = check_indirection($2, yyscanner);
 // C: 					$$ = (Node *) a;
-
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：子查询结果带下标/字段选择（`(SELECT …)[1]`）。
+match crate::dialect::pg::actions::sub_link_indirection(&mut yyframe, 1, 2, yyflocs[(1) - 1].first as i32) {
+    Ok(node) => (yyval).node = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(2) - 1], msg);
+        YYERROR();
+    }
+}
 }
                 }
 
-                2058 => { // c_expr: EXISTS select_with_parens/* "grammar/pg/adapted/gram_adapt.y":23166  */
+                2058 => { // c_expr: EXISTS select_with_parens/* "grammar/pg/adapted/gram_adapt.y":23180  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -55492,7 +55506,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2059 => { // c_expr: ARRAY select_with_parens/* "grammar/pg/adapted/gram_adapt.y":23190  */
+                2059 => { // c_expr: ARRAY select_with_parens/* "grammar/pg/adapted/gram_adapt.y":23204  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -55519,7 +55533,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2060 => { // c_expr: ARRAY array_expr/* "grammar/pg/adapted/gram_adapt.y":23215  */
+                2060 => { // c_expr: ARRAY array_expr/* "grammar/pg/adapted/gram_adapt.y":23229  */
                                 {
 
 // C: 					A_ArrayExpr *n = castNode(A_ArrayExpr, $2);
@@ -55527,14 +55541,19 @@ n.location = yyflocs[(1) - 1].first as i32;
 // C: 					/* point outermost A_ArrayExpr to the ARRAY keyword */
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：ARRAY[...] 数组字面量（最外层 A_ArrayExpr 的
+// location 改指 ARRAY 关键字）。
+match crate::dialect::pg::actions::array_expr_outer(&mut yyframe, 2, yyflocs[(1) - 1].first as i32) {
+    Some(node) => (yyval).node = node,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: ARRAY literal shape");
+        YYERROR();
+    }
+}
 }
                 }
 
-                2061 => { // c_expr: explicit_row/* "grammar/pg/adapted/gram_adapt.y":23228  */
+                2061 => { // c_expr: explicit_row/* "grammar/pg/adapted/gram_adapt.y":23247  */
                                 {
 
 // C: 					RowExpr	   *r = makeNode(RowExpr);
@@ -55556,7 +55575,7 @@ r.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2062 => { // c_expr: implicit_row/* "grammar/pg/adapted/gram_adapt.y":23248  */
+                2062 => { // c_expr: implicit_row/* "grammar/pg/adapted/gram_adapt.y":23267  */
                                 {
 
 // C: 					RowExpr	   *r = makeNode(RowExpr);
@@ -55578,7 +55597,7 @@ r.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2063 => { // c_expr: GROUPING '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":23268  */
+                2063 => { // c_expr: GROUPING '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":23287  */
                           {
 
 // C: 				  GroupingFunc *g = makeNode(GroupingFunc);
@@ -55597,7 +55616,7 @@ g.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2064 => { // func_application: func_name '(' ')'/* "grammar/pg/adapted/gram_adapt.y":23287  */
+                2064 => { // func_application: func_name '(' ')'/* "grammar/pg/adapted/gram_adapt.y":23306  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall($1, NIL,
@@ -55611,7 +55630,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2065 => { // func_application: func_name '(' func_arg_list opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23299  */
+                2065 => { // func_application: func_name '(' func_arg_list opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23318  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, $3,
@@ -55631,7 +55650,7 @@ call.agg_order = order;
 }
                 }
 
-                2066 => { // func_application: func_name '(' VARIADIC func_arg_expr opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23317  */
+                2066 => { // func_application: func_name '(' VARIADIC func_arg_expr opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23336  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, list_make1($4),
@@ -55648,7 +55667,7 @@ call.agg_order = order;
 }
                 }
 
-                2067 => { // func_application: func_name '(' func_arg_list ',' VARIADIC func_arg_expr opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23332  */
+                2067 => { // func_application: func_name '(' func_arg_list ',' VARIADIC func_arg_expr opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23351  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, lappend($3, $6),
@@ -55665,7 +55684,7 @@ call.agg_order = order;
 }
                 }
 
-                2068 => { // func_application: func_name '(' ALL func_arg_list opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23347  */
+                2068 => { // func_application: func_name '(' ALL func_arg_list opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23366  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, $4,
@@ -55689,7 +55708,7 @@ call.agg_order = order;
 }
                 }
 
-                2069 => { // func_application: func_name '(' DISTINCT func_arg_list opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23369  */
+                2069 => { // func_application: func_name '(' DISTINCT func_arg_list opt_sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":23388  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, $4,
@@ -55711,7 +55730,7 @@ call.agg_distinct = true;
 }
                 }
 
-                2070 => { // func_application: func_name '(' '*' ')'/* "grammar/pg/adapted/gram_adapt.y":23389  */
+                2070 => { // func_application: func_name '(' '*' ')'/* "grammar/pg/adapted/gram_adapt.y":23408  */
                                 {
 
 // C: 					/*
@@ -55739,7 +55758,7 @@ call.agg_star = true;
 }
                 }
 
-                2071 => { // func_expr: func_application within_group_clause filter_clause over_clause/* "grammar/pg/adapted/gram_adapt.y":23427  */
+                2071 => { // func_expr: func_application within_group_clause filter_clause over_clause/* "grammar/pg/adapted/gram_adapt.y":23446  */
                                 {
 
 // C: 					FuncCall   *n = (FuncCall *) $1;
@@ -55814,7 +55833,7 @@ call.over = over;
 }
                 }
 
-                2072 => { // func_expr: json_aggregate_func filter_clause over_clause/* "grammar/pg/adapted/gram_adapt.y":23500  */
+                2072 => { // func_expr: json_aggregate_func filter_clause over_clause/* "grammar/pg/adapted/gram_adapt.y":23519  */
                                 {
 
 // C: 					JsonAggConstructor *n = IsA($1, JsonObjectAgg) ?
@@ -55824,14 +55843,19 @@ call.over = over;
 // C: 					n->agg_filter = $2;
 // C: 					n->over = $3;
 // C: 					$$ = (Node *) $1;
-
-  // SQL/JSON 聚合函数未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "JSON aggregate function is not supported");
-  YYERROR();
+// 第二十二片起直译：JSON 聚合的 FILTER/OVER 装饰（over_clause 空形态
+// 恒 None，与 FuncCall 同通道）。
+match crate::dialect::pg::actions::json_agg_filter_over(&mut yyframe, 1, 2, Some(3)) {
+    Some(node) => (yyval).node = node,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: JSON aggregate shape");
+        YYERROR();
+    }
+}
 }
                 }
 
-                2073 => { // func_expr: func_expr_common_subexpr/* "grammar/pg/adapted/gram_adapt.y":23515  */
+                2073 => { // func_expr: func_expr_common_subexpr/* "grammar/pg/adapted/gram_adapt.y":23539  */
                                 {
 // C:  $$ = $1;
 // 第十六片起放行：CAST（TypeCast）、COALESCE（CoalesceExpr）、NULLIF
@@ -55851,6 +55875,9 @@ let supported = matches!(
         | ast::Node::SQLValueFunction(_)
         | ast::Node::XmlExpr(_)
         | ast::Node::XmlSerialize(_)
+        | ast::Node::JsonObjectConstructor(_)
+        | ast::Node::JsonArrayConstructor(_)
+        | ast::Node::JsonArrayQueryConstructor(_)
 ) || matches!(&node, ast::Node::AExpr(e) if e.kind == ast::AExprKind::Nullif);
 if supported {
     (yyval).node = node;
@@ -55861,14 +55888,14 @@ if supported {
 }
                 }
 
-                2074 => { // func_expr_windowless: func_application/* "grammar/pg/adapted/gram_adapt.y":23551  */
+                2074 => { // func_expr_windowless: func_application/* "grammar/pg/adapted/gram_adapt.y":23578  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2075 => { // func_expr_windowless: func_expr_common_subexpr/* "grammar/pg/adapted/gram_adapt.y":23555  */
+                2075 => { // func_expr_windowless: func_expr_common_subexpr/* "grammar/pg/adapted/gram_adapt.y":23582  */
                                                                                 {
 // C:  $$ = $1;
 // 第十六片起与 func_expr 同口径放行 SQL 特殊函数直译子集（见上）。
@@ -55882,6 +55909,9 @@ let supported = matches!(
         | ast::Node::SQLValueFunction(_)
         | ast::Node::XmlExpr(_)
         | ast::Node::XmlSerialize(_)
+        | ast::Node::JsonObjectConstructor(_)
+        | ast::Node::JsonArrayConstructor(_)
+        | ast::Node::JsonArrayQueryConstructor(_)
 ) || matches!(&node, ast::Node::AExpr(e) if e.kind == ast::AExprKind::Nullif);
 if supported {
     (yyval).node = node;
@@ -55892,16 +55922,15 @@ if supported {
 }
                 }
 
-                2076 => { // func_expr_windowless: json_aggregate_func/* "grammar/pg/adapted/gram_adapt.y":23576  */
+                2076 => { // func_expr_windowless: json_aggregate_func/* "grammar/pg/adapted/gram_adapt.y":23606  */
                                                                                 {
 // C:  $$ = $1;
-  // SQL/JSON 聚合函数未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "JSON aggregate function is not supported");
-  YYERROR();
+// 第二十二片起直译：JSON_OBJECTAGG/JSON_ARRAYAGG 无装饰形态。
+(yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2077 => { // func_expr_common_subexpr: COLLATION FOR '(' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":23589  */
+                2077 => { // func_expr_common_subexpr: COLLATION FOR '(' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":23618  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("pg_collation_for"),
@@ -55921,7 +55950,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2078 => { // func_expr_common_subexpr: CURRENT_DATE/* "grammar/pg/adapted/gram_adapt.y":23607  */
+                2078 => { // func_expr_common_subexpr: CURRENT_DATE/* "grammar/pg/adapted/gram_adapt.y":23636  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_DATE, -1, @1);
@@ -55935,7 +55964,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2079 => { // func_expr_common_subexpr: CURRENT_TIME/* "grammar/pg/adapted/gram_adapt.y":23619  */
+                2079 => { // func_expr_common_subexpr: CURRENT_TIME/* "grammar/pg/adapted/gram_adapt.y":23648  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIME, -1, @1);
@@ -55948,7 +55977,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2080 => { // func_expr_common_subexpr: CURRENT_TIME '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":23630  */
+                2080 => { // func_expr_common_subexpr: CURRENT_TIME '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":23659  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIME_N, $3, @1);
@@ -55962,7 +55991,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2081 => { // func_expr_common_subexpr: CURRENT_TIMESTAMP/* "grammar/pg/adapted/gram_adapt.y":23642  */
+                2081 => { // func_expr_common_subexpr: CURRENT_TIMESTAMP/* "grammar/pg/adapted/gram_adapt.y":23671  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP, -1, @1);
@@ -55975,7 +56004,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2082 => { // func_expr_common_subexpr: CURRENT_TIMESTAMP '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":23653  */
+                2082 => { // func_expr_common_subexpr: CURRENT_TIMESTAMP '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":23682  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP_N, $3, @1);
@@ -55989,7 +56018,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2083 => { // func_expr_common_subexpr: LOCALTIME/* "grammar/pg/adapted/gram_adapt.y":23665  */
+                2083 => { // func_expr_common_subexpr: LOCALTIME/* "grammar/pg/adapted/gram_adapt.y":23694  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIME, -1, @1);
@@ -56002,7 +56031,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2084 => { // func_expr_common_subexpr: LOCALTIME '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":23676  */
+                2084 => { // func_expr_common_subexpr: LOCALTIME '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":23705  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIME_N, $3, @1);
@@ -56016,7 +56045,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2085 => { // func_expr_common_subexpr: LOCALTIMESTAMP/* "grammar/pg/adapted/gram_adapt.y":23688  */
+                2085 => { // func_expr_common_subexpr: LOCALTIMESTAMP/* "grammar/pg/adapted/gram_adapt.y":23717  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIMESTAMP, -1, @1);
@@ -56029,7 +56058,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2086 => { // func_expr_common_subexpr: LOCALTIMESTAMP '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":23699  */
+                2086 => { // func_expr_common_subexpr: LOCALTIMESTAMP '(' Iconst ')'/* "grammar/pg/adapted/gram_adapt.y":23728  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIMESTAMP_N, $3, @1);
@@ -56043,7 +56072,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2087 => { // func_expr_common_subexpr: CURRENT_ROLE/* "grammar/pg/adapted/gram_adapt.y":23711  */
+                2087 => { // func_expr_common_subexpr: CURRENT_ROLE/* "grammar/pg/adapted/gram_adapt.y":23740  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_ROLE, -1, @1);
@@ -56056,7 +56085,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2088 => { // func_expr_common_subexpr: CURRENT_USER/* "grammar/pg/adapted/gram_adapt.y":23722  */
+                2088 => { // func_expr_common_subexpr: CURRENT_USER/* "grammar/pg/adapted/gram_adapt.y":23751  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_USER, -1, @1);
@@ -56069,7 +56098,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2089 => { // func_expr_common_subexpr: SESSION_USER/* "grammar/pg/adapted/gram_adapt.y":23733  */
+                2089 => { // func_expr_common_subexpr: SESSION_USER/* "grammar/pg/adapted/gram_adapt.y":23762  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_SESSION_USER, -1, @1);
@@ -56082,7 +56111,7 @@ let prec: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 }
                 }
 
-                2090 => { // func_expr_common_subexpr: SYSTEM_USER/* "grammar/pg/adapted/gram_adapt.y":23744  */
+                2090 => { // func_expr_common_subexpr: SYSTEM_USER/* "grammar/pg/adapted/gram_adapt.y":23773  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("system_user"),
@@ -56102,7 +56131,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2091 => { // func_expr_common_subexpr: USER/* "grammar/pg/adapted/gram_adapt.y":23762  */
+                2091 => { // func_expr_common_subexpr: USER/* "grammar/pg/adapted/gram_adapt.y":23791  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_USER, -1, @1);
@@ -56115,7 +56144,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2092 => { // func_expr_common_subexpr: CURRENT_CATALOG/* "grammar/pg/adapted/gram_adapt.y":23773  */
+                2092 => { // func_expr_common_subexpr: CURRENT_CATALOG/* "grammar/pg/adapted/gram_adapt.y":23802  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_CATALOG, -1, @1);
@@ -56128,7 +56157,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2093 => { // func_expr_common_subexpr: CURRENT_SCHEMA/* "grammar/pg/adapted/gram_adapt.y":23784  */
+                2093 => { // func_expr_common_subexpr: CURRENT_SCHEMA/* "grammar/pg/adapted/gram_adapt.y":23813  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_SCHEMA, -1, @1);
@@ -56141,7 +56170,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2094 => { // func_expr_common_subexpr: CAST '(' a_expr AS Typename ')'/* "grammar/pg/adapted/gram_adapt.y":23795  */
+                2094 => { // func_expr_common_subexpr: CAST '(' a_expr AS Typename ')'/* "grammar/pg/adapted/gram_adapt.y":23824  */
                                 {
 // C:  $$ = makeTypeCast($3, $5, @1);
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
@@ -56150,7 +56179,7 @@ let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(5) - 1])).typnam;
 }
                 }
 
-                2095 => { // func_expr_common_subexpr: EXTRACT '(' extract_list ')'/* "grammar/pg/adapted/gram_adapt.y":23802  */
+                2095 => { // func_expr_common_subexpr: EXTRACT '(' extract_list ')'/* "grammar/pg/adapted/gram_adapt.y":23831  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("extract"),
@@ -56169,7 +56198,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2096 => { // func_expr_common_subexpr: NORMALIZE '(' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":23819  */
+                2096 => { // func_expr_common_subexpr: NORMALIZE '(' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":23848  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("normalize"),
@@ -56189,7 +56218,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2097 => { // func_expr_common_subexpr: NORMALIZE '(' a_expr ',' unicode_normal_form ')'/* "grammar/pg/adapted/gram_adapt.y":23837  */
+                2097 => { // func_expr_common_subexpr: NORMALIZE '(' a_expr ',' unicode_normal_form ')'/* "grammar/pg/adapted/gram_adapt.y":23866  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("normalize"),
@@ -56213,7 +56242,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2098 => { // func_expr_common_subexpr: OVERLAY '(' overlay_list ')'/* "grammar/pg/adapted/gram_adapt.y":23859  */
+                2098 => { // func_expr_common_subexpr: OVERLAY '(' overlay_list ')'/* "grammar/pg/adapted/gram_adapt.y":23888  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("overlay"),
@@ -56232,7 +56261,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2099 => { // func_expr_common_subexpr: OVERLAY '(' func_arg_list_opt ')'/* "grammar/pg/adapted/gram_adapt.y":23876  */
+                2099 => { // func_expr_common_subexpr: OVERLAY '(' func_arg_list_opt ')'/* "grammar/pg/adapted/gram_adapt.y":23905  */
                                 {
 
 // C: 					/*
@@ -56255,7 +56284,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2100 => { // func_expr_common_subexpr: POSITION '(' position_list ')'/* "grammar/pg/adapted/gram_adapt.y":23897  */
+                2100 => { // func_expr_common_subexpr: POSITION '(' position_list ')'/* "grammar/pg/adapted/gram_adapt.y":23926  */
                                 {
 
 // C: 					/*
@@ -56281,7 +56310,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2101 => { // func_expr_common_subexpr: SUBSTRING '(' substr_list ')'/* "grammar/pg/adapted/gram_adapt.y":23921  */
+                2101 => { // func_expr_common_subexpr: SUBSTRING '(' substr_list ')'/* "grammar/pg/adapted/gram_adapt.y":23950  */
                                 {
 
 // C: 					/* substring(A from B for C) is converted to
@@ -56303,7 +56332,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2102 => { // func_expr_common_subexpr: SUBSTRING '(' func_arg_list_opt ')'/* "grammar/pg/adapted/gram_adapt.y":23941  */
+                2102 => { // func_expr_common_subexpr: SUBSTRING '(' func_arg_list_opt ')'/* "grammar/pg/adapted/gram_adapt.y":23970  */
                                 {
 
 // C: 					/*
@@ -56326,7 +56355,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2103 => { // func_expr_common_subexpr: TREAT '(' a_expr AS Typename ')'/* "grammar/pg/adapted/gram_adapt.y":23962  */
+                2103 => { // func_expr_common_subexpr: TREAT '(' a_expr AS Typename ')'/* "grammar/pg/adapted/gram_adapt.y":23991  */
                                 {
 
 // C: 					/* TREAT(expr AS target) converts expr of a particular type to target,
@@ -56366,7 +56395,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2104 => { // func_expr_common_subexpr: TRIM '(' BOTH trim_list ')'/* "grammar/pg/adapted/gram_adapt.y":24000  */
+                2104 => { // func_expr_common_subexpr: TRIM '(' BOTH trim_list ')'/* "grammar/pg/adapted/gram_adapt.y":24029  */
                                 {
 
 // C: 					/* various trim expressions are defined in SQL
@@ -56388,7 +56417,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2105 => { // func_expr_common_subexpr: TRIM '(' LEADING trim_list ')'/* "grammar/pg/adapted/gram_adapt.y":24020  */
+                2105 => { // func_expr_common_subexpr: TRIM '(' LEADING trim_list ')'/* "grammar/pg/adapted/gram_adapt.y":24049  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("ltrim"),
@@ -56407,7 +56436,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2106 => { // func_expr_common_subexpr: TRIM '(' TRAILING trim_list ')'/* "grammar/pg/adapted/gram_adapt.y":24037  */
+                2106 => { // func_expr_common_subexpr: TRIM '(' TRAILING trim_list ')'/* "grammar/pg/adapted/gram_adapt.y":24066  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("rtrim"),
@@ -56426,7 +56455,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2107 => { // func_expr_common_subexpr: TRIM '(' trim_list ')'/* "grammar/pg/adapted/gram_adapt.y":24054  */
+                2107 => { // func_expr_common_subexpr: TRIM '(' trim_list ')'/* "grammar/pg/adapted/gram_adapt.y":24083  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("btrim"),
@@ -56445,7 +56474,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2108 => { // func_expr_common_subexpr: NULLIF '(' a_expr ',' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":24071  */
+                2108 => { // func_expr_common_subexpr: NULLIF '(' a_expr ',' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":24100  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NULLIF, "=", $3, $5, @1);
@@ -56456,7 +56485,7 @@ let r: ast::Node = (::std::mem::take(&mut yyframe[(5) - 1])).node;
 }
                 }
 
-                2109 => { // func_expr_common_subexpr: COALESCE '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24080  */
+                2109 => { // func_expr_common_subexpr: COALESCE '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24109  */
                                 {
 
 // C: 					CoalesceExpr *c = makeNode(CoalesceExpr);
@@ -56473,7 +56502,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2110 => { // func_expr_common_subexpr: GREATEST '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24095  */
+                2110 => { // func_expr_common_subexpr: GREATEST '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24124  */
                                 {
 
 // C: 					MinMaxExpr *v = makeNode(MinMaxExpr);
@@ -56492,7 +56521,7 @@ v.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2111 => { // func_expr_common_subexpr: LEAST '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24112  */
+                2111 => { // func_expr_common_subexpr: LEAST '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24141  */
                                 {
 
 // C: 					MinMaxExpr *v = makeNode(MinMaxExpr);
@@ -56511,7 +56540,7 @@ v.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2112 => { // func_expr_common_subexpr: XMLCONCAT '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24129  */
+                2112 => { // func_expr_common_subexpr: XMLCONCAT '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24158  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLCONCAT, NULL, NIL, $3, @1);
@@ -56530,7 +56559,7 @@ let args: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2113 => { // func_expr_common_subexpr: XMLELEMENT '(' NAME_P ColLabel ')'/* "grammar/pg/adapted/gram_adapt.y":24146  */
+                2113 => { // func_expr_common_subexpr: XMLELEMENT '(' NAME_P ColLabel ')'/* "grammar/pg/adapted/gram_adapt.y":24175  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, NIL, NIL, @1);
@@ -56547,7 +56576,7 @@ let args: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2114 => { // func_expr_common_subexpr: XMLELEMENT '(' NAME_P ColLabel ',' xml_attributes ')'/* "grammar/pg/adapted/gram_adapt.y":24161  */
+                2114 => { // func_expr_common_subexpr: XMLELEMENT '(' NAME_P ColLabel ',' xml_attributes ')'/* "grammar/pg/adapted/gram_adapt.y":24190  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, $6, NIL, @1);
@@ -56565,7 +56594,7 @@ let named: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(6) - 1])).list;
 }
                 }
 
-                2115 => { // func_expr_common_subexpr: XMLELEMENT '(' NAME_P ColLabel ',' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24177  */
+                2115 => { // func_expr_common_subexpr: XMLELEMENT '(' NAME_P ColLabel ',' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24206  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, NIL, $6, @1);
@@ -56583,7 +56612,7 @@ let args: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(6) - 1])).list;
 }
                 }
 
-                2116 => { // func_expr_common_subexpr: XMLELEMENT '(' NAME_P ColLabel ',' xml_attributes ',' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24193  */
+                2116 => { // func_expr_common_subexpr: XMLELEMENT '(' NAME_P ColLabel ',' xml_attributes ',' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":24222  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, $6, $8, @1);
@@ -56602,7 +56631,7 @@ let args: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(8) - 1])).list;
 }
                 }
 
-                2117 => { // func_expr_common_subexpr: XMLEXISTS '(' c_expr xmlexists_argument ')'/* "grammar/pg/adapted/gram_adapt.y":24210  */
+                2117 => { // func_expr_common_subexpr: XMLEXISTS '(' c_expr xmlexists_argument ')'/* "grammar/pg/adapted/gram_adapt.y":24239  */
                                 {
 
 // C: 					/* xmlexists(A PASSING [BY REF] B [BY REF]) is
@@ -56625,7 +56654,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2118 => { // func_expr_common_subexpr: XMLFOREST '(' xml_attribute_list ')'/* "grammar/pg/adapted/gram_adapt.y":24231  */
+                2118 => { // func_expr_common_subexpr: XMLFOREST '(' xml_attribute_list ')'/* "grammar/pg/adapted/gram_adapt.y":24260  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLFOREST, NULL, $3, NIL, @1);
@@ -56643,7 +56672,7 @@ let named: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2119 => { // func_expr_common_subexpr: XMLPARSE '(' document_or_content a_expr xml_whitespace_option ')'/* "grammar/pg/adapted/gram_adapt.y":24247  */
+                2119 => { // func_expr_common_subexpr: XMLPARSE '(' document_or_content a_expr xml_whitespace_option ')'/* "grammar/pg/adapted/gram_adapt.y":24276  */
                                 {
 
 // C: 					XmlExpr *x = (XmlExpr *)
@@ -56673,7 +56702,7 @@ c.location = -1;
 }
                 }
 
-                2120 => { // func_expr_common_subexpr: XMLPI '(' NAME_P ColLabel ')'/* "grammar/pg/adapted/gram_adapt.y":24275  */
+                2120 => { // func_expr_common_subexpr: XMLPI '(' NAME_P ColLabel ')'/* "grammar/pg/adapted/gram_adapt.y":24304  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLPI, $4, NULL, NIL, @1);
@@ -56690,7 +56719,7 @@ c.location = -1;
 }
                 }
 
-                2121 => { // func_expr_common_subexpr: XMLPI '(' NAME_P ColLabel ',' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":24290  */
+                2121 => { // func_expr_common_subexpr: XMLPI '(' NAME_P ColLabel ',' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":24319  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLPI, $4, NULL, list_make1($6), @1);
@@ -56708,7 +56737,7 @@ let arg: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
 }
                 }
 
-                2122 => { // func_expr_common_subexpr: XMLROOT '(' a_expr ',' xml_root_version opt_xml_root_standalone ')'/* "grammar/pg/adapted/gram_adapt.y":24306  */
+                2122 => { // func_expr_common_subexpr: XMLROOT '(' a_expr ',' xml_root_version opt_xml_root_standalone ')'/* "grammar/pg/adapted/gram_adapt.y":24335  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLROOT, NULL, NIL,
@@ -56732,7 +56761,7 @@ let standalone: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
 }
                 }
 
-                2123 => { // func_expr_common_subexpr: XMLSERIALIZE '(' document_or_content a_expr AS SimpleTypename xml_indent_option ')'/* "grammar/pg/adapted/gram_adapt.y":24328  */
+                2123 => { // func_expr_common_subexpr: XMLSERIALIZE '(' document_or_content a_expr AS SimpleTypename xml_indent_option ')'/* "grammar/pg/adapted/gram_adapt.y":24357  */
                                 {
 
 // C: 					XmlSerialize *n = makeNode(XmlSerialize);
@@ -56759,7 +56788,7 @@ let indent: bool = (::std::mem::take(&mut yyframe[(7) - 1])).boolean;
 }
                 }
 
-                2124 => { // func_expr_common_subexpr: JSON_OBJECT '(' func_arg_list ')'/* "grammar/pg/adapted/gram_adapt.y":24353  */
+                2124 => { // func_expr_common_subexpr: JSON_OBJECT '(' func_arg_list ')'/* "grammar/pg/adapted/gram_adapt.y":24382  */
                                 {
 
 // C: 					/* Support for legacy (non-standard) json_object() */
@@ -56778,7 +56807,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2125 => { // func_expr_common_subexpr: JSON_OBJECT '(' json_name_and_value_list json_object_constructor_null_clause_opt json_key_uniqueness_constraint_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24373  */
+                2125 => { // func_expr_common_subexpr: JSON_OBJECT '(' json_name_and_value_list json_object_constructor_null_clause_opt json_key_uniqueness_constraint_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24402  */
                                 {
 
 // C: 					JsonObjectConstructor *n = makeNode(JsonObjectConstructor);
@@ -56789,15 +56818,15 @@ let call = ast::make_func_call(
 // C: 					n->output = (JsonOutput *) $6;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译（JsonObjectConstructor 节点未建模）：
-  // 显式拒绝（不能走桩的默认 `$$ = $1` 静默丢语义）。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON object constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：SQL/JSON 对象构造器（键值对/NULL 处理/UNIQUE/
+// RETURNING 全形）。
+let absent: bool = (::std::mem::take(&mut yyframe[(4) - 1])).boolean;
+let unique: bool = (::std::mem::take(&mut yyframe[(5) - 1])).boolean;
+(yyval).node = crate::dialect::pg::actions::json_object_constructor(&mut yyframe, Some(3), absent, unique, 6, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2126 => { // func_expr_common_subexpr: JSON_OBJECT '(' json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24390  */
+                2126 => { // func_expr_common_subexpr: JSON_OBJECT '(' json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24419  */
                                 {
 
 // C: 					JsonObjectConstructor *n = makeNode(JsonObjectConstructor);
@@ -56808,14 +56837,12 @@ let call = ast::make_func_call(
 // C: 					n->output = (JsonOutput *) $3;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON object constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：空对形态（exprs = NULL）。
+(yyval).node = crate::dialect::pg::actions::json_object_constructor(&mut yyframe, None, false, false, 3, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2127 => { // func_expr_common_subexpr: JSON_ARRAY '(' json_value_expr_list json_array_constructor_null_clause_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24410  */
+                2127 => { // func_expr_common_subexpr: JSON_ARRAY '(' json_value_expr_list json_array_constructor_null_clause_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24437  */
                                 {
 
 // C: 					JsonArrayConstructor *n = makeNode(JsonArrayConstructor);
@@ -56825,15 +56852,13 @@ let call = ast::make_func_call(
 // C: 					n->output = (JsonOutput *) $5;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译（JsonArrayConstructor 节点未建模）：
-  // 显式拒绝（legacy json_array() 形态 PG 16 语法未提供）。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：SQL/JSON 数组构造器（元素列表形态）。
+let absent: bool = (::std::mem::take(&mut yyframe[(4) - 1])).boolean;
+(yyval).node = crate::dialect::pg::actions::json_array_constructor(&mut yyframe, Some(3), absent, 5, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2128 => { // func_expr_common_subexpr: JSON_ARRAY '(' select_no_parens json_format_clause_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24431  */
+                2128 => { // func_expr_common_subexpr: JSON_ARRAY '(' select_no_parens json_format_clause_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24456  */
                                 {
 
 // C: 					JsonArrayQueryConstructor *n = makeNode(JsonArrayQueryConstructor);
@@ -56844,15 +56869,12 @@ let call = ast::make_func_call(
 // C: 					n->output = (JsonOutput *) $5;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译（JsonArrayQueryConstructor 节点未建模）：
-  // 显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：子查询形态（absent_on_null 恒 true，上游 XXX 注记）。
+(yyval).node = crate::dialect::pg::actions::json_array_query_constructor(&mut yyframe, 3, 4, 5, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2129 => { // func_expr_common_subexpr: JSON_ARRAY '(' json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24450  */
+                2129 => { // func_expr_common_subexpr: JSON_ARRAY '(' json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":24472  */
                                 {
 
 // C: 					JsonArrayConstructor *n = makeNode(JsonArrayConstructor);
@@ -56862,14 +56884,12 @@ let call = ast::make_func_call(
 // C: 					n->output = (JsonOutput *) $3;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：空数组形态（exprs = NIL）。
+(yyval).node = crate::dialect::pg::actions::json_array_constructor(&mut yyframe, None, true, 3, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2130 => { // xml_root_version: VERSION_P a_expr/* "grammar/pg/adapted/gram_adapt.y":24470  */
+                2130 => { // xml_root_version: VERSION_P a_expr/* "grammar/pg/adapted/gram_adapt.y":24490  */
                                 {
 // C:  $$ = $2;
 // 第十八片放行：版本表达式原样（XmlExpr.args[1]）。
@@ -56877,7 +56897,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2131 => { // xml_root_version: VERSION_P NO VALUE_P/* "grammar/pg/adapted/gram_adapt.y":24476  */
+                2131 => { // xml_root_version: VERSION_P NO VALUE_P/* "grammar/pg/adapted/gram_adapt.y":24496  */
                                 {
 // C:  $$ = makeNullAConst(-1);
 // 第十八片放行：`NO VALUE` 是 isnull A_Const 哨兵（location = -1）。
@@ -56889,7 +56909,7 @@ let call = ast::make_func_call(
 }
                 }
 
-                2132 => { // opt_xml_root_standalone: ',' STANDALONE_P YES_P/* "grammar/pg/adapted/gram_adapt.y":24488  */
+                2132 => { // opt_xml_root_standalone: ',' STANDALONE_P YES_P/* "grammar/pg/adapted/gram_adapt.y":24508  */
                                 {
 // C:  $$ = makeIntConst(XML_STANDALONE_YES, -1);
 // 第十八片放行：standalone 哨兵常量（utils/xml.h 序号 + location = -1）。
@@ -56897,35 +56917,35 @@ let call = ast::make_func_call(
 }
                 }
 
-                2133 => { // opt_xml_root_standalone: ',' STANDALONE_P NO/* "grammar/pg/adapted/gram_adapt.y":24494  */
+                2133 => { // opt_xml_root_standalone: ',' STANDALONE_P NO/* "grammar/pg/adapted/gram_adapt.y":24514  */
                                 {
 // C:  $$ = makeIntConst(XML_STANDALONE_NO, -1);
 (yyval).node = ast::make_int_const(ast::XML_STANDALONE_NO, -1);
 }
                 }
 
-                2134 => { // opt_xml_root_standalone: ',' STANDALONE_P NO VALUE_P/* "grammar/pg/adapted/gram_adapt.y":24499  */
+                2134 => { // opt_xml_root_standalone: ',' STANDALONE_P NO VALUE_P/* "grammar/pg/adapted/gram_adapt.y":24519  */
                                 {
 // C:  $$ = makeIntConst(XML_STANDALONE_NO_VALUE, -1);
 (yyval).node = ast::make_int_const(ast::XML_STANDALONE_NO_VALUE, -1);
 }
                 }
 
-                2135 => { // opt_xml_root_standalone: %empty/* "grammar/pg/adapted/gram_adapt.y":24504  */
+                2135 => { // opt_xml_root_standalone: %empty/* "grammar/pg/adapted/gram_adapt.y":24524  */
                                 {
 // C:  $$ = makeIntConst(XML_STANDALONE_OMITTED, -1);
 (yyval).node = ast::make_int_const(ast::XML_STANDALONE_OMITTED, -1);
 }
                 }
 
-                2136 => { // xml_attributes: XMLATTRIBUTES '(' xml_attribute_list ')'/* "grammar/pg/adapted/gram_adapt.y":24510  */
+                2136 => { // xml_attributes: XMLATTRIBUTES '(' xml_attribute_list ')'/* "grammar/pg/adapted/gram_adapt.y":24530  */
                                                                 {
 // C:  $$ = $3;
 (yyval).list = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2137 => { // xml_attribute_list: xml_attribute_el/* "grammar/pg/adapted/gram_adapt.y":24516  */
+                2137 => { // xml_attribute_list: xml_attribute_el/* "grammar/pg/adapted/gram_adapt.y":24536  */
                                                                                 {
 // C:  $$ = list_make1($1);
 let el: ast::ResTarget = (::std::mem::take(&mut yyframe[(1) - 1])).target;
@@ -56933,7 +56953,7 @@ let el: ast::ResTarget = (::std::mem::take(&mut yyframe[(1) - 1])).target;
 }
                 }
 
-                2138 => { // xml_attribute_list: xml_attribute_list ',' xml_attribute_el/* "grammar/pg/adapted/gram_adapt.y":24521  */
+                2138 => { // xml_attribute_list: xml_attribute_list ',' xml_attribute_el/* "grammar/pg/adapted/gram_adapt.y":24541  */
                                                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -56943,7 +56963,7 @@ list.push(ast::Node::ResTarget(el));
 }
                 }
 
-                2139 => { // xml_attribute_el: a_expr AS ColLabel/* "grammar/pg/adapted/gram_adapt.y":24531  */
+                2139 => { // xml_attribute_el: a_expr AS ColLabel/* "grammar/pg/adapted/gram_adapt.y":24551  */
                                 {
 
 // C: 					$$ = makeNode(ResTarget);
@@ -56963,7 +56983,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2140 => { // xml_attribute_el: a_expr/* "grammar/pg/adapted/gram_adapt.y":24549  */
+                2140 => { // xml_attribute_el: a_expr/* "grammar/pg/adapted/gram_adapt.y":24569  */
                                 {
 
 // C: 					$$ = makeNode(ResTarget);
@@ -56980,7 +57000,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2141 => { // document_or_content: DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":24565  */
+                2141 => { // document_or_content: DOCUMENT_P/* "grammar/pg/adapted/gram_adapt.y":24585  */
                                                                         {
 // C:  $$ = XMLOPTION_DOCUMENT;
 // 第十八片放行：上游枚举序号（<ival> 通道）。
@@ -56988,56 +57008,56 @@ rt.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2142 => { // document_or_content: CONTENT_P/* "grammar/pg/adapted/gram_adapt.y":24570  */
+                2142 => { // document_or_content: CONTENT_P/* "grammar/pg/adapted/gram_adapt.y":24590  */
                                                                                                 {
 // C:  $$ = XMLOPTION_CONTENT;
 (yyval).ival = ast::XmlOptionType::Content as i64;
 }
                 }
 
-                2143 => { // xml_indent_option: INDENT/* "grammar/pg/adapted/gram_adapt.y":24576  */
+                2143 => { // xml_indent_option: INDENT/* "grammar/pg/adapted/gram_adapt.y":24596  */
                                                                                 {
 // C:  $$ = true;
 (yyval).boolean = true;
 }
                 }
 
-                2144 => { // xml_indent_option: NO INDENT/* "grammar/pg/adapted/gram_adapt.y":24580  */
+                2144 => { // xml_indent_option: NO INDENT/* "grammar/pg/adapted/gram_adapt.y":24600  */
                                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
 }
                 }
 
-                2145 => { // xml_indent_option: %empty/* "grammar/pg/adapted/gram_adapt.y":24584  */
+                2145 => { // xml_indent_option: %empty/* "grammar/pg/adapted/gram_adapt.y":24604  */
                                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
 }
                 }
 
-                2146 => { // xml_whitespace_option: PRESERVE WHITESPACE_P/* "grammar/pg/adapted/gram_adapt.y":24590  */
+                2146 => { // xml_whitespace_option: PRESERVE WHITESPACE_P/* "grammar/pg/adapted/gram_adapt.y":24610  */
                                                         {
 // C:  $$ = true;
 (yyval).boolean = true;
 }
                 }
 
-                2147 => { // xml_whitespace_option: STRIP_P WHITESPACE_P/* "grammar/pg/adapted/gram_adapt.y":24594  */
+                2147 => { // xml_whitespace_option: STRIP_P WHITESPACE_P/* "grammar/pg/adapted/gram_adapt.y":24614  */
                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
 }
                 }
 
-                2148 => { // xml_whitespace_option: %empty/* "grammar/pg/adapted/gram_adapt.y":24598  */
+                2148 => { // xml_whitespace_option: %empty/* "grammar/pg/adapted/gram_adapt.y":24618  */
                                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
 }
                 }
 
-                2149 => { // xmlexists_argument: PASSING c_expr/* "grammar/pg/adapted/gram_adapt.y":24607  */
+                2149 => { // xmlexists_argument: PASSING c_expr/* "grammar/pg/adapted/gram_adapt.y":24627  */
                                 {
 
 // C: 					$$ = $2;
@@ -57048,7 +57068,7 @@ let arg: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                2150 => { // xmlexists_argument: PASSING c_expr xml_passing_mech/* "grammar/pg/adapted/gram_adapt.y":24616  */
+                2150 => { // xmlexists_argument: PASSING c_expr xml_passing_mech/* "grammar/pg/adapted/gram_adapt.y":24636  */
                                 {
 
 // C: 					$$ = $2;
@@ -57058,7 +57078,7 @@ let arg: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                2151 => { // xmlexists_argument: PASSING xml_passing_mech c_expr/* "grammar/pg/adapted/gram_adapt.y":24624  */
+                2151 => { // xmlexists_argument: PASSING xml_passing_mech c_expr/* "grammar/pg/adapted/gram_adapt.y":24644  */
                                 {
 
 // C: 					$$ = $3;
@@ -57068,7 +57088,7 @@ let arg: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2152 => { // xmlexists_argument: PASSING xml_passing_mech c_expr xml_passing_mech/* "grammar/pg/adapted/gram_adapt.y":24632  */
+                2152 => { // xmlexists_argument: PASSING xml_passing_mech c_expr xml_passing_mech/* "grammar/pg/adapted/gram_adapt.y":24652  */
                                 {
 
 // C: 					$$ = $3;
@@ -57078,7 +57098,7 @@ let arg: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2155 => { // within_group_clause: WITHIN GROUP_P '(' sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":24651  */
+                2155 => { // within_group_clause: WITHIN GROUP_P '(' sort_clause ')'/* "grammar/pg/adapted/gram_adapt.y":24671  */
                                                                         {
 // C:  $$ = $4;
 // `WITHIN GROUP` 的排序子句（有序集聚合）；与聚合内 ORDER BY 的互斥检查
@@ -57088,14 +57108,14 @@ let order: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(4) - 1])).list;
 }
                 }
 
-                2156 => { // within_group_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24658  */
+                2156 => { // within_group_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24678  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                2157 => { // filter_clause: FILTER '(' WHERE a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":24665  */
+                2157 => { // filter_clause: FILTER '(' WHERE a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":24685  */
                                                                                 {
 // C:  $$ = $4;
 // `FILTER (WHERE expr)` 的过滤表达式（对应 FuncCall.agg_filter）。
@@ -57104,14 +57124,14 @@ let filter: ast::Node = (::std::mem::take(&mut yyframe[(4) - 1])).node;
 }
                 }
 
-                2158 => { // filter_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24671  */
+                2158 => { // filter_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24691  */
                                                                                                 {
 // C:  $$ = NULL;
 (yyval).node = ast::Node::Empty;
 }
                 }
 
-                2159 => { // window_clause: WINDOW window_definition_list/* "grammar/pg/adapted/gram_adapt.y":24682  */
+                2159 => { // window_clause: WINDOW window_definition_list/* "grammar/pg/adapted/gram_adapt.y":24702  */
                                                                         {
 // C:  $$ = $2;
 // `WINDOW w AS (…), …` 的定义列表（SelectStmt.windowClause）。
@@ -57120,14 +57140,14 @@ let defs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 }
                 }
 
-                2160 => { // window_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24688  */
+                2160 => { // window_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24708  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                2161 => { // window_definition_list: window_definition/* "grammar/pg/adapted/gram_adapt.y":24695  */
+                2161 => { // window_definition_list: window_definition/* "grammar/pg/adapted/gram_adapt.y":24715  */
                                                                                         {
 // C:  $$ = list_make1($1);
 let def: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(1) - 1])).windef;
@@ -57142,7 +57162,7 @@ match def {
 }
                 }
 
-                2162 => { // window_definition_list: window_definition_list ',' window_definition/* "grammar/pg/adapted/gram_adapt.y":24708  */
+                2162 => { // window_definition_list: window_definition_list ',' window_definition/* "grammar/pg/adapted/gram_adapt.y":24728  */
                                                                                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -57158,7 +57178,7 @@ match def {
 }
                 }
 
-                2163 => { // window_definition: ColId AS window_specification/* "grammar/pg/adapted/gram_adapt.y":24725  */
+                2163 => { // window_definition: ColId AS window_specification/* "grammar/pg/adapted/gram_adapt.y":24745  */
                                 {
 
 // C: 					WindowDef  *n = $3;
@@ -57182,7 +57202,7 @@ match spec {
 }
                 }
 
-                2164 => { // over_clause: OVER window_specification/* "grammar/pg/adapted/gram_adapt.y":24749  */
+                2164 => { // over_clause: OVER window_specification/* "grammar/pg/adapted/gram_adapt.y":24769  */
                                 {
 // C:  $$ = $2;
 // OVER (…)：窗口定义直接来自 window_specification（name = NULL）。
@@ -57191,7 +57211,7 @@ let spec: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(2) - 1])).win
 }
                 }
 
-                2165 => { // over_clause: OVER ColId/* "grammar/pg/adapted/gram_adapt.y":24756  */
+                2165 => { // over_clause: OVER ColId/* "grammar/pg/adapted/gram_adapt.y":24776  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -57220,14 +57240,14 @@ n.location = yyflocs[(2) - 1].first as i32;
 }
                 }
 
-                2166 => { // over_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24783  */
+                2166 => { // over_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24803  */
                                 {
 // C:  $$ = NULL;
 (yyval).windef = None;
 }
                 }
 
-                2167 => { // window_specification: '(' opt_existing_window_name opt_partition_clause opt_sort_clause opt_frame_clause ')'/* "grammar/pg/adapted/gram_adapt.y":24791  */
+                2167 => { // window_specification: '(' opt_existing_window_name opt_partition_clause opt_sort_clause opt_frame_clause ')'/* "grammar/pg/adapted/gram_adapt.y":24811  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -57270,7 +57290,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2168 => { // opt_existing_window_name: ColId/* "grammar/pg/adapted/gram_adapt.y":24843  */
+                2168 => { // opt_existing_window_name: ColId/* "grammar/pg/adapted/gram_adapt.y":24863  */
                                                                         {
 // C:  $$ = $1;
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -57278,7 +57298,7 @@ let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2169 => { // opt_existing_window_name: %empty/* "grammar/pg/adapted/gram_adapt.y":24848  */
+                2169 => { // opt_existing_window_name: %empty/* "grammar/pg/adapted/gram_adapt.y":24868  */
                                                                                         {
 // C:  $$ = NULL;
 // NULL 用空串哨兵（window_specification 再转回 None）。
@@ -57286,7 +57306,7 @@ let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2170 => { // opt_partition_clause: PARTITION BY expr_list/* "grammar/pg/adapted/gram_adapt.y":24855  */
+                2170 => { // opt_partition_clause: PARTITION BY expr_list/* "grammar/pg/adapted/gram_adapt.y":24875  */
                                                         {
 // C:  $$ = $3;
 let exprs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
@@ -57294,14 +57314,14 @@ let exprs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2171 => { // opt_partition_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24860  */
+                2171 => { // opt_partition_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24880  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                2172 => { // opt_frame_clause: RANGE frame_extent opt_window_exclusion_clause/* "grammar/pg/adapted/gram_adapt.y":24872  */
+                2172 => { // opt_frame_clause: RANGE frame_extent opt_window_exclusion_clause/* "grammar/pg/adapted/gram_adapt.y":24892  */
                                 {
 
 // C: 					WindowDef  *n = $2;
@@ -57326,7 +57346,7 @@ n.frame_options |= exclude as i32;
 }
                 }
 
-                2173 => { // opt_frame_clause: ROWS frame_extent opt_window_exclusion_clause/* "grammar/pg/adapted/gram_adapt.y":24895  */
+                2173 => { // opt_frame_clause: ROWS frame_extent opt_window_exclusion_clause/* "grammar/pg/adapted/gram_adapt.y":24915  */
                                 {
 
 // C: 					WindowDef  *n = $2;
@@ -57351,7 +57371,7 @@ n.frame_options |= exclude as i32;
 }
                 }
 
-                2174 => { // opt_frame_clause: GROUPS frame_extent opt_window_exclusion_clause/* "grammar/pg/adapted/gram_adapt.y":24918  */
+                2174 => { // opt_frame_clause: GROUPS frame_extent opt_window_exclusion_clause/* "grammar/pg/adapted/gram_adapt.y":24938  */
                                 {
 
 // C: 					WindowDef  *n = $2;
@@ -57376,7 +57396,7 @@ n.frame_options |= exclude as i32;
 }
                 }
 
-                2175 => { // opt_frame_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24941  */
+                2175 => { // opt_frame_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":24961  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -57394,7 +57414,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 }
                 }
 
-                2176 => { // frame_extent: frame_bound/* "grammar/pg/adapted/gram_adapt.y":24959  */
+                2176 => { // frame_extent: frame_bound/* "grammar/pg/adapted/gram_adapt.y":24979  */
                                 {
 
 // C: 					WindowDef  *n = $1;
@@ -57434,7 +57454,7 @@ n.frame_options |= ast::FRAMEOPTION_END_CURRENT_ROW;
 }
                 }
 
-                2177 => { // frame_extent: BETWEEN frame_bound AND frame_bound/* "grammar/pg/adapted/gram_adapt.y":24997  */
+                2177 => { // frame_extent: BETWEEN frame_bound AND frame_bound/* "grammar/pg/adapted/gram_adapt.y":25017  */
                                 {
 
 // C: 					WindowDef  *n1 = $2;
@@ -57522,7 +57542,7 @@ out.end_offset = n2.start_offset;
 }
                 }
 
-                2178 => { // frame_bound: UNBOUNDED PRECEDING/* "grammar/pg/adapted/gram_adapt.y":25091  */
+                2178 => { // frame_bound: UNBOUNDED PRECEDING/* "grammar/pg/adapted/gram_adapt.y":25111  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -57540,7 +57560,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 }
                 }
 
-                2179 => { // frame_bound: UNBOUNDED FOLLOWING/* "grammar/pg/adapted/gram_adapt.y":25107  */
+                2179 => { // frame_bound: UNBOUNDED FOLLOWING/* "grammar/pg/adapted/gram_adapt.y":25127  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -57558,7 +57578,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 }
                 }
 
-                2180 => { // frame_bound: CURRENT_P ROW/* "grammar/pg/adapted/gram_adapt.y":25123  */
+                2180 => { // frame_bound: CURRENT_P ROW/* "grammar/pg/adapted/gram_adapt.y":25143  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -57576,7 +57596,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 }
                 }
 
-                2181 => { // frame_bound: a_expr PRECEDING/* "grammar/pg/adapted/gram_adapt.y":25139  */
+                2181 => { // frame_bound: a_expr PRECEDING/* "grammar/pg/adapted/gram_adapt.y":25159  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -57595,7 +57615,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 }
                 }
 
-                2182 => { // frame_bound: a_expr FOLLOWING/* "grammar/pg/adapted/gram_adapt.y":25156  */
+                2182 => { // frame_bound: a_expr FOLLOWING/* "grammar/pg/adapted/gram_adapt.y":25176  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -57614,42 +57634,42 @@ n.end_offset = Box::new(ast::Node::Empty);
 }
                 }
 
-                2183 => { // opt_window_exclusion_clause: EXCLUDE CURRENT_P ROW/* "grammar/pg/adapted/gram_adapt.y":25175  */
+                2183 => { // opt_window_exclusion_clause: EXCLUDE CURRENT_P ROW/* "grammar/pg/adapted/gram_adapt.y":25195  */
                                                 {
 // C:  $$ = FRAMEOPTION_EXCLUDE_CURRENT_ROW;
 (yyval).ival = ast::FRAMEOPTION_EXCLUDE_CURRENT_ROW as i64;
 }
                 }
 
-                2184 => { // opt_window_exclusion_clause: EXCLUDE GROUP_P/* "grammar/pg/adapted/gram_adapt.y":25179  */
+                2184 => { // opt_window_exclusion_clause: EXCLUDE GROUP_P/* "grammar/pg/adapted/gram_adapt.y":25199  */
                                                         {
 // C:  $$ = FRAMEOPTION_EXCLUDE_GROUP;
 (yyval).ival = ast::FRAMEOPTION_EXCLUDE_GROUP as i64;
 }
                 }
 
-                2185 => { // opt_window_exclusion_clause: EXCLUDE TIES/* "grammar/pg/adapted/gram_adapt.y":25183  */
+                2185 => { // opt_window_exclusion_clause: EXCLUDE TIES/* "grammar/pg/adapted/gram_adapt.y":25203  */
                                                         {
 // C:  $$ = FRAMEOPTION_EXCLUDE_TIES;
 (yyval).ival = ast::FRAMEOPTION_EXCLUDE_TIES as i64;
 }
                 }
 
-                2186 => { // opt_window_exclusion_clause: EXCLUDE NO OTHERS/* "grammar/pg/adapted/gram_adapt.y":25187  */
+                2186 => { // opt_window_exclusion_clause: EXCLUDE NO OTHERS/* "grammar/pg/adapted/gram_adapt.y":25207  */
                                                         {
 // C:  $$ = 0;
 (yyval).ival = 0;
 }
                 }
 
-                2187 => { // opt_window_exclusion_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":25191  */
+                2187 => { // opt_window_exclusion_clause: %empty/* "grammar/pg/adapted/gram_adapt.y":25211  */
                                                                 {
 // C:  $$ = 0;
 (yyval).ival = 0;
 }
                 }
 
-                2188 => { // row: ROW '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":25208  */
+                2188 => { // row: ROW '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":25228  */
                                                                         {
 // C:  $$ = $3;
 let items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
@@ -57657,14 +57677,14 @@ let items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2189 => { // row: ROW '(' ')'/* "grammar/pg/adapted/gram_adapt.y":25213  */
+                2189 => { // row: ROW '(' ')'/* "grammar/pg/adapted/gram_adapt.y":25233  */
                                                                                         {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                2190 => { // row: '(' expr_list ',' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":25217  */
+                2190 => { // row: '(' expr_list ',' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":25237  */
                                                                         {
 // C:  $$ = lappend($2, $4);
 let mut items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
@@ -57674,7 +57694,7 @@ items.push(last);
 }
                 }
 
-                2191 => { // explicit_row: ROW '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":25226  */
+                2191 => { // explicit_row: ROW '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":25246  */
                                                                 {
 // C:  $$ = $3;
 let items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
@@ -57682,14 +57702,14 @@ let items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2192 => { // explicit_row: ROW '(' ')'/* "grammar/pg/adapted/gram_adapt.y":25231  */
+                2192 => { // explicit_row: ROW '(' ')'/* "grammar/pg/adapted/gram_adapt.y":25251  */
                                                                                         {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                2193 => { // implicit_row: '(' expr_list ',' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":25237  */
+                2193 => { // implicit_row: '(' expr_list ',' a_expr ')'/* "grammar/pg/adapted/gram_adapt.y":25257  */
                                                         {
 // C:  $$ = lappend($2, $4);
 let mut items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
@@ -57699,7 +57719,7 @@ items.push(last);
 }
                 }
 
-                2194 => { // sub_type: ANY/* "grammar/pg/adapted/gram_adapt.y":25246  */
+                2194 => { // sub_type: ANY/* "grammar/pg/adapted/gram_adapt.y":25266  */
                                                                                                 {
 // C:  $$ = ANY_SUBLINK;
 // 第十七片起直译：上游枚举序号经 <ival> 传递（a_expr 消费端还原）。
@@ -57707,7 +57727,7 @@ items.push(last);
 }
                 }
 
-                2195 => { // sub_type: SOME/* "grammar/pg/adapted/gram_adapt.y":25251  */
+                2195 => { // sub_type: SOME/* "grammar/pg/adapted/gram_adapt.y":25271  */
                                                                                                 {
 // C:  $$ = ANY_SUBLINK;
 // SOME 与 ANY 同一 SubLink 判别值（上游同）。
@@ -57715,14 +57735,14 @@ items.push(last);
 }
                 }
 
-                2196 => { // sub_type: ALL/* "grammar/pg/adapted/gram_adapt.y":25256  */
+                2196 => { // sub_type: ALL/* "grammar/pg/adapted/gram_adapt.y":25276  */
                                                                                                 {
 // C:  $$ = ALL_SUBLINK;
 (yyval).ival = ast::SubLinkType::All.code();
 }
                 }
 
-                2197 => { // all_Op: Op/* "grammar/pg/adapted/gram_adapt.y":25262  */
+                2197 => { // all_Op: Op/* "grammar/pg/adapted/gram_adapt.y":25282  */
                                                                                                 {
 // C:  $$ = $1;
 // 第十七片起直译（运算符原文，subquery_Op / any_operator 名列表的单元）。
@@ -57730,7 +57750,7 @@ items.push(last);
 }
                 }
 
-                2198 => { // all_Op: MathOp/* "grammar/pg/adapted/gram_adapt.y":25267  */
+                2198 => { // all_Op: MathOp/* "grammar/pg/adapted/gram_adapt.y":25287  */
                                                                                                 {
 // C:  $$ = $1;
 // MathOp 也是拼写还原（12 个内建运算符）。
@@ -57738,7 +57758,7 @@ items.push(last);
 }
                 }
 
-                2199 => { // MathOp: '+'/* "grammar/pg/adapted/gram_adapt.y":25274  */
+                2199 => { // MathOp: '+'/* "grammar/pg/adapted/gram_adapt.y":25294  */
                                                                                         {
 // C:  $$ = "+";
 // 第十七片起直译（拼写还原）。
@@ -57746,98 +57766,100 @@ items.push(last);
 }
                 }
 
-                2200 => { // MathOp: '-'/* "grammar/pg/adapted/gram_adapt.y":25279  */
+                2200 => { // MathOp: '-'/* "grammar/pg/adapted/gram_adapt.y":25299  */
                                                                                                 {
 // C:  $$ = "-";
 (yyval).str = "-".to_string();
 }
                 }
 
-                2201 => { // MathOp: '*'/* "grammar/pg/adapted/gram_adapt.y":25283  */
+                2201 => { // MathOp: '*'/* "grammar/pg/adapted/gram_adapt.y":25303  */
                                                                                                 {
 // C:  $$ = "*";
 (yyval).str = "*".to_string();
 }
                 }
 
-                2202 => { // MathOp: '/'/* "grammar/pg/adapted/gram_adapt.y":25287  */
+                2202 => { // MathOp: '/'/* "grammar/pg/adapted/gram_adapt.y":25307  */
                                                                                                 {
 // C:  $$ = "/";
 (yyval).str = "/".to_string();
 }
                 }
 
-                2203 => { // MathOp: '%'/* "grammar/pg/adapted/gram_adapt.y":25291  */
+                2203 => { // MathOp: '%'/* "grammar/pg/adapted/gram_adapt.y":25311  */
                                                                                                 {
 // C:  $$ = "%";
 (yyval).str = "%".to_string();
 }
                 }
 
-                2204 => { // MathOp: '^'/* "grammar/pg/adapted/gram_adapt.y":25295  */
+                2204 => { // MathOp: '^'/* "grammar/pg/adapted/gram_adapt.y":25315  */
                                                                                                 {
 // C:  $$ = "^";
 (yyval).str = "^".to_string();
 }
                 }
 
-                2205 => { // MathOp: '<'/* "grammar/pg/adapted/gram_adapt.y":25299  */
+                2205 => { // MathOp: '<'/* "grammar/pg/adapted/gram_adapt.y":25319  */
                                                                                                 {
 // C:  $$ = "<";
 (yyval).str = "<".to_string();
 }
                 }
 
-                2206 => { // MathOp: '>'/* "grammar/pg/adapted/gram_adapt.y":25303  */
+                2206 => { // MathOp: '>'/* "grammar/pg/adapted/gram_adapt.y":25323  */
                                                                                                 {
 // C:  $$ = ">";
 (yyval).str = ">".to_string();
 }
                 }
 
-                2207 => { // MathOp: '='/* "grammar/pg/adapted/gram_adapt.y":25307  */
+                2207 => { // MathOp: '='/* "grammar/pg/adapted/gram_adapt.y":25327  */
                                                                                                 {
 // C:  $$ = "=";
 (yyval).str = "=".to_string();
 }
                 }
 
-                2208 => { // MathOp: LESS_EQUALS/* "grammar/pg/adapted/gram_adapt.y":25311  */
+                2208 => { // MathOp: LESS_EQUALS/* "grammar/pg/adapted/gram_adapt.y":25331  */
                                                                                         {
 // C:  $$ = "<=";
 (yyval).str = "<=".to_string();
 }
                 }
 
-                2209 => { // MathOp: GREATER_EQUALS/* "grammar/pg/adapted/gram_adapt.y":25315  */
+                2209 => { // MathOp: GREATER_EQUALS/* "grammar/pg/adapted/gram_adapt.y":25335  */
                                                                                         {
 // C:  $$ = ">=";
 (yyval).str = ">=".to_string();
 }
                 }
 
-                2210 => { // MathOp: NOT_EQUALS/* "grammar/pg/adapted/gram_adapt.y":25319  */
+                2210 => { // MathOp: NOT_EQUALS/* "grammar/pg/adapted/gram_adapt.y":25339  */
                                                                                         {
 // C:  $$ = "<>";
 (yyval).str = "<>".to_string();
 }
                 }
 
-                2211 => { // qual_Op: Op/* "grammar/pg/adapted/gram_adapt.y":25326  */
+                2211 => { // qual_Op: Op/* "grammar/pg/adapted/gram_adapt.y":25346  */
                                         {
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：与 qual_all_Op/subquery_Op 同形（运算符名列表）。
+(yyval).list = vec![ast::Node::String((::std::mem::take(&mut yyframe[(1) - 1])).str)];
 }
                 }
 
-                2212 => { // qual_Op: OPERATOR '(' any_operator ')'/* "grammar/pg/adapted/gram_adapt.y":25331  */
+                2212 => { // qual_Op: OPERATOR '(' any_operator ')'/* "grammar/pg/adapted/gram_adapt.y":25352  */
                                         {
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// OPERATOR (schema.op) 形态：整段限定名作为运算符名。
+(yyval).list = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2213 => { // qual_all_Op: all_Op/* "grammar/pg/adapted/gram_adapt.y":25339  */
+                2213 => { // qual_all_Op: all_Op/* "grammar/pg/adapted/gram_adapt.y":25361  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 // 运算符名列表（单段拼写；第十九片起供 sortby USING 使用）。
@@ -57845,7 +57867,7 @@ items.push(last);
 }
                 }
 
-                2214 => { // qual_all_Op: OPERATOR '(' any_operator ')'/* "grammar/pg/adapted/gram_adapt.y":25345  */
+                2214 => { // qual_all_Op: OPERATOR '(' any_operator ')'/* "grammar/pg/adapted/gram_adapt.y":25367  */
                                         {
 // C:  $$ = $3;
 // OPERATOR (schema.op) 形态：整段限定名作为运算符名。
@@ -57853,7 +57875,7 @@ items.push(last);
 }
                 }
 
-                2215 => { // subquery_Op: all_Op/* "grammar/pg/adapted/gram_adapt.y":25354  */
+                2215 => { // subquery_Op: all_Op/* "grammar/pg/adapted/gram_adapt.y":25376  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 // 第十七片起直译：ANY/ALL 子查询/数组的运算符名（A_Expr 同款列表）。
@@ -57861,7 +57883,7 @@ items.push(last);
 }
                 }
 
-                2216 => { // subquery_Op: OPERATOR '(' any_operator ')'/* "grammar/pg/adapted/gram_adapt.y":25360  */
+                2216 => { // subquery_Op: OPERATOR '(' any_operator ')'/* "grammar/pg/adapted/gram_adapt.y":25382  */
                                         {
 // C:  $$ = $3;
 // OPERATOR (schema.op) 形态：整段限定名作为运算符名。
@@ -57869,7 +57891,7 @@ items.push(last);
 }
                 }
 
-                2217 => { // subquery_Op: LIKE/* "grammar/pg/adapted/gram_adapt.y":25366  */
+                2217 => { // subquery_Op: LIKE/* "grammar/pg/adapted/gram_adapt.y":25388  */
                                         {
 // C:  $$ = list_make1(makeString("~~"));
 // LIKE → 内部运算符 `~~`（与 A_Expr Like 同名表）。
@@ -57877,28 +57899,28 @@ items.push(last);
 }
                 }
 
-                2218 => { // subquery_Op: NOT_LA LIKE/* "grammar/pg/adapted/gram_adapt.y":25372  */
+                2218 => { // subquery_Op: NOT_LA LIKE/* "grammar/pg/adapted/gram_adapt.y":25394  */
                                         {
 // C:  $$ = list_make1(makeString("!~~"));
 (yyval).list = vec![ast::Node::String("!~~".to_string())];
 }
                 }
 
-                2219 => { // subquery_Op: ILIKE/* "grammar/pg/adapted/gram_adapt.y":25377  */
+                2219 => { // subquery_Op: ILIKE/* "grammar/pg/adapted/gram_adapt.y":25399  */
                                         {
 // C:  $$ = list_make1(makeString("~~*"));
 (yyval).list = vec![ast::Node::String("~~*".to_string())];
 }
                 }
 
-                2220 => { // subquery_Op: NOT_LA ILIKE/* "grammar/pg/adapted/gram_adapt.y":25382  */
+                2220 => { // subquery_Op: NOT_LA ILIKE/* "grammar/pg/adapted/gram_adapt.y":25404  */
                                         {
 // C:  $$ = list_make1(makeString("!~~*"));
 (yyval).list = vec![ast::Node::String("!~~*".to_string())];
 }
                 }
 
-                2221 => { // expr_list: a_expr/* "grammar/pg/adapted/gram_adapt.y":25397  */
+                2221 => { // expr_list: a_expr/* "grammar/pg/adapted/gram_adapt.y":25419  */
                                 {
 
 // C: 					$$ = list_make1($1);
@@ -57907,7 +57929,7 @@ let expr: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2222 => { // expr_list: expr_list ',' a_expr/* "grammar/pg/adapted/gram_adapt.y":25404  */
+                2222 => { // expr_list: expr_list ',' a_expr/* "grammar/pg/adapted/gram_adapt.y":25426  */
                                 {
 
 // C: 					$$ = lappend($1, $3);
@@ -57918,7 +57940,7 @@ list.push(expr);
 }
                 }
 
-                2223 => { // func_arg_list: func_arg_expr/* "grammar/pg/adapted/gram_adapt.y":25416  */
+                2223 => { // func_arg_list: func_arg_expr/* "grammar/pg/adapted/gram_adapt.y":25438  */
                                 {
 
 // C: 					$$ = list_make1($1);
@@ -57928,7 +57950,7 @@ let e: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2224 => { // func_arg_list: func_arg_list ',' func_arg_expr/* "grammar/pg/adapted/gram_adapt.y":25424  */
+                2224 => { // func_arg_list: func_arg_list ',' func_arg_expr/* "grammar/pg/adapted/gram_adapt.y":25446  */
                                 {
 
 // C: 					$$ = lappend($1, $3);
@@ -57940,7 +57962,7 @@ list.push(e);
 }
                 }
 
-                2225 => { // func_arg_expr: a_expr/* "grammar/pg/adapted/gram_adapt.y":25436  */
+                2225 => { // func_arg_expr: a_expr/* "grammar/pg/adapted/gram_adapt.y":25458  */
                                 {
 
 // C: 					$$ = $1;
@@ -57949,7 +57971,7 @@ list.push(e);
 }
                 }
 
-                2226 => { // func_arg_expr: param_name COLON_EQUALS a_expr/* "grammar/pg/adapted/gram_adapt.y":25443  */
+                2226 => { // func_arg_expr: param_name COLON_EQUALS a_expr/* "grammar/pg/adapted/gram_adapt.y":25465  */
                                 {
 
 // C: 					NamedArgExpr *na = makeNode(NamedArgExpr);
@@ -57966,7 +57988,7 @@ list.push(e);
 }
                 }
 
-                2227 => { // func_arg_expr: param_name EQUALS_GREATER a_expr/* "grammar/pg/adapted/gram_adapt.y":25458  */
+                2227 => { // func_arg_expr: param_name EQUALS_GREATER a_expr/* "grammar/pg/adapted/gram_adapt.y":25480  */
                                 {
 
 // C: 					NamedArgExpr *na = makeNode(NamedArgExpr);
@@ -57983,76 +58005,78 @@ list.push(e);
 }
                 }
 
-                2228 => { // func_arg_list_opt: func_arg_list/* "grammar/pg/adapted/gram_adapt.y":25474  */
+                2228 => { // func_arg_list_opt: func_arg_list/* "grammar/pg/adapted/gram_adapt.y":25496  */
                                                                         {
 // C:  $$ = $1;
 (yyval).list = (::std::mem::take(&mut yyframe[(1) - 1])).list;
 }
                 }
 
-                2229 => { // func_arg_list_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":25478  */
+                2229 => { // func_arg_list_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":25500  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                2230 => { // type_list: Typename/* "grammar/pg/adapted/gram_adapt.y":25484  */
+                2230 => { // type_list: Typename/* "grammar/pg/adapted/gram_adapt.y":25506  */
                                                                                         {
 // C:  $$ = list_make1($1);
 (yyval).list = crate::dialect::pg::actions::list1_typnam(&mut yyframe, 1);
 }
                 }
 
-                2231 => { // type_list: type_list ',' Typename/* "grammar/pg/adapted/gram_adapt.y":25488  */
+                2231 => { // type_list: type_list ',' Typename/* "grammar/pg/adapted/gram_adapt.y":25510  */
                                                                                 {
 // C:  $$ = lappend($1, $3);
 (yyval).list = crate::dialect::pg::actions::list_push_typnam(&mut yyframe, 1, 3);
 }
                 }
 
-                2232 => { // array_expr: '[' expr_list ']'/* "grammar/pg/adapted/gram_adapt.y":25495  */
+                2232 => { // array_expr: '[' expr_list ']'/* "grammar/pg/adapted/gram_adapt.y":25517  */
                                 {
 
 // C: 					$$ = makeAArrayExpr($2, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：ARRAY[...] 数组字面量（A_ArrayExpr）。
+(yyval).node = crate::dialect::pg::actions::array_expr(&mut yyframe, 2, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2233 => { // array_expr: '[' array_expr_list ']'/* "grammar/pg/adapted/gram_adapt.y":25502  */
+                2233 => { // array_expr: '[' array_expr_list ']'/* "grammar/pg/adapted/gram_adapt.y":25524  */
                                 {
 
 // C: 					$$ = makeAArrayExpr($2, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 嵌套数组：元素是内层 A_ArrayExpr。
+(yyval).node = crate::dialect::pg::actions::array_expr(&mut yyframe, 2, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2234 => { // array_expr: '[' ']'/* "grammar/pg/adapted/gram_adapt.y":25509  */
+                2234 => { // array_expr: '[' ']'/* "grammar/pg/adapted/gram_adapt.y":25531  */
                                 {
 
 // C: 					$$ = makeAArrayExpr(NIL, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 空数组：elements = NIL。
+let mut n = ast::AArrayExpr::default();
+n.location = yyflocs[(1) - 1].first as i32;
+(yyval).node = ast::Node::AArrayExpr(Box::new(n));
 }
                 }
 
-                2235 => { // array_expr_list: array_expr/* "grammar/pg/adapted/gram_adapt.y":25517  */
+                2235 => { // array_expr_list: array_expr/* "grammar/pg/adapted/gram_adapt.y":25541  */
                                                                                 {
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).list = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
                 }
 
-                2236 => { // array_expr_list: array_expr_list ',' array_expr/* "grammar/pg/adapted/gram_adapt.y":25521  */
+                2236 => { // array_expr_list: array_expr_list ',' array_expr/* "grammar/pg/adapted/gram_adapt.y":25545  */
                                                                         {
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
                 }
 
-                2237 => { // extract_list: extract_arg FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":25530  */
+                2237 => { // extract_list: extract_arg FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":25554  */
                                 {
 
 // C: 					$$ = list_make2(makeStringConst($1, @1), $3);
@@ -58067,63 +58091,63 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2238 => { // extract_arg: IDENT/* "grammar/pg/adapted/gram_adapt.y":25548  */
+                2238 => { // extract_arg: IDENT/* "grammar/pg/adapted/gram_adapt.y":25572  */
                                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2239 => { // extract_arg: YEAR_P/* "grammar/pg/adapted/gram_adapt.y":25552  */
+                2239 => { // extract_arg: YEAR_P/* "grammar/pg/adapted/gram_adapt.y":25576  */
                                                                                                 {
 // C:  $$ = "year";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2240 => { // extract_arg: MONTH_P/* "grammar/pg/adapted/gram_adapt.y":25556  */
+                2240 => { // extract_arg: MONTH_P/* "grammar/pg/adapted/gram_adapt.y":25580  */
                                                                                                 {
 // C:  $$ = "month";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2241 => { // extract_arg: DAY_P/* "grammar/pg/adapted/gram_adapt.y":25560  */
+                2241 => { // extract_arg: DAY_P/* "grammar/pg/adapted/gram_adapt.y":25584  */
                                                                                                 {
 // C:  $$ = "day";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2242 => { // extract_arg: HOUR_P/* "grammar/pg/adapted/gram_adapt.y":25564  */
+                2242 => { // extract_arg: HOUR_P/* "grammar/pg/adapted/gram_adapt.y":25588  */
                                                                                                 {
 // C:  $$ = "hour";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2243 => { // extract_arg: MINUTE_P/* "grammar/pg/adapted/gram_adapt.y":25568  */
+                2243 => { // extract_arg: MINUTE_P/* "grammar/pg/adapted/gram_adapt.y":25592  */
                                                                                                 {
 // C:  $$ = "minute";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2244 => { // extract_arg: SECOND_P/* "grammar/pg/adapted/gram_adapt.y":25572  */
+                2244 => { // extract_arg: SECOND_P/* "grammar/pg/adapted/gram_adapt.y":25596  */
                                                                                                 {
 // C:  $$ = "second";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2245 => { // extract_arg: Sconst/* "grammar/pg/adapted/gram_adapt.y":25576  */
+                2245 => { // extract_arg: Sconst/* "grammar/pg/adapted/gram_adapt.y":25600  */
                                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2246 => { // unicode_normal_form: NFC/* "grammar/pg/adapted/gram_adapt.y":25583  */
+                2246 => { // unicode_normal_form: NFC/* "grammar/pg/adapted/gram_adapt.y":25607  */
                                                                                                         {
 // C:  $$ = "NFC";
 // 第十八片放行：规范化形式拼写（<str> 通道；上游原文即大写字面量，
@@ -58132,28 +58156,28 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2247 => { // unicode_normal_form: NFD/* "grammar/pg/adapted/gram_adapt.y":25589  */
+                2247 => { // unicode_normal_form: NFD/* "grammar/pg/adapted/gram_adapt.y":25613  */
                                                                                                 {
 // C:  $$ = "NFD";
 (yyval).str = "NFD".to_string();
 }
                 }
 
-                2248 => { // unicode_normal_form: NFKC/* "grammar/pg/adapted/gram_adapt.y":25593  */
+                2248 => { // unicode_normal_form: NFKC/* "grammar/pg/adapted/gram_adapt.y":25617  */
                                                                                                 {
 // C:  $$ = "NFKC";
 (yyval).str = "NFKC".to_string();
 }
                 }
 
-                2249 => { // unicode_normal_form: NFKD/* "grammar/pg/adapted/gram_adapt.y":25597  */
+                2249 => { // unicode_normal_form: NFKD/* "grammar/pg/adapted/gram_adapt.y":25621  */
                                                                                                 {
 // C:  $$ = "NFKD";
 (yyval).str = "NFKD".to_string();
 }
                 }
 
-                2250 => { // overlay_list: a_expr PLACING a_expr FROM a_expr FOR a_expr/* "grammar/pg/adapted/gram_adapt.y":25606  */
+                2250 => { // overlay_list: a_expr PLACING a_expr FROM a_expr FOR a_expr/* "grammar/pg/adapted/gram_adapt.y":25630  */
                                 {
 
 // C: 					/* overlay(A PLACING B FROM C FOR D) is converted to overlay(A, B, C, D) */
@@ -58167,7 +58191,7 @@ let d: ast::Node = (::std::mem::take(&mut yyframe[(7) - 1])).node;
 }
                 }
 
-                2251 => { // overlay_list: a_expr PLACING a_expr FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":25618  */
+                2251 => { // overlay_list: a_expr PLACING a_expr FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":25642  */
                                 {
 
 // C: 					/* overlay(A PLACING B FROM C) is converted to overlay(A, B, C) */
@@ -58180,7 +58204,7 @@ let c: ast::Node = (::std::mem::take(&mut yyframe[(5) - 1])).node;
 }
                 }
 
-                2252 => { // position_list: b_expr IN_P b_expr/* "grammar/pg/adapted/gram_adapt.y":25632  */
+                2252 => { // position_list: b_expr IN_P b_expr/* "grammar/pg/adapted/gram_adapt.y":25656  */
                                                                                         {
 // C:  $$ = list_make2($3, $1);
 // position(A in B) → position(B, A)：实参顺序反转。
@@ -58190,7 +58214,7 @@ let haystack: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2253 => { // substr_list: a_expr FROM a_expr FOR a_expr/* "grammar/pg/adapted/gram_adapt.y":25660  */
+                2253 => { // substr_list: a_expr FROM a_expr FOR a_expr/* "grammar/pg/adapted/gram_adapt.y":25684  */
                                 {
 
 // C: 					$$ = list_make3($1, $3, $5);
@@ -58202,7 +58226,7 @@ let for_: ast::Node = (::std::mem::take(&mut yyframe[(5) - 1])).node;
 }
                 }
 
-                2254 => { // substr_list: a_expr FOR a_expr FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":25670  */
+                2254 => { // substr_list: a_expr FOR a_expr FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":25694  */
                                 {
 
 // C: 					/* not legal per SQL, but might as well allow it */
@@ -58215,7 +58239,7 @@ let for_: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2255 => { // substr_list: a_expr FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":25681  */
+                2255 => { // substr_list: a_expr FROM a_expr/* "grammar/pg/adapted/gram_adapt.y":25705  */
                                 {
 
 // C: 					/*
@@ -58233,7 +58257,7 @@ let from: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2256 => { // substr_list: a_expr FOR a_expr/* "grammar/pg/adapted/gram_adapt.y":25697  */
+                2256 => { // substr_list: a_expr FOR a_expr/* "grammar/pg/adapted/gram_adapt.y":25721  */
                                 {
 
 // C: 					/* not legal per SQL */
@@ -58263,7 +58287,7 @@ let for_: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 }
                 }
 
-                2257 => { // substr_list: a_expr SIMILAR a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":25725  */
+                2257 => { // substr_list: a_expr SIMILAR a_expr ESCAPE a_expr/* "grammar/pg/adapted/gram_adapt.y":25749  */
                                 {
 
 // C: 					$$ = list_make3($1, $3, $5);
@@ -58275,7 +58299,7 @@ let esc: ast::Node = (::std::mem::take(&mut yyframe[(5) - 1])).node;
 }
                 }
 
-                2258 => { // trim_list: a_expr FROM expr_list/* "grammar/pg/adapted/gram_adapt.y":25736  */
+                2258 => { // trim_list: a_expr FROM expr_list/* "grammar/pg/adapted/gram_adapt.y":25760  */
                                                                         {
 // C:  $$ = lappend($3, $1);
 let chars: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -58285,21 +58309,21 @@ list.push(chars);
 }
                 }
 
-                2259 => { // trim_list: FROM expr_list/* "grammar/pg/adapted/gram_adapt.y":25743  */
+                2259 => { // trim_list: FROM expr_list/* "grammar/pg/adapted/gram_adapt.y":25767  */
                                                                                         {
 // C:  $$ = $2;
 (yyval).list = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 }
                 }
 
-                2260 => { // trim_list: expr_list/* "grammar/pg/adapted/gram_adapt.y":25747  */
+                2260 => { // trim_list: expr_list/* "grammar/pg/adapted/gram_adapt.y":25771  */
                                                                                                 {
 // C:  $$ = $1;
 (yyval).list = (::std::mem::take(&mut yyframe[(1) - 1])).list;
 }
                 }
 
-                2261 => { // in_expr: select_with_parens/* "grammar/pg/adapted/gram_adapt.y":25754  */
+                2261 => { // in_expr: select_with_parens/* "grammar/pg/adapted/gram_adapt.y":25778  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -58318,7 +58342,7 @@ n.location = -1;
 }
                 }
 
-                2262 => { // in_expr: '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":25770  */
+                2262 => { // in_expr: '(' expr_list ')'/* "grammar/pg/adapted/gram_adapt.y":25794  */
                                                                                         {
 // C:  $$ = (Node *) $2;
 let list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
@@ -58326,7 +58350,7 @@ let list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 }
                 }
 
-                2263 => { // case_expr: CASE case_arg when_clause_list case_default END_P/* "grammar/pg/adapted/gram_adapt.y":25785  */
+                2263 => { // case_expr: CASE case_arg when_clause_list case_default END_P/* "grammar/pg/adapted/gram_adapt.y":25809  */
                                 {
 
 // C: 					CaseExpr   *c = makeNode(CaseExpr);
@@ -58352,7 +58376,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2264 => { // when_clause_list: when_clause/* "grammar/pg/adapted/gram_adapt.y":25812  */
+                2264 => { // when_clause_list: when_clause/* "grammar/pg/adapted/gram_adapt.y":25836  */
                                                                                                 {
 // C:  $$ = list_make1($1);
 let arm: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -58360,7 +58384,7 @@ let arm: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2265 => { // when_clause_list: when_clause_list when_clause/* "grammar/pg/adapted/gram_adapt.y":25817  */
+                2265 => { // when_clause_list: when_clause_list when_clause/* "grammar/pg/adapted/gram_adapt.y":25841  */
                                                                         {
 // C:  $$ = lappend($1, $2);
 let mut arms: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -58370,7 +58394,7 @@ arms.push(arm);
 }
                 }
 
-                2266 => { // when_clause: WHEN a_expr THEN a_expr/* "grammar/pg/adapted/gram_adapt.y":25828  */
+                2266 => { // when_clause: WHEN a_expr THEN a_expr/* "grammar/pg/adapted/gram_adapt.y":25852  */
                                 {
 
 // C: 					CaseWhen   *w = makeNode(CaseWhen);
@@ -58390,35 +58414,35 @@ w.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2267 => { // case_default: ELSE a_expr/* "grammar/pg/adapted/gram_adapt.y":25848  */
+                2267 => { // case_default: ELSE a_expr/* "grammar/pg/adapted/gram_adapt.y":25872  */
                                                                                                 {
 // C:  $$ = $2;
 (yyval).node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
 }
                 }
 
-                2268 => { // case_default: %empty/* "grammar/pg/adapted/gram_adapt.y":25852  */
+                2268 => { // case_default: %empty/* "grammar/pg/adapted/gram_adapt.y":25876  */
                                                                                                 {
 // C:  $$ = NULL;
 (yyval).node = ast::Node::Empty;
 }
                 }
 
-                2269 => { // case_arg: a_expr/* "grammar/pg/adapted/gram_adapt.y":25858  */
+                2269 => { // case_arg: a_expr/* "grammar/pg/adapted/gram_adapt.y":25882  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2270 => { // case_arg: %empty/* "grammar/pg/adapted/gram_adapt.y":25862  */
+                2270 => { // case_arg: %empty/* "grammar/pg/adapted/gram_adapt.y":25886  */
                                                                                                 {
 // C:  $$ = NULL;
 (yyval).node = ast::Node::Empty;
 }
                 }
 
-                2271 => { // columnref: ColId/* "grammar/pg/adapted/gram_adapt.y":25869  */
+                2271 => { // columnref: ColId/* "grammar/pg/adapted/gram_adapt.y":25893  */
                                 {
 
 // C: 					$$ = makeColumnRef($1, NIL, @1, yyscanner);
@@ -58430,40 +58454,24 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2272 => { // columnref: ColId indirection/* "grammar/pg/adapted/gram_adapt.y":25879  */
+                2272 => { // columnref: ColId indirection/* "grammar/pg/adapted/gram_adapt.y":25903  */
                                 {
 
 // C: 					$$ = makeColumnRef($1, $2, @1, yyscanner);
-let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-let indirection: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
-let mut fields: Vec<ast::Node> = vec![ast::Node::String(name)];
-let mut rejected = false;
-for f in indirection {
-    match f {
-        ast::Node::String(s) => fields.push(ast::Node::String(s)),
-        ast::Node::AStar => {
-            // 上游 ColumnRef：'*' 只能是字段选择末尾，后续元素被截断丢弃。
-            fields.push(ast::Node::AStar);
-            break;
-        }
-        // '[' a_expr ']' / '[' opt_slice_bound ':' ... ']' 动作未翻译，
-        // 默认值落到 Node::Empty：显式拒绝，避免静默造出错误列引用。
-        _ => rejected = true,
+// 第二十二片起直译：makeColumnRef 镜像——无下标全部并入
+// ColumnRef.fields；出现 A_Indices 时前段字段留在 ColumnRef、
+// 尾段进 A_Indirection（`subscripting is not supported` 门移除）。
+match crate::dialect::pg::actions::make_column_ref(&mut yyframe, 1, 2, yyflocs[(1) - 1].first as i32) {
+    Ok(node) => (yyval).node = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
     }
-}
-let mut c = ast::ColumnRef::default();
-c.fields = fields;
-c.location = yyflocs[(1) - 1].first as i32;
-(yyval).node = ast::Node::ColumnRef(c);
-if rejected {
-    // YYERROR 本身不产生诊断；带上列引用起点显式报告，避免落到 START 哨兵。
-    yyerror(&yyflocs[(1) - 1], "subscripting is not supported");
-    YYERROR();
 }
 }
                 }
 
-                2273 => { // indirection_el: '.' attr_name/* "grammar/pg/adapted/gram_adapt.y":25913  */
+                2273 => { // indirection_el: '.' attr_name/* "grammar/pg/adapted/gram_adapt.y":25921  */
                                 {
 
 // C: 					$$ = (Node *) makeString($2);
@@ -58471,7 +58479,7 @@ if rejected {
 }
                 }
 
-                2274 => { // indirection_el: '.' '*'/* "grammar/pg/adapted/gram_adapt.y":25919  */
+                2274 => { // indirection_el: '.' '*'/* "grammar/pg/adapted/gram_adapt.y":25927  */
                                 {
 
 // C: 					$$ = (Node *) makeNode(A_Star);
@@ -58479,7 +58487,7 @@ if rejected {
 }
                 }
 
-                2275 => { // indirection_el: '[' a_expr ']'/* "grammar/pg/adapted/gram_adapt.y":25925  */
+                2275 => { // indirection_el: '[' a_expr ']'/* "grammar/pg/adapted/gram_adapt.y":25933  */
                                 {
 
 // C: 					A_Indices *ai = makeNode(A_Indices);
@@ -58488,12 +58496,12 @@ if rejected {
 // C: 					ai->lidx = NULL;
 // C: 					ai->uidx = $2;
 // C: 					$$ = (Node *) ai;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：数组下标（A_Indices）。
+(yyval).node = crate::dialect::pg::actions::ind_el_subscript(&mut yyframe, 2);
 }
                 }
 
-                2276 => { // indirection_el: '[' opt_slice_bound ':' opt_slice_bound ']'/* "grammar/pg/adapted/gram_adapt.y":25937  */
+                2276 => { // indirection_el: '[' opt_slice_bound ':' opt_slice_bound ']'/* "grammar/pg/adapted/gram_adapt.y":25945  */
                                 {
 
 // C: 					A_Indices *ai = makeNode(A_Indices);
@@ -58502,97 +58510,104 @@ if rejected {
 // C: 					ai->lidx = $2;
 // C: 					ai->uidx = $4;
 // C: 					$$ = (Node *) ai;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：切片（任一侧可省 = NULL）。
+(yyval).node = crate::dialect::pg::actions::ind_el_slice(&mut yyframe, 2, 4);
 }
                 }
 
-                2277 => { // opt_slice_bound: a_expr/* "grammar/pg/adapted/gram_adapt.y":25951  */
+                2277 => { // opt_slice_bound: a_expr/* "grammar/pg/adapted/gram_adapt.y":25959  */
                                                                                                 {
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 }
                 }
 
-                2278 => { // opt_slice_bound: %empty/* "grammar/pg/adapted/gram_adapt.y":25955  */
+                2278 => { // opt_slice_bound: %empty/* "grammar/pg/adapted/gram_adapt.y":25963  */
                                                                                                 {
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).node = ast::Node::Empty;
 }
                 }
 
-                2279 => { // indirection: indirection_el/* "grammar/pg/adapted/gram_adapt.y":25962  */
+                2279 => { // indirection: indirection_el/* "grammar/pg/adapted/gram_adapt.y":25970  */
                                                                                         {
 // C:  $$ = list_make1($1);
 (yyval).list = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
                 }
 
-                2280 => { // indirection: indirection indirection_el/* "grammar/pg/adapted/gram_adapt.y":25966  */
+                2280 => { // indirection: indirection indirection_el/* "grammar/pg/adapted/gram_adapt.y":25974  */
                                                                         {
 // C:  $$ = lappend($1, $2);
 (yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
                 }
 
-                2281 => { // opt_indirection: %empty/* "grammar/pg/adapted/gram_adapt.y":25973  */
+                2281 => { // opt_indirection: %empty/* "grammar/pg/adapted/gram_adapt.y":25981  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                2282 => { // opt_indirection: opt_indirection indirection_el/* "grammar/pg/adapted/gram_adapt.y":25977  */
+                2282 => { // opt_indirection: opt_indirection indirection_el/* "grammar/pg/adapted/gram_adapt.y":25985  */
                                                                         {
 // C:  $$ = lappend($1, $2);
 (yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
                 }
 
-                2285 => { // json_value_expr: a_expr json_format_clause_opt/* "grammar/pg/adapted/gram_adapt.y":25990  */
+                2285 => { // json_value_expr: a_expr json_format_clause_opt/* "grammar/pg/adapted/gram_adapt.y":25998  */
                         {
 
 // C: 				/* formatted_expr will be set during parse-analysis. */
 // C: 				$$ = (Node *) makeJsonValueExpr((Expr *) $1, NULL,
-// C: 												castNode(JsonFormat, $2));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// C: 											castNode(JsonFormat, $2));
+// 第二十二片起直译：JSON 值表达式（formatted_expr 解析期恒 NULL）。
+(yyval).node = crate::dialect::pg::actions::json_value_expr(&mut yyframe, 1, 2);
 }
                 }
 
-                2286 => { // json_format_clause_opt: FORMAT_LA JSON json_encoding_clause_opt/* "grammar/pg/adapted/gram_adapt.y":26002  */
+                2286 => { // json_format_clause_opt: FORMAT_LA JSON json_encoding_clause_opt/* "grammar/pg/adapted/gram_adapt.y":26010  */
                                 {
 
 // C: 					$$ = (Node *) makeJsonFormat(JS_FORMAT_JSON, $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).node = crate::dialect::pg::actions::json_format_clause(
+    ast::JsonEncoding::from_code((::std::mem::take(&mut yyframe[(3) - 1])).ival), yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2287 => { // json_format_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26009  */
+                2287 => { // json_format_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26017  */
                                 {
 
 // C: 					$$ = (Node *) makeJsonFormat(JS_FORMAT_DEFAULT, JS_ENC_DEFAULT, -1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 缺省 FORMAT 是位置 -1 的哨兵节点（上游同）。
+(yyval).node = ast::make_json_format(ast::JsonFormatType::Default, ast::JsonEncoding::Default, -1);
 }
                 }
 
-                2288 => { // json_encoding_clause_opt: ENCODING name/* "grammar/pg/adapted/gram_adapt.y":26018  */
-                                                                        {
+                2288 => { // json_encoding_clause_opt: ENCODING name/* "grammar/pg/adapted/gram_adapt.y":26026  */
+                                                                {
 // C:  $$ = makeJsonEncoding($2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 大小写不敏感 utf8/utf16/utf32；未知名上游同文案报错。
+match ast::make_json_encoding(&(::std::mem::take(&mut yyframe[(2) - 1])).str) {
+    Ok(enc) => (yyval).ival = enc.code(),
+    Err(msg) => {
+        yyerror(&yyflocs[(2) - 1], &msg);
+        YYERROR();
+    }
+}
 }
                 }
 
-                2289 => { // json_encoding_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26022  */
-                                                                        {
+                2289 => { // json_encoding_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26037  */
+                                                                {
 // C:  $$ = JS_ENC_DEFAULT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).ival = ast::JsonEncoding::Default.code();
 }
                 }
 
-                2290 => { // json_output_clause_opt: RETURNING Typename json_format_clause_opt/* "grammar/pg/adapted/gram_adapt.y":26030  */
+                2290 => { // json_output_clause_opt: RETURNING Typename json_format_clause_opt/* "grammar/pg/adapted/gram_adapt.y":26045  */
                                 {
 
 // C: 					JsonOutput *n = makeNode(JsonOutput);
@@ -58601,173 +58616,185 @@ if rejected {
 // C: 					n->returning = makeNode(JsonReturning);
 // C: 					n->returning->format = (JsonFormat *) $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).node = crate::dialect::pg::actions::json_output(&mut yyframe, 2, 3);
 }
                 }
 
-                2291 => { // json_output_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26041  */
-                                                                                        {
+                2291 => { // json_output_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26055  */
+                                                                        {
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).node = ast::Node::Empty;
 }
                 }
 
-                2292 => { // json_predicate_type_constraint: JSON/* "grammar/pg/adapted/gram_adapt.y":26048  */
-                                                                                                {
+                2292 => { // json_predicate_type_constraint: JSON/* "grammar/pg/adapted/gram_adapt.y":26062  */
+                                                                                {
 // C:  $$ = JS_TYPE_ANY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).ival = ast::JsonValueType::Any.code();
 }
                 }
 
-                2293 => { // json_predicate_type_constraint: JSON VALUE_P/* "grammar/pg/adapted/gram_adapt.y":26052  */
-                                                                                        {
+                2293 => { // json_predicate_type_constraint: JSON VALUE_P/* "grammar/pg/adapted/gram_adapt.y":26066  */
+                                                                {
 // C:  $$ = JS_TYPE_ANY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).ival = ast::JsonValueType::Any.code();
 }
                 }
 
-                2294 => { // json_predicate_type_constraint: JSON ARRAY/* "grammar/pg/adapted/gram_adapt.y":26056  */
-                                                                                        {
+                2294 => { // json_predicate_type_constraint: JSON ARRAY/* "grammar/pg/adapted/gram_adapt.y":26070  */
+                                                                {
 // C:  $$ = JS_TYPE_ARRAY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).ival = ast::JsonValueType::Array.code();
 }
                 }
 
-                2295 => { // json_predicate_type_constraint: JSON OBJECT_P/* "grammar/pg/adapted/gram_adapt.y":26060  */
-                                                                                        {
+                2295 => { // json_predicate_type_constraint: JSON OBJECT_P/* "grammar/pg/adapted/gram_adapt.y":26074  */
+                                                                {
 // C:  $$ = JS_TYPE_OBJECT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).ival = ast::JsonValueType::Object.code();
 }
                 }
 
-                2296 => { // json_predicate_type_constraint: JSON SCALAR/* "grammar/pg/adapted/gram_adapt.y":26064  */
-                                                                                        {
+                2296 => { // json_predicate_type_constraint: JSON SCALAR/* "grammar/pg/adapted/gram_adapt.y":26078  */
+                                                                {
 // C:  $$ = JS_TYPE_SCALAR;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).ival = ast::JsonValueType::Scalar.code();
 }
                 }
 
-                2297 => { // json_key_uniqueness_constraint_opt: WITH UNIQUE KEYS/* "grammar/pg/adapted/gram_adapt.y":26072  */
-                                                                                                {
+                2297 => { // json_key_uniqueness_constraint_opt: WITH UNIQUE KEYS/* "grammar/pg/adapted/gram_adapt.y":26086  */
+                                                                {
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).boolean = true;
 }
                 }
 
-                2298 => { // json_key_uniqueness_constraint_opt: WITH UNIQUE/* "grammar/pg/adapted/gram_adapt.y":26076  */
-                                                                                                {
+                2298 => { // json_key_uniqueness_constraint_opt: WITH UNIQUE/* "grammar/pg/adapted/gram_adapt.y":26090  */
+                                                                {
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).boolean = true;
 }
                 }
 
-                2299 => { // json_key_uniqueness_constraint_opt: WITHOUT UNIQUE KEYS/* "grammar/pg/adapted/gram_adapt.y":26080  */
-                                                                                        {
+                2299 => { // json_key_uniqueness_constraint_opt: WITHOUT UNIQUE KEYS/* "grammar/pg/adapted/gram_adapt.y":26094  */
+                                                                {
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).boolean = false;
 }
                 }
 
-                2300 => { // json_key_uniqueness_constraint_opt: WITHOUT UNIQUE/* "grammar/pg/adapted/gram_adapt.y":26084  */
-                                                                                                {
+                2300 => { // json_key_uniqueness_constraint_opt: WITHOUT UNIQUE/* "grammar/pg/adapted/gram_adapt.y":26098  */
+                                                                {
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).boolean = false;
 }
                 }
 
-                2301 => { // json_key_uniqueness_constraint_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26088  */
-                                                                                        {
+                2301 => { // json_key_uniqueness_constraint_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26102  */
+                                                                                {
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).boolean = false;
 }
                 }
 
-                2302 => { // json_name_and_value_list: json_name_and_value/* "grammar/pg/adapted/gram_adapt.y":26096  */
+                2302 => { // json_name_and_value_list: json_name_and_value/* "grammar/pg/adapted/gram_adapt.y":26110  */
                                 {
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).list = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
                 }
 
-                2303 => { // json_name_and_value_list: json_name_and_value_list ',' json_name_and_value/* "grammar/pg/adapted/gram_adapt.y":26101  */
+                2303 => { // json_name_and_value_list: json_name_and_value_list ',' json_name_and_value/* "grammar/pg/adapted/gram_adapt.y":26115  */
                                 {
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
                 }
 
-                2304 => { // json_name_and_value: c_expr VALUE_P json_value_expr/* "grammar/pg/adapted/gram_adapt.y":26117  */
+                2304 => { // json_name_and_value: c_expr VALUE_P json_value_expr/* "grammar/pg/adapted/gram_adapt.y":26131  */
                                 {
 // C:  $$ = makeJsonKeyValue($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：键值对（value 恒为 json_value_expr 产物）。
+match ast::make_json_key_value((::std::mem::take(&mut yyframe[(1) - 1])).node, (::std::mem::take(&mut yyframe[(3) - 1])).node) {
+    Some(kv) => (yyval).node = kv,
+    None => {
+        yyerror(&yyflocs[(3) - 1], "internal: JSON key/value shape");
+        YYERROR();
+    }
+}
 }
                 }
 
-                2305 => { // json_name_and_value: a_expr ':' json_value_expr/* "grammar/pg/adapted/gram_adapt.y":26123  */
+                2305 => { // json_name_and_value: a_expr ':' json_value_expr/* "grammar/pg/adapted/gram_adapt.y":26144  */
                                 {
 // C:  $$ = makeJsonKeyValue($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match ast::make_json_key_value((::std::mem::take(&mut yyframe[(1) - 1])).node, (::std::mem::take(&mut yyframe[(3) - 1])).node) {
+    Some(kv) => (yyval).node = kv,
+    None => {
+        yyerror(&yyflocs[(3) - 1], "internal: JSON key/value shape");
+        YYERROR();
+    }
+}
 }
                 }
 
-                2306 => { // json_object_constructor_null_clause_opt: NULL_P ON NULL_P/* "grammar/pg/adapted/gram_adapt.y":26131  */
+                2306 => { // json_object_constructor_null_clause_opt: NULL_P ON NULL_P/* "grammar/pg/adapted/gram_adapt.y":26158  */
+                                                                        {
+// C:  $$ = false;
+(yyval).boolean = false;
+}
+                }
+
+                2307 => { // json_object_constructor_null_clause_opt: ABSENT ON NULL_P/* "grammar/pg/adapted/gram_adapt.y":26162  */
+                                                                        {
+// C:  $$ = true;
+(yyval).boolean = true;
+}
+                }
+
+                2308 => { // json_object_constructor_null_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26166  */
+                                                                {
+// C:  $$ = false;
+(yyval).boolean = false;
+}
+                }
+
+                2309 => { // json_array_constructor_null_clause_opt: NULL_P ON NULL_P/* "grammar/pg/adapted/gram_adapt.y":26173  */
                                                                                 {
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).boolean = false;
 }
                 }
 
-                2307 => { // json_object_constructor_null_clause_opt: ABSENT ON NULL_P/* "grammar/pg/adapted/gram_adapt.y":26135  */
+                2310 => { // json_array_constructor_null_clause_opt: ABSENT ON NULL_P/* "grammar/pg/adapted/gram_adapt.y":26177  */
                                                                                 {
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).boolean = true;
 }
                 }
 
-                2308 => { // json_object_constructor_null_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26139  */
+                2311 => { // json_array_constructor_null_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26181  */
+                                                                        {
+// C:  $$ = true;
+(yyval).boolean = true;
+}
+                }
+
+                2312 => { // json_value_expr_list: json_value_expr/* "grammar/pg/adapted/gram_adapt.y":26188  */
                                                                                 {
-// C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
-}
-                }
-
-                2309 => { // json_array_constructor_null_clause_opt: NULL_P ON NULL_P/* "grammar/pg/adapted/gram_adapt.y":26146  */
-                                                                                        {
-// C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
-}
-                }
-
-                2310 => { // json_array_constructor_null_clause_opt: ABSENT ON NULL_P/* "grammar/pg/adapted/gram_adapt.y":26150  */
-                                                                                        {
-// C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
-}
-                }
-
-                2311 => { // json_array_constructor_null_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26154  */
-                                                                                        {
-// C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
-}
-                }
-
-                2312 => { // json_value_expr_list: json_value_expr/* "grammar/pg/adapted/gram_adapt.y":26161  */
-                                                                                                {
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).list = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
                 }
 
-                2313 => { // json_value_expr_list: json_value_expr_list ',' json_value_expr/* "grammar/pg/adapted/gram_adapt.y":26165  */
+                2313 => { // json_value_expr_list: json_value_expr_list ',' json_value_expr/* "grammar/pg/adapted/gram_adapt.y":26192  */
                                                                         {
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
                 }
 
-                2314 => { // json_aggregate_func: JSON_OBJECTAGG '(' json_name_and_value json_object_constructor_null_clause_opt json_key_uniqueness_constraint_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":26178  */
+                2314 => { // json_aggregate_func: JSON_OBJECTAGG '(' json_name_and_value json_object_constructor_null_clause_opt json_key_uniqueness_constraint_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":26205  */
                                 {
 
 // C: 					JsonObjectAgg *n = makeNode(JsonObjectAgg);
@@ -58780,12 +58807,14 @@ if rejected {
 // C: 					n->constructor->agg_order = NULL;
 // C: 					n->constructor->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：JSON_OBJECTAGG（聚合装饰进 JsonAggConstructor）。
+let absent: bool = (::std::mem::take(&mut yyframe[(4) - 1])).boolean;
+let unique: bool = (::std::mem::take(&mut yyframe[(5) - 1])).boolean;
+(yyval).node = crate::dialect::pg::actions::json_object_agg(&mut yyframe, 3, absent, unique, 6, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2315 => { // json_aggregate_func: JSON_ARRAYAGG '(' json_value_expr json_array_aggregate_order_by_clause_opt json_array_constructor_null_clause_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":26199  */
+                2315 => { // json_aggregate_func: JSON_ARRAYAGG '(' json_value_expr json_array_aggregate_order_by_clause_opt json_array_constructor_null_clause_opt json_output_clause_opt ')'/* "grammar/pg/adapted/gram_adapt.y":26228  */
                                 {
 
 // C: 					JsonArrayAgg *n = makeNode(JsonArrayAgg);
@@ -58797,47 +58826,48 @@ if rejected {
 // C: 					n->constructor->output = (JsonOutput *) $6;
 // C: 					n->constructor->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：JSON_ARRAYAGG（ORDER BY 进 agg_order）。
+let absent: bool = (::std::mem::take(&mut yyframe[(5) - 1])).boolean;
+(yyval).node = crate::dialect::pg::actions::json_array_agg(&mut yyframe, 3, 4, absent, 6, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2316 => { // json_array_aggregate_order_by_clause_opt: ORDER BY sortby_list/* "grammar/pg/adapted/gram_adapt.y":26216  */
-                                                                                {
+                2316 => { // json_array_aggregate_order_by_clause_opt: ORDER BY sortby_list/* "grammar/pg/adapted/gram_adapt.y":26246  */
+                                                                {
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).list = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 }
                 }
 
-                2317 => { // json_array_aggregate_order_by_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26220  */
-                                                                                        {
+                2317 => { // json_array_aggregate_order_by_clause_opt: %empty/* "grammar/pg/adapted/gram_adapt.y":26250  */
+                                                                        {
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).list = Vec::new();
 }
                 }
 
-                2318 => { // opt_target_list: target_list/* "grammar/pg/adapted/gram_adapt.y":26232  */
+                2318 => { // opt_target_list: target_list/* "grammar/pg/adapted/gram_adapt.y":26262  */
                                                                         {
 // C:  $$ = $1;
 (yyval).list = (::std::mem::take(&mut yyframe[(1) - 1])).list;
 }
                 }
 
-                2319 => { // opt_target_list: %empty/* "grammar/pg/adapted/gram_adapt.y":26236  */
+                2319 => { // opt_target_list: %empty/* "grammar/pg/adapted/gram_adapt.y":26266  */
                                                                                         {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
 }
                 }
 
-                2320 => { // target_list: target_el/* "grammar/pg/adapted/gram_adapt.y":26243  */
+                2320 => { // target_list: target_el/* "grammar/pg/adapted/gram_adapt.y":26273  */
                                                                                                 {
 // C:  $$ = list_make1($1);
 (yyval).list = vec![ast::Node::ResTarget((::std::mem::take(&mut yyframe[(1) - 1])).target)];
 }
                 }
 
-                2321 => { // target_list: target_list ',' target_el/* "grammar/pg/adapted/gram_adapt.y":26247  */
+                2321 => { // target_list: target_list ',' target_el/* "grammar/pg/adapted/gram_adapt.y":26277  */
                                                                                 {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -58847,7 +58877,7 @@ list.push(ast::Node::ResTarget(target));
 }
                 }
 
-                2322 => { // target_el: a_expr AS ColLabel/* "grammar/pg/adapted/gram_adapt.y":26257  */
+                2322 => { // target_el: a_expr AS ColLabel/* "grammar/pg/adapted/gram_adapt.y":26287  */
                                 {
 
 // C: 					$$ = makeNode(ResTarget);
@@ -58865,7 +58895,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2323 => { // target_el: a_expr BareColLabel/* "grammar/pg/adapted/gram_adapt.y":26273  */
+                2323 => { // target_el: a_expr BareColLabel/* "grammar/pg/adapted/gram_adapt.y":26303  */
                                 {
 
 // C: 					$$ = makeNode(ResTarget);
@@ -58883,7 +58913,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2324 => { // target_el: a_expr/* "grammar/pg/adapted/gram_adapt.y":26289  */
+                2324 => { // target_el: a_expr/* "grammar/pg/adapted/gram_adapt.y":26319  */
                                 {
 // C: 					$$ = makeNode(ResTarget);
 // C: 					$$->name = NULL;
@@ -58897,7 +58927,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2325 => { // target_el: '*'/* "grammar/pg/adapted/gram_adapt.y":26301  */
+                2325 => { // target_el: '*'/* "grammar/pg/adapted/gram_adapt.y":26331  */
                                 {
 
 // C: 					ColumnRef  *n = makeNode(ColumnRef);
@@ -58921,7 +58951,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2326 => { // qualified_name_list: qualified_name/* "grammar/pg/adapted/gram_adapt.y":26332  */
+                2326 => { // qualified_name_list: qualified_name/* "grammar/pg/adapted/gram_adapt.y":26362  */
                                                                                         {
 // C:  $$ = list_make1($1);
 // 上游 makeRangeVar 置 inh = true（本镜像的 qualified_name 不带该缺省，
@@ -58932,7 +58962,7 @@ rv.inh = true;
 }
                 }
 
-                2327 => { // qualified_name_list: qualified_name_list ',' qualified_name/* "grammar/pg/adapted/gram_adapt.y":26340  */
+                2327 => { // qualified_name_list: qualified_name_list ',' qualified_name/* "grammar/pg/adapted/gram_adapt.y":26370  */
                                                                  {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -58943,7 +58973,7 @@ list.push(ast::Node::RangeVar(rv));
 }
                 }
 
-                2328 => { // qualified_name: ColId/* "grammar/pg/adapted/gram_adapt.y":26359  */
+                2328 => { // qualified_name: ColId/* "grammar/pg/adapted/gram_adapt.y":26389  */
                                 {
 
 // C: 					$$ = makeRangeVar(NULL, $1, @1);
@@ -58955,7 +58985,7 @@ rv.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2329 => { // qualified_name: ColId indirection/* "grammar/pg/adapted/gram_adapt.y":26369  */
+                2329 => { // qualified_name: ColId indirection/* "grammar/pg/adapted/gram_adapt.y":26399  */
                                 {
 
 // C: 					$$ = makeRangeVarFromQualifiedName($1, $2, @1, yyscanner);
@@ -59000,7 +59030,7 @@ match parts.len() {
 }
                 }
 
-                2330 => { // name_list: name/* "grammar/pg/adapted/gram_adapt.y":26414  */
+                2330 => { // name_list: name/* "grammar/pg/adapted/gram_adapt.y":26444  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -59008,7 +59038,7 @@ let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2331 => { // name_list: name_list ',' name/* "grammar/pg/adapted/gram_adapt.y":26420  */
+                2331 => { // name_list: name_list ',' name/* "grammar/pg/adapted/gram_adapt.y":26450  */
                                         {
 // C:  $$ = lappend($1, makeString($3));
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -59018,28 +59048,28 @@ list.push(ast::Node::String(name));
 }
                 }
 
-                2332 => { // name: ColId/* "grammar/pg/adapted/gram_adapt.y":26430  */
+                2332 => { // name: ColId/* "grammar/pg/adapted/gram_adapt.y":26460  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2333 => { // attr_name: ColLabel/* "grammar/pg/adapted/gram_adapt.y":26435  */
+                2333 => { // attr_name: ColLabel/* "grammar/pg/adapted/gram_adapt.y":26465  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2334 => { // file_name: Sconst/* "grammar/pg/adapted/gram_adapt.y":26440  */
+                2334 => { // file_name: Sconst/* "grammar/pg/adapted/gram_adapt.y":26470  */
                                                                                         {
 // C:  $$ = $1;
   // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
                 }
 
-                2335 => { // func_name: type_function_name/* "grammar/pg/adapted/gram_adapt.y":26454  */
+                2335 => { // func_name: type_function_name/* "grammar/pg/adapted/gram_adapt.y":26484  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -59047,7 +59077,7 @@ let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2336 => { // func_name: ColId indirection/* "grammar/pg/adapted/gram_adapt.y":26460  */
+                2336 => { // func_name: ColId indirection/* "grammar/pg/adapted/gram_adapt.y":26490  */
                                         {
 
 // C: 						$$ = check_func_name(lcons(makeString($1), $2),
@@ -59069,7 +59099,7 @@ if ind.iter().all(|part| matches!(part, ast::Node::String(_))) {
 }
                 }
 
-                2337 => { // AexprConst: Iconst/* "grammar/pg/adapted/gram_adapt.y":26486  */
+                2337 => { // AexprConst: Iconst/* "grammar/pg/adapted/gram_adapt.y":26516  */
                                 {
 // C: 					$$ = makeIntConst($1, @1);
 let mut c = ast::AConst::default();
@@ -59079,7 +59109,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2338 => { // AexprConst: FCONST/* "grammar/pg/adapted/gram_adapt.y":26494  */
+                2338 => { // AexprConst: FCONST/* "grammar/pg/adapted/gram_adapt.y":26524  */
                                 {
 
 // C: 					$$ = makeFloatConst($1, @1);
@@ -59087,7 +59117,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2339 => { // AexprConst: Sconst/* "grammar/pg/adapted/gram_adapt.y":26500  */
+                2339 => { // AexprConst: Sconst/* "grammar/pg/adapted/gram_adapt.y":26530  */
                                 {
 
 // C: 					$$ = makeStringConst($1, @1);
@@ -59098,7 +59128,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2340 => { // AexprConst: BCONST/* "grammar/pg/adapted/gram_adapt.y":26509  */
+                2340 => { // AexprConst: BCONST/* "grammar/pg/adapted/gram_adapt.y":26539  */
                                 {
 
 // C: 					$$ = makeBitStringConst($1, @1);
@@ -59109,7 +59139,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2341 => { // AexprConst: XCONST/* "grammar/pg/adapted/gram_adapt.y":26518  */
+                2341 => { // AexprConst: XCONST/* "grammar/pg/adapted/gram_adapt.y":26548  */
                                 {
 
 // C: 					/* This is a bit constant per SQL99:
@@ -59125,7 +59155,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2342 => { // AexprConst: func_name Sconst/* "grammar/pg/adapted/gram_adapt.y":26532  */
+                2342 => { // AexprConst: func_name Sconst/* "grammar/pg/adapted/gram_adapt.y":26562  */
                                 {
 
 // C: 					/* generic type 'literal' syntax */
@@ -59142,7 +59172,7 @@ let t = ast::type_name_from_names(names, yyflocs[(1) - 1].first as i32);
 }
                 }
 
-                2343 => { // AexprConst: func_name '(' func_arg_list opt_sort_clause ')' Sconst/* "grammar/pg/adapted/gram_adapt.y":26547  */
+                2343 => { // AexprConst: func_name '(' func_arg_list opt_sort_clause ')' Sconst/* "grammar/pg/adapted/gram_adapt.y":26577  */
                                 {
 
 // C: 					/* generic syntax with a type modifier */
@@ -59191,7 +59221,7 @@ t.typmods = typmods;
 }
                 }
 
-                2344 => { // AexprConst: ConstTypename Sconst/* "grammar/pg/adapted/gram_adapt.y":26594  */
+                2344 => { // AexprConst: ConstTypename Sconst/* "grammar/pg/adapted/gram_adapt.y":26624  */
                                 {
 
 // C: 					$$ = makeStringConstCast($2, @2, $1);
@@ -59202,7 +59232,7 @@ let sval: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
 }
                 }
 
-                2345 => { // AexprConst: ConstInterval Sconst opt_interval/* "grammar/pg/adapted/gram_adapt.y":26603  */
+                2345 => { // AexprConst: ConstInterval Sconst opt_interval/* "grammar/pg/adapted/gram_adapt.y":26633  */
                                 {
 
 // C: 					TypeName   *t = $1;
@@ -59222,7 +59252,7 @@ t.typmods = Vec::new();
 }
                 }
 
-                2346 => { // AexprConst: ConstInterval '(' Iconst ')' Sconst/* "grammar/pg/adapted/gram_adapt.y":26621  */
+                2346 => { // AexprConst: ConstInterval '(' Iconst ')' Sconst/* "grammar/pg/adapted/gram_adapt.y":26651  */
                                 {
 
 // C: 					TypeName   *t = $1;
@@ -59237,7 +59267,7 @@ YYERROR();
 }
                 }
 
-                2347 => { // AexprConst: TRUE_P/* "grammar/pg/adapted/gram_adapt.y":26634  */
+                2347 => { // AexprConst: TRUE_P/* "grammar/pg/adapted/gram_adapt.y":26664  */
                                 {
 
 // C: 					$$ = makeBoolAConst(true, @1);
@@ -59248,7 +59278,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2348 => { // AexprConst: FALSE_P/* "grammar/pg/adapted/gram_adapt.y":26643  */
+                2348 => { // AexprConst: FALSE_P/* "grammar/pg/adapted/gram_adapt.y":26673  */
                                 {
 
 // C: 					$$ = makeBoolAConst(false, @1);
@@ -59259,7 +59289,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2349 => { // AexprConst: NULL_P/* "grammar/pg/adapted/gram_adapt.y":26652  */
+                2349 => { // AexprConst: NULL_P/* "grammar/pg/adapted/gram_adapt.y":26682  */
                                 {
 
 // C: 					$$ = makeNullAConst(@1);
@@ -59270,42 +59300,42 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2350 => { // Iconst: ICONST/* "grammar/pg/adapted/gram_adapt.y":26662  */
+                2350 => { // Iconst: ICONST/* "grammar/pg/adapted/gram_adapt.y":26692  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).ival = (::std::mem::take(&mut yyframe[(1) - 1])).ival;
 }
                 }
 
-                2351 => { // Sconst: SCONST/* "grammar/pg/adapted/gram_adapt.y":26666  */
+                2351 => { // Sconst: SCONST/* "grammar/pg/adapted/gram_adapt.y":26696  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2352 => { // SignedIconst: Iconst/* "grammar/pg/adapted/gram_adapt.y":26671  */
+                2352 => { // SignedIconst: Iconst/* "grammar/pg/adapted/gram_adapt.y":26701  */
                                                                                 {
 // C:  $$ = $1;
 (yyval).ival = (::std::mem::take(&mut yyframe[(1) - 1])).ival;
 }
                 }
 
-                2353 => { // SignedIconst: '+' Iconst/* "grammar/pg/adapted/gram_adapt.y":26675  */
+                2353 => { // SignedIconst: '+' Iconst/* "grammar/pg/adapted/gram_adapt.y":26705  */
                                                                                         {
 // C:  $$ = + $2;
 (yyval).ival = (::std::mem::take(&mut yyframe[(2) - 1])).ival;
 }
                 }
 
-                2354 => { // SignedIconst: '-' Iconst/* "grammar/pg/adapted/gram_adapt.y":26679  */
+                2354 => { // SignedIconst: '-' Iconst/* "grammar/pg/adapted/gram_adapt.y":26709  */
                                                                                         {
 // C:  $$ = - $2;
 (yyval).ival = -(::std::mem::take(&mut yyframe[(2) - 1])).ival;
 }
                 }
 
-                2355 => { // RoleId: RoleSpec/* "grammar/pg/adapted/gram_adapt.y":26687  */
+                2355 => { // RoleId: RoleSpec/* "grammar/pg/adapted/gram_adapt.y":26717  */
                                 {
 
 // C: 					RoleSpec   *spc = (RoleSpec *) $1;
@@ -59349,7 +59379,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2356 => { // RoleSpec: NonReservedWord/* "grammar/pg/adapted/gram_adapt.y":26731  */
+                2356 => { // RoleSpec: NonReservedWord/* "grammar/pg/adapted/gram_adapt.y":26761  */
                                 {
 
 // C: 					/*
@@ -59390,7 +59420,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2357 => { // RoleSpec: CURRENT_ROLE/* "grammar/pg/adapted/gram_adapt.y":26770  */
+                2357 => { // RoleSpec: CURRENT_ROLE/* "grammar/pg/adapted/gram_adapt.y":26800  */
                                 {
 
 // C: 					$$ = makeRoleSpec(ROLESPEC_CURRENT_ROLE, @1);
@@ -59399,7 +59429,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2358 => { // RoleSpec: CURRENT_USER/* "grammar/pg/adapted/gram_adapt.y":26777  */
+                2358 => { // RoleSpec: CURRENT_USER/* "grammar/pg/adapted/gram_adapt.y":26807  */
                                 {
 
 // C: 					$$ = makeRoleSpec(ROLESPEC_CURRENT_USER, @1);
@@ -59408,7 +59438,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2359 => { // RoleSpec: SESSION_USER/* "grammar/pg/adapted/gram_adapt.y":26784  */
+                2359 => { // RoleSpec: SESSION_USER/* "grammar/pg/adapted/gram_adapt.y":26814  */
                                 {
 
 // C: 					$$ = makeRoleSpec(ROLESPEC_SESSION_USER, @1);
@@ -59417,21 +59447,21 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2360 => { // role_list: RoleSpec/* "grammar/pg/adapted/gram_adapt.y":26793  */
+                2360 => { // role_list: RoleSpec/* "grammar/pg/adapted/gram_adapt.y":26823  */
                                 {
 // C:  $$ = list_make1($1);
   // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
                 }
 
-                2361 => { // role_list: role_list ',' RoleSpec/* "grammar/pg/adapted/gram_adapt.y":26798  */
+                2361 => { // role_list: role_list ',' RoleSpec/* "grammar/pg/adapted/gram_adapt.y":26828  */
                                 {
 // C:  $$ = lappend($1, $3);
   // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
                 }
 
-                2362 => { // PLpgSQL_Expr: opt_distinct_clause opt_target_list from_clause where_clause group_clause having_clause window_clause opt_sort_clause opt_select_limit opt_for_locking_clause/* "grammar/pg/adapted/gram_adapt.y":26818  */
+                2362 => { // PLpgSQL_Expr: opt_distinct_clause opt_target_list from_clause where_clause group_clause having_clause window_clause opt_sort_clause opt_select_limit opt_for_locking_clause/* "grammar/pg/adapted/gram_adapt.y":26848  */
                                 {
 
 // C: 					SelectStmt *n = makeNode(SelectStmt);
@@ -59463,7 +59493,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2363 => { // PLAssignStmt: plassign_target opt_indirection plassign_equals PLpgSQL_Expr/* "grammar/pg/adapted/gram_adapt.y":26854  */
+                2363 => { // PLAssignStmt: plassign_target opt_indirection plassign_equals PLpgSQL_Expr/* "grammar/pg/adapted/gram_adapt.y":26884  */
                                 {
 
 // C: 					PLAssignStmt *n = makeNode(PLAssignStmt);
@@ -59479,133 +59509,133 @@ c.location = yyflocs[(1) - 1].first as i32;
 }
                 }
 
-                2364 => { // plassign_target: ColId/* "grammar/pg/adapted/gram_adapt.y":26869  */
+                2364 => { // plassign_target: ColId/* "grammar/pg/adapted/gram_adapt.y":26899  */
                                                                         {
 // C:  $$ = $1;
   // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
                 }
 
-                2365 => { // plassign_target: PARAM/* "grammar/pg/adapted/gram_adapt.y":26873  */
+                2365 => { // plassign_target: PARAM/* "grammar/pg/adapted/gram_adapt.y":26903  */
                                                                                         {
 // C:  $$ = psprintf("$%d", $1);
   // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
                 }
 
-                2368 => { // ColId: IDENT/* "grammar/pg/adapted/gram_adapt.y":26897  */
+                2368 => { // ColId: IDENT/* "grammar/pg/adapted/gram_adapt.y":26927  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2369 => { // ColId: unreserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26901  */
+                2369 => { // ColId: unreserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26931  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2370 => { // ColId: col_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26905  */
+                2370 => { // ColId: col_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26935  */
                                                                                         {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2371 => { // type_function_name: IDENT/* "grammar/pg/adapted/gram_adapt.y":26913  */
+                2371 => { // type_function_name: IDENT/* "grammar/pg/adapted/gram_adapt.y":26943  */
                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2372 => { // type_function_name: unreserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26917  */
+                2372 => { // type_function_name: unreserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26947  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2373 => { // type_function_name: type_func_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26921  */
+                2373 => { // type_function_name: type_func_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26951  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
 }
                 }
 
-                2374 => { // NonReservedWord: IDENT/* "grammar/pg/adapted/gram_adapt.y":26929  */
-                                                                                {
-// C:  $$ = $1;
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-}
-                }
-
-                2375 => { // NonReservedWord: unreserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26933  */
-                                                                                {
-// C:  $$ = pstrdup($1);
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
-}
-                }
-
-                2376 => { // NonReservedWord: col_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26937  */
-                                                                                        {
-// C:  $$ = pstrdup($1);
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
-}
-                }
-
-                2377 => { // NonReservedWord: type_func_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26941  */
-                                                                                {
-// C:  $$ = pstrdup($1);
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
-}
-                }
-
-                2378 => { // ColLabel: IDENT/* "grammar/pg/adapted/gram_adapt.y":26950  */
-                                                                                        {
-// C:  $$ = $1;
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-}
-                }
-
-                2379 => { // ColLabel: unreserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26954  */
-                                                                                {
-// C:  $$ = pstrdup($1);
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
-}
-                }
-
-                2380 => { // ColLabel: col_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26958  */
-                                                                                        {
-// C:  $$ = pstrdup($1);
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
-}
-                }
-
-                2381 => { // ColLabel: type_func_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26962  */
-                                                                                {
-// C:  $$ = pstrdup($1);
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
-}
-                }
-
-                2382 => { // ColLabel: reserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26966  */
-                                                                                        {
-// C:  $$ = pstrdup($1);
-(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
-}
-                }
-
-                2383 => { // BareColLabel: IDENT/* "grammar/pg/adapted/gram_adapt.y":26975  */
+                2374 => { // NonReservedWord: IDENT/* "grammar/pg/adapted/gram_adapt.y":26959  */
                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 }
                 }
 
-                2384 => { // BareColLabel: bare_label_keyword/* "grammar/pg/adapted/gram_adapt.y":26979  */
+                2375 => { // NonReservedWord: unreserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26963  */
+                                                                                {
+// C:  $$ = pstrdup($1);
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
+}
+                }
+
+                2376 => { // NonReservedWord: col_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26967  */
+                                                                                        {
+// C:  $$ = pstrdup($1);
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
+}
+                }
+
+                2377 => { // NonReservedWord: type_func_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26971  */
+                                                                                {
+// C:  $$ = pstrdup($1);
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
+}
+                }
+
+                2378 => { // ColLabel: IDENT/* "grammar/pg/adapted/gram_adapt.y":26980  */
+                                                                                        {
+// C:  $$ = $1;
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
+}
+                }
+
+                2379 => { // ColLabel: unreserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26984  */
+                                                                                {
+// C:  $$ = pstrdup($1);
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
+}
+                }
+
+                2380 => { // ColLabel: col_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26988  */
+                                                                                        {
+// C:  $$ = pstrdup($1);
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
+}
+                }
+
+                2381 => { // ColLabel: type_func_name_keyword/* "grammar/pg/adapted/gram_adapt.y":26992  */
+                                                                                {
+// C:  $$ = pstrdup($1);
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
+}
+                }
+
+                2382 => { // ColLabel: reserved_keyword/* "grammar/pg/adapted/gram_adapt.y":26996  */
+                                                                                        {
+// C:  $$ = pstrdup($1);
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
+}
+                }
+
+                2383 => { // BareColLabel: IDENT/* "grammar/pg/adapted/gram_adapt.y":27005  */
+                                                                                {
+// C:  $$ = $1;
+(yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
+}
+                }
+
+                2384 => { // BareColLabel: bare_label_keyword/* "grammar/pg/adapted/gram_adapt.y":27009  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -59613,7 +59643,7 @@ c.location = yyflocs[(1) - 1].first as i32;
                 }
 
 
-/* "src/dialect/pg/parser_gen.rs":59617  */
+/* "src/dialect/pg/parser_gen.rs":59647  */
 
                     yy__ => {}
                 }

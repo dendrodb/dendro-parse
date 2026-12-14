@@ -20990,8 +20990,8 @@ $$ = $1;
 }
 			| Bit									{
 // C:  $$ = $1;
-yyerror(&yyflocs[(1) - 1], "BIT types are not supported");
-YYERROR();
+// 第二十二片起直译：Bit 族（BIT/BIT VARYING + 可选长度）放行。
+$$ = $1;
 }
 			| Character								{
 // C:  $$ = $1;
@@ -21047,8 +21047,9 @@ $$ = $1;
 }
 			| ConstBit								{
 // C:  $$ = $1;
-yyerror(&yyflocs[(1) - 1], "BIT types are not supported");
-YYERROR();
+// 第二十二片起直译：ConstBit 族放行（typed literal `BIT '…'` 白名单，
+// ConstBit 已清 bit(1) 哨兵 typmods）。
+$$ = $1;
 }
 			| ConstCharacter						{
 // C:  $$ = $1;
@@ -21281,15 +21282,13 @@ Bit:		BitWithLength
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| BitWithoutLength
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 		;
 
@@ -21299,16 +21298,16 @@ ConstBit:	BitWithLength
 				{
 
 // C: 					$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| BitWithoutLength
 				{
 
 // C: 					$$ = $1;
 // C: 					$$->typmods = NIL;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// ConstTypename 语境：BIT 缺省为未知长度（清掉 BitWithoutLength 的
+// bit(1) 哨兵 typmods）。
+$$ = crate::dialect::pg::actions::const_bit_without_length(&mut yyframe);
 }
 		;
 
@@ -21322,8 +21321,9 @@ BitWithLength:
 // C: 					$$ = SystemTypeName(typname);
 // C: 					$$->typmods = $4;
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：bit/varbit 系统类型名（typmods = expr_list）。
+let varying: bool = $2;
+$$ = crate::dialect::pg::actions::bit_with_length(&mut yyframe, varying, 4, @1.first as i32);
 }
 		;
 
@@ -21342,8 +21342,9 @@ BitWithoutLength:
 // C: 						$$->typmods = list_make1(makeIntConst(1, -1));
 // C: 					}
 // C: 					$$->location = @1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：bit 缺省 bit(1)（makeIntConst(1, -1) 哨兵），varbit
+// 无 typmods。
+$$ = crate::dialect::pg::actions::bit_without_length($2, @1.first as i32);
 }
 		;
 
@@ -21942,16 +21943,19 @@ $$ = ast::Node::AExpr(e);
 			| a_expr qual_Op a_expr				%prec Op
 				{
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $2, $1, $3, @2);
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：限定运算符（OPERATOR (schema.op) / 自定义拼写）。
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+let name: Vec<ast::Node> = $2;
+$$ = ast::make_a_expr(ast::AExprKind::Op, name, l, r, @2.first as i32);
 }
 			| qual_Op a_expr					%prec Op
 				{
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $1, NULL, $2, @1);
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：限定前缀运算符。
+let r: ast::Node = $2;
+let name: Vec<ast::Node> = $1;
+$$ = ast::make_a_expr(ast::AExprKind::Op, name, ast::Node::Empty, r, @1.first as i32);
 }
 
 			| a_expr AND a_expr
@@ -22779,10 +22783,10 @@ $$ = ast::make_not_expr(ast::Node::FuncCall(call), @2.first as i32);
 // C: 					JsonFormat *format = makeJsonFormat(JS_FORMAT_DEFAULT, JS_ENC_DEFAULT, -1);
 
 // C: 					$$ = makeJsonIsPredicate($1, format, $3, $4, @1);
-
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：IS JSON 谓词（format 恒为缺省哨兵；位置 = 主语起点）。
+let item_type: i64 = $3;
+let unique: bool = $4;
+$$ = crate::dialect::pg::actions::json_is_predicate(&mut yyframe, 1, ast::JsonValueType::from_code(item_type), unique, @1.first as i32);
 }
 			/*
 			 * Required by SQL/JSON, but there are conflicts
@@ -22805,10 +22809,12 @@ $$ = ast::make_not_expr(ast::Node::FuncCall(call), @2.first as i32);
 // C: 					JsonFormat *format = makeJsonFormat(JS_FORMAT_DEFAULT, JS_ENC_DEFAULT, -1);
 
 // C: 					$$ = makeNotExpr(makeJsonIsPredicate($1, format, $4, $5, @1), @1);
-
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：IS NOT JSON（NOT 与谓词共用主语起点 @1，
+// unparse 按同位置哨兵还原中缀 `IS NOT JSON`）。
+let item_type: i64 = $4;
+let unique: bool = $5;
+let pred = crate::dialect::pg::actions::json_is_predicate(&mut yyframe, 1, ast::JsonValueType::from_code(item_type), unique, @1.first as i32);
+$$ = ast::make_not_expr(pred, @1.first as i32);
 }
 			/*
 			 * Required by SQL/JSON, but there are conflicts
@@ -22967,16 +22973,19 @@ $$ = ast::make_simple_a_expr(ast::AExprKind::Op, "<>", l, r, @2.first as i32);
 			| b_expr qual_Op b_expr				%prec Op
 				{
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $2, $1, $3, @2);
-  // 自定义运算符族（qual_Op）未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "custom operator is not supported");
-  YYERROR();
+// 第二十二片起直译：限定运算符（CHECK/DEFAULT 上下文的 b_expr 侧）。
+let l: ast::Node = $1;
+let r: ast::Node = $3;
+let name: Vec<ast::Node> = $2;
+$$ = ast::make_a_expr(ast::AExprKind::Op, name, l, r, @2.first as i32);
 }
 			| qual_Op b_expr					%prec Op
 				{
 // C:  $$ = (Node *) makeA_Expr(AEXPR_OP, $1, NULL, $2, @1);
-  // 自定义前缀运算符族（qual_Op）未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "custom operator is not supported");
-  YYERROR();
+// 第二十二片起直译：限定前缀运算符（b_expr 侧）。
+let r: ast::Node = $2;
+let name: Vec<ast::Node> = $1;
+$$ = ast::make_a_expr(ast::AExprKind::Op, name, ast::Node::Empty, r, @1.first as i32);
 }
 			| b_expr IS DISTINCT FROM b_expr		%prec IS
 				{
@@ -23087,14 +23096,15 @@ $$ = $1;
 // C: 					}
 // C: 					else
 // C: 						$$ = $2;
+// 第二十二片起直译：括号表达式带下标/字段选择（A_Indirection）。
 let expr: ast::Node = $2;
 let indirection: Vec<ast::Node> = $4;
-$$ = expr;
-if !indirection.is_empty() {
-    // A_Indirection（`(expr)[1]` / `(expr).f`）族未翻译：显式拒绝，
-    // 不允许静默丢掉括号后的 indirection。
-    yyerror(&yyflocs[(4) - 1], "indirection on parenthesized expression is not supported");
-    YYERROR();
+match crate::dialect::pg::actions::expr_with_indirection(expr, indirection) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(4) - 1], msg);
+        YYERROR();
+    }
 }
 }
 			| case_expr
@@ -23157,10 +23167,14 @@ $$ = ast::Node::SubLink(Box::new(n));
 // C: 					a->arg = (Node *) n;
 // C: 					a->indirection = check_indirection($2, yyscanner);
 // C: 					$$ = (Node *) a;
-
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：子查询结果带下标/字段选择（`(SELECT …)[1]`）。
+match crate::dialect::pg::actions::sub_link_indirection(&mut yyframe, 1, 2, @1.first as i32) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(2) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| EXISTS select_with_parens
 				{
@@ -23219,10 +23233,15 @@ $$ = ast::Node::SubLink(Box::new(n));
 // C: 					/* point outermost A_ArrayExpr to the ARRAY keyword */
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// 第二十二片起直译：ARRAY[...] 数组字面量（最外层 A_ArrayExpr 的
+// location 改指 ARRAY 关键字）。
+match crate::dialect::pg::actions::array_expr_outer(&mut yyframe, 2, @1.first as i32) {
+    Some(node) => $$ = node,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: ARRAY literal shape");
+        YYERROR();
+    }
+}
 }
 			| explicit_row
 				{
@@ -23506,10 +23525,15 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->agg_filter = $2;
 // C: 					n->over = $3;
 // C: 					$$ = (Node *) $1;
-
-  // SQL/JSON 聚合函数未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "JSON aggregate function is not supported");
-  YYERROR();
+// 第二十二片起直译：JSON 聚合的 FILTER/OVER 装饰（over_clause 空形态
+// 恒 None，与 FuncCall 同通道）。
+match crate::dialect::pg::actions::json_agg_filter_over(&mut yyframe, 1, 2, Some(3)) {
+    Some(node) => $$ = node,
+    None => {
+        yyerror(&yyflocs[(1) - 1], "internal: JSON aggregate shape");
+        YYERROR();
+    }
+}
 }
 			| func_expr_common_subexpr
 				{
@@ -23531,6 +23555,9 @@ let supported = matches!(
         | ast::Node::SQLValueFunction(_)
         | ast::Node::XmlExpr(_)
         | ast::Node::XmlSerialize(_)
+        | ast::Node::JsonObjectConstructor(_)
+        | ast::Node::JsonArrayConstructor(_)
+        | ast::Node::JsonArrayQueryConstructor(_)
 ) || matches!(&node, ast::Node::AExpr(e) if e.kind == ast::AExprKind::Nullif);
 if supported {
     $$ = node;
@@ -23565,6 +23592,9 @@ let supported = matches!(
         | ast::Node::SQLValueFunction(_)
         | ast::Node::XmlExpr(_)
         | ast::Node::XmlSerialize(_)
+        | ast::Node::JsonObjectConstructor(_)
+        | ast::Node::JsonArrayConstructor(_)
+        | ast::Node::JsonArrayQueryConstructor(_)
 ) || matches!(&node, ast::Node::AExpr(e) if e.kind == ast::AExprKind::Nullif);
 if supported {
     $$ = node;
@@ -23575,9 +23605,8 @@ if supported {
 }
 			| json_aggregate_func					{
 // C:  $$ = $1;
-  // SQL/JSON 聚合函数未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "JSON aggregate function is not supported");
-  YYERROR();
+// 第二十二片起直译：JSON_OBJECTAGG/JSON_ARRAYAGG 无装饰形态。
+$$ = $1;
 }
 		;
 
@@ -24380,11 +24409,11 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->output = (JsonOutput *) $6;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译（JsonObjectConstructor 节点未建模）：
-  // 显式拒绝（不能走桩的默认 `$$ = $1` 静默丢语义）。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON object constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：SQL/JSON 对象构造器（键值对/NULL 处理/UNIQUE/
+// RETURNING 全形）。
+let absent: bool = $4;
+let unique: bool = $5;
+$$ = crate::dialect::pg::actions::json_object_constructor(&mut yyframe, Some(3), absent, unique, 6, @1.first as i32);
 }
 			| JSON_OBJECT '(' json_output_clause_opt ')'
 				{
@@ -24397,10 +24426,8 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->output = (JsonOutput *) $3;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON object constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：空对形态（exprs = NULL）。
+$$ = crate::dialect::pg::actions::json_object_constructor(&mut yyframe, None, false, false, 3, @1.first as i32);
 }
 			| JSON_ARRAY '('
 				json_value_expr_list
@@ -24416,11 +24443,9 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->output = (JsonOutput *) $5;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译（JsonArrayConstructor 节点未建模）：
-  // 显式拒绝（legacy json_array() 形态 PG 16 语法未提供）。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：SQL/JSON 数组构造器（元素列表形态）。
+let absent: bool = $4;
+$$ = crate::dialect::pg::actions::json_array_constructor(&mut yyframe, Some(3), absent, 5, @1.first as i32);
 }
 			| JSON_ARRAY '('
 				select_no_parens
@@ -24438,11 +24463,8 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->output = (JsonOutput *) $5;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译（JsonArrayQueryConstructor 节点未建模）：
-  // 显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：子查询形态（absent_on_null 恒 true，上游 XXX 注记）。
+$$ = crate::dialect::pg::actions::json_array_query_constructor(&mut yyframe, 3, 4, 5, @1.first as i32);
 }
 			| JSON_ARRAY '('
 				json_output_clause_opt
@@ -24456,10 +24478,8 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->output = (JsonOutput *) $3;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // SQL/JSON 构造器族未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "SQL/JSON array constructor is not supported");
-  YYERROR();
+// 第二十二片起直译：空数组形态（exprs = NIL）。
+$$ = crate::dialect::pg::actions::json_array_constructor(&mut yyframe, None, true, 3, @1.first as i32);
 }
 		;
 
@@ -25325,12 +25345,14 @@ $$ = "<>".to_string();
 qual_Op:	Op
 					{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：与 qual_all_Op/subquery_Op 同形（运算符名列表）。
+$$ = vec![ast::Node::String($1)];
 }
 			| OPERATOR '(' any_operator ')'
 					{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// OPERATOR (schema.op) 形态：整段限定名作为运算符名。
+$$ = $3;
 }
 		;
 
@@ -25495,32 +25517,34 @@ array_expr: '[' expr_list ']'
 				{
 
 // C: 					$$ = makeAArrayExpr($2, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：ARRAY[...] 数组字面量（A_ArrayExpr）。
+$$ = crate::dialect::pg::actions::array_expr(&mut yyframe, 2, @1.first as i32);
 }
 			| '[' array_expr_list ']'
 				{
 
 // C: 					$$ = makeAArrayExpr($2, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 嵌套数组：元素是内层 A_ArrayExpr。
+$$ = crate::dialect::pg::actions::array_expr(&mut yyframe, 2, @1.first as i32);
 }
 			| '[' ']'
 				{
 
 // C: 					$$ = makeAArrayExpr(NIL, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 空数组：elements = NIL。
+let mut n = ast::AArrayExpr::default();
+n.location = @1.first as i32;
+$$ = ast::Node::AArrayExpr(Box::new(n));
 }
 		;
 
 array_expr_list: array_expr							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| array_expr_list ',' array_expr		{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -25879,31 +25903,15 @@ $$ = ast::Node::ColumnRef(c);
 				{
 
 // C: 					$$ = makeColumnRef($1, $2, @1, yyscanner);
-let name: String = $1;
-let indirection: Vec<ast::Node> = $2;
-let mut fields: Vec<ast::Node> = vec![ast::Node::String(name)];
-let mut rejected = false;
-for f in indirection {
-    match f {
-        ast::Node::String(s) => fields.push(ast::Node::String(s)),
-        ast::Node::AStar => {
-            // 上游 ColumnRef：'*' 只能是字段选择末尾，后续元素被截断丢弃。
-            fields.push(ast::Node::AStar);
-            break;
-        }
-        // '[' a_expr ']' / '[' opt_slice_bound ':' ... ']' 动作未翻译，
-        // 默认值落到 Node::Empty：显式拒绝，避免静默造出错误列引用。
-        _ => rejected = true,
+// 第二十二片起直译：makeColumnRef 镜像——无下标全部并入
+// ColumnRef.fields；出现 A_Indices 时前段字段留在 ColumnRef、
+// 尾段进 A_Indirection（`subscripting is not supported` 门移除）。
+match crate::dialect::pg::actions::make_column_ref(&mut yyframe, 1, 2, @1.first as i32) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
     }
-}
-let mut c = ast::ColumnRef::default();
-c.fields = fields;
-c.location = @1.first as i32;
-$$ = ast::Node::ColumnRef(c);
-if rejected {
-    // YYERROR 本身不产生诊断；带上列引用起点显式报告，避免落到 START 哨兵。
-    yyerror(&yyflocs[(1) - 1], "subscripting is not supported");
-    YYERROR();
 }
 }
 		;
@@ -25930,8 +25938,8 @@ $$ = ast::Node::AStar;
 // C: 					ai->lidx = NULL;
 // C: 					ai->uidx = $2;
 // C: 					$$ = (Node *) ai;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：数组下标（A_Indices）。
+$$ = crate::dialect::pg::actions::ind_el_subscript(&mut yyframe, 2);
 }
 			| '[' opt_slice_bound ':' opt_slice_bound ']'
 				{
@@ -25942,19 +25950,19 @@ $$ = ast::Node::AStar;
 // C: 					ai->lidx = $2;
 // C: 					ai->uidx = $4;
 // C: 					$$ = (Node *) ai;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：切片（任一侧可省 = NULL）。
+$$ = crate::dialect::pg::actions::ind_el_slice(&mut yyframe, 2, 4);
 }
 		;
 
 opt_slice_bound:
 			a_expr									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -25991,9 +25999,9 @@ json_value_expr:
 
 // C: 				/* formatted_expr will be set during parse-analysis. */
 // C: 				$$ = (Node *) makeJsonValueExpr((Expr *) $1, NULL,
-// C: 												castNode(JsonFormat, $2));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// C: 											castNode(JsonFormat, $2));
+// 第二十二片起直译：JSON 值表达式（formatted_expr 解析期恒 NULL）。
+$$ = crate::dialect::pg::actions::json_value_expr(&mut yyframe, 1, 2);
 }
 		;
 
@@ -26002,26 +26010,33 @@ json_format_clause_opt:
 				{
 
 // C: 					$$ = (Node *) makeJsonFormat(JS_FORMAT_JSON, $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::json_format_clause(
+    ast::JsonEncoding::from_code($3), @1.first as i32);
 }
 			| /* EMPTY */
 				{
 
 // C: 					$$ = (Node *) makeJsonFormat(JS_FORMAT_DEFAULT, JS_ENC_DEFAULT, -1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 缺省 FORMAT 是位置 -1 的哨兵节点（上游同）。
+$$ = ast::make_json_format(ast::JsonFormatType::Default, ast::JsonEncoding::Default, -1);
 }
 		;
 
 json_encoding_clause_opt:
-			ENCODING name					{
+			ENCODING name				{
 // C:  $$ = makeJsonEncoding($2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 大小写不敏感 utf8/utf16/utf32；未知名上游同文案报错。
+match ast::make_json_encoding(&$2) {
+    Ok(enc) => $$ = enc.code(),
+    Err(msg) => {
+        yyerror(&yyflocs[(2) - 1], &msg);
+        YYERROR();
+    }
 }
-			| /* EMPTY */					{
+}
+			| /* EMPTY */				{
 // C:  $$ = JS_ENC_DEFAULT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JsonEncoding::Default.code();
 }
 		;
 
@@ -26035,59 +26050,58 @@ json_output_clause_opt:
 // C: 					n->returning = makeNode(JsonReturning);
 // C: 					n->returning->format = (JsonFormat *) $3;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::json_output(&mut yyframe, 2, 3);
 }
-			| /* EMPTY */							{
+			| /* EMPTY */					{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
 json_predicate_type_constraint:
-			JSON									{
+			JSON							{
 // C:  $$ = JS_TYPE_ANY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JsonValueType::Any.code();
 }
-			| JSON VALUE_P							{
+			| JSON VALUE_P				{
 // C:  $$ = JS_TYPE_ANY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JsonValueType::Any.code();
 }
-			| JSON ARRAY							{
+			| JSON ARRAY				{
 // C:  $$ = JS_TYPE_ARRAY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JsonValueType::Array.code();
 }
-			| JSON OBJECT_P							{
+			| JSON OBJECT_P				{
 // C:  $$ = JS_TYPE_OBJECT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JsonValueType::Object.code();
 }
-			| JSON SCALAR							{
+			| JSON SCALAR				{
 // C:  $$ = JS_TYPE_SCALAR;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::JsonValueType::Scalar.code();
 }
 		;
 
 /* KEYS is a noise word here */
 json_key_uniqueness_constraint_opt:
-			WITH UNIQUE KEYS							{
+			WITH UNIQUE KEYS			{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
-			| WITH UNIQUE								{
+			| WITH UNIQUE				{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
-			| WITHOUT UNIQUE KEYS						{
+			| WITHOUT UNIQUE KEYS			{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
-			| WITHOUT UNIQUE							{
+			| WITHOUT UNIQUE			{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
-			| /* EMPTY */ 				%prec KEYS		{
+			| /* EMPTY */ 			%prec KEYS		{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -26095,12 +26109,12 @@ json_name_and_value_list:
 			json_name_and_value
 				{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| json_name_and_value_list ',' json_name_and_value
 				{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -26116,55 +26130,68 @@ json_name_and_value:
 			c_expr VALUE_P json_value_expr
 				{
 // C:  $$ = makeJsonKeyValue($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：键值对（value 恒为 json_value_expr 产物）。
+match ast::make_json_key_value($1, $3) {
+    Some(kv) => $$ = kv,
+    None => {
+        yyerror(&yyflocs[(3) - 1], "internal: JSON key/value shape");
+        YYERROR();
+    }
+}
 }
 			|
 			a_expr ':' json_value_expr
 				{
 // C:  $$ = makeJsonKeyValue($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match ast::make_json_key_value($1, $3) {
+    Some(kv) => $$ = kv,
+    None => {
+        yyerror(&yyflocs[(3) - 1], "internal: JSON key/value shape");
+        YYERROR();
+    }
+}
 }
 		;
 
 /* empty means false for objects, true for arrays */
 json_object_constructor_null_clause_opt:
-			NULL_P ON NULL_P					{
+			NULL_P ON NULL_P				{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
-			| ABSENT ON NULL_P					{
+			| ABSENT ON NULL_P				{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
-			| /* EMPTY */						{
+			| /* EMPTY */				{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 json_array_constructor_null_clause_opt:
-			NULL_P ON NULL_P						{
+			NULL_P ON NULL_P					{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
-			| ABSENT ON NULL_P						{
+			| ABSENT ON NULL_P					{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
-			| /* EMPTY */							{
+			| /* EMPTY */					{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 		;
 
 json_value_expr_list:
-			json_value_expr								{
+			json_value_expr						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| json_value_expr_list ',' json_value_expr	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -26187,8 +26214,10 @@ json_aggregate_func:
 // C: 					n->constructor->agg_order = NULL;
 // C: 					n->constructor->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：JSON_OBJECTAGG（聚合装饰进 JsonAggConstructor）。
+let absent: bool = $4;
+let unique: bool = $5;
+$$ = crate::dialect::pg::actions::json_object_agg(&mut yyframe, 3, absent, unique, 6, @1.first as i32);
 }
 			| JSON_ARRAYAGG '('
 				json_value_expr
@@ -26207,19 +26236,20 @@ json_aggregate_func:
 // C: 					n->constructor->output = (JsonOutput *) $6;
 // C: 					n->constructor->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 第二十二片起直译：JSON_ARRAYAGG（ORDER BY 进 agg_order）。
+let absent: bool = $5;
+$$ = crate::dialect::pg::actions::json_array_agg(&mut yyframe, 3, 4, absent, 6, @1.first as i32);
 }
 		;
 
 json_array_aggregate_order_by_clause_opt:
-			ORDER BY sortby_list					{
+			ORDER BY sortby_list			{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $3;
 }
-			| /* EMPTY */							{
+			| /* EMPTY */					{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 

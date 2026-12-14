@@ -230,18 +230,15 @@ fn unterminated_string_keeps_eof_span() {
 }
 
 #[test]
-fn unsupported_subscript_is_explicitly_rejected() {
-    // `a[1]` 的 indirection_el 下标族动作未翻译：columnref 动作显式 YYERROR，
-    // 不允许产出“丢了 [1]”的静默 ColumnRef。
-    let err = parse("SELECT a[1]").expect_err("subscript is outside the supported slice");
-    match err {
-        ParseError::Syntax { message, span } => {
-            assert_eq!(message, "subscripting is not supported");
-            // 位置锚在列引用起点（ColId `a`，偏移 7..8），不是 START 哨兵。
-            assert_eq!((span.start.offset, span.end.offset), (7, 8));
-        }
-        other => panic!("expected Syntax, got {:?}", other),
-    }
+fn subscript_is_translated_as_a_indirection() {
+    // 第二十二片起 `a[1]` 直译为 A_Indirection（makeColumnRef 镜像：
+    // 无字段前缀时 arg = ColumnRef、indirection = [A_Indices]），
+    // 旧文案 `subscripting is not supported` 的门随之移除。
+    let tree = parse("SELECT a[1]").expect("subscript should parse");
+    let sql = unparse(&tree);
+    assert_eq!(sql, "SELECT a[1]");
+    let tree2 = parse(&sql).expect("reparse");
+    assert_eq!(tree2, tree);
 }
 
 #[test]

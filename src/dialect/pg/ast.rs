@@ -229,6 +229,44 @@ pub enum Node {
     /// `REPLICA IDENTITY …` 载荷（`ReplicaIdentityStmt`，
     /// `AlterTableCmd.def`，第二十一片）。
     ReplicaIdentityStmt(Box<ReplicaIdentityStmt>),
+    /// `ARRAY[…]` 数组字面量（`A_ArrayExpr`：`array_expr` /
+    /// `c_expr: ARRAY array_expr`，第二十二片）。
+    AArrayExpr(Box<AArrayExpr>),
+    /// 数组下标/切片（`A_Indices`：`indirection_el` 的 `[expr]` /
+    /// `[l:u]` 形态，第二十二片）。
+    AIndices(Box<AIndices>),
+    /// 下标/字段选择间接（`A_Indirection`：`(expr)[1].f` /
+    /// `ColId` 带下标的列引用，第二十二片）。
+    AIndirection(Box<AIndirection>),
+    /// JSON `FORMAT` 子句（`JsonFormat`：`FORMAT JSON [ENCODING …]`，
+    /// 第二十二片）。
+    JsonFormat(Box<JsonFormat>),
+    /// JSON `RETURNING` 的格式+目标类型（`JsonReturning`，仅作为
+    /// `JsonOutput.returning` 出现，第二十二片）。
+    JsonReturning(Box<JsonReturning>),
+    /// JSON `RETURNING type [FORMAT …]` 子句（`JsonOutput`，第二十二片）。
+    JsonOutput(Box<JsonOutput>),
+    /// JSON 值表达式（`JsonValueExpr`：`a_expr [FORMAT JSON …]`，
+    /// 第二十二片）。
+    JsonValueExpr(Box<JsonValueExpr>),
+    /// JSON 对象键值对（`JsonKeyValue`：`k : v` / `k VALUE v`，第二十二片）。
+    JsonKeyValue(Box<JsonKeyValue>),
+    /// `JSON_OBJECT(…)` 构造器（`JsonObjectConstructor`，第二十二片）。
+    JsonObjectConstructor(Box<JsonObjectConstructor>),
+    /// `JSON_ARRAY(v, …)` 构造器（`JsonArrayConstructor`，第二十二片）。
+    JsonArrayConstructor(Box<JsonArrayConstructor>),
+    /// `JSON_ARRAY(subquery)` 构造器（`JsonArrayQueryConstructor`，
+    /// 第二十二片）。
+    JsonArrayQueryConstructor(Box<JsonArrayQueryConstructor>),
+    /// `JSON_OBJECTAGG`/`JSON_ARRAYAGG` 公共聚合装饰
+    /// （`JsonAggConstructor`，仅作为构造器字段出现，第二十二片）。
+    JsonAggConstructor(Box<JsonAggConstructor>),
+    /// `JSON_OBJECTAGG(…)`（`JsonObjectAgg`，第二十二片）。
+    JsonObjectAgg(Box<JsonObjectAgg>),
+    /// `JSON_ARRAYAGG(…)`（`JsonArrayAgg`，第二十二片）。
+    JsonArrayAgg(Box<JsonArrayAgg>),
+    /// `expr IS [NOT] JSON …` 谓词（`JsonIsPredicate`，第二十二片）。
+    JsonIsPredicate(Box<JsonIsPredicate>),
 }
 
 impl Node {
@@ -2378,6 +2416,282 @@ pub struct ReplicaIdentityStmt {
     pub name: Option<String>,
 }
 
+/// PG `A_Indices`（`indirection_el`：`[expr]` 下标或 `[l:u]` 切片）。
+///
+/// 下标形态 `is_slice = false`、`lidx = NULL`、`uidx` 携带下标表达式；
+/// 切片形态 `is_slice = true`、任一侧可省（`Node::Empty` = 上游 NULL）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AIndices {
+    /// `is_slice`（是否切片，即 `:` 是否出现）。
+    pub is_slice: bool,
+    /// `lidx`（切片下界；下标形态恒 `Node::Empty`）。
+    pub lidx: Box<Node>,
+    /// `uidx`（下标表达式 / 切片上界；两者皆可省为 `Node::Empty`）。
+    pub uidx: Box<Node>,
+}
+
+/// PG `A_Indirection`（`arg[1].f.*` 形态的下标/字段选择链）。
+///
+/// `indirection` 元素为 `Node::AIndices`（下标）、`Node::String`（字段名）、
+/// `Node::AStar`（`.*`；按语法只能出现在末尾）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AIndirection {
+    /// `arg`（被选择的表达式：`ColumnRef` / `SubLink` / 括号表达式等）。
+    pub arg: Box<Node>,
+    /// `indirection`（下标与字段名交替链）。
+    pub indirection: Vec<Node>,
+}
+
+/// PG `A_ArrayExpr`（`ARRAY[…]` 数组字面量）。
+///
+/// 嵌套数组由 `array_expr_list` 递归产生：元素可以是内层
+/// `Node::AArrayExpr`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AArrayExpr {
+    /// `elements`（元素表达式；`ARRAY[]` 为空列表 = 上游 NIL）。
+    pub elements: Vec<Node>,
+    /// `ARRAY` 关键字（最外层 `[` 或 `ARRAY` 词）的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `JsonFormatType`（`primnodes.h`；判别值序与上游一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JsonFormatType {
+    /// `JS_FORMAT_DEFAULT`（未书写 FORMAT）。
+    #[default]
+    Default,
+    /// `JS_FORMAT_JSON`（`FORMAT JSON`）。
+    Json,
+    /// `JS_FORMAT_JSONB`（RETURNING jsonb 的隐式内格式；语法不可达）。
+    Jsonb,
+}
+
+/// PG `JsonEncoding`（`primnodes.h`；判别值序与上游一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JsonEncoding {
+    /// `JS_ENC_DEFAULT`（未书写 ENCODING）。
+    #[default]
+    Default,
+    /// `JS_ENC_UTF8`。
+    Utf8,
+    /// `JS_ENC_UTF16`。
+    Utf16,
+    /// `JS_ENC_UTF32`。
+    Utf32,
+}
+
+impl JsonEncoding {
+    /// 上游枚举序号（`json_encoding_clause_opt` 的 `<ival>` 载荷）。
+    pub fn code(self) -> i64 {
+        match self {
+            JsonEncoding::Default => 0,
+            JsonEncoding::Utf8 => 1,
+            JsonEncoding::Utf16 => 2,
+            JsonEncoding::Utf32 => 3,
+        }
+    }
+
+    /// 由 `<ival>` 载荷还原（其余值只可能来自未译动作，归为 `Default`）。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => JsonEncoding::Utf8,
+            2 => JsonEncoding::Utf16,
+            3 => JsonEncoding::Utf32,
+            _ => JsonEncoding::Default,
+        }
+    }
+}
+
+/// PG `JsonValueType`（`primnodes.h`；`IS JSON` 的项类型约束）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JsonValueType {
+    /// `JS_TYPE_ANY`（`IS JSON [VALUE]`）。
+    #[default]
+    Any,
+    /// `JS_TYPE_OBJECT`（`IS JSON OBJECT`）。
+    Object,
+    /// `JS_TYPE_ARRAY`（`IS JSON ARRAY`）。
+    Array,
+    /// `JS_TYPE_SCALAR`（`IS JSON SCALAR`）。
+    Scalar,
+}
+
+impl JsonValueType {
+    /// 上游枚举序号（`json_predicate_type_constraint` 的 `<ival>` 载荷）。
+    pub fn code(self) -> i64 {
+        match self {
+            JsonValueType::Any => 0,
+            JsonValueType::Object => 1,
+            JsonValueType::Array => 2,
+            JsonValueType::Scalar => 3,
+        }
+    }
+
+    /// 由 `<ival>` 载荷还原（其余值只可能来自未译动作，归为 `Any`）。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => JsonValueType::Object,
+            2 => JsonValueType::Array,
+            3 => JsonValueType::Scalar,
+            _ => JsonValueType::Any,
+        }
+    }
+}
+
+/// PG `JsonFormat`（`FORMAT JSON [ENCODING name]` 子句）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonFormat {
+    /// `format_type`。
+    pub format_type: JsonFormatType,
+    /// `encoding`。
+    pub encoding: JsonEncoding,
+    /// `FORMAT` 关键字的字节偏移（`@1`；未书写形态恒 -1）。
+    pub location: i32,
+}
+
+/// PG `JsonReturning`（`RETURNING` 的格式与目标类型；解析期 `typid`/`typmod`
+/// 未定，恒 0/-1）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonReturning {
+    /// `format`（`JsonFormat *`，恒非 NULL）。
+    pub format: Box<Node>,
+    /// `typid`（解析期恒 `InvalidOid` = 0）。
+    pub typid: u32,
+    /// `typmod`（解析期恒 -1）。
+    pub typmod: i32,
+}
+
+/// PG `JsonOutput`（`RETURNING type [FORMAT …]` 子句）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonOutput {
+    /// `typeName`（RETURNING 的目标类型）。
+    pub type_name: TypeName,
+    /// `returning`（`JsonReturning *`，恒非 NULL）。
+    pub returning: Box<Node>,
+}
+
+/// PG `JsonValueExpr`（`a_expr [FORMAT JSON …]`）。
+///
+/// `formatted_expr` 在原始解析树中恒为 NULL（`Node::Empty`，由分析阶段填充）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonValueExpr {
+    /// `raw_expr`（用户书写表达式）。
+    pub raw_expr: Box<Node>,
+    /// `formatted_expr`（解析期恒 `Node::Empty`）。
+    pub formatted_expr: Box<Node>,
+    /// `format`（未书写时为 `makeJsonFormat(DEFAULT, DEFAULT, -1)` 哨兵）。
+    pub format: Box<Node>,
+}
+
+/// PG `JsonKeyValue`（`JSON_OBJECT`/`JSON_OBJECTAGG` 的键值对）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonKeyValue {
+    /// `key`（键表达式）。
+    pub key: Box<Node>,
+    /// `value`（`JsonValueExpr *`，恒非 NULL）。
+    pub value: Box<Node>,
+}
+
+/// PG `JsonObjectConstructor`（`JSON_OBJECT(k : v, …)` 构造器）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonObjectConstructor {
+    /// `exprs`（`JsonKeyValue` 列表；`JSON_OBJECT(RETURNING …)` 空形态为
+    /// 空列表 = 上游 NULL）。
+    pub exprs: Vec<Node>,
+    /// `output`（`RETURNING …`；缺省 `None` = 上游 NULL）。
+    pub output: Option<Box<Node>>,
+    /// `absent_on_null`（`ABSENT ON NULL`；缺省 false）。
+    pub absent_on_null: bool,
+    /// `unique`（`WITH [UNIQUE] KEYS`；缺省 false）。
+    pub unique: bool,
+    /// `JSON_OBJECT` 词的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `JsonArrayConstructor`（`JSON_ARRAY(v, …)` 构造器）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonArrayConstructor {
+    /// `exprs`（`JsonValueExpr` 列表；`JSON_ARRAY()` 空形态为空列表）。
+    pub exprs: Vec<Node>,
+    /// `output`（`RETURNING …`；缺省 `None`）。
+    pub output: Option<Box<Node>>,
+    /// `absent_on_null`（`ABSENT ON NULL`；缺省 true）。
+    pub absent_on_null: bool,
+    /// `JSON_ARRAY` 词的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `JsonArrayQueryConstructor`（`JSON_ARRAY(subquery)` 构造器）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonArrayQueryConstructor {
+    /// `query`（子查询 `SelectStmt`）。
+    pub query: Box<Node>,
+    /// `output`（`RETURNING …`；缺省 `None`）。
+    pub output: Option<Box<Node>>,
+    /// `format`（子查询 `FORMAT JSON …`；缺省 `None` = 上游 NULL）。
+    pub format: Option<Box<Node>>,
+    /// `absent_on_null`（上游恒 true，语法未提供子句）。
+    pub absent_on_null: bool,
+    /// `JSON_ARRAY` 词的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `JsonAggConstructor`（`JSON_OBJECTAGG`/`JSON_ARRAYAGG` 公共聚合装饰）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonAggConstructor {
+    /// `output`（`RETURNING …`；缺省 `None`）。
+    pub output: Option<Box<Node>>,
+    /// `agg_filter`（`FILTER (WHERE …)`；缺省 `Node::Empty`）。
+    pub agg_filter: Box<Node>,
+    /// `agg_order`（`ORDER BY …`；缺省空）。
+    pub agg_order: Vec<Node>,
+    /// `over`（`OVER …`；缺省 `None`）。
+    pub over: Option<WindowDef>,
+    /// 函数词的字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `JsonObjectAgg`（`JSON_OBJECTAGG(k : v …)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonObjectAgg {
+    /// `constructor`（公共聚合装饰，恒非 NULL）。
+    pub constructor: Box<Node>,
+    /// `arg`（单个 `JsonKeyValue`）。
+    pub arg: Box<Node>,
+    /// `absent_on_null`（`ABSENT ON NULL`；缺省 false）。
+    pub absent_on_null: bool,
+    /// `unique`（`WITH [UNIQUE] KEYS`；缺省 false）。
+    pub unique: bool,
+}
+
+/// PG `JsonArrayAgg`（`JSON_ARRAYAGG(v …)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonArrayAgg {
+    /// `constructor`（公共聚合装饰，恒非 NULL）。
+    pub constructor: Box<Node>,
+    /// `arg`（单个 `JsonValueExpr`）。
+    pub arg: Box<Node>,
+    /// `absent_on_null`（`ABSENT ON NULL`；缺省 true）。
+    pub absent_on_null: bool,
+}
+
+/// PG `JsonIsPredicate`（`expr IS [NOT] JSON [form] [WITH|WITHOUT UNIQUE
+/// [KEYS]]` 谓词）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JsonIsPredicate {
+    /// `expr`（主语表达式）。
+    pub expr: Box<Node>,
+    /// `format`（恒为 `makeJsonFormat(DEFAULT, DEFAULT, -1)` 哨兵——带
+    /// `FORMAT JSON` 的形态因语法冲突未在 gram.y 启用）。
+    pub format: Box<Node>,
+    /// `item_type`（`JSON [VALUE|OBJECT|ARRAY|SCALAR]`）。
+    pub item_type: JsonValueType,
+    /// `unique_keys`（`WITH [UNIQUE] KEYS` = true；其余 false）。
+    pub unique_keys: bool,
+    /// 主语表达式的字节偏移（`@1`）。
+    pub location: i32,
+}
+
 /// PG `CreateStmt`（`CREATE TABLE`）。
 ///
 /// 第二十一片起支持 `CREATE [GLOBAL|LOCAL] TEMPORARY|UNLOGGED TABLE
@@ -3170,6 +3484,70 @@ pub fn transaction_cmd(defname: &str, arg: Node, location: i32) -> Node {
     })
 }
 
+/// 上游 `makeJsonFormat(type, encoding, location)`（第二十二片）。
+pub fn make_json_format(format_type: JsonFormatType, encoding: JsonEncoding, location: i32) -> Node {
+    Node::JsonFormat(Box::new(JsonFormat {
+        format_type,
+        encoding,
+        location,
+    }))
+}
+
+/// 上游 `makeJsonValueExpr(raw_expr, NULL, format)`（第二十二片；
+/// `formatted_expr` 由分析阶段填充，解析期恒 `Node::Empty`）。
+pub fn make_json_value_expr(raw_expr: Node, format: Node) -> Node {
+    Node::JsonValueExpr(Box::new(JsonValueExpr {
+        raw_expr: Box::new(raw_expr),
+        formatted_expr: Box::new(Node::Empty),
+        format: Box::new(format),
+    }))
+}
+
+/// 上游 `makeJsonKeyValue(key, value)`（第二十二片；`value` 恒为
+/// `Node::JsonValueExpr`，非该形态时返回 `None` 供动作侧拒绝）。
+pub fn make_json_key_value(key: Node, value: Node) -> Option<Node> {
+    if !matches!(value, Node::JsonValueExpr(_)) {
+        return None;
+    }
+    Some(Node::JsonKeyValue(Box::new(JsonKeyValue {
+        key: Box::new(key),
+        value: Box::new(value),
+    })))
+}
+
+/// 上游 `makeJsonIsPredicate(expr, format, item_type, unique_keys, location)`
+/// （第二十二片）。
+pub fn make_json_is_predicate(
+    expr: Node,
+    format: Node,
+    item_type: JsonValueType,
+    unique_keys: bool,
+    location: i32,
+) -> Node {
+    Node::JsonIsPredicate(Box::new(JsonIsPredicate {
+        expr: Box::new(expr),
+        format: Box::new(format),
+        item_type,
+        unique_keys,
+        location,
+    }))
+}
+
+/// 上游 `makeJsonEncoding(name)`：编码名（大小写不敏感）→ 枚举；
+/// 未知名返回与上游同文案的错误（`unrecognized JSON encoding: %s`），
+/// 动作侧 `yyerror + YYERROR`。
+pub fn make_json_encoding(name: &str) -> Result<JsonEncoding, String> {
+    if name.eq_ignore_ascii_case("utf8") {
+        Ok(JsonEncoding::Utf8)
+    } else if name.eq_ignore_ascii_case("utf16") {
+        Ok(JsonEncoding::Utf16)
+    } else if name.eq_ignore_ascii_case("utf32") {
+        Ok(JsonEncoding::Utf32)
+    } else {
+        Err(format!("unrecognized JSON encoding: {name}"))
+    }
+}
+
 /// 上游 `makeVacuumRelation(rel, InvalidOid, cols)`。
 pub fn make_vacuum_relation(relation: RangeVar, va_cols: Vec<Node>) -> Node {
     Node::VacuumRelation(Box::new(VacuumRelation {
@@ -3394,7 +3772,24 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::CreateSchemaStmt(_)
         | Node::DefElem(_)
         | Node::RoleSpec(_)
-        | Node::TypeName(_) => false,
+        | Node::TypeName(_)
+        // 第二十二片起：表达式载体（不引用 FROM 关系；仅
+        // JsonArrayQueryConstructor 的子查询可引用）。
+        | Node::AArrayExpr(_)
+        | Node::AIndices(_)
+        | Node::AIndirection(_)
+        | Node::JsonFormat(_)
+        | Node::JsonReturning(_)
+        | Node::JsonOutput(_)
+        | Node::JsonValueExpr(_)
+        | Node::JsonKeyValue(_)
+        | Node::JsonObjectConstructor(_)
+        | Node::JsonArrayConstructor(_)
+        | Node::JsonAggConstructor(_)
+        | Node::JsonObjectAgg(_)
+        | Node::JsonArrayAgg(_)
+        | Node::JsonIsPredicate(_) => false,
+        Node::JsonArrayQueryConstructor(j) => query_references_relation(&j.query, name),
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

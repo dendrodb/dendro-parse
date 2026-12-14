@@ -1445,3 +1445,359 @@ pub fn replica_identity(frame: &mut Frame, kind: char, name_slot: Option<usize>)
     n.name = name_slot.map(|s| str_at(frame, s));
     Node::ReplicaIdentityStmt(Box::new(n))
 }
+
+// ---- 第二十二片：表达式级补充（Bit / ARRAY / 下标间接 / qual_Op /
+// ---- JSON 构造器族 / IS JSON）-------------------------------------------
+
+/// `BitWithLength: BIT opt_varying '(' expr_list ')'`
+/// （`SystemTypeName("varbit"|"bit") + typmods`，`location = @1`）。
+pub fn bit_with_length(frame: &mut Frame, varying: bool, typmods_slot: usize, loc: i32) -> ast::TypeName {
+    let name = if varying { "varbit" } else { "bit" };
+    let mut t = ast::system_type_name(name, loc);
+    t.typmods = list_at(frame, typmods_slot);
+    t
+}
+
+/// `BitWithoutLength: BIT opt_varying`（bit 缺省 `bit(1)` →
+/// `typmods = [makeIntConst(1, -1)]` 哨兵；varbit 无 typmods）。
+pub fn bit_without_length(varying: bool, loc: i32) -> ast::TypeName {
+    let name = if varying { "varbit" } else { "bit" };
+    let mut t = ast::system_type_name(name, loc);
+    if !varying {
+        t.typmods = vec![ast::make_int_const(1, -1)];
+    }
+    t
+}
+
+/// `ConstBit: BitWithoutLength`（`$$->typmods = NIL`：BIT 缺省为未知长度，
+/// 与 `Bit` 的 `bit(1)` 缺省不同——typed-literal / ConstTypename 语境）。
+pub fn const_bit_without_length(frame: &mut Frame) -> ast::TypeName {
+    let mut t = typnam_at(frame, 1);
+    t.typmods = Vec::new();
+    t
+}
+
+/// `array_expr: '[' expr_list|array_expr_list ']'`（`makeAArrayExpr`）。
+pub fn array_expr(frame: &mut Frame, elements_slot: usize, loc: i32) -> Node {
+    let mut n = ast::AArrayExpr::default();
+    n.elements = list_at(frame, elements_slot);
+    n.location = loc;
+    Node::AArrayExpr(Box::new(n))
+}
+
+/// `c_expr: ARRAY array_expr`（上游 `castNode(A_ArrayExpr, $2)` 后把
+/// `location` 改指 `ARRAY` 关键字；非 `A_ArrayExpr` 产物返回 `None`）。
+pub fn array_expr_outer(frame: &mut Frame, inner_slot: usize, loc: i32) -> Option<Node> {
+    let mut node = node_at(frame, inner_slot);
+    match node {
+        Node::AArrayExpr(ref mut n) => {
+            n.location = loc;
+            Some(node)
+        }
+        _ => None,
+    }
+}
+
+/// `indirection_el: '[' a_expr ']'`（`A_Indices{is_slice: false,
+/// lidx: NULL, uidx: $2}`）。
+pub fn ind_el_subscript(frame: &mut Frame, expr_slot: usize) -> Node {
+    let mut ai = ast::AIndices::default();
+    ai.is_slice = false;
+    ai.lidx = Box::new(Node::Empty);
+    ai.uidx = Box::new(node_at(frame, expr_slot));
+    Node::AIndices(Box::new(ai))
+}
+
+/// `indirection_el: '[' opt_slice_bound ':' opt_slice_bound ']'`
+/// （`A_Indices{is_slice: true, lidx: $2, uidx: $4}`）。
+pub fn ind_el_slice(frame: &mut Frame, lidx_slot: usize, uidx_slot: usize) -> Node {
+    let mut ai = ast::AIndices::default();
+    ai.is_slice = true;
+    ai.lidx = Box::new(node_at(frame, lidx_slot));
+    ai.uidx = Box::new(node_at(frame, uidx_slot));
+    Node::AIndices(Box::new(ai))
+}
+
+/// 上游 `check_indirection`：`*` 只能出现在列表末尾，否则
+/// `parser_yyerror("improper use of \"*\"")`（返回 Err 供动作侧
+/// `yyerror + YYERROR`）。
+fn check_indirection(indirection: &[Node]) -> Result<(), &'static str> {
+    for (i, el) in indirection.iter().enumerate() {
+        if matches!(el, Node::AStar) && i + 1 != indirection.len() {
+            return Err("improper use of \"*\"");
+        }
+    }
+    Ok(())
+}
+
+/// 上游 `makeColumnRef(colname, indirection, location)`（`ColId indirection`
+/// 形态）：无下标时全部并入 `ColumnRef.fields`；出现 `A_Indices` 时按
+/// `nfields` 切分——前段字段进 `ColumnRef.fields`，尾段（含首个下标）进
+/// `A_Indirection.indirection`。`*` 不在末尾报上游同文案。
+pub fn make_column_ref(
+    frame: &mut Frame,
+    name_slot: usize,
+    indirection_slot: usize,
+    loc: i32,
+) -> Result<Node, &'static str> {
+    let name = str_at(frame, name_slot);
+    let indirection = list_at(frame, indirection_slot);
+    let mut nfields = 0usize;
+    for el in &indirection {
+        if matches!(el, Node::AIndices(_)) {
+            let mut c = ast::ColumnRef::default();
+            c.location = loc;
+            let tail: Vec<Node>;
+            if nfields == 0 {
+                // 易形态：全部 indirection 进 A_Indirection。
+                tail = indirection.clone();
+                check_indirection(&tail)?;
+                c.fields = vec![Node::String(name)];
+            } else {
+                // 切成两段：前 nfields 段进 fields，尾段进 indirection。
+                tail = indirection[nfields..].to_vec();
+                check_indirection(&tail)?;
+                c.fields.push(Node::String(name));
+                c.fields.extend(indirection[..nfields].iter().cloned());
+            }
+            let mut i = ast::AIndirection::default();
+            i.arg = Box::new(Node::ColumnRef(c));
+            i.indirection = tail;
+            return Ok(Node::AIndirection(Box::new(i)));
+        }
+        if matches!(el, Node::AStar) && nfields + 1 != indirection.len() {
+            return Err("improper use of \"*\"");
+        }
+        nfields += 1;
+    }
+    // 无下标：全部 indirection 并入字段列表（`lcons(colname, indirection)`）。
+    check_indirection(&indirection)?;
+    let mut c = ast::ColumnRef::default();
+    c.fields.push(Node::String(name));
+    c.fields.extend(indirection);
+    c.location = loc;
+    Ok(Node::ColumnRef(c))
+}
+
+/// `c_expr: '(' a_expr ')' opt_indirection` 与
+/// `c_expr: select_with_parens indirection` 共用的包装：indirection 非空时
+/// 构造 `A_Indirection{arg, check_indirection(ind)}`，空时原样返回。
+pub fn expr_with_indirection(
+    arg: Node,
+    indirection: Vec<Node>,
+) -> Result<Node, &'static str> {
+    if indirection.is_empty() {
+        return Ok(arg);
+    }
+    check_indirection(&indirection)?;
+    let mut n = ast::AIndirection::default();
+    n.arg = Box::new(arg);
+    n.indirection = indirection;
+    Ok(Node::AIndirection(Box::new(n)))
+}
+
+/// `c_expr: select_with_parens indirection`（子查询带下标装饰）：先构造
+/// `SubLink{EXPR_SUBLINK, @1}` 再包 `A_Indirection`。
+pub fn sub_link_indirection(
+    frame: &mut Frame,
+    subselect_slot: usize,
+    indirection_slot: usize,
+    loc: i32,
+) -> Result<Node, &'static str> {
+    let subselect = node_at(frame, subselect_slot);
+    let indirection = list_at(frame, indirection_slot);
+    let mut n = ast::SubLink::default();
+    n.sub_link_type = ast::SubLinkType::Expr;
+    n.sub_link_id = 0;
+    n.testexpr = Box::new(Node::Empty);
+    n.oper_name = Vec::new();
+    n.subselect = Box::new(subselect);
+    n.location = loc;
+    expr_with_indirection(Node::SubLink(Box::new(n)), indirection)
+}
+
+/// `json_value_expr: a_expr json_format_clause_opt`
+/// （`makeJsonValueExpr($1, NULL, castNode(JsonFormat, $2))`）。
+pub fn json_value_expr(frame: &mut Frame, expr_slot: usize, format_slot: usize) -> Node {
+    let expr = node_at(frame, expr_slot);
+    let format = node_at(frame, format_slot);
+    ast::make_json_value_expr(expr, format)
+}
+
+/// `json_format_clause_opt: FORMAT_LA JSON json_encoding_clause_opt`
+/// （`makeJsonFormat(JS_FORMAT_JSON, $3, @1)`）。
+pub fn json_format_clause(enc: ast::JsonEncoding, loc: i32) -> Node {
+    ast::make_json_format(ast::JsonFormatType::Json, enc, loc)
+}
+
+/// `json_output_clause_opt: RETURNING Typename json_format_clause_opt`
+/// （`JsonOutput{typeName, returning: JsonReturning{format}}`）。
+pub fn json_output(frame: &mut Frame, typnam_slot: usize, format_slot: usize) -> Node {
+    let type_name = typnam_at(frame, typnam_slot);
+    let format = node_at(frame, format_slot);
+    let mut ret = ast::JsonReturning::default();
+    ret.format = Box::new(format);
+    let mut n = ast::JsonOutput::default();
+    n.type_name = type_name;
+    n.returning = Box::new(Node::JsonReturning(Box::new(ret)));
+    Node::JsonOutput(Box::new(n))
+}
+
+/// `opt` 载荷槽位取值：空规则产物（`Node::Empty` = 上游 NULL）→ `None`。
+fn node_opt_at(frame: &mut Frame, slot: usize) -> Option<Box<Node>> {
+    let n = node_at(frame, slot);
+    if n.is_empty() {
+        None
+    } else {
+        Some(Box::new(n))
+    }
+}
+
+/// `func_expr: JSON_OBJECT '(' [kv-list] null-clause unique-clause output ')'`
+/// （`JsonObjectConstructor`；`exprs_slot = None` 即 `JSON_OBJECT
+/// (RETURNING …)` 空对形态，`exprs = NULL`；`output` 槽为 `Node::Empty`
+/// 即未书写 RETURNING）。
+pub fn json_object_constructor(
+    frame: &mut Frame,
+    exprs_slot: Option<usize>,
+    absent_on_null: bool,
+    unique: bool,
+    output_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut n = ast::JsonObjectConstructor::default();
+    if let Some(s) = exprs_slot {
+        n.exprs = list_at(frame, s);
+    }
+    n.output = node_opt_at(frame, output_slot);
+    n.absent_on_null = absent_on_null;
+    n.unique = unique;
+    n.location = loc;
+    Node::JsonObjectConstructor(Box::new(n))
+}
+
+/// `func_expr: JSON_ARRAY '(' [values|EMPTY] null-clause output ')'`
+/// （`JsonArrayConstructor`；`exprs_slot = None` 即 `JSON_ARRAY()`）。
+pub fn json_array_constructor(
+    frame: &mut Frame,
+    exprs_slot: Option<usize>,
+    absent_on_null: bool,
+    output_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut n = ast::JsonArrayConstructor::default();
+    if let Some(s) = exprs_slot {
+        n.exprs = list_at(frame, s);
+    }
+    n.output = node_opt_at(frame, output_slot);
+    n.absent_on_null = absent_on_null;
+    n.location = loc;
+    Node::JsonArrayConstructor(Box::new(n))
+}
+
+/// `func_expr: JSON_ARRAY '(' select_no_parens format output ')'`
+/// （`JsonArrayQueryConstructor`；上游 `absent_on_null = true /* XXX */`；
+/// `json_format_clause_opt` 空形态是 `makeJsonFormat(DEFAULT, …, -1)`
+/// 哨兵节点，恒非 NULL）。
+pub fn json_array_query_constructor(
+    frame: &mut Frame,
+    query_slot: usize,
+    format_slot: usize,
+    output_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut n = ast::JsonArrayQueryConstructor::default();
+    n.query = Box::new(node_at(frame, query_slot));
+    n.output = node_opt_at(frame, output_slot);
+    n.format = node_opt_at(frame, format_slot);
+    n.absent_on_null = true;
+    n.location = loc;
+    Node::JsonArrayQueryConstructor(Box::new(n))
+}
+
+/// `json_aggregate_func: JSON_OBJECTAGG '(' kv null-clause unique-clause
+/// output ')'`（`JsonObjectAgg` + `JsonAggConstructor{output, agg_order:
+/// NULL, location}`）。
+pub fn json_object_agg(
+    frame: &mut Frame,
+    kv_slot: usize,
+    absent_on_null: bool,
+    unique: bool,
+    output_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut c = ast::JsonAggConstructor::default();
+    c.output = node_opt_at(frame, output_slot);
+    c.agg_order = Vec::new();
+    c.location = loc;
+    let mut n = ast::JsonObjectAgg::default();
+    n.constructor = Box::new(Node::JsonAggConstructor(Box::new(c)));
+    n.arg = Box::new(node_at(frame, kv_slot));
+    n.absent_on_null = absent_on_null;
+    n.unique = unique;
+    Node::JsonObjectAgg(Box::new(n))
+}
+
+/// `json_aggregate_func: JSON_ARRAYAGG '(' value order-by null-clause
+/// output ')'`（`JsonArrayAgg` + `JsonAggConstructor{agg_order, output,
+/// location}`；`order_slot` 为 `<list>` 槽，空形态 = 空列表 = 上游 NIL）。
+pub fn json_array_agg(
+    frame: &mut Frame,
+    value_slot: usize,
+    order_slot: usize,
+    absent_on_null: bool,
+    output_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut c = ast::JsonAggConstructor::default();
+    c.output = node_opt_at(frame, output_slot);
+    c.agg_order = list_at(frame, order_slot);
+    c.location = loc;
+    let mut n = ast::JsonArrayAgg::default();
+    n.constructor = Box::new(Node::JsonAggConstructor(Box::new(c)));
+    n.arg = Box::new(node_at(frame, value_slot));
+    n.absent_on_null = absent_on_null;
+    Node::JsonArrayAgg(Box::new(n))
+}
+
+/// `func_expr: json_aggregate_func filter_clause over_clause`：把
+/// FILTER/OVER 写进 `JsonAggConstructor`（非 JSON 聚合产物返回 `None`）。
+pub fn json_agg_filter_over(
+    frame: &mut Frame,
+    agg_slot: usize,
+    filter_slot: usize,
+    over_slot: Option<usize>,
+) -> Option<Node> {
+    let filter = node_at(frame, filter_slot);
+    let over = over_slot.and_then(|s| frame[s - 1].windef.take());
+    let mut node = node_at(frame, agg_slot);
+    let constructor: &mut ast::JsonAggConstructor = match node {
+        Node::JsonObjectAgg(ref mut b) => match b.constructor.as_mut() {
+            Node::JsonAggConstructor(c) => c,
+            _ => return None,
+        },
+        Node::JsonArrayAgg(ref mut b) => match b.constructor.as_mut() {
+            Node::JsonAggConstructor(c) => c,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    constructor.agg_filter = Box::new(filter);
+    constructor.over = over;
+    Some(node)
+}
+
+/// `a_expr IS [NOT] json_predicate_type_constraint
+/// json_key_uniqueness_constraint_opt`（`makeJsonIsPredicate($1,
+/// makeJsonFormat(DEFAULT, DEFAULT, -1), …, @1)`）。
+pub fn json_is_predicate(
+    frame: &mut Frame,
+    expr_slot: usize,
+    item_type: ast::JsonValueType,
+    unique_keys: bool,
+    loc: i32,
+) -> Node {
+    let expr = node_at(frame, expr_slot);
+    let format = ast::make_json_format(ast::JsonFormatType::Default, ast::JsonEncoding::Default, -1);
+    ast::make_json_is_predicate(expr, format, item_type, unique_keys, loc)
+}

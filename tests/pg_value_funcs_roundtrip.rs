@@ -27,9 +27,9 @@
 //!   isnull A_Const@-1；`STANDALONE …` = ival XML_STANDALONE_*@-1，OMITTED
 //!   canonical 省略）；
 //! - legacy `JSON_OBJECT(args)` → `FuncCall(pg_catalog.json_object, …,
-//!   COERCE_EXPLICIT_CALL, @1)`；SQL/JSON 构造器族（`Json*` 节点未建模）
-//!   显式拒绝：`JSON_OBJECT('k' : v …)`、`JSON_ARRAY(…)` 三形态（PG 16 无
-//!   JSON_TABLE；`JSON_ARRAYAGG`/`JSON_OBJECTAGG` 仍走聚合门拒绝）。
+//!   COERCE_EXPLICIT_CALL, @1)`；SQL/JSON 构造器族（`JSON_OBJECT(k : v …)`/
+//!   `JSON_ARRAY(…)` 三形态/`JSON_OBJECTAGG`/`JSON_ARRAYAGG`）自第二十二片
+//!   起直译为 `Json*` 节点，细节见 tests/pg_expr_pa8_roundtrip.rs。
 //!
 //! `parse -> unparse -> parse` 的 AST（含字节位置）同构只对 canonical 输入
 //! 断言；非 canonical 输入（`SOME` 式等价拼写、可省略装饰）单独断言
@@ -605,30 +605,22 @@ fn legacy_json_object_funccall() {
     assert_canonical_roundtrip("SELECT pg_catalog.\"json_object\"(a, b)");
 }
 
-// ------------------------------------------------------- 保留拒绝（span）
+// ------------------------------------------------------- SQL/JSON 构造器族
 
 #[test]
-fn json_constructor_family_rejected() {
-    // SQL/JSON 构造器族（JsonObjectConstructor 等节点未建模）：
-    // 显式拒绝并锚在 JSON_OBJECT/JSON_ARRAY 关键字。
-    let (msg, start, end) = syntax_error("SELECT JSON_OBJECT('a' : 1)");
-    assert_eq!(msg, "SQL/JSON object constructor is not supported");
-    assert_eq!((start, end), (7, 18), "锚在 JSON_OBJECT");
-
-    let (msg, _, _) = syntax_error("SELECT JSON_OBJECT()");
-    assert_eq!(msg, "SQL/JSON object constructor is not supported");
-
-    let (msg, start, end) = syntax_error("SELECT JSON_ARRAY(1)");
-    assert_eq!(msg, "SQL/JSON array constructor is not supported");
-    assert_eq!((start, end), (7, 17), "锚在 JSON_ARRAY");
-
-    let (msg, _, _) = syntax_error("SELECT JSON_ARRAY(SELECT a FROM t)");
-    assert_eq!(msg, "SQL/JSON array constructor is not supported");
-
-    // 聚合族保持第十六片口径。
-    let (msg, start, end) = syntax_error("SELECT JSON_ARRAYAGG(a)");
-    assert_eq!(msg, "JSON aggregate function is not supported");
-    assert_eq!((start, end), (7, 23), "锚在整个聚合表达式");
+fn json_constructor_family_translated() {
+    // 第二十二片起 SQL/JSON 构造器族直译（JsonObjectConstructor 等节点）；
+    // canonical 全形与子句组合见 tests/pg_expr_pa8_roundtrip.rs。
+    for src in [
+        "SELECT JSON_OBJECT('a' : 1)",
+        "SELECT JSON_OBJECT()",
+        "SELECT JSON_ARRAY(1)",
+        "SELECT JSON_ARRAY(SELECT a FROM t)",
+        "SELECT JSON_ARRAYAGG(a)",
+        "SELECT JSON_OBJECTAGG(a : b)",
+    ] {
+        parse(src).unwrap_or_else(|e| panic!("{src:?} should parse: {e}"));
+    }
 }
 
 #[test]
