@@ -87,3 +87,10 @@
        需产品决策；AST 镜像无争议。
   - 验收：`TODO(adapt)` = 0；regress 抽样（2,521 条）缺口收敛至"实现相关
     可讨论项"；oracle 对齐持续零硬错位。
+
+- [ ] **PA9 bison Rust skeleton 帧架构：动作子函数化**（2026-12-14 新立，升级自 D-44 线程栈升级的根治项）
+  - 问题（结构性）：fork skeleton 的动作语义是 `$N = mem::take(整个 core_YYSType union)` 且动作体**内联在 `yyparse` 中**——每臂的 sret 暂存槽不复用（dev -O0 尤甚），`yyparse` 帧尺寸随动作臂内联总量**线性增长**。实测轨迹：十四片 1.73 MiB → 十九片 ~1.45→2.0 MiB 量级（istmt/onconflict/with/jqual 堆化 + 帧槽辅助只是减缓），二十五片后真实 regress 深语句在 2 MiB libtest 线程栈溢出（D-44 门禁 RUST_MIN_STACK=8M 为缓解非根治）。逐片"帧槽辅助下沉"不可持续——每片都会再涨。
+  - 根治方案（fork skeleton 升级）：skeleton 发射层改为**动作臂子函数化**——每个动作臂发射为独立 Rust 函数 `fn yyaction_N(frame: &core_YYSType) -> yyframe_slot`（字段级访问，不整 union take），`yyparse` 主帧只含栈机状态。效果：主帧恒定（不随臂增长），单臂帧 = 该臂实际所需字段。
+  - 执行路径：fork（`/home/nzinfo/src.db/bison`，`data/skeletons/lalr1.rust`）按 §PA6 升级演练流程改 skeleton → `scripts/bison-fork-check.sh`（rust-calc 对拍 + regen 字节校验会因发射形态变化**预期内漂移**——先跑 rust-calc 证明语义等价，再全量 regen 审阅 diff）→ 全量门禁 → 生成物/指纹/矩阵更新。
+  - 验收：`yyparse` 帧尺寸**恒定**（提供探针，不随后续切片增长）；`RUST_MIN_STACK` 恢复默认（8M 降级为可选）；fork 对拍门禁绿；生成物重生成后全量测试绿；语料/oracle/regress 对齐口径不变。
+  - 关联：PA6（fork 维护流程）、PA5（资源治理——`src/limits.rs` 深度上限为输入面防线，栈预算由本条治理）、D-41/D-42/D-44。
