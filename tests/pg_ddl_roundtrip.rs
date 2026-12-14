@@ -562,11 +562,8 @@ fn unsupported_ddl_forms_are_explicit() {
             "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
             "WITH storage parameters are not supported",
         ),
-        (
-            "CREATE TABLE t (a SETOF INTEGER)",
-            "SETOF types are not supported",
-        ),
-        // 第二十二片起 BIT 家族（BIT/BIT VARYING + 长度）转正。
+        // 第二十二片起 BIT 家族（BIT/BIT VARYING + 长度）转正；
+        // 第二十四片起 SETOF 类型修饰转正（正例见 pg_func_aggr_cast_roundtrip）。
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NOT VALID)",
             "UNIQUE constraints cannot be marked NOT VALID",

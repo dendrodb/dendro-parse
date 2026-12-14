@@ -2362,7 +2362,126 @@ SET CONSTRAINTS、拒绝面 span、多语句混合）。
   更新（RECURSIVE 转正，防御文案改 `CREATE VIEW form is not supported`）；
   `CreateStmt` 的 `CREATE TABLE form is not supported` 门（OF 桩）退役。
 
-## 5. 覆盖账本（2026-12-14 第二十三片）生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` 59,757 行，
+## 4.23 切片二十四：函数 / 过程 / 聚合 / 操作符 / CAST / TRANSFORM 族（PA8）
+
+goldens：`tests/pg_func_aggr_cast_roundtrip.rs`（11 个用例 + 1 个 `#[ignore]` 栈探针：
+`CREATE [OR REPLACE] FUNCTION|PROCEDURE` 全选项/参数模式/默认值/`RETURNS TABLE`/
+`SETOF`/`%TYPE`/SQL 标准体（`RETURN expr` + `BEGIN ATOMIC … END`）/PL/pgSQL 串体、
+`ALTER FUNCTION|PROCEDURE|ROUTINE`、`DROP FUNCTION|PROCEDURE|ROUTINE`、
+`CREATE|DROP AGGREGATE`（新旧语法/ordered-set/重复 VARIADIC 折叠）、
+`CREATE|ALTER|DROP OPERATOR`（含一元 `NONE` 与 `= NONE`）、
+`CREATE|DROP CAST`、`CREATE|DROP TRANSFORM`、负例与上游同文案校验 span、
+多语句混合、`CoreYySType`/`Node` 体积断言）。
+
+- **`CREATE [OR REPLACE] FUNCTION / PROCEDURE`**（`CreateFunctionStmt` ×4 +
+  `opt_or_replace` ×2 + 参数族 + 选项族 + SQL 标准体，严格镜像上游 `parsenodes.h`）：
+  - 四形态：普通 `RETURNS func_return`、`RETURNS TABLE '(' table_func_column_list ')'`
+    （镜像上游 `mergeTableFuncParameters`——遇 OUT/INOUT 报同文案
+    `OUT and INOUT arguments aren't allowed in TABLE functions`——与
+    `TableFuncTypeName`：单列推导 `SETOF` 该列类型、多列推导 `SETOF pg_catalog.record`，
+    `location = @7` 锚在 `TABLE`）、无 `RETURNS` 函数、`PROCEDURE`（`is_procedure = true`）；
+  - 参数族：`func_args_with_defaults(_list)` ×4、`func_args(_list)` ×4、
+    `func_arg_with_default` ×3（`DEFAULT` 与 `=` 同 AST，canonical 取 `DEFAULT`）、
+    `func_arg` ×5（SQL99 `mode name type` 与 Oracle `name mode type` 同 AST，
+    canonical 取 `mode name type`）、`arg_class` ×5（`IN`/`OUT`/`INOUT`/`IN OUT`/
+    `VARIADIC` → `FunctionParameterMode` 字符码经 `<ival>` 通道）、
+    `table_func_column(_list)` ×3（`mode = FUNC_PARAM_TABLE`）；
+  - **`func_return`/`func_type` + `Typename` `SETOF`**（审计可达静默桩清零：3 → **0**）：
+    `Typename` 的 3 条 `SETOF` 拒绝臂（`SETOF SimpleTypename opt_array_bounds` /
+    `ARRAY [n]` / `ARRAY`）转直译；`func_type` ×3（`Typename` / `t.col%TYPE` /
+    `SETOF t.col%TYPE`）直译，补齐 `def_arg: func_type` 已知可达桩；
+  - 选项族：`opt_createfunc_opt_list`/`createfunc_opt_list` ×3、`createfunc_opt_item` ×5
+    （`AS func_as` / `LANGUAGE` / `TRANSFORM transform_type_list` / `WINDOW` /
+    `common_func_opt_item`）、`common_func_opt_item` ×17（`CALLED ON NULL INPUT` /
+    `RETURNS NULL ON NULL INPUT` / `STRICT` / `IMMUTABLE|STABLE|VOLATILE` /
+    `[EXTERNAL] SECURITY DEFINER|INVOKER` / `[NOT] LEAKPROOF` / `COST` / `ROWS` /
+    `SUPPORT` / `FunctionSetResetClause` / `PARALLEL`）、`FunctionSetResetClause` ×2
+    （`SET set_rest_more` / `VariableResetStmt`）、`func_as` ×2（单串 / 双串）、
+    `transform_type_list` ×2；
+  - **体处理决策（PA8 讨论项 2）**：
+    - 外部语言/字符串体（`AS '…'` / `AS $$…$$` / `AS 'obj', 'sym'`，如 `LANGUAGE plpgsql` /
+      `sql` / `c`）保留原文字符串不解析（与上游一致，canonical 统一单引号串）；
+    - SQL 标准体（`opt_routine_body` ×3 / `routine_body_stmt_list` ×2 / `ReturnStmt` ×1）
+      **按上游真解析**（无需降级原文切片）：`RETURN a_expr` → `ReturnStmt { returnval }`；
+      `BEGIN ATOMIC routine_body_stmt_list END` → 单元素外层列表
+      `Node::List([Node::List(stmts)])`（与上游 `list_make1($3)` 同构，区分空复合体与无体
+      `Node::Empty`；空语句按上游丢弃；内部 `stmt` 复用既有门控，遇未译语句响亮拒绝）。
+- **`ALTER FUNCTION|PROCEDURE|ROUTINE`**（`AlterFunctionStmt` ×3 +
+  `alterfunc_opt_list` ×2）：复用 `function_with_argtypes` 与 `common_func_opt_item`；
+  尾部 `opt_restrict` 噪音词上游丢弃，canonical 省略。
+- **`DROP FUNCTION|PROCEDURE|ROUTINE`**（`RemoveFuncStmt` ×6 → `DropStmt`，
+  `ObjectType::{Function, Procedure, Routine}`）：`function_with_argtypes(_list)` ×6
+  （`func_name func_args` 走 `extractArgTypes` 排除 OUT/TABLE、`type_func_name_keyword`
+  走 `.keyword` 通道遵循 D-41、`ColId`、`ColId indirection` 走 `check_func_name` 校验）。
+- **聚合族**（`CREATE [OR REPLACE] AGGREGATE` 新旧语法 + `DROP AGGREGATE`）：
+  - PG16 统一走 `DefineStmt { kind: Aggregate, oldstyle, defnames, args, definition, replace }`；
+  - 新语法：`definition`/`def_list`/`def_elem` ×5 + `aggr_args` ×4（`(*)` / 普通列表 /
+    `ORDER BY …` / `direct ORDER BY ordered` 走 `makeOrderedSetArgs` 镜像：末位 VARIADIC
+    校验忽略 `location` 比较 `TypeName` 并折叠重复项，错误文案与上游逐字一致）+
+    `aggr_args_list` ×2 + `aggr_arg` ×1（OUT/INOUT 报上游同文案
+    `aggregates cannot have output arguments`）；
+  - 旧语法（pre-8.2）：`old_aggr_definition`/`old_aggr_list`/`old_aggr_elem` ×4
+    （`IDENT '=' def_arg`）；
+  - `DROP AGGREGATE`：`RemoveAggrStmt` ×2 + `aggregate_with_argtypes(_list)` ×3
+    （`DropStmt { remove_type: Aggregate }`；ordered-set 在 `ObjectWithArgs` 中不含
+    `ndirectargs`，canonical 归一为逗号列表）。
+- **操作符 / CAST / TRANSFORM 族**：
+  - `CREATE OPERATOR`：`DefineStmt` 第 3 臂（`kind = Operator`，复用 `any_operator` +
+    `definition`）；
+  - `ALTER OPERATOR … SET (…)`：`AlterOperatorStmt` ×1 + `operator_def_list` ×2 +
+    `operator_def_elem` ×2（`= NONE` → `arg = Node::Empty`）+ `operator_def_arg` ×5；
+  - `DROP OPERATOR`：`RemoveOperStmt` ×2 + `operator_with_argtypes(_list)` ×3 +
+    `oper_argtypes` ×4（二元 / 左一元 `(NONE, t)` / 右一元 `(t, NONE)` / 单参报上游同文案
+    `missing argument` 锚 `@3` `')'`）；
+  - `CREATE/DROP CAST`：`CreateCastStmt` ×3（`WITH FUNCTION` / `WITHOUT FUNCTION` /
+    `WITH INOUT`）+ `cast_context` ×3（`CoercionContext::{Implicit, Assignment, Explicit}`）+
+    `DropCastStmt` ×1（`DropStmt { remove_type: Cast, objects: [[src, tgt]] }`）+
+    `opt_if_exists` ×2；
+  - `CREATE/DROP TRANSFORM`：`CreateTransformStmt` ×1 + `transform_element_list` ×4
+    （`TO SQL, FROM SQL` 与 `FROM SQL, TO SQL` 同 AST，canonical 取 `FROM SQL` 在前）+
+    `DropTransformStmt` ×1（`DropStmt { remove_type: Transform, objects: [[type, lang]] }`）。
+- **`stmt:` 门与保留拒绝**：放行 10 条语句（`CreateFunctionStmt`/`AlterFunctionStmt`/
+  `RemoveFuncStmt`/`RemoveAggrStmt`/`RemoveOperStmt`/`AlterOperatorStmt`/
+  `CreateCastStmt`/`DropCastStmt`/`CreateTransformStmt`/`DropTransformStmt`）；
+  `stmt: DefineStmt` 收窄为节点门（仅放行 `Node::DefineStmt(_)`，其余 13 臂
+  `CREATE TYPE / COLLATION / TEXT SEARCH` 保持桩并显式拒绝
+  `CREATE TYPE/COLLATION/TEXT SEARCH is not supported`）。
+- **帧槽与栈预算（D-41 / D-42）**：全部新译臂走 `actions.rs` 帧槽辅助（含透传臂
+  `take_node`/`take_list`/`take_typnam`，零整 union `$N` sret 槽）；**未新增**
+  `CoreYySType` 成员（`<objwithargs>`/`<defelt>`/`<fun_param>` 改指 `<node>`，
+  `<fun_param_mode>` 改指 `<ival>`）；`CoreYySType` 维持 1,352 B、`Node` 维持 216 B。
+  最小线程栈探针：基线 SELECT 1967 → **1995 KiB**（+28 KiB / 146 桩转正）、
+  30 层 ARRAY 2072 → **2093 KiB**（+21 KiB）、20 参数 + 16 语句 `BEGIN ATOMIC` 函数
+  **1999 KiB**；70 套件全绿（含 1 GiB 运行期与默认 2 MiB libtest 栈）。
+
+## 5. 覆盖账本（2026-12-14 第二十四片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,707 行**，
+sha256 `fc5a6af684d78834bc9079a94fcd9b0fd2e2fed82a521ec89f4e3d78c5065539`；
+生成规则动作臂 2,259 个（总 match 臂 2,384；十条 `stmt:` 拒绝门改裸产生式）；
+其中 **695 条仍是 `TODO(adapt)` 桩**（第二十三片后 841，本片 **−146**）；
+`scripts/pg-stub-reach.py` 可达静默桩 **3 → 0**（`func_type` 族清零）。
+本片改写约 **162 个动作臂**：**146 条由 `TODO(adapt)` 桩转正**
+（`CreateFunctionStmt` 族 59：`CreateFunctionStmt` ×4/`opt_or_replace` ×2/
+`func_args(_list)` ×4/`func_args_with_defaults(_list)` ×4/`func_arg` ×5/
+`arg_class` ×5/`func_return` ×1/`func_type` ×3/`func_arg_with_default` ×3/
+`table_func_column(_list)` ×3/`opt_createfunc_opt_list` ×1/`createfunc_opt_list` ×2/
+`createfunc_opt_item` ×5/`common_func_opt_item` ×17/`FunctionSetResetClause` ×2/
+`func_as` ×2/`ReturnStmt` ×1/`opt_routine_body` ×3/`routine_body_stmt_list` ×2/
+`transform_type_list` ×2 中共 69 桩含选项与体；`AlterFunctionStmt` ×3 +
+`alterfunc_opt_list` ×2 = 5；`RemoveFuncStmt` ×6 + `function_with_argtypes(_list)`
+×6 = 12；聚合族 26：`DefineStmt` AGGREGATE ×2/`definition`/`def_list` ×2/`def_elem` ×2/
+`old_aggr_definition`/`old_aggr_list` ×2/`old_aggr_elem`/`aggr_arg`/`aggr_args` ×4/
+`aggr_args_list` ×2/`aggregate_with_argtypes(_list)` ×3/`RemoveAggrStmt` ×2 +
+`DefineStmt` OPERATOR ×1 = 23；操作符族 19：`AlterOperatorStmt` ×1/`operator_def_list`
+×2/`operator_def_elem` ×2/`operator_def_arg` ×5/`oper_argtypes` ×4/
+`operator_with_argtypes(_list)` ×3/`RemoveOperStmt` ×2；CAST 族 9：`CreateCastStmt` ×3/
+`cast_context` ×3/`DropCastStmt` ×1/`opt_if_exists` ×2；TRANSFORM 族 6：
+`CreateTransformStmt` ×1/`transform_element_list` ×4/`DropTransformStmt` ×1）+
+**16 条既有臂改写**（`Typename` `SETOF` 拒绝臂 ×3 转直译、`def_arg` ×2 改帧槽辅助、
+`stmt:` 门 10 臂放行 + `stmt: DefineStmt` 门收窄）。逐臂要点见 §4.23。
+
+第二十三片（对照基线）：`parser_gen.rs` 59,757 行，
 sha256 `8dca66f90986fd251d2f64e103afbe7a7418f0442d66db03346583071129da84`；
 生成动作臂 2,384 个（二十三片：8 条 `stmt:` 门臂改裸产生式触发 bison 默认
 归并、新增 ~110 条已译产生式动作，生成 match 臂净 −3）；
@@ -2450,7 +2569,21 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条）
+
+第二十四片转正 146 桩（逐臂要点见 §4.23；`<objwithargs>`/`<defelt>`/
+`<fun_param>` 改指 `<node>`、`<fun_param_mode>` 改指 `<ival>`，未新增 union
+成员——`core_YYSType` 1,352 B / `Node` 216 B 不变；可达静默桩 3 → 0）：
+
+| 产生式族 | 条数 | 翻译要点 |
+|---|---|---|
+| `CreateFunctionStmt` ×4 / `opt_or_replace` ×2 / `func_args(_list)` ×4 / `func_args_with_defaults(_list)` ×4 / `func_arg` ×5 / `arg_class` ×5 / `func_return` / `func_type` ×3 / `func_arg_with_default` ×3 / `table_func_column(_list)` ×3 | 34 | `CreateFunctionStmt` + `FunctionParameter`；`mergeTableFuncParameters`/`TableFuncTypeName` 镜像；`func_type`（含 `%TYPE`）与 `Typename` `SETOF` 转正 |
+| 函数选项与体（`opt_createfunc_opt_list`/`createfunc_opt_list` ×2/`createfunc_opt_item` ×5/`common_func_opt_item` ×17/`FunctionSetResetClause` ×2/`func_as` ×2/`ReturnStmt`/`opt_routine_body` ×3/`routine_body_stmt_list` ×2/`transform_type_list` ×2） | 37 | 全部 `DefElem` 镜像；SQL 标准体真解析为 `ReturnStmt` / `[[stmts]]`；外部语言串体保留原文（PA8 讨论项 2） |
+| `AlterFunctionStmt` ×3 / `alterfunc_opt_list` ×2 / `RemoveFuncStmt` ×6 / `function_with_argtypes(_list)` ×6 | 17 | `AlterFunctionStmt` + `DropStmt` + `ObjectWithArgs`（`extractArgTypes` + `check_func_name` + `.keyword` 通道） |
+| 聚合族（`DefineStmt` AGGREGATE ×2/`definition`/`def_list` ×2/`def_elem` ×2/`old_aggr_definition`/`old_aggr_list` ×2/`old_aggr_elem`/`aggr_arg`/`aggr_args` ×4/`aggr_args_list` ×2/`aggregate_with_argtypes(_list)` ×3/`RemoveAggrStmt` ×2） | 23 | 新旧语法统一 `DefineStmt`；`makeOrderedSetArgs` 忽略 location 比较并折叠重复 VARIADIC；`RemoveAggrStmt` → `DropStmt` |
+| 操作符族（`DefineStmt` OPERATOR/`AlterOperatorStmt`/`operator_def_list` ×2/`operator_def_elem` ×2/`operator_def_arg` ×5/`oper_argtypes` ×4/`operator_with_argtypes(_list)` ×3/`RemoveOperStmt` ×2） | 20 | `DefineStmt{Operator}` + `AlterOperatorStmt`（`= NONE` → Empty）+ `DropStmt{Operator}`；单参 `missing argument` 锚 `@3` |
+| CAST / TRANSFORM 族（`CreateCastStmt` ×3/`cast_context` ×3/`DropCastStmt`/`opt_if_exists` ×2/`CreateTransformStmt`/`transform_element_list` ×4/`DropTransformStmt`） | 15 | `CreateCastStmt` + `CoercionContext` + `CreateTransformStmt` + `DropStmt{Cast, Transform}` |
+| （合计） | **146** | `Typename` `SETOF` ×3 + `stmt:` 门 10 臂放行 + `DefineStmt` 门收窄 + `def_arg` ×2 改帧槽辅助另计 |
 
 第二十三片转正 96 桩（逐臂要点见 §4.22；`<mergewhen>` 与五个 `<defelt>`
 标签按 D-42 口径改指既有 `<node>` 通道，未新增 union 成员——
@@ -3371,6 +3504,12 @@ D-41）。
 | `JsonObjectAgg` / `JsonArrayAgg` | `JSON_OBJECTAGG(k : v[ ABSENT ON NULL] [ WITH UNIQUE][ RETURNING …])` / `JSON_ARRAYAGG(v[ ORDER BY …][ NULL ON NULL][ RETURNING …])` | 第二十二片；ORDER BY 在括号内；FILTER/OVER 尾段与 FuncCall 同渲染 |
 | `JsonIsPredicate` | `<expr> IS [NOT] JSON [SCALAR\|ARRAY\|OBJECT] [WITH UNIQUE]` | 第二十二片；`Any` 项类型省略；NOT 由 boolexpr_sql 同位置哨兵还原中缀 |
 | `AExpr{Op}` 多段运算符名 | `a OPERATOR (schema.op) b` / 前缀 `OPERATOR (schema.op) b` | 第二十二片；单段裸拼写；前缀与操作数间保留空格 |
+| `CreateFunctionStmt` / `ReturnStmt` | `CREATE [OR REPLACE] FUNCTION\|PROCEDURE name(args) [RETURNS type\|TABLE (…)] [opts] [RETURN expr\|BEGIN ATOMIC … END]` | 第二十四片；`SETOF`/`%TYPE` 转正；`RETURNS TABLE` 按 `mode=Table` 拆分渲染；`BEGIN ATOMIC` 按单元素外层列表还原（空体 `BEGIN ATOMIC END`）；`RETURNS NULL ON NULL INPUT`→`STRICT`、`EXTERNAL SECURITY`→`SECURITY`、`IN OUT`→`INOUT`、`=`→`DEFAULT`、`$$…$$`→单引号串 |
+| `AlterFunctionStmt` | `ALTER FUNCTION\|PROCEDURE\|ROUTINE sig opts` | 第二十四片；`RESTRICT` 噪音词省略；`args_unspecified` 省略括号 |
+| `DefineStmt`（AGGREGATE / OPERATOR） | `CREATE [OR REPLACE] AGGREGATE name(args\|*\|ORDER BY …) (defs)` / `CREATE [OR REPLACE] AGGREGATE name (old_defs)` / `CREATE OPERATOR op (defs)` | 第二十四片；ordered-set 折叠重复 VARIADIC 按 `ndirect == params.len()` 还原；旧式键名仅裸写非关键字 IDENT |
+| `AlterOperatorStmt` | `ALTER OPERATOR op(l, r) SET (k = v\|NONE, …)` | 第二十四片；`arg = Empty` 还原 `= NONE`；`NONE` 操作数还原一元签名 |
+| `CreateCastStmt` / `CreateTransformStmt` | `CREATE CAST (s AS t) {WITH FUNCTION f\|WITHOUT FUNCTION\|WITH INOUT} [AS IMPLICIT\|ASSIGNMENT]` / `CREATE [OR REPLACE] TRANSFORM FOR t LANGUAGE l (FROM SQL …, TO SQL …)` | 第二十四片；`TO SQL, FROM SQL` canonical 归一为 `FROM SQL` 在前 |
+| `DropStmt`（FUNCTION / PROCEDURE / ROUTINE / AGGREGATE / OPERATOR / CAST / TRANSFORM） | `DROP … [IF EXISTS] … [CASCADE]` | 第二十四片；`RESTRICT` 省略；`DROP AGGREGATE` 的 ordered-set 签名按上游 `ObjectWithArgs` 归一为逗号列表 |
 
 ## 6. 新增规则的验证清单
 
@@ -3382,7 +3521,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十三片后 = 841）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十四片后 = 695；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -3428,4 +3567,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_expr_pa8_roundtrip'
 # 26) 第二十三片 golden（MERGE/TRUNCATE/COPY/CALL/DO/物化视图/RECURSIVE VIEW/OF type/LIKE/SET CONSTRAINTS + 负例 span）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_utility_pa8_roundtrip'
+# 27) 第二十四片 golden（CREATE/ALTER/DROP FUNCTION·PROCEDURE·ROUTINE 含 SQL 标准体与 SETOF/%TYPE、CREATE/DROP AGGREGATE 新旧语法、CREATE/ALTER/DROP OPERATOR、CREATE/DROP CAST·TRANSFORM + 负例 span）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_func_aggr_cast_roundtrip'
 ```
