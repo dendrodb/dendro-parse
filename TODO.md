@@ -646,10 +646,19 @@
     DROP CAST；CREATE TRANSFORM/DROP TRANSFORM。**可达静默桩清零**
     （`pg-stub-reach.py` = 0）；桩 841→695；regress 缺口 287→230
     （双接受 821）
-  - [ ] **片 25 类型/域/枚举族**：`CREATE DOMAIN`、`ALTER TYPE …
-    ADD|DROP|RENAME VALUE`（枚举）、`ALTER TYPE` 属性/操作符
-    （alter_type_cmd 族）、`CREATE/DROP OPERATOR CLASS|FAMILY`
-    （opclass_item 族）、`ALTER OPERATOR FAMILY`
+  - [x] **片 25 类型/域/枚举/OpClass 族**（2026-12-14；合并 7cf80e0）：
+    `CREATE TYPE` 五形态（`AS (attrs)` → CompositeTypeStmt、`AS ENUM` →
+    CreateEnumStmt、`AS RANGE` → CreateRangeStmt、壳/属性两臂 →
+    DefineStmt）、`ALTER TYPE` 全族（enum `ADD VALUE [IF NOT EXISTS]
+    [BEFORE|AFTER]`/`RENAME VALUE` → AlterEnumStmt ×4；composite
+    `ADD|DROP|ALTER ATTRIBUTE` → AlterTableStmt + alter_type_cmd ×4）、
+    `CREATE COLLATION` ×4（含 FROM 形态）+ `ALTER COLLATION … REFRESH`、
+    TEXT SEARCH 全族（CONFIGURATION/DICTIONARY/PARSER/TEMPLATE 六形态）、
+    `CREATE/DROP ACCESS METHOD`、OpClass/OpFamily 全族（opclass_item ×5/
+    opclass_drop ×2/opt_default/opt_opfamily/opt_recheck）、身份列选项族
+    （alter_identity_column_option ×4 + AT_SetIdentity）。桩 695→616；
+    语料 1,130→1,188（1,167 checked）。
+    （注：本条勾选曾被 cwd 失误提交到已删分支，此处补记——2026-12-15）
   - [x] **片 26 触发器/规则/事件触发器族**（2026-12-14）：CREATE [OR
     REPLACE] [CONSTRAINT] TRIGGER 全族（CreateTrigStmt ×2 mirror
     parsenodes 全字段 + ActionTime/Events 位或合并（重复事件上游同文案）/
