@@ -627,11 +627,12 @@ fn negatives_and_kept_rejects_with_spans() {
     assert_eq!(msg, "CREATE LANGUAGE is not supported");
     assert_eq!((s, e), (0, 21));
 
-    // 8. BEGIN ATOMIC 内部遇到未译语句响亮拒绝（不静默吞掉）
+    // 8. BEGIN ATOMIC 内部遇到未译语句响亮拒绝（不静默吞掉）。
+    //    （第二十六片起 CREATE TRIGGER 已转直译，改用仍拒绝的 COMMENT ON。）
     let (msg, _, _) = syntax_error(
-        "CREATE FUNCTION bad_body() RETURNS INTEGER BEGIN ATOMIC CREATE TRIGGER t BEFORE INSERT ON u EXECUTE FUNCTION g(); END",
+        "CREATE FUNCTION bad_body() RETURNS INTEGER BEGIN ATOMIC COMMENT ON TABLE u IS 'x'; END",
     );
-    assert_eq!(msg, "CREATE TRIGGER is not supported");
+    assert_eq!(msg, "COMMENT ON is not supported");
 
     // 9. 残缺语法错误带准确 span
     let (msg, s, e) = syntax_error("CREATE FUNCTION f(");

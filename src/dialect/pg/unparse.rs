@@ -54,10 +54,11 @@
 
 use super::ast::{
     AConst, AExpr, AExprKind, AArrayExpr, AIndirection, AlterFunctionStmt, AlterOpFamilyStmt,
-    AlterOperatorStmt, AlterCollationStmt, AlterEnumStmt, AlterTableStmt, AlterTableType,
-    AlterTsConfigKind, AlterTSDictionaryStmt, AlterTSConfigurationStmt, AmType, CreateAmStmt,
+    AlterOperatorStmt, AlterCollationStmt, AlterEnumStmt, AlterEventTrigStmt, AlterTableStmt,
+    AlterTableType, AlterTsConfigKind, AlterTSDictionaryStmt, AlterTSConfigurationStmt, AmType,
+    AlterObjectDependsStmt, CreateAmStmt, CreateEventTrigStmt, CreateTrigStmt,
     CreateEnumStmt, CreateOpClassStmt, CreateOpFamilyStmt, CompositeTypeStmt,
-    CreateRangeStmt, OpClassItemKind,
+    CreateRangeStmt, OpClassItemKind, RuleStmt,
     BoolExpr, BoolExprOp, BoolTestType,
     BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CallStmt, CaseExpr,
     CoercionContext, CoercionForm, CoalesceExpr,
@@ -107,6 +108,9 @@ use super::ast::{
     REPLICA_IDENTITY_DEFAULT, REPLICA_IDENTITY_FULL, REPLICA_IDENTITY_INDEX,
     REPLICA_IDENTITY_NOTHING, ROW_EXCLUSIVE_LOCK, ROW_SHARE_LOCK, SHARE_LOCK,
     SHARE_ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
+    TRIGGER_TYPE_AFTER, TRIGGER_TYPE_BEFORE, TRIGGER_TYPE_DELETE, TRIGGER_TYPE_INSERT,
+    TRIGGER_TYPE_INSTEAD, TRIGGER_TYPE_TRUNCATE, TRIGGER_TYPE_UPDATE,
+    TRIGGER_FIRES_ALWAYS, TRIGGER_FIRES_ON_ORIGIN, TRIGGER_FIRES_ON_REPLICA, TRIGGER_DISABLED,
     XML_STANDALONE_NO, XML_STANDALONE_NO_VALUE, XML_STANDALONE_OMITTED, XML_STANDALONE_YES,
 };
 use super::keywords_gen::KEYWORDS;
@@ -181,6 +185,11 @@ fn stmt_sql(node: &Node) -> String {
         Node::AlterTSDictionaryStmt(n) => alter_ts_dictionary_sql(n),
         Node::AlterTSConfigurationStmt(n) => alter_ts_configuration_sql(n),
         Node::AlterCollationStmt(n) => alter_collation_sql(n),
+        Node::CreateTrigStmt(n) => create_trigger_sql(n),
+        Node::RuleStmt(n) => rule_sql(n),
+        Node::CreateEventTrigStmt(n) => create_event_trigger_sql(n),
+        Node::AlterEventTrigStmt(n) => alter_event_trigger_sql(n),
+        Node::AlterObjectDependsStmt(n) => alter_object_depends_sql(n),
         other => unsupported(other),
     }
 }
@@ -2413,6 +2422,296 @@ fn alter_collation_sql(n: &AlterCollationStmt) -> String {
     format!("ALTER COLLATION {name} REFRESH VERSION")
 }
 
+// ------------------------------------------------ 第二十六片：触发器/规则/事件触发器
+
+/// 触发事件位 → 关键字（canonical 按语法产生式顺序 INSERT/DELETE/UPDATE/
+/// TRUNCATE 渲染；多事件间的顺序信息上游 AST 即不保留——`TriggerEvents`
+/// 的 `events1 | events2` 位或——按固定顺序还原可保证重解析同构）。
+fn trigger_event_keyword(bit: i32) -> Option<&'static str> {
+    match bit {
+        TRIGGER_TYPE_INSERT => Some("INSERT"),
+        TRIGGER_TYPE_DELETE => Some("DELETE"),
+        TRIGGER_TYPE_UPDATE => Some("UPDATE"),
+        TRIGGER_TYPE_TRUNCATE => Some("TRUNCATE"),
+        _ => None,
+    }
+}
+
+/// `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER …`（canonical 按语法顺序还原；
+/// `TRUNCATE` 等多事件顺序、`FOR EACH STATEMENT` / `NOT DEFERRABLE` /
+/// `INITIALLY IMMEDIATE` / `NEW TABLE` 的 `AS` 省略形态与缺省同 AST →
+/// canonical 取短形；`DEFERRABLE` 与 `DEFERRABLE INITIALLY IMMEDIATE`
+/// 同 AST → 统一 `DEFERRABLE`）。
+fn create_trigger_sql(n: &CreateTrigStmt) -> String {
+    let mut out = String::from("CREATE ");
+    if n.replace {
+        out.push_str("OR REPLACE ");
+    }
+    if n.isconstraint {
+        out.push_str("CONSTRAINT ");
+    }
+    out.push_str("TRIGGER ");
+    out.push_str(&ident(&n.trigname, IdentCtx::Column));
+    // timing。
+    match n.timing {
+        TRIGGER_TYPE_BEFORE => out.push_str(" BEFORE"),
+        TRIGGER_TYPE_AFTER => out.push_str(" AFTER"),
+        TRIGGER_TYPE_INSTEAD => out.push_str(" INSTEAD OF"),
+        _ => return "/* unsupported: CreateTrigStmt timing */".to_string(),
+    }
+    // events（位集按固定顺序还原；`UPDATE OF cols` 的列清单只跟在 UPDATE 后）。
+    let mut first = true;
+    for bit in [
+        TRIGGER_TYPE_INSERT,
+        TRIGGER_TYPE_DELETE,
+        TRIGGER_TYPE_UPDATE,
+        TRIGGER_TYPE_TRUNCATE,
+    ] {
+        if n.events & bit != 0 {
+            let Some(kw) = trigger_event_keyword(bit) else {
+                return "/* unsupported: CreateTrigStmt event */".to_string();
+            };
+            if !first {
+                out.push_str(" OR ");
+            } else {
+                out.push(' ');
+                first = false;
+            }
+            out.push_str(kw);
+            if bit == TRIGGER_TYPE_UPDATE && !n.columns.is_empty() {
+                out.push_str(" OF ");
+                out.push_str(&column_list_sql(&n.columns));
+            }
+        }
+    }
+    if first {
+        return "/* unsupported: CreateTrigStmt without events */".to_string();
+    }
+    out.push_str(" ON ");
+    out.push_str(&rel_name_sql(&n.relation));
+    if n.isconstraint && !n.constrrel.is_empty() {
+        let Node::RangeVar(constrrel) = n.constrrel.as_ref() else {
+            return "/* unsupported: CreateTrigStmt constrrel */".to_string();
+        };
+        out.push_str(" FROM ");
+        out.push_str(&rel_name_sql(constrrel));
+    }
+    // 约束触发器属性（processCASbits 只落 true 位；NOT DEFERRABLE /
+    // INITIALLY IMMEDIATE 与缺省同 AST → canonical 省略）。
+    if n.isconstraint {
+        if n.deferrable {
+            out.push_str(" DEFERRABLE");
+            if n.initdeferred {
+                out.push_str(" INITIALLY DEFERRED");
+            }
+        } else if n.initdeferred {
+            out.push_str(" INITIALLY DEFERRED");
+        }
+    }
+    // REFERENCING（上游 ROW/TABLE 关键字都必须显式拼写）。
+    if !n.transition_rels.is_empty() {
+        out.push_str(" REFERENCING");
+        for t in &n.transition_rels {
+            let Node::TriggerTransition(t) = t else {
+                return "/* unsupported: CreateTrigStmt transition */".to_string();
+            };
+            out.push_str(if t.is_new { " NEW" } else { " OLD" });
+            out.push_str(if t.is_table { " TABLE" } else { " ROW" });
+            out.push_str(" AS ");
+            out.push_str(&ident(&t.name, IdentCtx::Column));
+        }
+    }
+    // FOR [EACH] ROW（STATEMENT 与缺省同 AST → canonical 省略）。
+    if n.row {
+        out.push_str(" FOR EACH ROW");
+    }
+    if !n.when_clause.is_empty() {
+        out.push_str(" WHEN (");
+        out.push_str(&expr_sql(&n.when_clause));
+        out.push(')');
+    }
+    out.push_str(" EXECUTE FUNCTION ");
+    let Some(func) = name_list_sql(&n.funcname) else {
+        return "/* unsupported: CreateTrigStmt function */".to_string();
+    };
+    out.push_str(&func);
+    out.push('(');
+    for (i, arg) in n.args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::String(arg) = arg else {
+            return "/* unsupported: CreateTrigStmt argument */".to_string();
+        };
+        // TriggerFuncArg 的 Iconst（十进制串）/FCONST/Sconst/ColLabel 同为
+        // `Node::String`：数字串取裸数字、其余按标识符/引号还原（含非标识符
+        // 字符的串走双引号形式，重解析仍得同 AST）。
+        if !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_digit()) {
+            out.push_str(arg);
+        } else {
+            out.push_str(&ident(arg, IdentCtx::Label));
+        }
+    }
+    out.push(')');
+    out
+}
+
+/// `CREATE [OR REPLACE] RULE name AS ON event TO tbl [WHERE expr]
+/// DO [INSTEAD|ALSO] {NOTHING|stmt|(stmt; …)}`。
+fn rule_sql(n: &RuleStmt) -> String {
+    let mut out = String::from("CREATE ");
+    if n.replace {
+        out.push_str("OR REPLACE ");
+    }
+    out.push_str("RULE ");
+    out.push_str(&ident(&n.rulename, IdentCtx::Column));
+    out.push_str(" AS ON ");
+    out.push_str(match n.event {
+        CmdType::Select => "SELECT",
+        CmdType::Update => "UPDATE",
+        CmdType::Delete => "DELETE",
+        CmdType::Insert => "INSERT",
+        _ => return "/* unsupported: RuleStmt event */".to_string(),
+    });
+    out.push_str(" TO ");
+    out.push_str(&rel_name_sql(&n.relation));
+    if !n.where_clause.is_empty() {
+        out.push_str(" WHERE ");
+        out.push_str(&expr_sql(&n.where_clause));
+    }
+    out.push_str(" DO");
+    if n.instead {
+        out.push_str(" INSTEAD");
+    }
+    if n.actions.is_empty() {
+        out.push_str(" NOTHING");
+        return out;
+    }
+    if n.actions.len() == 1 && !n.actions[0].is_empty() {
+        out.push(' ');
+        out.push_str(&stmt_sql(&n.actions[0]));
+        return out;
+    }
+    // 多语句（或含空语句）形态：canonical 统一括号包裹（空语句按上游丢弃，
+    // 括号形态 `(stmt; ; stmt)` 与 `(stmt; stmt)` 同 AST）。
+    out.push_str(" (");
+    let mut first = true;
+    for action in &n.actions {
+        if action.is_empty() {
+            continue;
+        }
+        if !first {
+            out.push_str("; ");
+        }
+        first = false;
+        out.push_str(&stmt_sql(action));
+    }
+    out.push(')');
+    out
+}
+
+/// `CREATE EVENT TRIGGER name ON event [WHEN tag IN (…) [AND …]]
+/// EXECUTE FUNCTION func()`。
+fn create_event_trigger_sql(n: &CreateEventTrigStmt) -> String {
+    let mut out = String::from("CREATE EVENT TRIGGER ");
+    out.push_str(&ident(&n.trigname, IdentCtx::Column));
+    out.push_str(" ON ");
+    out.push_str(&ident(&n.eventname, IdentCtx::Column));
+    if !n.whenclause.is_empty() {
+        out.push_str(" WHEN ");
+        let mut first = true;
+        for item in &n.whenclause {
+            let Node::DefElem(def) = item else {
+                return "/* unsupported: CreateEventTrigStmt WHEN */".to_string();
+            };
+            if !first {
+                out.push_str(" AND ");
+            }
+            first = false;
+            out.push_str(&ident(&def.defname, IdentCtx::Column));
+            out.push_str(" IN (");
+            let Node::List(values) = def.arg.as_ref() else {
+                return "/* unsupported: CreateEventTrigStmt WHEN values */".to_string();
+            };
+            for (i, v) in values.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let Node::String(v) = v else {
+                    return "/* unsupported: CreateEventTrigStmt WHEN value */".to_string();
+                };
+                out.push_str(&quoted_string(v));
+            }
+            out.push(')');
+        }
+    }
+    out.push_str(" EXECUTE FUNCTION ");
+    let Some(func) = name_list_sql(&n.funcname) else {
+        return "/* unsupported: CreateEventTrigStmt function */".to_string();
+    };
+    out.push_str(&func);
+    out.push_str("()");
+    out
+}
+
+/// `ALTER EVENT TRIGGER name {ENABLE [ALWAYS|REPLICA]|DISABLE}`。
+fn alter_event_trigger_sql(n: &AlterEventTrigStmt) -> String {
+    let mode = match n.tgenabled {
+        TRIGGER_FIRES_ON_ORIGIN => "ENABLE",
+        TRIGGER_FIRES_ON_REPLICA => "ENABLE REPLICA",
+        TRIGGER_FIRES_ALWAYS => "ENABLE ALWAYS",
+        TRIGGER_DISABLED => "DISABLE",
+        _ => return "/* unsupported: AlterEventTrigStmt mode */".to_string(),
+    };
+    format!(
+        "ALTER EVENT TRIGGER {} {mode}",
+        ident(&n.trigname, IdentCtx::Column)
+    )
+}
+
+/// `ALTER TRIGGER name ON tbl [NO] DEPENDS ON EXTENSION ext`
+/// （本片只构造 TRIGGER 形态）。
+fn alter_object_depends_sql(n: &AlterObjectDependsStmt) -> String {
+    if n.object_type != ObjectType::Trigger {
+        return "/* unsupported: AlterObjectDependsStmt object type */".to_string();
+    }
+    let Node::RangeVar(rel) = n.relation.as_ref() else {
+        return "/* unsupported: AlterObjectDependsStmt relation */".to_string();
+    };
+    let mut out = String::from("ALTER TRIGGER ");
+    let Node::List(obj) = n.object.as_ref() else {
+        return "/* unsupported: AlterObjectDependsStmt object */".to_string();
+    };
+    let [Node::String(trig)] = obj.as_slice() else {
+        return "/* unsupported: AlterObjectDependsStmt object name */".to_string();
+    };
+    out.push_str(&ident(trig, IdentCtx::Column));
+    out.push_str(" ON ");
+    out.push_str(&rel_name_sql(rel));
+    if n.remove {
+        out.push_str(" NO");
+    }
+    out.push_str(" DEPENDS ON EXTENSION ");
+    out.push_str(&ident(&n.extname, IdentCtx::Column));
+    out
+}
+
+/// `UPDATE OF col[, …]` 的列名清单（全部为 `Node::String`）。
+fn column_list_sql(cols: &[Node]) -> String {
+    let mut out = String::new();
+    for (i, c) in cols.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let Node::String(c) = c else {
+            out.push_str("/* unsupported: trigger column */");
+            continue;
+        };
+        out.push_str(&ident(c, IdentCtx::Column));
+    }
+    out
+}
+
 /// `[WITH …] INSERT INTO relation [(cols)] [OVERRIDING …] <VALUES|SELECT|DEFAULT VALUES>
 /// [ON CONFLICT …] [RETURNING …]`。
 ///
@@ -3760,6 +4059,40 @@ fn drop_sql(n: &DropStmt) -> String {
         }
         return out2;
     }
+    // 第二十六片：DROP TRIGGER 的 objects = [lappend(any_name, makeString(name))]
+    // （表名段在前、触发器名在最后一位），canonical 还原
+    // `DROP TRIGGER <name> ON <tbl>` 书写形态。
+    if n.remove_type == ObjectType::Trigger {
+        let mut out = String::from("DROP TRIGGER ");
+        if n.missing_ok {
+            out.push_str("IF EXISTS ");
+        }
+        let mut rendered = Vec::with_capacity(n.objects.len());
+        for obj in &n.objects {
+            let Node::List(parts) = obj else {
+                return "/* unsupported: DropStmt trigger object */".to_string();
+            };
+            if parts.len() < 2 {
+                return "/* unsupported: DropStmt trigger object shape */".to_string();
+            }
+            let Some(tbl) = name_list_sql(&parts[..parts.len() - 1]) else {
+                return "/* unsupported: DropStmt trigger table */".to_string();
+            };
+            let Node::String(trig) = &parts[parts.len() - 1] else {
+                return "/* unsupported: DropStmt trigger name */".to_string();
+            };
+            rendered.push(format!(
+                "{} ON {}",
+                ident(trig, IdentCtx::Column),
+                tbl
+            ));
+        }
+        out.push_str(&rendered.join(", "));
+        if n.behavior == DropBehavior::Cascade {
+            out.push_str(" CASCADE");
+        }
+        return out;
+    }
     let keyword = match n.remove_type {
         ObjectType::Table => "TABLE",
         ObjectType::View => "VIEW",
@@ -3768,6 +4101,9 @@ fn drop_sql(n: &DropStmt) -> String {
         // 形态，objects 元素是裸 `Node::String`，与上游一致）。
         ObjectType::Sequence => "SEQUENCE",
         ObjectType::Schema => "SCHEMA",
+        // 第二十六片：DROP EVENT TRIGGER（drop_type_name → name_list 形态，
+        // objects 元素为裸 `Node::String`，上游同）。
+        ObjectType::EventTrigger => "EVENT TRIGGER",
         // 第二十五片：DROP ACCESS METHOD（name_list 形态）。
         ObjectType::AccessMethod => "ACCESS METHOD",
         // 第二十四片：函数/过程/例程/聚合/操作符（objects 元素为 ObjectWithArgs）。
@@ -4405,6 +4741,24 @@ fn rename_sql(n: &RenameStmt) -> String {
                 return "/* unsupported: RENAME MATERIALIZED VIEW shape */".to_string();
             }
             String::from("ALTER MATERIALIZED VIEW ")
+        }
+        // 第二十六片：`ALTER TRIGGER name ON tbl RENAME TO new`（上游
+        // RenameStmt { renameType = OBJECT_TRIGGER, relation, subname }；
+        // 书写顺序与 ALTER TABLE … RENAME 不同——先触发器名再 ON 表）。
+        ObjectType::Trigger => {
+            if n.relation_type != ObjectType::Unknown {
+                return "/* unsupported: RENAME TRIGGER shape */".to_string();
+            }
+            let Some(old) = &n.subname else {
+                return "/* unsupported: RENAME TRIGGER without name */".to_string();
+            };
+            let mut out = String::from("ALTER TRIGGER ");
+            out.push_str(&ident(old, IdentCtx::Column));
+            out.push_str(" ON ");
+            out.push_str(&rel_name_sql(&n.relation));
+            out.push_str(" RENAME TO ");
+            out.push_str(&ident(&n.newname, IdentCtx::Column));
+            return out;
         }
         _ => return "/* unsupported: RenameStmt object type */".to_string(),
     };
@@ -7666,5 +8020,11 @@ fn node_kind(node: &Node) -> &'static str {
         Node::AlterTSDictionaryStmt(_) => "AlterTSDictionaryStmt",
         Node::AlterTSConfigurationStmt(_) => "AlterTSConfigurationStmt",
         Node::AlterCollationStmt(_) => "AlterCollationStmt",
+        Node::CreateTrigStmt(_) => "CreateTrigStmt",
+        Node::TriggerTransition(_) => "TriggerTransition",
+        Node::RuleStmt(_) => "RuleStmt",
+        Node::CreateEventTrigStmt(_) => "CreateEventTrigStmt",
+        Node::AlterEventTrigStmt(_) => "AlterEventTrigStmt",
+        Node::AlterObjectDependsStmt(_) => "AlterObjectDependsStmt",
     }
 }

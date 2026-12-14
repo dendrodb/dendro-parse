@@ -633,7 +633,6 @@ fn kept_rejects_with_spans() {
         ("DROP DATABASE d1", "DROP DATABASE is not supported"),
         ("CREATE ROLE r1", "CREATE ROLE is not supported"),
         ("CREATE TABLESPACE ts LOCATION '/x'", "CREATE TABLESPACE is not supported"),
-        ("CREATE TRIGGER tr AFTER INSERT ON t EXECUTE FUNCTION f()", "CREATE TRIGGER is not supported"),
         ("REINDEX TABLE t", "REINDEX is not supported"),
         ("CLUSTER t", "CLUSTER is not supported"),
         ("LOAD 'lib'", "LOAD is not supported"),

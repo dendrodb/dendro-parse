@@ -3,7 +3,29 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-14（第二十五片：类型/枚举/OpClass 族（PA8）——
+> 账本更新时间：2026-12-14（第二十六片：触发器/规则/事件触发器族（PA8）——
+> `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER` 全族（`CreateTrigStmt` ×2 mirror
+> `parsenodes.h` REL_16_16 全字段 + `TriggerActionTime` ×3、`TriggerEvents`/
+> `TriggerOneEvent` ×7（重复事件上游同文案拒绝）、`TriggerWhen`、
+> `TriggerReferencing`/`TriggerTransitions`/`TriggerTransition`/
+> `TransitionOldOrNew`/`TransitionRowOrTable`/`TransitionRelName` ×9、
+> `TriggerForSpec`/`TriggerForType` ×4、`TriggerFuncArgs`/`TriggerFuncArg`
+> ×7、`OptConstrFromTable` + `processCASbits` 镜像）、`ALTER TRIGGER …
+> RENAME TO`（`RenameStmt{OBJECT_TRIGGER}`）与 `… [NO] DEPENDS ON EXTENSION`
+> （`AlterObjectDependsStmt{OBJECT_TRIGGER}` + `opt_no` ×2）、
+> `DROP [IF EXISTS] TRIGGER … ON …`（`DropStmt`，objects =
+> `lappend(any_name, name)`）、`CREATE [OR REPLACE] RULE`（`RuleStmt` +
+> `RuleActionList`/`RuleActionMulti`/`RuleActionStmt[OrEmpty]`/`opt_instead`
+> ×9，`event` ×4 经 `<ival>` 按 CMD_* 判别值映射既有 `CmdType`）、
+> `CREATE EVENT TRIGGER`（`CreateEventTrigStmt` + `event_trigger_when_list`/
+> `event_trigger_when_item`/`event_trigger_value_list` ×5）、
+> `ALTER EVENT TRIGGER ENABLE|DISABLE|ENABLE [ALWAYS|REPLICA]`
+> （`AlterEventTrigStmt` + `enable_trigger` ×4——上游 `enable_trigger`
+> 仅被 `AlterEventTrigStmt` 使用，`ALTER TRIGGER ENABLE|DISABLE` 独立语句
+> 不存在于 REL_16_16，语法面即拒绝）+ `DROP [IF EXISTS] EVENT TRIGGER`
+> （`drop_type_name` EVENT TRIGGER 臂 + `DropStmt` 两门扩容）；
+> `stmt:` 门 6 臂改节点门 + `RenameStmt` 门文案扩 TRIGGER。
+> 上一片：第二十五片：类型/枚举/OpClass 族（PA8）——
 > `CREATE TYPE` 五形态（`AS (attrs)` → `CompositeTypeStmt`、`AS ENUM (…)` →
 > `CreateEnumStmt`、`AS RANGE (…)` → `CreateRangeStmt`、壳类型与属性形态
 > 都产出 `DefineStmt { kind = OBJECT_TYPE }`）、`ALTER TYPE` 全族（enum
@@ -2599,36 +2621,153 @@ OpClass/OpFamily、身份列选项族、负例与上游同文案校验 span、�
   20 项 opclass 2048 KiB 可用；71 套件全绿（默认 2 MiB libtest 栈，
   余量 ~20 KiB）。
 
-## 5. 覆盖账本（2026-12-14 第二十五片）
+## 4.25 切片二十六：触发器 / 规则 / 事件触发器族（PA8）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,790 行**，
-sha256 `3cbab9f5252e77fca1894349ee4f8857e11deb530b24aff6a9eb0749eada4767`；
-生成规则动作臂 2,258 个（总 match 臂 2,388；`stmt: AlterOpFamilyStmt` 裸
-产生式改节点门 +1，其余门臂改写经 bison 规则归并净相抵）；
-其中 **616 条仍是 `TODO(adapt)` 桩**（第二十四片后 695，本片 **−79**）；
+goldens：`tests/pg_trigger_rule_pa8_roundtrip.rs`（9 个用例 + 1 个
+`#[ignore]` 栈探针：`CREATE [OR REPLACE] [CONSTRAINT] TRIGGER` 全形态、
+`ALTER/DROP TRIGGER`、`CREATE RULE` 五形态、EVENT TRIGGER 全族、
+负例与上游同文案校验 span、多语句混合、`CoreYySType`/`Node` 体积断言）。
+语料 `tests/corpus/pg_compat.txt` 扩至 1,227 条（1,206 checked + 21 gaps）。
+
+- **`CREATE TRIGGER` 全族**（`CreateTrigStmt` ×2，严格镜像上游
+  REL_16_16 `parsenodes.h` 全字段——`replace`/`isconstraint`/`trigname`/
+  `relation`/`funcname`/`args`/`row`/`timing`/`events`/`columns`/
+  `whenClause`/`transitionRels`/`deferrable`/`initdeferred`/`constrrel`）：
+  - 普通形态 `CREATE [OR REPLACE] TRIGGER name TriggerActionTime
+    TriggerEvents ON qualified_name TriggerReferencing TriggerForSpec
+    TriggerWhen EXECUTE FUNCTION_or_PROCEDURE func_name '(' TriggerFuncArgs
+    ')'`——`events`/`columns` 经上游 `list_make2(makeInteger(bits), cols)`
+    协议透传（`TriggerEvents` OR 臂镜像位或合并 + 上游同文案
+    `duplicate trigger events specified`（`parser_yyerror` 无位置））；
+    触发器名上游只接受裸 `name`（`s.t2` 即语法错误）；
+  - 约束形态 `CREATE [OR REPLACE] CONSTRAINT TRIGGER … AFTER … [FROM
+    qualified_name] ConstraintAttributeSpec FOR EACH ROW …`——`timing`
+    恒 AFTER、`row` 恒 true、`transitionRels` 恒 NIL；`processCASbits`
+    镜像（DEFERRABLE 族放行；NOT VALID / NO INHERIT 上游传 `valid=NULL`/
+    `no_inherit=NULL` 静默忽略，本镜像沿用 `process_cas_bits` 显式拒绝
+    口径——`TRIGGER constraints cannot be marked {NOT VALID|NO INHERIT}`，
+    D-42 占位符同形）；`OptConstrFromTable` EMPTY 在 `<range>` 通道以
+    零值（relname 空）承载上游 NULL；
+  - `TriggerActionTime` ×3（`TRIGGER_TYPE_{BEFORE|AFTER|INSTEAD}` 位标志，
+    `<ival>` 通道）、`TriggerOneEvent` ×5（INSERT/DELETE/UPDATE/
+    `UPDATE OF columnList`/TRUNCATE）、`TriggerWhen` ×2、
+    `TriggerReferencing` ×2 / `TriggerTransitions` ×2 /
+    `TriggerTransition`（`TriggerTransition` 节点：`name`/`isNew`/`isTable`；
+    上游 ROW/TABLE 关键字都必须显式拼写）、`TransitionOldOrNew` ×2 /
+    `TransitionRowOrTable` ×2 / `TransitionRelName`、`TriggerForSpec` ×2
+    （缺省 STATEMENT——AST 与显式 `FOR [EACH] STATEMENT` 同形）/
+    `TriggerForType` ×2、`TriggerFuncArgs` ×3 / `TriggerFuncArg` ×4
+    （Iconst 的 `psprintf("%d")` 十进制串 / FCONST / Sconst / ColLabel
+    同为 `Node::String`）。
+- **`ALTER TRIGGER`**：
+  - `ALTER TRIGGER name ON qualified_name RENAME TO name` →
+    `RenameStmt { renameType = OBJECT_TRIGGER, relation, subname, newname }`
+    （`stmt: RenameStmt` 门文案扩 `TRIGGER`；canonical 书写顺序为先触发器名
+    再 `ON` 表）；
+  - `ALTER TRIGGER name ON qualified_name opt_no DEPENDS ON EXTENSION name`
+    → `AlterObjectDependsStmt { objectType = OBJECT_TRIGGER, relation,
+    object = list_make1(makeString(name)), extname, remove }`（本片唯一
+    翻译的 `AlterObjectDependsStmt` 形态；FUNCTION/PROCEDURE/ROUTINE/
+    MATERIALIZED VIEW/INDEX 仍为桩经节点门拒绝，文案
+    `ALTER ... DEPENDS ON is not supported`）+ `opt_no` ×2 转直译；
+  - 上游 REL_16_16 **没有** `ALTER TRIGGER … ENABLE|DISABLE` 独立语句
+    （`enable_trigger` 产生式仅被 `AlterEventTrigStmt` 引用；表级启停走
+    `ALTER TABLE … ENABLE/DISABLE TRIGGER`，第二十一片已译）——该形态
+    维持语法错误拒绝（任务书「按 gram.y 实际归属」核对结论）。
+- **`DROP TRIGGER`**：`DROP object_type_name_on_any_name name ON any_name
+  [IF EXISTS]` 两臂转直译（`object_type_name_on_any_name: TRIGGER` 臂 +
+  `DropStmt.objects = list_make1(lappend(any_name, makeString(name)))`，
+  表名段在前、触发器名最后一位；canonical 还原 `DROP TRIGGER <name> ON
+  <tbl>` 书写形态）；POLICY/RULE 两臂维持精确拒绝（文案
+  `only DROP TRIGGER is supported for table-attached object types`）。
+- **`CREATE/DROP RULE`**：`RuleStmt`（mirror 全字段 `replace`/`relation`/
+  `rulename`/`event`/`instead`/`whereClause`/`actions`）+ `RuleActionList`
+  ×3 / `RuleActionMulti` ×2（空语句按上游丢弃）/ `RuleActionStmtOrEmpty`
+  ×2 / `opt_instead` ×3（`ALSO` 与缺省同 AST——canonical 取短形 `DO`；
+  单语句与括号单语句同 AST——canonical 取裸形态）/ `event` ×4
+  （`CMD_{SELECT|UPDATE|DELETE|INSERT}` 判别值经 `<ival>` 通道映射到
+  既有 `ast::CmdType`——与 `MergeWhenClause.commandType` 共用枚举）；
+  动作复用既有 stmt 面（SelectStmt/InsertStmt/UpdateStmt/DeleteStmt/
+  NotifyStmt）；`stmt: RuleStmt` 门改节点门。
+- **EVENT TRIGGER 全族**：
+  - `CreateEventTrigStmt` ×2（无 WHEN / `WHEN event_trigger_when_list`）+
+    `event_trigger_when_list` ×2 + `event_trigger_when_item`
+    （`makeDefElem(ColId, Node::List(Sconst 列表), @1)`）+
+    `event_trigger_value_list` ×2；参数表恒空 `()`（上游同），
+    `EXECUTE FUNCTION|PROCEDURE` 同 AST——canonical 统一 FUNCTION；
+  - `AlterEventTrigStmt` + `enable_trigger` ×4（`TRIGGER_FIRES_ON_ORIGIN`
+    'O' / `TRIGGER_FIRES_ON_REPLICA` 'R' / `TRIGGER_FIRES_ALWAYS` 'A' /
+    `TRIGGER_DISABLED` 'D' 字符码经 `<ival>` 通道——上游 `<chr>` union
+    成员不镜像，D-42 口径）；`stmt: AlterEventTrigStmt` 门改节点门；
+  - `DROP EVENT TRIGGER [IF EXISTS] name[, …] [CASCADE]`：
+    `drop_type_name` EVENT TRIGGER 臂（`ObjectType::EventTrigger`）+
+    `DropStmt` 的 `drop_type_name` 两门扩容（文案改
+    `only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER is supported for
+    name-list object types`；objects 元素为裸 `Node::String`，上游同）。
+- **canonical unparse**（按语法顺序全还原）：`CREATE … TRIGGER` 的
+  多事件按固定顺序 INSERT/DELETE/UPDATE/TRUNCATE 还原（顺序信息上游
+  AST 即不保留——`events1 | events2` 位或）；`FOR EACH STATEMENT` /
+  `NOT DEFERRABLE` / `INITIALLY IMMEDIATE` / `ALSO` 与缺省同 AST →
+  canonical 省略（短形）；`DEFERRABLE INITIALLY IMMEDIATE` 与
+  `DEFERRABLE` 同 AST → 统一 `DEFERRABLE`；触发函数实参数字串取裸数字、
+  其余按标识符/引号形态还原。
+- **`stmt:` 门与保留拒绝**：6 臂改节点门（`AlterEventTrigStmt`/
+  `CreateTrigStmt`/`CreateEventTrigStmt`/`RuleStmt`/`RenameStmt`
+  （文案扩 TRIGGER）/`AlterObjectDependsStmt`）+ `DropStmt` 三对门
+  （`drop_type_name` 两门扩 EVENT TRIGGER + on_any_name 两门转直译）；
+  `CREATE ASSERTION`、`ALTER EVENT TRIGGER RENAME`（`RenameStmt` 门）、
+  `DROP POLICY|RULE … ON …`、`ALTER FUNCTION|… DEPENDS ON` 维持精确拒绝。
+- **帧槽与栈预算（D-41 / D-42）**：全部新译臂走 `actions.rs` 帧槽辅助
+  （透传臂新增 `take_str`/`take_bool`/`take_range`；构造臂
+  `create_trigger`/`create_constraint_trigger`/`trigger_one_event`/
+  `trigger_events_or`/`trigger_transition`/`rule_stmt`/
+  `rule_action_multi_push`/`rule_action_multi_first`/`create_event_trigger`/
+  `event_trigger_when_item`/`alter_event_trigger`/`alter_trigger_depends`/
+  `trigger_rename`/`drop_trigger`/`trigger_func_arg_int`）；**未新增**
+  `CoreYySType` 成员（`%type <defelt> event_trigger_when_item` → `<node>`、
+  `%type <chr> enable_trigger` → `<ival>`，D-42 口径）；`CoreYySType`
+  维持 1,352 B、`Node` 维持 216 B（新增 6 个变体全 Box）。最小线程栈
+  探针：基线 SELECT **2042 KiB**（2028 → +14 KiB / 70 桩转正 + 门臂改写）、
+  本片新构探针：20 实参触发器 2041 KiB、12 语句 RULE 2041 KiB；
+  71 套件全绿（D-44 门禁口径 `RUST_MIN_STACK=8388608`）。
+
+## 5. 覆盖账本（2026-12-14 第二十六片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,846 行**，
+sha256 `d4923e1b4ee7df71d8475d1decebf39f7c21bdc4aa2b0bad7016daa7be6ae53d`；
+生成规则动作臂 2,258 个（本片未新增产生式，门臂改写经 bison 规则归并净相抵；
+`yyerror(` 282 → 284——on_any_name 两门由无条件拒绝改条件放行）；
+其中 **546 条仍是 `TODO(adapt)` 桩**（第二十五片后 616，本片 **−70**）；
 `scripts/pg-stub-reach.py` 可达静默桩维持 **0**。
-本片改写 **79 条桩转正 + 15 条既有臂改写**：**79 条由 `TODO(adapt)` 桩转正**
-（CREATE TYPE 族 5：`DefineStmt` TYPE ×2/`CompositeTypeStmt`/`CreateEnumStmt`/
-`CreateRangeStmt`；COLLATION 族 5：`DefineStmt` COLLATION ×4/
-`AlterCollationStmt`；TS 族 11：`DefineStmt` TS ×4/`AlterTSDictionaryStmt`/
-`AlterTSConfigurationStmt` ×6；enum 族 10：
-`opt_enum_val_list` ×2/`enum_val_list` ×2/`AlterEnumStmt` ×4/
-`opt_if_not_exists` ×2；ALTER TYPE 族 7：`AlterCompositeTypeStmt`/
-`alter_type_cmds` ×2/`alter_type_cmd` ×4；身份列选项族 7：
-`alter_identity_column_option_list` ×2/`alter_identity_column_option` ×4 +
-AT_SetIdentity `alter_table_cmd` 臂；ACCESS METHOD 族 5：`CreateAmStmt`/
-`am_type` ×2/`handler_name` ×2；OpClass 族 17：`CreateOpClassStmt`/
-`opclass_item_list` ×2/`opclass_item` ×5/`opt_default` ×2/`opt_opfamily` ×2/
-`opclass_purpose` ×3/`opt_recheck` ×2；OpFamily 族 7：`CreateOpFamilyStmt`/
-`AlterOpFamilyStmt` ×2/`opclass_drop_list` ×2/`opclass_drop` ×2；
-DROP 族 4：`DropOpClassStmt` ×2/`DropOpFamilyStmt` ×2；`drop_type_name`
-ACCESS METHOD ×1）+ **15 条既有臂改写**（`stmt:` 门 11 臂放行/改节点门
-（AlterCollationStmt/AlterEnumStmt/AlterCompositeTypeStmt/
-AlterTSConfigurationStmt/AlterTSDictionaryStmt/CreateAmStmt/CreateOpClassStmt/
-CreateOpFamilyStmt/AlterOpFamilyStmt 裸→门/DropOpClassStmt/DropOpFamilyStmt）+
-`stmt: DefineStmt` 门改纯节点门 + `DropStmt` `drop_type_name` 两门扩
-ACCESS METHOD + `DropStmt` 门文案 `only DROP SCHEMA/ACCESS METHOD is
-supported for name-list object types`）。逐臂要点见 §4.24。
+本片改写 **70 条桩转正 + 8 条既有臂改写**：**70 条由 `TODO(adapt)` 桩转正**
+（CREATE TRIGGER 族 37：`CreateTrigStmt` ×2/`TriggerActionTime` ×3/
+`TriggerEvents` ×2/`TriggerOneEvent` ×5/`TriggerReferencing` ×2/
+`TriggerTransitions` ×2/`TriggerTransition`/`TransitionOldOrNew` ×2/
+`TransitionRowOrTable` ×2/`TransitionRelName`/`TriggerForSpec` ×2/
+`TriggerForType` ×2/`TriggerWhen` ×2/`TriggerFuncArgs` ×3/
+`TriggerFuncArg` ×4/`OptConstrFromTable` ×2；EVENT TRIGGER 族 12：
+`CreateEventTrigStmt` ×2/`event_trigger_when_list` ×2/
+`event_trigger_when_item`/`event_trigger_value_list` ×2/
+`AlterEventTrigStmt`/`enable_trigger` ×4；RULE 族 15：`RuleStmt`/
+`RuleActionList` ×3/`RuleActionMulti` ×2/`RuleActionStmtOrEmpty` ×2/
+`event` ×4/`opt_instead` ×3；ALTER TRIGGER 2：`RenameStmt` TRIGGER 臂/
+`AlterObjectDependsStmt` TRIGGER 臂；DROP 族 2：`drop_type_name` EVENT
+TRIGGER 臂/`object_type_name_on_any_name` TRIGGER 臂；`opt_no` ×2）+
+**8 条既有臂改写**（`stmt:` 门 6 臂放行/改节点门（AlterEventTrigStmt/
+CreateTrigStmt/CreateEventTrigStmt/RuleStmt/RenameStmt（文案扩 TRIGGER）/
+AlterObjectDependsStmt）+ `DropStmt` `drop_type_name` 两门扩 EVENT TRIGGER
+（文案更新）+ `DropStmt` on_any_name 两门由无条件拒绝转条件放行）。
+逐臂要点见 §4.25。
+
+第二十五片（对照基线）：`parser_gen.rs` 59,790 行，
+sha256 `3cbab9f5252e77fca1894349ee4f8857e11deb530b24aff6a9eb0749eada4767`；
+生成规则动作臂 2,258 个（总 match 臂 2,388）；其中 **616 条仍是
+`TODO(adapt)` 桩**（第二十四片后 695，该片 **−79**）；可达静默桩 **0**。
+该片改写 **79 条桩转正 + 15 条既有臂改写**（CREATE TYPE 族 5 / COLLATION
+族 5 / TS 族 11 / enum 族 10 / ALTER TYPE 族 7 / 身份列选项族 7 / ACCESS
+METHOD 族 5 / OpClass 族 17 / OpFamily 族 7 / DROP 族 4 / `drop_type_name`
+ACCESS METHOD ×1 + `stmt:` 门 11 臂 + `DefineStmt` 门纯节点化 +
+`DropStmt` 两门扩 ACCESS METHOD）。
 
 第二十四片（对照基线）：`parser_gen.rs` 59,707 行，
 sha256 `fc5a6af684d78834bc9079a94fcd9b0fd2e2fed82a521ec89f4e3d78c5065539`；
@@ -2729,7 +2868,7 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条）
 
 第二十五片转正 79 桩（逐臂要点见 §4.24；`%type <chr> am_type` → `<ival>`、
 `%type <defelt> alter_identity_column_option` → `<node>`，未新增 union
@@ -3333,7 +3472,26 @@ D-41）。
 | `object_type_any_name` 的 SEQUENCE / `drop_type_name` 的 SCHEMA / `OptTemp` ×7 | 9 | DROP SEQUENCE / DROP SCHEMA 转正；`'t'/'u'`（GLOBAL WARNING 丢弃，D-41） |
 | `stmt:` 拒绝门 ×90 | 90（新臂） | 未译 utility/DDL 在入口显式拒绝，不再静默空语句（清单见 §4.19） |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩），不计入已翻译）
+#### 第二十六片新增直译（70 条桩转正 + 8 条门臂改写）
+
+| 产生式族 | 条数 | 要点 |
+|---|---|---|
+| `CreateTrigStmt` ×2 | 2 | mirror `parsenodes.h` REL_16_16 全字段；events/columns 经 `list_make2(makeInteger(bits), cols)` 协议展开；约束形态 `processCASbits` 镜像（NOT VALID / NO INHERIT 沿用 `process_cas_bits` 显式拒绝口径，DEVIATIONS D-42 占位符同形） |
+| `TriggerActionTime` ×3 | 3 | `TRIGGER_TYPE_{BEFORE|AFTER|INSTEAD}` 位标志（`<ival>` 通道） |
+| `TriggerEvents` ×2 / `TriggerOneEvent` ×5 | 7 | OR 臂位或合并 + 上游同文案 `duplicate trigger events specified`（`parser_yyerror` 无位置）；INSERT/DELETE/UPDATE[` OF columnList`]/TRUNCATE |
+| `TriggerReferencing` ×2 / `TriggerTransitions` ×2 / `TriggerTransition` / `TransitionOldOrNew` ×2 / `TransitionRowOrTable` ×2 / `TransitionRelName` | 9 | `TriggerTransition` 节点（`name`/`isNew`/`isTable`；ROW/TABLE 均须显式拼写，上游同） |
+| `TriggerForSpec` ×2 / `TriggerForType` ×2 | 4 | 缺省 STATEMENT——AST 与显式 `FOR [EACH] STATEMENT` 同形 |
+| `TriggerWhen` ×2 | 2 | `WHEN (a_expr)` / EMPTY → `Node::Empty` |
+| `TriggerFuncArgs` ×3 / `TriggerFuncArg` ×4 | 7 | Iconst `psprintf("%d")` 十进制串 / FCONST / Sconst / ColLabel 同为 `Node::String` |
+| `OptConstrFromTable` ×2 | 2 | `<range>` 通道零值（relname 空）承载上游 NULL；`FROM qualified_name` → `constrrel` |
+| `CreateEventTrigStmt` ×2 / `event_trigger_when_list` ×2 / `event_trigger_when_item` / `event_trigger_value_list` ×2 | 7 | `whenclause` 为 `DefElem(ColId, Node::List(Sconst 列表))` 列表；`FUNCTION_or_PROCEDURE` 同 AST |
+| `AlterEventTrigStmt` / `enable_trigger` ×4 | 5 | `tgenabled` 字符码 'O'/'R'/'D'/'A'（`<chr>`→`<ival>`，D-42）；门改节点门 |
+| `RuleStmt` / `RuleActionList` ×3 / `RuleActionMulti` ×2 / `RuleActionStmtOrEmpty` ×2 / `event` ×4 / `opt_instead` ×3 | 15 | `RuleStmt` mirror 全字段；`event` 判别值映射既有 `ast::CmdType`；空语句按上游丢弃；`ALSO` 与缺省同 AST |
+| `ALTER TRIGGER … RENAME TO`（`RenameStmt` 臂） | 1 | `renameType = OBJECT_TRIGGER`；门文案扩 TRIGGER |
+| `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION`（`AlterObjectDependsStmt` 臂）+ `opt_no` ×2 | 3 | 本片唯一翻译的 `AlterObjectDependsStmt` 形态；其余 5 臂仍桩经节点门拒绝 |
+| `drop_type_name` EVENT TRIGGER 臂 / `object_type_name_on_any_name` TRIGGER 臂 | 2 | `ObjectType::{EventTrigger|Trigger}`；DROP TRIGGER 的 objects = `lappend(any_name, makeString(name))` |
+
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -3368,7 +3526,7 @@ D-41）。
 | 584 `ExistingIndex: USING INDEX name` | 1 | `USING INDEX is not supported` |
 | 695 `create_generic_options: OPTIONS (…)` | 1 | `OPTIONS is not supported` |
 | 800 `ConstraintAttributeSpec` 非空形态 | 1 | `constraint attributes are not supported`（锚属性） |
-| 893–902 中其余 8 条 `DropStmt`（`drop_type_name` / `TYPE` / `DOMAIN` 等） | 8 | `only DROP TABLE/VIEW/INDEX/SEQUENCE is supported`（`object_type_any_name` 两臂，第二十片扩 SEQUENCE）/`only DROP SCHEMA is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA）/其余维持旧文案（锚对象类型关键字） |
+| 893–902 中其余 6 条 `DropStmt`（`TYPE` / `DOMAIN` / `object_type_any_name` 剩余等） | 6 | `only DROP TABLE/VIEW/INDEX/SEQUENCE is supported`（`object_type_any_name` 两臂，第二十片扩 SEQUENCE）/`only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA、第二十五片扩 ACCESS METHOD、第二十六片扩 EVENT TRIGGER）/其余维持旧文案（锚对象类型关键字；`object_type_name_on_any_name` 两门第二十六片起条件放行 TRIGGER，POLICY/RULE 精确拒绝 `only DROP TRIGGER is supported for table-attached object types`） |
 | 1082 `index_elem_options` 第二形态（opclass + reloptions） | 1 | `index operator class is not supported` |
 | 372 `opt_reloptions: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
 | 1184 `opt_definition: WITH definition` | 1 | `WITH storage parameters are not supported` |
@@ -3702,6 +3860,14 @@ D-41）。
 | `AlterOperatorStmt` | `ALTER OPERATOR op(l, r) SET (k = v\|NONE, …)` | 第二十四片；`arg = Empty` 还原 `= NONE`；`NONE` 操作数还原一元签名 |
 | `CreateCastStmt` / `CreateTransformStmt` | `CREATE CAST (s AS t) {WITH FUNCTION f\|WITHOUT FUNCTION\|WITH INOUT} [AS IMPLICIT\|ASSIGNMENT]` / `CREATE [OR REPLACE] TRANSFORM FOR t LANGUAGE l (FROM SQL …, TO SQL …)` | 第二十四片；`TO SQL, FROM SQL` canonical 归一为 `FROM SQL` 在前 |
 | `DropStmt`（FUNCTION / PROCEDURE / ROUTINE / AGGREGATE / OPERATOR / CAST / TRANSFORM） | `DROP … [IF EXISTS] … [CASCADE]` | 第二十四片；`RESTRICT` 省略；`DROP AGGREGATE` 的 ordered-set 签名按上游 `ObjectWithArgs` 归一为逗号列表 |
+| `CreateTrigStmt` | `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER name {BEFORE\|AFTER\|INSTEAD OF} {INSERT\|DELETE\|UPDATE [OF cols]\|TRUNCATE}[ OR …] ON tbl [FROM rel] [DEFERRABLE [INITIALLY DEFERRED]] [REFERENCING {NEW\|OLD} {TABLE\|ROW} [AS] n …] [FOR EACH ROW] [WHEN (expr)] EXECUTE FUNCTION f(args)` | 第二十六片；多事件按固定顺序还原（位或无序）；`FOR EACH STATEMENT`/`NOT DEFERRABLE`/`INITIALLY IMMEDIATE`/`ALSO` 与缺省同 AST 省略；实参数字串裸写、其余 ident 引号口径 |
+| `RenameStmt { OBJECT_TRIGGER }` | `ALTER TRIGGER name ON tbl RENAME TO new` | 第二十六片；书写顺序先触发器名再 ON 表 |
+| `AlterObjectDependsStmt` | `ALTER TRIGGER name ON tbl [NO] DEPENDS ON EXTENSION ext` | 第二十六片（仅 TRIGGER 形态） |
+| `DropStmt`（TRIGGER） | `DROP TRIGGER [IF EXISTS] name ON tbl [CASCADE]` | 第二十六片；objects = `[List(tbl…, name)]` 还原书写形态 |
+| `RuleStmt` | `CREATE [OR REPLACE] RULE name AS ON {SELECT\|INSERT\|UPDATE\|DELETE} TO tbl [WHERE expr] DO [INSTEAD] {NOTHING\|stmt\|(stmt; …)}` | 第二十六片；`ALSO` 与缺省同 AST 省略（短形 `DO`）；单语句与括号单语句同 AST 取裸形态；空语句丢弃 |
+| `CreateEventTrigStmt` | `CREATE EVENT TRIGGER name ON event [WHEN tag IN ('v', …) [AND …]] EXECUTE FUNCTION f()` | 第二十六片；`PROCEDURE` 同 AST 统一 FUNCTION；参数表恒 `()` |
+| `AlterEventTrigStmt` | `ALTER EVENT TRIGGER name {ENABLE\|DISABLE\|ENABLE ALWAYS\|ENABLE REPLICA}` | 第二十六片；`tgenabled` 字符码还原 |
+| `DropStmt`（EVENT TRIGGER） | `DROP EVENT TRIGGER [IF EXISTS] name[, …] [CASCADE]` | 第二十六片；objects 为裸 `Node::String`（上游同） |
 
 ## 6. 新增规则的验证清单
 
@@ -3763,4 +3929,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_func_aggr_cast_roundtrip'
 # 28) 第二十五片 golden（CREATE TYPE 五形态/ALTER TYPE enum+attribute 全族/CREATE·ALTER COLLATION/TEXT SEARCH 全族/ACCESS METHOD/OpClass·OpFamily/身份列选项族 + 负例 span + 体积断言）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_type_enum_pa8_roundtrip'
+# 29) 第二十六片 golden（CREATE [OR REPLACE] [CONSTRAINT] TRIGGER 全族/ALTER·DROP TRIGGER/CREATE RULE 五形态/CREATE·ALTER·DROP EVENT TRIGGER + 负例 span + 体积断言）
+bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_trigger_rule_pa8_roundtrip'
 ```

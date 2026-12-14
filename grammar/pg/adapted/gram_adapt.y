@@ -125,8 +125,13 @@ use crate::dialect::pg::ast;
 %type <node>	TriggerTransition
 
 %type <list>	event_trigger_when_list event_trigger_value_list
-%type <defelt>	event_trigger_when_item
-%type <chr>		enable_trigger
+/* 第二十六片：event_trigger_when_item 恒产出 DefElem 节点，走既有
+ * <node> 通道（上游 <defelt> 不加 union 成员——D-42 口径）。 */
+%type <node>	event_trigger_when_item
+/* 第二十六片：enable_trigger 恒产出 TRIGGER_FIRES_* / TRIGGER_DISABLED
+ * 字符码（'O'/'R'/'D'/'A'），走既有 <ival> 通道（上游 <chr> 不加 union
+ * 成员——D-42 口径）。 */
+%type <ival>	enable_trigger
 
 %type <str>		copy_file_name
 				access_method_clause attr_name
@@ -763,9 +768,13 @@ toplevel_stmt:
 
 stmt:
 			AlterEventTrigStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER EVENT TRIGGER is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十六片起直译（ALTER EVENT TRIGGER ENABLE|DISABLE|ENABLE ALWAYS|REPLICA）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterEventTrigStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER EVENT TRIGGER is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterCollationStmt {
 // 第二十五片起直译（ALTER COLLATION … REFRESH VERSION）。
@@ -832,9 +841,14 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 				| AlterObjectDependsStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER ... DEPENDS ON is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十六片起支持 ALTER TRIGGER … [NO] DEPENDS ON EXTENSION（唯一翻译的
+// 形态；FUNCTION/PROCEDURE/ROUTINE/MATERIALIZED VIEW/INDEX 仍为桩经此门拒绝）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterObjectDependsStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER ... DEPENDS ON is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 				| AlterObjectSchemaStmt {
 yyerror(&yyflocs[(1) - 1], "ALTER ... SET SCHEMA is not supported");
@@ -1091,14 +1105,22 @@ $$ = ast::Node::Empty;
 }
 				| CreateTransformStmt
 				| CreateTrigStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE TRIGGER is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十六片起直译（CREATE [OR REPLACE] [CONSTRAINT] TRIGGER 全族）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateTrigStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE TRIGGER is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreateEventTrigStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE EVENT TRIGGER is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十六片起直译（CREATE EVENT TRIGGER 全族）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateEventTrigStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE EVENT TRIGGER is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreateRoleStmt {
 yyerror(&yyflocs[(1) - 1], "CREATE ROLE is not supported");
@@ -1239,11 +1261,12 @@ $$ = ast::Node::Empty;
 				| RemoveFuncStmt
 				| RemoveOperStmt
 				| RenameStmt {
-// 仅 ALTER TABLE/VIEW 的 RENAME TO/RENAME COLUMN 已翻译；其余重命名形态的
-// 动作桩返回 Node::Empty，在此显式拒绝。
+// ALTER TABLE/VIEW（含 COLUMN/CONSTRAINT）与第二十六片的
+// ALTER TRIGGER … RENAME TO 已翻译；其余重命名形态的动作桩返回
+// Node::Empty，在此显式拒绝。
 let node: ast::Node = $1;
 if !matches!(node, ast::Node::RenameStmt(_)) {
-    yyerror(&yyflocs[(1) - 1], "only ALTER TABLE/VIEW RENAME is supported");
+    yyerror(&yyflocs[(1) - 1], "only ALTER TABLE/VIEW/TRIGGER RENAME is supported");
     YYERROR();
 }
 $$ = node;
@@ -1259,9 +1282,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| RuleStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE RULE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十六片起直译（CREATE [OR REPLACE] RULE 全族）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::RuleStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE RULE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| SecLabelStmt {
 yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported");
@@ -8339,7 +8366,7 @@ CreateTrigStmt:
 // C: 					n->constrrel = NULL;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_trigger(&mut yyframe, 2, 4, 5, 6, 8, 9, 10, 11, 14, 16);
 }
 		  | CREATE opt_or_replace CONSTRAINT TRIGGER name AFTER TriggerEvents ON
 			qualified_name OptConstrFromTable ConstraintAttributeSpec
@@ -8371,22 +8398,28 @@ CreateTrigStmt:
 // C: 					n->constrrel = $10;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::create_constraint_trigger(&mut yyframe, 2, 5, 7, 9, 10, 11, 15, 18, 20) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(11) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 		;
 
 TriggerActionTime:
 			BEFORE								{
 // C:  $$ = TRIGGER_TYPE_BEFORE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::TRIGGER_TYPE_BEFORE as i64;
 }
 			| AFTER								{
 // C:  $$ = TRIGGER_TYPE_AFTER;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::TRIGGER_TYPE_AFTER as i64;
 }
 			| INSTEAD OF						{
 // C:  $$ = TRIGGER_TYPE_INSTEAD;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::TRIGGER_TYPE_INSTEAD as i64;
 }
 		;
 
@@ -8394,7 +8427,7 @@ TriggerEvents:
 			TriggerOneEvent
 				{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 1);
 }
 			| TriggerEvents OR TriggerOneEvent
 				{
@@ -8416,7 +8449,13 @@ TriggerEvents:
 // C: 					$$ = list_make2(makeInteger(events1 | events2),
 // C: 									list_concat(columns1, columns2));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::trigger_events_or(&mut yyframe, 1, 3) {
+    Ok(list) => $$ = list,
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 		;
 
@@ -8424,49 +8463,49 @@ TriggerOneEvent:
 			INSERT
 				{
 // C:  $$ = list_make2(makeInteger(TRIGGER_TYPE_INSERT), NIL);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::trigger_one_event(&mut yyframe, ast::TRIGGER_TYPE_INSERT, None);
 }
 			| DELETE_P
 				{
 // C:  $$ = list_make2(makeInteger(TRIGGER_TYPE_DELETE), NIL);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::trigger_one_event(&mut yyframe, ast::TRIGGER_TYPE_DELETE, None);
 }
 			| UPDATE
 				{
 // C:  $$ = list_make2(makeInteger(TRIGGER_TYPE_UPDATE), NIL);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::trigger_one_event(&mut yyframe, ast::TRIGGER_TYPE_UPDATE, None);
 }
 			| UPDATE OF columnList
 				{
 // C:  $$ = list_make2(makeInteger(TRIGGER_TYPE_UPDATE), $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::trigger_one_event(&mut yyframe, ast::TRIGGER_TYPE_UPDATE, Some(3));
 }
 			| TRUNCATE
 				{
 // C:  $$ = list_make2(makeInteger(TRIGGER_TYPE_TRUNCATE), NIL);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::trigger_one_event(&mut yyframe, ast::TRIGGER_TYPE_TRUNCATE, None);
 }
 		;
 
 TriggerReferencing:
 			REFERENCING TriggerTransitions			{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 2);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 TriggerTransitions:
 			TriggerTransition						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| TriggerTransitions TriggerTransition	{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 		;
 
@@ -8481,25 +8520,25 @@ TriggerTransition:
 // C: 					n->isTable = $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::trigger_transition(&mut yyframe, 1, 2, 4);
 }
 		;
 
 TransitionOldOrNew:
 			NEW										{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| OLD									{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 TransitionRowOrTable:
 			TABLE									{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			/*
 			 * According to the standard, lack of a keyword here implies ROW.
@@ -8511,14 +8550,14 @@ TransitionRowOrTable:
 			 */
 			| ROW									{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 TransitionRelName:
 			ColId									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_str(&mut yyframe, 1);
 }
 		;
 
@@ -8528,7 +8567,7 @@ TriggerForSpec:
 
 // C: 					$$ = $3;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_bool(&mut yyframe, 3);
 }
 			| /* EMPTY */
 				{
@@ -8539,7 +8578,7 @@ TriggerForSpec:
 // C: 					 */
 // C: 					$$ = false;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -8551,22 +8590,22 @@ TriggerForOptEach:
 TriggerForType:
 			ROW										{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| STATEMENT								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
 TriggerWhen:
 			WHEN '(' a_expr ')'						{
 // C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 3);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -8578,15 +8617,15 @@ FUNCTION_or_PROCEDURE:
 TriggerFuncArgs:
 			TriggerFuncArg							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| TriggerFuncArgs ',' TriggerFuncArg	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -8596,30 +8635,31 @@ TriggerFuncArg:
 
 // C: 					$$ = (Node *) makeString(psprintf("%d", $1));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::trigger_func_arg_int(&mut yyframe, 1);
 }
 			| FCONST								{
 // C:  $$ = (Node *) makeString($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::String(crate::dialect::pg::actions::take_str(&mut yyframe, 1));
 }
 			| Sconst								{
 // C:  $$ = (Node *) makeString($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::String(crate::dialect::pg::actions::take_str(&mut yyframe, 1));
 }
 			| ColLabel								{
 // C:  $$ = (Node *) makeString($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::String(crate::dialect::pg::actions::take_str(&mut yyframe, 1));
 }
 		;
 
 OptConstrFromTable:
 			FROM qualified_name						{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_range(&mut yyframe, 2);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// <range> 通道无 Option：零值（relname 空）= 上游 NULL 哨兵。
+$$ = ast::RangeVar::default();
 }
 		;
 
@@ -8725,7 +8765,7 @@ CreateEventTrigStmt:
 // C: 					n->funcname = $9;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_event_trigger(&mut yyframe, 4, 6, None, 9);
 }
 		  | CREATE EVENT TRIGGER name ON ColLabel
 			WHEN event_trigger_when_list
@@ -8740,7 +8780,7 @@ CreateEventTrigStmt:
 // C: 					n->funcname = $11;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_event_trigger(&mut yyframe, 4, 6, Some(8), 11);
 }
 		;
 
@@ -8748,12 +8788,12 @@ event_trigger_when_list:
 		  event_trigger_when_item
 			{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 		| event_trigger_when_list AND event_trigger_when_item
 			{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -8761,7 +8801,7 @@ event_trigger_when_item:
 		ColId IN_P '(' event_trigger_value_list ')'
 			{
 // C:  $$ = makeDefElem($1, (Node *) $4, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::event_trigger_when_item(&mut yyframe, 1, 4, (@1).first as i32);
 }
 		;
 
@@ -8769,12 +8809,12 @@ event_trigger_value_list:
 		  SCONST
 			{
 // C:  $$ = list_make1(makeString($1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_str(&mut yyframe, 1);
 }
 		| event_trigger_value_list ',' SCONST
 			{
 // C:  $$ = lappend($1, makeString($3));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push_str(&mut yyframe, 1, 3);
 }
 		;
 
@@ -8788,26 +8828,26 @@ AlterEventTrigStmt:
 // C: 					n->tgenabled = $5;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_event_trigger(&mut yyframe, 4, 5);
 }
 		;
 
 enable_trigger:
 			ENABLE_P					{
 // C:  $$ = TRIGGER_FIRES_ON_ORIGIN;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::TRIGGER_FIRES_ON_ORIGIN;
 }
 			| ENABLE_P REPLICA			{
 // C:  $$ = TRIGGER_FIRES_ON_REPLICA;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::TRIGGER_FIRES_ON_REPLICA;
 }
 			| ENABLE_P ALWAYS			{
 // C:  $$ = TRIGGER_FIRES_ALWAYS;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::TRIGGER_FIRES_ALWAYS;
 }
 			| DISABLE_P					{
 // C:  $$ = TRIGGER_DISABLED;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::TRIGGER_DISABLED;
 }
 		;
 
@@ -9690,10 +9730,15 @@ $$ = ast::Node::DropStmt(Box::new(n));
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 let remove_type: ast::ObjectType = $2;
-if !matches!(remove_type, ast::ObjectType::Schema | ast::ObjectType::AccessMethod) {
+if !matches!(
+    remove_type,
+    ast::ObjectType::Schema
+        | ast::ObjectType::AccessMethod
+        | ast::ObjectType::EventTrigger
+) {
     // drop_type_name 其余对象（EXTENSION/LANGUAGE/PUBLICATION/SERVER/…
     // 本片未译：显式拒绝，不静默丢。
-    yyerror(&yyflocs[(2) - 1], "only DROP SCHEMA/ACCESS METHOD is supported for name-list object types");
+    yyerror(&yyflocs[(2) - 1], "only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER is supported for name-list object types");
     YYERROR();
 }
 let mut n = ast::DropStmt::default();
@@ -9716,8 +9761,15 @@ $$ = ast::Node::DropStmt(Box::new(n));
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 let remove_type: ast::ObjectType = $2;
-if !matches!(remove_type, ast::ObjectType::Schema | ast::ObjectType::AccessMethod) {
-    yyerror(&yyflocs[(2) - 1], "only DROP SCHEMA/ACCESS METHOD is supported for name-list object types");
+if !matches!(
+    remove_type,
+    ast::ObjectType::Schema
+        | ast::ObjectType::AccessMethod
+        | ast::ObjectType::EventTrigger
+) {
+    // drop_type_name 其余对象（EXTENSION/LANGUAGE/PUBLICATION/SERVER/…
+    // 本片未译：显式拒绝，不静默丢。
+    yyerror(&yyflocs[(2) - 1], "only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER is supported for name-list object types");
     YYERROR();
 }
 let mut n = ast::DropStmt::default();
@@ -9739,8 +9791,13 @@ $$ = ast::Node::DropStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
-YYERROR();
+// 第二十六片起支持 DROP TRIGGER … ON …；POLICY/RULE 仍显式拒绝。
+let obj_type: ast::ObjectType = $2;
+if obj_type != ast::ObjectType::Trigger {
+    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER is supported for table-attached object types");
+    YYERROR();
+}
+$$ = crate::dialect::pg::actions::drop_trigger(&mut yyframe, 3, 5, false, 6);
 }
 			| DROP object_type_name_on_any_name IF_P EXISTS name ON any_name opt_drop_behavior
 				{
@@ -9753,8 +9810,12 @@ YYERROR();
 // C: 					n->missing_ok = true;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
-YYERROR();
+let obj_type: ast::ObjectType = $2;
+if obj_type != ast::ObjectType::Trigger {
+    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER is supported for table-attached object types");
+    YYERROR();
+}
+$$ = crate::dialect::pg::actions::drop_trigger(&mut yyframe, 5, 7, true, 8);
 }
 			| DROP TYPE_P type_name_list opt_drop_behavior
 				{
@@ -9944,7 +10005,7 @@ $$ = ast::ObjectType::AccessMethod;
 }
 			| EVENT TRIGGER							{
 // C:  $$ = OBJECT_EVENT_TRIGGER;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::EventTrigger;
 }
 			| EXTENSION								{
 // C:  $$ = OBJECT_EXTENSION;
@@ -9984,7 +10045,7 @@ object_type_name_on_any_name:
 }
 			| TRIGGER								{
 // C:  $$ = OBJECT_TRIGGER;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Trigger;
 }
 		;
 
@@ -14084,7 +14145,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::trigger_rename(&mut yyframe, 3, 5, 8);
 }
 			| ALTER EVENT TRIGGER name RENAME TO name
 				{
@@ -14305,7 +14366,7 @@ AlterObjectDependsStmt:
 // C: 					n->remove = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_trigger_depends(&mut yyframe, 3, 5, 6, 10);
 }
 			| ALTER MATERIALIZED VIEW qualified_name opt_no DEPENDS ON EXTENSION name
 				{
@@ -14337,11 +14398,11 @@ AlterObjectDependsStmt:
 
 opt_no:		NO				{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /* EMPTY */	{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -15545,22 +15606,22 @@ RuleStmt:	CREATE opt_or_replace RULE name AS
 // C: 					n->actions = $13;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rule_stmt(&mut yyframe, 2, 4, 7, 9, 10, 12, 13);
 }
 		;
 
 RuleActionList:
 			NOTHING									{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 			| RuleActionStmt						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| '(' RuleActionMulti ')'				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 2);
 }
 		;
 
@@ -15573,7 +15634,7 @@ RuleActionMulti:
 // C: 				  else
 // C: 					$$ = $1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rule_action_multi_push(&mut yyframe, 1, 3);
 }
 			| RuleActionStmtOrEmpty
 				{
@@ -15582,7 +15643,7 @@ RuleActionMulti:
 // C: 				  else
 // C: 					$$ = NIL;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rule_action_multi_first(&mut yyframe, 1);
 }
 		;
 
@@ -15597,44 +15658,44 @@ RuleActionStmt:
 RuleActionStmtOrEmpty:
 			RuleActionStmt							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 1);
 }
 			|	/*EMPTY*/							{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
 event:		SELECT									{
 // C:  $$ = CMD_SELECT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 1; // CMD_SELECT（nodes.h 判别值）
 }
 			| UPDATE								{
 // C:  $$ = CMD_UPDATE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 2; // CMD_UPDATE
 }
 			| DELETE_P								{
 // C:  $$ = CMD_DELETE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 4; // CMD_DELETE
 }
 			| INSERT								{
 // C:  $$ = CMD_INSERT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = 3; // CMD_INSERT
 }
 		 ;
 
 opt_instead:
 			INSTEAD									{
 // C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| ALSO									{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 			| /*EMPTY*/								{
 // C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 

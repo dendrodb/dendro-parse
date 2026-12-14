@@ -514,7 +514,11 @@
   `CHECK constraints cannot be DEFERRABLE` 修正为上游原文
   `CHECK constraints cannot be marked DEFERRABLE`（占位符同形：
   `{UNIQUE|PRIMARY KEY|EXCLUDE|FOREIGN KEY} constraints cannot be marked
-  {NOT VALID|NO INHERIT|DEFERRABLE}`）。
+  {NOT VALID|NO INHERIT|DEFERRABLE}`；第二十六片起约束触发器（CONSTRAINT
+  TRIGGER）加入同形——上游对 TRIGGER 传 `valid = NULL` / `no_inherit =
+  NULL` 时静默忽略 `NOT VALID` / `NO INHERIT`，本镜像沿用
+  `process_cas_bits` 显式拒绝（`TRIGGER constraints cannot be marked
+  {NOT VALID|NO INHERIT}`），不静默丢属性）。
 - **`create_as_target`（CTAS 目标）补落位**：子规则
   （`table_access_method_clause`/`OnCommitOption`/`OptTableSpace`）转直译
   后，CTAS 目标的 `USING am`/`ON COMMIT …`/`TABLESPACE ts` 不再被拒绝臂
