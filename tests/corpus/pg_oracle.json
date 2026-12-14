@@ -6676,6 +6676,311 @@
    "sql": "COMMENT ON ROLE r1 IS 'x'",
    "verdict": "exec-error",
    "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "CREATE DATABASE db1",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE DATABASE db1 OWNER 'u1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE DATABASE db1 OWNER 'u1' ENCODING 'UTF8' TEMPLATE 'template0' TABLESPACE 'ts1' CONNECTION LIMIT 10 LOCATION '/data/db1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE DATABASE db1 lc_collate 'C' lc_ctype 'C'",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE DATABASE db1 ALLOW_CONNECTIONS 'true' ISTRUE 'true' ISFALSE 'false'",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE DATABASE db1 ALLOW_CONNECTIONS DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "ALTER DATABASE db1 OWNER 'u1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  option \"owner\" not recognized"
+  },
+  {
+   "sql": "ALTER DATABASE db1 SET TABLESPACE ts2",
+   "verdict": "exec-error",
+   "message": "ERROR:  ALTER DATABASE SET TABLESPACE cannot run inside a transaction block"
+  },
+  {
+   "sql": "ALTER DATABASE db1 SET search_path TO 'public'",
+   "verdict": "exec-error",
+   "message": "ERROR:  database \"db1\" does not exist"
+  },
+  {
+   "sql": "ALTER DATABASE db1 RESET search_path",
+   "verdict": "exec-error",
+   "message": "ERROR:  database \"db1\" does not exist"
+  },
+  {
+   "sql": "ALTER DATABASE db1 RESET ALL",
+   "verdict": "exec-error",
+   "message": "ERROR:  database \"db1\" does not exist"
+  },
+  {
+   "sql": "ALTER DATABASE db1 REFRESH COLLATION VERSION",
+   "verdict": "exec-error",
+   "message": "ERROR:  database \"db1\" does not exist"
+  },
+  {
+   "sql": "DROP DATABASE db1",
+   "verdict": "exec-error",
+   "message": "ERROR:  DROP DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "DROP DATABASE IF EXISTS db1",
+   "verdict": "exec-error",
+   "message": "ERROR:  DROP DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "DROP DATABASE db1 (FORCE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  DROP DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE TABLESPACE ts1 LOCATION '/data/ts1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE TABLESPACE cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE TABLESPACE ts1 OWNER r1 LOCATION '/data/ts1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE TABLESPACE cannot run inside a transaction block"
+  },
+  {
+   "sql": "DROP TABLESPACE ts1",
+   "verdict": "exec-error",
+   "message": "ERROR:  DROP TABLESPACE cannot run inside a transaction block"
+  },
+  {
+   "sql": "DROP TABLESPACE IF EXISTS ts1",
+   "verdict": "exec-error",
+   "message": "ERROR:  DROP TABLESPACE cannot run inside a transaction block"
+  },
+  {
+   "sql": "ALTER TABLESPACE ts1 SET (fillfactor = 70)",
+   "verdict": "exec-error",
+   "message": "ERROR:  tablespace \"ts1\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLESPACE ts1 RESET (fillfactor)",
+   "verdict": "exec-error",
+   "message": "ERROR:  tablespace \"ts1\" does not exist"
+  },
+  {
+   "sql": "CREATE STATISTICS s1 ON a, b FROM t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE STATISTICS s.t1 (dependencies, ndistinct) ON a, b FROM t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE STATISTICS IF NOT EXISTS s1 ON a FROM t1, t2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE STATISTICS s1 ON (a + b), f(x) FROM t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "ALTER STATISTICS s1 SET STATISTICS 42",
+   "verdict": "exec-error",
+   "message": "ERROR:  statistics object \"s1\" does not exist"
+  },
+  {
+   "sql": "ALTER STATISTICS IF EXISTS s.t1 SET STATISTICS -1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP STATISTICS s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  statistics object \"s1\" does not exist"
+  },
+  {
+   "sql": "DROP STATISTICS IF EXISTS s.t1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CHECKPOINT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "LOAD '/usr/lib/demo.so'",
+   "verdict": "exec-error",
+   "message": "ERROR:  could not access file \"/usr/lib/demo.so\": No such file or directory"
+  },
+  {
+   "sql": "CLUSTER",
+   "verdict": "exec-error",
+   "message": "ERROR:  CLUSTER cannot run inside a transaction block"
+  },
+  {
+   "sql": "CLUSTER VERBOSE",
+   "verdict": "exec-error",
+   "message": "ERROR:  CLUSTER cannot run inside a transaction block"
+  },
+  {
+   "sql": "CLUSTER t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CLUSTER (\"verbose\") t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CLUSTER t1 USING i1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CLUSTER (\"verbose\") t1 USING i1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "REINDEX TABLE t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "REINDEX INDEX i1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"i1\" does not exist"
+  },
+  {
+   "sql": "REINDEX TABLE CONCURRENTLY t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  REINDEX CONCURRENTLY cannot run inside a transaction block"
+  },
+  {
+   "sql": "REINDEX INDEX CONCURRENTLY i1",
+   "verdict": "exec-error",
+   "message": "ERROR:  REINDEX CONCURRENTLY cannot run inside a transaction block"
+  },
+  {
+   "sql": "REINDEX SCHEMA s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  REINDEX SCHEMA cannot run inside a transaction block"
+  },
+  {
+   "sql": "REINDEX SCHEMA CONCURRENTLY s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  REINDEX CONCURRENTLY cannot run inside a transaction block"
+  },
+  {
+   "sql": "REINDEX DATABASE db1",
+   "verdict": "exec-error",
+   "message": "ERROR:  REINDEX DATABASE cannot run inside a transaction block"
+  },
+  {
+   "sql": "REINDEX DATABASE CONCURRENTLY db1",
+   "verdict": "exec-error",
+   "message": "ERROR:  REINDEX CONCURRENTLY cannot run inside a transaction block"
+  },
+  {
+   "sql": "REINDEX SYSTEM",
+   "verdict": "exec-error",
+   "message": "ERROR:  REINDEX SYSTEM cannot run inside a transaction block"
+  },
+  {
+   "sql": "REINDEX SYSTEM CONCURRENTLY",
+   "verdict": "exec-error",
+   "message": "ERROR:  REINDEX CONCURRENTLY cannot run inside a transaction block"
+  },
+  {
+   "sql": "REINDEX (\"verbose\") TABLE t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "ALTER SYSTEM SET work_mem TO '64MB'",
+   "verdict": "exec-error",
+   "message": "ERROR:  ALTER SYSTEM cannot run inside a transaction block"
+  },
+  {
+   "sql": "ALTER SYSTEM SET work_mem TO DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  ALTER SYSTEM cannot run inside a transaction block"
+  },
+  {
+   "sql": "ALTER SYSTEM RESET work_mem",
+   "verdict": "exec-error",
+   "message": "ERROR:  ALTER SYSTEM cannot run inside a transaction block"
+  },
+  {
+   "sql": "ALTER SYSTEM RESET ALL",
+   "verdict": "exec-error",
+   "message": "ERROR:  ALTER SYSTEM cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE DATABASE db1 WHATEVER",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at end of input"
+  },
+  {
+   "sql": "CREATE DATABASE db1 CONNECTION 10",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at or near \"10\""
+  },
+  {
+   "sql": "CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE TABLESPACE cannot run inside a transaction block"
+  },
+  {
+   "sql": "ALTER SYSTEM SET",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at end of input"
+  },
+  {
+   "sql": "ALTER STATISTICS s1 SET STATISTICS",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at end of input"
+  },
+  {
+   "sql": "LOAD no_string_file",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at or near \"no_string_file\""
+  },
+  {
+   "sql": "REINDEX t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at or near \"t1\""
+  },
+  {
+   "sql": "ALTER DATABASE db1 REFRESH COLLATION",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at end of input"
+  },
+  {
+   "sql": "CLUSTER (\"verbose\")",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at end of input"
   }
  ]
 }

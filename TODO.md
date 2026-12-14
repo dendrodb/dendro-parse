@@ -673,10 +673,17 @@
     SECURITY LABEL ×10（对象白名单 = 已有 ObjectType 全转正，冷对象
     FOREIGN TABLE/CONVERSION/STATISTICS 精确拒绝）。桩 546→383；
     语料 1,227→1,335（1,300 checked）；regress 缺口 220→150（双接受 830）
-  - [ ] **片 28 数据库/表空间/统计/维护族**：`CREATE/ALTER/DROP DATABASE`
-    （createdb_opt 族——跨库边界为 PA8 可讨论 5，AST 镜像先行）、
-    `CREATE/ALTER/DROP TABLESPACE`、`CREATE/ALTER STATISTICS`、
-    `CLUSTER`、`REINDEX`、`ALTER SYSTEM`、`LOAD`、`CHECKPOINT`
+  - [x] **片 28 数据库/表空间/统计/维护族**（2026-12-14）：
+    CREATE DATABASE 全选项族（DefElem 键名照录 makeDefElem）+
+    ALTER DATABASE ×3 + REFRESH COLLATION VERSION（独立节点
+    AlterDatabaseRefreshCollStmt）+ SET TABLESPACE + DROP DATABASE
+    [IF EXISTS] [(FORCE)]；TABLESPACE 三族（LOCATION 镜像原样——PA8
+    可讨论项；reloptions 维持既有拒绝）；CREATE/ALTER STATISTICS +
+    DROP STATISTICS（新节点 StatsElem）；CLUSTER ×4（verbose/括号形态
+    同 AST 取短形）；REINDEX 全形态 ×3；CHECKPOINT；LOAD 'file'；
+    ALTER SYSTEM SET|RESET（generic_set 转正）。桩 383→319；
+    语料 1,335→1,396（1,352 checked）。词法器约束发现并记录：
+    双引号标识符 downcase（createdb 选项值须渲染单引号 Sconst）
   - [ ] **片 29 服务端管理面（AST 镜像）**：FDW 族（CREATE/ALTER/DROP
     FOREIGN DATA WRAPPER/SERVER/USER MAPPING/IMPORT FOREIGN SCHEMA）、
     SUBSCRIPTION/PUBLICATION 族、TEXT SEARCH 族、ACCESS METHOD、
