@@ -711,11 +711,17 @@
     二进制配置 `#[global_allocator]` = mimalloc/jemalloc（池化、低碎片、
     线程局部缓存），库侧零改动全量受益；本片堆化沿用与既有 AST 一致的
     `Option<Box<T>>`（无 RC，与 Node 变体同分配风格、非新模式）
-  - [ ] **片 30 ALTER RENAME/OWNER/SET SCHEMA 全对象覆盖**（RenameStmt ×41、
-    AlterObjectSchemaStmt ×27、AlterOwnerStmt ×24：AGGREGATE/COLLATION/
-    CONVERSION/DOMAIN/FDW/FOREIGN TABLE/FUNCTION/LANGUAGE/LARGE OBJECT/
-    OPERATOR/OPCLASS/OPFAMILY/PROCEDURE/PUBLICATION/ROLE/ROUTINE/RULE/
-    SCHEMA/SEQUENCE/SERVER/SUBSCRIPTION/TABLESPACE/TEXT SEARCH/TYPE/VIEW…）
+  - [x] **片 30 ALTER RENAME/OWNER/SET SCHEMA 全对象覆盖**（2026-12-14）：
+    RenameStmt ×37（签名形态 AGGREGATE/FUNCTION/PROCEDURE/ROUTINE/
+    any_name 形态 COLLATION/CONVERSION/DOMAIN/STATISTICS/TEXT SEARCH ×4/
+    TYPE（含 RENAME CONSTRAINT/RENAME ATTRIBUTE [CASCADE]）/单名 FDW/
+    LANGUAGE/PUBLICATION/SERVER/SUBSCRIPTION/EVENT TRIGGER/lcons
+    OPCLASS|OPFAMILY/裸名 DATABASE|SCHEMA|TABLESPACE/宿主 POLICY（含
+    IF EXISTS）/RULE/关系 FOREIGN TABLE ×2/列 VIEW|MATVIEW|FOREIGN TABLE
+    ×6）、AlterObjectSchemaStmt ×27 全臂、AlterOwnerStmt ×24 全臂
+    （签名 + LARGE OBJECT + any_name 含 TEXT SEARCH + 单名含 SERVER/FDW
+    + OPCLASS/OPFAMILY lcons）；IF EXISTS 组合全复用验证；三门退役改
+    直通。桩 226→138；语料 1,485→1,574（1,525 checked）
   - [ ] **回归收口**：regress 抽样缺口 491 条复测收敛至 PA8 可讨论项；
     regress 全文件扩展（将抽样从 9 文件扩至 regress/sql 全目录）；
     oracle 快照与零硬错位门禁持续绿

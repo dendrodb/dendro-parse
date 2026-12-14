@@ -7426,6 +7426,451 @@
    "sql": "CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))",
    "verdict": "ok",
    "message": ""
+  },
+  {
+   "sql": "ALTER AGGREGATE agg1(*) RENAME TO agg2",
+   "verdict": "exec-error",
+   "message": "ERROR:  aggregate agg1(*) does not exist"
+  },
+  {
+   "sql": "ALTER COLLATION coll1 RENAME TO coll2",
+   "verdict": "exec-error",
+   "message": "ERROR:  collation \"coll1\" for encoding \"UTF8\" does not exist"
+  },
+  {
+   "sql": "ALTER CONVERSION conv1 RENAME TO conv2",
+   "verdict": "exec-error",
+   "message": "ERROR:  conversion \"conv1\" does not exist"
+  },
+  {
+   "sql": "ALTER DATABASE db1 RENAME TO db2",
+   "verdict": "exec-error",
+   "message": "ERROR:  database \"db1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 RENAME TO d2",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 RENAME CONSTRAINT c1 TO c2",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN DATA WRAPPER fdw1 RENAME TO fdw2",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw1\" does not exist"
+  },
+  {
+   "sql": "ALTER FUNCTION fn_basic(INTEGER) RENAME TO fn_renamed",
+   "verdict": "exec-error",
+   "message": "ERROR:  function fn_basic(integer) does not exist"
+  },
+  {
+   "sql": "ALTER LANGUAGE plpgsql RENAME TO plpgsql2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER OPERATOR CLASS oc1 USING btree RENAME TO oc2",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator class \"oc1\" does not exist for access method \"btree\""
+  },
+  {
+   "sql": "ALTER OPERATOR FAMILY of1 USING gist RENAME TO of2",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator family \"of1\" does not exist for access method \"gist\""
+  },
+  {
+   "sql": "ALTER POLICY p1 ON t1 RENAME TO p2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "ALTER POLICY IF EXISTS p1 ON s.t1 RENAME TO p2",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER PROCEDURE p(INTEGER) RENAME TO q",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure p(integer) does not exist"
+  },
+  {
+   "sql": "ALTER PUBLICATION pub1 RENAME TO pub2",
+   "verdict": "exec-error",
+   "message": "ERROR:  publication \"pub1\" does not exist"
+  },
+  {
+   "sql": "ALTER ROUTINE r(INTEGER) RENAME TO s",
+   "verdict": "exec-error",
+   "message": "ERROR:  function r(integer) does not exist"
+  },
+  {
+   "sql": "ALTER SCHEMA sch1 RENAME TO sch2",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"sch1\" does not exist"
+  },
+  {
+   "sql": "ALTER SERVER srv1 RENAME TO srv2",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"srv1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 RENAME TO sub2",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN TABLE ft1 RENAME TO ft2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ft1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN TABLE IF EXISTS ft1 RENAME TO ft2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER VIEW v1 RENAME COLUMN a TO b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"v1\" does not exist"
+  },
+  {
+   "sql": "ALTER VIEW IF EXISTS v1 RENAME COLUMN a TO b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER MATERIALIZED VIEW mv1 RENAME COLUMN a TO b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"mv1\" does not exist"
+  },
+  {
+   "sql": "ALTER MATERIALIZED VIEW IF EXISTS mv1 RENAME COLUMN a TO b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER FOREIGN TABLE ft1 RENAME COLUMN a TO b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ft1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN TABLE IF EXISTS ft1 RENAME COLUMN a TO b",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER RULE r1 ON t1 RENAME TO r2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "ALTER EVENT TRIGGER et1 RENAME TO et2",
+   "verdict": "exec-error",
+   "message": "ERROR:  event trigger \"et1\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLESPACE ts1 RENAME TO ts2",
+   "verdict": "exec-error",
+   "message": "ERROR:  tablespace \"ts1\" does not exist"
+  },
+  {
+   "sql": "ALTER STATISTICS st1 RENAME TO st2",
+   "verdict": "exec-error",
+   "message": "ERROR:  statistics object \"st1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH PARSER tsp1 RENAME TO tsp2",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search parser \"tsp1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH DICTIONARY tsd1 RENAME TO tsd2",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search dictionary \"tsd1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH TEMPLATE tst1 RENAME TO tst2",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search template \"tst1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION tsc1 RENAME TO tsc2",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"tsc1\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE ty1 RENAME TO ty2",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"ty1\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE ty1 RENAME ATTRIBUTE a TO b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ty1\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE s.ty1 RENAME ATTRIBUTE a TO b CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER AGGREGATE agg1(*) SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  aggregate agg1(*) does not exist"
+  },
+  {
+   "sql": "ALTER COLLATION coll1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  collation \"coll1\" for encoding \"UTF8\" does not exist"
+  },
+  {
+   "sql": "ALTER CONVERSION conv1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  conversion \"conv1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER FUNCTION fn_basic(INTEGER) SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  function fn_basic(integer) does not exist"
+  },
+  {
+   "sql": "ALTER OPERATOR +(INTEGER, INTEGER) SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s2\" does not exist"
+  },
+  {
+   "sql": "ALTER OPERATOR CLASS oc1 USING btree SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator class \"oc1\" does not exist for access method \"btree\""
+  },
+  {
+   "sql": "ALTER OPERATOR FAMILY of1 USING gist SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator family \"of1\" does not exist for access method \"gist\""
+  },
+  {
+   "sql": "ALTER PROCEDURE p(INTEGER) SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure p(integer) does not exist"
+  },
+  {
+   "sql": "ALTER ROUTINE r(INTEGER) SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  function r(integer) does not exist"
+  },
+  {
+   "sql": "ALTER TABLE t1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE IF EXISTS s.t1 SET SCHEMA s2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER STATISTICS st1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  statistics object \"st1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH PARSER tsp1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search parser \"tsp1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH DICTIONARY tsd1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search dictionary \"tsd1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH TEMPLATE tst1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search template \"tst1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION tsc1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"tsc1\" does not exist"
+  },
+  {
+   "sql": "ALTER SEQUENCE seq1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"seq1\" does not exist"
+  },
+  {
+   "sql": "ALTER SEQUENCE IF EXISTS seq1 SET SCHEMA s2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER VIEW v1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"v1\" does not exist"
+  },
+  {
+   "sql": "ALTER VIEW IF EXISTS v1 SET SCHEMA s2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER MATERIALIZED VIEW mv1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"mv1\" does not exist"
+  },
+  {
+   "sql": "ALTER MATERIALIZED VIEW IF EXISTS mv1 SET SCHEMA s2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER FOREIGN TABLE ft1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ft1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN TABLE IF EXISTS ft1 SET SCHEMA s2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER TYPE ty1 SET SCHEMA s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"ty1\" does not exist"
+  },
+  {
+   "sql": "ALTER AGGREGATE agg1(*) OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER COLLATION coll1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER CONVERSION conv1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER DATABASE db1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER FUNCTION fn_basic(INTEGER) OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER LANGUAGE plpgsql OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER LARGE OBJECT 42 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER OPERATOR +(INTEGER, INTEGER) OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER OPERATOR CLASS oc1 USING btree OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER OPERATOR FAMILY of1 USING gist OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER PROCEDURE p(INTEGER) OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER ROUTINE r(INTEGER) OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER SCHEMA sch1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE ty1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLESPACE ts1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER STATISTICS st1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH DICTIONARY tsd1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION tsc1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN DATA WRAPPER fdw1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER SERVER srv1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER EVENT TRIGGER et1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER PUBLICATION pub1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 OWNER TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
   }
  ]
 }
