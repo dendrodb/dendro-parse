@@ -98,7 +98,12 @@
     锁定 REL_16_16 同大版本）逐条分类语料 → committed 快照
     `tests/corpus/pg_oracle.json`（CI 无需 PG）；`tests/pg_oracle_align.rs`
     硬验收「本仓接受 ⇒ PG 语法必须接受」（零错位）+ 缺口规模统计。
-    快照生成 `scripts/pg-oracle.sh`。
+    快照生成 `scripts/pg-oracle.sh`。**regress 抽样加压**（2026-12-14）：
+    PG 官方回归测试集 9 个常用文件（select/insert/update/delete/arrays/
+    join/comments/strings/expressions）真实语句 2,521 条，服务器分类 +
+    `tests/regress_align.rs`：**硬错位 0**（未错译任何真实语句）；
+    双接受 680、响亮拒绝缺口 491（均为已支持语句族内冷门子形态，可按需
+    开片）、双拒绝 37。快照 `scripts/regress-sample.sh` 重生成。
   - 验收：CI 分类基线与 oracle 零错位 ✓（硬错位 = 测试失败）。
 
 - [x] **PP3 MySQL P2**（2026-12-14 判定达成）
