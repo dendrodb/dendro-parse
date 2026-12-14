@@ -599,3 +599,64 @@
     - [x] DML 剩余（第十八片，2026-12-14；hint 转词法层显式 Unsupported）
     - [x] 生成 MySQL `rules_gen.rs`（2026-12-13）
   - 验收：同 PP10b（未译产生式显式 Unsupported，禁止静默空值；golden 驱动）。
+
+## P2+ — PG 语法面全量兼容（2026-12-14 新立，承接 ARCH PA8）
+
+> 口径（用户决策）：**只要 PG 支持的，本仓就应支持**；PG 实现相关项
+> （COPY 文件 IO/PLpgSQL 体/ACL 语义深度/FDW 复制族/跨库边界）AST 镜像、
+> 语义层另议（见 ARCH-TODO PA8 可讨论清单）。当前静默桩 989 个 / 330 族
+> （`scripts/pg-stub-reach.py` 可审计），按族切片清零，每片 golden +
+> 语料 + oracle 对齐。
+
+- [ ] **PP13 PG 语法面全量转正（承接 PA8）**
+  - [ ] **片 22 表达式级补充**：`Bit '...'`/`BIT(n)` 字面量（Bit 家族）、
+    `ARRAY[...]` 数组字面量（array_expr 族 ×6——最常用冻结面）、
+    下标/切片间接（indirection_el/opt_slice_bound ×4，解除
+    `subscripting is not supported` 父级拒绝）、`qual_Op`（
+    `OPERATOR(schema.op)` 运算符限定）、JSON 构造器族
+    （`JSON_OBJECT/JSON_ARRAY/JSON_OBJECTAGG/JSON_ARRAYAGG` +
+    null/unique/format/returning 子句 ×30）、`IS JSON` 谓词 +
+    `json_predicate_type_constraint`/`json_key_uniqueness_constraint_opt`
+  - [ ] **片 23 DML/utility 补充**：`MERGE INTO … USING … [WHEN MATCHED|
+    NOT MATCHED …]`（merge_* 族 ×12）、`TRUNCATE [TABLE] …
+    [RESTART|CONTINUE IDENTITY] [CASCADE|RESTRICT]`、`COPY` AST 镜像
+    （copy_* 族 ×30；文件 IO/STDIN 的 wire 支持另议——PA8 可讨论 1）、
+    `CALL proc(args)`、`DO [$$body$$]`（体保留原文——PA8 可讨论 2）、
+    物化视图 `CREATE [UNLOGGED] MATERIALIZED VIEW`/`REFRESH …
+    [CONCURRENTLY] [WITH DATA|NO DATA]`、`SET CONSTRAINTS`、
+    `CREATE TABLE … OF type`、`LIKE tbl INCLUDING ALL`（TableLikeOption 族 ×13）
+  - [ ] **片 24 函数/过程/聚合族**：`CREATE [OR REPLACE] FUNCTION`
+    （签名族 func_args/func_arg/func_type/createfunc_opt_item ×40+；
+    函数体保留原文——PA8 可讨论 2）、`ALTER FUNCTION`、
+    `DROP FUNCTION|AGGREGATE|OPERATOR`（Remove* 族）、
+    `CREATE/ALTER/DROP AGGREGATE`（aggr_* 族）、`CREATE OPERATOR`?
+    （oper_argtypes）、`ALTER OPERATOR`、`CREATE/DROP CAST`、
+    `CREATE/DROP TRANSFORM`
+  - [ ] **片 25 类型/域/枚举族**：`CREATE DOMAIN`、`ALTER TYPE …
+    ADD|DROP|RENAME VALUE`（枚举）、`ALTER TYPE` 属性/操作符
+    （alter_type_cmd 族）、`CREATE/DROP OPERATOR CLASS|FAMILY`
+    （opclass_item 族）、`ALTER OPERATOR FAMILY`
+  - [ ] **片 26 触发器/规则/事件触发器族**：`CREATE [CONSTRAINT] TRIGGER`
+    （Trigger* 族 ×25）、`ALTER TRIGGER … ENABLE|DISABLE|DEPENDS`、
+    `CREATE/DROP RULE`（Rule* 族）、`CREATE/ALTER EVENT TRIGGER`
+    （event_trigger_* 族）
+  - [ ] **片 27 角色/权限/安全族**：`CREATE ROLE|USER|GROUP`（OptRoleList）、
+    `ALTER ROLE`（AlterOptRoleElem）、`GRANT/REVOKE`（privileges/
+    privilege_target/grantee 族）、`ALTER DEFAULT PRIVILEGES`（DefACL 族）、
+    `CREATE/ALTER POLICY`（RowSecurity 族）、`SECURITY LABEL`
+  - [ ] **片 28 数据库/表空间/统计/维护族**：`CREATE/ALTER/DROP DATABASE`
+    （createdb_opt 族——跨库边界为 PA8 可讨论 5，AST 镜像先行）、
+    `CREATE/ALTER/DROP TABLESPACE`、`CREATE/ALTER STATISTICS`、
+    `CLUSTER`、`REINDEX`、`ALTER SYSTEM`、`LOAD`、`CHECKPOINT`
+  - [ ] **片 29 服务端管理面（AST 镜像）**：FDW 族（CREATE/ALTER/DROP
+    FOREIGN DATA WRAPPER/SERVER/USER MAPPING/IMPORT FOREIGN SCHEMA）、
+    SUBSCRIPTION/PUBLICATION 族、TEXT SEARCH 族、ACCESS METHOD、
+    `ALTER EXTENSION`、`ALTER COLLATION`、`DROP OWNED/REASSIGN OWNED`
+  - [ ] **片 30 ALTER RENAME/OWNER/SET SCHEMA 全对象覆盖**（RenameStmt ×41、
+    AlterObjectSchemaStmt ×27、AlterOwnerStmt ×24：AGGREGATE/COLLATION/
+    CONVERSION/DOMAIN/FDW/FOREIGN TABLE/FUNCTION/LANGUAGE/LARGE OBJECT/
+    OPERATOR/OPCLASS/OPFAMILY/PROCEDURE/PUBLICATION/ROLE/ROUTINE/RULE/
+    SCHEMA/SEQUENCE/SERVER/SUBSCRIPTION/TABLESPACE/TEXT SEARCH/TYPE/VIEW…）
+  - [ ] **回归收口**：regress 抽样缺口 491 条复测收敛至 PA8 可讨论项；
+    regress 全文件扩展（将抽样从 9 文件扩至 regress/sql 全目录）；
+    oracle 快照与零硬错位门禁持续绿

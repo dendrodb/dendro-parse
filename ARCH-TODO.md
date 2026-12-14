@@ -66,3 +66,24 @@
     AST→unparse，禁止字符串拼接（`docs/SOURCE-FIDELITY.md`）。
   - 验收：字节级 roundtrip 测试 ✓（canonical 不动点 + AST 同构含位置：三方
     corpus 套件；错误/跨方言 span：error_spans + dialect_diag_consistency）。
+
+- [ ] **PA8 PG16 语法面全量兼容契约**（2026-12-14 新立，口径：用户决策"只要 PG 支持的我们就支持"）
+  - 契约：`gram_adapt.y` 全产生式**无静默桩**——要么直译（构造上游镜像 AST），
+    要么显式拒绝（`yyerror` + 产生式名/上游同文案）。当前静默桩 989 个
+    （330 族，`scripts/pg-stub-reach.py` 审计可达静默错译路径 = 0，但按新
+    口径全部转正或显式化）。
+  - 工作流：TODO PP13 按族切片转正（表达式补充 → DML/utility 补充 →
+    对象 DDL 族 → 服务端管理面），每片 golden + 语料 + oracle 对齐。
+  - **可讨论清单**（PG 实现相关，AST 镜像无争议、语义层需产品决策）：
+    1. `COPY FROM/TO file|PROGRAM`——服务端文件 IO 安全模型；STDIN/STDOUT
+       属 wire 协议层（COPY 子协议）。AST 层镜像无争议，wire 支持另议。
+    2. PL/pgSQL/外部语言函数体——`CREATE FUNCTION … AS <body>`：AST 保留
+       原文（body 字符串），**不解析不执行**；执行语义属引擎层。
+    3. GRANT/REVOKE/默认权限——ACL 语义进 IR 的深度（仅 AST 镜像 vs 语义
+       模型）需与 dendro-gate/dendro-ir 对齐。
+    4. FDW/SUBSCRIPTION/PUBLICATION 逻辑复制族——纯服务端管理对象，AST
+       镜像；是否进 Plan IR 另议。
+    5. `CREATE DATABASE/DROP DATABASE`——跨库事务边界（wire 会话模型）
+       需产品决策；AST 镜像无争议。
+  - 验收：`TODO(adapt)` = 0；regress 抽样（2,521 条）缺口收敛至"实现相关
+    可讨论项"；oracle 对齐持续零硬错位。
