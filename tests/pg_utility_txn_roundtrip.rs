@@ -24,10 +24,12 @@
 //! - `CREATE/DROP SCHEMA`（`CreateSchemaStmt`/OBJECT_SCHEMA；内嵌子语句形态
 //!   显式拒绝，IF NOT EXISTS 形态沿用上游文案）；
 //! - 拒绝面：`SET CATALOG`（上游同文案）、`SET TIME ZONE INTERVAL` 秒精度、
-//!   本片未译的 utility（COMMENT ON/CHECKPOINT/CREATE EXTENSION/DATABASE/
-//!   TABLESPACE/FUNCTION/TRIGGER/TYPE 等）在 `stmt:` 层显式拒绝；
+//!   本片未译的 utility（COMMENT ON/CREATE EXTENSION/USER MAPPING/
+//!   REASSIGN·DROP OWNED/FUNCTION/TRIGGER/TYPE 等）在 `stmt:` 层显式拒绝；
 //!   CREATE SCHEMA 内嵌子语句拒绝。（GRANT/REVOKE/SECURITY LABEL/ROLE 族
-//!   已由第二十七片转正；此处仅余 DROP ROLE / ALTER GROUP 门拒绝。）
+//!   已由第二十七片转正；CHECKPOINT/DATABASE/TABLESPACE/CLUSTER/REINDEX/
+//!   LOAD/ALTER SYSTEM/STATISTICS 族已由第二十八片转正；此处仅余
+//!   DROP ROLE / ALTER GROUP / CREATE EXTENSION 等门拒绝。）
 //!   TRUNCATE/MERGE/COPY/SET CONSTRAINTS/REFRESH MATERIALIZED VIEW/DO 与
 //!   `CREATE RECURSIVE VIEW`/`CREATE TABLE … OF|LIKE` 已由第二十三片转正
 //!   （见 tests/pg_dml_utility_pa8_roundtrip.rs 与 ACTION-TRANSLATION §4.22）。
@@ -630,13 +632,13 @@ fn kept_rejects_with_spans() {
         // 拒绝面（DROP ROLE / ALTER GROUP）保留在本循环。
         ("DROP ROLE r1", "DROP ROLE/USER/GROUP is not supported"),
         ("ALTER GROUP g1 ADD USER r1", "ALTER GROUP is not supported"),
-        ("CHECKPOINT", "CHECKPOINT is not supported"),
+        // CHECKPOINT/CREATE DATABASE/CREATE TABLESPACE/DROP TABLESPACE/
+        // REINDEX/CLUSTER/LOAD（以及 ALTER DATABASE/DROP DATABASE/
+        // ALTER SYSTEM/STATISTICS 族）由第二十八片转正
+        // （tests/pg_database_maint_pa8_roundtrip.rs）。
         ("CREATE EXTENSION pgcrypto", "CREATE EXTENSION is not supported"),
-        ("CREATE DATABASE d1", "CREATE DATABASE is not supported"),
-        ("CREATE TABLESPACE ts LOCATION '/x'", "CREATE TABLESPACE is not supported"),
-        ("REINDEX TABLE t", "REINDEX is not supported"),
-        ("CLUSTER t", "CLUSTER is not supported"),
-        ("LOAD 'lib'", "LOAD is not supported"),
+        ("CREATE USER MAPPING FOR r1 SERVER s", "CREATE USER MAPPING is not supported"),
+        ("REASSIGN OWNED BY r1 TO r2", "REASSIGN OWNED is not supported"),
     ] {
         let (m, s, e) = syntax_error(sql);
         assert_eq!(m, msg, "reject message for {sql:?}");

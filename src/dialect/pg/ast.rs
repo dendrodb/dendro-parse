@@ -386,6 +386,44 @@ pub enum Node {
     AlterPolicyStmt(Box<AlterPolicyStmt>),
     /// `SECURITY LABEL …`（`SecLabelStmt`，第二十七片）。
     SecLabelStmt(Box<SecLabelStmt>),
+    /// `CREATE DATABASE …`（`CreatedbStmt`，第二十八片）。
+    CreatedbStmt(Box<CreatedbStmt>),
+    /// `ALTER DATABASE name [WITH] createdb_opt_list` 与
+    /// `ALTER DATABASE name SET TABLESPACE name`（`AlterDatabaseStmt`，
+    /// 第二十八片；`REFRESH COLLATION VERSION` 形态产出独立节点
+    /// `AlterDatabaseRefreshCollStmt`，上游同）。
+    AlterDatabaseStmt(Box<AlterDatabaseStmt>),
+    /// `ALTER DATABASE name REFRESH COLLATION VERSION`
+    /// （`AlterDatabaseRefreshCollStmt`，第二十八片）。
+    AlterDatabaseRefreshCollStmt(Box<AlterDatabaseRefreshCollStmt>),
+    /// `ALTER DATABASE name SET|RESET …`（`AlterDatabaseSetStmt`，第二十八片）。
+    AlterDatabaseSetStmt(Box<AlterDatabaseSetStmt>),
+    /// `DROP DATABASE [IF EXISTS] name [(options)]`（`DropdbStmt`，第二十八片）。
+    DropdbStmt(Box<DropdbStmt>),
+    /// `CREATE TABLESPACE …`（`CreateTableSpaceStmt`，第二十八片）。
+    CreateTableSpaceStmt(Box<CreateTableSpaceStmt>),
+    /// `ALTER TABLESPACE name SET|RESET reloptions`
+    /// （`AlterTableSpaceOptionsStmt`，第二十八片）。
+    AlterTableSpaceOptionsStmt(Box<AlterTableSpaceOptionsStmt>),
+    /// `DROP TABLESPACE [IF EXISTS] name`（`DropTableSpaceStmt`，第二十八片）。
+    DropTableSpaceStmt(Box<DropTableSpaceStmt>),
+    /// `CREATE STATISTICS …`（`CreateStatsStmt`，第二十八片）。
+    CreateStatsStmt(Box<CreateStatsStmt>),
+    /// `ALTER STATISTICS … SET STATISTICS n`（`AlterStatsStmt`，第二十八片）。
+    AlterStatsStmt(Box<AlterStatsStmt>),
+    /// 统计目标单元素（`StatsElem`：列名或表达式，仅作为
+    /// `CreateStatsStmt.exprs` 元素出现，第二十八片）。
+    StatsElem(Box<StatsElem>),
+    /// `CLUSTER …`（`ClusterStmt`，第二十八片）。
+    ClusterStmt(Box<ClusterStmt>),
+    /// `REINDEX …`（`ReindexStmt`，第二十八片）。
+    ReindexStmt(Box<ReindexStmt>),
+    /// `CHECKPOINT`（`CheckPointStmt`，第二十八片；上游叶节点无字段）。
+    CheckPointStmt,
+    /// `LOAD 'file'`（`LoadStmt`，第二十八片）。
+    LoadStmt(Box<LoadStmt>),
+    /// `ALTER SYSTEM SET|RESET …`（`AlterSystemStmt`，第二十八片）。
+    AlterSystemStmt(Box<AlterSystemStmt>),
 }
 
 impl Node {
@@ -3209,6 +3247,10 @@ pub enum ObjectType {
     Publication,
     /// `OBJECT_SUBSCRIPTION`（`object_type_name` 臂；同上，第二十七片）。
     Subscription,
+    /// `OBJECT_STATISTIC_EXT`（`DROP STATISTICS` / `object_type_any_name`
+    /// STATISTICS 臂，第二十八片；不在 SECURITY LABEL 白名单——冷对象
+    /// 经 `sec_label` 门精确拒绝，第二十七片口径）。
+    StatisticExt,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -4613,6 +4655,215 @@ pub struct SecLabelStmt {
     pub label: Option<String>,
 }
 
+// ---- 第二十八片：数据库 / 表空间 / 统计 / 维护族 -----------------------------
+
+/// PG `CreatedbStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreatedbStmt {
+    /// `dbname`。
+    pub dbname: String,
+    /// `options`（`createdb_opt_list`，`DefElem` 列表，书写顺序保留）。
+    pub options: Vec<Node>,
+}
+
+/// PG `AlterDatabaseStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+/// `ALTER DATABASE name SET TABLESPACE name` 形态的 `options` 为单元素
+/// `[DefElem("tablespace", makeString(n), @6)]`（上游同）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterDatabaseStmt {
+    /// `dbname`。
+    pub dbname: String,
+    /// `options`（`createdb_opt_list`，`DefElem` 列表，书写顺序保留）。
+    pub options: Vec<Node>,
+}
+
+/// PG `AlterDatabaseRefreshCollStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十八片；`ALTER DATABASE name REFRESH COLLATION VERSION` 专用节点）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterDatabaseRefreshCollStmt {
+    /// `dbname`。
+    pub dbname: String,
+}
+
+/// PG `AlterDatabaseSetStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterDatabaseSetStmt {
+    /// `dbname`。
+    pub dbname: String,
+    /// `setstmt`（`SetResetClause` 产物，恒 `Node::VariableSetStmt`）。
+    pub setstmt: Box<Node>,
+}
+
+/// PG `DropdbStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropdbStmt {
+    /// `dbname`。
+    pub dbname: String,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+    /// `options`（`drop_option_list`，`DefElem` 列表；无选项为空列表 =
+    /// 上游 NULL）。
+    pub options: Vec<Node>,
+}
+
+/// PG `CreateTableSpaceStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十八片；LOCATION 为服务端路径——AST 镜像原样，PA8 讨论项）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateTableSpaceStmt {
+    /// `tablespacename`。
+    pub tablespacename: String,
+    /// `owner`（`OWNER RoleSpec`；缺省为 `None`，上游 NULL）。
+    pub owner: Option<Box<RoleSpec>>,
+    /// `location`。
+    pub location: String,
+    /// `options`（`opt_reloptions`；本仓 `WITH reloptions` 维持既有的
+    /// 显式拒绝，故解析期恒空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+}
+
+/// PG `AlterTableSpaceOptionsStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTableSpaceOptionsStmt {
+    /// `tablespacename`。
+    pub tablespacename: String,
+    /// `options`（`reloptions`，`DefElem` 列表）。
+    pub options: Vec<Node>,
+    /// `isReset`（`RESET` = true / `SET` = false）。
+    pub is_reset: bool,
+}
+
+/// PG `DropTableSpaceStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropTableSpaceStmt {
+    /// `tablespacename`。
+    pub tablespacename: String,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+}
+
+/// PG `CreateStatsStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateStatsStmt {
+    /// `defnames`（限定名，`String` 列表）。
+    pub defnames: Vec<Node>,
+    /// `stat_types`（`opt_name_list`，`String` 列表；无 `(` 名单为空列表 =
+    /// 上游 NIL）。
+    pub stat_types: Vec<Node>,
+    /// `exprs`（`stats_params`，`StatsElem` 列表）。
+    pub exprs: Vec<Node>,
+    /// `relations`（`from_list`，`RangeVar` 列表）。
+    pub relations: Vec<Node>,
+    /// `stxcomment`（语法无 COMMENT 形态，解析期恒 `None`，上游 NULL）。
+    pub stxcomment: Option<String>,
+    /// `if_not_exists`。
+    pub if_not_exists: bool,
+}
+
+/// PG `AlterStatsStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterStatsStmt {
+    /// `defnames`（限定名，`String` 列表）。
+    pub defnames: Vec<Node>,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+    /// `stxstattarget`（`SET STATISTICS <SignedIconst>`）。
+    pub stxstattarget: i64,
+}
+
+/// PG `StatsElem`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片；
+/// `stats_param` 产物，仅作为 `CreateStatsStmt.exprs` 元素出现）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StatsElem {
+    /// `name`（`ColId` 臂；表达式臂为 `None`，上游 NULL）。
+    pub name: Option<String>,
+    /// `expr`（`func_expr_windowless` / `'(' a_expr ')'` 臂；名字臂为
+    /// `Node::Empty`，上游 NULL）。
+    pub expr: Box<Node>,
+}
+
+/// PG `ReindexObjectType`（`ReindexStmt.kind`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReindexObjectType {
+    /// `REINDEX_OBJECT_INDEX`（`REINDEX INDEX …`）。
+    #[default]
+    Index,
+    /// `REINDEX_OBJECT_TABLE`（`REINDEX TABLE …`）。
+    Table,
+    /// `REINDEX_OBJECT_SCHEMA`（`REINDEX SCHEMA …`）。
+    Schema,
+    /// `REINDEX_OBJECT_DATABASE`（`REINDEX DATABASE …`）。
+    Database,
+    /// `REINDEX_OBJECT_SYSTEM`（`REINDEX SYSTEM …`）。
+    System,
+}
+
+impl ReindexObjectType {
+    /// 上游 C 枚举判别值（供 `<ival>` 通道，D-42 口径）。
+    pub fn code(self) -> i64 {
+        match self {
+            ReindexObjectType::Index => 0,
+            ReindexObjectType::Table => 1,
+            ReindexObjectType::Schema => 2,
+            ReindexObjectType::Database => 3,
+            ReindexObjectType::System => 4,
+        }
+    }
+
+    /// 判别值 → 枚举（越界值回落 `Index`——语法只产五臂）。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => ReindexObjectType::Table,
+            2 => ReindexObjectType::Schema,
+            3 => ReindexObjectType::Database,
+            4 => ReindexObjectType::System,
+            _ => ReindexObjectType::Index,
+        }
+    }
+}
+
+/// PG `ClusterStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClusterStmt {
+    /// `relation`（缺省全库形态 / `CLUSTER [opts]` 为 `None`，上游 NULL）。
+    pub relation: Option<Box<RangeVar>>,
+    /// `indexname`（`USING index` / pre-8.3 `CLUSTER index ON table`；
+    /// 无为 `None`，上游 NULL）。
+    pub indexname: Option<String>,
+    /// `params`（`verbose` / `utility_option_list` 的 `DefElem` 列表）。
+    pub params: Vec<Node>,
+}
+
+/// PG `ReindexStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReindexStmt {
+    /// `kind`。
+    pub kind: ReindexObjectType,
+    /// `relation`（INDEX/TABLE 形态；无为 `None`，上游 NULL）。
+    pub relation: Option<Box<RangeVar>>,
+    /// `name`（SCHEMA 形态；DATABASE/SYSTEM 形态的 `opt_single_name`
+    /// 空串占位还原 `None`，上游 NULL）。
+    pub name: Option<String>,
+    /// `params`（`opt_reindex_option_list` + `CONCURRENTLY` 的
+    /// `DefElem` 列表）。
+    pub params: Vec<Node>,
+}
+
+/// PG `LoadStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LoadStmt {
+    /// `filename`（`file_name`）。
+    pub filename: String,
+}
+
+/// PG `AlterSystemStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十八片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterSystemStmt {
+    /// `setstmt`（`generic_set` / `generic_reset` 产物，
+    /// 恒 `Node::VariableSetStmt`）。
+    pub setstmt: Box<Node>,
+}
+
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
     let mut c = AConst::default();
@@ -5026,7 +5277,26 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::AlterDefaultPrivilegesStmt(_)
         | Node::CreatePolicyStmt(_)
         | Node::AlterPolicyStmt(_)
-        | Node::SecLabelStmt(_) => false,
+        | Node::SecLabelStmt(_)
+        // 第二十八片：数据库/表空间/统计/维护族——DDL 载体；`CREATE
+        // STATISTICS` 的表达式目标是统计对象（不引用 FROM 关系），其余
+        // 子节点为名字/选项列表，均不参与查询体自引用检测。
+        | Node::CreatedbStmt(_)
+        | Node::AlterDatabaseStmt(_)
+        | Node::AlterDatabaseRefreshCollStmt(_)
+        | Node::AlterDatabaseSetStmt(_)
+        | Node::DropdbStmt(_)
+        | Node::CreateTableSpaceStmt(_)
+        | Node::AlterTableSpaceOptionsStmt(_)
+        | Node::DropTableSpaceStmt(_)
+        | Node::CreateStatsStmt(_)
+        | Node::AlterStatsStmt(_)
+        | Node::StatsElem(_)
+        | Node::ClusterStmt(_)
+        | Node::ReindexStmt(_)
+        | Node::CheckPointStmt
+        | Node::LoadStmt(_)
+        | Node::AlterSystemStmt(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

@@ -81,8 +81,10 @@ use crate::dialect::pg::ast;
 %type <node>	transaction_mode_item
 %type <list>	transaction_mode_list
 				create_extension_opt_list alter_extension_opt_list
-%type <defelt>	createdb_opt_item
-				create_extension_opt_item alter_extension_opt_item
+/* 第二十八片：createdb_opt_item 恒产出 DefElem 节点，走既有 <node> 通道
+ * （上游 <defelt> 不加 union 成员——D-42 口径）。 */
+%type <node>	createdb_opt_item
+%type <defelt>	create_extension_opt_item alter_extension_opt_item
 /* 第二十三片：copy_opt_item 恒产出 DefElem 节点，走既有 <node> 通道。 */
 %type <node>	copy_opt_item
 
@@ -91,7 +93,9 @@ use crate::dialect::pg::ast;
 %type <node>	utility_option_elem
 %type <list>	utility_option_list
 %type <node>	utility_option_arg
-%type <defelt>	drop_option
+/* 第二十八片：drop_option 恒产出 DefElem 节点，走既有 <node> 通道
+ * （上游 <defelt> 不加 union 成员——D-42 口径）。 */
+%type <node>	drop_option
 %type <boolean>	opt_or_replace opt_no
 				opt_grant_grant_option
 				opt_nowait opt_if_exists opt_with_data
@@ -323,7 +327,9 @@ use crate::dialect::pg::ast;
 %type <list>	func_alias_clause
 %type <sortby>	sortby
 %type <ielem>	index_elem index_elem_options
-%type <selem>	stats_param
+/* 第二十八片：stats_param 恒产出 StatsElem 节点，走既有 <node> 通道
+ * （上游 <selem> 不加 union 成员——D-42 口径）。 */
+%type <node>	stats_param
 %type <node>	table_ref
 %type <jexpr>	joined_table
 %type <range>	relation_expr
@@ -389,7 +395,9 @@ use crate::dialect::pg::ast;
 %type <list>	constraints_set_list
 %type <boolean> constraints_set_mode
 %type <str>		OptTableSpace OptConsTableSpace
-%type <rolespec> OptTableSpaceOwner
+/* 第二十八片：OptTableSpaceOwner 产出 RoleSpec 节点 / NULL（Node::Empty），
+ * 走既有 <node> 通道（上游 <rolespec> 不加 union 成员——D-42 口径）。 */
+%type <node> OptTableSpaceOwner
 %type <ival>	opt_check_option
 
 /* 第二十七片：opt_provider/security_label 以 Node::String 承载、
@@ -805,14 +813,26 @@ if !matches!(node, ast::Node::AlterCollationStmt(_)) {
 $$ = node;
 }
 			| AlterDatabaseStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER DATABASE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（[WITH] createdb_opt_list / SET TABLESPACE 全形）；
+// REFRESH COLLATION VERSION 形态产出独立节点（上游同），一并放行。
+let node: ast::Node = $1;
+if !matches!(
+    node,
+    ast::Node::AlterDatabaseStmt(_) | ast::Node::AlterDatabaseRefreshCollStmt(_)
+) {
+    yyerror(&yyflocs[(1) - 1], "ALTER DATABASE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterDatabaseSetStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER DATABASE SET is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（复用第二十片 SetResetClause 的 VariableSetStmt 面）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterDatabaseSetStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER DATABASE SET is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterDefaultPrivilegesStmt {
 // 第二十七片起直译（IN SCHEMA/FOR ROLE 选项 + DefACLAction →
@@ -901,9 +921,13 @@ $$ = node;
 }
 			| AlterSeqStmt
 			| AlterSystemStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER SYSTEM is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（generic_set/generic_reset 的 VariableSetStmt 产物）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterSystemStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER SYSTEM is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterTableStmt {
 // 第二十一片起支持 ALTER TABLE|INDEX 的已直译子命令集（含分区
@@ -918,9 +942,13 @@ if !matches!(node, ast::Node::AlterTableStmt(_)) {
 $$ = node;
 }
 			| AlterTblSpcStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER TABLESPACE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（SET|RESET reloptions → AlterTableSpaceOptionsStmt）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterTableSpaceOptionsStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER TABLESPACE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterCompositeTypeStmt {
 // 第二十五片起直译（ALTER TYPE … ADD|DROP|ALTER ATTRIBUTE →
@@ -963,9 +991,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterStatsStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER STATISTICS is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（[IF EXISTS] … SET STATISTICS <n>）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterStatsStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER STATISTICS is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterTSConfigurationStmt {
 // 第二十五片起直译（ADD|ALTER|DROP MAPPING 六形态）。
@@ -993,15 +1025,23 @@ $$ = ast::Node::Empty;
 			| AnalyzeStmt
 			| CallStmt
 			| CheckPointStmt {
-yyerror(&yyflocs[(1) - 1], "CHECKPOINT is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（叶节点，无字段）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CheckPointStmt) {
+    yyerror(&yyflocs[(1) - 1], "CHECKPOINT is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| ClosePortalStmt
 			| ClusterStmt {
-yyerror(&yyflocs[(1) - 1], "CLUSTER is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（四形态：verbose/'(opts)'/pre-8.3 ON 形/全库）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::ClusterStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CLUSTER is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CommentStmt {
 yyerror(&yyflocs[(1) - 1], "COMMENT ON is not supported");
@@ -1142,14 +1182,23 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| CreateStatsStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE STATISTICS is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（[IF NOT EXISTS] name [(types)] ON params FROM rels）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateStatsStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE STATISTICS is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreateTableSpaceStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE TABLESPACE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（OWNER/LOCATION 全形；WITH (reloptions) 维持
+// opt_reloptions 门既有拒绝）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateTableSpaceStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE TABLESPACE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 				| CreateTransformStmt
 				| CreateTrigStmt {
@@ -1196,9 +1245,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| CreatedbStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE DATABASE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（createdb_opt_list 全选项族）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreatedbStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE DATABASE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| DeallocateStmt
 			| DeclareCursorStmt
@@ -1254,9 +1307,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| DropTableSpaceStmt {
-yyerror(&yyflocs[(1) - 1], "DROP TABLESPACE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（[IF EXISTS] 两形态）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::DropTableSpaceStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "DROP TABLESPACE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 				| DropTransformStmt
 				| DropRoleStmt {
@@ -1270,9 +1327,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| DropdbStmt {
-yyerror(&yyflocs[(1) - 1], "DROP DATABASE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（[IF EXISTS] + (FORCE) 两选项形态）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::DropdbStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "DROP DATABASE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| ExecuteStmt
 			| ExplainStmt
@@ -1306,9 +1367,13 @@ $$ = ast::Node::Empty;
 			| ListenStmt
 			| RefreshMatViewStmt
 			| LoadStmt {
-yyerror(&yyflocs[(1) - 1], "LOAD is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（LOAD 'file'）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::LoadStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "LOAD is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| LockStmt
 			| MergeStmt
@@ -1320,9 +1385,14 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| ReindexStmt {
-yyerror(&yyflocs[(1) - 1], "REINDEX is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十八片起直译（INDEX/TABLE/SCHEMA/DATABASE/SYSTEM 全形态 +
+// '(opts)' + CONCURRENTLY）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::ReindexStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "REINDEX is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 				| RemoveAggrStmt
 				| RemoveFuncStmt
@@ -2558,7 +2628,7 @@ CheckPointStmt:
 
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::check_point();
 }
 		;
 
@@ -6374,7 +6444,7 @@ CreateStatsStmt:
 // C: 					n->if_not_exists = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_stats(&mut yyframe, 3, 4, 6, 8, false);
 }
 			| CREATE STATISTICS IF_P NOT EXISTS any_name
 			opt_name_list ON stats_params FROM from_list
@@ -6390,7 +6460,7 @@ CreateStatsStmt:
 // C: 					n->if_not_exists = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_stats(&mut yyframe, 6, 7, 9, 11, true);
 }
 			;
 
@@ -6403,14 +6473,16 @@ CreateStatsStmt:
 
 stats_params:	stats_param							{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| stats_params ',' stats_param			{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
+/* 第二十八片：stats_param 恒产出 StatsElem 节点，改走既有 <node> 通道
+ * （上游 <selem> 不加 union 成员——D-42 口径）。 */
 stats_param:	ColId
 				{
 
@@ -6418,7 +6490,7 @@ stats_param:	ColId
 // C: 					$$->name = $1;
 // C: 					$$->expr = NULL;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::stats_param_name(&mut yyframe, 1);
 }
 			| func_expr_windowless
 				{
@@ -6427,7 +6499,7 @@ stats_param:	ColId
 // C: 					$$->name = NULL;
 // C: 					$$->expr = $1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::stats_param_expr(&mut yyframe, 1);
 }
 			| '(' a_expr ')'
 				{
@@ -6436,7 +6508,7 @@ stats_param:	ColId
 // C: 					$$->name = NULL;
 // C: 					$$->expr = $2;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::stats_param_expr(&mut yyframe, 2);
 }
 		;
 
@@ -6459,7 +6531,7 @@ AlterStatsStmt:
 // C: 					n->stxstattarget = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_stats(&mut yyframe, 3, false, 6);
 }
 			| ALTER STATISTICS IF_P EXISTS any_name SET STATISTICS SignedIconst
 				{
@@ -6471,7 +6543,7 @@ AlterStatsStmt:
 // C: 					n->stxstattarget = $8;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_stats(&mut yyframe, 5, true, 8);
 }
 			;
 
@@ -7112,17 +7184,19 @@ CreateTableSpaceStmt: CREATE TABLESPACE name OptTableSpaceOwner LOCATION Sconst 
 // C: 					n->options = $7;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_tablespace(&mut yyframe, 3, 4, 6, 7);
 }
 		;
 
+/* 第二十八片：OptTableSpaceOwner 恒产出 RoleSpec 节点 / NULL（Node::Empty），
+ * 改走既有 <node> 通道（上游 <rolespec> 不加 union 成员——D-42 口径）。 */
 OptTableSpaceOwner: OWNER RoleSpec		{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY */				{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -7145,7 +7219,7 @@ DropTableSpaceStmt: DROP TABLESPACE name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_tablespace(&mut yyframe, 3, false);
 }
 				|  DROP TABLESPACE IF_P EXISTS name
 				{
@@ -7156,7 +7230,7 @@ DropTableSpaceStmt: DROP TABLESPACE name
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_tablespace(&mut yyframe, 5, true);
 }
 		;
 
@@ -9550,8 +9624,9 @@ if !matches!(
         | ast::ObjectType::View
         | ast::ObjectType::Index
         | ast::ObjectType::Sequence
+        | ast::ObjectType::StatisticExt
 ) {
-    yyerror(&yyflocs[(2) - 1], "only DROP TABLE/VIEW/INDEX/SEQUENCE is supported");
+    yyerror(&yyflocs[(2) - 1], "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported");
     YYERROR();
 }
 let mut n = ast::DropStmt::default();
@@ -9580,8 +9655,9 @@ if !matches!(
         | ast::ObjectType::View
         | ast::ObjectType::Index
         | ast::ObjectType::Sequence
+        | ast::ObjectType::StatisticExt
 ) {
-    yyerror(&yyflocs[(2) - 1], "only DROP TABLE/VIEW/INDEX/SEQUENCE is supported");
+    yyerror(&yyflocs[(2) - 1], "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported");
     YYERROR();
 }
 let mut n = ast::DropStmt::default();
@@ -9822,7 +9898,9 @@ $$ = ast::ObjectType::Collation;
 }
 			| STATISTICS							{
 // C:  $$ = OBJECT_STATISTIC_EXT;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+/* 第二十八片：DROP STATISTICS 转正；SECURITY LABEL 白名单不含本对象
+ * （sec_label 门精确拒绝，AST 镜像无条件）。 */
+$$ = ast::ObjectType::StatisticExt;
 }
 			| TEXT_P SEARCH PARSER					{
 $$ = ast::ObjectType::TsParser;
@@ -12885,7 +12963,8 @@ ReindexStmt:
 // C: 											makeDefElem("concurrently", NULL, @4));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let params = crate::dialect::pg::actions::reindex_params(&mut yyframe, 2, 4, yyflocs[(4) - 1].first as i32);
+$$ = crate::dialect::pg::actions::reindex(&mut yyframe, 3, Some(5), None, params);
 }
 			| REINDEX opt_reindex_option_list SCHEMA opt_concurrently name
 				{
@@ -12901,7 +12980,8 @@ ReindexStmt:
 // C: 											makeDefElem("concurrently", NULL, @4));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let params = crate::dialect::pg::actions::reindex_params(&mut yyframe, 2, 4, yyflocs[(4) - 1].first as i32);
+$$ = crate::dialect::pg::actions::reindex_schema(&mut yyframe, 5, params);
 }
 			| REINDEX opt_reindex_option_list reindex_target_all opt_concurrently opt_single_name
 				{
@@ -12917,37 +12997,38 @@ ReindexStmt:
 // C: 											makeDefElem("concurrently", NULL, @4));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let params = crate::dialect::pg::actions::reindex_params(&mut yyframe, 2, 4, yyflocs[(4) - 1].first as i32);
+$$ = crate::dialect::pg::actions::reindex(&mut yyframe, 3, None, Some(5), params);
 }
 		;
 reindex_target_relation:
 			INDEX					{
 // C:  $$ = REINDEX_OBJECT_INDEX;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ReindexObjectType::Index.code();
 }
 			| TABLE					{
 // C:  $$ = REINDEX_OBJECT_TABLE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ReindexObjectType::Table.code();
 }
 		;
 reindex_target_all:
 			SYSTEM_P				{
 // C:  $$ = REINDEX_OBJECT_SYSTEM;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ReindexObjectType::System.code();
 }
 			| DATABASE				{
 // C:  $$ = REINDEX_OBJECT_DATABASE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ReindexObjectType::Database.code();
 }
 		;
 opt_reindex_option_list:
 			'(' utility_option_list ')'				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /* EMPTY */							{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
@@ -12969,7 +13050,7 @@ AlterTblSpcStmt:
 // C: 					n->isReset = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_tablespace_options(&mut yyframe, 3, 5, false);
 }
 			| ALTER TABLESPACE name RESET reloptions
 				{
@@ -12982,7 +13063,7 @@ AlterTblSpcStmt:
 // C: 					n->isReset = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_tablespace_options(&mut yyframe, 3, 5, true);
 }
 		;
 
@@ -15749,7 +15830,7 @@ LoadStmt:	LOAD file_name
 // C: 					n->filename = $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::load(&mut yyframe, 2);
 }
 		;
 
@@ -15770,53 +15851,55 @@ CreatedbStmt:
 // C: 					n->options = $5;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::createdb(&mut yyframe, 3, 5);
 }
 		;
 
 createdb_opt_list:
 			createdb_opt_items						{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| /* EMPTY */							{
 // C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 createdb_opt_items:
 			createdb_opt_item						{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| createdb_opt_items createdb_opt_item	{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 		;
 
+/* 第二十八片：createdb_opt_item 恒产出 DefElem 节点，改走既有 <node>
+ * 通道（上游 <defelt> 不加 union 成员——D-42 口径）。 */
 createdb_opt_item:
 			createdb_opt_name opt_equal NumericOnly
 				{
 
 // C: 					$$ = makeDefElem($1, $3, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::createdb_opt_numeric(&mut yyframe, 1, 3, yyflocs[(1) - 1].first as i32);
 }
 			| createdb_opt_name opt_equal opt_boolean_or_string
 				{
 
 // C: 					$$ = makeDefElem($1, (Node *) makeString($3), @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::createdb_opt_str(&mut yyframe, 1, 3, yyflocs[(1) - 1].first as i32);
 }
 			| createdb_opt_name opt_equal DEFAULT
 				{
 
 // C: 					$$ = makeDefElem($1, NULL, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::createdb_opt_default(&mut yyframe, 1, yyflocs[(1) - 1].first as i32);
 }
 		;
 
@@ -15834,31 +15917,31 @@ createdb_opt_item:
 createdb_opt_name:
 			IDENT							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 }
 			| CONNECTION LIMIT				{
 // C:  $$ = pstrdup("connection_limit");
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "connection_limit".to_string();
 }
 			| ENCODING						{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "encoding".to_string();
 }
 			| LOCATION						{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "location".to_string();
 }
 			| OWNER							{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "owner".to_string();
 }
 			| TABLESPACE					{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "tablespace".to_string();
 }
 			| TEMPLATE						{
 // C:  $$ = pstrdup($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "template".to_string();
 }
 		;
 
@@ -15887,7 +15970,7 @@ AlterDatabaseStmt:
 // C: 					n->options = $5;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_database(&mut yyframe, 3, 5);
 }
 			| ALTER DATABASE name createdb_opt_list
 				 {
@@ -15898,7 +15981,7 @@ AlterDatabaseStmt:
 // C: 					n->options = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_database(&mut yyframe, 3, 4);
 }
 			| ALTER DATABASE name SET TABLESPACE name
 				 {
@@ -15910,7 +15993,7 @@ AlterDatabaseStmt:
 // C: 														(Node *) makeString($6), @6));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_database_set_tablespace(&mut yyframe, 3, 6, yyflocs[(6) - 1].first as i32);
 }
 			| ALTER DATABASE name REFRESH COLLATION VERSION_P
 				 {
@@ -15920,7 +16003,7 @@ AlterDatabaseStmt:
 // C: 					n->dbname = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_database_refresh_coll(&mut yyframe, 3);
 }
 		;
 
@@ -15934,7 +16017,7 @@ AlterDatabaseSetStmt:
 // C: 					n->setstmt = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_database_set(&mut yyframe, 3, 4);
 }
 		;
 
@@ -15956,7 +16039,7 @@ DropdbStmt: DROP DATABASE name
 // C: 					n->options = NULL;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_db(&mut yyframe, 3, false, None);
 }
 			| DROP DATABASE IF_P EXISTS name
 				{
@@ -15968,7 +16051,7 @@ DropdbStmt: DROP DATABASE name
 // C: 					n->options = NULL;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_db(&mut yyframe, 5, true, None);
 }
 			| DROP DATABASE name opt_with '(' drop_option_list ')'
 				{
@@ -15980,7 +16063,7 @@ DropdbStmt: DROP DATABASE name
 // C: 					n->options = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_db(&mut yyframe, 3, false, Some(6));
 }
 			| DROP DATABASE IF_P EXISTS name opt_with '(' drop_option_list ')'
 				{
@@ -15992,7 +16075,7 @@ DropdbStmt: DROP DATABASE name
 // C: 					n->options = $8;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::drop_db(&mut yyframe, 5, true, Some(8));
 }
 		;
 
@@ -16002,14 +16085,14 @@ drop_option_list:
 
 // C: 					$$ = list_make1((Node *) $1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![$1];
 }
 			| drop_option_list ',' drop_option
 				{
 
 // C: 					$$ = lappend($1, (Node *) $3);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -16023,7 +16106,9 @@ drop_option:
 
 // C: 					$$ = makeDefElem("force", NULL, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+/* 第二十八片：drop_option 恒产出 DefElem 节点，改走既有 <node> 通道
+ * （上游 <defelt> 不加 union 成员——D-42 口径）。 */
+$$ = crate::dialect::pg::actions::drop_option_force(yyflocs[(1) - 1].first as i32);
 }
 		;
 
@@ -16062,7 +16147,7 @@ AlterSystemStmt:
 // C: 					n->setstmt = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_system(&mut yyframe, 4);
 }
 			| ALTER SYSTEM_P RESET generic_reset
 				{
@@ -16072,7 +16157,7 @@ AlterSystemStmt:
 // C: 					n->setstmt = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_system(&mut yyframe, 4);
 }
 		;
 
@@ -16365,7 +16450,8 @@ ClusterStmt:
 // C: 						n->params = lappend(n->params, makeDefElem("verbose", NULL, @2));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let params = crate::dialect::pg::actions::cluster_verbose_params(&yyframe, 2, yyflocs[(2) - 1].first as i32);
+$$ = crate::dialect::pg::actions::cluster(&mut yyframe, params, Some(3), Some(4));
 }
 
 			| CLUSTER '(' utility_option_list ')' qualified_name cluster_index_specification
@@ -16378,7 +16464,8 @@ ClusterStmt:
 // C: 					n->params = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let params = crate::dialect::pg::actions::take_list(&mut yyframe, 3);
+$$ = crate::dialect::pg::actions::cluster(&mut yyframe, params, Some(5), Some(6));
 }
 			| CLUSTER opt_verbose
 				{
@@ -16392,7 +16479,8 @@ ClusterStmt:
 // C: 						n->params = lappend(n->params, makeDefElem("verbose", NULL, @2));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let params = crate::dialect::pg::actions::cluster_verbose_params(&yyframe, 2, yyflocs[(2) - 1].first as i32);
+$$ = crate::dialect::pg::actions::cluster(&mut yyframe, params, None, None);
 }
 			/* kept for pre-8.3 compatibility */
 			| CLUSTER opt_verbose name ON qualified_name
@@ -16407,18 +16495,20 @@ ClusterStmt:
 // C: 						n->params = lappend(n->params, makeDefElem("verbose", NULL, @2));
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let params = crate::dialect::pg::actions::cluster_verbose_params(&yyframe, 2, yyflocs[(2) - 1].first as i32);
+$$ = crate::dialect::pg::actions::cluster(&mut yyframe, params, Some(5), Some(3));
 }
 		;
 
 cluster_index_specification:
 			USING name				{
 // C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $2;
 }
 			| /*EMPTY*/				{
 // C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+/* 上游 NULL 用空串占位（name 为 ColId 不可能空串）；ClusterStmt 还原 None。 */
+$$ = String::new();
 }
 		;
 
@@ -26174,7 +26264,7 @@ $$ = $1;
 
 file_name:	Sconst									{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = $1;
 };
 
 /*

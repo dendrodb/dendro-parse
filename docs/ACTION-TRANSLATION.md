@@ -2935,19 +2935,132 @@ goldens：`tests/pg_role_grant_pa8_roundtrip.rs`（10 个用例 + 1 个
   2092 KiB、policy（12 角色 + USING/WITH CHECK）2092 KiB；73 套件全绿
   （D-44 门禁口径 `RUST_MIN_STACK=8388608`）。
 
-## 5. 覆盖账本（2026-12-14 第二十七片）
+## 4.27 切片二十八：数据库 / 表空间 / 统计 / 维护族（PA8）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,328 行**，
-sha256 `e514eb64747b543e423e505e114931f7aba243f2ade94586c6ba3bd5a4c884d7`；
-生成规则动作臂 2,258 个（门臂改写经 bison 规则归并净相抵；`yyerror(`
-284 → 298——SecLabel 白名单拒绝臂 ×10 / RoleId 保留名 / 角色选项 /
-行安全选项 / on_any_name 两门文案更新等）；
-其中 **383 条仍是 `TODO(adapt)` 桩**（第二十六片后 546，本片 **−163**）；
-`scripts/pg-stub-reach.py` 可达静默桩维持 **0**（SecLabel 白名单外的
-EXTENSION/PUBLICATION/SUBSCRIPTION 臂同步产出 ObjectType 枚举值，经
+goldens：`tests/pg_database_maint_pa8_roundtrip.rs`（11 个用例 + 1 个
+`#[ignore]` 栈探针：`CREATE DATABASE` 全选项族、`ALTER DATABASE`
+选项/SET|RESET/SET TABLESPACE/REFRESH COLLATION 形态、`DROP DATABASE`
+FORCE 形态、TABLESPACE 三族、STATISTICS 三族、CLUSTER 四形态、
+`REINDEX` 全目标形态、CHECKPOINT/LOAD/ALTER SYSTEM、负例 span 与
+上游/既有门文案校验、多语句混合、`CoreYySType`/`Node` 体积断言）。
+语料 `tests/corpus/pg_compat.txt` 扩至 1,396 条（1,352 checked + 44 gaps）。
+
+- **`CREATE DATABASE`**（`CreatedbStmt{dbname, options}`）：`opt_with`/
+  `opt_equal`（`=`）无 AST 痕迹 → canonical 省略；`createdb_opt_list`/
+  `createdb_opt_items`（书写顺序 `DefElem` 列表）+ `createdb_opt_item`
+  ×3（`NumericOnly` 值 = `Node::AConst` 直传 / `opt_boolean_or_string`
+  值 = 裸 `Node::String`（上游 `makeString`，非 `makeStringConst`）/
+  `DEFAULT` 值 = `Node::Empty`（上游 NULL））；`createdb_opt_name` ×7
+  （`IDENT` 裸名 + `CONNECTION LIMIT` 两词关键字 → `pstrdup
+  ("connection_limit")` 照录 + `ENCODING/LOCATION/OWNER/TABLESPACE/
+  TEMPLATE` 关键字臂 → kwlist 规范小写拼写照录）。
+- **`ALTER DATABASE`**（`AlterDatabaseStmt` ×3 + 独立节点
+  `AlterDatabaseRefreshCollStmt`）：`[WITH] createdb_opt_list` 两臂与
+  `SET TABLESPACE name` 臂（options = `list_make1(makeDefElem
+  ("tablespace", makeString($6), @6))`——两者同 AST，canonical 取
+  `SET TABLESPACE` 形态）；`REFRESH COLLATION VERSION` 臂产出独立节点
+  （上游同，门放行两变体）。
+- **`ALTER DATABASE name SetResetClause`**（`AlterDatabaseSetStmt{dbname,
+  setstmt}`）：复用第二十片 `SetResetClause`/`generic_set` 的
+  `VariableSetStmt` 通道。
+- **`DROP DATABASE`**（`DropdbStmt` ×4）：`missing_ok` + `options`（
+  `drop_option_list`/`drop_option`——`FORCE` = `makeDefElem("force",
+  NULL, @1)`；无选项形态 options = NIL）。
+- **`TABLESPACE` 三族**：`CreateTableSpaceStmt{tablespacename, owner,
+  location, options}`（`OptTableSpaceOwner` → `RoleSpec`/NULL；LOCATION
+  服务端路径 AST 镜像原样——PA8 讨论项；`opt_reloptions` 维持既有
+  `WITH storage parameters are not supported` 拒绝——与 `CREATE TABLE`
+  共享规则，故解析期 options 恒 NIL）；`AlterTableSpaceOptionsStmt`
+  ×2（`SET|RESET reloptions`——`reloptions`/`reloption_elem` 第二十一
+  片已直译，本片经 `AlterTblSpcStmt` 转正）；`DropTableSpaceStmt` ×2。
+- **`STATISTICS` 三族**：`CreateStatsStmt{defnames, stat_types, exprs,
+  relations, stxcomment = NULL, if_not_exists}` ×2（`opt_qualified_name`/
+  `opt_name_list` 既有直译复用）；`stats_params`/`stats_param` ×3 →
+  新节点 `StatsElem{name, expr}`（列名臂 / `func_expr_windowless` 臂 /
+  `'(' a_expr ')'` 臂——canonical 列名裸写、纯函数应用裸形（
+  `func_expr_windowless` 形态判定）、其余表达式带括号）；`AlterStatsStmt`
+  ×2（`stxstattarget` 取 `SignedIconst`）；`DROP [IF EXISTS] STATISTICS`
+  ——`object_type_any_name` STATISTICS 臂转正产出
+  `ObjectType::StatisticExt`（`DropStmt` 两门白名单扩
+  TABLE/VIEW/INDEX/SEQUENCE/STATISTICS，文案扩 `…/STATISTICS`；
+  SECURITY LABEL 白名单不含本对象——`sec_label` 门精确拒绝不变）。
+- **维护族**：`CLUSTER` ×4（`ClusterStmt{relation, indexname, params}`；
+  `opt_verbose` 短形与 `'(' VERBOSE ')'` 括号形同 AST——有关系时
+  canonical 统一括号形（`utility_option_sql` 承载，与 VACUUM/EXPLAIN
+  一致）、全库形态（arm 3 `CLUSTER opt_verbose`，无括号选项形态）取
+  `VERBOSE` 关键字短形；pre-8.3 `CLUSTER index ON table` 与 `USING`
+  形态同节点 → canonical 取 `table USING index`；`cluster_index_
+  specification` 空形态以 `<str>` 空串承载 NULL）；`REINDEX` ×3
+  （`ReindexStmt{kind, relation, name, params}` + `reindex_target_
+  relation`/`reindex_target_all` → `ReindexObjectType` 判别值经
+  `<ival>` 通道（D-42）+ `reindex_target_relation`/`reindex_target_all`
+  ×2/`opt_reindex_option_list` ×2；SCHEMA 臂 kind 为语法常量不经
+  `<ival>` 槽（`reindex_schema` 辅助）；`CONCURRENTLY` =
+  `lappend(params, makeDefElem("concurrently", NULL, @4))`——canonical
+  按语法位置（目标关键字后、对象名前）还原尾缀关键字）；`CHECKPOINT`
+  （`CheckPointStmt` 叶节点）；`LOAD file_name`（`LoadStmt{filename}`，
+  canonical 单引号）；`ALTER SYSTEM SET|RESET`（`AlterSystemStmt{setstmt}`
+  ——`generic_set`/`generic_reset` 第二十片已直译产出 `VariableSetStmt`，
+  经本节点转正）。
+- **`stmt:` 门**：14 臂改节点门（`AlterDatabaseStmt`（+REFRESH COLLATION
+  变体）/`AlterDatabaseSetStmt`/`AlterSystemStmt`/`AlterTblSpcStmt`/
+  `AlterStatsStmt`/`CheckPointStmt`/`ClusterStmt`/`CreateStatsStmt`/
+  `CreateTableSpaceStmt`/`CreatedbStmt`/`DropTableSpaceStmt`/`DropdbStmt`/
+  `LoadStmt`/`ReindexStmt`）；`DropStmt` `object_type_any_name` 两门
+  文案扩 STATISTICS。既有保留拒绝不变（`COMMENT ON`/`DROP ROLE`/
+  `ALTER GROUP`/`CREATE FOREIGN TABLE` 等）。
+- **canonical unparse**（按语法顺序全还原）：`WITH`/`=` 噪音省略；
+  createdb 选项名按关键字臂还原（`CONNECTION LIMIT` 拼回两词）+ 其余
+  `IDENT` 形态（`ident` 加引号保护）；选项值：数值 `expr_sql`、字符串
+  单引号字面量（裸词/双引号经词法器 downcase 丢大小写——encoding/locale
+  大小写敏感）、`Node::Empty` → `DEFAULT`；`ALTER DATABASE … SET
+  TABLESPACE` 专用形态还原；CLUSTER 全库形态 `VERBOSE` 短形；REINDEX
+  `CONCURRENTLY` 按语法位置还原；`REINDEX SYSTEM`（name = NULL）只渲染
+  关键字。
+- **帧槽与栈预算（D-41 / D-42）**：全部新译臂走 `actions.rs` 帧槽辅助
+  （15 个新函数：`createdb_opt_str`/`createdb_opt_numeric`/
+  `createdb_opt_default`/`createdb`/`alter_database`/
+  `alter_database_set_tablespace`/`alter_database_refresh_coll`/
+  `alter_database_set`/`drop_db`/`drop_option_force`/`create_tablespace`/
+  `alter_tablespace_options`/`drop_tablespace`/`create_stats`/
+  `stats_param_name`/`stats_param_expr`/`alter_stats`/`cluster`/
+  `cluster_verbose_params`/`reindex`/`reindex_schema`/`reindex_params`/
+  `check_point`/`load`/`alter_system`）；**未新增** `CoreYySType` 成员
+  （`%type <defelt> createdb_opt_item drop_option` / `%type <selem>
+  stats_param` / `%type <rolespec> OptTableSpaceOwner` → `<node>`，
+  D-42 口径）；`CoreYySType` 维持 1,352 B、`Node` 维持 216 B
+  （新增 17 变体全 Box，`CheckPointStmt` 为叶节点单元变体）。
+  最小线程栈探针（16 KiB 步进）：基线 SELECT **2144 KiB**、本片新构
+  探针：createdb（18 选项全展开）与 stats（20 参数 × 10 关系）
+  **2135–2144 KiB**（与基线同档，帧增长在步进粒度内不可分辨）；
+  D-44 门禁口径 `RUST_MIN_STACK=8388608` 全套件绿。
+
+## 5. 覆盖账本（2026-12-14 第二十八片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,404 行**，
+sha256 `5726345373f6f0a25b5de77c648524a6655303ee0b0a40dc9cf12de10207f09a`；
+`yyerror(` 维持 298（本片 14 条 `stmt:` 门改节点门、`DropStmt` 两门文案
+扩 STATISTICS，均为既有拒绝臂原位改写）；
+其中 **319 条仍是 `TODO(adapt)` 桩**（第二十七片后 383，本片 **−64**）；
+`scripts/pg-stub-reach.py` 可达静默桩维持 **0**（`object_type_any_name`
+STATISTICS 臂同步产出 ObjectType 枚举值，经 DROP 白名单放行 / SecLabel
 白名单精确拒绝，不入静默集）。
-本片改写 **163 条桩转正 + 16 条既有臂改写**：**163 条由 `TODO(adapt)` 桩转正**
-（CREATE ROLE 族 25：`CreateRoleStmt`/`CreateUserStmt`/`CreateGroupStmt`
+本片改写 **64 条桩转正 + 16 条既有臂原位改写**（14 条 `stmt:` 门改
+节点门 + `object_type_any_name` STATISTICS 臂 + DropStmt 两门文案扩）：
+**64 条由 `TODO(adapt)` 桩转正**（DATABASE 族 15：`CreatedbStmt`/
+`createdb_opt_list`/`createdb_opt_items`/`createdb_opt_item` ×3/
+`createdb_opt_name` ×7；ALTER/DROP DATABASE 族 10：`AlterDatabaseStmt`
+×4/`AlterDatabaseSetStmt`/`DropdbStmt` ×4；drop_option 族 3：
+`drop_option_list` ×2/`drop_option`；TABLESPACE 族 7：
+`CreateTableSpaceStmt`/`OptTableSpaceOwner` ×2/`DropTableSpaceStmt` ×2/
+`AlterTblSpcStmt` ×2；STATISTICS 族 9：`CreateStatsStmt` ×2/
+`stats_params` ×2/`stats_param` ×3/`AlterStatsStmt` ×2（+ 共享臂
+`object_type_any_name` STATISTICS 转正）；维护族 19：`CLUSTER` ×4/
+`cluster_index_specification` ×2/`ReindexStmt` ×3/`reindex_target_
+relation` ×2/`reindex_target_all` ×2/`opt_reindex_option_list` ×2/
+`CheckPointStmt`/`LoadStmt`/`file_name`/`AlterSystemStmt` ×2）；
+（上一片记录：第二十七片 163 条桩转正 + 16 条既有臂改写——CREATE ROLE
+族 25：`CreateRoleStmt`/`CreateUserStmt`/`CreateGroupStmt`
 ×3/`RoleId`/`OptRoleList` ×2/`AlterOptRoleList` ×2/`AlterOptRoleElem`
 ×9/`CreateOptRoleElem` ×6/`role_list` ×2；ALTER ROLE 族 10：
 `AlterRoleStmt` ×2/`opt_in_database` ×2/`AlterRoleSetStmt` ×4/
@@ -3087,7 +3200,27 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条）
+
+第二十八片转正 64 桩（逐臂要点见 §4.27；`%type <defelt> createdb_opt_item
+drop_option` / `%type <selem> stats_param` / `%type <rolespec>
+OptTableSpaceOwner` → `<node>`，未新增 union 成员——`CoreYySType`
+1,352 B / `Node` 216 B 不变；可达静默桩维持 0）：
+
+- `CREATE DATABASE` + `createdb_opt_list`/`createdb_opt_items` ×4 +
+  `createdb_opt_item` ×3 + `createdb_opt_name` ×7；
+- `ALTER DATABASE` ×4（含 `AlterDatabaseRefreshCollStmt` 独立节点）+
+  `AlterDatabaseSetStmt` + `DropdbStmt` ×4 + `drop_option_list`/
+  `drop_option` ×3；
+- `CREATE TABLESPACE` + `OptTableSpaceOwner` ×2 + `DropTableSpaceStmt`
+  ×2 + `AlterTblSpcStmt` ×2；
+- `CREATE STATISTICS` ×2 + `stats_params` ×2 + `stats_param` ×3 +
+  `AlterStatsStmt` ×2 + `object_type_any_name` STATISTICS 臂（DROP
+  STATISTICS 经既有 DropStmt 面转正）；
+- `CLUSTER` ×4 + `cluster_index_specification` ×2 + `REINDEX` ×3 +
+  `reindex_target_relation`/`reindex_target_all` ×4 +
+  `opt_reindex_option_list` ×2 + `CheckPointStmt` + `LoadStmt` +
+  `file_name` + `AlterSystemStmt` ×2。
 
 第二十七片转正 163 桩（逐臂要点见 §4.26；`%type <rolespec> grantee
 opt_granted_by` / `<accesspriv> privilege` / `<privtarget> privilege_target`
@@ -3736,7 +3869,7 @@ D-41）。
 | `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION`（`AlterObjectDependsStmt` 臂）+ `opt_no` ×2 | 3 | 本片唯一翻译的 `AlterObjectDependsStmt` 形态；其余 5 臂仍桩经节点门拒绝 |
 | `drop_type_name` EVENT TRIGGER 臂 / `object_type_name_on_any_name` TRIGGER 臂 | 2 | `ObjectType::{EventTrigger|Trigger}`；DROP TRIGGER 的 objects = `lappend(any_name, makeString(name))` |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新），不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -3771,7 +3904,7 @@ D-41）。
 | 584 `ExistingIndex: USING INDEX name` | 1 | `USING INDEX is not supported` |
 | 695 `create_generic_options: OPTIONS (…)` | 1 | `OPTIONS is not supported` |
 | 800 `ConstraintAttributeSpec` 非空形态 | 1 | `constraint attributes are not supported`（锚属性） |
-| 893–902 中其余 6 条 `DropStmt`（`TYPE` / `DOMAIN` / `object_type_any_name` 剩余等） | 6 | `only DROP TABLE/VIEW/INDEX/SEQUENCE is supported`（`object_type_any_name` 两臂，第二十片扩 SEQUENCE）/`only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA、第二十五片扩 ACCESS METHOD、第二十六片扩 EVENT TRIGGER）/其余维持旧文案（锚对象类型关键字；`object_type_name_on_any_name` 两门第二十六片起条件放行 TRIGGER，POLICY/RULE 精确拒绝 `only DROP TRIGGER is supported for table-attached object types`） |
+| 893–902 中其余 6 条 `DropStmt`（`TYPE` / `DOMAIN` / `object_type_any_name` 剩余等） | 6 | `only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported`（`object_type_any_name` 两臂，第二十片扩 SEQUENCE、第二十八片扩 STATISTICS）/`only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA、第二十五片扩 ACCESS METHOD、第二十六片扩 EVENT TRIGGER）/其余维持旧文案（锚对象类型关键字；`object_type_name_on_any_name` 两门第二十六片起条件放行 TRIGGER，POLICY/RULE 精确拒绝 `only DROP TRIGGER is supported for table-attached object types`） |
 | 1082 `index_elem_options` 第二形态（opclass + reloptions） | 1 | `index operator class is not supported` |
 | 372 `opt_reloptions: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
 | 1184 `opt_definition: WITH definition` | 1 | `WITH storage parameters are not supported` |
@@ -4135,7 +4268,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十七片后 = 383；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十八片后 = 319；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -4188,5 +4321,7 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 # 29) 第二十六片 golden（CREATE [OR REPLACE] [CONSTRAINT] TRIGGER 全族/ALTER·DROP TRIGGER/CREATE RULE 五形态/CREATE·ALTER·DROP EVENT TRIGGER + 负例 span + 体积断言）
 bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_trigger_rule_pa8_roundtrip'
 # 30) 第二十七片 golden（CREATE ROLE·USER·GROUP 全选项/ALTER ROLE 选项与 SET/RENAME/GRANT·REVOKE 对象与角色两族/ALTER DEFAULT PRIVILEGES/POLICY·DROP POLICY/SECURITY LABEL 白名单 + 负例 span + 体积断言）
+# 31) 第二十八片 golden（CREATE DATABASE 全选项族/ALTER DATABASE 四形态/DROP DATABASE FORCE/TABLESPACE 三族/STATISTICS 三族+DROP/CLUSTER 四形态/REINDEX 全目标/CHECKPOINT/LOAD/ALTER SYSTEM + 负例 span + 体积断言）
+bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_database_maint_pa8_roundtrip'
 bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_role_grant_pa8_roundtrip'
 ```
