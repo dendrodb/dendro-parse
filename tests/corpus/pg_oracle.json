@@ -3693,6 +3693,306 @@
    "message": "ERROR:  relation \"t\" does not exist"
   },
   {
+   "sql": "MERGE INTO t USING u ON t.a = u.a WHEN MATCHED THEN UPDATE SET b = u.b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "MERGE INTO t AS t1 USING u AS s ON t1.a = s.a WHEN MATCHED AND t1.c > 0 THEN DELETE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "MERGE INTO t USING u ON TRUE WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED THEN INSERT DEFAULT VALUES",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "MERGE INTO t USING u ON TRUE WHEN NOT MATCHED THEN INSERT VALUES (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "MERGE INTO t USING u ON TRUE WHEN NOT MATCHED THEN INSERT (a, b) VALUES (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "MERGE INTO t USING u ON TRUE WHEN NOT MATCHED THEN INSERT OVERRIDING SYSTEM VALUE VALUES (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "MERGE INTO t USING u ON TRUE WHEN NOT MATCHED THEN INSERT (a) OVERRIDING USER VALUE VALUES (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "MERGE INTO t USING (SELECT 1 AS a) AS s ON t.a = s.a WHEN MATCHED THEN UPDATE SET b = 1 WHEN NOT MATCHED THEN INSERT DEFAULT VALUES WHEN MATCHED AND t.b > 0 THEN DELETE",
+   "verdict": "exec-error",
+   "message": "ERROR:  unreachable WHEN clause specified after unconditional WHEN clause"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1 AS a) MERGE INTO t USING (SELECT * FROM x) AS s ON t.a = s.a WHEN MATCHED THEN DO NOTHING",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "TRUNCATE t",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "TRUNCATE t1, s.t2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "TRUNCATE t RESTART IDENTITY",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "TRUNCATE t1, t2 RESTART IDENTITY CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "COPY t TO STDOUT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM STDIN",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t TO '/data/x.csv'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY s.t (a, b) FROM '/data/x.csv'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "COPY (SELECT 1) TO '/data/x.csv'",
+   "verdict": "exec-error",
+   "message": "ERROR:  could not open file \"/data/x.csv\" for writing: No such file or directory"
+  },
+  {
+   "sql": "COPY (SELECT 1) TO PROGRAM 'gzip > /tmp/x.gz'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "COPY t FROM '/x' WHERE a > 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY BINARY t TO '/x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' CSV",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' CSV HEADER",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' FREEZE CSV HEADER",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' DELIMITERS ';'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' NULL AS 'nil'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' QUOTE AS '\"'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' ESCAPE AS '!'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' ENCODING 'utf8'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t TO '/x' FORCE QUOTE a, b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t TO '/x' FORCE QUOTE *",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' FORCE NOT NULL a, b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' FORCE NULL c",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "COPY t FROM '/x' DELIMITERS ',' CSV HEADER FREEZE NULL AS 'n' QUOTE AS '\"' ESCAPE AS '!' FORCE QUOTE a, b FORCE NOT NULL c FORCE NULL d ENCODING 'utf8'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CALL p()",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure p() does not exist"
+  },
+  {
+   "sql": "CALL p(1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure p(integer, integer) does not exist"
+  },
+  {
+   "sql": "CALL schema.proc(a, b, 3)",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"a\" does not exist"
+  },
+  {
+   "sql": "DO 'body'",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at or near \"body\""
+  },
+  {
+   "sql": "DO LANGUAGE plpgsql 'select 1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at or near \"select\""
+  },
+  {
+   "sql": "CREATE MATERIALIZED VIEW mv AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE MATERIALIZED VIEW IF NOT EXISTS mv (a) AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE MATERIALIZED VIEW IF NOT EXISTS mv2 (a) USING heap TABLESPACE ts AS SELECT 1 WITH NO DATA",
+   "verdict": "exec-error",
+   "message": "ERROR:  tablespace \"ts\" does not exist"
+  },
+  {
+   "sql": "CREATE UNLOGGED MATERIALIZED VIEW mv3 AS SELECT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  materialized views cannot be unlogged"
+  },
+  {
+   "sql": "REFRESH MATERIALIZED VIEW mv",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"mv\" does not exist"
+  },
+  {
+   "sql": "REFRESH MATERIALIZED VIEW CONCURRENTLY mv",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"mv\" does not exist"
+  },
+  {
+   "sql": "REFRESH MATERIALIZED VIEW mv WITH NO DATA",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"mv\" does not exist"
+  },
+  {
+   "sql": "CREATE RECURSIVE VIEW v (a, b) AS SELECT a, b FROM base",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"base\" does not exist"
+  },
+  {
+   "sql": "CREATE OR REPLACE RECURSIVE VIEW v (a) AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE oft OF s.typ",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE oft2 OF s.typ (a DEFAULT 1, UNIQUE (a))",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE oft3 OF s.typ (a) USING heap",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE IF NOT EXISTS oft4 OF s.typ PARTITION BY LIST (a)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE lk1 (LIKE t1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE lk2 (LIKE s.t1 INCLUDING ALL)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE lk3 (LIKE t1 INCLUDING CONSTRAINTS INCLUDING DEFAULTS)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE lk4 (LIKE t1 INCLUDING ALL EXCLUDING DEFAULTS)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE lk5 (a INTEGER, LIKE t1 INCLUDING ALL, UNIQUE (a))",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "SET CONSTRAINTS ALL DEFERRED",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET CONSTRAINTS ALL IMMEDIATE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SET CONSTRAINTS sch.c1, c2 IMMEDIATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"sch\" does not exist"
+  },
+  {
    "sql": "SELECT a::real",
    "verdict": "exec-error",
    "message": "ERROR:  column \"a\" does not exist"
@@ -4114,7 +4414,7 @@
   },
   {
    "sql": "CREATE VIEW IF NOT EXISTS v3 AS SELECT 1",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \"NOT\""
   },
   {

@@ -64,7 +64,7 @@ def classify(sql):
                 "-c", "BEGIN;", "-c", sql, "-c", "ROLLBACK;"],
         capture_output=True, text=True, timeout=30)
     err = proc.stderr
-    if "syntax error" in err:
+    if "syntax error at character" in err:
         first = (err.strip().splitlines() or [""])[0]
         return "syntax-error", first[:200]
     if err.strip():

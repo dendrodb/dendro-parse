@@ -82,7 +82,7 @@ def classify(sql):
         capture_output=True, text=True, timeout=30)
     err = proc.stderr
     first = (err.strip().splitlines() or [""])[0]
-    if "syntax error" in err:
+    if "syntax error at character" in err:
         return "syntax-error", first[:200]
     if err.strip() and (first.startswith("ERROR") or first.startswith("FATAL")):
         return "exec-error", first[:200]

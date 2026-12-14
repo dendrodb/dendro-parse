@@ -619,14 +619,20 @@
     NULL|UNIQUE 子句）与 `IS [NOT] JSON` 谓词全形。XMLTABLE 维持精确
     拒绝（节点族超预算，后续 PA8 候选）。桩 989→939；regress 真实语句
     双接受 680→802、缺口 491→287
-  - [ ] **片 23 DML/utility 补充**：`MERGE INTO … USING … [WHEN MATCHED|
-    NOT MATCHED …]`（merge_* 族 ×12）、`TRUNCATE [TABLE] …
-    [RESTART|CONTINUE IDENTITY] [CASCADE|RESTRICT]`、`COPY` AST 镜像
-    （copy_* 族 ×30；文件 IO/STDIN 的 wire 支持另议——PA8 可讨论 1）、
-    `CALL proc(args)`、`DO [$$body$$]`（体保留原文——PA8 可讨论 2）、
-    物化视图 `CREATE [UNLOGGED] MATERIALIZED VIEW`/`REFRESH …
-    [CONCURRENTLY] [WITH DATA|NO DATA]`、`SET CONSTRAINTS`、
-    `CREATE TABLE … OF type`、`LIKE tbl INCLUDING ALL`（TableLikeOption 族 ×13）
+  - [x] **片 23 DML/utility 补充**（2026-12-14）：`MERGE INTO … USING …
+    [WHEN [NOT] MATCHED [AND cond] THEN UPDATE|DELETE|INSERT|DO NOTHING]`
+    （MergeStmt/MergeWhenClause mirror parsenodes；含 OVERRIDING/(cols)/
+    DEFAULT VALUES）、`TRUNCATE`、`COPY` AST 镜像（copy_* 39 臂；新旧书写
+    语法统一 DefElem，canonical 按旧式语法还原；文件 IO/STDIN/PROGRAM
+    无条件镜像不执行——PA8 可讨论 1）、`CALL`/`DO`（体不解析，DefElem
+    保留原文——PA8 可讨论 2）、物化视图（CreateMatViewStmt cram 形态 +
+    REFRESH [CONCURRENTLY] [WITH DATA|NO DATA]）、`CREATE [OR REPLACE]
+    RECURSIVE VIEW`（makeRecursiveViewSelect 改写镜像，D-43）、
+    `CREATE TABLE … OF type`、`LIKE tbl INCLUDING|EXCLUDING …`
+    （PG16 位掩码镜像）、`SET CONSTRAINTS`；stmt: 门 8 臂放行。
+    桩 939→841；语料 1,010→1,070（1,049 checked）。
+    oracle 判据修正：`syntax error at character`（SQL 解析器特征）才算
+    语法拒绝——排除 plpgsql 体编译错误误判（`DO 'body'` 归执行层语义）
   - [ ] **片 24 函数/过程/聚合族**：`CREATE [OR REPLACE] FUNCTION`
     （签名族 func_args/func_arg/func_type/createfunc_opt_item ×40+；
     函数体保留原文——PA8 可讨论 2）、`ALTER FUNCTION`、
