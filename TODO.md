@@ -684,10 +684,17 @@
     ALTER SYSTEM SET|RESET（generic_set 转正）。桩 383→319；
     语料 1,335→1,396（1,352 checked）。词法器约束发现并记录：
     双引号标识符 downcase（createdb 选项值须渲染单引号 Sconst）
-  - [ ] **片 29 服务端管理面（AST 镜像）**：FDW 族（CREATE/ALTER/DROP
-    FOREIGN DATA WRAPPER/SERVER/USER MAPPING/IMPORT FOREIGN SCHEMA）、
-    SUBSCRIPTION/PUBLICATION 族、TEXT SEARCH 族、ACCESS METHOD、
-    `ALTER EXTENSION`、`ALTER COLLATION`、`DROP OWNED/REASSIGN OWNED`
+  - [x] **片 29 服务端管理面（AST 镜像）**（2026-12-14）：FDW 族
+    （CREATE/ALTER FOREIGN DATA WRAPPER + generic options ×12/CREATE
+    [IF NOT EXISTS] SERVER [TYPE/VERSION NULL]/ALTER/DROP SERVER、
+    USER MAPPING 族 ×5、IMPORT FOREIGN SCHEMA + ImportQual）、
+    SUBSCRIPTION 族（CREATE + ALTER 九形态 + DROP）、PUBLICATION 族
+    （CREATE 三形态 + PublicationObjSpec ×7 + preprocess_pubobj_list
+    全语义镜像 + ALTER 四形态 + DROP）、ALTER EXTENSION（UPDATE TO +
+    ADD/DROP 十三对象形态）、DROP OWNED/REASSIGN OWNED；TEXT SEARCH
+    （片 25）核验全覆盖零新增；约束侧 `WITH (storage parameters)` 五臂
+    原位守门（上游同文案）。桩 319→226；语料 1,396→1,485
+    （1,436 checked）
   - [ ] **片 29.5 CoreYySType 大字段堆化（帧缩小工程，优先于片 30）**：
     实测（2026-12-14）：`CoreYySType` 为 **struct**（上游 %union 的 Rust 镜像
     用 struct，字段共存）= **1,352 B**，30 字段中 10 个大字段

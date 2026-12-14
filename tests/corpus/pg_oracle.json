@@ -6981,6 +6981,451 @@
    "sql": "CLUSTER (\"verbose\")",
    "verdict": "exec-error",
    "message": "ERROR:  syntax error at end of input"
+  },
+  {
+   "sql": "CREATE FOREIGN DATA WRAPPER fdw1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FOREIGN DATA WRAPPER fdw2 HANDLER h VALIDATOR v",
+   "verdict": "exec-error",
+   "message": "ERROR:  function h() does not exist"
+  },
+  {
+   "sql": "CREATE FOREIGN DATA WRAPPER fdw3 NO HANDLER NO VALIDATOR",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FOREIGN DATA WRAPPER fdw4 OPTIONS (opt1 'v1', opt2 'v2')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE FOREIGN DATA WRAPPER fdw5 HANDLER s.h.a OPTIONS (k 'v')",
+   "verdict": "exec-error",
+   "message": "ERROR:  cross-database references are not implemented: s.h.a"
+  },
+  {
+   "sql": "ALTER FOREIGN DATA WRAPPER fdw1 OPTIONS (SET opt1 'v')",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN DATA WRAPPER fdw1 OPTIONS (ADD opt2 'v2', DROP opt3)",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN DATA WRAPPER fdw1 HANDLER h",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw1\" does not exist"
+  },
+  {
+   "sql": "ALTER FOREIGN DATA WRAPPER fdw2 NO VALIDATOR OPTIONS (DROP opt1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw2\" does not exist"
+  },
+  {
+   "sql": "CREATE SERVER s1 FOREIGN DATA WRAPPER fdw1",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw1\" does not exist"
+  },
+  {
+   "sql": "CREATE SERVER IF NOT EXISTS s2 TYPE 'oracle' VERSION '2.0' FOREIGN DATA WRAPPER fdw2",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw2\" does not exist"
+  },
+  {
+   "sql": "CREATE SERVER s3 FOREIGN DATA WRAPPER fdw3",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw3\" does not exist"
+  },
+  {
+   "sql": "ALTER SERVER s1 VERSION '2.0'",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "ALTER SERVER s1 VERSION NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "ALTER SERVER s1 OPTIONS (SET host 'h')",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "ALTER SERVER s1 VERSION '3' OPTIONS (DROP opt1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "DROP SERVER s1, s2 CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "DROP SERVER IF EXISTS s3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP FOREIGN DATA WRAPPER fdw1",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw1\" does not exist"
+  },
+  {
+   "sql": "DROP FOREIGN DATA WRAPPER IF EXISTS fdw2",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE USER MAPPING FOR u1 SERVER s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"u1\" does not exist"
+  },
+  {
+   "sql": "CREATE USER MAPPING IF NOT EXISTS FOR u1 SERVER s2 OPTIONS (opt1 'v')",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"u1\" does not exist"
+  },
+  {
+   "sql": "CREATE USER MAPPING FOR current_user SERVER s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "ALTER USER MAPPING FOR u1 SERVER s1 OPTIONS (SET opt1 'v')",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"u1\" does not exist"
+  },
+  {
+   "sql": "DROP USER MAPPING FOR u1 SERVER s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"u1\" does not exist"
+  },
+  {
+   "sql": "DROP USER MAPPING IF EXISTS FOR u1 SERVER s1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "IMPORT FOREIGN SCHEMA remote1 FROM SERVER s1 INTO local1",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "IMPORT FOREIGN SCHEMA remote1 LIMIT TO (t1, t2) FROM SERVER s1 INTO local1",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "IMPORT FOREIGN SCHEMA remote1 EXCEPT (t1) FROM SERVER s1 INTO local1",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "IMPORT FOREIGN SCHEMA remote1 LIMIT TO (ONLY t1) FROM SERVER s1 INTO local1 OPTIONS (opt1 'v')",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"s1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE PUBLICATION pub2 FOR ALL TABLES",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE PUBLICATION pub3 FOR TABLE t1, t2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub4 FOR TABLE t1 (a, b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub5 FOR TABLE t1 WHERE (x > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub6 FOR TABLE t1 (a) WHERE (x > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub7 FOR TABLE ONLY t1, t2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub8 FOR TABLES IN SCHEMA s1, s2",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub9 FOR TABLES IN SCHEMA s1, CURRENT_SCHEMA",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub10 FOR TABLE t1, TABLES IN SCHEMA s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub11 WITH (publish = 'insert')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE PUBLICATION pub12 FOR ALL TABLES WITH (publish = 'insert, update')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER PUBLICATION pub1 ADD TABLE t1, t2",
+   "verdict": "exec-error",
+   "message": "ERROR:  publication \"pub1\" does not exist"
+  },
+  {
+   "sql": "ALTER PUBLICATION pub1 SET TABLE t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  publication \"pub1\" does not exist"
+  },
+  {
+   "sql": "ALTER PUBLICATION pub1 DROP TABLE t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  publication \"pub1\" does not exist"
+  },
+  {
+   "sql": "ALTER PUBLICATION pub1 ADD TABLES IN SCHEMA s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  publication \"pub1\" does not exist"
+  },
+  {
+   "sql": "ALTER PUBLICATION pub1 SET (publish = 'insert')",
+   "verdict": "exec-error",
+   "message": "ERROR:  publication \"pub1\" does not exist"
+  },
+  {
+   "sql": "DROP PUBLICATION pub1",
+   "verdict": "exec-error",
+   "message": "ERROR:  publication \"pub1\" does not exist"
+  },
+  {
+   "sql": "DROP PUBLICATION IF EXISTS pub2 CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE SUBSCRIPTION sub1 CONNECTION 'host=127.0.0.1' PUBLICATION p1",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE SUBSCRIPTION ... WITH (create_slot = true) cannot run inside a transaction block"
+  },
+  {
+   "sql": "CREATE SUBSCRIPTION sub2 CONNECTION 'host=foo' PUBLICATION p1, p2 WITH (copy_data = 'false')",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE SUBSCRIPTION ... WITH (create_slot = true) cannot run inside a transaction block"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 SET (slot_name = 'sub')",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 CONNECTION 'host=bar'",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 REFRESH PUBLICATION",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 REFRESH PUBLICATION WITH (copy_data = 'false')",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 ADD PUBLICATION p2",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 DROP PUBLICATION p2, p3",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 SET PUBLICATION p4",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 ENABLE",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 DISABLE",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "ALTER SUBSCRIPTION sub1 SKIP (lsn = '0/1')",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "DROP SUBSCRIPTION sub1",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "DROP SUBSCRIPTION IF EXISTS sub2 CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 UPDATE",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 UPDATE TO '1.2'",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 UPDATE TO 'latest'",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD SCHEMA s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD TABLE s.t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 DROP VIEW v1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD FUNCTION f1(INTEGER, TEXT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD AGGREGATE a1(INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD OPERATOR +(INTEGER, INTEGER)",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD OPERATOR CLASS oc1 USING btree",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD OPERATOR FAMILY of1 USING gist",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD CAST (INTEGER AS BIGINT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD DOMAIN d1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD TRANSFORM FOR INTEGER LANGUAGE sql",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD TYPE t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 DROP SERVER s1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD FOREIGN DATA WRAPPER fdw1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "DROP OWNED BY r1, r2 CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "DROP OWNED BY current_role",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot drop objects owned by role postgres because they are required by the database system"
+  },
+  {
+   "sql": "REASSIGN OWNED BY r1, r2 TO r3",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "REASSIGN OWNED BY r1 TO current_user",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub13 FOR t1",
+   "verdict": "exec-error",
+   "message": "ERROR:  invalid publication object list"
+  },
+  {
+   "sql": "CREATE PUBLICATION pub13 FOR TABLES IN SCHEMA s1, s2 WHERE (x > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  WHERE clause not allowed for schema"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 ADD FOREIGN TABLE ft1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "ALTER EXTENSION ext1 UPDATE TO",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at end of input"
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))",
+   "verdict": "ok",
+   "message": ""
   }
  ]
 }
