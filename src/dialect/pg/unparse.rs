@@ -62,7 +62,14 @@ use super::ast::{
     AccessPriv, AlterDefaultPrivilegesStmt, AlterPolicyStmt, AlterRoleStmt, AlterRoleSetStmt,
     AlterDatabaseRefreshCollStmt, AlterDatabaseSetStmt, AlterDatabaseStmt, AlterStatsStmt,
     AlterSystemStmt, AlterTableSpaceOptionsStmt, ClusterStmt, CreateStatsStmt,
-    CreateTableSpaceStmt, CreatedbStmt, DropdbStmt, DropTableSpaceStmt, LoadStmt,
+    AlterExtensionAction, AlterExtensionStmt, AlterExtensionContentsStmt, AlterFdwStmt,
+    AlterForeignServerStmt, AlterPublicationAction, AlterPublicationStmt,
+    AlterSubscriptionStmt, AlterSubscriptionType, AlterUserMappingStmt, CreateFdwStmt,
+    CreateForeignServerStmt,
+    CreateTableSpaceStmt, CreatedbStmt, CreatePublicationStmt, CreateSubscriptionStmt,
+    CreateUserMappingStmt, DropdbStmt, DropOwnedStmt, DropSubscriptionStmt,
+    DropTableSpaceStmt, DropUserMappingStmt, ImportForeignSchemaStmt, ImportForeignSchemaType,
+    LoadStmt, PublicationObjSpec, PublicationObjSpecType, ReassignOwnedStmt,
     ReindexObjectType, ReindexStmt,
     CreatePolicyStmt, CreateRoleStmt, GrantStmt, GrantRoleStmt, GrantTargetType, PrivTarget,
     RoleStmtType, SecLabelStmt,
@@ -221,6 +228,25 @@ fn stmt_sql(node: &Node) -> String {
         Node::CheckPointStmt => "CHECKPOINT".to_string(),
         Node::LoadStmt(n) => load_sql(n),
         Node::AlterSystemStmt(n) => alter_system_sql(n),
+        // ---- 第二十九片：FDW / SERVER / USER MAPPING / SUBSCRIPTION /
+        // PUBLICATION / EXTENSION / OWNED 族 ----
+        Node::CreateFdwStmt(n) => create_fdw_sql(n),
+        Node::AlterFdwStmt(n) => alter_fdw_sql(n),
+        Node::CreateForeignServerStmt(n) => create_server_sql(n),
+        Node::AlterForeignServerStmt(n) => alter_server_sql(n),
+        Node::CreateUserMappingStmt(n) => create_user_mapping_sql(n),
+        Node::AlterUserMappingStmt(n) => alter_user_mapping_sql(n),
+        Node::DropUserMappingStmt(n) => drop_user_mapping_sql(n),
+        Node::ImportForeignSchemaStmt(n) => import_foreign_schema_sql(n),
+        Node::CreatePublicationStmt(n) => create_publication_sql(n),
+        Node::AlterPublicationStmt(n) => alter_publication_sql(n),
+        Node::CreateSubscriptionStmt(n) => create_subscription_sql(n),
+        Node::AlterSubscriptionStmt(n) => alter_subscription_sql(n),
+        Node::DropSubscriptionStmt(n) => drop_subscription_sql(n),
+        Node::AlterExtensionStmt(n) => alter_extension_sql(n),
+        Node::AlterExtensionContentsStmt(n) => alter_extension_contents_sql(n),
+        Node::DropOwnedStmt(n) => drop_owned_sql(n),
+        Node::ReassignOwnedStmt(n) => reassign_owned_sql(n),
         other => unsupported(other),
     }
 }
@@ -4150,6 +4176,11 @@ fn drop_sql(n: &DropStmt) -> String {
         ObjectType::Operator => "OPERATOR",
         // 第二十八片：DROP STATISTICS（any_name 形态，元素为 `Node::List`）。
         ObjectType::StatisticExt => "STATISTICS",
+        // 第二十九片：DROP SERVER / FOREIGN DATA WRAPPER / PUBLICATION
+        // （drop_type_name → name_list 形态，objects 元素为裸 `Node::String`）。
+        ObjectType::ForeignServer => "SERVER",
+        ObjectType::Fdw => "FOREIGN DATA WRAPPER",
+        ObjectType::Publication => "PUBLICATION",
         _ => return "/* unsupported: DropStmt object type */".to_string(),
     };
     let mut out = format!("DROP {}", keyword);
@@ -9120,5 +9151,812 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CheckPointStmt => "CheckPointStmt",
         Node::LoadStmt(_) => "LoadStmt",
         Node::AlterSystemStmt(_) => "AlterSystemStmt",
+        Node::CreateFdwStmt(_) => "CreateFdwStmt",
+        Node::AlterFdwStmt(_) => "AlterFdwStmt",
+        Node::CreateForeignServerStmt(_) => "CreateForeignServerStmt",
+        Node::AlterForeignServerStmt(_) => "AlterForeignServerStmt",
+        Node::CreateUserMappingStmt(_) => "CreateUserMappingStmt",
+        Node::AlterUserMappingStmt(_) => "AlterUserMappingStmt",
+        Node::DropUserMappingStmt(_) => "DropUserMappingStmt",
+        Node::ImportQual(_) => "ImportQual",
+        Node::ImportForeignSchemaStmt(_) => "ImportForeignSchemaStmt",
+        Node::CreatePublicationStmt(_) => "CreatePublicationStmt",
+        Node::AlterPublicationStmt(_) => "AlterPublicationStmt",
+        Node::PublicationObjSpec(_) => "PublicationObjSpec",
+        Node::PublicationTable(_) => "PublicationTable",
+        Node::CreateSubscriptionStmt(_) => "CreateSubscriptionStmt",
+        Node::AlterSubscriptionStmt(_) => "AlterSubscriptionStmt",
+        Node::DropSubscriptionStmt(_) => "DropSubscriptionStmt",
+        Node::AlterExtensionStmt(_) => "AlterExtensionStmt",
+        Node::AlterExtensionContentsStmt(_) => "AlterExtensionContentsStmt",
+        Node::DropOwnedStmt(_) => "DropOwnedStmt",
+        Node::ReassignOwnedStmt(_) => "ReassignOwnedStmt",
     }
+}
+
+// ------------------------------------------------------ 第二十九片：FDW/SERVER/USER MAPPING/SUBSCRIPTION/PUBLICATION/EXTENSION/OWNED
+
+/// `OPTIONS (generic_option_list)`（`create_generic_options` /
+/// `alter_generic_options` 产物；`alter_generic_option_elem` 的
+/// SET/ADD/DROP 前缀按 defaction 还原；值恒 `Sconst` 字符串——canonical
+/// 单引号字面量）。
+fn generic_options_sql(options: &[Node]) -> Option<String> {
+    if options.is_empty() {
+        return Some(String::new());
+    }
+    let mut parts = Vec::with_capacity(options.len());
+    for o in options {
+        let Node::DefElem(d) = o else {
+            return None;
+        };
+        if d.defnamespace.is_some() {
+            return None;
+        }
+        let body = match d.defaction {
+            DefElemAction::Unspec => {
+                let Node::String(v) = d.arg.as_ref() else {
+                    return None;
+                };
+                format!("{} {}", ident(&d.defname, IdentCtx::Column), quoted_string(v))
+            }
+            DefElemAction::Set | DefElemAction::Add => {
+                let Node::String(v) = d.arg.as_ref() else {
+                    return None;
+                };
+                format!(
+                    "{} {} {}",
+                    if d.defaction == DefElemAction::Set { "SET" } else { "ADD" },
+                    ident(&d.defname, IdentCtx::Column),
+                    quoted_string(v)
+                )
+            }
+            DefElemAction::Drop => {
+                if !d.arg.is_empty() {
+                    return None;
+                }
+                format!("DROP {}", ident(&d.defname, IdentCtx::Column))
+            }
+        };
+        parts.push(body);
+    }
+    Some(format!("OPTIONS ({})", parts.join(", ")))
+}
+
+/// `fdw_option` 列表（`HANDLER h[.attr…]` / `NO HANDLER` / `VALIDATOR v` /
+/// `NO VALIDATOR`；arg = handler_name 的 `Node::List(String)` 或 NULL）。
+fn fdw_func_options_sql(func_options: &[Node]) -> Option<String> {
+    let mut parts = Vec::with_capacity(func_options.len());
+    for o in func_options {
+        let Node::DefElem(d) = o else {
+            return None;
+        };
+        if d.defnamespace.is_some() || d.defaction != DefElemAction::Unspec {
+            return None;
+        }
+        let keyword = match d.defname.as_str() {
+            "handler" => "HANDLER",
+            "validator" => "VALIDATOR",
+            _ => return None,
+        };
+        let body = if d.arg.is_empty() {
+            format!("NO {keyword}")
+        } else {
+            let Node::List(name) = d.arg.as_ref() else {
+                return None;
+            };
+            let mut dotted = String::new();
+            for (i, part) in name.iter().enumerate() {
+                let Node::String(p) = part else {
+                    return None;
+                };
+                if i > 0 {
+                    dotted.push('.');
+                }
+                dotted.push_str(&ident(p, IdentCtx::Column));
+            }
+            format!("{keyword} {dotted}")
+        };
+        parts.push(body);
+    }
+    Some(parts.join(" "))
+}
+
+/// `CREATE FOREIGN DATA WRAPPER name [HANDLER|VALIDATOR …] [OPTIONS (…)]`。
+fn create_fdw_sql(n: &CreateFdwStmt) -> String {
+    let mut out = format!(
+        "CREATE FOREIGN DATA WRAPPER {}",
+        ident(&n.fdwname, IdentCtx::Column)
+    );
+    let Some(func) = fdw_func_options_sql(&n.func_options) else {
+        return "/* unsupported: CreateFdwStmt fdw option */".to_string();
+    };
+    if !func.is_empty() {
+        out.push(' ');
+        out.push_str(&func);
+    }
+    let Some(opts) = generic_options_sql(&n.options) else {
+        return "/* unsupported: CreateFdwStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// `ALTER FOREIGN DATA WRAPPER name [HANDLER|VALIDATOR …] [OPTIONS (…)]`
+/// （`fdw_options` 独写形态无 OPTIONS——options = NIL，同空渲染）。
+fn alter_fdw_sql(n: &AlterFdwStmt) -> String {
+    let mut out = format!(
+        "ALTER FOREIGN DATA WRAPPER {}",
+        ident(&n.fdwname, IdentCtx::Column)
+    );
+    let Some(func) = fdw_func_options_sql(&n.func_options) else {
+        return "/* unsupported: AlterFdwStmt fdw option */".to_string();
+    };
+    if !func.is_empty() {
+        out.push(' ');
+        out.push_str(&func);
+    }
+    let Some(opts) = generic_options_sql(&n.options) else {
+        return "/* unsupported: AlterFdwStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// `CREATE SERVER [IF NOT EXISTS] name [TYPE 't'] [VERSION 'v']
+/// FOREIGN DATA WRAPPER fdw [OPTIONS (…)]`。`VERSION NULL` 与缺省同 AST
+/// （上游 NULL）→ canonical 省略。
+fn create_server_sql(n: &CreateForeignServerStmt) -> String {
+    let mut out = String::from("CREATE SERVER");
+    if n.if_not_exists {
+        out.push_str(" IF NOT EXISTS");
+    }
+    out.push(' ');
+    out.push_str(&ident(&n.servername, IdentCtx::Column));
+    if let Some(t) = &n.servertype {
+        out.push_str(" TYPE ");
+        out.push_str(&quoted_string(t));
+    }
+    if let Some(v) = &n.version {
+        out.push_str(" VERSION ");
+        out.push_str(&quoted_string(v));
+    }
+    out.push_str(" FOREIGN DATA WRAPPER ");
+    out.push_str(&ident(&n.fdwname, IdentCtx::Column));
+    let Some(opts) = generic_options_sql(&n.options) else {
+        return "/* unsupported: CreateForeignServerStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// `ALTER SERVER name [VERSION 'v'|VERSION NULL] [OPTIONS (…)]`
+/// （`has_version` 承载 VERSION 子句书写痕迹；`VERSION NULL` 渲染 NULL）。
+fn alter_server_sql(n: &AlterForeignServerStmt) -> String {
+    let mut out = format!("ALTER SERVER {}", ident(&n.servername, IdentCtx::Column));
+    if n.has_version {
+        out.push_str(" VERSION ");
+        match &n.version {
+            Some(v) => out.push_str(&quoted_string(v)),
+            None => out.push_str("NULL"),
+        }
+    }
+    let Some(opts) = generic_options_sql(&n.options) else {
+        return "/* unsupported: AlterForeignServerStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// `CREATE USER MAPPING [IF NOT EXISTS] FOR auth_ident SERVER name
+/// [OPTIONS (…)]`（`FOR USER` 臂与 `CURRENT_USER` 同 AST——canonical 取
+/// `CURRENT_USER`）。
+fn create_user_mapping_sql(n: &CreateUserMappingStmt) -> String {
+    let mut out = String::from("CREATE USER MAPPING");
+    if n.if_not_exists {
+        out.push_str(" IF NOT EXISTS");
+    }
+    out.push_str(" FOR ");
+    out.push_str(&role_spec_sql(&n.user));
+    out.push_str(" SERVER ");
+    out.push_str(&ident(&n.servername, IdentCtx::Column));
+    let Some(opts) = generic_options_sql(&n.options) else {
+        return "/* unsupported: CreateUserMappingStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// `ALTER USER MAPPING FOR auth_ident SERVER name OPTIONS (…)`。
+fn alter_user_mapping_sql(n: &AlterUserMappingStmt) -> String {
+    let mut out = format!(
+        "ALTER USER MAPPING FOR {} SERVER {}",
+        role_spec_sql(&n.user),
+        ident(&n.servername, IdentCtx::Column)
+    );
+    let Some(opts) = generic_options_sql(&n.options) else {
+        return "/* unsupported: AlterUserMappingStmt option */".to_string();
+    };
+    if opts.is_empty() {
+        return "/* unsupported: AlterUserMappingStmt without options */".to_string();
+    }
+    out.push(' ');
+    out.push_str(&opts);
+    out
+}
+
+/// `DROP USER MAPPING [IF EXISTS] FOR auth_ident SERVER name`。
+fn drop_user_mapping_sql(n: &DropUserMappingStmt) -> String {
+    let mut out = String::from("DROP USER MAPPING");
+    if n.missing_ok {
+        out.push_str(" IF EXISTS");
+    }
+    out.push_str(" FOR ");
+    out.push_str(&role_spec_sql(&n.user));
+    out.push_str(" SERVER ");
+    out.push_str(&ident(&n.servername, IdentCtx::Column));
+    out
+}
+
+/// 发布/导入共用的关系名渲染（`inh` 还原 `ONLY` 前缀；`tbl *` 显式继承
+/// 形态与缺省同 AST——canonical 裸名）。
+fn publication_relation_sql(rv: &RangeVar) -> String {
+    let name = rangevar_name_sql(rv);
+    if rv.inh {
+        name
+    } else {
+        format!("ONLY {name}")
+    }
+}
+
+/// `IMPORT FOREIGN SCHEMA remote [LIMIT TO (rels) | EXCEPT (rels)]
+/// FROM SERVER server INTO local [OPTIONS (…)]`。
+fn import_foreign_schema_sql(n: &ImportForeignSchemaStmt) -> String {
+    let mut out = format!(
+        "IMPORT FOREIGN SCHEMA {}",
+        ident(&n.remote_schema, IdentCtx::Column)
+    );
+    match n.list_type {
+        ImportForeignSchemaType::All => {}
+        ImportForeignSchemaType::LimitTo | ImportForeignSchemaType::Except => {
+            let mut rels = Vec::with_capacity(n.table_list.len());
+            for t in &n.table_list {
+                let Node::RangeVar(rv) = t else {
+                    return "/* unsupported: ImportForeignSchemaStmt relation */".to_string();
+                };
+                rels.push(publication_relation_sql(rv));
+            }
+            let keyword = if n.list_type == ImportForeignSchemaType::LimitTo {
+                "LIMIT TO"
+            } else {
+                "EXCEPT"
+            };
+            out.push_str(&format!(" {} ({})", keyword, rels.join(", ")));
+        }
+    }
+    out.push_str(" FROM SERVER ");
+    out.push_str(&ident(&n.server_name, IdentCtx::Column));
+    out.push_str(" INTO ");
+    out.push_str(&ident(&n.local_schema, IdentCtx::Column));
+    let Some(opts) = generic_options_sql(&n.options) else {
+        return "/* unsupported: ImportForeignSchemaStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// `PublicationObjSpec` 单对象渲染。canonical 关键字规则（reparse 稳定）：
+/// - TABLE：`location == 0`（`TABLE relation_expr` / extended 臂不设
+///   location）→ 还原 `TABLE` 前缀；续接臂（location = 对象名位置）→ 裸形；
+/// - TABLES IN SCHEMA：位置 0 或类型切换臂渲染 `TABLES IN SCHEMA`（两臂
+///   location = 名字位置同形）；与前驱同类型的续接取裸形；
+/// - CURRENT_SCHEMA：位置 0（列表首对象，`TABLES IN SCHEMA CURRENT_SCHEMA`
+///   关键字臂）→ 全关键字形；续接取裸 `CURRENT_SCHEMA`（两形态同 AST）。
+fn publication_obj_sql(obj: &PublicationObjSpec, first: bool, prev: PublicationObjSpecType) -> Option<String> {
+    // CURRENT_SCHEMA 的关键字臂（arm 3，location = CURRENT_SCHEMA 位置）与
+    // 续接臂（arm 7，location 同位）同 AST——关键字规则只按列表位置：
+    // 首对象必须是关键字臂（续接首对象上游同文案拒绝），其余取裸形。
+    let keyword = match obj.pubobjtype {
+        PublicationObjSpecType::Table => obj.location == 0 || prev != PublicationObjSpecType::Table,
+        PublicationObjSpecType::TablesInSchema => {
+            first || prev != PublicationObjSpecType::TablesInSchema
+        }
+        PublicationObjSpecType::TablesInCurSchema => first,
+        PublicationObjSpecType::Continuation => return None,
+    };
+    let body = match obj.pubobjtype {
+        PublicationObjSpecType::Table => {
+            let pt = obj.pubtable.as_ref()?;
+            let mut out = publication_relation_sql(&pt.relation);
+            if !pt.columns.is_empty() {
+                let mut cols = Vec::with_capacity(pt.columns.len());
+                for c in &pt.columns {
+                    let Node::String(c) = c else {
+                        return None;
+                    };
+                    cols.push(ident(c, IdentCtx::Column));
+                }
+                out.push_str(&format!(" ({})", cols.join(", ")));
+            }
+            if !pt.where_clause.is_empty() {
+                out.push_str(&format!(" WHERE ({})", expr_sql(&pt.where_clause)));
+            }
+            out
+        }
+        PublicationObjSpecType::TablesInSchema => {
+            ident(obj.name.as_deref()?, IdentCtx::Column)
+        }
+        PublicationObjSpecType::TablesInCurSchema => "CURRENT_SCHEMA".to_string(),
+        PublicationObjSpecType::Continuation => return None,
+    };
+    Some(if keyword {
+        match obj.pubobjtype {
+            PublicationObjSpecType::Table => format!("TABLE {body}"),
+            PublicationObjSpecType::TablesInSchema => {
+                format!("TABLES IN SCHEMA {body}")
+            }
+            _ => format!("TABLES IN SCHEMA {body}"),
+        }
+    } else {
+        body
+    })
+}
+
+/// `pub_obj_list` 渲染（关键字规则见 [`publication_obj_sql`]；前驱类型
+/// 由列表顺序推导）。
+fn pub_obj_list_sql(objs: &[Node]) -> Option<String> {
+    let mut parts = Vec::with_capacity(objs.len());
+    let mut prev = PublicationObjSpecType::Continuation;
+    for (i, o) in objs.iter().enumerate() {
+        let Node::PublicationObjSpec(p) = o else {
+            return None;
+        };
+        parts.push(publication_obj_sql(p, i == 0, prev)?);
+        prev = p.pubobjtype;
+    }
+    Some(parts.join(", "))
+}
+
+/// `WITH (definition)` 选项尾缀（`opt_definition` 的 `DefElem` 列表；
+/// 复用 reloptions 的 `k` / `k = v` 渲染——重解析得同节点）。
+fn with_definition_sql(options: &[Node]) -> Option<String> {
+    if options.is_empty() {
+        return Some(String::new());
+    }
+    Some(format!("WITH ({})", def_elem_assign_list_sql(options)))
+}
+
+/// `CREATE PUBLICATION name [FOR ALL TABLES | FOR pub_obj_list]
+/// [WITH (opts)]`。
+fn create_publication_sql(n: &CreatePublicationStmt) -> String {
+    let mut out = format!("CREATE PUBLICATION {}", ident(&n.pubname, IdentCtx::Column));
+    if n.for_all_tables {
+        out.push_str(" FOR ALL TABLES");
+    } else if !n.pubobjects.is_empty() {
+        let Some(objs) = pub_obj_list_sql(&n.pubobjects) else {
+            return "/* unsupported: CreatePublicationStmt object */".to_string();
+        };
+        out.push_str(" FOR ");
+        out.push_str(&objs);
+    }
+    let Some(opts) = with_definition_sql(&n.options) else {
+        return "/* unsupported: CreatePublicationStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// `ALTER PUBLICATION name SET (opts) | ADD|SET|DROP pub_obj_list`。
+fn alter_publication_sql(n: &AlterPublicationStmt) -> String {
+    let mut out = format!("ALTER PUBLICATION {}", ident(&n.pubname, IdentCtx::Column));
+    match n.action {
+        None => {
+            if !n.pubobjects.is_empty() {
+                return "/* unsupported: AlterPublicationStmt mixed form */".to_string();
+            }
+            let Some(opts) = with_definition_sql(&n.options) else {
+                return "/* unsupported: AlterPublicationStmt option */".to_string();
+            };
+            if opts.is_empty() {
+                return "/* unsupported: AlterPublicationStmt empty options */".to_string();
+            }
+            out.push_str(" SET ");
+            // `SET definition` 不带 WITH 关键字（语法即 `SET (…)`）。
+            let Node::DefElem(_) = n.options.first().unwrap() else {
+                return "/* unsupported: AlterPublicationStmt option */".to_string();
+            };
+            out.push_str(&format!("({})", def_elem_assign_list_sql(&n.options)));
+        }
+        Some(action) => {
+            if !n.options.is_empty() {
+                return "/* unsupported: AlterPublicationStmt mixed form */".to_string();
+            }
+            let Some(objs) = pub_obj_list_sql(&n.pubobjects) else {
+                return "/* unsupported: AlterPublicationStmt object */".to_string();
+            };
+            let keyword = match action {
+                AlterPublicationAction::AddObjects => "ADD",
+                AlterPublicationAction::DropObjects => "DROP",
+                AlterPublicationAction::SetObjects => "SET",
+            };
+            out.push_str(&format!(" {keyword} {objs}"));
+        }
+    }
+    out
+}
+
+/// `CREATE SUBSCRIPTION name CONNECTION 'conn' PUBLICATION pubs [WITH (opts)]`。
+fn create_subscription_sql(n: &CreateSubscriptionStmt) -> String {
+    let mut out = format!(
+        "CREATE SUBSCRIPTION {} CONNECTION {}",
+        ident(&n.subname, IdentCtx::Column),
+        quoted_string(&n.conninfo)
+    );
+    let mut pubs = Vec::with_capacity(n.publication.len());
+    for p in &n.publication {
+        let Node::String(p) = p else {
+            return "/* unsupported: CreateSubscriptionStmt publication */".to_string();
+        };
+        pubs.push(ident(p, IdentCtx::Column));
+    }
+    out.push_str(" PUBLICATION ");
+    out.push_str(&pubs.join(", "));
+    let Some(opts) = with_definition_sql(&n.options) else {
+        return "/* unsupported: CreateSubscriptionStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// `ALTER SUBSCRIPTION name` 九形态。
+fn alter_subscription_sql(n: &AlterSubscriptionStmt) -> String {
+    let mut out = format!("ALTER SUBSCRIPTION {}", ident(&n.subname, IdentCtx::Column));
+    match n.kind {
+        AlterSubscriptionType::Options => {
+            let Some(opts) = with_definition_sql(&n.options) else {
+                return "/* unsupported: AlterSubscriptionStmt option */".to_string();
+            };
+            if opts.is_empty() {
+                return "/* unsupported: AlterSubscriptionStmt empty options */".to_string();
+            }
+            out.push_str(&format!(" SET ({})", def_elem_assign_list_sql(&n.options)));
+        }
+        AlterSubscriptionType::Connection => {
+            let Some(conn) = &n.conninfo else {
+                return "/* unsupported: AlterSubscriptionStmt conninfo */".to_string();
+            };
+            out.push_str(&format!(" CONNECTION {}", quoted_string(conn)));
+        }
+        AlterSubscriptionType::Refresh => {
+            out.push_str(" REFRESH PUBLICATION");
+            let Some(opts) = with_definition_sql(&n.options) else {
+                return "/* unsupported: AlterSubscriptionStmt option */".to_string();
+            };
+            if !opts.is_empty() {
+                out.push(' ');
+                out.push_str(&opts);
+            }
+        }
+        AlterSubscriptionType::AddPublication
+        | AlterSubscriptionType::DropPublication
+        | AlterSubscriptionType::SetPublication => {
+            let keyword = match n.kind {
+                AlterSubscriptionType::AddPublication => "ADD",
+                AlterSubscriptionType::DropPublication => "DROP",
+                _ => "SET",
+            };
+            let mut pubs = Vec::with_capacity(n.publication.len());
+            for p in &n.publication {
+                let Node::String(p) = p else {
+                    return "/* unsupported: AlterSubscriptionStmt publication */".to_string();
+                };
+                pubs.push(ident(p, IdentCtx::Column));
+            }
+            out.push_str(&format!(" {keyword} PUBLICATION {}", pubs.join(", ")));
+            let Some(opts) = with_definition_sql(&n.options) else {
+                return "/* unsupported: AlterSubscriptionStmt option */".to_string();
+            };
+            if !opts.is_empty() {
+                out.push(' ');
+                out.push_str(&opts);
+            }
+        }
+        AlterSubscriptionType::Enabled => {
+            // ENABLE/DISABLE 同节点（上游同）：options = [enabled 布尔项]。
+            if n.options.len() != 1 {
+                return "/* unsupported: AlterSubscriptionStmt enabled options */".to_string();
+            }
+            let Node::DefElem(d) = &n.options[0] else {
+                return "/* unsupported: AlterSubscriptionStmt enabled options */".to_string();
+            };
+            if d.defname != "enabled" {
+                return "/* unsupported: AlterSubscriptionStmt enabled options */".to_string();
+            }
+            let Node::AConst(c) = d.arg.as_ref() else {
+                return "/* unsupported: AlterSubscriptionStmt enabled options */".to_string();
+            };
+            let Some(enabled) = c.bool else {
+                return "/* unsupported: AlterSubscriptionStmt enabled value */".to_string();
+            };
+            out.push_str(if enabled { " ENABLE" } else { " DISABLE" });
+        }
+        AlterSubscriptionType::Skip => {
+            let Some(opts) = with_definition_sql(&n.options) else {
+                return "/* unsupported: AlterSubscriptionStmt option */".to_string();
+            };
+            if opts.is_empty() {
+                return "/* unsupported: AlterSubscriptionStmt empty options */".to_string();
+            }
+            out.push_str(&format!(" SKIP ({})", def_elem_assign_list_sql(&n.options)));
+        }
+    }
+    out
+}
+
+/// `DROP SUBSCRIPTION [IF EXISTS] name [CASCADE|RESTRICT]`（RESTRICT 缺省
+/// 省略）。
+fn drop_subscription_sql(n: &DropSubscriptionStmt) -> String {
+    let mut out = String::from("DROP SUBSCRIPTION");
+    if n.missing_ok {
+        out.push_str(" IF EXISTS");
+    }
+    out.push(' ');
+    out.push_str(&ident(&n.subname, IdentCtx::Column));
+    if n.behavior == DropBehavior::Cascade {
+        out.push_str(" CASCADE");
+    }
+    out
+}
+
+/// `ALTER EXTENSION name UPDATE [TO 'v'] …`。
+fn alter_extension_sql(n: &AlterExtensionStmt) -> String {
+    let mut out = format!("ALTER EXTENSION {} UPDATE", ident(&n.extname, IdentCtx::Column));
+    for o in &n.options {
+        let Node::DefElem(d) = o else {
+            return "/* unsupported: AlterExtensionStmt option */".to_string();
+        };
+        if d.defnamespace.is_some() || d.defaction != DefElemAction::Unspec || d.defname != "new_version" {
+            return "/* unsupported: AlterExtensionStmt option name */".to_string();
+        }
+        let Node::String(v) = d.arg.as_ref() else {
+            return "/* unsupported: AlterExtensionStmt option value */".to_string();
+        };
+        out.push_str(" TO ");
+        out.push_str(&quoted_string(v));
+    }
+    out
+}
+
+/// `ALTER EXTENSION name ADD|DROP <object>`——object_type_name /
+/// object_type_any_name / 函数族 / CAST / DOMAIN / TRANSFORM /
+/// OPERATOR CLASS|FAMILY / TYPE 各对象关键字与形状还原。
+fn alter_extension_contents_sql(n: &AlterExtensionContentsStmt) -> String {
+    let action = match n.action {
+        AlterExtensionAction::Add => "ADD",
+        AlterExtensionAction::Drop => "DROP",
+    };
+    let object: Option<String> = match n.objtype {
+        // 裸名形态（object_type_name name）。
+        ObjectType::Database
+        | ObjectType::Role
+        | ObjectType::Subscription
+        | ObjectType::Tablespace
+        | ObjectType::AccessMethod
+        | ObjectType::EventTrigger
+        | ObjectType::Extension
+        | ObjectType::Fdw
+        | ObjectType::Language
+        | ObjectType::Publication
+        | ObjectType::Schema
+        | ObjectType::ForeignServer => ident_of(&n.object),
+        // any_name 形态（object_type_any_name any_name）。
+        ObjectType::Table
+        | ObjectType::Sequence
+        | ObjectType::View
+        | ObjectType::MatView
+        | ObjectType::Index
+        | ObjectType::Collation
+        | ObjectType::StatisticExt => any_name_of(&n.object),
+        ObjectType::TsParser | ObjectType::TsDictionary | ObjectType::TsTemplate
+        | ObjectType::TsConfiguration => any_name_of(&n.object),
+        // 函数族（ObjectWithArgs）。
+        ObjectType::Aggregate => {
+            let Node::ObjectWithArgs(owa) = n.object.as_ref() else {
+                return "/* unsupported: AlterExtensionContentsStmt aggregate */".to_string();
+            };
+            aggr_with_argtypes_sql(owa)
+        }
+        ObjectType::Function | ObjectType::Procedure | ObjectType::Routine => {
+            let Node::ObjectWithArgs(owa) = n.object.as_ref() else {
+                return "/* unsupported: AlterExtensionContentsStmt function */".to_string();
+            };
+            func_with_argtypes_sql(owa)
+        }
+        ObjectType::Operator => {
+            let Node::ObjectWithArgs(owa) = n.object.as_ref() else {
+                return "/* unsupported: AlterExtensionContentsStmt operator */".to_string();
+            };
+            oper_with_argtypes_sql(owa)
+        }
+        // CAST (src AS tgt)。
+        ObjectType::Cast => {
+            let Node::List(pair) = n.object.as_ref() else {
+                return "/* unsupported: AlterExtensionContentsStmt cast */".to_string();
+            };
+            let [Node::TypeName(src), Node::TypeName(tgt)] = pair.as_slice() else {
+                return "/* unsupported: AlterExtensionContentsStmt cast pair */".to_string();
+            };
+            Some(format!("({} AS {})", type_sql(src), type_sql(tgt)))
+        }
+        // DOMAIN typename / TYPE typename。
+        ObjectType::Domain => {
+            let Node::TypeName(t) = n.object.as_ref() else {
+                return "/* unsupported: AlterExtensionContentsStmt domain */".to_string();
+            };
+            Some(type_sql(t))
+        }
+        ObjectType::Type => {
+            let Node::TypeName(t) = n.object.as_ref() else {
+                return "/* unsupported: AlterExtensionContentsStmt type */".to_string();
+            };
+            Some(type_sql(t))
+        }
+        // TRANSFORM FOR type LANGUAGE lang。
+        ObjectType::Transform => {
+            let Node::List(pair) = n.object.as_ref() else {
+                return "/* unsupported: AlterExtensionContentsStmt transform */".to_string();
+            };
+            let [Node::TypeName(t), Node::String(lang)] = pair.as_slice() else {
+                return "/* unsupported: AlterExtensionContentsStmt transform pair */".to_string();
+            };
+            Some(format!(
+                "TRANSFORM FOR {} LANGUAGE {}",
+                type_sql(t),
+                ident(lang, IdentCtx::Column)
+            ))
+        }
+        // OPERATOR CLASS|FAMILY any_name USING am（object = lcons(am, any_name)）。
+        ObjectType::OpClass | ObjectType::OpFamily => {
+            let Node::List(parts) = n.object.as_ref() else {
+                return "/* unsupported: AlterExtensionContentsStmt opclass */".to_string();
+            };
+            let [Node::String(am), rest @ ..] = parts.as_slice() else {
+                return "/* unsupported: AlterExtensionContentsStmt opclass shape */".to_string();
+            };
+            let Some(name) = name_list_sql(rest) else {
+                return "/* unsupported: AlterExtensionContentsStmt opclass name */".to_string();
+            };
+            Some(format!("{name} USING {}", ident(am, IdentCtx::Column)))
+        }
+        _ => None,
+    };
+    let keyword: &str = match n.objtype {
+        ObjectType::Database => "DATABASE",
+        ObjectType::Role => "ROLE",
+        ObjectType::Subscription => "SUBSCRIPTION",
+        ObjectType::Tablespace => "TABLESPACE",
+        ObjectType::AccessMethod => "ACCESS METHOD",
+        ObjectType::EventTrigger => "EVENT TRIGGER",
+        ObjectType::Extension => "EXTENSION",
+        ObjectType::Fdw => "FOREIGN DATA WRAPPER",
+        ObjectType::Language => "LANGUAGE",
+        ObjectType::Publication => "PUBLICATION",
+        ObjectType::Schema => "SCHEMA",
+        ObjectType::ForeignServer => "SERVER",
+        ObjectType::Table => "TABLE",
+        ObjectType::Sequence => "SEQUENCE",
+        ObjectType::View => "VIEW",
+        ObjectType::MatView => "MATERIALIZED VIEW",
+        ObjectType::Index => "INDEX",
+        ObjectType::Collation => "COLLATION",
+        ObjectType::StatisticExt => "STATISTICS",
+        ObjectType::TsParser => "TEXT SEARCH PARSER",
+        ObjectType::TsDictionary => "TEXT SEARCH DICTIONARY",
+        ObjectType::TsTemplate => "TEXT SEARCH TEMPLATE",
+        ObjectType::TsConfiguration => "TEXT SEARCH CONFIGURATION",
+        ObjectType::Aggregate => "AGGREGATE",
+        ObjectType::Function => "FUNCTION",
+        ObjectType::Procedure => "PROCEDURE",
+        ObjectType::Routine => "ROUTINE",
+        ObjectType::Operator => "OPERATOR",
+        ObjectType::Cast => "CAST",
+        ObjectType::Domain => "DOMAIN",
+        ObjectType::Type => "TYPE",
+        ObjectType::Transform => "",
+        ObjectType::OpClass => "OPERATOR CLASS",
+        ObjectType::OpFamily => "OPERATOR FAMILY",
+        _ => return "/* unsupported: AlterExtensionContentsStmt object type */".to_string(),
+    };
+    let object = match object {
+        Some(o) => o,
+        None => return "/* unsupported: AlterExtensionContentsStmt object */".to_string(),
+    };
+    if keyword.is_empty() {
+        format!(
+            "ALTER EXTENSION {} {} {}",
+            ident(&n.extname, IdentCtx::Column),
+            action,
+            object
+        )
+    } else {
+        format!(
+            "ALTER EXTENSION {} {} {} {}",
+            ident(&n.extname, IdentCtx::Column),
+            action,
+            keyword,
+            object
+        )
+    }
+}
+
+/// 裸名对象（`Node::String`）渲染。
+fn ident_of(node: &Node) -> Option<String> {
+    let Node::String(name) = node else {
+        return None;
+    };
+    Some(ident(name, IdentCtx::Column))
+}
+
+/// any_name（`Node::List(String)`）渲染。
+fn any_name_of(node: &Node) -> Option<String> {
+    let Node::List(parts) = node else {
+        return None;
+    };
+    name_list_sql(parts)
+}
+
+/// `DROP OWNED BY role_list [CASCADE]`（RESTRICT 缺省省略）。
+fn drop_owned_sql(n: &DropOwnedStmt) -> String {
+    let mut out = String::from("DROP OWNED BY ");
+    let mut roles = Vec::with_capacity(n.roles.len());
+    for r in &n.roles {
+        let Node::RoleSpec(spec) = r else {
+            return "/* unsupported: DropOwnedStmt role */".to_string();
+        };
+        roles.push(role_spec_sql(spec));
+    }
+    out.push_str(&roles.join(", "));
+    if n.behavior == DropBehavior::Cascade {
+        out.push_str(" CASCADE");
+    }
+    out
+}
+
+/// `REASSIGN OWNED BY role_list TO newrole`。
+fn reassign_owned_sql(n: &ReassignOwnedStmt) -> String {
+    let mut roles = Vec::with_capacity(n.roles.len());
+    for r in &n.roles {
+        let Node::RoleSpec(spec) = r else {
+            return "/* unsupported: ReassignOwnedStmt role */".to_string();
+        };
+        roles.push(role_spec_sql(spec));
+    }
+    format!(
+        "REASSIGN OWNED BY {} TO {}",
+        roles.join(", "),
+        role_spec_sql(&n.newrole)
+    )
 }

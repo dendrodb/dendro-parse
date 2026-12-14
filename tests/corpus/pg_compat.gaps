@@ -1,5 +1,7 @@
 parse	123abc	syntax error at 1:1-5: trailing junk after numeric literal
 parse	ALTER DATABASE db1 REFRESH COLLATION	syntax error at 1:28-37: syntax error
+parse	ALTER EXTENSION ext1 ADD FOREIGN TABLE ft1	syntax error at 1:1-6: ALTER EXTENSION ADD/DROP object type is not supported
+parse	ALTER EXTENSION ext1 UPDATE TO	syntax error at 1:29-31: syntax error
 parse	ALTER GROUP g1 ADD USER r1	syntax error at 1:1-27: ALTER GROUP is not supported
 parse	ALTER ROLE r1 IN ROLE r2	syntax error at 1:18-22: syntax error
 parse	ALTER ROLE r1 OWNER TO r2	syntax error at 1:15-20: syntax error
@@ -11,11 +13,14 @@ parse	CREATE DATABASE db1 CONNECTION 10	syntax error at 1:32-34: syntax error
 parse	CREATE DATABASE db1 WHATEVER	syntax error at 1:21-29: syntax error
 parse	CREATE FOREIGN TABLE t (a INTEGER) SERVER s	syntax error at 1:1-44: CREATE FOREIGN TABLE is not supported
 parse	CREATE POLICY p ON t AS SIDEWAYS	syntax error at 1:25-33: unrecognized row security option "sideways"
+parse	CREATE PUBLICATION pub13 FOR TABLES IN SCHEMA s1, s2 WHERE (x > 0)	syntax error at 1:1-7: WHERE clause not allowed for schema
+parse	CREATE PUBLICATION pub13 FOR t1	syntax error at 1:1-7: invalid publication object list
 parse	CREATE ROLE none	syntax error at 1:13-17: role name "none" is reserved
 parse	CREATE ROLE public	syntax error at 1:13-19: role name "public" is reserved
 parse	CREATE ROLE x UNENCRYPTED PASSWORD 'pw'	syntax error at 1:15-26: UNENCRYPTED PASSWORD is no longer supported
 parse	CREATE ROLE x WHATEVER	syntax error at 1:15-23: unrecognized role option "whatever"
 parse	CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)	syntax error at 1:28-32: WITH storage parameters are not supported
+parse	CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))	syntax error at 1:39-61: WITH storage parameters are not supported
 parse	CREATE TABLE t3 (a INTEGER GENERATED ALWAYS AS IDENTITY (START 1))	syntax error at 1:57-58: identity sequence options are not supported
 parse	CREATE TABLE t3 (a INTEGER REFERENCES u MATCH PARTIAL)	syntax error at 1:41-46: MATCH PARTIAL is not supported
 parse	CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)	syntax error at 1:44-48: WITH storage parameters are not supported
