@@ -142,6 +142,10 @@ pub enum Node {
     IntoClause(Box<IntoClause>),
     /// `ALTER … RENAME`（`RenameStmt`）。
     RenameStmt(Box<RenameStmt>),
+    /// `ALTER … SET SCHEMA`（`AlterObjectSchemaStmt`，第三十片）。
+    AlterObjectSchemaStmt(Box<AlterObjectSchemaStmt>),
+    /// `ALTER … OWNER TO`（`AlterOwnerStmt`，第三十片）。
+    AlterOwnerStmt(Box<AlterOwnerStmt>),
     /// 别名节点（`T_Alias`；`func_alias_clause` 的二元素 List 以
     /// `[Node::Alias|Node::Empty, Node::List(coldeflist)]` 携带，第十九片）。
     Alias(Alias),
@@ -3296,6 +3300,18 @@ pub enum ObjectType {
     /// STATISTICS 臂，第二十八片；不在 SECURITY LABEL 白名单——冷对象
     /// 经 `sec_label` 门精确拒绝，第二十七片口径）。
     StatisticExt,
+    /// `OBJECT_FOREIGN_TABLE`（`ALTER|DROP FOREIGN TABLE`，第三十片）。
+    ForeignTable,
+    /// `OBJECT_CONVERSION`（`ALTER CONVERSION …`（RENAME/SET SCHEMA/OWNER，
+    /// 第三十片）；`DROP CONVERSION` 桩臂仍经门拒绝）。
+    Conversion,
+    /// `OBJECT_DOMCONSTRAINT`（`ALTER DOMAIN … RENAME CONSTRAINT`，第三十片）。
+    DomConstraint,
+    /// `OBJECT_RULE`（`ALTER RULE … ON tbl RENAME TO`，第三十片；`DROP RULE`
+    /// 仍经门拒绝）。
+    Rule,
+    /// `OBJECT_ATTRIBUTE`（`ALTER TYPE … RENAME ATTRIBUTE`，第三十片）。
+    Attribute,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -3503,22 +3519,66 @@ pub struct ViewStmt {
     pub recursive: bool,
 }
 
-/// PG `RenameStmt`（本片只构造 `ALTER TABLE … RENAME TO` /
-/// `ALTER TABLE … RENAME [COLUMN] … TO` / `ALTER VIEW … RENAME TO`）。
+/// PG `RenameStmt`（`ALTER … RENAME TO` 全对象族，第三十片补齐）。
+///
+/// 字段分工与上游一致：关系类对象（TABLE/VIEW/INDEX/SEQUENCE/MATVIEW/
+/// FOREIGN TABLE 及列/约束/触发器/RULE/POLICY 的宿主表）走 `relation`；
+/// 非关系对象的名字走 `object`（`Node::String` 单名 / `Node::List`
+/// 限定名 / `Node::ObjectWithArgs` 签名）；DATABASE/SCHEMA/TABLESPACE/
+/// ROLE 走 `subname`（上游同）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RenameStmt {
     /// `renameType`。
     pub rename_type: ObjectType,
-    /// `relationType`（列重命名时为目标对象类型）。
+    /// `relationType`（列/属性重命名时为目标对象类型）。
     pub relation_type: ObjectType,
-    /// `relation`（目标关系）。
+    /// `relation`（目标关系；非关系形态为默认零值）。
     pub relation: RangeVar,
-    /// `subname`（旧列名；表/视图重命名为 `None`）。
+    /// `object`（非关系对象名；关系形态为 `Node::Empty`）。
+    pub object: Box<Node>,
+    /// `subname`（旧名：列/约束/触发器/RULE/POLICY 旧名与
+    /// DATABASE/SCHEMA/TABLESPACE/ROLE 旧名）。
     pub subname: Option<String>,
     /// `newname`。
     pub newname: String,
+    /// `behavior`（`ALTER TYPE … RENAME ATTRIBUTE … [CASCADE|RESTRICT]`）。
+    pub behavior: DropBehavior,
     /// `missing_ok`（`IF EXISTS`）。
     pub missing_ok: bool,
+}
+
+/// PG `AlterObjectSchemaStmt`（`ALTER … SET SCHEMA` 全对象族，第三十片）。
+///
+/// 字段分工同 [`RenameStmt`]：关系类对象走 `relation`（TABLE/SEQUENCE/
+/// VIEW/MATVIEW/FOREIGN TABLE），其余对象名走 `object`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterObjectSchemaStmt {
+    /// `objectType`。
+    pub object_type: ObjectType,
+    /// `relation`（目标关系；非关系形态为默认零值）。
+    pub relation: RangeVar,
+    /// `object`（非关系对象名；关系形态为 `Node::Empty`）。
+    pub object: Box<Node>,
+    /// `newschema`。
+    pub newschema: String,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+}
+
+/// PG `AlterOwnerStmt`（`ALTER … OWNER TO` 全对象族，第三十片）。
+///
+/// 字段分工同 [`RenameStmt`]；`newowner` 为 `RoleSpec`（`OWNER TO` 目标，
+/// 常规角色名形态）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterOwnerStmt {
+    /// `objectType`。
+    pub object_type: ObjectType,
+    /// `relation`（目标关系；非关系形态为默认零值）。
+    pub relation: RangeVar,
+    /// `object`（非关系对象名；关系形态为 `Node::Empty`）。
+    pub object: Box<Node>,
+    /// `newowner`。
+    pub newowner: RoleSpec,
 }
 
 /// CTE 体是否以表引用形式引用关系 `name`（自引用检测辅助）。
@@ -5475,7 +5535,6 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         Node::ViewStmt(view) => query_references_relation(&view.query, name),
         Node::CreateTableAsStmt(ctas) => query_references_relation(&ctas.query, name),
         Node::IntoClause(into) => query_references_relation(&into.view_query, name),
-        Node::RenameStmt(_) => false,
         Node::RangeVar(rv) => {
             rv.catalogname.is_none() && rv.schemaname.is_none() && rv.relname == name
         }
@@ -5760,7 +5819,12 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::AlterExtensionStmt(_)
         | Node::AlterExtensionContentsStmt(_)
         | Node::DropOwnedStmt(_)
-        | Node::ReassignOwnedStmt(_) => false,
+        | Node::ReassignOwnedStmt(_)
+        // 第三十片：ALTER RENAME / SET SCHEMA / OWNER 全对象族——DDL 载体，
+        // 子节点为名字/签名/角色规格，不参与查询体自引用检测。
+        | Node::RenameStmt(_)
+        | Node::AlterObjectSchemaStmt(_)
+        | Node::AlterOwnerStmt(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

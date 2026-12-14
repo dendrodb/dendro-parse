@@ -39,7 +39,9 @@
 //! TRUE` → `<opt> OPTION`；缺省 PERMISSIVE/`FOR ALL` → 省略。
 //!
 //! 注意：上游 REL_16_16 无 `ALTER ROLE … OWNER TO` / `ALTER GROUP ADD|DROP
-//! USER` 独立已译面（`AlterGroupStmt`/`AlterOwnerStmt` 仍为桩经门拒绝）。
+//! USER` 独立语法面（`AlterGroupStmt` 为桩经门拒绝；`AlterOwnerStmt` 全族
+//! 已随第三十片转直译，但 `ALTER ROLE … OWNER TO` 本身不在其对象清单——
+//! 上游即无该形态）。
 
 use dendro_parse::pg::ast::{
     AccessPriv, CreatePolicyStmt, CreateRoleStmt, DefElem, GrantRoleStmt, GrantStmt,
@@ -608,8 +610,11 @@ fn negatives_and_kept_rejects_with_spans() {
     assert_eq!((s, e), (0, 12));
     let (msg, _, _) = syntax_error("ALTER GROUP g1 ADD USER r1");
     assert_eq!(msg, "ALTER GROUP is not supported");
-    let (msg, _, _) = syntax_error("ALTER EVENT TRIGGER et1 RENAME TO et2");
-    assert_eq!(msg, "only ALTER TABLE/VIEW/TRIGGER/ROLE RENAME is supported");
+    // RenameStmt 门已随第三十片全对象族转直译退役——EVENT TRIGGER RENAME
+    // 现为已支持面；此处改为 RENAME TO 尾随 CASCADE（上游该臂无
+    // opt_drop_behavior）仍为语法错误。
+    let (msg, _, _) = syntax_error("ALTER TABLE t1 RENAME TO t2 CASCADE");
+    assert!(msg.starts_with("syntax error"), "{msg}");
     let (msg, _, _) = syntax_error("COMMENT ON ROLE r1 IS 'x'");
     assert_eq!(msg, "COMMENT ON is not supported");
 }

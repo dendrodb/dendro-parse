@@ -922,16 +922,11 @@ if !matches!(node, ast::Node::AlterObjectDependsStmt(_)) {
 }
 $$ = node;
 }
-				| AlterObjectSchemaStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER ... SET SCHEMA is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
-				| AlterOwnerStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER ... OWNER TO is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
-}
+				| AlterObjectSchemaStmt
+			// 第三十片起直译（SET SCHEMA 全对象族 27 臂全译——规则内不再
+			// 有桩形态，门退役为直通成员）。
+				| AlterOwnerStmt
+			// 第三十片起直译（OWNER TO 全对象族 24 臂全译——同上）。
 				| AlterOperatorStmt
 			| AlterTypeStmt {
 yyerror(&yyflocs[(1) - 1], "ALTER TYPE form is not supported");
@@ -1477,19 +1472,10 @@ $$ = node;
 				| RemoveAggrStmt
 				| RemoveFuncStmt
 				| RemoveOperStmt
-				| RenameStmt {
-// ALTER TABLE/VIEW（含 COLUMN/CONSTRAINT）、第二十六片的
-// ALTER TRIGGER … RENAME TO 与第二十七片的 ALTER ROLE|USER|GROUP …
-// RENAME TO 已翻译；其余重命名形态的动作桩返回 Node::Empty，在此
-// 显式拒绝。
-let node: ast::Node = $1;
-if !matches!(node, ast::Node::RenameStmt(_)) {
-    yyerror(&yyflocs[(1) - 1], "only ALTER TABLE/VIEW/TRIGGER/ROLE RENAME is supported");
-    YYERROR();
-}
-$$ = node;
-}
-			| RevokeStmt {
+			// 第三十片起 RenameStmt 全对象族 37 桩臂全译（+片 21/26/27 既有
+			// 已译面）——规则内不再有桩形态，门退役为直通成员。
+				| RenameStmt
+				| RevokeStmt {
 // 第二十七片起直译（REVOKE 两臂同产出 GrantStmt{is_grant=false}）。
 let node: ast::Node = $1;
 if !matches!(node, ast::Node::GrantStmt(_)) {
@@ -13313,7 +13299,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_args(&mut yyframe, ast::ObjectType::Aggregate, 3, 6);
 }
 			| ALTER COLLATION any_name RENAME TO name
 				{
@@ -13326,7 +13312,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::Collation, 3, 6);
 }
 			| ALTER CONVERSION_P any_name RENAME TO name
 				{
@@ -13339,7 +13325,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::Conversion, 3, 6);
 }
 			| ALTER DATABASE name RENAME TO name
 				{
@@ -13352,7 +13338,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_subname(&mut yyframe, ast::ObjectType::Database, 3, 6);
 }
 			| ALTER DOMAIN_P any_name RENAME TO name
 				{
@@ -13365,7 +13351,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::Domain, 3, 6);
 }
 			| ALTER DOMAIN_P any_name RENAME CONSTRAINT name TO name
 				{
@@ -13378,7 +13364,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->newname = $8;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_dom_constraint(&mut yyframe, 3, 6, 8);
 }
 			| ALTER FOREIGN DATA_P WRAPPER name RENAME TO name
 				{
@@ -13391,7 +13377,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_string(&mut yyframe, ast::ObjectType::Fdw, 5, 8);
 }
 			| ALTER FUNCTION function_with_argtypes RENAME TO name
 				{
@@ -13404,7 +13390,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_args(&mut yyframe, ast::ObjectType::Function, 3, 6);
 }
 			| ALTER GROUP_P RoleId RENAME TO RoleId
 				{
@@ -13430,7 +13416,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_string(&mut yyframe, ast::ObjectType::Language, 4, 7);
 }
 			| ALTER OPERATOR CLASS any_name USING name RENAME TO name
 				{
@@ -13443,7 +13429,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_lcons(&mut yyframe, ast::ObjectType::OpClass, 6, 4, 9);
 }
 			| ALTER OPERATOR FAMILY any_name USING name RENAME TO name
 				{
@@ -13456,7 +13442,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_lcons(&mut yyframe, ast::ObjectType::OpFamily, 6, 4, 9);
 }
 			| ALTER POLICY name ON qualified_name RENAME TO name
 				{
@@ -13470,7 +13456,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_rel_subname(&mut yyframe, ast::ObjectType::Policy, 3, 5, 8, false);
 }
 			| ALTER POLICY IF_P EXISTS name ON qualified_name RENAME TO name
 				{
@@ -13484,7 +13470,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_rel_subname(&mut yyframe, ast::ObjectType::Policy, 5, 7, 10, true);
 }
 			| ALTER PROCEDURE function_with_argtypes RENAME TO name
 				{
@@ -13497,7 +13483,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_args(&mut yyframe, ast::ObjectType::Procedure, 3, 6);
 }
 			| ALTER PUBLICATION name RENAME TO name
 				{
@@ -13510,7 +13496,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_string(&mut yyframe, ast::ObjectType::Publication, 3, 6);
 }
 			| ALTER ROUTINE function_with_argtypes RENAME TO name
 				{
@@ -13523,7 +13509,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_args(&mut yyframe, ast::ObjectType::Routine, 3, 6);
 }
 			| ALTER SCHEMA name RENAME TO name
 				{
@@ -13536,7 +13522,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_subname(&mut yyframe, ast::ObjectType::Schema, 3, 6);
 }
 			| ALTER SERVER name RENAME TO name
 				{
@@ -13549,7 +13535,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_string(&mut yyframe, ast::ObjectType::ForeignServer, 3, 6);
 }
 			| ALTER SUBSCRIPTION name RENAME TO name
 				{
@@ -13562,7 +13548,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_string(&mut yyframe, ast::ObjectType::Subscription, 3, 6);
 }
 			| ALTER TABLE relation_expr RENAME TO name
 				{
@@ -13776,7 +13762,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_relation(&mut yyframe, ast::ObjectType::ForeignTable, 4, 7, false);
 }
 			| ALTER FOREIGN TABLE IF_P EXISTS relation_expr RENAME TO name
 				{
@@ -13790,7 +13776,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_relation(&mut yyframe, ast::ObjectType::ForeignTable, 6, 9, true);
 }
 			| ALTER TABLE relation_expr RENAME opt_column name TO name
 				{
@@ -13847,7 +13833,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_column(&mut yyframe, ast::ObjectType::View, 3, 6, 8, false);
 }
 			| ALTER VIEW IF_P EXISTS qualified_name RENAME opt_column name TO name
 				{
@@ -13862,7 +13848,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_column(&mut yyframe, ast::ObjectType::View, 5, 8, 10, true);
 }
 			| ALTER MATERIALIZED VIEW qualified_name RENAME opt_column name TO name
 				{
@@ -13877,7 +13863,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_column(&mut yyframe, ast::ObjectType::MatView, 4, 7, 9, false);
 }
 			| ALTER MATERIALIZED VIEW IF_P EXISTS qualified_name RENAME opt_column name TO name
 				{
@@ -13892,7 +13878,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_column(&mut yyframe, ast::ObjectType::MatView, 6, 9, 11, true);
 }
 			| ALTER TABLE relation_expr RENAME CONSTRAINT name TO name
 				{
@@ -13945,7 +13931,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_column(&mut yyframe, ast::ObjectType::ForeignTable, 4, 7, 9, false);
 }
 			| ALTER FOREIGN TABLE IF_P EXISTS relation_expr RENAME opt_column name TO name
 				{
@@ -13960,7 +13946,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_column(&mut yyframe, ast::ObjectType::ForeignTable, 6, 9, 11, true);
 }
 			| ALTER RULE name ON qualified_name RENAME TO name
 				{
@@ -13974,7 +13960,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_rel_subname(&mut yyframe, ast::ObjectType::Rule, 3, 5, 8, false);
 }
 			| ALTER TRIGGER name ON qualified_name RENAME TO name
 				{
@@ -14000,7 +13986,7 @@ $$ = crate::dialect::pg::actions::trigger_rename(&mut yyframe, 3, 5, 8);
 // C: 					n->newname = $7;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_string(&mut yyframe, ast::ObjectType::EventTrigger, 4, 7);
 }
 			| ALTER ROLE RoleId RENAME TO RoleId
 				{
@@ -14039,7 +14025,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_subname(&mut yyframe, ast::ObjectType::Tablespace, 3, 6);
 }
 			| ALTER STATISTICS any_name RENAME TO name
 				{
@@ -14052,7 +14038,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::StatisticExt, 3, 6);
 }
 			| ALTER TEXT_P SEARCH PARSER any_name RENAME TO name
 				{
@@ -14065,7 +14051,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::TsParser, 5, 8);
 }
 			| ALTER TEXT_P SEARCH DICTIONARY any_name RENAME TO name
 				{
@@ -14078,7 +14064,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::TsDictionary, 5, 8);
 }
 			| ALTER TEXT_P SEARCH TEMPLATE any_name RENAME TO name
 				{
@@ -14091,7 +14077,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::TsTemplate, 5, 8);
 }
 			| ALTER TEXT_P SEARCH CONFIGURATION any_name RENAME TO name
 				{
@@ -14104,7 +14090,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::TsConfiguration, 5, 8);
 }
 			| ALTER TYPE_P any_name RENAME TO name
 				{
@@ -14117,7 +14103,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::rename_object_any_name(&mut yyframe, ast::ObjectType::Type, 3, 6);
 }
 			| ALTER TYPE_P any_name RENAME ATTRIBUTE name TO name opt_drop_behavior
 				{
@@ -14133,7 +14119,13 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+match crate::dialect::pg::actions::rename_attribute(&mut yyframe, 3, (@3).first as i32, 6, 8, 9) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(3) - 1], &msg);
+        YYERROR();
+    }
+}
 }
 		;
 
@@ -14267,7 +14259,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_args(&mut yyframe, ast::ObjectType::Aggregate, 3, 6);
 }
 			| ALTER COLLATION any_name SET SCHEMA name
 				{
@@ -14280,7 +14272,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::Collation, 3, 6);
 }
 			| ALTER CONVERSION_P any_name SET SCHEMA name
 				{
@@ -14293,7 +14285,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::Conversion, 3, 6);
 }
 			| ALTER DOMAIN_P any_name SET SCHEMA name
 				{
@@ -14306,7 +14298,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::Domain, 3, 6);
 }
 			| ALTER EXTENSION name SET SCHEMA name
 				{
@@ -14319,7 +14311,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_string(&mut yyframe, ast::ObjectType::Extension, 3, 6);
 }
 			| ALTER FUNCTION function_with_argtypes SET SCHEMA name
 				{
@@ -14332,7 +14324,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_args(&mut yyframe, ast::ObjectType::Function, 3, 6);
 }
 			| ALTER OPERATOR operator_with_argtypes SET SCHEMA name
 				{
@@ -14345,7 +14337,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_args(&mut yyframe, ast::ObjectType::Operator, 3, 6);
 }
 			| ALTER OPERATOR CLASS any_name USING name SET SCHEMA name
 				{
@@ -14358,7 +14350,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_lcons(&mut yyframe, ast::ObjectType::OpClass, 6, 4, 9);
 }
 			| ALTER OPERATOR FAMILY any_name USING name SET SCHEMA name
 				{
@@ -14371,7 +14363,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_lcons(&mut yyframe, ast::ObjectType::OpFamily, 6, 4, 9);
 }
 			| ALTER PROCEDURE function_with_argtypes SET SCHEMA name
 				{
@@ -14384,7 +14376,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_args(&mut yyframe, ast::ObjectType::Procedure, 3, 6);
 }
 			| ALTER ROUTINE function_with_argtypes SET SCHEMA name
 				{
@@ -14397,7 +14389,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_args(&mut yyframe, ast::ObjectType::Routine, 3, 6);
 }
 			| ALTER TABLE relation_expr SET SCHEMA name
 				{
@@ -14410,7 +14402,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::Table, 3, 6, false);
 }
 			| ALTER TABLE IF_P EXISTS relation_expr SET SCHEMA name
 				{
@@ -14423,7 +14415,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::Table, 5, 8, true);
 }
 			| ALTER STATISTICS any_name SET SCHEMA name
 				{
@@ -14436,7 +14428,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::StatisticExt, 3, 6);
 }
 			| ALTER TEXT_P SEARCH PARSER any_name SET SCHEMA name
 				{
@@ -14449,7 +14441,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::TsParser, 5, 8);
 }
 			| ALTER TEXT_P SEARCH DICTIONARY any_name SET SCHEMA name
 				{
@@ -14462,7 +14454,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::TsDictionary, 5, 8);
 }
 			| ALTER TEXT_P SEARCH TEMPLATE any_name SET SCHEMA name
 				{
@@ -14475,7 +14467,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::TsTemplate, 5, 8);
 }
 			| ALTER TEXT_P SEARCH CONFIGURATION any_name SET SCHEMA name
 				{
@@ -14488,7 +14480,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::TsConfiguration, 5, 8);
 }
 			| ALTER SEQUENCE qualified_name SET SCHEMA name
 				{
@@ -14501,7 +14493,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::Sequence, 3, 6, false);
 }
 			| ALTER SEQUENCE IF_P EXISTS qualified_name SET SCHEMA name
 				{
@@ -14514,7 +14506,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::Sequence, 5, 8, true);
 }
 			| ALTER VIEW qualified_name SET SCHEMA name
 				{
@@ -14527,7 +14519,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::View, 3, 6, false);
 }
 			| ALTER VIEW IF_P EXISTS qualified_name SET SCHEMA name
 				{
@@ -14540,7 +14532,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::View, 5, 8, true);
 }
 			| ALTER MATERIALIZED VIEW qualified_name SET SCHEMA name
 				{
@@ -14553,7 +14545,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::MatView, 4, 7, false);
 }
 			| ALTER MATERIALIZED VIEW IF_P EXISTS qualified_name SET SCHEMA name
 				{
@@ -14566,7 +14558,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::MatView, 6, 9, true);
 }
 			| ALTER FOREIGN TABLE relation_expr SET SCHEMA name
 				{
@@ -14579,7 +14571,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::ForeignTable, 4, 7, false);
 }
 			| ALTER FOREIGN TABLE IF_P EXISTS relation_expr SET SCHEMA name
 				{
@@ -14592,7 +14584,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_relation(&mut yyframe, ast::ObjectType::ForeignTable, 6, 9, true);
 }
 			| ALTER TYPE_P any_name SET SCHEMA name
 				{
@@ -14605,7 +14597,7 @@ AlterObjectSchemaStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_obj_schema_any_name(&mut yyframe, ast::ObjectType::Type, 3, 6);
 }
 		;
 
@@ -14713,7 +14705,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_node(&mut yyframe, ast::ObjectType::Aggregate, 3, 6);
 }
 			| ALTER COLLATION any_name OWNER TO RoleSpec
 				{
@@ -14725,7 +14717,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_any_name(&mut yyframe, ast::ObjectType::Collation, 3, 6);
 }
 			| ALTER CONVERSION_P any_name OWNER TO RoleSpec
 				{
@@ -14737,7 +14729,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_any_name(&mut yyframe, ast::ObjectType::Conversion, 3, 6);
 }
 			| ALTER DATABASE name OWNER TO RoleSpec
 				{
@@ -14749,7 +14741,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::Database, 3, 6);
 }
 			| ALTER DOMAIN_P any_name OWNER TO RoleSpec
 				{
@@ -14761,7 +14753,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_any_name(&mut yyframe, ast::ObjectType::Domain, 3, 6);
 }
 			| ALTER FUNCTION function_with_argtypes OWNER TO RoleSpec
 				{
@@ -14773,7 +14765,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_node(&mut yyframe, ast::ObjectType::Function, 3, 6);
 }
 			| ALTER opt_procedural LANGUAGE name OWNER TO RoleSpec
 				{
@@ -14785,7 +14777,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $7;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::Language, 4, 7);
 }
 			| ALTER LARGE_P OBJECT_P NumericOnly OWNER TO RoleSpec
 				{
@@ -14797,7 +14789,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $7;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_node(&mut yyframe, ast::ObjectType::LargeObject, 4, 7);
 }
 			| ALTER OPERATOR operator_with_argtypes OWNER TO RoleSpec
 				{
@@ -14809,7 +14801,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_node(&mut yyframe, ast::ObjectType::Operator, 3, 6);
 }
 			| ALTER OPERATOR CLASS any_name USING name OWNER TO RoleSpec
 				{
@@ -14821,7 +14813,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $9;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_lcons(&mut yyframe, ast::ObjectType::OpClass, 6, 4, 9);
 }
 			| ALTER OPERATOR FAMILY any_name USING name OWNER TO RoleSpec
 				{
@@ -14833,7 +14825,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $9;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_lcons(&mut yyframe, ast::ObjectType::OpFamily, 6, 4, 9);
 }
 			| ALTER PROCEDURE function_with_argtypes OWNER TO RoleSpec
 				{
@@ -14845,7 +14837,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_node(&mut yyframe, ast::ObjectType::Procedure, 3, 6);
 }
 			| ALTER ROUTINE function_with_argtypes OWNER TO RoleSpec
 				{
@@ -14857,7 +14849,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_node(&mut yyframe, ast::ObjectType::Routine, 3, 6);
 }
 			| ALTER SCHEMA name OWNER TO RoleSpec
 				{
@@ -14869,7 +14861,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::Schema, 3, 6);
 }
 			| ALTER TYPE_P any_name OWNER TO RoleSpec
 				{
@@ -14881,7 +14873,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_any_name(&mut yyframe, ast::ObjectType::Type, 3, 6);
 }
 			| ALTER TABLESPACE name OWNER TO RoleSpec
 				{
@@ -14893,7 +14885,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::Tablespace, 3, 6);
 }
 			| ALTER STATISTICS any_name OWNER TO RoleSpec
 				{
@@ -14905,7 +14897,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_any_name(&mut yyframe, ast::ObjectType::StatisticExt, 3, 6);
 }
 			| ALTER TEXT_P SEARCH DICTIONARY any_name OWNER TO RoleSpec
 				{
@@ -14917,7 +14909,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $8;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_any_name(&mut yyframe, ast::ObjectType::TsDictionary, 5, 8);
 }
 			| ALTER TEXT_P SEARCH CONFIGURATION any_name OWNER TO RoleSpec
 				{
@@ -14929,7 +14921,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $8;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_any_name(&mut yyframe, ast::ObjectType::TsConfiguration, 5, 8);
 }
 			| ALTER FOREIGN DATA_P WRAPPER name OWNER TO RoleSpec
 				{
@@ -14941,7 +14933,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $8;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::Fdw, 5, 8);
 }
 			| ALTER SERVER name OWNER TO RoleSpec
 				{
@@ -14953,7 +14945,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::ForeignServer, 3, 6);
 }
 			| ALTER EVENT TRIGGER name OWNER TO RoleSpec
 				{
@@ -14965,7 +14957,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $7;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::EventTrigger, 4, 7);
 }
 			| ALTER PUBLICATION name OWNER TO RoleSpec
 				{
@@ -14977,7 +14969,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::Publication, 3, 6);
 }
 			| ALTER SUBSCRIPTION name OWNER TO RoleSpec
 				{
@@ -14989,7 +14981,7 @@ AlterOwnerStmt: ALTER AGGREGATE aggregate_with_argtypes OWNER TO RoleSpec
 // C: 					n->newowner = $6;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_owner_string(&mut yyframe, ast::ObjectType::Subscription, 3, 6);
 }
 		;
 

@@ -56,7 +56,7 @@ use super::ast::{
     AConst, AExpr, AExprKind, AArrayExpr, AIndirection, AlterFunctionStmt, AlterOpFamilyStmt,
     AlterOperatorStmt, AlterCollationStmt, AlterEnumStmt, AlterEventTrigStmt, AlterTableStmt,
     AlterTableType, AlterTsConfigKind, AlterTSDictionaryStmt, AlterTSConfigurationStmt, AmType,
-    AlterObjectDependsStmt, CreateAmStmt, CreateEventTrigStmt, CreateTrigStmt,
+    AlterObjectDependsStmt, AlterObjectSchemaStmt, AlterOwnerStmt, CreateAmStmt, CreateEventTrigStmt, CreateTrigStmt,
     CreateEnumStmt, CreateOpClassStmt, CreateOpFamilyStmt, CompositeTypeStmt,
     CreateRangeStmt, OpClassItemKind, RuleStmt,
     AccessPriv, AlterDefaultPrivilegesStmt, AlterPolicyStmt, AlterRoleStmt, AlterRoleSetStmt,
@@ -155,6 +155,8 @@ fn stmt_sql(node: &Node) -> String {
         Node::CreateTableAsStmt(n) => create_table_as_sql(n),
         Node::ViewStmt(n) => view_sql(n),
         Node::RenameStmt(n) => rename_sql(n),
+        Node::AlterObjectSchemaStmt(n) => alter_object_schema_sql(n),
+        Node::AlterOwnerStmt(n) => alter_owner_sql(n),
         Node::TransactionStmt(n) => transaction_sql(n),
         Node::VariableSetStmt(n) => variable_set_sql(n),
         Node::VariableShowStmt(n) => variable_show_sql(n),
@@ -4762,9 +4764,174 @@ fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
     out
 }
 
-/// `ALTER {TABLE|VIEW|INDEX|SEQUENCE|MATERIALIZED VIEW} [IF EXISTS] rel
-/// RENAME [COLUMN|CONSTRAINT] old TO new`。
+/// `ALTER … RENAME TO` 全对象族（片 21/26/27 既有关系/触发器/角色面 +
+/// 第三十片 37 桩臂全译）。字段分工见 [`RenameStmt`]：关系形态走
+/// `relation`（+`subname` 为列/约束旧名），宿主对象（TRIGGER/POLICY/RULE）
+/// 走 `relation`+`subname`，非关系对象走 `object`（`Node::String` 单名 /
+/// `Node::List` 限定名或 lcons / `Node::ObjectWithArgs` 签名），
+/// DATABASE/SCHEMA/TABLESPACE/ROLE 走 `subname`（上游同）。
 fn rename_sql(n: &RenameStmt) -> String {
+    // ---- object 承载形态（签名 / any_name / 单名 / lcons）----
+    if !matches!(n.object.as_ref(), Node::Empty) {
+        // `ALTER DOMAIN any_name RENAME CONSTRAINT old TO new`：object =
+        // 域名限定名列表，subname = 旧约束名。
+        if n.rename_type == ObjectType::DomConstraint {
+            let Node::List(names) = n.object.as_ref() else {
+                return "/* unsupported: RENAME DOMAIN CONSTRAINT shape */".to_string();
+            };
+            let Some(dom) = name_list_sql(names) else {
+                return "/* unsupported: RENAME DOMAIN CONSTRAINT name */".to_string();
+            };
+            let Some(old) = &n.subname else {
+                return "/* unsupported: RENAME DOMAIN CONSTRAINT without name */".to_string();
+            };
+            let mut out = format!("ALTER DOMAIN {dom} RENAME CONSTRAINT ");
+            out.push_str(&ident(old, IdentCtx::Column));
+            out.push_str(" TO ");
+            out.push_str(&ident(&n.newname, IdentCtx::Column));
+            return out;
+        }
+        let keyword = match n.rename_type {
+            // 签名形态（ObjectWithArgs）。
+            ObjectType::Aggregate => "AGGREGATE",
+            ObjectType::Function => "FUNCTION",
+            ObjectType::Procedure => "PROCEDURE",
+            ObjectType::Routine => "ROUTINE",
+            ObjectType::Operator => "OPERATOR",
+            // any_name 形态。
+            ObjectType::Collation => "COLLATION",
+            ObjectType::Conversion => "CONVERSION",
+            ObjectType::Domain => "DOMAIN",
+            ObjectType::StatisticExt => "STATISTICS",
+            ObjectType::TsParser => "TEXT SEARCH PARSER",
+            ObjectType::TsDictionary => "TEXT SEARCH DICTIONARY",
+            ObjectType::TsTemplate => "TEXT SEARCH TEMPLATE",
+            ObjectType::TsConfiguration => "TEXT SEARCH CONFIGURATION",
+            ObjectType::Type => "TYPE",
+            // 单名字符串形态（makeString）。
+            ObjectType::Fdw => "FOREIGN DATA WRAPPER",
+            ObjectType::Language => "LANGUAGE",
+            ObjectType::Publication => "PUBLICATION",
+            ObjectType::ForeignServer => "SERVER",
+            ObjectType::Subscription => "SUBSCRIPTION",
+            ObjectType::EventTrigger => "EVENT TRIGGER",
+            // lcons 形态（access method 名前插）。
+            ObjectType::OpClass => "OPERATOR CLASS",
+            ObjectType::OpFamily => "OPERATOR FAMILY",
+            _ => return "/* unsupported: RenameStmt object type */".to_string(),
+        };
+        let target = match n.object.as_ref() {
+            Node::ObjectWithArgs(owa) => {
+                let sig = match n.rename_type {
+                    ObjectType::Aggregate => aggr_with_argtypes_sql(owa),
+                    ObjectType::Operator => oper_with_argtypes_sql(owa),
+                    _ => func_with_argtypes_sql(owa),
+                };
+                let Some(sig) = sig else {
+                    return "/* unsupported: RenameStmt signature */".to_string();
+                };
+                sig
+            }
+            Node::List(parts) => {
+                // lcons（[am, …name]）渲染 `<name> USING <am>`；普通 any_name
+                // 渲染点分名。
+                let [Node::String(am), rest @ ..] = parts.as_slice() else {
+                    return "/* unsupported: RenameStmt object name */".to_string();
+                };
+                if matches!(
+                    n.rename_type,
+                    ObjectType::OpClass | ObjectType::OpFamily
+                ) {
+                    let Some(name) = name_list_sql(rest) else {
+                        return "/* unsupported: RenameStmt object name */".to_string();
+                    };
+                    format!("{name} USING {}", ident(am, IdentCtx::Column))
+                } else {
+                    // any_name 首位不是 am——整列表都是名字段。
+                    let Some(name) = name_list_sql(parts) else {
+                        return "/* unsupported: RenameStmt object name */".to_string();
+                    };
+                    name
+                }
+            }
+            Node::String(s) => ident(s, IdentCtx::Column),
+            _ => return "/* unsupported: RenameStmt object shape */".to_string(),
+        };
+        return format!("ALTER {keyword} {target} RENAME TO {}", ident(&n.newname, IdentCtx::Column));
+    }
+    // ---- 宿主对象形态（relation + subname）：TRIGGER/POLICY/RULE ----
+    // （第二十六片 TRIGGER 既有面；第三十片并入同形的 POLICY/RULE——书写
+    // 顺序与 ALTER TABLE … RENAME 不同：先子对象名再 ON 表。）
+    if matches!(
+        n.rename_type,
+        ObjectType::Trigger | ObjectType::Policy | ObjectType::Rule
+    ) {
+        if n.relation_type != ObjectType::Unknown {
+            return "/* unsupported: RENAME host-object shape */".to_string();
+        }
+        let Some(old) = &n.subname else {
+            return "/* unsupported: RENAME host-object without name */".to_string();
+        };
+        let keyword = match n.rename_type {
+            ObjectType::Trigger => "TRIGGER",
+            ObjectType::Policy => "POLICY",
+            _ => "RULE",
+        };
+        let mut out = format!("ALTER {keyword} ");
+        if n.missing_ok {
+            out.push_str("IF EXISTS ");
+        }
+        out.push_str(&ident(old, IdentCtx::Column));
+        out.push_str(" ON ");
+        out.push_str(&rel_name_sql(&n.relation));
+        out.push_str(" RENAME TO ");
+        out.push_str(&ident(&n.newname, IdentCtx::Column));
+        return out;
+    }
+    // ---- 裸名形态（subname 承载）：DATABASE/SCHEMA/TABLESPACE/ROLE ----
+    if matches!(
+        n.rename_type,
+        ObjectType::Database | ObjectType::Schema | ObjectType::Tablespace | ObjectType::Role
+    ) {
+        if !n.relation.relname.is_empty() || n.relation_type != ObjectType::Unknown {
+            return "/* unsupported: RENAME bare-name shape */".to_string();
+        }
+        let Some(old) = &n.subname else {
+            return "/* unsupported: RENAME bare-name without name */".to_string();
+        };
+        // 片 27 canonical：ROLE|USER|GROUP 三形态同 AST → 取 `ALTER ROLE`。
+        let keyword = match n.rename_type {
+            ObjectType::Database => "DATABASE",
+            ObjectType::Schema => "SCHEMA",
+            ObjectType::Tablespace => "TABLESPACE",
+            _ => "ROLE",
+        };
+        let mut out = format!("ALTER {keyword} ");
+        out.push_str(&ident(old, IdentCtx::Column));
+        out.push_str(" RENAME TO ");
+        out.push_str(&ident(&n.newname, IdentCtx::Column));
+        return out;
+    }
+    // ---- 第三十片：ALTER TYPE any_name RENAME ATTRIBUTE old TO new ----
+    if n.rename_type == ObjectType::Attribute {
+        if n.relation_type != ObjectType::Type {
+            return "/* unsupported: RENAME ATTRIBUTE shape */".to_string();
+        }
+        let Some(old) = &n.subname else {
+            return "/* unsupported: RENAME ATTRIBUTE without name */".to_string();
+        };
+        let mut out = String::from("ALTER TYPE ");
+        out.push_str(&rel_name_sql(&n.relation));
+        out.push_str(" RENAME ATTRIBUTE ");
+        out.push_str(&ident(old, IdentCtx::Column));
+        out.push_str(" TO ");
+        out.push_str(&ident(&n.newname, IdentCtx::Column));
+        if n.behavior == DropBehavior::Cascade {
+            out.push_str(" CASCADE");
+        }
+        return out;
+    }
+    // ---- 关系形态（relation [+ subname]）----
     if n.relation.alias.is_some() || n.relation.relpersistence != 'p' {
         return "/* unsupported: RENAME target */".to_string();
     }
@@ -4784,6 +4951,9 @@ fn rename_sql(n: &RenameStmt) -> String {
         ObjectType::Column => match n.relation_type {
             ObjectType::Table => String::from("ALTER TABLE "),
             ObjectType::View => String::from("ALTER VIEW "),
+            // 第三十片：MATVIEW / FOREIGN TABLE 的列重命名并入。
+            ObjectType::MatView => String::from("ALTER MATERIALIZED VIEW "),
+            ObjectType::ForeignTable => String::from("ALTER FOREIGN TABLE "),
             _ => return "/* unsupported: RENAME COLUMN target */".to_string(),
         },
         ObjectType::TabConstraint => {
@@ -4811,39 +4981,12 @@ fn rename_sql(n: &RenameStmt) -> String {
             }
             String::from("ALTER MATERIALIZED VIEW ")
         }
-        // 第二十六片：`ALTER TRIGGER name ON tbl RENAME TO new`（上游
-        // RenameStmt { renameType = OBJECT_TRIGGER, relation, subname }；
-        // 书写顺序与 ALTER TABLE … RENAME 不同——先触发器名再 ON 表）。
-        ObjectType::Trigger => {
-            if n.relation_type != ObjectType::Unknown {
-                return "/* unsupported: RENAME TRIGGER shape */".to_string();
+        // 第三十片：`ALTER FOREIGN TABLE [IF EXISTS] rel RENAME TO`。
+        ObjectType::ForeignTable => {
+            if n.subname.is_some() || n.relation_type != ObjectType::ForeignTable {
+                return "/* unsupported: RENAME FOREIGN TABLE shape */".to_string();
             }
-            let Some(old) = &n.subname else {
-                return "/* unsupported: RENAME TRIGGER without name */".to_string();
-            };
-            let mut out = String::from("ALTER TRIGGER ");
-            out.push_str(&ident(old, IdentCtx::Column));
-            out.push_str(" ON ");
-            out.push_str(&rel_name_sql(&n.relation));
-            out.push_str(" RENAME TO ");
-            out.push_str(&ident(&n.newname, IdentCtx::Column));
-            return out;
-        }
-        // 第二十七片：`ALTER ROLE|USER|GROUP old RENAME TO new`（上游三形态
-        // 同 RenameStmt { renameType = OBJECT_ROLE, subname, newname }——
-        // canonical 取 `ALTER ROLE` 短形）。
-        ObjectType::Role => {
-            if n.relation_type != ObjectType::Unknown {
-                return "/* unsupported: RENAME ROLE shape */".to_string();
-            }
-            let Some(old) = &n.subname else {
-                return "/* unsupported: RENAME ROLE without name */".to_string();
-            };
-            let mut out = String::from("ALTER ROLE ");
-            out.push_str(&ident(old, IdentCtx::Column));
-            out.push_str(" RENAME TO ");
-            out.push_str(&ident(&n.newname, IdentCtx::Column));
-            return out;
+            String::from("ALTER FOREIGN TABLE ")
         }
         _ => return "/* unsupported: RenameStmt object type */".to_string(),
     };
@@ -4871,6 +5014,180 @@ fn rename_sql(n: &RenameStmt) -> String {
     out.push_str(" TO ");
     out.push_str(&ident(&n.newname, IdentCtx::Column));
     out
+}
+
+/// `ALTER … SET SCHEMA new` 全对象族（第三十片 27 臂全译）。字段分工同
+/// [`rename_sql`]：关系形态走 `relation`，其余走 `object`。
+fn alter_object_schema_sql(n: &AlterObjectSchemaStmt) -> String {
+    let keyword = match n.object_type {
+        // 关系形态（relation 承载，含 IF EXISTS）。
+        ObjectType::Table => Some("TABLE"),
+        ObjectType::Sequence => Some("SEQUENCE"),
+        ObjectType::View => Some("VIEW"),
+        ObjectType::MatView => Some("MATERIALIZED VIEW"),
+        ObjectType::ForeignTable => Some("FOREIGN TABLE"),
+        // 签名形态（ObjectWithArgs）。
+        ObjectType::Aggregate => Some("AGGREGATE"),
+        ObjectType::Function => Some("FUNCTION"),
+        ObjectType::Operator => Some("OPERATOR"),
+        ObjectType::Procedure => Some("PROCEDURE"),
+        ObjectType::Routine => Some("ROUTINE"),
+        // any_name 形态。
+        ObjectType::Collation => Some("COLLATION"),
+        ObjectType::Conversion => Some("CONVERSION"),
+        ObjectType::Domain => Some("DOMAIN"),
+        ObjectType::StatisticExt => Some("STATISTICS"),
+        ObjectType::TsParser => Some("TEXT SEARCH PARSER"),
+        ObjectType::TsDictionary => Some("TEXT SEARCH DICTIONARY"),
+        ObjectType::TsTemplate => Some("TEXT SEARCH TEMPLATE"),
+        ObjectType::TsConfiguration => Some("TEXT SEARCH CONFIGURATION"),
+        ObjectType::Type => Some("TYPE"),
+        // 单名字符串形态。
+        ObjectType::Extension => Some("EXTENSION"),
+        // lcons 形态。
+        ObjectType::OpClass => Some("OPERATOR CLASS"),
+        ObjectType::OpFamily => Some("OPERATOR FAMILY"),
+        _ => None,
+    }
+    .unwrap_or_else(|| return "/* unsupported: AlterObjectSchemaStmt object type */".into());
+    let relation_kind = matches!(
+        n.object_type,
+        ObjectType::Table
+            | ObjectType::Sequence
+            | ObjectType::View
+            | ObjectType::MatView
+            | ObjectType::ForeignTable
+    );
+    if relation_kind {
+        if n.relation.alias.is_some() || !matches!(n.object.as_ref(), Node::Empty) {
+            return "/* unsupported: AlterObjectSchemaStmt relation shape */".to_string();
+        }
+        let mut out = format!("ALTER {keyword} ");
+        if n.missing_ok {
+            out.push_str("IF EXISTS ");
+        }
+        out.push_str(&rel_name_sql(&n.relation));
+        out.push_str(" SET SCHEMA ");
+        out.push_str(&ident(&n.newschema, IdentCtx::Column));
+        return out;
+    }
+    if n.missing_ok {
+        return "/* unsupported: AlterObjectSchemaStmt missing_ok */".to_string();
+    }
+    let target = match n.object.as_ref() {
+        Node::ObjectWithArgs(owa) => {
+            let sig = match n.object_type {
+                ObjectType::Aggregate => aggr_with_argtypes_sql(owa),
+                ObjectType::Operator => oper_with_argtypes_sql(owa),
+                _ => func_with_argtypes_sql(owa),
+            };
+            let Some(sig) = sig else {
+                return "/* unsupported: AlterObjectSchemaStmt signature */".to_string();
+            };
+            sig
+        }
+        Node::List(parts) => {
+            let [Node::String(am), rest @ ..] = parts.as_slice() else {
+                return "/* unsupported: AlterObjectSchemaStmt object name */".to_string();
+            };
+            if matches!(n.object_type, ObjectType::OpClass | ObjectType::OpFamily) {
+                let Some(name) = name_list_sql(rest) else {
+                    return "/* unsupported: AlterObjectSchemaStmt object name */".to_string();
+                };
+                format!("{name} USING {}", ident(am, IdentCtx::Column))
+            } else {
+                let Some(name) = name_list_sql(parts) else {
+                    return "/* unsupported: AlterObjectSchemaStmt object name */".to_string();
+                };
+                name
+            }
+        }
+        Node::String(s) => ident(s, IdentCtx::Column),
+        _ => return "/* unsupported: AlterObjectSchemaStmt object shape */".to_string(),
+    };
+    format!(
+        "ALTER {keyword} {target} SET SCHEMA {}",
+        ident(&n.newschema, IdentCtx::Column)
+    )
+}
+
+/// `ALTER … OWNER TO role` 全对象族（第三十片 24 臂全译）。字段分工同
+/// [`rename_sql`]；本族无 relation 形态（`ALTER TABLE … OWNER TO` 走
+/// `AlterTableCmd`，不在本节点）。
+fn alter_owner_sql(n: &AlterOwnerStmt) -> String {
+    let keyword = match n.object_type {
+        // 签名/大对象号形态（`<node>` 槽直取）。
+        ObjectType::Aggregate => Some("AGGREGATE"),
+        ObjectType::Function => Some("FUNCTION"),
+        ObjectType::Operator => Some("OPERATOR"),
+        ObjectType::Procedure => Some("PROCEDURE"),
+        ObjectType::Routine => Some("ROUTINE"),
+        ObjectType::LargeObject => Some("LARGE OBJECT"),
+        // any_name 形态。
+        ObjectType::Collation => Some("COLLATION"),
+        ObjectType::Conversion => Some("CONVERSION"),
+        ObjectType::Domain => Some("DOMAIN"),
+        ObjectType::StatisticExt => Some("STATISTICS"),
+        ObjectType::TsDictionary => Some("TEXT SEARCH DICTIONARY"),
+        ObjectType::TsConfiguration => Some("TEXT SEARCH CONFIGURATION"),
+        ObjectType::Type => Some("TYPE"),
+        // 单名字符串形态。
+        ObjectType::Database => Some("DATABASE"),
+        ObjectType::Language => Some("LANGUAGE"),
+        ObjectType::Publication => Some("PUBLICATION"),
+        ObjectType::Schema => Some("SCHEMA"),
+        ObjectType::ForeignServer => Some("SERVER"),
+        ObjectType::Subscription => Some("SUBSCRIPTION"),
+        ObjectType::Tablespace => Some("TABLESPACE"),
+        ObjectType::EventTrigger => Some("EVENT TRIGGER"),
+        ObjectType::Fdw => Some("FOREIGN DATA WRAPPER"),
+        // lcons 形态。
+        ObjectType::OpClass => Some("OPERATOR CLASS"),
+        ObjectType::OpFamily => Some("OPERATOR FAMILY"),
+        _ => None,
+    }
+    .unwrap_or_else(|| return "/* unsupported: AlterOwnerStmt object type */".into());
+    let target = match n.object.as_ref() {
+        Node::ObjectWithArgs(owa) => {
+            let sig = match n.object_type {
+                ObjectType::Aggregate => aggr_with_argtypes_sql(owa),
+                ObjectType::Operator => oper_with_argtypes_sql(owa),
+                _ => func_with_argtypes_sql(owa),
+            };
+            let Some(sig) = sig else {
+                return "/* unsupported: AlterOwnerStmt signature */".to_string();
+            };
+            sig
+        }
+        Node::AConst(c) => {
+            if n.object_type != ObjectType::LargeObject {
+                return "/* unsupported: AlterOwnerStmt object shape */".to_string();
+            }
+            numeric_only_sql(c)
+        }
+        Node::List(parts) => {
+            let [Node::String(am), rest @ ..] = parts.as_slice() else {
+                return "/* unsupported: AlterOwnerStmt object name */".to_string();
+            };
+            if matches!(n.object_type, ObjectType::OpClass | ObjectType::OpFamily) {
+                let Some(name) = name_list_sql(rest) else {
+                    return "/* unsupported: AlterOwnerStmt object name */".to_string();
+                };
+                format!("{name} USING {}", ident(am, IdentCtx::Column))
+            } else {
+                let Some(name) = name_list_sql(parts) else {
+                    return "/* unsupported: AlterOwnerStmt object name */".to_string();
+                };
+                name
+            }
+        }
+        Node::String(s) => ident(s, IdentCtx::Column),
+        _ => return "/* unsupported: AlterOwnerStmt object shape */".to_string(),
+    };
+    format!(
+        "ALTER {keyword} {target} OWNER TO {}",
+        role_spec_sql(&n.newowner)
+    )
 }
 
 /// `target_list`：`ResTarget` 逗号列表（SELECT / RETURNING 共用）。
@@ -9039,6 +9356,8 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CreateTableAsStmt(_) => "CreateTableAsStmt",
         Node::IntoClause(_) => "IntoClause",
         Node::RenameStmt(_) => "RenameStmt",
+        Node::AlterObjectSchemaStmt(_) => "AlterObjectSchemaStmt",
+        Node::AlterOwnerStmt(_) => "AlterOwnerStmt",
         Node::Alias(_) => "Alias",
         Node::RangeFunction(_) => "RangeFunction",
         Node::LockingClause(_) => "LockingClause",

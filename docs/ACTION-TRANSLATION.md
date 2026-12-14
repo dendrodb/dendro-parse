@@ -3297,25 +3297,112 @@ regress 抽样的临界深语句在 libtest 默认 2 MiB 线程栈溢出（D-44 
   （75 套件，796 通过 / 0 失败 / 10 ignored 探针）。语料零新增
   （无新语法面）。
 
-## 5. 覆盖账本（2026-12-14 第二十九片）
+## 4.30 片 30：ALTER RENAME / SET SCHEMA / OWNER 全对象族（PA8，2026-12-14）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,675 行**，
-sha256 `5e2c66321823f52548c6570493b76cddadcee344b17088235a521c64870cb2b9`
-（片 29.5 动作臂堆化改写，片 29 基线 `94a587e8…`；规则数/桩数均不变）；
-`yyerror(` 298 → 323（本片 17 条 `stmt:` 门改节点门（原位改写）+
-`DropStmt` drop_type_name 两门文案扩 SERVER/FOREIGN DATA WRAPPER/
-PUBLICATION + 20 个 helper 错误臂（13 extension + 7 publication）+
-5 个约束守门臂新增 yyerror）；
-其中 **226 条仍是 `TODO(adapt)` 桩**（第二十八片后 319，本片 **−93**）；
+三条大 ALTER 族（`RenameStmt` ×37 桩臂 / `AlterObjectSchemaStmt` ×27 臂 /
+`AlterOwnerStmt` ×24 臂）全部转直译，PA8「PG 支持即支持」口径下对象改名的
+三大面收口。AST 镜像上游 `parsenodes.h` REL_16_16 全字段。
+
+- **AST 扩容（`ast.rs`）**：`ObjectType` 新增 5 变体——
+  `ForeignTable`/`Conversion`/`DomConstraint`/`Rule`/`Attribute`
+  （`OBJECT_FOREIGN_TABLE`/`OBJECT_CONVERSION`/`OBJECT_DOMCONSTRAINT`/
+  `OBJECT_RULE`/`OBJECT_ATTRIBUTE`）；`RenameStmt` 补齐上游 `object`
+  （`Box<Node>`，关系形态为 `Node::Empty`）与 `behavior`
+  （`opt_drop_behavior`，ATTRIBUTE 形态）两字段；新增两个节点族
+  `AlterObjectSchemaStmt{object_type, relation, object, newschema,
+  missing_ok}` 与 `AlterOwnerStmt{object_type, relation, object,
+  newowner: RoleSpec}`（均 Box 承载，`Node` 216 B 不变）。
+- **字段分工（上游同）**：关系对象（TABLE/VIEW/INDEX/SEQUENCE/MATVIEW/
+  FOREIGN TABLE）走 `relation`（`<range>` 通道）；宿主对象（TRIGGER/
+  POLICY/RULE 及各列形态）走 `relation` + `subname`；非关系对象走
+  `object`——`makeString` 单名（FDW/LANGUAGE/PUBLICATION/SERVER/
+  SUBSCRIPTION/EVENT TRIGGER）、any_name 列表（COLLATION/CONVERSION/
+  DOMAIN/STATISTICS/TEXT SEARCH ×4/TYPE）、`lcons(makeString(am),
+  any_name)`（OPCLASS/OPFAMILY）、`ObjectWithArgs` 签名（AGGREGATE/
+  FUNCTION/PROCEDURE/ROUTINE/OPERATOR）、`NumericOnly`（LARGE OBJECT
+  OWNER）；DATABASE/SCHEMA/TABLESPACE/ROLE 走 `subname`。
+  `ALTER TYPE … RENAME ATTRIBUTE` 的 `relation` 经既有
+  `range_var_from_any_name`（上游 `makeRangeVarFromAnyName`），
+  >3 段名以上游同文案精确拒绝。
+- **翻译规模**：88 条 `TODO(adapt)` 桩臂转正（RenameStmt 37 +
+  AlterObjectSchemaStmt 27 + AlterOwnerStmt 24；片 21/26/27 的既有
+  已译面 TABLE/VIEW/INDEX/SEQUENCE/MATVIEW/TRIGGER/ROLE 及列/约束臂
+  逐一复核零缺漏）。`stmt:` 三门退役——`RenameStmt`/
+  `AlterObjectSchemaStmt`/`AlterOwnerStmt` 全臂产出本族节点，门改直通
+  成员（原位改写，净减 3 臂）。
+- **动作辅助（`actions.rs` 第三十片段，19 个帧槽 helper，D-41/D-42
+  口径）**：`rename_relation`/`rename_column`/`rename_object_args`/
+  `rename_object_any_name`/`rename_object_string`/`rename_object_lcons`/
+  `rename_subname`/`rename_rel_subname`/`rename_dom_constraint`/
+  `rename_attribute`（`Result` 形态，>3 段名 yyerror+YYERROR）/
+  `alter_obj_schema_relation`/`alter_obj_schema_args`/
+  `alter_obj_schema_any_name`/`alter_obj_schema_string`/
+  `alter_obj_schema_lcons`/`alter_owner_node`/`alter_owner_any_name`/
+  `alter_owner_string`/`alter_owner_lcons`。**未新增** `CoreYySType`
+  成员（三族载荷全走既有 `<node>`/`<list>`/`<str>`/`<range>`/
+  `<dbehavior>` 通道，D-42 口径）；`CoreYySType` 维持 496 B。
+- **canonical unparse**（`unparse.rs`）：`rename_sql` 重构为四分支
+  （object 承载 / 宿主对象 / 裸名 subname / 关系形态），全形态按语法
+  顺序还原——lcons 渲染 `<name> USING <am>`（复用 DropStmt 口径）、
+  签名形态复用 `func_with_argtypes_sql`/`aggr_with_argtypes_sql`/
+  `oper_with_argtypes_sql`、ROLE|USER|GROUP 三形态同 AST 取 `ALTER
+  ROLE`（片 27 口径）、POLICY/RULE 同 TRIGGER 书写序（先子对象名再
+  ON 表）并还原 IF EXISTS、ATTRIBUTE 渲染 `CASCADE`（RESTRICT 缺省
+  省略）、列形态 canonical 保留 COLUMN 关键字；新增
+  `alter_object_schema_sql` / `alter_owner_sql`（LARGE OBJECT 经
+  `numeric_only_sql`、OWNER 经 `role_spec_sql`）。
+- **保留拒绝面**（不在三族清单或上游无语法面）：`ALTER OPERATOR …
+  RENAME TO`（上游无此语法）、`ALTER ROLE … OWNER TO`（同）、
+  `ALTER TRIGGER … OWNER TO`（触发器无属主）、`ALTER INDEX … SET
+  SCHEMA`（上游 AlterObjectSchemaStmt 无 INDEX 臂）、RENAME/SET SCHEMA
+  臂尾随 CASCADE（上游该二臂无 `opt_drop_behavior`）、
+  `ALTER TABLE|SEQUENCE … OWNER TO`（走 `alter_table_cmds` 的
+  `AlterTableCmd`，他族，`ALTER TABLE subcommand is not supported` 门
+  保留）、`ALTER FUNCTION|PROCEDURE|ROUTINE … DEPENDS ON EXTENSION`
+  （片 26 门保留）、`ALTER TYPE … SET (…)`（AlterTypeStmt 门保留）、
+  `DROP CONVERSION`（`object_type_any_name` 冷桩臂，DropStmt 门保留）。
+- **帧槽与栈预算（D-41/D-42/片 29.5 后口径）**：88 新臂全部一行
+  helper 调用；最小线程栈探针（16 KiB 步进）：基线 SELECT
+  **1216 → 1232 KiB**（+16 KiB，一步进档；88 新臂 + 19 helper 的共享
+  帧增量），本片新构探针 7 项（rename_args/lcons、schema_lcons、
+  owner_any、rename_rel、rename_attr、schema_rel_if）**全部与基线同档
+  1232 KiB**——默认 2 MiB 线程栈照常可用，无 RUST_MIN_STACK 需求。
+- **验收**：`tests/pg_alter_all_pa8_roundtrip.rs`（rename 三承载形态 ×
+  set schema 全清单 × owner 全清单 + IF EXISTS 组合 + 负例带 span +
+  体积断言 496/216 B）；既有 `pg_trigger_rule_pa8_roundtrip`/
+  `pg_role_grant_pa8_roundtrip` 的 RenameStmt 门负例改用仍拒绝形态
+  （`ALTER TRIGGER … OWNER TO` / `ALTER TABLE … RENAME TO … CASCADE`）；
+  语料 +89 条（1,485 → 1,574，checked 1,436 → 1,525，gaps 快照 49
+  条不变）。
+
+## 5. 覆盖账本（2026-12-14 第三十片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,650 行**，
+sha256 `a1b71eefd8ff85071380ce8e3d8a7528dd9239c9bfd5c315b5cb4f3f4e7979a9`
+（片 30 三族 88 桩臂转译 + 三门退役，片 29.5 基线 `5e2c6632…` 59,675 行）；
+`yyerror(` 323 → 321（三门退役 −3、`rename_attribute` 的
+`makeRangeVarFromAnyName` 错误臂 +1）；
+其中 **138 条仍是 `TODO(adapt)` 桩**（片 29.5 后 226，本片 **−88**）；
 `scripts/pg-stub-reach.py` 可达静默桩维持 **0**（`object_type_any_name`
 FOREIGN TABLE/CONVERSION 桩臂经 `alter_extension_contents_*` helper
 以 `ALTER EXTENSION ADD/DROP object type is not supported` 精确拒绝，
 不入静默集）。
-本片改写 **93 条桩转正 + 26 条既有臂原位改写**（`create_generic_options`
-OPTIONS 臂拒绝转直译 1 + `opt_definition` WITH 臂拒绝转直译 1 +
-约束五臂原位守门 5 + `stmt:` 门 17 臂改节点门 + `drop_type_name`
-DropStmt 两门文案扩容）：
-**93 条由 `TODO(adapt)` 桩转正**（DATABASE 族 15：`CreatedbStmt`/
+本片改写 **88 条桩转正 + 3 条 `stmt:` 门退役改直通**（逐臂要点见
+§4.30；分族对账——RenameStmt 族 37：AGGREGATE/COLLATION/CONVERSION/
+DATABASE/DOMAIN/DOMCONSTRAINT/FDW/FUNCTION/LANGUAGE/OPCLASS/OPFAMILY/
+POLICY ×2/PROCEDURE/PUBLICATION/ROUTINE/SCHEMA/SERVER/SUBSCRIPTION/
+FOREIGN TABLE ×2/VIEW·MATVIEW·FOREIGN TABLE 列形态 ×6/RULE/EVENT
+TRIGGER/TABLESPACE/STATISTICS/TEXT SEARCH ×4/TYPE/ATTRIBUTE；
+AlterObjectSchemaStmt 族 27（全臂）：AGGREGATE/COLLATION/CONVERSION/
+DOMAIN/EXTENSION/FUNCTION/OPERATOR/OPCLASS/OPFAMILY/PROCEDURE/ROUTINE/
+TABLE ×2/STATISTICS/TEXT SEARCH ×4/SEQUENCE ×2/VIEW ×2/MATVIEW ×2/
+FOREIGN TABLE ×2/TYPE；AlterOwnerStmt 族 24（全臂）：AGGREGATE/
+COLLATION/CONVERSION/DATABASE/DOMAIN/FUNCTION/LANGUAGE/LARGE OBJECT/
+OPERATOR/OPCLASS/OPFAMILY/PROCEDURE/ROUTINE/SCHEMA/TYPE/TABLESPACE/
+STATISTICS/TEXT SEARCH DICTIONARY·CONFIGURATION/FDW/SERVER/EVENT
+TRIGGER/PUBLICATION/SUBSCRIPTION）。
+（上一片记录：片 29.5 仅堆化改写，零新增；第二十九片 **93 条由
+`TODO(adapt)` 桩转正**（DATABASE 族 15：`CreatedbStmt`/
 `createdb_opt_list`/`createdb_opt_items`/`createdb_opt_item` ×3/
 `createdb_opt_name` ×7；ALTER/DROP DATABASE 族 10：`AlterDatabaseStmt`
 ×4/`AlterDatabaseSetStmt`/`DropdbStmt` ×4；drop_option 族 3：
@@ -3486,7 +3573,13 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条）
+
+第三十片转正 88 桩（RenameStmt 37 + AlterObjectSchemaStmt 27 +
+AlterOwnerStmt 24；逐臂要点见 §4.30；AST 补 `RenameStmt.object`/
+`behavior` 两字段与 `AlterObjectSchemaStmt`/`AlterOwnerStmt` 两节点族、
+`ObjectType` 5 变体——`Node` 216 B / `CoreYySType` 496 B 不变；
+`stmt:` 三门退役改直通；语料 +89 条 checked 1,436 → 1,525）。
 
 第二十九片转正 93 桩（逐臂要点见 §4.28；分族对账见上文；
 `%type <defelt> fdw_option/generic_option_elem/alter_generic_option_elem/
@@ -4161,7 +4254,7 @@ D-41）。
 | `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION`（`AlterObjectDependsStmt` 臂）+ `opt_no` ×2 | 3 | 本片唯一翻译的 `AlterObjectDependsStmt` 形态；其余 5 臂仍桩经节点门拒绝 |
 | `drop_type_name` EVENT TRIGGER 臂 / `object_type_name_on_any_name` TRIGGER 臂 | 2 | `ObjectType::{EventTrigger|Trigger}`；DROP TRIGGER 的 objects = `lappend(any_name, makeString(name))` |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减），不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十片门退役 3 条（`RenameStmt`/`AlterObjectSchemaStmt`/`AlterOwnerStmt` 三门随全臂转译改直通成员，净减 3 臂），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -4560,7 +4653,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十九片后 = 226；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十片后 = 138；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -4618,4 +4711,6 @@ bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test
 bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_role_grant_pa8_roundtrip'
 # 32) 第二十九片 golden（FDW 族/SERVER 族/USER MAPPING 族/IMPORT FOREIGN SCHEMA/PUBLICATION 族（preprocess_pubobj_list 镜像）/SUBSCRIPTION 九形态/ALTER EXTENSION 十三对象族/DROP OWNED·REASSIGN OWNED + 约束 WITH 守门 + 负例 span + 体积断言）
 bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_serverside_pa8_roundtrip'
+# 33) 第三十片 golden（ALTER RENAME / SET SCHEMA / OWNER 全对象族：RenameStmt 37 臂三承载形态 + AlterObjectSchemaStmt 27 臂 + AlterOwnerStmt 24 臂、IF EXISTS 组合、保留拒绝面带 span、体积断言；默认 2 MiB 栈，无 RUST_MIN_STACK）
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_alter_all_pa8_roundtrip'
 ```

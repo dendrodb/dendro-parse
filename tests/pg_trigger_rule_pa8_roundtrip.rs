@@ -416,11 +416,12 @@ fn negatives_and_kept_rejects_with_spans() {
     assert!(msg.starts_with("syntax error"), "{msg}");
     assert_eq!((s, e), (29, 35));
 
-    // 2. ALTER EVENT TRIGGER RENAME 未在本片范围 → RenameStmt 门精确拒绝
-    //    （第二十七片扩 ROLE 后文案随之更新）。
-    let (msg, s, e) = syntax_error("ALTER EVENT TRIGGER et1 RENAME TO et2");
-    assert_eq!(msg, "only ALTER TABLE/VIEW/TRIGGER/ROLE RENAME is supported");
-    assert_eq!((s, e), (0, 37));
+    // 2. ALTER EVENT TRIGGER RENAME（原 RenameStmt 门拒绝面）已随第三十片
+    //    全对象族转直译——本片改为：触发器无 OWNER（上游无该语法面），
+    //    `ALTER TRIGGER … OWNER TO` 仍为语法错误；EVENT TRIGGER RENAME
+    //    转为已支持面（golden 见 pg_alter_all_pa8_roundtrip）。
+    let (msg, _, _) = syntax_error("ALTER TRIGGER t1 ON my_table OWNER TO r1");
+    assert!(msg.starts_with("syntax error"), "{msg}");
 
     // 3. 表挂对象的 DROP 放行 TRIGGER（第二十六片）与 POLICY（第二十七片）；
     //    RULE 仍精确拒绝。
