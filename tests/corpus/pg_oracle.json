@@ -6136,6 +6136,546 @@
    "sql": "DROP EVENT TRIGGER IF EXISTS et_end CASCADE",
    "verdict": "ok",
    "message": ""
+  },
+  {
+   "sql": "CREATE ROLE r1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE USER boss PASSWORD 'pw' LOGIN",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE GROUP analysts",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE ROLE r3 SUPERUSER CREATEDB CREATEROLE REPLICATION BYPASSRLS INHERIT",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE ROLE r4 NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT NOLOGIN",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE ROLE r5 CONNECTION LIMIT 5 VALID UNTIL '2030-01-01'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE ROLE old_style SYSID 42",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE ROLE r6 ADMIN r1, r2 ROLE r4 IN ROLE r5, r6",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r5\" does not exist"
+  },
+  {
+   "sql": "CREATE ROLE r7 PASSWORD NULL",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER ROLE r1 NOLOGIN CONNECTION LIMIT 3",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER ROLE r1 USER r2",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER ROLE r1 IN ROLE r2",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at or near \"ROLE\""
+  },
+  {
+   "sql": "ALTER ROLE boss SET search_path TO 'public'",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"boss\" does not exist"
+  },
+  {
+   "sql": "ALTER ROLE r1 SET search_path FROM CURRENT",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER ROLE r1 IN DATABASE mydb SET work_mem TO '4MB'",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER ROLE ALL IN DATABASE mydb RESET ALL",
+   "verdict": "exec-error",
+   "message": "ERROR:  database \"mydb\" does not exist"
+  },
+  {
+   "sql": "ALTER ROLE r1 RESET ALL",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER ROLE old_role RENAME TO new_role",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"old_role\" does not exist"
+  },
+  {
+   "sql": "GRANT SELECT ON t1, s.t2 TO r1, public",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "GRANT ALL ON t1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "GRANT SELECT, UPDATE (a, b) ON t1, t2 TO r1, r2 WITH GRANT OPTION",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON SEQUENCE s1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"s1\" does not exist"
+  },
+  {
+   "sql": "GRANT ALL ON SCHEMA s1, s2 TO public",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON DOMAIN d1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON TYPE t1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"t1\" does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON FOREIGN DATA WRAPPER fdw1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw1\" does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON FOREIGN SERVER srv1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"srv1\" does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON LANGUAGE plpgsql TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "GRANT ALL ON LARGE OBJECT 42, 43 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  large object 42 does not exist"
+  },
+  {
+   "sql": "GRANT READ ON TABLESPACE ts1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  tablespace \"ts1\" does not exist"
+  },
+  {
+   "sql": "GRANT READ ON PARAMETER pg_catalog.a.b TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON DATABASE db1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  database \"db1\" does not exist"
+  },
+  {
+   "sql": "GRANT EXECUTE ON FUNCTION f(INTEGER), s.g(TEXT) TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f(integer) does not exist"
+  },
+  {
+   "sql": "GRANT EXECUTE ON PROCEDURE p(INTEGER) TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure p(integer) does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON ROUTINE r(INTEGER) TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  function r(integer) does not exist"
+  },
+  {
+   "sql": "GRANT ALTER SYSTEM ON DATABASE db1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  database \"db1\" does not exist"
+  },
+  {
+   "sql": "GRANT SELECT ON ALL TABLES IN SCHEMA s1, s2 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "GRANT USAGE ON ALL SEQUENCES IN SCHEMA s1 TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA s1 TO public",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "GRANT EXECUTE ON ALL PROCEDURES IN SCHEMA s1 TO public",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "GRANT EXECUTE ON ALL ROUTINES IN SCHEMA s1 TO public",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "REVOKE SELECT ON t1 FROM r1, public CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "REVOKE GRANT OPTION FOR SELECT ON t1 FROM r1 GRANTED BY admin",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"admin\" does not exist"
+  },
+  {
+   "sql": "REVOKE ALL ON SCHEMA s1 FROM r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "REVOKE SELECT ON ALL TABLES IN SCHEMA s1 FROM r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "GRANT r1, r2 TO r3 GRANTED BY admin",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"admin\" does not exist"
+  },
+  {
+   "sql": "GRANT r1 TO r2 WITH ADMIN OPTION, INHERIT OPTION, SET FALSE",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r2\" does not exist"
+  },
+  {
+   "sql": "REVOKE r1 FROM r2 CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r2\" does not exist"
+  },
+  {
+   "sql": "REVOKE admin OPTION FOR r1 FROM r2 GRANTED BY admin",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"admin\" does not exist"
+  },
+  {
+   "sql": "ALTER DEFAULT PRIVILEGES IN SCHEMA s1, s2 FOR ROLE r1 GRANT SELECT ON TABLES TO r2",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r2\" does not exist"
+  },
+  {
+   "sql": "ALTER DEFAULT PRIVILEGES GRANT ALL ON SEQUENCES TO r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER DEFAULT PRIVILEGES REVOKE ALL ON TYPES FROM public CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER DEFAULT PRIVILEGES IN SCHEMA s1 REVOKE CREATE ON SCHEMAS FROM public",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s1\" does not exist"
+  },
+  {
+   "sql": "ALTER DEFAULT PRIVILEGES FOR ROLE r1 GRANT ALL ON FUNCTIONS TO r2 WITH GRANT OPTION",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r2\" does not exist"
+  },
+  {
+   "sql": "CREATE POLICY p1 ON my_table USING (TRUE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE POLICY p2 ON s.t AS RESTRICTIVE FOR UPDATE TO r1, r2 USING (x > 0) WITH CHECK (x < 9)",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "CREATE POLICY p3 ON t FOR SELECT TO public USING (TRUE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE POLICY p4 ON t FOR INSERT WITH CHECK (a > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "CREATE POLICY p5 ON t FOR DELETE TO r1 USING (b)",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "CREATE POLICY p7 ON t TO public USING (TRUE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "ALTER POLICY p1 ON my_table TO r1 USING (FALSE) WITH CHECK (FALSE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER POLICY p1 ON my_table USING (TRUE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "ALTER POLICY p1 ON my_table TO r1, r2",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "DROP POLICY p1 ON my_table",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "DROP POLICY IF EXISTS p2 ON s.t CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SECURITY LABEL ON TABLE t1 IS 'classified'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL FOR selinux ON COLUMN t.c IS 'secret'",
+   "verdict": "exec-error",
+   "message": "ERROR:  security label provider \"selinux\" is not loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON TABLE s.t IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON SEQUENCE seq1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON VIEW v1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON MATERIALIZED VIEW mv1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON INDEX i1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON COLLATION coll1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON TEXT SEARCH PARSER tsp1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON TEXT SEARCH DICTIONARY tsd1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON TEXT SEARCH TEMPLATE tst1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON TEXT SEARCH CONFIGURATION tsc1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON COLUMN s.t.c IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON TYPE mytype IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON DOMAIN mydomain IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON AGGREGATE agg1(*) IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON FUNCTION f(INTEGER) IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON PROCEDURE p(INTEGER) IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON ROUTINE r(INTEGER) IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON LARGE OBJECT 42 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON SCHEMA sch1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON DATABASE db1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON ROLE r1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON TABLESPACE ts1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON LANGUAGE plpgsql IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON SERVER srv1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON FOREIGN DATA WRAPPER fdw1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON EVENT TRIGGER et1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON ACCESS METHOD am1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON TABLE t IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "CREATE ROLE public",
+   "verdict": "exec-error",
+   "message": "ERROR:  role name \"public\" is reserved"
+  },
+  {
+   "sql": "CREATE ROLE none",
+   "verdict": "exec-error",
+   "message": "ERROR:  role name \"none\" is reserved"
+  },
+  {
+   "sql": "CREATE ROLE x WHATEVER",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized role option \"whatever\""
+  },
+  {
+   "sql": "CREATE ROLE x UNENCRYPTED PASSWORD 'pw'",
+   "verdict": "exec-error",
+   "message": "ERROR:  UNENCRYPTED PASSWORD is no longer supported"
+  },
+  {
+   "sql": "CREATE POLICY p ON t AS SIDEWAYS",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized row security option \"sideways\""
+  },
+  {
+   "sql": "SECURITY LABEL ON EXTENSION ext1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON FOREIGN TABLE ft IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "SECURITY LABEL ON SUBSCRIPTION sub IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  no security label providers have been loaded"
+  },
+  {
+   "sql": "DROP RULE r1 ON my_table",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "DROP ROLE r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "ALTER GROUP g1 ADD USER r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"g1\" does not exist"
+  },
+  {
+   "sql": "ALTER ROLE r1 OWNER TO r2",
+   "verdict": "exec-error",
+   "message": "ERROR:  syntax error at or near \"OWNER\""
+  },
+  {
+   "sql": "COMMENT ON ROLE r1 IS 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r1\" does not exist"
   }
  ]
 }

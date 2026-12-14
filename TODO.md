@@ -661,10 +661,18 @@
     tag IN 族）+ ALTER ENABLE|DISABLE|ENABLE ALWAYS|REPLICA + DROP。
     桩 616→546；语料 1,188→1,227（1,206 checked）；regress 缺口
     220→172（双接受 827）
-  - [ ] **片 27 角色/权限/安全族**：`CREATE ROLE|USER|GROUP`（OptRoleList）、
-    `ALTER ROLE`（AlterOptRoleElem）、`GRANT/REVOKE`（privileges/
-    privilege_target/grantee 族）、`ALTER DEFAULT PRIVILEGES`（DefACL 族）、
-    `CREATE/ALTER POLICY`（RowSecurity 族）、`SECURITY LABEL`
+  - [x] **片 27 角色/权限/安全族**（2026-12-14）：CREATE
+    ROLE|USER|GROUP（选项全族 mirror makeDefElem 键名 + 保留角色名 5 文案
+    上游同拒绝）、ALTER ROLE|USER 选项 + ALTER ROLE SET [IN DATABASE] +
+    RENAME TO ×3（RenameStmt OBJECT_ROLE）、GRANT/REVOKE 全族
+    （privilege ×5 含 ALL (cols)/ALTER SYSTEM 特名、privilege_target ×21
+    含 ALL … IN SCHEMA ×5、grantee/opt_grant_grant_option/opt_granted_by、
+    GRANT/REVOKE role ×4 含 WITH ADMIN|INHERIT|SET OPTION）、
+    ALTER DEFAULT PRIVILEGES（DefACL 族）、CREATE/ALTER/DROP POLICY
+    （RowSecurity 族 ×16，缺省 [PUBLIC,-1] 哨兵可区分显式 TO public）、
+    SECURITY LABEL ×10（对象白名单 = 已有 ObjectType 全转正，冷对象
+    FOREIGN TABLE/CONVERSION/STATISTICS 精确拒绝）。桩 546→383；
+    语料 1,227→1,335（1,300 checked）；regress 缺口 220→150（双接受 830）
   - [ ] **片 28 数据库/表空间/统计/维护族**：`CREATE/ALTER/DROP DATABASE`
     （createdb_opt 族——跨库边界为 PA8 可讨论 5，AST 镜像先行）、
     `CREATE/ALTER/DROP TABLESPACE`、`CREATE/ALTER STATISTICS`、
