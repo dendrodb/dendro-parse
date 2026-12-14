@@ -615,19 +615,12 @@ fn negatives_and_kept_rejects_with_spans() {
     let (msg, _, _) = syntax_error("DROP FUNCTION a[1]");
     assert_eq!(msg, "syntax error");
 
-    // 6. DefineStmt 其余变体（TYPE / COLLATION / TEXT SEARCH）仍在 stmt: 门显式拒绝
-    for sql in [
-        "CREATE TYPE mytype AS (a INTEGER)",
-        "CREATE TYPE myenum AS ENUM ('a', 'b')",
-        "CREATE TYPE myrange AS RANGE (subtype = INTEGER)",
-        "CREATE TYPE myshell",
-        "CREATE COLLATION c1 (locale = 'C')",
-        "CREATE TEXT SEARCH PARSER p1 (start = f1)",
-    ] {
-        let (msg, s, e) = syntax_error(sql);
-        assert_eq!(msg, "CREATE TYPE/COLLATION/TEXT SEARCH is not supported", "for {sql}");
-        assert_eq!((s, e), (0, sql.len()), "span for {sql}");
-    }
+    // 6. DefineStmt 其余变体（TYPE / COLLATION / TEXT SEARCH）已在第二十五片
+    //    全部转直译（tests/pg_type_enum_pa8_roundtrip.rs）；该 stmt: 门收窄为
+    //    纯节点门，语法可达面内不再有被拒形态。此处保留域 DOMAIN 的拒绝校验。
+    let (msg, s, e) = syntax_error("CREATE DOMAIN d1 AS INTEGER");
+    assert_eq!(msg, "CREATE DOMAIN is not supported");
+    assert_eq!((s, e), (0, 27));
 
     // 7. 邻近未译语句仍在 stmt: 门显式拒绝
     let (msg, s, e) = syntax_error("CREATE LANGUAGE plfoo");

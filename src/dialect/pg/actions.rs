@@ -2897,3 +2897,514 @@ pub fn drop_transform(
         concurrent: false,
     }))
 }
+
+// ---- 第二十五片：类型 / 枚举 / 范围 / 壳类型 / COLLATION / TEXT SEARCH /
+// ---- ACCESS METHOD / OpClass / OpFamily -------------------------------
+
+/// 上游 `makeRangeVarFromAnyName(names, position, yyscanner)`：`any_name`
+/// （`Node::String` 列表）→ `RangeVar`。1-3 段合法；>3 段报上游同文案
+/// `improper qualified name (too many dotted names): …`（span 由动作侧定）。
+/// 注意上游用 `makeNode(RangeVar)` 零初始化，`inh` 保持 `false`（与
+/// `makeRangeVar` 置 `true` 不同）；canonical unparse 对本入口不渲染 `ONLY`。
+pub fn range_var_from_any_name(names: Vec<Node>, loc: i32) -> Result<ast::RangeVar, String> {
+    let mut parts = Vec::with_capacity(names.len());
+    for n in &names {
+        match n {
+            Node::String(s) => parts.push(s.clone()),
+            _ => return Err("syntax error".to_string()),
+        }
+    }
+    let mut r = ast::RangeVar::default();
+    r.location = loc;
+    match parts.len() {
+        1 => {
+            r.relname = parts[0].clone();
+        }
+        2 => {
+            r.schemaname = Some(parts[0].clone());
+            r.relname = parts[1].clone();
+        }
+        3 => {
+            r.catalogname = Some(parts[0].clone());
+            r.schemaname = Some(parts[1].clone());
+            r.relname = parts[2].clone();
+        }
+        _ => {
+            return Err(format!(
+                "improper qualified name (too many dotted names): {}",
+                parts.join(".")
+            ))
+        }
+    }
+    Ok(r)
+}
+
+/// `DefineStmt: CREATE TYPE_P any_name [definition]`（`definition` 缺省 =
+/// 壳类型，上游同置 `NIL`；kind = OBJECT_TYPE）。
+pub fn define_type(frame: &mut Frame, name_slot: usize, def_slot: Option<usize>) -> Node {
+    Node::DefineStmt(Box::new(ast::DefineStmt {
+        kind: ast::ObjectType::Type,
+        oldstyle: false,
+        defnames: list_at(frame, name_slot),
+        args: Vec::new(),
+        definition: def_slot.map(|s| list_at(frame, s)).unwrap_or_default(),
+        if_not_exists: false,
+        replace: false,
+    }))
+}
+
+/// `DefineStmt: CREATE TEXT_P SEARCH {PARSER|DICTIONARY|TEMPLATE|CONFIGURATION}
+/// any_name definition`（kind 由调用方给）。
+pub fn define_ts(frame: &mut Frame, kind: ast::ObjectType, name_slot: usize, def_slot: usize) -> Node {
+    Node::DefineStmt(Box::new(ast::DefineStmt {
+        kind,
+        oldstyle: false,
+        defnames: list_at(frame, name_slot),
+        args: Vec::new(),
+        definition: list_at(frame, def_slot),
+        if_not_exists: false,
+        replace: false,
+    }))
+}
+
+/// `DefineStmt: CREATE COLLATION any_name definition` / `… IF NOT EXISTS …
+/// definition`（`if_not_exists` 形态名字在槽 6、definition 在槽 7）。
+pub fn define_collation(
+    frame: &mut Frame,
+    name_slot: usize,
+    def_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    Node::DefineStmt(Box::new(ast::DefineStmt {
+        kind: ast::ObjectType::Collation,
+        oldstyle: false,
+        defnames: list_at(frame, name_slot),
+        args: Vec::new(),
+        definition: list_at(frame, def_slot),
+        if_not_exists,
+        replace: false,
+    }))
+}
+
+/// `DefineStmt: CREATE COLLATION [IF NOT EXISTS] any_name FROM any_name`
+/// （上游 `definition = list_make1(makeDefElem("from", …, @from))`）。
+pub fn define_collation_from(
+    frame: &mut Frame,
+    name_slot: usize,
+    from_slot: usize,
+    if_not_exists: bool,
+    loc_from: i32,
+) -> Node {
+    let from = list_at(frame, from_slot);
+    Node::DefineStmt(Box::new(ast::DefineStmt {
+        kind: ast::ObjectType::Collation,
+        oldstyle: false,
+        defnames: list_at(frame, name_slot),
+        args: Vec::new(),
+        definition: vec![ast::make_def_elem("from", Node::List(from), loc_from)],
+        if_not_exists,
+        replace: false,
+    }))
+}
+
+/// `CompositeTypeStmt: CREATE TYPE_P any_name AS '(' OptTableFuncElementList ')'`。
+pub fn composite_type(frame: &mut Frame, name_slot: usize, cols_slot: usize, loc: i32) -> Result<Node, String> {
+    let names = list_at(frame, name_slot);
+    let typevar = range_var_from_any_name(names, loc)?;
+    let coldeflist = list_at(frame, cols_slot);
+    Ok(Node::CompositeTypeStmt(Box::new(ast::CompositeTypeStmt {
+        typevar,
+        coldeflist,
+    })))
+}
+
+/// `CreateEnumStmt: CREATE TYPE_P any_name AS ENUM_P '(' opt_enum_val_list ')'`。
+pub fn create_enum(frame: &mut Frame, name_slot: usize, vals_slot: usize) -> Node {
+    Node::CreateEnumStmt(Box::new(ast::CreateEnumStmt {
+        type_name: list_at(frame, name_slot),
+        vals: list_at(frame, vals_slot),
+    }))
+}
+
+/// `CreateRangeStmt: CREATE TYPE_P any_name AS RANGE definition`。
+pub fn create_range(frame: &mut Frame, name_slot: usize, def_slot: usize) -> Node {
+    Node::CreateRangeStmt(Box::new(ast::CreateRangeStmt {
+        type_name: list_at(frame, name_slot),
+        params: list_at(frame, def_slot),
+    }))
+}
+
+/// `AlterEnumStmt` 四形态（`old`/`neighbor` 槽位缺省 = `None`；`is_after`
+/// 缺省 ADD VALUE 为 `true`、RENAME 为 `false`）。
+pub fn alter_enum(
+    frame: &mut Frame,
+    name_slot: usize,
+    old_slot: Option<usize>,
+    new_slot: usize,
+    neighbor_slot: Option<usize>,
+    is_after: bool,
+    ifne_slot: Option<usize>,
+) -> Node {
+    Node::AlterEnumStmt(Box::new(ast::AlterEnumStmt {
+        type_name: list_at(frame, name_slot),
+        old_val: old_slot.map(|s| str_at(frame, s)),
+        new_val: str_at(frame, new_slot),
+        new_val_neighbor: neighbor_slot.map(|s| str_at(frame, s)),
+        new_val_is_after: is_after,
+        skip_if_new_val_exists: ifne_slot.is_some_and(|s| bool_at(frame, s)),
+    }))
+}
+
+/// `AlterCompositeTypeStmt: ALTER TYPE_P any_name alter_type_cmds` →
+/// `AlterTableStmt { objtype = OBJECT_TYPE }`。
+pub fn alter_composite_type(frame: &mut Frame, name_slot: usize, cmds_slot: usize, loc: i32) -> Result<Node, String> {
+    let names = list_at(frame, name_slot);
+    let relation = range_var_from_any_name(names, loc)?;
+    let cmds = list_at(frame, cmds_slot);
+    Ok(Node::AlterTableStmt(Box::new(ast::AlterTableStmt {
+        relation,
+        cmds,
+        objtype: ast::ObjectType::Type,
+        missing_ok: false,
+    })))
+}
+
+/// `alter_type_cmd: ADD ATTRIBUTE TableFuncElement opt_drop_behavior`。
+pub fn alter_type_add_attr(frame: &mut Frame, def_slot: usize, beh_slot: usize) -> Node {
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::AddColumn,
+        def: Box::new(node_at(frame, def_slot)),
+        behavior: frame[beh_slot - 1].dbehavior,
+        ..Default::default()
+    }))
+}
+
+/// `alter_type_cmd: DROP ATTRIBUTE [IF EXISTS] ColId opt_drop_behavior`。
+pub fn alter_type_drop_attr(
+    frame: &mut Frame,
+    name_slot: usize,
+    beh_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::DropColumn,
+        name: Some(str_at(frame, name_slot)),
+        behavior: frame[beh_slot - 1].dbehavior,
+        missing_ok,
+        ..Default::default()
+    }))
+}
+
+/// `alter_type_cmd: ALTER ATTRIBUTE ColId [SET DATA] TYPE_P Typename
+/// opt_collate_clause opt_drop_behavior`（`ColumnDef` 只填 typeName /
+/// collClause / raw_default / location，上游同口径）。
+pub fn alter_type_alter_attr(
+    frame: &mut Frame,
+    name_slot: usize,
+    tn_slot: usize,
+    coll_slot: usize,
+    beh_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut def = ast::ColumnDef::default();
+    def.type_name = Some(typnam_at(frame, tn_slot));
+    def.coll_clause = Box::new(node_at(frame, coll_slot));
+    def.raw_default = Box::new(Node::Empty);
+    def.location = loc;
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::AlterColumnType,
+        name: Some(str_at(frame, name_slot)),
+        def: Box::new(Node::ColumnDef(Box::new(def))),
+        behavior: frame[beh_slot - 1].dbehavior,
+        ..Default::default()
+    }))
+}
+
+/// `alter_table_cmd: ALTER opt_column ColId alter_identity_column_option_list`
+/// （`AT_SetIdentity`，`def` = `DefElem` 选项列表）。
+pub fn set_identity(frame: &mut Frame, name_slot: usize, opts_slot: usize) -> Node {
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::SetIdentity,
+        name: Some(str_at(frame, name_slot)),
+        def: Box::new(Node::List(list_at(frame, opts_slot))),
+        ..Default::default()
+    }))
+}
+
+/// `alter_identity_column_option: RESTART [opt_with NumericOnly]`。
+pub fn identity_restart(frame: &mut Frame, val_slot: Option<usize>, loc: i32) -> Node {
+    let arg = val_slot.map(|s| node_at(frame, s)).unwrap_or(Node::Empty);
+    ast::make_def_elem("restart", arg, loc)
+}
+
+/// `alter_identity_column_option: SET SeqOptElem`（上游拒绝
+/// `as` / `restart` / `owned_by` 三个 defname，文案
+/// `sequence option "%s" not supported here`，span 锚在 SeqOptElem）。
+pub fn identity_set_seqopt(frame: &mut Frame, opt_slot: usize) -> Result<Node, String> {
+    let node = node_at(frame, opt_slot);
+    let defname = match &node {
+        Node::DefElem(d) => d.defname.clone(),
+        _ => String::new(),
+    };
+    if defname == "as" || defname == "restart" || defname == "owned_by" {
+        return Err(format!(
+            "sequence option \"{defname}\" not supported here"
+        ));
+    }
+    Ok(node)
+}
+
+/// `alter_identity_column_option: SET GENERATED generated_when`。
+pub fn identity_set_generated(frame: &mut Frame, when_slot: usize, loc: i32) -> Node {
+    let when = ival_at(frame, when_slot);
+    ast::make_def_elem("generated", ast::make_int_const(when, -1), loc)
+}
+
+/// `CreateAmStmt: CREATE ACCESS METHOD name TYPE_P am_type HANDLER handler_name`。
+pub fn create_am(frame: &mut Frame, name_slot: usize, amtype_slot: usize, handler_slot: usize) -> Node {
+    Node::CreateAmStmt(Box::new(ast::CreateAmStmt {
+        amname: str_at(frame, name_slot),
+        handler_name: list_at(frame, handler_slot),
+        amtype: ast::AmType::from_code(ival_at(frame, amtype_slot)),
+    }))
+}
+
+/// `handler_name: name [attrs]`（`lcons(makeString($1), $2)`）。
+pub fn handler_name(frame: &mut Frame, head_slot: usize, attrs_slot: Option<usize>) -> Vec<Node> {
+    let mut out = Vec::new();
+    out.push(Node::String(str_at(frame, head_slot)));
+    if let Some(s) = attrs_slot {
+        out.extend(list_at(frame, s));
+    }
+    out
+}
+
+/// `opclass_item: OPERATOR Iconst any_operator opclass_purpose opt_recheck`
+/// （无参形态：`owa.objargs = NIL`）。
+pub fn opclass_item_op_bare(
+    frame: &mut Frame,
+    num_slot: usize,
+    op_slot: usize,
+    purpose_slot: usize,
+) -> Node {
+    let opname = list_at(frame, op_slot);
+    let order_family = list_at(frame, purpose_slot);
+    Node::CreateOpClassItem(Box::new(ast::CreateOpClassItem {
+        itemtype: ast::OpClassItemKind::Operator,
+        name: Some(ast::ObjectWithArgs {
+            objname: opname,
+            objargs: Vec::new(),
+            objfuncargs: Vec::new(),
+            args_unspecified: false,
+        }),
+        number: ival_at(frame, num_slot),
+        order_family,
+        class_args: Vec::new(),
+        storedtype: None,
+    }))
+}
+
+/// `opclass_item: OPERATOR Iconst operator_with_argtypes opclass_purpose opt_recheck`。
+pub fn opclass_item_op_owa(
+    frame: &mut Frame,
+    num_slot: usize,
+    owa_slot: usize,
+    purpose_slot: usize,
+) -> Node {
+    let name = match node_at(frame, owa_slot) {
+        Node::ObjectWithArgs(b) => Some(*b),
+        _ => None,
+    };
+    let order_family = list_at(frame, purpose_slot);
+    Node::CreateOpClassItem(Box::new(ast::CreateOpClassItem {
+        itemtype: ast::OpClassItemKind::Operator,
+        name,
+        number: ival_at(frame, num_slot),
+        order_family,
+        class_args: Vec::new(),
+        storedtype: None,
+    }))
+}
+
+/// `opclass_item: FUNCTION Iconst function_with_argtypes` 与
+/// `FUNCTION Iconst '(' type_list ')' function_with_argtypes`。
+pub fn opclass_item_func(
+    frame: &mut Frame,
+    num_slot: usize,
+    fwa_slot: usize,
+    args_slot: Option<usize>,
+) -> Node {
+    let name = match node_at(frame, fwa_slot) {
+        Node::ObjectWithArgs(b) => Some(*b),
+        _ => None,
+    };
+    let class_args = args_slot.map(|s| list_at(frame, s)).unwrap_or_default();
+    Node::CreateOpClassItem(Box::new(ast::CreateOpClassItem {
+        itemtype: ast::OpClassItemKind::Function,
+        name,
+        number: ival_at(frame, num_slot),
+        order_family: Vec::new(),
+        class_args,
+        storedtype: None,
+    }))
+}
+
+/// `opclass_item: STORAGE Typename`。
+pub fn opclass_item_storage(frame: &mut Frame, tn_slot: usize) -> Node {
+    Node::CreateOpClassItem(Box::new(ast::CreateOpClassItem {
+        itemtype: ast::OpClassItemKind::StorageType,
+        name: None,
+        number: 0,
+        order_family: Vec::new(),
+        class_args: Vec::new(),
+        storedtype: Some(typnam_at(frame, tn_slot)),
+    }))
+}
+
+/// `CreateOpClassStmt: CREATE OPERATOR CLASS any_name opt_default FOR TYPE_P
+/// Typename USING name opt_opfamily AS opclass_item_list`。
+pub fn create_opclass(
+    frame: &mut Frame,
+    name_slot: usize,
+    default_slot: usize,
+    tn_slot: usize,
+    am_slot: usize,
+    family_slot: usize,
+    items_slot: usize,
+) -> Node {
+    Node::CreateOpClassStmt(Box::new(ast::CreateOpClassStmt {
+        opclass_name: list_at(frame, name_slot),
+        is_default: bool_at(frame, default_slot),
+        datatype: typnam_at(frame, tn_slot),
+        amname: str_at(frame, am_slot),
+        opfamily_name: list_at(frame, family_slot),
+        items: list_at(frame, items_slot),
+    }))
+}
+
+/// `CreateOpFamilyStmt: CREATE OPERATOR FAMILY any_name USING name`。
+pub fn create_opfamily(frame: &mut Frame, name_slot: usize, am_slot: usize) -> Node {
+    Node::CreateOpFamilyStmt(Box::new(ast::CreateOpFamilyStmt {
+        opfamily_name: list_at(frame, name_slot),
+        amname: str_at(frame, am_slot),
+    }))
+}
+
+/// `AlterOpFamilyStmt: ALTER OPERATOR FAMILY any_name USING name ADD|DROP …`。
+pub fn alter_opfamily(
+    frame: &mut Frame,
+    name_slot: usize,
+    am_slot: usize,
+    is_drop: bool,
+    items_slot: usize,
+) -> Node {
+    Node::AlterOpFamilyStmt(Box::new(ast::AlterOpFamilyStmt {
+        opfamily_name: list_at(frame, name_slot),
+        amname: str_at(frame, am_slot),
+        is_drop,
+        items: list_at(frame, items_slot),
+    }))
+}
+
+/// `opclass_drop: OPERATOR|FUNCTION Iconst '(' type_list ')'`。
+pub fn opclass_drop(frame: &mut Frame, num_slot: usize, args_slot: usize, is_operator: bool) -> Node {
+    Node::CreateOpClassItem(Box::new(ast::CreateOpClassItem {
+        itemtype: if is_operator {
+            ast::OpClassItemKind::Operator
+        } else {
+            ast::OpClassItemKind::Function
+        },
+        name: None,
+        number: ival_at(frame, num_slot),
+        order_family: Vec::new(),
+        class_args: list_at(frame, args_slot),
+        storedtype: None,
+    }))
+}
+
+/// `DropOpClassStmt` / `DropOpFamilyStmt` → `DropStmt`，objects =
+/// `lcons(makeString(amname), any_name)`（amname 在首位、限定名随后）。
+pub fn drop_opclass_or_family(
+    frame: &mut Frame,
+    remove_type: ast::ObjectType,
+    name_slot: usize,
+    am_slot: usize,
+    beh_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    let mut obj = Vec::new();
+    obj.push(Node::String(str_at(frame, am_slot)));
+    obj.extend(list_at(frame, name_slot));
+    Node::DropStmt(Box::new(ast::DropStmt {
+        remove_type,
+        objects: vec![Node::List(obj)],
+        behavior: frame[beh_slot - 1].dbehavior,
+        missing_ok,
+        concurrent: false,
+    }))
+}
+
+/// `AlterTSDictionaryStmt: ALTER TEXT_P SEARCH DICTIONARY any_name definition`。
+pub fn alter_ts_dictionary(frame: &mut Frame, name_slot: usize, opts_slot: usize) -> Node {
+    Node::AlterTSDictionaryStmt(Box::new(ast::AlterTSDictionaryStmt {
+        dictname: list_at(frame, name_slot),
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `AlterTSConfigurationStmt` 四形态：ADD/ALTER(FOR) MAPPING、DROP MAPPING
+/// （`tokentype`/`dicts` 槽位缺省 = `NIL`；槽位抽取在本辅助帧内完成）。
+pub fn alter_ts_configuration(
+    frame: &mut Frame,
+    kind: ast::AlterTsConfigKind,
+    cfg_slot: usize,
+    tokentype_slot: Option<usize>,
+    dicts_slot: Option<usize>,
+    override_: bool,
+    replace: bool,
+    missing_ok: bool,
+) -> Node {
+    Node::AlterTSConfigurationStmt(Box::new(ast::AlterTSConfigurationStmt {
+        kind,
+        cfgname: list_at(frame, cfg_slot),
+        tokentype: tokentype_slot.map(|s| list_at(frame, s)).unwrap_or_default(),
+        dicts: dicts_slot.map(|s| list_at(frame, s)).unwrap_or_default(),
+        override_,
+        replace,
+        missing_ok,
+    }))
+}
+
+/// `AlterTSConfigurationStmt` REPLACE 两形态：`dicts = list_make2(old, new)`
+/// （两个 any_name 槽位折成 `[Node::List, Node::List]`，与上游 List 嵌套
+/// 同构；折叠在本辅助帧内做，避免 `yyparse` 帧留 Vec 暂存槽）。
+pub fn alter_ts_configuration_replace(
+    frame: &mut Frame,
+    kind: ast::AlterTsConfigKind,
+    cfg_slot: usize,
+    tokentype_slot: Option<usize>,
+    old_slot: usize,
+    new_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    let dicts = vec![
+        Node::List(list_at(frame, old_slot)),
+        Node::List(list_at(frame, new_slot)),
+    ];
+    Node::AlterTSConfigurationStmt(Box::new(ast::AlterTSConfigurationStmt {
+        kind,
+        cfgname: list_at(frame, cfg_slot),
+        tokentype: tokentype_slot.map(|s| list_at(frame, s)).unwrap_or_default(),
+        dicts,
+        override_: false,
+        replace: true,
+        missing_ok,
+    }))
+}
+
+/// `AlterCollationStmt: ALTER COLLATION any_name REFRESH VERSION_P`。
+pub fn alter_collation(frame: &mut Frame, name_slot: usize) -> Node {
+    Node::AlterCollationStmt(Box::new(ast::AlterCollationStmt {
+        collname: list_at(frame, name_slot),
+    }))
+}

@@ -315,6 +315,32 @@ pub enum Node {
     /// `CREATE [OR REPLACE] TRANSFORM FOR type LANGUAGE lang (…)`
     /// （`CreateTransformStmt`，第二十四片）。
     CreateTransformStmt(Box<CreateTransformStmt>),
+    /// `CREATE TYPE name AS (attrs)`（`CompositeTypeStmt`，第二十五片）。
+    CompositeTypeStmt(Box<CompositeTypeStmt>),
+    /// `CREATE TYPE name AS ENUM (labels)`（`CreateEnumStmt`，第二十五片）。
+    CreateEnumStmt(Box<CreateEnumStmt>),
+    /// `CREATE TYPE name AS RANGE (params)`（`CreateRangeStmt`，第二十五片）。
+    CreateRangeStmt(Box<CreateRangeStmt>),
+    /// `ALTER TYPE … ADD VALUE|RENAME VALUE`（`AlterEnumStmt`，第二十五片）。
+    AlterEnumStmt(Box<AlterEnumStmt>),
+    /// `CREATE ACCESS METHOD name TYPE … HANDLER …`（`CreateAmStmt`，第二十五片）。
+    CreateAmStmt(Box<CreateAmStmt>),
+    /// `CREATE OPERATOR CLASS …`（`CreateOpClassStmt`，第二十五片）。
+    CreateOpClassStmt(Box<CreateOpClassStmt>),
+    /// opclass/family 成员项（`CreateOpClassItem`，仅作为 items 元素出现，
+    /// 第二十五片）。
+    CreateOpClassItem(Box<CreateOpClassItem>),
+    /// `CREATE OPERATOR FAMILY …`（`CreateOpFamilyStmt`，第二十五片）。
+    CreateOpFamilyStmt(Box<CreateOpFamilyStmt>),
+    /// `ALTER OPERATOR FAMILY … ADD|DROP …`（`AlterOpFamilyStmt`，第二十五片）。
+    AlterOpFamilyStmt(Box<AlterOpFamilyStmt>),
+    /// `ALTER TEXT SEARCH DICTIONARY … (…)`（`AlterTSDictionaryStmt`，第二十五片）。
+    AlterTSDictionaryStmt(Box<AlterTSDictionaryStmt>),
+    /// `ALTER TEXT SEARCH CONFIGURATION … MAPPING …`（`AlterTSConfigurationStmt`，
+    /// 第二十五片）。
+    AlterTSConfigurationStmt(Box<AlterTSConfigurationStmt>),
+    /// `ALTER COLLATION … REFRESH VERSION`（`AlterCollationStmt`，第二十五片）。
+    AlterCollationStmt(Box<AlterCollationStmt>),
 }
 
 impl Node {
@@ -3046,6 +3072,25 @@ pub enum ObjectType {
     Cast,
     /// `OBJECT_TRANSFORM`（`DROP TRANSFORM`，第二十四片）。
     Transform,
+    /// `OBJECT_TYPE`（`CREATE TYPE` 壳/属性形态走 `DefineStmt`、
+    /// `DROP TYPE`、`ALTER TYPE`（`AlterTableStmt.objtype`），第二十五片）。
+    Type,
+    /// `OBJECT_COLLATION`（`CREATE COLLATION` 走 `DefineStmt`，第二十五片）。
+    Collation,
+    /// `OBJECT_TSPARSER`（`CREATE TEXT SEARCH PARSER`，第二十五片）。
+    TsParser,
+    /// `OBJECT_TSDICTIONARY`（`CREATE/ALTER TEXT SEARCH DICTIONARY`，第二十五片）。
+    TsDictionary,
+    /// `OBJECT_TSTEMPLATE`（`CREATE TEXT SEARCH TEMPLATE`，第二十五片）。
+    TsTemplate,
+    /// `OBJECT_TSCONFIGURATION`（`CREATE/ALTER TEXT SEARCH CONFIGURATION`，第二十五片）。
+    TsConfiguration,
+    /// `OBJECT_ACCESS_METHOD`（`CREATE/DROP ACCESS METHOD`，第二十五片）。
+    AccessMethod,
+    /// `OBJECT_OPCLASS`（`DROP OPERATOR CLASS`，第二十五片）。
+    OpClass,
+    /// `OBJECT_OPFAMILY`（`DROP OPERATOR FAMILY`，第二十五片）。
+    OpFamily,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -3145,6 +3190,9 @@ pub enum AlterTableType {
     ForceRowSecurity,
     /// `AT_NoForceRowSecurity`。
     NoForceRowSecurity,
+    /// `AT_SetIdentity`（`ALTER [COLUMN] col RESTART…/SET …/SET GENERATED…`，
+    /// 第二十五片；`def` 为 `alter_identity_column_option` 的 `DefElem` 列表）。
+    SetIdentity,
 }
 
 /// PG `AlterTableCmd`（`ALTER TABLE` 的单个子命令）。
@@ -3909,6 +3957,244 @@ pub struct CreateTransformStmt {
     pub tosql: Option<ObjectWithArgs>,
 }
 
+/// PG `CompositeTypeStmt`（`parsenodes.h`，第二十五片：
+/// `CREATE TYPE name AS (coldef, …)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompositeTypeStmt {
+    /// `typevar`（`makeRangeVarFromAnyName`；上游 `makeNode` 零初始化，
+    /// `inh` 保持 `false`——与 `makeRangeVar` 的 `true` 不同）。
+    pub typevar: RangeVar,
+    /// `coldeflist`（`OptTableFuncElementList` → `Node::ColumnDef` 列表）。
+    pub coldeflist: Vec<Node>,
+}
+
+/// PG `CreateEnumStmt`（`parsenodes.h`，第二十五片：
+/// `CREATE TYPE name AS ENUM (label, …)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateEnumStmt {
+    /// `typeName`（`any_name` → `Node::String` 列表）。
+    pub type_name: Vec<Node>,
+    /// `vals`（`opt_enum_val_list` → `Node::String` 列表）。
+    pub vals: Vec<Node>,
+}
+
+/// PG `CreateRangeStmt`（`parsenodes.h`，第二十五片：
+/// `CREATE TYPE name AS RANGE (param = …, …)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateRangeStmt {
+    /// `typeName`（`any_name` → `Node::String` 列表）。
+    pub type_name: Vec<Node>,
+    /// `params`（`definition` → `Node::DefElem` 列表）。
+    pub params: Vec<Node>,
+}
+
+/// PG `AlterEnumStmt`（`parsenodes.h`，第二十五片：
+/// `ALTER TYPE … ADD VALUE [BEFORE|AFTER …] | RENAME VALUE … TO …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterEnumStmt {
+    /// `typeName`（`any_name` → `Node::String` 列表）。
+    pub type_name: Vec<Node>,
+    /// `oldVal`（`RENAME VALUE old TO new` 形态非空）。
+    pub old_val: Option<String>,
+    /// `newVal`。
+    pub new_val: String,
+    /// `newValNeighbor`（`BEFORE|AFTER neighbor` 形态非空）。
+    pub new_val_neighbor: Option<String>,
+    /// `newValIsAfter`（缺省 `ADD VALUE` / `AFTER` 为 `true`，`BEFORE` 为 `false`）。
+    pub new_val_is_after: bool,
+    /// `skipIfNewValExists`（`IF NOT EXISTS`）。
+    pub skip_if_new_val_exists: bool,
+}
+
+/// PG `AmType`（`CreateAmStmt.amtype`；字符码与上游 `AMTYPE_*` 一致，
+/// 经既有 `<ival>` 通道传递（`%type <chr>` 改指 `<ival>`，D-42 口径）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AmType {
+    /// `AMTYPE_INDEX = 'i'`（`TYPE INDEX`）。
+    Index,
+    /// `AMTYPE_TABLE = 't'`（`TYPE TABLE`）。
+    #[default]
+    Table,
+}
+
+impl AmType {
+    /// 上游字符码（供 `<ival>` 通道）。
+    pub fn code(self) -> i64 {
+        match self {
+            AmType::Index => b'i' as i64,
+            AmType::Table => b't' as i64,
+        }
+    }
+
+    /// 字符码 → 枚举。
+    pub fn from_code(code: i64) -> Self {
+        match code as u8 {
+            b'i' => AmType::Index,
+            _ => AmType::Table,
+        }
+    }
+}
+
+/// PG `CreateAmStmt`（`parsenodes.h`，第二十五片：
+/// `CREATE ACCESS METHOD name TYPE {INDEX|TABLE} HANDLER handler_name`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateAmStmt {
+    /// `amname`。
+    pub amname: String,
+    /// `handler_name`（`handler_name` → `Node::String` 列表）。
+    pub handler_name: Vec<Node>,
+    /// `amtype`（`AmType`）。
+    pub amtype: AmType,
+}
+
+/// PG `OpClassItemKind`（`CreateOpClassItem.itemtype`；判别值与上游
+/// `OPCLASS_ITEM_*` 一致（1..=3），经既有 `<node>` 通道承载整个节点）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OpClassItemKind {
+    /// `OPCLASS_ITEM_OPERATOR = 1`。
+    #[default]
+    Operator,
+    /// `OPCLASS_ITEM_FUNCTION = 2`。
+    Function,
+    /// `OPCLASS_ITEM_STORAGETYPE = 3`。
+    StorageType,
+}
+
+impl OpClassItemKind {
+    /// 上游枚举数值。
+    pub fn code(self) -> i64 {
+        match self {
+            OpClassItemKind::Operator => 1,
+            OpClassItemKind::Function => 2,
+            OpClassItemKind::StorageType => 3,
+        }
+    }
+}
+
+/// PG `CreateOpClassItem`（`parsenodes.h`，第二十五片：opclass/family 的
+/// 单个 OPERATOR / FUNCTION / STORAGE 成员）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateOpClassItem {
+    /// `itemtype`。
+    pub itemtype: OpClassItemKind,
+    /// `name`（OPERATOR / FUNCTION 的 `ObjectWithArgs`；STORAGE 为 `None`）。
+    pub name: Option<ObjectWithArgs>,
+    /// `number`（strategy 号）。
+    pub number: i64,
+    /// `order_family`（`FOR ORDER BY any_name` → `Node::String` 列表；
+    /// `FOR SEARCH` 与缺省同为空——上游两形态都置 `NIL`，AST 不可区分）。
+    pub order_family: Vec<Node>,
+    /// `class_args`（`FUNCTION n (type, …)` / opclass_drop 形态的类型列表）。
+    pub class_args: Vec<Node>,
+    /// `storedtype`（`STORAGE Typename` 形态非空）。
+    pub storedtype: Option<TypeName>,
+}
+
+/// PG `CreateOpClassStmt`（`parsenodes.h`，第二十五片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateOpClassStmt {
+    /// `opclassname`（`any_name` → `Node::String` 列表）。
+    pub opclass_name: Vec<Node>,
+    /// `isDefault`（`DEFAULT`）。
+    pub is_default: bool,
+    /// `datatype`（`FOR TYPE Typename`）。
+    pub datatype: TypeName,
+    /// `amname`（`USING name`）。
+    pub amname: String,
+    /// `opfamilyname`（`FAMILY any_name`；无则空）。
+    pub opfamily_name: Vec<Node>,
+    /// `items`（`opclass_item_list` → `Node::CreateOpClassItem` 列表）。
+    pub items: Vec<Node>,
+}
+
+/// PG `CreateOpFamilyStmt`（`parsenodes.h`，第二十五片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateOpFamilyStmt {
+    /// `opfamilyname`。
+    pub opfamily_name: Vec<Node>,
+    /// `amname`。
+    pub amname: String,
+}
+
+/// PG `AlterOpFamilyStmt`（`parsenodes.h`，第二十五片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterOpFamilyStmt {
+    /// `opfamilyname`。
+    pub opfamily_name: Vec<Node>,
+    /// `amname`。
+    pub amname: String,
+    /// `isDrop`（`DROP` 为 `true`，`ADD` 为 `false`）。
+    pub is_drop: bool,
+    /// `items`（`opclass_item_list` / `opclass_drop_list`）。
+    pub items: Vec<Node>,
+}
+
+/// PG `AlterTsConfigKind`（`AlterTSConfigurationStmt.kind`；判别值与上游
+/// `ALTER_TSCONFIG_*` 一致（1..=5））。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlterTsConfigKind {
+    /// `ALTER_TSCONFIG_ADD_MAPPING = 1`（`ADD MAPPING FOR … WITH …`）。
+    #[default]
+    AddMapping,
+    /// `ALTER_TSCONFIG_ALTER_MAPPING_FOR_TOKEN = 2`（`ALTER MAPPING FOR … WITH …`）。
+    AlterMappingForToken,
+    /// `ALTER_TSCONFIG_REPLACE_DICT = 3`（`ALTER MAPPING REPLACE old WITH new`）。
+    ReplaceDict,
+    /// `ALTER_TSCONFIG_REPLACE_DICT_FOR_TOKEN = 4`（`ALTER MAPPING FOR … REPLACE … WITH …`）。
+    ReplaceDictForToken,
+    /// `ALTER_TSCONFIG_DROP_MAPPING = 5`（`DROP MAPPING [IF EXISTS] FOR …`）。
+    DropMapping,
+}
+
+impl AlterTsConfigKind {
+    /// 上游枚举数值。
+    pub fn code(self) -> i64 {
+        match self {
+            AlterTsConfigKind::AddMapping => 1,
+            AlterTsConfigKind::AlterMappingForToken => 2,
+            AlterTsConfigKind::ReplaceDict => 3,
+            AlterTsConfigKind::ReplaceDictForToken => 4,
+            AlterTsConfigKind::DropMapping => 5,
+        }
+    }
+}
+
+/// PG `AlterTSDictionaryStmt`（`parsenodes.h`，第二十五片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTSDictionaryStmt {
+    /// `dictname`（`any_name` → `Node::String` 列表）。
+    pub dictname: Vec<Node>,
+    /// `options`（`definition` → `Node::DefElem` 列表）。
+    pub options: Vec<Node>,
+}
+
+/// PG `AlterTSConfigurationStmt`（`parsenodes.h`，第二十五片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTSConfigurationStmt {
+    /// `kind`。
+    pub kind: AlterTsConfigKind,
+    /// `cfgname`。
+    pub cfgname: Vec<Node>,
+    /// `tokentype`（`FOR name_list`；`REPLACE dict` 无 FOR 形态为空）。
+    pub tokentype: Vec<Node>,
+    /// `dicts`（`WITH dicts` / `REPLACE old WITH new` 的二元列表）。
+    pub dicts: Vec<Node>,
+    /// `override`（`ALTER MAPPING FOR` 形态为 `true`）。
+    pub override_: bool,
+    /// `replace`（`REPLACE … WITH …` 形态为 `true`）。
+    pub replace: bool,
+    /// `missing_ok`（`DROP MAPPING IF EXISTS`）。
+    pub missing_ok: bool,
+}
+
+/// PG `AlterCollationStmt`（`parsenodes.h`，第二十五片：
+/// `ALTER COLLATION name REFRESH VERSION`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterCollationStmt {
+    /// `collname`（`any_name` → `Node::String` 列表）。
+    pub collname: Vec<Node>,
+}
+
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
     let mut c = AConst::default();
@@ -4285,7 +4571,21 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::DefineStmt(_)
         | Node::AlterOperatorStmt(_)
         | Node::CreateCastStmt(_)
-        | Node::CreateTransformStmt(_) => false,
+        | Node::CreateTransformStmt(_)
+        // 第二十五片：类型/枚举/OpClass/TEXT SEARCH/COLLATION/ACCESS METHOD
+        // 族——DDL 载体，不携带 FROM 关系引用。
+        | Node::CompositeTypeStmt(_)
+        | Node::CreateEnumStmt(_)
+        | Node::CreateRangeStmt(_)
+        | Node::AlterEnumStmt(_)
+        | Node::CreateAmStmt(_)
+        | Node::CreateOpClassStmt(_)
+        | Node::CreateOpClassItem(_)
+        | Node::CreateOpFamilyStmt(_)
+        | Node::AlterOpFamilyStmt(_)
+        | Node::AlterTSDictionaryStmt(_)
+        | Node::AlterTSConfigurationStmt(_)
+        | Node::AlterCollationStmt(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

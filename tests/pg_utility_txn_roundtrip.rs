@@ -619,7 +619,9 @@ fn kept_rejects_with_spans() {
     // TRUNCATE/MERGE/COPY/SET CONSTRAINTS/REFRESH MATERIALIZED VIEW/DO 由
     // 第二十三片转正（tests/pg_dml_utility_pa8_roundtrip.rs）；
     // FUNCTION/PROCEDURE/AGGREGATE/OPERATOR/CAST/TRANSFORM 由第二十四片转正
-    // （tests/pg_func_aggr_cast_roundtrip.rs）。
+    // （tests/pg_func_aggr_cast_roundtrip.rs）；TYPE/COLLATION/TEXT SEARCH/
+    // ACCESS METHOD/OpClass 族由第二十五片转正
+    // （tests/pg_type_enum_pa8_roundtrip.rs）。
     for (sql, msg) in [
         ("COMMENT ON TABLE t IS 'x'", "COMMENT ON is not supported"),
         ("GRANT SELECT ON t TO PUBLIC", "GRANT is not supported"),
@@ -632,7 +634,6 @@ fn kept_rejects_with_spans() {
         ("CREATE ROLE r1", "CREATE ROLE is not supported"),
         ("CREATE TABLESPACE ts LOCATION '/x'", "CREATE TABLESPACE is not supported"),
         ("CREATE TRIGGER tr AFTER INSERT ON t EXECUTE FUNCTION f()", "CREATE TRIGGER is not supported"),
-        ("CREATE TYPE t1 AS (a int)", "CREATE TYPE/COLLATION/TEXT SEARCH is not supported"),
         ("REINDEX TABLE t", "REINDEX is not supported"),
         ("CLUSTER t", "CLUSTER is not supported"),
         ("LOAD 'lib'", "LOAD is not supported"),
