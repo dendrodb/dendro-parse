@@ -2240,3 +2240,660 @@ pub fn table_like_clause(frame: &mut Frame, rel_slot: usize, opts_slot: usize) -
     n.options = ival_at(frame, opts_slot);
     Node::TableLikeClause(Box::new(n))
 }
+
+// ---- 第二十四片：函数 / 过程 / 聚合 / 操作符 / CAST / TRANSFORM --------
+
+/// 透传帧槽的 `<node>`（避免 `$$ = $N` 在 `yyparse` 帧生成整 union sret 槽）。
+pub fn take_node(frame: &mut Frame, slot: usize) -> Node {
+    node_at(frame, slot)
+}
+
+/// 透传帧槽的 `<list>`（同上）。
+pub fn take_list(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    list_at(frame, slot)
+}
+
+/// 透传帧槽的 `<typnam>`（同上）。
+pub fn take_typnam(frame: &mut Frame, slot: usize) -> ast::TypeName {
+    typnam_at(frame, slot)
+}
+
+/// `def_arg` / `operator_def_arg`: `func_type` → `Node::TypeName`。
+pub fn def_arg_typename(frame: &mut Frame, slot: usize) -> Node {
+    Node::TypeName(Box::new(typnam_at(frame, slot)))
+}
+
+/// `Typename: SETOF SimpleTypename opt_array_bounds`。
+pub fn typename_setof_bounds(
+    frame: &mut Frame,
+    tn_slot: usize,
+    bounds_slot: usize,
+) -> ast::TypeName {
+    let mut t = typnam_at(frame, tn_slot);
+    t.array_bounds = list_at(frame, bounds_slot);
+    t.setof = true;
+    t
+}
+
+/// `Typename: SETOF SimpleTypename ARRAY '[' Iconst ']'`。
+pub fn typename_setof_array_n(
+    frame: &mut Frame,
+    tn_slot: usize,
+    len_slot: usize,
+) -> ast::TypeName {
+    let mut t = typnam_at(frame, tn_slot);
+    let n = ival_at(frame, len_slot);
+    t.array_bounds = vec![ast::make_int_const(n, -1)];
+    t.setof = true;
+    t
+}
+
+/// `Typename: SETOF SimpleTypename ARRAY`。
+pub fn typename_setof_array(frame: &mut Frame, tn_slot: usize) -> ast::TypeName {
+    let mut t = typnam_at(frame, tn_slot);
+    t.array_bounds = vec![ast::make_int_const(-1, -1)];
+    t.setof = true;
+    t
+}
+
+/// `func_type: [SETOF] type_function_name attrs '%' TYPE_P`。
+pub fn func_type_pct(
+    frame: &mut Frame,
+    head_slot: usize,
+    attrs_slot: usize,
+    setof: bool,
+    loc: i32,
+) -> ast::TypeName {
+    let head = str_at(frame, head_slot);
+    let attrs = list_at(frame, attrs_slot);
+    let mut names = Vec::with_capacity(attrs.len() + 1);
+    names.push(Node::String(head));
+    names.extend(attrs);
+    let mut t = ast::type_name_from_names(names, loc);
+    t.pct_type = true;
+    t.setof = setof;
+    t
+}
+
+/// `func_arg` 五形态统一构造 `FunctionParameter`。
+pub fn func_arg(
+    frame: &mut Frame,
+    mode_slot: Option<usize>,
+    name_slot: Option<usize>,
+    type_slot: usize,
+) -> Node {
+    let mode = mode_slot
+        .map(|s| ast::FunctionParameterMode::from_code(ival_at(frame, s)))
+        .unwrap_or(ast::FunctionParameterMode::Default);
+    let name = name_slot.map(|s| str_at(frame, s));
+    let arg_type = typnam_at(frame, type_slot);
+    Node::FunctionParameter(Box::new(ast::FunctionParameter {
+        name,
+        arg_type,
+        mode,
+        defexpr: Box::new(Node::Empty),
+    }))
+}
+
+/// `func_arg_with_default`: `func_arg (DEFAULT|'=') a_expr`。
+pub fn func_arg_with_default(frame: &mut Frame, arg_slot: usize, def_slot: usize) -> Node {
+    let mut arg = node_at(frame, arg_slot);
+    let defexpr = node_at(frame, def_slot);
+    if let Node::FunctionParameter(ref mut fp) = arg {
+        fp.defexpr = Box::new(defexpr);
+    }
+    arg
+}
+
+/// `table_func_column: param_name func_type`。
+pub fn table_func_column(frame: &mut Frame, name_slot: usize, type_slot: usize) -> Node {
+    let name = str_at(frame, name_slot);
+    let arg_type = typnam_at(frame, type_slot);
+    Node::FunctionParameter(Box::new(ast::FunctionParameter {
+        name: Some(name),
+        arg_type,
+        mode: ast::FunctionParameterMode::Table,
+        defexpr: Box::new(Node::Empty),
+    }))
+}
+
+/// `aggr_arg: func_arg`（上游校验：聚合不允许 OUT/INOUT 参数）。
+pub fn aggr_arg(frame: &mut Frame, arg_slot: usize) -> Result<Node, &'static str> {
+    let arg = node_at(frame, arg_slot);
+    let mode = match &arg {
+        Node::FunctionParameter(fp) => fp.mode,
+        _ => return Err("aggregates cannot have output arguments"),
+    };
+    if !matches!(
+        mode,
+        ast::FunctionParameterMode::Default
+            | ast::FunctionParameterMode::In
+            | ast::FunctionParameterMode::Variadic
+    ) {
+        return Err("aggregates cannot have output arguments");
+    }
+    Ok(arg)
+}
+
+/// 上游 `extractArgTypes(parameters)`：从 `FunctionParameter` 列表提取非 OUT/TABLE
+/// 参数的类型名列表（`Node::TypeName`）。
+fn extract_arg_types(params: &[Node]) -> Vec<Node> {
+    let mut result = Vec::new();
+    for p in params {
+        if let Node::FunctionParameter(fp) = p {
+            if fp.mode != ast::FunctionParameterMode::Out
+                && fp.mode != ast::FunctionParameterMode::Table
+            {
+                result.push(Node::TypeName(Box::new(fp.arg_type.clone())));
+            }
+        }
+    }
+    result
+}
+
+/// 镜像上游 `equal()` 对 `TypeName` 的比较（忽略 `location` 字节偏移）。
+fn node_equal_ignoring_loc(a: &Node, b: &Node) -> bool {
+    match (a, b) {
+        (Node::AConst(ca), Node::AConst(cb)) => {
+            ca.ival == cb.ival
+                && ca.fval == cb.fval
+                && ca.sval == cb.sval
+                && ca.bool == cb.bool
+                && ca.bsval == cb.bsval
+                && ca.isnull == cb.isnull
+        }
+        (Node::TypeName(ta), Node::TypeName(tb)) => type_name_equal_ignoring_loc(ta, tb),
+        (Node::List(la), Node::List(lb)) => {
+            la.len() == lb.len()
+                && la
+                    .iter()
+                    .zip(lb.iter())
+                    .all(|(x, y)| node_equal_ignoring_loc(x, y))
+        }
+        _ => a == b,
+    }
+}
+
+fn type_name_equal_ignoring_loc(a: &ast::TypeName, b: &ast::TypeName) -> bool {
+    a.names == b.names
+        && a.type_oid == b.type_oid
+        && a.setof == b.setof
+        && a.pct_type == b.pct_type
+        && a.typemod == b.typemod
+        && a.typmods.len() == b.typmods.len()
+        && a.typmods
+            .iter()
+            .zip(b.typmods.iter())
+            .all(|(x, y)| node_equal_ignoring_loc(x, y))
+        && a.array_bounds.len() == b.array_bounds.len()
+        && a.array_bounds
+            .iter()
+            .zip(b.array_bounds.iter())
+            .all(|(x, y)| node_equal_ignoring_loc(x, y))
+}
+
+/// `aggr_args: '(' '*' ')'` → `[List([]), Integer(-1)]`。
+pub fn aggr_args_star() -> Vec<Node> {
+    vec![Node::List(Vec::new()), ast::make_int_const(-1, -1)]
+}
+
+/// `aggr_args: '(' aggr_args_list ')'` → `[List(args), Integer(-1)]`。
+pub fn aggr_args_plain(frame: &mut Frame, list_slot: usize) -> Vec<Node> {
+    let args = list_at(frame, list_slot);
+    vec![Node::List(args), ast::make_int_const(-1, -1)]
+}
+
+/// `aggr_args: '(' ORDER BY aggr_args_list ')'` → `[List(args), Integer(0)]`。
+pub fn aggr_args_ordered_only(frame: &mut Frame, list_slot: usize) -> Vec<Node> {
+    let args = list_at(frame, list_slot);
+    vec![Node::List(args), ast::make_int_const(0, -1)]
+}
+
+/// 上游 `makeOrderedSetArgs(directargs, orderedargs)` 镜像。
+pub fn make_ordered_set_args(
+    frame: &mut Frame,
+    direct_slot: usize,
+    ordered_slot: usize,
+) -> Result<Vec<Node>, &'static str> {
+    let mut direct = list_at(frame, direct_slot);
+    let mut ordered = list_at(frame, ordered_slot);
+    if let Some(Node::FunctionParameter(lastd)) = direct.last() {
+        if lastd.mode == ast::FunctionParameterMode::Variadic {
+            let valid = if ordered.len() == 1 {
+                match &ordered[0] {
+                    Node::FunctionParameter(firsto) => {
+                        firsto.mode == ast::FunctionParameterMode::Variadic
+                            && type_name_equal_ignoring_loc(&lastd.arg_type, &firsto.arg_type)
+                    }
+                    _ => false,
+                }
+            } else {
+                false
+            };
+            if !valid {
+                return Err(
+                    "an ordered-set aggregate with a VARIADIC direct argument must have one VARIADIC aggregated argument of the same data type",
+                );
+            }
+            ordered.clear();
+        }
+    }
+    let ndirect = direct.len() as i64;
+    direct.extend(ordered);
+    Ok(vec![Node::List(direct), ast::make_int_const(ndirect, -1)])
+}
+
+/// `function_with_argtypes: func_name func_args`。
+pub fn func_with_argtypes(frame: &mut Frame, name_slot: usize, args_slot: usize) -> Node {
+    let objname = list_at(frame, name_slot);
+    let objfuncargs = list_at(frame, args_slot);
+    let objargs = extract_arg_types(&objfuncargs);
+    Node::ObjectWithArgs(Box::new(ast::ObjectWithArgs {
+        objname,
+        objargs,
+        objfuncargs,
+        args_unspecified: false,
+    }))
+}
+
+/// `function_with_argtypes: type_func_name_keyword | ColId`（省略参数括号形态；
+/// `from_keyword` 为 true 时读 `.keyword` 通道，遵循 D-41 纪律）。
+pub fn func_with_argtypes_name(frame: &mut Frame, slot: usize, from_keyword: bool) -> Node {
+    let name = if from_keyword {
+        ::std::mem::take(&mut frame[slot - 1].keyword)
+    } else {
+        str_at(frame, slot)
+    };
+    Node::ObjectWithArgs(Box::new(ast::ObjectWithArgs {
+        objname: vec![Node::String(name)],
+        objargs: Vec::new(),
+        objfuncargs: Vec::new(),
+        args_unspecified: true,
+    }))
+}
+
+/// `function_with_argtypes: ColId indirection`（上游 `check_func_name` 校验）。
+pub fn func_with_argtypes_ind(
+    frame: &mut Frame,
+    head_slot: usize,
+    ind_slot: usize,
+) -> Result<Node, &'static str> {
+    let head = str_at(frame, head_slot);
+    let ind = list_at(frame, ind_slot);
+    if !ind.iter().all(|part| matches!(part, Node::String(_))) {
+        return Err("syntax error");
+    }
+    let mut objname = Vec::with_capacity(ind.len() + 1);
+    objname.push(Node::String(head));
+    objname.extend(ind);
+    Ok(Node::ObjectWithArgs(Box::new(ast::ObjectWithArgs {
+        objname,
+        objargs: Vec::new(),
+        objfuncargs: Vec::new(),
+        args_unspecified: true,
+    })))
+}
+
+/// `aggregate_with_argtypes: func_name aggr_args`。
+pub fn aggr_with_argtypes(frame: &mut Frame, name_slot: usize, aggr_args_slot: usize) -> Node {
+    let objname = list_at(frame, name_slot);
+    let mut aggr_args = list_at(frame, aggr_args_slot);
+    let objfuncargs = match aggr_args.first_mut() {
+        Some(Node::List(items)) => ::std::mem::take(items),
+        _ => Vec::new(),
+    };
+    let objargs = extract_arg_types(&objfuncargs);
+    Node::ObjectWithArgs(Box::new(ast::ObjectWithArgs {
+        objname,
+        objargs,
+        objfuncargs,
+        args_unspecified: false,
+    }))
+}
+
+/// `oper_argtypes` 三有效形态：`None` 槽位对应 `NONE`（上游 `NULL` = `Node::Empty`）。
+pub fn oper_argtypes(
+    frame: &mut Frame,
+    left_slot: Option<usize>,
+    right_slot: Option<usize>,
+) -> Vec<Node> {
+    let left = match left_slot {
+        Some(s) => Node::TypeName(Box::new(typnam_at(frame, s))),
+        None => Node::Empty,
+    };
+    let right = match right_slot {
+        Some(s) => Node::TypeName(Box::new(typnam_at(frame, s))),
+        None => Node::Empty,
+    };
+    vec![left, right]
+}
+
+/// `operator_with_argtypes: any_operator oper_argtypes`。
+pub fn oper_with_argtypes(frame: &mut Frame, name_slot: usize, args_slot: usize) -> Node {
+    let objname = list_at(frame, name_slot);
+    let objargs = list_at(frame, args_slot);
+    Node::ObjectWithArgs(Box::new(ast::ObjectWithArgs {
+        objname,
+        objargs,
+        objfuncargs: Vec::new(),
+        args_unspecified: false,
+    }))
+}
+
+/// `CreateFunctionStmt` 普通/无 RETURNS/PROCEDURE 三形态。
+#[allow(clippy::too_many_arguments)]
+pub fn create_function(
+    frame: &mut Frame,
+    replace_slot: usize,
+    name_slot: usize,
+    params_slot: usize,
+    ret_slot: Option<usize>,
+    opts_slot: usize,
+    body_slot: usize,
+    is_procedure: bool,
+) -> Node {
+    let mut n = ast::CreateFunctionStmt::default();
+    n.is_procedure = is_procedure;
+    n.replace = bool_at(frame, replace_slot);
+    n.funcname = list_at(frame, name_slot);
+    n.parameters = list_at(frame, params_slot);
+    n.return_type = ret_slot.map(|s| typnam_at(frame, s));
+    n.options = list_at(frame, opts_slot);
+    n.sql_body = Box::new(node_at(frame, body_slot));
+    Node::CreateFunctionStmt(Box::new(n))
+}
+
+/// `CreateFunctionStmt` 的 `RETURNS TABLE '(' table_func_column_list ')'` 形态
+/// （镜像上游 `mergeTableFuncParameters` 与 `TableFuncTypeName`）。
+#[allow(clippy::too_many_arguments)]
+pub fn create_table_function(
+    frame: &mut Frame,
+    replace_slot: usize,
+    name_slot: usize,
+    params_slot: usize,
+    cols_slot: usize,
+    opts_slot: usize,
+    body_slot: usize,
+    table_loc: i32,
+) -> Result<Node, &'static str> {
+    let mut params = list_at(frame, params_slot);
+    let cols = list_at(frame, cols_slot);
+    // mergeTableFuncParameters：显式 OUT / INOUT 不允许出现在 TABLE 函数中。
+    for p in &params {
+        if let Node::FunctionParameter(fp) = p {
+            if !matches!(
+                fp.mode,
+                ast::FunctionParameterMode::Default
+                    | ast::FunctionParameterMode::In
+                    | ast::FunctionParameterMode::Variadic
+            ) {
+                return Err("OUT and INOUT arguments aren't allowed in TABLE functions");
+            }
+        }
+    }
+    // TableFuncTypeName：单列返回 SETOF 该列类型，多列返回 SETOF pg_catalog.record。
+    let mut ret_type = if cols.len() == 1 {
+        match &cols[0] {
+            Node::FunctionParameter(fp) => fp.arg_type.clone(),
+            _ => ast::system_type_name("record", table_loc),
+        }
+    } else {
+        ast::system_type_name("record", table_loc)
+    };
+    ret_type.setof = true;
+    ret_type.location = table_loc;
+    params.extend(cols);
+
+    let mut n = ast::CreateFunctionStmt::default();
+    n.is_procedure = false;
+    n.replace = bool_at(frame, replace_slot);
+    n.funcname = list_at(frame, name_slot);
+    n.parameters = params;
+    n.return_type = Some(ret_type);
+    n.options = list_at(frame, opts_slot);
+    n.sql_body = Box::new(node_at(frame, body_slot));
+    Ok(Node::CreateFunctionStmt(Box::new(n)))
+}
+
+/// `func_as: Sconst` → `[Node::String(s)]`。
+pub fn func_as_1(frame: &mut Frame, s_slot: usize) -> Vec<Node> {
+    vec![Node::String(str_at(frame, s_slot))]
+}
+
+/// `func_as: Sconst ',' Sconst` → `[Node::String(s1), Node::String(s2)]`。
+pub fn func_as_2(frame: &mut Frame, s1_slot: usize, s2_slot: usize) -> Vec<Node> {
+    vec![
+        Node::String(str_at(frame, s1_slot)),
+        Node::String(str_at(frame, s2_slot)),
+    ]
+}
+
+/// `ReturnStmt: RETURN a_expr`。
+pub fn return_stmt(frame: &mut Frame, expr_slot: usize) -> Node {
+    Node::ReturnStmt(Box::new(ast::ReturnStmt {
+        returnval: Box::new(node_at(frame, expr_slot)),
+    }))
+}
+
+/// `opt_routine_body: BEGIN_P ATOMIC routine_body_stmt_list END_P`
+/// （上游以单元素外层列表 `list_make1($3)` 区分空复合体与无体）。
+pub fn routine_body_compound(frame: &mut Frame, list_slot: usize) -> Node {
+    Node::List(vec![Node::List(list_at(frame, list_slot))])
+}
+
+/// `routine_body_stmt_list: routine_body_stmt_list routine_body_stmt ';'`
+/// （与 `stmtmulti` 一致，丢弃空语句）。
+pub fn routine_body_push(frame: &mut Frame, list_slot: usize, stmt_slot: usize) -> Vec<Node> {
+    let mut list = list_at(frame, list_slot);
+    let stmt = node_at(frame, stmt_slot);
+    if !stmt.is_empty() {
+        list.push(stmt);
+    }
+    list
+}
+
+/// `AlterFunctionStmt` 三形态（FUNCTION / PROCEDURE / ROUTINE）。
+pub fn alter_function(
+    frame: &mut Frame,
+    objtype: ast::ObjectType,
+    func_slot: usize,
+    actions_slot: usize,
+) -> Node {
+    let func = match node_at(frame, func_slot) {
+        Node::ObjectWithArgs(b) => *b,
+        _ => ast::ObjectWithArgs::default(),
+    };
+    Node::AlterFunctionStmt(Box::new(ast::AlterFunctionStmt {
+        objtype,
+        func,
+        actions: list_at(frame, actions_slot),
+    }))
+}
+
+/// `DefineStmt: CREATE [OR REPLACE] AGGREGATE func_name aggr_args definition`。
+pub fn define_aggregate(
+    frame: &mut Frame,
+    replace_slot: usize,
+    name_slot: usize,
+    args_slot: usize,
+    def_slot: usize,
+) -> Node {
+    Node::DefineStmt(Box::new(ast::DefineStmt {
+        kind: ast::ObjectType::Aggregate,
+        oldstyle: false,
+        defnames: list_at(frame, name_slot),
+        args: list_at(frame, args_slot),
+        definition: list_at(frame, def_slot),
+        if_not_exists: false,
+        replace: bool_at(frame, replace_slot),
+    }))
+}
+
+/// `DefineStmt: CREATE [OR REPLACE] AGGREGATE func_name old_aggr_definition`。
+pub fn define_old_aggregate(
+    frame: &mut Frame,
+    replace_slot: usize,
+    name_slot: usize,
+    def_slot: usize,
+) -> Node {
+    Node::DefineStmt(Box::new(ast::DefineStmt {
+        kind: ast::ObjectType::Aggregate,
+        oldstyle: true,
+        defnames: list_at(frame, name_slot),
+        args: Vec::new(),
+        definition: list_at(frame, def_slot),
+        if_not_exists: false,
+        replace: bool_at(frame, replace_slot),
+    }))
+}
+
+/// `DefineStmt: CREATE OPERATOR any_operator definition`。
+pub fn define_operator(frame: &mut Frame, name_slot: usize, def_slot: usize) -> Node {
+    Node::DefineStmt(Box::new(ast::DefineStmt {
+        kind: ast::ObjectType::Operator,
+        oldstyle: false,
+        defnames: list_at(frame, name_slot),
+        args: Vec::new(),
+        definition: list_at(frame, def_slot),
+        if_not_exists: false,
+        replace: false,
+    }))
+}
+
+/// `AlterOperatorStmt: ALTER OPERATOR operator_with_argtypes SET '(' operator_def_list ')'`。
+pub fn alter_operator(frame: &mut Frame, oper_slot: usize, opts_slot: usize) -> Node {
+    let opername = match node_at(frame, oper_slot) {
+        Node::ObjectWithArgs(b) => *b,
+        _ => ast::ObjectWithArgs::default(),
+    };
+    Node::AlterOperatorStmt(Box::new(ast::AlterOperatorStmt {
+        opername,
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `RemoveFuncStmt` / `RemoveAggrStmt` / `RemoveOperStmt` → `DropStmt`。
+pub fn drop_objwithargs(
+    frame: &mut Frame,
+    remove_type: ast::ObjectType,
+    objs_slot: usize,
+    beh_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    Node::DropStmt(Box::new(ast::DropStmt {
+        remove_type,
+        objects: list_at(frame, objs_slot),
+        behavior: frame[beh_slot - 1].dbehavior,
+        missing_ok,
+        concurrent: false,
+    }))
+}
+
+/// `CreateCastStmt` 三形态（WITH FUNCTION / WITHOUT FUNCTION / WITH INOUT）。
+pub fn create_cast(
+    frame: &mut Frame,
+    src_slot: usize,
+    tgt_slot: usize,
+    func_slot: Option<usize>,
+    ctx_slot: usize,
+    inout: bool,
+) -> Node {
+    let sourcetype = typnam_at(frame, src_slot);
+    let targettype = typnam_at(frame, tgt_slot);
+    let func = func_slot.and_then(|s| match node_at(frame, s) {
+        Node::ObjectWithArgs(b) => Some(*b),
+        _ => None,
+    });
+    let context = ast::CoercionContext::from_code(ival_at(frame, ctx_slot));
+    Node::CreateCastStmt(Box::new(ast::CreateCastStmt {
+        sourcetype,
+        targettype,
+        func,
+        context,
+        inout,
+    }))
+}
+
+/// `DropCastStmt` → `DropStmt { removeType = OBJECT_CAST, objects = [[src, tgt]] }`。
+pub fn drop_cast(
+    frame: &mut Frame,
+    if_exists_slot: usize,
+    src_slot: usize,
+    tgt_slot: usize,
+    beh_slot: usize,
+) -> Node {
+    let missing_ok = bool_at(frame, if_exists_slot);
+    let src = Node::TypeName(Box::new(typnam_at(frame, src_slot)));
+    let tgt = Node::TypeName(Box::new(typnam_at(frame, tgt_slot)));
+    Node::DropStmt(Box::new(ast::DropStmt {
+        remove_type: ast::ObjectType::Cast,
+        objects: vec![Node::List(vec![src, tgt])],
+        behavior: frame[beh_slot - 1].dbehavior,
+        missing_ok,
+        concurrent: false,
+    }))
+}
+
+/// `transform_element_list` 四形态 → 二元列表 `[fromsql_or_Empty, tosql_or_Empty]`。
+pub fn transform_elements(
+    frame: &mut Frame,
+    from_slot: Option<usize>,
+    to_slot: Option<usize>,
+) -> Vec<Node> {
+    let from = from_slot.map(|s| node_at(frame, s)).unwrap_or(Node::Empty);
+    let to = to_slot.map(|s| node_at(frame, s)).unwrap_or(Node::Empty);
+    vec![from, to]
+}
+
+/// `CreateTransformStmt`。
+pub fn create_transform(
+    frame: &mut Frame,
+    replace_slot: usize,
+    tn_slot: usize,
+    lang_slot: usize,
+    elems_slot: usize,
+) -> Node {
+    let replace = bool_at(frame, replace_slot);
+    let type_name = typnam_at(frame, tn_slot);
+    let lang = str_at(frame, lang_slot);
+    let mut elems = list_at(frame, elems_slot);
+    let fromsql = elems
+        .get_mut(0)
+        .and_then(|n| match ::std::mem::take(n) {
+            Node::ObjectWithArgs(b) => Some(*b),
+            _ => None,
+        });
+    let tosql = elems
+        .get_mut(1)
+        .and_then(|n| match ::std::mem::take(n) {
+            Node::ObjectWithArgs(b) => Some(*b),
+            _ => None,
+        });
+    Node::CreateTransformStmt(Box::new(ast::CreateTransformStmt {
+        replace,
+        type_name,
+        lang,
+        fromsql,
+        tosql,
+    }))
+}
+
+/// `DropTransformStmt` → `DropStmt { removeType = OBJECT_TRANSFORM, objects = [[type, lang]] }`。
+pub fn drop_transform(
+    frame: &mut Frame,
+    if_exists_slot: usize,
+    tn_slot: usize,
+    lang_slot: usize,
+    beh_slot: usize,
+) -> Node {
+    let missing_ok = bool_at(frame, if_exists_slot);
+    let tn = Node::TypeName(Box::new(typnam_at(frame, tn_slot)));
+    let lang = Node::String(str_at(frame, lang_slot));
+    Node::DropStmt(Box::new(ast::DropStmt {
+        remove_type: ast::ObjectType::Transform,
+        objects: vec![Node::List(vec![tn, lang])],
+        behavior: frame[beh_slot - 1].dbehavior,
+        missing_ok,
+        concurrent: false,
+    }))
+}

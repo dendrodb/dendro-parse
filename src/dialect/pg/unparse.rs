@@ -53,27 +53,30 @@
 //! 输出语义错误的 SQL（对应 `ParseError::Unsupported` 的“未译不静默”铁律）。
 
 use super::ast::{
-    AConst, AExpr, AExprKind, AArrayExpr, AIndirection, AlterTableStmt, AlterTableType,
+    AConst, AExpr, AExprKind, AArrayExpr, AIndirection, AlterFunctionStmt, AlterOperatorStmt,
+    AlterTableStmt, AlterTableType,
     BoolExpr, BoolExprOp, BoolTestType,
-    BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CallStmt, CaseExpr, CoercionForm,
-    CoalesceExpr,
+    BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CallStmt, CaseExpr,
+    CoercionContext, CoercionForm, CoalesceExpr,
     ClosePortalStmt, CollateClause, ColumnDef, ColumnRef, CommonTableExpr, ConstrType, Constraint,
-    ConstraintsSetStmt, CopyStmt, CreateSchemaStmt, AlterSeqStmt, CreateSeqStmt, CreateStmt, CmdType,
-    CreateTableAsStmt, CurrentOfExpr, DeallocateStmt,
-    DeclareCursorStmt, DefElemAction, DeleteStmt, DiscardMode, DiscardStmt, DoStmt, DropBehavior,
-    DropStmt,
-    ExecuteStmt, ExplainStmt, FetchDirection, FetchStmt, FuncCall, GroupingFunc, GroupingSet,
+    ConstraintsSetStmt, CopyStmt, CreateCastStmt, CreateFunctionStmt, CreateSchemaStmt,
+    AlterSeqStmt, CreateSeqStmt, CreateStmt, CmdType,
+    CreateTableAsStmt, CreateTransformStmt, CurrentOfExpr, DeallocateStmt,
+    DeclareCursorStmt, DefElemAction, DefineStmt, DeleteStmt, DiscardMode, DiscardStmt, DoStmt,
+    DropBehavior, DropStmt,
+    ExecuteStmt, ExplainStmt, FetchDirection, FetchStmt, FuncCall, FunctionParameter,
+    FunctionParameterMode, GroupingFunc, GroupingSet,
     GroupingSetKind, IndexElem, IndexStmt, InferClause, InsertStmt, IntoClause, JoinExpr, JoinType,
     JsonArrayAgg, JsonArrayConstructor, JsonArrayQueryConstructor, JsonEncoding, JsonFormatType,
     JsonIsPredicate, JsonObjectAgg,
     JsonObjectConstructor, JsonValueExpr, JsonValueType,
     LimitOption, ListenStmt, LockClauseStrength, LockStmt, LockWaitPolicy,
     MergeStmt, MergeWhenClause, MinMaxExpr,
-    MinMaxOp, Node, NullTest, NullTestType, NotifyStmt, ObjectType, OnCommitAction,
+    MinMaxOp, Node, NullTest, NullTestType, NotifyStmt, ObjectType, ObjectWithArgs, OnCommitAction,
     OnConflictAction,
     OnConflictClause, OverridingKind, ParseTree, PartitionBoundSpec, PartitionElem, PartitionSpec,
     PrepareStmt, RangeFunction, RangeSubselect,
-    RangeVar, RefreshMatViewStmt, RenameStmt, RoleSpec, RoleSpecType, RowExpr,
+    RangeVar, RefreshMatViewStmt, RenameStmt, ReturnStmt, RoleSpec, RoleSpecType, RowExpr,
     SQLValueFunction, SQLValueFunctionOp, SelectStmt, SetOperation, SortBy, SortByDir,
     SortByNulls, SubLink, SubLinkType, TableLikeClause, TransactionCmd, TransactionStmt,
     TransactionStmtKind, TruncateStmt,
@@ -157,6 +160,13 @@ fn stmt_sql(node: &Node) -> String {
         Node::DoStmt(n) => do_sql(n),
         Node::RefreshMatViewStmt(n) => refresh_matview_sql(n),
         Node::ConstraintsSetStmt(n) => constraints_set_sql(n),
+        Node::CreateFunctionStmt(n) => create_function_sql(n),
+        Node::ReturnStmt(n) => return_stmt_sql(n),
+        Node::AlterFunctionStmt(n) => alter_function_sql(n),
+        Node::DefineStmt(n) => define_stmt_sql(n),
+        Node::AlterOperatorStmt(n) => alter_operator_sql(n),
+        Node::CreateCastStmt(n) => create_cast_sql(n),
+        Node::CreateTransformStmt(n) => create_transform_sql(n),
         other => unsupported(other),
     }
 }
@@ -1266,6 +1276,624 @@ fn table_like_clause_sql(n: &TableLikeClause) -> String {
     out
 }
 
+// ---------------------------------------------- 第二十四片：函数/过程/聚合/CAST
+
+/// `func_name` / `function_with_argtypes` 的限定名渲染：
+/// - 单段 + `args_unspecified`：`type_func_name_keyword` | `ColId`（仅保留字需引号）；
+/// - 单段 + 带括号：`type_function_name`（`IdentCtx::FuncName`）；
+/// - 多段：`ColId indirection`（首段 `Column`，后续 `Label`）。
+fn func_sig_name_sql(names: &[Node], args_unspecified: bool) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    if names.len() == 1 {
+        let Node::String(s) = &names[0] else {
+            return None;
+        };
+        if args_unspecified {
+            let bare = is_simple_ident(s)
+                && !matches!(keyword_category(s), Some("RESERVED_KEYWORD"));
+            return Some(if bare {
+                s.clone()
+            } else {
+                format!("\"{}\"", s.replace('"', "\"\""))
+            });
+        }
+        return Some(ident(s, IdentCtx::FuncName));
+    }
+    let mut out = String::new();
+    for (i, n) in names.iter().enumerate() {
+        let Node::String(s) = n else {
+            return None;
+        };
+        if i > 0 {
+            out.push('.');
+        }
+        let ctx = if i == 0 {
+            IdentCtx::Column
+        } else {
+            IdentCtx::Label
+        };
+        out.push_str(&ident(s, ctx));
+    }
+    Some(out)
+}
+
+/// `any_operator`（`[schema.]op`）：前段 `ColId`、末段原始运算符拼写。
+fn any_operator_sql(names: &[Node]) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    for (i, n) in names.iter().enumerate() {
+        let Node::String(s) = n else {
+            return None;
+        };
+        if i > 0 {
+            out.push('.');
+        }
+        if i + 1 == names.len() {
+            out.push_str(s);
+        } else {
+            out.push_str(&ident(s, IdentCtx::Column));
+        }
+    }
+    Some(out)
+}
+
+/// `def_arg: qual_all_Op` 渲染：单段裸运算符，多段 `OPERATOR (schema.op)`。
+fn qual_all_op_arg_sql(names: &[Node]) -> Option<String> {
+    if names.len() == 1 {
+        let Node::String(op) = &names[0] else {
+            return None;
+        };
+        Some(op.clone())
+    } else {
+        Some(format!("OPERATOR ({})", any_operator_sql(names)?))
+    }
+}
+
+/// `NonReservedWord_or_Sconst`：非保留简单标识符裸写，其余用单引号字符串。
+fn nonreserved_or_sconst_sql(s: &str) -> String {
+    if is_simple_ident(s) && !matches!(keyword_category(s), Some("RESERVED_KEYWORD")) {
+        s.to_string()
+    } else {
+        quoted_string(s)
+    }
+}
+
+/// `old_aggr_elem` 键名（仅接受 `IDENT`，任何关键字都加双引号）。
+fn strict_ident(s: &str) -> String {
+    if is_simple_ident(s) && keyword_category(s).is_none() {
+        s.to_string()
+    } else {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    }
+}
+
+/// `FunctionParameter`（`func_arg` / `func_arg_with_default` / `table_func_column` /
+/// `aggr_arg`）渲染。
+fn func_param_sql(fp: &FunctionParameter) -> String {
+    let mut out = String::new();
+    match fp.mode {
+        FunctionParameterMode::In => out.push_str("IN "),
+        FunctionParameterMode::Out => out.push_str("OUT "),
+        FunctionParameterMode::InOut => out.push_str("INOUT "),
+        FunctionParameterMode::Variadic => out.push_str("VARIADIC "),
+        FunctionParameterMode::Table | FunctionParameterMode::Default => {}
+    }
+    if let Some(name) = &fp.name {
+        out.push_str(&ident(name, IdentCtx::FuncName));
+        out.push(' ');
+    }
+    out.push_str(&type_sql(&fp.arg_type));
+    if !fp.defexpr.is_empty() {
+        out.push_str(" DEFAULT ");
+        out.push_str(&expr_sql(&fp.defexpr));
+    }
+    out
+}
+
+/// `function_with_argtypes` 渲染。
+fn func_with_argtypes_sql(owa: &ObjectWithArgs) -> Option<String> {
+    let name = func_sig_name_sql(&owa.objname, owa.args_unspecified)?;
+    if owa.args_unspecified {
+        return Some(name);
+    }
+    let mut args = Vec::with_capacity(owa.objfuncargs.len());
+    for a in &owa.objfuncargs {
+        let Node::FunctionParameter(fp) = a else {
+            return None;
+        };
+        args.push(func_param_sql(fp));
+    }
+    Some(format!("{name}({})", args.join(", ")))
+}
+
+/// `aggregate_with_argtypes` 渲染（空参为 `(*)`；ordered-set 形态与普通形态在
+/// `ObjectWithArgs` 中无 `ndirectargs` 区分，canonical 取逗号列表）。
+fn aggr_with_argtypes_sql(owa: &ObjectWithArgs) -> Option<String> {
+    let name = func_sig_name_sql(&owa.objname, false)?;
+    if owa.objfuncargs.is_empty() {
+        return Some(format!("{name}(*)"));
+    }
+    let mut args = Vec::with_capacity(owa.objfuncargs.len());
+    for a in &owa.objfuncargs {
+        let Node::FunctionParameter(fp) = a else {
+            return None;
+        };
+        args.push(func_param_sql(fp));
+    }
+    Some(format!("{name}({})", args.join(", ")))
+}
+
+/// `operator_with_argtypes` 渲染：`op(left, right)`（`Node::Empty` → `NONE`）。
+fn oper_with_argtypes_sql(owa: &ObjectWithArgs) -> Option<String> {
+    let name = any_operator_sql(&owa.objname)?;
+    if owa.objargs.len() != 2 {
+        return None;
+    }
+    let render_side = |n: &Node| -> Option<String> {
+        match n {
+            Node::Empty => Some("NONE".to_string()),
+            Node::TypeName(tn) => Some(type_sql(tn)),
+            _ => None,
+        }
+    };
+    let left = render_side(&owa.objargs[0])?;
+    let right = render_side(&owa.objargs[1])?;
+    Some(format!("{name}({left}, {right})"))
+}
+
+/// `createfunc_opt_item` / `common_func_opt_item` 单项 `DefElem` 渲染。
+fn func_option_sql(node: &Node) -> Option<String> {
+    let Node::DefElem(d) = node else {
+        return None;
+    };
+    match d.defname.as_str() {
+        "as" => {
+            let Node::List(items) = d.arg.as_ref() else {
+                return None;
+            };
+            match items.as_slice() {
+                [Node::String(s)] => Some(format!("AS {}", quoted_string(s))),
+                [Node::String(s1), Node::String(s2)] => {
+                    Some(format!("AS {}, {}", quoted_string(s1), quoted_string(s2)))
+                }
+                _ => None,
+            }
+        }
+        "language" => {
+            let Node::String(s) = d.arg.as_ref() else {
+                return None;
+            };
+            Some(format!("LANGUAGE {}", nonreserved_or_sconst_sql(s)))
+        }
+        "transform" => {
+            let Node::List(types) = d.arg.as_ref() else {
+                return None;
+            };
+            if types.is_empty() {
+                return None;
+            }
+            let mut parts = Vec::with_capacity(types.len());
+            for t in types {
+                let Node::TypeName(tn) = t else {
+                    return None;
+                };
+                parts.push(format!("FOR TYPE {}", type_sql(tn)));
+            }
+            Some(format!("TRANSFORM {}", parts.join(", ")))
+        }
+        "window" => match d.arg.as_ref() {
+            Node::AConst(c) if c.bool == Some(true) => Some("WINDOW".to_string()),
+            _ => None,
+        },
+        "strict" => match d.arg.as_ref() {
+            Node::AConst(c) if c.bool == Some(true) => Some("STRICT".to_string()),
+            Node::AConst(c) if c.bool == Some(false) => Some("CALLED ON NULL INPUT".to_string()),
+            _ => None,
+        },
+        "volatility" => match d.arg.as_ref() {
+            Node::String(s) if s == "immutable" => Some("IMMUTABLE".to_string()),
+            Node::String(s) if s == "stable" => Some("STABLE".to_string()),
+            Node::String(s) if s == "volatile" => Some("VOLATILE".to_string()),
+            _ => None,
+        },
+        "security" => match d.arg.as_ref() {
+            Node::AConst(c) if c.bool == Some(true) => Some("SECURITY DEFINER".to_string()),
+            Node::AConst(c) if c.bool == Some(false) => Some("SECURITY INVOKER".to_string()),
+            _ => None,
+        },
+        "leakproof" => match d.arg.as_ref() {
+            Node::AConst(c) if c.bool == Some(true) => Some("LEAKPROOF".to_string()),
+            Node::AConst(c) if c.bool == Some(false) => Some("NOT LEAKPROOF".to_string()),
+            _ => None,
+        },
+        "cost" => match d.arg.as_ref() {
+            Node::AConst(c) => Some(format!("COST {}", aconst_sql(c))),
+            _ => None,
+        },
+        "rows" => match d.arg.as_ref() {
+            Node::AConst(c) => Some(format!("ROWS {}", aconst_sql(c))),
+            _ => None,
+        },
+        "support" => {
+            let Node::List(parts) = d.arg.as_ref() else {
+                return None;
+            };
+            if parts.is_empty() {
+                return None;
+            }
+            let mut out = String::from("SUPPORT ");
+            for (i, p) in parts.iter().enumerate() {
+                let Node::String(s) = p else {
+                    return None;
+                };
+                if i > 0 {
+                    out.push('.');
+                }
+                let ctx = if i == 0 {
+                    IdentCtx::Column
+                } else {
+                    IdentCtx::Label
+                };
+                out.push_str(&ident(s, ctx));
+            }
+            Some(out)
+        }
+        "set" => match d.arg.as_ref() {
+            Node::VariableSetStmt(vs) => Some(variable_set_sql(vs)),
+            _ => None,
+        },
+        "parallel" => match d.arg.as_ref() {
+            Node::String(s) => Some(format!("PARALLEL {}", ident(s, IdentCtx::Column))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `CREATE [OR REPLACE] FUNCTION|PROCEDURE name(args) [RETURNS ...] [opts] [body]`。
+fn create_function_sql(n: &CreateFunctionStmt) -> String {
+    let Some(name) = func_sig_name_sql(&n.funcname, false) else {
+        return "/* unsupported: CreateFunctionStmt name */".to_string();
+    };
+    let mut input_params = Vec::new();
+    let mut table_params = Vec::new();
+    for p in &n.parameters {
+        let Node::FunctionParameter(fp) = p else {
+            return "/* unsupported: CreateFunctionStmt parameter */".to_string();
+        };
+        if fp.mode == FunctionParameterMode::Table {
+            table_params.push(func_param_sql(fp));
+        } else {
+            input_params.push(func_param_sql(fp));
+        }
+    }
+    let mut out = String::from("CREATE ");
+    if n.replace {
+        out.push_str("OR REPLACE ");
+    }
+    out.push_str(if n.is_procedure {
+        "PROCEDURE "
+    } else {
+        "FUNCTION "
+    });
+    out.push_str(&name);
+    out.push('(');
+    out.push_str(&input_params.join(", "));
+    out.push(')');
+    if !table_params.is_empty() {
+        if n.is_procedure {
+            return "/* unsupported: PROCEDURE with TABLE params */".to_string();
+        }
+        out.push_str(" RETURNS TABLE (");
+        out.push_str(&table_params.join(", "));
+        out.push(')');
+    } else if let Some(rt) = &n.return_type {
+        if n.is_procedure {
+            return "/* unsupported: PROCEDURE with return_type */".to_string();
+        }
+        out.push_str(" RETURNS ");
+        out.push_str(&type_sql(rt));
+    }
+    for opt in &n.options {
+        let Some(rendered) = func_option_sql(opt) else {
+            return "/* unsupported: CreateFunctionStmt option */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&rendered);
+    }
+    if !n.sql_body.is_empty() {
+        match n.sql_body.as_ref() {
+            Node::ReturnStmt(r) => {
+                out.push(' ');
+                out.push_str(&return_stmt_sql(r));
+            }
+            Node::List(outer) if outer.len() == 1 => {
+                let Node::List(stmts) = &outer[0] else {
+                    return "/* unsupported: CreateFunctionStmt sql_body */".to_string();
+                };
+                if stmts.is_empty() {
+                    out.push_str(" BEGIN ATOMIC END");
+                } else {
+                    out.push_str(" BEGIN ATOMIC ");
+                    for (i, s) in stmts.iter().enumerate() {
+                        if i > 0 {
+                            out.push(' ');
+                        }
+                        out.push_str(&stmt_sql(s));
+                        out.push(';');
+                    }
+                    out.push_str(" END");
+                }
+            }
+            _ => return "/* unsupported: CreateFunctionStmt sql_body */".to_string(),
+        }
+    }
+    out
+}
+
+/// `RETURN expr`（SQL 标准函数体）。
+fn return_stmt_sql(n: &ReturnStmt) -> String {
+    format!("RETURN {}", expr_sql(&n.returnval))
+}
+
+/// `ALTER FUNCTION|PROCEDURE|ROUTINE name[(args)] opts`。
+fn alter_function_sql(n: &AlterFunctionStmt) -> String {
+    let kw = match n.objtype {
+        ObjectType::Function => "FUNCTION",
+        ObjectType::Procedure => "PROCEDURE",
+        ObjectType::Routine => "ROUTINE",
+        _ => return "/* unsupported: AlterFunctionStmt objtype */".to_string(),
+    };
+    let Some(sig) = func_with_argtypes_sql(&n.func) else {
+        return "/* unsupported: AlterFunctionStmt signature */".to_string();
+    };
+    if n.actions.is_empty() {
+        return "/* unsupported: AlterFunctionStmt empty actions */".to_string();
+    }
+    let mut out = format!("ALTER {kw} {sig}");
+    for act in &n.actions {
+        let Some(rendered) = func_option_sql(act) else {
+            return "/* unsupported: AlterFunctionStmt action */".to_string();
+        };
+        out.push(' ');
+        out.push_str(&rendered);
+    }
+    out
+}
+
+/// `def_arg` / `operator_def_arg` 单值渲染。
+fn def_arg_sql(arg: &Node) -> Option<String> {
+    match arg {
+        Node::TypeName(tn) => Some(type_sql(tn)),
+        Node::String(s) => Some(quoted_string(s)),
+        Node::List(ops) => qual_all_op_arg_sql(ops),
+        Node::AConst(c) => Some(aconst_sql(c)),
+        _ => None,
+    }
+}
+
+/// `def_list` 渲染（`ColLabel [= def_arg], ...`）。
+fn def_elem_list_sql(items: &[Node]) -> Option<String> {
+    if items.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(items.len());
+    for item in items {
+        let Node::DefElem(d) = item else {
+            return None;
+        };
+        let key = ident(&d.defname, IdentCtx::Label);
+        if d.arg.is_empty() {
+            parts.push(key);
+        } else {
+            parts.push(format!("{key} = {}", def_arg_sql(&d.arg)?));
+        }
+    }
+    Some(parts.join(", "))
+}
+
+/// `old_aggr_list` 渲染（`IDENT = def_arg, ...`）。
+fn old_aggr_list_sql(items: &[Node]) -> Option<String> {
+    if items.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(items.len());
+    for item in items {
+        let Node::DefElem(d) = item else {
+            return None;
+        };
+        let key = strict_ident(&d.defname);
+        parts.push(format!("{key} = {}", def_arg_sql(&d.arg)?));
+    }
+    Some(parts.join(", "))
+}
+
+/// `DefineStmt`（`CREATE [OR REPLACE] AGGREGATE` 新旧语法 + `CREATE OPERATOR`）。
+fn define_stmt_sql(n: &DefineStmt) -> String {
+    match n.kind {
+        ObjectType::Aggregate => {
+            let Some(name) = func_sig_name_sql(&n.defnames, false) else {
+                return "/* unsupported: DefineStmt aggregate name */".to_string();
+            };
+            let mut out = String::from("CREATE ");
+            if n.replace {
+                out.push_str("OR REPLACE ");
+            }
+            out.push_str("AGGREGATE ");
+            out.push_str(&name);
+            if n.oldstyle {
+                let Some(defs) = old_aggr_list_sql(&n.definition) else {
+                    return "/* unsupported: DefineStmt old aggregate definition */".to_string();
+                };
+                out.push_str(" (");
+                out.push_str(&defs);
+                out.push(')');
+                return out;
+            }
+            // 新式语法：args = [Node::List(params), AConst(ndirectargs)]。
+            let [Node::List(params), Node::AConst(ndirect_c)] = n.args.as_slice() else {
+                return "/* unsupported: DefineStmt aggregate args */".to_string();
+            };
+            let ndirect = ndirect_c.ival;
+            let mut param_strs = Vec::with_capacity(params.len());
+            for p in params {
+                let Node::FunctionParameter(fp) = p else {
+                    return "/* unsupported: DefineStmt aggregate param */".to_string();
+                };
+                param_strs.push(func_param_sql(fp));
+            }
+            out.push('(');
+            if ndirect == -1 {
+                if param_strs.is_empty() {
+                    out.push('*');
+                } else {
+                    out.push_str(&param_strs.join(", "));
+                }
+            } else if ndirect == 0 {
+                if param_strs.is_empty() {
+                    return "/* unsupported: DefineStmt empty ordered aggregate */".to_string();
+                }
+                out.push_str("ORDER BY ");
+                out.push_str(&param_strs.join(", "));
+            } else if ndirect > 0 {
+                let split = ndirect as usize;
+                if split < param_strs.len() {
+                    out.push_str(&param_strs[..split].join(", "));
+                    out.push_str(" ORDER BY ");
+                    out.push_str(&param_strs[split..].join(", "));
+                } else if split == param_strs.len() {
+                    // 上游 makeOrderedSetArgs 折叠了重复的末位 VARIADIC 参数。
+                    let Some(Node::FunctionParameter(last)) = params.last() else {
+                        return "/* unsupported: DefineStmt variadic aggregate */".to_string();
+                    };
+                    out.push_str(&param_strs.join(", "));
+                    out.push_str(" ORDER BY VARIADIC ");
+                    out.push_str(&type_sql(&last.arg_type));
+                } else {
+                    return "/* unsupported: DefineStmt aggregate ndirect */".to_string();
+                }
+            } else {
+                return "/* unsupported: DefineStmt aggregate ndirect */".to_string();
+            }
+            out.push_str(") (");
+            let Some(defs) = def_elem_list_sql(&n.definition) else {
+                return "/* unsupported: DefineStmt aggregate definition */".to_string();
+            };
+            out.push_str(&defs);
+            out.push(')');
+            out
+        }
+        ObjectType::Operator => {
+            if n.replace || n.oldstyle || !n.args.is_empty() {
+                return "/* unsupported: DefineStmt operator flags */".to_string();
+            }
+            let Some(op) = any_operator_sql(&n.defnames) else {
+                return "/* unsupported: DefineStmt operator name */".to_string();
+            };
+            let Some(defs) = def_elem_list_sql(&n.definition) else {
+                return "/* unsupported: DefineStmt operator definition */".to_string();
+            };
+            format!("CREATE OPERATOR {op} ({defs})")
+        }
+        _ => "/* unsupported: DefineStmt kind */".to_string(),
+    }
+}
+
+/// `ALTER OPERATOR op(left, right) SET (k = v|NONE, ...)`。
+fn alter_operator_sql(n: &AlterOperatorStmt) -> String {
+    let Some(sig) = oper_with_argtypes_sql(&n.opername) else {
+        return "/* unsupported: AlterOperatorStmt signature */".to_string();
+    };
+    if n.options.is_empty() {
+        return "/* unsupported: AlterOperatorStmt empty options */".to_string();
+    }
+    let mut parts = Vec::with_capacity(n.options.len());
+    for item in &n.options {
+        let Node::DefElem(d) = item else {
+            return "/* unsupported: AlterOperatorStmt option */".to_string();
+        };
+        let key = ident(&d.defname, IdentCtx::Label);
+        if d.arg.is_empty() {
+            parts.push(format!("{key} = NONE"));
+        } else {
+            let Some(val) = def_arg_sql(&d.arg) else {
+                return "/* unsupported: AlterOperatorStmt option arg */".to_string();
+            };
+            parts.push(format!("{key} = {val}"));
+        }
+    }
+    format!("ALTER OPERATOR {sig} SET ({})", parts.join(", "))
+}
+
+/// `CREATE CAST (src AS tgt) {WITH FUNCTION f|WITHOUT FUNCTION|WITH INOUT}
+/// [AS IMPLICIT|AS ASSIGNMENT]`。
+fn create_cast_sql(n: &CreateCastStmt) -> String {
+    if n.inout && n.func.is_some() {
+        return "/* unsupported: CreateCastStmt func+inout */".to_string();
+    }
+    let mut out = format!(
+        "CREATE CAST ({} AS {}) ",
+        type_sql(&n.sourcetype),
+        type_sql(&n.targettype)
+    );
+    if let Some(func) = &n.func {
+        let Some(sig) = func_with_argtypes_sql(func) else {
+            return "/* unsupported: CreateCastStmt func */".to_string();
+        };
+        out.push_str("WITH FUNCTION ");
+        out.push_str(&sig);
+    } else if n.inout {
+        out.push_str("WITH INOUT");
+    } else {
+        out.push_str("WITHOUT FUNCTION");
+    }
+    match n.context {
+        CoercionContext::Implicit => out.push_str(" AS IMPLICIT"),
+        CoercionContext::Assignment => out.push_str(" AS ASSIGNMENT"),
+        CoercionContext::Explicit => {}
+        CoercionContext::Plpgsql => {
+            return "/* unsupported: CreateCastStmt plpgsql context */".to_string();
+        }
+    }
+    out
+}
+
+/// `CREATE [OR REPLACE] TRANSFORM FOR type LANGUAGE lang (FROM SQL ... [, TO SQL ...])`。
+fn create_transform_sql(n: &CreateTransformStmt) -> String {
+    if n.fromsql.is_none() && n.tosql.is_none() {
+        return "/* unsupported: CreateTransformStmt empty elements */".to_string();
+    }
+    let mut elems = Vec::new();
+    if let Some(f) = &n.fromsql {
+        let Some(sig) = func_with_argtypes_sql(f) else {
+            return "/* unsupported: CreateTransformStmt fromsql */".to_string();
+        };
+        elems.push(format!("FROM SQL WITH FUNCTION {sig}"));
+    }
+    if let Some(t) = &n.tosql {
+        let Some(sig) = func_with_argtypes_sql(t) else {
+            return "/* unsupported: CreateTransformStmt tosql */".to_string();
+        };
+        elems.push(format!("TO SQL WITH FUNCTION {sig}"));
+    }
+    let mut out = String::from("CREATE ");
+    if n.replace {
+        out.push_str("OR REPLACE ");
+    }
+    out.push_str("TRANSFORM FOR ");
+    out.push_str(&type_sql(&n.type_name));
+    out.push_str(" LANGUAGE ");
+    out.push_str(&ident(&n.lang, IdentCtx::Column));
+    out.push_str(" (");
+    out.push_str(&elems.join(", "));
+    out.push(')');
+    out
+}
+
 /// `[WITH …] INSERT INTO relation [(cols)] [OVERRIDING …] <VALUES|SELECT|DEFAULT VALUES>
 /// [ON CONFLICT …] [RETURNING …]`。
 ///
@@ -2198,8 +2826,33 @@ fn append_deferrable(out: &mut String, c: &Constraint) {
 ///   `myschema.mytype` / `pg_catalog.bytea`）；
 /// - 数组后缀 `[]` / `[n]` 逐维追加。
 fn type_sql(t: &TypeName) -> String {
-    if t.setof || t.pct_type {
-        return "/* unsupported: TypeName modifiers */".to_string();
+    if t.pct_type {
+        if !t.typmods.is_empty() || !t.array_bounds.is_empty() {
+            return "/* unsupported: pct_type modifiers */".to_string();
+        }
+        let Some(parts) = t.name_parts() else {
+            return "/* unsupported: pct_type names */".to_string();
+        };
+        if parts.len() < 2 {
+            return "/* unsupported: pct_type attrs */".to_string();
+        }
+        let mut out = String::new();
+        if t.setof {
+            out.push_str("SETOF ");
+        }
+        for (i, part) in parts.iter().enumerate() {
+            if i > 0 {
+                out.push('.');
+            }
+            let ctx = if i == 0 {
+                IdentCtx::FuncName
+            } else {
+                IdentCtx::Label
+            };
+            out.push_str(&ident(part, ctx));
+        }
+        out.push_str("%TYPE");
+        return out;
     }
     let Some(parts) = t.name_parts() else {
         return "/* unsupported: qualified TypeName */".to_string();
@@ -2283,7 +2936,11 @@ fn type_sql(t: &TypeName) -> String {
         _ => generic(&parts),
     };
     if let Some(rendered) = body {
-        let mut out = rendered;
+        let mut out = if t.setof {
+            format!("SETOF {rendered}")
+        } else {
+            rendered
+        };
         let Some(bounds) = crate::dialect::pg::ast::typmod_ints(&t.array_bounds) else {
             return "/* unsupported: TypeName array bounds */".to_string();
         };
@@ -2475,6 +3132,17 @@ fn def_elem_assign_list_sql(items: &[Node]) -> String {
                         out.push_str(" = ");
                         out.push_str(&quoted_string(s));
                     }
+                    Node::TypeName(tn) => {
+                        out.push_str(" = ");
+                        out.push_str(&type_sql(tn));
+                    }
+                    Node::List(ops) => {
+                        out.push_str(" = ");
+                        match qual_all_op_arg_sql(ops) {
+                            Some(s) => out.push_str(&s),
+                            None => out.push_str("/* unsupported: option list */"),
+                        }
+                    }
                     other => {
                         out.push_str(" = ");
                         out.push_str(&expr_sql(other));
@@ -2489,9 +3157,58 @@ fn def_elem_assign_list_sql(items: &[Node]) -> String {
     out
 }
 
-/// `DROP {TABLE|VIEW|INDEX} [CONCURRENTLY] [IF EXISTS] name[, …] [CASCADE]`
+/// `DROP {TABLE|VIEW|INDEX|SEQUENCE|SCHEMA|FUNCTION|PROCEDURE|ROUTINE|
+/// AGGREGATE|OPERATOR|CAST|TRANSFORM} [CONCURRENTLY] [IF EXISTS] ... [CASCADE]`
 /// （`RESTRICT` 是默认值，省略；`CONCURRENTLY` 仅 INDEX 合法）。
 fn drop_sql(n: &DropStmt) -> String {
+    if n.concurrent && n.remove_type != ObjectType::Index {
+        return "/* unsupported: CONCURRENTLY for non-index DROP */".to_string();
+    }
+    if n.objects.is_empty() {
+        return "/* unsupported: DropStmt without objects */".to_string();
+    }
+    // CAST / TRANSFORM 专用形态（objects = [[src, tgt]] / [[type, lang]]）。
+    if n.remove_type == ObjectType::Cast {
+        let [Node::List(pair)] = n.objects.as_slice() else {
+            return "/* unsupported: DropStmt CAST objects */".to_string();
+        };
+        let [Node::TypeName(src), Node::TypeName(tgt)] = pair.as_slice() else {
+            return "/* unsupported: DropStmt CAST pair */".to_string();
+        };
+        let mut out = String::from("DROP CAST ");
+        if n.missing_ok {
+            out.push_str("IF EXISTS ");
+        }
+        out.push('(');
+        out.push_str(&type_sql(src));
+        out.push_str(" AS ");
+        out.push_str(&type_sql(tgt));
+        out.push(')');
+        if n.behavior == DropBehavior::Cascade {
+            out.push_str(" CASCADE");
+        }
+        return out;
+    }
+    if n.remove_type == ObjectType::Transform {
+        let [Node::List(pair)] = n.objects.as_slice() else {
+            return "/* unsupported: DropStmt TRANSFORM objects */".to_string();
+        };
+        let [Node::TypeName(tn), Node::String(lang)] = pair.as_slice() else {
+            return "/* unsupported: DropStmt TRANSFORM pair */".to_string();
+        };
+        let mut out = String::from("DROP TRANSFORM ");
+        if n.missing_ok {
+            out.push_str("IF EXISTS ");
+        }
+        out.push_str("FOR ");
+        out.push_str(&type_sql(tn));
+        out.push_str(" LANGUAGE ");
+        out.push_str(&ident(lang, IdentCtx::Column));
+        if n.behavior == DropBehavior::Cascade {
+            out.push_str(" CASCADE");
+        }
+        return out;
+    }
     let keyword = match n.remove_type {
         ObjectType::Table => "TABLE",
         ObjectType::View => "VIEW",
@@ -2500,14 +3217,14 @@ fn drop_sql(n: &DropStmt) -> String {
         // 形态，objects 元素是裸 `Node::String`，与上游一致）。
         ObjectType::Sequence => "SEQUENCE",
         ObjectType::Schema => "SCHEMA",
+        // 第二十四片：函数/过程/例程/聚合/操作符（objects 元素为 ObjectWithArgs）。
+        ObjectType::Function => "FUNCTION",
+        ObjectType::Procedure => "PROCEDURE",
+        ObjectType::Routine => "ROUTINE",
+        ObjectType::Aggregate => "AGGREGATE",
+        ObjectType::Operator => "OPERATOR",
         _ => return "/* unsupported: DropStmt object type */".to_string(),
     };
-    if n.concurrent && n.remove_type != ObjectType::Index {
-        return "/* unsupported: CONCURRENTLY for non-index DROP */".to_string();
-    }
-    if n.objects.is_empty() {
-        return "/* unsupported: DropStmt without objects */".to_string();
-    }
     let mut out = format!("DROP {}", keyword);
     if n.concurrent {
         out.push_str(" CONCURRENTLY");
@@ -2520,26 +3237,57 @@ fn drop_sql(n: &DropStmt) -> String {
         if i > 0 {
             out.push_str(", ");
         }
-        // any_name 形态（TABLE/VIEW/INDEX/SEQUENCE）的元素是 `Node::List`；
-        // name_list 形态（SCHEMA）的元素是裸 `Node::String`（上游同）。
-        let parts: Vec<&Node> = match obj {
-            Node::List(parts) => parts.iter().collect(),
-            Node::String(_) => vec![obj],
-            _ => return "/* unsupported: DropStmt object */".to_string(),
-        };
-        let mut first = true;
-        for part in parts {
-            let Node::String(part) = part else {
-                return "/* unsupported: DropStmt name */".to_string();
-            };
-            if !first {
-                out.push('.');
+        match n.remove_type {
+            ObjectType::Function | ObjectType::Procedure | ObjectType::Routine => {
+                let Node::ObjectWithArgs(owa) = obj else {
+                    return "/* unsupported: DropStmt func object */".to_string();
+                };
+                let Some(sig) = func_with_argtypes_sql(owa) else {
+                    return "/* unsupported: DropStmt func signature */".to_string();
+                };
+                out.push_str(&sig);
             }
-            first = false;
-            out.push_str(&ident(part, IdentCtx::Column));
-        }
-        if first {
-            return "/* unsupported: empty DROP name */".to_string();
+            ObjectType::Aggregate => {
+                let Node::ObjectWithArgs(owa) = obj else {
+                    return "/* unsupported: DropStmt aggregate object */".to_string();
+                };
+                let Some(sig) = aggr_with_argtypes_sql(owa) else {
+                    return "/* unsupported: DropStmt aggregate signature */".to_string();
+                };
+                out.push_str(&sig);
+            }
+            ObjectType::Operator => {
+                let Node::ObjectWithArgs(owa) = obj else {
+                    return "/* unsupported: DropStmt operator object */".to_string();
+                };
+                let Some(sig) = oper_with_argtypes_sql(owa) else {
+                    return "/* unsupported: DropStmt operator signature */".to_string();
+                };
+                out.push_str(&sig);
+            }
+            _ => {
+                // any_name 形态（TABLE/VIEW/INDEX/SEQUENCE）的元素是 `Node::List`；
+                // name_list 形态（SCHEMA）的元素是裸 `Node::String`（上游同）。
+                let parts: Vec<&Node> = match obj {
+                    Node::List(parts) => parts.iter().collect(),
+                    Node::String(_) => vec![obj],
+                    _ => return "/* unsupported: DropStmt object */".to_string(),
+                };
+                let mut first = true;
+                for part in parts {
+                    let Node::String(part) = part else {
+                        return "/* unsupported: DropStmt name */".to_string();
+                    };
+                    if !first {
+                        out.push('.');
+                    }
+                    first = false;
+                    out.push_str(&ident(part, IdentCtx::Column));
+                }
+                if first {
+                    return "/* unsupported: empty DROP name */".to_string();
+                }
+            }
         }
     }
     if n.behavior == DropBehavior::Cascade {
@@ -6269,5 +7017,14 @@ fn node_kind(node: &Node) -> &'static str {
         Node::RefreshMatViewStmt(_) => "RefreshMatViewStmt",
         Node::TableLikeClause(_) => "TableLikeClause",
         Node::ConstraintsSetStmt(_) => "ConstraintsSetStmt",
+        Node::FunctionParameter(_) => "FunctionParameter",
+        Node::ObjectWithArgs(_) => "ObjectWithArgs",
+        Node::CreateFunctionStmt(_) => "CreateFunctionStmt",
+        Node::ReturnStmt(_) => "ReturnStmt",
+        Node::AlterFunctionStmt(_) => "AlterFunctionStmt",
+        Node::DefineStmt(_) => "DefineStmt",
+        Node::AlterOperatorStmt(_) => "AlterOperatorStmt",
+        Node::CreateCastStmt(_) => "CreateCastStmt",
+        Node::CreateTransformStmt(_) => "CreateTransformStmt",
     }
 }

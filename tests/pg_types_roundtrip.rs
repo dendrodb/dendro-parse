@@ -512,8 +512,8 @@ fn malformed_type_spans() {
 #[test]
 fn unsupported_type_and_ddl_forms_are_explicit() {
     let cases = [
-        ("CREATE TABLE t (a SETOF INTEGER)", "SETOF types are not supported"),
-        // 第二十二片起 BIT 家族（BIT/BIT VARYING + 长度）转正。
+        // 第二十二片起 BIT 家族（BIT/BIT VARYING + 长度）转正；
+        // 第二十四片起 SETOF 类型修饰转正（正例见 pg_func_aggr_cast_roundtrip）。
         (
             "CREATE TABLE t (a NATIONAL CHARACTER(3))",
             "NATIONAL CHARACTER is not supported",

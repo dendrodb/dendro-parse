@@ -292,6 +292,29 @@ pub enum Node {
     /// `SET CONSTRAINTS … {DEFERRED|IMMEDIATE}`（`ConstraintsSetStmt`，
     /// 第二十三片）。
     ConstraintsSetStmt(Box<ConstraintsSetStmt>),
+    /// 函数/聚合形参（`FunctionParameter`：`func_arg` / `table_func_column` /
+    /// `aggr_arg`，第二十四片）。
+    FunctionParameter(Box<FunctionParameter>),
+    /// 带参数签名的对象引用（`ObjectWithArgs`：`function_with_argtypes` /
+    /// `aggregate_with_argtypes` / `operator_with_argtypes`，第二十四片）。
+    ObjectWithArgs(Box<ObjectWithArgs>),
+    /// `CREATE [OR REPLACE] FUNCTION|PROCEDURE …`（`CreateFunctionStmt`，
+    /// 第二十四片）。
+    CreateFunctionStmt(Box<CreateFunctionStmt>),
+    /// SQL 标准函数体 `RETURN expr`（`ReturnStmt`，第二十四片）。
+    ReturnStmt(Box<ReturnStmt>),
+    /// `ALTER FUNCTION|PROCEDURE|ROUTINE …`（`AlterFunctionStmt`，第二十四片）。
+    AlterFunctionStmt(Box<AlterFunctionStmt>),
+    /// `CREATE [OR REPLACE] AGGREGATE`（新旧语法）与 `CREATE OPERATOR`
+    /// （PG16 统一走 `DefineStmt`，第二十四片）。
+    DefineStmt(Box<DefineStmt>),
+    /// `ALTER OPERATOR … SET (…)`（`AlterOperatorStmt`，第二十四片）。
+    AlterOperatorStmt(Box<AlterOperatorStmt>),
+    /// `CREATE CAST (src AS tgt) …`（`CreateCastStmt`，第二十四片）。
+    CreateCastStmt(Box<CreateCastStmt>),
+    /// `CREATE [OR REPLACE] TRANSFORM FOR type LANGUAGE lang (…)`
+    /// （`CreateTransformStmt`，第二十四片）。
+    CreateTransformStmt(Box<CreateTransformStmt>),
 }
 
 impl Node {
@@ -2017,17 +2040,18 @@ pub struct GroupingFunc {
 /// PG `TypeName`（`parsenodes.h`）。`names` 是限定类型名（元素为
 /// `Node::String`；系统类型为 `["pg_catalog", "int4"]` 形态）。
 ///
-/// 构造 [`system_type_name`] / [`simple_type_name`] 两种形态；`setof` /
-/// `pct_type` 在语法动作里显式拒绝，`array_bounds` 支持 `[]` / `[n]` 后缀。
+/// 构造 [`system_type_name`] / [`simple_type_name`] 两种形态；第二十四片起
+/// 支持 `setof`（`SETOF …`）与 `pct_type`（`table.col%TYPE`），`array_bounds`
+/// 支持 `[]` / `[n]` 后缀。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TypeName {
     /// `names`（`List *`，元素为 `String`）。
     pub names: Vec<Node>,
     /// `typeOid`（解析期恒为 `InvalidOid` = 0）。
     pub type_oid: u32,
-    /// `setof`（`SETOF` 显式拒绝，恒 `false`）。
+    /// `setof`（`SETOF` 修饰）。
     pub setof: bool,
-    /// `pct_type`（`%TYPE` 形态，未支持，恒 `false`）。
+    /// `pct_type`（`%TYPE` 形态）。
     pub pct_type: bool,
     /// `typmods`（类型修饰符；`NUMERIC(p,s)` / `VARCHAR(n)` / `TIMESTAMP(p)`）。
     pub typmods: Vec<Node>,
@@ -3008,6 +3032,20 @@ pub enum ObjectType {
     Schema,
     /// `OBJECT_MATVIEW`（`ALTER MATERIALIZED VIEW … RENAME`，第二十一片）。
     MatView,
+    /// `OBJECT_FUNCTION`（`ALTER/DROP FUNCTION`，第二十四片）。
+    Function,
+    /// `OBJECT_PROCEDURE`（`ALTER/DROP PROCEDURE`，第二十四片）。
+    Procedure,
+    /// `OBJECT_ROUTINE`（`ALTER/DROP ROUTINE`，第二十四片）。
+    Routine,
+    /// `OBJECT_AGGREGATE`（`CREATE/DROP AGGREGATE`，第二十四片）。
+    Aggregate,
+    /// `OBJECT_OPERATOR`（`CREATE/DROP OPERATOR`，第二十四片）。
+    Operator,
+    /// `OBJECT_CAST`（`DROP CAST`，第二十四片）。
+    Cast,
+    /// `OBJECT_TRANSFORM`（`DROP TRANSFORM`，第二十四片）。
+    Transform,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -3654,6 +3692,223 @@ pub struct RoleSpec {
     pub location: i32,
 }
 
+/// PG `FunctionParameterMode`（`parsenodes.h`，第二十四片）。
+///
+/// 判别值编码与上游字符常量一致（`'i'`/`'o'`/`'b'`/`'v'`/`'t'`/`'d'`），
+/// 供 `arg_class` 经既有 `<ival>` 通道传递（不新增 union 成员，D-42 口径）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FunctionParameterMode {
+    /// `FUNC_PARAM_IN = 'i'`。
+    In,
+    /// `FUNC_PARAM_OUT = 'o'`。
+    Out,
+    /// `FUNC_PARAM_INOUT = 'b'`（`INOUT` 与 `IN OUT` 同值）。
+    InOut,
+    /// `FUNC_PARAM_VARIADIC = 'v'`。
+    Variadic,
+    /// `FUNC_PARAM_TABLE = 't'`（`RETURNS TABLE (…)` 列）。
+    Table,
+    /// `FUNC_PARAM_DEFAULT = 'd'`（未显式写模式时的缺省值）。
+    #[default]
+    Default,
+}
+
+impl FunctionParameterMode {
+    /// 上游字符码（供 `<ival>` 通道）。
+    pub fn code(self) -> i64 {
+        match self {
+            FunctionParameterMode::In => b'i' as i64,
+            FunctionParameterMode::Out => b'o' as i64,
+            FunctionParameterMode::InOut => b'b' as i64,
+            FunctionParameterMode::Variadic => b'v' as i64,
+            FunctionParameterMode::Table => b't' as i64,
+            FunctionParameterMode::Default => b'd' as i64,
+        }
+    }
+
+    /// 字符码 → 枚举。
+    pub fn from_code(code: i64) -> Self {
+        match code as u8 {
+            b'i' => FunctionParameterMode::In,
+            b'o' => FunctionParameterMode::Out,
+            b'b' => FunctionParameterMode::InOut,
+            b'v' => FunctionParameterMode::Variadic,
+            b't' => FunctionParameterMode::Table,
+            _ => FunctionParameterMode::Default,
+        }
+    }
+}
+
+/// PG `FunctionParameter`（`parsenodes.h`，第二十四片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FunctionParameter {
+    /// `name`（可选参数名）。
+    pub name: Option<String>,
+    /// `argType`。
+    pub arg_type: TypeName,
+    /// `mode`（IN/OUT/INOUT/VARIADIC/TABLE/DEFAULT）。
+    pub mode: FunctionParameterMode,
+    /// `defexpr`（`DEFAULT expr` / `= expr`；无则为 `Node::Empty`）。
+    pub defexpr: Box<Node>,
+}
+
+/// PG `ObjectWithArgs`（`parsenodes.h`，第二十四片）。
+///
+/// 统一承载 `function_with_argtypes`、`aggregate_with_argtypes` 与
+/// `operator_with_argtypes`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ObjectWithArgs {
+    /// `objname`（限定名 `Node::String` 列表）。
+    pub objname: Vec<Node>,
+    /// `objargs`（类型名 `Node::TypeName` 列表；`oper_argtypes` 的 `NONE` 为
+    /// `Node::Empty`；`function_with_argtypes` / `aggregate_with_argtypes` 由
+    /// `extractArgTypes` 提取非 OUT/TABLE 参数类型）。
+    pub objargs: Vec<Node>,
+    /// `objfuncargs`（完整 `Node::FunctionParameter` 列表；operator 形态为空）。
+    pub objfuncargs: Vec<Node>,
+    /// `args_unspecified`（省略参数括号的 `DROP/ALTER FUNCTION name` 形态）。
+    pub args_unspecified: bool,
+}
+
+/// PG `CreateFunctionStmt`（`parsenodes.h`，第二十四片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateFunctionStmt {
+    /// `is_procedure`（`CREATE PROCEDURE` 为 `true`）。
+    pub is_procedure: bool,
+    /// `replace`（`OR REPLACE`）。
+    pub replace: bool,
+    /// `funcname`（限定名 `Node::String` 列表）。
+    pub funcname: Vec<Node>,
+    /// `parameters`（`Node::FunctionParameter` 列表；`RETURNS TABLE` 形态把
+    /// TABLE 列追加在末尾，mode 为 `Table`）。
+    pub parameters: Vec<Node>,
+    /// `returnType`（过程或无 RETURNS 形态为 `None`；`RETURNS TABLE` 形态由
+    /// `TableFuncTypeName` 推导且 `location` 锚在 `TABLE`）。
+    pub return_type: Option<TypeName>,
+    /// `options`（`Node::DefElem` 列表，按书写顺序）。
+    pub options: Vec<Node>,
+    /// `sql_body`（无 SQL 标准体为 `Node::Empty`；`RETURN expr` 为
+    /// `Node::ReturnStmt`；`BEGIN ATOMIC … END` 为单元素外层列表
+    /// `Node::List([Node::List(stmts)])`，严格镜像上游）。
+    pub sql_body: Box<Node>,
+}
+
+/// PG `ReturnStmt`（`parsenodes.h`，SQL 标准函数体 `RETURN expr`，第二十四片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReturnStmt {
+    /// `returnval`。
+    pub returnval: Box<Node>,
+}
+
+/// PG `AlterFunctionStmt`（`parsenodes.h`，第二十四片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterFunctionStmt {
+    /// `objtype`（`Function` / `Procedure` / `Routine`）。
+    pub objtype: ObjectType,
+    /// `func`（目标签名）。
+    pub func: ObjectWithArgs,
+    /// `actions`（`Node::DefElem` 列表，按书写顺序）。
+    pub actions: Vec<Node>,
+}
+
+/// PG `DefineStmt`（`parsenodes.h`，第二十四片支持 `CREATE [OR REPLACE]
+/// AGGREGATE` 新旧语法与 `CREATE OPERATOR`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DefineStmt {
+    /// `kind`（`Aggregate` / `Operator`）。
+    pub kind: ObjectType,
+    /// `oldstyle`（旧式 `CREATE AGGREGATE name (basetype = …)` 为 `true`）。
+    pub oldstyle: bool,
+    /// `defnames`（聚合名或运算符名 `Node::String` 列表）。
+    pub defnames: Vec<Node>,
+    /// `args`（新式 AGGREGATE 为二元列表 `[Node::List(params),
+    /// AConst(ndirectargs)]`；旧式与 OPERATOR 为空）。
+    pub args: Vec<Node>,
+    /// `definition`（`Node::DefElem` 列表）。
+    pub definition: Vec<Node>,
+    /// `if_not_exists`（聚合/操作符形态恒 `false`）。
+    pub if_not_exists: bool,
+    /// `replace`（`OR REPLACE`）。
+    pub replace: bool,
+}
+
+/// PG `AlterOperatorStmt`（`parsenodes.h`，第二十四片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterOperatorStmt {
+    /// `opername`（`operator_with_argtypes`）。
+    pub opername: ObjectWithArgs,
+    /// `options`（`Node::DefElem` 列表，`= NONE` 时 `arg = Node::Empty`）。
+    pub options: Vec<Node>,
+}
+
+/// PG `CoercionContext`（`primnodes.h`，`CREATE CAST` 上下文，第二十四片）。
+///
+/// 判别值序与上游一致（0..=3），经 `cast_context` `<ival>` 通道传递。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CoercionContext {
+    /// `COERCION_IMPLICIT = 0`（`AS IMPLICIT`）。
+    Implicit,
+    /// `COERCION_ASSIGNMENT = 1`（`AS ASSIGNMENT`）。
+    Assignment,
+    /// `COERCION_PLPGSQL = 2`（PL/pgSQL 内部态，gram.y 不产出）。
+    Plpgsql,
+    /// `COERCION_EXPLICIT = 3`（缺省显式转换）。
+    #[default]
+    Explicit,
+}
+
+impl CoercionContext {
+    /// 上游枚举数值。
+    pub fn code(self) -> i64 {
+        match self {
+            CoercionContext::Implicit => 0,
+            CoercionContext::Assignment => 1,
+            CoercionContext::Plpgsql => 2,
+            CoercionContext::Explicit => 3,
+        }
+    }
+
+    /// 数值 → 枚举。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            0 => CoercionContext::Implicit,
+            1 => CoercionContext::Assignment,
+            2 => CoercionContext::Plpgsql,
+            _ => CoercionContext::Explicit,
+        }
+    }
+}
+
+/// PG `CreateCastStmt`（`parsenodes.h`，第二十四片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateCastStmt {
+    /// `sourcetype`。
+    pub sourcetype: TypeName,
+    /// `targettype`。
+    pub targettype: TypeName,
+    /// `func`（`WITH FUNCTION` 形态非空，`WITHOUT FUNCTION` / `WITH INOUT` 为 `None`）。
+    pub func: Option<ObjectWithArgs>,
+    /// `context`。
+    pub context: CoercionContext,
+    /// `inout`（`WITH INOUT` 形态为 `true`）。
+    pub inout: bool,
+}
+
+/// PG `CreateTransformStmt`（`parsenodes.h`，第二十四片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateTransformStmt {
+    /// `replace`（`OR REPLACE`）。
+    pub replace: bool,
+    /// `type_name`。
+    pub type_name: TypeName,
+    /// `lang`。
+    pub lang: String,
+    /// `fromsql`（`FROM SQL WITH FUNCTION …`）。
+    pub fromsql: Option<ObjectWithArgs>,
+    /// `tosql`（`TO SQL WITH FUNCTION …`）。
+    pub tosql: Option<ObjectWithArgs>,
+}
+
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
     let mut c = AConst::default();
@@ -4019,6 +4274,18 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::RefreshMatViewStmt(_)
         | Node::TableLikeClause(_)
         | Node::ConstraintsSetStmt(_) => false,
+        // 第二十四片：函数/过程/聚合/操作符/CAST/TRANSFORM 族——
+        // ReturnStmt 递归 returnval，CreateFunctionStmt 递归 sql_body；其余
+        // DDL 载体不携带 FROM 关系引用。
+        Node::ReturnStmt(r) => query_references_relation(&r.returnval, name),
+        Node::CreateFunctionStmt(f) => query_references_relation(&f.sql_body, name),
+        Node::FunctionParameter(_)
+        | Node::ObjectWithArgs(_)
+        | Node::AlterFunctionStmt(_)
+        | Node::DefineStmt(_)
+        | Node::AlterOperatorStmt(_)
+        | Node::CreateCastStmt(_)
+        | Node::CreateTransformStmt(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

@@ -617,7 +617,9 @@ fn kept_rejects_with_spans() {
 
     // 本片未译的 utility/DDL 族在 stmt: 层显式拒绝（不再静默空语句）。
     // TRUNCATE/MERGE/COPY/SET CONSTRAINTS/REFRESH MATERIALIZED VIEW/DO 由
-    // 第二十三片转正（tests/pg_dml_utility_pa8_roundtrip.rs）。
+    // 第二十三片转正（tests/pg_dml_utility_pa8_roundtrip.rs）；
+    // FUNCTION/PROCEDURE/AGGREGATE/OPERATOR/CAST/TRANSFORM 由第二十四片转正
+    // （tests/pg_func_aggr_cast_roundtrip.rs）。
     for (sql, msg) in [
         ("COMMENT ON TABLE t IS 'x'", "COMMENT ON is not supported"),
         ("GRANT SELECT ON t TO PUBLIC", "GRANT is not supported"),
@@ -629,10 +631,8 @@ fn kept_rejects_with_spans() {
         ("DROP DATABASE d1", "DROP DATABASE is not supported"),
         ("CREATE ROLE r1", "CREATE ROLE is not supported"),
         ("CREATE TABLESPACE ts LOCATION '/x'", "CREATE TABLESPACE is not supported"),
-        ("CREATE FUNCTION f() RETURNS int LANGUAGE sql", "CREATE FUNCTION is not supported"),
-        ("DROP FUNCTION f", "DROP FUNCTION/PROCEDURE is not supported"),
         ("CREATE TRIGGER tr AFTER INSERT ON t EXECUTE FUNCTION f()", "CREATE TRIGGER is not supported"),
-        ("CREATE TYPE t1 AS (a int)", "CREATE TYPE/OPERATOR/AGGREGATE/COLLATION is not supported"),
+        ("CREATE TYPE t1 AS (a int)", "CREATE TYPE/COLLATION/TEXT SEARCH is not supported"),
         ("REINDEX TABLE t", "REINDEX is not supported"),
         ("CLUSTER t", "CLUSTER is not supported"),
         ("LOAD 'lib'", "LOAD is not supported"),
