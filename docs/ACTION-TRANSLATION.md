@@ -376,7 +376,8 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
   sha256 相同；`scripts/regen.sh --check pg` 字节一致）：
   `sha256 5763ed5d56c7537b01ceabeffe820d6878593b3c2502833f4624e34f8581e432`，
   生成物 `59,771` 行，`grep -c "TODO(adapt)"` = `939`。
-  （第二十一片基线：`8a29d337…` / 59,741 行 / 989 桩；第二十片基线：
+  （片 29.5 基线：`5e2c6632…` / 59,675 行 / 226 桩；第二十九片基线：
+  `94a587e8…` / 59,675 行 / 226 桩；第二十一片基线：`8a29d337…` / 59,741 行 / 989 桩；第二十片基线：
   `9396c8ea…` / 59,731 行 / 1,072 桩；第十九片基线：
   `7908804f…` / 58,804 行 / 1,312 桩；第十八片基线：`28914b15…` / 58,594 行 / 1,354 桩；第十七片基线：`635301c6…` / 58,227 行 / 1,419 桩；第十六片基线：`206a49f6…` / 58,140 行 / 1,445 桩；第十五片基线：`05935ebe…` / 57,955 行 / 1,481 桩；第十四片基线：`e7f77941…` / 57,751 行 / 1,513 桩；第十三片基线：`52e0d02d…` / 57,291 行 / 1,564 桩；第十二片基线：`91811925…` / 57,207 行 / 1,571 桩；第十一片基线：
   `4d59b8cb…` / 56,997 行 / 1,595 桩；第十片基线：
@@ -3242,10 +3243,65 @@ PUBLICATION/SUBSCRIPTION/ALTER EXTENSION/OWNED 全族正例、canonical 化
   **2200 KiB 同档通过**；D-44 门禁口径 `RUST_MIN_STACK=8388608`
   全套件绿（75 套件）。
 
+## 4.29 片 29.5：CoreYySType 大字段堆化（帧缩小工程，2026-12-14）
+
+不改语法与通道（`%type` 声明、规则形状、union 成员集全部不变），只把
+`ast::CoreYySType` 的 11 个大字段改为堆承载（ARCH PA8 讨论项 6：沿用既有
+`istmt: Box<Node>`/`onconflict: Option<Box<Node>>`/`with: Option<Box<Node>>`/
+`jqual: Box<JoinQual>` 风格；**无 RC、无库内 arena**，消费方全局分配器建议
+见 ARCH）。动机：`core_YYSType` 是按成员并排的 struct，fork 的 `$N` 展开是
+整 struct `mem::take`（rust.m4 `b4_rhs_data`），dev -O0 下每处引用都在
+`yyparse` 帧留一个 1,352 B 的 sret 暂存槽且各臂互不复用——2,521 条
+regress 抽样的临界深语句在 libtest 默认 2 MiB 线程栈溢出（D-44 起源）。
+
+- **字段形态（前 → 后）**：`jexpr: JoinExpr` → `Box<JoinExpr>`（joined_table
+  恒非空）、`range: RangeVar` → `Box<RangeVar>`（上游 `NULL` 哨兵 = 堆上零值
+  relname 空，`OptConstrFromTable` EMPTY 臂语义不变）、`ielem: IndexElem` →
+  `Box<IndexElem>`、`typnam: TypeName` → `Box<TypeName>`、`target: ResTarget`
+  → `Box<ResTarget>`、`keyactions: KeyActions` → `Box<KeyActions>`、
+  `groupclause: GroupClause` → `Box<GroupClause>`、`sortby: SortBy` →
+  `Box<SortBy>`、`windef: Option<WindowDef>` → `Option<Box<WindowDef>>`、
+  `infer: Option<InferClause>` → `Option<Box<InferClause>>`、
+  `alias: Option<Alias>` → `Option<Box<Alias>>`。
+- **逐字段实测（B）**：jexpr 152→8、range 136→8、ielem 136→8、windef
+  120→8、typnam 88→8、infer 64→8、keyactions 64→8、target 64→8、alias
+  48→8、sortby 40→8、groupclause 32→8；**struct 1,352 → 496（−856，
+  2.73 倍）**，`align_of` 8 不变；`node` 216/`list` 24/`str`+`keyword`
+  24×2/`keyaction` 32/`selectlimit` 24/`into`/`istmt`/`onconflict`/`jqual`/
+  `with`/`partspec` 8×/枚举标量小字段维持原样（不改 Node 变体与 ast.rs
+  其他结构）。
+- **翻译口径（§3 补充）**：构造臂 `let mut n = ast::T::default()` →
+  `Box::<ast::T>::default()`（尾部 `$$ = n` / `$$ = Some(n)` 语义不变），
+  `ast::system_type_name`/`simple_type_name`/`type_name_from_names` 等返回
+  值类型的 ast 构造在通道赋值处 `Box::new(...)` 包装；消费臂值类型注解改
+  通道直取（`let mut rv = $1;` 经 DerefMut 字段写入）或解引用移动
+  （`*$N` / `$N.map(|b| *b)` 落 AST 值字段）；`Node::RangeVar/ResTarget/
+  Alias/JoinExpr/WindowDef/IndexElem/SortBy(...)` 值语境尾部 `*` 包装。
+- **辅助函数同步**（`dialect/pg/actions.rs`）：`range_at`/`typnam_at`/
+  `take_range`/`take_typnam`/`index_elem_options_with_opts`/
+  `bit_with_length`/`bit_without_length` 返回 `Box`，65 个调用点同步；
+  `json_agg_filter_over` 的 `windef.take()` `.map(|b| *b)` 落
+  `JsonAggConstructor.over`（值字段）。
+- **Ripple 规模**：`gram_adapt.y` 动作臂 194 行、`actions.rs` 161 行、
+  `parser_gen.rs` 重生成镜像 388 行（59,675 行不变，sha256 `94a587e8…` →
+  `5e2c6632…`，TODO(adapt) 226 不变，可达静默桩 0，regen --check pg 字节
+  一致）；体积断言 golden 6 文件 `1352 → 496`（测试名
+  `union_and_node_sizes_unchanged` → `union_and_node_sizes_29_5`）。
+- **验收（本片核心）**：帧探针（16 KiB 步进，最小可用线程栈）SELECT 基线
+  **2200 → 1216 KiB**、fdw/pub 2200 → 1216、30 层 ARRAY 2093 → 1328、
+  20 参函数 1999 → 1232、触发器/RULE 2041 → 1216、grant/policy
+  2092 → 1216、createdb/stats 2135–2144 → 1216、opclass 2048 → 1216
+  （片 24–29 的 18 个探针全部 1216–1328 KiB）；**`tests/regress_align.rs`
+  不带 `RUST_MIN_STACK` 直接跑绿**（2521 条：双接受 830 / 缺口 149 /
+  双拒绝 37 / 硬错位 0）；全量门禁**不带 `RUST_MIN_STACK`** 全绿
+  （75 套件，796 通过 / 0 失败 / 10 ignored 探针）。语料零新增
+  （无新语法面）。
+
 ## 5. 覆盖账本（2026-12-14 第二十九片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,675 行**，
-sha256 `94a587e8b7fe12f5521dddff002ce6aad4279028300cda82e9dace86b7b3d1e4`；
+sha256 `5e2c66321823f52548c6570493b76cddadcee344b17088235a521c64870cb2b9`
+（片 29.5 动作臂堆化改写，片 29 基线 `94a587e8…`；规则数/桩数均不变）；
 `yyerror(` 298 → 323（本片 17 条 `stmt:` 门改节点门（原位改写）+
 `DropStmt` drop_type_name 两门文案扩 SERVER/FOREIGN DATA WRAPPER/
 PUBLICATION + 20 个 helper 错误臂（13 extension + 7 publication）+

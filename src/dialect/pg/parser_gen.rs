@@ -34006,7 +34006,7 @@ YYERROR();
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 let mut n = ast::AlterTableStmt::default();
-n.relation = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 n.cmds = (::std::mem::take(&mut yyframe[(4) - 1])).list;
 n.objtype = ast::ObjectType::Table;
 n.missing_ok = false;
@@ -34025,7 +34025,7 @@ n.missing_ok = false;
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 let mut n = ast::AlterTableStmt::default();
-n.relation = (::std::mem::take(&mut yyframe[(5) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(5) - 1])).range;
 n.cmds = (::std::mem::take(&mut yyframe[(6) - 1])).list;
 n.objtype = ast::ObjectType::Table;
 n.missing_ok = true;
@@ -34135,7 +34135,7 @@ n.missing_ok = true;
 // C: 					$$ = (Node *) n;
 let cmd: ast::Node = (::std::mem::take(&mut yyframe[(4) - 1])).node;
 let mut n = ast::AlterTableStmt::default();
-n.relation = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 n.cmds = vec![cmd];
 n.objtype = ast::ObjectType::Index;
 n.missing_ok = false;
@@ -34793,7 +34793,7 @@ let using_expr: ast::Node = (::std::mem::take(&mut yyframe[(8) - 1])).node;
 let colname: String = (::std::mem::take(&mut yyframe[(3) - 1])).str;
 let mut def = ast::ColumnDef::default();
 def.colname = colname.clone();
-def.type_name = Some((::std::mem::take(&mut yyframe[(6) - 1])).typnam);
+def.type_name = Some(*(::std::mem::take(&mut yyframe[(6) - 1])).typnam);
 def.coll_clause = Box::new(ast::Node::Empty);
 def.raw_default = Box::new(using_expr);
 def.location = yyflocs[(3) - 1].first as i32;
@@ -36550,7 +36550,7 @@ list.push((::std::mem::take(&mut yyframe[(3) - 1])).node);
 // C: 					$$ = (Node *) n;
 let mut n = ast::ColumnDef::default();
 n.colname = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-n.type_name = Some((::std::mem::take(&mut yyframe[(2) - 1])).typnam);
+n.type_name = Some(*(::std::mem::take(&mut yyframe[(2) - 1])).typnam);
 let storage_name: String = (::std::mem::take(&mut yyframe[(3) - 1])).str;
 n.storage_name = if storage_name.is_empty() { None } else { Some(storage_name) };
 n.compression = None;
@@ -36994,10 +36994,10 @@ c.location = yyflocs[(1) - 1].first as i32;
 // C: 					n->skip_validation = false;
 // C: 					n->initially_valid = true;
 // C: 					$$ = (Node *) n;
-let pktable: ast::RangeVar = (::std::mem::take(&mut yyframe[(2) - 1])).range;
+let pktable: ast::RangeVar = *(::std::mem::take(&mut yyframe[(2) - 1])).range;
 let pk_attrs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 let match_code: i64 = (::std::mem::take(&mut yyframe[(4) - 1])).ival;
-let actions: ast::KeyActions = (::std::mem::take(&mut yyframe[(5) - 1])).keyactions;
+let actions: ast::KeyActions = *(::std::mem::take(&mut yyframe[(5) - 1])).keyactions;
 let mut c = ast::Constraint::default();
 c.contype = ast::ConstrType::Foreign;
 c.location = yyflocs[(1) - 1].first as i32;
@@ -37633,7 +37633,7 @@ list.extend((::std::mem::take(&mut yyframe[(3) - 1])).list);
 // C: 					n->deleteAction->cols = NIL;
 // C: 					$$ = n;
 let update_action: ast::KeyAction = (::std::mem::take(&mut yyframe[(1) - 1])).keyaction;
-let mut out = ast::KeyActions::default();
+let mut out = Box::<ast::KeyActions>::default();
 out.update_action = update_action;
 out.delete_action = ast::KeyAction::default();
 (yyval).keyactions = out;
@@ -37651,7 +37651,7 @@ out.delete_action = ast::KeyAction::default();
 // C: 					n->deleteAction = $1;
 // C: 					$$ = n;
 let delete_action: ast::KeyAction = (::std::mem::take(&mut yyframe[(1) - 1])).keyaction;
-let mut out = ast::KeyActions::default();
+let mut out = Box::<ast::KeyActions>::default();
 out.update_action = ast::KeyAction::default();
 out.delete_action = delete_action;
 (yyval).keyactions = out;
@@ -37668,7 +37668,7 @@ out.delete_action = delete_action;
 // C: 					$$ = n;
 let update_action: ast::KeyAction = (::std::mem::take(&mut yyframe[(1) - 1])).keyaction;
 let delete_action: ast::KeyAction = (::std::mem::take(&mut yyframe[(2) - 1])).keyaction;
-let mut out = ast::KeyActions::default();
+let mut out = Box::<ast::KeyActions>::default();
 out.update_action = update_action;
 out.delete_action = delete_action;
 (yyval).keyactions = out;
@@ -37685,7 +37685,7 @@ out.delete_action = delete_action;
 // C: 					$$ = n;
 let delete_action: ast::KeyAction = (::std::mem::take(&mut yyframe[(1) - 1])).keyaction;
 let update_action: ast::KeyAction = (::std::mem::take(&mut yyframe[(2) - 1])).keyaction;
-let mut out = ast::KeyActions::default();
+let mut out = Box::<ast::KeyActions>::default();
 out.update_action = update_action;
 out.delete_action = delete_action;
 (yyval).keyactions = out;
@@ -37704,7 +37704,7 @@ out.delete_action = delete_action;
 // C: 					n->deleteAction->action = FKCONSTR_ACTION_NOACTION;
 // C: 					n->deleteAction->cols = NIL;
 // C: 					$$ = n;
-(yyval).keyactions = ast::KeyActions::default();
+(yyval).keyactions = Box::new(ast::KeyActions::default());
 }
                 }
 
@@ -38242,7 +38242,7 @@ n.if_not_exists = true;
 let access_method: String = (::std::mem::take(&mut yyframe[(3) - 1])).str;
 let tsp: String = (::std::mem::take(&mut yyframe[(6) - 1])).str;
 let mut into = ast::IntoClause::default();
-into.rel = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+into.rel = *(::std::mem::take(&mut yyframe[(1) - 1])).range;
 into.col_names = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 into.access_method = if access_method.is_empty() { None } else { Some(access_method) };
 into.options = (::std::mem::take(&mut yyframe[(4) - 1])).list;
@@ -40319,8 +40319,8 @@ match crate::dialect::pg::actions::trigger_events_or(&mut yyframe, 1, 3) {
                 799 => { // OptConstrFromTable: %empty/* "grammar/pg/adapted/gram_adapt.y":8828  */
                                                                                                 {
 // C:  $$ = NULL;
-// <range> 通道无 Option：零值（relname 空）= 上游 NULL 哨兵。
-(yyval).range = ast::RangeVar::default();
+// <range> 通道无 Option：堆上零值（relname 空）= 上游 NULL 哨兵（片 29.5）。
+(yyval).range = Box::new(ast::RangeVar::default());
 }
                 }
 
@@ -43289,7 +43289,7 @@ let mut n = ast::IndexStmt::default();
 n.unique = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
 n.concurrent = (::std::mem::take(&mut yyframe[(4) - 1])).boolean;
 n.idxname = if idxname.is_empty() { None } else { Some(idxname) };
-n.relation = (::std::mem::take(&mut yyframe[(7) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(7) - 1])).range;
 n.access_method = Some(access_method);
 n.index_params = params;
 n.index_including_params = including;
@@ -43369,7 +43369,7 @@ let mut n = ast::IndexStmt::default();
 n.unique = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
 n.concurrent = (::std::mem::take(&mut yyframe[(4) - 1])).boolean;
 n.idxname = if idxname.is_empty() { None } else { Some(idxname) };
-n.relation = (::std::mem::take(&mut yyframe[(10) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(10) - 1])).range;
 n.access_method = Some(access_method);
 n.index_params = params;
 n.index_including_params = including;
@@ -43425,7 +43425,7 @@ n.reset_default_tblspc = false;
                 1080 => { // index_params: index_elem/* "grammar/pg/adapted/gram_adapt.y":11670  */
                                                                                 {
 // C:  $$ = list_make1($1);
-(yyval).list = vec![ast::Node::IndexElem(Box::new((::std::mem::take(&mut yyframe[(1) - 1])).ielem))];
+(yyval).list = vec![ast::Node::IndexElem((::std::mem::take(&mut yyframe[(1) - 1])).ielem)];
 }
                 }
 
@@ -43433,7 +43433,7 @@ n.reset_default_tblspc = false;
                                                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-list.push(ast::Node::IndexElem(Box::new((::std::mem::take(&mut yyframe[(3) - 1])).ielem)));
+list.push(ast::Node::IndexElem((::std::mem::take(&mut yyframe[(3) - 1])).ielem));
 (yyval).list = list;
 }
                 }
@@ -43452,7 +43452,7 @@ list.push(ast::Node::IndexElem(Box::new((::std::mem::take(&mut yyframe[(3) - 1])
 // C: 			$$->nulls_ordering = $4;
 let ordering_code: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 let nulls_code: i64 = (::std::mem::take(&mut yyframe[(4) - 1])).ival;
-let mut e = ast::IndexElem::default();
+let mut e = Box::<ast::IndexElem>::default();
 e.name = None;
 e.expr = Box::new(ast::Node::Empty);
 e.indexcolname = None;
@@ -43486,7 +43486,7 @@ e.nulls_ordering = ast::SortByNulls::from_code(nulls_code);
 
 // C: 					$$ = $2;
 // C: 					$$->name = $1;
-let mut e: ast::IndexElem = (::std::mem::take(&mut yyframe[(2) - 1])).ielem;
+let mut e = (::std::mem::take(&mut yyframe[(2) - 1])).ielem;
 e.name = Some((::std::mem::take(&mut yyframe[(1) - 1])).str);
 (yyval).ielem = e;
 }
@@ -43498,7 +43498,7 @@ e.name = Some((::std::mem::take(&mut yyframe[(1) - 1])).str);
 // C: 					$$ = $2;
 // C: 					$$->expr = $1;
 let expr: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
-let mut e: ast::IndexElem = (::std::mem::take(&mut yyframe[(2) - 1])).ielem;
+let mut e = (::std::mem::take(&mut yyframe[(2) - 1])).ielem;
 e.expr = Box::new(expr);
 (yyval).ielem = e;
 }
@@ -43510,7 +43510,7 @@ e.expr = Box::new(expr);
 // C: 					$$ = $4;
 // C: 					$$->expr = $2;
 let expr: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
-let mut e: ast::IndexElem = (::std::mem::take(&mut yyframe[(4) - 1])).ielem;
+let mut e = (::std::mem::take(&mut yyframe[(4) - 1])).ielem;
 e.expr = Box::new(expr);
 (yyval).ielem = e;
 }
@@ -43533,7 +43533,7 @@ e.expr = Box::new(expr);
                 1089 => { // index_including_params: index_elem/* "grammar/pg/adapted/gram_adapt.y":11771  */
                                                                                 {
 // C:  $$ = list_make1($1);
-(yyval).list = vec![ast::Node::IndexElem(Box::new((::std::mem::take(&mut yyframe[(1) - 1])).ielem))];
+(yyval).list = vec![ast::Node::IndexElem((::std::mem::take(&mut yyframe[(1) - 1])).ielem)];
 }
                 }
 
@@ -43541,7 +43541,7 @@ e.expr = Box::new(expr);
                                                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-list.push(ast::Node::IndexElem(Box::new((::std::mem::take(&mut yyframe[(3) - 1])).ielem)));
+list.push(ast::Node::IndexElem((::std::mem::take(&mut yyframe[(3) - 1])).ielem));
 (yyval).list = list;
 }
                 }
@@ -45422,7 +45422,7 @@ let params = crate::dialect::pg::actions::reindex_params(&mut yyframe, 2, 4, yyf
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Table;
 n.relation_type = ast::ObjectType::Table;
-n.relation = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(6) - 1])).str;
 n.missing_ok = false;
@@ -45444,7 +45444,7 @@ n.missing_ok = false;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Table;
 n.relation_type = ast::ObjectType::Table;
-n.relation = (::std::mem::take(&mut yyframe[(5) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(5) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(8) - 1])).str;
 n.missing_ok = true;
@@ -45466,7 +45466,7 @@ n.missing_ok = true;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Sequence;
 n.relation_type = ast::ObjectType::Sequence;
-n.relation = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(6) - 1])).str;
 n.missing_ok = false;
@@ -45488,7 +45488,7 @@ n.missing_ok = false;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Sequence;
 n.relation_type = ast::ObjectType::Sequence;
-n.relation = (::std::mem::take(&mut yyframe[(5) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(5) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(8) - 1])).str;
 n.missing_ok = true;
@@ -45510,7 +45510,7 @@ n.missing_ok = true;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::View;
 n.relation_type = ast::ObjectType::View;
-n.relation = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(6) - 1])).str;
 n.missing_ok = false;
@@ -45532,7 +45532,7 @@ n.missing_ok = false;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::View;
 n.relation_type = ast::ObjectType::View;
-n.relation = (::std::mem::take(&mut yyframe[(5) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(5) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(8) - 1])).str;
 n.missing_ok = true;
@@ -45554,7 +45554,7 @@ n.missing_ok = true;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::MatView;
 n.relation_type = ast::ObjectType::MatView;
-n.relation = (::std::mem::take(&mut yyframe[(4) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(4) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(7) - 1])).str;
 n.missing_ok = false;
@@ -45576,7 +45576,7 @@ n.missing_ok = false;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::MatView;
 n.relation_type = ast::ObjectType::MatView;
-n.relation = (::std::mem::take(&mut yyframe[(6) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(6) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(9) - 1])).str;
 n.missing_ok = true;
@@ -45598,7 +45598,7 @@ n.missing_ok = true;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Index;
 n.relation_type = ast::ObjectType::Index;
-n.relation = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(6) - 1])).str;
 n.missing_ok = false;
@@ -45620,7 +45620,7 @@ n.missing_ok = false;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Index;
 n.relation_type = ast::ObjectType::Index;
-n.relation = (::std::mem::take(&mut yyframe[(5) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(5) - 1])).range;
 n.subname = None;
 n.newname = (::std::mem::take(&mut yyframe[(8) - 1])).str;
 n.missing_ok = true;
@@ -45675,7 +45675,7 @@ n.missing_ok = true;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Column;
 n.relation_type = ast::ObjectType::Table;
-n.relation = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 n.subname = Some((::std::mem::take(&mut yyframe[(6) - 1])).str);
 n.newname = (::std::mem::take(&mut yyframe[(8) - 1])).str;
 n.missing_ok = false;
@@ -45698,7 +45698,7 @@ n.missing_ok = false;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Column;
 n.relation_type = ast::ObjectType::Table;
-n.relation = (::std::mem::take(&mut yyframe[(5) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(5) - 1])).range;
 n.subname = Some((::std::mem::take(&mut yyframe[(8) - 1])).str);
 n.newname = (::std::mem::take(&mut yyframe[(10) - 1])).str;
 n.missing_ok = true;
@@ -45787,7 +45787,7 @@ n.missing_ok = true;
 // C: 					$$ = (Node *) n;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::TabConstraint;
-n.relation = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 n.subname = Some((::std::mem::take(&mut yyframe[(6) - 1])).str);
 n.newname = (::std::mem::take(&mut yyframe[(8) - 1])).str;
 n.missing_ok = false;
@@ -45808,7 +45808,7 @@ n.missing_ok = false;
 // C: 					$$ = (Node *) n;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::TabConstraint;
-n.relation = (::std::mem::take(&mut yyframe[(5) - 1])).range;
+n.relation = *(::std::mem::take(&mut yyframe[(5) - 1])).range;
 n.subname = Some((::std::mem::take(&mut yyframe[(8) - 1])).str);
 n.newname = (::std::mem::take(&mut yyframe[(10) - 1])).str;
 n.missing_ok = true;
@@ -47946,10 +47946,10 @@ if check_option != 0 {
     yyerror(&yyflocs[(9) - 1], "WITH CHECK OPTION is not supported");
     YYERROR();
 }
-let mut view: ast::RangeVar = (::std::mem::take(&mut yyframe[(4) - 1])).range;
+let mut view = (::std::mem::take(&mut yyframe[(4) - 1])).range;
 view.relpersistence = 'p';
 let mut n = ast::ViewStmt::default();
-n.view = view;
+n.view = *view;
 n.aliases = (::std::mem::take(&mut yyframe[(5) - 1])).list;
 n.query = Box::new((::std::mem::take(&mut yyframe[(8) - 1])).node);
 n.replace = false;
@@ -47982,10 +47982,10 @@ if check_option != 0 {
     yyerror(&yyflocs[(11) - 1], "WITH CHECK OPTION is not supported");
     YYERROR();
 }
-let mut view: ast::RangeVar = (::std::mem::take(&mut yyframe[(6) - 1])).range;
+let mut view = (::std::mem::take(&mut yyframe[(6) - 1])).range;
 view.relpersistence = 'p';
 let mut n = ast::ViewStmt::default();
-n.view = view;
+n.view = *view;
 n.aliases = (::std::mem::take(&mut yyframe[(7) - 1])).list;
 n.query = Box::new((::std::mem::take(&mut yyframe[(10) - 1])).node);
 n.replace = true;
@@ -48958,7 +48958,7 @@ let params = crate::dialect::pg::actions::cluster_verbose_params(&yyframe, 2, yy
 
 // C: 					$$ = (Node *) makeVacuumRelation($1, InvalidOid, $2);
 
-(yyval).node = ast::make_vacuum_relation((::std::mem::take(&mut yyframe[(1) - 1])).range, (::std::mem::take(&mut yyframe[(2) - 1])).list);
+(yyval).node = ast::make_vacuum_relation(*(::std::mem::take(&mut yyframe[(1) - 1])).range, (::std::mem::take(&mut yyframe[(2) - 1])).list);
 }
                 }
 
@@ -49253,7 +49253,7 @@ let params = crate::dialect::pg::actions::cluster_verbose_params(&yyframe, 2, yy
 // C: 					$5->withClause = $1;
 // C: 					$$ = (Node *) $5;
 let with_clause: Option<Box<ast::Node>> = (::std::mem::take(&mut yyframe[(1) - 1])).with;
-let relation: ast::RangeVar = (::std::mem::take(&mut yyframe[(4) - 1])).range;
+let relation: ast::RangeVar = *(::std::mem::take(&mut yyframe[(4) - 1])).range;
 let rest: Box<ast::Node> = (::std::mem::take(&mut yyframe[(5) - 1])).istmt;
 let on_conflict: Option<Box<ast::Node>> = (::std::mem::take(&mut yyframe[(6) - 1])).onconflict;
 let returning_list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(7) - 1])).list;
@@ -49280,7 +49280,7 @@ n.with_clause = with_clause.unwrap_or_else(|| Box::new(ast::Node::Empty));
 // C: 					$$ = $1;
 // 上游 makeRangeVar 置 inh = true；qualified_name 本身不设，这里补齐，
 // 使 INSERT 目标与 FROM 的 relation_expr 同形（unparse 不会误加 ONLY）。
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
 rv.inh = true;
 (yyval).range = rv;
 }
@@ -49291,7 +49291,7 @@ rv.inh = true;
 
 // C: 					$1->alias = makeAlias($3, NIL);
 // C: 					$$ = $1;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
 rv.inh = true;
 rv.alias = Some(ast::Alias { aliasname: (::std::mem::take(&mut yyframe[(3) - 1])).str, colnames: Vec::new() });
 (yyval).range = rv;
@@ -49386,7 +49386,7 @@ n.select_stmt = Box::new(ast::Node::Empty);
                 1600 => { // insert_column_list: insert_column_item/* "grammar/pg/adapted/gram_adapt.y":17455  */
                                         {
 // C:  $$ = list_make1($1);
-(yyval).list = vec![ast::Node::ResTarget((::std::mem::take(&mut yyframe[(1) - 1])).target)];
+(yyval).list = vec![ast::Node::ResTarget(*(::std::mem::take(&mut yyframe[(1) - 1])).target)];
 }
                 }
 
@@ -49394,7 +49394,7 @@ n.select_stmt = Box::new(ast::Node::Empty);
                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-list.push(ast::Node::ResTarget((::std::mem::take(&mut yyframe[(3) - 1])).target));
+list.push(ast::Node::ResTarget(*(::std::mem::take(&mut yyframe[(3) - 1])).target));
 (yyval).list = list;
 }
                 }
@@ -49415,7 +49415,7 @@ if !indirection.is_empty() {
     yyerror(&yyflocs[(1) - 1], "column indirection in INSERT is not supported");
     YYERROR();
 }
-let mut t = ast::ResTarget::default();
+let mut t = Box::<ast::ResTarget>::default();
 t.name = Some(name);
 t.indirection = Vec::new();
 t.val = Box::new(ast::Node::Empty);
@@ -49433,7 +49433,7 @@ t.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$->targetList = $7;
 // C: 					$$->whereClause = $8;
 // C: 					$$->location = @1;
-let infer: Option<ast::InferClause> = (::std::mem::take(&mut yyframe[(3) - 1])).infer;
+let infer = (::std::mem::take(&mut yyframe[(3) - 1])).infer.map(|b| *b);
 let target_list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(7) - 1])).list;
 let where_clause: ast::Node = (::std::mem::take(&mut yyframe[(8) - 1])).node;
 let mut n = ast::OnConflictClause::default();
@@ -49455,7 +49455,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$->targetList = NIL;
 // C: 					$$->whereClause = NULL;
 // C: 					$$->location = @1;
-let infer: Option<ast::InferClause> = (::std::mem::take(&mut yyframe[(3) - 1])).infer;
+let infer = (::std::mem::take(&mut yyframe[(3) - 1])).infer.map(|b| *b);
 let mut n = ast::OnConflictClause::default();
 n.action = ast::OnConflictAction::Nothing;
 n.infer = infer;
@@ -49484,7 +49484,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$->conname = NULL;
 // C: 					$$->location = @1;
 
-let mut n = ast::InferClause::default();
+let mut n = Box::<ast::InferClause>::default();
 n.index_elems = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 n.where_clause = Box::new((::std::mem::take(&mut yyframe[(4) - 1])).node);
 n.conname = None;
@@ -49502,7 +49502,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$->conname = $3;
 // C: 					$$->location = @1;
 
-let mut n = ast::InferClause::default();
+let mut n = Box::<ast::InferClause>::default();
 n.index_elems = Vec::new();
 n.where_clause = Box::new(ast::Node::Empty);
 n.conname = Some((::std::mem::take(&mut yyframe[(3) - 1])).str);
@@ -49546,7 +49546,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 // C: 					n->withClause = $1;
 // C: 					$$ = (Node *) n;
 let with_clause: Option<Box<ast::Node>> = (::std::mem::take(&mut yyframe[(1) - 1])).with;
-let relation: ast::RangeVar = (::std::mem::take(&mut yyframe[(4) - 1])).range;
+let relation: ast::RangeVar = *(::std::mem::take(&mut yyframe[(4) - 1])).range;
 let using_clause: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(5) - 1])).list;
 let where_clause: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
 let returning_list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(7) - 1])).list;
@@ -49707,7 +49707,7 @@ n.with_clause = with_clause.unwrap_or_else(|| Box::new(ast::Node::Empty));
 // C: 					n->withClause = $1;
 // C: 					$$ = (Node *) n;
 let with_clause: Option<Box<ast::Node>> = (::std::mem::take(&mut yyframe[(1) - 1])).with;
-let relation: ast::RangeVar = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+let relation: ast::RangeVar = *(::std::mem::take(&mut yyframe[(3) - 1])).range;
 let target_list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(5) - 1])).list;
 let from_clause: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(6) - 1])).list;
 let where_clause: ast::Node = (::std::mem::take(&mut yyframe[(7) - 1])).node;
@@ -49746,7 +49746,7 @@ list.append(&mut rhs);
 
 // C: 					$1->val = (Node *) $3;
 // C: 					$$ = list_make1($1);
-let mut target: ast::ResTarget = (::std::mem::take(&mut yyframe[(1) - 1])).target;
+let mut target: ast::ResTarget = *(::std::mem::take(&mut yyframe[(1) - 1])).target;
 target.val = Box::new((::std::mem::take(&mut yyframe[(3) - 1])).node);
 (yyval).list = vec![ast::Node::ResTarget(target)];
 }
@@ -49810,7 +49810,7 @@ if !indirection.is_empty() {
     yyerror(&yyflocs[(1) - 1], "column indirection in UPDATE SET is not supported");
     YYERROR();
 }
-let mut t = ast::ResTarget::default();
+let mut t = Box::<ast::ResTarget>::default();
 t.name = Some(name);
 t.indirection = Vec::new();
 t.val = Box::new(ast::Node::Empty);
@@ -49822,7 +49822,7 @@ t.location = yyflocs[(1) - 1].first as i32;
                 1636 => { // set_target_list: set_target/* "grammar/pg/adapted/gram_adapt.y":17870  */
                                                                                                 {
 // C:  $$ = list_make1($1);
-(yyval).list = vec![ast::Node::ResTarget((::std::mem::take(&mut yyframe[(1) - 1])).target)];
+(yyval).list = vec![ast::Node::ResTarget(*(::std::mem::take(&mut yyframe[(1) - 1])).target)];
 }
                 }
 
@@ -49830,7 +49830,7 @@ t.location = yyflocs[(1) - 1].first as i32;
                                                                         {
 // C:  $$ = lappend($1,$3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-list.push(ast::Node::ResTarget((::std::mem::take(&mut yyframe[(3) - 1])).target));
+list.push(ast::Node::ResTarget(*(::std::mem::take(&mut yyframe[(3) - 1])).target));
 (yyval).list = list;
 }
                 }
@@ -50413,7 +50413,7 @@ let target_list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list
 let into_clause: Option<Box<ast::Node>> = (::std::mem::take(&mut yyframe[(4) - 1])).into;
 let from_clause: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(5) - 1])).list;
 let where_clause: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
-let group: ast::GroupClause = (::std::mem::take(&mut yyframe[(7) - 1])).groupclause;
+let group: ast::GroupClause = *(::std::mem::take(&mut yyframe[(7) - 1])).groupclause;
 let having_clause: ast::Node = (::std::mem::take(&mut yyframe[(8) - 1])).node;
 let window_clause: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(9) - 1])).list;
 let mut n = ast::SelectStmt::default();
@@ -50449,7 +50449,7 @@ let target_list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list
 let into_clause: Option<Box<ast::Node>> = (::std::mem::take(&mut yyframe[(4) - 1])).into;
 let from_clause: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(5) - 1])).list;
 let where_clause: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
-let group: ast::GroupClause = (::std::mem::take(&mut yyframe[(7) - 1])).groupclause;
+let group: ast::GroupClause = *(::std::mem::take(&mut yyframe[(7) - 1])).groupclause;
 let having_clause: ast::Node = (::std::mem::take(&mut yyframe[(8) - 1])).node;
 let window_clause: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(9) - 1])).list;
 let mut n = ast::SelectStmt::default();
@@ -50499,13 +50499,13 @@ n.window_clause = window_clause;
 let mut cr = ast::ColumnRef::default();
 cr.fields = vec![ast::Node::AStar];
 cr.location = -1;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = None;
 rt.val = Box::new(ast::Node::ColumnRef(cr));
 rt.location = -1;
-let rel: ast::RangeVar = (::std::mem::take(&mut yyframe[(2) - 1])).range;
+let rel: ast::RangeVar = *(::std::mem::take(&mut yyframe[(2) - 1])).range;
 let mut n = ast::SelectStmt::default();
-n.target_list = vec![ast::Node::ResTarget(rt)];
+n.target_list = vec![ast::Node::ResTarget(*rt)];
 n.from_clause = vec![ast::Node::RangeVar(rel)];
 (yyval).node = ast::Node::SelectStmt(Box::new(n));
 }
@@ -50850,7 +50850,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 // SELECT INTO（IntoClause）：rel 来自 OptTempTableName（含
 // relpersistence）；其余字段为上游缺省值（colNames/options NIL、
 // ONCOMMIT_NOOP、tableSpaceName NULL、viewQuery NULL、skipData false）。
-let rel: ast::RangeVar = (::std::mem::take(&mut yyframe[(2) - 1])).range;
+let rel: ast::RangeVar = *(::std::mem::take(&mut yyframe[(2) - 1])).range;
 let mut ic = ast::IntoClause::default();
 ic.rel = rel;
 ic.col_names = Vec::new();
@@ -50876,7 +50876,7 @@ ic.skip_data = false;
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(3) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 't';
 (yyval).range = rv;
@@ -50889,7 +50889,7 @@ rv.relpersistence = 't';
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(3) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 't';
 (yyval).range = rv;
@@ -50902,7 +50902,7 @@ rv.relpersistence = 't';
 // C: 					$$ = $4;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(4) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(4) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 't';
 (yyval).range = rv;
@@ -50915,7 +50915,7 @@ rv.relpersistence = 't';
 // C: 					$$ = $4;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(4) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(4) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 't';
 (yyval).range = rv;
@@ -50933,7 +50933,7 @@ rv.relpersistence = 't';
 
 // 上游 ereport(WARNING)（GLOBAL 弃用）不进 AST；本镜像无 warning 通道，
 // 接受该形态并保留相同 AST（受控偏差，见账本 §4.18）。
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(4) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(4) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 't';
 (yyval).range = rv;
@@ -50950,7 +50950,7 @@ rv.relpersistence = 't';
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
 // 同上：GLOBAL 弃用告警不进 AST（受控偏差）。
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(4) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(4) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 't';
 (yyval).range = rv;
@@ -50963,7 +50963,7 @@ rv.relpersistence = 't';
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_UNLOGGED;
 
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(3) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 'u';
 (yyval).range = rv;
@@ -50976,7 +50976,7 @@ rv.relpersistence = 'u';
 // C: 					$$ = $2;
 // C: 					$$->relpersistence = RELPERSISTENCE_PERMANENT;
 
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(2) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(2) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 'p';
 (yyval).range = rv;
@@ -50989,7 +50989,7 @@ rv.relpersistence = 'p';
 // C: 					$$ = $1;
 // C: 					$$->relpersistence = RELPERSISTENCE_PERMANENT;
 
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
 rv.inh = true;
 rv.relpersistence = 'p';
 (yyval).range = rv;
@@ -51070,7 +51070,7 @@ rv.relpersistence = 'p';
                 1730 => { // sortby_list: sortby/* "grammar/pg/adapted/gram_adapt.y":19123  */
                                                                                                 {
 // C:  $$ = list_make1($1);
-let sb: ast::SortBy = (::std::mem::take(&mut yyframe[(1) - 1])).sortby;
+let sb: ast::SortBy = *(::std::mem::take(&mut yyframe[(1) - 1])).sortby;
 (yyval).list = vec![ast::Node::SortBy(sb)];
 }
                 }
@@ -51079,7 +51079,7 @@ let sb: ast::SortBy = (::std::mem::take(&mut yyframe[(1) - 1])).sortby;
                                                                                 {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-let sb: ast::SortBy = (::std::mem::take(&mut yyframe[(3) - 1])).sortby;
+let sb: ast::SortBy = *(::std::mem::take(&mut yyframe[(3) - 1])).sortby;
 list.push(ast::Node::SortBy(sb));
 (yyval).list = list;
 }
@@ -51101,7 +51101,7 @@ list.push(ast::Node::SortBy(sb));
 let expr: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 let use_op: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 let nulls = ast::SortByNulls::from_code((::std::mem::take(&mut yyframe[(4) - 1])).ival);
-let mut sb = ast::SortBy::default();
+let mut sb = Box::<ast::SortBy>::default();
 sb.node = Box::new(expr);
 sb.sortby_dir = ast::SortByDir::Using;
 sb.sortby_nulls = nulls;
@@ -51123,7 +51123,7 @@ sb.location = yyflocs[(3) - 1].first as i32;
 let expr: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 let dir: ast::SortByDir = ast::SortByDir::from_code((::std::mem::take(&mut yyframe[(2) - 1])).ival);
 let nulls: ast::SortByNulls = ast::SortByNulls::from_code((::std::mem::take(&mut yyframe[(3) - 1])).ival);
-let mut sb = ast::SortBy::default();
+let mut sb = Box::<ast::SortBy>::default();
 sb.node = Box::new(expr);
 sb.sortby_dir = dir;
 sb.sortby_nulls = nulls;
@@ -51441,7 +51441,7 @@ c.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$ = n;
 let quant: ast::SetQuantifier = (::std::mem::take(&mut yyframe[(3) - 1])).setquantifier;
 let list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(4) - 1])).list;
-let mut n = ast::GroupClause::default();
+let mut n = Box::<ast::GroupClause>::default();
 n.distinct = quant == ast::SetQuantifier::Distinct;
 n.list = list;
 (yyval).groupclause = n;
@@ -51456,7 +51456,7 @@ n.list = list;
 // C: 					n->distinct = false;
 // C: 					n->list = NIL;
 // C: 					$$ = n;
-let mut n = ast::GroupClause::default();
+let mut n = Box::<ast::GroupClause>::default();
 n.distinct = false;
 n.list = Vec::new();
 (yyval).groupclause = n;
@@ -51751,9 +51751,9 @@ match prev {
 
 // C: 					$1->alias = $2;
 // C: 					$$ = (Node *) $1;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
-rv.alias = (::std::mem::take(&mut yyframe[(2) - 1])).alias;
-(yyval).node = ast::Node::RangeVar(rv);
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+rv.alias = (::std::mem::take(&mut yyframe[(2) - 1])).alias.map(|a| *a);
+(yyval).node = ast::Node::RangeVar(*rv);
 }
                 }
 
@@ -51900,7 +51900,7 @@ rf.coldeflist = match clause.get(1) {
 // alias 为可选表别名；location 为本实现为错误定位补的受控扩展字段
 // （上游 RangeSubselect 无 location，见 DEVIATIONS D-36）。
 let subquery: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
-let alias: Option<ast::Alias> = (::std::mem::take(&mut yyframe[(2) - 1])).alias;
+let alias = (::std::mem::take(&mut yyframe[(2) - 1])).alias.map(|a| *a);
 let mut n = ast::RangeSubselect::default();
 n.lateral = false;
 n.subquery = Box::new(subquery);
@@ -51923,7 +51923,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 // LATERAL 子查询：lateral = true（上游同）；location 锚在 LATERAL 起点
 // （本镜像受控扩展字段，见 DEVIATIONS D-36）。
 let subquery: ast::Node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
-let alias: Option<ast::Alias> = (::std::mem::take(&mut yyframe[(3) - 1])).alias;
+let alias = (::std::mem::take(&mut yyframe[(3) - 1])).alias.map(|a| *a);
 let mut n = ast::RangeSubselect::default();
 n.lateral = true;
 n.subquery = Box::new(subquery);
@@ -51938,7 +51938,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 
 // C: 					$$ = (Node *) $1;
 
-(yyval).node = ast::Node::JoinExpr((::std::mem::take(&mut yyframe[(1) - 1])).jexpr);
+(yyval).node = ast::Node::JoinExpr(*(::std::mem::take(&mut yyframe[(1) - 1])).jexpr);
 }
                 }
 
@@ -51949,8 +51949,8 @@ n.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$ = (Node *) $2;
 
 // 带括号的连接树可再挂别名：`(t JOIN u ON …) AS x`。
-let mut j: ast::JoinExpr = (::std::mem::take(&mut yyframe[(2) - 1])).jexpr;
-j.alias = (::std::mem::take(&mut yyframe[(4) - 1])).alias;
+let mut j: ast::JoinExpr = *(::std::mem::take(&mut yyframe[(2) - 1])).jexpr;
+j.alias = (::std::mem::take(&mut yyframe[(4) - 1])).alias.map(|a| *a);
 (yyval).node = ast::Node::JoinExpr(j);
 }
                 }
@@ -51982,7 +51982,7 @@ j.alias = (::std::mem::take(&mut yyframe[(4) - 1])).alias;
 
 // 上游把 CROSS JOIN 归为 JOIN_INNER；本镜像保留 Cross 判别值以便
 // unparse 区分书写形态（无 ON，见 ast::JoinType 注释与账本 §4.4）。
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = ast::JoinType::Cross;
 n.is_natural = false;
 n.larg = Box::new((::std::mem::take(&mut yyframe[(1) - 1])).node);
@@ -52017,7 +52017,7 @@ n.quals = Box::new(ast::Node::Empty);
 // C: 					$$ = n;
 
 // join_qual 的 JoinQual 枚举已区分 USING/ON（等价于上游 IsA(List)）。
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = (::std::mem::take(&mut yyframe[(2) - 1])).jtype;
 n.is_natural = false;
 n.larg = Box::new((::std::mem::take(&mut yyframe[(1) - 1])).node);
@@ -52062,7 +52062,7 @@ match *qual {
 // C: 					}
 // C: 					$$ = n;
 
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = ast::JoinType::Inner;
 n.is_natural = false;
 n.larg = Box::new((::std::mem::take(&mut yyframe[(1) - 1])).node);
@@ -52099,7 +52099,7 @@ match *qual {
 // C: 					$$ = n;
 
 // NATURAL：列匹配延后到分析阶段，解析期只记录 isNatural 与连接类型。
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = (::std::mem::take(&mut yyframe[(3) - 1])).jtype;
 n.is_natural = true;
 n.larg = Box::new((::std::mem::take(&mut yyframe[(1) - 1])).node);
@@ -52127,7 +52127,7 @@ n.quals = Box::new(ast::Node::Empty);
 // C: 					$$ = n;
 
 // NATURAL JOIN 无连接类型修饰：jointype = JOIN_INNER。
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = ast::JoinType::Inner;
 n.is_natural = true;
 n.larg = Box::new((::std::mem::take(&mut yyframe[(1) - 1])).node);
@@ -52149,7 +52149,7 @@ n.quals = Box::new(ast::Node::Empty);
 // 列别名表：colnames = name_list（元素 Node::String，上游 List of String）。
 let name: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
 let colnames: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(4) - 1])).list;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
 a.colnames = colnames;
 (yyval).alias = Some(a);
@@ -52162,7 +52162,7 @@ a.colnames = colnames;
 // C: 					$$ = makeNode(Alias);
 // C: 					$$->aliasname = $2;
 let name: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
 (yyval).alias = Some(a);
 }
@@ -52178,7 +52178,7 @@ a.aliasname = name;
 // 列别名表（无 AS 书写形态）：同上装配。
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 let colnames: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
 a.colnames = colnames;
 (yyval).alias = Some(a);
@@ -52191,7 +52191,7 @@ a.colnames = colnames;
 // C: 					$$ = makeNode(Alias);
 // C: 					$$->aliasname = $1;
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
 (yyval).alias = Some(a);
 }
@@ -52219,7 +52219,7 @@ a.aliasname = name;
 // C: 					/* the column name list will be inserted later */
 
 // 仅在 JOIN … USING 路径可达；作为 JoinQual::Using.alias 传给 JoinExpr。
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = (::std::mem::take(&mut yyframe[(2) - 1])).str;
 (yyval).alias = Some(a);
 }
@@ -52239,9 +52239,9 @@ a.aliasname = (::std::mem::take(&mut yyframe[(2) - 1])).str;
 
 // 上游二元素 List [alias, NIL] 的镜像：元素 1 = Node::Alias（第十九片起
 // Alias 亦是 Node 变体），元素 2 = 空 Node::List。
-let alias: Option<ast::Alias> = (::std::mem::take(&mut yyframe[(1) - 1])).alias;
+let alias = (::std::mem::take(&mut yyframe[(1) - 1])).alias;
 let alias_node = match alias {
-    Some(a) => ast::Node::Alias(a),
+    Some(a) => ast::Node::Alias(*a),
     None => ast::Node::Empty,
 };
 (yyval).list = vec![alias_node, ast::Node::List(Vec::new())];
@@ -52269,9 +52269,9 @@ let coldefs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 
 let name: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
 let coldefs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(4) - 1])).list;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
-(yyval).list = vec![ast::Node::Alias(a), ast::Node::List(coldefs)];
+(yyval).list = vec![ast::Node::Alias(*a), ast::Node::List(coldefs)];
 }
                 }
 
@@ -52285,9 +52285,9 @@ a.aliasname = name;
 
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 let coldefs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
-(yyval).list = vec![ast::Node::Alias(a), ast::Node::List(coldefs)];
+(yyval).list = vec![ast::Node::Alias(*a), ast::Node::List(coldefs)];
 }
                 }
 
@@ -52335,7 +52335,7 @@ a.aliasname = name;
 
 // 上游二元 List = [列名子列表, Alias/NULL]；这里用 JoinQual::Using 显式建模。
 let columns: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
-let alias: Option<ast::Alias> = (::std::mem::take(&mut yyframe[(5) - 1])).alias;
+let alias = (::std::mem::take(&mut yyframe[(5) - 1])).alias.map(|a| *a);
 (yyval).jqual = Box::new(ast::JoinQual::Using { columns, alias });
 }
                 }
@@ -52356,7 +52356,7 @@ let alias: Option<ast::Alias> = (::std::mem::take(&mut yyframe[(5) - 1])).alias;
 // C: 					$$ = $1;
 // C: 					$$->inh = true;
 // C: 					$$->alias = NULL;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
 rv.inh = true;
 rv.alias = None;
 (yyval).range = rv;
@@ -52378,7 +52378,7 @@ rv.alias = None;
 // C: 					$$ = $1;
 // C: 					$$->inh = true;
 // C: 					$$->alias = NULL;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
 rv.inh = true;
 rv.alias = None;
 (yyval).range = rv;
@@ -52392,7 +52392,7 @@ rv.alias = None;
 // C: 					$$ = $2;
 // C: 					$$->inh = false;
 // C: 					$$->alias = NULL;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(2) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(2) - 1])).range;
 rv.inh = false;
 rv.alias = None;
 (yyval).range = rv;
@@ -52406,7 +52406,7 @@ rv.alias = None;
 // C: 					$$ = $3;
 // C: 					$$->inh = false;
 // C: 					$$->alias = NULL;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(3) - 1])).range;
 rv.inh = false;
 rv.alias = None;
 (yyval).range = rv;
@@ -52444,7 +52444,7 @@ rv.alias = None;
 // C: 					alias->aliasname = $2;
 // C: 					$1->alias = alias;
 // C: 					$$ = $1;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
 rv.alias = Some(ast::Alias { aliasname: (::std::mem::take(&mut yyframe[(2) - 1])).str, colnames: Vec::new() });
 (yyval).range = rv;
 }
@@ -52458,7 +52458,7 @@ rv.alias = Some(ast::Alias { aliasname: (::std::mem::take(&mut yyframe[(2) - 1])
 // C: 					alias->aliasname = $3;
 // C: 					$1->alias = alias;
 // C: 					$$ = $1;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
 rv.alias = Some(ast::Alias { aliasname: (::std::mem::take(&mut yyframe[(3) - 1])).str, colnames: Vec::new() });
 (yyval).range = rv;
 }
@@ -52710,7 +52710,7 @@ list.push(el);
 // 列定义表元素（函数表 `AS (c type, …)` 的列）；COLLATE 形态由
 // opt_collate_clause 的既有显式拒绝拦截（见账本 §5.1.1）。
 let colname: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-let type_name: ast::TypeName = (::std::mem::take(&mut yyframe[(2) - 1])).typnam;
+let type_name: ast::TypeName = *(::std::mem::take(&mut yyframe[(2) - 1])).typnam;
 let coll_clause: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
 let mut n = ast::ColumnDef::default();
 n.colname = colname;
@@ -52966,7 +52966,7 @@ n.location = yyflocs[(1) - 1].first as i32;
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = $2;
-let mut t: ast::TypeName = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
+let mut t = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 let bounds: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 t.array_bounds = bounds;
 (yyval).typnam = t;
@@ -52989,7 +52989,7 @@ t.array_bounds = bounds;
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = list_make1(makeInteger($4));
 // makeInteger 无 location（上游 Integer 节点）；以 -1 占位。
-let mut t: ast::TypeName = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
+let mut t = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 let n: i64 = (::std::mem::take(&mut yyframe[(4) - 1])).ival;
 t.array_bounds = vec![ast::make_int_const(n, -1)];
 (yyval).typnam = t;
@@ -53011,7 +53011,7 @@ t.array_bounds = vec![ast::make_int_const(n, -1)];
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = list_make1(makeInteger(-1));
-let mut t: ast::TypeName = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
+let mut t = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 t.array_bounds = vec![ast::make_int_const(-1, -1)];
 (yyval).typnam = t;
 }
@@ -53094,7 +53094,7 @@ list.push(ast::make_int_const(n, -1));
 
 // C: 					$$ = $1;
 // C: 					$$->typmods = $2;
-let mut t: ast::TypeName = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
+let mut t = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 let mods: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 // 字段限定（YEAR/MONTH/…）在 opt_interval 动作里显式拒绝。
 if !mods.is_empty() {
@@ -53115,7 +53115,7 @@ t.typmods = Vec::new();
 // 秒精度形态需要 INTERVAL_FULL_RANGE 掩码建模，暂显式拒绝。
 yyerror(&yyflocs[(1) - 1], "INTERVAL precision is not supported");
 YYERROR();
-(yyval).typnam = ast::system_type_name("interval", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("interval", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53163,7 +53163,7 @@ if !typmods.is_empty() && ast::typmod_ints(&typmods).is_none() {
     yyerror(&yyflocs[(2) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-let mut t = ast::simple_type_name(&name, yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::simple_type_name(&name, yyflocs[(1) - 1].first as i32));
 t.typmods = typmods;
 (yyval).typnam = t;
 }
@@ -53186,7 +53186,7 @@ if !typmods.is_empty() && ast::typmod_ints(&typmods).is_none() {
 let mut names: Vec<ast::Node> = Vec::with_capacity(rest.len() + 1);
 names.push(ast::Node::String(first));
 names.extend(rest);
-let mut t = ast::type_name_from_names(names, yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::type_name_from_names(names, yyflocs[(1) - 1].first as i32));
 t.typmods = typmods;
 (yyval).typnam = t;
 }
@@ -53211,7 +53211,7 @@ t.typmods = typmods;
 
 // C: 					$$ = SystemTypeName("int4");
 // C: 					$$->location = @1;
-(yyval).typnam = ast::system_type_name("int4", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("int4", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53220,7 +53220,7 @@ t.typmods = typmods;
 
 // C: 					$$ = SystemTypeName("int4");
 // C: 					$$->location = @1;
-(yyval).typnam = ast::system_type_name("int4", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("int4", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53229,7 +53229,7 @@ t.typmods = typmods;
 
 // C: 					$$ = SystemTypeName("int2");
 // C: 					$$->location = @1;
-(yyval).typnam = ast::system_type_name("int2", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("int2", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53238,7 +53238,7 @@ t.typmods = typmods;
 
 // C: 					$$ = SystemTypeName("int8");
 // C: 					$$->location = @1;
-(yyval).typnam = ast::system_type_name("int8", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("int8", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53247,7 +53247,7 @@ t.typmods = typmods;
 
 // C: 					$$ = SystemTypeName("float4");
 // C: 					$$->location = @1;
-(yyval).typnam = ast::system_type_name("float4", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("float4", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53256,7 +53256,7 @@ t.typmods = typmods;
 
 // C: 					$$ = $2;
 // C: 					$$->location = @1;
-let mut t: ast::TypeName = (::std::mem::take(&mut yyframe[(2) - 1])).typnam;
+let mut t = (::std::mem::take(&mut yyframe[(2) - 1])).typnam;
 t.location = yyflocs[(1) - 1].first as i32;
 (yyval).typnam = t;
 }
@@ -53267,7 +53267,7 @@ t.location = yyflocs[(1) - 1].first as i32;
 
 // C: 					$$ = SystemTypeName("float8");
 // C: 					$$->location = @1;
-(yyval).typnam = ast::system_type_name("float8", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("float8", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53282,7 +53282,7 @@ if ast::typmod_ints(&typmods).is_none() && !typmods.is_empty() {
     yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-let mut t = ast::system_type_name("numeric", yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::system_type_name("numeric", yyflocs[(1) - 1].first as i32));
 t.typmods = typmods;
 (yyval).typnam = t;
 }
@@ -53299,7 +53299,7 @@ if ast::typmod_ints(&typmods).is_none() && !typmods.is_empty() {
     yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-let mut t = ast::system_type_name("numeric", yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::system_type_name("numeric", yyflocs[(1) - 1].first as i32));
 t.typmods = typmods;
 (yyval).typnam = t;
 }
@@ -53316,7 +53316,7 @@ if ast::typmod_ints(&typmods).is_none() {
     yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-let mut t = ast::system_type_name("numeric", yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::system_type_name("numeric", yyflocs[(1) - 1].first as i32));
 t.typmods = typmods;
 (yyval).typnam = t;
 }
@@ -53327,7 +53327,7 @@ t.typmods = typmods;
 
 // C: 					$$ = SystemTypeName("bool");
 // C: 					$$->location = @1;
-(yyval).typnam = ast::system_type_name("bool", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("bool", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53356,15 +53356,15 @@ let p: i64 = (::std::mem::take(&mut yyframe[(2) - 1])).ival;
 let mut t = if p < 1 {
     yyerror(&yyflocs[(2) - 1], "precision for type float must be at least 1 bit");
     YYERROR();
-    ast::system_type_name("float8", -1)
+    Box::new(ast::system_type_name("float8", -1))
 } else if p <= 24 {
-    ast::system_type_name("float4", -1)
+    Box::new(ast::system_type_name("float4", -1))
 } else if p <= 53 {
-    ast::system_type_name("float8", -1)
+    Box::new(ast::system_type_name("float8", -1))
 } else {
     yyerror(&yyflocs[(2) - 1], "precision for type float must be less than 54 bits");
     YYERROR();
-    ast::system_type_name("float8", -1)
+    Box::new(ast::system_type_name("float8", -1))
 };
 t.typmods = Vec::new();
 (yyval).typnam = t;
@@ -53375,7 +53375,7 @@ t.typmods = Vec::new();
                                 {
 
 // C: 					$$ = SystemTypeName("float8");
-(yyval).typnam = ast::system_type_name("float8", -1);
+(yyval).typnam = Box::new(ast::system_type_name("float8", -1));
 }
                 }
 
@@ -53484,7 +53484,7 @@ let varying: bool = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
 // C: 					 */
 // C: 					$$ = $1;
 // C: 					$$->typmods = NIL;
-let mut t: ast::TypeName = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
+let mut t = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 t.typmods = Vec::new();
 (yyval).typnam = t;
 }
@@ -53498,7 +53498,7 @@ t.typmods = Vec::new();
 // C: 					$$->location = @1;
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
 let value: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
-let mut t = ast::system_type_name(&name, yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::system_type_name(&name, yyflocs[(1) - 1].first as i32));
 t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 (yyval).typnam = t;
 }
@@ -53513,7 +53513,7 @@ t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 // C: 						$$->typmods = list_make1(makeIntConst(1, -1));
 // C: 					$$->location = @1;
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-let mut t = ast::system_type_name(&name, yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::system_type_name(&name, yyflocs[(1) - 1].first as i32));
 if name == "bpchar" {
     t.typmods = vec![ast::make_int_const(1, -1)];
 }
@@ -53594,7 +53594,7 @@ YYERROR();
 let tz: bool = (::std::mem::take(&mut yyframe[(5) - 1])).boolean;
 let value: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 let name = if tz { "timestamptz" } else { "timestamp" };
-let mut t = ast::system_type_name(name, yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::system_type_name(name, yyflocs[(1) - 1].first as i32));
 t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 (yyval).typnam = t;
 }
@@ -53610,7 +53610,7 @@ t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 // C: 					$$->location = @1;
 let tz: bool = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
 let name = if tz { "timestamptz" } else { "timestamp" };
-(yyval).typnam = ast::system_type_name(name, yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name(name, yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53626,7 +53626,7 @@ let name = if tz { "timestamptz" } else { "timestamp" };
 let tz: bool = (::std::mem::take(&mut yyframe[(5) - 1])).boolean;
 let value: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 let name = if tz { "timetz" } else { "time" };
-let mut t = ast::system_type_name(name, yyflocs[(1) - 1].first as i32);
+let mut t = Box::new(ast::system_type_name(name, yyflocs[(1) - 1].first as i32));
 t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 (yyval).typnam = t;
 }
@@ -53642,7 +53642,7 @@ t.typmods = vec![ast::make_int_const(value, yyflocs[(3) - 1].first as i32)];
 // C: 					$$->location = @1;
 let tz: bool = (::std::mem::take(&mut yyframe[(2) - 1])).boolean;
 let name = if tz { "timetz" } else { "time" };
-(yyval).typnam = ast::system_type_name(name, yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name(name, yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53651,7 +53651,7 @@ let name = if tz { "timetz" } else { "time" };
 
 // C: 					$$ = SystemTypeName("interval");
 // C: 					$$->location = @1;
-(yyval).typnam = ast::system_type_name("interval", yyflocs[(1) - 1].first as i32);
+(yyval).typnam = Box::new(ast::system_type_name("interval", yyflocs[(1) - 1].first as i32));
 }
                 }
 
@@ -53877,7 +53877,7 @@ YYERROR();
                                         {
 // C:  $$ = makeTypeCast($1, $3, @2);
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
-let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(3) - 1])).typnam;
+let ty: ast::TypeName = *(::std::mem::take(&mut yyframe[(3) - 1])).typnam;
 (yyval).node = ast::make_type_cast(arg, ty, yyflocs[(2) - 1].first as i32);
 }
                 }
@@ -55060,7 +55060,7 @@ let pred = crate::dialect::pg::actions::json_is_predicate(&mut yyframe, 1, ast::
                                 {
 // C:  $$ = makeTypeCast($1, $3, @2);
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
-let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(3) - 1])).typnam;
+let ty: ast::TypeName = *(::std::mem::take(&mut yyframe[(3) - 1])).typnam;
 (yyval).node = ast::make_type_cast(arg, ty, yyflocs[(2) - 1].first as i32);
 }
                 }
@@ -55737,7 +55737,7 @@ call.agg_star = true;
 let node: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 let within: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
 let filter: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
-let over: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(4) - 1])).windef;
+let over = (::std::mem::take(&mut yyframe[(4) - 1])).windef.map(|b| *b);
 let mut call = match node {
     ast::Node::FuncCall(call) => call,
     _ => {
@@ -56110,7 +56110,7 @@ let call = ast::make_func_call(
                                 {
 // C:  $$ = makeTypeCast($3, $5, @1);
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
-let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(5) - 1])).typnam;
+let ty: ast::TypeName = *(::std::mem::take(&mut yyframe[(5) - 1])).typnam;
 (yyval).node = ast::make_type_cast(arg, ty, yyflocs[(1) - 1].first as i32);
 }
                 }
@@ -56312,7 +56312,7 @@ let call = ast::make_func_call(
 // ExplicitCall），不是 TypeCast。类型名末段非 String（语法上不可达）
 // 显式拒绝，不静默。
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
-let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(5) - 1])).typnam;
+let ty: ast::TypeName = *(::std::mem::take(&mut yyframe[(5) - 1])).typnam;
 let name = match ty.names.last() {
     Some(ast::Node::String(name)) => name.clone(),
     _ => {
@@ -56712,7 +56712,7 @@ let standalone: ast::Node = (::std::mem::take(&mut yyframe[(6) - 1])).node;
 // 第十八片放行：XmlSerialize 独立节点（PG 16 形态）。
 let xmloption: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(4) - 1])).node;
-let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(6) - 1])).typnam;
+let ty: ast::TypeName = *(::std::mem::take(&mut yyframe[(6) - 1])).typnam;
 let indent: bool = (::std::mem::take(&mut yyframe[(7) - 1])).boolean;
 (yyval).node = ast::Node::XmlSerialize(Box::new(ast::XmlSerialize {
     xmloption: ast::XmlOptionType::from_code(xmloption),
@@ -56884,7 +56884,7 @@ let absent: bool = (::std::mem::take(&mut yyframe[(4) - 1])).boolean;
                 2137 => { // xml_attribute_list: xml_attribute_el/* "grammar/pg/adapted/gram_adapt.y":24617  */
                                                                                 {
 // C:  $$ = list_make1($1);
-let el: ast::ResTarget = (::std::mem::take(&mut yyframe[(1) - 1])).target;
+let el: ast::ResTarget = *(::std::mem::take(&mut yyframe[(1) - 1])).target;
 (yyval).list = vec![ast::Node::ResTarget(el)];
 }
                 }
@@ -56893,7 +56893,7 @@ let el: ast::ResTarget = (::std::mem::take(&mut yyframe[(1) - 1])).target;
                                                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-let el: ast::ResTarget = (::std::mem::take(&mut yyframe[(3) - 1])).target;
+let el: ast::ResTarget = *(::std::mem::take(&mut yyframe[(3) - 1])).target;
 list.push(ast::Node::ResTarget(el));
 (yyval).list = list;
 }
@@ -56911,7 +56911,7 @@ list.push(ast::Node::ResTarget(el));
 // 第十八片放行：XML 属性 = ResTarget{name, val}（XmlExpr.named_args 元素）。
 let val: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 let name: String = (::std::mem::take(&mut yyframe[(3) - 1])).str;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = Some(name);
 rt.val = Box::new(val);
 rt.location = yyflocs[(1) - 1].first as i32;
@@ -56929,7 +56929,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$->location = @1;
 
 let val: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.val = Box::new(val);
 rt.location = yyflocs[(1) - 1].first as i32;
 (yyval).target = rt;
@@ -57086,9 +57086,9 @@ let defs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
                 2161 => { // window_definition_list: window_definition/* "grammar/pg/adapted/gram_adapt.y":24796  */
                                                                                         {
 // C:  $$ = list_make1($1);
-let def: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(1) - 1])).windef;
+let def = (::std::mem::take(&mut yyframe[(1) - 1])).windef;
 match def {
-    Some(n) => (yyval).list = vec![ast::Node::WindowDef(Box::new(n))],
+    Some(n) => (yyval).list = vec![ast::Node::WindowDef(n)],
     None => {
         yyerror(&yyflocs[(1) - 1], "internal: empty window definition");
         YYERROR();
@@ -57102,9 +57102,9 @@ match def {
                                                                                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-let def: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(3) - 1])).windef;
+let def = (::std::mem::take(&mut yyframe[(3) - 1])).windef;
 match def {
-    Some(n) => list.push(ast::Node::WindowDef(Box::new(n))),
+    Some(n) => list.push(ast::Node::WindowDef(n)),
     None => {
         yyerror(&yyflocs[(1) - 1], "internal: empty window definition");
         YYERROR();
@@ -57123,7 +57123,7 @@ match def {
 // C: 					$$ = n;
 
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-let spec: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(3) - 1])).windef;
+let spec = (::std::mem::take(&mut yyframe[(3) - 1])).windef;
 match spec {
     Some(mut n) => {
         n.name = Some(name);
@@ -57142,7 +57142,7 @@ match spec {
                                 {
 // C:  $$ = $2;
 // OVER (…)：窗口定义直接来自 window_specification（name = NULL）。
-let spec: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(2) - 1])).windef;
+let spec = (::std::mem::take(&mut yyframe[(2) - 1])).windef;
 (yyval).windef = spec;
 }
                 }
@@ -57163,7 +57163,7 @@ let spec: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(2) - 1])).win
 // C: 					$$ = n;
 
 let name: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.name = Some(name);
 n.refname = None;
 n.partition_clause = Vec::new();
@@ -57204,16 +57204,16 @@ n.location = yyflocs[(2) - 1].first as i32;
 let refname: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
 let partition: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 let order: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(4) - 1])).list;
-let frame: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(5) - 1])).windef;
+let frame = (::std::mem::take(&mut yyframe[(5) - 1])).windef;
 let f = match frame {
     Some(f) => f,
     None => {
         yyerror(&yyflocs[(5) - 1], "internal: empty frame clause");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.name = None;
 n.refname = if refname.is_empty() { None } else { Some(refname) };
 n.partition_clause = partition;
@@ -57266,14 +57266,14 @@ let exprs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-let extent: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(2) - 1])).windef;
+let extent = (::std::mem::take(&mut yyframe[(2) - 1])).windef;
 let exclude: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 let mut n = match extent {
     Some(n) => n,
     None => {
         yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_RANGE;
@@ -57291,14 +57291,14 @@ n.frame_options |= exclude as i32;
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-let extent: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(2) - 1])).windef;
+let extent = (::std::mem::take(&mut yyframe[(2) - 1])).windef;
 let exclude: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 let mut n = match extent {
     Some(n) => n,
     None => {
         yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_ROWS;
@@ -57316,14 +57316,14 @@ n.frame_options |= exclude as i32;
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-let extent: Option<ast::WindowDef> = (::std::mem::take(&mut yyframe[(2) - 1])).windef;
+let extent = (::std::mem::take(&mut yyframe[(2) - 1])).windef;
 let exclude: i64 = (::std::mem::take(&mut yyframe[(3) - 1])).ival;
 let mut n = match extent {
     Some(n) => n,
     None => {
         yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_GROUPS;
@@ -57342,7 +57342,7 @@ n.frame_options |= exclude as i32;
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_DEFAULTS;
 n.start_offset = Box::new(ast::Node::Empty);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -57374,7 +57374,7 @@ let mut n = match (::std::mem::take(&mut yyframe[(1) - 1])).windef {
     None => {
         yyerror(&yyflocs[(1) - 1], "internal: empty frame bound");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 if n.frame_options & ast::FRAMEOPTION_START_UNBOUNDED_FOLLOWING != 0 {
@@ -57434,7 +57434,7 @@ let n1 = match (::std::mem::take(&mut yyframe[(2) - 1])).windef {
     None => {
         yyerror(&yyflocs[(2) - 1], "internal: empty frame bound");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 let n2 = match (::std::mem::take(&mut yyframe[(4) - 1])).windef {
@@ -57442,7 +57442,7 @@ let n2 = match (::std::mem::take(&mut yyframe[(4) - 1])).windef {
     None => {
         yyerror(&yyflocs[(4) - 1], "internal: empty frame bound");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 let mut frame_options = n1.frame_options;
@@ -57488,7 +57488,7 @@ out.end_offset = n2.start_offset;
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_UNBOUNDED_PRECEDING;
 n.start_offset = Box::new(ast::Node::Empty);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -57506,7 +57506,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_UNBOUNDED_FOLLOWING;
 n.start_offset = Box::new(ast::Node::Empty);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -57524,7 +57524,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_CURRENT_ROW;
 n.start_offset = Box::new(ast::Node::Empty);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -57543,7 +57543,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 // C: 					$$ = n;
 
 let offset: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_OFFSET_PRECEDING;
 n.start_offset = Box::new(offset);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -57562,7 +57562,7 @@ n.end_offset = Box::new(ast::Node::Empty);
 // C: 					$$ = n;
 
 let offset: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_OFFSET_FOLLOWING;
 n.start_offset = Box::new(offset);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -58799,7 +58799,7 @@ let absent: bool = (::std::mem::take(&mut yyframe[(5) - 1])).boolean;
                 2320 => { // target_list: target_el/* "grammar/pg/adapted/gram_adapt.y":26354  */
                                                                                                 {
 // C:  $$ = list_make1($1);
-(yyval).list = vec![ast::Node::ResTarget((::std::mem::take(&mut yyframe[(1) - 1])).target)];
+(yyval).list = vec![ast::Node::ResTarget(*(::std::mem::take(&mut yyframe[(1) - 1])).target)];
 }
                 }
 
@@ -58807,7 +58807,7 @@ let absent: bool = (::std::mem::take(&mut yyframe[(5) - 1])).boolean;
                                                                                 {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-let target: ast::ResTarget = (::std::mem::take(&mut yyframe[(3) - 1])).target;
+let target: ast::ResTarget = *(::std::mem::take(&mut yyframe[(3) - 1])).target;
 list.push(ast::Node::ResTarget(target));
 (yyval).list = list;
 }
@@ -58823,7 +58823,7 @@ list.push(ast::Node::ResTarget(target));
 // C: 					$$->location = @1;
 let expr: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 let alias: String = (::std::mem::take(&mut yyframe[(3) - 1])).str;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = Some(alias);
 rt.val = Box::new(expr);
 rt.location = yyflocs[(1) - 1].first as i32;
@@ -58841,7 +58841,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$->location = @1;
 let expr: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
 let alias: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = Some(alias);
 rt.val = Box::new(expr);
 rt.location = yyflocs[(1) - 1].first as i32;
@@ -58856,7 +58856,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 // C: 					$$->indirection = NIL;
 // C: 					$$->val = (Node *) $1;
 // C: 					$$->location = @1;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.val = Box::new((::std::mem::take(&mut yyframe[(1) - 1])).node);
 rt.location = yyflocs[(1) - 1].first as i32;
 (yyval).target = rt;
@@ -58879,7 +58879,7 @@ rt.location = yyflocs[(1) - 1].first as i32;
 let mut cr = ast::ColumnRef::default();
 cr.fields = vec![ast::Node::AStar];
 cr.location = yyflocs[(1) - 1].first as i32;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = None;
 rt.val = Box::new(ast::Node::ColumnRef(cr));
 rt.location = yyflocs[(1) - 1].first as i32;
@@ -58892,9 +58892,9 @@ rt.location = yyflocs[(1) - 1].first as i32;
 // C:  $$ = list_make1($1);
 // 上游 makeRangeVar 置 inh = true（本镜像的 qualified_name 不带该缺省，
 // 由消费侧补齐，见 relation_expr / insert_target 同款做法）。
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(1) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(1) - 1])).range;
 rv.inh = true;
-(yyval).list = vec![ast::Node::RangeVar(rv)];
+(yyval).list = vec![ast::Node::RangeVar(*rv)];
 }
                 }
 
@@ -58902,9 +58902,9 @@ rv.inh = true;
                                                                  {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
-let mut rv: ast::RangeVar = (::std::mem::take(&mut yyframe[(3) - 1])).range;
+let mut rv = (::std::mem::take(&mut yyframe[(3) - 1])).range;
 rv.inh = true;
-list.push(ast::Node::RangeVar(rv));
+list.push(ast::Node::RangeVar(*rv));
 (yyval).list = list;
 }
                 }
@@ -58914,7 +58914,7 @@ list.push(ast::Node::RangeVar(rv));
 
 // C: 					$$ = makeRangeVar(NULL, $1, @1);
 let relname: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
-let mut rv = ast::RangeVar::default();
+let mut rv = Box::<ast::RangeVar>::default();
 rv.relname = relname;
 rv.location = yyflocs[(1) - 1].first as i32;
 (yyval).range = rv;
@@ -58938,7 +58938,7 @@ for f in indirection {
         _ => bad = true,
     }
 }
-let mut rv = ast::RangeVar::default();
+let mut rv = Box::<ast::RangeVar>::default();
 rv.location = yyflocs[(1) - 1].first as i32;
 if bad {
     yyerror(&yyflocs[(1) - 1], "syntax error");
@@ -59162,7 +59162,7 @@ t.typmods = typmods;
 
 // C: 					$$ = makeStringConstCast($2, @2, $1);
 
-let ty: ast::TypeName = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
+let ty: ast::TypeName = *(::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 let sval: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
 (yyval).node = ast::make_string_const_cast(sval, yyflocs[(2) - 1].first as i32, ty);
 }
@@ -59176,7 +59176,7 @@ let sval: String = (::std::mem::take(&mut yyframe[(2) - 1])).str;
 // C: 					t->typmods = $3;
 // C: 					$$ = makeStringConstCast($2, @2, t);
 
-let mut t: ast::TypeName = (::std::mem::take(&mut yyframe[(1) - 1])).typnam;
+let mut t: ast::TypeName = *(::std::mem::take(&mut yyframe[(1) - 1])).typnam;
 let mods: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
 if !mods.is_empty() {
     yyerror(&yyflocs[(3) - 1], "INTERVAL field qualifiers are not supported");
