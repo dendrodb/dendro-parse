@@ -424,6 +424,51 @@ pub enum Node {
     LoadStmt(Box<LoadStmt>),
     /// `ALTER SYSTEM SET|RESET …`（`AlterSystemStmt`，第二十八片）。
     AlterSystemStmt(Box<AlterSystemStmt>),
+    // ---- 第二十九片：FDW / SERVER / USER MAPPING / IMPORT FOREIGN SCHEMA ----
+    /// `CREATE FOREIGN DATA WRAPPER …`（`CreateFdwStmt`，第二十九片）。
+    CreateFdwStmt(Box<CreateFdwStmt>),
+    /// `ALTER FOREIGN DATA WRAPPER …`（`AlterFdwStmt`，第二十九片）。
+    AlterFdwStmt(Box<AlterFdwStmt>),
+    /// `CREATE SERVER …`（`CreateForeignServerStmt`，第二十九片）。
+    CreateForeignServerStmt(Box<CreateForeignServerStmt>),
+    /// `ALTER SERVER …`（`AlterForeignServerStmt`，第二十九片）。
+    AlterForeignServerStmt(Box<AlterForeignServerStmt>),
+    /// `CREATE USER MAPPING …`（`CreateUserMappingStmt`，第二十九片）。
+    CreateUserMappingStmt(Box<CreateUserMappingStmt>),
+    /// `ALTER USER MAPPING …`（`AlterUserMappingStmt`，第二十九片）。
+    AlterUserMappingStmt(Box<AlterUserMappingStmt>),
+    /// `DROP USER MAPPING …`（`DropUserMappingStmt`，第二十九片）。
+    DropUserMappingStmt(Box<DropUserMappingStmt>),
+    /// 上游 gram.y 私有容器 `ImportQual`（`import_qualification` 产物，
+    /// 仅作为 `ImportForeignSchemaStmt` 的中间载体，第二十九片）。
+    ImportQual(Box<ImportQual>),
+    /// `IMPORT FOREIGN SCHEMA …`（`ImportForeignSchemaStmt`，第二十九片）。
+    ImportForeignSchemaStmt(Box<ImportForeignSchemaStmt>),
+    // ---- 第二十九片：PUBLICATION / SUBSCRIPTION 族 ----
+    /// `CREATE PUBLICATION …`（`CreatePublicationStmt`，第二十九片）。
+    CreatePublicationStmt(Box<CreatePublicationStmt>),
+    /// `ALTER PUBLICATION …`（`AlterPublicationStmt`，第二十九片）。
+    AlterPublicationStmt(Box<AlterPublicationStmt>),
+    /// `PublicationObjSpec`（`pub_obj_list` 元素，第二十九片）。
+    PublicationObjSpec(Box<PublicationObjSpec>),
+    /// `PublicationTable`（`PublicationObjSpec.pubtable` 载荷，第二十九片）。
+    PublicationTable(Box<PublicationTable>),
+    /// `CREATE SUBSCRIPTION …`（`CreateSubscriptionStmt`，第二十九片）。
+    CreateSubscriptionStmt(Box<CreateSubscriptionStmt>),
+    /// `ALTER SUBSCRIPTION …`（`AlterSubscriptionStmt`，第二十九片）。
+    AlterSubscriptionStmt(Box<AlterSubscriptionStmt>),
+    /// `DROP SUBSCRIPTION …`（`DropSubscriptionStmt`，第二十九片）。
+    DropSubscriptionStmt(Box<DropSubscriptionStmt>),
+    // ---- 第二十九片：ALTER EXTENSION 族 / DROP OWNED / REASSIGN OWNED ----
+    /// `ALTER EXTENSION … UPDATE`（`AlterExtensionStmt`，第二十九片）。
+    AlterExtensionStmt(Box<AlterExtensionStmt>),
+    /// `ALTER EXTENSION … ADD|DROP …`（`AlterExtensionContentsStmt`，
+    /// 第二十九片）。
+    AlterExtensionContentsStmt(Box<AlterExtensionContentsStmt>),
+    /// `DROP OWNED BY …`（`DropOwnedStmt`，第二十九片）。
+    DropOwnedStmt(Box<DropOwnedStmt>),
+    /// `REASSIGN OWNED BY … TO …`（`ReassignOwnedStmt`，第二十九片）。
+    ReassignOwnedStmt(Box<ReassignOwnedStmt>),
 }
 
 impl Node {
@@ -4864,6 +4909,388 @@ pub struct AlterSystemStmt {
     pub setstmt: Box<Node>,
 }
 
+// ---- 第二十九片：FDW / SERVER / USER MAPPING / IMPORT FOREIGN SCHEMA ----
+
+/// PG `CreateFdwStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateFdwStmt {
+    /// `fdwname`。
+    pub fdwname: String,
+    /// `func_options`（`fdw_options` / `opt_fdw_options` 的 `DefElem`
+    /// 列表——`handler`/`validator` 两键；缺省为空列表 = 上游 NIL）。
+    pub func_options: Vec<Node>,
+    /// `options`（`OPTIONS (generic_option_list)`；缺省为空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+}
+
+/// PG `AlterFdwStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十九片）。
+/// `ALTER FDW name fdw_options` 形态（无 `OPTIONS`）的 `options` 同为
+/// 空列表（上游 NIL）——与 `opt_fdw_options` 空形态同 AST（上游同）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterFdwStmt {
+    /// `fdwname`。
+    pub fdwname: String,
+    /// `func_options`（`handler`/`validator` 的 `DefElem` 列表）。
+    pub func_options: Vec<Node>,
+    /// `options`（`alter_generic_options`，`DefElem` 列表）。
+    pub options: Vec<Node>,
+}
+
+/// PG `CreateForeignServerStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateForeignServerStmt {
+    /// `servername`。
+    pub servername: String,
+    /// `servertype`（`TYPE 't'`；缺省为 `None`，上游 NULL——
+    /// `<str>` 空串占位还原 `None`）。
+    pub servertype: Option<String>,
+    /// `version`（`VERSION 'v'`；`VERSION NULL` 与缺省同为 `None`，上游 NULL）。
+    pub version: Option<String>,
+    /// `fdwname`。
+    pub fdwname: String,
+    /// `options`（`OPTIONS (…)`；缺省为空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+    /// `if_not_exists`（`IF NOT EXISTS`）。
+    pub if_not_exists: bool,
+}
+
+/// PG `AlterForeignServerStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterForeignServerStmt {
+    /// `servername`。
+    pub servername: String,
+    /// `version`（`VERSION 'v'`；`VERSION NULL` 为 `None`，上游 NULL）。
+    pub version: Option<String>,
+    /// `has_version`（是否书写 `VERSION` 子句——区分 `VERSION NULL`
+    /// 与省略形态的语法痕迹，上游同名字段）。
+    pub has_version: bool,
+    /// `options`（`alter_generic_options`；无 `OPTIONS` 形态为空列表 =
+    /// 上游 NIL）。
+    pub options: Vec<Node>,
+}
+
+/// PG `CreateUserMappingStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateUserMappingStmt {
+    /// `user`（`auth_ident`：`RoleSpec`）。
+    pub user: Box<RoleSpec>,
+    /// `servername`。
+    pub servername: String,
+    /// `options`（`OPTIONS (…)`；缺省为空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+    /// `if_not_exists`（`IF NOT EXISTS`）。
+    pub if_not_exists: bool,
+}
+
+/// PG `AlterUserMappingStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterUserMappingStmt {
+    /// `user`（`auth_ident`：`RoleSpec`）。
+    pub user: Box<RoleSpec>,
+    /// `servername`。
+    pub servername: String,
+    /// `options`（`alter_generic_options`，`DefElem` 列表）。
+    pub options: Vec<Node>,
+}
+
+/// PG `DropUserMappingStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片；无 drop behavior——上游同，SQL 标准无此选项）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropUserMappingStmt {
+    /// `user`（`auth_ident`：`RoleSpec`）。
+    pub user: Box<RoleSpec>,
+    /// `servername`。
+    pub servername: String,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+}
+
+/// PG `ImportForeignSchemaType`（判别值与上游枚举顺序一致：
+/// `FDW_IMPORT_SCHEMA_ALL/LIMIT_TO/EXCEPT`；经既有 `<ival>` 通道传递，
+/// D-42 口径）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImportForeignSchemaType {
+    /// `FDW_IMPORT_SCHEMA_ALL`（无限定形态）。
+    #[default]
+    All,
+    /// `FDW_IMPORT_SCHEMA_LIMIT_TO`（只导入列出的表）。
+    LimitTo,
+    /// `FDW_IMPORT_SCHEMA_EXCEPT`（排除列出的表）。
+    Except,
+}
+
+impl ImportForeignSchemaType {
+    /// 上游判别值（供 `<ival>` 通道）。
+    pub fn code(self) -> i64 {
+        match self {
+            ImportForeignSchemaType::All => 0,
+            ImportForeignSchemaType::LimitTo => 1,
+            ImportForeignSchemaType::Except => 2,
+        }
+    }
+
+    /// 判别值 → 枚举。
+    pub fn from_code(code: i64) -> Self {
+        match code {
+            1 => ImportForeignSchemaType::LimitTo,
+            2 => ImportForeignSchemaType::Except,
+            _ => ImportForeignSchemaType::All,
+        }
+    }
+}
+
+/// 上游 gram.y 私有容器 `ImportQual`（`type` + `table_names`；本仓镜像为
+/// `Node` 变体承载——`import_qualification` 经既有 `<node>` 通道传递，
+/// D-42 口径）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImportQual {
+    /// `type`。
+    pub list_type: ImportForeignSchemaType,
+    /// `table_names`（`relation_expr_list`，`RangeVar` 列表；ALL 形态为空）。
+    pub table_names: Vec<Node>,
+}
+
+/// PG `ImportForeignSchemaStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImportForeignSchemaStmt {
+    /// `server_name`。
+    pub server_name: String,
+    /// `remote_schema`。
+    pub remote_schema: String,
+    /// `local_schema`。
+    pub local_schema: String,
+    /// `list_type`。
+    pub list_type: ImportForeignSchemaType,
+    /// `table_list`（`relation_expr_list`，`RangeVar` 列表；ALL 形态为空）。
+    pub table_list: Vec<Node>,
+    /// `options`（`OPTIONS (…)`；缺省为空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+}
+
+// ---- 第二十九片：PUBLICATION 族 ---------------------------------------------
+
+/// PG `PublicationObjSpecType`（判别值与上游枚举顺序一致：
+/// CONTINUATION/TABLE/TABLES_IN_SCHEMA/TABLES_IN_CUR_SCHEMA）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PublicationObjSpecType {
+    /// `PUBLICATIONOBJ_CONTINUATION`（无关键字前缀的续接对象；
+    /// `preprocess_pubobj_list` 镜像会按前驱类型改写）。
+    #[default]
+    Continuation,
+    /// `PUBLICATIONOBJ_TABLE`。
+    Table,
+    /// `PUBLICATIONOBJ_TABLES_IN_SCHEMA`。
+    TablesInSchema,
+    /// `PUBLICATIONOBJ_TABLES_IN_CUR_SCHEMA`。
+    TablesInCurSchema,
+}
+
+/// PG `PublicationTable`（`parsenodes.h` REL_16_16 全字段镜像，第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PublicationTable {
+    /// `relation`。
+    pub relation: RangeVar,
+    /// `columns`（`opt_column_list`，列名 `Node::String` 列表）。
+    pub columns: Vec<Node>,
+    /// `whereClause`（`OptWhereClause`；无为 `Node::Empty`，上游 NULL）。
+    pub where_clause: Box<Node>,
+}
+
+/// PG `PublicationObjSpec`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片；仅作为 `pub_obj_list` 元素出现）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PublicationObjSpec {
+    /// `pubobjtype`。
+    pub pubobjtype: PublicationObjSpecType,
+    /// `name`（TABLES IN SCHEMA 形态的 schema 名；其余为 `None`，上游 NULL）。
+    pub name: Option<String>,
+    /// `pubtable`（TABLE 形态；schema 形态为 `None`，上游 NULL）。
+    pub pubtable: Option<Box<PublicationTable>>,
+    /// `location`（`TABLE relation_expr …` 与 `extended_relation_expr` 臂
+    /// 不设置 → 0；续接臂 = 对象名位置——canonical unparse 依此还原
+    /// `TABLE` 关键字前缀的有无）。
+    pub location: i32,
+}
+
+/// PG `AlterPublicationAction`（判别值与上游枚举顺序一致；`SET definition`
+/// 形态不设置 action（上游 0），镜像为 `None`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlterPublicationAction {
+    /// `AP_AddObjects`（`ADD pub_obj_list`）。
+    #[default]
+    AddObjects,
+    /// `AP_DropObjects`（`DROP pub_obj_list`）。
+    DropObjects,
+    /// `AP_SetObjects`（`SET pub_obj_list`）。
+    SetObjects,
+}
+
+/// PG `CreatePublicationStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreatePublicationStmt {
+    /// `pubname`。
+    pub pubname: String,
+    /// `options`（`opt_definition` 的 `DefElem` 列表；缺省为空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+    /// `pubobjects`（`pub_obj_list`，`PublicationObjSpec` 列表；已经过
+    /// `preprocess_pubobj_list` 镜像改写）。
+    pub pubobjects: Vec<Node>,
+    /// `for_all_tables`（`FOR ALL TABLES`）。
+    pub for_all_tables: bool,
+}
+
+/// PG `AlterPublicationStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterPublicationStmt {
+    /// `pubname`。
+    pub pubname: String,
+    /// `action`（对象族三形态；`SET definition` 形态为 `None`——上游 0）。
+    pub action: Option<AlterPublicationAction>,
+    /// `options`（`SET definition` 形态的 `DefElem` 列表；对象族形态为空
+    /// 列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+    /// `pubobjects`（对象族三形态的 `PublicationObjSpec` 列表；已经过
+    /// `preprocess_pubobj_list` 镜像改写；`SET definition` 形态为空列表）。
+    pub pubobjects: Vec<Node>,
+}
+
+// ---- 第二十九片：SUBSCRIPTION 族 --------------------------------------------
+
+/// PG `AlterSubscriptionType`（判别值与上游枚举顺序一致：
+/// OPTIONS/CONNECTION/SKIP/ENABLED/SET_PUBLICATION/ADD_PUBLICATION/
+/// DROP_PUBLICATION/REFRESH；`ENABLE`/`DISABLE` 两语法形态同为
+/// `Enabled`，以 options 的 `enabled` 布尔 `DefElem` 区分——上游同）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlterSubscriptionType {
+    /// `ALTER_SUBSCRIPTION_OPTIONS`（`SET definition`）。
+    #[default]
+    Options,
+    /// `ALTER_SUBSCRIPTION_CONNECTION`（`CONNECTION 's'`）。
+    Connection,
+    /// `ALTER_SUBSCRIPTION_SKIP`（`SKIP definition`）。
+    Skip,
+    /// `ALTER_SUBSCRIPTION_ENABLED`（`ENABLE`/`DISABLE`）。
+    Enabled,
+    /// `ALTER_SUBSCRIPTION_SET_PUBLICATION`。
+    SetPublication,
+    /// `ALTER_SUBSCRIPTION_ADD_PUBLICATION`。
+    AddPublication,
+    /// `ALTER_SUBSCRIPTION_DROP_PUBLICATION`。
+    DropPublication,
+    /// `ALTER_SUBSCRIPTION_REFRESH`。
+    Refresh,
+}
+
+/// PG `CreateSubscriptionStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateSubscriptionStmt {
+    /// `subname`。
+    pub subname: String,
+    /// `conninfo`（`CONNECTION Sconst`）。
+    pub conninfo: String,
+    /// `publication`（`name_list`，`Node::String` 列表）。
+    pub publication: Vec<Node>,
+    /// `options`（`opt_definition` 的 `DefElem` 列表；缺省为空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+}
+
+/// PG `AlterSubscriptionStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterSubscriptionStmt {
+    /// `kind`。
+    pub kind: AlterSubscriptionType,
+    /// `subname`。
+    pub subname: String,
+    /// `conninfo`（`CONNECTION` 形态；其余为 `None`，上游 NULL）。
+    pub conninfo: Option<String>,
+    /// `publication`（ADD/DROP/SET PUBLICATION 形态的 `name_list`）。
+    pub publication: Vec<Node>,
+    /// `options`（SET/SKIP/REFRESH/PUBLICATION 族/ENABLED 形态的 `DefElem`
+    /// 列表；CONNECTION 形态为空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+}
+
+/// PG `DropSubscriptionStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropSubscriptionStmt {
+    /// `subname`。
+    pub subname: String,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+    /// `behavior`。
+    pub behavior: DropBehavior,
+}
+
+// ---- 第二十九片：ALTER EXTENSION 族 / DROP OWNED / REASSIGN OWNED ----
+
+/// PG `AlterExtensionStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterExtensionStmt {
+    /// `extname`。
+    pub extname: String,
+    /// `options`（`alter_extension_opt_list`，`DefElem` 列表；
+    /// `TO 'v'` = `DefElem("new_version", String)`；缺省为空列表 = 上游 NIL）。
+    pub options: Vec<Node>,
+}
+
+/// 上游 `AlterExtensionContentsStmt.action`（`char`：`+1 = add`，
+/// `-1 = drop`；`add_drop` 经既有 `<ival>` 通道传递 +1/-1，D-42 口径）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlterExtensionAction {
+    /// `+1`（`ADD`）。
+    #[default]
+    Add,
+    /// `-1`（`DROP`）。
+    Drop,
+}
+
+/// PG `AlterExtensionContentsStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十九片；`object` 形状随 `objtype` 而定——裸名 `Node::String` /
+/// any_name `Node::List` / 函数族 `Node::ObjectWithArgs` /
+/// CAST+TRANSFORM `Node::List`（元素为 TypeName / [TypeName, String]）/
+/// DOMAIN+TYPE `Node::TypeName` / OPERATOR CLASS|FAMILY
+/// `Node::List`（首位 = access method 名）——上游同形）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterExtensionContentsStmt {
+    /// `extname`。
+    pub extname: String,
+    /// `action`。
+    pub action: AlterExtensionAction,
+    /// `objtype`。
+    pub objtype: ObjectType,
+    /// `object`。
+    pub object: Box<Node>,
+}
+
+/// PG `DropOwnedStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropOwnedStmt {
+    /// `roles`（`role_list`，`RoleSpec` 节点列表）。
+    pub roles: Vec<Node>,
+    /// `behavior`。
+    pub behavior: DropBehavior,
+}
+
+/// PG `ReassignOwnedStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十九片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReassignOwnedStmt {
+    /// `roles`（`role_list`，`RoleSpec` 节点列表）。
+    pub roles: Vec<Node>,
+    /// `newrole`（`TO RoleSpec`）。
+    pub newrole: Box<RoleSpec>,
+}
+
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
     let mut c = AConst::default();
@@ -4886,6 +5313,19 @@ pub fn make_def_elem(defname: &str, arg: Node, location: i32) -> Node {
         defname: defname.to_string(),
         arg: Box::new(arg),
         defaction: DefElemAction::Unspec,
+        location,
+    }))
+}
+
+/// 上游 `makeDefElemExtended(nameSpace, name, arg, defaction, location)`
+/// （第二十九片：`alter_generic_option_elem` 的 `DROP generic_option_name`
+/// 臂；本仓 `defnamespace` 恒 `None`，与上游传 NULL 一致）。
+pub fn make_def_elem_extended(defname: &str, arg: Node, defaction: DefElemAction, location: i32) -> Node {
+    Node::DefElem(Box::new(DefElem {
+        defnamespace: None,
+        defname: defname.to_string(),
+        arg: Box::new(arg),
+        defaction,
         location,
     }))
 }
@@ -5296,7 +5736,31 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::ReindexStmt(_)
         | Node::CheckPointStmt
         | Node::LoadStmt(_)
-        | Node::AlterSystemStmt(_) => false,
+        | Node::AlterSystemStmt(_)
+        // 第二十九片：FDW/SERVER/USER MAPPING/SUBSCRIPTION/PUBLICATION/
+        // EXTENSION/OWNED 族——DDL 载体；PUBLICATION 的 WHERE 条件属发布
+        // 行过滤（不引用 FROM 关系），其余子节点为名字/选项列表，均不参与
+        // 查询体自引用检测。
+        | Node::CreateFdwStmt(_)
+        | Node::AlterFdwStmt(_)
+        | Node::CreateForeignServerStmt(_)
+        | Node::AlterForeignServerStmt(_)
+        | Node::CreateUserMappingStmt(_)
+        | Node::AlterUserMappingStmt(_)
+        | Node::DropUserMappingStmt(_)
+        | Node::ImportQual(_)
+        | Node::ImportForeignSchemaStmt(_)
+        | Node::CreatePublicationStmt(_)
+        | Node::AlterPublicationStmt(_)
+        | Node::PublicationObjSpec(_)
+        | Node::PublicationTable(_)
+        | Node::CreateSubscriptionStmt(_)
+        | Node::AlterSubscriptionStmt(_)
+        | Node::DropSubscriptionStmt(_)
+        | Node::AlterExtensionStmt(_)
+        | Node::AlterExtensionContentsStmt(_)
+        | Node::DropOwnedStmt(_)
+        | Node::ReassignOwnedStmt(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

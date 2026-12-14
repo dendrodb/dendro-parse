@@ -4541,3 +4541,696 @@ pub fn alter_system(frame: &mut Frame, setstmt_slot: usize) -> Node {
         setstmt: Box::new(node_at(frame, setstmt_slot)),
     }))
 }
+
+// ---- 第二十九片：FDW / SERVER / USER MAPPING / IMPORT FOREIGN SCHEMA ----
+
+/// `generic_option_elem`（`makeDefElem($1, $2, @1)`；选项名来自 `<str>` 槽）。
+pub fn generic_option_elem(frame: &mut Frame, name_slot: usize, arg_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    let arg = node_at(frame, arg_slot);
+    ast::make_def_elem(&name, arg, loc)
+}
+
+/// `alter_generic_option_elem` 的 `SET generic_option_elem` /
+/// `ADD generic_option_elem` 臂（`$$ = $2; $$->defaction = DEFELEM_SET|ADD;`）。
+pub fn generic_option_action(frame: &mut Frame, elem_slot: usize, action: ast::DefElemAction) -> Node {
+    let mut node = node_at(frame, elem_slot);
+    if let Node::DefElem(d) = &mut node {
+        d.defaction = action;
+    }
+    node
+}
+
+/// `alter_generic_option_elem` 的 `DROP generic_option_name` 臂
+/// （`makeDefElemExtended(NULL, $2, NULL, DEFELEM_DROP, @2)`）。
+pub fn generic_option_drop(frame: &mut Frame, name_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    ast::make_def_elem_extended(&name, Node::Empty, ast::DefElemAction::Drop, loc)
+}
+
+/// `fdw_option`（`HANDLER|VALIDATOR handler_name` / `NO HANDLER|VALIDATOR`；
+/// `makeDefElem("handler"|"validator", $2|NULL, @1)`）。
+pub fn fdw_option(frame: &mut Frame, defname: &str, arg_slot: Option<usize>, loc: i32) -> Node {
+    // handler_name 走既有 <list> 通道——arg = `Node::List(handler_name)`。
+    let arg = match arg_slot {
+        Some(s) => Node::List(list_at(frame, s)),
+        None => Node::Empty,
+    };
+    ast::make_def_elem(defname, arg, loc)
+}
+
+/// `CreateFdwStmt`（`fdwname` + `opt_fdw_options` + `create_generic_options`）。
+pub fn create_fdw(frame: &mut Frame, name_slot: usize, func_opts_slot: usize, opts_slot: usize) -> Node {
+    Node::CreateFdwStmt(Box::new(ast::CreateFdwStmt {
+        fdwname: str_at(frame, name_slot),
+        func_options: list_at(frame, func_opts_slot),
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `AlterFdwStmt`（两形态：有/无 `alter_generic_options`；无 OPTIONS 形态
+/// options = NIL = 空列表，上游同）。
+pub fn alter_fdw(
+    frame: &mut Frame,
+    name_slot: usize,
+    func_opts_slot: usize,
+    opts_slot: Option<usize>,
+) -> Node {
+    Node::AlterFdwStmt(Box::new(ast::AlterFdwStmt {
+        fdwname: str_at(frame, name_slot),
+        func_options: list_at(frame, func_opts_slot),
+        options: match opts_slot {
+            Some(s) => list_at(frame, s),
+            None => Vec::new(),
+        },
+    }))
+}
+
+/// `opt_type` / `foreign_server_version` / `opt_foreign_server_version` 的
+/// 空串 → `None` 归一（`<str>` 空串占位承载上游 NULL）。
+fn opt_str(v: String) -> Option<String> {
+    if v.is_empty() {
+        None
+    } else {
+        Some(v)
+    }
+}
+
+/// `CreateForeignServerStmt`（两形态：有/无 `IF NOT EXISTS`）。
+pub fn create_server(
+    frame: &mut Frame,
+    name_slot: usize,
+    type_slot: usize,
+    version_slot: usize,
+    fdw_slot: usize,
+    opts_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    let servertype = opt_str(str_at(frame, type_slot));
+    let version = opt_str(str_at(frame, version_slot));
+    Node::CreateForeignServerStmt(Box::new(ast::CreateForeignServerStmt {
+        servername: str_at(frame, name_slot),
+        servertype,
+        version,
+        fdwname: str_at(frame, fdw_slot),
+        options: list_at(frame, opts_slot),
+        if_not_exists,
+    }))
+}
+
+/// `AlterForeignServerStmt`（三形态：VERSION+OPTIONS / VERSION / OPTIONS；
+/// `has_version` 记录 `VERSION` 子句的书写痕迹）。
+pub fn alter_server(
+    frame: &mut Frame,
+    name_slot: usize,
+    version_slot: Option<usize>,
+    opts_slot: Option<usize>,
+    has_version: bool,
+) -> Node {
+    Node::AlterForeignServerStmt(Box::new(ast::AlterForeignServerStmt {
+        servername: str_at(frame, name_slot),
+        version: version_slot.map(|s| opt_str(str_at(frame, s))).flatten(),
+        has_version,
+        options: match opts_slot {
+            Some(s) => list_at(frame, s),
+            None => Vec::new(),
+        },
+    }))
+}
+
+/// `CreateUserMappingStmt`（两形态：有/无 `IF NOT EXISTS`）。
+pub fn create_user_mapping(
+    frame: &mut Frame,
+    user_slot: usize,
+    server_slot: usize,
+    opts_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    Node::CreateUserMappingStmt(Box::new(ast::CreateUserMappingStmt {
+        user: Box::new(match node_at(frame, user_slot) {
+            Node::RoleSpec(r) => r,
+            _ => ast::RoleSpec::default(),
+        }),
+        servername: str_at(frame, server_slot),
+        options: list_at(frame, opts_slot),
+        if_not_exists,
+    }))
+}
+
+/// `DropUserMappingStmt`（两形态：有/无 `IF EXISTS`）。
+pub fn drop_user_mapping(frame: &mut Frame, user_slot: usize, server_slot: usize, missing_ok: bool) -> Node {
+    Node::DropUserMappingStmt(Box::new(ast::DropUserMappingStmt {
+        user: Box::new(match node_at(frame, user_slot) {
+            Node::RoleSpec(r) => r,
+            _ => ast::RoleSpec::default(),
+        }),
+        servername: str_at(frame, server_slot),
+        missing_ok,
+    }))
+}
+
+/// `AlterUserMappingStmt`。
+pub fn alter_user_mapping(frame: &mut Frame, user_slot: usize, server_slot: usize, opts_slot: usize) -> Node {
+    Node::AlterUserMappingStmt(Box::new(ast::AlterUserMappingStmt {
+        user: Box::new(match node_at(frame, user_slot) {
+            Node::RoleSpec(r) => r,
+            _ => ast::RoleSpec::default(),
+        }),
+        servername: str_at(frame, server_slot),
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `import_qualification_type`（`LIMIT TO` = 1 / `EXCEPT` = 2，
+/// 上游 `FDW_IMPORT_SCHEMA_*` 判别值经 `<ival>` 通道，D-42 口径）。
+pub fn import_qualification_type(code: i64) -> i64 {
+    code
+}
+
+/// `import_qualification`（限定形态 / ALL 空形态——上游 `ImportQual`
+/// 容器镜像为 `Node::ImportQual`）。
+pub fn import_qual(frame: &mut Frame, type_code: i64, list_slot: Option<usize>) -> Node {
+    Node::ImportQual(Box::new(ast::ImportQual {
+        list_type: ast::ImportForeignSchemaType::from_code(type_code),
+        table_names: match list_slot {
+            Some(s) => list_at(frame, s),
+            None => Vec::new(),
+        },
+    }))
+}
+
+/// `ImportForeignSchemaStmt`（拆 `ImportQual` 中间容器 → `list_type` +
+/// `table_list`，上游同形）。
+pub fn import_foreign_schema(
+    frame: &mut Frame,
+    remote_slot: usize,
+    qual_slot: usize,
+    server_slot: usize,
+    local_slot: usize,
+    opts_slot: usize,
+) -> Node {
+    let qual = match node_at(frame, qual_slot) {
+        Node::ImportQual(q) => *q,
+        _ => ast::ImportQual::default(),
+    };
+    Node::ImportForeignSchemaStmt(Box::new(ast::ImportForeignSchemaStmt {
+        server_name: str_at(frame, server_slot),
+        remote_schema: str_at(frame, remote_slot),
+        local_schema: str_at(frame, local_slot),
+        list_type: qual.list_type,
+        table_list: qual.table_names,
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+// ---- 第二十九片：PUBLICATION 族 ---------------------------------------------
+
+/// `preprocess_pubobj_list` 镜像（上游 gram.y 静态函数，REL_16_16 全语义）：
+/// 续接对象按前驱类型改写；TABLE 形态裸名转 `PublicationTable`
+/// （`makeRangeVar(NULL, name, loc)`，inh = true）；schema 形态按
+/// name/pubtable 有无精化；错误文案照录上游 errmsg。
+pub fn preprocess_pubobj_list(objs: Vec<Node>) -> Result<Vec<Node>, (&'static str, i32)> {
+    let mut prev_type = ast::PublicationObjSpecType::Continuation;
+    let mut out = Vec::with_capacity(objs.len());
+    for node in objs {
+        let mut obj = match node {
+            Node::PublicationObjSpec(p) => *p,
+            // 语法保证元素形状；防御分支同文案拒绝。
+            _ => return Err(("invalid publication object list", 0)),
+        };
+        if obj.pubobjtype == ast::PublicationObjSpecType::Continuation && prev_type == ast::PublicationObjSpecType::Continuation {
+            // 首元素（或双续接）= 上游 ereport "invalid publication object list"。
+            return Err(("invalid publication object list", obj.location));
+        }
+        if obj.pubobjtype == ast::PublicationObjSpecType::Continuation {
+            obj.pubobjtype = prev_type;
+        }
+        match obj.pubobjtype {
+            ast::PublicationObjSpecType::Table => {
+                if obj.name.is_none() && obj.pubtable.is_none() {
+                    return Err(("invalid table name", obj.location));
+                }
+                if let Some(name) = obj.name.take() {
+                    // 裸名转 PublicationTable（makeRangeVar：inh = true）。
+                    let mut rv = ast::RangeVar::default();
+                    rv.relname = name;
+                    rv.inh = true;
+                    rv.location = obj.location;
+                    obj.pubtable = Some(Box::new(ast::PublicationTable {
+                        relation: rv,
+                        columns: Vec::new(),
+                        where_clause: Box::new(Node::Empty),
+                    }));
+                }
+            }
+            ast::PublicationObjSpecType::TablesInSchema | ast::PublicationObjSpecType::TablesInCurSchema => {
+                if let Some(pt) = &obj.pubtable {
+                    if !pt.where_clause.is_empty() {
+                        return Err(("WHERE clause not allowed for schema", obj.location));
+                    }
+                    if !pt.columns.is_empty() {
+                        return Err(("column specification not allowed for schema", obj.location));
+                    }
+                }
+                // 按 name/pubtable 有无精化 schema 形态（上游注释照录）。
+                if obj.name.is_some() {
+                    obj.pubobjtype = ast::PublicationObjSpecType::TablesInSchema;
+                } else if obj.pubtable.is_none() {
+                    obj.pubobjtype = ast::PublicationObjSpecType::TablesInCurSchema;
+                } else {
+                    return Err(("invalid schema name", obj.location));
+                }
+            }
+            ast::PublicationObjSpecType::Continuation => unreachable!("continuation already resolved"),
+        }
+        prev_type = obj.pubobjtype;
+        out.push(Node::PublicationObjSpec(Box::new(obj)));
+    }
+    Ok(out)
+}
+
+/// `PublicationObjSpec: TABLE relation_expr opt_column_list OptWhereClause`
+/// （pubobjtype = TABLE，location 不设置 = 0——canonical unparse 依此还原
+/// `TABLE` 前缀）。
+pub fn pub_obj_table(frame: &mut Frame, rel_slot: usize, cols_slot: usize, where_slot: usize) -> Node {
+    let relation = range_at(frame, rel_slot);
+    let columns = list_at(frame, cols_slot);
+    let where_clause = node_at(frame, where_slot);
+    Node::PublicationObjSpec(Box::new(ast::PublicationObjSpec {
+        pubobjtype: ast::PublicationObjSpecType::Table,
+        name: None,
+        pubtable: Some(Box::new(ast::PublicationTable {
+            relation,
+            columns,
+            where_clause: Box::new(where_clause),
+        })),
+        location: 0,
+    }))
+}
+
+/// `PublicationObjSpec: TABLES IN SCHEMA ColId`。
+pub fn pub_obj_tables_in_schema(frame: &mut Frame, name_slot: usize, loc: i32) -> Node {
+    let name = str_at(frame, name_slot);
+    Node::PublicationObjSpec(Box::new(ast::PublicationObjSpec {
+        pubobjtype: ast::PublicationObjSpecType::TablesInSchema,
+        name: Some(name),
+        pubtable: None,
+        location: loc,
+    }))
+}
+
+/// `PublicationObjSpec: ColId [indirection] opt_column_list OptWhereClause`
+/// 续接臂——有列清单/条件或带 indirection 时建 `PublicationTable`
+/// （`makeRangeVar` / `makeRangeVarFromQualifiedName` 镜像），否则只留名。
+pub fn pub_obj_continuation(
+    frame: &mut Frame,
+    name_slot: usize,
+    ind_slot: Option<usize>,
+    cols_slot: usize,
+    where_slot: usize,
+    loc: i32,
+) -> Result<Node, (&'static str, i32)> {
+    let name = str_at(frame, name_slot);
+    let columns = list_at(frame, cols_slot);
+    let where_clause = node_at(frame, where_slot);
+    let has_decor = !columns.is_empty() || !where_clause.is_empty() || ind_slot.is_some();
+    let mut obj = ast::PublicationObjSpec {
+        pubobjtype: ast::PublicationObjSpecType::Continuation,
+        name: None,
+        pubtable: None,
+        location: loc,
+    };
+    if has_decor {
+        let relation = match ind_slot {
+            None => {
+                let mut rv = ast::RangeVar::default();
+                rv.relname = name;
+                rv.inh = true;
+                rv.location = loc;
+                rv
+            }
+            Some(slot) => {
+                // makeRangeVarFromQualifiedName 镜像（check_qualified_name：
+                // 下标/'*' 一律 syntax error；长度 1..=3 分派）。
+                let indirection = list_at(frame, slot);
+                let mut parts = vec![name];
+                for f in &indirection {
+                    match f {
+                        Node::String(s) => parts.push(s.clone()),
+                        // '[' a_expr ']' / '*' 等非 String 元素：上游
+                        // check_qualified_name 直接 parser_yyerror("syntax error")。
+                        _ => return Err(("syntax error", loc)),
+                    }
+                }
+                let mut rv = ast::RangeVar::default();
+                rv.location = loc;
+                match parts.len() {
+                    1 => rv.relname = parts.pop().unwrap_or_default(),
+                    2 => {
+                        rv.relname = parts.pop().unwrap_or_default();
+                        rv.schemaname = Some(parts.pop().unwrap_or_default());
+                    }
+                    3 => {
+                        rv.relname = parts.pop().unwrap_or_default();
+                        rv.schemaname = Some(parts.pop().unwrap_or_default());
+                        rv.catalogname = Some(parts.pop().unwrap_or_default());
+                    }
+                    _ => {
+                        // 上游：“improper qualified name (too many dotted names)”。
+                        return Err(("improper qualified name (too many dotted names)", loc));
+                    }
+                }
+                rv
+            }
+        };
+        obj.pubtable = Some(Box::new(ast::PublicationTable {
+            relation,
+            columns,
+            where_clause: Box::new(where_clause),
+        }));
+    } else {
+        obj.name = Some(name);
+    }
+    Ok(Node::PublicationObjSpec(Box::new(obj)))
+}
+
+/// `PublicationObjSpec: extended_relation_expr opt_column_list OptWhereClause`
+/// 续接臂（`tbl *` / `ONLY tbl` / `ONLY (tbl)`；location 不设置 = 0）。
+pub fn pub_obj_continuation_extended(frame: &mut Frame, rel_slot: usize, cols_slot: usize, where_slot: usize) -> Node {
+    let relation = range_at(frame, rel_slot);
+    let columns = list_at(frame, cols_slot);
+    let where_clause = node_at(frame, where_slot);
+    Node::PublicationObjSpec(Box::new(ast::PublicationObjSpec {
+        pubobjtype: ast::PublicationObjSpecType::Continuation,
+        name: None,
+        pubtable: Some(Box::new(ast::PublicationTable {
+            relation,
+            columns,
+            where_clause: Box::new(where_clause),
+        })),
+        location: 0,
+    }))
+}
+
+/// `PublicationObjSpec: CURRENT_SCHEMA` / `TABLES IN SCHEMA CURRENT_SCHEMA`
+/// 续接/关键字臂共用。
+pub fn pub_obj_current_schema(in_schema: bool, loc: i32) -> Node {
+    Node::PublicationObjSpec(Box::new(ast::PublicationObjSpec {
+        pubobjtype: if in_schema {
+            ast::PublicationObjSpecType::TablesInCurSchema
+        } else {
+            ast::PublicationObjSpecType::Continuation
+        },
+        name: None,
+        pubtable: None,
+        location: loc,
+    }))
+}
+
+/// `CreatePublicationStmt`（三形态：无 FOR / FOR ALL TABLES / FOR
+/// pub_obj_list；后两者经 `preprocess_pubobj_list` 镜像改写）。
+pub fn create_publication(
+    frame: &mut Frame,
+    name_slot: usize,
+    obj_slot: Option<usize>,
+    opts_slot: usize,
+    for_all_tables: bool,
+) -> Result<Node, (&'static str, i32)> {
+    let pubobjects = match obj_slot {
+        Some(s) => preprocess_pubobj_list(list_at(frame, s))?,
+        None => Vec::new(),
+    };
+    Ok(Node::CreatePublicationStmt(Box::new(
+        ast::CreatePublicationStmt {
+            pubname: str_at(frame, name_slot),
+            options: list_at(frame, opts_slot),
+            pubobjects,
+            for_all_tables,
+        },
+    )))
+}
+
+/// `AlterPublicationStmt`（SET definition / ADD|SET|DROP pub_obj_list；
+/// 对象族形态经 `preprocess_pubobj_list` 镜像改写）。
+pub fn alter_publication(
+    frame: &mut Frame,
+    name_slot: usize,
+    action: Option<ast::AlterPublicationAction>,
+    opts_slot: Option<usize>,
+    obj_slot: Option<usize>,
+) -> Result<Node, (&'static str, i32)> {
+    let pubobjects = match obj_slot {
+        Some(s) => preprocess_pubobj_list(list_at(frame, s))?,
+        None => Vec::new(),
+    };
+    Ok(Node::AlterPublicationStmt(Box::new(
+        ast::AlterPublicationStmt {
+            pubname: str_at(frame, name_slot),
+            action,
+            options: match opts_slot {
+                Some(s) => list_at(frame, s),
+                None => Vec::new(),
+            },
+            pubobjects,
+        },
+    )))
+}
+
+// ---- 第二十九片：SUBSCRIPTION 族 --------------------------------------------
+
+/// `CreateSubscriptionStmt`。
+pub fn create_subscription(
+    frame: &mut Frame,
+    name_slot: usize,
+    conn_slot: usize,
+    pub_slot: usize,
+    opts_slot: usize,
+) -> Node {
+    Node::CreateSubscriptionStmt(Box::new(ast::CreateSubscriptionStmt {
+        subname: str_at(frame, name_slot),
+        conninfo: str_at(frame, conn_slot),
+        publication: list_at(frame, pub_slot),
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `AlterSubscriptionStmt` 八形态（ENABLE/DISABLE 走专用辅助）。
+#[allow(clippy::too_many_arguments)]
+pub fn alter_subscription(
+    frame: &mut Frame,
+    kind: ast::AlterSubscriptionType,
+    name_slot: usize,
+    conn_slot: Option<usize>,
+    pub_slot: Option<usize>,
+    opts_slot: Option<usize>,
+) -> Node {
+    Node::AlterSubscriptionStmt(Box::new(ast::AlterSubscriptionStmt {
+        kind,
+        subname: str_at(frame, name_slot),
+        conninfo: conn_slot.map(|s| str_at(frame, s)),
+        publication: match pub_slot {
+            Some(s) => list_at(frame, s),
+            None => Vec::new(),
+        },
+        options: match opts_slot {
+            Some(s) => list_at(frame, s),
+            None => Vec::new(),
+        },
+    }))
+}
+
+/// `ALTER SUBSCRIPTION name ENABLE|DISABLE`（options =
+/// `[DefElem("enabled", makeBoolean(v), @1)]`——上游同）。
+pub fn subscription_enabled(frame: &mut Frame, name_slot: usize, enabled: bool, loc: i32) -> Node {
+    Node::AlterSubscriptionStmt(Box::new(ast::AlterSubscriptionStmt {
+        kind: ast::AlterSubscriptionType::Enabled,
+        subname: str_at(frame, name_slot),
+        conninfo: None,
+        publication: Vec::new(),
+        options: vec![ast::make_def_elem(
+            "enabled",
+            ast::make_boolean(enabled),
+            loc,
+        )],
+    }))
+}
+
+/// `DropSubscriptionStmt`（两形态：有/无 `IF EXISTS`）。
+pub fn drop_subscription(frame: &mut Frame, name_slot: usize, behavior_slot: usize, missing_ok: bool) -> Node {
+    Node::DropSubscriptionStmt(Box::new(ast::DropSubscriptionStmt {
+        subname: str_at(frame, name_slot),
+        missing_ok,
+        behavior: frame[behavior_slot - 1].dbehavior,
+    }))
+}
+
+// ---- 第二十九片：ALTER EXTENSION 族 / DROP OWNED / REASSIGN OWNED ----
+
+/// `AlterExtensionStmt`（`UPDATE [alter_extension_opt_list]`）。
+pub fn alter_extension(frame: &mut Frame, name_slot: usize, opts_slot: usize) -> Node {
+    Node::AlterExtensionStmt(Box::new(ast::AlterExtensionStmt {
+        extname: str_at(frame, name_slot),
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `alter_extension_opt_item`（`makeDefElem("new_version", makeString($2), @1)`
+/// ——值是裸 `Node::String`，非 A_Const）。
+pub fn alter_extension_opt_item(frame: &mut Frame, v_slot: usize, loc: i32) -> Node {
+    let v = str_at(frame, v_slot);
+    ast::make_def_elem("new_version", Node::String(v), loc)
+}
+
+/// `AlterExtensionContentsStmt` 十三形态的公共构造（`action` 取 `<ival>`
+/// +1/-1 通道；`object` 由各槽位辅助按上游形状构造）。
+fn alter_extension_contents_build(
+    frame: &mut Frame,
+    name_slot: usize,
+    action_slot: usize,
+    objtype: ast::ObjectType,
+    object: Node,
+) -> Result<Node, &'static str> {
+    let action = if frame[action_slot - 1].ival < 0 {
+        ast::AlterExtensionAction::Drop
+    } else {
+        ast::AlterExtensionAction::Add
+    };
+    if objtype == ast::ObjectType::Unknown {
+        // `object_type_any_name` 的 FOREIGN TABLE / CONVERSION 桩臂（冷对象）
+        // 保持精确拒绝（不入静默集）。
+        return Err("ALTER EXTENSION ADD/DROP object type is not supported");
+    }
+    Ok(Node::AlterExtensionContentsStmt(Box::new(
+        ast::AlterExtensionContentsStmt {
+            extname: str_at(frame, name_slot),
+            action,
+            objtype,
+            object: Box::new(object),
+        },
+    )))
+}
+
+/// 臂 1：`object_type_name name`（objtype 取 `<objtype>` 槽、裸名取 `<str>` 槽
+/// ——字段级 take，臂内不留 `core_YYSType` 暂存槽）。
+pub fn alter_extension_contents_named(
+    frame: &mut Frame,
+    name_slot: usize,
+    action_slot: usize,
+    objtype_slot: usize,
+    obj_name_slot: usize,
+) -> Result<Node, &'static str> {
+    let objtype = frame[objtype_slot - 1].objtype;
+    let name = str_at(frame, obj_name_slot);
+    alter_extension_contents_build(frame, name_slot, action_slot, objtype, Node::String(name))
+}
+
+/// 臂 2：`object_type_any_name any_name`（any_name 取 `<list>` 槽）。
+pub fn alter_extension_contents_any_name(
+    frame: &mut Frame,
+    name_slot: usize,
+    action_slot: usize,
+    objtype_slot: usize,
+    any_name_slot: usize,
+) -> Result<Node, &'static str> {
+    let objtype = frame[objtype_slot - 1].objtype;
+    let any_name = list_at(frame, any_name_slot);
+    alter_extension_contents_build(frame, name_slot, action_slot, objtype, Node::List(any_name))
+}
+
+/// 臂 3/6/7/10/11：AGGREGATE/FUNCTION/OPERATOR/PROCEDURE/ROUTINE
+/// （对象恒 `ObjectWithArgs`，走既有 `<node>` 槽）。
+pub fn alter_extension_contents_node(
+    frame: &mut Frame,
+    name_slot: usize,
+    action_slot: usize,
+    objtype: ast::ObjectType,
+    object_slot: usize,
+) -> Result<Node, &'static str> {
+    let object = node_at(frame, object_slot);
+    alter_extension_contents_build(frame, name_slot, action_slot, objtype, object)
+}
+
+/// 臂 5/13：DOMAIN/TYPE（对象为 `TypeName`，走既有 `<typnam>` 槽）。
+pub fn alter_extension_contents_typnam(
+    frame: &mut Frame,
+    name_slot: usize,
+    action_slot: usize,
+    objtype: ast::ObjectType,
+    typnam_slot: usize,
+) -> Result<Node, &'static str> {
+    let tn = typnam_at(frame, typnam_slot);
+    alter_extension_contents_build(frame, name_slot, action_slot, objtype, Node::TypeName(Box::new(tn)))
+}
+
+/// 臂 4：CAST（`list_make2($7, $9)`，两 `<typnam>` 槽）。
+pub fn alter_extension_contents_cast(
+    frame: &mut Frame,
+    name_slot: usize,
+    action_slot: usize,
+    src_slot: usize,
+    tgt_slot: usize,
+) -> Result<Node, &'static str> {
+    let src = typnam_at(frame, src_slot);
+    let tgt = typnam_at(frame, tgt_slot);
+    alter_extension_contents_build(
+        frame,
+        name_slot,
+        action_slot,
+        ast::ObjectType::Cast,
+        Node::List(vec![Node::TypeName(Box::new(src)), Node::TypeName(Box::new(tgt))]),
+    )
+}
+
+/// 臂 12：TRANSFORM FOR Typename LANGUAGE name（`list_make2($7, makeString($9))`）。
+pub fn alter_extension_contents_transform(
+    frame: &mut Frame,
+    name_slot: usize,
+    action_slot: usize,
+    ty_slot: usize,
+    lang_slot: usize,
+) -> Result<Node, &'static str> {
+    let tn = typnam_at(frame, ty_slot);
+    let lang = str_at(frame, lang_slot);
+    alter_extension_contents_build(
+        frame,
+        name_slot,
+        action_slot,
+        ast::ObjectType::Transform,
+        Node::List(vec![Node::TypeName(Box::new(tn)), Node::String(lang)]),
+    )
+}
+
+/// 臂 8/9：OPERATOR CLASS|FAMILY any_name USING name
+/// （`lcons(makeString($9), $7)`——am 名前插 any_name 列表）。
+pub fn alter_extension_contents_am_list(
+    frame: &mut Frame,
+    name_slot: usize,
+    action_slot: usize,
+    objtype: ast::ObjectType,
+    any_name_slot: usize,
+    am_slot: usize,
+) -> Result<Node, &'static str> {
+    let mut lcons_obj = list_at(frame, any_name_slot);
+    let am = str_at(frame, am_slot);
+    lcons_obj.insert(0, Node::String(am));
+    alter_extension_contents_build(frame, name_slot, action_slot, objtype, Node::List(lcons_obj))
+}
+
+/// `DropOwnedStmt`（`DROP OWNED BY role_list [opt_drop_behavior]`）。
+pub fn drop_owned(frame: &mut Frame, roles_slot: usize, behavior_slot: usize) -> Node {
+    Node::DropOwnedStmt(Box::new(ast::DropOwnedStmt {
+        roles: list_at(frame, roles_slot),
+        behavior: frame[behavior_slot - 1].dbehavior,
+    }))
+}
+
+/// `ReassignOwnedStmt`（`REASSIGN OWNED BY role_list TO RoleSpec`）。
+pub fn reassign_owned(frame: &mut Frame, roles_slot: usize, newrole_slot: usize) -> Node {
+    Node::ReassignOwnedStmt(Box::new(ast::ReassignOwnedStmt {
+        roles: list_at(frame, roles_slot),
+        newrole: Box::new(match node_at(frame, newrole_slot) {
+            Node::RoleSpec(r) => r,
+            _ => ast::RoleSpec::default(),
+        }),
+    }))
+}

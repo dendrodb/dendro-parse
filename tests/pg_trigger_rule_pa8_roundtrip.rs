@@ -438,11 +438,12 @@ fn negatives_and_kept_rejects_with_spans() {
     let (msg, _, _) = syntax_error("ALTER MATERIALIZED VIEW mv1 DEPENDS ON EXTENSION ext1");
     assert_eq!(msg, "ALTER ... DEPENDS ON is not supported");
 
-    // 5. name_list 对象只放行 SCHEMA/ACCESS METHOD/EVENT TRIGGER。
+    // 5. name_list 对象只放行 SCHEMA/ACCESS METHOD/EVENT TRIGGER（第二十九
+    // 片起再放行 SERVER/FOREIGN DATA WRAPPER/PUBLICATION）。
     let (msg, s, e) = syntax_error("DROP EXTENSION ext1");
     assert_eq!(
         msg,
-        "only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER is supported for name-list object types"
+        "only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER/SERVER/FOREIGN DATA WRAPPER/PUBLICATION is supported for name-list object types"
     );
     assert_eq!((s, e), (5, 14));
 

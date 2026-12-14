@@ -635,10 +635,10 @@ fn kept_rejects_with_spans() {
         // CHECKPOINT/CREATE DATABASE/CREATE TABLESPACE/DROP TABLESPACE/
         // REINDEX/CLUSTER/LOAD（以及 ALTER DATABASE/DROP DATABASE/
         // ALTER SYSTEM/STATISTICS 族）由第二十八片转正
-        // （tests/pg_database_maint_pa8_roundtrip.rs）。
+        // （tests/pg_database_maint_pa8_roundtrip.rs）；FDW/SERVER/USER
+        // MAPPING/SUBSCRIPTION/PUBLICATION/ALTER EXTENSION/OWNED 族由
+        // 第二十九片转正（tests/pg_serverside_pa8_roundtrip.rs）。
         ("CREATE EXTENSION pgcrypto", "CREATE EXTENSION is not supported"),
-        ("CREATE USER MAPPING FOR r1 SERVER s", "CREATE USER MAPPING is not supported"),
-        ("REASSIGN OWNED BY r1 TO r2", "REASSIGN OWNED is not supported"),
     ] {
         let (m, s, e) = syntax_error(sql);
         assert_eq!(m, msg, "reject message for {sql:?}");

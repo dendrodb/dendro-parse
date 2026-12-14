@@ -3,7 +3,63 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-14（第二十七片：角色/权限/安全族（PA8）——
+> 账本更新时间：2026-12-14（第二十九片：服务端管理面（AST 镜像，PA8）——
+> FDW 族（`CREATE FOREIGN DATA WRAPPER name [opt_fdw_options]
+> [OPTIONS (…)]`（`CreateFdwStmt` + `fdw_option` ×4 HANDLER/VALIDATOR +
+> `fdw_options`/`opt_fdw_options`、`ALTER FOREIGN DATA WRAPPER`
+> （`AlterFdwStmt` 两形态——`fdw_options` 独写形态 options = NIL）+
+> generic option 选项族 ×12（`generic_option_list`/`alter_generic_options`/
+> `alter_generic_option_elem` ×4（SET/ADD 前缀落 `DefElem.defaction`、
+> `DROP k` = `makeDefElemExtended(NULL, k, NULL, DEFELEM_DROP, @2)`）——
+> `create_generic_options` 的 OPTIONS 臂由既有拒绝转直译））、
+> SERVER 族（`CREATE [IF NOT EXISTS] SERVER name [TYPE 't'] [VERSION 'v'|
+> VERSION NULL] FOREIGN DATA WRAPPER fdw [OPTIONS (…)]`
+> （`CreateForeignServerStmt` + `opt_type`/`foreign_server_version`/
+> `opt_foreign_server_version`——`<str>` 空串占位承载 NULL）、
+> `ALTER SERVER`（`AlterForeignServerStmt` 三形态，`has_version` 承载
+> VERSION 书写痕迹）、`DROP SERVER`（`drop_type_name` SERVER 臂 +
+> `DropStmt` 两门扩容））、USER MAPPING 族（`CREATE|ALTER|DROP USER
+> MAPPING [IF [NOT] EXISTS] FOR auth_ident SERVER name [OPTIONS (…)]`
+> ×5——`auth_ident` 已直译（RoleSpec 直传/USER → CurrentUser））、
+> `IMPORT FOREIGN SCHEMA`（`ImportForeignSchemaStmt` + gram.y 私有容器
+> `ImportQual` 镜像为 Node 变体 + `import_qualification(_type)`
+> FDW_IMPORT_SCHEMA_* 判别值经 `<ival>` 通道）、
+> SUBSCRIPTION 族（`CREATE SUBSCRIPTION`（`opt_definition` 复用通道承载
+> WITH (opts)）+ `ALTER SUBSCRIPTION` 九形态（`AlterSubscriptionType`
+> 八判别值——ENABLE/DISABLE 同 `Enabled` 节点、options = `enabled` 布尔
+> `DefElem`，上游同）+ `DROP SUBSCRIPTION [IF EXISTS] [CASCADE]`）、
+> PUBLICATION 族（`CREATE PUBLICATION` 三形态 + `PublicationObjSpec` ×7
+> + `pub_obj_list`——`preprocess_pubobj_list` 全语义镜像（续接对象按前驱
+> 类型改写、裸名转 `PublicationTable`（makeRangeVar inh = true）、schema
+> 形态按 name/pubtable 精化 + 上游同文案校验×3）、`AlterPublicationStmt`
+> ×4（AP_* 三形态 + SET definition 形态 action = None）+ `DROP PUBLICATION`
+> 门放行）、ALTER EXTENSION 族（`ALTER EXTENSION name UPDATE
+> [alter_extension_opt_list]`（`AlterExtensionStmt`）+ `ADD|DROP` 十三对象
+> 形态（`AlterExtensionContentsStmt`——`add_drop` 的 char +1/-1 经 `<ival>`
+> 通道；object 形状上游同形：裸名/any_name/函数族 `ObjectWithArgs`/CAST 对/
+> DOMAIN/TRANSFORM 对/OpClass 族 `lcons(amname, any_name)`/TYPE；冷对象
+> FOREIGN TABLE/CONVERSION 桩臂经 helper 精确拒绝））、
+> `DROP OWNED BY role_list [CASCADE|RESTRICT]`（`DropOwnedStmt`）、
+> `REASSIGN OWNED BY role_list TO RoleSpec`（`ReassignOwnedStmt`）；
+> `opt_definition` WITH 臂转直译（PUBLICATION/SUBSCRIPTION 的 WITH (opts)
+> 复用通道）——约束侧（UNIQUE/PRIMARY KEY/EXCLUDE 五臂）以上游同文案
+> `WITH storage parameters are not supported` 原位守门；TEXT SEARCH 族
+> （片 25）核验全覆盖（`AlterTSConfigurationStmt` 六形态 + CREATE/ALTER/
+> DROP PARSER/DICTIONARY/TEMPLATE/CONFIGURATION 均在语料 1239–1249 行）；
+> `stmt:` 门 17 臂改节点门 + `drop_type_name` DropStmt 两门扩
+> SERVER/FOREIGN DATA WRAPPER/PUBLICATION；canonical unparse 按
+> preprocess 后形状还原 `TABLE`/`TABLES IN SCHEMA`/`CURRENT_SCHEMA`
+> 关键字前缀（location 痕迹 + 列表位置规则）、`FOR USER`→`current_user`、
+> `CREATE SERVER` 的 VERSION NULL 归一省略而 `ALTER SERVER` 显式渲染；
+> 语料 1,396 条 → 1,485 条（1,436 checked + 49 gaps，+84 checked）；
+> golden `tests/pg_serverside_pa8_roundtrip.rs`（17 用例 + 1 栈探针）；
+> parser_gen.rs 59,404 行 → 59,675 行，sha256 `94a587e8…`，TODO(adapt)
+> 319 → 226（93 桩转正 + 26 既有臂原位改写），yyerror( 298 → 323，
+> 可达静默桩 0，regen --check pg 字节一致；帧探针 SELECT 基线
+> 2160 → 2200 KiB（+40 KiB；FDW/PUB 全展开探针同档 2200 KiB 通过）；
+> 75 套件全绿（D-44 门禁口径 `RUST_MIN_STACK=8388608`）；文档 §4.28 +
+> §5 + §6 #32 + PROGRESS P1/PP13 片29）。
+> 上一片：第二十七片：角色/权限/安全族（PA8）——
 > `CREATE ROLE|USER|GROUP`（`CreateRoleStmt{stmt_type, role, options}` ×3 +
 > `RoleId`（保留角色名上游同文案拒绝）+ `OptRoleList`/`AlterOptRoleList` ×4 +
 > `CreateOptRoleElem`/`AlterOptRoleElem` ×15（superuser 族 12 路分发 +
@@ -3035,19 +3091,175 @@ FORCE 形态、TABLESPACE 三族、STATISTICS 三族、CLUSTER 四形态、
   **2135–2144 KiB**（与基线同档，帧增长在步进粒度内不可分辨）；
   D-44 门禁口径 `RUST_MIN_STACK=8388608` 全套件绿。
 
-## 5. 覆盖账本（2026-12-14 第二十八片）
+## 4.28 切片二十九：服务端管理面（FDW / SERVER / USER MAPPING / SUBSCRIPTION / PUBLICATION / ALTER EXTENSION / OWNED 族，AST 镜像 PA8）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,404 行**，
-sha256 `5726345373f6f0a25b5de77c648524a6655303ee0b0a40dc9cf12de10207f09a`；
-`yyerror(` 维持 298（本片 14 条 `stmt:` 门改节点门、`DropStmt` 两门文案
-扩 STATISTICS，均为既有拒绝臂原位改写）；
-其中 **319 条仍是 `TODO(adapt)` 桩**（第二十七片后 383，本片 **−64**）；
+goldens：`tests/pg_serverside_pa8_roundtrip.rs`（17 个用例 + 1 个
+`#[ignore]` 栈探针：FDW/SERVER/USER MAPPING/IMPORT FOREIGN SCHEMA/
+PUBLICATION/SUBSCRIPTION/ALTER EXTENSION/OWNED 全族正例、canonical 化
+断言、负例 span 与上游/既有门文案校验、多语句混合、`CoreYySType`/
+`Node` 体积断言）。语料 `tests/corpus/pg_compat.txt` 扩至 1,485 条
+（1,436 checked + 49 gaps）。
+
+- **generic option 选项族**（FDW/SERVER/USER MAPPING/IMPORT 共用）：`
+  generic_option_elem`（`makeDefElem(name, arg, @1)`）/
+  `generic_option_name`（ColLabel 直传）/`generic_option_arg`（`Sconst`
+  → 裸 `Node::String`——上游 `makeString`）/`generic_option_list` ×2/
+  `alter_generic_options`/`alter_generic_option_list` ×2/
+  `alter_generic_option_elem` ×4（直传 / `SET`→`DEFELEM_SET` /
+  `ADD`→`DEFELEM_ADD` / `DROP name`→`makeDefElemExtended(NULL, name,
+  NULL, DEFELEM_DROP, @2)`）；`create_generic_options` 的 OPTIONS 臂由
+  既有 `OPTIONS is not supported` 拒绝转直译（其全部使用方本片转正——
+  `CreateForeignTableStmt` 仍整句门拒绝，不受影响）。
+- **FDW 族**：`CreateFdwStmt{fdwname, func_options, options}`
+  （`fdw_option` ×4：`HANDLER|VALIDATOR handler_name` →
+  `makeDefElem("handler"|"validator", Node::List(handler_name), @1)`、
+  `NO HANDLER|VALIDATOR` → arg = NULL；`fdw_options` ×2/`opt_fdw_options`
+  ×2）；`AlterFdwStmt` ×2（`opt_fdw_options + alter_generic_options` /
+  `fdw_options` 独写形态 options = NIL——两形态 options 空列表同 AST，
+  canonical 同渲染）。
+- **SERVER 族**：`CreateForeignServerStmt{servername, servertype,
+  version, fdwname, options, if_not_exists}` ×2；`opt_type`/
+  `foreign_server_version`/`opt_foreign_server_version` ×5——`<str>` 空串
+  占位承载上游 NULL（与 `cluster_index_specification` 同一口径），
+  `TYPE 't'`/`VERSION 'v'` 直传、`VERSION NULL` 与缺省同 `None`；
+  `AlterForeignServerStmt` ×3（VERSION+OPTIONS / VERSION / OPTIONS——
+  `has_version` 布尔承载 VERSION 子句书写痕迹，`VERSION NULL` 显式
+  渲染 `VERSION NULL`）；`DROP SERVER name[, …]`（`drop_type_name`
+  SERVER 臂 + `DropStmt` 两门扩容，objects = name_list 裸 String）。
+- **USER MAPPING 族**：`CreateUserMappingStmt{user, servername, options,
+  if_not_exists}` ×2 / `AlterUserMappingStmt` / `DropUserMappingStmt`
+  ×2（无 drop behavior——上游同，SQL 标准无此选项）；`auth_ident`
+  片 27 已直译（`RoleSpec` 直传 / `USER` → `makeRoleSpec
+  (ROLESPEC_CURRENT_USER, @1)`）——canonical `FOR USER` 与
+  `CURRENT_USER` 同 AST，取 `current_user`。
+- **IMPORT FOREIGN SCHEMA**：`ImportForeignSchemaStmt{server_name,
+  remote_schema, local_schema, list_type, table_list, options}` +
+  `import_qualification`（gram.y 私有容器 `ImportQual` 镜像为 Node
+  变体——`%type <importqual>` 改走 `<node>` 通道，D-42 口径）+
+  `import_qualification_type` ×2（`FDW_IMPORT_SCHEMA_*` 判别值 0/1/2
+  经 `<ival>` 通道）。
+- **SUBSCRIPTION 族**：`CreateSubscriptionStmt{subname, conninfo,
+  publication, options}`（`opt_definition` 复用通道承载
+  `WITH (opts)`）；`AlterSubscriptionStmt` ×9（`AlterSubscriptionType`
+  八判别值镜像上游枚举序——`SET definition`→Options、
+  `CONNECTION`、`REFRESH PUBLICATION [WITH]`→Refresh、
+  `ADD|DROP|SET PUBLICATION name_list [WITH]` ×3、
+  `ENABLE|DISABLE`→同 `Enabled` 节点（options =
+  `[DefElem("enabled", makeBoolean(v), @1)]`，上游同）、
+  `SKIP definition`）；`DropSubscriptionStmt` ×2（`opt_drop_behavior`
+  既有通道）。
+- **PUBLICATION 族**：`CreatePublicationStmt{pubname, options,
+  pubobjects, for_all_tables}` ×3；`PublicationObjSpec` ×7（TABLE
+  relation_expr + 列清单 + `OptWhereClause` / `TABLES IN SCHEMA ColId` /
+  `TABLES IN SCHEMA CURRENT_SCHEMA` / ColId 续接（有列清单/条件或带
+  indirection 时建 `PublicationTable`——`makeRangeVar` 与
+  `makeRangeVarFromQualifiedName`（check_qualified_name + 长度分派）
+  镜像）/ extended_relation_expr 续接 / CURRENT_SCHEMA 续接）+
+  `pub_obj_list` ×2；**`preprocess_pubobj_list` 全语义镜像**（上游
+  gram.y 静态函数：续接对象按前驱类型改写、TABLE 裸名转
+  `PublicationTable`（inh = true）、schema 形态按 name/pubtable 有无
+  精化；错误文案照录上游 errmsg——`invalid publication object list` /
+  `invalid table name` / `WHERE clause not allowed for schema` /
+  `column specification not allowed for schema` / `invalid schema
+  name`）；`AlterPublicationStmt` ×4（`SET definition`→action = None
+  （上游 0）/ `ADD|SET|DROP pub_obj_list`→AP_* 三判别值）+ `DROP
+  PUBLICATION` 门放行。
+- **ALTER EXTENSION 族**：`AlterExtensionStmt{extname, options}` +
+  `alter_extension_opt_list` ×2 + `alter_extension_opt_item`（`TO
+  NonReservedWord_or_Sconst` → `DefElem("new_version", String, @1)`——
+  值为裸 `Node::String`，canonical 单引号还原经 Sconst 保形）；
+  `AlterExtensionContentsStmt` ×13（`add_drop` ×2 的 char +1/-1 经
+  `<ival>` 通道；object 形状上游同形：`object_type_name name` 裸名 /
+  `object_type_any_name any_name` / AGGREGATE|FUNCTION|OPERATOR|
+  PROCEDURE|ROUTINE（既有 `ObjectWithArgs` 通道）/ CAST（`list_make2`
+  Typename 对）/ DOMAIN|TYPE（`TypeName`）/ TRANSFORM（[TypeName,
+  String]）/ OPERATOR CLASS|FAMILY（`lcons(amname, any_name)`）——
+  臂内全部走帧槽辅助（7 个槽位函数，字段级 take，不留 `core_YYSType`
+  暂存槽）；冷对象 FOREIGN TABLE/CONVERSION 桩臂（objtype = Unknown）
+  经 helper 精确拒绝 `ALTER EXTENSION ADD/DROP object type is not
+  supported`）；`CREATE EXTENSION`/`DROP EXTENSION` 维持既有门拒绝
+  （不在本片范围）。
+- **OWNED 族**：`DropOwnedStmt{roles, behavior}`（`role_list` 片 27
+  既有通道）/ `ReassignOwnedStmt{roles, newrole}`。
+- **`opt_definition` 复用通道**：WITH 臂由 `WITH storage parameters
+  are not supported` 拒绝转直译（`definition` 的 `DefElem` 列表直传
+  ——PUBLICATION/SUBSCRIPTION 的 `WITH (opts)`）；约束侧五臂
+  （列级 UNIQUE/PRIMARY KEY + 表级 UNIQUE/PRIMARY KEY/EXCLUDE）以上游
+  同文案**原位守门**（臂内空列表检查 → yyerror+YYERROR，位置指向
+  WITH 子句）——既有 `WITH storage parameters are not supported` 拒绝
+  面不变（含 span 语义：表级三臂 span = WITH 子句全宽）。
+- **`stmt:` 门**：17 臂改节点门（`CreateFdwStmt`/`AlterFdwStmt`/
+  `CreateForeignServerStmt`/`AlterForeignServerStmt`/
+  `CreateUserMappingStmt`/`AlterUserMappingStmt`/`DropUserMappingStmt`/
+  `ImportForeignSchemaStmt`/`CreatePublicationStmt`/
+  `AlterPublicationStmt`/`CreateSubscriptionStmt`/
+  `AlterSubscriptionStmt`/`DropSubscriptionStmt`/`AlterExtensionStmt`/
+  `AlterExtensionContentsStmt`/`DropOwnedStmt`/`ReassignOwnedStmt`）；
+  `DropStmt` `drop_type_name` 两门扩
+  SERVER/FOREIGN DATA WRAPPER/PUBLICATION（文案
+  `only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER/SERVER/FOREIGN DATA
+  WRAPPER/PUBLICATION is supported for name-list object types`）。
+- **TEXT SEARCH 族核验（片 25）**：`CREATE/ALTER/DROP TEXT SEARCH
+  PARSER|DICTIONARY|TEMPLATE|CONFIGURATION` 与
+  `AlterTSConfigurationStmt` 六形态（ADD/ALTER MAPPING、REPLACE 两
+  形态、DROP MAPPING [IF EXISTS]）均已直译且语料 1239–1249 行全覆盖
+  ——本片零新增。
+- **canonical unparse**（按语法顺序全还原）：generic option 值渲染
+  单引号字面量（`alter_generic_option_elem` 的 SET/ADD/DROP 前缀按
+  defaction 还原）；`HANDLER h.a` 点分还原、`NO HANDLER` 裸关键字；
+  `CREATE SERVER` 的 `VERSION NULL` 归一缺省省略（与缺省同 AST）而
+  `ALTER SERVER` 显式渲染 `VERSION NULL`（`has_version` 痕迹）；
+  `FOR USER`→`current_user`；publication 对象关键字前缀按
+  `preprocess_pubobj_list` 后形状还原——`TABLE` 前缀依 location 痕迹
+  （关键字臂 location = 0、续接臂 = 名字位置），`TABLES IN SCHEMA`
+  依列表位置（两臂 location = 名字位置同 AST），`CURRENT_SCHEMA`
+  非首对象取裸形（关键字/续接两臂同 AST）、首对象必须关键字形
+  （续接首对象上游拒绝）；`ONLY` 前缀还原 inh = false、`tbl *` 显式
+  继承与缺省同 AST 取裸名；`FOR ALL TABLES`/`WITH (k = v, …)` 按
+  `definition` 渲染；`ALTER SUBSCRIPTION` 九形态按 kind 分派
+  （ENABLE/DISABLE 读 options 的 `enabled` 布尔项还原）。
+- **帧槽与栈预算（D-41 / D-42）**：全部新译臂走 `actions.rs` 帧槽
+  辅助（约 40 个新函数：`generic_option_elem`/`generic_option_action`/
+  `generic_option_drop`/`fdw_option`/`create_fdw`/`alter_fdw`/
+  `create_server`/`alter_server`/`create_user_mapping`/
+  `drop_user_mapping`/`alter_user_mapping`/`import_qual`/
+  `import_foreign_schema`/`preprocess_pubobj_list`/`pub_obj_table`/
+  `pub_obj_tables_in_schema`/`pub_obj_continuation`/
+  `pub_obj_continuation_extended`/`pub_obj_current_schema`/
+  `create_publication`/`alter_publication`/`create_subscription`/
+  `alter_subscription`/`subscription_enabled`/`drop_subscription`/
+  `alter_extension`/`alter_extension_opt_item`/
+  `alter_extension_contents_{named,any_name,node,typnam,cast,transform,am_list}`/
+  `drop_owned`/`reassign_owned`）；**未新增** `CoreYySType` 成员
+  （`%type <defelt> fdw_option/generic_option_elem/
+  alter_generic_option_elem/alter_extension_opt_item`、
+  `%type <importqual> import_qualification`、
+  `%type <publicationobjectspec> PublicationObjSpec` 全部改指既有
+  `<node>` 通道，D-42 口径）；`CoreYySType` 维持 1,352 B、`Node` 维持
+  216 B（新增 20 变体全 Box）。最小线程栈探针（16 KiB 步进）：
+  基线 SELECT **2160 → 2200 KiB**（+40 KiB，与 27/28 片同档）、
+  本片新构探针 fdw（8 option 全展开）与 pub（20 对象全展开）
+  **2200 KiB 同档通过**；D-44 门禁口径 `RUST_MIN_STACK=8388608`
+  全套件绿（75 套件）。
+
+## 5. 覆盖账本（2026-12-14 第二十九片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,675 行**，
+sha256 `94a587e8b7fe12f5521dddff002ce6aad4279028300cda82e9dace86b7b3d1e4`；
+`yyerror(` 298 → 323（本片 17 条 `stmt:` 门改节点门（原位改写）+
+`DropStmt` drop_type_name 两门文案扩 SERVER/FOREIGN DATA WRAPPER/
+PUBLICATION + 20 个 helper 错误臂（13 extension + 7 publication）+
+5 个约束守门臂新增 yyerror）；
+其中 **226 条仍是 `TODO(adapt)` 桩**（第二十八片后 319，本片 **−93**）；
 `scripts/pg-stub-reach.py` 可达静默桩维持 **0**（`object_type_any_name`
-STATISTICS 臂同步产出 ObjectType 枚举值，经 DROP 白名单放行 / SecLabel
-白名单精确拒绝，不入静默集）。
-本片改写 **64 条桩转正 + 16 条既有臂原位改写**（14 条 `stmt:` 门改
-节点门 + `object_type_any_name` STATISTICS 臂 + DropStmt 两门文案扩）：
-**64 条由 `TODO(adapt)` 桩转正**（DATABASE 族 15：`CreatedbStmt`/
+FOREIGN TABLE/CONVERSION 桩臂经 `alter_extension_contents_*` helper
+以 `ALTER EXTENSION ADD/DROP object type is not supported` 精确拒绝，
+不入静默集）。
+本片改写 **93 条桩转正 + 26 条既有臂原位改写**（`create_generic_options`
+OPTIONS 臂拒绝转直译 1 + `opt_definition` WITH 臂拒绝转直译 1 +
+约束五臂原位守门 5 + `stmt:` 门 17 臂改节点门 + `drop_type_name`
+DropStmt 两门文案扩容）：
+**93 条由 `TODO(adapt)` 桩转正**（DATABASE 族 15：`CreatedbStmt`/
 `createdb_opt_list`/`createdb_opt_items`/`createdb_opt_item` ×3/
 `createdb_opt_name` ×7；ALTER/DROP DATABASE 族 10：`AlterDatabaseStmt`
 ×4/`AlterDatabaseSetStmt`/`DropdbStmt` ×4；drop_option 族 3：
@@ -3059,6 +3271,24 @@ STATISTICS 臂同步产出 ObjectType 枚举值，经 DROP 白名单放行 / Sec
 `cluster_index_specification` ×2/`ReindexStmt` ×3/`reindex_target_
 relation` ×2/`reindex_target_all` ×2/`opt_reindex_option_list` ×2/
 `CheckPointStmt`/`LoadStmt`/`file_name`/`AlterSystemStmt` ×2）；
+（第二十九片 93 条桩转正分族对账：generic option 族 12：
+`generic_option_list` ×2/`alter_generic_options`/
+`alter_generic_option_list` ×2/`alter_generic_option_elem` ×4/
+`generic_option_elem`/`generic_option_name`/`generic_option_arg`；
+FDW 族 11：`CreateFdwStmt`/`fdw_option` ×4/`fdw_options` ×2/
+`opt_fdw_options` ×2/`AlterFdwStmt` ×2；SERVER 族 11：
+`CreateForeignServerStmt` ×2/`opt_type` ×2/`foreign_server_version` ×2/
+`opt_foreign_server_version` ×2/`AlterForeignServerStmt` ×3；
+USER MAPPING 族 5：`CreateUserMappingStmt` ×2/`AlterUserMappingStmt`/
+`DropUserMappingStmt` ×2；IMPORT FOREIGN SCHEMA 族 5：
+`ImportForeignSchemaStmt`/`import_qualification_type` ×2/
+`import_qualification` ×2；SUBSCRIPTION 族 12：`CreateSubscriptionStmt`/
+`AlterSubscriptionStmt` ×9/`DropSubscriptionStmt` ×2；PUBLICATION 族 16：
+`CreatePublicationStmt` ×3/`PublicationObjSpec` ×7/`pub_obj_list` ×2/
+`AlterPublicationStmt` ×4；ALTER EXTENSION 族 17：`AlterExtensionStmt`/
+`alter_extension_opt_list` ×2/`alter_extension_opt_item`/
+`AlterExtensionContentsStmt` ×13；OWNED 族 2：`DropOwnedStmt`/
+`ReassignOwnedStmt`；共享 2：`add_drop` ×2）。
 （上一片记录：第二十七片 163 条桩转正 + 16 条既有臂改写——CREATE ROLE
 族 25：`CreateRoleStmt`/`CreateUserStmt`/`CreateGroupStmt`
 ×3/`RoleId`/`OptRoleList` ×2/`AlterOptRoleList` ×2/`AlterOptRoleElem`
@@ -3200,7 +3430,13 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条）
+
+第二十九片转正 93 桩（逐臂要点见 §4.28；分族对账见上文；
+`%type <defelt> fdw_option/generic_option_elem/alter_generic_option_elem/
+alter_extension_opt_item`、`%type <importqual> import_qualification`、
+`%type <publicationobjectspec> PublicationObjSpec` 全部改走既有 `<node>`
+通道，D-42 口径）。
 
 第二十八片转正 64 桩（逐臂要点见 §4.27；`%type <defelt> createdb_opt_item
 drop_option` / `%type <selem> stats_param` / `%type <rolespec>
@@ -3869,7 +4105,7 @@ D-41）。
 | `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION`（`AlterObjectDependsStmt` 臂）+ `opt_no` ×2 | 3 | 本片唯一翻译的 `AlterObjectDependsStmt` 形态；其余 5 臂仍桩经节点门拒绝 |
 | `drop_type_name` EVENT TRIGGER 臂 / `object_type_name_on_any_name` TRIGGER 臂 | 2 | `ObjectType::{EventTrigger|Trigger}`；DROP TRIGGER 的 objects = `lappend(any_name, makeString(name))` |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减），不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -3904,7 +4140,7 @@ D-41）。
 | 584 `ExistingIndex: USING INDEX name` | 1 | `USING INDEX is not supported` |
 | 695 `create_generic_options: OPTIONS (…)` | 1 | `OPTIONS is not supported` |
 | 800 `ConstraintAttributeSpec` 非空形态 | 1 | `constraint attributes are not supported`（锚属性） |
-| 893–902 中其余 6 条 `DropStmt`（`TYPE` / `DOMAIN` / `object_type_any_name` 剩余等） | 6 | `only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported`（`object_type_any_name` 两臂，第二十片扩 SEQUENCE、第二十八片扩 STATISTICS）/`only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA、第二十五片扩 ACCESS METHOD、第二十六片扩 EVENT TRIGGER）/其余维持旧文案（锚对象类型关键字；`object_type_name_on_any_name` 两门第二十六片起条件放行 TRIGGER，POLICY/RULE 精确拒绝 `only DROP TRIGGER is supported for table-attached object types`） |
+| 893–902 中其余 6 条 `DropStmt`（`TYPE` / `DOMAIN` / `object_type_any_name` 剩余等） | 6 | `only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported`（`object_type_any_name` 两臂，第二十片扩 SEQUENCE、第二十八片扩 STATISTICS）/`only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER/SERVER/FOREIGN DATA WRAPPER/PUBLICATION is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA、第二十五片扩 ACCESS METHOD、第二十六片扩 EVENT TRIGGER、第二十九片扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION）/其余维持旧文案（锚对象类型关键字；`object_type_name_on_any_name` 两门第二十六片起条件放行 TRIGGER，POLICY/RULE 精确拒绝 `only DROP TRIGGER is supported for table-attached object types`） |
 | 1082 `index_elem_options` 第二形态（opclass + reloptions） | 1 | `index operator class is not supported` |
 | 372 `opt_reloptions: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
 | 1184 `opt_definition: WITH definition` | 1 | `WITH storage parameters are not supported` |
@@ -4268,7 +4504,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十八片后 = 319；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第二十九片后 = 226；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -4324,4 +4560,6 @@ bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo tes
 # 31) 第二十八片 golden（CREATE DATABASE 全选项族/ALTER DATABASE 四形态/DROP DATABASE FORCE/TABLESPACE 三族/STATISTICS 三族+DROP/CLUSTER 四形态/REINDEX 全目标/CHECKPOINT/LOAD/ALTER SYSTEM + 负例 span + 体积断言）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_database_maint_pa8_roundtrip'
 bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_role_grant_pa8_roundtrip'
+# 32) 第二十九片 golden（FDW 族/SERVER 族/USER MAPPING 族/IMPORT FOREIGN SCHEMA/PUBLICATION 族（preprocess_pubobj_list 镜像）/SUBSCRIPTION 九形态/ALTER EXTENSION 十三对象族/DROP OWNED·REASSIGN OWNED + 约束 WITH 守门 + 负例 span + 体积断言）
+bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_serverside_pa8_roundtrip'
 ```
