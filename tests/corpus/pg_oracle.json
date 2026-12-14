@@ -5941,6 +5941,201 @@
    "sql": "ALTER TABLE ident_t ALTER COLUMN id SET NO MAXVALUE SET MINVALUE 1",
    "verdict": "exec-error",
    "message": "ERROR:  relation \"ident_t\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_basic BEFORE INSERT ON my_table EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_del AFTER DELETE ON my_table EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_upd AFTER UPDATE ON my_table EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_updcols AFTER UPDATE OF a, b ON s.tbl EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_instead INSTEAD OF INSERT ON v EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"v\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_trunc AFTER TRUNCATE ON my_table EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_multi AFTER INSERT OR DELETE ON my_table EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_multi_upd AFTER INSERT OR UPDATE OF c ON my_table EXECUTE FUNCTION fn(x, 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_row BEFORE INSERT ON my_table FOR EACH ROW EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_when AFTER INSERT ON my_table FOR EACH ROW WHEN (a > 1) EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_ref AFTER INSERT ON s.tbl REFERENCING NEW TABLE AS nt EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_ref_row AFTER INSERT ON s.tbl REFERENCING OLD ROW AS orow FOR EACH ROW EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TRIGGER trg_ref_both AFTER INSERT ON s.tbl REFERENCING NEW TABLE AS nt OLD TABLE AS ot EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE OR REPLACE TRIGGER trg_replace AFTER INSERT ON my_table EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE CONSTRAINT TRIGGER ctrg_plain AFTER INSERT ON my_table FOR EACH ROW EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE CONSTRAINT TRIGGER ctrg_from AFTER DELETE ON my_table FROM other_table FOR EACH ROW EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE CONSTRAINT TRIGGER ctrg_def AFTER UPDATE ON my_table DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (a > 0) EXECUTE FUNCTION fn(1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE CONSTRAINT TRIGGER ctrg_def2 AFTER INSERT ON my_table DEFERRABLE FOR EACH ROW EXECUTE FUNCTION fn()",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "ALTER TRIGGER trg_basic ON my_table RENAME TO trg_basic2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "ALTER TRIGGER trg_basic2 ON my_table DEPENDS ON EXTENSION ext1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "ALTER TRIGGER trg_basic2 ON my_table NO DEPENDS ON EXTENSION ext1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "DROP TRIGGER trg_basic2 ON my_table",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "DROP TRIGGER IF EXISTS ctrg_plain ON my_table CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE RULE rule_sel AS ON SELECT TO my_table DO INSTEAD NOTHING",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE RULE rule_nothing AS ON INSERT TO my_table DO NOTHING",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE RULE rule_where AS ON UPDATE TO my_table WHERE x > 0 DO INSTEAD SELECT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE RULE rule_notify AS ON DELETE TO my_table DO NOTIFY chan",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE RULE rule_multi AS ON INSERT TO my_table DO (UPDATE my_table SET a = 1; SELECT 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE OR REPLACE RULE rule_del AS ON UPDATE TO my_table DO INSTEAD DELETE FROM my_table",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"my_table\" does not exist"
+  },
+  {
+   "sql": "CREATE EVENT TRIGGER et_start ON ddl_command_start EXECUTE FUNCTION f()",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "CREATE EVENT TRIGGER et_end ON ddl_command_end EXECUTE FUNCTION s.f()",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE EVENT TRIGGER et_drop ON sql_drop WHEN tag IN ('DROP TABLE', 'DROP VIEW') EXECUTE FUNCTION f()",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f() does not exist"
+  },
+  {
+   "sql": "CREATE EVENT TRIGGER et_rewrite ON table_rewrite WHEN tag IN ('ALTER TABLE') AND object_type IN ('table') EXECUTE FUNCTION f()",
+   "verdict": "exec-error",
+   "message": "ERROR:  unrecognized filter variable \"object_type\""
+  },
+  {
+   "sql": "ALTER EVENT TRIGGER et_start ENABLE",
+   "verdict": "exec-error",
+   "message": "ERROR:  event trigger \"et_start\" does not exist"
+  },
+  {
+   "sql": "ALTER EVENT TRIGGER et_start DISABLE",
+   "verdict": "exec-error",
+   "message": "ERROR:  event trigger \"et_start\" does not exist"
+  },
+  {
+   "sql": "ALTER EVENT TRIGGER et_start ENABLE ALWAYS",
+   "verdict": "exec-error",
+   "message": "ERROR:  event trigger \"et_start\" does not exist"
+  },
+  {
+   "sql": "ALTER EVENT TRIGGER et_start ENABLE REPLICA",
+   "verdict": "exec-error",
+   "message": "ERROR:  event trigger \"et_start\" does not exist"
+  },
+  {
+   "sql": "DROP EVENT TRIGGER et_start",
+   "verdict": "exec-error",
+   "message": "ERROR:  event trigger \"et_start\" does not exist"
+  },
+  {
+   "sql": "DROP EVENT TRIGGER IF EXISTS et_end CASCADE",
+   "verdict": "ok",
+   "message": ""
   }
  ]
 }
