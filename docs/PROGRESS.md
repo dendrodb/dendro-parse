@@ -2564,3 +2564,51 @@ REL_16_16 全字段镜像直译；`stmt:` 门 17 臂改节点门。
   regen --check pg 字节一致；75 套件全绿（D-44 门禁口径
   `RUST_MIN_STACK=8388608`）。
 
+### PP13 片 29.5（2026-12-14）：CoreYySType 大字段堆化（帧缩小工程，
+### ARCH PA8 讨论项 6 落地：`Option<Box<T>>` / `Box<T>`，无 RC、无库内 arena）
+
+`CoreYySType`（`src/dialect/pg/ast.rs`，`%union` 的 Rust 镜像）是按成员并排的
+struct，每个值成员都放大每个 union 槽位与 fork `$N` 整 struct take 的 sret
+暂存槽（dev -O0 下每处 `$N` 引用都在 `yyparse` 帧留一个 1,352 B 槽且互不复
+用）——实测 2,521 条 regress 抽样的临界深语句在 libtest 2 MiB 线程栈溢出
+（D-44）。本片把 11 个大字段堆化（风格同既有 `istmt`/`onconflict`/`with`/
+`jqual` Box 先例），通道名/`%type` 声明不变（变的是 Rust 类型），上游指针
+语义不变（`NULL` = `Option::None` / 堆上零值哨兵）：
+
+- **逐字段实测（前 → 后，其余字段不动）**：`jexpr` JoinExpr 152 → 8（Box）、
+  `range` RangeVar 136 → 8、`ielem` IndexElem 136 → 8、`windef`
+  Option<WindowDef> 120 → 8（Option<Box>）、`typnam` TypeName 88 → 8、
+  `infer` Option<InferClause> 64 → 8、`keyactions` KeyActions 64 → 8、
+  `target` ResTarget 64 → 8、`alias` Option<Alias> 48 → 8、`sortby` SortBy
+  40 → 8、`groupclause` GroupClause 32 → 8；**struct 合计 1,352 → 496 B
+  （−856 B，2.73 倍缩小）**，对齐 8 不变；`node` 216/`list` 24/`str`
+  `keyword` 24×2/`keyaction` 32/`selectlimit` 24/枚举与标量小字段维持值类型
+  （任务口径：只动 CoreYySType 字段，不改 Node 变体与 ast.rs 其他结构）。
+- **Ripple（改动处数）**：`gram_adapt.y` 动作臂 194 行（构造臂改
+  `Box::<T>::default()` / `Box::new(...)`、消费臂 DerefMut 直取或 `*$N` /
+  `.map(|b| *b)` 解引用移动、值语境尾部 `*` 包装；系统类型名构造 18 处、
+  AST 值字段赋值 24 处、`Option<Box<T>>` 消费 14 处）；`actions.rs` 辅助
+  161 行（`range_at`/`typnam_at`/`take_range`/`take_typnam`/
+  `index_elem_options_with_opts`/`bit_with_length`/`bit_without_length`
+  返回 `Box`，65 个调用点同步）；`parser_gen.rs` 重生成镜像 388 行；
+  体积断言 golden 6 文件 1352 → 496（测试名 `union_and_node_sizes_unchanged`
+  → `union_and_node_sizes_29_5`）。union 成员零新增（226 桩不变）。
+- **帧探针前后对比（最小可用线程栈，16 KiB 步进实测）**：SELECT 基线
+  2,200 → **1,216 KiB**；fdw/pub 2,200 → 1,216；30 层 ARRAY 2,093 → 1,328；
+  20 参函数 1,999 → 1,232；触发器/RULE 2,041 → 1,216；grant/policy
+  2,092 → 1,216；createdb/stats 2,135–2,144 → 1,216；opclass 2,048 → 1,216。
+  片 24–29 全部 18 个探针最低 1,216–1,328 KiB（帧 ~1.2 MiB 量级，libtest
+  2 MiB 恢复约 0.8 MiB 余量）。
+- **D-44 后记（本片验收点）**：`tests/regress_align.rs` **不带
+  `RUST_MIN_STACK` 直接跑绿**（2521 条 regress 抽样：双接受 830 / 本仓缺口
+  149 / 双拒绝 37 / 硬错位 0）——此前在默认 2 MiB 线程栈溢出的 regress 深
+  语句可解析，"默认 2 MiB 可跑"在片 29.5 后恢复为事实；D-44 的 8 MiB 门禁
+  对当前语法面不再必要（语法面继续扩张时按每片帧探针口径重新评估）。
+- **验证链**：`cargo check` 清零；全量门禁
+  `bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p
+  dendro-parse --no-fail-fast'` **不带 `RUST_MIN_STACK`** 全绿（75 套件，
+  796 通过 / 0 失败 / 10 ignored 探针）；语料零新增（`%type` 通道声明与
+  规则形状不变，无新语法面）；parser_gen.rs 59,675 行不变，
+  sha256 `94a587e8…` → `5e2c6632…`（动作臂文本变化），TODO(adapt) 226
+  不变，可达静默桩 0，regen --check pg 字节一致；账本 §4.29 + §5。
+

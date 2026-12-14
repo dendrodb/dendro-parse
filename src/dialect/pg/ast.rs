@@ -5834,6 +5834,12 @@ pub struct ParseTree {
 /// `$n`/`$$` 展开（`(yyframe[i]).node` 等）直接投影。
 ///
 /// 只声明已翻译动作实际使用的标签；新规则族翻译时按需补字段（保持上游名）。
+///
+/// 片 29.5（帧缩小工程）：大字段堆化（`Box`/`Option<Box<_>>`，风格同既有
+/// `istmt`/`onconflict`/`with`/`jqual` 先例）——`core_YYSType` 是按成员并排
+/// 的 struct，每个值成员都放大每个 union 槽位与 fork `$N` 整 struct take 的
+/// sret 暂存槽（dev -O0 下 1,352 B → ~496 B）。上游语义不变：指针成员的
+/// `NULL` 用 `Option::None` / 零值哨兵表示。
 #[allow(non_camel_case_types)]
 #[derive(Clone, Debug, Default)]
 pub struct CoreYySType {
@@ -5841,8 +5847,8 @@ pub struct CoreYySType {
     pub node: Node,
     /// `%type <list>`（stmtmulti / target_list / opt_target_list / indirection）
     pub list: Vec<Node>,
-    /// `%type <target>`（target_el）
-    pub target: ResTarget,
+    /// `%type <target>`（target_el；片 29.5 起堆承载压小栈帧）
+    pub target: Box<ResTarget>,
     /// `%type <ival>` / `%token <ival>`（Iconst / ICONST / PARAM）
     pub ival: i64,
     /// `%type <str>` / `%token <str>`（IDENT/SCONST/FCONST/BCONST/XCONST/Op、
@@ -5852,33 +5858,35 @@ pub struct CoreYySType {
     /// 值 = kwlist 规范小写拼写，与上游 `GetScanKeyword` 一致）
     pub keyword: String,
     /// `%type <range>`（qualified_name / relation_expr / extended_relation_expr；
-    /// 上游 union 成员是 `RangeVar *`，这里用值类型 + `Node::RangeVar` 包装）
-    pub range: RangeVar,
+    /// 上游 union 成员是 `RangeVar *`，`Node::RangeVar` 包装。片 29.5 起堆承载：
+    /// 上游 `NULL` 哨兵 = 堆上零值（relname 空），通道语义不变）
+    pub range: Box<RangeVar>,
     /// `%type <alias>`（alias_clause / opt_alias_clause；上游是 `Alias *`，
-    /// `NULL` 用 `Option::None` 表示）
-    pub alias: Option<Alias>,
+    /// `NULL` 用 `Option::None` 表示。片 29.5 起堆承载压小栈帧）
+    pub alias: Option<Box<Alias>>,
     /// `%type <into>`（into_clause / create_as_target / create_mv_target；上游是
     /// `IntoClause *`。为压缩 `core_YYSType` 的栈帧，用 `Option<Box<Node>>`
     /// 承载：`None` = 空形态，非空为 `Node::IntoClause`）
     pub into: Option<Box<Node>>,
-    /// `%type <sortby>`（sortby；上游是 `SortBy *`）
-    pub sortby: SortBy,
+    /// `%type <sortby>`（sortby；上游是 `SortBy *`。片 29.5 起堆承载压小栈帧）
+    pub sortby: Box<SortBy>,
     /// `%type <selectlimit>`（select_limit / limit_clause / opt_select_limit；
     /// 上游是 `SelectLimit *`，`NULL` 用 `Option::None` 表示）
     pub selectlimit: Option<SelectLimit>,
-    /// `%type <groupclause>`（group_clause；上游是 `GroupClause *`）
-    pub groupclause: GroupClause,
+    /// `%type <groupclause>`（group_clause；上游是 `GroupClause *`。
+    /// 片 29.5 起堆承载压小栈帧）
+    pub groupclause: Box<GroupClause>,
     /// `%type <setquantifier>`（set_quantifier；上游 `SetQuantifier` 枚举）
     pub setquantifier: SetQuantifier,
-    /// `%type <jexpr>`（joined_table；上游是 `JoinExpr *`，这里用值类型 +
-    /// `Node::JoinExpr` 包装）
-    pub jexpr: JoinExpr,
+    /// `%type <jexpr>`（joined_table；上游是 `JoinExpr *`，`Node::JoinExpr`
+    /// 包装。片 29.5 起堆承载压小栈帧）
+    pub jexpr: Box<JoinExpr>,
     /// `%type <jtype>`（join_type；上游 `JoinType` 枚举）
     pub jtype: JoinType,
     /// `%type <windef>`（over_clause / window_specification / window_definition；
     /// 上游是 `WindowDef *`，`NULL` 用 `Option::None` 表示。`OVER` 子句本片
-    /// 显式拒绝，正常路径恒为 `None`）
-    pub windef: Option<WindowDef>,
+    /// 显式拒绝，正常路径恒为 `None`。片 29.5 起堆承载压小栈帧）
+    pub windef: Option<Box<WindowDef>>,
     /// `%type <istmt>`（insert_rest；上游是 `InsertStmt *`。`Box<Node>` 承载
     /// `Node::InsertStmt` 以压小栈帧——`core_YYSType` 是按成员并排的 struct，
     /// 每个值成员都放大每个 union 槽位）
@@ -5886,8 +5894,9 @@ pub struct CoreYySType {
     /// `%type <onconflict>`（opt_on_conflict；上游是 `OnConflictClause *`，
     /// 空形态 `None`，非空 `Some(Box<Node::OnConflictClause>)`。压小栈帧）
     pub onconflict: Option<Box<Node>>,
-    /// `%type <infer>`（opt_conf_expr；上游是 `InferClause *`，空形态 `None`）
-    pub infer: Option<InferClause>,
+    /// `%type <infer>`（opt_conf_expr；上游是 `InferClause *`，空形态 `None`。
+    /// 片 29.5 起堆承载压小栈帧）
+    pub infer: Option<Box<InferClause>>,
     /// `%type <jqual>`（join_qual；上游 `ON` 返回 `a_expr`、`USING` 返回
     /// 二元 `List`，这里用显式枚举区分。`Box` 压小栈帧）
     pub jqual: Box<JoinQual>,
@@ -5895,15 +5904,17 @@ pub struct CoreYySType {
     /// 空形态 `None`，非空 `Some(Box<Node::WithClause>)`。压小栈帧）
     pub with: Option<Box<Node>>,
     /// `%type <typnam>`（Typename / SimpleTypename / ConstTypename；上游是
-    /// `TypeName *`，这里用值类型）
-    pub typnam: TypeName,
-    /// `%type <ielem>`（index_elem / index_elem_options；上游是 `IndexElem *`）
-    pub ielem: IndexElem,
+    /// `TypeName *`。片 29.5 起堆承载压小栈帧）
+    pub typnam: Box<TypeName>,
+    /// `%type <ielem>`（index_elem / index_elem_options；上游是 `IndexElem *`。
+    /// 片 29.5 起堆承载压小栈帧）
+    pub ielem: Box<IndexElem>,
     /// `%type <keyaction>`（key_action / key_update / key_delete；上游是
     /// `KeyAction *`，这里用值类型）
     pub keyaction: KeyAction,
-    /// `%type <keyactions>`（key_actions；上游是 `KeyActions *`）
-    pub keyactions: KeyActions,
+    /// `%type <keyactions>`（key_actions；上游是 `KeyActions *`。
+    /// 片 29.5 起堆承载压小栈帧）
+    pub keyactions: Box<KeyActions>,
     /// `%type <objtype>`（object_type_any_name 等；上游 `ObjectType` 枚举）
     pub objtype: ObjectType,
     /// `%type <dbehavior>`（opt_drop_behavior；上游 `DropBehavior` 枚举）

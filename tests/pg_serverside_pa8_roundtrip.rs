@@ -880,8 +880,8 @@ fn mixed_server_side_batch() {
 fn core_yystype_and_node_sizes() {
     assert_eq!(
         std::mem::size_of::<dendro_parse::pg::ast::CoreYySType>(),
-        1352,
-        "CoreYySType must stay at 1352 bytes (no new union members)"
+        496,
+        "CoreYySType must stay at 496 bytes (29.5: large fields heap-boxed)"
     );
     assert_eq!(
         std::mem::size_of::<Node>(),

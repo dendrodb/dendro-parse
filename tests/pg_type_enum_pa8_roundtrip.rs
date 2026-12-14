@@ -545,11 +545,11 @@ fn multi_statement_mix() {
 }
 
 #[test]
-fn union_and_node_sizes_unchanged() {
+fn union_and_node_sizes_29_5() {
     assert_eq!(
         std::mem::size_of::<dendro_parse::pg::ast::CoreYySType>(),
-        1352,
-        "CoreYySType must stay at 1,352 bytes (D-42: no new union members)"
+        496,
+        "CoreYySType must stay at 496 bytes (29.5: large fields heap-boxed)"
     );
     assert_eq!(
         std::mem::size_of::<Node>(),

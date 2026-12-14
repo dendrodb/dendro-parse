@@ -628,8 +628,8 @@ fn access_priv_and_defelem_sizes_stable() {
     // 新增节点全部 Box 承载，`Node` 体积不变（D-42/D-41 口径）。
     assert_eq!(
         std::mem::size_of::<dendro_parse::pg::ast::CoreYySType>(),
-        1352,
-        "CoreYySType must stay at 1,352 bytes (D-42: no new union members)"
+        496,
+        "CoreYySType must stay at 496 bytes (29.5: large fields heap-boxed)"
     );
     assert_eq!(
         std::mem::size_of::<Node>(),

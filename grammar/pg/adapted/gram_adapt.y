@@ -2795,7 +2795,7 @@ AlterTableStmt:
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 let mut n = ast::AlterTableStmt::default();
-n.relation = $3;
+n.relation = *$3;
 n.cmds = $4;
 n.objtype = ast::ObjectType::Table;
 n.missing_ok = false;
@@ -2812,7 +2812,7 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 let mut n = ast::AlterTableStmt::default();
-n.relation = $5;
+n.relation = *$5;
 n.cmds = $6;
 n.objtype = ast::ObjectType::Table;
 n.missing_ok = true;
@@ -2908,7 +2908,7 @@ $$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 5, 6, ast::ObjectTyp
 // C: 					$$ = (Node *) n;
 let cmd: ast::Node = $4;
 let mut n = ast::AlterTableStmt::default();
-n.relation = $3;
+n.relation = *$3;
 n.cmds = vec![cmd];
 n.objtype = ast::ObjectType::Index;
 n.missing_ok = false;
@@ -3524,7 +3524,7 @@ let using_expr: ast::Node = $8;
 let colname: String = $3;
 let mut def = ast::ColumnDef::default();
 def.colname = colname.clone();
-def.type_name = Some($6);
+def.type_name = Some(*$6);
 def.coll_clause = Box::new(ast::Node::Empty);
 def.raw_default = Box::new(using_expr);
 def.location = @3.first as i32;
@@ -5190,7 +5190,7 @@ columnDef:	ColId Typename opt_column_storage opt_column_compression create_gener
 // C: 					$$ = (Node *) n;
 let mut n = ast::ColumnDef::default();
 n.colname = $1;
-n.type_name = Some($2);
+n.type_name = Some(*$2);
 let storage_name: String = $3;
 n.storage_name = if storage_name.is_empty() { None } else { Some(storage_name) };
 n.compression = None;
@@ -5610,10 +5610,10 @@ $$ = ast::Node::Constraint(Box::new(c));
 // C: 					n->skip_validation = false;
 // C: 					n->initially_valid = true;
 // C: 					$$ = (Node *) n;
-let pktable: ast::RangeVar = $2;
+let pktable: ast::RangeVar = *$2;
 let pk_attrs: Vec<ast::Node> = $3;
 let match_code: i64 = $4;
-let actions: ast::KeyActions = $5;
+let actions: ast::KeyActions = *$5;
 let mut c = ast::Constraint::default();
 c.contype = ast::ConstrType::Foreign;
 c.location = @1.first as i32;
@@ -6191,7 +6191,7 @@ key_actions:
 // C: 					n->deleteAction->cols = NIL;
 // C: 					$$ = n;
 let update_action: ast::KeyAction = $1;
-let mut out = ast::KeyActions::default();
+let mut out = Box::<ast::KeyActions>::default();
 out.update_action = update_action;
 out.delete_action = ast::KeyAction::default();
 $$ = out;
@@ -6207,7 +6207,7 @@ $$ = out;
 // C: 					n->deleteAction = $1;
 // C: 					$$ = n;
 let delete_action: ast::KeyAction = $1;
-let mut out = ast::KeyActions::default();
+let mut out = Box::<ast::KeyActions>::default();
 out.update_action = ast::KeyAction::default();
 out.delete_action = delete_action;
 $$ = out;
@@ -6222,7 +6222,7 @@ $$ = out;
 // C: 					$$ = n;
 let update_action: ast::KeyAction = $1;
 let delete_action: ast::KeyAction = $2;
-let mut out = ast::KeyActions::default();
+let mut out = Box::<ast::KeyActions>::default();
 out.update_action = update_action;
 out.delete_action = delete_action;
 $$ = out;
@@ -6237,7 +6237,7 @@ $$ = out;
 // C: 					$$ = n;
 let delete_action: ast::KeyAction = $1;
 let update_action: ast::KeyAction = $2;
-let mut out = ast::KeyActions::default();
+let mut out = Box::<ast::KeyActions>::default();
 out.update_action = update_action;
 out.delete_action = delete_action;
 $$ = out;
@@ -6254,7 +6254,7 @@ $$ = out;
 // C: 					n->deleteAction->action = FKCONSTR_ACTION_NOACTION;
 // C: 					n->deleteAction->cols = NIL;
 // C: 					$$ = n;
-$$ = ast::KeyActions::default();
+$$ = Box::new(ast::KeyActions::default());
 }
 		;
 
@@ -6779,7 +6779,7 @@ create_as_target:
 let access_method: String = $3;
 let tsp: String = $6;
 let mut into = ast::IntoClause::default();
-into.rel = $1;
+into.rel = *$1;
 into.col_names = $2;
 into.access_method = if access_method.is_empty() { None } else { Some(access_method) };
 into.options = $4;
@@ -8827,8 +8827,8 @@ $$ = crate::dialect::pg::actions::take_range(&mut yyframe, 2);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
-// <range> 通道无 Option：零值（relname 空）= 上游 NULL 哨兵。
-$$ = ast::RangeVar::default();
+// <range> 通道无 Option：堆上零值（relname 空）= 上游 NULL 哨兵（片 29.5）。
+$$ = Box::new(ast::RangeVar::default());
 }
 		;
 
@@ -11540,7 +11540,7 @@ let mut n = ast::IndexStmt::default();
 n.unique = $2;
 n.concurrent = $4;
 n.idxname = if idxname.is_empty() { None } else { Some(idxname) };
-n.relation = $7;
+n.relation = *$7;
 n.access_method = Some(access_method);
 n.index_params = params;
 n.index_including_params = including;
@@ -11620,7 +11620,7 @@ let mut n = ast::IndexStmt::default();
 n.unique = $2;
 n.concurrent = $4;
 n.idxname = if idxname.is_empty() { None } else { Some(idxname) };
-n.relation = $10;
+n.relation = *$10;
 n.access_method = Some(access_method);
 n.index_params = params;
 n.index_including_params = including;
@@ -11669,12 +11669,12 @@ $$ = String::from("btree");
 
 index_params:	index_elem							{
 // C:  $$ = list_make1($1);
-$$ = vec![ast::Node::IndexElem(Box::new($1))];
+$$ = vec![ast::Node::IndexElem($1)];
 }
 			| index_params ',' index_elem			{
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = $1;
-list.push(ast::Node::IndexElem(Box::new($3)));
+list.push(ast::Node::IndexElem($3));
 $$ = list;
 }
 		;
@@ -11695,7 +11695,7 @@ index_elem_options:
 // C: 			$$->nulls_ordering = $4;
 let ordering_code: i64 = $3;
 let nulls_code: i64 = $4;
-let mut e = ast::IndexElem::default();
+let mut e = Box::<ast::IndexElem>::default();
 e.name = None;
 e.expr = Box::new(ast::Node::Empty);
 e.indexcolname = None;
@@ -11732,7 +11732,7 @@ index_elem: ColId index_elem_options
 
 // C: 					$$ = $2;
 // C: 					$$->name = $1;
-let mut e: ast::IndexElem = $2;
+let mut e = $2;
 e.name = Some($1);
 $$ = e;
 }
@@ -11742,7 +11742,7 @@ $$ = e;
 // C: 					$$ = $2;
 // C: 					$$->expr = $1;
 let expr: ast::Node = $1;
-let mut e: ast::IndexElem = $2;
+let mut e = $2;
 e.expr = Box::new(expr);
 $$ = e;
 }
@@ -11752,7 +11752,7 @@ $$ = e;
 // C: 					$$ = $4;
 // C: 					$$->expr = $2;
 let expr: ast::Node = $2;
-let mut e: ast::IndexElem = $4;
+let mut e = $4;
 e.expr = Box::new(expr);
 $$ = e;
 }
@@ -11770,12 +11770,12 @@ $$ = Vec::new();
 
 index_including_params:	index_elem						{
 // C:  $$ = list_make1($1);
-$$ = vec![ast::Node::IndexElem(Box::new($1))];
+$$ = vec![ast::Node::IndexElem($1)];
 }
 			| index_including_params ',' index_elem		{
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = $1;
-list.push(ast::Node::IndexElem(Box::new($3)));
+list.push(ast::Node::IndexElem($3));
 $$ = list;
 }
 		;
@@ -13578,7 +13578,7 @@ $$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Table;
 n.relation_type = ast::ObjectType::Table;
-n.relation = $3;
+n.relation = *$3;
 n.subname = None;
 n.newname = $6;
 n.missing_ok = false;
@@ -13598,7 +13598,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Table;
 n.relation_type = ast::ObjectType::Table;
-n.relation = $5;
+n.relation = *$5;
 n.subname = None;
 n.newname = $8;
 n.missing_ok = true;
@@ -13618,7 +13618,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Sequence;
 n.relation_type = ast::ObjectType::Sequence;
-n.relation = $3;
+n.relation = *$3;
 n.subname = None;
 n.newname = $6;
 n.missing_ok = false;
@@ -13638,7 +13638,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Sequence;
 n.relation_type = ast::ObjectType::Sequence;
-n.relation = $5;
+n.relation = *$5;
 n.subname = None;
 n.newname = $8;
 n.missing_ok = true;
@@ -13658,7 +13658,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::View;
 n.relation_type = ast::ObjectType::View;
-n.relation = $3;
+n.relation = *$3;
 n.subname = None;
 n.newname = $6;
 n.missing_ok = false;
@@ -13678,7 +13678,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::View;
 n.relation_type = ast::ObjectType::View;
-n.relation = $5;
+n.relation = *$5;
 n.subname = None;
 n.newname = $8;
 n.missing_ok = true;
@@ -13698,7 +13698,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::MatView;
 n.relation_type = ast::ObjectType::MatView;
-n.relation = $4;
+n.relation = *$4;
 n.subname = None;
 n.newname = $7;
 n.missing_ok = false;
@@ -13718,7 +13718,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::MatView;
 n.relation_type = ast::ObjectType::MatView;
-n.relation = $6;
+n.relation = *$6;
 n.subname = None;
 n.newname = $9;
 n.missing_ok = true;
@@ -13738,7 +13738,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Index;
 n.relation_type = ast::ObjectType::Index;
-n.relation = $3;
+n.relation = *$3;
 n.subname = None;
 n.newname = $6;
 n.missing_ok = false;
@@ -13758,7 +13758,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Index;
 n.relation_type = ast::ObjectType::Index;
-n.relation = $5;
+n.relation = *$5;
 n.subname = None;
 n.newname = $8;
 n.missing_ok = true;
@@ -13807,7 +13807,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Column;
 n.relation_type = ast::ObjectType::Table;
-n.relation = $3;
+n.relation = *$3;
 n.subname = Some($6);
 n.newname = $8;
 n.missing_ok = false;
@@ -13828,7 +13828,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::Column;
 n.relation_type = ast::ObjectType::Table;
-n.relation = $5;
+n.relation = *$5;
 n.subname = Some($8);
 n.newname = $10;
 n.missing_ok = true;
@@ -13907,7 +13907,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					$$ = (Node *) n;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::TabConstraint;
-n.relation = $3;
+n.relation = *$3;
 n.subname = Some($6);
 n.newname = $8;
 n.missing_ok = false;
@@ -13926,7 +13926,7 @@ $$ = ast::Node::RenameStmt(Box::new(n));
 // C: 					$$ = (Node *) n;
 let mut n = ast::RenameStmt::default();
 n.rename_type = ast::ObjectType::TabConstraint;
-n.relation = $5;
+n.relation = *$5;
 n.subname = Some($8);
 n.newname = $10;
 n.missing_ok = true;
@@ -15955,10 +15955,10 @@ if check_option != 0 {
     yyerror(&yyflocs[(9) - 1], "WITH CHECK OPTION is not supported");
     YYERROR();
 }
-let mut view: ast::RangeVar = $4;
+let mut view = $4;
 view.relpersistence = 'p';
 let mut n = ast::ViewStmt::default();
-n.view = view;
+n.view = *view;
 n.aliases = $5;
 n.query = Box::new($8);
 n.replace = false;
@@ -15990,10 +15990,10 @@ if check_option != 0 {
     yyerror(&yyflocs[(11) - 1], "WITH CHECK OPTION is not supported");
     YYERROR();
 }
-let mut view: ast::RangeVar = $6;
+let mut view = $6;
 view.relpersistence = 'p';
 let mut n = ast::ViewStmt::default();
-n.view = view;
+n.view = *view;
 n.aliases = $7;
 n.query = Box::new($10);
 n.replace = true;
@@ -16995,7 +16995,7 @@ vacuum_relation:
 
 // C: 					$$ = (Node *) makeVacuumRelation($1, InvalidOid, $2);
 
-$$ = ast::make_vacuum_relation($1, $2);
+$$ = ast::make_vacuum_relation(*$1, $2);
 }
 		;
 
@@ -17325,7 +17325,7 @@ InsertStmt:
 // C: 					$5->withClause = $1;
 // C: 					$$ = (Node *) $5;
 let with_clause: Option<Box<ast::Node>> = $1;
-let relation: ast::RangeVar = $4;
+let relation: ast::RangeVar = *$4;
 let rest: Box<ast::Node> = $5;
 let on_conflict: Option<Box<ast::Node>> = $6;
 let returning_list: Vec<ast::Node> = $7;
@@ -17359,7 +17359,7 @@ insert_target:
 // C: 					$$ = $1;
 // 上游 makeRangeVar 置 inh = true；qualified_name 本身不设，这里补齐，
 // 使 INSERT 目标与 FROM 的 relation_expr 同形（unparse 不会误加 ONLY）。
-let mut rv: ast::RangeVar = $1;
+let mut rv = $1;
 rv.inh = true;
 $$ = rv;
 }
@@ -17368,7 +17368,7 @@ $$ = rv;
 
 // C: 					$1->alias = makeAlias($3, NIL);
 // C: 					$$ = $1;
-let mut rv: ast::RangeVar = $1;
+let mut rv = $1;
 rv.inh = true;
 rv.alias = Some(ast::Alias { aliasname: $3, colnames: Vec::new() });
 $$ = rv;
@@ -17454,13 +17454,13 @@ insert_column_list:
 			insert_column_item
 					{
 // C:  $$ = list_make1($1);
-$$ = vec![ast::Node::ResTarget($1)];
+$$ = vec![ast::Node::ResTarget(*$1)];
 }
 			| insert_column_list ',' insert_column_item
 					{
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = $1;
-list.push(ast::Node::ResTarget($3));
+list.push(ast::Node::ResTarget(*$3));
 $$ = list;
 }
 		;
@@ -17482,7 +17482,7 @@ if !indirection.is_empty() {
     yyerror(&yyflocs[(1) - 1], "column indirection in INSERT is not supported");
     YYERROR();
 }
-let mut t = ast::ResTarget::default();
+let mut t = Box::<ast::ResTarget>::default();
 t.name = Some(name);
 t.indirection = Vec::new();
 t.val = Box::new(ast::Node::Empty);
@@ -17501,7 +17501,7 @@ opt_on_conflict:
 // C: 					$$->targetList = $7;
 // C: 					$$->whereClause = $8;
 // C: 					$$->location = @1;
-let infer: Option<ast::InferClause> = $3;
+let infer = $3.map(|b| *b);
 let target_list: Vec<ast::Node> = $7;
 let where_clause: ast::Node = $8;
 let mut n = ast::OnConflictClause::default();
@@ -17522,7 +17522,7 @@ $$ = Some(Box::new(ast::Node::OnConflictClause(Box::new(n))));
 // C: 					$$->targetList = NIL;
 // C: 					$$->whereClause = NULL;
 // C: 					$$->location = @1;
-let infer: Option<ast::InferClause> = $3;
+let infer = $3.map(|b| *b);
 let mut n = ast::OnConflictClause::default();
 n.action = ast::OnConflictAction::Nothing;
 n.infer = infer;
@@ -17550,7 +17550,7 @@ opt_conf_expr:
 // C: 					$$->conname = NULL;
 // C: 					$$->location = @1;
 
-let mut n = ast::InferClause::default();
+let mut n = Box::<ast::InferClause>::default();
 n.index_elems = $2;
 n.where_clause = Box::new($4);
 n.conname = None;
@@ -17567,7 +17567,7 @@ $$ = Some(n);
 // C: 					$$->conname = $3;
 // C: 					$$->location = @1;
 
-let mut n = ast::InferClause::default();
+let mut n = Box::<ast::InferClause>::default();
 n.index_elems = Vec::new();
 n.where_clause = Box::new(ast::Node::Empty);
 n.conname = Some($3);
@@ -17615,7 +17615,7 @@ DeleteStmt: opt_with_clause DELETE_P FROM relation_expr_opt_alias
 // C: 					n->withClause = $1;
 // C: 					$$ = (Node *) n;
 let with_clause: Option<Box<ast::Node>> = $1;
-let relation: ast::RangeVar = $4;
+let relation: ast::RangeVar = *$4;
 let using_clause: Vec<ast::Node> = $5;
 let where_clause: ast::Node = $6;
 let returning_list: Vec<ast::Node> = $7;
@@ -17757,7 +17757,7 @@ UpdateStmt: opt_with_clause UPDATE relation_expr_opt_alias
 // C: 					n->withClause = $1;
 // C: 					$$ = (Node *) n;
 let with_clause: Option<Box<ast::Node>> = $1;
-let relation: ast::RangeVar = $3;
+let relation: ast::RangeVar = *$3;
 let target_list: Vec<ast::Node> = $5;
 let from_clause: Vec<ast::Node> = $6;
 let where_clause: ast::Node = $7;
@@ -17794,7 +17794,7 @@ set_clause:
 
 // C: 					$1->val = (Node *) $3;
 // C: 					$$ = list_make1($1);
-let mut target: ast::ResTarget = $1;
+let mut target: ast::ResTarget = *$1;
 target.val = Box::new($3);
 $$ = vec![ast::Node::ResTarget(target)];
 }
@@ -17857,7 +17857,7 @@ if !indirection.is_empty() {
     yyerror(&yyflocs[(1) - 1], "column indirection in UPDATE SET is not supported");
     YYERROR();
 }
-let mut t = ast::ResTarget::default();
+let mut t = Box::<ast::ResTarget>::default();
 t.name = Some(name);
 t.indirection = Vec::new();
 t.val = Box::new(ast::Node::Empty);
@@ -17869,12 +17869,12 @@ $$ = t;
 set_target_list:
 			set_target								{
 // C:  $$ = list_make1($1);
-$$ = vec![ast::Node::ResTarget($1)];
+$$ = vec![ast::Node::ResTarget(*$1)];
 }
 			| set_target_list ',' set_target		{
 // C:  $$ = lappend($1,$3);
 let mut list: Vec<ast::Node> = $1;
-list.push(ast::Node::ResTarget($3));
+list.push(ast::Node::ResTarget(*$3));
 $$ = list;
 }
 		;
@@ -18504,7 +18504,7 @@ let target_list: Vec<ast::Node> = $3;
 let into_clause: Option<Box<ast::Node>> = $4;
 let from_clause: Vec<ast::Node> = $5;
 let where_clause: ast::Node = $6;
-let group: ast::GroupClause = $7;
+let group: ast::GroupClause = *$7;
 let having_clause: ast::Node = $8;
 let window_clause: Vec<ast::Node> = $9;
 let mut n = ast::SelectStmt::default();
@@ -18540,7 +18540,7 @@ let target_list: Vec<ast::Node> = $3;
 let into_clause: Option<Box<ast::Node>> = $4;
 let from_clause: Vec<ast::Node> = $5;
 let where_clause: ast::Node = $6;
-let group: ast::GroupClause = $7;
+let group: ast::GroupClause = *$7;
 let having_clause: ast::Node = $8;
 let window_clause: Vec<ast::Node> = $9;
 let mut n = ast::SelectStmt::default();
@@ -18585,13 +18585,13 @@ $$ = $1;
 let mut cr = ast::ColumnRef::default();
 cr.fields = vec![ast::Node::AStar];
 cr.location = -1;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = None;
 rt.val = Box::new(ast::Node::ColumnRef(cr));
 rt.location = -1;
-let rel: ast::RangeVar = $2;
+let rel: ast::RangeVar = *$2;
 let mut n = ast::SelectStmt::default();
-n.target_list = vec![ast::Node::ResTarget(rt)];
+n.target_list = vec![ast::Node::ResTarget(*rt)];
 n.from_clause = vec![ast::Node::RangeVar(rel)];
 $$ = ast::Node::SelectStmt(Box::new(n));
 }
@@ -18918,7 +18918,7 @@ into_clause:
 // SELECT INTO（IntoClause）：rel 来自 OptTempTableName（含
 // relpersistence）；其余字段为上游缺省值（colNames/options NIL、
 // ONCOMMIT_NOOP、tableSpaceName NULL、viewQuery NULL、skipData false）。
-let rel: ast::RangeVar = $2;
+let rel: ast::RangeVar = *$2;
 let mut ic = ast::IntoClause::default();
 ic.rel = rel;
 ic.col_names = Vec::new();
@@ -18947,7 +18947,7 @@ OptTempTableName:
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-let mut rv: ast::RangeVar = $3;
+let mut rv = $3;
 rv.inh = true;
 rv.relpersistence = 't';
 $$ = rv;
@@ -18958,7 +18958,7 @@ $$ = rv;
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-let mut rv: ast::RangeVar = $3;
+let mut rv = $3;
 rv.inh = true;
 rv.relpersistence = 't';
 $$ = rv;
@@ -18969,7 +18969,7 @@ $$ = rv;
 // C: 					$$ = $4;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-let mut rv: ast::RangeVar = $4;
+let mut rv = $4;
 rv.inh = true;
 rv.relpersistence = 't';
 $$ = rv;
@@ -18980,7 +18980,7 @@ $$ = rv;
 // C: 					$$ = $4;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
-let mut rv: ast::RangeVar = $4;
+let mut rv = $4;
 rv.inh = true;
 rv.relpersistence = 't';
 $$ = rv;
@@ -18996,7 +18996,7 @@ $$ = rv;
 
 // 上游 ereport(WARNING)（GLOBAL 弃用）不进 AST；本镜像无 warning 通道，
 // 接受该形态并保留相同 AST（受控偏差，见账本 §4.18）。
-let mut rv: ast::RangeVar = $4;
+let mut rv = $4;
 rv.inh = true;
 rv.relpersistence = 't';
 $$ = rv;
@@ -19011,7 +19011,7 @@ $$ = rv;
 // C: 					$$->relpersistence = RELPERSISTENCE_TEMP;
 
 // 同上：GLOBAL 弃用告警不进 AST（受控偏差）。
-let mut rv: ast::RangeVar = $4;
+let mut rv = $4;
 rv.inh = true;
 rv.relpersistence = 't';
 $$ = rv;
@@ -19022,7 +19022,7 @@ $$ = rv;
 // C: 					$$ = $3;
 // C: 					$$->relpersistence = RELPERSISTENCE_UNLOGGED;
 
-let mut rv: ast::RangeVar = $3;
+let mut rv = $3;
 rv.inh = true;
 rv.relpersistence = 'u';
 $$ = rv;
@@ -19033,7 +19033,7 @@ $$ = rv;
 // C: 					$$ = $2;
 // C: 					$$->relpersistence = RELPERSISTENCE_PERMANENT;
 
-let mut rv: ast::RangeVar = $2;
+let mut rv = $2;
 rv.inh = true;
 rv.relpersistence = 'p';
 $$ = rv;
@@ -19044,7 +19044,7 @@ $$ = rv;
 // C: 					$$ = $1;
 // C: 					$$->relpersistence = RELPERSISTENCE_PERMANENT;
 
-let mut rv: ast::RangeVar = $1;
+let mut rv = $1;
 rv.inh = true;
 rv.relpersistence = 'p';
 $$ = rv;
@@ -19122,13 +19122,13 @@ $$ = $3;
 sortby_list:
 			sortby									{
 // C:  $$ = list_make1($1);
-let sb: ast::SortBy = $1;
+let sb: ast::SortBy = *$1;
 $$ = vec![ast::Node::SortBy(sb)];
 }
 			| sortby_list ',' sortby				{
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = $1;
-let sb: ast::SortBy = $3;
+let sb: ast::SortBy = *$3;
 list.push(ast::Node::SortBy(sb));
 $$ = list;
 }
@@ -19150,7 +19150,7 @@ sortby:		a_expr USING qual_all_Op opt_nulls_order
 let expr: ast::Node = $1;
 let use_op: Vec<ast::Node> = $3;
 let nulls = ast::SortByNulls::from_code($4);
-let mut sb = ast::SortBy::default();
+let mut sb = Box::<ast::SortBy>::default();
 sb.node = Box::new(expr);
 sb.sortby_dir = ast::SortByDir::Using;
 sb.sortby_nulls = nulls;
@@ -19170,7 +19170,7 @@ $$ = sb;
 let expr: ast::Node = $1;
 let dir: ast::SortByDir = ast::SortByDir::from_code($2);
 let nulls: ast::SortByNulls = ast::SortByNulls::from_code($3);
-let mut sb = ast::SortBy::default();
+let mut sb = Box::<ast::SortBy>::default();
 sb.node = Box::new(expr);
 sb.sortby_dir = dir;
 sb.sortby_nulls = nulls;
@@ -19501,7 +19501,7 @@ group_clause:
 // C: 					$$ = n;
 let quant: ast::SetQuantifier = $3;
 let list: Vec<ast::Node> = $4;
-let mut n = ast::GroupClause::default();
+let mut n = Box::<ast::GroupClause>::default();
 n.distinct = quant == ast::SetQuantifier::Distinct;
 n.list = list;
 $$ = n;
@@ -19514,7 +19514,7 @@ $$ = n;
 // C: 					n->distinct = false;
 // C: 					n->list = NIL;
 // C: 					$$ = n;
-let mut n = ast::GroupClause::default();
+let mut n = Box::<ast::GroupClause>::default();
 n.distinct = false;
 n.list = Vec::new();
 $$ = n;
@@ -19792,9 +19792,9 @@ table_ref:	relation_expr opt_alias_clause
 
 // C: 					$1->alias = $2;
 // C: 					$$ = (Node *) $1;
-let mut rv: ast::RangeVar = $1;
-rv.alias = $2;
-$$ = ast::Node::RangeVar(rv);
+let mut rv = $1;
+rv.alias = $2.map(|a| *a);
+$$ = ast::Node::RangeVar(*rv);
 }
 			| relation_expr opt_alias_clause tablesample_clause
 				{
@@ -19929,7 +19929,7 @@ $$ = ast::Node::RangeFunction(Box::new(rf));
 // alias 为可选表别名；location 为本实现为错误定位补的受控扩展字段
 // （上游 RangeSubselect 无 location，见 DEVIATIONS D-36）。
 let subquery: ast::Node = $1;
-let alias: Option<ast::Alias> = $2;
+let alias = $2.map(|a| *a);
 let mut n = ast::RangeSubselect::default();
 n.lateral = false;
 n.subquery = Box::new(subquery);
@@ -19950,7 +19950,7 @@ $$ = ast::Node::RangeSubselect(Box::new(n));
 // LATERAL 子查询：lateral = true（上游同）；location 锚在 LATERAL 起点
 // （本镜像受控扩展字段，见 DEVIATIONS D-36）。
 let subquery: ast::Node = $2;
-let alias: Option<ast::Alias> = $3;
+let alias = $3.map(|a| *a);
 let mut n = ast::RangeSubselect::default();
 n.lateral = true;
 n.subquery = Box::new(subquery);
@@ -19963,7 +19963,7 @@ $$ = ast::Node::RangeSubselect(Box::new(n));
 
 // C: 					$$ = (Node *) $1;
 
-$$ = ast::Node::JoinExpr($1);
+$$ = ast::Node::JoinExpr(*$1);
 }
 			| '(' joined_table ')' alias_clause
 				{
@@ -19972,8 +19972,8 @@ $$ = ast::Node::JoinExpr($1);
 // C: 					$$ = (Node *) $2;
 
 // 带括号的连接树可再挂别名：`(t JOIN u ON …) AS x`。
-let mut j: ast::JoinExpr = $2;
-j.alias = $4;
+let mut j: ast::JoinExpr = *$2;
+j.alias = $4.map(|a| *a);
 $$ = ast::Node::JoinExpr(j);
 }
 		;
@@ -20022,7 +20022,7 @@ $$ = $2;
 
 // 上游把 CROSS JOIN 归为 JOIN_INNER；本镜像保留 Cross 判别值以便
 // unparse 区分书写形态（无 ON，见 ast::JoinType 注释与账本 §4.4）。
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = ast::JoinType::Cross;
 n.is_natural = false;
 n.larg = Box::new($1);
@@ -20055,7 +20055,7 @@ $$ = n;
 // C: 					$$ = n;
 
 // join_qual 的 JoinQual 枚举已区分 USING/ON（等价于上游 IsA(List)）。
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = $2;
 n.is_natural = false;
 n.larg = Box::new($1);
@@ -20098,7 +20098,7 @@ $$ = n;
 // C: 					}
 // C: 					$$ = n;
 
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = ast::JoinType::Inner;
 n.is_natural = false;
 n.larg = Box::new($1);
@@ -20133,7 +20133,7 @@ $$ = n;
 // C: 					$$ = n;
 
 // NATURAL：列匹配延后到分析阶段，解析期只记录 isNatural 与连接类型。
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = $3;
 n.is_natural = true;
 n.larg = Box::new($1);
@@ -20159,7 +20159,7 @@ $$ = n;
 // C: 					$$ = n;
 
 // NATURAL JOIN 无连接类型修饰：jointype = JOIN_INNER。
-let mut n = ast::JoinExpr::default();
+let mut n = Box::<ast::JoinExpr>::default();
 n.jointype = ast::JoinType::Inner;
 n.is_natural = true;
 n.larg = Box::new($1);
@@ -20182,7 +20182,7 @@ alias_clause:
 // 列别名表：colnames = name_list（元素 Node::String，上游 List of String）。
 let name: String = $2;
 let colnames: Vec<ast::Node> = $4;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
 a.colnames = colnames;
 $$ = Some(a);
@@ -20193,7 +20193,7 @@ $$ = Some(a);
 // C: 					$$ = makeNode(Alias);
 // C: 					$$->aliasname = $2;
 let name: String = $2;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
 $$ = Some(a);
 }
@@ -20207,7 +20207,7 @@ $$ = Some(a);
 // 列别名表（无 AS 书写形态）：同上装配。
 let name: String = $1;
 let colnames: Vec<ast::Node> = $3;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
 a.colnames = colnames;
 $$ = Some(a);
@@ -20218,7 +20218,7 @@ $$ = Some(a);
 // C: 					$$ = makeNode(Alias);
 // C: 					$$->aliasname = $1;
 let name: String = $1;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
 $$ = Some(a);
 }
@@ -20249,7 +20249,7 @@ opt_alias_clause_for_join_using:
 // C: 					/* the column name list will be inserted later */
 
 // 仅在 JOIN … USING 路径可达；作为 JoinQual::Using.alias 传给 JoinExpr。
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = $2;
 $$ = Some(a);
 }
@@ -20271,9 +20271,9 @@ func_alias_clause:
 
 // 上游二元素 List [alias, NIL] 的镜像：元素 1 = Node::Alias（第十九片起
 // Alias 亦是 Node 变体），元素 2 = 空 Node::List。
-let alias: Option<ast::Alias> = $1;
+let alias = $1;
 let alias_node = match alias {
-    Some(a) => ast::Node::Alias(a),
+    Some(a) => ast::Node::Alias(*a),
     None => ast::Node::Empty,
 };
 $$ = vec![alias_node, ast::Node::List(Vec::new())];
@@ -20297,9 +20297,9 @@ $$ = vec![ast::Node::Empty, ast::Node::List(coldefs)];
 
 let name: String = $2;
 let coldefs: Vec<ast::Node> = $4;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
-$$ = vec![ast::Node::Alias(a), ast::Node::List(coldefs)];
+$$ = vec![ast::Node::Alias(*a), ast::Node::List(coldefs)];
 }
 			| ColId '(' TableFuncElementList ')'
 				{
@@ -20311,9 +20311,9 @@ $$ = vec![ast::Node::Alias(a), ast::Node::List(coldefs)];
 
 let name: String = $1;
 let coldefs: Vec<ast::Node> = $3;
-let mut a = ast::Alias::default();
+let mut a = Box::<ast::Alias>::default();
 a.aliasname = name;
-$$ = vec![ast::Node::Alias(a), ast::Node::List(coldefs)];
+$$ = vec![ast::Node::Alias(*a), ast::Node::List(coldefs)];
 }
 			| /*EMPTY*/
 				{
@@ -20366,7 +20366,7 @@ join_qual: USING '(' name_list ')' opt_alias_clause_for_join_using
 
 // 上游二元 List = [列名子列表, Alias/NULL]；这里用 JoinQual::Using 显式建模。
 let columns: Vec<ast::Node> = $3;
-let alias: Option<ast::Alias> = $5;
+let alias = $5.map(|a| *a);
 $$ = Box::new(ast::JoinQual::Using { columns, alias });
 }
 			| ON a_expr
@@ -20387,7 +20387,7 @@ relation_expr:
 // C: 					$$ = $1;
 // C: 					$$->inh = true;
 // C: 					$$->alias = NULL;
-let mut rv: ast::RangeVar = $1;
+let mut rv = $1;
 rv.inh = true;
 rv.alias = None;
 $$ = rv;
@@ -20408,7 +20408,7 @@ extended_relation_expr:
 // C: 					$$ = $1;
 // C: 					$$->inh = true;
 // C: 					$$->alias = NULL;
-let mut rv: ast::RangeVar = $1;
+let mut rv = $1;
 rv.inh = true;
 rv.alias = None;
 $$ = rv;
@@ -20420,7 +20420,7 @@ $$ = rv;
 // C: 					$$ = $2;
 // C: 					$$->inh = false;
 // C: 					$$->alias = NULL;
-let mut rv: ast::RangeVar = $2;
+let mut rv = $2;
 rv.inh = false;
 rv.alias = None;
 $$ = rv;
@@ -20432,7 +20432,7 @@ $$ = rv;
 // C: 					$$ = $3;
 // C: 					$$->inh = false;
 // C: 					$$->alias = NULL;
-let mut rv: ast::RangeVar = $3;
+let mut rv = $3;
 rv.inh = false;
 rv.alias = None;
 $$ = rv;
@@ -20476,7 +20476,7 @@ $$ = $1;
 // C: 					alias->aliasname = $2;
 // C: 					$1->alias = alias;
 // C: 					$$ = $1;
-let mut rv: ast::RangeVar = $1;
+let mut rv = $1;
 rv.alias = Some(ast::Alias { aliasname: $2, colnames: Vec::new() });
 $$ = rv;
 }
@@ -20488,7 +20488,7 @@ $$ = rv;
 // C: 					alias->aliasname = $3;
 // C: 					$1->alias = alias;
 // C: 					$$ = $1;
-let mut rv: ast::RangeVar = $1;
+let mut rv = $1;
 rv.alias = Some(ast::Alias { aliasname: $3, colnames: Vec::new() });
 $$ = rv;
 }
@@ -20731,7 +20731,7 @@ TableFuncElement:	ColId Typename opt_collate_clause
 // 列定义表元素（函数表 `AS (c type, …)` 的列）；COLLATE 形态由
 // opt_collate_clause 的既有显式拒绝拦截（见账本 §5.1.1）。
 let colname: String = $1;
-let type_name: ast::TypeName = $2;
+let type_name: ast::TypeName = *$2;
 let coll_clause: ast::Node = $3;
 let mut n = ast::ColumnDef::default();
 n.colname = colname;
@@ -20985,7 +20985,7 @@ Typename:	SimpleTypename opt_array_bounds
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = $2;
-let mut t: ast::TypeName = $1;
+let mut t = $1;
 let bounds: Vec<ast::Node> = $2;
 t.array_bounds = bounds;
 $$ = t;
@@ -21005,7 +21005,7 @@ $$ = crate::dialect::pg::actions::typename_setof_bounds(&mut yyframe, 2, 3);
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = list_make1(makeInteger($4));
 // makeInteger 无 location（上游 Integer 节点）；以 -1 占位。
-let mut t: ast::TypeName = $1;
+let mut t = $1;
 let n: i64 = $4;
 t.array_bounds = vec![ast::make_int_const(n, -1)];
 $$ = t;
@@ -21023,7 +21023,7 @@ $$ = crate::dialect::pg::actions::typename_setof_array_n(&mut yyframe, 2, 5);
 
 // C: 					$$ = $1;
 // C: 					$$->arrayBounds = list_make1(makeInteger(-1));
-let mut t: ast::TypeName = $1;
+let mut t = $1;
 t.array_bounds = vec![ast::make_int_const(-1, -1)];
 $$ = t;
 }
@@ -21087,7 +21087,7 @@ $$ = $1;
 
 // C: 					$$ = $1;
 // C: 					$$->typmods = $2;
-let mut t: ast::TypeName = $1;
+let mut t = $1;
 let mods: Vec<ast::Node> = $2;
 // 字段限定（YEAR/MONTH/…）在 opt_interval 动作里显式拒绝。
 if !mods.is_empty() {
@@ -21106,7 +21106,7 @@ $$ = t;
 // 秒精度形态需要 INTERVAL_FULL_RANGE 掩码建模，暂显式拒绝。
 yyerror(&yyflocs[(1) - 1], "INTERVAL precision is not supported");
 YYERROR();
-$$ = ast::system_type_name("interval", @1.first as i32);
+$$ = Box::new(ast::system_type_name("interval", @1.first as i32));
 }
 		;
 
@@ -21164,7 +21164,7 @@ if !typmods.is_empty() && ast::typmod_ints(&typmods).is_none() {
     yyerror(&yyflocs[(2) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-let mut t = ast::simple_type_name(&name, @1.first as i32);
+let mut t = Box::new(ast::simple_type_name(&name, @1.first as i32));
 t.typmods = typmods;
 $$ = t;
 }
@@ -21185,7 +21185,7 @@ if !typmods.is_empty() && ast::typmod_ints(&typmods).is_none() {
 let mut names: Vec<ast::Node> = Vec::with_capacity(rest.len() + 1);
 names.push(ast::Node::String(first));
 names.extend(rest);
-let mut t = ast::type_name_from_names(names, @1.first as i32);
+let mut t = Box::new(ast::type_name_from_names(names, @1.first as i32));
 t.typmods = typmods;
 $$ = t;
 }
@@ -21209,42 +21209,42 @@ Numeric:	INT_P
 
 // C: 					$$ = SystemTypeName("int4");
 // C: 					$$->location = @1;
-$$ = ast::system_type_name("int4", @1.first as i32);
+$$ = Box::new(ast::system_type_name("int4", @1.first as i32));
 }
 			| INTEGER
 				{
 
 // C: 					$$ = SystemTypeName("int4");
 // C: 					$$->location = @1;
-$$ = ast::system_type_name("int4", @1.first as i32);
+$$ = Box::new(ast::system_type_name("int4", @1.first as i32));
 }
 			| SMALLINT
 				{
 
 // C: 					$$ = SystemTypeName("int2");
 // C: 					$$->location = @1;
-$$ = ast::system_type_name("int2", @1.first as i32);
+$$ = Box::new(ast::system_type_name("int2", @1.first as i32));
 }
 			| BIGINT
 				{
 
 // C: 					$$ = SystemTypeName("int8");
 // C: 					$$->location = @1;
-$$ = ast::system_type_name("int8", @1.first as i32);
+$$ = Box::new(ast::system_type_name("int8", @1.first as i32));
 }
 			| REAL
 				{
 
 // C: 					$$ = SystemTypeName("float4");
 // C: 					$$->location = @1;
-$$ = ast::system_type_name("float4", @1.first as i32);
+$$ = Box::new(ast::system_type_name("float4", @1.first as i32));
 }
 			| FLOAT_P opt_float
 				{
 
 // C: 					$$ = $2;
 // C: 					$$->location = @1;
-let mut t: ast::TypeName = $2;
+let mut t = $2;
 t.location = @1.first as i32;
 $$ = t;
 }
@@ -21253,7 +21253,7 @@ $$ = t;
 
 // C: 					$$ = SystemTypeName("float8");
 // C: 					$$->location = @1;
-$$ = ast::system_type_name("float8", @1.first as i32);
+$$ = Box::new(ast::system_type_name("float8", @1.first as i32));
 }
 			| DECIMAL_P opt_type_modifiers
 				{
@@ -21266,7 +21266,7 @@ if ast::typmod_ints(&typmods).is_none() && !typmods.is_empty() {
     yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-let mut t = ast::system_type_name("numeric", @1.first as i32);
+let mut t = Box::new(ast::system_type_name("numeric", @1.first as i32));
 t.typmods = typmods;
 $$ = t;
 }
@@ -21281,7 +21281,7 @@ if ast::typmod_ints(&typmods).is_none() && !typmods.is_empty() {
     yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-let mut t = ast::system_type_name("numeric", @1.first as i32);
+let mut t = Box::new(ast::system_type_name("numeric", @1.first as i32));
 t.typmods = typmods;
 $$ = t;
 }
@@ -21296,7 +21296,7 @@ if ast::typmod_ints(&typmods).is_none() {
     yyerror(&yyflocs[(1) - 1], "type modifier must be an integer constant");
     YYERROR();
 }
-let mut t = ast::system_type_name("numeric", @1.first as i32);
+let mut t = Box::new(ast::system_type_name("numeric", @1.first as i32));
 t.typmods = typmods;
 $$ = t;
 }
@@ -21305,7 +21305,7 @@ $$ = t;
 
 // C: 					$$ = SystemTypeName("bool");
 // C: 					$$->location = @1;
-$$ = ast::system_type_name("bool", @1.first as i32);
+$$ = Box::new(ast::system_type_name("bool", @1.first as i32));
 }
 		;
 
@@ -21334,15 +21334,15 @@ let p: i64 = $2;
 let mut t = if p < 1 {
     yyerror(&yyflocs[(2) - 1], "precision for type float must be at least 1 bit");
     YYERROR();
-    ast::system_type_name("float8", -1)
+    Box::new(ast::system_type_name("float8", -1))
 } else if p <= 24 {
-    ast::system_type_name("float4", -1)
+    Box::new(ast::system_type_name("float4", -1))
 } else if p <= 53 {
-    ast::system_type_name("float8", -1)
+    Box::new(ast::system_type_name("float8", -1))
 } else {
     yyerror(&yyflocs[(2) - 1], "precision for type float must be less than 54 bits");
     YYERROR();
-    ast::system_type_name("float8", -1)
+    Box::new(ast::system_type_name("float8", -1))
 };
 t.typmods = Vec::new();
 $$ = t;
@@ -21351,7 +21351,7 @@ $$ = t;
 				{
 
 // C: 					$$ = SystemTypeName("float8");
-$$ = ast::system_type_name("float8", -1);
+$$ = Box::new(ast::system_type_name("float8", -1));
 }
 		;
 
@@ -21465,7 +21465,7 @@ $$ = $1;
 // C: 					 */
 // C: 					$$ = $1;
 // C: 					$$->typmods = NIL;
-let mut t: ast::TypeName = $1;
+let mut t = $1;
 t.typmods = Vec::new();
 $$ = t;
 }
@@ -21479,7 +21479,7 @@ CharacterWithLength:  character '(' Iconst ')'
 // C: 					$$->location = @1;
 let name: String = $1;
 let value: i64 = $3;
-let mut t = ast::system_type_name(&name, @1.first as i32);
+let mut t = Box::new(ast::system_type_name(&name, @1.first as i32));
 t.typmods = vec![ast::make_int_const(value, @3.first as i32)];
 $$ = t;
 }
@@ -21494,7 +21494,7 @@ CharacterWithoutLength:	 character
 // C: 						$$->typmods = list_make1(makeIntConst(1, -1));
 // C: 					$$->location = @1;
 let name: String = $1;
-let mut t = ast::system_type_name(&name, @1.first as i32);
+let mut t = Box::new(ast::system_type_name(&name, @1.first as i32));
 if name == "bpchar" {
     t.typmods = vec![ast::make_int_const(1, -1)];
 }
@@ -21566,7 +21566,7 @@ ConstDatetime:
 let tz: bool = $5;
 let value: i64 = $3;
 let name = if tz { "timestamptz" } else { "timestamp" };
-let mut t = ast::system_type_name(name, @1.first as i32);
+let mut t = Box::new(ast::system_type_name(name, @1.first as i32));
 t.typmods = vec![ast::make_int_const(value, @3.first as i32)];
 $$ = t;
 }
@@ -21580,7 +21580,7 @@ $$ = t;
 // C: 					$$->location = @1;
 let tz: bool = $2;
 let name = if tz { "timestamptz" } else { "timestamp" };
-$$ = ast::system_type_name(name, @1.first as i32);
+$$ = Box::new(ast::system_type_name(name, @1.first as i32));
 }
 			| TIME '(' Iconst ')' opt_timezone
 				{
@@ -21594,7 +21594,7 @@ $$ = ast::system_type_name(name, @1.first as i32);
 let tz: bool = $5;
 let value: i64 = $3;
 let name = if tz { "timetz" } else { "time" };
-let mut t = ast::system_type_name(name, @1.first as i32);
+let mut t = Box::new(ast::system_type_name(name, @1.first as i32));
 t.typmods = vec![ast::make_int_const(value, @3.first as i32)];
 $$ = t;
 }
@@ -21608,7 +21608,7 @@ $$ = t;
 // C: 					$$->location = @1;
 let tz: bool = $2;
 let name = if tz { "timetz" } else { "time" };
-$$ = ast::system_type_name(name, @1.first as i32);
+$$ = Box::new(ast::system_type_name(name, @1.first as i32));
 }
 		;
 
@@ -21618,7 +21618,7 @@ ConstInterval:
 
 // C: 					$$ = SystemTypeName("interval");
 // C: 					$$->location = @1;
-$$ = ast::system_type_name("interval", @1.first as i32);
+$$ = Box::new(ast::system_type_name("interval", @1.first as i32));
 }
 		;
 
@@ -21838,7 +21838,7 @@ $$ = $1;
 					{
 // C:  $$ = makeTypeCast($1, $3, @2);
 let arg: ast::Node = $1;
-let ty: ast::TypeName = $3;
+let ty: ast::TypeName = *$3;
 $$ = ast::make_type_cast(arg, ty, @2.first as i32);
 }
 			| a_expr COLLATE any_name
@@ -22951,7 +22951,7 @@ $$ = $1;
 				{
 // C:  $$ = makeTypeCast($1, $3, @2);
 let arg: ast::Node = $1;
-let ty: ast::TypeName = $3;
+let ty: ast::TypeName = *$3;
 $$ = ast::make_type_cast(arg, ty, @2.first as i32);
 }
 			| '+' b_expr					%prec UMINUS
@@ -23566,7 +23566,7 @@ func_expr: func_application within_group_clause filter_clause over_clause
 let node: ast::Node = $1;
 let within: Vec<ast::Node> = $2;
 let filter: ast::Node = $3;
-let over: Option<ast::WindowDef> = $4;
+let over = $4.map(|b| *b);
 let mut call = match node {
     ast::Node::FuncCall(call) => call,
     _ => {
@@ -23905,7 +23905,7 @@ $$ = ast::Node::SQLValueFunction(ast::SQLValueFunction {
 				{
 // C:  $$ = makeTypeCast($3, $5, @1);
 let arg: ast::Node = $3;
-let ty: ast::TypeName = $5;
+let ty: ast::TypeName = *$5;
 $$ = ast::make_type_cast(arg, ty, @1.first as i32);
 }
 			| EXTRACT '(' extract_list ')'
@@ -24089,7 +24089,7 @@ $$ = ast::Node::FuncCall(call);
 // ExplicitCall），不是 TypeCast。类型名末段非 String（语法上不可达）
 // 显式拒绝，不静默。
 let arg: ast::Node = $3;
-let ty: ast::TypeName = $5;
+let ty: ast::TypeName = *$5;
 let name = match ty.names.last() {
     Some(ast::Node::String(name)) => name.clone(),
     _ => {
@@ -24449,7 +24449,7 @@ $$ = ast::Node::XmlExpr(Box::new(ast::XmlExpr {
 // 第十八片放行：XmlSerialize 独立节点（PG 16 形态）。
 let xmloption: i64 = $3;
 let arg: ast::Node = $4;
-let ty: ast::TypeName = $6;
+let ty: ast::TypeName = *$6;
 let indent: bool = $7;
 $$ = ast::Node::XmlSerialize(Box::new(ast::XmlSerialize {
     xmloption: ast::XmlOptionType::from_code(xmloption),
@@ -24616,13 +24616,13 @@ $$ = $3;
 
 xml_attribute_list:	xml_attribute_el					{
 // C:  $$ = list_make1($1);
-let el: ast::ResTarget = $1;
+let el: ast::ResTarget = *$1;
 $$ = vec![ast::Node::ResTarget(el)];
 }
 			| xml_attribute_list ',' xml_attribute_el	{
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = $1;
-let el: ast::ResTarget = $3;
+let el: ast::ResTarget = *$3;
 list.push(ast::Node::ResTarget(el));
 $$ = list;
 }
@@ -24640,7 +24640,7 @@ xml_attribute_el: a_expr AS ColLabel
 // 第十八片放行：XML 属性 = ResTarget{name, val}（XmlExpr.named_args 元素）。
 let val: ast::Node = $1;
 let name: String = $3;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = Some(name);
 rt.val = Box::new(val);
 rt.location = @1.first as i32;
@@ -24656,7 +24656,7 @@ $$ = rt;
 // C: 					$$->location = @1;
 
 let val: ast::Node = $1;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.val = Box::new(val);
 rt.location = @1.first as i32;
 $$ = rt;
@@ -24795,9 +24795,9 @@ $$ = Vec::new();
 window_definition_list:
 			window_definition						{
 // C:  $$ = list_make1($1);
-let def: Option<ast::WindowDef> = $1;
+let def = $1;
 match def {
-    Some(n) => $$ = vec![ast::Node::WindowDef(Box::new(n))],
+    Some(n) => $$ = vec![ast::Node::WindowDef(n)],
     None => {
         yyerror(&yyflocs[(1) - 1], "internal: empty window definition");
         YYERROR();
@@ -24809,9 +24809,9 @@ match def {
 													{
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = $1;
-let def: Option<ast::WindowDef> = $3;
+let def = $3;
 match def {
-    Some(n) => list.push(ast::Node::WindowDef(Box::new(n))),
+    Some(n) => list.push(ast::Node::WindowDef(n)),
     None => {
         yyerror(&yyflocs[(1) - 1], "internal: empty window definition");
         YYERROR();
@@ -24831,7 +24831,7 @@ window_definition:
 // C: 					$$ = n;
 
 let name: String = $1;
-let spec: Option<ast::WindowDef> = $3;
+let spec = $3;
 match spec {
     Some(mut n) => {
         n.name = Some(name);
@@ -24850,7 +24850,7 @@ over_clause: OVER window_specification
 				{
 // C:  $$ = $2;
 // OVER (…)：窗口定义直接来自 window_specification（name = NULL）。
-let spec: Option<ast::WindowDef> = $2;
+let spec = $2;
 $$ = spec;
 }
 			| OVER ColId
@@ -24869,7 +24869,7 @@ $$ = spec;
 // C: 					$$ = n;
 
 let name: String = $2;
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.name = Some(name);
 n.refname = None;
 n.partition_clause = Vec::new();
@@ -24909,16 +24909,16 @@ window_specification: '(' opt_existing_window_name opt_partition_clause
 let refname: String = $2;
 let partition: Vec<ast::Node> = $3;
 let order: Vec<ast::Node> = $4;
-let frame: Option<ast::WindowDef> = $5;
+let frame = $5;
 let f = match frame {
     Some(f) => f,
     None => {
         yyerror(&yyflocs[(5) - 1], "internal: empty frame clause");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.name = None;
 n.refname = if refname.is_empty() { None } else { Some(refname) };
 n.partition_clause = partition;
@@ -24978,14 +24978,14 @@ opt_frame_clause:
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-let extent: Option<ast::WindowDef> = $2;
+let extent = $2;
 let exclude: i64 = $3;
 let mut n = match extent {
     Some(n) => n,
     None => {
         yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_RANGE;
@@ -25001,14 +25001,14 @@ $$ = Some(n);
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-let extent: Option<ast::WindowDef> = $2;
+let extent = $2;
 let exclude: i64 = $3;
 let mut n = match extent {
     Some(n) => n,
     None => {
         yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_ROWS;
@@ -25024,14 +25024,14 @@ $$ = Some(n);
 // C: 					n->frameOptions |= $3;
 // C: 					$$ = n;
 
-let extent: Option<ast::WindowDef> = $2;
+let extent = $2;
 let exclude: i64 = $3;
 let mut n = match extent {
     Some(n) => n,
     None => {
         yyerror(&yyflocs[(2) - 1], "internal: empty frame extent");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 n.frame_options |= ast::FRAMEOPTION_NONDEFAULT | ast::FRAMEOPTION_GROUPS;
@@ -25048,7 +25048,7 @@ $$ = Some(n);
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_DEFAULTS;
 n.start_offset = Box::new(ast::Node::Empty);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -25080,7 +25080,7 @@ let mut n = match $1 {
     None => {
         yyerror(&yyflocs[(1) - 1], "internal: empty frame bound");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 if n.frame_options & ast::FRAMEOPTION_START_UNBOUNDED_FOLLOWING != 0 {
@@ -25138,7 +25138,7 @@ let n1 = match $2 {
     None => {
         yyerror(&yyflocs[(2) - 1], "internal: empty frame bound");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 let n2 = match $4 {
@@ -25146,7 +25146,7 @@ let n2 = match $4 {
     None => {
         yyerror(&yyflocs[(4) - 1], "internal: empty frame bound");
         YYERROR();
-        ast::WindowDef::default()
+        Box::<ast::WindowDef>::default()
     }
 };
 let mut frame_options = n1.frame_options;
@@ -25198,7 +25198,7 @@ frame_bound:
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_UNBOUNDED_PRECEDING;
 n.start_offset = Box::new(ast::Node::Empty);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -25214,7 +25214,7 @@ $$ = Some(n);
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_UNBOUNDED_FOLLOWING;
 n.start_offset = Box::new(ast::Node::Empty);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -25230,7 +25230,7 @@ $$ = Some(n);
 // C: 					n->endOffset = NULL;
 // C: 					$$ = n;
 
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_CURRENT_ROW;
 n.start_offset = Box::new(ast::Node::Empty);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -25247,7 +25247,7 @@ $$ = Some(n);
 // C: 					$$ = n;
 
 let offset: ast::Node = $1;
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_OFFSET_PRECEDING;
 n.start_offset = Box::new(offset);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -25264,7 +25264,7 @@ $$ = Some(n);
 // C: 					$$ = n;
 
 let offset: ast::Node = $1;
-let mut n = ast::WindowDef::default();
+let mut n = Box::<ast::WindowDef>::default();
 n.frame_options = ast::FRAMEOPTION_START_OFFSET_FOLLOWING;
 n.start_offset = Box::new(offset);
 n.end_offset = Box::new(ast::Node::Empty);
@@ -26353,12 +26353,12 @@ $$ = Vec::new();
 target_list:
 			target_el								{
 // C:  $$ = list_make1($1);
-$$ = vec![ast::Node::ResTarget($1)];
+$$ = vec![ast::Node::ResTarget(*$1)];
 }
 			| target_list ',' target_el				{
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = $1;
-let target: ast::ResTarget = $3;
+let target: ast::ResTarget = *$3;
 list.push(ast::Node::ResTarget(target));
 $$ = list;
 }
@@ -26374,7 +26374,7 @@ target_el:	a_expr AS ColLabel
 // C: 					$$->location = @1;
 let expr: ast::Node = $1;
 let alias: String = $3;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = Some(alias);
 rt.val = Box::new(expr);
 rt.location = @1.first as i32;
@@ -26390,7 +26390,7 @@ $$ = rt;
 // C: 					$$->location = @1;
 let expr: ast::Node = $1;
 let alias: String = $2;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = Some(alias);
 rt.val = Box::new(expr);
 rt.location = @1.first as i32;
@@ -26403,7 +26403,7 @@ $$ = rt;
 // C: 					$$->indirection = NIL;
 // C: 					$$->val = (Node *) $1;
 // C: 					$$->location = @1;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.val = Box::new($1);
 rt.location = @1.first as i32;
 $$ = rt;
@@ -26424,7 +26424,7 @@ $$ = rt;
 let mut cr = ast::ColumnRef::default();
 cr.fields = vec![ast::Node::AStar];
 cr.location = @1.first as i32;
-let mut rt = ast::ResTarget::default();
+let mut rt = Box::<ast::ResTarget>::default();
 rt.name = None;
 rt.val = Box::new(ast::Node::ColumnRef(cr));
 rt.location = @1.first as i32;
@@ -26444,16 +26444,16 @@ qualified_name_list:
 // C:  $$ = list_make1($1);
 // 上游 makeRangeVar 置 inh = true（本镜像的 qualified_name 不带该缺省，
 // 由消费侧补齐，见 relation_expr / insert_target 同款做法）。
-let mut rv: ast::RangeVar = $1;
+let mut rv = $1;
 rv.inh = true;
-$$ = vec![ast::Node::RangeVar(rv)];
+$$ = vec![ast::Node::RangeVar(*rv)];
 }
 			| qualified_name_list ',' qualified_name {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = $1;
-let mut rv: ast::RangeVar = $3;
+let mut rv = $3;
 rv.inh = true;
-list.push(ast::Node::RangeVar(rv));
+list.push(ast::Node::RangeVar(*rv));
 $$ = list;
 }
 		;
@@ -26471,7 +26471,7 @@ qualified_name:
 
 // C: 					$$ = makeRangeVar(NULL, $1, @1);
 let relname: String = $1;
-let mut rv = ast::RangeVar::default();
+let mut rv = Box::<ast::RangeVar>::default();
 rv.relname = relname;
 rv.location = @1.first as i32;
 $$ = rv;
@@ -26493,7 +26493,7 @@ for f in indirection {
         _ => bad = true,
     }
 }
-let mut rv = ast::RangeVar::default();
+let mut rv = Box::<ast::RangeVar>::default();
 rv.location = @1.first as i32;
 if bad {
     yyerror(&yyflocs[(1) - 1], "syntax error");
@@ -26706,7 +26706,7 @@ $$ = ast::make_string_const_cast(sval, @6.first as i32, t);
 
 // C: 					$$ = makeStringConstCast($2, @2, $1);
 
-let ty: ast::TypeName = $1;
+let ty: ast::TypeName = *$1;
 let sval: String = $2;
 $$ = ast::make_string_const_cast(sval, @2.first as i32, ty);
 }
@@ -26718,7 +26718,7 @@ $$ = ast::make_string_const_cast(sval, @2.first as i32, ty);
 // C: 					t->typmods = $3;
 // C: 					$$ = makeStringConstCast($2, @2, t);
 
-let mut t: ast::TypeName = $1;
+let mut t: ast::TypeName = *$1;
 let mods: Vec<ast::Node> = $3;
 if !mods.is_empty() {
     yyerror(&yyflocs[(3) - 1], "INTERVAL field qualifiers are not supported");

@@ -41,11 +41,13 @@ fn ival_at(frame: &Frame, slot: usize) -> i64 {
     frame[slot - 1].ival
 }
 
-fn range_at(frame: &mut Frame, slot: usize) -> ast::RangeVar {
+/// 片 29.5：`<range>` 通道堆承载，槽位抽取返回 `Box<RangeVar>`。
+fn range_at(frame: &mut Frame, slot: usize) -> Box<ast::RangeVar> {
     ::std::mem::take(&mut frame[slot - 1].range)
 }
 
-fn typnam_at(frame: &mut Frame, slot: usize) -> ast::TypeName {
+/// 片 29.5：`<typnam>` 通道堆承载，槽位抽取返回 `Box<TypeName>`。
+fn typnam_at(frame: &mut Frame, slot: usize) -> Box<ast::TypeName> {
     ::std::mem::take(&mut frame[slot - 1].typnam)
 }
 
@@ -388,7 +390,7 @@ pub fn vacuum_options(frame: &mut Frame, options_slot: usize, rels_slot: usize, 
 pub fn vacuum_relation(frame: &mut Frame, rel_slot: usize, cols_slot: usize) -> Node {
     let rel = range_at(frame, rel_slot);
     let cols = list_at(frame, cols_slot);
-    ast::make_vacuum_relation(rel, cols)
+    ast::make_vacuum_relation(*rel, cols)
 }
 
 /// `ExplainStmt`：`query` 必须是已直译的可解释形态，否则 `None` 供动作侧
@@ -572,11 +574,11 @@ pub fn lock(frame: &mut Frame, rels_slot: usize, mode_slot: usize, nowait_slot: 
 /// `relation_expr_list`（`RangeVar` 列表）。
 pub fn range_list(frame: &mut Frame, first_slot: usize, rest_slot: Option<usize>, rest_item_slot: Option<usize>) -> Vec<Node> {
     let first = range_at(frame, first_slot);
-    let mut list = vec![Node::RangeVar(first)];
+    let mut list = vec![Node::RangeVar(*first)];
     if let (Some(s), Some(item)) = (rest_slot, rest_item_slot) {
         list = list_at(frame, s);
         let rv = range_at(frame, item);
-        list.push(Node::RangeVar(rv));
+        list.push(Node::RangeVar(*rv));
     }
     list
 }
@@ -588,7 +590,7 @@ pub fn create_seq(frame: &mut Frame, persistence_slot: usize, seq_slot: usize, o
     let mut seq = range_at(frame, seq_slot);
     seq.relpersistence = persistence as u8 as char;
     let mut n = ast::CreateSeqStmt::default();
-    n.sequence = seq;
+    n.sequence = *seq;
     n.options = list_at(frame, options_slot);
     n.owner_id = 0;
     n.if_not_exists = if_not_exists;
@@ -597,7 +599,7 @@ pub fn create_seq(frame: &mut Frame, persistence_slot: usize, seq_slot: usize, o
 
 pub fn alter_seq(frame: &mut Frame, seq_slot: usize, options_slot: usize, missing_ok: bool) -> Node {
     let mut n = ast::AlterSeqStmt::default();
-    n.sequence = range_at(frame, seq_slot);
+    n.sequence = *range_at(frame, seq_slot);
     n.options = list_at(frame, options_slot);
     n.missing_ok = missing_ok;
     Node::AlterSeqStmt(Box::new(n))
@@ -615,7 +617,7 @@ pub fn seq_opt_elem_node(frame: &mut Frame, name: &str, arg_slot: usize, loc: i3
 
 pub fn seq_opt_elem_typnam(frame: &mut Frame, name: &str, arg_slot: usize, loc: i32) -> Node {
     let tn = typnam_at(frame, arg_slot);
-    ast::make_def_elem(name, Node::TypeName(Box::new(tn)), loc)
+    ast::make_def_elem(name, Node::TypeName(tn), loc)
 }
 
 pub fn seq_opt_elem_list(frame: &mut Frame, name: &str, arg_slot: usize, loc: i32) -> Node {
@@ -745,19 +747,19 @@ pub fn list_push_str(frame: &mut Frame, list_slot: usize, item_slot: usize) -> V
 
 pub fn list1_typnam(frame: &mut Frame, slot: usize) -> Vec<Node> {
     let tn = typnam_at(frame, slot);
-    vec![Node::TypeName(Box::new(tn))]
+    vec![Node::TypeName(tn)]
 }
 
 pub fn list_push_typnam(frame: &mut Frame, list_slot: usize, item_slot: usize) -> Vec<Node> {
     let mut list = list_at(frame, list_slot);
     let tn = typnam_at(frame, item_slot);
-    list.push(Node::TypeName(Box::new(tn)));
+    list.push(Node::TypeName(tn));
     list
 }
 
 pub fn range_list1(frame: &mut Frame, slot: usize) -> Vec<Node> {
     let rv = range_at(frame, slot);
-    vec![Node::RangeVar(rv)]
+    vec![Node::RangeVar(*rv)]
 }
 
 /// `NumericOnly` 的 SignedIconst 形态（`makeInteger`）。
@@ -778,7 +780,7 @@ pub fn interval_string_const(frame: &mut Frame, tn_slot: usize, s_slot: usize, t
     let mut tn = typnam_at(frame, tn_slot);
     tn.typmods = list_at(frame, typmods_slot);
     let s = str_at(frame, s_slot);
-    ast::make_string_const_cast(s, loc, tn)
+    ast::make_string_const_cast(s, loc, *tn)
 }
 
 /// `utility_option_arg`：`opt_boolean_or_string` → `makeString`。
@@ -846,7 +848,7 @@ pub fn create_table(
     let tsp = str_at(frame, tsp_slot);
     let partspec = frame[partspec_slot - 1].partspec.take();
     let mut n = ast::CreateStmt::default();
-    n.relation = relation;
+    n.relation = *relation;
     n.table_elts = list_at(frame, elts_slot);
     n.inh_relations = list_at(frame, inh_slot);
     n.part_spec = partspec.unwrap_or_else(|| Box::new(ast::Node::Empty));
@@ -886,9 +888,9 @@ pub fn create_table_partition_of(
     let tsp = str_at(frame, tsp_slot);
     let partspec = frame[partspec_slot - 1].partspec.take();
     let mut n = ast::CreateStmt::default();
-    n.relation = relation;
+    n.relation = *relation;
     n.table_elts = list_at(frame, elts_slot);
-    n.inh_relations = vec![ast::Node::RangeVar(parent)];
+    n.inh_relations = vec![ast::Node::RangeVar(*parent)];
     n.partbound = Box::new(node_at(frame, bound_slot));
     n.part_spec = partspec.unwrap_or_else(|| Box::new(ast::Node::Empty));
     n.of_typename = None;
@@ -1202,9 +1204,10 @@ pub fn constraint_foreign_key(
     let cas = ival_at(frame, cas_slot);
     let (deferrable, initdeferred, not_valid, _) =
         process_cas_bits(cas, "FOREIGN KEY", true, true, false)?;
-    let pktable = range_at(frame, pktable_slot);
+    let pktable = *range_at(frame, pktable_slot);
     let match_code = ival_at(frame, match_slot);
-    let actions = frame[actions_slot - 1].keyactions.clone();
+    // 片 29.5：`<keyactions>` 通道堆承载——take 出 Box 后移出堆上值。
+    let actions = *::std::mem::take(&mut frame[actions_slot - 1].keyactions);
     let mut c = ast::Constraint::default();
     c.contype = ast::ConstrType::Foreign;
     c.location = loc;
@@ -1258,9 +1261,10 @@ pub fn constraint_exclude(
 /// 的形态——单元素 `Node::List`（内容 `[Node::IndexElem, Node::List(opnames)]`），
 /// 作为 `Constraint.exclusions` 的元素。
 pub fn exclusion_elem(frame: &mut Frame, ielem_slot: usize, ops_slot: usize) -> Vec<Node> {
+    // 片 29.5：`<ielem>` 通道堆承载，槽位取出的已是 `Box<IndexElem>`。
     let e = ::std::mem::take(&mut frame[ielem_slot - 1].ielem);
     let ops = list_at(frame, ops_slot);
-    vec![Node::List(vec![Node::IndexElem(Box::new(e)), Node::List(ops)])]
+    vec![Node::List(vec![Node::IndexElem(e), Node::List(ops)])]
 }
 
 /// `columnOptions`（`CREATE TABLE … PARTITION OF|OF type` 的列名形态）：
@@ -1314,7 +1318,7 @@ pub fn index_elem_options_with_opts(
     opts_slot: usize,
     order_slot: usize,
     nulls_slot: usize,
-) -> ast::IndexElem {
+) -> Box<ast::IndexElem> {
     let ordering_code = ival_at(frame, order_slot);
     let nulls_code = ival_at(frame, nulls_slot);
     let mut e = ast::IndexElem::default();
@@ -1323,7 +1327,7 @@ pub fn index_elem_options_with_opts(
     e.opclassopts = list_at(frame, opts_slot);
     e.ordering = ast::SortByDir::from_code(ordering_code);
     e.nulls_ordering = ast::SortByNulls::from_code(nulls_code);
-    e
+    Box::new(e)
 }
 
 /// `reloption_elem`：`ColLabel [= def_arg]`（`makeDefElem`）。
@@ -1391,7 +1395,7 @@ pub fn alter_table(
     missing_ok: bool,
 ) -> Node {
     let mut n = ast::AlterTableStmt::default();
-    n.relation = range_at(frame, rel_slot);
+    n.relation = *range_at(frame, rel_slot);
     n.cmds = list_at(frame, cmds_slot);
     n.objtype = objtype;
     n.missing_ok = missing_ok;
@@ -1409,7 +1413,7 @@ pub fn alter_table_partition(
 ) -> Node {
     let cmd = node_at(frame, cmd_slot);
     let mut n = ast::AlterTableStmt::default();
-    n.relation = range_at(frame, rel_slot);
+    n.relation = *range_at(frame, rel_slot);
     n.cmds = vec![cmd];
     n.objtype = objtype;
     n.missing_ok = missing_ok;
@@ -1426,7 +1430,7 @@ pub fn partition_cmd(
     concurrent: bool,
 ) -> Node {
     let mut cmd = ast::PartitionCmd::default();
-    cmd.name = range_at(frame, name_slot);
+    cmd.name = *range_at(frame, name_slot);
     cmd.bound = match bound_slot {
         Some(s) => Box::new(node_at(frame, s)),
         None => Box::new(ast::Node::Empty),
@@ -1451,27 +1455,27 @@ pub fn replica_identity(frame: &mut Frame, kind: char, name_slot: Option<usize>)
 
 /// `BitWithLength: BIT opt_varying '(' expr_list ')'`
 /// （`SystemTypeName("varbit"|"bit") + typmods`，`location = @1`）。
-pub fn bit_with_length(frame: &mut Frame, varying: bool, typmods_slot: usize, loc: i32) -> ast::TypeName {
+pub fn bit_with_length(frame: &mut Frame, varying: bool, typmods_slot: usize, loc: i32) -> Box<ast::TypeName> {
     let name = if varying { "varbit" } else { "bit" };
     let mut t = ast::system_type_name(name, loc);
     t.typmods = list_at(frame, typmods_slot);
-    t
+    Box::new(t)
 }
 
 /// `BitWithoutLength: BIT opt_varying`（bit 缺省 `bit(1)` →
 /// `typmods = [makeIntConst(1, -1)]` 哨兵；varbit 无 typmods）。
-pub fn bit_without_length(varying: bool, loc: i32) -> ast::TypeName {
+pub fn bit_without_length(varying: bool, loc: i32) -> Box<ast::TypeName> {
     let name = if varying { "varbit" } else { "bit" };
     let mut t = ast::system_type_name(name, loc);
     if !varying {
         t.typmods = vec![ast::make_int_const(1, -1)];
     }
-    t
+    Box::new(t)
 }
 
 /// `ConstBit: BitWithoutLength`（`$$->typmods = NIL`：BIT 缺省为未知长度，
 /// 与 `Bit` 的 `bit(1)` 缺省不同——typed-literal / ConstTypename 语境）。
-pub fn const_bit_without_length(frame: &mut Frame) -> ast::TypeName {
+pub fn const_bit_without_length(frame: &mut Frame) -> Box<ast::TypeName> {
     let mut t = typnam_at(frame, 1);
     t.typmods = Vec::new();
     t
@@ -1638,7 +1642,7 @@ pub fn json_output(frame: &mut Frame, typnam_slot: usize, format_slot: usize) ->
     let mut ret = ast::JsonReturning::default();
     ret.format = Box::new(format);
     let mut n = ast::JsonOutput::default();
-    n.type_name = type_name;
+    n.type_name = *type_name;
     n.returning = Box::new(Node::JsonReturning(Box::new(ret)));
     Node::JsonOutput(Box::new(n))
 }
@@ -1769,7 +1773,8 @@ pub fn json_agg_filter_over(
     over_slot: Option<usize>,
 ) -> Option<Node> {
     let filter = node_at(frame, filter_slot);
-    let over = over_slot.and_then(|s| frame[s - 1].windef.take());
+    // 片 29.5：`<windef>` 通道堆承载，落 `JsonAggConstructor.over`（值字段）时移出堆。
+    let over = over_slot.and_then(|s| frame[s - 1].windef.take()).map(|b| *b);
     let mut node = node_at(frame, agg_slot);
     let constructor: &mut ast::JsonAggConstructor = match node {
         Node::JsonObjectAgg(ref mut b) => match b.constructor.as_mut() {
@@ -1820,7 +1825,7 @@ pub fn merge_stmt(
         Some(node) => node,
         None => Box::new(ast::Node::Empty),
     };
-    n.relation = range_at(frame, rel_slot);
+    n.relation = *range_at(frame, rel_slot);
     n.source = Box::new(node_at(frame, source_slot));
     n.join_condition = Box::new(node_at(frame, cond_slot));
     n.merge_when_list = list_at(frame, whens_slot);
@@ -1929,7 +1934,7 @@ pub fn copy_stmt_table(
     let mut n = ast::CopyStmt::default();
     let mut rel = range_at(frame, rel_slot);
     rel.inh = true;
-    n.relation = Some(Box::new(rel));
+    n.relation = Some(rel);
     n.attlist = list_at(frame, cols_slot);
     n.is_from = bool_at(frame, from_slot);
     n.is_program = bool_at(frame, prog_slot);
@@ -2058,7 +2063,7 @@ pub fn create_mv_target(
     let am = str_at(frame, am_slot);
     let tsp = str_at(frame, tsp_slot);
     let mut into = ast::IntoClause::default();
-    into.rel = rel;
+    into.rel = *rel;
     into.col_names = list_at(frame, cols_slot);
     into.access_method = if am.is_empty() { None } else { Some(am) };
     into.options = list_at(frame, opts_slot);
@@ -2111,7 +2116,7 @@ pub fn refresh_matview(
     rel.inh = true;
     let mut n = ast::RefreshMatViewStmt::default();
     n.concurrent = bool_at(frame, concurrent_slot);
-    n.relation = rel;
+    n.relation = *rel;
     n.skip_data = !bool_at(frame, with_data_slot);
     Node::RefreshMatViewStmt(Box::new(n))
 }
@@ -2170,7 +2175,7 @@ pub fn recursive_view_stmt(
     let relname = view.relname.clone();
     let query = node_at(frame, query_slot);
     let mut n = ast::ViewStmt::default();
-    n.view = view;
+    n.view = *view;
     n.aliases = aliases.clone();
     n.query = Box::new(recursive_view_select(&relname, &aliases, query));
     n.replace = replace;
@@ -2216,7 +2221,7 @@ pub fn create_table_of_type(
     of_typename.names = vec![Node::String(joined)];
     of_typename.location = names_loc;
     let mut n = ast::CreateStmt::default();
-    n.relation = relation;
+    n.relation = *relation;
     n.table_elts = list_at(frame, elts_slot);
     n.inh_relations = Vec::new();
     n.part_spec = partspec.unwrap_or_else(|| Box::new(ast::Node::Empty));
@@ -2236,7 +2241,7 @@ pub fn table_like_clause(frame: &mut Frame, rel_slot: usize, opts_slot: usize) -
     let mut rel = range_at(frame, rel_slot);
     rel.inh = true;
     let mut n = ast::TableLikeClause::default();
-    n.relation = rel;
+    n.relation = *rel;
     n.options = ival_at(frame, opts_slot);
     Node::TableLikeClause(Box::new(n))
 }
@@ -2253,8 +2258,8 @@ pub fn take_list(frame: &mut Frame, slot: usize) -> Vec<Node> {
     list_at(frame, slot)
 }
 
-/// 透传帧槽的 `<typnam>`（同上）。
-pub fn take_typnam(frame: &mut Frame, slot: usize) -> ast::TypeName {
+/// 透传帧槽的 `<typnam>`（同上；片 29.5 返回 `Box<TypeName>`）。
+pub fn take_typnam(frame: &mut Frame, slot: usize) -> Box<ast::TypeName> {
     typnam_at(frame, slot)
 }
 
@@ -2268,14 +2273,14 @@ pub fn take_bool(frame: &mut Frame, slot: usize) -> bool {
     bool_at(frame, slot)
 }
 
-/// 透传帧槽的 `<range>`（第二十六片）。
-pub fn take_range(frame: &mut Frame, slot: usize) -> ast::RangeVar {
+/// 透传帧槽的 `<range>`（第二十六片；片 29.5 返回 `Box<RangeVar>`）。
+pub fn take_range(frame: &mut Frame, slot: usize) -> Box<ast::RangeVar> {
     range_at(frame, slot)
 }
 
 /// `def_arg` / `operator_def_arg`: `func_type` → `Node::TypeName`。
 pub fn def_arg_typename(frame: &mut Frame, slot: usize) -> Node {
-    Node::TypeName(Box::new(typnam_at(frame, slot)))
+    Node::TypeName(typnam_at(frame, slot))
 }
 
 /// `Typename: SETOF SimpleTypename opt_array_bounds`。
@@ -2283,7 +2288,7 @@ pub fn typename_setof_bounds(
     frame: &mut Frame,
     tn_slot: usize,
     bounds_slot: usize,
-) -> ast::TypeName {
+) -> Box<ast::TypeName> {
     let mut t = typnam_at(frame, tn_slot);
     t.array_bounds = list_at(frame, bounds_slot);
     t.setof = true;
@@ -2295,7 +2300,7 @@ pub fn typename_setof_array_n(
     frame: &mut Frame,
     tn_slot: usize,
     len_slot: usize,
-) -> ast::TypeName {
+) -> Box<ast::TypeName> {
     let mut t = typnam_at(frame, tn_slot);
     let n = ival_at(frame, len_slot);
     t.array_bounds = vec![ast::make_int_const(n, -1)];
@@ -2304,7 +2309,7 @@ pub fn typename_setof_array_n(
 }
 
 /// `Typename: SETOF SimpleTypename ARRAY`。
-pub fn typename_setof_array(frame: &mut Frame, tn_slot: usize) -> ast::TypeName {
+pub fn typename_setof_array(frame: &mut Frame, tn_slot: usize) -> Box<ast::TypeName> {
     let mut t = typnam_at(frame, tn_slot);
     t.array_bounds = vec![ast::make_int_const(-1, -1)];
     t.setof = true;
@@ -2318,7 +2323,7 @@ pub fn func_type_pct(
     attrs_slot: usize,
     setof: bool,
     loc: i32,
-) -> ast::TypeName {
+) -> Box<ast::TypeName> {
     let head = str_at(frame, head_slot);
     let attrs = list_at(frame, attrs_slot);
     let mut names = Vec::with_capacity(attrs.len() + 1);
@@ -2327,7 +2332,7 @@ pub fn func_type_pct(
     let mut t = ast::type_name_from_names(names, loc);
     t.pct_type = true;
     t.setof = setof;
-    t
+    Box::new(t)
 }
 
 /// `func_arg` 五形态统一构造 `FunctionParameter`。
@@ -2341,7 +2346,7 @@ pub fn func_arg(
         .map(|s| ast::FunctionParameterMode::from_code(ival_at(frame, s)))
         .unwrap_or(ast::FunctionParameterMode::Default);
     let name = name_slot.map(|s| str_at(frame, s));
-    let arg_type = typnam_at(frame, type_slot);
+    let arg_type = *typnam_at(frame, type_slot);
     Node::FunctionParameter(Box::new(ast::FunctionParameter {
         name,
         arg_type,
@@ -2363,7 +2368,7 @@ pub fn func_arg_with_default(frame: &mut Frame, arg_slot: usize, def_slot: usize
 /// `table_func_column: param_name func_type`。
 pub fn table_func_column(frame: &mut Frame, name_slot: usize, type_slot: usize) -> Node {
     let name = str_at(frame, name_slot);
-    let arg_type = typnam_at(frame, type_slot);
+    let arg_type = *typnam_at(frame, type_slot);
     Node::FunctionParameter(Box::new(ast::FunctionParameter {
         name: Some(name),
         arg_type,
@@ -2573,11 +2578,11 @@ pub fn oper_argtypes(
     right_slot: Option<usize>,
 ) -> Vec<Node> {
     let left = match left_slot {
-        Some(s) => Node::TypeName(Box::new(typnam_at(frame, s))),
+        Some(s) => Node::TypeName(typnam_at(frame, s)),
         None => Node::Empty,
     };
     let right = match right_slot {
-        Some(s) => Node::TypeName(Box::new(typnam_at(frame, s))),
+        Some(s) => Node::TypeName(typnam_at(frame, s)),
         None => Node::Empty,
     };
     vec![left, right]
@@ -2612,7 +2617,7 @@ pub fn create_function(
     n.replace = bool_at(frame, replace_slot);
     n.funcname = list_at(frame, name_slot);
     n.parameters = list_at(frame, params_slot);
-    n.return_type = ret_slot.map(|s| typnam_at(frame, s));
+    n.return_type = ret_slot.map(|s| *typnam_at(frame, s));
     n.options = list_at(frame, opts_slot);
     n.sql_body = Box::new(node_at(frame, body_slot));
     Node::CreateFunctionStmt(Box::new(n))
@@ -2813,8 +2818,8 @@ pub fn create_cast(
     ctx_slot: usize,
     inout: bool,
 ) -> Node {
-    let sourcetype = typnam_at(frame, src_slot);
-    let targettype = typnam_at(frame, tgt_slot);
+    let sourcetype = *typnam_at(frame, src_slot);
+    let targettype = *typnam_at(frame, tgt_slot);
     let func = func_slot.and_then(|s| match node_at(frame, s) {
         Node::ObjectWithArgs(b) => Some(*b),
         _ => None,
@@ -2838,8 +2843,8 @@ pub fn drop_cast(
     beh_slot: usize,
 ) -> Node {
     let missing_ok = bool_at(frame, if_exists_slot);
-    let src = Node::TypeName(Box::new(typnam_at(frame, src_slot)));
-    let tgt = Node::TypeName(Box::new(typnam_at(frame, tgt_slot)));
+    let src = Node::TypeName(typnam_at(frame, src_slot));
+    let tgt = Node::TypeName(typnam_at(frame, tgt_slot));
     Node::DropStmt(Box::new(ast::DropStmt {
         remove_type: ast::ObjectType::Cast,
         objects: vec![Node::List(vec![src, tgt])],
@@ -2869,7 +2874,7 @@ pub fn create_transform(
     elems_slot: usize,
 ) -> Node {
     let replace = bool_at(frame, replace_slot);
-    let type_name = typnam_at(frame, tn_slot);
+    let type_name = *typnam_at(frame, tn_slot);
     let lang = str_at(frame, lang_slot);
     let mut elems = list_at(frame, elems_slot);
     let fromsql = elems
@@ -2902,7 +2907,7 @@ pub fn drop_transform(
     beh_slot: usize,
 ) -> Node {
     let missing_ok = bool_at(frame, if_exists_slot);
-    let tn = Node::TypeName(Box::new(typnam_at(frame, tn_slot)));
+    let tn = Node::TypeName(typnam_at(frame, tn_slot));
     let lang = Node::String(str_at(frame, lang_slot));
     Node::DropStmt(Box::new(ast::DropStmt {
         remove_type: ast::ObjectType::Transform,
@@ -3122,7 +3127,7 @@ pub fn alter_type_alter_attr(
     loc: i32,
 ) -> Node {
     let mut def = ast::ColumnDef::default();
-    def.type_name = Some(typnam_at(frame, tn_slot));
+    def.type_name = Some(*typnam_at(frame, tn_slot));
     def.coll_clause = Box::new(node_at(frame, coll_slot));
     def.raw_default = Box::new(Node::Empty);
     def.location = loc;
@@ -3272,7 +3277,7 @@ pub fn opclass_item_storage(frame: &mut Frame, tn_slot: usize) -> Node {
         number: 0,
         order_family: Vec::new(),
         class_args: Vec::new(),
-        storedtype: Some(typnam_at(frame, tn_slot)),
+        storedtype: Some(*typnam_at(frame, tn_slot)),
     }))
 }
 
@@ -3290,7 +3295,7 @@ pub fn create_opclass(
     Node::CreateOpClassStmt(Box::new(ast::CreateOpClassStmt {
         opclass_name: list_at(frame, name_slot),
         is_default: bool_at(frame, default_slot),
-        datatype: typnam_at(frame, tn_slot),
+        datatype: *typnam_at(frame, tn_slot),
         amname: str_at(frame, am_slot),
         opfamily_name: list_at(frame, family_slot),
         items: list_at(frame, items_slot),
@@ -3511,7 +3516,7 @@ pub fn create_trigger(
     n.replace = bool_at(frame, replace_slot);
     n.isconstraint = false;
     n.trigname = str_at(frame, name_slot);
-    n.relation = range_at(frame, rel_slot);
+    n.relation = *range_at(frame, rel_slot);
     n.funcname = list_at(frame, func_slot);
     n.args = list_at(frame, args_slot);
     n.row = bool_at(frame, for_spec_slot);
@@ -3555,7 +3560,7 @@ pub fn create_constraint_trigger(
     n.replace = bool_at(frame, replace_slot);
     n.isconstraint = true;
     n.trigname = str_at(frame, name_slot);
-    n.relation = range_at(frame, rel_slot);
+    n.relation = *range_at(frame, rel_slot);
     n.funcname = list_at(frame, func_slot);
     n.args = list_at(frame, args_slot);
     n.row = true;
@@ -3570,7 +3575,7 @@ pub fn create_constraint_trigger(
     n.constrrel = if constrrel.relname.is_empty() {
         Box::new(Node::Empty)
     } else {
-        Box::new(Node::RangeVar(constrrel))
+        Box::new(Node::RangeVar(*constrrel))
     };
     Ok(Node::CreateTrigStmt(Box::new(n)))
 }
@@ -3606,7 +3611,7 @@ pub fn rule_stmt(
 ) -> Node {
     let mut n = ast::RuleStmt::default();
     n.replace = bool_at(frame, replace_slot);
-    n.relation = range_at(frame, rel_slot);
+    n.relation = *range_at(frame, rel_slot);
     n.rulename = str_at(frame, name_slot);
     n.event = cmd_type_of(ival_at(frame, event_slot));
     n.instead = bool_at(frame, instead_slot);
@@ -3695,7 +3700,7 @@ pub fn alter_trigger_depends(
 ) -> Node {
     Node::AlterObjectDependsStmt(Box::new(ast::AlterObjectDependsStmt {
         object_type: ast::ObjectType::Trigger,
-        relation: Box::new(Node::RangeVar(range_at(frame, rel_slot))),
+        relation: Box::new(Node::RangeVar(*range_at(frame, rel_slot))),
         object: Box::new(Node::List(vec![Node::String(str_at(frame, name_slot))])),
         extname: str_at(frame, ext_slot),
         remove: bool_at(frame, opt_no_slot),
@@ -3712,7 +3717,7 @@ pub fn trigger_rename(
 ) -> Node {
     let mut n = ast::RenameStmt::default();
     n.rename_type = ast::ObjectType::Trigger;
-    n.relation = range_at(frame, rel_slot);
+    n.relation = *range_at(frame, rel_slot);
     n.subname = Some(str_at(frame, name_slot));
     n.newname = str_at(frame, newname_slot);
     n.missing_ok = false;
@@ -4071,7 +4076,7 @@ pub fn sec_label(
         SecLabelObject::Node => node_at(frame, object_slot),
         SecLabelObject::List => Node::List(list_at(frame, object_slot)),
         SecLabelObject::Str => Node::String(str_at(frame, object_slot)),
-        SecLabelObject::Typnam => Node::TypeName(Box::new(typnam_at(frame, object_slot))),
+        SecLabelObject::Typnam => Node::TypeName(typnam_at(frame, object_slot)),
     };
     Some(Node::SecLabelStmt(Box::new(ast::SecLabelStmt {
         provider,
@@ -4164,7 +4169,7 @@ pub fn create_policy(
 ) -> Node {
     let mut n = ast::CreatePolicyStmt::default();
     n.policy_name = str_at(frame, name_slot);
-    n.table = range_at(frame, rel_slot);
+    n.table = *range_at(frame, rel_slot);
     n.permissive = bool_at(frame, permissive_slot);
     n.cmd_name = str_at(frame, cmd_slot);
     n.roles = list_at(frame, roles_slot);
@@ -4184,7 +4189,7 @@ pub fn alter_policy(
 ) -> Node {
     let mut n = ast::AlterPolicyStmt::default();
     n.policy_name = str_at(frame, name_slot);
-    n.table = range_at(frame, rel_slot);
+    n.table = *range_at(frame, rel_slot);
     n.roles = list_at(frame, roles_slot);
     n.qual = Box::new(node_at(frame, qual_slot));
     n.with_check = Box::new(node_at(frame, with_check_slot));
@@ -4430,7 +4435,7 @@ pub fn cluster(
 ) -> Node {
     Node::ClusterStmt(Box::new(ast::ClusterStmt {
         relation: match rel_slot {
-            Some(s) => Some(Box::new(range_at(frame, s))),
+            Some(s) => Some(range_at(frame, s)),
             None => None,
         },
         indexname: match index_slot {
@@ -4482,7 +4487,7 @@ pub fn reindex(
     Node::ReindexStmt(Box::new(ast::ReindexStmt {
         kind: ast::ReindexObjectType::from_code(ival_at(frame, kind_slot)),
         relation: match relation_slot {
-            Some(s) => Some(Box::new(range_at(frame, s))),
+            Some(s) => Some(range_at(frame, s)),
             None => None,
         },
         name,
@@ -4820,7 +4825,7 @@ pub fn pub_obj_table(frame: &mut Frame, rel_slot: usize, cols_slot: usize, where
         pubobjtype: ast::PublicationObjSpecType::Table,
         name: None,
         pubtable: Some(Box::new(ast::PublicationTable {
-            relation,
+            relation: *relation,
             columns,
             where_clause: Box::new(where_clause),
         })),
@@ -4924,7 +4929,7 @@ pub fn pub_obj_continuation_extended(frame: &mut Frame, rel_slot: usize, cols_sl
         pubobjtype: ast::PublicationObjSpecType::Continuation,
         name: None,
         pubtable: Some(Box::new(ast::PublicationTable {
-            relation,
+            relation: *relation,
             columns,
             where_clause: Box::new(where_clause),
         })),
@@ -5159,7 +5164,7 @@ pub fn alter_extension_contents_typnam(
     typnam_slot: usize,
 ) -> Result<Node, &'static str> {
     let tn = typnam_at(frame, typnam_slot);
-    alter_extension_contents_build(frame, name_slot, action_slot, objtype, Node::TypeName(Box::new(tn)))
+    alter_extension_contents_build(frame, name_slot, action_slot, objtype, Node::TypeName(tn))
 }
 
 /// 臂 4：CAST（`list_make2($7, $9)`，两 `<typnam>` 槽）。
@@ -5177,7 +5182,7 @@ pub fn alter_extension_contents_cast(
         name_slot,
         action_slot,
         ast::ObjectType::Cast,
-        Node::List(vec![Node::TypeName(Box::new(src)), Node::TypeName(Box::new(tgt))]),
+        Node::List(vec![Node::TypeName(src), Node::TypeName(tgt)]),
     )
 }
 
@@ -5196,7 +5201,7 @@ pub fn alter_extension_contents_transform(
         name_slot,
         action_slot,
         ast::ObjectType::Transform,
-        Node::List(vec![Node::TypeName(Box::new(tn)), Node::String(lang)]),
+        Node::List(vec![Node::TypeName(tn), Node::String(lang)]),
     )
 }
 
