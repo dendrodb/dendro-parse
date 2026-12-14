@@ -5651,6 +5651,296 @@
    "sql": "DROP TRANSFORM IF EXISTS FOR INTEGER LANGUAGE plperl CASCADE",
    "verdict": "ok",
    "message": ""
+  },
+  {
+   "sql": "CREATE TYPE comp_t AS (a INTEGER, b TEXT)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TYPE s.comp_t2 AS (a INTEGER, b TEXT, c NUMERIC(10, 2))",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TYPE enum_t AS ENUM ('red', 'green', 'blue')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TYPE s.enum_t2 AS ENUM ('on', 'off')",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TYPE empty_enum AS ENUM ()",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TYPE range_t AS RANGE (subtype = INTEGER, subtype_opclass = int4_ops)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TYPE range_t2 AS RANGE (subtype = TEXT, subtype_opclass = text_ops, canonical = my_canonical)",
+   "verdict": "exec-error",
+   "message": "ERROR:  cannot specify a canonical function without a pre-created shell type"
+  },
+  {
+   "sql": "CREATE TYPE shell_t",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TYPE s.shell_t2",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TYPE attr_t (internallength = 4, input = my_in, output = my_out, align = int4)",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"attr_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE enum_t ADD VALUE 'purple'",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"enum_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE enum_t ADD VALUE IF NOT EXISTS 'purple'",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"enum_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE enum_t ADD VALUE 'magenta' BEFORE 'red'",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"enum_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE enum_t ADD VALUE 'orange' AFTER 'blue'",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"enum_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE enum_t RENAME VALUE 'red' TO 'crimson'",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"enum_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE comp_t ADD ATTRIBUTE c BIGINT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"comp_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE comp_t DROP ATTRIBUTE b",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"comp_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE comp_t DROP ATTRIBUTE IF EXISTS b CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"comp_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE comp_t ALTER ATTRIBUTE a TYPE BIGINT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"comp_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TYPE comp_t ADD ATTRIBUTE d TEXT, DROP ATTRIBUTE c, ALTER ATTRIBUTE a TYPE INTEGER CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"comp_t\" does not exist"
+  },
+  {
+   "sql": "CREATE COLLATION coll_1 (locale = 'C')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE COLLATION coll_2 (provider = icu, locale = 'de-u-ks-level1', deterministic = 'false')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE COLLATION IF NOT EXISTS coll_3 (provider = icu, locale = 'sv-se-x-icu')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE COLLATION coll_4 FROM s.existing_coll",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE COLLATION IF NOT EXISTS coll_5 FROM existing_coll",
+   "verdict": "exec-error",
+   "message": "ERROR:  collation \"existing_coll\" for encoding \"UTF8\" does not exist"
+  },
+  {
+   "sql": "ALTER COLLATION coll_1 REFRESH VERSION",
+   "verdict": "exec-error",
+   "message": "ERROR:  collation \"coll_1\" for encoding \"UTF8\" does not exist"
+  },
+  {
+   "sql": "CREATE TEXT SEARCH PARSER ts_p1 (start = f_start, gettoken = f_next, end = f_end, lextypes = f_lex)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f_start(internal, integer) does not exist"
+  },
+  {
+   "sql": "CREATE TEXT SEARCH DICTIONARY ts_d1 (template = simple, stopwords = 'english')",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TEXT SEARCH TEMPLATE ts_t1 (init = f_init, lexize = f_lexize)",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f_init(internal) does not exist"
+  },
+  {
+   "sql": "CREATE TEXT SEARCH CONFIGURATION ts_c1 (copy = s.other_conf, parser = ts_p1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH DICTIONARY ts_d1 (definition = 'cat')",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search dictionary \"ts_d1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION ts_c1 ADD MAPPING FOR word, numword WITH simple, english",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"ts_c1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION ts_c1 ALTER MAPPING FOR word WITH german",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"ts_c1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION ts_c1 ALTER MAPPING REPLACE simple WITH german",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"ts_c1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION ts_c1 ALTER MAPPING FOR word REPLACE simple WITH german",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"ts_c1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION ts_c1 DROP MAPPING FOR word, numword",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"ts_c1\" does not exist"
+  },
+  {
+   "sql": "ALTER TEXT SEARCH CONFIGURATION ts_c1 DROP MAPPING IF EXISTS FOR word",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"ts_c1\" does not exist"
+  },
+  {
+   "sql": "CREATE ACCESS METHOD am_idx TYPE INDEX HANDLER amhandler",
+   "verdict": "exec-error",
+   "message": "ERROR:  function amhandler(internal) does not exist"
+  },
+  {
+   "sql": "CREATE ACCESS METHOD am_tbl TYPE TABLE HANDLER s.tbl_amhandler",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "DROP ACCESS METHOD am_idx",
+   "verdict": "exec-error",
+   "message": "ERROR:  access method \"am_idx\" does not exist"
+  },
+  {
+   "sql": "DROP ACCESS METHOD IF EXISTS am_idx CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OPERATOR CLASS oc_int DEFAULT FOR TYPE INTEGER USING btree AS OPERATOR 1 <, OPERATOR 3 =, OPERATOR 5 >=, FUNCTION 1 btint4cmp(INT4), STORAGE INTEGER",
+   "verdict": "exec-error",
+   "message": "ERROR:  function btint4cmp(integer) does not exist"
+  },
+  {
+   "sql": "CREATE OPERATOR CLASS s.oc_text FOR TYPE TEXT USING btree FAMILY s.of_text AS OPERATOR 1 <(TEXT, TEXT) FOR ORDER BY s.of_text, FUNCTION 2 (TEXT, TEXT) bttextcmp, STORAGE TEXT",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE OPERATOR CLASS oc_gist FOR TYPE INTEGER USING gist AS OPERATOR 3 ~(int4, int4), FUNCTION 1 gist_int4_consistent(INT4, INT4)",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator does not exist: integer ~ integer"
+  },
+  {
+   "sql": "CREATE OPERATOR FAMILY of_btree USING btree",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OPERATOR FAMILY s.of_gist USING gist",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "ALTER OPERATOR FAMILY of_btree USING btree ADD OPERATOR 1 <, OPERATOR 3 =, FUNCTION 1 btint4cmp(INT4)",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator family \"of_btree\" does not exist for access method \"btree\""
+  },
+  {
+   "sql": "ALTER OPERATOR FAMILY s.of_gist USING gist DROP OPERATOR 3 (INT4, INT4), FUNCTION 1 (INT4)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "DROP OPERATOR CLASS oc_int USING btree",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator class \"oc_int\" does not exist for access method \"btree\""
+  },
+  {
+   "sql": "DROP OPERATOR CLASS IF EXISTS s.oc_text USING btree CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP OPERATOR FAMILY of_btree USING btree",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator family \"of_btree\" does not exist for access method \"btree\""
+  },
+  {
+   "sql": "DROP OPERATOR FAMILY IF EXISTS s.of_gist USING gist CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "ALTER TABLE ident_t ALTER COLUMN id RESTART WITH 42",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ident_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE ident_t ALTER COLUMN id RESTART",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ident_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE ident_t ALTER COLUMN id SET GENERATED ALWAYS",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ident_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE ident_t ALTER COLUMN id SET GENERATED BY DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ident_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE ident_t ALTER COLUMN id SET CYCLE SET CACHE 10",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ident_t\" does not exist"
+  },
+  {
+   "sql": "ALTER TABLE ident_t ALTER COLUMN id SET NO MAXVALUE SET MINVALUE 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ident_t\" does not exist"
   }
  ]
 }
