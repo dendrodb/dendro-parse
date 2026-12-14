@@ -357,6 +357,35 @@ pub enum Node {
     /// `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION …`
     /// （`AlterObjectDependsStmt`；本片只译 TRIGGER 形态，第二十六片）。
     AlterObjectDependsStmt(Box<AlterObjectDependsStmt>),
+    /// `CREATE ROLE|USER|GROUP …`（`CreateRoleStmt`，第二十七片）。
+    CreateRoleStmt(Box<CreateRoleStmt>),
+    /// `ALTER ROLE|USER …`（选项形态，`AlterRoleStmt`，第二十七片）。
+    AlterRoleStmt(Box<AlterRoleStmt>),
+    /// `ALTER ROLE|USER … [IN DATABASE db] SET|RESET …`
+    /// （`AlterRoleSetStmt`，第二十七片）。
+    AlterRoleSetStmt(Box<AlterRoleSetStmt>),
+    /// `GRANT|REVOKE … ON … TO|FROM …`（`GrantStmt`，第二十七片；
+    /// `ALTER DEFAULT PRIVILEGES` 的 `DefACLAction` 同产出本节点）。
+    GrantStmt(Box<GrantStmt>),
+    /// `GRANT|REVOKE role[, …] TO|FROM role[, …]`
+    /// （`GrantRoleStmt`，第二十七片）。
+    GrantRoleStmt(Box<GrantRoleStmt>),
+    /// 单条权限（`AccessPriv`：`privilege` / `ALL '(' cols ')'`；
+    /// `GRANT role TO role` 的角色名经 `privilege_list` 也落本节点，
+    /// 上游同形，第二十七片）。
+    AccessPriv(Box<AccessPriv>),
+    /// `GRANT/REVOKE` 目标描述（`PrivTarget`：仅语法内部承载
+    /// `targtype`/`objtype`/`objs` 三元组，第二十七片）。
+    PrivTarget(Box<PrivTarget>),
+    /// `ALTER DEFAULT PRIVILEGES …`（`AlterDefaultPrivilegesStmt`，
+    /// 第二十七片）。
+    AlterDefaultPrivilegesStmt(Box<AlterDefaultPrivilegesStmt>),
+    /// `CREATE POLICY …`（`CreatePolicyStmt`，第二十七片）。
+    CreatePolicyStmt(Box<CreatePolicyStmt>),
+    /// `ALTER POLICY …`（`AlterPolicyStmt`，第二十七片）。
+    AlterPolicyStmt(Box<AlterPolicyStmt>),
+    /// `SECURITY LABEL …`（`SecLabelStmt`，第二十七片）。
+    SecLabelStmt(Box<SecLabelStmt>),
 }
 
 impl Node {
@@ -3145,6 +3174,41 @@ pub enum ObjectType {
     Trigger,
     /// `OBJECT_EVENT_TRIGGER`（`DROP EVENT TRIGGER`，第二十六片）。
     EventTrigger,
+    /// `OBJECT_DATABASE`（`GRANT/REVOKE … ON DATABASE`、`SECURITY LABEL …
+    /// ON DATABASE`，第二十七片）。
+    Database,
+    /// `OBJECT_DOMAIN`（`GRANT/REVOKE … ON DOMAIN`、`SECURITY LABEL …
+    /// ON DOMAIN`，第二十七片）。
+    Domain,
+    /// `OBJECT_FDW`（`GRANT/REVOKE … ON FOREIGN DATA WRAPPER`、`SECURITY
+    /// LABEL …`，第二十七片）。
+    Fdw,
+    /// `OBJECT_FOREIGN_SERVER`（`GRANT/REVOKE … ON FOREIGN SERVER`、
+    /// `SECURITY LABEL … ON SERVER`，第二十七片）。
+    ForeignServer,
+    /// `OBJECT_LANGUAGE`（`GRANT/REVOKE … ON LANGUAGE`、`SECURITY LABEL …
+    /// ON LANGUAGE`，第二十七片）。
+    Language,
+    /// `OBJECT_LARGEOBJECT`（`GRANT/REVOKE … ON LARGE OBJECT n`、
+    /// `SECURITY LABEL …`，第二十七片）。
+    LargeObject,
+    /// `OBJECT_PARAMETER_ACL`（`GRANT/REVOKE … ON PARAMETER`，第二十七片）。
+    ParameterAcl,
+    /// `OBJECT_TABLESPACE`（`GRANT/REVOKE … ON TABLESPACE`、`SECURITY LABEL
+    /// … ON TABLESPACE`，第二十七片）。
+    Tablespace,
+    /// `OBJECT_ROLE`（`ALTER ROLE|USER|GROUP … RENAME TO`（`RenameStmt`）与
+    /// `SECURITY LABEL … ON ROLE`，第二十七片）。
+    Role,
+    /// `OBJECT_POLICY`（`DROP POLICY … ON …`，第二十七片）。
+    Policy,
+    /// `OBJECT_EXTENSION`（`object_type_name` 臂——SECURITY LABEL/COMMENT/
+    /// ALTER EXTENSION 的对象关键字；白名单外经各门精确拒绝，第二十七片）。
+    Extension,
+    /// `OBJECT_PUBLICATION`（`object_type_name` 臂；同上，第二十七片）。
+    Publication,
+    /// `OBJECT_SUBSCRIPTION`（`object_type_name` 臂；同上，第二十七片）。
+    Subscription,
 }
 
 /// PG `DropBehavior`（`DROP … [RESTRICT|CASCADE]`）。
@@ -4361,6 +4425,194 @@ pub struct AlterObjectDependsStmt {
     pub remove: bool,
 }
 
+/// PG `RoleStmtType`（`CreateRoleStmt.stmt_type`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoleStmtType {
+    /// `ROLESTMT_ROLE`（`CREATE ROLE`）。
+    #[default]
+    Role,
+    /// `ROLESTMT_USER`（`CREATE USER`）。
+    User,
+    /// `ROLESTMT_GROUP`（`CREATE GROUP`）。
+    Group,
+}
+
+/// PG `GrantTargetType`（`GrantStmt.targtype` / `PrivTarget.targtype`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GrantTargetType {
+    /// `ACL_TARGET_OBJECT`（具名对象列表）。
+    #[default]
+    Object,
+    /// `ACL_TARGET_ALL_IN_SCHEMA`（`ALL … IN SCHEMA`）。
+    AllInSchema,
+    /// `ACL_TARGET_DEFAULTS`（`ALTER DEFAULT PRIVILEGES`）。
+    Defaults,
+}
+
+/// PG `CreateRoleStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateRoleStmt {
+    /// `stmt_type`（`ROLE`/`USER`/`GROUP`）。
+    pub stmt_type: RoleStmtType,
+    /// `role`（角色名；`RoleId` 展开后的裸名字）。
+    pub role: String,
+    /// `options`（`OptRoleList`，`DefElem` 列表，书写顺序保留）。
+    pub options: Vec<Node>,
+}
+
+/// PG `AlterRoleStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterRoleStmt {
+    /// `role`。
+    pub role: RoleSpec,
+    /// `action`（+1 = 选项形态；`ALTER GROUP ADD/DROP USER` 的 -1 未译）。
+    pub action: i32,
+    /// `options`（`AlterOptRoleList`，`DefElem` 列表，书写顺序保留）。
+    pub options: Vec<Node>,
+}
+
+/// PG `AlterRoleSetStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterRoleSetStmt {
+    /// `role`（`ALTER ROLE ALL …` 为 `None`，上游 NULL）。
+    pub role: Option<Box<RoleSpec>>,
+    /// `database`（`IN DATABASE db`；无则 `None`，上游 NULL）。
+    pub database: Option<String>,
+    /// `setstmt`（`SetResetClause` 产物，恒 `Node::VariableSetStmt`）。
+    pub setstmt: Box<Node>,
+}
+
+/// PG `GrantStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片；
+/// `ALTER DEFAULT PRIVILEGES` 的 `DefACLAction` 同产出本节点，此时
+/// `targtype = ACL_TARGET_DEFAULTS`、`objects = NIL`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GrantStmt {
+    /// `is_grant`（`GRANT` = true / `REVOKE` = false）。
+    pub is_grant: bool,
+    /// `targtype`。
+    pub targtype: GrantTargetType,
+    /// `objtype`。
+    pub objtype: ObjectType,
+    /// `objects`（`PrivTarget.objs`；`ACL_TARGET_DEFAULTS` 恒空）。
+    pub objects: Vec<Node>,
+    /// `privileges`（`AccessPriv` 列表；`ALL [PRIVILEGES]`（无列清单）恒空，
+    /// 上游 NIL）。
+    pub privileges: Vec<Node>,
+    /// `grantees`（`RoleSpec` 列表）。
+    pub grantees: Vec<Node>,
+    /// `grant_option`（`WITH GRANT OPTION` / `REVOKE GRANT OPTION FOR`）。
+    pub grant_option: bool,
+    /// `grantor`（`GRANTED BY …`；无则 `Node::Empty`，上游 NULL）。
+    pub grantor: Box<Node>,
+    /// `behavior`（仅 REVOKE 带 `opt_drop_behavior`）。
+    pub behavior: DropBehavior,
+}
+
+/// PG `GrantRoleStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片；
+/// `REVOKE role FROM role` 上游同产出本节点）。注意上游 `granted_roles`
+/// 接的是 `privilege_list` 产物（元素为 `AccessPriv`，角色名在 `priv_name`），
+/// `grantee_roles` 才是 `RoleSpec` 列表——镜像照录。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GrantRoleStmt {
+    /// `is_grant`（`GRANT` = true / `REVOKE` = false）。
+    pub is_grant: bool,
+    /// `granted_roles`（上游 `privilege_list` 直传：元素 `Node::AccessPriv`）。
+    pub granted_roles: Vec<Node>,
+    /// `grantee_roles`（`RoleSpec` 列表）。
+    pub grantee_roles: Vec<Node>,
+    /// `opt`（`WITH opt[, …]` / `REVOKE <opt> OPTION FOR` 的 `DefElem` 列表；
+    /// 值为布尔 A_Const：`OPTION|TRUE` = true、`FALSE` = false）。
+    pub opt: Vec<Node>,
+    /// `grantor`（`GRANTED BY …`；无则 `Node::Empty`，上游 NULL）。
+    pub grantor: Box<Node>,
+    /// `behavior`（仅 REVOKE）。
+    pub behavior: DropBehavior,
+}
+
+/// PG `AccessPriv`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AccessPriv {
+    /// `priv_name`（`ALL '(' cols ')'` 形态为 `None`，上游 NULL；
+    /// `ALTER SYSTEM` 权限为 `"alter system"`）。
+    pub priv_name: Option<String>,
+    /// `cols`（列清单 `Node::String` 列表；无则空）。
+    pub cols: Vec<Node>,
+}
+
+/// PG `PrivTarget`（`gram.y` 语法内部产物，`palloc(PrivTarget)` 镜像，
+/// 第二十七片；仅作 `privilege_target` → `GrantStmt` 的帧内三元组承载）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PrivTarget {
+    /// `targtype`。
+    pub targtype: GrantTargetType,
+    /// `objtype`。
+    pub objtype: ObjectType,
+    /// `objs`。
+    pub objs: Vec<Node>,
+}
+
+/// PG `AlterDefaultPrivilegesStmt`（`parsenodes.h` REL_16_16 全字段镜像，
+/// 第二十七片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterDefaultPrivilegesStmt {
+    /// `options`（`DefACLOptionList`：`IN SCHEMA`/`FOR ROLE` 的 `DefElem`
+    /// 列表，书写顺序保留）。
+    pub options: Vec<Node>,
+    /// `action`（`DefACLAction` 产物，恒 `Node::GrantStmt` 且
+    /// `targtype = ACL_TARGET_DEFAULTS`）。
+    pub action: Box<Node>,
+}
+
+/// PG `CreatePolicyStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreatePolicyStmt {
+    /// `policy_name`。
+    pub policy_name: String,
+    /// `table`。
+    pub table: RangeVar,
+    /// `cmd_name`（`FOR {ALL|SELECT|INSERT|UPDATE|DELETE}`；缺省 `"all"`）。
+    pub cmd_name: String,
+    /// `permissive`（`AS PERMISSIVE` 与缺省 = true / `AS RESTRICTIVE` =
+    /// false——同 AST 取短形）。
+    pub permissive: bool,
+    /// `roles`（`TO role_list`；缺省 `[RoleSpec{PUBLIC, -1}]`，上游同）。
+    pub roles: Vec<Node>,
+    /// `qual`（`USING (expr)`；无则 `Node::Empty`）。
+    pub qual: Box<Node>,
+    /// `with_check`（`WITH CHECK (expr)`；无则 `Node::Empty`）。
+    pub with_check: Box<Node>,
+}
+
+/// PG `AlterPolicyStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterPolicyStmt {
+    /// `policy_name`。
+    pub policy_name: String,
+    /// `table`。
+    pub table: RangeVar,
+    /// `roles`（`TO role_list`；无则空，上游 NULL）。
+    pub roles: Vec<Node>,
+    /// `qual`（`USING (expr)`；无则 `Node::Empty`）。
+    pub qual: Box<Node>,
+    /// `with_check`（`WITH CHECK (expr)`；无则 `Node::Empty`）。
+    pub with_check: Box<Node>,
+}
+
+/// PG `SecLabelStmt`（`parsenodes.h` REL_16_16 全字段镜像，第二十七片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SecLabelStmt {
+    /// `provider`（`FOR provider`；无则 `None`，上游 NULL）。
+    pub provider: Option<String>,
+    /// `objtype`。
+    pub objtype: ObjectType,
+    /// `object`（any_name → `Node::List(String)`、裸名 → `Node::String`、
+    /// TYPE/DOMAIN → `Node::TypeName`、函数族 → `Node::ObjectWithArgs`、
+    /// LARGE OBJECT → 数值 `Node::AConst`；上游同形）。
+    pub object: Box<Node>,
+    /// `label`（`IS 'label'`；`IS NULL` 为 `None`，上游 NULL）。
+    pub label: Option<String>,
+}
+
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
     let mut c = AConst::default();
@@ -4760,7 +5012,21 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::RuleStmt(_)
         | Node::CreateEventTrigStmt(_)
         | Node::AlterEventTrigStmt(_)
-        | Node::AlterObjectDependsStmt(_) => false,
+        | Node::AlterObjectDependsStmt(_)
+        // 第二十七片：角色/权限/安全族——DDL 载体；POLICY 的 USING /
+        // WITH CHECK 表达式属行级安全条件（不引用 FROM 关系），角色/
+        // 权限族的子节点为名字/选项列表，均不参与查询体自引用检测。
+        | Node::CreateRoleStmt(_)
+        | Node::AlterRoleStmt(_)
+        | Node::AlterRoleSetStmt(_)
+        | Node::GrantStmt(_)
+        | Node::GrantRoleStmt(_)
+        | Node::AccessPriv(_)
+        | Node::PrivTarget(_)
+        | Node::AlterDefaultPrivilegesStmt(_)
+        | Node::CreatePolicyStmt(_)
+        | Node::AlterPolicyStmt(_)
+        | Node::SecLabelStmt(_) => false,
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

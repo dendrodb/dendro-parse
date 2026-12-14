@@ -24,9 +24,10 @@
 //! - `CREATE/DROP SCHEMA`（`CreateSchemaStmt`/OBJECT_SCHEMA；内嵌子语句形态
 //!   显式拒绝，IF NOT EXISTS 形态沿用上游文案）；
 //! - 拒绝面：`SET CATALOG`（上游同文案）、`SET TIME ZONE INTERVAL` 秒精度、
-//!   本片未译的 utility（COMMENT ON/GRANT/REVOKE/SECURITY LABEL/CHECKPOINT/
-//!   CREATE EXTENSION/DATABASE/ROLE/TABLESPACE/FUNCTION/TRIGGER/TYPE 等）
-//!   在 `stmt:` 层显式拒绝；CREATE SCHEMA 内嵌子语句拒绝。
+//!   本片未译的 utility（COMMENT ON/CHECKPOINT/CREATE EXTENSION/DATABASE/
+//!   TABLESPACE/FUNCTION/TRIGGER/TYPE 等）在 `stmt:` 层显式拒绝；
+//!   CREATE SCHEMA 内嵌子语句拒绝。（GRANT/REVOKE/SECURITY LABEL/ROLE 族
+//!   已由第二十七片转正；此处仅余 DROP ROLE / ALTER GROUP 门拒绝。）
 //!   TRUNCATE/MERGE/COPY/SET CONSTRAINTS/REFRESH MATERIALIZED VIEW/DO 与
 //!   `CREATE RECURSIVE VIEW`/`CREATE TABLE … OF|LIKE` 已由第二十三片转正
 //!   （见 tests/pg_dml_utility_pa8_roundtrip.rs 与 ACTION-TRANSLATION §4.22）。
@@ -624,14 +625,14 @@ fn kept_rejects_with_spans() {
     // （tests/pg_type_enum_pa8_roundtrip.rs）。
     for (sql, msg) in [
         ("COMMENT ON TABLE t IS 'x'", "COMMENT ON is not supported"),
-        ("GRANT SELECT ON t TO PUBLIC", "GRANT is not supported"),
-        ("REVOKE SELECT ON t FROM PUBLIC", "REVOKE is not supported"),
-        ("SECURITY LABEL ON TABLE t IS 'x'", "SECURITY LABEL is not supported"),
+        // GRANT/REVOKE/SECURITY LABEL/CREATE ROLE|USER|GROUP 由第二十七片
+        // 转正（tests/pg_role_grant_pa8_roundtrip.rs）；仍在门上的相关
+        // 拒绝面（DROP ROLE / ALTER GROUP）保留在本循环。
+        ("DROP ROLE r1", "DROP ROLE/USER/GROUP is not supported"),
+        ("ALTER GROUP g1 ADD USER r1", "ALTER GROUP is not supported"),
         ("CHECKPOINT", "CHECKPOINT is not supported"),
         ("CREATE EXTENSION pgcrypto", "CREATE EXTENSION is not supported"),
         ("CREATE DATABASE d1", "CREATE DATABASE is not supported"),
-        ("DROP DATABASE d1", "DROP DATABASE is not supported"),
-        ("CREATE ROLE r1", "CREATE ROLE is not supported"),
         ("CREATE TABLESPACE ts LOCATION '/x'", "CREATE TABLESPACE is not supported"),
         ("REINDEX TABLE t", "REINDEX is not supported"),
         ("CLUSTER t", "CLUSTER is not supported"),

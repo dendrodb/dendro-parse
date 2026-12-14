@@ -416,23 +416,20 @@ fn negatives_and_kept_rejects_with_spans() {
     assert!(msg.starts_with("syntax error"), "{msg}");
     assert_eq!((s, e), (29, 35));
 
-    // 2. ALTER EVENT TRIGGER RENAME 未在本片范围 → RenameStmt 门精确拒绝。
+    // 2. ALTER EVENT TRIGGER RENAME 未在本片范围 → RenameStmt 门精确拒绝
+    //    （第二十七片扩 ROLE 后文案随之更新）。
     let (msg, s, e) = syntax_error("ALTER EVENT TRIGGER et1 RENAME TO et2");
-    assert_eq!(msg, "only ALTER TABLE/VIEW/TRIGGER RENAME is supported");
+    assert_eq!(msg, "only ALTER TABLE/VIEW/TRIGGER/ROLE RENAME is supported");
     assert_eq!((s, e), (0, 37));
 
-    // 3. 表挂对象的 DROP 只放行 TRIGGER；POLICY/RULE 精确拒绝。
-    let (msg, s, e) = syntax_error("DROP POLICY p1 ON my_table");
+    // 3. 表挂对象的 DROP 放行 TRIGGER（第二十六片）与 POLICY（第二十七片）；
+    //    RULE 仍精确拒绝。
+    let (msg, s, e) = syntax_error("DROP RULE r1 ON my_table");
     assert_eq!(
         msg,
-        "only DROP TRIGGER is supported for table-attached object types"
+        "only DROP TRIGGER/POLICY is supported for table-attached object types"
     );
-    assert_eq!((s, e), (5, 11));
-    let (msg, _, _) = syntax_error("DROP RULE r1 ON my_table");
-    assert_eq!(
-        msg,
-        "only DROP TRIGGER is supported for table-attached object types"
-    );
+    assert_eq!((s, e), (5, 9));
 
     // 4. FUNCTION/PROCEDURE 的 DEPENDS ON EXTENSION 未在本片范围 → 门拒绝。
     let (msg, s, e) = syntax_error("ALTER FUNCTION f(INTEGER) DEPENDS ON EXTENSION ext1");

@@ -97,12 +97,16 @@ use crate::dialect::pg::ast;
 				opt_nowait opt_if_exists opt_with_data
 				opt_transaction_chain
 %type <list>	grant_role_opt_list
-%type <defelt>	grant_role_opt
+/* 第二十七片：grant_role_opt 恒产出 DefElem 节点，走既有 <node> 通道
+ * （D-42 口径）。 */
+%type <node>	grant_role_opt
 %type <node>	grant_role_opt_value
 %type <ival>	opt_nowait_or_skip
 
 %type <list>	OptRoleList AlterOptRoleList
-%type <defelt>	CreateOptRoleElem AlterOptRoleElem
+/* 第二十七片：CreateOptRoleElem/AlterOptRoleElem 恒产出 DefElem 节点，
+ * 走既有 <node> 通道（D-42 口径）。 */
+%type <node>	CreateOptRoleElem AlterOptRoleElem
 
 %type <str>		opt_type
 %type <str>		foreign_server_version opt_foreign_server_version
@@ -152,18 +156,28 @@ use crate::dialect::pg::ast;
 %type <list>	RowSecurityDefaultToRole RowSecurityOptionalToRole
 
 %type <str>		iso_level opt_encoding
-%type <rolespec> grantee
+/* 第二十七片：grantee 恒产出 RoleSpec 节点，走既有 <node> 通道
+ * （上游 <rolespec> 不加 union 成员——D-42 口径）。 */
+%type <node> grantee
 %type <list>	grantee_list
-%type <accesspriv> privilege
+/* 第二十七片：privilege 恒产出 AccessPriv 节点，走既有 <node> 通道
+ * （上游 <accesspriv> 不加 union 成员——D-42 口径）。 */
+%type <node> privilege
 %type <list>	privileges privilege_list
-%type <privtarget> privilege_target
+/* 第二十七片：privilege_target 恒产出 PrivTarget 节点，走既有 <node>
+ * 通道（上游 <privtarget> 不加 union 成员——D-42 口径）。 */
+%type <node> privilege_target
 /* 第二十四片：function_with_argtypes / aggregate_with_argtypes /
  * operator_with_argtypes 恒产出 ObjectWithArgs 节点，走既有 <node> 通道
  * （上游 <objwithargs> 不加 union 成员——D-42 口径）。 */
 %type <node>	function_with_argtypes aggregate_with_argtypes operator_with_argtypes
 %type <list>	function_with_argtypes_list aggregate_with_argtypes_list operator_with_argtypes_list
-%type <ival>	defacl_privilege_target
-%type <defelt>	DefACLOption
+/* 第二十七片：defacl_privilege_target 恒产出 ObjectType 枚举，改指既有
+ * <objtype> 通道（上游 <ival> 承载枚举判别值，D-42 口径）。 */
+%type <objtype>	defacl_privilege_target
+/* 第二十七片：DefACLOption 恒产出 DefElem 节点，走既有 <node> 通道
+ * （D-42 口径）。 */
+%type <node>	DefACLOption
 %type <list>	DefACLOptionList
 %type <ival>	import_qualification_type
 %type <importqual> import_qualification
@@ -352,7 +366,9 @@ use crate::dialect::pg::ast;
 %type <str>		createdb_opt_name plassign_target
 %type <node>	var_value zone_value
 %type <node>		auth_ident RoleSpec
-%type <rolespec> opt_granted_by
+/* 第二十七片：opt_granted_by 产出 RoleSpec 节点 / NULL（Node::Empty），
+ * 走既有 <node> 通道（D-42 口径）。 */
+%type <node> opt_granted_by
 %type <publicationobjectspec> PublicationObjSpec
 
 %type <keyword> unreserved_keyword type_func_name_keyword
@@ -376,7 +392,10 @@ use crate::dialect::pg::ast;
 %type <rolespec> OptTableSpaceOwner
 %type <ival>	opt_check_option
 
-%type <str>		opt_provider security_label
+/* 第二十七片：opt_provider/security_label 以 Node::String 承载、
+ * Node::Empty 承载上游 NULL（<str> 通道无法区分空串与 NULL），走既有
+ * <node> 通道（D-42 口径）。 */
+%type <node>		opt_provider security_label
 
 %type <target>	xml_attribute_el
 %type <list>	xml_attribute_list xml_attributes
@@ -796,9 +815,14 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterDefaultPrivilegesStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER DEFAULT PRIVILEGES is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（IN SCHEMA/FOR ROLE 选项 + DefACLAction →
+// GrantStmt{ACL_TARGET_DEFAULTS}）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterDefaultPrivilegesStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER DEFAULT PRIVILEGES is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterDomainStmt {
 yyerror(&yyflocs[(1) - 1], "ALTER DOMAIN is not supported");
@@ -867,9 +891,13 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterPolicyStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER POLICY is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（TO roles/USING/WITH CHECK 全形）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterPolicyStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER POLICY is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterSeqStmt
 			| AlterSystemStmt {
@@ -910,14 +938,24 @@ YYERROR();
 $$ = ast::Node::Empty;
 }
 			| AlterRoleSetStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER ROLE SET is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（ALTER ROLE|USER RoleSpec|ALL [IN DATABASE db]
+// SET|RESET …）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterRoleSetStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER ROLE SET is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterRoleStmt {
-yyerror(&yyflocs[(1) - 1], "ALTER ROLE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（ALTER ROLE|USER opt_with AlterOptRoleList 全选项
+// 族）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::AlterRoleStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "ALTER ROLE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| AlterSubscriptionStmt {
 yyerror(&yyflocs[(1) - 1], "ALTER SUBSCRIPTION is not supported");
@@ -1030,9 +1068,14 @@ YYERROR();
 }
 				| CreateFunctionStmt
 			| CreateGroupStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE GROUP is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（CREATE GROUP 与 CREATE ROLE/USER 同产出
+// CreateRoleStmt，stmt_type 区分）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateRoleStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE GROUP is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreateMatViewStmt
 			| CreateOpClassStmt {
@@ -1068,9 +1111,14 @@ if !matches!(node, ast::Node::AlterOpFamilyStmt(_)) {
 $$ = node;
 }
 			| CreatePolicyStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE POLICY is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（AS PERMISSIVE|RESTRICTIVE/FOR cmd/TO roles/
+// USING/WITH CHECK 全形）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreatePolicyStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE POLICY is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreatePLangStmt {
 yyerror(&yyflocs[(1) - 1], "CREATE LANGUAGE is not supported");
@@ -1123,14 +1171,24 @@ if !matches!(node, ast::Node::CreateEventTrigStmt(_)) {
 $$ = node;
 }
 			| CreateRoleStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE ROLE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（CREATE ROLE/USER/GROUP 三形态同产出
+// CreateRoleStmt，stmt_type 区分）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateRoleStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE ROLE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreateUserStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE USER is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（CREATE USER 与 CREATE ROLE/USER 同产出
+// CreateRoleStmt，stmt_type 区分）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateRoleStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE USER is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| CreateUserMappingStmt {
 yyerror(&yyflocs[(1) - 1], "CREATE USER MAPPING is not supported");
@@ -1220,14 +1278,23 @@ $$ = ast::Node::Empty;
 			| ExplainStmt
 			| FetchStmt
 			| GrantStmt {
-yyerror(&yyflocs[(1) - 1], "GRANT is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（GRANT … ON … TO … 全族；DefACLAction 同产出
+// GrantStmt，仅经 AlterDefaultPrivilegesStmt 到达顶层）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::GrantStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "GRANT is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| GrantRoleStmt {
-yyerror(&yyflocs[(1) - 1], "GRANT role membership is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（GRANT role[, …] TO role[, …] [WITH opts]）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::GrantRoleStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "GRANT role membership is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| ImportForeignSchemaStmt {
 yyerror(&yyflocs[(1) - 1], "IMPORT FOREIGN SCHEMA is not supported");
@@ -1261,25 +1328,34 @@ $$ = ast::Node::Empty;
 				| RemoveFuncStmt
 				| RemoveOperStmt
 				| RenameStmt {
-// ALTER TABLE/VIEW（含 COLUMN/CONSTRAINT）与第二十六片的
-// ALTER TRIGGER … RENAME TO 已翻译；其余重命名形态的动作桩返回
-// Node::Empty，在此显式拒绝。
+// ALTER TABLE/VIEW（含 COLUMN/CONSTRAINT）、第二十六片的
+// ALTER TRIGGER … RENAME TO 与第二十七片的 ALTER ROLE|USER|GROUP …
+// RENAME TO 已翻译；其余重命名形态的动作桩返回 Node::Empty，在此
+// 显式拒绝。
 let node: ast::Node = $1;
 if !matches!(node, ast::Node::RenameStmt(_)) {
-    yyerror(&yyflocs[(1) - 1], "only ALTER TABLE/VIEW/TRIGGER RENAME is supported");
+    yyerror(&yyflocs[(1) - 1], "only ALTER TABLE/VIEW/TRIGGER/ROLE RENAME is supported");
     YYERROR();
 }
 $$ = node;
 }
 			| RevokeStmt {
-yyerror(&yyflocs[(1) - 1], "REVOKE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（REVOKE 两臂同产出 GrantStmt{is_grant=false}）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::GrantStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "REVOKE is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| RevokeRoleStmt {
-yyerror(&yyflocs[(1) - 1], "REVOKE role membership is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（REVOKE role 两臂同产出 GrantRoleStmt）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::GrantRoleStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "REVOKE role membership is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| RuleStmt {
 // 第二十六片起直译（CREATE [OR REPLACE] RULE 全族）。
@@ -1291,9 +1367,15 @@ if !matches!(node, ast::Node::RuleStmt(_)) {
 $$ = node;
 }
 			| SecLabelStmt {
-yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第二十七片起直译（对象类型白名单内的 10 形态；FOREIGN TABLE/
+// CONVERSION/STATISTICS/EXTENSION/PUBLICATION/SUBSCRIPTION 冷对象
+// 在动作臂精确拒绝）。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::SecLabelStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 			| SelectStmt
 			| TransactionStmt
@@ -1401,15 +1483,7 @@ $$ = crate::dialect::pg::actions::call_stmt(&mut yyframe, 2);
 CreateRoleStmt:
 			CREATE ROLE RoleId opt_with OptRoleList
 				{
-
-// C: 					CreateRoleStmt *n = makeNode(CreateRoleStmt);
-
-// C: 					n->stmt_type = ROLESTMT_ROLE;
-// C: 					n->role = $3;
-// C: 					n->options = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_role(&mut yyframe, ast::RoleStmtType::Role, 3, 5);
 }
 		;
 
@@ -1426,185 +1500,96 @@ opt_with:	WITH
  */
 OptRoleList:
 			OptRoleList CreateOptRoleElem			{
-// C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 			| /* EMPTY */							{
-// C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 AlterOptRoleList:
 			AlterOptRoleList AlterOptRoleElem		{
-// C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 			| /* EMPTY */							{
-// C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 AlterOptRoleElem:
 			PASSWORD Sconst
 				{
-
-// C: 					$$ = makeDefElem("password",
-// C: 									 (Node *) makeString($2), @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_str(&mut yyframe, "password", 2, yyflocs[(1) - 1].first as i32);
 }
 			| PASSWORD NULL_P
 				{
-
-// C: 					$$ = makeDefElem("password", NULL, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_null("password", yyflocs[(1) - 1].first as i32);
 }
 			| ENCRYPTED PASSWORD Sconst
 				{
-
-// C: 					/*
-// C: 					 * These days, passwords are always stored in encrypted
-// C: 					 * form, so there is no difference between PASSWORD and
-// C: 					 * ENCRYPTED PASSWORD.
-// C: 					 */
-// C: 					$$ = makeDefElem("password",
-// C: 									 (Node *) makeString($3), @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_str(&mut yyframe, "password", 3, yyflocs[(1) - 1].first as i32);
 }
 			| UNENCRYPTED PASSWORD Sconst
 				{
-
-// C: 					ereport(ERROR,
-// C: 							(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-// C: 							 errmsg("UNENCRYPTED PASSWORD is no longer supported"),
-// C: 							 errhint("Remove UNENCRYPTED to store the password in encrypted form instead."),
-// C: 							 parser_errposition(@1)));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&yyflocs[(1) - 1], "UNENCRYPTED PASSWORD is no longer supported");
+YYERROR();
+$$ = crate::dialect::pg::actions::def_elem_str(&mut yyframe, "password", 3, yyflocs[(1) - 1].first as i32);
 }
 			| INHERIT
 				{
-
-// C: 					$$ = makeDefElem("inherit", (Node *) makeBoolean(true), @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_bool("inherit", true, yyflocs[(1) - 1].first as i32);
 }
 			| CONNECTION LIMIT SignedIconst
 				{
-
-// C: 					$$ = makeDefElem("connectionlimit", (Node *) makeInteger($3), @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_int(&mut yyframe, "connectionlimit", 3, yyflocs[(1) - 1].first as i32);
 }
 			| VALID UNTIL Sconst
 				{
-
-// C: 					$$ = makeDefElem("validUntil", (Node *) makeString($3), @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_str(&mut yyframe, "validUntil", 3, yyflocs[(1) - 1].first as i32);
 }
 		/*	Supported but not documented for roles, for use by ALTER GROUP. */
 			| USER role_list
 				{
-
-// C: 					$$ = makeDefElem("rolemembers", (Node *) $2, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_list(&mut yyframe, "rolemembers", 2, yyflocs[(1) - 1].first as i32);
 }
 			| IDENT
 				{
-
-// C: 					/*
-// C: 					 * We handle identifiers that aren't parser keywords with
-// C: 					 * the following special-case codes, to avoid bloating the
-// C: 					 * size of the main parser.
-// C: 					 */
-// C: 					if (strcmp($1, "superuser") == 0)
-// C: 						$$ = makeDefElem("superuser", (Node *) makeBoolean(true), @1);
-// C: 					else if (strcmp($1, "nosuperuser") == 0)
-// C: 						$$ = makeDefElem("superuser", (Node *) makeBoolean(false), @1);
-// C: 					else if (strcmp($1, "createrole") == 0)
-// C: 						$$ = makeDefElem("createrole", (Node *) makeBoolean(true), @1);
-// C: 					else if (strcmp($1, "nocreaterole") == 0)
-// C: 						$$ = makeDefElem("createrole", (Node *) makeBoolean(false), @1);
-// C: 					else if (strcmp($1, "replication") == 0)
-// C: 						$$ = makeDefElem("isreplication", (Node *) makeBoolean(true), @1);
-// C: 					else if (strcmp($1, "noreplication") == 0)
-// C: 						$$ = makeDefElem("isreplication", (Node *) makeBoolean(false), @1);
-// C: 					else if (strcmp($1, "createdb") == 0)
-// C: 						$$ = makeDefElem("createdb", (Node *) makeBoolean(true), @1);
-// C: 					else if (strcmp($1, "nocreatedb") == 0)
-// C: 						$$ = makeDefElem("createdb", (Node *) makeBoolean(false), @1);
-// C: 					else if (strcmp($1, "login") == 0)
-// C: 						$$ = makeDefElem("canlogin", (Node *) makeBoolean(true), @1);
-// C: 					else if (strcmp($1, "nologin") == 0)
-// C: 						$$ = makeDefElem("canlogin", (Node *) makeBoolean(false), @1);
-// C: 					else if (strcmp($1, "bypassrls") == 0)
-// C: 						$$ = makeDefElem("bypassrls", (Node *) makeBoolean(true), @1);
-// C: 					else if (strcmp($1, "nobypassrls") == 0)
-// C: 						$$ = makeDefElem("bypassrls", (Node *) makeBoolean(false), @1);
-// C: 					else if (strcmp($1, "noinherit") == 0)
-// C: 					{
-// C: 						/*
-// C: 						 * Note that INHERIT is a keyword, so it's handled by main parser, but
-// C: 						 * NOINHERIT is handled here.
-// C: 						 */
-// C: 						$$ = makeDefElem("inherit", (Node *) makeBoolean(false), @1);
-// C: 					}
-// C: 					else
-// C: 						ereport(ERROR,
-// C: 								(errcode(ERRCODE_SYNTAX_ERROR),
-// C: 								 errmsg("unrecognized role option \"%s\"", $1),
-// C: 									 parser_errposition(@1)));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::role_option_ident(&mut yyframe, 1, yyflocs[(1) - 1].first as i32) {
+    Ok(n) => n,
+    Err(msg) => {
+        // unrecognized role option：上游同文案（errmsg，parser_errposition）。
+        yyerror(&yyflocs[(1) - 1], &msg);
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 		;
 
 CreateOptRoleElem:
 			AlterOptRoleElem			{
-// C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 1);
 }
 			/* The following are not supported by ALTER ROLE/USER/GROUP */
 			| SYSID Iconst
 				{
-
-// C: 					$$ = makeDefElem("sysid", (Node *) makeInteger($2), @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_int(&mut yyframe, "sysid", 2, yyflocs[(1) - 1].first as i32);
 }
 			| ADMIN role_list
 				{
-
-// C: 					$$ = makeDefElem("adminmembers", (Node *) $2, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_list(&mut yyframe, "adminmembers", 2, yyflocs[(1) - 1].first as i32);
 }
 			| ROLE role_list
 				{
-
-// C: 					$$ = makeDefElem("rolemembers", (Node *) $2, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_list(&mut yyframe, "rolemembers", 2, yyflocs[(1) - 1].first as i32);
 }
 			| IN_P ROLE role_list
 				{
-
-// C: 					$$ = makeDefElem("addroleto", (Node *) $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_list(&mut yyframe, "addroleto", 3, yyflocs[(1) - 1].first as i32);
 }
 			| IN_P GROUP_P role_list
 				{
-
-// C: 					$$ = makeDefElem("addroleto", (Node *) $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_list(&mut yyframe, "addroleto", 3, yyflocs[(1) - 1].first as i32);
 }
 		;
 
@@ -1618,15 +1603,7 @@ CreateOptRoleElem:
 CreateUserStmt:
 			CREATE USER RoleId opt_with OptRoleList
 				{
-
-// C: 					CreateRoleStmt *n = makeNode(CreateRoleStmt);
-
-// C: 					n->stmt_type = ROLESTMT_USER;
-// C: 					n->role = $3;
-// C: 					n->options = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_role(&mut yyframe, ast::RoleStmtType::User, 3, 5);
 }
 		;
 
@@ -1640,89 +1617,39 @@ CreateUserStmt:
 AlterRoleStmt:
 			ALTER ROLE RoleSpec opt_with AlterOptRoleList
 				 {
-
-// C: 					AlterRoleStmt *n = makeNode(AlterRoleStmt);
-
-// C: 					n->role = $3;
-// C: 					n->action = +1;	/* add, if there are members */
-// C: 					n->options = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_role(&mut yyframe, 3, 5);
 }
 			| ALTER USER RoleSpec opt_with AlterOptRoleList
 				 {
-
-// C: 					AlterRoleStmt *n = makeNode(AlterRoleStmt);
-
-// C: 					n->role = $3;
-// C: 					n->action = +1;	/* add, if there are members */
-// C: 					n->options = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_role(&mut yyframe, 3, 5);
 }
 		;
 
 opt_in_database:
 			   /* EMPTY */					{
-// C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 			| IN_P DATABASE name	{
-// C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_str(&mut yyframe, 3);
 }
 		;
 
 AlterRoleSetStmt:
 			ALTER ROLE RoleSpec opt_in_database SetResetClause
 				{
-
-// C: 					AlterRoleSetStmt *n = makeNode(AlterRoleSetStmt);
-
-// C: 					n->role = $3;
-// C: 					n->database = $4;
-// C: 					n->setstmt = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_role_set(&mut yyframe, Some(3), 4, 5);
 }
 			| ALTER ROLE ALL opt_in_database SetResetClause
 				{
-
-// C: 					AlterRoleSetStmt *n = makeNode(AlterRoleSetStmt);
-
-// C: 					n->role = NULL;
-// C: 					n->database = $4;
-// C: 					n->setstmt = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_role_set(&mut yyframe, None, 4, 5);
 }
 			| ALTER USER RoleSpec opt_in_database SetResetClause
 				{
-
-// C: 					AlterRoleSetStmt *n = makeNode(AlterRoleSetStmt);
-
-// C: 					n->role = $3;
-// C: 					n->database = $4;
-// C: 					n->setstmt = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_role_set(&mut yyframe, Some(3), 4, 5);
 }
 			| ALTER USER ALL opt_in_database SetResetClause
 				{
-
-// C: 					AlterRoleSetStmt *n = makeNode(AlterRoleSetStmt);
-
-// C: 					n->role = NULL;
-// C: 					n->database = $4;
-// C: 					n->setstmt = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_role_set(&mut yyframe, None, 4, 5);
 }
 		;
 
@@ -1815,15 +1742,7 @@ DropRoleStmt:
 CreateGroupStmt:
 			CREATE GROUP_P RoleId opt_with OptRoleList
 				{
-
-// C: 					CreateRoleStmt *n = makeNode(CreateRoleStmt);
-
-// C: 					n->stmt_type = ROLESTMT_GROUP;
-// C: 					n->role = $3;
-// C: 					n->options = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_role(&mut yyframe, ast::RoleStmtType::Group, 3, 5);
 }
 		;
 
@@ -2516,12 +2435,10 @@ $$ = crate::dialect::pg::actions::reset_all();
 /* SetResetClause allows SET or RESET without LOCAL */
 SetResetClause:
 			SET set_rest					{
-// C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 2);
 }
 			| VariableResetStmt				{
-// C:  $$ = (VariableSetStmt *) $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 1);
 }
 		;
 
@@ -7060,12 +6977,10 @@ $$ = crate::dialect::pg::actions::numeric_int_at(&mut yyframe, 1, @1.first as i3
 		;
 
 NumericOnly_list:	NumericOnly						{
-// C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 				| NumericOnly_list ',' NumericOnly	{
-// C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -8165,19 +8080,7 @@ CreatePolicyStmt:
 				RowSecurityDefaultForCmd RowSecurityDefaultToRole
 				RowSecurityOptionalExpr RowSecurityOptionalWithCheck
 				{
-
-// C: 					CreatePolicyStmt *n = makeNode(CreatePolicyStmt);
-
-// C: 					n->policy_name = $3;
-// C: 					n->table = $5;
-// C: 					n->permissive = $6;
-// C: 					n->cmd_name = $7;
-// C: 					n->roles = $8;
-// C: 					n->qual = $9;
-// C: 					n->with_check = $10;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::create_policy(&mut yyframe, 3, 5, 6, 7, 8, 9, 10);
 }
 		;
 
@@ -8185,119 +8088,90 @@ AlterPolicyStmt:
 			ALTER POLICY name ON qualified_name RowSecurityOptionalToRole
 				RowSecurityOptionalExpr RowSecurityOptionalWithCheck
 				{
-
-// C: 					AlterPolicyStmt *n = makeNode(AlterPolicyStmt);
-
-// C: 					n->policy_name = $3;
-// C: 					n->table = $5;
-// C: 					n->roles = $6;
-// C: 					n->qual = $7;
-// C: 					n->with_check = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_policy(&mut yyframe, 3, 5, 6, 7, 8);
 }
 		;
 
 RowSecurityOptionalExpr:
 			USING '(' a_expr ')'	{
-// C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 3);
 }
 			| /* EMPTY */			{
-// C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
 RowSecurityOptionalWithCheck:
 			WITH CHECK '(' a_expr ')'		{
-// C:  $$ = $4;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 4);
 }
 			| /* EMPTY */					{
-// C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
 RowSecurityDefaultToRole:
 			TO role_list			{
-// C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 2);
 }
 			| /* EMPTY */			{
-// C:  $$ = list_make1(makeRoleSpec(ROLESPEC_PUBLIC, -1));
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![crate::dialect::pg::actions::role_spec(ast::RoleSpecType::Public, -1)];
 }
 		;
 
 RowSecurityOptionalToRole:
 			TO role_list			{
-// C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 2);
 }
 			| /* EMPTY */			{
-// C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 RowSecurityDefaultPermissive:
 			AS IDENT
 				{
-
-// C: 					if (strcmp($2, "permissive") == 0)
-// C: 						$$ = true;
-// C: 					else if (strcmp($2, "restrictive") == 0)
-// C: 						$$ = false;
-// C: 					else
-// C: 						ereport(ERROR,
-// C: 								(errcode(ERRCODE_SYNTAX_ERROR),
-// C: 								 errmsg("unrecognized row security option \"%s\"", $2),
-// C: 								 errhint("Only PERMISSIVE or RESTRICTIVE policies are supported currently."),
-// C: 								 parser_errposition(@2)));
-
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::row_security_permissive(&mut yyframe, 2) {
+    Ok(v) => v,
+    Err(msg) => {
+        // unrecognized row security option：上游同文案（errmsg + hint
+        // "Only PERMISSIVE or RESTRICTIVE policies are supported currently."，
+        // 本镜像不落 hint，与保留拒绝口径一致）。
+        yyerror(&yyflocs[(2) - 1], &msg);
+        YYERROR();
+        true
+    }
+};
 }
 			| /* EMPTY */			{
-// C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 		;
 
 RowSecurityDefaultForCmd:
 			FOR row_security_cmd	{
-// C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_str(&mut yyframe, 2);
 }
 			| /* EMPTY */			{
-// C:  $$ = "all";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "all".to_string();
 }
 		;
 
 row_security_cmd:
 			ALL				{
-// C:  $$ = "all";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "all".to_string();
 }
 		|	SELECT			{
-// C:  $$ = "select";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "select".to_string();
 }
 		|	INSERT			{
-// C:  $$ = "insert";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "insert".to_string();
 }
 		|	UPDATE			{
-// C:  $$ = "update";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "update".to_string();
 }
 		|	DELETE_P		{
-// C:  $$ = "delete";
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = "delete".to_string();
 }
 		;
 
@@ -9791,13 +9665,14 @@ $$ = ast::Node::DropStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-// 第二十六片起支持 DROP TRIGGER … ON …；POLICY/RULE 仍显式拒绝。
+// 第二十六片起支持 DROP TRIGGER … ON …；第二十七片起 DROP POLICY …
+// ON … 转正；RULE 仍显式拒绝。
 let obj_type: ast::ObjectType = $2;
-if obj_type != ast::ObjectType::Trigger {
-    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER is supported for table-attached object types");
+if !matches!(obj_type, ast::ObjectType::Trigger | ast::ObjectType::Policy) {
+    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER/POLICY is supported for table-attached object types");
     YYERROR();
 }
-$$ = crate::dialect::pg::actions::drop_trigger(&mut yyframe, 3, 5, false, 6);
+$$ = crate::dialect::pg::actions::drop_on_any_name(&mut yyframe, obj_type, 3, 5, false, 6);
 }
 			| DROP object_type_name_on_any_name IF_P EXISTS name ON any_name opt_drop_behavior
 				{
@@ -9811,11 +9686,11 @@ $$ = crate::dialect::pg::actions::drop_trigger(&mut yyframe, 3, 5, false, 6);
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 let obj_type: ast::ObjectType = $2;
-if obj_type != ast::ObjectType::Trigger {
-    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER is supported for table-attached object types");
+if !matches!(obj_type, ast::ObjectType::Trigger | ast::ObjectType::Policy) {
+    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER/POLICY is supported for table-attached object types");
     YYERROR();
 }
-$$ = crate::dialect::pg::actions::drop_trigger(&mut yyframe, 5, 7, true, 8);
+$$ = crate::dialect::pg::actions::drop_on_any_name(&mut yyframe, obj_type, 5, 7, true, 8);
 }
 			| DROP TYPE_P type_name_list opt_drop_behavior
 				{
@@ -9928,8 +9803,7 @@ $$ = ast::ObjectType::Sequence;
 $$ = ast::ObjectType::View;
 }
 			| MATERIALIZED VIEW						{
-// C:  $$ = OBJECT_MATVIEW;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::MatView;
 }
 			| INDEX									{
 // C:  $$ = OBJECT_INDEX;
@@ -9940,8 +9814,7 @@ $$ = ast::ObjectType::Index;
   // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
 			| COLLATION								{
-// C:  $$ = OBJECT_COLLATION;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Collation;
 }
 			| CONVERSION_P							{
 // C:  $$ = OBJECT_CONVERSION;
@@ -9952,20 +9825,16 @@ $$ = ast::ObjectType::Index;
   // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
 }
 			| TEXT_P SEARCH PARSER					{
-// C:  $$ = OBJECT_TSPARSER;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::TsParser;
 }
 			| TEXT_P SEARCH DICTIONARY				{
-// C:  $$ = OBJECT_TSDICTIONARY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::TsDictionary;
 }
 			| TEXT_P SEARCH TEMPLATE				{
-// C:  $$ = OBJECT_TSTEMPLATE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::TsTemplate;
 }
 			| TEXT_P SEARCH CONFIGURATION			{
-// C:  $$ = OBJECT_TSCONFIGURATION;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::TsConfiguration;
 }
 		;
 
@@ -9977,24 +9846,20 @@ $$ = ast::ObjectType::Index;
 
 object_type_name:
 			drop_type_name							{
-// C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::objtype_at(&mut yyframe, 1);
 }
 			| DATABASE								{
-// C:  $$ = OBJECT_DATABASE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Database;
 }
 			| ROLE									{
-// C:  $$ = OBJECT_ROLE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Role;
 }
 			| SUBSCRIPTION							{
 // C:  $$ = OBJECT_SUBSCRIPTION;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Subscription;
 }
 			| TABLESPACE							{
-// C:  $$ = OBJECT_TABLESPACE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Tablespace;
 }
 		;
 
@@ -10009,35 +9874,31 @@ $$ = ast::ObjectType::EventTrigger;
 }
 			| EXTENSION								{
 // C:  $$ = OBJECT_EXTENSION;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Extension;
 }
 			| FOREIGN DATA_P WRAPPER				{
-// C:  $$ = OBJECT_FDW;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Fdw;
 }
 			| opt_procedural LANGUAGE				{
-// C:  $$ = OBJECT_LANGUAGE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Language;
 }
 			| PUBLICATION							{
 // C:  $$ = OBJECT_PUBLICATION;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Publication;
 }
 			| SCHEMA								{
 // C:  $$ = OBJECT_SCHEMA;
 $$ = ast::ObjectType::Schema;
 }
 			| SERVER								{
-// C:  $$ = OBJECT_FOREIGN_SERVER;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::ForeignServer;
 }
 		;
 
 /* object types attached to a table */
 object_type_name_on_any_name:
 			POLICY									{
-// C:  $$ = OBJECT_POLICY;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Policy;
 }
 			| RULE									{
 // C:  $$ = OBJECT_RULE;
@@ -10397,162 +10258,230 @@ SecLabelStmt:
 			SECURITY LABEL opt_provider ON object_type_any_name any_name
 			IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = $5;
-// C: 					n->object = (Node *) $6;
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let objtype = crate::dialect::pg::actions::objtype_at(&mut yyframe, 5);
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    objtype,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::List,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(5) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON COLUMN any_name
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = OBJECT_COLUMN;
-// C: 					n->object = (Node *) $6;
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    ast::ObjectType::Column,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::List,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON object_type_name name
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = $5;
-// C: 					n->object = (Node *) makeString($6);
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let objtype = crate::dialect::pg::actions::objtype_at(&mut yyframe, 5);
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    objtype,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::Str,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(5) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON TYPE_P Typename
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = OBJECT_TYPE;
-// C: 					n->object = (Node *) $6;
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    ast::ObjectType::Type,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::Typnam,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON DOMAIN_P Typename
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = OBJECT_DOMAIN;
-// C: 					n->object = (Node *) $6;
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    ast::ObjectType::Domain,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::Typnam,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON AGGREGATE aggregate_with_argtypes
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = OBJECT_AGGREGATE;
-// C: 					n->object = (Node *) $6;
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    ast::ObjectType::Aggregate,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::Node,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON FUNCTION function_with_argtypes
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = OBJECT_FUNCTION;
-// C: 					n->object = (Node *) $6;
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    ast::ObjectType::Function,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::Node,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON LARGE_P OBJECT_P NumericOnly
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = OBJECT_LARGEOBJECT;
-// C: 					n->object = (Node *) $7;
-// C: 					n->label = $9;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    ast::ObjectType::LargeObject,
+    7,
+    crate::dialect::pg::actions::SecLabelObject::Node,
+    9,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON PROCEDURE function_with_argtypes
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = OBJECT_PROCEDURE;
-// C: 					n->object = (Node *) $6;
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    ast::ObjectType::Procedure,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::Node,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| SECURITY LABEL opt_provider ON ROUTINE function_with_argtypes
 			  IS security_label
 				{
-
-// C: 					SecLabelStmt *n = makeNode(SecLabelStmt);
-
-// C: 					n->provider = $3;
-// C: 					n->objtype = OBJECT_ROUTINE;
-// C: 					n->object = (Node *) $6;
-// C: 					n->label = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::sec_label(
+    &mut yyframe,
+    3,
+    ast::ObjectType::Routine,
+    6,
+    crate::dialect::pg::actions::SecLabelObject::Node,
+    8,
+) {
+    Some(n) => n,
+    None => {
+        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
+        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 		;
 
 opt_provider:	FOR NonReservedWord_or_Sconst	{
-// C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::str_node(&mut yyframe, 2);
 }
 				| /* EMPTY */					{
-// C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
 security_label:	Sconst				{
-// C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::str_node(&mut yyframe, 1);
 }
 				| NULL_P			{
-// C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -10875,20 +10804,7 @@ opt_from_in:	from_in
 GrantStmt:	GRANT privileges ON privilege_target TO grantee_list
 			opt_grant_grant_option opt_granted_by
 				{
-
-// C: 					GrantStmt *n = makeNode(GrantStmt);
-
-// C: 					n->is_grant = true;
-// C: 					n->privileges = $2;
-// C: 					n->targtype = ($4)->targtype;
-// C: 					n->objtype = ($4)->objtype;
-// C: 					n->objects = ($4)->objs;
-// C: 					n->grantees = $6;
-// C: 					n->grant_option = $7;
-// C: 					n->grantor = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_stmt(&mut yyframe, true, false, Some(7), 2, 4, 6, Some(8), None, false);
 }
 		;
 
@@ -10896,40 +10812,12 @@ RevokeStmt:
 			REVOKE privileges ON privilege_target
 			FROM grantee_list opt_granted_by opt_drop_behavior
 				{
-
-// C: 					GrantStmt *n = makeNode(GrantStmt);
-
-// C: 					n->is_grant = false;
-// C: 					n->grant_option = false;
-// C: 					n->privileges = $2;
-// C: 					n->targtype = ($4)->targtype;
-// C: 					n->objtype = ($4)->objtype;
-// C: 					n->objects = ($4)->objs;
-// C: 					n->grantees = $6;
-// C: 					n->grantor = $7;
-// C: 					n->behavior = $8;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_stmt(&mut yyframe, false, false, None, 2, 4, 6, Some(7), Some(8), false);
 }
 			| REVOKE GRANT OPTION FOR privileges ON privilege_target
 			FROM grantee_list opt_granted_by opt_drop_behavior
 				{
-
-// C: 					GrantStmt *n = makeNode(GrantStmt);
-
-// C: 					n->is_grant = false;
-// C: 					n->grant_option = true;
-// C: 					n->privileges = $5;
-// C: 					n->targtype = ($7)->targtype;
-// C: 					n->objtype = ($7)->objtype;
-// C: 					n->objects = ($7)->objs;
-// C: 					n->grantees = $9;
-// C: 					n->grantor = $10;
-// C: 					n->behavior = $11;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_stmt(&mut yyframe, false, true, None, 5, 7, 9, Some(10), Some(11), false);
 }
 		;
 
@@ -10945,140 +10833,75 @@ RevokeStmt:
 /* either ALL [PRIVILEGES] or a list of individual privileges */
 privileges: privilege_list
 				{
-// C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_list(&mut yyframe, 1);
 }
 			| ALL
 				{
-// C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 			| ALL PRIVILEGES
 				{
-// C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 			| ALL '(' columnList ')'
 				{
-
-// C: 					AccessPriv *n = makeNode(AccessPriv);
-
-// C: 					n->priv_name = NULL;
-// C: 					n->cols = $3;
-// C: 					$$ = list_make1(n);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![crate::dialect::pg::actions::privilege_all_cols(&mut yyframe, 3)];
 }
 			| ALL PRIVILEGES '(' columnList ')'
 				{
-
-// C: 					AccessPriv *n = makeNode(AccessPriv);
-
-// C: 					n->priv_name = NULL;
-// C: 					n->cols = $4;
-// C: 					$$ = list_make1(n);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![crate::dialect::pg::actions::privilege_all_cols(&mut yyframe, 4)];
 }
 		;
 
 privilege_list:	privilege							{
-// C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| privilege_list ',' privilege			{
-// C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
 privilege:	SELECT opt_column_list
 			{
-
-// C: 				AccessPriv *n = makeNode(AccessPriv);
-
-// C: 				n->priv_name = pstrdup($1);
-// C: 				n->cols = $2;
-// C: 				$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::privilege(&mut yyframe, 1, true, Some(2));
 }
 		| REFERENCES opt_column_list
 			{
-
-// C: 				AccessPriv *n = makeNode(AccessPriv);
-
-// C: 				n->priv_name = pstrdup($1);
-// C: 				n->cols = $2;
-// C: 				$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::privilege(&mut yyframe, 1, true, Some(2));
 }
 		| CREATE opt_column_list
 			{
-
-// C: 				AccessPriv *n = makeNode(AccessPriv);
-
-// C: 				n->priv_name = pstrdup($1);
-// C: 				n->cols = $2;
-// C: 				$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::privilege(&mut yyframe, 1, true, Some(2));
 }
 		| ALTER SYSTEM_P
 			{
-
-// C: 				AccessPriv *n = makeNode(AccessPriv);
-// C: 				n->priv_name = pstrdup("alter system");
-// C: 				n->cols = NIL;
-// C: 				$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::privilege_alter_system();
 }
 		| ColId opt_column_list
 			{
-
-// C: 				AccessPriv *n = makeNode(AccessPriv);
-
-// C: 				n->priv_name = $1;
-// C: 				n->cols = $2;
-// C: 				$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::privilege(&mut yyframe, 1, false, Some(2));
 }
 		;
 
 parameter_name_list:
 		parameter_name
 			{
-
-// C: 				$$ = list_make1(makeString($1));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = vec![crate::dialect::pg::actions::str_node(&mut yyframe, 1)];
 }
 		| parameter_name_list ',' parameter_name
 			{
-
-// C: 				$$ = lappend($1, makeString($3));
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push_str(&mut yyframe, 1, 3);
 }
 		;
 
 parameter_name:
 		ColId
 			{
-
-// C: 				$$ = $1;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_str(&mut yyframe, 1);
 }
 		| parameter_name '.' ColId
 			{
-
-// C: 				$$ = psprintf("%s.%s", $1, $3);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::parameter_name_qual(&mut yyframe, 1, 3);
 }
 		;
 
@@ -11089,289 +10912,116 @@ parameter_name:
 privilege_target:
 			qualified_name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_TABLE;
-// C: 					n->objs = $1;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Table, Some(1));
 }
 			| TABLE qualified_name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_TABLE;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Table, Some(2));
 }
 			| SEQUENCE qualified_name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_SEQUENCE;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Sequence, Some(2));
 }
 			| FOREIGN DATA_P WRAPPER name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_FDW;
-// C: 					n->objs = $4;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Fdw, Some(4));
 }
 			| FOREIGN SERVER name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_FOREIGN_SERVER;
-// C: 					n->objs = $3;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::ForeignServer, Some(3));
 }
 			| FUNCTION function_with_argtypes_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_FUNCTION;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Function, Some(2));
 }
 			| PROCEDURE function_with_argtypes_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_PROCEDURE;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Procedure, Some(2));
 }
 			| ROUTINE function_with_argtypes_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_ROUTINE;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Routine, Some(2));
 }
 			| DATABASE name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_DATABASE;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Database, Some(2));
 }
 			| DOMAIN_P any_name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_DOMAIN;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Domain, Some(2));
 }
 			| LANGUAGE name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_LANGUAGE;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Language, Some(2));
 }
 			| LARGE_P OBJECT_P NumericOnly_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_LARGEOBJECT;
-// C: 					n->objs = $3;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::LargeObject, Some(3));
 }
 			| PARAMETER parameter_name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_PARAMETER_ACL;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::ParameterAcl, Some(2));
 }
 			| SCHEMA name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_SCHEMA;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Schema, Some(2));
 }
 			| TABLESPACE name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_TABLESPACE;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Tablespace, Some(2));
 }
 			| TYPE_P any_name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_OBJECT;
-// C: 					n->objtype = OBJECT_TYPE;
-// C: 					n->objs = $2;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::Object, ast::ObjectType::Type, Some(2));
 }
 			| ALL TABLES IN_P SCHEMA name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_ALL_IN_SCHEMA;
-// C: 					n->objtype = OBJECT_TABLE;
-// C: 					n->objs = $5;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::AllInSchema, ast::ObjectType::Table, Some(5));
 }
 			| ALL SEQUENCES IN_P SCHEMA name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_ALL_IN_SCHEMA;
-// C: 					n->objtype = OBJECT_SEQUENCE;
-// C: 					n->objs = $5;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::AllInSchema, ast::ObjectType::Sequence, Some(5));
 }
 			| ALL FUNCTIONS IN_P SCHEMA name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_ALL_IN_SCHEMA;
-// C: 					n->objtype = OBJECT_FUNCTION;
-// C: 					n->objs = $5;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::AllInSchema, ast::ObjectType::Function, Some(5));
 }
 			| ALL PROCEDURES IN_P SCHEMA name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_ALL_IN_SCHEMA;
-// C: 					n->objtype = OBJECT_PROCEDURE;
-// C: 					n->objs = $5;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::AllInSchema, ast::ObjectType::Procedure, Some(5));
 }
 			| ALL ROUTINES IN_P SCHEMA name_list
 				{
-
-// C: 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
-
-// C: 					n->targtype = ACL_TARGET_ALL_IN_SCHEMA;
-// C: 					n->objtype = OBJECT_ROUTINE;
-// C: 					n->objs = $5;
-// C: 					$$ = n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::priv_target(&mut yyframe, ast::GrantTargetType::AllInSchema, ast::ObjectType::Routine, Some(5));
 }
 		;
 
 
 grantee_list:
 			grantee									{
-// C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grantee_list1(&mut yyframe, 1);
 }
 			| grantee_list ',' grantee				{
-// C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grantee_list_push(&mut yyframe, 1, 3);
 }
 		;
 
 grantee:
 			RoleSpec								{
-// C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 1);
 }
 			| GROUP_P RoleSpec						{
-// C:  $$ = $2;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 2);
 }
 		;
 
 
 opt_grant_grant_option:
 			WITH GRANT OPTION {
-// C:  $$ = true;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = true;
 }
 			| /*EMPTY*/ {
-// C:  $$ = false;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = false;
 }
 		;
 
@@ -11384,113 +11034,58 @@ opt_grant_grant_option:
 GrantRoleStmt:
 			GRANT privilege_list TO role_list opt_granted_by
 				{
-
-// C: 					GrantRoleStmt *n = makeNode(GrantRoleStmt);
-
-// C: 					n->is_grant = true;
-// C: 					n->granted_roles = $2;
-// C: 					n->grantee_roles = $4;
-// C: 					n->opt = NIL;
-// C: 					n->grantor = $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_role_stmt(&mut yyframe, true, 2, 4, None, None, -1, Some(5), None);
 }
 		  | GRANT privilege_list TO role_list WITH grant_role_opt_list opt_granted_by
 				{
-
-// C: 					GrantRoleStmt *n = makeNode(GrantRoleStmt);
-
-// C: 					n->is_grant = true;
-// C: 					n->granted_roles = $2;
-// C: 					n->grantee_roles = $4;
-// C: 					n->opt = $6;
-// C: 					n->grantor = $7;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_role_stmt(&mut yyframe, true, 2, 4, Some(6), None, -1, Some(7), None);
 }
 		;
 
 RevokeRoleStmt:
 			REVOKE privilege_list FROM role_list opt_granted_by opt_drop_behavior
 				{
-
-// C: 					GrantRoleStmt *n = makeNode(GrantRoleStmt);
-
-// C: 					n->is_grant = false;
-// C: 					n->opt = NIL;
-// C: 					n->granted_roles = $2;
-// C: 					n->grantee_roles = $4;
-// C: 					n->grantor = $5;
-// C: 					n->behavior = $6;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_role_stmt(&mut yyframe, false, 2, 4, None, None, -1, Some(5), Some(6));
 }
 			| REVOKE ColId OPTION FOR privilege_list FROM role_list opt_granted_by opt_drop_behavior
 				{
-
-// C: 					GrantRoleStmt *n = makeNode(GrantRoleStmt);
-// C: 					DefElem *opt;
-
-// C: 					opt = makeDefElem(pstrdup($2),
-// C: 									  (Node *) makeBoolean(false), @2);
-// C: 					n->is_grant = false;
-// C: 					n->opt = list_make1(opt);
-// C: 					n->granted_roles = $5;
-// C: 					n->grantee_roles = $7;
-// C: 					n->grantor = $8;
-// C: 					n->behavior = $9;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_role_stmt(&mut yyframe, false, 5, 7, None, Some(2), yyflocs[(2) - 1].first as i32, Some(8), Some(9));
 }
 		;
 
 grant_role_opt_list:
 			grant_role_opt_list ',' grant_role_opt	{
-// C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 			| grant_role_opt						{
-// C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 		;
 
 grant_role_opt:
 		ColLabel grant_role_opt_value
 			{
-
-// C: 				$$ = makeDefElem(pstrdup($1), $2, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_role_opt(&mut yyframe, 1, 2, yyflocs[(1) - 1].first as i32);
 }
 		;
 
 grant_role_opt_value:
 		OPTION			{
-// C:  $$ = (Node *) makeBoolean(true);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::make_boolean(true);
 }
 		| TRUE_P		{
-// C:  $$ = (Node *) makeBoolean(true);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::make_boolean(true);
 }
 		| FALSE_P		{
-// C:  $$ = (Node *) makeBoolean(false);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::make_boolean(false);
 }
 		;
 
 opt_granted_by: GRANTED BY RoleSpec						{
-// C:  $$ = $3;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::take_node(&mut yyframe, 3);
 }
 			| /*EMPTY*/									{
-// C:  $$ = NULL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Node::Empty;
 }
 		;
 
@@ -11503,49 +11098,31 @@ opt_granted_by: GRANTED BY RoleSpec						{
 AlterDefaultPrivilegesStmt:
 			ALTER DEFAULT PRIVILEGES DefACLOptionList DefACLAction
 				{
-
-// C: 					AlterDefaultPrivilegesStmt *n = makeNode(AlterDefaultPrivilegesStmt);
-
-// C: 					n->options = $4;
-// C: 					n->action = (GrantStmt *) $5;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::alter_default_privileges(&mut yyframe, 4, 5);
 }
 		;
 
 DefACLOptionList:
 			DefACLOptionList DefACLOption			{
-// C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 			| /* EMPTY */							{
-// C:  $$ = NIL;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = Vec::new();
 }
 		;
 
 DefACLOption:
 			IN_P SCHEMA name_list
 				{
-
-// C: 					$$ = makeDefElem("schemas", (Node *) $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_list(&mut yyframe, "schemas", 3, yyflocs[(1) - 1].first as i32);
 }
 			| FOR ROLE role_list
 				{
-
-// C: 					$$ = makeDefElem("roles", (Node *) $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_list(&mut yyframe, "roles", 3, yyflocs[(1) - 1].first as i32);
 }
 			| FOR USER role_list
 				{
-
-// C: 					$$ = makeDefElem("roles", (Node *) $3, @1);
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::def_elem_list(&mut yyframe, "roles", 3, yyflocs[(1) - 1].first as i32);
 }
 		;
 
@@ -11557,82 +11134,38 @@ DefACLAction:
 			GRANT privileges ON defacl_privilege_target TO grantee_list
 			opt_grant_grant_option
 				{
-
-// C: 					GrantStmt *n = makeNode(GrantStmt);
-
-// C: 					n->is_grant = true;
-// C: 					n->privileges = $2;
-// C: 					n->targtype = ACL_TARGET_DEFAULTS;
-// C: 					n->objtype = $4;
-// C: 					n->objects = NIL;
-// C: 					n->grantees = $6;
-// C: 					n->grant_option = $7;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_stmt(&mut yyframe, true, false, Some(7), 2, 4, 6, None, None, true);
 }
 			| REVOKE privileges ON defacl_privilege_target
 			FROM grantee_list opt_drop_behavior
 				{
-
-// C: 					GrantStmt *n = makeNode(GrantStmt);
-
-// C: 					n->is_grant = false;
-// C: 					n->grant_option = false;
-// C: 					n->privileges = $2;
-// C: 					n->targtype = ACL_TARGET_DEFAULTS;
-// C: 					n->objtype = $4;
-// C: 					n->objects = NIL;
-// C: 					n->grantees = $6;
-// C: 					n->behavior = $7;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_stmt(&mut yyframe, false, false, None, 2, 4, 6, None, Some(7), true);
 }
 			| REVOKE GRANT OPTION FOR privileges ON defacl_privilege_target
 			FROM grantee_list opt_drop_behavior
 				{
-
-// C: 					GrantStmt *n = makeNode(GrantStmt);
-
-// C: 					n->is_grant = false;
-// C: 					n->grant_option = true;
-// C: 					n->privileges = $5;
-// C: 					n->targtype = ACL_TARGET_DEFAULTS;
-// C: 					n->objtype = $7;
-// C: 					n->objects = NIL;
-// C: 					n->grantees = $9;
-// C: 					n->behavior = $10;
-// C: 					$$ = (Node *) n;
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::grant_stmt(&mut yyframe, false, true, None, 5, 7, 9, None, Some(10), true);
 }
 		;
 
 defacl_privilege_target:
 			TABLES			{
-// C:  $$ = OBJECT_TABLE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Table;
 }
 			| FUNCTIONS		{
-// C:  $$ = OBJECT_FUNCTION;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Function;
 }
 			| ROUTINES		{
-// C:  $$ = OBJECT_FUNCTION;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Function;
 }
 			| SEQUENCES		{
-// C:  $$ = OBJECT_SEQUENCE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Sequence;
 }
 			| TYPES_P		{
-// C:  $$ = OBJECT_TYPE;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Type;
 }
 			| SCHEMAS		{
-// C:  $$ = OBJECT_SCHEMA;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::ObjectType::Schema;
 }
 		;
 
@@ -13574,7 +13107,7 @@ RenameStmt: ALTER AGGREGATE aggregate_with_argtypes RENAME TO name
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 }
 			| ALTER opt_procedural LANGUAGE name RENAME TO name
 				{
@@ -14170,7 +13703,7 @@ $$ = crate::dialect::pg::actions::trigger_rename(&mut yyframe, 3, 5, 8);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 }
 			| ALTER USER RoleId RENAME TO RoleId
 				{
@@ -14183,7 +13716,7 @@ $$ = crate::dialect::pg::actions::trigger_rename(&mut yyframe, 3, 5, 8);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::role_rename(&mut yyframe, 3, 6);
 }
 			| ALTER TABLESPACE name RENAME TO name
 				{
@@ -26887,45 +26420,15 @@ $$ = -$2;
 /* Role specifications */
 RoleId:		RoleSpec
 				{
-
-// C: 					RoleSpec   *spc = (RoleSpec *) $1;
-
-// C: 					switch (spc->roletype)
-// C: 					{
-// C: 						case ROLESPEC_CSTRING:
-// C: 							$$ = spc->rolename;
-// C: 							break;
-// C: 						case ROLESPEC_PUBLIC:
-// C: 							ereport(ERROR,
-// C: 									(errcode(ERRCODE_RESERVED_NAME),
-// C: 									 errmsg("role name \"%s\" is reserved",
-// C: 											"public"),
-// C: 									 parser_errposition(@1)));
-// C: 							break;
-// C: 						case ROLESPEC_SESSION_USER:
-// C: 							ereport(ERROR,
-// C: 									(errcode(ERRCODE_RESERVED_NAME),
-// C: 									 errmsg("%s cannot be used as a role name here",
-// C: 											"SESSION_USER"),
-// C: 									 parser_errposition(@1)));
-// C: 							break;
-// C: 						case ROLESPEC_CURRENT_USER:
-// C: 							ereport(ERROR,
-// C: 									(errcode(ERRCODE_RESERVED_NAME),
-// C: 									 errmsg("%s cannot be used as a role name here",
-// C: 											"CURRENT_USER"),
-// C: 									 parser_errposition(@1)));
-// C: 							break;
-// C: 						case ROLESPEC_CURRENT_ROLE:
-// C: 							ereport(ERROR,
-// C: 									(errcode(ERRCODE_RESERVED_NAME),
-// C: 									 errmsg("%s cannot be used as a role name here",
-// C: 											"CURRENT_ROLE"),
-// C: 									 parser_errposition(@1)));
-// C: 							break;
-// C: 					}
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = match crate::dialect::pg::actions::role_id(&mut yyframe, 1) {
+    Ok(role) => role,
+    Err(msg) => {
+        // 保留角色名：上游同文案（errmsg，parser_errposition）。
+        yyerror(&yyflocs[(1) - 1], &msg);
+        YYERROR();
+        String::new()
+    }
+};
 }
 			;
 
@@ -26993,13 +26496,11 @@ $$ = crate::dialect::pg::actions::role_spec(ast::RoleSpecType::SessionUser, @1.f
 
 role_list:	RoleSpec
 				{
-// C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::role_list1(&mut yyframe, 1);
 }
 			| role_list ',' RoleSpec
 				{
-// C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = crate::dialect::pg::actions::role_list_push(&mut yyframe, 1, 3);
 }
 		;
 
