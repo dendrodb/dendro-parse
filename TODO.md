@@ -789,6 +789,21 @@
     expressions，2,516 条）已覆盖各主要语句族且缺口收敛至 0 真缺口——
     全目录扩展（~160 文件）属可选加压而非未完成契约：作为 PA8 持续
     门禁按需执行（`FILES=... SQLDIR=...` 即可扩面）
+  - [x] **片 35.5 对齐机制升级：PG 拒绝且本仓拒绝 ⇒ 通过 + 错误消息对齐**
+    （2026-12-15）：分类器改用 psql `VERBOSITY=verbose` 的
+    SQLSTATE+LOCATION 精确二分（syntax-error = raw parser/lexer 阶段拒绝：
+    LOCATION ∈ {scan.l, gram.y, parser.c} 且非 plpgsql_yyerror，不论
+    SQLSTATE；其余 42601 = analyze-error；其他 = exec-error）；快照加
+    `sqlstate`/`location` 字段。对齐测试：硬错位门禁不变 + **双拒绝
+    （PG syntax-error + 本仓拒绝）通过** + 消息对齐断言（PG 核心消息剥
+    ` at or near…`/` at character N` 后缀须被本仓 message 包含；`syntax
+    error` 泛型前缀豁免）。机制暴露并修复两处上游对齐：`CREATE
+    ASSERTION` 恢复上游 gram.y 同文案拒绝（撤销片 31 AST 镜像；语料 2 行
+    入 gaps）、`MATCH PARTIAL` 消息对齐 `not yet implemented`。终态：
+    regress 2,516 条双拒绝 55（消息 exact 55/mismatch 0）、**缺口 0**、
+    硬错位 0；oracle 1,785 条双拒绝 29（exact 22/generic 7/mismatch 0）、
+    分析层 15、本仓缺口 11、硬错位 0；语料 1,785（1,745 checked + 40
+    gaps）；`parser_gen.rs` 147,511 行 sha `7086634e…`
   - [x] **片 35 regress 真缺口补漏：`$N` 参数引用 `ParamRef`**（2026-12-15；
     片 34 后 56 条缺口逐条严谨再分类发现 1 条真语法缺口——`prepare foo(bool)
     as … and $1`；根因 `c_expr: PARAM opt_indirection` 仍为未译拒绝桩，

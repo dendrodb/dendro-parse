@@ -587,36 +587,18 @@ fn alter_group_forms() {
 }
 
 #[test]
-fn create_assertion_forms() {
-    let t = roundtrip_canonical("CREATE ASSERTION a1 CHECK (x > 0)");
-    let Node::CreateAssertionStmt(a) = stmt(&t) else {
-        panic!("expected CreateAssertionStmt");
-    };
-    assert_eq!(a.constraint.contype, ConstrType::Assertion);
-    assert_eq!(a.constraint.conname.as_deref(), Some("a1"));
-    assert!(matches!(a.constraint.raw_expr.as_ref(), Node::AExpr(_)));
-    assert!(!a.constraint.deferrable);
-    assert!(!a.constraint.skip_validation);
-
-    let t = roundtrip_canonical(
+fn create_assertion_rejected_upstream_style() {
+    // 片 35.5：上游 gram.y 自身以 0A000 拒绝（"CREATE ASSERTION is not yet
+    // implemented"），本仓镜像同文案拒绝（片 31 的 AST 镜像翻译已撤销）。
+    for src in [
+        "CREATE ASSERTION a1 CHECK (x > 0)",
         "CREATE ASSERTION s.a1 CHECK (x > 0) DEFERRABLE INITIALLY DEFERRED NOT VALID",
-    );
-    let Node::CreateAssertionStmt(a) = stmt(&t) else {
-        panic!("expected CreateAssertionStmt");
-    };
-    assert_eq!(a.constraint.conname.as_deref(), Some("s.a1"));
-    assert!(a.constraint.deferrable);
-    assert!(a.constraint.initdeferred);
-    assert!(a.constraint.skip_validation);
-    assert!(!a.constraint.initially_valid);
-
-    // 非 canonical：仅 INITIALLY DEFERRED（上游位语义 deferrable=true）。
-    let t = roundtrip_canonical("CREATE ASSERTION a2 CHECK (TRUE) DEFERRABLE");
-    let Node::CreateAssertionStmt(a) = stmt(&t) else {
-        panic!("expected CreateAssertionStmt");
-    };
-    assert!(a.constraint.deferrable);
-    assert!(!a.constraint.initdeferred);
+        "CREATE ASSERTION a2 CHECK (TRUE) DEFERRABLE",
+    ] {
+        let (msg, start, _) = syntax_error(src);
+        assert_eq!(msg, "CREATE ASSERTION is not yet implemented", "for {src:?}");
+        assert_eq!(start, 0, "span 应锚在语句起点 CREATE（@1）: {src:?}");
+    }
 }
 
 // ------------------------------------------------------------ ALTER TYPE SET / DEPENDS

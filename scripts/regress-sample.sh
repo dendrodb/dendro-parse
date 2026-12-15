@@ -130,17 +130,27 @@ def classify(sql):
     proc = subprocess.run(
         psql + ["-X", "-q", "-A", "-t", "-h", sock, "-p", port,
                 "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=0",
+                "-v", "VERBOSITY=verbose",
                 "-c", "BEGIN;", "-c", sql, "-c", "ROLLBACK;"],
         capture_output=True, text=True, timeout=30)
     err = proc.stderr
+    m = re.search(r'^(?:psql:[^\n]*?\d+: )?ERROR:\s+([0-9A-Z]{5}):\s*(.*)$', err, re.M)
+    sqlstate, msg = (m.group(1), m.group(2).strip()) if m else ("", "")
+    lm = re.search(r'^LOCATION:\s+([^,]+),\s*([^:\s]+):', err, re.M)
+    loc_file = lm.group(2) if lm else ""
+    # raw parser/lexer 阶段错误：LOCATION 落在 scan.l / gram.y / parser.c
+    # （不论 SQLSTATE——gram.y 动作里也用 0A000/42939 等码；plpgsql_yyerror
+    # 体编译排除）。其余 42601 = 分析期/utility 语义校验 → analyze-error。
+    if "plpgsql_yyerror" not in err and loc_file in ("scan.l", "gram.y", "parser.c"):
+        return "syntax-error", msg[:200], sqlstate, loc_file
+    if sqlstate == "42601":
+        return "analyze-error", msg[:200], sqlstate, loc_file
     first = (err.strip().splitlines() or [""])[0]
-    if "syntax error at character" in err:
-        return "syntax-error", first[:200]
-    if err.strip() and (first.startswith("ERROR") or first.startswith("FATAL")):
-        return "exec-error", first[:200]
+    if msg or first.startswith("ERROR") or first.startswith("FATAL"):
+        return "exec-error", (msg or first)[:200], sqlstate, loc_file
     if proc.returncode != 0:
-        return "exec-error", first[:200]
-    return "ok", ""
+        return "exec-error", first[:200], sqlstate, loc_file
+    return "ok", "", sqlstate, loc_file
 
 rows = []
 for path in sorted(glob.glob(f"{sqldir}/*.sql")):
@@ -151,15 +161,15 @@ for path in sorted(glob.glob(f"{sqldir}/*.sql")):
 
 with ThreadPoolExecutor(max_workers=8) as ex:
     verdicts = list(ex.map(classify, [r["sql"] for r in rows]))
-for r, (v, m) in zip(rows, verdicts):
-    r["verdict"], r["message"] = v, m
+for r, (v, m, st, loc) in zip(rows, verdicts):
+    r["verdict"], r["message"], r["sqlstate"], r["location"] = v, m, st, loc
 
 from collections import Counter
 counts = Counter(r["verdict"] for r in rows)
 per_file = Counter((r["file"], r["verdict"]) for r in rows)
 doc = {
     "tool": f"PostgreSQL {pgv} server (mise install; regress REF {ref})",
-    "criterion": "syntax validity: psql error contains 'syntax error' => syntax-error",
+    "criterion": "syntax validity: PG SQL parser/lexer rejection = SQLSTATE 42601 (PSQL VERBOSITY=verbose; excludes PL/pgSQL body compile errors via LOCATION plpgsql_yyerror); all other ERRORs are execution-level. syntax-error = raw parser/lexer rejection (LOCATION scan.l/gram.y); analyze-error = SQLSTATE 42601 raised at parse-analysis/utility stage (parse_*.c etc, raw syntax valid). Both-reject (ours Err + PG syntax-error) counts as PASS; message alignment checked in align tests",
     "statements": rows,
 }
 with open(out_path, "w", encoding="utf-8") as f:

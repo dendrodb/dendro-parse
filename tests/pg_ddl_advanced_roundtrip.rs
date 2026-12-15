@@ -581,7 +581,7 @@ fn advanced_ddl_unsupported_forms_are_explicit() {
         ),
         (
             "CREATE TABLE t (a INTEGER REFERENCES u MATCH PARTIAL)",
-            "MATCH PARTIAL is not supported",
+            "MATCH PARTIAL not yet implemented",
         ),
         (
             "CREATE TABLE t (a INTEGER REFERENCES u ON UPDATE SET NULL (a))",

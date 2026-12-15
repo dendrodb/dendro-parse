@@ -1,8 +1,19 @@
 # PG regress 抽样缺口审计（55 条逐条分类）
 
+> **2026-12-15 机制升级后终态**：分类器改用 SQLSTATE/LOCATION 精确二分
+> （`scripts/regress-sample.sh`：syntax-error = raw parser/lexer 阶段拒绝，
+> LOCATION ∈ {scan.l, gram.y, parser.c}、非 plpgsql_yyerror，不论
+> SQLSTATE；其余 42601 归 analyze-error；其他 ERROR 归 exec-error）。
+> 对齐测试新增**双拒绝通过 + 错误消息对齐**：PG 核心消息（剥
+> ` at or near …`/` at character N`/` near …`）须被本仓 message 包含。
+> **结果：下列 55 条全部为"PG raw 拒绝 + 本仓拒绝"双拒绝通过项——
+> 消息对齐 exact 55/55、mismatch 0；本仓缺口 0；硬错位 0。**
+> （旧口径把它们记作"缺口"仅因文本正则漏判词法/动作错误消息。）
+> 原逐条分类表保留如下（历史口径参考）；片 35 修复了唯一一条真语法缺口
+> （#3 `$1` ParamRef——不在下表 55 条中）。
+>
 > 生成：2026-12-15（片 35 后）。样本：`tests/corpus/pg_regress_sample.json`（PG 16.11 服务器分类，2,516 条；9 个 regress 文件）。
-> 判定口径：`tests/regress_align.rs`——**本仓接受 ⇒ PG 语法必须接受**（硬错位门禁）；缺口 = 本仓拒绝且 PG 分类非 syntax-error（含 exec-error 与 ok）。
-> 片 35 修复了唯一一条真语法缺口（#3 `$1` ParamRef，`prepare foo(bool) as … and $1`）。
+> 旧判定口径：`tests/regress_align.rs`——**本仓接受 ⇒ PG 语法必须接受**（硬错位门禁）；缺口 = 本仓拒绝且 PG 分类非 syntax-error（含 exec-error 与 ok）。
 
 ## 总览
 

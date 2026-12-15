@@ -1143,13 +1143,9 @@ if !matches!(node, ast::Node::CreateTableAsStmt(_)) {
 $$ = node;
 }
 			| CreateAssertionStmt {
-// 第三十一片起按 PA8 AST 镜像口径直译（CreateAssertionStmt + Assertion）。
-let node: ast::Node = $1;
-if !matches!(node, ast::Node::CreateAssertionStmt(_)) {
-    yyerror(&yyflocs[(1) - 1], "CREATE ASSERTION is not yet implemented");
-    YYERROR();
-}
-$$ = node;
+// 片 35.5：上游 gram.y 自身以 0A000 拒绝 CREATE ASSERTION（子规则即拒）。
+yyerror(&yyflocs[(1) - 1], "CREATE ASSERTION is not yet implemented");
+YYERROR();
 }
 				| CreateCastStmt
 				| CreateConversionStmt {
@@ -6227,7 +6223,7 @@ $$ = ast::FKCONSTR_MATCH_FULL as i64;
 // C: 						 errmsg("MATCH PARTIAL not yet implemented"),
 // C: 						 parser_errposition(@1)));
 // C: 				$$ = FKCONSTR_MATCH_PARTIAL;
-yyerror(&yyflocs[(1) - 1], "MATCH PARTIAL is not supported");
+yyerror(&yyflocs[(1) - 1], "MATCH PARTIAL not yet implemented");
 YYERROR();
 $$ = ast::FKCONSTR_MATCH_SIMPLE as i64;
 }
@@ -9100,7 +9096,10 @@ CreateAssertionStmt:
 
 // C: 					$$ = NULL;
 
-$$ = crate::dialect::pg::actions::create_assertion(&mut yyframe, 3, 6, 8, (@1).first as i32);
+// 片 35.5：上游 gram.y 自身以 0A000 拒绝 CREATE ASSERTION（非可解析语法面）；
+// 恢复同文案拒绝（撤销片 31 的 AST 镜像翻译——与 oracle 对齐暴露）。
+yyerror(&yyflocs[(1) - 1], "CREATE ASSERTION is not yet implemented");
+YYERROR();
 }
 		;
 

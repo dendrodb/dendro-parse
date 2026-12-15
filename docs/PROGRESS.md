@@ -2938,6 +2938,36 @@ PA8 自片 21/22 起以「PG 支持即支持、无静默桩」为契约逐片清
   64 KiB）。语料 1,774→1,785 条（1,747 checked）；**regress 缺口
   56→55（真语法缺口 1→0）**；全量门禁 81 套件全绿（8G 内存上限纪律）。
 
+### PP13 片 35.5（2026-12-15）：对齐机制升级——SQLSTATE/LOCATION 分类 + 双拒绝通过 + 错误消息对齐
+
+- **旧机制缺陷**：分类器按 psql 文本正则 `syntax error at character` 判
+  syntax-error，漏掉词法错误与 gram.y 动作拒绝（无该后缀）→ 归
+  exec-error → "PG 拒绝且本仓拒绝"的双拒绝被记成"缺口"。
+- **新机制**（`scripts/pg-oracle.sh` / `scripts/regress-sample.sh`）：
+  psql `-v VERBOSITY=verbose` 提取 `ERROR: <sqlstate>: <message>` +
+  `LOCATION: <fn>, <file>:<line>`（快照加 `sqlstate`/`location` 字段）：
+  `syntax-error` = LOCATION 文件 ∈ {scan.l, gram.y, parser.c} 且非
+  `plpgsql_yyerror`（不论 SQLSTATE——gram.y 动作 0A000/42939 等码同归）；
+  `analyze-error` = 其余 42601（分析期/utility 校验，raw 语法有效）；
+  `exec-error` = 其他 ERROR（含 plpgsql 体编译/运行期）；`ok` = 成功。
+- **对齐判定**（`tests/pg_oracle_align.rs` / `tests/regress_align.rs`）：
+  ① 本仓接受 + PG syntax-error = 硬错位失败；② **PG 拒绝 + 本仓拒绝 =
+  通过（双拒绝）** + **错误消息对齐**（PG 核心消息剥 ` at or near …`/
+  ` at character N`/` near …` 后缀须被本仓 message 包含；`syntax error`
+  泛型前缀计 generic 豁免；非泛型不匹配失败）；③ analyze-error 本仓接受
+  为正常；④ 其余本仓拒绝计缺口。
+- **机制暴露并修复**：`CREATE ASSERTION`（上游 gram.y 自身 0A000
+  “CREATE ASSERTION is not yet implemented”——撤销片 31 AST 镜像翻译，恢复
+  同文案拒绝；语料 2 行移入 gaps、golden 负例化）；`MATCH PARTIAL` 消息
+  对齐上游 `MATCH PARTIAL not yet implemented`。
+- **终态**：regress 2,516 条——双接受 2,455 · 双拒绝 55（消息对齐
+  **exact 55** / generic 0 / mismatch 0）· 分析层 6（接受 6）· **本仓
+  缺口 0** · 硬错位 0；oracle 1,785 条——双接受 1,730 · 双拒绝 29
+  （exact 22 / generic 7 / mismatch 0）· 分析层 15（接受 15）· 本仓缺口
+  11（均为既有显式拒绝面）· 硬错位 0。语料 1,785（checked 1,745 +
+  gaps 40）；`parser_gen.rs` 147,511 行 sha `7086634e…`；全量门禁 81
+  套件全绿（8G 内存上限纪律）。
+
 ### PP13 片 34（2026-12-15）：regress 缺口收口微片（DROP TYPE/DOMAIN /
 ### 表级 WITH reloptions / VIEW WITH CHECK OPTION，PA8）
 

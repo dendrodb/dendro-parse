@@ -42,7 +42,7 @@ done
 
 echo "== 分类语料 =="
 python3 - "$ROOT/tests/corpus/pg_compat.txt" "$ROOT/tests/corpus/pg_oracle.json" "$WORK" "$PORT" "$BINDIR" "$PGV" <<'PYEOF'
-import json, subprocess, sys
+import json, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 corpus_path, out_path, sock, port, bindir, pgv = sys.argv[1:7]
@@ -61,30 +61,43 @@ def classify(sql):
     proc = subprocess.run(
         psql + ["-X", "-q", "-A", "-t", "-h", sock, "-p", port,
                 "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=0",
+                "-v", "VERBOSITY=verbose",
                 "-c", "BEGIN;", "-c", sql, "-c", "ROLLBACK;"],
         capture_output=True, text=True, timeout=30)
     err = proc.stderr
-    if "syntax error at character" in err:
-        first = (err.strip().splitlines() or [""])[0]
-        return "syntax-error", first[:200]
-    if err.strip():
-        first = (err.strip().splitlines() or [""])[0]
-        if first.startswith("ERROR") or first.startswith("FATAL"):
-            return "exec-error", first[:200]
+    # verbose 错误行形如 `ERROR:  42601: <message>`（可能带 psql:... 前缀）。
+    m = re.search(r'^(?:psql:[^\n]*?\d+: )?ERROR:\s+([0-9A-Z]{5}):\s*(.*)$', err, re.M)
+    sqlstate, msg = (m.group(1), m.group(2).strip()) if m else ("", "")
+    lm = re.search(r'^LOCATION:\s+([^,]+),\s*([^:\s]+):', err, re.M)
+    loc_file = lm.group(2) if lm else ""
+    # SQLSTATE 42601 = PG 语法层拒绝，但需二分来源：
+    #   raw parser/lexer（scan.l/gram.y）→ `syntax-error`（raw 语法拒绝）；
+    #   分析期/utility 语义校验（parse_*.c 等仍复用 42601）→ `analyze-error`；
+    #   PL/pgSQL 体编译错误（plpgsql_yyerror）→ 执行期，归 `exec-error`。
+    # raw parser/lexer 阶段错误：LOCATION 落在 scan.l / gram.y / parser.c
+    # （不论 SQLSTATE——gram.y 动作里也用 0A000/42939 等码；plpgsql_yyerror
+    # 体编译排除）。其余 42601 = 分析期/utility 语义校验 → analyze-error。
+    if "plpgsql_yyerror" not in err and loc_file in ("scan.l", "gram.y", "parser.c"):
+        return "syntax-error", msg[:200], sqlstate, loc_file
+    if sqlstate == "42601":
+        return "analyze-error", msg[:200], sqlstate, loc_file
+    first = (err.strip().splitlines() or [""])[0]
+    loc = loc_file
+    if msg or first.startswith("ERROR") or first.startswith("FATAL"):
+        return "exec-error", (msg or first)[:200], sqlstate, loc
     if proc.returncode != 0:
-        first = (err.strip().splitlines() or [""])[0]
-        return "exec-error", first[:200]
-    return "ok", ""
+        return "exec-error", first[:200], sqlstate, loc
+    return "ok", "", sqlstate, loc
 
 with ThreadPoolExecutor(max_workers=8) as ex:
     rows = list(ex.map(classify, lines))
-rows = [{"sql": s, "verdict": v, "message": m} for s, (v, m) in zip(lines, rows)]
+rows = [{"sql": s, "verdict": v, "message": m, "sqlstate": st, "location": loc} for s, (v, m, st, loc) in zip(lines, rows)]
 
 from collections import Counter
 counts = Counter(r["verdict"] for r in rows)
 doc = {
     "tool": f"PostgreSQL {pgv} server (mise install; matches grammar lock REL_16_16 major version)",
-    "criterion": "syntax validity: psql error contains 'syntax error' => syntax-error; other SQLSTATE classes are execution-level",
+    "criterion": "syntax validity: PG SQL parser/lexer rejection = SQLSTATE 42601 (PSQL VERBOSITY=verbose; excludes PL/pgSQL body compile errors via LOCATION plpgsql_yyerror); all other ERRORs are execution-level. syntax-error = raw parser/lexer rejection (LOCATION scan.l/gram.y); analyze-error = SQLSTATE 42601 raised at parse-analysis/utility stage (parse_*.c etc, raw syntax valid). Both-reject (ours Err + PG syntax-error) counts as PASS; message alignment checked in align tests",
     "statements": rows,
 }
 with open(out_path, "w", encoding="utf-8") as f:

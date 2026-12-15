@@ -7,6 +7,8 @@ parse	ALTER ROLE r1 OWNER TO r2	syntax error at 1:15-20: syntax error
 parse	ALTER STATISTICS s1 SET STATISTICS	syntax error at 1:25-35: syntax error
 parse	ALTER SYSTEM SET	syntax error at 1:14-17: syntax error
 parse	CLUSTER ("verbose")	syntax error at 1:19-20: syntax error
+parse	CREATE ASSERTION a1 CHECK (x > 0)	syntax error at 1:1-7: CREATE ASSERTION is not yet implemented
+parse	CREATE ASSERTION s.a1 CHECK (x > 0) DEFERRABLE INITIALLY DEFERRED NOT VALID	syntax error at 1:1-7: CREATE ASSERTION is not yet implemented
 parse	CREATE DATABASE db1 CONNECTION 10	syntax error at 1:32-34: syntax error
 parse	CREATE DATABASE db1 WHATEVER	syntax error at 1:21-29: syntax error
 parse	CREATE POLICY p ON t AS SIDEWAYS	syntax error at 1:25-33: unrecognized row security option "sideways"
@@ -18,7 +20,7 @@ parse	CREATE ROLE x UNENCRYPTED PASSWORD 'pw'	syntax error at 1:15-26: UNENCRYPT
 parse	CREATE ROLE x WHATEVER	syntax error at 1:15-23: unrecognized role option "whatever"
 parse	CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))	syntax error at 1:39-61: WITH storage parameters are not supported
 parse	CREATE TABLE t3 (a INTEGER GENERATED ALWAYS AS IDENTITY (START 1))	syntax error at 1:57-58: identity sequence options are not supported
-parse	CREATE TABLE t3 (a INTEGER REFERENCES u MATCH PARTIAL)	syntax error at 1:41-46: MATCH PARTIAL is not supported
+parse	CREATE TABLE t3 (a INTEGER REFERENCES u MATCH PARTIAL)	syntax error at 1:41-46: MATCH PARTIAL not yet implemented
 parse	CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)	syntax error at 1:44-48: WITH storage parameters are not supported
 parse	CREATE VIEW IF NOT EXISTS v3 AS SELECT 1	syntax error at 1:13-15: CREATE VIEW IF NOT EXISTS is not supported by PostgreSQL
 parse	DROP RULE r1 ON my_table	syntax error at 1:6-10: only DROP TRIGGER/POLICY is supported for table-attached object types

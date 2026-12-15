@@ -3892,6 +3892,54 @@ supported`），**`$N` 参数引用整个未支持**（任何语境 `SELECT $1` 
 （6 用例 + 1 栈探针）。PA9 帧恒定 64 KiB（`PROBE_CASE=paramref`）。
 全量门禁 **81 套件全绿**（8G 内存上限纪律）。
 
+## 4.36 对齐机制升级：SQLSTATE/LOCATION 分类 + 双拒绝通过 + 错误消息对齐（2026-12-15）
+
+**旧机制缺陷**：分类器用 psql 错误文本正则 `syntax error at character` 判
+syntax-error——漏掉词法错误与 gram.y 动作拒绝（消息无该后缀），它们被归入
+exec-error；于是"PG 拒绝 + 本仓拒绝"的双拒绝被账面记成"缺口"。
+
+**新机制**（`scripts/pg-oracle.sh` / `scripts/regress-sample.sh`）：
+psql `-v VERBOSITY=verbose`，从 stderr 提取 `ERROR: <sqlstate>: <message>` 与
+`LOCATION: <fn>, <file>:<line>`，快照新增 `sqlstate` / `location` 字段：
+- `syntax-error` = raw parser/lexer 阶段拒绝：`LOCATION` 文件 ∈
+  {`scan.l`, `gram.y`, `parser.c`} 且非 `plpgsql_yyerror`（**不论
+  SQLSTATE**——gram.y 动作拒绝也用 0A000/42939 等码，如 `MATCH PARTIAL
+  not yet implemented`、`CREATE ASSERTION is not yet implemented`、
+  `role name "public" is reserved`）；
+- `analyze-error` = 其余 SQLSTATE 42601（分析期/utility 语义校验，raw 语法
+  有效，如 `WITH query is not recursive`、`views cannot be unlogged`、
+  `DEFAULT is not allowed in this context`）；
+- `exec-error` = 其他 ERROR（含 plpgsql 体编译错误 `plpgsql_yyerror`、
+  运行期）；`ok` = 语法有效且执行成功。
+
+**对齐判定**（`tests/pg_oracle_align.rs` / `tests/regress_align.rs`）：
+1. 本仓接受 + PG `syntax-error` → 硬错位失败；
+2. **PG `syntax-error` + 本仓拒绝 = 通过（双拒绝）**，并做**错误消息对齐**：
+   PG 核心消息（剥 ` at or near …`/` at character N`/` near …` 后缀）须被本仓
+   message 包含（大小写不敏感；`syntax error` 泛型前缀豁免计 `generic`）；
+   非泛型消息不匹配 = 测试失败；
+3. `analyze-error`：本仓接受为正常（raw 语法有效）；拒绝仅计统计；
+4. 其余本仓拒绝计入缺口（raw 语法有效但未覆盖）。
+
+**机制暴露并修复的两处上游对齐问题**：
+- `CREATE ASSERTION`：片 31 曾按 PA8 翻成 AST 镜像，但上游 gram.y 自身
+  ereport(0A000) `CREATE ASSERTION is not yet implemented`——恢复同文案拒绝
+  （`CreateAssertionStmt` 子规则 + `stmt:` 臂；golden 负例化、语料 2 行
+  移入 gaps）；`create_assertion` 辅助撤销使用。
+- `MATCH PARTIAL` 拒绝消息对齐上游原文 `MATCH PARTIAL not yet implemented`
+  （旧为 `MATCH PARTIAL is not supported`）。
+
+**终态**：
+- regress 2,516 条：双接受 2,455 · **双拒绝(raw syntax) 55 [消息对齐
+  exact 55 / generic 0 / mismatch 0]** · 分析层拒绝面 6（本仓接受 6）·
+  **本仓缺口 0** · 硬错位 0；
+- oracle 1,785 条：双接受 1,730 · 双拒绝(raw syntax) 29 [exact 22 /
+  generic 7 / mismatch 0] · 分析层拒绝面 15（本仓接受 15）· 本仓缺口 11
+  （exec 层拒绝面 9 + PG ok 2——均为既有显式拒绝面：VARIADIC/命名实参/
+  ALTER COLUMN TYPE COLLATE 无下标形态? 见 audit）· 硬错位 0；
+- 语料 1,785 条（checked 1,745 + gaps 40；`CREATE ASSERTION` 2 行入 gaps）
+  · `parser_gen.rs` 147,511 行 sha `7086634e…` · `TODO(adapt)` 维持 0。
+
 ## 5. 覆盖账本（2026-12-15 第三十四片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,498 行**，
