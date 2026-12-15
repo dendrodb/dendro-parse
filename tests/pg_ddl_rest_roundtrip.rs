@@ -606,12 +606,11 @@ fn rejects_with_spans() {
     let (msg, _, _) = syntax_error("CREATE TABLE t (a INTEGER) OF mytype");
     assert!(msg.starts_with("syntax error"));
 
-    // 表级 WITH (reloptions) 保持拒绝（OptWith）。
-    let (msg, s, e) = syntax_error("CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)");
-    assert_eq!(msg, "WITH storage parameters are not supported");
-    assert_eq!((s, e), (27, 31));
+    // 表级 WITH (reloptions) 自第三十四片转正（OptWith 直译；正例见
+    // tests/pg_drop_rest_pa8_roundtrip.rs）。
+    assert_canonical_roundtrip("CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)");
 
-    // INDEX 的 WITH (storage parameters) 同口径（opt_reloptions）。
+    // INDEX 的 WITH (storage parameters) 仍走 opt_reloptions 门拒绝。
     let (msg, _, _) = syntax_error("CREATE INDEX i ON t (a) WITH (fillfactor = 70)");
     assert_eq!(msg, "WITH storage parameters are not supported");
 

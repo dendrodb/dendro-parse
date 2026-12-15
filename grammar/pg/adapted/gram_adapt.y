@@ -6573,8 +6573,7 @@ $$ = String::new();
 OptWith:
 			WITH reloptions				{
 // C:  $$ = $2;
-yyerror(&yyflocs[(1) - 1], "WITH storage parameters are not supported");
-YYERROR();
+$$ = $2;
 }
 			| WITHOUT OIDS				{
 // C:  $$ = NIL;
@@ -10070,8 +10069,7 @@ $$ = crate::dialect::pg::actions::drop_on_any_name(&mut yyframe, obj_type, 5, 7,
 // C: 					n->behavior = $4;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
-YYERROR();
+$$ = crate::dialect::pg::actions::drop_stmt(&mut yyframe, ast::ObjectType::Type, 3, 4, false, false);
 }
 			| DROP TYPE_P IF_P EXISTS type_name_list opt_drop_behavior
 				{
@@ -10084,8 +10082,7 @@ YYERROR();
 // C: 					n->behavior = $6;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
-YYERROR();
+$$ = crate::dialect::pg::actions::drop_stmt(&mut yyframe, ast::ObjectType::Type, 5, 6, true, false);
 }
 			| DROP DOMAIN_P type_name_list opt_drop_behavior
 				{
@@ -10098,8 +10095,7 @@ YYERROR();
 // C: 					n->behavior = $4;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
-YYERROR();
+$$ = crate::dialect::pg::actions::drop_stmt(&mut yyframe, ast::ObjectType::Domain, 3, 4, false, false);
 }
 			| DROP DOMAIN_P IF_P EXISTS type_name_list opt_drop_behavior
 				{
@@ -10112,8 +10108,7 @@ YYERROR();
 // C: 					n->behavior = $6;
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(2) - 1], "only DROP TABLE is supported");
-YYERROR();
+$$ = crate::dialect::pg::actions::drop_stmt(&mut yyframe, ast::ObjectType::Domain, 5, 6, true, false);
 }
 			| DROP INDEX CONCURRENTLY any_name_list opt_drop_behavior
 				{
@@ -16018,7 +16013,7 @@ ViewStmt: CREATE OptTemp VIEW qualified_name opt_column_list opt_reloptions
 // C: 					n->options = $6;
 // C: 					n->withCheckOption = $9;
 // C: 					$$ = (Node *) n;
-$$ = crate::dialect::pg::actions::view_stmt(&mut yyframe, 2, 4, 5, 8, false);
+$$ = crate::dialect::pg::actions::view_stmt(&mut yyframe, 2, 4, 5, 6, 8, 9, false);
 }
 		| CREATE OR REPLACE OptTemp VIEW qualified_name opt_column_list opt_reloptions
 				AS SelectStmt opt_check_option
@@ -16034,7 +16029,7 @@ $$ = crate::dialect::pg::actions::view_stmt(&mut yyframe, 2, 4, 5, 8, false);
 // C: 					n->options = $8;
 // C: 					n->withCheckOption = $11;
 // C: 					$$ = (Node *) n;
-$$ = crate::dialect::pg::actions::view_stmt(&mut yyframe, 4, 6, 7, 10, true);
+$$ = crate::dialect::pg::actions::view_stmt(&mut yyframe, 4, 6, 7, 8, 10, 11, true);
 }
 		| CREATE OptTemp VIEW IF_P NOT EXISTS qualified_name opt_column_list opt_reloptions
 				AS SelectStmt opt_check_option
@@ -16071,10 +16066,17 @@ YYERROR();
 // C: 								 parser_errposition(@12)));
 // C: 					$$ = (Node *) n;
 
-// opt_check_option 已在规则内拒绝一切 WITH CHECK OPTION 形态（上游
-// recursive 专属文案在其语义层，规则层不可达——见 ACTION-TRANSLATION §4.22）。
-// opt_reloptions 同理在规则内拒绝 WITH (…) 非空形态。
-$$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 2, 5, 7, 11, false);
+// opt_check_option 直译为 ViewCheckOption；recursive 视图的
+// WITH CHECK OPTION 按上游语义层同文案拒绝（位置 @12）。
+// opt_reloptions 仍在规则内拒绝 WITH (…) 非空形态。
+match crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 2, 5, 7, 9, 11, 12, false) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(12) - 1], msg);
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 			| CREATE OR REPLACE OptTemp RECURSIVE VIEW qualified_name '(' columnList ')' opt_reloptions
 				AS SelectStmt opt_check_option
@@ -16096,7 +16098,14 @@ $$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 2, 5, 7, 11,
 // C: 								 parser_errposition(@14)));
 // C: 					$$ = (Node *) n;
 
-$$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 4, 7, 9, 13, true);
+match crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 4, 7, 9, 11, 13, 14, true) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(14) - 1], msg);
+        YYERROR();
+        $$ = ast::Node::Empty;
+    }
+}
 }
 
 		;
@@ -16104,25 +16113,19 @@ $$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 4, 7, 9, 13,
 opt_check_option:
 		WITH CHECK OPTION				{
 // C:  $$ = CASCADED_CHECK_OPTION;
-yyerror(&yyflocs[(1) - 1], "WITH CHECK OPTION is not supported");
-YYERROR();
-$$ = 1;
+$$ = ast::CASCADED_CHECK_OPTION as i64;
 }
 		| WITH CASCADED CHECK OPTION	{
 // C:  $$ = CASCADED_CHECK_OPTION;
-yyerror(&yyflocs[(1) - 1], "WITH CHECK OPTION is not supported");
-YYERROR();
-$$ = 1;
+$$ = ast::CASCADED_CHECK_OPTION as i64;
 }
 		| WITH LOCAL CHECK OPTION		{
 // C:  $$ = LOCAL_CHECK_OPTION;
-yyerror(&yyflocs[(1) - 1], "WITH CHECK OPTION is not supported");
-YYERROR();
-$$ = 2;
+$$ = ast::LOCAL_CHECK_OPTION as i64;
 }
 		| /* EMPTY */					{
 // C:  $$ = NO_CHECK_OPTION;
-$$ = 0;
+$$ = ast::NO_CHECK_OPTION as i64;
 }
 		;
 

@@ -791,18 +791,15 @@ fn negative_spans_and_kept_rejects() {
     assert!(msg.starts_with("syntax error"), "{msg}");
 
     // 第三十二片起 CREATE CONVERSION / XMLTABLE / 剩余 ALTER TABLE 子命令
-    // 转正（正例见 tests/pg_final32_pa8_roundtrip.rs）；保留仍拒绝的相邻家族。
+    // 转正（正例见 tests/pg_final32_pa8_roundtrip.rs）；第三十四片起
+    // DROP TYPE / DROP DOMAIN 转正（正例见 tests/pg_drop_rest_pa8_roundtrip.rs）；
+    // 保留仍拒绝的相邻家族。
     let (msg, s, e) = syntax_error("DROP CONVERSION conv1");
     assert_eq!(msg, "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported");
     assert_eq!((s, e), (5, 15));
 
-    let (msg, s, e) = syntax_error("DROP TYPE ty1");
-    assert_eq!(msg, "only DROP TABLE is supported");
-    assert_eq!((s, e), (5, 9));
-
-    let (msg, s, e) = syntax_error("DROP DOMAIN d1");
-    assert_eq!(msg, "only DROP TABLE is supported");
-    assert_eq!((s, e), (5, 11));
+    roundtrip_canonical("DROP TYPE ty1");
+    roundtrip_canonical("DROP DOMAIN d1");
 
     roundtrip_canonical("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)");
 

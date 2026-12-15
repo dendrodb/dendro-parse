@@ -122,6 +122,7 @@ use super::ast::{
     FRAMEOPTION_START_OFFSET_FOLLOWING, FRAMEOPTION_START_OFFSET_PRECEDING,
     FRAMEOPTION_START_UNBOUNDED_FOLLOWING, FRAMEOPTION_START_UNBOUNDED_PRECEDING,
     FETCH_ALL, PARTITION_STRATEGY_HASH, PARTITION_STRATEGY_LIST, PARTITION_STRATEGY_RANGE,
+    NO_CHECK_OPTION, LOCAL_CHECK_OPTION, CASCADED_CHECK_OPTION,
     REPLICA_IDENTITY_DEFAULT, REPLICA_IDENTITY_FULL, REPLICA_IDENTITY_INDEX,
     REPLICA_IDENTITY_NOTHING, ROW_EXCLUSIVE_LOCK, ROW_SHARE_LOCK, SHARE_LOCK,
     SHARE_ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
@@ -3120,10 +3121,10 @@ fn delete_sql(n: &DeleteStmt) -> String {
 /// [TABLESPACE name]`；`PARTITION OF` 形态：
 /// `CREATE TABLE child PARTITION OF parent [(col …)] <bound>`。
 ///
-/// 第二十一片起全子句直译；`WITH (reloptions)` 与 `OF type` 在语法动作里
-/// 显式拒绝，出现即标记 unsupported。
+/// 第二十一片起全子句直译；第三十四片起表级 `WITH (reloptions)`（`OptWith`）
+/// 渲染为 `WITH (k = v, …)`。`OF type` 由 `of_typename` 还原。
 fn create_table_sql(n: &CreateStmt) -> String {
-    if !n.options.is_empty() || !n.constraints.is_empty() || n.relation.alias.is_some() {
+    if !n.constraints.is_empty() || n.relation.alias.is_some() {
         return "/* unsupported: CreateStmt clauses */".to_string();
     }
     let mut out = String::from("CREATE ");
@@ -3228,6 +3229,11 @@ fn create_table_sql(n: &CreateStmt) -> String {
     if let Some(am) = &n.access_method {
         out.push_str(" USING ");
         out.push_str(&ident(am, IdentCtx::Column));
+    }
+    if !n.options.is_empty() {
+        out.push_str(" WITH (");
+        out.push_str(&def_elem_assign_list_sql(&n.options));
+        out.push(')');
     }
     match n.oncommit {
         OnCommitAction::Noop => {}
@@ -4116,7 +4122,7 @@ fn def_elem_assign_list_sql(items: &[Node]) -> String {
 }
 
 /// `DROP {TABLE|VIEW|INDEX|SEQUENCE|SCHEMA|FUNCTION|PROCEDURE|ROUTINE|
-/// AGGREGATE|OPERATOR|CAST|TRANSFORM} [CONCURRENTLY] [IF EXISTS] ... [CASCADE]`
+/// AGGREGATE|OPERATOR|CAST|TRANSFORM|TYPE|DOMAIN} [CONCURRENTLY] [IF EXISTS] ... [CASCADE]`
 /// （`RESTRICT` 是默认值，省略；`CONCURRENTLY` 仅 INDEX 合法）。
 fn drop_sql(n: &DropStmt) -> String {
     if n.concurrent && n.remove_type != ObjectType::Index {
@@ -4259,6 +4265,10 @@ fn drop_sql(n: &DropStmt) -> String {
         ObjectType::Operator => "OPERATOR",
         // 第二十八片：DROP STATISTICS（any_name 形态，元素为 `Node::List`）。
         ObjectType::StatisticExt => "STATISTICS",
+        // 第三十四片：DROP TYPE / DROP DOMAIN（type_name_list 形态，元素为
+        // `Node::TypeName`）。
+        ObjectType::Type => "TYPE",
+        ObjectType::Domain => "DOMAIN",
         // 第二十九片：DROP SERVER / FOREIGN DATA WRAPPER / PUBLICATION
         // （drop_type_name → name_list 形态，objects 元素为裸 `Node::String`）。
         ObjectType::ForeignServer => "SERVER",
@@ -4305,6 +4315,12 @@ fn drop_sql(n: &DropStmt) -> String {
                     return "/* unsupported: DropStmt operator signature */".to_string();
                 };
                 out.push_str(&sig);
+            }
+            ObjectType::Type | ObjectType::Domain => {
+                let Node::TypeName(tn) = obj else {
+                    return "/* unsupported: DropStmt type object */".to_string();
+                };
+                out.push_str(&type_sql(tn));
             }
             _ => {
                 // any_name 形态（TABLE/VIEW/INDEX/SEQUENCE）的元素是 `Node::List`；
@@ -4909,11 +4925,15 @@ fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
     }
 }
 
-/// `CREATE [OR REPLACE] VIEW [rel] [(col, …)] AS <query>`。
+/// `CREATE [OR REPLACE] VIEW [rel] [(col, …)] [`WITH (opts)`] AS <query>
+/// [`WITH [LOCAL] CHECK OPTION`]`。
 fn view_sql(n: &ViewStmt) -> String {
-    if !n.options.is_empty() || n.with_check_option != 0 {
-        return "/* unsupported: ViewStmt clauses */".to_string();
-    }
+    let check_option = match n.with_check_option {
+        NO_CHECK_OPTION => "",
+        LOCAL_CHECK_OPTION => " WITH LOCAL CHECK OPTION",
+        CASCADED_CHECK_OPTION => " WITH CHECK OPTION",
+        _ => return "/* unsupported: ViewStmt check option */".to_string(),
+    };
     if n.view.alias.is_some() {
         return "/* unsupported: VIEW target */".to_string();
     }
@@ -4949,8 +4969,14 @@ fn view_sql(n: &ViewStmt) -> String {
             out.push_str(&aliases);
             out.push(')');
         }
+        if !n.options.is_empty() {
+            out.push_str(" WITH (");
+            out.push_str(&def_elem_assign_list_sql(&n.options));
+            out.push(')');
+        }
         out.push_str(" AS ");
         out.push_str(&stmt_sql(query));
+        out.push_str(check_option);
         return out;
     }
     out.push_str(persistence_prefix);
@@ -4964,8 +4990,14 @@ fn view_sql(n: &ViewStmt) -> String {
         out.push_str(&aliases);
         out.push(')');
     }
+    if !n.options.is_empty() {
+        out.push_str(" WITH (");
+        out.push_str(&def_elem_assign_list_sql(&n.options));
+        out.push(')');
+    }
     out.push_str(" AS ");
     out.push_str(&stmt_sql(&n.query));
+    out.push_str(check_option);
     out
 }
 
@@ -5009,7 +5041,7 @@ fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
         view_query,
         skip_data,
     } = into.as_ref();
-    if !options.is_empty() || *on_commit != OnCommitAction::Noop || !view_query.is_empty() {
+    if *on_commit != OnCommitAction::Noop || !view_query.is_empty() {
         return "/* unsupported: IntoClause clauses */".to_string();
     }
     // CTAS 支持 OptTemp 的 TEMP/UNLOGGED/永久；MatView 的 UNLOGGED
@@ -5054,12 +5086,24 @@ fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
             out.push_str(" USING ");
             out.push_str(&ident(am, IdentCtx::Column));
         }
+        if !options.is_empty() {
+            out.push_str(" WITH (");
+            out.push_str(&def_elem_assign_list_sql(options));
+            out.push(')');
+        }
         if let Some(tsp) = table_space_name {
             out.push_str(" TABLESPACE ");
             out.push_str(&ident(tsp, IdentCtx::Column));
         }
-    } else if access_method.is_some() || table_space_name.is_some() {
-        return "/* unsupported: IntoClause clauses */".to_string();
+    } else {
+        if access_method.is_some() || table_space_name.is_some() {
+            return "/* unsupported: IntoClause clauses */".to_string();
+        }
+        if !options.is_empty() {
+            out.push_str(" WITH (");
+            out.push_str(&def_elem_assign_list_sql(options));
+            out.push(')');
+        }
     }
     out.push_str(" AS ");
     out.push_str(&stmt_sql(&n.query));

@@ -552,11 +552,8 @@ fn unsupported_type_and_ddl_forms_are_explicit() {
         ),
         // 第二十一片起 PARTITION BY / INHERITS / TABLESPACE / USING am /
         // ON COMMIT / EXCLUDE / USING INDEX / opclass 参数 / ALTER INDEX
-        // ATTACH PARTITION 转正（正例见 pg_ddl_rest_roundtrip）。
-        (
-            "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
-            "WITH storage parameters are not supported",
-        ),
+        // ATTACH PARTITION 转正（正例见 pg_ddl_rest_roundtrip）；第三十四片
+        // 起表级 WITH (reloptions) 转正。
         (
             "DROP CONVERSION conv1",
             "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported",
