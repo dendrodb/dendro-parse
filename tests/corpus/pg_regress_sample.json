@@ -17,7 +17,7 @@
   {
    "file": "arrays",
    "sql": "COPY array_op_test FROM :'filename';",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -2644,45 +2644,15 @@
   },
   {
    "file": "comments",
-   "sql": "/* This is an example of SQL which should not execute:\n * select 'multi-line';",
-   "verdict": "exec-error",
-   "message": "ERROR:  unterminated /* comment at or near \"/* This is an example of SQL which should not execute:"
+   "sql": "/* This is an example of SQL which should not execute:\n * select 'multi-line';\n */\nSELECT 'after multi-line' AS fifth;",
+   "verdict": "ok",
+   "message": ""
   },
   {
    "file": "comments",
-   "sql": "*/\nSELECT 'after multi-line' AS fifth;",
-   "verdict": "syntax-error",
-   "message": "ERROR:  syntax error at or near \"*/\""
-  },
-  {
-   "file": "comments",
-   "sql": "/*\nSELECT 'trailing' as x1; \n*/\n/* This block comment surrounds a query which itself has a block comment...\nSELECT /* embedded single line */ 'embedded' AS x2;",
-   "verdict": "exec-error",
-   "message": "ERROR:  unterminated /* comment at or near \"/* This block comment surrounds a query which itself has a block comment..."
-  },
-  {
-   "file": "comments",
-   "sql": "*/\nSELECT \n/* Deeply nested comment.\n   This includes a single apostrophe to make sure we aren't decoding this part as a string.\nSELECT 'deep nest' AS n1;",
-   "verdict": "syntax-error",
-   "message": "ERROR:  syntax error at or near \"*/\""
-  },
-  {
-   "file": "comments",
-   "sql": "/* Second level of nesting...\nSELECT 'deeper nest' as n2;",
-   "verdict": "exec-error",
-   "message": "ERROR:  unterminated /* comment at or near \"/* Second level of nesting..."
-  },
-  {
-   "file": "comments",
-   "sql": "/* Third level of nesting...\nSELECT 'deepest nest' as n3;",
-   "verdict": "exec-error",
-   "message": "ERROR:  unterminated /* comment at or near \"/* Third level of nesting..."
-  },
-  {
-   "file": "comments",
-   "sql": "*/\nHoo boy. Still two deep...\n*/\nNow just one deep...\n*/\n'deeply nested example' AS sixth;",
-   "verdict": "syntax-error",
-   "message": "ERROR:  syntax error at or near \"*/\""
+   "sql": "/*\nSELECT 'trailing' as x1; \n*/\n/* This block comment surrounds a query which itself has a block comment...\nSELECT /* embedded single line */ 'embedded' AS x2;\n*/\nSELECT \n/* Deeply nested comment.\n   This includes a single apostrophe to make sure we aren't decoding this part as a string.\nSELECT 'deep nest' AS n1;\n/* Second level of nesting...\nSELECT 'deeper nest' as n2;\n/* Third level of nesting...\nSELECT 'deepest nest' as n3;\n*/\nHoo boy. Still two deep...\n*/\nNow just one deep...\n*/\n'deeply nested example' AS sixth;",
+   "verdict": "ok",
+   "message": ""
   },
   {
    "file": "comments",
@@ -5333,7 +5303,7 @@
   {
    "file": "insert",
    "sql": "1\tbaz\n2\tqux\nselect tableoid::regclass, * from donothingbrtrig_test;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \"1\""
   },
   {
@@ -10703,7 +10673,7 @@
   {
    "file": "strings",
    "sql": "SELECT 'first line'\n' - next line' /* this comment is not allowed here */\n' - third line'\n\tAS \"Illegal comment within continuation\";",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \"' - third line'\""
   },
   {
@@ -13103,7 +13073,7 @@
   {
    "file": "strings",
    "sql": "select 'a\\\\bcd' as f1, 'a\\\\b\\'cd' as f2, 'a\\\\b\\'''cd' as f3, 'abcd\\\\'   as f4, 'ab\\\\\\'cd' as f5, '\\\\\\\\' as f6;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \"' as f2, '\""
   },
   {
@@ -13133,7 +13103,7 @@
   {
    "file": "strings",
    "sql": "select 'a\\\\bcd' as f1, 'a\\\\b\\'cd' as f2, 'a\\\\b\\'''cd' as f3, 'abcd\\\\'   as f4, 'ab\\\\\\'cd' as f5, '\\\\\\\\' as f6;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \"' as f2, '\""
   },
   {
@@ -13859,13 +13829,13 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -13913,7 +13883,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -13931,7 +13901,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -13979,7 +13949,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -13991,7 +13961,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14003,13 +13973,13 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14033,13 +14003,13 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14063,7 +14033,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14105,7 +14075,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14117,13 +14087,13 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14135,13 +14105,13 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14153,7 +14123,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14219,7 +14189,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14255,7 +14225,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14279,7 +14249,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14321,7 +14291,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14357,7 +14327,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14387,7 +14357,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14447,7 +14417,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14537,7 +14507,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14615,7 +14585,7 @@
   {
    "file": "update",
    "sql": ":init_range_parted;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14645,7 +14615,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14669,7 +14639,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {
@@ -14687,7 +14657,7 @@
   {
    "file": "update",
    "sql": ":show_data;",
-   "verdict": "syntax-error",
+   "verdict": "exec-error",
    "message": "ERROR:  syntax error at or near \":\""
   },
   {

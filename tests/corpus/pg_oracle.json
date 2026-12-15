@@ -8586,6 +8586,216 @@
    "sql": "CREATE DEFAULT CONVERSION s.c1 FOR 'UTF-8' TO 'LATIN1' FROM s.f1",
    "verdict": "exec-error",
    "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a, b, c) VALUES (DEFAULT, DEFAULT, DEFAULT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (DEFAULT, 5, 'x'), (DEFAULT, DEFAULT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a[1]) VALUES (DEFAULT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a) SELECT DEFAULT FROM u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  DEFAULT is not allowed in this context"
+  },
+  {
+   "sql": "UPDATE t SET a = DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a = DEFAULT, b = DEFAULT WHERE c = 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET (a, b) = (DEFAULT, 1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET (c, b, a) = ('bugle', b + 11, DEFAULT) WHERE c = 'foo'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO arrtest (a[1:5], b[1:2]) VALUES ('{1}', '{2}')",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"arrtest\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a[1], b[2][3]) VALUES (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (f3.if1, f3.if2) VALUES (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (f4[1].if2[1], f4[1].if2[2]) VALUES (1, 2)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "INSERT INTO t (a[1:2]) SELECT x FROM u",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE arrtest SET e[0] = '1.1'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"arrtest\" does not exist"
+  },
+  {
+   "sql": "UPDATE arrtest SET a[:3] = '{11, 12, 13}'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"arrtest\" does not exist"
+  },
+  {
+   "sql": "UPDATE arrtest SET b[:2][:2] = '{}'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"arrtest\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET f3.if1 = 1, f4[1].if2[2] = 2",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET a[1] = DEFAULT, b[2:3] = DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "UPDATE t SET (a[1], b[2:3]) = (1, DEFAULT)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT U&'d\\0061t\\+000061'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&'a\\\\b'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&'\\+01F600'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&'\\D83D\\DE00'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&'d!0061t\\+000061' UESCAPE '!'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&'d!0061t' UESCAPE '!'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&'x' UESCAPE 'g'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&'a\\0061' UESCAPE '!'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&'d!0061t' UESCAPE '!' AS U&\"d*0061t\" UESCAPE '*'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT U&\"d\\0061t\\+000061\"",
+   "verdict": "exec-error",
+   "message": "ERROR:  column \"data\" does not exist"
+  },
+  {
+   "sql": "SELECT \"a b\" FROM U&\"t\"",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT 1 AS U&\"d\\0061t\"",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT 'tricky' AS U&\"\\\" UESCAPE '!'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TEMP TABLE q1 AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE UNLOGGED TABLE q2 AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TEMP TABLE IF NOT EXISTS q3 (a) AS SELECT 1 WITH NO DATA",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TEMP TABLE q4 AS EXECUTE p1",
+   "verdict": "exec-error",
+   "message": "ERROR:  prepared statement \"p1\" does not exist"
+  },
+  {
+   "sql": "CREATE TEMP VIEW v1 AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OR REPLACE TEMP VIEW v2 (a) AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TEMP RECURSIVE VIEW v3 (a) AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE OR REPLACE UNLOGGED RECURSIVE VIEW v4 (a) AS SELECT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  views cannot be unlogged because they do not have storage"
+  },
+  {
+   "sql": "CREATE UNLOGGED VIEW v5 AS SELECT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  views cannot be unlogged because they do not have storage"
   }
  ]
 }

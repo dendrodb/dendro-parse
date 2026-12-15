@@ -755,11 +755,18 @@
     mode 9 臂显式拒绝（type name/PLpgSQL expr/PLpgSQL assignment）。
     **`TODO(adapt)` = 0 达成（PA8 无静默桩契约核心达成点）**；
     语料 1,658→1,717（1,675 checked + 42 gaps）
-  - [ ] **片 33 DML/词法收尾（regress 缺口驱动）**：`DEFAULT` 值
-    （SetToDefault）55 条、DML 目标列 indirection（INSERT 列清单/
-    UPDATE SET 下标切片）47 条、`U&'…'`/`U&"…"` Unicode 转义字面量与
-    UESCAPE 子句 29 条、CTAS/VIEW 的 TEMP 路径 4 条、块注释切分伪影
-    4 条（修 regress-sample.sh 切分器）
+  - [x] **片 33 DML/词法收尾（regress 缺口驱动）**（2026-12-15）：
+    `SetToDefault`（INSERT VALUES/UPDATE SET/行赋值/SELECT DEFAULT 全路；
+    上游仅 `a_expr: DEFAULT` 一处）、DML 目标列 indirection
+    （insert_column_item/set_target `ColId opt_indirection` →
+    ResTarget.indirection；`a[1]`/`a[1:5]`/`b[:2][:2]`/`f4[1].if2[1]`）、
+    `U&'…'`/`U&"…"` 词法 + UESCAPE（base_yylex 归约：三 token 合一 +
+    str_udeescape 全语义；错误文案/span 镜像 upstream；canonical 输出解码
+    后普通字符串——与 pg_query 行为一致）、TEMP CTAS/VIEW（**纠正片 14
+    的"上游无 TEMP VIEW"前提——REL_16_16 确有 `CREATE OptTemp VIEW`**，
+    已转正）、块注释嵌套词法 + regress-sample 切分器状态机修复。
+    语料 1,717→1,759（1,719 checked + 40 gaps）；**regress 缺口
+    141→65**（新快照 2,516 条：双接受 845、双拒绝 0、硬错位 0）
   - [ ] **回归收口**：regress 抽样缺口 491 条复测收敛至 PA8 可讨论项；
     regress 全文件扩展（将抽样从 9 文件扩至 regress/sql 全目录）；
     oracle 快照与零硬错位门禁持续绿
