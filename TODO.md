@@ -908,3 +908,39 @@
     prepared=3 / exact=0 / generic=71 / mismatch=0 全绿）。oracle/probe
     脚本显式 `--default-character-set=utf8mb4`（修复非 ASCII 标识符误判
     1064；regress 首轮 2 条硬错位即此因，修复后 0）。
+  - [x] **片 39 regress 诊断/元语句族（EXPLAIN/DESCRIBE|DESC/SHOW）转正**
+    （2026-12-16）：`ExplainStmt` 11 臂、`ExplainFormatType`（含新增
+    `Identifier` 产生式 + `ROW` Syntax 拒绝）、`ShowStmt` 24 臂、
+    `ShowTargetFilterable` 41 臂、`ShowPlacementTarget` 3 臂及
+    `ShowProfile*`/`UsingRoles`/`Username`/`Rolename*` helper 全族转写
+    （Show 目标覆盖 TABLES/COLUMNS/FIELDS/INDEX/KEYS/CREATE
+    TABLE|VIEW|DATABASE|USER|PROCEDURE/GRANTS/DATABASES/STATUS/VARIABLES/
+    WARNINGS/ERRORS/ENGINES/PROCESSLIST/PROFILE/PRIVILEGES/REPLICA STATUS
+    等，`SCHEMA/SCHEMAS` 归并 database 系 token，`'u'@'h'` 支持）；
+    新增 `ExplainStmt`/`ExplainForStmt`/`ShowStmt` AST +
+    `Statement::Explain/ExplainFor/Show` + `ShowStmtType`/`ProfileType`/
+    `UserIdentity`/`RoleIdentity` + canonical unparse/offset 往返；
+    `FORMAT=tree/JSON/TRADITIONAL/'ROW'`、`ANALYZE`、`FOR CONNECTION` 与
+    MySQL 26.10 拒绝面按探针实现。顺带修复同族小项：`SELECT
+    STRAIGHT_JOIN` 选项、`MATCH … AGAINST` 全文谓词（额外消除 14 条非诊断
+    缺口）、关键字化后 `DATABASE()/FORMAT()/LOG()/COLLATION()/USER()/
+    CURRENT_USER` 函数接受面、`UpdateIndexesOpt`/SHOW 过滤矩阵与
+    `CREATE TABLE … CONNECTION` 拒绝面。127 个 `TODO(adapt)` 桩转写
+    （Show/Explain 106 + helper/同族 21），新增 1 条产生式。
+    `my_regress_align`：双接受 3,631→**4,064**，双拒绝 36（generic 36 /
+    exact 0 / mismatch 0），**本仓缺口 890→457（−433）**，硬错位 0；
+    首词 before→after：EXPLAIN 234→0、DESCRIBE 12→0、DESC 6→0、SHOW
+    167→0，其余族 471→457。oracle 维持 gap 0/hard 0/mismatch 0，
+    prepare-valid 3/3；`my_corpus` checked 630 / gaps 37 不变；
+    `spec_mysql_alignment` 5,224 行全绿。`parser_gen.rs` 143,859 行
+    sha256 `ba0dc54f…`，`TODO(adapt)` 1,071→**944**，`yyerror(` 877
+    （`unsupported:` 802），`yyaction_*` 2,003，纯拒绝动作函数 165→198；
+    `regen.sh --check my` 字节一致；新增 `tests/my_diag39_roundtrip.rs`
+    8 用例（419 条 regress 诊断行 parse→unparse→parse 稳定、AST 形状/
+    offset、拒绝面 span、关键字函数回归与同族小项）；全量门禁 89 测试目标
+    全绿（897 通过 / 0 失败 / 17 ignored，8G 上限）。未决：SHOW
+    WARNINGS/ERRORS LIMIT、SHOW CREATE FUNCTION/TRIGGER/EVENT、SHOW BINARY
+    LOGS/ENGINE … STATUS、EXPLAIN FOR SCHEMA … FOR QUERY、EXPLAIN
+    FORMAT=TREE ANALYZE 等 MySQL 26.10 接受但 TiDB Show 规则族没有的形态
+    后续片处理。账本 `docs/ACTION-TRANSLATION-MYSQL.md` §3.21/§4.39 +
+    `docs/PROGRESS.md`。
