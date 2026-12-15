@@ -1,0 +1,151 @@
+//! SQLite oracle 对齐（对齐 PG/MySQL oracle_align 机制；dendro-parse 管 SQL
+//! 解析，SQLite 无 wire/不走网关）。
+//!
+//! 快照 `tests/corpus/sqlite_oracle.json` 由 `scripts/sqlite-oracle.sh` 生成
+//! （真实 SQLite 3.50.4 CLI 逐条分类 `tests/corpus/sqlite_compat.txt`，
+//! committed；运行期/CI 无需 sqlite3）。
+//!
+//! 分类（快照 verdict）：
+//! - `syntax-error`：SQLite parser/lexer 拒绝（消息含 syntax error /
+//!   incomplete input / unrecognized token / unterminated / parser stack overflow）；
+//! - `exec-error`：语法有效、执行/语义层错误（no such table 等）；
+//! - `ok`：语法有效且执行成功。
+//!
+//! 对齐规则（错位 = 测试失败）：
+//! - **本仓接受 ⇒ SQLite 语法接受**（接受 `syntax-error` 语句 = 硬错位）；
+//! - **SQLite 拒绝且本仓也拒绝 = 通过**（双拒绝）+ 错误消息对齐核对
+//!   （本仓 message 包含 SQLite 核心消息；`syntax error` 泛型前缀豁免）；
+//! - 本仓拒绝且 SQLite 语法有效 = 缺口规模统计。
+
+use dendro_parse::slt::parse;
+use dendro_parse::ParseError;
+use serde_json::Value;
+
+struct Row {
+    sql: String,
+    verdict: String,
+    message: String,
+}
+
+fn rows() -> Vec<Row> {
+    let raw = include_str!("corpus/sqlite_oracle.json");
+    let v: Value = serde_json::from_str(raw)
+        .expect("sqlite_oracle.json 解析失败——先跑 scripts/sqlite-oracle.sh");
+    v["statements"]
+        .as_array()
+        .expect("statements 数组")
+        .iter()
+        .map(|r| Row {
+            sql: r["sql"].as_str().unwrap_or("").to_string(),
+            verdict: r["verdict"].as_str().unwrap_or("").to_string(),
+            message: r["message"].as_str().unwrap_or("").to_string(),
+        })
+        .collect()
+}
+
+fn our_error_message(e: &ParseError) -> String {
+    match e {
+        ParseError::Syntax { message, .. } => message.clone(),
+        ParseError::Unsupported { production, .. } => production.clone(),
+    }
+}
+
+fn is_generic_syntax(message: &str) -> bool {
+    message.trim().eq_ignore_ascii_case("syntax error")
+}
+
+#[test]
+fn ours_never_accepts_what_sqlite_rejects() {
+    let rows = rows();
+    assert!(!rows.is_empty(), "sqlite_oracle 快照为空——先跑 scripts/sqlite-oracle.sh");
+
+    let mut hard: Vec<(String, String)> = Vec::new();
+    let mut both_reject = 0usize;
+    let mut msg_generic = 0usize;
+    let mut msg_exact = 0usize;
+    let mut msg_mismatch: Vec<(String, String, String)> = Vec::new();
+    let mut both_accept = 0usize;
+    let mut gap = 0usize;
+    let mut gap_samples: Vec<String> = Vec::new();
+
+    for r in &rows {
+        let ours = std::panic::catch_unwind(|| parse(&r.sql));
+        let (ours_ok, ours_err) = match ours {
+            Ok(Ok(_)) => (true, None),
+            Ok(Err(e)) => (false, Some(e)),
+            Err(_) => (false, None),
+        };
+        match r.verdict.as_str() {
+            "syntax-error" => {
+                if ours_ok {
+                    hard.push((r.sql.clone(), r.message.clone()));
+                } else {
+                    both_reject += 1;
+                    let om = ours_err
+                        .as_ref()
+                        .map(our_error_message)
+                        .unwrap_or_default()
+                        .to_lowercase();
+                    if is_generic_syntax(&r.message) {
+                        msg_generic += 1;
+                    } else if !r.message.is_empty() && om.contains(&r.message.to_lowercase()) {
+                        msg_exact += 1;
+                    } else {
+                        msg_mismatch.push((r.sql.clone(), r.message.clone(), om));
+                    }
+                }
+            }
+            "ok" | "exec-error" => {
+                if ours_ok {
+                    both_accept += 1;
+                } else {
+                    gap += 1;
+                    if gap_samples.len() < 20 {
+                        gap_samples.push(format!(
+                            "  {} | {}",
+                            r.sql.chars().take(140).collect::<String>(),
+                            ours_err
+                                .as_ref()
+                                .map(|e| format!("{e}"))
+                                .unwrap_or_else(|| "panic".to_string())
+                        ));
+                    }
+                }
+            }
+            other => panic!("未知 verdict {other:?}: {}", r.sql),
+        }
+    }
+
+    assert!(
+        hard.is_empty(),
+        "SQLite oracle 零错位破坏（本仓接受了 SQLite 3.50.4 语法拒绝的语句）{} 条:\n{}",
+        hard.len(),
+        hard.iter()
+            .map(|(s, _m)| format!("  {s}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    assert!(
+        msg_mismatch.is_empty(),
+        "双拒绝错误消息未对齐 {} 条:\n{}",
+        msg_mismatch.len(),
+        msg_mismatch
+            .iter()
+            .map(|(s, sl, om)| format!("  {s}\n    SQLite: {sl}\n    ours: {om}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+
+    println!(
+        "sqlite oracle 对齐统计：total={}，双接受={}，双拒绝(raw syntax)={} [消息对齐 exact={} generic={} mismatch=0]，本仓缺口={}，硬错位=0",
+        rows.len(),
+        both_accept,
+        both_reject,
+        msg_exact,
+        msg_generic,
+        gap
+    );
+    if !gap_samples.is_empty() {
+        println!("缺口样本（前 20）：\n{}", gap_samples.join("\n"));
+    }
+}

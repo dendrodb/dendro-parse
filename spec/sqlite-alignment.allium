@@ -1,0 +1,90 @@
+-- allium: 3
+-- sqlite-alignment.allium
+--
+-- dendro-parse SQLite 方言「与 SQLite 3.50.4 对齐」的行为契约（PP16）。
+-- 规范化自双通道对齐机制（真实 SQLite 3.50.4 CLI oracle + Turso
+-- sqlite-sqltests 抽样；committed 快照 + 零硬错位/消息对齐测试）。
+-- SQLite 通过 parse 库直接支持，无 wire 形式、不走网关。
+-- 对应实现：
+--   scripts/sqlite-oracle.sh          （oracle 快照生成：classify -> syntax-error / exec-error / ok）
+--   scripts/sqlite-regress-sample.sh  （Turso sqlite-sqltests 抽样快照生成，同口径）
+--   tests/sqlite_oracle_align.rs      （oracle 对齐测试）
+--   tests/sqlite_regress_align.rs     （regress 对齐测试）
+--   tests/spec_sqlite_alignment.rs    （本 spec 与实现的 conformance 测试）
+
+value OracleStage { kind: raw_syntax | exec | accepted }
+value MessageOutcome { kind: exact | generic | mismatch }
+
+entity OracleRow {
+    sql: String
+    stage: OracleStage
+    message: String
+}
+
+entity ParseResultRow {
+    sql: String
+    accepted: Boolean
+    message: String
+    span_start: Integer
+    span_end: Integer
+}
+
+entity MessageAlignment {
+    sql: String
+    sqlite_core: String
+    our_message: String
+    outcome: MessageOutcome
+}
+
+rule OracleRowGetsStage {
+    when: row: OracleRow.created
+    ensures: row.stage = raw_syntax or row.stage = exec or row.stage = accepted
+}
+
+rule ParseResultCarriesSpan {
+    when: ours: ParseResultRow.created
+    requires: ours.accepted = false
+    ensures: ours.span_start >= 0
+    ensures: ours.span_end >= ours.span_start
+}
+
+rule DualRejectAlignsMessage {
+    when: align: MessageAlignment.created
+    requires: align.outcome = exact
+    ensures: align.our_message != ""
+    ensures: align.sqlite_core != ""
+}
+
+-- 硬错位门禁：SQLite parser/lexer 拒绝（raw_syntax）的语句本仓绝不接受。
+invariant NoHardMisalignment {
+    for row in OracleRows:
+        for ours in ParseResultRows:
+            row.sql = ours.sql and row.stage = raw_syntax implies not ours.accepted
+}
+
+-- 双拒绝消息对齐：SQLite raw_syntax 拒绝的语句，本仓 message 与 SQLite 核心消息
+-- 不得失配（outcome != mismatch；exact = 包含 SQLite 核心、generic = 泛型前缀）。
+invariant DualRejectMessageAligned {
+    for row in OracleRows:
+        for align in MessageAlignments:
+            row.sql = align.sql and row.stage = raw_syntax
+                implies align.outcome != mismatch
+}
+
+-- 语法层拒绝面必被快照记录消息（快照可审计；SQLite 错误无 SQLSTATE 字段）。
+invariant SyntaxRejectMessageRecorded {
+    for row in OracleRows:
+        row.stage = raw_syntax implies row.message != ""
+}
+
+-- 本仓拒绝的解析尝试必有合法字节 span。
+invariant RejectedParseAttemptHasSpan {
+    for ours in ParseResultRows:
+        not ours.accepted implies ours.span_start >= 0 and ours.span_end >= ours.span_start
+}
+
+-- 本仓拒绝必带错误消息（带 span 的响亮错误，绝不静默）。
+invariant RejectedParseAttemptHasMessage {
+    for ours in ParseResultRows:
+        not ours.accepted implies ours.message != ""
+}

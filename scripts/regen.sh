@@ -59,11 +59,12 @@ for d in "${DIALECTS[@]}"; do
       ;;
     slt)
       if [ "$CHECK" = 1 ]; then
-        echo "slt --check 不支持：regen bin 就地写库内文件；请跑 scripts/regen.sh slt 后用 git diff 自查" >&2
-        exit 2
+        (cd "$ROOT" && cargo run -q -p dendro-parse --bin regen -- sqlite --check)
+        echo "slt: 字节一致 ✓"
+      else
+        (cd "$ROOT" && cargo run -q -p dendro-parse --bin regen -- sqlite)
+        echo "slt: regen bin 已执行（git diff src/dialect/slt 自查）"
       fi
-      (cd "$ROOT" && cargo run -q -p dendro-parse --bin regen -- sqlite)
-      echo "slt: regen bin 已执行（git diff src/dialect/slt 自查）"
       ;;
   esac
 done

@@ -30,6 +30,7 @@
 scripts/regen.sh               # pg + my 就地再生成（fork bison -L rust）
 scripts/regen.sh --check pg my # 字节级校验：重生成与 committed 逐字节比较，不落盘
 scripts/regen.sh slt           # SQLite：regen bin（cc + 上游 lemon），git diff 自查
+scripts/regen.sh --check slt   # SQLite 字节级校验：三张生成表与 committed 逐字节比较
 ```
 
 fork 二进制指纹、偏差清单与 C/Rust 对拍门禁见 [BISON-FORK.md](BISON-FORK.md)
