@@ -75,7 +75,7 @@ use super::ast::{
     LoadStmt, PublicationObjSpec, PublicationObjSpecType, ReassignOwnedStmt,
     ReindexObjectType, ReindexStmt,
     CreatePolicyStmt, CreateRoleStmt, GrantStmt, GrantRoleStmt, GrantTargetType, PrivTarget,
-    RoleStmtType, SecLabelStmt,
+    RoleStmtType, SecLabelStmt, NamedArgExpr,
     BoolExpr, BoolExprOp, BoolTestType,
     BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CallStmt, CaseExpr,
     CoercionContext, CoercionForm, CoalesceExpr,
@@ -3359,6 +3359,22 @@ fn rel_name_sql(rv: &RangeVar) -> String {
     out
 }
 
+/// `ColumnDef.coll_clause` / ALTER COLUMN TYPE / ALTER ATTRIBUTE TYPE 的
+/// `COLLATE` 后缀（空节点 → `Some("")`；非法形态 → `None`）。
+fn collate_clause_suffix_sql(node: &Node) -> Option<String> {
+    if node.is_empty() {
+        return Some(String::new());
+    }
+    let Node::CollateClause(cc) = node else {
+        return None;
+    };
+    if !cc.arg.is_empty() {
+        return None;
+    }
+    let name = collation_name_sql(&cc.collname)?;
+    Some(format!(" COLLATE {name}"))
+}
+
 /// 列定义：`col type [约束 …]`。
 fn column_def_sql(c: &ColumnDef) -> String {
     if !c.raw_default.is_empty()
@@ -3381,18 +3397,9 @@ fn column_def_sql(c: &ColumnDef) -> String {
         out.push_str(" COMPRESSION ");
         out.push_str(&ident(compression, IdentCtx::Column));
     }
-    if !c.coll_clause.is_empty() {
-        let Node::CollateClause(cc) = c.coll_clause.as_ref() else {
-            return "/* unsupported: ColumnDef COLLATE */".to_string();
-        };
-        if !cc.arg.is_empty() {
-            return "/* unsupported: ColumnDef COLLATE arg */".to_string();
-        }
-        let Some(name) = collation_name_sql(&cc.collname) else {
-            return "/* unsupported: ColumnDef COLLATE name */".to_string();
-        };
-        out.push_str(" COLLATE ");
-        out.push_str(&name);
+    match collate_clause_suffix_sql(&c.coll_clause) {
+        Some(s) => out.push_str(&s),
+        None => return "/* unsupported: ColumnDef COLLATE */".to_string(),
     }
     for con in &c.constraints {
         match con {
@@ -3403,18 +3410,40 @@ fn column_def_sql(c: &ColumnDef) -> String {
     out
 }
 
+/// IDENTITY 约束 / `ADD GENERATED … AS IDENTITY` 的序列选项列表 →
+/// ` (START 1 INCREMENT 2)`（`OptParenthesizedSeqOptList`；空列表 → `""`）。
+fn identity_options_sql(options: &[Node]) -> String {
+    if options.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(" (");
+    for (i, opt) in options.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(&seq_option_sql(opt));
+    }
+    out.push(')');
+    out
+}
+
 /// 列级约束（`[CONSTRAINT name] NOT NULL / NULL / DEFAULT / UNIQUE / PRIMARY
 /// KEY / CHECK / REFERENCES / GENERATED … AS IDENTITY`）。
 ///
 /// `CHECK` 支持第二十一片起的 `NOT VALID`（`skip_validation`）与
 /// `NO INHERIT`（`is_no_inherit`）；列级 `REFERENCES` 支持 `NOT VALID`。
 fn column_constraint_sql(c: &Constraint) -> String {
+    let options_ok = matches!(
+        c.contype,
+        ConstrType::Unique | ConstrType::Primary | ConstrType::Identity
+    );
+    let indexspace_ok = matches!(c.contype, ConstrType::Unique | ConstrType::Primary);
     if !c.including.is_empty()
         || !c.exclusions.is_empty()
-        || !c.options.is_empty()
+        || (!options_ok && !c.options.is_empty())
+        || (!indexspace_ok && c.indexspace.is_some())
         || !c.where_clause.is_empty()
         || c.indexname.is_some()
-        || c.indexspace.is_some()
         || c.access_method.is_some()
         || c.deferrable
         || c.initdeferred
@@ -3492,6 +3521,20 @@ fn column_constraint_sql(c: &Constraint) -> String {
         ConstrType::AttrDeferred => out.push_str(" INITIALLY DEFERRED"),
         ConstrType::AttrImmediate => out.push_str(" INITIALLY IMMEDIATE"),
         _ => return " /* unsupported: constraint kind */".to_string(),
+    }
+    if matches!(c.contype, ConstrType::Unique | ConstrType::Primary) && c.keys.is_empty() {
+        if !c.options.is_empty() {
+            out.push_str(" WITH (");
+            out.push_str(&def_elem_assign_list_sql(&c.options));
+            out.push(')');
+        }
+        if let Some(space) = &c.indexspace {
+            out.push_str(" USING INDEX TABLESPACE ");
+            out.push_str(&ident(space, IdentCtx::Column));
+        }
+    }
+    if c.contype == ConstrType::Identity {
+        out.push_str(&identity_options_sql(&c.options));
     }
     out
 }
@@ -3589,7 +3632,14 @@ fn column_name_list_sql(items: &[Node]) -> Option<String> {
 /// `UNIQUE [NULLS NOT DISTINCT] (…)` / `CHECK (expr)` /
 /// `FOREIGN KEY (a, b) REFERENCES …`。
 fn table_constraint_sql(c: &Constraint) -> String {
-    if !c.including.is_empty() || !c.options.is_empty() || (c.initdeferred && !c.deferrable) {
+    let options_ok = matches!(
+        c.contype,
+        ConstrType::Primary | ConstrType::Unique | ConstrType::Exclusion
+    );
+    if !c.including.is_empty()
+        || (!options_ok && !c.options.is_empty())
+        || (c.initdeferred && !c.deferrable)
+    {
         return "/* unsupported: table constraint clauses */".to_string();
     }
     let mut out = String::new();
@@ -3640,6 +3690,11 @@ fn table_constraint_sql(c: &Constraint) -> String {
                         other => return format!("/* unsupported: key {} */", node_kind(other)),
                     }
                 }
+                out.push(')');
+            }
+            if !c.options.is_empty() {
+                out.push_str(" WITH (");
+                out.push_str(&def_elem_assign_list_sql(&c.options));
                 out.push(')');
             }
             if let Some(space) = &c.indexspace {
@@ -3710,7 +3765,13 @@ fn table_constraint_sql(c: &Constraint) -> String {
                 out.push_str(&elem_sql);
             }
             out.push(')');
-            // 语法顺序：`… (elems) [USING INDEX TABLESPACE ts] [WHERE (expr)]`。
+            if !c.options.is_empty() {
+                out.push_str(" WITH (");
+                out.push_str(&def_elem_assign_list_sql(&c.options));
+                out.push(')');
+            }
+            // 语法顺序：`… (elems) [WITH (…)] [USING INDEX TABLESPACE ts]
+            // [WHERE (expr)]`。
             if let Some(space) = &c.indexspace {
                 out.push_str(" USING INDEX TABLESPACE ");
                 out.push_str(&ident(space, IdentCtx::Column));
@@ -3950,8 +4011,7 @@ fn with_tz(base: &str, mods: &str) -> Option<String> {
 /// [USING method] (elem …) [INCLUDE (elem …)] [NULLS NOT DISTINCT]
 /// [TABLESPACE ts] [WHERE …]`。
 fn index_sql(n: &IndexStmt) -> String {
-    if !n.options.is_empty()
-        || !n.exclude_op_names.is_empty()
+    if !n.exclude_op_names.is_empty()
         || n.idxcomment.is_some()
         || n.primary
         || n.isconstraint
@@ -4010,7 +4070,12 @@ fn index_sql(n: &IndexStmt) -> String {
     if n.nulls_not_distinct {
         out.push_str(" NULLS NOT DISTINCT");
     }
-    // `TABLESPACE name`（第二十一片放行；语法位置在 NULLS NOT DISTINCT 之后、
+    if !n.options.is_empty() {
+        out.push_str(" WITH (");
+        out.push_str(&def_elem_assign_list_sql(&n.options));
+        out.push(')');
+    }
+    // `TABLESPACE name`（第二十一片放行；语法位置在 opt_reloptions 之后、
     // WHERE 之前）。
     if let Some(space) = &n.table_space {
         out.push_str(" TABLESPACE ");
@@ -4207,12 +4272,17 @@ fn drop_sql(n: &DropStmt) -> String {
     }
     // 第二十六片：DROP TRIGGER 的 objects = [lappend(any_name, makeString(name))]
     // （表名段在前、触发器名在最后一位），canonical 还原
-    // `DROP TRIGGER <name> ON <tbl>` 书写形态。第二十七片：同形 DROP POLICY。
-    if matches!(n.remove_type, ObjectType::Trigger | ObjectType::Policy) {
-        let keyword = if n.remove_type == ObjectType::Trigger {
-            "TRIGGER"
-        } else {
-            "POLICY"
+    // `DROP TRIGGER <name> ON <tbl>` 书写形态。第二十七片：同形 DROP POLICY；
+    // 第三十六片：同形 DROP RULE。
+    if matches!(
+        n.remove_type,
+        ObjectType::Trigger | ObjectType::Policy | ObjectType::Rule
+    ) {
+        let keyword = match n.remove_type {
+            ObjectType::Trigger => "TRIGGER",
+            ObjectType::Policy => "POLICY",
+            ObjectType::Rule => "RULE",
+            _ => unreachable!(),
         };
         let mut out = format!("DROP {keyword} ");
         if n.missing_ok {
@@ -4443,6 +4513,10 @@ fn alter_type_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
                 return "/* unsupported: ALTER ATTRIBUTE without type */".to_string();
             };
             let mut out = format!("ALTER ATTRIBUTE {} TYPE {}", ident(name, IdentCtx::Column), type_sql(t));
+            match collate_clause_suffix_sql(&def.coll_clause) {
+                Some(s) => out.push_str(&s),
+                None => return "/* unsupported: ALTER ATTRIBUTE TYPE COLLATE */".to_string(),
+            }
             if n.behavior == DropBehavior::Cascade {
                 out.push_str(" CASCADE");
             }
@@ -4512,9 +4586,6 @@ fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
             let Node::ColumnDef(def) = n.def.as_ref() else {
                 return "/* unsupported: ALTER COLUMN TYPE without definition */".to_string();
             };
-            if !def.coll_clause.is_empty() {
-                return "/* unsupported: ALTER COLUMN TYPE COLLATE */".to_string();
-            }
             let Some(type_name) = &def.type_name else {
                 return "/* unsupported: ALTER COLUMN TYPE without type */".to_string();
             };
@@ -4523,6 +4594,10 @@ fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
                 ident(name, IdentCtx::Column),
                 type_sql(type_name)
             );
+            match collate_clause_suffix_sql(&def.coll_clause) {
+                Some(s) => out.push_str(&s),
+                None => return "/* unsupported: ALTER COLUMN TYPE COLLATE */".to_string(),
+            }
             if !def.raw_default.is_empty() {
                 out.push_str(" USING ");
                 out.push_str(&expr_sql(&def.raw_default));
@@ -4780,7 +4855,7 @@ fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
             let Node::Constraint(c) = n.def.as_ref() else {
                 return "/* unsupported: ADD IDENTITY without constraint */".to_string();
             };
-            if c.contype != ConstrType::Identity || !c.options.is_empty() {
+            if c.contype != ConstrType::Identity {
                 return "/* unsupported: ADD IDENTITY constraint shape */".to_string();
             }
             let when = match c.generated_when {
@@ -4789,9 +4864,10 @@ fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
                 _ => return "/* unsupported: ADD IDENTITY generated_when */".to_string(),
             };
             format!(
-                "ALTER COLUMN {} ADD GENERATED {} AS IDENTITY",
+                "ALTER COLUMN {} ADD GENERATED {} AS IDENTITY{}",
                 ident(name, IdentCtx::Column),
-                when
+                when,
+                identity_options_sql(&c.options)
             )
         }
         AlterTableType::DropIdentity => {
@@ -6441,6 +6517,7 @@ fn expr_bare(node: &Node) -> String {
         Node::XmlExpr(x) => xml_expr_sql(x),
         Node::XmlSerialize(s) => xml_serialize_sql(s),
         Node::FuncCall(f) => funccall_sql(f),
+        Node::NamedArgExpr(na) => named_arg_sql(na),
         Node::SubLink(n) => sublink_sql(n),
         // `WHERE CURRENT OF <cursor>`（第十七片）；上游无 location 字段，
         // 渲染为原语法位置。
@@ -7274,12 +7351,10 @@ fn rowexpr_sql(r: &RowExpr) -> String {
 /// `FuncCall`：`name(args [ORDER BY …] | DISTINCT … | *)`
 /// `[WITHIN GROUP (ORDER BY …)] [FILTER (WHERE …)] [OVER …]`。
 ///
-/// `VARIADIC` 在解析期显式拒绝；若手工构造则整节点标记 unsupported，
-/// 绝不静默丢弃标志/装饰子句。
+/// `VARIADIC` 实参标记渲染在最后一个实参前（`f(VARIADIC x)` /
+/// `f(a, VARIADIC b)`；上游 AST 只存标志与实参列表，`VARIADIC` 恒在
+/// 末位）。
 fn funccall_sql(f: &FuncCall) -> String {
-    if f.func_variadic {
-        return "/* unsupported: FuncCall decoration */".to_string();
-    }
     // SQL 专用语法函数（`func_expr_common_subexpr` 第十六片子集）：
     // `pg_catalog.<name>` 的 COERCE_SQL_SYNTAX 形态必须按原语法重建，
     // 否则再解析会漂移成 ExplicitCall 的普通调用。形态不符时标记
@@ -7305,9 +7380,15 @@ fn funccall_sql(f: &FuncCall) -> String {
         if f.agg_distinct {
             out.push_str("DISTINCT ");
         }
+        if f.func_variadic && f.args.is_empty() {
+            return "/* unsupported: FuncCall VARIADIC without args */".to_string();
+        }
         for (i, a) in f.args.iter().enumerate() {
             if i > 0 {
                 out.push_str(", ");
+            }
+            if f.func_variadic && i + 1 == f.args.len() {
+                out.push_str("VARIADIC ");
             }
             out.push_str(&expr_sql(a));
         }
@@ -8138,6 +8219,16 @@ fn standalone_sentinel_code(node: &Node) -> Option<i64> {
         None
     }
 }
+/// `NamedArgExpr`：`name => value`（上游 ruleutils 形态；`:=`/`=>` 同 AST，
+/// canonical 统一 `=>`）。
+fn named_arg_sql(na: &NamedArgExpr) -> String {
+    format!(
+        "{} => {}",
+        ident(&na.name, IdentCtx::FuncName),
+        expr_sql(&na.arg)
+    )
+}
+
 
 /// `COERCE_SQL_SYNTAX` 的 `FuncCall`：`func_expr_common_subexpr` 产出的
 /// SQL 专用语法形态。返回 `None` 表示形态不符（无法无损重建）。
@@ -9203,7 +9294,10 @@ fn sec_label_sql(n: &SecLabelStmt) -> String {
         | (ObjectType::View, obj)
         | (ObjectType::MatView, obj)
         | (ObjectType::Index, obj)
+        | (ObjectType::ForeignTable, obj)
         | (ObjectType::Collation, obj)
+        | (ObjectType::Conversion, obj)
+        | (ObjectType::StatisticExt, obj)
         | (ObjectType::TsParser, obj)
         | (ObjectType::TsDictionary, obj)
         | (ObjectType::TsTemplate, obj)
@@ -9215,7 +9309,10 @@ fn sec_label_sql(n: &SecLabelStmt) -> String {
                 ObjectType::View => "VIEW",
                 ObjectType::MatView => "MATERIALIZED VIEW",
                 ObjectType::Index => "INDEX",
+                ObjectType::ForeignTable => "FOREIGN TABLE",
                 ObjectType::Collation => "COLLATION",
+                ObjectType::Conversion => "CONVERSION",
+                ObjectType::StatisticExt => "STATISTICS",
                 ObjectType::TsParser => "TEXT SEARCH PARSER",
                 ObjectType::TsDictionary => "TEXT SEARCH DICTIONARY",
                 ObjectType::TsTemplate => "TEXT SEARCH TEMPLATE",
@@ -9242,7 +9339,10 @@ fn sec_label_sql(n: &SecLabelStmt) -> String {
         | (ObjectType::Tablespace, obj)
         | (ObjectType::Fdw, obj)
         | (ObjectType::ForeignServer, obj)
-        | (ObjectType::Language, obj) => {
+        | (ObjectType::Language, obj)
+        | (ObjectType::Extension, obj)
+        | (ObjectType::Publication, obj)
+        | (ObjectType::Subscription, obj) => {
             let keyword = match n.objtype {
                 ObjectType::AccessMethod => "ACCESS METHOD",
                 ObjectType::EventTrigger => "EVENT TRIGGER",
@@ -9253,6 +9353,9 @@ fn sec_label_sql(n: &SecLabelStmt) -> String {
                 ObjectType::Fdw => "FOREIGN DATA WRAPPER",
                 ObjectType::ForeignServer => "SERVER",
                 ObjectType::Language => "LANGUAGE",
+                ObjectType::Extension => "EXTENSION",
+                ObjectType::Publication => "PUBLICATION",
+                ObjectType::Subscription => "SUBSCRIPTION",
                 _ => unreachable!(),
             };
             let Node::String(name) = obj else {
@@ -9465,8 +9568,7 @@ fn dropdb_sql(n: &DropdbStmt) -> String {
 
 /// `CREATE TABLESPACE name [OWNER role] LOCATION 'path' [WITH (opts)]`。
 /// LOCATION 是服务端路径（PA8 讨论项）：AST 镜像原样，canonical 按语法
-/// 要求加引号（`Sconst`）。本仓 `WITH reloptions` 维持 `opt_reloptions`
-/// 门既有拒绝，解析期 options 恒空。
+/// 要求加引号（`Sconst`）；`opt_reloptions` 第三十六片直译。
 fn create_tablespace_sql(n: &CreateTableSpaceStmt) -> String {
     let mut out = format!(
         "CREATE TABLESPACE {}",
@@ -9583,7 +9685,6 @@ fn is_plain_func_application(node: &Node) -> bool {
         && !f.agg_within_group
         && !f.agg_star
         && !f.agg_distinct
-        && !f.func_variadic
 }
 
 /// `ALTER STATISTICS [IF EXISTS] name SET STATISTICS <n>`。
@@ -10500,6 +10601,7 @@ fn node_kind(node: &Node) -> &'static str {
         Node::XmlExpr(_) => "XmlExpr",
         Node::XmlSerialize(_) => "XmlSerialize",
         Node::FuncCall(_) => "FuncCall",
+        Node::NamedArgExpr(_) => "NamedArgExpr",
         Node::WindowDef(_) => "WindowDef",
         Node::List(_) => "List",
         Node::SortBy(_) => "SortBy",
@@ -11282,7 +11384,9 @@ fn alter_extension_contents_sql(n: &AlterExtensionContentsStmt) -> String {
         | ObjectType::View
         | ObjectType::MatView
         | ObjectType::Index
+        | ObjectType::ForeignTable
         | ObjectType::Collation
+        | ObjectType::Conversion
         | ObjectType::StatisticExt => any_name_of(&n.object),
         ObjectType::TsParser | ObjectType::TsDictionary | ObjectType::TsTemplate
         | ObjectType::TsConfiguration => any_name_of(&n.object),
@@ -11375,7 +11479,9 @@ fn alter_extension_contents_sql(n: &AlterExtensionContentsStmt) -> String {
         ObjectType::View => "VIEW",
         ObjectType::MatView => "MATERIALIZED VIEW",
         ObjectType::Index => "INDEX",
+        ObjectType::ForeignTable => "FOREIGN TABLE",
         ObjectType::Collation => "COLLATION",
+        ObjectType::Conversion => "CONVERSION",
         ObjectType::StatisticExt => "STATISTICS",
         ObjectType::TsParser => "TEXT SEARCH PARSER",
         ObjectType::TsDictionary => "TEXT SEARCH DICTIONARY",

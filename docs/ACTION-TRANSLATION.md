@@ -3,6 +3,22 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
+> **第三十六片（oracle 缺口 11 条逐族转正）账本更新时间：2026-12-15**：
+> `func_application` VARIADIC 两臂 + `func_arg_expr` 命名实参两臂
+> （`NamedArgExpr{arg, name, argnumber=-1, location}`）；
+> `opt_collate_clause` 直译（`TableFuncElement` / `ALTER TABLE … ALTER
+> COLUMN TYPE … COLLATE` / `ALTER TYPE … ALTER ATTRIBUTE … TYPE … COLLATE`）；
+> `OptParenthesizedSeqOptList` 直译（`Constraint.options` 序列选项 +
+> `ADD GENERATED … AS IDENTITY (…)`）；`SECURITY LABEL` 可达对象补齐 6 族；
+> `DROP RULE … ON …`；`opt_reloptions`（TABLESPACE/INDEX/VIEW/MatView）与
+> 约束级 `opt_definition`（UNIQUE/PK/EXCLUDE 五臂）直译；
+> `ALTER EXTENSION` FOREIGN TABLE/CONVERSION。`parser_gen.rs` 147,511 →
+> **147,453 行**，sha256 `7086634e…` → **`6f581821…`**，`TODO(adapt)` 维持
+> **0**（`yyerror(` 315 → **302**，净 −13）；语料 1,785 → **1,818** 条
+> （checked 1,745 → **1,789**，gaps 40 → **29**）；oracle 缺口 **11 → 0**、
+> 硬错位 0；全量门禁 **83 测试目标全绿（82 套件 + doc-tests；867 通过 /
+> 0 失败 / 17 ignored）**；PA9 帧恒定 64 KiB（`oracle_gaps` 探针
+> `PROBE_KB=64` 通过）。详见 §4.37、§5、§6 #38、PROGRESS P1/PP13 片 36。
 > **第三十四片（regress 缺口收口微片）账本更新时间：2026-12-15**：
 > `DropStmt: DROP TYPE_P|DOMAIN_P [IF EXISTS] type_name_list [CASCADE|RESTRICT]`
 > 四臂直译（`objects` 元素为 `Node::TypeName`，`removeType = OBJECT_TYPE |
@@ -3940,21 +3956,122 @@ psql `-v VERBOSITY=verbose`，从 stderr 提取 `ERROR: <sqlstate>: <message>` �
 - 语料 1,785 条（checked 1,745 + gaps 40；`CREATE ASSERTION` 2 行入 gaps）
   · `parser_gen.rs` 147,511 行 sha `7086634e…` · `TODO(adapt)` 维持 0。
 
-## 5. 覆盖账本（2026-12-15 第三十四片）
+## 4.37 片 36：oracle 缺口 11 条逐族转正（函数调用扩展 / IDENTITY 选项 / SECURITY LABEL / DROP RULE / storage params / ALTER EXTENSION，PA8，2026-12-15）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,498 行**，
-sha256 `febecca039c9b6b52a8a01c078f0d7ba85719e729138d551355959e61e775bd8`
-（上一片 147,495 行 sha `d7cb91d4…`；PA9 后基线 147,438 行 sha `1182d0b6…`）；
-`yyerror(` 320 → **314**（第三十四片移除 8 条旧拒绝臂：`OptWith` ×1、
-`DropStmt` `TYPE`/`DOMAIN` ×4、`opt_check_option` ×3；recursive 视图专属
-文案 2 条新增 yyerror，净 −6）；其中 **0 条 `TODO(adapt)` 桩**（第三十二片
+片 35.5 的 oracle 快照剩余 11 条「PG raw 语法有效但本仓拒绝」缺口，本片
+按 PA8 规则（PG raw 语法接受 ⇒ 本仓接受）逐族转正，`TODO(adapt)` 维持 0：
+
+- **函数调用扩展（3 条）**：
+  - `func_application: func_name '(' VARIADIC func_arg_expr opt_sort_clause
+    ')'` 与 `… ',' VARIADIC func_arg_expr …` 两臂直译：
+    `FuncCall{func_variadic: true, args: list_make1($4) / lappend($3, $6),
+    agg_order: $5/$7}`（helper `func_call_variadic_first/rest`）；
+  - `func_arg_expr: param_name COLON_EQUALS a_expr | param_name
+    EQUALS_GREATER a_expr` 两臂直译：新增 `NamedArgExpr{arg, name,
+    argnumber: -1, location: @1}` + `Node::NamedArgExpr(Box<NamedArgExpr>)`
+    （helper `named_arg_expr`）；`func_expr` 既有 VARIADIC 冲突检查
+    （`cannot use VARIADIC with WITHIN GROUP`）自然生效；通用类型修饰符
+    字面量 `func_name '(' func_arg_list opt_sort_clause ')' Sconst` 补上游
+    同文案拒绝 `type modifier cannot have parameter name`
+    （零宽锚 `arg->location`）/`type modifier cannot have ORDER BY`（`@4`）；
+  - `opt_collate_clause: COLLATE any_name` 共享规则改直译
+    `CollateClause{arg: NULL→Node::Empty, collname: $2, location: @1}`
+    （helper `collate_clause`），解除对全部 3 个消费面的误拦：
+    `TableFuncElement`（函数表列定义表 `AS (a type COLLATE c)`、`CREATE TYPE
+    AS (…)`、`ALTER TYPE ADD ATTRIBUTE`）落 `ColumnDef.coll_clause`；
+    `ALTER TABLE … ALTER COLUMN TYPE typename COLLATE c [USING …]` 与
+    `ALTER TYPE … ALTER ATTRIBUTE … TYPE typename COLLATE c` 同落
+    `ColumnDef.coll_clause`（上游语法位置：`TYPE` 后、`USING`/`CASCADE`
+    前）。
+  - canonical：VARIADIC 渲染在末位实参前（`f(VARIADIC x)` /
+    `f(a, VARIADIC b)`）；命名实参统一 `name => value`（`:=` 与 `=>` 同
+    AST，`FuncName` 引号口径）；`COLLATE c` 按既有排序规则渲染（引用形态
+    `"C"` 经词法器 downcase 归 `c`）；`ALTER COLUMN TYPE`/`ALTER ATTRIBUTE`
+    的 COLLATE 渲染在类型后、`USING`/`CASCADE` 前。
+- **IDENTITY 序列选项（1 条）**：
+  `OptParenthesizedSeqOptList: '(' SeqOptList ')'` 直译 `$$ = $2`（去拒绝）；
+  `ColConstraintElem: GENERATED generated_when AS IDENTITY_P
+  OptParenthesizedSeqOptList` 落 `Constraint.options`（helper
+  `identity_constraint`，复用片 20 `SeqOptElem` 的 `DefElem` 列表）；
+  `ALTER TABLE … ADD GENERATED … AS IDENTITY (…)` 既有 helper 同步生效。
+  canonical：`GENERATED {ALWAYS|BY DEFAULT} AS IDENTITY (START 1 INCREMENT
+  2 NO MINVALUE MAXVALUE 100 CACHE 5 CYCLE)`（`START WITH`/`INCREMENT BY`
+  归一短形）；`ALTER TABLE … ADD GENERATED … AS IDENTITY (…)` 同面。
+- **SECURITY LABEL 可达对象补齐（3 条 + 同族审计）**：
+  复核 REL_16_16 `SecLabelStmt` 语法可达集（`object_type_any_name` ×13 +
+  `COLUMN` + `object_type_name` ×12 + `TYPE`/`DOMAIN`/函数族/`LARGE
+  OBJECT`），补齐 `sec_label` 白名单遗漏的 6 个对象：
+  `OBJECT_EXTENSION` / `OBJECT_FOREIGN_TABLE` / `OBJECT_SUBSCRIPTION`（3 条
+  oracle 缺口）与同族可达的 `OBJECT_CONVERSION` / `OBJECT_STATISTIC_EXT` /
+  `OBJECT_PUBLICATION`；`sec_label` 仅对语法不可达的未知对象保留防御拒绝。
+  canonical 按对象形状还原：any_name 族（`FOREIGN TABLE`/`CONVERSION`/
+  `STATISTICS`）与裸名族（`EXTENSION`/`PUBLICATION`/`SUBSCRIPTION`）。
+- **DROP RULE（1 条）**：
+  `DROP object_type_name_on_any_name … ON any_name` 两门（含 `IF EXISTS`）
+  扩容 `ObjectType::Rule`（门文案更新为 `only DROP TRIGGER/POLICY/RULE is
+  supported for table-attached object types`）；复用 `drop_on_any_name`
+  构造 `DropStmt{remove_type: OBJECT_RULE, objects:
+  [List(表名段…, 规则名)], behavior}`；canonical `DROP RULE [IF EXISTS]
+  r ON tbl [CASCADE]`（`RESTRICT` 省略）。
+- **storage parameters 两处 + 共享面审计（2 条）**：
+  - `opt_reloptions: WITH reloptions` 直译 `$$ = $2`；共享消费面全部接通：
+    `CREATE TABLESPACE … LOCATION 'p' WITH (…)`（`CreateTableSpaceStmt.options`）、
+    `CREATE INDEX … WITH (…)`（`IndexStmt.options`，canonical 位于
+    `NULLS NOT DISTINCT` 后、`TABLESPACE`/`WHERE` 前）、`CREATE VIEW …
+    WITH (…)`（`ViewStmt.options`）、`CREATE MATERIALIZED VIEW … WITH (…)`
+    （`IntoClause.options`）；
+  - 约束级 `opt_definition` 五臂守门移除（列级 `UNIQUE`/`PRIMARY KEY` +
+    表级 `UNIQUE`/`PRIMARY KEY`/`EXCLUDE`），`Constraint.options` 直落
+    `DefElem` 列表（列级 helper `column_constraint_unique_pk` 同时按上游
+    填 `indexspace`）；canonical 在约束尾部、`USING INDEX TABLESPACE`
+    前渲染 `WITH (…)`；`EXCLUDE` 在排除元素表后、`USING INDEX TABLESPACE`/
+    `WHERE` 前渲染；
+  - 同步放开 `AlterTableCmd::AddIdentity` 的 `c.options` 渲染（原守门）。
+- **ALTER EXTENSION 冷对象（1 条）**：
+  `alter_extension_contents_build` 移除对 `OBJECT_FOREIGN_TABLE`/
+  `OBJECT_CONVERSION` 的精确拒绝（仅 `Unknown` 防御拒绝保留）；
+  `object_type_any_name` 两臂 `ADD|DROP FOREIGN TABLE|CONVERSION any_name`
+  直译落 `AlterExtensionContentsStmt{object: Node::List(any_name)}`；
+  canonical 补 `FOREIGN TABLE`/`CONVERSION` 关键字与 any_name 渲染；同族
+  其余 13 形态已支持，无其他精确拒绝误拦 PG raw 接受面。
+- **保留拒绝 / 不静默**：未知对象类型防御分支、`DROP CONVERSION`（属
+  DropStmt 另一门，非本片目标）、`CREATE INDEX IF NOT EXISTS`? 等既有
+  显式拒绝维持原样；`TODO(adapt)` = 0，无新增静默桩，无静默丢标志。
+- **验证**：新增 `tests/pg_oracle_gaps_pa8_roundtrip.rs`（9 用例 + 1 ignored
+  栈探针：11 条原句、各族正例/负例 span、AST 形状、canonical unparse、
+  `PROBE_CASE=oracle_gaps PROBE_KB=64`）；12 个既有 golden 测试的旧拒绝
+  断言改为正例或更新到仍拒绝面；语料新增 33 条 canonical 形态 →
+  **1,818 条（checked 1,789 + gaps 29）**（11 条旧 gap 自动转 checked，
+  oracle 缺口 11 → 0、硬错位 0）；`parser_gen.rs` 147,511 → **147,453
+  行**，sha256 `7086634e…` → **`6f58182110fab90795546cbf02128e4a1de6baf0e1f448faa99ad3fc945ed6f9`**，
+  `TODO(adapt)` 0，`yyerror(` 315 → 302；`scripts/regen.sh --check pg`
+  字节一致；全量门禁 `bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo
+  test -p dendro-parse --no-fail-fast'` 83 个测试目标（82 套件 + doc-tests）
+  全绿（867 通过 / 0 失败 / 17 ignored）；PA9 帧恒定 64 KiB。
+
+## 5. 覆盖账本（2026-12-15 第三十六片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,453 行**，
+sha256 `6f58182110fab90795546cbf02128e4a1de6baf0e1f448faa99ad3fc945ed6f9`
+（上一片 147,511 行 sha `7086634e…`；片 34 为 147,498 行 sha `febecca0…`；
+PA9 后基线 147,438 行 sha `1182d0b6…`）；`yyerror(` **302**
+（第三十六片移除 14 条旧拒绝臂：VARIADIC ×2、命名实参 ×2、
+`opt_collate_clause` ×2、IDENTITY 序列选项 ×2、`opt_reloptions` ×1、
+约束级 `WITH` 守门 ×5；新增 1 条 `type modifier cannot have parameter
+name` 上游同文案拒绝；净 −13）；其中 **0 条 `TODO(adapt)` 桩**（第三十二片
 66 → 0，维持 0）；可达静默桩维持 **0**（PA8「无静默桩」契约）。
-第三十四片无 TODO 桩转正；8 条旧拒绝臂转直译并新增 recursive 视图
-CHECK OPTION 专属拒绝文案；语料 +15 条（全部 checked），checked 1,719 →
-**1,736**，gaps 40 → **38**（2 条旧 gap——`CREATE TABLE t (a INTEGER) WITH
-(fillfactor = 70)` 与 `CREATE VIEW v3 AS SELECT 1 WITH CHECK OPTION`——转
-checked）。committed regress 快照 2,516 条/65 缺口的临时副本实测
-**56（−9）**、硬错位 0（快照按约束未改，orchestrator 重生成）。
+第三十六片无 TODO 桩转正；14 条旧拒绝臂转直译 + DROP on_any_name 门文案
+扩容 RULE；语料 1,785 → **1,818 条**（+33 全部 checked），checked 1,745 →
+**1,789**，gaps 40 → **29**（11 条旧 gap 转 checked）；oracle 1,785 条：
+双接受 1,730 → **1,741**、双拒绝 29（exact 22 / generic 7 / mismatch 0）、
+分析层 15（接受 15）、**本仓缺口 11 → 0**、硬错位 0；regress 2,516 条维持
+双接受 2,455 / 双拒绝 55（exact 55）/ 分析层 6（接受 6）/ 缺口 0 / 硬错位 0
+（committed 快照未改，orchestrator 重生成）。
+（上一片记录：第三十四片 DROP TYPE/DOMAIN + 表级 `OptWith` + VIEW CHECK
+OPTION：parser_gen 147,495 → 147,498 行 sha `d7cb91d4…` → `febecca0…`，
+`yyerror(` 320 → 314，语料 1,759 → 1,774 条 checked 1,719 → 1,736 gaps
+40 → 38；第三十五片 `ParamRef`：147,498 → 147,511 行 sha `7086634e…`，
+语料 1,785 条 checked 1,745 gaps 40。）
 第三十一片改写 **72 条桩转正 + 1 条拒绝臂移除（`table_ref` TABLESAMPLE）+ 10 条
 `stmt:` 门改节点门**（逐臂要点见 §4.31；分族对账——COMMENT ON 族 25：
 CommentStmt 18/object_type_any_name ×2/object_type_name_on_any_name ×1/
@@ -4147,7 +4264,7 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条 + 第三十二片 57 条 + 第三十三片 0 条 TODO + 第三十四片 8 条旧拒绝转直译）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条 + 第三十二片 57 条 + 第三十三片 0 条 TODO + 第三十四片 8 条旧拒绝转直译 + 第三十六片 14 条旧拒绝转直译）
 
 第三十四片无 TODO 桩转正（维持 0）；8 条旧拒绝臂转直译：`DropStmt` `TYPE`/`DOMAIN` ×4、`OptWith` ×1、`opt_check_option` ×3（recursive 视图专属文案 2 处新增 yyerror；`yyerror(` 净 320 → 314；语料 +15 条、checked 1,719 → 1,736、gaps 40 → 38）。
 
@@ -5262,6 +5379,12 @@ D-41）。
 | `CreateConversionStmt` | `CREATE [DEFAULT] CONVERSION name FOR 'from' TO 'to' FROM func` | 第三十二片；单引号字面量 + any_name 点分还原 |
 | `AlterTableStmt` 新宿主 | `ALTER SEQUENCE\|VIEW\|MATERIALIZED VIEW\|FOREIGN TABLE [IF EXISTS] rel <cmd>[, …]` | 第三十二片；`alter_cmd_sql` 补齐 23 个新 subtype（SET STATISTICS / reloptions / COMPRESSION / IDENTITY / CONSTRAINT / INHERIT / OF / OWNER / ACCESS METHOD / TABLESPACE / OPTIONS 等） |
 | `ColumnDef.compression` | 列定义追加 `COMPRESSION <mode>`（`DEFAULT` 归一 `"default"`） | 第三十二片；`column_compression` 转直译 |
+| `NamedArgExpr` / VARIADIC `FuncCall` | `name => value`（`:=` 同 AST 归一 `=>`）/ `f(…, VARIADIC x)` | 第三十六片；VARIADIC 标记渲染在末位实参前 |
+| `ColumnDef.coll_clause`（TableFuncElement / ALTER COLUMN TYPE / ALTER ATTRIBUTE TYPE） | `… COLLATE c` | 第三十六片；`opt_collate_clause` 直译，ALTER 位于类型后、`USING`/`CASCADE` 前 |
+| `Constraint` IDENTITY 序列选项 / `ADD GENERATED … AS IDENTITY (…)` | `GENERATED … AS IDENTITY (START 1 INCREMENT 2 …)` | 第三十六片；复用 `seq_option_sql` |
+| `CreateTableSpaceStmt` / `IndexStmt` / `ViewStmt` / `IntoClause.options` | `WITH (k = v, …)` | 第三十六片；`opt_reloptions` 直译，INDEX 位于 `NULLS NOT DISTINCT` 后、`TABLESPACE`/`WHERE` 前 |
+| 约束级 `Constraint.options` | `UNIQUE (a) WITH (…) [USING INDEX TABLESPACE ts]` | 第三十六片；UNIQUE/PK/EXCLUDE 五臂 `opt_definition` 直译 |
+| `SecLabelStmt` 冷对象 / `DropStmt` RULE / `AlterExtensionContentsStmt` FOREIGN TABLE·CONVERSION | `SECURITY LABEL …` / `DROP RULE … ON …` / `ALTER EXTENSION … ADD\|DROP FOREIGN TABLE\|CONVERSION …` | 第三十六片；6 个可达对象补齐 + 同族审计 |
 
 ## 6. 新增规则的验证清单
 
@@ -5273,7 +5396,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十二片后 = 0，第三十四片维持 0；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十二片后 = 0，第三十六片维持 0；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -5344,4 +5467,7 @@ PROBE_CASE=dml_lex PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 c
 # 37) 第三十四片 golden（regress 缺口收口：DROP TYPE/DOMAIN / 表级 WITH (reloptions) / VIEW WITH CHECK OPTION + 负例 span + 保留拒绝面；PA9 栈探针 drop_rest 64 KiB；默认 2 MiB 栈，无 RUST_MIN_STACK）
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_drop_rest_pa8_roundtrip'
 PROBE_CASE=drop_rest PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_drop_rest_pa8_roundtrip stack_frame_probe -- --ignored --exact'
+# 38) 第三十六片 golden（oracle 缺口 11 条逐族转正：VARIADIC/命名实参/函数表与 ALTER COLUMN TYPE COLLATE/IDENTITY 序列选项/SECURITY LABEL 6 对象/DROP RULE/TABLESPACE·INDEX·VIEW·约束 WITH/ALTER EXTENSION FOREIGN TABLE·CONVERSION + 负例 span + 64 KiB 栈探针；默认 2 MiB 栈，无 RUST_MIN_STACK）
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_oracle_gaps_pa8_roundtrip'
+PROBE_CASE=oracle_gaps PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_oracle_gaps_pa8_roundtrip stack_frame_probe -- --ignored --exact'
 ```

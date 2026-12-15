@@ -618,16 +618,14 @@ fn malformed_expression_spans() {
 #[test]
 fn explicit_rejects_for_unsupported_expression_forms() {
     // FILTER / OVER / WITHIN GROUP / 聚合 DISTINCT 自第十二片起支持
-    // （细节见 tests/pg_window_roundtrip.rs）；VARIADIC 仍显式拒绝。
+    // （细节见 tests/pg_window_roundtrip.rs）；VARIADIC 实参与命名实参
+    // 自第三十六片起直译（详情见 tests/pg_oracle_gaps_pa8_roundtrip.rs）。
     parse("SELECT f(x) FILTER (WHERE y)").expect("FILTER should parse");
     parse("SELECT f(x) OVER (PARTITION BY y)").expect("OVER should parse");
     parse("SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x)")
         .expect("WITHIN GROUP should parse");
     parse("SELECT f(DISTINCT x)").expect("aggregate DISTINCT should parse");
-
-    let (msg, start, end) = syntax_error("SELECT f(VARIADIC x)");
-    assert_eq!(msg, "VARIADIC function arguments are not supported");
-    assert_eq!((start, end), (9, 17));
+    parse("SELECT f(VARIADIC x)").expect("VARIADIC should parse");
 
     // SQL 特殊函数自第十六片起直译子集（COALESCE/NULLIF/GREATEST/LEAST/
     // EXTRACT/SUBSTRING/TRIM/POSITION/OVERLAY，见
@@ -640,9 +638,8 @@ fn explicit_rejects_for_unsupported_expression_forms() {
     // tests/pg_cte_subquery_roundtrip.rs。
     parse("SELECT a IN (SELECT 1)").expect("IN subquery should parse");
 
-    // 命名实参。
-    let (msg, _, _) = syntax_error("SELECT f(a => 1)");
-    assert_eq!(msg, "named function arguments are not supported");
+    // 命名实参（自第三十六片起直译）。
+    parse("SELECT f(a => 1)").expect("named arg should parse");
 
     // 仍未翻译的 a_expr 运算符/谓词族继续显式拒绝。
     // （`^` / `IS TRUE` 族 / `::` / CASE / CAST 已自第十一片直译；

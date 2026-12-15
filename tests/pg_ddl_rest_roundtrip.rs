@@ -610,9 +610,8 @@ fn rejects_with_spans() {
     // tests/pg_drop_rest_pa8_roundtrip.rs）。
     assert_canonical_roundtrip("CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)");
 
-    // INDEX 的 WITH (storage parameters) 仍走 opt_reloptions 门拒绝。
-    let (msg, _, _) = syntax_error("CREATE INDEX i ON t (a) WITH (fillfactor = 70)");
-    assert_eq!(msg, "WITH storage parameters are not supported");
+    // INDEX 的 WITH (storage parameters) 自第三十六片起直译。
+    assert_canonical_roundtrip("CREATE INDEX i ON t (a) WITH (fillfactor = 70)");
 
     // UNIQUE/PRIMARY KEY NOT VALID / NO INHERIT（processCASbits 镜像）。
     let (msg, s, e) = syntax_error("CREATE TABLE t (a INTEGER, UNIQUE (a) NOT VALID)");

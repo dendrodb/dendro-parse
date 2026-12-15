@@ -419,10 +419,12 @@ fn unsupported_from_forms_stay_rejected_inside_joins() {
     parse("SELECT * FROM t TABLESAMPLE system (1)").expect("TABLESAMPLE should parse");
     parse("SELECT * FROM t JOIN XMLTABLE('/r' PASSING 1 COLUMNS a TEXT) x ON TRUE")
         .expect("XMLTABLE join operand should parse");
-    let (msg, _, _) = syntax_error(
-        "SELECT * FROM t JOIN f() AS (a INTEGER COLLATE \"C\") x ON TRUE",
+    let t = parse("SELECT * FROM t JOIN f() AS x (a INTEGER COLLATE c) ON TRUE")
+        .expect("function table column COLLATE should parse");
+    assert_eq!(
+        unparse(&t),
+        "SELECT * FROM t JOIN f() AS x (a INTEGER COLLATE c) ON TRUE"
     );
-    assert_eq!(msg, "ALTER COLUMN TYPE COLLATE is not supported");
 
     parse("SELECT * FROM (SELECT 1) s").expect("FROM subquery should parse");
     parse("SELECT * FROM t JOIN (SELECT 1) s ON TRUE")

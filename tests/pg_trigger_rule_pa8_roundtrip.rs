@@ -423,14 +423,20 @@ fn negatives_and_kept_rejects_with_spans() {
     let (msg, _, _) = syntax_error("ALTER TRIGGER t1 ON my_table OWNER TO r1");
     assert!(msg.starts_with("syntax error"), "{msg}");
 
-    // 3. 表挂对象的 DROP 放行 TRIGGER（第二十六片）与 POLICY（第二十七片）；
-    //    RULE 仍精确拒绝。
-    let (msg, s, e) = syntax_error("DROP RULE r1 ON my_table");
+    // 3. 表挂对象的 DROP 放行 TRIGGER（第二十六片）、POLICY（第二十七片）
+    //    与 RULE（第三十六片）。
+    let t = roundtrip_canonical("DROP RULE r1 ON my_table");
+    let Node::DropStmt(d) = stmt(&t) else {
+        panic!("expected DropStmt");
+    };
+    assert_eq!(d.remove_type, ObjectType::Rule);
     assert_eq!(
-        msg,
-        "only DROP TRIGGER/POLICY is supported for table-attached object types"
+        d.objects,
+        vec![Node::List(vec![
+            Node::String("my_table".into()),
+            Node::String("r1".into())
+        ])]
     );
-    assert_eq!((s, e), (5, 9));
 
     // 4. FUNCTION/MATERIALIZED VIEW 的 DEPENDS ON EXTENSION 自第三十一片
     //    转正（tests/pg_objects_final_pa8_roundtrip.rs）；仍拒绝的 ALTER

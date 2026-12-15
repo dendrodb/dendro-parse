@@ -1303,8 +1303,8 @@ if !matches!(node, ast::Node::CreateStatsStmt(_)) {
 $$ = node;
 }
 			| CreateTableSpaceStmt {
-// 第二十八片起直译（OWNER/LOCATION 全形；WITH (reloptions) 维持
-// opt_reloptions 门既有拒绝）。
+// 第二十八片起直译（OWNER/LOCATION 全形）；第三十六片起
+// WITH (reloptions) 随 opt_reloptions 直译。
 let node: ast::Node = $1;
 if !matches!(node, ast::Node::CreateTableSpaceStmt(_)) {
     yyerror(&yyflocs[(1) - 1], "CREATE TABLESPACE is not supported");
@@ -3595,17 +3595,13 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					def->location = @3;
 // C: 					$$ = (Node *) n;
 let coll_clause: ast::Node = $7;
-if !coll_clause.is_empty() {
-    yyerror(&yyflocs[(7) - 1], "ALTER COLUMN TYPE COLLATE is not supported");
-    YYERROR();
-}
 let using_expr: ast::Node = $8;
 // $3 只可消费一次：先绑定（fork skeleton 的取值语义）。
 let colname: String = $3;
 let mut def = ast::ColumnDef::default();
 def.colname = colname.clone();
 def.type_name = Some(*$6);
-def.coll_clause = Box::new(ast::Node::Empty);
+def.coll_clause = Box::new(coll_clause);
 def.raw_default = Box::new(using_expr);
 def.location = @3.first as i32;
 let mut n = ast::AlterTableCmd::default();
@@ -4161,9 +4157,7 @@ opt_collate_clause:
 // C: 					n->collname = $2;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-yyerror(&yyflocs[(1) - 1], "ALTER COLUMN TYPE COLLATE is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+$$ = crate::dialect::pg::actions::collate_clause(&mut yyframe, 2, (@1).first as i32);
 }
 			| /* EMPTY */				{
 // C:  $$ = NULL;
@@ -4234,8 +4228,7 @@ $$ = $2;
 
 opt_reloptions:		WITH reloptions					{
 // C:  $$ = $2;
-yyerror(&yyflocs[(1) - 1], "WITH storage parameters are not supported");
-YYERROR();
+$$ = $2;
 }
 			 |		/* EMPTY */						{
 // C:  $$ = NIL;
@@ -5552,20 +5545,8 @@ $$ = ast::Node::Constraint(Box::new(c));
 // C: 					n->indexspace = $4;
 // C: 					$$ = (Node *) n;
 let nulls_distinct: bool = $2;
-let opts: Vec<ast::Node> = $3;
-if !opts.is_empty() {
-    yyerror(&yyflocs[(3) - 1], "WITH storage parameters are not supported");
-    YYERROR();
-}
-let mut c = ast::Constraint::default();
-c.contype = ast::ConstrType::Unique;
-c.location = @1.first as i32;
-c.nulls_not_distinct = !nulls_distinct;
-c.keys = Vec::new();
-c.options = opts;
-c.indexname = None;
-c.indexspace = None;
-$$ = ast::Node::Constraint(Box::new(c));
+$$ = crate::dialect::pg::actions::column_constraint_unique_pk(
+    &mut yyframe, false, nulls_distinct, 3, 4, @1.first as i32);
 }
 			| PRIMARY KEY opt_definition OptConsTableSpace
 				{
@@ -5579,19 +5560,8 @@ $$ = ast::Node::Constraint(Box::new(c));
 // C: 					n->indexname = NULL;
 // C: 					n->indexspace = $4;
 // C: 					$$ = (Node *) n;
-let opts: Vec<ast::Node> = $3;
-if !opts.is_empty() {
-    yyerror(&yyflocs[(3) - 1], "WITH storage parameters are not supported");
-    YYERROR();
-}
-let mut c = ast::Constraint::default();
-c.contype = ast::ConstrType::Primary;
-c.location = @1.first as i32;
-c.keys = Vec::new();
-c.options = opts;
-c.indexname = None;
-c.indexspace = None;
-$$ = ast::Node::Constraint(Box::new(c));
+$$ = crate::dialect::pg::actions::column_constraint_unique_pk(
+    &mut yyframe, true, true, 3, 4, @1.first as i32);
 }
 			| CHECK '(' a_expr ')' opt_no_inherit
 				{
@@ -5643,19 +5613,8 @@ $$ = ast::Node::Constraint(Box::new(c));
 // C: 					n->options = $5;
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-let when_code: i64 = $2;
-let options: Vec<ast::Node> = $5;
-// 序列选项（START/INCREMENT/CACHE/…）未建模：非空即显式拒绝，不静默丢。
-if !options.is_empty() {
-    yyerror(&yyflocs[(5) - 1], "identity sequence options are not supported");
-    YYERROR();
-}
-let mut c = ast::Constraint::default();
-c.contype = ast::ConstrType::Identity;
-c.generated_when = char::from_u32(when_code as u32).unwrap_or('\0');
-c.options = Vec::new();
-c.location = @1.first as i32;
-$$ = ast::Node::Constraint(Box::new(c));
+$$ = crate::dialect::pg::actions::identity_constraint(
+    &mut yyframe, 2, 5, @1.first as i32);
 }
 			| GENERATED generated_when AS '(' a_expr ')' STORED
 				{
@@ -5985,13 +5944,6 @@ match crate::dialect::pg::actions::constraint_check(&mut yyframe, 3, 5, (@1).fir
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
 let nulls_distinct: bool = $2;
-/* opt_definition 的 WITH (storage parameters) 保持精确拒绝（上游同文案；
- * 第二十九片起 opt_definition 转直译，约束侧由本臂守门）。 */
-let opts_guard: Vec<ast::Node> = $7;
-if !opts_guard.is_empty() {
-    yyerror(&yyflocs[(7) - 1], "WITH storage parameters are not supported");
-    YYERROR();
-}
 match crate::dialect::pg::actions::constraint_unique_pk(
     &mut yyframe, false, nulls_distinct, 4, 6, 7, 8, 9, (@1).first as i32,
 ) {
@@ -6045,13 +5997,6 @@ match crate::dialect::pg::actions::constraint_using_index(
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-/* opt_definition 的 WITH (storage parameters) 保持精确拒绝（上游同文案；
- * 第二十九片起 opt_definition 转直译，约束侧由本臂守门）。 */
-let opts_guard: Vec<ast::Node> = $7;
-if !opts_guard.is_empty() {
-    yyerror(&yyflocs[(7) - 1], "WITH storage parameters are not supported");
-    YYERROR();
-}
 match crate::dialect::pg::actions::constraint_unique_pk(
     &mut yyframe, true, true, 4, 6, 7, 8, 9, (@1).first as i32,
 ) {
@@ -6108,13 +6053,6 @@ match crate::dialect::pg::actions::constraint_using_index(
 // C: 								   &n->deferrable, &n->initdeferred, NULL,
 // C: 								   NULL, yyscanner);
 // C: 					$$ = (Node *) n;
-/* opt_definition 的 WITH (storage parameters) 保持精确拒绝（上游同文案；
- * 第二十九片起 opt_definition 转直译，约束侧由本臂守门）。 */
-let opts_guard: Vec<ast::Node> = $7;
-if !opts_guard.is_empty() {
-    yyerror(&yyflocs[(7) - 1], "WITH storage parameters are not supported");
-    YYERROR();
-}
 match crate::dialect::pg::actions::constraint_exclude(
     &mut yyframe, 2, 4, 6, 7, 8, 9, 10, (@1).first as i32,
 ) {
@@ -7053,10 +6991,7 @@ $$ = Vec::new();
 
 OptParenthesizedSeqOptList: '(' SeqOptList ')'		{
 // C:  $$ = $2;
-// 序列选项（START/INCREMENT/CACHE/CYCLE/…）未建模：显式拒绝，不静默丢。
-yyerror(&yyflocs[(1) - 1], "identity sequence options are not supported");
-YYERROR();
-$$ = Vec::new();
+$$ = $2;
 }
 			| /*EMPTY*/								{
 // C:  $$ = NIL;
@@ -10031,10 +9966,13 @@ $$ = ast::Node::DropStmt(Box::new(n));
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 // 第二十六片起支持 DROP TRIGGER … ON …；第二十七片起 DROP POLICY …
-// ON … 转正；RULE 仍显式拒绝。
+// ON … 转正；第三十六片起 DROP RULE … ON … 转正。
 let obj_type: ast::ObjectType = $2;
-if !matches!(obj_type, ast::ObjectType::Trigger | ast::ObjectType::Policy) {
-    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER/POLICY is supported for table-attached object types");
+if !matches!(
+    obj_type,
+    ast::ObjectType::Trigger | ast::ObjectType::Policy | ast::ObjectType::Rule
+) {
+    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER/POLICY/RULE is supported for table-attached object types");
     YYERROR();
 }
 $$ = crate::dialect::pg::actions::drop_on_any_name(&mut yyframe, obj_type, 3, 5, false, 6);
@@ -10051,8 +9989,11 @@ $$ = crate::dialect::pg::actions::drop_on_any_name(&mut yyframe, obj_type, 3, 5,
 // C: 					n->concurrent = false;
 // C: 					$$ = (Node *) n;
 let obj_type: ast::ObjectType = $2;
-if !matches!(obj_type, ast::ObjectType::Trigger | ast::ObjectType::Policy) {
-    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER/POLICY is supported for table-attached object types");
+if !matches!(
+    obj_type,
+    ast::ObjectType::Trigger | ast::ObjectType::Policy | ast::ObjectType::Rule
+) {
+    yyerror(&yyflocs[(2) - 1], "only DROP TRIGGER/POLICY/RULE is supported for table-attached object types");
     YYERROR();
 }
 $$ = crate::dialect::pg::actions::drop_on_any_name(&mut yyframe, obj_type, 5, 7, true, 8);
@@ -10183,8 +10124,7 @@ $$ = ast::ObjectType::Conversion;
 }
 			| STATISTICS							{
 // C:  $$ = OBJECT_STATISTIC_EXT;
-/* 第二十八片：DROP STATISTICS 转正；SECURITY LABEL 白名单不含本对象
- * （sec_label 门精确拒绝，AST 镜像无条件）。 */
+/* 第二十八片：DROP STATISTICS 转正；第三十六片起 SECURITY LABEL 也直译。 */
 $$ = ast::ObjectType::StatisticExt;
 }
 			| TEXT_P SEARCH PARSER					{
@@ -10635,8 +10575,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(5) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10656,8 +10596,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10678,8 +10618,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(5) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10699,8 +10639,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10720,8 +10660,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10741,8 +10681,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10762,8 +10702,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10783,8 +10723,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10804,8 +10744,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -10825,8 +10765,8 @@ $$ = match crate::dialect::pg::actions::sec_label(
 ) {
     Some(n) => n,
     None => {
-        // 对象类型白名单外的形态（FOREIGN TABLE/CONVERSION/STATISTICS/
-        // EXTENSION/PUBLICATION/SUBSCRIPTION）本片未译：显式拒绝，不静默丢。
+        // 语法不可达的未知对象类型（sec_label 白名单已覆盖全部可达集）：
+        // 显式拒绝，不静默丢。
         yyerror(&yyflocs[(1) - 1], "SECURITY LABEL is not supported for this object type");
         YYERROR();
         ast::Node::Empty
@@ -12673,8 +12613,8 @@ opt_definition:
 			WITH definition							{
 // C:  $$ = $2;
 /* 第二十九片起直译（PUBLICATION/SUBSCRIPTION 的 WITH (opts) 复用通道）；
- * 约束侧（UNIQUE/PRIMARY KEY/EXCLUDE 共享本规则）由各约束动作
- * 以上游同文案精确拒绝（WITH storage parameters）。 */
+ * 第三十六片起约束侧（UNIQUE/PRIMARY KEY/EXCLUDE 共享本规则）同样直译——
+ * 选项落入 Constraint.options，canonical 在约束尾部渲染 WITH (…)。 */
 $$ = crate::dialect::pg::actions::take_list(&mut yyframe, 2);
 }
 			| /*EMPTY*/								{
@@ -20748,8 +20688,8 @@ TableFuncElement:	ColId Typename opt_collate_clause
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-// 列定义表元素（函数表 `AS (c type, …)` 的列）；COLLATE 形态由
-// opt_collate_clause 的既有显式拒绝拦截（见账本 §5.1.1）。
+// 列定义表元素（函数表 `AS (c type, …)` 的列）；COLLATE 直落
+// `ColumnDef.coll_clause`（opt_collate_clause 第三十六片直译）。
 let colname: String = $1;
 let type_name: ast::TypeName = *$2;
 let coll_clause: ast::Node = $3;
@@ -23489,9 +23429,7 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->agg_order = $5;
 // C: 					$$ = (Node *) n;
 
-  // VARIADIC 实参未翻译：显式拒绝（不静默丢标志）。
-  yyerror(&yyflocs[(3) - 1], "VARIADIC function arguments are not supported");
-  YYERROR();
+$$ = crate::dialect::pg::actions::func_call_variadic_first(&mut yyframe, 1, 4, 5, @1.first as i32);
 }
 			| func_name '(' func_arg_list ',' VARIADIC func_arg_expr opt_sort_clause ')'
 				{
@@ -23504,9 +23442,7 @@ $$ = ast::Node::FuncCall(call);
 // C: 					n->agg_order = $7;
 // C: 					$$ = (Node *) n;
 
-  // VARIADIC 实参未翻译：显式拒绝（不静默丢标志）。
-  yyerror(&yyflocs[(5) - 1], "VARIADIC function arguments are not supported");
-  YYERROR();
+$$ = crate::dialect::pg::actions::func_call_variadic_rest(&mut yyframe, 1, 3, 6, 7, @1.first as i32);
 }
 			| func_name '(' ALL func_arg_list opt_sort_clause ')'
 				{
@@ -25618,9 +25554,7 @@ $$ = $1;
 // C: 					na->location = @1;
 // C: 					$$ = (Node *) na;
 
-  // 命名实参（NamedArgExpr）未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "named function arguments are not supported");
-  YYERROR();
+$$ = crate::dialect::pg::actions::named_arg_expr(&mut yyframe, 1, 3, @1.first as i32);
 }
 			| param_name EQUALS_GREATER a_expr
 				{
@@ -25633,9 +25567,7 @@ $$ = $1;
 // C: 					na->location = @1;
 // C: 					$$ = (Node *) na;
 
-  // 命名实参（NamedArgExpr，`=>` 写法）未翻译：显式拒绝。
-  yyerror(&yyflocs[(2) - 1], "named function arguments are not supported");
-  YYERROR();
+$$ = crate::dialect::pg::actions::named_arg_expr(&mut yyframe, 1, 3, @1.first as i32);
 }
 		;
 
@@ -26753,10 +26685,20 @@ $$ = ast::make_string_const_cast(sval, @2.first as i32, t);
 // C: 					$$ = makeStringConstCast($6, @6, t);
 
 // 带类型修饰符的通用类型化字面量（`text(10) 'x'`）：typmods 直接取参数列表；
-// NamedArgExpr 在 func_arg_list 动作里已拒绝，ORDER BY 在此拒绝。
+// 上游在此拒绝 NamedArgExpr（位置 = arg->location）与 ORDER BY（@4）。
 let names: Vec<ast::Node> = $1;
 let typmods: Vec<ast::Node> = $3;
 let sort: Vec<ast::Node> = $4;
+for arg in &typmods {
+    if let ast::Node::NamedArgExpr(na) = arg {
+        let mut errloc = yyflocs[(3) - 1];
+        let off = if na.location > 0 { na.location as usize } else { 0 };
+        errloc.first = off;
+        errloc.last = off;
+        yyerror(&errloc, "type modifier cannot have parameter name");
+        YYERROR();
+    }
+}
 if !sort.is_empty() {
     yyerror(&yyflocs[(4) - 1], "type modifier cannot have ORDER BY");
     YYERROR();

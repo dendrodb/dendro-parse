@@ -13,7 +13,8 @@
 //!   `ViewStmt.withCheckOption`：`NO_CHECK_OPTION=0` / `LOCAL=1` /
 //!   `CASCADED=2`；含 regress `WHERE (subquery)` 形态）；recursive 视图的
 //!   WITH CHECK OPTION 维持上游同文案精确拒绝；
-//! - 负例 span 与保留拒绝面（约束 WITH / INDEX WITH / TABLESPACE WITH）；
+//! - 负例 span；约束 WITH / INDEX WITH / TABLESPACE WITH 自第三十六片起
+//!   直译；
 //! - PA9 帧恒定 64 KiB 栈探针（`PROBE_CASE=drop_rest`）。
 //!
 //! canonical 化要点：`RESTRICT` 省略；`WITH CASCADED CHECK OPTION` 归一
@@ -316,19 +317,16 @@ fn negative_spans_and_retained_rejects() {
     assert_eq!(msg, "WITH CHECK OPTION not supported on recursive views");
     assert_eq!((s, e), (56, 79));
 
-    // 保留拒绝面：约束级 WITH (opt_definition 约束动作门) / INDEX 与
-    // TABLESPACE 的 opt_reloptions 仍维持原精确拒绝。
-    let (msg, s, e) =
-        syntax_error("CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))");
-    assert_eq!(msg, "WITH storage parameters are not supported");
-    assert_eq!((s, e), (38, 60));
-    let (msg, s, e) = syntax_error("CREATE INDEX i ON t (a) WITH (fillfactor = 70)");
-    assert_eq!(msg, "WITH storage parameters are not supported");
-    assert_eq!((s, e), (24, 28));
-    let (msg, s, e) =
-        syntax_error("CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)");
-    assert_eq!(msg, "WITH storage parameters are not supported");
-    assert_eq!((s, e), (43, 47));
+    // 约束级 WITH / INDEX WITH / TABLESPACE WITH 自第三十六片起直译
+    // （opt_definition / opt_reloptions；正例见
+    // tests/pg_oracle_gaps_pa8_roundtrip.rs）。
+    for src in [
+        "CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))",
+        "CREATE INDEX i ON t (a) WITH (fillfactor = 70)",
+        "CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)",
+    ] {
+        let _ = roundtrip_canonical(src);
+    }
 }
 
 // ------------------------------------------------------------ 栈探针（PA9）

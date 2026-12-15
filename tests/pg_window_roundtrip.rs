@@ -10,8 +10,8 @@
 //!   `agg_within_group` + `agg_order`、`agg_filter`、`over`；
 //! - roundtrip：canonical 文本 `parse -> unparse -> parse` 的 `ParseTree`
 //!   （含字节位置）与第一次完全同构，且 unparse 不动点；
-//! - 负例：语法错误 / 非法 frame 组合 / 互斥装饰子句，带明确文案；仍不支持的
-//!   `VARIADIC` / 命名实参保持显式拒绝。
+//! - 负例：语法错误 / 非法 frame 组合 / 互斥装饰子句，带明确文案；
+//!   `VARIADIC` / 命名实参自第三十六片起直译。
 
 use dendro_parse::pg::ast::{
     CoercionForm, Node, ParseTree, ResTarget, SelectStmt, SortBy, WindowDef,
@@ -368,20 +368,23 @@ fn negative_decoration_conflicts() {
 }
 
 #[test]
-fn negative_still_rejected() {
-    // 真不支持：VARIADIC / 命名实参继续显式拒绝。
-    let (msg, _) = syntax_error("SELECT f(VARIADIC x)");
-    assert!(msg.contains("VARIADIC function arguments are not supported"));
-    let (msg, _) = syntax_error("SELECT f(a => 1)");
-    assert!(msg.contains("named function arguments are not supported"));
+fn variadic_and_named_args_now_supported() {
+    // VARIADIC / 命名实参自第三十六片起直译（正例见
+    // tests/pg_oracle_gaps_pa8_roundtrip.rs）。
+    parse("SELECT f(VARIADIC x)").expect("VARIADIC should parse");
+    parse("SELECT f(a => 1)").expect("named arg should parse");
 }
 
 #[test]
-fn unsupported_manual_func_still_flagged() {
-    // 手工构造的 VARIADIC 节点 unparse 必须显式标记，不静默丢标志。
+fn manual_func_variadic_rendered() {
+    // 手工构造的 VARIADIC 节点 unparse 渲染末位 `VARIADIC` 实参；空实参
+    // 形态仍显式标记（不静默丢标志）。
+    let mut cr = dendro_parse::pg::ast::ColumnRef::default();
+    cr.fields = vec![Node::String("x".to_string())];
+    cr.location = -1;
     let mut f = dendro_parse::pg::ast::make_func_call(
         vec![Node::String("f".to_string())],
-        Vec::new(),
+        vec![Node::ColumnRef(cr)],
         CoercionForm::ExplicitCall,
         0,
     );
@@ -399,5 +402,5 @@ fn unsupported_manual_func_still_flagged() {
             0,
         ))],
     };
-    assert!(unparse(&tree).contains("/* unsupported"));
+    assert_eq!(unparse(&tree), "SELECT f(VARIADIC x)");
 }
