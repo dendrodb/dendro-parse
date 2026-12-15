@@ -14,7 +14,7 @@
 //!   选项 + ORDER BY/LIMIT 片）、`JOIN`/`INNER`/`LEFT`/`RIGHT`/`CROSS`/`OUTER`/
 //!   `ON`（JOIN 片）、`NATURAL`/`USING`/`STRAIGHT_JOIN`/`FULL`（JOIN 扩展片；
 //!   `FULL` 非保留字，仅在“表引用/ON 表达式之后 + 紧跟 `[OUTER] JOIN`”时
-//!   产出专用 token `fullJoin`，其余位置仍是 `full`）、仅用于显式拒绝的
+//!   产出专用 token `fullJoin` 供片 37 显式语法拒绝，其余位置仍是 `full`）、仅用于显式拒绝的
 //!   `LATERAL`、`GROUP`/`HAVING`/`WITH`/`ROLLUP`/`OVER`（GROUP BY/
 //!   HAVING 片；`OVER` 仅用于显式拒绝窗口）、`UNION`/`INTERSECT`/`EXCEPT` 与
 //!   `TABLE`/`VALUES`/`ROW`（集合运算片；后三者使 `TABLE`/`VALUES` 语句的
@@ -88,7 +88,8 @@ use super::parser_gen::{
     ge_, hexLit_,
     generated_, group_, hash_, having_, highPriority_, identifier_, ifKwd_, ignore_, in_, index_,
     inner_, insert_, intLit_, intType_, integerType_, intersect_, into_, is_, join_, key_, lateral_,
-    le_, left_, like_, limit_, lowPriority_, max_, min_, natural_, neqSynonym_, neq_, not_, null_,
+    le_, left_, like_, limit_, lowPriority_, max_, min_, natural_, national_, ncharType_,
+    neqSynonym_, neq_, not_, null_,
     nulleq_, offset_, on_, or_, order_, outer_, over_, partition_, primary_, quick_, references_,
     replace_, right_, rollup_, row_, selectKwd_, set_, signed_, straightJoin_, stringLit_, sum_,
     tableKwd_, textType_, then_, timeType_, timestampType_, trueKwd_, union_, unique_, unsigned_,
@@ -351,6 +352,12 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             // token，靠 `%prec lowerThanStringLitToken` 裁决）。
             ("CONVERT", convert_),
             ("CHAR", charType_),
+            // 片 37 MySQL 对齐：`NCHAR[(n)]` / `NATIONAL CHAR[(ACTER)]` 是
+            // MySQL 26.10 接受的 CAST/CONVERT 目标类型（NChar 产生式需
+            // 词法化为 UnReservedKeyword token；裸写仍经 UnReservedKeyword
+            // 作标识符）。
+            ("NCHAR", ncharType_),
+            ("NATIONAL", national_),
             ("SIGNED", signed_),
             ("UNSIGNED", unsigned_),
             ("DATE", dateType_),
@@ -1266,10 +1273,10 @@ impl<'a> MyLexer<'a> {
             .ok()
             .filter(|s| s.is_ascii())
             .map(|s| s.to_ascii_uppercase());
-        // JOIN 扩展片：`FULL` 是非保留字，`t1 FULL JOIN …` 在语法里会先成为
-        // 裸表别名（shift 胜出）。这里在“左侧表引用/ON 表达式已结束”的位置
-        // （标识符、`)`、字面量等）且随后紧跟 `[OUTER] JOIN` 时产出专用 token
-        // `fullJoin`（语法据此构造 `JoinType::FullJoin`）；`AS full` / 表名
+        // JOIN 扩展片 + 片 37 MySQL 对齐：`FULL` 是非保留字；这里在“左侧
+        // 表引用/ON 表达式已结束”的位置（标识符、`)`、字面量等）且随后紧跟
+        // `[OUTER] JOIN` 时产出专用 token `fullJoin`，语法据此显式拒绝
+        // FULL [OUTER] JOIN（MySQL 26.10 无该语法，1064）；`AS full` / 表名
         // `full` / 反引号 `` `FULL` `` 均不受影响（仍是非保留字 `full`）。
         if upper.as_deref() == Some("FULL") && ends_table_ref_or_condition(self.prev_sym) {
             if self.full_join_phrase_end().is_some() {

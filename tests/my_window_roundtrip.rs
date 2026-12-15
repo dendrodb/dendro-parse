@@ -134,12 +134,10 @@ fn canonical_window_forms_roundtrip() {
         "SELECT SUM(a) OVER w FROM t WINDOW w AS (PARTITION BY b ORDER BY c)",
         "SELECT SUM(a) OVER (w ORDER BY c) FROM t WINDOW w AS (PARTITION BY b)",
         "SELECT SUM(a) OVER w1, SUM(b) OVER w2 FROM t WINDOW w1 AS (PARTITION BY a), w2 AS (ORDER BY b)",
-        // 聚合 DISTINCT / ALL 与 FILTER。
+        // 聚合 DISTINCT / ALL（FILTER 自片 37 起按 MySQL 收紧为语法拒绝）。
         "SELECT COUNT(DISTINCT a) FROM t",
         "SELECT COUNT(DISTINCT a, b) FROM t",
         "SELECT SUM(DISTINCT a) FROM t",
-        "SELECT COUNT(*) FILTER (WHERE a > 0) FROM t",
-        "SELECT SUM(a) OVER (PARTITION BY b) FILTER (WHERE a > 0) FROM t",
         // 关键字函数（MOD 见非 canonical 测试）。
         "SELECT COALESCE(a, b, 1)",
         "SELECT IFNULL(a, b)",
@@ -218,22 +216,19 @@ fn aggregate_distinct_all_and_filter() {
     let t = parse_ok("SELECT SUM(DISTINCT a) FROM t");
     assert!(aggregate(field_expr(&t)).distinct);
 
-    let t = parse_ok("SELECT COUNT(*) FILTER (WHERE a > 0) FROM t");
-    let a = aggregate(field_expr(&t));
-    assert_eq!(a.f, "count");
-    assert!(a.args.len() == 1);
-    let filter = a.filter.as_deref().expect("filter");
-    match filter {
-        Expr::BinaryOperationExpr(b) => assert_eq!(b.op, Op::Gt),
-        other => panic!("expected Gt, got {other:?}"),
+    // 片 37 MySQL 对齐：MySQL 26.10 无任何 FILTER (WHERE …)（聚合/窗口
+    // 均 1064）；Syntax span = FILTER token。
+    for (sql, start, end) in [
+        ("SELECT COUNT(*) FILTER (WHERE a > 0) FROM t", 16, 22),
+        ("SELECT SUM(a) FILTER (WHERE a > 0) FROM t", 14, 20),
+        (
+            "SELECT SUM(a) OVER (PARTITION BY b) FILTER (WHERE a > 0) FROM t",
+            36,
+            42,
+        ),
+    ] {
+        assert_eq!(syntax_error(sql), (start, end), "wrong span for {sql:?}");
     }
-
-    // 窗口聚合的 FILTER（adapt 扩展：语法顺序为 OVER → FILTER）。
-    let t = parse_ok("SELECT SUM(a) OVER (PARTITION BY b) FILTER (WHERE a > 0) FROM t");
-    let w = window(field_expr(&t));
-    assert_eq!(w.name, "sum");
-    assert!(w.filter.is_some());
-    assert!(w.spec.partition_by.is_some());
 
     // COUNT(ALL a) / SUM(ALL a) 与无修饰同构（canonical 去掉 ALL）。
     let text = assert_stable("SELECT COUNT(ALL a) FROM t");

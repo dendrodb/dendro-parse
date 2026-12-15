@@ -141,18 +141,16 @@ fn insert_replace_priority() {
     assert_eq!(ins.priority, Priority::LowPriority);
     assert!(ins.select.is_some());
     assert_roundtrip(sql);
+
+    // 片 37 MySQL 对齐：REPLACE 不接受 HIGH_PRIORITY（1064；span = 优先级
+    // token）；DELAYED/LOW_PRIORITY 仍接受（见上）。
+    syntax_error("REPLACE HIGH_PRIORITY INTO t VALUES (1)", 8, 21);
 }
 
 #[test]
 fn update_priority_with_ignore_and_limit() {
-    let sql = "UPDATE HIGH_PRIORITY t SET a = 1 WHERE b = 2";
-    let parsed = parse_ok(sql);
-    let u = only_update(&parsed);
-    assert_eq!(u.priority, Priority::HighPriority);
-    assert!(!u.ignore_err);
-    assert_roundtrip(sql);
-
-    // canonical 顺序：UPDATE <priority> <IGNORE> tbl。
+    // canonical 顺序：UPDATE <priority> <IGNORE> tbl（MySQL 26.10 UPDATE 只
+    // 接受 LOW_PRIORITY）。
     let sql = "UPDATE LOW_PRIORITY IGNORE t SET a = 1";
     let parsed = parse_ok(sql);
     let u = only_update(&parsed);
@@ -160,12 +158,17 @@ fn update_priority_with_ignore_and_limit() {
     assert!(u.ignore_err);
     assert_roundtrip(sql);
 
-    let sql = "UPDATE DELAYED t SET a = 1 LIMIT 1";
+    let sql = "UPDATE LOW_PRIORITY t SET a = 1 LIMIT 1";
     let parsed = parse_ok(sql);
     let u = only_update(&parsed);
-    assert_eq!(u.priority, Priority::DelayedPriority);
+    assert_eq!(u.priority, Priority::LowPriority);
     assert!(u.limit.is_some());
     assert_roundtrip(sql);
+
+    // 片 37 MySQL 对齐：HIGH_PRIORITY/DELAYED 不是 MySQL 26.10 UPDATE
+    // 修饰词（1064；span = 优先级 token）。
+    syntax_error("UPDATE HIGH_PRIORITY t SET a = 1 WHERE b = 2", 7, 20);
+    syntax_error("UPDATE DELAYED t SET a = 1 LIMIT 1", 7, 14);
 }
 
 // ---------------------------------------------------------------------------
@@ -287,11 +290,9 @@ fn alter_modify_change_with_position() {
     // `MODIFY` 无 COLUMN 归一为 `MODIFY COLUMN`。
     assert_reparse_stable(sql);
 
-    let sql = "ALTER TABLE t MODIFY COLUMN IF EXISTS a INT NOT NULL";
-    let parsed = parse_ok(sql);
-    let a = only_alter(&parsed);
-    assert!(a.specs[0].if_exists);
-    assert_roundtrip(sql);
+    // 片 37 MySQL 对齐：MySQL 26.10 MODIFY/CHANGE COLUMN 不支持 IF EXISTS
+    // （1064；span = IF EXISTS）。
+    syntax_error("ALTER TABLE t MODIFY COLUMN IF EXISTS a INT NOT NULL", 28, 37);
 
     let sql = "ALTER TABLE t CHANGE COLUMN a b INT FIRST";
     let parsed = parse_ok(sql);
@@ -343,14 +344,16 @@ fn alter_drop_family() {
         assert_roundtrip(sql);
     }
 
-    // IF EXISTS 走 DropIndex；KEY 拼写同一节点（canonical 归一 DROP INDEX）。
-    let sql = "ALTER TABLE t DROP KEY IF EXISTS i";
+    // KEY 拼写同一节点（canonical 归一 DROP INDEX）；片 37：MySQL 26.10
+    // DROP INDEX/KEY 不支持 IF EXISTS（1064；span = IF EXISTS）。
+    let sql = "ALTER TABLE t DROP KEY i";
     let parsed = parse_ok(sql);
     let a = only_alter(&parsed);
     assert_eq!(a.specs[0].tp, AlterTableType::DropIndex);
-    assert!(a.specs[0].if_exists);
+    assert!(!a.specs[0].if_exists);
     assert_reparse_stable(sql);
-    assert_eq!(unparse(&parsed), "ALTER TABLE t DROP INDEX IF EXISTS i");
+    assert_eq!(unparse(&parsed), "ALTER TABLE t DROP INDEX i");
+    syntax_error("ALTER TABLE t DROP KEY IF EXISTS i", 23, 32);
 }
 
 #[test]
@@ -476,13 +479,9 @@ fn drop_index_on_table() {
     }
     assert_roundtrip(sql);
 
-    let sql = "DROP INDEX IF EXISTS i ON t";
-    let parsed = parse_ok(sql);
-    match only_stmt(&parsed) {
-        Statement::DropIndex(d) => assert!(d.if_exists),
-        other => panic!("expected DropIndex, got {other:?}"),
-    }
-    assert_roundtrip(sql);
+    // 片 37 MySQL 对齐：MySQL 26.10 DROP INDEX 不支持 IF EXISTS（1064；
+    // span = IF EXISTS）。
+    syntax_error("DROP INDEX IF EXISTS i ON t", 11, 20);
 }
 
 // ---------------------------------------------------------------------------

@@ -49,6 +49,13 @@ fn aggregate(e: &Expr) -> &AggregateFuncExpr {
     }
 }
 
+fn syntax_error(sql: &str) -> (usize, usize) {
+    match parse(sql) {
+        Err(ParseError::Syntax { span, .. }) => (span.start.offset, span.end.offset),
+        other => panic!("expected Syntax error for {sql:?}, got {other:?}"),
+    }
+}
+
 fn binary(e: &Expr) -> (Op, &Expr, &Expr, usize) {
     match e {
         Expr::BinaryOperationExpr(b) => (b.op, &b.l, &b.r, b.offset),
@@ -172,12 +179,15 @@ fn group_by_shapes_and_offsets() {
     }
     assert_roundtrip("SELECT a FROM t GROUP BY 1");
 
-    // 显式方向（上游 ByList 与 ORDER BY 共用，GROUP BY 也可带 ASC/DESC）。
-    let t = parse_ok("SELECT a FROM t GROUP BY a DESC");
-    let item = &group_by(&t).items[0];
-    assert!(item.desc);
-    assert!(!item.null_order);
-    assert_roundtrip("SELECT a FROM t GROUP BY a DESC");
+    // 片 37 MySQL 对齐：MySQL 26.10 的 GROUP BY 项不接受 ASC/DESC（1064）；
+    // Syntax span = 方向关键字。
+    for (sql, start, end) in [
+        ("SELECT a FROM t GROUP BY a DESC", 27, 31),
+        ("SELECT a FROM t GROUP BY a ASC", 27, 30),
+        ("SELECT a FROM t GROUP BY a DESC, b ASC", 27, 31),
+    ] {
+        assert_eq!(syntax_error(sql), (start, end), "wrong span for {sql:?}");
+    }
 
     // WITH ROLLUP。
     let t = parse_ok("SELECT a FROM t GROUP BY a WITH ROLLUP");

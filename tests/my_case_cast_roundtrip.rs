@@ -160,10 +160,10 @@ fn cast_types_and_defaults() {
         ("SELECT CAST(a AS UNSIGNED INT)", FieldTypeTp::Longlong, 22, 0, true),
         ("SELECT CAST(a AS CHAR)", FieldTypeTp::VarString, -1, -1, false),
         ("SELECT CAST(a AS CHAR(10))", FieldTypeTp::String, 10, -1, false),
-        ("SELECT CAST(a AS VARCHAR)", FieldTypeTp::Varchar, -1, -1, false),
-        ("SELECT CAST(a AS VARCHAR(5))", FieldTypeTp::Varchar, 5, -1, false),
-        ("SELECT CAST(a AS TEXT)", FieldTypeTp::Blob, -1, -1, false),
-        ("SELECT CAST(a AS TEXT(10))", FieldTypeTp::Blob, 10, -1, false),
+        // 片 37 MySQL 对齐：NCHAR[(n)] 在 MySQL 26.10 是合法 CAST 目标
+        // （AST 同 CHAR，canonical 归一 CHAR[(n)]）。
+        ("SELECT CAST(a AS NCHAR)", FieldTypeTp::VarString, -1, -1, false),
+        ("SELECT CAST(a AS NCHAR(10))", FieldTypeTp::String, 10, -1, false),
         ("SELECT CAST(a AS DECIMAL)", FieldTypeTp::NewDecimal, 10, 0, false),
         ("SELECT CAST(a AS DECIMAL(10))", FieldTypeTp::NewDecimal, 10, 0, false),
         ("SELECT CAST(a AS DECIMAL(10, 2))", FieldTypeTp::NewDecimal, 10, 2, false),
@@ -172,8 +172,6 @@ fn cast_types_and_defaults() {
         ("SELECT CAST(a AS TIME(3))", FieldTypeTp::Duration, 14, 3, false),
         ("SELECT CAST(a AS DATETIME)", FieldTypeTp::Datetime, 19, 0, false),
         ("SELECT CAST(a AS DATETIME(3))", FieldTypeTp::Datetime, 23, 3, false),
-        ("SELECT CAST(a AS TIMESTAMP)", FieldTypeTp::Timestamp, 19, 0, false),
-        ("SELECT CAST(a AS TIMESTAMP(6))", FieldTypeTp::Timestamp, 26, 6, false),
     ] {
         let t = parse_ok(sql);
         let c = cast(field_expr(&t));
@@ -346,10 +344,6 @@ fn canonical_unparse_and_roundtrip() {
         "SELECT CAST(a AS CHAR(10))",
         "SELECT CAST(a AS BINARY)",
         "SELECT CAST(a AS BINARY(10))",
-        "SELECT CAST(a AS VARCHAR)",
-        "SELECT CAST(a AS VARCHAR(5))",
-        "SELECT CAST(a AS TEXT)",
-        "SELECT CAST(a AS TEXT(10))",
         "SELECT CAST(a AS DECIMAL)",
         "SELECT CAST(a AS DECIMAL(10, 2))",
         "SELECT CAST(a AS DATE)",
@@ -357,8 +351,6 @@ fn canonical_unparse_and_roundtrip() {
         "SELECT CAST(a AS TIME(3))",
         "SELECT CAST(a AS DATETIME)",
         "SELECT CAST(a AS DATETIME(3))",
-        "SELECT CAST(a AS TIMESTAMP)",
-        "SELECT CAST(a AS TIMESTAMP(6))",
         "SELECT CONVERT(a, SIGNED)",
         "SELECT CONVERT(a, CHAR(10))",
         "SELECT CONVERT(a, DECIMAL(10, 2))",
@@ -421,9 +413,22 @@ fn non_canonical_inputs_are_stable_fixed_points() {
         assert_reparse_stable("SELECT CAST(a AS DATETIME(0))"),
         "SELECT CAST(a AS DATETIME)"
     );
+    // 片 37：NCHAR 与 CHAR BINARY 是 MySQL 26.10 合法目标，canonical 归一。
     assert_eq!(
-        assert_reparse_stable("SELECT CAST(a AS TIMESTAMP(0))"),
-        "SELECT CAST(a AS TIMESTAMP)"
+        assert_reparse_stable("SELECT CAST(a AS NCHAR)"),
+        "SELECT CAST(a AS CHAR)"
+    );
+    assert_eq!(
+        assert_reparse_stable("SELECT CAST(a AS NCHAR(10))"),
+        "SELECT CAST(a AS CHAR(10))"
+    );
+    assert_eq!(
+        assert_reparse_stable("SELECT CAST(a AS CHAR BINARY)"),
+        "SELECT CAST(a AS BINARY)"
+    );
+    assert_eq!(
+        assert_reparse_stable("SELECT CAST(a AS CHAR(10) BINARY)"),
+        "SELECT CAST(a AS BINARY(10))"
     );
     // 反引号转义的普通函数名 `date`/`time`/`timestamp` + 单字符串实参与
     // 类型化字面量同 AST，canonical 化为字面量拼写（位置随之规范化）。
@@ -465,6 +470,20 @@ fn keyword_like_type_names_remain_identifiers() {
     assert!(matches!(parse("SELECT array"), Err(ParseError::Syntax { .. })));
     let t = parse_ok("SELECT `char`, `convert` FROM t");
     assert_eq!(only_select(&t).fields.fields.len(), 2);
+
+    // 片 37：NCHAR / NATIONAL 词法化为 UnReservedKeyword token，裸写作
+    // 列名仍是标识符（与 MySQL 一致）。
+    let t = parse_ok("SELECT nchar, national FROM t");
+    let names: Vec<&str> = only_select(&t)
+        .fields
+        .fields
+        .iter()
+        .map(|f| match f.expr.as_ref().expect("field") {
+            Expr::ColumnNameExpr(c) => c.name.name.as_str(),
+            other => panic!("expected column, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(names, vec!["nchar", "national"]);
 }
 
 #[test]
@@ -509,6 +528,17 @@ fn negative_spans() {
         ("SELECT CONVERT(a)", 16, 17),
         ("SELECT CAST(1 AS SIGNED", 17, 23),
         ("SELECT char", 7, 11),
+        // 片 37 MySQL 对齐：VARCHAR/TEXT/TIMESTAMP 不是 MySQL 26.10 的
+        // CAST/CONVERT 目标（1064），Syntax span = 目标类型关键字。
+        ("SELECT CAST(a AS VARCHAR)", 17, 24),
+        ("SELECT CAST(a AS VARCHAR(5))", 17, 24),
+        ("SELECT CAST(a AS TEXT)", 17, 21),
+        ("SELECT CAST(a AS TEXT(10))", 17, 21),
+        ("SELECT CAST(a AS TIMESTAMP)", 17, 26),
+        ("SELECT CAST(a AS TIMESTAMP(6))", 17, 26),
+        ("SELECT CONVERT(a, VARCHAR)", 18, 25),
+        ("SELECT CONVERT(a, TEXT)", 18, 22),
+        ("SELECT CONVERT(a, TIMESTAMP)", 18, 27),
     ] {
         match parse(sql) {
             Err(ParseError::Syntax { span, .. }) => {
@@ -529,10 +559,9 @@ fn explicit_unsupported_forms() {
     for (sql, production, start, end) in [
         // `JSON/DOUBLE/FLOAT/REAL/YEAR` 目标类型自算术补全片起已直译（见
         // `tests/my_arith_cast_roundtrip.rs`）；`VECTOR` 仍显式拒绝（TiDB
-        // 专有 `TypeTiDBVectorFloat32` 形状不可表示）。未词法化的 `NCHAR`
-        // 经 identifier 兜底臂。
+        // 专有 `TypeTiDBVectorFloat32` 形状不可表示）；`NCHAR` 自片 37 起
+        // 直译（MySQL 接受），`VARCHAR/TEXT/TIMESTAMP` 同片收紧为 Syntax。
         ("SELECT CAST(a AS VECTOR(3))", "CAST target type (VECTOR)", 17, 23),
-        ("SELECT CAST(a AS NCHAR)", "CAST target type", 17, 22),
         (
             "SELECT CAST(a AS CHAR CHARACTER SET utf8)",
             "CAST target type CHAR with charset/BINARY",

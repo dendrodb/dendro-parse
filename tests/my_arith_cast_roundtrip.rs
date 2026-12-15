@@ -462,6 +462,25 @@ fn float_cast_precision_out_of_range_is_syntax() {
 }
 
 #[test]
+fn float_cast_two_parameter_precision_is_syntax() {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 CAST/CONVERT 目标只接受
+    // `FLOAT[(p)]`；`FLOAT(p, s)` 是 1064（Syntax span = `,`）。
+    for (sql, start, end) in [
+        ("SELECT CAST(a AS FLOAT(10,2))", 25, 26),
+        ("SELECT CONVERT(a, FLOAT(10,2))", 26, 27),
+    ] {
+        match parse(sql) {
+            Err(ParseError::Syntax { span, .. }) => assert_eq!(
+                (span.start.offset, span.end.offset),
+                (start, end),
+                "wrong span for {sql:?}: {span:?}"
+            ),
+            other => panic!("expected Syntax for {sql:?}, got {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn date_arith_function_forms_are_explicitly_rejected() {
     // `DATE_ADD(a, INTERVAL 1 DAY)`：`DATE_ADD` 紧跟 `(` 时是
     // `builtinDateAdd`（上游 scanner 同款），命中

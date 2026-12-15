@@ -480,12 +480,24 @@ fn join_keywords_and_full_alias_boundaries() {
         "SELECT * FROM t1 AS `FULL` JOIN t2 ON TRUE"
     );
 
-    // 小写拼写同样按 FULL JOIN 解析（关键字大小写不敏感），canonical 大写。
-    let t = parse_ok("SELECT * FROM t1 full join t2 on t1.a = t2.a");
-    assert_eq!(from_join(&t).tp, JoinType::FullJoin);
-    assert_eq!(
-        unparse(&t),
-        "SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a"
-    );
-    assert_roundtrip("SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a");
+    // 片 37 MySQL 对齐：FULL [OUTER] JOIN 在 MySQL 26.10 是语法错误
+    // （1064），大小写不敏感；span = FULL token。
+    for (sql, start, end) in [
+        ("SELECT * FROM t1 full join t2 on t1.a = t2.a", 17, 21),
+        ("SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a", 17, 21),
+        (
+            "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b",
+            40,
+            44,
+        ),
+    ] {
+        match parse(sql) {
+            Err(ParseError::Syntax { span, .. }) => assert_eq!(
+                (span.start.offset, span.end.offset),
+                (start, end),
+                "wrong span for {sql:?}"
+            ),
+            other => panic!("expected Syntax error for {sql:?}, got {other:?}"),
+        }
+    }
 }
