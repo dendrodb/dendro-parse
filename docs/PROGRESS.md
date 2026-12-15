@@ -3087,3 +3087,22 @@ PA8 自片 21/22 起以「PG 支持即支持、无静默桩」为契约逐片清
   门禁 `bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p
   dendro-parse --no-fail-fast'` 83 个测试目标（82 套件 + doc-tests）全绿
   （867 通过 / 0 失败 / 17 ignored）；账本 §4.37 + §5 + §6 #38。
+
+### PA10 / PP14（2026-12-15）：统一 IR 发射通道——独立方言解析 → 标准/方言双通道（MLIR 风格）
+
+方言解析保持完全分开（`dialect::{pg,my,slt}` 各自 grammar/AST），统一发射到
+`dendro-ir` SSA：**IR 级通道词汇定义在 dendro-ir**（`src/channel.rs` @
+`ca5d3bc`：`Dialect`/`Channel`/`channel_of_op`/`check_channel` +
+`tests/channel.rs` 4 用例；parse 升 pin 并 re-export，不自行定义 IR 词汇；
+补充 IR 定义一律先落 dendro-ir 再升 pin）。parse 侧共享
+`lowering::channel::IrLowerer` 消费该定义，发射期强制 Op 已注册且命名空间/
+portability 匹配通道——标准通道仅 `std.*`，方言通道仅对应 `<dialect>.*` 且
+`Dialect(<name>)`；源 AST 字节偏移写入 `Operation.span`，收口统一 verify。
+新增 `lowering::pg::parse_pg_to_ssa`（核心标准 SELECT 子集 → `std.*`；
+`SELECT DISTINCT ON` → `pg.distinct_on`）与
+`lowering::my::parse_my_to_ssa`（同标准 SELECT 子集 → `std.*`；
+`INSERT … ON DUPLICATE KEY UPDATE` → `mysql.on_duplicate_key_update`），
+范围外构造显式 `Unsupported` 带位置。`tests/unified_ir_channels.rs` 5 用例：
+7 条标准 SQL 在 pg/my/slt 忽略 span 后 Module 逐项相等且无方言 Op 泄漏；
+PG/MySQL 方言构件各落对应方言通道；跨通道/未注册 Op 被发射器拒绝；未支持
+形态带位置报错。设计记录 `docs/ADR-unified-ir-channels.md`。
