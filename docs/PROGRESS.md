@@ -2968,6 +2968,25 @@ PA8 自片 21/22 起以「PG 支持即支持、无静默桩」为契约逐片清
   gaps 40）；`parser_gen.rs` 147,511 行 sha `7086634e…`；全量门禁 81
   套件全绿（8G 内存上限纪律）。
 
+### PP13 片 35.6（2026-12-15）：allium 规格——PG 对齐行为契约 + conformance 测试
+
+- `spec/pg-alignment.allium`（allium v3）：把 PG 对齐机制形式化——
+  3 实体（OracleRow/ParseResultRow/MessageAlignment）、2 value
+  （OracleStage：raw_syntax|analyze|exec|accepted；MessageOutcome：
+  exact|generic|mismatch）、3 规则、6 不变式（NoHardMisalignment /
+  DualRejectMessageAligned / SyntaxRejectHasEvidence /
+  RejectedParseAttemptHasSpan / SyntaxRejectMessageRecorded /
+  RejectedParseAttemptHasMessage）。
+- CLI 校验：`allium check spec/pg-alignment.allium` 零诊断；`allium
+  analyse` 零 findings；`allium plan` 派生 18 条义务。
+- `tests/spec_pg_alignment.rs` 两层 conformance：① 名称级（spec 声明 ↔
+  scripts/tests 机制标记：VERBOSITY=verbose/analyze-error/plpgsql_yyerror/
+  scan.l/gram.y/msg_exact 等）；② 运行级（不变式在 committed 快照实时
+  断言：4,301 行 / raw_syntax 84 条 = oracle 29 + regress 55 → 消息对齐
+  exact 77 / generic 7 / mismatch 0；span/消息/sqlstate/location 证据完备）。
+- 再次核验结论：**PG raw 对齐 0 硬错位；PG 拒绝 + 本仓拒绝的双拒绝
+  84/84 消息对齐（77 逐字 + 7 泛型 syntax error）；本仓缺口 0（regress）**。
+
 ### PP13 片 34（2026-12-15）：regress 缺口收口微片（DROP TYPE/DOMAIN /
 ### 表级 WITH reloptions / VIEW WITH CHECK OPTION，PA8）
 

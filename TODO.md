@@ -789,6 +789,19 @@
     expressions，2,516 条）已覆盖各主要语句族且缺口收敛至 0 真缺口——
     全目录扩展（~160 文件）属可选加压而非未完成契约：作为 PA8 持续
     门禁按需执行（`FILES=... SQLDIR=...` 即可扩面）
+  - [x] **片 35.6 allium 规格：PG 对齐行为契约 + conformance 测试**（2026-12-15）：
+    `spec/pg-alignment.allium`（allium v3）——把对齐机制形式化为
+    3 实体（OracleRow/ParseResultRow/MessageAlignment）+ 2 value
+    （OracleStage 四态/MessageOutcome 三态）+ 3 规则 + 6 不变式
+    （NoHardMisalignment / DualRejectMessageAligned /
+    SyntaxRejectHasEvidence / RejectedParseAttemptHasSpan /
+    SyntaxRejectMessageRecorded / RejectedParseAttemptHasMessage）；
+    `allium check` 零诊断、`allium analyse` 零 findings、`allium plan`
+    派生 18 条义务；`tests/spec_pg_alignment.rs` 两层 conformance：
+    名称级（spec 声明 ↔ scripts/tests 机制标记）+ 运行级（不变式在
+    committed 快照上实时断言：4,301 行 / raw_syntax 84 条 → exact 77 /
+    generic 7 / mismatch 0）。再次核验结论：**PG raw 对齐 0 硬错位、
+    双拒绝消息对齐全覆盖**。
   - [x] **片 35.5 对齐机制升级：PG 拒绝且本仓拒绝 ⇒ 通过 + 错误消息对齐**
     （2026-12-15）：分类器改用 psql `VERBOSITY=verbose` 的
     SQLSTATE+LOCATION 精确二分（syntax-error = raw parser/lexer 阶段拒绝：
