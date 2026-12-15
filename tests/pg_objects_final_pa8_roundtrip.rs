@@ -790,11 +790,8 @@ fn negative_spans_and_kept_rejects() {
     let (msg, _, _) = syntax_error("SELECT * FROM t TABLESAMPLE system");
     assert!(msg.starts_with("syntax error"), "{msg}");
 
-    // 仍然拒绝的相邻家族（不被本片放行）：
-    let (msg, s, e) = syntax_error("CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1");
-    assert_eq!(msg, "CREATE CONVERSION is not supported");
-    assert_eq!((s, e), (0, 51));
-
+    // 第三十二片起 CREATE CONVERSION / XMLTABLE / 剩余 ALTER TABLE 子命令
+    // 转正（正例见 tests/pg_final32_pa8_roundtrip.rs）；保留仍拒绝的相邻家族。
     let (msg, s, e) = syntax_error("DROP CONVERSION conv1");
     assert_eq!(msg, "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported");
     assert_eq!((s, e), (5, 15));
@@ -807,12 +804,13 @@ fn negative_spans_and_kept_rejects() {
     assert_eq!(msg, "only DROP TABLE is supported");
     assert_eq!((s, e), (5, 11));
 
-    let (msg, _, _) = syntax_error("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)");
-    assert_eq!(msg, "XMLTABLE in FROM is not supported");
+    roundtrip_canonical("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)");
 
-    let (msg, s, e) = syntax_error("ALTER TABLE t1 ALTER COLUMN c1 SET STATISTICS 100");
-    assert_eq!(msg, "ALTER TABLE subcommand is not supported");
-    assert_eq!((s, e), (15, 49));
+    let src = "ALTER TABLE t1 ALTER COLUMN 0 SET STATISTICS 100";
+    let (msg, s, e) = syntax_error(src);
+    assert_eq!(msg, "column number must be in range from 1 to 32767");
+    let idx = src.find('0').unwrap();
+    assert_eq!((s, e), (idx, idx + 1));
 }
 
 #[test]

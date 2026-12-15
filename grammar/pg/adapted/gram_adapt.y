@@ -431,7 +431,9 @@ use crate::dialect::pg::ast;
 %type <boolean>	xml_indent_option xml_whitespace_option
 %type <list>	xmltable_column_list xmltable_column_option_list
 %type <node>	xmltable_column_el
-%type <defelt>	xmltable_column_option_el
+/* 第三十二片：xmltable_column_option_el 恒产出 DefElem 节点，走既有
+ * <node> 通道（上游 <defelt> 不加 union 成员——D-42 口径）。 */
+%type <node>	xmltable_column_option_el
 %type <list>	xml_namespace_list
 %type <target>	xml_namespace_el
 
@@ -710,7 +712,9 @@ out.stmts = $1;
 
 // C: 				pg_yyget_extra(yyscanner)->parsetree = list_make1($2);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "type name parser mode is not supported");
+YYERROR();
 }
 			| MODE_PLPGSQL_EXPR PLpgSQL_Expr
 			{
@@ -718,7 +722,9 @@ out.stmts = $1;
 // C: 				pg_yyget_extra(yyscanner)->parsetree =
 // C: 					list_make1(makeRawStmt($2, 0));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "PL/pgSQL expression parser mode is not supported");
+YYERROR();
 }
 			| MODE_PLPGSQL_ASSIGN1 PLAssignStmt
 			{
@@ -729,7 +735,9 @@ out.stmts = $1;
 // C: 				pg_yyget_extra(yyscanner)->parsetree =
 // C: 					list_make1(makeRawStmt((Node *) n, 0));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "PL/pgSQL assignment parser mode is not supported");
+YYERROR();
 }
 			| MODE_PLPGSQL_ASSIGN2 PLAssignStmt
 			{
@@ -740,7 +748,9 @@ out.stmts = $1;
 // C: 				pg_yyget_extra(yyscanner)->parsetree =
 // C: 					list_make1(makeRawStmt((Node *) n, 0));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "PL/pgSQL assignment parser mode is not supported");
+YYERROR();
 }
 			| MODE_PLPGSQL_ASSIGN3 PLAssignStmt
 			{
@@ -751,7 +761,9 @@ out.stmts = $1;
 // C: 				pg_yyget_extra(yyscanner)->parsetree =
 // C: 					list_make1(makeRawStmt((Node *) n, 0));
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "PL/pgSQL assignment parser mode is not supported");
+YYERROR();
 }
 		;
 
@@ -972,12 +984,14 @@ if !matches!(node, ast::Node::AlterSystemStmt(_)) {
 $$ = node;
 }
 			| AlterTableStmt {
-// 第二十一片起支持 ALTER TABLE|INDEX 的已直译子命令集（含分区
-// ATTACH/DETACH）；其余 ALTER 变体（SEQUENCE/VIEW/MATERIALIZED VIEW/
-// FOREIGN TABLE 的 alter_table_cmds、ALL IN TABLESPACE）的动作桩返回
-// Node::Empty，在此显式拒绝。
+// 第三十二片起全部宿主（TABLE/INDEX/SEQUENCE/VIEW/MATERIALIZED VIEW/
+// FOREIGN TABLE 的 alter_table_cmds 与 ALL IN TABLESPACE 的
+// AlterTableMoveAllStmt）均直译；门保留为纯节点兜底。
 let node: ast::Node = $1;
-if !matches!(node, ast::Node::AlterTableStmt(_)) {
+if !matches!(
+    node,
+    ast::Node::AlterTableStmt(_) | ast::Node::AlterTableMoveAllStmt(_)
+) {
     yyerror(&yyflocs[(1) - 1], "only ALTER TABLE/INDEX subcommands are supported");
     YYERROR();
 }
@@ -1139,9 +1153,13 @@ $$ = node;
 }
 				| CreateCastStmt
 				| CreateConversionStmt {
-yyerror(&yyflocs[(1) - 1], "CREATE CONVERSION is not supported");
-YYERROR();
-$$ = ast::Node::Empty;
+// 第三十二片起直译（CreateConversionStmt）；门保留为纯节点兜底。
+let node: ast::Node = $1;
+if !matches!(node, ast::Node::CreateConversionStmt(_)) {
+    yyerror(&yyflocs[(1) - 1], "CREATE CONVERSION is not supported");
+    YYERROR();
+}
+$$ = node;
 }
 				| CreateDomainStmt {
 // 第三十一片起直译（CREATE DOMAIN any_name opt_as Typename ColQualList）。
@@ -2892,7 +2910,8 @@ $$ = crate::dialect::pg::actions::alter_table_partition(&mut yyframe, 5, 6, ast:
 // C: 					n->nowait = $10;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_move_all(&mut yyframe, ast::ObjectType::Table, 6, None, 9, 10);
 }
 		|	ALTER TABLE ALL IN_P TABLESPACE name OWNED BY role_list SET TABLESPACE name opt_nowait
 				{
@@ -2907,7 +2926,8 @@ $$ = crate::dialect::pg::actions::alter_table_partition(&mut yyframe, 5, 6, ast:
 // C: 					n->nowait = $13;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_move_all(&mut yyframe, ast::ObjectType::Table, 6, Some(9), 12, 13);
 }
 		|	ALTER INDEX qualified_name alter_table_cmds
 				{
@@ -2964,7 +2984,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->nowait = $10;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_move_all(&mut yyframe, ast::ObjectType::Index, 6, None, 9, 10);
 }
 		|	ALTER INDEX ALL IN_P TABLESPACE name OWNED BY role_list SET TABLESPACE name opt_nowait
 				{
@@ -2979,7 +3000,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->nowait = $13;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_move_all(&mut yyframe, ast::ObjectType::Index, 6, Some(9), 12, 13);
 }
 		|	ALTER SEQUENCE qualified_name alter_table_cmds
 				{
@@ -2992,7 +3014,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 3, 4, ast::ObjectType::Sequence, false);
 }
 		|	ALTER SEQUENCE IF_P EXISTS qualified_name alter_table_cmds
 				{
@@ -3005,7 +3028,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 5, 6, ast::ObjectType::Sequence, true);
 }
 		|	ALTER VIEW qualified_name alter_table_cmds
 				{
@@ -3018,7 +3042,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 3, 4, ast::ObjectType::View, false);
 }
 		|	ALTER VIEW IF_P EXISTS qualified_name alter_table_cmds
 				{
@@ -3031,7 +3056,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 5, 6, ast::ObjectType::View, true);
 }
 		|	ALTER MATERIALIZED VIEW qualified_name alter_table_cmds
 				{
@@ -3044,7 +3070,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 4, 5, ast::ObjectType::MatView, false);
 }
 		|	ALTER MATERIALIZED VIEW IF_P EXISTS qualified_name alter_table_cmds
 				{
@@ -3057,7 +3084,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 6, 7, ast::ObjectType::MatView, true);
 }
 		|	ALTER MATERIALIZED VIEW ALL IN_P TABLESPACE name SET TABLESPACE name opt_nowait
 				{
@@ -3072,7 +3100,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->nowait = $11;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_move_all(&mut yyframe, ast::ObjectType::MatView, 7, None, 10, 11);
 }
 		|	ALTER MATERIALIZED VIEW ALL IN_P TABLESPACE name OWNED BY role_list SET TABLESPACE name opt_nowait
 				{
@@ -3087,7 +3116,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->nowait = $14;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_move_all(&mut yyframe, ast::ObjectType::MatView, 7, Some(10), 13, 14);
 }
 		|	ALTER FOREIGN TABLE relation_expr alter_table_cmds
 				{
@@ -3100,7 +3130,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 4, 5, ast::ObjectType::ForeignTable, false);
 }
 		|	ALTER FOREIGN TABLE IF_P EXISTS relation_expr alter_table_cmds
 				{
@@ -3113,7 +3144,8 @@ $$ = ast::Node::AlterTableStmt(Box::new(n));
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table(&mut yyframe, 6, 7, ast::ObjectType::ForeignTable, true);
 }
 		;
 
@@ -3361,7 +3393,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) makeInteger($6);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_set_statistics(&mut yyframe, 3, 6);
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colnum> SET STATISTICS <SignedIconst> */
 			| ALTER opt_column Iconst SET STATISTICS SignedIconst
@@ -3380,7 +3413,15 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) makeInteger($6);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = match crate::dialect::pg::actions::alter_table_cmd_set_statistics_num(&mut yyframe, 3, 6) {
+    Ok(node) => node,
+    Err(msg) => {
+        yyerror(&yyflocs[(3) - 1], &msg);
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> SET ( column_parameter = value [, ... ] ) */
 			| ALTER opt_column ColId SET reloptions
@@ -3393,7 +3434,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $5;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_list(&mut yyframe, ast::AlterTableType::SetOptions, Some(3), 5);
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> RESET ( column_parameter [, ... ] ) */
 			| ALTER opt_column ColId RESET reloptions
@@ -3406,7 +3448,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $5;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_list(&mut yyframe, ast::AlterTableType::ResetOptions, Some(3), 5);
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> SET STORAGE <storagemode> */
 			| ALTER opt_column ColId SET column_storage
@@ -3435,7 +3478,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) makeString($5);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_string(&mut yyframe, ast::AlterTableType::SetCompression, 3, 5);
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> ADD GENERATED ... AS IDENTITY ... */
 			| ALTER opt_column ColId ADD_P GENERATED generated_when AS IDENTITY_P OptParenthesizedSeqOptList
@@ -3455,7 +3499,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_add_identity(&mut yyframe, 3, 6, 9, @5.first as i32);
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> SET <sequence options>/RESET */
 			| ALTER opt_column ColId alter_identity_column_option_list
@@ -3481,7 +3526,8 @@ $$ = crate::dialect::pg::actions::set_identity(&mut yyframe, 3, 4);
 // C: 					n->missing_ok = false;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_drop_identity(&mut yyframe, 3, false);
 }
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> DROP IDENTITY IF EXISTS */
 			| ALTER opt_column ColId DROP IDENTITY_P IF_P EXISTS
@@ -3494,7 +3540,8 @@ $$ = crate::dialect::pg::actions::set_identity(&mut yyframe, 3, 4);
 // C: 					n->missing_ok = true;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_drop_identity(&mut yyframe, 3, true);
 }
 			/* ALTER TABLE <name> DROP [COLUMN] IF EXISTS <colname> [RESTRICT|CASCADE] */
 			| DROP opt_column IF_P EXISTS ColId opt_drop_behavior
@@ -3582,7 +3629,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_list(&mut yyframe, ast::AlterTableType::AlterColumnGenericOptions, Some(3), 4);
 }
 			/* ALTER TABLE <name> ADD CONSTRAINT ... */
 			| ADD_P TableConstraint
@@ -3620,7 +3668,15 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 									NULL, NULL, yyscanner);
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = match crate::dialect::pg::actions::alter_table_cmd_alter_constraint(&mut yyframe, 3, 4) {
+    Ok(node) => node,
+    Err(msg) => {
+        yyerror(&yyflocs[(4) - 1], &msg);
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			/* ALTER TABLE <name> VALIDATE CONSTRAINT ... */
 			| VALIDATE CONSTRAINT name
@@ -3681,7 +3737,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_DropOids;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_plain(ast::AlterTableType::DropOids);
 }
 			/* ALTER TABLE <name> CLUSTER ON <indexname> */
 			| CLUSTER ON name
@@ -3693,7 +3750,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_name(&mut yyframe, ast::AlterTableType::ClusterOn, 3, false);
 }
 			/* ALTER TABLE <name> SET WITHOUT CLUSTER */
 			| SET WITHOUT CLUSTER
@@ -3705,7 +3763,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->name = NULL;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_plain(ast::AlterTableType::DropCluster);
 }
 			/* ALTER TABLE <name> SET LOGGED */
 			| SET LOGGED
@@ -3716,7 +3775,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_SetLogged;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_plain(ast::AlterTableType::SetLogged);
 }
 			/* ALTER TABLE <name> SET UNLOGGED */
 			| SET UNLOGGED
@@ -3727,7 +3787,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_SetUnLogged;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_plain(ast::AlterTableType::SetUnLogged);
 }
 			/* ALTER TABLE <name> ENABLE TRIGGER <trig> */
 			| ENABLE_P TRIGGER name
@@ -3899,7 +3960,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_def_range(&mut yyframe, ast::AlterTableType::AddInherit, 2);
 }
 			/* ALTER TABLE <name> NO INHERIT <parent> */
 			| NO INHERIT qualified_name
@@ -3911,7 +3973,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_def_range(&mut yyframe, ast::AlterTableType::DropInherit, 3);
 }
 			/* ALTER TABLE <name> OF <type_name> */
 			| OF any_name
@@ -3925,7 +3988,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) def;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_add_of(&mut yyframe, 2, @2.first as i32);
 }
 			/* ALTER TABLE <name> NOT OF */
 			| NOT OF
@@ -3936,7 +4000,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->subtype = AT_DropOf;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_plain(ast::AlterTableType::DropOf);
 }
 			/* ALTER TABLE <name> OWNER TO RoleSpec */
 			| OWNER TO RoleSpec
@@ -3948,7 +4013,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->newowner = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_change_owner(&mut yyframe, 3);
 }
 			/* ALTER TABLE <name> SET ACCESS METHOD <amname> */
 			| SET ACCESS METHOD name
@@ -3960,7 +4026,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->name = $4;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_name(&mut yyframe, ast::AlterTableType::SetAccessMethod, 4, false);
 }
 			/* ALTER TABLE <name> SET TABLESPACE <tablespacename> */
 			| SET TABLESPACE name
@@ -3972,7 +4039,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->name = $3;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_name(&mut yyframe, ast::AlterTableType::SetTableSpace, 3, false);
 }
 			/* ALTER TABLE <name> SET (...) */
 			| SET reloptions
@@ -3984,7 +4052,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_list(&mut yyframe, ast::AlterTableType::SetRelOptions, None, 2);
 }
 			/* ALTER TABLE <name> RESET (...) */
 			| RESET reloptions
@@ -3996,7 +4065,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $2;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_list(&mut yyframe, ast::AlterTableType::ResetRelOptions, None, 2);
 }
 			/* ALTER TABLE <name> REPLICA IDENTITY */
 			| REPLICA IDENTITY_P replica_identity
@@ -4069,7 +4139,8 @@ $$ = ast::Node::AlterTableCmd(Box::new(n));
 // C: 					n->def = (Node *) $1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::alter_table_cmd_list(&mut yyframe, ast::AlterTableType::GenericOptions, None, 1);
 }
 		;
 
@@ -5230,7 +5301,8 @@ n.colname = $1;
 n.type_name = Some(*$2);
 let storage_name: String = $3;
 n.storage_name = if storage_name.is_empty() { None } else { Some(storage_name) };
-n.compression = None;
+let compression: String = $4;
+n.compression = if compression.is_empty() { None } else { Some(compression) };
 n.inhcount = 0;
 n.is_local = true;
 n.is_not_null = false;
@@ -5323,21 +5395,18 @@ match crate::dialect::pg::actions::column_options(&mut yyframe, 1, 4, (@1).first
 column_compression:
 			COMPRESSION ColId						{
 // C:  $$ = $2;
-yyerror(&yyflocs[(1) - 1], "COLUMN COMPRESSION is not supported");
-YYERROR();
+$$ = crate::dialect::pg::actions::take_str(&mut yyframe, 2);
 }
 			| COMPRESSION DEFAULT					{
 // C:  $$ = pstrdup("default");
-yyerror(&yyflocs[(1) - 1], "COLUMN COMPRESSION is not supported");
-YYERROR();
+$$ = String::from("default");
 }
 		;
 
 opt_column_compression:
 			column_compression						{
 // C:  $$ = $1;
-// 非空形态在 column_compression 已显式拒绝；此臂不会到达。
-$$ = String::new();
+$$ = crate::dialect::pg::actions::take_str(&mut yyframe, 1);
 }
 			| /*EMPTY*/								{
 // C:  $$ = NULL;
@@ -16763,7 +16832,8 @@ CreateConversionStmt:
 // C: 				n->def = $2;
 // C: 				$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::create_conversion(&mut yyframe, 2, 4, 6, 8, 10);
 }
 		;
 
@@ -19950,9 +20020,7 @@ $$ = ast::Node::RangeFunction(Box::new(rf));
 // C: 					n->alias = $2;
 // C: 					$$ = (Node *) n;
 
-  // XMLTABLE 未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "XMLTABLE in FROM is not supported");
-  YYERROR();
+$$ = crate::dialect::pg::actions::range_table_func(&mut yyframe, 1, 2, false);
 }
 			| LATERAL_P xmltable opt_alias_clause
 				{
@@ -19963,9 +20031,7 @@ $$ = ast::Node::RangeFunction(Box::new(rf));
 // C: 					n->alias = $3;
 // C: 					$$ = (Node *) n;
 
-  // LATERAL XMLTABLE 未翻译：显式拒绝。
-  yyerror(&yyflocs[(1) - 1], "LATERAL XMLTABLE in FROM is not supported");
-  YYERROR();
+$$ = crate::dialect::pg::actions::range_table_func(&mut yyframe, 2, 3, true);
 }
 			| select_with_parens opt_alias_clause
 				{
@@ -20818,7 +20884,8 @@ xmltable:
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xmltable(&mut yyframe, 3, 4, 6, None, @1.first as i32);
 }
 			| XMLTABLE '(' XMLNAMESPACES '(' xml_namespace_list ')' ','
 				c_expr xmlexists_argument COLUMNS xmltable_column_list ')'
@@ -20833,17 +20900,20 @@ xmltable:
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xmltable(&mut yyframe, 8, 9, 11, Some(5), @1.first as i32);
 }
 		;
 
 xmltable_column_list: xmltable_column_el					{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| xmltable_column_list ',' xmltable_column_el	{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -20863,7 +20933,8 @@ xmltable_column_el:
 
 // C: 					$$ = (Node *) fc;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xmltable_column_basic(&mut yyframe, 1, 2, @1.first as i32);
 }
 			| ColId Typename xmltable_column_option_list
 				{
@@ -20923,7 +20994,18 @@ xmltable_column_el:
 // C: 					}
 // C: 					$$ = (Node *) fc;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = match crate::dialect::pg::actions::xmltable_column_options(&mut yyframe, 1, 2, 3, @1.first as i32) {
+    Ok(node) => node,
+    Err((msg, loc)) => {
+        let mut errloc = yyflocs[(3) - 1];
+        errloc.first = loc as usize;
+        errloc.last = loc as usize;
+        yyerror(&errloc, &msg);
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| ColId FOR ORDINALITY
 				{
@@ -20937,7 +21019,8 @@ xmltable_column_el:
 
 // C: 					$$ = (Node *) fc;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xmltable_column_ordinality(&mut yyframe, 1, @1.first as i32);
 }
 		;
 
@@ -20945,12 +21028,14 @@ xmltable_column_option_list:
 			xmltable_column_option_el
 				{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
 }
 			| xmltable_column_option_list xmltable_column_option_el
 				{
 // C:  $$ = lappend($1, $2);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
 }
 		;
 
@@ -20965,22 +21050,33 @@ xmltable_column_option_el:
 // C: 								 parser_errposition(@1)));
 // C: 					$$ = makeDefElem($1, $2, @1);
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = match crate::dialect::pg::actions::xmltable_column_option_ident(&mut yyframe, 1, 2, @1.first as i32) {
+    Ok(node) => node,
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], &msg);
+        YYERROR();
+        ast::Node::Empty
+    }
+};
 }
 			| DEFAULT b_expr
 				{
 // C:  $$ = makeDefElem("default", $2, @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xmltable_option_expr(&mut yyframe, "default", 2, @1.first as i32);
 }
 			| NOT NULL_P
 				{
 // C:  $$ = makeDefElem("__pg__is_not_null", (Node *) makeBoolean(true), @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xmltable_option_bool("__pg__is_not_null", true, @1.first as i32);
 }
 			| NULL_P
 				{
 // C:  $$ = makeDefElem("__pg__is_not_null", (Node *) makeBoolean(false), @1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xmltable_option_bool("__pg__is_not_null", false, @1.first as i32);
 }
 		;
 
@@ -20988,12 +21084,14 @@ xml_namespace_list:
 			xml_namespace_el
 				{
 // C:  $$ = list_make1($1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xml_namespace_list1(&mut yyframe, 1);
 }
 			| xml_namespace_list ',' xml_namespace_el
 				{
 // C:  $$ = lappend($1, $3);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xml_namespace_list_push(&mut yyframe, 1, 3);
 }
 		;
 
@@ -21007,7 +21105,8 @@ xml_namespace_el:
 // C: 					$$->val = $1;
 // C: 					$$->location = @1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xml_namespace_named(&mut yyframe, 1, 3, @1.first as i32);
 }
 			| DEFAULT b_expr
 				{
@@ -21018,7 +21117,8 @@ xml_namespace_el:
 // C: 					$$->val = $2;
 // C: 					$$->location = @1;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+$$ = crate::dialect::pg::actions::xml_namespace_default(&mut yyframe, 2, @1.first as i32);
 }
 		;
 
@@ -26256,7 +26356,7 @@ json_name_and_value:
 			KEY c_expr VALUE_P json_value_expr
 				{
 // C:  $$ = makeJsonKeyValue($2, $4);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+  // upstream commented-out arm: intentionally not translated
 }
 			|
 */
@@ -26973,7 +27073,9 @@ PLpgSQL_Expr: opt_distinct_clause opt_target_list
 // C: 					n->lockingClause = $10;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "PL/pgSQL expression parser mode is not supported");
+YYERROR();
 }
 		;
 
@@ -26993,17 +27095,23 @@ PLAssignStmt: plassign_target opt_indirection plassign_equals PLpgSQL_Expr
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "PL/pgSQL assignment parser mode is not supported");
+YYERROR();
 }
 		;
 
 plassign_target: ColId							{
 // C:  $$ = $1;
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "PL/pgSQL assignment parser mode is not supported");
+YYERROR();
 }
 			| PARAM								{
 // C:  $$ = psprintf("$%d", $1);
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+
+yyerror(&yyflocs[(1) - 1], "PL/pgSQL assignment parser mode is not supported");
+YYERROR();
 }
 		;
 
@@ -28083,4 +28191,4 @@ bare_label_keyword:
 		;
 
 
-// TODO(adapt)：原 epilogue 为消费者语言代码（已摘除至 grammar/pg/adapted/gram_adapt.y.epilogue），按需手译。
+// 原 epilogue 为消费者语言代码（已摘除至 grammar/pg/adapted/gram_adapt.y.epilogue），按需手译。

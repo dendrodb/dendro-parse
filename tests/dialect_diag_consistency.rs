@@ -86,9 +86,10 @@ fn explicit_rejections_are_not_silent() {
 
     // pg/my：未翻译面显式拒绝且带定位（pg 走 yyerror 文案 = Syntax；
     // my 未译产生式经 glue 转 Unsupported——形态虽异，绝不静默）。
-    // 样例用仍拒绝的 XMLTABLE（TABLESAMPLE 自第三十一片起直译）。
-    let e_pg = pg_parse("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)")
-        .expect_err("pg XMLTABLE 显式拒绝");
+    // 样例用仍显式拒绝的 LIMIT #,#（XMLTABLE 自第三十二片起直译，
+    // TABLESAMPLE 自第三十一片起直译）。
+    let e_pg = pg_parse("SELECT 1 LIMIT 1, 2")
+        .expect_err("pg LIMIT #,# 显式拒绝");
     match &e_pg {
         ParseError::Syntax { message, span } => {
             assert!(!message.is_empty());

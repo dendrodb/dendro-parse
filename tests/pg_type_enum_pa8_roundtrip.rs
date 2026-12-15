@@ -510,15 +510,16 @@ fn negatives_and_kept_rejects_with_spans() {
     let (msg, _, _) = syntax_error("ALTER TYPE myenum ADD VALUE");
     assert!(msg.starts_with("syntax error"), "{msg}");
 
-    // 3. DOMAIN/LANGUAGE 自第三十一片转正；仍拒绝的 CREATE CONVERSION
-    //    在 stmt: 门显式拒绝。
+    // 3. DOMAIN/LANGUAGE 自第三十一片转正；CREATE CONVERSION 自第三十二片
+    //    转正（正例见 tests/pg_final32_pa8_roundtrip.rs）；仍拒绝的 DROP
+    //    CONVERSION 经 DropStmt 门精确拒绝。
     let sql = "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1";
-    let (msg, s, e) = syntax_error(sql);
-    assert_eq!(msg, "CREATE CONVERSION is not supported");
-    assert_eq!((s, e), (0, sql.len()));
-
-    let (msg, _, _) = syntax_error("CREATE CONVERSION c2 FOR 'UTF8' TO 'LATIN1' FROM f1");
-    assert_eq!(msg, "CREATE CONVERSION is not supported");
+    parse(sql).expect("CREATE CONVERSION should parse");
+    let (msg, _, _) = syntax_error("DROP CONVERSION c2");
+    assert_eq!(
+        msg,
+        "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported"
+    );
 
     // 4. `CREATE ACCESS METHOD` 的 name 不接受限定名（上游 name = 裸标识符）。
     let (msg, _, _) = syntax_error("CREATE ACCESS METHOD s.am1 TYPE INDEX HANDLER h1");

@@ -6139,3 +6139,468 @@ pub fn range_table_sample(
     ts.relation = Box::new(Node::RangeVar(*rel));
     Node::RangeTableSample(ts)
 }
+
+// ---- 第三十二片：XMLTABLE / CREATE CONVERSION / ALTER TABLE 收尾 ----
+
+fn target_at(frame: &mut Frame, slot: usize) -> Box<ast::ResTarget> {
+    ::std::mem::take(&mut frame[slot - 1].target)
+}
+
+/// `xmltable_column_el: ColId Typename`（无列选项）。
+pub fn xmltable_column_basic(frame: &mut Frame, name_slot: usize, tn_slot: usize, loc: i32) -> Node {
+    let colname = str_at(frame, name_slot);
+    let type_name = *typnam_at(frame, tn_slot);
+    Node::RangeTableFuncCol(Box::new(ast::RangeTableFuncCol {
+        colname,
+        type_name: Some(type_name),
+        is_for_ordinality: false,
+        colexpr: Box::new(Node::Empty),
+        coldefexpr: Box::new(Node::Empty),
+        is_not_null: false,
+        location: loc,
+    }))
+}
+
+/// `xmltable_column_el: ColId FOR ORDINALITY`。
+pub fn xmltable_column_ordinality(frame: &mut Frame, name_slot: usize, loc: i32) -> Node {
+    let colname = str_at(frame, name_slot);
+    Node::RangeTableFuncCol(Box::new(ast::RangeTableFuncCol {
+        colname,
+        type_name: None,
+        is_for_ordinality: true,
+        colexpr: Box::new(Node::Empty),
+        coldefexpr: Box::new(Node::Empty),
+        is_not_null: false,
+        location: loc,
+    }))
+}
+
+/// `xmltable_column_el: ColId Typename xmltable_column_option_list`
+/// （逐项校验 `default`/`path`/`__pg__is_not_null`，错误位置为
+/// `DefElem.location`；其它选项名按上游同文案拒绝）。
+pub fn xmltable_column_options(
+    frame: &mut Frame,
+    name_slot: usize,
+    tn_slot: usize,
+    opts_slot: usize,
+    loc: i32,
+) -> Result<Node, (String, i32)> {
+    let colname = str_at(frame, name_slot);
+    let type_name = *typnam_at(frame, tn_slot);
+    let options = list_at(frame, opts_slot);
+    let mut colexpr = Node::Empty;
+    let mut coldefexpr = Node::Empty;
+    let mut colexpr_seen = false;
+    let mut coldefexpr_seen = false;
+    let mut is_not_null = false;
+    let mut nullability_seen = false;
+    for option in options {
+        let Node::DefElem(d) = option else {
+            return Err(("syntax error".to_string(), loc));
+        };
+        let defname = d.defname.clone();
+        let dloc = d.location;
+        let arg = *d.arg;
+        match defname.as_str() {
+            "default" => {
+                if coldefexpr_seen {
+                    return Err(("only one DEFAULT value is allowed".to_string(), dloc));
+                }
+                coldefexpr = arg;
+                coldefexpr_seen = true;
+            }
+            "path" => {
+                if colexpr_seen {
+                    return Err((
+                        "only one PATH value per column is allowed".to_string(),
+                        dloc,
+                    ));
+                }
+                colexpr = arg;
+                colexpr_seen = true;
+            }
+            "__pg__is_not_null" => {
+                if nullability_seen {
+                    return Err((
+                        format!(
+                            "conflicting or redundant NULL / NOT NULL declarations for column \"{colname}\""
+                        ),
+                        dloc,
+                    ));
+                }
+                is_not_null = matches!(&arg, Node::AConst(c) if c.bool == Some(true));
+                nullability_seen = true;
+            }
+            _ => {
+                return Err((
+                    format!("unrecognized column option \"{defname}\""),
+                    dloc,
+                ));
+            }
+        }
+    }
+    Ok(Node::RangeTableFuncCol(Box::new(ast::RangeTableFuncCol {
+        colname,
+        type_name: Some(type_name),
+        is_for_ordinality: false,
+        colexpr: Box::new(colexpr),
+        coldefexpr: Box::new(coldefexpr),
+        is_not_null,
+        location: loc,
+    })))
+}
+
+/// `xmltable_column_option_el: IDENT b_expr`
+/// （保留名 `__pg__is_not_null` 上游同文案拒绝）。
+pub fn xmltable_column_option_ident(
+    frame: &mut Frame,
+    name_slot: usize,
+    expr_slot: usize,
+    loc: i32,
+) -> Result<Node, String> {
+    let name = str_at(frame, name_slot);
+    if name == "__pg__is_not_null" {
+        return Err(format!(
+            "option name \"{name}\" cannot be used in XMLTABLE"
+        ));
+    }
+    let expr = node_at(frame, expr_slot);
+    Ok(ast::make_def_elem(&name, expr, loc))
+}
+
+/// `xmltable_column_option_el: DEFAULT b_expr` / `NOT NULL` / `NULL`
+/// （带表达式的选项臂；无表达式臂见 [`xmltable_option_bool`]）。
+pub fn xmltable_option_expr(frame: &mut Frame, defname: &str, expr_slot: usize, loc: i32) -> Node {
+    let expr = node_at(frame, expr_slot);
+    ast::make_def_elem(defname, expr, loc)
+}
+
+/// `xmltable_column_option_el: NOT NULL_P` / `NULL_P`。
+pub fn xmltable_option_bool(defname: &str, value: bool, loc: i32) -> Node {
+    ast::make_def_elem(defname, ast::make_boolean(value), loc)
+}
+
+/// `xmltable: XMLTABLE '(' c_expr xmlexists_argument COLUMNS
+/// xmltable_column_list ')'` 两形态（有/无 `XMLNAMESPACES`）。
+pub fn xmltable(
+    frame: &mut Frame,
+    row_slot: usize,
+    doc_slot: usize,
+    columns_slot: usize,
+    ns_slot: Option<usize>,
+    loc: i32,
+) -> Node {
+    let rowexpr = node_at(frame, row_slot);
+    let docexpr = node_at(frame, doc_slot);
+    let columns = list_at(frame, columns_slot);
+    let namespaces = ns_slot.map(|s| list_at(frame, s)).unwrap_or_default();
+    Node::RangeTableFunc(Box::new(ast::RangeTableFunc {
+        lateral: false,
+        docexpr: Box::new(docexpr),
+        rowexpr: Box::new(rowexpr),
+        namespaces,
+        alias: None,
+        columns,
+        location: loc,
+    }))
+}
+
+/// `table_ref: [LATERAL] xmltable opt_alias_clause`
+/// （装配 lateral 与 FROM 别名）。
+pub fn range_table_func(
+    frame: &mut Frame,
+    func_slot: usize,
+    alias_slot: usize,
+    lateral: bool,
+) -> Node {
+    let mut node = node_at(frame, func_slot);
+    let alias = frame[alias_slot - 1].alias.take().map(|a| *a);
+    match &mut node {
+        Node::RangeTableFunc(rt) => {
+            rt.lateral = lateral;
+            rt.alias = alias;
+            node
+        }
+        _ => Node::Empty,
+    }
+}
+
+/// `xml_namespace_el: b_expr AS ColLabel`（`ResTarget`，name = ColLabel）。
+pub fn xml_namespace_named(
+    frame: &mut Frame,
+    expr_slot: usize,
+    name_slot: usize,
+    loc: i32,
+) -> Box<ast::ResTarget> {
+    let expr = node_at(frame, expr_slot);
+    let name = str_at(frame, name_slot);
+    let mut rt = Box::<ast::ResTarget>::default();
+    rt.name = Some(name);
+    rt.indirection = Vec::new();
+    rt.val = Box::new(expr);
+    rt.location = loc;
+    rt
+}
+
+/// `xml_namespace_el: DEFAULT b_expr`（`ResTarget`，name = NULL）。
+pub fn xml_namespace_default(frame: &mut Frame, expr_slot: usize, loc: i32) -> Box<ast::ResTarget> {
+    let expr = node_at(frame, expr_slot);
+    let mut rt = Box::<ast::ResTarget>::default();
+    rt.name = None;
+    rt.indirection = Vec::new();
+    rt.val = Box::new(expr);
+    rt.location = loc;
+    rt
+}
+
+/// `xml_namespace_list: xml_namespace_el`（`<target>` 通道 → `<list>`）。
+pub fn xml_namespace_list1(frame: &mut Frame, slot: usize) -> Vec<Node> {
+    vec![Node::ResTarget(*target_at(frame, slot))]
+}
+
+/// `xml_namespace_list: xml_namespace_list ',' xml_namespace_el`。
+pub fn xml_namespace_list_push(frame: &mut Frame, list_slot: usize, item_slot: usize) -> Vec<Node> {
+    let mut list = list_at(frame, list_slot);
+    list.push(Node::ResTarget(*target_at(frame, item_slot)));
+    list
+}
+
+/// `CreateConversionStmt: CREATE opt_default CONVERSION_P any_name FOR Sconst
+/// TO Sconst FROM any_name`。
+pub fn create_conversion(
+    frame: &mut Frame,
+    def_slot: usize,
+    name_slot: usize,
+    for_slot: usize,
+    to_slot: usize,
+    func_slot: usize,
+) -> Node {
+    let def = bool_at(frame, def_slot);
+    let conversion_name = list_at(frame, name_slot);
+    let for_encoding_name = str_at(frame, for_slot);
+    let to_encoding_name = str_at(frame, to_slot);
+    let func_name = list_at(frame, func_slot);
+    Node::CreateConversionStmt(Box::new(ast::CreateConversionStmt {
+        conversion_name,
+        for_encoding_name,
+        to_encoding_name,
+        func_name,
+        def,
+    }))
+}
+
+// ---- ALTER TABLE 剩余子命令（25 臂）与 ALL IN TABLESPACE ----
+
+/// 无载荷子命令（SET WITHOUT OIDS / SET WITHOUT CLUSTER / SET LOGGED /
+/// SET UNLOGGED / NOT OF 等）。
+pub fn alter_table_cmd_plain(subtype: ast::AlterTableType) -> Node {
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype,
+        ..Default::default()
+    }))
+}
+
+/// 仅带 `name`（可选 `IF EXISTS`）的子命令（CLUSTER ON / SET ACCESS METHOD /
+/// SET TABLESPACE / DROP IDENTITY）。
+pub fn alter_table_cmd_name(
+    frame: &mut Frame,
+    subtype: ast::AlterTableType,
+    name_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype,
+        name: Some(str_at(frame, name_slot)),
+        missing_ok,
+        ..Default::default()
+    }))
+}
+
+/// `ALTER opt_column ColId SET STATISTICS SignedIconst`。
+pub fn alter_table_cmd_set_statistics(frame: &mut Frame, name_slot: usize, val_slot: usize) -> Node {
+    let val = ival_at(frame, val_slot);
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::SetStatistics,
+        name: Some(str_at(frame, name_slot)),
+        def: Box::new(ast::make_int_const(val, -1)),
+        ..Default::default()
+    }))
+}
+
+/// `ALTER opt_column Iconst SET STATISTICS SignedIconst`（列号范围校验与
+/// 上游同文案；span 由动作侧锚在 Iconst 槽）。
+pub fn alter_table_cmd_set_statistics_num(
+    frame: &mut Frame,
+    num_slot: usize,
+    val_slot: usize,
+) -> Result<Node, String> {
+    let num = ival_at(frame, num_slot);
+    if num <= 0 || num > i16::MAX as i64 {
+        return Err(format!(
+            "column number must be in range from 1 to {}",
+            i16::MAX
+        ));
+    }
+    let val = ival_at(frame, val_slot);
+    Ok(Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::SetStatistics,
+        num: num as i16,
+        def: Box::new(ast::make_int_const(val, -1)),
+        ..Default::default()
+    })))
+}
+
+/// `SET|RESET reloptions` / `ALTER COLUMN … SET|RESET reloptions` /
+/// `ALTER COLUMN … alter_generic_options` / `alter_generic_options`
+/// （`def = List(DefElem)`）。
+pub fn alter_table_cmd_list(
+    frame: &mut Frame,
+    subtype: ast::AlterTableType,
+    name_slot: Option<usize>,
+    list_slot: usize,
+) -> Node {
+    let name = name_slot.map(|s| str_at(frame, s));
+    let def = Node::List(list_at(frame, list_slot));
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype,
+        name,
+        def: Box::new(def),
+        ..Default::default()
+    }))
+}
+
+/// `ALTER opt_column ColId SET column_compression`（`def = makeString($5)`）。
+pub fn alter_table_cmd_string(
+    frame: &mut Frame,
+    subtype: ast::AlterTableType,
+    name_slot: usize,
+    str_slot: usize,
+) -> Node {
+    let name = str_at(frame, name_slot);
+    let value = str_at(frame, str_slot);
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype,
+        name: Some(name),
+        def: Box::new(Node::String(value)),
+        ..Default::default()
+    }))
+}
+
+/// `ALTER opt_column ColId ADD_P GENERATED generated_when AS IDENTITY_P
+/// OptParenthesizedSeqOptList`。
+pub fn alter_table_cmd_add_identity(
+    frame: &mut Frame,
+    name_slot: usize,
+    when_slot: usize,
+    opts_slot: usize,
+    loc: i32,
+) -> Node {
+    let when = ival_at(frame, when_slot) as u8 as char;
+    let options = list_at(frame, opts_slot);
+    let mut c = ast::Constraint::default();
+    c.contype = ast::ConstrType::Identity;
+    c.generated_when = when;
+    c.options = options;
+    c.location = loc;
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::AddIdentity,
+        name: Some(str_at(frame, name_slot)),
+        def: Box::new(Node::Constraint(Box::new(c))),
+        ..Default::default()
+    }))
+}
+
+/// `ALTER opt_column ColId DROP IDENTITY_P [IF EXISTS]`。
+pub fn alter_table_cmd_drop_identity(
+    frame: &mut Frame,
+    name_slot: usize,
+    missing_ok: bool,
+) -> Node {
+    alter_table_cmd_name(
+        frame,
+        ast::AlterTableType::DropIdentity,
+        name_slot,
+        missing_ok,
+    )
+}
+
+/// `ALTER CONSTRAINT name ConstraintAttributeSpec`（`CONSTR_FOREIGN` +
+/// `processCASbits`；NOT VALID / NO INHERIT 按上游同文案拒绝）。
+pub fn alter_table_cmd_alter_constraint(
+    frame: &mut Frame,
+    name_slot: usize,
+    cas_slot: usize,
+) -> Result<Node, String> {
+    let cas = ival_at(frame, cas_slot);
+    let (deferrable, initdeferred, _, _) =
+        process_cas_bits(cas, "FOREIGN KEY", true, false, false)?;
+    let mut c = ast::Constraint::default();
+    c.contype = ast::ConstrType::Foreign;
+    c.conname = Some(str_at(frame, name_slot));
+    c.deferrable = deferrable;
+    c.initdeferred = initdeferred;
+    Ok(Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::AlterConstraint,
+        def: Box::new(Node::Constraint(Box::new(c))),
+        ..Default::default()
+    })))
+}
+
+/// `INHERIT qualified_name` / `NO INHERIT qualified_name`
+/// （`def = RangeVar`）。
+pub fn alter_table_cmd_def_range(
+    frame: &mut Frame,
+    subtype: ast::AlterTableType,
+    range_slot: usize,
+) -> Node {
+    let rv = *range_at(frame, range_slot);
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype,
+        def: Box::new(Node::RangeVar(rv)),
+        ..Default::default()
+    }))
+}
+
+/// `OF any_name`（`def = makeTypeNameFromNameList($2)`，location = @2）。
+pub fn alter_table_cmd_add_of(frame: &mut Frame, name_slot: usize, loc: i32) -> Node {
+    let names = list_at(frame, name_slot);
+    let tn = ast::type_name_from_names(names, loc);
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::AddOf,
+        def: Box::new(Node::TypeName(Box::new(tn))),
+        ..Default::default()
+    }))
+}
+
+/// `OWNER TO RoleSpec`（`newowner = RoleSpec`）。
+pub fn alter_table_cmd_change_owner(frame: &mut Frame, role_slot: usize) -> Node {
+    let role = node_at(frame, role_slot);
+    Node::AlterTableCmd(Box::new(ast::AlterTableCmd {
+        subtype: ast::AlterTableType::ChangeOwner,
+        newowner: Box::new(role),
+        ..Default::default()
+    }))
+}
+
+/// `ALTER {TABLE|INDEX|MATERIALIZED VIEW} ALL IN TABLESPACE name
+/// [OWNED BY role_list] SET TABLESPACE name opt_nowait`。
+pub fn alter_table_move_all(
+    frame: &mut Frame,
+    objtype: ast::ObjectType,
+    orig_slot: usize,
+    roles_slot: Option<usize>,
+    new_slot: usize,
+    nowait_slot: usize,
+) -> Node {
+    let orig_tablespacename = str_at(frame, orig_slot);
+    let new_tablespacename = str_at(frame, new_slot);
+    let roles = roles_slot.map(|s| list_at(frame, s)).unwrap_or_default();
+    let nowait = bool_at(frame, nowait_slot);
+    Node::AlterTableMoveAllStmt(Box::new(ast::AlterTableMoveAllStmt {
+        orig_tablespacename,
+        objtype,
+        roles,
+        new_tablespacename,
+        nowait,
+    }))
+}

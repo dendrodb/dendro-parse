@@ -652,21 +652,18 @@ fn rejects_with_spans() {
     );
     assert_eq!(msg, "unrecognized hash partition bound specification \"bogus\"");
 
-    // ALTER 的未译变体（stmt 门 / cmds 门）。
-    let (msg, _, _) = syntax_error("ALTER TABLE ALL IN TABLESPACE ts SET TABLESPACE ts2");
-    assert_eq!(msg, "only ALTER TABLE/INDEX subcommands are supported");
-    // 带 cmds 的未译宿主（cmds 门放行已译子命令，宿主臂是桩 → stmt 门）。
-    let (msg, _, _) = syntax_error("ALTER SEQUENCE s VALIDATE CONSTRAINT c");
-    assert_eq!(msg, "only ALTER TABLE/INDEX subcommands are supported");
-    // cmds 门先于宿主臂归约：未译子命令直接在 cmds 门拒绝。
-    let (msg, _, _) = syntax_error("ALTER SEQUENCE s SET LOGGED");
-    assert_eq!(msg, "ALTER TABLE subcommand is not supported");
-    let (msg, _, _) = syntax_error("ALTER TABLE t SET (fillfactor = 40)");
-    assert_eq!(msg, "ALTER TABLE subcommand is not supported");
-    let (msg, _, _) = syntax_error("ALTER TABLE t OWNER TO role1");
-    assert_eq!(msg, "ALTER TABLE subcommand is not supported");
-    let (msg, _, _) = syntax_error("ALTER TABLE t SET LOGGED");
-    assert_eq!(msg, "ALTER TABLE subcommand is not supported");
+    // 第三十二片起 ALTER TABLE 剩余子命令 / ALL IN TABLESPACE / 宿主形态
+    // 全部转正（正例见 tests/pg_final32_pa8_roundtrip.rs）；保留定义域与
+    // 属性校验负例。
+    assert_canonical_roundtrip("ALTER TABLE ALL IN TABLESPACE ts SET TABLESPACE ts2");
+    assert_canonical_roundtrip("ALTER SEQUENCE s VALIDATE CONSTRAINT c");
+    assert_canonical_roundtrip("ALTER SEQUENCE s SET LOGGED");
+    assert_canonical_roundtrip("ALTER TABLE t SET (fillfactor = 40)");
+    assert_canonical_roundtrip("ALTER TABLE t OWNER TO role1");
+    let (msg, s, e) = syntax_error("ALTER TABLE t ALTER COLUMN 0 SET STATISTICS 10");
+    assert_eq!(msg, "column number must be in range from 1 to 32767");
+    let idx = "ALTER TABLE t ALTER COLUMN 0 SET STATISTICS 10".find('0').unwrap();
+    assert_eq!((s, e), (idx, idx + 1));
     // CHECK 约束不带 WHERE（语法错误；EXCLUDE 才有 OptWhereClause）。
     let (msg, _, _) = syntax_error("ALTER TABLE t ADD CONSTRAINT c CHECK (a > 0) WHERE (b > 0)");
     assert_eq!(msg, "syntax error");

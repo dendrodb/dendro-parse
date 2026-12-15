@@ -563,3 +563,44 @@
   ——`names` 是**单个点分字符串**（非名字列表）；本镜像逐字段照抄
   （`names = [String("s.typ")]`），消费方渲染按 `name_parts().join(".")`
   还原。
+
+## D-45 PG 第三十二片（最终收尾）：XMLTABLE / ALTER 余项 / 内部 parser mode 口径
+
+- **XMLTABLE 列选项语义错误的 span**：上游对 `only one DEFAULT value is
+  allowed` / `only one PATH value per column is allowed` /
+  `conflicting or redundant NULL / NOT NULL declarations for column "…"` /
+  `unrecognized column option "…"` 用 `parser_errposition(defel->location)`
+  ——`DefElem.location` 只存 token 起点的单个字节偏移。本镜像同样存该
+  location，`yyerror` 的 span 以该偏移构造**零宽区间** `(loc, loc)`（与
+  上游「单位置」语义对应）；保留选项名 `__pg__is_not_null` 的错误在
+  `xmltable_column_option_el: IDENT b_expr` 规则层锚 `@1`（IDENT 全 token
+  span）。消息逐字对齐上游。
+- **XMLTABLE canonical 形态**：上游 `RangeTableFuncCol` 把列选项折叠为
+  `colexpr` / `coldefexpr` / `is_not_null` 三个字段，顺序与显式 `NULL`
+  载体丢失（显式 `NULL` 与缺省同为 `is_not_null=false`）。canonical unparse
+  固定顺序 `colname type [PATH expr] [DEFAULT expr] [NOT NULL]`，显式 `NULL`
+  省略；仅 canonical 文本参与 AST 同构断言。
+- **`ALTER TABLE … ALL IN TABLESPACE` AST**：上游产出独立节点
+  `AlterTableMoveAllStmt{orig_tablespacename, objtype, roles,
+  new_tablespacename, nowait}`；本镜像按 PA8 AST 镜像口径新增同名节点
+  （全字段，`Box` 承载），未复用 `AlterTableStmt`（后者字段
+  `relation/cmds/objtype/missing_ok` 与 ALL IN TABLESPACE 无对应关系）。
+  canonical `ALTER {TABLE|INDEX|MATERIALIZED VIEW} ALL IN TABLESPACE orig
+  [OWNED BY roles] SET TABLESPACE new [NOWAIT]`。
+- **`column_compression` / `ColumnDef.compression` 转正**：前片保留的
+  `COLUMN COMPRESSION is not supported` 拒绝面在本片转直译（`COMPRESSION
+  <mode>` 与 `COMPRESSION DEFAULT` → `"default"`），`columnDef` 落入
+  `ColumnDef.compression`；canonical 与 `STORAGE DEFAULT` 同口径，将
+  `default` 引号化为 `"default"`（词法层既有引号标识符 downcase 口径）。
+- **内部 parser mode 显式拒绝**：`MODE_TYPE_NAME` / `MODE_PLPGSQL_EXPR` /
+  `MODE_PLPGSQL_ASSIGN1..3` 及对应 `PLpgSQL_Expr` / `PLAssignStmt` /
+  `plassign_target` 臂不在 SQL 文本词法流（`kwlist` 之外），本片转
+  `yyerror + YYERROR` 精确拒绝（`type name parser mode is not supported` /
+  `PL/pgSQL expression parser mode is not supported` / `PL/pgSQL assignment
+  parser mode is not supported`），调用方 API 层面不支持 parser mode；
+  `tests/pg_final32_pa8_roundtrip.rs` 用自定义 `YyLexer` 直接进入
+  `parser_gen::yyparse` 断言消息/span。
+- **`ALTER CONSTRAINT` 属性 canonical**：`Constraint` 仅存
+  `deferrable/initdeferred` 两布尔（上游同）；canonical unparse 复用既有
+  `append_deferrable` 口径（true 时渲染 `DEFERRABLE [INITIALLY DEFERRED]`，
+  false 省略属性），重解析得到相同布尔字段。

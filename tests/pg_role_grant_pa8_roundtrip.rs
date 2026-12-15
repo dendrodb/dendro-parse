@@ -605,12 +605,14 @@ fn negatives_and_kept_rejects_with_spans() {
     assert!(msg.starts_with("syntax error"), "{msg}");
 
     // 8. DROP ROLE / ALTER GROUP / COMMENT ON 自第三十一片转正
-    //    （tests/pg_objects_final_pa8_roundtrip.rs）；保留仍拒绝的 stmt: 门
-    //    （span = 全语句）。
-    let sql = "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1";
-    let (msg, s, e) = syntax_error(sql);
-    assert_eq!(msg, "CREATE CONVERSION is not supported");
-    assert_eq!((s, e), (0, sql.len()));
+    //    （tests/pg_objects_final_pa8_roundtrip.rs）；CREATE CONVERSION 自
+    //    第三十二片转正；仍拒绝的 DROP CONVERSION 由 DropStmt 门精确拒绝。
+    let (msg, s, e) = syntax_error("DROP CONVERSION conv1");
+    assert_eq!(
+        msg,
+        "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported"
+    );
+    assert_eq!((s, e), (5, 15));
     // RenameStmt 门已随第三十片全对象族转直译退役——EVENT TRIGGER RENAME
     // 现为已支持面；此处改为 RENAME TO 尾随 CASCADE（上游该臂无
     // opt_drop_behavior）仍为语法错误。
