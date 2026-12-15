@@ -629,11 +629,8 @@ fn kept_rejects() {
     assert_eq!(msg, "LIMIT #,# syntax is not supported");
     assert_eq!(start, 9);
 
-    // TABLESAMPLE / XMLTABLE / XMLTABLE + LATERAL：函数表之外仍拒绝。
-    let (msg, start, _) = syntax_error("SELECT * FROM t TABLESAMPLE system (1)");
-    assert_eq!(msg, "TABLESAMPLE in FROM is not supported");
-    assert_eq!(start, 14);
-
+    // XMLTABLE / XMLTABLE + LATERAL 仍拒绝（TABLESAMPLE 自第三十一片起
+    // 直译，见 tests/pg_objects_final_pa8_roundtrip.rs）。
     let (msg, start, _) = syntax_error("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)");
     assert_eq!(msg, "XMLTABLE in FROM is not supported");
     assert_eq!(start, 14);

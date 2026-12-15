@@ -57,6 +57,8 @@ use super::ast::{
     AlterOperatorStmt, AlterCollationStmt, AlterEnumStmt, AlterEventTrigStmt, AlterTableStmt,
     AlterTableType, AlterTsConfigKind, AlterTSDictionaryStmt, AlterTSConfigurationStmt, AmType,
     AlterObjectDependsStmt, AlterObjectSchemaStmt, AlterOwnerStmt, CreateAmStmt, CreateEventTrigStmt, CreateTrigStmt,
+    AlterDomainStmt, AlterTypeStmt, CommentStmt, CreateAssertionStmt, CreateDomainStmt,
+    CreateExtensionStmt, CreateForeignTableStmt, CreatePLangStmt, DropRoleStmt, RangeTableSample,
     CreateEnumStmt, CreateOpClassStmt, CreateOpFamilyStmt, CompositeTypeStmt,
     CreateRangeStmt, OpClassItemKind, RuleStmt,
     AccessPriv, AlterDefaultPrivilegesStmt, AlterPolicyStmt, AlterRoleStmt, AlterRoleSetStmt,
@@ -249,6 +251,16 @@ fn stmt_sql(node: &Node) -> String {
         Node::AlterExtensionContentsStmt(n) => alter_extension_contents_sql(n),
         Node::DropOwnedStmt(n) => drop_owned_sql(n),
         Node::ReassignOwnedStmt(n) => reassign_owned_sql(n),
+        // ---- 第三十一片：对象管理收尾 ----
+        Node::CommentStmt(n) => comment_sql(n),
+        Node::DropRoleStmt(n) => drop_role_sql(n),
+        Node::CreateDomainStmt(n) => create_domain_sql(n),
+        Node::AlterDomainStmt(n) => alter_domain_sql(n),
+        Node::CreatePLangStmt(n) => create_plang_sql(n),
+        Node::CreateExtensionStmt(n) => create_extension_sql(n),
+        Node::CreateForeignTableStmt(n) => create_foreign_table_sql(n),
+        Node::CreateAssertionStmt(n) => create_assertion_sql(n),
+        Node::AlterTypeStmt(n) => alter_type_sql(n),
         other => unsupported(other),
     }
 }
@@ -2728,25 +2740,53 @@ fn alter_event_trigger_sql(n: &AlterEventTrigStmt) -> String {
     )
 }
 
-/// `ALTER TRIGGER name ON tbl [NO] DEPENDS ON EXTENSION ext`
-/// （本片只构造 TRIGGER 形态）。
+/// `ALTER <thing> … [NO] DEPENDS ON EXTENSION ext`（第三十一片起覆盖
+/// FUNCTION/PROCEDURE/ROUTINE/MATERIALIZED VIEW/INDEX + 既有 TRIGGER 形态）。
 fn alter_object_depends_sql(n: &AlterObjectDependsStmt) -> String {
-    if n.object_type != ObjectType::Trigger {
-        return "/* unsupported: AlterObjectDependsStmt object type */".to_string();
-    }
-    let Node::RangeVar(rel) = n.relation.as_ref() else {
-        return "/* unsupported: AlterObjectDependsStmt relation */".to_string();
+    let mut out = match n.object_type {
+        ObjectType::Trigger => {
+            let Node::RangeVar(rel) = n.relation.as_ref() else {
+                return "/* unsupported: AlterObjectDependsStmt relation */".to_string();
+            };
+            let Node::List(obj) = n.object.as_ref() else {
+                return "/* unsupported: AlterObjectDependsStmt object */".to_string();
+            };
+            let [Node::String(trig)] = obj.as_slice() else {
+                return "/* unsupported: AlterObjectDependsStmt object name */".to_string();
+            };
+            format!(
+                "ALTER TRIGGER {} ON {}",
+                ident(trig, IdentCtx::Column),
+                rel_name_sql(rel)
+            )
+        }
+        ObjectType::Function | ObjectType::Procedure | ObjectType::Routine => {
+            let keyword = match n.object_type {
+                ObjectType::Function => "FUNCTION",
+                ObjectType::Procedure => "PROCEDURE",
+                _ => "ROUTINE",
+            };
+            let Node::ObjectWithArgs(owa) = n.object.as_ref() else {
+                return "/* unsupported: AlterObjectDependsStmt object */".to_string();
+            };
+            let Some(sig) = func_with_argtypes_sql(owa) else {
+                return "/* unsupported: AlterObjectDependsStmt signature */".to_string();
+            };
+            format!("ALTER {keyword} {sig}")
+        }
+        ObjectType::MatView | ObjectType::Index => {
+            let keyword = if n.object_type == ObjectType::MatView {
+                "MATERIALIZED VIEW"
+            } else {
+                "INDEX"
+            };
+            let Node::RangeVar(rel) = n.relation.as_ref() else {
+                return "/* unsupported: AlterObjectDependsStmt relation */".to_string();
+            };
+            format!("ALTER {keyword} {}", rel_name_sql(rel))
+        }
+        _ => return "/* unsupported: AlterObjectDependsStmt object type */".to_string(),
     };
-    let mut out = String::from("ALTER TRIGGER ");
-    let Node::List(obj) = n.object.as_ref() else {
-        return "/* unsupported: AlterObjectDependsStmt object */".to_string();
-    };
-    let [Node::String(trig)] = obj.as_slice() else {
-        return "/* unsupported: AlterObjectDependsStmt object name */".to_string();
-    };
-    out.push_str(&ident(trig, IdentCtx::Column));
-    out.push_str(" ON ");
-    out.push_str(&rel_name_sql(rel));
     if n.remove {
         out.push_str(" NO");
     }
@@ -7993,6 +8033,7 @@ fn from_item_sql(node: &Node) -> String {
         Node::RangeSubselect(sub) => rangesubselect_sql(sub),
         Node::JoinExpr(j) => join_sql(j),
         Node::RangeFunction(rf) => rangefunction_sql(rf),
+        Node::RangeTableSample(ts) => range_table_sample_sql(ts),
         other => unsupported(other),
     }
 }
@@ -8381,6 +8422,59 @@ fn create_role_sql(n: &CreateRoleStmt) -> String {
 /// 与 `ALTER USER` 同 AST，canonical 取短形 `ALTER ROLE`；`rolemembers`
 /// 按 ALTER 族书写形式还原为 `USER`）。
 fn alter_role_sql(n: &AlterRoleStmt) -> String {
+    // ALTER GROUP g1 {ADD|DROP} USER r1, r2 上游同产出 AlterRoleStmt
+    // （action=+1/-1，唯一 option = rolemembers，location 锚在 role_list
+    // 起点）。canonical 按 action/location 还原 ALTER GROUP 书写形态：
+    // action=-1 必为 DROP；action=+1 且 DefElem.location 与首角色名
+    // 同位（@6）判为 ADD（ALTER ROLE … USER 的 location 锚在 USER 关键字）。
+    let group_member_roles = if n.action == -1 {
+        Some("DROP")
+    } else if n.action == 1 && n.options.len() == 1 {
+        let Node::DefElem(d) = &n.options[0] else {
+            return "/* unsupported: AlterRoleStmt option */".to_string();
+        };
+        if d.defname == "rolemembers" {
+            let first_loc = match d.arg.as_ref() {
+                Node::List(roles) => roles.first().and_then(|r| match r {
+                    Node::RoleSpec(spec) => Some(spec.location),
+                    _ => None,
+                }),
+                _ => None,
+            };
+            if first_loc == Some(d.location) {
+                Some("ADD")
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(verb) = group_member_roles {
+        let Node::DefElem(d) = &n.options[0] else {
+            return "/* unsupported: AlterRoleStmt option */".to_string();
+        };
+        let Node::List(roles) = d.arg.as_ref() else {
+            return "/* unsupported: AlterRoleStmt rolemembers */".to_string();
+        };
+        let mut rendered = Vec::with_capacity(roles.len());
+        for r in roles {
+            let Node::RoleSpec(spec) = r else {
+                return "/* unsupported: AlterRoleStmt rolemembers */".to_string();
+            };
+            rendered.push(role_spec_sql(spec));
+        }
+        return format!(
+            "ALTER GROUP {} {verb} USER {}",
+            role_spec_sql(&n.role),
+            rendered.join(", ")
+        );
+    }
+    if n.action != 1 {
+        return "/* unsupported: AlterRoleStmt action */".to_string();
+    }
     let mut out = format!("ALTER ROLE {}", role_spec_sql(&n.role));
     for opt in &n.options {
         let Node::DefElem(d) = opt else {
@@ -9302,6 +9396,620 @@ fn alter_system_sql(n: &AlterSystemStmt) -> String {
     format!("ALTER SYSTEM {}", stmt_sql(&n.setstmt))
 }
 
+
+// ------------------------------------------------------ 第三十一片：对象管理收尾
+
+/// `COMMENT ON <obj> IS 'text'|NULL`——全对象形态还原（对象关键字 +
+/// 对象名形状复用各既有渲染器）。返回值不含前缀 `COMMENT ON `。
+fn comment_object_sql(n: &CommentStmt) -> Option<String> {
+    let object: &Node = n.object.as_ref();
+    match n.objtype {
+        // any_name 形态（object_type_any_name + COLUMN 特形）。
+        ObjectType::Table
+        | ObjectType::Sequence
+        | ObjectType::View
+        | ObjectType::MatView
+        | ObjectType::Index
+        | ObjectType::ForeignTable
+        | ObjectType::Collation
+        | ObjectType::Conversion
+        | ObjectType::StatisticExt
+        | ObjectType::TsParser
+        | ObjectType::TsDictionary
+        | ObjectType::TsTemplate
+        | ObjectType::TsConfiguration
+        | ObjectType::Column => {
+            let keyword = match n.objtype {
+                ObjectType::Table => "TABLE",
+                ObjectType::Sequence => "SEQUENCE",
+                ObjectType::View => "VIEW",
+                ObjectType::MatView => "MATERIALIZED VIEW",
+                ObjectType::Index => "INDEX",
+                ObjectType::ForeignTable => "FOREIGN TABLE",
+                ObjectType::Collation => "COLLATION",
+                ObjectType::Conversion => "CONVERSION",
+                ObjectType::StatisticExt => "STATISTICS",
+                ObjectType::TsParser => "TEXT SEARCH PARSER",
+                ObjectType::TsDictionary => "TEXT SEARCH DICTIONARY",
+                ObjectType::TsTemplate => "TEXT SEARCH TEMPLATE",
+                ObjectType::TsConfiguration => "TEXT SEARCH CONFIGURATION",
+                ObjectType::Column => "COLUMN",
+                _ => unreachable!(),
+            };
+            let Node::List(parts) = object else {
+                return None;
+            };
+            let name = name_list_sql(parts)?;
+            Some(format!("{keyword} {name}"))
+        }
+        // 裸名形态（object_type_name 族）。
+        ObjectType::AccessMethod
+        | ObjectType::EventTrigger
+        | ObjectType::Extension
+        | ObjectType::Fdw
+        | ObjectType::Language
+        | ObjectType::Publication
+        | ObjectType::Schema
+        | ObjectType::ForeignServer
+        | ObjectType::Database
+        | ObjectType::Role
+        | ObjectType::Subscription
+        | ObjectType::Tablespace => {
+            let keyword = match n.objtype {
+                ObjectType::AccessMethod => "ACCESS METHOD",
+                ObjectType::EventTrigger => "EVENT TRIGGER",
+                ObjectType::Extension => "EXTENSION",
+                ObjectType::Fdw => "FOREIGN DATA WRAPPER",
+                ObjectType::Language => "LANGUAGE",
+                ObjectType::Publication => "PUBLICATION",
+                ObjectType::Schema => "SCHEMA",
+                ObjectType::ForeignServer => "SERVER",
+                ObjectType::Database => "DATABASE",
+                ObjectType::Role => "ROLE",
+                ObjectType::Subscription => "SUBSCRIPTION",
+                ObjectType::Tablespace => "TABLESPACE",
+                _ => unreachable!(),
+            };
+            let Node::String(name) = object else {
+                return None;
+            };
+            Some(format!("{keyword} {}", ident(name, IdentCtx::Column)))
+        }
+        ObjectType::Type | ObjectType::Domain => {
+            let Node::TypeName(tn) = object else {
+                return None;
+            };
+            let keyword = if n.objtype == ObjectType::Type {
+                "TYPE"
+            } else {
+                "DOMAIN"
+            };
+            Some(format!("{keyword} {}", type_sql(tn)))
+        }
+        ObjectType::Aggregate
+        | ObjectType::Function
+        | ObjectType::Operator
+        | ObjectType::Procedure
+        | ObjectType::Routine => {
+            let Node::ObjectWithArgs(owa) = object else {
+                return None;
+            };
+            let (keyword, sig) = match n.objtype {
+                ObjectType::Aggregate => ("AGGREGATE", aggr_with_argtypes_sql(owa)?),
+                ObjectType::Function => ("FUNCTION", func_with_argtypes_sql(owa)?),
+                ObjectType::Operator => ("OPERATOR", oper_with_argtypes_sql(owa)?),
+                ObjectType::Procedure => ("PROCEDURE", func_with_argtypes_sql(owa)?),
+                ObjectType::Routine => ("ROUTINE", func_with_argtypes_sql(owa)?),
+                _ => unreachable!(),
+            };
+            Some(format!("{keyword} {sig}"))
+        }
+        ObjectType::TabConstraint => {
+            let Node::List(parts) = object else {
+                return None;
+            };
+            let (last, rest) = parts.split_last()?;
+            let Node::String(cname) = last else {
+                return None;
+            };
+            let table = name_list_sql(rest)?;
+            Some(format!(
+                "CONSTRAINT {} ON {}",
+                ident(cname, IdentCtx::Column),
+                table
+            ))
+        }
+        ObjectType::DomConstraint => {
+            let Node::List(pair) = object else {
+                return None;
+            };
+            let [Node::TypeName(tn), Node::String(cname)] = pair.as_slice() else {
+                return None;
+            };
+            Some(format!(
+                "CONSTRAINT {} ON DOMAIN {}",
+                ident(cname, IdentCtx::Column),
+                type_sql(tn)
+            ))
+        }
+        ObjectType::Policy | ObjectType::Rule | ObjectType::Trigger => {
+            let keyword = match n.objtype {
+                ObjectType::Policy => "POLICY",
+                ObjectType::Rule => "RULE",
+                _ => "TRIGGER",
+            };
+            let Node::List(parts) = object else {
+                return None;
+            };
+            let (last, rest) = parts.split_last()?;
+            let Node::String(subname) = last else {
+                return None;
+            };
+            let table = name_list_sql(rest)?;
+            Some(format!(
+                "{keyword} {} ON {}",
+                ident(subname, IdentCtx::Column),
+                table
+            ))
+        }
+        ObjectType::Transform => {
+            let Node::List(pair) = object else {
+                return None;
+            };
+            let [Node::TypeName(tn), Node::String(lang)] = pair.as_slice() else {
+                return None;
+            };
+            Some(format!(
+                "TRANSFORM FOR {} LANGUAGE {}",
+                type_sql(tn),
+                ident(lang, IdentCtx::Column)
+            ))
+        }
+        ObjectType::OpClass | ObjectType::OpFamily => {
+            let keyword = if n.objtype == ObjectType::OpClass {
+                "OPERATOR CLASS"
+            } else {
+                "OPERATOR FAMILY"
+            };
+            let Node::List(parts) = object else {
+                return None;
+            };
+            let (am, rest) = parts.split_first()?;
+            let Node::String(am) = am else {
+                return None;
+            };
+            let name = name_list_sql(rest)?;
+            Some(format!("{keyword} {name} USING {}", ident(am, IdentCtx::Column)))
+        }
+        ObjectType::LargeObject => {
+            let Node::AConst(c) = object else {
+                return None;
+            };
+            Some(format!("LARGE OBJECT {}", numeric_only_sql(c)))
+        }
+        ObjectType::Cast => {
+            let Node::List(pair) = object else {
+                return None;
+            };
+            let [Node::TypeName(src), Node::TypeName(tgt)] = pair.as_slice() else {
+                return None;
+            };
+            Some(format!("CAST ({} AS {})", type_sql(src), type_sql(tgt)))
+        }
+        _ => None,
+    }
+}
+
+fn comment_sql(n: &CommentStmt) -> String {
+    let Some(obj) = comment_object_sql(n) else {
+        return "/* unsupported: CommentStmt object */".to_string();
+    };
+    let mut out = format!("COMMENT ON {obj} IS ");
+    match &n.comment {
+        Some(text) => out.push_str(&quoted_string(text)),
+        None => out.push_str("NULL"),
+    }
+    out
+}
+
+/// `DROP ROLE|USER|GROUP [IF EXISTS] role_list`（三关键字同 AST，canonical
+/// 取 `DROP ROLE`）。
+fn drop_role_sql(n: &DropRoleStmt) -> String {
+    if n.roles.is_empty() {
+        return "/* unsupported: DropRoleStmt without roles */".to_string();
+    }
+    let mut parts = Vec::with_capacity(n.roles.len());
+    for r in &n.roles {
+        let Node::RoleSpec(spec) = r else {
+            return "/* unsupported: DropRoleStmt role */".to_string();
+        };
+        parts.push(role_spec_sql(spec));
+    }
+    let mut out = String::from("DROP ROLE ");
+    if n.missing_ok {
+        out.push_str("IF EXISTS ");
+    }
+    out.push_str(&parts.join(", "));
+    out
+}
+
+/// `CREATE DOMAIN name [AS] type [COLLATE c] [constraints…]`（canonical
+/// 保留 `AS`；`SplitColQualList` 拆出的 COLLATE 渲染在约束之前）。
+fn create_domain_sql(n: &CreateDomainStmt) -> String {
+    let Some(name) = name_list_sql(&n.domainname) else {
+        return "/* unsupported: CreateDomainStmt name */".to_string();
+    };
+    let mut out = format!(
+        "CREATE DOMAIN {} AS {}",
+        name,
+        type_sql(&n.type_name)
+    );
+    if !n.coll_clause.is_empty() {
+        let Node::CollateClause(cc) = n.coll_clause.as_ref() else {
+            return "/* unsupported: CreateDomainStmt COLLATE */".to_string();
+        };
+        if !cc.arg.is_empty() {
+            return "/* unsupported: CreateDomainStmt COLLATE arg */".to_string();
+        }
+        let Some(coll) = collation_name_sql(&cc.collname) else {
+            return "/* unsupported: CreateDomainStmt COLLATE name */".to_string();
+        };
+        out.push_str(" COLLATE ");
+        out.push_str(&coll);
+    }
+    for con in &n.constraints {
+        match con {
+            Node::Constraint(c) => out.push_str(&column_constraint_sql(c)),
+            other => {
+                return format!(
+                    "/* unsupported: CreateDomainStmt constraint {} */",
+                    node_kind(other)
+                )
+            }
+        }
+    }
+    out
+}
+
+/// `ALTER DOMAIN name {SET|DROP DEFAULT | SET|DROP NOT NULL |
+/// ADD TableConstraint | DROP CONSTRAINT [IF EXISTS] name [CASCADE] |
+/// VALIDATE CONSTRAINT name}`（七形态按 subtype 字符码还原）。
+fn alter_domain_sql(n: &AlterDomainStmt) -> String {
+    let Some(name) = name_list_sql(&n.type_name) else {
+        return "/* unsupported: AlterDomainStmt name */".to_string();
+    };
+    let mut out = format!("ALTER DOMAIN {name} ");
+    match n.subtype {
+        'T' => {
+            if n.def.is_empty() {
+                out.push_str("DROP DEFAULT");
+            } else {
+                out.push_str("SET DEFAULT ");
+                out.push_str(&expr_sql(&n.def));
+            }
+        }
+        'N' => out.push_str("DROP NOT NULL"),
+        'O' => out.push_str("SET NOT NULL"),
+        'C' => {
+            let Node::Constraint(c) = n.def.as_ref() else {
+                return "/* unsupported: AlterDomainStmt ADD constraint */".to_string();
+            };
+            out.push_str("ADD ");
+            out.push_str(&table_constraint_sql(c));
+        }
+        'X' => {
+            let Some(cname) = &n.name else {
+                return "/* unsupported: AlterDomainStmt DROP CONSTRAINT name */".to_string();
+            };
+            out.push_str("DROP CONSTRAINT ");
+            if n.missing_ok {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&ident(cname, IdentCtx::Column));
+            if n.behavior == DropBehavior::Cascade {
+                out.push_str(" CASCADE");
+            }
+        }
+        'V' => {
+            let Some(cname) = &n.name else {
+                return "/* unsupported: AlterDomainStmt VALIDATE CONSTRAINT name */".to_string();
+            };
+            out.push_str("VALIDATE CONSTRAINT ");
+            out.push_str(&ident(cname, IdentCtx::Column));
+        }
+        _ => return "/* unsupported: AlterDomainStmt subtype */".to_string(),
+    }
+    out
+}
+
+/// `CREATE [OR REPLACE] [TRUSTED] LANGUAGE name HANDLER h
+/// [INLINE i] [VALIDATOR v]`（`PROCEDURAL` 无 AST 痕迹省略；无 validator
+/// / `NO VALIDATOR` 同空列表省略）。
+fn create_plang_sql(n: &CreatePLangStmt) -> String {
+    let mut out = String::from("CREATE ");
+    if n.replace {
+        out.push_str("OR REPLACE ");
+    }
+    if n.pltrusted {
+        out.push_str("TRUSTED ");
+    }
+    out.push_str("LANGUAGE ");
+    out.push_str(&ident(&n.plname, IdentCtx::Column));
+    let Some(handler) = name_list_sql(&n.plhandler) else {
+        return "/* unsupported: CreatePLangStmt handler */".to_string();
+    };
+    out.push_str(" HANDLER ");
+    out.push_str(&handler);
+    if !n.plinline.is_empty() {
+        let Some(inline) = name_list_sql(&n.plinline) else {
+            return "/* unsupported: CreatePLangStmt inline */".to_string();
+        };
+        out.push_str(" INLINE ");
+        out.push_str(&inline);
+    }
+    if !n.plvalidator.is_empty() {
+        let Some(validator) = name_list_sql(&n.plvalidator) else {
+            return "/* unsupported: CreatePLangStmt validator */".to_string();
+        };
+        out.push_str(" VALIDATOR ");
+        out.push_str(&validator);
+    }
+    out
+}
+
+/// `CREATE EXTENSION [IF NOT EXISTS] name [SCHEMA s] [VERSION 'v']
+/// [CASCADE]`（`WITH` 噪音省略；选项按列表顺序还原）。
+fn create_extension_sql(n: &CreateExtensionStmt) -> String {
+    let mut out = String::from("CREATE EXTENSION ");
+    if n.if_not_exists {
+        out.push_str("IF NOT EXISTS ");
+    }
+    out.push_str(&ident(&n.extname, IdentCtx::Column));
+    for o in &n.options {
+        let Node::DefElem(d) = o else {
+            return "/* unsupported: CreateExtensionStmt option */".to_string();
+        };
+        if d.defnamespace.is_some() || d.defaction != DefElemAction::Unspec {
+            return "/* unsupported: CreateExtensionStmt option form */".to_string();
+        }
+        match d.defname.as_str() {
+            "schema" => {
+                let Node::String(v) = d.arg.as_ref() else {
+                    return "/* unsupported: CreateExtensionStmt schema arg */".to_string();
+                };
+                out.push_str(" SCHEMA ");
+                out.push_str(&ident(v, IdentCtx::Column));
+            }
+            "new_version" => {
+                let Node::String(v) = d.arg.as_ref() else {
+                    return "/* unsupported: CreateExtensionStmt version arg */".to_string();
+                };
+                out.push_str(" VERSION ");
+                out.push_str(&quoted_string(v));
+            }
+            "cascade" => {
+                let Node::AConst(c) = d.arg.as_ref() else {
+                    return "/* unsupported: CreateExtensionStmt cascade arg */".to_string();
+                };
+                if c.bool != Some(true) {
+                    return "/* unsupported: CreateExtensionStmt cascade arg */".to_string();
+                }
+                out.push_str(" CASCADE");
+            }
+            _ => return "/* unsupported: CreateExtensionStmt option name */".to_string(),
+        }
+    }
+    out
+}
+
+/// 列/约束元素表（`CREATE FOREIGN TABLE` 的 `(…)` 内容）渲染；元素形状
+/// 复用既有 `ColumnDef` / `Constraint` / `TableLikeClause` 渲染器。
+fn foreign_table_elements_sql(elts: &[Node]) -> Option<String> {
+    let mut out = String::new();
+    for (i, elt) in elts.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        match elt {
+            Node::ColumnDef(c) => out.push_str(&column_def_sql(c)),
+            Node::Constraint(c) => out.push_str(&table_constraint_sql(c)),
+            Node::TableLikeClause(c) => out.push_str(&table_like_clause_sql(c)),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// `CREATE FOREIGN TABLE [IF NOT EXISTS] name (cols…) [INHERITS (…)]
+/// SERVER s [OPTIONS (…)]` 与 `… PARTITION OF parent …` 形态。
+fn create_foreign_table_sql(n: &CreateForeignTableStmt) -> String {
+    let b = &n.base;
+    if !b.constraints.is_empty()
+        || !b.options.is_empty()
+        || b.of_typename.is_some()
+        || b.access_method.is_some()
+        || b.tablespacename.is_some()
+        || b.oncommit != OnCommitAction::Noop
+        || b.relation.relpersistence != 'p'
+        || b.relation.alias.is_some()
+        || !b.part_spec.is_empty()
+    {
+        return "/* unsupported: CreateForeignTableStmt base clauses */".to_string();
+    }
+    let mut out = String::from("CREATE FOREIGN TABLE ");
+    if b.if_not_exists {
+        out.push_str("IF NOT EXISTS ");
+    }
+    out.push_str(&rel_name_sql(&b.relation));
+    if !b.partbound.is_empty() {
+        let Node::PartitionBoundSpec(bound) = b.partbound.as_ref() else {
+            return "/* unsupported: CreateForeignTableStmt partbound */".to_string();
+        };
+        if b.inh_relations.len() != 1 {
+            return "/* unsupported: CreateForeignTableStmt partition parent list */".to_string();
+        }
+        let Some(Node::RangeVar(parent)) = b.inh_relations.first() else {
+            return "/* unsupported: CreateForeignTableStmt partition parent */".to_string();
+        };
+        if parent.alias.is_some() {
+            return "/* unsupported: CreateForeignTableStmt partition parent alias */".to_string();
+        }
+        out.push_str(" PARTITION OF ");
+        out.push_str(&rel_name_sql(parent));
+        if !b.table_elts.is_empty() {
+            let Some(elts) = foreign_table_elements_sql(&b.table_elts) else {
+                return "/* unsupported: CreateForeignTableStmt table element */".to_string();
+            };
+            out.push_str(" (");
+            out.push_str(&elts);
+            out.push(')');
+        }
+        out.push(' ');
+        out.push_str(&partition_bound_sql(bound));
+    } else {
+        let Some(elts) = foreign_table_elements_sql(&b.table_elts) else {
+            return "/* unsupported: CreateForeignTableStmt table element */".to_string();
+        };
+        out.push_str(" (");
+        out.push_str(&elts);
+        out.push(')');
+        if !b.inh_relations.is_empty() {
+            out.push_str(" INHERITS (");
+            for (i, rel) in b.inh_relations.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let Node::RangeVar(rv) = rel else {
+                    return "/* unsupported: CreateForeignTableStmt INHERITS parent */"
+                        .to_string();
+                };
+                if rv.alias.is_some() {
+                    return "/* unsupported: CreateForeignTableStmt INHERITS alias */".to_string();
+                }
+                out.push_str(&rel_name_sql(rv));
+            }
+            out.push(')');
+        }
+    }
+    out.push_str(" SERVER ");
+    out.push_str(&ident(&n.servername, IdentCtx::Column));
+    let Some(opts) = generic_options_sql(&n.options) else {
+        return "/* unsupported: CreateForeignTableStmt option */".to_string();
+    };
+    if !opts.is_empty() {
+        out.push(' ');
+        out.push_str(&opts);
+    }
+    out
+}
+
+/// 点分名字符串（`any_name` 的 canonical 形态）逐段引号化还原。
+fn dotted_name_from_string_sql(name: &str) -> String {
+    name.split('.')
+        .map(|part| ident(part, IdentCtx::Column))
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// `CREATE ASSERTION name CHECK (expr) [DEFERRABLE [INITIALLY DEFERRED]]
+/// [NOT VALID] [NO INHERIT]`（`constraint.contype = Assertion`）。
+fn create_assertion_sql(n: &CreateAssertionStmt) -> String {
+    let c = &n.constraint;
+    if c.contype != ConstrType::Assertion
+        || !c.keys.is_empty()
+        || !c.including.is_empty()
+        || !c.exclusions.is_empty()
+        || !c.options.is_empty()
+        || !c.where_clause.is_empty()
+        || !c.cooked_expr.is_empty()
+    {
+        return "/* unsupported: CreateAssertionStmt constraint shape */".to_string();
+    }
+    let Some(name) = &c.conname else {
+        return "/* unsupported: CreateAssertionStmt name */".to_string();
+    };
+    if c.raw_expr.is_empty() {
+        return "/* unsupported: CreateAssertionStmt expr */".to_string();
+    }
+    let mut out = format!(
+        "CREATE ASSERTION {} CHECK ({})",
+        dotted_name_from_string_sql(name),
+        expr_sql(&c.raw_expr)
+    );
+    append_deferrable(&mut out, c);
+    if c.skip_validation {
+        out.push_str(" NOT VALID");
+    }
+    if c.is_no_inherit {
+        out.push_str(" NO INHERIT");
+    }
+    out
+}
+
+/// `operator_def_list`（`ColLabel = operator_def_arg|NONE, …`）渲染。
+fn operator_def_list_sql(items: &[Node]) -> Option<String> {
+    if items.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(items.len());
+    for item in items {
+        let Node::DefElem(d) = item else {
+            return None;
+        };
+        let key = ident(&d.defname, IdentCtx::Label);
+        if d.arg.is_empty() {
+            parts.push(format!("{key} = NONE"));
+        } else {
+            parts.push(format!("{key} = {}", def_arg_sql(&d.arg)?));
+        }
+    }
+    Some(parts.join(", "))
+}
+
+/// `ALTER TYPE name SET (operator_def_list)`。
+fn alter_type_sql(n: &AlterTypeStmt) -> String {
+    let Some(name) = name_list_sql(&n.type_name) else {
+        return "/* unsupported: AlterTypeStmt name */".to_string();
+    };
+    let Some(opts) = operator_def_list_sql(&n.options) else {
+        return "/* unsupported: AlterTypeStmt options */".to_string();
+    };
+    format!("ALTER TYPE {name} SET ({opts})")
+}
+
+/// `RangeTableSample`（`FROM` 项）：`<rel [AS alias]> TABLESAMPLE
+/// method (args…) [REPEATABLE (expr)]`。
+fn range_table_sample_sql(ts: &RangeTableSample) -> String {
+    let Node::RangeVar(rel) = ts.relation.as_ref() else {
+        return "/* unsupported: RangeTableSample relation */".to_string();
+    };
+    let Some(method) = name_list_sql(&ts.method) else {
+        return "/* unsupported: RangeTableSample method */".to_string();
+    };
+    if ts.args.is_empty() {
+        return "/* unsupported: RangeTableSample args */".to_string();
+    }
+    let mut args = Vec::with_capacity(ts.args.len());
+    for a in &ts.args {
+        if a.is_empty() {
+            return "/* unsupported: RangeTableSample arg */".to_string();
+        }
+        args.push(expr_sql(a));
+    }
+    let mut out = format!(
+        "{} TABLESAMPLE {} ({})",
+        rangevar_sql(rel),
+        method,
+        args.join(", ")
+    );
+    if !ts.repeatable.is_empty() {
+        out.push_str(" REPEATABLE (");
+        out.push_str(&expr_sql(&ts.repeatable));
+        out.push(')');
+    }
+    out
+}
+
 fn node_kind(node: &Node) -> &'static str {
     match node {
         Node::Empty => "NULL",
@@ -9490,6 +10198,16 @@ fn node_kind(node: &Node) -> &'static str {
         Node::AlterExtensionContentsStmt(_) => "AlterExtensionContentsStmt",
         Node::DropOwnedStmt(_) => "DropOwnedStmt",
         Node::ReassignOwnedStmt(_) => "ReassignOwnedStmt",
+        Node::CommentStmt(_) => "CommentStmt",
+        Node::DropRoleStmt(_) => "DropRoleStmt",
+        Node::CreateDomainStmt(_) => "CreateDomainStmt",
+        Node::AlterDomainStmt(_) => "AlterDomainStmt",
+        Node::CreatePLangStmt(_) => "CreatePLangStmt",
+        Node::CreateExtensionStmt(_) => "CreateExtensionStmt",
+        Node::CreateForeignTableStmt(_) => "CreateForeignTableStmt",
+        Node::CreateAssertionStmt(_) => "CreateAssertionStmt",
+        Node::AlterTypeStmt(_) => "AlterTypeStmt",
+        Node::RangeTableSample(_) => "RangeTableSample",
     }
 }
 

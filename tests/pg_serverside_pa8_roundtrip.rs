@@ -841,11 +841,8 @@ fn kept_rejects_with_spans() {
     let (msg, _, _) = syntax_error("CREATE PUBLICATION pub1 FOR TABLES IN SCHEMA s1, s2 (a)");
     assert_eq!(msg, "column specification not allowed for schema");
 
-    // 既有门不变：CREATE EXTENSION / CREATE FOREIGN TABLE / DROP EXTENSION。
-    let (msg, _, _) = syntax_error("CREATE EXTENSION ext1");
-    assert_eq!(msg, "CREATE EXTENSION is not supported");
-    let (msg, _, _) = syntax_error("CREATE FOREIGN TABLE ft (a INTEGER) SERVER s1");
-    assert_eq!(msg, "CREATE FOREIGN TABLE is not supported");
+    // CREATE EXTENSION / CREATE FOREIGN TABLE 自第三十一片转正
+    // （tests/pg_objects_final_pa8_roundtrip.rs）；DROP EXTENSION 门不变。
     let (msg, _, _) = syntax_error("DROP EXTENSION ext1");
     assert_eq!(
         msg,

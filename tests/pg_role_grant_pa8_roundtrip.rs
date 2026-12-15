@@ -604,19 +604,18 @@ fn negatives_and_kept_rejects_with_spans() {
     let (msg, _, _) = syntax_error("ALTER ROLE r1 OWNER TO r2");
     assert!(msg.starts_with("syntax error"), "{msg}");
 
-    // 8. stmt: 门保留拒绝（span = 全语句）。
-    let (msg, s, e) = syntax_error("DROP ROLE r1");
-    assert_eq!(msg, "DROP ROLE/USER/GROUP is not supported");
-    assert_eq!((s, e), (0, 12));
-    let (msg, _, _) = syntax_error("ALTER GROUP g1 ADD USER r1");
-    assert_eq!(msg, "ALTER GROUP is not supported");
+    // 8. DROP ROLE / ALTER GROUP / COMMENT ON 自第三十一片转正
+    //    （tests/pg_objects_final_pa8_roundtrip.rs）；保留仍拒绝的 stmt: 门
+    //    （span = 全语句）。
+    let sql = "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1";
+    let (msg, s, e) = syntax_error(sql);
+    assert_eq!(msg, "CREATE CONVERSION is not supported");
+    assert_eq!((s, e), (0, sql.len()));
     // RenameStmt 门已随第三十片全对象族转直译退役——EVENT TRIGGER RENAME
     // 现为已支持面；此处改为 RENAME TO 尾随 CASCADE（上游该臂无
     // opt_drop_behavior）仍为语法错误。
     let (msg, _, _) = syntax_error("ALTER TABLE t1 RENAME TO t2 CASCADE");
     assert!(msg.starts_with("syntax error"), "{msg}");
-    let (msg, _, _) = syntax_error("COMMENT ON ROLE r1 IS 'x'");
-    assert_eq!(msg, "COMMENT ON is not supported");
 }
 
 // ------------------------------------------------------------ 混合与体积

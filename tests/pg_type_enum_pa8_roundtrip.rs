@@ -510,23 +510,23 @@ fn negatives_and_kept_rejects_with_spans() {
     let (msg, _, _) = syntax_error("ALTER TYPE myenum ADD VALUE");
     assert!(msg.starts_with("syntax error"), "{msg}");
 
-    // 3. 邻近未译语句仍在 stmt: 门显式拒绝（类型族之外的 DefineStmt 面已
-    //    全部转直译，域 DOMAIN 仍拒）。
-    let (msg, s, e) = syntax_error("CREATE DOMAIN d1 AS INTEGER");
-    assert_eq!(msg, "CREATE DOMAIN is not supported");
-    assert_eq!((s, e), (0, 27));
+    // 3. DOMAIN/LANGUAGE 自第三十一片转正；仍拒绝的 CREATE CONVERSION
+    //    在 stmt: 门显式拒绝。
+    let sql = "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1";
+    let (msg, s, e) = syntax_error(sql);
+    assert_eq!(msg, "CREATE CONVERSION is not supported");
+    assert_eq!((s, e), (0, sql.len()));
 
-    let (msg, _, _) = syntax_error("CREATE LANGUAGE plfoo");
-    assert_eq!(msg, "CREATE LANGUAGE is not supported");
+    let (msg, _, _) = syntax_error("CREATE CONVERSION c2 FOR 'UTF8' TO 'LATIN1' FROM f1");
+    assert_eq!(msg, "CREATE CONVERSION is not supported");
 
     // 4. `CREATE ACCESS METHOD` 的 name 不接受限定名（上游 name = 裸标识符）。
     let (msg, _, _) = syntax_error("CREATE ACCESS METHOD s.am1 TYPE INDEX HANDLER h1");
     assert!(msg.starts_with("syntax error"), "{msg}");
 
-    // 5. ALTER TYPE SET (…)（AlterTypeStmt）未译，仍在 stmt: 门显式拒绝。
-    let (msg, s, e) = syntax_error("ALTER TYPE mytype SET (TYPMOD_IN = f)");
-    assert_eq!(msg, "ALTER TYPE form is not supported");
-    assert_eq!((s, e), (0, 37));
+    // 5. ALTER TYPE SET (…)（AlterTypeStmt）自第三十一片转正。
+    parse("ALTER TYPE mytype SET (TYPMOD_IN = f)")
+        .expect("ALTER TYPE SET should parse");
 
     // 6. opclass_drop 只接受带类型表的形态。
     let (msg, _, _) = syntax_error("ALTER OPERATOR FAMILY f1 USING btree DROP OPERATOR 1");

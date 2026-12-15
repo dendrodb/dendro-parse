@@ -329,10 +329,8 @@ fn unsupported_from_and_where_forms_are_explicit() {
     // 未翻译的 FROM 形态必须响亮拒绝，不允许静默产出空 FROM 项。
     // （JOIN 自第五片起支持；LATERAL 子查询/函数表、列别名表与函数表
     // `RangeFunction` 自第十九片起直译，见 tests/pg_query_misc_roundtrip.rs；
-    // TABLESAMPLE / XMLTABLE 仍拒绝。）
-    let (msg, start, _) = syntax_error("SELECT * FROM t TABLESAMPLE system (1)");
-    assert_eq!(msg, "TABLESAMPLE in FROM is not supported");
-    assert_eq!(start, 14);
+    // TABLESAMPLE 自第三十一片起直译；XMLTABLE 仍拒绝。）
+    parse("SELECT * FROM t TABLESAMPLE system (1)").expect("TABLESAMPLE should parse");
 
     let (msg, start, _) = syntax_error("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)");
     assert_eq!(msg, "XMLTABLE in FROM is not supported");

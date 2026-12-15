@@ -473,6 +473,29 @@ pub enum Node {
     DropOwnedStmt(Box<DropOwnedStmt>),
     /// `REASSIGN OWNED BY … TO …`（`ReassignOwnedStmt`，第二十九片）。
     ReassignOwnedStmt(Box<ReassignOwnedStmt>),
+    // ---- 第三十一片：对象管理收尾（COMMENT / ROLE / DOMAIN / LANGUAGE /
+    // EXTENSION / FOREIGN TABLE / ASSERTION / ALTER TYPE SET / DEPENDS /
+    // TABLESAMPLE）----
+    /// `COMMENT ON …`（`CommentStmt`，第三十一片）。
+    CommentStmt(Box<CommentStmt>),
+    /// `DROP ROLE|USER|GROUP …`（`DropRoleStmt`，第三十一片）。
+    DropRoleStmt(Box<DropRoleStmt>),
+    /// `CREATE DOMAIN …`（`CreateDomainStmt`，第三十一片）。
+    CreateDomainStmt(Box<CreateDomainStmt>),
+    /// `ALTER DOMAIN …`（`AlterDomainStmt`，第三十一片）。
+    AlterDomainStmt(Box<AlterDomainStmt>),
+    /// `CREATE [OR REPLACE] [TRUSTED] LANGUAGE …`（`CreatePLangStmt`，第三十一片）。
+    CreatePLangStmt(Box<CreatePLangStmt>),
+    /// `CREATE EXTENSION …`（`CreateExtensionStmt`，第三十一片）。
+    CreateExtensionStmt(Box<CreateExtensionStmt>),
+    /// `CREATE FOREIGN TABLE …`（`CreateForeignTableStmt`，第三十一片）。
+    CreateForeignTableStmt(Box<CreateForeignTableStmt>),
+    /// `CREATE ASSERTION …`（`CreateAssertionStmt`，第三十一片）。
+    CreateAssertionStmt(Box<CreateAssertionStmt>),
+    /// `ALTER TYPE … SET (…)`（`AlterTypeStmt`，第三十一片）。
+    AlterTypeStmt(Box<AlterTypeStmt>),
+    /// `TABLESAMPLE`（`RangeTableSample`，FROM 项装饰，第三十一片）。
+    RangeTableSample(Box<RangeTableSample>),
 }
 
 impl Node {
@@ -2306,6 +2329,9 @@ pub enum ConstrType {
     Generated,
     /// `CONSTR_CHECK`（显式拒绝）。
     Check,
+    /// `CONSTR_ASSERTION`（`CREATE ASSERTION`，第三十一片；上游客器侧
+    /// 未建模的断言约束名，本仓按任务口径补入 `Constraint.contype`）。
+    Assertion,
     /// `CONSTR_PRIMARY`。
     Primary,
     /// `CONSTR_UNIQUE`。
@@ -2323,6 +2349,14 @@ pub enum ConstrType {
     /// `CONSTR_ATTR_IMMEDIATE`（列约束属性 `INITIALLY IMMEDIATE`）。
     AttrImmediate,
 }
+
+/// `RELKIND_RELATION`（`pg_class.relkind`，普通表；第三十一片
+/// `CreateStmt.relkind` 默认值与 `CreateForeignTableStmt.base.relkind`
+/// 语义字段）。
+pub const RELKIND_RELATION: char = 'r';
+/// `RELKIND_FOREIGN_TABLE`（`pg_class.relkind`，外部表；第三十一片
+/// `CREATE FOREIGN TABLE` 的 `base.relkind` 取值）。
+pub const RELKIND_FOREIGN_TABLE: char = 'f';
 
 /// `FKCONSTR_MATCH_*`（`parsenodes.h`；`Constraint.fk_matchtype` 的取值）。
 pub const FKCONSTR_MATCH_SIMPLE: char = 's';
@@ -3108,7 +3142,7 @@ pub struct ConstraintsSetStmt {
 /// [TABLESPACE name]`、`… tbl PARTITION OF parent [FOR VALUES …|DEFAULT]`
 /// 与第二十三片的 `… tbl OF type [(typed elements)] …`
 /// （`WITH (reloptions)` 保持拒绝）。
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CreateStmt {
     /// `relation`（目标表；`inh = true`，无别名）。
     pub relation: RangeVar,
@@ -3139,6 +3173,29 @@ pub struct CreateStmt {
     /// `partbound`（`PARTITION OF` 的 `FOR VALUES …`/`DEFAULT`；缺省
     /// `Node::Empty`）。
     pub partbound: Box<Node>,
+    /// `relkind`（`pg_class.relkind` 镜像值：普通表 `'r'`、外部表 `'f'`；
+    /// 第三十一片：`CreateForeignTableStmt.base.relkind = RELKIND_FOREIGN_TABLE`）。
+    pub relkind: char,
+}
+
+impl Default for CreateStmt {
+    fn default() -> Self {
+        Self {
+            relation: RangeVar::default(),
+            table_elts: Vec::new(),
+            inh_relations: Vec::new(),
+            part_spec: Box::new(Node::Empty),
+            of_typename: None,
+            constraints: Vec::new(),
+            access_method: None,
+            options: Vec::new(),
+            oncommit: OnCommitAction::Noop,
+            tablespacename: None,
+            if_not_exists: false,
+            partbound: Box::new(Node::Empty),
+            relkind: RELKIND_RELATION,
+        }
+    }
 }
 
 /// PG `IndexStmt`（`CREATE [UNIQUE] INDEX`）。
@@ -5351,6 +5408,140 @@ pub struct ReassignOwnedStmt {
     pub newrole: Box<RoleSpec>,
 }
 
+// ---- 第三十一片：对象管理收尾（AST 镜像，PA8）--------------------------------
+
+/// PG `CommentStmt`（`parsenodes.h` REL_16_16 全字段镜像，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CommentStmt {
+    /// `objtype`（`COMMENT ON` 的对象类型）。
+    pub objtype: ObjectType,
+    /// `object`（对象名承载：any_name → `Node::List(String)`；裸名 →
+    /// `Node::String`；TYPE/DOMAIN → `Node::TypeName`；函数族 →
+    /// `Node::ObjectWithArgs`；CAST/TRANSFORM → 二元 `Node::List`；
+    /// OPCLASS/OPFAMILY → `lcons(am, any_name)`；LARGE OBJECT →
+    /// `Node::AConst` 数值；表挂对象/约束 → 表名段 + 子对象名以
+    /// `lappend` 形态收尾）。
+    pub object: Box<Node>,
+    /// `comment`（`IS 'text'`；`IS NULL` 为 `None`，上游 NULL）。
+    pub comment: Option<String>,
+}
+
+/// PG `DropRoleStmt`（`DROP ROLE|USER|GROUP`，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropRoleStmt {
+    /// `roles`（`role_list`，`RoleSpec` 节点列表）。
+    pub roles: Vec<Node>,
+    /// `missing_ok`（`IF EXISTS`）。
+    pub missing_ok: bool,
+}
+
+/// PG `CreateDomainStmt`（`CREATE DOMAIN`，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateDomainStmt {
+    /// `domainname`（`any_name`，`Node::String` 列表）。
+    pub domainname: Vec<Node>,
+    /// `typeName`（基类型）。
+    pub type_name: TypeName,
+    /// `constraints`（`SplitColQualList` 拆出的 `Constraint` 列表）。
+    pub constraints: Vec<Node>,
+    /// `collClause`（`SplitColQualList` 拆出的 `CollateClause`；无则
+    /// `Node::Empty`）。
+    pub coll_clause: Box<Node>,
+}
+
+/// PG `AlterDomainStmt`（`ALTER DOMAIN` 七形态，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterDomainStmt {
+    /// `subtype`（字符码：`'T'`/`'N'`/`'O'`/`'C'`/`'X'`/`'V'`，与上游一致）。
+    pub subtype: char,
+    /// `typeName`（`any_name`，`Node::String` 列表）。
+    pub type_name: Vec<Node>,
+    /// `name`（`DROP|VALIDATE CONSTRAINT` 的约束名；其余形态 `None`）。
+    pub name: Option<String>,
+    /// `def`（`SET DEFAULT` 表达式 / `ADD CONSTRAINT` 的 `TableConstraint`；
+    /// 其余形态 `Node::Empty`）。
+    pub def: Box<Node>,
+    /// `behavior`（`DROP CONSTRAINT` 的 `RESTRICT|CASCADE`）。
+    pub behavior: DropBehavior,
+    /// `missing_ok`（`DROP CONSTRAINT IF EXISTS`）。
+    pub missing_ok: bool,
+}
+
+/// PG `CreatePLangStmt`（`CREATE LANGUAGE … HANDLER`，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreatePLangStmt {
+    /// `replace`（`OR REPLACE`）。
+    pub replace: bool,
+    /// `plname`。
+    pub plname: String,
+    /// `plhandler`（`handler_name`，`Node::String` 列表）。
+    pub plhandler: Vec<Node>,
+    /// `plinline`（`INLINE handler_name`；无则空列表，上游 NIL）。
+    pub plinline: Vec<Node>,
+    /// `plvalidator`（`VALIDATOR handler_name`；无/`NO VALIDATOR` 均空列表）。
+    pub plvalidator: Vec<Node>,
+    /// `pltrusted`（`TRUSTED`）。
+    pub pltrusted: bool,
+}
+
+/// PG `CreateExtensionStmt`（`CREATE EXTENSION`，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateExtensionStmt {
+    /// `extname`。
+    pub extname: String,
+    /// `if_not_exists`（`IF NOT EXISTS`；`CREATE OR REPLACE LANGUAGE`
+    /// 参数缺失形态同样置此位，上游同）。
+    pub if_not_exists: bool,
+    /// `options`（`create_extension_opt_list`，`DefElem` 列表：`schema` /
+    /// `new_version` / `cascade`）。
+    pub options: Vec<Node>,
+}
+
+/// PG `CreateForeignTableStmt`（`CREATE FOREIGN TABLE`，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateForeignTableStmt {
+    /// `base`（嵌入 `CreateStmt`；`base.relkind = RELKIND_FOREIGN_TABLE`）。
+    pub base: CreateStmt,
+    /// `servername`。
+    pub servername: String,
+    /// `options`（`create_generic_options`，`DefElem` 列表）。
+    pub options: Vec<Node>,
+}
+
+/// PG `CreateAssertionStmt`（`CREATE ASSERTION`，第三十一片；上游 gram.y
+/// 动作报错、无 parsenodes 节点——按 PA8 AST 镜像口径建模）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateAssertionStmt {
+    /// `constraint`（`contype = Assertion`；断言名在 `conname`、表达式在
+    /// `raw_expr`、属性位落 `deferrable/initdeferred/skip_validation/
+    /// is_no_inherit`）。
+    pub constraint: Constraint,
+}
+
+/// PG `AlterTypeStmt`（`ALTER TYPE name SET (…)`，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTypeStmt {
+    /// `typeName`（`any_name`，`Node::String` 列表）。
+    pub type_name: Vec<Node>,
+    /// `options`（`operator_def_list`，`DefElem` 列表）。
+    pub options: Vec<Node>,
+}
+
+/// PG `RangeTableSample`（`TABLESAMPLE` FROM 项，第三十一片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RangeTableSample {
+    /// `relation`（采样关系；`Node::RangeVar`，可携带别名）。
+    pub relation: Box<Node>,
+    /// `method`（采样方法限定名，`Node::String` 列表）。
+    pub method: Vec<Node>,
+    /// `args`（采样实参列表）。
+    pub args: Vec<Node>,
+    /// `repeatable`（`REPEATABLE (expr)`；无则 `Node::Empty`）。
+    pub repeatable: Box<Node>,
+    /// `location`（`TABLESAMPLE` 后方法名起点 `@2`）。
+    pub location: i32,
+}
+
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
     let mut c = AConst::default();
@@ -5824,7 +6015,19 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         // 子节点为名字/签名/角色规格，不参与查询体自引用检测。
         | Node::RenameStmt(_)
         | Node::AlterObjectSchemaStmt(_)
-        | Node::AlterOwnerStmt(_) => false,
+        | Node::AlterOwnerStmt(_)
+        // 第三十一片：对象管理收尾——除 RangeTableSample 外均为语句/DDL
+        // 名字载体，不参与查询体自引用检测。
+        | Node::CommentStmt(_)
+        | Node::DropRoleStmt(_)
+        | Node::CreateDomainStmt(_)
+        | Node::AlterDomainStmt(_)
+        | Node::CreatePLangStmt(_)
+        | Node::CreateExtensionStmt(_)
+        | Node::CreateForeignTableStmt(_)
+        | Node::CreateAssertionStmt(_)
+        | Node::AlterTypeStmt(_) => false,
+        Node::RangeTableSample(ts) => query_references_relation(&ts.relation, name),
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

@@ -555,8 +555,8 @@ fn malformed_ddl_spans() {
 fn unsupported_ddl_forms_are_explicit() {
     let cases = [
         (
-            "CREATE FOREIGN TABLE t (a INTEGER) SERVER s",
-            "CREATE FOREIGN TABLE is not supported",
+            "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1",
+            "CREATE CONVERSION is not supported",
         ),
         (
             "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
