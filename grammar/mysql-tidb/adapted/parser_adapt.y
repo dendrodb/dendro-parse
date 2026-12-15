@@ -1165,6 +1165,8 @@ use crate::dialect::my::ast;
 	GlobalScope                            "The scope of variable"
 	StatementScope                         "The scope of statement"
 	GroupByClause                          "GROUP BY clause"
+	GroupByList                            "GROUP BY list"
+	GroupByItem                            "GROUP BY item"
 	HavingClause                           "HAVING clause"
 	AsOfClause                             "AS OF clause"
 	AsOfClauseOpt                          "AS OF clause optional"
@@ -2672,6 +2674,12 @@ let v_ine = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_ine {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 ALTER TABLE ADD COLUMN 不支持
+    // IF NOT EXISTS（1064）。
+    yyerror(&@3, "syntax error: IF NOT EXISTS is not supported in ALTER TABLE ADD COLUMN");
+    YYERROR();
+}
 let v_cd = match yyframe[(4) - 1].take_column_def() {
     Some(c) => c,
     None => {
@@ -2816,6 +2824,12 @@ let v_ap_ine = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_ap_ine {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 ADD PARTITION 不支持 IF NOT EXISTS
+    // （1064）。
+    yyerror(&@3, "syntax error: IF NOT EXISTS is not supported in ADD PARTITION");
+    YYERROR();
+}
 let v_ap_nw = match yyframe[(4) - 1].take_bool() {
     Some(b) => b,
     None => {
@@ -2877,6 +2891,12 @@ let v_apn_ine = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_apn_ine {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 ADD PARTITION 不支持 IF NOT EXISTS
+    // （1064）。
+    yyerror(&@3, "syntax error: IF NOT EXISTS is not supported in ADD PARTITION");
+    YYERROR();
+}
 let v_apn_nw = match yyframe[(4) - 1].take_bool() {
     Some(b) => b,
     None => {
@@ -3060,6 +3080,12 @@ let v_ie = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_ie {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 ALTER TABLE DROP COLUMN 不支持
+    // IF EXISTS（1064）。
+    yyerror(&@3, "syntax error: IF EXISTS is not supported in ALTER TABLE DROP COLUMN");
+    YYERROR();
+}
 let v_cn = match yyframe[(4) - 1].take_column_name() {
     Some(c) => c,
     None => {
@@ -3135,6 +3161,12 @@ let v_dp_ie = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_dp_ie {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 DROP PARTITION 不支持 IF EXISTS
+    // （1064）。
+    yyerror(&@3, "syntax error: IF EXISTS is not supported in DROP PARTITION");
+    YYERROR();
+}
 let v_dp_names = match yyframe[(4) - 1].take_strings() {
     Some(p) => p,
     None => {
@@ -3536,6 +3568,12 @@ let v_di_ie = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_di_ie {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 ALTER TABLE DROP INDEX/KEY 不支持
+    // IF EXISTS（1064）。
+    yyerror(&@3, "syntax error: IF EXISTS is not supported in ALTER TABLE DROP INDEX");
+    YYERROR();
+}
 let v_di_name: String = $4;
 $$ = ast::Item::AlterTableSpec(ast::AlterTableSpec {
     tp: ast::AlterTableType::DropIndex,
@@ -3637,6 +3675,12 @@ let v_mod_ie = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_mod_ie {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 ALTER TABLE MODIFY COLUMN 不支持
+    // IF EXISTS（1064）。
+    yyerror(&@3, "syntax error: IF EXISTS is not supported in ALTER TABLE MODIFY COLUMN");
+    YYERROR();
+}
 let v_mod_cd = match yyframe[(4) - 1].take_column_def() {
     Some(c) => c,
     None => {
@@ -3696,6 +3740,12 @@ let v_chg_ie = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_chg_ie {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 ALTER TABLE CHANGE COLUMN 不支持
+    // IF EXISTS（1064）。
+    yyerror(&@3, "syntax error: IF EXISTS is not supported in ALTER TABLE CHANGE COLUMN");
+    YYERROR();
+}
 let v_chg_old = match yyframe[(4) - 1].take_column_name() {
     Some(c) => c,
     None => {
@@ -6318,6 +6368,12 @@ let v_ine = match yyframe[(2) - 1].take_bool() {
         false
     }
 };
+if v_ine {
+    // 片 37 MySQL 对齐：MySQL 26.10 不接受索引定义上的 IF NOT EXISTS
+    // （CREATE TABLE / ALTER TABLE ADD INDEX|KEY，1064）。
+    yyerror(&@2, "syntax error: IF NOT EXISTS is not supported on index definition");
+    YYERROR();
+}
 let v_name = match yyframe[(3) - 1].take_string() {
     Some(s) => s,
     None => {
@@ -6432,6 +6488,12 @@ let v_fk_ine = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_fk_ine {
+    // 片 37 MySQL 对齐：MySQL 26.10 不接受 FOREIGN KEY 上的 IF NOT EXISTS
+    // （CREATE TABLE / ALTER TABLE ADD FOREIGN KEY，1064）。
+    yyerror(&@3, "syntax error: IF NOT EXISTS is not supported on FOREIGN KEY");
+    YYERROR();
+}
 let v_fk_name = match yyframe[(4) - 1].take_string() {
     Some(s) => s,
     None => {
@@ -7202,6 +7264,12 @@ let v_ine = match yyframe[(4) - 1].take_bool() {
         false
     }
 };
+if v_ine {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 CREATE INDEX 不支持 IF NOT EXISTS
+    // （1064）。
+    yyerror(&@4, "syntax error: IF NOT EXISTS is not supported in CREATE INDEX");
+    YYERROR();
+}
 let v_name: String = $5;
 let v_itype: ast::Item = $6;
 let v_itype = match v_itype {
@@ -9487,6 +9555,12 @@ let v_priority = match v_priority {
         ast::Priority::NoPriority
     }
 };
+if matches!(v_priority, ast::Priority::HighPriority | ast::Priority::DelayedPriority) {
+    // 片 37 MySQL 对齐：MySQL 26.10 DELETE 只接受 LOW_PRIORITY
+    // （HIGH_PRIORITY/DELAYED 为 1064）。
+    yyerror(&@3, "syntax error: DELETE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)");
+    YYERROR();
+}
 let v_quick: ast::Item = $4;
 let v_quick = match v_quick {
     ast::Item::Bool(b) => b,
@@ -9643,6 +9717,12 @@ let v_priority = match v_priority {
         ast::Priority::NoPriority
     }
 };
+if matches!(v_priority, ast::Priority::HighPriority | ast::Priority::DelayedPriority) {
+    // 片 37 MySQL 对齐：MySQL 26.10 DELETE 只接受 LOW_PRIORITY
+    // （HIGH_PRIORITY/DELAYED 为 1064）。
+    yyerror(&@3, "syntax error: DELETE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)");
+    YYERROR();
+}
 let v_quick: ast::Item = $4;
 let v_quick = match v_quick {
     ast::Item::Bool(b) => b,
@@ -9744,6 +9824,12 @@ let v_priority = match v_priority {
         ast::Priority::NoPriority
     }
 };
+if matches!(v_priority, ast::Priority::HighPriority | ast::Priority::DelayedPriority) {
+    // 片 37 MySQL 对齐：MySQL 26.10 DELETE 只接受 LOW_PRIORITY
+    // （HIGH_PRIORITY/DELAYED 为 1064）。
+    yyerror(&@3, "syntax error: DELETE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)");
+    YYERROR();
+}
 let v_quick: ast::Item = $4;
 let v_quick = match v_quick {
     ast::Item::Bool(b) => b,
@@ -9914,6 +10000,11 @@ let v_dix_ie = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_dix_ie {
+    // 片 37 MySQL 对齐：MySQL 26.10 的 DROP INDEX 不支持 IF EXISTS（1064）。
+    yyerror(&@3, "syntax error: IF EXISTS is not supported in DROP INDEX");
+    YYERROR();
+}
 let v_dix_name: String = $4;
 let v_dix_tbl = match yyframe[(6) - 1].take_table_name() {
     Some(t) => t,
@@ -12132,7 +12223,7 @@ $$ = ast::Item::Bool(true);
 }
 
 GroupByClause:
-	"GROUP" "BY" ByList WithRollupClause
+	"GROUP" "BY" GroupByList WithRollupClause
 	{
 
 // C: 		$$ = &ast.GroupByClause{Items: $3.([]*ast.ByItem), Rollup: $4.(bool)}
@@ -12158,6 +12249,61 @@ $$ = ast::Item::GroupByClause(ast::GroupByClause {
     rollup: v_rollup,
     pos: @1.first,
 });
+}
+
+/* 片 37 MySQL 对齐：MySQL 26.10 不接受 GROUP BY 项的 ASC/DESC（ORDER BY 的
+   ByList 才能带方向）；GROUP BY 仍复用 ByItem 语义（整数位置改写等），
+   但方向臂是显式语法拒绝。 */
+GroupByList:
+	GroupByItem
+	{
+
+let v_item: ast::Item = $1;
+let v_by = match v_item {
+    ast::Item::ByItem(item) => item,
+    _ => {
+        yyerror(&@1, "unsupported: GROUP BY item");
+        YYERROR();
+        ast::ByItem::new(ast::Expr::Empty, false, true, @1.first)
+    }
+};
+$$ = ast::Item::ByItems(vec![v_by]);
+}
+|	GroupByList ',' GroupByItem
+	{
+
+let mut v_items = match yyframe[(1) - 1].take_by_items() {
+    Some(items) => items,
+    None => {
+        yyerror(&@1, "unsupported: GROUP BY item list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_item: ast::Item = $3;
+match v_item {
+    ast::Item::ByItem(item) => v_items.push(item),
+    _ => {
+        yyerror(&@3, "unsupported: GROUP BY item");
+        YYERROR();
+    }
+}
+$$ = ast::Item::ByItems(v_items);
+}
+
+GroupByItem:
+	Expression
+	{
+
+let v_expr: ast::Expr = $1;
+$$ = ast::Item::ByItem(ast::ByItem::new(v_expr, false, true, @1.first));
+}
+|	Expression Order
+	{
+
+// MySQL 26.10：GROUP BY item 不接受 ASC/DESC（语法错误）。
+  yyerror(&@2, "syntax error: GROUP BY ASC/DESC is not supported by MySQL");
+  YYERROR();
 }
 
 HavingClause:
@@ -13837,6 +13983,12 @@ let v_priority = match v_priority {
         ast::Priority::NoPriority
     }
 };
+if matches!(v_priority, ast::Priority::HighPriority) {
+    // 片 37 MySQL 对齐：MySQL 26.10 REPLACE 只接受 LOW_PRIORITY/DELAYED
+    // （HIGH_PRIORITY 为 1064；IGNORE 语法本身无产生式）。
+    yyerror(&@3, "syntax error: REPLACE does not support HIGH_PRIORITY");
+    YYERROR();
+}
 let v_partitions: ast::Item = $6;
 let v_partitions = match v_partitions {
     ast::Item::Empty => Vec::new(),
@@ -14762,26 +14914,11 @@ $$ = ast::Expr::WindowFuncExpr(v_win_fn_call);
 |	SumExpr filterKwd '(' "WHERE" Expression ')'
 	{
 
-// C: 		（上游无该产生式；SQL 标准 FILTER 子句，adapt 扩展）
-
-// 窗口/关键字函数片：聚合 `FILTER (WHERE …)`。`$1` 是 AggregateFuncExpr
-// 或（带 OVER 的）WindowFuncExpr，写入各自的 adapt 扩展 `filter` 字段。
-let v_filter_sum_expr: ast::Expr = $1;
-let v_filter_cond: ast::Expr = $5;
-match v_filter_sum_expr {
-    ast::Expr::AggregateFuncExpr(mut v_agg) => {
-        v_agg.filter = Some(Box::new(v_filter_cond));
-        (yyval).expr = ast::Expr::AggregateFuncExpr(v_agg);
-    }
-    ast::Expr::WindowFuncExpr(mut v_win) => {
-        v_win.filter = Some(Box::new(v_filter_cond));
-        (yyval).expr = ast::Expr::WindowFuncExpr(v_win);
-    }
-    _ => {
-        yyerror(&@1, "unsupported: aggregate function FILTER clause");
-        YYERROR();
-    }
-}
+// 片 37 MySQL 对齐：MySQL 26.10 没有任何 FILTER (WHERE …) 形态（探测
+// 聚合/窗口/普通函数全为 1064）；aggregate FILTER 是原 adapt 扩展，现
+// 收紧为语法拒绝（span = FILTER token）。
+  yyerror(&@2, "syntax error: aggregate function FILTER clause is not supported by MySQL");
+  YYERROR();
 }
 |	SimpleExpr "COLLATE" CollationName
 	{
@@ -16636,6 +16773,12 @@ let v_stddevpop_distinct = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_stddevpop_distinct {
+    // 片 37 MySQL 对齐：MySQL 26.10 STDDEV_POP 不接受 DISTINCT（1064）；
+    // ALL/无修饰仍接受。
+    yyerror(&@3, "syntax error: STDDEV_POP does not support DISTINCT");
+    YYERROR();
+}
 let v_stddevpop_arg: ast::Expr = $4;
 let v_stddevpop_win_item: ast::Item = $6;
 match v_stddevpop_win_item {
@@ -16685,6 +16828,12 @@ let v_stddevsamp_distinct = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_stddevsamp_distinct {
+    // 片 37 MySQL 对齐：MySQL 26.10 STDDEV_SAMP 不接受 DISTINCT（1064）；
+    // ALL/无修饰仍接受。
+    yyerror(&@3, "syntax error: STDDEV_SAMP does not support DISTINCT");
+    YYERROR();
+}
 let v_stddevsamp_arg: ast::Expr = $4;
 let v_stddevsamp_win_item: ast::Item = $6;
 match v_stddevsamp_win_item {
@@ -16734,6 +16883,12 @@ let v_varpop_distinct = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_varpop_distinct {
+    // 片 37 MySQL 对齐：MySQL 26.10 VAR_POP 不接受 DISTINCT（1064）；
+    // ALL/无修饰仍接受。
+    yyerror(&@3, "syntax error: VAR_POP does not support DISTINCT");
+    YYERROR();
+}
 let v_varpop_arg: ast::Expr = $4;
 let v_varpop_win_item: ast::Item = $6;
 match v_varpop_win_item {
@@ -16783,6 +16938,12 @@ let v_varsamp_distinct = match yyframe[(3) - 1].take_bool() {
         false
     }
 };
+if v_varsamp_distinct {
+    // 片 37 MySQL 对齐：MySQL 26.10 VAR_SAMP 不接受 DISTINCT（1064）；
+    // ALL/无修饰仍接受。
+    yyerror(&@3, "syntax error: VAR_SAMP does not support DISTINCT");
+    YYERROR();
+}
 let v_varsamp_arg: ast::Expr = $4;
 let v_varsamp_win_item: ast::Item = $6;
 match v_varsamp_win_item {
@@ -17359,7 +17520,9 @@ $$ = ast::Item::FieldType(ast::FieldType {
 
 // CAST 片：`CHAR[(n)]`。上游无长度时是 `TypeVarString`、有长度时改
 // `TypeString`（本片保留该区分，供 canonical 重建 `CHAR` / `CHAR(n)`）。
-// 字符集/BINARY 修饰（`$3` 非 Empty）本片未译——显式拒绝，不静默丢 charset。
+// 片 37 MySQL 对齐：MySQL 接受 `CHAR[(n)] BINARY`（映射 BinaryFlag，
+// canonical 归一为 `BINARY[(n)]`，与 DDL 的 `CHAR BINARY` 同口径）；
+// `CHAR … CHARACTER SET/CHARSET` 仍显式拒绝（FieldType 不收字符集）。
 let v_char_len = match yyframe[(2) - 1].take_int() {
     Some(n) => n,
     None => {
@@ -17369,13 +17532,15 @@ let v_char_len = match yyframe[(2) - 1].take_int() {
     }
 };
 let v_char_opt: ast::Item = $3;
-match v_char_opt {
-    ast::Item::Empty => {}
+let v_char_binary = match v_char_opt {
+    ast::Item::Empty => false,
+    ast::Item::Bool(true) => true,
     _ => {
         yyerror(&@3, "unsupported: CAST target type CHAR with charset/BINARY");
         YYERROR();
+        false
     }
-}
+};
 let v_char_tp = if v_char_len != -1 {
     ast::FieldTypeTp::String
 } else {
@@ -17384,6 +17549,35 @@ let v_char_tp = if v_char_len != -1 {
 $$ = ast::Item::FieldType(ast::FieldType {
     tp: v_char_tp,
     flen: v_char_len,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: v_char_binary,
+    offset: @1.first,
+});
+}
+|	NChar OptFieldLen
+	{
+
+// 片 37 MySQL 对齐：MySQL 26.10 CAST/CONVERT 接受 `NCHAR[(n)]`（拒绝
+// `NCHAR BINARY` / `NCHAR CHARACTER SET`）。AST 与 CHAR 同形（无字符集
+// 载荷），canonical 归一为 `CHAR[(n)]`，再解析同构。
+let v_nchar_len = match yyframe[(2) - 1].take_int() {
+    Some(n) => n,
+    None => {
+        yyerror(&@2, "unsupported: CAST target type length");
+        YYERROR();
+        -1
+    }
+};
+let v_nchar_tp = if v_nchar_len != -1 {
+    ast::FieldTypeTp::String
+} else {
+    ast::FieldTypeTp::VarString
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: v_nchar_tp,
+    flen: v_nchar_len,
     decimal: -1,
     unsigned: false,
     zerofill: false,
@@ -17650,7 +17844,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     offset: @1.first,
 });
 }
-|	"FLOAT" FloatOpt
+|	"FLOAT" OptFieldLen
 	{
 
 // C: 		tp := types.NewFieldType(mysql.TypeFloat)
@@ -17667,14 +17861,16 @@ $$ = ast::Item::FieldType(ast::FieldType {
 // 算术补全片：`CAST(x AS FLOAT[(p)])`。输入精度只影响类型改判
 // （`p >= 25` 改 `TypeDouble`；`p >= 54` 报 `Too-big precision`，与 MySQL
 // 一致）；flen/decimal 恒为对应类型的默认值 (12, -1) / (22, -1)，输入的
-// `FloatOpt` 不进入 AST（上游同款：精度被丢弃）。
-let v_flt_fopt_item: ast::Item = $2;
-let (v_flt_flen, _v_flt_dec) = match v_flt_fopt_item {
-    ast::Item::FloatOpt { flen, decimal } => (flen, decimal),
-    _ => {
+// 精度不进入 AST（上游同款：精度被丢弃）。
+// 片 37 MySQL 对齐：MySQL 26.10 的 CAST/CONVERT 目标只接受 `FLOAT[(p)]`，
+// `FLOAT(p, s)` 为 1064 语法错误；这里改用与 `OptFieldLen` 同形的可选
+// 单精度参数（不再接 `FloatOpt` 的 Precision 臂）。
+let v_flt_flen = match yyframe[(2) - 1].take_int() {
+    Some(n) => n,
+    None => {
         yyerror(&@2, "unsupported: CAST target type precision");
         YYERROR();
-        (-1, -1)
+        -1
     }
 };
 let v_flt_tp = if v_flt_flen >= 54 {
@@ -17743,80 +17939,25 @@ YYERROR();
 |	"VARCHAR" OptFieldLen
 	{
 
-// CAST 片（adapt 增补臂）：TiDB `CastType` 没有 `VARCHAR` 备选，但本片按
-// 任务口径把 `VARCHAR` 列为基本目标类型。语义按 `TypeVarchar` 处理：
-// 未指定长度保留 -1（`GetDefaultFieldLengthAndDecimalForCast` 未列该类型）。
-// 该臂是相对 TiDB v8.5 的**接受面扩展**，已记入 docs 偏差。
-let v_vc_len = match yyframe[(2) - 1].take_int() {
-    Some(n) => n,
-    None => {
-        yyerror(&@2, "unsupported: CAST target type length");
-        YYERROR();
-        -1
-    }
-};
-$$ = ast::Item::FieldType(ast::FieldType {
-    tp: ast::FieldTypeTp::Varchar,
-    flen: v_vc_len,
-    decimal: -1,
-    unsigned: false,
-    zerofill: false,
-    binary: false,
-    offset: @1.first,
-});
+// 片 37 MySQL 对齐：MySQL 26.10 的 CAST/CONVERT 不接受 VARCHAR（1064，
+// 与 CONVERT 共用 CastType）。原 adapt 增补臂接受面过宽，现显式语法拒绝。
+  yyerror(&@1, "syntax error: CAST target type VARCHAR is not supported by MySQL");
+  YYERROR();
 }
 |	"TEXT" OptFieldLen
 	{
 
-// CAST 片（adapt 增补臂）：`TEXT[(n)]` → `TypeBlob`。同 `VARCHAR`，TiDB
-// `CastType` 无该备选，属本片接受面扩展；未指定长度保留 -1。
-let v_txt_len = match yyframe[(2) - 1].take_int() {
-    Some(n) => n,
-    None => {
-        yyerror(&@2, "unsupported: CAST target type length");
-        YYERROR();
-        -1
-    }
-};
-$$ = ast::Item::FieldType(ast::FieldType {
-    tp: ast::FieldTypeTp::Blob,
-    flen: v_txt_len,
-    decimal: -1,
-    unsigned: false,
-    zerofill: false,
-    binary: false,
-    offset: @1.first,
-});
+// 片 37 MySQL 对齐：MySQL 26.10 的 CAST/CONVERT 不接受 TEXT（1064）。
+  yyerror(&@1, "syntax error: CAST target type TEXT is not supported by MySQL");
+  YYERROR();
 }
 |	"TIMESTAMP" OptFieldLen
 	{
 
-// CAST 片（adapt 增补臂）：`TIMESTAMP[(fsp)]` → `TypeTimestamp`。TiDB
-// `CastType` 无该备选（MySQL 的 CAST 目标也不含 TIMESTAMP），本片按任务
-// 口径接受；基准长度 19 与小数位规则同 `DATETIME`。为了让
-// `TIMESTAMP` 与 `TIMESTAMP(0)` 同构，`TypeTimestamp` 的默认
-// (flen, decimal) 取 (19, 0)，与 DATETIME 一致（已记入 docs 偏差）。
-let v_ts_dec = match yyframe[(2) - 1].take_int() {
-    Some(n) => n,
-    None => {
-        yyerror(&@2, "unsupported: CAST target type length");
-        YYERROR();
-        -1
-    }
-};
-let mut v_ts_flen: i64 = 19;
-if v_ts_dec > 0 {
-    v_ts_flen += 1 + v_ts_dec;
-}
-$$ = ast::Item::FieldType(ast::FieldType {
-    tp: ast::FieldTypeTp::Timestamp,
-    flen: v_ts_flen,
-    decimal: v_ts_dec,
-    unsigned: false,
-    zerofill: false,
-    binary: false,
-    offset: @1.first,
-});
+// 片 37 MySQL 对齐：MySQL 26.10 的 CAST/CONVERT 不接受 TIMESTAMP（1064；
+// 与 DATETIME 同形但不在 CAST 目标集合里）。
+  yyerror(&@1, "syntax error: CAST target type TIMESTAMP is not supported by MySQL");
+  YYERROR();
 }
 
 Priority:
@@ -22565,6 +22706,14 @@ SetOprClause:
 let v_stmt: ast::Statement = (::std::mem::take(&mut yyframe[(1) - 1])).statement;
 match v_stmt {
     ast::Statement::Select(s) => {
+        // 片 37 MySQL 对齐：集合运算的非尾操作数不得携带 ORDER BY/LIMIT
+        // （MySQL 26.10：`SELECT 1 ORDER BY 1 UNION SELECT 2` 1064；括号
+        // 形式 `(SELECT 1 ORDER BY 1) UNION SELECT 2` 合法，走 SubSelect 臂；
+        // 只有尾操作数的 ORDER BY/LIMIT 合法且由 SetOprStmt 上提）。
+        if s.order_by.is_some() || s.limit.is_some() {
+            yyerror(&yyflocs[(1) - 1], "syntax error: ORDER BY/LIMIT is not allowed in non-final set operation operand");
+            YYERROR();
+        }
         $$ = ast::Item::SetOprNodes(vec![ast::SetOprItem::Select(s)]);
     }
     _ => {
@@ -27988,6 +28137,12 @@ let v_priority = match v_priority {
         ast::Priority::NoPriority
     }
 };
+if matches!(v_priority, ast::Priority::HighPriority | ast::Priority::DelayedPriority) {
+    // 片 37 MySQL 对齐：MySQL 26.10 UPDATE 只接受 LOW_PRIORITY
+    // （HIGH_PRIORITY/DELAYED 为 1064）。
+    yyerror(&@3, "syntax error: UPDATE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)");
+    YYERROR();
+}
 let v_ignore = match yyframe[(4) - 1].take_bool() {
     Some(b) => b,
     None => {
@@ -28103,6 +28258,12 @@ let v_priority = match v_priority {
         ast::Priority::NoPriority
     }
 };
+if matches!(v_priority, ast::Priority::HighPriority | ast::Priority::DelayedPriority) {
+    // 片 37 MySQL 对齐：MySQL 26.10 UPDATE 只接受 LOW_PRIORITY
+    // （HIGH_PRIORITY/DELAYED 为 1064）。
+    yyerror(&@3, "syntax error: UPDATE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)");
+    YYERROR();
+}
 let v_ignore = match yyframe[(4) - 1].take_bool() {
     Some(b) => b,
     None => {
@@ -32291,94 +32452,31 @@ DropQueryWatchStmt:
  * 追加在文件末尾（而不是插在 TableFactor 原位置），使既有规则的用户规则号
  * （yyn）保持不变，账本无需整体平移。
  *
- * `FULL [OUTER] JOIN` 不在 TiDB v8.5 语法里：`FULL` 是非保留字，
- * `t1 FULL JOIN …` 会先被语法当成裸表别名（shift/reduce 冲突由 shift 胜出，
- * 与 `t1 full` 裸别名一致）。本片在词法器
+ * `FULL [OUTER] JOIN` 不在 TiDB v8.5 语法里，也不在 MySQL 26.10 语法里
+ * （片 37 探针：MySQL 1064；`t1 FULL JOIN` 仅因 `FULL` 作裸表别名而偶然
+ * 可解析为普通 JOIN，实际无 FULL JOIN）。`FULL` 是非保留字，本片在词法器
  * （`src/dialect/my/lexer.rs`）识别“表别名位置 + 紧跟 `[OUTER] JOIN`”并产出
- * 专用 token `fullJoin`，本规则据此构造 `JoinType::FullJoin`；其余位置的
- * `FULL` 仍是 `full`（非保留字，可作裸别名/列名），反引号标识符不受影响。
+ * 专用 token `fullJoin`，本规则据此显式报语法错误（span = FULL token）；
+ * 其余位置的 `FULL` 仍是 `full`（非保留字，可作裸别名/列名、`MATCH FULL`
+ * 与 `FULLTEXT` 均不受影响），反引号标识符不受影响。
  * ------------------------------------------------------------------------- */
 
 JoinTable:
 	TableRef fullJoin OuterOpt "JOIN" TableRef "ON" Expression
 	{
 
-// C: 上游无 FULL JOIN 产生式（TiDB v8.5）。adapt 扩展语义：
-// C: $$ = &ast.Join{Left: $1, Right: $5, Tp: FullJoin, On: &ast.OnCondition{Expr: $7}}
-
-let left_item: ast::Item = $1;
-let right_item: ast::Item = $5;
-let v_expr: ast::Expr = $7;
-let v_left = match ast::ResultSetNode::from_item(left_item) {
-    Some(n) => n,
-    None => {
-        yyerror(&@1, "unsupported: join table reference");
-        YYERROR();
-        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
-    }
-};
-let v_right = match ast::ResultSetNode::from_item(right_item) {
-    Some(n) => n,
-    None => {
-        yyerror(&@5, "unsupported: join table reference");
-        YYERROR();
-        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
-    }
-};
-$$ = ast::Item::Join(ast::Join {
-    left: Some(Box::new(v_left)),
-    right: Some(Box::new(v_right)),
-    tp: ast::JoinType::FullJoin,
-    on: Some(ast::OnCondition { expr: v_expr, offset: @6.first }),
-    r#using: Vec::new(),
-    natural_join: false,
-    straight_join: false,
-    offset: @1.first,
-});
+// 片 37 MySQL 对齐：MySQL 26.10 无 FULL [OUTER] JOIN 语法（1064）；原
+// adapt 扩展收紧为语法拒绝（span = FULL token）。`FULL` 作为普通非保留
+// 字别名/表名（`t1 full`、`AS full`）、`MATCH FULL`、`FULLTEXT` 不受影响。
+  yyerror(&@2, "syntax error: FULL [OUTER] JOIN is not supported by MySQL");
+  YYERROR();
 }
 |	TableRef fullJoin OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'
 	{
 
-// C: 上游无 FULL JOIN 产生式（TiDB v8.5）。adapt 扩展语义：
-// C: $$ = &ast.Join{Left: $1, Right: $5, Tp: FullJoin, Using: $8.([]*ast.ColumnName)}
-
-let left_item: ast::Item = $1;
-let right_item: ast::Item = $5;
-let v_using_item: ast::Item = $8;
-let v_left = match ast::ResultSetNode::from_item(left_item) {
-    Some(n) => n,
-    None => {
-        yyerror(&@1, "unsupported: join table reference");
-        YYERROR();
-        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
-    }
-};
-let v_right = match ast::ResultSetNode::from_item(right_item) {
-    Some(n) => n,
-    None => {
-        yyerror(&@5, "unsupported: join table reference");
-        YYERROR();
-        ast::ResultSetNode::Join(Box::new(ast::Join::default()))
-    }
-};
-let v_using = match v_using_item {
-    ast::Item::ColumnNames(cols) => cols,
-    _ => {
-        yyerror(&@8, "unsupported: USING column list");
-        YYERROR();
-        Vec::new()
-    }
-};
-$$ = ast::Item::Join(ast::Join {
-    left: Some(Box::new(v_left)),
-    right: Some(Box::new(v_right)),
-    tp: ast::JoinType::FullJoin,
-    on: None,
-    r#using: v_using,
-    natural_join: false,
-    straight_join: false,
-    offset: @1.first,
-});
+// 片 37 MySQL 对齐：MySQL 26.10 无 FULL [OUTER] JOIN（USING 形态同拒）。
+  yyerror(&@2, "syntax error: FULL [OUTER] JOIN is not supported by MySQL");
+  YYERROR();
 }
 
 TableFactor:

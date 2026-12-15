@@ -117,6 +117,13 @@ fn assert_syntax_error(sql: &str) {
     }
 }
 
+fn syntax_error_span(sql: &str) -> (usize, usize) {
+    match parse(sql) {
+        Err(ParseError::Syntax { span, .. }) => (span.start.offset, span.end.offset),
+        other => panic!("expected Syntax error for {sql:?}, got {other:?}"),
+    }
+}
+
 #[test]
 fn natural_join_variants() {
     let canonical = "SELECT * FROM t1 NATURAL JOIN t2";
@@ -213,43 +220,22 @@ fn using_join_variants() {
 }
 
 #[test]
-fn full_join_variants() {
-    let canonical = "SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a";
-    let t = parse_ok(canonical);
-    let j = from_join(&t);
-    assert_eq!(j.tp, JoinType::FullJoin);
-    assert!(!j.natural_join && !j.straight_join);
-    assert!(j.on.is_some());
-    assert_eq!(j.offset, 14);
-    assert_eq!(j.on.as_ref().unwrap().offset, 30);
-    assert_eq!(table_source(j.right.as_deref().unwrap()), ("t2", ""));
-    assert_roundtrip(canonical);
-
-    // OUTER 省略。
-    assert_eq!(
-        assert_reparse_stable("SELECT * FROM t1 FULL OUTER JOIN t2 ON t1.a = t2.a"),
-        canonical
-    );
-
-    // USING 形态。
-    let canonical = "SELECT * FROM t1 FULL JOIN t2 USING (a, b)";
-    let t = parse_ok(canonical);
-    let j = from_join(&t);
-    assert_eq!(j.tp, JoinType::FullJoin);
-    assert_eq!(j.r#using, vec![col("a"), col("b")]);
-    assert!(j.on.is_none());
-    assert_roundtrip(canonical);
-    assert_eq!(
-        assert_reparse_stable("SELECT * FROM t1 FULL OUTER JOIN t2 USING (a)"),
-        "SELECT * FROM t1 FULL JOIN t2 USING (a)"
-    );
-
-    // 链式：与普通 JOIN 左结合。
-    let t = parse_ok("SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b");
-    let outer = from_join(&t);
-    assert_eq!(outer.tp, JoinType::FullJoin);
-    assert_eq!(join_of(outer.left.as_deref().unwrap()).tp, JoinType::CrossJoin);
-    assert_roundtrip("SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b");
+fn full_join_variants_are_mysql_syntax_errors() {
+    // 片 37 MySQL 对齐：MySQL 26.10 无 FULL [OUTER] JOIN（1064），原 adapt
+    // 扩展收紧为 Syntax；span = FULL token。
+    for (sql, start, end) in [
+        ("SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a", 17, 21),
+        ("SELECT * FROM t1 FULL OUTER JOIN t2 ON t1.a = t2.a", 17, 21),
+        ("SELECT * FROM t1 FULL JOIN t2 USING (a, b)", 17, 21),
+        ("SELECT * FROM t1 FULL OUTER JOIN t2 USING (a)", 17, 21),
+        (
+            "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b",
+            40,
+            44,
+        ),
+    ] {
+        assert_eq!(syntax_error_span(sql), (start, end), "wrong span for {sql:?}");
+    }
 }
 
 #[test]
@@ -438,12 +424,10 @@ fn canonical_end_to_end() {
         "SELECT * FROM t1 JOIN t2 USING (a, b)",
         "SELECT * FROM t1 LEFT JOIN t2 USING (a)",
         "SELECT * FROM t1 RIGHT JOIN t2 USING (a)",
-        "SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a",
-        "SELECT * FROM t1 FULL JOIN t2 USING (a)",
         "SELECT * FROM t1 STRAIGHT_JOIN t2",
         "SELECT * FROM t1 STRAIGHT_JOIN t2 ON t1.a = t2.a",
         "SELECT * FROM t1 STRAIGHT_JOIN t2 USING (a)",
-        "SELECT * FROM t1 NATURAL JOIN t2 JOIN t3 USING (a) FULL JOIN t4 ON t3.b = t4.b",
+        "SELECT * FROM t1 NATURAL JOIN t2 JOIN t3 USING (a)",
         "REPLACE INTO t VALUES (1)",
         "REPLACE INTO t (a) SELECT a FROM u",
         "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 2",

@@ -1315,6 +1315,70 @@ DROP INDEX`、`DROP CONSTRAINT → DROP CHECK`、`MODIFY/CHANGE 无 COLUMN →
 恒输出。`ALTER TABLE … RENAME COLUMN a TO b` 的列名走
 `ColumnName`（与上游 `NewCIStr` 展平一致）。
 
+### 3.19 MySQL 对齐校准片（2026-12-15 第三十七片）
+
+**MySQL 26.10.0 oracle 对齐基建**（与 PG 对齐机制同构；本仓只管 SQL 解析）：
+
+- `scripts/mysql-oracle.sh`：起一次性 `mysql:latest`（实测 MySQL 26.10.0
+  Community Server）容器，把 `tests/corpus/my_compat.txt` 667 条逐条执行
+  `BEGIN; sql; ROLLBACK;` 分类；`syntax-error` = 错误码 1064/1065/1149，
+  `?` 语句先尝试文本协议（文本协议对 `?` 报 1064），回退 SQL 级
+  `PREPARE … FROM` 复核——PREPARE 接受即 `prepare-valid`；其他 ERROR 码
+  （1146/1054/1426 等）为 `exec-error`（语法有效）；成功为 `ok`。快照
+  `tests/corpus/my_oracle.json` 已提交：667 条 = ok 154 · exec-error 475 ·
+  syntax-error 35 · prepare-valid 3。
+- `scripts/mysql-probe.sh "SQL1" …`：同口径临时容器探针（批量参数；用于本片
+  逐族定界）。
+- `tests/my_oracle_align.rs`：规则同 PG align——本仓接受 + MySQL syntax-error
+  = **硬错位**失败；双拒绝通过，MySQL 通用 1064 模板计 `generic` 豁免，
+  其余消息须被本仓 message 包含（不匹配失败）；MySQL 语法有效 + 本仓拒绝
+  = 缺口统计。
+- 终态统计：**total=667，双接受=607，双拒绝=35 [generic=35 exact=0
+  mismatch=0]，prepare-valid=3（本仓接受 3 / 缺口 0），本仓缺口=22，
+  硬错位=0**。缺口 22 = 片前既有 20 + 本片收紧 FULL JOIN 的 2 条
+  （`t1 FULL JOIN t2 ON …` / `… USING`：MySQL 仅因 `FULL` 作裸表别名而
+  syntax 接受，本仓按 MySQL 无 FULL JOIN 语法统一拒）。
+
+**本片语法/AST/词法改动**（目标：把 24 条 hard 错位——本仓接受而 MySQL
+26.10 报 1064——全部转拒；不改写既有接受面的 canonical）：
+
+| 族 | MySQL 26.10 探针边界 | 本片实现（`parser_adapt.y` / `lexer.rs`） |
+|---|---|---|
+| CAST/CONVERT 目标（6 hard） | CAST/CONVERT 共用目标集：`BINARY[(n)]`、`CHAR[(n)] [BINARY\|CHARACTER SET …]`、`NCHAR[(n)]`（`NATIONAL CHAR[(ACTER)]` 同）、`DECIMAL[(p[,s])]`、`SIGNED/UNSIGNED [INTEGER]`、`DATE`、`TIME[(fsp)]`、`DATETIME[(fsp)]`、`DOUBLE [PRECISION]`、`FLOAT[(p)]`、`REAL`、`JSON`、`YEAR` 接受；**`VARCHAR[(n)]` / `TEXT[(n)]` / `TIMESTAMP[(fsp)]` 拒绝（1064）**，`FLOAT(p,s)` 拒绝（1064），`FLOAT(54)` 为 1426（语法有效，执行层）；`VECTOR(3)` 拒绝 | `CastType` 的 `VARCHAR`/`TEXT`/`TIMESTAMP` 三臂由原 adapt 直译改为显式 Syntax 拒绝（span = 目标关键字，CAST/CONVERT 同路）；`FLOAT` 改用 `OptFieldLen`（不再接 `FloatOpt` 的 `(p,s)` 臂）；新增 `NChar OptFieldLen` 目标臂（同 CHAR AST，canonical 归一 `CHAR[(n)]`），词法器新增 `NCHAR`/`NATIONAL` 到 `ncharType_`/`national_`（仍在 `UnReservedKeyword`，裸写列名仍可用）；`CHAR OptFieldLen OptBinary` 接受 `BINARY` 修饰（`binary` 标志，canonical 归一 `BINARY[(n)]`），`CHAR … CHARACTER SET` 仍显式 Unsupported（FieldType 无 charset 载荷，既有缺口）；`VECTOR` 保持 Unsupported |
+| GROUP BY 方向（2 hard） | `GROUP BY a ASC/DESC` 1064；`GROUP BY a NULLS FIRST` 1064；`GROUP BY a WITH ROLLUP` 接受 | 新增 `GroupByList`/`GroupByItem`（复用 `ByItem::new` 位置改写），`GroupByItem: Expression Order` 显式 Syntax 拒绝（span = `ASC`/`DESC`）；`ByList` 仅留给 ORDER BY |
+| FULL JOIN（1 hard） | MySQL 无 `FULL [OUTER] JOIN`（1064）；`t1 FULL JOIN t2 …` 仅因 `FULL` 是裸表别名而偶然可解析为普通 JOIN（真表 probe 报 `Unknown column 't1.a'`），`t1 JOIN t2 ON … FULL JOIN t3` 与 `FULL OUTER` 均 1064；`MATCH FULL`、`FULLTEXT`、`SELECT full`/`AS full` 仍可用 | `JoinTable` 的 fullJoin ON/USING 两臂保留 token 但改成显式 Syntax 拒绝（span = `FULL` token）；`FULL` 其它位置别名/表名路径不变；`MATCH FULL`/`FULLTEXT` 不受影响 |
+| 集合运算非尾 ORDER BY/LIMIT（1 hard） | `SELECT 1 ORDER BY 1 UNION SELECT 2 [LIMIT 1]`、`SELECT 1 LIMIT 1 UNION …`、`SELECT 1 UNION SELECT 2 LIMIT 1 UNION SELECT 3` 均 1064；尾 `… UNION SELECT 2 ORDER BY 1 LIMIT 1`、括号 `(SELECT 1 ORDER BY 1) UNION SELECT 2`、`SELECT 1 UNION (SELECT 2 ORDER BY 1)` 接受 | `SetOprClause: SelectStmt` 动作检查 `order_by`/`limit` 非空即 Syntax 拒绝（span = 该操作数）；尾操作数仍经 `SetOprStmt*` 上提；SubSelect 括号路径不变 |
+| IF [NOT] EXISTS（6 hard） | 拒绝（1064）：CREATE INDEX IF NOT EXISTS、ALTER TABLE ADD/DROP/MODIFY/CHANGE COLUMN IF [NOT] EXISTS、ALTER TABLE DROP INDEX/KEY IF EXISTS、DROP INDEX … IF EXISTS、索引定义 `INDEX/UNIQUE/KEY/FOREIGN KEY IF NOT EXISTS`、ADD/DROP PARTITION IF [NOT] EXISTS。接受（保持）：CREATE TABLE IF NOT EXISTS、CREATE TABLE IF NOT EXISTS … LIKE、DROP TABLE IF EXISTS、DROP VIEW IF EXISTS（以及 MySQL 角度接受的 CREATE/DROP DATABASE/USER/ROLE/PROCEDURE 等既有缺口不在本片扩面） | 12 处动作校验：`v_if_not_exists` / `v_if_exists` 为 true 即 yyerror Syntax（span = `IF [NOT] EXISTS` 完整短语），覆盖 ADD/DROP/MODIFY/CHANGE COLUMN、ALTER DROP INDEX、CREATE INDEX、KeyOrIndex/FOREIGN KEY 定义、ADD PARTITION×2、DROP PARTITION、DROP INDEX 语句；CREATE/DROP TABLE/VIEW 保持接受 |
+| FILTER (WHERE …)（3 hard） | MySQL 无 FILTER（聚合/窗口/普通函数均 1064；`SELECT filter` 与别名仍接受） | `SimpleExpr: SumExpr filterKwd …` 由 adapt 直译改为 Syntax 拒绝（span = `FILTER` token）；普通函数 `FunctionCallGeneric filterKwd` 既有 Unsupported 拒绝保留 |
+| DML 优先级组合（4 hard） | DELETE：LOW_PRIORITY/QUICK/IGNORE 任意组合（单表/多表）接受，HIGH_PRIORITY/DELAYED 1064；UPDATE：LOW_PRIORITY + IGNORE 接受，HIGH_PRIORITY/DELAYED 1064；REPLACE：LOW_PRIORITY/DELAYED 接受，HIGH_PRIORITY 1064，IGNORE 无语法；INSERT：LOW_PRIORITY/DELAYED/HIGH_PRIORITY（+IGNORE）均接受 | 动作校验：DELETE/UPDATE 的 HighPriority/DelayedPriority 拒绝（span = priority token），REPLACE 的 HighPriority 拒绝；INSERT 保持全接受；`Priority` token/词法不变 |
+| 聚合 DISTINCT 白名单（1 hard） | `STDDEV_POP/STDDEV_SAMP/VAR_POP/VAR_SAMP(DISTINCT …)` 及窗口形态 1064；`ALL`/无修饰接受；`BIT_AND/OR/XOR(DISTINCT)` 1064（既有语法拒绝）；`SUM/AVG/COUNT/MIN/MAX/GROUP_CONCAT(DISTINCT)` 接受；`STDDEV/VARIANCE(DISTINCT)` 也 1064（普通函数路径既有语法拒绝）；`STDDEV/VARIANCE(ALL)` MySQL 接受但本仓仍 Syntax（既有缺口） | 四个方差族 `SumExpr` 动作在 `distinct == true` 时 Syntax 拒绝（span = `DISTINCT`/`DISTINCT ALL` 选项），`ALL`/无修饰与窗口形态保持；`BuggyDefaultFalseDistinctOpt` 不变 |
+
+**canonical/接受面提示**：`NCHAR[(n)]` → `CHAR[(n)]`；`CHAR[(n)] BINARY` →
+`BINARY[(n)]`；其它接受面 canonical 不变（`DOUBLE PRECISION` → `DOUBLE`、
+`REAL` → `DOUBLE`、`TIME(0)`/`DATETIME(0)` → 短拼写等既有规则保持）。
+
+**测试/语料**：既有 golden 的接受断言改为 Syntax 拒绝断言（带精确 span）或
+改写为仍接受的正例：`my_case_cast_roundtrip`（CAST/CONVERT 目标矩阵 +
+NCHAR/CHAR BINARY/`FLOAT(10,2)`）、`my_group_agg_roundtrip`（GROUP BY
+方向）、`my_join_using_upsert`/`my_join_roundtrip`（FULL JOIN 全形态拒绝，
+`FULL` 别名/表名保持）、`my_setop_roundtrip`（非尾 ORDER/LIMIT 拒绝 +
+括号形态保持）、`my_ddl_roundtrip`/`my_ddl_rest_roundtrip`/
+`my_dml_ddl_rest_roundtrip`（IF EXISTS/IF NOT EXISTS 12 处 + CREATE/DROP
+TABLE/VIEW 保持）、`my_agg_join_rest_roundtrip`/`my_window_roundtrip`
+（聚合 FILTER 与方差族 DISTINCT）、`my_dml_misc_roundtrip`/
+`my_dml_ddl_rest_roundtrip`（DELETE/UPDATE/REPLACE 优先级）、
+`my_arith_cast_roundtrip`（FLOAT(p,s)）、`my_expr_roundtrip`（注释口径）。
+`my_corpus`：667 distinct，checked 636 → **610**，gaps 31 → **57**
+（= 24 hard 行 + 2 条 `t1 FULL JOIN t2` 既有正例；`UPDATE_GAPS=1` 快照）。
+
+**统计**（实测）：`TODO(adapt)` 仍 **1,083**；`parser_gen.rs` **141,991
+行**，sha256 **`4b97c182…`**（`scripts/regen.sh --check my` 字节一致）；
+动作臂 1,992 → **1,997**（新 GroupByList/GroupByItem 4 臂 + NChar 1 臂）；
+adapted grammar `yyerror(` 759 → **784**（+25；新增拒绝动作/纯拒绝臂）；
+纯拒绝臂 §5 口径 144 → **151**（+7：CastType VARCHAR/TEXT/TIMESTAMP 3 +
+GroupByItem 方向 1 + JoinTable fullJoin 2 + SimpleExpr 聚合 FILTER 1）；
+其余为动作内防御性拒绝 23 处（IF 12 + 优先级 6 + DISTINCT 4 + setop 1）。
+
 ## 4. 已直译账本（590 臂 = 上片 539 + DDL 剩余 + 变量/参数片 51）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
@@ -2038,7 +2102,7 @@ DML/查询杂项片：19 条原纯拒绝臂与 6 个原 `TODO(adapt)` 桩转直�
 移除 derived-table-alias 1 处；纯拒绝 148 → 146（帧 `INTERVAL` 2 臂转
 直译；帧 `?` 2 臂保留纯拒绝），防御 487 → 502。
 
-## 5. 显式拒绝臂（144 臂）
+## 5. 显式拒绝臂（151 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -2048,13 +2112,30 @@ DML/查询杂项片把 19 条原纯拒绝臂转直译（下表 `Priority`/`Prior
 GROUP_CONCAT 臂/`Literal` 的 hex 臂/`SimpleExpr` 的行构造两臂），表中相关
 行已按新口径更新；全量口径见 §6.1。
 
+**第三十七片（MySQL 26.10 对齐）更新**：纯拒绝臂 144 → **151**（+7），
+新增/转纯拒绝均为 MySQL 1064 形态（消息不含 `unsupported:` 前缀，经接胶层
+转 `ParseError::Syntax`，span 见 §3.19）：
+`CastType` 的 `VARCHAR`/`TEXT`/`TIMESTAMP` 3 臂（原 adapt 直译转 Syntax，
+连同既有 `VECTOR` 该表 `CastType` 共 4 臂）、`GroupByItem: Expression Order`
+（GROUP BY ASC/DESC 方向，新规则 1 臂）、`JoinTable` 的 `fullJoin` ON/USING
+2 臂（FULL [OUTER] JOIN 由 adapt 直译转 Syntax）、`SimpleExpr: SumExpr
+filterKwd …`（聚合 FILTER 由 adapt 直译转 Syntax，`SimpleExpr` 纯拒绝臂
+15 → 16）。另有 23 处动作内防御性拒绝（IF [NOT] EXISTS 12、DML 优先级 6、
+方差族 DISTINCT 4、集合运算非尾 ORDER/LIMIT 1，均 Syntax 并带精确 span）。
+接受面保持的 `CREATE TABLE/DROP TABLE/DROP VIEW IF [NOT] EXISTS` 与
+`INSERT HIGH_PRIORITY/DELAYED`、`REPLACE DELAYED`、`UPDATE/DELETE
+LOW_PRIORITY`、`SUM/AVG/COUNT/MIN/MAX/GROUP_CONCAT DISTINCT`、`STDDEV
+(ALL)/方差族 ALL` 不在拒绝面。
+
 | LHS | 臂数 | yyn | 消息 |
 |---|---|---|---|
 | `Expression` | 3 | 669, 671, 674 | @var:= / XOR / MATCH…AGAINST（`IS TRUE|FALSE|UNKNOWN` 已直译） |
 | `BoolPri` | 1 | 706 | comparison @var（`CompareOp AnyOrAll SubSelect` 已直译） |
 | `PredicateExpr` | 3 | 735–737 | ILIKE / REGEXP / MEMBER OF（IN subquery 已直译） |
-| `SimpleExpr` | 15 | 1428, 1433–1434, 1443–1444, 1446, 1450–1462（CASE/CAST/CONVERT/FunctionCallKeyword/子查询/EXISTS/普通函数窗口/聚合 FILTER/WindowFuncCall/行构造已转直译；1452–1454 为未词法化 CAST 目标类型；1443 区段的 `\|\|` CONCAT 臂自算术补全片起不可达——词法器恒产出 `pipesAsOr`，臂保留为防线） | 非关键字函数/`\|\|`（防线）/CAST 目标类型/CONVERT USING/COLLATE/JSON/普通函数 FILTER 等（参数 `?` 1436 与变量 1437 自 DDL 剩余片直译） |
-| `CastType` | 1 | 1653 | `CAST target type (VECTOR)`（`YEAR/JSON/DOUBLE/FLOAT/REAL` 已直译；1639 `BINARY` 第十四片已直译，本行同步修正） |
+| `SimpleExpr` | 16 | 1428, 1433–1434, 1443–1444, 1446, 1450–1462（CASE/CAST/CONVERT/FunctionCallKeyword/子查询/EXISTS/普通函数窗口/聚合 FILTER/WindowFuncCall/行构造已转直译；片 37 起聚合 FILTER 重回 Syntax 纯拒绝；1452–1454 为未词法化 CAST 目标类型；1443 区段的 `\|\|` CONCAT 臂自算术补全片起不可达——词法器恒产出 `pipesAsOr`，臂保留为防线） | 非关键字函数/`\|\|`（防线）/CAST 目标类型/CONVERT USING/COLLATE/JSON/普通函数 FILTER 等（参数 `?` 1436 与变量 1437 自 DDL 剩余片直译）；聚合 FILTER 为 MySQL 1064 Syntax |
+| `CastType` | 4 | 1653 + 片 37 VARCHAR/TEXT/TIMESTAMP | `CAST target type (VECTOR)`（TiDB 专有 + 片 37 MySQL 拒绝目标 `VARCHAR`/`TEXT`/`TIMESTAMP` 三臂改 Syntax；`YEAR/JSON/DOUBLE/FLOAT/REAL` 已直译；NCHAR 自片 37 直译；`BINARY` 第十四片已直译） |
+| `GroupByItem` | 1 | 片 37 新规则 | `GROUP BY ... ASC/DESC`（MySQL 1064 Syntax；span = 方向 token） |
+| `JoinTable` | 2 | 片 37（adapt 两臂） | `FULL [OUTER] JOIN … ON/USING`（MySQL 1064 Syntax；span = `FULL` token） |
 | ~~`WindowFrameStart`/`WindowFrameBound`~~ | ~~2~~ | ~~1750, 1757~~ | ~~WINDOW frame parameter（`?`）~~ → 直译（DDL 剩余片：`?` 词法化，`FrameBound.expr` 装 `ParamMarkerExpr`） |
 | `ArrayKwdOpt` | 1 | 1464 | `CAST ... ARRAY` |
 | ~~`SumExpr`~~ | ~~1~~ | ~~1576~~ | ~~GROUP_CONCAT（ORDER BY inside aggregate）~~ → 直译（聚合内 ORDER BY/SEPARATOR 入 AST；OVER 形态转为动作内显式拒绝） |

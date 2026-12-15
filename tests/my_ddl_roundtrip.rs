@@ -91,6 +91,13 @@ fn assert_reparse_stable(sql: &str) -> String {
     text
 }
 
+fn syntax_error_span(sql: &str) -> (usize, usize) {
+    match parse(sql) {
+        Err(ParseError::Syntax { span, .. }) => (span.start.offset, span.end.offset),
+        other => panic!("expected Syntax error for {sql:?}, got {other:?}"),
+    }
+}
+
 #[test]
 fn create_table_basic_shapes_and_offsets() {
     // CREATE TABLE t (a INT)
@@ -275,14 +282,20 @@ fn create_index_forms() {
     assert_eq!(i.index_part_specifications[0].length, -1);
     assert_roundtrip("CREATE UNIQUE INDEX u ON t (a, b)");
 
-    let t = parse_ok("CREATE INDEX IF NOT EXISTS i ON t (a(10) DESC)");
+    let t = parse_ok("CREATE INDEX i ON t (a(10) DESC)");
     let i = only_create_index(&t);
-    assert!(i.if_not_exists);
+    assert!(!i.if_not_exists);
     assert_eq!(i.key_type, IndexKeyType::None);
     assert_eq!(i.index_part_specifications[0].column, cn("a"));
     assert_eq!(i.index_part_specifications[0].length, 10);
     assert!(i.index_part_specifications[0].desc);
-    assert_roundtrip("CREATE INDEX IF NOT EXISTS i ON t (a(10) DESC)");
+    assert_roundtrip("CREATE INDEX i ON t (a(10) DESC)");
+
+    // 片 37 MySQL 对齐：MySQL 26.10 CREATE INDEX 不接受 IF NOT EXISTS（1064）。
+    assert_eq!(
+        syntax_error_span("CREATE INDEX IF NOT EXISTS i ON t (a(10) DESC)"),
+        (13, 26)
+    );
 }
 
 #[test]
@@ -327,10 +340,12 @@ fn alter_table_add_and_drop_column() {
     assert_eq!(s.new_columns[0].tp.offset, 27);
     assert_roundtrip("ALTER TABLE t ADD COLUMN a INT");
 
-    let t = parse_ok("ALTER TABLE t ADD COLUMN IF NOT EXISTS a INT");
-    let s = &only_alter_table(&t).specs[0];
-    assert!(s.if_not_exists);
-    assert_roundtrip("ALTER TABLE t ADD COLUMN IF NOT EXISTS a INT");
+    // 片 37 MySQL 对齐：ADD COLUMN IF NOT EXISTS 为 MySQL 1064（span =
+    // IF NOT EXISTS）。
+    assert_eq!(
+        syntax_error_span("ALTER TABLE t ADD COLUMN IF NOT EXISTS a INT"),
+        (25, 38)
+    );
 
     let t = parse_ok("ALTER TABLE t DROP COLUMN a");
     let a = only_alter_table(&t);
@@ -342,9 +357,12 @@ fn alter_table_add_and_drop_column() {
     assert!(s.new_columns.is_empty());
     assert_roundtrip("ALTER TABLE t DROP COLUMN a");
 
-    let t = parse_ok("ALTER TABLE t DROP COLUMN IF EXISTS a");
-    assert!(only_alter_table(&t).specs[0].if_exists);
-    assert_roundtrip("ALTER TABLE t DROP COLUMN IF EXISTS a");
+    // 片 37 MySQL 对齐：DROP COLUMN IF EXISTS 为 MySQL 1064（span =
+    // IF EXISTS）。
+    assert_eq!(
+        syntax_error_span("ALTER TABLE t DROP COLUMN IF EXISTS a"),
+        (26, 35)
+    );
 
     // 多条 spec：ADD + DROP。
     assert_roundtrip("ALTER TABLE t ADD COLUMN b INT, DROP COLUMN a");

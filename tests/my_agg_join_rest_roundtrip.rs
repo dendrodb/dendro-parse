@@ -147,16 +147,17 @@ fn canonical_stddev_var_roundtrip() {
         "SELECT STDDEV_SAMP(a) FROM t",
         "SELECT VAR_POP(a) FROM t",
         "SELECT VAR_SAMP(a) FROM t",
-        "SELECT STDDEV_POP(DISTINCT a) FROM t",
-        "SELECT VAR_POP(DISTINCT a) FROM t",
-        "SELECT STDDEV_SAMP(DISTINCT b), VAR_SAMP(DISTINCT c) FROM t",
         // 窗口形态。
         "SELECT STDDEV_POP(a) OVER (ORDER BY b) FROM t",
         "SELECT VAR_SAMP(a) OVER (PARTITION BY b) FROM t",
-        "SELECT VAR_POP(DISTINCT a) OVER (ORDER BY b) FROM t",
     ] {
         assert_roundtrip(sql);
     }
+    // `ALL` 与无修饰同构（canonical 去掉 ALL；MySQL 26.10 接受 ALL）。
+    let text = assert_stable("SELECT STDDEV_POP(ALL a) FROM t");
+    assert_eq!(text, "SELECT STDDEV_POP(a) FROM t");
+    let text = assert_stable("SELECT VAR_SAMP(ALL a) FROM t");
+    assert_eq!(text, "SELECT VAR_SAMP(a) FROM t");
 }
 
 #[test]
@@ -209,17 +210,17 @@ fn stddev_var_ast_shapes() {
     let t = parse_ok("SELECT VAR_SAMP(a) FROM t");
     assert_eq!(aggregate(field_expr(&t)).f, "var_samp");
 
-    // DISTINCT 修饰（与 SUM/AVG 同路：BuggyDefaultFalseDistinctOpt）。
-    let t = parse_ok("SELECT VAR_POP(DISTINCT a) FROM t");
-    let a = aggregate(field_expr(&t));
-    assert_eq!(a.f, "var_pop");
-    assert!(a.distinct);
-
-    // 窗口形态带 DISTINCT。
-    let t = parse_ok("SELECT STDDEV_SAMP(DISTINCT a) OVER (ORDER BY b) FROM t");
-    let w = window(field_expr(&t));
-    assert_eq!(w.name, "stddev_samp");
-    assert!(w.distinct);
+    // 片 37 MySQL 对齐：MySQL 26.10 的方差族聚合不接受 DISTINCT（1064；
+    // Syntax span = DISTINCT）；`ALL`/无修饰仍接受。
+    for (sql, sp) in [
+        ("SELECT STDDEV_POP(DISTINCT a) FROM t", (18, 26)),
+        ("SELECT STDDEV_SAMP(DISTINCT a) FROM t", (19, 27)),
+        ("SELECT VAR_POP(DISTINCT a) FROM t", (15, 23)),
+        ("SELECT VAR_SAMP(DISTINCT a) FROM t", (16, 24)),
+        ("SELECT STDDEV_SAMP(DISTINCT a) OVER (ORDER BY b) FROM t", (19, 27)),
+    ] {
+        assert_eq!(syntax_error(sql), sp, "wrong span for {sql:?}");
+    }
 
     // STDDEV(a) / VARIANCE(a)：上游 parser.y 的 SumExpr 族没有这两个臂
     // （grep 证明），parse 级是普通函数调用（FunctionCallGeneric）——

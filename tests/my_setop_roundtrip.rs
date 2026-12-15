@@ -287,21 +287,33 @@ fn trailing_order_by_limit_are_hoisted() {
     assert_eq!(int_value(lim.count.as_deref()), 2);
     assert_roundtrip("SELECT 1 UNION SELECT 2 LIMIT 1, 2");
 
-    // 非尾操作数的 ORDER BY/LIMIT 留在其 SelectStmt 内（上游语义）。
-    let t = parse_ok("SELECT 1 ORDER BY 1 UNION SELECT 2");
-    let s = only_setop(&t);
-    assert!(s.order_by.is_none(), "no hoisting from non-tail operand");
-    assert!(select_item(&s.select_list.selects[0]).order_by.is_some());
-    assert!(select_item(&s.select_list.selects[1]).order_by.is_none());
-    assert_roundtrip("SELECT 1 ORDER BY 1 UNION SELECT 2");
+    // 片 37 MySQL 对齐：非尾操作数不得携带未加括号的 ORDER BY/LIMIT
+    // （MySQL 26.10 1064；Syntax span = 该操作数）。
+    for (sql, start, end) in [
+        ("SELECT 1 ORDER BY 1 UNION SELECT 2", 0, 25),
+        ("SELECT 1 ORDER BY 1 UNION SELECT 2 LIMIT 1", 0, 25),
+        ("SELECT 1 LIMIT 1 UNION SELECT 2", 0, 22),
+        ("SELECT 1 ORDER BY 1, 2 UNION SELECT 2", 0, 28),
+        ("SELECT 1 UNION SELECT 2 LIMIT 1 UNION SELECT 3", 15, 37),
+    ] {
+        match parse(sql) {
+            Err(ParseError::Syntax { span, .. }) => assert_eq!(
+                (span.start.offset, span.end.offset),
+                (start, end),
+                "wrong span for {sql:?}: {span:?}"
+            ),
+            other => panic!("expected Syntax error for {sql:?}, got {other:?}"),
+        }
+    }
 
-    // 括号操作数内部的 ORDER BY/LIMIT 不参与上提。
+    // 括号操作数内部的 ORDER BY/LIMIT 合法（MySQL 接受）；不参与上提。
     let t = parse_ok("SELECT 1 UNION (SELECT 2 ORDER BY 1)");
     let s = only_setop(&t);
     assert!(s.order_by.is_none());
     let g1 = list_item(&s.select_list.selects[1]);
     assert!(select_item(&g1.selects[0]).order_by.is_some());
     assert_roundtrip("SELECT 1 UNION (SELECT 2 ORDER BY 1)");
+    assert_roundtrip("(SELECT 1 ORDER BY 1) UNION SELECT 2");
 
     // 单操作数分组 + ORDER BY/LIMIT（`SubSelect OrderBy [SelectStmtLimit]`）。
     let t = parse_ok("(SELECT 1) ORDER BY 1");
@@ -339,7 +351,6 @@ fn canonical_unparse_and_roundtrip() {
         "(SELECT 1)",
         "(SELECT 1 UNION SELECT 2)",
         "SELECT 1 UNION (SELECT 2 UNION SELECT 3)",
-        "SELECT 1 ORDER BY 1 UNION SELECT 2 LIMIT 1",
         "SELECT 1 UNION SELECT 2; SELECT 3",
     ] {
         assert_roundtrip(sql);

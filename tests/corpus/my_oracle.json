@@ -1,0 +1,4675 @@
+{
+ "tool": "MySQL 26.10.0 server (docker image; Community Server)",
+ "criterion": "syntax-error = MySQL parser/lexer rejection (error codes 1064/1065/1149); ? placeholder statements are re-classified via PREPARE ... FROM (prepared context) as prepare-valid when accepted; other ERROR codes are execution-level; both-reject (ours Err + MySQL syntax-error) counts as PASS; message alignment checked in align tests",
+ "statements": [
+  {
+   "sql": "SELECT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 0",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT -1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1.5",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1e3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 'x'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT ''",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT TRUE",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT FALSE",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT NULL",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1, 2, 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT TRUE, FALSE, NULL",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 'a\\'b'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 'a\\\\b'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 AS one",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT col",
+   "verdict": "exec-error",
+   "message": "Unknown column 'col' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT col FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT t.col FROM db.t",
+   "verdict": "exec-error",
+   "message": "Unknown database 'db'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT db.t.col FROM db.t",
+   "verdict": "exec-error",
+   "message": "Unknown database 'db'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT col AS c FROM t AS x",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT `select` FROM `from`",
+   "verdict": "exec-error",
+   "message": "Table 'test.from' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT `a b` FROM `t t`",
+   "verdict": "exec-error",
+   "message": "Table 'test.t t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a, b FROM t, u",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1; SELECT 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT DISTINCT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT ALL 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT DISTINCT a FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT ALL a, b FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT `all`, `distinct` FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a, b, c FROM s.t",
+   "verdict": "exec-error",
+   "message": "Unknown database 's'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT a = 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a <> 'x'",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a < 1, b <= 2, c > 3, d >= 4",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a <=> b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a = 1 AND b = 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a = 1 OR b = 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a = 1 AND b = 2 OR c = 3",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a = 1 AND (b = 2 OR c = 3)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT NOT a = 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT NOT a AND b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT NOT (a AND b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT (a)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT ((a))",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IS NULL",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IS NOT NULL",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IN (1)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IN (1, 'x', b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a NOT IN (1, 2)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a BETWEEN 1 AND 3",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a NOT BETWEEN 1 AND 3",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a LIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a NOT LIKE 'x%'",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a LIKE 'x%' ESCAPE '!'",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT col FROM t WHERE a = 1 AND b < 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT col FROM t WHERE a IS NOT NULL OR b IN (1, 2)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1 WHERE 1 = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT `and` FROM `where` WHERE `not` = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.where' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a = 1 AS hit",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a + 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT 1 + 2 * 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 * 2 + 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a - b - c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a / b % c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a + 1 = 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT (1 + 2) * 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a * (b + c)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT -a",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT +1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT ~a",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT !a",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT NOT a",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT - -1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT -a + b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT -(a + b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT -a * b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT - -1 * 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT NOT NOT a",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT 1 + 2 + 3 + 4",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a * b * c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a - (b - c)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT (a + b) * (c - d)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a + b * c - d / e % f",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a = 1 AND b < 2 OR c > 3 AND d <= 4",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT NOT a = 1 AND NOT b = 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IS NULL AND b IS NOT NULL",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a LIKE 'x%' AND b NOT LIKE 'y%'",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IN (1, 2) OR b NOT IN (3)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a BETWEEN 1 AND 2 AND b BETWEEN 3 AND 4",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a AND b OR c AND d",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a + 1 > b - 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT +a - -b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a * -b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT (a) + (b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a - (b + c) * d",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT f()",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT f(1)",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT f(a, 1, 'x')",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT f(g(1), 2)",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT my_f(a + 1)",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.my_f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT f(a + 1) * 2",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT f(a) = 1",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE f(a) > 0",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT concat(a, b, 'c')",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT now()",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT lower(a), upper(b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT f(1, 2, 3, 4)",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT f(-1)",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT f(a = 1)",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT f(CASE WHEN a THEN 1 ELSE 0 END)",
+   "verdict": "exec-error",
+   "message": "FUNCTION test.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT CASE WHEN a = 1 THEN 1 ELSE 2 END",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE WHEN a THEN 1 END",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE a WHEN 1 THEN 'x' WHEN 2 THEN 'y' ELSE 'z' END",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE WHEN a = 1 THEN CASE WHEN b = 2 THEN 3 END ELSE 4 END",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE WHEN CAST(a AS SIGNED) > 0 THEN 1 END",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE WHEN a = 1 THEN 1 ELSE 0 END",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE WHEN a THEN 1 ELSE NULL END",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE WHEN a THEN b END + 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE WHEN a = 1 THEN 1 ELSE 0 END = 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE CASE WHEN a THEN 1 ELSE 0 END",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE CASE WHEN a = 1 THEN 1 ELSE 0 END = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT CAST(a AS SIGNED)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS UNSIGNED)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS CHAR)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS CHAR(10))",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS VARCHAR)",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'VARCHAR)' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT CAST(a AS VARCHAR(5))",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'VARCHAR(5))' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT CAST(a AS TEXT)",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'TEXT)' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT CAST(a AS TEXT(10))",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'TEXT(10))' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT CAST(a AS DECIMAL)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS DECIMAL(10, 2))",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS DATE)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS TIME)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS TIME(3))",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS DATETIME)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS DATETIME(3))",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS TIMESTAMP)",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'TIMESTAMP)' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT CAST(a AS TIMESTAMP(6))",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'TIMESTAMP(6))' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT CONVERT(a, SIGNED)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CONVERT(a, UNSIGNED)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CONVERT(a, CHAR(10))",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CONVERT(a, DECIMAL(10, 2))",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT DATE '2020-01-01'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT TIME '10:00:00'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT TIMESTAMP '2020-01-01 10:00:00'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT CAST(a AS DECIMAL) + 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS DECIMAL(10, 2)) AS x",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT -CAST(a AS SIGNED)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE CAST(a AS SIGNED) > 0",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE d = DATE '2020-01-01'",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT DATE '2020-01-01', TIME '10:00:00', TIMESTAMP '2020-01-01 10:00:00'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT CAST(CASE WHEN a THEN 1 ELSE 0 END AS SIGNED)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CASE WHEN CAST(a AS SIGNED) > 0 THEN 1 ELSE 0 END",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT COUNT(*) FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT COUNT(a) FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT SUM(a), MIN(b), MAX(c), AVG(d) FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT COUNT(*) AS c FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a, b FROM t GROUP BY a, b",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a DESC",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DESC' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a ASC",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'ASC' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a WITH ROLLUP",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1 GROUP BY 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a HAVING COUNT(*) > 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t HAVING a > 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t GROUP BY a HAVING SUM(a) > 1 AND COUNT(*) = 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1 HAVING 1 = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT `count`, `rollup`, `sum`, `min`, `max`, `avg` FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT `group`, `having`, `with` FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT COUNT(*) FROM t GROUP BY a, b",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT SUM(a) AS s FROM t GROUP BY b HAVING s > 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY a ASC",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY a DESC",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a, b FROM t ORDER BY a ASC, b DESC",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 DESC",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a FROM t ORDER BY (a)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1 LIMIT 5",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 LIMIT 2, 5",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 LIMIT 0",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a > 1 ORDER BY a DESC LIMIT 10",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT ALL a FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t LIMIT 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t LIMIT 2, 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT DISTINCT a, b FROM t WHERE a = 1 ORDER BY b DESC, a ASC LIMIT 5",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 LIMIT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT `offset` FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT `all`, `order`, `by`, `asc`, `desc`, `limit`, `offset` FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT `escape` FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 LEFT JOIN t2 ON t1.a = t2.a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 RIGHT JOIN t2 ON t1.a = t2.a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t2' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 AS a JOIN t2 AS b ON a.x = b.x",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM db.t1 JOIN db.t2 ON db.t1.a = db.t2.a",
+   "verdict": "exec-error",
+   "message": "Unknown database 'db'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT * FROM t1, t2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a JOIN t3 ON t2.b = t3.b",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 LEFT JOIN t2 ON t1.a = t2.a LEFT JOIN t3 ON t2.b = t3.b",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 LEFT JOIN t2 ON t1.a = t2.a RIGHT JOIN t3 ON t2.b = t3.b",
+   "verdict": "exec-error",
+   "message": "Table 'test.t3' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1, t2 JOIN t3 ON t2.b = t3.b",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a, t3",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a WHERE t1.b = 1 ORDER BY t1.a DESC LIMIT 10",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT DISTINCT t1.a FROM t1 JOIN t2 ON t1.a = t2.a ORDER BY t1.a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a AND t1.b = 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a IN (1, 2)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON NOT t1.a = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a AND t1.b = t2.b OR t1.c = t2.c",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON (t1.a = 1 OR t1.b = 2) AND t1.c = 3",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a IN (1, 2) AND t2.b BETWEEN 3 AND 4",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 AS a RIGHT JOIN t2 AS b ON a.x = b.x",
+   "verdict": "exec-error",
+   "message": "Table 'test.t2' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 AS a JOIN t2 AS b ON a.x = b.x JOIN t3 AS c ON b.y = c.y",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM `join` AS `left` JOIN `on` AS `right` ON `left`.x = `right`.x",
+   "verdict": "exec-error",
+   "message": "Table 'test.join' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 AS `full` JOIN t2 ON TRUE",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON TRUE",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 LEFT JOIN t2 ON TRUE",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 RIGHT JOIN t2 ON TRUE",
+   "verdict": "exec-error",
+   "message": "Table 'test.t2' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM s.t1 AS a JOIN s.t2 AS b ON a.x = b.x",
+   "verdict": "exec-error",
+   "message": "Unknown database 's'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT * FROM t1 NATURAL JOIN t2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 NATURAL LEFT JOIN t2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 NATURAL RIGHT JOIN t2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t2' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 USING (a)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 USING (a, b)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 LEFT JOIN t2 USING (a, b)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 RIGHT JOIN t2 USING (a)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t2' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 FULL JOIN t2 USING (a, b)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 STRAIGHT_JOIN t2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 STRAIGHT_JOIN t2 ON t1.a = t2.a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 STRAIGHT_JOIN t2 USING (a)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FULL JOIN t3 ON t2.b = t3.b' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT * FROM t1 NATURAL JOIN t2 JOIN t3 USING (a)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 UNION ALL SELECT 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 INTERSECT SELECT 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 EXCEPT SELECT 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 UNION ALL SELECT 2 EXCEPT SELECT 3 INTERSECT SELECT 4",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1) UNION (SELECT 2)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1 UNION SELECT 2) INTERSECT SELECT 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a FROM t UNION SELECT b FROM u",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a > 1 UNION SELECT b FROM u WHERE b < 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT COUNT(*) FROM t UNION SELECT SUM(a) FROM u",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 ORDER BY 1 LIMIT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 LIMIT 1, 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1) ORDER BY 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1) LIMIT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1 UNION SELECT 2)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 UNION (SELECT 2 UNION SELECT 3)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 ORDER BY 1 UNION SELECT 2 LIMIT 1",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'UNION SELECT 2 LIMIT 1' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2; SELECT 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 UNION SELECT 2 UNION SELECT 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1 UNION SELECT 2) UNION SELECT 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 UNION ALL (SELECT 2)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1) UNION (SELECT 2) UNION (SELECT 3)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 INTERSECT ALL SELECT 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 EXCEPT ALL SELECT 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 UNION (SELECT 2 ORDER BY 1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "(SELECT 1) ORDER BY 1 LIMIT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT `union`, `intersect`, `except` FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t (a, b) VALUES (1, 'x')",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t () VALUES ()",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t () VALUES (1)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1, 2), (3, 4)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t (a) VALUES (1), (2), (3)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO s.t (a) VALUES (1)",
+   "verdict": "exec-error",
+   "message": "Unknown database 's'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "INSERT INTO t SELECT 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t (a) SELECT a FROM t WHERE a > 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t SELECT 1 UNION SELECT 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t (a) (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = 1, b = 2 WHERE c = 3",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE s.t SET a = 1 WHERE b = 2",
+   "verdict": "exec-error",
+   "message": "Unknown database 's'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "DELETE FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE FROM s.t WHERE a = 1",
+   "verdict": "exec-error",
+   "message": "Unknown database 's'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (a = 1), (b < 2)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES ((1))",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = a + 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = f(b)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1 + 2)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a - 1 = 0",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = CASE WHEN b = 1 THEN 2 ELSE 3 END",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (CAST(1 AS SIGNED))",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE FROM t WHERE CAST(a AS SIGNED) = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t (`insert`, `set`) VALUES (1, 2)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT `insert`, `update`, `delete`, `set` FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t SELECT a FROM t ORDER BY a LIMIT 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = NULL WHERE id = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a IS NULL OR b IN (1, 2)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (NULL, TRUE, FALSE)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (DATE '2020-01-01')",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (TIME '10:00:00'), (TIMESTAMP '2020-01-01 10:00:00')",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = DATE '2020-01-01' WHERE b = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "REPLACE INTO t VALUES (1)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "REPLACE INTO t (a, b) VALUES (1, 'x')",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "REPLACE INTO s.t (a) VALUES (1)",
+   "verdict": "exec-error",
+   "message": "Unknown database 's'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "REPLACE INTO t SELECT a FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t (a, b) VALUES (1, 2) ON DUPLICATE KEY UPDATE a = 1, b = b + 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT INTO t SELECT 1 ON DUPLICATE KEY UPDATE a = 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT IGNORE INTO t VALUES (1)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "INSERT IGNORE INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE IGNORE t SET a = 1 WHERE b = 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = 1 ORDER BY a DESC LIMIT 10",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t SET a = 1 WHERE b = 2 ORDER BY a LIMIT 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE FROM t ORDER BY a LIMIT 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE FROM t WHERE a = 1 ORDER BY a DESC LIMIT 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) UPDATE t SET a = 1 ORDER BY a LIMIT 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) DELETE FROM t ORDER BY a LIMIT 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "CREATE TABLE t",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE IF NOT EXISTS t (a INT)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INT PRIMARY KEY, b INT UNIQUE, c INT DEFAULT -1)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, b INT, PRIMARY KEY (a, b), UNIQUE KEY uk (b))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, b INT, PRIMARY KEY pk (a, b), UNIQUE KEY uk (b))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, b INT, KEY (a))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, b INT, KEY idx (a, b))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, UNIQUE KEY (a))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE UNIQUE INDEX u ON t (a, b)",
+   "verdict": "exec-error",
+   "message": "Key column 'b' doesn't exist in table",
+   "code": "1072",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "CREATE INDEX IF NOT EXISTS i ON t (a(10) DESC)",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'IF NOT EXISTS i ON t (a(10) DESC)' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "CREATE INDEX i ON t (a)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "CREATE UNIQUE INDEX idx ON db.t (a DESC, b(5))",
+   "verdict": "exec-error",
+   "message": "Unknown database 'db'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "DROP TABLE IF EXISTS t1, t2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "DROP TABLE t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "DROP TABLE a, b, c",
+   "verdict": "exec-error",
+   "message": "Unknown table 'test.a,test.b,test.c'",
+   "code": "1051",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DROP VIEW IF EXISTS v1, v2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "DROP VIEW v",
+   "verdict": "exec-error",
+   "message": "Unknown table 'test.v'",
+   "code": "1051",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN a INT",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN IF NOT EXISTS a INT",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'IF NOT EXISTS a INT' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "ALTER TABLE t DROP COLUMN a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t DROP COLUMN IF EXISTS a",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'IF EXISTS a' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN b INT, DROP COLUMN a",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE db.t ADD COLUMN x VARCHAR(10) DEFAULT 'y'",
+   "verdict": "exec-error",
+   "message": "Unknown database 'db'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) ENGINE = InnoDB",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) ENGINE = MyISAM",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, b INT, c BIGINT, d VARCHAR(5), e TEXT, f BOOL, g BOOL, h DECIMAL, i DECIMAL(10), j DECIMAL(10, 2))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a TEXT(10), b INT DEFAULT NULL, c VARCHAR(3) DEFAULT now())",
+   "verdict": "exec-error",
+   "message": "Invalid default value for 'c'",
+   "code": "1067",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "CREATE TABLE db.t (a INT)",
+   "verdict": "exec-error",
+   "message": "Unknown database 'db'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT NULL)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT NOT NULL)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT DEFAULT 'x')",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT DEFAULT NULL)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, b VARCHAR(10) DEFAULT 'x', c DECIMAL(8, 2) DEFAULT 0)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SELECT * FROM x",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH x(a, b) AS (SELECT 1, 2) SELECT a, b FROM x",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH c1 AS (SELECT 1), c2 AS (SELECT * FROM c1) SELECT * FROM c2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH RECURSIVE x AS (SELECT 1) SELECT * FROM x",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH RECURSIVE x AS (SELECT 1 UNION ALL SELECT n + 1 FROM x) SELECT * FROM x",
+   "verdict": "exec-error",
+   "message": "Unknown column 'n' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "WITH x AS (SELECT 1 UNION ALL SELECT 2) SELECT * FROM x",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) SELECT * FROM x UNION ALL SELECT 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) (SELECT * FROM x)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) UPDATE t SET a = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH x AS (SELECT 1) DELETE FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "INSERT INTO t WITH x AS (SELECT 1) SELECT * FROM x",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "INSERT INTO t (a) WITH x AS (SELECT 1) SELECT * FROM x",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a = (WITH x AS (SELECT 1) SELECT * FROM x)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT * FROM (SELECT 1 AS a) AS d",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT * FROM (SELECT 1 AS a) AS x, (SELECT 2 AS b) AS y",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT * FROM t JOIN (SELECT a FROM u) AS d ON t.a = d.a",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t LEFT JOIN (SELECT * FROM u WHERE a IN (SELECT b FROM v)) AS d ON t.a = d.a",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT 1 UNION SELECT 2) AS d",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT (SELECT 1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT (SELECT (SELECT 1))",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a = (SELECT 1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a IN (SELECT b FROM u)",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a NOT IN (SELECT b FROM u)",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE EXISTS (SELECT 1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a FROM t WHERE NOT EXISTS (SELECT 1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a = ANY (SELECT b FROM u)",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a > ALL (SELECT b FROM u)",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT a FROM t WHERE a <> ANY (SELECT b FROM u)",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT a FROM t WHERE a IN (SELECT b FROM u WHERE EXISTS (SELECT 1))) AS d",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "WITH c AS (SELECT a FROM t WHERE EXISTS (SELECT b FROM u)) SELECT * FROM (SELECT * FROM c) AS d",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT 1; SELECT 2; SELECT 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT ROW_NUMBER() OVER ()",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT RANK() OVER (PARTITION BY a)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT DENSE_RANK() OVER ()",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT CUME_DIST() OVER w FROM t WINDOW w AS (ORDER BY a)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT PERCENT_RANK() OVER (PARTITION BY a ORDER BY b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT NTILE(4) OVER (PARTITION BY a)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT LEAD(a, 1) OVER (ORDER BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT LAG(a, 1, 0) IGNORE NULLS OVER (ORDER BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT FIRST_VALUE(a) OVER (PARTITION BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT LAST_VALUE(a) OVER (ORDER BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT NTH_VALUE(a, 2) FROM LAST OVER (ORDER BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (PARTITION BY b ORDER BY c) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT AVG(a) OVER (PARTITION BY b, c) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT MIN(a) OVER (ORDER BY b DESC) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT MAX(a) OVER (ORDER BY 1) FROM t",
+   "verdict": "exec-error",
+   "message": "Window '<unnamed window>': ORDER BY or PARTITION BY uses legacy position indication which is not supported, use expression.",
+   "code": "3592",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "SELECT COUNT(*) OVER (ORDER BY a ROWS 1 PRECEDING) FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT COUNT(a) OVER (PARTITION BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(DISTINCT a) OVER (PARTITION BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b ROWS UNBOUNDED PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b RANGE UNBOUNDED PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b GROUPS BETWEEN 1 PRECEDING AND 2 FOLLOWING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER w FROM t WINDOW w AS (PARTITION BY b ORDER BY c)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (w ORDER BY c) FROM t WINDOW w AS (PARTITION BY b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER w1, SUM(b) OVER w2 FROM t WINDOW w1 AS (PARTITION BY a), w2 AS (ORDER BY b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT COUNT(DISTINCT a) FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT COUNT(DISTINCT a, b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(DISTINCT a) FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT COUNT(*) FILTER (WHERE a > 0) FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '(WHERE a > 0) FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (PARTITION BY b) FILTER (WHERE a > 0) FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '(WHERE a > 0) FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT COALESCE(a, b, 1)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT IFNULL(a, b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT NULLIF(a, b)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT LEFT(a, 1)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT RIGHT(a, 1)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IS TRUE",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IS NOT TRUE",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IS FALSE",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a IS NOT FALSE",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT AUTO_INCREMENT)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT AUTO_INCREMENT PRIMARY KEY)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT UNSIGNED)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT(11) UNSIGNED ZEROFILL)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT(11))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT CHECK (a > 0))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT CONSTRAINT ck CHECK (a > 0))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT CHECK (a > 0) NOT ENFORCED)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT CHECK (a > 0) NOT NULL)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, CHECK (a > 0))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, CONSTRAINT ck CHECK (a > 0))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, CHECK (a > 0) NOT ENFORCED)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a TINYINT)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a TINYINT, b SMALLINT, c MEDIUMINT, d INT, e BIGINT)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a DECIMAL, b DECIMAL(10), c DECIMAL(10, 2), d DECIMAL(8, 3))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a FLOAT, b FLOAT(10, 2), c DOUBLE)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a CHAR, b CHAR(5), c VARCHAR(10), d TEXT, e TEXT(10), f TINYTEXT, g MEDIUMTEXT, h LONGTEXT)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a BINARY, b BINARY(4), c VARBINARY(8), d BLOB, e TINYBLOB, f MEDIUMBLOB, g LONGBLOB)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a DATE, b DATETIME, c DATETIME(3), d TIMESTAMP, e TIMESTAMP(6), f TIME, g TIME(2))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) SELECT 1",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t SELECT 1",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) ENGINE = InnoDB SELECT 1",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t SELECT 1 UNION SELECT 2",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE VIEW v AS SELECT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "CREATE OR REPLACE VIEW v AS SELECT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "CREATE VIEW v (a, b) AS SELECT 1, 2",
+   "verdict": "exec-error",
+   "message": "Table 'v' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE VIEW v AS (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "Table 'v' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE VIEW v AS SELECT 1 UNION SELECT 2",
+   "verdict": "exec-error",
+   "message": "Table 'v' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "ALTER TABLE t ADD PRIMARY KEY (a)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t ADD UNIQUE KEY uk (a)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t ADD CONSTRAINT ck CHECK (a > 0)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT CAST(a AS BINARY)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS BINARY(10))",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "INSERT INTO t SET a = 1, b = 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "INSERT IGNORE INTO t SET a = 1, b = b + 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "INSERT INTO t SET a = 1 ON DUPLICATE KEY UPDATE b = 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "REPLACE INTO t SET a = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "UPDATE t1, t2 SET x = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE IGNORE t1, t2 SET x = 1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "UPDATE t1 JOIN t2 ON t1.a = t2.a SET x = 1 ORDER BY x LIMIT 2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE t1 FROM t1 JOIN t2 ON TRUE",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE FROM t1 USING t1 JOIN t2 ON TRUE",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DELETE IGNORE FROM t WHERE a = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "DELETE LOW_PRIORITY QUICK IGNORE FROM t WHERE a = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "DELETE HIGH_PRIORITY t1 FROM t1, t2",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'HIGH_PRIORITY t1 FROM t1, t2' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "DELETE DELAYED IGNORE FROM t1 USING t1, t2",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DELAYED IGNORE FROM t1 USING t1, t2' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "DELETE db.t1, t2 FROM db.t1, t2 WHERE db.t1.a = t2.a",
+   "verdict": "exec-error",
+   "message": "Unknown database 'db'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT 0x1F",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 0x00, 0xDEADBEEF",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT (1, 2)",
+   "verdict": "exec-error",
+   "message": "Operand should contain 1 column(s)",
+   "code": "1241",
+   "sqlstate": "21000"
+  },
+  {
+   "sql": "SELECT (a, b, c) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT (a, b) IN ((1, 2), (3, 4)) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "TABLE t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "TABLE db.t ORDER BY a DESC LIMIT 3",
+   "verdict": "exec-error",
+   "message": "Unknown database 'db'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "TABLE t UNION TABLE u",
+   "verdict": "exec-error",
+   "message": "Table 'test.u' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "TABLE t UNION SELECT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "WITH c AS (SELECT 1) TABLE t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT 1 UNION TABLE t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT GROUP_CONCAT(a ORDER BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT GROUP_CONCAT(DISTINCT a, b ORDER BY c DESC SEPARATOR ';') FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT GROUP_CONCAT(a, ',') FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT b, GROUP_CONCAT(a ORDER BY a) FROM t GROUP BY b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a & b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a | b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a ^ b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a << 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a >> 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a | b & c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a & b | c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a ^ b * c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT 1 & 2 + 3",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT a | 1 = 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a & b AND c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a & b OR c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a << 2 >> 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT (a * b) ^ c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT ~a | b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a DIV b",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a DIV b % c",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a + b DIV 2",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT a & 1 AS mask, a | 2 FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a & 1 = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "UPDATE t SET a = a | 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "INSERT INTO t VALUES (1 << 3)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "DELETE FROM t WHERE a & 1 = 0",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT d + INTERVAL 1 DAY",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT d - INTERVAL 1 DAY",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT d + INTERVAL 1 HOUR",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT d + INTERVAL '2' MONTH",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT d + INTERVAL 1 YEAR_MONTH",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT d + INTERVAL 1 + 2 HOUR",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT d + INTERVAL 1 DAY + 3",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE d > NOW() - INTERVAL 1 DAY",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'where clause'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "UPDATE t SET d = d + INTERVAL 1 DAY",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS YEAR)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CONVERT(a, DOUBLE)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(CAST(a AS DOUBLE) AS SIGNED)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS DOUBLE) + 1",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE CAST(a AS YEAR) = 2024",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT CAST(a & 1 AS SIGNED)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT BIT_AND(a) FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT BIT_OR(a), BIT_XOR(b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT BIT_AND(a) OVER (ORDER BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT STDDEV_POP(a) FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT STDDEV_SAMP(DISTINCT a) FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DISTINCT a) FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT VAR_POP(a) OVER (PARTITION BY b) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window partition by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT VAR_SAMP(a) FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT STDDEV_POP(a) FILTER (WHERE b > 0) FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '(WHERE b > 0) FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT SUM(a) FROM t GROUP BY u HAVING BIT_OR(b) > 0",
+   "verdict": "exec-error",
+   "message": "Unknown column 'u' in 'group statement'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT STDDEV(a) FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT VARIANCE(a) FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT `bit_and`, `stddev_pop` FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'bit_and' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b ROWS INTERVAL 1 DAY PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b RANGE INTERVAL 2 HOUR PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (GROUPS INTERVAL '3' MONTH PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "This version of MySQL doesn't yet support 'GROUPS'",
+   "code": "1235",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b ROWS BETWEEN UNBOUNDED PRECEDING AND INTERVAL 1 DAY FOLLOWING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ORDER BY b ROWS BETWEEN INTERVAL 1 DAY PRECEDING AND INTERVAL 2 DAY FOLLOWING) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'window order by'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ROWS INTERVAL 1 YEAR_MONTH PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "Window '<unnamed window>': INTERVAL can only be used with RANGE frames.",
+   "code": "3596",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ROWS INTERVAL 1 + 2 HOUR PRECEDING) FROM t",
+   "verdict": "exec-error",
+   "message": "Window '<unnamed window>': INTERVAL can only be used with RANGE frames.",
+   "code": "3596",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER w FROM t WINDOW w AS (ROWS BETWEEN CURRENT ROW AND INTERVAL 5 MINUTE FOLLOWING)",
+   "verdict": "exec-error",
+   "message": "Window 'w': INTERVAL can only be used with RANGE frames.",
+   "code": "3596",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT 1)",
+   "verdict": "exec-error",
+   "message": "Every derived table must have its own alias",
+   "code": "1248",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN (SELECT 1) ON TRUE",
+   "verdict": "exec-error",
+   "message": "Every derived table must have its own alias",
+   "code": "1248",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT * FROM (SELECT 1), t2",
+   "verdict": "exec-error",
+   "message": "Every derived table must have its own alias",
+   "code": "1248",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT * FROM ((SELECT 1) UNION (SELECT 2))",
+   "verdict": "exec-error",
+   "message": "Every derived table must have its own alias",
+   "code": "1248",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "INSERT LOW_PRIORITY INTO t VALUES (1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "INSERT HIGH_PRIORITY INTO t (a) VALUES (1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "UPDATE HIGH_PRIORITY t SET a = 1 WHERE b = 2",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'HIGH_PRIORITY t SET a = 1 WHERE b = 2' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "UPDATE LOW_PRIORITY IGNORE t SET a = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "UPDATE DELAYED t SET a = 1",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DELAYED t SET a = 1' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "REPLACE DELAYED INTO t VALUES (1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "REPLACE LOW_PRIORITY INTO t (a) SELECT 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "INSERT INTO t PARTITION (p0, p1) VALUES (1)",
+   "verdict": "exec-error",
+   "message": "PARTITION () clause on non partitioned table",
+   "code": "1747",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "INSERT INTO t PARTITION (p0) SELECT 1",
+   "verdict": "exec-error",
+   "message": "PARTITION () clause on non partitioned table",
+   "code": "1747",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "INSERT INTO t (a, b) VALUES (1, DEFAULT)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "INSERT INTO t SET a = DEFAULT",
+   "verdict": "exec-error",
+   "message": "Field 'a' doesn't have a default value",
+   "code": "1364",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "SELECT * FROM t PARTITION (p0)",
+   "verdict": "exec-error",
+   "message": "PARTITION () clause on non partitioned table",
+   "code": "1747",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "SELECT * FROM t PARTITION (p0, p1) WHERE a = 1",
+   "verdict": "exec-error",
+   "message": "PARTITION () clause on non partitioned table",
+   "code": "1747",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "DELETE FROM t PARTITION (p0) WHERE a = 1",
+   "verdict": "exec-error",
+   "message": "PARTITION () clause on non partitioned table",
+   "code": "1747",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "UPDATE t PARTITION (p0) SET a = 1 WHERE b = 2",
+   "verdict": "exec-error",
+   "message": "PARTITION () clause on non partitioned table",
+   "code": "1747",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN a INT FIRST",
+   "verdict": "exec-error",
+   "message": "Duplicate column name 'a'",
+   "code": "1060",
+   "sqlstate": "42S21"
+  },
+  {
+   "sql": "ALTER TABLE t ADD COLUMN b INT AFTER a",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t MODIFY COLUMN a INT",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t MODIFY COLUMN a BIGINT AFTER b",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t MODIFY COLUMN IF EXISTS a INT NOT NULL",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'IF EXISTS a INT NOT NULL' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "ALTER TABLE t CHANGE COLUMN a b INT FIRST",
+   "verdict": "exec-error",
+   "message": "Check constraint 'ck' uses column 'a', hence column cannot be dropped or renamed.",
+   "code": "3959",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t CHANGE COLUMN a b INT AFTER c",
+   "verdict": "exec-error",
+   "message": "Check constraint 'ck' uses column 'a', hence column cannot be dropped or renamed.",
+   "code": "3959",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t DROP PRIMARY KEY",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t DROP INDEX i",
+   "verdict": "exec-error",
+   "message": "Can't DROP 'i'; check that column/key exists",
+   "code": "1091",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "ALTER TABLE t DROP INDEX IF EXISTS i",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'IF EXISTS i' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "ALTER TABLE t DROP FOREIGN KEY fk",
+   "verdict": "exec-error",
+   "message": "Can't DROP 'fk'; check that column/key exists",
+   "code": "1091",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "ALTER TABLE t RENAME TO t2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t RENAME TO s.t2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t RENAME COLUMN a TO b",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t RENAME INDEX i TO i2",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a SET DEFAULT 5",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a SET DEFAULT 'x'",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a SET DEFAULT (1 + 2)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "ALTER TABLE t ALTER COLUMN a DROP DEFAULT",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "CREATE TABLE t2 LIKE t1",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "CREATE TABLE IF NOT EXISTS s.t2 LIKE s.t1",
+   "verdict": "exec-error",
+   "message": "Unknown database 's'",
+   "code": "1049",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "CREATE INDEX i USING BTREE ON t (a)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "CREATE INDEX i USING HASH ON t (a)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "CREATE UNIQUE INDEX i USING HASH ON t (a)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DROP INDEX i ON t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "DROP INDEX IF EXISTS i ON t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'IF EXISTS i ON t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "CREATE ALGORITHM = MERGE VIEW v AS SELECT 1",
+   "verdict": "exec-error",
+   "message": "Table 'v' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE ALGORITHM = TEMPTABLE VIEW v (a) AS SELECT 1",
+   "verdict": "exec-error",
+   "message": "Table 'v' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE OR REPLACE SQL SECURITY INVOKER VIEW v AS SELECT a FROM t",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "CREATE ALGORITHM = MERGE VIEW v AS SELECT 1 UNION SELECT 2",
+   "verdict": "exec-error",
+   "message": "Table 'v' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "SELECT @a",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT @Foo",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT @a FROM t WHERE b = @x",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT @@global.sql_mode",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT @@session.autocommit",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT @@x",
+   "verdict": "exec-error",
+   "message": "Unknown system variable 'x'",
+   "code": "1193",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "SELECT ?",
+   "verdict": "prepare-valid",
+   "message": "",
+   "code": "0",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT ?, 'x'",
+   "verdict": "prepare-valid",
+   "message": "",
+   "code": "0",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a = ? AND b = ?",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t LIMIT ?",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM t LIMIT ?, ?",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SET @a = 1",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SET @a = 1, @b = 'x'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SET @a = 2",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SET GLOBAL x = 1",
+   "verdict": "exec-error",
+   "message": "Unknown system variable 'x'",
+   "code": "1193",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "SET autocommit = 'ON'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ROWS ? PRECEDING) FROM t",
+   "verdict": "prepare-valid",
+   "message": "",
+   "code": "0",
+   "sqlstate": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, FOREIGN KEY (a) REFERENCES t2 (id) MATCH FULL ON DELETE NO ACTION)",
+   "verdict": "exec-error",
+   "message": "Failed to add the foreign key constraint. Missing column 'id' for constraint 't_ibfk_1' in the referenced table 't2'",
+   "code": "3734",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT, FOREIGN KEY fk (a) REFERENCES t2 (id) ON DELETE CASCADE ON UPDATE RESTRICT)",
+   "verdict": "exec-error",
+   "message": "Failed to add the foreign key constraint. Missing column 'id' for constraint 't_ibfk_1' in the referenced table 't2'",
+   "code": "3734",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT GENERATED ALWAYS AS (b + 1) VIRTUAL, b INT GENERATED ALWAYS AS (a * 2) STORED)",
+   "verdict": "exec-error",
+   "message": "Generated column can refer only to generated columns defined prior to it.",
+   "code": "3107",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT COMMENT 'col')",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) AUTO_INCREMENT = 5 COMMENT = 'tbl' DEFAULT CHARACTER SET = utf8mb4 DEFAULT COLLATE = utf8mb4_bin MAX_ROWS = 100 MIN_ROWS = 10 KEY_BLOCK_SIZE = 8 AVG_ROW_LENGTH = 32 ROW_FORMAT = DYNAMIC",
+   "verdict": "exec-error",
+   "message": "Table storage engine for 't' doesn't have this option",
+   "code": "1031",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "CREATE INDEX i ON t ((a + b), (a * c) DESC)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "CREATE UNIQUE INDEX u ON t ((a + 1))",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t ADD PARTITION (PARTITION p1 VALUES LESS THAN (10), PARTITION pmax VALUES LESS THAN (MAXVALUE))",
+   "verdict": "exec-error",
+   "message": "Partition management on a not partitioned table is not possible",
+   "code": "1505",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t DROP PARTITION p1, p2",
+   "verdict": "exec-error",
+   "message": "Partition management on a not partitioned table is not possible",
+   "code": "1505",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t TRUNCATE PARTITION ALL",
+   "verdict": "exec-error",
+   "message": "Partition management on a not partitioned table is not possible",
+   "code": "1505",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t COALESCE PARTITION 2",
+   "verdict": "exec-error",
+   "message": "Partition management on a not partitioned table is not possible",
+   "code": "1505",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t REBUILD PARTITION NO_WRITE_TO_BINLOG ALL",
+   "verdict": "exec-error",
+   "message": "Partition management on a not partitioned table is not possible",
+   "code": "1505",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t OPTIMIZE PARTITION p0",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t REPAIR PARTITION p0",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t EXCHANGE PARTITION p0 WITH TABLE t2 WITHOUT VALIDATION",
+   "verdict": "exec-error",
+   "message": "Partition management on a not partitioned table is not possible",
+   "code": "1505",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "ALTER TABLE t ADD PARTITION PARTITIONS 4",
+   "verdict": "exec-error",
+   "message": "Partition management on a not partitioned table is not possible",
+   "code": "1505",
+   "sqlstate": "HY000"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) PARTITION BY HASH (a) PARTITIONS 4",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) PARTITION BY LINEAR KEY ALGORITHM = 2 (a,b)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) PARTITION BY RANGE (a) (PARTITION p0 VALUES LESS THAN (10), PARTITION p1 VALUES LESS THAN (MAXVALUE))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) PARTITION BY RANGE COLUMNS (a) (PARTITION p0 VALUES LESS THAN (10) ENGINE = InnoDB)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) PARTITION BY LIST (a) (PARTITION p0 VALUES IN (1, 2))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "ALTER TABLE t CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t CONVERT TO CHARACTER SET DEFAULT",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "ALTER TABLE t COMMENT = 'x', ENGINE = InnoDB",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SET NAMES 'utf8mb4'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SET NAMES 'utf8mb4' COLLATE 'utf8mb4_bin'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SET NAMES DEFAULT",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SET CHARSET 'binary'",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT foo(a) FILTER (WHERE a > 0)",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '(WHERE a > 0)' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT db.f(1)",
+   "verdict": "exec-error",
+   "message": "FUNCTION db.f does not exist",
+   "code": "1305",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT foo(a => 1)",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '=> 1)' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT foo(VARIADIC a)",
+   "verdict": "exec-error",
+   "message": "Incorrect parameters in the call to stored function `foo`",
+   "code": "1584",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT t.* FROM t",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "VALUES ROW(1)",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT * FROM (t1)",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "SELECT * FROM f()",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '()' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT * FROM f(a)",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '(a)' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT * FROM LATERAL (SELECT 1) d",
+   "verdict": "ok",
+   "message": "",
+   "code": "",
+   "sqlstate": ""
+  },
+  {
+   "sql": "SELECT * FROM t1 JOIN LATERAL (SELECT 1) d ON TRUE",
+   "verdict": "exec-error",
+   "message": "Table 'test.t1' doesn't exist",
+   "code": "1146",
+   "sqlstate": "42S02"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT) PARTITION BY KEY (a)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "SELECT a COLLATE utf8_bin",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "CREATE TABLE t (a ENUM('a', 'b'))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a SET('a', 'b'))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a JSON)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a BIT)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a YEAR)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a VECTOR(3))",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a LONG VARCHAR)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE TABLE t (a INT REFERENCES t2 (id) ON DELETE SET NULL)",
+   "verdict": "exec-error",
+   "message": "Table 't' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION",
+   "verdict": "exec-error",
+   "message": "Table 'v' already exists",
+   "code": "1050",
+   "sqlstate": "42S01"
+  },
+  {
+   "sql": "SELECT CAST(a AS FLOAT)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS DOUBLE)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS JSON)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT CAST(a AS BIT)",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'BIT)' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT CAST(a AS VECTOR(3))",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'VECTOR(3))' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT DATE_ADD(a, INTERVAL 1 DAY)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT ADDDATE(a, 1)",
+   "verdict": "exec-error",
+   "message": "Unknown column 'a' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT d + INTERVAL (1 + 2) HOUR",
+   "verdict": "exec-error",
+   "message": "Unknown column 'd' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  },
+  {
+   "sql": "SELECT interval FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT BIT_AND(DISTINCT a) FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DISTINCT a) FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT STDDEV_POP(a, b) FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ', b) FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ROWS 1 FOLLOWING) FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FOLLOWING) FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT SUM(a) OVER (ROWS BETWEEN INTERVAL 1 DAY PRECEDING) FROM t",
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ') FROM t' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
+  },
+  {
+   "sql": "SELECT GROUP_CONCAT(a ORDER BY b) OVER (ORDER BY c) FROM t",
+   "verdict": "exec-error",
+   "message": "Unknown column 'b' in 'field list'",
+   "code": "1054",
+   "sqlstate": "42S22"
+  }
+ ]
+}

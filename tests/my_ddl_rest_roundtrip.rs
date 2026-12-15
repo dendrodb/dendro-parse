@@ -346,9 +346,15 @@ fn partition_management_specs() {
         0,
         "no options by default"
     );
-    // ADD PARTITION 定义内选项 + IF NOT EXISTS + NO_WRITE_TO_BINLOG。
+    // ADD PARTITION 定义内选项 + NO_WRITE_TO_BINLOG。
     assert_roundtrip(
+        "ALTER TABLE t ADD PARTITION NO_WRITE_TO_BINLOG (PARTITION p1 VALUES LESS THAN (5) COMMENT = 'x')",
+    );
+    // 片 37 MySQL 对齐：ADD/DROP PARTITION 不支持 IF [NOT] EXISTS（1064）。
+    syntax_error(
         "ALTER TABLE t ADD PARTITION IF NOT EXISTS NO_WRITE_TO_BINLOG (PARTITION p1 VALUES LESS THAN (5) COMMENT = 'x')",
+        28,
+        41,
     );
     // PARTITIONS n 形态。
     assert_roundtrip("ALTER TABLE t ADD PARTITION PARTITIONS 4");
@@ -356,13 +362,16 @@ fn partition_management_specs() {
     let a = only_alter(&__tree);
     assert_eq!(a.specs[0].num, 4);
     assert!(a.specs[0].part_definitions.is_empty());
+    syntax_error("ALTER TABLE t ADD PARTITION IF NOT EXISTS PARTITIONS 4", 28, 41);
 
     assert_roundtrip("ALTER TABLE t DROP PARTITION p1, p2");
-    let __tree = parse_ok("ALTER TABLE t DROP PARTITION IF EXISTS p1");
+    let __tree = parse_ok("ALTER TABLE t DROP PARTITION p1");
     let a = only_alter(&__tree);
     assert_eq!(a.specs[0].tp, AlterTableType::DropPartitions);
-    assert!(a.specs[0].if_exists);
+    assert!(!a.specs[0].if_exists);
     assert_eq!(a.specs[0].partition_names, vec!["p1".to_string()]);
+    assert_roundtrip("ALTER TABLE t DROP PARTITION p1");
+    syntax_error("ALTER TABLE t DROP PARTITION IF EXISTS p1", 29, 38);
 
     assert_roundtrip("ALTER TABLE t TRUNCATE PARTITION ALL");
     let __tree = parse_ok("ALTER TABLE t TRUNCATE PARTITION ALL");

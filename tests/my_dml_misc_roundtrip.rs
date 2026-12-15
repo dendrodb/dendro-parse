@@ -24,6 +24,13 @@ fn parse_ok(sql: &str) -> ParseTree {
     }
 }
 
+fn syntax_error_span(sql: &str) -> (usize, usize) {
+    match parse(sql) {
+        Err(ParseError::Syntax { span, .. }) => (span.start.offset, span.end.offset),
+        other => panic!("expected Syntax error for {sql:?}, got {other:?}"),
+    }
+}
+
 fn only_delete(tree: &ParseTree) -> &DeleteStmt {
     assert_eq!(tree.stmts.len(), 1, "expected one statement: {tree:?}");
     match &tree.stmts[0] {
@@ -131,19 +138,24 @@ fn delete_modifiers_are_kept() {
     assert!(!d.is_multi_table);
     assert_roundtrip("DELETE LOW_PRIORITY QUICK IGNORE FROM t WHERE a = 1");
 
-    // 多表（before-from）：修饰词位于 DELETE 与表清单之间。
-    let tree = parse_ok("DELETE HIGH_PRIORITY QUICK IGNORE t1 FROM t1, t2");
+    // 多表（before-from）：修饰词位于 DELETE 与表清单之间（MySQL 26.10
+    // DELETE 接受 LOW_PRIORITY/QUICK/IGNORE 组合）。
+    let tree = parse_ok("DELETE LOW_PRIORITY QUICK IGNORE t1 FROM t1, t2");
     let d = only_delete(&tree);
-    assert_eq!(d.priority, Priority::HighPriority);
+    assert_eq!(d.priority, Priority::LowPriority);
     assert!(d.quick && d.ignore_err && d.is_multi_table && d.before_from);
-    assert_roundtrip("DELETE HIGH_PRIORITY QUICK IGNORE t1 FROM t1, t2");
+    assert_roundtrip("DELETE LOW_PRIORITY QUICK IGNORE t1 FROM t1, t2");
 
-    // 多表（USING）：DELAYED + IGNORE。
-    let tree = parse_ok("DELETE DELAYED IGNORE FROM t1 USING t1, t2");
-    let d = only_delete(&tree);
-    assert_eq!(d.priority, Priority::DelayedPriority);
-    assert!(d.ignore_err && d.is_multi_table && !d.before_from);
-    assert_roundtrip("DELETE DELAYED IGNORE FROM t1 USING t1, t2");
+    // 片 37 MySQL 对齐：HIGH_PRIORITY/DELAYED 不是 MySQL 26.10 DELETE
+    // 修饰词（1064；span = 优先级 token）。
+    assert_eq!(
+        syntax_error_span("DELETE HIGH_PRIORITY QUICK IGNORE t1 FROM t1, t2"),
+        (7, 20)
+    );
+    assert_eq!(
+        syntax_error_span("DELETE DELAYED IGNORE FROM t1 USING t1, t2"),
+        (7, 14)
+    );
 
     // `t.*` 左值拼写只做语法占位（上游 AST 不记录），canonical 省略。
     assert_eq!(assert_reparse_stable("DELETE t1.* FROM t1"), "DELETE t1 FROM t1");
