@@ -20,7 +20,7 @@
 //!   `DefElem("force", NULL)`）；
 //! - `CREATE TABLESPACE name [OWNER RoleSpec] LOCATION 'path'`
 //!   （`CreateTableSpaceStmt`；LOCATION 服务端路径 AST 镜像原样——PA8
-//!   讨论项；`WITH (reloptions)` 维持 `opt_reloptions` 门既有拒绝）；
+//!   讨论项；`WITH (reloptions)` 自第三十六片起直译）；
 //! - `ALTER TABLESPACE name SET|RESET reloptions`
 //!   （`AlterTableSpaceOptionsStmt{tablespacename, options, isReset}`）；
 //! - `DROP TABLESPACE [IF EXISTS] name`（`DropTableSpaceStmt`）；
@@ -51,9 +51,8 @@
 //! （与 VACUUM/EXPLAIN 渲染一致）；pre-8.3 `ON` 形态 → `USING` 形态；
 //! `REINDEX` 的 CONCURRENTLY 按语法位置（目标关键字后、对象名前）还原。
 //!
-//! 保留拒绝（本仓口径）：`CREATE TABLESPACE … WITH (reloptions)`（沿用
-//! `opt_reloptions` 门——与 `CREATE TABLE` 共享规则）；`DROP DATABASE …
-//! WITH (options)` 与 `(options)` 同 AST → canonical 省略 WITH。
+//! 保留拒绝（本仓口径）：`DROP DATABASE … WITH (options)` 与 `(options)`
+//! 同 AST → canonical 省略 WITH。
 
 use dendro_parse::pg::ast::{
     AlterDatabaseRefreshCollStmt, AlterDatabaseSetStmt, AlterDatabaseStmt, AlterStatsStmt,
@@ -527,11 +526,12 @@ fn checkpoint_load_alter_system() {
 
 #[test]
 fn kept_rejects_and_syntax_errors() {
-    // 上游同文案：WITH storage parameters（opt_reloptions 门，与
-    // CREATE TABLE 共享规则——PA8 讨论项口径）。
-    let (msg, start, end) = syntax_error("CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)");
-    assert_eq!(msg, "WITH storage parameters are not supported");
-    assert_eq!((start, end), (43, 47));
+    // CREATE TABLESPACE … WITH (reloptions) 自第三十六片起直译
+    // （opt_reloptions 直译）。
+    let t = roundtrip_canonical(
+        "CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)",
+    );
+    assert!(matches!(stmt(&t), Node::CreateTableSpaceStmt(_)));
 
     // createdb_opt_name 关键字臂缺口：CONNECTION 是两词关键字（CONNECTION
     // LIMIT），单写 CONNECTION 不成项。

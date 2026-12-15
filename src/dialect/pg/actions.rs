@@ -786,6 +786,123 @@ pub fn list_push_typnam(frame: &mut Frame, list_slot: usize, item_slot: usize) -
     list
 }
 
+// ---- 第三十六片：函数调用扩展 / 约束选项 / COLLATE -------------------------
+
+/// `func_application: func_name '(' VARIADIC func_arg_expr opt_sort_clause ')'`
+/// （上游 `list_make1($4)` + `func_variadic = true` + `agg_order = $5`）。
+pub fn func_call_variadic_first(
+    frame: &mut Frame,
+    name_slot: usize,
+    arg_slot: usize,
+    order_slot: usize,
+    loc: i32,
+) -> Node {
+    let name = list_at(frame, name_slot);
+    let arg = node_at(frame, arg_slot);
+    let order = list_at(frame, order_slot);
+    let mut call =
+        ast::make_func_call(name, vec![arg], ast::CoercionForm::ExplicitCall, loc);
+    call.func_variadic = true;
+    call.agg_order = order;
+    Node::FuncCall(call)
+}
+
+/// `func_application: func_name '(' func_arg_list ',' VARIADIC func_arg_expr
+/// opt_sort_clause ')'`（上游 `lappend($3, $6)` + `func_variadic = true`
+/// + `agg_order = $7`）。
+pub fn func_call_variadic_rest(
+    frame: &mut Frame,
+    name_slot: usize,
+    list_slot: usize,
+    arg_slot: usize,
+    order_slot: usize,
+    loc: i32,
+) -> Node {
+    let name = list_at(frame, name_slot);
+    let mut args = list_at(frame, list_slot);
+    args.push(node_at(frame, arg_slot));
+    let order = list_at(frame, order_slot);
+    let mut call = ast::make_func_call(name, args, ast::CoercionForm::ExplicitCall, loc);
+    call.func_variadic = true;
+    call.agg_order = order;
+    Node::FuncCall(call)
+}
+
+/// `func_arg_expr: param_name COLON_EQUALS a_expr | param_name EQUALS_GREATER
+/// a_expr`（上游 `NamedArgExpr`：`argnumber = -1`、`location = @1`）。
+pub fn named_arg_expr(
+    frame: &mut Frame,
+    name_slot: usize,
+    arg_slot: usize,
+    loc: i32,
+) -> Node {
+    let name = str_at(frame, name_slot);
+    let arg = node_at(frame, arg_slot);
+    let mut na = ast::NamedArgExpr::default();
+    na.arg = Box::new(arg);
+    na.name = name;
+    na.argnumber = -1;
+    na.location = loc;
+    Node::NamedArgExpr(Box::new(na))
+}
+
+/// `opt_collate_clause: COLLATE any_name`（上游 `CollateClause{arg = NULL,
+/// collname = $2, location = @1}`；`arg` 用 `Node::Empty` 承载 NULL）。
+pub fn collate_clause(frame: &mut Frame, name_slot: usize, loc: i32) -> Node {
+    let collname = list_at(frame, name_slot);
+    let mut n = ast::CollateClause::default();
+    n.arg = Box::new(Node::Empty);
+    n.collname = collname;
+    n.location = loc;
+    Node::CollateClause(Box::new(n))
+}
+
+/// `ColConstraintElem: UNIQUE opt_unique_null_treatment opt_definition
+/// OptConsTableSpace` / `PRIMARY KEY opt_definition OptConsTableSpace`
+/// （列级约束；`keys = NIL`，options/indexspace 直落字段）。
+pub fn column_constraint_unique_pk(
+    frame: &mut Frame,
+    is_pk: bool,
+    nulls_distinct: bool,
+    opts_slot: usize,
+    indexspace_slot: usize,
+    loc: i32,
+) -> Node {
+    let opts = list_at(frame, opts_slot);
+    let space = str_at(frame, indexspace_slot);
+    let mut c = ast::Constraint::default();
+    c.contype = if is_pk {
+        ast::ConstrType::Primary
+    } else {
+        ast::ConstrType::Unique
+    };
+    c.location = loc;
+    c.nulls_not_distinct = !is_pk && !nulls_distinct;
+    c.keys = Vec::new();
+    c.options = opts;
+    c.indexname = None;
+    c.indexspace = if space.is_empty() { None } else { Some(space) };
+    Node::Constraint(Box::new(c))
+}
+
+/// `ColConstraintElem: GENERATED generated_when AS IDENTITY_P
+/// OptParenthesizedSeqOptList`（`options` = 序列选项 `DefElem` 列表）。
+pub fn identity_constraint(
+    frame: &mut Frame,
+    when_slot: usize,
+    opts_slot: usize,
+    loc: i32,
+) -> Node {
+    let when_code = ival_at(frame, when_slot);
+    let options = list_at(frame, opts_slot);
+    let mut c = ast::Constraint::default();
+    c.contype = ast::ConstrType::Identity;
+    c.generated_when = char::from_u32(when_code as u32).unwrap_or('\0');
+    c.options = options;
+    c.location = loc;
+    Node::Constraint(Box::new(c))
+}
+
 pub fn range_list1(frame: &mut Frame, slot: usize) -> Vec<Node> {
     let rv = range_at(frame, slot);
     vec![Node::RangeVar(*rv)]
@@ -4110,10 +4227,11 @@ pub enum SecLabelObject {
     Typnam,
 }
 
-/// `SecLabelStmt` 10 形态共用。对象类型白名单外的形态（`object_type_any_name`
-/// 的 FOREIGN TABLE/CONVERSION/STATISTICS 与 `object_type_name` 的
-/// EXTENSION/PUBLICATION/SUBSCRIPTION——尚无 ObjectType 承载，动作桩产出
-/// 默认值）返回 `None` 供动作侧精确拒绝，文案同本仓保留拒绝口径。
+/// `SecLabelStmt` 10 形态共用。白名单覆盖 PG 16 `SecLabelStmt` 语法可达的
+/// 全部对象类型（object_type_any_name ×13 / object_type_name ×12 / COLUMN /
+/// TYPE / DOMAIN / 函数族 / LARGE OBJECT；第三十六片补齐 FOREIGN TABLE /
+/// CONVERSION / STATISTICS / EXTENSION / PUBLICATION / SUBSCRIPTION）。
+/// 未知对象类型（语法不可达，防御分支）返回 `None` 供动作侧拒绝。
 #[allow(clippy::too_many_arguments)]
 pub fn sec_label(
     frame: &mut Frame,
@@ -4130,7 +4248,10 @@ pub fn sec_label(
             | ast::ObjectType::View
             | ast::ObjectType::MatView
             | ast::ObjectType::Index
+            | ast::ObjectType::ForeignTable
             | ast::ObjectType::Collation
+            | ast::ObjectType::Conversion
+            | ast::ObjectType::StatisticExt
             | ast::ObjectType::TsParser
             | ast::ObjectType::TsDictionary
             | ast::ObjectType::TsTemplate
@@ -4145,6 +4266,9 @@ pub fn sec_label(
             | ast::ObjectType::Fdw
             | ast::ObjectType::ForeignServer
             | ast::ObjectType::Language
+            | ast::ObjectType::Extension
+            | ast::ObjectType::Publication
+            | ast::ObjectType::Subscription
             | ast::ObjectType::Type
             | ast::ObjectType::Domain
             | ast::ObjectType::Aggregate
@@ -4321,8 +4445,8 @@ pub fn drop_stmt(
     Node::DropStmt(Box::new(n))
 }
 
-/// `DROP object_type_name_on_any_name name ON any_name`（TRIGGER / POLICY
-/// 两臂共用；objects = `list_make1(lappend(any_name, makeString(name)))`
+/// `DROP object_type_name_on_any_name name ON any_name`（TRIGGER / POLICY /
+/// RULE 三臂共用；objects = `list_make1(lappend(any_name, makeString(name)))`
 /// ——表名段在前、对象名在最后一位）。
 pub fn drop_on_any_name(
     frame: &mut Frame,
@@ -5214,13 +5338,8 @@ fn alter_extension_contents_build(
     } else {
         ast::AlterExtensionAction::Add
     };
-    if matches!(
-        objtype,
-        ast::ObjectType::Unknown | ast::ObjectType::ForeignTable | ast::ObjectType::Conversion
-    ) {
-        // `object_type_any_name` 的 FOREIGN TABLE / CONVERSION 臂（第三十
-        // 一片起产出真实枚举值）仍为 ALTER EXTENSION 冷对象：保持精确拒绝
-        // （不入静默集，文案不变）。
+    if matches!(objtype, ast::ObjectType::Unknown) {
+        // 未知对象类型（语法不可达，防御分支）保持精确拒绝。
         return Err("ALTER EXTENSION ADD/DROP object type is not supported");
     }
     Ok(Node::AlterExtensionContentsStmt(Box::new(

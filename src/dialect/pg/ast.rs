@@ -88,6 +88,8 @@ pub enum Node {
     XmlSerialize(Box<XmlSerialize>),
     /// 函数/聚合调用（`FuncCall`）。
     FuncCall(FuncCall),
+    /// 命名函数实参（`NamedArgExpr`：`a => 1` / `a := 1`，第三十六片）。
+    NamedArgExpr(Box<NamedArgExpr>),
     /// 窗口定义（`WindowDef`：`WINDOW w AS (…)` 列表元素；`FuncCall.over`
     /// 直接持有 `Option<WindowDef>`，不经过本变体）。
     WindowDef(Box<WindowDef>),
@@ -1608,12 +1610,29 @@ pub const FRAMEOPTION_EXCLUDE_TIES: i32 = 0x20000;
 pub const FRAMEOPTION_DEFAULTS: i32 =
     FRAMEOPTION_RANGE | FRAMEOPTION_START_UNBOUNDED_PRECEDING | FRAMEOPTION_END_CURRENT_ROW;
 
+/// PG `NamedArgExpr`（`parsenodes.h` REL_16_16 全字段镜像，第三十六片）。
+///
+/// 上游 `func_arg_expr: param_name COLON_EQUALS a_expr | param_name
+/// EQUALS_GREATER a_expr` 两种书写同形：`argnumber = -1`（分析阶段回填），
+/// `location = @1`（参数名起始字节偏移）。canonical unparse 取
+/// `name => value`（与上游 ruleutils 一致）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NamedArgExpr {
+    /// `arg`。
+    pub arg: Box<Node>,
+    /// `name`。
+    pub name: String,
+    /// `argnumber`（`-1`，直到分析阶段确定）。
+    pub argnumber: i32,
+    /// `location`（参数名起始字节偏移）。
+    pub location: i32,
+}
+
 /// PG `FuncCall`（原始解析树的函数/聚合调用）。
 ///
 /// 支持 `func_name '(' [args] ')'`、聚合 `ORDER BY`、`COUNT(*)`、
-/// `DISTINCT`/`ALL`、`WITHIN GROUP (ORDER BY …)`、`FILTER (WHERE …)` 与
-/// `OVER …`（见 [`WindowDef`]）。`VARIADIC` 实参仍显式拒绝，
-/// `func_variadic` 正常路径恒为 `false`。
+/// `DISTINCT`/`ALL`、`VARIADIC` 实参、`WITHIN GROUP (ORDER BY …)`、
+/// `FILTER (WHERE …)` 与 `OVER …`（见 [`WindowDef`]）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FuncCall {
     /// `funcname`（限定名，元素为 `Node::String`）。
@@ -1632,7 +1651,7 @@ pub struct FuncCall {
     pub agg_star: bool,
     /// `agg_distinct`（`f(DISTINCT …)`）。
     pub agg_distinct: bool,
-    /// `func_variadic`（`VARIADIC`；本片显式拒绝）。
+    /// `func_variadic`（`VARIADIC` 实参标记；最后一个实参带 VARIADIC）。
     pub func_variadic: bool,
     /// `funcformat`。
     pub funcformat: CoercionForm,
@@ -2527,7 +2546,8 @@ pub struct Constraint {
     pub including: Vec<Node>,
     /// `exclusions`（`EXCLUDE`；显式拒绝，恒为空）。
     pub exclusions: Vec<Node>,
-    /// `options`（`ADD GENERATED … AS IDENTITY` 的序列选项列表；其余为空）。
+    /// `options`（`ADD GENERATED … AS IDENTITY` / 约束级 `WITH (…)` /
+    /// IDENTITY 序列选项的 `DefElem` 列表；其余为空）。
     pub options: Vec<Node>,
     /// `where_clause`（部分索引谓词；`CREATE INDEX` 显式拒绝）。
     pub where_clause: Box<Node>,
@@ -3239,9 +3259,10 @@ impl Default for CreateStmt {
 
 /// PG `IndexStmt`（`CREATE [UNIQUE] INDEX`）。
 ///
-/// 支持 `[UNIQUE] INDEX [IF NOT EXISTS] [name] ON tbl (col [ASC|DESC]
-/// [NULLS …], …)`；`CONCURRENTLY` / `USING method` / `INCLUDE` / `COLLATE` /
-/// 操作符类 / `WITH (…)` / `TABLESPACE` / 部分索引 `WHERE` 均显式拒绝。
+/// 支持 `[UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON tbl
+/// [USING method] (col [COLLATE c] [opclass [(opts)]] [ASC|DESC] [NULLS …], …)
+/// [INCLUDE (…)] [NULLS NOT DISTINCT] [WITH (…)] [TABLESPACE ts] [WHERE …]`
+/// （`WITH (…)` 的 `opt_reloptions` 自第三十六片起直译）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IndexStmt {
     /// `unique`。
@@ -3260,7 +3281,8 @@ pub struct IndexStmt {
     pub index_including_params: Vec<IndexElem>,
     /// `nulls_not_distinct`（`UNIQUE NULLS NOT DISTINCT`）。
     pub nulls_not_distinct: bool,
-    /// `options`（`WITH (…)`；显式拒绝，恒为空）。
+    /// `options`（`WITH (…)` 的 `DefElem` 列表；`opt_reloptions` 第三十六
+    /// 片直译）。
     pub options: Vec<Node>,
     /// `tableSpace`（`TABLESPACE`；显式拒绝，恒 `None`）。
     pub table_space: Option<String>,
@@ -3386,25 +3408,29 @@ pub enum ObjectType {
     /// `OBJECT_POLICY`（`DROP POLICY … ON …`，第二十七片）。
     Policy,
     /// `OBJECT_EXTENSION`（`object_type_name` 臂——SECURITY LABEL/COMMENT/
-    /// ALTER EXTENSION 的对象关键字；白名单外经各门精确拒绝，第二十七片）。
+    /// ALTER EXTENSION 的对象关键字，第二十七片；SECURITY LABEL 第三十六片
+    /// 直译）。
     Extension,
-    /// `OBJECT_PUBLICATION`（`object_type_name` 臂；同上，第二十七片）。
+    /// `OBJECT_PUBLICATION`（`object_type_name` 臂，第二十七片；SECURITY
+    /// LABEL 第三十六片直译）。
     Publication,
-    /// `OBJECT_SUBSCRIPTION`（`object_type_name` 臂；同上，第二十七片）。
+    /// `OBJECT_SUBSCRIPTION`（`object_type_name` 臂，第二十七片；SECURITY
+    /// LABEL 第三十六片直译）。
     Subscription,
     /// `OBJECT_STATISTIC_EXT`（`DROP STATISTICS` / `object_type_any_name`
-    /// STATISTICS 臂，第二十八片；不在 SECURITY LABEL 白名单——冷对象
-    /// 经 `sec_label` 门精确拒绝，第二十七片口径）。
+    /// STATISTICS 臂，第二十八片；SECURITY LABEL 第三十六片直译）。
     StatisticExt,
-    /// `OBJECT_FOREIGN_TABLE`（`ALTER|DROP FOREIGN TABLE`，第三十片）。
+    /// `OBJECT_FOREIGN_TABLE`（`ALTER|DROP FOREIGN TABLE`，第三十片；
+    /// SECURITY LABEL / ALTER EXTENSION 第三十六片直译）。
     ForeignTable,
     /// `OBJECT_CONVERSION`（`ALTER CONVERSION …`（RENAME/SET SCHEMA/OWNER，
-    /// 第三十片）；`DROP CONVERSION` 桩臂仍经门拒绝）。
+    /// 第三十片）；SECURITY LABEL / ALTER EXTENSION 第三十六片直译；
+    /// `DROP CONVERSION` 桩臂仍经门拒绝）。
     Conversion,
     /// `OBJECT_DOMCONSTRAINT`（`ALTER DOMAIN … RENAME CONSTRAINT`，第三十片）。
     DomConstraint,
-    /// `OBJECT_RULE`（`ALTER RULE … ON tbl RENAME TO`，第三十片；`DROP RULE`
-    /// 仍经门拒绝）。
+    /// `OBJECT_RULE`（`ALTER RULE … ON tbl RENAME TO`，第三十片；`DROP RULE
+    /// … ON tbl` 第三十六片转正）。
     Rule,
     /// `OBJECT_ATTRIBUTE`（`ALTER TYPE … RENAME ATTRIBUTE`，第三十片）。
     Attribute,
@@ -3610,8 +3636,8 @@ pub struct IntoClause {
     pub col_names: Vec<Node>,
     /// `accessMethod`（`USING`；显式拒绝，恒 `None`）。
     pub access_method: Option<String>,
-    /// `options`（`WITH (…)`；CTAS 表级 `OptWith` 直译，MatView 的
-    /// `opt_reloptions` 仍拒绝故恒为空）。
+    /// `options`（`WITH (…)`；CTAS 表级 `OptWith` 与 MatView 的
+    /// `opt_reloptions` 均已直译）。
     pub options: Vec<Node>,
     /// `onCommit`（`ON COMMIT`；显式拒绝，恒 `Noop`）。
     pub on_commit: OnCommitAction,
@@ -3664,8 +3690,8 @@ pub struct ViewStmt {
     pub query: Box<Node>,
     /// `replace`（`OR REPLACE`）。
     pub replace: bool,
-    /// `options`（`WITH (…)`；`opt_reloptions` 规则层仍拒绝非空形态，
-    /// 故解析期恒为空）。
+    /// `options`（`WITH (…)` 的 `DefElem` 列表；`opt_reloptions` 第三十六
+    /// 片直译）。
     pub options: Vec<Node>,
     /// `withCheckOption`（`ViewCheckOption` 判别值：`NO_CHECK_OPTION = 0`、
     /// `LOCAL_CHECK_OPTION = 1`、`CASCADED_CHECK_OPTION = 2`）。
@@ -4977,8 +5003,8 @@ pub struct CreateTableSpaceStmt {
     pub owner: Option<Box<RoleSpec>>,
     /// `location`。
     pub location: String,
-    /// `options`（`opt_reloptions`；本仓 `WITH reloptions` 维持既有的
-    /// 显式拒绝，故解析期恒空列表 = 上游 NIL）。
+    /// `options`（`opt_reloptions`，`DefElem` 列表；无 `WITH` 为空列表 =
+    /// 上游 NIL，第三十六片直译）。
     pub options: Vec<Node>,
 }
 
@@ -5957,6 +5983,7 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
                     .as_ref()
                     .is_some_and(|w| window_def_references(w, name))
         }
+        Node::NamedArgExpr(na) => query_references_relation(&na.arg, name),
         Node::WindowDef(w) => window_def_references(w, name),
         Node::ResTarget(rt) => query_references_relation(&rt.val, name),
         Node::SortBy(sb) => query_references_relation(&sb.node, name),

@@ -334,10 +334,10 @@ fn unsupported_from_and_where_forms_are_explicit() {
     parse("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)")
         .expect("XMLTABLE should parse");
 
-    let src = "SELECT * FROM f() AS (a INTEGER COLLATE \"C\")";
-    let (msg, start, _) = syntax_error(src);
-    assert_eq!(msg, "ALTER COLUMN TYPE COLLATE is not supported");
-    assert_eq!(start, src.find("COLLATE").unwrap());
+    // 函数表列定义表 COLLATE 自第三十六片起直译。
+    let src = "SELECT * FROM f() AS (a INTEGER COLLATE c)";
+    let tree = parse(src).expect("function table column COLLATE should parse");
+    assert_eq!(unparse(&tree), src);
 
     // IS [NOT] DISTINCT FROM 自第十六片直译；IS [NOT] DOCUMENT 自第十八片
     // 直译（见 tests/pg_value_funcs_roundtrip.rs）；IS [NOT] JSON 自

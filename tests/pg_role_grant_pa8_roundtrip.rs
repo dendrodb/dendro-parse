@@ -28,8 +28,8 @@
 //! - `DROP [IF EXISTS] POLICY … ON …`（`DropStmt{OBJECT_POLICY}`，objects =
 //!   表名段 + 策略名）；
 //! - `SECURITY LABEL [FOR provider] ON … IS 'label'`（`SecLabelStmt`；对象
-//!   类型白名单 = 已有 ObjectType 承载的形态；FOREIGN TABLE/CONVERSION/
-//!   STATISTICS/EXTENSION/PUBLICATION/SUBSCRIPTION 冷对象精确拒绝）。
+//!   类型白名单覆盖 PG 16 语法可达集，第三十六片补齐 FOREIGN TABLE/
+//!   CONVERSION/STATISTICS/EXTENSION/PUBLICATION/SUBSCRIPTION）。
 //!
 //! canonical 化要点：`CREATE USER`/`ALTER USER` 与 ROLE 同 AST（上游无
 //! stmt_type 的 ALTER）→ ALTER 族取 `ALTER ROLE`；`WITH`（opt_with）无
@@ -579,26 +579,22 @@ fn negatives_and_kept_rejects_with_spans() {
     assert_eq!(msg, "unrecognized row security option \"sideways\"");
     assert_eq!((s, e), (24, 32));
 
-    // 5. SECURITY LABEL 冷对象（无 ObjectType 承载 → 动作臂精确拒绝；
-    //    span = 对象类型关键字）。
-    let (msg, s, e) = syntax_error("SECURITY LABEL ON EXTENSION ext1 IS 'x'");
-    assert_eq!(msg, "SECURITY LABEL is not supported for this object type");
-    assert_eq!((s, e), (18, 27));
-    let (msg, _, _) = syntax_error("SECURITY LABEL ON FOREIGN TABLE ft IS 'x'");
-    assert_eq!(msg, "SECURITY LABEL is not supported for this object type");
-    let (msg, _, _) = syntax_error("SECURITY LABEL ON SUBSCRIPTION sub IS 'x'");
-    assert_eq!(msg, "SECURITY LABEL is not supported for this object type");
-    let (msg, _, _) = syntax_error("SECURITY LABEL ON CONVERSION conv1 IS 'x'");
-    assert_eq!(msg, "SECURITY LABEL is not supported for this object type");
+    // 5. SECURITY LABEL 冷对象自第三十六片起全族直译（正例见
+    //    tests/pg_oracle_gaps_pa8_roundtrip.rs）。
+    for src in [
+        "SECURITY LABEL ON EXTENSION ext1 IS 'x'",
+        "SECURITY LABEL ON FOREIGN TABLE ft IS 'x'",
+        "SECURITY LABEL ON SUBSCRIPTION sub IS 'x'",
+        "SECURITY LABEL ON CONVERSION conv1 IS 'x'",
+    ] {
+        let t = roundtrip_canonical(src);
+        assert!(matches!(stmt(&t), Node::SecLabelStmt(_)));
+    }
 
-    // 6. DROP RULE：on_any_name 门（TRIGGER/POLICY 放行，RULE 拒绝；
-    //    文案随第二十七片更新）。
-    let (msg, s, e) = syntax_error("DROP RULE r1 ON my_table");
-    assert_eq!(
-        msg,
-        "only DROP TRIGGER/POLICY is supported for table-attached object types"
-    );
-    assert_eq!((s, e), (5, 9));
+    // 6. DROP RULE 自第三十六片起转正（on_any_name 门放行 TRIGGER/POLICY/
+    //    RULE；正例见 tests/pg_oracle_gaps_pa8_roundtrip.rs）。
+    let t = roundtrip_canonical("DROP RULE r1 ON my_table");
+    assert!(matches!(stmt(&t), Node::DropStmt(_)));
 
     // 7. 上游无 ALTER ROLE … OWNER TO（ALTER ROLE 只有选项 / SET 两形态）。
     let (msg, _, _) = syntax_error("ALTER ROLE r1 OWNER TO r2");

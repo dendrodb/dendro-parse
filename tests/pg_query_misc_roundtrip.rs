@@ -636,10 +636,11 @@ fn kept_rejects() {
     parse("SELECT * FROM LATERAL XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)")
         .expect("LATERAL XMLTABLE should parse");
 
-    // 列定义表的 COLLATE 走 opt_collate_clause 的既有拒绝（文案面向
-    // ALTER COLUMN TYPE，属共享规则的既有口径）。
-    let (msg, _, _) = syntax_error("SELECT * FROM f() AS (a INTEGER COLLATE \"C\")");
-    assert_eq!(msg, "ALTER COLUMN TYPE COLLATE is not supported");
+    // 列定义表的 COLLATE 自第三十六片起直译（opt_collate_clause →
+    // ColumnDef.coll_clause）。
+    let t = parse("SELECT * FROM f() AS (a INTEGER COLLATE \"C\")")
+        .expect("function table column COLLATE should parse");
+    assert_eq!(unparse(&t), "SELECT * FROM f() AS (a INTEGER COLLATE c)");
 }
 
 #[test]

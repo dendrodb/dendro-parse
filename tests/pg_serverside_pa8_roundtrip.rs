@@ -50,11 +50,9 @@
 //! 显式继承与缺省同 AST → canonical 裸名、`ONLY` 前缀还原 inh = false；
 //! `CURRENT_SCHEMA` 非首对象取裸形（关键字/续接两臂同 AST）。
 //!
-//! 保留拒绝（本仓口径）：约束侧 `WITH (storage parameters)`（UNIQUE/
-//! PRIMARY KEY/EXCLUDE 五臂以上游同文案精确拒绝——`opt_definition` 本体
-//! 转直译后由约束动作守门）；`ALTER EXTENSION ADD/DROP FOREIGN TABLE/
-//! CONVERSION`（`object_type_any_name` 冷对象桩臂经 helper 精确拒绝）；
-//! `CREATE EXTENSION`（本片不译，维持原门）。
+//! 保留拒绝（本仓口径）：`CREATE EXTENSION`（本片不译，维持原门）。
+//! 约束侧 `WITH (storage parameters)` 与 `ALTER EXTENSION ADD/DROP FOREIGN
+//! TABLE/CONVERSION` 自第三十六片起直译。
 
 use dendro_parse::pg::ast::{
     AlterExtensionAction, AlterExtensionStmt, AlterFdwStmt, AlterForeignServerStmt,
@@ -808,24 +806,20 @@ fn drop_owned_reassign_owned() {
 
 #[test]
 fn kept_rejects_with_spans() {
-    // 约束侧 WITH (storage parameters)——opt_definition 转直译后由约束
-    // 动作守门（上游同文案，位置指向 WITH）。
-    let (msg, s, e) = syntax_error("CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))");
-    assert_eq!(msg, "WITH storage parameters are not supported");
-    assert_eq!((s, e), (38, 60));
-
-    let (msg, s, e) = syntax_error("CREATE TABLE t (a INTEGER PRIMARY KEY WITH (fillfactor = 80))");
-    assert_eq!(msg, "WITH storage parameters are not supported");
-    assert_eq!((s, e), (38, 60));
-
-    let (msg, s, e) = syntax_error("CREATE TABLE t (a INTEGER, PRIMARY KEY (a) WITH (fillfactor = 80))");
-    assert_eq!(msg, "WITH storage parameters are not supported");
-    assert_eq!((s, e), (43, 65));
-
-    // object_type_any_name 冷对象桩臂（FOREIGN TABLE/CONVERSION）经
-    // alter_extension_contents helper 精确拒绝。
-    let (msg, _, _) = syntax_error("ALTER EXTENSION ext1 ADD FOREIGN TABLE ft1");
-    assert_eq!(msg, "ALTER EXTENSION ADD/DROP object type is not supported");
+    // 约束侧 WITH (storage parameters) 与 ALTER EXTENSION FOREIGN TABLE/
+    // CONVERSION 自第三十六片起直译（正例见
+    // tests/pg_oracle_gaps_pa8_roundtrip.rs）。
+    for src in [
+        "CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))",
+        "CREATE TABLE t (a INTEGER PRIMARY KEY WITH (fillfactor = 80))",
+        "CREATE TABLE t (a INTEGER, PRIMARY KEY (a) WITH (fillfactor = 80))",
+        "ALTER EXTENSION ext1 ADD FOREIGN TABLE ft1",
+        "ALTER EXTENSION ext1 DROP FOREIGN TABLE ft1",
+        "ALTER EXTENSION ext1 ADD CONVERSION conv1",
+        "ALTER EXTENSION ext1 DROP CONVERSION conv1",
+    ] {
+        let _ = roundtrip_canonical(src);
+    }
 
     // publication 对象列表：首对象无关键字（preprocess 镜像，上游同文案）。
     let (msg, _, _) = syntax_error("CREATE PUBLICATION pub1 FOR t1");
