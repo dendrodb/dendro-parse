@@ -570,8 +570,8 @@ fn explicit_unsupported_forms() {
         ),
         // `ARRAY` 后缀（TiDB 数组转换）未译——ArrayKwdOpt 显式拒绝。
         ("SELECT CAST(a AS CHAR ARRAY)", "CAST ... ARRAY", 22, 27),
-        // CONVERT 的字符集形态未译。
-        ("SELECT CONVERT(a USING utf8)", "CONVERT ... USING", 7, 14),
+        // 片 40：`CONVERT(expr USING charset)` 已由 utility 片直译（正例见
+        // `tests/my_util40_roundtrip.rs`），不再列为 Unsupported。
         // 其它关键字函数仍走显式拒绝（COALESCE/LEFT/RIGHT 已由窗口/关键字
         // 函数片直译；`IF` 仍拒绝）。
         ("SELECT IF(a, 1, 2)", "function call (keyword)", 7, 18),

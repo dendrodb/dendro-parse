@@ -400,6 +400,48 @@ pub enum Statement {
     ExplainFor(Box<ExplainForStmt>),
     /// `*ast.ShowStmt`（片 39：`SHOW` 族）。
     Show(Box<ShowStmt>),
+    /// 片 40：`PREPARE name FROM 'sql'|@var`。
+    Prepare(Box<PrepareStmt>),
+    /// 片 40：`EXECUTE name [USING @var, …]`。
+    Execute(Box<ExecuteStmt>),
+    /// 片 40：`DEALLOCATE|DROP PREPARE name`。
+    Deallocate(Box<DeallocateStmt>),
+    /// 片 40：`ANALYZE TABLE …`。
+    AnalyzeTable(Box<AnalyzeTableStmt>),
+    /// 片 40：`FLUSH …`。
+    Flush(Box<FlushStmt>),
+    /// 片 40：`USE db`。
+    Use(Box<UseStmt>),
+    /// 片 40：`CALL proc[(args)]`。
+    Call(Box<CallStmt>),
+    /// 片 40：`DO expr, …`。
+    Do(Box<DoStmt>),
+    /// 片 40：`LOAD DATA …`。
+    LoadData(Box<LoadDataStmt>),
+    /// 片 40：`GRANT priv ON level TO users`。
+    Grant(Box<GrantStmt>),
+    /// 片 40：`GRANT PROXY ON user TO users`。
+    GrantProxy(Box<GrantProxyStmt>),
+    /// 片 40：`GRANT role, … TO users`。
+    GrantRole(Box<GrantRoleStmt>),
+    /// 片 40：`TRUNCATE [TABLE] tbl`。
+    TruncateTable(Box<TruncateTableStmt>),
+    /// 片 40：MySQL `CHECK TABLES tbl … [options]`（TiDB 无对应节点，自建镜像）。
+    CheckTable(Box<CheckTableStmt>),
+    /// 片 40：`LOCK TABLES …`。
+    LockTables(Box<LockTablesStmt>),
+    /// 片 40：`UNLOCK TABLES`。
+    UnlockTables(Box<UnlockTablesStmt>),
+    /// 片 40：`BEGIN [WORK]` / `START TRANSACTION …`。
+    Begin(Box<BeginStmt>),
+    /// 片 40：`COMMIT [WORK] [completion]`。
+    Commit(Box<CommitStmt>),
+    /// 片 40：`ROLLBACK [WORK] [completion | TO [SAVEPOINT] name]`。
+    Rollback(Box<RollbackStmt>),
+    /// 片 40：`SAVEPOINT name`。
+    Savepoint(Box<SavepointStmt>),
+    /// 片 40：`RELEASE SAVEPOINT name`。
+    ReleaseSavepoint(Box<ReleaseSavepointStmt>),
 }
 
 impl Statement {
@@ -429,6 +471,27 @@ impl Statement {
                     | Statement::Explain(_)
                     | Statement::ExplainFor(_)
                     | Statement::Show(_)
+                    | Statement::Prepare(_)
+                    | Statement::Execute(_)
+                    | Statement::Deallocate(_)
+                    | Statement::AnalyzeTable(_)
+                    | Statement::Flush(_)
+                    | Statement::Use(_)
+                    | Statement::Call(_)
+                    | Statement::Do(_)
+                    | Statement::LoadData(_)
+                    | Statement::Grant(_)
+                    | Statement::GrantProxy(_)
+                    | Statement::GrantRole(_)
+                    | Statement::TruncateTable(_)
+                    | Statement::CheckTable(_)
+                    | Statement::LockTables(_)
+                    | Statement::UnlockTables(_)
+                    | Statement::Begin(_)
+                    | Statement::Commit(_)
+                    | Statement::Rollback(_)
+                    | Statement::Savepoint(_)
+                    | Statement::ReleaseSavepoint(_)
             )
     }
 
@@ -657,6 +720,658 @@ pub struct ShowStmt {
 /// 缺省 `"row"` 由动作直接写入，不经此函数）。
 pub fn normalize_explain_format(raw: &str) -> String {
     raw.to_ascii_uppercase()
+}
+
+// ===========================================================================
+// 片 40：utility / 管理 / 事务语句族 AST（镜像 TiDB ast.* 节点 + MySQL 26.10
+// 扩展；`offset` 为语句关键字起始字节偏移，TiDB 节点无此字段）
+// ===========================================================================
+
+/// TiDB `ast.PrepareStmt`（`PREPARE name FROM 'sql'|@var`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PrepareStmt {
+    pub name: String,
+    pub sql_text: String,
+    pub sql_var: Option<VariableExpr>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.ExecuteStmt`（`EXECUTE name [USING @var, …]`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExecuteStmt {
+    pub name: String,
+    pub using_vars: Vec<Expr>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.DeallocateStmt`（`DEALLOCATE|DROP PREPARE name`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeallocateStmt {
+    pub name: String,
+    pub offset: usize,
+}
+
+/// `model.ColumnChoice`（`ANALYZE TABLE` 列选择）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColumnChoice {
+    #[default]
+    DefaultChoice,
+    AllColumns,
+    PredicateColumns,
+    ColumnList,
+}
+
+/// `ast.HistogramOperation`（`ANALYZE TABLE … HISTOGRAM`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HistogramOperation {
+    #[default]
+    None,
+    Update,
+    Drop,
+}
+
+/// `ast.AnalyzeOptType` 子集。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnalyzeOptType {
+    NumBuckets,
+    NumTopN,
+    CMSketchDepth,
+    CMSketchWidth,
+    NumSamples,
+    SampleRate,
+}
+
+/// TiDB `ast.AnalyzeOpt`（`WITH n BUCKETS | n TOPN | …`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnalyzeOpt {
+    pub tp: AnalyzeOptType,
+    pub value: Expr,
+}
+
+/// TiDB `ast.AnalyzeTableStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnalyzeTableStmt {
+    pub table_names: Vec<TableName>,
+    pub no_write_to_binlog: bool,
+    pub column_names: Vec<String>,
+    pub column_choice: ColumnChoice,
+    pub index_names: Vec<String>,
+    pub index_flag: bool,
+    pub incremental: bool,
+    pub partition_names: Vec<String>,
+    pub histogram_operation: HistogramOperation,
+    pub analyze_opts: Vec<AnalyzeOpt>,
+    pub offset: usize,
+}
+
+/// `ast.FlushStmtType`（`FLUSH` 目标族；MySQL 26.10 接受项 + TiDB 保留项）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FlushStmtType {
+    #[default]
+    FlushPrivileges,
+    FlushStatus,
+    FlushTiDBPlugin,
+    FlushHosts,
+    FlushLogs,
+    FlushTables,
+    FlushClientErrorsSummary,
+    FlushOptimizerCosts,
+    FlushUserResources,
+}
+
+/// `ast.LogType`（`FLUSH [type] LOGS`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LogType {
+    #[default]
+    Default,
+    Binary,
+    Engine,
+    Error,
+    General,
+    Slow,
+    Relay,
+}
+
+impl LogType {
+    pub fn sql(self) -> &'static str {
+        match self {
+            LogType::Default => "",
+            LogType::Binary => "BINARY",
+            LogType::Engine => "ENGINE",
+            LogType::Error => "ERROR",
+            LogType::General => "GENERAL",
+            LogType::Slow => "SLOW",
+            LogType::Relay => "RELAY",
+        }
+    }
+}
+
+/// TiDB `ast.FlushStmt`（含 MySQL 26.10 的 `FOR EXPORT` 与 `FOR CHANNEL` 扩展）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FlushStmt {
+    pub tp: FlushStmtType,
+    pub no_write_to_binlog: bool,
+    pub tables: Vec<TableName>,
+    pub read_lock: bool,
+    pub for_export: bool,
+    pub log_type: LogType,
+    pub plugins: Vec<String>,
+    pub channel: Option<String>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.UseStmt`（`USE db`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UseStmt {
+    pub db_name: String,
+    pub offset: usize,
+}
+
+/// TiDB `ast.CallStmt`（`CALL proc[(args)]`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CallStmt {
+    pub procedure: FuncCallExpr,
+    pub offset: usize,
+}
+
+/// TiDB `ast.DoStmt`（`DO expr, …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DoStmt {
+    pub exprs: Vec<Expr>,
+    pub offset: usize,
+}
+
+/// `ast.FileLocRef`（`LOAD DATA LOCAL` 标记）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FileLocRef {
+    #[default]
+    ServerOrRemote,
+    Client,
+}
+
+/// `ast.OnDuplicateKeyHandlingType`（`LOAD DATA … IGNORE|REPLACE`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnDuplicateKeyHandlingType {
+    #[default]
+    Error,
+    Ignore,
+    Replace,
+}
+
+/// `ast.FieldItem.Type`（`FIELDS` 项）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldItemType {
+    Terminated,
+    Enclosed,
+    Escaped,
+    DefinedNullBy,
+}
+
+/// TiDB `ast.FieldItem`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FieldItem {
+    pub tp: FieldItemType,
+    pub value: String,
+    pub opt_enclosed: bool,
+}
+
+impl Default for FieldItemType {
+    fn default() -> Self {
+        FieldItemType::Terminated
+    }
+}
+
+/// TiDB `ast.FieldsClause`（`LOAD DATA … FIELDS …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FieldsClause {
+    pub terminated: Option<String>,
+    pub enclosed: Option<String>,
+    pub opt_enclosed: bool,
+    pub escaped: Option<String>,
+    pub defined_null_by: Option<String>,
+    pub null_value_opt_enclosed: bool,
+}
+
+/// TiDB `ast.LinesClause`（`LOAD DATA … LINES …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LinesClause {
+    pub starting: Option<String>,
+    pub terminated: Option<String>,
+}
+
+/// TiDB `ast.LoadDataOpt`（`LOAD DATA … WITH option[=value]`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadDataOpt {
+    pub name: String,
+    pub value: Option<Expr>,
+}
+
+/// TiDB `ast.ColumnNameOrUserVar`（`LOAD DATA … (col, @var)`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ColumnNameOrUserVar {
+    pub column_name: Option<ColumnName>,
+    pub user_var: Option<VariableExpr>,
+}
+
+/// TiDB `ast.LoadDataStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LoadDataStmt {
+    pub low_priority: bool,
+    pub file_loc_ref: FileLocRef,
+    pub path: String,
+    pub format: Option<String>,
+    pub on_duplicate: OnDuplicateKeyHandlingType,
+    pub table: TableName,
+    pub charset: Option<String>,
+    pub fields_info: Option<FieldsClause>,
+    pub lines_info: Option<LinesClause>,
+    pub ignore_lines: Option<u64>,
+    pub columns_and_user_vars: Vec<ColumnNameOrUserVar>,
+    pub column_assignments: Vec<Assignment>,
+    pub columns: Vec<ColumnName>,
+    pub options: Vec<LoadDataOpt>,
+    pub offset: usize,
+}
+
+/// `ast.ObjectTypeType`（`GRANT … ON [TABLE|FUNCTION|PROCEDURE]`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ObjectTypeType {
+    #[default]
+    None,
+    Table,
+    Function,
+    Procedure,
+}
+
+/// `ast.GrantLevelType`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GrantLevelType {
+    #[default]
+    DB,
+    Table,
+    Global,
+}
+
+/// TiDB `ast.GrantLevel`。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GrantLevel {
+    pub level: GrantLevelType,
+    pub db_name: String,
+    pub table_name: String,
+}
+
+/// 片 40：MySQL 26.10 动态权限名（`SHOW PRIVILEGES` 快照；`GRANT <name> ON …`
+/// 里非关键字权限只允许这些名字，未知单标识符 MySQL 报 1064）。
+pub fn is_mysql_dynamic_privilege(name: &str) -> bool {
+    matches!(
+        name.to_ascii_uppercase().as_str(),
+        "AUDIT_ABORT_EXEMPT"
+            | "FIREWALL_EXEMPT"
+            | "OPTIMIZE_LOCAL_TABLE"
+            | "ALLOW_NONEXISTENT_DEFINER"
+            | "SET_ANY_DEFINER"
+            | "SENSITIVE_VARIABLES_OBSERVER"
+            | "AUTHENTICATION_POLICY_ADMIN"
+            | "GROUP_REPLICATION_STREAM"
+            | "FLUSH_PRIVILEGES"
+            | "FLUSH_TABLES"
+            | "XA_RECOVER_ADMIN"
+            | "CONNECTION_ADMIN"
+            | "CLONE_ADMIN"
+            | "ENCRYPTION_KEY_ADMIN"
+            | "INNODB_REDO_LOG_ARCHIVE"
+            | "MANAGE_DATA_MASKING_POLICY"
+            | "SESSION_VARIABLES_ADMIN"
+            | "APPLICATION_PASSWORD_ADMIN"
+            | "CREATE_SPATIAL_REFERENCE_SYSTEM"
+            | "REPLICATION_SLAVE_ADMIN"
+            | "BACKUP_ADMIN"
+            | "GROUP_REPLICATION_ADMIN"
+            | "SYSTEM_VARIABLES_ADMIN"
+            | "BINLOG_ADMIN"
+            | "PERSIST_RO_VARIABLES_ADMIN"
+            | "TRANSACTION_GTID_TAG"
+            | "PASSWORDLESS_USER_ADMIN"
+            | "ROLE_ADMIN"
+            | "INNODB_REDO_LOG_ENABLE"
+            | "RESOURCE_GROUP_USER"
+            | "BINLOG_ENCRYPTION_ADMIN"
+            | "SERVICE_CONNECTION_ADMIN"
+            | "SHOW_ROUTINE"
+            | "RESOURCE_GROUP_ADMIN"
+            | "SYSTEM_USER"
+            | "TABLE_ENCRYPTION_ADMIN"
+            | "TELEMETRY_LOG_ADMIN"
+            | "FLUSH_STATUS"
+            | "REPLICATION_APPLIER"
+            | "FLUSH_OPTIMIZER_COSTS"
+            | "AUDIT_ADMIN"
+            | "FLUSH_USER_RESOURCES"
+    )
+}
+
+/// `mysql.PrivilegeType`（TiDB `PrivType` 规则族镜像）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PrivilegeType {
+    #[default]
+    All,
+    Alter,
+    Create,
+    CreateUser,
+    CreateTablespace,
+    Trigger,
+    Delete,
+    Drop,
+    Process,
+    Execute,
+    Index,
+    Insert,
+    Select,
+    Super,
+    ShowDB,
+    Update,
+    Grant,
+    References,
+    ReplicationSlave,
+    ReplicationClient,
+    Usage,
+    Reload,
+    File,
+    Config,
+    CreateTmpTable,
+    LockTables,
+    CreateView,
+    ShowView,
+    CreateRole,
+    DropRole,
+    CreateRoutine,
+    AlterRoutine,
+    Event,
+    Shutdown,
+}
+
+impl PrivilegeType {
+    pub fn sql(self) -> &'static str {
+        match self {
+            PrivilegeType::All => "ALL PRIVILEGES",
+            PrivilegeType::Alter => "ALTER",
+            PrivilegeType::Create => "CREATE",
+            PrivilegeType::CreateUser => "CREATE USER",
+            PrivilegeType::CreateTablespace => "CREATE TABLESPACE",
+            PrivilegeType::Trigger => "TRIGGER",
+            PrivilegeType::Delete => "DELETE",
+            PrivilegeType::Drop => "DROP",
+            PrivilegeType::Process => "PROCESS",
+            PrivilegeType::Execute => "EXECUTE",
+            PrivilegeType::Index => "INDEX",
+            PrivilegeType::Insert => "INSERT",
+            PrivilegeType::Select => "SELECT",
+            PrivilegeType::Super => "SUPER",
+            PrivilegeType::ShowDB => "SHOW DATABASES",
+            PrivilegeType::Update => "UPDATE",
+            PrivilegeType::Grant => "GRANT OPTION",
+            PrivilegeType::References => "REFERENCES",
+            PrivilegeType::ReplicationSlave => "REPLICATION SLAVE",
+            PrivilegeType::ReplicationClient => "REPLICATION CLIENT",
+            PrivilegeType::Usage => "USAGE",
+            PrivilegeType::Reload => "RELOAD",
+            PrivilegeType::File => "FILE",
+            PrivilegeType::Config => "CONFIG",
+            PrivilegeType::CreateTmpTable => "CREATE TEMPORARY TABLES",
+            PrivilegeType::LockTables => "LOCK TABLES",
+            PrivilegeType::CreateView => "CREATE VIEW",
+            PrivilegeType::ShowView => "SHOW VIEW",
+            PrivilegeType::CreateRole => "CREATE ROLE",
+            PrivilegeType::DropRole => "DROP ROLE",
+            PrivilegeType::CreateRoutine => "CREATE ROUTINE",
+            PrivilegeType::AlterRoutine => "ALTER ROUTINE",
+            PrivilegeType::Event => "EVENT",
+            PrivilegeType::Shutdown => "SHUTDOWN",
+        }
+    }
+}
+
+/// TiDB `ast.PrivElem`（动态权限名放 `symbols`，普通权限走 `priv_`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PrivElem {
+    pub priv_: PrivilegeType,
+    pub cols: Vec<ColumnName>,
+    pub symbols: String,
+}
+
+/// TiDB `ast.RoleOrPriv`（`GRANT`/`REVOKE` 目标元素）。
+#[derive(Clone, Debug, PartialEq)]
+pub enum RoleOrPriv {
+    Priv(PrivElem),
+    Role(RoleIdentity),
+    Symbols(String),
+}
+
+/// `ast.AuthTokenOrTLSOptionType`（`REQUIRE` 项；MySQL 26.10 GRANT 拒绝）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AuthTokenOrTLSOptionType {
+    #[default]
+    TlsNone,
+    Ssl,
+    X509,
+    Issuer,
+    Subject,
+    Cipher,
+    San,
+    TokenIssuer,
+}
+
+/// TiDB `ast.AuthTokenOrTLSOption`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AuthTokenOrTLSOption {
+    pub tp: AuthTokenOrTLSOptionType,
+    pub value: String,
+    pub offset: usize,
+}
+
+/// TiDB `ast.AuthOption`（`IDENTIFIED BY|WITH …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AuthOption {
+    pub auth_string: String,
+    pub by_auth_string: bool,
+    pub auth_plugin: String,
+    pub hash_string: String,
+    pub by_hash_string: bool,
+    pub offset: usize,
+}
+
+/// TiDB `ast.UserSpec`（`user [auth_option]`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UserSpec {
+    pub user: UserIdentity,
+    pub auth_opt: Option<AuthOption>,
+    pub is_role: bool,
+}
+
+/// TiDB `ast.GrantStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GrantStmt {
+    pub privs: Vec<PrivElem>,
+    pub object_type: ObjectTypeType,
+    pub level: GrantLevel,
+    pub users: Vec<UserSpec>,
+    pub auth_token_or_tls_options: Vec<AuthTokenOrTLSOption>,
+    pub with_grant: bool,
+    pub offset: usize,
+}
+
+/// TiDB `ast.GrantProxyStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GrantProxyStmt {
+    pub local_user: UserIdentity,
+    pub external_users: Vec<UserIdentity>,
+    pub with_grant: bool,
+    pub offset: usize,
+}
+
+/// TiDB `ast.GrantRoleStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GrantRoleStmt {
+    pub roles: Vec<RoleIdentity>,
+    pub users: Vec<UserIdentity>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.TruncateTableStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TruncateTableStmt {
+    pub table: TableName,
+    pub offset: usize,
+}
+
+/// MySQL 26.10 `CHECK TABLES` 单选项（TiDB v8.5 无对应产生式，自定义镜像）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckTableOption {
+    Quick,
+    Fast,
+    Medium,
+    Extended,
+    Changed,
+    ForUpgrade,
+}
+
+impl CheckTableOption {
+    pub fn sql(self) -> &'static str {
+        match self {
+            CheckTableOption::Quick => "QUICK",
+            CheckTableOption::Fast => "FAST",
+            CheckTableOption::Medium => "MEDIUM",
+            CheckTableOption::Extended => "EXTENDED",
+            CheckTableOption::Changed => "CHANGED",
+            CheckTableOption::ForUpgrade => "FOR UPGRADE",
+        }
+    }
+}
+
+/// MySQL 26.10 `CHECK TABLES`（`CHECK TABLES tbl [, tbl] [option …]`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CheckTableStmt {
+    pub tables: Vec<TableName>,
+    pub options: Vec<CheckTableOption>,
+    pub offset: usize,
+}
+
+/// `model.TableLockType`（MySQL 26.10 拒绝 `WRITE LOCAL`，AST 仍镜像上游取值）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TableLockType {
+    #[default]
+    Read,
+    ReadLocal,
+    Write,
+    WriteLocal,
+}
+
+impl TableLockType {
+    pub fn sql(self) -> &'static str {
+        match self {
+            TableLockType::Read => "READ",
+            TableLockType::ReadLocal => "READ LOCAL",
+            TableLockType::Write => "WRITE",
+            TableLockType::WriteLocal => "WRITE LOCAL",
+        }
+    }
+}
+
+/// TiDB `ast.TableLock`（`alias` 为 MySQL 26.10 `LOCK TABLES t [AS] a READ` 扩展）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableLock {
+    pub table: TableName,
+    pub alias: String,
+    pub lock_type: TableLockType,
+    pub offset: usize,
+}
+
+/// TiDB `ast.LockTablesStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LockTablesStmt {
+    pub table_locks: Vec<TableLock>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.UnlockTablesStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UnlockTablesStmt {
+    pub offset: usize,
+}
+
+/// `ast.CompletionType`（事务完成选项）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CompletionType {
+    #[default]
+    Default,
+    Chain,
+    Release,
+}
+
+/// TiDB `ast.Pessimistic`/`ast.Optimistic`（BEGIN 模式；MySQL 26.10 拒绝）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BeginMode {
+    #[default]
+    Default,
+    Pessimistic,
+    Optimistic,
+}
+
+/// TiDB `ast.AsOfClause`（`AS OF TIMESTAMP expr`；MySQL 26.10 拒绝）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AsOfClause {
+    pub ts_expr: Expr,
+    pub offset: usize,
+}
+
+/// MySQL `START TRANSACTION` 特征项（解析中间态 + 校验）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransactionMode {
+    ReadOnly,
+    ReadWrite,
+    WithConsistentSnapshot,
+    CausalConsistencyOnly,
+}
+
+/// TiDB `ast.BeginStmt`（`BEGIN` / `START TRANSACTION …`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BeginStmt {
+    pub mode: BeginMode,
+    pub read_only: bool,
+    pub read_write: bool,
+    pub with_consistent_snapshot: bool,
+    pub causal_consistency_only: bool,
+    pub as_of: Option<AsOfClause>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.CommitStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CommitStmt {
+    pub completion_type: CompletionType,
+    pub offset: usize,
+}
+
+/// TiDB `ast.RollbackStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RollbackStmt {
+    pub completion_type: CompletionType,
+    pub savepoint_name: String,
+    pub offset: usize,
+}
+
+/// TiDB `ast.SavepointStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SavepointStmt {
+    pub name: String,
+    pub offset: usize,
+}
+
+/// TiDB `ast.ReleaseSavepointStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReleaseSavepointStmt {
+    pub name: String,
+    pub offset: usize,
 }
 
 /// TiDB `ast.WithClause`（`WITH [RECURSIVE] cte, …`）。
@@ -2608,7 +3323,7 @@ pub enum FuncCallExprType {
 /// `f()` / `f(a)` / `f(a, b, …)`；函数名为裸标识符或反引号标识符
 /// （`Tp = Generic`，`Schema` 恒为空）。模式限定 `db.f(…)` 与关键字函数名
 /// （`COALESCE`/`LEFT` 等）走显式拒绝臂。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FuncCallExpr {
     /// `Tp ast.FuncCallExprType`
     pub tp: FuncCallExprType,
@@ -3097,6 +3812,74 @@ pub enum Item {
     ProfileTypes(Vec<ProfileType>),
     /// 片 39：`ast.FulltextSearchModifier`（`FulltextSearchModifierOpt`）。
     FulltextSearchModifier(FulltextSearchModifier),
+    /// 片 40：`model.ColumnChoice`（`AllColumnsOrPredicateColumnsOpt`）。
+    AnalyzeColumnChoice(ColumnChoice),
+    /// 片 40：`[]ast.AnalyzeOpt`（`AnalyzeOptionListOpt`/`AnalyzeOptionList`）。
+    AnalyzeOpts(Vec<AnalyzeOpt>),
+    /// 片 40：`ast.AnalyzeOpt`（`AnalyzeOption`）。
+    AnalyzeOpt(AnalyzeOpt),
+    /// 片 40：`*ast.FlushStmt`（`FlushOption` 中间载荷）。
+    FlushStmt(Box<FlushStmt>),
+    /// 片 40：`ast.LogType`（`LogTypeOpt`）。
+    LogType(LogType),
+    /// 片 40：`ast.OnDuplicateKeyHandlingType`（`DuplicateOpt`）。
+    OnDuplicate(OnDuplicateKeyHandlingType),
+    /// 片 40：`*ast.FieldsClause`（`Fields`）。
+    FieldsClause(Box<FieldsClause>),
+    /// 片 40：`[]*ast.FieldItem`（`FieldItemList`）。
+    FieldItems(Vec<FieldItem>),
+    /// 片 40：`*ast.FieldItem`（`FieldItem`）。
+    FieldItem(FieldItem),
+    /// 片 40：`*ast.LinesClause`（`Lines`）。
+    LinesClause(Box<LinesClause>),
+    /// 片 40：`[]*ast.LoadDataOpt`（`LoadDataOptionListOpt`/`LoadDataOptionList`）。
+    LoadDataOpts(Vec<LoadDataOpt>),
+    /// 片 40：`*ast.LoadDataOpt`（`LoadDataOption`）。
+    LoadDataOpt(Box<LoadDataOpt>),
+    /// 片 40：`[]*ast.ColumnNameOrUserVar`（`ColumnNameOrUserVarList*`）。
+    ColumnNameOrUserVars(Vec<ColumnNameOrUserVar>),
+    /// 片 40：`*ast.ColumnNameOrUserVar`（`ColumnNameOrUserVariable`）。
+    ColumnNameOrUserVar(Box<ColumnNameOrUserVar>),
+    /// 片 40：`*ast.AuthOption`（`AuthOption`）。
+    AuthOption(Box<AuthOption>),
+    /// 片 40：`[]*ast.AuthTokenOrTLSOption`（`RequireClause*`）。
+    AuthTokenOrTLSOptions(Vec<AuthTokenOrTLSOption>),
+    /// 片 40：`*ast.AuthTokenOrTLSOption`（`RequireListElement`）。
+    AuthTokenOrTLSOption(AuthTokenOrTLSOption),
+    /// 片 40：`*ast.RoleOrPriv`（`RoleOrPrivElem`）。
+    RoleOrPriv(Box<RoleOrPriv>),
+    /// 片 40：`[]*ast.RoleOrPriv`（`RoleOrPrivElemList`）。
+    RoleOrPrivs(Vec<RoleOrPriv>),
+    /// 片 40：`*ast.PrivElem`（`PrivElem`）。
+    PrivElem(Box<PrivElem>),
+    /// 片 40：`mysql.PrivilegeType`（`PrivType`）。
+    PrivilegeType(PrivilegeType),
+    /// 片 40：`ast.ObjectTypeType`（`ObjectType`）。
+    ObjectType(ObjectTypeType),
+    /// 片 40：`*ast.GrantLevel`（`PrivLevel`）。
+    GrantLevel(Box<GrantLevel>),
+    /// 片 40：`*ast.UserSpec`（`UserSpec`）。
+    UserSpec(Box<UserSpec>),
+    /// 片 40：`[]*ast.UserSpec`（`UserSpecList`）。
+    UserSpecs(Vec<UserSpec>),
+    /// 片 40：`[]*auth.UserIdentity`（`UsernameList`）。
+    UserIdentities(Vec<UserIdentity>),
+    /// 片 40：`[]ast.TableLock`（`TableLockList`）。
+    TableLocks(Vec<TableLock>),
+    /// 片 40：`ast.TableLock`（`TableLock`）。
+    TableLock(TableLock),
+    /// 片 40：`model.TableLockType`（`LockType`）。
+    TableLockType(TableLockType),
+    /// 片 40：`ast.CompletionType`（`CompletionTypeWithinTransaction`）。
+    CompletionType(CompletionType),
+    /// 片 40：`[]TransactionMode`（`TransactionCharacteristicList`）。
+    TransactionModes(Vec<TransactionMode>),
+    /// 片 40：`TransactionMode`（`TransactionCharacteristic`）。
+    TransactionMode(TransactionMode),
+    /// 片 40：`[]CheckTableOption`（`CheckTableOptionList`）。
+    CheckTableOptions(Vec<CheckTableOption>),
+    /// 片 40：`CheckTableOption`（`CheckTableOption`）。
+    CheckTableOption(CheckTableOption),
 }
 
 impl Item {

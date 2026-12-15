@@ -13293,10 +13293,10 @@
   {
    "file": "having",
    "sql": "DELIMITER |",
-   "verdict": "ok",
-   "message": "",
-   "code": "",
-   "sqlstate": ""
+   "verdict": "syntax-error",
+   "message": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DELIMITER |' at line 1",
+   "code": "1064",
+   "sqlstate": "42000"
   },
   {
    "file": "having",
