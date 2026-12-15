@@ -1,8 +1,9 @@
 //! P1 词法差分 harness：人工对照 grammar/pg/scan.l 核验的目标 token 序列。
 //!
 //! 覆盖任务书点名形态：dollar-quote、操作符自解析（内嵌注释/尾部 +/-/组合回退）、
-//! E'' 转义族、unicode 标识符（U&".." + UESCAPE 前瞻）、数字族（0x/0o/0b/_
-//! 分隔/1..10）、quotecontinue、N'..'、junk 错误族。
+//! E'' 转义族、unicode 字符串/标识符（U&'..'/U&".." 解码 + UESCAPE 前瞻，
+//! base_yylex 归约为 SCONST/IDENT）、数字族（0x/0o/0b/_ 分隔/1..10）、
+//! quotecontinue、N'..'、junk 错误族。
 //!
 //! 期望序列格式：(token 名, 值)——单字符 token 的 bison 命名为 "'('" 形式；
 //! 关键字 token 用 yytname 名（SELECT_P 等）；值列 None 表示无 yylval 载荷。
@@ -178,21 +179,20 @@ fn escape_strings() {
             ("SCONST", Some("a'b")),
         ],
     );
-    // U&'..' → USCONST（原文含转义；解码属语法层）
+    // U&'..' → base_yylex 归约为 SCONST（解码后 UTF-8）
     check(
         "U&'d\\0061t'",
-        &[("USCONST", Some("d\\0061t"))],
+        &[("SCONST", Some("dat"))],
     );
 }
 
 #[test]
 fn unicode_identifiers() {
-    // U&".." + UESCAPE 前瞻：NOT_LA 式替换不影响 token 类型
-    // base_yylex 将 UIDENT + UESCAPE + SCONST 合并为单个 UIDENT
-    // （escape 字符经 lexer.uescape 传递给语法层）
+    // U&".." + UESCAPE：三 token 合一，解码后归约为 IDENT
+    // （UESCAPE 字符不得为 +/十六进制/引号/空白——check_uescapechar）
     check(
-        "U&\"d\\0061t\" UESCAPE '+'",
-        &[("UIDENT", Some("d\\0061t"))],
+        "U&\"d!0061t\" UESCAPE '!'",
+        &[("IDENT", Some("dat"))],
     );
     // U& 后非引号 → xufailed yyless(1)：IDENT "u"，'&' 独立成 Op（对照
     // scan.l {xufailed}：yyless(1) 把 "& x" 推回流重扫）
@@ -205,10 +205,10 @@ fn unicode_identifiers() {
         "\"MyTable\"",
         &[("IDENT", Some("mytable"))],
     );
-    // UIDENT
+    // UIDENT：解码后归约 IDENT（保留大小写，截断 63 字节）
     check(
         "U&\"MyTable\"",
-        &[("UIDENT", Some("MyTable"))],
+        &[("IDENT", Some("MyTable"))],
     );
 }
 
@@ -442,16 +442,10 @@ fn comments() {
             ("ICONST", None),
         ],
     );
-    // 块注释不嵌套：注释在首个 */ 结束，"c" 成 IDENT，"*/" 成 Op
-    // （对照 scan.l：{xcstart}..<xc> 到 {xcstop}，无嵌套层级）
+    // 块注释按 scan.l xcdepth 嵌套：内层 */ 减深度，外层 */ 才结束注释。
     check(
         "/* a /* b */ c */ SELECT 1",
-        &[
-            ("IDENT", Some("c")),
-            ("Op", Some("*/")),
-            ("SELECT", None),
-            ("ICONST", None),
-        ],
+        &[("SELECT", None), ("ICONST", None)],
     );
 }
 

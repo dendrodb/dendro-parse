@@ -6790,36 +6790,14 @@ CreateAsStmt:
 // C: 					$4->rel->relpersistence = $2;
 // C: 					$4->skipData = !($7);
 // C: 					$$ = (Node *) ctas;
-let persistence: i64 = $2;
-if persistence != ('p' as i64) {
-    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED TABLE AS is not supported");
-    YYERROR();
-}
-let into_node: Option<Box<ast::Node>> = $4;
-let mut into = match into_node {
-    Some(node) => match *node {
-        ast::Node::IntoClause(n) => *n,
-        _ => {
-            yyerror(&yyflocs[(4) - 1], "CREATE TABLE AS target is not supported");
-            YYERROR();
-            ast::IntoClause::default()
-        }
-    },
-    None => {
-        yyerror(&yyflocs[(4) - 1], "CREATE TABLE AS target is not supported");
+$$ = match crate::dialect::pg::actions::create_table_as(&mut yyframe, 2, 4, 6, 7, false) {
+    Ok(n) => n,
+    Err((msg, slot)) => {
+        yyerror(&yyflocs[slot - 1], msg);
         YYERROR();
-        ast::IntoClause::default()
+        ast::Node::Empty
     }
 };
-into.rel.relpersistence = 'p';
-into.skip_data = !$7;
-let mut n = ast::CreateTableAsStmt::default();
-n.query = Box::new($6);
-n.into = Box::new(ast::Node::IntoClause(Box::new(into)));
-n.objtype = ast::ObjectType::Table;
-n.is_select_into = false;
-n.if_not_exists = false;
-$$ = ast::Node::CreateTableAsStmt(Box::new(n));
 }
 		| CREATE OptTemp TABLE IF_P NOT EXISTS create_as_target AS SelectStmt opt_with_data
 				{
@@ -6835,36 +6813,14 @@ $$ = ast::Node::CreateTableAsStmt(Box::new(n));
 // C: 					$7->rel->relpersistence = $2;
 // C: 					$7->skipData = !($10);
 // C: 					$$ = (Node *) ctas;
-let persistence: i64 = $2;
-if persistence != ('p' as i64) {
-    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED TABLE AS is not supported");
-    YYERROR();
-}
-let into_node: Option<Box<ast::Node>> = $7;
-let mut into = match into_node {
-    Some(node) => match *node {
-        ast::Node::IntoClause(n) => *n,
-        _ => {
-            yyerror(&yyflocs[(7) - 1], "CREATE TABLE AS target is not supported");
-            YYERROR();
-            ast::IntoClause::default()
-        }
-    },
-    None => {
-        yyerror(&yyflocs[(7) - 1], "CREATE TABLE AS target is not supported");
+$$ = match crate::dialect::pg::actions::create_table_as(&mut yyframe, 2, 7, 9, 10, true) {
+    Ok(n) => n,
+    Err((msg, slot)) => {
+        yyerror(&yyflocs[slot - 1], msg);
         YYERROR();
-        ast::IntoClause::default()
+        ast::Node::Empty
     }
 };
-into.rel.relpersistence = 'p';
-into.skip_data = !$10;
-let mut n = ast::CreateTableAsStmt::default();
-n.query = Box::new($9);
-n.into = Box::new(ast::Node::IntoClause(Box::new(into)));
-n.objtype = ast::ObjectType::Table;
-n.is_select_into = false;
-n.if_not_exists = true;
-$$ = ast::Node::CreateTableAsStmt(Box::new(n));
 }
 		;
 
@@ -16062,26 +16018,7 @@ ViewStmt: CREATE OptTemp VIEW qualified_name opt_column_list opt_reloptions
 // C: 					n->options = $6;
 // C: 					n->withCheckOption = $9;
 // C: 					$$ = (Node *) n;
-let persistence: i64 = $2;
-if persistence != ('p' as i64) {
-    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED VIEW is not supported");
-    YYERROR();
-}
-let check_option: i64 = $9;
-if check_option != 0 {
-    yyerror(&yyflocs[(9) - 1], "WITH CHECK OPTION is not supported");
-    YYERROR();
-}
-let mut view = $4;
-view.relpersistence = 'p';
-let mut n = ast::ViewStmt::default();
-n.view = *view;
-n.aliases = $5;
-n.query = Box::new($8);
-n.replace = false;
-n.options = Vec::new();
-n.with_check_option = 0;
-$$ = ast::Node::ViewStmt(Box::new(n));
+$$ = crate::dialect::pg::actions::view_stmt(&mut yyframe, 2, 4, 5, 8, false);
 }
 		| CREATE OR REPLACE OptTemp VIEW qualified_name opt_column_list opt_reloptions
 				AS SelectStmt opt_check_option
@@ -16097,26 +16034,7 @@ $$ = ast::Node::ViewStmt(Box::new(n));
 // C: 					n->options = $8;
 // C: 					n->withCheckOption = $11;
 // C: 					$$ = (Node *) n;
-let persistence: i64 = $4;
-if persistence != ('p' as i64) {
-    yyerror(&yyflocs[(4) - 1], "CREATE TEMP/UNLOGGED VIEW is not supported");
-    YYERROR();
-}
-let check_option: i64 = $11;
-if check_option != 0 {
-    yyerror(&yyflocs[(11) - 1], "WITH CHECK OPTION is not supported");
-    YYERROR();
-}
-let mut view = $6;
-view.relpersistence = 'p';
-let mut n = ast::ViewStmt::default();
-n.view = *view;
-n.aliases = $7;
-n.query = Box::new($10);
-n.replace = true;
-n.options = Vec::new();
-n.with_check_option = 0;
-$$ = ast::Node::ViewStmt(Box::new(n));
+$$ = crate::dialect::pg::actions::view_stmt(&mut yyframe, 4, 6, 7, 10, true);
 }
 		| CREATE OptTemp VIEW IF_P NOT EXISTS qualified_name opt_column_list opt_reloptions
 				AS SelectStmt opt_check_option
@@ -16156,12 +16074,7 @@ YYERROR();
 // opt_check_option 已在规则内拒绝一切 WITH CHECK OPTION 形态（上游
 // recursive 专属文案在其语义层，规则层不可达——见 ACTION-TRANSLATION §4.22）。
 // opt_reloptions 同理在规则内拒绝 WITH (…) 非空形态。
-let persistence: i64 = $2;
-if persistence != ('p' as i64) {
-    yyerror(&yyflocs[(2) - 1], "CREATE TEMP/UNLOGGED VIEW is not supported");
-    YYERROR();
-}
-$$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 5, 7, 11, false);
+$$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 2, 5, 7, 11, false);
 }
 			| CREATE OR REPLACE OptTemp RECURSIVE VIEW qualified_name '(' columnList ')' opt_reloptions
 				AS SelectStmt opt_check_option
@@ -16183,12 +16096,7 @@ $$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 5, 7, 11, fa
 // C: 								 parser_errposition(@14)));
 // C: 					$$ = (Node *) n;
 
-let persistence: i64 = $4;
-if persistence != ('p' as i64) {
-    yyerror(&yyflocs[(4) - 1], "CREATE TEMP/UNLOGGED VIEW is not supported");
-    YYERROR();
-}
-$$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 7, 9, 13, true);
+$$ = crate::dialect::pg::actions::recursive_view_stmt(&mut yyframe, 4, 7, 9, 13, true);
 }
 
 		;
@@ -17598,20 +17506,15 @@ insert_column_item:
 // C: 					$$->indirection = check_indirection($2, yyscanner);
 // C: 					$$->val = NULL;
 // C: 					$$->location = @1;
-let name: String = $1;
-let indirection: Vec<ast::Node> = $2;
-// 下标 / '*' 的 indirection 本片未建模：显式拒绝（上游 check_indirection
-// 至少拒绝 A_Star），避免静默丢掉列定位语义。
-if !indirection.is_empty() {
-    yyerror(&yyflocs[(1) - 1], "column indirection in INSERT is not supported");
-    YYERROR();
+match crate::dialect::pg::actions::res_target_column(
+    &mut yyframe, 1, 2, @1.first as i32) {
+    Ok(t) => $$ = t,
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+        $$ = Box::new(ast::ResTarget::default());
+    }
 }
-let mut t = Box::<ast::ResTarget>::default();
-t.name = Some(name);
-t.indirection = Vec::new();
-t.val = Box::new(ast::Node::Empty);
-t.location = yyflocs[(1) - 1].first as i32;
-$$ = t;
 }
 		;
 
@@ -17975,18 +17878,15 @@ set_target:
 // C: 					$$->indirection = check_indirection($2, yyscanner);
 // C: 					$$->val = NULL;	/* upper production sets this */
 // C: 					$$->location = @1;
-let name: String = $1;
-let indirection: Vec<ast::Node> = $2;
-if !indirection.is_empty() {
-    yyerror(&yyflocs[(1) - 1], "column indirection in UPDATE SET is not supported");
-    YYERROR();
+match crate::dialect::pg::actions::res_target_column(
+    &mut yyframe, 1, 2, @1.first as i32) {
+    Ok(t) => $$ = t,
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+        $$ = Box::new(ast::ResTarget::default());
+    }
 }
-let mut t = Box::<ast::ResTarget>::default();
-t.name = Some(name);
-t.indirection = Vec::new();
-t.val = Box::new(ast::Node::Empty);
-t.location = yyflocs[(1) - 1].first as i32;
-$$ = t;
 }
 		;
 
@@ -23078,10 +22978,7 @@ $$ = ast::make_not_expr(pred, @1.first as i32);
 // C: 					/* parse analysis will fill in the rest */
 // C: 					n->location = @1;
 // C: 					$$ = (Node *) n;
-
-  // 未翻译的 a_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "a_expr form is not supported");
-  YYERROR();
+$$ = crate::dialect::pg::actions::set_to_default(@1.first as i32);
 }
 		;
 

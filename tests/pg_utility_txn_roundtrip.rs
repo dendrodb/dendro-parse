@@ -643,9 +643,9 @@ fn kept_rejects_with_spans() {
     let (msg, _, _) = syntax_error("PREPARE p1 AS MERGE INTO t USING u ON true WHEN MATCHED THEN DELETE");
     assert_eq!(msg, "PREPARE of this statement form is not supported");
 
-    // CTAS-EXECUTE 的 TEMP/UNLOGGED 形态（与 CTAS 同口径）。
-    let (msg, _, _) = syntax_error("CREATE TEMP TABLE t AS EXECUTE p1");
-    assert_eq!(msg, "CREATE TEMP/UNLOGGED TABLE AS EXECUTE is not supported");
+    // CTAS-EXECUTE 的 TEMP/UNLOGGED 形态自第三十三片转正。
+    let tree = parse("CREATE TEMP TABLE t AS EXECUTE p1").expect("TEMP CTAS-EXECUTE");
+    assert_eq!(unparse(&tree), "CREATE TEMP TABLE t AS EXECUTE p1");
 }
 
 #[test]

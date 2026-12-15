@@ -426,9 +426,13 @@ fn recursive_view_forms() {
     // 文案在规则层不可达——见 ACTION-TRANSLATION §4.22）。
     let (msg, _, _) = syntax_error("CREATE RECURSIVE VIEW v (a) AS SELECT 1 WITH CHECK OPTION");
     assert_eq!(msg, "WITH CHECK OPTION is not supported");
-    let (msg, s, e) = syntax_error("CREATE TEMP RECURSIVE VIEW v (a) AS SELECT 1");
-    assert_eq!(msg, "CREATE TEMP/UNLOGGED VIEW is not supported");
-    assert_eq!((s, e), (7, 11));
+    // TEMP RECURSIVE VIEW 自第三十三片转正（OptTemp 落 view.relpersistence）。
+    let tree = assert_canonical_roundtrip("CREATE TEMP RECURSIVE VIEW v (a) AS SELECT 1");
+    let Node::ViewStmt(v) = stmt(&tree) else {
+        panic!("expected ViewStmt");
+    };
+    assert!(v.recursive);
+    assert_eq!(v.view.relpersistence, 't');
 }
 
 // ---------------------------------------------------------------- OF type

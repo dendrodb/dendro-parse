@@ -37,6 +37,8 @@ pub enum Node {
     ResTarget(ResTarget),
     /// 常量（`A_Const`）。
     AConst(AConst),
+    /// `DEFAULT` 表达式（`SetToDefault`：`a_expr` 的 `DEFAULT` 臂）。
+    SetToDefault(Box<SetToDefault>),
     /// `makeString` 产物（列引用 `fields` 里的字段名等）。
     String(String),
     /// `A_Star`（`.*` / `*`）。
@@ -843,6 +845,16 @@ pub struct AConst {
     /// SQL NULL 常量（`makeNullAConst`）。
     pub isnull: bool,
     /// 字面量起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `SetToDefault`（`parsenodes.h`：`Node *` 表达式形态的 `DEFAULT`）。
+///
+/// 上游 `a_expr: DEFAULT` 产生 `SetToDefault{location}`；语法层接受任意
+/// `a_expr` 语境（是否合法由 parse analysis 判定）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetToDefault {
+    /// `DEFAULT` 关键字起始字节偏移（`@1`）。
     pub location: i32,
 }
 
@@ -3610,7 +3622,7 @@ pub struct CreateTableAsStmt {
     pub if_not_exists: bool,
 }
 
-/// PG `ViewStmt`（`CREATE [OR REPLACE] [RECURSIVE] VIEW`）。
+/// PG `ViewStmt`（`CREATE [OR REPLACE] [TEMP|UNLOGGED] [RECURSIVE] VIEW`）。
 ///
 /// `RECURSIVE VIEW`（第二十三片）上游无标记——`makeRecursiveViewSelect`
 /// 把递归形态改写成 `WITH RECURSIVE v (cols) AS query SELECT cols FROM v`
@@ -3620,7 +3632,7 @@ pub struct CreateTableAsStmt {
 /// 见 DEVIATIONS D-43。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewStmt {
-    /// `view`（目标视图；`relpersistence` 恒 `'p'`）。
+    /// `view`（目标视图；`relpersistence` 取 `OptTemp`：`'p'/'t'/'u'`）。
     pub view: RangeVar,
     /// `aliases`（列别名；元素为 `Node::String`）。
     pub aliases: Vec<Node>,
@@ -6013,6 +6025,7 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::TypeName(_)
         // 第二十二片起：表达式载体（不引用 FROM 关系；仅
         // JsonArrayQueryConstructor 的子查询可引用）。
+        | Node::SetToDefault(_)
         | Node::AArrayExpr(_)
         | Node::AIndices(_)
         | Node::AIndirection(_)

@@ -21,11 +21,9 @@ parse	CREATE TABLE t (a INTEGER, UNIQUE (a) WITH (fillfactor = 80))	syntax error
 parse	CREATE TABLE t3 (a INTEGER GENERATED ALWAYS AS IDENTITY (START 1))	syntax error at 1:57-58: identity sequence options are not supported
 parse	CREATE TABLE t3 (a INTEGER REFERENCES u MATCH PARTIAL)	syntax error at 1:41-46: MATCH PARTIAL is not supported
 parse	CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)	syntax error at 1:44-48: WITH storage parameters are not supported
-parse	CREATE TEMP VIEW v3 AS SELECT 1	syntax error at 1:8-12: CREATE TEMP/UNLOGGED VIEW is not supported
 parse	CREATE VIEW IF NOT EXISTS v3 AS SELECT 1	syntax error at 1:13-15: CREATE VIEW IF NOT EXISTS is not supported by PostgreSQL
 parse	CREATE VIEW v3 AS SELECT 1 WITH CHECK OPTION	syntax error at 1:28-32: WITH CHECK OPTION is not supported
 parse	DROP RULE r1 ON my_table	syntax error at 1:6-10: only DROP TRIGGER/POLICY is supported for table-attached object types
-parse	INSERT INTO t (a[1]) VALUES (1)	syntax error at 1:16-17: column indirection in INSERT is not supported
 parse	LOAD no_string_file	syntax error at 1:6-20: syntax error
 parse	REINDEX t1	syntax error at 1:9-11: syntax error
 parse	SECURITY LABEL ON EXTENSION ext1 IS 'x'	syntax error at 1:19-28: SECURITY LABEL is not supported for this object type

@@ -594,10 +594,6 @@ fn advanced_ddl_unsupported_forms_are_explicit() {
             "WITH storage parameters are not supported",
         ),
         (
-            "CREATE TEMP VIEW v AS SELECT 1",
-            "CREATE TEMP/UNLOGGED VIEW is not supported",
-        ),
-        (
             "CREATE VIEW v AS SELECT 1 WITH CHECK OPTION",
             "WITH CHECK OPTION is not supported",
         ),
@@ -608,10 +604,6 @@ fn advanced_ddl_unsupported_forms_are_explicit() {
         (
             "CREATE OR REPLACE VIEW IF NOT EXISTS v AS SELECT 1",
             "CREATE VIEW IF NOT EXISTS is not supported by PostgreSQL",
-        ),
-        (
-            "CREATE TEMP TABLE t AS SELECT 1",
-            "CREATE TEMP/UNLOGGED TABLE AS is not supported",
         ),
         (
             "ALTER TABLE t ALTER COLUMN 0 SET STATISTICS 10",

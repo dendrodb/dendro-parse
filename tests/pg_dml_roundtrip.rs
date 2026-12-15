@@ -500,10 +500,8 @@ fn unsupported_dml_forms_are_explicit() {
     parse("DELETE FROM t WHERE CURRENT OF c")
         .expect("DELETE WHERE CURRENT OF should parse");
 
-    // 目标列下标（indirection 未建模）：锚在列名。
-    let (msg, start, end) = syntax_error("INSERT INTO t (a[1]) VALUES (1)");
-    assert_eq!(msg, "column indirection in INSERT is not supported");
-    assert_eq!((start, end), (15, 16));
+    // 目标列下标自第三十三片直译（ResTarget.indirection）。
+    parse("INSERT INTO t (a[1]) VALUES (1)").expect("INSERT target indirection");
 
     // 多表书写形态：不是 PG 语法，bison 直接报 syntax error（不静默接受）。
     let (msg, _, _) = syntax_error("UPDATE t1, t2 SET a = 1");
