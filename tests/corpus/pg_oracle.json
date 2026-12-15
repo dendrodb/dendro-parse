@@ -7871,6 +7871,426 @@
    "sql": "ALTER SUBSCRIPTION sub1 OWNER TO r1",
    "verdict": "exec-error",
    "message": "ERROR:  role \"r1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TABLE t1 IS 'table comment'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TABLE s.t1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON COLUMN s.t1.c1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON SEQUENCE seq1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"seq1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON VIEW v1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"v1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON MATERIALIZED VIEW mv1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"mv1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON INDEX i1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"i1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON FOREIGN TABLE ft1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"ft1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON COLLATION coll1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  collation \"coll1\" for encoding \"UTF8\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON CONVERSION conv1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  conversion \"conv1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON STATISTICS st1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  statistics object \"st1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TEXT SEARCH PARSER tsp1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search parser \"tsp1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TEXT SEARCH DICTIONARY tsd1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search dictionary \"tsd1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TEXT SEARCH TEMPLATE tst1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search template \"tst1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TEXT SEARCH CONFIGURATION tsc1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  text search configuration \"tsc1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON ACCESS METHOD am1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  access method \"am1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON EVENT TRIGGER et1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  event trigger \"et1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON EXTENSION ext1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON FOREIGN DATA WRAPPER fdw1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  foreign-data wrapper \"fdw1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON LANGUAGE lang1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  language \"lang1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON PUBLICATION pub1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  publication \"pub1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON SCHEMA sch1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"sch1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON SERVER srv1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"srv1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON DATABASE db1 IS 'c'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "COMMENT ON SUBSCRIPTION sub1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  subscription \"sub1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TABLESPACE ts1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  tablespace \"ts1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TYPE s.ty1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON DOMAIN d1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON AGGREGATE agg1(*) IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  aggregate agg1(*) does not exist"
+  },
+  {
+   "sql": "COMMENT ON FUNCTION f1(INTEGER) IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f1(integer) does not exist"
+  },
+  {
+   "sql": "COMMENT ON OPERATOR +(INTEGER, INTEGER) IS 'c'",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "COMMENT ON PROCEDURE p1(INTEGER) IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure p1(integer) does not exist"
+  },
+  {
+   "sql": "COMMENT ON ROUTINE r1(INTEGER) IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  function r1(integer) does not exist"
+  },
+  {
+   "sql": "COMMENT ON CONSTRAINT c1 ON s.t1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON CONSTRAINT c1 ON DOMAIN s.d1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON POLICY p1 ON s.t1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON RULE r1 ON t1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TRIGGER tr1 ON t1 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON TRANSFORM FOR INTEGER LANGUAGE plpgsql IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  transform for type integer language \"plpgsql\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON OPERATOR CLASS oc1 USING btree IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator class \"oc1\" does not exist for access method \"btree\""
+  },
+  {
+   "sql": "COMMENT ON OPERATOR CLASS s.oc1 USING gist IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON OPERATOR FAMILY of1 USING gist IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator family \"of1\" does not exist for access method \"gist\""
+  },
+  {
+   "sql": "COMMENT ON LARGE OBJECT 42 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  large object 42 does not exist"
+  },
+  {
+   "sql": "COMMENT ON CAST (INTEGER AS TEXT) IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  cast from type integer to type text does not exist"
+  },
+  {
+   "sql": "COMMENT ON TABLE t1 IS NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "COMMENT ON ROLE r2 IS 'c'",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r2\" does not exist"
+  },
+  {
+   "sql": "DROP ROLE r2",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"r2\" does not exist"
+  },
+  {
+   "sql": "DROP ROLE IF EXISTS r2, r3",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE DOMAIN d1 AS INTEGER",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE DOMAIN s.d1 AS VARCHAR(20) NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE DOMAIN d2 AS TEXT COLLATE c NOT NULL DEFAULT 'x'",
+   "verdict": "exec-error",
+   "message": "ERROR:  collation \"c\" for encoding \"UTF8\" does not exist"
+  },
+  {
+   "sql": "CREATE DOMAIN d3 AS TEXT CONSTRAINT pos CHECK (value > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  operator does not exist: text > integer"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 SET DEFAULT 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 DROP DEFAULT",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 DROP NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 SET NOT NULL",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 ADD CHECK (value > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 ADD CONSTRAINT c1 CHECK (value > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 DROP CONSTRAINT c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 DROP CONSTRAINT IF EXISTS c1 CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "ALTER DOMAIN d1 VALIDATE CONSTRAINT c1",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"d1\" does not exist"
+  },
+  {
+   "sql": "CREATE LANGUAGE plfoo HANDLER h1",
+   "verdict": "exec-error",
+   "message": "ERROR:  function h1() does not exist"
+  },
+  {
+   "sql": "CREATE OR REPLACE TRUSTED LANGUAGE plfoo HANDLER s.h1 INLINE i1 VALIDATOR v1",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE EXTENSION ext1",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" is not available"
+  },
+  {
+   "sql": "CREATE EXTENSION IF NOT EXISTS ext1 SCHEMA s1 VERSION '1.0' CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext1\" is not available"
+  },
+  {
+   "sql": "CREATE EXTENSION ext2 VERSION '2.0'",
+   "verdict": "exec-error",
+   "message": "ERROR:  extension \"ext2\" is not available"
+  },
+  {
+   "sql": "CREATE FOREIGN TABLE ft1 (a INTEGER, b TEXT) SERVER srv1",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"srv1\" does not exist"
+  },
+  {
+   "sql": "CREATE FOREIGN TABLE IF NOT EXISTS ft2 (a INTEGER NOT NULL) INHERITS (p1, p2) SERVER srv2 OPTIONS (host 'h', port '5432')",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"p1\" does not exist"
+  },
+  {
+   "sql": "CREATE FOREIGN TABLE ft3 PARTITION OF parent1 (a NOT NULL) FOR VALUES IN (1) SERVER srv3",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"parent1\" does not exist"
+  },
+  {
+   "sql": "CREATE FOREIGN TABLE IF NOT EXISTS ft4 PARTITION OF parent1 FOR VALUES FROM (1) TO (10) SERVER srv4",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"parent1\" does not exist"
+  },
+  {
+   "sql": "CREATE FOREIGN TABLE ft5 () SERVER srv1",
+   "verdict": "exec-error",
+   "message": "ERROR:  server \"srv1\" does not exist"
+  },
+  {
+   "sql": "ALTER GROUP g1 ADD USER r1, r2",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"g1\" does not exist"
+  },
+  {
+   "sql": "ALTER GROUP g1 DROP USER r1",
+   "verdict": "exec-error",
+   "message": "ERROR:  role \"g1\" does not exist"
+  },
+  {
+   "sql": "CREATE ASSERTION a1 CHECK (x > 0)",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE ASSERTION is not yet implemented"
+  },
+  {
+   "sql": "CREATE ASSERTION s.a1 CHECK (x > 0) DEFERRABLE INITIALLY DEFERRED NOT VALID",
+   "verdict": "exec-error",
+   "message": "ERROR:  CREATE ASSERTION is not yet implemented"
+  },
+  {
+   "sql": "ALTER TYPE ty1 SET (n_distinct = 1, n_distinct_inherited = NONE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"ty1\" does not exist"
+  },
+  {
+   "sql": "ALTER FUNCTION f1(INTEGER) DEPENDS ON EXTENSION ext1",
+   "verdict": "exec-error",
+   "message": "ERROR:  function f1(integer) does not exist"
+  },
+  {
+   "sql": "ALTER PROCEDURE p1(INTEGER) NO DEPENDS ON EXTENSION ext1",
+   "verdict": "exec-error",
+   "message": "ERROR:  procedure p1(integer) does not exist"
+  },
+  {
+   "sql": "ALTER ROUTINE r1(INTEGER, TEXT) DEPENDS ON EXTENSION ext1",
+   "verdict": "exec-error",
+   "message": "ERROR:  function r1(integer, text) does not exist"
+  },
+  {
+   "sql": "ALTER MATERIALIZED VIEW mv1 DEPENDS ON EXTENSION ext1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"mv1\" does not exist"
+  },
+  {
+   "sql": "ALTER INDEX i1 NO DEPENDS ON EXTENSION ext1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"i1\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t1 TABLESAMPLE system (10)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM s.t1 AS x TABLESAMPLE bernoulli (50, 1) REPEATABLE (42)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"s.t1\" does not exist"
+  },
+  {
+   "sql": "SELECT * FROM t1 TABLESAMPLE s.system (1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t1\" does not exist"
   }
  ]
 }

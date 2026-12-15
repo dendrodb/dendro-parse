@@ -731,6 +731,18 @@
     （签名 + LARGE OBJECT + any_name 含 TEXT SEARCH + 单名含 SERVER/FDW
     + OPCLASS/OPFAMILY lcons）；IF EXISTS 组合全复用验证；三门退役改
     直通。桩 226→138；语料 1,485→1,574（1,525 checked）
+  - [x] **片 31 对象管理收尾**（2026-12-15）：COMMENT ON 全对象族
+    （CommentStmt ×18 + object_type_any_name/on_any_name 补译 +
+    type_name_list/comment_text；IS NULL → None）、DROP ROLE/USER/GROUP
+    ×6、CREATE/ALTER DOMAIN（SplitColQualList + 7 subtype）、CREATE
+    LANGUAGE（10 臂：HANDLER 形态 CreatePLangStmt / 无参形态
+    CreateExtensionStmt）、CREATE EXTENSION（8 臂：schema/new_version/
+    cascade DefElem；FROM 上游同文案拒绝）、CREATE FOREIGN TABLE ×4
+    （base.relkind=RELKIND_FOREIGN_TABLE）、ALTER GROUP（defelem location
+    区分 canonical）、CREATE ASSERTION（PA8 AST 镜像）、ALTER TYPE SET /
+    DEPENDS ON EXTENSION（FUNCTION/PROCEDURE/ROUTINE/MATVIEW/INDEX）、
+    TABLESAMPLE + REPEATABLE（RangeTableSample）。桩 138→66；
+    语料 1,574→1,658（1,614 checked）；regress 缺口 149→142
   - [ ] **回归收口**：regress 抽样缺口 491 条复测收敛至 PA8 可讨论项；
     regress 全文件扩展（将抽样从 9 文件扩至 regress/sql 全目录）；
     oracle 快照与零硬错位门禁持续绿
