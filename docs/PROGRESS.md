@@ -3490,13 +3490,14 @@ mysql-test/t 9 文件 `insert update delete union join having limit distinct
 cast` 切分分类；支持 --delimiter/delimiter、heredoc、--/# 注释、mtr 控制行、
 SQLDIR 离线）生成 `tests/corpus/my_regress_sample.json` **4,557 条**
 （ok 3,533 / exec-error 987 / syntax-error 37；片 40 修正 `DELIMITER |` 客户端命令误判行为服务端 syntax-error，切分器同步大小写不敏感排除）。`tests/my_regress_align.rs`
-对齐门禁（片 40 后终态）：双接受 **4,320**，双拒绝 37（generic 37 / exact 0 /
-mismatch 0），本仓缺口 **200**（真实世界未支持样本，仅统计），**硬错位 0**。
+对齐门禁（片 41 后终态）：双接受 **4,520**，双拒绝 37（generic 37 / exact 0 /
+mismatch 0），**本仓缺口 0**，**硬错位 0**。
 `spec/mysql-alignment.allium`（allium v3：3 实体/2 value/3 规则/7 不变式）
 + `tests/spec_mysql_alignment.rs`：`allium check`/`analyse` 零诊断/零 findings；
-5,224 行 committed 快照 invariants 全绿（片 40 后 raw_syntax=72 / prepared=3 /
+5,224 行 committed 快照 invariants 全绿（raw_syntax=72 / prepared=3 /
 exact=0 / generic=72 / mismatch=0）。顺带修复 oracle/probe 脚本客户端字符集
 （`--default-character-set=utf8mb4`），此前非 ASCII 标识符被误判 1064。
+主线合并后全量门禁 95 个测试结果全绿（936 通过 / 0 失败 / 17 ignored，8G 上限）。
 
 ### PP16 SQLite 直连支持与对齐工作流（2026-12-16）
 

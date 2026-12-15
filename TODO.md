@@ -971,6 +971,35 @@
     未决：`LOAD XML`、`LOAD DATA CONCURRENT`、`CHECKSUM/REPAIR/OPTIMIZE
     TABLE`、`REVOKE` 及 200 条其他语句族缺口后续片。账本
     `docs/ACTION-TRANSLATION-MYSQL.md` §3.22/§4.40 + `docs/PROGRESS.md`。
+  - [x] **片 41 regress 剩余 200 条缺口逐族转正**（2026-12-16）：
+    **本仓缺口 200→0**。逐族实现：字符集 introducer（`_latin1`/`_koi8r`/
+    `_binary`/`_utf8mb4` 等 41 个已知字符集仅后随字面量生效）+
+    `Value::Introduced`；CAST charset/NCHAR/NATIONAL/BINARY、`BINARY expr`；
+    列 charset/binary/collate/`ON UPDATE`/`INVISIBLE`/`VISIBLE`；超 i64
+    字面量 `LexLit::BigInt`/`Value::BigInt` 原文无损贯通；`CREATE/DROP
+    DATABASE|SCHEMA|USER|PROCEDURE|FUNCTION`（单语句体）、`CREATE TRIGGER`；
+    `SQL_CALC_FOUND_ROWS` 等 4 个 SELECT 选项、中置/尾部 `SELECT … INTO`、
+    `HAVING` 后置、括号集合运算、`FOR UPDATE/SHARE` 锁子句（非尾集合操作数
+    尾部 INTO/ORDER/LIMIT 按 MySQL 1064 拒绝）；`VALUES(col)`、`INSERT …
+    VALUES() AS alias`、`@var := expr`、`DEFAULT(col)`、`LIKE … ESCAPE
+    <expr>`；`SET [GLOBAL|SESSION] TRANSACTION` 隔离级别/READ ONLY|WRITE；
+    关键字函数白名单（HOUR/MINUTE/SECOND/DATE/IF/INTERVAL/ISNULL 等）、
+    `ALTER TABLE DISABLE|ENABLE KEYS`、TEMPORARY 表、索引提示、FULLTEXT
+    索引、8 个空间类型、`UNION=(…)`、括号 CTAS、派生表列别名 `der(y)`。
+    新增 `tests/my_gap41_roundtrip.rs` 18 例 + 更新 8 个既有测试旧拒绝断言；
+    `src/lowering/my.rs` 显式 Unsupported 兜底保持 `unified_ir_channels` 绿。
+    对齐终态：`my_regress_align` total=4,557，双接受 **4,520**，双拒绝 37
+    （generic 37 / exact 0 / mismatch 0），**本仓缺口 0**，硬错位 0；
+    `my_oracle_align` total=667，双接受 629，双拒绝 35（generic 35 / exact 0
+    / mismatch 0），prepare-valid 3/3，缺口 0，硬错位 0；
+    `spec_mysql_alignment` 5,224 行全绿（raw_syntax 72 / prepared 3 /
+    generic 72 / mismatch 0）；`my_corpus` checked 630 / gaps 37 不变。
+    `parser_gen.rs` 146,558 行 sha256 `5edd11d2…`，`TODO(adapt)` 712→593，
+    `yyerror(` 1,101（`unsupported:` 987），`yyaction_*` 1,995，纯拒绝臂
+    216→189，bison 0 冲突；`regen.sh --check my` 字节一致；全量门禁 95 测试
+    目标全绿（936 通过 / 0 失败 / 17 ignored，8G 上限）。未决：无（regress
+    缺口 0/硬错位 0/mismatch 0 达成）。账本 `docs/ACTION-TRANSLATION-MYSQL.md`
+    §3.23/§4.41 + `docs/PROGRESS.md`。
 
 - [x] **PP16 SQLite 直连支持与对齐工作流（无 wire / 不走网关）**（2026-12-16）
   - [x] **同级对齐工作流（SQLite 3.50.4 + Turso 参考）**：
