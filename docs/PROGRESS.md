@@ -3231,3 +3231,18 @@ portability 匹配通道——标准通道仅 `std.*`，方言通道仅对应 `<
 7 条标准 SQL 在 pg/my/slt 忽略 span 后 Module 逐项相等且无方言 Op 泄漏；
 PG/MySQL 方言构件各落对应方言通道；跨通道/未注册 Op 被发射器拒绝；未支持
 形态带位置报错。设计记录 `docs/ADR-unified-ir-channels.md`。
+
+### PP15 加压（2026-12-15）：MySQL mysql-test regress 抽样 + allium 对齐契约
+
+`scripts/mysql-regress-sample.sh`（docker MySQL 26.10.0 oracle 对官方
+mysql-test/t 9 文件 `insert update delete union join having limit distinct
+cast` 切分分类；支持 --delimiter/delimiter、heredoc、--/# 注释、mtr 控制行、
+SQLDIR 离线）生成 `tests/corpus/my_regress_sample.json` **4,557 条**
+（ok 3,534 / exec-error 987 / syntax-error 36）。`tests/my_regress_align.rs`
+对齐门禁：双接受 3,631，双拒绝 36（generic 36 / exact 0 / mismatch 0），
+本仓缺口 890（真实世界未支持样本，仅统计），**硬错位 0**。
+`spec/mysql-alignment.allium`（allium v3：3 实体/2 value/3 规则/7 不变式）
++ `tests/spec_mysql_alignment.rs`：`allium check`/`analyse` 零诊断/零 findings；
+5,224 行 committed 快照 invariants 全绿（raw_syntax=71 / prepared=3 /
+exact=0 / generic=71 / mismatch=0）。顺带修复 oracle/probe 脚本客户端字符集
+（`--default-character-set=utf8mb4`），此前非 ASCII 标识符被误判 1064。

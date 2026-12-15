@@ -872,3 +872,39 @@
     `parser_gen.rs` 141,991 行 sha256 `4b97c182…`，`regen.sh --check my`
     字节一致；全量门禁 83 套件 860 通过 / 0 失败 / 16 ignored（8G 上限）。
     账本 `docs/ACTION-TRANSLATION-MYSQL.md` §3.19 + `docs/PROGRESS.md`。
+  - [x] **片 38 MySQL 剩余 oracle 缺口（gap=22）逐族转正**（2026-12-15）：
+    22 条 gap 全转正——FULL 回归裸表别名路径（`t1 FULL JOIN t2` =
+    `t1 AS \`FULL\` JOIN t2`，`FULL OUTER`/条件后 `FULL JOIN` 仍拒）；模式
+    限定函数 `db.f(1)`；`foo(VARIADIC a)` = MySQL `udf_expr`（表达式 + 裸
+    别名，新增 `UdfExpr`/`UdfExprListOpt`）；限定通配符 `t.*`/`db.t.*`；
+    `VALUES ROW(1)`（`SelectStmt.lists`/Kind=Values，多行/UNION/ORDER/LIMIT）；
+    括号表引用 `(t1)`（`Join.explicit_parens`）；`LATERAL` 派生表两形态
+    （`TableSource.lateral`）；表达式 `COLLATE`（`SetCollationExpr`）；
+    ENUM/SET/JSON/BIT/YEAR/VECTOR/LONG VARCHAR 类型（`FieldType.elems`/
+    `long_varchar`，CAST AS VECTOR 保持拒绝）；VIEW `WITH CASCADED CHECK
+    OPTION`；`DATE_ADD`/`DATE_SUB`/`ADDDATE`/`SUBDATE` 函数形态 +
+    `d + INTERVAL (1 + 2) HOUR`（`interval_op` 区分，INTERVAL 移出
+    FunctionNameConflict）；`GROUP_CONCAT(...) OVER (...)` 有序窗口。
+    对齐终态：`my_oracle_align` total=667，双接受 629，双拒绝 35
+    [generic 35 / exact 0 / mismatch 0]，prepare-valid 3（接受 3 / 缺口 0），
+    **本仓缺口 0**，硬错位 0；`my_corpus` checked 610→630、gaps 57→37。
+    `parser_gen.rs` 142,742 行 sha256 `12a10036…`，`TODO(adapt)` 1,083→
+    1,071，`yyerror(` 800，`yyaction_*` 2,002；`regen.sh --check my` 字节
+    一致；新增 `tests/my_oracle_gaps38_roundtrip.rs`（11 用例）+ 更新 12 个
+    既有 golden；全量门禁 85 套件 + doc-tests（86 目标）885 通过 / 0 失败 /
+    17 ignored（8G 上限）。账本 `docs/ACTION-TRANSLATION-MYSQL.md` §3.20 +
+    §4.38 + `docs/PROGRESS.md`。
+  - [x] **MySQL mysql-test regress 抽样 + 对齐行为契约 allium 规格**（2026-12-15）：
+    `scripts/mysql-regress-sample.sh`（MySQL 26.10.0 docker oracle 对官方
+    mysql-test/t 9 文件 `insert update delete union join having limit distinct
+    cast` 切分分类；支持 --delimiter/delimiter/heredoc/-- comments/mtr 控制行；
+    `SQLDIR=` 离线）→ `tests/corpus/my_regress_sample.json` 4,557 条；
+    `tests/my_regress_align.rs` 零硬错位门禁：双接受 3,631，双拒绝 36
+    [generic 36 exact 0 mismatch 0]，本仓缺口 890（真实世界未支持样本，仅
+    统计不失败），**硬错位 0**。`spec/mysql-alignment.allium`（allium v3：
+    3 实体/2 value/3 规则/7 不变式含 `PreparedStatementAligned`；
+    `allium check`/`analyse` 零诊断）+ `tests/spec_mysql_alignment.rs`
+    conformance（名称级+实现机制+5,224 行快照 invariants：raw_syntax=71 /
+    prepared=3 / exact=0 / generic=71 / mismatch=0 全绿）。oracle/probe
+    脚本显式 `--default-character-set=utf8mb4`（修复非 ASCII 标识符误判
+    1064；regress 首轮 2 条硬错位即此因，修复后 0）。
