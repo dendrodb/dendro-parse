@@ -896,12 +896,6 @@ use crate::dialect::my::ast;
 	rsh          ">>"
 
 %token not2
-	/* JOIN 扩展（adapt）：`FULL` 在 TiDB 是非保留字（经 UnReservedKeyword 作
-	   别名）。为使 `t1 FULL [OUTER] JOIN t2` 可解析为 FULL JOIN（而不是把
-	   FULL 当裸别名再与后面的 JOIN 组合），词法器只在“前一个 token 能结束
-	   表引用/ON 表达式且紧跟 [OUTER] JOIN”时产出本 token；其余位置的 FULL
-	   仍是 `full`（非保留字）。放在 token 声明末尾以避免既有 token 编号平移。 */
-%token fullJoin "FULL_JOIN"
 %type	<expr>
 	Expression                      "expression"
 	MaxValueOrExpression            "maxvalue or expression"
@@ -1637,7 +1631,7 @@ use crate::dialect::my::ast;
 %right '('
 %left ')'
 %precedence higherThanParenthese
-%left join straightJoin inner cross left right full natural fullJoin
+%left join straightJoin inner cross left right full natural
 %precedence lowerThanOn
 %precedence on using
 %right assignmentEq
@@ -1667,6 +1661,11 @@ use crate::dialect::my::ast;
 %precedence higherThanComma
 
 %start	Start
+
+%type	<item>
+	UdfExpr "MySQL UDF expression argument"
+	UdfExprList "MySQL UDF expression argument list"
+	UdfExprListOpt "Optional MySQL UDF expression argument list"
 
 %%
 
@@ -6879,6 +6878,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
     fn_name: v_name,
     args: Vec::new(),
     offset: @1.first,
+    interval_op: false,
 });
 }
 |	identifier '(' ExpressionList ')'
@@ -6904,6 +6904,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
     fn_name: v_name,
     args: v_args,
     offset: @1.first,
+    interval_op: false,
 });
 }
 |	"REPLACE" '(' ExpressionList ')'
@@ -6929,6 +6930,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
     fn_name: v_name,
     args: v_args,
     offset: @1.first,
+    interval_op: false,
 });
 }
 
@@ -9651,6 +9653,7 @@ let v_join = ast::Join {
         source: Box::new(ast::ResultSetNode::TableName(v_tn)),
         as_name: v_as_name,
         offset: yyflocs[(7) - 1].first,
+        lateral: false,
     }))),
     right: None,
     tp: ast::JoinType::CrossJoin,
@@ -9659,6 +9662,7 @@ let v_join = ast::Join {
     natural_join: false,
     straight_join: false,
     offset: yyflocs[(7) - 1].first,
+    explicit_parens: false,
 };
 (yyval).statement = ast::Statement::Delete(Box::new(ast::DeleteStmt {
     table_refs: ast::TableRefsClause { table_refs: Box::new(v_join) },
@@ -12079,9 +12083,18 @@ $$ = ast::Item::SelectField(ast::SelectField {
 // C: 		wildCard := &ast.WildCardField{Table: model.NewCIStr($1)}
 // C: 		$$ = &ast.SelectField{WildCard: wildCard}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: qualified wildcard (t.*)");
-  YYERROR();
+// 片 38：`t.*` 限定通配符（WildCardField 已有 table/schema 字段）。
+let v_wc_table: String = $1;
+$$ = ast::Item::SelectField(ast::SelectField {
+    offset: @1.first,
+    wild_card: Some(ast::WildCardField {
+        schema: String::new(),
+        table: v_wc_table,
+    }),
+    expr: None,
+    as_name: String::new(),
+    text: String::new(),
+});
 }
 |	Identifier '.' Identifier '.' '*' %prec '*'
 	{
@@ -12090,9 +12103,19 @@ $$ = ast::Item::SelectField(ast::SelectField {
 // C: 		wildCard := &ast.WildCardField{Schema: model.NewCIStr($1), Table: model.NewCIStr($3)}
 // C: 		$$ = &ast.SelectField{WildCard: wildCard}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: qualified wildcard (db.t.*)");
-  YYERROR();
+// 片 38：`db.t.*` 限定通配符。
+let v_wc_schema: String = $1;
+let v_wc_table2: String = $3;
+$$ = ast::Item::SelectField(ast::SelectField {
+    offset: @1.first,
+    wild_card: Some(ast::WildCardField {
+        schema: v_wc_schema,
+        table: v_wc_table2,
+    }),
+    expr: None,
+    as_name: String::new(),
+    text: String::new(),
+});
 }
 |	Expression FieldAsNameOpt
 	{
@@ -13410,6 +13433,7 @@ v_ins.table = ast::TableRefsClause {
             source: Box::new(ast::ResultSetNode::TableName(v_tn)),
             as_name: String::new(),
             offset: yyflocs[(6) - 1].first,
+            lateral: false,
         }))),
         right: None,
         tp: ast::JoinType::CrossJoin,
@@ -13418,6 +13442,7 @@ v_ins.table = ast::TableRefsClause {
         natural_join: false,
         straight_join: false,
         offset: yyflocs[(6) - 1].first,
+        explicit_parens: false,
     }),
 };
 v_ins.priority = v_priority;
@@ -14013,6 +14038,7 @@ v_ins.table = ast::TableRefsClause {
             source: Box::new(ast::ResultSetNode::TableName(v_tn)),
             as_name: String::new(),
             offset: yyflocs[(5) - 1].first,
+            lateral: false,
         }))),
         right: None,
         tp: ast::JoinType::CrossJoin,
@@ -14021,6 +14047,7 @@ v_ins.table = ast::TableRefsClause {
         natural_join: false,
         straight_join: false,
         offset: yyflocs[(5) - 1].first,
+        explicit_parens: false,
     }),
 };
 v_ins.is_replace = true;
@@ -14597,6 +14624,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
         ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: v_dadd_unit }),
     ],
     offset: @1.first,
+    interval_op: true,
 });
 }
 |	BitExpr '-' "INTERVAL" Expression TimeUnit %prec '+'
@@ -14633,6 +14661,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
         ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: v_dsub_unit }),
     ],
     offset: @1.first,
+    interval_op: true,
 });
 }
 |	"INTERVAL" Expression TimeUnit '+' BitExpr %prec '+'
@@ -14670,6 +14699,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
         ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: v_rint_unit }),
     ],
     offset: @1.first,
+    interval_op: true,
 });
 }
 |	BitExpr '*' BitExpr %prec '*'
@@ -14843,9 +14873,14 @@ $$ = v_kw_fn_expr;
 |	FunctionCallNonKeyword
 	{
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: function call (non-keyword)");
-  YYERROR();
+// 片 38：日期函数族（DATE_ADD/DATE_SUB/ADDDATE/SUBDATE）已直译；其余
+// FunctionCallNonKeyword 臂仍是 Empty 桩，这里显式拒绝（不静默）。
+let v_nkw_fn_expr: ast::Expr = $1;
+if matches!(v_nkw_fn_expr, ast::Expr::Empty) {
+    yyerror(&@1, "unsupported: function call (non-keyword)");
+    YYERROR();
+}
+$$ = v_nkw_fn_expr;
 }
 |	FunctionCallGeneric
 	{
@@ -14884,6 +14919,7 @@ let v_win_fn_call = match v_win_fn_expr {
         spec: v_win_fn_spec,
         filter: None,
         offset: f.offset,
+        order: None,
     },
     _ => {
         yyerror(&@1, "unsupported: function call window (OVER)");
@@ -14897,6 +14933,7 @@ let v_win_fn_call = match v_win_fn_expr {
             spec: ast::WindowSpec::default(),
             filter: None,
             offset: @1.first,
+            order: None,
         }
     }
 };
@@ -14926,9 +14963,15 @@ $$ = ast::Expr::WindowFuncExpr(v_win_fn_call);
 
 // C: 		$$ = &ast.SetCollationExpr{Expr: $1, Collate: $3}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: COLLATE");
-  YYERROR();
+// 片 38：表达式 `COLLATE`（TiDB `ast.SetCollationExpr`；CollationName
+// 已直传字符串，canonical 保留拼写；`COLLATE binary` 等可用）。
+let v_scol_expr: ast::Expr = $1;
+let v_scol_name: String = $3;
+$$ = ast::Expr::SetCollationExpr(ast::SetCollationExpr {
+    expr: Box::new(v_scol_expr),
+    collate: v_scol_name,
+    offset: @1.first,
+});
 }
 |	WindowFuncCall
 	{
@@ -15515,7 +15558,6 @@ FunctionNameConflict:
 |	"DAY"
 |	"HOUR"
 |	"IF"
-|	"INTERVAL"
 |	"LOG"
 |	"FORMAT"
 |	"LEFT"
@@ -15586,6 +15628,7 @@ if matches!(v_kwfc_upper.as_str(), "COALESCE" | "LEFT" | "RIGHT") {
         fn_name: v_kwfc_name,
         args: v_kwfc_args,
         offset: @1.first,
+        interval_op: false,
     });
 } else {
     // 未直译的关键字函数族：交给外层 SimpleExpr 的 Empty 防御拒绝。
@@ -15667,6 +15710,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
         offset: @2.first,
     })],
     offset: @1.first,
+    interval_op: false,
 });
 }
 |	"TIME" stringLit
@@ -15686,6 +15730,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
         offset: @2.first,
     })],
     offset: @1.first,
+    interval_op: false,
 });
 }
 |	"TIMESTAMP" stringLit
@@ -15706,6 +15751,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
         offset: @2.first,
     })],
     offset: @1.first,
+    interval_op: false,
 });
 }
 |	"INSERT" '(' ExpressionListOpt ')'
@@ -15766,7 +15812,22 @@ FunctionCallNonKeyword:
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：`ADDDATE(a, 1)` 两参形态（默认 DAY）；func_name 归一为大写。
+let v_da_name: String = $1;
+let v_da_date: ast::Expr = $3;
+let v_da_amount: ast::Expr = $5;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: v_da_name.to_ascii_uppercase(),
+    args: vec![
+        v_da_date,
+        v_da_amount,
+        ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: ast::TimeUnit::Day }),
+    ],
+    interval_op: false,
+    offset: @1.first,
+});
 }
 |	FunctionNameDateArithMultiForms '(' Expression ',' "INTERVAL" Expression TimeUnit ')'
 	{
@@ -15780,7 +15841,30 @@ FunctionCallNonKeyword:
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：`ADDDATE(a, INTERVAL 1 HOUR)` 显式单位形态。
+let v_dai_name: String = $1;
+let v_dai_date: ast::Expr = $3;
+let v_dai_amount: ast::Expr = $6;
+let v_dai_unit = match yyframe[(7) - 1].take_time_unit() {
+    Some(u) => u,
+    None => {
+        yyerror(&@7, "unsupported: time unit");
+        YYERROR();
+        ast::TimeUnit::Day
+    }
+};
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: v_dai_name.to_ascii_uppercase(),
+    args: vec![
+        v_dai_date,
+        v_dai_amount,
+        ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: v_dai_unit }),
+    ],
+    interval_op: false,
+    offset: @1.first,
+});
 }
 |	FunctionNameDateArith '(' Expression ',' "INTERVAL" Expression TimeUnit ')'
 	{
@@ -15794,7 +15878,31 @@ FunctionCallNonKeyword:
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：`DATE_ADD/DATE_SUB(a, INTERVAL 1 DAY)` 函数形态（canonical
+// 通过 interval_op=false 保留函数拼写）。
+let v_daf_name: String = $1;
+let v_daf_date: ast::Expr = $3;
+let v_daf_amount: ast::Expr = $6;
+let v_daf_unit = match yyframe[(7) - 1].take_time_unit() {
+    Some(u) => u,
+    None => {
+        yyerror(&@7, "unsupported: time unit");
+        YYERROR();
+        ast::TimeUnit::Day
+    }
+};
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: v_daf_name.to_ascii_uppercase(),
+    args: vec![
+        v_daf_date,
+        v_daf_amount,
+        ast::Expr::TimeUnitExpr(ast::TimeUnitExpr { unit: v_daf_unit }),
+    ],
+    interval_op: false,
+    offset: @1.first,
+});
 }
 |	builtinExtract '(' TimeUnit "FROM" Expression ')'
 	{
@@ -16106,6 +16214,7 @@ match v_avg_win_item {
             spec: v_avg_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16161,6 +16270,7 @@ match v_bitand_win_item {
             spec: v_bitand_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16202,6 +16312,7 @@ match v_bitand_win_item {
             spec: v_bitand_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16243,6 +16354,7 @@ match v_bitor_win_item {
             spec: v_bitor_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16284,6 +16396,7 @@ match v_bitor_win_item {
             spec: v_bitor_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16325,6 +16438,7 @@ match v_bitxor_win_item {
             spec: v_bitxor_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16366,6 +16480,7 @@ match v_bitxor_win_item {
             spec: v_bitxor_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16431,6 +16546,7 @@ match v_ca_win_item {
             spec: v_ca_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16472,6 +16588,7 @@ match v_count_win_item {
             spec: v_count_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16517,6 +16634,7 @@ match v_count_star_win_item {
             spec: v_count_star_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16602,8 +16720,24 @@ match v_gc_win_item {
             offset: @1.first,
         });
     }
+    ast::Item::WindowSpec(v_gc_spec) => {
+        // 片 38：`GROUP_CONCAT(...) OVER (...)` 直译；MySQL 26.10 语法接受
+        // （执行层报 1235 "not yet supported"）；聚合内 ORDER BY 单独存入
+        // WindowFuncExpr.order（adapt 扩展，避免上游窗口分支丢字段）。
+        (yyval).expr = ast::Expr::WindowFuncExpr(ast::WindowFuncExpr {
+            name: "group_concat".to_string(),
+            args: v_gc_args,
+            distinct: v_gc_distinct,
+            ignore_null: false,
+            from_last: false,
+            spec: v_gc_spec,
+            order: v_gc_order,
+            filter: None,
+            offset: @1.first,
+        });
+    }
     _ => {
-        yyerror(&@8, "unsupported: GROUP_CONCAT ... OVER");
+        yyerror(&@8, "unsupported: GROUP_CONCAT window spec");
         YYERROR();
     }
 }
@@ -16649,6 +16783,7 @@ match v_max_win_item {
             spec: v_max_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16698,6 +16833,7 @@ match v_min_win_item {
             spec: v_min_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16747,6 +16883,7 @@ match v_sum_win_item {
             spec: v_sum_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16802,6 +16939,7 @@ match v_stddevpop_win_item {
             spec: v_stddevpop_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16857,6 +16995,7 @@ match v_stddevsamp_win_item {
             spec: v_stddevsamp_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16912,6 +17051,7 @@ match v_varpop_win_item {
             spec: v_varpop_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -16967,6 +17107,7 @@ match v_varsamp_win_item {
             spec: v_varsamp_spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -17067,7 +17208,7 @@ let v_gc_sep_str: String = $2;
 }
 
 FunctionCallGeneric:
-	identifier '(' ExpressionListOpt ')'
+	identifier '(' UdfExprListOpt ')'
 	{
 
 // C: 		$$ = &ast.FuncCallExpr{
@@ -17094,6 +17235,7 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
     fn_name: v_fc_name,
     args: v_fc_args,
     offset: @1.first,
+    interval_op: false,
 });
 }
 |	Identifier '.' Identifier '(' ExpressionListOpt ')'
@@ -17112,10 +17254,32 @@ $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
 // C: 			Args:   $5.([]ast.ExprNode),
 // C: 		}
 
-// 模式限定函数 `db.f(...)` 需要复刻 isInTokenMap 的关键字判定；本片
-// 未译，显式拒绝（不静默丢 Schema/Tp）。
-  yyerror(&@1, "unsupported: schema-qualified function call");
-  YYERROR();
+// 片 38：模式限定函数 `db.f(...)` 直译（`FuncCallExpr.schema` 已有字段）。
+// `isInTokenMap` 以函数名关键字集合近似（Keyword 影响 canonical 是否裸写）；
+// 参数表按 MySQL 语法为 `ExpressionListOpt`（不接受 UDF 实参别名）。
+let v_sqf_schema: String = $1;
+let v_sqf_name: String = $3;
+let v_sqf_args = match yyframe[(5) - 1].take_expr_list() {
+    Some(v) => v,
+    None => {
+        yyerror(&@5, "unsupported: function call arguments");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_sqf_tp = if ast::is_keyword_function_name(&v_sqf_name) {
+    ast::FuncCallExprType::Keyword
+} else {
+    ast::FuncCallExprType::Generic
+};
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: v_sqf_tp,
+    schema: v_sqf_schema,
+    fn_name: v_sqf_name,
+    args: v_sqf_args,
+    interval_op: false,
+    offset: @1.first,
+});
 }
 
 FuncDatetimePrec:
@@ -17495,6 +17659,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: true,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	Char OptFieldLen OptBinary
@@ -17554,6 +17719,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: v_char_binary,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	NChar OptFieldLen
@@ -17583,6 +17749,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"DATE"
@@ -17604,6 +17771,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"YEAR"
@@ -17626,6 +17794,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"DATETIME" OptFieldLen
@@ -17665,6 +17834,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"DECIMAL" FloatOpt
@@ -17698,6 +17868,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"TIME" OptFieldLen
@@ -17737,6 +17908,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"SIGNED" OptInteger
@@ -17758,6 +17930,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"UNSIGNED" OptInteger
@@ -17779,6 +17952,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"JSON"
@@ -17801,6 +17975,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"DOUBLE"
@@ -17825,6 +18000,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"DOUBLE" "PRECISION"
@@ -17842,6 +18018,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"FLOAT" OptFieldLen
@@ -17892,6 +18069,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"REAL"
@@ -17918,6 +18096,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"VECTOR" OptVectorElementType OptFieldLen
@@ -18925,6 +19104,7 @@ v_tbl_st.from = Some(ast::TableRefsClause {
             source: Box::new(ast::ResultSetNode::TableName(v_tbl_name)),
             as_name: String::new(),
             offset: yyflocs[(2) - 1].first,
+            lateral: false,
         }))),
         right: None,
         tp: ast::JoinType::CrossJoin,
@@ -18933,6 +19113,7 @@ v_tbl_st.from = Some(ast::TableRefsClause {
         natural_join: false,
         straight_join: false,
         offset: yyflocs[(2) - 1].first,
+        explicit_parens: false,
     }),
 });
 let v_tbl_ob_item: ast::Item = $3;
@@ -18978,9 +19159,49 @@ match v_tbl_limit_item {
 // C: 		}
 // C: 		$$ = st
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: VALUES statement");
-  YYERROR();
+// 片 38：`VALUES ROW(…), … [ORDER BY …] [LIMIT …]` 独立语句（TiDB
+// `SelectStmtKindValues` + `Fields:[*]` + `Lists []*RowExpr`；`VALUES ROW(1)`
+// 的 Fields 通配字段 offset 保持 0，与 `TABLE t` 同口径）。
+let v_val_lists_item: ast::Item = $2;
+let v_val_lists = match v_val_lists_item {
+    ast::Item::Rows(v_val_rows) => v_val_rows,
+    _ => {
+        yyerror(&@2, "unsupported: VALUES row list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let mut v_val_st = ast::SelectStmt::default();
+v_val_st.kind = ast::SelectStmtKind::Values;
+v_val_st.fields = ast::FieldList {
+    fields: vec![ast::SelectField {
+        offset: 0,
+        wild_card: Some(ast::WildCardField::default()),
+        expr: None,
+        as_name: String::new(),
+        text: String::new(),
+    }],
+};
+v_val_st.lists = v_val_lists;
+let v_val_ob_item: ast::Item = $3;
+match v_val_ob_item {
+    ast::Item::Empty => {}
+    ast::Item::OrderByClause(ob) => v_val_st.order_by = Some(ob),
+    _ => {
+        yyerror(&@3, "unsupported: ORDER BY clause");
+        YYERROR();
+    }
+}
+let v_val_limit_item: ast::Item = $4;
+match v_val_limit_item {
+    ast::Item::Empty => {}
+    ast::Item::Limit(lim) => v_val_st.limit = Some(lim),
+    _ => {
+        yyerror(&@4, "unsupported: LIMIT clause");
+        YYERROR();
+    }
+}
+(yyval).statement = ast::Statement::Select(Box::new(v_val_st));
 }
 
 SelectStmtWithClause:
@@ -19819,6 +20040,7 @@ match v_rn_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -19845,6 +20067,7 @@ match v_rank_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -19871,6 +20094,7 @@ match v_dr_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -19897,6 +20121,7 @@ match v_cd_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -19923,6 +20148,7 @@ match v_pr_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -19950,6 +20176,7 @@ match v_ntile_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -20000,6 +20227,7 @@ match v_lead_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -20050,6 +20278,7 @@ match v_lag_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -20086,6 +20315,7 @@ match v_fv_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -20122,6 +20352,7 @@ match v_lv_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -20168,6 +20399,7 @@ match v_nth_spec_item {
             spec,
             filter: None,
             offset: @1.first,
+            order: None,
         });
     }
     _ => {
@@ -20338,6 +20570,7 @@ $$ = match r {
         natural_join: false,
         straight_join: false,
         offset: @1.first,
+        explicit_parens: false,
     }),
     _ => {
         yyerror(&@1, "unsupported: table reference");
@@ -20382,6 +20615,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: false,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 
@@ -20467,6 +20701,7 @@ $$ = ast::Item::TableSource(ast::TableSource {
     source: Box::new(ast::ResultSetNode::TableName(tn)),
     as_name,
     offset: @1.first,
+    lateral: false,
 });
 }
 |	SubSelect TableAsNameOpt
@@ -20505,6 +20740,7 @@ let v_as_name = match v_alias_item {
 $$ = ast::Item::TableSource(ast::TableSource {
     source: v_sub.query,
     as_name: v_as_name,
+    lateral: false,
     offset: @1.first,
 });
 }
@@ -20516,10 +20752,21 @@ $$ = ast::Item::TableSource(ast::TableSource {
 // C: 		j.ExplicitParens = true
 // C: 		$$ = $2
 
-// 仅当派生表语法需要时才支持 `( TableRefs )`；本片派生表走
-// `SubSelect TableAsNameOpt`，该形态仍显式拒绝（不猜测 ExplicitParens 语义）。
-yyerror(&@1, "unsupported: parenthesized table reference in FROM");
-YYERROR();
+// 片 38：括号表引用（MySQL `single_table_parens`/`joined_table_parens`/
+// `table_reference_list_parens`）：`FROM (t1)` / `(t1, t2)` /
+// `(t1 JOIN t2 ON …)`；`Join.explicit_parens` 记录括号，canonical 重建。
+// MySQL 不接受 `(t1) alias`（语法无别名位），本规则同样无 alias 位置。
+let v_pt_item: ast::Item = $2;
+let mut v_pt_j = match v_pt_item {
+    ast::Item::Join(j) => j,
+    _ => {
+        yyerror(&@2, "unsupported: parenthesized table reference");
+        YYERROR();
+        ast::Join::default()
+    }
+};
+v_pt_j.explicit_parens = true;
+$$ = ast::Item::Join(v_pt_j);
 }
 
 PartitionNameListOpt:
@@ -20755,6 +21002,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: false,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef CrossOpt TableRef "ON" Expression
@@ -20791,6 +21039,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: false,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef CrossOpt TableRef "USING" '(' ColumnNameList ')'
@@ -20835,6 +21084,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: false,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef JoinType OuterOpt "JOIN" TableRef "ON" Expression
@@ -20880,6 +21130,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: false,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef JoinType OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'
@@ -20933,6 +21184,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: false,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef "NATURAL" "JOIN" TableRef
@@ -20968,6 +21220,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: true,
     straight_join: false,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef "NATURAL" JoinType OuterOpt "JOIN" TableRef
@@ -21012,6 +21265,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: true,
     straight_join: false,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef "STRAIGHT_JOIN" TableRef
@@ -21047,6 +21301,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: true,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef "STRAIGHT_JOIN" TableRef "ON" Expression
@@ -21084,6 +21339,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: true,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 |	TableRef "STRAIGHT_JOIN" TableRef "USING" '(' ColumnNameList ')'
@@ -21129,6 +21385,7 @@ $$ = ast::Item::Join(ast::Join {
     natural_join: false,
     straight_join: true,
     offset: @1.first,
+    explicit_parens: false,
 });
 }
 
@@ -26562,6 +26819,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: v_zerofill,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	BooleanType FieldOpts
@@ -26605,6 +26863,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: v_zerofill,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	FixedPointType FloatOpt FieldOpts
@@ -26658,6 +26917,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: v_zerofill,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	FloatingPointType FloatOpt FieldOpts
@@ -26735,6 +26995,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: v_zerofill,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	BitValueType OptFieldLen
@@ -26747,9 +27008,37 @@ $$ = ast::Item::FieldType(ast::FieldType {
 // C: 		}
 // C: 		$$ = tp
 
-// DDL 类型片：BIT 未译——显式拒绝。
-yyerror(&@1, "unsupported: BIT type");
-YYERROR();
+// 片 38：`BIT[(n)]`（未指定长度归一为 flen=1，与上游一致）。
+let v_bit_tp = match yyframe[(1) - 1].take_type_tp() {
+    Some(t) => t,
+    None => {
+        yyerror(&@1, "unsupported: BIT type");
+        YYERROR();
+        ast::FieldTypeTp::Bit
+    }
+};
+let mut v_bit_len = match yyframe[(2) - 1].take_int() {
+    Some(n) => n,
+    None => {
+        yyerror(&@2, "unsupported: field length");
+        YYERROR();
+        -1
+    }
+};
+if v_bit_len == -1 {
+    v_bit_len = 1;
+}
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: v_bit_tp,
+    flen: v_bit_len,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    elems: Vec::new(),
+    long_varchar: false,
+    offset: @1.first,
+});
 }
 
 IntegerType:
@@ -26937,7 +27226,8 @@ BitValueType:
 
 // C: 		$$ = mysql.TypeBit
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：`BIT[(n)]` 列类型（`mysql.TypeBit`；默认 flen=1 在消费臂补齐）。
+$$ = ast::Item::TypeTp(ast::FieldTypeTp::Bit);
 }
 
 StringType:
@@ -26982,6 +27272,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: v_bin,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	Char OptBinary
@@ -27015,6 +27306,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: v_bin,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	NChar FieldLen OptBinary
@@ -27057,6 +27349,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: v_bin,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	NChar OptBinary
@@ -27089,6 +27382,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: v_bin,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	Varchar FieldLen OptBinary
@@ -27126,6 +27420,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	NVarchar FieldLen OptBinary
@@ -27169,6 +27464,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: true,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"VARBINARY" FieldLen
@@ -27198,6 +27494,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: true,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	BlobType
@@ -27275,9 +27572,47 @@ $$ = ast::Item::FieldType(v_tp);
 // C: 		}
 // C: 		$$ = tp
 
-// DDL 类型片：`ENUM type` 未译——显式拒绝（不静默接受异种类型）。
-yyerror(&@1, "unsupported: ENUM type");
-YYERROR();
+// 片 38：`ENUM('a', 'b', …)` 直译（元素去尾部空格、flen = 最长元素
+// 字节长；charset 载荷仍显式拒绝，BINARY 置 binary 标志）。
+let v_enum_elems = match yyframe[(3) - 1].take_strings() {
+    Some(v) => v,
+    None => {
+        yyerror(&@3, "unsupported: ENUM element list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_enum_opt: ast::Item = $5;
+let v_enum_bin = match v_enum_opt {
+    ast::Item::Empty => false,
+    ast::Item::Bool(true) => true,
+    _ => {
+        yyerror(&@5, "unsupported: charset type option");
+        YYERROR();
+        false
+    }
+};
+let mut v_enum_flen: i64 = -1;
+let mut v_enum_trimmed: Vec<String> = Vec::new();
+for v_e in v_enum_elems {
+    let v_t = v_e.trim_end_matches(' ').to_string();
+    let v_l = v_t.len() as i64;
+    if v_l > v_enum_flen {
+        v_enum_flen = v_l;
+    }
+    v_enum_trimmed.push(v_t);
+}
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Enum,
+    flen: v_enum_flen,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: v_enum_bin,
+    elems: v_enum_trimmed,
+    long_varchar: false,
+    offset: @1.first,
+});
 }
 |	"SET" '(' TextStringList ')' OptCharsetWithOptBinary
 	{
@@ -27299,9 +27634,43 @@ YYERROR();
 // C: 		}
 // C: 		$$ = tp
 
-// DDL 类型片：`SET type` 未译——显式拒绝（不静默接受异种类型）。
-yyerror(&@1, "unsupported: SET type");
-YYERROR();
+// 片 38：`SET('a', 'b', …)` 直译（flen = 元素总长 + 元素数 - 1）。
+let v_set_elems = match yyframe[(3) - 1].take_strings() {
+    Some(v) => v,
+    None => {
+        yyerror(&@3, "unsupported: SET element list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_set_opt: ast::Item = $5;
+let v_set_bin = match v_set_opt {
+    ast::Item::Empty => false,
+    ast::Item::Bool(true) => true,
+    _ => {
+        yyerror(&@5, "unsupported: charset type option");
+        YYERROR();
+        false
+    }
+};
+let mut v_set_flen: i64 = v_set_elems.len() as i64 - 1;
+let mut v_set_trimmed: Vec<String> = Vec::new();
+for v_e in v_set_elems {
+    let v_t = v_e.trim_end_matches(' ').to_string();
+    v_set_flen += v_t.len() as i64;
+    v_set_trimmed.push(v_t);
+}
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Set,
+    flen: v_set_flen,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: v_set_bin,
+    elems: v_set_trimmed,
+    long_varchar: false,
+    offset: @1.first,
+});
 }
 |	"JSON"
 	{
@@ -27312,9 +27681,18 @@ YYERROR();
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-// DDL 类型片：`JSON` 未译——显式拒绝（不静默接受异种类型）。
-yyerror(&@1, "unsupported: JSON type");
-YYERROR();
+// 片 38：`JSON` 列类型（TypeJSON，decimal=0，flen 未指定）。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Json,
+    flen: -1,
+    decimal: 0,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    elems: Vec::new(),
+    long_varchar: false,
+    offset: @1.first,
+});
 }
 |	"LONG" Varchar OptCharsetWithOptBinary
 	{
@@ -27330,9 +27708,29 @@ YYERROR();
 // C: 		}
 // C: 		$$ = tp
 
-// DDL 类型片：`LONG VARCHAR type` 未译——显式拒绝（不静默接受异种类型）。
-yyerror(&@1, "unsupported: LONG VARCHAR type");
-YYERROR();
+// 片 38：`LONG VARCHAR`（MySQL 同义 MEDIUMTEXT）；canonical 保留
+// `LONG VARCHAR` 拼写（long_varchar 标记），charset 载荷仍显式拒绝。
+let v_lv_item: ast::Item = $3;
+let v_lv_bin = match v_lv_item {
+    ast::Item::Empty => false,
+    ast::Item::Bool(true) => true,
+    _ => {
+        yyerror(&@3, "unsupported: charset type option");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::MediumBlob,
+    flen: -1,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: v_lv_bin,
+    elems: Vec::new(),
+    long_varchar: !v_lv_bin,
+    offset: @1.first,
+});
 }
 |	"LONG" OptCharsetWithOptBinary
 	{
@@ -27348,9 +27746,28 @@ YYERROR();
 // C: 		}
 // C: 		$$ = tp
 
-// DDL 类型片：`LONG type` 未译——显式拒绝（不静默接受异种类型）。
-yyerror(&@1, "unsupported: LONG type");
-YYERROR();
+// 片 38：`LONG`（MySQL 同义 MEDIUMTEXT；canonical 归一 MEDIUMTEXT）。
+let v_long_item: ast::Item = $2;
+let v_long_bin = match v_long_item {
+    ast::Item::Empty => false,
+    ast::Item::Bool(true) => true,
+    _ => {
+        yyerror(&@2, "unsupported: charset type option");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::MediumBlob,
+    flen: -1,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: v_long_bin,
+    elems: Vec::new(),
+    long_varchar: false,
+    offset: @1.first,
+});
 }
 |	"VECTOR" OptVectorElementType OptFieldLen
 	{
@@ -27366,9 +27783,27 @@ YYERROR();
 // C: 		tp.SetCollate(charset.CollationBin)
 // C: 		$$ = tp
 
-// DDL 类型片：`VECTOR`（TiDB 专有）未译——显式拒绝。
-yyerror(&@1, "unsupported: VECTOR type");
-YYERROR();
+// 片 38：`VECTOR[(n)]` 列类型（MySQL 26.10 接受；类型映射 TypeVector，
+// decimal=0；CAST 目标 VECTOR 仍显式拒绝）。
+let v_vec_len = match yyframe[(3) - 1].take_int() {
+    Some(n) => n,
+    None => {
+        yyerror(&@3, "unsupported: field length");
+        YYERROR();
+        -1
+    }
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Vector,
+    flen: v_vec_len,
+    decimal: 0,
+    unsigned: false,
+    zerofill: false,
+    binary: false,
+    elems: Vec::new(),
+    long_varchar: false,
+    offset: @1.first,
+});
 }
 
 Char:
@@ -27415,6 +27850,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: true,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"BLOB" OptFieldLen
@@ -27440,6 +27876,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: true,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"MEDIUMBLOB"
@@ -27456,6 +27893,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: true,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"LONGBLOB"
@@ -27472,6 +27910,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: true,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"LONG" "VARBINARY"
@@ -27480,9 +27919,19 @@ $$ = ast::Item::FieldType(ast::FieldType {
 // C: 		tp := types.NewFieldType(mysql.TypeMediumBlob)
 // C: 		$$ = tp
 
-// DDL 类型片：`LONG VARBINARY`（MySQL 同义 MEDIUMBLOB）未译——显式拒绝。
-yyerror(&@1, "unsupported: LONG VARBINARY type");
-YYERROR();
+// 片 38：`LONG VARBINARY`（MySQL 同义 MEDIUMBLOB；canonical 归一
+// MEDIUMBLOB）。
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::MediumBlob,
+    flen: -1,
+    decimal: -1,
+    unsigned: false,
+    zerofill: false,
+    binary: true,
+    elems: Vec::new(),
+    long_varchar: false,
+    offset: @1.first,
+});
 }
 
 TextType:
@@ -27500,6 +27949,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"TEXT" OptFieldLen
@@ -27525,6 +27975,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"MEDIUMTEXT"
@@ -27541,6 +27992,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"LONGTEXT"
@@ -27557,6 +28009,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 
@@ -27614,6 +28067,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"DATETIME" OptFieldLen
@@ -27648,6 +28102,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"TIMESTAMP" OptFieldLen
@@ -27682,6 +28137,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	"TIME" OptFieldLen
@@ -27716,6 +28172,7 @@ $$ = ast::Item::FieldType(ast::FieldType {
     zerofill: false,
     binary: false,
     offset: @1.first,
+    ..ast::FieldType::default()
 });
 }
 |	Year OptFieldLen FieldOpts
@@ -27729,9 +28186,36 @@ $$ = ast::Item::FieldType(ast::FieldType {
 // C: 		}
 // C: 		$$ = tp
 
-// DDL 类型片：`YEAR` 未译——显式拒绝（词法器已词法化 YEAR）。
-yyerror(&@1, "unsupported: YEAR type");
-YYERROR();
+// 片 38：`YEAR[(4)]` 直译（TypeYear；flen 保留 -1/4，canonical 重建；
+// 长度语义校验（YEAR(2) 等）留给上层——MySQL 语法层接受、执行层报 1818）。
+let v_year_len = match yyframe[(2) - 1].take_int() {
+    Some(n) => n,
+    None => {
+        yyerror(&@2, "unsupported: field length");
+        YYERROR();
+        -1
+    }
+};
+let v_year_opts: ast::Item = $3;
+let (v_year_unsigned, v_year_zerofill) = match v_year_opts.type_opt_flags() {
+    Some((u, z)) => (u, z),
+    None => {
+        yyerror(&@3, "unsupported: type option (UNSIGNED/SIGNED/ZEROFILL)");
+        YYERROR();
+        (false, false)
+    }
+};
+$$ = ast::Item::FieldType(ast::FieldType {
+    tp: ast::FieldTypeTp::Year,
+    flen: v_year_len,
+    decimal: -1,
+    unsigned: v_year_unsigned,
+    zerofill: v_year_zerofill,
+    binary: false,
+    elems: Vec::new(),
+    long_varchar: false,
+    offset: @1.first,
+});
 }
 
 FieldLen:
@@ -28007,21 +28491,28 @@ TextString:
 
 // C: 		$$ = &ast.TextString{Value: $1}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：ENUM/SET 元素字符串（`TextString.IsBinaryLiteral` 不建模；
+// 十六进制元素显式拒绝，不静默转字符串）。
+let v_ts_str: String = $1;
+$$ = ast::Item::Str(v_ts_str);
 }
 |	hexLit
 	{
 
 // C: 		$$ = &ast.TextString{Value: $1.(ast.BinaryLiteral).ToString(), IsBinaryLiteral: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：ENUM/SET 的十六进制元素暂不建模 `IsBinaryLiteral`，显式拒绝。
+yyerror(&@1, "unsupported: hex literal in ENUM/SET element");
+YYERROR();
 }
 |	bitLit
 	{
 
 // C: 		$$ = &ast.TextString{Value: $1.(ast.BinaryLiteral).ToString(), IsBinaryLiteral: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：位字面量词法层即拒绝（bit literal）；保留防御。
+yyerror(&@1, "unsupported: bit literal in ENUM/SET element");
+YYERROR();
 }
 
 TextStringList:
@@ -28030,14 +28521,41 @@ TextStringList:
 
 // C: 		$$ = []*ast.TextString{$1.(*ast.TextString)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：ENUM/SET 元素清单。
+let v_ts_item: ast::Item = $1;
+let v_ts_one = match v_ts_item {
+    ast::Item::Str(s) => s,
+    _ => {
+        yyerror(&@1, "unsupported: ENUM/SET element");
+        YYERROR();
+        String::new()
+    }
+};
+$$ = ast::Item::Strings(vec![v_ts_one]);
 }
 |	TextStringList ',' TextString
 	{
 
 // C: 		$$ = append($1.([]*ast.TextString), $3.(*ast.TextString))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：追加元素。
+let mut v_ts_list = match yyframe[(1) - 1].take_strings() {
+    Some(v) => v,
+    None => {
+        yyerror(&@1, "unsupported: ENUM/SET element list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_ts_item2: ast::Item = $3;
+match v_ts_item2 {
+    ast::Item::Str(s) => v_ts_list.push(s),
+    _ => {
+        yyerror(&@3, "unsupported: ENUM/SET element");
+        YYERROR();
+    }
+}
+$$ = ast::Item::Strings(v_ts_list);
 }
 
 StringName:
@@ -28182,6 +28700,7 @@ let v_refs = match v_ref_item {
         natural_join: false,
         straight_join: false,
         offset: yyflocs[(5) - 1].first,
+        explicit_parens: false,
     },
     ast::Item::Join(j) => j,
     _ => {
@@ -28284,6 +28803,7 @@ let v_refs = match v_refs_item {
         natural_join: false,
         straight_join: false,
         offset: yyflocs[(5) - 1].first,
+        explicit_parens: false,
     },
     _ => {
         yyerror(&@5, "unsupported: table references");
@@ -31122,14 +31642,41 @@ ValuesStmtList:
 
 // C: 		$$ = append([]*ast.RowExpr{}, $1.(*ast.RowExpr))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：`VALUES` 行清单（`RowStmt` 返回 `Expr::RowExpr`）。
+let v_vsl_item: ast::Item = $1;
+let v_vsl_row = match v_vsl_item {
+    ast::Item::Expr(ast::Expr::RowExpr(r)) => r,
+    _ => {
+        yyerror(&@1, "unsupported: VALUES row");
+        YYERROR();
+        ast::RowExpr::default()
+    }
+};
+(yyval).item = ast::Item::Rows(vec![v_vsl_row]);
 }
 |	ValuesStmtList ',' RowStmt
 	{
 
 // C: 		$$ = append($1.([]*ast.RowExpr), $3.(*ast.RowExpr))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：追加一行。
+let mut v_vsl_rows = match yyframe[(1) - 1].take_rows() {
+    Some(r) => r,
+    None => {
+        yyerror(&@1, "unsupported: VALUES row list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_vsl_item2: ast::Item = $3;
+match v_vsl_item2 {
+    ast::Item::Expr(ast::Expr::RowExpr(r)) => v_vsl_rows.push(r),
+    _ => {
+        yyerror(&@3, "unsupported: VALUES row");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::Rows(v_vsl_rows);
 }
 
 RowStmt:
@@ -31138,7 +31685,20 @@ RowStmt:
 
 // C: 		$$ = &ast.RowExpr{Values: $2.([]ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 38：`ROW(v1, v2, …)` 行（VALUES 语句专用；`RowValue` 返回
+// `Item::ExprList`）。offset 取 ROW 起点。
+let v_rs_vals = match yyframe[(2) - 1].take_expr_list() {
+    Some(v) => v,
+    None => {
+        yyerror(&@2, "unsupported: VALUES row");
+        YYERROR();
+        Vec::new()
+    }
+};
+(yyval).item = ast::Item::Expr(ast::Expr::RowExpr(ast::RowExpr {
+    values: v_rs_vals,
+    offset: @1.first,
+}));
 }
 
 /********************************************************************
@@ -32447,37 +33007,12 @@ DropQueryWatchStmt:
 // TODO(adapt)：原 epilogue 为消费者语言代码（已摘除至 grammar/mysql-tidb/adapted/parser_adapt.y.epilogue），按需手译。
 
 /* ---------------------------------------------------------------------------
- * JOIN 扩展片：上游 TiDB v8.5 语法之外/末尾追加的规则。
+ * JOIN/LATERAL 等末尾追加规则（保持既有规则用户规则号 yyn 不变）。
  *
- * 追加在文件末尾（而不是插在 TableFactor 原位置），使既有规则的用户规则号
- * （yyn）保持不变，账本无需整体平移。
- *
- * `FULL [OUTER] JOIN` 不在 TiDB v8.5 语法里，也不在 MySQL 26.10 语法里
- * （片 37 探针：MySQL 1064；`t1 FULL JOIN` 仅因 `FULL` 作裸表别名而偶然
- * 可解析为普通 JOIN，实际无 FULL JOIN）。`FULL` 是非保留字，本片在词法器
- * （`src/dialect/my/lexer.rs`）识别“表别名位置 + 紧跟 `[OUTER] JOIN`”并产出
- * 专用 token `fullJoin`，本规则据此显式报语法错误（span = FULL token）；
- * 其余位置的 `FULL` 仍是 `full`（非保留字，可作裸别名/列名、`MATCH FULL`
- * 与 `FULLTEXT` 均不受影响），反引号标识符不受影响。
+ * 片 38 起 `FULL` 恢复为普通非保留字（`t1 FULL JOIN t2 …` 即 MySQL 的
+ * `t1 AS full JOIN t2 …` 裸表别名路径，不再有 fullJoin 上下文 token/规则；
+ * `FULL OUTER` 与 ON 条件之后的 `FULL JOIN` 由正常语法错误拒绝）。
  * ------------------------------------------------------------------------- */
-
-JoinTable:
-	TableRef fullJoin OuterOpt "JOIN" TableRef "ON" Expression
-	{
-
-// 片 37 MySQL 对齐：MySQL 26.10 无 FULL [OUTER] JOIN 语法（1064）；原
-// adapt 扩展收紧为语法拒绝（span = FULL token）。`FULL` 作为普通非保留
-// 字别名/表名（`t1 full`、`AS full`）、`MATCH FULL`、`FULLTEXT` 不受影响。
-  yyerror(&@2, "syntax error: FULL [OUTER] JOIN is not supported by MySQL");
-  YYERROR();
-}
-|	TableRef fullJoin OuterOpt "JOIN" TableRef "USING" '(' ColumnNameList ')'
-	{
-
-// 片 37 MySQL 对齐：MySQL 26.10 无 FULL [OUTER] JOIN（USING 形态同拒）。
-  yyerror(&@2, "syntax error: FULL [OUTER] JOIN is not supported by MySQL");
-  YYERROR();
-}
 
 TableFactor:
 	/* MySQL 8 的 LATERAL 派生表；TiDB v8.5 parser.y 全文（含 hint 语法）
@@ -32489,13 +33024,42 @@ TableFactor:
 	"LATERAL" SubSelect TableAsNameOpt
 	{
 
-  yyerror(&@1, "unsupported: LATERAL derived table");
-  YYERROR();
+// 片 38：`LATERAL (SELECT …) [AS] alias` 派生表（MySQL `derived_table:
+// LATERAL table_subquery opt_table_alias`；TableSource.lateral 记录）。
+let v_lat_expr: ast::Expr = $2;
+let v_lat_sub = match v_lat_expr {
+    ast::Expr::SubqueryExpr(s) => s,
+    _ => {
+        yyerror(&@2, "unsupported: LATERAL derived table");
+        YYERROR();
+        ast::SubqueryExpr {
+            query: Box::new(ast::ResultSetNode::Select(Box::new(ast::SelectStmt::default()))),
+            offset: @2.first,
+        }
+    }
+};
+let v_lat_alias_item: ast::Item = $3;
+let v_lat_as_name = match v_lat_alias_item {
+    ast::Item::Str(s) => s,
+    ast::Item::Empty => String::new(),
+    _ => {
+        yyerror(&@3, "unsupported: derived table alias");
+        YYERROR();
+        String::new()
+    }
+};
+$$ = ast::Item::TableSource(ast::TableSource {
+    source: v_lat_sub.query,
+    as_name: v_lat_as_name,
+    lateral: true,
+    offset: @1.first,
+});
 }
 |	"LATERAL" '(' TableRefs ')' TableAsNameOpt
 	{
 
-  yyerror(&@1, "unsupported: LATERAL derived table");
+// MySQL 只允许 LATERAL 后接 table_subquery；`LATERAL (t1)` 是 1064。
+  yyerror(&@1, "syntax error: LATERAL requires a subquery");
   YYERROR();
 }
 |	/* 表函数（`FROM f()` / `FROM f(args)`，如 MySQL 8 的 JSON_TABLE）
@@ -32513,4 +33077,102 @@ TableFactor:
 
   yyerror(&@1, "unsupported: table function in FROM");
   YYERROR();
+}
+
+
+/* ---------------------------------------------------------------------------
+ * 片 38：MySQL 剩余 oracle 缺口（gap=22）——UDF 实参别名 / INTERVAL 函数 /
+ * WITH CHECK OPTION。
+ *
+ * 追加在文件末尾（而非插在原位置），保持既有规则用户规则号（yyn）不变。
+ * ------------------------------------------------------------------------- */
+
+UdfExpr:
+	Expression
+	{
+
+// 片 38：MySQL functional `udf_expr: expr select_alias`；无别名时只是普通
+// 表达式（`<expr>` → `<item>` 需显式搬运，不能依赖骨架默认整 union 克隆）。
+let v_udf_plain: ast::Expr = $1;
+(yyval).item = ast::Item::Expr(v_udf_plain);
+}
+|	Expression Identifier
+	{
+
+// 片 38：裸别名 `foo(a b)`（MySQL `select_alias: ident`）。
+let v_udf_e1: ast::Expr = $1;
+let v_udf_a1: String = $2;
+(yyval).item = ast::Item::Expr(ast::Expr::UdfExpr(ast::UdfExpr {
+    expr: Box::new(v_udf_e1),
+    as_name: v_udf_a1,
+    explicit_as: false,
+    offset: @1.first,
+}));
+}
+|	Expression "AS" Identifier
+	{
+
+// 片 38：显式 `AS` 别名 `foo(a AS b)`。
+let v_udf_e2: ast::Expr = $1;
+let v_udf_a2: String = $3;
+(yyval).item = ast::Item::Expr(ast::Expr::UdfExpr(ast::UdfExpr {
+    expr: Box::new(v_udf_e2),
+    as_name: v_udf_a2,
+    explicit_as: true,
+    offset: @1.first,
+}));
+}
+
+UdfExprList:
+	UdfExpr
+	{
+
+// 片 38：普通函数（`FunctionCallGeneric`）的 UDF 实参表。
+let v_udfl_item: ast::Item = $1;
+match v_udfl_item {
+    ast::Item::Expr(e) => (yyval).item = ast::Item::ExprList(vec![e]),
+    _ => {
+        yyerror(&@1, "unsupported: function argument");
+        YYERROR();
+    }
+}
+}
+|	UdfExprList ',' UdfExpr
+	{
+
+let mut v_udfl_args = match yyframe[(1) - 1].take_expr_list() {
+    Some(v) => v,
+    None => {
+        yyerror(&@1, "unsupported: function argument list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_udfl_item2: ast::Item = $3;
+match v_udfl_item2 {
+    ast::Item::Expr(e) => v_udfl_args.push(e),
+    _ => {
+        yyerror(&@3, "unsupported: function argument");
+        YYERROR();
+    }
+}
+(yyval).item = ast::Item::ExprList(v_udfl_args);
+}
+
+UdfExprListOpt:
+	%empty
+	{
+
+// 片 38：`f()` 空实参表。
+(yyval).item = ast::Item::ExprList(Vec::new());
+}
+|	UdfExprList
+
+ViewCheckOption:
+	"WITH" "CHECK" "OPTION"
+	{
+
+// 片 38：MySQL `WITH [CASCADED|LOCAL] CHECK OPTION` 的省略形态等价于
+// CASCADED（上游 model.CheckOptionCascaded）。
+$$ = ast::Item::ViewCheckOption(ast::ViewCheckOption::Cascaded);
 }

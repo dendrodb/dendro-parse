@@ -169,18 +169,18 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（DDL 剩余 + 变量/参数片实测）：
-  `7304ecc8d4c782af129a7907e1ab4db0d3f25b6070e20d656b97b68254166ff6`，
-  生成物 **63,357 行**，`grep -c "TODO(adapt)"` = **1,238**，
-  `grep -c "yyerror("` = **682**（带 `unsupported: ` 前缀 **677**），
-  `grep -cE '^\s+[0-9]+ => \{ //'`（动作臂行数）= **1,989**。
-  （聚合/窗口剩余 + JOIN 剩余片后 hash 为
-  `e63925aa…` / 62,519 行 / 1,287 / 651 / 646 / 1,989；本片把 49 个
-  `TODO(adapt)` 桩直译（31）或转显式拒绝（18），并把 20 个既有纯拒绝臂
-  转直译（含 `VALUES (DEFAULT)`、`PARTITION (…)`、帧/LIMIT 的 `?`、
-  ALTER 族 10 臂、`USING BTREE/HASH`、视图修饰 5 臂）→ `yyerror(` 净 +31
-  （新纯拒绝臂 18 + 新直译臂内的载荷防御校验 + 原 reject 消费位改防御
-  match）。`TODO(adapt)` 净 −49；动作臂数不变（无新产生式）。）
+- 同路径连续两次生成 **sha256 相同**（片 38 实测）：
+  `12a10036098633352e165df921a65726d5c7af076cd0f538c86cfee291202103`，
+  生成物 **142,742 行**，`grep -c "TODO(adapt)"` = **1,071**，
+  `grep -c "yyerror("` = **800**（带 `unsupported: ` 前缀 **765**）；
+  PA9 起生成物为每臂 `fn yyaction_N` 子函数形态，`grep -c '^fn yyaction_'`
+  = **2,002**（无 `=> { //` 行）。片 38 变动：`TODO(adapt)` 1,083 → 1,071
+  （−12：DATE_ADD/ADDDATE/SUBDATE 3 臂、TextString/TextStringList 4 臂、
+  BitValueType 1 臂、OptVectorElementType 相关/类型桩等），新增 4 条产生式
+  （`UdfExpr` ×3、`UdfExprList` ×2 中空表新臂 + `ViewCheckOption` WITH CHECK
+  OPTION 1 臂 → 规则数 +6、动作子函数 1,997 → **2,002**，−2 删除 fullJoin
+  两臂 + 7 新动作臂）；grammar `yyerror(` 784 → **798**。历史基线：
+  片 37 为 141,991 行 / sha256 `4b97c182…` / 1,083 / 784 / 1,997。
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -1379,6 +1379,54 @@ adapted grammar `yyerror(` 759 → **784**（+25；新增拒绝动作/纯拒绝�
 GroupByItem 方向 1 + JoinTable fullJoin 2 + SimpleExpr 聚合 FILTER 1）；
 其余为动作内防御性拒绝 23 处（IF 12 + 优先级 6 + DISTINCT 4 + setop 1）。
 
+
+### 3.20 MySQL 剩余 oracle 缺口片（2026-12-15 第三十八片，gap=22 → 0）
+
+片 38 把 `tests/my_oracle_align.rs` 中 22 条「MySQL 26.10 语法接受
+（ok/exec-error/prepare-valid）但本仓拒绝」的缺口逐族转正；对齐终态
+**total=667 · 双接受=629 · 双拒绝=35（generic=35 / exact=0 / mismatch=0）·
+prepare-valid=3（本仓接受 3 / 缺口 0）· 本仓缺口=0 · 硬错位=0**。MySQL
+行为边界全部经 `scripts/mysql-probe.sh`（mysql:latest = 26.10.0）逐族探针
+确认，只读参考 MySQL 官方 `sql/sql_yacc.yy` 的行为，不复制 GPLv2 产生式；
+语法保持 TiDB v8.5 派生。
+
+| 族 | MySQL 26.10 探针边界 | 本片实现（parser_adapt.y / lexer / ast / unparse） |
+|---|---|---|
+| FULL JOIN（2） | 无 `FULL [OUTER] JOIN` 语法；`t1 FULL JOIN t2 [ON…|USING (…)]` 因 `FULL` 是裸表别名而接受（等价 `t1 AS full JOIN t2`；`t1 FULL JOIN t2` 无 ON 也接受）；`t1 FULL OUTER JOIN …` 与 `t1 JOIN t2 ON … FULL JOIN t3 …` 是 1064；`MATCH FULL`/`FULLTEXT`/`SELECT full`/`AS full` 仍可用 | 移除片 37 的 `fullJoin` 上下文 token/2 条 `JoinTable` 拒绝规则/词法特判；`FULL` 回到普通非保留字（`UnReservedKeyword`）经 `TableAsName` 别名路径解析，AST 是 `CrossJoin` + `TableSource.as_name="full"`（不是 `JoinType::FullJoin`）；`FULL OUTER` 与条件后 `FULL JOIN` 自然报 Syntax。canonical 按别名语义输出 `AS `FULL`` / `AS `full``（与既有别名规则一致） |
+| 模式限定函数（1） | `SELECT db.f(1)` 接受（执行层 1305 函数不存在）；`db.f(a b)` 语法拒绝（`ExpressionList` 非 UDF 实参） | `FunctionCallGeneric: Identifier '.' Identifier '(' ExpressionListOpt ')'` 直译 `FuncCallExpr{schema:db, fn_name:f, args}`；`Tp` 用 `ast::is_keyword_function_name` 近似 TiDB `isInTokenMap`（`db.COALESCE` 等 Keyword，`db.f` Generic）；canonical `db.f(1)` |
+| 函数实参别名 `foo(VARIADIC a)`（1） | 接受原因是 MySQL `udf_expr: expr select_alias`：`VARIADIC` 是表达式列名、`a` 是裸实参别名（错误 1584 是 stored function 参数数）；`foo(a b)`/`foo(a AS b)` 亦接受；聚合/关键字函数/`db.foo(a b)` 不接受 | 词法层删除 `VARIADIC` 实参位置拒绝；`FunctionCallGeneric` 改接 `UdfExprListOpt`（新非终结符 `UdfExpr`/`UdfExprList`/`UdfExprListOpt`，追加在文件末尾保持既有 yyn）；新 AST `Expr::UdfExpr(UdfExpr{expr, as_name, explicit_as, offset})`；canonical `expr alias` / `expr AS alias` 保形（`foo(VARIADIC a)` 逐字节重建）；聚合/关键字函数路径不变，`db.f(a b)` 仍 Syntax |
+| 限定通配符（1） | `SELECT t.* FROM t`（及 `db.t.*`）接受 | `Field: Identifier '.' '*';` / `Identifier '.' Identifier '.' '*'` 直译 `WildCardField{schema,table}`；canonical 复用既有 `field_sql` |
+| `VALUES ROW(…)` 语句（1） | `VALUES ROW(1)`、`VALUES ROW(1), ROW(2)`、作为 `UNION` 操作数及 `ORDER BY/LIMIT` 接受；`VALUES (1)` 是 1064 | `RowStmt`/`ValuesStmtList` 直译（新 `Item::Rows(Vec<RowExpr>)`），`SelectStmt` 增 `lists: Vec<RowExpr>`；`SelectStmt: "VALUES" …` 构造 `Kind=Values` + 通配 `Fields` + `lists` + `order_by/limit`；canonical `VALUES ROW(...) [, ROW(...)] [ORDER BY …] [LIMIT …]` |
+| 括号表引用（1） | `SELECT * FROM (t1)` / `((t1))` / `(t1, t2)` / `(t1 JOIN t2 ON TRUE)` 接受；`(t1) AS a` / `(t1) a` 是 1064（MySQL 括号表引用无别名位） | `TableFactor: '(' TableRefs ')'` 直译并置 `Join.explicit_parens=true`（AST 上游同名字段）；`join_sql` 在外层包裹括号，canonical `(t1)`/`(t1, t2)`/`(t1 JOIN t2 ON TRUE)`；`((t1))` 归一单层括号；`(t1) AS a` 语法无别名位 → Syntax |
+| LATERAL 派生表（2） | `FROM LATERAL (SELECT 1) d`、`JOIN LATERAL (SELECT 1) d ON TRUE`、`FROM t1, LATERAL (…) d` 语法接受（无别名执行层 1248）；`LATERAL (t1) d` 是 1064 | `TableFactor: "LATERAL" SubSelect TableAsNameOpt` 直译，`TableSource.lateral=true`（adapt 字段）；canonical 对 LATERAL 输出 `LATERAL (query) [bare_alias]`（省略 AS 以匹配 MySQL/corpus 拼写）；`LATERAL '(' TableRefs ')'` 保留 Syntax 拒绝 |
+| `COLLATE` 表达式（1） | `SELECT a COLLATE utf8_bin` 接受；右侧为标识符或字符串（`'utf8_bin'` 归一 bare），数字/`NULL` 是 1064；可链式 | `SimpleExpr "COLLATE" CollationName` 直译 `Expr::SetCollationExpr{expr, collate, offset}`；unparse 按高优先级左操作数括号化（`(a + b) COLLATE …`），字符串右侧 canonical 去引号；`a + b COLLATE utf8_bin` AST 同构往返 |
+| DDL 类型族（7） | 接受 `ENUM('a','b')`/`SET('a','b')`（空 `ENUM()` 1064）、`JSON`、`BIT[(n)]`（`BIT(0)` 执行层 3013）、`YEAR[(4)]`（`YEAR(2)` 执行层 1818）、`VECTOR[(n)]`、`LONG VARCHAR`/`LONG`/`LONG VARBINARY`；`CAST(a AS VECTOR(3))` 是 1064（本仓保持显式 Unsupported）、`CAST(a AS JSON)` 保持既有接受、`CAST(a AS BIT)` 仍拒 | `FieldType` 增 `elems: Vec<String>`、`long_varchar: bool`；`FieldTypeTp` 增 `Enum/Set/Bit/Vector`；`TextString/TextStringList` 直译；`BitValueType` 直译（未指定长度归一 flen=1）；ENUM flen=max 元素长、SET flen=sum+count−1，BINARY 选项置 binary、charset 载荷显式拒绝；JSON（decimal=0）；YEAR 保留 flen（-1/4，canonical 重建）；VECTOR flen 保留；`LONG VARCHAR` 映射 MediumBlob 且保留拼写，`LONG`→MEDIUMTEXT、`LONG VARBINARY`→MEDIUMBLOB；词法器新增 `LONG`（保留字）token；canonical 各型逐字节复原 |
+| VIEW CHECK OPTION（1） | `CREATE VIEW v AS SELECT 1 WITH CASCADED|LOCAL|CHECK OPTION` 均语法接受（执行层 1368）；无 WITH 的 `CHECK OPTION` 1064 | 词法器补 `CASCADED`、`OPTION` token；`ViewCheckOption` 追加 `"WITH" "CHECK" "OPTION"` 臂（`CheckOptionCascaded`）；canonical `WITH CASCADED CHECK OPTION`/`WITH LOCAL CHECK OPTION`，省略 CASCADED 归一为 CASCADED |
+| DATE_ADD / ADDDATE / INTERVAL 括号（3） | `DATE_ADD(a, INTERVAL 1 DAY)`、`DATE_SUB` 同形接受；`DATE_ADD(a, 1)`/`DATE_SUB(a, 1)` 1064；`ADDDATE(a, 1)`/`SUBDATE(a, 1)` 接受（默认 DAY 简写）且 `ADDDATE(a, INTERVAL 1 HOUR)` 接受；`d + INTERVAL (1 + 2) HOUR` 接受（括号化数量） | `FunctionCallNonKeyword` 的 MultiForms 2 参/带 INTERVAL 与 DateArith INTERVAL 3 臂直译（`FuncCallExpr` `interval_op=false`）；`FuncCallExpr` 增 `interval_op` 区分运算符拼写（`d + INTERVAL …` = true）与函数拼写；canonical `DATE_ADD(a, INTERVAL 1 DAY)` / `ADDDATE(a, 1)` / `ADDDATE(a, INTERVAL 1 HOUR)` / `d + INTERVAL (1 + 2) HOUR`；`SimpleExpr: FunctionCallNonKeyword` 由无条件拒绝改为 Empty 防御转发；`INTERVAL` 从 `FunctionNameConflict` 移除（单参 `INTERVAL(…)` 不再抢占，`INTERVAL (1+2) HOUR` 回到日期算术；多参 `INTERVAL(N,N1,…)` 函数仍 Syntax 拒绝，见 §10） |
+| `GROUP_CONCAT … OVER`（1） | `SELECT GROUP_CONCAT(a ORDER BY b) OVER (ORDER BY c) FROM t`、`GROUP_CONCAT(a) OVER (…)`、`DISTINCT`/`SEPARATOR` 形态语法接受（执行层 1235 尚不支持作为窗口函数）；`SUM(a ORDER BY b) OVER …` 1064 | `SumExpr` 的 GROUP_CONCAT `OptWindowingClause` 分支由拒绝转 `WindowFuncExpr`；`WindowFuncExpr` 增 `order: Option<OrderByClause>`（adapt 扩展，保存聚合内 ORDER BY）；unparse 抽出 `group_concat_core_sql` 供聚合/窗口共用（末位实参为 separator，缺省 `,` 省略，order 渲染在 SEPARATOR 前），canonical 逐字节重建 |
+
+**测试/语料**：新增 `tests/my_oracle_gaps38_roundtrip.rs`（11 用例：22 条原句
+全部 parse + canonical 稳定、各族正例 AST 形状/字节位置/往返、负例
+`FULL OUTER`/条件后 FULL JOIN/`(t1) AS a`/`LATERAL (t1)`/`COLLATE 1`/
+`DATE_ADD(a, 1)`/`VALUES (1)`/`ENUM()`/`CAST VECTOR`/`GROUP_CONCAT SUM
+ORDER BY` 等拒绝面）；更新 12 个既有 MySQL golden 的旧拒绝断言为新正例或
+保留拒绝面。`my_corpus` 667 distinct：checked 610 → **630**，gaps 57 → **37**
+（22 条 oracle gap 全部转解析接受；其中 20 条 canonical 进 checked，2 条
+`FULL JOIN` 原句按 MySQL 别名语义 canonical 为 `AS `FULL`` 进入
+`not-canonical` gap，故 checked +20 / gaps −20；align 统计本仓缺口=0）。
+`tests/corpus/my_oracle.json` 667 条快照未改（语句语义/verdict 保持）。
+
+**统计**（实测）：`TODO(adapt)` 1,083 → **1,071**（−12）；`parser_gen.rs`
+**142,742 行**，sha256 **`12a10036098633352e165df921a65726d5c7af076cd0f538c86cfee291202103`**
+（`scripts/regen.sh --check my` 字节一致）；grammar `yyerror(` 784 → **798**；
+`yyaction_*` 动作子函数 1,997 → **2,002**（新 4 条规则/7 动作臂，删 2 条
+fullJoin 规则；生成物 `yyerror(` 800，`unsupported: ` 前缀 765）；纯拒绝动作
+函数按生成物实测 182 → **165**（−17：19 臂转直译/删除 + TextString hex/bit
+2 新防御臂）。全量门禁
+`bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse
+--no-fail-fast'` **85 套件 + doc-tests（86 测试目标）全绿：885 通过 / 0 失败 /
+17 ignored**；`my_oracle_align` 输出本仓缺口=0、硬错位=0、mismatch=0。
+
 ## 4. 已直译账本（590 臂 = 上片 539 + DDL 剩余 + 变量/参数片 51）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
@@ -2102,6 +2150,23 @@ DML/查询杂项片：19 条原纯拒绝臂与 6 个原 `TODO(adapt)` 桩转直�
 移除 derived-table-alias 1 处；纯拒绝 148 → 146（帧 `INTERVAL` 2 臂转
 直译；帧 `?` 2 臂保留纯拒绝），防御 487 → 502。
 
+### 4.38 片 38 新增/改动规则（yyn 取生成物动作分派注释）
+
+| yyn | 产生式 | 说明 |
+|---|---|---|
+| 744 / 745 | `Field: Identifier '.' '*'` / `Identifier '.' Identifier '.' '*'` | 限定通配符直译（原纯拒绝两臂） |
+| 1432 | `SimpleExpr: FunctionCallNonKeyword` | 由纯拒绝改为 Empty 防御转发（日期函数族） |
+| 1437 | `SimpleExpr: SimpleExpr "COLLATE" CollationName` | 表达式 COLLATE 直译 |
+| 1537–1539 | `FunctionCallNonKeyword` 的 `DATE_ADD/DATE_SUB/ADDDATE/SUBDATE` 3 臂 | 日期函数形态直译（interval_op=false） |
+| 1601–1602 | `FunctionCallGeneric: "identifier" '(' UdfExprListOpt ')'` / `Identifier '.' Identifier '(' ExpressionListOpt ')'` | 普通函数参数改 UDF 实参表；模式限定函数直译 |
+| 1722 | `SelectStmt: "VALUES" …` | VALUES 语句直译 |
+| 1799 | `TableFactor: '(' TableRefs ')'` | 括号表引用（explicit_parens） |
+| 2946–2947 | `TableFactor: "LATERAL" SubSelect …` / `"LATERAL" '(' TableRefs ')' …` | LATERAL 派生表 / 非法形态 Syntax 拒绝 |
+| 2950–2955 | 新 `UdfExpr` ×3、`UdfExprList` ×2、`UdfExprListOpt: %empty` | UDF 实参别名（追加于文件末尾） |
+| 2957 | `ViewCheckOption: "WITH" "CHECK" "OPTION"` | VIEW CHECK OPTION 省略 CASCADED 形态 |
+
+（注：行号为生成物 `// ...: <规则>` 注释附近可核；新规则追加在文件末尾以保持上片 yyn 稳定；fullJoin 两条旧规则已删除。）
+
 ## 5. 显式拒绝臂（151 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
@@ -2126,6 +2191,16 @@ filterKwd …`（聚合 FILTER 由 adapt 直译转 Syntax，`SimpleExpr` 纯拒�
 `INSERT HIGH_PRIORITY/DELAYED`、`REPLACE DELAYED`、`UPDATE/DELETE
 LOW_PRIORITY`、`SUM/AVG/COUNT/MIN/MAX/GROUP_CONCAT DISTINCT`、`STDDEV
 (ALL)/方差族 ALL` 不在拒绝面。
+
+**第三十八片（oracle gap=22 转正）更新**：按生成物纯拒绝动作函数实测
+（动作体仅 `yyerror+YYERROR`）182 → **165**（−17）：19 臂转直译/删除
+（`Field` 限定通配符 2、`SimpleExpr` COLLATE 1、`FunctionCallNonKeyword`
+转发 1、`SelectStmt` VALUES 1、`TableFactor` 括号表引用 1 + LATERAL 1、
+`FunctionCallGeneric` 模式限定函数 1、`JoinTable` fullJoin 2 删除、DDL 类型
+BIT/ENUM/SET/JSON/LONG/LONG VARCHAR/VECTOR/YEAR/LONG VARBINARY
+9）；新增 2 个纯拒绝防御臂（`TextString` 的 hex/bit 元素字面量，均
+`unsupported:` 前缀；`LATERAL '(' TableRefs ')'` 保留 Syntax 纯拒绝）。
+新增/改动动作的防御性拒绝与语法拒绝均带精确 span，不静默。
 
 | LHS | 臂数 | yyn | 消息 |
 |---|---|---|---|
@@ -2357,6 +2432,12 @@ DDL 剩余 + 变量/参数片：144 臂 = 146 − 20（转直译：`PARTITION (�
 为生成器骨架/合并臂口径。防御性拒绝由 487 处增至 **502** 处（本片动作内
 新增 16 处校验——位聚合 OVER 6 + 方差族 DISTINCT/OVER 8 + 帧的 TimeUnit
 载荷 2——移除 derived-table-alias 1 处）。
+
+**片 38 实测（生成物口径）**：`parser_gen.rs` **142,742 行**，sha256
+`12a10036098633352e165df921a65726d5c7af076cd0f538c86cfee291202103`；
+`TODO(adapt)` **1,071**（1,083 → −12）；生成物 `yyerror(` **800**
+（`unsupported: ` 前缀 765）；`yyaction_*` 动作子函数 **2,002**；grammar
+`yyerror(` **798**。历史统计中的 `1,997`/`1,083`/`784` 为片 37 口径。
 
 16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -2602,6 +2683,15 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 | `?` / `@var` / `@@var` / `:=` | `paramMarker` / `singleAtIdentifier`、`doubleAtIdentifier`（词法支持引号名） / `assignmentEq` | `?` 直出；`@`/`@@` 整词一个 token（`@@` 含 `.` 链，如 `@@session.sql_mode`），载荷为含 `@` 的原文（动作剥前缀并 Lower）；`:=` 直出（裸 `:` 语法错误） | `SELECT @a`/`@@x`/`?` 与 `SET @a = 1`/`SET @@x = 1` 可达；引号变量名 `@'…'`/`` @`…` `` 显式 Unsupported（上游词法支持——`DEFINER = 'root'@'localhost'` 场景；本片不镜像 quoting 语义） |
 | `/*+ … */` | optimizer hint（`hintComment` token + hint 语法） | 显式 Unsupported（span = 整个注释） | 第十八片前按普通注释**静默跳过**（丢语义）；本片起拒绝。`/*! … */` 仍按普通注释跳过（既有偏差） |
 
+**片 38 词法更新**：移除 `FULL JOIN` 上下文 token（`fullJoin` 不再产出/
+声明；`FULL` 回归普通 `full` 非保留字，别名路径交给语法）；移除
+`VARIADIC` 实参位置 Unsupported（按普通标识符放行，由 UDF 实参别名语法
+处理）；新增 `CASCADED`、`OPTION`（保留字）、`LONG`（保留字）关键字映射；
+`INTERVAL` 不再作为 `FunctionNameConflict`（单参 `INTERVAL(…)` 不再抢占
+`INTERVAL (expr) unit` 日期算术；多参 `INTERVAL(N,N1,…)` 函数为已知语法
+拒绝）。canonical `KEYWORDS` 反引号集合新增 `LONG`/`OPTION`/`CASCADED`；
+`fullJoin` 词法判定说明作废（见 §3.20）。
+
 ## 8. unparse 覆盖矩阵（`my::unparse`）
 
 | AST 形态 | 重建 | 备注 |
@@ -2689,6 +2779,19 @@ canonical 形式（＝ unparse 输出）。带尾分号、双引号字符串、�
 `LIMIT n OFFSET m`、`COUNT(1)`、小写关键字等非 canonical 输入只保证值/结构等价，
 位置可能随空白/拼写长度变化。
 
+**片 38 unparse 增量**：限定通配符 `t.*`/`db.t.*`（既有 `field_sql` 复用）；
+`SetCollationExpr` 输出 `expr COLLATE name`（低优先级左操作数括号化）；
+`UdfExpr` 输出 `expr alias` / `expr AS alias`（`foo(VARIADIC a)` 原样）；
+`VALUES` SelectStmt 输出 `VALUES ROW(v,…) [, ROW(…)] [ORDER BY] [LIMIT]`；
+`Join.explicit_parens` 在 `join_sql` 外层包 `(…)`；`TableSource.lateral`
+输出 `LATERAL (query) [bare_alias]`；`DATE_ADD/DATE_SUB` 依
+`FuncCallExpr.interval_op` 在 `expr ± INTERVAL …` 与
+`DATE_ADD(expr, INTERVAL …)` 间选择，`ADDDATE/SUBDATE` DAY 简写输出两参；
+`GROUP_CONCAT` 窗口复用 `group_concat_core_sql`（`WindowFuncExpr.order`）；
+DDL 类型 `ENUM/SET/JSON/BIT/YEAR/INT/VECTOR/LONG VARCHAR` canonical 输出，
+`LONG`/`LONG VARBINARY` 归一 `MEDIUMTEXT`/`MEDIUMBLOB`；VIEW
+`WITH CHECK OPTION` 归一 `WITH CASCADED CHECK OPTION`。
+
 ## 9. 验证清单
 
 ```bash
@@ -2727,20 +2830,17 @@ grep -cE '^\s+[0-9]+ => \{ //' src/dialect/my/parser_gen.rs  # 1,989
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
-2026-12-13 实测（聚合/窗口剩余 + JOIN 剩余片后）：`my_lexer` 14 例、
-`my_select_roundtrip` 8 例、`my_where_roundtrip` 12 例、
-`my_order_limit_roundtrip` 7 例、`my_join_roundtrip` 10 例、
-`my_group_agg_roundtrip` 7 例、`my_setop_roundtrip` 8 例、
-`my_dml_roundtrip` 11 例、`my_expr_roundtrip` 10 例、
-`my_ddl_roundtrip` 12 例、`my_case_cast_roundtrip` 14 例、
-`my_compose_roundtrip` 15 例、`my_join_using_upsert` 11 例、
-`my_window_roundtrip` 7 例、`my_dml_misc_roundtrip` 11 例、
-`my_arith_cast_roundtrip` 13 例、`my_agg_join_rest_roundtrip` 10 例
-（本片新增）；
-`dendro-parse` 全量（含既有 PG/SQLite）全绿。
-生成物 **62,519 行**，sha256 `e63925aa…`（两次生成同 hash）。
-语料：`tests/corpus/my_compat.txt` 579 distinct，checked **544**，gaps **35**
-（`my_compat.gaps` 快照）。
+2026-12-15 实测（片 38 后）：新增 `my_oracle_gaps38_roundtrip` 11 例；
+`my_oracle_align` 1 例（total=667 / 双接受 629 / 双拒绝 35 / prepare-valid
+3 / 本仓缺口 0 / 硬错位 0）；`my_corpus` 1 例（667 distinct，checked **630**，
+gaps **37**）；全量 `cargo test -p dendro-parse --no-fail-fast` **85 套件 +
+doc-tests（86 测试目标）全绿：885 通过 / 0 失败 / 17 ignored**。
+生成物 **142,742 行**，sha256
+`12a10036098633352e165df921a65726d5c7af076cd0f538c86cfee291202103`
+（`scripts/regen.sh --check my` 字节一致；连续两次同 hash）。
+语料：`tests/corpus/my_compat.txt` 667 distinct，checked **630**，gaps **37**
+（`my_compat.gaps` 快照；22 条 oracle gap 全部解析接受，2 条 FULL JOIN
+原句按别名 canonical 进入 `not-canonical` gap）。
 
 ## 10. 下一片建议与阻塞
 

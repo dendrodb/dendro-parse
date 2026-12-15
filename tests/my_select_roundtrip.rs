@@ -97,7 +97,7 @@ fn slice_five_required_shapes() {
     assert!(j.on.is_none());
     assert_eq!(j.tp, dendro_parse::dialect::my::ast::JoinType::CrossJoin);
     match j.left.as_deref().expect("left") {
-        ResultSetNode::TableSource(TableSource { source, as_name, offset }) => {
+        ResultSetNode::TableSource(TableSource { source, as_name, offset, .. }) => {
             assert_eq!(
                 source.as_ref(),
                 &ResultSetNode::TableName(TableName {
@@ -262,9 +262,9 @@ fn explicit_unsupported_paths() {
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
         // WHERE 表达式片已直译比较/AND-OR-NOT/括号；窗口/关键字函数片起
-        // `IS [NOT] TRUE/FALSE/UNKNOWN` 也已直译（见 my_window_roundtrip）。
-        // 下列仍是显式拒绝。
-        ("SELECT t.* FROM t", "qualified wildcard (t.*)", 7, 8),
+        // `IS [NOT] TRUE/FALSE/UNKNOWN` 也已直译（见 my_window_roundtrip）；
+        // 片 38 起限定通配符 `t.*` 已直译（正例见
+        // `tests/my_oracle_gaps38_roundtrip.rs`）。下列仍是显式拒绝。
         ("ADMIN SHOW PLACEMENT", "TiDB-specific statement ADMIN", 0, 5),
         ("SPLIT TABLE t", "TiDB-specific statement SPLIT", 0, 5),
     ] {

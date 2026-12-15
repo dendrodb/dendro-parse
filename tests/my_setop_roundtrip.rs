@@ -420,36 +420,10 @@ fn negative_syntax_spans() {
 }
 
 #[test]
-fn explicit_rejects_for_union_adjacent_forms() {
-    // (SQL, 产生式名, span start, span end)
-    for (sql, production, start, end) in [
-        // TABLE 语句自 DML/查询杂项片起支持（见
-        // `tests/my_dml_misc_roundtrip.rs`）；VALUES（表值构造）语句
-        // （含作为集合运算操作数）仍显式拒绝。
-        ("VALUES ROW(1)", "VALUES statement", 0, 6),
-        (
-            "VALUES ROW(1) UNION VALUES ROW(2)",
-            "VALUES statement",
-            0,
-            6,
-        ),
-        (
-            "SELECT 1 UNION VALUES ROW(1)",
-            "VALUES statement",
-            15,
-            21,
-        ),
-    ] {
-        match parse(sql) {
-            Err(ParseError::Unsupported { production: got, span }) => {
-                assert_eq!(got, production, "wrong production for {sql:?}");
-                assert_eq!(
-                    (span.start.offset, span.end.offset),
-                    (start, end),
-                    "wrong span for {sql:?}: {span:?}"
-                );
-            }
-            other => panic!("expected Unsupported for {sql:?}, got {other:?}"),
-        }
-    }
+fn values_row_and_union_adjacent_forms_are_translated() {
+    // 片 38：`VALUES ROW(…)` 独立语句及作为集合运算操作数直译。
+    assert_roundtrip("VALUES ROW(1)");
+    assert_roundtrip("VALUES ROW(1), ROW(2)");
+    assert_roundtrip("VALUES ROW(1) UNION VALUES ROW(2)");
+    assert_roundtrip("SELECT 1 UNION VALUES ROW(1)");
 }

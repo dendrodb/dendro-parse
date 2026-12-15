@@ -96,6 +96,10 @@ impl YySymType {
         self.item.take_expr_list()
     }
     #[inline]
+    pub fn take_rows(&mut self) -> Option<Vec<RowExpr>> {
+        self.item.take_rows()
+    }
+    #[inline]
     pub fn take_table_name(&mut self) -> Option<TableName> {
         self.item.take_table_name()
     }
@@ -245,6 +249,67 @@ impl YySymType {
     }
 }
 
+/// MySQL 关键字函数名（`FunctionNameConflict`/`FunctionNameOptionalBraces`/
+/// `FunctionNameDatetimePrecision`/`FunctionNameDateArithMultiForms` 等）判定；
+/// 供模式限定函数 `db.f(...)` 的 `FuncCallExprType` 选择（镜像 TiDB
+/// `isInTokenMap` 的函数名子集）。大小写不敏感。
+pub fn is_keyword_function_name(name: &str) -> bool {
+    let u = name.to_ascii_uppercase();
+    matches!(
+        u.as_str(),
+        "ASCII"
+            | "CHARSET"
+            | "COALESCE"
+            | "COLLATION"
+            | "DATE"
+            | "DATABASE"
+            | "DAY"
+            | "HOUR"
+            | "IF"
+            | "INTERVAL"
+            | "LOG"
+            | "FORMAT"
+            | "LEFT"
+            | "MICROSECOND"
+            | "MINUTE"
+            | "MONTH"
+            | "NOW"
+            | "POINT"
+            | "QUARTER"
+            | "REPEAT"
+            | "REPLACE"
+            | "REVERSE"
+            | "RIGHT"
+            | "ROW_COUNT"
+            | "SECOND"
+            | "TIME"
+            | "TIMESTAMP"
+            | "TRUNCATE"
+            | "USER"
+            | "WEEK"
+            | "YEAR"
+            | "CURRENT_USER"
+            | "CURRENT_DATE"
+            | "CURRENT_ROLE"
+            | "UTC_DATE"
+            | "TIDB_CURRENT_TSO"
+            | "CURRENT_TIME"
+            | "CURRENT_TIMESTAMP"
+            | "LOCALTIME"
+            | "LOCALTIMESTAMP"
+            | "UTC_TIME"
+            | "UTC_TIMESTAMP"
+            | "MOD"
+            | "CHAR"
+            | "INSERT"
+            | "PASSWORD"
+            | "DATE_ADD"
+            | "DATE_SUB"
+            | "ADDDATE"
+            | "SUBDATE"
+    )
+}
+
 /// 解析产物：对应 TiDB `parser.result []ast.StmtNode`（`%parse-param out`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParseTree {
@@ -387,6 +452,9 @@ pub struct SelectStmt {
     /// `WithBeforeBraces bool`（`WITH … (SELECT …)` 形态：`WITH` 在括号外）。
     /// 递归 CTE 只保留语法结构，不做递归语义校验（见 docs）。
     pub with_before_braces: bool,
+    /// `Lists []*ast.RowExpr`（`VALUES ROW(…), …` 语句的行集合；仅
+    /// `Kind == Values` 非空，上游同名字段）。
+    pub lists: Vec<RowExpr>,
 }
 
 /// TiDB `ast.SelectStmtOpts`（本片字段子集）。
@@ -839,6 +907,12 @@ pub struct FieldType {
     /// `CAST(x AS BINARY)` 置位。用于把 `CHAR`/`BINARY`、`TEXT`/`BLOB`
     /// （同一 `mysql.Type*`）在 canonical 输出里区分开。
     pub binary: bool,
+    /// `Elems []string`（`ENUM(...)`/`SET(...)` 的元素清单；其余类型为空）。
+    pub elems: Vec<String>,
+    /// 类型拼写保留：`LONG VARCHAR`（上游映射 `TypeMediumBlob`，但本仓
+    /// canonical 保留原文拼写；`LONG`/`LONG VARBINARY` 等归一为
+    /// `MEDIUMTEXT`/`MEDIUMBLOB`）。
+    pub long_varchar: bool,
     /// 类型关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -885,12 +959,19 @@ pub enum FieldTypeTp {
     Datetime,
     /// `mysql.TypeTimestamp`（CAST 的 `TIMESTAMP`，本片 adapt 增补臂）
     Timestamp,
-    /// `mysql.TypeYear`（CAST 的 `YEAR`；算术补全片；DDL 侧 `YEAR` 列类型
-    /// 仍显式拒绝）
+    /// `mysql.TypeYear`（`YEAR`；CAST 与 DDL 共用）
     Year,
-    /// `mysql.TypeJSON`（CAST 的 `JSON`；算术补全片；DDL 侧 `JSON` 列类型
-    /// 仍显式拒绝）
+    /// `mysql.TypeJSON`（`JSON`；CAST 与 DDL 共用）
     Json,
+    /// `mysql.TypeEnum`（DDL 的 `ENUM(...)`；`elems` 存元素）
+    Enum,
+    /// `mysql.TypeSet`（DDL 的 `SET(...)`；`elems` 存元素）
+    Set,
+    /// `mysql.TypeBit`（DDL 的 `BIT[(n)]`；默认 flen=1）
+    Bit,
+    /// `mysql.TypeTiDBVectorFloat32`（DDL 的 `VECTOR[(n)]`；MySQL 26.10
+    /// 接受该列类型；CAST 目标仍显式拒绝）
+    Vector,
 }
 
 impl FieldTypeTp {
@@ -1918,6 +1999,12 @@ pub enum Expr {
     /// `*ast.VariableExpr`（`@var` 用户变量 / `@@[global.|session.]var`
     /// 系统变量；DDL 剩余片）
     VariableExpr(VariableExpr),
+    /// `*ast.SetCollationExpr`（`expr COLLATE name`；片 38）
+    SetCollationExpr(SetCollationExpr),
+    /// MySQL UDF/普通函数实参别名 `expr [AS] alias`（`foo(VARIADIC a)` 中
+    /// `VARIADIC` 是表达式、`a` 是别名——MySQL `udf_expr: expr select_alias`；
+    /// 片 38 adapt 扩展节点）
+    UdfExpr(UdfExpr),
 }
 
 /// TiDB `opcode.Op` 的本片子集（节点名沿用上游 `Op` 字段的取值名；
@@ -2008,11 +2095,39 @@ pub struct ParenthesesExpr {
     pub offset: usize,
 }
 
+/// TiDB `ast.SetCollationExpr`（片 38：`expr COLLATE name`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetCollationExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// `Collate string`（保留词法原文拼写）
+    pub collate: String,
+    /// 表达式起始字节偏移（`@1.first`）
+    pub offset: usize,
+}
+
+/// MySQL `udf_expr` 的实参别名节点（片 38；TiDB 无该节点）。
+///
+/// MySQL 语法 `function_call_generic: IDENT '(' opt_udf_expr_list ')'`，其中
+/// `udf_expr: expr select_alias`（`select_alias` 可为 `AS ident` 或裸
+/// `ident`/字符串）。`foo(VARIADIC a)` 中 `VARIADIC` 是列引用、`a` 是别名。
+#[derive(Clone, Debug, PartialEq)]
+pub struct UdfExpr {
+    /// `Expr ast.ExprNode`
+    pub expr: Box<Expr>,
+    /// `AsName string`（无别名为空串）
+    pub as_name: String,
+    /// 是否写了显式 `AS`（canonical 保留 `AS`/裸写两种形式）
+    pub explicit_as: bool,
+    /// 表达式起始字节偏移（`@1.first`）
+    pub offset: usize,
+}
+
 /// TiDB `ast.RowExpr`（行构造器）。
 ///
 /// 上游两种拼写 `(a, b)` 与 `ROW(a, b)` 产生**同一节点**（不记录拼写），
 /// canonical unparse 统一重建为 `(a, b)`。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RowExpr {
     /// `Values []ast.ExprNode`（至少两项）。
     pub values: Vec<Expr>,
@@ -2151,6 +2266,10 @@ pub struct WindowFuncExpr {
     pub from_last: bool,
     /// `Spec ast.WindowSpec`
     pub spec: WindowSpec,
+    /// `Order *ast.OrderByClause`（聚合内 `ORDER BY`；仅 `GROUP_CONCAT(…)
+    /// OVER …` 可由解析产生，其余窗口为 `None`；adapt 扩展——上游窗口
+    /// 分支会丢该字段）。
+    pub order: Option<OrderByClause>,
     /// `FILTER (WHERE …)` 的过滤条件（adapt 扩展；TiDB 无该字段）。
     pub filter: Option<Box<Expr>>,
     /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
@@ -2190,12 +2309,16 @@ pub enum FuncCallExprType {
 pub struct FuncCallExpr {
     /// `Tp ast.FuncCallExprType`
     pub tp: FuncCallExprType,
-    /// `Schema model.CIStr`（模式限定函数；本片恒为空串）。
+    /// `Schema model.CIStr`（模式限定函数；无模式为空串）。
     pub schema: String,
     /// `FnName model.CIStr`（保留词法原文拼写）。
     pub fn_name: String,
     /// `Args []ast.ExprNode`
     pub args: Vec<Expr>,
+    /// `DATE_ADD/DATE_SUB` 是否来自运算符拼写 `expr ± INTERVAL n unit`
+    /// （`true` 时 canonical 输出运算符形态；函数调用形态 `false`，输出
+    /// `DATE_ADD(a, INTERVAL 1 DAY)`；片 38 adapt 扩展）。
+    pub interval_op: bool,
     /// 函数名起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -2357,6 +2480,9 @@ pub struct Join {
     pub natural_join: bool,
     /// `StraightJoin bool`（`STRAIGHT_JOIN`）。
     pub straight_join: bool,
+    /// `ExplicitParens bool`（`FROM (t1)` / `FROM (t1, t2)` /
+    /// `FROM (t1 JOIN t2 ON …)` 的括号表引用；TiDB 上游同名字段）。
+    pub explicit_parens: bool,
     /// 左表引用起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -2423,6 +2549,8 @@ pub struct TableSource {
     /// `AsName model.CIStr`（无别名为空串；派生表缺别名自聚合/JOIN 剩余片
     /// 起可解析，与上游同构——上游 `TableAsNameOpt` 为可选）。
     pub as_name: String,
+    /// `Lateral bool`（`LATERAL (SELECT …)` 派生表；片 38 adapt 扩展）。
+    pub lateral: bool,
     /// 表名/派生表起点字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -2432,6 +2560,7 @@ impl Default for TableSource {
         TableSource {
             source: Box::new(ResultSetNode::TableName(TableName::default())),
             as_name: String::new(),
+            lateral: false,
             offset: 0,
         }
     }
@@ -2570,6 +2699,8 @@ pub enum Item {
     VariableAssignments(Vec<VariableAssignment>),
     /// `[][]ast.ExprNode`（`ValuesList`）。
     ExprLists(Vec<Vec<Expr>>),
+    /// `[]*ast.RowExpr`（`ValuesStmtList`：`VALUES ROW(…), …` 的行集合）。
+    Rows(Vec<RowExpr>),
     /// `*ast.InsertStmt` 的部分构造（`InsertValues`；`Table` 由
     /// `InsertIntoStmt` 补齐）。
     InsertStmt(InsertStmt),
@@ -2890,6 +3021,13 @@ impl Item {
         }
     }
     #[inline]
+    pub fn take_rows(&mut self) -> Option<Vec<RowExpr>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Rows(r) => Some(r),
+            _ => None,
+        }
+    }
+    #[inline]
     pub fn take_table_name(&mut self) -> Option<TableName> {
         match std::mem::replace(self, Item::Empty) {
             Item::TableName(t) => Some(t),
@@ -3187,6 +3325,13 @@ impl Item {
     pub fn into_expr_lists(self) -> Option<Vec<Vec<Expr>>> {
         match self {
             Item::ExprLists(l) => Some(l),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_rows(self) -> Option<Vec<RowExpr>> {
+        match self {
+            Item::Rows(r) => Some(r),
             _ => None,
         }
     }

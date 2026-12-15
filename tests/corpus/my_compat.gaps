@@ -1,29 +1,17 @@
+not-canonical	SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a	SELECT * FROM t1 AS `FULL` JOIN t2 ON t1.a = t2.a
+not-canonical	SELECT * FROM t1 FULL JOIN t2 USING (a, b)	SELECT * FROM t1 AS `FULL` JOIN t2 USING (a, b)
 parse	ALTER TABLE t ADD COLUMN IF NOT EXISTS a INT	syntax error at 1:26-39: syntax error: IF NOT EXISTS is not supported in ALTER TABLE ADD COLUMN
 parse	ALTER TABLE t DROP COLUMN IF EXISTS a	syntax error at 1:27-36: syntax error: IF EXISTS is not supported in ALTER TABLE DROP COLUMN
 parse	ALTER TABLE t DROP INDEX IF EXISTS i	syntax error at 1:26-35: syntax error: IF EXISTS is not supported in ALTER TABLE DROP INDEX
 parse	ALTER TABLE t MODIFY COLUMN IF EXISTS a INT NOT NULL	syntax error at 1:29-38: syntax error: IF EXISTS is not supported in ALTER TABLE MODIFY COLUMN
 parse	CREATE INDEX IF NOT EXISTS i ON t (a(10) DESC)	syntax error at 1:14-27: syntax error: IF NOT EXISTS is not supported in CREATE INDEX
-parse	CREATE TABLE t (a BIT)	unsupported production `BIT type` at 1:19-22
-parse	CREATE TABLE t (a ENUM('a', 'b'))	unsupported production `ENUM type` at 1:19-23
-parse	CREATE TABLE t (a JSON)	unsupported production `JSON type` at 1:19-23
-parse	CREATE TABLE t (a LONG VARCHAR)	syntax error at 1:19-23: syntax error
-parse	CREATE TABLE t (a SET('a', 'b'))	unsupported production `SET type` at 1:19-22
-parse	CREATE TABLE t (a VECTOR(3))	unsupported production `VECTOR type` at 1:19-25
-parse	CREATE TABLE t (a YEAR)	unsupported production `YEAR type` at 1:19-23
-parse	CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION	syntax error at 1:32-40: syntax error
 parse	DELETE DELAYED IGNORE FROM t1 USING t1, t2	syntax error at 1:8-15: syntax error: DELETE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)
 parse	DELETE HIGH_PRIORITY t1 FROM t1, t2	syntax error at 1:8-21: syntax error: DELETE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)
 parse	DROP INDEX IF EXISTS i ON t	syntax error at 1:12-21: syntax error: IF EXISTS is not supported in DROP INDEX
-parse	SELECT * FROM (t1)	unsupported production `parenthesized table reference in FROM` at 1:15-16
-parse	SELECT * FROM LATERAL (SELECT 1) d	unsupported production `LATERAL derived table` at 1:15-22
 parse	SELECT * FROM f()	unsupported production `table function in FROM` at 1:15-16
 parse	SELECT * FROM f(a)	unsupported production `table function in FROM` at 1:15-16
-parse	SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a	syntax error at 1:18-22: syntax error: FULL [OUTER] JOIN is not supported by MySQL
-parse	SELECT * FROM t1 FULL JOIN t2 USING (a, b)	syntax error at 1:18-22: syntax error: FULL [OUTER] JOIN is not supported by MySQL
-parse	SELECT * FROM t1 JOIN LATERAL (SELECT 1) d ON TRUE	unsupported production `LATERAL derived table` at 1:23-30
-parse	SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b	syntax error at 1:41-45: syntax error: FULL [OUTER] JOIN is not supported by MySQL
+parse	SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b	syntax error at 1:41-45: syntax error
 parse	SELECT 1 ORDER BY 1 UNION SELECT 2 LIMIT 1	syntax error at 1:1-26: syntax error: ORDER BY/LIMIT is not allowed in non-final set operation operand
-parse	SELECT ADDDATE(a, 1)	unsupported production `function call (non-keyword)` at 1:8-21
 parse	SELECT BIT_AND(DISTINCT a) FROM t	syntax error at 1:16-24: syntax error
 parse	SELECT CAST(a AS BIT)	syntax error at 1:18-21: syntax error
 parse	SELECT CAST(a AS TEXT(10))	syntax error at 1:18-22: syntax error: CAST target type TEXT is not supported by MySQL
@@ -34,24 +22,16 @@ parse	SELECT CAST(a AS VARCHAR(5))	syntax error at 1:18-25: syntax error: CAST t
 parse	SELECT CAST(a AS VARCHAR)	syntax error at 1:18-25: syntax error: CAST target type VARCHAR is not supported by MySQL
 parse	SELECT CAST(a AS VECTOR(3))	unsupported production `CAST target type (VECTOR)` at 1:18-24
 parse	SELECT COUNT(*) FILTER (WHERE a > 0) FROM t	syntax error at 1:17-23: syntax error: aggregate function FILTER clause is not supported by MySQL
-parse	SELECT DATE_ADD(a, INTERVAL 1 DAY)	unsupported production `function call (non-keyword)` at 1:8-35
-parse	SELECT GROUP_CONCAT(a ORDER BY b) OVER (ORDER BY c) FROM t	unsupported production `GROUP_CONCAT ... OVER` at 1:35-52
 parse	SELECT STDDEV_POP(a) FILTER (WHERE b > 0) FROM t	syntax error at 1:22-28: syntax error: aggregate function FILTER clause is not supported by MySQL
 parse	SELECT STDDEV_POP(a, b) FROM t	syntax error at 1:20-21: syntax error
 parse	SELECT STDDEV_SAMP(DISTINCT a) FROM t	syntax error at 1:20-28: syntax error: STDDEV_SAMP does not support DISTINCT
 parse	SELECT SUM(a) OVER (PARTITION BY b) FILTER (WHERE a > 0) FROM t	syntax error at 1:37-43: syntax error: aggregate function FILTER clause is not supported by MySQL
 parse	SELECT SUM(a) OVER (ROWS 1 FOLLOWING) FROM t	syntax error at 1:28-37: syntax error
 parse	SELECT SUM(a) OVER (ROWS BETWEEN INTERVAL 1 DAY PRECEDING) FROM t	syntax error at 1:58-59: syntax error
-parse	SELECT a COLLATE utf8_bin	unsupported production `COLLATE` at 1:8-9
 parse	SELECT a FROM t GROUP BY a ASC	syntax error at 1:28-31: syntax error: GROUP BY ASC/DESC is not supported by MySQL
 parse	SELECT a FROM t GROUP BY a DESC	syntax error at 1:28-32: syntax error: GROUP BY ASC/DESC is not supported by MySQL
-parse	SELECT d + INTERVAL (1 + 2) HOUR	unsupported production `function call (keyword)` at 1:12-28
-parse	SELECT db.f(1)	unsupported production `schema-qualified function call` at 1:8-10
-parse	SELECT foo(VARIADIC a)	unsupported production `VARIADIC function argument` at 1:12-20
 parse	SELECT foo(a => 1)	unsupported production `named function argument (=>)` at 1:14-16
 parse	SELECT foo(a) FILTER (WHERE a > 0)	unsupported production `function call FILTER clause` at 1:8-14
 parse	SELECT interval FROM t	syntax error at 1:17-21: syntax error
-parse	SELECT t.* FROM t	unsupported production `qualified wildcard (t.*)` at 1:8-9
 parse	UPDATE DELAYED t SET a = 1	syntax error at 1:8-15: syntax error: UPDATE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)
 parse	UPDATE HIGH_PRIORITY t SET a = 1 WHERE b = 2	syntax error at 1:8-21: syntax error: UPDATE only supports LOW_PRIORITY (not HIGH_PRIORITY/DELAYED)
-parse	VALUES ROW(1)	unsupported production `VALUES statement` at 1:1-7

@@ -376,7 +376,11 @@ fn field_type_sql(t: &FieldType) -> String {
         }
         FieldTypeTp::TinyBlob => out.push_str(if t.binary { "TINYBLOB" } else { "TINYTEXT" }),
         FieldTypeTp::MediumBlob => {
-            out.push_str(if t.binary { "MEDIUMBLOB" } else { "MEDIUMTEXT" })
+            if t.long_varchar && !t.binary {
+                out.push_str("LONG VARCHAR");
+            } else {
+                out.push_str(if t.binary { "MEDIUMBLOB" } else { "MEDIUMTEXT" });
+            }
         }
         FieldTypeTp::LongBlob => out.push_str(if t.binary { "LONGBLOB" } else { "LONGTEXT" }),
         FieldTypeTp::Date => out.push_str("DATE"),
@@ -398,10 +402,34 @@ fn field_type_sql(t: &FieldType) -> String {
                 out.push_str(&format!("({})", t.decimal));
             }
         }
-        // `Year`/`Json` 只由 CAST 目标类型产生（DDL 侧显式拒绝），DDL 渲染
-        // 不可达；占位标记而不是错译。
-        FieldTypeTp::Year | FieldTypeTp::Json => {
-            out.push_str("/* unsupported: DDL type */");
+        FieldTypeTp::Year => {
+            out.push_str("YEAR");
+            if t.flen != -1 {
+                out.push_str(&format!("({})", t.flen));
+            }
+        }
+        FieldTypeTp::Json => out.push_str("JSON"),
+        FieldTypeTp::Enum | FieldTypeTp::Set => {
+            out.push_str(if t.tp == FieldTypeTp::Enum { "ENUM" } else { "SET" });
+            out.push('(');
+            let elems: Vec<String> = t.elems.iter().map(|e| quoted_string(e)).collect();
+            out.push_str(&elems.join(", "));
+            out.push(')');
+            if t.binary {
+                out.push_str(" BINARY");
+            }
+        }
+        FieldTypeTp::Bit => {
+            out.push_str("BIT");
+            if t.flen != -1 && t.flen != 1 {
+                out.push_str(&format!("({})", t.flen));
+            }
+        }
+        FieldTypeTp::Vector => {
+            out.push_str("VECTOR");
+            if t.flen != -1 {
+                out.push_str(&format!("({})", t.flen));
+            }
         }
     }
     if t.unsigned {
@@ -1355,7 +1383,28 @@ fn cte_sql(c: &CommonTableExpression) -> String {
 
 fn select_sql(sel: &SelectStmt) -> String {
     if sel.kind == SelectStmtKind::Values {
-        return format!("/* unsupported: SelectStmt kind {:?} */", sel.kind);
+        // 片 38：`VALUES ROW(…), … [ORDER BY …] [LIMIT …]` 独立语句。
+        if sel.lists.is_empty() {
+            return "/* unsupported: VALUES statement without rows */".to_string();
+        }
+        let rows: Vec<String> = sel
+            .lists
+            .iter()
+            .map(|r| {
+                let vals: Vec<String> = r.values.iter().map(expr_sql).collect();
+                format!("ROW({})", vals.join(", "))
+            })
+            .collect();
+        let mut out = format!("VALUES {}", rows.join(", "));
+        if let Some(ob) = &sel.order_by {
+            out.push_str(" ORDER BY ");
+            out.push_str(&order_by_sql(ob));
+        }
+        if let Some(lim) = &sel.limit {
+            out.push_str(" LIMIT ");
+            out.push_str(&limit_sql(lim));
+        }
+        return with_wrap(sel, out);
     }
     if sel.kind == SelectStmtKind::Table {
         // `TABLE t [ORDER BY …] [LIMIT n]`：上游 `Kind=Table` + 通配字段 +
@@ -1615,6 +1664,15 @@ fn table_refs_sql(tr: &TableRefsClause) -> String {
 }
 
 fn join_sql(j: &Join) -> String {
+    let out = join_sql_inner(j);
+    if j.explicit_parens {
+        format!("({out})")
+    } else {
+        out
+    }
+}
+
+fn join_sql_inner(j: &Join) -> String {
     let left = j.left.as_deref().map(rsn_sql).unwrap_or_default();
     let right = j.right.as_deref().map(rsn_sql).unwrap_or_default();
     if right.is_empty() {
@@ -1708,16 +1766,27 @@ fn table_source_sql(ts: &TableSource) -> String {
     // `TableSource.Source`：基表渲染裸表名；派生表（SELECT/UNION）恒加括号。
     // 别名非空才输出 `AS`（聚合/JOIN 剩余片起无别名派生表可解析，canonical
     // 保持无别名形态，再解析同构——上游 `AsName` 亦为空 `model.CIStr`）。
-    let mut out = match ts.source.as_ref() {
-        ResultSetNode::TableName(t) => table_name_sql(t),
+    let mut out = String::new();
+    if ts.lateral {
+        out.push_str("LATERAL ");
+    }
+    match ts.source.as_ref() {
+        ResultSetNode::TableName(t) => out.push_str(&table_name_sql(t)),
         ResultSetNode::Select(_) | ResultSetNode::SetOpr(_) => {
-            format!("({})", rsn_sql(ts.source.as_ref()))
+            out.push_str(&format!("({})", rsn_sql(ts.source.as_ref())))
         }
-        other => format!("/* unsupported: table source {other:?} */"),
-    };
+        other => out.push_str(&format!("/* unsupported: table source {other:?} */")),
+    }
     if !ts.as_name.is_empty() {
-        out.push_str(" AS ");
-        out.push_str(&ident(&ts.as_name));
+        // 片 38：`LATERAL (SELECT …) d` 的 MySQL 规范写法省略 AS（canonical
+        // 保持裸别名形态；非 LATERAL 派生/基表仍输出 AS）。
+        if ts.lateral {
+            out.push(' ');
+            out.push_str(&ident(&ts.as_name));
+        } else {
+            out.push_str(" AS ");
+            out.push_str(&ident(&ts.as_name));
+        }
     }
     out
 }
@@ -1819,6 +1888,8 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::MaxValue
         | Expr::ParamMarkerExpr(_)
         | Expr::VariableExpr(_)
+        | Expr::SetCollationExpr(_)
+        | Expr::UdfExpr(_)
         | Expr::Empty => PREC_ATOM,
     }
 }
@@ -1951,6 +2022,24 @@ fn expr_node_sql(e: &Expr) -> String {
         // canonical 用显式作用域拼写（`@@global.x` / `@@session.x` / `@@x`），
         // 再解析同构（`@@local.` 归一 `@@session.`）。
         Expr::VariableExpr(v) => variable_expr_sql(v),
+        // 片 38：`expr COLLATE name`（左操作数是 SimpleExpr；低优先级
+        // 表达式需要括号化才能保持 AST）。
+        Expr::SetCollationExpr(sc) => format!(
+            "{} COLLATE {}",
+            expr_sql_at(&sc.expr, PREC_NOT, false),
+            ident(&sc.collate)
+        ),
+        // 片 38：MySQL UDF 实参别名 `expr [AS] alias`。
+        Expr::UdfExpr(u) => {
+            let mut out = expr_sql(&u.expr);
+            if u.explicit_as {
+                out.push_str(" AS ");
+            } else {
+                out.push(' ');
+            }
+            out.push_str(&ident(&u.as_name));
+            out
+        }
         // `TimeUnitExpr` 只作为 DATE_ADD/DATE_SUB 的第三实参出现（在
         // `func_call_sql` 里按 `INTERVAL …` 拼写拦截）；独立渲染不可再解析。
         Expr::TimeUnitExpr(_) => "/* unsupported: INTERVAL time unit */".to_string(),
@@ -2000,20 +2089,41 @@ fn func_call_sql(f: &FuncCallExpr) -> String {
                 return format!("{kw} {}", quoted_string(s));
             }
         }
-        // 算术补全片：`expr ± INTERVAL n unit` 的 FuncCallExpr（FnName
-        // DATE_ADD/DATE_SUB，第三实参 TimeUnitExpr）重建为 `INTERVAL` 拼写
-        // ——通用 `DATE_ADD(a, b, DAY)` 形态不可再解析成同一 AST。
-        if matches!(f.fn_name.as_str(), "DATE_ADD" | "DATE_SUB") {
+        // 算术补全片 + 片 38：`DATE_ADD`/`DATE_SUB`/`ADDDATE`/`SUBDATE`
+        // 的第三实参是 TimeUnitExpr。`interval_op` 区分运算符拼写
+        // (`d + INTERVAL n unit`) 与函数调用拼写 (`DATE_ADD(d, INTERVAL n unit)`)；
+        // ADDDATE/SUBDATE 的 DAY 简写重建为两参形态（canonical）。
+        let date_fn = f.fn_name.eq_ignore_ascii_case("DATE_ADD")
+            || f.fn_name.eq_ignore_ascii_case("DATE_SUB")
+            || f.fn_name.eq_ignore_ascii_case("ADDDATE")
+            || f.fn_name.eq_ignore_ascii_case("SUBDATE");
+        if date_fn {
             if let [date, amount, Expr::TimeUnitExpr(u)] = f.args.as_slice() {
-                let op = if f.fn_name == "DATE_ADD" { "+" } else { "-" };
-                // 日期操作数与 `+`/`-` 同级；数量表达式按平铺渲染——语法里
-                // 它是完整 `Expression`（`INTERVAL 1 + 2 HOUR` 的 `1 + 2`
-                // 整体进 AST），补括号反而会被 `INTERVAL(…)` 关键字函数路径
-                // 截走；显式 ParenthesesExpr 自带括号，不受影响。
+                let upper = f.fn_name.to_ascii_uppercase();
+                if f.interval_op && (upper == "DATE_ADD" || upper == "DATE_SUB") {
+                    let op = if upper == "DATE_ADD" { "+" } else { "-" };
+                    // 日期操作数与 `+`/`-` 同级；数量表达式按完整 Expression
+                    // 平铺渲染（显式 ParenthesesExpr 自带括号）。
+                    return format!(
+                        "{} {} INTERVAL {} {}",
+                        expr_sql_at(date, PREC_ADD, false),
+                        op,
+                        expr_sql(amount),
+                        time_unit_sql(&u.unit)
+                    );
+                }
+                if (upper == "ADDDATE" || upper == "SUBDATE") && u.unit == super::ast::TimeUnit::Day {
+                    return format!(
+                        "{}({}, {})",
+                        upper,
+                        expr_sql(date),
+                        expr_sql(amount)
+                    );
+                }
                 return format!(
-                    "{} {} INTERVAL {} {}",
-                    expr_sql_at(date, PREC_ADD, false),
-                    op,
+                    "{}({}, INTERVAL {} {})",
+                    upper,
+                    expr_sql(date),
                     expr_sql(amount),
                     time_unit_sql(&u.unit)
                 );
@@ -2219,7 +2329,11 @@ fn cast_type_sql(t: &FieldType) -> String {
         | FieldTypeTp::Long
         | FieldTypeTp::TinyBlob
         | FieldTypeTp::MediumBlob
-        | FieldTypeTp::LongBlob => "/* unsupported: CAST target type */".to_string(),
+        | FieldTypeTp::LongBlob
+        | FieldTypeTp::Enum
+        | FieldTypeTp::Set
+        | FieldTypeTp::Bit
+        | FieldTypeTp::Vector => "/* unsupported: CAST target type */".to_string(),
     }
 }
 
@@ -2259,17 +2373,30 @@ fn aggregate_sql(a: &AggregateFuncExpr) -> String {
 /// 缺省分隔符 `','` 省略 `SEPARATOR`（再解析仍合成同一 `ValueExpr`，
 /// 其 `offset` 恒 0）。
 fn group_concat_sql(a: &AggregateFuncExpr) -> String {
-    if a.args.is_empty() {
-        return "/* unsupported: GROUP_CONCAT without arguments */".to_string();
+    match group_concat_core_sql(&a.args, a.distinct, a.order.as_ref()) {
+        Some(s) => s,
+        None => "/* unsupported: GROUP_CONCAT without arguments */".to_string(),
     }
-    let (sep, body) = a.args.split_last().expect("non-empty arguments");
+}
+
+/// 聚合/窗口共用的 `GROUP_CONCAT(...)` 核心渲染（`args` 末位是分隔符；
+/// 缺省 `','` 省略 `SEPARATOR`；`order` 是聚合内 ORDER BY）。
+fn group_concat_core_sql(
+    args_all: &[Expr],
+    distinct: bool,
+    order: Option<&super::ast::OrderByClause>,
+) -> Option<String> {
+    if args_all.is_empty() {
+        return None;
+    }
+    let (sep, body) = args_all.split_last().expect("non-empty arguments");
     let mut out = String::from("GROUP_CONCAT(");
-    if a.distinct {
+    if distinct {
         out.push_str("DISTINCT ");
     }
     let args: Vec<String> = body.iter().map(expr_sql).collect();
     out.push_str(&args.join(", "));
-    if let Some(ob) = &a.order {
+    if let Some(ob) = order {
         out.push_str(" ORDER BY ");
         out.push_str(&order_by_sql(ob));
     }
@@ -2282,7 +2409,7 @@ fn group_concat_sql(a: &AggregateFuncExpr) -> String {
         out.push_str(&expr_sql(sep));
     }
     out.push(')');
-    out
+    Some(out)
 }
 
 /// `FILTER (WHERE …)` 后缀（adapt 扩展；`None` 不输出）。
@@ -2299,26 +2426,35 @@ fn filter_sql(core: &str, filter: Option<&Expr>) -> String {
 /// 由本节点承载。`DISTINCT`/`IGNORE NULLS`/`FROM LAST` 按 AST 重建。
 fn window_func_sql(w: &super::ast::WindowFuncExpr) -> String {
     let mut core = String::new();
-    core.push_str(&window_func_name_sql(&w.name));
-    // 窗口聚合的 `COUNT(*)` 与普通聚合同构（上游合成 ValueExpr(1)），
-    // canonical 统一输出 `COUNT(*)`。
-    let is_count_star = w.name.eq_ignore_ascii_case("count")
-        && !w.distinct
-        && w.args.len() == 1
-        && matches!(
-            &w.args[0],
-            Expr::ValueExpr(ValueExpr { value: Value::Int(1), .. })
-        );
-    if is_count_star {
-        core.push_str("(*)");
-    } else {
-        core.push('(');
-        if w.distinct {
-            core.push_str("DISTINCT ");
+    if w.name.eq_ignore_ascii_case("group_concat") {
+        // 片 38：窗口 `GROUP_CONCAT(...) OVER (...)`；聚合内 ORDER BY 在
+        // `w.order`，分隔符仍为 `args` 末位（与聚合形态共享重建）。
+        match group_concat_core_sql(&w.args, w.distinct, w.order.as_ref()) {
+            Some(s) => core.push_str(&s),
+            None => core.push_str("/* unsupported: GROUP_CONCAT without arguments */"),
         }
-        let args: Vec<String> = w.args.iter().map(expr_sql).collect();
-        core.push_str(&args.join(", "));
-        core.push(')');
+    } else {
+        core.push_str(&window_func_name_sql(&w.name));
+        // 窗口聚合的 `COUNT(*)` 与普通聚合同构（上游合成 ValueExpr(1)），
+        // canonical 统一输出 `COUNT(*)`。
+        let is_count_star = w.name.eq_ignore_ascii_case("count")
+            && !w.distinct
+            && w.args.len() == 1
+            && matches!(
+                &w.args[0],
+                Expr::ValueExpr(ValueExpr { value: Value::Int(1), .. })
+            );
+        if is_count_star {
+            core.push_str("(*)");
+        } else {
+            core.push('(');
+            if w.distinct {
+                core.push_str("DISTINCT ");
+            }
+            let args: Vec<String> = w.args.iter().map(expr_sql).collect();
+            core.push_str(&args.join(", "));
+            core.push(')');
+        }
     }
     // 修饰顺序镜像语法：`OptFromFirstLast` 在 `OptNullTreatment` 之前。
     if w.from_last {
@@ -2623,6 +2759,9 @@ const KEYWORDS: &[&str] = &[
     "REPAIR", "EXCHANGE", "VALIDATION", "WITHOUT", "NO_WRITE_TO_BINLOG", "MAX_ROWS", "MIN_ROWS",
     "KEY_BLOCK_SIZE", "AVG_ROW_LENGTH", "ROW_FORMAT", "DYNAMIC", "FIXED", "COMPRESSED",
     "REDUNDANT", "COMPACT", "FORCE", "VIRTUAL", "STORED", "COLUMNS",
+    // 片 38：LONG/OPTION 是保留字（裸列名需反引号）；CASCADED 是
+    // UnReservedKeyword，词法化后统一反引号化以保持 canonical 稳定。
+    "LONG", "OPTION", "CASCADED",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

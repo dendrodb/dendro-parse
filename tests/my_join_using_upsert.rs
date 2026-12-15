@@ -220,21 +220,24 @@ fn using_join_variants() {
 }
 
 #[test]
-fn full_join_variants_are_mysql_syntax_errors() {
-    // 片 37 MySQL 对齐：MySQL 26.10 无 FULL [OUTER] JOIN（1064），原 adapt
-    // 扩展收紧为 Syntax；span = FULL token。
-    for (sql, start, end) in [
-        ("SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a", 17, 21),
-        ("SELECT * FROM t1 FULL OUTER JOIN t2 ON t1.a = t2.a", 17, 21),
-        ("SELECT * FROM t1 FULL JOIN t2 USING (a, b)", 17, 21),
-        ("SELECT * FROM t1 FULL OUTER JOIN t2 USING (a)", 17, 21),
-        (
-            "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b",
-            40,
-            44,
-        ),
+fn full_join_variants_follow_mysql_alias_semantics() {
+    // 片 38：MySQL 26.10 无 FULL JOIN 语法；`t1 FULL JOIN t2 …` 是 FULL
+    // 作裸表别名（等价 `t1 AS `FULL` JOIN t2 …`），ON/USING 都接受。
+    assert_eq!(
+        assert_reparse_stable("SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a"),
+        "SELECT * FROM t1 AS `FULL` JOIN t2 ON t1.a = t2.a"
+    );
+    assert_eq!(
+        assert_reparse_stable("SELECT * FROM t1 FULL JOIN t2 USING (a, b)"),
+        "SELECT * FROM t1 AS `FULL` JOIN t2 USING (a, b)"
+    );
+    // FULL OUTER JOIN 与条件之后的 FULL JOIN 仍是 MySQL 1064（Syntax）。
+    for sql in [
+        "SELECT * FROM t1 FULL OUTER JOIN t2 ON t1.a = t2.a",
+        "SELECT * FROM t1 FULL OUTER JOIN t2 USING (a)",
+        "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b",
     ] {
-        assert_eq!(syntax_error_span(sql), (start, end), "wrong span for {sql:?}");
+        assert!(matches!(parse(sql), Err(ParseError::Syntax { .. })), "{sql}");
     }
 }
 
@@ -449,9 +452,10 @@ fn negative_rejects_and_syntax() {
     // 多表 DML 与 DELETE IGNORE 自 DML/查询杂项片起支持（见
     // `tests/my_dml_misc_roundtrip.rs`）。
 
-    // FULL JOIN 需要 ON/USING；NATURAL JOIN 不接受 ON；USING 不能为空。
+    // FULL OUTER JOIN 无语法；NATURAL JOIN 不接受 ON；USING 不能为空。
+    // （`t1 FULL JOIN t2` 自片 38 起是合法别名 + JOIN，canonical 为
+    // `AS `FULL`, t2`。）
     for sql in [
-        "SELECT * FROM t1 FULL JOIN t2",
         "SELECT * FROM t1 FULL OUTER JOIN t2",
         "SELECT * FROM t1 NATURAL JOIN t2 ON TRUE",
         "SELECT * FROM t1 NATURAL LEFT JOIN t2 ON TRUE",

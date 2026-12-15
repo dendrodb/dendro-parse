@@ -479,51 +479,35 @@ fn cast_binary_and_char_targets() {
 }
 
 #[test]
-fn explicit_rejects_for_exotic_types_and_forms() {
-    for (sql, production, start, end) in [
-        ("CREATE TABLE t (a ENUM('a', 'b'))", "ENUM type", 18, 22),
-        ("CREATE TABLE t (a SET('a', 'b'))", "SET type", 18, 21),
-        ("CREATE TABLE t (a JSON)", "JSON type", 18, 22),
-        ("CREATE TABLE t (a BIT)", "BIT type", 18, 21),
-        ("CREATE TABLE t (a YEAR)", "YEAR type", 18, 22),
-        ("CREATE TABLE t (a VECTOR(3))", "VECTOR type", 18, 24),
-        // 第十九片：`CHAR BINARY` 短形态转直译（canonical 归一 `BINARY`）；
-        // `PARTITION BY` 定义族（HASH/KEY/RANGE/LIST 基础形态）转直译
-        // （正例见 `my_ddl_rest_roundtrip.rs`）。
-        // `CAST(a AS FLOAT/DOUBLE/JSON)` 自算术补全片起已直译（见
-        // `tests/my_arith_cast_roundtrip.rs`）。
-        (
-            "SELECT CAST(a AS VECTOR(3))",
-            "CAST target type (VECTOR)",
-            17,
-            23,
-        ),
-    ] {
-        match parse(sql) {
-            Err(ParseError::Unsupported { production: got, span }) => {
-                assert_eq!(got, production, "wrong production for {sql:?}");
-                assert_eq!(
-                    (span.start.offset, span.end.offset),
-                    (start, end),
-                    "wrong span for {sql:?}: {span:?}"
-                );
-            }
-            other => panic!("expected Unsupported for {sql:?}, got {other:?}"),
+fn explicit_rejects_for_remaining_exotic_forms() {
+    // 片 38：ENUM/SET/JSON/BIT/YEAR/VECTOR/LONG VARCHAR 已转直译（正例见
+    // `tests/my_oracle_gaps38_roundtrip.rs`）；CAST VECTOR 仍显式拒绝
+    // （MySQL 26.10 对 `CAST(a AS VECTOR(3))` 报 1064）。
+    match parse("SELECT CAST(a AS VECTOR(3))") {
+        Err(ParseError::Unsupported { production, span }) => {
+            assert_eq!(production, "CAST target type (VECTOR)");
+            assert_eq!((span.start.offset, span.end.offset), (17, 23));
         }
+        other => panic!("expected Unsupported for CAST VECTOR, got {other:?}"),
     }
 
     // 视图修饰：DDL 剩余片起 `ALGORITHM`/`SQL SECURITY` 直译（正例见
-    // `my_dml_ddl_rest_roundtrip.rs`）；`DEFINER` 与 CHECK OPTION 非
-    // CASCADED 形态仍拒绝（DEFINER 是 Unsupported、其余是 Syntax）。
+    // `my_dml_ddl_rest_roundtrip.rs`）；片 38 起 CHECK OPTION 直译；
+    // `DEFINER` 仍显式拒绝。
     for sql in [
         // `DEFINER = CURRENT_USER` 走到 ViewDefiner 的显式拒绝臂（引号
         // user@host 形态会被词法层 `@'...'` 拒绝拦截，见 docs §7）。
         "CREATE DEFINER = CURRENT_USER VIEW v AS SELECT 1",
-        "CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION",
         "SELECT CAST(a AS BIT)",
     ] {
         assert!(parse(sql).is_err(), "expected error for {sql:?}");
     }
+    assert_roundtrip("CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION");
+    assert_roundtrip("CREATE VIEW v AS SELECT 1 WITH LOCAL CHECK OPTION");
+    assert_eq!(
+        assert_reparse_stable("CREATE VIEW v AS SELECT 1 WITH CHECK OPTION"),
+        "CREATE VIEW v AS SELECT 1 WITH CASCADED CHECK OPTION"
+    );
 
     // 其它 DDL 扩展仍显式拒绝（`CREATE TABLE … LIKE`/`MODIFY` 转直译）。
     // 第十九片：`CREATE UNIQUE INDEX … ((expr))` 函数索引转直译（正例见

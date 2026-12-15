@@ -522,10 +522,8 @@ fn ddl_keyword_tokens() {
 #[test]
 fn other_unsupported_ddl_forms_are_errors() {
     for sql in [
-        "CREATE TABLE t (a ENUM('a', 'b'))",
-        "CREATE TABLE t (a JSON)",
-        "CREATE TABLE t (a YEAR)",
-        "CREATE TABLE t (a VECTOR(3))",
+        // 片 38：ENUM/SET/JSON/BIT/YEAR/VECTOR/LONG VARCHAR 已转直译
+        // （正例见 `tests/my_oracle_gaps38_roundtrip.rs`）。
         "CREATE TABLE t (a INT, b INT, INDEX (a - b))",
         // DDL 剩余片：`CREATE TABLE … LIKE` / `MODIFY`/`CHANGE` /
         // `DROP INDEX i ON t` 转直译（正例见 `my_dml_ddl_rest_roundtrip.rs`）。
