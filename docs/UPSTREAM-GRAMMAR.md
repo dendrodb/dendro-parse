@@ -111,8 +111,15 @@ crates/dendro-parse/scripts/fetch-grammar.sh --list
 - **已修（本次）**：`regen_sqlite` 原来只在 `/tmp/.../lemon` 不存在时编译，
   升级 `lemon.c` 后会静默复用旧 lemon。现在每次 regen 都从当前源码重编，
   代价是一次 `cc`（亚秒级），换取升级流程不会生成错表。
-- oracle 版本差：语料基线由 python sqlite3 3.46.1 生成，而上游是 3.50.4；
-  新语法（QNUMBER `_` 等）在 oracle 侧会被拒，见 DEVIATIONS D-8。
+- **生成物字节门禁（2026-12-16）**：`scripts/regen.sh --check slt` 已支持
+  （`regen -- sqlite --check` 只重生成到内存并与 committed 三表逐字节比较，
+  不落盘；首个差异定位到行）。生成器选型（保持上游 C lemon vs Rust 复刻
+  lemon）与 Turso/lemon-rs 对比评估见 `docs/ADR-sqlite-lemon-rust.md`。
+- oracle 版本差：旧 `tests/corpus/slt_oracle.json` 由 python sqlite3 3.46.1
+  生成（D-8 保留）；**新的 SQLite 对齐快照改用真实 SQLite 3.50.4 CLI**
+  （`scripts/sqlite-oracle.sh` → `sqlite_oracle.json`、
+  `scripts/sqlite-regress-sample.sh` → `sqlite_regress_sample.json`，
+  与 grammar lock 版本一致；spec `spec/sqlite-alignment.allium`）。
 
 ### 4.3 PostgreSQL
 

@@ -28,18 +28,33 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 type Result<T> = std::result::Result<T, String>;
 
 fn main() {
-    let what = std::env::args().nth(1).unwrap_or_else(|| {
-        eprintln!("用法: cargo run -p dendro-parse --bin regen -- sqlite");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        eprintln!("用法: cargo run -p dendro-parse --bin regen -- sqlite [--check]");
+        eprintln!("  --check  只重生成并与 committed 文件逐字节比较，不写盘");
+        return;
+    }
+    let check = args.iter().any(|a| a == "--check");
+    let what = args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .cloned()
+        .unwrap_or_else(|| {
+            eprintln!("用法: cargo run -p dendro-parse --bin regen -- sqlite [--check]");
+            std::process::exit(2);
+        });
+    if check && what != "sqlite" {
+        eprintln!("regen --check 目前仅支持 sqlite（pg/my 用 scripts/regen.sh --check）");
         std::process::exit(2);
-    });
+    }
     let res = match what.as_str() {
-        "sqlite" => regen_sqlite(),
+        "sqlite" => regen_sqlite(check),
         "pg" => regen_pg(),
         other => Err(format!("未知方言 {other}（支持：sqlite、pg；my 随 P2 接入）")),
     };
@@ -47,6 +62,39 @@ fn main() {
         eprintln!("regen 失败: {e}");
         std::process::exit(1);
     }
+}
+
+/// 生成物落盘（`check=false`）或与 committed 文件逐字节比较（`check=true`）。
+fn emit_generated(crate_dir: &Path, rel: &str, content: &str, check: bool) -> Result<()> {
+    let path = crate_dir.join(rel);
+    if check {
+        let old = fs::read_to_string(&path).map_err(|e| format!("读取 {rel} 失败: {e}"))?;
+        if old == content {
+            println!("{rel}: 字节一致 ✓");
+            return Ok(());
+        }
+        let mut detail = String::new();
+        for (i, (a, b)) in old.lines().zip(content.lines()).enumerate() {
+            if a != b {
+                detail = format!(
+                    "第一个差异在 {} 行：\n  committed: {a}\n  regen    : {b}",
+                    i + 1
+                );
+                break;
+            }
+        }
+        if detail.is_empty() {
+            detail = format!(
+                "行数不同：committed {} vs regen {}",
+                old.lines().count(),
+                content.lines().count()
+            );
+        }
+        return Err(format!("{rel}: 生成物漂移 ✗（regen --check 不一致）；{detail}"));
+    }
+    fs::write(&path, content).map_err(|e| e.to_string())?;
+    println!("{rel}: 已写入");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -703,7 +751,7 @@ fn rust_ident(s: &str) -> String {
 // sqlite 主流程
 // ---------------------------------------------------------------------------
 
-fn regen_sqlite() -> Result<()> {
+fn regen_sqlite(check: bool) -> Result<()> {
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let gram = crate_dir.join("grammar/sqlite");
     let out_dir = std::env::temp_dir().join("dendro-parse-regen/sqlite");
@@ -892,7 +940,7 @@ fn regen_sqlite() -> Result<()> {
         let idx = sym_of.get(ty).ok_or_else(|| format!("符号 {ty} 未找到"))?;
         let _ = writeln!(tg, "pub const {nm}: i32 = {idx};");
     }
-    fs::write(crate_dir.join("src/dialect/slt/tables_gen.rs"), tg).map_err(|e| e.to_string())?;
+    emit_generated(&crate_dir, "src/dialect/slt/tables_gen.rs", &tg, check)?;
 
     // 7. 产出 rules_gen.rs（规则号常量 + C 动作参考）
     let mut rg = String::new();
@@ -915,7 +963,7 @@ fn regen_sqlite() -> Result<()> {
     let acts: Vec<String> = rules.iter().map(|r| r.action.clone()).collect();
     rg.push_str(&fmt_strs("RULE_TEXT", &texts));
     rg.push_str(&fmt_strs("RULE_C_ACTION", &acts));
-    fs::write(crate_dir.join("src/dialect/slt/rules_gen.rs"), rg).map_err(|e| e.to_string())?;
+    emit_generated(&crate_dir, "src/dialect/slt/rules_gen.rs", &rg, check)?;
 
     // 8. 产出 keywords_gen.rs
     let mut kg = String::new();
@@ -937,7 +985,7 @@ fn regen_sqlite() -> Result<()> {
         kg.push('\n');
     }
     kg.push_str("];\n");
-    fs::write(crate_dir.join("src/dialect/slt/keywords_gen.rs"), kg).map_err(|e| e.to_string())?;
+    emit_generated(&crate_dir, "src/dialect/slt/keywords_gen.rs", &kg, check)?;
 
     // 报告
     let n_conflict = stderr.matches("conflict").count();

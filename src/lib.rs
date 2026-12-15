@@ -40,6 +40,8 @@ pub mod span;
 pub mod dialect;
 pub mod lowering;
 pub mod meta;
+/// SQLite 方言直连接口（无 wire/不走网关；见 `docs/SQLITE-DIRECT.md`）。
+pub mod sqlite;
 
 /// 方言 AST schema 契约版本（ARCH PA1）。
 ///
