@@ -944,3 +944,41 @@
     FORMAT=TREE ANALYZE 等 MySQL 26.10 接受但 TiDB Show 规则族没有的形态
     后续片处理。账本 `docs/ACTION-TRANSLATION-MYSQL.md` §3.21/§4.39 +
     `docs/PROGRESS.md`。
+
+- [x] **PP16 SQLite 直连支持与对齐工作流（无 wire / 不走网关）**（2026-12-16）
+  - [x] **同级对齐工作流（SQLite 3.50.4 + Turso 参考）**：
+    `scripts/sqlite-oracle.sh`（真实 SQLite 3.50.4 CLI；缓存/自动下载
+    `sqlite-tools-linux-x64-3500400`）对 `sqlite_compat.txt` 分类 →
+    `tests/corpus/sqlite_oracle.json` 2,234 条（ok 613 / exec-error
+    1,617 / syntax-error 4）；`tests/sqlite_oracle_align.rs`：双接受 2,230、
+    双拒绝 4（消息对齐 exact 4 / generic 0 / mismatch 0）、**本仓缺口 0、
+    硬错位 0**。`scripts/sqlite-regress-sample.sh` 从 Turso
+    `sqlite/conformance/sqlite-sqltests`（钉死 commit
+    `dfaca8d2570aacf935327057311bdd29a33f8789`）9 文件
+    `insert update delete distinct create_table create_index cte views
+    select/default` 的 setup/test 块抽取 SQL（引号/注释/trigger BEGIN…END
+    感知切分）→ `tests/corpus/sqlite_regress_sample.json` 2,397 条（ok 858 /
+    exec-error 1,536 / syntax-error 3）；`tests/sqlite_regress_align.rs`：
+    双接受 2,394、双拒绝 3（exact 3 / generic 0 / mismatch 0）、**本仓缺口
+    0、硬错位 0**。`spec/sqlite-alignment.allium`（allium v3：3 实体/2
+    value/3 规则/5 不变式；`allium check`/`analyse` 零诊断）+
+    `tests/spec_sqlite_alignment.rs`（名称级+机制标记+4,631 行快照
+    invariants：raw_syntax=7 / exact=7 / generic=0 / mismatch=0 全绿）。
+  - [x] **直连 parse 库入口/消费方边界**：新增顶层门面 `dendro_parse::sqlite`
+    （`src/sqlite.rs`：`parse`/`unparse`/`unparse_batch`/
+    `parse_sqlite_to_ssa`/`parse_sqlite_to_ssa_with_meta`，无 wire/无关 gateway
+    依赖；`tests/sqlite_direct_api.rs` 4 用例）+ `docs/SQLITE-DIRECT.md` +
+    README；扫描工作区确认唯一跨 crate 消费方为 dendro-gate（网关路径，按
+    「不走网关」定位不把 SQLite 接入 wire；外部/新消费方直接依赖本库
+    `dendro_parse::sqlite`）。SQLite 全套测试（corpus_slt/sqlite_oracle/
+    sqlite_lowering/sqlite_fuzz/roundtrip/直连+对齐+spec）全绿；全量门禁
+    随主线合并后统一记录。
+  - [x] **生成器：Rust 复刻 lemon 评估 + regen 字节门禁**：
+    `docs/ADR-sqlite-lemon-rust.md` 比较——维持上游 C `lemon.c` 仅作 regen
+    期生成器（表与上游逐值同构、运行时纯 Rust、无 C/sqlite3 依赖）；Rust
+    复刻 lemon（~6k 行 C）列为「regen 环境禁止 C 工具链」时的有条件未来项
+    （验收须 `--check slt` 字节一致 + 全量对齐套件）；否决直接换
+    lemon-rs/Turso 解析器（会替换已验证 sltAST 路径）。落地
+    `regen -- sqlite --check`（内存生成并与 committed 三表逐字节比较、首个
+    差异定位到行）+ `scripts/regen.sh --check slt`；实测三表字节一致
+    （187 终端/323 符号/583 状态/409 规则/0 冲突）。
