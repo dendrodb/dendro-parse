@@ -625,20 +625,17 @@ fn kept_rejects_with_spans() {
     // （tests/pg_func_aggr_cast_roundtrip.rs）；TYPE/COLLATION/TEXT SEARCH/
     // ACCESS METHOD/OpClass 族由第二十五片转正
     // （tests/pg_type_enum_pa8_roundtrip.rs）。
-    for (sql, msg) in [
-        // COMMENT ON / DROP ROLE / ALTER GROUP / CREATE EXTENSION 自第三十
-        // 一片转正（tests/pg_objects_final_pa8_roundtrip.rs）；保留仍拒绝的
-        // CREATE CONVERSION 校验 stmt: 门文案与整句 span。
-        (
-            "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1",
-            "CREATE CONVERSION is not supported",
-        ),
-    ] {
-        let (m, s, e) = syntax_error(sql);
-        assert_eq!(m, msg, "reject message for {sql:?}");
-        assert_eq!(s, 0, "reject span starts at statement start for {sql:?}");
-        assert_eq!(e, sql.len(), "reject span ends at statement end for {sql:?}");
-    }
+    // 第三十二片起 CREATE CONVERSION 已转正（tests/pg_final32_pa8_roundtrip.rs）；
+    // 原 stmt: 整句拒绝门随全语句面收官退化为纯节点兜底。
+    let sql = "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1";
+    let tree = parse(sql).expect("CREATE CONVERSION should parse");
+    assert_eq!(unparse(&tree), sql);
+    let (msg, s, e) = syntax_error("DROP CONVERSION conv1");
+    assert_eq!(
+        msg,
+        "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported"
+    );
+    assert_eq!((s, e), (5, 15));
 
     // EXPLAIN/PREPARE 的不可解释/不可预备形态（内嵌桩为 Empty）。
     let (msg, _, _) = syntax_error("EXPLAIN MERGE INTO t USING u ON true WHEN MATCHED THEN DELETE");

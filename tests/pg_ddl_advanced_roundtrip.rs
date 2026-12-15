@@ -614,8 +614,8 @@ fn advanced_ddl_unsupported_forms_are_explicit() {
             "CREATE TEMP/UNLOGGED TABLE AS is not supported",
         ),
         (
-            "ALTER TABLE t ALTER COLUMN a SET STATISTICS 10",
-            "ALTER TABLE subcommand is not supported",
+            "ALTER TABLE t ALTER COLUMN 0 SET STATISTICS 10",
+            "column number must be in range from 1 to 32767",
         ),
         (
             "CREATE INDEX i ON t (a) WITH (fillfactor = 70)",

@@ -412,15 +412,17 @@ fn join_rejects_are_explicit() {
 
 #[test]
 fn unsupported_from_forms_stay_rejected_inside_joins() {
-    // TABLESAMPLE 自第三十一片起直译；仍拒绝的 XMLTABLE 保持显式错误；
+    // TABLESAMPLE 自第三十一片起直译；XMLTABLE 自第三十二片起直译；
     // LATERAL 子查询/函数表自第十九片起直译（见
     // tests/pg_query_misc_roundtrip.rs），FROM 子查询自第九片起支持
     // （细节见 tests/pg_cte_subquery_roundtrip.rs）。
     parse("SELECT * FROM t TABLESAMPLE system (1)").expect("TABLESAMPLE should parse");
+    parse("SELECT * FROM t JOIN XMLTABLE('/r' PASSING 1 COLUMNS a TEXT) x ON TRUE")
+        .expect("XMLTABLE join operand should parse");
     let (msg, _, _) = syntax_error(
-        "SELECT * FROM t JOIN XMLTABLE('/r' PASSING 1 COLUMNS a TEXT) x ON TRUE",
+        "SELECT * FROM t JOIN f() AS (a INTEGER COLLATE \"C\") x ON TRUE",
     );
-    assert_eq!(msg, "XMLTABLE in FROM is not supported");
+    assert_eq!(msg, "ALTER COLUMN TYPE COLLATE is not supported");
 
     parse("SELECT * FROM (SELECT 1) s").expect("FROM subquery should parse");
     parse("SELECT * FROM t JOIN (SELECT 1) s ON TRUE")

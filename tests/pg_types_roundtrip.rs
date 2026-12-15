@@ -558,12 +558,12 @@ fn unsupported_type_and_ddl_forms_are_explicit() {
             "WITH storage parameters are not supported",
         ),
         (
-            "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1",
-            "CREATE CONVERSION is not supported",
+            "DROP CONVERSION conv1",
+            "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported",
         ),
         (
-            "ALTER TABLE t ALTER COLUMN a SET STATISTICS 10",
-            "ALTER TABLE subcommand is not supported",
+            "ALTER TABLE t ALTER COLUMN 0 SET STATISTICS 10",
+            "column number must be in range from 1 to 32767",
         ),
     ];
     for (src, want_msg) in cases {

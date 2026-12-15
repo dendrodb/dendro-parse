@@ -496,6 +496,18 @@ pub enum Node {
     AlterTypeStmt(Box<AlterTypeStmt>),
     /// `TABLESAMPLE`（`RangeTableSample`，FROM 项装饰，第三十一片）。
     RangeTableSample(Box<RangeTableSample>),
+    // ---- 第三十二片：最终收尾（XMLTABLE / CREATE CONVERSION /
+    // ALTER TABLE ALL IN TABLESPACE）----
+    /// `CREATE [DEFAULT] CONVERSION …`（`CreateConversionStmt`，第三十二片）。
+    CreateConversionStmt(Box<CreateConversionStmt>),
+    /// `XMLTABLE(…)` FROM 项（`RangeTableFunc`，第三十二片）。
+    RangeTableFunc(Box<RangeTableFunc>),
+    /// `XMLTABLE` 列定义（`RangeTableFuncCol`，`RangeTableFunc.columns`
+    /// 元素，第三十二片）。
+    RangeTableFuncCol(Box<RangeTableFuncCol>),
+    /// `ALTER TABLE|INDEX|MATERIALIZED VIEW ALL IN TABLESPACE …`
+    /// （`AlterTableMoveAllStmt`，第三十二片）。
+    AlterTableMoveAllStmt(Box<AlterTableMoveAllStmt>),
 }
 
 impl Node {
@@ -2489,7 +2501,7 @@ pub struct Constraint {
     pub including: Vec<Node>,
     /// `exclusions`（`EXCLUDE`；显式拒绝，恒为空）。
     pub exclusions: Vec<Node>,
-    /// `options`（`WITH (…)`；显式拒绝，恒为空）。
+    /// `options`（`ADD GENERATED … AS IDENTITY` 的序列选项列表；其余为空）。
     pub options: Vec<Node>,
     /// `where_clause`（部分索引谓词；`CREATE INDEX` 显式拒绝）。
     pub where_clause: Box<Node>,
@@ -2531,7 +2543,8 @@ pub struct ColumnDef {
     pub colname: String,
     /// `typeName`（`TypeName *`）。
     pub type_name: Option<TypeName>,
-    /// `compression`（`COMPRESSION`；显式拒绝，恒 `None`）。
+    /// `compression`（列级/`ALTER COLUMN … SET COMPRESSION`；`COMPRESSION
+    /// DEFAULT` 归一 `"default"`，缺省 `None`）。
     pub compression: Option<String>,
     /// `storageName`（列定义 `STORAGE <mode>`；缺省 `None`。上游存原拼写，
     /// `STORAGE DEFAULT` 为 `"default"`，第二十一片）。
@@ -3399,10 +3412,11 @@ pub struct DropStmt {
     pub concurrent: bool,
 }
 
-/// PG `AlterTableType`（`AlterTableCmd.subtype`；本片构造 ADD/DROP COLUMN、
-/// ALTER COLUMN TYPE/SET|DROP DEFAULT/SET|DROP NOT NULL/DROP EXPRESSION、
-/// SET STORAGE、ADD/VALIDATE/DROP CONSTRAINT、ATTACH/DETACH PARTITION、
-/// REPLICA IDENTITY、ENABLE/DISABLE TRIGGER|RULE|RLS（第二十一片））。
+/// PG `AlterTableType`（`AlterTableCmd.subtype`；ADD/DROP COLUMN、ALTER
+/// COLUMN TYPE/DEFAULT/NOT NULL/EXPRESSION/STORAGE/COMPRESSION/OPTIONS、
+/// ADD/VALIDATE/DROP CONSTRAINT、ATTACH/DETACH PARTITION、REPLICA IDENTITY、
+/// TRIGGER/RULE/RLS 启停（第二十一片）、SET IDENTITY（第二十五片）与
+/// 第三十二片补齐的 23 个剩余子命令变体）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AlterTableType {
     /// `AT_AddColumn`。
@@ -3471,6 +3485,53 @@ pub enum AlterTableType {
     /// `AT_SetIdentity`（`ALTER [COLUMN] col RESTART…/SET …/SET GENERATED…`，
     /// 第二十五片；`def` 为 `alter_identity_column_option` 的 `DefElem` 列表）。
     SetIdentity,
+    // ---- 第三十二片：剩余 ALTER TABLE 子命令（25 臂）----
+    /// `AT_SetStatistics`（`ALTER COLUMN col SET STATISTICS n`）。
+    SetStatistics,
+    /// `AT_SetOptions`（`ALTER COLUMN col SET (reloptions)`）。
+    SetOptions,
+    /// `AT_ResetOptions`（`ALTER COLUMN col RESET (reloptions)`）。
+    ResetOptions,
+    /// `AT_SetCompression`（`ALTER COLUMN col SET COMPRESSION mode`）。
+    SetCompression,
+    /// `AT_AddIdentity`（`ALTER COLUMN col ADD GENERATED … AS IDENTITY`）。
+    AddIdentity,
+    /// `AT_DropIdentity`（`ALTER COLUMN col DROP IDENTITY [IF EXISTS]`）。
+    DropIdentity,
+    /// `AT_AlterColumnGenericOptions`（`ALTER COLUMN col OPTIONS (…)`）。
+    AlterColumnGenericOptions,
+    /// `AT_AlterConstraint`（`ALTER CONSTRAINT name ConstraintAttributeSpec`）。
+    AlterConstraint,
+    /// `AT_DropOids`（`SET WITHOUT OIDS`）。
+    DropOids,
+    /// `AT_ClusterOn`（`CLUSTER ON name`）。
+    ClusterOn,
+    /// `AT_DropCluster`（`SET WITHOUT CLUSTER`）。
+    DropCluster,
+    /// `AT_SetLogged`（`SET LOGGED`）。
+    SetLogged,
+    /// `AT_SetUnLogged`（`SET UNLOGGED`）。
+    SetUnLogged,
+    /// `AT_AddInherit`（`INHERIT parent`）。
+    AddInherit,
+    /// `AT_DropInherit`（`NO INHERIT parent`）。
+    DropInherit,
+    /// `AT_AddOf`（`OF type`）。
+    AddOf,
+    /// `AT_DropOf`（`NOT OF`）。
+    DropOf,
+    /// `AT_ChangeOwner`（`OWNER TO RoleSpec`）。
+    ChangeOwner,
+    /// `AT_SetAccessMethod`（`SET ACCESS METHOD name`）。
+    SetAccessMethod,
+    /// `AT_SetTableSpace`（`SET TABLESPACE name`）。
+    SetTableSpace,
+    /// `AT_SetRelOptions`（`SET (reloptions)`）。
+    SetRelOptions,
+    /// `AT_ResetRelOptions`（`RESET (reloptions)`）。
+    ResetRelOptions,
+    /// `AT_GenericOptions`（`OPTIONS (…)`）。
+    GenericOptions,
 }
 
 /// PG `AlterTableCmd`（`ALTER TABLE` 的单个子命令）。
@@ -3480,9 +3541,9 @@ pub struct AlterTableCmd {
     pub subtype: AlterTableType,
     /// `name`（ADD/DROP COLUMN 的列名）。
     pub name: Option<String>,
-    /// `num`（列号形态；未支持，恒 0）。
+    /// `num`（列号形态；`SET STATISTICS` 的列号形态，其余恒 0）。
     pub num: i16,
-    /// `newowner`（`OWNER TO`；未支持，恒 `Node::Empty`）。
+    /// `newowner`（`OWNER TO` 的 `Node::RoleSpec`；其余恒 `Node::Empty`）。
     pub newowner: Box<Node>,
     /// `def`（ADD COLUMN 的 `ColumnDef`；DROP COLUMN 为 `Node::Empty`）。
     pub def: Box<Node>,
@@ -3494,16 +3555,17 @@ pub struct AlterTableCmd {
     pub recurse: bool,
 }
 
-/// PG `AlterTableStmt`（本片支持 `ALTER TABLE [IF EXISTS]` 与
-/// `ALTER INDEX [IF EXISTS]` 的已翻译子命令集，第二十一片起含分区
-/// ATTACH/DETACH；其余对象类型仍显式拒绝）。
+/// PG `AlterTableStmt`（`ALTER {TABLE|INDEX|SEQUENCE|VIEW|MATERIALIZED VIEW|
+/// FOREIGN TABLE} [IF EXISTS] name subcommands`；第三十二片起全部对象宿主
+/// 的 `alter_table_cmds` 形态直译）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AlterTableStmt {
     /// `relation`。
     pub relation: RangeVar,
     /// `cmds`（`AlterTableCmd` 列表）。
     pub cmds: Vec<Node>,
-    /// `objtype`（本片恒 [`ObjectType::Table`]）。
+    /// `objtype`（`Table`/`Index`/`Sequence`/`View`/`MatView`/`ForeignTable`/
+    /// `Type`）。
     pub objtype: ObjectType,
     /// `missing_ok`（`IF EXISTS`）。
     pub missing_ok: bool,
@@ -5542,6 +5604,76 @@ pub struct RangeTableSample {
     pub location: i32,
 }
 
+/// PG `CreateConversionStmt`（`CREATE [DEFAULT] CONVERSION`，第三十二片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateConversionStmt {
+    /// `conversion_name`（`any_name`，`Node::String` 列表）。
+    pub conversion_name: Vec<Node>,
+    /// `for_encoding_name`（`FOR Sconst`）。
+    pub for_encoding_name: String,
+    /// `to_encoding_name`（`TO Sconst`）。
+    pub to_encoding_name: String,
+    /// `func_name`（`FROM any_name`，`Node::String` 列表）。
+    pub func_name: Vec<Node>,
+    /// `def`（`DEFAULT`）。
+    pub def: bool,
+}
+
+/// PG `RangeTableFunc`（`XMLTABLE(…)` FROM 项，第三十二片；镜像
+/// `parsenodes.h` REL_16_16 全字段）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RangeTableFunc {
+    /// `lateral`（`LATERAL XMLTABLE(…)`）。
+    pub lateral: bool,
+    /// `docexpr`（`PASSING` 的文档表达式；`Node::Empty` 仅构造缺省）。
+    pub docexpr: Box<Node>,
+    /// `rowexpr`（行路径表达式，XMLTABLE 首参）。
+    pub rowexpr: Box<Node>,
+    /// `namespaces`（`XMLNAMESPACES(…)` 的 `ResTarget` 列表）。
+    pub namespaces: Vec<Node>,
+    /// `alias`（可选 FROM 别名）。
+    pub alias: Option<Alias>,
+    /// `columns`（`RangeTableFuncCol` 列表）。
+    pub columns: Vec<Node>,
+    /// `location`（`XMLTABLE` 关键字起点 `@1`）。
+    pub location: i32,
+}
+
+/// PG `RangeTableFuncCol`（`XMLTABLE` 列定义，第三十二片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RangeTableFuncCol {
+    /// `colname`。
+    pub colname: String,
+    /// `typeName`（`FOR ORDINALITY` 形态为 `None`）。
+    pub type_name: Option<TypeName>,
+    /// `for_ordinality`（`col FOR ORDINALITY`）。
+    pub is_for_ordinality: bool,
+    /// `colexpr`（`PATH expr`；无则 `Node::Empty`）。
+    pub colexpr: Box<Node>,
+    /// `coldefexpr`（`DEFAULT expr`；无则 `Node::Empty`）。
+    pub coldefexpr: Box<Node>,
+    /// `is_not_null`（`NOT NULL` 选项；缺省/显式 NULL 均 false）。
+    pub is_not_null: bool,
+    /// `location`（列名起点 `@1`）。
+    pub location: i32,
+}
+
+/// PG `AlterTableMoveAllStmt`（`ALTER … ALL IN TABLESPACE`，第三十二片；
+/// 镜像 `parsenodes.h` REL_16_16 全字段）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlterTableMoveAllStmt {
+    /// `orig_tablespacename`（源表空间名）。
+    pub orig_tablespacename: String,
+    /// `objtype`（`Table` / `Index` / `MatView`）。
+    pub objtype: ObjectType,
+    /// `roles`（`OWNED BY role_list` 的 `RoleSpec` 列表；无则空）。
+    pub roles: Vec<Node>,
+    /// `new_tablespacename`（目标表空间名）。
+    pub new_tablespacename: String,
+    /// `nowait`（`NOWAIT`）。
+    pub nowait: bool,
+}
+
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
     let mut c = AConst::default();
@@ -6026,8 +6158,20 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         | Node::CreateExtensionStmt(_)
         | Node::CreateForeignTableStmt(_)
         | Node::CreateAssertionStmt(_)
-        | Node::AlterTypeStmt(_) => false,
+        | Node::AlterTypeStmt(_)
+        | Node::CreateConversionStmt(_)
+        | Node::AlterTableMoveAllStmt(_) => false,
         Node::RangeTableSample(ts) => query_references_relation(&ts.relation, name),
+        Node::RangeTableFunc(rt) => {
+            query_references_relation(&rt.rowexpr, name)
+                || query_references_relation(&rt.docexpr, name)
+                || rt.namespaces.iter().any(|n| query_references_relation(n, name))
+                || rt.columns.iter().any(|n| query_references_relation(n, name))
+        }
+        Node::RangeTableFuncCol(c) => {
+            query_references_relation(&c.colexpr, name)
+                || query_references_relation(&c.coldefexpr, name)
+        }
         // 以上拒绝面已覆盖全部 Node 变体（新增变体时编译器会在此报错提醒）。
     }
 }

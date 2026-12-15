@@ -3,7 +3,22 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
-> 账本更新时间：2026-12-14（第二十九片：服务端管理面（AST 镜像，PA8）——
+> **第三十二片（最终收尾）账本更新时间：2026-12-15 — `TODO(adapt)` = 0（桩 0 达成）**：
+> XMLTABLE 全族（17 臂 + `table_ref` 2 臂）/ ALTER TABLE 剩余 25 个子命令 /
+> `ALTER TABLE|INDEX|MATERIALIZED VIEW ALL IN TABLESPACE`（`AlterTableMoveAllStmt`）/
+> `ALTER SEQUENCE|VIEW|MATERIALIZED VIEW|FOREIGN TABLE` 宿主形态 /
+> `CREATE CONVERSION` 全部直译；内部 parser mode 9 臂（`MODE_TYPE_NAME` /
+> `MODE_PLPGSQL_EXPR` / `MODE_PLPGSQL_ASSIGN1..3` / `PLpgSQL_Expr` /
+> `PLAssignStmt` / `plassign_target` ×2）转显式精确拒绝。`parser_gen.rs`
+> 147,492 → **147,598 行**，sha256 `01f57279…` → **`bf17f162…`**，
+> `TODO(adapt)` 66 → **0**（`yyerror(` 322 → **331**）；语料 1,658 → **1,717**
+> 条（checked 1,614 → **1,675**，gaps 44 → **42**）；全量门禁 78 套件全绿
+> （828 通过 / 0 失败 / 13 ignored）；PA9 帧恒定 64 KiB（select/xmltable/
+> alter_table/alter_all/conversion 栈探针在 `PROBE_KB=64` 全过，默认 2 MiB
+> 线程栈照常、无 `RUST_MIN_STACK`）。详见 §4.32、§5、§6 #35、PROGRESS
+> P1/PP13 片 32 与 PA8 达成注记。
+>
+> 上一片账本（2026-12-14，第二十九片：服务端管理面（AST 镜像，PA8）——
 > FDW 族（`CREATE FOREIGN DATA WRAPPER name [opt_fdw_options]
 > [OPTIONS (…)]`（`CreateFdwStmt` + `fdw_option` ×4 HANDLER/VALIDATOR +
 > `fdw_options`/`opt_fdw_options`、`ALTER FOREIGN DATA WRAPPER`
@@ -3511,21 +3526,152 @@ opt_repeatable_clause 2）+ `table_ref` TABLESAMPLE 显式拒绝臂转直译。
   --no-fail-fast'` 77 套件全绿（820 通过 / 0 失败 / 12 ignored；无
   RUST_MIN_STACK）。
 
-## 5. 覆盖账本（2026-12-15 第三十一片）
+## 4.32 片 32：最终收尾（XMLTABLE / ALTER TABLE 剩余子命令与 ALL IN TABLESPACE / CREATE CONVERSION / 内部 parser mode，PA8，2026-12-15）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,492 行**，
-sha256 `01f572793a39ee0afb6d22cda7928f62c278f06cd6cd118c87b646a2d7c02a04`
-（PA9 后基线 147,438 行 sha `1182d0b6…`；片 30 逻辑基线 59,650 行 sha
-`a1b71eef…` 为旧骨架格式）；`yyerror(` 321 → 322（`CREATE EXTENSION ...
-FROM` 拒绝臂 +1、domain 多 COLLATE 拒绝臂 +1、`table_ref` TABLESAMPLE
-拒绝臂 −1）；
-其中 **66 条仍是 `TODO(adapt)` 桩**（片 30 后 138，本片 **−72**）；
-可达静默桩维持 **0**（PA9 骨架下 `scripts/pg-stub-reach.py` 旧正则不匹配
-`yyaction` 子函数而报 0 臂；本片翻译臂逐一核对，无新增静默路径；
-`object_type_any_name` FOREIGN TABLE/CONVERSION 臂仍经
-`alter_extension_contents_build` 以 `ALTER EXTENSION ADD/DROP object type
-is not supported` 精确拒绝）。
-本片改写 **72 条桩转正 + 1 条拒绝臂移除（`table_ref` TABLESAMPLE）+ 10 条
+PA8「无静默桩」契约的最终达成点：**66 条 `TODO(adapt)` 清零**（57 条直译
+构造 AST + 9 条内部 parser mode 转显式精确拒绝），另将 2 条 `table_ref`
+XMLTABLE 拒绝臂与 2 条 `column_compression` 拒绝臂转直译；
+`grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs` = **0**（adapted 语法
+内的注释 TODO 同步清理）。
+
+- **AST 扩容（`ast.rs`）**：4 个新节点族全 Box（`Node` 216 B /
+  `CoreYySType` 496 B 不变，未新增 union 成员）——`RangeTableFunc{lateral,
+  docexpr, rowexpr, namespaces, alias, columns, location}`、
+  `RangeTableFuncCol{colname, type_name, is_for_ordinality, colexpr,
+  coldefexpr, is_not_null, location}`、`AlterTableMoveAllStmt{
+  orig_tablespacename, objtype, roles, new_tablespacename, nowait}`、
+  `CreateConversionStmt{conversion_name, for_encoding_name,
+  to_encoding_name, func_name, def}`；`AlterTableType` 新增 23 变体
+  （`SetStatistics`/`SetOptions`/`ResetOptions`/`SetCompression`/
+  `AddIdentity`/`DropIdentity`/`AlterColumnGenericOptions`/
+  `AlterConstraint`/`DropOids`/`ClusterOn`/`DropCluster`/`SetLogged`/
+  `SetUnLogged`/`AddInherit`/`DropInherit`/`AddOf`/`DropOf`/
+  `ChangeOwner`/`SetAccessMethod`/`SetTableSpace`/`SetRelOptions`/
+  `ResetRelOptions`/`GenericOptions`）；`AlterTableCmd.num`（列号形态）与
+  `newowner`（`Node::RoleSpec`）既有字段正式启用。`%type <defelt>
+  xmltable_column_option_el` → `<node>`（D-42 口径）。
+- **XMLTABLE 全族（17 臂 + `table_ref` 2 臂）**：`xmltable` 两形态
+  （基础 / `XMLNAMESPACES(xml_namespace_list)`）→ `RangeTableFunc`
+  （`rowexpr` = `c_expr`、`docexpr` = `xmlexists_argument` 的 PASSING
+  实参、`columns` = 列表、`namespaces` = ResTarget 列表、`location` =
+  `@1`）；`xmltable_column_el` 三形态（`ColId Typename` / 加
+  `xmltable_column_option_list` / `ColId FOR ORDINALITY`）→
+  `RangeTableFuncCol`；列选项列表逐项校验（`PATH` 重复 `only one PATH
+  value per column is allowed`、`DEFAULT` 重复 `only one DEFAULT value is
+  allowed`、`NOT NULL`/`NULL` 冲突 `conflicting or redundant NULL / NOT
+  NULL declarations for column "…"`、未知选项 `unrecognized column option
+  "…"`，位置均取 `DefElem.location`；`IDENT b_expr` 的保留名
+  `__pg__is_not_null` 以 `option name "__pg__is_not_null" cannot be used
+  in XMLTABLE` 拒绝）；`xml_namespace_el` 两形态（`b_expr AS ColLabel` /
+  `DEFAULT b_expr`）→ `ResTarget`（`target` 通道，`xml_namespace_list`
+  经 target→node 辅助装配）；`table_ref: [LATERAL] xmltable
+  opt_alias_clause` 两拒绝臂转直译（`lateral` + `alias` 装配）。canonical
+  unparse：`[LATERAL ]XMLTABLE([XMLNAMESPACES(ns…), ]row PASSING doc COLUMNS
+  col…) [AS alias[(cols)]]`，列选项固定顺序 `PATH [DEFAULT] [NOT NULL]`；
+  显式 `NULL` 与缺省同为 `is_not_null=false`（上游 AST 同口径，canonical
+  省略）；命名空间 `b_expr AS label` / `DEFAULT b_expr`；`from_item_sql`
+  接入，JOIN/逗号 FROM/别名/子查询位置均可重建。
+- **ALTER TABLE 剩余 25 个 `alter_table_cmd` 子命令**：覆盖 23 个新
+  subtype、25 臂——`SET STATISTICS`（列名形态 `name + def=makeInteger`；
+  列号形态 `num + 1..=32767` 校验，越界以上游同文案
+  `column number must be in range from 1 to 32767` 锚 `@3` 拒绝）、
+  `SET|RESET (reloptions)`（列级 `SetOptions`/`ResetOptions` 与表级
+  `SetRelOptions`/`ResetRelOptions`，复用 reloption `DefElem` 族）、
+  `SET COMPRESSION`（`SetCompression`；同步把 `column_compression` 两臂
+  由拒绝转直译并落 `ColumnDef.compression`，`SET COMPRESSION DEFAULT` /
+  `COMPRESSION DEFAULT` canonical 为 `"default"`）、`ADD GENERATED …
+  AS IDENTITY`（`AddIdentity`，`Constraint{contype=Identity,
+  generated_when, options, location=@5}`；`OptParenthesizedSeqOptList`
+  非空维持 `identity sequence options are not supported` 拒绝）、
+  `DROP IDENTITY [IF EXISTS]`（`DropIdentity`，`missing_ok`）、
+  `ALTER COLUMN … OPTIONS (…)`（`AlterColumnGenericOptions`）、
+  `ALTER CONSTRAINT name ConstraintAttributeSpec`（`AlterConstraint`,
+  `Constraint{contype=Foreign, conname}` + `processCASbits(..., "FOREIGN
+  KEY")`，NOT VALID / NO INHERIT 以上游同文案拒绝）、`SET WITHOUT OIDS`
+  （`DropOids`）、`CLUSTER ON name`（`ClusterOn`）、`SET WITHOUT CLUSTER`
+  （`DropCluster`）、`SET LOGGED|UNLOGGED`（`SetLogged`/`SetUnLogged`）、
+  `INHERIT|NO INHERIT parent`（`AddInherit`/`DropInherit`，`def=RangeVar`）、
+  `OF any_name` / `NOT OF`（`AddOf` 的 `TypeName` 经
+  `makeTypeNameFromNameList` 镜像 + `location=@2`；`DropOf`）、
+  `OWNER TO RoleSpec`（`ChangeOwner`，`newowner=Node::RoleSpec`）、
+  `SET ACCESS METHOD name`（`SetAccessMethod`）、`SET TABLESPACE name`
+  （`SetTableSpace`）、`SET (reloptions)` / `RESET (reloptions)` /
+  `OPTIONS (…)`（表级 `SetRelOptions`/`ResetRelOptions`/`GenericOptions`）。
+  全部字段级帧槽辅助；`AlterTableCmd` 的 `newowner/num` 仅对应 subtype 使用。
+- **ALTER TABLE 宿主与 ALL IN TABLESPACE（`AlterTableStmt` 14 臂）**：
+  `ALTER SEQUENCE|VIEW|MATERIALIZED VIEW|FOREIGN TABLE [IF EXISTS]` 8 臂
+  → `AlterTableStmt{objtype=Sequence|View|MatView|ForeignTable}`（复用既有
+  `alter_table` helper）；`ALTER TABLE|INDEX|MATERIALIZED VIEW ALL IN
+  TABLESPACE orig [OWNED BY role_list] SET TABLESPACE new [NOWAIT]` 6 臂
+  → 上游 `AlterTableMoveAllStmt{orig_tablespacename, objtype, roles,
+  new_tablespacename, nowait}`（镜像 parsenodes 全字段；canonical
+  `ALTER <obj> ALL IN TABLESPACE … [OWNED BY …] SET TABLESPACE … [NOWAIT]`）。
+  `stmt: AlterTableStmt` 门接受 `AlterTableStmt | AlterTableMoveAllStmt`
+  （保留纯节点兜底）。
+- **CREATE CONVERSION（1 臂）**：`CREATE [DEFAULT] CONVERSION any_name FOR
+  Sconst TO Sconst FROM any_name` → `CreateConversionStmt`（`def` =
+  `opt_default`；canonical 单引号字面量与 any_name 点分还原）；
+  `stmt: CreateConversionStmt` 改纯节点门（fallback 文案保留）。
+- **内部 parser mode（9 臂）转显式精确拒绝**：`parse_toplevel:
+  MODE_TYPE_NAME` → `type name parser mode is not supported`；
+  `MODE_PLPGSQL_EXPR` 与 `PLpgSQL_Expr` → `PL/pgSQL expression parser mode
+  is not supported`；`MODE_PLPGSQL_ASSIGN1..3`、`PLAssignStmt`、
+  `plassign_target` 两臂 → `PL/pgSQL assignment parser mode is not
+  supported`；均 `yyerror + YYERROR`（锚 `@1`）。这些 MODE_* token 不在
+  `kwlist`/SQL 词法流中（调用方 API 层面的 parser mode 入口），SQL 文本
+  不可达；`tests/pg_final32_pa8_roundtrip.rs` 用自定义 `YyLexer` 直接进入
+  `parser_gen::yyparse` 断言五个模式与精确消息/span。
+- **动作辅助（`actions.rs` 第三十二片段，26 个 public 帧槽 helper + 1 个
+  私有）**：XMLTABLE 族 `xmltable`/`range_table_func`/`xmltable_column_basic`/
+  `xmltable_column_ordinality`/`xmltable_column_options`/
+  `xmltable_column_option_ident`/`xmltable_option_expr`/
+  `xmltable_option_bool`/`xml_namespace_named`/`xml_namespace_default`/
+  `xml_namespace_list1`/`xml_namespace_list_push`（+私有 `target_at`）；
+  ALTER 族 `alter_table_cmd_plain`/`alter_table_cmd_name`/
+  `alter_table_cmd_set_statistics`/`alter_table_cmd_set_statistics_num`/
+  `alter_table_cmd_list`/`alter_table_cmd_string`/
+  `alter_table_cmd_add_identity`/`alter_table_cmd_drop_identity`/
+  `alter_table_cmd_alter_constraint`/`alter_table_cmd_def_range`/
+  `alter_table_cmd_add_of`/`alter_table_cmd_change_owner`/
+  `alter_table_move_all`；`create_conversion`。全部字段级 take/Box 构造。
+- **canonical unparse（`unparse.rs`）**：新增 `range_table_func_sql`/
+  `range_table_func_col_sql`、`alter_table_move_all_sql`、
+  `create_conversion_sql`；`alter_table_sql` 关键字扩 SEQUENCE/VIEW/
+  MATERIALIZED VIEW/FOREIGN TABLE；`alter_cmd_sql` 补齐 23 新 subtype
+  （含 reloptions / generic options / IDENTITY / CONSTRAINT 属性 / OWNER
+  角色规格）；`column_def_sql` 支持 `COMPRESSION`。
+- **帧槽与栈预算（PA9 帧恒定 64 KiB）**：全部新臂一行 helper/透传调用；
+  `tests/pg_final32_pa8_roundtrip.rs` 栈探针（`PROBE_KB` 默认 64）的
+  `select` 基线、20 列 + namespaces 的 `xmltable`、20 条 STATISTICS 子命令
+  的 `alter_table`、20 角色 `alter_all`、`conversion` 在 **64 KiB** 线程
+  栈全部通过（32 KiB 下 select/xmltable 溢出，与 PA9 基线同档）；默认
+  2 MiB 线程栈照常，无 `RUST_MIN_STACK`；`CoreYySType` 496 B / `Node`
+  216 B 不变。
+- **验收**：`tests/pg_final32_pa8_roundtrip.rs`（9 用例 + 1 ignored 栈探针：
+  XMLTABLE 全形态/负例 span/内部 mode 精确拒绝/ALTER 25 子命令/宿主与
+  ALL IN TABLESPACE/CREATE CONVERSION/canonical 化/保留拒绝面/体积断言
+  隐含）；既有 15 个测试文件的旧拒绝例改用仍拒绝形态（`DROP CONVERSION`/
+  列号越界/COLLATE/`LIMIT #,#` 等）；语料 1,658 → **1,717 条**（+59），
+  checked 1,614 → **1,675**（+61：含 2 条旧 XMLTABLE gap 转 checked），
+  gaps 44 → **42**；`parser_gen.rs` 147,492 → **147,598 行**，sha256
+  `01f57279…` → **`bf17f162…`**，`TODO(adapt)` 66 → **0**，`yyerror(`
+  322 → **331**，`regen.sh --check pg` 字节一致；全量门禁
+  `bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse
+  --no-fail-fast'` 78 套件全绿（828 通过 / 0 失败 / 13 ignored；无
+  RUST_MIN_STACK）。
+
+## 5. 覆盖账本（2026-12-15 第三十二片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,598 行**，
+sha256 `bf17f162fed3b8a203ec3ab6eec3b296caf2700ffe2abcb437b6720c628e8630`
+（上一片 147,492 行 sha `01f57279…`；PA9 后基线 147,438 行 sha `1182d0b6…`）；
+`yyerror(` 322 → **331**（XMLTABLE 校验/内部 mode 精确拒绝 + 总兜底等）；
+其中 **0 条 `TODO(adapt)` 桩**（第三十二片 66 → **0**，57 条直译 + 9 条
+内部 parser mode 转显式拒绝；另 `table_ref` XMLTABLE 2 条旧拒绝臂与
+`column_compression` 2 条旧拒绝臂转直译）；可达静默桩维持 **0**（PA8
+「无静默桩」契约达成：所有带 C 动作的产生式均直译构造 AST 或显式
+`yyerror` 拒绝；adapted 语法内亦无 `TODO(adapt)`）。
+第三十一片改写 **72 条桩转正 + 1 条拒绝臂移除（`table_ref` TABLESAMPLE）+ 10 条
 `stmt:` 门改节点门**（逐臂要点见 §4.31；分族对账——COMMENT ON 族 25：
 CommentStmt 18/object_type_any_name ×2/object_type_name_on_any_name ×1/
 type_name_list ×2/comment_text ×2；DropRoleStmt 6；DOMAIN 族 8：
@@ -3535,6 +3681,16 @@ EXTENSION 族 8：CreateExtensionStmt 2/create_extension_opt_list 2/
 create_extension_opt_item 4；CreateForeignTableStmt 4；AlterGroupStmt 1；
 CreateAssertionStmt 1；AlterTypeStmt 1 + AlterObjectDependsStmt 5；
 tablesample_clause 1 + opt_repeatable_clause 2）。
+本片清零 **66 条 `TODO(adapt)` 桩 + 4 条旧拒绝臂**（逐臂要点见 §4.32；
+分族对账——XMLTABLE 17 臂：xmltable 2/xmltable_column_list 2/
+xmltable_column_el 3/xmltable_column_option_list 2/
+xmltable_column_option_el 4/xml_namespace_list 2/xml_namespace_el 2；
+ALTER TABLE `alter_table_cmd` 25 臂（23 个新 subtype）；`AlterTableStmt` 14
+臂（SEQUENCE/VIEW/MATERIALIZED VIEW/FOREIGN TABLE 8 + ALL IN TABLESPACE 6
+→ `AlterTableMoveAllStmt`）；`CreateConversionStmt` 1 臂；内部 parser mode
+9 臂（parse_toplevel 5 + PLpgSQL_Expr 1 + PLAssignStmt 1 + plassign_target
+2）转显式拒绝；另 `table_ref` XMLTABLE 2 臂与 `column_compression` 2 臂
+由拒绝转直译）。
 （上一片记录：片 29.5 仅堆化改写，零新增；第二十九片 **93 条由
 `TODO(adapt)` 桩转正**（DATABASE 族 15：`CreatedbStmt`/
 `createdb_opt_list`/`createdb_opt_items`/`createdb_opt_item` ×3/
@@ -3707,7 +3863,9 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条 + 第三十二片 57 条）
+
+第三十二片 57 条 `TODO(adapt)` 桩转直译 + 9 条内部 parser mode 桩转显式精确拒绝（逐臂要点见 §4.32；`%type <defelt> xmltable_column_option_el` → `<node>`，D-42；未新增 union 成员——4 个新增节点族全 Box，`Node` 216 B / `CoreYySType` 496 B 不变；`AlterTableType` +23 变体；另 4 条旧拒绝臂（`table_ref` XMLTABLE ×2、`column_compression` ×2）转直译 + 5 处门/动作原位改写；合计 `TODO(adapt)` 66 → 0；语料 +59 条、checked 1,614 → 1,675、gaps 44 → 42）。
 
 第三十一片转正 72 桩（逐臂要点见 §4.31；`%type <str> comment_text` →
 `<node>`、`%type <defelt> create_extension_opt_item` → `<node>`，D-42；
@@ -4138,7 +4296,7 @@ opt_granted_by` / `<accesspriv> privilege` / `<privtarget> privilege_target`
 | 458 | `OptTemp: %empty` | `RELPERSISTENCE_PERMANENT`（`'p'`） |
 | 459–460、463–464、467、469 | `OptTableElementList` / `TableElementList` / `TableElement` 的列定义/表约束 | 列定义/表约束直译；`LIKE` 拒绝（468） |
 | 472 | `columnDef` | `ColumnDef` + `SplitColQualList` 等价（DEFAULT 留在 constraints） |
-| 477–478、481–482 | `opt_column_compression` / `opt_column_storage` 空形态 | 空串；非空在 `column_*` 规则拒绝（475–476、479–480） |
+| 477–478、481–482 | `opt_column_compression` / `opt_column_storage` 空形态 | 空串；`column_storage` 自第二十一片、`column_compression` 自第三十二片直译 |
 | 483–486 | `ColQualList` ×2 / `ColConstraint` 前两条 | 列表拼接；命名约束写 `conname`/`location` |
 | 489–492、494 | `ColConstraintElem` 的 NOT NULL/NULL/UNIQUE/PRIMARY KEY/DEFAULT | `ConstrType` + `nulls_not_distinct` / `raw_expr` |
 | 498–500 | `opt_unique_null_treatment` ×3 | `NULLS [NOT] DISTINCT` → bool |
@@ -4394,11 +4552,11 @@ D-41）。
 | `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION`（`AlterObjectDependsStmt` 臂）+ `opt_no` ×2 | 3 | 本片唯一翻译的 `AlterObjectDependsStmt` 形态；其余 5 臂仍桩经节点门拒绝 |
 | `drop_type_name` EVENT TRIGGER 臂 / `object_type_name_on_any_name` TRIGGER 臂 | 2 | `ObjectType::{EventTrigger|Trigger}`；DROP TRIGGER 的 objects = `lappend(any_name, makeString(name))` |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十片门退役 3 条（`RenameStmt`/`AlterObjectSchemaStmt`/`AlterOwnerStmt` 三门随全臂转译改直通成员，净减 3 臂）− 第三十一片转直译 1 条（`table_ref` TABLESAMPLE 臂转直译；10 条 `stmt:` 门同改节点门，原位改写不净减），不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十片门退役 3 条（`RenameStmt`/`AlterObjectSchemaStmt`/`AlterOwnerStmt` 三门随全臂转译改直通成员，净减 3 臂）− 第三十一片转直译 1 条（`table_ref` TABLESAMPLE 臂转直译；10 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十二片退役 4 条（`table_ref` XMLTABLE ×2、`column_compression` ×2 转直译；另 9 条内部 parser mode TODO 桩转显式拒绝、7 条 `stmt:`/门改节点门或退役，原位改写不净减），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
-| 1792、1793、1811 `table_ref`（XMLTABLE ×2；TABLESAMPLE 自第三十一片起直译） | 2 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点（1797 FROM 子查询自第九片起直译；函数表/LATERAL 子查询/LATERAL 函数表自第十九片起直译；TABLESAMPLE 自第三十一片起直译） |
+| 1792、1793 `table_ref`（XMLTABLE ×2；第三十二片转直译；TABLESAMPLE 自第三十一片起直译） | 0 | XMLTABLE 两臂自第三十二片起直译为 `RangeTableFunc`（§4.32）；FROM 子查询自第九片起直译；函数表/LATERAL 子查询/LATERAL 函数表自第十九片起直译；TABLESAMPLE 自第三十一片起直译 |
 | `a_expr` 其余 3 条运算符/谓词（`row OVERLAPS row` / UNIQUE select 谓词 / `DEFAULT` SetToDefault；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译，子查询 ANY/ALL ×2 自第十七片起直译，IS DOCUMENT ×2 / IS NORMALIZED ×4 自第十八片起直译，IS JSON ×2 自第二十二片起直译） | 3 | `a_expr form is not supported` |
 | `c_expr` 其余 1 条（PARAM opt_indirection——`ParamRef` 未建模；子查询 indirection / `ARRAY array_expr` 数组字面量自第二十二片起直译，`= ANY|ALL (ARRAY[…])` 随之转正；GROUPING 自第十九片起直译，`ARRAY select_with_parens` 自第十七片起直译） | 1 | `c_expr form is not supported`；case/显式行/隐式行 3 条自第十一片起直译 |
 | 2026、2034、2043–2046 `b_expr`（qual_Op ×2 自第二十二片起直译，从本表移除；IS [NOT] DISTINCT 自第十六片起直译，IS [NOT] DOCUMENT ×2 自第十八片起直译） | 0 | （TYPECAST/`^` 自第十一片起直译） |
@@ -4446,7 +4604,7 @@ D-41）。
 | 2342、2343 `AexprConst: ConstInterval Sconst opt_interval` / `ConstInterval '(' Iconst ')' Sconst` | 2 | `INTERVAL types are not supported`（第十一片新增；ConstInterval 已拒绝，路径不可达但保持响亮） |
 | 1894 `ConstTypename: ConstBit`（自第二十二片起直译——typed-literal `BIT '…'` 白名单放行，从本表移除） | 0 | `TypeCast`（ConstBit 清 `bit(1)` 哨兵 typmods） |
 | 1939–1940 `opt_timezone` 的 WITH/WITHOUT TIME ZONE | 2 | `WITH TIME ZONE…` / `WITHOUT TIME ZONE…` |
-| 475–476、479–480 `column_compression` / `column_storage` 的非空形态 ×4 | 4 | `COLUMN COMPRESSION…` / `COLUMN STORAGE…` |
+| 475–476 `column_compression` 非空形态 ×2（第三十二片转直译） | 0 | `ColumnDef.compression`（`COMPRESSION DEFAULT` 归一 `"default"`）；`column_storage` ×2 自第二十一片转直译 |
 | `stmt: CreateForeignTableStmt` 入口 | 0 | 自第三十一片起直译（`CreateForeignTableStmt` 四形态，改节点门），从拒绝清单移除 |
 | `key_match: MATCH PARTIAL` | 1 | `MATCH PARTIAL is not supported`（上游本就未实现） |
 | `OptParenthesizedSeqOptList: '(' SeqOptList ')'` | 1 | `identity sequence options are not supported` |
@@ -4458,10 +4616,8 @@ D-41）。
 > 149 + 第十四片 8 条显式拒绝臂）：`CreateStmt` 的 `OF type` ×2（
 > `PARTITION OF` ×2 自第二十一片起直译）、
 > `object_type_any_name` 非 TABLE/VIEW/INDEX/SEQUENCE ×9（SEQUENCE 自第二十片起直译）、
-> `AlterTableStmt` 其余 14 条（TABLE/INDEX 族与 partition_cmd 自第二十一片起直译 9 条）、
-> `alter_table_cmd` 其余 26 条（23 条启停/分区/约束子命令自第二十一片起直译）等。父规则
-> 分别为 `stmt: CreateStmt` / `stmt: AlterTableStmt` / `DropStmt` /
-> `alter_table_cmds`；拒绝文案与 span 见 §4.9。
+> `AlterTableStmt` 其余 14 条与 `alter_table_cmd` 其余 25 条自第三十二片起
+> 全部直译（§4.32）；父规则门保留为纯节点兜底；拒绝文案与 span 见 §4.9。
 
 ### 5.2 归约路径上未翻译、但默认值恰好等价（**不计入已翻译**）
 
@@ -4485,14 +4641,14 @@ D-41）。
 | 产生式 | 现状 |
 |---|---|
 | `indirection_el: '[' a_expr ']'` / `'[' opt_slice_bound ':' opt_slice_bound ']'` | 未译（桩 → `Node::Empty`）；`columnref: ColId indirection` 动作检测到非 String/A_Star 元素即以列引用起点 `yyerror("subscripting is not supported")` + `YYERROR()`，`SELECT a[1]` 显式报错（span 锚在 `a`），而不是静默丢下标 |
-| `table_ref` 其余 2 条（XMLTABLE ×2） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项；FROM 子查询自第九片起支持；函数表（`RangeFunction`）/ LATERAL 子查询 / LATERAL 函数表自第十九片起支持；TABLESAMPLE 自第三十一片起直译（`RangeTableSample`） |
+| `table_ref` 其余 0 条 | XMLTABLE ×2 自第三十二片起直译（`RangeTableFunc`，§4.32）；FROM 子查询自第九片起支持；函数表（`RangeFunction`）/ LATERAL 子查询 / LATERAL 函数表自第十九片起支持；TABLESAMPLE 自第三十一片起直译（`RangeTableSample`） |
 | `alias_clause` 的列别名表 2 条 | 自第十九片起直译（`Alias.colnames`），不再拒绝 |
 | `a_expr` 其余 22 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`）；避免 `WHERE a AND b` 之类静默丢谓词（TYPECAST/COLLATE/`^`/IS TRUE 族自第十一片起直译，SIMILAR TO/IS DISTINCT/AT TIME ZONE 自第十六片起直译，子查询 ANY/ALL 两条自第十七片起直译） |
 | `c_expr` 其余 4 条 | 显式拒绝（`c_expr form is not supported`）；避免函数/ARRAY 静默变 `Node::Empty`（case/行构造自第十一片起直译；`ARRAY (subquery)` 自第十七片起直译，`GROUPING` 自第十九片起直译，剩 `ARRAY[...]` 数组字面量 `A_ArrayExpr` 族未译，`= ANY (ARRAY[…])` 经此门报错） |
 | `c_expr: '(' a_expr ')' opt_indirection` 的非空 indirection | 括号本身直译；`(expr)[1]` / `(expr).f` 的 `A_Indirection` 未译 → 显式拒绝 |
 | `SELECT INTO` / `FOR UPDATE/SHARE` | 自第十九片起直译（`IntoClause` / `LockingClause`，§4.18），不再拒绝；`FOR READ ONLY` 上游即 NIL，正常接受；`WINDOW` 自第十二片起支持（§4.11）；`WITH` 自第九片起支持（§4.8） |
 | `LIMIT #,#` / 带符号 FETCH 值 | 显式拒绝（见 §5.1.1），与上游文案/语义对齐（`LIMIT #,#` 第十九片复核上游 REL_16_16 保持禁用） |
-| `CREATE TABLE` 的 `OF type`、`object_type_any_name` 非 TABLE/VIEW/INDEX/SEQUENCE、`AlterTableStmt` 非 TABLE/INDEX（SEQUENCE/VIEW/MATVIEW/FOREIGN TABLE 的 cmds 形态与 `ALL IN TABLESPACE`）、`alter_table_cmd` 未译子命令（`SET STATISTICS`/`SET (…)`/`SET LOGGED|UNLOGGED`/`OWNER TO`/`OF|NOT OF`/`CLUSTER ON` 等） | 动作桩保留，但父规则（`stmt` / `DropStmt` / `alter_table_cmds`）校验并为非预期节点显式拒绝；不静默产出空语句（`PARTITION OF`/`OptTemp` 非空自第二十一片起直译） |
+| `CREATE TABLE` 的 `OF type`、`object_type_any_name` 非 TABLE/VIEW/INDEX/SEQUENCE、`AlterTableStmt` 其余宿主与 `ALL IN TABLESPACE`、`alter_table_cmd` 全部子命令 | 自第三十二片起全部直译（§4.32）：`AlterTableMoveAllStmt` / `AlterTableStmt`（全 7 对象宿主）/ `AlterTableCmd` 全部 23 个新 subtype；`alter_table_cmds` 门成为纯节点兜底 |
 | DDL 高级子句（`INHERITS`/`PARTITION BY`/`USING`/`ON COMMIT`/`TABLESPACE`/`CHECK`/`FOREIGN KEY`/`GENERATED`/`EXCLUDE`/约束属性/`COLLATE`） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1 与 §4.9）；不使用“默认值恰好等价”的静默桩（`INHERITS`/`PARTITION BY`/`USING`/`ON COMMIT`/`TABLESPACE`/表级约束属性/EXCLUDE 自第二十一片起转正；表级 `WITH (reloptions)` 存储参数仍显式拒绝） |
 | 高级类型语法（`REAL`/`FLOAT`/`DOUBLE`/`DECIMAL`/`DEC`/`INTERVAL`/`TIME`/`CHAR`/`CHARACTER`/`NCHAR`/数组/`SETOF`/限定类型名/未知类型） | 类型族动作显式拒绝；基础白名单：`INT`/`INTEGER`/`SMALLINT`/`BIGINT`/`BOOLEAN`/`BOOL`/`TEXT`/`VARCHAR[(n)]`/`NUMERIC[(p[,s])]`/`DATE`/`TIMESTAMP[(p)]`/`UUID`（第二十二片补 `BIT[(p)]`/`BIT VARYING[(p)]` → bit/varbit） |
 
@@ -4506,7 +4662,7 @@ D-41）。
 
 ### 5.3 明确未覆盖
 
-- 其余 939 个动作臂未翻译（其余 DDL/其余表达式运算符族等；DML 已在
+- **0 个动作臂未翻译**（第三十二片 `TODO(adapt)` 清零；DML 已在
   第八片直译，CTE/子查询在第九片直译，基础 DDL 在第十片直译，
   CASE/CAST/COLLATE/行构造器/类型化字面量/IS TRUE/`^` 在第十一片直译，
   窗口/FILTER/聚合 DISTINCT/WITHIN GROUP 在第十二片直译，
@@ -4555,7 +4711,7 @@ D-41）。
   （第十三片），FROM 子查询 `(select) [AS alias]`（第九片），
   函数表 `FROM f()` / `ROWS FROM (…)` [WITH ORDINALITY] [AS t(c t, …)]
   （含 `LATERAL` 前缀，第十九片）；
-  `XMLTABLE` 仍显式拒绝；`TABLESAMPLE` 自第三十一片起直译（§4.31）。
+  `XMLTABLE` 自第三十二片起直译（§4.32）；`TABLESAMPLE` 自第三十一片起直译（§4.31）。
   受控偏差：`CROSS JOIN` 在上游是 `JOIN_INNER`，本镜像产生
   `JoinType::Cross`（语义等价，见 `docs/DEVIATIONS.md` D-32）。
 - WHERE/HAVING/ORDER BY/GROUP BY/ON/LIMIT 的表达式走同一 `a_expr` 子集（第六片
@@ -4575,7 +4731,7 @@ D-41）。
   仍未译并显式拒绝：`row OVERLAPS row`、UNIQUE select 谓词、
   `DEFAULT`（SetToDefault）、`FILTER`/`OVER`/`WITHIN GROUP`/聚合
   `DISTINCT`/`VARIADIC`（装饰族对 FuncCall 已直译，仅 JSON 聚合外的
-  防御面）、XMLTABLE（§4.21 末，精确拒绝待后续片）
+  防御面）、XMLTABLE 已自第三十二片转直译（§4.32）
   （`IS DOCUMENT`/`IS NORMALIZED`、`CURRENT_DATE` 等值函数、
   `COLLATION FOR`/`NORMALIZE`/`TREAT`、XML 族自第十八片起直译，§4.17）。
   `LIMIT`/`OFFSET` 的计数表达式同样走 `a_expr`，
@@ -4602,11 +4758,11 @@ D-41）。
   ADD TableConstraint}`；`ALTER VIEW … RENAME TO`。
   显式拒绝：`MATCH PARTIAL`、identity 序列选项、`GENERATED … STORED`、
   操作符类、约束属性（`DEFERRABLE` 等）、`EXCLUDE`、`USING INDEX`、
-  `PARTITION`、`TABLESPACE`、`INHERITS`、`ON COMMIT`、`CREATE CONVERSION`、
-  `LIKE`、`WITH (…)` 存储参数、`WITH CHECK OPTION`、
-  `CREATE VIEW IF NOT EXISTS`、`SET NOT NULL`/`RENAME CONSTRAINT` 等其余
-  ALTER 子命令、高级或未知类型、数组/`SETOF`、`CREATE TEMP/UNLOGGED`。
-  基础类型白名单与 typmod 校验见 §4.9。
+  `PARTITION`、`TABLESPACE`、`INHERITS`、`ON COMMIT`、`LIKE`、
+  `WITH (…)` 存储参数、`WITH CHECK OPTION`、`CREATE VIEW IF NOT EXISTS`、
+  高级或未知类型、数组/`SETOF`、`CREATE TEMP/UNLOGGED`。
+  `CREATE CONVERSION` / ALTER TABLE 剩余子命令与 ALL IN TABLESPACE /
+  XMLTABLE 自第三十二片起转直译（§4.32）；基础类型白名单与 typmod 校验见 §4.9。
 - utility/事务族自第二十片起支持（§4.19）：`BEGIN/START/COMMIT/ROLLBACK/
   ABORT/END [AND [NO] CHAIN]`、`SAVEPOINT`/`RELEASE`/`ROLLBACK TO`、
   `PREPARE TRANSACTION`/`COMMIT|ROLLBACK PREPARED`（transaction modes →
@@ -4628,9 +4784,11 @@ D-41）。
   `CREATE/ALTER DOMAIN`、`CREATE LANGUAGE`、`CREATE EXTENSION`（`FROM` 维持
   上游同文案拒绝）、`CREATE FOREIGN TABLE` 四形态、`ALTER GROUP ADD|DROP
   USER`、`CREATE ASSERTION`（AST 镜像）、`ALTER TYPE … SET (…)`、`ALTER …
-  DEPENDS ON EXTENSION` 全对象族与 `TABLESAMPLE`；`XMLTABLE`、
-  `CREATE CONVERSION`、`DROP TYPE`/`DROP DOMAIN`/`DROP CONVERSION`/
-  `DROP FOREIGN TABLE` 等维持显式拒绝。
+  DEPENDS ON EXTENSION` 全对象族与 `TABLESAMPLE`；第三十二片补 XMLTABLE 全族、
+  ALTER TABLE 剩余 25 子命令、ALTER TABLE/INDEX/MATVIEW ALL IN TABLESPACE、
+  ALTER SEQUENCE/VIEW/MATVIEW/FOREIGN TABLE 宿主与 `CREATE CONVERSION`
+  （§4.32）；`DROP TYPE`/`DROP DOMAIN`/`DROP CONVERSION`/`DROP FOREIGN TABLE`
+  等仍维持显式拒绝。
 - `unparse` 覆盖 §4.1–§4.13 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
@@ -4797,6 +4955,11 @@ D-41）。
 | `CreateAssertionStmt` | `CREATE ASSERTION name CHECK (expr) [DEFERRABLE [INITIALLY DEFERRED]] [NOT VALID] [NO INHERIT]` | 第三十一片；`Constraint{contype=Assertion}` AST 镜像；上游动作未实现（PA8 口径） |
 | `AlterTypeStmt` | `ALTER TYPE name SET (operator_def_list)` | 第三十一片；键 `ColLabel` 引号口径、`= NONE` 还原 arg=NULL |
 | `RangeTableSample` | `FROM rel [AS alias] TABLESAMPLE method (args…) [REPEATABLE (expr)]` | 第三十一片；作为 FROM 项渲染（含 JOIN/子查询内） |
+| `RangeTableFunc` / `RangeTableFuncCol` | `[LATERAL ]XMLTABLE([XMLNAMESPACES(ns…), ]row PASSING doc COLUMNS col…) [AS alias[(cols)]]` | 第三十二片；列选项 canonical 顺序 `PATH [DEFAULT] [NOT NULL]`；显式 `NULL` 省略；namespace `b_expr AS label` / `DEFAULT b_expr`；`from_item_sql` 接入 |
+| `AlterTableMoveAllStmt` | `ALTER {TABLE\|INDEX\|MATERIALIZED VIEW} ALL IN TABLESPACE orig [OWNED BY roles] SET TABLESPACE new [NOWAIT]` | 第三十二片；镜像 parsenodes 全字段 |
+| `CreateConversionStmt` | `CREATE [DEFAULT] CONVERSION name FOR 'from' TO 'to' FROM func` | 第三十二片；单引号字面量 + any_name 点分还原 |
+| `AlterTableStmt` 新宿主 | `ALTER SEQUENCE\|VIEW\|MATERIALIZED VIEW\|FOREIGN TABLE [IF EXISTS] rel <cmd>[, …]` | 第三十二片；`alter_cmd_sql` 补齐 23 个新 subtype（SET STATISTICS / reloptions / COMPRESSION / IDENTITY / CONSTRAINT / INHERIT / OF / OWNER / ACCESS METHOD / TABLESPACE / OPTIONS 等） |
+| `ColumnDef.compression` | 列定义追加 `COMPRESSION <mode>`（`DEFAULT` 归一 `"default"`） | 第三十二片；`column_compression` 转直译 |
 
 ## 6. 新增规则的验证清单
 
@@ -4808,7 +4971,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十一片后 = 66；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十二片后 = 0；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -4870,4 +5033,7 @@ bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_alter_all_pa8_roundtrip'
 # 34) 第三十一片 golden（COMMENT ON 全对象族/DROP ROLE·USER·GROUP/CREATE·ALTER DOMAIN/CREATE LANGUAGE/CREATE EXTENSION/CREATE FOREIGN TABLE/ALTER GROUP/CREATE ASSERTION/ALTER TYPE SET/DEPENDS ON EXTENSION/TABLESAMPLE + 负例 span + 保留拒绝面 + 体积断言；PA9 栈探针 64 KiB，默认 2 MiB 栈，无 RUST_MIN_STACK）
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_objects_final_pa8_roundtrip'
+# 35) 第三十二片 golden（最终收尾：XMLTABLE 全族/ALTER TABLE 剩余 25 子命令/ALTER TABLE·INDEX·MATVIEW ALL IN TABLESPACE/ALTER SEQUENCE·VIEW·MATVIEW·FOREIGN TABLE 宿主/CREATE CONVERSION + 负例 span + 内部 parser mode 精确拒绝 + PA9 栈探针 64 KiB；默认 2 MiB 栈，无 RUST_MIN_STACK）
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_final32_pa8_roundtrip'
+PROBE_CASE=xmltable PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_final32_pa8_roundtrip stack_frame_probe -- --ignored --exact'
 ```

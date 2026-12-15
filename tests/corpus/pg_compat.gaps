@@ -34,8 +34,6 @@ parse	SECURITY LABEL ON SUBSCRIPTION sub IS 'x'	syntax error at 1:19-31: SECURIT
 parse	SELECT "x	syntax error at 1:10-10: unterminated quoted identifier
 parse	SELECT $tag$ x	syntax error at 1:15-15: unterminated dollar-quoted string
 parse	SELECT 'x	syntax error at 1:10-10: unterminated quoted string
-parse	SELECT * FROM LATERAL XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)	syntax error at 1:15-22: LATERAL XMLTABLE in FROM is not supported
-parse	SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)	syntax error at 1:15-54: XMLTABLE in FROM is not supported
 parse	SELECT * FROM f() AS (a INTEGER COLLATE "C")	syntax error at 1:33-40: ALTER COLUMN TYPE COLLATE is not supported
 parse	SELECT /*	syntax error at 1:10-10: unterminated /* comment
 parse	SELECT 1 LIMIT 1, 2	syntax error at 1:10-15: LIMIT #,# syntax is not supported

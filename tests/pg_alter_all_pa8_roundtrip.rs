@@ -459,12 +459,16 @@ fn owner_to_all_objects() {
     assert!(msg.starts_with("syntax error"), "{msg}");
     assert_eq!((s, e), (14, 19));
 
-    // `ALTER TABLE|SEQUENCE … OWNER TO` 走 AlterTableCmd（他族，门保留）。
-    let (msg, s, e) = syntax_error("ALTER TABLE t1 OWNER TO r2 CASCADE");
-    assert_eq!(msg, "ALTER TABLE subcommand is not supported");
-    assert_eq!((s, e), (15, 26));
-    let (msg, _, _) = syntax_error("ALTER SEQUENCE s1 OWNER TO r1");
-    assert_eq!(msg, "ALTER TABLE subcommand is not supported");
+    // `ALTER TABLE|SEQUENCE … OWNER TO` 走 AlterTableCmd（第三十二片已直译；
+    // 正例见 tests/pg_final32_pa8_roundtrip.rs）。尾随 CASCADE 仍是语法错误
+    //（OWNER TO 臂无 opt_drop_behavior）。
+    roundtrip_canonical("ALTER TABLE t1 OWNER TO r2");
+    roundtrip_canonical("ALTER SEQUENCE s1 OWNER TO r1");
+    let src = "ALTER TABLE t1 OWNER TO r2 CASCADE";
+    let (msg, s, e) = syntax_error(src);
+    assert!(msg.starts_with("syntax error"), "{msg}");
+    let idx = src.find("CASCADE").unwrap();
+    assert_eq!((s, e), (idx, idx + "CASCADE".len()));
     // 触发器无 OWNER（上游无语法面）。
     let (msg, _, _) = syntax_error("ALTER TRIGGER t1 ON my_table OWNER TO r1");
     assert!(msg.starts_with("syntax error"), "{msg}");

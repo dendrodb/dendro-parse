@@ -59,6 +59,7 @@ use super::ast::{
     AlterObjectDependsStmt, AlterObjectSchemaStmt, AlterOwnerStmt, CreateAmStmt, CreateEventTrigStmt, CreateTrigStmt,
     AlterDomainStmt, AlterTypeStmt, CommentStmt, CreateAssertionStmt, CreateDomainStmt,
     CreateExtensionStmt, CreateForeignTableStmt, CreatePLangStmt, DropRoleStmt, RangeTableSample,
+    AlterTableMoveAllStmt, CreateConversionStmt, RangeTableFunc, RangeTableFuncCol,
     CreateEnumStmt, CreateOpClassStmt, CreateOpFamilyStmt, CompositeTypeStmt,
     CreateRangeStmt, OpClassItemKind, RuleStmt,
     AccessPriv, AlterDefaultPrivilegesStmt, AlterPolicyStmt, AlterRoleStmt, AlterRoleSetStmt,
@@ -261,6 +262,9 @@ fn stmt_sql(node: &Node) -> String {
         Node::CreateForeignTableStmt(n) => create_foreign_table_sql(n),
         Node::CreateAssertionStmt(n) => create_assertion_sql(n),
         Node::AlterTypeStmt(n) => alter_type_sql(n),
+        // ---- 第三十二片：最终收尾 ----
+        Node::CreateConversionStmt(n) => create_conversion_sql(n),
+        Node::AlterTableMoveAllStmt(n) => alter_table_move_all_sql(n),
         other => unsupported(other),
     }
 }
@@ -3320,7 +3324,6 @@ fn column_def_sql(c: &ColumnDef) -> String {
     if !c.raw_default.is_empty()
         || !c.cooked_default.is_empty()
         || !c.fdwoptions.is_empty()
-        || c.compression.is_some()
     {
         return "/* unsupported: ColumnDef clauses */".to_string();
     }
@@ -3333,6 +3336,10 @@ fn column_def_sql(c: &ColumnDef) -> String {
     if let Some(storage) = &c.storage_name {
         out.push_str(" STORAGE ");
         out.push_str(&ident(storage, IdentCtx::Column));
+    }
+    if let Some(compression) = &c.compression {
+        out.push_str(" COMPRESSION ");
+        out.push_str(&ident(compression, IdentCtx::Column));
     }
     if !c.coll_clause.is_empty() {
         let Node::CollateClause(cc) = c.coll_clause.as_ref() else {
@@ -4305,6 +4312,12 @@ fn alter_table_sql(n: &AlterTableStmt) -> String {
         ObjectType::Index => "INDEX",
         // 第二十五片：ALTER TYPE … ADD|DROP|ALTER ATTRIBUTE（composite）。
         ObjectType::Type => "TYPE",
+        // 第三十二片：ALTER SEQUENCE/VIEW/MATERIALIZED VIEW/FOREIGN TABLE
+        // 的 alter_table_cmds 形态。
+        ObjectType::Sequence => "SEQUENCE",
+        ObjectType::View => "VIEW",
+        ObjectType::MatView => "MATERIALIZED VIEW",
+        ObjectType::ForeignTable => "FOREIGN TABLE",
         _ => return "/* unsupported: AlterTableStmt object type */".to_string(),
     };
     if n.relation.alias.is_some() {
@@ -4392,7 +4405,10 @@ fn alter_type_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
 /// 单个 `AlterTableCmd`（ADD/DROP COLUMN、ALTER COLUMN TYPE、
 /// SET/DROP DEFAULT、ADD CONSTRAINT）。
 fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
-    if !n.newowner.is_empty() || n.recurse || n.num != 0 {
+    if n.recurse
+        || (!n.newowner.is_empty() && n.subtype != AlterTableType::ChangeOwner)
+        || (n.num != 0 && n.subtype != AlterTableType::SetStatistics)
+    {
         return "/* unsupported: AlterTableCmd fields */".to_string();
     }
     // 第二十五片：`ALTER [COLUMN] col RESTART…|SET …|SET GENERATED …`
@@ -4653,6 +4669,206 @@ fn alter_cmd_sql(n: &crate::dialect::pg::ast::AlterTableCmd) -> String {
         AlterTableType::DisableRowSecurity => "DISABLE ROW LEVEL SECURITY".to_string(),
         AlterTableType::ForceRowSecurity => "FORCE ROW LEVEL SECURITY".to_string(),
         AlterTableType::NoForceRowSecurity => "NO FORCE ROW LEVEL SECURITY".to_string(),
+        // ---- 第三十二片：剩余 25 个 alter_table_cmd 臂 -------------------
+        AlterTableType::SetStatistics => {
+            let def_sql = expr_sql(&n.def);
+            if let Some(name) = &n.name {
+                format!(
+                    "ALTER COLUMN {} SET STATISTICS {}",
+                    ident(name, IdentCtx::Column),
+                    def_sql
+                )
+            } else if n.num != 0 {
+                format!("ALTER COLUMN {} SET STATISTICS {}", n.num, def_sql)
+            } else {
+                "/* unsupported: SET STATISTICS without column */".to_string()
+            }
+        }
+        AlterTableType::SetOptions => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: SET options without column */".to_string();
+            };
+            let Node::List(opts) = n.def.as_ref() else {
+                return "/* unsupported: SET options payload */".to_string();
+            };
+            format!(
+                "ALTER COLUMN {} SET ({})",
+                ident(name, IdentCtx::Column),
+                def_elem_assign_list_sql(opts)
+            )
+        }
+        AlterTableType::ResetOptions => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: RESET options without column */".to_string();
+            };
+            let Node::List(opts) = n.def.as_ref() else {
+                return "/* unsupported: RESET options payload */".to_string();
+            };
+            format!(
+                "ALTER COLUMN {} RESET ({})",
+                ident(name, IdentCtx::Column),
+                def_elem_assign_list_sql(opts)
+            )
+        }
+        AlterTableType::SetCompression => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: SET COMPRESSION without column */".to_string();
+            };
+            let Node::String(mode) = n.def.as_ref() else {
+                return "/* unsupported: SET COMPRESSION without mode */".to_string();
+            };
+            format!(
+                "ALTER COLUMN {} SET COMPRESSION {}",
+                ident(name, IdentCtx::Column),
+                ident(mode, IdentCtx::Column)
+            )
+        }
+        AlterTableType::AddIdentity => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: ADD IDENTITY without column */".to_string();
+            };
+            let Node::Constraint(c) = n.def.as_ref() else {
+                return "/* unsupported: ADD IDENTITY without constraint */".to_string();
+            };
+            if c.contype != ConstrType::Identity || !c.options.is_empty() {
+                return "/* unsupported: ADD IDENTITY constraint shape */".to_string();
+            }
+            let when = match c.generated_when {
+                ATTRIBUTE_IDENTITY_ALWAYS => "ALWAYS",
+                ATTRIBUTE_IDENTITY_BY_DEFAULT => "BY DEFAULT",
+                _ => return "/* unsupported: ADD IDENTITY generated_when */".to_string(),
+            };
+            format!(
+                "ALTER COLUMN {} ADD GENERATED {} AS IDENTITY",
+                ident(name, IdentCtx::Column),
+                when
+            )
+        }
+        AlterTableType::DropIdentity => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: DROP IDENTITY without column */".to_string();
+            };
+            let mut out = format!(
+                "ALTER COLUMN {} DROP IDENTITY",
+                ident(name, IdentCtx::Column)
+            );
+            if n.missing_ok {
+                out.push_str(" IF EXISTS");
+            }
+            out
+        }
+        AlterTableType::AlterColumnGenericOptions => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: column OPTIONS without column */".to_string();
+            };
+            let Node::List(opts) = n.def.as_ref() else {
+                return "/* unsupported: column OPTIONS payload */".to_string();
+            };
+            let Some(opts_sql) = generic_options_sql(opts) else {
+                return "/* unsupported: column OPTIONS shape */".to_string();
+            };
+            if opts_sql.is_empty() {
+                return "/* unsupported: column OPTIONS empty */".to_string();
+            }
+            format!("ALTER COLUMN {} {}", ident(name, IdentCtx::Column), opts_sql)
+        }
+        AlterTableType::AlterConstraint => {
+            let Node::Constraint(c) = n.def.as_ref() else {
+                return "/* unsupported: ALTER CONSTRAINT without constraint */".to_string();
+            };
+            if c.contype != ConstrType::Foreign {
+                return "/* unsupported: ALTER CONSTRAINT contype */".to_string();
+            }
+            let Some(name) = &c.conname else {
+                return "/* unsupported: ALTER CONSTRAINT without name */".to_string();
+            };
+            let mut out = format!("ALTER CONSTRAINT {}", ident(name, IdentCtx::Column));
+            append_deferrable(&mut out, c);
+            out
+        }
+        AlterTableType::DropOids => "SET WITHOUT OIDS".to_string(),
+        AlterTableType::ClusterOn => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: CLUSTER ON without name */".to_string();
+            };
+            format!("CLUSTER ON {}", ident(name, IdentCtx::Column))
+        }
+        AlterTableType::DropCluster => "SET WITHOUT CLUSTER".to_string(),
+        AlterTableType::SetLogged => "SET LOGGED".to_string(),
+        AlterTableType::SetUnLogged => "SET UNLOGGED".to_string(),
+        AlterTableType::AddInherit => {
+            let Node::RangeVar(rv) = n.def.as_ref() else {
+                return "/* unsupported: INHERIT without parent */".to_string();
+            };
+            if rv.alias.is_some() {
+                return "/* unsupported: INHERIT parent alias */".to_string();
+            }
+            format!("INHERIT {}", rel_name_sql(rv))
+        }
+        AlterTableType::DropInherit => {
+            let Node::RangeVar(rv) = n.def.as_ref() else {
+                return "/* unsupported: NO INHERIT without parent */".to_string();
+            };
+            if rv.alias.is_some() {
+                return "/* unsupported: NO INHERIT parent alias */".to_string();
+            }
+            format!("NO INHERIT {}", rel_name_sql(rv))
+        }
+        AlterTableType::AddOf => {
+            let Node::TypeName(tn) = n.def.as_ref() else {
+                return "/* unsupported: OF without type */".to_string();
+            };
+            format!("OF {}", type_sql(tn))
+        }
+        AlterTableType::DropOf => "NOT OF".to_string(),
+        AlterTableType::ChangeOwner => {
+            let Node::RoleSpec(role) = n.newowner.as_ref() else {
+                return "/* unsupported: OWNER TO without role */".to_string();
+            };
+            format!("OWNER TO {}", role_spec_sql(role))
+        }
+        AlterTableType::SetAccessMethod => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: SET ACCESS METHOD without name */".to_string();
+            };
+            format!("SET ACCESS METHOD {}", ident(name, IdentCtx::Column))
+        }
+        AlterTableType::SetTableSpace => {
+            let Some(name) = &n.name else {
+                return "/* unsupported: SET TABLESPACE without name */".to_string();
+            };
+            format!("SET TABLESPACE {}", ident(name, IdentCtx::Column))
+        }
+        AlterTableType::SetRelOptions => {
+            let Node::List(opts) = n.def.as_ref() else {
+                return "/* unsupported: SET reloptions payload */".to_string();
+            };
+            if opts.is_empty() {
+                return "/* unsupported: SET reloptions empty */".to_string();
+            }
+            format!("SET ({})", def_elem_assign_list_sql(opts))
+        }
+        AlterTableType::ResetRelOptions => {
+            let Node::List(opts) = n.def.as_ref() else {
+                return "/* unsupported: RESET reloptions payload */".to_string();
+            };
+            if opts.is_empty() {
+                return "/* unsupported: RESET reloptions empty */".to_string();
+            }
+            format!("RESET ({})", def_elem_assign_list_sql(opts))
+        }
+        AlterTableType::GenericOptions => {
+            let Node::List(opts) = n.def.as_ref() else {
+                return "/* unsupported: generic options payload */".to_string();
+            };
+            let Some(opts_sql) = generic_options_sql(opts) else {
+                return "/* unsupported: generic options shape */".to_string();
+            };
+            if opts_sql.is_empty() {
+                return "/* unsupported: generic options empty */".to_string();
+            }
+            opts_sql
+        }
         // AT_SetIdentity 由 alter_cmd_sql 开头的专用分支处理（还原
         // ALTER COLUMN … 选项串）；走到这里说明分支漏配。
         AlterTableType::SetIdentity => "/* unsupported: SET IDENTITY path */".to_string(),
@@ -8034,6 +8250,7 @@ fn from_item_sql(node: &Node) -> String {
         Node::JoinExpr(j) => join_sql(j),
         Node::RangeFunction(rf) => rangefunction_sql(rf),
         Node::RangeTableSample(ts) => range_table_sample_sql(ts),
+        Node::RangeTableFunc(rt) => range_table_func_sql(rt),
         other => unsupported(other),
     }
 }
@@ -10010,6 +10227,154 @@ fn range_table_sample_sql(ts: &RangeTableSample) -> String {
     out
 }
 
+/// `CREATE [DEFAULT] CONVERSION name FOR 'from' TO 'to' FROM func`。
+fn create_conversion_sql(n: &CreateConversionStmt) -> String {
+    let Some(name) = name_list_sql(&n.conversion_name) else {
+        return "/* unsupported: CreateConversionStmt name */".to_string();
+    };
+    let Some(func) = name_list_sql(&n.func_name) else {
+        return "/* unsupported: CreateConversionStmt function */".to_string();
+    };
+    format!(
+        "CREATE {}CONVERSION {} FOR {} TO {} FROM {}",
+        if n.def { "DEFAULT " } else { "" },
+        name,
+        quoted_string(&n.for_encoding_name),
+        quoted_string(&n.to_encoding_name),
+        func
+    )
+}
+
+/// `ALTER {TABLE|INDEX|MATERIALIZED VIEW} ALL IN TABLESPACE orig
+/// [OWNED BY roles] SET TABLESPACE new [NOWAIT]`。
+fn alter_table_move_all_sql(n: &AlterTableMoveAllStmt) -> String {
+    let keyword = match n.objtype {
+        ObjectType::Table => "TABLE",
+        ObjectType::Index => "INDEX",
+        ObjectType::MatView => "MATERIALIZED VIEW",
+        _ => return "/* unsupported: AlterTableMoveAllStmt object type */".to_string(),
+    };
+    let mut parts = Vec::with_capacity(n.roles.len());
+    for r in &n.roles {
+        let Node::RoleSpec(spec) = r else {
+            return "/* unsupported: AlterTableMoveAllStmt role */".to_string();
+        };
+        parts.push(role_spec_sql(spec));
+    }
+    let mut out = format!(
+        "ALTER {} ALL IN TABLESPACE {}",
+        keyword,
+        ident(&n.orig_tablespacename, IdentCtx::Column)
+    );
+    if !parts.is_empty() {
+        out.push_str(" OWNED BY ");
+        out.push_str(&parts.join(", "));
+    }
+    out.push_str(" SET TABLESPACE ");
+    out.push_str(&ident(&n.new_tablespacename, IdentCtx::Column));
+    if n.nowait {
+        out.push_str(" NOWAIT");
+    }
+    out
+}
+
+/// `XMLTABLE` 列选项 canonical 顺序：`PATH expr [DEFAULT expr] [NOT NULL]`。
+fn range_table_func_col_sql(c: &RangeTableFuncCol) -> String {
+    if c.is_for_ordinality {
+        if c.type_name.is_some()
+            || !c.colexpr.is_empty()
+            || !c.coldefexpr.is_empty()
+            || c.is_not_null
+        {
+            return "/* unsupported: XMLTABLE ordinality column shape */".to_string();
+        }
+        return format!(
+            "{} FOR ORDINALITY",
+            ident(&c.colname, IdentCtx::Column)
+        );
+    }
+    let Some(t) = &c.type_name else {
+        return "/* unsupported: XMLTABLE column without type */".to_string();
+    };
+    let mut out = format!(
+        "{} {}",
+        ident(&c.colname, IdentCtx::Column),
+        type_sql(t)
+    );
+    if !c.colexpr.is_empty() {
+        out.push_str(" PATH ");
+        out.push_str(&expr_sql(&c.colexpr));
+    }
+    if !c.coldefexpr.is_empty() {
+        out.push_str(" DEFAULT ");
+        out.push_str(&expr_sql(&c.coldefexpr));
+    }
+    if c.is_not_null {
+        out.push_str(" NOT NULL");
+    }
+    out
+}
+
+/// `[LATERAL] XMLTABLE([XMLNAMESPACES(…), ] rowexpr PASSING docexpr
+/// COLUMNS col …) [AS alias]`。
+fn range_table_func_sql(rt: &RangeTableFunc) -> String {
+    if rt.columns.is_empty() {
+        return "/* unsupported: XMLTABLE without columns */".to_string();
+    }
+    let mut out = String::new();
+    if rt.lateral {
+        out.push_str("LATERAL ");
+    }
+    out.push_str("XMLTABLE(");
+    if !rt.namespaces.is_empty() {
+        let mut parts = Vec::with_capacity(rt.namespaces.len());
+        for ns in &rt.namespaces {
+            let Node::ResTarget(t) = ns else {
+                return "/* unsupported: XMLTABLE namespace */".to_string();
+            };
+            if !t.indirection.is_empty() {
+                return "/* unsupported: XMLTABLE namespace indirection */".to_string();
+            }
+            let val = expr_sql(&t.val);
+            match &t.name {
+                Some(name) => parts.push(format!(
+                    "{} AS {}",
+                    val,
+                    ident(name, IdentCtx::Label)
+                )),
+                None => parts.push(format!("DEFAULT {val}")),
+            }
+        }
+        out.push_str("XMLNAMESPACES(");
+        out.push_str(&parts.join(", "));
+        out.push_str("), ");
+    }
+    if rt.rowexpr.is_empty() || rt.docexpr.is_empty() {
+        return "/* unsupported: XMLTABLE without expressions */".to_string();
+    }
+    out.push_str(&expr_sql(&rt.rowexpr));
+    out.push_str(" PASSING ");
+    out.push_str(&expr_sql(&rt.docexpr));
+    out.push_str(" COLUMNS ");
+    let mut cols = Vec::with_capacity(rt.columns.len());
+    for col in &rt.columns {
+        let Node::RangeTableFuncCol(c) = col else {
+            return "/* unsupported: XMLTABLE column */".to_string();
+        };
+        cols.push(range_table_func_col_sql(c));
+    }
+    out.push_str(&cols.join(", "));
+    out.push(')');
+    if let Some(a) = &rt.alias {
+        out.push_str(" AS ");
+        out.push_str(&ident(&a.aliasname, IdentCtx::Column));
+        if !a.colnames.is_empty() {
+            out.push_str(&alias_colnames_sql(&a.colnames));
+        }
+    }
+    out
+}
+
 fn node_kind(node: &Node) -> &'static str {
     match node {
         Node::Empty => "NULL",
@@ -10208,6 +10573,10 @@ fn node_kind(node: &Node) -> &'static str {
         Node::CreateAssertionStmt(_) => "CreateAssertionStmt",
         Node::AlterTypeStmt(_) => "AlterTypeStmt",
         Node::RangeTableSample(_) => "RangeTableSample",
+        Node::CreateConversionStmt(_) => "CreateConversionStmt",
+        Node::RangeTableFunc(_) => "RangeTableFunc",
+        Node::RangeTableFuncCol(_) => "RangeTableFuncCol",
+        Node::AlterTableMoveAllStmt(_) => "AlterTableMoveAllStmt",
     }
 }
 

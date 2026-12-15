@@ -629,15 +629,12 @@ fn kept_rejects() {
     assert_eq!(msg, "LIMIT #,# syntax is not supported");
     assert_eq!(start, 9);
 
-    // XMLTABLE / XMLTABLE + LATERAL 仍拒绝（TABLESAMPLE 自第三十一片起
-    // 直译，见 tests/pg_objects_final_pa8_roundtrip.rs）。
-    let (msg, start, _) = syntax_error("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)");
-    assert_eq!(msg, "XMLTABLE in FROM is not supported");
-    assert_eq!(start, 14);
-
-    let (msg, _, _) =
-        syntax_error("SELECT * FROM LATERAL XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)");
-    assert_eq!(msg, "LATERAL XMLTABLE in FROM is not supported");
+    // XMLTABLE / XMLTABLE + LATERAL 自第三十二片起直译（TABLESAMPLE 自
+    // 第三十一片起直译，见 tests/pg_objects_final_pa8_roundtrip.rs）。
+    parse("SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)")
+        .expect("XMLTABLE should parse");
+    parse("SELECT * FROM LATERAL XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)")
+        .expect("LATERAL XMLTABLE should parse");
 
     // 列定义表的 COLLATE 走 opt_collate_clause 的既有拒绝（文案面向
     // ALTER COLUMN TYPE，属共享规则的既有口径）。
