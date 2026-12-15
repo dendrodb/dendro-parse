@@ -262,11 +262,13 @@ fn like_predicate_shapes() {
             pattern,
             not,
             escape,
+            escape_expr,
             is_like,
             offset,
         }) => {
             assert!(!not);
             assert!(*is_like);
+            assert!(escape_expr.is_none());
             assert_eq!(*escape, b'\\', "default escape is backslash");
             assert_eq!(*offset, 7);
             assert_eq!(column(expr), ("a", 7));

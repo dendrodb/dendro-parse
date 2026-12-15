@@ -284,6 +284,58 @@ impl YySymType {
         self.item.take_limit()
     }
     #[inline]
+    pub fn take_opt_binary(&mut self) -> Option<OptBinary> {
+        self.item.take_opt_binary()
+    }
+    #[inline]
+    pub fn take_index_hint_type(&mut self) -> Option<IndexHintType> {
+        self.item.take_index_hint_type()
+    }
+    #[inline]
+    pub fn take_index_hint_scope(&mut self) -> Option<IndexHintScope> {
+        self.item.take_index_hint_scope()
+    }
+    #[inline]
+    pub fn take_index_hint(&mut self) -> Option<IndexHint> {
+        self.item.take_index_hint()
+    }
+    #[inline]
+    pub fn take_index_hints(&mut self) -> Option<Vec<IndexHint>> {
+        self.item.take_index_hints()
+    }
+    #[inline]
+    pub fn take_select_into_option(&mut self) -> Option<SelectIntoOption> {
+        self.item.take_select_into_option()
+    }
+    #[inline]
+    pub fn take_database_options(&mut self) -> Option<Vec<DatabaseOption>> {
+        self.item.take_database_options()
+    }
+    #[inline]
+    pub fn take_database_option(&mut self) -> Option<DatabaseOption> {
+        self.item.take_database_option()
+    }
+    #[inline]
+    pub fn take_table_alias(&mut self) -> Option<TableAlias> {
+        self.item.take_table_alias()
+    }
+    #[inline]
+    pub fn take_temporary_keyword(&mut self) -> Option<TemporaryKeyword> {
+        self.item.take_temporary_keyword()
+    }
+    #[inline]
+    pub fn take_select_lock_info(&mut self) -> Option<SelectLockInfo> {
+        self.item.take_select_lock_info()
+    }
+    #[inline]
+    pub fn take_user_specs(&mut self) -> Option<Vec<UserSpec>> {
+        self.item.take_user_specs()
+    }
+    #[inline]
+    pub fn take_user_identities(&mut self) -> Option<Vec<UserIdentity>> {
+        self.item.take_user_identities()
+    }
+    #[inline]
     pub fn take_fulltext_search_modifier(&mut self) -> Option<FulltextSearchModifier> {
         self.item.take_fulltext_search_modifier()
     }
@@ -442,6 +494,24 @@ pub enum Statement {
     Savepoint(Box<SavepointStmt>),
     /// 片 40：`RELEASE SAVEPOINT name`。
     ReleaseSavepoint(Box<ReleaseSavepointStmt>),
+    /// 片 41：`CREATE DATABASE|SCHEMA [IF NOT EXISTS] name [options]`。
+    CreateDatabase(Box<CreateDatabaseStmt>),
+    /// 片 41：`DROP DATABASE|SCHEMA [IF EXISTS] name`。
+    DropDatabase(Box<DropDatabaseStmt>),
+    /// 片 41：`CREATE USER [IF NOT EXISTS] user_specs`。
+    CreateUser(Box<CreateUserStmt>),
+    /// 片 41：`DROP USER [IF EXISTS] users`。
+    DropUser(Box<DropUserStmt>),
+    /// 片 41：`CREATE PROCEDURE [IF NOT EXISTS] name() body`。
+    CreateProcedure(Box<CreateProcedureStmt>),
+    /// 片 41：`DROP PROCEDURE [IF EXISTS] name`。
+    DropProcedure(Box<DropProcedureStmt>),
+    /// 片 41：`CREATE FUNCTION [IF NOT EXISTS] name() RETURNS type RETURN expr`。
+    CreateFunction(Box<CreateFunctionStmt>),
+    /// 片 41：`DROP FUNCTION [IF EXISTS] name`。
+    DropFunction(Box<DropFunctionStmt>),
+    /// 片 41：`CREATE TRIGGER name time event ON table FOR EACH ROW body`。
+    CreateTrigger(Box<CreateTriggerStmt>),
 }
 
 impl Statement {
@@ -492,6 +562,15 @@ impl Statement {
                     | Statement::Rollback(_)
                     | Statement::Savepoint(_)
                     | Statement::ReleaseSavepoint(_)
+                    | Statement::CreateDatabase(_)
+                    | Statement::DropDatabase(_)
+                    | Statement::CreateUser(_)
+                    | Statement::DropUser(_)
+                    | Statement::CreateProcedure(_)
+                    | Statement::DropProcedure(_)
+                    | Statement::CreateFunction(_)
+                    | Statement::DropFunction(_)
+                    | Statement::CreateTrigger(_)
             )
     }
 
@@ -726,6 +805,106 @@ pub fn normalize_explain_format(raw: &str) -> String {
 // 片 40：utility / 管理 / 事务语句族 AST（镜像 TiDB ast.* 节点 + MySQL 26.10
 // 扩展；`offset` 为语句关键字起始字节偏移，TiDB 节点无此字段）
 // ===========================================================================
+
+// ===========================================================================
+// 片 41：数据库/例程/触发器/用户语句族 AST
+// ===========================================================================
+
+/// `ast.DatabaseOptionType` 子集。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DatabaseOptionType {
+    #[default]
+    Charset,
+    Collate,
+    Encryption,
+}
+
+/// TiDB `ast.DatabaseOption`。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DatabaseOption {
+    pub tp: DatabaseOptionType,
+    pub value: String,
+    pub offset: usize,
+}
+
+/// TiDB `ast.CreateDatabaseStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateDatabaseStmt {
+    pub if_not_exists: bool,
+    pub name: String,
+    pub options: Vec<DatabaseOption>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.DropDatabaseStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropDatabaseStmt {
+    pub if_exists: bool,
+    pub name: String,
+    pub offset: usize,
+}
+
+/// TiDB `ast.CreateUserStmt`（用户清单子集；角色创建不进入本片）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateUserStmt {
+    pub if_not_exists: bool,
+    pub users: Vec<UserSpec>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.DropUserStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropUserStmt {
+    pub if_exists: bool,
+    pub users: Vec<UserIdentity>,
+    pub offset: usize,
+}
+
+/// 片 41：`CREATE PROCEDURE`（简单单语句 routine body）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateProcedureStmt {
+    pub if_not_exists: bool,
+    pub name: TableName,
+    pub body: Box<Statement>,
+    pub offset: usize,
+}
+
+/// TiDB `ast.DropProcedureStmt`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropProcedureStmt {
+    pub if_exists: bool,
+    pub name: TableName,
+    pub offset: usize,
+}
+
+/// 片 41：`CREATE FUNCTION`（`RETURN expr` 单语句 routine body）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateFunctionStmt {
+    pub if_not_exists: bool,
+    pub name: TableName,
+    pub returns_type: FieldType,
+    pub body: Expr,
+    pub offset: usize,
+}
+
+/// 片 41：`DROP FUNCTION`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DropFunctionStmt {
+    pub if_exists: bool,
+    pub name: TableName,
+    pub offset: usize,
+}
+
+/// 片 41：`CREATE TRIGGER`（单语句 trigger body）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreateTriggerStmt {
+    pub name: TableName,
+    pub time: String,
+    pub event: String,
+    pub table: TableName,
+    pub body: Box<Statement>,
+    pub offset: usize,
+}
 
 /// TiDB `ast.PrepareStmt`（`PREPARE name FROM 'sql'|@var`）。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1442,6 +1621,13 @@ pub struct SelectStmt {
     /// `Lists []*ast.RowExpr`（`VALUES ROW(…), …` 语句的行集合；仅
     /// `Kind == Values` 非空，上游同名字段）。
     pub lists: Vec<RowExpr>,
+    /// 片 41：`SelectIntoOpt *ast.SelectIntoOption`（`INTO OUTFILE|DUMPFILE|var_list`）。
+    pub select_into: Option<SelectIntoOption>,
+    /// 片 41：`select_into` 来自 FROM/尾部位置（而非 mid-INTO）；集合运算
+    /// 非尾操作数带尾部 INTO 在 MySQL 26.10 是 1064，动作据此拒绝。
+    pub select_into_trailing: bool,
+    /// 片 41：`LockInfo *ast.SelectLockInfo`（`FOR UPDATE/SHARE` 等）。
+    pub lock_info: Option<SelectLockInfo>,
 }
 
 /// TiDB `ast.SelectStmtOpts`（本片字段子集）。
@@ -1455,13 +1641,81 @@ pub struct SelectStmtOpts {
     pub explicit_all: bool,
     /// `StraightJoin`（`SELECT STRAIGHT_JOIN`；片 39 小项补齐）。
     pub straight_join: bool,
+    /// `SQLSmallResult`（`SELECT SQL_SMALL_RESULT`；片 41）。
+    pub sql_small_result: bool,
+    /// `SQLBigResult`（`SELECT SQL_BIG_RESULT`；片 41）。
+    pub sql_big_result: bool,
+    /// `SQLBufferResult`（`SELECT SQL_BUFFER_RESULT`；片 41）。
+    pub sql_buffer_result: bool,
+    /// `CalcFoundRows`（`SELECT SQL_CALC_FOUND_ROWS`；片 41）。
+    pub calc_found_rows: bool,
 }
 
 impl Default for SelectStmtOpts {
     fn default() -> Self {
         // 对应上游 `SelectStmtOpts: %empty { opt.SQLCache = true; ... }`。
-        SelectStmtOpts { sql_cache: true, distinct: false, explicit_all: false, straight_join: false }
+        SelectStmtOpts {
+            sql_cache: true,
+            distinct: false,
+            explicit_all: false,
+            straight_join: false,
+            sql_small_result: false,
+            sql_big_result: false,
+            sql_buffer_result: false,
+            calc_found_rows: false,
+        }
     }
+}
+
+/// 片 41：`SELECT … INTO` 目标类型。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectIntoType {
+    /// `ast.SelectIntoOutfile`
+    #[default]
+    Outfile,
+    /// `SELECT ... INTO DUMPFILE`
+    Dumpfile,
+    /// `SELECT ... INTO @var, local_var`
+    Variables,
+}
+
+/// 片 41：`SelectStmt.SelectIntoOpt`（`INTO OUTFILE|DUMPFILE|var_list`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SelectIntoOption {
+    /// `Tp`：目标类型。
+    pub tp: SelectIntoType,
+    /// `FileName string`（OUTFILE/DUMPFILE 文件名）。
+    pub file_name: String,
+    /// `FieldsInfo *ast.FieldsClause`（OUTFILE 的 FIELDS 子句）。
+    pub fields_info: Option<FieldsClause>,
+    /// `LinesInfo *ast.LinesClause`（OUTFILE 的 LINES 子句）。
+    pub lines_info: Option<LinesClause>,
+    /// `Vars []ast.ExprNode`（变量列表：`@var` 或裸标识符）。
+    pub vars: Vec<Expr>,
+    /// `INTO` 关键字起始字节偏移。
+    pub offset: usize,
+}
+
+/// 片 41：`ast.SelectLockType`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectLockType {
+    #[default]
+    ForUpdate,
+    ForShare,
+    ForUpdateNoWait,
+    ForShareNoWait,
+    ForUpdateWaitN,
+    ForShareSkipLocked,
+    ForUpdateSkipLocked,
+}
+
+/// 片 41：`ast.SelectLockInfo`（`SelectLockOpt` 载荷）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SelectLockInfo {
+    pub lock_type: SelectLockType,
+    pub tables: Vec<TableName>,
+    pub wait_sec: u64,
+    pub offset: usize,
 }
 
 /// TiDB `ast.SelectStmtKind`。
@@ -1643,6 +1897,9 @@ pub struct InsertStmt {
     /// `Setlist bool`（`INSERT [INTO] t SET col = expr, …`；`Columns` 为左值
     /// 清单、`Lists[0]` 为对应表达式——与上游同形）。
     pub setlist: bool,
+    /// `RowAlias string`（`INSERT ... VALUES (...) AS alias ON DUPLICATE ...`；
+    /// 无别名空串；片 41）。
+    pub row_alias: String,
     /// `INSERT` / `REPLACE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -1757,6 +2014,8 @@ pub struct Assignment {
 /// （`CREATE TABLE … [AS] SELECT`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreateTableStmt {
+    /// `TemporaryKeyword ast.TemporaryKeyword`（片 41）
+    pub temporary: TemporaryKeyword,
     /// `Table *ast.TableName`
     pub table: TableName,
     /// `ReferTable *ast.TableName`（`CREATE TABLE … [AS] LIKE tbl` /
@@ -1780,6 +2039,15 @@ pub struct CreateTableStmt {
     pub select: Option<Box<ResultSetNode>>,
     /// `CREATE` 关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
+}
+
+/// `ast.TemporaryKeyword`（`CREATE/DROP TEMPORARY TABLE`；片 41）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TemporaryKeyword {
+    #[default]
+    None,
+    Local,
+    Global,
 }
 
 /// TiDB `ast.PartitionOptions`（`PARTITION BY <method> [PARTITIONS n]
@@ -1902,6 +2170,10 @@ pub struct FieldType {
     /// canonical 保留原文拼写；`LONG`/`LONG VARBINARY` 等归一为
     /// `MEDIUMTEXT`/`MEDIUMBLOB`）。
     pub long_varchar: bool,
+    /// 显式字符集（`CHARACTER SET x` / `CHARSET x`；无为空串）。
+    pub charset: String,
+    /// 显式排序规则（`COLLATE x`；无为空串）。
+    pub collate: String,
     /// 类型关键字起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -1961,6 +2233,22 @@ pub enum FieldTypeTp {
     /// `mysql.TypeTiDBVectorFloat32`（DDL 的 `VECTOR[(n)]`；MySQL 26.10
     /// 接受该列类型；CAST 目标仍显式拒绝）
     Vector,
+    /// `mysql.TypeGeometry`（`GEOMETRY`）
+    Geometry,
+    /// `mysql.TypeGeometry` 的 `POINT`
+    Point,
+    /// `LINESTRING`
+    LineString,
+    /// `POLYGON`
+    Polygon,
+    /// `MULTIPOINT`
+    MultiPoint,
+    /// `MULTILINESTRING`
+    MultiLineString,
+    /// `MULTIPOLYGON`
+    MultiPolygon,
+    /// `GEOMETRYCOLLECTION`
+    GeometryCollection,
 }
 
 impl FieldTypeTp {
@@ -2013,6 +2301,8 @@ impl FieldType {
 pub struct ColumnOption {
     /// `Tp ast.ColumnOptionType`
     pub tp: ColumnOptionType,
+    /// `StrValue string`（`COLLATE` 的排序规则名等字符串载荷）。
+    pub str_value: String,
     /// `Expr ast.ExprNode`（`DEFAULT` 的默认值 / `CHECK` 的谓词 /
     /// 生成列的 `AS (expr)` / `COMMENT` 的字符串字面量）。
     pub expr: Option<Expr>,
@@ -2054,6 +2344,14 @@ pub enum ColumnOptionType {
     Comment,
     /// `ast.ColumnOptionReference`（列级外键 `REFERENCES tbl (cols) …`）。
     Reference,
+    /// `ast.ColumnOptionCollate`（列级 `COLLATE name`；片 41）。
+    Collate,
+    /// `ast.ColumnOptionOnUpdate`（`ON UPDATE CURRENT_TIMESTAMP`；片 41）。
+    OnUpdate,
+    /// `ast.ColumnOptionVisible`（`VISIBLE`；片 41）。
+    Visible,
+    /// `ast.ColumnOptionInvisible`（`INVISIBLE`；片 41）。
+    Invisible,
 }
 
 /// TiDB `ast.Constraint` 的索引/检查/外键约束子集（`PRIMARY KEY` /
@@ -2104,6 +2402,8 @@ pub enum IndexDefType {
     Check,
     /// `ast.ConstraintForeignKey`（表级外键）
     ForeignKey,
+    /// `ast.ConstraintFulltext`（`FULLTEXT [KEY|INDEX] [name] (cols)`；片 41）
+    Fulltext,
 }
 
 /// TiDB `ast.MatchType`（外键 `MATCH FULL|PARTIAL|SIMPLE` 子句）。
@@ -2254,6 +2554,8 @@ pub enum IndexKeyType {
 /// TiDB `ast.DropTableStmt`（`DROP [TABLE|VIEW] [IF EXISTS] a[, b…]`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DropTableStmt {
+    /// `TemporaryKeyword ast.TemporaryKeyword`（片 41）
+    pub temporary: TemporaryKeyword,
     /// `IfExists bool`
     pub if_exists: bool,
     /// `Tables []*ast.TableName`
@@ -2461,6 +2763,10 @@ pub enum AlterTableType {
     /// `ast.AlterTableOption`（`ALTER TABLE tbl <表选项族>` /
     /// `ALTER TABLE tbl CONVERT TO CHARACTER SET …`）
     Option,
+    /// `ast.AlterTableDisableKeys`（`ALTER TABLE t DISABLE KEYS`；片 41）
+    DisableKeys,
+    /// `ast.AlterTableEnableKeys`（`ALTER TABLE t ENABLE KEYS`；片 41）
+    EnableKeys,
 }
 
 /// TiDB `ast.CreateViewStmt`（DDL 类型片：
@@ -2539,6 +2845,8 @@ pub struct TypeOpt {
 pub struct TableOption {
     /// `Tp ast.TableOptionType`
     pub tp: TableOptionType,
+    /// `TableNames []*ast.TableName`（`UNION = (t1, t2)`；片 41）
+    pub table_names: Vec<TableName>,
     /// `StrValue string`（`ENGINE`/`COMMENT`/`CHARSET`/`COLLATE` 的值）
     pub str_value: String,
     /// `UintValue uint64`（`AUTO_INCREMENT`/`MAX_ROWS`/`MIN_ROWS`/
@@ -2583,6 +2891,8 @@ pub enum TableOptionType {
     /// `ast.TableOptionRowFormat`（`ROW_FORMAT = DEFAULT|DYNAMIC|FIXED|
     /// COMPRESSED|REDUNDANT|COMPACT`，值走 `uint_value` 的上游常量镜像）
     RowFormat,
+    /// `ast.TableOptionUnion`（`UNION = (t1, t2)`；片 41，MERGE 表）
+    Union,
 }
 
 /// `TableElement`（`ast.ColumnDef` 或索引约束）。
@@ -2699,6 +3009,15 @@ pub struct ParamMarkerExpr {
     pub offset: usize,
 }
 
+/// TiDB `ast.ValuesExpr`（`VALUES(col)`；片 41）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ValuesExpr {
+    /// `Column *ast.ColumnNameExpr`
+    pub column: ColumnNameExpr,
+    /// `VALUES` 关键字起始字节偏移。
+    pub offset: usize,
+}
+
 /// TiDB `ast.VariableExpr`（`@var` / `@@[global.|session.|local.]var`；
 /// DDL 剩余片）。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2715,6 +3034,9 @@ pub struct VariableExpr {
     /// 作用域为 `true`；裸 `@@x` 为 `false`。canonical 输出依赖此字段区分
     /// `@@x` 与 `@@session.x`）。
     pub explicit_scope: bool,
+    /// `Value ast.ExprNode`（`@var := expr` 赋值表达式的右值；普通引用为
+    /// `None`；片 41）。
+    pub value: Option<Box<Expr>>,
     /// `@` / `@@` token 起始字节偏移（`@1.first`；TiDB 节点无此字段）。
     pub offset: usize,
 }
@@ -2996,6 +3318,8 @@ pub enum Expr {
     /// `VARIADIC` 是表达式、`a` 是别名——MySQL `udf_expr: expr select_alias`；
     /// 片 38 adapt 扩展节点）
     UdfExpr(UdfExpr),
+    /// `*ast.ValuesExpr`（`VALUES(col)`；片 41）
+    ValuesExpr(ValuesExpr),
 }
 
 /// TiDB `opcode.Op` 的本片子集（节点名沿用上游 `Op` 字段的取值名；
@@ -3176,8 +3500,11 @@ pub struct PatternLikeOrIlikeExpr {
     pub pattern: Box<Expr>,
     /// `Not bool`（`NOT LIKE` 为 `true`）。
     pub not: bool,
-    /// `Escape byte`（缺省 `ESCAPE` 时为 `b'\\'`）。
+    /// `Escape byte`（缺省 `ESCAPE` 时为 `b'\\'`；非字面量表达式时保持缺省）。
     pub escape: u8,
+    /// `ESCAPE <expr>` 非字符串字面量形态的表达式载荷（片 41；如
+    /// `ESCAPE CONVERT(TRUE, DATETIME(100))`，canonical 原样重建）。
+    pub escape_expr: Option<Box<Expr>>,
     /// `IsLike bool`（`LIKE` 为 `true`，`ILIKE` 为 `false`）。
     pub is_like: bool,
     /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
@@ -3450,6 +3777,11 @@ pub enum Value {
     /// 二进制串。值为**规范化后的十六进制数字串**（大写、无 `0x` 前缀、
     /// 去掉 `_` 分隔符），canonical unparse 统一重建为 `0x<digits>`。
     Hex(String),
+    /// 超出 i64 的整数字面量（保留十进制原文；片 41，MySQL 接受任意长度
+    /// 十进制整数，执行层按 UNSIGNED/DECIMAL 归类）。
+    BigInt(String),
+    /// 带字符集 introducer 的字面量（`_latin1'…'` / `_koi8r x'…'`；片 41）。
+    Introduced { charset: String, value: Box<Value> },
 }
 
 /// TiDB `ast.ColumnNameExpr`。
@@ -3567,6 +3899,9 @@ pub struct TableSource {
     /// `AsName model.CIStr`（无别名为空串；派生表缺别名自聚合/JOIN 剩余片
     /// 起可解析，与上游同构——上游 `TableAsNameOpt` 为可选）。
     pub as_name: String,
+    /// `AsColNames []model.CIStr`（派生表 `AS alias(c1, c2)` 列别名清单；
+    /// 片 41）。
+    pub as_col_names: Vec<String>,
     /// `Lateral bool`（`LATERAL (SELECT …)` 派生表；片 38 adapt 扩展）。
     pub lateral: bool,
     /// 表名/派生表起点字节偏移（`@1.first`；TiDB 节点无此字段）。
@@ -3578,6 +3913,7 @@ impl Default for TableSource {
         TableSource {
             source: Box::new(ResultSetNode::TableName(TableName::default())),
             as_name: String::new(),
+            as_col_names: Vec::new(),
             lateral: false,
             offset: 0,
         }
@@ -3594,6 +3930,34 @@ impl TableSource {
     }
 }
 
+/// `ast.IndexHintType`（`USE|IGNORE|FORCE KEY|INDEX`；片 41）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IndexHintType {
+    #[default]
+    Use,
+    Ignore,
+    Force,
+}
+
+/// `ast.IndexHintScope`（`FOR JOIN|ORDER BY|GROUP BY`；片 41）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IndexHintScope {
+    #[default]
+    Scan,
+    Join,
+    OrderBy,
+    GroupBy,
+}
+
+/// `ast.IndexHint`（`USE INDEX (i1, i2)` 等；片 41）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IndexHint {
+    pub index_names: Vec<String>,
+    pub hint_type: IndexHintType,
+    pub hint_scope: IndexHintScope,
+    pub offset: usize,
+}
+
 /// TiDB `ast.TableName`。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableName {
@@ -3607,6 +3971,8 @@ pub struct TableName {
     /// 例外——分区清单写在其自身的 [`InsertStmt::partition_names`]，与
     /// 上游存储位置一致）。
     pub partition_names: Vec<String>,
+    /// `IndexHints []*ast.IndexHint`（`USE/IGNORE/FORCE INDEX (...)`；片 41）。
+    pub index_hints: Vec<IndexHint>,
 }
 
 /// `<item>`（TiDB `interface{}`）的本片收窄。
@@ -3880,6 +4246,44 @@ pub enum Item {
     CheckTableOptions(Vec<CheckTableOption>),
     /// 片 40：`CheckTableOption`（`CheckTableOption`）。
     CheckTableOption(CheckTableOption),
+    /// 片 41：超 i64 整数字面量（保留十进制原文）。
+    BigInt(String),
+    /// 片 41：`*ast.OptBinary`（`OptBinary` 规则：BINARY 标志 + 字符集）。
+    OptBinary(OptBinary),
+    /// 片 41：`ast.IndexHintType`。
+    IndexHintType(IndexHintType),
+    /// 片 41：`ast.IndexHintScope`。
+    IndexHintScope(IndexHintScope),
+    /// 片 41：`*ast.IndexHint`。
+    IndexHint(IndexHint),
+    /// 片 41：`[]*ast.IndexHint`。
+    IndexHints(Vec<IndexHint>),
+    /// 片 41：`*ast.SelectIntoOption`。
+    SelectIntoOption(Box<SelectIntoOption>),
+    /// 片 41：`[]*ast.DatabaseOption`。
+    DatabaseOptions(Vec<DatabaseOption>),
+    /// 片 41：`*ast.DatabaseOption`。
+    DatabaseOption(DatabaseOption),
+    /// 片 41：`*ast.SelectLockInfo`。
+    SelectLockInfo(Box<SelectLockInfo>),
+    /// 片 41：`ast.TemporaryKeyword`。
+    TemporaryKeyword(TemporaryKeyword),
+    /// 片 41：表别名 + 可选列别名清单（`TableAsName`）。
+    TableAlias(TableAlias),
+}
+
+/// 片 41：`TableAsName` 载荷（别名 + 列别名清单）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TableAlias {
+    pub name: String,
+    pub col_names: Vec<String>,
+}
+
+/// 片 41：`ast.OptBinary`（`OptBinary` 规则载荷）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OptBinary {
+    pub binary: bool,
+    pub charset: String,
 }
 
 impl Item {
@@ -4630,6 +5034,97 @@ impl Item {
     }
     /// 片 39：`ast.FulltextSearchModifier`（取走）。
     #[inline]
+    pub fn take_opt_binary(&mut self) -> Option<OptBinary> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::OptBinary(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_index_hint_type(&mut self) -> Option<IndexHintType> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::IndexHintType(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_index_hint_scope(&mut self) -> Option<IndexHintScope> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::IndexHintScope(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_index_hint(&mut self) -> Option<IndexHint> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::IndexHint(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_index_hints(&mut self) -> Option<Vec<IndexHint>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::IndexHints(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_select_into_option(&mut self) -> Option<SelectIntoOption> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::SelectIntoOption(v) => Some(*v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_database_options(&mut self) -> Option<Vec<DatabaseOption>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::DatabaseOptions(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_database_option(&mut self) -> Option<DatabaseOption> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::DatabaseOption(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_table_alias(&mut self) -> Option<TableAlias> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::TableAlias(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_temporary_keyword(&mut self) -> Option<TemporaryKeyword> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::TemporaryKeyword(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_select_lock_info(&mut self) -> Option<SelectLockInfo> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::SelectLockInfo(v) => Some(*v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_user_specs(&mut self) -> Option<Vec<UserSpec>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::UserSpecs(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn take_user_identities(&mut self) -> Option<Vec<UserIdentity>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::UserIdentities(v) => Some(v),
+            _ => None,
+        }
+    }
+    #[inline]
     pub fn take_fulltext_search_modifier(&mut self) -> Option<FulltextSearchModifier> {
         match std::mem::replace(self, Item::Empty) {
             Item::FulltextSearchModifier(m) => Some(m),
@@ -4719,6 +5214,7 @@ impl ResultSetNode {    /// `<item>` → `ast.ResultSetNode`（JOIN 动作里 `T
 pub fn expr_from_num_literal(item: Item, offset: usize) -> Option<Expr> {
     let value = match item {
         Item::Int(i) => Value::Int(i),
+        Item::BigInt(s) => Value::BigInt(s),
         Item::Float(s) => Value::Float(s),
         Item::Decimal(s) => Value::Decimal(s),
         _ => return None,

@@ -162,6 +162,14 @@ use super::parser_gen::{
     tablespace_, data_, infile_, lines_, terminated_, enclosed_, escaped_, starting_, defined_,
     optionally_, optionallyEnclosedBy_, fast_, changed_, upgrade_, medium_, errorKwd_, general_,
     slow_,
+    // 片 41：字符集 introducer / SELECT 选项 / 表索引提示 / 临时表 / 全文本 /
+    // 列可见性 / 锁子句 / ANALYZE TABLE / DDL 扩展。
+    underscoreCS_, sqlCalcFoundRows_, sqlSmallResult_, sqlBigResult_, sqlBufferResult_,
+    outfile_, fulltext_, enable_, disable_, invisible_, visible_, share_, nowait_, skip_, locked_,
+    point_, geometryType_, linestringType_, polygonType_, multipointType_, multilinestringType_,
+    multipolygonType_, geometrycollectionType_, returnKwd_, returnsKwd_, beforeKwd_, eachKwd_,
+    dumpfile_, currentTs_, currentDate_, currentTime_, currentRole_, localTime_, localTs_,
+    committed_, isolation_, level_, repeatable_, serializable_, uncommitted_, wait_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -176,6 +184,8 @@ pub const LEX_ILLEGAL: i32 = -3;
 pub enum LexLit {
     /// `intLit`：i64 值。
     Int(i64),
+    /// `intLit`：超出 i64 的十进制整数字面量（保留原文；片 41）。
+    BigInt(String),
     /// `floatLit`：原文（含指数）。
     Float(String),
     /// `decLit`：原文（含小数点）。
@@ -769,6 +779,51 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("OPTIONALLY", optionally_),
             ("DUPLICATE", duplicate_),
             ("QUICK", quick_),
+            // 片 41：字符集 introducer / SELECT 选项 / 临时表 / 全文本 /
+            // 可见性 / 锁子句关键字。`OUTFILE`/`FULLTEXT` 等词法化后其非保留
+            // 形态仍经 UnReservedKeyword 使用。
+            ("SQL_CALC_FOUND_ROWS", sqlCalcFoundRows_),
+            ("SQL_SMALL_RESULT", sqlSmallResult_),
+            ("SQL_BIG_RESULT", sqlBigResult_),
+            ("SQL_BUFFER_RESULT", sqlBufferResult_),
+            ("OUTFILE", outfile_),
+            ("FULLTEXT", fulltext_),
+            ("ENABLE", enable_),
+            ("DISABLE", disable_),
+            ("INVISIBLE", invisible_),
+            ("VISIBLE", visible_),
+            ("SHARE", share_),
+            ("NOWAIT", nowait_),
+            ("SKIP", skip_),
+            ("LOCKED", locked_),
+            // 片 41：空间列类型名与 routine/trigger 关键字。
+            ("POINT", point_),
+            ("GEOMETRY", geometryType_),
+            ("LINESTRING", linestringType_),
+            ("POLYGON", polygonType_),
+            ("MULTIPOINT", multipointType_),
+            ("MULTILINESTRING", multilinestringType_),
+            ("MULTIPOLYGON", multipolygonType_),
+            ("GEOMETRYCOLLECTION", geometrycollectionType_),
+            ("RETURN", returnKwd_),
+            ("RETURNS", returnsKwd_),
+            ("BEFORE", beforeKwd_),
+            ("EACH", eachKwd_),
+            ("DUMPFILE", dumpfile_),
+            // 片 41：日期时间关键字与事务隔离级别关键字。
+            ("CURRENT_TIMESTAMP", currentTs_),
+            ("CURRENT_DATE", currentDate_),
+            ("CURRENT_TIME", currentTime_),
+            ("CURRENT_ROLE", currentRole_),
+            ("LOCALTIME", localTime_),
+            ("LOCALTIMESTAMP", localTs_),
+            ("ISOLATION", isolation_),
+            ("LEVEL", level_),
+            ("REPEATABLE", repeatable_),
+            ("SERIALIZABLE", serializable_),
+            ("COMMITTED", committed_),
+            ("UNCOMMITTED", uncommitted_),
+            ("WAIT", wait_),
             ("FAST", fast_),
             ("MEDIUM", medium_),
             ("EXTENDED", extended_),
@@ -827,6 +882,20 @@ fn is_space(c: u8) -> bool {
 
 fn is_hex(c: u8) -> bool {
     c.is_ascii_hexdigit()
+}
+
+/// 片 41：MySQL 26.10 字符集名集合（`SHOW CHARACTER SET` 快照；用于识别
+/// `_charset'…'` / `_charset x'…'` 字符集 introducer）。
+fn is_known_charset(name: &str) -> bool {
+    matches!(
+        name,
+        "armscii8" | "ascii" | "big5" | "binary" | "cp1250" | "cp1251" | "cp1256" | "cp1257"
+            | "cp850" | "cp852" | "cp866" | "cp932" | "dec8" | "eucjpms" | "euckr" | "gb18030"
+            | "gb2312" | "gbk" | "geostd8" | "greek" | "hebrew" | "hp8" | "keybcs2" | "koi8r"
+            | "koi8u" | "latin1" | "latin2" | "latin5" | "latin7" | "macce" | "macroman"
+            | "sjis" | "swe7" | "tis620" | "ucs2" | "ujis" | "utf16" | "utf16le" | "utf32"
+            | "utf8mb3" | "utf8mb4"
+    )
 }
 
 /// MySQL 词法器（TiDB `lexer.go` 的最小语义移植）。
@@ -1408,11 +1477,9 @@ impl<'a> MyLexer<'a> {
         } else {
             match raw.parse::<i64>() {
                 Ok(v) => self.tok_lit(intLit_, start, end, LexLit::Int(v)),
-                Err(_) => self.syntax_err(
-                    start,
-                    end,
-                    &format!("integer literal out of range for i64: {raw}"),
-                ),
+                // 片 41：超出 i64 的整数 MySQL 接受（UNSIGNED/DECIMAL 语义）；
+                // 保留十进制原文，不静默截断/溢出。
+                Err(_) => self.tok_lit(intLit_, start, end, LexLit::BigInt(raw)),
             }
         }
     }
@@ -1423,6 +1490,31 @@ impl<'a> MyLexer<'a> {
             i += 1;
         }
         self.b(i) == b'('
+    }
+
+    /// 片 41：跳过空白/注释后是否以字符串/十六进制/位字面量开头（不消费、
+    /// 不改变 `pos`/`err`）。
+    fn peek_starts_literal(&mut self, start: usize) -> bool {
+        let saved_pos = self.pos;
+        let saved_err = self.err.take();
+        self.pos = start;
+        let ok = self.skip_trivia();
+        let p = self.pos;
+        self.pos = saved_pos;
+        self.err = saved_err;
+        if !ok {
+            return false;
+        }
+        match self.b(p) {
+            b'\'' | b'"' => true,
+            b'x' | b'X' => self.b(p + 1) == b'\'',
+            b'0' => match self.b(p + 1) {
+                b'x' | b'X' => is_hex(self.b(p + 2)),
+                b'b' | b'B' => matches!(self.b(p + 2), b'0' | b'1'),
+                _ => false,
+            },
+            _ => false,
+        }
     }
 
     /// 标识符/关键字；语句起始处的 TiDB 专有首关键字（及 `CREATE PLACEMENT`
@@ -1437,6 +1529,18 @@ impl<'a> MyLexer<'a> {
         // `X'…'` 十六进制字符串字面量：仅单字符 `X`/`x` 且**紧跟**引号。
         if end - start == 1 && self.b(end) == b'\'' && (raw[0] == b'x' || raw[0] == b'X') {
             return self.hex_string_lit(start);
+        }
+        // 片 41：字符集 introducer（`_latin1'…'` / `_koi8r x'…'` / `_utf8mb4 0x…`）。
+        // 仅已知字符集且后随字面量时成立；否则仍是普通标识符（如列 `_foo`）。
+        if end - start > 1 && raw[0] == b'_' {
+            if let Ok(rest) = std::str::from_utf8(&raw[1..]) {
+                if rest.is_ascii() {
+                    let lower = rest.to_ascii_lowercase();
+                    if is_known_charset(&lower) && self.peek_starts_literal(end) {
+                        return self.tok_s(underscoreCS_, start, end, lower);
+                    }
+                }
+            }
         }
         let upper = std::str::from_utf8(raw)
             .ok()
@@ -1463,6 +1567,13 @@ impl<'a> MyLexer<'a> {
                     return self.unsupported(start, end, &production);
                 }
             }
+        }
+        // 片 41：MySQL `INTERVAL(N, N1, ...)` 标量函数——`INTERVAL(` 紧跟
+        // 左括号时按普通函数名（`identifier`）放行，避免与 `INTERVAL expr
+        // TimeUnit` 算术/行构造器产生语法歧义；函数名规范化由调用方保留。
+        if upper.as_deref() == Some("INTERVAL") && self.b(end) == b'(' {
+            let s = String::from_utf8_lossy(raw).into_owned();
+            return self.tok_s(identifier_, start, end, s);
         }
         // 聚合函数：TiDB scanner 只在函数名**紧跟** `(` 时把 `COUNT`/`SUM`/
         // `MIN`/`MAX`/`GROUP_CONCAT` 映射到 `builtin*` token（不跳过空白）。

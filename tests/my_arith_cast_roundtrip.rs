@@ -446,19 +446,16 @@ fn vector_cast_target_is_explicitly_rejected() {
 }
 
 #[test]
-fn float_cast_precision_out_of_range_is_syntax() {
-    // `FLOAT(54)`：上游 ErrTooBigPrecision（p >= 54），消息三段格式镜像；
-    // span = FloatOpt（`(54)`）。
-    match parse("SELECT CAST(a AS FLOAT(54))") {
-        Err(ParseError::Syntax { message, span }) => {
-            assert!(
-                message.contains("Too-big precision 54 specified for 'CAST'. Maximum is 53."),
-                "message: {message}"
-            );
-            assert_eq!((span.start.offset, span.end.offset), (22, 26), "span {span:?}");
-        }
-        other => panic!("expected Syntax, got {other:?}"),
+fn float_cast_precision_54_is_syntax_accepted() {
+    // 片 41：MySQL 26.10 语法层接受 `CAST(a AS FLOAT(54))`（执行层报 1426
+    // Too-big precision）；解析器不拒绝，按 `p >= 25` 归一为 DOUBLE。
+    let t = parse_ok("SELECT CAST(a AS FLOAT(54))");
+    match first_field_expr(&t) {
+        Expr::FuncCastExpr(c) => assert_eq!(c.tp.tp, FieldTypeTp::Double),
+        other => panic!("expected FuncCastExpr, got {other:?}"),
     }
+    let text = assert_reparse_stable("SELECT CAST(a AS FLOAT(54))");
+    assert_eq!(text, "SELECT CAST(a AS DOUBLE)");
 }
 
 #[test]

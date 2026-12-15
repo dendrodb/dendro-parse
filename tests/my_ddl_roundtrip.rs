@@ -60,7 +60,12 @@ fn cn(name: &str) -> ColumnName {
 }
 
 fn tn(name: &str) -> TableName {
-    TableName { schema: String::new(), name: name.to_string(), partition_names: Vec::new() }
+    TableName {
+        schema: String::new(),
+        name: name.to_string(),
+        partition_names: Vec::new(),
+        index_hints: Vec::new(),
+    }
 }
 
 fn col(c: &ColumnDef) -> &str {
@@ -418,7 +423,7 @@ fn explicit_rejects_for_unsupported_ddl() {
         // 第十九片：表级/列级 `FOREIGN KEY … REFERENCES` 转直译（正例见
         // `my_ddl_rest_roundtrip.rs`）。
         // 第十九片：生成列转直译（正例见 `my_ddl_rest_roundtrip.rs`）。
-        ("CREATE TABLE t (a INT COLLATE utf8_bin)", "column collation", 22, 29),
+        // 片 41：列级 COLLATE 转直译。
         // 第十九片：`DEFAULT CHARSET` 表选项族转直译（正例见
         // `my_ddl_rest_roundtrip.rs`；`ENGINE = InnoDB DEFAULT CHARSET = utf8`
         // 现在解析为 ENGINE + CHARACTER SET 两选项）。
@@ -443,6 +448,8 @@ fn explicit_rejects_for_unsupported_ddl() {
             other => panic!("expected Unsupported for {sql:?}, got {other:?}"),
         }
     }
+    // 片 41：列级 COLLATE 直译。
+    assert_roundtrip("CREATE TABLE t (a INT COLLATE utf8_bin)");
 }
 
 #[test]
