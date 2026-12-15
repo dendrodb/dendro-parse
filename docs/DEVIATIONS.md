@@ -548,11 +548,12 @@
   （`HEADER false`）、未知 defname、数值/嵌套列表参数等改写不出旧式语法
   的形态 unparse 输出 `/* unsupported: COPY option shape */`（不在
   canonical 面）。
-- **RECURSIVE VIEW 的 CHECK OPTION 文案**：上游对 recursive 视图的
-  `WITH CHECK OPTION` 有专属文案（`WITH CHECK OPTION not supported on
-  recursive views`）；本镜像 `opt_check_option` 规则先于 ViewStmt 臂
-  YYERROR（`WITH CHECK OPTION is not supported`），recursive 专属文案
-  不可达——所有视图形态统一规则层文案，属既有口径的延伸。
+- **RECURSIVE VIEW 的 CHECK OPTION 文案（第三十四片已撤销限制）**：
+  上游对 recursive 视图的 `WITH CHECK OPTION` 有专属文案（`WITH CHECK
+  OPTION not supported on recursive views`）。第三十四片起
+  `opt_check_option` 直译，普通视图落 `ViewStmt.withCheckOption`；
+  recursive 两臂在动作层按上游同文案、`@opt_check_option` span 拒绝。
+  早期片“规则层统一文案、recursive 专属文案不可达”的口径已撤销。
 - **MERGE 的 EXPLAIN/PREPARE 白名单未扩**：`ExplainStmt`/`PrepareStmt`
   的可解释/可预备白名单（Select/Insert/Update/Delete/DeclareCursor/
   Execute）本片未加入 `MergeStmt`（虽 MERGE 已转正）——`EXPLAIN MERGE

@@ -3,6 +3,23 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
+> **第三十四片（regress 缺口收口微片）账本更新时间：2026-12-15**：
+> `DropStmt: DROP TYPE_P|DOMAIN_P [IF EXISTS] type_name_list [CASCADE|RESTRICT]`
+> 四臂直译（`objects` 元素为 `Node::TypeName`，`removeType = OBJECT_TYPE |
+> OBJECT_DOMAIN`）；表级 `OptWith: WITH reloptions` 直译（`CreateStmt.options`
+> 与 CTAS `IntoClause.options`，复用片 21 `reloptions`/`reloption_elem`）；
+> `opt_check_option` 直译（`ViewStmt.withCheckOption`：`NO=0/LOCAL=1/
+> CASCADED=2`，`WITH CASCADED CHECK OPTION` canonical 归一 `WITH CHECK
+> OPTION`；recursive 视图按上游专属文案 `WITH CHECK OPTION not supported on
+> recursive views` 拒绝）。`parser_gen.rs` 147,495 → **147,498 行**，sha256
+> `d7cb91d4…` → **`febecca0…`**，`TODO(adapt)` 维持 **0**（`yyerror(` 320 →
+> **314**）；语料 1,759 → **1,774** 条（checked 1,719 → **1,736**，gaps 40 →
+> **38**）；committed regress 快照 2,516 条/65 缺口临时实测 **56（−9）**、硬
+> 错位 0（committed 未改，orchestrator 重生成）；全量门禁 **80 套件全绿
+> （849 通过 / 0 失败 / 15 ignored）**；PA9 帧恒定 64 KiB（新增 `drop_rest`
+> 探针 + select/dml_lex 复跑 `PROBE_KB=64` 全过）。详见 §4.34、§5、§6 #37、
+> PROGRESS P1/PP13 片 34。
+>
 > **第三十三片（DML/词法收尾）账本更新时间：2026-12-15**：
 > `a_expr: DEFAULT` → `SetToDefault{location}`（`Node::SetToDefault`）；
 > `insert_column_item` / `set_target` 的 `opt_indirection` 直译
@@ -3784,22 +3801,84 @@ DML 与词法层；无 `TODO(adapt)` 桩增量（维持 **0**），改写 9 条�
   `bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse
   --no-fail-fast'` 79 套件全绿（842 通过 / 0 失败 / 14 ignored）。
 
-## 5. 覆盖账本（2026-12-15 第三十三片）
+## 4.34 片 34：regress 缺口收口（DROP TYPE/DOMAIN · 表级 WITH reloptions · VIEW CHECK OPTION，PA8，2026-12-15）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,495 行**，
-sha256 `d7cb91d4858706753ba7769321518466e375ac042579ebb77b0befab5d319d08`
-（上一片 147,598 行 sha `bf17f162…`；PA9 后基线 147,438 行 sha `1182d0b6…`）；
-`yyerror(` 331 → **320**（第三十三片 9 条旧拒绝/动作臂改写：`a_expr: DEFAULT`、
-`insert_column_item` / `set_target` indirection、`CreateAsStmt` ×2、
-`ViewStmt` 普通/递归 ×4；另 `ViewStmt` 旧 check_option 内联检查随 helper 收敛）；
-其中 **0 条 `TODO(adapt)` 桩**（第三十二片 66 → **0**，本片维持 0）；
-可达静默桩维持 **0**（PA8「无静默桩」契约）。
-第三十三片不改 TODO 桩，改写 9 条旧拒绝/动作臂并补齐词法层（U& 解码 +
-`base_yylex` 归约 `USCONST→SCONST`/`UIDENT→IDENT` + `str_udeescape`/校验
-文案与 span；块注释按 scan.l `xcdepth` 嵌套），修
-`scripts/regress-sample.sh` 块注释切分器；语料 +42 条（全部 checked），
-checked 1,675 → **1,719**，gaps 42 → **40**（2 条旧 gap——`INSERT INTO t
-(a[1]) VALUES (1)` 与 `CREATE TEMP VIEW v3 AS SELECT 1`——转 checked）。
+第三十四片按 2026-12-15 regress 快照缺口画像收口三个真实语法面；无
+`TODO(adapt)` 桩增量（维持 **0**），8 条旧拒绝臂转直译。
+
+- **`DROP TYPE` / `DROP DOMAIN`**：核对 REL_16_16 `gram.y`，四臂
+  `DropStmt: DROP TYPE_P [IF_P EXISTS] type_name_list opt_drop_behavior`
+  与 `DROP DOMAIN_P …` 的 `objects = $type_name_list`（元素是 `TypeName`，
+  与 `any_name_list` 的 `List<String>` 形状不同），`removeType =
+  OBJECT_TYPE | OBJECT_DOMAIN`。新增 `actions::drop_stmt(&mut frame,
+  remove_type, objects_slot, behavior_slot, missing_ok, concurrent)` 帧槽
+  helper 并替换四臂的旧 `yyerror + YYERROR`；`type_name_list` 既有
+  `list1_typnam`/`list_push_typnam` 产物直接落 `DropStmt.objects`。canonical
+  `DROP TYPE [IF EXISTS] name[, …] [CASCADE]` / `DROP DOMAIN …`（`RESTRICT`
+  默认省略；`objects` 的 `Node::TypeName` 走 `type_sql`，支持 schema 限定、
+  数组/typmod 等 `Typename` 既有形态）。
+- **表级 `WITH (reloptions)`**：表级规则的实际产生式是
+  `OptWith: WITH reloptions | WITHOUT OIDS | %empty`（不是共享的
+  `opt_reloptions`）；`CreateStmt` 五臂与 `create_as_target`（CTAS）共享
+  该规则。`OptWith` 的 WITH 臂改为 `$$ = $2`，复用片 21
+  `reloptions`/`reloption_elem` 管线落 `CreateStmt.options` /
+  `IntoClause.options`（`DefElem` 列表，`toast.*` 命名空间经
+  `makeDefElemExtended` 同形）。canonical 在 `USING am` 之后、
+  `ON COMMIT`/`TABLESPACE` 之前输出 `WITH (k = v, …)`；CTAS 目标同位置
+  （`CREATE TABLE t WITH (…) AS SELECT …`）。**`opt_reloptions` 维持原
+  拒绝**（INDEX/MATERIALIZED VIEW/VIEW/CREATE TABLESPACE 的 WITH 不在本片
+  面内），约束级 `opt_definition` 的 WITH 仍由各约束动作按上游同文案
+  拒绝；`ALTER TABLE … SET|RESET (…)` 已由第三十二片转正（复核无遗漏）。
+- **`CREATE VIEW … WITH CHECK OPTION`**：`opt_check_option` 四臂直译
+  `ViewCheckOption`（上游枚举顺序 `NO_CHECK_OPTION = 0`、
+  `LOCAL_CHECK_OPTION = 1`、`CASCADED_CHECK_OPTION = 2`；旧规则占位的
+  1/2 反向值一并修正）。`actions::view_stmt` 增 `opts_slot`/`check_slot`，
+  `ViewStmt.options`/`withCheckOption` 落位；canonical 对 CASCADED（含
+  裸 `WITH CHECK OPTION` 与 `WITH CASCADED CHECK OPTION`）输出
+  `WITH CHECK OPTION`，对 LOCAL 输出 `WITH LOCAL CHECK OPTION`。
+  recursive 视图两臂改由 `recursive_view_stmt` 返回 `Err`，动作侧用
+  `@opt_check_option` span 报上游专属文案
+  `WITH CHECK OPTION not supported on recursive views`。regress 的
+  `CREATE VIEW upview AS SELECT * FROM range_parted WHERE (select c > c1
+  FROM mintab) WITH CHECK OPTION` 诊断结论：拒因仅为 `opt_check_option`
+  规则门，`WHERE (subquery)` 形态本就由既有 `SubLink` 路径支持——转正后
+  全句往返同构。
+- **`prepare foo(bool)`（join 1 条）诊断**：快照语句是**完整**的多行
+  PREPARE（180 字节，含结尾 `));`），不是切分碎片；把参数引用 `$1` 替换为
+  `TRUE` 后 `PREPARE foo(bool) AS SELECT … LEFT JOIN … EXISTS (…)` 可完整
+  解析并 canonical 往返。残留拒因是 `$1` 的 `c_expr: PARAM opt_indirection`
+  （`ParamRef` 未建模）显式拒绝，属既有 shift 面而非 PREPARE/样本切分
+  问题；`join/1` 缺口保留待后续片处理。
+- **验收**：新增 `tests/pg_drop_rest_pa8_roundtrip.rs`（7 用例 + 1 ignored
+  栈探针，覆盖 DROP TYPE/DOMAIN 各形态、表级/CTAS/OF/PARTITION WITH、
+  bare/cascaded/local CHECK OPTION、regress WHERE 子查询视图、负例 span
+  与保留拒绝面）；既有 `pg_ddl_*`/`pg_types`/`pg_final32`/`pg_objects_final`/
+  `pg_dml_utility` 旧拒绝断言改为转正形态。语料 +15 条（1,759 → 1,774），
+  2 条旧 gap 转 checked，checked 1,719 → **1,736**，gaps 40 → **38**；
+  临时 regress 副本实测缺口 65 → **56**（−9）、硬错位 0。`parser_gen.rs`
+  147,495 → **147,498 行**，sha256 `d7cb91d4…` → **`febecca0…`**，
+  `TODO(adapt)` 维持 **0**（`yyerror(` 320 → **314**：移除 8 条旧拒绝臂、
+  新增 recursive 专属文案 2 条），`scripts/regen.sh --check pg` 字节一致；
+  全量门禁 `bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p
+  dendro-parse --no-fail-fast'` **80 套件全绿（849 通过 / 0 失败 / 15
+  ignored）**；PA9 帧恒定 64 KiB（`drop_rest` 探针 + select/dml_lex 复跑
+  `PROBE_KB=64` 全过，默认 2 MiB 线程栈照常、无 `RUST_MIN_STACK`）。
+
+## 5. 覆盖账本（2026-12-15 第三十四片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,498 行**，
+sha256 `febecca039c9b6b52a8a01c078f0d7ba85719e729138d551355959e61e775bd8`
+（上一片 147,495 行 sha `d7cb91d4…`；PA9 后基线 147,438 行 sha `1182d0b6…`）；
+`yyerror(` 320 → **314**（第三十四片移除 8 条旧拒绝臂：`OptWith` ×1、
+`DropStmt` `TYPE`/`DOMAIN` ×4、`opt_check_option` ×3；recursive 视图专属
+文案 2 条新增 yyerror，净 −6）；其中 **0 条 `TODO(adapt)` 桩**（第三十二片
+66 → 0，维持 0）；可达静默桩维持 **0**（PA8「无静默桩」契约）。
+第三十四片无 TODO 桩转正；8 条旧拒绝臂转直译并新增 recursive 视图
+CHECK OPTION 专属拒绝文案；语料 +15 条（全部 checked），checked 1,719 →
+**1,736**，gaps 40 → **38**（2 条旧 gap——`CREATE TABLE t (a INTEGER) WITH
+(fillfactor = 70)` 与 `CREATE VIEW v3 AS SELECT 1 WITH CHECK OPTION`——转
+checked）。committed regress 快照 2,516 条/65 缺口的临时副本实测
+**56（−9）**、硬错位 0（快照按约束未改，orchestrator 重生成）。
 第三十一片改写 **72 条桩转正 + 1 条拒绝臂移除（`table_ref` TABLESAMPLE）+ 10 条
 `stmt:` 门改节点门**（逐臂要点见 §4.31；分族对账——COMMENT ON 族 25：
 CommentStmt 18/object_type_any_name ×2/object_type_name_on_any_name ×1/
@@ -3992,7 +4071,9 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条 + 第三十二片 57 条 + 第三十三片 0 条 TODO）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条 + 第三十二片 57 条 + 第三十三片 0 条 TODO + 第三十四片 8 条旧拒绝转直译）
+
+第三十四片无 TODO 桩转正（维持 0）；8 条旧拒绝臂转直译：`DropStmt` `TYPE`/`DOMAIN` ×4、`OptWith` ×1、`opt_check_option` ×3（recursive 视图专属文案 2 处新增 yyerror；`yyerror(` 净 320 → 314；语料 +15 条、checked 1,719 → 1,736、gaps 40 → 38）。
 
 第三十三片无 TODO 桩转正（维持 0）；9 条旧拒绝/动作臂转直译：`a_expr: DEFAULT`、`insert_column_item`/`set_target` 的 indirection、`CreateAsStmt` ×2、`ViewStmt` 普通/递归 ×4（逐臂与词法要点见 §4.33；`Node::SetToDefault` Box 承载，未新增 union 成员，`Node` 216 B / `CoreYySType` 496 B 不变；另 lexer 补 U& 解码与块注释嵌套，`scripts/regress-sample.sh` 修块注释切分器；语料 +42 条、checked 1,675 → 1,719、gaps 42 → 40）。
 
@@ -4683,7 +4764,7 @@ D-41）。
 | `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION`（`AlterObjectDependsStmt` 臂）+ `opt_no` ×2 | 3 | 本片唯一翻译的 `AlterObjectDependsStmt` 形态；其余 5 臂仍桩经节点门拒绝 |
 | `drop_type_name` EVENT TRIGGER 臂 / `object_type_name_on_any_name` TRIGGER 臂 | 2 | `ObjectType::{EventTrigger|Trigger}`；DROP TRIGGER 的 objects = `lappend(any_name, makeString(name))` |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十片门退役 3 条（`RenameStmt`/`AlterObjectSchemaStmt`/`AlterOwnerStmt` 三门随全臂转译改直通成员，净减 3 臂）− 第三十一片转直译 1 条（`table_ref` TABLESAMPLE 臂转直译；10 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十二片退役 4 条（`table_ref` XMLTABLE ×2、`column_compression` ×2 转直译；另 9 条内部 parser mode TODO 桩转显式拒绝、7 条 `stmt:`/门改节点门或退役，原位改写不净减），不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十片门退役 3 条（`RenameStmt`/`AlterObjectSchemaStmt`/`AlterOwnerStmt` 三门随全臂转译改直通成员，净减 3 臂）− 第三十一片转直译 1 条（`table_ref` TABLESAMPLE 臂转直译；10 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十二片退役 4 条（`table_ref` XMLTABLE ×2、`column_compression` ×2 转直译；另 9 条内部 parser mode TODO 桩转显式拒绝、7 条 `stmt:`/门改节点门或退役，原位改写不净减）− 第三十四片转直译 8 条（`OptWith` ×1、`opt_check_option` ×3、`DropStmt` `TYPE`/`DOMAIN` ×4；recursive 视图专属文案 2 处 yyerror 新增不净减），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
@@ -4711,14 +4792,14 @@ D-41）。
 | 561 `OptInherit: INHERITS (…)` | 1 | `INHERITS is not supported` |
 | 565 `PartitionSpec: PARTITION BY …` | 1 | `PARTITION BY is not supported` |
 | 571 `table_access_method_clause: USING name` | 1 | `USING table access method is not supported` |
-| 573 `OptWith: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
+| 573 `OptWith: WITH reloptions` | 0 | 第三十四片转直译：`CreateStmt.options` / CTAS `IntoClause.options`（`WITH (…)` canonical；`WITHOUT OIDS` 仍归一 NIL） |
 | 576–578 `OnCommitOption` 的 3 个非空形态 | 3 | `ON COMMIT is not supported` |
 | 580 `OptTableSpace: TABLESPACE name` | 1 | `TABLESPACE is not supported` |
 | 582 `OptConsTableSpace: USING INDEX TABLESPACE name` | 1 | `USING INDEX TABLESPACE is not supported` |
 | 584 `ExistingIndex: USING INDEX name` | 1 | `USING INDEX is not supported` |
 | 695 `create_generic_options: OPTIONS (…)` | 1 | `OPTIONS is not supported` |
 | 800 `ConstraintAttributeSpec` 非空形态 | 1 | `constraint attributes are not supported`（锚属性） |
-| 893–902 中其余 6 条 `DropStmt`（`TYPE` / `DOMAIN` / `object_type_any_name` 剩余等） | 6 | `only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported`（`object_type_any_name` 两臂，第二十片扩 SEQUENCE、第二十八片扩 STATISTICS）/`only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER/SERVER/FOREIGN DATA WRAPPER/PUBLICATION is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA、第二十五片扩 ACCESS METHOD、第二十六片扩 EVENT TRIGGER、第二十九片扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION）/其余维持旧文案（锚对象类型关键字；`object_type_name_on_any_name` 两门第二十六片起条件放行 TRIGGER，POLICY/RULE 精确拒绝 `only DROP TRIGGER is supported for table-attached object types`） |
+| 893–902 中其余 2 条 `DropStmt`（897–900 `TYPE`/`DOMAIN` ×4 第三十四片转直译；余 `drop_type_name` 两臂） | 2 | `only DROP SCHEMA/ACCESS METHOD/EVENT TRIGGER/SERVER/FOREIGN DATA WRAPPER/PUBLICATION is supported for name-list object types`（`drop_type_name` 两臂，第二十片扩 SCHEMA、第二十五片扩 ACCESS METHOD、第二十六片扩 EVENT TRIGGER、第二十九片扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION）；`object_type_any_name` 两臂文案为 `only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported`（第二十片扩 SEQUENCE、第二十八片扩 STATISTICS） |
 | 1082 `index_elem_options` 第二形态（opclass + reloptions） | 1 | `index operator class is not supported` |
 | 372 `opt_reloptions: WITH reloptions` | 1 | `WITH storage parameters are not supported` |
 | 1184 `opt_definition: WITH definition` | 1 | `WITH storage parameters are not supported` |
@@ -4739,7 +4820,7 @@ D-41）。
 | `stmt: CreateForeignTableStmt` 入口 | 0 | 自第三十一片起直译（`CreateForeignTableStmt` 四形态，改节点门），从拒绝清单移除 |
 | `key_match: MATCH PARTIAL` | 1 | `MATCH PARTIAL is not supported`（上游本就未实现） |
 | `OptParenthesizedSeqOptList: '(' SeqOptList ')'` | 1 | `identity sequence options are not supported` |
-| `opt_check_option` 的 3 个非空形态 | 3 | `WITH CHECK OPTION is not supported` |
+| `opt_check_option` 的 3 个非空形态 | 0 | 第三十四片转直译：`ViewStmt.withCheckOption`（`NO=0/LOCAL=1/CASCADED=2`；canonical `WITH CHECK OPTION` / `WITH LOCAL CHECK OPTION`；recursive 视图专属文案见 §4.34） |
 | `opt_collate_clause: COLLATE any_name` | 1 | `ALTER COLUMN TYPE COLLATE is not supported` |
 | `ViewStmt: CREATE [OR REPLACE] … VIEW IF_P NOT EXISTS …` ×2 | 2 | `CREATE VIEW IF NOT EXISTS is not supported by PostgreSQL` |
 
@@ -4918,8 +4999,9 @@ D-41）。
   DEPENDS ON EXTENSION` 全对象族与 `TABLESAMPLE`；第三十二片补 XMLTABLE 全族、
   ALTER TABLE 剩余 25 子命令、ALTER TABLE/INDEX/MATVIEW ALL IN TABLESPACE、
   ALTER SEQUENCE/VIEW/MATVIEW/FOREIGN TABLE 宿主与 `CREATE CONVERSION`
-  （§4.32）；`DROP TYPE`/`DROP DOMAIN`/`DROP CONVERSION`/`DROP FOREIGN TABLE`
-  等仍维持显式拒绝。
+  （§4.32）；第三十四片补 `DROP TYPE`/`DROP DOMAIN`、表级
+  `WITH (reloptions)` 与 `CREATE VIEW … WITH CHECK OPTION`（§4.34）；
+  `DROP CONVERSION`/`DROP FOREIGN TABLE` 等仍维持显式拒绝。
 - `unparse` 覆盖 §4.1–§4.13 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - **U& 字符串/标识符（第三十三片）**：`PgLexer::next_token` 实现 parser.c
   `base_yylex` 的 UIDENT/USCONST 归约——前瞻 `UESCAPE Sconst`（三 token 合一）
@@ -5018,15 +5100,15 @@ D-41）。
 | `SubLink { Any }`（`operName=NIL`） | `<expr> IN (select)` | `IN` 特例（上游 "show it's IN not = ANY"） |
 | `SubLink { Any/All }`（`operName` 非空） | `<expr> <op> ANY|ALL (select)` | 第十七片；`SOME` 归一为 `ANY`；LIKE 族内部名还原关键字书写、多段名还原 `OPERATOR (schema.op)`；左操作数按 `%prec Op` 加括号 |
 | `BoolExpr { Not }(SubLink Any)` | `<expr> NOT IN (select)` | 仅当 `SubLink.location == NOT location`；否则前缀 `NOT …` |
-| `CreateStmt` | `CREATE TABLE [IF NOT EXISTS] rel (col …, 约束 …, PRIMARY KEY (…), UNIQUE [NULLS NOT DISTINCT] (…), CHECK (…), FOREIGN KEY (…) REFERENCES …)` | 基础类型白名单；`INHERITS`/`PARTITION`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 非空时标记 unsupported |
+| `CreateStmt` | `CREATE TABLE [IF NOT EXISTS] rel (col …, 约束 …, PRIMARY KEY (…), UNIQUE [NULLS NOT DISTINCT] (…), CHECK (…), FOREIGN KEY (…) REFERENCES …) [WITH (reloptions)]` | 基础类型白名单；`WITH (reloptions)` 第三十四片起渲染 `WITH (…)`（其余子句按各自转正片） |
 | `ColumnDef` / `Constraint` | `col type [COLLATE c] [CONSTRAINT name] NOT NULL/NULL/DEFAULT expr/UNIQUE [NULLS NOT DISTINCT]/PRIMARY KEY/CHECK (…)/REFERENCES …/GENERATED … AS IDENTITY/GENERATED ALWAYS AS (expr) STORED/[NOT] DEFERRABLE [INITIALLY …]` | `DEFAULT`/`CHECK`/生成列表达式走 `expr_sql`；FK 动作 canonical 省略 `NO ACTION`/`MATCH SIMPLE`；`NOT VALID`/`NO INHERIT`/`GENERATED BY DEFAULT AS` 标记 unsupported |
 | 表级 `Constraint` | `[CONSTRAINT name] PRIMARY KEY (a, b)` / `UNIQUE [NULLS NOT DISTINCT] (…)` / `CHECK (…)` / `FOREIGN KEY (…) REFERENCES …` | `keys`/`fk_attrs` 为 `Node::String`；空列清单标记 unsupported |
 | `TypeName` | `INTEGER` / `SMALLINT` / `BIGINT` / `BOOLEAN` / `BOOL` / `TEXT` / `VARCHAR[(n)]` / `CHAR[(n)]` / `CHARACTER[(n)]` / `NUMERIC[(p[,s])]` / `DECIMAL` / `DEC` / `REAL` / `DOUBLE PRECISION` / `TIME[(p)] [WITH\|WITHOUT TIME ZONE]` / `TIMESTAMP[(p)] [WITH\|WITHOUT TIME ZONE]` / `SMALLSERIAL` / `SERIAL` / `BIGSERIAL` / `BYTEA` / `JSON` / `JSONB` / `INET` / `MONEY` / `INTERVAL` / `DATE` / `UUID` / 数组 `t[]`·`t[n]` / 限定名 `pg_catalog.int4` / 用户定义 `mytype`·`schema.type` | 别名/限定名 canonical 化为系统内建（`pg_catalog.int4`→`INTEGER`、`timestamptz`→`TIMESTAMP WITH TIME ZONE`…）；typmod 只接受整数常量；`SETOF`/`pct_type` 标记 unsupported |
 | `IndexStmt` / `IndexElem` | `CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON rel [USING method] (key [COLLATE c] [opclass] [ASC|DESC] [NULLS FIRST|LAST], …) [INCLUDE (…)] [NULLS NOT DISTINCT] [WHERE expr]` | key 可为 `col` 或 `(expr)`；opclass 参数 `WITH (…)`/`indexcolname`/`TABLESPACE`/`WITH` 标记 unsupported；`btree` 省略 |
-| `DropStmt` | `DROP {TABLE|VIEW|INDEX} [CONCURRENTLY] [IF EXISTS] name[, …] [CASCADE]` | `RESTRICT` 省略；`CONCURRENTLY` 仅 INDEX；其他对象类型标记 unsupported |
+| `DropStmt` | `DROP {TABLE|VIEW|INDEX|SEQUENCE|SCHEMA|TYPE|DOMAIN|FUNCTION|PROCEDURE|ROUTINE|AGGREGATE|OPERATOR|CAST|TRANSFORM} [CONCURRENTLY] [IF EXISTS] name[, …] [CASCADE]` | `RESTRICT` 省略；`CONCURRENTLY` 仅 INDEX；`TYPE`/`DOMAIN` 的 objects 为 `TypeName`（第三十四片），其余按各自转正片；未转正对象类型标记 unsupported |
 | `AlterTableStmt` / `AlterTableCmd` | `ALTER TABLE [IF EXISTS] rel ADD COLUMN … / DROP COLUMN … / ALTER COLUMN c TYPE t [USING e] / ALTER COLUMN c SET\|DROP DEFAULT / ALTER COLUMN c SET\|DROP NOT NULL / ADD [CONSTRAINT] …` | 多命令 `, ` 分隔；`RESTRICT` 省略；其他 subtype 标记 unsupported |
-| `CreateTableAsStmt` / `IntoClause` | `CREATE TABLE [IF NOT EXISTS] rel [(cols)] AS select [WITH NO DATA]` | `TEMP`/`USING`/`WITH`/`ON COMMIT`/`TABLESPACE` 标记 unsupported |
-| `ViewStmt` | `CREATE [OR REPLACE] VIEW rel [(cols)] AS select` | `WITH CHECK OPTION`/`TEMP` 标记 unsupported |
+| `CreateTableAsStmt` / `IntoClause` | `CREATE TABLE [IF NOT EXISTS] rel [(cols)] [WITH (reloptions)] AS select [WITH NO DATA]` | `TEMP`/`WITH (reloptions)` 支持（第三十四片起 `OptWith`）；`USING`/`ON COMMIT`/`TABLESPACE` 非空仍标记 unsupported |
+| `ViewStmt` | `CREATE [OR REPLACE] [TEMP|UNLOGGED] VIEW rel [(cols)] AS select [WITH [LOCAL] CHECK OPTION]` | 第三十四片起 `withCheckOption` 直译（CASCADED canonical 归一 `WITH CHECK OPTION`，LOCAL 保留）；`CREATE VIEW IF NOT EXISTS` 维持拒绝 |
 | `RenameStmt` | `ALTER {TABLE\|VIEW} [IF EXISTS] rel RENAME [COLUMN] old TO new` / `ALTER TABLE [IF EXISTS] rel RENAME CONSTRAINT old TO new` | `OBJECT_COLUMN` + `relationType` 决定 `TABLE`/`VIEW` 前缀；`OBJECT_TABCONSTRAINT` 走 `RENAME CONSTRAINT` |
 | `InsertStmt.on_conflict_clause` | `ON CONFLICT [(cols) [WHERE …]|ON CONSTRAINT name] DO NOTHING|DO UPDATE SET … [WHERE …]` | 目标 `Node::Empty` 表示无 target；异常组合标记 unsupported |
 | `InsertStmt.select_stmt = Empty` | `DEFAULT VALUES` | 带 cols 的异常组合标记 unsupported |
@@ -5115,7 +5197,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十二片后 = 0；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十二片后 = 0，第三十四片维持 0；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -5183,4 +5265,7 @@ PROBE_CASE=xmltable PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 
 # 36) 第三十三片 golden（DML/词法收尾：DEFAULT→SetToDefault / INSERT·UPDATE 目标列 indirection / U& 字符串与标识符 + UESCAPE 解码与精确错误 span / TEMP·UNLOGGED CTAS 与 VIEW / TEMP RECURSIVE VIEW；PA9 栈探针 select+dml_lex 64 KiB；默认 2 MiB 栈，无 RUST_MIN_STACK）
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_lex_pa8_roundtrip'
 PROBE_CASE=dml_lex PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_lex_pa8_roundtrip stack_frame_probe -- --ignored --exact'
+# 37) 第三十四片 golden（regress 缺口收口：DROP TYPE/DOMAIN / 表级 WITH (reloptions) / VIEW WITH CHECK OPTION + 负例 span + 保留拒绝面；PA9 栈探针 drop_rest 64 KiB；默认 2 MiB 栈，无 RUST_MIN_STACK）
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_drop_rest_pa8_roundtrip'
+PROBE_CASE=drop_rest PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_drop_rest_pa8_roundtrip stack_frame_probe -- --ignored --exact'
 ```

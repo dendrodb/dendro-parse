@@ -503,6 +503,7 @@ fn parse_unparse_parse_ast_isomorphic_with_spans() {
         "CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT UNIQUE, c INTEGER NULL)",
         "CREATE TABLE t (a INTEGER, b TEXT, PRIMARY KEY (a, b), UNIQUE (b))",
         "CREATE TABLE t (a INTEGER, CONSTRAINT uq UNIQUE NULLS NOT DISTINCT (a))",
+        "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
         "CREATE TABLE t (a VARCHAR(10), b NUMERIC(10, 2), c TIMESTAMP)",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx ON s.t (a ASC, b DESC NULLS LAST)",
         "CREATE INDEX ON t (a)",
@@ -558,11 +559,8 @@ fn unsupported_ddl_forms_are_explicit() {
             "DROP CONVERSION conv1",
             "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported",
         ),
-        (
-            "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
-            "WITH storage parameters are not supported",
-        ),
-        // 第二十二片起 BIT 家族（BIT/BIT VARYING + 长度）转正；
+        // 第三十四片起表级 WITH (reloptions) 转正；第二十二片起 BIT 家族
+        // （BIT/BIT VARYING + 长度）转正；
         // 第二十四片起 SETOF 类型修饰转正（正例见 pg_func_aggr_cast_roundtrip）。
         (
             "CREATE TABLE t (a INTEGER, UNIQUE (a) NOT VALID)",

@@ -484,16 +484,16 @@ fn new_family_negative_spans() {
     let (msg, _, _) = syntax_error("ALTER TABLE t OF");
     assert!(msg.starts_with("syntax error"), "{msg}");
 
-    // 保留拒绝面仍在：DROP CONVERSION / DROP TYPE / DROP DOMAIN / 表级 WITH。
+    // 保留拒绝面仍在：DROP CONVERSION。DROP TYPE / DROP DOMAIN 与表级 WITH
+    // 自第三十四片转正（正例见 tests/pg_drop_rest_pa8_roundtrip.rs）。
     let (msg, _, _) = syntax_error("DROP CONVERSION conv1");
     assert_eq!(
         msg,
         "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported"
     );
-    let (msg, _, _) = syntax_error("DROP TYPE ty1");
-    assert_eq!(msg, "only DROP TABLE is supported");
-    let (msg, _, _) = syntax_error("CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)");
-    assert_eq!(msg, "WITH storage parameters are not supported");
+    roundtrip_canonical("DROP TYPE ty1");
+    roundtrip_canonical("DROP DOMAIN d1");
+    roundtrip_canonical("CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)");
 }
 
 // 内部 parser mode（MODE_* 不由 SQL 词法产生）：直接用自定义 lexer 进入

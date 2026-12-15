@@ -422,10 +422,10 @@ fn recursive_view_forms() {
     // 上游 RECURSIVE 臂的 `(columnList)` 为必选（无列名清单是语法错误）。
     assert_canonical_roundtrip("CREATE OR REPLACE RECURSIVE VIEW v (a) AS SELECT 1");
 
-    // WITH CHECK OPTION 在 opt_check_option 规则层拒绝（recursive 专属
-    // 文案在规则层不可达——见 ACTION-TRANSLATION §4.22）。
+    // WITH CHECK OPTION 自第三十四片在 opt_check_option 直译；recursive
+    // 视图仍按上游语义层专属文案拒绝（位置 @opt_check_option）。
     let (msg, _, _) = syntax_error("CREATE RECURSIVE VIEW v (a) AS SELECT 1 WITH CHECK OPTION");
-    assert_eq!(msg, "WITH CHECK OPTION is not supported");
+    assert_eq!(msg, "WITH CHECK OPTION not supported on recursive views");
     // TEMP RECURSIVE VIEW 自第三十三片转正（OptTemp 落 view.relpersistence）。
     let tree = assert_canonical_roundtrip("CREATE TEMP RECURSIVE VIEW v (a) AS SELECT 1");
     let Node::ViewStmt(v) = stmt(&tree) else {

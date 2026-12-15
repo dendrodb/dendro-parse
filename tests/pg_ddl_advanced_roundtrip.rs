@@ -588,15 +588,9 @@ fn advanced_ddl_unsupported_forms_are_explicit() {
             "a column list with SET NULL/SET DEFAULT is only supported for ON DELETE actions",
         ),
         // 第二十一片起 EXCLUDE / PARTITION BY / INHERITS / ON COMMIT /
-        // TABLESPACE / opclass 参数转正（正例见 pg_ddl_rest_roundtrip）。
-        (
-            "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70)",
-            "WITH storage parameters are not supported",
-        ),
-        (
-            "CREATE VIEW v AS SELECT 1 WITH CHECK OPTION",
-            "WITH CHECK OPTION is not supported",
-        ),
+        // TABLESPACE / opclass 参数转正；第三十四片起表级 WITH 与 VIEW
+        // WITH CHECK OPTION 转正（正例见 pg_ddl_rest_roundtrip /
+        // pg_drop_rest_pa8_roundtrip）。
         (
             "CREATE VIEW IF NOT EXISTS v AS SELECT 1",
             "CREATE VIEW IF NOT EXISTS is not supported by PostgreSQL",

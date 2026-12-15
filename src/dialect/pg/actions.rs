@@ -2215,14 +2215,16 @@ fn recursive_view_select(relname: &str, aliases: &[Node], query: Node) -> Node {
 
 /// `CREATE [OR REPLACE] [OptTemp] VIEW qname opt_column_list opt_reloptions
 /// AS SelectStmt opt_check_option`（普通视图形态；`view.relpersistence`
-/// 取 `OptTemp`：`'p'/'t'/'u'`。`opt_reloptions`/`opt_check_option` 在
-/// 规则层拒绝非空形态，故此处不接触这两个槽位）。
+/// 取 `OptTemp`：`'p'/'t'/'u'`；`options`/`withCheckOption` 直落字段）。
+#[allow(clippy::too_many_arguments)]
 pub fn view_stmt(
     frame: &mut Frame,
     persistence_slot: usize,
     name_slot: usize,
     aliases_slot: usize,
+    opts_slot: usize,
     query_slot: usize,
+    check_slot: usize,
     replace: bool,
 ) -> Node {
     let mut view = range_at(frame, name_slot);
@@ -2234,34 +2236,45 @@ pub fn view_stmt(
     n.aliases = aliases;
     n.query = Box::new(query);
     n.replace = replace;
-    n.options = Vec::new();
-    n.with_check_option = 0;
+    n.options = list_at(frame, opts_slot);
+    n.with_check_option = ival_at(frame, check_slot) as i32;
     Node::ViewStmt(Box::new(n))
 }
 
 /// `CREATE [OR REPLACE] [OptTemp] RECURSIVE VIEW qname '(' columnList ')'
 /// opt_reloptions AS SelectStmt opt_check_option`（`makeRecursiveViewSelect`
 /// 改写 + 本镜像的 `ViewStmt.recursive` 标记，见 DEVIATIONS D-43）。
+/// 上游语义层对 recursive 视图的 `WITH CHECK OPTION` 给出专属文案，
+/// 本镜像在该动作内同样拒绝（错误位置由动作侧使用 `@opt_check_option`）。
+#[allow(clippy::too_many_arguments)]
 pub fn recursive_view_stmt(
     frame: &mut Frame,
     persistence_slot: usize,
     name_slot: usize,
     cols_slot: usize,
+    opts_slot: usize,
     query_slot: usize,
+    check_slot: usize,
     replace: bool,
-) -> Node {
+) -> Result<Node, &'static str> {
     let mut view = range_at(frame, name_slot);
     view.relpersistence = ival_at(frame, persistence_slot) as u8 as char;
     let aliases = list_at(frame, cols_slot);
     let relname = view.relname.clone();
     let query = node_at(frame, query_slot);
+    let with_check_option = ival_at(frame, check_slot) as i32;
+    if with_check_option != ast::NO_CHECK_OPTION {
+        return Err("WITH CHECK OPTION not supported on recursive views");
+    }
     let mut n = ast::ViewStmt::default();
     n.view = *view;
     n.aliases = aliases.clone();
     n.query = Box::new(recursive_view_select(&relname, &aliases, query));
     n.replace = replace;
+    n.options = list_at(frame, opts_slot);
+    n.with_check_option = with_check_option;
     n.recursive = true;
-    Node::ViewStmt(Box::new(n))
+    Ok(Node::ViewStmt(Box::new(n)))
 }
 
 /// `CreateStmt` 的 `OF any_name` 形态（`ofTypename =
@@ -4286,6 +4299,26 @@ pub fn row_security_permissive(frame: &mut Frame, s_slot: usize) -> Result<bool,
         "restrictive" => Ok(false),
         _ => Err(format!("unrecognized row security option \"{}\"", s)),
     }
+}
+
+/// `DropStmt` 多形态共用构造（对象列表来自 `<list>` 槽：`DROP TYPE`/
+/// `DROP DOMAIN` 为 `type_name_list` 的 `TypeName` 列表；`any_name_list`/
+/// `name_list` 形态元素为 `Node::List` / `Node::String`）。
+pub fn drop_stmt(
+    frame: &mut Frame,
+    remove_type: ast::ObjectType,
+    objects_slot: usize,
+    behavior_slot: usize,
+    missing_ok: bool,
+    concurrent: bool,
+) -> Node {
+    let mut n = ast::DropStmt::default();
+    n.remove_type = remove_type;
+    n.objects = list_at(frame, objects_slot);
+    n.behavior = drop_behavior_at(frame, behavior_slot);
+    n.missing_ok = missing_ok;
+    n.concurrent = concurrent;
+    Node::DropStmt(Box::new(n))
 }
 
 /// `DROP object_type_name_on_any_name name ON any_name`（TRIGGER / POLICY

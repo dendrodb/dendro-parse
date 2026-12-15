@@ -3186,7 +3186,7 @@ pub struct CreateStmt {
     pub constraints: Vec<Node>,
     /// `accessMethod`（`USING method`；缺省 `None`）。
     pub access_method: Option<String>,
-    /// `options`（`WITH (…)`；显式拒绝，恒为空）。
+    /// `options`（`WITH (…)` 的 `DefElem` 列表；表级 `OptWith` 直译）。
     pub options: Vec<Node>,
     /// `oncommit`（`ON COMMIT {DROP|DELETE ROWS|PRESERVE ROWS}`；缺省
     /// `Noop`）。
@@ -3282,8 +3282,8 @@ pub struct IndexStmt {
 
 /// PG `ObjectType`（`nodes/parsenodes.h`）。
 ///
-/// 支持 `DROP TABLE` / `DROP VIEW` / `DROP INDEX`；其余对象类型在
-/// `object_type_any_name` 的未翻译分支上保持 [`ObjectType::Unknown`] 并被
+/// `DROP TABLE` / `DROP VIEW` / `DROP INDEX` / `DROP TYPE` / `DROP DOMAIN`
+/// 等对象族共用；未转正的对象类型保持 [`ObjectType::Unknown`] 或被
 /// `DropStmt` 动作显式拒绝。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ObjectType {
@@ -3406,10 +3406,11 @@ pub enum DropBehavior {
     Cascade,
 }
 
-/// PG `DropStmt`（支持 `DROP TABLE / VIEW / INDEX [CONCURRENTLY] [IF EXISTS] name[, …]`）。
+/// PG `DropStmt`（`DROP {TABLE|VIEW|INDEX|TYPE|DOMAIN|…} [IF EXISTS] name[, …]`）。
 ///
-/// `objects` 的元素是 `Node::List`（限定名 `String` 列表），与上游
-/// `List *objects` 的“列表的列表”形状一致。
+/// `objects` 的元素通常是 `Node::List`（`any_name` 的限定名 `String` 列表）或
+/// 裸 `Node::String`（`name_list`）；`DROP TYPE`/`DROP DOMAIN` 的元素是
+/// `Node::TypeName`（上游 `type_name_list`）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DropStmt {
     /// `removeType`。
@@ -3585,8 +3586,8 @@ pub struct AlterTableStmt {
 
 /// PG `IntoClause`（`CREATE TABLE AS` 的目标；`SELECT INTO` 未支持）。
 ///
-/// 支持 `[schema.]tbl [(col, …)]`；`USING` / `WITH (…)` / `ON COMMIT` /
-/// `TABLESPACE` 在辅助规则里显式拒绝，字段保留中性值。
+/// 支持 `[schema.]tbl [(col, …)]`；`WITH (…)`（表级 `OptWith`）直译，
+/// `USING` / `ON COMMIT` / `TABLESPACE` 的剩余形态在辅助规则/动作里显式拒绝。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IntoClause {
     /// `rel`（目标表）。
@@ -3595,7 +3596,8 @@ pub struct IntoClause {
     pub col_names: Vec<Node>,
     /// `accessMethod`（`USING`；显式拒绝，恒 `None`）。
     pub access_method: Option<String>,
-    /// `options`（`WITH (…)`；显式拒绝，恒为空）。
+    /// `options`（`WITH (…)`；CTAS 表级 `OptWith` 直译，MatView 的
+    /// `opt_reloptions` 仍拒绝故恒为空）。
     pub options: Vec<Node>,
     /// `onCommit`（`ON COMMIT`；显式拒绝，恒 `Noop`）。
     pub on_commit: OnCommitAction,
@@ -3622,6 +3624,13 @@ pub struct CreateTableAsStmt {
     pub if_not_exists: bool,
 }
 
+/// `NO_CHECK_OPTION`（`ViewStmt.with_check_option` 缺省）。
+pub const NO_CHECK_OPTION: i32 = 0;
+/// `LOCAL_CHECK_OPTION`（`WITH LOCAL CHECK OPTION`）。
+pub const LOCAL_CHECK_OPTION: i32 = 1;
+/// `CASCADED_CHECK_OPTION`（`WITH [CASCADED] CHECK OPTION`）。
+pub const CASCADED_CHECK_OPTION: i32 = 2;
+
 /// PG `ViewStmt`（`CREATE [OR REPLACE] [TEMP|UNLOGGED] [RECURSIVE] VIEW`）。
 ///
 /// `RECURSIVE VIEW`（第二十三片）上游无标记——`makeRecursiveViewSelect`
@@ -3641,9 +3650,11 @@ pub struct ViewStmt {
     pub query: Box<Node>,
     /// `replace`（`OR REPLACE`）。
     pub replace: bool,
-    /// `options`（`WITH (…)`；显式拒绝，恒为空）。
+    /// `options`（`WITH (…)`；`opt_reloptions` 规则层仍拒绝非空形态，
+    /// 故解析期恒为空）。
     pub options: Vec<Node>,
-    /// `withCheckOption`（`CHECK OPTION`；显式拒绝，恒 `0`）。
+    /// `withCheckOption`（`ViewCheckOption` 判别值：`NO_CHECK_OPTION = 0`、
+    /// `LOCAL_CHECK_OPTION = 1`、`CASCADED_CHECK_OPTION = 2`）。
     pub with_check_option: i32,
     /// `recursive`（`CREATE [OR REPLACE] RECURSIVE VIEW`；受控偏差，上游
     /// AST 无此字段——见上）。
