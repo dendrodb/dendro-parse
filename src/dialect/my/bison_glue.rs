@@ -149,6 +149,7 @@ impl<'a> YyLexer for BisonGlue<'a> {
             // `%token <item>`：intLit / floatLit / decLit。
             lval.item = match lit {
                 LexLit::Int(v) => Item::Int(*v),
+                LexLit::BigInt(s) => Item::BigInt(s.clone()),
                 LexLit::Float(s) => Item::Float(s.clone()),
                 LexLit::Decimal(s) => Item::Decimal(s.clone()),
                 LexLit::Hex(s) => Item::BinaryLiteral(s.clone()),

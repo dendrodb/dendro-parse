@@ -123,6 +123,19 @@ impl<'a> Lowerer<'a> {
         if !stmt.window_specs.is_empty() {
             return self.unsupported(loc, "WINDOW clause");
         }
+        if stmt.select_into.is_some() {
+            return self.unsupported(loc, "SELECT INTO clause");
+        }
+        if stmt.lock_info.is_some() {
+            return self.unsupported(loc, "SELECT locking clause");
+        }
+        if stmt.select_stmt_opts.sql_small_result
+            || stmt.select_stmt_opts.sql_big_result
+            || stmt.select_stmt_opts.sql_buffer_result
+            || stmt.select_stmt_opts.calc_found_rows
+        {
+            return self.unsupported(loc, "SELECT result options");
+        }
         if stmt.group_by.as_ref().is_some_and(|gb| !gb.items.is_empty() || gb.rollup) || stmt.having.is_some() {
             return self.unsupported(loc, "GROUP BY/HAVING");
         }
@@ -509,7 +522,11 @@ impl<'a> Lowerer<'a> {
                 span,
             ),
             Value::Null => self.ir.literal("null", None, expr_type(predicate), span),
+            Value::BigInt(text) => self.number_literal(text, predicate, span),
             Value::Hex(_) => self.unsupported(value.offset, "hex/binary literal"),
+            Value::Introduced { .. } => {
+                self.unsupported(value.offset, "character set introducer literal")
+            }
         }
     }
 
@@ -729,6 +746,7 @@ fn expr_offset(expr: &Expr) -> usize {
         Expr::VariableExpr(e) => e.offset,
         Expr::SetCollationExpr(e) => e.offset,
         Expr::UdfExpr(e) => e.offset,
+        Expr::ValuesExpr(e) => e.offset,
         Expr::MaxValue => 0,
         Expr::Empty => 0,
     }
@@ -765,6 +783,7 @@ fn expr_kind(expr: &Expr) -> &'static str {
         Expr::VariableExpr(_) => "VariableExpr",
         Expr::SetCollationExpr(_) => "SetCollationExpr",
         Expr::UdfExpr(_) => "UdfExpr",
+        Expr::ValuesExpr(_) => "ValuesExpr",
     }
 }
 
@@ -827,6 +846,15 @@ fn statement_kind(stmt: &Statement) -> &'static str {
         Statement::Rollback(_) => "ROLLBACK",
         Statement::Savepoint(_) => "SAVEPOINT",
         Statement::ReleaseSavepoint(_) => "RELEASE SAVEPOINT",
+        Statement::CreateDatabase(_) => "CREATE DATABASE",
+        Statement::DropDatabase(_) => "DROP DATABASE",
+        Statement::CreateUser(_) => "CREATE USER",
+        Statement::DropUser(_) => "DROP USER",
+        Statement::CreateProcedure(_) => "CREATE PROCEDURE",
+        Statement::DropProcedure(_) => "DROP PROCEDURE",
+        Statement::CreateFunction(_) => "CREATE FUNCTION",
+        Statement::DropFunction(_) => "DROP FUNCTION",
+        Statement::CreateTrigger(_) => "CREATE TRIGGER",
     }
 }
 
@@ -839,10 +867,16 @@ fn render_expr(expr: &Expr) -> String {
     match expr {
         Expr::ValueExpr(value) => match &value.value {
             Value::Int(n) => n.to_string(),
-            Value::Float(text) | Value::Decimal(text) | Value::Hex(text) => text.clone(),
+            Value::Float(text) | Value::Decimal(text) | Value::Hex(text) | Value::BigInt(text) => {
+                text.clone()
+            }
             Value::Str(text) => format!("'{text}'"),
             Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
             Value::Null => "NULL".to_string(),
+            Value::Introduced { value, .. } => match value.as_ref() {
+                Value::Str(text) => format!("'{text}'"),
+                other => format!("{other:?}"),
+            },
         },
         Expr::ColumnNameExpr(column) => column_name_parts(&column.name).join("."),
         Expr::BinaryOperationExpr(binary) => {

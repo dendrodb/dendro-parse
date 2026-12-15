@@ -103,7 +103,7 @@ fn slice_five_required_shapes() {
                 &ResultSetNode::TableName(TableName {
                     schema: String::new(),
                     name: "t".to_string(),
-                    partition_names: Vec::new(),
+                    partition_names: Vec::new(), index_hints: Vec::new(),
                 })
             );
             assert_eq!(as_name, "");

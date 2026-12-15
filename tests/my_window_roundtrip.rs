@@ -335,10 +335,8 @@ fn non_canonical_window_forms_are_stable() {
 
 #[test]
 fn explicit_rejects_and_syntax_errors() {
-    // 关键字函数族里未直译的名字仍显式 Unsupported（IF 是关键字 token）。
-    let (production, start, end) = unsupported("SELECT IF(a, 1, 2)");
-    assert_eq!(production, "function call (keyword)");
-    assert_eq!((start, end), (7, 18));
+    // 片 41：`IF(...)` 关键字函数转直译。
+    assert_roundtrip("SELECT IF(a, 1, 2)");
 
     // 普通函数上的 FILTER 仍拒绝（聚合 FILTER 已直译）。
     let (production, start, end) = unsupported("SELECT foo(a) FILTER (WHERE a > 0)");

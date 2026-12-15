@@ -562,19 +562,8 @@ fn explicit_unsupported_forms() {
         // 专有 `TypeTiDBVectorFloat32` 形状不可表示）；`NCHAR` 自片 37 起
         // 直译（MySQL 接受），`VARCHAR/TEXT/TIMESTAMP` 同片收紧为 Syntax。
         ("SELECT CAST(a AS VECTOR(3))", "CAST target type (VECTOR)", 17, 23),
-        (
-            "SELECT CAST(a AS CHAR CHARACTER SET utf8)",
-            "CAST target type CHAR with charset/BINARY",
-            22,
-            41,
-        ),
         // `ARRAY` 后缀（TiDB 数组转换）未译——ArrayKwdOpt 显式拒绝。
         ("SELECT CAST(a AS CHAR ARRAY)", "CAST ... ARRAY", 22, 27),
-        // 片 40：`CONVERT(expr USING charset)` 已由 utility 片直译（正例见
-        // `tests/my_util40_roundtrip.rs`），不再列为 Unsupported。
-        // 其它关键字函数仍走显式拒绝（COALESCE/LEFT/RIGHT 已由窗口/关键字
-        // 函数片直译；`IF` 仍拒绝）。
-        ("SELECT IF(a, 1, 2)", "function call (keyword)", 7, 18),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {
@@ -588,6 +577,9 @@ fn explicit_unsupported_forms() {
             other => panic!("expected Unsupported for {sql:?}, got {other:?}"),
         }
     }
+    // 片 41：CAST 目标 CHAR 显式字符集与 IF 关键字函数转直译。
+    assert_roundtrip("SELECT CAST(a AS CHAR CHARACTER SET utf8)");
+    assert_roundtrip("SELECT IF(a, 1, 2)");
 }
 
 #[test]
@@ -631,11 +623,11 @@ fn unparse_marks_unreachable_cast_and_case_forms() {
         })
     };
 
-    // `BINARY expr` 运算符形态与显式字符集不可由解析产生：显式标记，不输出
-    // 语义错误的 SQL。
+    // 片 41：`BINARY expr` 运算符形态已直译；手工 AST 无字符集的
+    // explicit_charset 仍显式标记。
     assert_eq!(
         unparse(&tree(cast(CastFunctionType::CastBinaryOperator, false))),
-        "SELECT /* unsupported: BINARY operator */"
+        "SELECT BINARY a"
     );
     assert_eq!(
         unparse(&tree(cast(CastFunctionType::CastFunction, true))),

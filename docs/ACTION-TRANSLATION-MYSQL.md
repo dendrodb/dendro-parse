@@ -39,6 +39,11 @@
 > `DROP INDEX … ON`、视图修饰 `ALGORITHM`/`SQL SECURITY`（`DEFINER` 保持
 > 拒绝）；变量/参数：`@var`、`@@[global.|session.|local.]var`、`?` 占位符
 > 与 `SET @a = 1`/`SET @@x = 1` 语句子集）：**2026-12-13**（第十八片）。
+> MySQL 26.10 对齐系列：oracle 校准 + hard 24 转拒 **2026-12-15**（第三十七片）；
+> 剩余 oracle 22 缺口转正 **2026-12-15**（第三十八片）；regress 诊断/元语
+> 句族转正 **2026-12-16**（第三十九片）；utility/管理/事务族转正
+> **2026-12-16**（第四十片）；regress 剩余 200 条缺口逐族转正、regress
+> 缺口 200 → 0 **2026-12-16**（第四十一片，见 §3.19–§3.23）。
 > PG 侧同机制账本见 `docs/ACTION-TRANSLATION.md`。
 
 ## 1. 机制与编号
@@ -191,6 +196,17 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
   **字节一致**；bison **0 冲突**（片 39 遗留 `ExplainFormatType` 7 个显式
   token 备选与 `Identifier` 的 84 个 reduce/reduce 冲突通过删重消除，语言
   与 AST 不变）。
+- 片 41 实测（2026-12-16）：`parser_gen.rs` **146,558 行**，sha256
+  `5edd11d229b642b850355dc6b5e3a802114156e29ce445f73f2b347636c918e4`；
+  `grep -c "TODO(adapt)"` = **593**（grammar 662）；`grep -c "yyerror("` =
+  **1101**（带 `unsupported: ` 前缀 **987**）；`grep -c '^fn yyaction_'` =
+  **1,995**（`=> Some(yyaction_` 分派 1,995）；`scripts/regen.sh --check my`
+  **字节一致**；bison **0 冲突**。新增 40 条产生式/动作函数，76 条旧动作
+  函数消失（旧存储过程复合体子规则变为不可达 + 被 `SelectIntoClause`/
+  `RowAliasOpt` 等新规则替换），故动作函数净 −36；行数随生成表/状态数变化
+  为 −747。`TODO(adapt)` 712 → 593（−119：本片直译的原桩覆盖字符集 intro-
+  ducer/CAST/列 charset、CREATE/DROP 对象、SELECT 选项/INTO/locks、DML
+  VALUES/row alias、@var :=、SET TRANSACTION、DDL 扩展等族）。
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -1601,6 +1617,51 @@ MySQL 26.10 行为边界全部用 `scripts/mysql-probe.sh`（mysql:latest = 26.1
   语法接受（运行期单表限制由上层执行）；`CREATE TABLE…SELECT IGNORE/
   REPLACE` 保持既有拒绝消息。
 
+### 3.23 regress 剩余 200 条缺口逐族转正片（2026-12-16 第四十一片，regress gap 200 → 0）
+
+片 41 把 `tests/corpus/my_regress_sample.json`（MySQL 26.10 mysql-test 9 文件
+4,557 条）中剩余 **200 条**「MySQL 语法有效但本仓拒绝」的真实 SQL 按族全部
+转正；初始缺口分布：`SELECT` 71、`CREATE` 58、`DROP` 30、`(SELECT` 14、
+`INSERT` 14、`SET` 7、`UPDATE` 3、`((SELECT` 1、`ALTER` 1、`DELETE` 1。
+本片后 **200 → 0**，硬错位保持 **0**、mismatch 保持 **0**。对齐终态：
+
+- `my_regress_align`：total=4,557，双接受 4,320 → **4,520**，双拒绝 **37**
+  （generic=37 / exact=0 / mismatch=0），prepare-valid=0，**本仓缺口
+  200 → 0**，**硬错位=0**；
+- `my_oracle_align` 不变：total=667 / 双接受=629 / 双拒绝=35（generic=35 /
+  exact=0 / mismatch=0）/ prepare-valid=3（接受 3 / 缺口 0）/ 本仓缺口=0 /
+  硬错位=0；
+- `my_corpus`：667 distinct，checked=630，gaps=37（快照未变，无需
+  `UPDATE_GAPS=1`）；
+- `spec_mysql_alignment`：**rows=5,224**，raw_syntax=72，prepared=3，
+  exact=0，generic=72，mismatch=0（全绿）。
+
+MySQL 26.10 行为边界全部用 `scripts/mysql-probe.sh`（mysql:latest = 26.10.0）
+与持久容器探针逐族确认；官方 `sql/sql_yacc.yy` 仅作行为只读参考、不复制
+GPLv2 产生式；语法保持 TiDB v8.5 派生（本片新增 40 条精确扩展规则）。
+
+| 族 | MySQL 26.10 探针边界 | 本片实现（parser_adapt.y / lexer / ast / unparse） |
+|---|---|---|
+| 字符集 introducer / 字面量 | `_latin1'…'`、`_LATIN1 '…'`（introducer 与字面量间允许空白）接受；`_koi8r x'…'`、`_binary x'…'`、`_utf8mb4 0x…` 接受；COLLATE 后缀接受；未知 `_foo` 与不带字面量的 `_latin1`/`_binary` 仍是普通标识符 | 词法 `underscoreCS_`：已知字符集名（`SHOW CHARACTER SET` 41 个，含 `latin1/koi8r/gb2312/binary/utf8mb4/ascii/ucs2/utf16/utf32/…`）+ 前瞻（跳过空白/注释）为字符串或 hex/bit 字面量才成立，否则回落标识符；charset 名 Lower 存入 `Value::Introduced{charset,value}`；`Literal: UNDERSCORE_CHARSET string/hex` 直译；canonical `_latin1'…'` / `_koi8r 0x…`（hex 统一大写 `0x`） |
+| CAST / CONVERT / BINARY | `CAST(expr AS CHAR[(n)] [CHARACTER SET cs|CHARSET cs|BINARY])`、`CAST(... AS NCHAR[(n)])`、`CAST(... AS NATIONAL CHAR…)`、`CAST("A" AS BINARY)` 接受；`CAST(a AS FLOAT(54))` 语法接受（执行期 1426）；`CAST(-1 AS UNSIGNED)` 接受；`BINARY 'a'` 接受 | `CastType` 增加 `CHARACTER SET/CHARSET/BINARY`、`NCHAR`、`NATIONAL`；`CastType FLOAT` 不再拒 `p>=54`，AST 归一到 `Double`/`Float`（输入精度不入 AST）；`BINARY SimpleExpr` 产出 `FuncCastExpr{CastBinaryOperator}`（canonical `BINARY a`，优先级按一元）；`explicit_charset` 校验与 canonical `CHARACTER SET cs` 重建 |
+| 列类型 charset / 列属性 | `binary(4)`/`char(4) character set koi8r`/`varchar(n) charset …`/`text CHARACTER SET`/`ENUM`·`SET` charset/`ASCII|UNICODE|BYTE` 接受；列 `COLLATE utf8mb4_0900_as_cs`、`ON UPDATE CURRENT_TIMESTAMP`、`DEFAULT "hello"` 接受 | `FieldType` 新增 `charset`/`collate`，`StringType`/`Char`/`NChar`/`Varchar`/`Text`/`ENUM`/`SET`/`LONG` 接 `OptBinary`/`OptCharsetWithOptBinary`；`binary` 在无 charset 时仍表示类型名，有 charset 时作为属性（unparse 防混用）；`ColumnOption` 新增 `Collate`/`OnUpdate`/`Visible`/`Invisible` 与 `str_value`；`NowSymOptionFraction` 直译 `CURRENT_TIMESTAMP/CURRENT_DATE/LOCALTIME/…`；双引号默认值归一单引号字符串 |
+| 超 i64 整数字面量 | `9223372036854775808`、`14632475938453979136`、`18446744073709551615`、`999999999999999999999999999999`、`-9223372036854775808` 语法接受 | 词法 `LexLit::BigInt(String)`：十进制 `i64` 溢出保留原文不截断；`Value::BigInt(String)` 贯穿 AST/unparse；`bison_glue` 产出 `Item::BigInt`；负号仍为 `UnaryOperationExpr`（操作数保留绝对值原文）；lowering 对 BigInt 显式 Unsupported 兜底 |
+| CREATE/DROP DATABASE·SCHEMA·USER | `CREATE DATABASE|SCHEMA [IF NOT EXISTS] db [DEFAULT CHARACTER SET [=] cs / DEFAULT COLLATE [=] c / DEFAULT ENCRYPTION [=] 'Y']` 接受；`DROP DATABASE|SCHEMA [IF EXISTS] db` 接受；`CREATE USER [IF NOT EXISTS] u[@h] … [REQUIRE …]`、`DROP USER [IF EXISTS] u` 接受 | 新增/直译 `CreateDatabaseStmt`/`DropDatabaseStmt`/`DatabaseOption`（charset/collate/encryption）与 `CreateUserStmt`/`DropUserStmt`；`SCHEMA` 语法别名归一 `DATABASE`；`UserSpecList`/`Require*`/`ConnectionOptions` 复用上游结构；canonical 数据库选项 `DEFAULT CHARACTER SET = cs`、用户名/主机按需单引号 |
+| PROCEDURE / FUNCTION / TRIGGER | 单语句体：`CREATE PROCEDURE p() DELETE …`/`SELECT … UNION …` 接受；`CREATE FUNCTION f() RETURNS type RETURN expr` 接受；`CREATE TRIGGER tr BEFORE|AFTER INSERT|UPDATE|DELETE ON t FOR EACH ROW stmt` 接受；`BEGIN … END` 复合体在 regress 片段中为 1064 | `CreateProcedureStmt` 收窄为 `name() ProcedureStatementStmt`（单语句）；新增 `CreateFunctionStmt`/`DropFunctionStmt`/`CreateTriggerStmt` 及 `TriggerTime`/`TriggerEvent`；`DropProcedureStmt` 直译；旧 TiDB 复合过程子规则（`ProcedureBlockContent`/`ProcedureDecl`/…）变为不可达（生成物减少 76 个旧动作函数）；`RETURN/BEFORE/EACH` 按 26.10 保留字、`RETURNS` 仍可作标识符；canonical `CREATE FUNCTION … RETURNS INT RETURN …`、触发器恒带 `FOR EACH ROW` |
+| SELECT 选项 / SELECT INTO / 括号集合运算 / HAVING / 锁子句 | `SQL_CALC_FOUND_ROWS`、`SQL_SMALL_RESULT`、`SQL_BIG_RESULT`、`SQL_BUFFER_RESULT` 接受；`SELECT … INTO OUTFILE 'x' [FIELDS…] [LINES…]`/`DUMPFILE 'x'`/`@v`/裸变量 中置与尾部接受（输出/变量目标按执行语义）；`SELECT a FROM t1 INTO @v` 尾部接受；非尾集合操作数带尾部 INTO 或 ORDER/LIMIT 为 1064；`HAVING` 可无 `GROUP BY`（WHERE 之后）接受；`FOR UPDATE/SHARE [OF tbl,…] [NOWAIT|WAIT n|SKIP LOCKED]`、`LOCK IN SHARE MODE` 在查询/子查询中接受 | `SelectStmtOpts` 增 4 bool（重复选项合并）；`SelectStmt` 增 `select_into`/`select_into_trailing`/`lock_info`；`SelectIntoOption`→`SelectIntoClause`（OUTFILE Fields/Lines、DUMPFILE、IntoVarList Identifier/`@var`）；删除 `SelectStmtBasic` 的 HAVING 并移到直接 `SelectStmt` 的 WHERE/GROUP 之后；mid-INTO 语法规则 `SelectStmtBasic SelectIntoClause FROM …`；`SetOprClause` 对非尾操作数 `select_into_trailing=false` 才能通过（拒绝 exact MySQL 1064 面：`SELECT … FROM t INTO … UNION …`）；锁子句完整 8 臂 + `OfTablesOpt`，`SelectLockInfo` 存 `FOR UPDATE/SHARE`/`LOCK IN SHARE MODE` 与 wait/no-wait/skip-locked；canonical mid-INTO 在 FROM 前、尾部在句末 |
+| DML upsert / 行别名 / 表达式赋值 / DEFAULT / ESCAPE | `ON DUPLICATE KEY UPDATE … VALUES(col)`、`VALUES(x)` 表达式接受；`INSERT … VALUES() AS f2 ON DUPLICATE …` 行别名接受；`@var := expr` 在 SET/UPDATE/DELETE/INSERT/SELECT 表达式中接受；`DEFAULT(col)`、`LIKE … ESCAPE <expr>` 接受 | `Value::ValuesExpr` + `Expr::ValuesExpr`（`SimpleIdent`），`DefaultExpr` 增列名 `name`；新增 `RowAliasOpt`（空 / `AS Identifier`），`InsertStmt.row_alias`，两条 `InsertValues` 规则加 RowAliasOpt；`VariableExpr.value: Option<Box<Expr>>`，`Expression: @var := Expression` 直译；`PatternLikeOrIlikeExpr.escape_expr: Option<Box<Expr>>` 存任意 SimpleExpr；canonical `VALUES(col)`、`DEFAULT(col)`、`@a := 1`（带空格）、`VALUES (…) AS alias`、`LIKE … ESCAPE <expr>` |
+| SET TRANSACTION / 隔离级别 | `SET [GLOBAL|SESSION] TRANSACTION ISOLATION LEVEL READ COMMITTED|READ UNCOMMITTED|REPEATABLE READ|SERIALIZABLE`、`SET [GLOBAL|SESSION] TRANSACTION READ ONLY|READ WRITE` 接受；`READ ONLY AS OF` 语法为 26.10 扩展，本仓保持显式 Syntax 拒绝 | 直译 `SetStmt` 三条 `TRANSACTION` 规则 + `TransactionChars/TransactionChar/IsolationLevel` 11 臂；AST 归一成 `SetStmt` 变量赋值：`tx_isolation` = `'READ-COMMITTED'|'REPEATABLE-READ'|'SERIALIZABLE'|'UNCOMMITTED'`、`tx_read_only` = `'0'|'1'`；普通 `SET TRANSACTION` 改名 `tx_isolation_one_shot`；`READ ONLY AS OF` 显式纯拒绝 Syntax（`SET TRANSACTION READ ONLY AS OF`） |
+| 关键字函数 / DDL 扩展 | `HOUR/MINUTE/SECOND/DATE/IF/INTERVAL/ISNULL/REPLACE/REVERSE/…` 关键字函数接受；`INTERVAL(N,N1,…)` 标量函数接受；`ALTER TABLE … DISABLE|ENABLE KEYS`、`TEMPORARY TABLE`（CREATE/DROP/LIKE/CTAS）、`USE/IGNORE/FORCE INDEX/KEY [FOR JOIN|ORDER BY|GROUP BY]`、`FULLTEXT [KEY]`、8 个空间类型、`ENGINE=MERGE UNION=(t1,t2)`、`GENERATED … INVISIBLE`、括号 CTAS、派生表列别名 `der(y)`、`CREATE TABLE … AS SELECT` 接受 | `FunctionCallKeyword` 白名单扩至 HOUR/MINUTE/SECOND/DATE/IF/INTERVAL/ASCII/CHARSET/…；`INTERVAL(` 在词法按标识符放行避免与 INTERVAL 算术冲突；`AlterTableType::DisableKeys/EnableKeys`；`TemporaryKeyword` 字段贯通 Create/Drop Table；`TableName.index_hints` + `IndexHintType/Scope` 与 `IndexHintListOpt`；`IndexDefType::Fulltext`；`FieldTypeTp` 增 8 空间类型；`TableOptionType::Union` + `table_names`；`ColumnOptionType::Visible/Invisible`；新括号 CTAS 规则 `CreateTableStmt: CREATE OptTemporary TABLE IfNotExists TableName SubSelect SetOpr SubSelect OrderByOptional SelectStmtLimitOpt OnCommitOpt`；`TableAsName` 增 `Identifier '(' IdentList ')'`/`AS` 变体，`TableSource.as_col_names` |
+| DDL/词法冲突与拒绝面 | `RETURN/BEFORE/EACH/FULLTEXT` 裸标识符为 1064；`RETURNS/GEOMETRY/POINT/ISOLATION/LEVEL/COMMITTED` 仍可裸写；`CAST(a AS FLOAT(10,2))`/`DROP TABLE` 为 Syntax；`CAST(a AS VECTOR(3))` 为既有 Unsupported；非尾集合操作数 ORDER/LIMIT/INTO 为 Syntax | 新增 token 映射及保留字边界按探针；`RETURN/BEFORE/EACH` 移出 `UnReservedKeyword`，`RETURNS/空间类型/isolation 族` 保留经 `UnReservedKeyword` 可作标识符；`CAST`/`DROP`/`SET` 等既有语法拒绝保持；补 `WAIT` 词法映射；`KEYWORDS` 反引号集合同步新增词 |
+
+**AST / canonical / 词法细节**：
+
+- `Statement` 新增 9 个变体：`CreateDatabase/DropDatabase/CreateUser/DropUser/CreateProcedure/DropProcedure/CreateFunction/DropFunction/CreateTrigger`，全部纳入 `Statement::is_parsed()`；`src/lowering/my.rs` 对新增 `Statement`/`Expr`（`ValuesExpr`）与 `Value::BigInt/Introduced` 补显式 `Unsupported` 兜底并保持 `unified_ir_channels` 绿（不扩 lowering）。
+- AST 镜像/精确扩展：`SelectStmt` 增 `select_into: Option<SelectIntoOption>`、`select_into_trailing: bool`、`lock_info: Option<SelectLockInfo>`；`SelectStmtOpts` 增 `sql_small_result/sql_big_result/sql_buffer_result/calc_found_rows`；`SelectIntoType`（Outfile/Dumpfile/Variables）、`SelectLockType`（ForUpdate/ForShare/LockInShareMode）与 `SelectLockInfo`；`Value::{BigInt(String), Introduced{charset,value}}`；`Expr::ValuesExpr`、`DefaultExpr.name`、`VariableExpr.value`、`PatternLikeOrIlikeExpr.escape_expr`；`FieldType::{charset,collate}` 与 8 个空间 `FieldTypeTp`；`ColumnOption::{str_value, ...}` + Collate/OnUpdate/Visible/Invisible；`IndexDefType::Fulltext`；`AlterTableType::DisableKeys/EnableKeys`；`TemporaryKeyword`；`TableOptionType::Union`/`TableName.index_hints`；`InsertStmt.row_alias`；`TableSource.as_col_names`；新增 `DatabaseOption`/`CreateDatabaseStmt`/`DropDatabaseStmt`/`CreateUserStmt`/`DropUserStmt`/`CreateProcedureStmt`/`DropProcedureStmt`/`CreateFunctionStmt`/`DropFunctionStmt`/`CreateTriggerStmt` 与 `TriggerTime`/`TriggerEvent`；全部带 `offset` 的顶层语句记录关键字起点。
+- canonical unparse 归一规则：`_charset'…'`（字符串无空格；hex 用空格 + `0x` 大写）、BigInt 原样数字；`BINARY expr` 按一元优先级；CAST/类型 charset 统一 `CHARACTER SET cs`（`CHARSET` 输入归一）、`NATIONAL CHAR` 归一 `CHAR`；`DEFAULT(col)`/`VALUES(col)`；变量赋值 `@a := 1`（变量名简单时裸写，不再反引号化）；`SET TRANSACTION` 归一为 `SET [GLOBAL] tx_isolation = '…'` / `SET tx_isolation_one_shot = '…'` / `SET tx_read_only = '0|1'`；`CREATE USER` 双引号/裸输入归一单引号且 username/host 均按需引用；`CREATE SCHEMA`→`CREATE DATABASE`、`DROP SCHEMA`→`DROP DATABASE`；`ALTER TABLE … DISABLE/ENABLE KEYS`；临时表关键字、`UNION = (t1, t2)`、`FULLTEXT KEY …`、空间类型、`GENERATED ALWAYS AS (…) VIRTUAL INVISIBLE`、`CREATE TABLE … AS (SELECT …) UNION (…)`、派生列别名 `der(y)`、索引提示 `IGNORE INDEX (PRIMARY)`（`primary` 归一 `PRIMARY` 且裸写）、`TEMPORARY TABLE` CTAS 归一无 `AS`（与上游 AST 字段一致，括号 CTAS 带 `AS` 以可重解析）；`SELECT INTO` 中置/尾部位置按 `select_into_trailing` 区分；`FOR UPDATE/SHARE` 重建 `OF`/`NOWAIT`/`WAIT n`/`SKIP LOCKED`；`INSERT … AS alias`；`LIKE … ESCAPE expr`；`NOW`/日期函数名与 `INTERVAL(…)` 标量函数按 `FuncCallExpr` 原始形态重建；`Statement` 新变体全部按字段输出并在 `KEYWORDS` 反引号集合补入片 41 新词。
+- 冲突/规模：新增 40 条产生式（§4.41），bison **0 shift/reduce、0 reduce/reduce 冲突**；`scripts/regen.sh --check my` 字节一致；旧 `yyaction_*` 2,031 → 1,995（+40 新规则、−76 旧过程复合体/被替换规则）；`TODO(adapt)` 712 → **593**；纯拒绝动作函数 216 → **189**（§5）。
+- 未决/后续：本片目标 `my_regress_align` 本仓缺口 **0**、硬错位 **0**、mismatch **0** 已达成；`my_oracle_align` 保持 667/629/35/3/gap 0/hard 0；剩余的 MySQL 功能扩面（存储过程复合体、完整 LOAD XML/CONCURRENT、其它未命中 oracle 的语法）不在本片范围；`SELECT INTO` 的 outfile/变量执行语义由 lowering/上层处理（本仓只语法+AST+canonical）。
+
 ## 4. 已直译账本（590 臂 = 上片 539 + DDL 剩余 + 变量/参数片 51）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
@@ -2409,7 +2470,49 @@ DML/查询杂项片：19 条原纯拒绝臂与 6 个原 `TODO(adapt)` 桩转直�
 纯拒绝臂 198 → **217**（+22 新纯拒绝臂 −1 CONVERT USING −2 DuplicateOpt，
 见 §5）。
 
-## 5. 显式拒绝臂（片 40 后 217 臂）
+### 4.41 片 41 新增/改动规则（yyn 取生成物动作分派注释 = `=> Some(yyaction_N)`）
+
+本片新增 40 条产生式/动作函数；另有 192 条已有规则的动作用语随字段/行为改
+写，76 条旧动作函数消失（TiDB 旧 `CREATE PROCEDURE` 复合体子树在单语句体
+改造后不可达，及被 `SelectIntoClause`/`RowAliasOpt`/`LikeOrIlikeEscapeOpt`
+等替换的旧规则）。`yyaction_*` 2,031 → **1,995**，bison 0 冲突。
+
+**新增规则（40 条）**：
+
+| yyn | 产生式 / 规则族 | 臂数 | 说明 |
+|---|---|---|---|
+| 299–300 | `ColumnOption: "INVISIBLE"\|"VISIBLE"` | 2 | 生成列可见性选项 |
+| 428 | `CreateTableStmt: "CREATE" OptTemporary "TABLE" IfNotExists TableName SubSelect SetOpr SubSelect OrderByOptional SelectStmtLimitOpt OnCommitOpt` | 1 | 括号 CTAS（`CREATE TABLE t (SELECT …) UNION (SELECT …)`） |
+| 745 | `LikeOrIlikeEscapeOpt: "ESCAPE" SimpleExpr` | 1 | LIKE ESCAPE 任意表达式（替换 `"ESCAPE" "string literal"`） |
+| 1374–1376, 1381 | `RowAliasOpt` 2 + `InsertValues` 2 臂加 `RowAliasOpt` | 4 | `INSERT … VALUES() [AS] alias` |
+| 1724, 1727, 1740 | `SelectStmtBasic`（去 HAVING）+ `SelectStmtFromTable`（中置 INTO）+ `SelectStmt` | 3 | 中置 INTO + HAVING 后置重构 |
+| 1828–1829 | `TableAsName: Identifier/AS Identifier '(' IdentList ')'` | 2 | 派生表列别名 `der(y)` |
+| 1902–1911 | `SelectStmtIntoOption` + `SelectIntoClauseOpt` 2 + `SelectIntoClause` 3 + `IntoVarList` 2 + `IntoVar` 2 | 10 | `SELECT … INTO OUTFILE/DUMPFILE/@var\|ident` |
+| 2432–2439 | `GeometryType` 8 | 8 | `GEOMETRY/POINT/LINESTRING/POLYGON/MULTIPOINT/MULTILINESTRING/MULTIPOLYGON/GEOMETRYCOLLECTION` |
+| 2893, 2895–2902 | `CreateProcedureStmt` + `CreateFunctionStmt` + `DropFunctionStmt` + `CreateTriggerStmt` + `TriggerTime` 2 + `TriggerEvent` 3 | 9 | 单语句 routine/trigger 规则族 |
+
+**改动规则（代表性 yyn 分组，共 192 臂；括号为关键新字段/行为）**：
+
+| yyn | 规则族 | 改动摘要 |
+|---|---|---|
+| 86–87, 117–118, 121–122 | `AlterTableSpec` | `CONVERT TO CHARSET`/`DISABLE\|ENABLE KEYS`/`SET DEFAULT` 直译或字段传递 |
+| 287–305, 326–328, 359–365, 378–381 | `ColumnOption`/`ConstraintElem`/`NowSym*`/`SignedLiteral` | `str_value`、COLLATE/ON UPDATE/INVISIBLE/VISIBLE、FULLTEXT 索引、日期默认函数 |
+| 409–428, 482–492, 545–558, 2330–2387, 2403–2546, 2535–2572 | Database/Table DDL + 类型矩阵 + CREATE USER | database options、临时表、`UNION=(…)`、charset/binary/collate/空间类型、USER 选项族 |
+| 537–540, 669, 1360–1413, 1463–1488, 1650–1677, 1727–1744, 1805–1846, 1867–1941 | DELETE/INSERT/REPLACE/Literal/SimpleExpr/CastType/SelectStmt/TableFactor/IndexHint/SelectStmtOpt/SetOprClause | BigInt/introducer/BINARY/CAST charset/VALUES()/DEFAULT(col)/@var:=、SELECT 4 选项、INTO、index hints、集合运算 INTO 硬拒绝 |
+| 1925–1974, 1981–2007 | `SetStmt`/`TransactionChars`/`TransactionChar`/`IsolationLevel`/`SystemVariable`/`UserVariable` | `SET [GLOBAL\|SESSION] TRANSACTION` 隔离级别/READ ONLY/WRITE 归一赋值 + 变量字段 |
+| 2894, 2931 | `DropProcedureStmt` + `TableFactor LATERAL` | DROP PROCEDURE IF EXISTS；LATERAL 子查询随 rule 号迁移 |
+
+动作合计：本片改写/直译原桩覆盖上述 40 新规则与 192 改动臂；纯拒绝动作
+函数（生成物 `yyaction_N` 仅 `yyerror+YYERROR`，含默认赋值）216 → **189**
+（按生成物一致口径校准；上片账本记 217 为旧计法 +1）：−28 条转直译
+（`ON UPDATE`、`column collation`、`FULLTEXT index`、`TEMPORARY table`、
+`expression assignment`、`introducer string/hex`、`BINARY expr`、
+`DEFAULT(column)`、`VALUES(column)`、`index hint`、`SQL_SMALL/BIG/BUFFER/
+CALC_FOUND_ROWS` 4、`INTO OUTFILE`、`SELECT ... FOR UPDATE/SHARE lock
+clause` 8、`SET GLOBAL|SESSION|TRANSACTION` 3、`UNION table option`），
++1 条新纯拒绝（`SET TRANSACTION READ ONLY AS OF`）。
+
+## 5. 显式拒绝臂（片 41 后 189 个纯拒绝动作函数）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -2468,6 +2571,19 @@ MAX_*；`FieldTerminator: bitLit` 1）；转直译 3 臂（`SimpleExpr` 的
 `SimpleExpr` 行的 `CONVERT USING` 自本片起不再属拒绝面（纯拒绝 16 → 15
 口径），`DuplicateOpt` 两臂改为 `OnDuplicate` 载荷（`CREATE TABLE …
 SELECT IGNORE/REPLACE` 由外层动作继续拒绝，消息保持 Unsupported）。
+
+**第四十一片（regress 剩余 200 条逐族转正）更新**：按生成物纯拒绝动作
+函数一致口径（`yyaction_N` 仅 `yyerror+YYERROR`，含带默认值的写法），
+216 → **189**（−28 转直译 + 1 新增）：unsupported 纯拒绝 155 → **128**，
+syntax 纯拒绝 **61** 保持。转直译的 28 臂：`ON UPDATE`、`column collation`、
+`FULLTEXT index`、`TEMPORARY table`、`expression assignment (@var :=)`、
+`introducer string/hex`、`BINARY expr`、`DEFAULT(column)`、`VALUES(column)`、
+`index hint`、`SQL_SMALL_RESULT/SQL_BIG_RESULT/SQL_BUFFER_RESULT/
+SQL_CALC_FOUND_ROWS` 4、`INTO OUTFILE`、`SELECT ... FOR UPDATE/SHARE`
+锁定子句 8 臂、`SET GLOBAL/SESSION/TRANSACTION` 3、`UNION table option`；
+新增 1 纯拒绝 `SET TRANSACTION READ ONLY AS OF`。下表为片 40 口径快照，
+括号内已注明历史直译状态；片 41 另有上述转出/重排（yyn 在各片重编号，
+精确 yyn 以生成物分派注释和 §4.41 为准）。
 
 | LHS | 臂数 | yyn | 消息 |
 |---|---|---|---|
@@ -2730,6 +2846,19 @@ DDL 剩余 + 变量/参数片：144 臂 = 146 − 20（转直译：`PARTITION (�
 动作函数 198 → **217**（+19，见 §5）；bison 冲突 84 → **0**（`ExplainFormatType`
 重叠备选清理，见 §3.22）。新增/改动动作的防御性拒绝与语法拒绝均带精确 span；
 历史统计中的 2,003/944/877/802/875/198 为片 39 口径。
+
+**片 41 实测（生成物口径）**：`parser_gen.rs` **146,558 行**，sha256
+`5edd11d229b642b850355dc6b5e3a802114156e29ce445f73f2b347636c918e4`；
+`TODO(adapt)` **593**（712 → **−119**；grammar 662）；生成物 `yyerror(`
+**1,101**（`unsupported: ` 前缀 **987**）；`yyaction_*` 动作子函数
+**1,995**（`=> Some(yyaction_` 分派 1,995；新增 40 条规则、移除 76 条旧
+过程复合体/被替换规则动作）；grammar `yyerror(` **1,099**；纯拒绝动作
+函数（含默认赋值形式）**216 → 189**（unsupported 155 → 128 / syntax 61
+不变，见 §5；上片账本记 217 为旧计法 +1）；bison **0 冲突**；
+`scripts/regen.sh --check my` 字节一致。本片直译/新增动作的 `yyerror`
+调用（1,038 → 1,101）带精确 span；历史 502 处防御性拒绝清单口径不变，
+新增/改写的防御与语法拒绝以 §3.23/§5 及 `tests/my_gap41_roundtrip.rs`
+为准。
 
 16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -3029,6 +3158,27 @@ OPTIONALLY ENCLOSED`）；`SLAVE` 词法化为 token 供 GRANT 权限使用，�
 `ShowStmt` 的 `Replica: "SLAVE"` 臂显式 Syntax 维持 `SHOW SLAVE STATUS`
 1064。`unparse.rs` 的 `KEYWORDS` 反引号集合同步扩充（含新词法化关键字）。
 
+**片 41 词法更新**：新增关键字映射与 token 声明——`SQL_CALC_FOUND_ROWS/
+SQL_SMALL_RESULT/SQL_BIG_RESULT/SQL_BUFFER_RESULT/OUTFILE/FULLTEXT/ENABLE/
+DISABLE/INVISIBLE/VISIBLE/SHARE/NOWAIT/SKIP/LOCKED/POINT/GEOMETRY/LINESTRING/
+POLYGON/MULTIPOINT/MULTILINESTRING/MULTIPOLYGON/GEOMETRYCOLLECTION/RETURN/
+RETURNS/BEFORE/EACH/DUMPFILE/CURRENT_TIMESTAMP/CURRENT_DATE/CURRENT_TIME/
+CURRENT_ROLE/LOCALTIME/LOCALTIMESTAMP/ISOLATION/LEVEL/REPEATABLE/SERIALIZABLE/
+COMMITTED/UNCOMMITTED/WAIT`。保留字边界按 26.10 探针：`RETURN/BEFORE/EACH/
+FULLTEXT` 为 MySQL 保留字，已移出 `UnReservedKeyword`（裸标识符 → Syntax）；
+`RETURNS/GEOMETRY/POINT/ISOLATION/LEVEL/REPEATABLE/SERIALIZABLE/COMMITTED/
+UNCOMMITTED/SHARE/WAIT` 等仍经 `UnReservedKeyword` 可裸写作标识符；
+`SQL_*`/`OUTFILE`/`DUMPFILE`/`ENABLE`/`DISABLE`/`INVISIBLE`/`VISIBLE`/
+`NOWAIT`/`SKIP`/`LOCKED` 等新词法化后在 `unparse::KEYWORDS` 中统一反引号化
+以保持 canonical 稳定。字符集 introducer：新增 `underscoreCS_` token，仅当
+`_` 后为已知 MySQL 字符集名（41 个，按 `SHOW CHARACTER SET` 快照）且前瞻
+（跳过空白/注释）为字符串/hex/bit 字面量时成立，否则保持标识符；`_latin1
+'test'` 允许 introducer 后空白，charset 名 Lower 存入 AST。新增
+`peek_starts_literal`（不消费/不污染 err）支持 introducer 前瞻；`LexLit::
+BigInt(String)` 对超 i64 十进制字面量保留原文（不再 Syntax 溢出）；`INTERVAL(`
+紧跟 `(` 时按普通 `identifier` 放行，使 `INTERVAL(N,N1,…)` 标量函数与
+`INTERVAL expr unit` 日期算术互不抢占；`WAIT` 映射补齐 `FOR UPDATE WAIT n`。
+
 ## 8. unparse 覆盖矩阵（`my::unparse`）
 
 | AST 形态 | 重建 | 备注 |
@@ -3158,6 +3308,25 @@ t[, t] [options]`；`LOCK TABLES t [AS alias] READ|WRITE`/`UNLOCK TABLES`；
 `COMMIT`/`ROLLBACK`（completion 归一）、`SAVEPOINT`/`RELEASE SAVEPOINT`；
 `CONVERT(expr USING charset)`（`FuncCallExpr` 形态重建）。
 
+**片 41 unparse 增量**：`Value::BigInt` 原样十进制输出；`Value::Introduced`
+输出 `_charset'…'` / `_charset 0x…`（hex 归一 `0x` 大写）；`Expr::ValuesExpr`
+输出 `VALUES(col)`、`DefaultExpr{name:Some}` 输出 `DEFAULT(col)`；
+`VariableExpr.value` 输出 `@a := expr`（变量名简单时裸写，系统变量原前缀），
+`SetStmt` 变量赋值同理；`BINARY expr` 输出 `BINARY <unary>`；CAST/类型
+`CHARACTER SET cs`、`COLLATE`、空间类型、`FieldTypeTp` charset/binary 组合；
+列选项 `COLLATE`/`ON UPDATE CURRENT_TIMESTAMP`/`VISIBLE`/`INVISIBLE`；
+`FULLTEXT` 索引定义；`ALTER TABLE … DISABLE|ENABLE KEYS`；`TableOption UNION
+= (t1, t2)`；临时 `CREATE/DROP TABLE`；`INSERT … VALUES() AS alias`；SELECT
+4 选项；`FOR UPDATE/SHARE [OF …] [NOWAIT|WAIT n|SKIP LOCKED]` 与
+`LOCK IN SHARE MODE`；`SELECT INTO` 中置（FROM 前）/尾部（句末，按
+`select_into_trailing`）；`USE/IGNORE/FORCE INDEX/KEY [FOR …] (…)`、`PRIMARY`
+裸写；派生表列别名 `der(y)`；括号 CTAS 在 SetOpr 前补 `AS`；`LIKE … ESCAPE
+<expr>`；`Statement` 新变体（`CreateDatabase/DropDatabase/CreateUser/
+DropUser/CreateProcedure/DropProcedure/CreateFunction/DropFunction/
+CreateTrigger`）与 `DatabaseOption`/routine/trigger 重建；`NOW`/日期函数
+关键字与 `INTERVAL(…)` 标量函数按 `FuncCallExpr` 保留原形态；新词法化关键
+字加入 `KEYWORDS`（反引号化）。
+
 ## 9. 验证清单
 
 ```bash
@@ -3190,12 +3359,13 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_agg_join_rest_roundtrip'
 bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_diag39_roundtrip'
 bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_util40_roundtrip'
+bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_gap41_roundtrip'
 
-# 5) 账本核对（片 40 后）
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 712（grammar 713）
-grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 1,038（unsupported: 前缀 924）
-grep -c '^fn yyaction_' src/dialect/my/parser_gen.rs # 2,031
-sha256sum src/dialect/my/parser_gen.rs               # 2f99238a…（§2）
+# 5) 账本核对（片 41 后）
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 593（grammar 662）
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 1,101（unsupported: 前缀 987）
+grep -c '^fn yyaction_' src/dialect/my/parser_gen.rs # 1,995
+sha256sum src/dialect/my/parser_gen.rs               # 5edd11d229b642b850355dc6b5e3a802114156e29ce445f73f2b347636c918e4（§2）
 ```
 
 2026-12-15 实测（片 38 后）：新增 `my_oracle_gaps38_roundtrip` 11 例；
@@ -3249,7 +3419,37 @@ distinct，checked 630，gaps 37（未改）；`tests/corpus/my_regress_sample.j
 仅修正 `DELIMITER |` 误判行 verdict（行数 4,557 不变；`my_oracle.json`
 未改）。
 
+2026-12-16 实测（片 41 后）：新增 `my_gap41_roundtrip` **18 例**（字符集
+introducer / CAST·BINARY / 列 charset·collate·ON UPDATE·ENUM / 超 i64 /
+CREATE·DROP DATABASE·USER / routine·trigger / SELECT 选项·INTO·括号集合运算·
+HAVING·锁子句 / VALUES()·行别名 / @var := / SET TRANSACTION / 关键字函数·
+DEFAULT() / DISABLE·ENABLE KEYS·临时表·索引提示 / FULLTEXT·几何·UNION·
+INVISIBLE / 括号 CTAS·派生列别名 / ESCAPE 表达式 / 关键字冲突与拒绝面 span /
+AST offset / canonical 往返）；更新旧拒绝断言（`my_arith_cast_roundtrip`、
+`my_case_cast_roundtrip`、`my_ddl_roundtrip`、`my_ddl_rest_roundtrip`、
+`my_expr_roundtrip`、`my_select_roundtrip`、`my_where_roundtrip`、
+`my_window_roundtrip`）。`my_regress_align`：total=4,557 / 双接受 **4,520**
+/ 双拒绝 **37**（generic=37 exact=0 mismatch=0）/ prepare-valid=0 / 本仓
+缺口 **200 → 0** / 硬错位 **0**；`my_oracle_align`：total=667 / 双接受 629
+/ 双拒绝 35（generic=35）/ prepare-valid 3（接受 3 / 缺口 0）/ 本仓缺口 0
+/ 硬错位 0；`my_corpus`：667 distinct，checked 630，gaps 37（快照未改）；
+`spec_mysql_alignment`：**5,224 行**全绿（raw_syntax=72，prepared=3，
+exact=0，generic=72，mismatch=0）。生成物 **146,558 行**，sha256
+`5edd11d229b642b850355dc6b5e3a802114156e29ce445f73f2b347636c918e4`
+（`scripts/regen.sh --check my` 字节一致；bison **0 冲突**）；`TODO(adapt)`
+712 → **593**（grammar 662），生成物 `yyerror(` 1,038 → **1,101**
+（`unsupported: ` 前缀 924 → **987**），`yyaction_*` 2,031 → **1,995**，
+grammar `yyerror(` 1,036 → **1,099**，纯拒绝动作函数 216 → **189**（按生成物
+一致口径，见 §5）。全量门禁 `bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1
+cargo test -p dendro-parse --no-fail-fast'` **95 个测试目标（94 Running +
+doc-tests）全绿：936 通过 / 0 失败 / 17 ignored**。临时探针测试与 docker
+容器已清理；未改 `tests/corpus/my_oracle.json` / `my_regress_sample.json` /
+`.gaps`。
+
 ## 10. 下一片建议与阻塞
+
+片 41 后 `my_regress_align` 本仓缺口 **0**、`my_oracle_align` 本仓缺口 **0**；
+后续为功能扩面（未命中现有 oracle/regress 的语法与执行语义）而非缺口收口。
 
 查询组合片已完成子查询表达式、WITH/CTE（含 DML）与派生表；DML 片已完成
 原清单的“DML/utility”中的 DML 三分支（INSERT/UPDATE/DELETE）；

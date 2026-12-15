@@ -652,6 +652,102 @@ fn stmt_sql(stmt: &Statement) -> String {
         Statement::ReleaseSavepoint(s) => {
             format!("RELEASE SAVEPOINT {}", ident(&s.name))
         }
+        Statement::CreateDatabase(d) => {
+            let mut out = String::from("CREATE DATABASE ");
+            if d.if_not_exists {
+                out.push_str("IF NOT EXISTS ");
+            }
+            out.push_str(&ident(&d.name));
+            for opt in &d.options {
+                out.push(' ');
+                match opt.tp {
+                    super::ast::DatabaseOptionType::Charset => {
+                        out.push_str(&format!("DEFAULT CHARACTER SET = {}", opt.value));
+                    }
+                    super::ast::DatabaseOptionType::Collate => {
+                        out.push_str(&format!("DEFAULT COLLATE = {}", opt.value));
+                    }
+                    super::ast::DatabaseOptionType::Encryption => {
+                        out.push_str(&format!("ENCRYPTION = {}", quoted_string(&opt.value)));
+                    }
+                }
+            }
+            out
+        }
+        Statement::DropDatabase(d) => {
+            let mut out = String::from("DROP DATABASE ");
+            if d.if_exists {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&ident(&d.name));
+            out
+        }
+        Statement::CreateUser(c) => {
+            let mut out = String::from("CREATE USER ");
+            if c.if_not_exists {
+                out.push_str("IF NOT EXISTS ");
+            }
+            let users: Vec<String> = c.users.iter().map(user_spec_sql).collect();
+            out.push_str(&users.join(", "));
+            out
+        }
+        Statement::DropUser(d) => {
+            let mut out = String::from("DROP USER ");
+            if d.if_exists {
+                out.push_str("IF EXISTS ");
+            }
+            let users: Vec<String> = d.users.iter().map(user_sql).collect();
+            out.push_str(&users.join(", "));
+            out
+        }
+        Statement::CreateProcedure(c) => {
+            let mut out = String::from("CREATE PROCEDURE ");
+            if c.if_not_exists {
+                out.push_str("IF NOT EXISTS ");
+            }
+            out.push_str(&table_name_sql(&c.name));
+            out.push_str("() ");
+            out.push_str(&stmt_sql(&c.body));
+            out
+        }
+        Statement::DropProcedure(d) => {
+            let mut out = String::from("DROP PROCEDURE ");
+            if d.if_exists {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&table_name_sql(&d.name));
+            out
+        }
+        Statement::CreateFunction(c) => {
+            let mut out = String::from("CREATE FUNCTION ");
+            if c.if_not_exists {
+                out.push_str("IF NOT EXISTS ");
+            }
+            out.push_str(&table_name_sql(&c.name));
+            out.push_str("() RETURNS ");
+            out.push_str(&field_type_sql(&c.returns_type));
+            out.push_str(" RETURN ");
+            out.push_str(&expr_sql(&c.body));
+            out
+        }
+        Statement::DropFunction(d) => {
+            let mut out = String::from("DROP FUNCTION ");
+            if d.if_exists {
+                out.push_str("IF EXISTS ");
+            }
+            out.push_str(&table_name_sql(&d.name));
+            out
+        }
+        Statement::CreateTrigger(t) => {
+            format!(
+                "CREATE TRIGGER {} {} {} ON {} FOR EACH ROW {}",
+                table_name_sql(&t.name),
+                t.time,
+                t.event,
+                table_name_sql(&t.table),
+                stmt_sql(&t.body)
+            )
+        }
         Statement::Empty => String::new(),
         Statement::Unsupported => "/* unsupported: statement */".to_string(),
     }
@@ -1036,7 +1132,13 @@ fn show_stmt_sql(s: &ShowStmt) -> String {
 /// （与语法 `TableElementListOpt CreateTableOptionListOpt … CreateTableSelectOpt`
 /// 的解析顺序一致，保证 canonical 可再解析）。
 fn create_table_sql(c: &CreateTableStmt) -> String {
-    let mut out = String::from("CREATE TABLE ");
+    let mut out = String::from("CREATE ");
+    match c.temporary {
+        super::ast::TemporaryKeyword::None => {}
+        super::ast::TemporaryKeyword::Local => out.push_str("TEMPORARY "),
+        super::ast::TemporaryKeyword::Global => out.push_str("GLOBAL TEMPORARY "),
+    }
+    out.push_str("TABLE ");
     if c.if_not_exists {
         out.push_str("IF NOT EXISTS ");
     }
@@ -1072,7 +1174,18 @@ fn create_table_sql(c: &CreateTableStmt) -> String {
         out.push_str(&partition_options_sql(part));
     }
     if let Some(sel) = &c.select {
-        out.push(' ');
+        let needs_as = matches!(
+            sel.as_ref(),
+            ResultSetNode::SetOpr(set) if matches!(
+                set.select_list.selects.first(),
+                Some(SetOprItem::SelectList(_))
+            )
+        );
+        if needs_as {
+            out.push_str(" AS ");
+        } else {
+            out.push(' ');
+        }
         out.push_str(&result_set_sql(sel));
     }
     out
@@ -1234,26 +1347,26 @@ fn field_type_sql(t: &FieldType) -> String {
             }
         }
         FieldTypeTp::String => {
-            out.push_str(if t.binary { "BINARY" } else { "CHAR" });
+            out.push_str(if t.binary && t.charset.is_empty() { "BINARY" } else { "CHAR" });
             if t.flen != -1 {
                 out.push_str(&format!("({})", t.flen));
             }
         }
         FieldTypeTp::VarString => {
             // DDL 不产生 VarString；CAST 由 `cast_type_sql` 渲染。
-            out.push_str(if t.binary { "BINARY" } else { "VARCHAR" });
+            out.push_str(if t.binary && t.charset.is_empty() { "BINARY" } else { "VARCHAR" });
             if t.flen != -1 {
                 out.push_str(&format!("({})", t.flen));
             }
         }
         FieldTypeTp::Varchar => {
-            out.push_str(if t.binary { "VARBINARY" } else { "VARCHAR" });
+            out.push_str(if t.binary && t.charset.is_empty() { "VARBINARY" } else { "VARCHAR" });
             if t.flen != -1 {
                 out.push_str(&format!("({})", t.flen));
             }
         }
         FieldTypeTp::Blob => {
-            out.push_str(if t.binary { "BLOB" } else { "TEXT" });
+            out.push_str(if t.binary && t.charset.is_empty() { "BLOB" } else { "TEXT" });
             if t.flen != -1 {
                 out.push_str(&format!("({})", t.flen));
             }
@@ -1299,6 +1412,10 @@ fn field_type_sql(t: &FieldType) -> String {
             let elems: Vec<String> = t.elems.iter().map(|e| quoted_string(e)).collect();
             out.push_str(&elems.join(", "));
             out.push(')');
+            if !t.charset.is_empty() {
+                out.push_str(" CHARACTER SET ");
+                out.push_str(&t.charset);
+            }
             if t.binary {
                 out.push_str(" BINARY");
             }
@@ -1315,6 +1432,22 @@ fn field_type_sql(t: &FieldType) -> String {
                 out.push_str(&format!("({})", t.flen));
             }
         }
+        FieldTypeTp::Geometry => out.push_str("GEOMETRY"),
+        FieldTypeTp::Point => out.push_str("POINT"),
+        FieldTypeTp::LineString => out.push_str("LINESTRING"),
+        FieldTypeTp::Polygon => out.push_str("POLYGON"),
+        FieldTypeTp::MultiPoint => out.push_str("MULTIPOINT"),
+        FieldTypeTp::MultiLineString => out.push_str("MULTILINESTRING"),
+        FieldTypeTp::MultiPolygon => out.push_str("MULTIPOLYGON"),
+        FieldTypeTp::GeometryCollection => out.push_str("GEOMETRYCOLLECTION"),
+    }
+    if !t.charset.is_empty() && !matches!(t.tp, FieldTypeTp::Enum | FieldTypeTp::Set) {
+        out.push_str(" CHARACTER SET ");
+        out.push_str(&t.charset);
+    }
+    if !t.collate.is_empty() {
+        out.push_str(" COLLATE ");
+        out.push_str(&t.collate);
     }
     if t.unsigned {
         out.push_str(" UNSIGNED");
@@ -1379,6 +1512,13 @@ fn column_option_sql(o: &ColumnOption) -> String {
             Some(r) => reference_def_sql(r),
             None => "/* unsupported: REFERENCES without definition */".to_string(),
         },
+        ColumnOptionType::Collate => format!("COLLATE {}", o.str_value),
+        ColumnOptionType::OnUpdate => match &o.expr {
+            Some(e) => format!("ON UPDATE {}", expr_sql(e)),
+            None => "/* unsupported: ON UPDATE without expression */".to_string(),
+        },
+        ColumnOptionType::Visible => "VISIBLE".to_string(),
+        ColumnOptionType::Invisible => "INVISIBLE".to_string(),
     }
 }
 
@@ -1418,6 +1558,13 @@ fn index_def_sql(c: &IndexDef) -> String {
                 out.push_str(" IF NOT EXISTS");
             }
         }
+        IndexDefType::Fulltext => {
+            out.push_str("FULLTEXT");
+            if !c.name.is_empty() {
+                out.push_str(" KEY ");
+                out.push_str(&ident(&c.name));
+            }
+        }
         // 第十九片：表级外键。canonical 取语法可再解析形态
         // `FOREIGN KEY [IF NOT EXISTS] [name] (keys) <refer>`（上游 Restore
         // 的 `CONSTRAINT name FOREIGN KEY` 拼写在语法上不可再解析——
@@ -1444,7 +1591,7 @@ fn index_def_sql(c: &IndexDef) -> String {
         // 上面已提前返回。
         IndexDefType::Check => {}
     }
-    if !c.name.is_empty() {
+    if !c.name.is_empty() && c.tp != IndexDefType::Fulltext {
         out.push(' ');
         out.push_str(&ident(&c.name));
     }
@@ -1586,14 +1733,19 @@ fn set_stmt_sql(s: &SetStmt) -> String {
             if v.name == "SetCharset" {
                 return format!("CHARSET {}", expr_sql(&v.value));
             }
+            let raw_name = if is_simple_ident(&v.name) {
+                v.name.clone()
+            } else {
+                ident(&v.name)
+            };
             let lhs = if v.is_system {
                 if v.is_global {
-                    format!("GLOBAL {}", ident(&v.name))
+                    format!("GLOBAL {raw_name}")
                 } else {
-                    ident(&v.name)
+                    raw_name
                 }
             } else {
-                format!("@{}", ident(&v.name))
+                format!("@{raw_name}")
             };
             format!("{lhs} = {}", expr_sql(&v.value))
         })
@@ -1605,6 +1757,11 @@ fn set_stmt_sql(s: &SetStmt) -> String {
 /// `DropTableStmt` → `DROP [TABLE|VIEW] [IF EXISTS] t1, t2`.
 fn drop_table_sql(d: &DropTableStmt) -> String {
     let mut out = String::from("DROP ");
+    match d.temporary {
+        super::ast::TemporaryKeyword::None => {}
+        super::ast::TemporaryKeyword::Local => out.push_str("TEMPORARY "),
+        super::ast::TemporaryKeyword::Global => out.push_str("GLOBAL TEMPORARY "),
+    }
     out.push_str(if d.is_view { "VIEW " } else { "TABLE " });
     if d.if_exists {
         out.push_str("IF EXISTS ");
@@ -1821,6 +1978,8 @@ fn alter_table_spec_sql(s: &AlterTableSpec) -> String {
             }
             out
         }
+        AlterTableType::DisableKeys => "DISABLE KEYS".to_string(),
+        AlterTableType::EnableKeys => "ENABLE KEYS".to_string(),
         // `ALTER TABLE tbl <表选项族>`（第十九片；CONVERT TO 形态按上游
         // `AlterTableSpec.Restore` 重建）。
         AlterTableType::Option => {
@@ -2021,6 +2180,10 @@ fn table_option_sql(o: &TableOption) -> String {
             };
             format!("ROW_FORMAT = {kw}")
         }
+        TableOptionType::Union => {
+            let names: Vec<String> = o.table_names.iter().map(table_name_sql).collect();
+            format!("UNION = ({})", names.join(", "))
+        }
     }
 }
 
@@ -2100,6 +2263,10 @@ fn insert_sql(ins: &InsertStmt) -> String {
                 out.push(')');
             }
         }
+    }
+    if !ins.row_alias.is_empty() {
+        out.push_str(" AS ");
+        out.push_str(&ident(&ins.row_alias));
     }
     if !ins.on_duplicate.is_empty() {
         out.push_str(" ON DUPLICATE KEY UPDATE ");
@@ -2265,6 +2432,81 @@ fn cte_sql(c: &CommonTableExpression) -> String {
     out
 }
 
+fn lock_info_sql(l: &super::ast::SelectLockInfo) -> String {
+    let mut out = String::new();
+    match l.lock_type {
+        super::ast::SelectLockType::ForUpdate => out.push_str(" FOR UPDATE"),
+        super::ast::SelectLockType::ForShare => out.push_str(" FOR SHARE"),
+        super::ast::SelectLockType::ForUpdateNoWait => out.push_str(" FOR UPDATE NOWAIT"),
+        super::ast::SelectLockType::ForShareNoWait => out.push_str(" FOR SHARE NOWAIT"),
+        super::ast::SelectLockType::ForUpdateWaitN => {
+            out.push_str(&format!(" FOR UPDATE WAIT {}", l.wait_sec))
+        }
+        super::ast::SelectLockType::ForShareSkipLocked => out.push_str(" FOR SHARE SKIP LOCKED"),
+        super::ast::SelectLockType::ForUpdateSkipLocked => out.push_str(" FOR UPDATE SKIP LOCKED"),
+    }
+    if !l.tables.is_empty() && l.lock_type != super::ast::SelectLockType::ForShare {
+        out.push_str(" OF ");
+        let tables: Vec<String> = l.tables.iter().map(table_name_sql).collect();
+        out.push_str(&tables.join(", "));
+    }
+    out
+}
+
+fn select_into_sql(x: &super::ast::SelectIntoOption) -> String {
+    match x.tp {
+        super::ast::SelectIntoType::Outfile => {
+            let mut out = String::from(" INTO OUTFILE ");
+            out.push_str(&quoted_string(&x.file_name));
+            if let Some(fields) = &x.fields_info {
+                out.push_str(" FIELDS");
+                if let Some(t) = &fields.terminated {
+                    out.push_str(" TERMINATED BY ");
+                    out.push_str(&quoted_string(t));
+                }
+                if let Some(e) = &fields.enclosed {
+                    if fields.opt_enclosed {
+                        out.push_str(" OPTIONALLY ENCLOSED BY ");
+                    } else {
+                        out.push_str(" ENCLOSED BY ");
+                    }
+                    out.push_str(&quoted_string(e));
+                }
+                if let Some(e) = &fields.escaped {
+                    out.push_str(" ESCAPED BY ");
+                    out.push_str(&quoted_string(e));
+                }
+                if let Some(d) = &fields.defined_null_by {
+                    out.push_str(" DEFINED NULL BY ");
+                    out.push_str(&quoted_string(d));
+                    if fields.null_value_opt_enclosed {
+                        out.push_str(" OPTIONALLY ENCLOSED");
+                    }
+                }
+            }
+            if let Some(lines) = &x.lines_info {
+                out.push_str(" LINES");
+                if let Some(s) = &lines.starting {
+                    out.push_str(" STARTING BY ");
+                    out.push_str(&quoted_string(s));
+                }
+                if let Some(t) = &lines.terminated {
+                    out.push_str(" TERMINATED BY ");
+                    out.push_str(&quoted_string(t));
+                }
+            }
+            out
+        }
+        super::ast::SelectIntoType::Dumpfile => {
+            format!(" INTO DUMPFILE {}", quoted_string(&x.file_name))
+        }
+        super::ast::SelectIntoType::Variables => {
+            let vars: Vec<String> = x.vars.iter().map(expr_sql).collect();
+            format!(" INTO {}", vars.join(", "))
+        }
+    }
+}
+
 fn select_sql(sel: &SelectStmt) -> String {
     if sel.kind == SelectStmtKind::Values {
         // 片 38：`VALUES ROW(…), … [ORDER BY …] [LIMIT …]` 独立语句。
@@ -2287,6 +2529,12 @@ fn select_sql(sel: &SelectStmt) -> String {
         if let Some(lim) = &sel.limit {
             out.push_str(" LIMIT ");
             out.push_str(&limit_sql(lim));
+        }
+        if let Some(lock) = &sel.lock_info {
+            out.push_str(&lock_info_sql(lock));
+        }
+        if let Some(into) = &sel.select_into {
+            out.push_str(&select_into_sql(into));
         }
         return with_wrap(sel, out);
     }
@@ -2321,9 +2569,29 @@ fn select_sql(sel: &SelectStmt) -> String {
             out.push_str(" LIMIT ");
             out.push_str(&limit_sql(lim));
         }
+        if let Some(lock) = &sel.lock_info {
+            out.push_str(&lock_info_sql(lock));
+        }
+        if let Some(into) = &sel.select_into {
+            out.push_str(&select_into_sql(into));
+        }
         return with_wrap(sel, out);
     }
     let mut out = String::from("SELECT");
+    // 片 41：`SQL_SMALL_RESULT` / `SQL_BIG_RESULT` / `SQL_BUFFER_RESULT` /
+    // `SQL_CALC_FOUND_ROWS` 选项。
+    if sel.select_stmt_opts.sql_small_result {
+        out.push_str(" SQL_SMALL_RESULT");
+    }
+    if sel.select_stmt_opts.sql_big_result {
+        out.push_str(" SQL_BIG_RESULT");
+    }
+    if sel.select_stmt_opts.sql_buffer_result {
+        out.push_str(" SQL_BUFFER_RESULT");
+    }
+    if sel.select_stmt_opts.calc_found_rows {
+        out.push_str(" SQL_CALC_FOUND_ROWS");
+    }
     // 片 39 小项：`SELECT STRAIGHT_JOIN` 选项。
     if sel.select_stmt_opts.straight_join {
         out.push_str(" STRAIGHT_JOIN");
@@ -2337,6 +2605,12 @@ fn select_sql(sel: &SelectStmt) -> String {
     if !sel.fields.fields.is_empty() {
         out.push(' ');
         out.push_str(&fields_sql(&sel.fields));
+    }
+    let into_mid = sel.select_into.is_some()
+        && !sel.select_into_trailing
+        && sel.from.is_some();
+    if into_mid {
+        out.push_str(&select_into_sql(sel.select_into.as_ref().unwrap()));
     }
     if let Some(from) = &sel.from {
         out.push_str(" FROM ");
@@ -2366,6 +2640,14 @@ fn select_sql(sel: &SelectStmt) -> String {
     if let Some(lim) = &sel.limit {
         out.push_str(" LIMIT ");
         out.push_str(&limit_sql(lim));
+    }
+    if let Some(lock) = &sel.lock_info {
+        out.push_str(&lock_info_sql(lock));
+    }
+    if let Some(into) = &sel.select_into {
+        if !into_mid {
+            out.push_str(&select_into_sql(into));
+        }
     }
     // WITH 的括号位置（上游 `With` / `WithBeforeBraces` / `IsInBraces`）：
     // - `WITH … (SELECT …)`：with_before_braces = true；
@@ -2675,6 +2957,52 @@ fn table_source_sql(ts: &TableSource) -> String {
             out.push_str(" AS ");
             out.push_str(&ident(&ts.as_name));
         }
+        if !ts.as_col_names.is_empty() {
+            let cols: Vec<String> = ts.as_col_names.iter().map(|c| ident(c)).collect();
+            out.push('(');
+            out.push_str(&cols.join(", "));
+            out.push(')');
+        }
+    }
+    if let Some(t) = ts.table_name() {
+        if !t.index_hints.is_empty() {
+            out.push_str(&index_hints_sql(&t.index_hints));
+        }
+    }
+    out
+}
+
+fn index_hints_sql(hints: &[super::ast::IndexHint]) -> String {
+    let mut out = String::new();
+    for h in hints {
+        out.push(' ');
+        let kw = match h.hint_type {
+            super::ast::IndexHintType::Use => "USE",
+            super::ast::IndexHintType::Ignore => "IGNORE",
+            super::ast::IndexHintType::Force => "FORCE",
+        };
+        out.push_str(kw);
+        out.push_str(" INDEX");
+        match h.hint_scope {
+            super::ast::IndexHintScope::Scan => {}
+            super::ast::IndexHintScope::Join => out.push_str(" FOR JOIN"),
+            super::ast::IndexHintScope::OrderBy => out.push_str(" FOR ORDER BY"),
+            super::ast::IndexHintScope::GroupBy => out.push_str(" FOR GROUP BY"),
+        }
+        out.push_str(" (");
+        let names: Vec<String> = h
+            .index_names
+            .iter()
+            .map(|n| {
+                if n.eq_ignore_ascii_case("PRIMARY") {
+                    "PRIMARY".to_string()
+                } else {
+                    ident(n)
+                }
+            })
+            .collect();
+        out.push_str(&names.join(", "));
+        out.push(')');
     }
     out
 }
@@ -2753,6 +3081,7 @@ fn expr_prec(e: &Expr) -> u8 {
             Op::Not => PREC_NOT,
             _ => PREC_NEG,
         },
+        Expr::VariableExpr(v) if v.value.is_some() => 0,
         Expr::IsNullExpr(_)
         | Expr::PatternInExpr(_)
         | Expr::BetweenExpr(_)
@@ -2779,6 +3108,7 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::VariableExpr(_)
         | Expr::SetCollationExpr(_)
         | Expr::UdfExpr(_)
+        | Expr::ValuesExpr(_)
         | Expr::Empty => PREC_ATOM,
     }
 }
@@ -2883,8 +3213,11 @@ fn expr_node_sql(e: &Expr) -> String {
                 not_kw(l.not),
                 expr_sql(&l.pattern)
             );
-            // 缺省 escape 为反斜杠；只有非缺省时才重建 ESCAPE 子句。
-            if l.escape != b'\\' {
+            // 片 41：非字面量 ESCAPE 表达式原样重建；否则缺省反斜杠不输出。
+            if let Some(esc_expr) = &l.escape_expr {
+                out.push_str(" ESCAPE ");
+                out.push_str(&expr_sql(esc_expr));
+            } else if l.escape != b'\\' {
                 out.push_str(" ESCAPE ");
                 out.push_str(&quoted_string(&(l.escape as char).to_string()));
             }
@@ -2918,7 +3251,7 @@ fn expr_node_sql(e: &Expr) -> String {
         // `SET col = DEFAULT`）；带列名形态不可由解析产生。
         Expr::DefaultExpr(d) => match &d.name {
             None => "DEFAULT".to_string(),
-            Some(_) => "/* unsupported: DEFAULT(column) */".to_string(),
+            Some(c) => format!("DEFAULT({})", column_name_sql(c)),
         },
         // DDL 剩余片：`?` 占位符（`ParamMarkerExpr`；canonical 无参数名，
         // 恒输出 `?`）。
@@ -2947,6 +3280,9 @@ fn expr_node_sql(e: &Expr) -> String {
             }
             out.push_str(&ident(&u.as_name));
             out
+        }
+        Expr::ValuesExpr(v) => {
+            format!("VALUES({})", column_name_sql(&v.column.name))
         }
         // `TimeUnitExpr` 只作为 DATE_ADD/DATE_SUB 的第三实参出现（在
         // `func_call_sql` 里按 `INTERVAL …` 拼写拦截）；独立渲染不可再解析。
@@ -2991,6 +3327,22 @@ fn unary_sql(u: &super::ast::UnaryOperationExpr) -> String {
 /// TimestampLiteral}` + 单个字符串实参）重建为 `DATE '…'` 形态：这是它唯一
 /// 可再解析的拼写（`DATE(…)` 走 FunctionCallKeyword 的其他臂并显式拒绝）。
 fn func_call_sql(f: &FuncCallExpr) -> String {
+    if f.schema.is_empty()
+        && matches!(
+            f.fn_name.to_ascii_uppercase().as_str(),
+            "CURRENT_TIMESTAMP" | "LOCALTIME" | "LOCALTIMESTAMP" | "CURRENT_DATE"
+        )
+    {
+        if f.args.is_empty() {
+            return f.fn_name.to_ascii_uppercase();
+        }
+        let args: Vec<String> = f.args.iter().map(expr_sql).collect();
+        return format!("{}({})", f.fn_name.to_ascii_uppercase(), args.join(", "));
+    }
+    if f.schema.is_empty() && f.fn_name.eq_ignore_ascii_case("INTERVAL") {
+        let args: Vec<String> = f.args.iter().map(expr_sql).collect();
+        return format!("INTERVAL({})", args.join(", "));
+    }
     if f.schema.is_empty() && f.tp == super::ast::FuncCallExprType::Generic {
         // 片 40：`CONVERT(expr USING charset)`（上游以 FuncCallExpr 表示，
         // 第二实参为 charset 字符串 ValueExpr）。
@@ -3129,8 +3481,7 @@ fn case_expr_sql(c: &super::ast::CaseExpr) -> String {
 
 /// `FuncCastExpr` → `CAST(expr AS type)` / `CONVERT(expr, type)`。
 fn func_cast_sql(c: &super::ast::FuncCastExpr) -> String {
-    if c.explicit_charset {
-        // 解析不可产生（CAST 目标 CHAR 带字符集已在 CastType 显式拒绝）。
+    if c.explicit_charset && c.tp.charset.is_empty() {
         return "/* unsupported: CAST with explicit charset */".to_string();
     }
     match c.function_type {
@@ -3140,9 +3491,8 @@ fn func_cast_sql(c: &super::ast::FuncCastExpr) -> String {
         CastFunctionType::CastConvertFunction => {
             format!("CONVERT({}, {})", expr_sql(&c.expr), cast_type_sql(&c.tp))
         }
-        // `BINARY expr` 运算符形态不可由解析产生（`BINARY` 未词法化）。
         CastFunctionType::CastBinaryOperator => {
-            "/* unsupported: BINARY operator */".to_string()
+            format!("BINARY {}", expr_sql_at(&c.expr, PREC_NEG, false))
         }
     }
 }
@@ -3165,22 +3515,46 @@ fn cast_type_sql(t: &FieldType) -> String {
         }
         FieldTypeTp::VarString => {
             // `CAST(x AS CHAR)` / `CAST(x AS BINARY)`（同 TypeVarString）。
-            if t.binary {
+            let mut s = if t.binary && t.charset.is_empty() {
                 "BINARY".to_string()
             } else {
                 "CHAR".to_string()
+            };
+            if !t.charset.is_empty() {
+                s.push_str(" CHARACTER SET ");
+                s.push_str(&t.charset);
             }
+            if t.binary && !t.charset.is_empty() {
+                s.push_str(" BINARY");
+            }
+            if !t.collate.is_empty() {
+                s.push_str(" COLLATE ");
+                s.push_str(&t.collate);
+            }
+            s
         }
         FieldTypeTp::String => {
-            let base = if t.binary { "BINARY" } else { "CHAR" };
-            if t.flen == -1 {
+            let base = if t.binary && t.charset.is_empty() { "BINARY" } else { "CHAR" };
+            let mut s = if t.flen == -1 {
                 base.to_string()
             } else {
                 format!("{base}({})", t.flen)
+            };
+            if !t.charset.is_empty() {
+                s.push_str(" CHARACTER SET ");
+                s.push_str(&t.charset);
             }
+            if t.binary && !t.charset.is_empty() {
+                s.push_str(" BINARY");
+            }
+            if !t.collate.is_empty() {
+                s.push_str(" COLLATE ");
+                s.push_str(&t.collate);
+            }
+            s
         }
         FieldTypeTp::Varchar => {
-            let base = if t.binary { "VARBINARY" } else { "VARCHAR" };
+            let base = if t.binary && t.charset.is_empty() { "VARBINARY" } else { "VARCHAR" };
             if t.flen == -1 {
                 base.to_string()
             } else {
@@ -3188,7 +3562,7 @@ fn cast_type_sql(t: &FieldType) -> String {
             }
         }
         FieldTypeTp::Blob => {
-            let base = if t.binary { "BLOB" } else { "TEXT" };
+            let base = if t.binary && t.charset.is_empty() { "BLOB" } else { "TEXT" };
             if t.flen == -1 {
                 base.to_string()
             } else {
@@ -3252,7 +3626,15 @@ fn cast_type_sql(t: &FieldType) -> String {
         | FieldTypeTp::Enum
         | FieldTypeTp::Set
         | FieldTypeTp::Bit
-        | FieldTypeTp::Vector => "/* unsupported: CAST target type */".to_string(),
+        | FieldTypeTp::Vector
+        | FieldTypeTp::Geometry
+        | FieldTypeTp::Point
+        | FieldTypeTp::LineString
+        | FieldTypeTp::Polygon
+        | FieldTypeTp::MultiPoint
+        | FieldTypeTp::MultiLineString
+        | FieldTypeTp::MultiPolygon
+        | FieldTypeTp::GeometryCollection => "/* unsupported: CAST target type */".to_string(),
     }
 }
 
@@ -3578,7 +3960,12 @@ fn column_name_sql(c: &ColumnName) -> String {
 /// （DDL 剩余片）。名字按标识符规则反引号化（`@select` 等）；系统变量名
 /// 已由解析 Lower。
 fn variable_expr_sql(v: &VariableExpr) -> String {
-    if v.is_system {
+    let raw = if is_simple_ident(&v.name) {
+        v.name.clone()
+    } else {
+        ident(&v.name)
+    };
+    let base = if v.is_system {
         let prefix = if v.is_global {
             "@@global."
         } else if v.explicit_scope {
@@ -3586,9 +3973,14 @@ fn variable_expr_sql(v: &VariableExpr) -> String {
         } else {
             "@@"
         };
-        format!("{prefix}{}", ident(&v.name))
+        format!("{prefix}{raw}")
     } else {
-        format!("@{}", ident(&v.name))
+        format!("@{raw}")
+    };
+    if let Some(value) = &v.value {
+        format!("{base} := {}", expr_sql(value))
+    } else {
+        base
     }
 }
 
@@ -3608,6 +4000,25 @@ fn value_sql(v: &ValueExpr) -> String {
                 "X''".to_string()
             } else {
                 format!("0x{digits}")
+            }
+        }
+        Value::BigInt(digits) => digits.clone(),
+        Value::Introduced { charset, value } => {
+            let inner = match value.as_ref() {
+                Value::Str(s) => quoted_string(s),
+                Value::Hex(digits) => {
+                    if digits.is_empty() {
+                        "X''".to_string()
+                    } else {
+                        format!("0x{digits}")
+                    }
+                }
+                other => format!("/* unsupported: introduced value {other:?} */"),
+            };
+            if matches!(value.as_ref(), Value::Str(_)) {
+                format!("_{charset}{inner}")
+            } else {
+                format!("_{charset} {inner}")
             }
         }
     }
@@ -3708,6 +4119,16 @@ const KEYWORDS: &[&str] = &[
     "MAX_USER_CONNECTIONS", "TABLESPACE", "DATA", "INFILE", "LINES", "TERMINATED",
     "ENCLOSED", "ESCAPED", "STARTING", "DEFINED", "OPTIONALLY", "FAST", "CHANGED",
     "UPGRADE", "MEDIUM",
+    // 片 41：字符集 introducer / SELECT 选项 / 临时表·FULLTEXT·可见性 /
+    // 锁子句 / 空间类型 / routine·trigger / 日期时间·隔离级别关键字。
+    "SQL_CALC_FOUND_ROWS", "SQL_SMALL_RESULT", "SQL_BIG_RESULT", "SQL_BUFFER_RESULT",
+    "OUTFILE", "FULLTEXT", "ENABLE", "DISABLE", "INVISIBLE", "VISIBLE", "SHARE",
+    "NOWAIT", "SKIP", "LOCKED", "POINT", "GEOMETRY", "LINESTRING", "POLYGON",
+    "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION",
+    "RETURN", "RETURNS", "BEFORE", "EACH", "DUMPFILE", "CURRENT_TIMESTAMP",
+    "CURRENT_DATE", "CURRENT_TIME", "CURRENT_ROLE", "LOCALTIME", "LOCALTIMESTAMP",
+    "ISOLATION", "LEVEL", "REPEATABLE", "SERIALIZABLE", "COMMITTED", "UNCOMMITTED",
+    "WAIT",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

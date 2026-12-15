@@ -315,13 +315,12 @@ fn char_binary_short_form() {
     assert_eq!(text, "CREATE TABLE t (a BINARY(3))");
     let text = assert_reparse_stable("CREATE TABLE t (a CHAR BINARY)");
     assert_eq!(text, "CREATE TABLE t (a BINARY)");
-    // 带 charset 载荷的 OptBinary 仍显式拒绝（FieldType 不收 charset）。
-    unsupported(
-        "CREATE TABLE t (a CHAR CHARACTER SET utf8mb4)",
-        "charset/binary type option",
-        23,
-        45,
-    );
+    // 片 41：带 charset 载荷的 OptBinary 直译（FieldType 收 charset）。
+    let text = assert_reparse_stable("CREATE TABLE t (a CHAR CHARACTER SET utf8mb4)");
+    assert_eq!(text, "CREATE TABLE t (a CHAR CHARACTER SET utf8mb4)");
+    let __tree = parse_ok("CREATE TABLE t (a CHAR CHARACTER SET utf8mb4)");
+    let c = only_create_table(&__tree);
+    assert_eq!(c.cols[0].tp.charset, "utf8mb4");
 }
 
 // ---------------------------------------------------------------------------
@@ -665,6 +664,6 @@ fn table_name_offsets_survive_partition_rewrite() {
     // ALTER TABLE 目标表的 offset 在分区管理重写后保持稳定。
     let __tree = parse_ok("ALTER TABLE t TRUNCATE PARTITION ALL");
     let a = only_alter(&__tree);
-    assert_eq!(a.table, TableName { schema: String::new(), name: "t".to_string(), partition_names: Vec::new() });
+    assert_eq!(a.table, TableName { schema: String::new(), name: "t".to_string(), partition_names: Vec::new(), index_hints: Vec::new() });
     assert_eq!(a.offset, 0);
 }

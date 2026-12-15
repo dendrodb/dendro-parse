@@ -420,9 +420,7 @@ fn explicit_unsupported_function_forms() {
         // `tests/my_case_cast_roundtrip.rs`）；COALESCE/LEFT/RIGHT 与窗口/
         // 聚合 DISTINCT 已由窗口/关键字函数片直译（golden 见
         // `tests/my_window_roundtrip.rs`）；聚合 FILTER 自片 37 起按 MySQL
-        // 收紧为 Syntax（见 `my_window_roundtrip`）。其余关键字函数名（如
-        // `IF`）仍走 FunctionCallKeyword 的 Empty 防御显式拒绝。
-        ("SELECT IF(a, 1, 2)", "function call (keyword)", 7, 18),
+        // 收紧为 Syntax（见 `my_window_roundtrip`）。
         // 普通函数上的 FILTER 仍显式拒绝（上游无 FILTER 产生式）。
         (
             "SELECT foo(a) FILTER (WHERE a > 0)",
@@ -455,6 +453,8 @@ fn explicit_unsupported_function_forms() {
     // `foo(VARIADIC a)`（`VARIADIC` 是表达式、`a` 是裸别名）直译。
     assert_roundtrip("SELECT db.f(1)");
     assert_roundtrip("SELECT foo(VARIADIC a)");
+    // 片 41：`IF(...)` 关键字函数转直译。
+    assert_roundtrip("SELECT IF(a, 1, 2)");
 }
 
 #[test]
