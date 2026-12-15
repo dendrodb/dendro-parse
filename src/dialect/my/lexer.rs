@@ -139,6 +139,15 @@ use super::parser_gen::{
     noWriteToBinLog_,
     maxRows_, minRows_, keyBlockSize_, avgRowLength_, rowFormat_, dynamic_,
     compressed_, redundant_, compact_, force_, virtual_, stored_, columns_,
+    // 片 39（诊断/元语句族）：`SHOW`/`EXPLAIN`/`DESCRIBE`/`DESC` 与 ShowStmt
+    // 规则族目标/修饰关键字。
+    show_, explain_, describe_, analyze_, format_, connection_, database_, databases_,
+    grants_, forKwd_, privileges_, collation_, engines_, tables_, open_, status_,
+    indexes_, keys_, fields_, warnings_, identSQLErrors_, variables_, triggers_,
+    procedure_, function_, events_, plugins_, profiles_, profile_, cpu_, memory_,
+    block_, io_, context_, switchesSym_, pageSym_, faultsSym_, ipc_, swaps_, source_,
+    replica_, log_, user_, currentUser_, extended_, processlist_, query_,
+    against_, language_, expansion_, mode_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -583,6 +592,67 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             // 分区 `RANGE|LIST COLUMNS (cols)`（FieldsOrColumns）；COLUMNS 是
             // MySQL 非保留字（FIELDS 仅 LOAD DATA 用，不词法化）。
             ("COLUMNS", columns_),
+            // 片 39：诊断/元语句族（MySQL 26.10 对齐）。SHOW/EXPLAIN/
+            // DESCRIBE/ANALYZE/DATABASE(S)/PROCEDURE/CURRENT_USER/FOR 为
+            // 保留字；其余多为 UnReservedKeyword/NotKeywordToken（经
+            // `Identifier` 仍可裸写作标识符）。SCHEMA/SCHEMAS 按 TiDB
+            // scanner 语义映射到 database/databases token。TiDB 专有目标
+            //（STATS_*/PLACEMENT/BINDINGS/BINDING_CACHE/BUILTINS/CONFIG/
+            // RESTORES/BACKUPS/SEQUENCE/MASTER/SLAVE/IMPORT 等）不词法化，
+            // 以保持 MySQL 26.10 的语法拒绝面。
+            ("SHOW", show_),
+            ("EXPLAIN", explain_),
+            ("DESCRIBE", describe_),
+            ("ANALYZE", analyze_),
+            ("FORMAT", format_),
+            ("CONNECTION", connection_),
+            ("DATABASE", database_),
+            ("DATABASES", databases_),
+            ("SCHEMA", database_),
+            ("SCHEMAS", databases_),
+            ("CURRENT_USER", currentUser_),
+            ("FOR", forKwd_),
+            ("GRANTS", grants_),
+            ("PRIVILEGES", privileges_),
+            ("COLLATION", collation_),
+            ("ENGINES", engines_),
+            ("TABLES", tables_),
+            ("OPEN", open_),
+            ("STATUS", status_),
+            ("INDEXES", indexes_),
+            ("KEYS", keys_),
+            ("FIELDS", fields_),
+            ("WARNINGS", warnings_),
+            ("ERRORS", identSQLErrors_),
+            ("VARIABLES", variables_),
+            ("TRIGGERS", triggers_),
+            ("PROCEDURE", procedure_),
+            ("FUNCTION", function_),
+            ("EVENTS", events_),
+            ("PLUGINS", plugins_),
+            ("PROFILES", profiles_),
+            ("PROFILE", profile_),
+            ("CPU", cpu_),
+            ("MEMORY", memory_),
+            ("BLOCK", block_),
+            ("IO", io_),
+            ("CONTEXT", context_),
+            ("SWITCHES", switchesSym_),
+            ("PAGE", pageSym_),
+            ("FAULTS", faultsSym_),
+            ("IPC", ipc_),
+            ("SWAPS", swaps_),
+            ("SOURCE", source_),
+            ("REPLICA", replica_),
+            ("LOG", log_),
+            ("USER", user_),
+            ("EXTENDED", extended_),
+            ("PROCESSLIST", processlist_),
+            ("QUERY", query_),
+            ("AGAINST", against_),
+            ("LANGUAGE", language_),
+            ("EXPANSION", expansion_),
+            ("MODE", mode_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -1006,6 +1076,17 @@ impl<'a> MyLexer<'a> {
     /// 语法层拒绝，与 MySQL 一致）。引号包裹的变量名（`@"a b"` 等）本片
     /// 不支持——显式 Unsupported（不猜测上游 quoting 语义）。
     fn at_identifier(&mut self, start: usize) -> MyToken {
+        // 片 39：`'user'@'host'` / `user@'host'`（Username/Rolename 的
+        // `StringName '@' StringName` 形态）——`@` 后紧跟引号且前一 token
+        // 是字符串/标识符时，`@` 是单独的分隔符 token（ASCII `@`），不是
+        // 引号包裹的变量名。`SELECT @'a b'`（前 token 为 SELECT）仍按下方
+        // 引号变量名言 Unsupported。
+        if self.b(start + 1) != b'@'
+            && (self.prev_sym == stringLit_ || self.prev_sym == identifier_)
+            && matches!(self.b(start + 1), b'\'' | b'"' | b'`')
+        {
+            return self.punct(start, b'@' as i32);
+        }
         let mut pos = start + 1; // 越过首个 '@'
         let double = self.b(pos) == b'@';
         if double {

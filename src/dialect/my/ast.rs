@@ -247,6 +247,46 @@ impl YySymType {
     pub fn take_on_delete_update(&mut self) -> Option<(OnDeleteOpt, OnUpdateOpt)> {
         self.item.take_on_delete_update()
     }
+    #[inline]
+    pub fn take_show_stmt(&mut self) -> Option<ShowStmt> {
+        self.item.take_show_stmt()
+    }
+    #[inline]
+    pub fn take_user_identity(&mut self) -> Option<UserIdentity> {
+        self.item.take_user_identity()
+    }
+    #[inline]
+    pub fn take_role_identity(&mut self) -> Option<RoleIdentity> {
+        self.item.take_role_identity()
+    }
+    #[inline]
+    pub fn take_role_identities(&mut self) -> Option<Vec<RoleIdentity>> {
+        self.item.take_role_identities()
+    }
+    #[inline]
+    pub fn take_role_identities_opt(&mut self) -> Option<Vec<RoleIdentity>> {
+        self.item.take_role_identities_opt()
+    }
+    #[inline]
+    pub fn take_profile_type(&mut self) -> Option<ProfileType> {
+        self.item.take_profile_type()
+    }
+    #[inline]
+    pub fn take_profile_types(&mut self) -> Option<Vec<ProfileType>> {
+        self.item.take_profile_types()
+    }
+    #[inline]
+    pub fn take_profile_types_opt(&mut self) -> Option<Vec<ProfileType>> {
+        self.item.take_profile_types_opt()
+    }
+    #[inline]
+    pub fn take_limit(&mut self) -> Option<Limit> {
+        self.item.take_limit()
+    }
+    #[inline]
+    pub fn take_fulltext_search_modifier(&mut self) -> Option<FulltextSearchModifier> {
+        self.item.take_fulltext_search_modifier()
+    }
 }
 
 /// MySQL 关键字函数名（`FunctionNameConflict`/`FunctionNameOptionalBraces`/
@@ -353,6 +393,13 @@ pub enum Statement {
     /// `*ast.SetStmt`（DDL 剩余片：`SET @a = 1` / `SET [GLOBAL|SESSION] x = 1`
     /// / `SET @@x = 1` 的 `VariableAssignmentList` 子集）。
     Set(Box<SetStmt>),
+    /// `*ast.ExplainStmt`（片 39 诊断/元语句族：`EXPLAIN` / `DESCRIBE` /
+    /// `DESC`）。
+    Explain(Box<ExplainStmt>),
+    /// `*ast.ExplainForStmt`（`EXPLAIN [FORMAT=…] FOR CONNECTION id`）。
+    ExplainFor(Box<ExplainForStmt>),
+    /// `*ast.ShowStmt`（片 39：`SHOW` 族）。
+    Show(Box<ShowStmt>),
 }
 
 impl Statement {
@@ -379,12 +426,237 @@ impl Statement {
                     | Statement::CreateView(_)
                     | Statement::DropIndex(_)
                     | Statement::Set(_)
+                    | Statement::Explain(_)
+                    | Statement::ExplainFor(_)
+                    | Statement::Show(_)
             )
+    }
+
+    /// 片 39：MySQL 26.10 的 `EXPLAIN` 可解释语句面（SELECT / 集合运算 /
+    /// INSERT / UPDATE / DELETE / REPLACE）。TiDB 语法还含 `AlterTableStmt`
+    /// 等，但 MySQL 26.10 对 `EXPLAIN ALTER TABLE …` 报 1064（探针确认），
+    /// 动作据此拒绝。
+    pub fn is_explainable_mysql(&self) -> bool {
+        matches!(
+            self,
+            Statement::Select(_)
+                | Statement::SetOpr(_)
+                | Statement::Insert(_)
+                | Statement::Update(_)
+                | Statement::Delete(_)
+        )
     }
 
     pub fn is_unsupported(&self) -> bool {
         matches!(self, Statement::Unsupported)
     }
+}
+
+/// TiDB `ast.ExplainStmt`（片 39）。
+///
+/// 字段镜像上游：`Stmt ast.StmtNode`、`Format string`、`Analyze bool`。
+/// `stmt` 用 `Box<Statement>` 避免枚举递归尺寸；`DESCRIBE`/`DESC tbl [col]`
+/// 与 `EXPLAIN tbl [col]` 按上游动作包成 `Statement::Show(ShowColumns)`。
+/// `offset` 为 `EXPLAIN`/`DESCRIBE`/`DESC` 关键字起始字节偏移（TiDB 节点
+/// 无此字段）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExplainStmt {
+    /// `Stmt ast.StmtNode`
+    pub stmt: Box<Statement>,
+    /// `Format string`（缺省 `"row"`，与上游动作一致）。
+    pub format: String,
+    /// `Analyze bool`（`EXPLAIN ANALYZE …`）。
+    pub analyze: bool,
+    /// 语句起始字节偏移（TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.ExplainForStmt`（片 39：`EXPLAIN [FORMAT=…] FOR CONNECTION id`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExplainForStmt {
+    /// `Format string`（缺省 `"row"`）。
+    pub format: String,
+    /// `ConnectionID uint64`
+    pub connection_id: u64,
+    /// 语句起始字节偏移（TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// `ast.ShowStmtType`（片 39 `SHOW` 族目标枚举，名称镜像上游常量）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShowStmtType {
+    #[default]
+    ShowEngines,
+    ShowDatabases,
+    ShowConfig,
+    ShowCharset,
+    ShowTables,
+    ShowOpenTables,
+    ShowTableStatus,
+    ShowIndex,
+    ShowColumns,
+    ShowWarnings,
+    ShowErrors,
+    ShowVariables,
+    ShowStatus,
+    ShowBindings,
+    ShowCollation,
+    ShowTriggers,
+    ShowBindingCacheStatus,
+    ShowProcedureStatus,
+    ShowFunctionStatus,
+    ShowEvents,
+    ShowPlugins,
+    ShowSessionStates,
+    ShowStatsExtended,
+    ShowStatsMeta,
+    ShowStatsHistograms,
+    ShowStatsTopN,
+    ShowStatsBuckets,
+    ShowStatsHealthy,
+    ShowStatsLocked,
+    ShowHistogramsInFlight,
+    ShowColumnStatsUsage,
+    ShowAnalyzeStatus,
+    ShowBackups,
+    ShowRestores,
+    ShowPlacement,
+    ShowPlacementLabels,
+    ShowPlacementForDatabase,
+    ShowPlacementForTable,
+    ShowPlacementForPartition,
+    ShowRegions,
+    ShowTableNextRowId,
+    ShowImportJobs,
+    ShowCreateTable,
+    ShowCreateView,
+    ShowCreateDatabase,
+    ShowCreateSequence,
+    ShowCreatePlacementPolicy,
+    ShowCreateResourceGroup,
+    ShowCreateUser,
+    ShowCreateProcedure,
+    ShowGrants,
+    ShowMasterStatus,
+    ShowBinlogStatus,
+    ShowReplicaStatus,
+    ShowProcessList,
+    ShowProfiles,
+    ShowProfile,
+    ShowPrivileges,
+    ShowBuiltins,
+}
+
+/// `ast.ProfileType*`（`SHOW PROFILE` 类型）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileType {
+    Cpu,
+    Memory,
+    BlockIo,
+    ContextSwitch,
+    PageFaults,
+    Ipc,
+    Swaps,
+    Source,
+    All,
+}
+
+impl ProfileType {
+    /// canonical SQL 拼写（`SHOW PROFILE` 类型列表）。
+    pub fn sql(self) -> &'static str {
+        match self {
+            ProfileType::Cpu => "CPU",
+            ProfileType::Memory => "MEMORY",
+            ProfileType::BlockIo => "BLOCK IO",
+            ProfileType::ContextSwitch => "CONTEXT SWITCHES",
+            ProfileType::PageFaults => "PAGE FAULTS",
+            ProfileType::Ipc => "IPC",
+            ProfileType::Swaps => "SWAPS",
+            ProfileType::Source => "SOURCE",
+            ProfileType::All => "ALL",
+        }
+    }
+}
+
+/// `auth.UserIdentity`（片 39 `SHOW GRANTS` / `SHOW CREATE USER`）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UserIdentity {
+    /// `Username string`
+    pub username: String,
+    /// `Hostname string`（缺省 `"%"`）
+    pub hostname: String,
+    /// `CurrentUser bool`
+    pub current_user: bool,
+}
+
+/// `auth.RoleIdentity`（片 39 `SHOW GRANTS … USING role`）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoleIdentity {
+    /// `Username string`
+    pub username: String,
+    /// `Hostname string`（缺省 `"%"`）
+    pub hostname: String,
+}
+
+/// TiDB `ast.ShowStmt`（片 39；字段镜像上游，含所有 `ShowStmt` 动作引用的
+/// `Tp/DBName/Table/Column/IndexName/Full/Extended/GlobalScope/
+/// CountWarningsOrErrors/Pattern/Where/User/Roles/IfNotExists/
+/// ShowProfileTypes/ShowProfileArgs/ShowProfileLimit/ImportJobID/Procedure/
+/// ResourceGroupName/Partition` 与 `Flag`；`offset` 为语句起始字节偏移）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShowStmt {
+    /// `Tp ShowStmtType`
+    pub tp: ShowStmtType,
+    /// `DBName string`
+    pub db_name: String,
+    /// `Table *ast.TableName`
+    pub table: Option<TableName>,
+    /// `Column *ast.ColumnName`
+    pub column: Option<ColumnName>,
+    /// `IndexName model.CIStr`
+    pub index_name: String,
+    /// `Flag bool`（上游字段，镜像保留）。
+    pub flag: bool,
+    /// `Full bool`
+    pub full: bool,
+    /// `Extended bool`
+    pub extended: bool,
+    /// `GlobalScope bool`
+    pub global_scope: bool,
+    /// `CountWarningsOrErrors bool`
+    pub count_warnings_or_errors: bool,
+    /// `Pattern *ast.PatternLikeOrIlikeExpr`
+    pub pattern: Option<PatternLikeOrIlikeExpr>,
+    /// `Where ast.ExprNode`
+    pub where_clause: Option<Expr>,
+    /// `User *auth.UserIdentity`
+    pub user: Option<UserIdentity>,
+    /// `Roles []*auth.RoleIdentity`
+    pub roles: Vec<RoleIdentity>,
+    /// `IfNotExists bool`
+    pub if_not_exists: bool,
+    /// `ShowProfileTypes []int`
+    pub show_profile_types: Vec<ProfileType>,
+    /// `ShowProfileArgs *int64`
+    pub show_profile_args: Option<i64>,
+    /// `ShowProfileLimit *ast.Limit`
+    pub show_profile_limit: Option<Limit>,
+    /// `ImportJobID *int64`
+    pub import_job_id: Option<i64>,
+    /// `Procedure *ast.TableName`
+    pub procedure: Option<TableName>,
+    /// `ResourceGroupName string`
+    pub resource_group_name: String,
+    /// `Partition model.CIStr`
+    pub partition: String,
+    /// 语句起始字节偏移（TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// 片 39：`EXPLAIN FORMAT=…` 的 canonical 归一（大小写不敏感、统一大写；
+/// 缺省 `"row"` 由动作直接写入，不经此函数）。
+pub fn normalize_explain_format(raw: &str) -> String {
+    raw.to_ascii_uppercase()
 }
 
 /// TiDB `ast.WithClause`（`WITH [RECURSIVE] cte, …`）。
@@ -466,12 +738,14 @@ pub struct SelectStmtOpts {
     pub distinct: bool,
     /// `ExplicitAll`（`SELECT ALL`）。
     pub explicit_all: bool,
+    /// `StraightJoin`（`SELECT STRAIGHT_JOIN`；片 39 小项补齐）。
+    pub straight_join: bool,
 }
 
 impl Default for SelectStmtOpts {
     fn default() -> Self {
         // 对应上游 `SelectStmtOpts: %empty { opt.SQLCache = true; ... }`。
-        SelectStmtOpts { sql_cache: true, distinct: false, explicit_all: false }
+        SelectStmtOpts { sql_cache: true, distinct: false, explicit_all: false, straight_join: false }
     }
 }
 
@@ -1960,6 +2234,8 @@ pub enum Expr {
     BetweenExpr(BetweenExpr),
     /// `*ast.PatternLikeOrIlikeExpr`（`expr [NOT] LIKE pattern [ESCAPE c]`）
     PatternLikeOrIlikeExpr(PatternLikeOrIlikeExpr),
+    /// `*ast.MatchAgainst`（片 39：`MATCH (cols) AGAINST (expr [modifier])`）
+    MatchAgainst(MatchAgainst),
     /// `*ast.ExistsSubqueryExpr`（`[NOT] EXISTS (SELECT …)`）
     ExistsSubqueryExpr(ExistsSubqueryExpr),
     /// `*ast.CompareSubqueryExpr`（`expr op ANY|SOME|ALL (SELECT …)`）
@@ -2190,6 +2466,33 @@ pub struct PatternLikeOrIlikeExpr {
     /// `IsLike bool`（`LIKE` 为 `true`，`ILIKE` 为 `false`）。
     pub is_like: bool,
     /// 表达式起始字节偏移（`@1.first`；TiDB 节点无此字段）。
+    pub offset: usize,
+}
+
+/// TiDB `ast.FulltextSearchModifier`（片 39；上游以位标志表示，
+/// `NaturalLanguageMode = 0`、`WithQueryExpansion`、`BooleanMode` 三个语义态）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FulltextSearchModifier {
+    /// `ast.FulltextSearchModifierNaturalLanguageMode`（缺省）
+    #[default]
+    NaturalLanguageMode,
+    /// `ast.FulltextSearchModifierWithQueryExpansion`（`WITH QUERY EXPANSION` /
+    /// `IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION`）
+    WithQueryExpansion,
+    /// `ast.FulltextSearchModifierBooleanMode`（`IN BOOLEAN MODE`）
+    BooleanMode,
+}
+
+/// TiDB `ast.MatchAgainst`（片 39：`MATCH (cols) AGAINST (expr [modifier])`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct MatchAgainst {
+    /// `ColumnNames []*ast.ColumnName`
+    pub column_names: Vec<ColumnName>,
+    /// `Against ast.ExprNode`
+    pub against: Box<Expr>,
+    /// `Modifier FulltextSearchModifier`
+    pub modifier: FulltextSearchModifier,
+    /// `MATCH` 关键字起始字节偏移（TiDB 节点无此字段）。
     pub offset: usize,
 }
 
@@ -2780,6 +3083,20 @@ pub enum Item {
     /// 第十九片：`ast.PartitionDefinitionClauseIn{Values [][]ExprNode}` 的
     /// 中间载荷（`PartDefValuesOpt` 的 `VALUES IN` 臂；RowExpr 已解包）。
     PartitionIn(Vec<Vec<Expr>>),
+    /// 片 39：`*ast.ShowStmt`（`ShowTargetFilterable` 与 `ShowStmt` 动作间）。
+    ShowStmt(ShowStmt),
+    /// 片 39：`*auth.UserIdentity`（`Username` 规则）。
+    UserIdentity(UserIdentity),
+    /// 片 39：`*auth.RoleIdentity`（`Rolename` / `RolenameComposed` 规则）。
+    RoleIdentity(RoleIdentity),
+    /// 片 39：`[]*auth.RoleIdentity`（`RolenameList` / `UsingRoles`）。
+    RoleIdentities(Vec<RoleIdentity>),
+    /// 片 39：`ast.ProfileType*`（`ShowProfileType` 规则）。
+    ProfileType(ProfileType),
+    /// 片 39：`[]int`（`ShowProfileTypes` / `ShowProfileTypesOpt`）。
+    ProfileTypes(Vec<ProfileType>),
+    /// 片 39：`ast.FulltextSearchModifier`（`FulltextSearchModifierOpt`）。
+    FulltextSearchModifier(FulltextSearchModifier),
 }
 
 impl Item {
@@ -3402,6 +3719,144 @@ impl Item {
     pub fn into_common_table_expr(self) -> Option<CommonTableExpression> {
         match self {
             Item::CommonTableExpr(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// 片 39：`*ast.ShowStmt`。
+    #[inline]
+    pub fn into_show_stmt(self) -> Option<ShowStmt> {
+        match self {
+            Item::ShowStmt(s) => Some(s),
+            _ => None,
+        }
+    }
+    /// 片 39：`*auth.UserIdentity`。
+    #[inline]
+    pub fn into_user_identity(self) -> Option<UserIdentity> {
+        match self {
+            Item::UserIdentity(u) => Some(u),
+            _ => None,
+        }
+    }
+    /// 片 39：`*auth.RoleIdentity`。
+    #[inline]
+    pub fn into_role_identity(self) -> Option<RoleIdentity> {
+        match self {
+            Item::RoleIdentity(r) => Some(r),
+            _ => None,
+        }
+    }
+    /// 片 39：`[]*auth.RoleIdentity`。
+    #[inline]
+    pub fn into_role_identities(self) -> Option<Vec<RoleIdentity>> {
+        match self {
+            Item::RoleIdentities(r) => Some(r),
+            _ => None,
+        }
+    }
+    /// 片 39：`ast.ProfileType*`。
+    #[inline]
+    pub fn into_profile_type(self) -> Option<ProfileType> {
+        match self {
+            Item::ProfileType(p) => Some(p),
+            _ => None,
+        }
+    }
+    /// 片 39：`[]int`（`ShowProfileTypes`）。
+    #[inline]
+    pub fn into_profile_types(self) -> Option<Vec<ProfileType>> {
+        match self {
+            Item::ProfileTypes(p) => Some(p),
+            _ => None,
+        }
+    }
+    /// 片 39：`*ast.ShowStmt`（取走）。
+    #[inline]
+    pub fn take_show_stmt(&mut self) -> Option<ShowStmt> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ShowStmt(s) => Some(s),
+            _ => None,
+        }
+    }
+    /// 片 39：`*auth.UserIdentity`（取走）。
+    #[inline]
+    pub fn take_user_identity(&mut self) -> Option<UserIdentity> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::UserIdentity(u) => Some(u),
+            _ => None,
+        }
+    }
+    /// 片 39：`*auth.RoleIdentity`（取走）。
+    #[inline]
+    pub fn take_role_identity(&mut self) -> Option<RoleIdentity> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::RoleIdentity(r) => Some(r),
+            _ => None,
+        }
+    }
+    /// 片 39：`[]*auth.RoleIdentity`（取走）。
+    #[inline]
+    pub fn take_role_identities(&mut self) -> Option<Vec<RoleIdentity>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::RoleIdentities(r) => Some(r),
+            _ => None,
+        }
+    }
+    /// 片 39：`UsingRoles`（`Empty` → 空列表；其它载荷拒绝）。
+    #[inline]
+    pub fn take_role_identities_opt(&mut self) -> Option<Vec<RoleIdentity>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Empty => Some(Vec::new()),
+            Item::RoleIdentities(r) => Some(r),
+            _ => None,
+        }
+    }
+    /// 片 39：`ast.ProfileType*`（取走）。
+    #[inline]
+    pub fn take_profile_type(&mut self) -> Option<ProfileType> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ProfileType(p) => Some(p),
+            _ => None,
+        }
+    }
+    /// 片 39：`[]int`（取走）。
+    #[inline]
+    pub fn take_profile_types(&mut self) -> Option<Vec<ProfileType>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::ProfileTypes(p) => Some(p),
+            _ => None,
+        }
+    }
+    /// 片 39：`ShowProfileTypesOpt`（`Empty` → 空列表；其它载荷拒绝）。
+    #[inline]
+    pub fn take_profile_types_opt(&mut self) -> Option<Vec<ProfileType>> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Empty => Some(Vec::new()),
+            Item::ProfileTypes(p) => Some(p),
+            _ => None,
+        }
+    }
+    /// 片 39：`*ast.Limit`（空洞 → `None`）。
+    #[inline]
+    pub fn take_limit(&mut self) -> Option<Limit> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::Limit(l) => Some(l),
+            _ => None,
+        }
+    }
+    /// 片 39：`ast.FulltextSearchModifier`（取走）。
+    #[inline]
+    pub fn take_fulltext_search_modifier(&mut self) -> Option<FulltextSearchModifier> {
+        match std::mem::replace(self, Item::Empty) {
+            Item::FulltextSearchModifier(m) => Some(m),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn into_fulltext_search_modifier(self) -> Option<FulltextSearchModifier> {
+        match self {
+            Item::FulltextSearchModifier(m) => Some(m),
             _ => None,
         }
     }

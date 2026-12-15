@@ -550,9 +550,15 @@ fn kept_rejections_with_spans() {
     syntax_error("CREATE TABLE t (a INT) SHARD_ROW_ID_BITS = 4", 23, 40);
     // TTL 未词法化（TiDB 专有）→ 语法错误；TableOption 的 TTL 拒绝臂为防线。
     syntax_error("CREATE TABLE t (a INT) TTL = c + INTERVAL 1 DAY", 23, 26);
-    // 上游解析照记的修饰（CHECKSUM/CONNECTION 等）保持拒绝——CONNECTION
-    // 未词法化 → 语法错误（TableOption 的 CONNECTION 拒绝臂为防线）。
-    syntax_error("CREATE TABLE t (a INT) CONNECTION = 'x'", 23, 33);
+    // 上游解析照记的修饰（CHECKSUM/CONNECTION 等）保持拒绝。片 39 起
+    // CONNECTION 为 `EXPLAIN FOR CONNECTION` 词法化，故命中 TableOption 的
+    // CONNECTION 显式拒绝臂（Unsupported，不再是语法错误）。
+    unsupported(
+        "CREATE TABLE t (a INT) CONNECTION = 'x'",
+        "CONNECTION table option",
+        23,
+        33,
+    );
     // ALTER TABLE 重分区/管理剩余：REORGANIZE / REMOVE PARTITIONING /
     // CHECK / IMPORT|DISCARD [PARTITION] TABLESPACE / FIRST|LAST PARTITION。
     unsupported(
@@ -603,11 +609,13 @@ fn kept_rejections_with_spans() {
         54,
     );
     // UPDATE INDEXES / SET TIFLASH。
-    // UPDATE INDEXES 未词法化 → 语法错误；PartitionOpt 的拒绝臂为防线。
-    syntax_error(
+    // 片 39 起 INDEXES 为 `SHOW INDEXES` 词法化，`UPDATE INDEXES` 命中
+    // PartitionOpt 的显式拒绝臂（Unsupported；MySQL 26.10 同为 1064 拒绝）。
+    unsupported(
         "CREATE TABLE t (a INT) PARTITION BY HASH (a) UPDATE INDEXES (i LOCAL)",
-        52,
-        59,
+        "UPDATE INDEXES",
+        45,
+        51,
     );
     // TIFLASH 未词法化（TiDB 专有）→ 语法错误；SetTiFlash 拒绝臂为防线。
     syntax_error("ALTER TABLE t SET TIFLASH REPLICA 1", 18, 25);

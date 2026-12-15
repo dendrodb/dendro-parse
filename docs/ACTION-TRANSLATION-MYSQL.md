@@ -169,18 +169,20 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
 
 - bison：`/usr/local/bison-fork/bin/bison`（`dendrodb/bison` `feat/lalr1-rust`，
   `3.8.2.3-7434-dirty`）。
-- 同路径连续两次生成 **sha256 相同**（片 38 实测）：
-  `12a10036098633352e165df921a65726d5c7af076cd0f538c86cfee291202103`，
-  生成物 **142,742 行**，`grep -c "TODO(adapt)"` = **1,071**，
-  `grep -c "yyerror("` = **800**（带 `unsupported: ` 前缀 **765**）；
+- 同路径连续两次生成 **sha256 相同**（片 39 实测）：
+  `ba0dc54f594c4079a0b0d20f263975b726e1def10736bfc85c96eca109f33f9d`，
+  生成物 **143,859 行**，`grep -c "TODO(adapt)"` = **944**（grammar 945），
+  `grep -c "yyerror("` = **877**（带 `unsupported: ` 前缀 **802**）；
   PA9 起生成物为每臂 `fn yyaction_N` 子函数形态，`grep -c '^fn yyaction_'`
-  = **2,002**（无 `=> { //` 行）。片 38 变动：`TODO(adapt)` 1,083 → 1,071
-  （−12：DATE_ADD/ADDDATE/SUBDATE 3 臂、TextString/TextStringList 4 臂、
-  BitValueType 1 臂、OptVectorElementType 相关/类型桩等），新增 4 条产生式
-  （`UdfExpr` ×3、`UdfExprList` ×2 中空表新臂 + `ViewCheckOption` WITH CHECK
-  OPTION 1 臂 → 规则数 +6、动作子函数 1,997 → **2,002**，−2 删除 fullJoin
-  两臂 + 7 新动作臂）；grammar `yyerror(` 784 → **798**。历史基线：
-  片 37 为 141,991 行 / sha256 `4b97c182…` / 1,083 / 784 / 1,997。
+  = **2,003**（`=> Some(yyaction_` 分派 2,003；无 `=> { //` 行）。片 39
+  变动：`TODO(adapt)` 1,071 → 944（−127：Show/Explain 族 106 桩 +
+  `ExplainableStmt: SubSelect`、`Int64Num`、`Username`/`Rolename*`、
+  `FulltextSearchModifierOpt`、`FunctionNameOptionalBraces`、`UpdateIndexesOpt`
+  等同族/helper 21 桩）；新增 1 条产生式（`ExplainFormatType: Identifier`）
+  与 1 个动作子函数（`ExplainFormatType: "ROW"` 拒绝臂）；grammar
+  `yyerror(` 798 → **875**。历史基线：片 38 为 142,742 行 / sha256
+  `12a10036…` / 1,071 / 800 / 2,002；片 37 为 141,991 行 / sha256
+  `4b97c182…` / 1,083 / 784 / 1,997。
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -1427,6 +1429,81 @@ fullJoin 规则；生成物 `yyerror(` 800，`unsupported: ` 前缀 765）；纯
 --no-fail-fast'` **85 套件 + doc-tests（86 测试目标）全绿：885 通过 / 0 失败 /
 17 ignored**；`my_oracle_align` 输出本仓缺口=0、硬错位=0、mismatch=0。
 
+### 3.21 诊断/元语句族片（2026-12-16 第三十九片，regress gap 890 → 457）
+
+片 39 把 `tests/corpus/my_regress_sample.json`（MySQL 26.10 mysql-test 9 文件
+4,557 条）中语句首词为 `EXPLAIN`（234）、`DESCRIBE`（12）、`DESC`（6）、
+`SHOW`（167）的 **419 条**诊断/描述类语句全部从本仓 Syntax 拒绝转为解析
+接受；另顺手修复两处直接来自 EXPLAIN regress 行的 SELECT 小项
+（`SELECT STRAIGHT_JOIN` 选项、`MATCH … AGAINST` 全文谓词），合计消除
+**433** 条 regress 缺口（419 诊断 + 14 同族小项）。对齐终态：
+
+- `my_regress_align`：total=4,557，双接受 3,631 → **4,064**，双拒绝 36
+  （generic=36 / exact=0 / mismatch=0），prepare-valid=0，**本仓缺口
+  890 → 457**（EXPLAIN/DESCRIBE/DESC/SHOW 四类均 **0**），**硬错位=0**；
+- `my_oracle_align` 不变：total=667，双接受=629，双拒绝=35
+  （generic=35 / exact=0 / mismatch=0），prepare-valid=3（接受 3 / 缺口 0），
+  本仓缺口=0，硬错位=0；
+- `my_corpus`：667 distinct，checked=630，gaps=37（快照未变）；
+- `spec_mysql_alignment`：rows=5,224，raw_syntax=71，prepared=3，
+  exact=0，generic=71，mismatch=0。
+
+MySQL 26.10 行为边界全部经 `scripts/mysql-probe.sh`（mysql:latest =
+26.10.0）逐族探针确认；只读参考 MySQL 官方 `sql/sql_yacc.yy` 的行为，不
+复制 GPLv2 产生式；语法保持 TiDB v8.5 派生。
+
+| 族 | MySQL 26.10 探针边界 | 本片实现（parser_adapt.y / lexer / ast / unparse） |
+|---|---|---|
+| EXPLAIN 格式/ANALYZE（含 FORMAT=tree） | `FORMAT=TREE`/`JSON`/`TRADITIONAL`、`FORMAT='tree'`/`"TREE"` 接受；`FORMAT=ROW` 为 1064（`near 'ROW SELECT 1'`）；`FORMAT='ROW'` 语法接受（运行期 1791 Unknown format）；`FORMAT=DOT/BRIEF/VERBOSE/TRUE_CARD_COST/TIDB_JSON/foo` 语法接受（运行期 1791）；`EXPLAIN ANALYZE SELECT/UPDATE/DELETE/INSERT` 接受；`ANALYZE FORMAT=TREE/JSON` 接受；`ANALYZE FORMAT=TRADITIONAL` 为 1235；`FORMAT=TREE ANALYZE` 是 1064 | `ExplainStmt` 11 臂全直译：`EXPLAIN`/`DESCRIBE`/`DESC` 均可作 `ExplainSym`；`FORMAT=stringLit`/`ExplainFormatType` 两路接受，`ExplainFormatType` 追加 `Identifier`（覆盖裸 `TREE`/未知格式名）并保留 `ROW` 规则且显式 `yyerror`（Syntax，对齐 1064）；`ANALYZE` 规则按上游顺序（ANALYZE 在 FORMAT 前）；`ExplainStmt.format` 统一大写（`'tree'`→`TREE`，`ROW` 保留字符串拼写）；canonical 缺省 `"row"` 省略 FORMAT，非 `"row"` 输出 `FORMAT=<ident 或 'quoted'>` |
+| EXPLAIN FOR [FORMAT=…] CONNECTION | `EXPLAIN FOR CONNECTION id`、`FORMAT=JSON/TREE/foo FOR CONNECTION id` 接受（运行期 1094/1791）；`EXPLAIN FOR CONNECTION 1 FORMAT=JSON` 是 1064 | 3 个 `ExplainForStmt` 臂直译（`connection_id: u64`、`format`、`offset`）；`Statement::ExplainFor`；canonical `EXPLAIN [FORMAT=…] FOR CONNECTION id` |
+| EXPLAIN 可解释语句 / `DESCRIBE\|DESC tbl [col]` | `EXPLAIN SELECT/UPDATE/DELETE/INSERT/REPLACE`（含 UNION、括号 SELECT）、`DESCRIBE/DESC SELECT 1` 接受；`EXPLAIN ALTER TABLE …`/`EXPLAIN ANALYZE ALTER TABLE` 为 1064；`EXPLAIN tbl [col]`/`DESCRIBE tbl [col]`/`DESC tbl [col]`（含 `db.tbl`）接受；`EXPLAIN FORMAT=TREE` 缺语句为 1064 | 11 臂全直译：`ExplainSym TableName [ColumnName]` 构造 `Explain(Show(ShowColumns))`（`format=""`）；`ExplainSym ExplainableStmt` 校验 `Statement::is_explainable_mysql()`（仅 Select/SetOpr/Insert/Update/Delete/Replace）否则 Syntax；`ExplainableStmt: SubSelect` 由 TODO 桩直译为 `SubqueryExpr`→Select/SetOpr 并置 `is_in_braces=true`；canonical 表形态统一 `EXPLAIN [tbl [col]]`，`DESCRIBE`/`DESC` 归一 `EXPLAIN`；`EXPLAIN FORMAT='ROW' SELECT 1` 保留 `FORMAT='ROW'` 以可再解析 |
+| SHOW 目标族（TABLES/COLUMNS/FIELDS/INDEX/KEYS/CREATE/DATABASES/STATUS/VARIABLES/WARNINGS/ERRORS/ENGINES/PROCESSLIST/GRANTS/PROFILE/USER/PROCEDURE…） | `SHOW [FULL] TABLES [FROM\|IN db] [LIKE\|WHERE]`；`SHOW [EXTENDED][FULL] COLUMNS/FIELDS FROM tbl [FROM db]`；`SHOW INDEXES/KEYS FROM [db.]tbl`；`SHOW CREATE TABLE/VIEW/DATABASE [IF NOT EXISTS]`（`SCHEMA` 同义）；`SHOW DATABASES/SCHEMAS [LIKE\|WHERE]`；`SHOW [GLOBAL\|SESSION] STATUS/VARIABLES`；`SHOW [COUNT(*)] WARNINGS/ERRORS`；`SHOW [FULL] PROCESSLIST`；`SHOW GRANTS [FOR user [USING role,…]]`；`SHOW CREATE USER/PROCEDURE`；`SHOW PROFILE [type,…] [FOR QUERY n] [LIMIT …]`；`SHOW EVENTS/TRIGGERS/TABLE STATUS/OPEN TABLES/COLLATION/CHARSET/CHARACTER SET/PLUGINS/PROCEDURE STATUS/FUNCTION STATUS/PRIVILEGES`；`SHOW BINARY LOG STATUS`/`REPLICA STATUS` 接受 | 24 个 `ShowStmt` 臂 + 41 个 `ShowTargetFilterable` 臂 + `ShowLikeOrWhereOpt`/`GlobalScope`/`OptFull`/`ShowDatabaseNameOpt`/`ShowTableAliasOpt`/`ShowProfile*`/`UsingRoles` 全直译；新增 AST `ShowStmt`（字段镜像上游 `Tp/DBName/Table/Column/IndexName/Flag/Full/Extended/GlobalScope/CountWarningsOrErrors/Pattern/Where/User/Roles/IfNotExists/ShowProfileTypes/ShowProfileArgs/ShowProfileLimit/ImportJobID/Procedure/ResourceGroupName/Partition` + `offset`）、`ShowStmtType`、`ProfileType`、`UserIdentity`/`RoleIdentity` |`Statement::Show`；`SCHEMA/SCHEMAS` 词法映射到 `database/databases` token；`Username`/`Rolename*` 规则直译（`'u'@'h'`、`u@h`、`CURRENT_USER[()]`） |
+| SHOW 过滤/拒绝面 | 过滤探针：`DATABASES/SCHEMAS`、`CHARSET/CHARACTER SET`、`COLLATION`、`TABLES`、`OPEN TABLES`、`TABLE STATUS`、`COLUMNS/FIELDS`、`TRIGGERS`、`EVENTS`、`PROCEDURE/FUNCTION STATUS`、`VARIABLES`、`STATUS` 接受 LIKE/WHERE；`INDEX` 接受 WHERE、拒绝 LIKE（1064）；`ENGINES`/`PLUGINS`/`WARNINGS`/`ERRORS` 拒绝 LIKE/WHERE（1064）；`MASTER STATUS`/`SLAVE STATUS`/`PLUGIN` 单数/`ANALYZE STATUS`/`CREATE SEQUENCE` 是 1064；`SHOW TABLES foo`/不完整语句 1064 | `ShowStmt` 动作按目标校验过滤矩阵（越界报 Syntax）；TiDB 专有 `ShowTargetFilterable` 臂（CONFIG/STATS_*/BACKUPS/RESTORES/PLACEMENT/IMPORT/BINDINGS/…）与 `ShowPlacementTarget` 3 臂显式拒绝（Syntax/Unsupported）；`MASTER`/`SLAVE`/`PLUGIN`/`ANALYZE STATUS`/`SHOW CREATE SEQUENCE` 等保持 Syntax；`SHOW PLACEMENT` 仍由词法双词前缀 Unsupported；不完整语句 span 精确 |
+| 同族小项（EXPLAIN 样本内 SELECT 语法） | `SELECT STRAIGHT_JOIN` 选项、`MATCH (cols) AGAINST (expr [IN BOOLEAN MODE\|WITH QUERY EXPANSION\|IN NATURAL LANGUAGE MODE [WITH QUERY EXPANSION]])`、`SUBSTRING(x FROM a FOR b)` 等 MySQL 26.10 语法接受；`SELECT STRAIGHT_JOIN FROM t` 等按既有 SELECT 规则 | `SelectStmtOpts` 增 `straight_join` 字段（合并/`SELECT` canonical 前缀）；`SimpleExpr: MATCH … AGAINST` + `FulltextSearchModifierOpt` 5 臂直译（`Expr::MatchAgainst{column_names,against,modifier,offset}`）；`FunctionCallKeyword` 白名单扩到 `DATABASE/FORMAT/LOG/COLLATION/USER`、`FunctionNameOptionalBraces OptionalBraces` 直译（避免关键字词法化回归）；`UpdateIndexesOpt` 非空臂显式拒绝（`INDEXES` 词法化后可达，MySQL 1064） |
+
+**AST / canonical 细节**：
+
+- `Statement` 新增 `Explain(Box<ExplainStmt>)`、`ExplainFor(Box<ExplainForStmt>)`、
+  `Show(Box<ShowStmt>)`，均纳入 `Statement::is_parsed()`；`ExplainStmt{stmt:
+  Box<Statement>, format, analyze, offset}` 与 `ExplainForStmt{format,
+  connection_id, offset}` 镜像上游字段；`ShowStmt.offset`/`Explain*.offset`
+  为语句关键字起始字节偏移（TiDB 节点无），`ShowStmt.pattern` 的
+  `PatternLikeOrIlikeExpr` 用 `expr: Expr::Empty` 镜像上游 `Pattern` 的
+  `Expr == nil`（SHOW LIKE 过滤）；`ShowLikeOrWhereOpt` `LIKE` 的 `offset`
+  取 `LIKE` 关键字起点，`WHERE` 表达式 offset 沿用表达式规则。
+- `ShowStmt` 的 canonical：目标名统一大写；`FIELDS→COLUMNS`、`INDEXES/KEYS→
+  INDEX`、`SCHEMAS→DATABASES`、`CHARACTER SET/CHAR SET→CHARSET`、`SESSION`
+  作用域省略、`IN` 数据库来源归一 `FROM`、`CREATE SCHEMA→CREATE DATABASE`、
+  `SHOW DATABASES`/`SHOW TABLES` 等语法与 `FULL/EXTENDED/COUNT(*)/IF NOT
+  EXISTS` 修饰按字段重建；`SHOW GRANTS` 用户名/主机按需引用（`'u'@'h'`），
+  `CURRENT_USER` 省略括号；`SHOW PROFILE` 类型按规范拼写（`BLOCK IO`/
+  `CONTEXT SWITCHES`/`PAGE FAULTS`）并用 `FOR QUERY n`/`LIMIT` 重建。
+- `MatchAgainst` canonical `MATCH (cols) AGAINST (expr [modifier])`（modifier
+  位于 `AGAINST (…)` 内，与语法一致；`IN NATURAL LANGUAGE MODE WITH QUERY
+  EXPANSION` 与 `WITH QUERY EXPANSION` 同 AST，canonical 后者）；
+  `SELECT STRAIGHT_JOIN` 选项输出在 `SELECT` 后、`DISTINCT/ALL` 前。
+- 显式拒绝：`ExplainStmt` 动作对 `AlterTableStmt`/非 MySQL 可解释语句报
+  Syntax；`ShowStmt` 过滤矩阵越界报 Syntax；`UpdateIndexesOpt` 非空臂报
+  Unsupported；`ExplainFormatType: ROW` 报 Syntax；TiDB 专有 Show 目标
+  （`SHOW CREATE SEQUENCE/PLACEMENT POLICY/RESOURCE GROUP`、`TABLE … REGIONS/
+  NEXT_ROW_ID`、`PLACEMENT FOR`、`BUILTINS`、`IMPORT JOB`、`STATS_*`、`CONFIG`、
+  `BINDINGS`、`SESSION_STATES`、`BACKUPS`、`RESTORES`、`PLACEMENT[ LABELS]`）
+  保持拒绝（词法未映射者先得 Syntax，已词法化者显式拒绝）。`SHOW MASTER
+  STATUS`/`SLAVE STATUS`/`PLUGIN` 等 MySQL 26.10 已移除形态保持 Syntax。
+- 词法副作用修复（保持既有接受面）：`DATABASE/FORMAT/LOG/COLLATION/USER/
+  CURRENT_USER` 被词法化为关键字后，`SELECT DATABASE()` 等关键字函数名经
+  `FunctionCallKeyword` 白名单/`FunctionNameOptionalBraces` 继续接受（canonical
+  `DATABASE()`/`CURRENT_USER()`）；`DATABASE`/`SCHEMA`/`DATABASES` 为 MySQL
+  保留字，裸列名仍拒绝（探针 1064）；其余新映射非保留字经 `Identifier`
+  可裸写/反引号 canonical 稳定；`SELECT 1 FOR UPDATE` 仍显式拒绝（既有
+  SelectLockOpt 臂），`WHERE` 过滤收窄见上。
+- 未决/后续：`SHOW WARNINGS/ERRORS LIMIT n`（MySQL 接受，TiDB ShowStmt
+  无此产生式）、`SHOW CREATE FUNCTION/TRIGGER/EVENT`、`SHOW BINARY LOGS/
+  BINLOG EVENTS/RELAYLOG EVENTS/ENGINE … STATUS` 等 TiDB v8.5 ShowStmt
+  规则族之外的 MySQL 形态未扩面（regress 样本无）；`EXPLAIN FOR SCHEMA …
+  FOR QUERY`（MySQL 8.0.32+）与 `EXPLAIN FORMAT=TREE ANALYZE` 仍 Syntax
+  拒绝；其余 SELECT/EXECUTE/PREPARE/ANALYZE/FLUSH 等语句族缺口保留。
+
 ## 4. 已直译账本（590 臂 = 上片 539 + DDL 剩余 + 变量/参数片 51）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
@@ -2167,7 +2244,41 @@ DML/查询杂项片：19 条原纯拒绝臂与 6 个原 `TODO(adapt)` 桩转直�
 
 （注：行号为生成物 `// ...: <规则>` 注释附近可核；新规则追加在文件末尾以保持上片 yyn 稳定；fullJoin 两条旧规则已删除。）
 
-## 5. 显式拒绝臂（151 臂）
+### 4.39 片 39 新增/改动规则（yyn 取生成物动作分派注释 = `=> Some(yyaction_N)`）
+
+| yyn | 产生式 / 规则族 | 臂数 | 说明 |
+|---|---|---|---|
+| 570–580 | `ExplainStmt` 11 臂 | 11 | 全直译：TableName/TableName+ColumnName→Explain(ShowColumns)、ExplainableStmt、FOR CONNECTION ×3、FORMAT=stringLit ×3、FORMAT=ExplainFormatType ×2、ANALYZE ×3 |
+| 583 | `ExplainFormatType: "ROW"` | 1 | 显式 Syntax 拒绝（MySQL 26.10 FORMAT=ROW 1064）；另追加无动作 `ExplainFormatType: Identifier` 产生式（接受 TREE/未知格式名） |
+| 675 | `Expression: "MATCH" '(' ColumnNameList ')' "AGAINST" '(' BitExpr FulltextSearchModifierOpt ')'` | 1 | 原纯拒绝臂转直译 `Expr::MatchAgainst` |
+| 684–688 | `FulltextSearchModifierOpt` 5 臂 | 5 | `%empty`/NATURAL/BOOLEAN/WITH QUERY EXPANSION 直译 |
+| 661 | `Int64Num: NUM` | 1 | 直译 `Item::Int`（SHOW PROFILE FOR QUERY 依赖） |
+| 1865 | `SelectStmtOpt: "STRAIGHT_JOIN"` | 1 | 原纯拒绝臂转直译（`SelectStmtOpts.straight_join`） |
+| 1868 | `SelectStmtOptsList: … SelectStmtOpt` | 1 | 合并 `straight_join` |
+| 1523 | `FunctionCallKeyword: FunctionNameConflict '(' ExpressionListOpt ')'` | 1 | 白名单扩至 DATABASE/FORMAT/LOG/COLLATION/USER（词法化后保持函数接受） |
+| 1525 | `FunctionCallKeyword: FunctionNameOptionalBraces OptionalBraces` | 1 | 直译 `CURRENT_USER`（含无括号/`()`） |
+| 1976–1979, 1987–1994, 2087–2088 | `Username` 4 + `RolenameComposed`/`RolenameWithoutIdent`/`Rolename`/`RolenameList` 8 + `UsingRoles` 2 | 14 | SHOW CREATE USER/GRANTS/`USING` 载荷（`UserIdentity`/`RoleIdentity`） |
+| 2045–2068 | `ShowStmt` 24 臂 | 24 | 目标族 + `CREATE TABLE/VIEW/DATABASE/USER/PROCEDURE`、GRANTS、BINARY LOG/REPLICA STATUS、PROCESSLIST、PROFILES/PROFILE、PRIVILEGES；TiDB 专有 10 臂显式拒绝 |
+| 2069–2071 | `ShowPlacementTarget` 3 臂 | 3 | TiDB 专有：显式拒绝 |
+| 2072, 2074–2084 | `ShowProfileTypesOpt` 1 + `ShowProfileTypes` 2 + `ShowProfileType` 9 | 12 | `SHOW PROFILE` 类型列表直译（`ProfileType`） |
+| 2085–2086 | `ShowProfileArgsOpt` 2 臂 | 2 | `FOR QUERY n` / 空 |
+| 2094–2134 | `ShowTargetFilterable` 41 臂 | 41 | 22 个 MySQL 目标直译 + 19 个 TiDB 专有/MySQL 拒绝目标显式拒绝（含 ANALYZE STATUS、MASTER STATUS 等） |
+| 2135–2137 | `ShowLikeOrWhereOpt` 3 臂 | 3 | 空 / `LIKE SimpleExpr`（构建 `PatternLikeOrIlikeExpr{expr: Empty}`）/ `WHERE Expression` |
+| 2138–2140 | `GlobalScope` 3 臂 | 3 | 空/SESSION→false，GLOBAL→true |
+| 2145–2146 | `OptFull` 2 臂 | 2 | 空→false，FULL→true |
+| 2147–2148 | `ShowDatabaseNameOpt` 2 臂 | 2 | 空串 / `FromOrIn DBName` |
+| 2149 | `ShowTableAliasOpt: FromOrIn TableName` | 1 | 直译 `Item::TableName` |
+| 2295 | `ExplainableStmt: SubSelect` | 1 | 直译：`SubqueryExpr`→Select/SetOpr 并置 `is_in_braces=true` |
+| 433 | `UpdateIndexesOpt: "UPDATE" "INDEXES" '(' UpdateIndexesList ')'` | 1 | 原 TODO 桩转 Unsupported（INDEXES 词法化后可达；MySQL 1064 拒绝） |
+
+无动作直通规则：`ExplainSym`、`ShowIndexKwd`、`FromOrIn`、`FieldsOrColumns`、
+`CharsetKw`（`%type <ident>` 默认整 union 克隆保留原文；`EXPLAIN`/`DESCRIBE`/
+`DESC` 与 `INDEX/INDEXES/KEYS` 等均为单 token alt）。新增/改动动作合计
+覆盖 127 个原 `TODO(adapt)` 桩 + 1 个原纯拒绝臂（`STRAIGHT_JOIN`）+ 1 个
+原纯拒绝臂（`MATCH … AGAINST`）+ `ExplainFormatType` ROW 新拒绝臂；纯拒绝
+动作函数 165 → 198（见 §5）。
+
+## 5. 显式拒绝臂（198 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -2202,6 +2313,19 @@ BIT/ENUM/SET/JSON/LONG/LONG VARCHAR/VECTOR/YEAR/LONG VARBINARY
 `unsupported:` 前缀；`LATERAL '(' TableRefs ')'` 保留 Syntax 纯拒绝）。
 新增/改动动作的防御性拒绝与语法拒绝均带精确 span，不静默。
 
+**第三十九片（诊断/元语句族）更新**：按生成物纯拒绝动作函数实测 165 →
+**198**（+33）：新增 34 臂（`ExplainFormatType: "ROW"` 1；
+`ShowStmt` TiDB 专有/MySQL 拒绝 10；`ShowTargetFilterable` 19；
+`ShowPlacementTarget` 3；`UpdateIndexesOpt` 1），移除
+`SelectStmtOpt: "STRAIGHT_JOIN"` 1（转直译）。新增拒绝臂中 MySQL 1064
+形态用 Syntax 消息（`You have an error in your SQL syntax` / `syntax error`）：
+`FORMAT=ROW`、`SHOW MASTER/SLAVE STATUS`、`SHOW ANALYZE STATUS`、
+`SHOW CREATE SEQUENCE`、`SHOW PLUGINS`/`PLUGIN`、TiDB 专有 Show 目标、
+过滤矩阵越界（ENGINES/PLUGINS/WARNINGS/ERRORS 拒 LIKE/WHERE；INDEX 拒
+LIKE）等；`SHOW PLACEMENT` 仍由词法双词前缀 Unsupported；
+`ShowPlacementTarget`/`UPDATE INDEXES` 为 Unsupported。表内 `SelectStmtOpt`
+行改为：其余 7 臂拒绝（`1857–1864`；`STRAIGHT_JOIN` 1865 已直译）。
+
 | LHS | 臂数 | yyn | 消息 |
 |---|---|---|---|
 | `Expression` | 3 | 669, 671, 674 | @var:= / XOR / MATCH…AGAINST（`IS TRUE|FALSE|UNKNOWN` 已直译） |
@@ -2219,7 +2343,7 @@ BIT/ENUM/SET/JSON/LONG/LONG VARCHAR/VECTOR/YEAR/LONG VARBINARY
 | `SelectStmt` | 1 | 1717 | `VALUES`（`FROM DUAL`/`TABLE` 已直译） |
 | `FunctionCallGeneric` | 1 | 1599 | `schema-qualified function call`（`Identifier '.' Identifier …`） |
 | ~~`SelectStmtFromDualTable`~~ | ~~1~~ | ~~1690~~ | ~~`SELECT … FROM DUAL`~~ → 直译（DUAL 不进 AST，canonical 省略） |
-| `SelectStmtOpt` | 8 | 1842, 1844–1850 | table hints / priority / SQL_* / STRAIGHT_JOIN（DISTINCT/ALL 已直译） |
+| `SelectStmtOpt` | 7 | 1857, 1859–1864 | table hints / priority / SQL_*/SQL_CALC_FOUND_ROWS（DISTINCT/ALL 1858 与 STRAIGHT_JOIN 1865 已直译） |
 | ~~`LimitOption`~~ | ~~1~~ | ~~1829~~ | ~~LIMIT parameter marker（`?`）~~ → 直译（`Limit.count/offset` 装 `ParamMarkerExpr`；`OptLeadLagInfo` 的 `?` 臂 1777 同片转直译） |
 | `SelectStmtLimit` | 1 | 1839 | FETCH FIRST/NEXT … ONLY |
 | `SelectLockOpt` | 8 | 1870–1877 | FOR UPDATE/SHARE / NOWAIT / WAIT / SKIP LOCKED / LOCK IN SHARE MODE |
@@ -2268,6 +2392,11 @@ BIT/ENUM/SET/JSON/LONG/LONG VARCHAR/VECTOR/YEAR/LONG VARBINARY
 | `DropIndexStmt` | 1 | 541 | DROP HYPO INDEX（DDL 剩余片自桩转拒绝；`HYPO` 未词法化，臂为防线） |
 | `SetStmt` | 9 | 1911–1919 | SET PASSWORD / PASSWORD FOR / GLOBAL\|SESSION\|(空) TRANSACTION / CONFIG ×2 / SESSION_STATES / RESOURCE GROUP（DDL 剩余片自桩转拒绝；arm1 `SET <VariableAssignmentList>` 已直译） |
 | `VariableAssignment` | 5 | 1954–1958 | SET NAMES ×3 形态 + NAMES DEFAULT + SET CHARACTER SET/CHARSET（上游 `ast.SetNames`/`ast.SetCharset` 特殊名不进本片 AST；DDL 剩余片自桩转拒绝） |
+| `ExplainFormatType` | 1 | 583 | `FORMAT=ROW`（MySQL 26.10 1064 Syntax；`FORMAT='ROW'` 字符串形态仍接受） |
+| `ShowStmt` | 10 | 2049–2051, 2053–2055, 2058, 2065–2067 | TiDB 专有 SHOW CREATE SEQUENCE/PLACEMENT POLICY/RESOURCE GROUP、TABLE … REGIONS/NEXT_ROW_ID、MASTER STATUS、BUILTINS、PLACEMENT FOR、IMPORT JOB（Syntax/Unsupported） |
+| `ShowTargetFilterable` | 19 | 2096, 2111, 2114, 2119–2134 | CONFIG/BINDINGS/BINDING_CACHE STATUS/SESSION_STATES/STATS_*/HISTOGRAMS_IN_FLIGHT/COLUMN_STATS_USAGE/ANALYZE STATUS/BACKUPS/RESTORES/PLACEMENT[ LABELS]/IMPORT JOBS（MySQL 26.10 拒绝或 TiDB 专有） |
+| `ShowPlacementTarget` | 3 | 2069–2071 | SHOW PLACEMENT FOR DATABASE/TABLE/PARTITION（TiDB 专有） |
+| `UpdateIndexesOpt` | 1 | 433 | 分区 `UPDATE INDEXES (…)`（INDEXES 词法化后可达；MySQL 1064 拒绝） |
 
 CASE/CAST 片新增 9 臂（`CastType` 7 + `ArrayKwdOpt` 1 + CAST 主臂 ARRAY 1），
 并把 CASE/CAST/CONVERT/`SimpleExpr: FunctionCallKeyword` 四臂转直译。
@@ -2438,6 +2567,17 @@ DDL 剩余 + 变量/参数片：144 臂 = 146 − 20（转直译：`PARTITION (�
 `TODO(adapt)` **1,071**（1,083 → −12）；生成物 `yyerror(` **800**
 （`unsupported: ` 前缀 765）；`yyaction_*` 动作子函数 **2,002**；grammar
 `yyerror(` **798**。历史统计中的 `1,997`/`1,083`/`784` 为片 37 口径。
+
+**片 39 实测（生成物口径）**：`parser_gen.rs` **143,859 行**，sha256
+`ba0dc54f594c4079a0b0d20f263975b726e1def10736bfc85c96eca109f33f9d`；
+`TODO(adapt)` **944**（1,071 → **−127**：Show/Explain 规则族 106 桩 +
+`ExplainableStmt: SubSelect`、`Int64Num`、`Username`/`Rolename*`、
+`FulltextSearchModifierOpt`、`FunctionNameOptionalBraces`、`UpdateIndexesOpt`
+21 桩）；生成物 `yyerror(` **877**（`unsupported: ` 前缀 **802**）；
+`yyaction_*` 动作子函数 **2,003**（`=> Some(yyaction_` 分派 2,003；新增
+1 条产生式/1 个动作子函数）；grammar `yyerror(` **875**；纯拒绝动作函数
+实测 165 → **198**（+33，见 §5）。历史统计中的 2,002/1,071/800/798 为
+片 38 口径。
 
 16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -2692,6 +2832,25 @@ DML 片把原本无动作的 `PriorityOpt: Priority` 与
 拒绝）。canonical `KEYWORDS` 反引号集合新增 `LONG`/`OPTION`/`CASCADED`；
 `fullJoin` 词法判定说明作废（见 §3.20）。
 
+**片 39 词法更新**：新增关键字映射——保留字
+`SHOW/EXPLAIN/DESCRIBE/ANALYZE/DATABASE/DATABASES/SCHEMA/SCHEMAS/CURRENT_USER/
+FOR/PROCEDURE`；UnReserved/NotKeywordToken `FORMAT/CONNECTION/GRANTS/PRIVILEGES/
+COLLATION/ENGINES/TABLES/OPEN/STATUS/INDEXES/KEYS/FIELDS/WARNINGS/ERRORS/
+VARIABLES/TRIGGERS/FUNCTION/EVENTS/PLUGINS/PROFILES/PROFILE/CPU/MEMORY/BLOCK/
+IO/CONTEXT/SWITCHES/PAGE/FAULTS/IPC/SWAPS/SOURCE/REPLICA/LOG/USER/EXTENDED/
+PROCESSLIST/QUERY/AGAINST/LANGUAGE/EXPANSION/MODE`。`SCHEMA/SCHEMAS` 按 TiDB
+scanner 语义映射到 `database/databases` token；`@` 在后一字符为引号且前一
+token 是字符串/标识符时作为独立 `'@'` 分隔符 token（`'u'@'h'`/`u@'h'`
+的 Username/Rolename 形态），`SELECT @'a b'` 仍按引号变量名 Unsupported。
+TiDB 专有 Show 目标（`STATS_*`/`PLACEMENT`/`BINDINGS`/`BINDING_CACHE`/
+`BUILTINS`/`CONFIG`/`BACKUPS`/`RESTORES`/`SEQUENCE`/`MASTER`/`SLAVE`/`IMPORT`
+等）不词法化，保持 MySQL 26.10 语法拒绝面。`DATABASE/FORMAT/LOG/COLLATION/
+USER/CURRENT_USER` 关键字函数名经 `FunctionCallKeyword` 白名单/
+`FunctionNameOptionalBraces` 保持 `DATABASE()`/`CURRENT_USER()` 等接受
+（canonical 裸写）；`ROW` 在 `FORMAT=ROW` 由语法拒绝，字符串
+`FORMAT='ROW'` 保留。canonical `KEYWORDS` 反引号集合同步扩充上述新映射词
+（以及 `DATABASE/SCHEMA/...` 保留字）。
+
 ## 8. unparse 覆盖矩阵（`my::unparse`）
 
 | AST 形态 | 重建 | 备注 |
@@ -2792,6 +2951,19 @@ DDL 类型 `ENUM/SET/JSON/BIT/YEAR/INT/VECTOR/LONG VARCHAR` canonical 输出，
 `LONG`/`LONG VARBINARY` 归一 `MEDIUMTEXT`/`MEDIUMBLOB`；VIEW
 `WITH CHECK OPTION` 归一 `WITH CASCADED CHECK OPTION`。
 
+**片 39 unparse 增量**：`ExplainStmt` 输出 `EXPLAIN [ANALYZE] [FORMAT=…]
+<stmt>`（FORMAT 在 ANALYZE 后；缺省 `"row"` 省略；可安全裸写的格式名
+直接输出，`ROW`/关键字/特殊字符回退单引号字符串）；`ExplainStmt` 内层
+`ShowColumns` 输出 `EXPLAIN tbl [col]`（`DESCRIBE`/`DESC` 归一为
+`EXPLAIN`）；`ExplainForStmt` 输出 `EXPLAIN [FORMAT=…] FOR CONNECTION id`；
+`ShowStmt` 输出各目标 canonical（`FIELDS→COLUMNS`、`KEYS/INDEXES→INDEX`、
+`SCHEMAS→DATABASES`、`CHARACTER SET→CHARSET`、`SESSION` 省略、`IN→FROM`、
+`CREATE SCHEMA→CREATE DATABASE`、`SHOW GRANTS` 用户/角色按需引用、
+`CURRENT_USER` 省略括号、`SHOW PROFILE` 类型/`FOR QUERY`/`LIMIT` 重建）
+并追加 `LIKE`/`WHERE` 过滤；`MatchAgainst` 输出 `MATCH (cols) AGAINST
+(expr [IN BOOLEAN MODE|WITH QUERY EXPANSION])`；`SelectStmtOpts.straight_join`
+输出 `SELECT STRAIGHT_JOIN [DISTINCT|ALL] …`。
+
 ## 9. 验证清单
 
 ```bash
@@ -2821,12 +2993,13 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_join_using_upsert'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_window_roundtrip'
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_arith_cast_roundtrip'
-bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_agg_join_rest_roundtrip'
+bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_agg_join_rest_roundtrip'
+bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_diag39_roundtrip'
 
-# 5) 账本核对
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 1,287
-grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 651（unsupported: 前缀 646）
-grep -cE '^\s+[0-9]+ => \{ //' src/dialect/my/parser_gen.rs  # 1,989
+# 5) 账本核对（片 39 后）
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 944
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 877（unsupported: 前缀 802）
+grep -c '^fn yyaction_' src/dialect/my/parser_gen.rs # 2,003
 sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
 ```
 
@@ -2841,6 +3014,22 @@ doc-tests（86 测试目标）全绿：885 通过 / 0 失败 / 17 ignored**。
 语料：`tests/corpus/my_compat.txt` 667 distinct，checked **630**，gaps **37**
 （`my_compat.gaps` 快照；22 条 oracle gap 全部解析接受，2 条 FULL JOIN
 原句按别名 canonical 进入 `not-canonical` gap）。
+
+2026-12-16 实测（片 39 后）：新增 `my_diag39_roundtrip` 8 例（含 419 条
+regress 诊断行 canonical 往返稳定、AST 形状/offset、MySQL 拒绝面 span、
+关键字函数白名单回归、同族小项）；`my_regress_align`：total=4557 / 双接受
+4064 / 双拒绝 36（generic=36 exact=0 mismatch=0）/ 本仓缺口 **457** /
+硬错位 0（诊断四类缺口 0）；`my_oracle_align`：total=667 / 双接受 629 /
+双拒绝 35 / prepare-valid 3 / 本仓缺口 0 / 硬错位 0；`my_corpus` 667
+distinct checked 630 / gaps 37；`spec_mysql_alignment` 5,224 行 全绿。
+生成物 **143,859 行**，sha256
+`ba0dc54f594c4079a0b0d20f263975b726e1def10736bfc85c96eca109f33f9d`
+（`scripts/regen.sh --check my` 字节一致）；`TODO(adapt)` 1,071 → **944**，
+生成物 `yyerror(` 800 → **877**（`unsupported: ` 前缀 765 → **802**），
+`yyaction_*` 2,002 → **2,003**，纯拒绝动作函数 165 → **198**。
+全量门禁 `bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p
+dendro-parse --no-fail-fast'` **89 个测试目标（88 个 Running + doc-tests）
+全绿：897 通过 / 0 失败 / 17 ignored**。
 
 ## 10. 下一片建议与阻塞
 

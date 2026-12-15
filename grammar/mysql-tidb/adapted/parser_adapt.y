@@ -8077,7 +8077,11 @@ UpdateIndexesOpt:
 
 // C: 		$$ = $4
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 39：INDEXES 因 `SHOW INDEXES` 词法化后该臂才可达；MySQL 26.10 对
+// `UPDATE INDEXES (…)` 报 1064（探针确认），显式拒绝（不静默丢分区选项）。
+yyerror(&@1, "unsupported: UPDATE INDEXES");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 
 SubPartitionMethod:
@@ -10319,7 +10323,26 @@ ExplainStmt:
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl = match yyframe[(2) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@2, "unsupported: EXPLAIN table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let v_show = ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowColumns,
+    table: Some(v_tbl),
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+};
+$$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
+    stmt: Box::new(ast::Statement::Show(Box::new(v_show))),
+    format: String::new(),
+    analyze: false,
+    offset: @1.first,
+}));
 }
 |	ExplainSym TableName ColumnName
 	{
@@ -10332,7 +10355,35 @@ ExplainStmt:
 // C: 			},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl = match yyframe[(2) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@2, "unsupported: EXPLAIN table name");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let v_col = match yyframe[(3) - 1].take_column_name() {
+    Some(c) => c,
+    None => {
+        yyerror(&@3, "unsupported: EXPLAIN column name");
+        YYERROR();
+        ast::ColumnName::default()
+    }
+};
+let v_show = ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowColumns,
+    table: Some(v_tbl),
+    column: Some(v_col),
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+};
+$$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
+    stmt: Box::new(ast::Statement::Show(Box::new(v_show))),
+    format: String::new(),
+    analyze: false,
+    offset: @1.first,
+}));
 }
 |	ExplainSym ExplainableStmt
 	{
@@ -10342,7 +10393,17 @@ ExplainStmt:
 // C: 			Format: "row",
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_inner: ast::Statement = $2;
+if !v_inner.is_explainable_mysql() {
+    yyerror(&@2, "EXPLAIN of this statement form is not allowed by MySQL syntax");
+    YYERROR();
+}
+$$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
+    stmt: Box::new(v_inner),
+    format: "row".to_string(),
+    analyze: false,
+    offset: @1.first,
+}));
 }
 |	ExplainSym "FOR" "CONNECTION" NUM
 	{
@@ -10352,7 +10413,19 @@ ExplainStmt:
 // C: 			ConnectionID: getUint64FromNUM($4),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_id = match yyframe[(4) - 1].take_int() {
+    Some(n) if n >= 0 => n as u64,
+    _ => {
+        yyerror(&@4, "unsupported: EXPLAIN FOR CONNECTION id");
+        YYERROR();
+        0
+    }
+};
+$$ = ast::Statement::ExplainFor(Box::new(ast::ExplainForStmt {
+    format: "row".to_string(),
+    connection_id: v_id,
+    offset: @1.first,
+}));
 }
 |	ExplainSym "FORMAT" "=" stringLit "FOR" "CONNECTION" NUM
 	{
@@ -10362,7 +10435,20 @@ ExplainStmt:
 // C: 			ConnectionID: getUint64FromNUM($7),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fmt_raw: String = $4;
+let v_id = match yyframe[(7) - 1].take_int() {
+    Some(n) if n >= 0 => n as u64,
+    _ => {
+        yyerror(&@7, "unsupported: EXPLAIN FOR CONNECTION id");
+        YYERROR();
+        0
+    }
+};
+$$ = ast::Statement::ExplainFor(Box::new(ast::ExplainForStmt {
+    format: ast::normalize_explain_format(&v_fmt_raw),
+    connection_id: v_id,
+    offset: @1.first,
+}));
 }
 |	ExplainSym "FORMAT" "=" stringLit ExplainableStmt
 	{
@@ -10372,7 +10458,18 @@ ExplainStmt:
 // C: 			Format: $4,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fmt_raw: String = $4;
+let v_inner: ast::Statement = $5;
+if !v_inner.is_explainable_mysql() {
+    yyerror(&@5, "EXPLAIN of this statement form is not allowed by MySQL syntax");
+    YYERROR();
+}
+$$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
+    stmt: Box::new(v_inner),
+    format: ast::normalize_explain_format(&v_fmt_raw),
+    analyze: false,
+    offset: @1.first,
+}));
 }
 |	ExplainSym "FORMAT" "=" ExplainFormatType "FOR" "CONNECTION" NUM
 	{
@@ -10382,7 +10479,20 @@ ExplainStmt:
 // C: 			ConnectionID: getUint64FromNUM($7),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fmt_raw: String = $4;
+let v_id = match yyframe[(7) - 1].take_int() {
+    Some(n) if n >= 0 => n as u64,
+    _ => {
+        yyerror(&@7, "unsupported: EXPLAIN FOR CONNECTION id");
+        YYERROR();
+        0
+    }
+};
+$$ = ast::Statement::ExplainFor(Box::new(ast::ExplainForStmt {
+    format: ast::normalize_explain_format(&v_fmt_raw),
+    connection_id: v_id,
+    offset: @1.first,
+}));
 }
 |	ExplainSym "FORMAT" "=" ExplainFormatType ExplainableStmt
 	{
@@ -10392,7 +10502,18 @@ ExplainStmt:
 // C: 			Format: $4,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fmt_raw: String = $4;
+let v_inner: ast::Statement = $5;
+if !v_inner.is_explainable_mysql() {
+    yyerror(&@5, "EXPLAIN of this statement form is not allowed by MySQL syntax");
+    YYERROR();
+}
+$$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
+    stmt: Box::new(v_inner),
+    format: ast::normalize_explain_format(&v_fmt_raw),
+    analyze: false,
+    offset: @1.first,
+}));
 }
 |	ExplainSym "ANALYZE" ExplainableStmt
 	{
@@ -10403,7 +10524,17 @@ ExplainStmt:
 // C: 			Analyze: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_inner: ast::Statement = $3;
+if !v_inner.is_explainable_mysql() {
+    yyerror(&@3, "EXPLAIN of this statement form is not allowed by MySQL syntax");
+    YYERROR();
+}
+$$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
+    stmt: Box::new(v_inner),
+    format: "row".to_string(),
+    analyze: true,
+    offset: @1.first,
+}));
 }
 |	ExplainSym "ANALYZE" "FORMAT" "=" ExplainFormatType ExplainableStmt
 	{
@@ -10414,7 +10545,18 @@ ExplainStmt:
 // C: 			Analyze: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fmt_raw: String = $5;
+let v_inner: ast::Statement = $6;
+if !v_inner.is_explainable_mysql() {
+    yyerror(&@6, "EXPLAIN of this statement form is not allowed by MySQL syntax");
+    YYERROR();
+}
+$$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
+    stmt: Box::new(v_inner),
+    format: ast::normalize_explain_format(&v_fmt_raw),
+    analyze: true,
+    offset: @1.first,
+}));
 }
 |	ExplainSym "ANALYZE" "FORMAT" "=" stringLit ExplainableStmt
 	{
@@ -10425,18 +10567,39 @@ ExplainStmt:
 // C: 			Analyze: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_fmt_raw: String = $5;
+let v_inner: ast::Statement = $6;
+if !v_inner.is_explainable_mysql() {
+    yyerror(&@6, "EXPLAIN of this statement form is not allowed by MySQL syntax");
+    YYERROR();
+}
+$$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
+    stmt: Box::new(v_inner),
+    format: ast::normalize_explain_format(&v_fmt_raw),
+    analyze: true,
+    offset: @1.first,
+}));
 }
 
 ExplainFormatType:
 	"TRADITIONAL"
 |	"JSON"
 |	"ROW"
+	{
+// 片 39：MySQL 26.10 的 `FORMAT=ROW` 是语法错误（ROW 为保留字，探针确认
+// 1064 `near 'ROW SELECT 1'`）；TiDB 语法把 ROW 列为合法格式名，这里显式
+// 拒绝以对齐 MySQL。字符串 `FORMAT='ROW'` 走 stringLit 规则（MySQL 语法
+// 接受、运行期 1791），仍可达。
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = String::new();
+}
 |	"DOT"
 |	"BRIEF"
 |	"VERBOSE"
 |	"TRUE_CARD_COST"
 |	"TIDB_JSON"
+|	Identifier
 
 SavepointStmt:
 	"SAVEPOINT" Identifier
@@ -11115,7 +11278,15 @@ Int64Num:
 // C: 		}
 // C: 		$$ = v
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_num = match yyframe[(1) - 1].take_int() {
+    Some(n) => n,
+    None => {
+        yyerror(&@1, "unsupported: int64 number");
+        YYERROR();
+        0
+    }
+};
+$$ = ast::Item::Int(v_num);
 }
 
 NUM:
@@ -11278,9 +11449,30 @@ match v_expr {
 // C: 			Modifier:    ast.FulltextSearchModifier($8.(int)),
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: MATCH ... AGAINST");
-  YYERROR();
+// 片 39 小项：MySQL 全文检索谓词直译（AST 镜像 ast.MatchAgainst）。
+let v_cols = match yyframe[(3) - 1].take_column_names() {
+    Some(c) => c,
+    None => {
+        yyerror(&@3, "unsupported: MATCH column list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_against: ast::Expr = $7;
+let v_modifier = match yyframe[(8) - 1].take_fulltext_search_modifier() {
+    Some(m) => m,
+    None => {
+        yyerror(&@8, "unsupported: MATCH fulltext modifier");
+        YYERROR();
+        ast::FulltextSearchModifier::NaturalLanguageMode
+    }
+};
+$$ = ast::Expr::MatchAgainst(ast::MatchAgainst {
+    column_names: v_cols,
+    against: Box::new(v_against),
+    modifier: v_modifier,
+    offset: @1.first,
+});
 }
 |	BoolPri IsOrNotOp trueKwd %prec is
 	{
@@ -11388,35 +11580,35 @@ FulltextSearchModifierOpt:
 
 // C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::FulltextSearchModifier(ast::FulltextSearchModifier::NaturalLanguageMode);
 }
 |	"IN" "NATURAL" "LANGUAGE" "MODE"
 	{
 
 // C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::FulltextSearchModifier(ast::FulltextSearchModifier::NaturalLanguageMode);
 }
 |	"IN" "NATURAL" "LANGUAGE" "MODE" "WITH" "QUERY" "EXPANSION"
 	{
 
 // C: 		$$ = ast.FulltextSearchModifierNaturalLanguageMode | ast.FulltextSearchModifierWithQueryExpansion
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::FulltextSearchModifier(ast::FulltextSearchModifier::WithQueryExpansion);
 }
 |	"IN" "BOOLEAN" "MODE"
 	{
 
 // C: 		$$ = ast.FulltextSearchModifierBooleanMode
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::FulltextSearchModifier(ast::FulltextSearchModifier::BooleanMode);
 }
 |	"WITH" "QUERY" "EXPANSION"
 	{
 
 // C: 		$$ = ast.FulltextSearchModifierWithQueryExpansion
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::FulltextSearchModifier(ast::FulltextSearchModifier::WithQueryExpansion);
 }
 
 logOr:
@@ -15621,7 +15813,13 @@ let v_kwfc_args = match yyframe[(3) - 1].take_expr_list() {
     }
 };
 let v_kwfc_upper = v_kwfc_name.to_ascii_uppercase();
-if matches!(v_kwfc_upper.as_str(), "COALESCE" | "LEFT" | "RIGHT") {
+// 片 39：`DATABASE/FORMAT/LOG/COLLATION/USER` 因 SHOW 目标/元语句词法化为
+// 关键字 token 后改走本关键字函数臂（此前是普通标识符函数）；保持接受
+// （MySQL 26.10 均接受这些函数），Tp=Keyword，canonical 裸写函数名。
+if matches!(
+    v_kwfc_upper.as_str(),
+    "COALESCE" | "LEFT" | "RIGHT" | "DATABASE" | "FORMAT" | "LOG" | "COLLATION" | "USER"
+) {
     $$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
         tp: ast::FuncCallExprType::Keyword,
         schema: String::new(),
@@ -15647,7 +15845,17 @@ if matches!(v_kwfc_upper.as_str(), "COALESCE" | "LEFT" | "RIGHT") {
 
 // C: 		$$ = &ast.FuncCallExpr{FnName: model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 39：`CURRENT_USER` 因 SHOW GRANTS/USER 词法化后可达；`OptionalBraces`
+// 覆盖无括号与 `()` 两形态（同一 AST，canonical 输出 `CURRENT_USER()`）。
+let v_ob_fn_name: String = $1;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Keyword,
+    schema: String::new(),
+    fn_name: v_ob_fn_name,
+    args: Vec::new(),
+    interval_op: false,
+    offset: @1.first,
+});
 }
 |	builtinCurDate '(' ')'
 	{
@@ -21709,8 +21917,12 @@ YYERROR();
 // C: 		opt.StraightJoin = true
 // C: 		$$ = opt
 
-yyerror(&@1, "unsupported: SELECT option (STRAIGHT_JOIN)");
-YYERROR();
+// 片 39 小项：`SELECT STRAIGHT_JOIN` 选项直接进入 `SelectStmtOpts`（MySQL
+// 26.10 接受；EXPLAIN 样本中出现）。
+$$ = ast::Item::SelectStmtOpts(ast::SelectStmtOpts {
+    straight_join: true,
+    ..ast::SelectStmtOpts::default()
+});
 }
 
 SelectStmtOpts:
@@ -21804,6 +22016,9 @@ if !v_opt.sql_cache {
 }
 if v_opt.explicit_all {
     v_opts.explicit_all = true;
+}
+if v_opt.straight_join {
+    v_opts.straight_join = true;
 }
 if v_opts.distinct && v_opts.explicit_all {
     yyerror(&@2, "ALL and DISTINCT can't be used together");
@@ -23878,28 +24093,53 @@ Username:
 
 // C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: "%"}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+$$ = ast::Item::UserIdentity(ast::UserIdentity {
+    username: v_name,
+    hostname: "%".to_string(),
+    current_user: false,
+});
 }
 |	StringName '@' StringName
 	{
 
 // C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: strings.ToLower($3)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+let v_host: String = $3;
+$$ = ast::Item::UserIdentity(ast::UserIdentity {
+    username: v_name,
+    hostname: v_host.to_ascii_lowercase(),
+    current_user: false,
+});
 }
 |	StringName singleAtIdentifier
 	{
 
 // C: 		$$ = &auth.UserIdentity{Username: $1, Hostname: strings.ToLower(strings.TrimPrefix($2, "@"))}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+let v_at: String = $2;
+let v_host = v_at
+    .strip_prefix('@')
+    .unwrap_or(v_at.as_str())
+    .to_ascii_lowercase();
+$$ = ast::Item::UserIdentity(ast::UserIdentity {
+    username: v_name,
+    hostname: v_host,
+    current_user: false,
+});
 }
 |	"CURRENT_USER" OptionalBraces
 	{
 
 // C: 		$$ = &auth.UserIdentity{CurrentUser: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::UserIdentity(ast::UserIdentity {
+    username: String::new(),
+    hostname: String::new(),
+    current_user: true,
+});
 }
 
 UsernameList:
@@ -23941,14 +24181,28 @@ RolenameComposed:
 
 // C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: strings.ToLower($3)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+let v_host: String = $3;
+$$ = ast::Item::RoleIdentity(ast::RoleIdentity {
+    username: v_name,
+    hostname: v_host.to_ascii_lowercase(),
+});
 }
 |	StringName singleAtIdentifier
 	{
 
 // C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: strings.ToLower(strings.TrimPrefix($2, "@"))}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+let v_at: String = $2;
+let v_host = v_at
+    .strip_prefix('@')
+    .unwrap_or(v_at.as_str())
+    .to_ascii_lowercase();
+$$ = ast::Item::RoleIdentity(ast::RoleIdentity {
+    username: v_name,
+    hostname: v_host,
+});
 }
 
 RolenameWithoutIdent:
@@ -23957,14 +24211,19 @@ RolenameWithoutIdent:
 
 // C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: "%"}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+$$ = ast::Item::RoleIdentity(ast::RoleIdentity {
+    username: v_name,
+    hostname: "%".to_string(),
+});
 }
 |	RolenameComposed
 	{
 
 // C: 		$$ = $1
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_role: ast::Item = $1;
+$$ = v_role;
 }
 
 Rolename:
@@ -23973,14 +24232,19 @@ Rolename:
 
 // C: 		$$ = &auth.RoleIdentity{Username: $1, Hostname: "%"}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+$$ = ast::Item::RoleIdentity(ast::RoleIdentity {
+    username: v_name,
+    hostname: "%".to_string(),
+});
 }
 |	RolenameComposed
 	{
 
 // C: 		$$ = $1
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_role: ast::Item = $1;
+$$ = v_role;
 }
 
 RolenameList:
@@ -23989,14 +24253,39 @@ RolenameList:
 
 // C: 		$$ = []*auth.RoleIdentity{$1.(*auth.RoleIdentity)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_role = match yyframe[(1) - 1].take_role_identity() {
+    Some(r) => r,
+    None => {
+        yyerror(&@1, "unsupported: rolename list");
+        YYERROR();
+        ast::RoleIdentity::default()
+    }
+};
+$$ = ast::Item::RoleIdentities(vec![v_role]);
 }
 |	RolenameList ',' Rolename
 	{
 
 // C: 		$$ = append($1.([]*auth.RoleIdentity), $3.(*auth.RoleIdentity))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_roles = match yyframe[(1) - 1].take_role_identities() {
+    Some(r) => r,
+    None => {
+        yyerror(&@1, "unsupported: rolename list");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_role = match yyframe[(3) - 1].take_role_identity() {
+    Some(r) => r,
+    None => {
+        yyerror(&@3, "unsupported: rolename");
+        YYERROR();
+        ast::RoleIdentity::default()
+    }
+};
+v_roles.push(v_role);
+$$ = ast::Item::RoleIdentities(v_roles);
 }
 
 /****************************Admin Statement*******************************/
@@ -24499,7 +24788,53 @@ ShowStmt:
 // C: 		}
 // C: 		$$ = stmt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_show = match yyframe[(2) - 1].take_show_stmt() {
+    Some(s) => s,
+    None => {
+        yyerror(&@2, "unsupported: SHOW statement target");
+        YYERROR();
+        ast::ShowStmt::default()
+    }
+};
+v_show.offset = @1.first;
+match yyframe[(3) - 1].take_expr() {
+    None => {}
+    Some(ast::Expr::PatternLikeOrIlikeExpr(v_pat))
+        if matches!(v_pat.expr.as_ref(), ast::Expr::Empty) =>
+    {
+        v_show.pattern = Some(v_pat);
+    }
+    Some(v_where) => {
+        v_show.where_clause = Some(v_where);
+    }
+}
+// 片 39：MySQL 26.10 的 `SHOW … [LIKE|WHERE]` 过滤面按目标收窄（探针确认）：
+// ENGINES/PLUGINS/WARNINGS/ERRORS 不接受过滤；INDEX 只接受 WHERE（LIKE 为
+// 1064）；其余目标 LIKE/WHERE 均接受。
+let v_show_like_ok = matches!(
+    v_show.tp,
+    ast::ShowStmtType::ShowDatabases
+        | ast::ShowStmtType::ShowCharset
+        | ast::ShowStmtType::ShowTables
+        | ast::ShowStmtType::ShowOpenTables
+        | ast::ShowStmtType::ShowTableStatus
+        | ast::ShowStmtType::ShowColumns
+        | ast::ShowStmtType::ShowTriggers
+        | ast::ShowStmtType::ShowProcedureStatus
+        | ast::ShowStmtType::ShowFunctionStatus
+        | ast::ShowStmtType::ShowEvents
+        | ast::ShowStmtType::ShowVariables
+        | ast::ShowStmtType::ShowStatus
+        | ast::ShowStmtType::ShowCollation
+);
+let v_show_where_ok = v_show_like_ok || matches!(v_show.tp, ast::ShowStmtType::ShowIndex);
+if (v_show.pattern.is_some() && !v_show_like_ok)
+    || (v_show.where_clause.is_some() && !v_show_where_ok)
+{
+    yyerror(&@3, "You have an error in your SQL syntax");
+    YYERROR();
+}
+$$ = ast::Statement::Show(Box::new(v_show));
 }
 |	"SHOW" "CREATE" "TABLE" TableName
 	{
@@ -24509,7 +24844,20 @@ ShowStmt:
 // C: 			Table: $4.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl = match yyframe[(4) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@4, "unsupported: SHOW CREATE TABLE");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowCreateTable,
+    table: Some(v_tbl),
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "CREATE" "VIEW" TableName
 	{
@@ -24519,7 +24867,20 @@ ShowStmt:
 // C: 			Table: $4.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl = match yyframe[(4) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@4, "unsupported: SHOW CREATE VIEW");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowCreateView,
+    table: Some(v_tbl),
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "CREATE" "DATABASE" IfNotExists DBName
 	{
@@ -24530,7 +24891,22 @@ ShowStmt:
 // C: 			DBName:      $5,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_ine = match yyframe[(4) - 1].take_bool() {
+    Some(b) => b,
+    None => {
+        yyerror(&@4, "unsupported: SHOW CREATE DATABASE");
+        YYERROR();
+        false
+    }
+};
+let v_db: String = $5;
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowCreateDatabase,
+    if_not_exists: v_ine,
+    db_name: v_db,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "CREATE" "SEQUENCE" TableName
 	{
@@ -24540,7 +24916,9 @@ ShowStmt:
 // C: 			Table: $4.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "CREATE" "PLACEMENT" "POLICY" PolicyName
 	{
@@ -24550,7 +24928,9 @@ ShowStmt:
 // C: 			DBName: $5,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "CREATE" "RESOURCE" "GROUP" ResourceGroupName
 	{
@@ -24560,7 +24940,9 @@ ShowStmt:
 // C: 			ResourceGroupName: $5,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "CREATE" "USER" Username
 	{
@@ -24571,7 +24953,20 @@ ShowStmt:
 // C: 			User: $4.(*auth.UserIdentity),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_user = match yyframe[(4) - 1].take_user_identity() {
+    Some(u) => u,
+    None => {
+        yyerror(&@4, "unsupported: SHOW CREATE USER");
+        YYERROR();
+        ast::UserIdentity::default()
+    }
+};
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowCreateUser,
+    user: Some(v_user),
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "TABLE" TableName PartitionNameListOpt "REGIONS" WhereClauseOptional
 	{
@@ -24586,7 +24981,9 @@ ShowStmt:
 // C: 		}
 // C: 		$$ = stmt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "TABLE" TableName "NEXT_ROW_ID"
 	{
@@ -24596,7 +24993,9 @@ ShowStmt:
 // C: 			Table: $3.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "TABLE" TableName PartitionNameListOpt "INDEX" Identifier "REGIONS" WhereClauseOptional
 	{
@@ -24612,7 +25011,9 @@ ShowStmt:
 // C: 		}
 // C: 		$$ = stmt
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "GRANTS"
 	{
@@ -24620,7 +25021,11 @@ ShowStmt:
 // C: 		// See https://dev.mysql.com/doc/refman/5.7/en/show-grants.html
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowGrants}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowGrants,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "GRANTS" "FOR" Username UsingRoles
 	{
@@ -24640,7 +25045,29 @@ ShowStmt:
 // C: 			}
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_user = match yyframe[(4) - 1].take_user_identity() {
+    Some(u) => u,
+    None => {
+        yyerror(&@4, "unsupported: SHOW GRANTS user");
+        YYERROR();
+        ast::UserIdentity::default()
+    }
+};
+let v_roles = match yyframe[(5) - 1].take_role_identities_opt() {
+    Some(r) => r,
+    None => {
+        yyerror(&@5, "unsupported: SHOW GRANTS roles");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowGrants,
+    user: Some(v_user),
+    roles: v_roles,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "MASTER" "STATUS"
 	// "SHOW MASTER STATUS" was deprecated in MySQL 8.2.0 in favor of "SHOW BINARY LOG STATUS"
@@ -24650,7 +25077,9 @@ ShowStmt:
 // C: 			Tp: ast.ShowMasterStatus,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "BINARY" "LOG" "STATUS"
 	{
@@ -24659,7 +25088,11 @@ ShowStmt:
 // C: 			Tp: ast.ShowBinlogStatus,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowBinlogStatus,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" Replica "STATUS"
 	// From MySQL 8.0.22, use SHOW REPLICA STATUS in place of SHOW SLAVE STATUS,
@@ -24671,7 +25104,11 @@ ShowStmt:
 // C: 			Tp: ast.ShowReplicaStatus,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowReplicaStatus,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" OptFull "PROCESSLIST"
 	{
@@ -24681,7 +25118,20 @@ ShowStmt:
 // C: 			Full: $2.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_full = match yyframe[(2) - 1].take_bool() {
+    Some(b) => b,
+    None => {
+        yyerror(&@2, "unsupported: SHOW PROCESSLIST");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowProcessList,
+    full: v_full,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "PROFILES"
 	{
@@ -24690,7 +25140,11 @@ ShowStmt:
 // C: 			Tp: ast.ShowProfiles,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowProfiles,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "PROFILE" ShowProfileTypesOpt ShowProfileArgsOpt SelectStmtLimitOpt
 	{
@@ -24709,7 +25163,24 @@ ShowStmt:
 // C: 		}
 // C: 		$$ = v
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_types = match yyframe[(3) - 1].take_profile_types_opt() {
+    Some(v) => v,
+    None => {
+        yyerror(&@3, "unsupported: SHOW PROFILE types");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_arg = yyframe[(4) - 1].take_int();
+let v_lim = yyframe[(5) - 1].take_limit();
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowProfile,
+    show_profile_types: v_types,
+    show_profile_args: v_arg,
+    show_profile_limit: v_lim,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "PRIVILEGES"
 	{
@@ -24718,7 +25189,11 @@ ShowStmt:
 // C: 			Tp: ast.ShowPrivileges,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowPrivileges,
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 |	"SHOW" "BUILTINS"
 	{
@@ -24727,14 +25202,18 @@ ShowStmt:
 // C: 			Tp: ast.ShowBuiltins,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "PLACEMENT" "FOR" ShowPlacementTarget
 	{
 
 // C: 		$$ = $4.(*ast.ShowStmt)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "IMPORT" "JOB" Int64Num
 	{
@@ -24745,7 +25224,9 @@ ShowStmt:
 // C: 			ImportJobID: &v,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Statement::Unsupported;
 }
 |	"SHOW" "CREATE" "PROCEDURE" TableName
 	{
@@ -24755,7 +25236,20 @@ ShowStmt:
 // C: 			Procedure: $4.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_proc = match yyframe[(4) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@4, "unsupported: SHOW CREATE PROCEDURE");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Statement::Show(Box::new(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowCreateProcedure,
+    procedure: Some(v_proc),
+    offset: @1.first,
+    ..ast::ShowStmt::default()
+}));
 }
 
 ShowPlacementTarget:
@@ -24767,7 +25261,9 @@ ShowPlacementTarget:
 // C: 			DBName: $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"TABLE" TableName
 	{
@@ -24777,7 +25273,9 @@ ShowPlacementTarget:
 // C: 			Table: $2.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"TABLE" TableName "PARTITION" Identifier
 	{
@@ -24788,7 +25286,9 @@ ShowPlacementTarget:
 // C: 			Partition: model.NewCIStr($4),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 
 ShowProfileTypesOpt:
@@ -24796,7 +25296,7 @@ ShowProfileTypesOpt:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	ShowProfileTypes
 
@@ -24806,7 +25306,15 @@ ShowProfileTypes:
 
 // C: 		$$ = []int{$1.(int)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tp = match yyframe[(1) - 1].take_profile_type() {
+    Some(p) => p,
+    None => {
+        yyerror(&@1, "unsupported: SHOW PROFILE type");
+        YYERROR();
+        ast::ProfileType::Cpu
+    }
+};
+$$ = ast::Item::ProfileTypes(vec![v_tp]);
 }
 |	ShowProfileTypes ',' ShowProfileType
 	{
@@ -24815,7 +25323,24 @@ ShowProfileTypes:
 // C: 		l = append(l, $3.(int))
 // C: 		$$ = l
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_types = match yyframe[(1) - 1].take_profile_types() {
+    Some(v) => v,
+    None => {
+        yyerror(&@1, "unsupported: SHOW PROFILE types");
+        YYERROR();
+        Vec::new()
+    }
+};
+let v_tp = match yyframe[(3) - 1].take_profile_type() {
+    Some(p) => p,
+    None => {
+        yyerror(&@3, "unsupported: SHOW PROFILE type");
+        YYERROR();
+        ast::ProfileType::Cpu
+    }
+};
+v_types.push(v_tp);
+$$ = ast::Item::ProfileTypes(v_types);
 }
 
 ShowProfileType:
@@ -24824,63 +25349,63 @@ ShowProfileType:
 
 // C: 		$$ = ast.ProfileTypeCPU
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::Cpu);
 }
 |	"MEMORY"
 	{
 
 // C: 		$$ = ast.ProfileTypeMemory
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::Memory);
 }
 |	"BLOCK" "IO"
 	{
 
 // C: 		$$ = ast.ProfileTypeBlockIo
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::BlockIo);
 }
 |	"CONTEXT" "SWITCHES"
 	{
 
 // C: 		$$ = ast.ProfileTypeContextSwitch
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::ContextSwitch);
 }
 |	"PAGE" "FAULTS"
 	{
 
 // C: 		$$ = ast.ProfileTypePageFaults
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::PageFaults);
 }
 |	"IPC"
 	{
 
 // C: 		$$ = ast.ProfileTypeIpc
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::Ipc);
 }
 |	"SWAPS"
 	{
 
 // C: 		$$ = ast.ProfileTypeSwaps
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::Swaps);
 }
 |	"SOURCE"
 	{
 
 // C: 		$$ = ast.ProfileTypeSource
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::Source);
 }
 |	"ALL"
 	{
 
 // C: 		$$ = ast.ProfileTypeAll
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ProfileType(ast::ProfileType::All);
 }
 
 ShowProfileArgsOpt:
@@ -24888,7 +25413,7 @@ ShowProfileArgsOpt:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	"FOR" "QUERY" Int64Num
 	{
@@ -24896,7 +25421,15 @@ ShowProfileArgsOpt:
 // C: 		v := $3.(int64)
 // C: 		$$ = &v
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_id = match yyframe[(3) - 1].take_int() {
+    Some(n) => n,
+    None => {
+        yyerror(&@3, "unsupported: SHOW PROFILE FOR QUERY");
+        YYERROR();
+        0
+    }
+};
+$$ = ast::Item::Int(v_id);
 }
 
 UsingRoles:
@@ -24904,14 +25437,22 @@ UsingRoles:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	"USING" RolenameList
 	{
 
 // C: 		$$ = $2.([]*auth.RoleIdentity)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_roles = match yyframe[(2) - 1].take_role_identities() {
+    Some(r) => r,
+    None => {
+        yyerror(&@2, "unsupported: USING roles");
+        YYERROR();
+        Vec::new()
+    }
+};
+$$ = ast::Item::RoleIdentities(v_roles);
 }
 
 ShowIndexKwd:
@@ -24929,28 +25470,30 @@ ShowTargetFilterable:
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowEngines}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowEngines, ..ast::ShowStmt::default() });
 }
 |	"DATABASES"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowDatabases}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowDatabases, ..ast::ShowStmt::default() });
 }
 |	"CONFIG"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowConfig}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	CharsetKw
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowCharset}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowCharset, ..ast::ShowStmt::default() });
 }
 |	OptFull "TABLES" ShowDatabaseNameOpt
 	{
@@ -24961,7 +25504,21 @@ ShowTargetFilterable:
 // C: 			Full:   $1.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_full = match yyframe[(1) - 1].take_bool() {
+    Some(b) => b,
+    None => {
+        yyerror(&@1, "unsupported: SHOW TABLES");
+        YYERROR();
+        false
+    }
+};
+let v_db: String = $3;
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowTables,
+    db_name: v_db,
+    full: v_full,
+    ..ast::ShowStmt::default()
+});
 }
 |	"OPEN" "TABLES" ShowDatabaseNameOpt
 	{
@@ -24971,7 +25528,12 @@ ShowTargetFilterable:
 // C: 			DBName: $3,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_db: String = $3;
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowOpenTables,
+    db_name: v_db,
+    ..ast::ShowStmt::default()
+});
 }
 |	"TABLE" "STATUS" ShowDatabaseNameOpt
 	{
@@ -24981,7 +25543,12 @@ ShowTargetFilterable:
 // C: 			DBName: $3,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_db: String = $3;
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowTableStatus,
+    db_name: v_db,
+    ..ast::ShowStmt::default()
+});
 }
 |	ShowIndexKwd FromOrIn TableName
 	{
@@ -24991,7 +25558,19 @@ ShowTargetFilterable:
 // C: 			Table: $3.(*ast.TableName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl = match yyframe[(3) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@3, "unsupported: SHOW INDEX table");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowIndex,
+    table: Some(v_tbl),
+    ..ast::ShowStmt::default()
+});
 }
 |	ShowIndexKwd FromOrIn Identifier FromOrIn Identifier
 	{
@@ -25002,7 +25581,17 @@ ShowTargetFilterable:
 // C: 		}
 // C: 		$$ = show
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $3;
+let v_schema: String = $5;
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowIndex,
+    table: Some(ast::TableName {
+        schema: v_schema,
+        name: v_name,
+        partition_names: Vec::new(),
+    }),
+    ..ast::ShowStmt::default()
+});
 }
 |	OptFull FieldsOrColumns ShowTableAliasOpt ShowDatabaseNameOpt
 	{
@@ -25014,7 +25603,30 @@ ShowTargetFilterable:
 // C: 			Full:   $1.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_full = match yyframe[(1) - 1].take_bool() {
+    Some(b) => b,
+    None => {
+        yyerror(&@1, "unsupported: SHOW COLUMNS");
+        YYERROR();
+        false
+    }
+};
+let v_tbl = match yyframe[(3) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@3, "unsupported: SHOW COLUMNS table");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let v_db: String = $4;
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowColumns,
+    table: Some(v_tbl),
+    db_name: v_db,
+    full: v_full,
+    ..ast::ShowStmt::default()
+});
 }
 |	"EXTENDED" OptFull FieldsOrColumns ShowTableAliasOpt ShowDatabaseNameOpt
 	{
@@ -25027,35 +25639,67 @@ ShowTargetFilterable:
 // C: 			Extended: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_full = match yyframe[(2) - 1].take_bool() {
+    Some(b) => b,
+    None => {
+        yyerror(&@2, "unsupported: SHOW EXTENDED COLUMNS");
+        YYERROR();
+        false
+    }
+};
+let v_tbl = match yyframe[(4) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@4, "unsupported: SHOW EXTENDED COLUMNS table");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+let v_db: String = $5;
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowColumns,
+    table: Some(v_tbl),
+    db_name: v_db,
+    full: v_full,
+    extended: true,
+    ..ast::ShowStmt::default()
+});
 }
 |	builtinCount '(' '*' ')' "WARNINGS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowWarnings, CountWarningsOrErrors: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowWarnings,
+    count_warnings_or_errors: true,
+    ..ast::ShowStmt::default()
+});
 }
 |	"WARNINGS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowWarnings}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowWarnings, ..ast::ShowStmt::default() });
 }
 |	builtinCount '(' '*' ')' "ERRORS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowErrors, CountWarningsOrErrors: true}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowErrors,
+    count_warnings_or_errors: true,
+    ..ast::ShowStmt::default()
+});
 }
 |	"ERRORS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowErrors}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowErrors, ..ast::ShowStmt::default() });
 }
 |	GlobalScope "VARIABLES"
 	{
@@ -25065,7 +25709,19 @@ ShowTargetFilterable:
 // C: 			GlobalScope: $1.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_global = match yyframe[(1) - 1].take_bool() {
+    Some(b) => b,
+    None => {
+        yyerror(&@1, "unsupported: SHOW VARIABLES scope");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowVariables,
+    global_scope: v_global,
+    ..ast::ShowStmt::default()
+});
 }
 |	GlobalScope "STATUS"
 	{
@@ -25075,7 +25731,19 @@ ShowTargetFilterable:
 // C: 			GlobalScope: $1.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_global = match yyframe[(1) - 1].take_bool() {
+    Some(b) => b,
+    None => {
+        yyerror(&@1, "unsupported: SHOW STATUS scope");
+        YYERROR();
+        false
+    }
+};
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowStatus,
+    global_scope: v_global,
+    ..ast::ShowStmt::default()
+});
 }
 |	GlobalScope "BINDINGS"
 	{
@@ -25085,7 +25753,9 @@ ShowTargetFilterable:
 // C: 			GlobalScope: $1.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"COLLATION"
 	{
@@ -25094,7 +25764,7 @@ ShowTargetFilterable:
 // C: 			Tp: ast.ShowCollation,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowCollation, ..ast::ShowStmt::default() });
 }
 |	"TRIGGERS" ShowDatabaseNameOpt
 	{
@@ -25104,7 +25774,12 @@ ShowTargetFilterable:
 // C: 			DBName: $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_db: String = $2;
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowTriggers,
+    db_name: v_db,
+    ..ast::ShowStmt::default()
+});
 }
 |	"BINDING_CACHE" "STATUS"
 	{
@@ -25113,7 +25788,9 @@ ShowTargetFilterable:
 // C: 			Tp: ast.ShowBindingCacheStatus,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"PROCEDURE" "STATUS"
 	{
@@ -25122,7 +25799,7 @@ ShowTargetFilterable:
 // C: 			Tp: ast.ShowProcedureStatus,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowProcedureStatus, ..ast::ShowStmt::default() });
 }
 |	"FUNCTION" "STATUS"
 	{
@@ -25135,7 +25812,7 @@ ShowTargetFilterable:
 // C: 			Tp: ast.ShowFunctionStatus,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowFunctionStatus, ..ast::ShowStmt::default() });
 }
 |	"EVENTS" ShowDatabaseNameOpt
 	{
@@ -25145,7 +25822,12 @@ ShowTargetFilterable:
 // C: 			DBName: $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_db: String = $2;
+$$ = ast::Item::ShowStmt(ast::ShowStmt {
+    tp: ast::ShowStmtType::ShowEvents,
+    db_name: v_db,
+    ..ast::ShowStmt::default()
+});
 }
 |	"PLUGINS"
 	{
@@ -25154,119 +25836,151 @@ ShowTargetFilterable:
 // C: 			Tp: ast.ShowPlugins,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::ShowStmt(ast::ShowStmt { tp: ast::ShowStmtType::ShowPlugins, ..ast::ShowStmt::default() });
 }
 |	"SESSION_STATES"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowSessionStates}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"STATS_EXTENDED"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsExtended}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"STATS_META"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsMeta, Table: &ast.TableName{Name: model.NewCIStr("STATS_META"), Schema: model.NewCIStr(mysql.SystemDB)}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"STATS_HISTOGRAMS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsHistograms, Table: &ast.TableName{Name: model.NewCIStr("STATS_HISTOGRAMS"), Schema: model.NewCIStr(mysql.SystemDB)}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"STATS_TOPN"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsTopN}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"STATS_BUCKETS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsBuckets, Table: &ast.TableName{Name: model.NewCIStr("STATS_BUCKETS"), Schema: model.NewCIStr(mysql.SystemDB)}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"STATS_HEALTHY"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsHealthy}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"STATS_LOCKED"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowStatsLocked, Table: &ast.TableName{Name: model.NewCIStr("STATS_TABLE_LOCKED"), Schema: model.NewCIStr(mysql.SystemDB)}}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"HISTOGRAMS_IN_FLIGHT"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowHistogramsInFlight}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"COLUMN_STATS_USAGE"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowColumnStatsUsage}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"ANALYZE" "STATUS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowAnalyzeStatus}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"BACKUPS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowBackups}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"RESTORES"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowRestores}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"PLACEMENT"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowPlacement}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"PLACEMENT" "LABELS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowPlacementLabels}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 |	"IMPORT" "JOBS"
 	{
 
 // C: 		$$ = &ast.ShowStmt{Tp: ast.ShowImportJobs}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+$$ = ast::Item::Empty;
 }
 
 ShowLikeOrWhereOpt:
@@ -25274,7 +25988,7 @@ ShowLikeOrWhereOpt:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Empty;
 }
 |	"LIKE" SimpleExpr
 	{
@@ -25285,14 +25999,23 @@ ShowLikeOrWhereOpt:
 // C: 			IsLike:  true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_pat: ast::Expr = $2;
+$$ = ast::Item::Expr(ast::Expr::PatternLikeOrIlikeExpr(ast::PatternLikeOrIlikeExpr {
+    expr: Box::new(ast::Expr::Empty),
+    pattern: Box::new(v_pat),
+    not: false,
+    escape: b'\\',
+    is_like: true,
+    offset: @1.first,
+}));
 }
 |	"WHERE" Expression
 	{
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_expr: ast::Expr = $2;
+$$ = ast::Item::Expr(v_expr);
 }
 
 GlobalScope:
@@ -25300,21 +26023,21 @@ GlobalScope:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"GLOBAL"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 |	"SESSION"
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 
 StatementScope:
@@ -25351,14 +26074,14 @@ OptFull:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(false);
 }
 |	"FULL"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = ast::Item::Bool(true);
 }
 
 ShowDatabaseNameOpt:
@@ -25366,14 +26089,15 @@ ShowDatabaseNameOpt:
 
 // C: 		$$ = ""
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+$$ = String::new();
 }
 |	FromOrIn DBName
 	{
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_db: String = $2;
+$$ = v_db;
 }
 
 ShowTableAliasOpt:
@@ -25382,7 +26106,15 @@ ShowTableAliasOpt:
 
 // C: 		$$ = $2.(*ast.TableName)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl = match yyframe[(2) - 1].take_table_name() {
+    Some(t) => t,
+    None => {
+        yyerror(&@2, "unsupported: SHOW table alias");
+        YYERROR();
+        ast::TableName::default()
+    }
+};
+$$ = ast::Item::TableName(v_tbl);
 }
 
 Replica:
@@ -25773,7 +26505,29 @@ ExplainableStmt:
 // C: 		}
 // C: 		$$ = sel
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_stmt = match $1 {
+    ast::Expr::SubqueryExpr(v_sub) => match *v_sub.query {
+        ast::ResultSetNode::Select(mut v_sel) => {
+            v_sel.is_in_braces = true;
+            ast::Statement::Select(v_sel)
+        }
+        ast::ResultSetNode::SetOpr(mut v_set) => {
+            v_set.is_in_braces = true;
+            ast::Statement::SetOpr(v_set)
+        }
+        _ => {
+            yyerror(&@1, "unsupported: explain subquery statement");
+            YYERROR();
+            ast::Statement::Unsupported
+        }
+    },
+    _ => {
+        yyerror(&@1, "unsupported: explain subquery statement");
+        YYERROR();
+        ast::Statement::Unsupported
+    }
+};
+$$ = v_stmt;
 }
 |	AlterTableStmt
 |	ImportIntoStmt

@@ -104,14 +104,15 @@ use super::ast::{
     AggregateFuncExpr, AlterTableSpec, AlterTableStmt, AlterTableType, Assignment, ByItem,
     CastFunctionType, ColumnDef, ColumnName, ColumnOption, ColumnOptionType,
     CommonTableExpression, CreateIndexStmt, CreateTableStmt, CreateViewStmt, DeleteStmt,
-    DropIndexStmt, DropTableStmt, Expr, FieldList, FieldType, FieldTypeTp, FuncCallExpr,
-    GroupByClause, IndexDef, IndexDefType, IndexPartSpecification, IndexKeyType, IndexType,
-    InsertStmt, Join, JoinType, Limit, MatchType, Op, ParseTree, PartitionDefinition,
-    PartitionDefinitionClause, PartitionOptions, PartitionType, ReferOption, ReferenceDef,
-    ResultSetNode, SelectField, SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, SetStmt,
-    Statement, TableName, TableOption, TableOptionType, TableRefsClause, TableSource,
-    UpdateStmt, VariableAssignment, VariableExpr, ViewCheckOption, Value, ValueExpr, WithClause,
-    typed_literal_name,
+    DropIndexStmt, DropTableStmt, ExplainForStmt, ExplainStmt, Expr, FieldList, FieldType,
+    FieldTypeTp, FulltextSearchModifier, FuncCallExpr, GroupByClause, IndexDef, IndexDefType,
+    IndexPartSpecification, IndexKeyType, IndexType, InsertStmt, Join, JoinType, Limit,
+    MatchAgainst, MatchType, Op, ParseTree, PartitionDefinition, PartitionDefinitionClause,
+    PartitionOptions, PartitionType, ReferOption, ReferenceDef, ResultSetNode, RoleIdentity,
+    SelectField, SelectStmt, SelectStmtKind, SetOprItem, SetOprStmt, SetStmt, ShowStmt,
+    ShowStmtType, Statement, TableName, TableOption, TableOptionType, TableRefsClause,
+    TableSource, UpdateStmt, UserIdentity, VariableAssignment, VariableExpr, ViewCheckOption,
+    Value, ValueExpr, WithClause, typed_literal_name,
 };
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
 pub fn unparse(tree: &ParseTree) -> String {
@@ -139,9 +140,383 @@ fn stmt_sql(stmt: &Statement) -> String {
         Statement::CreateView(v) => create_view_sql(v),
         Statement::DropIndex(d) => drop_index_sql(d),
         Statement::Set(s) => set_stmt_sql(s),
+        Statement::Explain(e) => explain_stmt_sql(e),
+        Statement::ExplainFor(e) => explain_for_sql(e),
+        Statement::Show(s) => show_stmt_sql(s),
         Statement::Empty => String::new(),
         Statement::Unsupported => "/* unsupported: statement */".to_string(),
     }
+}
+
+/// 片 39：`EXPLAIN FORMAT=…` 值的 canonical 拼写。可安全裸写的标识符
+/// （非本词法器关键字）直接输出，否则回退字符串字面量（`FORMAT='ROW'`）。
+fn explain_format_sql(fmt: &str) -> String {
+    let upper = fmt.to_ascii_uppercase();
+    if is_simple_ident(fmt) && !KEYWORDS.contains(&upper.as_str()) {
+        fmt.to_string()
+    } else {
+        quoted_string(fmt)
+    }
+}
+
+/// 片 39：`ExplainStmt` → canonical SQL。
+///
+/// `DESCRIBE`/`DESC tbl [col]` 与 `EXPLAIN tbl [col]` 按上游动作包成
+/// `ExplainStmt{Stmt: ShowStmt{ShowColumns}}`，canonical 输出 `EXPLAIN tbl
+/// [col]`（符号统一为 EXPLAIN，AST 不记录原符号）。其余形态：
+/// `EXPLAIN [ANALYZE] [FORMAT=<fmt>] <stmt>`（`FORMAT` 位于 `ANALYZE`
+/// 之后，缺省 `"row"` 省略）。
+fn explain_stmt_sql(e: &ExplainStmt) -> String {
+    if let Statement::Show(s) = e.stmt.as_ref() {
+        if s.tp == ShowStmtType::ShowColumns
+            && s.db_name.is_empty()
+            && !s.full
+            && !s.extended
+            && s.pattern.is_none()
+            && s.where_clause.is_none()
+            && s.table.is_some()
+        {
+            let mut out = String::from("EXPLAIN ");
+            out.push_str(&table_name_sql(s.table.as_ref().unwrap()));
+            if let Some(col) = &s.column {
+                out.push(' ');
+                out.push_str(&column_name_sql(col));
+            }
+            return out;
+        }
+    }
+    let mut out = String::from("EXPLAIN ");
+    if e.analyze {
+        out.push_str("ANALYZE ");
+    }
+    if !e.format.is_empty() && e.format != "row" {
+        out.push_str("FORMAT=");
+        out.push_str(&explain_format_sql(&e.format));
+        out.push(' ');
+    }
+    out.push_str(&stmt_sql(&e.stmt));
+    out
+}
+
+/// 片 39：`ExplainForStmt` → `EXPLAIN [FORMAT=<fmt>] FOR CONNECTION id`。
+fn explain_for_sql(e: &ExplainForStmt) -> String {
+    let mut out = String::from("EXPLAIN ");
+    if !e.format.is_empty() && e.format != "row" {
+        out.push_str("FORMAT=");
+        out.push_str(&explain_format_sql(&e.format));
+        out.push(' ');
+    }
+    out.push_str("FOR CONNECTION ");
+    out.push_str(&e.connection_id.to_string());
+    out
+}
+
+/// 片 39：`UserIdentity` → `CURRENT_USER` / `user` / `'user'@'host'`。
+fn user_sql(u: &UserIdentity) -> String {
+    if u.current_user {
+        return "CURRENT_USER".to_string();
+    }
+    let user = if is_simple_ident(&u.username)
+        && !KEYWORDS.contains(&u.username.to_ascii_uppercase().as_str())
+    {
+        u.username.clone()
+    } else {
+        quoted_string(&u.username)
+    };
+    if u.hostname.is_empty() || u.hostname == "%" {
+        user
+    } else {
+        format!("{}@{}", quoted_string(&u.username), quoted_string(&u.hostname))
+    }
+}
+
+/// 片 39：`RoleIdentity` → `role` / `'role'@'host'`。
+fn role_sql(r: &RoleIdentity) -> String {
+    let role = if is_simple_ident(&r.username)
+        && !KEYWORDS.contains(&r.username.to_ascii_uppercase().as_str())
+    {
+        r.username.clone()
+    } else {
+        quoted_string(&r.username)
+    };
+    if r.hostname.is_empty() || r.hostname == "%" {
+        role
+    } else {
+        format!("{}@{}", quoted_string(&r.username), quoted_string(&r.hostname))
+    }
+}
+
+/// 片 39：`ShowStmt` → canonical SQL（全部可达目标族 + `LIKE`/`WHERE`
+/// 过滤、`FULL`/`EXTENDED`/`GLOBAL`/`IF NOT EXISTS` 等修饰）。
+fn show_stmt_sql(s: &ShowStmt) -> String {
+    let mut out = String::from("SHOW ");
+    match s.tp {
+        ShowStmtType::ShowEngines => out.push_str("ENGINES"),
+        ShowStmtType::ShowDatabases => out.push_str("DATABASES"),
+        ShowStmtType::ShowConfig => out.push_str("CONFIG"),
+        ShowStmtType::ShowCharset => out.push_str("CHARSET"),
+        ShowStmtType::ShowTables => {
+            if s.full {
+                out.push_str("FULL ");
+            }
+            out.push_str("TABLES");
+            if !s.db_name.is_empty() {
+                out.push_str(" FROM ");
+                out.push_str(&ident(&s.db_name));
+            }
+        }
+        ShowStmtType::ShowOpenTables => {
+            out.push_str("OPEN TABLES");
+            if !s.db_name.is_empty() {
+                out.push_str(" FROM ");
+                out.push_str(&ident(&s.db_name));
+            }
+        }
+        ShowStmtType::ShowTableStatus => {
+            out.push_str("TABLE STATUS");
+            if !s.db_name.is_empty() {
+                out.push_str(" FROM ");
+                out.push_str(&ident(&s.db_name));
+            }
+        }
+        ShowStmtType::ShowIndex => {
+            out.push_str("INDEX FROM ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW INDEX without table */"),
+            }
+        }
+        ShowStmtType::ShowColumns => {
+            if s.extended {
+                out.push_str("EXTENDED ");
+            }
+            if s.full {
+                out.push_str("FULL ");
+            }
+            out.push_str("COLUMNS FROM ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW COLUMNS without table */"),
+            }
+            if !s.db_name.is_empty() {
+                out.push_str(" FROM ");
+                out.push_str(&ident(&s.db_name));
+            }
+        }
+        ShowStmtType::ShowWarnings => {
+            if s.count_warnings_or_errors {
+                out.push_str("COUNT(*) ");
+            }
+            out.push_str("WARNINGS");
+        }
+        ShowStmtType::ShowErrors => {
+            if s.count_warnings_or_errors {
+                out.push_str("COUNT(*) ");
+            }
+            out.push_str("ERRORS");
+        }
+        ShowStmtType::ShowVariables => {
+            if s.global_scope {
+                out.push_str("GLOBAL ");
+            }
+            out.push_str("VARIABLES");
+        }
+        ShowStmtType::ShowStatus => {
+            if s.global_scope {
+                out.push_str("GLOBAL ");
+            }
+            out.push_str("STATUS");
+        }
+        ShowStmtType::ShowBindings => {
+            if s.global_scope {
+                out.push_str("GLOBAL ");
+            }
+            out.push_str("BINDINGS");
+        }
+        ShowStmtType::ShowCollation => out.push_str("COLLATION"),
+        ShowStmtType::ShowTriggers => {
+            out.push_str("TRIGGERS");
+            if !s.db_name.is_empty() {
+                out.push_str(" FROM ");
+                out.push_str(&ident(&s.db_name));
+            }
+        }
+        ShowStmtType::ShowBindingCacheStatus => out.push_str("BINDING_CACHE STATUS"),
+        ShowStmtType::ShowProcedureStatus => out.push_str("PROCEDURE STATUS"),
+        ShowStmtType::ShowFunctionStatus => out.push_str("FUNCTION STATUS"),
+        ShowStmtType::ShowEvents => {
+            out.push_str("EVENTS");
+            if !s.db_name.is_empty() {
+                out.push_str(" FROM ");
+                out.push_str(&ident(&s.db_name));
+            }
+        }
+        ShowStmtType::ShowPlugins => out.push_str("PLUGINS"),
+        ShowStmtType::ShowSessionStates => out.push_str("SESSION_STATES"),
+        ShowStmtType::ShowStatsExtended => out.push_str("STATS_EXTENDED"),
+        ShowStmtType::ShowStatsMeta => out.push_str("STATS_META"),
+        ShowStmtType::ShowStatsHistograms => out.push_str("STATS_HISTOGRAMS"),
+        ShowStmtType::ShowStatsTopN => out.push_str("STATS_TOPN"),
+        ShowStmtType::ShowStatsBuckets => out.push_str("STATS_BUCKETS"),
+        ShowStmtType::ShowStatsHealthy => out.push_str("STATS_HEALTHY"),
+        ShowStmtType::ShowStatsLocked => out.push_str("STATS_LOCKED"),
+        ShowStmtType::ShowHistogramsInFlight => out.push_str("HISTOGRAMS_IN_FLIGHT"),
+        ShowStmtType::ShowColumnStatsUsage => out.push_str("COLUMN_STATS_USAGE"),
+        ShowStmtType::ShowAnalyzeStatus => out.push_str("ANALYZE STATUS"),
+        ShowStmtType::ShowBackups => out.push_str("BACKUPS"),
+        ShowStmtType::ShowRestores => out.push_str("RESTORES"),
+        ShowStmtType::ShowPlacement => out.push_str("PLACEMENT"),
+        ShowStmtType::ShowPlacementLabels => out.push_str("PLACEMENT LABELS"),
+        ShowStmtType::ShowPlacementForDatabase => {
+            out.push_str("PLACEMENT FOR DATABASE ");
+            out.push_str(&ident(&s.db_name));
+        }
+        ShowStmtType::ShowPlacementForTable => {
+            out.push_str("PLACEMENT FOR TABLE ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW PLACEMENT FOR TABLE */"),
+            }
+        }
+        ShowStmtType::ShowPlacementForPartition => {
+            out.push_str("PLACEMENT FOR TABLE ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW PLACEMENT FOR PARTITION */"),
+            }
+            out.push_str(" PARTITION ");
+            out.push_str(&ident(&s.partition));
+        }
+        ShowStmtType::ShowRegions => {
+            out.push_str("TABLE ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW TABLE REGIONS */"),
+            }
+            if !s.index_name.is_empty() {
+                out.push_str(" INDEX ");
+                out.push_str(&ident(&s.index_name));
+            }
+            out.push_str(" REGIONS");
+        }
+        ShowStmtType::ShowTableNextRowId => {
+            out.push_str("TABLE ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW TABLE NEXT_ROW_ID */"),
+            }
+            out.push_str(" NEXT_ROW_ID");
+        }
+        ShowStmtType::ShowImportJobs => {
+            if let Some(id) = s.import_job_id {
+                out.push_str(&format!("IMPORT JOB {id}"));
+            } else {
+                out.push_str("IMPORT JOBS");
+            }
+        }
+        ShowStmtType::ShowCreateTable => {
+            out.push_str("CREATE TABLE ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW CREATE TABLE */"),
+            }
+        }
+        ShowStmtType::ShowCreateView => {
+            out.push_str("CREATE VIEW ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW CREATE VIEW */"),
+            }
+        }
+        ShowStmtType::ShowCreateDatabase => {
+            out.push_str("CREATE DATABASE ");
+            if s.if_not_exists {
+                out.push_str("IF NOT EXISTS ");
+            }
+            out.push_str(&ident(&s.db_name));
+        }
+        ShowStmtType::ShowCreateSequence => {
+            out.push_str("CREATE SEQUENCE ");
+            match &s.table {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW CREATE SEQUENCE */"),
+            }
+        }
+        ShowStmtType::ShowCreatePlacementPolicy => {
+            out.push_str("CREATE PLACEMENT POLICY ");
+            out.push_str(&ident(&s.db_name));
+        }
+        ShowStmtType::ShowCreateResourceGroup => {
+            out.push_str("CREATE RESOURCE GROUP ");
+            out.push_str(&ident(&s.resource_group_name));
+        }
+        ShowStmtType::ShowCreateUser => {
+            out.push_str("CREATE USER ");
+            match &s.user {
+                Some(u) => out.push_str(&user_sql(u)),
+                None => out.push_str("/* unsupported: SHOW CREATE USER */"),
+            }
+        }
+        ShowStmtType::ShowCreateProcedure => {
+            out.push_str("CREATE PROCEDURE ");
+            match &s.procedure {
+                Some(t) => out.push_str(&table_name_sql(t)),
+                None => out.push_str("/* unsupported: SHOW CREATE PROCEDURE */"),
+            }
+        }
+        ShowStmtType::ShowGrants => {
+            out.push_str("GRANTS");
+            if let Some(u) = &s.user {
+                out.push_str(" FOR ");
+                out.push_str(&user_sql(u));
+                if !s.roles.is_empty() {
+                    out.push_str(" USING ");
+                    let roles: Vec<String> = s.roles.iter().map(role_sql).collect();
+                    out.push_str(&roles.join(", "));
+                }
+            }
+        }
+        ShowStmtType::ShowMasterStatus => out.push_str("MASTER STATUS"),
+        ShowStmtType::ShowBinlogStatus => out.push_str("BINARY LOG STATUS"),
+        ShowStmtType::ShowReplicaStatus => out.push_str("REPLICA STATUS"),
+        ShowStmtType::ShowProcessList => {
+            if s.full {
+                out.push_str("FULL ");
+            }
+            out.push_str("PROCESSLIST");
+        }
+        ShowStmtType::ShowProfiles => out.push_str("PROFILES"),
+        ShowStmtType::ShowProfile => {
+            out.push_str("PROFILE");
+            if !s.show_profile_types.is_empty() {
+                let types: Vec<&str> =
+                    s.show_profile_types.iter().map(|t| t.sql()).collect();
+                out.push(' ');
+                out.push_str(&types.join(", "));
+            }
+            if let Some(arg) = s.show_profile_args {
+                out.push_str(&format!(" FOR QUERY {arg}"));
+            }
+            if let Some(lim) = &s.show_profile_limit {
+                out.push_str(" LIMIT ");
+                out.push_str(&limit_sql(lim));
+            }
+        }
+        ShowStmtType::ShowPrivileges => out.push_str("PRIVILEGES"),
+        ShowStmtType::ShowBuiltins => out.push_str("BUILTINS"),
+    }
+    if let Some(pat) = &s.pattern {
+        out.push_str(" LIKE ");
+        out.push_str(&expr_sql(&pat.pattern));
+        if pat.escape != b'\\' {
+            out.push_str(" ESCAPE ");
+            out.push_str(&quoted_string(&(pat.escape as char).to_string()));
+        }
+    } else if let Some(wh) = &s.where_clause {
+        out.push_str(" WHERE ");
+        out.push_str(&expr_sql(wh));
+    }
+    out
 }
 
 /// DDL 片：`CreateTableStmt` → `CREATE TABLE [IF NOT EXISTS] tbl (defs…)
@@ -1440,6 +1815,10 @@ fn select_sql(sel: &SelectStmt) -> String {
         return with_wrap(sel, out);
     }
     let mut out = String::from("SELECT");
+    // 片 39 小项：`SELECT STRAIGHT_JOIN` 选项。
+    if sel.select_stmt_opts.straight_join {
+        out.push_str(" STRAIGHT_JOIN");
+    }
     // SELECT 选项：DISTINCT 优先于显式 ALL（上游 Restore 同序）。
     if sel.distinct {
         out.push_str(" DISTINCT");
@@ -1869,6 +2248,7 @@ fn expr_prec(e: &Expr) -> u8 {
         | Expr::PatternInExpr(_)
         | Expr::BetweenExpr(_)
         | Expr::PatternLikeOrIlikeExpr(_)
+        | Expr::MatchAgainst(_)
         | Expr::CompareSubqueryExpr(_)
         | Expr::IsTruthExpr(_) => PREC_CMP,
         Expr::ValueExpr(_)
@@ -1911,6 +2291,24 @@ fn binary_prec(op: Op) -> u8 {
         Op::Xor => PREC_BIT_XOR,
         _ => PREC_CMP,
     }
+}
+
+/// 片 39：`MATCH (cols) AGAINST (expr [modifier])` 的 canonical 拼写
+/// （默认自然语言模式省略 modifier；`WITH QUERY EXPANSION` 与
+/// `IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION` 同 AST）。
+fn match_against_sql(m: &MatchAgainst) -> String {
+    let cols: Vec<String> = m.column_names.iter().map(column_name_sql).collect();
+    let mut against = expr_sql(&m.against);
+    match m.modifier {
+        FulltextSearchModifier::NaturalLanguageMode => {}
+        FulltextSearchModifier::WithQueryExpansion => {
+            against.push_str(" WITH QUERY EXPANSION");
+        }
+        FulltextSearchModifier::BooleanMode => {
+            against.push_str(" IN BOOLEAN MODE");
+        }
+    }
+    format!("MATCH ({}) AGAINST ({})", cols.join(", "), against)
 }
 
 fn expr_node_sql(e: &Expr) -> String {
@@ -1983,6 +2381,7 @@ fn expr_node_sql(e: &Expr) -> String {
             }
             out
         }
+        Expr::MatchAgainst(m) => match_against_sql(m),
         Expr::AggregateFuncExpr(a) => aggregate_sql(a),
         Expr::WindowFuncExpr(w) => window_func_sql(w),
         Expr::IsTruthExpr(t) => is_truth_sql(t),
@@ -2762,6 +3161,16 @@ const KEYWORDS: &[&str] = &[
     // 片 38：LONG/OPTION 是保留字（裸列名需反引号）；CASCADED 是
     // UnReservedKeyword，词法化后统一反引号化以保持 canonical 稳定。
     "LONG", "OPTION", "CASCADED",
+    // 片 39：诊断/元语句族（EXPLAIN/DESCRIBE/SHOW）词法化的关键字。
+    // 多为 UnReservedKeyword，但词法化后统一反引号化以保持 canonical 稳定。
+    "SHOW", "EXPLAIN", "DESCRIBE", "ANALYZE", "FORMAT", "CONNECTION",
+    "DATABASE", "DATABASES", "SCHEMA", "SCHEMAS", "CURRENT_USER", "FOR",
+    "GRANTS", "PRIVILEGES", "COLLATION", "ENGINES", "TABLES", "OPEN", "STATUS",
+    "INDEXES", "KEYS", "FIELDS", "WARNINGS", "ERRORS", "VARIABLES", "TRIGGERS",
+    "PROCEDURE", "FUNCTION", "EVENTS", "PLUGINS", "PROFILES", "PROFILE", "CPU",
+    "MEMORY", "BLOCK", "IO", "CONTEXT", "SWITCHES", "PAGE", "FAULTS", "IPC",
+    "SWAPS", "SOURCE", "REPLICA", "LOG", "USER", "EXTENDED", "PROCESSLIST", "QUERY",
+    "AGAINST", "LANGUAGE", "EXPANSION", "MODE",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

@@ -712,6 +712,7 @@ fn expr_offset(expr: &Expr) -> usize {
         Expr::PatternInExpr(e) => e.offset,
         Expr::BetweenExpr(e) => e.offset,
         Expr::PatternLikeOrIlikeExpr(e) => e.offset,
+        Expr::MatchAgainst(e) => e.offset,
         Expr::ExistsSubqueryExpr(e) => e.offset,
         Expr::CompareSubqueryExpr(e) => e.offset,
         Expr::AggregateFuncExpr(e) => e.offset,
@@ -746,6 +747,7 @@ fn expr_kind(expr: &Expr) -> &'static str {
         Expr::PatternInExpr(_) => "PatternInExpr",
         Expr::BetweenExpr(_) => "BetweenExpr",
         Expr::PatternLikeOrIlikeExpr(_) => "PatternLikeOrIlikeExpr",
+        Expr::MatchAgainst(_) => "MatchAgainst",
         Expr::ExistsSubqueryExpr(_) => "ExistsSubqueryExpr",
         Expr::CompareSubqueryExpr(_) => "CompareSubqueryExpr",
         Expr::AggregateFuncExpr(_) => "AggregateFuncExpr",
@@ -801,6 +803,9 @@ fn statement_kind(stmt: &Statement) -> &'static str {
         Statement::CreateView(_) => "CREATE VIEW",
         Statement::DropIndex(_) => "DROP INDEX",
         Statement::Set(_) => "SET",
+        Statement::Explain(_) => "EXPLAIN",
+        Statement::ExplainFor(_) => "EXPLAIN FOR CONNECTION",
+        Statement::Show(_) => "SHOW",
     }
 }
 
