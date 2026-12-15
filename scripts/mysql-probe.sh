@@ -19,7 +19,7 @@ container = sys.argv[1]
 sqls = sys.argv[2:] or [l.strip() for l in sys.stdin if l.strip()]
 ERR_RE = re.compile(r'ERROR (\d+) \(([0-9A-Z]{5})\)(?: at line \d+)?: (.*)', re.S)
 def run(args_sql):
-    return subprocess.run(["docker","exec","-e","MYSQL_PWD=oracle",container,"mysql","-uroot","-N","-B","test","-e",args_sql], capture_output=True, timeout=60)
+    return subprocess.run(["docker","exec","-e","MYSQL_PWD=oracle",container,"mysql","--default-character-set=utf8mb4","-uroot","-N","-B","test","-e",args_sql], capture_output=True, timeout=60)
 def classify(sql):
     p = run(f"BEGIN; {sql}; ROLLBACK;")
     err = p.stderr.decode("utf-8","replace")

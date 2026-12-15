@@ -49,7 +49,7 @@ for line in open(corpus_path, encoding="utf-8"):
 def run_mysql(sql):
     return subprocess.run(
         ["docker", "exec", "-e", "MYSQL_PWD=oracle", container,
-         "mysql", "-uroot", "-N", "-B", "test", "-e", f"BEGIN; {sql}; ROLLBACK;"],
+         "mysql", "--default-character-set=utf8mb4", "-uroot", "-N", "-B", "test", "-e", f"BEGIN; {sql}; ROLLBACK;"],
         capture_output=True, timeout=60)
 
 ERR_RE = re.compile(r'ERROR (\d+) \(([0-9A-Z]{5})\)(?: at line \d+)?: (.*)', re.S)
@@ -60,7 +60,7 @@ def run_prepare(sql):
     esc = sql.replace("\\", "\\\\").replace("'", "''")
     return subprocess.run(
         ["docker", "exec", "-e", "MYSQL_PWD=oracle", container,
-         "mysql", "-uroot", "-N", "-B", "test", "-e",
+         "mysql", "--default-character-set=utf8mb4", "-uroot", "-N", "-B", "test", "-e",
          f"PREPARE _dendro_p FROM '{esc}'; DEALLOCATE PREPARE _dendro_p;"],
         capture_output=True, timeout=60)
 
