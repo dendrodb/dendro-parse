@@ -1,0 +1,104 @@
+-- allium: 3
+-- mysql-alignment.allium
+--
+-- dendro-parse MySQL 方言「与 MySQL 26.10 对齐」的行为契约（PP15）。
+-- 规范化自双通道对齐机制（真实 MySQL 26.10.0 服务器 oracle + 官方
+-- mysql-test 抽样；committed 快照 + 零硬错位/消息对齐测试）。
+-- 对应实现：
+--   scripts/mysql-oracle.sh        （oracle 快照生成：classify -> syntax-error / prepare-valid / exec-error / ok）
+--   scripts/mysql-regress-sample.sh（mysql-test 抽样快照生成，同口径）
+--   tests/my_oracle_align.rs       （oracle 对齐测试）
+--   tests/my_regress_align.rs      （regress 对齐测试）
+--   tests/spec_mysql_alignment.rs  （本 spec 与实现的 conformance 测试）
+
+value OracleStage { kind: raw_syntax | prepared | exec | accepted }
+value MessageOutcome { kind: exact | generic | mismatch }
+
+entity OracleRow {
+    sql: String
+    stage: OracleStage
+    code: String
+    sqlstate: String
+    message: String
+}
+
+entity ParseResultRow {
+    sql: String
+    accepted: Boolean
+    message: String
+    span_start: Integer
+    span_end: Integer
+}
+
+entity MessageAlignment {
+    sql: String
+    mysql_message: String
+    our_message: String
+    outcome: MessageOutcome
+}
+
+rule OracleRowGetsStage {
+    when: row: OracleRow.created
+    ensures: row.stage = raw_syntax or row.stage = prepared or row.stage = exec or row.stage = accepted
+}
+
+rule ParseResultCarriesSpan {
+    when: ours: ParseResultRow.created
+    requires: ours.accepted = false
+    ensures: ours.span_start >= 0
+    ensures: ours.span_end >= ours.span_start
+}
+
+rule DualRejectAlignsMessage {
+    when: align: MessageAlignment.created
+    requires: align.outcome = exact
+    ensures: align.our_message != ""
+    ensures: align.mysql_message != ""
+}
+
+-- 硬错位门禁：MySQL raw parser/lexer 拒绝（raw_syntax）的语句本仓绝不接受。
+invariant NoHardMisalignment {
+    for row in OracleRows:
+        for ours in ParseResultRows:
+            row.sql = ours.sql and row.stage = raw_syntax implies not ours.accepted
+}
+
+-- 双拒绝消息对齐：MySQL raw_syntax 拒绝的语句，本仓 message 与 MySQL 核心消息
+-- 不得失配（outcome != mismatch；exact = 包含 MySQL 消息、generic = 1064 通用模板）。
+invariant DualRejectMessageAligned {
+    for row in OracleRows:
+        for align in MessageAlignments:
+            row.sql = align.sql and row.stage = raw_syntax
+                implies align.outcome != mismatch
+}
+
+-- 语法层拒绝面必带错误码、SQLSTATE 与消息证据（快照可审计）。
+invariant SyntaxRejectHasEvidence {
+    for row in OracleRows:
+        row.stage = raw_syntax implies row.sqlstate != "" and row.code != ""
+}
+
+-- 本仓拒绝的解析尝试必有合法字节 span。
+invariant RejectedParseAttemptHasSpan {
+    for ours in ParseResultRows:
+        not ours.accepted implies ours.span_start >= 0 and ours.span_end >= ours.span_start
+}
+
+-- 语法层拒绝面的 MySQL 消息必被快照记录（消息对齐与审计的输入）。
+invariant SyntaxRejectMessageRecorded {
+    for row in OracleRows:
+        row.stage = raw_syntax implies row.message != ""
+}
+
+-- 本仓拒绝必带错误消息（带 span 的响亮错误，绝不静默）。
+invariant RejectedParseAttemptHasMessage {
+    for ours in ParseResultRows:
+        not ours.accepted implies ours.message != ""
+}
+
+-- `?` 占位符在 prepared 上下文被 MySQL 接受的语句（stage = prepared）本仓必须接受。
+invariant PreparedStatementAligned {
+    for row in OracleRows:
+        for ours in ParseResultRows:
+            row.sql = ours.sql and row.stage = prepared implies ours.accepted
+}
