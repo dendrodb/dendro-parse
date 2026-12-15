@@ -53,10 +53,10 @@ fn unsupported_maps_to_0A000() {
 fn pg_explicit_reject_keeps_42601_shape() {
     // pg 的显式拒绝面走 yyerror 文案（Syntax 变体）——wire 层同样是 42601；
     // 这是「引擎错误透传自身 SQLSTATE」原则下 PG 服务器等价行为
-    // （PG 对未支持语法报 42601）。样例用仍拒绝的 TABLESAMPLE
-    // （FOR UPDATE 自第十九片起直译）。
-    let src = "SELECT * FROM t TABLESAMPLE system (1)";
-    let e = pg_parse(src).expect_err("pg TABLESAMPLE");
+    // （PG 对未支持语法报 42601）。样例用仍拒绝的 XMLTABLE
+    // （TABLESAMPLE 自第三十一片起直译）。
+    let src = "SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)";
+    let e = pg_parse(src).expect_err("pg XMLTABLE");
     assert_eq!(e.sqlstate(), "42601");
     assert_common_invariants(src, &e);
 }

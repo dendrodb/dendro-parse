@@ -412,12 +412,15 @@ fn join_rejects_are_explicit() {
 
 #[test]
 fn unsupported_from_forms_stay_rejected_inside_joins() {
-    // TABLESAMPLE 仍未支持；LATERAL 子查询/函数表自第十九片起直译（见
+    // TABLESAMPLE 自第三十一片起直译；仍拒绝的 XMLTABLE 保持显式错误；
+    // LATERAL 子查询/函数表自第十九片起直译（见
     // tests/pg_query_misc_roundtrip.rs），FROM 子查询自第九片起支持
     // （细节见 tests/pg_cte_subquery_roundtrip.rs）。
-    let (msg, start, _) = syntax_error("SELECT * FROM t TABLESAMPLE system (1)");
-    assert_eq!(msg, "TABLESAMPLE in FROM is not supported");
-    assert_eq!(start, 14);
+    parse("SELECT * FROM t TABLESAMPLE system (1)").expect("TABLESAMPLE should parse");
+    let (msg, _, _) = syntax_error(
+        "SELECT * FROM t JOIN XMLTABLE('/r' PASSING 1 COLUMNS a TEXT) x ON TRUE",
+    );
+    assert_eq!(msg, "XMLTABLE in FROM is not supported");
 
     parse("SELECT * FROM (SELECT 1) s").expect("FROM subquery should parse");
     parse("SELECT * FROM t JOIN (SELECT 1) s ON TRUE")

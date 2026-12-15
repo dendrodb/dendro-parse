@@ -432,12 +432,13 @@ fn negatives_and_kept_rejects_with_spans() {
     );
     assert_eq!((s, e), (5, 9));
 
-    // 4. FUNCTION/PROCEDURE 的 DEPENDS ON EXTENSION 未在本片范围 → 门拒绝。
-    let (msg, s, e) = syntax_error("ALTER FUNCTION f(INTEGER) DEPENDS ON EXTENSION ext1");
-    assert_eq!(msg, "ALTER ... DEPENDS ON is not supported");
-    assert_eq!((s, e), (0, 51));
-    let (msg, _, _) = syntax_error("ALTER MATERIALIZED VIEW mv1 DEPENDS ON EXTENSION ext1");
-    assert_eq!(msg, "ALTER ... DEPENDS ON is not supported");
+    // 4. FUNCTION/MATERIALIZED VIEW 的 DEPENDS ON EXTENSION 自第三十一片
+    //    转正（tests/pg_objects_final_pa8_roundtrip.rs）；仍拒绝的 ALTER
+    //    TABLE DEPENDS 走语法错误。
+    parse("ALTER FUNCTION f(INTEGER) DEPENDS ON EXTENSION ext1")
+        .expect("ALTER FUNCTION DEPENDS should parse");
+    parse("ALTER MATERIALIZED VIEW mv1 DEPENDS ON EXTENSION ext1")
+        .expect("ALTER MATERIALIZED VIEW DEPENDS should parse");
 
     // 5. name_list 对象只放行 SCHEMA/ACCESS METHOD/EVENT TRIGGER（第二十九
     // 片起再放行 SERVER/FOREIGN DATA WRAPPER/PUBLICATION）。

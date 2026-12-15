@@ -5100,9 +5100,13 @@ fn alter_extension_contents_build(
     } else {
         ast::AlterExtensionAction::Add
     };
-    if objtype == ast::ObjectType::Unknown {
-        // `object_type_any_name` 的 FOREIGN TABLE / CONVERSION 桩臂（冷对象）
-        // 保持精确拒绝（不入静默集）。
+    if matches!(
+        objtype,
+        ast::ObjectType::Unknown | ast::ObjectType::ForeignTable | ast::ObjectType::Conversion
+    ) {
+        // `object_type_any_name` 的 FOREIGN TABLE / CONVERSION 臂（第三十
+        // 一片起产出真实枚举值）仍为 ALTER EXTENSION 冷对象：保持精确拒绝
+        // （不入静默集，文案不变）。
         return Err("ALTER EXTENSION ADD/DROP object type is not supported");
     }
     Ok(Node::AlterExtensionContentsStmt(Box::new(
@@ -5588,4 +5592,550 @@ fn role_spec_at(frame: &mut Frame, slot: usize) -> ast::RoleSpec {
         Node::RoleSpec(r) => r,
         _ => ast::RoleSpec::default(),
     }
+}
+
+// ---- 第三十一片：对象管理收尾（COMMENT / ROLE / DOMAIN / LANGUAGE /
+// EXTENSION / FOREIGN TABLE / ASSERTION / ALTER TYPE SET / DEPENDS /
+// TABLESAMPLE）-------------------------------------------------------------
+
+/// `comment_text` 的 `<node>` 载荷归一：`Node::String` → `Some`，
+/// `Node::Empty` → `None`（`IS NULL`）。
+fn comment_text_value(frame: &mut Frame, slot: usize) -> Option<String> {
+    match node_at(frame, slot) {
+        Node::String(s) => Some(s),
+        _ => None,
+    }
+}
+
+fn comment_build(frame: &mut Frame, objtype: ast::ObjectType, object: Node, comment_slot: usize) -> Node {
+    let comment = comment_text_value(frame, comment_slot);
+    Node::CommentStmt(Box::new(ast::CommentStmt {
+        objtype,
+        object: Box::new(object),
+        comment,
+    }))
+}
+
+/// `COMMENT ON object_type_any_name any_name IS comment_text` 与
+/// `COMMENT ON COLUMN any_name IS comment_text`（object = any_name 列表）。
+pub fn comment_any_name(
+    frame: &mut Frame,
+    objtype: ast::ObjectType,
+    name_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let object = Node::List(list_at(frame, name_slot));
+    comment_build(frame, objtype, object, comment_slot)
+}
+
+/// `COMMENT ON object_type_name name IS comment_text`（object = makeString）。
+pub fn comment_name(
+    frame: &mut Frame,
+    objtype: ast::ObjectType,
+    name_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let object = Node::String(str_at(frame, name_slot));
+    comment_build(frame, objtype, object, comment_slot)
+}
+
+/// `COMMENT ON TYPE|DOMAIN Typename IS comment_text`（object = TypeName）。
+pub fn comment_typnam(
+    frame: &mut Frame,
+    objtype: ast::ObjectType,
+    type_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let object = Node::TypeName(typnam_at(frame, type_slot));
+    comment_build(frame, objtype, object, comment_slot)
+}
+
+/// `COMMENT ON AGGREGATE|FUNCTION|OPERATOR|PROCEDURE|ROUTINE … IS` 与
+/// `COMMENT ON LARGE OBJECT n IS`（object = 既有 `<node>` 槽）。
+pub fn comment_node(
+    frame: &mut Frame,
+    objtype: ast::ObjectType,
+    object_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let object = node_at(frame, object_slot);
+    comment_build(frame, objtype, object, comment_slot)
+}
+
+/// `COMMENT ON CONSTRAINT name ON any_name` /
+/// `COMMENT ON object_type_name_on_any_name name ON any_name`：
+/// `lappend(any_name, makeString(name))`（表名段在前、子对象名收尾）。
+pub fn comment_rel_subname(
+    frame: &mut Frame,
+    objtype: ast::ObjectType,
+    subname_slot: usize,
+    any_name_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let subname = str_at(frame, subname_slot);
+    let mut parts = list_at(frame, any_name_slot);
+    parts.push(Node::String(subname));
+    comment_build(frame, objtype, Node::List(parts), comment_slot)
+}
+
+/// `COMMENT ON CONSTRAINT name ON DOMAIN any_name`：
+/// `list_make2(makeTypeNameFromNameList($7), makeString($4))`。
+pub fn comment_dom_constraint(
+    frame: &mut Frame,
+    cname_slot: usize,
+    name_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let cname = str_at(frame, cname_slot);
+    let names = list_at(frame, name_slot);
+    let tn = ast::type_name_from_names(names, -1);
+    let object = Node::List(vec![
+        Node::TypeName(Box::new(tn)),
+        Node::String(cname),
+    ]);
+    comment_build(frame, ast::ObjectType::DomConstraint, object, comment_slot)
+}
+
+/// `COMMENT ON TRANSFORM FOR Typename LANGUAGE name`：
+/// `list_make2($5, makeString($7))`。
+pub fn comment_transform(
+    frame: &mut Frame,
+    type_slot: usize,
+    lang_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let tn = typnam_at(frame, type_slot);
+    let lang = str_at(frame, lang_slot);
+    let object = Node::List(vec![Node::TypeName(tn), Node::String(lang)]);
+    comment_build(frame, ast::ObjectType::Transform, object, comment_slot)
+}
+
+/// `COMMENT ON OPERATOR CLASS|FAMILY any_name USING name`：
+/// `lcons(makeString(am), any_name)`。
+pub fn comment_lcons(
+    frame: &mut Frame,
+    objtype: ast::ObjectType,
+    am_slot: usize,
+    name_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let am = str_at(frame, am_slot);
+    let mut parts = vec![Node::String(am)];
+    parts.extend(list_at(frame, name_slot));
+    comment_build(frame, objtype, Node::List(parts), comment_slot)
+}
+
+/// `COMMENT ON CAST '(' Typename AS Typename ')'`：
+/// `list_make2($5, $7)`。
+pub fn comment_cast(
+    frame: &mut Frame,
+    src_slot: usize,
+    tgt_slot: usize,
+    comment_slot: usize,
+) -> Node {
+    let src = typnam_at(frame, src_slot);
+    let tgt = typnam_at(frame, tgt_slot);
+    let object = Node::List(vec![Node::TypeName(src), Node::TypeName(tgt)]);
+    comment_build(frame, ast::ObjectType::Cast, object, comment_slot)
+}
+
+/// `DropRoleStmt`（`DROP ROLE|USER|GROUP [IF EXISTS] role_list` 六臂共用）。
+pub fn drop_role(frame: &mut Frame, roles_slot: usize, missing_ok: bool) -> Node {
+    Node::DropRoleStmt(Box::new(ast::DropRoleStmt {
+        roles: list_at(frame, roles_slot),
+        missing_ok,
+    }))
+}
+
+/// `AlterGroupStmt: ALTER GROUP RoleSpec add_drop USER role_list`
+/// （上游产出 `AlterRoleStmt{role, action = ±1, options =
+/// [DefElem("rolemembers", List(role_list), @6)]}`）。
+pub fn alter_group(
+    frame: &mut Frame,
+    role_slot: usize,
+    action_slot: usize,
+    roles_slot: usize,
+    loc: i32,
+) -> Node {
+    let mut n = ast::AlterRoleStmt::default();
+    if let Node::RoleSpec(spec) = node_at(frame, role_slot) {
+        n.role = spec;
+    }
+    n.action = ival_at(frame, action_slot) as i32;
+    let roles = list_at(frame, roles_slot);
+    n.options = vec![ast::make_def_elem(
+        "rolemembers",
+        Node::List(roles),
+        loc,
+    )];
+    Node::AlterRoleStmt(Box::new(n))
+}
+
+/// `CreateDomainStmt: CREATE DOMAIN any_name opt_as Typename ColQualList`
+/// （`SplitColQualList` 镜像：CollateClause 拆到 `coll_clause`，重复
+/// COLLATE 返回 `Err(())` 由动作侧以上游同文案拒绝）。
+pub fn create_domain(
+    frame: &mut Frame,
+    name_slot: usize,
+    type_slot: usize,
+    quals_slot: usize,
+) -> Result<Node, ()> {
+    let domainname = list_at(frame, name_slot);
+    let type_name = *typnam_at(frame, type_slot);
+    let quals = list_at(frame, quals_slot);
+    let mut constraints: Vec<Node> = Vec::new();
+    let mut coll_clause: Box<Node> = Box::new(Node::Empty);
+    for q in quals {
+        match q {
+            Node::CollateClause(c) => {
+                if !coll_clause.is_empty() {
+                    return Err(());
+                }
+                coll_clause = Box::new(Node::CollateClause(c));
+            }
+            other => constraints.push(other),
+        }
+    }
+    Ok(Node::CreateDomainStmt(Box::new(ast::CreateDomainStmt {
+        domainname,
+        type_name,
+        constraints,
+        coll_clause,
+    })))
+}
+
+/// `AlterDomainStmt: ALTER DOMAIN any_name alter_column_default`
+///（subtype `'T'`；`def` = 表达式或 `Node::Empty`（DROP DEFAULT））。
+pub fn alter_domain_default(frame: &mut Frame, name_slot: usize, def_slot: usize) -> Node {
+    let type_name = list_at(frame, name_slot);
+    let def = node_at(frame, def_slot);
+    Node::AlterDomainStmt(Box::new(ast::AlterDomainStmt {
+        subtype: 'T',
+        type_name,
+        name: None,
+        def: Box::new(def),
+        behavior: ast::DropBehavior::Restrict,
+        missing_ok: false,
+    }))
+}
+
+/// `ALTER DOMAIN any_name {DROP|SET} NOT NULL`（subtype `'N'`/`'O'`）。
+pub fn alter_domain_flag(frame: &mut Frame, subtype: char, name_slot: usize) -> Node {
+    let type_name = list_at(frame, name_slot);
+    Node::AlterDomainStmt(Box::new(ast::AlterDomainStmt {
+        subtype,
+        type_name,
+        name: None,
+        def: Box::new(Node::Empty),
+        behavior: ast::DropBehavior::Restrict,
+        missing_ok: false,
+    }))
+}
+
+/// `ALTER DOMAIN any_name ADD TableConstraint`（subtype `'C'`）。
+pub fn alter_domain_add_constraint(
+    frame: &mut Frame,
+    name_slot: usize,
+    def_slot: usize,
+) -> Node {
+    let type_name = list_at(frame, name_slot);
+    let def = node_at(frame, def_slot);
+    Node::AlterDomainStmt(Box::new(ast::AlterDomainStmt {
+        subtype: 'C',
+        type_name,
+        name: None,
+        def: Box::new(def),
+        behavior: ast::DropBehavior::Restrict,
+        missing_ok: false,
+    }))
+}
+
+/// `ALTER DOMAIN any_name DROP|VALIDATE CONSTRAINT name`（subtype `'X'`/`'V'`）。
+pub fn alter_domain_constraint(
+    frame: &mut Frame,
+    subtype: char,
+    name_slot: usize,
+    cname_slot: usize,
+    behavior_slot: Option<usize>,
+    missing_ok: bool,
+) -> Node {
+    let type_name = list_at(frame, name_slot);
+    let name = str_at(frame, cname_slot);
+    let behavior = match behavior_slot {
+        Some(s) => drop_behavior_at(frame, s),
+        None => ast::DropBehavior::Restrict,
+    };
+    Node::AlterDomainStmt(Box::new(ast::AlterDomainStmt {
+        subtype,
+        type_name,
+        name: Some(name),
+        def: Box::new(Node::Empty),
+        behavior,
+        missing_ok,
+    }))
+}
+
+/// `CreatePLangStmt` 参数缺失形态（上游转义为 `CreateExtensionStmt`：
+/// `if_not_exists = opt_or_replace`、options = NIL）。
+pub fn create_plang_ext(
+    frame: &mut Frame,
+    if_not_exists_slot: usize,
+    name_slot: usize,
+) -> Node {
+    let if_not_exists = bool_at(frame, if_not_exists_slot);
+    Node::CreateExtensionStmt(Box::new(ast::CreateExtensionStmt {
+        extname: str_at(frame, name_slot),
+        if_not_exists,
+        options: Vec::new(),
+    }))
+}
+
+/// `CreatePLangStmt` HANDLER 形态（`replace`/`pltrusted`/`plname`/
+/// `plhandler`/`plinline`/`plvalidator` 全字段镜像）。
+pub fn create_plang(
+    frame: &mut Frame,
+    replace_slot: usize,
+    trusted_slot: usize,
+    name_slot: usize,
+    handler_slot: usize,
+    inline_slot: usize,
+    validator_slot: usize,
+) -> Node {
+    let replace = bool_at(frame, replace_slot);
+    let pltrusted = bool_at(frame, trusted_slot);
+    Node::CreatePLangStmt(Box::new(ast::CreatePLangStmt {
+        replace,
+        plname: str_at(frame, name_slot),
+        plhandler: list_at(frame, handler_slot),
+        plinline: list_at(frame, inline_slot),
+        plvalidator: list_at(frame, validator_slot),
+        pltrusted,
+    }))
+}
+
+/// `CreateExtensionStmt`（两形态：有无 `IF NOT EXISTS`）。
+pub fn create_extension_stmt(
+    frame: &mut Frame,
+    name_slot: usize,
+    opts_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    Node::CreateExtensionStmt(Box::new(ast::CreateExtensionStmt {
+        extname: str_at(frame, name_slot),
+        if_not_exists,
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `create_extension_opt_item: SCHEMA name` / `VERSION NonReservedWord_or_Sconst`
+///（`makeDefElem("schema"|"new_version", makeString($2), @1)`——值是裸
+/// `Node::String`，非 A_Const）。
+pub fn create_extension_opt_str(
+    frame: &mut Frame,
+    defname: &str,
+    value_slot: usize,
+    loc: i32,
+) -> Node {
+    let v = str_at(frame, value_slot);
+    ast::make_def_elem(defname, Node::String(v), loc)
+}
+
+/// `create_extension_opt_item: CASCADE`（`makeDefElem("cascade",
+/// makeBoolean(true), @1)`）。
+pub fn create_extension_opt_cascade(loc: i32) -> Node {
+    ast::make_def_elem("cascade", ast::make_boolean(true), loc)
+}
+
+/// `CreateForeignTableStmt` 普通形态（`relkind = RELKIND_FOREIGN_TABLE`）。
+pub fn create_foreign_table(
+    frame: &mut Frame,
+    rel_slot: usize,
+    elts_slot: usize,
+    inh_slot: usize,
+    server_slot: usize,
+    opts_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    let mut relation = range_at(frame, rel_slot);
+    relation.relpersistence = 'p';
+    relation.inh = true;
+    let mut base = ast::CreateStmt::default();
+    base.relation = *relation;
+    base.table_elts = list_at(frame, elts_slot);
+    base.inh_relations = list_at(frame, inh_slot);
+    base.of_typename = None;
+    base.constraints = Vec::new();
+    base.options = Vec::new();
+    base.oncommit = ast::OnCommitAction::Noop;
+    base.tablespacename = None;
+    base.if_not_exists = if_not_exists;
+    base.relkind = ast::RELKIND_FOREIGN_TABLE;
+    Node::CreateForeignTableStmt(Box::new(ast::CreateForeignTableStmt {
+        base,
+        servername: str_at(frame, server_slot),
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `CreateForeignTableStmt` 的 `PARTITION OF` 形态（`inhRelations =
+/// list_make1(parent)`、`partbound = $bound`、`relkind = 'f'`）。
+pub fn create_foreign_table_partition_of(
+    frame: &mut Frame,
+    rel_slot: usize,
+    parent_slot: usize,
+    elts_slot: usize,
+    bound_slot: usize,
+    server_slot: usize,
+    opts_slot: usize,
+    if_not_exists: bool,
+) -> Node {
+    let mut relation = range_at(frame, rel_slot);
+    relation.relpersistence = 'p';
+    relation.inh = true;
+    let mut parent = range_at(frame, parent_slot);
+    parent.inh = true;
+    let mut base = ast::CreateStmt::default();
+    base.relation = *relation;
+    base.table_elts = list_at(frame, elts_slot);
+    base.inh_relations = vec![Node::RangeVar(*parent)];
+    base.partbound = Box::new(node_at(frame, bound_slot));
+    base.of_typename = None;
+    base.constraints = Vec::new();
+    base.options = Vec::new();
+    base.oncommit = ast::OnCommitAction::Noop;
+    base.tablespacename = None;
+    base.if_not_exists = if_not_exists;
+    base.relkind = ast::RELKIND_FOREIGN_TABLE;
+    Node::CreateForeignTableStmt(Box::new(ast::CreateForeignTableStmt {
+        base,
+        servername: str_at(frame, server_slot),
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `CreateAssertionStmt: CREATE ASSERTION any_name CHECK '(' a_expr ')'
+/// ConstraintAttributeSpec`（`constraint{contype = Assertion}`：断言名
+/// 落 `conname`（any_name 点分连接）、表达式落 `raw_expr`、属性位落
+/// Constraint 布尔旗标）。
+pub fn create_assertion(
+    frame: &mut Frame,
+    name_slot: usize,
+    expr_slot: usize,
+    cas_slot: usize,
+    loc: i32,
+) -> Node {
+    let names = list_at(frame, name_slot);
+    let parts: Vec<String> = names
+        .iter()
+        .map(|n| match n {
+            Node::String(s) => s.clone(),
+            _ => String::new(),
+        })
+        .collect();
+    let name = parts.join(".");
+    let expr = node_at(frame, expr_slot);
+    let cas = ival_at(frame, cas_slot);
+    let (deferrable, initdeferred, not_valid, no_inherit) =
+        process_cas_bits(cas, "ASSERTION", true, true, true).unwrap_or((false, false, false, false));
+    let mut c = ast::Constraint::default();
+    c.contype = ast::ConstrType::Assertion;
+    c.conname = if name.is_empty() { None } else { Some(name) };
+    c.deferrable = deferrable;
+    c.initdeferred = initdeferred;
+    c.skip_validation = not_valid;
+    c.is_no_inherit = no_inherit;
+    c.initially_valid = !not_valid;
+    c.raw_expr = Box::new(expr);
+    c.cooked_expr = Box::new(Node::Empty);
+    c.location = loc;
+    Node::CreateAssertionStmt(Box::new(ast::CreateAssertionStmt { constraint: c }))
+}
+
+/// `AlterTypeStmt: ALTER TYPE any_name SET '(' operator_def_list ')'`。
+pub fn alter_type_stmt(frame: &mut Frame, name_slot: usize, opts_slot: usize) -> Node {
+    Node::AlterTypeStmt(Box::new(ast::AlterTypeStmt {
+        type_name: list_at(frame, name_slot),
+        options: list_at(frame, opts_slot),
+    }))
+}
+
+/// `AlterObjectDependsStmt` 函数族形态（FUNCTION/PROCEDURE/ROUTINE：
+/// `object = ObjectWithArgs`，`relation` 留空）。
+pub fn alter_object_depends_args(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    object_slot: usize,
+    no_slot: usize,
+    ext_slot: usize,
+) -> Node {
+    let remove = bool_at(frame, no_slot);
+    let extname = str_at(frame, ext_slot);
+    let object = node_at(frame, object_slot);
+    Node::AlterObjectDependsStmt(Box::new(ast::AlterObjectDependsStmt {
+        object_type,
+        relation: Box::new(Node::Empty),
+        object: Box::new(object),
+        extname,
+        remove,
+    }))
+}
+
+/// `AlterObjectDependsStmt` 关系形态（MATERIALIZED VIEW/INDEX：
+/// `relation = RangeVar`，`object` 留空）。
+pub fn alter_object_depends_rel(
+    frame: &mut Frame,
+    object_type: ast::ObjectType,
+    rel_slot: usize,
+    no_slot: usize,
+    ext_slot: usize,
+) -> Node {
+    let remove = bool_at(frame, no_slot);
+    let extname = str_at(frame, ext_slot);
+    let relation = range_at(frame, rel_slot);
+    Node::AlterObjectDependsStmt(Box::new(ast::AlterObjectDependsStmt {
+        object_type,
+        relation: Box::new(Node::RangeVar(*relation)),
+        object: Box::new(Node::Empty),
+        extname,
+        remove,
+    }))
+}
+
+/// `tablesample_clause: TABLESAMPLE func_name '(' expr_list ')'
+/// opt_repeatable_clause`（`relation` 由外层 `table_ref` 填充）。
+pub fn tablesample_clause(
+    frame: &mut Frame,
+    method_slot: usize,
+    args_slot: usize,
+    repeatable_slot: usize,
+    loc: i32,
+) -> Node {
+    let method = list_at(frame, method_slot);
+    let args = list_at(frame, args_slot);
+    let repeatable = node_at(frame, repeatable_slot);
+    Node::RangeTableSample(Box::new(ast::RangeTableSample {
+        relation: Box::new(Node::Empty),
+        method,
+        args,
+        repeatable: Box::new(repeatable),
+        location: loc,
+    }))
+}
+
+/// `table_ref: relation_expr opt_alias_clause tablesample_clause`
+/// （把带别名的关系塞进 RangeTableSample.relation）。
+pub fn range_table_sample(
+    frame: &mut Frame,
+    rel_slot: usize,
+    alias_slot: usize,
+    sample_slot: usize,
+) -> Node {
+    let mut rel = range_at(frame, rel_slot);
+    rel.alias = frame[alias_slot - 1].alias.take().map(|a| *a);
+    let mut ts = match node_at(frame, sample_slot) {
+        Node::RangeTableSample(ts) => ts,
+        _ => return Node::Empty,
+    };
+    ts.relation = Box::new(Node::RangeVar(*rel));
+    Node::RangeTableSample(ts)
 }

@@ -616,23 +616,22 @@ fn negatives_and_kept_rejects_with_spans() {
     assert_eq!(msg, "syntax error");
 
     // 6. DefineStmt 其余变体（TYPE / COLLATION / TEXT SEARCH）已在第二十五片
-    //    全部转直译（tests/pg_type_enum_pa8_roundtrip.rs）；该 stmt: 门收窄为
-    //    纯节点门，语法可达面内不再有被拒形态。此处保留域 DOMAIN 的拒绝校验。
-    let (msg, s, e) = syntax_error("CREATE DOMAIN d1 AS INTEGER");
-    assert_eq!(msg, "CREATE DOMAIN is not supported");
-    assert_eq!((s, e), (0, 27));
+    //    全部转直译（tests/pg_type_enum_pa8_roundtrip.rs）；DOMAIN/LANGUAGE/
+    //    COMMENT ON 自第三十一片转正（tests/pg_objects_final_pa8_roundtrip.rs）。
+    //    此处保留仍拒绝的 CREATE CONVERSION 门校验。
+    let (msg, s, e) = syntax_error("CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1");
+    assert_eq!(msg, "CREATE CONVERSION is not supported");
+    assert_eq!((s, e), (0, 51));
 
     // 7. 邻近未译语句仍在 stmt: 门显式拒绝
-    let (msg, s, e) = syntax_error("CREATE LANGUAGE plfoo");
-    assert_eq!(msg, "CREATE LANGUAGE is not supported");
-    assert_eq!((s, e), (0, 21));
+    let (msg, _, _) = syntax_error("CREATE CONVERSION c2 FOR 'UTF8' TO 'LATIN1' FROM f1");
+    assert_eq!(msg, "CREATE CONVERSION is not supported");
 
     // 8. BEGIN ATOMIC 内部遇到未译语句响亮拒绝（不静默吞掉）。
-    //    （第二十六片起 CREATE TRIGGER 已转直译，改用仍拒绝的 COMMENT ON。）
     let (msg, _, _) = syntax_error(
-        "CREATE FUNCTION bad_body() RETURNS INTEGER BEGIN ATOMIC COMMENT ON TABLE u IS 'x'; END",
+        "CREATE FUNCTION bad_body() RETURNS INTEGER BEGIN ATOMIC CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1; END",
     );
-    assert_eq!(msg, "COMMENT ON is not supported");
+    assert_eq!(msg, "CREATE CONVERSION is not supported");
 
     // 9. 残缺语法错误带准确 span
     let (msg, s, e) = syntax_error("CREATE FUNCTION f(");

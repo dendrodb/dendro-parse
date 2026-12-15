@@ -626,19 +626,13 @@ fn kept_rejects_with_spans() {
     // ACCESS METHOD/OpClass 族由第二十五片转正
     // （tests/pg_type_enum_pa8_roundtrip.rs）。
     for (sql, msg) in [
-        ("COMMENT ON TABLE t IS 'x'", "COMMENT ON is not supported"),
-        // GRANT/REVOKE/SECURITY LABEL/CREATE ROLE|USER|GROUP 由第二十七片
-        // 转正（tests/pg_role_grant_pa8_roundtrip.rs）；仍在门上的相关
-        // 拒绝面（DROP ROLE / ALTER GROUP）保留在本循环。
-        ("DROP ROLE r1", "DROP ROLE/USER/GROUP is not supported"),
-        ("ALTER GROUP g1 ADD USER r1", "ALTER GROUP is not supported"),
-        // CHECKPOINT/CREATE DATABASE/CREATE TABLESPACE/DROP TABLESPACE/
-        // REINDEX/CLUSTER/LOAD（以及 ALTER DATABASE/DROP DATABASE/
-        // ALTER SYSTEM/STATISTICS 族）由第二十八片转正
-        // （tests/pg_database_maint_pa8_roundtrip.rs）；FDW/SERVER/USER
-        // MAPPING/SUBSCRIPTION/PUBLICATION/ALTER EXTENSION/OWNED 族由
-        // 第二十九片转正（tests/pg_serverside_pa8_roundtrip.rs）。
-        ("CREATE EXTENSION pgcrypto", "CREATE EXTENSION is not supported"),
+        // COMMENT ON / DROP ROLE / ALTER GROUP / CREATE EXTENSION 自第三十
+        // 一片转正（tests/pg_objects_final_pa8_roundtrip.rs）；保留仍拒绝的
+        // CREATE CONVERSION 校验 stmt: 门文案与整句 span。
+        (
+            "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1",
+            "CREATE CONVERSION is not supported",
+        ),
     ] {
         let (m, s, e) = syntax_error(sql);
         assert_eq!(m, msg, "reject message for {sql:?}");

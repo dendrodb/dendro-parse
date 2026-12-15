@@ -558,8 +558,8 @@ fn unsupported_type_and_ddl_forms_are_explicit() {
             "WITH storage parameters are not supported",
         ),
         (
-            "CREATE FOREIGN TABLE t (a INTEGER) SERVER s",
-            "CREATE FOREIGN TABLE is not supported",
+            "CREATE CONVERSION c1 FOR 'UTF8' TO 'LATIN1' FROM f1",
+            "CREATE CONVERSION is not supported",
         ),
         (
             "ALTER TABLE t ALTER COLUMN a SET STATISTICS 10",

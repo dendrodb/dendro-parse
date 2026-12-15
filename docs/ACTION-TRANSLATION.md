@@ -3375,32 +3375,166 @@ regress 抽样的临界深语句在 libtest 默认 2 MiB 线程栈溢出（D-44 
   语料 +89 条（1,485 → 1,574，checked 1,436 → 1,525，gaps 快照 49
   条不变）。
 
-## 5. 覆盖账本（2026-12-14 第三十片）
+## 4.31 片 31：对象管理收尾（COMMENT ON / ROLE / DOMAIN / LANGUAGE / EXTENSION / FOREIGN TABLE / ALTER GROUP / ASSERTION / ALTER TYPE SET / DEPENDS / TABLESAMPLE，PA8，2026-12-15）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **59,650 行**，
-sha256 `a1b71eefd8ff85071380ce8e3d8a7528dd9239c9bfd5c315b5cb4f3f4e7979a9`
-（片 30 三族 88 桩臂转译 + 三门退役，片 29.5 基线 `5e2c6632…` 59,675 行）；
-`yyerror(` 323 → 321（三门退役 −3、`rename_attribute` 的
-`makeRangeVarFromAnyName` 错误臂 +1）；
-其中 **138 条仍是 `TODO(adapt)` 桩**（片 29.5 后 226，本片 **−88**）；
-`scripts/pg-stub-reach.py` 可达静默桩维持 **0**（`object_type_any_name`
-FOREIGN TABLE/CONVERSION 桩臂经 `alter_extension_contents_*` helper
-以 `ALTER EXTENSION ADD/DROP object type is not supported` 精确拒绝，
-不入静默集）。
-本片改写 **88 条桩转正 + 3 条 `stmt:` 门退役改直通**（逐臂要点见
-§4.30；分族对账——RenameStmt 族 37：AGGREGATE/COLLATION/CONVERSION/
-DATABASE/DOMAIN/DOMCONSTRAINT/FDW/FUNCTION/LANGUAGE/OPCLASS/OPFAMILY/
-POLICY ×2/PROCEDURE/PUBLICATION/ROUTINE/SCHEMA/SERVER/SUBSCRIPTION/
-FOREIGN TABLE ×2/VIEW·MATVIEW·FOREIGN TABLE 列形态 ×6/RULE/EVENT
-TRIGGER/TABLESPACE/STATISTICS/TEXT SEARCH ×4/TYPE/ATTRIBUTE；
-AlterObjectSchemaStmt 族 27（全臂）：AGGREGATE/COLLATION/CONVERSION/
-DOMAIN/EXTENSION/FUNCTION/OPERATOR/OPCLASS/OPFAMILY/PROCEDURE/ROUTINE/
-TABLE ×2/STATISTICS/TEXT SEARCH ×4/SEQUENCE ×2/VIEW ×2/MATVIEW ×2/
-FOREIGN TABLE ×2/TYPE；AlterOwnerStmt 族 24（全臂）：AGGREGATE/
-COLLATION/CONVERSION/DATABASE/DOMAIN/FUNCTION/LANGUAGE/LARGE OBJECT/
-OPERATOR/OPCLASS/OPFAMILY/PROCEDURE/ROUTINE/SCHEMA/TYPE/TABLESPACE/
-STATISTICS/TEXT SEARCH DICTIONARY·CONFIGURATION/FDW/SERVER/EVENT
-TRIGGER/PUBLICATION/SUBSCRIPTION）。
+PA8「PG 支持即支持」剩余对象管理面收口：**72 条 `TODO(adapt)` 桩臂转直译**
+（COMMENT ON 族 25：CommentStmt 18 + object_type_any_name FOREIGN TABLE/
+CONVERSION 2 + object_type_name_on_any_name RULE 1 + type_name_list 2 +
+comment_text 2；DropRoleStmt 6；DOMAIN 族 8：CreateDomainStmt 1 +
+AlterDomainStmt 7；LANGUAGE 族 10：CreatePLangStmt 2 + opt_trusted 2 +
+opt_inline_handler 2 + validator_clause 2 + opt_validator 2；EXTENSION 族 8：
+CreateExtensionStmt 2 + create_extension_opt_list 2 + create_extension_opt_item
+4；CreateForeignTableStmt 4；AlterGroupStmt 1；CreateAssertionStmt 1；
+AlterTypeStmt 1 + AlterObjectDependsStmt 5；tablesample_clause 1 +
+opt_repeatable_clause 2）+ `table_ref` TABLESAMPLE 显式拒绝臂转直译。
+
+- **AST 扩容（`ast.rs`）**：新增 10 个节点族（全 Box，`Node` 216 B /
+  `CoreYySType` 496 B 不变）——`CommentStmt{objtype, object,
+  comment: Option<String>}`、`DropRoleStmt{roles, missing_ok}`、
+  `CreateDomainStmt{domainname, type_name, constraints, coll_clause}`、
+  `AlterDomainStmt{subtype: char('T'/'N'/'O'/'C'/'X'/'V'), type_name, name,
+  def, behavior, missing_ok}`、`CreatePLangStmt{replace, plname, plhandler,
+  plinline, plvalidator, pltrusted}`、`CreateExtensionStmt{extname,
+  if_not_exists, options}`、`CreateForeignTableStmt{base: CreateStmt,
+  servername, options}`、`CreateAssertionStmt{constraint: Constraint}`
+  （`ConstrType::Assertion` 新变体）、`AlterTypeStmt{type_name, options}`、
+  `RangeTableSample{relation, method, args, repeatable, location}`；
+  `CreateStmt` 补 `relkind: char`（默认 `RELKIND_RELATION` `'r'`，外部表
+  `RELKIND_FOREIGN_TABLE` `'f'`；任务口径字段）；`AlterRoleStmt.action`
+  注释更新（-1 = ALTER GROUP DROP USER 已译）。
+- **COMMENT ON 全对象族**（18 臂 + 3 共享臂）：对象类型沿用既有
+  `ObjectType` 枚举（本片新转正 `object_type_any_name` FOREIGN TABLE /
+  CONVERSION 与 `object_type_name_on_any_name` RULE 臂）；object 形状上游
+  同形——any_name → List、裸名 → String、TYPE/DOMAIN → TypeName、函数族
+  （AGGREGATE/FUNCTION/OPERATOR/PROCEDURE/ROUTINE）→ ObjectWithArgs、
+  CONSTRAINT 与 POLICY/RULE/TRIGGER → `lappend`/二元 List、TRANSFORM →
+  `[TypeName, lang]`、OPCLASS/OPFAMILY → `lcons(am, any_name)`、LARGE
+  OBJECT → NumericOnly AConst、CAST → `[src, tgt]`；`comment_text` 改走
+  `<node>` 通道（Sconst → `Node::String`、NULL → `Node::Empty`，动作归一
+  `Option<String>`；`IS NULL` → `None`）；`type_name_list` → `Node::TypeName`
+  列表（复用既有 `list1_typnam`/`list_push_typnam`）；stmt 门改节点门。
+- **DROP ROLE/USER/GROUP**：6 臂 → `DropRoleStmt{roles: RoleSpec 列表,
+  missing_ok}`；三关键字同 AST，canonical 取 `DROP ROLE`。
+- **DOMAIN**：`CREATE DOMAIN any_name opt_as Typename ColQualList` →
+  `CreateDomainStmt`，`SplitColQualList` 镜像拆 COLLATE（重复 COLLATE 上游
+  同文案 `multiple COLLATE clauses not allowed`）与 constraints；
+  `ALTER DOMAIN` 七形态 → `AlterDomainStmt` 字符 subtype（'T' default /
+  'N' drop not null / 'O' set not null / 'C' add constraint / 'X' drop
+  constraint [IF EXISTS] [CASCADE] / 'V' validate constraint）；两 stmt 门改
+  节点门。
+- **CREATE LANGUAGE**：参数缺失臂上游转义为 `CreateExtensionStmt`
+  （`if_not_exists = opt_or_replace`、options NIL）；HANDLER 臂 →
+  `CreatePLangStmt`；`opt_trusted`/`opt_inline_handler`/`validator_clause`/
+  `opt_validator` 四辅助规则（空形态 → NIL/空列表，`NO VALIDATOR` 同
+  NIL）；canonical 省略 `PROCEDURAL`/空 validator，参数缺失形态 canonical
+  为 `CREATE EXTENSION [IF NOT EXISTS]`。
+- **CREATE EXTENSION**：`CreateExtensionStmt{extname, if_not_exists,
+  options}`；`create_extension_opt_list`/`opt_item`：`SCHEMA name`/
+  `VERSION NonReservedWord_or_Sconst` → `makeDefElem`（arg 为裸
+  `Node::String`，location `@1`）、`CASCADE` → `makeBoolean(true)`；
+  `FROM …` 以上游同文案 `CREATE EXTENSION ... FROM is no longer supported`
+  （锚 FROM）显式拒绝；`%type <defelt> create_extension_opt_item` 改
+  `<node>`（D-42）；canonical 省略 `WITH`、VERSION 统一单引号。
+- **CREATE FOREIGN TABLE**：4 臂（普通 ×2 + `PARTITION OF` ×2）→
+  `CreateForeignTableStmt{base, servername, options}`：`base` 完整镜像上游
+  CreateStmt 字段（`relation.relpersistence='p'`、`inh=true`、
+  `tableElts`/`inhRelations`/`partbound`、`base.options=NIL`、
+  `ofTypename/constraints=NULL`、`oncommit=Noop`、`if_not_exists`），并按
+  任务口径置 **`base.relkind = RELKIND_FOREIGN_TABLE ('f')`**；FDW 选项在
+  `options`；表元素复用既有 ColumnDef/Constraint/TableLikeClause 渲染；
+  stmt 门改节点门。
+- **ALTER GROUP**：`ALTER GROUP RoleSpec add_drop USER role_list` 上游即
+  产出 `AlterRoleStmt{role, action=+1/-1, options=[DefElem("rolemembers",
+  List(role_list), @6)]}`（无独立 AlterGroupStmt 节点）；canonical 因
+  `DefElem.location ∈ role_list 起点`（ALTER GROUP 的 @6）与 `ALTER ROLE
+  … USER`（@1 锚 USER）可区分而分别还原 `ALTER GROUP … {ADD|DROP} USER`
+  与 `ALTER ROLE … USER`；stmt 门改节点门（接受 AlterRoleStmt）。
+- **CREATE ASSERTION**：上游 gram.y 动作 ereport 未实现且无 parsenodes
+  节点；按 PA8 AST 镜像口径直译 `CreateAssertionStmt{constraint}`——
+  `Constraint{contype=Assertion, conname=any_name 点分连接, raw_expr,
+  deferrable/initdeferred/skip_validation/is_no_inherit（process_cas_bits
+  全允许）, location=@1}`；canonical `CREATE ASSERTION name CHECK (expr)
+  [DEFERRABLE [INITIALLY DEFERRED]] [NOT VALID] [NO INHERIT]`；stmt 门改
+  节点门。
+- **ALTER TYPE SET / DEPENDS**：`AlterTypeStmt{type_name, options}` 复用
+  `operator_def_list`；`AlterObjectDependsStmt` 补 5 臂——FUNCTION/
+  PROCEDURE/ROUTINE（object = ObjectWithArgs，relation 留空）、
+  MATERIALIZED VIEW/INDEX（relation = RangeVar，object 留空），TRIGGER
+  既有臂不变；canonical 全形态还原 `[NO] DEPENDS ON EXTENSION`。
+- **TABLESAMPLE**：`tablesample_clause` → `RangeTableSample{relation(空),
+  method, args, repeatable, location=@2}`；`opt_repeatable_clause` 空 =
+  `Node::Empty`；`table_ref: relation_expr opt_alias_clause
+  tablesample_clause` 动作转直译（原显式拒绝臂移除）把带别名的 relation
+  塞入 `RangeTableSample.relation`；canonical `FROM rel [AS alias]
+  TABLESAMPLE method (args…) [REPEATABLE (expr)]`。
+- **保留拒绝面**：10 个翻译族 `stmt:` 门改节点门（保留 fallback 精确文案）；
+  `object_type_any_name` FOREIGN TABLE/CONVERSION 臂转正后仍不在 DropStmt
+  白名单（`DROP CONVERSION/FOREIGN TABLE` 文案/span 不变）、不在 SECURITY
+  LABEL 白名单、`ALTER EXTENSION ADD|DROP` 由 `alter_extension_contents_build`
+  显式保持 `ALTER EXTENSION ADD/DROP object type is not supported` 拒绝；
+  `DROP TYPE`/`DROP DOMAIN`/`CREATE CONVERSION`/`ALTER TABLE` 子命令/
+  `XMLTABLE`/`CREATE EXTENSION ... FROM`/domain 多 COLLATE 等维持精确拒绝。
+- **动作辅助（`actions.rs` 第三十一片段，29 个 public 帧槽 helper + 2 个
+  私有 helper，D-41/D-42）**：`comment_any_name`/`comment_name`/
+  `comment_typnam`/`comment_node`/`comment_rel_subname`/
+  `comment_dom_constraint`/`comment_transform`/`comment_lcons`/
+  `comment_cast`/`drop_role`/`alter_group`/`create_domain`/
+  `alter_domain_default`/`alter_domain_flag`/
+  `alter_domain_add_constraint`/`alter_domain_constraint`/
+  `create_plang_ext`/`create_plang`/`create_extension_stmt`/
+  `create_extension_opt_str`/`create_extension_opt_cascade`/
+  `create_foreign_table`/`create_foreign_table_partition_of`/
+  `create_assertion`/`alter_type_stmt`/`alter_object_depends_args`/
+  `alter_object_depends_rel`/`tablesample_clause`/`range_table_sample`
+  （+ `comment_text_value`/`comment_build`），全部字段级 take/Box 构造；
+  **未新增** `CoreYySType` 成员（`%type <str> comment_text` → `<node>`、
+  `%type <defelt> create_extension_opt_item` → `<node>`，D-42）。
+- **canonical unparse**（`unparse.rs`）：新增 `comment_sql` 全对象形态、
+  `drop_role_sql`、`create_domain_sql`、`alter_domain_sql`、`create_plang_sql`、
+  `create_extension_sql`、`create_foreign_table_sql`、`create_assertion_sql`、
+  `alter_type_sql`、`range_table_sample_sql`；扩展
+  `alter_object_depends_sql`（全对象）、`alter_role_sql`（ALTER GROUP
+  ADD/DROP USER）；`from_item_sql` 接 RangeTableSample。
+- **帧槽与栈预算（PA9 帧恒定 64 KiB）**：全部新臂一行 helper/透传调用，
+  `yyparse` 帧不随动作增长。`tests/pg_objects_final_pa8_roundtrip.rs` 栈探针
+  （16 KiB 步进）新构 `comment`（20 条 COMMENT ON）/`domain`（20 约束）/
+  `foreign`（20 列 + OPTIONS）/`tablesample`（20 实参 + REPEATABLE）与基线
+  `select` 在 **64 KiB** 线程栈全部通过（与 PA9 基线同档；默认 2 MiB
+  线程栈照常，无 RUST_MIN_STACK）；`CoreYySType` 496 B / `Node` 216 B 不变。
+- **验收**：`tests/pg_objects_final_pa8_roundtrip.rs`（15 用例 + 1 ignored
+  栈探针：全家族正例 + canonical 化 + 负例 span + 保留拒绝面 + 体积断言）；
+  语料 +84 条（1,574 → 1,658；checked 1,525 → **1,614**，gaps 49 → **44**
+  ——5 条旧拒绝面转正）；`parser_gen.rs` 147,438 → **147,492 行**，
+  sha256 `1182d0b6…` → **`01f57279…`**，`TODO(adapt)` 138 → **66**（−72），
+  `yyerror(` 321 → 322，`regen --check pg` 字节一致；全量门禁
+  `bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse
+  --no-fail-fast'` 77 套件全绿（820 通过 / 0 失败 / 12 ignored；无
+  RUST_MIN_STACK）。
+
+## 5. 覆盖账本（2026-12-15 第三十一片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,492 行**，
+sha256 `01f572793a39ee0afb6d22cda7928f62c278f06cd6cd118c87b646a2d7c02a04`
+（PA9 后基线 147,438 行 sha `1182d0b6…`；片 30 逻辑基线 59,650 行 sha
+`a1b71eef…` 为旧骨架格式）；`yyerror(` 321 → 322（`CREATE EXTENSION ...
+FROM` 拒绝臂 +1、domain 多 COLLATE 拒绝臂 +1、`table_ref` TABLESAMPLE
+拒绝臂 −1）；
+其中 **66 条仍是 `TODO(adapt)` 桩**（片 30 后 138，本片 **−72**）；
+可达静默桩维持 **0**（PA9 骨架下 `scripts/pg-stub-reach.py` 旧正则不匹配
+`yyaction` 子函数而报 0 臂；本片翻译臂逐一核对，无新增静默路径；
+`object_type_any_name` FOREIGN TABLE/CONVERSION 臂仍经
+`alter_extension_contents_build` 以 `ALTER EXTENSION ADD/DROP object type
+is not supported` 精确拒绝）。
+本片改写 **72 条桩转正 + 1 条拒绝臂移除（`table_ref` TABLESAMPLE）+ 10 条
+`stmt:` 门改节点门**（逐臂要点见 §4.31；分族对账——COMMENT ON 族 25：
+CommentStmt 18/object_type_any_name ×2/object_type_name_on_any_name ×1/
+type_name_list ×2/comment_text ×2；DropRoleStmt 6；DOMAIN 族 8：
+CreateDomainStmt 1/AlterDomainStmt 7；LANGUAGE 族 10：CreatePLangStmt 2/
+opt_trusted 2/opt_inline_handler 2/validator_clause 2/opt_validator 2；
+EXTENSION 族 8：CreateExtensionStmt 2/create_extension_opt_list 2/
+create_extension_opt_item 4；CreateForeignTableStmt 4；AlterGroupStmt 1；
+CreateAssertionStmt 1；AlterTypeStmt 1 + AlterObjectDependsStmt 5；
+tablesample_clause 1 + opt_repeatable_clause 2）。
 （上一片记录：片 29.5 仅堆化改写，零新增；第二十九片 **93 条由
 `TODO(adapt)` 桩转正**（DATABASE 族 15：`CreatedbStmt`/
 `createdb_opt_list`/`createdb_opt_items`/`createdb_opt_item` ×3/
@@ -3573,7 +3707,13 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条）
+
+第三十一片转正 72 桩（逐臂要点见 §4.31；`%type <str> comment_text` →
+`<node>`、`%type <defelt> create_extension_opt_item` → `<node>`，D-42；
+未新增 union 成员——10 个新增节点族全 Box，`Node` 216 B / `CoreYySType`
+496 B 不变；`table_ref` TABLESAMPLE 拒绝臂移除 + 10 条 `stmt:` 门改节点门；
+语料 +84 条、checked 1,525 → 1,614、gaps 49 → 44）。
 
 第三十片转正 88 桩（RenameStmt 37 + AlterObjectSchemaStmt 27 +
 AlterOwnerStmt 24；逐臂要点见 §4.30；AST 补 `RenameStmt.object`/
@@ -4254,11 +4394,11 @@ D-41）。
 | `ALTER TRIGGER … [NO] DEPENDS ON EXTENSION`（`AlterObjectDependsStmt` 臂）+ `opt_no` ×2 | 3 | 本片唯一翻译的 `AlterObjectDependsStmt` 形态；其余 5 臂仍桩经节点门拒绝 |
 | `drop_type_name` EVENT TRIGGER 臂 / `object_type_name_on_any_name` TRIGGER 臂 | 2 | `ObjectType::{EventTrigger|Trigger}`；DROP TRIGGER 的 objects = `lappend(any_name, makeString(name))` |
 
-### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十片门退役 3 条（`RenameStmt`/`AlterObjectSchemaStmt`/`AlterOwnerStmt` 三门随全臂转译改直通成员，净减 3 臂），不计入已翻译）
+### 5.1.1 显式拒绝臂（现存 128 + 第二十片 `stmt:` 门 90（见 §4.19，不计入本表）= 149 + 第十四片 8 条 + 第十八片 5 条 − 第十九片转直译 19 条 − 第二十二片转直译 15 条 − 第二十三片转直译 1 条（`TableElement: TableLikeClause`）− 第二十三片门退役 1 条（`CreateStmt` OF 桩）− 第二十六片转直译 2 条（`drop_type_name` EVENT TRIGGER / `object_type_name_on_any_name` TRIGGER）− 第二十六片门放行 2 条（`drop_type_name` 两门扩 EVENT TRIGGER 文案更新）− 第二十七片转直译 1 条（`object_type_name_on_any_name` POLICY）− 第二十七片门放行 2 条（on_any_name 两门扩 TRIGGER/POLICY 文案更新）− 第二十八片门放行 3 条（`object_type_any_name` STATISTICS 臂转直译 + DropStmt 两门扩 STATISTICS 文案更新；14 条 `stmt:` 门同改节点门，原位改写不净减）− 第二十九片门放行 3 条（`drop_type_name` 两门扩 SERVER/FOREIGN DATA WRAPPER/PUBLICATION 文案更新；17 条 `stmt:` 门同改节点门，原位改写不净减）− 第三十片门退役 3 条（`RenameStmt`/`AlterObjectSchemaStmt`/`AlterOwnerStmt` 三门随全臂转译改直通成员，净减 3 臂）− 第三十一片转直译 1 条（`table_ref` TABLESAMPLE 臂转直译；10 条 `stmt:` 门同改节点门，原位改写不净减），不计入已翻译）
 
 | 用户号 / 产生式族 | 条数 | 行为 |
 |---|---|---|
-| 1792、1793、1811 `table_ref`（TABLESAMPLE / XMLTABLE ×2） | 3 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点（1797 FROM 子查询自第九片起直译；函数表/LATERAL 子查询/LATERAL 函数表自第十九片起直译） |
+| 1792、1793、1811 `table_ref`（XMLTABLE ×2；TABLESAMPLE 自第三十一片起直译） | 2 | `yyerror` + `YYERROR`，消息 `… in FROM is not supported`，span 锚在 FROM 项起点（1797 FROM 子查询自第九片起直译；函数表/LATERAL 子查询/LATERAL 函数表自第十九片起直译；TABLESAMPLE 自第三十一片起直译） |
 | `a_expr` 其余 3 条运算符/谓词（`row OVERLAPS row` / UNIQUE select 谓词 / `DEFAULT` SetToDefault；SIMILAR ×4 / IS DISTINCT ×2 / AT TIME ZONE ×1 自第十六片起直译，子查询 ANY/ALL ×2 自第十七片起直译，IS DOCUMENT ×2 / IS NORMALIZED ×4 自第十八片起直译，IS JSON ×2 自第二十二片起直译） | 3 | `a_expr form is not supported` |
 | `c_expr` 其余 1 条（PARAM opt_indirection——`ParamRef` 未建模；子查询 indirection / `ARRAY array_expr` 数组字面量自第二十二片起直译，`= ANY|ALL (ARRAY[…])` 随之转正；GROUPING 自第十九片起直译，`ARRAY select_with_parens` 自第十七片起直译） | 1 | `c_expr form is not supported`；case/显式行/隐式行 3 条自第十一片起直译 |
 | 2026、2034、2043–2046 `b_expr`（qual_Op ×2 自第二十二片起直译，从本表移除；IS [NOT] DISTINCT 自第十六片起直译，IS [NOT] DOCUMENT ×2 自第十八片起直译） | 0 | （TYPECAST/`^` 自第十一片起直译） |
@@ -4307,7 +4447,7 @@ D-41）。
 | 1894 `ConstTypename: ConstBit`（自第二十二片起直译——typed-literal `BIT '…'` 白名单放行，从本表移除） | 0 | `TypeCast`（ConstBit 清 `bit(1)` 哨兵 typmods） |
 | 1939–1940 `opt_timezone` 的 WITH/WITHOUT TIME ZONE | 2 | `WITH TIME ZONE…` / `WITHOUT TIME ZONE…` |
 | 475–476、479–480 `column_compression` / `column_storage` 的非空形态 ×4 | 4 | `COLUMN COMPRESSION…` / `COLUMN STORAGE…` |
-| `stmt: CreateForeignTableStmt` 入口 | 1 | `CREATE FOREIGN TABLE is not supported`（锚 `CREATE`；`CreateAsStmt` 自第十四片起直译） |
+| `stmt: CreateForeignTableStmt` 入口 | 0 | 自第三十一片起直译（`CreateForeignTableStmt` 四形态，改节点门），从拒绝清单移除 |
 | `key_match: MATCH PARTIAL` | 1 | `MATCH PARTIAL is not supported`（上游本就未实现） |
 | `OptParenthesizedSeqOptList: '(' SeqOptList ')'` | 1 | `identity sequence options are not supported` |
 | `opt_check_option` 的 3 个非空形态 | 3 | `WITH CHECK OPTION is not supported` |
@@ -4345,7 +4485,7 @@ D-41）。
 | 产生式 | 现状 |
 |---|---|
 | `indirection_el: '[' a_expr ']'` / `'[' opt_slice_bound ':' opt_slice_bound ']'` | 未译（桩 → `Node::Empty`）；`columnref: ColId indirection` 动作检测到非 String/A_Star 元素即以列引用起点 `yyerror("subscripting is not supported")` + `YYERROR()`，`SELECT a[1]` 显式报错（span 锚在 `a`），而不是静默丢下标 |
-| `table_ref` 其余 3 条（TABLESAMPLE / XMLTABLE ×2） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项；FROM 子查询自第九片起支持；函数表（`RangeFunction`）/ LATERAL 子查询 / LATERAL 函数表自第十九片起支持 |
+| `table_ref` 其余 2 条（XMLTABLE ×2） | 动作显式 `yyerror` + `YYERROR`（见 §5.1.1），不再静默丢 FROM 项；FROM 子查询自第九片起支持；函数表（`RangeFunction`）/ LATERAL 子查询 / LATERAL 函数表自第十九片起支持；TABLESAMPLE 自第三十一片起直译（`RangeTableSample`） |
 | `alias_clause` 的列别名表 2 条 | 自第十九片起直译（`Alias.colnames`），不再拒绝 |
 | `a_expr` 其余 22 条运算符/谓词 | 显式拒绝（`a_expr form is not supported`）；避免 `WHERE a AND b` 之类静默丢谓词（TYPECAST/COLLATE/`^`/IS TRUE 族自第十一片起直译，SIMILAR TO/IS DISTINCT/AT TIME ZONE 自第十六片起直译，子查询 ANY/ALL 两条自第十七片起直译） |
 | `c_expr` 其余 4 条 | 显式拒绝（`c_expr form is not supported`）；避免函数/ARRAY 静默变 `Node::Empty`（case/行构造自第十一片起直译；`ARRAY (subquery)` 自第十七片起直译，`GROUPING` 自第十九片起直译，剩 `ARRAY[...]` 数组字面量 `A_ArrayExpr` 族未译，`= ANY (ARRAY[…])` 经此门报错） |
@@ -4415,7 +4555,7 @@ D-41）。
   （第十三片），FROM 子查询 `(select) [AS alias]`（第九片），
   函数表 `FROM f()` / `ROWS FROM (…)` [WITH ORDINALITY] [AS t(c t, …)]
   （含 `LATERAL` 前缀，第十九片）；
-  `TABLESAMPLE` / `XMLTABLE` 仍显式拒绝。
+  `XMLTABLE` 仍显式拒绝；`TABLESAMPLE` 自第三十一片起直译（§4.31）。
   受控偏差：`CROSS JOIN` 在上游是 `JOIN_INNER`，本镜像产生
   `JoinType::Cross`（语义等价，见 `docs/DEVIATIONS.md` D-32）。
 - WHERE/HAVING/ORDER BY/GROUP BY/ON/LIMIT 的表达式走同一 `a_expr` 子集（第六片
@@ -4462,8 +4602,8 @@ D-41）。
   ADD TableConstraint}`；`ALTER VIEW … RENAME TO`。
   显式拒绝：`MATCH PARTIAL`、identity 序列选项、`GENERATED … STORED`、
   操作符类、约束属性（`DEFERRABLE` 等）、`EXCLUDE`、`USING INDEX`、
-  `PARTITION`、`TABLESPACE`、`INHERITS`、`ON COMMIT`、`CREATE FOREIGN
-  TABLE`、`LIKE`、`WITH (…)` 存储参数、`WITH CHECK OPTION`、
+  `PARTITION`、`TABLESPACE`、`INHERITS`、`ON COMMIT`、`CREATE CONVERSION`、
+  `LIKE`、`WITH (…)` 存储参数、`WITH CHECK OPTION`、
   `CREATE VIEW IF NOT EXISTS`、`SET NOT NULL`/`RENAME CONSTRAINT` 等其余
   ALTER 子命令、高级或未知类型、数组/`SETOF`、`CREATE TEMP/UNLOGGED`。
   基础类型白名单与 typmod 校验见 §4.9。
@@ -4484,6 +4624,13 @@ D-41）。
   `CREATE|REFRESH MATERIALIZED VIEW`/`CREATE RECURSIVE VIEW`/
   `CREATE TABLE … OF type|LIKE …` 自第二十三片起转正（§4.22）；
   `SET CATALOG` 沿用上游同文案（`current database cannot be changed`）。
+- 第三十一片起直译（§4.31）：`COMMENT ON` 全对象族、`DROP ROLE|USER|GROUP`、
+  `CREATE/ALTER DOMAIN`、`CREATE LANGUAGE`、`CREATE EXTENSION`（`FROM` 维持
+  上游同文案拒绝）、`CREATE FOREIGN TABLE` 四形态、`ALTER GROUP ADD|DROP
+  USER`、`CREATE ASSERTION`（AST 镜像）、`ALTER TYPE … SET (…)`、`ALTER …
+  DEPENDS ON EXTENSION` 全对象族与 `TABLESAMPLE`；`XMLTABLE`、
+  `CREATE CONVERSION`、`DROP TYPE`/`DROP DOMAIN`/`DROP CONVERSION`/
+  `DROP FOREIGN TABLE` 等维持显式拒绝。
 - `unparse` 覆盖 §4.1–§4.13 子集；子集外节点输出 `/* unsupported: … */` 标记。
 - 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
   不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
@@ -4625,14 +4772,14 @@ D-41）。
 | `DropStmt`（FUNCTION / PROCEDURE / ROUTINE / AGGREGATE / OPERATOR / CAST / TRANSFORM） | `DROP … [IF EXISTS] … [CASCADE]` | 第二十四片；`RESTRICT` 省略；`DROP AGGREGATE` 的 ordered-set 签名按上游 `ObjectWithArgs` 归一为逗号列表 |
 | `CreateTrigStmt` | `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER name {BEFORE\|AFTER\|INSTEAD OF} {INSERT\|DELETE\|UPDATE [OF cols]\|TRUNCATE}[ OR …] ON tbl [FROM rel] [DEFERRABLE [INITIALLY DEFERRED]] [REFERENCING {NEW\|OLD} {TABLE\|ROW} [AS] n …] [FOR EACH ROW] [WHEN (expr)] EXECUTE FUNCTION f(args)` | 第二十六片；多事件按固定顺序还原（位或无序）；`FOR EACH STATEMENT`/`NOT DEFERRABLE`/`INITIALLY IMMEDIATE`/`ALSO` 与缺省同 AST 省略；实参数字串裸写、其余 ident 引号口径 |
 | `RenameStmt { OBJECT_TRIGGER }` | `ALTER TRIGGER name ON tbl RENAME TO new` | 第二十六片；书写顺序先触发器名再 ON 表 |
-| `AlterObjectDependsStmt` | `ALTER TRIGGER name ON tbl [NO] DEPENDS ON EXTENSION ext` | 第二十六片（仅 TRIGGER 形态） |
+| `AlterObjectDependsStmt` | `ALTER {FUNCTION\|PROCEDURE\|ROUTINE} sig [NO] DEPENDS ON EXTENSION ext` / `ALTER {TRIGGER name ON tbl\|MATERIALIZED VIEW\|INDEX} rel [NO] DEPENDS ON EXTENSION ext` | 第二十六片 TRIGGER 形态；第三十一片补 FUNCTION/PROCEDURE/ROUTINE/MATERIALIZED VIEW/INDEX |
 | `DropStmt`（TRIGGER） | `DROP TRIGGER [IF EXISTS] name ON tbl [CASCADE]` | 第二十六片；objects = `[List(tbl…, name)]` 还原书写形态 |
 | `RuleStmt` | `CREATE [OR REPLACE] RULE name AS ON {SELECT\|INSERT\|UPDATE\|DELETE} TO tbl [WHERE expr] DO [INSTEAD] {NOTHING\|stmt\|(stmt; …)}` | 第二十六片；`ALSO` 与缺省同 AST 省略（短形 `DO`）；单语句与括号单语句同 AST 取裸形态；空语句丢弃 |
 | `CreateEventTrigStmt` | `CREATE EVENT TRIGGER name ON event [WHEN tag IN ('v', …) [AND …]] EXECUTE FUNCTION f()` | 第二十六片；`PROCEDURE` 同 AST 统一 FUNCTION；参数表恒 `()` |
 | `AlterEventTrigStmt` | `ALTER EVENT TRIGGER name {ENABLE\|DISABLE\|ENABLE ALWAYS\|ENABLE REPLICA}` | 第二十六片；`tgenabled` 字符码还原 |
 | `DropStmt`（EVENT TRIGGER） | `DROP EVENT TRIGGER [IF EXISTS] name[, …] [CASCADE]` | 第二十六片；objects 为裸 `Node::String`（上游同） |
 | `CreateRoleStmt` | `CREATE ROLE\|USER\|GROUP <role> [options…]` | 第二十七片；选项按 `OptRoleList` 书写顺序；键名→关键字（`superuser`→SUPERUSER/NOSUPERUSER…、`rolemembers`→ROLE r[, …]（CREATE 族）、`addroleto`→IN ROLE、`adminmembers`→ADMIN、`validUntil`→VALID UNTIL '…'、`password`→PASSWORD '…'\|PASSWORD NULL、`connectionlimit`→CONNECTION LIMIT n、`sysid`→SYSID n） |
-| `AlterRoleStmt` | `ALTER ROLE <rolespec> [options…]` | 第二十七片；`ALTER USER` 同 AST 取短形；`rolemembers` 取 ALTER 族拼写 USER |
+| `AlterRoleStmt` | `ALTER ROLE <rolespec> [options…]` / `ALTER GROUP <rolespec> {ADD\|DROP} USER r[, …]` | 第二十七片；`ALTER USER` 同 AST 取短形；`rolemembers` 取 ALTER 族拼写 USER；第三十一片起按 action=-1 / rolemembers DefElem.location∈role_list 起点还原 ALTER GROUP 形态 |
 | `AlterRoleSetStmt` | `ALTER ROLE <rolespec>\|ALL [IN DATABASE db] SET\|RESET …` | 第二十七片；setstmt 复用 `VariableSetStmt` 渲染 |
 | `RenameStmt`（ROLE） | `ALTER ROLE old RENAME TO new` | 第二十七片；ROLE/USER/GROUP 三形态同 AST 取短形 |
 | `GrantStmt` | `GRANT\|REVOKE [GRANT OPTION FOR] <privs> ON <target> TO\|FROM <grantees> [WITH GRANT OPTION] [GRANTED BY r] [CASCADE]` | 第二十七片；privileges 空 = ALL、`ALL (cols)`、`priv (cols)`；目标：裸名=TABLE（短形）/SEQUENCE/FDW/SERVER/FUNC 族（ObjectWithArgs）/DATABASE/DOMAIN/LANGUAGE/LARGE OBJECT/PARAMETER（点分裸写）/SCHEMA/TABLESPACE/TYPE/`ALL … IN SCHEMA …`/默认权限复数形（ROUTINES→FUNCTIONS） |
@@ -4642,6 +4789,14 @@ D-41）。
 | `AlterPolicyStmt` | `ALTER POLICY name ON tbl [TO roles] [USING (…)] [WITH CHECK (…)]` | 第二十七片 |
 | `DropStmt`（POLICY） | `DROP POLICY [IF EXISTS] name ON tbl [CASCADE]` | 第二十七片；objects = 表名段 + 策略名 |
 | `SecLabelStmt` | `SECURITY LABEL [FOR provider] ON <objform> IS 'label'\|NULL` | 第二十七片；objform 27 种白名单形态（any_name 族/裸名族/TYPE·DOMAIN/函数族/LARGE OBJECT）；冷对象动作臂精确拒绝 |
+| `CommentStmt` | `COMMENT ON <objtype> <object> IS 'text'\|NULL` | 第三十一片；全对象族（any_name/裸名/TYPE·DOMAIN/对象签名/CONSTRAINT 表·域/POLICY·RULE·TRIGGER/TRANSFORM/OPCLASS·OPFAMILY/LARGE OBJECT/CAST）；`IS NULL` 省略文本 |
+| `DropRoleStmt` | `DROP ROLE [IF EXISTS] r[, …]` | 第三十一片；USER/GROUP 同 AST 取 ROLE |
+| `CreateDomainStmt` / `AlterDomainStmt` | `CREATE DOMAIN name AS type [COLLATE c] [constraints…]` / `ALTER DOMAIN name {SET\|DROP DEFAULT\|SET\|DROP NOT NULL\|ADD constraint\|DROP CONSTRAINT [IF EXISTS] name [CASCADE]\|VALIDATE CONSTRAINT name}` | 第三十一片；COLLATE 置约束前；RESTRICT 省略 |
+| `CreatePLangStmt` / `CreateExtensionStmt` | `CREATE [OR REPLACE] [TRUSTED] LANGUAGE name HANDLER h [INLINE i] [VALIDATOR v]` / `CREATE EXTENSION [IF NOT EXISTS] name [SCHEMA s] [VERSION 'v'] [CASCADE]` | 第三十一片；参数缺失 LANGUAGE 产物为 CreateExtensionStmt；PROCEDURAL/空 validator/WITH 省略 |
+| `CreateForeignTableStmt` | `CREATE FOREIGN TABLE [IF NOT EXISTS] rel (cols…) [INHERITS (…)] SERVER s [OPTIONS (…)]` / `… PARTITION OF parent [(cols)] <bound> SERVER s [OPTIONS (…)]` | 第三十一片；base.relkind = 'f'；空列清单保留 `()` |
+| `CreateAssertionStmt` | `CREATE ASSERTION name CHECK (expr) [DEFERRABLE [INITIALLY DEFERRED]] [NOT VALID] [NO INHERIT]` | 第三十一片；`Constraint{contype=Assertion}` AST 镜像；上游动作未实现（PA8 口径） |
+| `AlterTypeStmt` | `ALTER TYPE name SET (operator_def_list)` | 第三十一片；键 `ColLabel` 引号口径、`= NONE` 还原 arg=NULL |
+| `RangeTableSample` | `FROM rel [AS alias] TABLESAMPLE method (args…) [REPEATABLE (expr)]` | 第三十一片；作为 FROM 项渲染（含 JOIN/子查询内） |
 
 ## 6. 新增规则的验证清单
 
@@ -4653,7 +4808,7 @@ D-41）。
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --no-run'
 # 3) 运行（运行期 1G，纪律要求）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'
-# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十片后 = 138；可达静默桩 = 0）
+# 4) 账本核对：生成物中仍带 TODO 的动作臂数（第三十一片后 = 66；可达静默桩 = 0）
 grep -c "TODO(adapt)" src/dialect/pg/parser_gen.rs
 # 5) 第二片 golden（常量/列引用/别名 + parse->unparse->parse 同构）
 bash -c 'ulimit -v 1048576; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_consts_roundtrip'
@@ -4713,4 +4868,6 @@ bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo tes
 bash -c 'ulimit -v 16777216; RUST_MIN_STACK=8388608 CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_serverside_pa8_roundtrip'
 # 33) 第三十片 golden（ALTER RENAME / SET SCHEMA / OWNER 全对象族：RenameStmt 37 臂三承载形态 + AlterObjectSchemaStmt 27 臂 + AlterOwnerStmt 24 臂、IF EXISTS 组合、保留拒绝面带 span、体积断言；默认 2 MiB 栈，无 RUST_MIN_STACK）
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_alter_all_pa8_roundtrip'
+# 34) 第三十一片 golden（COMMENT ON 全对象族/DROP ROLE·USER·GROUP/CREATE·ALTER DOMAIN/CREATE LANGUAGE/CREATE EXTENSION/CREATE FOREIGN TABLE/ALTER GROUP/CREATE ASSERTION/ALTER TYPE SET/DEPENDS ON EXTENSION/TABLESAMPLE + 负例 span + 保留拒绝面 + 体积断言；PA9 栈探针 64 KiB，默认 2 MiB 栈，无 RUST_MIN_STACK）
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_objects_final_pa8_roundtrip'
 ```

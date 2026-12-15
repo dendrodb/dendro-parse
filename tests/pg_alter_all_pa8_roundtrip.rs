@@ -491,17 +491,13 @@ fn kept_rejects_with_spans() {
     let (msg, s, e) = syntax_error("ALTER AGGREGATE agg1(*) SET SCHEMA s2 CASCADE");
     assert_eq!((s, e), (38, 45));
 
-    // FUNCTION/PROCEDURE/ROUTINE 的 DEPENDS ON EXTENSION（片 26 门保留）。
-    let (msg, s, e) = syntax_error("ALTER FUNCTION f(INTEGER) DEPENDS ON EXTENSION ext1");
-    assert_eq!(msg, "ALTER ... DEPENDS ON is not supported");
-    assert_eq!((s, e), (0, 51));
+    // FUNCTION/PROCEDURE/ROUTINE/MATERIALIZED VIEW/INDEX 的 DEPENDS ON
+    // EXTENSION 与 ALTER TYPE … SET (…) 自第三十一片转正
+    // （见 tests/pg_objects_final_pa8_roundtrip.rs）。
+    roundtrip_canonical("ALTER FUNCTION f(INTEGER) DEPENDS ON EXTENSION ext1");
+    roundtrip_canonical("ALTER TYPE ty1 SET (n_distinct = 1)");
 
-    // ALTER TYPE … SET (…)（AlterTypeStmt 门保留）。
-    let (msg, s, e) = syntax_error("ALTER TYPE ty1 SET (n_distinct = 1)");
-    assert_eq!(msg, "ALTER TYPE form is not supported");
-    assert_eq!((s, e), (0, 35));
-
-    // DROP CONVERSION（object_type_any_name 冷桩臂，DropStmt 门保留）。
+    // DROP CONVERSION（object_type_any_name 冷臂，DropStmt 门保留）。
     let (msg, s, e) = syntax_error("DROP CONVERSION conv1");
     assert_eq!(msg, "only DROP TABLE/VIEW/INDEX/SEQUENCE/STATISTICS is supported");
     assert_eq!((s, e), (5, 15));

@@ -2,16 +2,13 @@ parse	123abc	syntax error at 1:1-5: trailing junk after numeric literal
 parse	ALTER DATABASE db1 REFRESH COLLATION	syntax error at 1:28-37: syntax error
 parse	ALTER EXTENSION ext1 ADD FOREIGN TABLE ft1	syntax error at 1:1-6: ALTER EXTENSION ADD/DROP object type is not supported
 parse	ALTER EXTENSION ext1 UPDATE TO	syntax error at 1:29-31: syntax error
-parse	ALTER GROUP g1 ADD USER r1	syntax error at 1:1-27: ALTER GROUP is not supported
 parse	ALTER ROLE r1 IN ROLE r2	syntax error at 1:18-22: syntax error
 parse	ALTER ROLE r1 OWNER TO r2	syntax error at 1:15-20: syntax error
 parse	ALTER STATISTICS s1 SET STATISTICS	syntax error at 1:25-35: syntax error
 parse	ALTER SYSTEM SET	syntax error at 1:14-17: syntax error
 parse	CLUSTER ("verbose")	syntax error at 1:19-20: syntax error
-parse	COMMENT ON ROLE r1 IS 'x'	syntax error at 1:1-26: COMMENT ON is not supported
 parse	CREATE DATABASE db1 CONNECTION 10	syntax error at 1:32-34: syntax error
 parse	CREATE DATABASE db1 WHATEVER	syntax error at 1:21-29: syntax error
-parse	CREATE FOREIGN TABLE t (a INTEGER) SERVER s	syntax error at 1:1-44: CREATE FOREIGN TABLE is not supported
 parse	CREATE POLICY p ON t AS SIDEWAYS	syntax error at 1:25-33: unrecognized row security option "sideways"
 parse	CREATE PUBLICATION pub13 FOR TABLES IN SCHEMA s1, s2 WHERE (x > 0)	syntax error at 1:1-7: WHERE clause not allowed for schema
 parse	CREATE PUBLICATION pub13 FOR t1	syntax error at 1:1-7: invalid publication object list
@@ -27,7 +24,6 @@ parse	CREATE TABLESPACE ts1 LOCATION '/data/ts1' WITH (fillfactor = 70)	syntax e
 parse	CREATE TEMP VIEW v3 AS SELECT 1	syntax error at 1:8-12: CREATE TEMP/UNLOGGED VIEW is not supported
 parse	CREATE VIEW IF NOT EXISTS v3 AS SELECT 1	syntax error at 1:13-15: CREATE VIEW IF NOT EXISTS is not supported by PostgreSQL
 parse	CREATE VIEW v3 AS SELECT 1 WITH CHECK OPTION	syntax error at 1:28-32: WITH CHECK OPTION is not supported
-parse	DROP ROLE r1	syntax error at 1:1-13: DROP ROLE/USER/GROUP is not supported
 parse	DROP RULE r1 ON my_table	syntax error at 1:6-10: only DROP TRIGGER/POLICY is supported for table-attached object types
 parse	INSERT INTO t (a[1]) VALUES (1)	syntax error at 1:16-17: column indirection in INSERT is not supported
 parse	LOAD no_string_file	syntax error at 1:6-20: syntax error
@@ -41,7 +37,6 @@ parse	SELECT 'x	syntax error at 1:10-10: unterminated quoted string
 parse	SELECT * FROM LATERAL XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)	syntax error at 1:15-22: LATERAL XMLTABLE in FROM is not supported
 parse	SELECT * FROM XMLTABLE('/r' PASSING 1 COLUMNS a TEXT)	syntax error at 1:15-54: XMLTABLE in FROM is not supported
 parse	SELECT * FROM f() AS (a INTEGER COLLATE "C")	syntax error at 1:33-40: ALTER COLUMN TYPE COLLATE is not supported
-parse	SELECT * FROM t TABLESAMPLE system (1)	syntax error at 1:15-16: TABLESAMPLE in FROM is not supported
 parse	SELECT /*	syntax error at 1:10-10: unterminated /* comment
 parse	SELECT 1 LIMIT 1, 2	syntax error at 1:10-15: LIMIT #,# syntax is not supported
 parse	SELECT B'1	syntax error at 1:11-11: unterminated bit string literal
