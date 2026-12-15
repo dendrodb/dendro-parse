@@ -944,6 +944,33 @@
     FORMAT=TREE ANALYZE 等 MySQL 26.10 接受但 TiDB Show 规则族没有的形态
     后续片处理。账本 `docs/ACTION-TRANSLATION-MYSQL.md` §3.21/§4.39 +
     `docs/PROGRESS.md`。
+  - [x] **片 40 regress utility/管理/事务语句族转正**（2026-12-16）：
+    16 个首词族共 **223 条** regress 行转正——`EXECUTE` 63、`PREPARE` 19、
+    `DEALLOCATE` 12、`ANALYZE` 61、`FLUSH` 30、`USE` 7、`CALL` 4、`DO` 2、
+    `LOAD` 2、`TRUNCATE` 2、`GRANT` 10、`CHECK` 1、`LOCK` 1、`UNLOCK` 1、
+    `START` 4、`ROLLBACK` 4；同族额外消除 `DROP PREPARE` 23 条
+    （`DeallocateSym` 支持 `DROP PREPARE`）与 `CONVERT(expr USING charset)`
+    直译 10 条（`DO convert(@a using latin1)` 依赖）。规则翻译：
+    `TODO(adapt)` 944→**712**（−232）；新增 9 个非终结符/规则；`Statement`
+    新增 21 个变体，canonical unparse 全字段往返，`src/lowering/my.rs` 补
+    殆尽显式 `Unsupported` 兜底。`DELIMITER` 核实为 mysql 客户端命令
+    （服务端 `PREPARE … FROM 'DELIMITER |'` 得 1064），未加入 SQL parser，
+    修复 `scripts/mysql-regress-sample.sh` 大小写不敏感排除并修正快照该行
+    verdict（4,557 行/spec 5,224 行不变）。新增
+    `tests/my_util40_roundtrip.rs` 11 例 + 更新 `my_case_cast` 旧拒绝断言。
+    对齐终态：`my_regress_align` total=4,557，双接受 **4,320**，双拒绝
+    **37**（generic 37 / exact 0 / mismatch 0），**本仓缺口 457→200**
+    （utility 全族缺口 0），硬错位 0；剩余首词分布 `(select` 15 / create 58 /
+    drop 30 / insert 14 / select 71 / set 7 / update 3 / delete 1 / alter 1；
+    `my_oracle_align` 仍 gap 0 / hard 0 / mismatch 0 / prepare-valid 3/3；
+    `spec_mysql_alignment` 5,224 行全绿（raw_syntax 72 / generic 72）；
+    `my_corpus` checked 630 / gaps 37 不变。`parser_gen.rs` 147,305 行
+    sha256 `2f99238a…`，`TODO(adapt)` 712，`yyerror(` 1,038，`yyaction_*`
+    2,031，纯拒绝臂 198→217，bison 0 冲突；`regen.sh --check my` 字节一致；
+    全量门禁 89 测试目标全绿（908 通过 / 0 失败 / 17 ignored，8G 上限）。
+    未决：`LOAD XML`、`LOAD DATA CONCURRENT`、`CHECKSUM/REPAIR/OPTIMIZE
+    TABLE`、`REVOKE` 及 200 条其他语句族缺口后续片。账本
+    `docs/ACTION-TRANSLATION-MYSQL.md` §3.22/§4.40 + `docs/PROGRESS.md`。
 
 - [x] **PP16 SQLite 直连支持与对齐工作流（无 wire / 不走网关）**（2026-12-16）
   - [x] **同级对齐工作流（SQLite 3.50.4 + Turso 参考）**：
@@ -971,8 +998,9 @@
     README；扫描工作区确认唯一跨 crate 消费方为 dendro-gate（网关路径，按
     「不走网关」定位不把 SQLite 接入 wire；外部/新消费方直接依赖本库
     `dendro_parse::sqlite`）。SQLite 全套测试（corpus_slt/sqlite_oracle/
-    sqlite_lowering/sqlite_fuzz/roundtrip/直连+对齐+spec）全绿；全量门禁
-    随主线合并后统一记录。
+    sqlite_lowering/sqlite_fuzz/roundtrip/直连+对齐+spec）全绿；主线合并后
+    全量门禁 94 个测试结果（93 套件 + doc-tests）全绿：918 通过 / 0 失败 /
+    17 ignored（8G 内存上限纪律）。
   - [x] **生成器：Rust 复刻 lemon 评估 + regen 字节门禁**：
     `docs/ADR-sqlite-lemon-rust.md` 比较——维持上游 C `lemon.c` 仅作 regen
     期生成器（表与上游逐值同构、运行时纯 Rust、无 C/sqlite3 依赖）；Rust

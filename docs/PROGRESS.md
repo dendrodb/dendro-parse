@@ -3405,10 +3405,46 @@ mysql-test/t 9 文件 `insert update delete union join having limit distinct
 cast` 切分分类；支持 --delimiter/delimiter、heredoc、--/# 注释、mtr 控制行、
 SQLDIR 离线）生成 `tests/corpus/my_regress_sample.json` **4,557 条**
 （ok 3,533 / exec-error 987 / syntax-error 37；片 40 修正 `DELIMITER |` 客户端命令误判行为服务端 syntax-error，切分器同步大小写不敏感排除）。`tests/my_regress_align.rs`
-对齐门禁：双接受 3,631，双拒绝 36（generic 36 / exact 0 / mismatch 0），
-本仓缺口 890（真实世界未支持样本，仅统计），**硬错位 0**。
+对齐门禁（片 40 后终态）：双接受 **4,320**，双拒绝 37（generic 37 / exact 0 /
+mismatch 0），本仓缺口 **200**（真实世界未支持样本，仅统计），**硬错位 0**。
 `spec/mysql-alignment.allium`（allium v3：3 实体/2 value/3 规则/7 不变式）
 + `tests/spec_mysql_alignment.rs`：`allium check`/`analyse` 零诊断/零 findings；
 5,224 行 committed 快照 invariants 全绿（片 40 后 raw_syntax=72 / prepared=3 /
 exact=0 / generic=72 / mismatch=0）。顺带修复 oracle/probe 脚本客户端字符集
 （`--default-character-set=utf8mb4`），此前非 ASCII 标识符被误判 1064。
+
+### PP16 SQLite 直连支持与对齐工作流（2026-12-16）
+
+SQLite 通过 parse 库直接支持（无 wire 形式、不走网关）；参考 SQLite 3.50.4
+与 Rust 复刻 Turso（`dfaca8d2570aacf935327057311bdd29a33f8789`）：
+
+- **oracle 对齐**：`scripts/sqlite-oracle.sh`（SQLite 3.50.4 CLI，
+  `sqlite-tools-linux-x64-3500400`）对 `sqlite_compat.txt` 分类 →
+  `tests/corpus/sqlite_oracle.json` **2,234 条**（ok 613 / exec-error 1,617 /
+  syntax-error 4）；`tests/sqlite_oracle_align.rs`：双接受 2,230 / 双拒绝 4
+  （exact 4 / generic 0 / mismatch 0）/ **本仓缺口 0 / 硬错位 0**。
+- **Turso regress 抽样**：`scripts/sqlite-regress-sample.sh` 抽取 Turso
+  `sqlite/conformance/sqlite-sqltests` 9 文件
+  （`insert update delete distinct create_table create_index cte views
+  select/default`）setup/test 块 SQL（引号/注释/trigger `BEGIN…END` 感知切分）
+  → `tests/corpus/sqlite_regress_sample.json` **2,397 条**（ok 858 /
+  exec-error 1,536 / syntax-error 3）；`tests/sqlite_regress_align.rs`：双接受
+  2,394 / 双拒绝 3（exact 3 / mismatch 0）/ **本仓缺口 0 / 硬错位 0**。
+- **行为契约**：`spec/sqlite-alignment.allium`（allium v3：3 实体/2 value/
+  3 规则/5 不变式；`allium check`/`analyse` 零诊断）+ `tests/spec_sqlite_alignment.rs`
+  （名称级+机制标记+4,631 行快照 invariants：raw_syntax=7 / exact=7 /
+  generic=0 / mismatch=0 全绿）。
+- **直连 API**：`src/sqlite.rs` 顶层门面（`parse`/`unparse`/`unparse_batch`/
+  `parse_sqlite_to_ssa`/`parse_sqlite_to_ssa_with_meta`；无 wire/gateway 依赖）
+  + `docs/SQLITE-DIRECT.md` + `tests/sqlite_direct_api.rs` 4 用例；README 说明。
+  工作区扫描唯一跨 crate 消费方为 dendro-gate（网关路径，按「不走网关」不把
+  SQLite 接入 wire；外部/新消费方直接依赖 `dendro_parse::sqlite`）。
+- **生成器**：`docs/ADR-sqlite-lemon-rust.md` 评估——保持上游 C `lemon.c`
+  仅作 regen 期生成器（表与上游逐值同构、运行期纯 Rust、无 C/sqlite3 依赖）；
+  Rust 复刻 lemon（~6k 行 C）为 regen 环境禁 C 时的有条件未来项；否决直接换
+  lemon-rs/Turso 解析器。`regen -- sqlite --check` + `scripts/regen.sh --check slt`
+  字节级校验通过（187 终端 / 323 符号 / 583 状态 / 409 规则 / 0 冲突）。
+- SQLite 全套测试（`corpus_slt` / `sqlite_oracle` / `sqlite_lowering` /
+  `sqlite_fuzz` / `roundtrip` / 直连+对齐+spec）全绿；主线合并后全量门禁
+  94 个测试结果全绿（918 通过 / 0 失败 / 17 ignored，8G 内存上限纪律）；
+  账本 TODO PP16。
