@@ -789,6 +789,15 @@
     expressions，2,516 条）已覆盖各主要语句族且缺口收敛至 0 真缺口——
     全目录扩展（~160 文件）属可选加压而非未完成契约：作为 PA8 持续
     门禁按需执行（`FILES=... SQLDIR=...` 即可扩面）
+  - [x] **片 36 oracle 缺口 11 条逐族转正（PA8）**（2026-12-15）：
+    VARIADIC 函数实参、命名实参、函数表 COLLATE、IDENTITY 序列选项、
+    SECURITY LABEL 冷对象、DROP RULE、TABLESPACE `WITH` reloptions、
+    约束 `WITH`、`ALTER EXTENSION ADD/DROP FOREIGN TABLE`；11 条 oracle
+    缺口全数转正（`tests/pg_oracle_gaps_pa8_roundtrip.rs` 9 例）。
+    语料 1,785→1,818（checked 1,789 + gaps 29）；对齐终态：oracle
+    1,785 条双接受 1,741 / 双拒绝 29（exact 22 + generic 7 / mismatch 0）/
+    分析层 15 / **本仓缺口 0** / 硬错位 0；regress 2,516 条双接受 2,455 /
+    双拒绝 55（exact 55 / mismatch 0）/ 缺口 0 / 硬错位 0。
   - [x] **片 35.6 allium 规格：PG 对齐行为契约 + conformance 测试**（2026-12-15）：
     `spec/pg-alignment.allium`（allium v3）——把对齐机制形式化为
     3 实体（OracleRow/ParseResultRow/MessageAlignment）+ 2 value
