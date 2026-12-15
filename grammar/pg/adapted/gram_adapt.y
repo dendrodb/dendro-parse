@@ -23212,9 +23212,23 @@ $$ = $1;
 // C: 					else
 // C: 						$$ = (Node *) p;
 
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// 片 35（PA8 regress 收口补漏）：`$N` 参数引用直译——上游
+// makeNode(ParamRef) + 可选 A_Indirection 包装（check_indirection 同路）。
+let number: i64 = $1;
+let indirection: Vec<ast::Node> = $2;
+let mut p = ast::ParamRef::default();
+p.number = number as i32;
+p.location = yyflocs[(1) - 1].first as i32;
+match crate::dialect::pg::actions::expr_with_indirection(
+    ast::Node::ParamRef(Box::new(p)),
+    indirection,
+) {
+    Ok(node) => $$ = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
 			| '(' a_expr ')' opt_indirection
 				{

@@ -2921,6 +2921,23 @@ PA8 自片 21/22 起以「PG 支持即支持、无静默桩」为契约逐片清
   cargo test -p dendro-parse --no-fail-fast'` 79 套件全绿（842 通过 / 0 失败 /
   14 ignored）。
 
+### PP13 片 35（2026-12-15）：`$N` 参数引用 `ParamRef`（PA8 regress 真缺口补漏）
+
+- 背景：片 34 后对 56 条 regress 缺口逐条严谨再分类，发现 1 条真语法缺口
+  （此前归碎片误判）——`prepare foo(bool) as … and $1`；追根为
+  `c_expr: PARAM opt_indirection` 臂仍是未译拒绝桩（`c_expr form is not
+  supported`），`$N` 参数引用整个未支持（`SELECT $1` 任何语境均拒）。
+- 直译：新增 `ParamRef{number, location}` + `Node::ParamRef(Box)`；
+  `makeNode(ParamRef)` + `@1` + 可选 `opt_indirection` 经
+  `expr_with_indirection`（`A_Indirection` 包装，`check_indirection`
+  同路）；unparse `expr_bare` 渲染 `$N`（canonical `$N` 原样，带
+  indirection 按既有规则补括号 `($1)[1]`）。
+- 验证：`SELECT $1`/`$1 + 1`/`$12`/`WHERE a = $1`/`COALESCE($1, FALSE)`/
+  EXISTS 内 `$1`/PREPARE 原句全通；`SELECT $` 语法错误带 span；golden
+  `tests/pg_paramref_pa8_roundtrip.rs`（6 用例 + 栈探针，PA9 帧恒定
+  64 KiB）。语料 1,774→1,785 条（1,747 checked）；**regress 缺口
+  56→55（真语法缺口 1→0）**；全量门禁 81 套件全绿（8G 内存上限纪律）。
+
 ### PP13 片 34（2026-12-15）：regress 缺口收口微片（DROP TYPE/DOMAIN /
 ### 表级 WITH reloptions / VIEW WITH CHECK OPTION，PA8）
 

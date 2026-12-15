@@ -126540,9 +126540,23 @@ fn yyaction_2052(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
 // C: 					else
 // C: 						$$ = (Node *) p;
 
-  // 未翻译的 c_expr 形式：显式拒绝（上游 C 动作未直译，不能静默用默认值）。
-  yyerror(&yyflocs[(1) - 1], "c_expr form is not supported");
-  YYERROR();
+// 片 35（PA8 regress 收口补漏）：`$N` 参数引用直译——上游
+// makeNode(ParamRef) + 可选 A_Indirection 包装（check_indirection 同路）。
+let number: i64 = (::std::mem::take(&mut yyframe[(1) - 1])).ival;
+let indirection: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
+let mut p = ast::ParamRef::default();
+p.number = number as i32;
+p.location = yyflocs[(1) - 1].first as i32;
+match crate::dialect::pg::actions::expr_with_indirection(
+    ast::Node::ParamRef(Box::new(p)),
+    indirection,
+) {
+    Ok(node) => (yyval).node = node,
+    Err(msg) => {
+        yyerror(&yyflocs[(1) - 1], msg);
+        YYERROR();
+    }
+}
 }
     (yyval, yyloc, yyctl.get())
 }
@@ -126583,7 +126597,7 @@ fn yyaction_2053(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23220  */
+/* "grammar/pg/adapted/gram_adapt.y":23234  */
                                 {
 
 // C: 					if ($4)
@@ -126646,7 +126660,7 @@ fn yyaction_2054(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23244  */
+/* "grammar/pg/adapted/gram_adapt.y":23258  */
                                 {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -126690,7 +126704,7 @@ fn yyaction_2055(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23249  */
+/* "grammar/pg/adapted/gram_adapt.y":23263  */
                                 {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -126734,7 +126748,7 @@ fn yyaction_2056(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23254  */
+/* "grammar/pg/adapted/gram_adapt.y":23268  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -126798,7 +126812,7 @@ fn yyaction_2057(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23279  */
+/* "grammar/pg/adapted/gram_adapt.y":23293  */
                                 {
 
 // C: 					/*
@@ -126871,7 +126885,7 @@ fn yyaction_2058(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23313  */
+/* "grammar/pg/adapted/gram_adapt.y":23327  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -126934,7 +126948,7 @@ fn yyaction_2059(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23337  */
+/* "grammar/pg/adapted/gram_adapt.y":23351  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -126998,7 +127012,7 @@ fn yyaction_2060(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23362  */
+/* "grammar/pg/adapted/gram_adapt.y":23376  */
                                 {
 
 // C: 					A_ArrayExpr *n = castNode(A_ArrayExpr, $2);
@@ -127055,7 +127069,7 @@ fn yyaction_2061(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23380  */
+/* "grammar/pg/adapted/gram_adapt.y":23394  */
                                 {
 
 // C: 					RowExpr	   *r = makeNode(RowExpr);
@@ -127114,7 +127128,7 @@ fn yyaction_2062(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23400  */
+/* "grammar/pg/adapted/gram_adapt.y":23414  */
                                 {
 
 // C: 					RowExpr	   *r = makeNode(RowExpr);
@@ -127173,7 +127187,7 @@ fn yyaction_2063(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23420  */
+/* "grammar/pg/adapted/gram_adapt.y":23434  */
                           {
 
 // C: 				  GroupingFunc *g = makeNode(GroupingFunc);
@@ -127229,7 +127243,7 @@ fn yyaction_2064(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23439  */
+/* "grammar/pg/adapted/gram_adapt.y":23453  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall($1, NIL,
@@ -127280,7 +127294,7 @@ fn yyaction_2065(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23451  */
+/* "grammar/pg/adapted/gram_adapt.y":23465  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, $3,
@@ -127337,7 +127351,7 @@ fn yyaction_2066(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23469  */
+/* "grammar/pg/adapted/gram_adapt.y":23483  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, list_make1($4),
@@ -127391,7 +127405,7 @@ fn yyaction_2067(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23484  */
+/* "grammar/pg/adapted/gram_adapt.y":23498  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, lappend($3, $6),
@@ -127445,7 +127459,7 @@ fn yyaction_2068(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23499  */
+/* "grammar/pg/adapted/gram_adapt.y":23513  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, $4,
@@ -127506,7 +127520,7 @@ fn yyaction_2069(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23521  */
+/* "grammar/pg/adapted/gram_adapt.y":23535  */
                                 {
 
 // C: 					FuncCall   *n = makeFuncCall($1, $4,
@@ -127565,7 +127579,7 @@ fn yyaction_2070(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23541  */
+/* "grammar/pg/adapted/gram_adapt.y":23555  */
                                 {
 
 // C: 					/*
@@ -127630,7 +127644,7 @@ fn yyaction_2071(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23579  */
+/* "grammar/pg/adapted/gram_adapt.y":23593  */
                                 {
 
 // C: 					FuncCall   *n = (FuncCall *) $1;
@@ -127742,7 +127756,7 @@ fn yyaction_2072(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23652  */
+/* "grammar/pg/adapted/gram_adapt.y":23666  */
                                 {
 
 // C: 					JsonAggConstructor *n = IsA($1, JsonObjectAgg) ?
@@ -127801,7 +127815,7 @@ fn yyaction_2073(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23672  */
+/* "grammar/pg/adapted/gram_adapt.y":23686  */
                                 {
 // C:  $$ = $1;
 // 第十六片起放行：CAST（TypeCast）、COALESCE（CoalesceExpr）、NULLIF
@@ -127871,7 +127885,7 @@ fn yyaction_2074(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23711  */
+/* "grammar/pg/adapted/gram_adapt.y":23725  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -127915,7 +127929,7 @@ fn yyaction_2075(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23715  */
+/* "grammar/pg/adapted/gram_adapt.y":23729  */
                                                                                 {
 // C:  $$ = $1;
 // 第十六片起与 func_expr 同口径放行 SQL 特殊函数直译子集（见上）。
@@ -127979,7 +127993,7 @@ fn yyaction_2076(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23739  */
+/* "grammar/pg/adapted/gram_adapt.y":23753  */
                                                                                 {
 // C:  $$ = $1;
 // 第二十二片起直译：JSON_OBJECTAGG/JSON_ARRAYAGG 无装饰形态。
@@ -128024,7 +128038,7 @@ fn yyaction_2077(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23751  */
+/* "grammar/pg/adapted/gram_adapt.y":23765  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("pg_collation_for"),
@@ -128081,7 +128095,7 @@ fn yyaction_2078(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23769  */
+/* "grammar/pg/adapted/gram_adapt.y":23783  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_DATE, -1, @1);
@@ -128132,7 +128146,7 @@ fn yyaction_2079(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23781  */
+/* "grammar/pg/adapted/gram_adapt.y":23795  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIME, -1, @1);
@@ -128182,7 +128196,7 @@ fn yyaction_2080(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23792  */
+/* "grammar/pg/adapted/gram_adapt.y":23806  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIME_N, $3, @1);
@@ -128233,7 +128247,7 @@ fn yyaction_2081(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23804  */
+/* "grammar/pg/adapted/gram_adapt.y":23818  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP, -1, @1);
@@ -128283,7 +128297,7 @@ fn yyaction_2082(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23815  */
+/* "grammar/pg/adapted/gram_adapt.y":23829  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP_N, $3, @1);
@@ -128334,7 +128348,7 @@ fn yyaction_2083(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23827  */
+/* "grammar/pg/adapted/gram_adapt.y":23841  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIME, -1, @1);
@@ -128384,7 +128398,7 @@ fn yyaction_2084(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23838  */
+/* "grammar/pg/adapted/gram_adapt.y":23852  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIME_N, $3, @1);
@@ -128435,7 +128449,7 @@ fn yyaction_2085(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23850  */
+/* "grammar/pg/adapted/gram_adapt.y":23864  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIMESTAMP, -1, @1);
@@ -128485,7 +128499,7 @@ fn yyaction_2086(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23861  */
+/* "grammar/pg/adapted/gram_adapt.y":23875  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_LOCALTIMESTAMP_N, $3, @1);
@@ -128536,7 +128550,7 @@ fn yyaction_2087(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23873  */
+/* "grammar/pg/adapted/gram_adapt.y":23887  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_ROLE, -1, @1);
@@ -128586,7 +128600,7 @@ fn yyaction_2088(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23884  */
+/* "grammar/pg/adapted/gram_adapt.y":23898  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_USER, -1, @1);
@@ -128636,7 +128650,7 @@ fn yyaction_2089(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23895  */
+/* "grammar/pg/adapted/gram_adapt.y":23909  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_SESSION_USER, -1, @1);
@@ -128686,7 +128700,7 @@ fn yyaction_2090(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23906  */
+/* "grammar/pg/adapted/gram_adapt.y":23920  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("system_user"),
@@ -128743,7 +128757,7 @@ fn yyaction_2091(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23924  */
+/* "grammar/pg/adapted/gram_adapt.y":23938  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_USER, -1, @1);
@@ -128793,7 +128807,7 @@ fn yyaction_2092(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23935  */
+/* "grammar/pg/adapted/gram_adapt.y":23949  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_CATALOG, -1, @1);
@@ -128843,7 +128857,7 @@ fn yyaction_2093(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23946  */
+/* "grammar/pg/adapted/gram_adapt.y":23960  */
                                 {
 
 // C: 					$$ = makeSQLValueFunction(SVFOP_CURRENT_SCHEMA, -1, @1);
@@ -128893,7 +128907,7 @@ fn yyaction_2094(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23957  */
+/* "grammar/pg/adapted/gram_adapt.y":23971  */
                                 {
 // C:  $$ = makeTypeCast($3, $5, @1);
 let arg: ast::Node = (::std::mem::take(&mut yyframe[(3) - 1])).node;
@@ -128939,7 +128953,7 @@ fn yyaction_2095(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23964  */
+/* "grammar/pg/adapted/gram_adapt.y":23978  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("extract"),
@@ -128995,7 +129009,7 @@ fn yyaction_2096(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23981  */
+/* "grammar/pg/adapted/gram_adapt.y":23995  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("normalize"),
@@ -129052,7 +129066,7 @@ fn yyaction_2097(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":23999  */
+/* "grammar/pg/adapted/gram_adapt.y":24013  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("normalize"),
@@ -129113,7 +129127,7 @@ fn yyaction_2098(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24021  */
+/* "grammar/pg/adapted/gram_adapt.y":24035  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("overlay"),
@@ -129169,7 +129183,7 @@ fn yyaction_2099(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24038  */
+/* "grammar/pg/adapted/gram_adapt.y":24052  */
                                 {
 
 // C: 					/*
@@ -129229,7 +129243,7 @@ fn yyaction_2100(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24059  */
+/* "grammar/pg/adapted/gram_adapt.y":24073  */
                                 {
 
 // C: 					/*
@@ -129292,7 +129306,7 @@ fn yyaction_2101(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24083  */
+/* "grammar/pg/adapted/gram_adapt.y":24097  */
                                 {
 
 // C: 					/* substring(A from B for C) is converted to
@@ -129351,7 +129365,7 @@ fn yyaction_2102(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24103  */
+/* "grammar/pg/adapted/gram_adapt.y":24117  */
                                 {
 
 // C: 					/*
@@ -129411,7 +129425,7 @@ fn yyaction_2103(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24124  */
+/* "grammar/pg/adapted/gram_adapt.y":24138  */
                                 {
 
 // C: 					/* TREAT(expr AS target) converts expr of a particular type to target,
@@ -129488,7 +129502,7 @@ fn yyaction_2104(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24162  */
+/* "grammar/pg/adapted/gram_adapt.y":24176  */
                                 {
 
 // C: 					/* various trim expressions are defined in SQL
@@ -129547,7 +129561,7 @@ fn yyaction_2105(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24182  */
+/* "grammar/pg/adapted/gram_adapt.y":24196  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("ltrim"),
@@ -129603,7 +129617,7 @@ fn yyaction_2106(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24199  */
+/* "grammar/pg/adapted/gram_adapt.y":24213  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("rtrim"),
@@ -129659,7 +129673,7 @@ fn yyaction_2107(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24216  */
+/* "grammar/pg/adapted/gram_adapt.y":24230  */
                                 {
 
 // C: 					$$ = (Node *) makeFuncCall(SystemFuncName("btrim"),
@@ -129715,7 +129729,7 @@ fn yyaction_2108(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24233  */
+/* "grammar/pg/adapted/gram_adapt.y":24247  */
                                 {
 
 // C: 					$$ = (Node *) makeSimpleA_Expr(AEXPR_NULLIF, "=", $3, $5, @1);
@@ -129763,7 +129777,7 @@ fn yyaction_2109(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24242  */
+/* "grammar/pg/adapted/gram_adapt.y":24256  */
                                 {
 
 // C: 					CoalesceExpr *c = makeNode(CoalesceExpr);
@@ -129817,7 +129831,7 @@ fn yyaction_2110(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24257  */
+/* "grammar/pg/adapted/gram_adapt.y":24271  */
                                 {
 
 // C: 					MinMaxExpr *v = makeNode(MinMaxExpr);
@@ -129873,7 +129887,7 @@ fn yyaction_2111(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24274  */
+/* "grammar/pg/adapted/gram_adapt.y":24288  */
                                 {
 
 // C: 					MinMaxExpr *v = makeNode(MinMaxExpr);
@@ -129929,7 +129943,7 @@ fn yyaction_2112(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24291  */
+/* "grammar/pg/adapted/gram_adapt.y":24305  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLCONCAT, NULL, NIL, $3, @1);
@@ -129985,7 +129999,7 @@ fn yyaction_2113(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24308  */
+/* "grammar/pg/adapted/gram_adapt.y":24322  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, NIL, NIL, @1);
@@ -130039,7 +130053,7 @@ fn yyaction_2114(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24323  */
+/* "grammar/pg/adapted/gram_adapt.y":24337  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, $6, NIL, @1);
@@ -130094,7 +130108,7 @@ fn yyaction_2115(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24339  */
+/* "grammar/pg/adapted/gram_adapt.y":24353  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, NIL, $6, @1);
@@ -130149,7 +130163,7 @@ fn yyaction_2116(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24355  */
+/* "grammar/pg/adapted/gram_adapt.y":24369  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLELEMENT, $4, $6, $8, @1);
@@ -130205,7 +130219,7 @@ fn yyaction_2117(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24372  */
+/* "grammar/pg/adapted/gram_adapt.y":24386  */
                                 {
 
 // C: 					/* xmlexists(A PASSING [BY REF] B [BY REF]) is
@@ -130265,7 +130279,7 @@ fn yyaction_2118(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24393  */
+/* "grammar/pg/adapted/gram_adapt.y":24407  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLFOREST, NULL, $3, NIL, @1);
@@ -130320,7 +130334,7 @@ fn yyaction_2119(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24409  */
+/* "grammar/pg/adapted/gram_adapt.y":24423  */
                                 {
 
 // C: 					XmlExpr *x = (XmlExpr *)
@@ -130387,7 +130401,7 @@ fn yyaction_2120(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24437  */
+/* "grammar/pg/adapted/gram_adapt.y":24451  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLPI, $4, NULL, NIL, @1);
@@ -130441,7 +130455,7 @@ fn yyaction_2121(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24452  */
+/* "grammar/pg/adapted/gram_adapt.y":24466  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLPI, $4, NULL, list_make1($6), @1);
@@ -130496,7 +130510,7 @@ fn yyaction_2122(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24468  */
+/* "grammar/pg/adapted/gram_adapt.y":24482  */
                                 {
 
 // C: 					$$ = makeXmlExpr(IS_XMLROOT, NULL, NIL,
@@ -130557,7 +130571,7 @@ fn yyaction_2123(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24490  */
+/* "grammar/pg/adapted/gram_adapt.y":24504  */
                                 {
 
 // C: 					XmlSerialize *n = makeNode(XmlSerialize);
@@ -130621,7 +130635,7 @@ fn yyaction_2124(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24515  */
+/* "grammar/pg/adapted/gram_adapt.y":24529  */
                                 {
 
 // C: 					/* Support for legacy (non-standard) json_object() */
@@ -130677,7 +130691,7 @@ fn yyaction_2125(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24535  */
+/* "grammar/pg/adapted/gram_adapt.y":24549  */
                                 {
 
 // C: 					JsonObjectConstructor *n = makeNode(JsonObjectConstructor);
@@ -130733,7 +130747,7 @@ fn yyaction_2126(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24552  */
+/* "grammar/pg/adapted/gram_adapt.y":24566  */
                                 {
 
 // C: 					JsonObjectConstructor *n = makeNode(JsonObjectConstructor);
@@ -130786,7 +130800,7 @@ fn yyaction_2127(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24570  */
+/* "grammar/pg/adapted/gram_adapt.y":24584  */
                                 {
 
 // C: 					JsonArrayConstructor *n = makeNode(JsonArrayConstructor);
@@ -130839,7 +130853,7 @@ fn yyaction_2128(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24589  */
+/* "grammar/pg/adapted/gram_adapt.y":24603  */
                                 {
 
 // C: 					JsonArrayQueryConstructor *n = makeNode(JsonArrayQueryConstructor);
@@ -130892,7 +130906,7 @@ fn yyaction_2129(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24605  */
+/* "grammar/pg/adapted/gram_adapt.y":24619  */
                                 {
 
 // C: 					JsonArrayConstructor *n = makeNode(JsonArrayConstructor);
@@ -130944,7 +130958,7 @@ fn yyaction_2130(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24623  */
+/* "grammar/pg/adapted/gram_adapt.y":24637  */
                                 {
 // C:  $$ = $2;
 // 第十八片放行：版本表达式原样（XmlExpr.args[1]）。
@@ -130989,7 +131003,7 @@ fn yyaction_2131(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24629  */
+/* "grammar/pg/adapted/gram_adapt.y":24643  */
                                 {
 // C:  $$ = makeNullAConst(-1);
 // 第十八片放行：`NO VALUE` 是 isnull A_Const 哨兵（location = -1）。
@@ -131038,7 +131052,7 @@ fn yyaction_2132(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24641  */
+/* "grammar/pg/adapted/gram_adapt.y":24655  */
                                 {
 // C:  $$ = makeIntConst(XML_STANDALONE_YES, -1);
 // 第十八片放行：standalone 哨兵常量（utils/xml.h 序号 + location = -1）。
@@ -131083,7 +131097,7 @@ fn yyaction_2133(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24647  */
+/* "grammar/pg/adapted/gram_adapt.y":24661  */
                                 {
 // C:  $$ = makeIntConst(XML_STANDALONE_NO, -1);
 (yyval).node = ast::make_int_const(ast::XML_STANDALONE_NO, -1);
@@ -131127,7 +131141,7 @@ fn yyaction_2134(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24652  */
+/* "grammar/pg/adapted/gram_adapt.y":24666  */
                                 {
 // C:  $$ = makeIntConst(XML_STANDALONE_NO_VALUE, -1);
 (yyval).node = ast::make_int_const(ast::XML_STANDALONE_NO_VALUE, -1);
@@ -131171,7 +131185,7 @@ fn yyaction_2135(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24657  */
+/* "grammar/pg/adapted/gram_adapt.y":24671  */
                                 {
 // C:  $$ = makeIntConst(XML_STANDALONE_OMITTED, -1);
 (yyval).node = ast::make_int_const(ast::XML_STANDALONE_OMITTED, -1);
@@ -131215,7 +131229,7 @@ fn yyaction_2136(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24663  */
+/* "grammar/pg/adapted/gram_adapt.y":24677  */
                                                                 {
 // C:  $$ = $3;
 (yyval).list = (::std::mem::take(&mut yyframe[(3) - 1])).list;
@@ -131259,7 +131273,7 @@ fn yyaction_2137(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24669  */
+/* "grammar/pg/adapted/gram_adapt.y":24683  */
                                                                                 {
 // C:  $$ = list_make1($1);
 let el: ast::ResTarget = *(::std::mem::take(&mut yyframe[(1) - 1])).target;
@@ -131304,7 +131318,7 @@ fn yyaction_2138(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24674  */
+/* "grammar/pg/adapted/gram_adapt.y":24688  */
                                                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -131351,7 +131365,7 @@ fn yyaction_2139(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24684  */
+/* "grammar/pg/adapted/gram_adapt.y":24698  */
                                 {
 
 // C: 					$$ = makeNode(ResTarget);
@@ -131408,7 +131422,7 @@ fn yyaction_2140(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24702  */
+/* "grammar/pg/adapted/gram_adapt.y":24716  */
                                 {
 
 // C: 					$$ = makeNode(ResTarget);
@@ -131462,7 +131476,7 @@ fn yyaction_2141(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24718  */
+/* "grammar/pg/adapted/gram_adapt.y":24732  */
                                                                         {
 // C:  $$ = XMLOPTION_DOCUMENT;
 // 第十八片放行：上游枚举序号（<ival> 通道）。
@@ -131507,7 +131521,7 @@ fn yyaction_2142(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24723  */
+/* "grammar/pg/adapted/gram_adapt.y":24737  */
                                                                                                 {
 // C:  $$ = XMLOPTION_CONTENT;
 (yyval).ival = ast::XmlOptionType::Content as i64;
@@ -131551,7 +131565,7 @@ fn yyaction_2143(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24729  */
+/* "grammar/pg/adapted/gram_adapt.y":24743  */
                                                                                 {
 // C:  $$ = true;
 (yyval).boolean = true;
@@ -131595,7 +131609,7 @@ fn yyaction_2144(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24733  */
+/* "grammar/pg/adapted/gram_adapt.y":24747  */
                                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -131639,7 +131653,7 @@ fn yyaction_2145(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24737  */
+/* "grammar/pg/adapted/gram_adapt.y":24751  */
                                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -131683,7 +131697,7 @@ fn yyaction_2146(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24743  */
+/* "grammar/pg/adapted/gram_adapt.y":24757  */
                                                         {
 // C:  $$ = true;
 (yyval).boolean = true;
@@ -131727,7 +131741,7 @@ fn yyaction_2147(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24747  */
+/* "grammar/pg/adapted/gram_adapt.y":24761  */
                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -131771,7 +131785,7 @@ fn yyaction_2148(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24751  */
+/* "grammar/pg/adapted/gram_adapt.y":24765  */
                                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -131815,7 +131829,7 @@ fn yyaction_2149(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24760  */
+/* "grammar/pg/adapted/gram_adapt.y":24774  */
                                 {
 
 // C: 					$$ = $2;
@@ -131863,7 +131877,7 @@ fn yyaction_2150(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24769  */
+/* "grammar/pg/adapted/gram_adapt.y":24783  */
                                 {
 
 // C: 					$$ = $2;
@@ -131910,7 +131924,7 @@ fn yyaction_2151(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24777  */
+/* "grammar/pg/adapted/gram_adapt.y":24791  */
                                 {
 
 // C: 					$$ = $3;
@@ -131957,7 +131971,7 @@ fn yyaction_2152(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24785  */
+/* "grammar/pg/adapted/gram_adapt.y":24799  */
                                 {
 
 // C: 					$$ = $3;
@@ -132004,7 +132018,7 @@ fn yyaction_2155(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24804  */
+/* "grammar/pg/adapted/gram_adapt.y":24818  */
                                                                         {
 // C:  $$ = $4;
 // `WITHIN GROUP` 的排序子句（有序集聚合）；与聚合内 ORDER BY 的互斥检查
@@ -132051,7 +132065,7 @@ fn yyaction_2156(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24811  */
+/* "grammar/pg/adapted/gram_adapt.y":24825  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -132095,7 +132109,7 @@ fn yyaction_2157(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24818  */
+/* "grammar/pg/adapted/gram_adapt.y":24832  */
                                                                                 {
 // C:  $$ = $4;
 // `FILTER (WHERE expr)` 的过滤表达式（对应 FuncCall.agg_filter）。
@@ -132141,7 +132155,7 @@ fn yyaction_2158(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24824  */
+/* "grammar/pg/adapted/gram_adapt.y":24838  */
                                                                                                 {
 // C:  $$ = NULL;
 (yyval).node = ast::Node::Empty;
@@ -132185,7 +132199,7 @@ fn yyaction_2159(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24835  */
+/* "grammar/pg/adapted/gram_adapt.y":24849  */
                                                                         {
 // C:  $$ = $2;
 // `WINDOW w AS (…), …` 的定义列表（SelectStmt.windowClause）。
@@ -132231,7 +132245,7 @@ fn yyaction_2160(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24841  */
+/* "grammar/pg/adapted/gram_adapt.y":24855  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -132275,7 +132289,7 @@ fn yyaction_2161(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24848  */
+/* "grammar/pg/adapted/gram_adapt.y":24862  */
                                                                                         {
 // C:  $$ = list_make1($1);
 let def = (::std::mem::take(&mut yyframe[(1) - 1])).windef;
@@ -132327,7 +132341,7 @@ fn yyaction_2162(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24861  */
+/* "grammar/pg/adapted/gram_adapt.y":24875  */
                                                                                                         {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -132380,7 +132394,7 @@ fn yyaction_2163(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24878  */
+/* "grammar/pg/adapted/gram_adapt.y":24892  */
                                 {
 
 // C: 					WindowDef  *n = $3;
@@ -132441,7 +132455,7 @@ fn yyaction_2164(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24902  */
+/* "grammar/pg/adapted/gram_adapt.y":24916  */
                                 {
 // C:  $$ = $2;
 // OVER (…)：窗口定义直接来自 window_specification（name = NULL）。
@@ -132487,7 +132501,7 @@ fn yyaction_2165(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24909  */
+/* "grammar/pg/adapted/gram_adapt.y":24923  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -132553,7 +132567,7 @@ fn yyaction_2166(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24936  */
+/* "grammar/pg/adapted/gram_adapt.y":24950  */
                                 {
 // C:  $$ = NULL;
 (yyval).windef = None;
@@ -132597,7 +132611,7 @@ fn yyaction_2167(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24944  */
+/* "grammar/pg/adapted/gram_adapt.y":24958  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -132677,7 +132691,7 @@ fn yyaction_2168(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":24996  */
+/* "grammar/pg/adapted/gram_adapt.y":25010  */
                                                                         {
 // C:  $$ = $1;
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -132722,7 +132736,7 @@ fn yyaction_2169(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25001  */
+/* "grammar/pg/adapted/gram_adapt.y":25015  */
                                                                                         {
 // C:  $$ = NULL;
 // NULL 用空串哨兵（window_specification 再转回 None）。
@@ -132767,7 +132781,7 @@ fn yyaction_2170(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25008  */
+/* "grammar/pg/adapted/gram_adapt.y":25022  */
                                                         {
 // C:  $$ = $3;
 let exprs: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
@@ -132812,7 +132826,7 @@ fn yyaction_2171(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25013  */
+/* "grammar/pg/adapted/gram_adapt.y":25027  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -132856,7 +132870,7 @@ fn yyaction_2172(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25025  */
+/* "grammar/pg/adapted/gram_adapt.y":25039  */
                                 {
 
 // C: 					WindowDef  *n = $2;
@@ -132918,7 +132932,7 @@ fn yyaction_2173(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25048  */
+/* "grammar/pg/adapted/gram_adapt.y":25062  */
                                 {
 
 // C: 					WindowDef  *n = $2;
@@ -132980,7 +132994,7 @@ fn yyaction_2174(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25071  */
+/* "grammar/pg/adapted/gram_adapt.y":25085  */
                                 {
 
 // C: 					WindowDef  *n = $2;
@@ -133042,7 +133056,7 @@ fn yyaction_2175(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25094  */
+/* "grammar/pg/adapted/gram_adapt.y":25108  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -133097,7 +133111,7 @@ fn yyaction_2176(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25112  */
+/* "grammar/pg/adapted/gram_adapt.y":25126  */
                                 {
 
 // C: 					WindowDef  *n = $1;
@@ -133174,7 +133188,7 @@ fn yyaction_2177(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25150  */
+/* "grammar/pg/adapted/gram_adapt.y":25164  */
                                 {
 
 // C: 					WindowDef  *n1 = $2;
@@ -133299,7 +133313,7 @@ fn yyaction_2178(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25244  */
+/* "grammar/pg/adapted/gram_adapt.y":25258  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -133354,7 +133368,7 @@ fn yyaction_2179(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25260  */
+/* "grammar/pg/adapted/gram_adapt.y":25274  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -133409,7 +133423,7 @@ fn yyaction_2180(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25276  */
+/* "grammar/pg/adapted/gram_adapt.y":25290  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -133464,7 +133478,7 @@ fn yyaction_2181(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25292  */
+/* "grammar/pg/adapted/gram_adapt.y":25306  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -133520,7 +133534,7 @@ fn yyaction_2182(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25309  */
+/* "grammar/pg/adapted/gram_adapt.y":25323  */
                                 {
 
 // C: 					WindowDef  *n = makeNode(WindowDef);
@@ -133576,7 +133590,7 @@ fn yyaction_2183(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25328  */
+/* "grammar/pg/adapted/gram_adapt.y":25342  */
                                                 {
 // C:  $$ = FRAMEOPTION_EXCLUDE_CURRENT_ROW;
 (yyval).ival = ast::FRAMEOPTION_EXCLUDE_CURRENT_ROW as i64;
@@ -133620,7 +133634,7 @@ fn yyaction_2184(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25332  */
+/* "grammar/pg/adapted/gram_adapt.y":25346  */
                                                         {
 // C:  $$ = FRAMEOPTION_EXCLUDE_GROUP;
 (yyval).ival = ast::FRAMEOPTION_EXCLUDE_GROUP as i64;
@@ -133664,7 +133678,7 @@ fn yyaction_2185(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25336  */
+/* "grammar/pg/adapted/gram_adapt.y":25350  */
                                                         {
 // C:  $$ = FRAMEOPTION_EXCLUDE_TIES;
 (yyval).ival = ast::FRAMEOPTION_EXCLUDE_TIES as i64;
@@ -133708,7 +133722,7 @@ fn yyaction_2186(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25340  */
+/* "grammar/pg/adapted/gram_adapt.y":25354  */
                                                         {
 // C:  $$ = 0;
 (yyval).ival = 0;
@@ -133752,7 +133766,7 @@ fn yyaction_2187(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25344  */
+/* "grammar/pg/adapted/gram_adapt.y":25358  */
                                                                 {
 // C:  $$ = 0;
 (yyval).ival = 0;
@@ -133796,7 +133810,7 @@ fn yyaction_2188(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25361  */
+/* "grammar/pg/adapted/gram_adapt.y":25375  */
                                                                         {
 // C:  $$ = $3;
 let items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
@@ -133841,7 +133855,7 @@ fn yyaction_2189(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25366  */
+/* "grammar/pg/adapted/gram_adapt.y":25380  */
                                                                                         {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -133885,7 +133899,7 @@ fn yyaction_2190(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25370  */
+/* "grammar/pg/adapted/gram_adapt.y":25384  */
                                                                         {
 // C:  $$ = lappend($2, $4);
 let mut items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
@@ -133932,7 +133946,7 @@ fn yyaction_2191(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25379  */
+/* "grammar/pg/adapted/gram_adapt.y":25393  */
                                                                 {
 // C:  $$ = $3;
 let items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(3) - 1])).list;
@@ -133977,7 +133991,7 @@ fn yyaction_2192(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25384  */
+/* "grammar/pg/adapted/gram_adapt.y":25398  */
                                                                                         {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -134021,7 +134035,7 @@ fn yyaction_2193(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25390  */
+/* "grammar/pg/adapted/gram_adapt.y":25404  */
                                                         {
 // C:  $$ = lappend($2, $4);
 let mut items: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
@@ -134068,7 +134082,7 @@ fn yyaction_2194(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25399  */
+/* "grammar/pg/adapted/gram_adapt.y":25413  */
                                                                                                 {
 // C:  $$ = ANY_SUBLINK;
 // 第十七片起直译：上游枚举序号经 <ival> 传递（a_expr 消费端还原）。
@@ -134113,7 +134127,7 @@ fn yyaction_2195(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25404  */
+/* "grammar/pg/adapted/gram_adapt.y":25418  */
                                                                                                 {
 // C:  $$ = ANY_SUBLINK;
 // SOME 与 ANY 同一 SubLink 判别值（上游同）。
@@ -134158,7 +134172,7 @@ fn yyaction_2196(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25409  */
+/* "grammar/pg/adapted/gram_adapt.y":25423  */
                                                                                                 {
 // C:  $$ = ALL_SUBLINK;
 (yyval).ival = ast::SubLinkType::All.code();
@@ -134202,7 +134216,7 @@ fn yyaction_2197(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25415  */
+/* "grammar/pg/adapted/gram_adapt.y":25429  */
                                                                                                 {
 // C:  $$ = $1;
 // 第十七片起直译（运算符原文，subquery_Op / any_operator 名列表的单元）。
@@ -134247,7 +134261,7 @@ fn yyaction_2198(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25420  */
+/* "grammar/pg/adapted/gram_adapt.y":25434  */
                                                                                                 {
 // C:  $$ = $1;
 // MathOp 也是拼写还原（12 个内建运算符）。
@@ -134292,7 +134306,7 @@ fn yyaction_2199(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25427  */
+/* "grammar/pg/adapted/gram_adapt.y":25441  */
                                                                                         {
 // C:  $$ = "+";
 // 第十七片起直译（拼写还原）。
@@ -134337,7 +134351,7 @@ fn yyaction_2200(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25432  */
+/* "grammar/pg/adapted/gram_adapt.y":25446  */
                                                                                                 {
 // C:  $$ = "-";
 (yyval).str = "-".to_string();
@@ -134381,7 +134395,7 @@ fn yyaction_2201(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25436  */
+/* "grammar/pg/adapted/gram_adapt.y":25450  */
                                                                                                 {
 // C:  $$ = "*";
 (yyval).str = "*".to_string();
@@ -134425,7 +134439,7 @@ fn yyaction_2202(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25440  */
+/* "grammar/pg/adapted/gram_adapt.y":25454  */
                                                                                                 {
 // C:  $$ = "/";
 (yyval).str = "/".to_string();
@@ -134469,7 +134483,7 @@ fn yyaction_2203(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25444  */
+/* "grammar/pg/adapted/gram_adapt.y":25458  */
                                                                                                 {
 // C:  $$ = "%";
 (yyval).str = "%".to_string();
@@ -134513,7 +134527,7 @@ fn yyaction_2204(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25448  */
+/* "grammar/pg/adapted/gram_adapt.y":25462  */
                                                                                                 {
 // C:  $$ = "^";
 (yyval).str = "^".to_string();
@@ -134557,7 +134571,7 @@ fn yyaction_2205(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25452  */
+/* "grammar/pg/adapted/gram_adapt.y":25466  */
                                                                                                 {
 // C:  $$ = "<";
 (yyval).str = "<".to_string();
@@ -134601,7 +134615,7 @@ fn yyaction_2206(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25456  */
+/* "grammar/pg/adapted/gram_adapt.y":25470  */
                                                                                                 {
 // C:  $$ = ">";
 (yyval).str = ">".to_string();
@@ -134645,7 +134659,7 @@ fn yyaction_2207(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25460  */
+/* "grammar/pg/adapted/gram_adapt.y":25474  */
                                                                                                 {
 // C:  $$ = "=";
 (yyval).str = "=".to_string();
@@ -134689,7 +134703,7 @@ fn yyaction_2208(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25464  */
+/* "grammar/pg/adapted/gram_adapt.y":25478  */
                                                                                         {
 // C:  $$ = "<=";
 (yyval).str = "<=".to_string();
@@ -134733,7 +134747,7 @@ fn yyaction_2209(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25468  */
+/* "grammar/pg/adapted/gram_adapt.y":25482  */
                                                                                         {
 // C:  $$ = ">=";
 (yyval).str = ">=".to_string();
@@ -134777,7 +134791,7 @@ fn yyaction_2210(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25472  */
+/* "grammar/pg/adapted/gram_adapt.y":25486  */
                                                                                         {
 // C:  $$ = "<>";
 (yyval).str = "<>".to_string();
@@ -134821,7 +134835,7 @@ fn yyaction_2211(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25479  */
+/* "grammar/pg/adapted/gram_adapt.y":25493  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 // 第二十二片起直译：与 qual_all_Op/subquery_Op 同形（运算符名列表）。
@@ -134866,7 +134880,7 @@ fn yyaction_2212(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25485  */
+/* "grammar/pg/adapted/gram_adapt.y":25499  */
                                         {
 // C:  $$ = $3;
 // OPERATOR (schema.op) 形态：整段限定名作为运算符名。
@@ -134911,7 +134925,7 @@ fn yyaction_2213(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25494  */
+/* "grammar/pg/adapted/gram_adapt.y":25508  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 // 运算符名列表（单段拼写；第十九片起供 sortby USING 使用）。
@@ -134956,7 +134970,7 @@ fn yyaction_2214(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25500  */
+/* "grammar/pg/adapted/gram_adapt.y":25514  */
                                         {
 // C:  $$ = $3;
 // OPERATOR (schema.op) 形态：整段限定名作为运算符名。
@@ -135001,7 +135015,7 @@ fn yyaction_2215(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25509  */
+/* "grammar/pg/adapted/gram_adapt.y":25523  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 // 第十七片起直译：ANY/ALL 子查询/数组的运算符名（A_Expr 同款列表）。
@@ -135046,7 +135060,7 @@ fn yyaction_2216(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25515  */
+/* "grammar/pg/adapted/gram_adapt.y":25529  */
                                         {
 // C:  $$ = $3;
 // OPERATOR (schema.op) 形态：整段限定名作为运算符名。
@@ -135091,7 +135105,7 @@ fn yyaction_2217(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25521  */
+/* "grammar/pg/adapted/gram_adapt.y":25535  */
                                         {
 // C:  $$ = list_make1(makeString("~~"));
 // LIKE → 内部运算符 `~~`（与 A_Expr Like 同名表）。
@@ -135136,7 +135150,7 @@ fn yyaction_2218(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25527  */
+/* "grammar/pg/adapted/gram_adapt.y":25541  */
                                         {
 // C:  $$ = list_make1(makeString("!~~"));
 (yyval).list = vec![ast::Node::String("!~~".to_string())];
@@ -135180,7 +135194,7 @@ fn yyaction_2219(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25532  */
+/* "grammar/pg/adapted/gram_adapt.y":25546  */
                                         {
 // C:  $$ = list_make1(makeString("~~*"));
 (yyval).list = vec![ast::Node::String("~~*".to_string())];
@@ -135224,7 +135238,7 @@ fn yyaction_2220(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25537  */
+/* "grammar/pg/adapted/gram_adapt.y":25551  */
                                         {
 // C:  $$ = list_make1(makeString("!~~*"));
 (yyval).list = vec![ast::Node::String("!~~*".to_string())];
@@ -135268,7 +135282,7 @@ fn yyaction_2221(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25552  */
+/* "grammar/pg/adapted/gram_adapt.y":25566  */
                                 {
 
 // C: 					$$ = list_make1($1);
@@ -135314,7 +135328,7 @@ fn yyaction_2222(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25559  */
+/* "grammar/pg/adapted/gram_adapt.y":25573  */
                                 {
 
 // C: 					$$ = lappend($1, $3);
@@ -135362,7 +135376,7 @@ fn yyaction_2223(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25571  */
+/* "grammar/pg/adapted/gram_adapt.y":25585  */
                                 {
 
 // C: 					$$ = list_make1($1);
@@ -135409,7 +135423,7 @@ fn yyaction_2224(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25579  */
+/* "grammar/pg/adapted/gram_adapt.y":25593  */
                                 {
 
 // C: 					$$ = lappend($1, $3);
@@ -135458,7 +135472,7 @@ fn yyaction_2225(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25591  */
+/* "grammar/pg/adapted/gram_adapt.y":25605  */
                                 {
 
 // C: 					$$ = $1;
@@ -135504,7 +135518,7 @@ fn yyaction_2226(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25598  */
+/* "grammar/pg/adapted/gram_adapt.y":25612  */
                                 {
 
 // C: 					NamedArgExpr *na = makeNode(NamedArgExpr);
@@ -135558,7 +135572,7 @@ fn yyaction_2227(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25613  */
+/* "grammar/pg/adapted/gram_adapt.y":25627  */
                                 {
 
 // C: 					NamedArgExpr *na = makeNode(NamedArgExpr);
@@ -135612,7 +135626,7 @@ fn yyaction_2228(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25629  */
+/* "grammar/pg/adapted/gram_adapt.y":25643  */
                                                                         {
 // C:  $$ = $1;
 (yyval).list = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -135656,7 +135670,7 @@ fn yyaction_2229(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25633  */
+/* "grammar/pg/adapted/gram_adapt.y":25647  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -135700,7 +135714,7 @@ fn yyaction_2230(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25639  */
+/* "grammar/pg/adapted/gram_adapt.y":25653  */
                                                                                         {
 // C:  $$ = list_make1($1);
 (yyval).list = crate::dialect::pg::actions::list1_typnam(&mut yyframe, 1);
@@ -135744,7 +135758,7 @@ fn yyaction_2231(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25643  */
+/* "grammar/pg/adapted/gram_adapt.y":25657  */
                                                                                 {
 // C:  $$ = lappend($1, $3);
 (yyval).list = crate::dialect::pg::actions::list_push_typnam(&mut yyframe, 1, 3);
@@ -135788,7 +135802,7 @@ fn yyaction_2232(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25650  */
+/* "grammar/pg/adapted/gram_adapt.y":25664  */
                                 {
 
 // C: 					$$ = makeAArrayExpr($2, @1);
@@ -135834,7 +135848,7 @@ fn yyaction_2233(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25657  */
+/* "grammar/pg/adapted/gram_adapt.y":25671  */
                                 {
 
 // C: 					$$ = makeAArrayExpr($2, @1);
@@ -135880,7 +135894,7 @@ fn yyaction_2234(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25664  */
+/* "grammar/pg/adapted/gram_adapt.y":25678  */
                                 {
 
 // C: 					$$ = makeAArrayExpr(NIL, @1);
@@ -135928,7 +135942,7 @@ fn yyaction_2235(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25674  */
+/* "grammar/pg/adapted/gram_adapt.y":25688  */
                                                                                 {
 // C:  $$ = list_make1($1);
 (yyval).list = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
@@ -135972,7 +135986,7 @@ fn yyaction_2236(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25678  */
+/* "grammar/pg/adapted/gram_adapt.y":25692  */
                                                                         {
 // C:  $$ = lappend($1, $3);
 (yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
@@ -136016,7 +136030,7 @@ fn yyaction_2237(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25687  */
+/* "grammar/pg/adapted/gram_adapt.y":25701  */
                                 {
 
 // C: 					$$ = list_make2(makeStringConst($1, @1), $3);
@@ -136068,7 +136082,7 @@ fn yyaction_2238(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25705  */
+/* "grammar/pg/adapted/gram_adapt.y":25719  */
                                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -136112,7 +136126,7 @@ fn yyaction_2239(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25709  */
+/* "grammar/pg/adapted/gram_adapt.y":25723  */
                                                                                                 {
 // C:  $$ = "year";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -136156,7 +136170,7 @@ fn yyaction_2240(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25713  */
+/* "grammar/pg/adapted/gram_adapt.y":25727  */
                                                                                                 {
 // C:  $$ = "month";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -136200,7 +136214,7 @@ fn yyaction_2241(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25717  */
+/* "grammar/pg/adapted/gram_adapt.y":25731  */
                                                                                                 {
 // C:  $$ = "day";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -136244,7 +136258,7 @@ fn yyaction_2242(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25721  */
+/* "grammar/pg/adapted/gram_adapt.y":25735  */
                                                                                                 {
 // C:  $$ = "hour";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -136288,7 +136302,7 @@ fn yyaction_2243(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25725  */
+/* "grammar/pg/adapted/gram_adapt.y":25739  */
                                                                                                 {
 // C:  $$ = "minute";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -136332,7 +136346,7 @@ fn yyaction_2244(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25729  */
+/* "grammar/pg/adapted/gram_adapt.y":25743  */
                                                                                                 {
 // C:  $$ = "second";
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -136376,7 +136390,7 @@ fn yyaction_2245(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25733  */
+/* "grammar/pg/adapted/gram_adapt.y":25747  */
                                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -136420,7 +136434,7 @@ fn yyaction_2246(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25740  */
+/* "grammar/pg/adapted/gram_adapt.y":25754  */
                                                                                                         {
 // C:  $$ = "NFC";
 // 第十八片放行：规范化形式拼写（<str> 通道；上游原文即大写字面量，
@@ -136466,7 +136480,7 @@ fn yyaction_2247(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25746  */
+/* "grammar/pg/adapted/gram_adapt.y":25760  */
                                                                                                 {
 // C:  $$ = "NFD";
 (yyval).str = "NFD".to_string();
@@ -136510,7 +136524,7 @@ fn yyaction_2248(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25750  */
+/* "grammar/pg/adapted/gram_adapt.y":25764  */
                                                                                                 {
 // C:  $$ = "NFKC";
 (yyval).str = "NFKC".to_string();
@@ -136554,7 +136568,7 @@ fn yyaction_2249(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25754  */
+/* "grammar/pg/adapted/gram_adapt.y":25768  */
                                                                                                 {
 // C:  $$ = "NFKD";
 (yyval).str = "NFKD".to_string();
@@ -136598,7 +136612,7 @@ fn yyaction_2250(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25763  */
+/* "grammar/pg/adapted/gram_adapt.y":25777  */
                                 {
 
 // C: 					/* overlay(A PLACING B FROM C FOR D) is converted to overlay(A, B, C, D) */
@@ -136649,7 +136663,7 @@ fn yyaction_2251(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25775  */
+/* "grammar/pg/adapted/gram_adapt.y":25789  */
                                 {
 
 // C: 					/* overlay(A PLACING B FROM C) is converted to overlay(A, B, C) */
@@ -136699,7 +136713,7 @@ fn yyaction_2252(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25789  */
+/* "grammar/pg/adapted/gram_adapt.y":25803  */
                                                                                         {
 // C:  $$ = list_make2($3, $1);
 // position(A in B) → position(B, A)：实参顺序反转。
@@ -136746,7 +136760,7 @@ fn yyaction_2253(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25817  */
+/* "grammar/pg/adapted/gram_adapt.y":25831  */
                                 {
 
 // C: 					$$ = list_make3($1, $3, $5);
@@ -136795,7 +136809,7 @@ fn yyaction_2254(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25827  */
+/* "grammar/pg/adapted/gram_adapt.y":25841  */
                                 {
 
 // C: 					/* not legal per SQL, but might as well allow it */
@@ -136845,7 +136859,7 @@ fn yyaction_2255(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25838  */
+/* "grammar/pg/adapted/gram_adapt.y":25852  */
                                 {
 
 // C: 					/*
@@ -136900,7 +136914,7 @@ fn yyaction_2256(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25854  */
+/* "grammar/pg/adapted/gram_adapt.y":25868  */
                                 {
 
 // C: 					/* not legal per SQL */
@@ -136967,7 +136981,7 @@ fn yyaction_2257(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25882  */
+/* "grammar/pg/adapted/gram_adapt.y":25896  */
                                 {
 
 // C: 					$$ = list_make3($1, $3, $5);
@@ -137016,7 +137030,7 @@ fn yyaction_2258(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25893  */
+/* "grammar/pg/adapted/gram_adapt.y":25907  */
                                                                         {
 // C:  $$ = lappend($3, $1);
 let chars: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -137063,7 +137077,7 @@ fn yyaction_2259(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25900  */
+/* "grammar/pg/adapted/gram_adapt.y":25914  */
                                                                                         {
 // C:  $$ = $2;
 (yyval).list = (::std::mem::take(&mut yyframe[(2) - 1])).list;
@@ -137107,7 +137121,7 @@ fn yyaction_2260(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25904  */
+/* "grammar/pg/adapted/gram_adapt.y":25918  */
                                                                                                 {
 // C:  $$ = $1;
 (yyval).list = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -137151,7 +137165,7 @@ fn yyaction_2261(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25911  */
+/* "grammar/pg/adapted/gram_adapt.y":25925  */
                                 {
 
 // C: 					SubLink	   *n = makeNode(SubLink);
@@ -137207,7 +137221,7 @@ fn yyaction_2262(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25927  */
+/* "grammar/pg/adapted/gram_adapt.y":25941  */
                                                                                         {
 // C:  $$ = (Node *) $2;
 let list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(2) - 1])).list;
@@ -137252,7 +137266,7 @@ fn yyaction_2263(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25942  */
+/* "grammar/pg/adapted/gram_adapt.y":25956  */
                                 {
 
 // C: 					CaseExpr   *c = makeNode(CaseExpr);
@@ -137315,7 +137329,7 @@ fn yyaction_2264(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25969  */
+/* "grammar/pg/adapted/gram_adapt.y":25983  */
                                                                                                 {
 // C:  $$ = list_make1($1);
 let arm: ast::Node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -137360,7 +137374,7 @@ fn yyaction_2265(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25974  */
+/* "grammar/pg/adapted/gram_adapt.y":25988  */
                                                                         {
 // C:  $$ = lappend($1, $2);
 let mut arms: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -137407,7 +137421,7 @@ fn yyaction_2266(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":25985  */
+/* "grammar/pg/adapted/gram_adapt.y":25999  */
                                 {
 
 // C: 					CaseWhen   *w = makeNode(CaseWhen);
@@ -137464,7 +137478,7 @@ fn yyaction_2267(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26005  */
+/* "grammar/pg/adapted/gram_adapt.y":26019  */
                                                                                                 {
 // C:  $$ = $2;
 (yyval).node = (::std::mem::take(&mut yyframe[(2) - 1])).node;
@@ -137508,7 +137522,7 @@ fn yyaction_2268(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26009  */
+/* "grammar/pg/adapted/gram_adapt.y":26023  */
                                                                                                 {
 // C:  $$ = NULL;
 (yyval).node = ast::Node::Empty;
@@ -137552,7 +137566,7 @@ fn yyaction_2269(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26015  */
+/* "grammar/pg/adapted/gram_adapt.y":26029  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -137596,7 +137610,7 @@ fn yyaction_2270(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26019  */
+/* "grammar/pg/adapted/gram_adapt.y":26033  */
                                                                                                 {
 // C:  $$ = NULL;
 (yyval).node = ast::Node::Empty;
@@ -137640,7 +137654,7 @@ fn yyaction_2271(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26026  */
+/* "grammar/pg/adapted/gram_adapt.y":26040  */
                                 {
 
 // C: 					$$ = makeColumnRef($1, NIL, @1, yyscanner);
@@ -137689,7 +137703,7 @@ fn yyaction_2272(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26036  */
+/* "grammar/pg/adapted/gram_adapt.y":26050  */
                                 {
 
 // C: 					$$ = makeColumnRef($1, $2, @1, yyscanner);
@@ -137743,7 +137757,7 @@ fn yyaction_2273(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26054  */
+/* "grammar/pg/adapted/gram_adapt.y":26068  */
                                 {
 
 // C: 					$$ = (Node *) makeString($2);
@@ -137788,7 +137802,7 @@ fn yyaction_2274(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26060  */
+/* "grammar/pg/adapted/gram_adapt.y":26074  */
                                 {
 
 // C: 					$$ = (Node *) makeNode(A_Star);
@@ -137833,7 +137847,7 @@ fn yyaction_2275(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26066  */
+/* "grammar/pg/adapted/gram_adapt.y":26080  */
                                 {
 
 // C: 					A_Indices *ai = makeNode(A_Indices);
@@ -137884,7 +137898,7 @@ fn yyaction_2276(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26078  */
+/* "grammar/pg/adapted/gram_adapt.y":26092  */
                                 {
 
 // C: 					A_Indices *ai = makeNode(A_Indices);
@@ -137935,7 +137949,7 @@ fn yyaction_2277(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26092  */
+/* "grammar/pg/adapted/gram_adapt.y":26106  */
                                                                                                 {
 // C:  $$ = $1;
 (yyval).node = (::std::mem::take(&mut yyframe[(1) - 1])).node;
@@ -137979,7 +137993,7 @@ fn yyaction_2278(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26096  */
+/* "grammar/pg/adapted/gram_adapt.y":26110  */
                                                                                                 {
 // C:  $$ = NULL;
 (yyval).node = ast::Node::Empty;
@@ -138023,7 +138037,7 @@ fn yyaction_2279(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26103  */
+/* "grammar/pg/adapted/gram_adapt.y":26117  */
                                                                                         {
 // C:  $$ = list_make1($1);
 (yyval).list = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
@@ -138067,7 +138081,7 @@ fn yyaction_2280(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26107  */
+/* "grammar/pg/adapted/gram_adapt.y":26121  */
                                                                         {
 // C:  $$ = lappend($1, $2);
 (yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
@@ -138111,7 +138125,7 @@ fn yyaction_2281(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26114  */
+/* "grammar/pg/adapted/gram_adapt.y":26128  */
                                                                                                 {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -138155,7 +138169,7 @@ fn yyaction_2282(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26118  */
+/* "grammar/pg/adapted/gram_adapt.y":26132  */
                                                                         {
 // C:  $$ = lappend($1, $2);
 (yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 2);
@@ -138199,7 +138213,7 @@ fn yyaction_2285(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26131  */
+/* "grammar/pg/adapted/gram_adapt.y":26145  */
                         {
 
 // C: 				/* formatted_expr will be set during parse-analysis. */
@@ -138247,7 +138261,7 @@ fn yyaction_2286(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26143  */
+/* "grammar/pg/adapted/gram_adapt.y":26157  */
                                 {
 
 // C: 					$$ = (Node *) makeJsonFormat(JS_FORMAT_JSON, $3, @1);
@@ -138293,7 +138307,7 @@ fn yyaction_2287(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26150  */
+/* "grammar/pg/adapted/gram_adapt.y":26164  */
                                 {
 
 // C: 					$$ = (Node *) makeJsonFormat(JS_FORMAT_DEFAULT, JS_ENC_DEFAULT, -1);
@@ -138339,7 +138353,7 @@ fn yyaction_2288(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26159  */
+/* "grammar/pg/adapted/gram_adapt.y":26173  */
                                                                 {
 // C:  $$ = makeJsonEncoding($2);
 // 大小写不敏感 utf8/utf16/utf32；未知名上游同文案报错。
@@ -138390,7 +138404,7 @@ fn yyaction_2289(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26170  */
+/* "grammar/pg/adapted/gram_adapt.y":26184  */
                                                                 {
 // C:  $$ = JS_ENC_DEFAULT;
 (yyval).ival = ast::JsonEncoding::Default.code();
@@ -138434,7 +138448,7 @@ fn yyaction_2290(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26178  */
+/* "grammar/pg/adapted/gram_adapt.y":26192  */
                                 {
 
 // C: 					JsonOutput *n = makeNode(JsonOutput);
@@ -138484,7 +138498,7 @@ fn yyaction_2291(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26188  */
+/* "grammar/pg/adapted/gram_adapt.y":26202  */
                                                                         {
 // C:  $$ = NULL;
 (yyval).node = ast::Node::Empty;
@@ -138528,7 +138542,7 @@ fn yyaction_2292(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26195  */
+/* "grammar/pg/adapted/gram_adapt.y":26209  */
                                                                                 {
 // C:  $$ = JS_TYPE_ANY;
 (yyval).ival = ast::JsonValueType::Any.code();
@@ -138572,7 +138586,7 @@ fn yyaction_2293(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26199  */
+/* "grammar/pg/adapted/gram_adapt.y":26213  */
                                                                 {
 // C:  $$ = JS_TYPE_ANY;
 (yyval).ival = ast::JsonValueType::Any.code();
@@ -138616,7 +138630,7 @@ fn yyaction_2294(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26203  */
+/* "grammar/pg/adapted/gram_adapt.y":26217  */
                                                                 {
 // C:  $$ = JS_TYPE_ARRAY;
 (yyval).ival = ast::JsonValueType::Array.code();
@@ -138660,7 +138674,7 @@ fn yyaction_2295(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26207  */
+/* "grammar/pg/adapted/gram_adapt.y":26221  */
                                                                 {
 // C:  $$ = JS_TYPE_OBJECT;
 (yyval).ival = ast::JsonValueType::Object.code();
@@ -138704,7 +138718,7 @@ fn yyaction_2296(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26211  */
+/* "grammar/pg/adapted/gram_adapt.y":26225  */
                                                                 {
 // C:  $$ = JS_TYPE_SCALAR;
 (yyval).ival = ast::JsonValueType::Scalar.code();
@@ -138748,7 +138762,7 @@ fn yyaction_2297(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26219  */
+/* "grammar/pg/adapted/gram_adapt.y":26233  */
                                                                 {
 // C:  $$ = true;
 (yyval).boolean = true;
@@ -138792,7 +138806,7 @@ fn yyaction_2298(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26223  */
+/* "grammar/pg/adapted/gram_adapt.y":26237  */
                                                                 {
 // C:  $$ = true;
 (yyval).boolean = true;
@@ -138836,7 +138850,7 @@ fn yyaction_2299(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26227  */
+/* "grammar/pg/adapted/gram_adapt.y":26241  */
                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -138880,7 +138894,7 @@ fn yyaction_2300(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26231  */
+/* "grammar/pg/adapted/gram_adapt.y":26245  */
                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -138924,7 +138938,7 @@ fn yyaction_2301(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26235  */
+/* "grammar/pg/adapted/gram_adapt.y":26249  */
                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -138968,7 +138982,7 @@ fn yyaction_2302(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26243  */
+/* "grammar/pg/adapted/gram_adapt.y":26257  */
                                 {
 // C:  $$ = list_make1($1);
 (yyval).list = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
@@ -139012,7 +139026,7 @@ fn yyaction_2303(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26248  */
+/* "grammar/pg/adapted/gram_adapt.y":26262  */
                                 {
 // C:  $$ = lappend($1, $3);
 (yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
@@ -139056,7 +139070,7 @@ fn yyaction_2304(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26264  */
+/* "grammar/pg/adapted/gram_adapt.y":26278  */
                                 {
 // C:  $$ = makeJsonKeyValue($1, $3);
 // 第二十二片起直译：键值对（value 恒为 json_value_expr 产物）。
@@ -139107,7 +139121,7 @@ fn yyaction_2305(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26277  */
+/* "grammar/pg/adapted/gram_adapt.y":26291  */
                                 {
 // C:  $$ = makeJsonKeyValue($1, $3);
 match ast::make_json_key_value((::std::mem::take(&mut yyframe[(1) - 1])).node, (::std::mem::take(&mut yyframe[(3) - 1])).node) {
@@ -139157,7 +139171,7 @@ fn yyaction_2306(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26291  */
+/* "grammar/pg/adapted/gram_adapt.y":26305  */
                                                                         {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -139201,7 +139215,7 @@ fn yyaction_2307(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26295  */
+/* "grammar/pg/adapted/gram_adapt.y":26309  */
                                                                         {
 // C:  $$ = true;
 (yyval).boolean = true;
@@ -139245,7 +139259,7 @@ fn yyaction_2308(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26299  */
+/* "grammar/pg/adapted/gram_adapt.y":26313  */
                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -139289,7 +139303,7 @@ fn yyaction_2309(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26306  */
+/* "grammar/pg/adapted/gram_adapt.y":26320  */
                                                                                 {
 // C:  $$ = false;
 (yyval).boolean = false;
@@ -139333,7 +139347,7 @@ fn yyaction_2310(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26310  */
+/* "grammar/pg/adapted/gram_adapt.y":26324  */
                                                                                 {
 // C:  $$ = true;
 (yyval).boolean = true;
@@ -139377,7 +139391,7 @@ fn yyaction_2311(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26314  */
+/* "grammar/pg/adapted/gram_adapt.y":26328  */
                                                                         {
 // C:  $$ = true;
 (yyval).boolean = true;
@@ -139421,7 +139435,7 @@ fn yyaction_2312(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26321  */
+/* "grammar/pg/adapted/gram_adapt.y":26335  */
                                                                                 {
 // C:  $$ = list_make1($1);
 (yyval).list = crate::dialect::pg::actions::list1_node(&mut yyframe, 1);
@@ -139465,7 +139479,7 @@ fn yyaction_2313(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26325  */
+/* "grammar/pg/adapted/gram_adapt.y":26339  */
                                                                         {
 // C:  $$ = lappend($1, $3);
 (yyval).list = crate::dialect::pg::actions::list_push(&mut yyframe, 1, 3);
@@ -139509,7 +139523,7 @@ fn yyaction_2314(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26338  */
+/* "grammar/pg/adapted/gram_adapt.y":26352  */
                                 {
 
 // C: 					JsonObjectAgg *n = makeNode(JsonObjectAgg);
@@ -139566,7 +139580,7 @@ fn yyaction_2315(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26361  */
+/* "grammar/pg/adapted/gram_adapt.y":26375  */
                                 {
 
 // C: 					JsonArrayAgg *n = makeNode(JsonArrayAgg);
@@ -139621,7 +139635,7 @@ fn yyaction_2316(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26379  */
+/* "grammar/pg/adapted/gram_adapt.y":26393  */
                                                                 {
 // C:  $$ = $3;
 (yyval).list = (::std::mem::take(&mut yyframe[(3) - 1])).list;
@@ -139665,7 +139679,7 @@ fn yyaction_2317(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26383  */
+/* "grammar/pg/adapted/gram_adapt.y":26397  */
                                                                         {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -139709,7 +139723,7 @@ fn yyaction_2318(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26395  */
+/* "grammar/pg/adapted/gram_adapt.y":26409  */
                                                                         {
 // C:  $$ = $1;
 (yyval).list = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -139753,7 +139767,7 @@ fn yyaction_2319(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26399  */
+/* "grammar/pg/adapted/gram_adapt.y":26413  */
                                                                                         {
 // C:  $$ = NIL;
 (yyval).list = Vec::new();
@@ -139797,7 +139811,7 @@ fn yyaction_2320(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26406  */
+/* "grammar/pg/adapted/gram_adapt.y":26420  */
                                                                                                 {
 // C:  $$ = list_make1($1);
 (yyval).list = vec![ast::Node::ResTarget(*(::std::mem::take(&mut yyframe[(1) - 1])).target)];
@@ -139841,7 +139855,7 @@ fn yyaction_2321(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26410  */
+/* "grammar/pg/adapted/gram_adapt.y":26424  */
                                                                                 {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -139888,7 +139902,7 @@ fn yyaction_2322(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26420  */
+/* "grammar/pg/adapted/gram_adapt.y":26434  */
                                 {
 
 // C: 					$$ = makeNode(ResTarget);
@@ -139943,7 +139957,7 @@ fn yyaction_2323(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26436  */
+/* "grammar/pg/adapted/gram_adapt.y":26450  */
                                 {
 
 // C: 					$$ = makeNode(ResTarget);
@@ -139998,7 +140012,7 @@ fn yyaction_2324(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26452  */
+/* "grammar/pg/adapted/gram_adapt.y":26466  */
                                 {
 // C: 					$$ = makeNode(ResTarget);
 // C: 					$$->name = NULL;
@@ -140049,7 +140063,7 @@ fn yyaction_2325(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26464  */
+/* "grammar/pg/adapted/gram_adapt.y":26478  */
                                 {
 
 // C: 					ColumnRef  *n = makeNode(ColumnRef);
@@ -140110,7 +140124,7 @@ fn yyaction_2326(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26495  */
+/* "grammar/pg/adapted/gram_adapt.y":26509  */
                                                                                         {
 // C:  $$ = list_make1($1);
 // 上游 makeRangeVar 置 inh = true（本镜像的 qualified_name 不带该缺省，
@@ -140158,7 +140172,7 @@ fn yyaction_2327(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26503  */
+/* "grammar/pg/adapted/gram_adapt.y":26517  */
                                                                  {
 // C:  $$ = lappend($1, $3);
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -140206,7 +140220,7 @@ fn yyaction_2328(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26522  */
+/* "grammar/pg/adapted/gram_adapt.y":26536  */
                                 {
 
 // C: 					$$ = makeRangeVar(NULL, $1, @1);
@@ -140255,7 +140269,7 @@ fn yyaction_2329(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26532  */
+/* "grammar/pg/adapted/gram_adapt.y":26546  */
                                 {
 
 // C: 					$$ = makeRangeVarFromQualifiedName($1, $2, @1, yyscanner);
@@ -140337,7 +140351,7 @@ fn yyaction_2330(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26577  */
+/* "grammar/pg/adapted/gram_adapt.y":26591  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -140382,7 +140396,7 @@ fn yyaction_2331(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26583  */
+/* "grammar/pg/adapted/gram_adapt.y":26597  */
                                         {
 // C:  $$ = lappend($1, makeString($3));
 let mut list: Vec<ast::Node> = (::std::mem::take(&mut yyframe[(1) - 1])).list;
@@ -140429,7 +140443,7 @@ fn yyaction_2332(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26593  */
+/* "grammar/pg/adapted/gram_adapt.y":26607  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -140473,7 +140487,7 @@ fn yyaction_2333(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26598  */
+/* "grammar/pg/adapted/gram_adapt.y":26612  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -140517,7 +140531,7 @@ fn yyaction_2334(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26603  */
+/* "grammar/pg/adapted/gram_adapt.y":26617  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -140561,7 +140575,7 @@ fn yyaction_2335(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26617  */
+/* "grammar/pg/adapted/gram_adapt.y":26631  */
                                         {
 // C:  $$ = list_make1(makeString($1));
 let name: String = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -140606,7 +140620,7 @@ fn yyaction_2336(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26623  */
+/* "grammar/pg/adapted/gram_adapt.y":26637  */
                                         {
 
 // C: 						$$ = check_func_name(lcons(makeString($1), $2),
@@ -140665,7 +140679,7 @@ fn yyaction_2337(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26649  */
+/* "grammar/pg/adapted/gram_adapt.y":26663  */
                                 {
 // C: 					$$ = makeIntConst($1, @1);
 let mut c = ast::AConst::default();
@@ -140712,7 +140726,7 @@ fn yyaction_2338(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26657  */
+/* "grammar/pg/adapted/gram_adapt.y":26671  */
                                 {
 
 // C: 					$$ = makeFloatConst($1, @1);
@@ -140757,7 +140771,7 @@ fn yyaction_2339(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26663  */
+/* "grammar/pg/adapted/gram_adapt.y":26677  */
                                 {
 
 // C: 					$$ = makeStringConst($1, @1);
@@ -140805,7 +140819,7 @@ fn yyaction_2340(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26672  */
+/* "grammar/pg/adapted/gram_adapt.y":26686  */
                                 {
 
 // C: 					$$ = makeBitStringConst($1, @1);
@@ -140853,7 +140867,7 @@ fn yyaction_2341(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26681  */
+/* "grammar/pg/adapted/gram_adapt.y":26695  */
                                 {
 
 // C: 					/* This is a bit constant per SQL99:
@@ -140906,7 +140920,7 @@ fn yyaction_2342(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26695  */
+/* "grammar/pg/adapted/gram_adapt.y":26709  */
                                 {
 
 // C: 					/* generic type 'literal' syntax */
@@ -140960,7 +140974,7 @@ fn yyaction_2343(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26710  */
+/* "grammar/pg/adapted/gram_adapt.y":26724  */
                                 {
 
 // C: 					/* generic syntax with a type modifier */
@@ -141046,7 +141060,7 @@ fn yyaction_2344(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26757  */
+/* "grammar/pg/adapted/gram_adapt.y":26771  */
                                 {
 
 // C: 					$$ = makeStringConstCast($2, @2, $1);
@@ -141094,7 +141108,7 @@ fn yyaction_2345(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26766  */
+/* "grammar/pg/adapted/gram_adapt.y":26780  */
                                 {
 
 // C: 					TypeName   *t = $1;
@@ -141151,7 +141165,7 @@ fn yyaction_2346(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26784  */
+/* "grammar/pg/adapted/gram_adapt.y":26798  */
                                 {
 
 // C: 					TypeName   *t = $1;
@@ -141203,7 +141217,7 @@ fn yyaction_2347(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26797  */
+/* "grammar/pg/adapted/gram_adapt.y":26811  */
                                 {
 
 // C: 					$$ = makeBoolAConst(true, @1);
@@ -141251,7 +141265,7 @@ fn yyaction_2348(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26806  */
+/* "grammar/pg/adapted/gram_adapt.y":26820  */
                                 {
 
 // C: 					$$ = makeBoolAConst(false, @1);
@@ -141299,7 +141313,7 @@ fn yyaction_2349(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26815  */
+/* "grammar/pg/adapted/gram_adapt.y":26829  */
                                 {
 
 // C: 					$$ = makeNullAConst(@1);
@@ -141347,7 +141361,7 @@ fn yyaction_2350(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26825  */
+/* "grammar/pg/adapted/gram_adapt.y":26839  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).ival = (::std::mem::take(&mut yyframe[(1) - 1])).ival;
@@ -141391,7 +141405,7 @@ fn yyaction_2351(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26829  */
+/* "grammar/pg/adapted/gram_adapt.y":26843  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -141435,7 +141449,7 @@ fn yyaction_2352(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26834  */
+/* "grammar/pg/adapted/gram_adapt.y":26848  */
                                                                                 {
 // C:  $$ = $1;
 (yyval).ival = (::std::mem::take(&mut yyframe[(1) - 1])).ival;
@@ -141479,7 +141493,7 @@ fn yyaction_2353(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26838  */
+/* "grammar/pg/adapted/gram_adapt.y":26852  */
                                                                                         {
 // C:  $$ = + $2;
 (yyval).ival = (::std::mem::take(&mut yyframe[(2) - 1])).ival;
@@ -141523,7 +141537,7 @@ fn yyaction_2354(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26842  */
+/* "grammar/pg/adapted/gram_adapt.y":26856  */
                                                                                         {
 // C:  $$ = - $2;
 (yyval).ival = -(::std::mem::take(&mut yyframe[(2) - 1])).ival;
@@ -141567,7 +141581,7 @@ fn yyaction_2355(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26850  */
+/* "grammar/pg/adapted/gram_adapt.y":26864  */
                                 {
 (yyval).str = match crate::dialect::pg::actions::role_id(&mut yyframe, 1) {
     Ok(role) => role,
@@ -141618,7 +141632,7 @@ fn yyaction_2356(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26864  */
+/* "grammar/pg/adapted/gram_adapt.y":26878  */
                                 {
 
 // C: 					/*
@@ -141696,7 +141710,7 @@ fn yyaction_2357(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26903  */
+/* "grammar/pg/adapted/gram_adapt.y":26917  */
                                 {
 
 // C: 					$$ = makeRoleSpec(ROLESPEC_CURRENT_ROLE, @1);
@@ -141742,7 +141756,7 @@ fn yyaction_2358(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26910  */
+/* "grammar/pg/adapted/gram_adapt.y":26924  */
                                 {
 
 // C: 					$$ = makeRoleSpec(ROLESPEC_CURRENT_USER, @1);
@@ -141788,7 +141802,7 @@ fn yyaction_2359(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26917  */
+/* "grammar/pg/adapted/gram_adapt.y":26931  */
                                 {
 
 // C: 					$$ = makeRoleSpec(ROLESPEC_SESSION_USER, @1);
@@ -141834,7 +141848,7 @@ fn yyaction_2360(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26926  */
+/* "grammar/pg/adapted/gram_adapt.y":26940  */
                                 {
 (yyval).list = crate::dialect::pg::actions::role_list1(&mut yyframe, 1);
 }
@@ -141877,7 +141891,7 @@ fn yyaction_2361(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26930  */
+/* "grammar/pg/adapted/gram_adapt.y":26944  */
                                 {
 (yyval).list = crate::dialect::pg::actions::role_list_push(&mut yyframe, 1, 3);
 }
@@ -141920,7 +141934,7 @@ fn yyaction_2362(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26949  */
+/* "grammar/pg/adapted/gram_adapt.y":26963  */
                                 {
 
 // C: 					SelectStmt *n = makeNode(SelectStmt);
@@ -141991,7 +142005,7 @@ fn yyaction_2363(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":26987  */
+/* "grammar/pg/adapted/gram_adapt.y":27001  */
                                 {
 
 // C: 					PLAssignStmt *n = makeNode(PLAssignStmt);
@@ -142046,7 +142060,7 @@ fn yyaction_2364(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27004  */
+/* "grammar/pg/adapted/gram_adapt.y":27018  */
                                                                         {
 // C:  $$ = $1;
 
@@ -142092,7 +142106,7 @@ fn yyaction_2365(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27010  */
+/* "grammar/pg/adapted/gram_adapt.y":27024  */
                                                                                         {
 // C:  $$ = psprintf("$%d", $1);
 
@@ -142138,7 +142152,7 @@ fn yyaction_2368(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27036  */
+/* "grammar/pg/adapted/gram_adapt.y":27050  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -142182,7 +142196,7 @@ fn yyaction_2369(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27040  */
+/* "grammar/pg/adapted/gram_adapt.y":27054  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142226,7 +142240,7 @@ fn yyaction_2370(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27044  */
+/* "grammar/pg/adapted/gram_adapt.y":27058  */
                                                                                         {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142270,7 +142284,7 @@ fn yyaction_2371(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27052  */
+/* "grammar/pg/adapted/gram_adapt.y":27066  */
                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -142314,7 +142328,7 @@ fn yyaction_2372(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27056  */
+/* "grammar/pg/adapted/gram_adapt.y":27070  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142358,7 +142372,7 @@ fn yyaction_2373(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27060  */
+/* "grammar/pg/adapted/gram_adapt.y":27074  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142402,7 +142416,7 @@ fn yyaction_2374(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27068  */
+/* "grammar/pg/adapted/gram_adapt.y":27082  */
                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -142446,7 +142460,7 @@ fn yyaction_2375(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27072  */
+/* "grammar/pg/adapted/gram_adapt.y":27086  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142490,7 +142504,7 @@ fn yyaction_2376(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27076  */
+/* "grammar/pg/adapted/gram_adapt.y":27090  */
                                                                                         {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142534,7 +142548,7 @@ fn yyaction_2377(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27080  */
+/* "grammar/pg/adapted/gram_adapt.y":27094  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142578,7 +142592,7 @@ fn yyaction_2378(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27089  */
+/* "grammar/pg/adapted/gram_adapt.y":27103  */
                                                                                         {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -142622,7 +142636,7 @@ fn yyaction_2379(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27093  */
+/* "grammar/pg/adapted/gram_adapt.y":27107  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142666,7 +142680,7 @@ fn yyaction_2380(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27097  */
+/* "grammar/pg/adapted/gram_adapt.y":27111  */
                                                                                         {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142710,7 +142724,7 @@ fn yyaction_2381(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27101  */
+/* "grammar/pg/adapted/gram_adapt.y":27115  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142754,7 +142768,7 @@ fn yyaction_2382(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27105  */
+/* "grammar/pg/adapted/gram_adapt.y":27119  */
                                                                                         {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142798,7 +142812,7 @@ fn yyaction_2383(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27114  */
+/* "grammar/pg/adapted/gram_adapt.y":27128  */
                                                                                 {
 // C:  $$ = $1;
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).str;
@@ -142842,7 +142856,7 @@ fn yyaction_2384(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
     let YYBACKUP = || {
         panic!("YYBACKUP is not supported by the Rust skeleton (v0)")
     };
-/* "grammar/pg/adapted/gram_adapt.y":27118  */
+/* "grammar/pg/adapted/gram_adapt.y":27132  */
                                                                                 {
 // C:  $$ = pstrdup($1);
 (yyval).str = (::std::mem::take(&mut yyframe[(1) - 1])).keyword;
@@ -142852,7 +142866,7 @@ fn yyaction_2384(mut yyframe: &mut [core_YYSType], mut yyflocs: &mut [YyLoc], yy
 
 
 
-/* "src/dialect/pg/parser_gen.rs":142856  */
+/* "src/dialect/pg/parser_gen.rs":142870  */
 
 
 // ---- 解析器入口 ----
@@ -147361,7 +147375,7 @@ pub fn yyparse<L: YyLexer>(lexer: &mut L,
                 2384 => Some(yyaction_2384 as YyActionFn), // BareColLabel: bare_label_keyworddnl
 
 
-/* "src/dialect/pg/parser_gen.rs":147365  */
+/* "src/dialect/pg/parser_gen.rs":147379  */
 
                     yy__ => None
                 };

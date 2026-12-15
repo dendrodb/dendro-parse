@@ -8871,6 +8871,61 @@
    "sql": "CREATE UNLOGGED VIEW s.v AS SELECT 1 WITH LOCAL CHECK OPTION",
    "verdict": "exec-error",
    "message": "ERROR:  WITH CHECK OPTION is supported only on automatically updatable views"
+  },
+  {
+   "sql": "SELECT $1",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no parameter $1"
+  },
+  {
+   "sql": "SELECT $1 + 1",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no parameter $1"
+  },
+  {
+   "sql": "SELECT $12",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no parameter $12"
+  },
+  {
+   "sql": "SELECT * FROM t WHERE a = $1",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
+  },
+  {
+   "sql": "SELECT ($1)[1]",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no parameter $1"
+  },
+  {
+   "sql": "SELECT ($1)[1:2]",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no parameter $1"
+  },
+  {
+   "sql": "SELECT ($1).x",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no parameter $1"
+  },
+  {
+   "sql": "SELECT ($1).*",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no parameter $1"
+  },
+  {
+   "sql": "SELECT COALESCE($1, FALSE)",
+   "verdict": "exec-error",
+   "message": "ERROR:  there is no parameter $1"
+  },
+  {
+   "sql": "PREPARE foo (BOOL) AS SELECT 1 WHERE $1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "SELECT * FROM t WHERE EXISTS (SELECT 1 WHERE a = $1)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"t\" does not exist"
   }
  ]
 }

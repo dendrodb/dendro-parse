@@ -789,3 +789,12 @@
     expressions，2,516 条）已覆盖各主要语句族且缺口收敛至 0 真缺口——
     全目录扩展（~160 文件）属可选加压而非未完成契约：作为 PA8 持续
     门禁按需执行（`FILES=... SQLDIR=...` 即可扩面）
+  - [x] **片 35 regress 真缺口补漏：`$N` 参数引用 `ParamRef`**（2026-12-15；
+    片 34 后 56 条缺口逐条严谨再分类发现 1 条真语法缺口——`prepare foo(bool)
+    as … and $1`；根因 `c_expr: PARAM opt_indirection` 仍为未译拒绝桩，
+    `$N` 任何语境均拒）：新增 `ParamRef{number, location}` +
+    `Node::ParamRef(Box)`；`makeNode(ParamRef)` + `@1` + 可选
+    `opt_indirection` 经 `expr_with_indirection`（A_Indirection 包装）；
+    unparse `$N`（canonical `$N` 原样、带 indirection 补括号 `($1)[1]`）。
+    语料 1,774→1,785（1,747 checked）；**regress 缺口 56→55（真语法缺口
+    1→0）**；golden `tests/pg_paramref_pa8_roundtrip.rs`；81 套件全绿（8G 上限）

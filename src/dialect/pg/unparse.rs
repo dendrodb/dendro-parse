@@ -6424,6 +6424,7 @@ fn expr_bare(node: &Node) -> String {
     match node {
         Node::AConst(c) => aconst_sql(c),
         Node::SetToDefault(_) => "DEFAULT".to_string(),
+        Node::ParamRef(p) => format!("${}", p.number),
         Node::ColumnRef(c) => columnref_sql(c),
         Node::AExpr(e) => aexpr_sql(e),
         Node::BoolExpr(b) => boolexpr_sql(b),
@@ -7133,6 +7134,7 @@ fn node_location(node: &Node) -> Option<i32> {
         Node::SubLink(s) => Some(s.location),
         Node::TypeCast(t) => Some(t.location),
         Node::CollateClause(c) => Some(c.location),
+        Node::ParamRef(p) => Some(p.location),
         Node::CaseExpr(c) => Some(c.location),
         Node::CoalesceExpr(c) => Some(c.location),
         Node::MinMaxExpr(v) => Some(v.location),
@@ -10477,6 +10479,7 @@ fn node_kind(node: &Node) -> &'static str {
         Node::ResTarget(_) => "ResTarget",
         Node::AConst(_) => "A_Const",
         Node::SetToDefault(_) => "SetToDefault",
+        Node::ParamRef(_) => "ParamRef",
         Node::String(_) => "String",
         Node::AStar => "A_Star",
         Node::ColumnRef(_) => "ColumnRef",

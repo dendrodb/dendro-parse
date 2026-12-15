@@ -3864,6 +3864,34 @@ DML 与词法层；无 `TODO(adapt)` 桩增量（维持 **0**），改写 9 条�
   ignored）**；PA9 帧恒定 64 KiB（`drop_rest` 探针 + select/dml_lex 复跑
   `PROBE_KB=64` 全过，默认 2 MiB 线程栈照常、无 `RUST_MIN_STACK`）。
 
+## 4.35 片 35：`$N` 参数引用 `ParamRef`（PA8 regress 真缺口补漏，2026-12-15）
+
+片 34 后对 56 条 regress 缺口做逐条严谨再分类，发现其中 1 条为**真语法
+缺口**（此前归入"碎片"误判）：`prepare foo(bool) as … and $1`——追根为
+`c_expr: PARAM opt_indirection` 臂仍是未译拒绝桩（`c_expr form is not
+supported`），**`$N` 参数引用整个未支持**（任何语境 `SELECT $1` 均拒）。
+本片直译该臂：
+
+- AST：新增 `ParamRef{number: i32, location: @1}`（`primnodes.h` 镜像）+
+  `Node::ParamRef(Box<ParamRef>)`；
+- 动作：`makeNode(ParamRef); p->number = $1; p->location = @1;` + 可选
+  `$2` indirection 经既有 `expr_with_indirection`（`check_indirection`
+  同路）包装为 `A_Indirection`——`$1[1]`/`$1[1:2]`/`$1.x`/`$1.*` 全通；
+- unparse：`expr_bare` 渲染 `$N`（`node_kind`/`node_location` 同步）；
+  canonical：`$N` 原样，带 indirection 的 arg 因非 ColumnRef/SubLink
+  按既有规则补括号（`SELECT $1[1]` → canonical `SELECT ($1)[1]`）；
+- 验证：`SELECT $1`/`$1 + 1`/`WHERE a = $1`/`$12`/`COALESCE($1,false)`/
+  EXISTS 子查询内 `$1`/`PREPARE foo (BOOL) AS … and $1`（regress #3 原句）
+  全通；`SELECT $` 语法错误带 span。
+
+生成物：`parser_gen.rs` 147,498 → 147,512 行，sha256 `febecca0…` →
+`d5cd8884…`（`TODO(adapt)` 维持 0，`yyerror(` 314 不变——本臂无拒绝臂改写）；
+`scripts/regen.sh --check pg` 字节一致。语料 1,774 → **1,785 条**
+（checked 1,736 → **1,747**，gaps 38 不变）；**regress 缺口 56 → 55
+（真语法缺口 1 → 0）**。新增 golden `tests/pg_paramref_pa8_roundtrip.rs`
+（6 用例 + 1 栈探针）。PA9 帧恒定 64 KiB（`PROBE_CASE=paramref`）。
+全量门禁 **81 套件全绿**（8G 内存上限纪律）。
+
 ## 5. 覆盖账本（2026-12-15 第三十四片）
 
 生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,498 行**，

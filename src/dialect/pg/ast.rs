@@ -39,6 +39,8 @@ pub enum Node {
     AConst(AConst),
     /// `DEFAULT` 表达式（`SetToDefault`：`a_expr` 的 `DEFAULT` 臂）。
     SetToDefault(Box<SetToDefault>),
+    /// 参数引用（`ParamRef`：`$1`/`$2`——`c_expr: PARAM opt_indirection`）。
+    ParamRef(Box<ParamRef>),
     /// `makeString` 产物（列引用 `fields` 里的字段名等）。
     String(String),
     /// `A_Star`（`.*` / `*`）。
@@ -855,6 +857,18 @@ pub struct AConst {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SetToDefault {
     /// `DEFAULT` 关键字起始字节偏移（`@1`）。
+    pub location: i32,
+}
+
+/// PG `ParamRef`（`primnodes.h`：`$n` 参数引用）。
+///
+/// 上游 `c_expr: PARAM opt_indirection` 产生 `ParamRef{number, location}`；
+/// 带 indirection 时由 `A_Indirection` 包装（`$1[1]` / `$1.x`）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ParamRef {
+    /// 参数序号（`$1` → 1）。
+    pub number: i32,
+    /// `$` 起始字节偏移（`@1`）。
     pub location: i32,
 }
 
@@ -6037,6 +6051,7 @@ pub fn query_references_relation(node: &Node, name: &str) -> bool {
         // 第二十二片起：表达式载体（不引用 FROM 关系；仅
         // JsonArrayQueryConstructor 的子查询可引用）。
         | Node::SetToDefault(_)
+        | Node::ParamRef(_)
         | Node::AArrayExpr(_)
         | Node::AIndices(_)
         | Node::AIndirection(_)
