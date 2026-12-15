@@ -95,14 +95,14 @@ def split_mysql_test(text):
                 m = re.match(r'--\s*(write_file|append_file|perl)\b', stripped)
                 if m:
                     skip_file = 'EOF'
-                m = re.match(r'--\s*delimiter\s+(\S+)', stripped)
+                m = re.match(r'(?i)--\s*delimiter\s+(\S+)', stripped)
                 if m:
                     rest = m.group(1)
                     delim = rest[:-len(delim)] if rest.endswith(delim) and len(rest) > len(delim) else rest
                 continue
             if stripped.startswith('--'):
                 continue
-            m = re.match(r'^delimiter\s+(\S+)\s*$', stripped)
+            m = re.match(r'(?i)^delimiter\s+(\S+)\s*$', stripped)
             if m:
                 rest = m.group(1)
                 if rest.endswith(delim) and len(rest) > len(delim):
@@ -181,7 +181,9 @@ def split_mysql_test(text):
         s = re.sub(r'\n{2,}', '\n', s)
         if not s or s == ';':
             continue
-        if re.match(r'(?is)^\s*(call\s+mtr\.|--|#)', s):
+        # 客户端命令（DELIMITER 等）不是服务器 SQL：切分器识别后丢弃；
+        # 兜底再排除行首 DELIMITER 残留（大小写不敏感）。
+        if re.match(r'(?is)^\s*(call\s+mtr\.|delimiter\b|--|#)', s):
             continue
         cleaned.append(s)
     return cleaned

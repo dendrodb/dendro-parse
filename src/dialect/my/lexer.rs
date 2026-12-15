@@ -148,6 +148,20 @@ use super::parser_gen::{
     block_, io_, context_, switchesSym_, pageSym_, faultsSym_, ipc_, swaps_, source_,
     replica_, log_, user_, currentUser_, extended_, processlist_, query_,
     against_, language_, expansion_, mode_,
+    // 片 40：utility / 管理 / 事务语句族关键字 token（含 MySQL 26.10 扩展
+    // WORK/RELAY/CHANNEL/EXPORT/OPTIMIZER_COSTS/USER_RESOURCES/FAST/CHANGED/UPGRADE）。
+    prepare_, execute_, deallocate_, flush_, use_, call_, do_, load_, grant_, lock_, unlock_,
+    start_, rollback_, begin_, commit_, savepoint_, release_, work_, chain_, read_, write_,
+    only_, consistent_, snapshot_, causal_, consistency_, pessimistic_, optimistic_,
+    transaction_, hosts_, logs_, relay_, export_, channel_, optimizerCosts_, userResources_,
+    tidb_, clientErrorsSummary_, histogram_, buckets_, topn_, cmSketch_, depth_, width_, samples_, sampleRate_, predicate_,
+    incremental_, usage_, reload_, file_, super_, process_, shutdown_, event_, trigger_,
+    proxy_, replication_, slave_, client_, config_, routine_, role_, identified_, password_,
+    require_, none_, ssl_, x509_, issuer_, subject_, cipher_, san_, tokenIssuer_,
+    maxQueriesPerHour_, maxUpdatesPerHour_, maxConnectionsPerHour_, maxUserConnections_,
+    tablespace_, data_, infile_, lines_, terminated_, enclosed_, escaped_, starting_, defined_,
+    optionally_, optionallyEnclosedBy_, fast_, changed_, upgrade_, medium_, errorKwd_, general_,
+    slow_,
 };
 use crate::error::ParseError;
 use crate::span::Span;
@@ -653,6 +667,113 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("LANGUAGE", language_),
             ("EXPANSION", expansion_),
             ("MODE", mode_),
+            // 片 40：utility / 管理 / 事务语句族（MySQL 26.10 对齐）。
+            // 保留字：USE/ANALYZE/CALL/LOAD/GRANT/LOCK/UNLOCK/RELEASE/CHECK/
+            // BINARY/INFILE/LINES/TERMINATED/ENCLOSED/ESCAPED/STARTING/
+            // OPTIONALLY/READ/WRITE/OPTIMIZER_COSTS（词法化后裸标识符拒绝，
+            // 与 MySQL 26.10 一致）；其余非保留字经 UnReservedKeyword/
+            // NotKeywordToken/TiDBKeyword 仍可裸写为标识符。
+            ("PREPARE", prepare_),
+            ("EXECUTE", execute_),
+            ("DEALLOCATE", deallocate_),
+            ("FLUSH", flush_),
+            ("USE", use_),
+            ("CALL", call_),
+            ("DO", do_),
+            ("LOAD", load_),
+            ("TRUNCATE", truncate_),
+            ("GRANT", grant_),
+            ("LOCK", lock_),
+            ("UNLOCK", unlock_),
+            ("START", start_),
+            ("ROLLBACK", rollback_),
+            ("BEGIN", begin_),
+            ("COMMIT", commit_),
+            ("SAVEPOINT", savepoint_),
+            ("RELEASE", release_),
+            ("WORK", work_),
+            ("CHAIN", chain_),
+            ("NO", no_),
+            ("READ", read_),
+            ("WRITE", write_),
+            ("ONLY", only_),
+            ("CONSISTENT", consistent_),
+            ("SNAPSHOT", snapshot_),
+            ("CAUSAL", causal_),
+            ("CONSISTENCY", consistency_),
+            ("PESSIMISTIC", pessimistic_),
+            ("OPTIMISTIC", optimistic_),
+            ("TRANSACTION", transaction_),
+            ("HOSTS", hosts_),
+            ("LOGS", logs_),
+            ("RELAY", relay_),
+            ("ERROR", errorKwd_),
+            ("GENERAL", general_),
+            ("SLOW", slow_),
+            ("FOR", forKwd_),
+            ("EXPORT", export_),
+            ("CHANNEL", channel_),
+            ("TIDB", tidb_),
+            ("OPTIMIZER_COSTS", optimizerCosts_),
+            ("USER_RESOURCES", userResources_),
+            ("CLIENT_ERRORS_SUMMARY", clientErrorsSummary_),
+            ("HISTOGRAM", histogram_),
+            ("BUCKETS", buckets_),
+            ("TOPN", topn_),
+            ("CMSKETCH", cmSketch_),
+            ("DEPTH", depth_),
+            ("WIDTH", width_),
+            ("SAMPLES", samples_),
+            ("SAMPLERATE", sampleRate_),
+            ("PREDICATE", predicate_),
+            ("INCREMENTAL", incremental_),
+            ("USAGE", usage_),
+            ("RELOAD", reload_),
+            ("FILE", file_),
+            ("SUPER", super_),
+            ("PROCESS", process_),
+            ("SHUTDOWN", shutdown_),
+            ("EVENT", event_),
+            ("TRIGGER", trigger_),
+            ("PROXY", proxy_),
+            ("REPLICATION", replication_),
+            ("SLAVE", slave_),
+            ("CLIENT", client_),
+            ("CONFIG", config_),
+            ("ROUTINE", routine_),
+            ("ROLE", role_),
+            ("IDENTIFIED", identified_),
+            ("PASSWORD", password_),
+            ("REQUIRE", require_),
+            ("NONE", none_),
+            ("SSL", ssl_),
+            ("X509", x509_),
+            ("ISSUER", issuer_),
+            ("SUBJECT", subject_),
+            ("CIPHER", cipher_),
+            ("SAN", san_),
+            ("TOKEN_ISSUER", tokenIssuer_),
+            ("MAX_QUERIES_PER_HOUR", maxQueriesPerHour_),
+            ("MAX_UPDATES_PER_HOUR", maxUpdatesPerHour_),
+            ("MAX_CONNECTIONS_PER_HOUR", maxConnectionsPerHour_),
+            ("MAX_USER_CONNECTIONS", maxUserConnections_),
+            ("TABLESPACE", tablespace_),
+            ("DATA", data_),
+            ("INFILE", infile_),
+            ("LINES", lines_),
+            ("TERMINATED", terminated_),
+            ("ENCLOSED", enclosed_),
+            ("ESCAPED", escaped_),
+            ("STARTING", starting_),
+            ("DEFINED", defined_),
+            ("OPTIONALLY", optionally_),
+            ("DUPLICATE", duplicate_),
+            ("QUICK", quick_),
+            ("FAST", fast_),
+            ("MEDIUM", medium_),
+            ("EXTENDED", extended_),
+            ("CHANGED", changed_),
+            ("UPGRADE", upgrade_),
         ])
     });
     let s = std::str::from_utf8(word).ok()?;
@@ -1387,6 +1508,22 @@ impl<'a> MyLexer<'a> {
         {
             let s = String::from_utf8_lossy(raw).into_owned();
             return self.tok_s(filterKwd_, start, end, s);
+        }
+        // 片 40：`OPTIONALLY ENCLOSED BY` 是上游单 token（`optionallyEnclosedBy`）；
+        // 只有后续两词确实是 `ENCLOSED BY` 时合并，否则落到 `OPTIONALLY`
+        // 关键字（`DEFINED NULL BY … OPTIONALLY ENCLOSED` 两 token 形态）。
+        if upper.as_deref() == Some("OPTIONALLY") {
+            if let Some((w_encl, e_encl)) = self.peek_word(end) {
+                if w_encl == "ENCLOSED" {
+                    if let Some((w_by, e_by)) = self.peek_word(e_encl) {
+                        if w_by == "BY" {
+                            self.pos = e_by;
+                            let s = self.src_str[start..e_by].to_string();
+                            return self.tok_s(optionallyEnclosedBy_, start, e_by, s);
+                        }
+                    }
+                }
+            }
         }
         // 片 38：`VARIADIC` 不是关键字；MySQL 26.10 里 `foo(VARIADIC a)`
         // 是 `foo` 的单参 `udf_expr`：表达式 `VARIADIC` + 实参别名 `a`

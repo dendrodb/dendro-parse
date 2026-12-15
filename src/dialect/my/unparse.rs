@@ -113,6 +113,11 @@ use super::ast::{
     ShowStmtType, Statement, TableName, TableOption, TableOptionType, TableRefsClause,
     TableSource, UpdateStmt, UserIdentity, VariableAssignment, VariableExpr, ViewCheckOption,
     Value, ValueExpr, WithClause, typed_literal_name,
+    AnalyzeOpt, AnalyzeOptType, AnalyzeTableStmt, AuthOption, BeginMode, BeginStmt,
+    CheckTableStmt, CommitStmt, CompletionType, DeallocateStmt, DoStmt, ExecuteStmt, FlushStmt,
+    FlushStmtType, GrantLevel, GrantLevelType, GrantProxyStmt, GrantRoleStmt, GrantStmt,
+    LoadDataStmt, LockTablesStmt, LogType, ObjectTypeType, OnDuplicateKeyHandlingType,
+    PrepareStmt, PrivElem, RollbackStmt,
 };
 /// `ParseTree` → canonical SQL（多语句 `; ` 分隔，无尾分号）。
 pub fn unparse(tree: &ParseTree) -> String {
@@ -122,6 +127,487 @@ pub fn unparse(tree: &ParseTree) -> String {
             out.push_str("; ");
         }
         out.push_str(&stmt_sql(stmt));
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// 片 40：utility / 管理 / 事务语句族 canonical unparse
+// ---------------------------------------------------------------------------
+
+fn prepare_stmt_sql(p: &PrepareStmt) -> String {
+    let mut out = format!("PREPARE {} FROM ", ident(&p.name));
+    if let Some(v) = &p.sql_var {
+        out.push_str(&variable_expr_sql(v));
+    } else {
+        out.push_str(&quoted_string(&p.sql_text));
+    }
+    out
+}
+
+fn execute_stmt_sql(e: &ExecuteStmt) -> String {
+    let mut out = format!("EXECUTE {}", ident(&e.name));
+    if !e.using_vars.is_empty() {
+        let vars: Vec<String> = e.using_vars.iter().map(expr_sql).collect();
+        out.push_str(" USING ");
+        out.push_str(&vars.join(", "));
+    }
+    out
+}
+
+fn deallocate_stmt_sql(d: &DeallocateStmt) -> String {
+    format!("DEALLOCATE PREPARE {}", ident(&d.name))
+}
+
+fn analyze_opt_sql(o: &AnalyzeOpt) -> String {
+    let name = match o.tp {
+        AnalyzeOptType::NumBuckets => "BUCKETS",
+        AnalyzeOptType::NumTopN => "TOPN",
+        AnalyzeOptType::CMSketchDepth => "CMSKETCH DEPTH",
+        AnalyzeOptType::CMSketchWidth => "CMSKETCH WIDTH",
+        AnalyzeOptType::NumSamples => "SAMPLES",
+        AnalyzeOptType::SampleRate => "SAMPLERATE",
+    };
+    format!("{} {}", expr_sql(&o.value), name)
+}
+
+fn analyze_table_stmt_sql(a: &AnalyzeTableStmt) -> String {
+    let mut out = String::from("ANALYZE ");
+    if a.no_write_to_binlog {
+        out.push_str("NO_WRITE_TO_BINLOG ");
+    }
+    out.push_str("TABLE ");
+    let tables: Vec<String> = a.table_names.iter().map(table_name_sql).collect();
+    out.push_str(&tables.join(", "));
+    match a.histogram_operation {
+        crate::dialect::my::ast::HistogramOperation::Update => {
+            out.push_str(" UPDATE HISTOGRAM ON ");
+            let cols: Vec<String> = a.column_names.iter().map(|c| ident(c)).collect();
+            out.push_str(&cols.join(", "));
+            if !a.analyze_opts.is_empty() {
+                let opts: Vec<String> = a.analyze_opts.iter().map(analyze_opt_sql).collect();
+                out.push_str(" WITH ");
+                out.push_str(&opts.join(", "));
+            }
+        }
+        crate::dialect::my::ast::HistogramOperation::Drop => {
+            out.push_str(" DROP HISTOGRAM ON ");
+            let cols: Vec<String> = a.column_names.iter().map(|c| ident(c)).collect();
+            out.push_str(&cols.join(", "));
+        }
+        crate::dialect::my::ast::HistogramOperation::None => {
+            if !a.partition_names.is_empty() {
+                out.push_str(" PARTITION (");
+                let parts: Vec<String> = a.partition_names.iter().map(|p| ident(p)).collect();
+                out.push_str(&parts.join(", "));
+                out.push(')');
+            }
+            if a.index_flag {
+                out.push_str(" INDEX");
+                if !a.index_names.is_empty() {
+                    out.push(' ');
+                    let names: Vec<String> = a.index_names.iter().map(|n| ident(n)).collect();
+                    out.push_str(&names.join(", "));
+                }
+            } else {
+                match a.column_choice {
+                    crate::dialect::my::ast::ColumnChoice::DefaultChoice => {}
+                    crate::dialect::my::ast::ColumnChoice::AllColumns => {
+                        out.push_str(" ALL COLUMNS");
+                    }
+                    crate::dialect::my::ast::ColumnChoice::PredicateColumns => {
+                        out.push_str(" PREDICATE COLUMNS");
+                    }
+                    crate::dialect::my::ast::ColumnChoice::ColumnList => {
+                        out.push_str(" COLUMNS ");
+                        let cols: Vec<String> = a.column_names.iter().map(|c| ident(c)).collect();
+                        out.push_str(&cols.join(", "));
+                    }
+                }
+            }
+            if !a.analyze_opts.is_empty() {
+                let opts: Vec<String> = a.analyze_opts.iter().map(analyze_opt_sql).collect();
+                out.push_str(" WITH ");
+                out.push_str(&opts.join(", "));
+            }
+        }
+    }
+    out
+}
+
+fn flush_stmt_sql(f: &FlushStmt) -> String {
+    let mut out = String::from("FLUSH ");
+    if f.no_write_to_binlog {
+        out.push_str("NO_WRITE_TO_BINLOG ");
+    }
+    match f.tp {
+        FlushStmtType::FlushPrivileges => out.push_str("PRIVILEGES"),
+        FlushStmtType::FlushStatus => out.push_str("STATUS"),
+        FlushStmtType::FlushLogs => {
+            if f.log_type != LogType::Default {
+                out.push_str(f.log_type.sql());
+                out.push(' ');
+            }
+            out.push_str("LOGS");
+            if let Some(ch) = &f.channel {
+                out.push_str(" FOR CHANNEL ");
+                out.push_str(&quoted_string(ch));
+            }
+        }
+        FlushStmtType::FlushTables => {
+            out.push_str("TABLES");
+            if !f.tables.is_empty() {
+                out.push(' ');
+                let tables: Vec<String> = f.tables.iter().map(table_name_sql).collect();
+                out.push_str(&tables.join(", "));
+            }
+            if f.read_lock {
+                out.push_str(" WITH READ LOCK");
+            }
+            if f.for_export {
+                out.push_str(" FOR EXPORT");
+            }
+        }
+        FlushStmtType::FlushTiDBPlugin => {
+            out.push_str("TIDB PLUGINS ");
+            let plugins: Vec<String> = f.plugins.iter().map(|p| ident(p)).collect();
+            out.push_str(&plugins.join(", "));
+        }
+        FlushStmtType::FlushHosts => out.push_str("HOSTS"),
+        FlushStmtType::FlushClientErrorsSummary => out.push_str("CLIENT_ERRORS_SUMMARY"),
+        FlushStmtType::FlushOptimizerCosts => out.push_str("OPTIMIZER_COSTS"),
+        FlushStmtType::FlushUserResources => out.push_str("USER_RESOURCES"),
+    }
+    out
+}
+
+fn do_stmt_sql(d: &DoStmt) -> String {
+    let exprs: Vec<String> = d.exprs.iter().map(expr_sql).collect();
+    format!("DO {}", exprs.join(", "))
+}
+
+fn load_data_stmt_sql(l: &LoadDataStmt) -> String {
+    let mut out = String::from("LOAD DATA");
+    if l.low_priority {
+        out.push_str(" LOW_PRIORITY");
+    }
+    if l.file_loc_ref == crate::dialect::my::ast::FileLocRef::Client {
+        out.push_str(" LOCAL");
+    }
+    out.push_str(" INFILE ");
+    out.push_str(&quoted_string(&l.path));
+    if let Some(fmt) = &l.format {
+        out.push_str(" FORMAT ");
+        out.push_str(&quoted_string(fmt));
+    }
+    match l.on_duplicate {
+        OnDuplicateKeyHandlingType::Error => {}
+        OnDuplicateKeyHandlingType::Ignore => out.push_str(" IGNORE"),
+        OnDuplicateKeyHandlingType::Replace => out.push_str(" REPLACE"),
+    }
+    out.push_str(" INTO TABLE ");
+    out.push_str(&table_name_sql(&l.table));
+    if let Some(cs) = &l.charset {
+        out.push_str(" CHARACTER SET ");
+        out.push_str(&ident(cs));
+    }
+    if let Some(fields) = &l.fields_info {
+        out.push_str(" FIELDS");
+        if let Some(t) = &fields.terminated {
+            out.push_str(" TERMINATED BY ");
+            out.push_str(&quoted_string(t));
+        }
+        if let Some(e) = &fields.enclosed {
+            if fields.opt_enclosed {
+                out.push_str(" OPTIONALLY ENCLOSED BY ");
+            } else {
+                out.push_str(" ENCLOSED BY ");
+            }
+            out.push_str(&quoted_string(e));
+        }
+        if let Some(e) = &fields.escaped {
+            out.push_str(" ESCAPED BY ");
+            out.push_str(&quoted_string(e));
+        }
+        if let Some(d) = &fields.defined_null_by {
+            out.push_str(" DEFINED NULL BY ");
+            out.push_str(&quoted_string(d));
+            if fields.null_value_opt_enclosed {
+                out.push_str(" OPTIONALLY ENCLOSED");
+            }
+        }
+    }
+    if let Some(lines) = &l.lines_info {
+        out.push_str(" LINES");
+        if let Some(s) = &lines.starting {
+            out.push_str(" STARTING BY ");
+            out.push_str(&quoted_string(s));
+        }
+        if let Some(t) = &lines.terminated {
+            out.push_str(" TERMINATED BY ");
+            out.push_str(&quoted_string(t));
+        }
+    }
+    if let Some(n) = l.ignore_lines {
+        out.push_str(&format!(" IGNORE {n} LINES"));
+    }
+    if !l.columns_and_user_vars.is_empty() {
+        out.push_str(" (");
+        let cols: Vec<String> = l
+            .columns_and_user_vars
+            .iter()
+            .map(|cuv| {
+                if let Some(c) = &cuv.column_name {
+                    column_name_sql(c)
+                } else if let Some(v) = &cuv.user_var {
+                    variable_expr_sql(v)
+                } else {
+                    String::new()
+                }
+            })
+            .collect();
+        out.push_str(&cols.join(", "));
+        out.push(')');
+    }
+    if !l.column_assignments.is_empty() {
+        out.push_str(" SET ");
+        out.push_str(&assignments_sql(&l.column_assignments));
+    }
+    if !l.options.is_empty() {
+        out.push_str(" WITH ");
+        let opts: Vec<String> = l
+            .options
+            .iter()
+            .map(|o| match &o.value {
+                Some(v) => format!("{} = {}", o.name, expr_sql(v)),
+                None => o.name.clone(),
+            })
+            .collect();
+        out.push_str(&opts.join(", "));
+    }
+    out
+}
+
+fn auth_option_sql(a: &AuthOption) -> String {
+    if a.by_hash_string {
+        if a.auth_plugin == "mysql_native_password" && !a.auth_plugin.is_empty() {
+            return format!(" IDENTIFIED BY PASSWORD {}", quoted_string(&a.hash_string));
+        }
+        return format!(
+            " IDENTIFIED WITH {} AS {}",
+            ident(&a.auth_plugin),
+            quoted_string(&a.hash_string)
+        );
+    }
+    if a.by_auth_string {
+        if a.auth_plugin.is_empty() {
+            return format!(" IDENTIFIED BY {}", quoted_string(&a.auth_string));
+        }
+        return format!(
+            " IDENTIFIED WITH {} BY {}",
+            ident(&a.auth_plugin),
+            quoted_string(&a.auth_string)
+        );
+    }
+    if !a.auth_plugin.is_empty() {
+        return format!(" IDENTIFIED WITH {}", ident(&a.auth_plugin));
+    }
+    String::new()
+}
+
+fn user_spec_sql(u: &super::ast::UserSpec) -> String {
+    let mut out = user_sql(&u.user);
+    if let Some(a) = &u.auth_opt {
+        out.push_str(&auth_option_sql(a));
+    }
+    out
+}
+
+fn priv_elem_sql(p: &PrivElem) -> String {
+    let mut out = if !p.symbols.is_empty() {
+        p.symbols.clone()
+    } else {
+        p.priv_.sql().to_string()
+    };
+    if !p.cols.is_empty() {
+        let cols: Vec<String> = p.cols.iter().map(column_name_sql).collect();
+        out.push_str(" (");
+        out.push_str(&cols.join(", "));
+        out.push(')');
+    }
+    out
+}
+
+fn grant_level_sql(l: &GrantLevel) -> String {
+    match l.level {
+        GrantLevelType::Global => "*.*".to_string(),
+        GrantLevelType::DB => {
+            if l.db_name.is_empty() {
+                "*".to_string()
+            } else {
+                format!("{}.*", ident(&l.db_name))
+            }
+        }
+        GrantLevelType::Table => {
+            if l.db_name.is_empty() {
+                ident(&l.table_name)
+            } else {
+                format!("{}.{}", ident(&l.db_name), ident(&l.table_name))
+            }
+        }
+    }
+}
+
+fn grant_stmt_sql(g: &GrantStmt) -> String {
+    let mut out = String::from("GRANT ");
+    let privs: Vec<String> = g.privs.iter().map(priv_elem_sql).collect();
+    out.push_str(&privs.join(", "));
+    out.push_str(" ON ");
+    match g.object_type {
+        ObjectTypeType::None => {}
+        ObjectTypeType::Table => out.push_str("TABLE "),
+        ObjectTypeType::Function => out.push_str("FUNCTION "),
+        ObjectTypeType::Procedure => out.push_str("PROCEDURE "),
+    }
+    out.push_str(&grant_level_sql(&g.level));
+    out.push_str(" TO ");
+    let users: Vec<String> = g.users.iter().map(user_spec_sql).collect();
+    out.push_str(&users.join(", "));
+    if !g.auth_token_or_tls_options.is_empty() {
+        out.push_str(" REQUIRE");
+        for (i, t) in g.auth_token_or_tls_options.iter().enumerate() {
+            if i > 0 {
+                out.push_str(" AND");
+            }
+            match t.tp {
+                crate::dialect::my::ast::AuthTokenOrTLSOptionType::TlsNone => {
+                    out.push_str(" NONE");
+                }
+                crate::dialect::my::ast::AuthTokenOrTLSOptionType::Ssl => out.push_str(" SSL"),
+                crate::dialect::my::ast::AuthTokenOrTLSOptionType::X509 => out.push_str(" X509"),
+                crate::dialect::my::ast::AuthTokenOrTLSOptionType::Issuer => {
+                    out.push_str(" ISSUER ");
+                    out.push_str(&quoted_string(&t.value));
+                }
+                crate::dialect::my::ast::AuthTokenOrTLSOptionType::Subject => {
+                    out.push_str(" SUBJECT ");
+                    out.push_str(&quoted_string(&t.value));
+                }
+                crate::dialect::my::ast::AuthTokenOrTLSOptionType::Cipher => {
+                    out.push_str(" CIPHER ");
+                    out.push_str(&quoted_string(&t.value));
+                }
+                crate::dialect::my::ast::AuthTokenOrTLSOptionType::San => {
+                    out.push_str(" SAN ");
+                    out.push_str(&quoted_string(&t.value));
+                }
+                crate::dialect::my::ast::AuthTokenOrTLSOptionType::TokenIssuer => {
+                    out.push_str(" TOKEN_ISSUER ");
+                    out.push_str(&quoted_string(&t.value));
+                }
+            }
+        }
+    }
+    if g.with_grant {
+        out.push_str(" WITH GRANT OPTION");
+    }
+    out
+}
+
+fn grant_proxy_stmt_sql(g: &GrantProxyStmt) -> String {
+    let mut out = format!("GRANT PROXY ON {} TO ", user_sql(&g.local_user));
+    let users: Vec<String> = g.external_users.iter().map(user_sql).collect();
+    out.push_str(&users.join(", "));
+    if g.with_grant {
+        out.push_str(" WITH GRANT OPTION");
+    }
+    out
+}
+
+fn grant_role_stmt_sql(g: &GrantRoleStmt) -> String {
+    let roles: Vec<String> = g.roles.iter().map(role_sql).collect();
+    let users: Vec<String> = g.users.iter().map(user_sql).collect();
+    format!("GRANT {} TO {}", roles.join(", "), users.join(", "))
+}
+
+fn check_table_stmt_sql(c: &CheckTableStmt) -> String {
+    let tables: Vec<String> = c.tables.iter().map(table_name_sql).collect();
+    let mut out = format!("CHECK TABLES {}", tables.join(", "));
+    for o in &c.options {
+        out.push(' ');
+        out.push_str(o.sql());
+    }
+    out
+}
+
+fn lock_tables_stmt_sql(l: &LockTablesStmt) -> String {
+    let locks: Vec<String> = l
+        .table_locks
+        .iter()
+        .map(|t| {
+            let mut s = table_name_sql(&t.table);
+            if !t.alias.is_empty() {
+                s.push_str(" AS ");
+                s.push_str(&ident(&t.alias));
+            }
+            s.push(' ');
+            s.push_str(t.lock_type.sql());
+            s
+        })
+        .collect();
+    format!("LOCK TABLES {}", locks.join(", "))
+}
+
+fn begin_stmt_sql(b: &BeginStmt) -> String {
+    let mut chars: Vec<String> = Vec::new();
+    if b.read_only {
+        chars.push("READ ONLY".to_string());
+    }
+    if b.read_write {
+        chars.push("READ WRITE".to_string());
+    }
+    if b.with_consistent_snapshot {
+        chars.push("WITH CONSISTENT SNAPSHOT".to_string());
+    }
+    if b.causal_consistency_only {
+        chars.push("WITH CAUSAL CONSISTENCY ONLY".to_string());
+    }
+    if b.mode == BeginMode::Pessimistic {
+        return "BEGIN PESSIMISTIC".to_string();
+    }
+    if b.mode == BeginMode::Optimistic {
+        return "BEGIN OPTIMISTIC".to_string();
+    }
+    if chars.is_empty() && b.as_of.is_none() {
+        return "BEGIN".to_string();
+    }
+    let mut out = String::from("START TRANSACTION");
+    if !chars.is_empty() {
+        out.push(' ');
+        out.push_str(&chars.join(", "));
+    }
+    out
+}
+
+fn commit_stmt_sql(c: &CommitStmt) -> String {
+    let mut out = String::from("COMMIT");
+    match c.completion_type {
+        CompletionType::Default => {}
+        CompletionType::Chain => out.push_str(" AND CHAIN"),
+        CompletionType::Release => out.push_str(" RELEASE"),
+    }
+    out
+}
+
+fn rollback_stmt_sql(r: &RollbackStmt) -> String {
+    if !r.savepoint_name.is_empty() {
+        return format!("ROLLBACK TO SAVEPOINT {}", ident(&r.savepoint_name));
+    }
+    let mut out = String::from("ROLLBACK");
+    match r.completion_type {
+        CompletionType::Default => {}
+        CompletionType::Chain => out.push_str(" AND CHAIN"),
+        CompletionType::Release => out.push_str(" RELEASE"),
     }
     out
 }
@@ -143,6 +629,29 @@ fn stmt_sql(stmt: &Statement) -> String {
         Statement::Explain(e) => explain_stmt_sql(e),
         Statement::ExplainFor(e) => explain_for_sql(e),
         Statement::Show(s) => show_stmt_sql(s),
+        Statement::Prepare(p) => prepare_stmt_sql(p),
+        Statement::Execute(e) => execute_stmt_sql(e),
+        Statement::Deallocate(d) => deallocate_stmt_sql(d),
+        Statement::AnalyzeTable(a) => analyze_table_stmt_sql(a),
+        Statement::Flush(f) => flush_stmt_sql(f),
+        Statement::Use(u) => format!("USE {}", ident(&u.db_name)),
+        Statement::Call(c) => format!("CALL {}", func_call_sql(&c.procedure)),
+        Statement::Do(d) => do_stmt_sql(d),
+        Statement::LoadData(l) => load_data_stmt_sql(l),
+        Statement::Grant(g) => grant_stmt_sql(g),
+        Statement::GrantProxy(g) => grant_proxy_stmt_sql(g),
+        Statement::GrantRole(g) => grant_role_stmt_sql(g),
+        Statement::TruncateTable(t) => format!("TRUNCATE TABLE {}", table_name_sql(&t.table)),
+        Statement::CheckTable(c) => check_table_stmt_sql(c),
+        Statement::LockTables(l) => lock_tables_stmt_sql(l),
+        Statement::UnlockTables(_) => "UNLOCK TABLES".to_string(),
+        Statement::Begin(b) => begin_stmt_sql(b),
+        Statement::Commit(c) => commit_stmt_sql(c),
+        Statement::Rollback(r) => rollback_stmt_sql(r),
+        Statement::Savepoint(s) => format!("SAVEPOINT {}", ident(&s.name)),
+        Statement::ReleaseSavepoint(s) => {
+            format!("RELEASE SAVEPOINT {}", ident(&s.name))
+        }
         Statement::Empty => String::new(),
         Statement::Unsupported => "/* unsupported: statement */".to_string(),
     }
@@ -2483,6 +2992,17 @@ fn unary_sql(u: &super::ast::UnaryOperationExpr) -> String {
 /// 可再解析的拼写（`DATE(…)` 走 FunctionCallKeyword 的其他臂并显式拒绝）。
 fn func_call_sql(f: &FuncCallExpr) -> String {
     if f.schema.is_empty() && f.tp == super::ast::FuncCallExprType::Generic {
+        // 片 40：`CONVERT(expr USING charset)`（上游以 FuncCallExpr 表示，
+        // 第二实参为 charset 字符串 ValueExpr）。
+        if f.fn_name.eq_ignore_ascii_case("CONVERT") && f.args.len() == 2 {
+            if let Expr::ValueExpr(ValueExpr { value: Value::Str(cs), .. }) = &f.args[1] {
+                return format!(
+                    "CONVERT({} USING {})",
+                    expr_sql(&f.args[0]),
+                    ident(cs)
+                );
+            }
+        }
         if let Some(kw) = typed_literal_name(&f.fn_name) {
             if let [Expr::ValueExpr(ValueExpr { value: Value::Str(s), .. })] = f.args.as_slice() {
                 return format!("{kw} {}", quoted_string(s));
@@ -3171,6 +3691,23 @@ const KEYWORDS: &[&str] = &[
     "MEMORY", "BLOCK", "IO", "CONTEXT", "SWITCHES", "PAGE", "FAULTS", "IPC",
     "SWAPS", "SOURCE", "REPLICA", "LOG", "USER", "EXTENDED", "PROCESSLIST", "QUERY",
     "AGAINST", "LANGUAGE", "EXPANSION", "MODE",
+    // 片 40：utility / 管理 / 事务语句族词法化关键字（统一反引号化以保持
+    // canonical 稳定；非保留字裸写仍由语法 Identifier 接受）。
+    "PREPARE", "EXECUTE", "DEALLOCATE", "FLUSH", "USE", "CALL", "DO", "LOAD",
+    "GRANT", "LOCK", "UNLOCK", "START", "ROLLBACK", "BEGIN", "COMMIT", "SAVEPOINT",
+    "RELEASE", "WORK", "CHAIN", "NO", "READ", "WRITE", "ONLY", "CONSISTENT",
+    "SNAPSHOT", "CAUSAL", "CONSISTENCY", "PESSIMISTIC", "OPTIMISTIC",
+    "TRANSACTION", "HOSTS", "LOGS", "RELAY", "EXPORT", "CHANNEL", "TIDB",
+    "OPTIMIZER_COSTS", "USER_RESOURCES", "CLIENT_ERRORS_SUMMARY", "HISTOGRAM",
+    "BUCKETS", "TOPN", "CMSKETCH", "DEPTH", "WIDTH", "SAMPLES", "SAMPLERATE",
+    "PREDICATE", "INCREMENTAL", "USAGE", "RELOAD", "FILE", "SUPER", "PROCESS",
+    "SHUTDOWN", "EVENT", "TRIGGER", "PROXY", "REPLICATION", "SLAVE", "CLIENT",
+    "CONFIG", "ROUTINE", "ROLE", "IDENTIFIED", "PASSWORD", "REQUIRE", "NONE",
+    "SSL", "X509", "ISSUER", "SUBJECT", "CIPHER", "SAN", "TOKEN_ISSUER",
+    "MAX_QUERIES_PER_HOUR", "MAX_UPDATES_PER_HOUR", "MAX_CONNECTIONS_PER_HOUR",
+    "MAX_USER_CONNECTIONS", "TABLESPACE", "DATA", "INFILE", "LINES", "TERMINATED",
+    "ENCLOSED", "ESCAPED", "STARTING", "DEFINED", "OPTIONALLY", "FAST", "CHANGED",
+    "UPGRADE", "MEDIUM",
 ];
 
 /// 标识符：可安全裸写才裸写，否则反引号包裹。

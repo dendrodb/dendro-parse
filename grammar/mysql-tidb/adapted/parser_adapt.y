@@ -864,6 +864,17 @@ use crate::dialect::my::ast;
 	tiFlash                    "TIFLASH"
 	topn                       "TOPN"
 	width                      "WIDTH"
+	// 片 40：utility/管理/事务关键字（token 名取上游风格；除 OPTIMIZER_COSTS
+	// 外均为 MySQL 26.10 非保留字，见 UnReservedKeyword 规则）。
+	work                       "WORK"
+	relay                      "RELAY"
+	channel                    "CHANNEL"
+	optimizerCosts             "OPTIMIZER_COSTS"
+	userResources              "USER_RESOURCES"
+	fast                       "FAST"
+	changed                    "CHANGED"
+	upgrade                    "UPGRADE"
+	export                     "EXPORT"
 
 %token	<item>
 
@@ -942,6 +953,7 @@ use crate::dialect::my::ast;
 	AlterResourceGroupStmt     "Alter Resource Group statement"
 	AlterSequenceStmt          "Alter sequence statement"
 	AnalyzeTableStmt           "Analyze table statement"
+	CheckTableStmt             "CHECK TABLES statement"
 	BeginTransactionStmt       "BEGIN TRANSACTION statement"
 	BinlogStmt                 "Binlog base64 statement"
 	BRIEStmt                   "BACKUP or RESTORE statement"
@@ -1082,6 +1094,14 @@ use crate::dialect::my::ast;
 	AnalyzeOption                          "Analyze option"
 	AnalyzeOptionList                      "Analyze option list"
 	AnalyzeOptionListOpt                   "Optional analyze option list"
+	CheckTableOption                       "CHECK TABLE option"
+	CheckTableOptionList                   "CHECK TABLE option list"
+	TransactionCharacteristic              "transaction characteristic"
+	TransactionCharacteristicList          "transaction characteristic list"
+	ForExportOpt                           "FLUSH ... FOR EXPORT"
+	ForChannelOpt                          "FLUSH ... FOR CHANNEL"
+	WorkOpt                                "optional WORK"
+	LockTableAliasOpt                      "optional LOCK TABLES alias"
 	AnyOrAll                               "Any or All for subquery"
 	Assignment                             "assignment"
 	AssignmentList                         "assignment list"
@@ -5046,28 +5066,70 @@ AnalyzeTableStmt:
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: $4.([]*ast.TableName), NoWriteToBinLog: $2.(bool), ColumnChoice: $5.(model.ColumnChoice), AnalyzeOpts: $6.([]ast.AnalyzeOpt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 接受普通 `ANALYZE [NO_WRITE_TO_BINLOG|LOCAL] TABLE tbl, …`；
+// TiDB 列选择/`WITH` 选项（COLUMNS/ALL COLUMNS/PREDICATE COLUMNS/WITH n BUCKETS…）
+// 为 1064（探针确认），这里显式 Syntax 拒绝。
+let v_nw = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@2, "unsupported: ANALYZE NO_WRITE_TO_BINLOG"); YYERROR(); false }
+};
+let v_tables = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::TableNames(t) => t,
+    _ => { yyerror(&@4, "unsupported: ANALYZE table names"); YYERROR(); Vec::new() }
+};
+let v_choice = match std::mem::replace(&mut yyframe[(5) - 1].item, ast::Item::Empty) {
+    ast::Item::AnalyzeColumnChoice(c) => c,
+    _ => { yyerror(&@5, "unsupported: ANALYZE column choice"); YYERROR(); ast::ColumnChoice::DefaultChoice }
+};
+let v_opts = match std::mem::replace(&mut yyframe[(6) - 1].item, ast::Item::Empty) {
+    ast::Item::AnalyzeOpts(o) => o,
+    _ => { yyerror(&@6, "unsupported: ANALYZE options"); YYERROR(); Vec::new() }
+};
+if v_choice != ast::ColumnChoice::DefaultChoice {
+    yyerror(&@5, "You have an error in your SQL syntax");
+    YYERROR();
+}
+if !v_opts.is_empty() {
+    yyerror(&@6, "You have an error in your SQL syntax");
+    YYERROR();
+}
+(yyval).statement = ast::Statement::AnalyzeTable(Box::new(ast::AnalyzeTableStmt {
+    table_names: v_tables,
+    no_write_to_binlog: v_nw,
+    column_names: Vec::new(),
+    column_choice: v_choice,
+    index_names: Vec::new(),
+    index_flag: false,
+    incremental: false,
+    partition_names: Vec::new(),
+    histogram_operation: ast::HistogramOperation::None,
+    analyze_opts: v_opts,
+    offset: @1.first,
+}));
 }
 |	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "INDEX" IndexNameList AnalyzeOptionListOpt
 	{
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$4.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), IndexNames: $6.([]model.CIStr), IndexFlag: true, AnalyzeOpts: $7.([]ast.AnalyzeOpt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@5, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"ANALYZE" NoWriteToBinLogAliasOpt "INCREMENTAL" "TABLE" TableName "INDEX" IndexNameList AnalyzeOptionListOpt
 	{
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$5.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), IndexNames: $7.([]model.CIStr), IndexFlag: true, Incremental: true, AnalyzeOpts: $8.([]ast.AnalyzeOpt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@3, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList AllColumnsOrPredicateColumnsOpt AnalyzeOptionListOpt
 	{
 
 // C: 		$$ = &ast.AnalyzeTableStmt{TableNames: []*ast.TableName{$4.(*ast.TableName)}, NoWriteToBinLog: $2.(bool), PartitionNames: $6.([]model.CIStr), ColumnChoice: $7.(model.ColumnChoice), AnalyzeOpts: $8.([]ast.AnalyzeOpt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@5, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt
 	{
@@ -5081,7 +5143,8 @@ AnalyzeTableStmt:
 // C: 			AnalyzeOpts:     $9.([]ast.AnalyzeOpt),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@5, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"ANALYZE" NoWriteToBinLogAliasOpt "INCREMENTAL" "TABLE" TableName "PARTITION" PartitionNameList "INDEX" IndexNameList AnalyzeOptionListOpt
 	{
@@ -5096,9 +5159,10 @@ AnalyzeTableStmt:
 // C: 			AnalyzeOpts:     $10.([]ast.AnalyzeOpt),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@3, "You have an error in your SQL syntax");
+YYERROR();
 }
-|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "UPDATE" "HISTOGRAM" "ON" IdentList AnalyzeOptionListOpt
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableNameList "UPDATE" "HISTOGRAM" "ON" IdentList AnalyzeOptionListOpt
 	{
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -5109,9 +5173,46 @@ AnalyzeTableStmt:
 // C: 			HistogramOperation: ast.HistogramOperationUpdate,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 的 `UPDATE HISTOGRAM ON cols [WITH n BUCKETS]`：
+// 唯一允许的 AnalyzeOpt 是单个 `n BUCKETS`（`TOPN`/`CMSKETCH`/`SAMPLES`/
+// `SAMPLERATE` 与多选项均 1064，探针确认）。
+let v_nw = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@2, "unsupported: ANALYZE NO_WRITE_TO_BINLOG"); YYERROR(); false }
+};
+let v_tables = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::TableNames(t) => t,
+    _ => { yyerror(&@4, "unsupported: ANALYZE table names"); YYERROR(); Vec::new() }
+};
+let v_cols = match std::mem::replace(&mut yyframe[(8) - 1].item, ast::Item::Empty) {
+    ast::Item::Strings(c) => c,
+    _ => { yyerror(&@8, "unsupported: ANALYZE histogram columns"); YYERROR(); Vec::new() }
+};
+let v_opts = match std::mem::replace(&mut yyframe[(9) - 1].item, ast::Item::Empty) {
+    ast::Item::AnalyzeOpts(o) => o,
+    _ => { yyerror(&@9, "unsupported: ANALYZE options"); YYERROR(); Vec::new() }
+};
+if !v_opts.is_empty()
+    && (v_opts.len() != 1 || v_opts[0].tp != ast::AnalyzeOptType::NumBuckets)
+{
+    yyerror(&@9, "You have an error in your SQL syntax");
+    YYERROR();
 }
-|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "DROP" "HISTOGRAM" "ON" IdentList
+(yyval).statement = ast::Statement::AnalyzeTable(Box::new(ast::AnalyzeTableStmt {
+    table_names: v_tables,
+    no_write_to_binlog: v_nw,
+    column_names: v_cols,
+    column_choice: ast::ColumnChoice::DefaultChoice,
+    index_names: Vec::new(),
+    index_flag: false,
+    incremental: false,
+    partition_names: Vec::new(),
+    histogram_operation: ast::HistogramOperation::Update,
+    analyze_opts: v_opts,
+    offset: @1.first,
+}));
+}
+|	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableNameList "DROP" "HISTOGRAM" "ON" IdentList
 	{
 
 // C: 		$$ = &ast.AnalyzeTableStmt{
@@ -5121,7 +5222,31 @@ AnalyzeTableStmt:
 // C: 			HistogramOperation: ast.HistogramOperationDrop,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_nw = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@2, "unsupported: ANALYZE NO_WRITE_TO_BINLOG"); YYERROR(); false }
+};
+let v_tables = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::TableNames(t) => t,
+    _ => { yyerror(&@4, "unsupported: ANALYZE table names"); YYERROR(); Vec::new() }
+};
+let v_cols = match std::mem::replace(&mut yyframe[(8) - 1].item, ast::Item::Empty) {
+    ast::Item::Strings(c) => c,
+    _ => { yyerror(&@8, "unsupported: ANALYZE histogram columns"); YYERROR(); Vec::new() }
+};
+(yyval).statement = ast::Statement::AnalyzeTable(Box::new(ast::AnalyzeTableStmt {
+    table_names: v_tables,
+    no_write_to_binlog: v_nw,
+    column_names: v_cols,
+    column_choice: ast::ColumnChoice::DefaultChoice,
+    index_names: Vec::new(),
+    index_flag: false,
+    incremental: false,
+    partition_names: Vec::new(),
+    histogram_operation: ast::HistogramOperation::Drop,
+    analyze_opts: Vec::new(),
+    offset: @1.first,
+}));
 }
 |	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "COLUMNS" IdentList AnalyzeOptionListOpt
 	{
@@ -5133,7 +5258,8 @@ AnalyzeTableStmt:
 // C: 			ColumnChoice:    model.ColumnList,
 // C: 			AnalyzeOpts:     $7.([]ast.AnalyzeOpt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@5, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"ANALYZE" NoWriteToBinLogAliasOpt "TABLE" TableName "PARTITION" PartitionNameList "COLUMNS" IdentList AnalyzeOptionListOpt
 	{
@@ -5146,7 +5272,8 @@ AnalyzeTableStmt:
 // C: 			ColumnChoice:    model.ColumnList,
 // C: 			AnalyzeOpts:     $9.([]ast.AnalyzeOpt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@5, "You have an error in your SQL syntax");
+YYERROR();
 }
 
 AllColumnsOrPredicateColumnsOpt:
@@ -5155,21 +5282,21 @@ AllColumnsOrPredicateColumnsOpt:
 
 // C: 		$$ = model.DefaultChoice
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::AnalyzeColumnChoice(ast::ColumnChoice::DefaultChoice);
 }
 |	"ALL" "COLUMNS"
 	{
 
 // C: 		$$ = model.AllColumns
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::AnalyzeColumnChoice(ast::ColumnChoice::AllColumns);
 }
 |	"PREDICATE" "COLUMNS"
 	{
 
 // C: 		$$ = model.PredicateColumns
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::AnalyzeColumnChoice(ast::ColumnChoice::PredicateColumns);
 }
 
 AnalyzeOptionListOpt:
@@ -5177,14 +5304,18 @@ AnalyzeOptionListOpt:
 
 // C: 		$$ = []ast.AnalyzeOpt{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::AnalyzeOpts(Vec::new());
 }
 |	"WITH" AnalyzeOptionList
 	{
 
 // C: 		$$ = $2.([]ast.AnalyzeOpt)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_opts = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::AnalyzeOpts(o) => o,
+    _ => { yyerror(&@2, "unsupported: ANALYZE options"); YYERROR(); Vec::new() }
+};
+(yyval).item = ast::Item::AnalyzeOpts(v_opts);
 }
 
 AnalyzeOptionList:
@@ -5193,14 +5324,27 @@ AnalyzeOptionList:
 
 // C: 		$$ = []ast.AnalyzeOpt{$1.(ast.AnalyzeOpt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_opt = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::AnalyzeOpt(o) => o,
+    _ => { yyerror(&@1, "unsupported: ANALYZE option"); YYERROR(); ast::AnalyzeOpt { tp: ast::AnalyzeOptType::NumBuckets, value: ast::Expr::Empty } }
+};
+(yyval).item = ast::Item::AnalyzeOpts(vec![v_opt]);
 }
 |	AnalyzeOptionList ',' AnalyzeOption
 	{
 
 // C: 		$$ = append($1.([]ast.AnalyzeOpt), $3.(ast.AnalyzeOpt))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_opts = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::AnalyzeOpts(o) => o,
+    _ => { yyerror(&@1, "unsupported: ANALYZE option list"); YYERROR(); Vec::new() }
+};
+let v_opt = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::AnalyzeOpt(o) => o,
+    _ => { yyerror(&@3, "unsupported: ANALYZE option"); YYERROR(); ast::AnalyzeOpt { tp: ast::AnalyzeOptType::NumBuckets, value: ast::Expr::Empty } }
+};
+v_opts.push(v_opt);
+(yyval).item = ast::Item::AnalyzeOpts(v_opts);
 }
 
 AnalyzeOption:
@@ -5209,42 +5353,72 @@ AnalyzeOption:
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumBuckets, Value: ast.NewValueExpr($1, "", "")}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_num = std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty);
+let v_value = match ast::expr_from_num_literal(v_num, @1.first) {
+    Some(e) => e,
+    None => { yyerror(&@1, "unsupported: ANALYZE option value"); YYERROR(); ast::Expr::Empty }
+};
+(yyval).item = ast::Item::AnalyzeOpt(ast::AnalyzeOpt { tp: ast::AnalyzeOptType::NumBuckets, value: v_value });
 }
 |	NUM "TOPN"
 	{
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumTopN, Value: ast.NewValueExpr($1, "", "")}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_num = std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty);
+let v_value = match ast::expr_from_num_literal(v_num, @1.first) {
+    Some(e) => e,
+    None => { yyerror(&@1, "unsupported: ANALYZE option value"); YYERROR(); ast::Expr::Empty }
+};
+(yyval).item = ast::Item::AnalyzeOpt(ast::AnalyzeOpt { tp: ast::AnalyzeOptType::NumTopN, value: v_value });
 }
 |	NUM "CMSKETCH" "DEPTH"
 	{
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptCMSketchDepth, Value: ast.NewValueExpr($1, "", "")}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_num = std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty);
+let v_value = match ast::expr_from_num_literal(v_num, @1.first) {
+    Some(e) => e,
+    None => { yyerror(&@1, "unsupported: ANALYZE option value"); YYERROR(); ast::Expr::Empty }
+};
+(yyval).item = ast::Item::AnalyzeOpt(ast::AnalyzeOpt { tp: ast::AnalyzeOptType::CMSketchDepth, value: v_value });
 }
 |	NUM "CMSKETCH" "WIDTH"
 	{
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptCMSketchWidth, Value: ast.NewValueExpr($1, "", "")}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_num = std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty);
+let v_value = match ast::expr_from_num_literal(v_num, @1.first) {
+    Some(e) => e,
+    None => { yyerror(&@1, "unsupported: ANALYZE option value"); YYERROR(); ast::Expr::Empty }
+};
+(yyval).item = ast::Item::AnalyzeOpt(ast::AnalyzeOpt { tp: ast::AnalyzeOptType::CMSketchWidth, value: v_value });
 }
 |	NUM "SAMPLES"
 	{
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptNumSamples, Value: ast.NewValueExpr($1, "", "")}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_num = std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty);
+let v_value = match ast::expr_from_num_literal(v_num, @1.first) {
+    Some(e) => e,
+    None => { yyerror(&@1, "unsupported: ANALYZE option value"); YYERROR(); ast::Expr::Empty }
+};
+(yyval).item = ast::Item::AnalyzeOpt(ast::AnalyzeOpt { tp: ast::AnalyzeOptType::NumSamples, value: v_value });
 }
 |	NumLiteral "SAMPLERATE"
 	{
 
 // C: 		$$ = ast.AnalyzeOpt{Type: ast.AnalyzeOptSampleRate, Value: ast.NewValueExpr($1, "", "")}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_num = std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty);
+let v_value = match ast::expr_from_num_literal(v_num, @1.first) {
+    Some(e) => e,
+    None => { yyerror(&@1, "unsupported: ANALYZE option value"); YYERROR(); ast::Expr::Empty }
+};
+(yyval).item = ast::Item::AnalyzeOpt(ast::AnalyzeOpt { tp: ast::AnalyzeOptType::SampleRate, value: v_value });
 }
 
 /*******************************************************************************************/
@@ -5317,7 +5491,21 @@ BeginTransactionStmt:
 
 // C: 		$$ = &ast.BeginStmt{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).statement = ast::Statement::Begin(Box::new(ast::BeginStmt {
+    offset: @1.first,
+    ..ast::BeginStmt::default()
+}));
+}
+|	"BEGIN" "WORK"
+	{
+
+// C: 		$$ = &ast.BeginStmt{}
+
+// 片 40：MySQL 26.10 `BEGIN WORK`（等价 `BEGIN`；canonical 归一 `BEGIN`）。
+(yyval).statement = ast::Statement::Begin(Box::new(ast::BeginStmt {
+    offset: @1.first,
+    ..ast::BeginStmt::default()
+}));
 }
 |	"BEGIN" "PESSIMISTIC"
 	{
@@ -5326,7 +5514,9 @@ BeginTransactionStmt:
 // C: 			Mode: ast.Pessimistic,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：TiDB 专有 `BEGIN PESSIMISTIC`；MySQL 26.10 为 1064。
+yyerror(&@2, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"BEGIN" "OPTIMISTIC"
 	{
@@ -5335,28 +5525,56 @@ BeginTransactionStmt:
 // C: 			Mode: ast.Optimistic,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：TiDB 专有 `BEGIN OPTIMISTIC`；MySQL 26.10 为 1064。
+yyerror(&@2, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"START" "TRANSACTION"
 	{
 
 // C: 		$$ = &ast.BeginStmt{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).statement = ast::Statement::Begin(Box::new(ast::BeginStmt {
+    offset: @1.first,
+    ..ast::BeginStmt::default()
+}));
 }
-|	"START" "TRANSACTION" "READ" "WRITE"
+|	"START" "TRANSACTION" TransactionCharacteristicList
 	{
 
 // C: 		$$ = &ast.BeginStmt{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 事务特征列表（`,` 分隔；READ ONLY/READ WRITE 互斥，
+// 重复同项接受；探针确认）。
+let v_modes = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::TransactionModes(m) => m,
+    _ => { yyerror(&@3, "unsupported: transaction characteristics"); YYERROR(); Vec::new() }
+};
+let mut v_read_only = false;
+let mut v_read_write = false;
+let mut v_consistent = false;
+for v_mode in v_modes {
+    match v_mode {
+        ast::TransactionMode::ReadOnly => v_read_only = true,
+        ast::TransactionMode::ReadWrite => v_read_write = true,
+        ast::TransactionMode::WithConsistentSnapshot => v_consistent = true,
+        ast::TransactionMode::CausalConsistencyOnly => {
+            yyerror(&@3, "You have an error in your SQL syntax");
+            YYERROR();
+        }
+    }
 }
-|	"START" "TRANSACTION" "WITH" "CONSISTENT" "SNAPSHOT"
-	{
-
-// C: 		$$ = &ast.BeginStmt{}
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+if v_read_only && v_read_write {
+    yyerror(&@3, "You have an error in your SQL syntax");
+    YYERROR();
+}
+(yyval).statement = ast::Statement::Begin(Box::new(ast::BeginStmt {
+    read_only: v_read_only,
+    read_write: v_read_write,
+    with_consistent_snapshot: v_consistent,
+    offset: @1.first,
+    ..ast::BeginStmt::default()
+}));
 }
 |	"START" "TRANSACTION" "WITH" "CAUSAL" "CONSISTENCY" "ONLY"
 	{
@@ -5365,16 +5583,9 @@ BeginTransactionStmt:
 // C: 			CausalConsistencyOnly: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
-}
-|	"START" "TRANSACTION" "READ" "ONLY"
-	{
-
-// C: 		$$ = &ast.BeginStmt{
-// C: 			ReadOnly: true,
-// C: 		}
-
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：TiDB 专有；MySQL 26.10 1064（保留显式 Syntax 拒绝）。
+yyerror(&@3, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"START" "TRANSACTION" "READ" "ONLY" AsOfClause
 	{
@@ -5384,7 +5595,55 @@ BeginTransactionStmt:
 // C: 			AsOf:     $5.(*ast.AsOfClause),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：TiDB 时间旅行事务；MySQL 26.10 1064。
+yyerror(&@5, "You have an error in your SQL syntax");
+YYERROR();
+}
+
+TransactionCharacteristicList:
+	TransactionCharacteristic
+	{
+let v_mode = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::TransactionMode(m) => m,
+    _ => { yyerror(&@1, "unsupported: transaction characteristic"); YYERROR(); ast::TransactionMode::ReadOnly }
+};
+(yyval).item = ast::Item::TransactionModes(vec![v_mode]);
+}
+|	TransactionCharacteristicList ',' TransactionCharacteristic
+	{
+let mut v_modes = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::TransactionModes(m) => m,
+    _ => { yyerror(&@1, "unsupported: transaction characteristics"); YYERROR(); Vec::new() }
+};
+let v_mode = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::TransactionMode(m) => m,
+    _ => { yyerror(&@3, "unsupported: transaction characteristic"); YYERROR(); ast::TransactionMode::ReadOnly }
+};
+v_modes.push(v_mode);
+(yyval).item = ast::Item::TransactionModes(v_modes);
+}
+
+TransactionCharacteristic:
+	"READ" "ONLY"
+	{
+(yyval).item = ast::Item::TransactionMode(ast::TransactionMode::ReadOnly);
+}
+|	"READ" "WRITE"
+	{
+(yyval).item = ast::Item::TransactionMode(ast::TransactionMode::ReadWrite);
+}
+|	"WITH" "CONSISTENT" "SNAPSHOT"
+	{
+(yyval).item = ast::Item::TransactionMode(ast::TransactionMode::WithConsistentSnapshot);
+}
+
+WorkOpt:
+	{
+(yyval).item = ast::Item::Empty;
+}
+|	"WORK"
+	{
+(yyval).item = ast::Item::Empty;
 }
 
 BinlogStmt:
@@ -5603,7 +5862,7 @@ ColumnNameOrUserVarListOpt:
 
 // C: 		$$ = []*ast.ColumnNameOrUserVar{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::ColumnNameOrUserVars(Vec::new());
 }
 |	ColumnNameOrUserVariableList
 
@@ -5613,14 +5872,27 @@ ColumnNameOrUserVariableList:
 
 // C: 		$$ = []*ast.ColumnNameOrUserVar{$1.(*ast.ColumnNameOrUserVar)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_cuv = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::ColumnNameOrUserVar(v) => *v,
+    _ => { yyerror(&@1, "unsupported: column name or user variable"); YYERROR(); ast::ColumnNameOrUserVar::default() }
+};
+(yyval).item = ast::Item::ColumnNameOrUserVars(vec![v_cuv]);
 }
 |	ColumnNameOrUserVariableList ',' ColumnNameOrUserVariable
 	{
 
 // C: 		$$ = append($1.([]*ast.ColumnNameOrUserVar), $3.(*ast.ColumnNameOrUserVar))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_cuvs = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::ColumnNameOrUserVars(v) => v,
+    _ => { yyerror(&@1, "unsupported: column name or user variable list"); YYERROR(); Vec::new() }
+};
+let v_cuv = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::ColumnNameOrUserVar(v) => *v,
+    _ => { yyerror(&@3, "unsupported: column name or user variable"); YYERROR(); ast::ColumnNameOrUserVar::default() }
+};
+v_cuvs.push(v_cuv);
+(yyval).item = ast::Item::ColumnNameOrUserVars(v_cuvs);
 }
 
 ColumnNameOrUserVariable:
@@ -5629,14 +5901,29 @@ ColumnNameOrUserVariable:
 
 // C: 		$$ = &ast.ColumnNameOrUserVar{ColumnName: $1.(*ast.ColumnName)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_col = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::ColumnName(c) => c,
+    _ => { yyerror(&@1, "unsupported: column name"); YYERROR(); ast::ColumnName::default() }
+};
+(yyval).item = ast::Item::ColumnNameOrUserVar(Box::new(ast::ColumnNameOrUserVar {
+    column_name: Some(v_col),
+    user_var: None,
+}));
 }
 |	UserVariable
 	{
 
 // C: 		$$ = &ast.ColumnNameOrUserVar{UserVar: $1.(*ast.VariableExpr)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_expr: ast::Expr = $1;
+let v_var = match v_expr {
+    ast::Expr::VariableExpr(v) => v,
+    _ => { yyerror(&@1, "unsupported: user variable"); YYERROR(); ast::VariableExpr::default() }
+};
+(yyval).item = ast::Item::ColumnNameOrUserVar(Box::new(ast::ColumnNameOrUserVar {
+    column_name: None,
+    user_var: Some(v_var),
+}));
 }
 
 ColumnNameOrUserVarListOptWithBrackets:
@@ -5645,30 +5932,41 @@ ColumnNameOrUserVarListOptWithBrackets:
 
 // C: 		$$ = []*ast.ColumnNameOrUserVar{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::ColumnNameOrUserVars(Vec::new());
 }
 |	'(' ColumnNameOrUserVarListOpt ')'
 	{
 
 // C: 		$$ = $2.([]*ast.ColumnNameOrUserVar)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty);
 }
 
+
 CommitStmt:
-	"COMMIT"
+	"COMMIT" WorkOpt
 	{
 
 // C: 		$$ = &ast.CommitStmt{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).statement = ast::Statement::Commit(Box::new(ast::CommitStmt {
+    completion_type: ast::CompletionType::Default,
+    offset: @1.first,
+}));
 }
-|	"COMMIT" CompletionTypeWithinTransaction
+|	"COMMIT" WorkOpt CompletionTypeWithinTransaction
 	{
 
 // C: 		$$ = &ast.CommitStmt{CompletionType: $2.(ast.CompletionType)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_completion = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::CompletionType(c) => c,
+    _ => { yyerror(&@3, "unsupported: COMMIT completion type"); YYERROR(); ast::CompletionType::Default }
+};
+(yyval).statement = ast::Statement::Commit(Box::new(ast::CommitStmt {
+    completion_type: v_completion,
+    offset: @1.first,
+}));
 }
 
 PrimaryOpt:
@@ -8964,6 +9262,8 @@ DuplicateOpt:
 
 // C: 		$$ = ast.OnDuplicateKeyHandlingError
 
+// 片 40：空选项（`Error`）；`CREATE TABLE … SELECT` 的拒绝逻辑留在
+// CreateTableStmt 动作（非 Empty 即拒绝）。
 $$ = ast::Item::Empty;
 }
 |	"IGNORE"
@@ -8971,18 +9271,17 @@ $$ = ast::Item::Empty;
 
 // C: 		$$ = ast.OnDuplicateKeyHandlingIgnore
 
-// DDL 片：`CREATE TABLE … SELECT` 的 IGNORE 未译——显式拒绝。
-yyerror(&@1, "unsupported: CREATE TABLE ... SELECT modifier");
-YYERROR();
+// 片 40：直译 `OnDuplicateKeyHandlingIgnore`（LOAD DATA 消费；
+// CREATE TABLE … SELECT 动作仍拒绝非 Empty）。
+$$ = ast::Item::OnDuplicate(ast::OnDuplicateKeyHandlingType::Ignore);
 }
 |	"REPLACE"
 	{
 
 // C: 		$$ = ast.OnDuplicateKeyHandlingReplace
 
-// DDL 片：`CREATE TABLE … SELECT` 的 REPLACE 未译——显式拒绝。
-yyerror(&@1, "unsupported: CREATE TABLE ... SELECT modifier");
-YYERROR();
+// 片 40：直译 `OnDuplicateKeyHandlingReplace`。
+$$ = ast::Item::OnDuplicate(ast::OnDuplicateKeyHandlingType::Replace);
 }
 
 AsOpt:
@@ -9499,7 +9798,14 @@ DoStmt:
 // C: 			Exprs: $2.([]ast.ExprNode),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_exprs = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::ExprList(e) => e,
+    _ => { yyerror(&@2, "unsupported: DO expression list"); YYERROR(); Vec::new() }
+};
+(yyval).statement = ast::Statement::Do(Box::new(ast::DoStmt {
+    exprs: v_exprs,
+    offset: @1.first,
+}));
 }
 
 /*******************************************************************
@@ -10582,9 +10888,7 @@ $$ = ast::Statement::Explain(Box::new(ast::ExplainStmt {
 }
 
 ExplainFormatType:
-	"TRADITIONAL"
-|	"JSON"
-|	"ROW"
+	"ROW"
 	{
 // 片 39：MySQL 26.10 的 `FORMAT=ROW` 是语法错误（ROW 为保留字，探针确认
 // 1064 `near 'ROW SELECT 1'`）；TiDB 语法把 ROW 列为合法格式名，这里显式
@@ -10594,12 +10898,15 @@ yyerror(&@1, "You have an error in your SQL syntax");
 YYERROR();
 $$ = String::new();
 }
-|	"DOT"
-|	"BRIEF"
-|	"VERBOSE"
-|	"TRUE_CARD_COST"
-|	"TIDB_JSON"
 |	Identifier
+	{
+// 片 40：TRADITIONAL/JSON/DOT/BRIEF/VERBOSE/TRUE_CARD_COST/TIDB_JSON 等
+// 非保留字均经 Identifier（UnReservedKeyword/NotKeywordToken）覆盖；删除
+// 重复显式备选后消除与 `Identifier` 的 84 个 reduce/reduce 冲突（语言不变，
+// payload 同样由词法器原文提供）。
+let v_fmt: String = $1;
+$$ = v_fmt;
+}
 
 SavepointStmt:
 	"SAVEPOINT" Identifier
@@ -10607,7 +10914,11 @@ SavepointStmt:
 
 // C: 		$$ = &ast.SavepointStmt{Name: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $2;
+(yyval).statement = ast::Statement::Savepoint(Box::new(ast::SavepointStmt {
+    name: v_name,
+    offset: @1.first,
+}));
 }
 
 ReleaseSavepointStmt:
@@ -10616,7 +10927,11 @@ ReleaseSavepointStmt:
 
 // C: 		$$ = &ast.ReleaseSavepointStmt{Name: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $3;
+(yyval).statement = ast::Statement::ReleaseSavepoint(Box::new(ast::ReleaseSavepointStmt {
+    name: v_name,
+    offset: @1.first,
+}));
 }
 
 /*******************************************************************
@@ -13276,6 +13591,14 @@ UnReservedKeyword:
 |	"PASSWORD_LOCK_TIME"
 |	"DIGEST"
 |	"REUSE" %prec lowerThanEq
+|	"WORK"
+|	"RELAY"
+|	"CHANNEL"
+|	"USER_RESOURCES"
+|	"FAST"
+|	"CHANGED"
+|	"UPGRADE"
+|	"EXPORT"
 |	"DECLARE"
 |	"HANDLER"
 |	"FOUND"
@@ -13477,7 +13800,15 @@ CallStmt:
 // C: 			Procedure: $2.(*ast.FuncCallExpr),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_proc_expr: ast::Expr = $2;
+let v_proc = match v_proc_expr {
+    ast::Expr::FuncCallExpr(f) => f,
+    _ => { yyerror(&@2, "unsupported: CALL procedure"); YYERROR(); ast::FuncCallExpr::default() }
+};
+(yyval).statement = ast::Statement::Call(Box::new(ast::CallStmt {
+    procedure: v_proc,
+    offset: @1.first,
+}));
 }
 
 ProcedureCall:
@@ -13490,7 +13821,15 @@ ProcedureCall:
 // C: 			Args:   []ast.ExprNode{},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: v_name,
+    args: Vec::new(),
+    interval_op: false,
+    offset: @1.first,
+});
 }
 |	Identifier '.' Identifier
 	{
@@ -13502,7 +13841,16 @@ ProcedureCall:
 // C: 			Args:   []ast.ExprNode{},
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_schema: String = $1;
+let v_name: String = $3;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: v_schema,
+    fn_name: v_name,
+    args: Vec::new(),
+    interval_op: false,
+    offset: @1.first,
+});
 }
 |	identifier '(' ExpressionListOpt ')'
 	{
@@ -13513,7 +13861,19 @@ ProcedureCall:
 // C: 			Args:   $3.([]ast.ExprNode),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+let v_args = match yyframe[(3) - 1].take_expr_list() {
+    Some(l) => l,
+    None => { yyerror(&@3, "unsupported: CALL arguments"); YYERROR(); Vec::new() }
+};
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: v_name,
+    args: v_args,
+    interval_op: false,
+    offset: @1.first,
+});
 }
 |	Identifier '.' Identifier '(' ExpressionListOpt ')'
 	{
@@ -13525,7 +13885,20 @@ ProcedureCall:
 // C: 			Args:   $5.([]ast.ExprNode),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_schema: String = $1;
+let v_name: String = $3;
+let v_args = match yyframe[(5) - 1].take_expr_list() {
+    Some(l) => l,
+    None => { yyerror(&@5, "unsupported: CALL arguments"); YYERROR(); Vec::new() }
+};
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: v_schema,
+    fn_name: v_name,
+    args: v_args,
+    interval_op: false,
+    offset: @1.first,
+});
 }
 
 /************************************************************************************
@@ -15614,9 +15987,26 @@ $$ = ast::Expr::FuncCastExpr(ast::FuncCastExpr {
 // C: 			Args:   []ast.ExprNode{$3, charset1},
 // C: 		}
 
-  // 未翻译的产生式族：显式拒绝，避免骨架默认 $$ = $1 静默丢语义。
-  yyerror(&@1, "unsupported: CONVERT ... USING");
-  YYERROR();
+// 片 40：`DO convert(@a using latin1)`（regress cast 行）依赖的
+// `CONVERT(expr USING charset)`；镜像上游 FuncCallExpr（第二实参为 charset
+// 字符串值，canonical 重建 `CONVERT(expr USING charset)`）。
+let v_conv_fn: String = $1;
+let v_conv_expr: ast::Expr = $3;
+let v_conv_charset: String = $5;
+$$ = ast::Expr::FuncCallExpr(ast::FuncCallExpr {
+    tp: ast::FuncCallExprType::Generic,
+    schema: String::new(),
+    fn_name: v_conv_fn,
+    args: vec![
+        v_conv_expr,
+        ast::Expr::ValueExpr(ast::ValueExpr {
+            value: ast::Value::Str(v_conv_charset),
+            offset: @5.first,
+        }),
+    ],
+    interval_op: false,
+    offset: @1.first,
+});
 }
 |	"DEFAULT" '(' SimpleIdent ')'
 	{
@@ -18591,7 +18981,23 @@ PreparedStmt:
 // C: 			SQLVar:  sqlVar,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $2;
+let v_prep = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::Str(v_sql_text) => ast::PrepareStmt {
+        name: v_name,
+        sql_text: v_sql_text,
+        sql_var: None,
+        offset: @1.first,
+    },
+    ast::Item::Expr(ast::Expr::VariableExpr(v)) => ast::PrepareStmt {
+        name: v_name,
+        sql_text: String::new(),
+        sql_var: Some(v),
+        offset: @1.first,
+    },
+    _ => { yyerror(&@4, "unsupported: PREPARE source"); YYERROR(); ast::PrepareStmt::default() }
+};
+(yyval).statement = ast::Statement::Prepare(Box::new(v_prep));
 }
 
 PrepareSQL:
@@ -18600,15 +19006,18 @@ PrepareSQL:
 
 // C: 		$$ = $1
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_sql: String = $1;
+(yyval).item = ast::Item::Str(v_sql);
 }
 |	UserVariable
 	{
 
 // C: 		$$ = $1
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_var: ast::Expr = $1;
+(yyval).item = ast::Item::Expr(v_var);
 }
+
 
 /*
  * See https://dev.mysql.com/doc/refman/5.7/en/execute.html
@@ -18623,7 +19032,12 @@ ExecuteStmt:
 
 // C: 		$$ = &ast.ExecuteStmt{Name: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $2;
+(yyval).statement = ast::Statement::Execute(Box::new(ast::ExecuteStmt {
+    name: v_name,
+    using_vars: Vec::new(),
+    offset: @1.first,
+}));
 }
 |	"EXECUTE" Identifier "USING" UserVariableList
 	{
@@ -18633,7 +19047,16 @@ ExecuteStmt:
 // C: 			UsingVars: $4.([]ast.ExprNode),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $2;
+let v_vars = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::ExprList(v) => v,
+    _ => { yyerror(&@4, "unsupported: EXECUTE USING variables"); YYERROR(); Vec::new() }
+};
+(yyval).statement = ast::Statement::Execute(Box::new(ast::ExecuteStmt {
+    name: v_name,
+    using_vars: v_vars,
+    offset: @1.first,
+}));
 }
 
 UserVariableList:
@@ -18642,14 +19065,21 @@ UserVariableList:
 
 // C: 		$$ = []ast.ExprNode{$1}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_var: ast::Expr = $1;
+(yyval).item = ast::Item::ExprList(vec![v_var]);
 }
 |	UserVariableList ',' UserVariable
 	{
 
 // C: 		$$ = append($1.([]ast.ExprNode), $3)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_vars = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::ExprList(v) => v,
+    _ => { yyerror(&@1, "unsupported: user variable list"); YYERROR(); Vec::new() }
+};
+let v_var: ast::Expr = $3;
+v_vars.push(v_var);
+(yyval).item = ast::Item::ExprList(v_vars);
 }
 
 DeallocateStmt:
@@ -18658,41 +19088,68 @@ DeallocateStmt:
 
 // C: 		$$ = &ast.DeallocateStmt{Name: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $3;
+(yyval).statement = ast::Statement::Deallocate(Box::new(ast::DeallocateStmt {
+    name: v_name,
+    offset: @1.first,
+}));
 }
+
 
 DeallocateSym:
 	"DEALLOCATE"
 |	"DROP"
 
 RollbackStmt:
-	"ROLLBACK"
+	"ROLLBACK" WorkOpt
 	{
 
 // C: 		$$ = &ast.RollbackStmt{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).statement = ast::Statement::Rollback(Box::new(ast::RollbackStmt {
+    completion_type: ast::CompletionType::Default,
+    savepoint_name: String::new(),
+    offset: @1.first,
+}));
 }
-|	"ROLLBACK" CompletionTypeWithinTransaction
+|	"ROLLBACK" WorkOpt CompletionTypeWithinTransaction
 	{
 
 // C: 		$$ = &ast.RollbackStmt{CompletionType: $2.(ast.CompletionType)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_completion = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::CompletionType(c) => c,
+    _ => { yyerror(&@3, "unsupported: ROLLBACK completion type"); YYERROR(); ast::CompletionType::Default }
+};
+(yyval).statement = ast::Statement::Rollback(Box::new(ast::RollbackStmt {
+    completion_type: v_completion,
+    savepoint_name: String::new(),
+    offset: @1.first,
+}));
 }
-|	"ROLLBACK" "TO" Identifier
+|	"ROLLBACK" WorkOpt "TO" Identifier
 	{
 
 // C: 		$$ = &ast.RollbackStmt{SavepointName: $3}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $4;
+(yyval).statement = ast::Statement::Rollback(Box::new(ast::RollbackStmt {
+    completion_type: ast::CompletionType::Default,
+    savepoint_name: v_name,
+    offset: @1.first,
+}));
 }
-|	"ROLLBACK" "TO" "SAVEPOINT" Identifier
+|	"ROLLBACK" WorkOpt "TO" "SAVEPOINT" Identifier
 	{
 
 // C: 		$$ = &ast.RollbackStmt{SavepointName: $4}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $5;
+(yyval).statement = ast::Statement::Rollback(Box::new(ast::RollbackStmt {
+    completion_type: ast::CompletionType::Default,
+    savepoint_name: v_name,
+    offset: @1.first,
+}));
 }
 
 CompletionTypeWithinTransaction:
@@ -18701,50 +19158,51 @@ CompletionTypeWithinTransaction:
 
 // C: 		$$ = ast.CompletionTypeChain
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::CompletionType(ast::CompletionType::Chain);
 }
 |	"AND" "NO" "CHAIN" "RELEASE"
 	{
 
 // C: 		$$ = ast.CompletionTypeRelease
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::CompletionType(ast::CompletionType::Release);
 }
 |	"AND" "NO" "CHAIN" "NO" "RELEASE"
 	{
 
 // C: 		$$ = ast.CompletionTypeDefault
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::CompletionType(ast::CompletionType::Default);
 }
 |	"AND" "CHAIN"
 	{
 
 // C: 		$$ = ast.CompletionTypeChain
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::CompletionType(ast::CompletionType::Chain);
 }
 |	"AND" "NO" "CHAIN"
 	{
 
 // C: 		$$ = ast.CompletionTypeDefault
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::CompletionType(ast::CompletionType::Default);
 }
 |	"RELEASE"
 	{
 
 // C: 		$$ = ast.CompletionTypeRelease
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::CompletionType(ast::CompletionType::Release);
 }
 |	"NO" "RELEASE"
 	{
 
 // C: 		$$ = ast.CompletionTypeDefault
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::CompletionType(ast::CompletionType::Default);
 }
+
 
 ShutdownStmt:
 	"SHUTDOWN"
@@ -21112,35 +21570,47 @@ IndexNameList:
 // C: 		var nameList []model.CIStr
 // C: 		$$ = nameList
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Strings(Vec::new());
 }
 |	Identifier
 	{
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+(yyval).item = ast::Item::Strings(vec![v_name]);
 }
 |	IndexNameList ',' Identifier
 	{
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_names = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::Strings(v) => v,
+    _ => { yyerror(&@1, "unsupported: index name list"); YYERROR(); Vec::new() }
+};
+let v_name: String = $3;
+v_names.push(v_name);
+(yyval).item = ast::Item::Strings(v_names);
 }
 |	"PRIMARY"
 	{
 
 // C: 		$$ = []model.CIStr{model.NewCIStr($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Strings(vec!["PRIMARY".to_string()]);
 }
 |	IndexNameList ',' "PRIMARY"
 	{
 
 // C: 		$$ = append($1.([]model.CIStr), model.NewCIStr($3))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_names = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::Strings(v) => v,
+    _ => { yyerror(&@1, "unsupported: index name list"); YYERROR(); Vec::new() }
+};
+v_names.push("PRIMARY".to_string());
+(yyval).item = ast::Item::Strings(v_names);
 }
 
 IndexHintList:
@@ -24148,14 +24618,27 @@ UsernameList:
 
 // C: 		$$ = []*auth.UserIdentity{$1.(*auth.UserIdentity)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_user = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::UserIdentity(u) => u,
+    _ => { yyerror(&@1, "unsupported: username"); YYERROR(); ast::UserIdentity::default() }
+};
+(yyval).item = ast::Item::UserIdentities(vec![v_user]);
 }
 |	UsernameList ',' Username
 	{
 
 // C: 		$$ = append($1.([]*auth.UserIdentity), $3.(*auth.UserIdentity))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_users = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::UserIdentities(u) => u,
+    _ => { yyerror(&@1, "unsupported: username list"); YYERROR(); Vec::new() }
+};
+let v_user = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::UserIdentity(u) => u,
+    _ => { yyerror(&@3, "unsupported: username"); YYERROR(); ast::UserIdentity::default() }
+};
+v_users.push(v_user);
+(yyval).item = ast::Item::UserIdentities(v_users);
 }
 
 PasswordOpt:
@@ -26120,6 +26603,12 @@ $$ = ast::Item::TableName(v_tbl);
 Replica:
 	"REPLICA"
 |	"SLAVE"
+	{
+// 片 40：SLAVE 词法化为 token 供 GRANT REPLICATION SLAVE；但 MySQL 26.10
+// `SHOW SLAVE STATUS` 已移除（1064，片 39 探针确认），保持 Syntax 拒绝。
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+}
 
 FlushStmt:
 	"FLUSH" NoWriteToBinLogAliasOpt FlushOption
@@ -26129,7 +26618,17 @@ FlushStmt:
 // C: 		tmp.NoWriteToBinLog = $2.(bool)
 // C: 		$$ = tmp
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_stmt = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::FlushStmt(f) => *f,
+    _ => { yyerror(&@3, "unsupported: FLUSH option"); YYERROR(); ast::FlushStmt::default() }
+};
+let v_nw = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@2, "unsupported: FLUSH NO_WRITE_TO_BINLOG"); YYERROR(); false }
+};
+v_stmt.no_write_to_binlog = v_nw;
+v_stmt.offset = @1.first;
+(yyval).statement = ast::Statement::Flush(Box::new(v_stmt));
 }
 
 PluginNameList:
@@ -26138,14 +26637,21 @@ PluginNameList:
 
 // C: 		$$ = []string{$1}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+(yyval).item = ast::Item::Strings(vec![v_name]);
 }
 |	PluginNameList ',' Identifier
 	{
 
 // C: 		$$ = append($1.([]string), $3)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_names = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::Strings(s) => s,
+    _ => { yyerror(&@1, "unsupported: plugin name list"); YYERROR(); Vec::new() }
+};
+let v_name: String = $3;
+v_names.push(v_name);
+(yyval).item = ast::Item::Strings(v_names);
 }
 
 FlushOption:
@@ -26156,7 +26662,10 @@ FlushOption:
 // C: 			Tp: ast.FlushPrivileges,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::FlushStmt(Box::new(ast::FlushStmt {
+    tp: ast::FlushStmtType::FlushPrivileges,
+    ..ast::FlushStmt::default()
+}));
 }
 |	"STATUS"
 	{
@@ -26165,7 +26674,10 @@ FlushOption:
 // C: 			Tp: ast.FlushStatus,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::FlushStmt(Box::new(ast::FlushStmt {
+    tp: ast::FlushStmtType::FlushStatus,
+    ..ast::FlushStmt::default()
+}));
 }
 |	"TIDB" "PLUGINS" PluginNameList
 	{
@@ -26175,7 +26687,9 @@ FlushOption:
 // C: 			Plugins: $3.([]string),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：TiDB 专有 `FLUSH TIDB PLUGINS`；MySQL 26.10 为 1064（探针确认）。
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"HOSTS"
 	{
@@ -26184,9 +26698,11 @@ FlushOption:
 // C: 			Tp: ast.FlushHosts,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 已移除 `FLUSH HOSTS`（1064，探针确认）。
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
 }
-|	LogTypeOpt "LOGS"
+|	LogTypeOpt "LOGS" ForChannelOpt
 	{
 
 // C: 		$$ = &ast.FlushStmt{
@@ -26194,9 +26710,27 @@ FlushOption:
 // C: 			LogType: $1.(ast.LogType),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_log_type = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::LogType(t) => t,
+    _ => { yyerror(&@1, "unsupported: FLUSH log type"); YYERROR(); ast::LogType::Default }
+};
+let v_channel = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::Str(s) => Some(s),
+    _ => { yyerror(&@3, "unsupported: FLUSH log channel"); YYERROR(); None }
+};
+if v_channel.is_some() && v_log_type != ast::LogType::Relay {
+    yyerror(&@3, "You have an error in your SQL syntax");
+    YYERROR();
 }
-|	TableOrTables TableNameListOpt WithReadLockOpt
+(yyval).item = ast::Item::FlushStmt(Box::new(ast::FlushStmt {
+    tp: ast::FlushStmtType::FlushLogs,
+    log_type: v_log_type,
+    channel: v_channel,
+    ..ast::FlushStmt::default()
+}));
+}
+|	TableOrTables TableNameListOpt WithReadLockOpt ForExportOpt
 	{
 
 // C: 		$$ = &ast.FlushStmt{
@@ -26205,7 +26739,35 @@ FlushOption:
 // C: 			ReadLock: $3.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 `FLUSH TABLES [tbl_list] [WITH READ LOCK | FOR EXPORT]`；
+// `FOR EXPORT` 必须带表且不能与 `WITH READ LOCK` 并用，否则 1064（探针确认）。
+let v_tables = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::TableNames(t) => t,
+    _ => { yyerror(&@2, "unsupported: FLUSH table names"); YYERROR(); Vec::new() }
+};
+let v_read_lock = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@3, "unsupported: FLUSH WITH READ LOCK"); YYERROR(); false }
+};
+let v_for_export = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@4, "unsupported: FLUSH FOR EXPORT"); YYERROR(); false }
+};
+if v_for_export && v_tables.is_empty() {
+    yyerror(&@4, "No tables used near 'FOR EXPORT'");
+    YYERROR();
+}
+if v_for_export && v_read_lock {
+    yyerror(&@4, "You have an error in your SQL syntax");
+    YYERROR();
+}
+(yyval).item = ast::Item::FlushStmt(Box::new(ast::FlushStmt {
+    tp: ast::FlushStmtType::FlushTables,
+    tables: v_tables,
+    read_lock: v_read_lock,
+    for_export: v_for_export,
+    ..ast::FlushStmt::default()
+}));
 }
 |	"CLIENT_ERRORS_SUMMARY"
 	{
@@ -26214,7 +26776,35 @@ FlushOption:
 // C: 			Tp: ast.FlushClientErrorsSummary,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：TiDB 专有 `FLUSH CLIENT_ERRORS_SUMMARY`；MySQL 26.10 为 1064。
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
+}
+|	"OPTIMIZER_COSTS"
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp: ast.FlushOptimizerCosts,
+// C: 		}
+
+// 片 40：MySQL 26.10 `FLUSH OPTIMIZER_COSTS`。
+(yyval).item = ast::Item::FlushStmt(Box::new(ast::FlushStmt {
+    tp: ast::FlushStmtType::FlushOptimizerCosts,
+    ..ast::FlushStmt::default()
+}));
+}
+|	"USER_RESOURCES"
+	{
+
+// C: 		$$ = &ast.FlushStmt{
+// C: 			Tp: ast.FlushUserResources,
+// C: 		}
+
+// 片 40：MySQL 26.10 `FLUSH USER_RESOURCES`。
+(yyval).item = ast::Item::FlushStmt(Box::new(ast::FlushStmt {
+    tp: ast::FlushStmtType::FlushUserResources,
+    ..ast::FlushStmt::default()
+}));
 }
 
 LogTypeOpt:
@@ -26223,42 +26813,50 @@ LogTypeOpt:
 
 // C: 		$$ = ast.LogTypeDefault
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::LogType(ast::LogType::Default);
 }
 |	"BINARY"
 	{
 
 // C: 		$$ = ast.LogTypeBinary
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::LogType(ast::LogType::Binary);
 }
 |	"ENGINE"
 	{
 
 // C: 		$$ = ast.LogTypeEngine
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::LogType(ast::LogType::Engine);
 }
 |	"ERROR"
 	{
 
 // C: 		$$ = ast.LogTypeError
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::LogType(ast::LogType::Error);
 }
 |	"GENERAL"
 	{
 
 // C: 		$$ = ast.LogTypeGeneral
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::LogType(ast::LogType::General);
 }
 |	"SLOW"
 	{
 
 // C: 		$$ = ast.LogTypeSlow
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::LogType(ast::LogType::Slow);
+}
+|	"RELAY"
+	{
+
+// C: 		$$ = ast.LogTypeRelay
+
+// 片 40：MySQL 26.10 `FLUSH RELAY LOGS [FOR CHANNEL '…']`（TiDB 无该取值）。
+(yyval).item = ast::Item::LogType(ast::LogType::Relay);
 }
 
 NoWriteToBinLogAliasOpt:
@@ -26295,23 +26893,45 @@ TableNameListOpt:
 
 // C: 		$$ = []*ast.TableName{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::TableNames(Vec::new());
 }
 |	TableNameList
+	{
+(yyval).item = std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty);
+}
 
 WithReadLockOpt:
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(false);
 }
 |	"WITH" "READ" "LOCK"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(true);
+}
+
+ForExportOpt:
+	{
+(yyval).item = ast::Item::Bool(false);
+}
+|	"FOR" "EXPORT"
+	{
+(yyval).item = ast::Item::Bool(true);
+}
+
+ForChannelOpt:
+	{
+(yyval).item = ast::Item::Empty;
+}
+|	"FOR" "CHANNEL" stringLit
+	{
+let v_channel: String = $3;
+(yyval).item = ast::Item::Str(v_channel);
 }
 
 Statement:
@@ -26326,6 +26946,7 @@ Statement:
 |	AlterPolicyStmt
 |	AlterResourceGroupStmt
 |	AnalyzeTableStmt
+|	CheckTableStmt
 |	BeginTransactionStmt
 |	BinlogStmt
 |	BRIEStmt
@@ -27395,13 +28016,86 @@ OptTable:
 	{}
 |	"TABLE"
 
+CheckTableStmt:
+	"CHECK" TableOrTables TableNameList CheckTableOptionList
+	{
+
+// 片 40：MySQL 26.10 `CHECK TABLE|TABLES tbl [, tbl] [QUICK|FAST|MEDIUM|
+// EXTENDED|CHANGED|FOR UPGRADE …]`（TiDB v8.5 无对应产生式；探针确认
+// 选项为空格分隔重复列表，逗号分隔选项为 1064）。
+let v_tables = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::TableNames(t) => t,
+    _ => { yyerror(&@3, "unsupported: CHECK TABLE names"); YYERROR(); Vec::new() }
+};
+let v_options = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::CheckTableOptions(o) => o,
+    _ => { yyerror(&@4, "unsupported: CHECK TABLE options"); YYERROR(); Vec::new() }
+};
+(yyval).statement = ast::Statement::CheckTable(Box::new(ast::CheckTableStmt {
+    tables: v_tables,
+    options: v_options,
+    offset: @1.first,
+}));
+}
+
+CheckTableOptionList:
+	{
+(yyval).item = ast::Item::CheckTableOptions(Vec::new());
+}
+|	CheckTableOptionList CheckTableOption
+	{
+let mut v_options = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::CheckTableOptions(o) => o,
+    _ => { yyerror(&@1, "unsupported: CHECK TABLE options"); YYERROR(); Vec::new() }
+};
+let v_opt = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::CheckTableOption(o) => o,
+    _ => { yyerror(&@2, "unsupported: CHECK TABLE option"); YYERROR(); ast::CheckTableOption::Quick }
+};
+v_options.push(v_opt);
+(yyval).item = ast::Item::CheckTableOptions(v_options);
+}
+
+CheckTableOption:
+	"QUICK"
+	{
+(yyval).item = ast::Item::CheckTableOption(ast::CheckTableOption::Quick);
+}
+|	"FAST"
+	{
+(yyval).item = ast::Item::CheckTableOption(ast::CheckTableOption::Fast);
+}
+|	"MEDIUM"
+	{
+(yyval).item = ast::Item::CheckTableOption(ast::CheckTableOption::Medium);
+}
+|	"EXTENDED"
+	{
+(yyval).item = ast::Item::CheckTableOption(ast::CheckTableOption::Extended);
+}
+|	"CHANGED"
+	{
+(yyval).item = ast::Item::CheckTableOption(ast::CheckTableOption::Changed);
+}
+|	"FOR" "UPGRADE"
+	{
+(yyval).item = ast::Item::CheckTableOption(ast::CheckTableOption::ForUpgrade);
+}
+
 TruncateTableStmt:
 	"TRUNCATE" OptTable TableName
 	{
 
 // C: 		$$ = &ast.TruncateTableStmt{Table: $3.(*ast.TableName)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::TableName(t) => t,
+    _ => { yyerror(&@3, "unsupported: TRUNCATE table"); YYERROR(); ast::TableName::default() }
+};
+(yyval).statement = ast::Statement::TruncateTable(Box::new(ast::TruncateTableStmt {
+    table: v_tbl,
+    offset: @1.first,
+}));
 }
 
 RowFormat:
@@ -29602,7 +30296,11 @@ UseStmt:
 
 // C: 		$$ = &ast.UseStmt{DBName: $2}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_db: String = $2;
+(yyval).statement = ast::Statement::Use(Box::new(ast::UseStmt {
+    db_name: v_db,
+    offset: @1.first,
+}));
 }
 
 WhereClause:
@@ -29761,7 +30459,20 @@ UserSpec:
 // C: 		}
 // C: 		$$ = userSpec
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_user = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::UserIdentity(u) => u,
+    _ => { yyerror(&@1, "unsupported: GRANT user"); YYERROR(); ast::UserIdentity::default() }
+};
+let v_auth = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::AuthOption(a) => Some(*a),
+    _ => { yyerror(&@2, "unsupported: auth option"); YYERROR(); None }
+};
+(yyval).item = ast::Item::UserSpec(Box::new(ast::UserSpec {
+    user: v_user,
+    auth_opt: v_auth,
+    is_role: false,
+}));
 }
 
 UserSpecList:
@@ -29770,14 +30481,27 @@ UserSpecList:
 
 // C: 		$$ = []*ast.UserSpec{$1.(*ast.UserSpec)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_spec = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::UserSpec(s) => *s,
+    _ => { yyerror(&@1, "unsupported: user spec"); YYERROR(); ast::UserSpec::default() }
+};
+(yyval).item = ast::Item::UserSpecs(vec![v_spec]);
 }
 |	UserSpecList ',' UserSpec
 	{
 
 // C: 		$$ = append($1.([]*ast.UserSpec), $3.(*ast.UserSpec))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_specs = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::UserSpecs(s) => s,
+    _ => { yyerror(&@1, "unsupported: user spec list"); YYERROR(); Vec::new() }
+};
+let v_spec = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::UserSpec(s) => *s,
+    _ => { yyerror(&@3, "unsupported: user spec"); YYERROR(); ast::UserSpec::default() }
+};
+v_specs.push(v_spec);
+(yyval).item = ast::Item::UserSpecs(v_specs);
 }
 
 ConnectionOptions:
@@ -29863,7 +30587,7 @@ RequireClauseOpt:
 
 // C: 		$$ = []*ast.AuthTokenOrTLSOption{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::AuthTokenOrTLSOptions(Vec::new());
 }
 |	RequireClause
 
@@ -29876,7 +30600,11 @@ RequireClause:
 // C: 		}
 // C: 		$$ = []*ast.AuthTokenOrTLSOption{t}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::AuthTokenOrTLSOptions(vec![ast::AuthTokenOrTLSOption {
+    tp: ast::AuthTokenOrTLSOptionType::TlsNone,
+    value: String::new(),
+    offset: @1.first,
+}]);
 }
 |	"REQUIRE" "SSL"
 	{
@@ -29886,7 +30614,11 @@ RequireClause:
 // C: 		}
 // C: 		$$ = []*ast.AuthTokenOrTLSOption{t}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::AuthTokenOrTLSOptions(vec![ast::AuthTokenOrTLSOption {
+    tp: ast::AuthTokenOrTLSOptionType::Ssl,
+    value: String::new(),
+    offset: @1.first,
+}]);
 }
 |	"REQUIRE" "X509"
 	{
@@ -29896,14 +30628,18 @@ RequireClause:
 // C: 		}
 // C: 		$$ = []*ast.AuthTokenOrTLSOption{t}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::AuthTokenOrTLSOptions(vec![ast::AuthTokenOrTLSOption {
+    tp: ast::AuthTokenOrTLSOptionType::X509,
+    value: String::new(),
+    offset: @1.first,
+}]);
 }
 |	"REQUIRE" RequireList
 	{
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty);
 }
 
 RequireList:
@@ -29912,7 +30648,11 @@ RequireList:
 
 // C: 		$$ = []*ast.AuthTokenOrTLSOption{$1.(*ast.AuthTokenOrTLSOption)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_opt = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::AuthTokenOrTLSOption(o) => o,
+    _ => { yyerror(&@1, "unsupported: REQUIRE option"); YYERROR(); ast::AuthTokenOrTLSOption::default() }
+};
+(yyval).item = ast::Item::AuthTokenOrTLSOptions(vec![v_opt]);
 }
 |	RequireList "AND" RequireListElement
 	{
@@ -29921,7 +30661,16 @@ RequireList:
 // C: 		l = append(l, $3.(*ast.AuthTokenOrTLSOption))
 // C: 		$$ = l
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_opts = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::AuthTokenOrTLSOptions(o) => o,
+    _ => { yyerror(&@1, "unsupported: REQUIRE option list"); YYERROR(); Vec::new() }
+};
+let v_opt = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::AuthTokenOrTLSOption(o) => o,
+    _ => { yyerror(&@3, "unsupported: REQUIRE option"); YYERROR(); ast::AuthTokenOrTLSOption::default() }
+};
+v_opts.push(v_opt);
+(yyval).item = ast::Item::AuthTokenOrTLSOptions(v_opts);
 }
 |	RequireList RequireListElement
 	{
@@ -29930,7 +30679,16 @@ RequireList:
 // C: 		l = append(l, $2.(*ast.AuthTokenOrTLSOption))
 // C: 		$$ = l
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_opts = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::AuthTokenOrTLSOptions(o) => o,
+    _ => { yyerror(&@1, "unsupported: REQUIRE option list"); YYERROR(); Vec::new() }
+};
+let v_opt = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::AuthTokenOrTLSOption(o) => o,
+    _ => { yyerror(&@2, "unsupported: REQUIRE option"); YYERROR(); ast::AuthTokenOrTLSOption::default() }
+};
+v_opts.push(v_opt);
+(yyval).item = ast::Item::AuthTokenOrTLSOptions(v_opts);
 }
 
 RequireListElement:
@@ -29942,7 +30700,12 @@ RequireListElement:
 // C: 			Value: $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val: String = $2;
+(yyval).item = ast::Item::AuthTokenOrTLSOption(ast::AuthTokenOrTLSOption {
+    tp: ast::AuthTokenOrTLSOptionType::Issuer,
+    value: v_val,
+    offset: @1.first,
+});
 }
 |	"SUBJECT" stringLit
 	{
@@ -29952,7 +30715,12 @@ RequireListElement:
 // C: 			Value: $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val: String = $2;
+(yyval).item = ast::Item::AuthTokenOrTLSOption(ast::AuthTokenOrTLSOption {
+    tp: ast::AuthTokenOrTLSOptionType::Subject,
+    value: v_val,
+    offset: @1.first,
+});
 }
 |	"CIPHER" stringLit
 	{
@@ -29962,7 +30730,12 @@ RequireListElement:
 // C: 			Value: $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val: String = $2;
+(yyval).item = ast::Item::AuthTokenOrTLSOption(ast::AuthTokenOrTLSOption {
+    tp: ast::AuthTokenOrTLSOptionType::Cipher,
+    value: v_val,
+    offset: @1.first,
+});
 }
 |	"SAN" stringLit
 	{
@@ -29972,7 +30745,12 @@ RequireListElement:
 // C: 			Value: $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val: String = $2;
+(yyval).item = ast::Item::AuthTokenOrTLSOption(ast::AuthTokenOrTLSOption {
+    tp: ast::AuthTokenOrTLSOptionType::San,
+    value: v_val,
+    offset: @1.first,
+});
 }
 |	"TOKEN_ISSUER" stringLit
 	{
@@ -29982,7 +30760,12 @@ RequireListElement:
 // C: 			Value: $2,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val: String = $2;
+(yyval).item = ast::Item::AuthTokenOrTLSOption(ast::AuthTokenOrTLSOption {
+    tp: ast::AuthTokenOrTLSOptionType::TokenIssuer,
+    value: v_val,
+    offset: @1.first,
+});
 }
 
 CommentOrAttributeOption:
@@ -30193,7 +30976,7 @@ AuthOption:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"IDENTIFIED" "BY" AuthString
 	{
@@ -30203,7 +30986,15 @@ AuthOption:
 // C: 			ByAuthString: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_auth: String = $3;
+(yyval).item = ast::Item::AuthOption(Box::new(ast::AuthOption {
+    auth_string: v_auth,
+    by_auth_string: true,
+    auth_plugin: String::new(),
+    hash_string: String::new(),
+    by_hash_string: false,
+    offset: @1.first,
+}));
 }
 |	"IDENTIFIED" "WITH" AuthPlugin
 	{
@@ -30212,7 +31003,15 @@ AuthOption:
 // C: 			AuthPlugin: $3,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_plugin: String = $3;
+(yyval).item = ast::Item::AuthOption(Box::new(ast::AuthOption {
+    auth_string: String::new(),
+    by_auth_string: false,
+    auth_plugin: v_plugin,
+    hash_string: String::new(),
+    by_hash_string: false,
+    offset: @1.first,
+}));
 }
 |	"IDENTIFIED" "WITH" AuthPlugin "BY" AuthString
 	{
@@ -30223,7 +31022,16 @@ AuthOption:
 // C: 			ByAuthString: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_plugin: String = $3;
+let v_auth: String = $5;
+(yyval).item = ast::Item::AuthOption(Box::new(ast::AuthOption {
+    auth_string: v_auth,
+    by_auth_string: true,
+    auth_plugin: v_plugin,
+    hash_string: String::new(),
+    by_hash_string: false,
+    offset: @1.first,
+}));
 }
 |	"IDENTIFIED" "WITH" AuthPlugin "AS" HashString
 	{
@@ -30234,7 +31042,16 @@ AuthOption:
 // C: 			ByHashString: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_plugin: String = $3;
+let v_hash: String = $5;
+(yyval).item = ast::Item::AuthOption(Box::new(ast::AuthOption {
+    auth_string: String::new(),
+    by_auth_string: false,
+    auth_plugin: v_plugin,
+    hash_string: v_hash,
+    by_hash_string: true,
+    offset: @1.first,
+}));
 }
 |	"IDENTIFIED" "BY" "PASSWORD" HashString
 	{
@@ -30245,7 +31062,15 @@ AuthOption:
 // C: 			ByHashString: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_hash: String = $4;
+(yyval).item = ast::Item::AuthOption(Box::new(ast::AuthOption {
+    auth_string: String::new(),
+    by_auth_string: false,
+    auth_plugin: "mysql_native_password".to_string(),
+    hash_string: v_hash,
+    by_hash_string: true,
+    offset: @1.first,
+}));
 }
 
 AuthPlugin:
@@ -30258,7 +31083,11 @@ HashString:
 
 // C: 		$$ = $1.(ast.BinaryLiteral).ToString()
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_digits = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::BinaryLiteral(d) => d,
+    _ => { yyerror(&@1, "unsupported: hash string"); YYERROR(); String::new() }
+};
+$$ = v_digits;
 }
 
 RoleSpec:
@@ -30661,7 +31490,82 @@ GrantStmt:
 // C: 			WithGrant:             $9.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 GRANT 语法面（探针确认）：
+// - 未知权限名/角色在权限位 -> 1064（动态权限白名单 `is_mysql_dynamic_privilege`）；
+// - ALL [PRIVILEGES] 不能与其他权限并列（1064）；
+// - GRANT 内 `IDENTIFIED BY|WITH` 与 `REQUIRE …` 在 26.10 已为 1064；
+// - `WITH GRANT OPTION` 为唯一合法 WITH 选项；`WITH MAX_*` 等 1064。
+let v_elems = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::RoleOrPrivs(v) => v,
+    _ => { yyerror(&@2, "unsupported: GRANT privilege list"); YYERROR(); Vec::new() }
+};
+let mut v_privs: Vec<ast::PrivElem> = Vec::new();
+for v_elem in v_elems {
+    match v_elem {
+        ast::RoleOrPriv::Priv(p) => v_privs.push(p),
+        ast::RoleOrPriv::Symbols(s) => {
+            if ast::is_mysql_dynamic_privilege(&s) {
+                v_privs.push(ast::PrivElem {
+                    priv_: ast::PrivilegeType::All,
+                    cols: Vec::new(),
+                    symbols: s,
+                });
+            } else {
+                yyerror(&@2, "You have an error in your SQL syntax");
+                YYERROR();
+            }
+        }
+        ast::RoleOrPriv::Role(_) => {
+            yyerror(&@2, "You have an error in your SQL syntax");
+            YYERROR();
+        }
+    }
+}
+if v_privs.len() > 1
+    && v_privs.iter().any(|p| p.symbols.is_empty() && p.priv_ == ast::PrivilegeType::All)
+{
+    yyerror(&@2, "You have an error in your SQL syntax");
+    YYERROR();
+}
+let v_obj = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::ObjectType(o) => o,
+    _ => { yyerror(&@4, "unsupported: GRANT object type"); YYERROR(); ast::ObjectTypeType::None }
+};
+let v_level = match std::mem::replace(&mut yyframe[(5) - 1].item, ast::Item::Empty) {
+    ast::Item::GrantLevel(l) => *l,
+    _ => { yyerror(&@5, "unsupported: GRANT privilege level"); YYERROR(); ast::GrantLevel::default() }
+};
+let v_users = match std::mem::replace(&mut yyframe[(7) - 1].item, ast::Item::Empty) {
+    ast::Item::UserSpecs(u) => u,
+    _ => { yyerror(&@7, "unsupported: GRANT users"); YYERROR(); Vec::new() }
+};
+for v_user in &v_users {
+    if v_user.auth_opt.is_some() {
+        yyerror(&@7, "You have an error in your SQL syntax");
+        YYERROR();
+    }
+}
+let v_tls = match std::mem::replace(&mut yyframe[(8) - 1].item, ast::Item::Empty) {
+    ast::Item::AuthTokenOrTLSOptions(o) => o,
+    _ => { yyerror(&@8, "unsupported: GRANT REQUIRE clause"); YYERROR(); Vec::new() }
+};
+if !v_tls.is_empty() {
+    yyerror(&@8, "You have an error in your SQL syntax");
+    YYERROR();
+}
+let v_with_grant = match std::mem::replace(&mut yyframe[(9) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@9, "unsupported: GRANT option"); YYERROR(); false }
+};
+(yyval).statement = ast::Statement::Grant(Box::new(ast::GrantStmt {
+    privs: v_privs,
+    object_type: v_obj,
+    level: v_level,
+    users: v_users,
+    auth_token_or_tls_options: v_tls,
+    with_grant: v_with_grant,
+    offset: @1.first,
+}));
 }
 
 GrantProxyStmt:
@@ -30674,7 +31578,24 @@ GrantProxyStmt:
 // C: 			WithGrant:     $7.(bool),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_local = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::UserIdentity(u) => u,
+    _ => { yyerror(&@4, "unsupported: GRANT PROXY user"); YYERROR(); ast::UserIdentity::default() }
+};
+let v_external = match std::mem::replace(&mut yyframe[(6) - 1].item, ast::Item::Empty) {
+    ast::Item::UserIdentities(u) => u,
+    _ => { yyerror(&@6, "unsupported: GRANT PROXY users"); YYERROR(); Vec::new() }
+};
+let v_with_grant = match std::mem::replace(&mut yyframe[(7) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@7, "unsupported: GRANT PROXY option"); YYERROR(); false }
+};
+(yyval).statement = ast::Statement::GrantProxy(Box::new(ast::GrantProxyStmt {
+    local_user: v_local,
+    external_users: v_external,
+    with_grant: v_with_grant,
+    offset: @1.first,
+}));
 }
 
 GrantRoleStmt:
@@ -30691,50 +31612,91 @@ GrantRoleStmt:
 // C: 			Users: $4.([]*auth.UserIdentity),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_elems = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::RoleOrPrivs(v) => v,
+    _ => { yyerror(&@2, "unsupported: GRANT role list"); YYERROR(); Vec::new() }
+};
+let mut v_roles: Vec<ast::RoleIdentity> = Vec::new();
+for v_elem in v_elems {
+    match v_elem {
+        ast::RoleOrPriv::Role(r) => v_roles.push(r),
+        ast::RoleOrPriv::Symbols(s) => {
+            let v_valid = !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+            if !v_valid {
+                yyerror(&@2, "You have an error in your SQL syntax");
+                YYERROR();
+            }
+            v_roles.push(ast::RoleIdentity {
+                username: s,
+                hostname: "%".to_string(),
+            });
+        }
+        ast::RoleOrPriv::Priv(_) => {
+            yyerror(&@2, "You have an error in your SQL syntax");
+            YYERROR();
+        }
+    }
 }
+let v_users = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::UserIdentities(u) => u,
+    _ => { yyerror(&@4, "unsupported: GRANT role users"); YYERROR(); Vec::new() }
+};
+(yyval).statement = ast::Statement::GrantRole(Box::new(ast::GrantRoleStmt {
+    roles: v_roles,
+    users: v_users,
+    offset: @1.first,
+}));
+}
+
 
 WithGrantOptionOpt:
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(false);
 }
 |	"WITH" "GRANT" "OPTION"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(true);
 }
 |	"WITH" "MAX_QUERIES_PER_HOUR" NUM
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 删除 GRANT 的 MAX_* 资源限制选项（1064，探针确认）。
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"WITH" "MAX_UPDATES_PER_HOUR" NUM
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"WITH" "MAX_CONNECTIONS_PER_HOUR" NUM
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"WITH" "MAX_USER_CONNECTIONS" NUM
 	{
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
 }
 
 ExtendedPriv:
@@ -30743,14 +31705,21 @@ ExtendedPriv:
 
 // C: 		$$ = []string{$1}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_word: String = $1;
+(yyval).item = ast::Item::Strings(vec![v_word]);
 }
 |	ExtendedPriv identifier
 	{
 
 // C: 		$$ = append($1.([]string), $2)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_words = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::Strings(v) => v,
+    _ => { yyerror(&@1, "unsupported: extended privilege"); YYERROR(); Vec::new() }
+};
+let v_word: String = $2;
+v_words.push(v_word);
+(yyval).item = ast::Item::Strings(v_words);
 }
 
 RoleOrPrivElem:
@@ -30761,7 +31730,11 @@ RoleOrPrivElem:
 // C: 			Node: $1,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_priv = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::PrivElem(p) => *p,
+    _ => { yyerror(&@1, "unsupported: privilege element"); YYERROR(); ast::PrivElem::default() }
+};
+(yyval).item = ast::Item::RoleOrPriv(Box::new(ast::RoleOrPriv::Priv(v_priv)));
 }
 |	RolenameWithoutIdent
 	{
@@ -30770,7 +31743,11 @@ RoleOrPrivElem:
 // C: 			Node: $1,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_role = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::RoleIdentity(r) => r,
+    _ => { yyerror(&@1, "unsupported: role element"); YYERROR(); ast::RoleIdentity::default() }
+};
+(yyval).item = ast::Item::RoleOrPriv(Box::new(ast::RoleOrPriv::Role(v_role)));
 }
 |	ExtendedPriv
 	{
@@ -30779,7 +31756,11 @@ RoleOrPrivElem:
 // C: 			Symbols: strings.Join($1.([]string), " "),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_words = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::Strings(v) => v,
+    _ => { yyerror(&@1, "unsupported: extended privilege"); YYERROR(); Vec::new() }
+};
+(yyval).item = ast::Item::RoleOrPriv(Box::new(ast::RoleOrPriv::Symbols(v_words.join(" "))));
 }
 |	"LOAD" "FROM" "S3"
 	{
@@ -30788,7 +31769,8 @@ RoleOrPrivElem:
 // C: 			Symbols: "LOAD FROM S3",
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：TiDB 专有；MySQL 26.10 权限位 1064（GrantStmt 白名单校验拒绝）。
+(yyval).item = ast::Item::RoleOrPriv(Box::new(ast::RoleOrPriv::Symbols("LOAD FROM S3".to_string())));
 }
 |	"SELECT" "INTO" "S3"
 	{
@@ -30797,7 +31779,7 @@ RoleOrPrivElem:
 // C: 			Symbols: "SELECT INTO S3",
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::RoleOrPriv(Box::new(ast::RoleOrPriv::Symbols("SELECT INTO S3".to_string())));
 }
 
 RoleOrPrivElemList:
@@ -30806,14 +31788,27 @@ RoleOrPrivElemList:
 
 // C: 		$$ = []*ast.RoleOrPriv{$1.(*ast.RoleOrPriv)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_elem = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::RoleOrPriv(e) => *e,
+    _ => { yyerror(&@1, "unsupported: role or privilege element"); YYERROR(); ast::RoleOrPriv::Symbols(String::new()) }
+};
+(yyval).item = ast::Item::RoleOrPrivs(vec![v_elem]);
 }
 |	RoleOrPrivElemList ',' RoleOrPrivElem
 	{
 
 // C: 		$$ = append($1.([]*ast.RoleOrPriv), $3.(*ast.RoleOrPriv))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_elems = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::RoleOrPrivs(v) => v,
+    _ => { yyerror(&@1, "unsupported: role or privilege list"); YYERROR(); Vec::new() }
+};
+let v_elem = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::RoleOrPriv(e) => *e,
+    _ => { yyerror(&@3, "unsupported: role or privilege element"); YYERROR(); ast::RoleOrPriv::Symbols(String::new()) }
+};
+v_elems.push(v_elem);
+(yyval).item = ast::Item::RoleOrPrivs(v_elems);
 }
 
 PrivElem:
@@ -30824,7 +31819,15 @@ PrivElem:
 // C: 			Priv: $1.(mysql.PrivilegeType),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tp = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::PrivilegeType(t) => t,
+    _ => { yyerror(&@1, "unsupported: privilege type"); YYERROR(); ast::PrivilegeType::All }
+};
+(yyval).item = ast::Item::PrivElem(Box::new(ast::PrivElem {
+    priv_: v_tp,
+    cols: Vec::new(),
+    symbols: String::new(),
+}));
 }
 |	PrivType '(' ColumnNameList ')'
 	{
@@ -30834,7 +31837,19 @@ PrivElem:
 // C: 			Cols: $3.([]*ast.ColumnName),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tp = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::PrivilegeType(t) => t,
+    _ => { yyerror(&@1, "unsupported: privilege type"); YYERROR(); ast::PrivilegeType::All }
+};
+let v_cols = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::ColumnNames(c) => c,
+    _ => { yyerror(&@3, "unsupported: privilege column list"); YYERROR(); Vec::new() }
+};
+(yyval).item = ast::Item::PrivElem(Box::new(ast::PrivElem {
+    priv_: v_tp,
+    cols: v_cols,
+    symbols: String::new(),
+}));
 }
 
 PrivType:
@@ -30843,245 +31858,247 @@ PrivType:
 
 // C: 		$$ = mysql.AllPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::All);
 }
 |	"ALL" "PRIVILEGES"
 	{
 
 // C: 		$$ = mysql.AllPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::All);
 }
 |	"ALTER"
 	{
 
 // C: 		$$ = mysql.AlterPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Alter);
 }
 |	"CREATE"
 	{
 
 // C: 		$$ = mysql.CreatePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Create);
 }
 |	"CREATE" "USER"
 	{
 
 // C: 		$$ = mysql.CreateUserPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::CreateUser);
 }
 |	"CREATE" "TABLESPACE"
 	{
 
 // C: 		$$ = mysql.CreateTablespacePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::CreateTablespace);
 }
 |	"TRIGGER"
 	{
 
 // C: 		$$ = mysql.TriggerPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Trigger);
 }
 |	"DELETE"
 	{
 
 // C: 		$$ = mysql.DeletePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Delete);
 }
 |	"DROP"
 	{
 
 // C: 		$$ = mysql.DropPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Drop);
 }
 |	"PROCESS"
 	{
 
 // C: 		$$ = mysql.ProcessPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Process);
 }
 |	"EXECUTE"
 	{
 
 // C: 		$$ = mysql.ExecutePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Execute);
 }
 |	"INDEX"
 	{
 
 // C: 		$$ = mysql.IndexPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Index);
 }
 |	"INSERT"
 	{
 
 // C: 		$$ = mysql.InsertPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Insert);
 }
 |	"SELECT"
 	{
 
 // C: 		$$ = mysql.SelectPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Select);
 }
 |	"SUPER"
 	{
 
 // C: 		$$ = mysql.SuperPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Super);
 }
 |	"SHOW" "DATABASES"
 	{
 
 // C: 		$$ = mysql.ShowDBPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::ShowDB);
 }
 |	"UPDATE"
 	{
 
 // C: 		$$ = mysql.UpdatePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Update);
 }
 |	"GRANT" "OPTION"
 	{
 
 // C: 		$$ = mysql.GrantPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Grant);
 }
 |	"REFERENCES"
 	{
 
 // C: 		$$ = mysql.ReferencesPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::References);
 }
 |	"REPLICATION" "SLAVE"
 	{
 
 // C: 		$$ = mysql.ReplicationSlavePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::ReplicationSlave);
 }
 |	"REPLICATION" "CLIENT"
 	{
 
 // C: 		$$ = mysql.ReplicationClientPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::ReplicationClient);
 }
 |	"USAGE"
 	{
 
 // C: 		$$ = mysql.UsagePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Usage);
 }
 |	"RELOAD"
 	{
 
 // C: 		$$ = mysql.ReloadPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Reload);
 }
 |	"FILE"
 	{
 
 // C: 		$$ = mysql.FilePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::File);
 }
 |	"CONFIG"
 	{
 
 // C: 		$$ = mysql.ConfigPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 已移除 CONFIG 权限（1064，探针确认）。
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
 }
 |	"CREATE" "TEMPORARY" "TABLES"
 	{
 
 // C: 		$$ = mysql.CreateTMPTablePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::CreateTmpTable);
 }
 |	"LOCK" "TABLES"
 	{
 
 // C: 		$$ = mysql.LockTablesPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::LockTables);
 }
 |	"CREATE" "VIEW"
 	{
 
 // C: 		$$ = mysql.CreateViewPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::CreateView);
 }
 |	"SHOW" "VIEW"
 	{
 
 // C: 		$$ = mysql.ShowViewPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::ShowView);
 }
 |	"CREATE" "ROLE"
 	{
 
 // C: 		$$ = mysql.CreateRolePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::CreateRole);
 }
 |	"DROP" "ROLE"
 	{
 
 // C: 		$$ = mysql.DropRolePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::DropRole);
 }
 |	"CREATE" "ROUTINE"
 	{
 
 // C: 		$$ = mysql.CreateRoutinePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::CreateRoutine);
 }
 |	"ALTER" "ROUTINE"
 	{
 
 // C: 		$$ = mysql.AlterRoutinePriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::AlterRoutine);
 }
 |	"EVENT"
 	{
 
 // C: 		$$ = mysql.EventPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Event);
 }
 |	"SHUTDOWN"
 	{
 
 // C: 		$$ = mysql.ShutdownPriv
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::PrivilegeType(ast::PrivilegeType::Shutdown);
 }
 
 ObjectType:
@@ -31090,28 +32107,28 @@ ObjectType:
 
 // C: 		$$ = ast.ObjectTypeNone
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::ObjectType(ast::ObjectTypeType::None);
 }
 |	"TABLE"
 	{
 
 // C: 		$$ = ast.ObjectTypeTable
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::ObjectType(ast::ObjectTypeType::Table);
 }
 |	"FUNCTION"
 	{
 
 // C: 		$$ = ast.ObjectTypeFunction
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::ObjectType(ast::ObjectTypeType::Function);
 }
 |	"PROCEDURE"
 	{
 
 // C: 		$$ = ast.ObjectTypeProcedure
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::ObjectType(ast::ObjectTypeType::Procedure);
 }
 
 PrivLevel:
@@ -31122,7 +32139,11 @@ PrivLevel:
 // C: 			Level: ast.GrantLevelDB,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::GrantLevel(Box::new(ast::GrantLevel {
+    level: ast::GrantLevelType::DB,
+    db_name: String::new(),
+    table_name: String::new(),
+}));
 }
 |	'*' '.' '*'
 	{
@@ -31131,7 +32152,11 @@ PrivLevel:
 // C: 			Level: ast.GrantLevelGlobal,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::GrantLevel(Box::new(ast::GrantLevel {
+    level: ast::GrantLevelType::Global,
+    db_name: String::new(),
+    table_name: String::new(),
+}));
 }
 |	Identifier '.' '*'
 	{
@@ -31141,7 +32166,12 @@ PrivLevel:
 // C: 			DBName: $1,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_db: String = $1;
+(yyval).item = ast::Item::GrantLevel(Box::new(ast::GrantLevel {
+    level: ast::GrantLevelType::DB,
+    db_name: v_db,
+    table_name: String::new(),
+}));
 }
 |	Identifier '.' Identifier
 	{
@@ -31152,7 +32182,13 @@ PrivLevel:
 // C: 			TableName: $3,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_db: String = $1;
+let v_tbl: String = $3;
+(yyval).item = ast::Item::GrantLevel(Box::new(ast::GrantLevel {
+    level: ast::GrantLevelType::Table,
+    db_name: v_db,
+    table_name: v_tbl,
+}));
 }
 |	Identifier
 	{
@@ -31162,8 +32198,14 @@ PrivLevel:
 // C: 			TableName: $1,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl: String = $1;
+(yyval).item = ast::Item::GrantLevel(Box::new(ast::GrantLevel {
+    level: ast::GrantLevelType::Table,
+    db_name: String::new(),
+    table_name: v_tbl,
+}));
 }
+
 
 /**************************************RevokeStmt*******************************************
  * See https://dev.mysql.com/doc/refman/5.7/en/revoke.html
@@ -31265,7 +32307,102 @@ LoadDataStmt:
 
 // C: 		$$ = x
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：TiDB/MySQL 26.10 LOAD DATA 直译；MySQL 拒绝的 `FORMAT '…'`（1064）
+// 与尾部 `WITH option…`（1064）显式 Syntax 拒绝（探针确认）。
+let v_low = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@3, "unsupported: LOAD DATA LOW_PRIORITY"); YYERROR(); false }
+};
+let v_local = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::Bool(b) => b,
+    _ => { yyerror(&@4, "unsupported: LOAD DATA LOCAL"); YYERROR(); false }
+};
+let v_path: String = $6;
+let v_format = match std::mem::replace(&mut yyframe[(7) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::Str(s) => Some(s),
+    _ => { yyerror(&@7, "unsupported: LOAD DATA FORMAT"); YYERROR(); None }
+};
+if v_format.is_some() {
+    yyerror(&@7, "You have an error in your SQL syntax");
+    YYERROR();
+}
+let mut v_dup = match std::mem::replace(&mut yyframe[(8) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => ast::OnDuplicateKeyHandlingType::Error,
+    ast::Item::OnDuplicate(t) => t,
+    _ => { yyerror(&@8, "unsupported: LOAD DATA duplicate handling"); YYERROR(); ast::OnDuplicateKeyHandlingType::Error }
+};
+let v_tbl = match std::mem::replace(&mut yyframe[(11) - 1].item, ast::Item::Empty) {
+    ast::Item::TableName(t) => t,
+    _ => { yyerror(&@11, "unsupported: LOAD DATA table"); YYERROR(); ast::TableName::default() }
+};
+let v_charset = match std::mem::replace(&mut yyframe[(12) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::Str(s) => Some(s),
+    _ => { yyerror(&@12, "unsupported: LOAD DATA charset"); YYERROR(); None }
+};
+let v_fields = match std::mem::replace(&mut yyframe[(13) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::FieldsClause(f) => Some(*f),
+    _ => { yyerror(&@13, "unsupported: LOAD DATA FIELDS clause"); YYERROR(); None }
+};
+let v_lines = match std::mem::replace(&mut yyframe[(14) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::LinesClause(l) => Some(*l),
+    _ => { yyerror(&@14, "unsupported: LOAD DATA LINES clause"); YYERROR(); None }
+};
+let v_ignore = match std::mem::replace(&mut yyframe[(15) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::Int(n) => Some(n as u64),
+    _ => { yyerror(&@15, "unsupported: LOAD DATA IGNORE LINES"); YYERROR(); None }
+};
+let v_cols = match std::mem::replace(&mut yyframe[(16) - 1].item, ast::Item::Empty) {
+    ast::Item::ColumnNameOrUserVars(v) => v,
+    _ => { yyerror(&@16, "unsupported: LOAD DATA column list"); YYERROR(); Vec::new() }
+};
+let v_assigns = match std::mem::replace(&mut yyframe[(17) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => Vec::new(),
+    ast::Item::Assignments(a) => a,
+    _ => { yyerror(&@17, "unsupported: LOAD DATA SET clause"); YYERROR(); Vec::new() }
+};
+let v_options = match std::mem::replace(&mut yyframe[(18) - 1].item, ast::Item::Empty) {
+    ast::Item::LoadDataOpts(o) => o,
+    _ => { yyerror(&@18, "unsupported: LOAD DATA options"); YYERROR(); Vec::new() }
+};
+if !v_options.is_empty() {
+    yyerror(&@18, "You have an error in your SQL syntax");
+    YYERROR();
+}
+let mut v_file_loc = ast::FileLocRef::ServerOrRemote;
+if v_local {
+    v_file_loc = ast::FileLocRef::Client;
+    if v_dup == ast::OnDuplicateKeyHandlingType::Error {
+        v_dup = ast::OnDuplicateKeyHandlingType::Ignore;
+    }
+}
+let mut v_columns: Vec<ast::ColumnName> = Vec::new();
+for v_cuv in &v_cols {
+    if let Some(c) = &v_cuv.column_name {
+        v_columns.push(c.clone());
+    }
+}
+(yyval).statement = ast::Statement::LoadData(Box::new(ast::LoadDataStmt {
+    low_priority: v_low,
+    file_loc_ref: v_file_loc,
+    path: v_path,
+    format: v_format,
+    on_duplicate: v_dup,
+    table: v_tbl,
+    charset: v_charset,
+    fields_info: v_fields,
+    lines_info: v_lines,
+    ignore_lines: v_ignore,
+    columns_and_user_vars: v_cols,
+    column_assignments: v_assigns,
+    columns: v_columns,
+    options: v_options,
+    offset: @1.first,
+}));
 }
 
 LowPriorityOpt:
@@ -31273,14 +32410,14 @@ LowPriorityOpt:
 
 // C: 		$$ = false
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(false);
 }
 |	"LOW_PRIORITY"
 	{
 
 // C: 		$$ = true
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(true);
 }
 
 FormatOpt:
@@ -31288,7 +32425,7 @@ FormatOpt:
 
 // C: 		$$ = (*string)(nil)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"FORMAT" stringLit
 	{
@@ -31296,7 +32433,8 @@ FormatOpt:
 // C: 		str := $2
 // C: 		$$ = &str
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_str: String = $2;
+(yyval).item = ast::Item::Str(v_str);
 }
 
 IgnoreLines:
@@ -31304,7 +32442,7 @@ IgnoreLines:
 
 // C: 		$$ = (*uint64)(nil)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"IGNORE" NUM "LINES"
 	{
@@ -31312,7 +32450,11 @@ IgnoreLines:
 // C: 		v := getUint64FromNUM($2)
 // C: 		$$ = &v
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_num = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::Int(n) => n,
+    _ => { yyerror(&@2, "unsupported: LOAD DATA IGNORE count"); YYERROR(); 0 }
+};
+(yyval).item = ast::Item::Int(v_num);
 }
 
 CharsetOpt:
@@ -31320,7 +32462,7 @@ CharsetOpt:
 
 // C: 		$$ = (*string)(nil)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"CHARACTER" "SET" CharsetName
 	{
@@ -31328,7 +32470,8 @@ CharsetOpt:
 // C: 		v := $3
 // C: 		$$ = &v
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_cs: String = $3;
+(yyval).item = ast::Item::Str(v_cs);
 }
 
 LocalOpt:
@@ -31336,14 +32479,14 @@ LocalOpt:
 
 // C: 		$$ = nil
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(false);
 }
 |	"LOCAL"
 	{
 
 // C: 		$$ = $1
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Bool(true);
 }
 
 Fields:
@@ -31351,7 +32494,7 @@ Fields:
 
 // C: 		$$ = (*ast.FieldsClause)(nil)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	FieldsOrColumns FieldItemList
 	{
@@ -31374,7 +32517,26 @@ Fields:
 // C: 		}
 // C: 		$$ = fieldsClause
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_items = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::FieldItems(v) => v,
+    _ => { yyerror(&@2, "unsupported: LOAD DATA FIELDS items"); YYERROR(); Vec::new() }
+};
+let mut v_clause = ast::FieldsClause::default();
+for v_item in v_items {
+    match v_item.tp {
+        ast::FieldItemType::Terminated => v_clause.terminated = Some(v_item.value),
+        ast::FieldItemType::Enclosed => {
+            v_clause.enclosed = Some(v_item.value);
+            v_clause.opt_enclosed = v_item.opt_enclosed;
+        }
+        ast::FieldItemType::Escaped => v_clause.escaped = Some(v_item.value),
+        ast::FieldItemType::DefinedNullBy => {
+            v_clause.defined_null_by = Some(v_item.value);
+            v_clause.null_value_opt_enclosed = v_item.opt_enclosed;
+        }
+    }
+}
+(yyval).item = ast::Item::FieldsClause(Box::new(v_clause));
 }
 
 FieldsOrColumns:
@@ -31388,7 +32550,16 @@ FieldItemList:
 // C: 		fieldItems := $1.([]*ast.FieldItem)
 // C: 		$$ = append(fieldItems, $2.(*ast.FieldItem))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_items = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::FieldItems(v) => v,
+    _ => { yyerror(&@1, "unsupported: LOAD DATA FIELDS items"); YYERROR(); Vec::new() }
+};
+let v_item = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::FieldItem(v) => v,
+    _ => { yyerror(&@2, "unsupported: LOAD DATA FIELDS item"); YYERROR(); ast::FieldItem::default() }
+};
+v_items.push(v_item);
+(yyval).item = ast::Item::FieldItems(v_items);
 }
 |	FieldItem
 	{
@@ -31397,7 +32568,11 @@ FieldItemList:
 // C: 		fieldItems[0] = $1.(*ast.FieldItem)
 // C: 		$$ = fieldItems
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_item = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::FieldItem(v) => v,
+    _ => { yyerror(&@1, "unsupported: LOAD DATA FIELDS item"); YYERROR(); ast::FieldItem::default() }
+};
+(yyval).item = ast::Item::FieldItems(vec![v_item]);
 }
 
 FieldItem:
@@ -31409,7 +32584,12 @@ FieldItem:
 // C: 			Value: $3,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val: String = $3;
+(yyval).item = ast::Item::FieldItem(ast::FieldItem {
+    tp: ast::FieldItemType::Terminated,
+    value: v_val,
+    opt_enclosed: false,
+});
 }
 |	optionallyEnclosedBy FieldTerminator
 	{
@@ -31425,7 +32605,14 @@ FieldItem:
 // C: 			OptEnclosed: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 把多字节 ENCLOSED 判为执行期 1083（非 1064），
+// 语法层接受（探针确认）；不做长度错误。
+let v_val: String = $2;
+(yyval).item = ast::Item::FieldItem(ast::FieldItem {
+    tp: ast::FieldItemType::Enclosed,
+    value: v_val,
+    opt_enclosed: true,
+});
 }
 |	"ENCLOSED" "BY" FieldTerminator
 	{
@@ -31440,7 +32627,12 @@ FieldItem:
 // C: 			Value: str,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val: String = $3;
+(yyval).item = ast::Item::FieldItem(ast::FieldItem {
+    tp: ast::FieldItemType::Enclosed,
+    value: v_val,
+    opt_enclosed: false,
+});
 }
 |	"ESCAPED" "BY" FieldTerminator
 	{
@@ -31455,7 +32647,12 @@ FieldItem:
 // C: 			Value: str,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val: String = $3;
+(yyval).item = ast::Item::FieldItem(ast::FieldItem {
+    tp: ast::FieldItemType::Escaped,
+    value: v_val,
+    opt_enclosed: false,
+});
 }
 |	"DEFINED" "NULL" "BY" TextString
 	{
@@ -31465,7 +32662,15 @@ FieldItem:
 // C: 			Value: $4.(*ast.TextString).Value,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::Str(s) => s,
+    _ => { yyerror(&@4, "unsupported: LOAD DATA DEFINED NULL BY value"); YYERROR(); String::new() }
+};
+(yyval).item = ast::Item::FieldItem(ast::FieldItem {
+    tp: ast::FieldItemType::DefinedNullBy,
+    value: v_val,
+    opt_enclosed: false,
+});
 }
 |	"DEFINED" "NULL" "BY" TextString "OPTIONALLY" "ENCLOSED"
 	{
@@ -31476,7 +32681,15 @@ FieldItem:
 // C: 			OptEnclosed: true,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_val = match std::mem::replace(&mut yyframe[(4) - 1].item, ast::Item::Empty) {
+    ast::Item::Str(s) => s,
+    _ => { yyerror(&@4, "unsupported: LOAD DATA DEFINED NULL BY value"); YYERROR(); String::new() }
+};
+(yyval).item = ast::Item::FieldItem(ast::FieldItem {
+    tp: ast::FieldItemType::DefinedNullBy,
+    value: v_val,
+    opt_enclosed: true,
+});
 }
 
 FieldTerminator:
@@ -31486,14 +32699,30 @@ FieldTerminator:
 
 // C: 		$$ = $1.(ast.BinaryLiteral).ToString()
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_digits = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::BinaryLiteral(d) => d,
+    _ => { yyerror(&@1, "unsupported: LOAD DATA hex terminator"); YYERROR(); String::new() }
+};
+let mut v_bytes: Vec<u8> = Vec::with_capacity(v_digits.len() / 2);
+let v_bytes_slice = v_digits.as_bytes();
+let mut v_i = 0usize;
+while v_i + 1 < v_bytes_slice.len() {
+    let v_hi = (v_bytes_slice[v_i] as char).to_digit(16).unwrap_or(0) as u8;
+    let v_lo = (v_bytes_slice[v_i + 1] as char).to_digit(16).unwrap_or(0) as u8;
+    v_bytes.push((v_hi << 4) | v_lo);
+    v_i += 2;
+}
+let v_s = String::from_utf8_lossy(&v_bytes).into_owned();
+$$ = v_s;
 }
 |	bitLit
 	{
 
 // C: 		$$ = $1.(ast.BinaryLiteral).ToString()
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// bitLit 词法层已拒绝；保留防御性 Syntax。
+yyerror(&@1, "You have an error in your SQL syntax");
+YYERROR();
 }
 
 Lines:
@@ -31501,14 +32730,27 @@ Lines:
 
 // C: 		$$ = (*ast.LinesClause)(nil)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"LINES" Starting LinesTerminated
 	{
 
 // C: 		$$ = &ast.LinesClause{Starting: $2.(*string), Terminated: $3.(*string)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_starting = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::Str(s) => Some(s),
+    _ => { yyerror(&@2, "unsupported: LOAD DATA STARTING BY"); YYERROR(); None }
+};
+let v_terminated = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => None,
+    ast::Item::Str(s) => Some(s),
+    _ => { yyerror(&@3, "unsupported: LOAD DATA TERMINATED BY"); YYERROR(); None }
+};
+(yyval).item = ast::Item::LinesClause(Box::new(ast::LinesClause {
+    starting: v_starting,
+    terminated: v_terminated,
+}));
 }
 
 Starting:
@@ -31516,7 +32758,7 @@ Starting:
 
 // C: 		$$ = (*string)(nil)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"STARTING" "BY" FieldTerminator
 	{
@@ -31524,7 +32766,8 @@ Starting:
 // C: 		s := $3
 // C: 		$$ = &s
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_s: String = $3;
+(yyval).item = ast::Item::Str(v_s);
 }
 
 LinesTerminated:
@@ -31532,7 +32775,7 @@ LinesTerminated:
 
 // C: 		$$ = (*string)(nil)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"TERMINATED" "BY" FieldTerminator
 	{
@@ -31540,7 +32783,8 @@ LinesTerminated:
 // C: 		s := $3
 // C: 		$$ = &s
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_s: String = $3;
+(yyval).item = ast::Item::Str(v_s);
 }
 
 LoadDataSetSpecOpt:
@@ -31548,14 +32792,14 @@ LoadDataSetSpecOpt:
 
 // C: 		$$ = ([]*ast.Assignment)(nil)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::Empty;
 }
 |	"SET" LoadDataSetList
 	{
 
 // C: 		$$ = $2
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty);
 }
 
 LoadDataSetList:
@@ -31565,14 +32809,27 @@ LoadDataSetList:
 // C: 		l := $1.([]*ast.Assignment)
 // C: 		$$ = append(l, $3.(*ast.Assignment))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_assigns = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::Assignments(v) => v,
+    _ => { yyerror(&@1, "unsupported: LOAD DATA SET list"); YYERROR(); Vec::new() }
+};
+let v_assign = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::Assignment(a) => a,
+    _ => { yyerror(&@3, "unsupported: LOAD DATA SET item"); YYERROR(); ast::Assignment { column: ast::ColumnName::default(), expr: ast::Expr::Empty, offset: @1.first } }
+};
+v_assigns.push(v_assign);
+(yyval).item = ast::Item::Assignments(v_assigns);
 }
 |	LoadDataSetItem
 	{
 
 // C: 		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_assign = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::Assignment(a) => a,
+    _ => { yyerror(&@1, "unsupported: LOAD DATA SET item"); YYERROR(); ast::Assignment { column: ast::ColumnName::default(), expr: ast::Expr::Empty, offset: @1.first } }
+};
+(yyval).item = ast::Item::Assignments(vec![v_assign]);
 }
 
 LoadDataSetItem:
@@ -31584,7 +32841,17 @@ LoadDataSetItem:
 // C: 			Expr:   $3,
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_lhs: ast::Expr = $1;
+let v_col = match v_lhs {
+    ast::Expr::ColumnNameExpr(c) => c.name,
+    _ => { yyerror(&@1, "unsupported: LOAD DATA SET column"); YYERROR(); ast::ColumnName::default() }
+};
+let v_expr: ast::Expr = $3;
+(yyval).item = ast::Item::Assignment(ast::Assignment {
+    column: v_col,
+    expr: v_expr,
+    offset: @1.first,
+});
 }
 
 LoadDataOptionListOpt:
@@ -31592,14 +32859,14 @@ LoadDataOptionListOpt:
 
 // C: 		$$ = []*ast.LoadDataOpt{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::LoadDataOpts(Vec::new());
 }
 |	"WITH" LoadDataOptionList
 	{
 
 // C: 		$$ = $2.([]*ast.LoadDataOpt)
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty);
 }
 
 LoadDataOptionList:
@@ -31608,14 +32875,27 @@ LoadDataOptionList:
 
 // C: 		$$ = []*ast.LoadDataOpt{$1.(*ast.LoadDataOpt)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_opt = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::LoadDataOpt(o) => *o,
+    _ => { yyerror(&@1, "unsupported: LOAD DATA option"); YYERROR(); ast::LoadDataOpt { name: String::new(), value: None } }
+};
+(yyval).item = ast::Item::LoadDataOpts(vec![v_opt]);
 }
 |	LoadDataOptionList ',' LoadDataOption
 	{
 
 // C: 		$$ = append($1.([]*ast.LoadDataOpt), $3.(*ast.LoadDataOpt))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_opts = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::LoadDataOpts(v) => v,
+    _ => { yyerror(&@1, "unsupported: LOAD DATA option list"); YYERROR(); Vec::new() }
+};
+let v_opt = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::LoadDataOpt(o) => *o,
+    _ => { yyerror(&@3, "unsupported: LOAD DATA option"); YYERROR(); ast::LoadDataOpt { name: String::new(), value: None } }
+};
+v_opts.push(v_opt);
+(yyval).item = ast::Item::LoadDataOpts(v_opts);
 }
 
 LoadDataOption:
@@ -31624,14 +32904,23 @@ LoadDataOption:
 
 // C: 		$$ = &ast.LoadDataOpt{Name: strings.ToLower($1)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+(yyval).item = ast::Item::LoadDataOpt(Box::new(ast::LoadDataOpt {
+    name: v_name.to_ascii_lowercase(),
+    value: None,
+}));
 }
 |	identifier "=" SignedLiteral
 	{
 
 // C: 		$$ = &ast.LoadDataOpt{Name: strings.ToLower($1), Value: $3.(ast.ExprNode)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_name: String = $1;
+let v_val: ast::Expr = $3;
+(yyval).item = ast::Item::LoadDataOpt(Box::new(ast::LoadDataOpt {
+    name: v_name.to_ascii_lowercase(),
+    value: Some(v_val),
+}));
 }
 
 ImportIntoStmt:
@@ -31724,7 +33013,9 @@ UnlockTablesStmt:
 
 // C: 		$$ = &ast.UnlockTablesStmt{}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).statement = ast::Statement::UnlockTables(Box::new(ast::UnlockTablesStmt {
+    offset: @1.first,
+}));
 }
 
 LockTablesStmt:
@@ -31735,7 +33026,14 @@ LockTablesStmt:
 // C: 			TableLocks: $3.([]ast.TableLock),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_locks = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::TableLocks(l) => l,
+    _ => { yyerror(&@3, "unsupported: LOCK TABLES list"); YYERROR(); Vec::new() }
+};
+(yyval).statement = ast::Statement::LockTables(Box::new(ast::LockTablesStmt {
+    table_locks: v_locks,
+    offset: @1.first,
+}));
 }
 
 TablesTerminalSym:
@@ -31743,7 +33041,7 @@ TablesTerminalSym:
 |	"TABLE"
 
 TableLock:
-	TableName LockType
+	TableName LockTableAliasOpt LockType
 	{
 
 // C: 		$$ = ast.TableLock{
@@ -31751,7 +33049,40 @@ TableLock:
 // C: 			Type:  $2.(model.TableLockType),
 // C: 		}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_tbl = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::TableName(t) => t,
+    _ => { yyerror(&@1, "unsupported: LOCK TABLE name"); YYERROR(); ast::TableName::default() }
+};
+let v_alias = match std::mem::replace(&mut yyframe[(2) - 1].item, ast::Item::Empty) {
+    ast::Item::Empty => String::new(),
+    ast::Item::Str(s) => s,
+    _ => { yyerror(&@2, "unsupported: LOCK TABLE alias"); YYERROR(); String::new() }
+};
+let v_lock_type = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::TableLockType(t) => t,
+    _ => { yyerror(&@3, "unsupported: LOCK TABLE type"); YYERROR(); ast::TableLockType::Read }
+};
+(yyval).item = ast::Item::TableLock(ast::TableLock {
+    table: v_tbl,
+    alias: v_alias,
+    lock_type: v_lock_type,
+    offset: @1.first,
+});
+}
+
+LockTableAliasOpt:
+	{
+(yyval).item = ast::Item::Empty;
+}
+|	"AS" Identifier
+	{
+let v_alias: String = $2;
+(yyval).item = ast::Item::Str(v_alias);
+}
+|	Identifier
+	{
+let v_alias: String = $1;
+(yyval).item = ast::Item::Str(v_alias);
 }
 
 LockType:
@@ -31760,28 +33091,30 @@ LockType:
 
 // C: 		$$ = model.TableLockRead
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::TableLockType(ast::TableLockType::Read);
 }
 |	"READ" "LOCAL"
 	{
 
 // C: 		$$ = model.TableLockReadLocal
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::TableLockType(ast::TableLockType::ReadLocal);
 }
 |	"WRITE"
 	{
 
 // C: 		$$ = model.TableLockWrite
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+(yyval).item = ast::Item::TableLockType(ast::TableLockType::Write);
 }
 |	"WRITE" "LOCAL"
 	{
 
 // C: 		$$ = model.TableLockWriteLocal
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+// 片 40：MySQL 26.10 只接受 READ LOCAL；`WRITE LOCAL` 为 1064（探针确认）。
+yyerror(&@2, "You have an error in your SQL syntax");
+YYERROR();
 }
 
 TableLockList:
@@ -31790,14 +33123,27 @@ TableLockList:
 
 // C: 		$$ = []ast.TableLock{$1.(ast.TableLock)}
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let v_lock = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::TableLock(l) => l,
+    _ => { yyerror(&@1, "unsupported: LOCK TABLE entry"); YYERROR(); ast::TableLock::default() }
+};
+(yyval).item = ast::Item::TableLocks(vec![v_lock]);
 }
 |	TableLockList ',' TableLock
 	{
 
 // C: 		$$ = append($1.([]ast.TableLock), $3.(ast.TableLock))
 
-  // TODO(adapt): 按规则族手译为 Rust；未译=Unsupported 桩
+let mut v_locks = match std::mem::replace(&mut yyframe[(1) - 1].item, ast::Item::Empty) {
+    ast::Item::TableLocks(l) => l,
+    _ => { yyerror(&@1, "unsupported: LOCK TABLE list"); YYERROR(); Vec::new() }
+};
+let v_lock = match std::mem::replace(&mut yyframe[(3) - 1].item, ast::Item::Empty) {
+    ast::Item::TableLock(l) => l,
+    _ => { yyerror(&@3, "unsupported: LOCK TABLE entry"); YYERROR(); ast::TableLock::default() }
+};
+v_locks.push(v_lock);
+(yyval).item = ast::Item::TableLocks(v_locks);
 }
 
 /********************************************************************

@@ -183,6 +183,14 @@ cd /home/nzinfo/src.db/dendro-db/dendro-parse
   `yyerror(` 798 → **875**。历史基线：片 38 为 142,742 行 / sha256
   `12a10036…` / 1,071 / 800 / 2,002；片 37 为 141,991 行 / sha256
   `4b97c182…` / 1,083 / 784 / 1,997。
+- 片 40 实测（2026-12-16）：`parser_gen.rs` **147,305 行**，sha256
+  `2f99238ab0ffb13dfa3b7f2c5da301c376a282fe59048937328302c8d0ff5547`；
+  `grep -c "TODO(adapt)"` = **712**（grammar 713）；`grep -c "yyerror("` =
+  **1038**（带 `unsupported: ` 前缀 **924**）；`grep -c '^fn yyaction_'` =
+  **2,031**（`=> Some(yyaction_` 分派 2,031）；`scripts/regen.sh --check my`
+  **字节一致**；bison **0 冲突**（片 39 遗留 `ExplainFormatType` 7 个显式
+  token 备选与 `Identifier` 的 84 个 reduce/reduce 冲突通过删重消除，语言
+  与 AST 不变）。
 - **不要**重跑 `scripts/adapt-for-rust-bison.py`：翻译开始后 adapted 文件
   仅手工维护（脚本会把非空 Rust 动作重新注释化）。
 - 生成后跑全量门禁：`bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse'`。
@@ -1504,6 +1512,95 @@ MySQL 26.10 行为边界全部经 `scripts/mysql-probe.sh`（mysql:latest =
   FOR QUERY`（MySQL 8.0.32+）与 `EXPLAIN FORMAT=TREE ANALYZE` 仍 Syntax
   拒绝；其余 SELECT/EXECUTE/PREPARE/ANALYZE/FLUSH 等语句族缺口保留。
 
+### 3.22 utility / 管理 / 事务语句族片（2026-12-16 第四十片，regress gap 457 → 200）
+
+片 40 把 `tests/corpus/my_regress_sample.json`（MySQL 26.10 mysql-test 9 文件
+4,557 条）中 utility / 管理 / 事务语句族的 **223 条**真实 SQL 行全部转正
+（`EXECUTE` 63 / `PREPARE` 19 / `DEALLOCATE` 12 / `ANALYZE` 61 / `FLUSH` 30 /
+`USE` 7 / `CALL` 4 / `DO` 2 / `LOAD` 2 / `TRUNCATE` 2 / `GRANT` 10 / `CHECK` 1 /
+`LOCK` 1 / `UNLOCK` 1 / `START` 4 / `ROLLBACK` 4）；同族 `DROP PREPARE` 23 条随
+`DeallocateStmt` 的 `DeallocateSym`（`DROP`/`DEALLOCATE`）一并消除；`DO` 的
+`CONVERT(expr USING charset)` 依赖小项转正又顺带消除 10 条其他语句族样本
+（create 4 / insert 1 / select 2 / set 3）。对齐终态：
+
+- `my_regress_align`：total=4,557，双接受 4,064 → **4,320**，双拒绝 37
+  （generic=37 / exact=0 / mismatch=0），prepare-valid=0，**本仓缺口
+  457 → 200**（utility 族全类 **0**；余量为 `SELECT`/`CREATE`/`DROP`/
+  `INSERT`/`UPDATE`/`ALTER`/`SET` 等后续片族：`(select` 15、create 58、
+  drop 30、insert 14、select 71、set 7、update 3、delete 1、alter 1），
+  **硬错位=0**；
+- `my_oracle_align` 不变：total=667 / 双接受=629 / 双拒绝=35（generic=35 /
+  exact=0 / mismatch=0）/ prepare-valid=3（接受 3 / 缺口 0）/ 本仓缺口=0 /
+  硬错位=0；
+- `my_corpus`：667 distinct，checked=630，gaps=37（快照未变）；
+- `spec_mysql_alignment`：**rows=5,224**，raw_syntax=72，prepared=3，
+  exact=0，generic=72，mismatch=0（全绿）。
+
+MySQL 26.10 行为边界全部用 `scripts/mysql-probe.sh`（mysql:latest = 26.10.0）
+与持久容器探针逐族确认；只读参考官方 `sql/sql_yacc.yy` 行为，不复制 GPLv2
+产生式；语法保持 TiDB v8.5 派生（新增少量 MySQL 26.10 精确扩展规则）。
+
+| 族 | MySQL 26.10 探针边界 | 本片实现（parser_adapt.y / lexer / ast / unparse） |
+|---|---|---|
+| PREPARE / EXECUTE / DEALLOCATE | `PREPARE s FROM 'sql'` 与 `FROM @v` 语法接受（未初始化 `@v` 时执行期 1064 文案 `near 'NULL'`）；`FROM (expr)`/`FROM CONCAT(...)` 为 1064；`EXECUTE s` / `EXECUTE s USING @a,@b` 接受；`EXECUTE IMMEDIATE` 1064；`DEALLOCATE PREPARE s`/`DROP PREPARE s` 接受，`DEALLOCATE s` 1064 | 5 个规则族 9 臂全直译（`PreparedStmt`/`PrepareSQL`/`ExecuteStmt`/`UserVariableList`/`DeallocateStmt`）；AST `PrepareStmt{name,sql_text,sql_var,offset}`、`ExecuteStmt{name,using_vars,offset}`、`DeallocateStmt{name,offset}` 镜像上游；`EXECUTE IMMEDIATE`、`PREPARE FROM (…)` 自然 Syntax 拒绝；canonical `PREPARE name FROM '…'|@var`、`EXECUTE name [USING @a, …]`、`DEALLOCATE|DROP` 归一 `DEALLOCATE PREPARE name` |
+| ANALYZE TABLE | `ANALYZE [NO_WRITE_TO_BINLOG|LOCAL] TABLE t1,t2` 接受；`UPDATE HISTOGRAM ON c,d [WITH n BUCKETS]`、`DROP HISTOGRAM ON c` 接受（多表亦语法接受，运行期提示仅单表）；仅 `WITH n BUCKETS` 单一选项合法，`TOPN`/`CMSKETCH`/`SAMPLES`/`SAMPLERATE`/多选项 1064；TiDB 的 `COLUMNS`/`ALL COLUMNS`/`PREDICATE COLUMNS`/`INDEX`/`PARTITION`/`INCREMENTAL`/裸 `WITH n BUCKETS` 均 1064 | 12 臂 `AnalyzeTableStmt` + `AllColumnsOrPredicateColumnsOpt`/`AnalyzeOptionListOpt`/`AnalyzeOptionList`/`AnalyzeOption` 25 臂全直译；AST `AnalyzeTableStmt`（`table_names/no_write_to_binlog/column_names/column_choice/index_names/index_flag/incremental/partition_names/histogram_operation/analyze_opts/offset` + `ColumnChoice`/`HistogramOperation`/`AnalyzeOpt`/`AnalyzeOptType`）；MySQL 拒绝面在动作内按探针显式 Syntax 拒绝（7 个 TiDB 臂 + 非默认列选择/选项校验）；`UPDATE/DROP HISTOGRAM` 表名换成 `TableNameList` 以匹配 26.10 多表语法；canonical 重建普通/histogram 两种形态 |
+| FLUSH | 接受 `FLUSH [NO_WRITE_TO_BINLOG|LOCAL] TABLES [tbl,…] [WITH READ LOCK|FOR EXPORT]`（`FOR EXPORT` 必须带表且不可与 `WITH READ LOCK` 并用）、`PRIVILEGES`/`STATUS`/`LOGS`/`BINARY|ENGINE|ERROR|GENERAL|SLOW LOGS`、`RELAY LOGS [FOR CHANNEL 'ch']`（裸 channel 1064）、`OPTIMIZER_COSTS`、`USER_RESOURCES`；`HOSTS`/`CLIENT_ERRORS_SUMMARY`/`TIDB PLUGINS`/`PLUGINS`/`QUERY CACHE` 为 1064；`TABLES t READ LOCK` 1064 | `FlushStmt`/`PluginNameList`/`FlushOption`/`LogTypeOpt`/`TableNameListOpt`/`WithReadLockOpt` 全直译 + 新增 `ForExportOpt`/`ForChannelOpt`/`FlushOptimizerCosts`/`FlushUserResources`/`LogType::Relay`；AST `FlushStmt{tp,no_write_to_binlog,tables,read_lock,for_export,log_type,plugins,channel,offset}` + `FlushStmtType`/`LogType`；TiDB 专有 3 臂与非法组合（无表 EXPORT / READ LOCK+EXPORT / 非 RELAY CHANNEL）Syntax 拒绝；canonical `LOCAL→NO_WRITE_TO_BINLOG`、`RELAY LOGS FOR CHANNEL '…'` |
+| USE / CALL / DO / TRUNCATE | `USE db`/`USE \`db\`` 接受，`USE a.b` 1064；`CALL p`/`p()`/`db.p(args)` 接受；`DO expr,…` 接受；`DO convert(@a using latin1)` 依赖 `CONVERT(expr USING charset)`；`TRUNCATE [TABLE] [db.]t` 接受 | `UseStmt`/`CallStmt`+`ProcedureCall` 4 臂/`DoStmt`/`TruncateTableStmt` 直译；AST `UseStmt`、`CallStmt{procedure:FuncCallExpr,offset}`、`DoStmt{exprs,offset}`、`TruncateTableStmt{table,offset}`；canonical `TRUNCATE` 恒带 `TABLE`、`CALL p` 归一 `CALL p()`；同族 `SimpleExpr: CONVERT(expr USING charset)` 直译（上游 `FuncCallExpr` 第二实参 charset `ValueExpr`，canonical 还原 `CONVERT(expr USING charset)`） |
+| LOAD DATA | `LOAD [LOW_PRIORITY] [LOCAL] DATA INFILE 'f' [REPLACE|IGNORE] INTO TABLE t [CHARACTER SET cs] [FIELDS TERMINATED/ENCLOSED/OPTIONALLY ENCLOSED/ESCAPED/DEFINED NULL BY] [LINES STARTING/TERMINATED BY] [IGNORE n LINES] [(col,@var,…)] [SET col=expr,…]` 接受；多字节 ENCLOSED 为执行期 1083（语法接受）；`FORMAT 'csv'` 与尾部 `WITH option` 为 1064；`LOAD DATA CONCURRENT`/`LOAD XML` 语法接受但不在本片（显式分层，未实现） | `LoadDataStmt` 及 24 个依赖规则全直译；AST `LoadDataStmt`（`low_priority/file_loc_ref/path/format/on_duplicate/table/charset/fields_info/lines_info/ignore_lines/columns_and_user_vars/column_assignments/columns/options/offset`）+ `FieldsClause`/`FieldItem`/`LinesClause`/`LoadDataOpt`/`ColumnNameOrUserVar`/`FileLocRef`/`OnDuplicateKeyHandlingType`；共用 `DuplicateOpt` 扩为 `Item::OnDuplicate`（CREATE TABLE…SELECT 仍拒绝 IGNORE/REPLACE）；`LOCAL` 缺省 on_duplicate 归一 Ignore；`FORMAT`/尾部 `WITH` 显式 Syntax 拒绝；`OPTIONALLY ENCLOSED BY` 由词法器按前瞻合并为上游单 token（否则回落 `OPTIONALLY` 供 `DEFINED NULL BY … OPTIONALLY ENCLOSED`）；canonical 全字段重建 |
+| GRANT / GRANT PROXY / GRANT ROLE | 接受权限/角色/代理三类：静态权限集（`ALL [PRIVILEGES]` 只能单独）、列权限 `SELECT (a,b)`、`ON [TABLE|FUNCTION|PROCEDURE] level`、用户 `u`/`u@h`/`'u'@'h'`/`CURRENT_USER[()]`、`WITH GRANT OPTION`、动态权限名（`BACKUP_ADMIN`/`SYSTEM_VARIABLES_ADMIN` 等 42 个白名单）；`CONFIG` 已移除（1064）、未知单标识符/多词权限 1064、`SELECT, ALL` 1064、`REQUIRE …`/`IDENTIFIED …`/`WITH MAX_QUERIES_PER_HOUR`/`WITH ADMIN OPTION` 均 1064；`GRANT r1 TO u@h` 角色与 `GRANT PROXY ON u@h TO v@h` 接受 | `GrantStmt`/`GrantProxyStmt`/`GrantRoleStmt` 及 `UserSpec*`/`UsernameList`/`AuthOption`/`Require*`/`WithGrantOptionOpt`/`ExtendedPriv`/`RoleOrPrivElem*`/`PrivElem`/`PrivType`(35 臂)/`ObjectType`/`PrivLevel` 全直译；AST `GrantStmt{privs,object_type,level,users,auth_token_or_tls_options,with_grant,offset}` + `PrivElem{priv_,cols,symbols}` + `RoleOrPriv`/`GrantLevel`/`UserSpec`/`AuthOption`/`AuthTokenOrTLSOption` 等；动态权限白名单 `ast::is_mysql_dynamic_privilege`；非法选项动作内 Syntax 拒绝（含 `CONFIG` 臂、`ALL` 并列、GRANT 内 auth/TLS、MAX_* WITH）；canonical 还原三类 GRANT 与列权限/角色/代理 |
+| CHECK TABLE | `CHECK TABLE|TABLES tbl [, tbl] [QUICK|FAST|MEDIUM|EXTENDED|CHANGED|FOR UPGRADE …]` 接受（选项空格叠加；逗号分隔选项 1064；裸 `UPGRADE` 1064） | TiDB v8.5 无对应产生式：新增 `CheckTableStmt`/`CheckTableOptionList`/`CheckTableOption` 规则与 `Statement::CheckTable`；AST `CheckTableStmt{tables,options,offset}` + `CheckTableOption` 6 取值；canonical 归一 `CHECK TABLES …` |
+| LOCK / UNLOCK | `LOCK TABLE|TABLES t [[AS] alias] READ [LOCAL]|WRITE [, …]` 接受；`WRITE LOCAL` 1064、`LOW_PRIORITY WRITE` 1064；`UNLOCK TABLE|TABLES` 接受，`UNLOCK TABLES t` 1064 | `LockTablesStmt`/`UnlockTablesStmt`/`TableLock`/`LockType`/`TableLockList` 直译 + `LockTableAliasOpt` 支持 MySQL 别名；AST `LockTablesStmt{table_locks,offset}`/`TableLock{table,alias,lock_type,offset}`/`TableLockType`；`WRITE LOCAL` 动作内 Syntax 拒绝；canonical `LOCK TABLES … AS alias READ|WRITE`、`UNLOCK TABLES` |
+| BEGIN / START TRANSACTION / COMMIT / ROLLBACK / SAVEPOINT | `BEGIN [WORK]`、`START TRANSACTION [READ ONLY|READ WRITE|WITH CONSISTENT SNAPSHOT]`（逗号组合；READ ONLY 与 READ WRITE 互斥，重复同项接受；`ISOLATION LEVEL`/`WITH CAUSAL CONSISTENCY ONLY`/`READ ONLY AS OF`/`BEGIN PESSIMISTIC|OPTIMISTIC`/`BEGIN TRANSACTION` 1064）；`COMMIT|ROLLBACK [WORK] [AND [NO] CHAIN] [[NO] RELEASE]` 接受（`AND CHAIN RELEASE` 1064；`TO [SAVEPOINT] name` 接受）；`SAVEPOINT a`/`RELEASE SAVEPOINT a` 接受，`RELEASE a` 1064 | 事务规则族直译：`BeginTransactionStmt` 8 臂 + 新 `TransactionCharacteristicList`/`TransactionCharacteristic`/`WorkOpt`；`CommitStmt`/`RollbackStmt`/`CompletionTypeWithinTransaction` 7 臂/`SavepointStmt`/`ReleaseSavepointStmt`；AST `BeginStmt{mode,read_only,read_write,with_consistent_snapshot,causal_consistency_only,as_of,offset}`、`CommitStmt{completion_type,offset}`、`RollbackStmt{completion_type,savepoint_name,offset}`、`SavepointStmt`/`ReleaseSavepointStmt`；MySQL 拒绝形态 Syntax 拒绝（含 TiDB PESSIMISTIC/OPTIMISTIC/CAUSAL/ASOF 臂）；canonical 归一：无特征的 `START TRANSACTION`/`BEGIN WORK` → `BEGIN`，`READ WRITE` 保留，`ROLLBACK|COMMIT` completion 归一 `AND CHAIN`/`RELEASE`/省略 |
+| DELIMITER 客户端命令 | `DELIMITER |` 是 mysql 客户端命令，`mysql -e`/客户端在发送前吞掉并返回 ok；服务端经 `PREPARE s FROM 'DELIMITER |'` 直接解析报 1064（`near 'DELIMITER |'`）。`scripts/mysql-regress-sample.sh` 的 `^delimiter` 正则原为大小写敏感，导致 `DELIMITER |;` 行泄漏成样本行 | **不把 DELIMITER 塞进 SQL parser**（仍 Syntax 拒绝）；修复切分器：`--delimiter`/`DELIMITER` 正则加 `(?i)`、clean 阶段兜底排除行首 `DELIMITER` 残留；committed 快照仅将该误判行 `DELIMITER |` 的 verdict 从 `ok` 改为服务端实测 `syntax-error`（1064/42000 通用消息），保持 4,557 行与 spec 5,224 行不变；脚本重生成时会自然排除该客户端命令行（并正确合并 having.test 的 `CREATE FUNCTION … END;` 块） |
+
+**AST / canonical / 词法细节**：
+
+- `Statement` 新增 21 个变体：`Prepare/Execute/Deallocate/AnalyzeTable/Flush/
+  Use/Call/Do/LoadData/Grant/GrantProxy/GrantRole/TruncateTable/CheckTable/
+  LockTables/UnlockTables/Begin/Commit/Rollback/Savepoint/ReleaseSavepoint`，
+  全部纳入 `Statement::is_parsed()`；`src/lowering/my.rs` 穷尽 `statement_kind`
+  补全并保持显式 `Unsupported` 兜底（不扩 lowering）。
+- AST 镜像上游节点：`PrepareStmt`/`ExecuteStmt`/`DeallocateStmt`/
+  `AnalyzeTableStmt`/`FlushStmt`/`UseStmt`/`CallStmt`/`DoStmt`/`LoadDataStmt`/
+  `GrantStmt`/`GrantProxyStmt`/`GrantRoleStmt`/`TruncateTableStmt`/
+  `LockTablesStmt`/`UnlockTablesStmt`/`BeginStmt`/`CommitStmt`/`RollbackStmt`/
+  `SavepointStmt`/`ReleaseSavepointStmt` 及全部子节点/枚举；`CheckTableStmt`
+  为 MySQL 26.10 精确扩展自建镜像；`LOCK TABLES` 别名与 `FLUSH FOR EXPORT/
+  CHANNEL`、`BeginStmt.read_write` 为 MySQL 语法补字段；所有顶层语句带
+  `offset`（关键字起点）。
+- canonical unparse：所有新语句按字段重建；归一规则包括 `DROP PREPARE` →
+  `DEALLOCATE PREPARE`、`LOCAL` → `NO_WRITE_TO_BINLOG`、`FLUSH TABLES` /
+  `CHECK TABLES` / `TRUNCATE TABLE` 恒带复数/关键字、`CALL p` → `CALL p()`、
+  `LOCK TABLE` → `LOCK TABLES`、`LOCK t a READ` → `t AS a READ`、事务特征
+  逗号列表归一顺序、`START TRANSACTION` 无特征/`BEGIN WORK` → `BEGIN`；
+  `CONVERT(expr USING charset)` 以 `FuncCallExpr` 重建；`GRANT` 用户/角色
+  按需引号、动态权限名裸写；`LOAD DATA` 全字段（含 `DEFINED NULL BY`/
+  `OPTIONALLY ENCLOSED` 顺序）重建；`KEYWORDS` 反引号集合同步 40 片新词法
+  化关键字。
+- 词法新增 token 映射：`PREPARE/EXECUTE/DEALLOCATE/FLUSH/USE/CALL/DO/LOAD/
+  TRUNCATE/GRANT/LOCK/UNLOCK/START/ROLLBACK/BEGIN/COMMIT/SAVEPOINT/RELEASE/
+  WORK/CHAIN/NO/READ/WRITE/ONLY/CONSISTENT/SNAPSHOT/CAUSAL/CONSISTENCY/
+  PESSIMISTIC/OPTIMISTIC/TRANSACTION/PRIVILEGES/STATUS/HOSTS/LOGS/PLUGINS/
+  RELAY/FOR/CHANNEL/TIDB/OPTIMIZER_COSTS/USER_RESOURCES/CLIENT_ERRORS_SUMMARY/
+  HISTOGRAM/BUCKETS/TOPN/CMSKETCH/DEPTH/WIDTH/SAMPLES/SAMPLERATE/PREDICATE/
+  INCREMENTAL/…/GRANT 权限族/REQUIRE 族/LOAD DATA 族/FAST/CHANGED/UPGRADE/
+  EXPORT/PASSWORD/IDENTIFIED 等`；新增 token 声明 `WORK/RELAY/CHANNEL/
+  OPTIMIZER_COSTS/USER_RESOURCES/FAST/CHANGED/UPGRADE/EXPORT`；非保留字加入
+  `UnReservedKeyword`（保留字集按探针保持：`USE/ANALYZE/CALL/LOAD/GRANT/LOCK/
+  UNLOCK/RELEASE/CHECK/BINARY/INFILE/LINES/…/OPTIMIZER_COSTS` 裸列名仍
+  1064）；`SLAVE` 映射后 `ShowStmt` 的 `Replica: "SLAVE"` 臂显式 Syntax 拒绝
+  以维持 26.10 `SHOW SLAVE STATUS` 1064；`OPTIONALLY ENCLOSED BY` 合并为上游
+  `optionallyEnclosedBy` token；`CONVERT(... USING ...)` 仍是既有 `convert_`
+  token 的表达式规则。
+- 冲突清理：`ExplainFormatType` 删除 7 个与 `Identifier` 重叠且无动作的显式
+  备选（`TRADITIONAL/JSON/DOT/BRIEF/VERBOSE/TRUE_CARD_COST/TIDB_JSON`），
+  由 `Identifier` 覆盖（lex 载荷不变），bison reduce/reduce 冲突 84 → **0**。
+- 未决/后续：`LOAD XML`、`LOAD DATA CONCURRENT`、`CHECKSUM TABLE`、
+  `REPAIR TABLE`、`OPTIMIZE TABLE`、`REVOKE` 及 `SELECT`/`CREATE`/`DROP`/
+  `INSERT` 等其余 200 条 regress 缺口保持后续片处理；`ANALYZE` 多表 histogram
+  语法接受（运行期单表限制由上层执行）；`CREATE TABLE…SELECT IGNORE/
+  REPLACE` 保持既有拒绝消息。
+
 ## 4. 已直译账本（590 臂 = 上片 539 + DDL 剩余 + 变量/参数片 51）
 
 编号：`yyn / 用户号`；产生式文本取生成注释；`adapted 行`为该行加入账本时的
@@ -2278,7 +2375,41 @@ DML/查询杂项片：19 条原纯拒绝臂与 6 个原 `TODO(adapt)` 桩转直�
 原纯拒绝臂（`MATCH … AGAINST`）+ `ExplainFormatType` ROW 新拒绝臂；纯拒绝
 动作函数 165 → 198（见 §5）。
 
-## 5. 显式拒绝臂（198 臂）
+### 4.40 片 40 新增/改动规则（yyn 取生成物动作分派注释 = `=> Some(yyaction_N)`）
+
+| yyn | 产生式 / 规则族 | 臂数 | 说明 |
+|---|---|---|---|
+| 212–221 | `AnalyzeTableStmt` 10 臂 | 10 | 直译 + histogram 多表；7 个 TiDB-only 臂 Syntax 拒绝 |
+| 222–224, 225–226, 227–228, 229–234 | `AllColumnsOrPredicateColumnsOpt` 3 + `AnalyzeOptionListOpt` 2 + `AnalyzeOptionList` 2 + `AnalyzeOption` 6 | 13 | 列选择/选项载荷直译；MySQL 仅允 `NumBuckets` |
+| 2375, 2376–2377, 2378–2383 | `CheckTableStmt` + `CheckTableOptionList` + `CheckTableOption` | 9 | MySQL 26.10 精确扩展（TiDB 无规则；自建镜像） |
+| 238–245, 246–247, 248–250, 251–252 | `BeginTransactionStmt` 8 + `TransactionCharacteristicList` 2 + `TransactionCharacteristic` 3 + `WorkOpt` 2 | 15 | `BEGIN [WORK]`/`START TRANSACTION` 特征列表；TiDB 专有 4 臂 Syntax 拒绝 |
+| 275–276 | `CommitStmt` 2 臂 | 2 | `[WORK]` + completion |
+| 1697–1700, 1701–1707 | `RollbackStmt` 4 臂 + `CompletionTypeWithinTransaction` 7 臂 | 11 | `[WORK]`、savepoint、completion |
+| 589, 590 | `SavepointStmt` / `ReleaseSavepointStmt` | 2 | 直译 |
+| 2159, 2160–2161, 2162–2170, 2171–2177, 2181–2188 | `FlushStmt` + `PluginNameList` 2 + `FlushOption` 9 + `LogTypeOpt` 7 + `TableNameListOpt` 2 + `WithReadLockOpt` 2 + `ForExportOpt` 2 + `ForChannelOpt` 2 | 27 | 全族直译 + MySQL EXPORT/CHANNEL/OPTIMIZER_COSTS/USER_RESOURCES；HOSTS/TIDB/CLIENT_ERRORS 3 臂 Syntax 拒绝 |
+| 2531 | `UseStmt` | 1 | 直译 |
+| 1355, 1356–1359 | `CallStmt` + `ProcedureCall` 4 | 5 | 直译 |
+| 536 | `DoStmt` | 1 | 直译 |
+| 1687–1689, 1690–1693, 1694 | `PreparedStmt` + `PrepareSQL` 2 + `ExecuteStmt` 2 + `UserVariableList` 2 + `DeallocateStmt` | 8 | prepared statements 族直译 |
+| 500–502 | `DuplicateOpt` 3 臂 | 3 | 空→Empty；IGNORE/REPLACE 改 `OnDuplicate`（LOAD DATA 直译；CREATE TABLE…SELECT 仍拒绝） |
+| 2384 | `TruncateTableStmt` | 1 | 直译 |
+| 2635–2698, 2543–2545, 1987–1988, 2591–2596, 2554–2567 | `GrantStmt`/`GrantProxyStmt`/`GrantRoleStmt` + `WithGrantOptionOpt` 6 + `ExtendedPriv` 2 + `RoleOrPrivElem` 5 + `RoleOrPrivElemList` 2 + `PrivElem` 2 + `PrivType` 35 + `ObjectType` 4 + `PrivLevel` 5 + `UserSpec`/`UserSpecList` + `UsernameList` 2 + `AuthOption` 6 + `RequireClauseOpt`/`RequireClause` 4/`RequireList` 3/`RequireListElement` 5 | 81 | 全族直译；动态权限白名单/ALL 并列/auth/TLS/MAX_* 拒绝；`PrivType CONFIG` 臂 Syntax 拒绝 |
+| 2701–2743 | `LoadDataStmt` + 24 依赖规则族 | 43 | LOAD DATA 全字段直译；`FieldTerminator` hex 解码、bit 词法拒绝；`FORMAT`/尾部 WITH 动作语法拒绝 |
+| 2750–2763 | `UnlockTablesStmt`/`LockTablesStmt` + `TableLock`/`LockTableAliasOpt`/`LockType`/`TableLockList` | 11 | 含 MySQL 别名；`WRITE LOCAL` Syntax 拒绝 |
+| 267, 269–274 | `ColumnNameOrUserVarListOpt`/`ColumnNameOrUserVariableList`/`ColumnNameOrUserVariable`/`...WithBrackets` | 7 | LOAD DATA 列/用户变量清单直译 |
+| 1822–1826 | `IndexNameList` 5 臂 | 5 | ANALYZE 依赖直译 |
+| 2158 | `Replica: "SLAVE"` 拒绝臂 | 1 | 保持 `SHOW SLAVE STATUS` 1064（`SLAVE` 词法化为 GRANT 权限所需） |
+| 片 40 改动 | `SimpleExpr: "CONVERT" '(' Expression "USING" CharsetName ')'` | 1 | 纯拒绝转直译（`FuncCallExpr`；canonical `CONVERT(expr USING charset)`） |
+| 说明 | `ExplainFormatType` 删 7 个无动作重叠备选（保留 `ROW` 拒绝 + `Identifier`） | — | bison 84 reduce/reduce → 0，行为/AST 不变 |
+
+动作合计：本片直接翻译/改写的原 `TODO(adapt)` 桩覆盖上述规则族（前缀统计
+见 §6.1：TODO(adapt) 944 → 712）；新增非终结符/规则 9 条（`CheckTable*` 3、
+`TransactionCharacteristic*` 2、`WorkOpt`、`ForExportOpt`、`ForChannelOpt`、
+`LockTableAliasOpt`；连同各规则族新增备选使 `yyaction_*` 2,003 → 2,031）；
+纯拒绝臂 198 → **217**（+22 新纯拒绝臂 −1 CONVERT USING −2 DuplicateOpt，
+见 §5）。
+
+## 5. 显式拒绝臂（片 40 后 217 臂）
 
 纯拒绝臂：动作只含 `yyerror(&@1, "unsupported: <产生式>")` + `YYERROR()`，
 不构造任何 AST。`yyerror` 消息经接胶层转 `ParseError::Unsupported{production}`。
@@ -2325,6 +2456,18 @@ BIT/ENUM/SET/JSON/LONG/LONG VARCHAR/VECTOR/YEAR/LONG VARBINARY
 LIKE）等；`SHOW PLACEMENT` 仍由词法双词前缀 Unsupported；
 `ShowPlacementTarget`/`UPDATE INDEXES` 为 Unsupported。表内 `SelectStmtOpt`
 行改为：其余 7 臂拒绝（`1857–1864`；`STRAIGHT_JOIN` 1865 已直译）。
+
+**第四十片（utility/管理/事务语句族）更新**：按同口径纯拒绝动作函数
+198 → **217**（净 +19 = 新增 22 − 转直译 3）：新增 22 纯拒绝臂
+（`AnalyzeTableStmt` 7 个 TiDB/MySQL 拒绝臂；`FlushOption` 3 个
+HOSTS/TIDB PLUGINS/CLIENT_ERRORS_SUMMARY；`BeginTransactionStmt` 4 个
+PESSIMISTIC/OPTIMISTIC/CAUSAL/ASOF；`Replica: "SLAVE"` 1；`LockType:
+"WRITE LOCAL"` 1；`PrivType: "CONFIG"` 1；`WithGrantOptionOpt` 4 个
+MAX_*；`FieldTerminator: bitLit` 1）；转直译 3 臂（`SimpleExpr` 的
+`CONVERT ... USING` 1、`DuplicateOpt` 的 IGNORE/REPLACE 2）。原表
+`SimpleExpr` 行的 `CONVERT USING` 自本片起不再属拒绝面（纯拒绝 16 → 15
+口径），`DuplicateOpt` 两臂改为 `OnDuplicate` 载荷（`CREATE TABLE …
+SELECT IGNORE/REPLACE` 由外层动作继续拒绝，消息保持 Unsupported）。
 
 | LHS | 臂数 | yyn | 消息 |
 |---|---|---|---|
@@ -2578,6 +2721,15 @@ DDL 剩余 + 变量/参数片：144 臂 = 146 − 20（转直译：`PARTITION (�
 1 条产生式/1 个动作子函数）；grammar `yyerror(` **875**；纯拒绝动作函数
 实测 165 → **198**（+33，见 §5）。历史统计中的 2,002/1,071/800/798 为
 片 38 口径。
+
+**片 40 实测（生成物口径）**：`parser_gen.rs` **147,305 行**，sha256
+`2f99238ab0ffb13dfa3b7f2c5da301c376a282fe59048937328302c8d0ff5547`；
+`TODO(adapt)` **712**（944 → **−232**）；生成物 `yyerror(` **1038**
+（`unsupported: ` 前缀 **924**）；`yyaction_*` 动作子函数 **2,031**
+（`=> Some(yyaction_` 分派 2,031）；grammar `yyerror(` **1036**；纯拒绝
+动作函数 198 → **217**（+19，见 §5）；bison 冲突 84 → **0**（`ExplainFormatType`
+重叠备选清理，见 §3.22）。新增/改动动作的防御性拒绝与语法拒绝均带精确 span；
+历史统计中的 2,003/944/877/802/875/198 为片 39 口径。
 
 16 个原生臂（未改动，上游动作本身就是空/直通）：
 `KeyOrIndexOpt`、`ColumnKeywordOpt`、`PrimaryOpt`、`DefaultKwdOpt`、
@@ -2851,6 +3003,32 @@ USER/CURRENT_USER` 关键字函数名经 `FunctionCallKeyword` 白名单/
 `FORMAT='ROW'` 保留。canonical `KEYWORDS` 反引号集合同步扩充上述新映射词
 （以及 `DATABASE/SCHEMA/...` 保留字）。
 
+**片 40 词法更新**：新增 token 声明 `WORK/RELAY/CHANNEL/EXPORT/
+OPTIMIZER_COSTS/USER_RESOURCES/FAST/CHANGED/UPGRADE`；`keyword_sym` 新增
+utility/管理/事务与 GRANT/LOAD DATA/ANALYZE/FLUSH/CHECK 族关键字映射
+（`PREPARE/EXECUTE/DEALLOCATE/FLUSH/USE/CALL/DO/LOAD/TRUNCATE/GRANT/LOCK/
+UNLOCK/START/ROLLBACK/BEGIN/COMMIT/SAVEPOINT/RELEASE/WORK/CHAIN/NO/READ/
+WRITE/ONLY/CONSISTENT/SNAPSHOT/CAUSAL/CONSISTENCY/PESSIMISTIC/OPTIMISTIC/
+TRANSACTION/PRIVILEGES/STATUS/HOSTS/LOGS/PLUGINS/RELAY/FOR/CHANNEL/TIDB/
+OPTIMIZER_COSTS/USER_RESOURCES/CLIENT_ERRORS_SUMMARY/HISTOGRAM/BUCKETS/TOPN/
+CMSKETCH/DEPTH/WIDTH/SAMPLES/SAMPLERATE/PREDICATE/INCREMENTAL/INDEX/PARTITION/
+USAGE/RELOAD/FILE/SUPER/PROCESS/SHUTDOWN/EVENT/TRIGGER/PROXY/REPLICATION/
+SLAVE/CLIENT/CONFIG/ROUTINE/ROLE/IDENTIFIED/PASSWORD/REQUIRE/NONE/SSL/X509/
+ISSUER/SUBJECT/CIPHER/SAN/TOKEN_ISSUER/MAX_*/TABLESPACE/DATA/INFILE/LINES/
+TERMINATED/ENCLOSED/ESCAPED/STARTING/DEFINED/OPTIONALLY/DUPLICATE/QUICK/
+FAST/MEDIUM/EXTENDED/CHANGED/UPGRADE/EXPORT` 等）。保留/非保留边界按 MySQL
+26.10 探针：`USE/ANALYZE/CALL/LOAD/GRANT/LOCK/UNLOCK/RELEASE/CHECK/BINARY/
+INFILE/LINES/TERMINATED/ENCLOSED/ESCAPED/STARTING/OPTIONALLY/READ/WRITE/
+OPTIMIZER_COSTS/TRIGGER/USAGE/REFERENCES` 为保留字（裸标识符拒绝）；
+`PREPARE/EXECUTE/DEALLOCATE/FLUSH/DO/TRUNCATE/START/ROLLBACK/BEGIN/COMMIT/
+SAVEPOINT/WORK/RELAY/CHANNEL/EXPORT/FAST/CHANGED/UPGRADE/USER_RESOURCES` 等
+非保留字经 `UnReservedKeyword`/`NotKeywordToken`/`TiDBKeyword` 仍可裸写为
+标识符。`OPTIONALLY ENCLOSED BY` 以词法前瞻合并为单 token
+`optionallyEnclosedBy`（不匹配时回落 `optionally` 供 `DEFINED NULL BY …
+OPTIONALLY ENCLOSED`）；`SLAVE` 词法化为 token 供 GRANT 权限使用，但
+`ShowStmt` 的 `Replica: "SLAVE"` 臂显式 Syntax 维持 `SHOW SLAVE STATUS`
+1064。`unparse.rs` 的 `KEYWORDS` 反引号集合同步扩充（含新词法化关键字）。
+
 ## 8. unparse 覆盖矩阵（`my::unparse`）
 
 | AST 形态 | 重建 | 备注 |
@@ -2964,6 +3142,22 @@ DDL 类型 `ENUM/SET/JSON/BIT/YEAR/INT/VECTOR/LONG VARCHAR` canonical 输出，
 (expr [IN BOOLEAN MODE|WITH QUERY EXPANSION])`；`SelectStmtOpts.straight_join`
 输出 `SELECT STRAIGHT_JOIN [DISTINCT|ALL] …`。
 
+**片 40 unparse 增量**：`PREPARE name FROM '…'|@var`（`DROP PREPARE`
+归一 `DEALLOCATE PREPARE`）；`EXECUTE name [USING @a, …]`；
+`ANALYZE [NO_WRITE_TO_BINLOG] TABLE t1, t2 [UPDATE HISTOGRAM ON cols [WITH
+opts] | DROP HISTOGRAM ON cols]`（TiDB 列选择/索引/分区/选项族也可按 AST
+重建）；`FLUSH` 全目标（`LOCAL` 归一 `NO_WRITE_TO_BINLOG`、`TABLES t [WITH
+READ LOCK|FOR EXPORT]`、`RELAY LOGS [FOR CHANNEL '…']`、`OPTIMIZER_COSTS`/
+`USER_RESOURCES`）；`USE db`；`CALL [schema.]proc(args)`（无括号归一 `()`）；
+`DO expr, …`；`LOAD DATA` 全字段重建（`LOCAL` 缺省前已由动作写 Ignore；
+`FIELDS`/`LINES` 规范顺序、`SET`/`WITH` 选项、列/用户变量清单）；
+`GRANT` 三类语句（权限列表/动态权限/列权限、对象类型/level、用户/角色
+按需引用、`WITH GRANT OPTION`；`GRANT PROXY`/`GRANT ROLE`）；`CHECK TABLES
+t[, t] [options]`；`LOCK TABLES t [AS alias] READ|WRITE`/`UNLOCK TABLES`；
+`TRUNCATE TABLE t`；`BEGIN`/`START TRANSACTION`（特征列表归一顺序）、
+`COMMIT`/`ROLLBACK`（completion 归一）、`SAVEPOINT`/`RELEASE SAVEPOINT`；
+`CONVERT(expr USING charset)`（`FuncCallExpr` 形态重建）。
+
 ## 9. 验证清单
 
 ```bash
@@ -2995,12 +3189,13 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_arith_cast_roundtrip'
 bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_agg_join_rest_roundtrip'
 bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_diag39_roundtrip'
+bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test my_util40_roundtrip'
 
-# 5) 账本核对（片 39 后）
-grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 944
-grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 877（unsupported: 前缀 802）
-grep -c '^fn yyaction_' src/dialect/my/parser_gen.rs # 2,003
-sha256sum src/dialect/my/parser_gen.rs               # §2 的 hash
+# 5) 账本核对（片 40 后）
+grep -c "TODO(adapt)" src/dialect/my/parser_gen.rs   # 712（grammar 713）
+grep -c "yyerror(" src/dialect/my/parser_gen.rs      # 1,038（unsupported: 前缀 924）
+grep -c '^fn yyaction_' src/dialect/my/parser_gen.rs # 2,031
+sha256sum src/dialect/my/parser_gen.rs               # 2f99238a…（§2）
 ```
 
 2026-12-15 实测（片 38 后）：新增 `my_oracle_gaps38_roundtrip` 11 例；
@@ -3030,6 +3225,29 @@ distinct checked 630 / gaps 37；`spec_mysql_alignment` 5,224 行 全绿。
 全量门禁 `bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p
 dendro-parse --no-fail-fast'` **89 个测试目标（88 个 Running + doc-tests）
 全绿：897 通过 / 0 失败 / 17 ignored**。
+
+2026-12-16 实测（片 40 后）：新增 `my_util40_roundtrip` **11 例**（utility
+全族正例/拒绝面 span/AST 形状与 offset/canonical 往返、223 条 regress
+utility 行稳定、CONVERT USING、关键字冲突回归、lowering 显式兜底）；
+`my_regress_align`：total=4,557 / 双接受 **4,320** / 双拒绝 **37**
+（generic=37 exact=0 mismatch=0）/ prepare-valid 0 / 本仓缺口 **200** /
+硬错位 0（utility 族缺口 0；余量 200：`(select` 15、create 58、drop 30、
+insert 14、select 71、set 7、update 3、delete 1、alter 1）；`my_oracle_align`：
+total=667 / 双接受 629 / 双拒绝 35 / prepare-valid 3 / 本仓缺口 0 / 硬错位 0；
+`my_corpus`：667 distinct，checked 630，gaps 37；`spec_mysql_alignment`：
+**5,224 行**全绿（raw_syntax=72，prepared=3，exact=0，generic=72，mismatch=0）。
+生成物 **147,305 行**，sha256
+`2f99238ab0ffb13dfa3b7f2c5da301c376a282fe59048937328302c8d0ff5547`
+（`scripts/regen.sh --check my` 字节一致；bison **0 冲突**）；`TODO(adapt)`
+944 → **712**，生成物 `yyerror(` 877 → **1,038**（`unsupported: ` 前缀
+802 → **924**），`yyaction_*` 2,003 → **2,031**，grammar `yyerror(` 875 →
+**1,036**，纯拒绝动作函数 198 → **217**（+19，见 §5）。全量门禁
+`bash -c 'ulimit -v 8388608; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse
+--no-fail-fast'` **89 个测试目标（88 个 Running + doc-tests）全绿：
+908 通过 / 0 失败 / 17 ignored**。语料 `tests/corpus/my_compat.txt` 667
+distinct，checked 630，gaps 37（未改）；`tests/corpus/my_regress_sample.json`
+仅修正 `DELIMITER |` 误判行 verdict（行数 4,557 不变；`my_oracle.json`
+未改）。
 
 ## 10. 下一片建议与阻塞
 
