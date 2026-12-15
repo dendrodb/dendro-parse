@@ -852,3 +852,23 @@
     未支持形态带位置报错。范围外构造（GROUP BY/聚合/窗口/子查询/CTE/集合
     运算/除 MySQL upsert 外 DML/DDL/CASE/CAST 等）显式 `Unsupported`，按
     「先注册 dendro-ir Op，再走匹配通道」扩面。
+
+- [x] **PP15 MySQL 26.10 语法对齐（承接 PP3）**（2026-12-15）
+  - [x] **片 37 MySQL 对齐校准：hard 24 转 Syntax 拒绝 + oracle 基建**
+    （2026-12-15）：docker MySQL Community Server 26.10.0 为真实 oracle；
+    `scripts/mysql-oracle.sh` 逐条分类 `tests/corpus/my_compat.txt` 生成
+    `tests/corpus/my_oracle.json`（667 条：ok 154/exec-error 475/
+    syntax-error 35/prepare-valid 3；1064·1065·1149=语法拒绝，`?` 语句走
+    `PREPARE` 重分类）、`scripts/mysql-probe.sh` + `tests/my_oracle_align.rs`
+    零硬错位门禁（双拒绝消息对齐）。24 条 hard 全部按 MySQL 26.10 行为转
+    显式 Syntax 拒绝：CAST/CONVERT 目标 VARCHAR/TEXT/TIMESTAMP/FLOAT(p,s)/
+    VECTOR、GROUP BY ASC/DESC、FULL JOIN ON/USING、集合运算非尾 ORDER/LIMIT、
+    ALTER/INDEX IF [NOT] EXISTS 12 处、聚合/窗口 FILTER、DML 优先级
+    （DELETE/UPDATE High·Delayed、REPLACE High）、方差族聚合 DISTINCT；
+    同时 NCHAR/NATIONAL/CHAR BINARY 等接受面补齐。`my_corpus` checked
+    636→610、gaps 31→57（24 hard + 2 FULL JOIN alias 转拒）；对齐统计
+    total=667 双接受 607 / 双拒绝 35（generic 35 exact 0 mismatch 0）/
+    prepare-valid 3（接受 3）/**本仓缺口 22**、硬错位 0。
+    `parser_gen.rs` 141,991 行 sha256 `4b97c182…`，`regen.sh --check my`
+    字节一致；全量门禁 83 套件 860 通过 / 0 失败 / 16 ignored（8G 上限）。
+    账本 `docs/ACTION-TRANSLATION-MYSQL.md` §3.19 + `docs/PROGRESS.md`。
