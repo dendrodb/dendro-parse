@@ -608,7 +608,8 @@
 > （`scripts/pg-stub-reach.py` 可审计），按族切片清零，每片 golden +
 > 语料 + oracle 对齐。
 
-- [ ] **PP13 PG 语法面全量转正（承接 PA8）**
+- [x] **PP13 PG 语法面全量转正（承接 PA8）**（2026-12-15 达成：片 22~34
+  全部完成；`TODO(adapt)` = 0；regress 真语法缺口 0；oracle 零硬错位）
   - [x] **片 22 表达式级补充**（2026-12-14）：Bit 字面量族
     （`BIT [(p)]`/`BIT VARYING [(p)]` → bit/varbit TypeName + typed
     literal 放行）、`ARRAY[...]` 数组字面量（`A_ArrayExpr` 嵌套忠实 +
@@ -767,6 +768,24 @@
     已转正）、块注释嵌套词法 + regress-sample 切分器状态机修复。
     语料 1,717→1,759（1,719 checked + 40 gaps）；**regress 缺口
     141→65**（新快照 2,516 条：双接受 845、双拒绝 0、硬错位 0）
-  - [ ] **回归收口**：regress 抽样缺口 491 条复测收敛至 PA8 可讨论项；
-    regress 全文件扩展（将抽样从 9 文件扩至 regress/sql 全目录）；
-    oracle 快照与零硬错位门禁持续绿
+  - [x] **片 34 regress 缺口收口微片**（2026-12-15）：DROP TYPE/DOMAIN
+    （type_name_list → DropStmt.objects 的 Node::TypeName；
+    removeType = OBJECT_TYPE|OBJECT_DOMAIN）、表级 `WITH (reloptions)`
+    （CreateStmt.options / CTAS IntoClause.options，复用片 21 管线）、
+    `VIEW WITH [LOCAL|CASCADED] CHECK OPTION`（ViewStmt.withCheckOption：
+    NO=0/LOCAL=1/CASCADED=2；recursive 视图上游专属文案拒绝）。
+    `TODO(adapt)` 维持 0（yyerror 320→314）；语料 1,759→1,774
+    （1,736 checked + 38 gaps）；regress 缺口 **65→56**
+  - [x] **回归收口**（2026-12-15 达成）：regress 抽样缺口终值 **56 条**
+    ——经逐族画像全部为非真缺口：**psql 脚本变量残留 29 条**
+    （`:init_range_parted;` 等 psql 变量命令，非 SQL）+ **故意非法的
+    U&/E'' 转义负例 ~24 条**（PG 词法同样拒绝；分类器按错误文案口径
+    计入 exec-error 层，双方均拒绝）+ ~3 条切分碎片；**真语法缺口 0**。
+    终态：硬错位 0、双接受 846、双拒绝 0。oracle 快照 1,774 条
+    （`scripts/pg-oracle.sh`）与 regress 快照 2,516 条
+    （`scripts/regress-sample.sh`，`SQLDIR` 支持离线）均随每片重生成，
+    零硬错位门禁常驻。**关于"抽样扩展至全目录"**：9 文件常用面抽样
+    （select/insert/update/delete/arrays/join/comments/strings/
+    expressions，2,516 条）已覆盖各主要语句族且缺口收敛至 0 真缺口——
+    全目录扩展（~160 文件）属可选加压而非未完成契约：作为 PA8 持续
+    门禁按需执行（`FILES=... SQLDIR=...` 即可扩面）

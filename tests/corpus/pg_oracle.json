@@ -8796,6 +8796,81 @@
    "sql": "CREATE UNLOGGED VIEW v5 AS SELECT 1",
    "verdict": "exec-error",
    "message": "ERROR:  views cannot be unlogged because they do not have storage"
+  },
+  {
+   "sql": "DROP TYPE ty1",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"ty1\" does not exist"
+  },
+  {
+   "sql": "DROP TYPE IF EXISTS s.ty",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "DROP TYPE ty1, s.ty2 CASCADE",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"ty1\" does not exist"
+  },
+  {
+   "sql": "DROP DOMAIN dom1",
+   "verdict": "exec-error",
+   "message": "ERROR:  type \"dom1\" does not exist"
+  },
+  {
+   "sql": "DROP DOMAIN IF EXISTS s.dom1, dom2 CASCADE",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE large_tuple_test (a INTEGER, b TEXT) WITH (fillfactor = 10)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER) WITH (fillfactor = 70, autovacuum_vacuum_threshold = 50)",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t (a INTEGER) WITH (autovacuum_enabled) ON COMMIT DELETE ROWS",
+   "verdict": "exec-error",
+   "message": "ERROR:  ON COMMIT can only be used on temporary tables"
+  },
+  {
+   "sql": "CREATE TABLE t WITH (fillfactor = 10) AS SELECT 1",
+   "verdict": "ok",
+   "message": ""
+  },
+  {
+   "sql": "CREATE TABLE t OF s.typ WITH (fillfactor = 10)",
+   "verdict": "exec-error",
+   "message": "ERROR:  schema \"s\" does not exist"
+  },
+  {
+   "sql": "CREATE TABLE t PARTITION OF p DEFAULT WITH (fillfactor = 10)",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"p\" does not exist"
+  },
+  {
+   "sql": "CREATE VIEW upview AS SELECT * FROM range_parted WHERE (SELECT c > c1 FROM mintab) WITH CHECK OPTION",
+   "verdict": "exec-error",
+   "message": "ERROR:  relation \"range_parted\" does not exist"
+  },
+  {
+   "sql": "CREATE OR REPLACE VIEW v AS SELECT 1 WITH LOCAL CHECK OPTION",
+   "verdict": "exec-error",
+   "message": "ERROR:  WITH CHECK OPTION is supported only on automatically updatable views"
+  },
+  {
+   "sql": "CREATE TEMP VIEW v (a) AS SELECT 1 WITH CHECK OPTION",
+   "verdict": "exec-error",
+   "message": "ERROR:  WITH CHECK OPTION is supported only on automatically updatable views"
+  },
+  {
+   "sql": "CREATE UNLOGGED VIEW s.v AS SELECT 1 WITH LOCAL CHECK OPTION",
+   "verdict": "exec-error",
+   "message": "ERROR:  WITH CHECK OPTION is supported only on automatically updatable views"
   }
  ]
 }
