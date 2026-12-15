@@ -350,29 +350,8 @@ fn negative_syntax_spans() {
 }
 
 #[test]
-fn explicit_rejects_for_unsupported_aggregate_forms() {
-    // 窗口/关键字函数片起 `DISTINCT`/`ALL` 聚合与 `OVER` 窗口已直译（见
-    // `tests/my_window_roundtrip.rs`）；DML/查询杂项片起
-    // `GROUP_CONCAT(a ORDER BY b)` / `SEPARATOR` 也已直译（见
-    // `tests/my_dml_misc_roundtrip.rs`）。仅窗口形态仍显式拒绝。
-    for (sql, production, start, end) in [
-        (
-            "SELECT GROUP_CONCAT(a) OVER (ORDER BY b) FROM t",
-            "GROUP_CONCAT ... OVER",
-            23,
-            40,
-        ),
-    ] {
-        match parse(sql) {
-            Err(ParseError::Unsupported { production: got, span }) => {
-                assert_eq!(got, production, "wrong production for {sql:?}");
-                assert_eq!(
-                    (span.start.offset, span.end.offset),
-                    (start, end),
-                    "wrong span for {sql:?}: {span:?}"
-                );
-            }
-            other => panic!("expected Unsupported for {sql:?}, got {other:?}"),
-        }
-    }
+fn group_concat_window_form_is_translated() {
+    // 片 38：`GROUP_CONCAT(a) OVER (ORDER BY b)` 语法接受（MySQL 26.10
+    // 语法接受；执行层报 1235）；canonical 保留 OVER 规范。
+    assert_roundtrip("SELECT GROUP_CONCAT(a) OVER (ORDER BY b) FROM t");
 }

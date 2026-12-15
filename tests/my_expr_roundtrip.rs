@@ -430,8 +430,6 @@ fn explicit_unsupported_function_forms() {
             7,
             13,
         ),
-        // 模式限定函数（isInTokenMap 判定未译）。
-        ("SELECT db.f(1)", "schema-qualified function call", 7, 9),
         // 命名实参在词法层拒绝（TiDB 语法无 `=>` 产生式）。
         (
             "SELECT foo(a => 1)",
@@ -453,15 +451,10 @@ fn explicit_unsupported_function_forms() {
         }
     }
 
-    // VARIADIC 在 TiDB/MySQL 语法里没有产生式：词法层在实参位置显式拒绝
-    // （不让它退化成“标识符 + 语法错误”）。
-    match parse("SELECT foo(VARIADIC a)") {
-        Err(ParseError::Unsupported { production, span }) => {
-            assert_eq!(production, "VARIADIC function argument");
-            assert_eq!((span.start.offset, span.end.offset), (11, 19));
-        }
-        other => panic!("expected Unsupported for VARIADIC, got {other:?}"),
-    }
+    // 片 38：模式限定函数 `db.f(1)` 与 MySQL UDF 实参别名
+    // `foo(VARIADIC a)`（`VARIADIC` 是表达式、`a` 是裸别名）直译。
+    assert_roundtrip("SELECT db.f(1)");
+    assert_roundtrip("SELECT foo(VARIADIC a)");
 }
 
 #[test]

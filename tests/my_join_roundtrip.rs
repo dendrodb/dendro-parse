@@ -34,7 +34,7 @@ fn from_join(tree: &ParseTree) -> &Join {
 
 fn table_source(node: &ResultSetNode) -> (&str, &str, &str, usize) {
     match node {
-        ResultSetNode::TableSource(TableSource { source, as_name, offset }) => {
+        ResultSetNode::TableSource(TableSource { source, as_name, offset, .. }) => {
             let t = match source.as_ref() {
                 ResultSetNode::TableName(t) => t,
                 other => panic!("expected TableName, got {other:?}"),
@@ -394,32 +394,14 @@ fn negative_syntax_spans() {
 
 #[test]
 fn explicit_unsupported_join_forms() {
+    // 片 38：LATERAL 派生表与括号表引用已转直译（正例见
+    // `tests/my_oracle_gaps38_roundtrip.rs`）；表函数仍显式拒绝。
+    assert_roundtrip("SELECT * FROM t1 JOIN LATERAL (SELECT 1) x ON TRUE");
+    assert_roundtrip("SELECT * FROM t1, LATERAL (SELECT 1) x");
+    assert_roundtrip("SELECT * FROM (t1)");
+    assert_roundtrip("SELECT * FROM t1 JOIN (t2) ON TRUE");
     // (SQL, 产生式名, span start, span end)
     for (sql, production, start, end) in [
-        (
-            "SELECT * FROM t1 JOIN LATERAL (SELECT 1) x ON TRUE",
-            "LATERAL derived table",
-            22,
-            29,
-        ),
-        (
-            "SELECT * FROM t1, LATERAL (SELECT 1) x",
-            "LATERAL derived table",
-            18,
-            25,
-        ),
-        (
-            "SELECT * FROM (t1)",
-            "parenthesized table reference in FROM",
-            14,
-            15,
-        ),
-        (
-            "SELECT * FROM t1 JOIN (t2) ON TRUE",
-            "parenthesized table reference in FROM",
-            22,
-            23,
-        ),
         ("SELECT * FROM f()", "table function in FROM", 14, 15),
         (
             "SELECT * FROM t1 JOIN f(1, 2) ON TRUE",
@@ -480,23 +462,36 @@ fn join_keywords_and_full_alias_boundaries() {
         "SELECT * FROM t1 AS `FULL` JOIN t2 ON TRUE"
     );
 
-    // 片 37 MySQL 对齐：FULL [OUTER] JOIN 在 MySQL 26.10 是语法错误
-    // （1064），大小写不敏感；span = FULL token。
-    for (sql, start, end) in [
-        ("SELECT * FROM t1 full join t2 on t1.a = t2.a", 17, 21),
-        ("SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a", 17, 21),
+    // 片 38：MySQL 26.10 无 FULL JOIN 语法；`t1 FULL JOIN t2 …` 实际把
+    // FULL 当裸表别名（与 `t1 AS full JOIN t2 …` 同 AST），canonical 按
+    // 别名语义输出 AS + 反引号。`FULL OUTER` 与条件之后的 FULL JOIN 仍
+    // 是语法错误（1064）。
+    for (sql, canonical) in [
         (
-            "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b",
-            40,
-            44,
+            "SELECT * FROM t1 full join t2 on t1.a = t2.a",
+            "SELECT * FROM t1 AS `full` JOIN t2 ON t1.a = t2.a",
+        ),
+        (
+            "SELECT * FROM t1 FULL JOIN t2 ON t1.a = t2.a",
+            "SELECT * FROM t1 AS `FULL` JOIN t2 ON t1.a = t2.a",
+        ),
+        (
+            "SELECT * FROM t1 FULL JOIN t2 USING (a, b)",
+            "SELECT * FROM t1 AS `FULL` JOIN t2 USING (a, b)",
         ),
     ] {
+        let t = parse_ok(sql);
+        let j = from_join(&t);
+        assert_eq!(j.tp, JoinType::CrossJoin, "{sql}");
+        assert_eq!(unparse(&t), canonical, "{sql}");
+        assert_roundtrip(canonical);
+    }
+    for sql in [
+        "SELECT * FROM t1 FULL OUTER JOIN t2 ON t1.a = t2.a",
+        "SELECT * FROM t1 JOIN t2 ON t1.a = t2.a FULL JOIN t3 ON t2.b = t3.b",
+    ] {
         match parse(sql) {
-            Err(ParseError::Syntax { span, .. }) => assert_eq!(
-                (span.start.offset, span.end.offset),
-                (start, end),
-                "wrong span for {sql:?}"
-            ),
+            Err(ParseError::Syntax { .. }) => {}
             other => panic!("expected Syntax error for {sql:?}, got {other:?}"),
         }
     }

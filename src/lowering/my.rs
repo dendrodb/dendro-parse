@@ -726,6 +726,8 @@ fn expr_offset(expr: &Expr) -> usize {
         Expr::DefaultExpr(e) => e.offset,
         Expr::ParamMarkerExpr(e) => e.offset,
         Expr::VariableExpr(e) => e.offset,
+        Expr::SetCollationExpr(e) => e.offset,
+        Expr::UdfExpr(e) => e.offset,
         Expr::MaxValue => 0,
         Expr::Empty => 0,
     }
@@ -759,6 +761,8 @@ fn expr_kind(expr: &Expr) -> &'static str {
         Expr::MaxValue => "MaxValue",
         Expr::ParamMarkerExpr(_) => "ParamMarkerExpr",
         Expr::VariableExpr(_) => "VariableExpr",
+        Expr::SetCollationExpr(_) => "SetCollationExpr",
+        Expr::UdfExpr(_) => "UdfExpr",
     }
 }
 

@@ -13,8 +13,7 @@
 //!   表达式片）、`ALL`/`ORDER`/`BY`/`ASC`/`DESC`/`LIMIT`/`OFFSET`（SELECT
 //!   选项 + ORDER BY/LIMIT 片）、`JOIN`/`INNER`/`LEFT`/`RIGHT`/`CROSS`/`OUTER`/
 //!   `ON`（JOIN 片）、`NATURAL`/`USING`/`STRAIGHT_JOIN`/`FULL`（JOIN 扩展片；
-//!   `FULL` 非保留字，仅在“表引用/ON 表达式之后 + 紧跟 `[OUTER] JOIN`”时
-//!   产出专用 token `fullJoin` 供片 37 显式语法拒绝，其余位置仍是 `full`）、仅用于显式拒绝的
+//!   `FULL` 非保留字；片 38 起由语法自然按裸表别名路径解析）、仅用于语法边界的
 //!   `LATERAL`、`GROUP`/`HAVING`/`WITH`/`ROLLUP`/`OVER`（GROUP BY/
 //!   HAVING 片；`OVER` 仅用于显式拒绝窗口）、`UNION`/`INTERSECT`/`EXCEPT` 与
 //!   `TABLE`/`VALUES`/`ROW`（集合运算片；后三者使 `TABLE`/`VALUES` 语句的
@@ -63,8 +62,7 @@
 //!   sql_mode 下为逻辑或，恒产出 `pipesAsOr`，`pipes` 永不产出）与 `&&`
 //!   （`andand`，与 `AND` 同值）；`=` `!=` `<>` `<=` `>=` `<=>` 返回具名
 //!   token（`eq`/`neq`/`neqSynonym`/`le`/`ge`/`nulleq`）；`=>` 与实参位置的
-//!   `VARIADIC` 是 SQL 标准命名/可变实参记号，
-//!   词法层显式 [`ParseError::Unsupported`]（TiDB/MySQL 语法无该产生式）；
+//!   `VARIADIC` 自片 38 起按普通标识符放行（MySQL UDF 实参别名路径）；
 //! - 注释：`-- `（后随空白）、`#` 行注释、`/* … */` 块注释（不做
 //!   `/*! … */` 可执行注释语义，按普通注释跳过）；
 //! - 输入结束返回 [`YYEOF_`](super::parser_gen::YYEOF_)。
@@ -84,7 +82,7 @@ use super::parser_gen::{
     character_, charsetKwd_, check_, coalesce_, collate_, column_, comment_, constraint_,
     convert_, create_, cross_, dateType_, datetimeType_, decLit_, decimalType_, defaultKwd_,
     delayed_, deleteKwd_, desc_, distinct_, drop_, dual_, duplicate_, elseKwd_, end_, engine_, eq_,
-    escape_, except_, exists_, falseKwd_, filterKwd_, floatLit_, foreign_, from_, full_, fullJoin_,
+    escape_, except_, exists_, falseKwd_, filterKwd_, floatLit_, foreign_, from_, full_,
     ge_, hexLit_,
     generated_, group_, hash_, having_, highPriority_, identifier_, ifKwd_, ignore_, in_, index_,
     inner_, insert_, intLit_, intType_, integerType_, intersect_, into_, is_, join_, key_, lateral_,
@@ -125,7 +123,7 @@ use super::parser_gen::{
     // DDL 剩余片：`?` 参数标记、`@`/`@@` 变量 token 与视图修饰 /
     // `SET [GLOBAL|SESSION]` / ALTER 族关键字。
     paramMarker_, singleAtIdentifier_, doubleAtIdentifier_,
-    algorithm_, merge_, temptable_, undefined_, definer_, invoker_, security_,
+    algorithm_, merge_, temptable_, undefined_, definer_, invoker_, security_, cascaded_, long_, option_,
     sql_, global_, local_, session_, modify_, change_, rename_, temporary_,
     names_, to_, after_, assignmentEq_,
     // 第十九片（DDL 余项）：外键 `MATCH/RESTRICT/CASCADE/PARTIAL/SIMPLE` 与
@@ -238,6 +236,12 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("STRAIGHT_JOIN", straightJoin_),
             ("FULL", full_),
             ("LATERAL", lateral_),
+            // 片 38：`CREATE VIEW … WITH CASCADED CHECK OPTION`（CASCADED 在
+            // 上游 UnReservedKeyword，词法化为 token 供 ViewCheckOption 到达；
+            // 裸写作列名仍经 UnReservedKeyword 可用）。
+            ("CASCADED", cascaded_),
+            // 片 38：`WITH [CASCADED|LOCAL] CHECK OPTION` 的 OPTION token（保留字）。
+            ("OPTION", option_),
             // GROUP/HAVING 片：`GROUP`/`HAVING`/`WITH` 是 MySQL 保留字；
             // `ROLLUP` 在 TiDB 是非保留字（经 `UnReservedKeyword` 仍可作
             // 标识符），这里词法化以支持 `GROUP BY … WITH ROLLUP`。
@@ -444,6 +448,9 @@ fn keyword_sym(word: &[u8]) -> Option<i32> {
             ("TINYTEXT", tinytextType_),
             ("MEDIUMTEXT", mediumtextType_),
             ("LONGTEXT", longtextType_),
+            // 片 38：`LONG VARCHAR`/`LONG`/`LONG VARBINARY` 列类型（LONG 是
+            // MySQL 保留字，裸写作列名需反引号，与 MySQL 一致）。
+            ("LONG", long_),
             // 数值类型修饰（`ZEROFILL` 隐含 `UNSIGNED`）。
             ("ZEROFILL", zerofill_),
             // `CHECK (…) [NOT] ENFORCED`。ENFORCED 是非保留字（经
@@ -631,24 +638,6 @@ fn is_hex(c: u8) -> bool {
     c.is_ascii_hexdigit()
 }
 
-/// `FULL JOIN` 判定：前一个 token 能否结束一个表引用/`ON` 表达式。
-///
-/// 覆盖表名/别名（`identifier`）、`USING (…)`/括号表达式的 `)`、以及
-/// `ON` 表达式末尾常见的字面量（数字/字符串/`TRUE`/`FALSE`/`NULL`）。
-/// `FROM full …`（表名 FULL）、`AS full …`（显式别名）与 `, full …`
-/// 的上一 token 不在集合内，仍走非保留字 `full`。
-fn ends_table_ref_or_condition(sym: i32) -> bool {
-    sym == identifier_
-        || sym == b')' as i32
-        || sym == stringLit_
-        || sym == intLit_
-        || sym == floatLit_
-        || sym == decLit_
-        || sym == trueKwd_
-        || sym == falseKwd_
-        || sym == null_
-}
-
 /// MySQL 词法器（TiDB `lexer.go` 的最小语义移植）。
 pub struct MyLexer<'a> {
     src: &'a [u8],
@@ -750,28 +739,6 @@ impl<'a> MyLexer<'a> {
             return None;
         }
         self.word_at(start)
-    }
-
-    /// `FULL [OUTER] JOIN` 短语的结束偏移（仅看 `FULL` 之后，不消费）。
-    ///
-    /// 用于识别 FULL JOIN：`FULL` 是 MySQL/TiDB 非保留字，语法会先把
-    /// `t1 FULL JOIN …` 的 `FULL` 当成裸表别名；只有在前一个 token 能结束
-    /// 表引用/`ON` 表达式（见 [`ends_table_ref_or_condition`]）且后面紧跟
-    /// `[OUTER] JOIN` 时才产出 `fullJoin` token。
-    /// 反引号形式 `` `FULL` `` 走 `backtick_ident`，不经过这里。
-    fn full_join_phrase_end(&mut self) -> Option<usize> {
-        let start = self.pos;
-        let (w1, e1) = self.peek_word(start)?;
-        if w1 == "JOIN" {
-            return Some(e1);
-        }
-        if w1 == "OUTER" {
-            let (w2, e2) = self.peek_word(e1)?;
-            if w2 == "JOIN" {
-                return Some(e2);
-            }
-        }
-        None
     }
 
     /// 跳过空白与注释。返回 `false` 表示遇到未闭合块注释（`err` 已挂起）。
@@ -1273,17 +1240,10 @@ impl<'a> MyLexer<'a> {
             .ok()
             .filter(|s| s.is_ascii())
             .map(|s| s.to_ascii_uppercase());
-        // JOIN 扩展片 + 片 37 MySQL 对齐：`FULL` 是非保留字；这里在“左侧
-        // 表引用/ON 表达式已结束”的位置（标识符、`)`、字面量等）且随后紧跟
-        // `[OUTER] JOIN` 时产出专用 token `fullJoin`，语法据此显式拒绝
-        // FULL [OUTER] JOIN（MySQL 26.10 无该语法，1064）；`AS full` / 表名
-        // `full` / 反引号 `` `FULL` `` 均不受影响（仍是非保留字 `full`）。
-        if upper.as_deref() == Some("FULL") && ends_table_ref_or_condition(self.prev_sym) {
-            if self.full_join_phrase_end().is_some() {
-                let s = String::from_utf8_lossy(raw).into_owned();
-                return self.tok_s(fullJoin_, start, end, s);
-            }
-        }
+        // 片 38：`FULL` 是普通非保留字，不再做 FULL JOIN 上下文特判——
+        // MySQL 26.10 无 FULL [OUTER] JOIN 语法，`t1 FULL JOIN t2 …` 实际是
+        // `t1 AS full JOIN t2 …`（裸表别名路径）；真正的 FULL JOIN 形态在
+        // 语法层自然报错（`FULL OUTER`/条件之后的 `FULL JOIN`）。
         if let Some(ref upper) = upper {
             if self.at_stmt_start {
                 if TIDB_ONLY_STMT_START.contains(&upper.as_str()) {
@@ -1347,14 +1307,9 @@ impl<'a> MyLexer<'a> {
             let s = String::from_utf8_lossy(raw).into_owned();
             return self.tok_s(filterKwd_, start, end, s);
         }
-        // `VARIADIC`（SQL 标准的可变实参记号）在 TiDB/MySQL 语法里没有产生式。
-        // 只在实参位置（上一 token 是 `(` 或 `,`）显式拒绝；其他位置仍是
-        // 普通标识符（如 `SELECT variadic`）。
-        if upper.as_deref() == Some("VARIADIC")
-            && (self.prev_sym == b'(' as i32 || self.prev_sym == b',' as i32)
-        {
-            return self.unsupported(start, end, "VARIADIC function argument");
-        }
+        // 片 38：`VARIADIC` 不是关键字；MySQL 26.10 里 `foo(VARIADIC a)`
+        // 是 `foo` 的单参 `udf_expr`：表达式 `VARIADIC` + 实参别名 `a`
+        // （`udf_expr: expr select_alias`），词法器按普通标识符放行。
         if let Some(sym) = keyword_sym(raw) {
             // `DATE_ADD`/`DATE_SUB` 紧跟 `(` 时是 `builtinDateAdd`/
             // `builtinDateSub`（TiDB scanner 只在函数调用位置切换，不跳过

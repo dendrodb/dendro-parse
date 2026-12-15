@@ -385,14 +385,14 @@ fn derived_table_without_alias() {
 }
 
 #[test]
-fn kept_rejects_lateral_table_func_filter() {
-    // LATERAL 派生表：TiDB v8.5 parser.y 无 LATERAL 产生式（含 hint 语法），
-    // 上游直接语法错误；本片保留精确的显式拒绝（消息不变）。
-    let (p, s, e) = unsupported("SELECT * FROM LATERAL (SELECT 1) d");
-    assert_eq!(p, "LATERAL derived table");
-    assert_eq!((s, e), (14, 21));
-    let (p, _, _) = unsupported("SELECT * FROM t1 JOIN LATERAL (SELECT 1) d ON TRUE");
-    assert_eq!(p, "LATERAL derived table");
+fn lateral_and_group_concat_window_are_translated_while_table_func_filter_rejected() {
+    // 片 38：LATERAL 派生表与 GROUP_CONCAT(… ORDER BY …) OVER 语法接受
+    // （MySQL 26.10 语法层接受；GROUP_CONCAT OVER 执行层报 1235）。
+    assert_roundtrip("SELECT * FROM LATERAL (SELECT 1) d");
+    assert_roundtrip("SELECT * FROM t1 JOIN LATERAL (SELECT 1) d ON TRUE");
+    assert_roundtrip("SELECT GROUP_CONCAT(a ORDER BY b) OVER (ORDER BY c) FROM t");
+    // LATERAL 后必须是 table_subquery（`LATERAL (t1)` 是 MySQL 1064）。
+    assert!(matches!(parse("SELECT * FROM LATERAL (t1) d"), Err(ParseError::Syntax { .. })));
 
     // 表函数：TiDB v8.5 parser.y 无 TableFunc/JSON_TABLE 产生式。
     let (p, s, e) = unsupported("SELECT * FROM f()");
@@ -406,11 +406,6 @@ fn kept_rejects_lateral_table_func_filter() {
     let (p, s, e) = unsupported("SELECT foo(a) FILTER (WHERE a > 0)");
     assert_eq!(p, "function call FILTER clause");
     assert_eq!((s, e), (7, 13));
-
-    // GROUP_CONCAT(… ORDER BY …) OVER：上游窗口路径会丢聚合内 ORDER BY，
-    // 保持显式拒绝（不静默）。
-    let (p, _, _) = unsupported("SELECT GROUP_CONCAT(a ORDER BY b) OVER (ORDER BY c) FROM t");
-    assert_eq!(p, "GROUP_CONCAT ... OVER");
 
     // 裸 `filter` / `lateral` 列名不受影响。
     assert_roundtrip("SELECT `filter`(a) IS NOT NULL");

@@ -481,35 +481,27 @@ fn float_cast_two_parameter_precision_is_syntax() {
 }
 
 #[test]
-fn date_arith_function_forms_are_explicitly_rejected() {
-    // `DATE_ADD(a, INTERVAL 1 DAY)`：`DATE_ADD` 紧跟 `(` 时是
-    // `builtinDateAdd`（上游 scanner 同款），命中
-    // `FunctionNameDateArith` 产生式族 → `SimpleExpr: FunctionCallNonKeyword`
-    // 显式拒绝（上游会补 TimeUnit 第三实参，不静默当普通函数/丢单位）。
-    match parse("SELECT DATE_ADD(a, INTERVAL 1 DAY)") {
-        Err(ParseError::Unsupported { production, span }) => {
-            assert_eq!(production, "function call (non-keyword)");
-            assert_eq!((span.start.offset, span.end.offset), (7, 34), "span {span:?}");
-        }
-        other => panic!("expected Unsupported, got {other:?}"),
-    }
-    // `ADDDATE`/`SUBDATE` 同路（NotKeywordToken 直达 MultiForms 产生式）。
-    match parse("SELECT ADDDATE(a, 1)") {
-        Err(ParseError::Unsupported { production, span }) => {
-            assert_eq!(production, "function call (non-keyword)");
-            assert_eq!((span.start.offset, span.end.offset), (7, 20), "span {span:?}");
-        }
-        other => panic!("expected Unsupported, got {other:?}"),
-    }
-    // 括号化的数量表达式：`INTERVAL (…)` 是 FunctionNameConflict 的关键字
-    // 函数路径（goyacc/bison 移进胜出，TiDB 同形），显式拒绝不静默。
-    match parse("SELECT d + INTERVAL (1 + 2) HOUR") {
-        Err(ParseError::Unsupported { production, span }) => {
-            assert_eq!(production, "function call (keyword)");
-            assert_eq!((span.start.offset, span.end.offset), (11, 27), "span {span:?}");
-        }
-        other => panic!("expected Unsupported, got {other:?}"),
-    }
+fn date_arith_function_forms_are_translated() {
+    // 片 38：`DATE_ADD(a, INTERVAL 1 DAY)` / `ADDDATE(a, 1)` 函数形态
+    // 直译（canonical 保留函数拼写；interval_op=false 区分运算符形态）。
+    let t = parse_ok("SELECT DATE_ADD(a, INTERVAL 1 DAY)");
+    let (l, amount, unit) = expect_date_add(first_field_expr(&t), "DATE_ADD");
+    assert_eq!(&*l, &col("a", 16));
+    assert_eq!(&*amount, &int(1, 28));
+    assert_eq!(unit, TimeUnit::Day);
+    assert_roundtrip("SELECT DATE_ADD(a, INTERVAL 1 DAY)");
+    assert_roundtrip("SELECT ADDDATE(a, 1)");
+    assert_roundtrip("SELECT ADDDATE(a, INTERVAL 1 HOUR)");
+    assert_roundtrip("SELECT DATE_SUB(a, INTERVAL 1 DAY)");
+    assert_roundtrip("SELECT SUBDATE(a, 1)");
+    // 括号化数量表达式回到日期算术路径（`INTERVAL` 不再是单参关键字函数）。
+    let t = parse_ok("SELECT d + INTERVAL (1 + 2) HOUR");
+    let (_, amount, unit) = expect_date_add(first_field_expr(&t), "DATE_ADD");
+    assert!(matches!(amount, Expr::ParenthesesExpr(_)));
+    assert_eq!(unit, TimeUnit::Hour);
+    assert_roundtrip("SELECT d + INTERVAL (1 + 2) HOUR");
+    // `DATE_ADD` 只有 INTERVAL 形态（MySQL `DATE_ADD(a, 1)` 是 1064）。
+    assert!(matches!(parse("SELECT DATE_ADD(a, 1)"), Err(ParseError::Syntax { .. })));
     // 反引号形式是普通标识符，不受影响（NotKeywordToken 可安全裸写，
     // canonical 去掉多余反引号）。
     assert_roundtrip("SELECT date_add FROM t");
@@ -586,6 +578,7 @@ fn hand_written_ast_unparse_for_new_ops() {
             schema: String::new(),
             fn_name: "DATE_ADD".into(),
             args: vec![c("d"), amount, Expr::TimeUnitExpr(TimeUnitExpr { unit: TimeUnit::Day })],
+            interval_op: true,
             offset: 0,
         })
     };
@@ -599,6 +592,7 @@ fn hand_written_ast_unparse_for_new_ops() {
         schema: String::new(),
         fn_name: "DATE_SUB".into(),
         args: vec![c("d"), int(1, 0), Expr::TimeUnitExpr(TimeUnitExpr { unit: TimeUnit::YearMonth })],
+        interval_op: true,
         offset: 0,
     });
     assert_eq!(unparse(&field(dsub)), "SELECT d - INTERVAL 1 YEAR_MONTH");

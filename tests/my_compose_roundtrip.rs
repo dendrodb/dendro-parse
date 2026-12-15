@@ -209,11 +209,12 @@ fn derived_table_alias_opt_is_upstream_faithful() {
     // （AST `as_name` 为空串，canonical 保持无别名形态；不再拒绝）。
     assert_roundtrip("SELECT * FROM (SELECT 1)");
     assert_roundtrip("SELECT * FROM t JOIN (SELECT 1) ON TRUE");
-    // 括号表引用仍显式拒绝（派生表不走该产生式）。
-    assert_eq!(
-        unsupported("SELECT * FROM (t1)"),
-        ("parenthesized table reference in FROM".to_string(), 14, 15)
-    );
+    // 片 38：括号表引用 `(t1)` 直译（`Join.explicit_parens`）；MySQL 不接受
+    // `(t1) AS a`（括号表引用无别名位）。
+    assert_roundtrip("SELECT * FROM (t1)");
+    assert_roundtrip("SELECT * FROM (t1, t2)");
+    assert_roundtrip("SELECT * FROM (t1 JOIN t2 ON TRUE)");
+    assert!(matches!(parse("SELECT * FROM (t1) AS a"), Err(ParseError::Syntax { .. })));
 }
 
 // ------------------------------------------------------- subquery expressions

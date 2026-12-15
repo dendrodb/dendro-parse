@@ -406,11 +406,6 @@ fn explicit_rejects_remain() {
         // DDL 剩余片：INSERT/UPDATE/REPLACE 优先级转直译（正例见
         // `my_dml_ddl_rest_roundtrip.rs`）；optimizer hint 仍显式拒绝。
         ("SELECT /*+ USE_INDEX(t) */ 1", "table optimizer hint (/*+ ... */)"),
-        // GROUP_CONCAT 的窗口形态上游会丢 ORDER BY，本片显式拒绝。
-        (
-            "SELECT GROUP_CONCAT(a ORDER BY b) OVER (ORDER BY c) FROM t",
-            "GROUP_CONCAT ... OVER",
-        ),
         // 位字面量仍不支持。
         ("SELECT 0b101", "bit literal"),
     ] {

@@ -623,6 +623,7 @@ fn unparse_marks_unreachable_cast_and_case_forms() {
                 zerofill: false,
                 binary: false,
                 offset: 0,
+                ..Default::default()
             },
             function_type,
             explicit_charset,
