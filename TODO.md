@@ -743,6 +743,23 @@
     DEPENDS ON EXTENSION（FUNCTION/PROCEDURE/ROUTINE/MATVIEW/INDEX）、
     TABLESAMPLE + REPEATABLE（RangeTableSample）。桩 138→66；
     语料 1,574→1,658（1,614 checked）；regress 缺口 149→142
+  - [x] **片 32 最终收尾**（2026-12-15）：XMLTABLE 全族（17 桩 +
+    table_ref 2 臂：with namespaces/column options/PATH/DEFAULT/
+    ORDINALITY/NOT NULL）、ALTER TABLE 剩余 25 臂（SET STATISTICS/
+    SET|RESET reloptions/SET COMPRESSION/ADD|DROP IDENTITY/ALTER
+    COLUMN OPTIONS/ALTER CONSTRAINT/SET WITHOUT OIDS/CLUSTER ON/SET
+    LOGGED|UNLOGGED/INHERIT|NO INHERIT/OF|NOT OF/OWNER TO/SET ACCESS
+    METHOD/SET TABLESPACE/OPTIONS）+ ALTER {SEQUENCE|VIEW|MATVIEW|
+    FOREIGN TABLE} 宿主 8 臂 + ALL IN TABLESPACE 6 臂
+    （AlterTableMoveAllStmt，D-45）、CREATE CONVERSION、内部 parser
+    mode 9 臂显式拒绝（type name/PLpgSQL expr/PLpgSQL assignment）。
+    **`TODO(adapt)` = 0 达成（PA8 无静默桩契约核心达成点）**；
+    语料 1,658→1,717（1,675 checked + 42 gaps）
+  - [ ] **片 33 DML/词法收尾（regress 缺口驱动）**：`DEFAULT` 值
+    （SetToDefault）55 条、DML 目标列 indirection（INSERT 列清单/
+    UPDATE SET 下标切片）47 条、`U&'…'`/`U&"…"` Unicode 转义字面量与
+    UESCAPE 子句 29 条、CTAS/VIEW 的 TEMP 路径 4 条、块注释切分伪影
+    4 条（修 regress-sample.sh 切分器）
   - [ ] **回归收口**：regress 抽样缺口 491 条复测收敛至 PA8 可讨论项；
     regress 全文件扩展（将抽样从 9 文件扩至 regress/sql 全目录）；
     oracle 快照与零硬错位门禁持续绿
