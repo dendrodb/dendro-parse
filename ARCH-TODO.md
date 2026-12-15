@@ -120,3 +120,39 @@
     BISON-FORK.md；MySQL 148 臂预存在漂移（语法↔生成物，旧工具链复现）
     已由 PA9 regen 一并消除同步（对接笔记 BISON-FORK-PA9-NOTES.md §4）。
   - 关联：PA6（fork 维护流程）、PA5（资源治理——`src/limits.rs` 深度上限为输入面防线，栈预算由本条治理）、D-41/D-42/D-44。
+
+- [x] **PA10 统一 IR 发射：独立方言解析 → 标准/方言双通道（MLIR 风格）**（2026-12-15 新立，2026-12-15 达成）
+  - 需求（用户明确要求）：MySQL 方言与 PG 方言的解析必须分开；但统一 emit IR，
+    类似 MLIR 的设计思路——SQL 标准走标准通道，数据库特有走方言通道。
+  - 方案/交付：
+    * 解析分治保持：`dialect::{pg,my,slt}` 各自 grammar/AST/phase，不合并、
+      不跨方言改 AST。
+    * 统一目标 `dendro-ir` SSA；**IR 级通道词汇定义在 dendro-ir**
+      （`src/channel.rs` @ `ca5d3bc`：`Dialect`/`Channel`/`channel_of_op`/
+      `check_channel`，附 `tests/channel.rs` 4 用例；parse 仅升 pin + re-export）：
+      标准通道只接受已注册 `std.*`（非 Dialect portability），方言通道只接受
+      对应 `<dialect>.*` 且 portability=`Dialect(dialect)` 的 Op；未注册 Op
+      直接报错。parse 侧 `lowering::channel::IrLowerer` 消费该定义，写源 AST
+      span 到 `Operation.span`，收口前 `dendro_ir::verify`。
+      补充 IR 定义（Op/属性/类型/通道）一律落 dendro-ir 再升 pin，不在 parse
+      私自发明。
+    * `lowering::pg::parse_pg_to_ssa`：核心标准 SELECT 子集（字面量/列/算术/
+      比较/AND-OR-NOT/IS NULL/IN/BETWEEN/LIKE/标量函数/投影别名/`*`/基表与
+      INNER·LEFT JOIN/WHERE/ORDER BY/LIMIT·OFFSET/DISTINCT）→ `std.*`；
+      `SELECT DISTINCT ON (…)` → `pg.distinct_on`（方言通道）。
+    * `lowering::my::parse_my_to_ssa`：同核心标准 SELECT 子集 → `std.*`；
+      `INSERT … ON DUPLICATE KEY UPDATE` → `mysql.on_duplicate_key_update`
+      （方言通道，保留目标表/列/源行值/赋值表达式）。
+    * 范围外构造显式 `Unsupported`（带源位置；绝不静默错译/降级）。
+    * 设计记录 `docs/ADR-unified-ir-channels.md`；测试
+      `tests/unified_ir_channels.rs`。
+  - 验收（达成）：7 条标准 SQL（SELECT 1 / 投影+WHERE+ORDER+LIMIT / IN·BETWEEN·
+    LIKE / DISTINCT / JOIN / 标量函数）在 pg/my/slt 发射忽略 span 后 **Module
+    逐项相等**且全部 `std.*`；PG DISTINCT ON 落 `pg.distinct_on`（`keys_len` +
+    输入/key 操作数、无 `std.distinct` 替身）；MySQL upsert 落
+    `mysql.on_duplicate_key_update`（表/列/行值/赋值属性与操作数）；跨通道/
+    未注册 Op 被发射器拒绝；未支持形态带位置报错；`cargo test --test
+    unified_ir_channels` 5/5 绿（8G 上限门禁）。后续扩面按「先注册 Op，再走
+    匹配通道」流程（PA8/PA10 纪律）。
+  - 关联：PP14；dendro-ir `DESIGN-ir-v2-ssa.md`/`ops/*.td`；PP9（gate SQ7
+    消费侧）；ADR-unified-ir-channels。

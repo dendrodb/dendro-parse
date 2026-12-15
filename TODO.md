@@ -835,3 +835,20 @@
     unparse `$N`（canonical `$N` 原样、带 indirection 补括号 `($1)[1]`）。
     语料 1,774→1,785（1,747 checked）；**regress 缺口 56→55（真语法缺口
     1→0）**；golden `tests/pg_paramref_pa8_roundtrip.rs`；81 套件全绿（8G 上限）
+
+- [x] **PP14 统一 IR 发射通道接入 PG/MySQL（PA10）**（2026-12-15）
+  - 交付：dendro-ir `src/channel.rs` @ `ca5d3bc`（IR 级 `Dialect`/`Channel`/
+    `channel_of_op`/`check_channel` + `tests/channel.rs` 4 用例；parse pin 升级
+    并 re-export）；parse 侧 `src/lowering/channel.rs`（`IrLowerer` 消费
+    dendro-ir 通道定义：标准通道 `std.*` ↔ 方言通道 `pg.*`/`mysql.*`/
+    `sqlite.*` 的注册表+portability 强制校验、共享属性/类型/源 span 发射助手、
+    verify 收口）；`src/lowering/pg.rs::parse_pg_to_ssa`（标准 SELECT 子集 +
+    `SELECT DISTINCT ON` → `pg.distinct_on`）；`src/lowering/my.rs::
+    parse_my_to_ssa`（同标准 SELECT 子集 + `INSERT … ON DUPLICATE KEY UPDATE`
+    → `mysql.on_duplicate_key_update`）；`docs/ADR-unified-ir-channels.md`。
+  - 验收：`tests/unified_ir_channels.rs` 5/5 绿——7 条标准 SQL 在 pg/my/slt
+    忽略 source span 后 Module 逐项相等且全 `std.*`；方言构件落对应
+    `pg.*`/`mysql.*` Op 且不出现 `std.*` 替身；跨通道/未注册 Op 发射被拒；
+    未支持形态带位置报错。范围外构造（GROUP BY/聚合/窗口/子查询/CTE/集合
+    运算/除 MySQL upsert 外 DML/DDL/CASE/CAST 等）显式 `Unsupported`，按
+    「先注册 dendro-ir Op，再走匹配通道」扩面。

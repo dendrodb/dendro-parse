@@ -1,0 +1,92 @@
+# ADR: 独立方言解析 → 统一 IR 发射（MLIR 风格标准/方言双通道）
+
+- 状态：已接受（2026-12-15）
+- 关联：dendro-parse、dendro-ir `docs/DESIGN-ir-v2-ssa.md`、`ops/*.td`、
+  `docs/ADR-parser-layering.md`；dendro-gate `TODO SQ7`（消费侧）
+- 驱动：用户明确要求——MySQL 方言与 PG 方言的解析必须分开，但统一 emit IR，
+  类似 MLIR 的设计思路：SQL 标准的走标准通道，具体数据库系统特有的走方言通道。
+
+## 1. 决策
+
+1. **解析层按方言分开，不做语法/AST 合并。**
+   - `src/dialect/pg`（PG 16 gram.y 适配 + 动作直译，AST 镜像 parsenodes）、
+     `src/dialect/my`（TiDB parser.y 适配 + 动作直译，AST 镜像 `PT_*`/TiDB
+     `ast` 节点）、`src/dialect/slt`（SQLite lemon 移植）各自拥有词法、
+     语法、动作与方言 AST。
+   - 跨方言的“解析统一”发生在 AST **之后**的 IR 发射层，不通过改写/翻译
+     另一方言的 grammar 或 AST 来实现。
+
+2. **统一目标 IR：`dendro-ir` SSA Module。**
+   - 三个方言的 lowering 入口（`lowering::sqlite::parse_sqlite_to_ssa`、
+     `lowering::pg::parse_pg_to_ssa`、`lowering::my::parse_my_to_ssa`）都返回
+     同一 `(Module, ValueId)` 形状：单函数 `@query`，`!plan` 根，`std.return`
+     终结，入口返回前跑 `dendro_ir::verify`。
+   - 共享发射器 `lowering::channel::IrLowerer` 统一构造 Op/结果类型/属性/
+     source span；方言 lowering 只负责各自 AST 遍历与方言分支判定。
+
+3. **双通道按构件（Op 级）划分，不按整条语句划分。**
+   - **标准通道（`Channel::Standard`）**：SQL 标准构件 → `std.*` Op
+     （`portability = Standard | Portable`，定义在 dendro-ir `ops/*.td`）。
+     相同语义的标准 SQL 在 pg/my/slt 必须发射**结构一致的 `std.*` 序列与属性**
+     （忽略诊断用 source span）；`origin`/span 仅作为来源证据保留，不改变语义。
+   - **方言通道（`Channel::Dialect(dialect)`）**：数据库特有构件 →
+     `<dialect>.*` Op（`pg.*` / `mysql.*` / `sqlite.*`，
+     `portability = Dialect(<dialect>)`）。方言 Op 在 IR 中**原样保留**到
+     legalization 阶段，绝不在 lowering 时静默改写成 `std.*` 或另一方言 Op。
+   - 判定表（与 `DESIGN-ir-v2-ssa.md` §5 一致）：`SELECT/FROM/WHERE/
+     GROUP BY/HAVING/ORDER BY/LIMIT`、`INNER/LEFT JOIN`、`CASE`、`CAST`、
+     `IN/BETWEEN/LIKE`、窗口函数等属标准通道；`DISTINCT ON`/`RETURNING`
+     （PG）、`ON DUPLICATE KEY UPDATE`/索引/优化器 hint（MySQL）、
+     `INDEXED BY`/`ON CONFLICT`（SQLite）属方言通道。
+
+4. **发射期强制命名空间纪律（IR 级定义在 dendro-ir）。**
+   - 通道词汇与校验定义在 **dendro-ir**（`src/channel.rs`，pin rev
+     `ca5d3bc`）：`Dialect` / `Channel` / `channel_of_op` / `check_channel`；
+     `check_channel` 校验目标 Op 在 `dendro-ir` 注册表（`ops/*.td` /
+     `ops_gen.rs`）中存在，且命名空间/portability 与通道匹配：标准通道拒收
+     `pg.*`/`mysql.*`/`sqlite.*` 及 `Dialect` 类 Op；方言通道拒收其他
+     方言/`std.*` 及 portability 不匹配的 Op。
+   - dendro-parse 只 **re-export** 这些定义并消费（`lowering::channel`），
+     不自行定义 IR 词汇；以后需要的任何补充 IR Op/属性/类型定义一律先落
+     dendro-ir（`ops/*.td` + regen + 能力表）再升 pin，不在 parse 里私自
+     发明 Op 名/属性 schema。
+   - 未注册 Op 直接报错（提示先在 dendro-ir 注册），避免字符串属性打补丁
+     造成方言 Op 膨胀。
+   - 发射失败/未支持形态显式返回错误（带 AST 源位置），绝不静默丢弃或
+     错译；源位置写入 `Operation.span`。
+
+5. **边界：parse 管 SQL 解析与 IR 发射，gate 管 wire 与下游。**
+   - 本仓不引入 wire 协议/会话概念；dendro-gate 消费统一 IR，负责
+     legalization/target emit（SQ7 WS1）；`dendro-ir` 保持不依赖 parse/gate。
+   - 既有 SQLite lowering 继续满足标准通道约定（仅 `std.*`），不被本 ADR
+     破坏；PG/MySQL lowering 随本 ADR 接入共享通道发射器。
+
+## 2. 初始落地范围（2026-12-15）
+
+- dendro-ir 新增 `src/channel.rs`（rev `ca5d3bc`）：`Dialect`/`Channel`/
+  `channel_of_op`/`check_channel`（IR 级通道词汇 + 注册表/portability 校验，
+  `tests/channel.rs` 4 用例）；dendro-parse 升级 pin 并 re-export。
+- 新增 `lowering::channel`：消费 dendro-ir 通道定义，提供 `IrLowerer`
+  （标准/方言 Op 发射、source span 附着、verify 收口）与共享属性/类型助手。
+- 新增 `lowering::pg::parse_pg_to_ssa`：核心标准 `SELECT` 子集（字面量/列引用/
+  算术/比较/AND-OR-NOT/IS [NOT] NULL/IN/BETWEEN/LIKE/标量函数、投影与别名/
+  `*`、FROM 基表与 INNER/LEFT JOIN、WHERE、ORDER BY、LIMIT/OFFSET、DISTINCT）
+  走标准通道；`SELECT DISTINCT ON (...)` 走方言通道 `pg.distinct_on`。
+- 新增 `lowering::my::parse_my_to_ssa`：同一核心标准 `SELECT` 子集走标准
+  通道；`INSERT ... ON DUPLICATE KEY UPDATE` 走方言通道
+  `mysql.on_duplicate_key_update`（保留目标表/列、源行值与赋值表达式）。
+- `tests/unified_ir_channels.rs` 验证：同标准 SQL 在 pg/my/slt 的 IR 结构
+  逐项一致、方言构件落对应 `pg.*`/`mysql.*` Op 且不出现 `std.*` 替身、
+  跨通道/未注册 Op 被发射器拒绝、未支持形态带位置报错。
+- 范围外（显式 `Unsupported`，后续按需扩面）：GROUP BY/聚合/窗口/子查询/
+  CTE/集合运算/DML（除 MySQL 上述形态）/DDL/CASE/CAST/类型化字面量等；
+  每扩一族的流程是先在 `dendro-ir` 注册 Op，再在对应方言 lowering 走匹配通道。
+
+## 3. 后果
+
+- 解析语法与 AST 继续严格按方言演进（PG16/MySQL/TiDB 校准），互不污染；
+  上游语法差异不会泄漏到统一 IR 的 `std.*` 层。
+- IR 消费方（gate/legalizer/执行器）看到统一 `std.*` 标准面 + 显式方言 Op
+  信封；方言特有语义不会被藏进 `std.*` 的属性或文本中。
+- 新增方言特性有明确成本：标准构件进 `std`（需注册/验证），方言构件进
+  对应 `<dialect>.*` Op；禁止绕过通道检查直接拼 Op 名。
