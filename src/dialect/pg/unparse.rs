@@ -97,7 +97,7 @@ use super::ast::{
     OnConflictAction,
     OnConflictClause, OverridingKind, ParseTree, PartitionBoundSpec, PartitionElem, PartitionSpec,
     PrepareStmt, RangeFunction, RangeSubselect,
-    RangeVar, RefreshMatViewStmt, RenameStmt, ReturnStmt, RoleSpec, RoleSpecType, RowExpr,
+    RangeVar, RefreshMatViewStmt, RenameStmt, ResTarget, ReturnStmt, RoleSpec, RoleSpecType, RowExpr,
     SQLValueFunction, SQLValueFunctionOp, SelectStmt, SetOperation, SortBy, SortByDir,
     SortByNulls, SubLink, SubLinkType, TableLikeClause, TransactionCmd, TransactionStmt,
     TransactionStmtKind, TruncateStmt,
@@ -2815,6 +2815,44 @@ fn column_list_sql(cols: &[Node]) -> String {
     out
 }
 
+/// `ResTarget` 目标列的 canonical 文本：`name` + `indirection` 链
+/// （INSERT 列清单 / UPDATE SET 的 `ColId opt_indirection` 形态）。
+fn target_column_sql(rt: &ResTarget) -> Option<String> {
+    let name = rt.name.as_deref()?;
+    let mut out = ident(name, IdentCtx::Column);
+    for el in &rt.indirection {
+        match el {
+            Node::String(s) => {
+                out.push('.');
+                out.push_str(&ident(s.as_str(), IdentCtx::Column));
+            }
+            Node::AStar => out.push_str(".*"),
+            Node::AIndices(ai) => {
+                if ai.is_slice {
+                    out.push('[');
+                    if !ai.lidx.is_empty() {
+                        out.push_str(&expr_sql(&ai.lidx));
+                    }
+                    out.push(':');
+                    if !ai.uidx.is_empty() {
+                        out.push_str(&expr_sql(&ai.uidx));
+                    }
+                    out.push(']');
+                } else {
+                    if ai.lidx.is_empty() && ai.uidx.is_empty() {
+                        return None;
+                    }
+                    out.push('[');
+                    out.push_str(&expr_sql(&ai.uidx));
+                    out.push(']');
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
 /// `[WITH …] INSERT INTO relation [(cols)] [OVERRIDING …] <VALUES|SELECT|DEFAULT VALUES>
 /// [ON CONFLICT …] [RETURNING …]`。
 ///
@@ -2845,14 +2883,11 @@ fn insert_sql(n: &InsertStmt) -> String {
                 out.push_str(", ");
             }
             match col {
-                Node::ResTarget(rt) if !rt.indirection.is_empty() || rt.name.is_none() => {
-                    return "/* unsupported: INSERT column list */".to_string();
-                }
                 Node::ResTarget(rt) => {
-                    out.push_str(&ident(
-                        rt.name.as_deref().unwrap_or_default(),
-                        IdentCtx::Column,
-                    ));
+                    let Some(text) = target_column_sql(rt) else {
+                        return "/* unsupported: INSERT column list */".to_string();
+                    };
+                    out.push_str(&text);
                 }
                 _ => return "/* unsupported: INSERT column list */".to_string(),
             }
@@ -2993,7 +3028,7 @@ fn update_assignments_sql(items: &[Node]) -> String {
         let Node::ResTarget(rt) = &items[i] else {
             return "/* unsupported: UPDATE assignment */".to_string();
         };
-        if !rt.indirection.is_empty() || rt.name.is_none() {
+        if rt.name.is_none() {
             return "/* unsupported: UPDATE assignment */".to_string();
         }
         if let Node::MultiAssignRef(r) = rt.val.as_ref() {
@@ -3015,14 +3050,13 @@ fn update_assignments_sql(items: &[Node]) -> String {
                 if rj.ncolumns != r.ncolumns
                     || rj.colno != j as i32 + 1
                     || rj.source != r.source
-                    || t.name.is_none()
                 {
                     return "/* unsupported: UPDATE row assignment */".to_string();
                 }
-                names.push(ident(
-                    t.name.as_deref().unwrap_or_default(),
-                    IdentCtx::Column,
-                ));
+                let Some(name) = target_column_sql(t) else {
+                    return "/* unsupported: UPDATE row assignment */".to_string();
+                };
+                names.push(name);
             }
             out.push('(');
             out.push_str(&names.join(", "));
@@ -3033,10 +3067,10 @@ fn update_assignments_sql(items: &[Node]) -> String {
             if rt.val.is_empty() {
                 return "/* unsupported: UPDATE assignment */".to_string();
             }
-            out.push_str(&ident(
-                rt.name.as_deref().unwrap_or_default(),
-                IdentCtx::Column,
-            ));
+            let Some(name) = target_column_sql(rt) else {
+                return "/* unsupported: UPDATE assignment */".to_string();
+            };
+            out.push_str(&name);
             out.push_str(" = ");
             out.push_str(&expr_sql(&rt.val));
             i += 1;
@@ -4880,12 +4914,18 @@ fn view_sql(n: &ViewStmt) -> String {
     if !n.options.is_empty() || n.with_check_option != 0 {
         return "/* unsupported: ViewStmt clauses */".to_string();
     }
-    if n.view.alias.is_some() || n.view.relpersistence != 'p' {
+    if n.view.alias.is_some() {
         return "/* unsupported: VIEW target */".to_string();
     }
     if n.query.is_empty() {
         return "/* unsupported: VIEW without query */".to_string();
     }
+    let persistence_prefix = match n.view.relpersistence {
+        'p' => "",
+        't' => "TEMP ",
+        'u' => "UNLOGGED ",
+        _ => return "/* unsupported: VIEW target */".to_string(),
+    };
     let mut out = String::from("CREATE ");
     if n.replace {
         out.push_str("OR REPLACE ");
@@ -4898,6 +4938,7 @@ fn view_sql(n: &ViewStmt) -> String {
         let Some(query) = recursive_view_body(&n.query) else {
             return "/* unsupported: RECURSIVE VIEW shape */".to_string();
         };
+        out.push_str(persistence_prefix);
         out.push_str("RECURSIVE VIEW ");
         out.push_str(&rel_name_sql(&n.view));
         if !n.aliases.is_empty() {
@@ -4912,6 +4953,7 @@ fn view_sql(n: &ViewStmt) -> String {
         out.push_str(&stmt_sql(query));
         return out;
     }
+    out.push_str(persistence_prefix);
     out.push_str("VIEW ");
     out.push_str(&rel_name_sql(&n.view));
     if !n.aliases.is_empty() {
@@ -4970,8 +5012,9 @@ fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
     if !options.is_empty() || *on_commit != OnCommitAction::Noop || !view_query.is_empty() {
         return "/* unsupported: IntoClause clauses */".to_string();
     }
-    // CTAS 只支持永久表；MatView 的 UNLOGGED（OptNoLog）是本片语法面。
-    if rel.alias.is_some() || (!is_matview && rel.relpersistence != 'p') {
+    // CTAS 支持 OptTemp 的 TEMP/UNLOGGED/永久；MatView 的 UNLOGGED
+    // （OptNoLog）是既有语法面。
+    if rel.alias.is_some() {
         return "/* unsupported: CREATE TABLE AS target */".to_string();
     }
     if n.query.is_empty() {
@@ -4986,6 +5029,12 @@ fn create_table_as_sql(n: &CreateTableAsStmt) -> String {
         }
         out.push_str("MATERIALIZED VIEW ");
     } else {
+        match rel.relpersistence {
+            'p' => {}
+            't' => out.push_str("TEMP "),
+            'u' => out.push_str("UNLOGGED "),
+            _ => return "/* unsupported: CREATE TABLE AS target */".to_string(),
+        }
         out.push_str("TABLE ");
     }
     if n.if_not_exists {
@@ -6330,6 +6379,7 @@ fn node_prec(node: &Node) -> u8 {
 fn expr_bare(node: &Node) -> String {
     match node {
         Node::AConst(c) => aconst_sql(c),
+        Node::SetToDefault(_) => "DEFAULT".to_string(),
         Node::ColumnRef(c) => columnref_sql(c),
         Node::AExpr(e) => aexpr_sql(e),
         Node::BoolExpr(b) => boolexpr_sql(b),
@@ -10382,6 +10432,7 @@ fn node_kind(node: &Node) -> &'static str {
         Node::SelectStmt(_) => "SelectStmt",
         Node::ResTarget(_) => "ResTarget",
         Node::AConst(_) => "A_Const",
+        Node::SetToDefault(_) => "SetToDefault",
         Node::String(_) => "String",
         Node::AStar => "A_Star",
         Node::ColumnRef(_) => "ColumnRef",

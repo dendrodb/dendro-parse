@@ -2,7 +2,9 @@
 # PP2+ 兼容性加压：PG 16 官方 regress 语句抽样对齐。
 # 从真实回归测试集切分语句 → 服务器分类 → committed 快照
 # tests/corpus/pg_regress_sample.json → tests/regress_align.rs 判定零硬错位。
-# 用法：scripts/regress-sample.sh [文件名...]（缺省 9 个常用文件；FILES/PGV/REF 可覆盖）
+# 用法：scripts/regress-sample.sh [文件名...]（缺省 9 个常用文件；FILES/PGV/REF/OUT/SQLDIR 可覆盖）
+#   OUT=...    输出 JSON 路径（缺省 tests/corpus/pg_regress_sample.json）
+#   SQLDIR=... 离线验证：直接从本地目录取 regress sql（跳过 curl）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,6 +12,8 @@ PGV=${PGV:-16.11}
 PORT=${PORT:-54329}
 REF=${REF:-REL_16_16}
 FILES=${FILES:-"select insert update delete arrays join comments strings expressions"}
+OUT=${OUT:-"$ROOT/tests/corpus/pg_regress_sample.json"}
+SQLDIR=${SQLDIR:-}
 PGDIR=${PGDIR:-"$(mise where "postgres@$PGV")"}
 BINDIR="$PGDIR/bin"
 WORK=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/pg-regress-XXXX")
@@ -28,7 +32,12 @@ echo "== 拉取 regress sql（$REF）=="
 RAW="https://raw.githubusercontent.com/postgres/postgres/$REF/src/test/regress/sql"
 mkdir -p "$WORK/sql"
 for f in $FILES; do
-  curl -sf -o "$WORK/sql/$f.sql" "$RAW/$f.sql" || { echo "  $f: 下载失败（跳过）"; continue; }
+  if [ -n "$SQLDIR" ]; then
+    [ -f "$SQLDIR/$f.sql" ] || { echo "  $f: 本地文件缺失（跳过）"; continue; }
+    cp "$SQLDIR/$f.sql" "$WORK/sql/$f.sql"
+  else
+    curl -sf -o "$WORK/sql/$f.sql" "$RAW/$f.sql" || { echo "  $f: 下载失败（跳过）"; continue; }
+  fi
   echo "  $f: $(wc -l < "$WORK/sql/$f.sql") 行"
 done
 
@@ -43,7 +52,8 @@ done
 "$BINDIR/pg_isready" -h "$WORK" -p "$PORT" >/dev/null
 
 echo "== 切分 + 分类 =="
-python3 - "$WORK/sql" "$ROOT/tests/corpus/pg_regress_sample.json" "$WORK" "$PORT" "$BINDIR" "$PGV" "$REF" <<'PYEOF'
+mkdir -p "$(dirname "$OUT")"
+python3 - "$WORK/sql" "$OUT" "$WORK" "$PORT" "$BINDIR" "$PGV" "$REF" <<'PYEOF'
 import json, re, subprocess, sys, glob
 from concurrent.futures import ThreadPoolExecutor
 
@@ -51,17 +61,59 @@ sqldir, out_path, sock, port, bindir, pgv, ref = sys.argv[1:8]
 psql = [f"{bindir}/psql"]
 
 def split_statements(text):
-    """按分号切分；跳过 psql 元命令行/纯注释；容忍 $$ 美元引用内的分号。"""
+    """按分号切分；跳过 psql 元命令行/纯注释；容忍 $$ 美元引用内的分号。
+
+    块注释状态机（PG 语义：可嵌套）：遇 /* 进入/加深，遇 */ 退出/减浅，
+    注释期间（含换行后）绝不切分；单引号/双引号内的 /* 不视为注释；
+    块注释与美元引用状态跨行保持。
+    """
     stmts, buf, in_dollar = [], [], False
+    block_depth = 0
     for line in text.splitlines():
         t = line.strip()
-        if not in_dollar:
+        if block_depth == 0 and not in_dollar:
             if not t or t.startswith("\\") or t.startswith("--"):
                 continue
         buf.append(line)
+        # 行内扫描：只追踪块注释深度（忽略行注释与引号内容）。
+        i, n = 0, len(line)
+        while i < n:
+            if block_depth > 0:
+                if line.startswith("/*", i):
+                    block_depth += 1
+                    i += 2
+                elif line.startswith("*/", i):
+                    block_depth -= 1
+                    i += 2
+                else:
+                    i += 1
+                continue
+            c = line[i]
+            if c == "-" and i + 1 < n and line[i + 1] == "-":
+                break
+            if c == "/" and i + 1 < n and line[i + 1] == "*":
+                block_depth += 1
+                i += 2
+                continue
+            if c in ("'", '"'):
+                q = c
+                i += 1
+                while i < n:
+                    if line[i] == q:
+                        if i + 1 < n and line[i + 1] == q:
+                            i += 2
+                            continue
+                        i += 1
+                        break
+                    if line[i] == "\\":
+                        i += 2
+                        continue
+                    i += 1
+                continue
+            i += 1
         if t.count("$$") % 2 == 1:
             in_dollar = not in_dollar
-        if not in_dollar and t.endswith(";"):
+        if not in_dollar and block_depth == 0 and t.endswith(";"):
             s = "\n".join(buf).strip()
             s = re.sub(r"--[^\n]*", "", s)
             s = s.strip()

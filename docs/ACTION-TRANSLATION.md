@@ -3,6 +3,23 @@
 > 范围：`grammar/pg/adapted/gram_adapt.y` → fork bison `-L rust` →
 > `src/dialect/pg/parser_gen.rs` 的 **C 动作 → Rust 动作** 逐条直译。
 > 上游锁定 PG `REL_16_16`（见 `grammar/upstreams.tsv`）。
+> **第三十三片（DML/词法收尾）账本更新时间：2026-12-15**：
+> `a_expr: DEFAULT` → `SetToDefault{location}`（`Node::SetToDefault`）；
+> `insert_column_item` / `set_target` 的 `opt_indirection` 直译
+> （`ResTarget.indirection`，复用片 22 `A_Indices` 基础）；词法器/`base_yylex`
+> 补齐 `U&'…'`/`U&"…"` 解码（`str_udeescape` 镜像、默认 `\` 与 UESCAPE
+> 字符、代理对、精确错误文案/span，归约 `USCONST→SCONST`/`UIDENT→IDENT`）；
+> `CREATE [TEMP|UNLOGGED] TABLE … AS SELECT|EXECUTE` 与 `CREATE [OR REPLACE]
+> [TEMP|UNLOGGED] [RECURSIVE] VIEW` 的 `OptTemp` 转正（REL_16_16 确认
+> `CREATE OptTemp VIEW` 存在）；块注释按 scan.l 嵌套 + `scripts/regress-sample.sh`
+> 块注释切分状态机（含离线 `SQLDIR`/`OUT` 验证入口）。`parser_gen.rs`
+> 147,598 → **147,495 行**，sha256 `bf17f162…` → **`d7cb91d4…`**，
+> `TODO(adapt)` 维持 **0**（`yyerror(` 331 → **320**）；语料 1,717 → **1,759**
+> 条（checked 1,675 → **1,719**，gaps 42 → **40**）；全量门禁 79 套件全绿
+> （842 通过 / 0 失败 / 14 ignored）；PA9 帧恒定 64 KiB（select/dml_lex
+> 栈探针 `PROBE_KB=64` 全过，默认 2 MiB 线程栈照常、无 `RUST_MIN_STACK`）。
+> 详见 §4.33、§5、§6 #36、PROGRESS P1/PP13 片 33。
+>
 > **第三十二片（最终收尾）账本更新时间：2026-12-15 — `TODO(adapt)` = 0（桩 0 达成）**：
 > XMLTABLE 全族（17 臂 + `table_ref` 2 臂）/ ALTER TABLE 剩余 25 个子命令 /
 > `ALTER TABLE|INDEX|MATERIALIZED VIEW ALL IN TABLESPACE`（`AlterTableMoveAllStmt`）/
@@ -3660,17 +3677,129 @@ XMLTABLE 拒绝臂与 2 条 `column_compression` 拒绝臂转直译；
   --no-fail-fast'` 78 套件全绿（828 通过 / 0 失败 / 13 ignored；无
   RUST_MIN_STACK）。
 
-## 5. 覆盖账本（2026-12-15 第三十二片）
+## 4.33 片 33：DML/词法收尾（DEFAULT / 目标列 indirection / U& / TEMP / 切分器，PA8，2026-12-15）
 
-生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,598 行**，
-sha256 `bf17f162fed3b8a203ec3ab6eec3b296caf2700ffe2abcb437b6720c628e8630`
-（上一片 147,492 行 sha `01f57279…`；PA9 后基线 147,438 行 sha `1182d0b6…`）；
-`yyerror(` 322 → **331**（XMLTABLE 校验/内部 mode 精确拒绝 + 总兜底等）；
-其中 **0 条 `TODO(adapt)` 桩**（第三十二片 66 → **0**，57 条直译 + 9 条
-内部 parser mode 转显式拒绝；另 `table_ref` XMLTABLE 2 条旧拒绝臂与
-`column_compression` 2 条旧拒绝臂转直译）；可达静默桩维持 **0**（PA8
-「无静默桩」契约达成：所有带 C 动作的产生式均直译构造 AST 或显式
-`yyerror` 拒绝；adapted 语法内亦无 `TODO(adapt)`）。
+第三十三片按 PP2+ regress 缺口画像（`DEFAULT` 值 55 / DML 目标列 indirection
+47 / `U&` 字面量 29 / CTAS·VIEW 的 TEMP 4 / 块注释切分伪影 4）收口
+DML 与词法层；无 `TODO(adapt)` 桩增量（维持 **0**），改写 9 条旧拒绝/动作臂
+并补齐词法解码与切分器。
+
+- **`DEFAULT` → `SetToDefault`**：核对 REL_16_16 `gram.y`，`DEFAULT` 表达式仅
+  有 `a_expr: DEFAULT` 一处（`b_expr` 无 DEFAULT 产生式、`AexprConst` 亦无）；
+  动作直译 `SetToDefault *n = makeNode(SetToDefault); n->location = @1;` →
+  `Node::SetToDefault(Box<SetToDefault>)`（`ast::SetToDefault{location:i32}`，
+  Box 承载保持 `Node` 216 B / `CoreYySType` 496 B，未新增 union 成员）。
+  `actions::set_to_default(@1.first)`；INSERT `VALUES (DEFAULT, …)`、UPDATE
+  `SET a = DEFAULT`、行赋值 `SET (c,b,a) = ('bugle', b+11, DEFAULT)`、以及
+  任意 `a_expr` 语境的 `SELECT DEFAULT` 全路打通；canonical unparse 输出
+  `DEFAULT`。
+- **DML 目标列 indirection**：上游 `insert_column_item: ColId opt_indirection`
+  与 `set_target: ColId opt_indirection` 同形（`ResTarget{name=$1,
+  indirection=check_indirection($2), val=NULL, location=@1}`）。新增
+  `actions::res_target_column(frame, name_slot, indirection_slot, loc)`（校验
+  `check_indirection`，`*` 非链尾仍报上游同文案 `improper use of "*"` 锚
+  `@1`），移除 `column indirection in INSERT/UPDATE SET is not supported`
+  两道门。支持列清单/UPDATE SET 的下标 `a[1]`、切片 `a[1:5]`/`a[:3]`/
+  `b[:2][:2]`、字段链 `f3.if1`、混合链 `f4[1].if2[1]`、多级 `a[1:2][2]`；
+  行赋值 `UPDATE … SET (a[1], b[2:3]) = (1, DEFAULT)` 每个 `MultiAssignRef`
+  保留各自 `ResTarget.indirection`。canonical unparse 新增
+  `target_column_sql`（`name` + indirection 链，A_Indices 切片/下标与字段
+  `.f`/`.*` 还原），INSERT 列清单与 UPDATE 赋值列表共用；SELECT/RETURNING
+  的 `ResTarget.indirection` 仍走既有 unsupported 标记（语法不可达）。
+- **`U&'…'`/`U&"…"` 词法 + UESCAPE**：`lexer.rs` 的 `xus`/`xui` 状态继续保留
+  原始转义文本；`PgLexer::next_token`/`finish_unicode_token` 实现 parser.c
+  `base_yylex` 归约臂——前瞻 `UESCAPE Sconst`（三 token 合一，不回吐），
+  `check_uescapechar`（拒绝十六进制数字、`+`、单/双引号、空白），
+  `str_udeescape` 镜像（默认 `\` 或 UESCAPE 单字节；`\\`=字面反斜杠、
+  `\XXXX`=4 hex、`\+XXXXXX`=6 hex、UTF-16 代理对合并；`\0` 与 `>0x10FFFF`
+  → `invalid Unicode escape value`；非法/未配对代理 → `invalid Unicode escape`
+  / `invalid Unicode surrogate pair`）；随后 `USCONST→SCONST`、`UIDENT→IDENT`
+  （解码后标识符保大小写并截断 63 字节 UTF-8）。UESCAPE 第三 token 错误用
+  第三 token span；解码错误在 `token_start + 3 + in_offset` 构造**零宽 span**
+  （对应 parser.c `scanner_errposition(in - str + position + 3)`，D-45 单点
+  口径）；`UESCAPE must be followed by a simple string literal` 同样精确。
+  另修 E'' 的 scan.l 校验缺口：`\u`/`\U` 的 `\0`/`>0x10FFFF` 现在报
+  `invalid Unicode escape value`，`xeu` 状态区分 `xeunicodefail`
+  （`invalid Unicode escape`）与代理对错误（span 取匹配转义串/坏字符/EOF）。
+- **U& canonical unparse 决策**：上游 raw AST 的 `A_Const.sval` / 标识符只保存
+  **解码后的值**，不保留 `U&` 原书写（与 `pg_query` 检出结果一致）；因此
+  canonical 输出解码后的普通字符串/标识符（`SELECT U&'d\0061t\+000061'` →
+  `SELECT 'data'`；`SELECT U&"d\0061t\+000061"` → `SELECT data`；自定义
+  `UESCAPE` 同样解码；`U&` 原文形态仅在语料/测试输入侧验证）。若要保留字面
+  书写需加偏离 parsenodes 的额外字段，故不采用。
+- **TEMP/UNLOGGED CTAS 与 VIEW**：重新核对 REL_16_16 `gram.y`：
+  `ViewStmt: CREATE OptTemp VIEW …`（及 `OR REPLACE`、`RECURSIVE` 两族）
+  确实存在——第十四片「上游无 TEMP VIEW」前提有误，本片转正。`OptTemp`
+  （`'p'/'t'/'u'`）直落 `ViewStmt.view.relpersistence`（`create view_stmt` /
+  `recursive_view_stmt` 帧槽 helper）；`CreateAsStmt: CREATE OptTemp TABLE
+  … AS SelectStmt` 走新 `actions::create_table_as` 落
+  `IntoClause.rel.relpersistence`；`CREATE OptTemp TABLE … AS EXECUTE` 的
+  `execute_ctas` 同步放行并落同一字段。canonical unparse 在 CREATE 与
+  TABLE/VIEW/RECURSIVE VIEW 之间输出 `TEMP`/`UNLOGGED`（`TEMPORARY`/
+  `LOCAL TEMP`/`GLOBAL TEMP` 归一 `TEMP`）；`CREATE TEMP/UNLOGGED VIEW`、
+  `CREATE TEMP|UNLOGGED TABLE … AS SELECT|EXECUTE`、TEMP RECURSIVE VIEW 全部
+  往返同构。MatView 仍按 `OptNoLog` 只接受 `UNLOGGED`/永久；`CREATE VIEW IF
+  NOT EXISTS`、`WITH CHECK OPTION` 维持原精确拒绝。
+- **块注释嵌套 + 切分器修复**：`PgLexer::scan_comment_body` 补 `xc_depth`
+  （scan.l `<xc>{xcstart}` +1、`{xcstop}` 深度 0 结束否则 −1；`/* a /* b */
+  c */` 是一个注释），修此前实现与 scan.l 不一致的非嵌套行为并更新
+  `tests/pg_token_diff.rs`。`scripts/regress-sample.sh` 的 `split_statements`
+  改为块注释状态机（跨行保持嵌套深度、忽略引号内 `/*`、注释期间不切分），
+  并新增 `OUT`（临时输出路径）与 `SQLDIR`（离线本地 regress sql，跳过 curl）
+  覆盖入口，默认输出路径不变。离线以本地 PG16 regress 文件运行至
+  `/tmp/pg_regress_sample_temp.json`（非 committed 快照）：2,317 条，comments
+  文件由旧切分 10 行收敛为 5 行（块注释切分伪影消失、comments 0 gap）；
+  严格判定缺口 62 条按文件为 arrays 4 / insert 3 / join 1 / strings 24 /
+  update 30（其中 13 条 U& + 8 条 E'' 是词法拒绝且文案对齐 PG，因 psql 消息
+  不含 `syntax error at character` 被样本口径计入 exec-error 缺口；29 条
+  update 为 `:show_data;`/`:init_range_parted;` psql 元命令切分残留；其余为
+  已知显式拒绝面如 DROP TYPE / WITH (fillfactor) / WITH CHECK OPTION），
+  硬错位 0；valid U&/DEFAULT/indirection/TEMP 全部双接受。committed
+  `tests/corpus/pg_regress_sample.json` 按约束未改（样本条数变化属预期，
+  由 orchestrator 重生成）。
+- **动作辅助 / 帧槽 / unparse**：`actions.rs` 新增 `set_to_default`、
+  `res_target_column`、`create_table_as`、`view_stmt`，`recursive_view_stmt`
+  增加 `persistence_slot`，`execute_ctas` 去掉 TEMP 拒绝；grammar 动作全部
+  一行 helper/透传，`yyparse` 帧保持 PA9 恒定（`tests/pg_dml_lex_pa8_roundtrip.rs`
+  的 `select`/`dml_lex` 栈探针在 64 KiB 通过；默认 2 MiB 线程栈照常，无
+  `RUST_MIN_STACK`）。`unparse.rs`：`expr_bare` 加 `SetToDefault → DEFAULT`、
+  `target_column_sql` 复用 indirection 渲染、`insert_sql`/`update_assignments_sql`
+  放行目标 indirection、`view_sql`/`create_table_as_sql` 输出持久性前缀、
+  `node_kind` 加 `SetToDefault`。AST 仅新增 `SetToDefault` 一个 Box 节点族，
+  `Node` 216 B / `CoreYySType` 496 B 不变。
+- **验收**：新增 `tests/pg_dml_lex_pa8_roundtrip.rs`（14 用例 + 1 ignored
+  栈探针：DEFAULT VALUES/UPDATE/行赋值/SELECT；INSERT/UPDATE 目标下标·切片·
+  字段链·混合链与行赋值；U& 默认/自定义 UESCAPE、`\\`/`\+XXXXXX`/代理对、
+  UIDENT 解码与 63 字节截断；TEMP/UNLOGGED CTAS、CTAS-EXECUTE、VIEW/
+  RECURSIVE VIEW；非法 U& 转义/代理对/非法 UESCAPE 字符/E'' 非法 Unicode
+  错误与精确 span；畸形目标与 `improper use of "*"` span）；既有 7 个测试
+  文件更新旧拒绝断言为转正形态（`pg_token_diff` U& 期望改解码后 SCONST/
+  IDENT、注释嵌套期望更新；`pg_ddl_rest_roundtrip`/`pg_ddl_advanced_
+  roundtrip`/`pg_dml_roundtrip`/`pg_expr_pa8_roundtrip`/`pg_dml_utility_
+  pa8_roundtrip`/`pg_utility_txn_roundtrip`）；语料 +42 条（1,717 → 1,759），
+  2 条旧 gap 转 checked，checked 1,675 → **1,719**，gaps 42 → **40**；
+  `parser_gen.rs` 147,598 → **147,495 行**，sha256 `bf17f162…` →
+  **`d7cb91d4…`**，`TODO(adapt)` 维持 **0**（`yyerror(` 331 → **320**），
+  `scripts/regen.sh --check pg` 字节一致；全量门禁
+  `bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse
+  --no-fail-fast'` 79 套件全绿（842 通过 / 0 失败 / 14 ignored）。
+
+## 5. 覆盖账本（2026-12-15 第三十三片）
+
+生成器统计：上游规则 3,285 条（含 `$accept`）；`parser_gen.rs` **147,495 行**，
+sha256 `d7cb91d4858706753ba7769321518466e375ac042579ebb77b0befab5d319d08`
+（上一片 147,598 行 sha `bf17f162…`；PA9 后基线 147,438 行 sha `1182d0b6…`）；
+`yyerror(` 331 → **320**（第三十三片 9 条旧拒绝/动作臂改写：`a_expr: DEFAULT`、
+`insert_column_item` / `set_target` indirection、`CreateAsStmt` ×2、
+`ViewStmt` 普通/递归 ×4；另 `ViewStmt` 旧 check_option 内联检查随 helper 收敛）；
+其中 **0 条 `TODO(adapt)` 桩**（第三十二片 66 → **0**，本片维持 0）；
+可达静默桩维持 **0**（PA8「无静默桩」契约）。
+第三十三片不改 TODO 桩，改写 9 条旧拒绝/动作臂并补齐词法层（U& 解码 +
+`base_yylex` 归约 `USCONST→SCONST`/`UIDENT→IDENT` + `str_udeescape`/校验
+文案与 span；块注释按 scan.l `xcdepth` 嵌套），修
+`scripts/regress-sample.sh` 块注释切分器；语料 +42 条（全部 checked），
+checked 1,675 → **1,719**，gaps 42 → **40**（2 条旧 gap——`INSERT INTO t
+(a[1]) VALUES (1)` 与 `CREATE TEMP VIEW v3 AS SELECT 1`——转 checked）。
 第三十一片改写 **72 条桩转正 + 1 条拒绝臂移除（`table_ref` TABLESAMPLE）+ 10 条
 `stmt:` 门改节点门**（逐臂要点见 §4.31；分族对账——COMMENT ON 族 25：
 CommentStmt 18/object_type_any_name ×2/object_type_name_on_any_name ×1/
@@ -3863,7 +3992,9 @@ CHECK/UNIQUE/PRIMARY KEY/FOREIGN KEY 四臂改走 `processCASbits` 镜像
 （另有 1,107 条规则上游无动作，走 bison 默认 `$$ = $1`，无需翻译；
 关键字类别规则即属此类。）
 
-### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条 + 第三十二片 57 条）
+### 5.1 已翻译（464 + 第十四片 47 条 + 第十六片 45 条 + 第十七片 35 条 + 第十八片 68 条 + 第十九片 61 条 + 第二十片 240 条 + 第二十一片 83 条 + 第二十二片 50 条 + 第二十三片 96 条 + 第二十四片 146 条 + 第二十五片 79 条 + 第二十六片 70 条 + 第二十七片 163 条 + 第二十八片 64 条 + 第二十九片 93 条 + 第三十片 88 条 + 第三十一片 72 条 + 第三十二片 57 条 + 第三十三片 0 条 TODO）
+
+第三十三片无 TODO 桩转正（维持 0）；9 条旧拒绝/动作臂转直译：`a_expr: DEFAULT`、`insert_column_item`/`set_target` 的 indirection、`CreateAsStmt` ×2、`ViewStmt` 普通/递归 ×4（逐臂与词法要点见 §4.33；`Node::SetToDefault` Box 承载，未新增 union 成员，`Node` 216 B / `CoreYySType` 496 B 不变；另 lexer 补 U& 解码与块注释嵌套，`scripts/regress-sample.sh` 修块注释切分器；语料 +42 条、checked 1,675 → 1,719、gaps 42 → 40）。
 
 第三十二片 57 条 `TODO(adapt)` 桩转直译 + 9 条内部 parser mode 桩转显式精确拒绝（逐臂要点见 §4.32；`%type <defelt> xmltable_column_option_el` → `<node>`，D-42；未新增 union 成员——4 个新增节点族全 Box，`Node` 216 B / `CoreYySType` 496 B 不变；`AlterTableType` +23 变体；另 4 条旧拒绝臂（`table_ref` XMLTABLE ×2、`column_compression` ×2）转直译 + 5 处门/动作原位改写；合计 `TODO(adapt)` 66 → 0；语料 +59 条、checked 1,614 → 1,675、gaps 44 → 42）。
 
@@ -4790,9 +4921,22 @@ D-41）。
   （§4.32）；`DROP TYPE`/`DROP DOMAIN`/`DROP CONVERSION`/`DROP FOREIGN TABLE`
   等仍维持显式拒绝。
 - `unparse` 覆盖 §4.1–§4.13 子集；子集外节点输出 `/* unsupported: … */` 标记。
-- 已知词法偏差（本片未改）：双引号标识符走 `downcase_truncate`，而上游只截断
-  不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse` 重建的是
-  AST 中已折叠的名字；修复词法器需同步更新该 golden。
+- **U& 字符串/标识符（第三十三片）**：`PgLexer::next_token` 实现 parser.c
+  `base_yylex` 的 UIDENT/USCONST 归约——前瞻 `UESCAPE Sconst`（三 token 合一）
+  并调用 `str_udeescape`（默认 `\` / UESCAPE 单字符；`\XXXX`、`\+XXXXXX`、
+  `\\`、UTF-16 代理对），随后 `USCONST→SCONST`、`UIDENT→IDENT`（保大小写 +
+  63 字节截断）；错误文案/span 镜像 upstream：`invalid Unicode escape`、
+  `invalid Unicode escape value`（`\0`/`>0x10FFFF`）、`invalid Unicode
+  surrogate pair`、`invalid Unicode escape character`、`UESCAPE must be
+  followed by a simple string literal`（第三 token span）。canonical unparse
+  对 U& 输入输出**解码后的普通字符串/标识符**（上游 AST 只保留解码值，不保存
+  `U&` 原书写；见 §4.33）。块注释嵌套按 scan.l `xcdepth` 修复（`/* a /* b */
+  c */` 是一个注释）。
+- 已知词法偏差（既有，本片未改）：双引号标识符走 `downcase_truncate`，而上游
+  只截断不折叠（`tests/pg_token_diff.rs` 现按折叠口径断言）。因此 `unparse`
+  重建的是 AST 中已折叠的名字；修复词法器需同步更新该 golden。（U& UIDENT
+  解码路径按上游保留大小写；其 canonical 文本若含需引号化的非简单标识符，
+  reparse 仍落回该既有 downcase 口径。）
 
 ### 5.4 unparse 覆盖矩阵（`pg::unparse`）
 
@@ -5036,4 +5180,7 @@ bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --tes
 # 35) 第三十二片 golden（最终收尾：XMLTABLE 全族/ALTER TABLE 剩余 25 子命令/ALTER TABLE·INDEX·MATVIEW ALL IN TABLESPACE/ALTER SEQUENCE·VIEW·MATVIEW·FOREIGN TABLE 宿主/CREATE CONVERSION + 负例 span + 内部 parser mode 精确拒绝 + PA9 栈探针 64 KiB；默认 2 MiB 栈，无 RUST_MIN_STACK）
 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_final32_pa8_roundtrip'
 PROBE_CASE=xmltable PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_final32_pa8_roundtrip stack_frame_probe -- --ignored --exact'
+# 36) 第三十三片 golden（DML/词法收尾：DEFAULT→SetToDefault / INSERT·UPDATE 目标列 indirection / U& 字符串与标识符 + UESCAPE 解码与精确错误 span / TEMP·UNLOGGED CTAS 与 VIEW / TEMP RECURSIVE VIEW；PA9 栈探针 select+dml_lex 64 KiB；默认 2 MiB 栈，无 RUST_MIN_STACK）
+bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_lex_pa8_roundtrip'
+PROBE_CASE=dml_lex PROBE_KB=64 bash -c 'ulimit -v 16777216; CARGO_BUILD_JOBS=1 cargo test -p dendro-parse --test pg_dml_lex_pa8_roundtrip stack_frame_probe -- --ignored --exact'
 ```

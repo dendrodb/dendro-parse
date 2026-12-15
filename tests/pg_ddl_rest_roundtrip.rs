@@ -36,8 +36,8 @@
 //! `CHECK DEFERRABLE`、`NO INHERIT` 非 CHECK、HASH bound 缺
 //! modulus/remainder / 重复 / 未知键、非法分区策略、
 //! `ALTER SEQUENCE/VIEW/MATERIALIZED VIEW/FOREIGN TABLE` 的
-//! alter_table_cmds 形态与 `ALL IN TABLESPACE`（stmt 门）、
-//! `CREATE TEMP/UNLOGGED VIEW`（保持拒绝）。
+//! alter_table_cmds 形态与 `ALL IN TABLESPACE`（stmt 门）。
+//! `CREATE TEMP/UNLOGGED VIEW` 自第三十三片转正（OptTemp 落 relpersistence）。
 
 use dendro_parse::pg::ast::{
     Node, ObjectType, ParseTree, PartitionBoundSpec, PartitionCmd, PartitionElem, PartitionSpec,
@@ -253,10 +253,17 @@ fn temp_and_unlogged_tables() {
     assert_canonicalizes("CREATE LOCAL TEMPORARY TABLE t (a INTEGER)", "CREATE TEMP TABLE t (a INTEGER)");
     assert_canonicalizes("CREATE GLOBAL TEMPORARY TABLE t (a INTEGER)", "CREATE TEMP TABLE t (a INTEGER)");
     assert_canonicalizes("CREATE GLOBAL TEMP TABLE t (a INTEGER)", "CREATE TEMP TABLE t (a INTEGER)");
-    // 序列/表之外的 TEMP VIEW 保持拒绝。
-    let (msg, s, e) = syntax_error("CREATE TEMP VIEW v AS SELECT 1");
-    assert_eq!(msg, "CREATE TEMP/UNLOGGED VIEW is not supported");
-    assert_eq!((s, e), (7, 11));
+    // TEMP/UNLOGGED VIEW 自第三十三片转正（view.relpersistence）。
+    let tree = assert_canonical_roundtrip("CREATE TEMP VIEW v AS SELECT 1");
+    let Node::ViewStmt(v) = stmt(&tree) else {
+        panic!("expected ViewStmt");
+    };
+    assert_eq!(v.view.relpersistence, 't');
+    let tree = assert_canonical_roundtrip("CREATE UNLOGGED VIEW v AS SELECT 1");
+    let Node::ViewStmt(v) = stmt(&tree) else {
+        panic!("expected ViewStmt");
+    };
+    assert_eq!(v.view.relpersistence, 'u');
 }
 
 #[test]

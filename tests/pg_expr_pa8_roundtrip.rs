@@ -721,12 +721,10 @@ fn malformed_spans() {
     assert_eq!(msg, "unrecognized JSON encoding: utf9");
     assert_eq!(start, 55, "锚在编码名");
 
-    // 保留拒绝：INSERT/UPDATE 目标列的下标/字段装饰（check_indirection 门）。
-    let (msg, start, end) = syntax_error("INSERT INTO t (a[1]) VALUES (1)");
-    assert_eq!(msg, "column indirection in INSERT is not supported");
-    assert_eq!((start, end), (15, 16));
-    let (msg, _, _) = syntax_error("UPDATE t SET a[1] = 2");
-    assert_eq!(msg, "column indirection in UPDATE SET is not supported");
+    // INSERT/UPDATE 目标列下标自第三十三片直译（indirection 进
+    // ResTarget.indirection；check_indirection 仍拒绝非尾部 `*`）。
+    parse("INSERT INTO t (a[1]) VALUES (1)").expect("INSERT target indirection");
+    parse("UPDATE t SET a[1] = 2").expect("UPDATE target indirection");
 }
 
 #[test]

@@ -494,9 +494,6 @@ pub fn execute_ctas(
     with_data_slot: usize,
     if_not_exists: bool,
 ) -> Result<Node, (&'static str, usize)> {
-    if ival_at(frame, temp_slot) != ('p' as i64) {
-        return Err(("CREATE TEMP/UNLOGGED TABLE AS EXECUTE is not supported", temp_slot));
-    }
     // `create_as_target` 走 `<into>` 通道（Option<Box<Node>>）。
     let into = match frame[target_slot - 1].into.take() {
         Some(node) => match *node {
@@ -509,10 +506,42 @@ pub fn execute_ctas(
     ex.name = str_at(frame, name_slot);
     ex.params = list_at(frame, params_slot);
     let mut into = into;
-    into.rel.relpersistence = 'p';
+    into.rel.relpersistence = ival_at(frame, temp_slot) as u8 as char;
     into.skip_data = !bool_at(frame, with_data_slot);
     let mut n = ast::CreateTableAsStmt::default();
     n.query = Box::new(Node::ExecuteStmt(Box::new(ex)));
+    n.into = Box::new(Node::IntoClause(Box::new(into)));
+    n.objtype = ast::ObjectType::Table;
+    n.is_select_into = false;
+    n.if_not_exists = if_not_exists;
+    Ok(Node::CreateTableAsStmt(Box::new(n)))
+}
+
+/// `CreateAsStmt`（`CREATE OptTemp TABLE [IF NOT EXISTS] create_as_target
+/// AS SelectStmt opt_with_data`）两臂共用：`into.rel.relpersistence` 取
+/// `OptTemp`（`'p'/'t'/'u'`，TEMP/UNLOGGED 直译），`skip_data = !opt_with_data`。
+/// 目标非法返回 `(消息, 槽位)` 供动作侧 `yyerror + YYERROR`。
+pub fn create_table_as(
+    frame: &mut Frame,
+    persistence_slot: usize,
+    target_slot: usize,
+    query_slot: usize,
+    with_data_slot: usize,
+    if_not_exists: bool,
+) -> Result<Node, (&'static str, usize)> {
+    let persistence = ival_at(frame, persistence_slot) as u8 as char;
+    let into = match frame[target_slot - 1].into.take() {
+        Some(node) => match *node {
+            Node::IntoClause(b) => *b,
+            _ => return Err(("CREATE TABLE AS target is not supported", target_slot)),
+        },
+        None => return Err(("CREATE TABLE AS target is not supported", target_slot)),
+    };
+    let mut into = into;
+    into.rel.relpersistence = persistence;
+    into.skip_data = !bool_at(frame, with_data_slot);
+    let mut n = ast::CreateTableAsStmt::default();
+    n.query = Box::new(node_at(frame, query_slot));
     n.into = Box::new(Node::IntoClause(Box::new(into)));
     n.objtype = ast::ObjectType::Table;
     n.is_select_into = false;
@@ -1583,6 +1612,31 @@ pub fn make_column_ref(
     Ok(Node::ColumnRef(c))
 }
 
+/// `a_expr: DEFAULT`（上游 `makeNode(SetToDefault); n->location = @1`）。
+pub fn set_to_default(location: i32) -> Node {
+    Node::SetToDefault(Box::new(ast::SetToDefault { location }))
+}
+
+/// `insert_column_item: ColId opt_indirection` /
+/// `set_target: ColId opt_indirection` 共用：构造带 indirection 的
+/// `ResTarget`（上游同形；`check_indirection` 校验 `*` 只能在链尾）。
+pub fn res_target_column(
+    frame: &mut Frame,
+    name_slot: usize,
+    indirection_slot: usize,
+    location: i32,
+) -> Result<Box<ast::ResTarget>, &'static str> {
+    let name = str_at(frame, name_slot);
+    let indirection = list_at(frame, indirection_slot);
+    check_indirection(&indirection)?;
+    let mut t = Box::<ast::ResTarget>::default();
+    t.name = Some(name);
+    t.indirection = indirection;
+    t.val = Box::new(Node::Empty);
+    t.location = location;
+    Ok(t)
+}
+
 /// `c_expr: '(' a_expr ')' opt_indirection` 与
 /// `c_expr: select_with_parens indirection` 共用的包装：indirection 非空时
 /// 构造 `A_Indirection{arg, check_indirection(ind)}`，空时原样返回。
@@ -2159,18 +2213,45 @@ fn recursive_view_select(relname: &str, aliases: &[Node], query: Node) -> Node {
     Node::SelectStmt(Box::new(s))
 }
 
+/// `CREATE [OR REPLACE] [OptTemp] VIEW qname opt_column_list opt_reloptions
+/// AS SelectStmt opt_check_option`（普通视图形态；`view.relpersistence`
+/// 取 `OptTemp`：`'p'/'t'/'u'`。`opt_reloptions`/`opt_check_option` 在
+/// 规则层拒绝非空形态，故此处不接触这两个槽位）。
+pub fn view_stmt(
+    frame: &mut Frame,
+    persistence_slot: usize,
+    name_slot: usize,
+    aliases_slot: usize,
+    query_slot: usize,
+    replace: bool,
+) -> Node {
+    let mut view = range_at(frame, name_slot);
+    view.relpersistence = ival_at(frame, persistence_slot) as u8 as char;
+    let aliases = list_at(frame, aliases_slot);
+    let query = node_at(frame, query_slot);
+    let mut n = ast::ViewStmt::default();
+    n.view = *view;
+    n.aliases = aliases;
+    n.query = Box::new(query);
+    n.replace = replace;
+    n.options = Vec::new();
+    n.with_check_option = 0;
+    Node::ViewStmt(Box::new(n))
+}
+
 /// `CREATE [OR REPLACE] [OptTemp] RECURSIVE VIEW qname '(' columnList ')'
 /// opt_reloptions AS SelectStmt opt_check_option`（`makeRecursiveViewSelect`
 /// 改写 + 本镜像的 `ViewStmt.recursive` 标记，见 DEVIATIONS D-43）。
 pub fn recursive_view_stmt(
     frame: &mut Frame,
+    persistence_slot: usize,
     name_slot: usize,
     cols_slot: usize,
     query_slot: usize,
     replace: bool,
 ) -> Node {
     let mut view = range_at(frame, name_slot);
-    view.relpersistence = 'p';
+    view.relpersistence = ival_at(frame, persistence_slot) as u8 as char;
     let aliases = list_at(frame, cols_slot);
     let relname = view.relname.clone();
     let query = node_at(frame, query_slot);

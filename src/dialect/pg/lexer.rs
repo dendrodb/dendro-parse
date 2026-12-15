@@ -59,6 +59,164 @@ fn sym_by_name(name: &str) -> i32 {
         .unwrap_or_else(|| panic!("token 名 {name} 不在 yytokentype 中"))
 }
 
+/// 外部 token 码 → bison 符号名（经 YYTRANSLATE 映射到 YYTNAME 内部号）。
+fn yytok_name(sym: i32) -> &'static str {
+    if sym >= 0 && (sym as usize) < YYTRANSLATE.len() {
+        let internal = YYTRANSLATE[sym as usize] as usize;
+        YYTNAME.get(internal).copied().unwrap_or("?")
+    } else {
+        "?"
+    }
+}
+
+/// `check_uescapechar`（parser.c）：UESCAPE 字符不得为十六进制数字、
+/// `+`、单/双引号或空白（`scanner_isspace`）。
+fn check_uescapechar(escape: u8) -> bool {
+    let is_hex = escape.is_ascii_hexdigit();
+    let is_space = matches!(escape, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    !(is_hex || escape == b'+' || escape == b'\'' || escape == b'"' || is_space)
+}
+
+fn is_utf16_surrogate_first(c: u32) -> bool {
+    (0xD800..=0xDBFF).contains(&c)
+}
+
+fn is_utf16_surrogate_second(c: u32) -> bool {
+    (0xDC00..=0xDFFF).contains(&c)
+}
+
+fn hex_val(c: u8) -> u32 {
+    match c {
+        b'0'..=b'9' => (c - b'0') as u32,
+        b'a'..=b'f' => (c - b'a' + 10) as u32,
+        b'A'..=b'F' => (c - b'A' + 10) as u32,
+        _ => 0,
+    }
+}
+
+/// 上游 `str_udeescape`（parser.c）：解码 `U&'…'`/`U&"…"` 的转义内容。
+///
+/// `escape` 为转义字符（默认 `\` 或 `UESCAPE` 指定）；错误位置为
+/// `token_start + 3 + in_offset`（`3` 对应 `U&"`/`U&'` 前缀），与上游
+/// `scanner_errposition(in - str + position + 3)` 一致。返回
+/// `Err((byte_offset, message))`，文案与上游逐字一致。
+fn str_udeescape(
+    raw: &str,
+    escape: u8,
+    token_start: usize,
+) -> Result<String, (usize, &'static str)> {
+    let bytes = raw.as_bytes();
+    let at = |i: usize| -> u8 { bytes.get(i).copied().unwrap_or(0) };
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    let mut pair_first: u32 = 0;
+    while i < bytes.len() {
+        let err_off = token_start + 3 + i;
+        if bytes[i] == escape {
+            if at(i + 1) == escape {
+                if pair_first != 0 {
+                    return Err((err_off, "invalid Unicode surrogate pair"));
+                }
+                out.push(escape);
+                i += 2;
+            } else if at(i + 1).is_ascii_hexdigit()
+                && at(i + 2).is_ascii_hexdigit()
+                && at(i + 3).is_ascii_hexdigit()
+                && at(i + 4).is_ascii_hexdigit()
+            {
+                let mut cp = (hex_val(at(i + 1)) << 12)
+                    | (hex_val(at(i + 2)) << 8)
+                    | (hex_val(at(i + 3)) << 4)
+                    | hex_val(at(i + 4));
+                if cp == 0 || cp > 0x10FFFF {
+                    return Err((err_off, "invalid Unicode escape value"));
+                }
+                if pair_first != 0 {
+                    if is_utf16_surrogate_second(cp) {
+                        cp = 0x10000 + ((pair_first - 0xD800) << 10) + (cp - 0xDC00);
+                        pair_first = 0;
+                    } else {
+                        return Err((err_off, "invalid Unicode surrogate pair"));
+                    }
+                } else if is_utf16_surrogate_second(cp) {
+                    return Err((err_off, "invalid Unicode surrogate pair"));
+                }
+                if is_utf16_surrogate_first(cp) {
+                    pair_first = cp;
+                } else {
+                    let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
+                    let mut buf = [0u8; 4];
+                    out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                }
+                i += 5;
+            } else if at(i + 1) == b'+'
+                && at(i + 2).is_ascii_hexdigit()
+                && at(i + 3).is_ascii_hexdigit()
+                && at(i + 4).is_ascii_hexdigit()
+                && at(i + 5).is_ascii_hexdigit()
+                && at(i + 6).is_ascii_hexdigit()
+                && at(i + 7).is_ascii_hexdigit()
+            {
+                let mut cp = (hex_val(at(i + 2)) << 20)
+                    | (hex_val(at(i + 3)) << 16)
+                    | (hex_val(at(i + 4)) << 12)
+                    | (hex_val(at(i + 5)) << 8)
+                    | (hex_val(at(i + 6)) << 4)
+                    | hex_val(at(i + 7));
+                if cp == 0 || cp > 0x10FFFF {
+                    return Err((err_off, "invalid Unicode escape value"));
+                }
+                if pair_first != 0 {
+                    if is_utf16_surrogate_second(cp) {
+                        cp = 0x10000 + ((pair_first - 0xD800) << 10) + (cp - 0xDC00);
+                        pair_first = 0;
+                    } else {
+                        return Err((err_off, "invalid Unicode surrogate pair"));
+                    }
+                } else if is_utf16_surrogate_second(cp) {
+                    return Err((err_off, "invalid Unicode surrogate pair"));
+                }
+                if is_utf16_surrogate_first(cp) {
+                    pair_first = cp;
+                } else {
+                    let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
+                    let mut buf = [0u8; 4];
+                    out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                }
+                i += 8;
+            } else {
+                return Err((err_off, "invalid Unicode escape"));
+            }
+        } else {
+            if pair_first != 0 {
+                return Err((err_off, "invalid Unicode surrogate pair"));
+            }
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    if pair_first != 0 {
+        return Err((
+            token_start + 3 + bytes.len(),
+            "invalid Unicode surrogate pair",
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+/// `truncate_identifier(ident, len, true)` 镜像：按 63 字节上限截断，
+/// 不切断 UTF-8 字符。
+fn truncate_ident_utf8(s: String) -> String {
+    if s.len() < 64 {
+        return s;
+    }
+    let mut end = 63usize;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
 fn keyword_map() -> &'static HashMap<&'static str, i32> {
     static KW: OnceLock<HashMap<&'static str, i32>> = OnceLock::new();
     KW.get_or_init(|| {
@@ -133,6 +291,8 @@ pub struct PgLexer<'a> {
     dolq: Vec<u8>,
     /// xe 的 UTF-16 代理对首半
     utf16_first: Option<u32>,
+    /// xc 注释嵌套深度（scan.l `xcdepth`）
+    xc_depth: usize,
     /// base_yylex 前瞻 token
     lookahead: Option<PgToken>,
     /// UIDENT/USCONST+UESCAPE 情形：前瞻 token 已消费（不回吐）
@@ -155,6 +315,7 @@ impl<'a> PgLexer<'a> {
             lit: Vec::new(),
             dolq: Vec::new(),
             utf16_first: None,
+            xc_depth: 0,
             lookahead: None,
             swallow_lookahead: false,
             uescape: None,
@@ -226,9 +387,13 @@ impl<'a> PgLexer<'a> {
                 "?"
             }
         };
+        let cur_kind = cur_name(cur.sym);
+        if cur_kind == "UIDENT" || cur_kind == "USCONST" {
+            return Some(self.finish_unicode_token(cur, cur_kind));
+        }
         let needs_lookahead = matches!(
-            cur_name(cur.sym),
-            "FORMAT" | "NOT" | "NULLS_P" | "WITH" | "WITHOUT" | "UIDENT" | "USCONST"
+            cur_kind,
+            "FORMAT" | "NOT" | "NULLS_P" | "WITH" | "WITHOUT"
         );
         if !needs_lookahead {
             return Some(cur);
@@ -255,42 +420,6 @@ impl<'a> PgLexer<'a> {
             "NULLS_P" if matches!(nxt_name, "FIRST_P" | "LAST_P") => Some("NULLS_LA"),
             "WITH" if matches!(nxt_name, "TIME" | "ORDINALITY") => Some("WITH_LA"),
             "WITHOUT" if nxt_name == "TIME" => Some("WITHOUT_LA"),
-            "UIDENT" | "USCONST" if nxt_name == "UESCAPE" => {
-                // base_yylex（parser.c:255-296）：UESCAPE 与随后的 SCONST 一并
-                // 消费（三 token 合一，不回吐）；escape 字符记录在 self.uescape
-                // 供语法层 str_udeescape 使用。第三 token 必须 SCONST 且单字符
-                // 合法转义符，否则响亮报错（错误位置指向第三 token）。
-                let third = self.core_next();
-                match third {
-                    Some(t) if cur_name(t.sym) == "SCONST" => {
-                        let esc = t.sval.clone().unwrap_or_default();
-                        let mut cs = esc.chars();
-                        let c0 = cs.next();
-                        let ok = matches!(c0, Some(c) if c.is_ascii_graphic() || c == ' ')
-                            && cs.count() == 0;
-                        if !ok {
-                            self.err = Some(ParseError::syntax(
-                                t.span(self.src_str),
-                                "invalid Unicode escape character",
-                            ));
-                        }
-                        self.uescape = c0;
-                    }
-                    Some(t) => {
-                        self.err = Some(ParseError::syntax(
-                            t.span(self.src_str),
-                            "UESCAPE must be followed by a simple string literal",
-                        ));
-                    }
-                    None => {
-                        self.err = Some(ParseError::syntax(
-                            cur.span(self.src_str),
-                            "UESCAPE must be followed by a simple string literal",
-                        ));
-                    }
-                }
-                return Some(cur);
-            }
             _ => None,
         };
         if let Some(la) = la {
@@ -301,6 +430,87 @@ impl<'a> PgLexer<'a> {
         }
         self.lookahead = Some(nxt);
         Some(cur)
+    }
+
+    /// `base_yylex` 的 UIDENT/USCONST 归约臂（parser.c）：
+    /// 前瞻 `UESCAPE Sconst`（三 token 合一），调用 `str_udeescape` 解码，
+    /// 再归约为 `IDENT`（标识符，保大小写 + 63 字节截断）或 `SCONST`。
+    /// 第三 token 校验失败/解码错误均以 `LEX_ILLEGAL` + `err` 响亮返回。
+    fn finish_unicode_token(&mut self, mut cur: PgToken, kind: &'static str) -> PgToken {
+        let nxt = match self.core_next() {
+            Some(t) => t,
+            None => PgToken {
+                sym: sym_by_name("YYEOF"),
+                start: self.pos,
+                end: self.pos,
+                sval: None,
+                ival: None,
+                keyword: None,
+            },
+        };
+        let mut escape = b'\\';
+        if yytok_name(nxt.sym) == "UESCAPE" {
+            let third = self.core_next();
+            match third {
+                Some(t) if yytok_name(t.sym) == "SCONST" => {
+                    let esc = t.sval.clone().unwrap_or_default();
+                    let bytes = esc.as_bytes();
+                    if bytes.len() != 1 || !check_uescapechar(bytes[0]) {
+                        let span = t.span(self.src_str);
+                        self.err = Some(ParseError::syntax(
+                            span,
+                            "invalid Unicode escape character",
+                        ));
+                        return self.tok(LEX_ILLEGAL, span.start.offset, span.end.offset);
+                    }
+                    escape = bytes[0];
+                    self.uescape = Some(escape as char);
+                }
+                Some(t) if t.sym == LEX_ILLEGAL => return t,
+                Some(t) => {
+                    let span = t.span(self.src_str);
+                    self.err = Some(ParseError::syntax(
+                        span,
+                        "UESCAPE must be followed by a simple string literal",
+                    ));
+                    return self.tok(LEX_ILLEGAL, span.start.offset, span.end.offset);
+                }
+                None => {
+                    let off = self.pos;
+                    self.err = Some(ParseError::syntax(
+                        Span::from_offsets(self.src_str, off, off),
+                        "UESCAPE must be followed by a simple string literal",
+                    ));
+                    return self.tok(LEX_ILLEGAL, off, off);
+                }
+            }
+        } else if nxt.sym != LEX_ILLEGAL {
+            self.lookahead = Some(nxt);
+        } else {
+            // 下一 token 词法错误：保留 err，让流在下一轮返回该 error token。
+            self.lookahead = Some(nxt);
+        }
+        let raw = cur.sval.take().unwrap_or_default();
+        match str_udeescape(&raw, escape, cur.start) {
+            Ok(decoded) => {
+                if kind == "UIDENT" {
+                    cur.sym = sym_by_name("IDENT");
+                    cur.sval = Some(truncate_ident_utf8(decoded));
+                } else {
+                    cur.sym = sym_by_name("SCONST");
+                    cur.sval = Some(decoded);
+                }
+                cur
+            }
+            Err((off, msg)) => {
+                let off = off.min(self.src_str.len());
+                self.err = Some(ParseError::syntax(
+                    Span::from_offsets(self.src_str, off, off),
+                    msg,
+                ));
+                self.tok(LEX_ILLEGAL, off, off)
+            }
+        }
     }
 
     /// core_yylex：主循环（状态机分派）。
@@ -377,6 +587,7 @@ impl<'a> PgLexer<'a> {
         // /* 块注释（xcstart：/* + op_chars* 后回退 2）
         if c == b'/' && self.b(start + 1) == b'*' {
             self.st = St::Xc;
+            self.xc_depth = 0;
             self.pos += 2;
             return None;
         }
@@ -848,14 +1059,22 @@ impl<'a> PgLexer<'a> {
                 return Some(self.tok(LEX_ILLEGAL, self.pos, self.pos));
             }
             if self.b(self.pos) == b'/' && self.b(self.pos + 1) == b'*' {
-                // 嵌套开始（必须先于 */ 检查：/* 的第二字节会被误判为 */）
+                // scan.l `<xc>{xcstart}`：嵌套开始，深度 +1
+                // （必须先于 */ 检查：/* 的第二字节会被误判为 */）
+                self.xc_depth += 1;
                 self.pos += 2;
                 continue;
             }
             if self.b(self.pos) == b'*' && self.b(self.pos + 1) == b'/' {
+                // scan.l `<xc>{xcstop}`：深度 <= 0 时结束，否则 -1
+                if self.xc_depth == 0 {
+                    self.pos += 2;
+                    self.st = St::Initial;
+                    return None;
+                }
+                self.xc_depth -= 1;
                 self.pos += 2;
-                self.st = St::Initial;
-                return None;
+                continue;
             }
             self.pos += 1;
         }
@@ -1062,6 +1281,13 @@ impl<'a> PgLexer<'a> {
                                 "invalid Unicode escape",
                             ));
                         }
+                        if v == 0 || v > 0x10FFFF {
+                            return Some(self.err_tok(
+                                self.pos,
+                                p,
+                                "invalid Unicode escape value",
+                            ));
+                        }
                         if (0xD800..=0xDBFF).contains(&v) {
                             self.utf16_first = Some(v);
                             self.st = St::Xeu;
@@ -1101,7 +1327,8 @@ impl<'a> PgLexer<'a> {
                 }
             }
             St::Xeu => {
-                // 代理对后半：\uXXXX / \UXXXXXXXX
+                // 代理对后半（scan.l `<xeu>{xeunicode}` / {xeunicodefail} /
+                // `<xeu>.`）：
                 let c = self.b(self.pos);
                 if c == b'\\' && matches!(self.b(self.pos + 1), b'u' | b'U') {
                     let want = if self.b(self.pos + 1) == b'u' { 4usize } else { 8usize };
@@ -1114,11 +1341,19 @@ impl<'a> PgLexer<'a> {
                         p += 1;
                         n += 1;
                     }
-                    let hi = self.utf16_first.take().unwrap_or(0xD800);
-                    if n != want || !(0xDC00..=0xDFFF).contains(&lo) {
+                    if n != want {
+                        // {xeunicodefail}：`\u` + 最多 3/7 个 hex → invalid escape
                         return Some(self.err_tok(
                             self.pos,
-                            p.max(self.pos + 1),
+                            p.max(self.pos + 2),
+                            "invalid Unicode escape",
+                        ));
+                    }
+                    let hi = self.utf16_first.take().unwrap_or(0xD800);
+                    if !(0xDC00..=0xDFFF).contains(&lo) {
+                        return Some(self.err_tok(
+                            self.pos,
+                            p,
                             "invalid Unicode surrogate pair",
                         ));
                     }
@@ -1130,11 +1365,14 @@ impl<'a> PgLexer<'a> {
                     self.st = St::Xe;
                     return None;
                 }
+                // `<xeu>.` / `\n` / `<<EOF>>`：错误位置为当前字符（EOF 零宽）。
+                let end = if self.eof() { self.pos } else { self.pos + 1 };
                 self.err = Some(ParseError::syntax(
-                    Span::from_offsets(self.src_str, self.pos, self.pos),
+                    Span::from_offsets(self.src_str, self.pos, end),
                     "invalid Unicode surrogate pair",
                 ));
-                Some(self.tok(LEX_ILLEGAL, self.pos, self.pos))
+                self.st = St::Initial;
+                Some(self.tok(LEX_ILLEGAL, self.pos, end))
             }
             St::Xdolq => {
                 loop {
