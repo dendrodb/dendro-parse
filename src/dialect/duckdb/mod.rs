@@ -186,5 +186,5 @@ pub fn is_keyword_word(word: &str) -> bool {
     dendro_peg_rust_parser::grammar_spec()
         .literals
         .iter()
-        .any(|entry| entry.is_keyword() && entry.text.eq_ignore_ascii_case(&lower))
+        .any(|entry| entry.flags != 0 && entry.text.eq_ignore_ascii_case(&lower))
 }
