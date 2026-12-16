@@ -172,3 +172,14 @@
     `silent_loss=0`（`reports/e2e/*.json`）。
   - 明确遗留：上层 lowering 仅覆盖已登记核心子集，其他语法显式
     `Unsupported`/0A000（带 span）；AST/IR/wire 版本字段仍待 S6/PA? 治理。
+
+- [x] **PA12 SLT(Duck) parse-tree bridge：DuckDB 语法 → 统一 IR**（2026-12-17 达成）
+  - 结构：dendro-peg 生成解析器暴露 parse tree（不修改 vendor grammar）→
+    dendro-parse `dialect::duckdb` + `lowering::duckdb` → dendro-ir `duckdb.*`
+    dialect channel；SQLite 兼容 SQL 继续走语义 `std.*` lowering。
+  - 信息完整性：注释/`/*+` 提示进 `duckdb.trivia` anchor；DuckDB 扩展语法用
+    `duckdb.option` feature 标记 + 结构化 `duckdb.rule`/`duckdb.token` 树；
+    不存 raw SQL；未接受语法显式 parse error。
+  - 证据：`tests/duckdb_lowering.rs`；gate `slt_duck_duckdb_smoke` 156/156、
+    `slt_duck_sqlite_superset_smoke` 45/45、`slt_oracle` 227/274；全 0 silent
+    loss；DuckDB/SQLite 目标 oracle 16/16 + 5/5。

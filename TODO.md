@@ -1074,3 +1074,24 @@
     ON DUPLICATE KEY UPDATE）；DDL、除 MySQL upsert 外 DML、子查询/窗口/
     锁定等未覆盖构造统一返回带 span 的 `Unsupported`/0A000；DuckDB 专有语法
     在 SLT 侧为 parser boundary/显式 Unsupported。
+
+- [x] **PP18 SLT(Duck) DuckDB parse-tree bridge 与统一 IR lowering**（2026-12-17）
+  - 依赖：`dendro-peg@27dbd1b` 暴露 `parse_sql_tree`/`parse_sql_tree_sqlite`
+    （`ParseTree { normalized_sql, tokens, nodes, root }`；不改 vendor grammar）；
+    `dendro-ir` pin `@684b653`（新增 `duckdb.*` 14 ops / `Dialect::Duckdb`）。
+  - 交付：
+    * `src/dialect/duckdb/mod.rs`：DuckDB/SQLite 双 profile parse tree 入口、
+      注释/trivia 扫描（line/block/nested/hint/`/*+`；跳过字符串/引号标识符/
+      dollar-quote）、`is_keyword_word`。
+    * `src/lowering/duckdb.rs`：`parse_duckdb_to_ssa`（SQLite 兼容 SQL 仍走语义
+      SQLite lowering 保留 `std.*`；DuckDB 语法走 parse tree bridge）：
+      grammar rule → `duckdb.rule`、token 词素 → `duckdb.token`、DuckDB 扩展
+      识别为 `duckdb.option` feature、注释 → `duckdb.trivia`（token 序号锚定，
+      `before_token`）；无整句 raw SQL 回放；SQLite profile fallback；错误带
+      offset/显式 parse error。
+  - 测试：`tests/duckdb_lowering.rs` 7 例（标准通道保持、DuckDB 扩展 feature、
+    注释 trivia、scanner 边界、keyword helper、非法/不支持负例）+
+    duckdb_feature_smoke 156/156 lower+verify；全量 parse 套件零失败。
+  - 遗留显式边界：`slt_oracle` 47 条 parse_error 为截断快照（~11）或
+    `BRANCH/DECLARE/GRANT/REVOKE/FOR SYSTEM_TIME/WITH MATERIALIZED` 等不在
+    vendor DuckDB v2.0.1/SQLite 语法的 dendro 扩展；未静默。

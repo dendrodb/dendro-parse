@@ -6,6 +6,15 @@ Dendro grammar-owned SQL parsers——基于上游规范语法（pg | mysql | sq
 
 维护（生成物 vs 手写物、上游升级 SOP、门禁）：见 `docs/MAINTENANCE.md`。
 
+## DuckDB / SLT(Duck) 桥接
+
+`dialect::duckdb` + `lowering::duckdb` 通过 dendro-peg 生成 PEG parser 暴露的
+`parse_sql_tree` API（不改 vendor grammar）把 DuckDB 语法降为 `dendro-ir`：
+SQLite 兼容 SQL 仍走语义 `std.*`，DuckDB 专有语法走 `duckdb.*` 方言 IR
+（`rule`/`token`/`option`/`trivia`，无 raw SQL 回放）；注释/`/*+` 提示由
+trivia scanner 结构化保留。入口 `dendro_parse::lowering::duckdb::parse_duckdb_to_ssa`。
+详见 `TODO.md` PP18 与 `docs/ADR-unified-ir-channels.md` §5。
+
 ## 统一 IR 与 Phase-1 e2e
 
 三方解析保持分离（`dialect::{pg,my,slt}`），统一降到 `dendro-ir` SSA：

@@ -3555,3 +3555,21 @@ SQLite 通过 parse 库直接支持（无 wire 形式、不走网关）；参考
   零失败；dendro-gate 全量套件与 e2e 报告校验通过（8G 内存上限）。
 - **遗留边界**：仅核心已登记子集可重构；其余构造均显式 Unsupported/
   parse_error（DDL、一般 DML、子查询/窗口等），不静默丢弃。
+
+### PP18 SLT(Duck) DuckDB parse-tree bridge（2026-12-17）
+
+- **依赖 pump**：pin dendro-ir `684b653`（duckdb.* ops）；新增
+  `dendro-peg-rust-parser@27dbd1b`（parse tree API）。
+- **入口**：`dialect::duckdb::{parse_tree, parse_tree_with_trivia, scan_comments,
+  is_keyword_word}` 支持 DuckDB/SQLite profile；注释扫描含嵌套 block、`/*+`
+  hint、字符串/引号标识符/dollar-quote 跳过。
+- **lowering**：`lowering::duckdb::parse_duckdb_to_ssa` 优先 SQLite 语义 lowering
+  （std.*），否则 DuckDB parse tree → `duckdb.rule`/`duckdb.token`/`duckdb.option`
+  feature/`duckdb.trivia`（before_token anchor），SQLite profile tree fallback；
+  全部模块 `dendro_ir::verify`。
+- **测试**：`tests/duckdb_lowering.rs` 7 例全绿；DuckDB feature smoke 156/156
+  lower+verify；parse 全量套件零失败。
+- **e2e（gate 消费）**：DuckDB smoke 156/156、SQLite-superset smoke 45/45、
+  slt_oracle 227/274 supported（47 parse_error 显式：截断快照或 dendro 扩展
+  管理语法，不在 vendor DuckDB/SQLite grammar），全部 silent_loss=0；
+  target oracle 语义对比 DuckDB 16/16 + SQLite 5/5。

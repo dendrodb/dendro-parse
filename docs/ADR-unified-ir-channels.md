@@ -137,3 +137,27 @@
 - 验证：`tests/parse_trivia.rs`、`tests/ir_e2e_reconstruct.rs`（gate）、
   `tests/pipeline.rs`（same-dialect comments/hints）、gate 语料报告
   `reports/e2e/*.json`（9 份，全 0 silent loss）。
+
+## 5. DuckDB 方言通道与 SLT(Duck) parse-tree bridge（2026-12-17）
+
+- `dendro-ir` `@684b653` 注册 `ops/duckdb.td`（`duckdb.rule`/`token`/`trivia`/
+  `qualify`/`pivot`/`unpivot`/`star`/`option`/`try_cast`/`interval`/
+  `list_literal`/`struct_literal`/`map_literal`/`lambda`）并把 `duckdb` 加入
+  `Dialect` / 能力表 `duckdb-2.0.1`（native）。
+- `dendro-peg@27dbd1b` 生成解析器新增 `parse_sql_tree`/`parse_sql_tree_sqlite`，
+  返回 normalized SQL + tokens + PEG nodes/root；不修改 vendor grammar 或
+  accept/reject 行为。
+- `dendro-parse`：`dialect::duckdb`（双 profile parse + trivia scanner）与
+  `lowering::duckdb::parse_duckdb_to_ssa`：
+  1. 先尝试 SQLite 语义 lowering（标准 SQL 保持 `std.*`）；
+  2. DuckDB 语法走 parse tree → `duckdb.rule`（grammar rule）/`duckdb.token`
+     （kind+text 词素）/`duckdb.option`（feature 标记）/`duckdb.trivia`
+     （kind+text+before_token 锚点）的 dialect channel IR；
+  3. 再回退 SQLite-superset profile parse tree（SQLite 专有语法）；
+  4. 全部失败返回带 offset 的显式 parse error。
+- 反作弊：IR 仅含 rule 名、token 词素与结构化节点/属性，不存 raw SQL 字符串；
+  gate `emit_ir.rs` 通过遍历树节点与 token 顺序、按 trivia anchor 还原 SQL。
+- 验证：parse `tests/duckdb_lowering.rs` + smoke 156/156；gate e2e 报告
+  DuckDB smoke 156/156 / SQLite-superset smoke 45/45 / slt_oracle 227/274
+  supported（47 parse_error 归类），全 0 silent_loss；真实 CLI oracle 语义
+  对比 DuckDB 16/16 + SQLite 5/5。
