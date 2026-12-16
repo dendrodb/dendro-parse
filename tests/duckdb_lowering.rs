@@ -116,3 +116,16 @@ fn duckdb_feature_smoke_lowers_and_verifies() {
     assert_eq!(total, 156);
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }
+
+#[test]
+fn sqlite_profile_tree_bridge_lowers_sqlite_specific_syntax() {
+    let sql = "CREATE TABLE t(a INTEGER PRIMARY KEY AUTOINCREMENT) WITHOUT ROWID";
+    let (module, _root) = parse_duckdb_tree_to_ssa(sql, DuckDbProfile::Sqlite)
+        .expect("sqlite profile tree should parse and lower");
+    verify(&module).expect("verify");
+    assert!(module.ops.iter().any(|op| op.name == "duckdb.rule"));
+    assert!(module.ops.iter().any(|op| op.name == "duckdb.token"));
+    // Auto path falls back to the sqlite profile when DuckDB profile rejects.
+    let (auto, _) = parse_duckdb_to_ssa(sql).expect("auto fallback lower");
+    verify(&auto).expect("verify auto");
+}
