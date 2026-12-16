@@ -255,6 +255,23 @@ impl IrLowerer {
         self.standard_expr("std.not", vec![arg], Attrs::new(), Type::Bool, span)
     }
 
+    /// Wrap `value` with a type-preserving `std.comment` node.
+    pub fn comment(
+        &mut self,
+        value: ValueId,
+        kind: &str,
+        text: &str,
+        placement: &str,
+        span: Option<Span>,
+    ) -> Result<ValueId, String> {
+        let ty = self.module.value_type(value).clone();
+        let mut attrs = Attrs::new();
+        put_str(&mut attrs, "kind", kind);
+        put_str(&mut attrs, "text", text);
+        put_str(&mut attrs, "placement", placement);
+        self.standard_expr("std.comment", vec![value], attrs, ty, span)
+    }
+
     pub fn is_null(
         &mut self,
         arg: ValueId,

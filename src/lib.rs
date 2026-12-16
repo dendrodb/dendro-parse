@@ -36,6 +36,7 @@
 pub mod error;
 pub mod limits;
 pub mod span;
+pub mod trivia;
 
 pub mod dialect;
 pub mod lowering;
@@ -56,3 +57,4 @@ pub use dialect::pg;
 pub use dialect::slt;
 pub use error::ParseError;
 pub use span::Span;
+pub use trivia::{Comment, CommentKind};

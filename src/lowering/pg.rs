@@ -11,6 +11,7 @@ use dendro_ir::{Module, Span as IrSpan, ValueId};
 use super::channel::{
     expr_type, put_bool, put_len, put_str, put_strings, short_str, Attrs, Dialect, IrLowerer,
 };
+use super::trivia::split_root_comments;
 use crate::dialect::pg::ast::{
     AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, ColumnRef, FuncCall, JoinExpr, JoinType,
     Node, NullTest, NullTestType, RangeVar, SelectStmt, SetOperation, SortByDir, SortByNulls,
@@ -23,7 +24,8 @@ use crate::span::Span;
 /// through the `std.*` channel; `SELECT DISTINCT ON (...)` is emitted through
 /// the `pg.*` dialect channel (`pg.distinct_on`).
 pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
-    let tree = crate::dialect::pg::parse(sql).map_err(|err| format!("PG parse error: {err}"))?;
+    let (tree, comments) = crate::dialect::pg::bison_glue::parse_with_trivia(sql)
+        .map_err(|err| format!("PG parse error: {err}"))?;
     let stmt_node = match tree.stmts.as_slice() {
         [Node::RawStmt(raw)] => raw.stmt.as_ref(),
         [node] => node,
@@ -54,6 +56,7 @@ pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
         input: None,
     };
     let root = lower.lower_select(stmt)?;
+    let root = lower.wrap_root_comments(root, &comments)?;
     lower.ir.finish(root)
 }
 
@@ -69,6 +72,41 @@ impl<'a> Lowerer<'a> {
         self.input.ok_or_else(|| {
             "internal error: PG column reference lowered without a relation input".to_string()
         })
+    }
+
+    fn wrap_root_comments(
+        &mut self,
+        mut root: ValueId,
+        comments: &[crate::trivia::Comment],
+    ) -> Result<ValueId, String> {
+        let split = split_root_comments(self.sql, comments)?;
+        for comment in split.leading.iter().rev() {
+            let span = Some(IrSpan {
+                start: comment.span.start.offset.min(self.sql.len()) as u32,
+                end: comment.span.end.offset.min(self.sql.len()) as u32,
+            });
+            root = self.ir.comment(
+                root,
+                comment.kind.as_str(),
+                &comment.text,
+                "before",
+                span,
+            )?;
+        }
+        for comment in &split.trailing {
+            let span = Some(IrSpan {
+                start: comment.span.start.offset.min(self.sql.len()) as u32,
+                end: comment.span.end.offset.min(self.sql.len()) as u32,
+            });
+            root = self.ir.comment(
+                root,
+                comment.kind.as_str(),
+                &comment.text,
+                "after",
+                span,
+            )?;
+        }
+        Ok(root)
     }
 
     fn raw_span(&self, offset: usize) -> Span {

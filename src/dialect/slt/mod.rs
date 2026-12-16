@@ -29,6 +29,11 @@ use lexer::{Lexer, LEX_ILLEGAL};
 /// 铁律：词法非法 token / 语法错误 / 未翻译动作（Unsupported）全部响亮返回，
 /// 带源码位置；绝不静默错译。
 pub fn parse(src: &str) -> Result<ast::Batch, ParseError> {
+    parse_with_trivia(src).map(|(batch, _)| batch)
+}
+
+/// Parse SQLite SQL and also return the ordered source comments.
+pub fn parse_with_trivia(src: &str) -> Result<(ast::Batch, Vec<crate::trivia::Comment>), ParseError> {
     // ARCH PA5：入口预算（长度/嵌套上限），超限可识别拒绝。
     crate::limits::check(src)?;
     let mut lx = Lexer::new(src);
@@ -42,21 +47,25 @@ pub fn parse(src: &str) -> Result<ast::Batch, ParseError> {
         }
         toks.push(Token { sym: t.sym, start: t.start, end: t.end });
     }
-    match Engine::new(src).run(&toks)? {
-        Val::Batch(b) => Ok(b),
+    let trivia = lx.take_trivia();
+    let batch = match Engine::new(src).run(&toks)? {
+        Val::Batch(b) => b,
         Val::Cmd(c) => {
             let mut b = ast::Batch::default();
             b.stmts.push(*c);
-            Ok(b)
+            b
         }
         Val::Select(s) => {
             let mut b = ast::Batch::default();
             b.stmts.push(ast::SltCmd::Select(s));
-            Ok(b)
+            b
         }
-        other => Err(ParseError::syntax(
-            Span::from_offsets(src, src.len(), src.len()),
-            format!("解析根值形态异常: {other:?}"),
-        )),
-    }
+        other => {
+            return Err(ParseError::syntax(
+                Span::from_offsets(src, src.len(), src.len()),
+                format!("解析根值形态异常: {other:?}"),
+            ))
+        }
+    };
+    Ok((batch, trivia))
 }

@@ -14,6 +14,7 @@
 
 use super::keywords_gen::KEYWORDS;
 use super::tables_gen::{YY_TOKEN_NAME, YY_FALLBACK};
+use crate::trivia::{Comment, CommentKind};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -601,14 +602,22 @@ fn analyze_filter_keyword(z: &[u8], last_token: i32) -> i32 {
 
 pub struct Lexer<'a> {
     src: &'a [u8],
+    src_str: &'a str,
     pos: usize,
     /// 上一产出 token 的符号号（EOF 注入协议用；-1=尚未产出）
     last: i32,
+    /// 跳过的注释（按源顺序；parse_with_trivia 返回）。
+    trivia: Vec<Comment>,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(src: &'a str) -> Lexer<'a> {
-        Lexer { src: src.as_bytes(), pos: 0, last: -1 }
+        Lexer { src: src.as_bytes(), src_str: src, pos: 0, last: -1, trivia: Vec::new() }
+    }
+
+    /// 取走按源顺序记录的注释。
+    pub fn take_trivia(&mut self) -> Vec<Comment> {
+        std::mem::take(&mut self.trivia)
     }
 
     /// 下一有效 token（跳过空白/注释，应用 WINDOW/OVER/FILTER 分析与 EOF 注入）。
@@ -630,6 +639,21 @@ impl<'a> Lexer<'a> {
             }
             let (n, mut ty) = get_token(&self.src[self.pos..]);
             if ty == LEX_SPACE || ty == LEX_COMMENT {
+                if ty == LEX_COMMENT {
+                    let start = self.pos;
+                    let end = (start + n).min(self.src.len());
+                    let text = self.src_str.get(start..end).unwrap_or("").to_string();
+                    let kind = if text.starts_with("--") {
+                        CommentKind::LineDash
+                    } else {
+                        CommentKind::Block
+                    };
+                    self.trivia.push(Comment::new(
+                        crate::span::Span::from_offsets(self.src_str, start, end),
+                        kind,
+                        text,
+                    ));
+                }
                 self.pos += n;
                 continue;
             }

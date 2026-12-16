@@ -911,6 +911,8 @@ pub struct MyLexer<'a> {
     err: Option<ParseError>,
     /// 上一个已发出的 token 码（用于 JOIN 片 `FULL JOIN` 的别名位置判定）。
     prev_sym: i32,
+    /// 跳过的注释（按源顺序；parse_with_trivia 返回）。
+    trivia: Vec<crate::trivia::Comment>,
 }
 
 impl<'a> MyLexer<'a> {
@@ -923,7 +925,13 @@ impl<'a> MyLexer<'a> {
             stmt_prefix: None,
             err: None,
             prev_sym: 0,
+            trivia: Vec::new(),
         }
+    }
+
+    /// 取走按源顺序记录的注释。
+    pub fn take_trivia(&mut self) -> Vec<crate::trivia::Comment> {
+        std::mem::take(&mut self.trivia)
     }
 
     fn eof(&self) -> bool {
@@ -990,11 +998,13 @@ impl<'a> MyLexer<'a> {
     fn peek_word(&mut self, mut start: usize) -> Option<(String, usize)> {
         let saved_pos = self.pos;
         let saved_err = self.err.take();
+        let saved_trivia_len = self.trivia.len();
         self.pos = start;
         let ok = self.skip_trivia();
         start = self.pos;
         self.pos = saved_pos;
         self.err = saved_err;
+        self.trivia.truncate(saved_trivia_len);
         if !ok {
             return None;
         }
@@ -1017,16 +1027,28 @@ impl<'a> MyLexer<'a> {
                 && self.b(self.pos + 1) == b'-'
                 && (self.pos + 2 >= self.src.len() || self.b(self.pos + 2) <= b' ')
             {
+                let start = self.pos;
                 while !self.eof() && self.b(self.pos) != b'\n' {
                     self.pos += 1;
                 }
+                self.trivia.push(crate::trivia::Comment::new(
+                    Span::from_offsets(self.src_str, start, self.pos),
+                    crate::trivia::CommentKind::LineDash,
+                    self.src_str[start..self.pos].to_string(),
+                ));
                 continue;
             }
             // `#` 行注释。
             if c == b'#' {
+                let start = self.pos;
                 while !self.eof() && self.b(self.pos) != b'\n' {
                     self.pos += 1;
                 }
+                self.trivia.push(crate::trivia::Comment::new(
+                    Span::from_offsets(self.src_str, start, self.pos),
+                    crate::trivia::CommentKind::LineHash,
+                    self.src_str[start..self.pos].to_string(),
+                ));
                 continue;
             }
             // `/* … */` 块注释（`/*! … */` 也按普通注释处理，偏差见 docs）。
@@ -1060,6 +1082,11 @@ impl<'a> MyLexer<'a> {
                     self.err = Some(err);
                     return false;
                 }
+                self.trivia.push(crate::trivia::Comment::new(
+                    Span::from_offsets(self.src_str, start, self.pos),
+                    crate::trivia::CommentKind::Block,
+                    self.src_str[start..self.pos].to_string(),
+                ));
                 continue;
             }
             return true;

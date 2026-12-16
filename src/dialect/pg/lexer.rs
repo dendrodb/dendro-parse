@@ -22,6 +22,7 @@ use super::keywords_gen::KEYWORDS;
 use super::tables_gen::{TOKEN_CODES, YYTNAME, YYTRANSLATE};
 use crate::error::ParseError;
 use crate::span::Span;
+use crate::trivia::{Comment, CommentKind};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -301,6 +302,10 @@ pub struct PgLexer<'a> {
     pub uescape: Option<char>,
     /// 词法错误（挂起一次，随下一个 token 传递）
     err: Option<ParseError>,
+    /// 跳过的注释（按源顺序；parse_with_trivia 返回）。
+    trivia: Vec<Comment>,
+    /// 当前块注释起点（嵌套块注释在 `scan_comment_body` 结束时整体记录）。
+    comment_start: Option<usize>,
 }
 
 impl<'a> PgLexer<'a> {
@@ -320,7 +325,14 @@ impl<'a> PgLexer<'a> {
             swallow_lookahead: false,
             uescape: None,
             err: None,
+            trivia: Vec::new(),
+            comment_start: None,
         }
+    }
+
+    /// 取走按源顺序记录的注释。
+    pub fn take_trivia(&mut self) -> Vec<Comment> {
+        std::mem::take(&mut self.trivia)
     }
 
     fn eof(&self) -> bool {
@@ -582,12 +594,18 @@ impl<'a> PgLexer<'a> {
                 }
                 self.pos += 1;
             }
+            self.trivia.push(Comment::new(
+                Span::from_offsets(self.src_str, start, self.pos),
+                CommentKind::LineDash,
+                self.src_str[start..self.pos].to_string(),
+            ));
             return None;
         }
         // /* 块注释（xcstart：/* + op_chars* 后回退 2）
         if c == b'/' && self.b(start + 1) == b'*' {
             self.st = St::Xc;
             self.xc_depth = 0;
+            self.comment_start = Some(start);
             self.pos += 2;
             return None;
         }
@@ -1070,6 +1088,14 @@ impl<'a> PgLexer<'a> {
                 if self.xc_depth == 0 {
                     self.pos += 2;
                     self.st = St::Initial;
+                    if let Some(start) = self.comment_start.take() {
+                        let end = self.pos.min(self.src_str.len());
+                        self.trivia.push(Comment::new(
+                            Span::from_offsets(self.src_str, start, end),
+                            CommentKind::Block,
+                            self.src_str[start..end].to_string(),
+                        ));
+                    }
                     return None;
                 }
                 self.xc_depth -= 1;

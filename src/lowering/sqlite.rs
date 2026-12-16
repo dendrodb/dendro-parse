@@ -58,6 +58,7 @@ use crate::dialect::slt::ast::{
     CompoundOp, EOp, Expr, ExprList, JoinFlags, Select, SltCmd, SortDir, SrcItem, SrcList,
 };
 use super::channel::binary_std_op;
+use super::trivia::split_root_comments;
 use crate::span::Span;
 
 type Attrs = BTreeMap<String, Attr>;
@@ -107,7 +108,7 @@ fn lower_sqlite(
     sql: &str,
     meta: Option<&dyn MetaProvider>,
 ) -> Result<(Module, ValueId), String> {
-    let batch = slt::parse(sql).map_err(|err| {
+    let (batch, comments) = slt::parse_with_trivia(sql).map_err(|err| {
         // sltAST has no `GROUP BY ALL` node: the grammar rejects it before
         // lowering.  Surface the intended construct (with the parse span)
         // instead of a bare "near ALL" syntax error.
@@ -142,6 +143,7 @@ fn lower_sqlite(
     let mut module = Module::new();
     let (_func, block) = module.add_function("query", Vec::new(), plan_type());
     let root = lower_select(&mut module, block, select, meta)?;
+    let root = wrap_root_comments(&mut module, block, sql, &comments, root)?;
     module.add_op(
         block,
         "std.return",
@@ -1886,6 +1888,50 @@ fn add_expr_op(
 ) -> ValueId {
     let (_op, mut results) = module.add_op(block, name, operands, vec![ty], attrs, Vec::new());
     results.remove(0)
+}
+
+fn add_comment(
+    module: &mut Module,
+    block: BlockId,
+    input: ValueId,
+    comment: &crate::trivia::Comment,
+    placement: &str,
+) -> ValueId {
+    let ty = module.value_type(input).clone();
+    let mut attrs = Attrs::new();
+    put_str(&mut attrs, "kind", comment.kind.as_str());
+    put_str(&mut attrs, "text", &comment.text);
+    put_str(&mut attrs, "placement", placement);
+    let (_op, mut results) =
+        module.add_op(block, "std.comment", vec![input], vec![ty], attrs, Vec::new());
+    let value = results.remove(0);
+    // Preserve the comment's source span for diagnostics (not compared in e2e).
+    let start = comment.span.start.offset as u32;
+    let end = comment.span.end.offset as u32;
+    if let Some(op_id) = match module.values[value.0 as usize].def {
+        dendro_ir::ValueDef::Op { op, .. } => Some(op),
+        _ => None,
+    } {
+        module.ops[op_id.0 as usize].span = Some(dendro_ir::Span { start, end });
+    }
+    value
+}
+
+fn wrap_root_comments(
+    module: &mut Module,
+    block: BlockId,
+    sql: &str,
+    comments: &[crate::trivia::Comment],
+    mut root: ValueId,
+) -> Result<ValueId, String> {
+    let split = split_root_comments(sql, comments)?;
+    for comment in split.leading.iter().rev() {
+        root = add_comment(module, block, root, comment, "before");
+    }
+    for comment in &split.trailing {
+        root = add_comment(module, block, root, comment, "after");
+    }
+    Ok(root)
 }
 
 fn add_literal(
