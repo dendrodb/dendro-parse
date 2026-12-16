@@ -58,7 +58,7 @@ use crate::dialect::slt::ast::{
     CompoundOp, EOp, Expr, ExprList, JoinFlags, Select, SltCmd, SortDir, SrcItem, SrcList,
 };
 use super::channel::binary_std_op;
-use super::trivia::split_root_comments;
+use super::trivia::attach_comments;
 use crate::span::Span;
 
 type Attrs = BTreeMap<String, Attr>;
@@ -888,7 +888,9 @@ fn lower_scan(module: &mut Module, block: BlockId, item: &SrcItem) -> Result<Val
     if let Some(alias) = &item.alias {
         put_str(&mut attrs, "alias", &alias.text);
     }
-    Ok(add_plan_op(module, block, "std.scan", Vec::new(), attrs))
+    let scan = add_plan_op(module, block, "std.scan", Vec::new(), attrs);
+    set_result_span(module, scan, table.span);
+    Ok(scan)
 }
 
 fn is_plain_wildcard(expr: &Expr) -> bool {
@@ -1224,7 +1226,28 @@ fn plain_column(e: &Expr) -> Option<String> {
 // Expression lowering
 // ---------------------------------------------------------------------------
 
+fn set_result_span(module: &mut Module, value: ValueId, span: Span) {
+    if let dendro_ir::ValueDef::Op { op, .. } = module.values[value.0 as usize].def {
+        module.ops[op.0 as usize].span = Some(dendro_ir::Span {
+            start: span.start.offset as u32,
+            end: span.end.offset as u32,
+        });
+    }
+}
+
 fn lower_expr(
+    module: &mut Module,
+    block: BlockId,
+    input: ValueId,
+    expr: &Expr,
+    predicate: bool,
+) -> Result<ValueId, String> {
+    let value = lower_expr_inner(module, block, input, expr, predicate)?;
+    set_result_span(module, value, expr.span);
+    Ok(value)
+}
+
+fn lower_expr_inner(
     module: &mut Module,
     block: BlockId,
     input: ValueId,
@@ -1890,48 +1913,14 @@ fn add_expr_op(
     results.remove(0)
 }
 
-fn add_comment(
-    module: &mut Module,
-    block: BlockId,
-    input: ValueId,
-    comment: &crate::trivia::Comment,
-    placement: &str,
-) -> ValueId {
-    let ty = module.value_type(input).clone();
-    let mut attrs = Attrs::new();
-    put_str(&mut attrs, "kind", comment.kind.as_str());
-    put_str(&mut attrs, "text", &comment.text);
-    put_str(&mut attrs, "placement", placement);
-    let (_op, mut results) =
-        module.add_op(block, "std.comment", vec![input], vec![ty], attrs, Vec::new());
-    let value = results.remove(0);
-    // Preserve the comment's source span for diagnostics (not compared in e2e).
-    let start = comment.span.start.offset as u32;
-    let end = comment.span.end.offset as u32;
-    if let Some(op_id) = match module.values[value.0 as usize].def {
-        dendro_ir::ValueDef::Op { op, .. } => Some(op),
-        _ => None,
-    } {
-        module.ops[op_id.0 as usize].span = Some(dendro_ir::Span { start, end });
-    }
-    value
-}
-
 fn wrap_root_comments(
     module: &mut Module,
     block: BlockId,
     sql: &str,
     comments: &[crate::trivia::Comment],
-    mut root: ValueId,
+    root: ValueId,
 ) -> Result<ValueId, String> {
-    let split = split_root_comments(sql, comments)?;
-    for comment in split.leading.iter().rev() {
-        root = add_comment(module, block, root, comment, "before");
-    }
-    for comment in &split.trailing {
-        root = add_comment(module, block, root, comment, "after");
-    }
-    Ok(root)
+    attach_comments(module, block, root, sql, comments)
 }
 
 fn add_literal(

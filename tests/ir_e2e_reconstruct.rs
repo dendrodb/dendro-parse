@@ -118,18 +118,22 @@ fn root_comments_reconstruct_through_ir_for_all_dialects() {
 }
 
 #[test]
-fn internal_comment_is_rejected_explicitly_until_anchored() {
-    // Structured anchoring for comments inside a statement is not yet
-    // implemented; fail closed instead of silently relocating them.
-    for (label, result) in [
-        ("pg", pg("SELECT /* inner */ a FROM t")),
-        ("my", my("SELECT /* inner */ a FROM t")),
-        ("slt", slt("SELECT /* inner */ a FROM t")),
-    ] {
-        let err = result.expect_err(label).to_string();
-        assert!(
-            err.contains("comment inside statement"),
-            "{label}: expected explicit internal-comment rejection, got: {err}"
-        );
-    }
+fn internal_comments_are_anchored_and_reconstruct_through_ir() {
+    let pg_sql = "SELECT /* before-a */ a, b /* between */ + 1 FROM t WHERE /* pred */ id = 1 ORDER BY id";
+    let pg_emitted = check_roundtrip("pg", pg_sql, Dialect::Pg, pg);
+    assert!(pg_emitted.contains("/* before-a */"), "{pg_emitted}");
+    assert!(pg_emitted.contains("/* between */"), "{pg_emitted}");
+    assert!(pg_emitted.contains("/* pred */"), "{pg_emitted}");
+
+    let my_sql = "SELECT /* before-a */ a, b /* between */ + 1 FROM t WHERE /* pred */ id = 1 ORDER BY id";
+    let my_emitted = check_roundtrip("my", my_sql, Dialect::Mysql, my);
+    assert!(my_emitted.contains("/* before-a */"), "{my_emitted}");
+    assert!(my_emitted.contains("/* between */"), "{my_emitted}");
+    assert!(my_emitted.contains("/* pred */"), "{my_emitted}");
+
+    let slt_sql = "SELECT /* before-a */ a, b /* between */ + 1 FROM t WHERE /* pred */ id = 1 ORDER BY id";
+    let slt_emitted = check_roundtrip("slt", slt_sql, Dialect::Sqlite, slt);
+    assert!(slt_emitted.contains("/* before-a */"), "{slt_emitted}");
+    assert!(slt_emitted.contains("/* between */"), "{slt_emitted}");
+    assert!(slt_emitted.contains("/* pred */"), "{slt_emitted}");
 }

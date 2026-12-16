@@ -9,7 +9,7 @@
 
 use dendro_ir::{Attr, Module, Span as IrSpan, ValueId};
 
-use super::trivia::split_root_comments;
+use super::trivia::attach_comments;
 use super::channel::{
     expr_type, put_bool, put_len, put_str, put_strings, short_str, Attrs, Dialect, IrLowerer,
 };
@@ -82,37 +82,16 @@ impl<'a> Lowerer<'a> {
 
     fn wrap_root_comments(
         &mut self,
-        mut root: ValueId,
+        root: ValueId,
         comments: &[crate::trivia::Comment],
     ) -> Result<ValueId, String> {
-        let split = split_root_comments(self.sql, comments)?;
-        for comment in split.leading.iter().rev() {
-            let span = Some(IrSpan {
-                start: comment.span.start.offset.min(self.sql.len()) as u32,
-                end: comment.span.end.offset.min(self.sql.len()) as u32,
-            });
-            root = self.ir.comment(
-                root,
-                comment.kind.as_str(),
-                &comment.text,
-                "before",
-                span,
-            )?;
-        }
-        for comment in &split.trailing {
-            let span = Some(IrSpan {
-                start: comment.span.start.offset.min(self.sql.len()) as u32,
-                end: comment.span.end.offset.min(self.sql.len()) as u32,
-            });
-            root = self.ir.comment(
-                root,
-                comment.kind.as_str(),
-                &comment.text,
-                "after",
-                span,
-            )?;
-        }
-        Ok(root)
+        attach_comments(
+            &mut self.ir.module,
+            self.ir.block,
+            root,
+            self.sql,
+            comments,
+        )
     }
 
     fn raw_span(&self, offset: usize) -> Span {
