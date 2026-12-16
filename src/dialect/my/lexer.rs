@@ -219,6 +219,11 @@ impl MyToken {
 }
 
 /// 关键字表：MySQL 关键字大小写不敏感；值 = `parser_gen` 的 token 码。
+/// Public keyword check used by IR→SQL emission to quote keyword identifiers.
+pub fn is_keyword_word(word: &str) -> bool {
+    keyword_sym(word.as_bytes()).is_some()
+}
+
 fn keyword_sym(word: &[u8]) -> Option<i32> {
     static KW: OnceLock<HashMap<&'static str, i32>> = OnceLock::new();
     let map = KW.get_or_init(|| {
