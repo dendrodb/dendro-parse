@@ -53,6 +53,7 @@ pub mod sqlite;
 /// `tests/ast_schema_conformance.rs` 强制两者一致。
 pub const AST_SCHEMA_VERSION: u32 = 1;
 
+pub use dialect::duckdb as duckdb_dialect;
 pub use dialect::pg;
 pub use dialect::slt;
 pub use error::ParseError;

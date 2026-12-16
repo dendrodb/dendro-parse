@@ -14,10 +14,12 @@
 
 pub mod channel;
 pub mod trivia;
+pub mod duckdb;
 pub mod my;
 pub mod pg;
 pub mod sqlite;
 
+pub use duckdb::{parse_duckdb_to_ssa, parse_duckdb_tree_to_ssa};
 pub use my::parse_my_to_ssa;
 pub use pg::parse_pg_to_ssa;
 pub use sqlite::parse_sqlite_to_ssa;
