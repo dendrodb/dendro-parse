@@ -243,10 +243,8 @@ impl IrLowerer {
             return self.not(arg, span);
         }
         if upper == "+" || upper == "-" {
-            let zero = self.literal("int", Some("0"), expr_type(false), span)?;
-            let mut attrs = Attrs::new();
-            put_str(&mut attrs, "op", op);
-            return self.standard_expr("std.arith", vec![zero, arg], attrs, ty, span);
+            let name = if upper == "-" { "std.neg" } else { "std.pos" };
+            return self.standard_expr(name, vec![arg], Attrs::new(), ty, span);
         }
         Err(format!("unsupported unary operator `{op}` for std IR"))
     }

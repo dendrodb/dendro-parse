@@ -180,6 +180,14 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
             let inner = render_expr(module, op.operands[0], dialect)?;
             Ok(format!("NOT ({inner})"))
         }
+        "std.neg" => {
+            let inner = render_expr(module, op.operands[0], dialect)?;
+            Ok(format!("(-{inner})"))
+        }
+        "std.pos" => {
+            let inner = render_expr(module, op.operands[0], dialect)?;
+            Ok(format!("(+{inner})"))
+        }
         "std.is_null" => {
             let inner = render_expr(module, op.operands[0], dialect)?;
             let negated = attr_bool(op, "negated").unwrap_or(false);

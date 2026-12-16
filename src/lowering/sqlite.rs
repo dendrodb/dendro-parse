@@ -742,7 +742,7 @@ fn add_aggregate_op(
         let prefix = format!("aggs.{index}");
         put_str(&mut attrs, &format!("{prefix}.func"), &agg.call.func);
         if let Some(arg) = agg.arg_value {
-            let arg_index = operands.len();
+            let arg_index = operands.len() - 1;
             operands.push(arg);
             attrs.insert(format!("{prefix}.arg_index"), Attr::Int(arg_index as i64));
             agg_specs.push(format!("{}:{}", agg.call.func, expr_index));
@@ -1346,19 +1346,13 @@ fn lower_expr_inner(
                 .as_deref()
                 .ok_or_else(|| malformed(expr, "unary operator without an operand"))?;
             let inner = lower_expr(module, block, input, inner, false)?;
-            let zero = add_literal(module, block, "int", Some("0"), expr_type(false));
-            let mut attrs = Attrs::new();
-            put_str(
-                &mut attrs,
-                "op",
-                if expr.op == EOp::Uminus { "-" } else { "+" },
-            );
+            let name = if expr.op == EOp::Uminus { "std.neg" } else { "std.pos" };
             Ok(add_expr_op(
                 module,
                 block,
-                "std.arith",
-                vec![zero, inner],
-                attrs,
+                name,
+                vec![inner],
+                Attrs::new(),
                 expr_type(predicate),
             ))
         }

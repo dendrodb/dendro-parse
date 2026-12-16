@@ -64,7 +64,7 @@ fn where_comparison_and_null_test() {
 fn unary_and_boolean_literals_use_new_std_ops() {
     let (module, _root) = lower("SELECT -a, TRUE, NOT b FROM t");
     let names = op_names(&module);
-    assert!(names.contains(&"std.arith"));
+    assert!(names.contains(&"std.neg"));
     assert!(names.contains(&"std.bool_literal"));
     assert!(names.contains(&"std.not"));
     assert!(!names.contains(&"std.unary"));
