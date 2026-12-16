@@ -177,3 +177,14 @@ pub fn scan_comments(sql: &str) -> Vec<Comment> {
     }
     out
 }
+
+/// True when `word` is a DuckDB grammar keyword (case-insensitive).  Used by
+/// the IR->SQL emitter to quote keyword-named identifiers without duplicating
+/// the keyword table outside dendro-peg.
+pub fn is_keyword_word(word: &str) -> bool {
+    let lower = word.to_ascii_lowercase();
+    dendro_peg_rust_parser::grammar_spec()
+        .literals
+        .iter()
+        .any(|entry| entry.is_keyword() && entry.text.eq_ignore_ascii_case(&lower))
+}

@@ -76,6 +76,13 @@ fn scanner_skips_quotes_dollar_bodies_and_handles_nested_blocks() {
 }
 
 #[test]
+fn keyword_helper_covers_duckdb_keywords_and_quotes_absent() {
+    assert!(dendro_parse::duckdb_dialect::is_keyword_word("select"));
+    assert!(dendro_parse::duckdb_dialect::is_keyword_word("QUALIFY"));
+    assert!(!dendro_parse::duckdb_dialect::is_keyword_word("my_table"));
+}
+
+#[test]
 fn negative_syntax_and_unsupported_parse_errors_are_explicit() {
     let err = parse_duckdb_to_ssa("SELEC FROM").unwrap_err();
     assert!(err.contains("parse error"), "{err}");
