@@ -404,9 +404,7 @@ fn explicit_rejects_remain() {
     // (SQL, 产生式名)
     for (sql, production) in [
         // DDL 剩余片：INSERT/UPDATE/REPLACE 优先级转直译（正例见
-        // `my_dml_ddl_rest_roundtrip.rs`）；optimizer hint 仍显式拒绝。
-        ("SELECT /*+ USE_INDEX(t) */ 1", "table optimizer hint (/*+ ... */)"),
-        // 位字面量仍不支持。
+        // `my_dml_ddl_rest_roundtrip.rs`）；optimizer hint 已纳入 trivia/IR。
         ("SELECT 0b101", "bit literal"),
     ] {
         match parse(sql) {

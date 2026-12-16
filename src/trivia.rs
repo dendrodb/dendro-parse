@@ -17,6 +17,8 @@ pub enum CommentKind {
     /// `/* ... */` block comment (including MySQL `/*! ... */` executable
     /// comments until hint semantics are encoded separately).
     Block,
+    /// MySQL optimizer hint comment `/*+ ... */`.
+    OptimizerHint,
 }
 
 impl CommentKind {
@@ -25,6 +27,7 @@ impl CommentKind {
             CommentKind::LineDash => "line_dash",
             CommentKind::LineHash => "line_hash",
             CommentKind::Block => "block",
+            CommentKind::OptimizerHint => "hint_block",
         }
     }
 }

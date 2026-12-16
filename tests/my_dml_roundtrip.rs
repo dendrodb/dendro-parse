@@ -438,14 +438,8 @@ fn explicit_rejects_for_unsupported_dml_forms() {
     for (sql, production, start, end) in [
         // DDL 剩余片：优先级 / PARTITION 选择 / `VALUES (DEFAULT)` /
         // `SET a = DEFAULT` 全部转直译（正例见
-        // `my_dml_ddl_rest_roundtrip.rs`）；optimizer hint 无词法通道，
-        // 词法层显式 Unsupported。
-        (
-            "SELECT /*+ USE_INDEX(t) */ 1",
-            "table optimizer hint (/*+ ... */)",
-            7,
-            26,
-        ),
+        // `my_dml_ddl_rest_roundtrip.rs`）；位字面量仍词法层显式 Unsupported。
+        ("SELECT 0b101", "bit literal", 7, 12),
     ] {
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {

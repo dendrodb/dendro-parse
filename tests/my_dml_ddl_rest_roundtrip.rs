@@ -708,14 +708,9 @@ fn set_system_variable_statement() {
 
 #[test]
 fn kept_rejections_with_spans() {
-    // optimizer hint：无词法通道，词法层显式 Unsupported（span = 整个注释）。
-    unsupported("SELECT /*+ USE_INDEX(t) */ 1", "table optimizer hint (/*+ ... */)", 7, 26);
-    unsupported(
-        "INSERT INTO t VALUES (1) /*+ hint */",
-        "table optimizer hint (/*+ ... */)",
-        25,
-        36,
-    );
+    // 位字面量：词法层显式 Unsupported（带精确 span）；optimizer hint
+    // 已纳入 trivia/IR（见 parse_trivia / gate e2e）。
+    unsupported("SELECT 0b101", "bit literal", 7, 12);
 
     // 引号包裹的变量名：上游词法支持（DEFINER user@host 场景），本片不镜像。
     match parse("SELECT @'a b'") {

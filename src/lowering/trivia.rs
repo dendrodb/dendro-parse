@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use dendro_ir::{Attr, BlockId, Module, OpId, Type, ValueId};
 
-use crate::trivia::Comment;
+use crate::trivia::{Comment, CommentKind};
 
 pub struct RootComments<'a> {
     pub leading: Vec<&'a Comment>,
@@ -83,17 +83,29 @@ fn put_attrs(comment: &Comment, placement: &str) -> BTreeMap<String, Attr> {
     ])
 }
 
+fn comment_op_name(comment: &Comment, dialect: Option<super::channel::Dialect>) -> &'static str {
+    if comment.kind == CommentKind::OptimizerHint
+        && matches!(dialect, Some(super::channel::Dialect::Mysql))
+    {
+        "mysql.optimizer_hint"
+    } else {
+        "std.comment"
+    }
+}
+
 fn add_wrapper(
     module: &mut Module,
     block: BlockId,
     input: ValueId,
     comment: &Comment,
     placement: &str,
+    dialect: Option<super::channel::Dialect>,
 ) -> Result<(OpId, ValueId), String> {
     let ty = module.value_type(input).clone();
+    let op_name = comment_op_name(comment, dialect);
     let (op_id, results) = module.add_op(
         block,
-        "std.comment",
+        op_name,
         vec![input],
         vec![ty],
         put_attrs(comment, placement),
@@ -112,13 +124,14 @@ fn wrap_root(
     block: BlockId,
     mut root: ValueId,
     split: &RootComments<'_>,
+    dialect: Option<super::channel::Dialect>,
 ) -> Result<ValueId, String> {
     for comment in split.leading.iter().rev() {
-        let (_, value) = add_wrapper(module, block, root, comment, "before")?;
+        let (_, value) = add_wrapper(module, block, root, comment, "before", dialect)?;
         root = value;
     }
     for comment in &split.trailing {
-        let (_, value) = add_wrapper(module, block, root, comment, "after")?;
+        let (_, value) = add_wrapper(module, block, root, comment, "after", dialect)?;
         root = value;
     }
     Ok(root)
@@ -132,6 +145,7 @@ pub fn attach_comments(
     mut root: ValueId,
     sql: &str,
     comments: &[Comment],
+    dialect: Option<super::channel::Dialect>,
 ) -> Result<ValueId, String> {
     if comments.is_empty() {
         return Ok(root);
@@ -230,7 +244,7 @@ pub fn attach_comments(
             let mut attrs = put_attrs(comment, "before");
             let (op_id, results) = module.add_op(
                 target_block,
-                "std.comment",
+                comment_op_name(comment, dialect),
                 vec![current],
                 vec![target_ty.clone()],
                 std::mem::take(&mut attrs),
@@ -280,7 +294,7 @@ pub fn attach_comments(
         trailing,
         internal: Vec::new(),
     };
-    wrap_root(module, block, root, &split)
+    wrap_root(module, block, root, &split, dialect)
 }
 
 /// Type-erased helper used by tests: check that a comment wrapper is valid.

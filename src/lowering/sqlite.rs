@@ -57,7 +57,7 @@ use crate::dialect::slt;
 use crate::dialect::slt::ast::{
     CompoundOp, EOp, Expr, ExprList, JoinFlags, Select, SltCmd, SortDir, SrcItem, SrcList,
 };
-use super::channel::binary_std_op;
+use super::channel::{binary_std_op, Dialect};
 use super::trivia::attach_comments;
 use crate::span::Span;
 
@@ -1914,7 +1914,7 @@ fn wrap_root_comments(
     comments: &[crate::trivia::Comment],
     root: ValueId,
 ) -> Result<ValueId, String> {
-    attach_comments(module, block, root, sql, comments)
+    attach_comments(module, block, root, sql, comments, Some(Dialect::Sqlite))
 }
 
 fn add_literal(

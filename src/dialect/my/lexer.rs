@@ -1075,12 +1075,12 @@ impl<'a> MyLexer<'a> {
                     self.pos += 1;
                 }
                 if is_hint {
-                    let err = ParseError::unsupported(
+                    self.trivia.push(crate::trivia::Comment::new(
                         Span::from_offsets(self.src_str, start, self.pos),
-                        "table optimizer hint (/*+ ... */)".to_string(),
-                    );
-                    self.err = Some(err);
-                    return false;
+                        crate::trivia::CommentKind::OptimizerHint,
+                        self.src_str[start..self.pos].to_string(),
+                    ));
+                    continue;
                 }
                 self.trivia.push(crate::trivia::Comment::new(
                     Span::from_offsets(self.src_str, start, self.pos),

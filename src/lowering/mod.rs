@@ -13,7 +13,6 @@
 //! **绝不静默错译**。
 
 pub mod channel;
-pub mod emit;
 pub mod trivia;
 pub mod my;
 pub mod pg;

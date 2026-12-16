@@ -98,9 +98,8 @@ fn explicit_rejections_are_not_silent() {
         other => panic!("pg 应为 Syntax 显式拒绝，得到 {other:?}"),
     }
 
-    // DDL 剩余片起 `PARTITION (…)` 直译；改用仍显式拒绝的 `/*+ hint */`
-    // （无 hint 词法通道，词法层 Unsupported）。
-    let e_my = my_parse("SELECT /*+ USE_INDEX(t) */ 1").expect_err("my optimizer hint 显式拒绝");
+    // 位字面量仍为词法层显式 Unsupported（带 span）。
+    let e_my = my_parse("SELECT 0b101").expect_err("my bit literal 显式拒绝");
     match &e_my {
         ParseError::Unsupported { production, span } => {
             assert!(!production.is_empty(), "my Unsupported 必须携带产生式名");

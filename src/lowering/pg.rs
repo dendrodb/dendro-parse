@@ -85,6 +85,7 @@ impl<'a> Lowerer<'a> {
             root,
             self.sql,
             comments,
+            Some(Dialect::Pg),
         )
     }
 

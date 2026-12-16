@@ -42,11 +42,10 @@ fn unsupported_maps_to_0A000() {
     assert_eq!(e.sqlstate(), "0A000");
     assert_common_invariants("CREATE VIRTUAL TABLE t USING module(a, b)", &e);
 
-    // my：未译产生式经 glue 转 Unsupported（DDL 剩余片起 PARTITION 直译，
-    // 改用仍显式拒绝的 optimizer hint——词法层 Unsupported）。
-    let e = my_parse("SELECT /*+ USE_INDEX(t) */ 1").expect_err("my optimizer hint");
+    // my：未译产生式经 glue 转 Unsupported（位字面量词法层显式拒绝）。
+    let e = my_parse("SELECT 0b101").expect_err("my bit literal");
     assert_eq!(e.sqlstate(), "0A000");
-    assert_common_invariants("SELECT /*+ USE_INDEX(t) */ 1", &e);
+    assert_common_invariants("SELECT 0b101", &e);
 }
 
 #[test]

@@ -73,3 +73,18 @@ fn sqlite_comments_are_captured_and_strings_are_not() {
     let plain = slt::parse(sql).expect("parse");
     assert_eq!(batch, plain);
 }
+
+#[test]
+fn mysql_optimizer_hint_is_captured_as_structured_trivia() {
+    let sql = "SELECT /*+ USE_INDEX(t) */ a FROM t";
+    let (tree, comments) = my::bison_glue::parse_with_trivia(sql).expect("parse");
+    assert_eq!(tree.stmts.len(), 1);
+    assert_eq!(
+        texts(&comments),
+        vec![("hint_block", "/*+ USE_INDEX(t) */")]
+    );
+    assert_eq!(comments[0].kind, CommentKind::OptimizerHint);
+    // Regular parse API succeeds and returns the same AST.
+    let plain = my::bison_glue::parse(sql).expect("parse");
+    assert_eq!(tree, plain);
+}
