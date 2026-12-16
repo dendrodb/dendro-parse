@@ -130,6 +130,7 @@ mod tests {
             } else {
                 vec![]
             },
+            constraints: dendro_ir::meta::TableConstraints::default(),
             primary_key: vec!["id".into()],
             indexes: vec![IndexDef {
                 name: "pk".into(),

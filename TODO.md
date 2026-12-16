@@ -282,6 +282,8 @@
     （版本==矩阵 + 三方言根形状锚点）。升级试验结论（dendro-ir `788e813`
     关系算子模型需 lowering 整体迁移）记录于 ADR §5，迁移工作归属
     dendro-gate TODO SQ7（WS1）；期间消费方按「rev + 版本双钉」继续用旧 rev。
+    （2026-12-16 更新：本仓 lowering 已迁移到 dendro-ir main `0166601` 的
+    关系算子 schema，pin 已升级；全量 95 目标 936 通过 / 0 失败。）
   - 验收：AST schema 版本号 ✓ + 语义化变更规则 ✓；conformance（本仓侧）✓；
     gate 侧 conformance 与 lowering 迁移 → SQ7（非本仓范围）。
 
@@ -837,7 +839,12 @@
     1→0）**；golden `tests/pg_paramref_pa8_roundtrip.rs`；81 套件全绿（8G 上限）
 
 - [x] **PP14 统一 IR 发射通道接入 PG/MySQL（PA10）**（2026-12-15）
-  - 交付：dendro-ir `src/channel.rs` @ `ca5d3bc`（IR 级 `Dialect`/`Channel`/
+  - 更新（2026-12-16）：`feat/ir-channels` 已合并进 dendro-ir main `0166601`；
+    dendro-parse pin 升级到 `0166601` 并完成 lowering 迁移到关系算子模型
+    （`std.field` 绑定 relation、`std.arith/compare/logic/concat`、
+    `std.not`/`std.bool_literal`、`std.cte` region 形态、`std.setop.kind`、
+    `std.cast.target_type` 等；全量 95 目标 936 通过 / 0 失败）。
+  - 交付：dendro-ir `src/channel.rs` @ `0166601`（IR 级 `Dialect`/`Channel`/
     `channel_of_op`/`check_channel` + `tests/channel.rs` 4 用例；parse pin 升级
     并 re-export）；parse 侧 `src/lowering/channel.rs`（`IrLowerer` 消费
     dendro-ir 通道定义：标准通道 `std.*` ↔ 方言通道 `pg.*`/`mysql.*`/

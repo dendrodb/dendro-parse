@@ -54,8 +54,23 @@ fn projection_names_and_aliases() {
 fn where_comparison_and_null_test() {
     let (module, _root) = lower("SELECT * FROM t WHERE id = 1 AND name IS NULL");
     assert!(op_names(&module).contains(&"std.filter"));
-    assert!(op_names(&module).contains(&"std.binary"));
+    assert!(op_names(&module).contains(&"std.compare"));
+    assert!(op_names(&module).contains(&"std.logic"));
     assert!(op_names(&module).contains(&"std.is_null"));
+    assert!(!op_names(&module).contains(&"std.binary"));
+}
+
+#[test]
+fn unary_and_boolean_literals_use_new_std_ops() {
+    let (module, _root) = lower("SELECT -a, TRUE, NOT b FROM t");
+    let names = op_names(&module);
+    assert!(names.contains(&"std.arith"));
+    assert!(names.contains(&"std.bool_literal"));
+    assert!(names.contains(&"std.not"));
+    assert!(!names.contains(&"std.unary"));
+    assert!(!names.contains(&"std.const"));
+    let field = find(&module, "std.field");
+    assert_eq!(field.operands.len(), 1, "std.field binds its input relation");
 }
 
 #[test]
@@ -155,6 +170,7 @@ mod meta_rewrite {
                 col("a", SqlType::Int { bits: 64, signed: true }, true),
                 col("b", SqlType::Int { bits: 64, signed: true }, true),
             ],
+            constraints: dendro_ir::meta::TableConstraints::default(),
             primary_key: vec!["id".into()],
             indexes: vec![
                 IndexDef {
@@ -267,6 +283,7 @@ mod join_elim {
             name: TableName::simple("users"),
             scope: Scope::Shared,
             columns: vec![col("id", null_int(), false), col("name", SqlType::Text { max: None, padded: false }, true)],
+            constraints: dendro_ir::meta::TableConstraints::default(),
             primary_key: vec!["id".into()],
             indexes: vec![],
             value_types: vec![],
@@ -283,6 +300,7 @@ mod join_elim {
                 col("kind", null_int(), true),
                 col("bio", SqlType::Text { max: None, padded: false }, true),
             ],
+            constraints: dendro_ir::meta::TableConstraints::default(),
             primary_key: vec!["id".into()],
             indexes: vec![
                 IndexDef {
@@ -446,6 +464,11 @@ mod cast_expr {
             .expect("std.cast");
         assert_eq!(op.attrs.get("kind"), Some(&Attr::Str("cast".into())));
         assert_eq!(
+            op.attrs.get("target_type"),
+            Some(&Attr::Str("VARCHAR(10)".into()))
+        );
+        // dendro-ir execution lowering still reads the legacy alias.
+        assert_eq!(
             op.attrs.get("data_type"),
             Some(&Attr::Str("VARCHAR(10)".into()))
         );
@@ -464,7 +487,7 @@ mod compound {
             .iter()
             .find(|o| o.name == "std.setop")
             .expect("std.setop");
-        assert_eq!(op.attrs.get("op"), Some(&Attr::Str("union".into())));
+        assert_eq!(op.attrs.get("kind"), Some(&Attr::Str("union".into())));
         assert_eq!(op.attrs.get("all"), Some(&Attr::Bool(true)));
         assert_eq!(op.operands.len(), 2);
     }
@@ -493,7 +516,15 @@ mod cte {
             .find(|o| o.name == "std.cte")
             .expect("std.cte");
         assert_eq!(op.attrs.get("name"), Some(&Attr::Str("w".into())));
-        assert_eq!(op.operands.len(), 2);
+        assert!(op.operands.is_empty(), "std.cte body is a region, not an operand");
+        assert_eq!(op.regions.len(), 1);
+        let body = &m.regions[op.regions[0].0 as usize];
+        assert_eq!(body.blocks.len(), 1);
+        let block = &m.blocks[body.blocks[0].0 as usize];
+        assert!(block
+            .ops
+            .iter()
+            .any(|op_id| m.ops[op_id.0 as usize].name == "std.return"));
     }
 
     #[test]

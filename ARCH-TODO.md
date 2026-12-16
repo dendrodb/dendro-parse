@@ -128,7 +128,7 @@
     * 解析分治保持：`dialect::{pg,my,slt}` 各自 grammar/AST/phase，不合并、
       不跨方言改 AST。
     * 统一目标 `dendro-ir` SSA；**IR 级通道词汇定义在 dendro-ir**
-      （`src/channel.rs` @ `ca5d3bc`：`Dialect`/`Channel`/`channel_of_op`/
+      （`src/channel.rs` @ `0166601`（合并提交；原 `ca5d3bc`）：`Dialect`/`Channel`/`channel_of_op`/
       `check_channel`，附 `tests/channel.rs` 4 用例；parse 仅升 pin + re-export）：
       标准通道只接受已注册 `std.*`（非 Dialect portability），方言通道只接受
       对应 `<dialect>.*` 且 portability=`Dialect(dialect)` 的 Op；未注册 Op

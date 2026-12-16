@@ -11,7 +11,7 @@
 //!   `std.join`; comma / `CROSS` / `INNER` / bare `JOIN` and `LEFT [OUTER]`
 //!   are supported.  `ON` lowers through the expression subset below; joins
 //!   without an `ON` constraint (comma, `CROSS`, plain `JOIN`) use a
-//!   `std.const true : !bool` predicate.  No subqueries, table-valued
+//!   `std.bool_literal true : !bool` predicate.  No subqueries, table-valued
 //!   functions, `INDEXED BY` / `NOT INDEXED` or database qualifiers;
 //! - `SELECT [DISTINCT]` (`ALL` is the same as no quantifier) lowering to
 //!   `std.distinct` above the projection, matching the v1 `build_plan` order;
@@ -28,11 +28,13 @@
 //! - `ORDER BY … [ASC|DESC]` and integer `LIMIT`/`OFFSET`;
 //! - `SELECT` without `FROM` (constant query) lowers to `std.values`.
 //!
-//! Everything else (`RIGHT`/`FULL`/`NATURAL` joins, `JOIN … USING`, window
-//! functions, `WINDOW`, aggregate `FILTER`/`WITHIN GROUP`, `GROUP BY ALL`,
-//! compound selects, CTEs, subqueries, DML/DDL, `CASE`, `CAST`, bind
-//! parameters, `LIKE`/`GLOB`/…, `NULLS FIRST/LAST`) is an explicit
-//! `Unsupported` error with source position — never a silent approximation.
+//! Non-recursive `WITH` lowers each CTE body into a `std.cte` body region;
+//! compound SELECT (`UNION`/`EXCEPT`/`INTERSECT`) lowers to `std.setop`; `CASE`
+//! and `CAST` are supported.  Everything else (`RIGHT`/`FULL`/`NATURAL` joins,
+//! `JOIN … USING`, window functions, `WINDOW`, aggregate `FILTER`/`WITHIN GROUP`,
+//! `GROUP BY ALL`, recursive CTEs, subqueries, DML/DDL, bind parameters,
+//! `GLOB`/…, `NULLS FIRST/LAST`) is an explicit `Unsupported` error with source
+//! position — never a silent approximation.
 //! Aggregate functions outside the v1 set (`total`, `group_concat`,
 //! `string_agg`) are rejected explicitly instead of being lowered as scalar
 //! calls.
@@ -55,6 +57,7 @@ use crate::dialect::slt;
 use crate::dialect::slt::ast::{
     CompoundOp, EOp, Expr, ExprList, JoinFlags, Select, SltCmd, SortDir, SrcItem, SrcList,
 };
+use super::channel::binary_std_op;
 use crate::span::Span;
 
 type Attrs = BTreeMap<String, Attr>;
@@ -213,8 +216,9 @@ fn lower_select(
 ) -> Result<ValueId, String> {
     reject_unsupported_clauses(select)?;
 
-    // 非递归 CTE：WITH 在 IR 中表达为 std.cte(plan, body) 链（晚声明先包，
-    // 使后声明可引用先声明；根发射时扁平化为单个 WITH 列表）。
+    // 非递归 CTE：std.cte 采用 region 形态（body region 产出一个 relation），
+    // 每个 CTE 在独立 body block 中 lowering 并以 std.return 结束，随后在
+    // 外层 block 继续 lowering 主查询。
     if let Some(with) = &select.with {
         if with.recursive {
             return Err(unsupported(select.span, "recursive WITH/CTE"));
@@ -222,20 +226,37 @@ fn lower_select(
         if with.ctes.is_empty() {
             return Err(unsupported(select.span, "WITH without CTE definitions"));
         }
-        let mut inner = select.clone();
-        inner.with = None;
-        let mut body = lower_select(module, block, &inner, meta)?;
-        for cte in with.ctes.iter().rev() {
-            let plan = lower_select(module, block, &cte.select, meta)?;
+        let func = module.blocks[block.0 as usize].func;
+        for cte in &with.ctes {
+            let region = module.add_region();
+            let body_block = module.add_block(region, func, Vec::new());
+            let plan = lower_select(module, body_block, &cte.select, meta)?;
+            module.add_op(
+                body_block,
+                "std.return",
+                vec![plan],
+                Vec::new(),
+                Attrs::new(),
+                Vec::new(),
+            );
             let mut attrs = Attrs::new();
             put_str(&mut attrs, "name", &cte.name.text);
             if let Some(cols) = &cte.columns {
                 let names: Vec<String> = cols.items.iter().map(|c| c.text.clone()).collect();
                 put_strings(&mut attrs, "names", &names);
             }
-            body = add_plan_op(module, block, "std.cte", vec![plan, body], attrs);
+            module.add_op(
+                block,
+                "std.cte",
+                Vec::new(),
+                vec![plan_type()],
+                attrs,
+                vec![region],
+            );
         }
-        return Ok(body);
+        let mut inner = select.clone();
+        inner.with = None;
+        return lower_select(module, block, &inner, meta);
     }
 
     // 复合 SELECT（UNION/EXCEPT/INTERSECT）：prior 是左侧，当前节点是右侧；
@@ -256,7 +277,7 @@ fn lower_select(
             CompoundOp::Intersect => ("intersect", false),
         };
         let mut attrs = Attrs::new();
-        put_str(&mut attrs, "op", op_name);
+        put_str(&mut attrs, "kind", op_name);
         put_bool(&mut attrs, "all", all);
         let input = add_plan_op(module, block, "std.setop", vec![left, right], attrs);
         return apply_order_limit(module, block, input, select);
@@ -275,15 +296,15 @@ fn lower_select(
         // 生成式 SQL 常见的 `WHERE 1=1` / `AND TRUE`：安全化简（去掉恒真合取）。
         let mut pred = (**pred).clone();
         if !simplify_always_true(&mut pred) {
-            let pred = lower_expr(module, block, &pred, true)?;
+            let pred = lower_expr(module, block, input, &pred, true)?;
             input = add_plan_op(module, block, "std.filter", vec![input, pred], Attrs::new());
         }
     }
 
     // GROUP BY / HAVING / aggregate calls.  Order matches `build_plan`:
     // Aggregate (GROUP BY keys + aggregate args) → HAVING filter → Project.
-    let keys = lower_group_keys(module, block, select)?;
-    let aggs = collect_aggregate_calls(module, block, select)?;
+    let keys = lower_group_keys(module, block, input, select)?;
+    let aggs = collect_aggregate_calls(module, block, input, select)?;
     if let Some(having) = &select.having {
         // `build_plan` silently drops HAVING when there is no aggregation
         // context; that is not a plan shape we reproduce.
@@ -297,7 +318,7 @@ fn lower_select(
     if !keys.is_empty() || !aggs.is_empty() {
         input = add_aggregate_op(module, block, input, &keys, &aggs);
         if let Some(having) = &select.having {
-            let pred = lower_expr(module, block, having, true)?;
+            let pred = lower_expr(module, block, input, having, true)?;
             input = add_plan_op(module, block, "std.filter", vec![input, pred], Attrs::new());
         }
     }
@@ -318,7 +339,7 @@ fn lower_select(
                 "qualified wildcard `table.*` (P3a)",
             ));
         }
-        let value = lower_expr(module, block, &elem.expr, false)?;
+        let value = lower_expr(module, block, input, &elem.expr, false)?;
         let name = match &elem.name {
             Some(name) => name.text.clone(),
             None => short_str(&render_expr(&elem.expr)),
@@ -361,6 +382,7 @@ fn apply_order_limit(
         if !order.items.is_empty() {
             let mut operands = vec![input];
             let mut attrs = Attrs::new();
+            let mut asc_values: Vec<bool> = Vec::new();
             for (index, item) in order.items.iter().enumerate() {
                 if item.sorter_ref {
                     return Err(unsupported(
@@ -375,9 +397,19 @@ fn apply_order_limit(
                     ));
                 }
                 let asc = !matches!(item.sort_order, Some(SortDir::Desc));
-                operands.push(lower_expr(module, block, &item.expr, false)?);
+                operands.push(lower_expr(module, block, input, &item.expr, false)?);
                 put_bool(&mut attrs, &format!("sort_keys.{index}.asc"), asc);
+                asc_values.push(asc);
             }
+            put_str(
+                &mut attrs,
+                "asc",
+                asc_values
+                    .iter()
+                    .map(|ascending| if *ascending { "1" } else { "0" })
+                    .collect::<Vec<_>>()
+                    .join(","),
+            );
             input = add_plan_op(module, block, "std.sort", operands, attrs);
         }
     }
@@ -474,6 +506,7 @@ fn is_unmodelled_aggregate(name: &str) -> bool {
 fn lower_group_keys(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     select: &Select,
 ) -> Result<Vec<ValueId>, String> {
     let Some(group) = &select.group_by else {
@@ -498,7 +531,7 @@ fn lower_group_keys(
             ));
         }
         let expr = resolve_group_alias(&elem.expr, &aliases);
-        keys.push(lower_expr(module, block, expr, false)?);
+        keys.push(lower_expr(module, block, input, expr, false)?);
     }
     Ok(keys)
 }
@@ -523,6 +556,7 @@ fn resolve_group_alias<'a>(expr: &'a Expr, aliases: &[(String, &'a Expr)]) -> &'
 fn collect_aggregate_calls(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     select: &Select,
 ) -> Result<Vec<AggSpec>, String> {
     let mut out: Vec<AggSpec> = Vec::new();
@@ -530,10 +564,10 @@ fn collect_aggregate_calls(
         if is_plain_wildcard(&elem.expr) || is_qualified_wildcard(&elem.expr) {
             continue;
         }
-        collect_aggregates(module, block, &elem.expr, &mut out)?;
+        collect_aggregates(module, block, input, &elem.expr, &mut out)?;
     }
     if let Some(having) = &select.having {
-        collect_aggregates(module, block, having, &mut out)?;
+        collect_aggregates(module, block, input, having, &mut out)?;
     }
     Ok(out)
 }
@@ -541,6 +575,7 @@ fn collect_aggregate_calls(
 fn collect_aggregates(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     out: &mut Vec<AggSpec>,
 ) -> Result<(), String> {
@@ -551,7 +586,7 @@ fn collect_aggregates(
             .ok_or_else(|| malformed(expr, "function call without a name"))?;
         let lower = name.text.to_ascii_lowercase();
         if is_supported_aggregate(&lower) {
-            let spec = build_aggregate_call(module, block, expr, name)?;
+            let spec = build_aggregate_call(module, block, input, expr, name)?;
             if !out.iter().any(|existing| existing.call.display == spec.call.display) {
                 out.push(spec);
             }
@@ -567,20 +602,20 @@ fn collect_aggregates(
         // `collect_agg_calls_plan` also descends into function arguments.
         if let Some(args) = &expr.args {
             for arg in &args.items {
-                collect_aggregates(module, block, &arg.expr, out)?;
+                collect_aggregates(module, block, input, &arg.expr, out)?;
             }
         }
         return Ok(());
     }
     if is_binary_expr(expr.op) {
         for side in [&expr.left, &expr.right].into_iter().flatten() {
-            collect_aggregates(module, block, side, out)?;
+            collect_aggregates(module, block, input, side, out)?;
         }
         return Ok(());
     }
     if expr.op == EOp::Cast {
         if let Some(inner) = &expr.left {
-            collect_aggregates(module, block, inner, out)?;
+            collect_aggregates(module, block, input, inner, out)?;
         }
     }
     Ok(())
@@ -617,6 +652,7 @@ fn is_binary_expr(op: EOp) -> bool {
 fn build_aggregate_call(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     name: &crate::dialect::slt::ast::SStr,
 ) -> Result<AggSpec, String> {
@@ -652,7 +688,7 @@ fn build_aggregate_call(
     let mut rendered = Vec::with_capacity(items.len());
     if !star {
         for (index, item) in items.iter().enumerate() {
-            let value = lower_expr(module, block, &item.expr, false)?;
+            let value = lower_expr(module, block, input, &item.expr, false)?;
             if index == 0 {
                 arg_value = Some(value);
             }
@@ -698,18 +734,25 @@ fn add_aggregate_op(
     put_str(&mut attrs, "expr_layout", "ssa");
     put_len(&mut attrs, "keys_len", keys.len());
     put_len(&mut attrs, "aggs_len", aggs.len());
+    let mut agg_specs: Vec<String> = Vec::with_capacity(aggs.len());
+    let mut expr_index = keys.len();
     for (index, agg) in aggs.iter().enumerate() {
         let prefix = format!("aggs.{index}");
         put_str(&mut attrs, &format!("{prefix}.func"), &agg.call.func);
         if let Some(arg) = agg.arg_value {
-            let arg_index = operands.len() - 1;
+            let arg_index = operands.len();
             operands.push(arg);
             attrs.insert(format!("{prefix}.arg_index"), Attr::Int(arg_index as i64));
+            agg_specs.push(format!("{}:{}", agg.call.func, expr_index));
+            expr_index += 1;
+        } else {
+            agg_specs.push(format!("{}:*", agg.call.func));
         }
         put_bool(&mut attrs, &format!("{prefix}.distinct"), agg.call.distinct);
         put_bool(&mut attrs, &format!("{prefix}.is_star"), agg.call.is_star);
         put_str(&mut attrs, &format!("{prefix}.display"), &agg.call.display);
     }
+    put_str(&mut attrs, "aggs", agg_specs.join(","));
     add_plan_op(module, block, "std.aggregate", operands, attrs)
 }
 
@@ -727,7 +770,7 @@ fn lower_from(module: &mut Module, block: BlockId, src: &SrcList) -> Result<Valu
     let mut input = lower_scan(module, block, first)?;
     let mut previous = first;
     for item in items {
-        let (kind, on) = lower_join(module, block, previous, item)?;
+        let (kind, on) = lower_join(module, block, input, previous, item)?;
         let right = lower_scan(module, block, item)?;
         let mut attrs = Attrs::new();
         put_str(&mut attrs, "kind", kind);
@@ -748,6 +791,7 @@ fn lower_from(module: &mut Module, block: BlockId, src: &SrcList) -> Result<Valu
 fn lower_join(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     left: &SrcItem,
     right: &SrcItem,
 ) -> Result<(&'static str, ValueId), String> {
@@ -793,7 +837,7 @@ fn lower_join(
         "inner"
     };
     let on = match &right.on {
-        Some(expr) => lower_expr(module, block, expr, true)?,
+        Some(expr) => lower_expr(module, block, input, expr, true)?,
         // Comma / CROSS / bare JOIN: every row pair matches.
         None => add_bool_const(module, block, true),
     };
@@ -1181,6 +1225,7 @@ fn plain_column(e: &Expr) -> Option<String> {
 fn lower_expr(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     predicate: bool,
 ) -> Result<ValueId, String> {
@@ -1195,25 +1240,13 @@ fn lower_expr(
             // quoting, so this is the documented P3a approximation.
             if expr.table.is_none() {
                 if tok.text.eq_ignore_ascii_case("true") {
-                    return Ok(add_literal(
-                        module,
-                        block,
-                        "bool",
-                        Some("true"),
-                        expr_type(predicate),
-                    ));
+                    return Ok(add_bool_const(module, block, true));
                 }
                 if tok.text.eq_ignore_ascii_case("false") {
-                    return Ok(add_literal(
-                        module,
-                        block,
-                        "bool",
-                        Some("false"),
-                        expr_type(predicate),
-                    ));
+                    return Ok(add_bool_const(module, block, false));
                 }
             }
-            lower_column(module, block, std::slice::from_ref(&tok.text), predicate)
+            lower_column(module, block, input, std::slice::from_ref(&tok.text), predicate)
         }
         EOp::Column => {
             let tok = expr
@@ -1225,27 +1258,23 @@ fn lower_expr(
                 parts.push(table.text.clone());
             }
             parts.push(tok.text.clone());
-            lower_column(module, block, &parts, predicate)
+            lower_column(module, block, input, &parts, predicate)
         }
         EOp::Dot => {
             let parts = column_parts(expr)?;
-            lower_column(module, block, &parts, predicate)
+            lower_column(module, block, input, &parts, predicate)
         }
         EOp::Integer | EOp::Float => {
             let tok = expr
                 .tok
                 .as_ref()
                 .ok_or_else(|| malformed(expr, "numeric literal without a token"))?;
-            let mut attrs = Attrs::new();
-            put_str(&mut attrs, "kind", "number");
-            put_str(&mut attrs, "value", &tok.text);
-            put_bool(&mut attrs, "long", false);
-            Ok(add_expr_op(
+            let kind = if expr.op == EOp::Integer { "int" } else { "float" };
+            Ok(add_literal(
                 module,
                 block,
-                "std.literal",
-                Vec::new(),
-                attrs,
+                kind,
+                Some(&tok.text),
                 expr_type(predicate),
             ))
         }
@@ -1257,7 +1286,7 @@ fn lower_expr(
             Ok(add_literal(
                 module,
                 block,
-                "string",
+                "text",
                 Some(&tok.text),
                 expr_type(predicate),
             ))
@@ -1275,29 +1304,24 @@ fn lower_expr(
                 .as_ref()
                 .ok_or_else(|| malformed(expr, "boolean literal without a token"))?;
             let value = if tok.text.eq_ignore_ascii_case("true") {
-                "true"
+                true
             } else if tok.text.eq_ignore_ascii_case("false") {
-                "false"
+                false
             } else {
                 return Err(unsupported(
                     expr.span,
                     format!("boolean literal `{}`", tok.text),
                 ));
             };
-            Ok(add_literal(
-                module,
-                block,
-                "bool",
-                Some(value),
-                expr_type(predicate),
-            ))
+            Ok(add_bool_const(module, block, value))
         }
         EOp::Uminus | EOp::Uplus => {
             let inner = expr
                 .left
                 .as_deref()
                 .ok_or_else(|| malformed(expr, "unary operator without an operand"))?;
-            let inner = lower_expr(module, block, inner, false)?;
+            let inner = lower_expr(module, block, input, inner, false)?;
+            let zero = add_literal(module, block, "int", Some("0"), expr_type(false));
             let mut attrs = Attrs::new();
             put_str(
                 &mut attrs,
@@ -1307,19 +1331,19 @@ fn lower_expr(
             Ok(add_expr_op(
                 module,
                 block,
-                "std.unary",
-                vec![inner],
+                "std.arith",
+                vec![zero, inner],
                 attrs,
                 expr_type(predicate),
             ))
         }
-        EOp::Not => lower_not(module, block, expr),
+        EOp::Not => lower_not(module, block, input, expr),
         EOp::Isnull | EOp::Notnull => {
             let inner = expr
                 .left
                 .as_deref()
                 .ok_or_else(|| malformed(expr, "IS NULL without an operand"))?;
-            let inner = lower_expr(module, block, inner, false)?;
+            let inner = lower_expr(module, block, input, inner, false)?;
             let mut attrs = Attrs::new();
             put_bool(&mut attrs, "negated", expr.op == EOp::Notnull);
             Ok(add_expr_op(
@@ -1332,18 +1356,18 @@ fn lower_expr(
             ))
         }
         EOp::Eq | EOp::Ne | EOp::Gt | EOp::Ge | EOp::Lt | EOp::Le => {
-            lower_binary(module, block, expr, predicate)
+            lower_binary(module, block, input, expr, predicate)
         }
         EOp::Plus | EOp::Minus | EOp::Star | EOp::Slash | EOp::Rem | EOp::Concat => {
-            lower_binary(module, block, expr, predicate)
+            lower_binary(module, block, input, expr, predicate)
         }
-        EOp::And | EOp::Or => lower_binary(module, block, expr, predicate),
-        EOp::In => lower_in(module, block, expr, false),
-        EOp::Between => lower_between(module, block, expr, false),
-        EOp::LikeKw => lower_like(module, block, expr, false),
-        EOp::Function => lower_function(module, block, expr, predicate),
-        EOp::Case => lower_case(module, block, expr, predicate),
-        EOp::Cast => lower_cast(module, block, expr, predicate),
+        EOp::And | EOp::Or => lower_binary(module, block, input, expr, predicate),
+        EOp::In => lower_in(module, block, input, expr, false),
+        EOp::Between => lower_between(module, block, input, expr, false),
+        EOp::LikeKw => lower_like(module, block, input, expr, false),
+        EOp::Function => lower_function(module, block, input, expr, predicate),
+        EOp::Case => lower_case(module, block, input, expr, predicate),
+        EOp::Cast => lower_cast(module, block, input, expr, predicate),
         other => Err(unsupported(
             expr.span,
             format!("expression operator {} in P3a", other.name()),
@@ -1356,6 +1380,7 @@ fn lower_expr(
 fn lower_cast(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     predicate: bool,
 ) -> Result<ValueId, String> {
@@ -1367,10 +1392,13 @@ fn lower_cast(
         .tok
         .as_ref()
         .ok_or_else(|| malformed(expr, "CAST without a target type"))?;
-    let inner = lower_expr(module, block, inner, false)?;
+    let inner = lower_expr(module, block, input, inner, false)?;
     let mut attrs = Attrs::new();
+    let target_type = ty.text.trim().to_ascii_uppercase();
     put_str(&mut attrs, "kind", "cast");
-    put_str(&mut attrs, "data_type", ty.text.trim().to_ascii_uppercase());
+    put_str(&mut attrs, "target_type", &target_type);
+    // Compatibility: dendro-ir's execution lowering currently reads `data_type`.
+    put_str(&mut attrs, "data_type", &target_type);
     Ok(add_expr_op(
         module,
         block,
@@ -1387,6 +1415,7 @@ fn lower_cast(
 fn lower_case(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     predicate: bool,
 ) -> Result<ValueId, String> {
@@ -1403,10 +1432,10 @@ fn lower_case(
     }
     let mut operands = Vec::with_capacity(usize::from(has_operand) + items.len());
     if let Some(op) = &expr.left {
-        operands.push(lower_expr(module, block, op, false)?);
+        operands.push(lower_expr(module, block, input, op, false)?);
     }
     for item in items {
-        operands.push(lower_expr(module, block, &item.expr, false)?);
+        operands.push(lower_expr(module, block, input, &item.expr, false)?);
     }
     let mut attrs = Attrs::new();
     put_bool(&mut attrs, "operand", has_operand);
@@ -1425,6 +1454,7 @@ fn lower_case(
 fn lower_column(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     parts: &[String],
     predicate: bool,
 ) -> Result<ValueId, String> {
@@ -1436,11 +1466,17 @@ fn lower_column(
     for (index, part) in parts.iter().enumerate() {
         put_str(&mut attrs, &format!("part.{index}.value"), part);
     }
+    put_str(
+        &mut attrs,
+        "name",
+        parts.last().cloned().unwrap_or_default(),
+    );
+    attrs.insert("col_id".to_string(), Attr::Int(0));
     Ok(add_expr_op(
         module,
         block,
-        "std.column",
-        Vec::new(),
+        "std.field",
+        vec![input],
         attrs,
         expr_type(predicate),
     ))
@@ -1490,7 +1526,7 @@ fn column_parts(expr: &Expr) -> Result<Vec<String>, String> {
     }
 }
 
-fn lower_not(module: &mut Module, block: BlockId, expr: &Expr) -> Result<ValueId, String> {
+fn lower_not(module: &mut Module, block: BlockId, input: ValueId, expr: &Expr) -> Result<ValueId, String> {
     let inner = expr
         .left
         .as_deref()
@@ -1499,20 +1535,18 @@ fn lower_not(module: &mut Module, block: BlockId, expr: &Expr) -> Result<ValueId
     // `NOT` node.  Fold it into the operator's `negated` attribute so the
     // lowered expression matches the v1 AST node shape (`InList{negated}` …).
     match inner.op {
-        EOp::In => return lower_in(module, block, inner, true),
-        EOp::Between => return lower_between(module, block, inner, true),
-        EOp::LikeKw => return lower_like(module, block, inner, true),
+        EOp::In => return lower_in(module, block, input, inner, true),
+        EOp::Between => return lower_between(module, block, input, inner, true),
+        EOp::LikeKw => return lower_like(module, block, input, inner, true),
         _ => {}
     }
-    let inner = lower_expr(module, block, inner, false)?;
-    let mut attrs = Attrs::new();
-    put_str(&mut attrs, "op", "NOT");
+    let inner = lower_expr(module, block, input, inner, true)?;
     Ok(add_expr_op(
         module,
         block,
-        "std.unary",
+        "std.not",
         vec![inner],
-        attrs,
+        Attrs::new(),
         Type::Bool,
     ))
 }
@@ -1520,6 +1554,7 @@ fn lower_not(module: &mut Module, block: BlockId, expr: &Expr) -> Result<ValueId
 fn lower_binary(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     predicate: bool,
 ) -> Result<ValueId, String> {
@@ -1529,7 +1564,7 @@ fn lower_binary(
         // regardless of how the left-recursive SQLite grammar grouped it.
         let mut chain = Vec::new();
         flatten_logic(expr, expr.op, &mut chain);
-        return lower_logic_chain(module, block, expr.op, &chain);
+        return lower_logic_chain(module, block, input, expr.op, &chain);
     }
     let op = binary_op(expr.op)
         .ok_or_else(|| unsupported(expr.span, format!("binary operator {}", expr.op.name())))?;
@@ -1541,19 +1576,19 @@ fn lower_binary(
         .right
         .as_deref()
         .ok_or_else(|| malformed(expr, "binary operator without a right operand"))?;
-    let left = lower_expr(module, block, left, false)?;
-    let right = lower_expr(module, block, right, false)?;
+    let left = lower_expr(module, block, input, left, false)?;
+    let right = lower_expr(module, block, input, right, false)?;
+    let name = binary_std_op(op);
     let mut attrs = Attrs::new();
-    put_str(&mut attrs, "op", op);
-    let ty = expr_type(predicate || is_predicate_binary(expr.op));
-    Ok(add_expr_op(
-        module,
-        block,
-        "std.binary",
-        vec![left, right],
-        attrs,
-        ty,
-    ))
+    if name != "std.concat" {
+        put_str(&mut attrs, "op", op);
+    }
+    let ty = if matches!(name, "std.compare" | "std.logic") {
+        Type::Bool
+    } else {
+        expr_type(predicate || is_predicate_binary(expr.op))
+    };
+    Ok(add_expr_op(module, block, name, vec![left, right], attrs, ty))
 }
 
 fn flatten_logic<'a>(expr: &'a Expr, op: EOp, out: &mut Vec<&'a Expr>) {
@@ -1572,6 +1607,7 @@ fn flatten_logic<'a>(expr: &'a Expr, op: EOp, out: &mut Vec<&'a Expr>) {
 fn lower_logic_chain(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     op: EOp,
     chain: &[&Expr],
 ) -> Result<ValueId, String> {
@@ -1580,15 +1616,15 @@ fn lower_logic_chain(
     let first = iter
         .next()
         .ok_or_else(|| "malformed SQLite AST: empty boolean chain".to_string())?;
-    let mut value = lower_expr(module, block, first, false)?;
+    let mut value = lower_expr(module, block, input, first, true)?;
     for expr in iter {
-        let left = lower_expr(module, block, expr, false)?;
+        let left = lower_expr(module, block, input, expr, true)?;
         let mut attrs = Attrs::new();
         put_str(&mut attrs, "op", text);
         value = add_expr_op(
             module,
             block,
-            "std.binary",
+            "std.logic",
             vec![left, value],
             attrs,
             Type::Bool,
@@ -1600,6 +1636,7 @@ fn lower_logic_chain(
 fn lower_in(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     negated: bool,
 ) -> Result<ValueId, String> {
@@ -1618,9 +1655,9 @@ fn lower_in(
         return Err(unsupported(expr.span, "empty IN () list"));
     }
     let mut operands = Vec::with_capacity(list.items.len() + 1);
-    operands.push(lower_expr(module, block, inner, false)?);
+    operands.push(lower_expr(module, block, input, inner, false)?);
     for item in &list.items {
-        operands.push(lower_expr(module, block, &item.expr, false)?);
+        operands.push(lower_expr(module, block, input, &item.expr, false)?);
     }
     let mut attrs = Attrs::new();
     put_bool(&mut attrs, "negated", negated);
@@ -1637,6 +1674,7 @@ fn lower_in(
 fn lower_between(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     negated: bool,
 ) -> Result<ValueId, String> {
@@ -1651,9 +1689,9 @@ fn lower_between(
     if list.items.len() != 2 {
         return Err(malformed(expr, "BETWEEN needs exactly two bounds"));
     }
-    let inner = lower_expr(module, block, inner, false)?;
-    let low = lower_expr(module, block, &list.items[0].expr, false)?;
-    let high = lower_expr(module, block, &list.items[1].expr, false)?;
+    let inner = lower_expr(module, block, input, inner, false)?;
+    let low = lower_expr(module, block, input, &list.items[0].expr, false)?;
+    let high = lower_expr(module, block, input, &list.items[1].expr, false)?;
     let mut attrs = Attrs::new();
     put_bool(&mut attrs, "negated", negated);
     Ok(add_expr_op(
@@ -1669,6 +1707,7 @@ fn lower_between(
 fn lower_like(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     negated: bool,
 ) -> Result<ValueId, String> {
@@ -1680,8 +1719,8 @@ fn lower_like(
     if list.items.len() != 2 && list.items.len() != 3 {
         return Err(malformed(expr, "LIKE needs a pattern and an expression"));
     }
-    let inner = lower_expr(module, block, &list.items[1].expr, false)?;
-    let pattern = lower_expr(module, block, &list.items[0].expr, false)?;
+    let inner = lower_expr(module, block, input, &list.items[1].expr, false)?;
+    let pattern = lower_expr(module, block, input, &list.items[0].expr, false)?;
     let mut attrs = Attrs::new();
     put_bool(&mut attrs, "negated", negated);
     put_bool(&mut attrs, "any", false);
@@ -1712,6 +1751,7 @@ fn lower_like(
 fn lower_function(
     module: &mut Module,
     block: BlockId,
+    input: ValueId,
     expr: &Expr,
     predicate: bool,
 ) -> Result<ValueId, String> {
@@ -1747,6 +1787,7 @@ fn lower_function(
     let mut attrs = Attrs::new();
     put_len(&mut attrs, "name_len", 1);
     put_str(&mut attrs, "name.0.value", &name.text);
+    put_str(&mut attrs, "name", &name.text);
     put_str(&mut attrs, "args_style", "list");
     if expr.distinct {
         put_str(&mut attrs, "duplicate_treatment", "distinct");
@@ -1779,7 +1820,7 @@ fn lower_function(
                 ));
             }
             put_str(&mut attrs, &format!("args.{index}.kind"), "expr");
-            operands.push(lower_expr(module, block, &arg.expr, false)?);
+            operands.push(lower_expr(module, block, input, &arg.expr, false)?);
         }
     }
     Ok(add_expr_op(
@@ -1856,20 +1897,16 @@ fn add_literal(
 ) -> ValueId {
     let mut attrs = Attrs::new();
     put_str(&mut attrs, "kind", kind);
-    if let Some(value) = value {
-        put_str(&mut attrs, "value", value);
-    }
+    put_str(&mut attrs, "value", value.unwrap_or(""));
     add_expr_op(module, block, "std.literal", Vec::new(), attrs, ty)
 }
 
-/// Boolean true constant used as the `ON` predicate of unconstrained joins
-/// (comma, `CROSS JOIN`, bare `JOIN`).  Lowered as `std.const` because there is
-/// no SQL text behind it (unlike `std.literal`).
+/// Boolean literal (`std.bool_literal`), also used as the `ON` predicate of
+/// unconstrained joins (comma, `CROSS JOIN`, bare `JOIN`).
 fn add_bool_const(module: &mut Module, block: BlockId, value: bool) -> ValueId {
     let mut attrs = Attrs::new();
-    put_str(&mut attrs, "kind", "bool");
-    put_str(&mut attrs, "value", if value { "true" } else { "false" });
-    add_expr_op(module, block, "std.const", Vec::new(), attrs, Type::Bool)
+    put_bool(&mut attrs, "value", value);
+    add_expr_op(module, block, "std.bool_literal", Vec::new(), attrs, Type::Bool)
 }
 
 fn put_len(attrs: &mut Attrs, key: &str, len: usize) {

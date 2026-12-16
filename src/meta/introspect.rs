@@ -90,6 +90,7 @@ pub fn table_from_introspection(
         name,
         scope: dendro_ir::meta::Scope::Shared,
         columns: cols,
+        constraints: dendro_ir::meta::TableConstraints::default(),
         primary_key,
         indexes: idx,
         value_types: Vec::new(),

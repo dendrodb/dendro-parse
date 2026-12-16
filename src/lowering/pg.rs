@@ -51,6 +51,7 @@ pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
     let mut lower = Lowerer {
         sql,
         ir: IrLowerer::new(Dialect::Pg, "query"),
+        input: None,
     };
     let root = lower.lower_select(stmt)?;
     lower.ir.finish(root)
@@ -59,9 +60,17 @@ pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
 struct Lowerer<'a> {
     sql: &'a str,
     ir: IrLowerer,
+    /// Current relation value that `std.field` column references bind to.
+    input: Option<ValueId>,
 }
 
 impl<'a> Lowerer<'a> {
+    fn field_input(&self) -> Result<ValueId, String> {
+        self.input.ok_or_else(|| {
+            "internal error: PG column reference lowered without a relation input".to_string()
+        })
+    }
+
     fn raw_span(&self, offset: usize) -> Span {
         let offset = offset.min(self.sql.len());
         Span::from_offsets(self.sql, offset, offset)
@@ -140,6 +149,7 @@ impl<'a> Lowerer<'a> {
         };
 
         if !is_empty(&stmt.where_clause) {
+            self.input = Some(input);
             let pred = self.lower_expr(&stmt.where_clause, true)?;
             let span = self.ir_span(node_location(&stmt.where_clause));
             input = self.ir.standard_plan(
@@ -152,6 +162,7 @@ impl<'a> Lowerer<'a> {
 
         // Projection: `SELECT *` keeps wildcard=true and no explicit exprs;
         // mixed `SELECT *, a` keeps `a` only (matches SQLite lowering).
+        self.input = Some(input);
         let mut operands = vec![input];
         let mut names: Vec<String> = Vec::new();
         let mut wildcard = false;
@@ -188,6 +199,7 @@ impl<'a> Lowerer<'a> {
         if stmt.distinct_clause.len() == 1 && matches!(stmt.distinct_clause[0], Node::Empty) {
             input = self.ir.standard_plan("std.distinct", vec![input], Attrs::new(), None)?;
         } else if !stmt.distinct_clause.is_empty() {
+            self.input = Some(input);
             let mut operands = vec![input];
             for key in &stmt.distinct_clause {
                 operands.push(self.lower_expr(key, false)?);
@@ -271,11 +283,14 @@ impl<'a> Lowerer<'a> {
         };
         let left = self.lower_from_item(&join.larg)?;
         // SQLite lowering emits the ON predicate before the right side.
+        let saved_input = self.input;
+        self.input = Some(left);
         let on = if is_empty(&join.quals) {
             self.ir.bool_const(true, self.ir_span(loc))?
         } else {
             self.lower_expr(&join.quals, true)?
         };
+        self.input = saved_input;
         let right = self.lower_from_item(&join.rarg)?;
         let mut attrs = Attrs::new();
         put_str(&mut attrs, "kind", kind);
@@ -293,8 +308,10 @@ impl<'a> Lowerer<'a> {
         stmt: &SelectStmt,
     ) -> Result<ValueId, String> {
         if !stmt.sort_clause.is_empty() {
+            self.input = Some(input);
             let mut operands = vec![input];
             let mut attrs = Attrs::new();
+            let mut asc_values: Vec<bool> = Vec::new();
             for (index, item) in stmt.sort_clause.iter().enumerate() {
                 let sort = match item {
                     Node::SortBy(sort) => sort,
@@ -306,9 +323,13 @@ impl<'a> Lowerer<'a> {
                     }
                 };
                 match sort.sortby_dir {
-                    SortByDir::Desc => put_bool(&mut attrs, &format!("sort_keys.{index}.asc"), false),
+                    SortByDir::Desc => {
+                        put_bool(&mut attrs, &format!("sort_keys.{index}.asc"), false);
+                        asc_values.push(false);
+                    }
                     SortByDir::Asc | SortByDir::Default => {
-                        put_bool(&mut attrs, &format!("sort_keys.{index}.asc"), true)
+                        put_bool(&mut attrs, &format!("sort_keys.{index}.asc"), true);
+                        asc_values.push(true);
                     }
                     SortByDir::Using => {
                         return self.unsupported(sort.location, "ORDER BY ... USING");
@@ -325,6 +346,15 @@ impl<'a> Lowerer<'a> {
                 }
                 operands.push(self.lower_expr(&sort.node, false)?);
             }
+            put_str(
+                &mut attrs,
+                "asc",
+                asc_values
+                    .iter()
+                    .map(|ascending| if *ascending { "1" } else { "0" })
+                    .collect::<Vec<_>>()
+                    .join(","),
+            );
             input = self.ir.standard_plan("std.sort", operands, attrs, None)?;
         }
 
@@ -397,40 +427,31 @@ impl<'a> Lowerer<'a> {
             return self.ir.literal("null", None, expr_type(predicate), span);
         }
         if let Some(b) = c.bool {
-            return self.ir.literal(
-                "bool",
-                Some(if b { "true" } else { "false" }),
-                expr_type(predicate),
-                span,
-            );
+            return self.ir.bool_const(b, span);
         }
         if let Some(s) = &c.sval {
             return self
                 .ir
-                .literal("string", Some(s.as_str()), expr_type(predicate), span);
+                .literal("text", Some(s.as_str()), expr_type(predicate), span);
         }
         if let Some(f) = &c.fval {
-            return self.number_literal(f.as_str(), predicate, span);
+            return self.number_literal(f.as_str(), "float", predicate, span);
         }
         if c.bsval.is_some() {
             return self.unsupported(c.location, "bit-string literal");
         }
         let value = c.ival.to_string();
-        self.number_literal(&value, predicate, span)
+        self.number_literal(&value, "int", predicate, span)
     }
 
     fn number_literal(
         &mut self,
         value: &str,
+        kind: &str,
         predicate: bool,
         span: Option<IrSpan>,
     ) -> Result<ValueId, String> {
-        let mut attrs = Attrs::new();
-        put_str(&mut attrs, "kind", "number");
-        put_str(&mut attrs, "value", value);
-        put_bool(&mut attrs, "long", false);
-        self.ir
-            .standard_expr("std.literal", Vec::new(), attrs, expr_type(predicate), span)
+        self.ir.literal(kind, Some(value), expr_type(predicate), span)
     }
 
     fn lower_column_ref(
@@ -451,8 +472,9 @@ impl<'a> Lowerer<'a> {
         if parts.is_empty() {
             return self.malformed(cr.location, "empty column reference");
         }
+        let input = self.field_input()?;
         self.ir
-            .column(&parts, predicate, self.ir_span(cr.location))
+            .column(input, &parts, predicate, self.ir_span(cr.location))
     }
 
     fn lower_aexpr(&mut self, ae: &AExpr, predicate: bool) -> Result<ValueId, String> {
@@ -555,7 +577,7 @@ impl<'a> Lowerer<'a> {
                     .args
                     .first()
                     .ok_or_else(|| "malformed PG AST: NOT without an operand".to_string())?;
-                let value = self.lower_expr(arg, false)?;
+                let value = self.lower_expr(arg, true)?;
                 self.ir.not(value, span)
             }
             BoolExprOp::And | BoolExprOp::Or => {
@@ -570,9 +592,9 @@ impl<'a> Lowerer<'a> {
                 let text = if be.boolop == BoolExprOp::And { "AND" } else { "OR" };
                 let mut iter = flat.iter().rev();
                 let last = *iter.next().expect("non-empty AND/OR chain");
-                let mut value = self.lower_expr(last, false)?;
+                let mut value = self.lower_expr(last, true)?;
                 for arg in iter {
-                    let left = self.lower_expr(*arg, false)?;
+                    let left = self.lower_expr(*arg, true)?;
                     value = self.ir.binary(text, left, value, false, span)?;
                 }
                 Ok(value)

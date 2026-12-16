@@ -32,7 +32,7 @@ authors = ["dendro contributors"]
 
 [workspace.dependencies]
 thiserror = "2"
-dendro-ir = { git = "https://github.com/coreseekdev/dendro-ir.git", rev = "ca5d3bccae82d03d7c660df2fd1d5d4367e9e0c0" }
+dendro-ir = { git = "https://github.com/coreseekdev/dendro-ir.git", rev = "01666011b4d06120fbe71f4309e549679e04a106" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_yaml = "0.9"
 toml = "0.8"

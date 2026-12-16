@@ -222,6 +222,7 @@ fn table_from_file(
         },
         scope: Scope::Shared,
         columns,
+        constraints: dendro_ir::meta::TableConstraints::default(),
         primary_key: t.primary_key.clone(),
         indexes,
         value_types: Vec::new(),

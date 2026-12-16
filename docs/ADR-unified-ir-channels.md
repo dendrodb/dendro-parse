@@ -41,7 +41,7 @@
 
 4. **发射期强制命名空间纪律（IR 级定义在 dendro-ir）。**
    - 通道词汇与校验定义在 **dendro-ir**（`src/channel.rs`，pin rev
-     `ca5d3bc`）：`Dialect` / `Channel` / `channel_of_op` / `check_channel`；
+     `0166601`（含 `feat/ir-channels` 合并））：`Dialect` / `Channel` / `channel_of_op` / `check_channel`；
      `check_channel` 校验目标 Op 在 `dendro-ir` 注册表（`ops/*.td` /
      `ops_gen.rs`）中存在，且命名空间/portability 与通道匹配：标准通道拒收
      `pg.*`/`mysql.*`/`sqlite.*` 及 `Dialect` 类 Op；方言通道拒收其他
@@ -63,7 +63,7 @@
 
 ## 2. 初始落地范围（2026-12-15）
 
-- dendro-ir 新增 `src/channel.rs`（rev `ca5d3bc`）：`Dialect`/`Channel`/
+- dendro-ir 新增 `src/channel.rs`（含于 rev `0166601` / 原 `ca5d3bc`）：`Dialect`/`Channel`/
   `channel_of_op`/`check_channel`（IR 级通道词汇 + 注册表/portability 校验，
   `tests/channel.rs` 4 用例）；dendro-parse 升级 pin 并 re-export。
 - 新增 `lowering::channel`：消费 dendro-ir 通道定义，提供 `IrLowerer`
@@ -90,3 +90,27 @@
   信封；方言特有语义不会被藏进 `std.*` 的属性或文本中。
 - 新增方言特性有明确成本：标准构件进 `std`（需注册/验证），方言构件进
   对应 `<dialect>.*` Op；禁止绕过通道检查直接拼 Op 名。
+
+## 3. lowering 迁移到 dendro-ir 关系算子模型（2026-12-16）
+
+`dendro-ir` main 已切换为 tblgen-only 关系算子模型（移除了 `std.column` /
+`std.binary` / `std.unary` / `std.const`，`std.cte` 改为 region 形态，布尔常量
+为 `std.bool_literal`）。`dendro-parse` 将 pin 升到合并 `feat/ir-channels` 后的
+`0166601`，并把全部 lowering 迁移到新 schema：
+
+- 列引用改为 `std.field`，绑定当前 relation 输入（`input` 线程化贯穿
+  SQLite/PG/MySQL lowering；`col_id` 暂为过渡 0，schema 解析留待 binder）。
+- 二元运算按结果类型拆分为 `std.arith` / `std.compare` / `std.logic` /
+  `std.concat`；`NOT` → `std.not`；一元 `+/-` 以 `0 +/- expr` 的 `std.arith`
+  表达；布尔常量 → `std.bool_literal`。
+- `std.cte` 改 region 形态（CTE body 在独立 block 内 lowering 并以
+  `std.return` 收口）；`std.setop` 属性用 `kind`；`std.cast` 同时写
+  `target_type`（新 schema）与 `data_type`（执行 lowering 兼容别名）；
+  `std.function` 写 `name`；`std.aggregate` 写 `aggs`（`func:arg`）并保留
+  diagnostic 属性；`std.sort` 写 `asc`；字面量 kind 对齐
+  `int/float/text/...`。
+- `TableDef.constraints` 初始化补默认值（`src/meta/{file,introspect,composite}.rs`）。
+- 验证：全量 `cargo test --offline --no-fail-fast` 95 个测试目标全绿
+  （936 passed / 0 failed / 17 ignored），`tests/unified_ir_channels.rs`
+  三方言标准 IR 逐项相等，`tests/sqlite_lowering.rs` 覆盖 `std.field`/
+  `std.cte` region/`std.setop.kind`/`std.cast.target_type`。

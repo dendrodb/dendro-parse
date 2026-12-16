@@ -9,7 +9,7 @@
 //!
 //! The channel vocabulary (`Dialect` / `Channel`) and its registered-op
 //! validation (`check_channel` / `channel_of_op`) are **defined in `dendro-ir`**
-//! (`dendro_ir::channel`, pinned rev `ca5d3bc`), not in this crate; this module
+//! (`dendro_ir::channel`, pinned rev `0166601`), not in this crate; this module
 //! re-exports them and provides the lowering-side emitter that enforces the
 //! channel at operation creation.  The op must be registered in the pinned
 //! `dendro-ir` `ops/*.td` registry and its namespace/portability must match
@@ -164,23 +164,28 @@ impl IrLowerer {
         ty: Type,
         span: Option<Span>,
     ) -> Result<ValueId, String> {
+        if kind == "bool" {
+            let truthy = !matches!(
+                value.unwrap_or("true").trim().to_ascii_lowercase().as_str(),
+                "false" | "0"
+            );
+            return self.bool_const(truthy, span);
+        }
         let mut attrs = Attrs::new();
         put_str(&mut attrs, "kind", kind);
-        if let Some(value) = value {
-            put_str(&mut attrs, "value", value);
-        }
+        put_str(&mut attrs, "value", value.unwrap_or(""));
         self.standard_expr("std.literal", Vec::new(), attrs, ty, span)
     }
 
     pub fn bool_const(&mut self, value: bool, span: Option<Span>) -> Result<ValueId, String> {
         let mut attrs = Attrs::new();
-        put_str(&mut attrs, "kind", "bool");
-        put_str(&mut attrs, "value", if value { "true" } else { "false" });
-        self.standard_expr("std.const", Vec::new(), attrs, Type::Bool, span)
+        put_bool(&mut attrs, "value", value);
+        self.standard_expr("std.bool_literal", Vec::new(), attrs, Type::Bool, span)
     }
 
     pub fn column(
         &mut self,
+        input: ValueId,
         parts: &[String],
         predicate: bool,
         span: Option<Span>,
@@ -190,9 +195,15 @@ impl IrLowerer {
         for (index, part) in parts.iter().enumerate() {
             put_str(&mut attrs, &format!("part.{index}.value"), part);
         }
+        // New std.field binds the column to its input relation and identifies
+        // the column via `col_id`/`name`.  The parse-layer lowering does not
+        // carry a resolved schema yet, so `col_id` is the transitional 0 and
+        // the part-name attributes remain the diagnostic source of truth.
+        put_str(&mut attrs, "name", parts.last().cloned().unwrap_or_default());
+        attrs.insert("col_id".to_string(), Attr::Int(0));
         self.standard_expr(
-            "std.column",
-            Vec::new(),
+            "std.field",
+            vec![input],
             attrs,
             expr_type(predicate),
             span,
@@ -207,16 +218,17 @@ impl IrLowerer {
         predicate: bool,
         span: Option<Span>,
     ) -> Result<ValueId, String> {
+        let name = binary_std_op(op);
         let mut attrs = Attrs::new();
-        put_str(&mut attrs, "op", op);
-        let ty = expr_type(predicate || is_predicate_binary(op));
-        self.standard_expr(
-            "std.binary",
-            vec![left, right],
-            attrs,
-            ty,
-            span,
-        )
+        if name != "std.concat" {
+            put_str(&mut attrs, "op", op);
+        }
+        let ty = if matches!(name, "std.compare" | "std.logic") {
+            Type::Bool
+        } else {
+            expr_type(predicate || is_predicate_binary(op))
+        };
+        self.standard_expr(name, vec![left, right], attrs, ty, span)
     }
 
     pub fn unary(
@@ -226,13 +238,21 @@ impl IrLowerer {
         ty: Type,
         span: Option<Span>,
     ) -> Result<ValueId, String> {
-        let mut attrs = Attrs::new();
-        put_str(&mut attrs, "op", op);
-        self.standard_expr("std.unary", vec![arg], attrs, ty, span)
+        let upper = op.trim().to_ascii_uppercase();
+        if upper == "NOT" {
+            return self.not(arg, span);
+        }
+        if upper == "+" || upper == "-" {
+            let zero = self.literal("int", Some("0"), expr_type(false), span)?;
+            let mut attrs = Attrs::new();
+            put_str(&mut attrs, "op", op);
+            return self.standard_expr("std.arith", vec![zero, arg], attrs, ty, span);
+        }
+        Err(format!("unsupported unary operator `{op}` for std IR"))
     }
 
     pub fn not(&mut self, arg: ValueId, span: Option<Span>) -> Result<ValueId, String> {
-        self.unary("NOT", arg, Type::Bool, span)
+        self.standard_expr("std.not", vec![arg], Attrs::new(), Type::Bool, span)
     }
 
     pub fn is_null(
@@ -321,6 +341,7 @@ impl IrLowerer {
         let mut attrs = Attrs::new();
         put_len(&mut attrs, "name_len", 1);
         put_str(&mut attrs, "name.0.value", name);
+        put_str(&mut attrs, "name", name);
         put_str(&mut attrs, "args_style", "list");
         if distinct {
             put_str(&mut attrs, "duplicate_treatment", "distinct");
@@ -354,4 +375,14 @@ impl IrLowerer {
 
 fn is_predicate_binary(op: &str) -> bool {
     matches!(op, "=" | "<>" | "!=" | ">" | ">=" | "<" | "<=" | "AND" | "OR")
+}
+
+/// Map a legacy SQL binary operator to the typed std IR op family.
+pub fn binary_std_op(op: &str) -> &'static str {
+    match op.trim().to_ascii_uppercase().as_str() {
+        "AND" | "OR" => "std.logic",
+        "=" | "!=" | "<>" | ">" | ">=" | "<" | "<=" => "std.compare",
+        "||" => "std.concat",
+        _ => "std.arith",
+    }
 }
