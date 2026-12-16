@@ -3534,3 +3534,24 @@ SQLite 通过 parse 库直接支持（无 wire 形式、不走网关）；参考
   `sqlite_fuzz` / `roundtrip` / 直连+对齐+spec）全绿；主线合并后全量门禁
   94 个测试结果全绿（918 通过 / 0 失败 / 17 ignored，8G 内存上限纪律）；
   账本 TODO PP16。
+
+### PP17 Phase-1 SQL e2e 重构：trivia + 关系算子/emit 对拍（2026-12-17）
+
+- **trivia 捕获**：`Comment { span, kind, text }`（`line_dash`/`line_hash`/
+  `block`/`hint_block`）侧车；PG 嵌套 block 合一、MySQL `/*+ ... */` 为
+  optimizer hint、SQLite 注释均记录；旧 `parse()` AST 保持逐项不变。
+- **IR 编码**：内部注释按有效 start 锚定并包装为类型保持 `std.comment`；
+  MySQL hint 走 `mysql.optimizer_hint` 方言节点；leading/trailing 根包装
+  保序；IR 不保存整串原始 SQL。未支持构造返回带 span 的显式错误。
+- **关系算子迁移**：lowering 全面使用 `std.field`/`std.arith`/`std.compare`/
+  `std.logic`/`std.concat`/`std.not`/`std.neg`/`std.pos`/`std.bool_literal`、
+  region `std.cte`、`std.setop.kind` 等；`dendro-ir` 补注册
+  `std.comment`/`std.neg`/`std.pos`（55 ops）。
+- **e2e 门禁（消费端 dendro-gate）**：9 份语料报告 `silent_loss=0`
+  （PG oracle/regress 172+360 supported；MySQL 161+327；SQLite 436+453；
+  SLT oracle 5；SLT DuckDB smoke 156 中 11 supported/49 explicit/96 parse
+  boundary；SQLite superset smoke 45 中 3 supported/42 explicit）。
+- **验证**：parse 全量套件、trivia 5 例、unified channels、sqlite_lowering
+  零失败；dendro-gate 全量套件与 e2e 报告校验通过（8G 内存上限）。
+- **遗留边界**：仅核心已登记子集可重构；其余构造均显式 Unsupported/
+  parse_error（DDL、一般 DML、子查询/窗口等），不静默丢弃。

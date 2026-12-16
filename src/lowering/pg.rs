@@ -26,17 +26,20 @@ use crate::span::Span;
 pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
     let (tree, comments) = crate::dialect::pg::bison_glue::parse_with_trivia(sql)
         .map_err(|err| format!("PG parse error: {err}"))?;
+    let start = sql.len() - sql.trim_start().len();
+    let end = sql.trim_end().len().max(start);
+    let stmt_span = crate::span::Span::from_offsets(sql, start, end);
     let stmt_node = match tree.stmts.as_slice() {
         [Node::RawStmt(raw)] => raw.stmt.as_ref(),
         [node] => node,
         [] => {
-            return Err(
-                "unsupported PG batch: expected exactly one statement, got none".to_string(),
-            )
+            return Err(format!(
+                "unsupported PG batch: expected exactly one statement, got none at {stmt_span}"
+            ))
         }
         nodes => {
             return Err(format!(
-                "unsupported PG batch: expected exactly one statement, got {}",
+                "unsupported PG batch: expected exactly one statement, got {} at {stmt_span}",
                 nodes.len()
             ))
         }
@@ -45,7 +48,7 @@ pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
         Node::SelectStmt(stmt) => stmt,
         other => {
             return Err(format!(
-                "unsupported PG statement: the unified PG lowering currently lowers a single SELECT, got {}",
+                "unsupported PG statement: the unified PG lowering currently lowers a single SELECT, got {} at {stmt_span}",
                 node_kind(other)
             ))
         }

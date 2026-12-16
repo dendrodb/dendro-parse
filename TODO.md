@@ -1046,3 +1046,31 @@
     `regen -- sqlite --check`（内存生成并与 committed 三表逐字节比较、首个
     差异定位到行）+ `scripts/regen.sh --check slt`；实测三表字节一致
     （187 终端/323 符号/583 状态/409 规则/0 冲突）。
+
+- [x] **PP17 Phase-1 SQL e2e 重构：trivia/提示 + 关系算子 lowering 收口**（2026-12-17）
+  - 解析 trivia 侧车（不改既有 AST API）：`src/trivia.rs` 定义
+    `Comment { span, kind, text }` / `CommentKind::{LineDash, LineHash, Block,
+    OptimizerHint}`；`dialect::{pg,my,slt}` 的 `parse_with_trivia` 返回
+    `(AST, Vec<Comment>)`，原 `parse()` 结果保持逐项相等。
+    * PG 嵌套 `/* /* */ */` 记录为一个 block comment；字符串/`$$` 内不误报。
+    * MySQL 记录 `#`/`--`/`/* */`，`/*+ ... */` 记录为 `OptimizerHint`
+      而不是拒绝；新增公开 `my::lexer::is_keyword_word` 供发射端关键字引号。
+    * SQLite slt lexer/parse 记录 block/line dash 注释。
+  - IR 结构化与锚定：`src/lowering/trivia.rs` 将注释包装为类型保持的
+    `std.comment`（kind/text/placement），MySQL 提示包装为方言通道
+    `mysql.optimizer_hint`（带 span）；内部注释按“最小有效 start > 注释 start、
+    并列取最大 OpId”锚定到 op，leading/trailing 以根包装保序；无原始 SQL
+    字符串回放。`src/lowering/{pg,my,sqlite,channel}.rs` 迁移关系算子
+    （`std.field/arith/compare/logic/concat/not/neg/pos/bool_literal`、region
+    CTE、`std.setop.kind`、cast/aggregate 结构化属性），字面量/一元/注释/
+    提示均写入 IR。
+  - 测试：`tests/parse_trivia.rs`（5 例：PG/MySQL/SQLite trivia、嵌套注释/
+    字符串边界、MySQL hint）、`tests/unified_ir_channels.rs`、各 lowering
+    套件；全量 `cargo test --offline --no-fail-fast` 零失败（8G 上限纪律）。
+  - e2e 支撑（消费端在 dendro-gate）：SQL→IR₁→SQL′→IR₂ 忽略 span 逐项比较；
+    PG/MySQL/SQLite/SLT(Duck smoke) 9 份语料报告 `silent_loss=0`。
+  - 遗留显式边界（绝不静默丢信息）：支持范围仍是核心 SELECT 子集
+    （SQLite 另含 GROUP/HAVING/聚合/CASE/CAST/集合运算/CTE；MySQL 另含
+    ON DUPLICATE KEY UPDATE）；DDL、除 MySQL upsert 外 DML、子查询/窗口/
+    锁定等未覆盖构造统一返回带 span 的 `Unsupported`/0A000；DuckDB 专有语法
+    在 SLT 侧为 parser boundary/显式 Unsupported。

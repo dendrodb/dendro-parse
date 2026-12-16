@@ -6,6 +6,14 @@ Dendro grammar-owned SQL parsers——基于上游规范语法（pg | mysql | sq
 
 维护（生成物 vs 手写物、上游升级 SOP、门禁）：见 `docs/MAINTENANCE.md`。
 
+## 统一 IR 与 Phase-1 e2e
+
+三方解析保持分离（`dialect::{pg,my,slt}`），统一降到 `dendro-ir` SSA：
+标准构件走 `std.*`，方言构件走 `<dialect>.*`（通道词汇定义在 dendro-ir）。
+`parse_with_trivia` 捕获注释/`/*+ */` 提示并结构化编码为 `std.comment` /
+`mysql.optimizer_hint`（不存原始 SQL 回放）；未覆盖构造带 span 显式
+`Unsupported`。详见 `docs/ADR-unified-ir-channels.md` §4、`TODO.md` PP17。
+
 ## SQLite 直连（无 wire / 不走网关）
 
 SQLite 方言由本库直接支持：`dendro_parse::sqlite::{parse, unparse,

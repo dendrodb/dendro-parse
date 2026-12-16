@@ -30,16 +30,19 @@ use crate::span::Span;
 pub fn parse_my_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
     let (tree, comments) = crate::dialect::my::bison_glue::parse_with_trivia(sql)
         .map_err(|err| format!("MySQL parse error: {err}"))?;
+    let start = sql.len() - sql.trim_start().len();
+    let end = sql.trim_end().len().max(start);
+    let stmt_span = crate::span::Span::from_offsets(sql, start, end);
     let stmt = match tree.stmts.as_slice() {
         [stmt] => stmt,
         [] => {
-            return Err(
-                "unsupported MySQL batch: expected exactly one statement, got none".to_string(),
-            )
+            return Err(format!(
+                "unsupported MySQL batch: expected exactly one statement, got none at {stmt_span}"
+            ))
         }
         stmts => {
             return Err(format!(
-                "unsupported MySQL batch: expected exactly one statement, got {}",
+                "unsupported MySQL batch: expected exactly one statement, got {} at {stmt_span}",
                 stmts.len()
             ))
         }

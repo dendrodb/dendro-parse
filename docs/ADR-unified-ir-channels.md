@@ -101,8 +101,8 @@
 - 列引用改为 `std.field`，绑定当前 relation 输入（`input` 线程化贯穿
   SQLite/PG/MySQL lowering；`col_id` 暂为过渡 0，schema 解析留待 binder）。
 - 二元运算按结果类型拆分为 `std.arith` / `std.compare` / `std.logic` /
-  `std.concat`；`NOT` → `std.not`；一元 `+/-` 以 `0 +/- expr` 的 `std.arith`
-  表达；布尔常量 → `std.bool_literal`。
+  `std.concat`；`NOT` → `std.not`；一元 `+/-` 为保留精确语义使用
+  `std.neg`/`std.pos`（已注册进 dendro-ir）；布尔常量 → `std.bool_literal`。
 - `std.cte` 改 region 形态（CTE body 在独立 block 内 lowering 并以
   `std.return` 收口）；`std.setop` 属性用 `kind`；`std.cast` 同时写
   `target_type`（新 schema）与 `data_type`（执行 lowering 兼容别名）；
@@ -114,3 +114,26 @@
   （936 passed / 0 failed / 17 ignored），`tests/unified_ir_channels.rs`
   三方言标准 IR 逐项相等，`tests/sqlite_lowering.rs` 覆盖 `std.field`/
   `std.cte` region/`std.setop.kind`/`std.cast.target_type`。
+
+## 4. Trivia / 提示编码与 Phase-1 e2e 重构（2026-12-17）
+
+- 解析侧车：`dendro_parse::Comment` / `CommentKind`（`line_dash`/`line_hash`/
+  `block`/`hint_block`）；`pg::bison_glue::parse_with_trivia`、
+  `my::bison_glue::parse_with_trivia`、`slt::parse_with_trivia` 返回
+  `(AST, Vec<Comment>)`，既有 `parse()` 不带 trivia 且 AST 形状不变。
+- 结构化 IR：leading/trailing 注释与内部注释均由
+  `lowering::trivia::attach_comments` 包装：
+  * 标准通道：`std.comment { kind, text, placement }` 类型保持包装，verifier
+    校验 kind/text/placement 与输入输出类型一致；
+  * MySQL 方言通道：`/*+ ... */` 包装为 `mysql.optimizer_hint`，不与
+    `std.comment` 混用；发射端按方言规则恢复提示文本。
+  * 内部锚点规则：最小有效 start（自身及操作数 span 最小值）大于注释 start
+    的 op，并列取最大 OpId（最外层）；无后续 op 则归 trailing root。该确定性
+    规则保证 emit→reparse 后同一注释落在同一结构位置。
+- 发射：`dendro-gate` 的 `emit_ir.rs` 仅从 IR 的 op/attr/dialect 规则生成 SQL；
+  注释文本作为 trivia 载荷输出（行注释补换行），不存原始 SQL 字符串。
+- 失败关闭：未登记/不支持构造返回带 span 的 `Unsupported`/0A000；
+  语料分类 `silent_loss` 必须为 0，支持集经 SQL→IR₁→SQL′→IR₂ 忽略 span 相等。
+- 验证：`tests/parse_trivia.rs`、`tests/ir_e2e_reconstruct.rs`（gate）、
+  `tests/pipeline.rs`（same-dialect comments/hints）、gate 语料报告
+  `reports/e2e/*.json`（9 份，全 0 silent loss）。

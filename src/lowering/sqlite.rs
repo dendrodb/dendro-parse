@@ -117,25 +117,33 @@ fn lower_sqlite(
         }
         format!("SQLite parse error: {err}")
     })?;
+    let start = sql.len() - sql.trim_start().len();
+    let end = sql.trim_end().len().max(start);
+    let stmt_span = Span::from_offsets(sql, start, end);
     let stmt = match batch.stmts.len() {
         1 => &batch.stmts[0],
         0 => {
-            return Err(
-                "unsupported SQLite batch: expected exactly one statement, got none".to_string(),
-            )
+            return Err(unsupported(
+                stmt_span,
+                "batch: expected exactly one statement, got none",
+            ))
         }
         n => {
-            return Err(format!(
-                "unsupported SQLite batch: expected exactly one statement, got {n}"
+            return Err(unsupported(
+                stmt_span,
+                format!("batch: expected exactly one statement, got {n}"),
             ))
         }
     };
     let select = match stmt {
         SltCmd::Select(select) => select,
         other => {
-            return Err(format!(
-                "unsupported SQLite statement `{}`: the SQLite frontend only lowers a single SELECT",
-                command_kind(other)
+            return Err(unsupported(
+                stmt_span,
+                format!(
+                    "statement `{}`: the SQLite frontend only lowers a single SELECT",
+                    command_kind(other)
+                ),
             ))
         }
     };

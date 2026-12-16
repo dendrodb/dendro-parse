@@ -156,3 +156,19 @@
     匹配通道」流程（PA8/PA10 纪律）。
   - 关联：PP14；dendro-ir `DESIGN-ir-v2-ssa.md`/`ops/*.td`；PP9（gate SQ7
     消费侧）；ADR-unified-ir-channels。
+
+- [x] **PA11 SQL e2e 可重构性：trivia 结构化 + 全方言 lowering/emit 对拍**（2026-12-17 达成）
+  - 需求：第一阶段验证 IR 编码了全部信息——注释、MySQL optimizer hint、
+    词法变体与方言能力经 `std.*`/`<dialect>.*` 结构化承载；SQL→IR→SQL→IR
+    （忽略 span）逐项相等；不能回放原始 SQL 字符串；不支持构造失败关闭。
+  - 交付（parse 侧）：`src/trivia.rs` + `tests/parse_trivia.rs`；
+    `dialect::{pg,my,slt}::parse_with_trivia`；`src/lowering/trivia.rs`
+    （`std.comment`/`mysql.optimizer_hint` 锚定与根包装保序）；
+    `src/lowering/{pg,my,sqlite}.rs` 关系算子迁移与注释垂降；
+    `docs/ADR-unified-ir-channels.md` §3/§4 记录。
+  - 交付（跨仓）：dendro-ir 注册 `std.comment`/`std.neg`/`std.pos`（55 ops；
+    verifier 类型保持/属性校验；caps native）；dendro-gate `emit_ir.rs` 从 IR
+    重建方言 SQL 并保留 trivia，`scripts/e2e_corpora.sh` 语料门禁 9 份报告
+    `silent_loss=0`（`reports/e2e/*.json`）。
+  - 明确遗留：上层 lowering 仅覆盖已登记核心子集，其他语法显式
+    `Unsupported`/0A000（带 span）；AST/IR/wire 版本字段仍待 S6/PA? 治理。
