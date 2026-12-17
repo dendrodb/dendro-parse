@@ -55,11 +55,12 @@ pub use storage::{
 
 pub use dendro_ir::semantic::{
     AggregateDef, AggregateJoin, AggregateMemberDef, BindingDef, BindingFieldDef, BindingScope,
-    Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, MemberRole, PolicyDef,
-    PolicyEffect, RecordVersioning, ResolvedSemanticColumn, SemanticAccessContext,
-    SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef, SemanticIndexHint, SemanticKeyDef, SemanticProvider,
-    SemanticTypeDef, SemanticTypeField, SemanticTypeForm, ViewDef, ViewPersistence,
-    ViewSelectItem, SEMANTIC_API_VERSION,
+    Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, FieldMaskDef, MemberRole,
+    NativeRlsAttestation, PolicyDef, PolicyEffect, RecordVersioning, ResolvedSemanticColumn,
+    RlsLane, RlsLaneResolution, SemanticAccessContext, SemanticCatalogSnapshot, SemanticExpr,
+    SemanticFieldDef,
+    SemanticIndexHint, SemanticKeyDef, SemanticProvider, SemanticTypeDef, SemanticTypeField,
+    SemanticTypeForm, ViewDef, ViewPersistence, ViewSelectItem, SEMANTIC_API_VERSION,
 };
 
 /// Compile a directory with an explicit scope and build a pure publish plan.

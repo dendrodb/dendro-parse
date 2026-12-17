@@ -17,8 +17,8 @@ use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::semantic::{
-    decide_inner_join_swap, FieldMaskApplication, FieldMaskDef, PolicyDef, PolicyEffect,
-    ResolvedSemanticRelation, ResolvedSemanticStatistics, RlsLane, SemanticObjectKind,
+    decide_inner_join_swap, resolve_policy_rls_lane, FieldMaskApplication, FieldMaskDef, PolicyDef,
+    PolicyEffect, ResolvedSemanticRelation, ResolvedSemanticStatistics, RlsLane, SemanticObjectKind,
 };
 use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueDef, ValueId};
 use serde_json::Value;
@@ -392,6 +392,7 @@ struct SemanticCollectionMap {
 struct SemanticScanMap {
     scan_op_index: usize,
     object_id: String,
+    physical_relation: String,
     qualifiers: Vec<String>,
     field_prefix: Vec<String>,
     fields: Vec<SemanticFieldMap>,
@@ -433,6 +434,7 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
         }
         let logical = attr_str(op, "semantic.logical_table").unwrap_or("");
         let object_id = attr_str(op, "semantic.object_id").unwrap_or("");
+        let physical_relation = attr_str(op, "table").unwrap_or(logical).to_string();
         let mut qualifiers = vec![logical.to_ascii_lowercase()];
         if let Some(alias) = attr_str(op, "alias") {
             qualifiers.push(alias.to_ascii_lowercase());
@@ -650,6 +652,7 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
         scans.push(SemanticScanMap {
             scan_op_index,
             object_id: object_id.to_string(),
+            physical_relation,
             qualifiers,
             field_prefix,
             fields,
@@ -738,6 +741,7 @@ pub(crate) fn dml_row_policy_filter(
     scan_op_index: usize,
     input: ValueId,
     context: Option<&RewriteContext<'_>>,
+    dialect: Dialect,
     unqualified: bool,
 ) -> Result<Option<ValueId>, String> {
     let Some(mut scan) = scan_map_at(module, scan_op_index, context)? else {
@@ -746,7 +750,32 @@ pub(crate) fn dml_row_policy_filter(
     if unqualified {
         scan.field_prefix.clear();
     }
-    build_policy_row_filter_action(module, block, &scan, input, "write")
+    build_policy_row_filter_action(module, block, &scan, input, "write", dialect, context)
+}
+
+/// Copy the native-RLS provenance attributes attached to a semantic scan onto
+/// the outer DML statement op.
+pub(crate) fn copy_native_rls_attrs(
+    module: &Module,
+    scan_op_index: usize,
+    attrs: &mut BTreeMap<String, Attr>,
+) {
+    let Some(scan) = module.ops.get(scan_op_index) else {
+        return;
+    };
+    let mut copied = false;
+    for (key, value) in &scan.attrs {
+        if key.starts_with("pg.rls.") {
+            attrs.insert(key.clone(), value.clone());
+            copied = true;
+        }
+    }
+    if copied {
+        attrs.insert(
+            "semantic.policy.native_rls".to_string(),
+            Attr::Bool(true),
+        );
+    }
 }
 
 impl SemanticScanMap {
@@ -1735,13 +1764,95 @@ fn build_join_field_op(
     ))
 }
 
+fn resolve_scan_policy_lane(
+    dialect: Dialect,
+    scan: &SemanticScanMap,
+    policy: &PolicyDef,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<RlsLane, String> {
+    let attestation = context.and_then(|context| context.native_rls_attestation);
+    resolve_policy_rls_lane(dialect, policy, &scan.physical_relation, attestation)
+        .map_err(|error| error.message)
+}
+
+fn attach_native_rls_attrs(
+    module: &mut Module,
+    scan: &SemanticScanMap,
+    action: &str,
+    policies: &[&PolicyDef],
+    dialect: Dialect,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<(), String> {
+    if policies.is_empty() {
+        return Ok(());
+    }
+    if dialect != Dialect::Pg {
+        return Err(format!(
+            "native_rls lane is unsupported for dialect {}",
+            dialect.name()
+        ));
+    }
+    let mut ids: Vec<String> = policies.iter().map(|policy| policy.id.clone()).collect();
+    ids.sort();
+    let attestation = context.and_then(|context| context.native_rls_attestation);
+    let op = module
+        .ops
+        .get_mut(scan.scan_op_index)
+        .ok_or_else(|| "semantic scan op is out of range".to_string())?;
+    let attrs = &mut op.attrs;
+    attrs.insert("semantic.policy.native_rls".to_string(), Attr::Bool(true));
+    attrs.insert("pg.rls.native".to_string(), Attr::Bool(true));
+    attrs.insert(
+        "pg.rls.lane".to_string(),
+        Attr::Str("native_rls".to_string()),
+    );
+    attrs.insert("pg.rls.policy_len".to_string(), Attr::Int(ids.len() as i64));
+    for (index, id) in ids.iter().enumerate() {
+        attrs.insert(
+            format!("pg.rls.policy.{index}"),
+            Attr::Str(id.clone()),
+        );
+        attrs.insert(
+            format!("pg.rls.policy.{index}.action"),
+            Attr::Str(action.to_string()),
+        );
+        attrs.insert(
+            format!("pg.rls.policy.{index}.relation"),
+            Attr::Str(scan.physical_relation.clone()),
+        );
+        attrs.insert(
+            format!("pg.rls.policy.{index}.enforced"),
+            Attr::Bool(true),
+        );
+    }
+    if let Some(attestation) = attestation {
+        attrs.insert(
+            "pg.rls.attestation.dialect".to_string(),
+            Attr::Str(attestation.dialect.name().to_string()),
+        );
+        attrs.insert(
+            "pg.rls.attestation.provenance_len".to_string(),
+            Attr::Int(attestation.provenance.len() as i64),
+        );
+        for (index, provenance) in attestation.provenance.iter().enumerate() {
+            attrs.insert(
+                format!("pg.rls.attestation.provenance.{index}"),
+                Attr::Str(provenance.clone()),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn build_policy_row_filter(
     module: &mut Module,
     block: BlockId,
     scan: &SemanticScanMap,
     input: ValueId,
+    dialect: Dialect,
+    context: Option<&RewriteContext<'_>>,
 ) -> Result<Option<ValueId>, String> {
-    build_policy_row_filter_action(module, block, scan, input, "read")
+    build_policy_row_filter_action(module, block, scan, input, "read", dialect, context)
 }
 
 fn build_policy_row_filter_action(
@@ -1750,24 +1861,34 @@ fn build_policy_row_filter_action(
     scan: &SemanticScanMap,
     input: ValueId,
     action: &str,
+    dialect: Dialect,
+    context: Option<&RewriteContext<'_>>,
 ) -> Result<Option<ValueId>, String> {
     let start_ops = module.ops.len();
     let mut combined: Option<ValueId> = None;
     let mut policy_scan = scan.clone();
     policy_scan.bypass_field_access = true;
+    let mut native_policies: Vec<&PolicyDef> = Vec::new();
     for policy in &scan.policies {
         if !policy_applies_action(policy, &scan.access_roles, action) {
+            continue;
+        }
+        let lane = resolve_scan_policy_lane(dialect, scan, policy, context)?;
+        if lane == RlsLane::NativeRls {
+            if policy.condition.is_none() {
+                return Err(format!(
+                    "semantic policy `{}` requests native_rls lane without a row condition",
+                    policy.id
+                ));
+            }
+            // Database-native RLS enforces this condition; do not synthesize a
+            // duplicate semantic std.filter and do not add joins solely for it.
+            native_policies.push(policy);
             continue;
         }
         let Some(condition) = &policy.condition else {
             continue;
         };
-        if policy.lane == Some(RlsLane::NativeRls) {
-            return Err(format!(
-                "semantic policy `{}` requests native_rls lane; explicit database-native RLS attestation is required and parser lowering will not synthesize std.filter",
-                policy.id
-            ));
-        }
         let mut visiting = BTreeSet::new();
         let value = lower_semantic_expr_value(
             module,
@@ -1805,6 +1926,7 @@ fn build_policy_row_filter_action(
             }
         });
     }
+    attach_native_rls_attrs(module, scan, action, &native_policies, dialect, context)?;
     for op in module.ops.iter_mut().skip(start_ops) {
         if op.name == "std.field" {
             op.attrs
@@ -1819,6 +1941,8 @@ fn insert_semantic_joins(
     scans: &mut [SemanticScanMap],
     pending: &[PendingSemanticField],
     initial_ops: usize,
+    dialect: Dialect,
+    context: Option<&RewriteContext<'_>>,
 ) -> Result<(), String> {
     let mut required: Vec<BTreeSet<String>> = vec![BTreeSet::new(); scans.len()];
     for task in pending {
@@ -1836,6 +1960,16 @@ fn insert_semantic_joins(
         }
         for policy in &scan.policies {
             if !policy_applies_read(policy, &scan.access_roles) {
+                continue;
+            }
+            let lane = resolve_scan_policy_lane(dialect, scan, policy, context)?;
+            if lane == RlsLane::NativeRls {
+                if policy.condition.is_none() {
+                    return Err(format!(
+                        "semantic policy `{}` requests native_rls lane without a row condition",
+                        policy.id
+                    ));
+                }
                 continue;
             }
             if let Some(condition) = &policy.condition {
@@ -1886,6 +2020,9 @@ fn insert_semantic_joins(
                 policy_applies_read(policy, &scans[scan_index].access_roles)
                     && policy.condition.is_some()
             });
+        // Note: native_rls policies keep a condition and are resolved in the
+        // prepass, so the loop below still runs to attach their pg.rls.*
+        // provenance even when no semantic filter or join is emitted.
         if join_ids.is_empty() && !has_policy_filter {
             continue;
         }
@@ -1986,9 +2123,14 @@ fn insert_semantic_joins(
         }
         scans[scan_index].resolved_join_aliases = join_aliases;
         let scan_for_filter = scans[scan_index].clone();
-        if let Some(predicate) =
-            build_policy_row_filter(module, block, &scan_for_filter, current_relation)?
-        {
+        if let Some(predicate) = build_policy_row_filter(
+            module,
+            block,
+            &scan_for_filter,
+            current_relation,
+            dialect,
+            context,
+        )? {
             let (_op, mut results) = module.add_op(
                 block,
                 "std.filter",
@@ -2030,6 +2172,7 @@ fn insert_semantic_joins(
 pub(crate) fn apply_semantic_field_maps(
     module: &mut Module,
     context: Option<&RewriteContext<'_>>,
+    dialect: Dialect,
 ) -> Result<(), String> {
     let mut scans = collect_semantic_scans(module)?;
     if scans.is_empty() {
@@ -2146,7 +2289,7 @@ pub(crate) fn apply_semantic_field_maps(
             pending.push(target);
         }
     }
-    insert_semantic_joins(module, &mut scans, &pending, initial_ops)?;
+    insert_semantic_joins(module, &mut scans, &pending, initial_ops, dialect, context)?;
     for task in pending {
         let field = &task.field;
         if field.expr.is_some() || field.json_path.is_some() || field.join.is_some() {

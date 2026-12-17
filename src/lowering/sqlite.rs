@@ -62,8 +62,8 @@ use crate::dialect::slt::ast::{
 };
 use super::channel::{binary_std_op, Dialect};
 use super::semantic::{
-    apply_cost_aware_rewrites, apply_semantic_field_maps, dml_row_policy_filter,
-    dml_write_field, resolve_scan, ResolvedScan,
+    apply_cost_aware_rewrites, apply_semantic_field_maps, copy_native_rls_attrs,
+    dml_row_policy_filter, dml_write_field, resolve_scan, ResolvedScan,
 };
 use super::trivia::attach_comments;
 use crate::span::Span;
@@ -180,7 +180,7 @@ pub(crate) fn lower_sqlite(
     let (_func, block) = module.add_function("query", Vec::new(), plan_type());
     let root = lower_select(&mut module, block, select, context, target_dialect)?;
     let root = wrap_root_comments(&mut module, block, sql, &comments, root)?;
-    apply_semantic_field_maps(&mut module, context)?;
+    apply_semantic_field_maps(&mut module, context, target_dialect)?;
     apply_cost_aware_rewrites(&mut module)?;
     module.add_op(
         block,
@@ -347,8 +347,9 @@ fn finish_sqlite_dml(
     block: BlockId,
     root: ValueId,
     context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
 ) -> Result<(Module, ValueId), String> {
-    apply_semantic_field_maps(&mut module, context)?;
+    apply_semantic_field_maps(&mut module, context, target_dialect)?;
     apply_cost_aware_rewrites(&mut module)?;
     module.add_op(
         block,
@@ -495,6 +496,7 @@ fn lower_sqlite_insert(
         scan_index,
         project_plan,
         context,
+        target_dialect,
         true,
     )?;
     let input_plan = match row_filter {
@@ -513,6 +515,7 @@ fn lower_sqlite_insert(
         put_str(&mut attrs, &format!("columns.{index}"), column);
     }
     attach_dml_semantic_attrs(&mut attrs, &resolution, row_filter.is_some());
+    copy_native_rls_attrs(&module, scan_index, &mut attrs);
     let (_op, mut results) = module.add_op(
         block,
         "std.insert",
@@ -523,7 +526,7 @@ fn lower_sqlite_insert(
     );
     let token = results.remove(0);
     let _ = scan_value;
-    finish_sqlite_dml(module, block, token, context)
+    finish_sqlite_dml(module, block, token, context, target_dialect)
 }
 
 fn lower_sqlite_update(
@@ -611,6 +614,7 @@ fn lower_sqlite_update(
         scan_index,
         scan_value,
         context,
+        target_dialect,
         false,
     )?;
     let predicate = combine_predicates(&mut module, block, user_predicate, row_filter)
@@ -620,6 +624,7 @@ fn lower_sqlite_update(
         put_str(&mut attrs, "alias", alias);
     }
     attach_dml_semantic_attrs(&mut attrs, &resolution, row_filter.is_some());
+    copy_native_rls_attrs(&module, scan_index, &mut attrs);
     let (_op, mut results) = module.add_op(
         block,
         "std.update",
@@ -629,7 +634,7 @@ fn lower_sqlite_update(
         Vec::new(),
     );
     let token = results.remove(0);
-    finish_sqlite_dml(module, block, token, context)
+    finish_sqlite_dml(module, block, token, context, target_dialect)
 }
 
 fn lower_sqlite_delete(
@@ -676,6 +681,7 @@ fn lower_sqlite_delete(
         scan_index,
         scan_value,
         context,
+        target_dialect,
         false,
     )?;
     let predicate = combine_predicates(&mut module, block, user_predicate, row_filter)
@@ -685,6 +691,7 @@ fn lower_sqlite_delete(
         put_str(&mut attrs, "alias", alias);
     }
     attach_dml_semantic_attrs(&mut attrs, &resolution, row_filter.is_some());
+    copy_native_rls_attrs(&module, scan_index, &mut attrs);
     let (_op, mut results) = module.add_op(
         block,
         "std.delete",
@@ -694,7 +701,7 @@ fn lower_sqlite_delete(
         Vec::new(),
     );
     let token = results.remove(0);
-    finish_sqlite_dml(module, block, token, context)
+    finish_sqlite_dml(module, block, token, context, target_dialect)
 }
 
 // ---------------------------------------------------------------------------

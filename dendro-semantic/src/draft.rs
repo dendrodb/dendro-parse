@@ -674,7 +674,11 @@ fn policies_for_entities(
     policies
 }
 
-fn policy_applies(policy: &PolicyDef, action: DraftAction, access: &SemanticAccessContext) -> bool {
+pub(crate) fn policy_applies(
+    policy: &PolicyDef,
+    action: DraftAction,
+    access: &SemanticAccessContext,
+) -> bool {
     let action_name = match action {
         DraftAction::Read => "read",
         DraftAction::Write => "write",

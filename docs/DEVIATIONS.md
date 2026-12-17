@@ -676,8 +676,7 @@
     扩展嵌入 deny policy、derived/嵌套引用与 wildcard 均 fail-closed）与行过滤
     condition 下推（allow→条件、deny→NOT(条件)、多条件 AND，合成为 `std.filter` 并
     替换 scan 使用保持 SSA dominance；支持 join/derived/JSON 字段条件）；read 投影
-    `mask` 脱敏与原生 RLS 车道门禁见后续切片（DML/写入策略与字段脱敏已实现，
-    `native_rls` 尚未接入 attestation 时 fail-closed）。
+    `mask` 脱敏、DML/写入策略与原生 RLS attestation/PG 下推闭环见后续切片。
   - 索引 provenance：`resolve_index_hints(snapshot, dialect, MetadataSnapshot)` 通过
     binding 映射 hint 字段到物理列，报告匹配物理索引的 origin/definition/sources/
     validity/readiness/predicate/columns，逻辑 `unique` hint 只有被 valid+ready 非
@@ -777,6 +776,26 @@
     policy 显式报错拒绝合成 `std.filter`。新增 `tests/semantic_masking.rs`、
     `dendro-semantic/tests/masking.rs`、`spec/masking-rls.allium` 与
     `tests/spec_masking_rls.rs`。
+  - 原生 RLS 显式 attestation 与强制下推执行闭环：IR 新增
+    `NativeRlsAttestation { dialect, policies, relations, provenance }`（`policies`
+    非空且逐项命名 policy；`relations` 空覆盖该方言下命名 policy 的全部物理关系，非空
+    大小写不敏感精确匹配 `schema.table`/`table`）与
+    `resolve_policy_rls_lane(dialect, policy, physical_relation, attestation)`：非 PG
+    native 请求先 fail-closed unsupported；PG 必须提供 attestation，其 dialect 必须等于
+    输出 dialect 且覆盖 policy id 与物理关系；`semantic_filter` policy 不受影响。
+    `RewriteContext` 新增 `native_rls_attestation` 与 `with_native_rls_attestation`。
+    parser lowering 将输出 dialect 传入语义 postpass：PG attest 的 `native_rls` read
+    policy 不再合成语义 `std.filter`、不为其 condition 单独引入 join，并在 `std.scan`
+    写入 `semantic.policy.native_rls=true`、`pg.rls.native/lane/policy_len`、
+    `pg.rls.policy.{i}`/`.action`/`.relation`/`.enforced` 与
+    `pg.rls.attestation.dialect/provenance.*`；混合 `semantic_filter` policy 仍保留
+    `std.filter`；DML attest 的 native write policy 跳过语义写行过滤
+    （`semantic.policy.row_filtered=false`）并复制 `pg.rls.*` 到 `std.insert`/
+    `std.update`/`std.delete`。`SemanticDmlExecutor::with_native_rls_attestation`
+    执行同一门禁（非 PG/缺失/不覆盖返回 `semantic_dml_rls` fail-closed），参考内存
+    执行器通过后仍保留语义条件求值。新增 `tests/semantic_native_rls.rs`、
+    `dendro-semantic/tests/native_rls.rs` 并扩展 `spec/masking-rls.allium` 与 IR
+    `spec/semantic.allium`/`tests/semantic_contract.rs`。
   - BO View draft / 聚合实例事务：`dendro-semantic/src/draft.rs` 提供
     `DraftManager` 与 `CommittedAggregateRecord`：`begin_aggregate_draft` 固定单
     聚合实例（aggregate/root key/snapshot/revision/member_entities）并拒绝同实例并发
@@ -856,7 +875,9 @@
   （直接解析 inherit 成员 fail-closed，aggregate root view 正常解析）；`tests/semantic_masking.rs`
   （投影脱敏/嵌套表达式/WHERE 不脱敏/多输出方言/非法 mask 与 lane 编译/原生 RLS
   fail-closed）、`dendro-semantic/tests/masking.rs`（值脱敏/运行时 provenance/draft
-  与 committed BO View 脱敏隔离）；`tests/semantic_storage_e2e.rs`（声明目录 →
+  与 committed BO View 脱敏隔离）、`tests/semantic_native_rls.rs`（PG attestation
+  SELECT/DML 下推、语义过滤器混合、无/错/空 attestation 与非 PG 方言 fail-closed）、
+  `dendro-semantic/tests/native_rls.rs`（执行器 attestation 门禁与语义防御性求值）；`tests/semantic_storage_e2e.rs`（声明目录 →
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/

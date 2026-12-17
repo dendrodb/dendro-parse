@@ -174,8 +174,12 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   read 策略最小执行闭环（binding/物理映射 provenance、原子失败与 skipped_rows 统计）；
   `apply_read_masks` 与 BO View draft/committed 读取执行 `redact`/`partial` 字段脱敏
   并返回 `FieldMaskApplication` provenance；`rls_lane_matrix`/`resolve_rls_lane` 定义
-  并校验方言 RLS 车道矩阵（PG 唯一 native RLS，默认 semantic_filter），parser 对尚未
-  attest 的 `native_rls` policy 显式 fail-closed；`Package`/`ExtensionTable`/`Rule`/`Action` 提供业务对象/扩展包层
+  并校验方言 RLS 车道矩阵（PG 唯一 native RLS，默认 semantic_filter），
+  `NativeRlsAttestation` 经 `RewriteContext::with_native_rls_attestation` 显式提供；
+  `resolve_policy_rls_lane` 要求 PG 输出、匹配 dialect、覆盖 policy id 与物理关系，
+  其余方言 fail-closed；已 attest 的 PG `native_rls` read/write 行策略跳过语义
+  `std.filter` 并在 `std.scan`/DML 节点写入 `pg.rls.*` provenance，`SemanticDmlExecutor`
+  以 `with_native_rls_attestation` 执行同一门禁；`Package`/`ExtensionTable`/`Rule`/`Action` 提供业务对象/扩展包层
   （版本化包清单、逻辑扩展表及 Binding 物理映射、结构化 IR 规则与
   reject/set_field/emit_event 声明式动作、`PackageRuntime` 求值与 meta 发布），
   `DraftManager` 提供 BO View draft 生命周期（Open/Validated/
@@ -210,8 +214,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   可选 `access`（`SemanticAccessContext`）在 lowering 中执行字段权限（deny 优先、
   sensitive 需显式 allow、扩展 deny policy）并将行级 condition 以 `std.filter` 下推；
   read 投影按 `mask` 规则脱敏输出（`redact`/`partial`，发射 SUBSTR/LENGTH/CONCAT 或
-  SQLite `||` 并带 `semantic.mask.*` provenance），WHERE/过滤谓词不脱敏；请求
-  `native_rls` 车道且未 attest 时 fail-closed。上下文解析统一通过
+  SQLite `||` 并带 `semantic.mask.*` provenance），WHERE/过滤谓词不脱敏；`native_rls`
+  策略在 PG 输出且 `NativeRlsAttestation` 显式覆盖 policy/relation 时下推到数据库原生
+  RLS（不生成语义 `std.filter`、记录 `pg.rls.*` provenance；混合语义策略仍生成过滤），
+  缺少/不匹配 attestation 或非 PG 方言 fail-closed。上下文解析统一通过
   方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 调用；
   `parse_sqlite_to_ssa_with_context` 及 PG/MySQL/DuckDB 的 dialect context 入口均不
   作为公开 API（内部 lowering 实现不暴露方言命名）。语义元数据不进入

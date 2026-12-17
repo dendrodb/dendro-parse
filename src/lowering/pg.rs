@@ -73,7 +73,7 @@ pub(crate) fn lower_pg(
     let root = lower.lower_select(stmt)?;
     let root = lower.wrap_root_comments(root, &comments)?;
     let context = lower.context;
-    apply_semantic_field_maps(&mut lower.ir.module, context.as_ref())?;
+    apply_semantic_field_maps(&mut lower.ir.module, context.as_ref(), target_dialect)?;
     apply_cost_aware_rewrites(&mut lower.ir.module)?;
     lower.ir.finish(root)
 }

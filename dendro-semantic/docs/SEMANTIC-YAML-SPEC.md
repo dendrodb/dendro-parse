@@ -413,8 +413,22 @@ lane: semantic_filter            # 可选：semantic_filter（默认）| native_
   `rls_lane_matrix()` 声明仅 PostgreSQL 具备 `native_row_security`，全部方言支持
   `semantic_filter` 且默认 `semantic_filter`；`resolve_rls_lane(dialect, requested,
   native_attested)` 对非 PG 的 native 请求以不支持失败关闭，对 PG native 请求要求
-  显式 native 强制 attestation 否则失败关闭。当前 parser lowering 尚未接入 native
-  attestation，命中 `native_rls` 行策略时显式报错并拒绝合成 `std.filter`（fail-closed）；
+  显式 native 强制 attestation 否则失败关闭。显式 attestation 为
+  `NativeRlsAttestation { dialect, policies, relations?, provenance? }`，通过
+  `RewriteContext::with_native_rls_attestation` 注入；`policies` 必须非空并逐项命名
+  被 attest 的 policy id，`relations` 为空表示覆盖该方言下已命名 policy 的所有物理
+  关系，非空时大小写不敏感精确匹配 `schema.table` / `table`。
+  `resolve_policy_rls_lane(dialect, policy, physical_relation, attestation)` 要求：
+  非 PG 的 native 请求以 unsupported fail-closed（即使提供 attestation）；PG native
+  必须提供 attestation，其 dialect 必须等于输出 dialect，且 policy id 与物理关系均被
+  覆盖；`semantic_filter` policy 不受 attestation 影响。parser lowering 对 PG 且已
+  attest 的 `native_rls` 行策略不再合成语义 `std.filter`（也不为其 condition 单独
+  插入 join），在 `std.scan` 上记录 `semantic.policy.native_rls=true`、`pg.rls.native`、
+  `pg.rls.lane`、`pg.rls.policy_len`、`pg.rls.policy.{i}`/`.action`/`.relation`/
+  `.enforced` 及 `pg.rls.attestation.*` provenance；DML 的 native write policy 同样
+  不合成语义写行过滤，并把 `pg.rls.*` provenance 复制到 `std.insert`/`std.update`/
+  `std.delete`。缺少/不匹配/未覆盖 attestation 或非 PG 方言均显式 fail-closed；
+  `SemanticDmlExecutor` 在执行前执行同样校验（参考内存执行器仍以语义条件防御性求值）；
 - Policy 不是物理 RLS/GRANT DDL；旧 pinned 快照不能绕过当前策略（provider 仅返回
   当前快照附加的策略）；
 - Extension 内嵌的扩展字段策略（见 §6 `policies`）要求目标开启 `fieldPolicies`、
@@ -631,9 +645,9 @@ load .yaml/.yml/.json (sorted)
      之下（通过替换 scan 使用保持 SSA dominance）；
   3. 对受保护 semantic scan 的 wildcard projection fail-closed；
 - 支持嵌套在派生表达式/View/扩展字段/扩展表 join 与 JSON 路径字段上的引用；
-- 写入/DML policy 执行、字段脱敏/掩码（部分值可见）与数据库原生 RLS 车道矩阵已按
-  §10.7–§10.10 实现；原生 RLS 的实际数据库强制下推/attestation 集成与审计策略仍属
-  后续阶段。
+- 写入/DML policy 执行、字段脱敏/掩码（部分值可见）、数据库原生 RLS 车道矩阵与
+  attestation/PG 下推闭环已按 §10.7–§10.10 实现；policy 审计矩阵与数据库侧原生
+  RLS 部署投影/DDL 仍属后续阶段。
 
 ### 10.5 事务化文件存储适配与多 scope 管理
 
@@ -777,12 +791,29 @@ load .yaml/.yml/.json (sorted)
 - BO View draft/committed 读（`DraftManager::read_draft_bo_view`/
   `read_committed_bo_view`）在字段策略通过后应用 read mask，返回
   `DraftViewRow.masks` provenance；draft overlay 的脱敏不污染 committed 记录；
-- RLS 车道矩阵与解析：`dendro_ir::semantic::{RlsLaneCapability, rls_lane_matrix,
-  resolve_rls_lane}` 声明各方言能力（PG 唯一 `native_row_security: true`；全部方言
-  `semantic_filter: true` 且默认 `semantic_filter`）；非 PG 请求 `native_rls` 返回
-  unsupported，PG `native_rls` 需 `native_attested=true`，否则要求显式 attestation
-  失败关闭；parser lowering 对适用的 `native_rls` policy 尚未接入 attestation，显式
-  返回错误且不合成 `std.filter`。
+- RLS 车道矩阵、显式 attestation 与 PG 下推闭环：
+  - `dendro_ir::semantic::{RlsLaneCapability, rls_lane_matrix, resolve_rls_lane}`
+    声明各方言能力（PG 唯一 `native_row_security: true`；全部方言
+    `semantic_filter: true` 且默认 `semantic_filter`）；非 PG 请求 `native_rls` 返回
+    unsupported，PG `native_rls` 需 `native_attested=true` 否则失败关闭；
+  - `NativeRlsAttestation { dialect, policies, relations, provenance }` 由
+    `RewriteContext::with_native_rls_attestation` 显式注入；`resolve_policy_rls_lane`
+    校验非空 policy 列表、attestation dialect 等于输出 dialect、policy id 与物理关系
+    覆盖（空 relations 覆盖该方言下命名 policy 的全部物理关系，非空按
+    `schema.table`/`table` 大小写不敏感精确匹配）；非 PG 始终 fail-closed unsupported；
+  - parser SELECT lowering 对 PG 且已 attest 的 `native_rls` read row policy 跳过
+    语义 `std.filter` 合成、不为其 condition 引入 join，在 `std.scan` 上写入
+    `semantic.policy.native_rls=true`、`pg.rls.native/lane/policy_len`、
+    `pg.rls.policy.{i}`/`.action`/`.relation`/`.enforced` 与 `pg.rls.attestation.*`；
+    混合 `semantic_filter` policy 时后者仍生成 `std.filter`；DML 的 attest 过的
+    `native_rls` write policy 同样跳过语义写行过滤（`row_filtered=false`）并把
+    `pg.rls.*` 复制到 `std.insert`/`std.update`/`std.delete`；
+  - `SemanticDmlExecutor::with_native_rls_attestation` 对适用的 native lane policy
+    执行同一 `resolve_policy_rls_lane` 校验（非 PG/缺少/不匹配返回
+    `semantic_dml_rls` fail-closed），通过后参考内存执行器仍保留语义条件求值；
+  - 新增 IR `tests/semantic_contract.rs` native attestation 契约测试、
+    `tests/semantic_native_rls.rs`、`dendro-semantic/tests/native_rls.rs` 并扩展
+    `spec/masking-rls.allium`。
 
 ## 11. CLI
 
@@ -835,8 +866,8 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 - 复合类型（多列/多表物理展开、嵌套 struct 成员）、复杂 JSON key 路径、扩展表 join
   的多跳/聚合关系计划（当前支持从 base relation 发出的单层 left/inner join，多条件、
   共享 join 去重与 joined column JSON 路径）；
-- 数据库原生 RLS 的实际强制下推/attestation 集成与 policy 审计矩阵（车道矩阵与
-  当前 fail-closed 门禁已实现）；
+- policy 审计矩阵与数据库侧原生 RLS 部署投影/DDL（显式 attestation 门禁、PG
+  SELECT/DML 下推与执行器校验已实现）；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；
 - 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前

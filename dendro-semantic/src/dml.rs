@@ -7,12 +7,14 @@ use std::sync::Arc;
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
 use dendro_ir::semantic::{
-    DmlPolicyDecision, DraftAction, PolicyDef, SemanticAccessContext, SemanticCatalogSnapshot,
-    SemanticDmlKind, SemanticExpr,
+    resolve_policy_rls_lane, DmlPolicyDecision, DraftAction, NativeRlsAttestation, PolicyDef,
+    RlsLane, SemanticAccessContext, SemanticCatalogSnapshot, SemanticDmlKind, SemanticExpr,
 };
 use serde_json::Value as Json;
 
-use crate::draft::{evaluate_condition, field_policy_decision, row_policy_allows};
+use crate::draft::{
+    evaluate_condition, field_policy_decision, policy_applies, row_policy_allows,
+};
 use crate::error::{SemanticError, SemanticResult};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,6 +36,7 @@ pub struct SemanticDmlExecutor {
     snapshot: Arc<SemanticCatalogSnapshot>,
     dialect: Dialect,
     rows: BTreeMap<String, Vec<BTreeMap<String, Json>>>,
+    native_rls_attestation: Option<NativeRlsAttestation>,
 }
 
 impl SemanticDmlExecutor {
@@ -42,7 +45,18 @@ impl SemanticDmlExecutor {
             snapshot: Arc::new(snapshot),
             dialect,
             rows: BTreeMap::new(),
+            native_rls_attestation: None,
         }
+    }
+
+    /// Supply an explicit database-native RLS attestation.  Policies using the
+    /// `native_rls` lane require a matching PG attestation covering both the
+    /// policy id and the bound physical relation; other dialects fail closed.
+    /// The reference executor still evaluates the semantic condition in
+    /// memory as defense-in-depth while validating the native lane contract.
+    pub fn with_native_rls_attestation(mut self, attestation: NativeRlsAttestation) -> Self {
+        self.native_rls_attestation = Some(attestation);
+        self
     }
 
     pub fn snapshot(&self) -> &SemanticCatalogSnapshot {
@@ -86,6 +100,12 @@ impl SemanticDmlExecutor {
         let entity_id = bare_entity_id(entity_id);
         let entity = self.require_entity(entity_id)?;
         let policies = entity_policies(&self.snapshot, entity_id);
+        self.validate_native_rls_policies(
+            entity_id,
+            &policies,
+            access,
+            &[DraftAction::Write],
+        )?;
         let binding = self.binding_info(entity_id)?;
         let assignments = normalize_writable_assignments(
             &self.snapshot,
@@ -146,6 +166,12 @@ impl SemanticDmlExecutor {
         let entity_id = bare_entity_id(entity_id);
         let _ = self.require_entity(entity_id)?;
         let policies = entity_policies(&self.snapshot, entity_id);
+        self.validate_native_rls_policies(
+            entity_id,
+            &policies,
+            access,
+            &[DraftAction::Read, DraftAction::Write],
+        )?;
         let binding = self.binding_info(entity_id)?;
         let canonical =
             normalize_writable_assignments(&self.snapshot, entity_id, assignments, &policies, access)?;
@@ -237,6 +263,12 @@ impl SemanticDmlExecutor {
         let entity_id = bare_entity_id(entity_id);
         let _ = self.require_entity(entity_id)?;
         let policies = entity_policies(&self.snapshot, entity_id);
+        self.validate_native_rls_policies(
+            entity_id,
+            &policies,
+            access,
+            &[DraftAction::Read, DraftAction::Write],
+        )?;
         let binding = self.binding_info(entity_id)?;
         if let Some(predicate) = predicate {
             authorize_predicate_reads(&self.snapshot, entity_id, &policies, access, predicate)?;
@@ -294,6 +326,60 @@ impl SemanticDmlExecutor {
                 },
             },
         })
+    }
+
+    fn validate_native_rls_policies(
+        &self,
+        entity_id: &str,
+        policies: &[PolicyDef],
+        access: &SemanticAccessContext,
+        actions: &[DraftAction],
+    ) -> SemanticResult<()> {
+        if !policies
+            .iter()
+            .any(|policy| policy.lane == Some(RlsLane::NativeRls))
+        {
+            return Ok(());
+        }
+        let binding = self
+            .snapshot
+            .binding_for_entity(entity_id, self.dialect)
+            .map_err(|error| dml_err("semantic_dml", error.message))?;
+        let physical_relation = binding.as_ref().map(|binding| {
+            let table = binding.relation_table_name();
+            match &table.schema {
+                Some(schema) if !schema.is_empty() => format!("{schema}.{}", table.name),
+                _ => table.name.clone(),
+            }
+        });
+        for policy in policies {
+            if policy.lane != Some(RlsLane::NativeRls) {
+                continue;
+            }
+            if !actions
+                .iter()
+                .any(|action| policy_applies(policy, *action, access))
+            {
+                continue;
+            }
+            let relation = physical_relation.as_deref().ok_or_else(|| {
+                dml_err(
+                    "semantic_dml_rls",
+                    format!(
+                        "native_rls policy `{}` on `entity:{entity_id}` requires a physical binding for attestation",
+                        policy.id
+                    ),
+                )
+            })?;
+            resolve_policy_rls_lane(
+                self.dialect,
+                policy,
+                relation,
+                self.native_rls_attestation.as_ref(),
+            )
+            .map_err(|error| dml_err("semantic_dml_rls", error.message))?;
+        }
+        Ok(())
     }
 
     fn require_entity(&self, entity_id: &str) -> SemanticResult<()> {

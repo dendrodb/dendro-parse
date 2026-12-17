@@ -35,8 +35,28 @@ entity RlsLaneCapabilityContract {
 entity RlsLaneResolution {
     requested_lane: RlsLane?
     native_attested: Boolean
+    policy_covered: Boolean
+    relation_covered: Boolean
     resolved_lane: RlsLane
     fail_closed: Boolean
+}
+
+entity NativeRlsAttestationContract {
+    dialect: String
+    policy_count: Integer
+    relation_count: Integer
+    provenance_count: Integer
+}
+
+entity NativeRlsPushdownContract {
+    dialect: String
+    policy_id: String
+    action: String
+    physical_relation: String
+    attested: Boolean
+    pushed_to_native: Boolean
+    semantic_filter_emitted: Boolean
+    attr_prefix: String
 }
 
 rule FieldMaskRuleCarriesPolicyProvenance {
@@ -71,11 +91,35 @@ rule RlsLaneCapabilityDescribesDialect {
 rule AttestedNativeRlsLaneResolves {
     when: resolution: RlsLaneResolution.created
     ensures: resolution.resolved_lane = semantic_filter or
-        (resolution.native_attested = true and resolution.fail_closed = false)
+        (resolution.native_attested = true and resolution.policy_covered = true and
+         resolution.relation_covered = true and resolution.fail_closed = false)
 }
 
 rule UnattestedNativeLaneFailsClosed {
     when: resolution: RlsLaneResolution.created
     ensures: resolution.requested_lane != native_rls or
-        resolution.native_attested = true or resolution.fail_closed = true
+        (resolution.native_attested = true and resolution.policy_covered = true and
+         resolution.relation_covered = true) or resolution.fail_closed = true
+}
+
+rule NativeRlsAttestationNamesPolicies {
+    when: attestation: NativeRlsAttestationContract.created
+    ensures: attestation.dialect != "" and attestation.policy_count >= 1 and
+        attestation.relation_count >= 0 and attestation.provenance_count >= 0
+}
+
+rule NativeRlsPushdownRequiresPgAttestation {
+    when: pushdown: NativeRlsPushdownContract.created
+    ensures: pushdown.dialect = "pg" and pushdown.policy_id != "" and
+        pushdown.physical_relation != "" and
+        (pushdown.action = "read" or pushdown.action = "write") and
+        (pushdown.pushed_to_native = false or
+         (pushdown.attested = true and pushdown.dialect = "pg"))
+}
+
+rule NativeRlsPushdownOmitsSemanticFilterAndMarksProvenance {
+    when: pushdown: NativeRlsPushdownContract.created
+    ensures: pushdown.pushed_to_native = false or
+        (pushdown.semantic_filter_emitted = false and
+         pushdown.attr_prefix = "pg.rls")
 }
