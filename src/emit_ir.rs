@@ -161,12 +161,10 @@ fn syntax_needs_space(
     let previous = prev.1.as_str();
     let current = curr.1.as_str();
     if matches!(current, "(" | "[" | "{") {
-        // Function calls attach `(` to the name (`COUNT(*)`); MySQL's
-        // `INTERVAL` grammar needs a separator before `(`.
-        if current == "(" && previous.eq_ignore_ascii_case("INTERVAL") {
-            return true;
-        }
-        let _ = dialect;
+        // Function calls attach `(` to the name (`COUNT(*)`); MySQL
+        // `INTERVAL (...)` literal spacing is handled by the caller with
+        // token lookahead (INTERVAL(a,b) function vs INTERVAL (expr) unit).
+        let _ = (previous, dialect);
         return false;
     }
     if matches!(current, "," | ";" | ")" | "]" | "}" | ".") {
@@ -189,15 +187,33 @@ pub fn render_syntax_tree(
     collect_syntax_tokens(module, root, &mut tokens)?;
     let mut out = String::new();
     let mut previous: Option<&(String, String)> = None;
-    for token in &tokens {
+    for (index, token) in tokens.iter().enumerate() {
         let (kind, text) = (&token.0, &token.1);
         let line_comment = kind == "comment" && (text.starts_with("--") || text.starts_with("#"));
         if let Some(prev) = previous {
             let prev_line_comment = prev.0 == "comment"
                 && (prev.1.starts_with("--") || prev.1.starts_with("#"));
+            let interval_paren = prev.1.eq_ignore_ascii_case("INTERVAL") && text == "(";
             if prev_line_comment {
                 if !out.ends_with('\n') {
                     out.push('\n');
+                }
+            } else if interval_paren {
+                // `INTERVAL(a, b)` is MySQL's function form (comma inside);
+                // `INTERVAL (expr) HOUR` is the literal form and needs a space.
+                let mut depth = 0usize;
+                let mut has_comma = false;
+                for look in &tokens[index + 1..] {
+                    match look.1.as_str() {
+                        "(" => depth += 1,
+                        ")" if depth == 0 => break,
+                        ")" => depth -= 1,
+                        "," if depth == 0 => has_comma = true,
+                        _ => {}
+                    }
+                }
+                if !has_comma {
+                    out.push(' ');
                 }
             } else if syntax_needs_space(prev, token, dialect) {
                 out.push(' ');

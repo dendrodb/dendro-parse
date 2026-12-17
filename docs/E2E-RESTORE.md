@@ -58,6 +58,10 @@
 
 `tests/e2e_reports.rs` 在 cargo test 中强制上述不变量（含 strategy=byte2byte、
 explicit_unsupported=0、total=supported+parse_error、emitted=supported）。
+`Structural` 策略在同一 9 份语料上复跑亦为 `explicit_unsupported=0`、
+`silent_loss=0`（parser-accepted 行全部 canonical 重解析 IR 等价）；
+`Result` 策略共享 style-free canonical 路径（当前 scaffold，后续接饱和改写/
+优化）。
 
 ### 残留 parse_error（均显式、非静默丢失）
 

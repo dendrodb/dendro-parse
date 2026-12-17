@@ -1112,7 +1112,7 @@
     `DialectProfile` enum（`dendro-peg@549d667`）。
   - 全量 byte2byte 门禁（`examples/e2e_corpora.rs` + `scripts/e2e_corpora.sh`）：
     9 份语料 14,631 行，parser-accepted 行全部 supported，
-    `explicit_unsupported=0`、`silent_loss=0`（PG 1756/2461、MySQL 632/4520、
+    `explicit_unsupported=0`、`silent_loss=0`（structural 策略同语料复跑也全 0）（PG 1756/2461、MySQL 632/4520、
     SQLite 2230/2394、SLT(Duck) 227/156/45；parse_error 分别为 29/55/35/37/
     4/3/47/0/0）。
   - 目标 oracle 语料/脚本/报告迁入 parse（DuckDB 16/16 + SQLite 5/5）；
