@@ -68,3 +68,41 @@ SQLite 3.50.4 `lemon` 生成 + Rust `lempar`/`tokenize.c` 语义移植，构建/
 无 C/sqlite3 依赖；不改 wire 协议、不依赖 gateway）。用法与边界见
 `docs/SQLITE-DIRECT.md`，对齐快照/纳入 `spec/sqlite-alignment.allium`，
 生成器评估见 `docs/ADR-sqlite-lemon-rust.md`。
+
+## 统一元数据内省（PG / MySQL / SQLite / DuckDB）
+
+元数据契约在 `dendro_ir::meta`：`MetadataSnapshot` / `RelationMetadata` /
+`ColumnMetadata` / `IndexMetadata` / `ConstraintMetadata` / `TriggerMetadata` /
+`RelationStatistics`，覆盖表/视图/物化视图结构、列类型/可空/默认值/生成列/identity/
+collation/注释、PK/UNIQUE/FK/CHECK/EXCLUDE/NOT NULL 约束、索引表达式/排序/NULLS/
+opclass/collation/前缀/INCLUDE/partial predicate/表空间/有效性/DDL、触发器与表/列统计；
+`MetadataProvider` 提供统一查询接口，`InMemoryMetadataCatalog` 为内存实现，并可通过
+`RelationMetadata::to_table_def` 桥接现有紧凑 `MetaProvider`/改写器。
+
+`dendro_parse::meta::unified` 提供四种方言共用的内省入口：
+
+- `IntrospectRequest { dialect, catalog, schema, relation }`；
+- `introspection_queries(dialect, &req) -> Vec<MetadataQuery>`（可选 `statistics` 标记
+  `optional`）：PG 走 `pg_catalog`（`pg_attribute`/`pg_constraint`/`pg_index` 按 key
+  ordinality 展开表达式/opclass/collation/include/predicate）、MySQL 走
+  `information_schema`（COLUMNS/TABLE_CONSTRAINTS/KEY_COLUMN_USAGE/STATISTICS/TRIGGERS/
+  COLUMN_STATISTICS）、SQLite 走 `sqlite_schema` + `pragma_table_xinfo` /
+  `pragma_foreign_key_list` / `pragma_index_list` / `pragma_index_xinfo`（按 relation
+  动态展开，schema 参数支持 attached/temp；DDL 经 `dialect::slt::parse` 补齐 CHECK/
+  generated/collation/PK/UNIQUE/strict/without_rowid）、DuckDB 走 `duckdb_schemas()` /
+  `duckdb_tables()` / `duckdb_views()` / `duckdb_columns()` / `duckdb_constraints()` /
+  `duckdb_indexes()`；
+- `MetadataExecutor`（`FnMut(&MetadataQuery) -> Result<MetadataResultSet, MetaError>`
+  自动实现）由调用方执行 SQL 并把行转为文本/NULL；`introspect(&mut executor, &req)`
+  执行计划并解码为 `MetadataSnapshot`；`decode_snapshot(dialect, &results)` 支持离线解码。
+
+```rust
+let req = IntrospectRequest::new(Dialect::Pg)
+    .with_schema("public")
+    .with_relation("orders");
+let mut exec = |q: &MetadataQuery| -> Result<MetadataResultSet, MetaError> {
+    // run q.sql and map rows to MetadataResultSet
+};
+let snapshot = dendro_parse::meta::introspect(&mut exec, &req)?;
+let catalog = InMemoryMetadataCatalog::from_snapshot(snapshot);
+```

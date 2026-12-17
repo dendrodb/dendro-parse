@@ -114,6 +114,13 @@
     information_schema+pg_indexes / MySQL information_schema），连接由调用方执行。
 - 方言类型解析：SQLite INTEGER→Int64 亲和；MySQL `unsigned` 剥后缀；未知类型进
   `SqlType::Other`（不猜）。
+- 统一富元数据（后续补齐）：`dendro_ir::meta` 新增 `MetadataSnapshot` 及
+  `RelationMetadata`/`ColumnMetadata`/`IndexMetadata`/`ConstraintMetadata`/
+  `TriggerMetadata`/`RelationStatistics`，并按 `MetadataProvider` 暴露查询接口；
+  `meta::unified` 为 PG/MySQL/SQLite/DuckDB 提供同一 `IntrospectRequest` →
+  `MetadataQuery` 计划 → `MetadataExecutor` 执行 → `MetadataSnapshot` 解码链路
+  （SQLite 动态按 relation 展开并解析 DDL，DuckDB 走 `duckdb_*()` 表函数；
+  结果集统一为文本/NULL 行，避免绑定驱动值类型）。
 
 ## D-14 元数据驱动改写（第一规则：唯一键覆盖 → DISTINCT 消除）
 
