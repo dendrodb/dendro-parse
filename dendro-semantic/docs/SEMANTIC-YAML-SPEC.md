@@ -669,7 +669,29 @@ load .yaml/.yml/.json (sorted)
   时返回空行/不可见）；view 选择/排除与 aliases 生效；表达式/JSON/join 派生视图
   字段在 draft 读中显式失败关闭。
 
-### 10.7 Pinned 记录解析与优化器 provenance 门禁
+### 10.7 写入 / DML 字段与行 Policy 执行
+
+`SemanticDmlExecutor::new(snapshot, dialect)` 在参考内存行集上执行
+`execute_insert` / `execute_update` / `execute_delete`：
+
+- 目标必须解析为 Entity（View/Aggregate/未知对象 fail-closed）；binding 与物理
+  relation 信息随 `DmlExecutionResult` 返回。
+- 写入字段（INSERT 值 / UPDATE assignments）必须存在、非 derived 且 `writable: true`，
+  并通过 write 字段策略（`deny` 优先；sensitive 无匹配 allow 拒绝；空 actions 适用于
+  所有动作，roles 需匹配当前 access）；未知/不可写字段返回 `semantic_dml_field`，
+  策略拒绝返回 `semantic_dml_denied`；INSERT/UPDATE 候选行还必须满足非空/必填字段。
+- 行策略：write 行策略适用于 INSERT/UPDATE/DELETE 的只写动作检查。INSERT 新行必须
+  满足所有 allow 条件且不命中 deny 条件；UPDATE 先以旧行过滤（不可见行保持不变并计入
+  `skipped_rows`），候选新行违反 write 行策略时整条 UPDATE fail-closed 且不修改任何
+  行；DELETE 按 predicate 匹配后仅删除通过 write 行策略的行，其余计入 `skipped_rows`。
+- Predicate 引用的字段需通过 read 字段策略（敏感字段需要显式 read allow），
+  否则 `semantic_dml_denied`；字段引用由 `SemanticExpr`（`field` 等结构化 IR）
+  解析并求值，无 raw SQL。
+- `DmlExecutionResult { kind, entity_id, binding_id, physical_relation, matched_rows,
+  affected_rows, skipped_rows, decision: DmlPolicyDecision }`；`DmlPolicyDecision`
+  记录 kind/target/allowed/denied_fields/matched/affected/skipped/reasons。
+
+### 10.8 Pinned 记录解析与优化器 provenance 门禁
 
 - `PinnedRecordVersion { object_id, record_key, snapshot_id, content_hash, pinned_at? }`
   是 pinned 记录/聚合实例的不可变版本载体值；`RecordVersionCarrier` 契约提供

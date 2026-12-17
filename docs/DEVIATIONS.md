@@ -711,6 +711,18 @@
     自动加载该 scope 的全部保留快照。`PinnedSemanticProvider` 校验 pin/snapshot/hash
     与 `versioning: pinned`，结构/绑定来自写时历史快照，policy 强制取当前 active
     快照（历史快照缺失、hash 不匹配、非 pinned 对象均 `semantic_pinned` fail-closed）。
+  - 写入/DML 策略最小闭环：`SemanticDmlExecutor`（`dendro-semantic/src/dml.rs`）
+    对参考行集执行 INSERT/UPDATE/DELETE：字段写入先校验存在/非 derived/writable 与
+    write 字段策略（deny 优先，sensitive 无 allow 拒绝），INSERT 校验必填/非空与
+    write 行策略（WITH CHECK）；UPDATE 先对 assignment 字段写策略、predicate 引用字段
+    执行 read 字段策略（敏感字段需显式 allow），匹配行按 write 行策略过滤（skipped），
+    候选行违反 write 行策略时整条 UPDATE 原子失败不改存储；DELETE 同样执行 predicate
+    read 字段策略与 write 行策略过滤；所有操作返回 `DmlExecutionResult` 与
+    `DmlPolicyDecision`（kind/target/allowed/matched/affected/skipped/denied_fields/
+    reasons），binding/physical relation 元数据随结果记录；未知/不可写字段、
+    无效目标、缺必填字段显式 fail-closed；不执行 raw SQL/DML DDL。新增
+    `dendro-semantic/tests/dml.rs`、`spec/dml-policy.allium` 与
+    `tests/spec_dml_policy.rs`。
   - 业务对象 / 扩展包层：新增文本声明 kind `Package`/`ExtensionTable`/`Rule`/`Action`：
     `PackageDef` 管理版本/namespace/dependency（版本匹配、循环/缺失依赖 fail-closed）、
     对象引用所有权唯一（跨 package 重复引用冲突）、分组 extension/view/binding/policy/

@@ -27,6 +27,12 @@
   snapshot 内容地址，崩溃后自动幂等回放已提交 journal；激活 breaking 快照同样以
   `semantic_compat` 拒绝；同一声明目录在不同 scope 生成独立快照，scope 间激活指针
   与 epoch 隔离；不执行任何业务表 DDL。
+- **写入/DML 策略执行**：`SemanticDmlExecutor` 在参考内存行集上执行 INSERT/UPDATE/
+  DELETE 最小闭环：write 字段策略（deny 优先/sensitive 需 allow）、row write policy
+  USING/WITH CHECK 语义（UPDATE 候选行违规整条原子失败，UPDATE/DELETE 不可见行跳过并
+  计入 `skipped_rows`）、predicate 引用字段的 read 策略（敏感字段需显式 allow）、
+  必填/非空与 writable/derived 校验，返回 `DmlExecutionResult` 与
+  `DmlPolicyDecision`（含 binding/physical relation）。
 - **业务对象 / 扩展包层**：文本声明 `Package`/`ExtensionTable`/`Rule`/`Action`：
   `Package` 版本化/依赖/所有权唯一分组 Extension/View/Binding/Policy/Type/扩展表/
   rules/actions；逻辑 `ExtensionTable` 经 `Binding target: extension_table:<id>` 做

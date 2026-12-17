@@ -15,6 +15,7 @@
 pub mod cli;
 pub mod compat;
 pub mod compile;
+pub mod dml;
 pub mod draft;
 mod declaration;
 mod error;
@@ -30,6 +31,7 @@ pub use compat::{
     MigrationPlan, MigrationStep, SemanticChange,
 };
 pub use compile::compile_directory;
+pub use dml::{DmlExecutionResult, SemanticDmlExecutor};
 pub use draft::{CommittedAggregateRecord, DraftManager};
 pub use index_hints::{
     resolve_index_hints, IndexHintProvenance, PhysicalIndexProvenance,

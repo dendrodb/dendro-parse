@@ -758,7 +758,7 @@ fn field_policy_decision_names(
     }
 }
 
-fn field_policy_decision(
+pub(crate) fn field_policy_decision(
     field: &SemanticFieldDef,
     policies: &[PolicyDef],
     access: &SemanticAccessContext,
@@ -774,7 +774,7 @@ fn field_policy_decision(
     )
 }
 
-fn row_policy_allows(
+pub(crate) fn row_policy_allows(
     snapshot: &SemanticCatalogSnapshot,
     entity_id: &str,
     policies: &[PolicyDef],

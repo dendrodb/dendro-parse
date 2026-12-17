@@ -1,0 +1,68 @@
+-- allium: 3
+-- dml-policy.allium
+--
+-- Contract for minimal INSERT/UPDATE/DELETE semantic field/row policy
+-- execution in dendro-semantic.
+
+value DmlStatementKind { kind: insert | update | delete }
+
+entity DmlTargetContract {
+    entity_id: String
+    binding_id: String?
+    physical_relation: String?
+    write_field_count: Integer
+    write_row_policy_count: Integer
+}
+
+entity DmlPolicyCheck {
+    kind: DmlStatementKind
+    target: String
+    allowed: Boolean
+    matched_rows: Integer
+    affected_rows: Integer
+    skipped_rows: Integer
+    denied_field_count: Integer
+}
+
+entity DmlMutationContract {
+    kind: DmlStatementKind
+    predicate_read_authorized: Boolean
+    assignment_write_authorized: Boolean
+    candidate_row_authorized: Boolean
+}
+
+rule DmlTargetCarriesEntityIdentity {
+    when: target: DmlTargetContract.created
+    ensures: target.entity_id != "" and target.write_field_count >= 0 and
+        target.write_row_policy_count >= 0
+}
+
+rule DmlPolicyCountsAreBounded {
+    when: check: DmlPolicyCheck.created
+    ensures: check.target != "" and
+        (check.kind = insert or check.kind = update or check.kind = delete) and
+        check.matched_rows >= 0 and check.affected_rows >= 0 and
+        check.skipped_rows >= 0 and check.denied_field_count >= 0
+}
+
+rule DmlAffectedRowsDoNotExceedMatchedRows {
+    when: check: DmlPolicyCheck.created
+    ensures: check.affected_rows <= check.matched_rows
+}
+
+rule DmlUpdateRequiresPredicateAndAssignmentAuthorization {
+    when: mutation: DmlMutationContract.created
+    ensures: mutation.kind = update or
+        (mutation.predicate_read_authorized = true and
+         mutation.assignment_write_authorized = true)
+}
+
+rule DmlInsertRequiresCandidateRowAuthorization {
+    when: mutation: DmlMutationContract.created
+    ensures: mutation.kind = insert or mutation.candidate_row_authorized = true
+}
+
+rule DmlDeleteRequiresPredicateReadAuthorization {
+    when: mutation: DmlMutationContract.created
+    ensures: mutation.kind = delete or mutation.predicate_read_authorized = true
+}
