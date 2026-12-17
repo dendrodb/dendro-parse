@@ -1,0 +1,12 @@
+{
+  "corpus": "tests/corpus/pg_regress_sample.json",
+  "dialect": "pg",
+  "emitted": 2461,
+  "explicit_unsupported": 0,
+  "parse_error": 55,
+  "samples": [],
+  "silent_loss": 0,
+  "strategy": "byte2byte",
+  "supported": 2461,
+  "total": 2516
+}

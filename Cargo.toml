@@ -33,8 +33,8 @@ authors = ["dendro contributors"]
 
 [workspace.dependencies]
 thiserror = "2"
-dendro-ir = { git = "https://github.com/coreseekdev/dendro-ir.git", rev = "684b65346dc1718ec97f456cb4e87b725b0858f8" }
-dendro-peg-rust-parser = { git = "https://github.com/coreseekdev/dendro-peg.git", rev = "27dbd1bac50774f7da96247f216e763703db9b77" }
+dendro-ir = { git = "https://github.com/coreseekdev/dendro-ir.git", rev = "74c9b66e753e05e0b90883795f79f0f77a8a8bc5" }
+dendro-peg-rust-parser = { git = "https://github.com/coreseekdev/dendro-peg.git", rev = "549d6679cc43450263bced68c60a6f2d98139d4a" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_yaml = "0.9"
 toml = "0.8"

@@ -43,6 +43,14 @@ pub mod lowering;
 pub mod meta;
 /// SQLite 方言直连接口（无 wire/不走网关；见 `docs/SQLITE-DIRECT.md`）。
 pub mod sqlite;
+/// SLT(Duck) / DuckDB 直连接口（无 wire/不走网关）。
+pub mod duckdb;
+/// Reference IR -> SQL emitter (stage-1 e2e; not a wire gateway).
+pub mod emit_ir;
+/// Source encoding chunks + fallback syntax tree.
+pub mod encoding;
+/// Stage-1 e2e strategies (byte2byte/structural/result) and parse_ir facade.
+pub mod restore;
 
 /// 方言 AST schema 契约版本（ARCH PA1）。
 ///
@@ -59,3 +67,5 @@ pub use dialect::slt;
 pub use error::ParseError;
 pub use span::Span;
 pub use trivia::{Comment, CommentKind};
+pub use dendro_ir::channel::Dialect as IrDialect;
+pub use restore::{parse_ir, E2eStrategy, ParsedIr};

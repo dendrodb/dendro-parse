@@ -32,3 +32,11 @@ pub fn unparse(batch: &Batch) -> String {
 }
 
 pub use crate::lowering::sqlite::{parse_sqlite_to_ssa, parse_sqlite_to_ssa_with_meta};
+
+use dendro_ir::channel::Dialect as IrDialect;
+use dendro_ir::{Module, ValueId};
+
+/// Emit canonical SQLite SQL from an IR module lowered by the SQLite facade.
+pub fn emit_sql(module: &Module, root: ValueId) -> Result<String, String> {
+    crate::emit_ir::emit_sql(module, root, IrDialect::Sqlite)
+}

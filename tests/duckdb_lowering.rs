@@ -3,7 +3,7 @@
 
 use dendro_ir::{verify, Attr};
 use dendro_parse::lowering::duckdb::{parse_duckdb_to_ssa, parse_duckdb_tree_to_ssa};
-use dendro_parse::duckdb_dialect::{parse_tree_with_trivia, scan_comments, DuckDbProfile};
+use dendro_parse::duckdb_dialect::{parse_tree_with_trivia, scan_comments, DialectProfile};
 
 fn op_names(module: &dendro_ir::Module) -> Vec<String> {
     module.ops.iter().map(|op| op.name.clone()).collect()
@@ -33,7 +33,7 @@ fn duckdb_extensions_lower_through_parse_tree_bridge_with_features() {
         ("SELECT * FROM tbl PIVOT (sum(x) FOR y IN ('a', 'b'))", "pivot"),
         ("SELECT * FROM tbl UNPIVOT (v FOR k IN (a, b))", "unpivot"),
     ] {
-        let (module, _root) = parse_duckdb_tree_to_ssa(sql, DuckDbProfile::DuckDb)
+        let (module, _root) = parse_duckdb_tree_to_ssa(sql, DialectProfile::DuckDb)
             .unwrap_or_else(|e| panic!("lower `{sql}`: {e}"));
         verify(&module).unwrap_or_else(|e| panic!("verify `{sql}`: {e:?}"));
         let names = op_names(&module);
@@ -50,9 +50,9 @@ fn duckdb_extensions_lower_through_parse_tree_bridge_with_features() {
 #[test]
 fn duckdb_comments_are_structured_trivia_anchored_to_tokens() {
     let sql = "-- lead\nSELECT /* mid */ * EXCLUDE (a) FROM t /* tail */";
-    let (tree, comments) = parse_tree_with_trivia(sql, DuckDbProfile::DuckDb).expect("parse");
+    let (tree, comments) = parse_tree_with_trivia(sql, DialectProfile::DuckDb).expect("parse");
     assert_eq!(comments.len(), 3, "{comments:?}");
-    let (module, _root) = parse_duckdb_tree_to_ssa(sql, DuckDbProfile::DuckDb).expect("lower");
+    let (module, _root) = parse_duckdb_tree_to_ssa(sql, DialectProfile::DuckDb).expect("lower");
     verify(&module).expect("verify");
     let trivia: Vec<_> = module
         .ops
@@ -86,7 +86,7 @@ fn keyword_helper_covers_duckdb_keywords_and_quotes_absent() {
 fn negative_syntax_and_unsupported_parse_errors_are_explicit() {
     let err = parse_duckdb_to_ssa("SELEC FROM").unwrap_err();
     assert!(err.contains("parse error"), "{err}");
-    let err = parse_duckdb_tree_to_ssa("SELECT * FROM", DuckDbProfile::DuckDb).unwrap_err();
+    let err = parse_duckdb_tree_to_ssa("SELECT * FROM", DialectProfile::DuckDb).unwrap_err();
     assert!(err.starts_with("DuckDB parse error"), "{err}");
     assert!(err.contains("offset"), "{err}");
 }
@@ -120,7 +120,7 @@ fn duckdb_feature_smoke_lowers_and_verifies() {
 #[test]
 fn sqlite_profile_tree_bridge_lowers_sqlite_specific_syntax() {
     let sql = "CREATE TABLE t(a INTEGER PRIMARY KEY AUTOINCREMENT) WITHOUT ROWID";
-    let (module, _root) = parse_duckdb_tree_to_ssa(sql, DuckDbProfile::Sqlite)
+    let (module, _root) = parse_duckdb_tree_to_ssa(sql, DialectProfile::Sqlite)
         .expect("sqlite profile tree should parse and lower");
     verify(&module).expect("verify");
     assert!(module.ops.iter().any(|op| op.name == "duckdb.rule"));

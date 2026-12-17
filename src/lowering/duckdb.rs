@@ -21,7 +21,7 @@ use dendro_peg_rust_parser::{
     grammar_spec, GrammarSpec, NodeKind, ParseTree, TokenType,
 };
 
-use crate::dialect::duckdb::{parse_tree_with_trivia, scan_comments, DuckDbProfile};
+use crate::dialect::duckdb::{parse_tree_with_trivia, scan_comments, DialectProfile};
 use crate::span::Span;
 use crate::trivia::Comment;
 
@@ -47,11 +47,11 @@ pub fn parse_duckdb_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
         Ok(result) => return Ok(result),
         Err(err) => err,
     };
-    let duck_err = match lower_tree(sql, DuckDbProfile::DuckDb) {
+    let duck_err = match lower_tree(sql, DialectProfile::DuckDb) {
         Ok(result) => return Ok(result),
         Err(err) => err,
     };
-    match lower_tree(sql, DuckDbProfile::Sqlite) {
+    match lower_tree(sql, DialectProfile::Sqlite) {
         Ok(result) => Ok(result),
         Err(sqlite_tree_err) => {
             // Keep the explicit parse error class visible to the pipeline /
@@ -74,7 +74,7 @@ pub fn parse_duckdb_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
 }
 
 /// Lower strictly through the generated PEG parse tree for a selected profile.
-pub fn lower_tree(sql: &str, profile: DuckDbProfile) -> Result<(Module, ValueId), String> {
+pub fn lower_tree(sql: &str, profile: DialectProfile) -> Result<(Module, ValueId), String> {
     let (tree, comments) = parse_tree_with_trivia(sql, profile)?;
     lower_tree_with_comments(sql, &tree, &comments, profile)
 }
@@ -83,7 +83,7 @@ fn lower_tree_with_comments(
     sql: &str,
     tree: &ParseTree,
     comments: &[Comment],
-    _profile: DuckDbProfile,
+    _profile: DialectProfile,
 ) -> Result<(Module, ValueId), String> {
     let spec = grammar_spec();
     let real_tokens = tree
@@ -380,7 +380,7 @@ fn feature_of_rule(rule: &str) -> Option<&'static str> {
 }
 
 /// Convenience: lower strictly through the DuckDB profile parse tree.
-pub fn parse_duckdb_tree_to_ssa(sql: &str, profile: DuckDbProfile) -> Result<(Module, ValueId), String> {
+pub fn parse_duckdb_tree_to_ssa(sql: &str, profile: DialectProfile) -> Result<(Module, ValueId), String> {
     lower_tree(sql, profile)
 }
 

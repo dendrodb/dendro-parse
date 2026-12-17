@@ -12,32 +12,12 @@ use crate::trivia::{Comment, CommentKind};
 
 pub use dendro_peg_rust_parser::ParseTree;
 
-/// Which generated parser profile to use for SLT(Duck).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DuckDbProfile {
-    /// DuckDB CLI-parity profile (`duckdb`).
-    DuckDb,
-    /// SQLite 3.50 superset profile (`sqlite`).
-    Sqlite,
-}
-
-impl DuckDbProfile {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DuckDbProfile::DuckDb => "duckdb",
-            DuckDbProfile::Sqlite => "sqlite",
-        }
-    }
-}
+pub use dendro_peg_rust_parser::DialectProfile;
 
 /// Parse SQL with the selected generated profile and return the full parse
 /// tree.  Errors are explicit with a byte offset (never a silently empty tree).
-pub fn parse_tree(sql: &str, profile: DuckDbProfile) -> Result<ParseTree, String> {
-    let result = match profile {
-        DuckDbProfile::DuckDb => dendro_peg_rust_parser::parse_sql_tree(sql),
-        DuckDbProfile::Sqlite => dendro_peg_rust_parser::parse_sql_tree_sqlite(sql),
-    };
-    result.map_err(|outcome| {
+pub fn parse_tree(sql: &str, profile: DialectProfile) -> Result<ParseTree, String> {
+    dendro_peg_rust_parser::parse_sql_tree(sql, profile).map_err(|outcome| {
         let offset = outcome.offset.unwrap_or(0);
         format!(
             "DuckDB parse error at offset {offset} (profile {}): {}",
@@ -50,7 +30,7 @@ pub fn parse_tree(sql: &str, profile: DuckDbProfile) -> Result<ParseTree, String
 /// Parse tree + ordered comments extracted from the original SQL text.
 pub fn parse_tree_with_trivia(
     sql: &str,
-    profile: DuckDbProfile,
+    profile: DialectProfile,
 ) -> Result<(ParseTree, Vec<Comment>), String> {
     let tree = parse_tree(sql, profile)?;
     let comments = scan_comments(sql);
