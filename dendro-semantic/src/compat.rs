@@ -1,0 +1,987 @@
+//! Semantic snapshot compatibility analysis.
+//!
+//! Comparisons are conservative and deterministic: they describe contract
+//! differences between two compiled snapshots and classify changes that
+//! require an explicit migration/upcast or would break existing data/readers
+//! as `Breaking`.  Activation of a different snapshot through
+//! `SqlMetaStore::sync_snapshot` refuses breaking changes.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use dendro_ir::semantic::{
+    SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef, SemanticKeyDef, SemanticTypeField,
+};
+use serde::{Deserialize, Serialize};
+
+/// Severity of one snapshot contract change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeSeverity {
+    Compatible,
+    Breaking,
+}
+
+/// One diagnosed difference between two compiled semantic snapshots.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemanticChange {
+    pub severity: ChangeSeverity,
+    pub code: String,
+    pub object: String,
+    pub message: String,
+}
+
+impl SemanticChange {
+    pub fn is_breaking(&self) -> bool {
+        self.severity == ChangeSeverity::Breaking
+    }
+}
+
+/// Result of comparing a previous active snapshot with a candidate snapshot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompatibilityReport {
+    #[serde(default)]
+    pub previous_snapshot_id: String,
+    #[serde(default)]
+    pub next_snapshot_id: String,
+    #[serde(default)]
+    pub changes: Vec<SemanticChange>,
+}
+
+impl CompatibilityReport {
+    /// True when activation does not require an explicit migration/upcast.
+    pub fn compatible(&self) -> bool {
+        !self.changes.iter().any(SemanticChange::is_breaking)
+    }
+
+    /// All breaking changes in deterministic order.
+    pub fn breaking_changes(&self) -> Vec<&SemanticChange> {
+        self.changes
+            .iter()
+            .filter(|change| change.is_breaking())
+            .collect()
+    }
+
+    /// Compact diagnostic summary suitable for errors/logs.
+    pub fn summary(&self) -> String {
+        let breaking: Vec<&SemanticChange> = self.breaking_changes();
+        if breaking.is_empty() {
+            return "no breaking changes".to_string();
+        }
+        let details = breaking
+            .iter()
+            .take(8)
+            .map(|change| format!("{} ({})", change.code, change.object))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if breaking.len() > 8 {
+            format!("{} breaking change(s): {details}, ...", breaking.len())
+        } else {
+            format!("{} breaking change(s): {details}", breaking.len())
+        }
+    }
+}
+
+fn record(
+    changes: &mut Vec<SemanticChange>,
+    severity: ChangeSeverity,
+    code: &str,
+    object: impl Into<String>,
+    message: impl Into<String>,
+) {
+    changes.push(SemanticChange {
+        severity,
+        code: code.to_string(),
+        object: object.into(),
+        message: message.into(),
+    });
+}
+
+fn compare_expr(
+    changes: &mut Vec<SemanticChange>,
+    code: &str,
+    object: &str,
+    previous: &Option<SemanticExpr>,
+    next: &Option<SemanticExpr>,
+    what: &str,
+) {
+    if previous != next {
+        record(
+            changes,
+            ChangeSeverity::Breaking,
+            code,
+            object,
+            format!("{what} changed on `{object}`"),
+        );
+    }
+}
+
+fn compare_field(
+    changes: &mut Vec<SemanticChange>,
+    owner_object: &str,
+    previous: &SemanticFieldDef,
+    next: &SemanticFieldDef,
+) {
+    let object = format!("{owner_object}#{}", previous.id);
+    if previous.type_name != next.type_name {
+        record(
+            changes,
+            ChangeSeverity::Breaking,
+            "field_type_changed",
+            &object,
+            format!(
+                "field `{}` type changed from `{}` to `{}`",
+                previous.id, previous.type_name, next.type_name
+            ),
+        );
+    }
+    if previous.exposed_name() != next.exposed_name() {
+        record(
+            changes,
+            ChangeSeverity::Breaking,
+            "field_name_changed",
+            &object,
+            format!(
+                "field `{}` exposed name changed from `{}` to `{}`",
+                previous.id,
+                previous.exposed_name(),
+                next.exposed_name()
+            ),
+        );
+    }
+    let prev_aliases: BTreeSet<&str> = previous.aliases.iter().map(String::as_str).collect();
+    let next_aliases: BTreeSet<&str> = next.aliases.iter().map(String::as_str).collect();
+    for removed in prev_aliases.difference(&next_aliases) {
+        record(
+            changes,
+            ChangeSeverity::Breaking,
+            "field_alias_removed",
+            &object,
+            format!("field `{}` removed alias `{removed}`", previous.id),
+        );
+    }
+    for added in next_aliases.difference(&prev_aliases) {
+        record(
+            changes,
+            ChangeSeverity::Compatible,
+            "field_alias_added",
+            &object,
+            format!("field `{}` added alias `{added}`", previous.id),
+        );
+    }
+    if previous.nullable != next.nullable {
+        if previous.nullable && !next.nullable {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "field_nullability_tightened",
+                &object,
+                format!("field `{}` changed from nullable to non-null", previous.id),
+            );
+        } else {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "field_nullability_relaxed",
+                &object,
+                format!("field `{}` changed from non-null to nullable", previous.id),
+            );
+        }
+    }
+    if previous.writable != next.writable {
+        if previous.writable {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "field_writable_removed",
+                &object,
+                format!("field `{}` is no longer writable", previous.id),
+            );
+        } else {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "field_writable_added",
+                &object,
+                format!("field `{}` became writable", previous.id),
+            );
+        }
+    }
+    if previous.sensitive != next.sensitive {
+        if previous.sensitive {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "field_sensitive_removed",
+                &object,
+                format!("field `{}` is no longer sensitive", previous.id),
+            );
+        } else {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "field_sensitive_added",
+                &object,
+                format!("field `{}` became sensitive", previous.id),
+            );
+        }
+    }
+    if previous.unique != next.unique {
+        if next.unique {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "field_unique_added",
+                &object,
+                format!("field `{}` became logically unique", previous.id),
+            );
+        } else {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "field_unique_removed",
+                &object,
+                format!("field `{}` is no longer logically unique", previous.id),
+            );
+        }
+    }
+    compare_expr(
+        changes,
+        "field_default_changed",
+        &object,
+        &previous.default,
+        &next.default,
+        "default expression",
+    );
+    compare_expr(
+        changes,
+        "field_derived_changed",
+        &object,
+        &previous.derived,
+        &next.derived,
+        "derived expression",
+    );
+    if previous.binding != next.binding {
+        record(
+            changes,
+            ChangeSeverity::Breaking,
+            "field_binding_ref_changed",
+            &object,
+            format!("field `{}` binding reference changed", previous.id),
+        );
+    }
+}
+
+fn compare_fields(
+    changes: &mut Vec<SemanticChange>,
+    owner_object: &str,
+    previous: &[SemanticFieldDef],
+    next: &[SemanticFieldDef],
+) {
+    let previous_by_id: BTreeMap<&str, &SemanticFieldDef> = previous
+        .iter()
+        .map(|field| (field.id.as_str(), field))
+        .collect();
+    let next_by_id: BTreeMap<&str, &SemanticFieldDef> = next
+        .iter()
+        .map(|field| (field.id.as_str(), field))
+        .collect();
+    for (field_id, prev_field) in &previous_by_id {
+        let object = format!("{owner_object}#{field_id}");
+        match next_by_id.get(field_id) {
+            None => record(
+                changes,
+                ChangeSeverity::Breaking,
+                "field_removed",
+                &object,
+                format!("field `{field_id}` was removed from `{owner_object}`"),
+            ),
+            Some(next_field) => compare_field(changes, owner_object, prev_field, next_field),
+        }
+    }
+    for (field_id, next_field) in &next_by_id {
+        if previous_by_id.contains_key(field_id) {
+            continue;
+        }
+        let object = format!("{owner_object}#{field_id}");
+        let required = !next_field.nullable
+            && next_field.default.is_none()
+            && next_field.derived.is_none();
+        if required {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "required_field_added",
+                &object,
+                format!(
+                    "required field `{field_id}` was added to `{owner_object}` without nullable/default/derived"
+                ),
+            );
+        } else {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "field_added",
+                &object,
+                format!("nullable/defaulted field `{field_id}` was added to `{owner_object}`"),
+            );
+        }
+    }
+}
+
+fn compare_keys(
+    changes: &mut Vec<SemanticChange>,
+    object: &str,
+    previous: &[SemanticKeyDef],
+    next: &[SemanticKeyDef],
+) {
+    if previous != next {
+        record(
+            changes,
+            ChangeSeverity::Breaking,
+            "entity_keys_changed",
+            object,
+            format!("logical keys changed on `{object}`"),
+        );
+    }
+}
+
+fn member_signature(member: &dendro_ir::semantic::AggregateMemberDef) -> String {
+    format!(
+        "role={:?};parent={:?};ownership={:?};collection={:?};cardinality={:?};versioning={:?};join={:?}",
+        member.role,
+        member.parent,
+        member.ownership,
+        member.collection,
+        member.cardinality,
+        member.versioning,
+        member.join
+    )
+}
+
+fn compare_members(
+    changes: &mut Vec<SemanticChange>,
+    owner_object: &str,
+    previous: &[dendro_ir::semantic::AggregateMemberDef],
+    next: &[dendro_ir::semantic::AggregateMemberDef],
+) {
+    let previous_by_entity: BTreeMap<&str, &dendro_ir::semantic::AggregateMemberDef> = previous
+        .iter()
+        .map(|member| (member.entity.as_str(), member))
+        .collect();
+    let next_by_entity: BTreeMap<&str, &dendro_ir::semantic::AggregateMemberDef> = next
+        .iter()
+        .map(|member| (member.entity.as_str(), member))
+        .collect();
+    for (entity, prev_member) in &previous_by_entity {
+        let object = format!("{owner_object}->{entity}");
+        match next_by_entity.get(entity) {
+            None => record(
+                changes,
+                ChangeSeverity::Breaking,
+                "aggregate_member_removed",
+                &object,
+                format!("owned member `{entity}` was removed from `{owner_object}`"),
+            ),
+            Some(next_member) => {
+                if member_signature(prev_member) != member_signature(next_member) {
+                    record(
+                        changes,
+                        ChangeSeverity::Breaking,
+                        "aggregate_member_changed",
+                        &object,
+                        format!("owned member `{entity}` semantics changed in `{owner_object}`"),
+                    );
+                }
+            }
+        }
+    }
+    for (entity, _) in &next_by_entity {
+        if !previous_by_entity.contains_key(entity) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "aggregate_member_added",
+                format!("{owner_object}->{entity}"),
+                format!("owned member `{entity}` was added to `{owner_object}`"),
+            );
+        }
+    }
+}
+
+fn compare_expose(
+    changes: &mut Vec<SemanticChange>,
+    owner_object: &str,
+    previous: &[dendro_ir::semantic::ViewExposeDef],
+    next: &[dendro_ir::semantic::ViewExposeDef],
+) {
+    let previous_set: BTreeSet<(String, String)> = previous
+        .iter()
+        .map(|item| (item.field.clone(), item.alias.clone().unwrap_or_default()))
+        .collect();
+    let next_set: BTreeSet<(String, String)> = next
+        .iter()
+        .map(|item| (item.field.clone(), item.alias.clone().unwrap_or_default()))
+        .collect();
+    for (field, alias) in previous_set.difference(&next_set) {
+        record(
+            changes,
+            ChangeSeverity::Breaking,
+            "extension_expose_removed",
+            owner_object,
+            format!("view expose `{field}` as `{alias}` was removed"),
+        );
+    }
+    for (field, alias) in next_set.difference(&previous_set) {
+        record(
+            changes,
+            ChangeSeverity::Compatible,
+            "extension_expose_added",
+            owner_object,
+            format!("view expose `{field}` as `{alias}` was added"),
+        );
+    }
+}
+
+fn compare_extensions(
+    changes: &mut Vec<SemanticChange>,
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+) {
+    for (extension_id, prev) in &previous.extensions {
+        let object = format!("extension:{extension_id}");
+        let Some(next_ext) = next.extensions.get(extension_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "extension_removed",
+                &object,
+                format!("extension `{extension_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.target != next_ext.target {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "extension_target_changed",
+                &object,
+                format!(
+                    "extension `{extension_id}` target changed from `{}` to `{}`",
+                    prev.target, next_ext.target
+                ),
+            );
+        }
+        compare_fields(changes, &object, &prev.fields, &next_ext.fields);
+        compare_expose(changes, &object, &prev.expose, &next_ext.expose);
+        compare_members(changes, &object, &prev.members, &next_ext.members);
+    }
+    for (extension_id, next_ext) in &next.extensions {
+        if previous.extensions.contains_key(extension_id) {
+            continue;
+        }
+        let object = format!("extension:{extension_id}");
+        record(
+            changes,
+            ChangeSeverity::Compatible,
+            "extension_added",
+            &object,
+            format!("extension `{extension_id}` was added"),
+        );
+        compare_fields(changes, &object, &[], &next_ext.fields);
+        compare_members(changes, &object, &[], &next_ext.members);
+    }
+}
+
+fn compare_views(
+    changes: &mut Vec<SemanticChange>,
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+) {
+    for (view_id, prev) in &previous.views {
+        let object = format!("view:{view_id}");
+        let Some(next_view) = next.views.get(view_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "view_removed",
+                &object,
+                format!("view `{view_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.target != next_view.target {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "view_target_changed",
+                &object,
+                format!(
+                    "view `{view_id}` target changed from `{}` to `{}`",
+                    prev.target, next_view.target
+                ),
+            );
+        }
+        if prev.select != next_view.select || prev.exclude != next_view.exclude {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "view_selection_changed",
+                &object,
+                format!("view `{view_id}` select/exclude changed"),
+            );
+        }
+        if prev.persistence != next_view.persistence {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "view_persistence_changed",
+                &object,
+                format!("view `{view_id}` persistence strategy changed"),
+            );
+        }
+        compare_fields(changes, &object, &prev.fields, &next_view.fields);
+    }
+    for (view_id, _) in &next.views {
+        if !previous.views.contains_key(view_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "view_added",
+                format!("view:{view_id}"),
+                format!("view `{view_id}` was added"),
+            );
+        }
+    }
+}
+
+fn compare_bindings(
+    changes: &mut Vec<SemanticChange>,
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+) {
+    for (binding_id, prev) in &previous.bindings {
+        let object = format!("binding:{binding_id}");
+        let Some(next_binding) = next.bindings.get(binding_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "binding_removed",
+                &object,
+                format!("binding `{binding_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.target != next_binding.target
+            || prev.scope != next_binding.scope
+            || prev.relation != next_binding.relation
+        {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "binding_changed",
+                &object,
+                format!("binding `{binding_id}` target/scope/relation changed"),
+            );
+        }
+        for (field_id, previous_field) in &prev.fields {
+            let field_object = format!("{object}#{field_id}");
+            match next_binding.fields.get(field_id) {
+                None => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "binding_field_removed",
+                    &field_object,
+                    format!(
+                        "binding `{binding_id}` no longer maps field `{field_id}`"
+                    ),
+                ),
+                Some(next_field) => {
+                    if previous_field != next_field {
+                        record(
+                            changes,
+                            ChangeSeverity::Breaking,
+                            "binding_field_changed",
+                            &field_object,
+                            format!(
+                                "binding `{binding_id}` changed mapping for field `{field_id}`"
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        for field_id in next_binding.fields.keys() {
+            if !prev.fields.contains_key(field_id) {
+                record(
+                    changes,
+                    ChangeSeverity::Compatible,
+                    "binding_field_added",
+                    format!("{object}#{field_id}"),
+                    format!("binding `{binding_id}` added mapping for field `{field_id}`"),
+                );
+            }
+        }
+        if prev.write != next_binding.write {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "binding_write_changed",
+                &object,
+                format!("binding `{binding_id}` write plan changed"),
+            );
+        }
+    }
+    for (binding_id, _) in &next.bindings {
+        if !previous.bindings.contains_key(binding_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "binding_added",
+                format!("binding:{binding_id}"),
+                format!("binding `{binding_id}` was added"),
+            );
+        }
+    }
+}
+
+fn compare_policies(
+    changes: &mut Vec<SemanticChange>,
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+) {
+    for (policy_id, prev) in &previous.policies {
+        let object = format!("policy:{policy_id}");
+        let Some(next_policy) = next.policies.get(policy_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "policy_removed",
+                &object,
+                format!("policy `{policy_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.resource != next_policy.resource
+            || prev.fields != next_policy.fields
+            || prev.actions != next_policy.actions
+            || prev.effect != next_policy.effect
+            || prev.roles != next_policy.roles
+            || prev.condition != next_policy.condition
+            || prev.extension_id != next_policy.extension_id
+        {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "policy_changed",
+                &object,
+                format!("policy `{policy_id}` changed"),
+            );
+        }
+    }
+    for (policy_id, next_policy) in &next.policies {
+        if previous.policies.contains_key(policy_id) {
+            continue;
+        }
+        let object = format!("policy:{policy_id}");
+        if next_policy.effect == dendro_ir::semantic::PolicyEffect::Allow {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "policy_allow_added",
+                &object,
+                format!("policy `{policy_id}` adds a new allow policy"),
+            );
+        } else {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "policy_deny_added",
+                &object,
+                format!("policy `{policy_id}` adds a deny policy"),
+            );
+        }
+    }
+}
+
+fn compare_type_fields(
+    changes: &mut Vec<SemanticChange>,
+    owner_object: &str,
+    previous: &[SemanticTypeField],
+    next: &[SemanticTypeField],
+) {
+    let previous_by_id: BTreeMap<&str, &SemanticTypeField> = previous
+        .iter()
+        .map(|field| (field.id.as_str(), field))
+        .collect();
+    let next_by_id: BTreeMap<&str, &SemanticTypeField> = next
+        .iter()
+        .map(|field| (field.id.as_str(), field))
+        .collect();
+    for (field_id, prev_field) in &previous_by_id {
+        let object = format!("{owner_object}#{field_id}");
+        match next_by_id.get(field_id) {
+            None => record(
+                changes,
+                ChangeSeverity::Breaking,
+                "type_field_removed",
+                &object,
+                format!("type field `{field_id}` was removed"),
+            ),
+            Some(next_field) => {
+                if prev_field.type_name != next_field.type_name {
+                    record(
+                        changes,
+                        ChangeSeverity::Breaking,
+                        "type_field_type_changed",
+                        &object,
+                        format!("type field `{field_id}` type changed"),
+                    );
+                }
+                if prev_field.nullable != next_field.nullable {
+                    if prev_field.nullable && !next_field.nullable {
+                        record(
+                            changes,
+                            ChangeSeverity::Breaking,
+                            "type_field_nullability_tightened",
+                            &object,
+                            format!("type field `{field_id}` became non-null"),
+                        );
+                    } else {
+                        record(
+                            changes,
+                            ChangeSeverity::Compatible,
+                            "type_field_nullability_relaxed",
+                            &object,
+                            format!("type field `{field_id}` became nullable"),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    for (field_id, next_field) in &next_by_id {
+        if previous_by_id.contains_key(field_id) {
+            continue;
+        }
+        let object = format!("{owner_object}#{field_id}");
+        if !next_field.nullable {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "required_type_field_added",
+                &object,
+                format!("required type field `{field_id}` was added"),
+            );
+        } else {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "type_field_added",
+                &object,
+                format!("nullable type field `{field_id}` was added"),
+            );
+        }
+    }
+}
+
+fn compare_types(
+    changes: &mut Vec<SemanticChange>,
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+) {
+    for (type_id, prev) in &previous.types {
+        let object = format!("type:{type_id}");
+        let Some(next_type) = next.types.get(type_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "type_removed",
+                &object,
+                format!("type `{type_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.form != next_type.form {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "type_form_changed",
+                &object,
+                format!("type `{type_id}` form changed"),
+            );
+        }
+        compare_type_fields(changes, &object, &prev.fields, &next_type.fields);
+        let prev_variants: BTreeSet<&str> = prev.variants.iter().map(String::as_str).collect();
+        let next_variants: BTreeSet<&str> = next_type.variants.iter().map(String::as_str).collect();
+        for removed in prev_variants.difference(&next_variants) {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "type_variant_removed",
+                &object,
+                format!("type `{type_id}` removed variant `{removed}`"),
+            );
+        }
+        for added in next_variants.difference(&prev_variants) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "type_variant_added",
+                &object,
+                format!("type `{type_id}` added variant `{added}`"),
+            );
+        }
+    }
+    for (type_id, _) in &next.types {
+        if !previous.types.contains_key(type_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "type_added",
+                format!("type:{type_id}"),
+                format!("type `{type_id}` was added"),
+            );
+        }
+    }
+}
+
+/// Compare two compiled snapshots and classify every semantic change.
+///
+/// This is a pure, deterministic diagnostic: it never mutates snapshots and
+/// never performs DDL.  Breaking changes require an explicit migration or
+/// upcast plan before the candidate snapshot may be activated.
+pub fn check_snapshot_compatibility(
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+) -> CompatibilityReport {
+    let mut changes = Vec::new();
+    if previous.api_version != next.api_version {
+        record(
+            &mut changes,
+            ChangeSeverity::Breaking,
+            "api_version_changed",
+            "snapshot",
+            format!(
+                "apiVersion changed from `{}` to `{}`",
+                previous.api_version, next.api_version
+            ),
+        );
+    }
+    if previous.scope != next.scope {
+        record(
+            &mut changes,
+            ChangeSeverity::Breaking,
+            "scope_changed",
+            "snapshot",
+            format!(
+                "scope changed from `{}` to `{}`",
+                previous.scope, next.scope
+            ),
+        );
+    }
+
+    for (entity_id, prev) in &previous.entities {
+        let object = format!("entity:{entity_id}");
+        let Some(next_entity) = next.entities.get(entity_id) else {
+            record(
+                &mut changes,
+                ChangeSeverity::Breaking,
+                "entity_removed",
+                &object,
+                format!("entity `{entity_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.versioning != next_entity.versioning {
+            record(
+                &mut changes,
+                ChangeSeverity::Breaking,
+                "entity_versioning_changed",
+                &object,
+                format!(
+                    "entity `{entity_id}` versioning changed from `{:?}` to `{:?}`; explicit migration/baseline required",
+                    prev.versioning, next_entity.versioning
+                ),
+            );
+        }
+        compare_keys(&mut changes, &object, &prev.keys, &next_entity.keys);
+        compare_fields(&mut changes, &object, &prev.fields, &next_entity.fields);
+    }
+    for (entity_id, _) in &next.entities {
+        if !previous.entities.contains_key(entity_id) {
+            record(
+                &mut changes,
+                ChangeSeverity::Compatible,
+                "entity_added",
+                format!("entity:{entity_id}"),
+                format!("entity `{entity_id}` was added"),
+            );
+        }
+    }
+
+    for (aggregate_id, prev) in &previous.aggregates {
+        let object = format!("aggregate:{aggregate_id}");
+        let Some(next_aggregate) = next.aggregates.get(aggregate_id) else {
+            record(
+                &mut changes,
+                ChangeSeverity::Breaking,
+                "aggregate_removed",
+                &object,
+                format!("aggregate `{aggregate_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.root != next_aggregate.root {
+            record(
+                &mut changes,
+                ChangeSeverity::Breaking,
+                "aggregate_root_changed",
+                &object,
+                format!("aggregate `{aggregate_id}` root changed"),
+            );
+        }
+        compare_members(&mut changes, &object, &prev.members, &next_aggregate.members);
+    }
+    for (aggregate_id, _) in &next.aggregates {
+        if !previous.aggregates.contains_key(aggregate_id) {
+            record(
+                &mut changes,
+                ChangeSeverity::Compatible,
+                "aggregate_added",
+                format!("aggregate:{aggregate_id}"),
+                format!("aggregate `{aggregate_id}` was added"),
+            );
+        }
+    }
+
+    compare_extensions(&mut changes, previous, next);
+    compare_views(&mut changes, previous, next);
+    compare_bindings(&mut changes, previous, next);
+    compare_policies(&mut changes, previous, next);
+    compare_types(&mut changes, previous, next);
+
+    changes.sort_by(|a, b| {
+        let rank = |severity: ChangeSeverity| match severity {
+            ChangeSeverity::Breaking => 0u8,
+            ChangeSeverity::Compatible => 1u8,
+        };
+        (
+            rank(a.severity),
+            a.object.as_str(),
+            a.code.as_str(),
+            a.message.as_str(),
+        )
+            .cmp(&(
+                rank(b.severity),
+                b.object.as_str(),
+                b.code.as_str(),
+                b.message.as_str(),
+            ))
+    });
+    changes.dedup();
+    CompatibilityReport {
+        previous_snapshot_id: previous.snapshot_id.clone(),
+        next_snapshot_id: next.snapshot_id.clone(),
+        changes,
+    }
+}

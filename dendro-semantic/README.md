@@ -7,12 +7,14 @@
   `dendro_ir::semantic` 中的 Rust 类型是链接/校验后的不可变编译表示。
 - **编译**：`compile_directory(path, scope)` 严格解析（未知字段报错，拒绝 raw SQL
   表达式）→ 表达式 op schema/作用域/粗类型/环校验 → 链接引用 → 类型/聚合/扩展/视图/
-  绑定/扩展字段策略校验 → 生成内容寻址的 `SemanticCatalogSnapshot`（`snapshot_id` +
-  SHA-256 `content_hash`）。
+  绑定/扩展字段策略校验、快照兼容性/breaking-change 诊断 → 生成内容寻址的
+  `SemanticCatalogSnapshot`（`snapshot_id` + SHA-256 `content_hash`）。
 - **数据库 meta schema**：`SqlMetaStore` 提供版本化 meta 表 DDL、不可变快照行、
   Entity/Field/Aggregate/Member/View/Extension/Binding/Policy/PolicyField/Type
   规范化行以及 scope 激活指针；`sync_directory(executor, dir, scope, activate, ...)`
-  通过 `SemanticSqlExecutor` 执行，支持幂等重同步/原子快照发布；不修改业务表结构。
+  通过 `SemanticSqlExecutor` 执行，支持幂等重同步/原子快照发布；激活不同快照前
+  与当前 active 快照做兼容性检查，breaking change 以 `semantic_compat` 拒绝激活
+  （需显式迁移/upcast）；不修改业务表结构。
 - **解析集成**：`InMemorySemanticProvider`（或任何实现 `dendro_ir::semantic::SemanticProvider`
   的 provider，从 DB/文件/远程加载快照）作为 `RewriteContext.semantic` 的独立 provider；
   lowering 先查物理 `MetaProvider`，未命中时解析实体/视图，改写 `std.scan` 到绑定
@@ -29,6 +31,7 @@
 cargo run -p dendro-semantic --bin dendro-semantic -- check semantic/
 cargo run -p dendro-semantic --bin dendro-semantic -- show semantic/ --entity sales.order --json
 cargo run -p dendro-semantic --bin dendro-semantic -- plan semantic/ --dialect pg --activate --with-schema
+cargo run -p dendro-semantic --bin dendro-semantic -- diff old-semantic/ semantic/ --json
 cargo run -p dendro-semantic --bin dendro-semantic -- schema
 ```
 

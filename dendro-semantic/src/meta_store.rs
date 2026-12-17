@@ -853,6 +853,26 @@ impl SqlMetaStore {
         activate: bool,
         activated_at: &str,
     ) -> SemanticResult<bool> {
+        if activate {
+            if let Some(active) = self.load_active_snapshot(executor, &snapshot.scope)? {
+                if active.snapshot_id != snapshot.snapshot_id
+                    || active.content_hash != snapshot.content_hash
+                {
+                    let report = crate::compat::check_snapshot_compatibility(&active, snapshot);
+                    if !report.compatible() {
+                        return Err(SemanticError::new(
+                            "semantic_compat",
+                            format!(
+                                "breaking semantic changes prevent activating snapshot `{}` over `{}`: {}",
+                                snapshot.snapshot_id,
+                                active.snapshot_id,
+                                report.summary()
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
         let existing = self.snapshot_hash(executor, &snapshot.snapshot_id)?;
         let mut inserted = false;
         if let Some(hash) = existing {

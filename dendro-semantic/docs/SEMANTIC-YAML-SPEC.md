@@ -370,9 +370,25 @@ variants: []                       # enum 必须非空
 load .yaml/.yml/.json (sorted)
   → strict parse
   → link + validate extensions/aggregates/views/bindings/policies/types
+  → validate expression schema/scope/type/cycles
   → canonical JSON + SHA-256
   → SemanticCatalogSnapshot { snapshot_id = "snap_<hash>", content_hash }
 ```
+
+兼容性检查（`check_snapshot_compatibility(previous, next) -> CompatibilityReport`）：
+
+- 输出确定性变化列表 `changes[] = { severity: compatible|breaking, code, object, message }`；
+- 保守判定：删除/修改既有 Entity 字段（类型、暴露名、派生表达式、default、nullable
+  收紧、writable 移除、unique 增加、sensitive 移除、binding 引用变化）、删除实体/
+  聚合/视图/扩展/绑定/类型、修改 key/root/成员/投影/binding 物理映射/策略内容、
+  切换 `versioning`、给类型增加必填字段、以及新增严格化策略（`allow`）均为 breaking；
+- 加性且兼容：新增可空/有 default/derived 的字段、新增带绑定的可空扩展字段、新增
+  实体/视图/扩展/聚合成员/deny 策略/绑定映射等为 compatible；新增非空且无
+  default/derived 的字段为 `required_field_added` breaking；
+- `SqlMetaStore::sync_snapshot(..., activate=true)` 在激活不同快照前与当前 active
+  快照比较；存在 breaking change 时返回 `semantic_compat` 拒绝激活（候选快照仍可
+  以 `activate=false` 发布），必须通过显式迁移/upcast 计划后再激活；`pinned` 旧
+  快照仍可加载，不会因新快照而静默改变解释。
 
 发布 plan：
 
@@ -397,6 +413,7 @@ dendro-semantic check <dir> [--scope S] [--json]
 dendro-semantic show <dir> [--scope S] [--entity ID] [--json]
 dendro-semantic plan <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                          [--activate] [--epoch N] [--activated-at TS] [--with-schema]
+dendro-semantic diff <previous-dir> <next-dir> [--scope S] [--json]
 dendro-semantic schema [--json]
 ```
 
@@ -404,6 +421,8 @@ dendro-semantic schema [--json]
 - `show`：输出模型摘要/JSON，可按 entity 过滤；
 - `plan`：输出 JSON（`snapshot_id`/`content_hash`/`dialect`/`statements`），
   `--with-schema` 前置 DDL；不连接数据库；
+- `diff`：编译前后两个目录并输出 `CompatibilityReport`（`--json` 为 JSON）；
+  存在 breaking change 时仍打印报告但进程以非零退出，便于 CI 门禁；不连接数据库；
 - `schema`：输出 meta schema DDL；
 - 数据库 `sync` 由应用通过 `SqlMetaStore + SemanticSqlExecutor` 实现，或后续独立
   storage adapter / `dendro-cli` 提供；不放进 `dendro-gateway`。
@@ -414,6 +433,6 @@ dendro-semantic schema [--json]
 - 复合类型/字段组、JSON 路径访问、扩展表 join 的通用关系计划 lowers；
 - Extension `fieldPolicies` 权限执行/行过滤下推；
 - 索引 hint 与物理索引 provenance 对齐；
-- 语义快照兼容性/breaking-change 诊断、迁移/upcast 计划；
+- 语义快照 breaking-change 的迁移/upcast 计划执行器（诊断已实现；迁移步骤尚未生成）；
 - 完整 `dendro-cli`（`sync` 的统一 DB 适配层、diff/迁移、输出格式）；
 - 将本规范纳入 JSON Schema/自动化对齐检查。

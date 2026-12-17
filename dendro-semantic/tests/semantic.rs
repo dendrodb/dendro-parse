@@ -7,9 +7,9 @@ use dendro_ir::semantic::{
     RecordVersioning, ResolvedColumnKind, SemanticObjectKind, SemanticProvider,
 };
 use dendro_semantic::{
-    activation_statement, build_publish_plan, compile_directory, ensure_schema_statements,
-    plan_directory_sync, InMemorySemanticProvider, MetaPublishPlan, SemanticSqlExecutor, SqlMetaStore,
-    SqlParam, SqlRows,
+    activation_statement, build_publish_plan, check_snapshot_compatibility, compile_directory,
+    ensure_schema_statements, plan_directory_sync, ChangeSeverity, InMemorySemanticProvider,
+    MetaPublishPlan, SemanticSqlExecutor, SqlMetaStore, SqlParam, SqlRows,
 };
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -1082,4 +1082,153 @@ fn extension_field_policies_require_capability_and_restrict_scope() {
     assert_eq!(stored.fields, vec!["extension:acme.x#eco".to_string()]);
     assert!(matches!(stored.effect, dendro_ir::semantic::PolicyEffect::Deny));
     assert_clean(&dir);
+}
+
+fn write_compat_model(dir: &Path, versioning: &str, fields: &str, binding_fields: &str) {
+    write(
+        dir,
+        "model.yaml",
+        &format!(
+            r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: {versioning}
+keys: [{{ fields: [id], primary: true }}]
+fields:
+{fields}
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+{binding_fields}
+"#
+        ),
+    );
+}
+
+const COMPAT_BASE_FIELDS: &str = r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: name, type: string(32), nullable: true, writable: false }"#;
+const COMPAT_BASE_BINDING: &str = r#"  id: id
+  name: name"#;
+
+#[test]
+fn compatibility_report_classifies_additive_and_breaking_changes() {
+    let old_dir = temp_dir("compat_old");
+    write_compat_model(&old_dir, "latest", COMPAT_BASE_FIELDS, COMPAT_BASE_BINDING);
+    let old = compile_directory(&old_dir, "default").expect("old snapshot");
+
+    let ok_dir = temp_dir("compat_ok");
+    write_compat_model(
+        &ok_dir,
+        "latest",
+        &format!(
+            "{COMPAT_BASE_FIELDS}\n  - {{ id: extra, type: string(8), nullable: true, writable: false }}"
+        ),
+        &format!("{COMPAT_BASE_BINDING}\n  extra: extra"),
+    );
+    let ok = compile_directory(&ok_dir, "default").expect("compatible snapshot");
+    let report = check_snapshot_compatibility(&old, &ok);
+    assert!(report.compatible(), "additive nullable field is compatible");
+    assert!(report.breaking_changes().is_empty());
+    assert!(report
+        .changes
+        .iter()
+        .any(|change| change.code == "field_added"
+            && change.severity == ChangeSeverity::Compatible));
+    assert_eq!(report.previous_snapshot_id, old.snapshot_id);
+    assert_eq!(report.next_snapshot_id, ok.snapshot_id);
+
+    let breaking_dir = temp_dir("compat_breaking");
+    write_compat_model(
+        &breaking_dir,
+        "latest",
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: name, type: integer, nullable: true, writable: false }
+  - { id: required, type: integer, nullable: false, writable: false }"#,
+        r#"  id: id
+  name: name
+  required: required"#,
+    );
+    let breaking = compile_directory(&breaking_dir, "default").expect("breaking snapshot");
+    let report = check_snapshot_compatibility(&old, &breaking);
+    assert!(!report.compatible());
+    let codes: Vec<&str> = report
+        .changes
+        .iter()
+        .map(|change| change.code.as_str())
+        .collect();
+    assert!(codes.contains(&"field_type_changed"), "codes: {codes:?}");
+    assert!(codes.contains(&"required_field_added"), "codes: {codes:?}");
+    assert!(report.summary().contains("breaking change"));
+
+    let pinned_dir = temp_dir("compat_pinned");
+    write_compat_model(&pinned_dir, "pinned", COMPAT_BASE_FIELDS, COMPAT_BASE_BINDING);
+    let pinned = compile_directory(&pinned_dir, "default").expect("pinned snapshot");
+    let report = check_snapshot_compatibility(&old, &pinned);
+    assert!(!report.compatible());
+    assert!(report
+        .changes
+        .iter()
+        .any(|change| change.code == "entity_versioning_changed"));
+
+    assert_clean(&old_dir);
+    assert_clean(&ok_dir);
+    assert_clean(&breaking_dir);
+    assert_clean(&pinned_dir);
+}
+
+#[test]
+fn sync_activation_rejects_breaking_changes_until_migration() {
+    let old_dir = temp_dir("sync_compat_old");
+    write_compat_model(&old_dir, "latest", COMPAT_BASE_FIELDS, COMPAT_BASE_BINDING);
+    let mut db = MockMetaDb::default();
+    let store = SqlMetaStore::new(Dialect::Pg);
+    let (old_snapshot, _) = store
+        .sync_directory(&mut db, &old_dir, "default", true, "t0")
+        .expect("initial sync");
+
+    let breaking_dir = temp_dir("sync_compat_breaking");
+    write_compat_model(
+        &breaking_dir,
+        "pinned",
+        COMPAT_BASE_FIELDS,
+        COMPAT_BASE_BINDING,
+    );
+    let err = store
+        .sync_directory(&mut db, &breaking_dir, "default", true, "t1")
+        .expect_err("breaking activation must fail");
+    assert_eq!(err.code, "semantic_compat");
+    assert!(err.message.contains("breaking semantic changes"), "{err}");
+    let active = store
+        .load_active_snapshot(&mut db, "default")
+        .expect("load active")
+        .expect("active exists");
+    assert_eq!(active.snapshot_id, old_snapshot.snapshot_id);
+
+    let ok_dir = temp_dir("sync_compat_ok");
+    write_compat_model(
+        &ok_dir,
+        "latest",
+        &format!(
+            "{COMPAT_BASE_FIELDS}\n  - {{ id: extra, type: string(8), nullable: true, writable: false }}"
+        ),
+        &format!("{COMPAT_BASE_BINDING}\n  extra: extra"),
+    );
+    let (new_snapshot, inserted) = store
+        .sync_directory(&mut db, &ok_dir, "default", true, "t2")
+        .expect("compatible activation");
+    assert!(inserted);
+    let active = store
+        .load_active_snapshot(&mut db, "default")
+        .expect("load active")
+        .expect("active exists");
+    assert_eq!(active.snapshot_id, new_snapshot.snapshot_id);
+
+    assert_clean(&old_dir);
+    assert_clean(&breaking_dir);
+    assert_clean(&ok_dir);
 }

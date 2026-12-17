@@ -175,3 +175,99 @@ fields:
     assert!(stderr.contains("semantic_expr"), "stderr: {stderr}");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_diff_reports_compatible_and_breaking_changes() {
+    let old_dir = temp_dir("diff_old");
+    let ok_dir = temp_dir("diff_ok");
+    let bad_dir = temp_dir("diff_bad");
+    let model = |versioning: &str, fields: &str| {
+        format!(
+            r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: {versioning}
+keys: [{{ fields: [id], primary: true }}]
+fields:
+{fields}
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+"#
+        )
+    };
+    fs::write(
+        old_dir.join("model.yaml"),
+        model(
+            "latest",
+            "  - { id: id, type: integer, nullable: false, writable: false }",
+        ),
+    )
+    .expect("write old");
+    fs::write(
+        ok_dir.join("model.yaml"),
+        model(
+            "latest",
+            "  - { id: id, type: integer, nullable: false, writable: false }\n  - { id: extra, type: string(8), nullable: true, writable: false }",
+        )
+        .replace("  id: id\n", "  id: id\n  extra: extra\n"),
+    )
+    .expect("write ok");
+    fs::write(
+        bad_dir.join("model.yaml"),
+        model(
+            "latest",
+            "  - { id: id, type: string(8), nullable: true, writable: false }",
+        ),
+    )
+    .expect("write bad");
+
+    let out = std::process::Command::new(bin())
+        .args([
+            "diff",
+            old_dir.to_str().unwrap(),
+            ok_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("run diff compatible");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(report["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|change| change["severity"] == "compatible" && change["code"] == "field_added"));
+
+    let out = std::process::Command::new(bin())
+        .args([
+            "diff",
+            old_dir.to_str().unwrap(),
+            bad_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("run diff breaking");
+    assert!(!out.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(report["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|change| change["severity"] == "breaking" && change["code"] == "field_type_changed"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("semantic compatibility"), "stderr: {stderr}");
+    let _ = fs::remove_dir_all(old_dir);
+    let _ = fs::remove_dir_all(ok_dir);
+    let _ = fs::remove_dir_all(bad_dir);
+}

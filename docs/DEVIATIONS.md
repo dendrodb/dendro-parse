@@ -661,6 +661,10 @@
     扩展内嵌 `policies` 需目标 `fieldPolicies` 且仅限本扩展字段/effect deny、
     View/Aggregate 扩展）、Binding（target/scope/字段覆盖/写计划）与 Policy，计算
     SHA-256 内容寻址 `snapshot_id`/`content_hash`。
+  - 快照兼容性：`check_snapshot_compatibility` 输出确定性 `CompatibilityReport`
+    （compatible/breaking、code/object/message；字段/实体/聚合/视图/扩展/绑定/策略/
+    类型/versioning 变更分类），`sync_snapshot` 激活不同快照前拒绝 breaking change
+    （`semantic_compat`），候选快照仍可非激活发布；CLI `diff` 提供门禁诊断。
   - `SqlMetaStore` / `MetaPublishPlan`：版本化 meta schema（snapshot/active/entity/
     field/aggregate/member/view/extension/binding/policy/policy_field/type）DDL、纯发布
     计划与 `SemanticSqlExecutor` 执行接口；`sync_directory`/`sync_snapshot` 幂等同步 +

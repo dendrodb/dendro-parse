@@ -8,7 +8,8 @@ use std::path::PathBuf;
 
 use dendro_ir::channel::Dialect;
 use dendro_semantic::{
-    build_publish_plan, compile_directory, ensure_schema_statements, SemanticError,
+    build_publish_plan, check_snapshot_compatibility, compile_directory, ensure_schema_statements,
+    ChangeSeverity, SemanticError,
 };
 
 fn main() {
@@ -25,6 +26,7 @@ fn usage() -> &'static str {
   dendro-semantic show <dir> [--scope S] [--entity ID] [--json]
   dendro-semantic plan <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                              [--activate] [--epoch N] [--activated-at TS] [--with-schema]
+  dendro-semantic diff <previous-dir> <next-dir> [--scope S] [--json]
   dendro-semantic schema [--json]
   dendro-semantic help"
 }
@@ -292,6 +294,48 @@ fn run(args: &[String]) -> Result<(), String> {
                 "statements": statements,
             });
             print_json(&payload)
+        }
+        "diff" => {
+            if options.positional.len() != 2 {
+                return Err(format!(
+                    "diff needs <previous-dir> <next-dir>\n{}",
+                    usage()
+                ));
+            }
+            let previous = compile_directory(&options.positional[0], options.scope.clone())
+                .map_err(|error: SemanticError| error.to_string())?;
+            let next = compile_directory(&options.positional[1], options.scope.clone())
+                .map_err(|error: SemanticError| error.to_string())?;
+            let report = check_snapshot_compatibility(&previous, &next);
+            if options.json {
+                print_json(&report)?;
+            } else {
+                println!(
+                    "previous={} next={} compatible={} breaking={} changes={}",
+                    report.previous_snapshot_id,
+                    report.next_snapshot_id,
+                    report.compatible(),
+                    report.breaking_changes().len(),
+                    report.changes.len()
+                );
+                for change in &report.changes {
+                    let severity = match change.severity {
+                        ChangeSeverity::Breaking => "BREAKING",
+                        ChangeSeverity::Compatible => "compatible",
+                    };
+                    println!(
+                        "{severity} {} {}: {}",
+                        change.code, change.object, change.message
+                    );
+                }
+            }
+            if !report.compatible() {
+                return Err(format!(
+                    "semantic compatibility: {}",
+                    report.summary()
+                ));
+            }
+            Ok(())
         }
         "schema" => {
             let statements = ensure_schema_statements();

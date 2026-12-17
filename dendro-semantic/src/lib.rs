@@ -12,6 +12,7 @@
 //!   `SemanticProvider` trait over a snapshot regardless of where the
 //!   snapshot was stored.
 
+pub mod compat;
 pub mod compile;
 mod declaration;
 mod error;
@@ -19,6 +20,9 @@ mod expr;
 pub mod meta_store;
 pub mod provider;
 
+pub use compat::{
+    check_snapshot_compatibility, ChangeSeverity, CompatibilityReport, SemanticChange,
+};
 pub use compile::compile_directory;
 pub use error::{SemanticError, SemanticResult};
 pub use meta_store::{
