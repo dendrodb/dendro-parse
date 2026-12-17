@@ -75,10 +75,19 @@ pub fn apply(rule: i32, rhs: &mut [Val], aux: &mut Aux) -> Result<Val, ParseErro
         r::R_trans_opt_1 => Ok(Val::None),
         r::R_trans_opt_2 => Ok(Val::None),
         r::R_trans_opt_3 => Ok(Val::SStr(rhs[1].take_sstr(aux))),
-        r::R_cmd_2 | r::R_cmd_3 => {
-            // cmd ::= COMMIT|END trans_opt / ROLLBACK trans_opt
+        r::R_cmd_2 => {
+            // cmd ::= COMMIT|END trans_opt
             let name = opt_sstr(&rhs[1], aux);
             Ok(cmd(SltCmd::Commit { name }))
+        }
+        r::R_cmd_3 => {
+            // cmd ::= ROLLBACK trans_opt
+            let name = opt_sstr(&rhs[1], aux);
+            Ok(cmd(SltCmd::Rollback {
+                name,
+                to_savepoint: false,
+                to_name: None,
+            }))
         }
         r::R_cmd_6 => {
             // cmd ::= ROLLBACK trans_opt TO savepoint_opt nm

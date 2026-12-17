@@ -320,6 +320,14 @@ fn sqlite_and_duckdb_compatible_dialects_normalize_to_ir() {
         assert!(matches!(&script.statements[0], Stmt::Delete(d) if d.table == "t"));
         let script = parse_statements("BEGIN", dialect).expect("begin");
         assert!(matches!(&script.statements[0], Stmt::Begin));
+        let script = parse_statements("ROLLBACK", dialect).expect("rollback");
+        assert!(
+            matches!(&script.statements[0], Stmt::Rollback),
+            "{dialect:?} ROLLBACK mapped to {:?}",
+            script.statements
+        );
+        let script = parse_statements("COMMIT", dialect).expect("commit");
+        assert!(matches!(&script.statements[0], Stmt::Commit));
     }
 }
 
