@@ -168,6 +168,20 @@ pub(crate) struct RawExpose {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct RawExtensionPolicy {
+    pub id: String,
+    #[serde(default)]
+    pub fields: Vec<String>,
+    #[serde(default)]
+    pub actions: Vec<String>,
+    pub effect: Option<String>,
+    #[serde(default)]
+    pub roles: Vec<String>,
+    pub condition: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RawExtensionBody {
     pub version: Option<String>,
     pub namespace: Option<String>,
@@ -179,6 +193,8 @@ pub(crate) struct RawExtensionBody {
     pub expose: Vec<RawExpose>,
     #[serde(default)]
     pub members: Vec<RawMember>,
+    #[serde(default)]
+    pub policies: Vec<RawExtensionPolicy>,
 }
 
 #[derive(Debug, Deserialize)]

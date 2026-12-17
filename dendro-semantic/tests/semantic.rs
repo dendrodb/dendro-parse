@@ -978,3 +978,108 @@ fields:
     assert_eq!(resolved.column("big").expect("big").type_name, "boolean");
     assert_clean(&dir);
 }
+
+fn write_extension_policy_model(dir: &Path, field_policies: bool, policy: &str) {
+    write(
+        dir,
+        "model.yaml",
+        &format!(
+            r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{{ fields: [id], primary: true }}]
+extensible:
+  fields: true
+  fieldPolicies: {field_policies}
+fields:
+  - {{ id: id, type: integer, nullable: false, writable: false }}
+---
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: acme.x
+target: entity:t
+fields:
+  - {{ id: eco, type: string(1), nullable: true, writable: false }}
+{policy}
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields: {{ id: id, eco: extmap }}
+"#
+        ),
+    );
+}
+
+#[test]
+fn extension_field_policies_require_capability_and_restrict_scope() {
+    let policy = r#"policies:
+  - id: acme.x.eco_deny_read
+    fields: [extension:acme.x#eco]
+    actions: [read]
+    effect: deny
+    roles: [analyst]
+    condition:
+      op: gt
+      args:
+        - { op: field, ref: "entity:t#id" }
+        - { op: literal, value: 0 }"#;
+
+    // Capability disabled: extension may not declare policies.
+    let dir = temp_dir("ext_policy_cap");
+    write_extension_policy_model(&dir, false, policy);
+    let err = compile_directory(&dir, "default").expect_err("fieldPolicies required");
+    assert_eq!(err.code, "semantic_extension");
+    assert!(err.message.contains("does not allow extension field policies"), "{err}");
+    assert_clean(&dir);
+
+    // Extensions cannot relax policies: allow effect rejected.
+    let dir = temp_dir("ext_policy_allow");
+    write_extension_policy_model(
+        &dir,
+        true,
+        r#"policies:
+  - id: acme.x.eco_allow
+    fields: [eco]
+    actions: [read]
+    effect: allow"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("allow effect rejected");
+    assert_eq!(err.code, "semantic_extension");
+    assert!(err.message.contains("must use effect deny"), "{err}");
+    assert_clean(&dir);
+
+    // Extension policies may only reference the extension's own fields.
+    let dir = temp_dir("ext_policy_base_field");
+    write_extension_policy_model(
+        &dir,
+        true,
+        r#"policies:
+  - id: acme.x.base_deny
+    fields: [entity:t#id]
+    actions: [read]
+    effect: deny"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("base field rejected");
+    assert_eq!(err.code, "semantic_extension");
+    assert!(err.message.contains("may only reference its own fields"), "{err}");
+    assert_clean(&dir);
+
+    // Valid extension policy compiles with origin and canonical field refs.
+    let dir = temp_dir("ext_policy_valid");
+    write_extension_policy_model(&dir, true, policy);
+    let snapshot = compile_directory(&dir, "default").expect("extension policy compiles");
+    let stored = snapshot
+        .policies
+        .get("acme.x.eco_deny_read")
+        .expect("policy exists");
+    assert_eq!(stored.extension_id.as_deref(), Some("acme.x"));
+    assert_eq!(stored.resource, "entity:t");
+    assert_eq!(stored.fields, vec!["extension:acme.x#eco".to_string()]);
+    assert!(matches!(stored.effect, dendro_ir::semantic::PolicyEffect::Deny));
+    assert_clean(&dir);
+}

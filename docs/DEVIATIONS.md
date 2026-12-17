@@ -658,6 +658,7 @@
     参数个数、字段引用作用域、粗粒度类型与派生/Binding 表达式环；链接/校验 Entity、
     Aggregate（单根/无环/owned 唯一/join/collection）、View、Extension（受控
     `extensible`、强追加、冲突硬错误、字段稳定 ID/owner、字段权限/索引 hint 规则、
+    扩展内嵌 `policies` 需目标 `fieldPolicies` 且仅限本扩展字段/effect deny、
     View/Aggregate 扩展）、Binding（target/scope/字段覆盖/写计划）与 Policy，计算
     SHA-256 内容寻址 `snapshot_id`/`content_hash`。
   - `SqlMetaStore` / `MetaPublishPlan`：版本化 meta schema（snapshot/active/entity/

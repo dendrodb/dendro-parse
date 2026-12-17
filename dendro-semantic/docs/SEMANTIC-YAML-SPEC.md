@@ -109,9 +109,9 @@ kind: Entity
 id: sales.order
 label: Sales Order                 # 可选
 versioning: latest                 # latest|pinned|inherit，默认 latest
-extensible:                        # 可选，默认全 false
+  extensible:                        # 可选，默认全 false
   fields: true
-  fieldPolicies: false             # 字段策略扩展能力（当前预留）
+  fieldPolicies: false             # 是否允许扩展声明自有字段的 deny 策略
   indexHints: false
   members: false
 keys:                              # 可选
@@ -248,21 +248,38 @@ members:                           # 仅 target 为 aggregate
     join:
       member_fields: [entity:acme.esg.order_esg#order_id]
       parent_fields: [entity:sales.order#id]
+policies:                          # 可选；仅 target 为 entity/view/aggregate 且开启 extensible.fieldPolicies
+  - id: acme.esg.deny_eco_read     # 全局唯一 Policy ID
+    fields: [extension:acme.esg#eco_level]  # 或裸字段名；只能引用本 Extension 自有字段
+    actions: [read]
+    effect: deny                   # 扩展内嵌策略必须是 deny（不能放宽 base 策略）
+    roles: [analyst]
+    condition:                     # 可选结构化布尔 IR，作用域为目标资源
+      op: eq
+      args:
+        - { op: field, ref: "entity:sales.order#state" }
+        - { op: literal, value: "draft" }
 ```
 
 规则：
 
 - 只能追加，不能修改/删除 base 字段、键、root、既有成员、已有视图字段或 base 策略；
 - Entity target：需 `entity.extensible.fields`；`indexHints` 需
-  `entity.extensible.indexHints`；不允许 `expose`/`members`；
+  `entity.extensible.indexHints`；`policies` 需
+  `entity.extensible.fieldPolicies`；不允许 `expose`/`members`；
 - View target：需 `view.extensible.fields`；扩展字段必须 `derived`、只读、无 binding；
-  `expose` 只追加暴露/别名；
+  `expose` 只追加暴露/别名；`policies` 需 `view.extensible.fieldPolicies`；
 - Aggregate target：需 `aggregate.extensible.members`；只能追加新的 owned member，
-  member Entity 必须已存在且声明 `inherit`；不允许 fields/expose；
+  member Entity 必须已存在且声明 `inherit`；`policies` 需
+  `aggregate.extensible.fieldPolicies`；不允许 fields/expose；
 - 扩展字段 ID 在 Extension 内唯一；同目标字段暴露名冲突硬错误；不做优先级覆盖；
 - 扩展字段全局身份 `extension:<ext-id>#<field-id>`；字段 ID 生命周期内不得复用；
 - Extension 不能创建/修改物理表，不自动执行 DDL；
-- `fieldPolicies` capability 当前为预留，Extension 内嵌策略声明尚未实现。
+- `policies` 内嵌策略：`id` 全局唯一（与顶层 Policy 及其他扩展冲突即报错）；`resource`
+  锁定为 Extension.target；`fields` 非空且只能解析到本 Extension 自身字段（编译后规范化为
+  `extension:<ext-id>#<field-id>`）；`effect` 必须为 `deny`；`condition` 为可选结构化
+  布尔表达式；`extension_id` 记录在编译快照 PolicyDef 上作为归属 provenance。扩展策略
+  绝不修改/放宽 base Policy；实际权限执行与行过滤下推仍是后续 lowering 事项。
 
 ## 7. `Binding`
 
@@ -324,8 +341,10 @@ condition:                       # 可选结构化布尔 IR
 
 - `resource` 类型前缀合法且对象存在；
 - `actions` 或 `fields` 至少一个非空；
-- `condition` 必须是结构化表达式对象；
-- Policy 不是物理 RLS/GRANT DDL；旧 pinned 快照不能绕过当前策略。
+- `condition` 必须是结构化布尔表达式对象，引用必须在资源作用域内解析且粗类型为 bool；
+- Policy 不是物理 RLS/GRANT DDL；旧 pinned 快照不能绕过当前策略；
+- Extension 内嵌的扩展字段策略（见 §6 `policies`）要求目标开启 `fieldPolicies`、
+  只针对本 Extension 字段且 `effect: deny`，不会修改或放宽 base Policy。
 
 ## 9. `Type`
 
@@ -393,7 +412,7 @@ dendro-semantic schema [--json]
 
 - View `count/collection` 聚合（子集合计数/展开）的通用关系计划 lowering；
 - 复合类型/字段组、JSON 路径访问、扩展表 join 的通用关系计划 lowers；
-- Extension `fieldPolicies` 声明与校验、权限/行过滤下推；
+- Extension `fieldPolicies` 权限执行/行过滤下推；
 - 索引 hint 与物理索引 provenance 对齐；
 - 语义快照兼容性/breaking-change 诊断、迁移/upcast 计划；
 - 完整 `dendro-cli`（`sync` 的统一 DB 适配层、diff/迁移、输出格式）；

@@ -42,7 +42,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 thiserror = "2"
-dendro-ir = { git = "https://github.com/dendrodb/dendro-ir.git", rev = "67e9b7e23971a108fad07acebaa2802e4fc48b99" }
+dendro-ir = { git = "https://github.com/dendrodb/dendro-ir.git", rev = "4cafad4fac06e11ae886ef25f05d540167f72ffb" }
 dendro-peg-rust-parser = { git = "https://github.com/coreseekdev/dendro-peg.git", rev = "549d6679cc43450263bced68c60a6f2d98139d4a" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_yaml = "0.9"

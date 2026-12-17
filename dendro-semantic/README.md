@@ -7,8 +7,8 @@
   `dendro_ir::semantic` 中的 Rust 类型是链接/校验后的不可变编译表示。
 - **编译**：`compile_directory(path, scope)` 严格解析（未知字段报错，拒绝 raw SQL
   表达式）→ 表达式 op schema/作用域/粗类型/环校验 → 链接引用 → 类型/聚合/扩展/视图/
-  绑定校验 → 生成内容寻址的 `SemanticCatalogSnapshot`（`snapshot_id` + SHA-256
-  `content_hash`）。
+  绑定/扩展字段策略校验 → 生成内容寻址的 `SemanticCatalogSnapshot`（`snapshot_id` +
+  SHA-256 `content_hash`）。
 - **数据库 meta schema**：`SqlMetaStore` 提供版本化 meta 表 DDL、不可变快照行、
   Entity/Field/Aggregate/Member/View/Extension/Binding/Policy/PolicyField/Type
   规范化行以及 scope 激活指针；`sync_directory(executor, dir, scope, activate, ...)`

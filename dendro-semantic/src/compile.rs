@@ -429,7 +429,11 @@ fn compile_view(body: RawViewBody, id: &str, source: &str) -> SemanticResult<Vie
     })
 }
 
-fn compile_extension(body: RawExtensionBody, id: &str, source: &str) -> SemanticResult<ExtensionDef> {
+fn compile_extension(
+    body: RawExtensionBody,
+    id: &str,
+    source: &str,
+) -> SemanticResult<(ExtensionDef, Vec<PolicyDef>)> {
     validate_identifier(id, source, "extension")?;
     if !body.target.starts_with("entity:")
         && !body.target.starts_with("view:")
@@ -444,7 +448,8 @@ fn compile_extension(body: RawExtensionBody, id: &str, source: &str) -> Semantic
             ),
         ));
     }
-    let allow_collection = body.target.starts_with("view:");
+    let target = body.target.clone();
+    let allow_collection = target.starts_with("view:");
     let fields = body
         .fields
         .into_iter()
@@ -483,15 +488,179 @@ fn compile_extension(body: RawExtensionBody, id: &str, source: &str) -> Semantic
             alias: item.alias,
         });
     }
-    Ok(ExtensionDef {
-        id: id.to_string(),
-        version: body.version,
-        namespace: body.namespace,
-        owner: body.owner,
-        target: body.target,
-        fields,
-        expose,
-        members,
+    let mut policies = Vec::new();
+    for raw in body.policies {
+        policies.push(compile_extension_policy(
+            raw, id, &target, &fields, source,
+        )?);
+    }
+    Ok((
+        ExtensionDef {
+            id: id.to_string(),
+            version: body.version,
+            namespace: body.namespace,
+            owner: body.owner,
+            target,
+            fields,
+            expose,
+            members,
+            provenance: vec![source.to_string()],
+        },
+        policies,
+    ))
+}
+
+fn compile_extension_policy(
+    raw: RawExtensionPolicy,
+    extension_id: &str,
+    target: &str,
+    extension_fields: &[SemanticFieldDef],
+    source: &str,
+) -> SemanticResult<PolicyDef> {
+    validate_identifier(&raw.id, source, "policy")?;
+    let effect = match raw.effect.as_deref() {
+        Some("deny") => PolicyEffect::Deny,
+        Some("allow") => {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!(
+                    "extension `{extension_id}` policy `{}` must use effect deny: extensions cannot relax policies",
+                    raw.id
+                ),
+            ))
+        }
+        Some(other) => {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!(
+                    "extension `{extension_id}` policy `{}` has unknown effect `{other}`",
+                    raw.id
+                ),
+            ))
+        }
+        None => {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!(
+                    "extension `{extension_id}` policy `{}` must declare effect deny",
+                    raw.id
+                ),
+            ))
+        }
+    };
+    if raw.fields.is_empty() {
+        return Err(err(
+            source,
+            "semantic_extension",
+            format!(
+                "extension `{extension_id}` policy `{}` needs extension field references",
+                raw.id
+            ),
+        ));
+    }
+    let mut normalized_fields = Vec::new();
+    let mut seen_fields = BTreeSet::new();
+    for reference in &raw.fields {
+        let reference = reference.trim();
+        if reference.is_empty() {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!(
+                    "extension `{extension_id}` policy `{}` has an empty field reference",
+                    raw.id
+                ),
+            ));
+        }
+        let field_name = if reference.contains(':') || reference.contains('#') {
+            let (kind, rest) = reference.split_once(':').ok_or_else(|| {
+                err(
+                    source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{extension_id}` policy `{}` field reference `{reference}` must use extension:<id>#<field>",
+                        raw.id
+                    ),
+                )
+            })?;
+            let (owner, field_name) = rest.split_once('#').ok_or_else(|| {
+                err(
+                    source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{extension_id}` policy `{}` field reference `{reference}` must use extension:<id>#<field>",
+                        raw.id
+                    ),
+                )
+            })?;
+            if kind != "extension" || owner != extension_id || field_name.is_empty() {
+                return Err(err(
+                    source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{extension_id}` policy `{}` may only reference its own fields, got `{reference}`",
+                        raw.id
+                    ),
+                ));
+            }
+            field_name
+        } else {
+            reference
+        };
+        let Some(field) = extension_fields
+            .iter()
+            .find(|field| field.names().any(|name| name.eq_ignore_ascii_case(field_name)))
+        else {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!(
+                    "extension `{extension_id}` policy `{}` references unknown extension field `{reference}`",
+                    raw.id
+                ),
+            ));
+        };
+        let canonical = format!("extension:{extension_id}#{}", field.id);
+        if seen_fields.insert(canonical.clone()) {
+            normalized_fields.push(canonical);
+        }
+    }
+    for action in &raw.actions {
+        if action.trim().is_empty() {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!(
+                    "extension `{extension_id}` policy `{}` has an empty action",
+                    raw.id
+                ),
+            ));
+        }
+    }
+    let condition = raw
+        .condition
+        .as_ref()
+        .map(|value| {
+            validate_expr(
+                value,
+                source,
+                &format!("extension `{extension_id}` policy `{}` condition", raw.id),
+                false,
+            )
+        })
+        .transpose()?;
+    Ok(PolicyDef {
+        id: raw.id,
+        resource: target.to_string(),
+        fields: normalized_fields,
+        actions: raw.actions,
+        effect,
+        roles: raw.roles,
+        condition,
+        extension_id: Some(extension_id.to_string()),
         provenance: vec![source.to_string()],
     })
 }
@@ -642,6 +811,7 @@ fn compile_policy(body: RawPolicyBody, id: &str, source: &str) -> SemanticResult
         effect,
         roles: body.roles,
         condition,
+        extension_id: None,
         provenance: vec![source.to_string()],
     })
 }
@@ -842,6 +1012,10 @@ fn validate_extension_targets(
             .cloned()
             .unwrap_or_else(|| "<extension>".into());
         let (kind, target_id) = split_ref(&extension.target, &source, "semantic_extension")?;
+        let extension_has_policies = snapshot
+            .policies
+            .values()
+            .any(|policy| policy.extension_id.as_deref() == Some(ext_id.as_str()));
         match kind {
             "entity" => {
                 let Some(entity) = snapshot.entities.get(target_id).cloned() else {
@@ -851,6 +1025,13 @@ fn validate_extension_targets(
                         format!("extension `{ext_id}` targets unknown entity `{target_id}`"),
                     ));
                 };
+                if extension_has_policies && !entity.extensible.field_policies {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("entity `{target_id}` does not allow extension field policies"),
+                    ));
+                }
                 if !extension.fields.is_empty() && !entity.extensible.fields {
                     return Err(err(
                         &source,
@@ -916,6 +1097,13 @@ fn validate_extension_targets(
                         format!("extension `{ext_id}` targets unknown view `{target_id}`"),
                     ));
                 };
+                if extension_has_policies && !view.extensible.field_policies {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("view `{target_id}` does not allow extension field policies"),
+                    ));
+                }
                 if (!extension.fields.is_empty() || !extension.expose.is_empty())
                     && !view.extensible.fields
                 {
@@ -998,6 +1186,13 @@ fn validate_extension_targets(
                         format!("extension `{ext_id}` targets unknown aggregate `{target_id}`"),
                     ));
                 };
+                if extension_has_policies && !aggregate.extensible.field_policies {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("aggregate `{target_id}` does not allow extension field policies"),
+                    ));
+                }
                 if !extension.members.is_empty() && !aggregate.extensible.members {
                     return Err(err(
                         &source,
@@ -1667,6 +1862,66 @@ fn validate_policies(snapshot: &SemanticCatalogSnapshot, sources: &BTreeMap<Stri
                 ));
             }
         }
+        if let Some(extension_id) = &policy.extension_id {
+            let Some(extension) = snapshot.extensions.get(extension_id) else {
+                return Err(err(
+                    &source,
+                    "semantic_policy",
+                    format!(
+                        "policy `{policy_id}` references unknown owning extension `{extension_id}`"
+                    ),
+                ));
+            };
+            if !matches!(policy.effect, PolicyEffect::Deny) {
+                return Err(err(
+                    &source,
+                    "semantic_policy",
+                    format!(
+                        "extension `{extension_id}` policy `{policy_id}` must use effect deny"
+                    ),
+                ));
+            }
+            if policy.resource != extension.target {
+                return Err(err(
+                    &source,
+                    "semantic_policy",
+                    format!(
+                        "extension `{extension_id}` policy `{policy_id}` must target `{}`",
+                        extension.target
+                    ),
+                ));
+            }
+            if policy.fields.is_empty() {
+                return Err(err(
+                    &source,
+                    "semantic_policy",
+                    format!(
+                        "extension `{extension_id}` policy `{policy_id}` needs extension fields"
+                    ),
+                ));
+            }
+            let prefix = format!("extension:{extension_id}#");
+            for field in &policy.fields {
+                let Some(field_id) = field.strip_prefix(&prefix) else {
+                    return Err(err(
+                        &source,
+                        "semantic_policy",
+                        format!(
+                            "extension `{extension_id}` policy `{policy_id}` field `{field}` must reference its own extension"
+                        ),
+                    ));
+                };
+                if !extension.fields.iter().any(|candidate| candidate.id == field_id) {
+                    return Err(err(
+                        &source,
+                        "semantic_policy",
+                        format!(
+                            "extension `{extension_id}` policy `{policy_id}` references unknown field `{field}`"
+                        ),
+                    ));
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -1788,10 +2043,23 @@ fn compile_records(
                 if snapshot.extensions.contains_key(&id) {
                     return Err(err(&source, "semantic_duplicate", format!("duplicate extension `{id}`")));
                 }
-                let def = compile_extension(body, &id, &source)?;
+                let (def, policies) = compile_extension(body, &id, &source)?;
                 sources.insert(key.clone(), source.clone());
-                snapshot.provenance.insert(key, vec![source]);
+                snapshot.provenance.insert(key, vec![source.clone()]);
                 snapshot.extensions.insert(id, def);
+                for policy in policies {
+                    if snapshot.policies.contains_key(&policy.id) {
+                        return Err(err(
+                            &source,
+                            "semantic_duplicate",
+                            format!("duplicate policy `{}`", policy.id),
+                        ));
+                    }
+                    let pkey = format!("policy:{}", policy.id);
+                    sources.insert(pkey.clone(), source.clone());
+                    snapshot.provenance.insert(pkey, vec![source.clone()]);
+                    snapshot.policies.insert(policy.id.clone(), policy);
+                }
             }
             RawBody::Binding(body) => {
                 let key = format!("binding:{id}");
