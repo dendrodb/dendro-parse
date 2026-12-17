@@ -1,0 +1,50 @@
+-- allium: 3
+-- cost-rewrite.allium
+--
+-- Contract for observability-driven Entity/View statistics and the minimal
+-- cost-aware inner-join swap rewrite in dendro-parse lowering.
+
+value CostRewriteOutcome { kind: swapped | unchanged }
+
+entity SemanticScanCost {
+    object_id: String
+    object_kind: String
+    usable: Boolean
+    stale: Boolean
+    rows: Integer?
+    observability_epoch: Integer
+}
+
+entity JoinCostRewrite {
+    join_kind: String
+    outcome: CostRewriteOutcome
+    left_rows: Integer?
+    right_rows: Integer?
+    stats_epoch: Integer?
+}
+
+rule SemanticScanCostCarriesProvenance {
+    when: scan: SemanticScanCost.created
+    ensures: scan.object_id != "" and scan.object_kind != "" and
+        scan.observability_epoch >= 0 and
+        (scan.usable = false or (scan.stale = false and scan.rows != null))
+}
+
+rule JoinCostRewriteAppliesOnlyToInnerJoins {
+    when: rewrite: JoinCostRewrite.created
+    ensures: rewrite.join_kind = "inner"
+}
+
+rule SwappedJoinRecordsStatisticsEpoch {
+    when: rewrite: JoinCostRewrite.created
+    ensures: rewrite.outcome = unchanged or
+        (rewrite.stats_epoch != null and rewrite.left_rows != null and
+         rewrite.right_rows != null)
+}
+
+rule SwappedJoinUsesSmallerLeftEstimate {
+    when: rewrite: JoinCostRewrite.created
+    ensures: rewrite.outcome = unchanged or
+        (rewrite.left_rows != null and rewrite.right_rows != null and
+         rewrite.left_rows < rewrite.right_rows)
+}

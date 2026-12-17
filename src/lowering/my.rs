@@ -14,7 +14,7 @@ use super::trivia::attach_comments;
 use super::channel::{
     expr_type, put_bool, put_len, put_str, put_strings, short_str, Attrs, Dialect, IrLowerer,
 };
-use super::semantic::{apply_semantic_field_maps, resolve_scan};
+use super::semantic::{apply_cost_aware_rewrites, apply_semantic_field_maps, resolve_scan};
 use crate::dialect::my::ast::{
     Assignment, BinaryOperationExpr, ByItem, ColumnNameExpr, Expr, FuncCallExpr, InsertStmt,
     IsNullExpr, Join, JoinType, Limit, Op, PatternInExpr, PatternLikeOrIlikeExpr, ResultSetNode,
@@ -80,6 +80,7 @@ pub(crate) fn lower_my(
     let root = lower.wrap_root_comments(root, &comments)?;
     let context = lower.context;
     apply_semantic_field_maps(&mut lower.ir.module, context.as_ref())?;
+    apply_cost_aware_rewrites(&mut lower.ir.module)?;
     lower.ir.finish(root)
 }
 

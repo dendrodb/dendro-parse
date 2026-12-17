@@ -16,7 +16,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
 use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::{PolicyDef, PolicyEffect, ResolvedSemanticRelation, SemanticObjectKind};
+use dendro_ir::semantic::{
+    decide_inner_join_swap, PolicyDef, PolicyEffect, ResolvedSemanticRelation,
+    ResolvedSemanticStatistics, SemanticObjectKind,
+};
 use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueId};
 use serde_json::Value;
 
@@ -29,6 +32,7 @@ pub(crate) struct ResolvedScan {
     pub alias: Option<String>,
     pub logical_table: String,
     pub semantic: Option<ResolvedSemanticRelation>,
+    pub statistics: Option<ResolvedSemanticStatistics>,
 }
 
 impl ResolvedScan {
@@ -224,6 +228,49 @@ impl ResolvedScan {
                 );
             }
         }
+        if let Some(stats) = &self.statistics {
+            put_str(
+                attrs,
+                "semantic.stats.snapshot_id",
+                stats.snapshot_id.clone(),
+            );
+            put_str(attrs, "semantic.stats.object_id", stats.object_id.clone());
+            put_str(
+                attrs,
+                "semantic.stats.object_kind",
+                match stats.object_kind {
+                    SemanticObjectKind::Entity => "entity",
+                    SemanticObjectKind::View => "view",
+                },
+            );
+            attrs.insert(
+                "semantic.stats.observability_epoch".to_string(),
+                Attr::Int(stats.observability_epoch.min(i64::MAX as u64) as i64),
+            );
+            put_bool(attrs, "semantic.stats.stale", stats.stale);
+            put_bool(attrs, "semantic.stats.usable", stats.usable);
+            if let Some(source) = &stats.source {
+                put_str(attrs, "semantic.stats.source", source.clone());
+            }
+            if let Some(estimated) = stats.estimated_rows {
+                attrs.insert(
+                    "semantic.stats.estimated_rows".to_string(),
+                    Attr::Int(estimated.min(i64::MAX as u64) as i64),
+                );
+            }
+            if let Some(live) = stats.live_rows {
+                attrs.insert(
+                    "semantic.stats.live_rows".to_string(),
+                    Attr::Int(live.min(i64::MAX as u64) as i64),
+                );
+            }
+            if let Some(rows) = stats.row_estimate() {
+                attrs.insert(
+                    "semantic.stats.rows".to_string(),
+                    Attr::Int(rows.min(i64::MAX as u64) as i64),
+                );
+            }
+        }
     }
 }
 
@@ -268,6 +315,12 @@ pub(crate) fn resolve_scan(
                             resolved.logical_name
                         ));
                     }
+                    let statistics = context.observability.map(|observability| {
+                        resolved.statistics(
+                            observability,
+                            context.stats_staleness_threshold,
+                        )
+                    });
                     let physical = physical_relation_string(&resolved.physical_relation);
                     let alias = match explicit_alias {
                         Some(alias) => Some(alias.to_string()),
@@ -281,6 +334,7 @@ pub(crate) fn resolve_scan(
                         alias,
                         logical_table: raw_table.to_string(),
                         semantic: Some(resolved),
+                        statistics,
                     });
                 }
             }
@@ -291,6 +345,7 @@ pub(crate) fn resolve_scan(
         alias: explicit_alias.map(str::to_string),
         logical_table: raw_table.to_string(),
         semantic: None,
+        statistics: None,
     })
 }
 
@@ -1946,6 +2001,165 @@ pub(crate) fn apply_semantic_field_maps(
                 "unsupported semantic field `{}`: no physical column or expression",
                 field.field_id
             ));
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 代价感知改写：基于 Entity/View 运行时统计交换 INNER JOIN 左右输入
+// ---------------------------------------------------------------------------
+
+struct ScanCostStats {
+    usable: bool,
+    stale: bool,
+    epoch: u64,
+    rows: Option<u64>,
+}
+
+fn attr_u64(op: &Operation, key: &str) -> Option<u64> {
+    match op.attrs.get(key) {
+        Some(Attr::Int(value)) if *value >= 0 => Some(*value as u64),
+        _ => None,
+    }
+}
+
+fn scan_cost_stats(op: &Operation) -> Option<ScanCostStats> {
+    if op.name != "std.scan" {
+        return None;
+    }
+    let usable = match op.attrs.get("semantic.stats.usable") {
+        Some(Attr::Bool(value)) => *value,
+        _ => return None,
+    };
+    let stale = match op.attrs.get("semantic.stats.stale") {
+        Some(Attr::Bool(value)) => *value,
+        _ => true,
+    };
+    let epoch = attr_u64(op, "semantic.stats.observability_epoch")?;
+    let rows = attr_u64(op, "semantic.stats.rows");
+    Some(ScanCostStats {
+        usable,
+        stale,
+        epoch,
+        rows,
+    })
+}
+
+fn nested_loop_cost(left_rows: u64, right_rows: u64) -> u64 {
+    left_rows
+        .saturating_add(left_rows.saturating_mul(right_rows.max(1)))
+}
+
+/// Apply minimal cost-aware rewrites driven by resolved Entity/View
+/// observability statistics.
+///
+/// Safety rules:
+/// - only `std.join` with `kind=inner` whose two operands are direct
+///   `std.scan` ops are considered;
+/// - any wildcard projection disables reordering (relation column order from
+///   `*` is observable);
+/// - both scans need usable, non-stale, same-epoch row estimates and the right
+///   side must be strictly smaller; otherwise the original order is kept;
+/// - applied swaps record deterministic `cost.*` provenance attributes.
+pub(crate) fn apply_cost_aware_rewrites(module: &mut Module) -> Result<(), String> {
+    if module
+        .ops
+        .iter()
+        .any(|op| op.name == "std.project"
+            && matches!(op.attrs.get("wildcard"), Some(Attr::Bool(true))))
+    {
+        return Ok(());
+    }
+    let mut value_defs: BTreeMap<ValueId, usize> = BTreeMap::new();
+    for (index, op) in module.ops.iter().enumerate() {
+        for result in &op.results {
+            value_defs.insert(*result, index);
+        }
+    }
+    let join_indices: Vec<usize> = module
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| {
+            op.name == "std.join"
+                && matches!(op.attrs.get("kind"), Some(Attr::Str(kind)) if kind == "inner")
+                && op.operands.len() == 3
+        })
+        .map(|(index, _)| index)
+        .collect();
+    for join_index in join_indices {
+        let (left_value, right_value) = {
+            let join = &module.ops[join_index];
+            (join.operands[0], join.operands[1])
+        };
+        let Some(&left_index) = value_defs.get(&left_value) else {
+            continue;
+        };
+        let Some(&right_index) = value_defs.get(&right_value) else {
+            continue;
+        };
+        if left_index == right_index {
+            continue;
+        }
+        let Some(left_stats) = scan_cost_stats(&module.ops[left_index]) else {
+            continue;
+        };
+        let Some(right_stats) = scan_cost_stats(&module.ops[right_index]) else {
+            continue;
+        };
+        let decision = decide_inner_join_swap(
+            left_stats.usable,
+            right_stats.usable,
+            left_stats.stale,
+            right_stats.stale,
+            left_stats.epoch,
+            right_stats.epoch,
+            left_stats.rows,
+            right_stats.rows,
+        );
+        if !decision.applied {
+            continue;
+        }
+        let (Some(left_rows), Some(right_rows)) = (left_stats.rows, right_stats.rows) else {
+            continue;
+        };
+        let cost_before = nested_loop_cost(left_rows, right_rows);
+        let cost_after = nested_loop_cost(right_rows, left_rows);
+        let join = &mut module.ops[join_index];
+        join.operands[0] = right_value;
+        join.operands[1] = left_value;
+        put_bool(&mut join.attrs, "cost.rewritten", true);
+        put_str(&mut join.attrs, "cost.reason", decision.reason);
+        join.attrs.insert(
+            "cost.before_left_rows".to_string(),
+            Attr::Int(left_rows.min(i64::MAX as u64) as i64),
+        );
+        join.attrs.insert(
+            "cost.before_right_rows".to_string(),
+            Attr::Int(right_rows.min(i64::MAX as u64) as i64),
+        );
+        join.attrs.insert(
+            "cost.after_left_rows".to_string(),
+            Attr::Int(right_rows.min(i64::MAX as u64) as i64),
+        );
+        join.attrs.insert(
+            "cost.after_right_rows".to_string(),
+            Attr::Int(left_rows.min(i64::MAX as u64) as i64),
+        );
+        join.attrs.insert(
+            "cost.nested_loop_before".to_string(),
+            Attr::Int(cost_before.min(i64::MAX as u64) as i64),
+        );
+        join.attrs.insert(
+            "cost.nested_loop_after".to_string(),
+            Attr::Int(cost_after.min(i64::MAX as u64) as i64),
+        );
+        if let Some(epoch) = decision.stats_epoch {
+            join.attrs.insert(
+                "cost.stats_epoch".to_string(),
+                Attr::Int(epoch.min(i64::MAX as u64) as i64),
+            );
         }
     }
     Ok(())

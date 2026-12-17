@@ -12,7 +12,7 @@ use dendro_ir::{Module, Span as IrSpan, ValueId};
 use super::channel::{
     expr_type, put_bool, put_len, put_str, put_strings, short_str, Attrs, Dialect, IrLowerer,
 };
-use super::semantic::{apply_semantic_field_maps, resolve_scan};
+use super::semantic::{apply_cost_aware_rewrites, apply_semantic_field_maps, resolve_scan};
 use super::trivia::attach_comments;
 use crate::dialect::pg::ast::{
     AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, ColumnRef, FuncCall, JoinExpr, JoinType,
@@ -74,6 +74,7 @@ pub(crate) fn lower_pg(
     let root = lower.wrap_root_comments(root, &comments)?;
     let context = lower.context;
     apply_semantic_field_maps(&mut lower.ir.module, context.as_ref())?;
+    apply_cost_aware_rewrites(&mut lower.ir.module)?;
     lower.ir.finish(root)
 }
 

@@ -168,7 +168,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   保留历史快照，`PinnedSemanticProvider` 为 pinned 记录固定写时结构/绑定并强制使用
   当前 active 策略；SQLite lowering 的 DISTINCT/LEFT JOIN 消除受
   `ConstraintProvenance` 门禁约束（仅 `physical_enforced` 可触发，逻辑声明/继承/
-  partial/invalid/表达式索引 fail-closed 保留）；存储可来自任意
+  partial/invalid/表达式索引 fail-closed 保留）；Entity/View 运行时统计经
+  `RewriteContext.observability` 解析为 `ResolvedSemanticStatistics` 并驱动最小
+  代价感知 inner-join 左右输入交换（仅两侧统计 fresh/usable/同 epoch 且右表更小，
+  wildcard/outer/stale/missing 保持原序并记录 `cost.*` provenance）；存储可来自任意
   位置（不要求是所连接数据库）。`SemanticStorageAdapter` 提供无 DB driver 的事务化
   文件存储（内容寻址不可变快照、写前 journal + 原子 rename 提交点与崩溃恢复、单写者
   锁、append-only 审计、scope 隔离 active/epoch 指针、读取时重算 hash 校验），与

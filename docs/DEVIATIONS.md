@@ -711,6 +711,19 @@
     自动加载该 scope 的全部保留快照。`PinnedSemanticProvider` 校验 pin/snapshot/hash
     与 `versioning: pinned`，结构/绑定来自写时历史快照，policy 强制取当前 active
     快照（历史快照缺失、hash 不匹配、非 pinned 对象均 `semantic_pinned` fail-closed）。
+  - Entity/View 统计与代价感知改写：`resolve_scan` 从 `RewriteContext.observability`
+    读取 `ResolvedSemanticRelation::statistics`（`ResolvedSemanticStatistics` 含
+    snapshot/object/kind/physical runtime/observability_epoch/estimated+live rows/
+    freshness/stale/usable/source），写入 `std.scan` 的 `semantic.stats.*` 属性；缺失
+    观测 `usable=false`、无 schema 绑定可匹配唯一 `schema.table` 观测；陈旧度使用
+    `RewriteContext.stats_staleness_threshold`（默认 0.25，可 builder 配置）。
+    `apply_cost_aware_rewrites` 仅对两侧均为直接 `std.scan` 的 `kind=inner` join 生效，
+    在两侧可用/非 stale/同 epoch/行估计齐全且右表严格更小时交换左右输入，并记录
+    `cost.rewritten/reason/before_*/after_*/nested_loop_*/stats_epoch` 属性；wildcard
+    投影（`SELECT *` 列序可观察）、outer join、缺/陈旧/不可用/不同 epoch 统计及非更小
+    右表均 fail-closed 保持原序；SQLite/PG/MySQL lowering 共享该 pass（DuckDB 兼容
+    子集走 SQLite lowering）。新增 `tests/cost_aware_rewrite.rs` 与
+    `spec/cost-rewrite.allium`/`tests/spec_cost_rewrite.rs`。
   - optimizer provenance 安全门禁：`dendro_ir::meta::ConstraintProvenance`
     （`physical_enforced` / `inherited` / `logical`）与 `RewriteProvenanceGate`；
     `resolve_index_hints` 的 `physical_unique_enforced` 同样经

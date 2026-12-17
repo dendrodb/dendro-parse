@@ -59,7 +59,7 @@ use crate::dialect::slt::ast::{
     CompoundOp, EOp, Expr, ExprList, JoinFlags, Select, SltCmd, SortDir, SrcItem, SrcList,
 };
 use super::channel::{binary_std_op, Dialect};
-use super::semantic::{apply_semantic_field_maps, resolve_scan};
+use super::semantic::{apply_cost_aware_rewrites, apply_semantic_field_maps, resolve_scan};
 use super::trivia::attach_comments;
 use crate::span::Span;
 
@@ -167,6 +167,7 @@ pub(crate) fn lower_sqlite(
     let root = lower_select(&mut module, block, select, context, target_dialect)?;
     let root = wrap_root_comments(&mut module, block, sql, &comments, root)?;
     apply_semantic_field_maps(&mut module, context)?;
+    apply_cost_aware_rewrites(&mut module)?;
     module.add_op(
         block,
         "std.return",
