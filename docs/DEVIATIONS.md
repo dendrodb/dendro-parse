@@ -720,6 +720,9 @@
     has_rewrite_safe_unique_key}` 作为 SQLite lowering 的 DISTINCT 消除与 LEFT JOIN
     消除唯一门禁（逻辑声明/继承/partial/invalid/表达式索引一律保留原计划），并修正
     wildcard DISTINCT 需存在安全唯一键才可消除。
+  - aggregate `inherit` 门禁：SQL 直接解析到 `versioning: inherit` 的 owned 成员实体
+    或继承实体 target 的视图时，因缺少聚合上下文而 fail-closed（报错要求 aggregate
+    context）；聚合 root/view 与集合计数路径不受影响。
   - 共享 CLI：`dendro-semantic` binary 与新增 `dendro-cli` workspace crate 共享
     `dendro_semantic::cli::run`，在既有 `check`/`show`/`plan`/`diff`/`migrate-plan`/
     `schema` 外增加 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/`audit`；
@@ -755,7 +758,8 @@
   （SQLite/PG/MySQL 语义回退、列映射、视图解析、物理表优先、派生/绑定表达式 lowering、
   布尔嵌套派生、无 provider 兼容）；`tests/provenance_rewrite_gate.rs`（物理强制 vs
   逻辑/继承 provenance 的 DISTINCT/JOIN 消除门禁）、`tests/semantic_pinned_provider.rs`
-  （pinned 历史绑定 + 当前策略、hash/版本化门禁）；`tests/semantic_storage_e2e.rs`（声明目录 →
+  （pinned 历史绑定 + 当前策略、hash/版本化门禁）、`tests/semantic_inherit_gate.rs`
+  （直接解析 inherit 成员 fail-closed，aggregate root view 正常解析）；`tests/semantic_storage_e2e.rs`（声明目录 →
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/

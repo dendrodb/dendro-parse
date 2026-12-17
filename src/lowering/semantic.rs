@@ -258,6 +258,16 @@ pub(crate) fn resolve_scan(
                     .resolve_relation(raw_table, dialect)
                     .map_err(|error| format!("semantic resolution for `{raw_table}`: {error}"))?
                 {
+                    // Owned `inherit` members share the aggregate root's
+                    // version carrier; a bare SQL reference has no aggregate
+                    // context and must fail closed instead of assuming a
+                    // latest/independent snapshot.
+                    if resolved.versioning == dendro_ir::semantic::RecordVersioning::Inherit {
+                        return Err(format!(
+                            "semantic relation `{}` uses versioning inherit and requires an aggregate context",
+                            resolved.logical_name
+                        ));
+                    }
                     let physical = physical_relation_string(&resolved.physical_relation);
                     let alias = match explicit_alias {
                         Some(alias) => Some(alias.to_string()),
