@@ -217,6 +217,8 @@ pub(crate) enum RawBindingField {
 pub(crate) struct RawBindingFieldObject {
     pub column: Option<String>,
     pub expr: Option<Value>,
+    #[serde(default, rename = "jsonPath", alias = "json_path")]
+    pub json_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

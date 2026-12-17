@@ -685,11 +685,12 @@
   relation（带 schema 限定渲染）、设置 alias 保持限定列可解析，并附加
   `semantic.snapshot_id/object_id/object_kind/binding_id/versioning/field.*` IR 属性；
   后处理 pass 将 `std.field` 映射到绑定物理列并记录 `semantic.field_id` /
-  `semantic.physical_column`；派生字段与 Binding `expr` 字段展开为标准 IR 表达式
-  op（算术/比较/逻辑/字符串函数/coalesce/cast/嵌套派生引用），生成 op 插入在消费者
-  之前以保持 SSA dominance；缺失值来源或未实现的 `count/collection` 聚合显式失败
-  关闭；无 provider 时保持原行为。语义实体存在但缺当前 dialect 绑定时
-  `resolve_relation` 报错，不静默回退为未解析表名。
+  `semantic.physical_column`；派生字段、Binding `expr` 与 `column + jsonPath` 字段
+  展开为标准 IR 表达式 op（算术/比较/逻辑/字符串函数/coalesce/cast/json_get/嵌套
+  派生引用），`std.json_get` 按输出方言发射（PG `#>>`、SQLite/MySQL/DuckDB JSON
+  extract）；生成 op 插入在消费者之前以保持 SSA dominance；缺失值来源或未实现的
+  `count/collection` 聚合显式失败关闭；无 provider 时保持原行为。语义实体存在但缺
+  当前 dialect 绑定时 `resolve_relation` 报错，不静默回退为未解析表名。
 - 测试：`dendro-semantic/tests/semantic.rs`（目录编译/解析/扩展冲突/版本继承/
   publish plan/幂等 DB 同步/扩展 Aggregate+View/写计划校验/表达式 schema·作用域·
   类型·环校验）；`tests/semantic_resolution.rs`（SQLite/PG/MySQL 语义回退、列映射、

@@ -114,6 +114,12 @@ impl ResolvedScan {
                         Attr::Str(serde_json::to_string(expr.value()).unwrap_or_default()),
                     );
                 }
+                if let Some(json_path) = &column.json_path {
+                    attrs.insert(
+                        format!("semantic.field.{index}.json_path"),
+                        Attr::Str(json_path.clone()),
+                    );
+                }
                 if !column.type_name.is_empty() {
                     attrs.insert(
                         format!("semantic.field.{index}.type"),
@@ -198,6 +204,7 @@ struct SemanticFieldMap {
     field_id: String,
     physical: Option<String>,
     expr: Option<Value>,
+    json_path: Option<String>,
     type_name: Option<String>,
 }
 
@@ -283,6 +290,8 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 physical: attr_str(op, &format!("semantic.field.{index}.physical"))
                     .map(str::to_string),
                 expr,
+                json_path: attr_str(op, &format!("semantic.field.{index}.json_path"))
+                    .map(str::to_string),
                 type_name: attr_str(op, &format!("semantic.field.{index}.type"))
                     .map(str::to_string),
             });
@@ -343,12 +352,80 @@ struct SemanticFieldTarget {
 
 fn mapping_identity(field: &SemanticFieldMap) -> String {
     if let Some(physical) = &field.physical {
-        format!("column:{physical}")
+        if let Some(path) = &field.json_path {
+            format!("json:{physical}:{path}")
+        } else {
+            format!("column:{physical}")
+        }
     } else if field.expr.is_some() {
         format!("expr:{}", field.field_id)
     } else {
         format!("missing:{}", field.field_id)
     }
+}
+
+/// Validate and split the restricted dot-separated JSON path grammar used by
+/// semantic JSON extraction (`identifier` or array-index segments).
+pub(crate) fn json_path_segments(path: &str) -> Result<Vec<String>, String> {
+    if path.is_empty() || path.len() > 256 {
+        return Err("JSON path must be 1..=256 characters".to_string());
+    }
+    let segments: Vec<&str> = path.split('.').collect();
+    if segments.len() > 32 {
+        return Err("JSON path exceeds 32 segments".to_string());
+    }
+    for segment in &segments {
+        if segment.is_empty() {
+            return Err(format!("JSON path `{path}` contains an empty segment"));
+        }
+        if segment.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let mut chars = segment.chars();
+        let first = chars.next().expect("non-empty segment");
+        if !(first.is_ascii_alphabetic() || first == '_')
+            || !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!(
+                "JSON path `{path}` segment `{segment}` must be an identifier or array index"
+            ));
+        }
+    }
+    Ok(segments.into_iter().map(str::to_string).collect())
+}
+
+fn build_json_path_expr(
+    module: &mut Module,
+    block: BlockId,
+    document: ValueId,
+    path: &str,
+    result_bool: bool,
+) -> Result<ValueId, String> {
+    json_path_segments(path)?;
+    let mut attrs = BTreeMap::new();
+    put_str(&mut attrs, "kind", "text");
+    put_str(&mut attrs, "value", path);
+    let path_value = add_semantic_expr_op(
+        module,
+        block,
+        "std.literal",
+        Vec::new(),
+        attrs,
+        expr_type(false),
+    );
+    let ty = if result_bool {
+        Type::Bool
+    } else {
+        expr_type(false)
+    };
+    Ok(add_semantic_expr_op(
+        module,
+        block,
+        "std.json_get",
+        vec![document, path_value],
+        BTreeMap::new(),
+        ty,
+    ))
 }
 
 fn add_semantic_expr_op(
@@ -428,26 +505,34 @@ fn lower_semantic_field_value(
     let field = scan.lookup(field_name).ok_or_else(|| {
         format!("semantic field reference `{reference}` is not available on the resolved scan")
     })?;
-    if let Some(physical) = &field.physical {
-        return Ok(build_semantic_field_op(
-            module, block, scan, input, field, physical,
-        ));
+    if let Some(expr) = &field.expr {
+        if !visiting.insert(field.field_id.clone()) {
+            return Err(format!(
+                "cyclic semantic expression while lowering field `{}`",
+                field.field_id
+            ));
+        }
+        let value = lower_semantic_expr_value(module, block, scan, input, expr, visiting)?;
+        visiting.remove(&field.field_id);
+        return Ok(value);
     }
-    let Some(expr) = &field.expr else {
+    let Some(physical) = &field.physical else {
         return Err(format!(
             "unsupported semantic field `{}`: no physical column or expression",
             field.field_id
         ));
     };
-    if !visiting.insert(field.field_id.clone()) {
-        return Err(format!(
-            "cyclic semantic expression while lowering field `{}`",
-            field.field_id
-        ));
+    let raw = build_semantic_field_op(module, block, scan, input, field, physical);
+    if let Some(path) = &field.json_path {
+        return build_json_path_expr(
+            module,
+            block,
+            raw,
+            path,
+            is_boolean_type(field.type_name.as_deref()),
+        );
     }
-    let value = lower_semantic_expr_value(module, block, scan, input, expr, visiting)?;
-    visiting.remove(&field.field_id);
-    Ok(value)
+    Ok(raw)
 }
 
 fn lower_semantic_expr_value(
@@ -716,6 +801,32 @@ fn lower_semantic_expr_value(
                 ty,
             ))
         }
+        "json_get" => {
+            let args = semantic_expr_args(obj, op)?;
+            if args.len() != 2 {
+                return Err("malformed semantic expression `json_get`: expected 2 args".to_string());
+            }
+            let document =
+                lower_semantic_expr_value(module, block, scan, input, &args[0], visiting)?;
+            let Some(path_obj) = args[1].as_object() else {
+                return Err(
+                    "malformed semantic expression `json_get`: path must be a literal".to_string(),
+                );
+            };
+            if path_obj.get("op").and_then(Value::as_str) != Some("literal") {
+                return Err(
+                    "malformed semantic expression `json_get`: path must be a literal".to_string(),
+                );
+            }
+            let path = path_obj
+                .get("value")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    "malformed semantic expression `json_get`: path literal must be a string"
+                        .to_string()
+                })?;
+            build_json_path_expr(module, block, document, path, false)
+        }
         "count" | "collection" => Err(format!(
             "unsupported semantic expression op `{op}`: collection aggregation plan is not implemented"
         )),
@@ -729,10 +840,11 @@ fn expand_semantic_expr_field(
     op_index: usize,
     field: &SemanticFieldMap,
 ) -> Result<(), String> {
-    let expr = field
-        .expr
-        .as_ref()
-        .ok_or_else(|| format!("semantic field `{}` has no expression", field.field_id))?;
+    let expr = field.expr.as_ref();
+    let json_path = field.json_path.as_ref();
+    if expr.is_none() && json_path.is_none() {
+        return Err(format!("semantic field `{}` has no expression", field.field_id));
+    }
     let (input, old_result, block_index) = {
         let op = module
             .ops
@@ -757,8 +869,26 @@ fn expand_semantic_expr_field(
     };
     let block = BlockId(block_index as u32);
     let before = module.blocks[block_index].ops.len();
-    let mut visiting = BTreeSet::new();
-    let final_value = lower_semantic_expr_value(module, block, scan, input, expr, &mut visiting)?;
+    let final_value = if let Some(expr) = expr {
+        let mut visiting = BTreeSet::new();
+        lower_semantic_expr_value(module, block, scan, input, expr, &mut visiting)?
+    } else {
+        let path = json_path.expect("checked expression or json_path above");
+        let physical = field.physical.as_ref().ok_or_else(|| {
+            format!(
+                "semantic field `{}` jsonPath requires a physical column",
+                field.field_id
+            )
+        })?;
+        let raw = build_semantic_field_op(module, block, scan, input, field, physical);
+        build_json_path_expr(
+            module,
+            block,
+            raw,
+            path,
+            is_boolean_type(field.type_name.as_deref()),
+        )?
+    };
     let new_ops = module.blocks[block_index].ops.split_off(before);
     let original_position = module.blocks[block_index]
         .ops
@@ -869,7 +999,14 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
             }
         }
         if let Some(target) = replacement {
-            if let Some(physical) = target.field.physical.clone() {
+            if target.field.expr.is_some() || target.field.json_path.is_some() {
+                expand_semantic_expr_field(
+                    module,
+                    &scans[target.scan_index],
+                    op_index,
+                    &target.field,
+                )?;
+            } else if let Some(physical) = target.field.physical.clone() {
                 let op = &mut module.ops[op_index];
                 let mut parts = field_parts(op);
                 parts[target.part_index] = physical.clone();
@@ -882,13 +1019,6 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
                     parts.last().cloned().unwrap_or_default(),
                 );
                 mark_field_attrs(&mut op.attrs, &target.field, &physical);
-            } else if target.field.expr.is_some() {
-                expand_semantic_expr_field(
-                    module,
-                    &scans[target.scan_index],
-                    op_index,
-                    &target.field,
-                )?;
             } else {
                 return Err(format!(
                     "unsupported semantic field `{}`: no physical column or expression",
@@ -951,6 +1081,7 @@ mod tests {
             BindingFieldDef {
                 column: Some("id".into()),
                 expr: None,
+                json_path: None,
             },
         );
         fields.insert(
@@ -958,6 +1089,7 @@ mod tests {
             BindingFieldDef {
                 column: Some("order_number".into()),
                 expr: None,
+                json_path: None,
             },
         );
         snapshot.bindings.insert(

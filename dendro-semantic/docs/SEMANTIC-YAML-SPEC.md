@@ -77,7 +77,8 @@ derived:
 | `upper/lower` | `args` 恰 1 个非布尔标量 | 文本 |
 | `abs` | `args` 恰 1 个数值表达式 | 数值 |
 | `coalesce` | `args` >=1 个同类型非 collection 表达式（`null`/unknown 可混合） | 推断类型 |
-| `cast` | `{op, args: [expr], type: "<逻辑类型>"}`，显式目标类型 | 按目标类型粗分类 |
+| `cast` | `{op, args: [expr], type: "<逻辑类型>"}`，显式目标类型（类型名仅安全字符/空格/括号/逗号） | 按目标类型粗分类 |
+| `json_get` | `{op, args: [document_expr, {op: literal, value: "<dot path>"}]}`；路径为受限点分标识符或数组下标（1..=256、<=32 段） | unknown（写入非布尔字段需显式 `cast`） |
 | `count` | `{op, input: <collection>}`，仅 view 字段；可编译但当前标量 lowering 尚未展开 collection，引用时 fail-closed | 数值 |
 | `collection` | `{op, ref: "<collection>"}`，仅 aggregate 目标 view 的字段内作为 `count.input` | collection |
 
@@ -296,7 +297,7 @@ relation: public.orders            # 必填物理 relation（可 schema.table）
 fields:                            # 每个非 derived 字段必须被覆盖
   id: id
   order_no: { column: order_number }
-  eco_level: extmap
+  eco_level: { column: extmap, jsonPath: eco.level }  # 物理 JSON 列内路径
 write:                             # 可选；存在 writable 字段时必填
   { op: update, relation: public.orders, keys: [id] }
 annotations: {}                    # 可选
@@ -307,16 +308,22 @@ annotations: {}                    # 可选
 - Binding 是唯一允许引用物理 relation/column 的声明位置；
 - `target` 必须是 `entity:`；扩展字段通过目标 Entity 的 Binding 字段映射覆盖；
 - `fields` key 可为字段 id/name/alias，编译后规范化为稳定字段 id；
-- 每个映射字段必须恰有 `column` 或 `expr` 之一；不能映射 `derived` 字段；
+- 每个映射字段必须有值来源：纯 `column`、`expr`，或 `column` + `jsonPath` 之一；
+  `jsonPath` 必须伴随 `column` 且不能与 `expr` 组合；不能映射 `derived` 字段；
+- `jsonPath` 使用受限点分路径（标识符/数组下标，1..=256、最多 32 段，拒绝空段和
+  引号/特殊 key；复杂 key 需后续显式扩展，不能猜测）；
 - 每个非 `derived` 字段（base + 目标 entity 上的 extension fields）必须在每个有效
   Binding 中有值来源；
 - 任何映射字段 `writable: true` 时 Binding 必须有结构化 `write` 对象；
 - 同一 target + scope `(dialect, deployment, tenant)` 不能重复定义；
 - 解析时精确 dialect 优先，否则 wildcard scope；多候选/无候选 fail-closed；
-- 当前 lowering 支持 physical column 映射，以及标量 `expr` 展开（算术/比较/逻辑/
-  字符串函数/coalesce/cast/嵌套派生引用）为 `dendro-ir` 标准表达式 op；`expr` 字段
-  无物理列且不可写成物理列；View 的 `count/collection` 聚合展开尚未实现，查询引用时
-  显式 fail-closed；
+- 当前 lowering 支持 physical column 映射、`column + jsonPath` 标量提取以及标量
+  `expr` 展开（算术/比较/逻辑/字符串函数/coalesce/cast/json_get/嵌套派生引用）为
+  `dendro-ir` 标准表达式 op；`std.json_get` 按目标方言发射
+  PG `CAST(... AS jsonb) #>> '{a,b}'`、SQLite `json_extract(..., '$.a.b')`、
+  MySQL `JSON_UNQUOTE(JSON_EXTRACT(..., '$.a.b'))`、
+  DuckDB `json_extract_string(..., '$.a.b')`；View 的 `count/collection` 聚合展开
+  尚未实现，查询引用时显式 fail-closed；
 - `relation` 可含 schema（`schema.table`），emit 时按目标方言拆分引用。
 
 ## 8. `Policy`
@@ -430,7 +437,7 @@ dendro-semantic schema [--json]
 ## 12. 后续规范扩展项
 
 - View `count/collection` 聚合（子集合计数/展开）的通用关系计划 lowering；
-- 复合类型/字段组、JSON 路径访问、扩展表 join 的通用关系计划 lowers；
+- 复合类型/字段组、复杂 JSON key 路径、扩展表 join 的通用关系计划 lowers；
 - Extension `fieldPolicies` 权限执行/行过滤下推；
 - 索引 hint 与物理索引 provenance 对齐；
 - 语义快照 breaking-change 的迁移/upcast 计划执行器（诊断已实现；迁移步骤尚未生成）；

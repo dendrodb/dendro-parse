@@ -103,6 +103,21 @@ fn string_literal(value: &str, dialect: Dialect) -> String {
     }
 }
 
+fn render_json_path_segments(segments: &[String]) -> String {
+    let mut path = String::from("$");
+    for segment in segments {
+        if segment.bytes().all(|byte| byte.is_ascii_digit()) {
+            path.push('[');
+            path.push_str(segment);
+            path.push(']');
+        } else {
+            path.push('.');
+            path.push_str(segment);
+        }
+    }
+    path
+}
+
 fn is_comment_op(name: &str) -> bool {
     matches!(name, "std.comment" | "mysql.optimizer_hint")
 }
@@ -445,6 +460,54 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
                 .or_else(|| attr_str(op, "data_type"))
                 .ok_or_else(|| "std.cast missing target_type".to_string())?;
             Ok(format!("CAST({inner} AS {target})"))
+        }
+        "std.json_get" => {
+            if op.operands.len() != 2 {
+                return Err("std.json_get expects a document and a constant path".to_string());
+            }
+            let document = render_expr(module, op.operands[0], dialect)?;
+            let path_op = op_of(module, op.operands[1])?;
+            if path_op.name != "std.literal" {
+                return Err("emit: std.json_get path must be a constant text literal".to_string());
+            }
+            let kind = attr_str(path_op, "kind").unwrap_or("");
+            if !matches!(kind, "text" | "string") {
+                return Err("emit: std.json_get path literal must be text".to_string());
+            }
+            let path = attr_str(path_op, "value")
+                .ok_or_else(|| "emit: std.json_get path literal missing value".to_string())?;
+            let segments = crate::lowering::semantic::json_path_segments(path)
+                .map_err(|message| format!("emit: std.json_get {message}"))?;
+            match dialect {
+                Dialect::Pg => {
+                    let path_array = format!("{{{}}}", segments.join(","));
+                    Ok(format!(
+                        "(CAST({document} AS jsonb) #>> {})",
+                        string_literal(&path_array, dialect)
+                    ))
+                }
+                Dialect::Mysql => {
+                    let json_path = render_json_path_segments(&segments);
+                    Ok(format!(
+                        "JSON_UNQUOTE(JSON_EXTRACT({document}, {}))",
+                        string_literal(&json_path, dialect)
+                    ))
+                }
+                Dialect::Sqlite => {
+                    let json_path = render_json_path_segments(&segments);
+                    Ok(format!(
+                        "json_extract({document}, {})",
+                        string_literal(&json_path, dialect)
+                    ))
+                }
+                Dialect::Duckdb => {
+                    let json_path = render_json_path_segments(&segments);
+                    Ok(format!(
+                        "json_extract_string({document}, {})",
+                        string_literal(&json_path, dialect)
+                    ))
+                }
+            }
         }
         other => Err(format!("emit: unsupported expression op `{other}`")),
     }

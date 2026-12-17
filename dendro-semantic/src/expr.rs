@@ -42,6 +42,37 @@ fn err(source: &str, message: impl Into<String>) -> SemanticError {
     SemanticError::at(source, "semantic_expr", message)
 }
 
+/// Validate the restricted dot-separated JSON path grammar shared by Binding
+/// `jsonPath` and the `json_get` expression op (identifiers or array indices;
+/// exotic quoted keys are intentionally rejected instead of guessed).
+pub(crate) fn validate_json_path(path: &str) -> Result<(), String> {
+    if path.is_empty() || path.len() > 256 {
+        return Err("JSON path must be 1..=256 characters".to_string());
+    }
+    let segments: Vec<&str> = path.split('.').collect();
+    if segments.len() > 32 {
+        return Err("JSON path exceeds 32 segments".to_string());
+    }
+    for segment in segments {
+        if segment.is_empty() {
+            return Err(format!("JSON path `{path}` contains an empty segment"));
+        }
+        if segment.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let mut chars = segment.chars();
+        let first = chars.next().expect("non-empty segment");
+        if !(first.is_ascii_alphabetic() || first == '_')
+            || !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!(
+                "JSON path `{path}` segment `{segment}` must be an identifier or array index"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check_keys(
     obj: &Map<String, Value>,
     allowed: &[&str],
@@ -278,6 +309,33 @@ fn validate_shape(
             validate_child(&args[0])?;
             let target = require_str(obj, "type", source, what, op)?;
             validate_cast_type_name(target, source, what)?;
+            Ok(Shape::Value)
+        }
+        "json_get" => {
+            check_keys(obj, &["op", "args"], source, what, op)?;
+            let args = require_args(obj, source, what, op)?;
+            check_arity(args, op, "2", source, what)?;
+            validate_child(&args[0])?;
+            let Some(path_obj) = args[1].as_object() else {
+                return Err(err(
+                    source,
+                    format!("{what}: `json_get` path must be a literal string expression"),
+                ));
+            };
+            check_keys(path_obj, &["op", "value"], source, what, "literal")?;
+            if path_obj.get("op").and_then(Value::as_str) != Some("literal") {
+                return Err(err(
+                    source,
+                    format!("{what}: `json_get` path must be a literal string expression"),
+                ));
+            }
+            let Some(path) = path_obj.get("value").and_then(Value::as_str) else {
+                return Err(err(
+                    source,
+                    format!("{what}: `json_get` path literal must be a string"),
+                ));
+            };
+            validate_json_path(path).map_err(|message| err(source, format!("{what}: {message}")))?;
             Ok(Shape::Value)
         }
         "count" => {
@@ -895,6 +953,28 @@ fn validate_against_scope(
                 }
             }
             Ok(result)
+        }
+        "json_get" => {
+            let args = require_args(obj, source, what, op)?;
+            let document_ty = validate_against_scope(&args[0], scope, snapshot, source, what)?;
+            if document_ty == ExprType::Collection {
+                return Err(err(
+                    source,
+                    format!("{what}: `json_get` cannot take a collection document"),
+                ));
+            }
+            let path = args[1]
+                .as_object()
+                .and_then(|path_obj| path_obj.get("value"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    err(
+                        source,
+                        format!("{what}: `json_get` path must be a literal string expression"),
+                    )
+                })?;
+            validate_json_path(path).map_err(|message| err(source, format!("{what}: {message}")))?;
+            Ok(ExprType::Unknown)
         }
         "cast" => {
             let args = require_args(obj, source, what, op)?;

@@ -732,6 +732,7 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                 BindingFieldDef {
                     column: Some(column),
                     expr: None,
+                    json_path: None,
                 }
             }
             RawBindingField::Object(object) => {
@@ -751,6 +752,47 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                         )
                     })
                     .transpose()?;
+                let json_path = match object.json_path {
+                    Some(raw_path) => {
+                        let path = raw_path.trim().to_string();
+                        if path.is_empty() {
+                            return Err(err(
+                                source,
+                                "semantic_binding",
+                                format!("binding `{id}` field `{name}` has an empty jsonPath"),
+                            ));
+                        }
+                        if let Err(message) = crate::expr::validate_json_path(&path) {
+                            return Err(err(
+                                source,
+                                "semantic_binding",
+                                format!("binding `{id}` field `{name}` jsonPath: {message}"),
+                            ));
+                        }
+                        Some(path)
+                    }
+                    None => None,
+                };
+                if json_path.is_some() {
+                    if column.is_none() {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{id}` field `{name}` jsonPath requires a physical column"
+                            ),
+                        ));
+                    }
+                    if expr.is_some() {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{id}` field `{name}` cannot combine jsonPath with expr"
+                            ),
+                        ));
+                    }
+                }
                 match (column.is_some(), expr.is_some()) {
                     (true, false) | (false, true) => {}
                     _ => {
@@ -763,7 +805,11 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                         ))
                     }
                 }
-                BindingFieldDef { column, expr }
+                BindingFieldDef {
+                    column,
+                    expr,
+                    json_path,
+                }
             }
         };
         fields.insert(name, field);

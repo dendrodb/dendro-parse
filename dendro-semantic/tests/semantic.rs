@@ -1232,3 +1232,104 @@ fn sync_activation_rejects_breaking_changes_until_migration() {
     assert_clean(&breaking_dir);
     assert_clean(&ok_dir);
 }
+
+#[test]
+fn binding_json_path_and_json_get_expressions_validate_and_resolve() {
+    let dir = temp_dir("json_path");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: json.item
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: tier, type: string(16), nullable: true, writable: false }
+  - { id: raw, type: string(64), nullable: true, writable: false }
+  - id: nested_code
+    type: string(16)
+    nullable: true
+    writable: false
+    derived:
+      op: json_get
+      args:
+        - { op: field, ref: "entity:json.item#raw" }
+        - { op: literal, value: "meta.code" }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:json.item
+relation: items
+fields:
+  id: id
+  tier:
+    column: payload
+    jsonPath: account.tier
+  raw: raw
+"#,
+    );
+    let snapshot = compile_directory(&dir, "default").expect("json path model compiles");
+    let resolved = snapshot
+        .resolve_relation("json_item", Dialect::Pg)
+        .expect("resolve")
+        .expect("entity resolves");
+    let tier = resolved.column("tier").expect("tier column");
+    assert_eq!(tier.physical_column.as_deref(), Some("payload"));
+    assert_eq!(tier.json_path.as_deref(), Some("account.tier"));
+    let nested = resolved.column("nested_code").expect("derived json_get column");
+    assert!(nested.expr.is_some());
+    assert_clean(&dir);
+
+    // jsonPath requires a physical column.
+    let dir = temp_dir("json_path_no_column");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: tier, type: string(16), nullable: true, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+  tier: { jsonPath: account.tier }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("jsonPath without column must fail");
+    assert_eq!(err.code, "semantic_binding");
+    assert!(err.message.contains("requires a physical column"), "{err}");
+    assert_clean(&dir);
+
+    // Malformed JSON path in json_get is rejected.
+    let dir = temp_dir("json_path_bad_expr");
+    write_single_entity_model(
+        &dir,
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - id: x
+    type: string(16)
+    writable: false
+    derived:
+      op: json_get
+      args:
+        - { op: field, ref: "entity:t#id" }
+        - { op: literal, value: "bad..path" }"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("bad JSON path must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("empty segment"), "{err}");
+    assert_clean(&dir);
+}

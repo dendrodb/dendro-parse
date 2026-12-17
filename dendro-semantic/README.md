@@ -19,8 +19,8 @@
   的 provider，从 DB/文件/远程加载快照）作为 `RewriteContext.semantic` 的独立 provider；
   lowering 先查物理 `MetaProvider`，未命中时解析实体/视图，改写 `std.scan` 到绑定
   物理 relation，并在 `std.field` 上映射/记录语义字段来源。扩展字段、列重命名、
-  schema 限定物理 relation 都走这条路径；派生字段与 Binding `expr` 字段展开为标准
-  IR 表达式 op（保留 SSA dominance），无物理列且无表达式时失败关闭；View 的
+  schema 限定物理 relation 都走这条路径；派生字段与 Binding `expr`/`jsonPath` 字段展开为
+  标准 IR 表达式 op（含 `std.json_get` 按目标方言发射，保留 SSA dominance，其余，无物理列且无表达式时失败关闭；View 的
   `count/collection` 展开尚未实现，引用时 fail-closed。
 
 ## CLI

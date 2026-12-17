@@ -432,3 +432,81 @@ fields:
     assert!(err.contains("no binding for dialect sqlite"), "err: {err}");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn json_path_binding_and_json_get_lower_per_output_dialect() {
+    let dir = temp_dir("json_path");
+    fs::write(
+        dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: json.item
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: raw, type: string(64), nullable: true, writable: false }
+  - { id: tier, type: string(16), nullable: true, writable: false }
+  - id: nested_code
+    type: string(16)
+    nullable: true
+    writable: false
+    derived:
+      op: json_get
+      args:
+        - { op: field, ref: "entity:json.item#raw" }
+        - { op: literal, value: "meta.code" }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: any.json_item
+target: entity:json.item
+relation: items
+fields:
+  id: id
+  raw: raw
+  tier:
+    column: payload
+    jsonPath: account.tier
+"#,
+    )
+    .expect("write json path fixture");
+    let snapshot = compile_directory(&dir, "default").expect("compile json path fixture");
+    let provider = InMemorySemanticProvider::new(snapshot);
+    let meta = empty_meta();
+    let ctx = RewriteContext::with_semantic(&meta, &provider);
+    let cases = [
+        (IrDialect::Sqlite, "json_extract(", "'$.account.tier'", "'$.meta.code'"),
+        (IrDialect::Pg, "#>>", "'{account,tier}'", "'{meta,code}'"),
+        (
+            IrDialect::Mysql,
+            "JSON_UNQUOTE(JSON_EXTRACT(",
+            "'$.account.tier'",
+            "'$.meta.code'",
+        ),
+        (
+            IrDialect::Duckdb,
+            "json_extract_string(",
+            "'$.account.tier'",
+            "'$.meta.code'",
+        ),
+    ];
+    for (dialect, function, tier_path, code_path) in cases {
+        let parsed = parse_to_ssa(
+            "SELECT tier, nested_code FROM json_item",
+            IrDialect::Sqlite,
+            dialect,
+            Some(&ctx),
+        )
+        .unwrap_or_else(|error| panic!("lower {:?}: {error}", dialect));
+        dendro_ir::verify(&parsed.module).unwrap_or_else(|errors| {
+            panic!("verify {:?}: {errors:?}", dialect)
+        });
+        let sql = parsed.emit_sql().expect("emit json path sql");
+        assert!(sql.contains(function), "{:?} sql: {sql}", dialect);
+        assert!(sql.contains(tier_path), "{:?} sql: {sql}", dialect);
+        assert!(sql.contains(code_path), "{:?} sql: {sql}", dialect);
+    }
+    let _ = fs::remove_dir_all(dir);
+}
