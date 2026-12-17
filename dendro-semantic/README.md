@@ -25,8 +25,9 @@
   物理 relation，并在 `std.field` 上映射/记录语义字段来源。扩展字段、列重命名、
   schema 限定物理 relation 都走这条路径；派生字段、Binding `expr`/`jsonPath` 字段与
   复合 Type 的 `member` 成员访问展开为标准 IR 表达式 op（含 `std.json_get` 按目标
-  方言发射，保留 SSA dominance）；无物理列且无表达式时失败关闭，View 的
-  `count/collection` 展开尚未实现，引用时 fail-closed。
+  方言发射，保留 SSA dominance）；未解析语义字段失败关闭；View `count/collection`
+  通过 aggregate member binding 解析 join 列并展开为 correlated `std.collection_count`，
+  缺 member binding/非物理 join/非 root parent 等形态 fail-closed。
 
 ## CLI
 

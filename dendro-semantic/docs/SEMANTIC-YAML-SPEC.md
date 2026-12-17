@@ -80,7 +80,7 @@ derived:
 | `cast` | `{op, args: [expr], type: "<逻辑类型>"}`，显式目标类型（类型名仅安全字符/空格/括号/逗号） | 按目标类型粗分类 |
 | `json_get` | `{op, args: [document_expr, {op: literal, value: "<dot path>"}]}`；路径为受限点分标识符或数组下标（1..=256、<=32 段） | unknown（写入非布尔字段需显式 `cast`） |
 | `member` | `{op, args: [field_expr], member: "<struct member>"}`；字段类型必须是已声明 `form: struct` 的 Type，成员必须存在（当前不支持嵌套 struct 成员） | 按成员声明类型粗分类 |
-| `count` | `{op, input: <collection>}`，仅 view 字段；可编译但当前标量 lowering 尚未展开 collection，引用时 fail-closed | 数值 |
+| `count` | `{op, input: {op: collection, ref: "<collection>"}}`，仅 view 字段（target 为 aggregate）；lowering 展开为关联 aggregate member 的 correlated `std.collection_count` | 数值 |
 | `collection` | `{op, ref: "<collection>"}`，仅 aggregate 目标 view 的字段内作为 `count.input` | collection |
 
 - 表达式字段引用作用域：Entity 字段只能引用本 Entity（含绑定到本 Entity 的扩展）
@@ -324,8 +324,9 @@ annotations: {}                    # 可选
   提取，`std.json_get` 按目标方言发射
   PG `CAST(... AS jsonb) #>> '{a,b}'`、SQLite `json_extract(..., '$.a.b')`、
   MySQL `JSON_UNQUOTE(JSON_EXTRACT(..., '$.a.b'))`、
-  DuckDB `json_extract_string(..., '$.a.b')`；View 的 `count/collection` 聚合展开
-  尚未实现，查询引用时显式 fail-closed；
+  DuckDB `json_extract_string(..., '$.a.b')`；View 的 `count/collection` 聚合已展开为
+  标准 `std.collection_count`（见 §5/§10.2），member 缺 binding、join 字段非物理列或
+  非 root 父成员等不支持形态显式 fail-closed；
 - `relation` 可含 schema（`schema.table`），emit 时按目标方言拆分引用。
 
 ## 8. `Policy`
@@ -445,6 +446,24 @@ load .yaml/.yml/.json (sorted)
   hint 物理列的物理 unique/primary 索引时为 true；逻辑 `unique: true` hint 永远不伪装
   为物理强制约束；声明 unique 但未物理强制时写入 issue。
 
+### 10.3 View `count/collection` 集合聚合
+
+- 仅允许在 View 自有字段（或 target 为 view 的 Extension 字段）的派生表达式中使用
+  `{op: count, input: {op: collection, ref: "<collection>"}}`；View target 必须为
+  aggregate，collection 必须是该 aggregate（含扩展追加）声明的成员集合；
+- 解析阶段通过 aggregate member entity 在目标 dialect 的 Binding 解析物理 relation
+  与 join：member join 字段必须映射为纯物理列（JSON 路径/表达式 join fail-closed），
+  parent 字段必须属于 aggregate root entity（非 root 父成员 fail-closed），缺失 member
+  binding fail-closed；结果记录在 `ResolvedSemanticRelation.collections[]`；
+- 编译器校验同作用域字段引用/类型/collection 存在性；lowering 生成
+  `std.collection_count` 标准 op（parent key 表达式作为 SSA 操作数，relation/alias/
+  member_columns 作为结构化属性；alias 避开外层 qualifier 冲突）；`count` 可嵌套在
+  算术/比较/布尔表达式中，也可出现在 WHERE/HAVING 等 filter 中；
+- emitter 按目标方言发射 correlated scalar subquery：
+  `(SELECT COUNT(*) FROM <member-relation> AS <alias> WHERE <alias>.<member_col> =
+  <parent-expr> [AND ...])`，多 join 条件按声明顺序组合；PG/MySQL/SQLite/DuckDB 均
+  使用该标准 SQL 形状，不使用 raw SQL 字符串回放。
+
 ## 11. CLI
 
 `dendro-semantic` binary 目前提供无需数据库驱动的命令：
@@ -473,7 +492,8 @@ dendro-semantic schema [--json]
 
 ## 12. 后续规范扩展项
 
-- View `count/collection` 聚合（子集合计数/展开）的通用关系计划 lowering；
+- View `count/collection` 的 join 后多列集合展开/交叉集合查询（当前支持 aggregate
+  root-parent correlated `COUNT(*)`）；
 - 复合类型（多列/多表物理展开、嵌套 struct 成员）、复杂 JSON key 路径、扩展表 join
   的通用关系计划 lowers；
 - Extension `fieldPolicies` 权限执行/行过滤下推；

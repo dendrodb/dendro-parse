@@ -282,6 +282,24 @@ fn compiles_directory_and_resolves_semantic_entity_binding() {
     assert_eq!(derived.kind, ResolvedColumnKind::Derived);
     assert_eq!(derived.physical_column, None);
 
+    let view_resolved = snapshot
+        .resolve_relation("sales_order_form", Dialect::Pg)
+        .expect("resolve view")
+        .expect("view resolves");
+    assert_eq!(view_resolved.object_kind, SemanticObjectKind::View);
+    assert!(view_resolved.column("line_count").expect("view count").expr.is_some());
+    assert_eq!(view_resolved.collections.len(), 1);
+    let collection = &view_resolved.collections[0];
+    assert_eq!(collection.name, "lines");
+    assert_eq!(collection.member_entity, "entity:sales.order_line");
+    assert_eq!(collection.binding_id.as_deref(), Some("prod.pg.sales_order_line"));
+    assert_eq!(collection.physical_relation.name, "order_lines");
+    assert_eq!(collection.member_columns, vec!["order_id".to_string()]);
+    assert_eq!(
+        collection.parent_fields,
+        vec!["entity:sales.order#id".to_string()]
+    );
+
     let provider = InMemorySemanticProvider::new(snapshot.clone());
     let via_provider = provider
         .resolve_relation("sales_order", Dialect::Pg)
@@ -1697,5 +1715,95 @@ fields: { id: id }
     let err = compile_directory(&dir, "default").expect_err("type cycle must fail");
     assert_eq!(err.code, "semantic_type");
     assert!(err.message.contains("cyclic Type reference"), "{err}");
+    assert_clean(&dir);
+}
+
+#[test]
+fn view_collection_count_validation_fails_closed() {
+    // Collection aggregation requires an aggregate target.
+    let dir = temp_dir("view_collection_entity_target");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: View
+id: v
+target: entity:t
+select: ["*"]
+fields:
+  - id: line_count
+    type: integer
+    nullable: false
+    writable: false
+    derived:
+      op: count
+      input: { op: collection, ref: lines }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields: { id: id }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("entity target collection must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("requires an aggregate target"), "{err}");
+    assert_clean(&dir);
+
+    // Unknown collection on an aggregate target fails during validation.
+    let dir = temp_dir("view_collection_unknown");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Aggregate
+id: a
+root: entity:t
+---
+apiVersion: dendro.semantic/v1
+kind: View
+id: v
+target: aggregate:a
+select: ["*"]
+fields:
+  - id: line_count
+    type: integer
+    nullable: false
+    writable: false
+    derived:
+      op: count
+      input: { op: collection, ref: missing }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields: { id: id }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("unknown collection must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("not a member of aggregate"), "{err}");
     assert_clean(&dir);
 }

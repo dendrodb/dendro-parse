@@ -461,6 +461,38 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
                 .ok_or_else(|| "std.cast missing target_type".to_string())?;
             Ok(format!("CAST({inner} AS {target})"))
         }
+        "std.collection_count" => {
+            let relation = attr_str(op, "relation")
+                .ok_or_else(|| "std.collection_count missing relation".to_string())?;
+            let alias = attr_str(op, "alias")
+                .ok_or_else(|| "std.collection_count missing alias".to_string())?;
+            let member_len = attr_int(op, "member_len").unwrap_or(0).max(0) as usize;
+            if member_len == 0 || member_len != op.operands.len() {
+                return Err(format!(
+                    "std.collection_count expects {member_len} parent keys, got {}",
+                    op.operands.len()
+                ));
+            }
+            let mut conditions = Vec::with_capacity(member_len);
+            for index in 0..member_len {
+                let member_column = attr_str(op, &format!("member.{index}")).ok_or_else(|| {
+                    format!("std.collection_count missing member column {index}")
+                })?;
+                let parent = render_expr(module, op.operands[index], dialect)?;
+                conditions.push(format!(
+                    "{}.{} = {}",
+                    ident(alias, dialect),
+                    ident(member_column, dialect),
+                    parent
+                ));
+            }
+            Ok(format!(
+                "(SELECT COUNT(*) FROM {} AS {} WHERE {})",
+                render_relation_name(relation, dialect),
+                ident(alias, dialect),
+                conditions.join(" AND ")
+            ))
+        }
         "std.json_get" => {
             if op.operands.len() != 2 {
                 return Err("std.json_get expects a document and a constant path".to_string());

@@ -176,8 +176,9 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `semantic.field_id`；派生字段、Binding `expr`/`column + jsonPath` 字段与复合 Type
   的 `member` 成员访问展开为标准 IR 表达式 op 并在使用前重排以保持 SSA dominance
   （覆盖算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/嵌套派生引用，
-  `std.json_get` 按输出方言发射），View `count/collection` 聚合展开尚未实现、引用时
-  fail-closed。上下文解析统一通过
+  `std.json_get` 按输出方言发射），View `count/collection` 解析 aggregate member
+  binding/join 并展开为 correlated `std.collection_count`；缺 member binding、非物理
+  join 字段或非 root parent 等不支持形态 fail-closed。上下文解析统一通过
   方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 调用；
   `parse_sqlite_to_ssa_with_context` 及 PG/MySQL/DuckDB 的 dialect context 入口均不
   作为公开 API（内部 lowering 实现不暴露方言命名）。语义元数据不进入

@@ -137,6 +137,50 @@ impl ResolvedScan {
                     );
                 }
             }
+            attrs.insert(
+                "semantic.collection_len".to_string(),
+                Attr::Int(semantic.collections.len() as i64),
+            );
+            for (index, collection) in semantic.collections.iter().enumerate() {
+                attrs.insert(
+                    format!("semantic.collection.{index}.name"),
+                    Attr::Str(collection.name.clone()),
+                );
+                attrs.insert(
+                    format!("semantic.collection.{index}.member_entity"),
+                    Attr::Str(collection.member_entity.clone()),
+                );
+                if let Some(binding_id) = &collection.binding_id {
+                    attrs.insert(
+                        format!("semantic.collection.{index}.binding_id"),
+                        Attr::Str(binding_id.clone()),
+                    );
+                }
+                attrs.insert(
+                    format!("semantic.collection.{index}.relation"),
+                    Attr::Str(physical_relation_string(&collection.physical_relation)),
+                );
+                attrs.insert(
+                    format!("semantic.collection.{index}.member_len"),
+                    Attr::Int(collection.member_columns.len() as i64),
+                );
+                for (member_index, column) in collection.member_columns.iter().enumerate() {
+                    attrs.insert(
+                        format!("semantic.collection.{index}.member.{member_index}"),
+                        Attr::Str(column.clone()),
+                    );
+                }
+                attrs.insert(
+                    format!("semantic.collection.{index}.parent_len"),
+                    Attr::Int(collection.parent_fields.len() as i64),
+                );
+                for (parent_index, field_ref) in collection.parent_fields.iter().enumerate() {
+                    attrs.insert(
+                        format!("semantic.collection.{index}.parent.{parent_index}"),
+                        Attr::Str(field_ref.clone()),
+                    );
+                }
+            }
         }
     }
 }
@@ -209,10 +253,19 @@ struct SemanticFieldMap {
 }
 
 #[derive(Debug, Clone)]
+struct SemanticCollectionMap {
+    name: String,
+    relation: String,
+    member_columns: Vec<String>,
+    parent_fields: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
 struct SemanticScanMap {
     qualifiers: Vec<String>,
     field_prefix: Vec<String>,
     fields: Vec<SemanticFieldMap>,
+    collections: Vec<SemanticCollectionMap>,
 }
 
 fn attr_str<'a>(op: &'a Operation, key: &str) -> Option<&'a str> {
@@ -296,10 +349,68 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                     .map(str::to_string),
             });
         }
+        let mut collections = Vec::new();
+        let collection_len = attr_int(op, "semantic.collection_len")
+            .unwrap_or(0)
+            .max(0) as usize;
+        for index in 0..collection_len {
+            let Some(name) = attr_str(op, &format!("semantic.collection.{index}.name"))
+            else {
+                return Err(format!(
+                    "malformed semantic collection metadata at index {index}: missing name"
+                ));
+            };
+            let Some(relation) = attr_str(op, &format!("semantic.collection.{index}.relation"))
+            else {
+                return Err(format!(
+                    "malformed semantic collection metadata for `{name}`: missing relation"
+                ));
+            };
+            let member_len = attr_int(op, &format!("semantic.collection.{index}.member_len"))
+                .unwrap_or(0)
+                .max(0) as usize;
+            let parent_len = attr_int(op, &format!("semantic.collection.{index}.parent_len"))
+                .unwrap_or(0)
+                .max(0) as usize;
+            if member_len == 0 || member_len != parent_len {
+                return Err(format!(
+                    "malformed semantic collection `{name}`: member/parent join columns must be non-empty and equal"
+                ));
+            }
+            let mut member_columns = Vec::with_capacity(member_len);
+            let mut parent_fields = Vec::with_capacity(parent_len);
+            for member_index in 0..member_len {
+                let Some(column) =
+                    attr_str(op, &format!("semantic.collection.{index}.member.{member_index}"))
+                else {
+                    return Err(format!(
+                        "malformed semantic collection `{name}`: missing member column {member_index}"
+                    ));
+                };
+                member_columns.push(column.to_string());
+            }
+            for parent_index in 0..parent_len {
+                let Some(field_ref) =
+                    attr_str(op, &format!("semantic.collection.{index}.parent.{parent_index}"))
+                else {
+                    return Err(format!(
+                        "malformed semantic collection `{name}`: missing parent field {parent_index}"
+                    ));
+                };
+                parent_fields.push(field_ref.to_string());
+            }
+            collections.push(SemanticCollectionMap {
+                name: name.to_string(),
+                relation: relation.to_string(),
+                member_columns,
+                parent_fields,
+            });
+        }
         scans.push(SemanticScanMap {
             qualifiers,
             field_prefix,
             fields,
+            collections,
         });
     }
     Ok(scans)
@@ -758,6 +869,71 @@ fn lower_semantic_expr_value(
                 expr_type(false),
             ))
         }
+        "count" => {
+            let Some(input_obj) = obj.get("input").and_then(Value::as_object) else {
+                return Err("malformed semantic expression `count`: missing input".to_string());
+            };
+            if input_obj.get("op").and_then(Value::as_str) != Some("collection") {
+                return Err(
+                    "malformed semantic expression `count`: input must be a collection expression"
+                        .to_string(),
+                );
+            }
+            let reference = input_obj
+                .get("ref")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "malformed semantic expression `count`: collection ref missing".to_string())?;
+            let Some(collection_index) = scan
+                .collections
+                .iter()
+                .position(|collection| collection.name.eq_ignore_ascii_case(reference))
+            else {
+                return Err(format!(
+                    "semantic collection `{reference}` is not resolved for this scan"
+                ));
+            };
+            let collection = &scan.collections[collection_index];
+            if collection.member_columns.is_empty()
+                || collection.member_columns.len() != collection.parent_fields.len()
+            {
+                return Err(format!(
+                    "semantic collection `{reference}` has malformed join columns"
+                ));
+            }
+            let mut keys = Vec::with_capacity(collection.parent_fields.len());
+            for parent_ref in &collection.parent_fields {
+                keys.push(lower_semantic_field_value(
+                    module, block, scan, input, parent_ref, visiting,
+                )?);
+            }
+            let mut attrs = BTreeMap::new();
+            put_str(&mut attrs, "relation", &collection.relation);
+            let mut alias = format!("__dendro_coll_{collection_index}");
+            while scan
+                .qualifiers
+                .iter()
+                .any(|qualifier| qualifier.eq_ignore_ascii_case(&alias))
+            {
+                alias.push('_');
+            }
+            put_str(&mut attrs, "alias", &alias);
+            put_len(&mut attrs, "member_len", collection.member_columns.len());
+            for (index, column) in collection.member_columns.iter().enumerate() {
+                put_str(&mut attrs, &format!("member.{index}"), column);
+            }
+            Ok(add_semantic_expr_op(
+                module,
+                block,
+                "std.collection_count",
+                keys,
+                attrs,
+                expr_type(false),
+            ))
+        }
+        "collection" => Err(
+            "unsupported semantic expression op `collection`: collection is only valid as count input"
+                .to_string(),
+        ),
         "cast" => {
             let args = semantic_expr_args(obj, op)?;
             if args.len() != 1 {
@@ -869,9 +1045,6 @@ fn lower_semantic_expr_value(
                 })?;
             build_json_path_expr(module, block, document, path, false)
         }
-        "count" | "collection" => Err(format!(
-            "unsupported semantic expression op `{op}`: collection aggregation plan is not implemented"
-        )),
         other => Err(format!("unsupported semantic expression op `{other}`")),
     }
 }

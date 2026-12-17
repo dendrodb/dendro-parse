@@ -604,3 +604,175 @@ fields:
     }
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn view_collection_count_lowers_to_correlated_scalar_subquery() {
+    let dir = temp_dir("view_collection_count");
+    fs::write(
+        dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: order_no, type: string(16), nullable: false, writable: false }
+  - { id: tenant_id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order_line
+versioning: inherit
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: order_id, type: integer, nullable: false, writable: false }
+  - { id: tenant_id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Aggregate
+id: sales.order
+root: entity:sales.order
+members:
+  - entity: entity:sales.order_line
+    role: child
+    parent: entity:sales.order
+    ownership: owned
+    collection: lines
+    cardinality: many
+    versioning: inherit
+    join:
+      member_fields: [entity:sales.order_line#order_id, entity:sales.order_line#tenant_id]
+      parent_fields: [entity:sales.order#id, entity:sales.order#tenant_id]
+---
+apiVersion: dendro.semantic/v1
+kind: View
+id: sales.order.form
+target: aggregate:sales.order
+select: ["*"]
+fields:
+  - id: line_count
+    type: integer
+    nullable: false
+    writable: false
+    derived:
+      op: count
+      input: { op: collection, ref: lines }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: any.sales_order
+target: entity:sales.order
+relation: orders
+fields:
+  id: id
+  order_no: order_no
+  tenant_id: tenant_id
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: any.sales_order_line
+target: entity:sales.order_line
+relation: order_lines
+fields:
+  id: id
+  order_id: order_id
+  tenant_id: tenant_id
+"#,
+    )
+    .expect("write view count fixture");
+    let snapshot = compile_directory(&dir, "default").expect("compile view count fixture");
+    let view = snapshot
+        .resolve_relation("sales_order_form", IrDialect::Sqlite)
+        .expect("resolve view")
+        .expect("view resolves");
+    assert_eq!(view.collections.len(), 1);
+    assert_eq!(
+        view.collections[0].member_columns,
+        vec!["order_id".to_string(), "tenant_id".to_string()]
+    );
+    assert_eq!(
+        view.collections[0].parent_fields,
+        vec![
+            "entity:sales.order#id".to_string(),
+            "entity:sales.order#tenant_id".to_string()
+        ]
+    );
+    let provider = InMemorySemanticProvider::new(snapshot.clone());
+    let meta = empty_meta();
+    let ctx = RewriteContext::with_semantic(&meta, &provider);
+    for dialect in [
+        IrDialect::Sqlite,
+        IrDialect::Pg,
+        IrDialect::Mysql,
+        IrDialect::Duckdb,
+    ] {
+        let parsed = parse_to_ssa(
+            "SELECT order_no, line_count FROM sales_order_form",
+            IrDialect::Sqlite,
+            dialect,
+            Some(&ctx),
+        )
+        .unwrap_or_else(|error| panic!("lower {:?}: {error}", dialect));
+        dendro_ir::verify(&parsed.module)
+            .unwrap_or_else(|errors| panic!("verify {:?}: {errors:?}", dialect));
+        let count_op = parsed
+            .module
+            .ops
+            .iter()
+            .find(|op| op.name == "std.collection_count")
+            .expect("collection_count op");
+        assert_eq!(attr_str(count_op, "relation"), Some("order_lines"));
+        assert_eq!(attr_str(count_op, "alias"), Some("__dendro_coll_0"));
+        assert_eq!(
+            count_op.attrs.get("member_len"),
+            Some(&dendro_ir::Attr::Int(2))
+        );
+        assert_eq!(attr_str(count_op, "member.0"), Some("order_id"));
+        assert_eq!(attr_str(count_op, "member.1"), Some("tenant_id"));
+        let sql = parsed.emit_sql().expect("emit view count sql");
+        assert!(
+            sql.contains("SELECT COUNT(*) FROM order_lines AS __dendro_coll_0"),
+            "{:?} sql: {sql}",
+            dialect
+        );
+        assert!(
+            sql.contains(
+                "__dendro_coll_0.order_id = sales_order_form.id AND __dendro_coll_0.tenant_id = sales_order_form.tenant_id"
+            ),
+            "{:?} sql: {sql}",
+            dialect
+        );
+        assert!(sql.contains("AS line_count"), "{:?} sql: {sql}", dialect);
+    }
+
+    let parsed = parse_to_ssa(
+        "SELECT order_no FROM sales_order_form WHERE line_count > 0",
+        IrDialect::Sqlite,
+        IrDialect::Pg,
+        Some(&ctx),
+    )
+    .expect("count in predicate lowers");
+    dendro_ir::verify(&parsed.module).expect("predicate IR verifies");
+    let sql = parsed.emit_sql().expect("emit predicate count sql");
+    assert!(sql.contains("SELECT COUNT(*) FROM order_lines"), "sql: {sql}");
+    assert!(sql.contains("> 0"), "sql: {sql}");
+
+    // Missing member binding fails closed during view collection resolution.
+    let mut missing_binding = snapshot;
+    missing_binding.bindings.remove("any.sales_order_line");
+    let provider = InMemorySemanticProvider::new(missing_binding);
+    let ctx = RewriteContext::with_semantic(&meta, &provider);
+    let err = parse_to_ssa(
+        "SELECT line_count FROM sales_order_form",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect_err("missing member binding must fail");
+    assert!(err.contains("collection `lines`"), "err: {err}");
+    assert!(err.contains("has no binding for dialect sqlite"), "err: {err}");
+    let _ = fs::remove_dir_all(dir);
+}
