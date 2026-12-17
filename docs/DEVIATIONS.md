@@ -666,9 +666,9 @@
     业务表。
   - `InMemorySemanticProvider` 实现 `SemanticProvider`，存储位置独立于所连接数据库。
 - `dendro-parse` 集成：`RewriteContext` 增加可选 `semantic`（`with_semantic` /
-  `with_observability_and_semantic` / `with_semantic_provider`）；新增
-  `parse_pg_to_ssa_with_context` / `parse_my_to_ssa_with_context` /
-  `parse_duckdb_to_ssa_with_context`（SQLite 兼容路径）；SQLite/PG/MySQL lowering
+  `with_observability_and_semantic` / `with_semantic_provider`）；PG/MySQL/DuckDB 的 contextual lowering 入口为 crate 内部
+  `pub(crate)` API（不新增公开 API；已公开的 `parse_sqlite_to_ssa_with_context` 保留）；
+  SQLite/PG/MySQL lowering
   的 `FROM` 表名解析先查物理 `MetaProvider::table`，命中则物理优先；未命中时调用
   `SemanticProvider::resolve_relation` 解析实体/视图，将 `std.scan` 改写到绑定物理
   relation（带 schema 限定渲染）、设置 alias 保持限定列可解析，并附加

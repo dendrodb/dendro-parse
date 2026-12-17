@@ -161,10 +161,10 @@ semantic: Option<&dyn SemanticProvider> }` 把物理 catalog、运行时观测�
   物理 `MetaProvider` 命中则保持物理路径；未命中时尝试实体/视图解析，`std.scan`
   改写为绑定物理 relation（带 `semantic.snapshot_id` / `semantic.object_id` /
   `semantic.binding_id` 等 IR 属性），`std.field` 按绑定映射物理列并记录
-  `semantic.field_id`；派生/表达式字段无物理列时显式 fail-closed。上下文 API 覆盖
-  SQLite / PG / MySQL / DuckDB（`parse_*_to_ssa_with_context`，DuckDB 仅 SQLite
-  兼容路径）。语义元数据不进入 `MetadataSnapshot.relations`，物理表名优先且同名
-  实体不会隐式覆盖物理表。
+  `semantic.field_id`；派生/表达式字段无物理列时显式 fail-closed。已公开的 SQLite 直连入口保留
+  `parse_sqlite_to_ssa_with_context`；PG/MySQL/DuckDB 的上下文入口仅为 crate 内部
+  lowering API（不新增公开 API，DuckDB 仅 SQLite 兼容路径）。语义元数据不进入
+  `MetadataSnapshot.relations`，物理表名优先且同名实体不会隐式覆盖物理表。
 
 ### 全量覆盖扩展（`meta::coverage`）
 

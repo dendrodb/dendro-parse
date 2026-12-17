@@ -47,17 +47,10 @@ pub fn parse_duckdb_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
     parse_duckdb_inner(sql, None)
 }
 
-/// Lower SLT(Duck) SQL with a rewrite context.  SQLite-compatible statements
+/// Internal lowering entry with optional context: SQLite-compatible statements
 /// go through the semantic-capable SQLite lowering; DuckDB-only parse-tree
 /// fallback paths retain their existing tree IR (no semantic table expansion).
-pub fn parse_duckdb_to_ssa_with_context<'ctx>(
-    sql: &str,
-    context: &RewriteContext<'ctx>,
-) -> Result<(Module, ValueId), String> {
-    parse_duckdb_inner(sql, Some(context))
-}
-
-fn parse_duckdb_inner(
+pub(crate) fn parse_duckdb_inner(
     sql: &str,
     context: Option<&RewriteContext<'_>>,
 ) -> Result<(Module, ValueId), String> {

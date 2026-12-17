@@ -5,15 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::channel::Dialect as IrDialect;
 use dendro_ir::meta::{
     ColumnDef, InMemoryCatalog, Nullable, Scope, SqlType, TableConstraints, TableDef, TableName,
 };
 use dendro_ir::observe::RewriteContext;
-use dendro_parse::emit_ir::emit_sql as emit_ir_sql;
-use dendro_parse::lowering::{
-    my::parse_my_to_ssa_with_context, pg::parse_pg_to_ssa_with_context,
-};
 use dendro_parse::sqlite::{
     emit_sql as emit_sqlite_sql, parse_sqlite_to_ssa, parse_sqlite_to_ssa_with_context,
 };
@@ -243,30 +238,6 @@ fn physical_table_resolution_wins_over_semantic_entity() {
     }));
     let sql = emit_sqlite_sql(&module, root).expect("emit");
     assert_eq!(sql, "SELECT order_no FROM sales_order");
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn pg_and_mysql_context_lowering_resolve_entities() {
-    let (dir, provider) = provider();
-    let meta = empty_meta();
-    let ctx = RewriteContext::with_semantic(&meta, &provider);
-
-    let (pg_module, pg_root) =
-        parse_pg_to_ssa_with_context("SELECT order_no FROM sales_order", &ctx)
-            .expect("pg semantic resolution");
-    dendro_ir::verify(&pg_module).expect("pg verified");
-    let pg_sql = emit_ir_sql(&pg_module, pg_root, IrDialect::Pg).expect("emit pg");
-    assert!(pg_sql.contains("order_number"), "pg: {pg_sql}");
-    assert!(pg_sql.contains("FROM orders AS sales_order"), "pg: {pg_sql}");
-
-    let (my_module, my_root) =
-        parse_my_to_ssa_with_context("SELECT order_no FROM sales_order", &ctx)
-            .expect("mysql semantic resolution");
-    dendro_ir::verify(&my_module).expect("my verified");
-    let my_sql = emit_ir_sql(&my_module, my_root, IrDialect::Mysql).expect("emit mysql");
-    assert!(my_sql.contains("order_number"), "mysql: {my_sql}");
-    assert!(my_sql.contains("FROM orders AS sales_order"), "mysql: {my_sql}");
     let _ = fs::remove_dir_all(dir);
 }
 

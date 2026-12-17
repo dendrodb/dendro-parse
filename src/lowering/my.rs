@@ -33,16 +33,7 @@ pub fn parse_my_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
     lower_my(sql, None)
 }
 
-/// Lower MySQL `SELECT`/upsert with a rewrite context: physical metadata
-/// first, optional semantic entity/view resolution fallback.
-pub fn parse_my_to_ssa_with_context<'ctx>(
-    sql: &str,
-    context: &RewriteContext<'ctx>,
-) -> Result<(Module, ValueId), String> {
-    lower_my(sql, Some(*context))
-}
-
-fn lower_my(
+pub(crate) fn lower_my(
     sql: &str,
     context: Option<RewriteContext<'_>>,
 ) -> Result<(Module, ValueId), String> {

@@ -388,3 +388,103 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dendro_ir::meta::InMemoryCatalog;
+    use dendro_ir::semantic::{
+        BindingDef, BindingFieldDef, BindingScope, EntityDef, RecordVersioning, SemanticCatalogSnapshot,
+        SemanticFieldDef,
+    };
+    use dendro_semantic::InMemorySemanticProvider;
+
+    fn test_snapshot() -> SemanticCatalogSnapshot {
+        let field = |id: &str, ty: &str| SemanticFieldDef {
+            id: id.into(),
+            name: None,
+            aliases: Vec::new(),
+            type_name: ty.into(),
+            nullable: false,
+            writable: false,
+            sensitive: false,
+            unique: false,
+            default: None,
+            derived: None,
+            binding: None,
+            index_hints: Vec::new(),
+            annotations: BTreeMap::new(),
+            extension_id: None,
+        };
+        let mut snapshot = SemanticCatalogSnapshot {
+            scope: "default".into(),
+            snapshot_id: "snap_test".into(),
+            content_hash: "hash".into(),
+            ..Default::default()
+        };
+        snapshot.entities.insert(
+            "sales.order".into(),
+            EntityDef {
+                id: "sales.order".into(),
+                label: None,
+                versioning: RecordVersioning::Latest,
+                extensible: Default::default(),
+                keys: Vec::new(),
+                fields: vec![field("id", "uuid"), field("order_no", "string(32)")],
+                provenance: Vec::new(),
+            },
+        );
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "id".into(),
+            BindingFieldDef {
+                column: Some("id".into()),
+                expr: None,
+            },
+        );
+        fields.insert(
+            "order_no".into(),
+            BindingFieldDef {
+                column: Some("order_number".into()),
+                expr: None,
+            },
+        );
+        snapshot.bindings.insert(
+            "b".into(),
+            BindingDef {
+                id: "b".into(),
+                target: "entity:sales.order".into(),
+                scope: BindingScope::default(),
+                relation: "orders".into(),
+                fields,
+                write: None,
+                annotations: BTreeMap::new(),
+                provenance: Vec::new(),
+            },
+        );
+        snapshot
+    }
+
+    #[test]
+    fn pg_and_mysql_context_lowering_resolve_entities() {
+        let meta = InMemoryCatalog::new(true);
+        let provider = InMemorySemanticProvider::new(test_snapshot());
+        let ctx = RewriteContext::with_semantic(&meta, &provider);
+
+        let (pg_module, pg_root) =
+            crate::lowering::pg::lower_pg("SELECT order_no FROM sales_order", Some(ctx))
+                .expect("pg semantic resolution");
+        dendro_ir::verify(&pg_module).expect("pg verified");
+        let pg_sql = crate::emit_ir::emit_sql(&pg_module, pg_root, Dialect::Pg).expect("emit pg");
+        assert!(pg_sql.contains("order_number"), "pg: {pg_sql}");
+        assert!(pg_sql.contains("FROM orders AS sales_order"), "pg: {pg_sql}");
+
+        let (my_module, my_root) =
+            crate::lowering::my::lower_my("SELECT order_no FROM sales_order", Some(ctx))
+                .expect("mysql semantic resolution");
+        dendro_ir::verify(&my_module).expect("my verified");
+        let my_sql = crate::emit_ir::emit_sql(&my_module, my_root, Dialect::Mysql).expect("emit mysql");
+        assert!(my_sql.contains("order_number"), "mysql: {my_sql}");
+        assert!(my_sql.contains("FROM orders AS sales_order"), "mysql: {my_sql}");
+    }
+}

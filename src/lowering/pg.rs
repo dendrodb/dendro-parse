@@ -29,16 +29,7 @@ pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
     lower_pg(sql, None)
 }
 
-/// Lower PostgreSQL `SELECT` with a rewrite context: physical metadata first,
-/// optional semantic entity/view resolution fallback.
-pub fn parse_pg_to_ssa_with_context<'ctx>(
-    sql: &str,
-    context: &RewriteContext<'ctx>,
-) -> Result<(Module, ValueId), String> {
-    lower_pg(sql, Some(*context))
-}
-
-fn lower_pg(
+pub(crate) fn lower_pg(
     sql: &str,
     context: Option<RewriteContext<'_>>,
 ) -> Result<(Module, ValueId), String> {
