@@ -45,6 +45,8 @@ keys:
 fields:
   - { id: id, type: uuid, nullable: false, writable: false }
   - { id: order_no, type: string(32), nullable: false, writable: false }
+  - { id: subtotal, type: "decimal(18,2)", nullable: false, writable: false }
+  - { id: tax, type: "decimal(18,2)", nullable: false, writable: false }
   - id: total_with_tax
     type: "decimal(18,2)"
     nullable: false
@@ -52,8 +54,25 @@ fields:
     derived:
       op: add
       args:
-        - { op: field, ref: "entity:sales.order#order_no" }
-        - { op: literal, value: "x" }
+        - { op: field, ref: "entity:sales.order#subtotal" }
+        - { op: field, ref: "entity:sales.order#tax" }
+  - id: is_large
+    type: boolean
+    nullable: false
+    writable: false
+    derived:
+      op: gt
+      args:
+        - { op: field, ref: "entity:sales.order#subtotal" }
+        - { op: literal, value: 100 }
+  - id: needs_attention
+    type: boolean
+    nullable: false
+    writable: false
+    derived:
+      op: not
+      args:
+        - { op: field, ref: "entity:sales.order#is_large" }
 ---
 apiVersion: dendro.semantic/v1
 kind: Extension
@@ -72,6 +91,8 @@ relation: orders
 fields:
   id: id
   order_no: order_number
+  subtotal: subtotal
+  tax: tax
   eco_level: extmap
 ---
 apiVersion: dendro.semantic/v1
@@ -80,6 +101,15 @@ id: sales.order_view
 target: entity:sales.order
 select:
   - "*"
+fields:
+  - id: order_code
+    type: string(32)
+    nullable: false
+    writable: false
+    derived:
+      op: upper
+      args:
+        - { op: field, ref: "entity:sales.order#order_no" }
 "#,
     )
     .expect("write fixture");
@@ -245,13 +275,49 @@ fn physical_table_resolution_wins_over_semantic_entity() {
 }
 
 #[test]
-fn derived_semantic_field_fails_closed_and_no_provider_preserves_behavior() {
+fn derived_semantic_fields_lower_to_expression_ir_and_no_provider_preserves_behavior() {
     let (dir, provider) = provider();
     let meta = empty_meta();
     let ctx = RewriteContext::with_semantic(&meta, &provider);
-    let err = lower_with_context("SELECT total_with_tax FROM sales_order", &ctx)
-        .expect_err("derived field cannot be emitted as a physical column");
-    assert!(err.contains("unsupported semantic field"), "err: {err}");
+
+    let parsed = lower_with_context(
+        "SELECT total_with_tax FROM sales_order WHERE total_with_tax > 10",
+        &ctx,
+    )
+    .expect("derived field expands into expression ops");
+    dendro_ir::verify(&parsed.module).expect("derived IR verifies");
+    let sql = parsed.emit_sql().expect("emit derived sql");
+    assert!(
+        sql.contains("sales_order.subtotal + sales_order.tax"),
+        "sql: {sql}"
+    );
+    assert!(sql.contains("> 10"), "sql: {sql}");
+    assert!(
+        parsed
+            .module
+            .ops
+            .iter()
+            .any(|op| op.name == "std.arith"
+                && op.attrs.get("op") == Some(&dendro_ir::Attr::Str("+".into()))),
+        "expected std.arith op"
+    );
+
+    let parsed = lower_with_context("SELECT order_code FROM sales_order_view", &ctx)
+        .expect("view derived field expands");
+    dendro_ir::verify(&parsed.module).expect("view derived IR verifies");
+    let sql = parsed.emit_sql().expect("emit view derived sql");
+    assert!(sql.contains("UPPER("), "sql: {sql}");
+    assert!(sql.contains("order_number"), "sql: {sql}");
+
+    let parsed = lower_with_context(
+        "SELECT order_no FROM sales_order WHERE needs_attention",
+        &ctx,
+    )
+    .expect("nested boolean derived field expands");
+    dendro_ir::verify(&parsed.module).expect("boolean derived IR verifies");
+    let sql = parsed.emit_sql().expect("emit boolean derived sql");
+    assert!(sql.contains("NOT ("), "sql: {sql}");
+    assert!(sql.contains("sales_order.subtotal > 100"), "sql: {sql}");
 
     // Without a semantic provider, lowering keeps the existing unresolved-name
     // behavior (no semantic rewrite, no error for an unknown table).
@@ -259,6 +325,52 @@ fn derived_semantic_field_fails_closed_and_no_provider_preserves_behavior() {
         .expect("legacy behavior");
     let sql = emit_sqlite_sql(&module, root).expect("emit");
     assert_eq!(sql, "SELECT order_no FROM sales_order");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn binding_expr_field_lowers_without_physical_column() {
+    let dir = temp_dir("binding_expr");
+    fs::write(
+        dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: calc.value
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: amount, type: integer, nullable: false, writable: false }
+  - { id: next_amount, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: any.calc_value
+target: entity:calc.value
+relation: values
+fields:
+  id: id
+  amount: amount
+  next_amount:
+    expr:
+      op: add
+      args:
+        - { op: field, ref: "entity:calc.value#amount" }
+        - { op: literal, value: 1 }
+"#,
+    )
+    .expect("write binding expr fixture");
+    let snapshot = compile_directory(&dir, "default").expect("compile binding expr fixture");
+    let provider = InMemorySemanticProvider::new(snapshot);
+    let meta = empty_meta();
+    let ctx = RewriteContext::with_semantic(&meta, &provider);
+    let parsed = lower_with_context("SELECT next_amount FROM calc_value", &ctx)
+        .expect("binding expr lowers");
+    dendro_ir::verify(&parsed.module).expect("binding expr IR verifies");
+    let sql = parsed.emit_sql().expect("emit binding expr");
+    assert!(sql.contains("calc_value.amount + 1"), "sql: {sql}");
+    assert!(sql.contains("AS calc_value"), "sql: {sql}");
     let _ = fs::remove_dir_all(dir);
 }
 

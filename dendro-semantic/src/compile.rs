@@ -60,22 +60,13 @@ fn validate_field_name(name: &str, source: &str, what: &str) -> SemanticResult<(
     Ok(())
 }
 
-fn validate_expr(value: &Value, source: &str, what: &str) -> SemanticResult<SemanticExpr> {
-    let Some(obj) = value.as_object() else {
-        return Err(err(
-            source,
-            "semantic_expr",
-            format!("{what} must be a structured semantic expression object, not raw text"),
-        ));
-    };
-    match obj.get("op").and_then(Value::as_str) {
-        Some(op) if !op.trim().is_empty() => Ok(SemanticExpr(value.clone())),
-        _ => Err(err(
-            source,
-            "semantic_expr",
-            format!("{what} expression object requires a non-empty `op` field"),
-        )),
-    }
+fn validate_expr(
+    value: &Value,
+    source: &str,
+    what: &str,
+    allow_collection: bool,
+) -> SemanticResult<SemanticExpr> {
+    crate::expr::validate_expr(value, source, what, allow_collection)
 }
 
 fn parse_versioning(raw: Option<&str>, source: &str, what: &str) -> SemanticResult<RecordVersioning> {
@@ -107,6 +98,7 @@ fn compile_field(
     raw: RawField,
     source: &str,
     extension_id: Option<&str>,
+    allow_collection: bool,
 ) -> SemanticResult<SemanticFieldDef> {
     validate_field_name(&raw.id, source, "field id")?;
     if let Some(name) = &raw.name {
@@ -121,12 +113,12 @@ fn compile_field(
     let default = raw
         .default
         .as_ref()
-        .map(|value| validate_expr(value, source, &format!("field `{}` default", raw.id)))
+        .map(|value| validate_expr(value, source, &format!("field `{}` default", raw.id), allow_collection))
         .transpose()?;
     let derived = raw
         .derived
         .as_ref()
-        .map(|value| validate_expr(value, source, &format!("field `{}` derived", raw.id)))
+        .map(|value| validate_expr(value, source, &format!("field `{}` derived", raw.id), allow_collection))
         .transpose()?;
     let writable = raw.writable.unwrap_or(false);
     if derived.is_some() && writable {
@@ -213,7 +205,7 @@ fn compile_entity(body: RawEntityBody, id: &str, source: &str) -> SemanticResult
     let fields = body
         .fields
         .into_iter()
-        .map(|field| compile_field(field, source, None))
+        .map(|field| compile_field(field, source, None, false))
         .collect::<SemanticResult<Vec<_>>>()?;
     if fields.is_empty() {
         return Err(err(source, "semantic_entity", format!("entity `{id}` has no fields")));
@@ -387,7 +379,7 @@ fn compile_view(body: RawViewBody, id: &str, source: &str) -> SemanticResult<Vie
     let fields = body
         .fields
         .into_iter()
-        .map(|field| compile_field(field, source, None))
+        .map(|field| compile_field(field, source, None, true))
         .collect::<SemanticResult<Vec<_>>>()?;
     for field in &fields {
         if field.derived.is_none() {
@@ -452,10 +444,11 @@ fn compile_extension(body: RawExtensionBody, id: &str, source: &str) -> Semantic
             ),
         ));
     }
+    let allow_collection = body.target.starts_with("view:");
     let fields = body
         .fields
         .into_iter()
-        .map(|field| compile_field(field, source, Some(id)))
+        .map(|field| compile_field(field, source, Some(id), allow_collection))
         .collect::<SemanticResult<Vec<_>>>()?;
     let mut seen = BTreeSet::new();
     for field in &fields {
@@ -580,7 +573,14 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                 let expr = object
                     .expr
                     .as_ref()
-                    .map(|value| validate_expr(value, source, &format!("binding `{id}` field `{name}` expr")))
+                    .map(|value| {
+                        validate_expr(
+                            value,
+                            source,
+                            &format!("binding `{id}` field `{name}` expr"),
+                            false,
+                        )
+                    })
                     .transpose()?;
                 match (column.is_some(), expr.is_some()) {
                     (true, false) | (false, true) => {}
@@ -602,7 +602,7 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
     let write = body
         .write
         .as_ref()
-        .map(|value| validate_expr(value, source, &format!("binding `{id}` write")))
+        .map(|value| crate::expr::validate_write_plan(value, source, &format!("binding `{id}` write")))
         .transpose()?;
     Ok(BindingDef {
         id: id.to_string(),
@@ -632,7 +632,7 @@ fn compile_policy(body: RawPolicyBody, id: &str, source: &str) -> SemanticResult
     let condition = body
         .condition
         .as_ref()
-        .map(|value| validate_expr(value, source, &format!("policy `{id}` condition")))
+        .map(|value| validate_expr(value, source, &format!("policy `{id}` condition"), false))
         .transpose()?;
     Ok(PolicyDef {
         id: id.to_string(),
@@ -1832,6 +1832,7 @@ fn compile_records(
     validate_bindings(&mut snapshot, &sources)?;
     validate_extension_expose(&snapshot, &sources)?;
     validate_policies(&snapshot, &sources)?;
+    crate::expr::validate_catalog_expressions(&snapshot, &sources)?;
 
     let content_hash = compute_hash(&snapshot);
     snapshot.snapshot_id = format!("snap_{content_hash}");

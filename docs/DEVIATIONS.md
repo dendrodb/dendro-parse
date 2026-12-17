@@ -654,11 +654,12 @@
   `RelationKind::Entity`。
 - 新增 crate `dendro-semantic`（本仓 workspace 成员）：
   - `compile_directory` 严格解析 YAML/JSON 配置目录（`deny_unknown_fields`），拒绝
-    raw SQL 字符串表达式（要求带 `op` 的结构化 IR 对象），链接/校验 Entity、Aggregate
-    （单根/无环/owned 唯一/join/collection）、View、Extension（受控 `extensible`、
-    强追加、冲突硬错误、字段稳定 ID/owner、字段权限/索引 hint 规则、View/Aggregate
-    扩展）、Binding（target/scope/字段覆盖/写计划）与 Policy，计算 SHA-256 内容寻址
-    `snapshot_id`/`content_hash`。
+    raw SQL 字符串表达式（要求带 `op` 的结构化 IR 对象），并校验表达式 op schema、
+    参数个数、字段引用作用域、粗粒度类型与派生/Binding 表达式环；链接/校验 Entity、
+    Aggregate（单根/无环/owned 唯一/join/collection）、View、Extension（受控
+    `extensible`、强追加、冲突硬错误、字段稳定 ID/owner、字段权限/索引 hint 规则、
+    View/Aggregate 扩展）、Binding（target/scope/字段覆盖/写计划）与 Policy，计算
+    SHA-256 内容寻址 `snapshot_id`/`content_hash`。
   - `SqlMetaStore` / `MetaPublishPlan`：版本化 meta schema（snapshot/active/entity/
     field/aggregate/member/view/extension/binding/policy/policy_field/type）DDL、纯发布
     计划与 `SemanticSqlExecutor` 执行接口；`sync_directory`/`sync_snapshot` 幂等同步 +
@@ -679,13 +680,15 @@
   relation（带 schema 限定渲染）、设置 alias 保持限定列可解析，并附加
   `semantic.snapshot_id/object_id/object_kind/binding_id/versioning/field.*` IR 属性；
   后处理 pass 将 `std.field` 映射到绑定物理列并记录 `semantic.field_id` /
-  `semantic.physical_column`；派生/表达式字段无物理列显式失败关闭；无 provider 时
-  保持原行为。语义实体存在但缺当前 dialect 绑定时 `resolve_relation` 报错，不静默
-  回退为未解析表名。
+  `semantic.physical_column`；派生字段与 Binding `expr` 字段展开为标准 IR 表达式
+  op（算术/比较/逻辑/字符串函数/coalesce/cast/嵌套派生引用），生成 op 插入在消费者
+  之前以保持 SSA dominance；缺失值来源或未实现的 `count/collection` 聚合显式失败
+  关闭；无 provider 时保持原行为。语义实体存在但缺当前 dialect 绑定时
+  `resolve_relation` 报错，不静默回退为未解析表名。
 - 测试：`dendro-semantic/tests/semantic.rs`（目录编译/解析/扩展冲突/版本继承/
-  publish plan/幂等 DB 同步/扩展 Aggregate+View/写计划校验）；`tests/semantic_resolution.rs`
-  （SQLite/PG/MySQL 语义回退、列映射、视图解析、物理表优先、派生字段失败关闭、无
-  provider 兼容）。
+  publish plan/幂等 DB 同步/扩展 Aggregate+View/写计划校验/表达式 schema·作用域·
+  类型·环校验）；`tests/semantic_resolution.rs`（SQLite/PG/MySQL 语义回退、列映射、
+  视图解析、物理表优先、派生/绑定表达式 lowering、布尔嵌套派生、无 provider 兼容）。
 - 配套：`dendro-semantic` CLI binary（`check`/`show`/`plan`/`schema`，测试
   `dendro-semantic/tests/cli.rs`）与完整 YAML 格式规范
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`；ID/字段名上限收敛为 128 与 meta

@@ -15,6 +15,7 @@
 pub mod compile;
 mod declaration;
 mod error;
+mod expr;
 pub mod meta_store;
 pub mod provider;
 

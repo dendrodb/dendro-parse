@@ -61,8 +61,36 @@ derived:
     - { op: field, ref: "entity:sales.order#tax" }
 ```
 
-- 顶层字符串（raw SQL）、数字、数组、null 一律报错 `semantic_expr`。
-- 当前版本校验顶层 `op` 形态；op 名/参数 schema 的完整 IR 校验是后续工作。
+- 顶层字符串（raw SQL）、数字、数组、null 一律报错 `semantic_expr`；未知 `op`、
+  未知 key、错误参数个数/形状同样报错，严格 fail-closed。
+- 支持的标量表达式 op（`args` 为表达式数组，递归校验）：
+
+| op | 形状/约束 | 结果粗类型 |
+|---|---|---|
+| `literal` | `{op, value}`，value 为 bool/number/string/null | bool/数值/文本 |
+| `field` | `{op, ref: "<kind>:<owner>#<field>"}`，必须解析到作用域内字段 | 字段类型粗分类 |
+| `add/sub/mul/div/mod` | `args` 恰 2 个数值表达式 | 数值 |
+| `concat` | `args` 恰 2 个非布尔标量 | 文本 |
+| `eq/ne/lt/le/gt/ge` | `args` 恰 2 个非 collection 表达式 | 布尔 |
+| `and/or` | `args` >=2 个布尔表达式 | 布尔 |
+| `not` | `args` 恰 1 个布尔表达式 | 布尔 |
+| `upper/lower` | `args` 恰 1 个非布尔标量 | 文本 |
+| `abs` | `args` 恰 1 个数值表达式 | 数值 |
+| `coalesce` | `args` >=1 个同类型非 collection 表达式（`null`/unknown 可混合） | 推断类型 |
+| `cast` | `{op, args: [expr], type: "<逻辑类型>"}`，显式目标类型 | 按目标类型粗分类 |
+| `count` | `{op, input: <collection>}`，仅 view 字段；可编译但当前标量 lowering 尚未展开 collection，引用时 fail-closed | 数值 |
+| `collection` | `{op, ref: "<collection>"}`，仅 aggregate 目标 view 的字段内作为 `count.input` | collection |
+
+- 表达式字段引用作用域：Entity 字段只能引用本 Entity（含绑定到本 Entity 的扩展）
+  字段；View 字段引用目标 root Entity / 本 View 字段/扩展；Extension 字段引用其目标
+  作用域；Binding 字段 `expr` 引用目标 Entity 作用域；Policy `condition` 引用资源
+  作用域并必须为布尔表达式。跨作用域、未知字段/extension/view 或 collection 均报错。
+- 类型检查为粗粒度（bool/数值/文本/other/unknown）：布尔运算仅接受布尔；算术/abs
+  仅接受数值或未知自定义类型；字段赋值必须兼容字段声明类型；`cast` 必须显式声明。
+- 派生字段与 Binding `expr` 之间的字段引用图做环检测；自引用/循环引用硬错误
+  `semantic_expr`。
+- Binding `write` 使用独立写计划形状：`{op: update, relation: "<relation>",
+  keys: ["<key>", ...]}`（`relation` 非空、`keys` 非空字符串数组）。
 - 不允许 raw SQL 字符串在 lowering/emit 中原样回放。
 
 ### 2.3 YAML 注意
@@ -98,7 +126,7 @@ fields:                            # 必填且非空
     sensitive: false               # 默认 false
     unique: false                  # 默认 false
     default: { op: literal, value: 1 }        # 可选
-    derived: { op: add, args: [] }            # 可选；与 writable/binding 互斥
+    derived: { op: upper, args: [{ op: field, ref: "entity:sales.order#order_no" }] } # 可选；与 writable/binding 互斥
     binding: binding:prod.pg.sales_order      # 可选；必须指向覆盖本字段的 Binding
     indexHints:                    # 可选（也接受 index_hints）
       - { id: ix_orders_order_no, fields: [order_no], unique: false }
@@ -268,8 +296,10 @@ annotations: {}                    # 可选
 - 任何映射字段 `writable: true` 时 Binding 必须有结构化 `write` 对象；
 - 同一 target + scope `(dialect, deployment, tenant)` 不能重复定义；
 - 解析时精确 dialect 优先，否则 wildcard scope；多候选/无候选 fail-closed；
-- 当前 lowering 支持 physical column 映射；`expr` 可用于声明/发布，但若被查询引用
-  会因无物理列而显式失败关闭（关系计划展开为后续工作）；
+- 当前 lowering 支持 physical column 映射，以及标量 `expr` 展开（算术/比较/逻辑/
+  字符串函数/coalesce/cast/嵌套派生引用）为 `dendro-ir` 标准表达式 op；`expr` 字段
+  无物理列且不可写成物理列；View 的 `count/collection` 聚合展开尚未实现，查询引用时
+  显式 fail-closed；
 - `relation` 可含 schema（`schema.table`），emit 时按目标方言拆分引用。
 
 ## 8. `Policy`
@@ -283,7 +313,11 @@ fields: [entity:sales.order#credit_limit]
 actions: [read]
 effect: allow                      # allow|deny，默认 allow
 roles: [finance.reader]
-condition: { op: and, args: [] }   # 可选结构化 IR
+condition:                       # 可选结构化布尔 IR
+  op: gt
+  args:
+    - { op: field, ref: "entity:sales.order#credit_limit" }
+    - { op: literal, value: 0 }
 ```
 
 规则：
@@ -357,9 +391,10 @@ dendro-semantic schema [--json]
 
 ## 12. 后续规范扩展项
 
-- 表达式 op 名称/参数类型的完整 IR schema 校验；
-- Binding `expr`/派生字段的关系计划 lowering 展开；
-- Extension field policies 声明；
+- View `count/collection` 聚合（子集合计数/展开）的通用关系计划 lowering；
+- 复合类型/字段组、JSON 路径访问、扩展表 join 的通用关系计划 lowers；
+- Extension `fieldPolicies` 声明与校验、权限/行过滤下推；
+- 索引 hint 与物理索引 provenance 对齐；
+- 语义快照兼容性/breaking-change 诊断、迁移/upcast 计划；
 - 完整 `dendro-cli`（`sync` 的统一 DB 适配层、diff/迁移、输出格式）；
-- ID 长度与 meta schema 列宽统一（当前均为 128）；
-- 将本规范纳入 Allium/JSON Schema 自动检查。
+- 将本规范纳入 JSON Schema/自动化对齐检查。

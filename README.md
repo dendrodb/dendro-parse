@@ -154,10 +154,12 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
 
 - `dendro_ir::semantic` 定义编译后的语义 IR：`EntityDef`/`AggregateDef`/`ViewDef`/
   `ExtensionDef`/`BindingDef`/`PolicyDef`/`TypeDef`、`RecordVersioning`（`latest |
-  pinned | inherit`）、`SemanticCatalogSnapshot`、`SemanticProvider` 与绑定解析结果；
-  权威输入是文本声明（详见 `dendro-ir/docs/DESIGN-semantic-layer.md`）。
+  pinned | inherit`）、`SemanticCatalogSnapshot`、`SemanticProvider`、表达式字段的
+  `ResolvedSemanticColumn.expr/type_name` 与绑定解析结果；权威输入是文本声明（详见
+  `dendro-ir/docs/DESIGN-semantic-layer.md` 与 `dendro-ir/spec/semantic.allium`）。
 - 独立 crate `dendro-semantic`：从配置目录严格编译 YAML/JSON 声明并生成内容寻址
-  快照；`SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，通过
+  快照；校验表达式 op schema/引用作用域/粗类型/派生与 Binding 表达式环，拒绝 raw
+  SQL；`SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，通过
   `SemanticSqlExecutor` 写入数据库（不修改业务表结构）；`InMemorySemanticProvider`
   实现 `SemanticProvider`，存储可来自任意位置（不要求是所连接数据库）。附带
   `dendro-semantic` CLI（`check`/`show`/`plan`/`schema`，无需 DB driver）与
@@ -167,7 +169,9 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   物理 `MetaProvider` 命中则保持物理路径；未命中时尝试实体/视图解析，`std.scan`
   改写为绑定物理 relation（带 `semantic.snapshot_id` / `semantic.object_id` /
   `semantic.binding_id` 等 IR 属性），`std.field` 按绑定映射物理列并记录
-  `semantic.field_id`；派生/表达式字段无物理列时显式 fail-closed。上下文解析统一通过
+  `semantic.field_id`；派生字段与 Binding `expr` 字段展开为标准 IR 表达式 op 并在
+  使用前重排以保持 SSA dominance（覆盖算术/比较/逻辑/字符串函数/coalesce/cast/
+  嵌套派生引用），View `count/collection` 聚合展开尚未实现、引用时 fail-closed。上下文解析统一通过
   方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 调用；
   `parse_sqlite_to_ssa_with_context` 及 PG/MySQL/DuckDB 的 dialect context 入口均不
   作为公开 API（内部 lowering 实现不暴露方言命名）。语义元数据不进入

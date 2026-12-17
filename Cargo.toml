@@ -11,6 +11,7 @@ thiserror = { workspace = true }
 dendro-ir = { workspace = true }
 dendro-peg-rust-parser = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 serde_yaml = { workspace = true }
 toml = { workspace = true }
 
@@ -20,7 +21,6 @@ default = ["meta-file"]
 meta-file = []
 
 [dev-dependencies]
-serde_json = { workspace = true }
 dendro-semantic = { path = "dendro-semantic" }
 
 [lints.clippy]
@@ -42,7 +42,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 thiserror = "2"
-dendro-ir = { git = "https://github.com/dendrodb/dendro-ir.git", rev = "cac9658c3d876f662a75bc812759dbfabc18c529" }
+dendro-ir = { git = "https://github.com/dendrodb/dendro-ir.git", rev = "090fdda46ff656385ff55d92ab70b2f3069c863f" }
 dendro-peg-rust-parser = { git = "https://github.com/coreseekdev/dendro-peg.git", rev = "549d6679cc43450263bced68c60a6f2d98139d4a" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_yaml = "0.9"

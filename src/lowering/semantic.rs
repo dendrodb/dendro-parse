@@ -6,16 +6,21 @@
 //! database.  When a table name misses the physical catalog, the resolver
 //! asks the semantic provider; a resolved entity/view rewrites the scan to
 //! its physical relation and attaches semantic metadata to `std.scan`.  A
-//! post-lowering pass maps logical field names to the bound physical columns
-//! and records semantic field provenance on `std.field` ops.
+//! post-lowering pass maps logical field names to the bound physical columns,
+//! expands derived/Binding `expr` fields into standard IR expression ops
+//! (splicing them before all consumers to preserve SSA dominance), and
+//! records semantic field provenance on `std.field` ops.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::semantic::{ResolvedSemanticRelation, SemanticObjectKind};
-use dendro_ir::{Attr, Module, Operation};
+use dendro_ir::{Attr, BlockId, Module, Operation, Type, ValueId};
+use serde_json::Value;
+
+use super::channel::{expr_type, put_bool, put_len, put_str};
 
 /// Result of resolving one SQL table reference.
 #[derive(Debug, Clone)]
@@ -103,6 +108,18 @@ impl ResolvedScan {
                         Attr::Str(physical.clone()),
                     );
                 }
+                if let Some(expr) = &column.expr {
+                    attrs.insert(
+                        format!("semantic.field.{index}.expr"),
+                        Attr::Str(serde_json::to_string(expr.value()).unwrap_or_default()),
+                    );
+                }
+                if !column.type_name.is_empty() {
+                    attrs.insert(
+                        format!("semantic.field.{index}.type"),
+                        Attr::Str(column.type_name.clone()),
+                    );
+                }
                 attrs.insert(
                     format!("semantic.field.{index}.alias_len"),
                     Attr::Int(column.aliases.len() as i64),
@@ -180,11 +197,14 @@ struct SemanticFieldMap {
     names: Vec<String>,
     field_id: String,
     physical: Option<String>,
+    expr: Option<Value>,
+    type_name: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 struct SemanticScanMap {
     qualifiers: Vec<String>,
+    field_prefix: Vec<String>,
     fields: Vec<SemanticFieldMap>,
 }
 
@@ -202,7 +222,7 @@ fn attr_int(op: &Operation, key: &str) -> Option<i64> {
     }
 }
 
-fn collect_semantic_scans(module: &Module) -> Vec<SemanticScanMap> {
+fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, String> {
     let mut scans = Vec::new();
     for op in &module.ops {
         if op.name != "std.scan" || attr_str(op, "semantic.object_id").is_none() {
@@ -213,6 +233,21 @@ fn collect_semantic_scans(module: &Module) -> Vec<SemanticScanMap> {
         if let Some(alias) = attr_str(op, "alias") {
             qualifiers.push(alias.to_ascii_lowercase());
         }
+        let field_prefix = if let Some(alias) = attr_str(op, "alias") {
+            vec![alias.to_string()]
+        } else {
+            let table = attr_str(op, "table").unwrap_or(logical);
+            let parts: Vec<String> = table
+                .split('.')
+                .filter(|part| !part.is_empty())
+                .map(str::to_string)
+                .collect();
+            if parts.is_empty() {
+                vec![logical.to_string()]
+            } else {
+                parts
+            }
+        };
         let mut fields = Vec::new();
         let field_len = attr_int(op, "semantic.field_len").unwrap_or(0).max(0) as usize;
         for index in 0..field_len {
@@ -236,16 +271,29 @@ fn collect_semantic_scans(module: &Module) -> Vec<SemanticScanMap> {
             }
             names.sort();
             names.dedup();
+            let expr = match attr_str(op, &format!("semantic.field.{index}.expr")) {
+                Some(text) => Some(serde_json::from_str::<Value>(text).map_err(|error| {
+                    format!("invalid semantic expression metadata for field `{field_id}`: {error}")
+                })?),
+                None => None,
+            };
             fields.push(SemanticFieldMap {
                 names,
                 field_id: field_id.to_string(),
                 physical: attr_str(op, &format!("semantic.field.{index}.physical"))
                     .map(str::to_string),
+                expr,
+                type_name: attr_str(op, &format!("semantic.field.{index}.type"))
+                    .map(str::to_string),
             });
         }
-        scans.push(SemanticScanMap { qualifiers, fields });
+        scans.push(SemanticScanMap {
+            qualifiers,
+            field_prefix,
+            fields,
+        });
     }
-    scans
+    Ok(scans)
 }
 
 impl SemanticScanMap {
@@ -286,15 +334,463 @@ fn mark_field_attrs(
     set_str(attrs, "semantic.physical_column", physical.to_string());
 }
 
+#[derive(Debug, Clone)]
+struct SemanticFieldTarget {
+    part_index: usize,
+    scan_index: usize,
+    field: SemanticFieldMap,
+}
+
+fn mapping_identity(field: &SemanticFieldMap) -> String {
+    if let Some(physical) = &field.physical {
+        format!("column:{physical}")
+    } else if field.expr.is_some() {
+        format!("expr:{}", field.field_id)
+    } else {
+        format!("missing:{}", field.field_id)
+    }
+}
+
+fn add_semantic_expr_op(
+    module: &mut Module,
+    block: BlockId,
+    name: &str,
+    operands: Vec<ValueId>,
+    attrs: BTreeMap<String, Attr>,
+    ty: Type,
+) -> ValueId {
+    let (_op, mut results) = module.add_op(block, name, operands, vec![ty], attrs, Vec::new());
+    results.remove(0)
+}
+
+fn is_boolean_type(type_name: Option<&str>) -> bool {
+    let base = type_name
+        .unwrap_or("")
+        .trim()
+        .split('(')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    matches!(base.as_str(), "bool" | "boolean")
+}
+
+fn semantic_expr_args<'a>(
+    obj: &'a serde_json::Map<String, Value>,
+    op: &str,
+) -> Result<&'a [Value], String> {
+    obj.get("args")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .ok_or_else(|| format!("malformed semantic expression `{op}`: args must be an array"))
+}
+
+fn build_semantic_field_op(
+    module: &mut Module,
+    block: BlockId,
+    scan: &SemanticScanMap,
+    input: ValueId,
+    field: &SemanticFieldMap,
+    physical: &str,
+) -> ValueId {
+    let mut attrs = BTreeMap::new();
+    let mut parts = scan.field_prefix.clone();
+    parts.push(physical.to_string());
+    put_len(&mut attrs, "part_len", parts.len());
+    for (index, part) in parts.iter().enumerate() {
+        put_str(&mut attrs, &format!("part.{index}.value"), part);
+    }
+    put_str(&mut attrs, "name", physical);
+    put_str(&mut attrs, "col_id", "0");
+    mark_field_attrs(&mut attrs, field, physical);
+    let ty = if is_boolean_type(field.type_name.as_deref()) {
+        Type::Bool
+    } else {
+        expr_type(false)
+    };
+    add_semantic_expr_op(module, block, "std.field", vec![input], attrs, ty)
+}
+
+fn lower_semantic_field_value(
+    module: &mut Module,
+    block: BlockId,
+    scan: &SemanticScanMap,
+    input: ValueId,
+    reference: &str,
+    visiting: &mut BTreeSet<String>,
+) -> Result<ValueId, String> {
+    let Some((_kind, rest)) = reference.split_once(':') else {
+        return Err(format!("malformed semantic field reference `{reference}`"));
+    };
+    let Some((_owner, field_name)) = rest.split_once('#') else {
+        return Err(format!("malformed semantic field reference `{reference}`"));
+    };
+    let field = scan.lookup(field_name).ok_or_else(|| {
+        format!("semantic field reference `{reference}` is not available on the resolved scan")
+    })?;
+    if let Some(physical) = &field.physical {
+        return Ok(build_semantic_field_op(
+            module, block, scan, input, field, physical,
+        ));
+    }
+    let Some(expr) = &field.expr else {
+        return Err(format!(
+            "unsupported semantic field `{}`: no physical column or expression",
+            field.field_id
+        ));
+    };
+    if !visiting.insert(field.field_id.clone()) {
+        return Err(format!(
+            "cyclic semantic expression while lowering field `{}`",
+            field.field_id
+        ));
+    }
+    let value = lower_semantic_expr_value(module, block, scan, input, expr, visiting)?;
+    visiting.remove(&field.field_id);
+    Ok(value)
+}
+
+fn lower_semantic_expr_value(
+    module: &mut Module,
+    block: BlockId,
+    scan: &SemanticScanMap,
+    input: ValueId,
+    expr: &Value,
+    visiting: &mut BTreeSet<String>,
+) -> Result<ValueId, String> {
+    let Some(obj) = expr.as_object() else {
+        return Err("malformed semantic expression: expected object".to_string());
+    };
+    let Some(op) = obj.get("op").and_then(Value::as_str) else {
+        return Err("malformed semantic expression: missing op".to_string());
+    };
+    match op {
+        "literal" => {
+            let value = obj
+                .get("value")
+                .ok_or_else(|| "malformed semantic expression `literal`: missing value".to_string())?;
+            match value {
+                Value::Bool(flag) => {
+                    let mut attrs = BTreeMap::new();
+                    put_bool(&mut attrs, "value", *flag);
+                    Ok(add_semantic_expr_op(
+                        module,
+                        block,
+                        "std.bool_literal",
+                        Vec::new(),
+                        attrs,
+                        Type::Bool,
+                    ))
+                }
+                Value::Number(number) => {
+                    let (kind, text) = if let Some(value) = number.as_i64() {
+                        ("int", value.to_string())
+                    } else if let Some(value) = number.as_u64() {
+                        ("int", value.to_string())
+                    } else {
+                        ("float", number.to_string())
+                    };
+                    let mut attrs = BTreeMap::new();
+                    put_str(&mut attrs, "kind", kind);
+                    put_str(&mut attrs, "value", text);
+                    Ok(add_semantic_expr_op(
+                        module,
+                        block,
+                        "std.literal",
+                        Vec::new(),
+                        attrs,
+                        expr_type(false),
+                    ))
+                }
+                Value::String(text) => {
+                    let mut attrs = BTreeMap::new();
+                    put_str(&mut attrs, "kind", "text");
+                    put_str(&mut attrs, "value", text);
+                    Ok(add_semantic_expr_op(
+                        module,
+                        block,
+                        "std.literal",
+                        Vec::new(),
+                        attrs,
+                        expr_type(false),
+                    ))
+                }
+                Value::Null => {
+                    let mut attrs = BTreeMap::new();
+                    put_str(&mut attrs, "kind", "null");
+                    put_str(&mut attrs, "value", "");
+                    Ok(add_semantic_expr_op(
+                        module,
+                        block,
+                        "std.literal",
+                        Vec::new(),
+                        attrs,
+                        expr_type(false),
+                    ))
+                }
+                _ => Err("malformed semantic expression `literal`: value must be scalar".to_string()),
+            }
+        }
+        "field" => {
+            let reference = obj
+                .get("ref")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "malformed semantic expression `field`: missing ref".to_string())?;
+            lower_semantic_field_value(module, block, scan, input, reference, visiting)
+        }
+        "add" | "sub" | "mul" | "div" | "mod" => {
+            let args = semantic_expr_args(obj, op)?;
+            if args.len() != 2 {
+                return Err(format!("malformed semantic expression `{op}`: expected 2 args"));
+            }
+            let lhs = lower_semantic_expr_value(module, block, scan, input, &args[0], visiting)?;
+            let rhs = lower_semantic_expr_value(module, block, scan, input, &args[1], visiting)?;
+            let operator = match op {
+                "add" => "+",
+                "sub" => "-",
+                "mul" => "*",
+                "div" => "/",
+                "mod" => "%",
+                _ => unreachable!(),
+            };
+            let mut attrs = BTreeMap::new();
+            put_str(&mut attrs, "op", operator);
+            Ok(add_semantic_expr_op(
+                module,
+                block,
+                "std.arith",
+                vec![lhs, rhs],
+                attrs,
+                expr_type(false),
+            ))
+        }
+        "concat" => {
+            let args = semantic_expr_args(obj, op)?;
+            if args.len() != 2 {
+                return Err("malformed semantic expression `concat`: expected 2 args".to_string());
+            }
+            let lhs = lower_semantic_expr_value(module, block, scan, input, &args[0], visiting)?;
+            let rhs = lower_semantic_expr_value(module, block, scan, input, &args[1], visiting)?;
+            Ok(add_semantic_expr_op(
+                module,
+                block,
+                "std.concat",
+                vec![lhs, rhs],
+                BTreeMap::new(),
+                expr_type(false),
+            ))
+        }
+        "eq" | "ne" | "lt" | "le" | "gt" | "ge" => {
+            let args = semantic_expr_args(obj, op)?;
+            if args.len() != 2 {
+                return Err(format!("malformed semantic expression `{op}`: expected 2 args"));
+            }
+            let lhs = lower_semantic_expr_value(module, block, scan, input, &args[0], visiting)?;
+            let rhs = lower_semantic_expr_value(module, block, scan, input, &args[1], visiting)?;
+            let operator = match op {
+                "eq" => "=",
+                "ne" => "<>",
+                "lt" => "<",
+                "le" => "<=",
+                "gt" => ">",
+                "ge" => ">=",
+                _ => unreachable!(),
+            };
+            let mut attrs = BTreeMap::new();
+            put_str(&mut attrs, "op", operator);
+            Ok(add_semantic_expr_op(
+                module,
+                block,
+                "std.compare",
+                vec![lhs, rhs],
+                attrs,
+                Type::Bool,
+            ))
+        }
+        "and" | "or" => {
+            let args = semantic_expr_args(obj, op)?;
+            if args.len() < 2 {
+                return Err(format!("malformed semantic expression `{op}`: expected at least 2 args"));
+            }
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(lower_semantic_expr_value(module, block, scan, input, arg, visiting)?);
+            }
+            let mut iter = values.into_iter();
+            let mut current = iter.next().ok_or_else(|| format!("malformed semantic expression `{op}`"))?;
+            let operator = if op == "and" { "AND" } else { "OR" };
+            for rhs in iter {
+                let mut attrs = BTreeMap::new();
+                put_str(&mut attrs, "op", operator);
+                current = add_semantic_expr_op(
+                    module,
+                    block,
+                    "std.logic",
+                    vec![current, rhs],
+                    attrs,
+                    Type::Bool,
+                );
+            }
+            Ok(current)
+        }
+        "not" => {
+            let args = semantic_expr_args(obj, op)?;
+            if args.len() != 1 {
+                return Err("malformed semantic expression `not`: expected 1 arg".to_string());
+            }
+            let inner = lower_semantic_expr_value(module, block, scan, input, &args[0], visiting)?;
+            Ok(add_semantic_expr_op(
+                module,
+                block,
+                "std.not",
+                vec![inner],
+                BTreeMap::new(),
+                Type::Bool,
+            ))
+        }
+        "upper" | "lower" | "abs" | "coalesce" => {
+            let args = semantic_expr_args(obj, op)?;
+            let mut operands = Vec::with_capacity(args.len());
+            for arg in args {
+                operands.push(lower_semantic_expr_value(module, block, scan, input, arg, visiting)?);
+            }
+            let name = op.to_ascii_uppercase();
+            let mut attrs = BTreeMap::new();
+            put_len(&mut attrs, "name_len", 1);
+            put_str(&mut attrs, "name.0.value", &name);
+            put_str(&mut attrs, "name", &name);
+            put_str(&mut attrs, "args_style", "list");
+            put_len(&mut attrs, "args_len", operands.len());
+            for index in 0..operands.len() {
+                put_str(&mut attrs, &format!("args.{index}.kind"), "expr");
+            }
+            Ok(add_semantic_expr_op(
+                module,
+                block,
+                "std.function",
+                operands,
+                attrs,
+                expr_type(false),
+            ))
+        }
+        "cast" => {
+            let args = semantic_expr_args(obj, op)?;
+            if args.len() != 1 {
+                return Err("malformed semantic expression `cast`: expected 1 arg".to_string());
+            }
+            let inner = lower_semantic_expr_value(module, block, scan, input, &args[0], visiting)?;
+            let target = obj
+                .get("type")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "malformed semantic expression `cast`: missing type".to_string())?;
+            let target = target.trim().to_ascii_uppercase();
+            if target.is_empty()
+                || target.len() > 128
+                || !target
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphabetic())
+                || !target.chars().all(|ch| {
+                    ch.is_ascii_alphanumeric() || matches!(ch, '_' | ' ' | '(' | ')' | ',')
+                })
+            {
+                return Err(format!(
+                    "unsupported semantic expression `cast` target type `{target}`"
+                ));
+            }
+            let mut attrs = BTreeMap::new();
+            put_str(&mut attrs, "kind", "cast");
+            put_str(&mut attrs, "target_type", &target);
+            put_str(&mut attrs, "data_type", &target);
+            let ty = if is_boolean_type(Some(&target)) {
+                Type::Bool
+            } else {
+                expr_type(false)
+            };
+            Ok(add_semantic_expr_op(
+                module,
+                block,
+                "std.cast",
+                vec![inner],
+                attrs,
+                ty,
+            ))
+        }
+        "count" | "collection" => Err(format!(
+            "unsupported semantic expression op `{op}`: collection aggregation plan is not implemented"
+        )),
+        other => Err(format!("unsupported semantic expression op `{other}`")),
+    }
+}
+
+fn expand_semantic_expr_field(
+    module: &mut Module,
+    scan: &SemanticScanMap,
+    op_index: usize,
+    field: &SemanticFieldMap,
+) -> Result<(), String> {
+    let expr = field
+        .expr
+        .as_ref()
+        .ok_or_else(|| format!("semantic field `{}` has no expression", field.field_id))?;
+    let (input, old_result, block_index) = {
+        let op = module
+            .ops
+            .get(op_index)
+            .ok_or_else(|| "semantic field operation out of range".to_string())?;
+        let input = op
+            .operands
+            .first()
+            .copied()
+            .ok_or_else(|| format!("semantic field `{}` has no input operand", field.field_id))?;
+        let old_result = op
+            .results
+            .first()
+            .copied()
+            .ok_or_else(|| format!("semantic field `{}` has no result", field.field_id))?;
+        let block_index = module
+            .blocks
+            .iter()
+            .position(|block| block.ops.iter().any(|id| id.0 as usize == op_index))
+            .ok_or_else(|| format!("semantic field `{}` is not owned by a block", field.field_id))?;
+        (input, old_result, block_index)
+    };
+    let block = BlockId(block_index as u32);
+    let before = module.blocks[block_index].ops.len();
+    let mut visiting = BTreeSet::new();
+    let final_value = lower_semantic_expr_value(module, block, scan, input, expr, &mut visiting)?;
+    let new_ops = module.blocks[block_index].ops.split_off(before);
+    let original_position = module.blocks[block_index]
+        .ops
+        .iter()
+        .position(|id| id.0 as usize == op_index)
+        .ok_or_else(|| format!("semantic field `{}` vanished from its block", field.field_id))?;
+    let insert_at = original_position + 1;
+    for (offset, new_op) in new_ops.into_iter().enumerate() {
+        module.blocks[block_index].ops.insert(insert_at + offset, new_op);
+    }
+    for op in module.ops.iter_mut() {
+        for operand in op.operands.iter_mut() {
+            if *operand == old_result {
+                *operand = final_value;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Apply semantic column bindings to all `std.field` operations.  Runs after
-/// lowering; no-op when no semantic scans are present.  Derived fields without
-/// a physical binding fail closed instead of leaking a logical name as SQL.
+/// lowering; no-op when no semantic scans are present.  Physical columns are
+/// rewritten in place; derived and Binding `expr` fields are expanded into
+/// standard IR expression ops spliced before all consumers.  Missing value
+/// sources and unsupported collection plans fail closed.
 pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), String> {
-    let scans = collect_semantic_scans(module);
+    let scans = collect_semantic_scans(module)?;
     if scans.is_empty() {
         return Ok(());
     }
-    for op_index in 0..module.ops.len() {
+    let initial_ops = module.ops.len();
+    for op_index in 0..initial_ops {
         let op = &module.ops[op_index];
         if op.name != "std.field" {
             continue;
@@ -303,87 +799,102 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
         if parts.is_empty() {
             continue;
         }
-        let mut replacement: Option<(usize, String, SemanticFieldMap)> = None;
+        let mut replacement: Option<SemanticFieldTarget> = None;
         if parts.len() >= 2 {
             let qualifier = parts[parts.len() - 2].to_ascii_lowercase();
-            let matched_scans: Vec<&SemanticScanMap> = scans
+            let matched_scans: Vec<(usize, &SemanticScanMap)> = scans
                 .iter()
-                .filter(|scan| scan.qualifiers.iter().any(|q| q == &qualifier))
+                .enumerate()
+                .filter(|(_, scan)| scan.qualifiers.iter().any(|q| q == &qualifier))
+                .map(|(index, scan)| (index, scan))
                 .collect();
             if matched_scans.len() == 1 {
-                if let Some(field) = matched_scans[0].lookup(parts.last().expect("non-empty parts")) {
-                    let Some(physical) = &field.physical else {
-                        return Err(format!(
-                            "unsupported semantic field `{}` on `{}`: derived/expression binding cannot be emitted by this frontend",
-                            field.field_id, parts[parts.len() - 2]
-                        ));
-                    };
-                    replacement = Some((parts.len() - 1, physical.clone(), field.clone()));
+                let (scan_index, scan) = matched_scans[0];
+                if let Some(field) = scan.lookup(parts.last().expect("non-empty parts")) {
+                    replacement = Some(SemanticFieldTarget {
+                        part_index: parts.len() - 1,
+                        scan_index,
+                        field: field.clone(),
+                    });
                 }
             } else if matched_scans.len() > 1 {
-                let mut mappings = std::collections::BTreeSet::new();
-                let mut chosen: Option<(&SemanticFieldMap, String)> = None;
-                for scan in &matched_scans {
+                let mut mappings = BTreeSet::new();
+                let mut chosen: Option<(usize, &SemanticFieldMap)> = None;
+                for (scan_index, scan) in &matched_scans {
                     if let Some(field) = scan.lookup(parts.last().expect("non-empty parts")) {
-                        let Some(physical) = &field.physical else {
-                            return Err(format!(
-                                "unsupported semantic field `{}`: derived/expression binding cannot be emitted by this frontend",
-                                field.field_id
-                            ));
-                        };
-                        mappings.insert(physical.clone());
+                        mappings.insert(mapping_identity(field));
                         if chosen.is_none() {
-                            chosen = Some((field, physical.clone()));
+                            chosen = Some((*scan_index, field));
                         }
                     }
                 }
                 if mappings.len() > 1 {
                     return Err(format!(
-                        "ambiguous semantic column `{}` maps to multiple physical columns",
+                        "ambiguous semantic column `{}` maps to multiple sources",
                         parts.last().expect("non-empty parts")
                     ));
                 }
-                if let Some((field, physical)) = chosen {
-                    replacement = Some((parts.len() - 1, physical, field.clone()));
+                if let Some((scan_index, field)) = chosen {
+                    replacement = Some(SemanticFieldTarget {
+                        part_index: parts.len() - 1,
+                        scan_index,
+                        field: field.clone(),
+                    });
                 }
             }
         } else {
             let name = &parts[0];
-            let mut matches: Vec<&SemanticFieldMap> = Vec::new();
-            for scan in &scans {
+            let mut matches: Vec<(usize, &SemanticFieldMap)> = Vec::new();
+            for (scan_index, scan) in scans.iter().enumerate() {
                 if let Some(field) = scan.lookup(name) {
-                    matches.push(field);
+                    matches.push((scan_index, field));
                 }
             }
             if !matches.is_empty() {
-                let mut mappings = std::collections::BTreeSet::new();
-                for field in &matches {
-                    let Some(physical) = &field.physical else {
-                        return Err(format!(
-                            "unsupported semantic field `{}`: derived/expression binding cannot be emitted by this frontend",
-                            field.field_id
-                        ));
-                    };
-                    mappings.insert(physical.clone());
+                let mut mappings = BTreeSet::new();
+                for (_, field) in &matches {
+                    mappings.insert(mapping_identity(field));
                 }
                 if mappings.len() > 1 {
                     return Err(format!(
-                        "ambiguous semantic column `{name}` maps to multiple physical columns"
+                        "ambiguous semantic column `{name}` maps to multiple sources"
                     ));
                 }
-                let physical = mappings.into_iter().next().expect("non-empty mappings");
-                replacement = Some((0, physical, matches[0].clone()));
+                let (scan_index, field) = matches[0];
+                replacement = Some(SemanticFieldTarget {
+                    part_index: 0,
+                    scan_index,
+                    field: field.clone(),
+                });
             }
         }
-        if let Some((part_index, physical, field)) = replacement {
-            let op = &mut module.ops[op_index];
-            let mut parts = field_parts(op);
-            parts[part_index] = physical.clone();
-            for (index, part) in parts.iter().enumerate() {
-                set_str(&mut op.attrs, &format!("part.{index}.value"), part.clone());
+        if let Some(target) = replacement {
+            if let Some(physical) = target.field.physical.clone() {
+                let op = &mut module.ops[op_index];
+                let mut parts = field_parts(op);
+                parts[target.part_index] = physical.clone();
+                for (index, part) in parts.iter().enumerate() {
+                    set_str(&mut op.attrs, &format!("part.{index}.value"), part.clone());
+                }
+                set_str(
+                    &mut op.attrs,
+                    "name",
+                    parts.last().cloned().unwrap_or_default(),
+                );
+                mark_field_attrs(&mut op.attrs, &target.field, &physical);
+            } else if target.field.expr.is_some() {
+                expand_semantic_expr_field(
+                    module,
+                    &scans[target.scan_index],
+                    op_index,
+                    &target.field,
+                )?;
+            } else {
+                return Err(format!(
+                    "unsupported semantic field `{}`: no physical column or expression",
+                    target.field.field_id
+                ));
             }
-            set_str(&mut op.attrs, "name", parts.last().cloned().unwrap_or_default());
-            mark_field_attrs(&mut op.attrs, &field, &physical);
         }
     }
     Ok(())

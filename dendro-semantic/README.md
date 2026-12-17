@@ -6,8 +6,9 @@
   `Extension` / `Binding` / `Policy` / `Type`）。声明是语义关系的唯一权威源；
   `dendro_ir::semantic` 中的 Rust 类型是链接/校验后的不可变编译表示。
 - **编译**：`compile_directory(path, scope)` 严格解析（未知字段报错，拒绝 raw SQL
-  表达式）→ 链接引用 → 类型/聚合/扩展/视图/绑定校验 → 生成内容寻址的
-  `SemanticCatalogSnapshot`（`snapshot_id` + SHA-256 `content_hash`）。
+  表达式）→ 表达式 op schema/作用域/粗类型/环校验 → 链接引用 → 类型/聚合/扩展/视图/
+  绑定校验 → 生成内容寻址的 `SemanticCatalogSnapshot`（`snapshot_id` + SHA-256
+  `content_hash`）。
 - **数据库 meta schema**：`SqlMetaStore` 提供版本化 meta 表 DDL、不可变快照行、
   Entity/Field/Aggregate/Member/View/Extension/Binding/Policy/PolicyField/Type
   规范化行以及 scope 激活指针；`sync_directory(executor, dir, scope, activate, ...)`
@@ -16,7 +17,9 @@
   的 provider，从 DB/文件/远程加载快照）作为 `RewriteContext.semantic` 的独立 provider；
   lowering 先查物理 `MetaProvider`，未命中时解析实体/视图，改写 `std.scan` 到绑定
   物理 relation，并在 `std.field` 上映射/记录语义字段来源。扩展字段、列重命名、
-  schema 限定物理 relation 都走这条路径；派生字段若无物理绑定则失败关闭。
+  schema 限定物理 relation 都走这条路径；派生字段与 Binding `expr` 字段展开为标准
+  IR 表达式 op（保留 SSA dominance），无物理列且无表达式时失败关闭；View 的
+  `count/collection` 展开尚未实现，引用时 fail-closed。
 
 ## CLI
 

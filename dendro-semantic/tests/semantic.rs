@@ -759,3 +759,222 @@ fields: { id: id, value: value }
     assert_eq!(err.code, "semantic_binding");
     assert_clean(&dir);
 }
+
+fn write_single_entity_model(dir: &Path, body: &str) {
+    write(
+        dir,
+        "model.yaml",
+        &format!(
+            r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{{ fields: [id], primary: true }}]
+fields:
+{body}
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields: {{ id: id }}
+"#
+        ),
+    );
+}
+
+#[test]
+fn validates_expression_schema_references_types_and_cycles() {
+    // Unknown op.
+    let dir = temp_dir("expr_unknown");
+    write_single_entity_model(
+        &dir,
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - id: x
+    type: integer
+    writable: false
+    derived: { op: mystery, args: [] }"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("unknown op must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("unsupported semantic expression op"), "{err}");
+    assert_clean(&dir);
+
+    // Bad arity.
+    let dir = temp_dir("expr_arity");
+    write_single_entity_model(
+        &dir,
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - id: x
+    type: integer
+    writable: false
+    derived:
+      op: add
+      args: [{ op: field, ref: "entity:t#id" }]"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("arity must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("expects 2"), "{err}");
+    assert_clean(&dir);
+
+    // Unknown field reference.
+    let dir = temp_dir("expr_ref");
+    write_single_entity_model(
+        &dir,
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - id: x
+    type: integer
+    writable: false
+    derived:
+      op: add
+      args:
+        - { op: field, ref: "entity:t#missing" }
+        - { op: literal, value: 1 }"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("unknown ref must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("does not resolve"), "{err}");
+    assert_clean(&dir);
+
+    // Coarse type mismatch: logical op over a numeric field.
+    let dir = temp_dir("expr_type");
+    write_single_entity_model(
+        &dir,
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - id: x
+    type: boolean
+    writable: false
+    derived:
+      op: and
+      args:
+        - { op: field, ref: "entity:t#id" }
+        - { op: literal, value: true }"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("type mismatch must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("expects boolean"), "{err}");
+    assert_clean(&dir);
+
+    // Cyclic derived expressions.
+    let dir = temp_dir("expr_cycle");
+    write_single_entity_model(
+        &dir,
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - id: a
+    type: integer
+    writable: false
+    derived: { op: field, ref: "entity:t#b" }
+  - id: b
+    type: integer
+    writable: false
+    derived: { op: field, ref: "entity:t#a" }"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("derived cycle must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("cyclic"), "{err}");
+    assert_clean(&dir);
+
+    // Cyclic Binding expr mappings.
+    let dir = temp_dir("binding_cycle");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: a, type: integer, nullable: false, writable: false }
+  - { id: b, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+  a:
+    expr: { op: field, ref: "entity:t#b" }
+  b:
+    expr: { op: field, ref: "entity:t#a" }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("binding cycle must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("cyclic"), "{err}");
+    assert_clean(&dir);
+
+    // Collection expressions are only allowed on aggregate-targeted views.
+    let dir = temp_dir("expr_collection");
+    write_single_entity_model(
+        &dir,
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - id: count_lines
+    type: integer
+    writable: false
+    derived:
+      op: count
+      input: { op: collection, ref: lines }"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("collection outside view must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("collection"), "{err}");
+    assert_clean(&dir);
+
+    // Valid derived boolean + Binding expr compile and resolve metadata.
+    let dir = temp_dir("expr_valid");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: amount, type: integer, nullable: false, writable: false }
+  - { id: doubled, type: integer, nullable: false, writable: false }
+  - id: big
+    type: boolean
+    writable: false
+    derived:
+      op: gt
+      args:
+        - { op: field, ref: "entity:t#amount" }
+        - { op: literal, value: 10 }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+  amount: amount
+  doubled:
+    expr:
+      op: add
+      args:
+        - { op: field, ref: "entity:t#amount" }
+        - { op: field, ref: "entity:t#amount" }
+"#,
+    );
+    let snapshot = compile_directory(&dir, "default").expect("valid expr model compiles");
+    let resolved = snapshot
+        .resolve_relation("t", Dialect::Pg)
+        .expect("resolve")
+        .expect("entity resolves");
+    assert!(resolved.column("doubled").expect("doubled").expr.is_some());
+    assert_eq!(resolved.column("doubled").expect("doubled").type_name, "integer");
+    assert!(resolved.column("big").expect("big").expr.is_some());
+    assert_eq!(resolved.column("big").expect("big").type_name, "boolean");
+    assert_clean(&dir);
+}
