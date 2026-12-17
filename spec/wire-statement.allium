@@ -97,3 +97,46 @@ rule AdvancedQueryCoverageIsComplete {
         and coverage.window = true and coverage.qualify = true and coverage.pivot = true
         and coverage.star_modifier = true
 }
+
+-- DuckDB non-query statement families: parsed into structured Stmt::Command
+-- envelopes (ordered Keyword/Identifier/Literal/Operator/Expression/Query parts)
+-- or extended Insert/Update/Delete fields; expressions and embedded queries are
+-- lowered to IR, never retained as raw SQL replay.
+entity StatementFamilyCoverage {
+    attach: Boolean
+    copy: Boolean
+    merge: Boolean
+    create_macro: Boolean
+    create_type: Boolean
+    create_sequence: Boolean
+    alter: Boolean
+    insert_by_name: Boolean
+    on_conflict: Boolean
+    returning: Boolean
+    show_describe_explain: Boolean
+    natural_join: Boolean
+}
+
+entity CommandEnvelope {
+    kind: String
+    part_count: Integer
+    expression_part_count: Integer
+    query_part_count: Integer
+    raw_sql_replay: Boolean
+}
+
+rule NonQueryStatementFamilyCoverageIsComplete {
+    when: coverage: StatementFamilyCoverage.created
+    ensures: coverage.attach = true and coverage.copy = true and coverage.merge = true
+        and coverage.create_macro = true and coverage.create_type = true
+        and coverage.create_sequence = true and coverage.alter = true
+        and coverage.insert_by_name = true and coverage.on_conflict = true
+        and coverage.returning = true and coverage.show_describe_explain = true
+        and coverage.natural_join = true
+}
+
+rule CommandEnvelopeIsStructured {
+    when: command: CommandEnvelope.created
+    ensures: command.kind != "" and command.part_count >= 1 and command.raw_sql_replay = false
+        and command.expression_part_count >= 0 and command.query_part_count >= 0
+}

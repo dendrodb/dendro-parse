@@ -68,6 +68,45 @@ pub enum Stmt {
     Rollback,
     Set { name: String, value: Option<Expr> },
     Show { name: String },
+    Command(CommandStatement),
+}
+
+/// Structured envelope for DuckDB DDL/utility statements that are not query
+/// plans (CREATE MACRO/TYPE/SEQUENCE/VIEW/INDEX/..., ALTER, DROP, ATTACH,
+/// DETACH, COPY, EXPORT/IMPORT, LOAD/INSTALL, USE, MERGE, SHOW/DESCRIBE/
+/// EXPLAIN/SUMMARIZE, SET/RESET, PRAGMA/CALL, etc.).
+///
+/// Statement parts preserve structure without storing raw SQL: keywords,
+/// identifiers, literals and operators remain ordered parts and every nested
+/// expression/query is lowered to IR (`Expr`/`Query`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommandStatement {
+    pub kind: String,
+    pub parts: Vec<CommandPart>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CommandPart {
+    Keyword(String),
+    Identifier(String),
+    Literal(String),
+    Operator(String),
+    Expression(Expr),
+    Query(Box<Query>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnConflictClause {
+    pub target: Vec<String>,
+    pub action: OnConflictAction,
+    pub assignments: Vec<(String, Expr)>,
+    pub where_expr: Option<Expr>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnConflictAction {
+    Nothing,
+    Update,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -245,6 +284,7 @@ pub enum JoinKind {
     Anti,
     Asof,
     Positional,
+    Natural,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -255,6 +295,10 @@ pub struct Insert {
     pub source: Option<Box<Query>>,
     pub default_values: bool,
     pub returning: Vec<SelectItem>,
+    pub by_name: bool,
+    pub or_replace: bool,
+    pub or_ignore: bool,
+    pub on_conflict: Option<OnConflictClause>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -262,6 +306,8 @@ pub struct Update {
     pub table: String,
     pub alias: Option<String>,
     pub assignments: Vec<(String, Expr)>,
+    pub tuple_assignments: Vec<(Vec<String>, Expr)>,
+    pub from: Option<TableRef>,
     pub filter: Option<Expr>,
     pub returning: Vec<SelectItem>,
 }
@@ -270,6 +316,7 @@ pub struct Update {
 pub struct Delete {
     pub table: String,
     pub alias: Option<String>,
+    pub using: Vec<TableRef>,
     pub filter: Option<Expr>,
     pub returning: Vec<SelectItem>,
 }
@@ -1395,6 +1442,10 @@ impl IrBuilder {
                     source,
                     default_values: insert.default_values,
                     returning,
+                    by_name: false,
+                    or_replace: false,
+                    or_ignore: false,
+                    on_conflict: None,
                 })
             }
             raw::Stmt::Update(update) => {
@@ -1411,6 +1462,8 @@ impl IrBuilder {
                     table: update.table,
                     alias: update.alias,
                     assignments,
+                    tuple_assignments: Vec::new(),
+                    from: None,
                     filter,
                     returning,
                 })
@@ -1424,6 +1477,7 @@ impl IrBuilder {
                 Stmt::Delete(Delete {
                     table: delete.table,
                     alias: delete.alias,
+                    using: Vec::new(),
                     filter,
                     returning,
                 })
@@ -1464,6 +1518,7 @@ impl IrBuilder {
                 },
             },
             raw::Stmt::Show { name } => Stmt::Show { name },
+            raw::Stmt::Command(_) => unreachable!("raw frontends never emit commands"),
         })
     }
 }
@@ -1479,6 +1534,7 @@ fn map_join_kind(kind: raw::JoinKind) -> JoinKind {
         raw::JoinKind::Anti => JoinKind::Anti,
         raw::JoinKind::Asof => JoinKind::Asof,
         raw::JoinKind::Positional => JoinKind::Positional,
+        raw::JoinKind::Natural => JoinKind::Natural,
     }
 }
 

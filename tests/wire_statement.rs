@@ -591,12 +591,165 @@ fn unsupported_constructs_fail_closed() {
         ("SELECT * FROM t UNION SELECT * FROM u", Dialect::Pg),
         ("SELECT * FROM t UNION SELECT * FROM u", Dialect::Mysql),
         ("SELECT * FROM (SELECT 1) AS s", Dialect::Pg),
-        ("MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE", Dialect::Duckdb),
     ] {
         let err = parse_statements(sql, dialect).unwrap_err();
         assert!(
             matches!(err, dendro_parse::ParseError::Unsupported { .. }),
             "{sql}: {err}"
         );
+    }
+}
+
+#[test]
+fn duckdb_non_query_statement_families_are_structured() {
+    let statements = [
+        "ATTACH 'file.db' AS db (READ_ONLY)",
+        "DETACH db",
+        "COPY t TO 'out.csv' (FORMAT CSV, HEADER true, DELIMITER ',')",
+        "COPY (SELECT * FROM t) TO 'out.parquet' (FORMAT PARQUET, COMPRESSION ZSTD)",
+        "EXPORT DATABASE 'dir' (FORMAT PARQUET, COMPRESSION ZSTD)",
+        "IMPORT DATABASE 'dir'",
+        "LOAD httpfs",
+        "INSTALL httpfs",
+        "MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN UPDATE SET a = u.a WHEN NOT MATCHED THEN INSERT VALUES (u.id, u.a)",
+        "CREATE OR REPLACE TEMP TABLE IF NOT EXISTS t (a INTEGER PRIMARY KEY, b VARCHAR DEFAULT 'x', c INTEGER GENERATED ALWAYS AS (a + 1) STORED)",
+        "CREATE TABLE t AS SELECT * FROM u",
+        "CREATE TABLE t (a INT, b INT, PRIMARY KEY (a), UNIQUE (b), CHECK (a > 0), FOREIGN KEY (b) REFERENCES u(id))",
+        "CREATE TABLE t (a STRUCT(x INT, y VARCHAR), b MAP(VARCHAR, INT), c INT[], d DECIMAL(10, 2), e TIMESTAMP WITH TIME ZONE)",
+        "CREATE VIEW v AS SELECT * FROM t",
+        "CREATE OR REPLACE VIEW v (a, b) AS SELECT 1, 2",
+        "CREATE SEQUENCE s START 1 INCREMENT 1 MINVALUE 1 MAXVALUE 10 CYCLE",
+        "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')",
+        "CREATE TYPE mystruct AS STRUCT(a INT, b VARCHAR)",
+        "CREATE MACRO add_one(x) AS x + 1",
+        "CREATE MACRO add(a, b := 1) AS a + b",
+        "CREATE MACRO tm(x) AS TABLE SELECT x",
+        "CREATE INDEX idx ON t (a, b DESC)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx ON t (a)",
+        "CREATE SCHEMA IF NOT EXISTS s",
+        "CREATE SECRET s (TYPE S3, KEY_ID 'k', SECRET 's')",
+        "CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW INSERT INTO u VALUES (1)",
+        "ALTER TABLE t ADD COLUMN c INT DEFAULT 0",
+        "ALTER TABLE t DROP COLUMN c",
+        "ALTER TABLE t RENAME COLUMN a TO b",
+        "ALTER TABLE t ALTER COLUMN a SET DEFAULT 1",
+        "ALTER TABLE t ALTER COLUMN a TYPE BIGINT USING a::BIGINT",
+        "ALTER VIEW v RENAME TO v2",
+        "ALTER SEQUENCE s RENAME TO s2",
+        "DROP TABLE IF EXISTS t CASCADE",
+        "DROP VIEW v",
+        "DROP SCHEMA s CASCADE",
+        "DROP INDEX idx",
+        "DROP SEQUENCE s",
+        "DROP TYPE mood",
+        "DROP TRIGGER tr ON t",
+        "TRUNCATE t",
+        "INSERT INTO t BY NAME SELECT * FROM u",
+        "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET b = excluded.b WHERE t.a > 0 RETURNING a",
+        "INSERT OR REPLACE INTO t VALUES (1, 2)",
+        "UPDATE t SET (a, b) = (SELECT x, y FROM u) FROM u WHERE t.id = u.id",
+        "DELETE FROM t USING u WHERE t.id = u.id RETURNING *",
+        "SET threads = 4",
+        "SET VARIABLE x = 42",
+        "RESET threads",
+        "PRAGMA table_info('t')",
+        "PRAGMA version",
+        "CALL pragma_version()",
+        "DESCRIBE SELECT * FROM t",
+        "SHOW TABLES",
+        "SHOW ALL TABLES",
+        "SHOW DATABASES",
+        "SHOW t",
+        "SUMMARIZE SELECT * FROM t",
+        "EXPLAIN SELECT * FROM t",
+        "EXPLAIN ANALYZE SELECT * FROM t",
+        "EXPLAIN (FORMAT JSON) SELECT * FROM t",
+        "PREPARE p AS SELECT * FROM t WHERE a = $1",
+        "EXECUTE p(1)",
+        "DEALLOCATE p",
+        "START TRANSACTION READ ONLY",
+        "USE memory",
+        "USE db.schema",
+        "CHECKPOINT",
+        "VACUUM",
+        "ANALYZE t",
+        "COMMENT ON TABLE t IS 'hello'",
+        "CREATE SECURE VIEW v2 AS SELECT * FROM t",
+        "SET GLOBAL threads = 2",
+        "SET SESSION threads TO 2",
+        "SET LOCAL threads = 2",
+        "SET TIME ZONE 'UTC'",
+    ];
+    for sql in statements {
+        let script = parse_statements(sql, Dialect::Duckdb)
+            .unwrap_or_else(|err| panic!("DuckDB statement should normalize `{sql}`: {err}"));
+        assert_std_ir(&script);
+        assert!(
+            !script.statements.is_empty(),
+            "statement produced no AST nodes: {sql}"
+        );
+    }
+
+    // Spot-check structured fields for DuckDB DML extensions and Commands.
+    let script = parse_statements(
+        "INSERT INTO t BY NAME SELECT * FROM u",
+        Dialect::Duckdb,
+    )
+    .expect("insert by name");
+    match &script.statements[0] {
+        Stmt::Insert(insert) => {
+            assert!(insert.by_name);
+            assert!(insert.source.is_some());
+        }
+        other => panic!("expected insert, got {other:?}"),
+    }
+
+    let script = parse_statements(
+        "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET b = excluded.b WHERE t.a > 0 RETURNING a",
+        Dialect::Duckdb,
+    )
+    .expect("on conflict");
+    match &script.statements[0] {
+        Stmt::Insert(insert) => {
+            let conflict = insert.on_conflict.as_ref().expect("conflict clause");
+            assert_eq!(conflict.action, dendro_parse::statement::OnConflictAction::Update);
+            assert_eq!(conflict.target, vec!["a".to_string()]);
+            assert_eq!(conflict.assignments.len(), 1);
+            assert!(conflict.where_expr.is_some());
+            assert_eq!(insert.returning.len(), 1);
+        }
+        other => panic!("expected insert, got {other:?}"),
+    }
+
+    let script = parse_statements(
+        "DELETE FROM t USING u WHERE t.id = u.id RETURNING *",
+        Dialect::Duckdb,
+    )
+    .expect("delete using");
+    match &script.statements[0] {
+        Stmt::Delete(delete) => {
+            assert_eq!(delete.using.len(), 1);
+            assert!(delete.filter.is_some());
+            assert_eq!(delete.returning.len(), 1);
+        }
+        other => panic!("expected delete, got {other:?}"),
+    }
+
+    for (sql, expected) in [
+        ("ATTACH 'file.db' AS db", "ATTACH"),
+        ("COPY t TO 'out.csv'", "COPY"),
+        ("MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE", "MERGE"),
+        ("CREATE MACRO add_one(x) AS x + 1", "CREATE MACRO"),
+        ("CREATE TYPE mood AS ENUM ('sad')", "CREATE TYPE"),
+        ("CREATE SEQUENCE s", "CREATE SEQUENCE"),
+        ("ALTER TABLE t ADD COLUMN c INT", "ALTER TABLE"),
+        ("SHOW TABLES", "SHOW"),
+        ("EXPLAIN SELECT 1", "EXPLAIN"),
+    ] {
+        let script = parse_statements(sql, Dialect::Duckdb).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        match &script.statements[0] {
+            Stmt::Command(command) => assert_eq!(command.kind, expected, "{sql}"),
+            other => panic!("expected command for {sql}, got {other:?}"),
+        }
     }
 }

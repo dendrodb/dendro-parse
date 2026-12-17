@@ -32,9 +32,16 @@ DuckDB 扩展语义：`EXCLUDE/EXCEPT`/`REPLACE`/`RENAME`、`PIVOT`/`UNPIVOT`、
 `LIMIT … PERCENT`、`TRY_CAST`、`INTERVAL`/list/struct/map、窗口
 （partition/order/frame/named window）、CTE（含递归）、子查询（标量/EXISTS/IN/
 FROM 派生表）与集合运算（UNION/INTERSECT/EXCEPT，含 ALL/BY NAME）。
+`NATURAL`/`SEMI`/`ANTI`/`ASOF`/`POSITIONAL` 连接类型、`INSERT … BY NAME`、
+`ON CONFLICT`、`RETURNING`，以及 `UPDATE … FROM`、`DELETE … USING`、元组赋值。
+DuckDB 专用 DDL/DML/utility 语句族（`ATTACH`、`COPY`、`MERGE`、
+`CREATE MACRO/TYPE/SEQUENCE`、`ALTER`、`SHOW`/`DESCRIBE`/`EXPLAIN` 等）
+映射为结构化 `Stmt::Command(CommandStatement)` 信封：有序
+`Keyword`/`Identifier`/`Literal`/`Operator`/`Expression`/`Query` 部件保留语句
+结构，所有表达式与内嵌查询落入 IR SSA，不做 raw SQL 字符串回放。
 SQLite 直连与 DuckDB 共用该前端，CTE/子查询/集合运算/窗口具备同等覆盖。
-尚未覆盖的语句族（DuckDB 专用 DDL/DML/utility）显式 `Unsupported`（`0A000`），
-不静默降级。契约见 `spec/wire-statement.allium`。
+无法结构化或语义未覆盖的构造显式 `Unsupported`（`0A000`），不静默降级。
+契约见 `spec/wire-statement.allium`。
 
 ## DuckDB / SLT(Duck) 桥接
 

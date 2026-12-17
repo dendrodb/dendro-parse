@@ -16,9 +16,10 @@ use crate::error::ParseError;
 use crate::span::Span;
 
 use super::{
-    Cte, Dialect, FrameBound, IrBuilder, JoinKind, OrderItem, PivotClause, Query, Script,
-    SelectItem, SetOpBranch, SetOpKind, Stmt, TableRef, UnpivotClause, WindowDef, WindowFrame,
-    WindowFrameExclude, WindowFrameMode,
+    CommandPart, CommandStatement, Cte, Delete, Dialect, FrameBound, Insert, IrBuilder,
+    JoinKind, OnConflictAction, OnConflictClause, OrderItem, PivotClause, Query, Script,
+    SelectItem, SetOpBranch, SetOpKind, Stmt, TableRef, UnpivotClause, Update, WindowDef,
+    WindowFrame, WindowFrameExclude, WindowFrameMode,
 };
 
 struct Tree<'a> {
@@ -240,18 +241,52 @@ pub(super) fn parse_script(sql: &str) -> Result<Script, ParseError> {
         let name = parser.tree.name(child).unwrap_or("");
         match name {
             "SelectStatement" => {
-                let query = parser.parse_select_statement(child)?;
-                statements_out.push(Stmt::Query(query));
+                if let Some(describe) = parser.tree.descendant(child, "DescribeStatement") {
+                    let kind = parser.command_kind(describe, "DescribeStatement");
+                    let mut parts = Vec::new();
+                    parser.collect_command_parts(describe, &mut parts)?;
+                    statements_out.push(Stmt::Command(CommandStatement { kind, parts }));
+                } else {
+                    let query = parser.parse_select_statement(child)?;
+                    statements_out.push(Stmt::Query(query));
+                }
             }
             "ValuesClause" => {
                 let query = parser.parse_values_query(child)?;
                 statements_out.push(Stmt::Query(query));
             }
+            "InsertStatement" => {
+                statements_out.push(Stmt::Insert(parser.parse_insert_statement(child)?));
+            }
+            "UpdateStatement" => {
+                statements_out.push(Stmt::Update(parser.parse_update_statement(child)?));
+            }
+            "DeleteStatement" => {
+                statements_out.push(Stmt::Delete(parser.parse_delete_statement(child)?));
+            }
+            "TransactionStatement" => {
+                let text = parser.tree.text(child).to_ascii_uppercase();
+                if text.starts_with("COMMIT") || text.starts_with("END") {
+                    statements_out.push(Stmt::Commit);
+                } else if text.starts_with("ROLLBACK") || text.starts_with("ABORT") {
+                    statements_out.push(Stmt::Rollback);
+                } else {
+                    statements_out.push(Stmt::Begin);
+                }
+            }
+            "TruncateStatement" => {
+                let name = parser
+                    .tree
+                    .descendant(child, "BaseTableName")
+                    .map(|n| parser.tree.scalar_name(n))
+                    .unwrap_or_default();
+                statements_out.push(Stmt::Truncate { names: vec![name] });
+            }
             other => {
-                return Err(ParseError::unsupported(
-                    Span::START,
-                    format!("DuckDB statement `{other}` is not normalized in the DuckDB extension path"),
-                ))
+                let kind = parser.command_kind(child, other);
+                let mut parts = Vec::new();
+                parser.collect_command_parts(child, &mut parts)?;
+                statements_out.push(Stmt::Command(CommandStatement { kind, parts }));
             }
         }
     }
@@ -293,6 +328,409 @@ impl<'a> Parser<'a> {
             set_ops: Vec::new(),
             values: None,
         }
+    }
+
+    fn command_kind(&self, id: usize, rule: &str) -> String {
+        let tokens: Vec<String> = self
+            .tree
+            .tokens(id)
+            .into_iter()
+            .map(|t| t.to_ascii_uppercase())
+            .collect();
+        let after = |keyword: &str| -> Option<String> {
+            let pos = tokens.iter().position(|t| t == keyword)?;
+            tokens[pos + 1..]
+                .iter()
+                .find(|t| {
+                    !matches!(
+                        t.as_str(),
+                        "OR" | "REPLACE" | "TEMP" | "TEMPORARY" | "PERSISTENT" | "UNIQUE"
+                            | "SECURE" | "DATABASE" | "IF" | "NOT" | "EXISTS" | "FORCE"
+                    )
+                })
+                .cloned()
+        };
+        match rule {
+            "CreateStatement" => format!(
+                "CREATE {}",
+                tokens
+                    .iter()
+                    .skip_while(|t| *t == "CREATE")
+                    .find(|t| {
+                        matches!(
+                            t.as_str(),
+                            "TABLE" | "VIEW" | "INDEX" | "SEQUENCE" | "TYPE" | "MACRO"
+                                | "SCHEMA" | "SECRET" | "TRIGGER" | "EXTENSION" | "FUNCTION"
+                        )
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| "OBJECT".to_string())
+            ),
+            "AlterStatement" => format!("ALTER {}", after("ALTER").unwrap_or_else(|| "OBJECT".to_string())),
+            "DropStatement" => format!("DROP {}", after("DROP").unwrap_or_else(|| "OBJECT".to_string())),
+            "DescribeStatement" => tokens
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "DESCRIBE".to_string()),
+            "TransactionStatement" => tokens
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "TRANSACTION".to_string()),
+            "CopyStatement" => "COPY".to_string(),
+            "ExportStatement" => "EXPORT DATABASE".to_string(),
+            "ImportStatement" => "IMPORT DATABASE".to_string(),
+            "AttachStatement" => "ATTACH".to_string(),
+            "DetachStatement" => "DETACH".to_string(),
+            "LoadStatement" => "LOAD".to_string(),
+            "InstallStatement" => "INSTALL".to_string(),
+            "UseStatement" => "USE".to_string(),
+            "CallStatement" => "CALL".to_string(),
+            "PragmaStatement" => "PRAGMA".to_string(),
+            "CheckpointStatement" => "CHECKPOINT".to_string(),
+            "VacuumStatement" => "VACUUM".to_string(),
+            "AnalyzeStatement" => "ANALYZE".to_string(),
+            "CommentStatement" => "COMMENT".to_string(),
+            "PrepareStatement" => "PREPARE".to_string(),
+            "ExecuteStatement" => "EXECUTE".to_string(),
+            "DeallocateStatement" => "DEALLOCATE".to_string(),
+            "ExplainStatement" => "EXPLAIN".to_string(),
+            "SetStatement" => "SET".to_string(),
+            "ResetStatement" => "RESET".to_string(),
+            "MergeIntoStatement" => "MERGE".to_string(),
+            "UpdateExtensionsStatement" => "UPDATE EXTENSIONS".to_string(),
+            "CreateExtensionRepositoryStmt" | "CreateExtensionRepositoryFromHostStmt" => {
+                "CREATE EXTENSION REPOSITORY".to_string()
+            }
+            "DropExtensionRepositoryStmt" => "DROP EXTENSION REPOSITORY".to_string(),
+            other => format!("DUCKDB {}", other.to_ascii_uppercase()),
+        }
+    }
+
+    fn token_part(token_type: TokenType, text: &str) -> CommandPart {
+        match token_type {
+            TokenType::Keyword => CommandPart::Keyword(text.to_string()),
+            TokenType::Identifier => CommandPart::Identifier(text.to_string()),
+            TokenType::NumberLiteral | TokenType::StringLiteral => {
+                CommandPart::Literal(text.to_string())
+            }
+            TokenType::Operator | TokenType::Terminator => CommandPart::Operator(text.to_string()),
+            _ => CommandPart::Literal(text.to_string()),
+        }
+    }
+
+    fn collect_raw_token_parts(&self, id: usize, parts: &mut Vec<CommandPart>) {
+        let node = self.tree.node(id);
+        match node.kind {
+            NodeKind::Rule
+            | NodeKind::Sequence
+            | NodeKind::Choice
+            | NodeKind::Optional
+            | NodeKind::Repeat
+            | NodeKind::OptionalRepeat => {
+                for &child in &node.children {
+                    self.collect_raw_token_parts(child, parts);
+                }
+            }
+            NodeKind::Literal | NodeKind::Atom => {
+                let tokens = &self.tree.tree.tokens;
+                let begin = node.begin_tok.min(tokens.len());
+                let end = node.end_tok.min(tokens.len());
+                for token in &tokens[begin..end] {
+                    if token.token_type == TokenType::EndOfInput || token.text.is_empty() {
+                        continue;
+                    }
+                    parts.push(Self::token_part(token.token_type, &token.text));
+                }
+            }
+        }
+    }
+
+    fn collect_command_parts(
+        &mut self,
+        id: usize,
+        parts: &mut Vec<CommandPart>,
+    ) -> Result<(), ParseError> {
+        let node = self.tree.node(id);
+        if node.kind == NodeKind::Rule {
+            let name = self.tree.name(id).unwrap_or("");
+            if name == "Expression" {
+                match self.parse_expr(id) {
+                    Ok(expr) => {
+                        parts.push(CommandPart::Expression(expr));
+                        return Ok(());
+                    }
+                    Err(_) => {
+                        self.collect_raw_token_parts(id, parts);
+                        return Ok(());
+                    }
+                }
+            }
+            if name == "SelectStatementInternal" || name == "SelectStatement" {
+                match self.parse_select_internal(if name == "SelectStatement" {
+                    self.tree
+                        .child_named(id, "SelectStatementInternal")
+                        .unwrap_or(id)
+                } else {
+                    id
+                }) {
+                    Ok(query) => {
+                        parts.push(CommandPart::Query(Box::new(query)));
+                        return Ok(());
+                    }
+                    Err(_) => {
+                        self.collect_raw_token_parts(id, parts);
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        match node.kind {
+            NodeKind::Rule
+            | NodeKind::Sequence
+            | NodeKind::Choice
+            | NodeKind::Optional
+            | NodeKind::Repeat
+            | NodeKind::OptionalRepeat => {
+                for &child in &node.children {
+                    self.collect_command_parts(child, parts)?;
+                }
+            }
+            NodeKind::Literal | NodeKind::Atom => {
+                let tokens = &self.tree.tree.tokens;
+                let begin = node.begin_tok.min(tokens.len());
+                let end = node.end_tok.min(tokens.len());
+                for token in &tokens[begin..end] {
+                    if token.token_type == TokenType::EndOfInput || token.text.is_empty() {
+                        continue;
+                    }
+                    parts.push(Self::token_part(token.token_type, &token.text));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_returning(&mut self, id: usize) -> Result<Vec<SelectItem>, ParseError> {
+        let Some(returning) = self.tree.child_named(id, "ReturningClause") else {
+            return Ok(Vec::new());
+        };
+        let Some(targets) = self.tree.child_named(returning, "TargetList") else {
+            return Ok(Vec::new());
+        };
+        self.parse_target_list(targets)
+    }
+
+    fn parse_update_set_list(
+        &mut self,
+        id: usize,
+        assignments: &mut Vec<(String, super::Expr)>,
+        tuple_assignments: &mut Vec<(Vec<String>, super::Expr)>,
+    ) -> Result<(), ParseError> {
+        for clause in self.tree.children_named(id, "UpdateSetClause") {
+            let child = self
+                .tree
+                .children(clause)
+                .into_iter()
+                .next()
+                .unwrap_or(clause);
+            match self.tree.name(child) {
+                Some("UpdateSetElement") => {
+                    let target = self
+                        .tree
+                        .child_named(child, "UpdateSetColumnTarget")
+                        .map(|n| self.tree.scalar_name(n))
+                        .unwrap_or_default();
+                    if let Some(expr) = self.find_expression(child) {
+                        assignments.push((target, self.parse_expr(expr)?));
+                    }
+                }
+                Some("UpdateSetTuple") => {
+                    let columns = self
+                        .tree
+                        .descendants_list(child, "ColumnName")
+                        .into_iter()
+                        .map(|n| self.tree.scalar_name(n))
+                        .collect::<Vec<_>>();
+                    if let Some(expr) = self.find_expression(child) {
+                        tuple_assignments.push((columns, self.parse_expr(expr)?));
+                    }
+                }
+                other => {
+                    // Fallback: parse direct UpdateSetColumnTarget/Expression.
+                    if let (Some(target), Some(expr)) = (
+                        self.tree.descendant(child, "UpdateSetColumnTarget"),
+                        self.find_expression(child),
+                    ) {
+                        assignments.push((self.tree.scalar_name(target), self.parse_expr(expr)?));
+                    } else if let Some(expr) = self.find_expression(child) {
+                        let _ = other;
+                        assignments.push((String::new(), self.parse_expr(expr)?));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_insert_statement(&mut self, id: usize) -> Result<Insert, ParseError> {
+        let text = self.tree.text(id).to_ascii_uppercase();
+        let table = self
+            .tree
+            .descendant(id, "BaseTableName")
+            .map(|n| self.tree.scalar_name(n))
+            .ok_or_else(|| ParseError::unsupported(Span::START, "INSERT target missing"))?;
+        let columns = self
+            .tree
+            .descendant(id, "InsertColumnList")
+            .map(|list| {
+                self.tree
+                    .descendants_list(list, "ColId")
+                    .into_iter()
+                    .map(|n| self.tree.identifier(n))
+                    .collect::<Vec<_>>()
+            });
+        let mut rows = Vec::new();
+        let mut source = None;
+        let default_values = text.contains("DEFAULT VALUES");
+        if let Some(internal) = self.tree.descendant(id, "SelectStatementInternal") {
+            let query = self.parse_select_internal(internal)?;
+            if let Some(values) = query.values.clone() {
+                rows = values;
+            } else {
+                source = Some(Box::new(query));
+            }
+        }
+        let returning = self.parse_returning(id)?;
+        let on_conflict = self.parse_on_conflict(id)?;
+        Ok(Insert {
+            table,
+            columns,
+            rows,
+            source,
+            default_values,
+            returning,
+            by_name: text.contains("BY NAME"),
+            or_replace: text.contains("OR REPLACE"),
+            or_ignore: text.contains("OR IGNORE"),
+            on_conflict,
+        })
+    }
+
+    fn parse_on_conflict(&mut self, id: usize) -> Result<Option<OnConflictClause>, ParseError> {
+        let Some(clause) = self.tree.descendant(id, "OnConflictClause") else {
+            return Ok(None);
+        };
+        let target = self
+            .tree
+            .descendant(clause, "ColumnIdList")
+            .map(|list| {
+                let text = self.tree.text(list);
+                let trimmed = text.trim();
+                let inner = trimmed
+                    .strip_prefix('(')
+                    .and_then(|s| s.strip_suffix(')'))
+                    .unwrap_or(trimmed);
+                inner
+                    .split(',')
+                    .map(|part| unquote_identifier(part.trim()))
+                    .filter(|p| !p.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let update = self.tree.descendant(clause, "OnConflictUpdate");
+        let (action, assignments, where_expr) = if let Some(update) = update {
+            let mut assignments = Vec::new();
+            let mut tuple_assignments = Vec::new();
+            if let Some(list) = self.tree.child_named(update, "UpdateSetClauseList") {
+                self.parse_update_set_list(list, &mut assignments, &mut tuple_assignments)?;
+            }
+            let where_expr = self
+                .tree
+                .child_named(update, "WhereClause")
+                .and_then(|w| self.tree.child_named(w, "Expression"))
+                .map(|e| self.parse_expr(e))
+                .transpose()?;
+            (OnConflictAction::Update, assignments, where_expr)
+        } else {
+            (OnConflictAction::Nothing, Vec::new(), None)
+        };
+        Ok(Some(OnConflictClause {
+            target,
+            action,
+            assignments,
+            where_expr,
+        }))
+    }
+
+    fn parse_update_statement(&mut self, id: usize) -> Result<Update, ParseError> {
+        let target = self
+            .tree
+            .descendant(id, "BaseTableName")
+            .map(|n| self.tree.scalar_name(n))
+            .ok_or_else(|| ParseError::unsupported(Span::START, "UPDATE target missing"))?;
+        let alias = self
+            .tree
+            .descendant(id, "UpdateAlias")
+            .map(|n| self.tree.identifier(n));
+        let mut assignments = Vec::new();
+        let mut tuple_assignments = Vec::new();
+        if let Some(list) = self.tree.descendant(id, "UpdateSetClauseList") {
+            self.parse_update_set_list(list, &mut assignments, &mut tuple_assignments)?;
+        }
+        let from = match self.tree.child_named(id, "FromClause") {
+            Some(from) => self.parse_from_clause(from)?,
+            None => None,
+        };
+        let filter = self
+            .tree
+            .child_named(id, "WhereClause")
+            .and_then(|w| self.tree.child_named(w, "Expression"))
+            .map(|e| self.parse_expr(e))
+            .transpose()?;
+        let returning = self.parse_returning(id)?;
+        Ok(Update {
+            table: target,
+            alias,
+            assignments,
+            tuple_assignments,
+            from,
+            filter,
+            returning,
+        })
+    }
+
+    fn parse_delete_statement(&mut self, id: usize) -> Result<Delete, ParseError> {
+        let target = self
+            .tree
+            .descendant(id, "BaseTableName")
+            .map(|n| self.tree.scalar_name(n))
+            .ok_or_else(|| ParseError::unsupported(Span::START, "DELETE target missing"))?;
+        let alias = self
+            .tree
+            .descendant(id, "TargetOptAlias")
+            .and_then(|n| self.tree.child_named(n, "TargetAlias"))
+            .map(|a| self.tree.alias_info(a).0)
+            .unwrap_or(None);
+        let mut using = Vec::new();
+        if let Some(using_clause) = self.tree.child_named(id, "DeleteUsingClause") {
+            for table in self.tree.children_named(using_clause, "TableRef") {
+                using.push(self.parse_table_ref(table)?);
+            }
+        }
+        let filter = self
+            .tree
+            .child_named(id, "WhereClause")
+            .and_then(|w| self.tree.child_named(w, "Expression"))
+            .map(|e| self.parse_expr(e))
+            .transpose()?;
+        let returning = self.parse_returning(id)?;
+        Ok(Delete {
+            table: target,
+            alias,
+            using,
+            filter,
+            returning,
+        })
     }
 
     fn parse_select_statement(&mut self, id: usize) -> Result<Query, ParseError> {
@@ -920,9 +1358,14 @@ impl<'a> Parser<'a> {
                     .child_named(clause, "JoinType")
                     .map(|n| self.tree.text(n).to_ascii_uppercase())
                     .unwrap_or_default();
-                let join_kind = if kind_text.contains("ASOF")
+                let clause_text = self.tree.text(clause).to_ascii_uppercase();
+                let join_kind = if clause_text.contains("NATURAL") {
+                    // Preserve NATURAL as an explicit join kind; do not
+                    // silently degrade it to INNER.
+                    JoinKind::Natural
+                } else if kind_text.contains("ASOF")
                     || self.tree.child_named(clause, "Asof").is_some()
-                    || self.tree.text(clause).to_ascii_uppercase().contains("ASOF")
+                    || clause_text.contains("ASOF")
                 {
                     JoinKind::Asof
                 } else if kind_text.contains("SEMI") {
@@ -954,7 +1397,7 @@ impl<'a> Parser<'a> {
                 let kind = if prefix.contains("POSITIONAL") {
                     JoinKind::Positional
                 } else if prefix.contains("NATURAL") {
-                    return self.unsupported("NATURAL JOIN is not normalized");
+                    JoinKind::Natural
                 } else {
                     JoinKind::Cross
                 };

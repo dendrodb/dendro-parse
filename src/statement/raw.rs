@@ -34,6 +34,7 @@ pub enum Stmt {
     Rollback,
     Set { name: String, value: Option<Expr> },
     Show { name: String },
+    Command(()),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -211,6 +212,7 @@ pub enum JoinKind {
     Anti,
     Asof,
     Positional,
+    Natural,
 }
 
 #[derive(Clone, Debug, PartialEq)]
