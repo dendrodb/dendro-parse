@@ -472,7 +472,7 @@ mod tests {
         let ctx = RewriteContext::with_semantic(&meta, &provider);
 
         let (pg_module, pg_root) =
-            crate::lowering::pg::lower_pg("SELECT order_no FROM sales_order", Some(ctx))
+            crate::lowering::pg::lower_pg("SELECT order_no FROM sales_order", Some(ctx), Dialect::Pg)
                 .expect("pg semantic resolution");
         dendro_ir::verify(&pg_module).expect("pg verified");
         let pg_sql = crate::emit_ir::emit_sql(&pg_module, pg_root, Dialect::Pg).expect("emit pg");
@@ -480,7 +480,7 @@ mod tests {
         assert!(pg_sql.contains("FROM orders AS sales_order"), "pg: {pg_sql}");
 
         let (my_module, my_root) =
-            crate::lowering::my::lower_my("SELECT order_no FROM sales_order", Some(ctx))
+            crate::lowering::my::lower_my("SELECT order_no FROM sales_order", Some(ctx), Dialect::Mysql)
                 .expect("mysql semantic resolution");
         dendro_ir::verify(&my_module).expect("my verified");
         let my_sql = crate::emit_ir::emit_sql(&my_module, my_root, Dialect::Mysql).expect("emit mysql");

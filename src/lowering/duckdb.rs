@@ -16,6 +16,7 @@
 
 use std::collections::BTreeSet;
 
+use dendro_ir::channel::Dialect;
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::{Attr, BlockId, Module, Type, ValueId, ValueDef};
 use dendro_peg_rust_parser::{
@@ -44,7 +45,7 @@ fn put_int(attrs: &mut Attrs, key: &str, value: i64) {
 /// (preserving `std.*` for standard SQL), then falls back to the DuckDB parse
 /// tree bridge, then to the SQLite-superset parse tree bridge.
 pub fn parse_duckdb_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
-    parse_duckdb_inner(sql, None)
+    parse_duckdb_inner(sql, None, Dialect::Duckdb)
 }
 
 /// Internal lowering entry with optional context: SQLite-compatible statements
@@ -53,11 +54,9 @@ pub fn parse_duckdb_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
 pub(crate) fn parse_duckdb_inner(
     sql: &str,
     context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
 ) -> Result<(Module, ValueId), String> {
-    let sqlite_result = match context {
-        Some(context) => super::sqlite::parse_sqlite_to_ssa_with_context(sql, context),
-        None => super::sqlite::parse_sqlite_to_ssa(sql),
-    };
+    let sqlite_result = super::sqlite::lower_sqlite(sql, context, target_dialect);
     let sqlite_err = match sqlite_result {
         Ok(result) => return Ok(result),
         Err(err) => err,

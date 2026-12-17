@@ -6,7 +6,8 @@ use dendro_ir::meta::{
 use dendro_ir::observe::{InMemoryObservability, RelationObservation, RewriteContext};
 use dendro_ir::verify;
 use dendro_parse::meta::ObservabilityCapabilities;
-use dendro_parse::sqlite::parse_sqlite_to_ssa_with_context;
+use dendro_ir::channel::Dialect;
+use dendro_parse::parse_to_ssa;
 
 fn catalog() -> InMemoryCatalog {
     let mut cat = InMemoryCatalog::new(true);
@@ -61,25 +62,31 @@ fn rewrite_context_carries_observability_into_lowering() {
         Some(1000)
     );
 
-    let (module, _root) = parse_sqlite_to_ssa_with_context(
+    let parsed = parse_to_ssa(
         "SELECT DISTINCT id FROM users",
-        &ctx,
+        Dialect::Sqlite,
+        Dialect::Sqlite,
+        Some(&ctx),
     )
     .expect("lowering with rewrite context");
-    verify(&module).expect("deferred module verifies");
+    assert_eq!(parsed.input_dialect, Dialect::Sqlite);
+    assert_eq!(parsed.output_dialect, Dialect::Sqlite);
+    verify(&parsed.module).expect("deferred module verifies");
     assert!(
-        !module.ops.iter().any(|op| op.name == "std.distinct"),
+        !parsed.module.ops.iter().any(|op| op.name == "std.distinct"),
         "PK-covered DISTINCT rewrite still applies with observability context"
     );
 
     let plain = RewriteContext::new(&meta);
     assert!(!plain.capabilities().runtime_relation_stats);
     assert!(!plain.stats_stale(&ObjectName::simple("users"), 1000, 0.1));
-    let (module, _root) = parse_sqlite_to_ssa_with_context(
+    let parsed = parse_to_ssa(
         "SELECT DISTINCT id FROM users",
-        &plain,
+        Dialect::Sqlite,
+        Dialect::Sqlite,
+        Some(&plain),
     )
     .expect("lowering with metadata-only context");
-    verify(&module).expect("deferred module verifies");
-    assert!(!module.ops.iter().any(|op| op.name == "std.distinct"));
+    verify(&parsed.module).expect("deferred module verifies");
+    assert!(!parsed.module.ops.iter().any(|op| op.name == "std.distinct"));
 }

@@ -93,7 +93,7 @@ fn malformed(expr: &Expr, what: &str) -> String {
 /// module.  Any unsupported construct returns `Err` with the reason and the
 /// source span.
 pub fn parse_sqlite_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
-    lower_sqlite(sql, None)
+    lower_sqlite(sql, None, Dialect::Sqlite)
 }
 
 /// 元数据驱动版本（C2=B / C4）：在 lowering 阶段据 `MetaProvider` 的
@@ -104,21 +104,23 @@ pub fn parse_sqlite_to_ssa_with_meta(
     meta: &dyn MetaProvider,
 ) -> Result<(Module, ValueId), String> {
     let context = RewriteContext::new(meta);
-    lower_sqlite(sql, Some(&context))
+    lower_sqlite(sql, Some(&context), Dialect::Sqlite)
 }
 
-/// 改写上下文版本：语义改写使用 `ctx.meta`，代价/自适应改写可通过
-/// `ctx.observability` 读取运行时观测（EXPLAIN/反馈/运行统计/能力/设置）。
-pub fn parse_sqlite_to_ssa_with_context(
+/// Crate-internal context lowering: semantic lookup uses `target_dialect`
+/// (the backend database dialect), while the input parser stays SQLite.
+pub(crate) fn lower_sqlite_with_context(
     sql: &str,
     context: &RewriteContext<'_>,
+    target_dialect: Dialect,
 ) -> Result<(Module, ValueId), String> {
-    lower_sqlite(sql, Some(context))
+    lower_sqlite(sql, Some(context), target_dialect)
 }
 
-fn lower_sqlite(
+pub(crate) fn lower_sqlite(
     sql: &str,
     context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
 ) -> Result<(Module, ValueId), String> {
     let (batch, comments) = slt::parse_with_trivia(sql).map_err(|err| {
         // sltAST has no `GROUP BY ALL` node: the grammar rejects it before
@@ -162,7 +164,7 @@ fn lower_sqlite(
 
     let mut module = Module::new();
     let (_func, block) = module.add_function("query", Vec::new(), plan_type());
-    let root = lower_select(&mut module, block, select, context)?;
+    let root = lower_select(&mut module, block, select, context, target_dialect)?;
     let root = wrap_root_comments(&mut module, block, sql, &comments, root)?;
     apply_semantic_field_maps(&mut module)?;
     module.add_op(
@@ -236,6 +238,7 @@ fn lower_select(
     block: BlockId,
     select: &Select,
     context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
 ) -> Result<ValueId, String> {
     reject_unsupported_clauses(select)?;
 
@@ -253,7 +256,7 @@ fn lower_select(
         for cte in &with.ctes {
             let region = module.add_region();
             let body_block = module.add_block(region, func, Vec::new());
-            let plan = lower_select(module, body_block, &cte.select, context)?;
+            let plan = lower_select(module, body_block, &cte.select, context, target_dialect)?;
             module.add_op(
                 body_block,
                 "std.return",
@@ -279,7 +282,7 @@ fn lower_select(
         }
         let mut inner = select.clone();
         inner.with = None;
-        return lower_select(module, block, &inner, context);
+        return lower_select(module, block, &inner, context, target_dialect);
     }
 
     // 复合 SELECT（UNION/EXCEPT/INTERSECT）：prior 是左侧，当前节点是右侧；
@@ -291,8 +294,8 @@ fn lower_select(
         body.order_by = None;
         body.limit = None;
         body.offset = None;
-        let right = lower_select(module, block, &body, context)?;
-        let left = lower_select(module, block, prior, context)?;
+        let right = lower_select(module, block, &body, context, target_dialect)?;
+        let left = lower_select(module, block, prior, context, target_dialect)?;
         let (op_name, all) = match op {
             CompoundOp::Union => ("union", false),
             CompoundOp::UnionAll => ("union", true),
@@ -310,9 +313,9 @@ fn lower_select(
         None => add_plan_op(module, block, "std.values", Vec::new(), Attrs::new()),
         Some(src) if left_join_eliminable(select, src, context) => {
             // 右表按唯一键至多匹配一行且其列在连接外未被引用：LEFT JOIN 可删。
-            lower_scan(module, block, &src.items[0], context)?
+            lower_scan(module, block, &src.items[0], context, target_dialect)?
         }
-        Some(src) => lower_from(module, block, src, context)?,
+        Some(src) => lower_from(module, block, src, context, target_dialect)?,
     };
 
     if let Some(pred) = &select.where_ {
@@ -790,16 +793,17 @@ fn lower_from(
     block: BlockId,
     src: &SrcList,
     context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
 ) -> Result<ValueId, String> {
     let mut items = src.items.iter();
     let first = items
         .next()
         .ok_or_else(|| "malformed SQLite AST: empty FROM list".to_string())?;
-    let mut input = lower_scan(module, block, first, context)?;
+    let mut input = lower_scan(module, block, first, context, target_dialect)?;
     let mut previous = first;
     for item in items {
         let (kind, on) = lower_join(module, block, input, previous, item)?;
-        let right = lower_scan(module, block, item, context)?;
+        let right = lower_scan(module, block, item, context, target_dialect)?;
         let mut attrs = Attrs::new();
         put_str(&mut attrs, "kind", kind);
         input = add_plan_op(
@@ -877,6 +881,7 @@ fn lower_scan(
     block: BlockId,
     item: &SrcItem,
     context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
 ) -> Result<ValueId, String> {
     if item.select.is_some() {
         let span = item
@@ -916,7 +921,7 @@ fn lower_scan(
         .ok_or_else(|| "malformed SQLite AST: FROM item without a table".to_string())?;
     let resolution = resolve_scan(
         context,
-        Dialect::Sqlite,
+        target_dialect,
         &table.text,
         item.alias.as_ref().map(|alias| alias.text.as_str()),
     )?;

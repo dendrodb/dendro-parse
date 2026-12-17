@@ -26,12 +26,13 @@ use crate::span::Span;
 /// through the `std.*` channel; `SELECT DISTINCT ON (...)` is emitted through
 /// the `pg.*` dialect channel (`pg.distinct_on`).
 pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
-    lower_pg(sql, None)
+    lower_pg(sql, None, Dialect::Pg)
 }
 
 pub(crate) fn lower_pg(
     sql: &str,
     context: Option<RewriteContext<'_>>,
+    target_dialect: Dialect,
 ) -> Result<(Module, ValueId), String> {
     let (tree, comments) = crate::dialect::pg::bison_glue::parse_with_trivia(sql)
         .map_err(|err| format!("PG parse error: {err}"))?;
@@ -67,6 +68,7 @@ pub(crate) fn lower_pg(
         ir: IrLowerer::new(Dialect::Pg, "query"),
         input: None,
         context,
+        target_dialect,
     };
     let root = lower.lower_select(stmt)?;
     let root = lower.wrap_root_comments(root, &comments)?;
@@ -80,6 +82,7 @@ struct Lowerer<'sql, 'ctx> {
     /// Current relation value that `std.field` column references bind to.
     input: Option<ValueId>,
     context: Option<RewriteContext<'ctx>>,
+    target_dialect: Dialect,
 }
 
 impl<'sql, 'ctx> Lowerer<'sql, 'ctx> {
@@ -301,7 +304,7 @@ impl<'sql, 'ctx> Lowerer<'sql, 'ctx> {
         };
         let resolution = resolve_scan(
             self.context.as_ref(),
-            Dialect::Pg,
+            self.target_dialect,
             &range.relname,
             alias,
         )?;

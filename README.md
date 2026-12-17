@@ -141,10 +141,14 @@ let catalog = InMemoryMetadataCatalog::from_snapshot(snapshot);
 
 `RewriteContext { meta: &dyn MetaProvider, observability: Option<&dyn ObservabilityProvider>,
 semantic: Option<&dyn SemanticProvider> }` 把物理 catalog、运行时观测与独立语义 provider
-一起交给 lowering/改写入口：`parse_sqlite_to_ssa_with_context(sql, &ctx)`；
-原有 `parse_sqlite_to_ssa_with_meta` 保持兼容。语义改写（唯一键覆盖/LEFT JOIN 消除）
-只依赖 `meta`；代价/自适应改写（如外部提供 EXPLAIN/反馈/运行统计时）从同一上下文读取
-`ctx.observability`。
+交给方言中立的解析入口：
+`parse_to_ssa(sql, input_dialect, output_dialect, Some(&ctx))`。
+`input_dialect` 选择语法/lowering 前端，`output_dialect` 选择后端数据库方言（语义绑定
+scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带 `module`/`root`/
+双方言字段及 `emit_sql()` / `emit_exact_sql()`。原有 `parse_sqlite_to_ssa_with_meta`
+保持兼容；不再公开任何 dialect 命名的 context 入口。语义改写（唯一键覆盖/LEFT JOIN
+消除）只依赖 `meta`；代价/自适应改写（如外部提供 EXPLAIN/反馈/运行统计时）从同一上下文
+读取 `ctx.observability`。
 
 ### 语义层（`SemanticProvider` + `dendro-semantic`）
 
@@ -161,9 +165,10 @@ semantic: Option<&dyn SemanticProvider> }` 把物理 catalog、运行时观测�
   物理 `MetaProvider` 命中则保持物理路径；未命中时尝试实体/视图解析，`std.scan`
   改写为绑定物理 relation（带 `semantic.snapshot_id` / `semantic.object_id` /
   `semantic.binding_id` 等 IR 属性），`std.field` 按绑定映射物理列并记录
-  `semantic.field_id`；派生/表达式字段无物理列时显式 fail-closed。已公开的 SQLite 直连入口保留
-  `parse_sqlite_to_ssa_with_context`；PG/MySQL/DuckDB 的上下文入口仅为 crate 内部
-  lowering API（不新增公开 API，DuckDB 仅 SQLite 兼容路径）。语义元数据不进入
+  `semantic.field_id`；派生/表达式字段无物理列时显式 fail-closed。上下文解析统一通过
+  方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 调用；
+  `parse_sqlite_to_ssa_with_context` 及 PG/MySQL/DuckDB 的 dialect context 入口均不
+  作为公开 API（内部 lowering 实现不暴露方言命名）。语义元数据不进入
   `MetadataSnapshot.relations`，物理表名优先且同名实体不会隐式覆盖物理表。
 
 ### 全量覆盖扩展（`meta::coverage`）

@@ -30,12 +30,13 @@ use crate::span::Span;
 /// UPDATE` is emitted through the `mysql.*` dialect channel
 /// (`mysql.on_duplicate_key_update`).
 pub fn parse_my_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
-    lower_my(sql, None)
+    lower_my(sql, None, Dialect::Mysql)
 }
 
 pub(crate) fn lower_my(
     sql: &str,
     context: Option<RewriteContext<'_>>,
+    target_dialect: Dialect,
 ) -> Result<(Module, ValueId), String> {
     let (tree, comments) = crate::dialect::my::bison_glue::parse_with_trivia(sql)
         .map_err(|err| format!("MySQL parse error: {err}"))?;
@@ -61,6 +62,7 @@ pub(crate) fn lower_my(
         ir: IrLowerer::new(Dialect::Mysql, "query"),
         input: None,
         context,
+        target_dialect,
     };
     let root = match stmt {
         Statement::Select(select) => lower.lower_select(select)?,
@@ -86,6 +88,7 @@ struct Lowerer<'sql, 'ctx> {
     /// Current relation value that `std.field` column references bind to.
     input: Option<ValueId>,
     context: Option<RewriteContext<'ctx>>,
+    target_dialect: Dialect,
 }
 
 impl<'sql, 'ctx> Lowerer<'sql, 'ctx> {
@@ -336,7 +339,7 @@ impl<'sql, 'ctx> Lowerer<'sql, 'ctx> {
         }
         let resolution = resolve_scan(
             self.context.as_ref(),
-            Dialect::Mysql,
+            self.target_dialect,
             &table.name,
             alias,
         )?;

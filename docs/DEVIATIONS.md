@@ -131,8 +131,9 @@
   `ObservabilityProvider`（`ObservabilityCapabilities`、`RelationObservation`、
   `IndexObservation`、`QueryObservation`、`ExecutionProfile`、`FeedbackObservation`、
   `settings`）与参考实现 `InMemoryObservability`，`feedback` 暴露 `FeedbackObservation`/迭代；
-  `RewriteContext` 组合 `MetaProvider` + 可选 `ObservabilityProvider`，SQLite lowering
-  提供 `parse_sqlite_to_ssa_with_context`；`dendro_parse::meta` 统一再导出。
+  `RewriteContext` 组合 `MetaProvider` + 可选 `ObservabilityProvider`（后续加 semantic），
+  context lowering 现统一由方言中立 `parse_to_ssa` 暴露（详见 D-47）；`dendro_parse::meta`
+  统一再导出。
   语义改写仍只用 `meta`，运行时观测留给代价/自适应改写，不改变既有输出。
 - 源对齐与 namespace：参考 PG `src/include/catalog/{pg_class,pg_attribute,pg_index,
   pg_constraint,pg_statistic}.h` 与 MySQL `information_schema` 列定义补齐方言属性
@@ -666,8 +667,12 @@
     业务表。
   - `InMemorySemanticProvider` 实现 `SemanticProvider`，存储位置独立于所连接数据库。
 - `dendro-parse` 集成：`RewriteContext` 增加可选 `semantic`（`with_semantic` /
-  `with_observability_and_semantic` / `with_semantic_provider`）；PG/MySQL/DuckDB 的 contextual lowering 入口为 crate 内部
-  `pub(crate)` API（不新增公开 API；已公开的 `parse_sqlite_to_ssa_with_context` 保留）；
+  `with_observability_and_semantic` / `with_semantic_provider`）；公开入口为方言中立的
+  `dendro_parse::parse_to_ssa(sql, input_dialect, output_dialect, context: Option<&RewriteContext>)`
+  → `ParsedSsa { module, root, input_dialect, output_dialect, emit_sql(), emit_exact_sql() }`；
+  `input_dialect` 选择解析/lowering 前端，`output_dialect` 选择后端数据库方言（语义绑定
+  scope 与默认 emit 目标）。`parse_sqlite_to_ssa_with_context` 及 PG/MySQL/DuckDB 的
+  contextual lowering 入口均为 crate 内部 `pub(crate)`（不新增 dialect 命名的公开 API）；
   SQLite/PG/MySQL lowering
   的 `FROM` 表名解析先查物理 `MetaProvider::table`，命中则物理优先；未命中时调用
   `SemanticProvider::resolve_relation` 解析实体/视图，将 `std.scan` 改写到绑定物理
