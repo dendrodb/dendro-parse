@@ -161,3 +161,19 @@
   DuckDB smoke 156/156 / SQLite-superset smoke 45/45 / slt_oracle 227/274
   supported（47 parse_error 归类），全 0 silent_loss；真实 CLI oracle 语义
   对比 DuckDB 16/16 + SQLite 5/5。
+
+## 6. 全量 e2e 还原、style IR 与 gate 边界（2026-12-17）
+
+- **边界**：解析/lowering/IR→SQL 参考 emit/全量 e2e/oracle 全部在 dendro-parse；
+  dendro-gate 仅处理有 wire 协议的 PG/MySQL，移除 DuckDB/SQLite 方言档案与
+  gate 侧 emitter/e2e 资产。`parse_sql_tree(sql, DialectProfile)` 使用单个
+  enum 参数（无每 profile 独立函数）。
+- **编码风格 IR**：`std.encoding_style` 类型保持 wrapper 以结构化 chunk
+  承载全部源字节（禁止 raw_sql 整串）；`std.syntax_node`/`std.syntax_token`
+  作为语义 lowering 未覆盖语句的结构化 fallback；`strip_encoding_style`
+  单步删除 style op/值（`Module::compact_live` + verify）。
+- **策略**：`E2eStrategy::{Byte2Byte,Structural,Result}`（byte2byte 当前主口径；
+  structural/result 不附加 style IR）；全量语料 byte2byte 0 silent loss /
+  0 explicit_unsupported（parser-accepted），parse_error 显式归类。
+- **Allium**：`dendro-ir/spec/e2e-restore.allium`、`dendro-parse/spec/parse-e2e.allium`
+  已通过 check/analyse。

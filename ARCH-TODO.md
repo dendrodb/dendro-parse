@@ -183,3 +183,13 @@
   - 证据：`tests/duckdb_lowering.rs`；gate `slt_duck_duckdb_smoke` 156/156、
     `slt_duck_sqlite_superset_smoke` 45/45、`slt_oracle` 227/274；全 0 silent
     loss；DuckDB/SQLite 目标 oracle 16/16 + 5/5。
+
+- [x] **PA13 全量 e2e 还原架构：编码风格 IR + nanopass strip + 三策略 enum**（2026-12-17）
+  - 解析/lowering/参考 emit/全量语料门禁/oracle 全部位于 dendro-parse；gate
+    仅保留 wire 方言（PG/MySQL），不再含 DuckDB/SQLite 直连逻辑。
+  - 编码风格 IR 在 dendro-ir 定义（`std.encoding_style`/`std.syntax_node`/
+    `std.syntax_token` + verifier + `strip_encoding_style` 单步 nanopass）；
+    Allium 在 `dendro-ir/spec/e2e-restore.allium` 与
+    `dendro-parse/spec/parse-e2e.allium` 规范化并通过 check/analyse。
+  - 结果：13,631 行语料 byte2byte 0 explicit_unsupported / 0 silent_loss；
+    structural/result 策略 API 与测试就绪；DuckDB/SQLite CLI oracle 全通过。

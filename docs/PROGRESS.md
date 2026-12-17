@@ -3573,3 +3573,21 @@ SQLite 通过 parse 库直接支持（无 wire 形式、不走网关）；参考
   slt_oracle 227/274 supported（47 parse_error 显式：截断快照或 dendro 扩展
   管理语法，不在 vendor DuckDB/SQLite grammar），全部 silent_loss=0；
   target oracle 语义对比 DuckDB 16/16 + SQLite 5/5。
+
+### PP19 全量 e2e 还原与编码风格 IR（2026-12-17）
+
+- **策略 enum**：`E2eStrategy::{Byte2Byte,Structural,Result}` 由 `parse_ir` 选择；
+  byte2byte 附加 `std.encoding_style` 结构化 chunk，structural/result 不附加
+  style IR 并使用 canonical emit。
+- **fallback**：semantic lowering 不支持的 parser-accepted 语句落
+  `std.syntax_node`/`std.syntax_token` 结构化语法树，全部 parser-accepted 行
+  都进入统一 IR（byte2byte `explicit_unsupported=0`）。
+- **nanopass**：`strip_encoding_style` 单步删除 style op/值并 compact arena，
+  verify 保留语义/结构 root。
+- **全量门禁**：9 份语料（PG/MySQL/SQLite/SLT(Duck)）共 13,631 行；byte2byte
+  supported=total-parse_error，emitted=supported，explicit_unsupported=0，
+  silent_loss=0；目标 CLI oracle DuckDB 16/16 + SQLite 5/5。
+- **规范**：`spec/parse-e2e.allium` 与 dendro-ir `spec/e2e-restore.allium`
+  `allium check/analyse` 零诊断/零 findings。
+- **架构边界**：解析/lowering/emit/e2e/oracle 全部在 dendro-parse；
+  dendro-gate 仅 wire PG/MySQL，已移除 DuckDB/SQLite 直连与相关测试/报告。

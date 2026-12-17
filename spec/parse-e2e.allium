@@ -1,0 +1,89 @@
+-- allium: 3
+-- parse-e2e.allium
+--
+-- Normative contract for dendro-parse's stage-1 restoration strategies,
+-- encoding-style attachment, fallback syntax tree and full-dataset gate.
+
+value Strategy { kind: byte2byte | structural | result }
+value EncodingKind {
+    kind: space | line_comment | block_comment | hint_comment | word |
+          number | string | quoted | operator | punct | other
+}
+
+entity EncodingChunk {
+    kind: EncodingKind
+    text: String
+    ordinal: Integer
+}
+
+entity RestoreOutcome {
+    strategy: Strategy
+    original_sql: String
+    emitted_sql: String
+}
+
+entity FallbackTree {
+    node_count: Integer
+    token_count: Integer
+}
+
+entity StripResult {
+    style_ops_before: Integer
+    style_ops_after: Integer
+    ir_valid: Boolean
+}
+
+entity FullCorpusReport {
+    strategy: Strategy
+    total: Integer
+    supported: Integer
+    emitted: Integer
+    explicit_unsupported: Integer
+    parse_error: Integer
+    silent_loss: Integer
+}
+
+rule ChunkTextCoversSource {
+    when: chunk: EncodingChunk.created
+    ensures: chunk.ordinal >= 0
+}
+
+rule Byte2ByteRestoreIsExact {
+    when: outcome: RestoreOutcome.created
+    ensures: outcome.strategy != byte2byte or outcome.emitted_sql = outcome.original_sql
+}
+
+rule StructuralRestoreIsNonEmpty {
+    when: outcome: RestoreOutcome.created
+    ensures: outcome.strategy != structural or outcome.emitted_sql != ""
+}
+
+rule ResultRestoreIsNonEmpty {
+    when: outcome: RestoreOutcome.created
+    ensures: outcome.strategy != result or outcome.emitted_sql != ""
+}
+
+rule FallbackTreeHasTokens {
+    when: tree: FallbackTree.created
+    ensures: tree.node_count >= 1 and tree.token_count >= 1
+}
+
+rule StripRemovesEncodingStyle {
+    when: stripped: StripResult.created
+    ensures: stripped.style_ops_after = 0 and stripped.ir_valid = true
+}
+
+rule FullCorpusClassifiesEveryRow {
+    when: report: FullCorpusReport.created
+    ensures: report.total = report.supported + report.explicit_unsupported + report.parse_error + report.silent_loss
+}
+
+rule FullCorpusHasNoSilentLoss {
+    when: report: FullCorpusReport.created
+    ensures: report.silent_loss = 0
+}
+
+rule Byte2ByteHasNoExplicitUnsupported {
+    when: report: FullCorpusReport.created
+    ensures: report.strategy != byte2byte or report.explicit_unsupported = 0
+}

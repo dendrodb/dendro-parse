@@ -1095,3 +1095,28 @@
   - 遗留显式边界：`slt_oracle` 47 条 parse_error 为截断快照（~11）或
     `BRANCH/DECLARE/GRANT/REVOKE/FOR SYSTEM_TIME/WITH MATERIALIZED` 等不在
     vendor DuckDB v2.0.1/SQLite 语法的 dendro 扩展；未静默。
+
+- [x] **PP19 Stage-1 全量语料 e2e 还原 + 编码风格 IR + 策略 enum**（2026-12-17）
+  - `std.encoding_style`（dendro-ir `74c9b66`）结构化 chunk 保存全部字节，
+    禁止 raw_sql；`std.syntax_node`/`std.syntax_token` 结构化 fallback 语法树；
+    `dendro_ir::encoding::strip_encoding_style` + `compact_live` 单步移除。
+  - `src/encoding.rs`：方言感知 chunk scanner（空白/行块嵌套注释/hint/word/
+    number/string/prefixed string/quoted/dollar-quote/operator/punct/@变量），
+    chunk 拼接与源字节相等；确定性 fallback 语法树（括号嵌套 + comment token）。
+  - `src/restore.rs`：`E2eStrategy::{Byte2Byte,Structural,Result}`、
+    `parse_ir`、`ParsedIr::{emit_exact,emit_canonical,strip_encoding_style}`；
+    Semantic 不可用的 parser-accepted 行落 fallback（不再 explicit unsupported）。
+  - `src/emit_ir.rs` 从 gate 迁入 parse：`emit_sql_exact`（style chunks）、
+    `render_syntax_tree`（canonical structural）、std/sqlite/duckdb 语义 emit；
+    `src/duckdb.rs`/`src/sqlite.rs` 增直连 `emit_sql`；parse tree API 使用
+    `DialectProfile` enum（`dendro-peg@549d667`）。
+  - 全量 byte2byte 门禁（`examples/e2e_corpora.rs` + `scripts/e2e_corpora.sh`）：
+    9 份语料 13,631 行，parser-accepted 行全部 supported，
+    `explicit_unsupported=0`、`silent_loss=0`（PG 1756/2461、MySQL 632/4520、
+    SQLite 2230/2394、SLT(Duck) 227/156/45；parse_error 分别为 29/55/35/37/
+    4/3/47/0/0）。
+  - 目标 oracle 语料/脚本/报告迁入 parse（DuckDB 16/16 + SQLite 5/5）；
+    `spec/parse-e2e.allium` + `tests/spec_e2e_restore.rs` 通过 allium check/analyse；
+    `tests/restore_strategies.rs`、`tests/e2e_reports.rs`、`tests/oracle_reports.rs`。
+  - 遗留：`Result` 策略为结果等价 scaffold（当前主口径 byte2byte）；parse_error
+    行均为显式语法/快照截断/非 vendor 管理语法。
