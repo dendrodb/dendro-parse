@@ -660,6 +660,8 @@ fn compile_extension_policy(
         effect,
         roles: raw.roles,
         condition,
+        mask: None,
+        lane: None,
         extension_id: Some(extension_id.to_string()),
         provenance: vec![source.to_string()],
     })
@@ -976,6 +978,114 @@ fn compile_policy(body: RawPolicyBody, id: &str, source: &str) -> SemanticResult
         .as_ref()
         .map(|value| validate_expr(value, source, &format!("policy `{id}` condition"), false))
         .transpose()?;
+    let mask = match body.mask {
+        None => None,
+        Some(raw) => {
+            if body.fields.is_empty() {
+                return Err(err(
+                    source,
+                    "semantic_policy",
+                    format!("policy `{id}` with `mask` requires non-empty fields"),
+                ));
+            }
+            if effect == PolicyEffect::Deny {
+                return Err(err(
+                    source,
+                    "semantic_policy",
+                    format!("policy `{id}` with `mask` must use effect allow"),
+                ));
+            }
+            let has_read = body.actions.is_empty()
+                || body
+                    .actions
+                    .iter()
+                    .any(|action| action.eq_ignore_ascii_case("read"));
+            if !has_read {
+                return Err(err(
+                    source,
+                    "semantic_policy",
+                    format!("policy `{id}` with `mask` requires read action (or empty actions)"),
+                ));
+            }
+            let replacement = match raw.replacement {
+                Some(value) => {
+                    if value.is_empty() || value.chars().count() > 64 {
+                        return Err(err(
+                            source,
+                            "semantic_policy",
+                            format!("policy `{id}` mask replacement must be 1..=64 chars"),
+                        ));
+                    }
+                    Some(value)
+                }
+                None => None,
+            };
+            let parsed = match raw.kind.trim() {
+                "redact" => {
+                    if raw.keep_prefix.is_some() || raw.keep_suffix.is_some() {
+                        return Err(err(
+                            source,
+                            "semantic_policy",
+                            format!(
+                                "policy `{id}` redact mask only accepts optional `replacement`"
+                            ),
+                        ));
+                    }
+                    FieldMaskDef::Redact { replacement }
+                }
+                "partial" => {
+                    let keep_prefix = raw.keep_prefix.unwrap_or(0);
+                    let keep_suffix = raw.keep_suffix.unwrap_or(0);
+                    if keep_prefix == 0 && keep_suffix == 0 {
+                        return Err(err(
+                            source,
+                            "semantic_policy",
+                            format!(
+                                "policy `{id}` partial mask requires keep_prefix or keep_suffix > 0"
+                            ),
+                        ));
+                    }
+                    FieldMaskDef::Partial {
+                        keep_prefix,
+                        keep_suffix,
+                        replacement,
+                    }
+                }
+                other => {
+                    return Err(err(
+                        source,
+                        "semantic_policy",
+                        format!(
+                            "policy `{id}` has unknown mask kind `{other}` (expected redact|partial)"
+                        ),
+                    ))
+                }
+            };
+            Some(parsed)
+        }
+    };
+    let lane = match body.lane.as_deref().map(str::trim) {
+        None | Some("") | Some("semantic_filter") | Some("semantic") => None,
+        Some("native_rls") | Some("native") => {
+            if condition.is_none() {
+                return Err(err(
+                    source,
+                    "semantic_policy",
+                    format!("policy `{id}` native_rls lane requires a row condition"),
+                ));
+            }
+            Some(RlsLane::NativeRls)
+        }
+        Some(other) => {
+            return Err(err(
+                source,
+                "semantic_policy",
+                format!(
+                    "policy `{id}` has unknown lane `{other}` (expected semantic_filter|native_rls)"
+                ),
+            ))
+        }
+    };
     Ok(PolicyDef {
         id: id.to_string(),
         resource: body.resource,
@@ -984,6 +1094,8 @@ fn compile_policy(body: RawPolicyBody, id: &str, source: &str) -> SemanticResult
         effect,
         roles: body.roles,
         condition,
+        mask,
+        lane,
         extension_id: None,
         provenance: vec![source.to_string()],
     })

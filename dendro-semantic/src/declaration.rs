@@ -261,6 +261,17 @@ pub(crate) struct RawBindingBody {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct RawMask {
+    pub kind: String,
+    pub replacement: Option<String>,
+    #[serde(default)]
+    pub keep_prefix: Option<usize>,
+    #[serde(default)]
+    pub keep_suffix: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RawPolicyBody {
     pub resource: String,
     #[serde(default)]
@@ -271,6 +282,8 @@ pub(crate) struct RawPolicyBody {
     #[serde(default)]
     pub roles: Vec<String>,
     pub condition: Option<Value>,
+    pub mask: Option<RawMask>,
+    pub lane: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

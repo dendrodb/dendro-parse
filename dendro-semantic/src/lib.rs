@@ -21,6 +21,7 @@ mod declaration;
 mod error;
 mod expr;
 pub mod index_hints;
+pub mod masking;
 pub mod meta_store;
 pub mod package;
 pub mod provider;
@@ -36,6 +37,7 @@ pub use draft::{CommittedAggregateRecord, DraftManager};
 pub use index_hints::{
     resolve_index_hints, IndexHintProvenance, PhysicalIndexProvenance,
 };
+pub use masking::{apply_mask_value, apply_read_masks, mask_for_policies};
 pub use error::{SemanticError, SemanticResult};
 pub use meta_store::{
     activation_statement, build_publish_plan, ensure_schema_statements, parse_snapshot_document,

@@ -369,6 +369,10 @@ condition:                       # 可选结构化布尔 IR
   args:
     - { op: field, ref: "entity:sales.order#credit_limit" }
     - { op: literal, value: 0 }
+mask:                            # 可选：read 输出脱敏规则
+  kind: redact                   # redact | partial
+  replacement: "***"             # 可选，1..=64 字符
+lane: semantic_filter            # 可选：semantic_filter（默认）| native_rls
 ```
 
 规则：
@@ -394,6 +398,23 @@ condition:                       # 可选结构化布尔 IR
   - 行过滤条件以标准 IR 表达式（`std.field`/`std.compare`/`std.logic`/`std.not`）
     注入底层 `std.filter`，兼容扩展表 join/JSON path/派生字段映射；emitter 输出
     普通 `WHERE` 谓词；
+- `mask`（字段脱敏，可选）要求 `fields` 非空、`effect: allow`，且 `actions` 为空或包含
+  `read`；`redact` 只接受可选 `replacement`（不得设置 `keep_prefix`/`keep_suffix`），
+  `partial` 要求 `keep_prefix` 或 `keep_suffix` 至少一个 > 0；`replacement` 若提供必须为
+  1..=64 字符。默认替换值分别为 `"***"` / `"*"`。运行时按最低 policy id 确定性解析
+  匹配的 read mask；`NULL` 保持 `NULL`，长度不超过 `keep_prefix + keep_suffix` 的值
+  退化为 replacement；`apply_read_masks` 与 BO View draft/committed 读取返回
+  `FieldMaskApplication { field_id, policy_id, kind }` provenance；SQL 投影 lowering
+  只重写投影输出表达式（WHERE/过滤谓词与 DML `semantic.dml_projection` 不脱敏），
+  发射 `SUBSTR`/`LENGTH`/`CONCAT`（SQLite 用 `||`）并记录
+  `semantic.mask_len`/`semantic.mask.i.{field_id,policy_id,kind}` 属性；
+- `lane`（可选）为空或 `semantic_filter` 表示语义过滤下推（默认）；`native_rls` 要求
+  存在行 `condition`，编译为 `PolicyDef.lane = RlsLane::NativeRls`。IR
+  `rls_lane_matrix()` 声明仅 PostgreSQL 具备 `native_row_security`，全部方言支持
+  `semantic_filter` 且默认 `semantic_filter`；`resolve_rls_lane(dialect, requested,
+  native_attested)` 对非 PG 的 native 请求以不支持失败关闭，对 PG native 请求要求
+  显式 native 强制 attestation 否则失败关闭。当前 parser lowering 尚未接入 native
+  attestation，命中 `native_rls` 行策略时显式报错并拒绝合成 `std.filter`（fail-closed）；
 - Policy 不是物理 RLS/GRANT DDL；旧 pinned 快照不能绕过当前策略（provider 仅返回
   当前快照附加的策略）；
 - Extension 内嵌的扩展字段策略（见 §6 `policies`）要求目标开启 `fieldPolicies`、
@@ -610,8 +631,9 @@ load .yaml/.yml/.json (sorted)
      之下（通过替换 scan 使用保持 SSA dominance）；
   3. 对受保护 semantic scan 的 wildcard projection fail-closed；
 - 支持嵌套在派生表达式/View/扩展字段/扩展表 join 与 JSON 路径字段上的引用；
-- 写入/DML policy 执行、字段脱敏/掩码（部分值可见）、数据库原生 RLS 下推/车道矩阵
-  与审计策略仍属后续阶段。
+- 写入/DML policy 执行、字段脱敏/掩码（部分值可见）与数据库原生 RLS 车道矩阵已按
+  §10.7–§10.10 实现；原生 RLS 的实际数据库强制下推/attestation 集成与审计策略仍属
+  后续阶段。
 
 ### 10.5 事务化文件存储适配与多 scope 管理
 
@@ -691,7 +713,34 @@ load .yaml/.yml/.json (sorted)
   affected_rows, skipped_rows, decision: DmlPolicyDecision }`；`DmlPolicyDecision`
   记录 kind/target/allowed/denied_fields/matched/affected/skipped/reasons。
 
-### 10.8 Pinned 记录解析与优化器 provenance 门禁
+### 10.8 SQL DML lowering/emit 与 Policy 注入
+
+`parse_to_ssa(sql, input_dialect, output_dialect, context)` 的 SQLite 输入路径支持
+单行 `INSERT`、单表 `UPDATE`、`DELETE`，输出 `std.insert`/`std.update`/`std.delete`：
+
+- `std.table` 承载绑定物理 relation；`std.scan` 携带语义对象/字段属性与
+  `semantic.dml_target=true`；`std.project` 承载 INSERT values / UPDATE assignments 的
+  SSA 表达式，assignment 列名规范化到物理列（Binding 映射）；`std.update`/
+  `std.delete` 的 write row policy 条件通过 `std.logic AND` 注入 WHERE predicate；
+  `std.insert` 的 write row policy 通过 `std.filter` 注入投影 input。
+- 字段策略：INSERT/UPDATE 目标字段经解析后的语义列检查存在、非 derived、`writable`
+  与 write 字段策略（deny 优先、sensitive 无 allow 拒绝、expr/jsonPath/join 映射显式
+  fail-closed）；WHERE/assignment 表达式中引用的语义字段由 read 字段策略检查（敏感
+  字段无 allow 拒绝）；policy 生成的 field ops 标记 `semantic.policy_generated` 不重复
+  做用户字段授权。
+- lowering 属性：`semantic.object_id`/`semantic.snapshot_id`/`semantic.binding_id`/
+  `semantic.object_kind`/`semantic.policy.row_filtered`/`semantic.policy.write_policy_checked`、
+  `alias`、`columns_len`/`columns.i`。
+- emit：INSERT（无 filter）`INSERT INTO relation (cols) VALUES (...)`；带行策略 filter
+  时 `INSERT INTO relation (cols) SELECT cols FROM (SELECT expr AS col, ...) AS
+  __dendro_insert WHERE <policy>`；UPDATE `UPDATE relation [AS alias] SET col = expr
+  WHERE ...`；DELETE `DELETE FROM relation [AS alias] [WHERE ...]`；支持 pg/mysql/
+  sqlite/duckdb 输出。
+- minimal 范围外显式 `unsupported`/fail-closed：多行 INSERT、INSERT SELECT、
+  DEFAULT VALUES、UPSERT/ON CONFLICT、RETURNING、WITH、VIEW/Aggregate target、DML
+  trivia/comments、semantic INSERT 无显式列名、tuple assignment/UPDATE FROM。
+
+### 10.9 Pinned 记录解析与优化器 provenance 门禁
 
 - `PinnedRecordVersion { object_id, record_key, snapshot_id, content_hash, pinned_at? }`
   是 pinned 记录/聚合实例的不可变版本载体值；`RecordVersionCarrier` 契约提供
@@ -711,6 +760,29 @@ load .yaml/.yml/.json (sorted)
   索引归为 `physical_enforced`；`RelationMetadata::to_table_def` 保留分类，旧数据/
   未验证/文件声明/语义声明一律降级 `logical`；SQLite lowering 的 DISTINCT 消除与
   LEFT JOIN 消除只能使用 `TableDef::rewrite_safe_unique_keys()` 中的唯一键。
+
+### 10.10 字段脱敏/掩码执行与数据库原生 RLS 车道矩阵
+
+- 字段脱敏（`FieldMaskDef::{Redact, Partial}`）在 `dendro-semantic/src/masking.rs`
+  执行：`mask_for_policies` 按 policy id 排序选择首个 allow、匹配 read 动作/角色且
+  命中字段的 read mask；`apply_mask_value` 对非 `NULL` 值执行 redact/partial，
+  `NULL` 保持 `NULL`，短值（字符数 <= `keep_prefix + keep_suffix`）退化为 replacement；
+  `apply_read_masks(snapshot, entity_id, values, access)` 返回脱敏后的字段映射与
+  `FieldMaskApplication` 列表；
+- SQL 投影 lowering 的 `apply_projection_masks` 只在非 wildcard、非 DML 投影的
+  `std.project` 输出表达式上应用 mask，递归重写嵌套表达式（函数/算术等），在消费者
+  前插入 `std.function`（`SUBSTR`/`LENGTH`/`CONCAT` 或 `std.arith`）保持 SSA dominance，
+  并在 `std.project` 上记录 `semantic.mask_len` 与逐项
+  `semantic.mask.{i}.{field_id,policy_id,kind}`；WHERE/过滤谓词保持未脱敏原字段；
+- BO View draft/committed 读（`DraftManager::read_draft_bo_view`/
+  `read_committed_bo_view`）在字段策略通过后应用 read mask，返回
+  `DraftViewRow.masks` provenance；draft overlay 的脱敏不污染 committed 记录；
+- RLS 车道矩阵与解析：`dendro_ir::semantic::{RlsLaneCapability, rls_lane_matrix,
+  resolve_rls_lane}` 声明各方言能力（PG 唯一 `native_row_security: true`；全部方言
+  `semantic_filter: true` 且默认 `semantic_filter`）；非 PG 请求 `native_rls` 返回
+  unsupported，PG `native_rls` 需 `native_attested=true`，否则要求显式 attestation
+  失败关闭；parser lowering 对适用的 `native_rls` policy 尚未接入 attestation，显式
+  返回错误且不合成 `std.filter`。
 
 ## 11. CLI
 
@@ -763,7 +835,8 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 - 复合类型（多列/多表物理展开、嵌套 struct 成员）、复杂 JSON key 路径、扩展表 join
   的多跳/聚合关系计划（当前支持从 base relation 发出的单层 left/inner join，多条件、
   共享 join 去重与 joined column JSON 路径）；
-- 写入/DML 权限、字段脱敏/掩码执行、数据库原生 RLS lowering 与 policy 审计矩阵；
+- 数据库原生 RLS 的实际强制下推/attestation 集成与 policy 审计矩阵（车道矩阵与
+  当前 fail-closed 门禁已实现）；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；
 - 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前

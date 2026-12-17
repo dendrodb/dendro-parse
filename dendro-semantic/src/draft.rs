@@ -12,8 +12,8 @@ use std::sync::Arc;
 use dendro_ir::channel::Dialect;
 use dendro_ir::semantic::{
     AggregateMemberDef, DraftAction, DraftPolicyDecision, DraftStatus, DraftTransactionBoundary,
-    DraftViewRow, PolicyDef, PolicyEffect, SemanticAccessContext, SemanticCatalogSnapshot,
-    SemanticExpr, SemanticFieldDef, SemanticObjectKind,
+    DraftViewRow, FieldMaskApplication, PolicyDef, PolicyEffect, SemanticAccessContext,
+    SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef, SemanticObjectKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -1294,6 +1294,7 @@ fn read_view_row(
             .iter()
             .any(|item| item.path.trim() == "*");
     let mut values = BTreeMap::new();
+    let mut mask_applications = Vec::new();
     for column in &resolved.columns {
         if !include_all {
             let selected = view.select.iter().any(|item| {
@@ -1370,6 +1371,21 @@ fn read_view_row(
                 }
             })
             .unwrap_or_else(|| column.logical_name.clone());
+        let value = if let Some((policy_id, mask)) = crate::masking::mask_for_policies(
+            &resolved.policies,
+            access,
+            &names,
+            &column.field_id,
+        ) {
+            mask_applications.push(FieldMaskApplication {
+                field_id: column.field_id.clone(),
+                policy_id,
+                kind: mask.kind().to_string(),
+            });
+            crate::masking::apply_mask_value(&value, &mask)
+        } else {
+            value
+        };
         values.insert(output_name, value);
     }
     Ok(Some(DraftViewRow {
@@ -1377,5 +1393,6 @@ fn read_view_row(
         aggregate_id: bare_aggregate_id(aggregate_id).to_string(),
         record_key: record_key.to_string(),
         values,
+        masks: mask_applications,
     }))
 }

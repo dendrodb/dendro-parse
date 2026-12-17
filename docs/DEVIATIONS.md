@@ -675,8 +675,9 @@
     执行字段级权限（action/role 过滤、deny 优先、sensitive 默认拒绝并需 allow、
     扩展嵌入 deny policy、derived/嵌套引用与 wildcard 均 fail-closed）与行过滤
     condition 下推（allow→条件、deny→NOT(条件)、多条件 AND，合成为 `std.filter` 并
-    替换 scan 使用保持 SSA dominance；支持 join/derived/JSON 字段条件）；未实现
-    DML/写入策略、字段脱敏掩码及数据库原生 RLS lowering。
+    替换 scan 使用保持 SSA dominance；支持 join/derived/JSON 字段条件）；read 投影
+    `mask` 脱敏与原生 RLS 车道门禁见后续切片（DML/写入策略与字段脱敏已实现，
+    `native_rls` 尚未接入 attestation 时 fail-closed）。
   - 索引 provenance：`resolve_index_hints(snapshot, dialect, MetadataSnapshot)` 通过
     binding 映射 hint 字段到物理列，报告匹配物理索引的 origin/definition/sources/
     validity/readiness/predicate/columns，逻辑 `unique` hint 只有被 valid+ready 非
@@ -711,6 +712,26 @@
     自动加载该 scope 的全部保留快照。`PinnedSemanticProvider` 校验 pin/snapshot/hash
     与 `versioning: pinned`，结构/绑定来自写时历史快照，policy 强制取当前 active
     快照（历史快照缺失、hash 不匹配、非 pinned 对象均 `semantic_pinned` fail-closed）。
+  - SQL DML lowering/emit：`dendro_parse::parse_to_ssa` 的 SQLite 输入路径支持
+    lower 单行 `INSERT`、单表 `UPDATE`、`DELETE` 到 `std.insert`/`std.update`/
+    `std.delete`（`std.table` 承载物理 relation、`std.scan` 带语义属性与
+    `semantic.dml_target`、`std.project` 承载 assignments/values SSA、`std.logic AND`
+    合并 user predicate 与 write row policy condition）；语义目标字段经 Binding 映射到
+    物理列并执行 write 字段策略（deny/sensitive allow/非 writable/expr-json-join 映射
+    fail-closed），WHERE/assignment 引用的语义字段仍由 read 字段策略检查（敏感字段需
+    allow），write row policy condition 注入 `std.update`/`std.delete` 的 WHERE 或
+    `std.insert` 的过滤 input；`std.insert/update/delete` 带
+    `semantic.object_id/snapshot_id/binding_id/object_kind/policy.row_filtered/
+    policy.write_policy_checked` 属性。`emit_ir` 从 IR 发射 canonical SQL：INSERT
+    无 row filter 时 `INSERT INTO ... VALUES (...)`，有 row filter 时
+    `INSERT INTO ... SELECT cols FROM (SELECT expr AS col...) AS __dendro_insert WHERE
+    <policy>`；UPDATE 输出 `UPDATE relation [AS alias] SET col = expr WHERE ...`；
+    DELETE 输出 `DELETE FROM relation [AS alias] [WHERE ...]`；支持全部输出方言
+    (pg/mysql/sqlite/duckdb)。minimal 范围外（多行 INSERT、INSERT SELECT、UPSERT/
+    ON CONFLICT、RETURNING、WITH、VIEW DML、DML 注释/trivia、semantic insert 无列名、
+    执行器/DB 端非标语法）显式 fail-closed。新增
+    `tests/semantic_dml_lowering.rs`、`spec/dml-lowering.allium` 与
+    `tests/spec_dml_lowering.rs`。
   - 写入/DML 策略最小闭环：`SemanticDmlExecutor`（`dendro-semantic/src/dml.rs`）
     对参考行集执行 INSERT/UPDATE/DELETE：字段写入先校验存在/非 derived/writable 与
     write 字段策略（deny 优先，sensitive 无 allow 拒绝），INSERT 校验必填/非空与
@@ -738,6 +759,24 @@
     extension_table/rule/action 表及发布行；compat 对 package/版本/extension table/
     rule/action 增删改做 deterministic 分类。新增 `dendro-semantic/tests/package.rs`、
     `spec/package-layer.allium`、`tests/spec_package_layer.rs`。
+  - 字段脱敏/掩码与原生 RLS 车道矩阵：`PolicyDef` 增加可选
+    `mask: Option<FieldMaskDef>`（`redact`/`partial`，默认替换 `"***"`/`"*"`）与
+    `lane: Option<RlsLane>`（`semantic_filter` 默认 | `native_rls`）；`compile_policy`
+    校验 mask 仅用于 allow + 非空 fields + read/空 actions、redact 不接受前缀/后缀、
+    partial 需 keep_prefix/keep_suffix > 0、replacement 1..=64 字符，native_rls 需
+    行 condition。运行时 `dendro-semantic/src/masking.rs` 提供
+    `mask_for_policies`/`apply_mask_value`/`apply_read_masks`（确定性 policy id 顺序、
+    NULL 保持 NULL、短值退化为 replacement、返回 `FieldMaskApplication` provenance）；
+    `DraftManager` 的 draft/committed BO View 读取应用 read mask 并返回
+    `DraftViewRow.masks`。parser lowering 在非 wildcard/非 DML 的 `std.project` 上
+    递归重写投影表达式应用 mask（`SUBSTR`/`LENGTH`/`CONCAT`，SQLite `||`），注入
+    `semantic.mask_len`/`semantic.mask.i.{field_id,policy_id,kind}`，WHERE/过滤谓词
+    与 `semantic.dml_projection` 保持未脱敏；IR `rls_lane_matrix`/`resolve_rls_lane`
+    声明 PG 唯一 `native_row_security`、全方言 `semantic_filter` 默认，非 PG native
+    请求 unsupported，PG native 无 attestation 失败关闭；parser 对适用 native_rls
+    policy 显式报错拒绝合成 `std.filter`。新增 `tests/semantic_masking.rs`、
+    `dendro-semantic/tests/masking.rs`、`spec/masking-rls.allium` 与
+    `tests/spec_masking_rls.rs`。
   - BO View draft / 聚合实例事务：`dendro-semantic/src/draft.rs` 提供
     `DraftManager` 与 `CommittedAggregateRecord`：`begin_aggregate_draft` 固定单
     聚合实例（aggregate/root key/snapshot/revision/member_entities）并拒绝同实例并发
@@ -814,11 +853,15 @@
   布尔嵌套派生、无 provider 兼容）；`tests/provenance_rewrite_gate.rs`（物理强制 vs
   逻辑/继承 provenance 的 DISTINCT/JOIN 消除门禁）、`tests/semantic_pinned_provider.rs`
   （pinned 历史绑定 + 当前策略、hash/版本化门禁）、`tests/semantic_inherit_gate.rs`
-  （直接解析 inherit 成员 fail-closed，aggregate root view 正常解析）；`tests/semantic_storage_e2e.rs`（声明目录 →
+  （直接解析 inherit 成员 fail-closed，aggregate root view 正常解析）；`tests/semantic_masking.rs`
+  （投影脱敏/嵌套表达式/WHERE 不脱敏/多输出方言/非法 mask 与 lane 编译/原生 RLS
+  fail-closed）、`dendro-semantic/tests/masking.rs`（值脱敏/运行时 provenance/draft
+  与 committed BO View 脱敏隔离）；`tests/semantic_storage_e2e.rs`（声明目录 →
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`schema` + 存储工作流命令，测试 `dendro-semantic/tests/cli.rs`、
   `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
-  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.5 文件存储事务协议与 §11 CLI）；
+  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.5 文件存储事务协议、§10.10
+  字段脱敏/RLS 车道矩阵与 §11 CLI）；
   ID/字段名上限收敛为 128 与 meta schema `VARCHAR(128)` 对齐。

@@ -53,13 +53,18 @@ use std::collections::{BTreeMap, HashSet};
 
 use dendro_ir::meta::{MetaProvider, TableName};
 use dendro_ir::observe::RewriteContext;
+use dendro_ir::semantic::SemanticObjectKind;
 use dendro_ir::{Attr, BlockId, Module, Type, ValueId};
 use crate::dialect::slt;
 use crate::dialect::slt::ast::{
-    CompoundOp, EOp, Expr, ExprList, JoinFlags, Select, SltCmd, SortDir, SrcItem, SrcList,
+    CompoundOp, Delete, EOp, Expr, ExprList, Insert, JoinFlags, Select, SltCmd, SortDir,
+    SrcItem, SrcList, Update,
 };
 use super::channel::{binary_std_op, Dialect};
-use super::semantic::{apply_cost_aware_rewrites, apply_semantic_field_maps, resolve_scan};
+use super::semantic::{
+    apply_cost_aware_rewrites, apply_semantic_field_maps, dml_row_policy_filter,
+    dml_write_field, resolve_scan, ResolvedScan,
+};
 use super::trivia::attach_comments;
 use crate::span::Span;
 
@@ -151,11 +156,20 @@ pub(crate) fn lower_sqlite(
     };
     let select = match stmt {
         SltCmd::Select(select) => select,
+        SltCmd::Insert(insert) => {
+            return lower_sqlite_insert(sql, &comments, insert, context, target_dialect)
+        }
+        SltCmd::Update(update) => {
+            return lower_sqlite_update(sql, &comments, update, context, target_dialect)
+        }
+        SltCmd::Delete(delete) => {
+            return lower_sqlite_delete(sql, &comments, delete, context, target_dialect)
+        }
         other => {
             return Err(unsupported(
                 stmt_span,
                 format!(
-                    "statement `{}`: the SQLite frontend only lowers a single SELECT",
+                    "statement `{}`: the SQLite frontend only lowers SELECT/INSERT/UPDATE/DELETE",
                     command_kind(other)
                 ),
             ))
@@ -228,6 +242,459 @@ fn command_kind(cmd: &SltCmd) -> &'static str {
         SltCmd::AlterRenameColumn { .. } => "ALTER",
         SltCmd::Nop => "empty statement",
     }
+}
+
+// ---------------------------------------------------------------------------
+// DML lowering (INSERT / UPDATE / DELETE)
+// ---------------------------------------------------------------------------
+
+fn new_dml_module() -> (Module, BlockId) {
+    let mut module = Module::new();
+    let (_func, block) = module.add_function("query", Vec::new(), Type::Token);
+    (module, block)
+}
+
+fn add_dml_table(module: &mut Module, block: BlockId, name: &str) -> ValueId {
+    let mut attrs = Attrs::new();
+    put_str(&mut attrs, "name", name);
+    let (_op, mut results) = module.add_op(
+        block,
+        "std.table",
+        Vec::new(),
+        vec![Type::Table(name.to_string())],
+        attrs,
+        Vec::new(),
+    );
+    results.remove(0)
+}
+
+fn add_dml_scan(module: &mut Module, block: BlockId, resolution: &ResolvedScan) -> (ValueId, usize) {
+    let mut attrs = Attrs::new();
+    resolution.write_attrs(&mut attrs);
+    if resolution.semantic.is_some() {
+        put_bool(&mut attrs, "semantic.dml_target", true);
+    }
+    let scan_op_index = module.ops.len();
+    let scan = add_plan_op(module, block, "std.scan", Vec::new(), attrs);
+    (scan, scan_op_index)
+}
+
+fn combine_predicates(
+    module: &mut Module,
+    block: BlockId,
+    left: Option<ValueId>,
+    right: Option<ValueId>,
+) -> Option<ValueId> {
+    match (left, right) {
+        (None, None) => None,
+        (Some(value), None) | (None, Some(value)) => Some(value),
+        (Some(left), Some(right)) => {
+            let mut attrs = Attrs::new();
+            put_str(&mut attrs, "op", "AND");
+            Some(add_expr_op(
+                module,
+                block,
+                "std.logic",
+                vec![left, right],
+                attrs,
+                Type::Bool,
+            ))
+        }
+    }
+}
+
+fn attach_dml_semantic_attrs(attrs: &mut Attrs, resolution: &ResolvedScan, row_filtered: bool) {
+    if let Some(semantic) = &resolution.semantic {
+        put_str(attrs, "semantic.object_id", &semantic.object_id);
+        put_str(attrs, "semantic.snapshot_id", &semantic.snapshot_id);
+        put_str(
+            attrs,
+            "semantic.object_kind",
+            match semantic.object_kind {
+                SemanticObjectKind::Entity => "entity",
+                SemanticObjectKind::View => "view",
+            },
+        );
+        if let Some(binding) = &semantic.binding_id {
+            put_str(attrs, "semantic.binding_id", binding);
+        }
+        put_bool(attrs, "semantic.policy.row_filtered", row_filtered);
+        put_bool(attrs, "semantic.policy.write_policy_checked", true);
+    }
+}
+
+fn ensure_writable_dml_target(resolution: &ResolvedScan, target: &str) -> Result<(), String> {
+    if let Some(semantic) = &resolution.semantic {
+        if semantic.object_kind == SemanticObjectKind::View {
+            return Err(format!(
+                "semantic view `{}` is read-only; DML target `{target}` must be an entity",
+                semantic.object_id
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn reject_dml_comments(comments: &[crate::trivia::Comment]) -> Result<(), String> {
+    if comments.is_empty() {
+        return Ok(());
+    }
+    Err("unsupported SQLite SQL: comments/trivia around INSERT/UPDATE/DELETE are not preserved by minimal DML lowering".to_string())
+}
+
+fn finish_sqlite_dml(
+    mut module: Module,
+    block: BlockId,
+    root: ValueId,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<(Module, ValueId), String> {
+    apply_semantic_field_maps(&mut module, context)?;
+    apply_cost_aware_rewrites(&mut module)?;
+    module.add_op(
+        block,
+        "std.return",
+        vec![root],
+        Vec::new(),
+        Attrs::new(),
+        Vec::new(),
+    );
+    if let Err(errors) = dendro_ir::verify(&module) {
+        let messages: Vec<String> = errors.into_iter().map(|error| error.message).collect();
+        return Err(format!(
+            "internal error: lowered SSA module does not verify: {}",
+            messages.join("; ")
+        ));
+    }
+    Ok((module, root))
+}
+
+fn lower_sqlite_insert(
+    sql: &str,
+    comments: &[crate::trivia::Comment],
+    insert: &Insert,
+    context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
+) -> Result<(Module, ValueId), String> {
+    let _ = sql;
+    reject_dml_comments(comments)?;
+    if insert.with.is_some() {
+        return Err(unsupported(insert.span, "WITH before INSERT"));
+    }
+    if insert.replace_or.is_some() {
+        return Err(unsupported(insert.span, "INSERT OR ... conflict clause"));
+    }
+    if insert.db.is_some() {
+        return Err(unsupported(insert.span, "database-qualified INSERT target"));
+    }
+    if insert.alias.is_some() {
+        return Err(unsupported(insert.span, "INSERT target alias"));
+    }
+    if insert.default_values {
+        return Err(unsupported(insert.span, "INSERT ... DEFAULT VALUES"));
+    }
+    if insert.upsert.is_some() {
+        return Err(unsupported(insert.span, "INSERT ... ON CONFLICT/UPSERT"));
+    }
+    if insert.returning.is_some() {
+        return Err(unsupported(insert.span, "INSERT ... RETURNING"));
+    }
+    let Some(source) = &insert.source else {
+        return Err(unsupported(insert.span, "INSERT without VALUES"));
+    };
+    if source.with.is_some()
+        || source.prior.is_some()
+        || source.from.is_some()
+        || source.where_.is_some()
+        || source.group_by.is_some()
+        || source.having.is_some()
+        || source.order_by.is_some()
+        || source.limit.is_some()
+        || source.offset.is_some()
+        || !source.window_defs.is_empty()
+    {
+        return Err(unsupported(insert.span, "INSERT ... SELECT form"));
+    }
+    let Some(rows) = &source.values else {
+        return Err(unsupported(insert.span, "INSERT ... SELECT form"));
+    };
+    if rows.len() != 1 {
+        return Err(unsupported(insert.span, "multi-row INSERT VALUES"));
+    }
+    let row = &rows[0];
+    let resolution = resolve_scan(context, target_dialect, &insert.table.text, None)?;
+    ensure_writable_dml_target(&resolution, &insert.table.text)?;
+    let semantic_target = resolution.semantic.is_some();
+    let columns_raw: Vec<String> = match &insert.columns {
+        Some(columns) => columns.items.iter().map(|c| c.text.clone()).collect(),
+        None => {
+            if semantic_target {
+                return Err(unsupported(
+                    insert.span,
+                    "semantic INSERT requires an explicit column list",
+                ));
+            }
+            Vec::new()
+        }
+    };
+    if let Some(columns) = &insert.columns {
+        if columns.items.is_empty() {
+            return Err(unsupported(insert.span, "empty INSERT column list"));
+        }
+    }
+    if semantic_target {
+        if row.items.len() != columns_raw.len() {
+            return Err(unsupported(
+                insert.span,
+                "INSERT column/value count mismatch",
+            ));
+        }
+    } else if !columns_raw.is_empty() && row.items.len() != columns_raw.len() {
+        return Err(unsupported(
+            insert.span,
+            "INSERT column/value count mismatch",
+        ));
+    }
+
+    let (mut module, block) = new_dml_module();
+    let table_token = add_dml_table(&mut module, block, &resolution.table);
+    let (scan_value, scan_index) = add_dml_scan(&mut module, block, &resolution);
+
+    let mut physical_columns = Vec::with_capacity(columns_raw.len());
+    for (index, raw_column) in columns_raw.iter().enumerate() {
+        if let Some(target) = dml_write_field(&module, scan_index, raw_column, context)? {
+            physical_columns.push(target.physical_column);
+        } else {
+            physical_columns.push(raw_column.clone());
+        }
+        let _ = index;
+    }
+    // Values are lowered against a synthetic values plan; field references in
+    // INSERT VALUES are not part of the supported subset.
+    let values_plan = add_plan_op(&mut module, block, "std.values", Vec::new(), Attrs::new());
+    let mut value_values = Vec::with_capacity(row.items.len());
+    for item in &row.items {
+        value_values.push(lower_expr(&mut module, block, values_plan, &item.expr, false)?);
+    }
+    let mut project_operands = Vec::with_capacity(1 + value_values.len());
+    project_operands.push(values_plan);
+    project_operands.extend(value_values);
+    let mut project_attrs = Attrs::new();
+    put_strings(&mut project_attrs, "names", &physical_columns);
+    put_bool(&mut project_attrs, "wildcard", false);
+    put_bool(&mut project_attrs, "semantic.dml_projection", true);
+    let project_plan = add_plan_op(
+        &mut module,
+        block,
+        "std.project",
+        project_operands,
+        project_attrs,
+    );
+    let row_filter = dml_row_policy_filter(
+        &mut module,
+        block,
+        scan_index,
+        project_plan,
+        context,
+        true,
+    )?;
+    let input_plan = match row_filter {
+        Some(predicate) => add_plan_op(
+            &mut module,
+            block,
+            "std.filter",
+            vec![project_plan, predicate],
+            Attrs::new(),
+        ),
+        None => project_plan,
+    };
+    let mut attrs = Attrs::new();
+    put_len(&mut attrs, "columns_len", physical_columns.len());
+    for (index, column) in physical_columns.iter().enumerate() {
+        put_str(&mut attrs, &format!("columns.{index}"), column);
+    }
+    attach_dml_semantic_attrs(&mut attrs, &resolution, row_filter.is_some());
+    let (_op, mut results) = module.add_op(
+        block,
+        "std.insert",
+        vec![table_token, input_plan],
+        vec![Type::Token],
+        attrs,
+        Vec::new(),
+    );
+    let token = results.remove(0);
+    let _ = scan_value;
+    finish_sqlite_dml(module, block, token, context)
+}
+
+fn lower_sqlite_update(
+    sql: &str,
+    comments: &[crate::trivia::Comment],
+    update: &Update,
+    context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
+) -> Result<(Module, ValueId), String> {
+    let _ = sql;
+    reject_dml_comments(comments)?;
+    if update.with.is_some() {
+        return Err(unsupported(update.span, "WITH before UPDATE"));
+    }
+    if update.replace_or.is_some() {
+        return Err(unsupported(update.span, "UPDATE OR ... conflict clause"));
+    }
+    if update.db.is_some() {
+        return Err(unsupported(update.span, "database-qualified UPDATE target"));
+    }
+    if update.indexed_by.is_some() || update.not_indexed {
+        return Err(unsupported(update.span, "INDEXED BY / NOT INDEXED"));
+    }
+    if update.from.is_some() {
+        return Err(unsupported(update.span, "UPDATE ... FROM"));
+    }
+    if update.returning.is_some() {
+        return Err(unsupported(update.span, "UPDATE ... RETURNING"));
+    }
+    if update.sets.items.is_empty() {
+        return Err(unsupported(update.span, "UPDATE without SET assignments"));
+    }
+    let resolution = resolve_scan(
+        context,
+        target_dialect,
+        &update.table.text,
+        update.alias.as_ref().map(|alias| alias.text.as_str()),
+    )?;
+    ensure_writable_dml_target(&resolution, &update.table.text)?;
+    let (mut module, block) = new_dml_module();
+    let table_token = add_dml_table(&mut module, block, &resolution.table);
+    let (scan_value, scan_index) = add_dml_scan(&mut module, block, &resolution);
+
+    let mut assignment_columns = Vec::new();
+    let mut assignment_values = Vec::new();
+    let mut seen_columns = std::collections::BTreeSet::new();
+    for item in &update.sets.items {
+        let Some(name) = &item.name else {
+            return Err(unsupported(update.span, "UPDATE SET without column name"));
+        };
+        let physical = match dml_write_field(&module, scan_index, &name.text, context)? {
+            Some(target) => target.physical_column,
+            None => name.text.clone(),
+        };
+        if !seen_columns.insert(physical.to_ascii_lowercase()) {
+            return Err(unsupported(
+                update.span,
+                format!("duplicate UPDATE assignment column `{}`", name.text),
+            ));
+        }
+        assignment_columns.push(physical);
+        assignment_values.push(lower_expr(&mut module, block, scan_value, &item.expr, false)?);
+    }
+    let mut project_operands = Vec::with_capacity(1 + assignment_values.len());
+    project_operands.push(scan_value);
+    project_operands.extend(assignment_values);
+    let mut project_attrs = Attrs::new();
+    put_strings(&mut project_attrs, "names", &assignment_columns);
+    put_bool(&mut project_attrs, "wildcard", false);
+    put_bool(&mut project_attrs, "semantic.dml_projection", true);
+    let assignment_plan = add_plan_op(
+        &mut module,
+        block,
+        "std.project",
+        project_operands,
+        project_attrs,
+    );
+    let user_predicate = match &update.where_ {
+        Some(expr) => Some(lower_expr(&mut module, block, scan_value, expr, true)?),
+        None => None,
+    };
+    let row_filter = dml_row_policy_filter(
+        &mut module,
+        block,
+        scan_index,
+        scan_value,
+        context,
+        false,
+    )?;
+    let predicate = combine_predicates(&mut module, block, user_predicate, row_filter)
+        .unwrap_or_else(|| add_bool_const(&mut module, block, true));
+    let mut attrs = Attrs::new();
+    if let Some(alias) = &resolution.alias {
+        put_str(&mut attrs, "alias", alias);
+    }
+    attach_dml_semantic_attrs(&mut attrs, &resolution, row_filter.is_some());
+    let (_op, mut results) = module.add_op(
+        block,
+        "std.update",
+        vec![table_token, assignment_plan, predicate],
+        vec![Type::Token],
+        attrs,
+        Vec::new(),
+    );
+    let token = results.remove(0);
+    finish_sqlite_dml(module, block, token, context)
+}
+
+fn lower_sqlite_delete(
+    sql: &str,
+    comments: &[crate::trivia::Comment],
+    delete: &Delete,
+    context: Option<&RewriteContext<'_>>,
+    target_dialect: Dialect,
+) -> Result<(Module, ValueId), String> {
+    let _ = sql;
+    reject_dml_comments(comments)?;
+    if delete.with.is_some() {
+        return Err(unsupported(delete.span, "WITH before DELETE"));
+    }
+    if delete.replace_or.is_some() {
+        return Err(unsupported(delete.span, "DELETE OR ... conflict clause"));
+    }
+    if delete.db.is_some() {
+        return Err(unsupported(delete.span, "database-qualified DELETE target"));
+    }
+    if delete.indexed_by.is_some() || delete.not_indexed {
+        return Err(unsupported(delete.span, "INDEXED BY / NOT INDEXED"));
+    }
+    if delete.returning.is_some() {
+        return Err(unsupported(delete.span, "DELETE ... RETURNING"));
+    }
+    let resolution = resolve_scan(
+        context,
+        target_dialect,
+        &delete.table.text,
+        delete.alias.as_ref().map(|alias| alias.text.as_str()),
+    )?;
+    ensure_writable_dml_target(&resolution, &delete.table.text)?;
+    let (mut module, block) = new_dml_module();
+    let table_token = add_dml_table(&mut module, block, &resolution.table);
+    let (scan_value, scan_index) = add_dml_scan(&mut module, block, &resolution);
+    let user_predicate = match &delete.where_ {
+        Some(expr) => Some(lower_expr(&mut module, block, scan_value, expr, true)?),
+        None => None,
+    };
+    let row_filter = dml_row_policy_filter(
+        &mut module,
+        block,
+        scan_index,
+        scan_value,
+        context,
+        false,
+    )?;
+    let predicate = combine_predicates(&mut module, block, user_predicate, row_filter)
+        .unwrap_or_else(|| add_bool_const(&mut module, block, true));
+    let mut attrs = Attrs::new();
+    if let Some(alias) = &resolution.alias {
+        put_str(&mut attrs, "alias", alias);
+    }
+    attach_dml_semantic_attrs(&mut attrs, &resolution, row_filter.is_some());
+    let (_op, mut results) = module.add_op(
+        block,
+        "std.delete",
+        vec![table_token, predicate],
+        vec![Type::Token],
+        attrs,
+        Vec::new(),
+    );
+    let token = results.remove(0);
+    finish_sqlite_dml(module, block, token, context)
 }
 
 // ---------------------------------------------------------------------------

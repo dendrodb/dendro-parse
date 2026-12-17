@@ -404,6 +404,12 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
                 .map(|value| render_expr(module, *value, dialect))
                 .collect();
             let args = args?;
+            if dialect == Dialect::Sqlite && name.eq_ignore_ascii_case("CONCAT") {
+                if args.is_empty() {
+                    return Ok("''".to_string());
+                }
+                return Ok(format!("({})", args.join(" || ")));
+            }
             if dialect == Dialect::Mysql
                 && name.eq_ignore_ascii_case("CONVERT")
                 && args.len() == 2
@@ -973,6 +979,175 @@ fn render_mysql_upsert(
     Ok(out)
 }
 
+fn is_true_literal(module: &Module, value: ValueId) -> bool {
+    if let Ok(op) = op_of(module, value) {
+        return op.name == "std.bool_literal" && attr_bool(op, "value") == Some(true);
+    }
+    false
+}
+
+fn dml_table_name(module: &Module, value: ValueId) -> Result<String, String> {
+    let op = op_of(module, value)?;
+    if op.name != "std.table" {
+        return Err(format!("emit DML: expected std.table token, got `{}`", op.name));
+    }
+    attr_str(op, "name")
+        .map(str::to_string)
+        .ok_or_else(|| "emit DML: std.table missing `name`".to_string())
+}
+
+fn dml_project_items(
+    module: &Module,
+    value: ValueId,
+) -> Result<(Vec<ValueId>, Vec<String>), String> {
+    let op = op_of(module, value)?;
+    if op.name != "std.project" {
+        return Err(format!(
+            "emit DML: expected std.project assignment/value plan, got `{}`",
+            op.name
+        ));
+    }
+    let expressions = op.operands.iter().skip(1).copied().collect::<Vec<_>>();
+    let names = (0..expressions.len())
+        .map(|index| attr_str(op, &format!("names.{index}")).unwrap_or("").to_string())
+        .collect::<Vec<_>>();
+    Ok((expressions, names))
+}
+
+fn render_insert(module: &Module, op: &Operation, dialect: Dialect) -> Result<String, String> {
+    let table = dml_table_name(module, op.operands[0])?;
+    let relation = render_relation_name(&table, dialect);
+    let (mut project_value, filter) = {
+        let input = op_of(module, op.operands[1])?;
+        if input.name == "std.filter" {
+            (input.operands[0], Some(input.operands[1]))
+        } else {
+            (op.operands[1], None)
+        }
+    };
+    // Unwrap comments around the input plan if present.
+    loop {
+        let inner = op_of(module, project_value)?;
+        if is_comment_op(&inner.name) {
+            project_value = inner.operands[0];
+        } else {
+            break;
+        }
+    }
+    let (expressions, project_names) = dml_project_items(module, project_value)?;
+    let columns_len = attr_int(op, "columns_len").unwrap_or(project_names.len() as i64);
+    let columns = (0..columns_len.max(0) as usize)
+        .map(|index| {
+            attr_str(op, &format!("columns.{index}"))
+                .map(str::to_string)
+                .or_else(|| project_names.get(index).cloned())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>();
+    let rendered_values = expressions
+        .iter()
+        .map(|value| render_expr(module, *value, dialect))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(predicate) = filter {
+        if rendered_values.len() != columns.len() || columns.iter().any(|c| c.is_empty()) {
+            return Err(
+                "emit DML: filtered INSERT requires explicit non-empty column names".to_string(),
+            );
+        }
+        let select_items = rendered_values
+            .iter()
+            .zip(&columns)
+            .map(|(expr, column)| format!("{expr} AS {}", ident(column, dialect)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let column_list = columns
+            .iter()
+            .map(|column| ident(column, dialect))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let predicate_sql = render_expr(module, predicate, dialect)?;
+        return Ok(format!(
+            "INSERT INTO {relation} ({column_list}) SELECT {column_list} FROM (SELECT {select_items}) AS __dendro_insert WHERE {predicate_sql}"
+        ));
+    }
+    if !columns.is_empty() {
+        let column_list = columns
+            .iter()
+            .map(|column| ident(column, dialect))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Ok(format!(
+            "INSERT INTO {relation} ({column_list}) VALUES ({})",
+            rendered_values.join(", ")
+        ))
+    } else {
+        Ok(format!(
+            "INSERT INTO {relation} VALUES ({})",
+            rendered_values.join(", ")
+        ))
+    }
+}
+
+fn render_where_clause(
+    module: &Module,
+    predicate: ValueId,
+    dialect: Dialect,
+) -> Result<String, String> {
+    if is_true_literal(module, predicate) {
+        return Ok(String::new());
+    }
+    let sql = render_expr(module, predicate, dialect)?;
+    Ok(format!(" WHERE {sql}"))
+}
+
+fn render_update(module: &Module, op: &Operation, dialect: Dialect) -> Result<String, String> {
+    let table = dml_table_name(module, op.operands[0])?;
+    let relation = render_relation_name(&table, dialect);
+    let (expressions, names) = dml_project_items(module, op.operands[1])?;
+    if expressions.is_empty() || expressions.len() != names.len() {
+        return Err("emit DML: UPDATE assignments are empty or unnamed".to_string());
+    }
+    let mut assignments = Vec::with_capacity(expressions.len());
+    for (expr, name) in expressions.iter().zip(&names) {
+        if name.is_empty() {
+            return Err("emit DML: UPDATE assignment missing column name".to_string());
+        }
+        assignments.push(format!(
+            "{} = {}",
+            ident(name, dialect),
+            render_expr(module, *expr, dialect)?
+        ));
+    }
+    let alias = attr_str(op, "alias")
+        .map(|alias| format!(" AS {}", ident(alias, dialect)))
+        .unwrap_or_default();
+    let where_clause = render_where_clause(module, op.operands[2], dialect)?;
+    Ok(format!(
+        "UPDATE {relation}{alias} SET {}{where_clause}",
+        assignments.join(", ")
+    ))
+}
+
+fn render_delete(module: &Module, op: &Operation, dialect: Dialect) -> Result<String, String> {
+    let table = dml_table_name(module, op.operands[0])?;
+    let relation = render_relation_name(&table, dialect);
+    let alias = attr_str(op, "alias")
+        .map(|alias| format!(" AS {}", ident(alias, dialect)))
+        .unwrap_or_default();
+    let where_clause = render_where_clause(module, op.operands[1], dialect)?;
+    Ok(format!("DELETE FROM {relation}{alias}{where_clause}"))
+}
+
+fn render_dml(module: &Module, root: ValueId, dialect: Dialect) -> Result<String, String> {
+    let op = op_of(module, root)?;
+    match op.name.as_str() {
+        "std.insert" => render_insert(module, op, dialect),
+        "std.update" => render_update(module, op, dialect),
+        "std.delete" => render_delete(module, op, dialect),
+        other => Err(format!("emit DML: unsupported op `{other}`")),
+    }
+}
+
 /// Emit canonical SQL for a lowered IR module in `dialect`.
 pub fn emit_sql(module: &Module, root: ValueId, dialect: Dialect) -> Result<String, String> {
     // Encoding-style wrappers are transparent for canonical emission; strip
@@ -981,6 +1156,9 @@ pub fn emit_sql(module: &Module, root: ValueId, dialect: Dialect) -> Result<Stri
     if let Ok(op) = op_of(module, root) {
         if op.name == "std.syntax_node" || op.name == "std.syntax_token" {
             return render_syntax_tree(module, root, dialect);
+        }
+        if matches!(op.name.as_str(), "std.insert" | "std.update" | "std.delete") {
+            return render_dml(module, root, dialect);
         }
         // DuckDB syntax-tree IR uses dialect nodes (`duckdb.rule`/`duckdb.token`/
         // `duckdb.option`/`duckdb.trivia`) and is rendered by a dedicated tree

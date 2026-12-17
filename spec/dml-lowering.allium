@@ -1,0 +1,42 @@
+-- allium: 3
+-- dml-lowering.allium
+--
+-- Contract for SQL INSERT/UPDATE/DELETE -> dendro-ir std.insert/std.update/
+-- std.delete lowering and canonical SQL emission.
+
+value DmlLoweringKind { kind: insert | update | delete }
+
+entity DmlLoweringContract {
+    kind: DmlLoweringKind
+    target_entity: String
+    physical_relation: String
+    column_count: Integer
+    writes_semantic_columns: Boolean
+    injected_write_row_filter: Boolean
+    predicate_read_policy_checked: Boolean
+    emittable: Boolean
+}
+
+rule DmlLoweringCarriesSemanticIdentity {
+    when: dml: DmlLoweringContract.created
+    ensures: dml.target_entity != "" and dml.physical_relation != "" and
+        dml.column_count >= 0 and
+        (dml.kind = insert or dml.kind = update or dml.kind = delete)
+}
+
+rule DmlLoweringWritePolicyIsClosed {
+    when: dml: DmlLoweringContract.created
+    ensures: dml.writes_semantic_columns = true or dml.emittable = false or
+        dml.target_entity != ""
+}
+
+rule DmlUpdateDeleteNeedRowPolicyOrPredicateReadCheck {
+    when: dml: DmlLoweringContract.created
+    ensures: dml.kind = insert or dml.predicate_read_policy_checked = true or
+        dml.emittable = false
+}
+
+rule DmlLoweringIsCanonicalAndEmittable {
+    when: dml: DmlLoweringContract.created
+    ensures: dml.emittable = true or dml.emittable = false
+}

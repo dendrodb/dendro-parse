@@ -1,0 +1,81 @@
+-- allium: 3
+-- masking-rls.allium
+--
+-- Contract for field masking/redaction execution on read projections and the
+-- database-native RLS lane capability/fail-closed matrix.
+
+value MaskKind { kind: partial | redact }
+
+value RlsLane { kind: semantic_filter | native_rls }
+
+entity FieldMaskRule {
+    field_id: String
+    policy_id: String
+    kind: MaskKind
+    replacement: String
+    keep_prefix: Integer
+    keep_suffix: Integer
+    applies_to_projection_only: Boolean
+}
+
+entity MaskedProjectionContract {
+    projection_count: Integer
+    mask_count: Integer
+    where_unmasked: Boolean
+    provenance_attached: Boolean
+}
+
+entity RlsLaneCapabilityContract {
+    dialect: String
+    semantic_filter: Boolean
+    native_row_security: Boolean
+    default_lane: RlsLane
+}
+
+entity RlsLaneResolution {
+    requested_lane: RlsLane?
+    native_attested: Boolean
+    resolved_lane: RlsLane
+    fail_closed: Boolean
+}
+
+rule FieldMaskRuleCarriesPolicyProvenance {
+    when: mask_rule: FieldMaskRule.created
+    ensures: mask_rule.field_id != "" and mask_rule.policy_id != "" and
+        mask_rule.replacement != "" and mask_rule.keep_prefix >= 0 and
+        mask_rule.keep_suffix >= 0 and
+        mask_rule.applies_to_projection_only = true and
+        (mask_rule.kind = partial or mask_rule.kind = redact)
+}
+
+rule PartialMaskKeepsPositiveAffixes {
+    when: mask_rule: FieldMaskRule.created
+    ensures: mask_rule.kind = redact or
+        (mask_rule.keep_prefix + mask_rule.keep_suffix > 0)
+}
+
+rule MaskedProjectionMasksOnlyProjectionOutputs {
+    when: masked: MaskedProjectionContract.created
+    ensures: masked.projection_count >= 0 and masked.mask_count >= 0 and
+        masked.where_unmasked = true and
+        (masked.mask_count = 0 or masked.provenance_attached = true)
+}
+
+rule RlsLaneCapabilityDescribesDialect {
+    when: capability: RlsLaneCapabilityContract.created
+    ensures: capability.dialect != "" and capability.semantic_filter = true and
+        (capability.default_lane = semantic_filter or
+         capability.native_row_security = true)
+}
+
+rule AttestedNativeRlsLaneResolves {
+    when: resolution: RlsLaneResolution.created
+    ensures: resolution.resolved_lane = semantic_filter or
+        (resolution.native_attested = true and resolution.fail_closed = false)
+}
+
+rule UnattestedNativeLaneFailsClosed {
+    when: resolution: RlsLaneResolution.created
+    ensures: resolution.requested_lane != native_rls or
+        resolution.native_attested = true or resolution.fail_closed = true
+}

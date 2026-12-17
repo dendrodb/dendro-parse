@@ -17,10 +17,10 @@ use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::semantic::{
-    decide_inner_join_swap, PolicyDef, PolicyEffect, ResolvedSemanticRelation,
-    ResolvedSemanticStatistics, SemanticObjectKind,
+    decide_inner_join_swap, FieldMaskApplication, FieldMaskDef, PolicyDef, PolicyEffect,
+    ResolvedSemanticRelation, ResolvedSemanticStatistics, RlsLane, SemanticObjectKind,
 };
-use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueId};
+use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueDef, ValueId};
 use serde_json::Value;
 
 use super::channel::{expr_type, plan_type, put_bool, put_len, put_str};
@@ -161,6 +161,10 @@ impl ResolvedScan {
                 attrs.insert(
                     format!("semantic.field.{index}.sensitive"),
                     Attr::Bool(column.sensitive),
+                );
+                attrs.insert(
+                    format!("semantic.field.{index}.writable"),
+                    Attr::Bool(column.writable),
                 );
                 attrs.insert(
                     format!("semantic.field.{index}.alias_len"),
@@ -373,6 +377,7 @@ struct SemanticFieldMap {
     join: Option<SemanticColumnJoin>,
     type_name: Option<String>,
     sensitive: bool,
+    writable: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -396,6 +401,7 @@ struct SemanticScanMap {
     policies: Vec<PolicyDef>,
     access_roles: BTreeSet<String>,
     bypass_field_access: bool,
+    dml_target: bool,
 }
 
 fn attr_str<'a>(op: &'a Operation, key: &str) -> Option<&'a str> {
@@ -549,6 +555,10 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                     op.attrs.get(&format!("semantic.field.{index}.sensitive")),
                     Some(Attr::Bool(true))
                 ),
+                writable: matches!(
+                    op.attrs.get(&format!("semantic.field.{index}.writable")),
+                    Some(Attr::Bool(true))
+                ),
             });
         }
         let mut collections = Vec::new();
@@ -649,9 +659,94 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
             policies,
             access_roles: BTreeSet::new(),
             bypass_field_access: false,
+            dml_target: matches!(op.attrs.get("semantic.dml_target"), Some(Attr::Bool(true))),
         });
     }
     Ok(scans)
+}
+
+pub(crate) struct DmlWriteField {
+    pub physical_column: String,
+}
+
+fn scan_map_at(
+    module: &Module,
+    scan_op_index: usize,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<Option<SemanticScanMap>, String> {
+    let scans = collect_semantic_scans(module)?;
+    let Some(mut scan) = scans
+        .iter()
+        .find(|scan| scan.scan_op_index == scan_op_index)
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    scan.access_roles = access_roles_from_context(context);
+    Ok(Some(scan))
+}
+
+/// Validate one semantic DML write target field and return its field id and
+/// physical column; `Ok(None)` means the scan is physical-only.
+pub(crate) fn dml_write_field(
+    module: &Module,
+    scan_op_index: usize,
+    field_name: &str,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<Option<DmlWriteField>, String> {
+    let Some(scan) = scan_map_at(module, scan_op_index, context)? else {
+        return Ok(None);
+    };
+    let lower = field_name.to_ascii_lowercase();
+    let field = scan.lookup(field_name).ok_or_else(|| {
+        format!(
+            "semantic DML target `{}` has no field `{field_name}`",
+            scan.object_id
+        )
+    })?;
+    let _ = lower;
+    if !field.writable {
+        return Err(format!(
+            "semantic DML field `{}` on `{}` is not writable",
+            field.field_id, scan.object_id
+        ));
+    }
+    if field.expr.is_some() || field.json_path.is_some() || field.join.is_some() {
+        return Err(format!(
+            "semantic DML field `{}` on `{}` uses expression/json/join mapping and cannot be written by minimal SQL DML",
+            field.field_id, scan.object_id
+        ));
+    }
+    authorize_semantic_field_write(&scan, field)?;
+    let physical = field.physical.clone().ok_or_else(|| {
+        format!(
+            "semantic DML field `{}` on `{}` has no physical column",
+            field.field_id, scan.object_id
+        )
+    })?;
+    Ok(Some(DmlWriteField {
+        physical_column: physical,
+    }))
+}
+
+/// Build the write-action row-policy predicate for a DML scan.  For INSERT
+/// (`unqualified = true`) field references are lowered without a table prefix
+/// so they bind to the projected insert columns.
+pub(crate) fn dml_row_policy_filter(
+    module: &mut Module,
+    block: BlockId,
+    scan_op_index: usize,
+    input: ValueId,
+    context: Option<&RewriteContext<'_>>,
+    unqualified: bool,
+) -> Result<Option<ValueId>, String> {
+    let Some(mut scan) = scan_map_at(module, scan_op_index, context)? else {
+        return Ok(None);
+    };
+    if unqualified {
+        scan.field_prefix.clear();
+    }
+    build_policy_row_filter_action(module, block, &scan, input, "write")
 }
 
 impl SemanticScanMap {
@@ -692,12 +787,12 @@ fn mark_field_attrs(
     set_str(attrs, "semantic.physical_column", physical.to_string());
 }
 
-fn policy_applies_read(policy: &PolicyDef, roles: &BTreeSet<String>) -> bool {
+fn policy_applies_action(policy: &PolicyDef, roles: &BTreeSet<String>, action: &str) -> bool {
     let action_ok = policy.actions.is_empty()
         || policy
             .actions
             .iter()
-            .any(|action| action.eq_ignore_ascii_case("read"));
+            .any(|candidate| candidate.eq_ignore_ascii_case(action));
     let role_ok = policy.roles.is_empty()
         || policy.roles.iter().any(|role| {
             roles
@@ -705,6 +800,10 @@ fn policy_applies_read(policy: &PolicyDef, roles: &BTreeSet<String>) -> bool {
                 .any(|candidate| candidate.eq_ignore_ascii_case(role))
         });
     action_ok && role_ok
+}
+
+fn policy_applies_read(policy: &PolicyDef, roles: &BTreeSet<String>) -> bool {
+    policy_applies_action(policy, roles, "read")
 }
 
 fn policy_applies_to_field(policy: &PolicyDef, field: &SemanticFieldMap) -> bool {
@@ -756,6 +855,42 @@ fn authorize_semantic_field(
     {
         return Err(format!(
             "semantic policy denied sensitive field `{}` on `{}`: no matching allow policy",
+            field.field_id, scan.object_id
+        ));
+    }
+    Ok(())
+}
+
+fn authorize_semantic_field_write(
+    scan: &SemanticScanMap,
+    field: &SemanticFieldMap,
+) -> Result<(), String> {
+    let applicable: Vec<&PolicyDef> = scan
+        .policies
+        .iter()
+        .filter(|policy| policy_applies_action(policy, &scan.access_roles, "write"))
+        .collect();
+    let matching: Vec<&PolicyDef> = applicable
+        .into_iter()
+        .filter(|policy| !policy.fields.is_empty() || policy.condition.is_none())
+        .filter(|policy| policy_applies_to_field(policy, field))
+        .collect();
+    if let Some(deny) = matching
+        .iter()
+        .find(|policy| policy.effect == PolicyEffect::Deny)
+    {
+        return Err(format!(
+            "semantic policy denied write field `{}` on `{}` by policy `{}`",
+            field.field_id, scan.object_id, deny.id
+        ));
+    }
+    if field.sensitive
+        && !matching
+            .iter()
+            .any(|policy| policy.effect == PolicyEffect::Allow)
+    {
+        return Err(format!(
+            "semantic policy denied sensitive write field `{}` on `{}`: no matching allow policy",
             field.field_id, scan.object_id
         ));
     }
@@ -1606,16 +1741,33 @@ fn build_policy_row_filter(
     scan: &SemanticScanMap,
     input: ValueId,
 ) -> Result<Option<ValueId>, String> {
+    build_policy_row_filter_action(module, block, scan, input, "read")
+}
+
+fn build_policy_row_filter_action(
+    module: &mut Module,
+    block: BlockId,
+    scan: &SemanticScanMap,
+    input: ValueId,
+    action: &str,
+) -> Result<Option<ValueId>, String> {
+    let start_ops = module.ops.len();
     let mut combined: Option<ValueId> = None;
     let mut policy_scan = scan.clone();
     policy_scan.bypass_field_access = true;
     for policy in &scan.policies {
-        if !policy_applies_read(policy, &scan.access_roles) {
+        if !policy_applies_action(policy, &scan.access_roles, action) {
             continue;
         }
         let Some(condition) = &policy.condition else {
             continue;
         };
+        if policy.lane == Some(RlsLane::NativeRls) {
+            return Err(format!(
+                "semantic policy `{}` requests native_rls lane; explicit database-native RLS attestation is required and parser lowering will not synthesize std.filter",
+                policy.id
+            ));
+        }
         let mut visiting = BTreeSet::new();
         let value = lower_semantic_expr_value(
             module,
@@ -1653,6 +1805,12 @@ fn build_policy_row_filter(
             }
         });
     }
+    for op in module.ops.iter_mut().skip(start_ops) {
+        if op.name == "std.field" {
+            op.attrs
+                .insert("semantic.policy_generated".to_string(), Attr::Bool(true));
+        }
+    }
     Ok(combined)
 }
 
@@ -1673,6 +1831,9 @@ fn insert_semantic_joins(
         )?;
     }
     for (scan_index, scan) in scans.iter().enumerate() {
+        if scan.dml_target {
+            continue;
+        }
         for policy in &scan.policies {
             if !policy_applies_read(policy, &scan.access_roles) {
                 continue;
@@ -1714,10 +1875,17 @@ fn insert_semantic_joins(
     let mut join_counter = 0usize;
     for scan_index in 0..scans.len() {
         let join_ids: Vec<String> = required[scan_index].iter().cloned().collect();
-        let has_policy_filter = scans[scan_index].policies.iter().any(|policy| {
-            policy_applies_read(policy, &scans[scan_index].access_roles)
-                && policy.condition.is_some()
-        });
+        if scans[scan_index].dml_target && !join_ids.is_empty() {
+            return Err(
+                "semantic DML cannot reference joined/extension-table fields in this minimal lowering"
+                    .to_string(),
+            );
+        }
+        let has_policy_filter = !scans[scan_index].dml_target
+            && scans[scan_index].policies.iter().any(|policy| {
+                policy_applies_read(policy, &scans[scan_index].access_roles)
+                    && policy.condition.is_some()
+            });
         if join_ids.is_empty() && !has_policy_filter {
             continue;
         }
@@ -1891,6 +2059,12 @@ pub(crate) fn apply_semantic_field_maps(
         if op.name != "std.field" {
             continue;
         }
+        if matches!(
+            op.attrs.get("semantic.policy_generated"),
+            Some(Attr::Bool(true))
+        ) {
+            continue;
+        }
         let parts = field_parts(op);
         if parts.is_empty() {
             continue;
@@ -2001,6 +2175,288 @@ pub(crate) fn apply_semantic_field_maps(
                 "unsupported semantic field `{}`: no physical column or expression",
                 field.field_id
             ));
+        }
+    }
+    apply_projection_masks(module, &scans)?;
+    Ok(())
+}
+
+fn mask_for_semantic_field(
+    scan: &SemanticScanMap,
+    field: &SemanticFieldMap,
+) -> Option<(String, FieldMaskDef)> {
+    let mut policies: Vec<&PolicyDef> = scan.policies.iter().collect();
+    policies.sort_by(|a, b| a.id.cmp(&b.id));
+    for policy in policies {
+        if policy.effect != PolicyEffect::Allow
+            || !policy_applies_action(policy, &scan.access_roles, "read")
+            || policy.fields.is_empty()
+            || !policy_applies_to_field(policy, field)
+        {
+            continue;
+        }
+        if let Some(mask) = &policy.mask {
+            return Some((policy.id.clone(), mask.clone()));
+        }
+    }
+    None
+}
+
+fn add_mask_literal_text(module: &mut Module, block: BlockId, text: &str) -> ValueId {
+    let mut attrs = BTreeMap::new();
+    put_str(&mut attrs, "kind", "text");
+    put_str(&mut attrs, "value", text);
+    add_semantic_expr_op(module, block, "std.literal", Vec::new(), attrs, expr_type(false))
+}
+
+fn add_mask_literal_int(module: &mut Module, block: BlockId, value: usize) -> ValueId {
+    let mut attrs = BTreeMap::new();
+    put_str(&mut attrs, "kind", "int");
+    put_str(&mut attrs, "value", value.to_string());
+    add_semantic_expr_op(module, block, "std.literal", Vec::new(), attrs, expr_type(false))
+}
+
+fn add_mask_function(
+    module: &mut Module,
+    block: BlockId,
+    name: &str,
+    operands: Vec<ValueId>,
+) -> ValueId {
+    let mut attrs = BTreeMap::new();
+    put_str(&mut attrs, "name", name);
+    add_semantic_expr_op(module, block, "std.function", operands, attrs, expr_type(false))
+}
+
+fn build_mask_value(
+    module: &mut Module,
+    block: BlockId,
+    value: ValueId,
+    mask: &FieldMaskDef,
+) -> ValueId {
+    match mask {
+        FieldMaskDef::Redact { .. } => {
+            add_mask_literal_text(module, block, mask.default_replacement())
+        }
+        FieldMaskDef::Partial {
+            keep_prefix,
+            keep_suffix,
+            ..
+        } => {
+            let replacement = mask.default_replacement();
+            let prefix = if *keep_prefix > 0 {
+                let one = add_mask_literal_int(module, block, 1);
+                let count = add_mask_literal_int(module, block, *keep_prefix);
+                add_mask_function(module, block, "SUBSTR", vec![value, one, count])
+            } else {
+                add_mask_literal_text(module, block, "")
+            };
+            let suffix = if *keep_suffix > 0 {
+                let len = add_mask_function(module, block, "LENGTH", vec![value]);
+                let start = if *keep_suffix > 1 {
+                    let offset = add_mask_literal_int(module, block, keep_suffix - 1);
+                    let mut attrs = BTreeMap::new();
+                    put_str(&mut attrs, "op", "-");
+                    add_semantic_expr_op(
+                        module,
+                        block,
+                        "std.arith",
+                        vec![len, offset],
+                        attrs,
+                        expr_type(false),
+                    )
+                } else {
+                    len
+                };
+                add_mask_function(module, block, "SUBSTR", vec![value, start])
+            } else {
+                add_mask_literal_text(module, block, "")
+            };
+            let middle = add_mask_literal_text(module, block, replacement);
+            add_mask_function(module, block, "CONCAT", vec![prefix, middle, suffix])
+        }
+    }
+}
+
+fn rewrite_masked_value(
+    module: &mut Module,
+    block: BlockId,
+    value: ValueId,
+    scans: &[SemanticScanMap],
+    memo: &mut BTreeMap<ValueId, ValueId>,
+    applications: &mut Vec<FieldMaskApplication>,
+    visiting: &mut BTreeSet<ValueId>,
+) -> Result<ValueId, String> {
+    if let Some(replacement) = memo.get(&value) {
+        return Ok(*replacement);
+    }
+    if !visiting.insert(value) {
+        return Ok(value);
+    }
+    let def = module
+        .values
+        .get(value.0 as usize)
+        .ok_or_else(|| format!("value %{} out of range", value.0))?
+        .def;
+    let ValueDef::Op { op: op_id, .. } = def else {
+        visiting.remove(&value);
+        return Ok(value);
+    };
+    let op = module
+        .ops
+        .get(op_id.0 as usize)
+        .cloned()
+        .ok_or_else(|| format!("op {} out of range", op_id.0))?;
+    if op.name == "std.field" {
+        if let Some(field_id) = attr_str(&op, "semantic.field_id") {
+            let mut selected: Option<(String, FieldMaskDef)> = None;
+            for scan in scans {
+                let Some(field) = scan.fields.iter().find(|field| field.field_id == field_id) else {
+                    continue;
+                };
+                if let Some(found) = mask_for_semantic_field(scan, field) {
+                    selected = Some(found);
+                    break;
+                }
+            }
+            if let Some((policy_id, mask)) = selected {
+                let masked = build_mask_value(module, block, value, &mask);
+                applications.push(FieldMaskApplication {
+                    field_id: field_id.to_string(),
+                    policy_id,
+                    kind: mask.kind().to_string(),
+                });
+                memo.insert(value, masked);
+                visiting.remove(&value);
+                return Ok(masked);
+            }
+        }
+        memo.insert(value, value);
+        visiting.remove(&value);
+        return Ok(value);
+    }
+    if op.operands.is_empty() || op.name == "std.scan" || op.name == "std.project" {
+        memo.insert(value, value);
+        visiting.remove(&value);
+        return Ok(value);
+    }
+    let mut operands = op.operands.clone();
+    let mut changed = false;
+    for operand in operands.iter_mut() {
+        let rewritten = rewrite_masked_value(
+            module,
+            block,
+            *operand,
+            scans,
+            memo,
+            applications,
+            visiting,
+        )?;
+        if rewritten != *operand {
+            *operand = rewritten;
+            changed = true;
+        }
+    }
+    if !changed {
+        memo.insert(value, value);
+        visiting.remove(&value);
+        return Ok(value);
+    }
+    let result_types = op
+        .results
+        .iter()
+        .map(|result| module.value_type(*result).clone())
+        .collect::<Vec<_>>();
+    let (_new_op, results) = module.add_op(
+        block,
+        op.name.clone(),
+        operands,
+        result_types,
+        op.attrs.clone(),
+        op.regions.clone(),
+    );
+    for (old, new) in op.results.iter().zip(&results) {
+        memo.insert(*old, *new);
+    }
+    visiting.remove(&value);
+    let replacement = op
+        .results
+        .iter()
+        .position(|result| *result == value)
+        .and_then(|position| results.get(position).copied())
+        .unwrap_or(value);
+    Ok(replacement)
+}
+
+fn apply_projection_masks(module: &mut Module, scans: &[SemanticScanMap]) -> Result<(), String> {
+    let project_indices: Vec<usize> = module
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| {
+            op.name == "std.project"
+                && !matches!(op.attrs.get("semantic.dml_projection"), Some(Attr::Bool(true)))
+                && !matches!(op.attrs.get("wildcard"), Some(Attr::Bool(true)))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    for project_index in project_indices {
+        let project_op_id = OpId(project_index as u32);
+        let block_index = module
+            .blocks
+            .iter()
+            .position(|block| block.ops.iter().any(|id| *id == project_op_id))
+            .ok_or_else(|| "std.project is not owned by a block".to_string())?;
+        let block = BlockId(block_index as u32);
+        let before_ops = module.blocks[block_index].ops.len();
+        let operands = module.ops[project_index].operands.clone();
+        let mut memo = BTreeMap::new();
+        let mut visiting = BTreeSet::new();
+        let mut applications = Vec::new();
+        let mut rewritten_operands = operands.clone();
+        for (index, operand) in operands.iter().enumerate().skip(1) {
+            rewritten_operands[index] = rewrite_masked_value(
+                module,
+                block,
+                *operand,
+                scans,
+                &mut memo,
+                &mut applications,
+                &mut visiting,
+            )?;
+        }
+        if rewritten_operands == operands {
+            continue;
+        }
+        let new_ops = module.blocks[block_index].ops.split_off(before_ops);
+        let project_position = module.blocks[block_index]
+            .ops
+            .iter()
+            .position(|id| *id == project_op_id)
+            .ok_or_else(|| "std.project vanished while inserting mask ops".to_string())?;
+        for (offset, op_id) in new_ops.into_iter().enumerate() {
+            module.blocks[block_index]
+                .ops
+                .insert(project_position + offset, op_id);
+        }
+        let project = &mut module.ops[project_index];
+        project.operands = rewritten_operands;
+        put_len(&mut project.attrs, "semantic.mask_len", applications.len());
+        for (index, application) in applications.iter().enumerate() {
+            put_str(
+                &mut project.attrs,
+                &format!("semantic.mask.{index}.field_id"),
+                application.field_id.clone(),
+            );
+            put_str(
+                &mut project.attrs,
+                &format!("semantic.mask.{index}.policy_id"),
+                application.policy_id.clone(),
+            );
+            put_str(
+                &mut project.attrs,
+                &format!("semantic.mask.{index}.kind"),
+                application.kind.clone(),
+            );
         }
     }
     Ok(())
