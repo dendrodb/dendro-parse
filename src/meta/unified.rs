@@ -545,7 +545,8 @@ fn pg_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              ix.indisclustered AS is_clustered, ix.indisreplident AS is_replident, \
              ix.indimmediate AS is_immediate, ix.indisexclusion AS is_exclusion, \
              ix.indislive AS is_live, ix.indcheckxmin AS check_xmin, \
-             ix.indnkeyatts AS key_count, k.ord AS key_ordinal, \
+             ix.indnkeyatts AS key_count, ix.indnullsnotdistinct AS nulls_not_distinct, \
+             k.ord AS key_ordinal, \
              ia.attname AS column_name, \
              CASE WHEN k.attnum = 0 THEN pg_get_indexdef(ix.indexrelid, k.ord::int, true) ELSE NULL END AS key_expression, \
              ((opt.optval & 1) <> 0) AS is_desc, \
@@ -581,6 +582,9 @@ fn pg_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              c.relname AS table_name, t.tgname AS trigger_name, \
              pg_get_triggerdef(t.oid, true) AS trigger_def, \
              t.tgenabled::text AS enabled_code, \
+             t.tgtype AS tgtype, (t.tgtype & 1) <> 0 AS is_row, \
+             t.tgisinternal AS is_internal, t.tgdeferrable AS is_deferrable, \
+             t.tginitdeferred AS initially_deferred, \
              CASE t.tgenabled WHEN 'D' THEN false ELSE true END AS enabled, \
              obj_description(t.oid, 'pg_trigger') AS comment \
              FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid \
@@ -872,7 +876,7 @@ fn duckdb_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
         MetadataQueryKind::Columns,
         format!(
             "SELECT database_name AS catalog_name, schema_name AS schema_name, \
-             table_name AS table_name, column_index AS ordinal, column_name AS column_name, \
+             table_name AS table_name, (column_index - 1) AS ordinal, column_name AS column_name, \
              data_type AS raw_type, is_nullable AS is_nullable, \
              column_default AS column_default, comment AS comment, internal AS internal \
              FROM duckdb_columns() WHERE TRUE{rel_filter} \
@@ -1491,7 +1495,10 @@ fn decode_pg(
                         expression,
                         deferrable: rs.boolish(row, "is_deferrable").unwrap_or(false),
                         initially_deferred: rs.boolish(row, "initially_deferred").unwrap_or(false),
-                        enforced: Some(true),
+                        enforced: rs
+                            .boolish(row, "conenforced")
+                            .or_else(|| rs.boolish(row, "is_enforced"))
+                            .or(Some(true)),
                         validated: rs.boolish(row, "is_validated"),
                         comment: rs.nonempty(row, "comment"),
                         dialect: Some(ConstraintDialectAttrs::Pg(PgConstraintAttrs {
@@ -1566,6 +1573,9 @@ fn decode_pg(
                 if let Some(code) = rs.nonempty(row, "on_delete") {
                     fk.on_delete = pg_action(&code);
                 }
+                if let Some(code) = rs.nonempty(row, "match_type") {
+                    fk.match_type = Some(pg_match_type(&code));
+                }
             }
         }
     }
@@ -1617,6 +1627,7 @@ fn decode_pg(
                         is_exclusion: rs.boolish(row, "is_exclusion"),
                         is_live: rs.boolish(row, "is_live"),
                         check_xmin: rs.boolish(row, "check_xmin"),
+                        nulls_not_distinct: rs.boolish(row, "nulls_not_distinct"),
                     })),
                     options: BTreeMap::new(),
                 });
@@ -1676,16 +1687,48 @@ fn decode_pg(
                 continue;
             };
             let relation_name = snapshot.relations[idx].relation.name.clone();
+            let tgtype = rs.i64(row, "tgtype");
+            let (timing, events) = match tgtype {
+                Some(bits) => {
+                    let timing = if bits & 64 != 0 {
+                        "INSTEAD OF"
+                    } else if bits & 2 != 0 {
+                        "BEFORE"
+                    } else {
+                        "AFTER"
+                    };
+                    let mut events = Vec::new();
+                    if bits & 4 != 0 {
+                        events.push("INSERT".to_string());
+                    }
+                    if bits & 8 != 0 {
+                        events.push("DELETE".to_string());
+                    }
+                    if bits & 16 != 0 {
+                        events.push("UPDATE".to_string());
+                    }
+                    if bits & 32 != 0 {
+                        events.push("TRUNCATE".to_string());
+                    }
+                    (Some(timing.to_string()), events)
+                }
+                None => (None, Vec::new()),
+            };
             snapshot.relations[idx].triggers.push(TriggerMetadata {
                 name,
                 relation: relation_name,
-                timing: None,
-                events: Vec::new(),
+                timing,
+                events,
                 definition: rs.nonempty(row, "trigger_def").unwrap_or_default(),
                 enabled: rs.boolish(row, "enabled"),
                 comment: rs.nonempty(row, "comment"),
                 dialect: Some(TriggerDialectAttrs::Pg(PgTriggerAttrs {
                     enabled_code: rs.nonempty(row, "enabled_code"),
+                    tgtype,
+                    is_row: rs.boolish(row, "is_row"),
+                    is_internal: rs.boolish(row, "is_internal"),
+                    deferrable: rs.boolish(row, "is_deferrable"),
+                    initially_deferred: rs.boolish(row, "initially_deferred"),
                 })),
                 options: BTreeMap::new(),
             });
@@ -1764,6 +1807,15 @@ fn pg_action(code: &str) -> dendro_ir::meta::ReferentialAction {
         "n" => dendro_ir::meta::ReferentialAction::SetNull,
         "d" => dendro_ir::meta::ReferentialAction::SetDefault,
         _ => dendro_ir::meta::ReferentialAction::NoAction,
+    }
+}
+
+fn pg_match_type(code: &str) -> String {
+    match code.trim() {
+        "f" => "FULL".to_string(),
+        "p" => "PARTIAL".to_string(),
+        "s" => "SIMPLE".to_string(),
+        other => other.to_string(),
     }
 }
 
@@ -1879,7 +1931,11 @@ fn decode_mysql(
             let extra_text = rs.text(row, "extra").unwrap_or_default();
             let extra_lower = extra_text.to_ascii_lowercase();
             let gen_expr = rs.nonempty(row, "generation_expression");
-            let generated = extra_lower.contains("generated") || gen_expr.is_some();
+            let generated = extra_lower.contains("virtual generated")
+                || extra_lower.contains("stored generated");
+            let hidden = extra_lower
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .any(|token| token.eq_ignore_ascii_case("invisible"));
             let auto_increment = extra_lower.contains("auto_increment");
             let data_type = rs.nonempty(row, "data_type");
             let column_key = rs.nonempty(row, "column_key");
@@ -1906,13 +1962,13 @@ fn decode_mysql(
                 },
                 default: rs.nonempty(row, "column_default"),
                 generated,
-                generation_expression: gen_expr,
+                generation_expression: if generated { gen_expr } else { None },
                 identity: None,
                 auto_increment,
                 collation: rs.nonempty(row, "collation_name"),
                 charset: rs.nonempty(row, "charset_name"),
                 comment: rs.nonempty(row, "comment"),
-                hidden: false,
+                hidden,
                 primary_key: column_key
                     .as_deref()
                     .is_some_and(|k| k.eq_ignore_ascii_case("PRI")),

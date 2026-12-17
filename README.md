@@ -144,3 +144,43 @@ let catalog = InMemoryMetadataCatalog::from_snapshot(snapshot);
 `parse_sqlite_to_ssa_with_context(sql, &ctx)`；原有 `parse_sqlite_to_ssa_with_meta` 保持兼容。
 语义改写（唯一键覆盖/LEFT JOIN 消除）只依赖 `meta`；代价/自适应改写（如外部提供
 EXPLAIN/反馈/运行统计时）从同一上下文读取 `ctx.observability`。
+
+### 全量覆盖扩展（`meta::coverage`）
+
+`dendro_parse::meta::coverage::{pg,mysql,sqlite,duckdb}` 在核心内省之上按数据库补齐
+更完整的 catalog 对象与运行时观测采集，统一导出：
+
+- `supplemental_queries` / `decode_supplemental`：已接入 `introspection_queries` 与
+  `decode_snapshot`；
+  - PG：sequences、types/domains/enums/ranges、routines/parameters/aggregates、
+    operators、casts、extensions、policies、partitions/inheritance、privileges/ACL、
+    roles、tablespaces、extended statistics、collations、publications/subscriptions、
+    FDWs/foreign servers/foreign tables、rules、event triggers、opclasses/opfamilies、
+    TS 对象等；
+  - MySQL：routines/parameters、partitions、column histogram extended stats、
+    tablespaces/files、privileges/roles、events、collations/charsets、engines/keywords/
+    plugins/SRS、KEY_COLUMN_USAGE extras 等；
+  - SQLite：table_list/database_list/collation_list/function_list/module_list/pragma_list/
+    compile_options、sqlite_stat1..4、函数→Routines、DDL 触发器 timing/events/UPDATE OF/
+    WHEN、FK deferrable/match 等；
+  - DuckDB：databases/schemas/tables/views/columns/constraints/indexes 扩展字段、
+    sequences、types（enum/list/struct/map/union）、functions/macros、extensions、
+    triggers、settings/keywords/optimizers/memory/temp files 等；
+- `observability_queries` / `decode_observability` / `collect_observability`：返回并解码
+  `InMemoryObservability`；
+  - PG：pg_stat_user_tables/user_indexes、pg_settings、pg_stat_activity、pg_locks、
+    pg_stat_database、可选 pg_stat_statements，按 PG17 基线/版本可选字段兼容；
+  - MySQL：performance_schema table/index IO waits、events_statements_summary_by_digest、
+    threads/processlist、data_locks/data_lock_waits、global/session status/variables、
+    SHOW fallbacks；
+  - SQLite：sqlite_version/source_id 与表值 pragma 设置（`sqlite.<name>`），不伪造
+    不存在的运行时统计；
+  - DuckDB：ServerInfo、settings（`duckdb.<name>`）、estimated_size relation 观测、
+    数据库/内存/临时文件状态，不伪造 session/lock/query digest。
+- 所有 dialect 属性/设置/状态键强制使用 `pg.*` / `mysql.*` / `sqlite.*` / `duckdb.*`
+  命名空间前缀。
+
+实时 oracle 测试：`tests/coverage_sqlite.rs` 使用 SQLite CLI、`tests/coverage_duckdb.rs`
+使用 DuckDB CLI、`tests/coverage_pg.rs` 在设置 `DENDRO_PG_PSQL` 时运行真实 PG 查询；
+MySQL 查询已对 MySQL 8.0 Docker oracle 验证，离线单元测试使用合成结果集。测试文件
+见 `tests/coverage_{pg,mysql,sqlite,duckdb}.rs`。

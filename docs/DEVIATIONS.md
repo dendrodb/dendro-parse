@@ -141,6 +141,16 @@
   并新增 `dendro-ir/spec/{metadata,observability}.allium`；所有方言专有特性使用
   `pg.*`/`mysql.*`/`sqlite.*`/`duckdb.*` namespace 前缀，Rust 侧由
   `DialectMetadataAttrs::namespace/qualified_key` 暴露。
+- 全量覆盖扩展（D-46）：`meta::coverage::{pg,mysql,sqlite,duckdb}` 为四种方言补齐
+  sequences/types/routines/partitions/privileges/tablespaces/extended stats/events/
+  collations/FDW/publication/subscription/trigger/DDL 细节等 catalog 对象与 SQLite/
+  DuckDB/PG/MySQL 运行时观测采集（`observability_queries/decode_observability/
+  collect_observability`），接入 unified `introspection_queries`/`decode_snapshot`。
+  `dendro_ir::meta` 扩展 `MetaValue`/`CatalogObjectMetadata`/生成对象结构；
+  `dendro_ir::observe` 扩展 sessions/locks/server_status/query 指标及 capabilities。
+  Allium `metadata.allium`/`observability.allium` 用 `starts_with("pg."/...)` 规则强制
+  全部方言特性/设置使用 namespace 前缀。实时 oracle：SQLite CLI 3.50.4、DuckDB CLI
+  2.0.1、PG17.8；MySQL 8.0.46 Docker 32 条生成 SQL 全通过。
 
 ## D-14 元数据驱动改写（第一规则：唯一键覆盖 → DISTINCT 消除）
 

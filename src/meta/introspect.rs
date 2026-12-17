@@ -143,12 +143,21 @@ pub fn parse_sql_type(dialect: IntrospectDialect, raw: &str) -> SqlType {
         let elem = parse_sql_type(dialect, lower[5..lower.len() - 1].trim());
         return SqlType::Array { elem: Box::new(elem) };
     }
-    if dialect == IntrospectDialect::Duckdb && lower.starts_with("enum(") {
+    if lower.starts_with("enum(")
+        && matches!(dialect, IntrospectDialect::Duckdb | IntrospectDialect::MySql)
+    {
         let values = args
             .iter()
             .map(|v| v.trim().trim_matches('\'').replace("''", "'"))
             .collect();
         return SqlType::Enum { name: None, values };
+    }
+    if head == "vector" {
+        let dim = args.first().and_then(|v| v.parse::<u32>().ok());
+        return SqlType::Vector {
+            dim,
+            elem: dendro_ir::meta::VectorElem::F32,
+        };
     }
     if dialect == IntrospectDialect::Duckdb {
         match head {
@@ -164,13 +173,25 @@ pub fn parse_sql_type(dialect: IntrospectDialect, raw: &str) -> SqlType {
     }
 
     // 多词类型名先判（否则 head 会截断成 `timestamp`/`time` 丢 tz 语义）。
-    if lower.starts_with("timestamp with time zone") {
-        return SqlType::Timestamp { instant: true, precision: None };
+    if lower.starts_with("timestamp with time zone")
+        || lower.starts_with("timestamptz")
+        || lower.starts_with("timestamp_tz")
+    {
+        let precision = args.first().and_then(|v| v.parse::<u8>().ok());
+        return SqlType::Timestamp {
+            instant: true,
+            precision,
+        };
     }
     if lower.starts_with("timestamp") {
-        return SqlType::Timestamp { instant: false, precision: None };
+        let precision = args.first().and_then(|v| v.parse::<u8>().ok());
+        // MySQL TIMESTAMP is an instant (UTC-normalized); DATETIME is wall-clock.
+        return SqlType::Timestamp {
+            instant: dialect == IntrospectDialect::MySql,
+            precision,
+        };
     }
-    if lower.starts_with("time with time zone") {
+    if lower.starts_with("time with time zone") || lower.starts_with("timetz") {
         return SqlType::Time { tz: true };
     }
 
@@ -206,12 +227,14 @@ pub fn parse_sql_type(dialect: IntrospectDialect, raw: &str) -> SqlType {
         "float4" | "real" => return SqlType::Float { bits: 32 },
         "float8" | "double" | "double precision" => return SqlType::Float { bits: 64 },
         "float" => return SqlType::Float { bits: 32 },
-        "text" | "varchar" | "character varying" | "char" | "character" | "varchar2" => {
+        "text" | "varchar" | "character varying" | "char" | "character" | "varchar2"
+        | "tinytext" | "mediumtext" | "longtext" => {
             let max = args.first().and_then(|s| s.parse::<u32>().ok());
             let padded = matches!(head, "char" | "character");
             return SqlType::Text { max, padded };
         }
-        "bytea" | "blob" | "binary" | "varbinary" | "raw" => {
+        "bytea" | "blob" | "binary" | "varbinary" | "raw" | "tinyblob" | "mediumblob"
+        | "longblob" => {
             return SqlType::Bytes { max: args.first().and_then(|s| s.parse().ok()) }
         }
         "date" => return SqlType::Date,
@@ -224,7 +247,11 @@ pub fn parse_sql_type(dialect: IntrospectDialect, raw: &str) -> SqlType {
             return SqlType::Timestamp { instant: true, precision: None }
         }
         "interval" => return SqlType::Interval,
-        "json" => return SqlType::Json { normalized: false },
+        "json" => {
+            return SqlType::Json {
+                normalized: dialect == IntrospectDialect::MySql,
+            }
+        }
         "jsonb" => return SqlType::Json { normalized: true },
         "uuid" => return SqlType::Uuid,
         "numeric" | "decimal" | "dec" | "number" => {
