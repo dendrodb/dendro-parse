@@ -961,3 +961,278 @@ fields:
     assert!(sql.contains("FROM orders AS sales_order"), "sql: {sql}");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn field_policies_and_row_filters_are_enforced_and_pushed_down() {
+    let dir = temp_dir("runtime_policies");
+    fs::write(
+        dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order
+versioning: latest
+extensible:
+  fields: true
+  fieldPolicies: true
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: tenant_id, type: integer, nullable: false, writable: false }
+  - { id: order_no, type: string(16), nullable: false, writable: false }
+  - { id: credit_limit, type: "decimal(18,2)", nullable: true, writable: false, sensitive: true }
+  - { id: status, type: string(16), nullable: true, writable: false }
+  - id: credit_plus
+    type: "decimal(18,2)"
+    nullable: true
+    writable: false
+    derived:
+      op: add
+      args:
+        - { op: field, ref: "entity:sales.order#credit_limit" }
+        - { op: literal, value: 1 }
+---
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: acme.esg
+target: entity:sales.order
+fields:
+  - { id: eco_level, type: string(1), nullable: true, writable: false }
+policies:
+  - id: acme.esg.deny_eco
+    fields: [extension:acme.esg#eco_level]
+    actions: [read]
+    effect: deny
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: any.sales_order
+target: entity:sales.order
+relation: orders
+fields:
+  id: id
+  tenant_id: tenant_id
+  order_no: order_number
+  credit_limit: credit_limit
+  status: status
+  eco_level: eco_level
+---
+apiVersion: dendro.semantic/v1
+kind: Policy
+id: finance.credit
+resource: entity:sales.order
+fields: [entity:sales.order#credit_limit]
+actions: [read]
+effect: allow
+roles: [finance.reader]
+---
+apiVersion: dendro.semantic/v1
+kind: Policy
+id: finance.suspended
+resource: entity:sales.order
+fields: [entity:sales.order#credit_limit]
+actions: [read]
+effect: deny
+roles: [suspended]
+---
+apiVersion: dendro.semantic/v1
+kind: Policy
+id: row.tenant
+resource: entity:sales.order
+actions: [read]
+effect: allow
+roles: []
+condition:
+  op: eq
+  args:
+    - { op: field, ref: "entity:sales.order#tenant_id" }
+    - { op: literal, value: 42 }
+---
+apiVersion: dendro.semantic/v1
+kind: Policy
+id: row.deny_blocked
+resource: entity:sales.order
+actions: [read]
+effect: deny
+roles: []
+condition:
+  op: eq
+  args:
+    - { op: field, ref: "entity:sales.order#status" }
+    - { op: literal, value: blocked }
+---
+apiVersion: dendro.semantic/v1
+kind: Policy
+id: row.write_only
+resource: entity:sales.order
+actions: [write]
+effect: allow
+roles: []
+condition:
+  op: eq
+  args:
+    - { op: field, ref: "entity:sales.order#tenant_id" }
+    - { op: literal, value: 999 }
+"#,
+    )
+    .expect("write policy fixture");
+    let snapshot = compile_directory(&dir, "default").expect("compile policy fixture");
+    let provider = InMemorySemanticProvider::new(snapshot);
+    let meta = empty_meta();
+
+    // No roles: public non-sensitive field allowed, row filters pushed down.
+    let ctx = RewriteContext::with_semantic(&meta, &provider);
+    let parsed = parse_to_ssa(
+        "SELECT order_no FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect("public read with row filters");
+    dendro_ir::verify(&parsed.module).expect("policy filter IR verifies");
+    let sql = parsed.emit_sql().expect("emit policy-filtered sql");
+    assert!(sql.contains("sales_order.tenant_id = 42"), "sql: {sql}");
+    assert!(
+        sql.contains("NOT ((sales_order.status = 'blocked'))"),
+        "sql: {sql}"
+    );
+    assert!(!sql.contains("999"), "write-only policy leaked: {sql}");
+
+    // Sensitive field requires explicit allow policy.
+    let err = parse_to_ssa(
+        "SELECT credit_limit FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect_err("sensitive field must be denied without role");
+    assert!(err.contains("sensitive field `credit_limit`"), "err: {err}");
+
+    // Derived field referencing a denied sensitive field also fails closed.
+    let err = parse_to_ssa(
+        "SELECT credit_plus FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect_err("derived field must enforce referenced field policy");
+    assert!(err.contains("sensitive field `credit_limit`"), "err: {err}");
+
+    // Extension field deny policy blocks the field for everyone.
+    let err = parse_to_ssa(
+        "SELECT eco_level FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect_err("extension field policy deny must block field");
+    assert!(err.contains("denied field `eco_level`"), "err: {err}");
+    assert!(err.contains("acme.esg.deny_eco"), "err: {err}");
+
+    // Wildcard projection on policy-protected relation fails closed.
+    let err = parse_to_ssa(
+        "SELECT * FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect_err("wildcard on policy-protected relation must fail");
+    assert!(err.contains("wildcard projection"), "err: {err}");
+
+    // finance.reader may read the sensitive field with the same row filters.
+    let finance = dendro_ir::semantic::SemanticAccessContext::with_roles(["finance.reader"]);
+    let ctx_finance = RewriteContext::with_semantic(&meta, &provider)
+        .with_access_context(&finance);
+    let parsed = parse_to_ssa(
+        "SELECT credit_limit, credit_plus FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Pg,
+        Some(&ctx_finance),
+    )
+    .expect("finance role allows sensitive field");
+    dendro_ir::verify(&parsed.module).expect("finance IR verifies");
+    let sql = parsed.emit_sql().expect("emit finance sql");
+    assert!(sql.contains("credit_limit"), "sql: {sql}");
+    assert!(sql.contains("sales_order.tenant_id = 42"), "sql: {sql}");
+
+    // Deny overrides allow when both roles match.
+    let both = dendro_ir::semantic::SemanticAccessContext::with_roles(["finance.reader", "suspended"]);
+    let ctx_both = RewriteContext::with_semantic(&meta, &provider).with_access_context(&both);
+    let err = parse_to_ssa(
+        "SELECT credit_limit FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx_both),
+    )
+    .expect_err("deny policy must override allow");
+    assert!(err.contains("finance.suspended"), "err: {err}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn row_policy_condition_can_reference_joined_extension_field() {
+    let dir = temp_dir("policy_join_filter");
+    fs::write(
+        dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: tier, type: string(8), nullable: true, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: any.t
+target: entity:t
+relation: t_base
+joins:
+  - id: ext
+    relation: t_ext
+    kind: left
+    on:
+      - { left: id, right: t_id }
+fields:
+  id: id
+  tier:
+    join: ext
+    column: tier
+---
+apiVersion: dendro.semantic/v1
+kind: Policy
+id: row.tier
+resource: entity:t
+actions: [read]
+effect: allow
+roles: []
+condition:
+  op: eq
+  args:
+    - { op: field, ref: "entity:t#tier" }
+    - { op: literal, value: gold }
+"#,
+    )
+    .expect("write policy join fixture");
+    let snapshot = compile_directory(&dir, "default").expect("compile policy join fixture");
+    let provider = InMemorySemanticProvider::new(snapshot);
+    let meta = empty_meta();
+    let ctx = RewriteContext::with_semantic(&meta, &provider);
+    let parsed = parse_to_ssa(
+        "SELECT id FROM t",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect("policy condition join lowers");
+    dendro_ir::verify(&parsed.module).expect("policy join filter IR verifies");
+    let sql = parsed.emit_sql().expect("emit policy join filter sql");
+    assert!(
+        sql.contains("LEFT JOIN t_ext AS __dendro_join_0"),
+        "sql: {sql}"
+    );
+    assert!(sql.contains("__dendro_join_0.tier = 'gold'"), "sql: {sql}");
+    let _ = fs::remove_dir_all(dir);
+}

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
 use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::{ResolvedSemanticRelation, SemanticObjectKind};
+use dendro_ir::semantic::{PolicyDef, PolicyEffect, ResolvedSemanticRelation, SemanticObjectKind};
 use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueId};
 use serde_json::Value;
 
@@ -155,6 +155,10 @@ impl ResolvedScan {
                     );
                 }
                 attrs.insert(
+                    format!("semantic.field.{index}.sensitive"),
+                    Attr::Bool(column.sensitive),
+                );
+                attrs.insert(
                     format!("semantic.field.{index}.alias_len"),
                     Attr::Int(column.aliases.len() as i64),
                 );
@@ -208,6 +212,16 @@ impl ResolvedScan {
                         Attr::Str(field_ref.clone()),
                     );
                 }
+            }
+            attrs.insert(
+                "semantic.policy_len".to_string(),
+                Attr::Int(semantic.policies.len() as i64),
+            );
+            for (index, policy) in semantic.policies.iter().enumerate() {
+                attrs.insert(
+                    format!("semantic.policy.{index}"),
+                    Attr::Str(serde_json::to_string(policy).unwrap_or_default()),
+                );
             }
         }
     }
@@ -293,6 +307,7 @@ struct SemanticFieldMap {
     json_path: Option<String>,
     join: Option<SemanticColumnJoin>,
     type_name: Option<String>,
+    sensitive: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -306,12 +321,16 @@ struct SemanticCollectionMap {
 #[derive(Debug, Clone)]
 struct SemanticScanMap {
     scan_op_index: usize,
+    object_id: String,
     qualifiers: Vec<String>,
     field_prefix: Vec<String>,
     fields: Vec<SemanticFieldMap>,
     collections: Vec<SemanticCollectionMap>,
     join_defs: BTreeMap<String, SemanticColumnJoin>,
     resolved_join_aliases: BTreeMap<String, String>,
+    policies: Vec<PolicyDef>,
+    access_roles: BTreeSet<String>,
+    bypass_field_access: bool,
 }
 
 fn attr_str<'a>(op: &'a Operation, key: &str) -> Option<&'a str> {
@@ -328,6 +347,13 @@ fn attr_int(op: &Operation, key: &str) -> Option<i64> {
     }
 }
 
+fn attr_bool(op: &Operation, key: &str) -> Option<bool> {
+    match op.attrs.get(key) {
+        Some(Attr::Bool(value)) => Some(*value),
+        _ => None,
+    }
+}
+
 fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, String> {
     let mut scans = Vec::new();
     for (scan_op_index, op) in module.ops.iter().enumerate() {
@@ -335,6 +361,7 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
             continue;
         }
         let logical = attr_str(op, "semantic.logical_table").unwrap_or("");
+        let object_id = attr_str(op, "semantic.object_id").unwrap_or("");
         let mut qualifiers = vec![logical.to_ascii_lowercase()];
         if let Some(alias) = attr_str(op, "alias") {
             qualifiers.push(alias.to_ascii_lowercase());
@@ -453,6 +480,10 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 join,
                 type_name: attr_str(op, &format!("semantic.field.{index}.type"))
                     .map(str::to_string),
+                sensitive: matches!(
+                    op.attrs.get(&format!("semantic.field.{index}.sensitive")),
+                    Some(Attr::Bool(true))
+                ),
             });
         }
         let mut collections = Vec::new();
@@ -512,6 +543,20 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 parent_fields,
             });
         }
+        let mut policies = Vec::new();
+        let policy_len = attr_int(op, "semantic.policy_len").unwrap_or(0).max(0) as usize;
+        for index in 0..policy_len {
+            let Some(text) = attr_str(op, &format!("semantic.policy.{index}")) else {
+                return Err(format!(
+                    "malformed semantic policy metadata at index {index}: missing policy"
+                ));
+            };
+            let policy: PolicyDef = serde_json::from_str(text).map_err(|error| {
+                format!("invalid semantic policy metadata at index {index}: {error}")
+            })?;
+            policies.push(policy);
+        }
+        policies.sort_by(|a, b| a.id.cmp(&b.id));
         let mut join_defs: BTreeMap<String, SemanticColumnJoin> = BTreeMap::new();
         for field in &fields {
             if let Some(join) = &field.join {
@@ -529,12 +574,16 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
         }
         scans.push(SemanticScanMap {
             scan_op_index,
+            object_id: object_id.to_string(),
             qualifiers,
             field_prefix,
             fields,
             collections,
             join_defs,
             resolved_join_aliases: BTreeMap::new(),
+            policies,
+            access_roles: BTreeSet::new(),
+            bypass_field_access: false,
         });
     }
     Ok(scans)
@@ -576,6 +625,83 @@ fn mark_field_attrs(
 ) {
     set_str(attrs, "semantic.field_id", field.field_id.clone());
     set_str(attrs, "semantic.physical_column", physical.to_string());
+}
+
+fn policy_applies_read(policy: &PolicyDef, roles: &BTreeSet<String>) -> bool {
+    let action_ok = policy.actions.is_empty()
+        || policy
+            .actions
+            .iter()
+            .any(|action| action.eq_ignore_ascii_case("read"));
+    let role_ok = policy.roles.is_empty()
+        || policy.roles.iter().any(|role| {
+            roles
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(role))
+        });
+    action_ok && role_ok
+}
+
+fn policy_applies_to_field(policy: &PolicyDef, field: &SemanticFieldMap) -> bool {
+    if policy.fields.is_empty() {
+        return true;
+    }
+    policy.fields.iter().any(|reference| {
+        let field_name = reference
+            .rsplit_once('#')
+            .map(|(_, field)| field)
+            .unwrap_or(reference);
+        field
+            .names
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(field_name))
+    })
+}
+
+fn authorize_semantic_field(
+    scan: &SemanticScanMap,
+    field: &SemanticFieldMap,
+) -> Result<(), String> {
+    if scan.bypass_field_access {
+        return Ok(());
+    }
+    let applicable: Vec<&PolicyDef> = scan
+        .policies
+        .iter()
+        .filter(|policy| policy_applies_read(policy, &scan.access_roles))
+        .collect();
+    let matching: Vec<&PolicyDef> = applicable
+        .into_iter()
+        .filter(|policy| !policy.fields.is_empty() || policy.condition.is_none())
+        .filter(|policy| policy_applies_to_field(policy, field))
+        .collect();
+    if let Some(deny) = matching
+        .iter()
+        .find(|policy| policy.effect == PolicyEffect::Deny)
+    {
+        return Err(format!(
+            "semantic policy denied field `{}` on `{}` by policy `{}`",
+            field.field_id, scan.object_id, deny.id
+        ));
+    }
+    if field.sensitive
+        && !matching
+            .iter()
+            .any(|policy| policy.effect == PolicyEffect::Allow)
+    {
+        return Err(format!(
+            "semantic policy denied sensitive field `{}` on `{}`: no matching allow policy",
+            field.field_id, scan.object_id
+        ));
+    }
+    Ok(())
+}
+
+fn access_roles_from_context(context: Option<&RewriteContext<'_>>) -> BTreeSet<String> {
+    context
+        .and_then(|context| context.access)
+        .map(|access| access.roles.iter().cloned().collect())
+        .unwrap_or_default()
 }
 
 fn mapping_identity(field: &SemanticFieldMap) -> String {
@@ -776,6 +902,7 @@ fn lower_semantic_field_value(
     let field = scan.lookup(field_name).ok_or_else(|| {
         format!("semantic field reference `{reference}` is not available on the resolved scan")
     })?;
+    authorize_semantic_field(scan, field)?;
     if let Some(expr) = &field.expr {
         if !visiting.insert(field.field_id.clone()) {
             return Err(format!(
@@ -1061,9 +1188,11 @@ fn lower_semantic_expr_value(
                 ));
             }
             let mut keys = Vec::with_capacity(collection.parent_fields.len());
+            let mut key_scan = scan.clone();
+            key_scan.bypass_field_access = true;
             for parent_ref in &collection.parent_fields {
                 keys.push(lower_semantic_field_value(
-                    module, block, scan, input, parent_ref, visiting,
+                    module, block, &key_scan, input, parent_ref, visiting,
                 )?);
             }
             let mut attrs = BTreeMap::new();
@@ -1156,6 +1285,7 @@ fn lower_semantic_expr_value(
                                 if let Some(field) = scan.lookup(field_name) {
                                     if field.expr.is_none() {
                                         if let Some(physical) = &field.physical {
+                                            authorize_semantic_field(scan, field)?;
                                             let path = match &field.json_path {
                                                 Some(prefix) => format!("{prefix}.{member}"),
                                                 None => member.to_string(),
@@ -1405,6 +1535,62 @@ fn build_join_field_op(
     ))
 }
 
+fn build_policy_row_filter(
+    module: &mut Module,
+    block: BlockId,
+    scan: &SemanticScanMap,
+    input: ValueId,
+) -> Result<Option<ValueId>, String> {
+    let mut combined: Option<ValueId> = None;
+    let mut policy_scan = scan.clone();
+    policy_scan.bypass_field_access = true;
+    for policy in &scan.policies {
+        if !policy_applies_read(policy, &scan.access_roles) {
+            continue;
+        }
+        let Some(condition) = &policy.condition else {
+            continue;
+        };
+        let mut visiting = BTreeSet::new();
+        let value = lower_semantic_expr_value(
+            module,
+            block,
+            &policy_scan,
+            input,
+            condition.value(),
+            &mut visiting,
+        )?;
+        let predicate = if policy.effect == PolicyEffect::Deny {
+            add_semantic_expr_op(
+                module,
+                block,
+                "std.not",
+                vec![value],
+                BTreeMap::new(),
+                Type::Bool,
+            )
+        } else {
+            value
+        };
+        combined = Some(match combined {
+            None => predicate,
+            Some(previous) => {
+                let mut attrs = BTreeMap::new();
+                put_str(&mut attrs, "op", "AND");
+                add_semantic_expr_op(
+                    module,
+                    block,
+                    "std.logic",
+                    vec![previous, predicate],
+                    attrs,
+                    Type::Bool,
+                )
+            }
+        });
+    }
+    Ok(combined)
+}
+
 fn insert_semantic_joins(
     module: &mut Module,
     scans: &mut [SemanticScanMap],
@@ -1420,6 +1606,22 @@ fn insert_semantic_joins(
             &mut visiting,
             &mut required[task.scan_index],
         )?;
+    }
+    for (scan_index, scan) in scans.iter().enumerate() {
+        for policy in &scan.policies {
+            if !policy_applies_read(policy, &scan.access_roles) {
+                continue;
+            }
+            if let Some(condition) = &policy.condition {
+                let mut visiting = BTreeSet::new();
+                walk_required_expr(
+                    scan,
+                    condition.value(),
+                    &mut visiting,
+                    &mut required[scan_index],
+                )?;
+            }
+        }
     }
     let mut used_aliases: BTreeSet<String> = BTreeSet::new();
     for scan in scans.iter() {
@@ -1447,7 +1649,11 @@ fn insert_semantic_joins(
     let mut join_counter = 0usize;
     for scan_index in 0..scans.len() {
         let join_ids: Vec<String> = required[scan_index].iter().cloned().collect();
-        if join_ids.is_empty() {
+        let has_policy_filter = scans[scan_index].policies.iter().any(|policy| {
+            policy_applies_read(policy, &scans[scan_index].access_roles)
+                && policy.condition.is_some()
+        });
+        if join_ids.is_empty() && !has_policy_filter {
             continue;
         }
         let scan_op_index = scans[scan_index].scan_op_index;
@@ -1545,6 +1751,21 @@ fn insert_semantic_joins(
             current_relation = results.remove(0);
             join_aliases.insert(join_id, alias);
         }
+        scans[scan_index].resolved_join_aliases = join_aliases;
+        let scan_for_filter = scans[scan_index].clone();
+        if let Some(predicate) =
+            build_policy_row_filter(module, block, &scan_for_filter, current_relation)?
+        {
+            let (_op, mut results) = module.add_op(
+                block,
+                "std.filter",
+                vec![current_relation, predicate],
+                vec![plan_type()],
+                BTreeMap::new(),
+                Vec::new(),
+            );
+            current_relation = results.remove(0);
+        }
         let new_ops = module.blocks[block_index].ops.split_off(before);
         let scan_position = module.blocks[block_index]
             .ops
@@ -1564,7 +1785,6 @@ fn insert_semantic_joins(
                 }
             }
         }
-        scans[scan_index].resolved_join_aliases = join_aliases;
     }
     Ok(())
 }
@@ -1574,10 +1794,30 @@ fn insert_semantic_joins(
 /// rewritten in place; derived/Binding `expr`/jsonPath/join fields expand into
 /// standard IR ops spliced before all consumers.  Missing value sources and
 /// unsupported constructs fail closed.
-pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), String> {
+pub(crate) fn apply_semantic_field_maps(
+    module: &mut Module,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<(), String> {
     let mut scans = collect_semantic_scans(module)?;
     if scans.is_empty() {
         return Ok(());
+    }
+    let roles = access_roles_from_context(context);
+    for scan in &mut scans {
+        scan.access_roles = roles.clone();
+    }
+    let has_wildcard_project = module.ops.iter().any(|op| {
+        op.name == "std.project" && attr_bool(op, "wildcard").unwrap_or(false)
+    });
+    if has_wildcard_project {
+        for scan in &scans {
+            if !scan.policies.is_empty() || scan.fields.iter().any(|field| field.sensitive) {
+                return Err(format!(
+                    "semantic policy: wildcard projection is not allowed on policy-protected semantic scan `{}`",
+                    scan.object_id
+                ));
+            }
+        }
     }
     let initial_ops = module.ops.len();
     let mut pending: Vec<PendingSemanticField> = Vec::new();
@@ -1663,6 +1903,7 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
             }
         }
         if let Some(target) = replacement {
+            authorize_semantic_field(&scans[target.scan_index], &target.field)?;
             pending.push(target);
         }
     }

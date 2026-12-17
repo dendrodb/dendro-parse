@@ -40,8 +40,8 @@ pub use provider::InMemorySemanticProvider;
 pub use dendro_ir::semantic::{
     AggregateDef, AggregateJoin, AggregateMemberDef, BindingDef, BindingFieldDef, BindingScope,
     Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, MemberRole, PolicyDef,
-    PolicyEffect, RecordVersioning, ResolvedSemanticColumn, SemanticCatalogSnapshot,
-    SemanticExpr, SemanticFieldDef, SemanticIndexHint, SemanticKeyDef, SemanticProvider,
+    PolicyEffect, RecordVersioning, ResolvedSemanticColumn, SemanticAccessContext,
+    SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef, SemanticIndexHint, SemanticKeyDef, SemanticProvider,
     SemanticTypeDef, SemanticTypeField, SemanticTypeForm, ViewDef, ViewPersistence,
     ViewSelectItem, SEMANTIC_API_VERSION,
 };

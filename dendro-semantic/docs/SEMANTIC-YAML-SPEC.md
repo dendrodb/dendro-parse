@@ -376,9 +376,29 @@ condition:                       # 可选结构化布尔 IR
 - `resource` 类型前缀合法且对象存在；
 - `actions` 或 `fields` 至少一个非空；
 - `condition` 必须是结构化布尔表达式对象，引用必须在资源作用域内解析且粗类型为 bool；
-- Policy 不是物理 RLS/GRANT DDL；旧 pinned 快照不能绕过当前策略；
+- 每个声明按当前快照在 lowering/binder 阶段求值：
+  - `actions` 为空表示适用于所有动作；非空时仅包含 `read`（不区分大小写）的策略参与
+    查询（lowering 动作固定为 `read`）；`roles` 为空表示公开策略，非空时需与运行时
+    `SemanticAccessContext.roles` 任一角色匹配（不区分大小写）；
+  - 应用策略（`fields` 非空，或 `fields` 为空且 `condition` 为空）控制字段可见性：
+    `effect: deny` 命中字段即拒绝（deny 优先于 allow），无匹配 deny 时非敏感字段默认可读；
+    `sensitive: true` 字段默认拒绝，必须存在匹配的 `effect: allow` 字段策略才可读；
+  - `condition` 非空且适用的策略作为行过滤下推：`allow` 策略要求 `WHERE condition`，
+    `deny` 策略追加 `WHERE NOT(condition)`，多个过滤条件 AND 组合；`condition` 引用
+    受保护字段时不额外受字段可见性限制（仅用于下推谓词）；字段策略附带 condition
+    时同样贡献行过滤（保守收紧）；
+  - 查询引用被拒绝字段（含 derived 表达式间接引用/别名引用）立即失败关闭并报告
+    policy id；Policy 保护或含敏感字段的 semantic scan 上使用 `SELECT *` wildcard
+    显式拒绝，不猜测投影安全；未提供 access context 时按空角色集合求值（公开策略
+    生效，带角色策略不生效，sensitive 字段仍默认拒绝）；
+  - 行过滤条件以标准 IR 表达式（`std.field`/`std.compare`/`std.logic`/`std.not`）
+    注入底层 `std.filter`，兼容扩展表 join/JSON path/派生字段映射；emitter 输出
+    普通 `WHERE` 谓词；
+- Policy 不是物理 RLS/GRANT DDL；旧 pinned 快照不能绕过当前策略（provider 仅返回
+  当前快照附加的策略）；
 - Extension 内嵌的扩展字段策略（见 §6 `policies`）要求目标开启 `fieldPolicies`、
-  只针对本 Extension 字段且 `effect: deny`，不会修改或放宽 base Policy。
+  只针对本 Extension 字段且 `effect: deny`，不会修改或放宽 base Policy；其运行时
+  参与字段拒绝与行过滤，不允许 allow 放宽。
 
 ## 9. `Type`
 
@@ -488,6 +508,25 @@ load .yaml/.yml/.json (sorted)
   <parent-expr> [AND ...])`，多 join 条件按声明顺序组合；PG/MySQL/SQLite/DuckDB 均
   使用该标准 SQL 形状，不使用 raw SQL 字符串回放。
 
+### 10.4 运行时权限与行过滤下推
+
+- `RewriteContext` 增加可选 `access: Option<&SemanticAccessContext>`（`with_access_context`
+  注入）；`SemanticAccessContext { roles, principal? }` 属于 IR 语义层契约；
+- Provider 解析 Entity/View 时把资源匹配的 Policy 附加到
+  `ResolvedSemanticRelation.policies`（含 entity/view/root aggregate 资源及扩展内嵌
+  policy），scan 元数据携带解析出的 columns（含 sensitive）、policies 与派生/join/
+  collection 信息；
+- lowering 在 postpass 中：
+  1. 解析/校验每个用户引用的语义字段（含表达式内部字段引用与 derived 递归），
+     拒绝被 deny 或未授权的 sensitive 字段；
+  2. 对所有适用策略的 `condition` 构造 IR 谓词（allow 直接、deny 包 `std.not`，
+     多个 `AND`）并插入 `std.filter`，位于扩展表 join 之上、用户 projection/filter
+     之下（通过替换 scan 使用保持 SSA dominance）；
+  3. 对受保护 semantic scan 的 wildcard projection fail-closed；
+- 支持嵌套在派生表达式/View/扩展字段/扩展表 join 与 JSON 路径字段上的引用；
+- 写入/DML policy 执行、字段脱敏/掩码（部分值可见）、数据库原生 RLS 下推/车道矩阵
+  与审计策略仍属后续阶段。
+
 ## 11. CLI
 
 `dendro-semantic` binary 目前提供无需数据库驱动的命令：
@@ -521,7 +560,7 @@ dendro-semantic schema [--json]
 - 复合类型（多列/多表物理展开、嵌套 struct 成员）、复杂 JSON key 路径、扩展表 join
   的多跳/聚合关系计划（当前支持从 base relation 发出的单层 left/inner join，多条件、
   共享 join 去重与 joined column JSON 路径）；
-- Extension `fieldPolicies` 权限执行/行过滤下推；
+- 写入/DML 权限、字段脱敏/掩码执行、数据库原生 RLS lowering 与 policy 审计矩阵；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；
 - 完整 `dendro-cli`（`sync` 的统一 DB 适配层、diff/迁移、输出格式）；

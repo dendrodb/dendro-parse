@@ -670,6 +670,13 @@
     ON 条件 + `std.join`，共享 join 去重、alias 冲突规避、原 scan 使用替换为 join 结果
     保持 SSA dominance；emitter 发射标准 LEFT JOIN/JOIN；未使用 join 不发射；缺 join/
     重复 id/空 on/未知 kind/join+expr 等编译或解析 fail-closed。
+  - 运行时策略：`SemanticAccessContext` 经 `RewriteContext::with_access_context` 注入；
+    provider 将当前资源 Policy 附加到 `ResolvedSemanticRelation.policies`；lowering
+    执行字段级权限（action/role 过滤、deny 优先、sensitive 默认拒绝并需 allow、
+    扩展嵌入 deny policy、derived/嵌套引用与 wildcard 均 fail-closed）与行过滤
+    condition 下推（allow→条件、deny→NOT(条件)、多条件 AND，合成为 `std.filter` 并
+    替换 scan 使用保持 SSA dominance；支持 join/derived/JSON 字段条件）；未实现
+    DML/写入策略、字段脱敏掩码及数据库原生 RLS lowering。
   - 索引 provenance：`resolve_index_hints(snapshot, dialect, MetadataSnapshot)` 通过
     binding 映射 hint 字段到物理列，报告匹配物理索引的 origin/definition/sources/
     validity/readiness/predicate/columns，逻辑 `unique` hint 只有被 valid+ready 非

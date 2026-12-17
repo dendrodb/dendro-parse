@@ -180,7 +180,9 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   binding/join 并展开为 correlated `std.collection_count`；缺 member binding、非物理
   join 字段或非 root parent 等不支持形态 fail-closed；Binding `joins` 扩展表关系计划
   按查询实际引用懒插入 `std.scan`/`std.join`（left/inner、多 on 条件、共享 join 去重、
-  joined column JSON path/派生表达式引用），emitter 生成标准 JOIN。上下文解析统一通过
+  joined column JSON path/派生表达式引用），emitter 生成标准 JOIN；`RewriteContext`
+  可选 `access`（`SemanticAccessContext`）在 lowering 中执行字段权限（deny 优先、
+  sensitive 需显式 allow、扩展 deny policy）并将行级 condition 以 `std.filter` 下推。上下文解析统一通过
   方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 调用；
   `parse_sqlite_to_ssa_with_context` 及 PG/MySQL/DuckDB 的 dialect context 入口均不
   作为公开 API（内部 lowering 实现不暴露方言命名）。语义元数据不进入

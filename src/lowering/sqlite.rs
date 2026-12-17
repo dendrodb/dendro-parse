@@ -166,7 +166,7 @@ pub(crate) fn lower_sqlite(
     let (_func, block) = module.add_function("query", Vec::new(), plan_type());
     let root = lower_select(&mut module, block, select, context, target_dialect)?;
     let root = wrap_root_comments(&mut module, block, sql, &comments, root)?;
-    apply_semantic_field_maps(&mut module)?;
+    apply_semantic_field_maps(&mut module, context)?;
     module.add_op(
         block,
         "std.return",

@@ -29,7 +29,10 @@
   通过 aggregate member binding 解析 join 列并展开为 correlated `std.collection_count`，
   缺 member binding/非物理 join/非 root parent 等形态 fail-closed；Binding `joins`
   通用关系计划按需懒展开为 joined `std.scan` + `std.join(left|inner)`，支持多 join
-  条件、共享 join 去重、joined 列 JSON 路径与派生表达式引用。
+  条件、共享 join 去重、joined 列 JSON 路径与派生表达式引用；`RewriteContext.access`
+  （`with_access_context` 注入 `SemanticAccessContext`）驱动当前快照 Policy 的字段
+  可见性检查（deny 优先/sensitive 默认拒绝/扩展嵌入 deny policy）、row condition 下推
+  为 `std.filter`，被拒字段/wildcard fail-closed。
 
 ## CLI
 
