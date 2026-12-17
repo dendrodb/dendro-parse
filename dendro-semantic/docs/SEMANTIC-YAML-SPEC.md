@@ -569,6 +569,10 @@ load .yaml/.yml/.json (sorted)
   解析逻辑表时结构/绑定/列映射来自写时历史快照，但 policy 只从当前 active 快照
   附加（当前策略覆盖历史读取）；历史快照缺失、hash 不匹配、非 pinned 对象或缺少
   active policy 上下文均 fail-closed；
+- `resolve_index_hints` 的 `physical_unique_enforced` 同样要求
+  `RelationMetadata::index_provenance(index).allows_rewrite()`（introspect 来源的
+  valid+ready 非 partial 纯列唯一索引）；file/logical 来源或未验证索引永远不标记为
+  物理强制；
 - optimizer 改写安全门禁：`dendro_ir::meta::ConstraintProvenance` 分
   `physical_enforced | inherited | logical`；只有来自 introspect、非继承、本地、
   enforced+validated 的约束/主键，以及 valid+ready 非 partial 且键仅列的物理唯一

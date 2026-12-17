@@ -713,6 +713,9 @@
     快照（历史快照缺失、hash 不匹配、非 pinned 对象均 `semantic_pinned` fail-closed）。
   - optimizer provenance 安全门禁：`dendro_ir::meta::ConstraintProvenance`
     （`physical_enforced` / `inherited` / `logical`）与 `RewriteProvenanceGate`；
+    `resolve_index_hints` 的 `physical_unique_enforced` 同样经
+    `RelationMetadata::index_provenance` 门禁，文件/逻辑来源即使索引记录声称
+    unique+valid+ready 也不会被标记为物理强制；
     `RelationMetadata::{constraint_provenance,index_provenance}` 分类并要求 introspect
     来源、本地非继承、enforced+validated、valid+ready、非 partial、非表达式键列；
     `RelationMetadata::to_table_def` 写入 `primary_key_provenance`、`UniqueConstraint`/

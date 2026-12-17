@@ -274,7 +274,13 @@ pub fn resolve_index_hints(
                             if !leading_match {
                                 continue;
                             }
-                            let exact_unique_enforced = index.unique
+                            // Provenance gate: file/semantic declarations and
+                            // unverified/invalid/partial/expression indexes
+                            // never count as physically enforced uniqueness.
+                            let exact_unique_enforced = relation_meta
+                                .index_provenance(index)
+                                .allows_rewrite()
+                                && index.unique
                                 && index.valid
                                 && index.ready
                                 && index.predicate.is_none()

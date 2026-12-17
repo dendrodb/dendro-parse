@@ -1549,6 +1549,20 @@ fields:
         .expect("resolve hints after unique index");
     assert!(hints[1].physical_unique_enforced);
     assert!(hints[1].issues.is_empty());
+
+    // File/logical metadata never promotes declared uniqueness to physically
+    // enforced, even when its index record claims unique+valid+ready.
+    let mut logical = metadata.clone();
+    for relation in &mut logical.relations {
+        relation.sources = vec!["file:model.yaml".to_string()];
+    }
+    let logical_hints = dendro_semantic::resolve_index_hints(&snapshot, Dialect::Pg, &logical)
+        .expect("resolve logical hints");
+    assert!(!logical_hints[1].physical_unique_enforced);
+    assert!(logical_hints[1]
+        .issues
+        .iter()
+        .any(|issue| issue.contains("not backed by")));
     assert_clean(&dir);
 }
 
