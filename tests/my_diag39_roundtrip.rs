@@ -835,7 +835,6 @@ fn all_419_regress_diag_rows_parse_and_roundtrip_stably() {
             continue;
         }
         let first = sql
-            .trim_start()
             .split_whitespace()
             .next()
             .unwrap_or("")

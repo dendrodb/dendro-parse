@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use dendro_ir::meta::{
     CheckDef, ColumnDef, ExtFieldBinding, ExtStrategy, InMemoryCatalog, IndexDef, IndexMethod,
-    MetaError, MetaProvider, MetaResult, Nullable, Scope, SqlType, TableDef, TableName,
+    MetaError, MetaResult, Nullable, Scope, TableDef, TableName,
 };
 
 use crate::meta::introspect::{parse_sql_type, IntrospectDialect};
@@ -241,6 +241,7 @@ fn table_from_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dendro_ir::meta::{MetaProvider, SqlType};
 
     const YAML: &str = r#"
 dialect: sqlite

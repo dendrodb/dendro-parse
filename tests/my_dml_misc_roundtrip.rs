@@ -324,7 +324,7 @@ fn table_statement() {
     let t = parse_ok("TABLE t");
     let sel = only_select(&t);
     assert_eq!(sel.kind, SelectStmtKind::Table);
-    assert!(sel.distinct == false && sel.from.is_some());
+    assert!(!sel.distinct && sel.from.is_some());
     assert_eq!(sel.fields.fields.len(), 1);
     assert!(sel.fields.fields[0].wild_card.is_some());
     match sel.from.as_ref().unwrap().table_refs.left.as_deref() {
@@ -402,11 +402,8 @@ fn group_concat_order_and_separator() {
 #[test]
 fn explicit_rejects_remain() {
     // (SQL, 产生式名)
-    for (sql, production) in [
-        // DDL 剩余片：INSERT/UPDATE/REPLACE 优先级转直译（正例见
-        // `my_dml_ddl_rest_roundtrip.rs`）；optimizer hint 已纳入 trivia/IR。
-        ("SELECT 0b101", "bit literal"),
-    ] {
+    {
+        let (sql, production) = ("SELECT 0b101", "bit literal");
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, .. }) => {
                 assert_eq!(got, production, "wrong production for {sql:?}");

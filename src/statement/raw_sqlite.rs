@@ -977,7 +977,7 @@ fn convert_expr(expr: &sa::Expr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
             let tok = expr.tok.as_ref().map(|t| t.text.to_ascii_lowercase()).unwrap_or_default();
             let name = match tok.as_str() {
                 "current_timestamp" | "current_date" | "current_time" => tok,
-                other if other.is_empty() => "current_timestamp".to_string(),
+                "" => "current_timestamp".to_string(),
                 other => other.to_string(),
             };
             Ok(Expr::Func {
@@ -1002,7 +1002,7 @@ fn parse_i64(text: &str) -> Option<i64> {
 
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
     let hex = text.trim();
-    if hex.len() % 2 != 0 {
+    if !hex.len().is_multiple_of(2) {
         return None;
     }
     let bytes = hex.as_bytes();

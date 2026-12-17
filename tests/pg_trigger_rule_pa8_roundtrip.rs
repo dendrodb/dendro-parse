@@ -29,7 +29,7 @@
 //! 是上游语法错误，本镜像同面拒绝。
 
 use dendro_parse::pg::ast::{
-    CmdType, CreateTrigStmt, Node, ObjectType, ParseTree, TRIGGER_DISABLED, TRIGGER_FIRES_ALWAYS,
+    CmdType, Node, ObjectType, ParseTree, TRIGGER_DISABLED, TRIGGER_FIRES_ALWAYS,
     TRIGGER_FIRES_ON_ORIGIN, TRIGGER_FIRES_ON_REPLICA,
 };
 use dendro_parse::pg::{parse, unparse};
@@ -510,7 +510,7 @@ fn stack_frame_probe() {
                 }
                 s.push_str(&format!("arg{i}"));
             }
-            s.push_str(")");
+            s.push(')');
             s
         }
         "rule" => {
@@ -521,7 +521,7 @@ fn stack_frame_probe() {
                 }
                 s.push_str(&format!("UPDATE my_table SET a = {i} WHERE x > {i}"));
             }
-            s.push_str(")");
+            s.push(')');
             s
         }
         other => panic!("unknown PROBE_CASE={other}"),

@@ -3,14 +3,14 @@ use dendro_parse::statement::{
     Type, ValueDef,
 };
 
-fn op<'a>(script: &'a Script, expr: Expr) -> &'a Operation {
+fn op(script: &Script, expr: Expr) -> &Operation {
     match script.module.values[expr.0 as usize].def {
         ValueDef::Op { op, .. } => &script.module.ops[op.0 as usize],
         other => panic!("expected expression op, got {other:?}"),
     }
 }
 
-fn literal<'a>(script: &'a Script, expr: Expr) -> (&'a str, &'a str) {
+fn literal(script: &Script, expr: Expr) -> (&str, &str) {
     let op = op(script, expr);
     assert_eq!(op.name, "std.literal", "expected std.literal, got {op:?}");
     let kind = match op.attrs.get("kind") {
@@ -369,8 +369,8 @@ fn sqlite_and_duckdb_cover_cte_subquery_setop_window() {
                 _ => None,
             })
             .collect();
-        assert!(names.iter().any(|n| *n == "__in_subquery"), "{names:?}");
-        assert!(names.iter().any(|n| *n == "__exists_subquery"), "{names:?}");
+        assert!(names.contains(&"__in_subquery"), "{names:?}");
+        assert!(names.contains(&"__exists_subquery"), "{names:?}");
 
         let script = parse_statements("SELECT (SELECT max(x) FROM u) AS m", dialect)
             .unwrap_or_else(|e| panic!("{dialect:?} scalar subquery: {e}"));

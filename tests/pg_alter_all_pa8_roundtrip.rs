@@ -116,7 +116,7 @@ fn rename_signature_forms() {
     assert!(r.relation.relname.is_empty(), "non-relation form: relation stays default");
     assert_eq!(r.subname, None);
     assert_eq!(r.newname, "agg2");
-    assert_eq!(r.missing_ok, false);
+    assert!(!r.missing_ok);
 
     roundtrip_canonical("ALTER FUNCTION f(INTEGER) RENAME TO g");
     roundtrip_canonical("ALTER FUNCTION s.f(TEXT, INTEGER) RENAME TO g");
@@ -482,17 +482,17 @@ fn kept_rejects_with_spans() {
     let (msg, s, e) = syntax_error("ALTER TABLE t1 RENAME TO t2 CASCADE");
     assert!(msg.starts_with("syntax error"), "{msg}");
     assert_eq!((s, e), (28, 35));
-    let (msg, s, e) = syntax_error("ALTER VIEW v RENAME TO v2 CASCADE");
+    let (_msg, s, e) = syntax_error("ALTER VIEW v RENAME TO v2 CASCADE");
     assert_eq!((s, e), (26, 33));
-    let (msg, s, e) = syntax_error("ALTER TABLESPACE ts1 RENAME TO ts2 CASCADE");
+    let (_msg, s, e) = syntax_error("ALTER TABLESPACE ts1 RENAME TO ts2 CASCADE");
     assert_eq!((s, e), (35, 42));
-    let (msg, s, e) = syntax_error("ALTER DOMAIN d1 RENAME CONSTRAINT c1 TO c2 CASCADE");
+    let (_msg, s, e) = syntax_error("ALTER DOMAIN d1 RENAME CONSTRAINT c1 TO c2 CASCADE");
     assert_eq!((s, e), (43, 50));
-    let (msg, s, e) = syntax_error("ALTER FUNCTION f(INTEGER) RENAME TO g CASCADE");
+    let (_msg, s, e) = syntax_error("ALTER FUNCTION f(INTEGER) RENAME TO g CASCADE");
     assert_eq!((s, e), (38, 45));
 
     // SET SCHEMA 臂同样不带 CASCADE。
-    let (msg, s, e) = syntax_error("ALTER AGGREGATE agg1(*) SET SCHEMA s2 CASCADE");
+    let (_msg, s, e) = syntax_error("ALTER AGGREGATE agg1(*) SET SCHEMA s2 CASCADE");
     assert_eq!((s, e), (38, 45));
 
     // FUNCTION/PROCEDURE/ROUTINE/MATERIALIZED VIEW/INDEX 的 DEPENDS ON

@@ -451,7 +451,7 @@ mod case_expr {
 }
 
 mod cast_expr {
-    use dendro_ir::{Attr, Module};
+    use dendro_ir::Attr;
     use dendro_parse::lowering::sqlite::parse_sqlite_to_ssa;
 
     #[test]

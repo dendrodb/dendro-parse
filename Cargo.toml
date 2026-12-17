@@ -22,6 +22,14 @@ meta-file = []
 [dev-dependencies]
 serde_json = { workspace = true }
 
+[lints.clippy]
+# AST 枚举按语法结构一一映射，不为堆布局强加 Box。
+large_enum_variant = "allow"
+# 动作辅助函数与 bison 产生式一一对应，参数个数由语法决定。
+too_many_arguments = "allow"
+# 部分内部辅助用 `Result<_, ()>` 表达「合法/非法」本身。
+result_unit_err = "allow"
+
 [workspace]
 resolver = "2"
 
@@ -29,7 +37,6 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-authors = ["dendro contributors"]
 
 [workspace.dependencies]
 thiserror = "2"

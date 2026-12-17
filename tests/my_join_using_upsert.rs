@@ -117,13 +117,6 @@ fn assert_syntax_error(sql: &str) {
     }
 }
 
-fn syntax_error_span(sql: &str) -> (usize, usize) {
-    match parse(sql) {
-        Err(ParseError::Syntax { span, .. }) => (span.start.offset, span.end.offset),
-        other => panic!("expected Syntax error for {sql:?}, got {other:?}"),
-    }
-}
-
 #[test]
 fn natural_join_variants() {
     let canonical = "SELECT * FROM t1 NATURAL JOIN t2";

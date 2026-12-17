@@ -35,7 +35,7 @@
 
 use dendro_parse::pg::ast::{
     Alias, GroupingFunc, GroupingSet, GroupingSetKind, LockClauseStrength, LockWaitPolicy,
-    LockingClause, Node, ParseTree, RangeFunction, RangeSubselect, SelectStmt, SortBy, SortByDir,
+    LockingClause, Node, ParseTree, RangeFunction, RangeSubselect, SelectStmt, SortByDir,
     SortByNulls,
 };
 use dendro_parse::pg::{parse, unparse};
@@ -423,7 +423,7 @@ fn select_into_plain() {
     assert_eq!(into.rel.relpersistence, 'p');
     assert_eq!(into.rel.location, 14);
     assert!(into.col_names.is_empty());
-    assert!(into.skip_data == false);
+    assert!(!into.skip_data);
 }
 
 #[test]

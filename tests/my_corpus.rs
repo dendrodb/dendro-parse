@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 /// gap 消息落盘时压平制表/换行，保证“一行一个 gap”快照可逐行比较。
 fn flat(s: &str) -> String {
-    s.replace('\t', " ").replace('\n', " ").replace('\r', " ")
+    s.replace(['\t', '\n', '\r'], " ")
 }
 
 #[test]

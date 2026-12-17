@@ -103,7 +103,7 @@ fn begin_and_modes_roundtrip() {
     let t = as_transaction(stmt(&tree));
     assert_eq!(t.kind, TransactionStmtKind::Begin);
     assert_eq!(t.options.len(), 2);
-    assert_eq!(t.chain, false);
+    assert!(!t.chain);
     assert!(t.savepoint_name.is_none() && t.gid.is_none());
 
     assert_canonical_roundtrip("START TRANSACTION ISOLATION LEVEL read committed READ ONLY DEFERRABLE");

@@ -512,7 +512,8 @@ fn explicit_rejects_for_remaining_exotic_forms() {
     // 其它 DDL 扩展仍显式拒绝（`CREATE TABLE … LIKE`/`MODIFY` 转直译）。
     // 第十九片：`CREATE UNIQUE INDEX … ((expr))` 函数索引转直译（正例见
     // `my_ddl_rest_roundtrip.rs`）。
-    for sql in ["CREATE TABLE t (a INT) IGNORE SELECT 1"] {
+    {
+        let sql = "CREATE TABLE t (a INT) IGNORE SELECT 1";
         assert!(parse(sql).is_err(), "expected error for {sql:?}");
     }
 }

@@ -20,6 +20,8 @@ pub struct Script {
 }
 
 /// Normalized statement.
+// `Command` 等变体是语法面预留位，暂未由解析器产出。
+#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
     Query(Query),
@@ -159,6 +161,8 @@ pub struct UnpivotClause {
     pub for_columns: Vec<Expr>,
 }
 
+// `Values` / `Pivot` / `Unpivot` 是语法面预留位，暂未由解析器产出。
+#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableRef {
     Table {
@@ -201,6 +205,8 @@ pub enum TableRef {
     },
 }
 
+// `Semi` / `Anti` / `Asof` / `Positional` / `Natural` 是语法面预留位，暂未产出。
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinKind {
     Inner,
@@ -359,6 +365,8 @@ pub enum Expr {
     },
 }
 
+// `Quantified` 是语法面预留位，暂未由解析器产出。
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubqueryKind {
     Scalar,
@@ -1843,10 +1851,7 @@ mod my {
             },
             _ => return unsupported("complex INSERT target"),
         };
-        let columns = match &insert.columns {
-            None => None,
-            Some(cols) => Some(cols.iter().map(|c| c.name.clone()).collect()),
-        };
+        let columns = insert.columns.as_ref().map(|cols| cols.iter().map(|c| c.name.clone()).collect());
         let mut rows = Vec::with_capacity(insert.lists.len());
         for list in &insert.lists {
             let mut row = Vec::with_capacity(list.len());

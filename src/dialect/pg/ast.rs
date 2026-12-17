@@ -1276,9 +1276,11 @@ pub fn make_type_cast(arg: Node, type_name: TypeName, location: i32) -> Node {
 /// `makeStringConstCast` 的镜像：`TypeCast { arg: A_Const(sval), typeName }`，
 /// 且常量与转换节点共用同一位置（上游行为，见 `AexprConst` 的类型化字面量）。
 pub fn make_string_const_cast(sval: String, location: i32, type_name: TypeName) -> Node {
-    let mut c = AConst::default();
-    c.sval = Some(sval);
-    c.location = location;
+    let c = AConst {
+        sval: Some(sval),
+        location,
+        ..Default::default()
+    };
     make_type_cast(Node::AConst(c), type_name, location)
 }
 
@@ -1841,11 +1843,13 @@ pub fn make_set_op(
     }
     let left = into_select(larg)?;
     let right = into_select(rarg)?;
-    let mut n = SelectStmt::default();
-    n.op = op;
-    n.all = all;
-    n.larg = Some(left);
-    n.rarg = Some(right);
+    let n = SelectStmt {
+        op,
+        all,
+        larg: Some(left),
+        rarg: Some(right),
+        ..Default::default()
+    };
     Ok(Node::SelectStmt(Box::new(n)))
 }
 
@@ -5739,17 +5743,19 @@ pub struct AlterTableMoveAllStmt {
 
 /// 上游 `makeStringConst(str, location)`。
 pub fn make_string_const(sval: &str, location: i32) -> Node {
-    let mut c = AConst::default();
-    c.sval = Some(sval.to_string());
-    c.location = location;
-    Node::AConst(c)
+    Node::AConst(AConst {
+        sval: Some(sval.to_string()),
+        location,
+        ..Default::default()
+    })
 }
 
 /// 上游 `makeBoolean(state)`：布尔 A_Const（`makeDefElem` 的布尔实参用）。
 pub fn make_boolean(state: bool) -> Node {
-    let mut c = AConst::default();
-    c.bool = Some(state);
-    Node::AConst(c)
+    Node::AConst(AConst {
+        bool: Some(state),
+        ..Default::default()
+    })
 }
 
 /// 上游 `makeDefElem(defname, arg, location)`。

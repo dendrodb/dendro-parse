@@ -134,7 +134,7 @@ impl<'a> Lowerer<'a> {
         let select_loc = stmt
             .target_list
             .first()
-            .map(|node| node_location(node))
+            .map(node_location)
             .unwrap_or(0);
         if !is_empty(&stmt.with_clause) {
             return self.unsupported(select_loc, "WITH clause");
@@ -615,7 +615,7 @@ impl<'a> Lowerer<'a> {
                 let last = *iter.next().expect("non-empty AND/OR chain");
                 let mut value = self.lower_expr(last, true)?;
                 for arg in iter {
-                    let left = self.lower_expr(*arg, true)?;
+                    let left = self.lower_expr(arg, true)?;
                     value = self.ir.binary(text, left, value, false, span)?;
                 }
                 Ok(value)

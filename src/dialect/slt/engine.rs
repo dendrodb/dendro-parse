@@ -283,7 +283,7 @@ impl Token {
     }
 
     /// sqlite3Dequote 语义：去引号并处理成对转义；非引号 token 原样。
-    pub fn dequote<'s>(&self, src: &'s str) -> String {
+    pub fn dequote(&self, src: &str) -> String {
         let raw = self.text(src);
         let b = raw.as_bytes();
         let q0 = b.first().copied().unwrap_or(0);

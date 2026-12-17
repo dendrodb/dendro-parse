@@ -1079,7 +1079,9 @@ pub enum OnDuplicateKeyHandlingType {
 
 /// `ast.FieldItem.Type`（`FIELDS` 项）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Default)]
 pub enum FieldItemType {
+    #[default]
     Terminated,
     Enclosed,
     Escaped,
@@ -1094,11 +1096,6 @@ pub struct FieldItem {
     pub opt_enclosed: bool,
 }
 
-impl Default for FieldItemType {
-    fn default() -> Self {
-        FieldItemType::Terminated
-    }
-}
 
 /// TiDB `ast.FieldsClause`（`LOAD DATA … FIELDS …`）。
 #[derive(Clone, Debug, Default, PartialEq)]

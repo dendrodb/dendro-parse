@@ -15,6 +15,10 @@
 //!
 //! 约定：`frame` 的下标与 `yyframe` 一致（1 起算的 `$N` → `frame[N-1]`）；
 //! 需要 `YYERROR` 的防御分支返回 `None`，由动作侧 `yyerror + YYERROR`。
+// 动作臂逐字段填充 `Default::default()` 的节点，改写为结构体字面量会破坏
+// 与 grammar action 一一对应的形态，故整体豁免该风格 lint。
+#![allow(clippy::field_reassign_with_default)]
+
 use super::ast::{self, CoreYySType, Node};
 
 type Frame = [CoreYySType];
@@ -654,7 +658,7 @@ pub fn seq_opt_elem_list(frame: &mut Frame, name: &str, arg_slot: usize, loc: i3
     ast::make_def_elem(name, Node::List(parts), loc)
 }
 
-pub fn seq_opt_cycle(frame: &mut Frame, positive: bool, loc: i32) -> Node {
+pub fn seq_opt_cycle(_frame: &mut Frame, positive: bool, loc: i32) -> Node {
     ast::make_def_elem("cycle", ast::make_boolean(positive), loc)
 }
 
@@ -1692,8 +1696,7 @@ pub fn make_column_ref(
 ) -> Result<Node, &'static str> {
     let name = str_at(frame, name_slot);
     let indirection = list_at(frame, indirection_slot);
-    let mut nfields = 0usize;
-    for el in &indirection {
+    for (nfields, el) in indirection.iter().enumerate() {
         if matches!(el, Node::AIndices(_)) {
             let mut c = ast::ColumnRef::default();
             c.location = loc;
@@ -1718,7 +1721,6 @@ pub fn make_column_ref(
         if matches!(el, Node::AStar) && nfields + 1 != indirection.len() {
             return Err("improper use of \"*\"");
         }
-        nfields += 1;
     }
     // 无下标：全部 indirection 并入字段列表（`lcons(colname, indirection)`）。
     check_indirection(&indirection)?;
@@ -1958,7 +1960,7 @@ pub fn json_agg_filter_over(
         },
         _ => return None,
     };
-    constructor.agg_filter = Box::new(filter);
+    *constructor.agg_filter = filter;
     constructor.over = over;
     Some(node)
 }
@@ -2017,7 +2019,7 @@ pub fn merge_when_matched(
     match node {
         Node::MergeWhenClause(ref mut n) => {
             n.matched = matched;
-            n.condition = Box::new(node_at(frame, cond_slot));
+            *n.condition = node_at(frame, cond_slot);
             Some(node)
         }
         _ => None,
@@ -2571,7 +2573,7 @@ pub fn func_arg_with_default(frame: &mut Frame, arg_slot: usize, def_slot: usize
     let mut arg = node_at(frame, arg_slot);
     let defexpr = node_at(frame, def_slot);
     if let Node::FunctionParameter(ref mut fp) = arg {
-        fp.defexpr = Box::new(defexpr);
+        *fp.defexpr = defexpr;
     }
     arg
 }
@@ -4672,10 +4674,7 @@ pub fn cluster(
     index_slot: Option<usize>,
 ) -> Node {
     Node::ClusterStmt(Box::new(ast::ClusterStmt {
-        relation: match rel_slot {
-            Some(s) => Some(range_at(frame, s)),
-            None => None,
-        },
+        relation: rel_slot.map(|s| range_at(frame, s)),
         indexname: match index_slot {
             Some(s) => {
                 let n = str_at(frame, s);
@@ -4724,10 +4723,7 @@ pub fn reindex(
     };
     Node::ReindexStmt(Box::new(ast::ReindexStmt {
         kind: ast::ReindexObjectType::from_code(ival_at(frame, kind_slot)),
-        relation: match relation_slot {
-            Some(s) => Some(range_at(frame, s)),
-            None => None,
-        },
+        relation: relation_slot.map(|s| range_at(frame, s)),
         name,
         params,
     }))
@@ -4892,7 +4888,7 @@ pub fn alter_server(
 ) -> Node {
     Node::AlterForeignServerStmt(Box::new(ast::AlterForeignServerStmt {
         servername: str_at(frame, name_slot),
-        version: version_slot.map(|s| opt_str(str_at(frame, s))).flatten(),
+        version: version_slot.and_then(|s| opt_str(str_at(frame, s))),
         has_version,
         options: match opts_slot {
             Some(s) => list_at(frame, s),

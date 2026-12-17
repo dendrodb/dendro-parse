@@ -40,10 +40,9 @@
 //! `CREATE TEMP/UNLOGGED VIEW` 自第三十三片转正（OptTemp 落 relpersistence）。
 
 use dendro_parse::pg::ast::{
-    Node, ObjectType, ParseTree, PartitionBoundSpec, PartitionCmd, PartitionElem, PartitionSpec,
-    AlterTableCmd, AlterTableStmt, AlterTableType, Constraint, CreateStmt, IndexElem,
+    Node, ObjectType, ParseTree, PartitionCmd, AlterTableStmt, AlterTableType, CreateStmt, IndexElem,
     ReplicaIdentityStmt, RenameStmt, PARTITION_STRATEGY_HASH, PARTITION_STRATEGY_LIST,
-    PARTITION_STRATEGY_RANGE, REPLICA_IDENTITY_FULL, REPLICA_IDENTITY_NOTHING,
+    PARTITION_STRATEGY_RANGE, REPLICA_IDENTITY_FULL,
 };
 use dendro_parse::pg::{parse, unparse};
 use dendro_parse::ParseError;
@@ -66,13 +65,6 @@ fn as_create(node: &Node) -> &CreateStmt {
 fn as_alter(node: &Node) -> &AlterTableStmt {
     let Node::AlterTableStmt(n) = node else {
         panic!("expected AlterTableStmt, got {node:?}");
-    };
-    n
-}
-
-fn as_constraint(node: &Node) -> &Constraint {
-    let Node::Constraint(n) = node else {
-        panic!("expected Constraint, got {node:?}");
     };
     n
 }

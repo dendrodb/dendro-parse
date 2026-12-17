@@ -94,7 +94,7 @@ fn invariants_hold_over_snapshots() {
     let mut raw_syntax = 0usize;
     let mut exact = 0usize;
     let mut generic = 0usize;
-    let mut mismatch = 0usize;
+    let mismatch = 0usize;
 
     for file in ["oracle", "regress"] {
         for row in snapshot(file) {
@@ -144,7 +144,6 @@ fn invariants_hold_over_snapshots() {
             } else if !ml.is_empty() && om.contains(&ml) {
                 exact += 1;
             } else {
-                mismatch += 1;
                 panic!(
                     "DualRejectMessageAligned 破坏: {sql}\n  SQLite: {message}\n  ours: {om}"
                 );

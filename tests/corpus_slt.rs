@@ -3,7 +3,7 @@
 //! - oracle 可接受（SQLite 语法）→ 本解析器必须解析成功；
 //! - oracle 语法拒绝（dendro 扩展：BRANCH/USE/CHECKPOINT/MERGE/GRANT 等）→
 //!   本解析器必须响亮失败（带位置），且不得 panic。
-//! oracle 版本差（3.46 vs 3.50 的新语法）若出现，在 ORACLE_VERSION_GAPS 中显式豁免。
+//!   oracle 版本差（3.46 vs 3.50 的新语法）若出现，在 ORACLE_VERSION_GAPS 中显式豁免。
 
 use std::collections::BTreeMap;
 use std::fs;

@@ -55,12 +55,8 @@
 //! TABLE/CONVERSION` 自第三十六片起直译。
 
 use dendro_parse::pg::ast::{
-    AlterExtensionAction, AlterExtensionStmt, AlterFdwStmt, AlterForeignServerStmt,
-    AlterPublicationStmt, AlterSubscriptionStmt, AlterSubscriptionType, CreateFdwStmt,
-    CreateForeignServerStmt, CreatePublicationStmt, CreateSubscriptionStmt, CreateUserMappingStmt,
-    DefElem, DefElemAction, DropOwnedStmt, DropStmt, DropSubscriptionStmt, DropUserMappingStmt,
-    ImportForeignSchemaStmt, ImportForeignSchemaType, Node, ObjectType, ParseTree,
-    PublicationObjSpec, PublicationObjSpecType, PublicationTable, ReassignOwnedStmt, RoleSpecType,
+    AlterExtensionAction, AlterSubscriptionType,
+    DefElem, DefElemAction, ImportForeignSchemaType, Node, ObjectType, ParseTree, PublicationObjSpecType, PublicationTable, RoleSpecType,
 };
 use dendro_parse::pg::{parse, unparse};
 use dendro_parse::ParseError;
@@ -452,7 +448,7 @@ fn create_publication_forms() {
 
     // 类型切换：TABLE → TABLES IN SCHEMA（关键字臂重渲染）。
     let t = roundtrip_canonical("CREATE PUBLICATION pub1 FOR TABLE t1, TABLES IN SCHEMA s1");
-    let Node::CreatePublicationStmt(n) = stmt(&t) else {
+    let Node::CreatePublicationStmt(_n) = stmt(&t) else {
         panic!("expected CreatePublicationStmt");
     };
 

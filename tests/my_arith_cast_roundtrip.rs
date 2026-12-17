@@ -282,8 +282,8 @@ fn interval_arithmetic_builds_date_add_and_sub() {
     // `d + INTERVAL 1 DAY` → DATE_ADD(d, 1, Day)；offset 取表达式起点。
     let t = parse_ok("SELECT d + INTERVAL 1 DAY");
     let (l, amount, unit) = expect_date_add(first_field_expr(&t), "DATE_ADD");
-    assert_eq!(&*l, &col("d", 7));
-    assert_eq!(&*amount, &int(1, 20));
+    assert_eq!(l, &col("d", 7));
+    assert_eq!(amount, &int(1, 20));
     assert_eq!(unit, TimeUnit::Day);
     assert_roundtrip("SELECT d + INTERVAL 1 DAY");
 
@@ -317,7 +317,7 @@ fn interval_arithmetic_builds_date_add_and_sub() {
     // 反序拼写 `INTERVAL 1 DAY + d`：同一 DATE_ADD 节点（日期排首位）。
     let t = parse_ok("SELECT INTERVAL 1 DAY + d");
     let (l, _, unit) = expect_date_add(first_field_expr(&t), "DATE_ADD");
-    assert_eq!(&*l, &col("d", 24));
+    assert_eq!(l, &col("d", 24));
     assert_eq!(unit, TimeUnit::Day);
     let text = assert_reparse_stable("SELECT INTERVAL 1 DAY + d");
     assert_eq!(text, "SELECT d + INTERVAL 1 DAY");
@@ -483,8 +483,8 @@ fn date_arith_function_forms_are_translated() {
     // 直译（canonical 保留函数拼写；interval_op=false 区分运算符形态）。
     let t = parse_ok("SELECT DATE_ADD(a, INTERVAL 1 DAY)");
     let (l, amount, unit) = expect_date_add(first_field_expr(&t), "DATE_ADD");
-    assert_eq!(&*l, &col("a", 16));
-    assert_eq!(&*amount, &int(1, 28));
+    assert_eq!(l, &col("a", 16));
+    assert_eq!(amount, &int(1, 28));
     assert_eq!(unit, TimeUnit::Day);
     assert_roundtrip("SELECT DATE_ADD(a, INTERVAL 1 DAY)");
     assert_roundtrip("SELECT ADDDATE(a, 1)");

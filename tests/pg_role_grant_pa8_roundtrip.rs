@@ -44,8 +44,8 @@
 //! 上游即无该形态）。
 
 use dendro_parse::pg::ast::{
-    AccessPriv, CreatePolicyStmt, CreateRoleStmt, DefElem, GrantRoleStmt, GrantStmt,
-    GrantTargetType, Node, ObjectType, ParseTree, RoleSpecType, RoleStmtType, SecLabelStmt,
+    CreateRoleStmt, DefElem,
+    GrantTargetType, Node, ObjectType, ParseTree, RoleSpecType, RoleStmtType,
 };
 use dendro_parse::pg::{parse, unparse};
 use dendro_parse::ParseError;
@@ -128,10 +128,10 @@ fn create_role_user_group_forms() {
     };
     assert_eq!(c.stmt_type, RoleStmtType::User);
     assert_eq!(
-        role_option(&c, "password").arg.as_ref(),
+        role_option(c, "password").arg.as_ref(),
         &dendro_parse::pg::ast::make_string_const("pw", -1)
     );
-    let d = role_option(&c, "canlogin");
+    let d = role_option(c, "canlogin");
     assert!(option_bool(d));
 
     let t = roundtrip_canonical("CREATE GROUP analysts");
@@ -156,14 +156,14 @@ fn create_role_user_group_forms() {
         ("bypassrls", true),
         ("inherit", true),
     ] {
-        assert_eq!(option_bool(role_option(&c, name)), want, "{name}");
+        assert_eq!(option_bool(role_option(c, name)), want, "{name}");
     }
-    let d = role_option(&c, "connectionlimit");
+    let d = role_option(c, "connectionlimit");
     let Node::AConst(cst) = d.arg.as_ref() else {
         panic!("connectionlimit arg");
     };
     assert_eq!(cst.ival, 5);
-    let d = role_option(&c, "validUntil");
+    let d = role_option(c, "validUntil");
     let Node::AConst(cst) = d.arg.as_ref() else {
         panic!("validUntil arg");
     };
@@ -184,7 +184,7 @@ fn create_role_user_group_forms() {
         "inherit",
         "canlogin",
     ] {
-        assert!(!option_bool(role_option(&c, name)), "{name}");
+        assert!(!option_bool(role_option(c, name)), "{name}");
     }
 
     // SYSID（仅 CREATE 族支持）。
@@ -195,15 +195,15 @@ fn create_role_user_group_forms() {
     let Node::CreateRoleStmt(c) = stmt(&t) else {
         panic!("expected CreateRoleStmt");
     };
-    let Node::List(admins) = role_option(&c, "adminmembers").arg.as_ref() else {
+    let Node::List(admins) = role_option(c, "adminmembers").arg.as_ref() else {
         panic!("adminmembers arg");
     };
     assert_eq!(admins.len(), 2);
-    let Node::List(members) = role_option(&c, "rolemembers").arg.as_ref() else {
+    let Node::List(members) = role_option(c, "rolemembers").arg.as_ref() else {
         panic!("rolemembers arg");
     };
     assert_eq!(members.len(), 1);
-    let Node::List(addto) = role_option(&c, "addroleto").arg.as_ref() else {
+    let Node::List(addto) = role_option(c, "addroleto").arg.as_ref() else {
         panic!("addroleto arg");
     };
     assert_eq!(addto.len(), 2);
@@ -225,10 +225,7 @@ fn alter_role_forms() {
     let Node::Empty = role_option_ref(&a.options, "password").arg.as_ref() else {
         panic!("PASSWORD NULL arg should be Empty (上游 NULL)");
     };
-    assert!(matches!(
-        a.options.iter().find(|o| matches!(o, Node::DefElem(d) if d.defname == "canlogin")),
-        Some(_)
-    ));
+    assert!(a.options.iter().find(|o| matches!(o, Node::DefElem(d) if d.defname == "canlogin")).is_some());
     assert_canonical("ALTER USER boss NOLOGIN", "ALTER ROLE boss NOLOGIN");
 
     // SET 形态：ALTER ROLE SET（复用 VariableSetStmt）。

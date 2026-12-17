@@ -16,7 +16,7 @@
 //! 账本：`docs/ACTION-TRANSLATION-MYSQL.md` §3.18。
 
 use dendro_parse::dialect::my::ast::{
-    AlterTableSpec, AlterTableStmt, AlterTableType, ColumnOptionType, CreateTableStmt,
+    AlterTableStmt, AlterTableType, ColumnOptionType, CreateTableStmt,
     Expr, IndexDefType, IndexPartSpecification, MatchType, ParseTree, PartitionDefinitionClause,
     PartitionType, ReferOption, ReferenceDef, SetStmt, Statement, TableOptionType, TableName,
     Value,

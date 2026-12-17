@@ -35,9 +35,8 @@
 //! canonical 文本。
 
 use dendro_parse::pg::ast::{
-    AExpr, AExprKind, AConst, BoolExprOp, ColumnRef, CTECycleClause, CTEMaterialize,
-    CTESearchClause, CommonTableExpr, CurrentOfExpr, DeleteStmt, Node, ParseTree, ResTarget,
-    SelectStmt, SetOperation, SubLink, SubLinkType, UpdateStmt, WithClause,
+    AExpr, AExprKind, AConst, BoolExprOp, CTEMaterialize, CommonTableExpr, CurrentOfExpr, Node, ParseTree, ResTarget,
+    SelectStmt, SetOperation, SubLink, SubLinkType, WithClause,
 };
 use dendro_parse::pg::{parse, unparse};
 use dendro_parse::ParseError;
@@ -67,7 +66,7 @@ fn as_cte(node: &Node) -> &CommonTableExpr {
     }
 }
 
-fn target<'a>(sel: &'a SelectStmt, i: usize) -> &'a ResTarget {
+fn target(sel: &SelectStmt, i: usize) -> &ResTarget {
     match &sel.target_list[i] {
         Node::ResTarget(rt) => rt,
         other => panic!("expected ResTarget, got {:?}", other),

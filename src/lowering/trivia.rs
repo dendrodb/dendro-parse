@@ -62,7 +62,7 @@ pub fn split_root_comments<'a>(
         let end = comment.span.end.offset.min(bytes.len());
         if first.is_some_and(|first| end <= first) {
             leading.push(comment);
-        } else if last.is_some_and(|last| start >= last + 1) {
+        } else if last.is_some_and(|last| start > last) {
             trailing.push(comment);
         } else {
             internal.push(comment);

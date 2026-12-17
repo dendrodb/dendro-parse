@@ -1250,7 +1250,7 @@ impl<'a> MyLexer<'a> {
             self.pos += 1;
         }
         let end = self.pos;
-        if digits.len() % 2 != 0 {
+        if !digits.len().is_multiple_of(2) {
             return self.syntax_err(
                 start,
                 end,

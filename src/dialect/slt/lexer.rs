@@ -409,7 +409,7 @@ fn get_token(z: &[u8]) -> (usize, i32) {
                     i += 1;
                 }
                 let mut ty = sym_by_name("BLOB");
-                if z.get(i) != Some(&b'\'') || i % 2 != 0 {
+                if z.get(i) != Some(&b'\'') || !i.is_multiple_of(2) {
                     ty = LEX_ILLEGAL;
                     while let Some(&c) = z.get(i) {
                         if c == 0 || c == b'\'' {

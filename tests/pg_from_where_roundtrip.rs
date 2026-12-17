@@ -24,7 +24,7 @@ fn select(tree: &ParseTree) -> &SelectStmt {
     }
 }
 
-fn target<'a>(sel: &'a SelectStmt, i: usize) -> &'a ResTarget {
+fn target(sel: &SelectStmt, i: usize) -> &ResTarget {
     match &sel.target_list[i] {
         Node::ResTarget(rt) => rt,
         other => panic!("expected ResTarget, got {:?}", other),
@@ -92,7 +92,7 @@ fn from_plain_table_ast_and_location() {
     assert_eq!(rv.catalogname, None);
     assert_eq!(rv.schemaname, None);
     assert_eq!(rv.relname, "t");
-    assert_eq!(rv.inh, true, "relation_expr sets inh = true");
+    assert!(rv.inh, "relation_expr sets inh = true");
     assert_eq!(rv.relpersistence, 'p');
     assert_eq!(rv.alias, None);
     assert_eq!(rv.location, 14); // "SELECT * FROM " 之后
@@ -134,7 +134,7 @@ fn from_qualified_names() {
 fn from_only_sets_inh_false() {
     let tree = parse("SELECT * FROM ONLY s.t").expect("ONLY should parse");
     let rv = from_var(select(&tree), 0);
-    assert_eq!(rv.inh, false);
+    assert!(!rv.inh);
     assert_eq!(rv.schemaname.as_deref(), Some("s"));
     assert_eq!(rv.relname, "t");
     assert_eq!(rv.location, 19); // ONLY 之后

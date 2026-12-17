@@ -1161,10 +1161,10 @@ pub fn decode_snapshot(
     Ok(snapshot)
 }
 
-fn results_of<'a>(
-    results: &'a [(MetadataQueryKind, MetadataResultSet)],
+fn results_of(
+    results: &[(MetadataQueryKind, MetadataResultSet)],
     kind: MetadataQueryKind,
-) -> impl Iterator<Item = &'a MetadataResultSet> {
+) -> impl Iterator<Item = &MetadataResultSet> {
     results
         .iter()
         .filter(move |(k, _)| *k == kind)
@@ -3460,11 +3460,11 @@ fn enrich_sqlite_ddl(rel: &mut RelationMetadata, sql: &str) {
                                     column.auto_increment = true;
                                 }
                             }
-                            ColumnConstraintKind::Unique { .. } => {
+                            ColumnConstraintKind::Unique { .. }
                                 if !rel.constraints.iter().any(|c| {
                                     matches!(c.kind, ConstraintKind::Unique)
                                         && c.columns == vec![column.name.clone()]
-                                }) {
+                                }) => {
                                     rel.constraints.push(ConstraintMetadata {
                                         name: constraint.name.as_ref().map(|n| n.text.clone()),
                                         kind: ConstraintKind::Unique,
@@ -3480,7 +3480,6 @@ fn enrich_sqlite_ddl(rel: &mut RelationMetadata, sql: &str) {
                                         options: BTreeMap::new(),
                                     });
                                 }
-                            }
                             _ => {}
                         }
                     }

@@ -55,10 +55,8 @@
 //! 同 AST → canonical 省略 WITH。
 
 use dendro_parse::pg::ast::{
-    AlterDatabaseRefreshCollStmt, AlterDatabaseSetStmt, AlterDatabaseStmt, AlterStatsStmt,
-    AlterSystemStmt, ClusterStmt, CreateStatsStmt, CreateTableSpaceStmt, CreatedbStmt, DefElem,
-    DropdbStmt, DropStmt, DropTableSpaceStmt, LoadStmt, Node, ObjectType, ParseTree,
-    ReindexObjectType, ReindexStmt, StatsElem, VariableSetKind,
+    DefElem, Node, ObjectType, ParseTree,
+    ReindexObjectType, VariableSetKind,
 };
 use dendro_parse::pg::{parse, unparse};
 use dendro_parse::ParseError;

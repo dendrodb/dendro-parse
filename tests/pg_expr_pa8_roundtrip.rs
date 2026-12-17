@@ -366,7 +366,7 @@ fn mixed_field_subscript_chain_and_star() {
         panic!("expected ColumnRef");
     };
     assert_eq!(c.fields, vec![Node::String("t".into()), Node::String("a".into())]);
-    assert!(as_indices(&i.indirection[0]).uidx.is_empty() == false);
+    assert!(!as_indices(&i.indirection[0]).uidx.is_empty());
     assert_eq!(i.indirection[1], Node::String("b".into()));
 
     let tree = assert_canonical_roundtrip("SELECT m[1].*");

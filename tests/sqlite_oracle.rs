@@ -92,7 +92,7 @@ fn accepted_corpus_is_sqlite_valid() {
             writeln!(f, "{sql}").expect("write");
         }
     }
-    let mut child = Command::new("python3")
+    let child = Command::new("python3")
         .args(["-c", PY, path.to_str().expect("utf8 path")])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

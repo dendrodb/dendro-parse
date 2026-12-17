@@ -14,9 +14,8 @@
 //! 账本：`docs/ACTION-TRANSLATION-MYSQL.md` §3.17。
 
 use dendro_parse::dialect::my::ast::{
-    AlterTableSpec, AlterTableStmt, AlterTableType, ColumnPositionType, CreateTableStmt,
-    CreateViewStmt, DefaultExpr, DropIndexStmt, Expr, InsertStmt, ParamMarkerExpr, ParseTree,
-    Priority, SelectStmt, SetStmt, Statement, TableName, UpdateStmt, VariableExpr, ViewAlgorithm,
+    AlterTableStmt, AlterTableType, ColumnPositionType, CreateTableStmt, DefaultExpr, Expr, InsertStmt, ParamMarkerExpr, ParseTree,
+    Priority, Statement, UpdateStmt, VariableExpr, ViewAlgorithm,
     ViewSecurity,
 };
 use dendro_parse::dialect::my::{parse, unparse};

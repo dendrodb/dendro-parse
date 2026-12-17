@@ -350,13 +350,13 @@ pub fn parse_statements(sql: &str, dialect: Dialect) -> Result<Script, ParseErro
         // extensions (EXCLUDE/PIVOT/QUALIFY/...).
         return match raw_sqlite::parse(sql) {
             Ok(raw) => convert_script(raw, dialect),
-            Err(sqlite_err) => duckdb_tree::parse_script(sql).or_else(|tree_err| {
+            Err(sqlite_err) => duckdb_tree::parse_script(sql).map_err(|tree_err| {
                 if matches!(tree_err, ParseError::Unsupported { .. }) {
-                    Err(tree_err)
+                    tree_err
                 } else if matches!(sqlite_err, ParseError::Unsupported { .. }) {
-                    Err(sqlite_err)
+                    sqlite_err
                 } else {
-                    Err(tree_err)
+                    tree_err
                 }
             }),
         };

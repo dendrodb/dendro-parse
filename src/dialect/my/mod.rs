@@ -63,6 +63,8 @@ pub mod lexer;
 // 动作按规则族手译（P2 首片/WHERE/ORDER-LIMIT/JOIN/GROUP-AGG/集合运算/DML/
 // 查询组合片）；未译规则是空动作（默认 $$ = $1），但到达路径上的未译族已在
 // 动作里显式拒绝（`yyerror` + `YYERROR`）。
+// bison -L rust 直出，禁止手改；生成码不追求 clippy 洁净。
+#[allow(clippy::all)]
 #[allow(dead_code)]
 pub mod parser_gen;
 pub mod rules_gen;

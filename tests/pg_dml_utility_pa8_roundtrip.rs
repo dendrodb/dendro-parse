@@ -52,9 +52,7 @@
 //! 位置）单独断言 canonical 化文本。
 
 use dendro_parse::pg::ast::{
-    CmdType, CopyStmt, CreateStmt, CreateTableAsStmt, DefElem, DoStmt, DropBehavior,
-    MergeStmt, MergeWhenClause, Node, ObjectType, OverridingKind, ParseTree, RefreshMatViewStmt,
-    TruncateStmt, ViewStmt, CREATE_TABLE_LIKE_ALL, CREATE_TABLE_LIKE_COMMENTS,
+    CmdType, DropBehavior, Node, ObjectType, OverridingKind, ParseTree, CREATE_TABLE_LIKE_ALL, CREATE_TABLE_LIKE_COMMENTS,
     CREATE_TABLE_LIKE_DEFAULTS,
 };
 use dendro_parse::pg::{parse, unparse};

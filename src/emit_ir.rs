@@ -8,7 +8,7 @@ use dendro_ir::{Attr, Module, Operation, Type, ValueDef, ValueId};
 
 use dendro_ir::channel::Dialect;
 
-fn op_of<'a>(module: &'a Module, value: ValueId) -> Result<&'a Operation, String> {
+fn op_of(module: &Module, value: ValueId) -> Result<&Operation, String> {
     let def = module
         .values
         .get(value.0 as usize)
@@ -112,10 +112,7 @@ fn is_encoding_style_op(name: &str) -> bool {
 }
 
 fn unwrap_encoding_style(module: &Module, mut value: ValueId) -> Result<ValueId, String> {
-    loop {
-        let Ok(op) = op_of(module, value) else {
-            break;
-        };
+    while let Ok(op) = op_of(module, value) {
         if !is_encoding_style_op(&op.name) {
             break;
         }
@@ -858,11 +855,8 @@ fn render_mysql_upsert(
     }
     out.push_str(" VALUES ");
     let rows_count = if values_rows == 0 { 1 } else { values_rows };
-    let row_width = if rows_count == 0 {
-        values.len()
-    } else {
-        values.len() / rows_count
-    };
+    // rows_count 恒非零（上方把 0 归一为 1）。
+    let row_width = values.len() / rows_count;
     let mut rows = Vec::new();
     for row in 0..rows_count {
         let start = (row * row_width).min(values.len());
@@ -1035,7 +1029,7 @@ fn render_duckdb_node(
         "duckdb.interval" => {
             let value = attr_str(op, "value").unwrap_or("");
             let unit = attr_str(op, "unit").unwrap_or("");
-            push_duckdb_token(out, &format!("INTERVAL {value} {unit}").trim_end());
+            push_duckdb_token(out, format!("INTERVAL {value} {unit}").trim_end());
             Ok(())
         }
         "duckdb.list_literal" => {

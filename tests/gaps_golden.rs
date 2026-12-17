@@ -2,7 +2,7 @@
 //! （SHOW VARIABLES LIKE / SET @a:=1 属 MySQL，随 P2 落地；见 PROGRESS.md）。
 //! golden = sltAST 紧凑渲染（render_compact），人工核对后入库。
 
-use dendro_parse::slt::{ast::Batch, parse};
+use dendro_parse::slt::parse;
 
 fn golden_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/gaps").join(name)

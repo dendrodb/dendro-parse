@@ -620,7 +620,7 @@ impl<'a> Lowerer<'a> {
             let last = *iter.next().expect("non-empty AND/OR chain");
             let mut value = self.lower_expr(last, true)?;
             for item in iter {
-                let left = self.lower_expr(*item, true)?;
+                let left = self.lower_expr(item, true)?;
                 value = self.ir.binary(text, left, value, false, span)?;
             }
             return Ok(value);

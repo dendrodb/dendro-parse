@@ -433,7 +433,7 @@ fn scan_rules(text: &str) -> Result<Grammar> {
                     g.wildcard = it.next();
                 }
                 "type" | "destructor" => {
-                    while let Some(_) = sc.read_ident() {
+                    while sc.read_ident().is_some() {
                         sc.skip_trivia();
                         if sc.peek() == Some(b'{') {
                             sc.capture_block()?;
@@ -1480,27 +1480,15 @@ fn regen_pg() -> Result<()> {
         tg.push_str(&tc);
     }
     // PG 的 yypact 声明为 int（值域超 i16），统一用 i32 承载
-    tg.push_str(&fmt_ints(
-        "YYTRANSLATE",
-        "i32",
-        &yytranslate.iter().map(|&v| v as i64).collect::<Vec<_>>(),
-    ));
+    tg.push_str(&fmt_ints("YYTRANSLATE", "i32", &yytranslate));
     tg.push_str(&fmt_ints("YYDEFACT", "i32", &yydefact));
     tg.push_str(&fmt_ints("YYDEFGOTO", "i32", &yydefgoto));
     tg.push_str(&fmt_ints("YYPACT", "i32", &yypact));
     tg.push_str(&fmt_ints("YYPGOTO", "i32", &yypgoto));
     tg.push_str(&fmt_ints("YYTABLE", "i32", &yytable));
     tg.push_str(&fmt_ints("YYCHECK", "i32", &yycheck));
-    tg.push_str(&fmt_ints(
-        "YYR1",
-        "u16",
-        &yyr1.iter().map(|&v| v as i64).collect::<Vec<_>>(),
-    ));
-    tg.push_str(&fmt_ints(
-        "YYR2",
-        "u8",
-        &yyr2.iter().map(|&v| v as i64).collect::<Vec<_>>(),
-    ));
+    tg.push_str(&fmt_ints("YYR1", "u16", &yyr1));
+    tg.push_str(&fmt_ints("YYR2", "u8", &yyr2));
     for (nm, v) in [
         ("YYPACT_NINF", yypact_ninf),
         ("YYTABLE_NINF", yytable_ninf),

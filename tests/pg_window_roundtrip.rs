@@ -379,9 +379,10 @@ fn variadic_and_named_args_now_supported() {
 fn manual_func_variadic_rendered() {
     // 手工构造的 VARIADIC 节点 unparse 渲染末位 `VARIADIC` 实参；空实参
     // 形态仍显式标记（不静默丢标志）。
-    let mut cr = dendro_parse::pg::ast::ColumnRef::default();
-    cr.fields = vec![Node::String("x".to_string())];
-    cr.location = -1;
+    let cr = dendro_parse::pg::ast::ColumnRef {
+        fields: vec![Node::String("x".to_string())],
+        location: -1,
+    };
     let mut f = dendro_parse::pg::ast::make_func_call(
         vec![Node::String("f".to_string())],
         vec![Node::ColumnRef(cr)],

@@ -12,6 +12,8 @@ pub mod bison_glue;
 // 解析器（grammar/pg/adapted/gram_adapt.y -> scripts/adapt-for-rust-bison.py）。
 // 动作按规则族手译（PP10b）；未译规则是空动作（默认 $$ = $1），不是出错。
 #[allow(dead_code)]
+// bison -L rust 直出，禁止手改；生成码不追求 clippy 洁净。
+#[allow(clippy::all)]
 pub mod parser_gen;
 #[allow(non_upper_case_globals)]
 pub mod rules_gen;

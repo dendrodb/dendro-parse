@@ -435,12 +435,8 @@ fn negative_syntax_spans() {
 #[test]
 fn explicit_rejects_for_unsupported_dml_forms() {
     // (SQL, 产生式名, span start, span end)
-    for (sql, production, start, end) in [
-        // DDL 剩余片：优先级 / PARTITION 选择 / `VALUES (DEFAULT)` /
-        // `SET a = DEFAULT` 全部转直译（正例见
-        // `my_dml_ddl_rest_roundtrip.rs`）；位字面量仍词法层显式 Unsupported。
-        ("SELECT 0b101", "bit literal", 7, 12),
-    ] {
+    {
+        let (sql, production, start, end) = ("SELECT 0b101", "bit literal", 7, 12);
         match parse(sql) {
             Err(ParseError::Unsupported { production: got, span }) => {
                 assert_eq!(got, production, "wrong production for {sql:?}");

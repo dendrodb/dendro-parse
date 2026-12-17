@@ -32,7 +32,7 @@ fn select(tree: &ParseTree) -> &SelectStmt {
     }
 }
 
-fn target<'a>(sel: &'a SelectStmt, i: usize) -> &'a ResTarget {
+fn target(sel: &SelectStmt, i: usize) -> &ResTarget {
     match &sel.target_list[i] {
         Node::ResTarget(rt) => rt,
         other => panic!("expected ResTarget, got {:?}", other),

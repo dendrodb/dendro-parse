@@ -61,8 +61,7 @@ use super::ast::{
     CreateExtensionStmt, CreateForeignTableStmt, CreatePLangStmt, DropRoleStmt, RangeTableSample,
     AlterTableMoveAllStmt, CreateConversionStmt, RangeTableFunc, RangeTableFuncCol,
     CreateEnumStmt, CreateOpClassStmt, CreateOpFamilyStmt, CompositeTypeStmt,
-    CreateRangeStmt, OpClassItemKind, RuleStmt,
-    AccessPriv, AlterDefaultPrivilegesStmt, AlterPolicyStmt, AlterRoleStmt, AlterRoleSetStmt,
+    CreateRangeStmt, OpClassItemKind, RuleStmt, AlterDefaultPrivilegesStmt, AlterPolicyStmt, AlterRoleStmt, AlterRoleSetStmt,
     AlterDatabaseRefreshCollStmt, AlterDatabaseSetStmt, AlterDatabaseStmt, AlterStatsStmt,
     AlterSystemStmt, AlterTableSpaceOptionsStmt, ClusterStmt, CreateStatsStmt,
     AlterExtensionAction, AlterExtensionStmt, AlterExtensionContentsStmt, AlterFdwStmt,
@@ -74,7 +73,7 @@ use super::ast::{
     DropTableSpaceStmt, DropUserMappingStmt, ImportForeignSchemaStmt, ImportForeignSchemaType,
     LoadStmt, PublicationObjSpec, PublicationObjSpecType, ReassignOwnedStmt,
     ReindexObjectType, ReindexStmt,
-    CreatePolicyStmt, CreateRoleStmt, GrantStmt, GrantRoleStmt, GrantTargetType, PrivTarget,
+    CreatePolicyStmt, CreateRoleStmt, GrantStmt, GrantRoleStmt, GrantTargetType,
     RoleStmtType, SecLabelStmt, NamedArgExpr,
     BoolExpr, BoolExprOp, BoolTestType,
     BooleanTest, CTECycleClause, CTEMaterialize, CTESearchClause, CallStmt, CaseExpr,
@@ -1182,9 +1181,9 @@ fn copy_sql(n: &CopyStmt) -> String {
         if !n.attlist.is_empty() {
             return "/* unsupported: COPY query with column list */".to_string();
         }
-        out.push_str("(");
+        out.push('(');
         out.push_str(&stmt_sql(&n.query));
-        out.push_str(")");
+        out.push(')');
     }
     out.push_str(if n.is_from { " FROM " } else { " TO " });
     if n.is_program {
@@ -3784,7 +3783,7 @@ fn table_constraint_sql(c: &Constraint) -> String {
             append_deferrable(&mut out, c);
             out
         }
-        _ => return "/* unsupported: table constraint kind */".to_string(),
+        _ => "/* unsupported: table constraint kind */".to_string(),
     }
 }
 
@@ -5474,7 +5473,7 @@ fn alter_object_schema_sql(n: &AlterObjectSchemaStmt) -> String {
         ObjectType::OpFamily => Some("OPERATOR FAMILY"),
         _ => None,
     }
-    .unwrap_or_else(|| return "/* unsupported: AlterObjectSchemaStmt object type */".into());
+    .unwrap_or("/* unsupported: AlterObjectSchemaStmt object type */");
     let relation_kind = matches!(
         n.object_type,
         ObjectType::Table
@@ -5571,7 +5570,7 @@ fn alter_owner_sql(n: &AlterOwnerStmt) -> String {
         ObjectType::OpFamily => Some("OPERATOR FAMILY"),
         _ => None,
     }
-    .unwrap_or_else(|| return "/* unsupported: AlterOwnerStmt object type */".into());
+    .unwrap_or("/* unsupported: AlterOwnerStmt object type */");
     let target = match n.object.as_ref() {
         Node::ObjectWithArgs(owa) => {
             let sig = match n.object_type {
@@ -6715,16 +6714,13 @@ fn json_object_constructor_sql(n: &JsonObjectConstructor) -> String {
         out.push_str(clause_sep);
         out.push_str("WITH UNIQUE");
     }
-    match &n.output {
-        Some(o) => match json_output_sql(o) {
-            Some(s) => {
-                out.push_str(clause_sep);
-                out.push_str(&s);
-            }
-            None => return "/* unsupported: JSON_OBJECT RETURNING */".to_string(),
-        },
-        None => {}
-    }
+    if let Some(o) = &n.output { match json_output_sql(o) {
+        Some(s) => {
+            out.push_str(clause_sep);
+            out.push_str(&s);
+        }
+        None => return "/* unsupported: JSON_OBJECT RETURNING */".to_string(),
+    } }
     out.push(')');
     out
 }
@@ -6742,16 +6738,13 @@ fn json_array_constructor_sql(n: &JsonArrayConstructor) -> String {
     if !n.absent_on_null {
         out.push_str(" NULL ON NULL");
     }
-    match &n.output {
-        Some(o) => match json_output_sql(o) {
-            Some(s) => {
-                out.push(' ');
-                out.push_str(&s);
-            }
-            None => return "/* unsupported: JSON_ARRAY RETURNING */".to_string(),
-        },
-        None => {}
-    }
+    if let Some(o) = &n.output { match json_output_sql(o) {
+        Some(s) => {
+            out.push(' ');
+            out.push_str(&s);
+        }
+        None => return "/* unsupported: JSON_ARRAY RETURNING */".to_string(),
+    } }
     out.push(')');
     out
 }
@@ -6778,16 +6771,13 @@ fn json_array_query_constructor_sql(n: &JsonArrayQueryConstructor) -> String {
         }
     }
     // RETURNING 在括号内（产生式：`JSON_ARRAY '(' select format output ')'`）。
-    match &n.output {
-        Some(o) => match json_output_sql(o) {
-            Some(s) => {
-                out.push(' ');
-                out.push_str(&s);
-            }
-            None => return "/* unsupported: JSON_ARRAY RETURNING */".to_string(),
-        },
-        None => {}
-    }
+    if let Some(o) = &n.output { match json_output_sql(o) {
+        Some(s) => {
+            out.push(' ');
+            out.push_str(&s);
+        }
+        None => return "/* unsupported: JSON_ARRAY RETURNING */".to_string(),
+    } }
     out.push(')');
     out
 }
@@ -6813,16 +6803,13 @@ fn json_object_agg_sql(n: &JsonObjectAgg) -> String {
     if n.unique {
         out.push_str(" WITH UNIQUE");
     }
-    match &c.output {
-        Some(o) => match json_output_sql(o) {
-            Some(s) => {
-                out.push(' ');
-                out.push_str(&s);
-            }
-            None => return "/* unsupported: JSON_OBJECTAGG RETURNING */".to_string(),
-        },
-        None => {}
-    }
+    if let Some(o) = &c.output { match json_output_sql(o) {
+        Some(s) => {
+            out.push(' ');
+            out.push_str(&s);
+        }
+        None => return "/* unsupported: JSON_OBJECTAGG RETURNING */".to_string(),
+    } }
     out.push(')');
     if !json_agg_decoration_sql(&n.constructor, &mut out) {
         return "/* unsupported: JSON_OBJECTAGG constructor */".to_string();
@@ -6847,16 +6834,13 @@ fn json_array_agg_sql(n: &JsonArrayAgg) -> String {
     if !n.absent_on_null {
         out.push_str(" NULL ON NULL");
     }
-    match &c.output {
-        Some(o) => match json_output_sql(o) {
-            Some(s) => {
-                out.push(' ');
-                out.push_str(&s);
-            }
-            None => return "/* unsupported: JSON_ARRAYAGG RETURNING */".to_string(),
-        },
-        None => {}
-    }
+    if let Some(o) = &c.output { match json_output_sql(o) {
+        Some(s) => {
+            out.push(' ');
+            out.push_str(&s);
+        }
+        None => return "/* unsupported: JSON_ARRAYAGG RETURNING */".to_string(),
+    } }
     out.push(')');
     if !json_agg_decoration_sql(&n.constructor, &mut out) {
         return "/* unsupported: JSON_ARRAYAGG constructor */".to_string();
@@ -7643,7 +7627,6 @@ fn aexpr_sql(e: &AExpr) -> String {
         | AExprKind::NotBetween
         | AExprKind::BetweenSym
         | AExprKind::NotBetweenSym => aexpr_between_sql(e),
-        _ => "/* unsupported: A_Expr kind */".to_string(),
     }
 }
 
@@ -8325,9 +8308,7 @@ fn sql_syntax_funccall_sql(f: &FuncCall) -> Option<String> {
         // `NORMALIZE(x[, form])`。
         ("normalize", 1) => Some(format!("NORMALIZE({})", expr_sql(&f.args[0]))),
         ("normalize", 2) => {
-            let Some(form) = normal_form_sql(&f.args[1]) else {
-                return None;
-            };
+            let form = normal_form_sql(&f.args[1])?;
             Some(format!("NORMALIZE({}, {form})", expr_sql(&f.args[0])))
         }
         // `x IS [form] NORMALIZED`（`NOT` 形态在 boolexpr NOT 里按同位置识别）。
@@ -8765,10 +8746,7 @@ fn role_option_sql(defname: &str, arg: &Node, member_keyword: &str) -> Option<St
         "bypassrls" => Some(if flag(arg)? { "BYPASSRLS" } else { "NOBYPASSRLS" }.to_string()),
         "inherit" => Some(if flag(arg)? { "INHERIT" } else { "NOINHERIT" }.to_string()),
         "password" => match arg {
-            Node::AConst(c) => match &c.sval {
-                Some(s) => Some(format!("PASSWORD {}", quoted_string(s))),
-                _ => None,
-            },
+            Node::AConst(c) => c.sval.as_ref().map(|s| format!("PASSWORD {}", quoted_string(s))),
             Node::Empty => Some("PASSWORD NULL".to_string()),
             _ => None,
         },
@@ -9538,7 +9516,7 @@ fn alter_database_set_sql(n: &AlterDatabaseSetStmt) -> String {
 /// `DROP DATABASE [IF EXISTS] name [(options)]`——`WITH` 无 AST 痕迹，
 /// canonical 省略；`force` 项渲染关键字 `FORCE`（arg = NULL 无痕迹）。
 fn dropdb_sql(n: &DropdbStmt) -> String {
-    let mut out = format!("DROP DATABASE");
+    let mut out = "DROP DATABASE".to_string();
     if n.missing_ok {
         out.push_str(" IF EXISTS");
     }

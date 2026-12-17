@@ -36,7 +36,7 @@ fn syntax_maps_to_42601_across_dialects() {
 }
 
 #[test]
-fn unsupported_maps_to_0A000() {
+fn unsupported_maps_to_0a000() {
     // slt：vtab 面显式 Unsupported。
     let e = slt::parse("CREATE VIRTUAL TABLE t USING module(a, b)").expect_err("slt vtab");
     assert_eq!(e.sqlstate(), "0A000");

@@ -1070,7 +1070,7 @@ fn keyword_and_introducer_conflicts_and_rejections() {
         "SELECT level FROM t",
         "SELECT committed FROM t",
     ] {
-        assert!(matches!(parse(sql), Ok(_)), "expected OK for {sql:?}");
+        assert!(parse(sql).is_ok(), "expected OK for {sql:?}");
     }
 
     // 反引号形式的保留字/新词法化关键字仍可作标识符，canonical 保持反引号。

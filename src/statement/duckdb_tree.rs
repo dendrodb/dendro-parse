@@ -899,9 +899,10 @@ impl<'a> Parser<'a> {
             Some("OptionalParensSimpleSelect") => {
                 let simple = if let Some(parens) = self.tree.child_named(child, "SimpleSelectParens") {
                     self.tree.child_named(parens, "SimpleSelect")
+                } else if self.tree.name(child) == Some("SimpleSelect") {
+                    Some(child)
                 } else {
-                    Some(child).filter(|_| self.tree.name(child) == Some("SimpleSelect"))
-                        .or_else(|| self.tree.child_named(child, "SimpleSelect"))
+                    self.tree.child_named(child, "SimpleSelect")
                 };
                 let simple = simple.ok_or_else(|| ParseError::unsupported(Span::START, "missing SimpleSelect"))?;
                 self.parse_simple_select(simple)
@@ -1308,18 +1309,15 @@ impl<'a> Parser<'a> {
                 } else {
                     child
                 };
-                match self.tree.name(join_clause) {
-                    Some("JoinClause") => {
-                        let (right, kind, on, using) = self.parse_join_clause(join_clause)?;
-                        current = TableRef::Join {
-                            left: Box::new(current),
-                            right: Box::new(right),
-                            kind,
-                            on,
-                            using,
-                        };
-                    }
-                    _ => {}
+                if let Some("JoinClause") = self.tree.name(join_clause) {
+                    let (right, kind, on, using) = self.parse_join_clause(join_clause)?;
+                    current = TableRef::Join {
+                        left: Box::new(current),
+                        right: Box::new(right),
+                        kind,
+                        on,
+                        using,
+                    };
                 }
             }
             Ok(current)
@@ -1457,7 +1455,7 @@ impl<'a> Parser<'a> {
                 .ok_or_else(|| ParseError::unsupported(Span::START, "PIVOT IN target missing"))?;
             if let Some(enum_target) = self.tree.child_named(target, "PivotEnumTarget") {
                 let name = self.tree.identifier(enum_target);
-                let expr = self.builder.column(&[name]).clone();
+                let expr = self.builder.column(&[name]);
                 in_values.push(vec![expr]);
             } else if let Some(list_target) = self.tree.child_named(target, "PivotListTarget") {
                 if let Some(targets) = self.tree.descendant(list_target, "TargetList") {
@@ -2061,9 +2059,8 @@ impl<'a> Parser<'a> {
             false,
             WindowDef::default(),
         ))
-        .map(|v| {
+        .inspect(|_v| {
             let _ = &attrs;
-            v
         })
     }
 

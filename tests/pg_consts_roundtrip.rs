@@ -22,14 +22,14 @@ fn select(tree: &ParseTree) -> &SelectStmt {
     }
 }
 
-fn target<'a>(sel: &'a SelectStmt, i: usize) -> &'a ResTarget {
+fn target(sel: &SelectStmt, i: usize) -> &ResTarget {
     match &sel.target_list[i] {
         Node::ResTarget(rt) => rt,
         other => panic!("expected ResTarget, got {:?}", other),
     }
 }
 
-fn aconst<'a>(rt: &'a ResTarget) -> &'a AConst {
+fn aconst(rt: &ResTarget) -> &AConst {
     match rt.val.as_ref() {
         Node::AConst(c) => c,
         other => panic!("expected AConst, got {:?}", other),

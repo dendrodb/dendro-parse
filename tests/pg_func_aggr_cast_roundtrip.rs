@@ -4,8 +4,8 @@
 //! - `CREATE [OR REPLACE] FUNCTION|PROCEDURE` ×4（普通 RETURNS、`RETURNS TABLE`
 //!   含 `mergeTableFuncParameters` / `TableFuncTypeName`、无 RETURNS、`PROCEDURE`）
 //!   + `func_args_with_defaults` / `func_arg` ×5 / `arg_class` ×5 / `func_return` /
-//!   `func_type` ×3（含 `SETOF` 与 `t.col%TYPE`）+ `createfunc_opt_item` ×5 +
-//!   `common_func_opt_item` ×17 + `FunctionSetResetClause` ×2 + `func_as` ×2；
+//!     `func_type` ×3（含 `SETOF` 与 `t.col%TYPE`）+ `createfunc_opt_item` ×5 +
+//!     `common_func_opt_item` ×17 + `FunctionSetResetClause` ×2 + `func_as` ×2；
 //! - SQL 标准函数体（`opt_routine_body` / `routine_body_stmt_list` / `ReturnStmt`）
 //!   按上游真解析：`RETURN a_expr` → `ReturnStmt`，`BEGIN ATOMIC … END` →
 //!   单元素外层列表 `Node::List([Node::List(stmts)])`（区分空复合体与无体）；

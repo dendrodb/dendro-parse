@@ -779,15 +779,16 @@ fn explain_stmt_sql(e: &ExplainStmt) -> String {
             && !s.extended
             && s.pattern.is_none()
             && s.where_clause.is_none()
-            && s.table.is_some()
         {
-            let mut out = String::from("EXPLAIN ");
-            out.push_str(&table_name_sql(s.table.as_ref().unwrap()));
-            if let Some(col) = &s.column {
-                out.push(' ');
-                out.push_str(&column_name_sql(col));
+            if let Some(table) = s.table.as_ref() {
+                let mut out = String::from("EXPLAIN ");
+                out.push_str(&table_name_sql(table));
+                if let Some(col) = &s.column {
+                    out.push(' ');
+                    out.push_str(&column_name_sql(col));
+                }
+                return out;
             }
-            return out;
         }
     }
     let mut out = String::from("EXPLAIN ");
@@ -3570,9 +3571,7 @@ fn cast_type_sql(t: &FieldType) -> String {
             }
         }
         FieldTypeTp::NewDecimal => {
-            if t.flen == -1 {
-                "DECIMAL".to_string()
-            } else if t.flen == 10 && (t.decimal == 0 || t.decimal == -1) {
+            if t.flen == -1 || (t.flen == 10 && (t.decimal == 0 || t.decimal == -1)) {
                 "DECIMAL".to_string()
             } else if t.decimal == -1 {
                 format!("DECIMAL({})", t.flen)

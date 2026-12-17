@@ -19,10 +19,12 @@ use super::unified::{
     IntrospectRequest, MetadataExecutor, MetadataQuery, MetadataQueryKind, MetadataResultSet,
 };
 
-pub(crate) fn results_of<'a>(
-    results: &'a [(MetadataQueryKind, MetadataResultSet)],
+// 供各 dialect coverage 模块按 kind 过滤结果集；当前尚未有调用方。
+#[allow(dead_code)]
+pub(crate) fn results_of(
+    results: &[(MetadataQueryKind, MetadataResultSet)],
     kind: MetadataQueryKind,
-) -> impl Iterator<Item = &'a MetadataResultSet> {
+) -> impl Iterator<Item = &MetadataResultSet> {
     results
         .iter()
         .filter(move |(result_kind, _)| *result_kind == kind)

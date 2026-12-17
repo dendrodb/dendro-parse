@@ -27,7 +27,7 @@
 //! - `TRIM([LEADING|TRAILING] chars FROM x)` 实参排布为 `[x, chars]`。
 
 use dendro_parse::pg::ast::{
-    AConst, AExpr, AExprKind, CoercionForm, CoalesceExpr, FuncCall, MinMaxExpr, MinMaxOp, Node,
+    AExpr, AExprKind, CoercionForm, CoalesceExpr, FuncCall, MinMaxExpr, MinMaxOp, Node,
     ParseTree, ResTarget, SelectStmt,
 };
 use dendro_parse::pg::{parse, unparse};
@@ -44,7 +44,7 @@ fn select(tree: &ParseTree) -> &SelectStmt {
     }
 }
 
-fn target<'a>(sel: &'a SelectStmt, i: usize) -> &'a ResTarget {
+fn target(sel: &SelectStmt, i: usize) -> &ResTarget {
     match &sel.target_list[i] {
         Node::ResTarget(rt) => rt,
         other => panic!("expected ResTarget, got {:?}", other),
@@ -104,14 +104,14 @@ fn column(node: &Node, name: &str) -> i32 {
     c.location
 }
 
-fn coalesce<'a>(node: &'a Node) -> &'a CoalesceExpr {
+fn coalesce(node: &Node) -> &CoalesceExpr {
     let Node::CoalesceExpr(c) = node else {
         panic!("expected CoalesceExpr, got {node:?}");
     };
     c
 }
 
-fn minmax<'a>(node: &'a Node) -> &'a MinMaxExpr {
+fn minmax(node: &Node) -> &MinMaxExpr {
     let Node::MinMaxExpr(v) = node else {
         panic!("expected MinMaxExpr, got {node:?}");
     };

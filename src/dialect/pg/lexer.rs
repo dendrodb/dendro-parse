@@ -954,14 +954,12 @@ impl<'a> PgLexer<'a> {
             }
         }
         // numeric：int.frac 或 .frac（前导 '.' 由调用方保证 digit）
-        let mut has_dot = false;
         if self.b(end) == b'.' {
             // numericfail：1.. → 回退整数
             if self.b(end + 1) == b'.' {
                 self.pos = end;
                 return self.int_literal(start, end, 10);
             }
-            has_dot = true;
             end += 1;
             while self.b(end).is_ascii_digit()
                 || (self.b(end) == b'_' && self.b(end + 1).is_ascii_digit())
@@ -971,9 +969,8 @@ impl<'a> PgLexer<'a> {
             if is_ident_start(self.b(end)) && !looks_exp(end, self) {
                 return self.err_tok(start, end + 1, "trailing junk after numeric literal");
             }
-        } else if !has_dot && self.b(start) == b'.' {
+        } else if self.b(start) == b'.' {
             // 纯 .frac
-            has_dot = true;
             end = start + 1;
             while self.b(end).is_ascii_digit() {
                 end += 1;

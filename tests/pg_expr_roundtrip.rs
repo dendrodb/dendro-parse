@@ -33,7 +33,7 @@ fn select(tree: &ParseTree) -> &SelectStmt {
     }
 }
 
-fn target<'a>(sel: &'a SelectStmt, i: usize) -> &'a ResTarget {
+fn target(sel: &SelectStmt, i: usize) -> &ResTarget {
     match &sel.target_list[i] {
         Node::ResTarget(rt) => rt,
         other => panic!("expected ResTarget, got {:?}", other),
@@ -55,7 +55,7 @@ fn aexpr<'a>(node: &'a Node, kind: AExprKind, name: &str, location: i32) -> &'a 
     e
 }
 
-fn boolexpr<'a>(node: &'a Node, op: BoolExprOp, location: i32) -> &'a BoolExpr {
+fn boolexpr(node: &Node, op: BoolExprOp, location: i32) -> &BoolExpr {
     let Node::BoolExpr(b) = node else {
         panic!("expected BoolExpr, got {node:?}");
     };

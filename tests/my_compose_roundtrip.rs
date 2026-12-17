@@ -65,15 +65,6 @@ fn assert_reparse_stable(sql: &str) -> String {
     text
 }
 
-fn unsupported(sql: &str) -> (String, usize, usize) {
-    match parse(sql) {
-        Err(ParseError::Unsupported { production, span }) => {
-            (production, span.start.offset, span.end.offset)
-        }
-        other => panic!("expected Unsupported for {sql:?}, got {other:?}"),
-    }
-}
-
 fn subquery(e: &Expr) -> &dendro_parse::dialect::my::ast::SubqueryExpr {
     match e {
         Expr::SubqueryExpr(s) => s,
