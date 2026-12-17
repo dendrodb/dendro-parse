@@ -145,6 +145,7 @@ fn meta_with_physical(table: &str) -> InMemoryCatalog {
         }],
         constraints: TableConstraints::default(),
         primary_key: Vec::new(),
+        primary_key_provenance: dendro_ir::meta::ConstraintProvenance::Logical,
         indexes: Vec::new(),
         value_types: Vec::new(),
         ext_fields: Vec::new(),

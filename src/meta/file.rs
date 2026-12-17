@@ -186,6 +186,7 @@ fn table_from_file(
                 Some(other) => IndexMethod::Other { raw: other.to_string() },
                 None => IndexMethod::BTree,
             },
+            provenance: dendro_ir::meta::ConstraintProvenance::Logical,
         })
         .collect();
     let ext_fields = t
@@ -230,6 +231,7 @@ fn table_from_file(
         columns,
         constraints: dendro_ir::meta::TableConstraints::default(),
         primary_key: t.primary_key.clone(),
+        primary_key_provenance: dendro_ir::meta::ConstraintProvenance::Logical,
         indexes,
         value_types: Vec::new(),
         ext_fields,

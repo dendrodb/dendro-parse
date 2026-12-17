@@ -95,6 +95,7 @@ pub fn table_from_introspection(
             columns: i.columns.clone(),
             unique: i.unique,
             method: index_method(&i.method),
+            provenance: dendro_ir::meta::ConstraintProvenance::PhysicalEnforced,
         })
         .collect();
     TableDef {
@@ -103,6 +104,7 @@ pub fn table_from_introspection(
         columns: cols,
         constraints: dendro_ir::meta::TableConstraints::default(),
         primary_key,
+        primary_key_provenance: dendro_ir::meta::ConstraintProvenance::PhysicalEnforced,
         indexes: idx,
         value_types: Vec::new(),
         ext_fields: Vec::new(),

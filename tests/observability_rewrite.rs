@@ -28,6 +28,7 @@ fn catalog() -> InMemoryCatalog {
         }],
         constraints: Default::default(),
         primary_key: vec!["id".into()],
+        primary_key_provenance: dendro_ir::meta::ConstraintProvenance::PhysicalEnforced,
         indexes: vec![],
         value_types: vec![],
         ext_fields: vec![],

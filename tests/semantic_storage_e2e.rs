@@ -159,6 +159,7 @@ fn storage_active_provider_resolves_parser_and_tracks_scope_history() {
             .active_provider("tenant-a")
             .unwrap()
             .expect("active v2");
+        assert!(provider_v2.history_len() >= 1, "scope history retained for pinned reads");
         let (sql, snapshot_id, _) = parse_with_provider("SELECT amount FROM sales_order", &provider_v2);
         assert_eq!(snapshot_id, v2_id);
         assert!(sql.contains("amount_col"), "sql: {sql}");

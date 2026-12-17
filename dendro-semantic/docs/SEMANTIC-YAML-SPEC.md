@@ -559,6 +559,23 @@ load .yaml/.yml/.json (sorted)
   `load_snapshot(snapshot_id)` 可按内容地址加载任何保留的不可变历史快照；
   `list_scopes`/`list_snapshots(scope?)`/`audit_log(scope?)` 提供多 scope 盘点与审计。
 
+### 10.6 Pinned 记录解析与优化器 provenance 门禁
+
+- `PinnedRecordVersion { object_id, record_key, snapshot_id, content_hash, pinned_at? }`
+  是 pinned 记录/聚合实例的不可变版本载体值；`RecordVersionCarrier` 契约提供
+  `pin_record`/`record_version`/`record_versions`/`unpin_record`，具体物理承载由
+  引擎/provider 注入，不修改业务表结构；
+- `PinnedSemanticProvider` 校验 pin、快照存在性与 hash、`versioning: pinned`；
+  解析逻辑表时结构/绑定/列映射来自写时历史快照，但 policy 只从当前 active 快照
+  附加（当前策略覆盖历史读取）；历史快照缺失、hash 不匹配、非 pinned 对象或缺少
+  active policy 上下文均 fail-closed；
+- optimizer 改写安全门禁：`dendro_ir::meta::ConstraintProvenance` 分
+  `physical_enforced | inherited | logical`；只有来自 introspect、非继承、本地、
+  enforced+validated 的约束/主键，以及 valid+ready 非 partial 且键仅列的物理唯一
+  索引归为 `physical_enforced`；`RelationMetadata::to_table_def` 保留分类，旧数据/
+  未验证/文件声明/语义声明一律降级 `logical`；SQLite lowering 的 DISTINCT 消除与
+  LEFT JOIN 消除只能使用 `TableDef::rewrite_safe_unique_keys()` 中的唯一键。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：

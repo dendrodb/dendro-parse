@@ -164,7 +164,11 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `build_migration_plan` 提供 breaking-change 诊断与显式 upcast/migration 计划；
   `SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，激活 breaking
   快照以 `semantic_compat` 拒绝，通过 `SemanticSqlExecutor` 写入数据库（不修改
-  业务表结构）；`InMemorySemanticProvider` 实现 `SemanticProvider`，存储可来自任意
+  业务表结构）；`InMemorySemanticProvider` 实现 `SemanticProvider` 并可按 `snapshot_id`
+  保留历史快照，`PinnedSemanticProvider` 为 pinned 记录固定写时结构/绑定并强制使用
+  当前 active 策略；SQLite lowering 的 DISTINCT/LEFT JOIN 消除受
+  `ConstraintProvenance` 门禁约束（仅 `physical_enforced` 可触发，逻辑声明/继承/
+  partial/invalid/表达式索引 fail-closed 保留）；存储可来自任意
   位置（不要求是所连接数据库）。`SemanticStorageAdapter` 提供无 DB driver 的事务化
   文件存储（内容寻址不可变快照、写前 journal + 原子 rename 提交点与崩溃恢复、单写者
   锁、append-only 审计、scope 隔离 active/epoch 指针、读取时重算 hash 校验），与

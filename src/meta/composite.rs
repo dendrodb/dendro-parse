@@ -132,11 +132,13 @@ mod tests {
             },
             constraints: dendro_ir::meta::TableConstraints::default(),
             primary_key: vec!["id".into()],
+            primary_key_provenance: dendro_ir::meta::ConstraintProvenance::PhysicalEnforced,
             indexes: vec![IndexDef {
                 name: "pk".into(),
                 columns: vec!["id".into()],
                 unique: true,
                 method: IndexMethod::BTree,
+                provenance: dendro_ir::meta::ConstraintProvenance::PhysicalEnforced,
             }],
             value_types: vec![],
             ext_fields: vec![],

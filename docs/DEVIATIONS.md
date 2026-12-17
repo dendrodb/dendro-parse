@@ -704,6 +704,22 @@
     `snap_<hash>`，篡改/损坏失败关闭；相同快照重同步幂等不推进 epoch，同 id 异 hash
     拒绝；同一声明目录在不同 scope 生成独立快照，active 隔离；激活前校验 scope 归属
     与 `semantic_compat`，breaking 拒绝且 active/epoch 不变；不执行任何业务表 DDL。
+  - pinned 记录版本载体与 provider：IR 新增 `PinnedRecordVersion`（`object_id` 为
+    `entity:`/`aggregate:`、`record_key`、`snapshot_id`、`content_hash`、可选
+    `pinned_at`）与 `RecordVersionCarrier` 存储契约；`InMemorySemanticProvider` 保留
+    按 `snapshot_id` 寻址的不可变历史快照，`SemanticStorageAdapter::active_provider`
+    自动加载该 scope 的全部保留快照。`PinnedSemanticProvider` 校验 pin/snapshot/hash
+    与 `versioning: pinned`，结构/绑定来自写时历史快照，policy 强制取当前 active
+    快照（历史快照缺失、hash 不匹配、非 pinned 对象均 `semantic_pinned` fail-closed）。
+  - optimizer provenance 安全门禁：`dendro_ir::meta::ConstraintProvenance`
+    （`physical_enforced` / `inherited` / `logical`）与 `RewriteProvenanceGate`；
+    `RelationMetadata::{constraint_provenance,index_provenance}` 分类并要求 introspect
+    来源、本地非继承、enforced+validated、valid+ready、非 partial、非表达式键列；
+    `RelationMetadata::to_table_def` 写入 `primary_key_provenance`、`UniqueConstraint`/
+    `IndexDef.provenance`，缺省/旧序列化为 `logical`；`TableDef::{rewrite_safe_unique_keys,
+    has_rewrite_safe_unique_key}` 作为 SQLite lowering 的 DISTINCT 消除与 LEFT JOIN
+    消除唯一门禁（逻辑声明/继承/partial/invalid/表达式索引一律保留原计划），并修正
+    wildcard DISTINCT 需存在安全唯一键才可消除。
   - 共享 CLI：`dendro-semantic` binary 与新增 `dendro-cli` workspace crate 共享
     `dendro_semantic::cli::run`，在既有 `check`/`show`/`plan`/`diff`/`migrate-plan`/
     `schema` 外增加 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/`audit`；
@@ -737,7 +753,9 @@
   breaking 门禁、兼容升级 epoch、历史快照、多 scope/tenant 隔离）、`tests/cli.rs`
   （CLI 同步/激活/scope/workflow）与 `dendro-cli/tests/cli.rs`；`tests/semantic_resolution.rs`
   （SQLite/PG/MySQL 语义回退、列映射、视图解析、物理表优先、派生/绑定表达式 lowering、
-  布尔嵌套派生、无 provider 兼容）；`tests/semantic_storage_e2e.rs`（声明目录 →
+  布尔嵌套派生、无 provider 兼容）；`tests/provenance_rewrite_gate.rs`（物理强制 vs
+  逻辑/继承 provenance 的 DISTINCT/JOIN 消除门禁）、`tests/semantic_pinned_provider.rs`
+  （pinned 历史绑定 + 当前策略、hash/版本化门禁）；`tests/semantic_storage_e2e.rs`（声明目录 →
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/

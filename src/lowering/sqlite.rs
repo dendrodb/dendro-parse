@@ -1084,15 +1084,10 @@ fn left_join_eliminable(
         Ok(Some(def)) => def,
         _ => return false,
     };
-    let covered = |cols: &[String]| {
-        !cols.is_empty()
-            && cols
-                .iter()
-                .all(|c| eq_cols.iter().any(|e| e.eq_ignore_ascii_case(c)))
-    };
-    if !(covered(&def.primary_key)
-        || def.indexes.iter().any(|i| i.unique && covered(&i.columns)))
-    {
+    // Stage-4 provenance gate: only physically enforced, local, verified
+    // unique keys may eliminate a LEFT JOIN.  File/semantic declarations,
+    // inherited constraints and partial/expression indexes fail closed.
+    if !def.has_rewrite_safe_unique_key(&eq_cols) {
         return false;
     }
     // 右表列不得在连接之外被引用（含可能歧义的非限定名）。
@@ -1230,22 +1225,18 @@ fn distinct_redundant(
         Ok(Some(def)) => def,
         _ => return false, // 未知/不可用 → 保守保留 DISTINCT
     };
+    let keys = def.rewrite_safe_unique_keys();
+    if keys.is_empty() {
+        return false;
+    }
     if wildcard {
-        return true; // SELECT DISTINCT * 覆盖全部列（含唯一键）
+        return true; // SELECT DISTINCT * 覆盖全部列（含任一已强制唯一键）
     }
     let projected = projection_columns(select);
-    let covered = |cols: &[String]| {
-        !cols.is_empty()
-            && cols
-                .iter()
-                .all(|c| projected.contains(&c.to_ascii_lowercase()))
-    };
-    if covered(&def.primary_key) {
-        return true;
-    }
-    def.indexes
-        .iter()
-        .any(|idx| idx.unique && covered(&idx.columns))
+    keys.iter().any(|key| {
+        key.iter()
+            .all(|column| projected.contains(&column.to_ascii_lowercase()))
+    })
 }
 
 /// 投影中**纯列引用**的列名（小写）。表达式/别名不贡献（保守）。

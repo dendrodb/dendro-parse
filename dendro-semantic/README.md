@@ -27,6 +27,12 @@
   snapshot 内容地址，崩溃后自动幂等回放已提交 journal；激活 breaking 快照同样以
   `semantic_compat` 拒绝；同一声明目录在不同 scope 生成独立快照，scope 间激活指针
   与 epoch 隔离；不执行任何业务表 DDL。
+- **Pinned 记录版本与优化器 provenance 门禁**：`InMemorySemanticProvider::with_snapshot`
+  保留按 id 寻址的历史快照，`PinnedSemanticProvider` 按 `PinnedRecordVersion` 使用写时
+  历史结构/绑定并仅附加当前 active snapshot 策略（hash/版本化/历史缺失 fail-closed）；
+  `dendro_ir::meta::ConstraintProvenance`（`PhysicalEnforced`/`Inherited`/`Logical`）与
+  `TableDef::{rewrite_safe_unique_keys,has_rewrite_safe_unique_key}` 作为 DISTINCT /
+  LEFT JOIN 消除等正确性改写的唯一门禁，逻辑声明与继承事实不授权改写。
 - **解析集成**：`InMemorySemanticProvider`（或任何实现 `dendro_ir::semantic::SemanticProvider`
   的 provider，从 DB/文件/远程加载快照）作为 `RewriteContext.semantic` 的独立 provider；
   lowering 先查物理 `MetaProvider`，未命中时解析实体/视图，改写 `std.scan` 到绑定

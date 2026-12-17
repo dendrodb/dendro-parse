@@ -37,7 +37,7 @@ pub use meta_store::{
     ActiveSnapshotRecord, MetaPublishPlan, MetaSqlStatement, SemanticSqlExecutor, SqlMetaStore,
     SqlParam, SqlRows, META_SCHEMA_VERSION,
 };
-pub use provider::InMemorySemanticProvider;
+pub use provider::{InMemorySemanticProvider, PinnedSemanticProvider};
 pub use storage::{
     SemanticStorageAdapter, SnapshotSummary, StorageActiveRecord, StorageSyncOutcome,
     SyncAuditEvent,

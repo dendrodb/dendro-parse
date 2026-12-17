@@ -873,14 +873,26 @@ impl SemanticStorageAdapter {
     }
 
     /// Build an in-memory semantic provider backed by the active snapshot of
-    /// a scope (end-to-end binding/parser integration helper).
+    /// a scope, plus every retained immutable snapshot of that scope so
+    /// pinned record reads can resolve historical history by snapshot id.
     pub fn active_provider(
         &self,
         scope: &str,
     ) -> SemanticResult<Option<InMemorySemanticProvider>> {
-        Ok(self
-            .load_active_snapshot(scope)?
-            .map(InMemorySemanticProvider::new))
+        let Some(active) = self.load_active_snapshot(scope)? else {
+            return Ok(None);
+        };
+        let active_id = active.snapshot_id.clone();
+        let mut provider = InMemorySemanticProvider::new(active);
+        for summary in self.list_snapshots(Some(scope))? {
+            if summary.snapshot_id == active_id {
+                continue;
+            }
+            if let Some(snapshot) = self.load_snapshot(&summary.snapshot_id)? {
+                provider = provider.with_snapshot(snapshot);
+            }
+        }
+        Ok(Some(provider))
     }
 
     /// List every scope that has an active snapshot.
