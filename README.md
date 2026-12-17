@@ -158,20 +158,26 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `ResolvedSemanticColumn.expr/type_name` 与绑定解析结果；权威输入是文本声明（详见
   `dendro-ir/docs/DESIGN-semantic-layer.md` 与 `dendro-ir/spec/semantic.allium`）。
 - 独立 crate `dendro-semantic`：从配置目录严格编译 YAML/JSON 声明并生成内容寻址
-  快照；校验表达式 op schema/引用作用域/粗类型/派生与 Binding 表达式环，拒绝 raw
-  SQL；`SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，通过
-  `SemanticSqlExecutor` 写入数据库（不修改业务表结构）；`InMemorySemanticProvider`
-  实现 `SemanticProvider`，存储可来自任意位置（不要求是所连接数据库）。附带
-  `dendro-semantic` CLI（`check`/`show`/`plan`/`schema`，无需 DB driver）与
+  快照；校验逻辑 Type 内置/引用/环、表达式 op schema/引用作用域/粗类型/派生与
+  Binding 表达式环，拒绝 raw SQL；`resolve_index_hints` 对齐物理索引 provenance
+  （逻辑 unique hint 不冒充物理强制约束）；`check_snapshot_compatibility` /
+  `build_migration_plan` 提供 breaking-change 诊断与显式 upcast/migration 计划；
+  `SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，激活 breaking
+  快照以 `semantic_compat` 拒绝，通过 `SemanticSqlExecutor` 写入数据库（不修改
+  业务表结构）；`InMemorySemanticProvider` 实现 `SemanticProvider`，存储可来自任意
+  位置（不要求是所连接数据库）。附带 `dendro-semantic` CLI
+  （`check`/`show`/`plan`/`diff`/`migrate-plan`/`schema`，无需 DB driver）与
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md` 完整 YAML 格式规范。
 - `RewriteContext` 通过 `with_semantic` / `with_observability_and_semantic` /
   `with_semantic_provider` 接入语义 provider。lowering 解析表名时**先物理后语义**：
   物理 `MetaProvider` 命中则保持物理路径；未命中时尝试实体/视图解析，`std.scan`
   改写为绑定物理 relation（带 `semantic.snapshot_id` / `semantic.object_id` /
   `semantic.binding_id` 等 IR 属性），`std.field` 按绑定映射物理列并记录
-  `semantic.field_id`；派生字段与 Binding `expr` 字段展开为标准 IR 表达式 op 并在
-  使用前重排以保持 SSA dominance（覆盖算术/比较/逻辑/字符串函数/coalesce/cast/
-  嵌套派生引用），View `count/collection` 聚合展开尚未实现、引用时 fail-closed。上下文解析统一通过
+  `semantic.field_id`；派生字段、Binding `expr`/`column + jsonPath` 字段与复合 Type
+  的 `member` 成员访问展开为标准 IR 表达式 op 并在使用前重排以保持 SSA dominance
+  （覆盖算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/嵌套派生引用，
+  `std.json_get` 按输出方言发射），View `count/collection` 聚合展开尚未实现、引用时
+  fail-closed。上下文解析统一通过
   方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 调用；
   `parse_sqlite_to_ssa_with_context` 及 PG/MySQL/DuckDB 的 dialect context 入口均不
   作为公开 API（内部 lowering 实现不暴露方言命名）。语义元数据不进入
