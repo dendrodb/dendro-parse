@@ -1,0 +1,12 @@
+{
+  "corpus": "../dendro-peg/tests/duckdb_feature_smoke.txt",
+  "dialect": "duckdb",
+  "emitted": 156,
+  "explicit_unsupported": 0,
+  "parse_error": 0,
+  "samples": [],
+  "silent_loss": 0,
+  "strategy": "structural",
+  "supported": 156,
+  "total": 156
+}

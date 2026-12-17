@@ -3591,3 +3591,16 @@ SQLite 通过 parse 库直接支持（无 wire 形式、不走网关）；参考
   `allium check/analyse` 零诊断/零 findings。
 - **架构边界**：解析/lowering/emit/e2e/oracle 全部在 dendro-parse；
   dendro-gate 仅 wire PG/MySQL，已移除 DuckDB/SQLite 直连与相关测试/报告。
+
+### PP20 Phase 2 结构对齐与 egg 暂缓（2026-12-17）
+
+- `restore::structural_align(sql, source, target)` 固化
+  `orig sql -> ir_A -> target sql -> ir_B // ir_A == ir_B`（忽略 span、
+  style-free、target SQL 由 IR 生成非 raw replay）。
+- structural 全量 9 份语料报告（14,631 行）提交在 `reports/e2e/structural/`：
+  parser-accepted 行全部 supported，`explicit_unsupported=0`、
+  `silent_loss=0`；`tests/e2e_reports.rs` 同时校验 byte2byte 与 structural。
+- 跨目标方言标准子集（PG/MySQL/SQLite/DuckDB 任意对）在
+  `tests/structural_alignment.rs` 中 `ir_A == ir_B` 全绿。
+- Phase 3（结果等价/egg）暂缓：缺数据库统计信息引入/版本机制；未引入 egg，
+  `Result` 为 style-free canonical scaffold，Allium 记录 Phase3EgraphReadiness。

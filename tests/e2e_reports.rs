@@ -1,16 +1,16 @@
-//! Committed full-dataset byte2byte e2e reports must be fail-closed: every
-//! parser-accepted row reconstructs byte-for-byte and structurally with zero
-//! silent loss and zero explicit unsupported. Regenerate with
-//! `scripts/e2e_corpora.sh byte2byte`.
+//! Committed full-dataset e2e reports must be fail-closed for phase 1
+//! (byte2byte) and phase 2 (structural alignment): every parser-accepted row
+//! is supported with zero silent loss and zero explicit unsupported.
+//! Regenerate with:
+//!   scripts/e2e_corpora.sh byte2byte reports/e2e
+//!   scripts/e2e_corpora.sh structural reports/e2e/structural
 
 use std::fs;
 use std::path::Path;
 
-#[test]
-fn full_dataset_byte2byte_reports_are_complete_and_silent_loss_free() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/e2e");
+fn check_reports(dir: &Path, expected_strategy: &str) -> Vec<String> {
     let mut names = Vec::new();
-    for entry in fs::read_dir(&dir).expect("reports/e2e") {
+    for entry in fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
         let path = entry.expect("entry").path();
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
@@ -31,14 +31,21 @@ fn full_dataset_byte2byte_reports_are_complete_and_silent_loss_free() {
         let parse_error = n("parse_error");
         let silent_loss = n("silent_loss");
         assert_eq!(silent_loss, 0, "{name}: silent_loss must be 0");
-        assert_eq!(unsupported, 0, "{name}: byte2byte full dataset must not have explicit_unsupported");
+        assert_eq!(
+            unsupported, 0,
+            "{name}: {expected_strategy} full dataset must not have explicit_unsupported"
+        );
         assert_eq!(
             total,
             supported + parse_error,
             "{name}: every parser-accepted row must be supported"
         );
         assert_eq!(emitted, supported, "{name}: every supported row emits SQL");
-        assert_eq!(report.get("strategy").and_then(|v| v.as_str()), Some("byte2byte"));
+        assert_eq!(
+            report.get("strategy").and_then(|v| v.as_str()),
+            Some(expected_strategy),
+            "{name}: strategy"
+        );
         let dialect = report.get("dialect").and_then(|v| v.as_str()).unwrap_or("");
         let expected = if name.starts_with("pg_") {
             "pg"
@@ -65,7 +72,20 @@ fn full_dataset_byte2byte_reports_are_complete_and_silent_loss_free() {
     ] {
         assert!(
             names.iter().any(|n| n == required),
-            "missing e2e report `{required}` (have: {names:?})"
+            "missing {expected_strategy} report `{required}` (have: {names:?})"
         );
     }
+    names
+}
+
+#[test]
+fn full_dataset_byte2byte_reports_are_complete_and_silent_loss_free() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/e2e");
+    check_reports(&dir, "byte2byte");
+}
+
+#[test]
+fn full_dataset_structural_reports_are_complete_and_silent_loss_free() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/e2e/structural");
+    check_reports(&dir, "structural");
 }

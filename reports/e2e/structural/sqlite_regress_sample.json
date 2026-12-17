@@ -1,0 +1,12 @@
+{
+  "corpus": "tests/corpus/sqlite_regress_sample.json",
+  "dialect": "sqlite",
+  "emitted": 2394,
+  "explicit_unsupported": 0,
+  "parse_error": 3,
+  "samples": [],
+  "silent_loss": 0,
+  "strategy": "structural",
+  "supported": 2394,
+  "total": 2397
+}

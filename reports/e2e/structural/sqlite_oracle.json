@@ -1,0 +1,12 @@
+{
+  "corpus": "tests/corpus/sqlite_oracle.json",
+  "dialect": "sqlite",
+  "emitted": 2230,
+  "explicit_unsupported": 0,
+  "parse_error": 4,
+  "samples": [],
+  "silent_loss": 0,
+  "strategy": "structural",
+  "supported": 2230,
+  "total": 2234
+}

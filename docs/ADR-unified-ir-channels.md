@@ -177,3 +177,16 @@
   0 explicit_unsupported（parser-accepted），parse_error 显式归类。
 - **Allium**：`dendro-ir/spec/e2e-restore.allium`、`dendro-parse/spec/parse-e2e.allium`
   已通过 check/analyse。
+
+## 7. Phase 2 结构对齐与 Phase 3 egg 暂缓（2026-12-17）
+
+- Phase 2：`structural_align(sql, source, target)` 实现
+  `orig sql -> ir_A -> target sql -> ir_B` 且 `ir_A == ir_B`（忽略 span、
+  style-free）；canonical target SQL 由 IR 结构/方言规则生成。全量 9 语料
+  structural 报告零 silent_loss/零 explicit_unsupported；跨方言标准子集
+  PG/MySQL/SQLite/DuckDB 任意对对齐测试通过。
+- Phase 3（结果等价/饱和改写/egg）暂缓：缺少数据库统计信息引入与版本化
+  机制（目前仅 catalog-side `TableStats`/`stats_version`/`AnalyzeJob`），
+  不引入 egg 依赖；`E2eStrategy::Result` 保持 style-free canonical scaffold。
+  规范见 `dendro-ir/spec/e2e-restore.allium`
+  `Phase3EgraphReadiness`/`EgraphDeferredWithoutStatisticsImport`。

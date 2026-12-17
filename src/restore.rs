@@ -1,12 +1,15 @@
-//! Stage-1 e2e restoration strategies and full-dataset lowering scaffold.
+//! Stage-1 e2e restoration strategies (phase 1 byte2byte, phase 2 structural
+//! alignment, phase 3 result-equivalence scaffold) and full-dataset lowering.
 //!
 //! `E2eStrategy` selects the matching contract at parse time:
-//! - `Byte2Byte`: preserve every source byte via `std.encoding_style` chunks;
-//!   emit reproduces the input exactly.
-//! - `Structural`: omit style IR; emit canonical SQL from semantic or fallback
-//!   syntax IR, then reparse/re-lower to equal structural IR (ignoring spans).
-//! - `Result`: structural mode scaffold for saturation-rewriting/optimization
-//!   result equivalence (no style IR; canonical emit).
+//! - `Byte2Byte` (phase 1): preserve every source byte via `std.encoding_style`
+//!   chunks; emit reproduces the input exactly.
+//! - `Structural` (phase 2): omit style IR; emit canonical target-dialect SQL
+//!   from semantic or fallback syntax IR, then reparse/re-lower and require
+//!   `ir_A == ir_B` (ignoring source spans, with zero encoding-style ops).
+//! - `Result` (phase 3 scaffold): style-free canonical emit; saturation
+//!   rewriting / optimization with DB statistics is deferred until a
+//!   statistics-import mechanism exists (egg not integrated yet).
 //!
 //! All parser-accepted statements receive IR: semantic lowering when available,
 //! otherwise a structured fallback `std.syntax_node`/`std.syntax_token` tree.
@@ -99,6 +102,56 @@ impl ParsedIr {
         self.root = root;
         Ok(())
     }
+
+    /// Emit canonical SQL for an explicit target dialect (phase-2 structural
+    /// alignment may translate standard IR to another dialect).  Encoding
+    /// style is removed in one nanopass step before emission.
+    pub fn emit_canonical_in(&self, target: Dialect) -> Result<String, String> {
+        let mut module = self.module.clone();
+        let mut root = self.root;
+        if dendro_ir::encoding::encoding_style_op(&module, root).is_some() {
+            root = dendro_ir::strip_encoding_style(&mut module, root)?;
+        }
+        crate::emit_ir::emit_sql(&module, root, target)
+    }
+}
+
+/// Result of phase-2 structural alignment:
+/// `orig sql -> ir_A -> target sql -> ir_B`, requiring `ir_A == ir_B` ignoring
+/// source spans and requiring both modules to be encoding-style-free.
+#[derive(Clone)]
+pub struct StructuralAlignment {
+    pub source: Dialect,
+    pub target: Dialect,
+    pub original_sql: String,
+    pub target_sql: String,
+    pub ir_a: Module,
+    pub ir_b: Module,
+}
+
+fn module_without_spans(module: &Module) -> Module {
+    let mut copy = module.clone();
+    for op in &mut copy.ops {
+        op.span = None;
+    }
+    copy
+}
+
+impl StructuralAlignment {
+    /// Structural equality plus style-free invariant.
+    pub fn is_aligned(&self) -> bool {
+        let style_free = !module_has_encoding_style(&self.ir_a)
+            && !module_has_encoding_style(&self.ir_b);
+        style_free && module_without_spans(&self.ir_a) == module_without_spans(&self.ir_b)
+    }
+}
+
+/// True if any live operation is an encoding-style wrapper.
+pub fn module_has_encoding_style(module: &Module) -> bool {
+    module
+        .ops_in_order()
+        .iter()
+        .any(|op| module.ops[op.0 as usize].name == dendro_ir::encoding::ENCODING_STYLE_OP)
 }
 
 fn expr_type() -> Type {
@@ -242,6 +295,55 @@ fn wrap_encoding_style(
         format!("internal error: encoded module does not verify: {}", messages.join("; "))
     })?;
     Ok((module, style_value))
+}
+
+/// Phase-2 structural alignment entry point:
+/// `orig sql -> ir_A -> target sql -> ir_B; require ir_A == ir_B` (ignoring
+/// spans, style-free).  Same-dialect works for the full parser-accepted dataset;
+/// cross-dialect works when the source IR portably lowers/emits to the target
+/// dialect (e.g. the standard `std.*` SELECT subset).  Mismatch returns an
+/// explicit error with original/target SQL and a deterministic summary.
+pub fn structural_align(
+    sql: &str,
+    source: Dialect,
+    target: Dialect,
+) -> Result<StructuralAlignment, String> {
+    let ir_a = parse_ir(sql, source, E2eStrategy::Structural)?;
+    if module_has_encoding_style(&ir_a.module) {
+        return Err("structural mode produced encoding-style IR (must be style-free)".to_string());
+    }
+    let target_sql = ir_a.emit_canonical_in(target).map_err(|error| {
+        format!(
+            "phase-2 emit failed for source {:?} target {:?}: {error}",
+            source, target
+        )
+    })?;
+    let ir_b = parse_ir(&target_sql, target, E2eStrategy::Structural).map_err(|error| {
+        format!(
+            "phase-2 target reparse failed for source {:?} target {:?}: {error}\noriginal: {sql}\ntarget: {target_sql}",
+            source, target
+        )
+    })?;
+    if module_has_encoding_style(&ir_b.module) {
+        return Err(format!(
+            "phase-2 target lowering produced encoding-style IR\noriginal: {sql}\ntarget: {target_sql}"
+        ));
+    }
+    let alignment = StructuralAlignment {
+        source,
+        target,
+        original_sql: sql.to_string(),
+        target_sql,
+        ir_a: ir_a.module,
+        ir_b: ir_b.module,
+    };
+    if !alignment.is_aligned() {
+        return Err(format!(
+            "phase-2 structural mismatch (ir_A != ir_B) source {:?} target {:?}\noriginal: {sql}\ntarget: {}",
+            source, target, alignment.target_sql
+        ));
+    }
+    Ok(alignment)
 }
 
 /// Parse `sql`, lower to unified IR using `strategy`, and attach encoding-style

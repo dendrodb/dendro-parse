@@ -193,3 +193,18 @@
     `dendro-parse/spec/parse-e2e.allium` 规范化并通过 check/analyse。
   - 结果：14,631 行语料 byte2byte 0 explicit_unsupported / 0 silent_loss；
     structural/result 策略 API 与测试就绪；DuckDB/SQLite CLI oracle 全通过。
+
+- [x] **PA14 Phase 2 结构对齐门禁**（2026-12-17）
+  - `structural_align` 固化 `orig sql -> ir_A -> target sql -> ir_B // ir_A == ir_B`
+    不变量（忽略 span、style-free）；全量 structural 报告提交并测试；
+    跨方言标准子集对齐与 target SQL canonical 化测试通过。
+  - Allium 规范化见 `dendro-ir/spec/e2e-restore.allium` 与
+    `dendro-parse/spec/parse-e2e.allium`。
+
+- [ ] **PA15 Phase 3 结果等价 / egg 集成（暂缓）**
+  - 阻塞：缺少数据库统计信息引入与版本化机制（目标库 stats 采集/注入
+    parse/IR 重写流程的通道未定义）；当前仅有 dendro-ir catalog-side
+    `TableStats`/`stats_version`/`AnalyzeJob` 类型/模块，未接入 parse 重写。
+  - 暂不引入 `egg` 依赖；`E2eStrategy::Result` 保持 style-free canonical
+    scaffold。恢复条件：定义 DB stats import/version contract（Allium）并
+    接入重写上下文后，再评估 egg/饱和改写。

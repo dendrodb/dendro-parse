@@ -1,0 +1,12 @@
+{
+  "corpus": "tests/corpus/pg_oracle.json",
+  "dialect": "pg",
+  "emitted": 1756,
+  "explicit_unsupported": 0,
+  "parse_error": 29,
+  "samples": [],
+  "silent_loss": 0,
+  "strategy": "structural",
+  "supported": 1756,
+  "total": 1785
+}

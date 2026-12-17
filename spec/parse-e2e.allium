@@ -1,8 +1,11 @@
 -- allium: 3
 -- parse-e2e.allium
 --
--- Normative contract for dendro-parse's stage-1 restoration strategies,
--- encoding-style attachment, fallback syntax tree and full-dataset gate.
+-- Normative contract for dendro-parse restoration strategies:
+--   phase 1 byte2byte (encoding-style attachment + strip),
+--   phase 2 structural alignment (orig -> ir_A -> target sql -> ir_B; ir_A == ir_B),
+--   phase 3 result equivalence (egg deferred until database statistics import
+--   mechanism exists), fallback syntax tree and full-dataset gate.
 
 value Strategy { kind: byte2byte | structural | result }
 value EncodingKind {
@@ -20,6 +23,15 @@ entity RestoreOutcome {
     strategy: Strategy
     original_sql: String
     emitted_sql: String
+}
+
+entity StructuralAlignment {
+    source: String
+    target: String
+    original_sql: String
+    target_sql: String
+    ir_equal: Boolean
+    style_free: Boolean
 }
 
 entity FallbackTree {
@@ -63,6 +75,16 @@ rule ResultRestoreIsNonEmpty {
     ensures: outcome.strategy != result or outcome.emitted_sql != ""
 }
 
+rule StructuralAlignmentIsIrEqual {
+    when: alignment: StructuralAlignment.created
+    ensures: alignment.ir_equal = true and alignment.style_free = true
+}
+
+rule StructuralAlignmentHasTargetSql {
+    when: alignment: StructuralAlignment.created
+    ensures: alignment.target_sql != ""
+}
+
 rule FallbackTreeHasTokens {
     when: tree: FallbackTree.created
     ensures: tree.node_count >= 1 and tree.token_count >= 1
@@ -86,4 +108,9 @@ rule FullCorpusHasNoSilentLoss {
 rule Byte2ByteHasNoExplicitUnsupported {
     when: report: FullCorpusReport.created
     ensures: report.strategy != byte2byte or report.explicit_unsupported = 0
+}
+
+rule StructuralHasNoExplicitUnsupported {
+    when: report: FullCorpusReport.created
+    ensures: report.strategy != structural or report.explicit_unsupported = 0
 }

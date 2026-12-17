@@ -1,0 +1,12 @@
+{
+  "corpus": "tests/corpus/my_regress_sample.json",
+  "dialect": "mysql",
+  "emitted": 4520,
+  "explicit_unsupported": 0,
+  "parse_error": 37,
+  "samples": [],
+  "silent_loss": 0,
+  "strategy": "structural",
+  "supported": 4520,
+  "total": 4557
+}

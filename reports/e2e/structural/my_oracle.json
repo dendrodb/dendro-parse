@@ -1,0 +1,12 @@
+{
+  "corpus": "tests/corpus/my_oracle.json",
+  "dialect": "mysql",
+  "emitted": 632,
+  "explicit_unsupported": 0,
+  "parse_error": 35,
+  "samples": [],
+  "silent_loss": 0,
+  "strategy": "structural",
+  "supported": 632,
+  "total": 667
+}

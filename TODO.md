@@ -1120,3 +1120,22 @@
     `tests/restore_strategies.rs`、`tests/e2e_reports.rs`、`tests/oracle_reports.rs`。
   - 遗留：`Result` 策略为结果等价 scaffold（当前主口径 byte2byte）；parse_error
     行均为显式语法/快照截断/非 vendor 管理语法。
+
+- [x] **PP20 Phase 2 结构对齐（structural alignment）**（2026-12-17）
+  - API：`restore::structural_align(sql, source, target)` + `StructuralAlignment`
+    （`ir_a == ir_b` 忽略 span、两侧 style-free、target SQL 非 raw replay）；
+    `ParsedIr::emit_canonical_in(target)` 支持显式目标方言 canonical 发射。
+  - 全量 structural 9 语料报告提交 `reports/e2e/structural/*.json`：
+    14,631 行、parser-accepted supported=total-parse_error、
+    `explicit_unsupported=0`、`silent_loss=0`、`emitted=supported`；
+    `tests/e2e_reports.rs` 同时校验 byte2byte 与 structural 报告。
+  - 跨目标方言标准子集：`tests/structural_alignment.rs` 覆盖 PG/MySQL/SQLite/
+    DuckDB 任意 source→target 的 `std.*` SELECT 结构对齐；无法结构还原的
+    方言特有构造显式 mismatch 错误。
+  - Allium：`spec/parse-e2e.allium` 与 dendro-ir `spec/e2e-restore.allium`
+    增加 StructuralAlignment 规则（`ir_equal=true`、`style_free=true`、
+    target_sql 非空），check/analyse 零诊断。
+  - Phase 3 暂缓：egg/结果等价需要数据库统计信息引入/版本机制；当前只有
+    catalog-side `TableStats`/`stats_version` 类型，尚无目标库 stats 注入
+    parse/IR 重写链路的通道；不引入 egg 依赖，`Result` 保持 style-free
+    canonical scaffold。

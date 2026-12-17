@@ -12,9 +12,11 @@ Dendro grammar-owned SQL parsers——基于上游规范语法（pg | mysql | sq
 parser-accepted 语句建立统一 IR：语义 lowering 不可用时使用结构化 fallback
 语法树（`std.syntax_node`/`std.syntax_token`）；byte2byte 通过
 `std.encoding_style` chunk 精确重构原字节（单步 `strip_encoding_style`
-nanopass 可完全移除）。**全量语料 14,631 行 byte2byte 门禁：parser-accepted
-行 `explicit_unsupported=0`、`silent_loss=0`**；目标方言 CLI oracle 语义
-验证 DuckDB 16/16 + SQLite 5/5。详见 `docs/E2E-RESTORE.md`。
+nanopass 可完全移除）。**全量语料 14,631 行 byte2byte 与 Phase-2 structural
+对齐门禁：parser-accepted 行 `explicit_unsupported=0`、`silent_loss=0`**；
+`structural_align(source, target)` 支持跨目标方言标准子集 `ir_A == ir_B`
+对齐；Phase 3 结果等价/egg 因缺少数据库统计信息引入机制暂缓。目标方言 CLI
+oracle 语义验证 DuckDB 16/16 + SQLite 5/5。详见 `docs/E2E-RESTORE.md`。
 
 ## DuckDB / SLT(Duck) 桥接
 
