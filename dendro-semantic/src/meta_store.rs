@@ -1,0 +1,933 @@
+//! Versioned semantic meta schema and SQL publish/load plans.
+//!
+//! The meta schema is ordinary database schema managed by the semantic crate;
+//! publishing a compiled snapshot writes immutable content-addressed rows plus
+//! normalized entity/field/aggregate/view/extension/binding/policy/type rows
+//! and updates a scope activation pointer.  Declaration loading never emits
+//! DDL against business tables.
+
+use dendro_ir::channel::Dialect;
+use dendro_ir::semantic::{
+    AggregateMemberDef, BindingDef, EntityDef, ExtensionDef, PolicyDef, SemanticCatalogSnapshot,
+    SemanticFieldDef, SemanticTypeDef, ViewDef,
+};
+use serde_json::Value;
+
+use crate::error::{SemanticError, SemanticResult};
+
+pub const META_SCHEMA_VERSION: u32 = 1;
+
+pub const TABLE_SNAPSHOT: &str = "dendro_semantic_snapshot";
+pub const TABLE_ACTIVE: &str = "dendro_semantic_active";
+pub const TABLE_ENTITY: &str = "dendro_semantic_entity";
+pub const TABLE_FIELD: &str = "dendro_semantic_field";
+pub const TABLE_AGGREGATE: &str = "dendro_semantic_aggregate";
+pub const TABLE_AGGREGATE_MEMBER: &str = "dendro_semantic_aggregate_member";
+pub const TABLE_VIEW: &str = "dendro_semantic_view";
+pub const TABLE_EXTENSION: &str = "dendro_semantic_extension";
+pub const TABLE_BINDING: &str = "dendro_semantic_binding";
+pub const TABLE_POLICY: &str = "dendro_semantic_policy";
+pub const TABLE_POLICY_FIELD: &str = "dendro_semantic_policy_field";
+pub const TABLE_TYPE: &str = "dendro_semantic_type";
+
+/// SQL parameter carried by [`MetaSqlStatement`].  Drivers adapt this to their
+/// native bind values; SQL text never interpolates user values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SqlParam {
+    Null,
+    Text(String),
+    Int(i64),
+}
+
+/// Result rows from a semantic meta-store query.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SqlRows {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+}
+
+impl SqlRows {
+    pub fn cell(&self, row: usize, column: &str) -> Option<&str> {
+        let index = self
+            .columns
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case(column))?;
+        self.rows.get(row)?.get(index)?.as_deref()
+    }
+
+    pub fn first_cell(&self, column: &str) -> Option<&str> {
+        self.cell(0, column)
+    }
+}
+
+/// Minimal SQL executor contract for meta-store operations.  It mirrors the
+/// SQLite/PostgreSQL/MySQL/DuckDB drivers without making this crate depend on
+/// a particular database connection.
+pub trait SemanticSqlExecutor {
+    fn execute(&mut self, sql: &str, params: &[SqlParam]) -> SemanticResult<u64>;
+    fn query(&mut self, sql: &str, params: &[SqlParam]) -> SemanticResult<SqlRows>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaSqlStatement {
+    pub sql: String,
+    pub params: Vec<SqlParam>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaPublishPlan {
+    pub snapshot_id: String,
+    pub content_hash: String,
+    pub statements: Vec<MetaSqlStatement>,
+}
+
+fn placeholder(dialect: Dialect, index: usize) -> String {
+    match dialect {
+        Dialect::Pg => format!("${index}"),
+        _ => "?".to_string(),
+    }
+}
+
+fn stmt(sql: impl Into<String>, params: Vec<SqlParam>) -> MetaSqlStatement {
+    MetaSqlStatement {
+        sql: sql.into(),
+        params,
+    }
+}
+
+fn text(value: impl Into<String>) -> SqlParam {
+    SqlParam::Text(value.into())
+}
+
+fn opt_text(value: &Option<String>) -> SqlParam {
+    match value {
+        Some(value) => SqlParam::Text(value.clone()),
+        None => SqlParam::Null,
+    }
+}
+
+fn json_text<T: serde::Serialize>(value: &T, what: &str) -> SemanticResult<String> {
+    serde_json::to_string(value)
+        .map_err(|error| SemanticError::new("semantic_store", format!("encode {what}: {error}")))
+}
+
+fn derived_text(field: &SemanticFieldDef) -> SqlParam {
+    match &field.derived {
+        Some(expr) => SqlParam::Text(expr.0.to_string()),
+        None => SqlParam::Null,
+    }
+}
+
+fn flag(value: bool) -> SqlParam {
+    SqlParam::Int(if value { 1 } else { 0 })
+}
+
+fn create_statement(name: &str, columns: &[&str]) -> String {
+    format!(
+        "CREATE TABLE IF NOT EXISTS {name} ({})",
+        columns.join(", ")
+    )
+}
+
+/// DDL for the versioned semantic meta schema.  Statements are idempotent and
+/// deliberately dialect-neutral ANSI-ish SQL (works across PG/MySQL/SQLite/
+/// DuckDB without type-specific JSON/boolean constructs).
+pub fn ensure_schema_statements() -> Vec<MetaSqlStatement> {
+    let ddl = vec![
+        create_statement(
+            TABLE_SNAPSHOT,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "scope VARCHAR(128) NOT NULL",
+                "content_hash VARCHAR(128) NOT NULL",
+                "api_version VARCHAR(64) NOT NULL",
+                "source VARCHAR(512)",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_ACTIVE,
+            &[
+                "scope VARCHAR(128) NOT NULL",
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "epoch BIGINT NOT NULL",
+                "activated_at VARCHAR(64) NOT NULL",
+                "PRIMARY KEY (scope)",
+            ],
+        ),
+        create_statement(
+            TABLE_ENTITY,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "entity_id VARCHAR(128) NOT NULL",
+                "name VARCHAR(128) NOT NULL",
+                "label VARCHAR(512)",
+                "versioning VARCHAR(32) NOT NULL",
+                "extensible TEXT NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, entity_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_FIELD,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "owner_kind VARCHAR(32) NOT NULL",
+                "owner_id VARCHAR(128) NOT NULL",
+                "field_id VARCHAR(128) NOT NULL",
+                "name VARCHAR(128) NOT NULL",
+                "type_name VARCHAR(256) NOT NULL",
+                "nullable BIGINT NOT NULL",
+                "writable BIGINT NOT NULL",
+                "sensitive BIGINT NOT NULL",
+                "unique_flag BIGINT NOT NULL",
+                "derived TEXT",
+                "binding_ref VARCHAR(128)",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, owner_kind, owner_id, field_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_AGGREGATE,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "aggregate_id VARCHAR(128) NOT NULL",
+                "root_entity VARCHAR(256) NOT NULL",
+                "label VARCHAR(512)",
+                "extensible TEXT NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, aggregate_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_AGGREGATE_MEMBER,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "aggregate_id VARCHAR(128) NOT NULL",
+                "member_entity VARCHAR(256) NOT NULL",
+                "role VARCHAR(32) NOT NULL",
+                "parent_entity VARCHAR(256)",
+                "collection VARCHAR(128)",
+                "cardinality VARCHAR(16) NOT NULL",
+                "versioning VARCHAR(32) NOT NULL",
+                "source_extension VARCHAR(128)",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, aggregate_id, member_entity)",
+            ],
+        ),
+        create_statement(
+            TABLE_VIEW,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "view_id VARCHAR(128) NOT NULL",
+                "target VARCHAR(256) NOT NULL",
+                "label VARCHAR(512)",
+                "persistence VARCHAR(32) NOT NULL",
+                "extensible TEXT NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, view_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_EXTENSION,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "extension_id VARCHAR(128) NOT NULL",
+                "version VARCHAR(64)",
+                "namespace VARCHAR(128)",
+                "owner VARCHAR(256)",
+                "target VARCHAR(256) NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, extension_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_BINDING,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "binding_id VARCHAR(128) NOT NULL",
+                "target VARCHAR(256) NOT NULL",
+                "dialect VARCHAR(32)",
+                "deployment VARCHAR(128)",
+                "tenant VARCHAR(128)",
+                "relation_name VARCHAR(256) NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, binding_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_POLICY,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "policy_id VARCHAR(128) NOT NULL",
+                "resource VARCHAR(256) NOT NULL",
+                "effect VARCHAR(16) NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, policy_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_POLICY_FIELD,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "policy_id VARCHAR(128) NOT NULL",
+                "field_ref VARCHAR(256) NOT NULL",
+                "PRIMARY KEY (snapshot_id, policy_id, field_ref)",
+            ],
+        ),
+        create_statement(
+            TABLE_TYPE,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "type_id VARCHAR(128) NOT NULL",
+                "form VARCHAR(16) NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, type_id)",
+            ],
+        ),
+    ];
+    ddl.into_iter().map(|sql| stmt(sql, Vec::new())).collect()
+}
+
+fn dialect_name(dialect: Option<Dialect>) -> SqlParam {
+    match dialect {
+        Some(dialect) => SqlParam::Text(dialect.name().to_string()),
+        None => SqlParam::Null,
+    }
+}
+
+fn versioning_name(versioning: dendro_ir::semantic::RecordVersioning) -> &'static str {
+    match versioning {
+        dendro_ir::semantic::RecordVersioning::Latest => "latest",
+        dendro_ir::semantic::RecordVersioning::Pinned => "pinned",
+        dendro_ir::semantic::RecordVersioning::Inherit => "inherit",
+    }
+}
+
+fn add_field_rows(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    owner_kind: &str,
+    owner_id: &str,
+    fields: &[SemanticFieldDef],
+) -> SemanticResult<()> {
+    for field in fields {
+        let p = |index: usize| placeholder(dialect, index);
+        let document = json_text(field, "semantic field")?;
+        statements.push(stmt(
+            format!(
+                "INSERT INTO {TABLE_FIELD} (snapshot_id, owner_kind, owner_id, field_id, name, type_name, nullable, writable, sensitive, unique_flag, derived, binding_ref, document) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+                p(1), p(2), p(3), p(4), p(5), p(6), p(7), p(8), p(9), p(10), p(11), p(12), p(13)
+            ),
+            vec![
+                text(snapshot_id),
+                text(owner_kind),
+                text(owner_id),
+                text(field.id.clone()),
+                text(field.exposed_name()),
+                text(field.type_name.clone()),
+                flag(field.nullable),
+                flag(field.writable),
+                flag(field.sensitive),
+                flag(field.unique),
+                derived_text(field),
+                opt_text(&field.binding),
+                text(document),
+            ],
+        ));
+    }
+    Ok(())
+}
+
+fn add_member_row(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    aggregate_id: &str,
+    member: &AggregateMemberDef,
+    source_extension: Option<&str>,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(member, "semantic aggregate member")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_AGGREGATE_MEMBER} (snapshot_id, aggregate_id, member_entity, role, parent_entity, collection, cardinality, versioning, source_extension, document) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5), p(6), p(7), p(8), p(9), p(10)
+        ),
+        vec![
+            text(snapshot_id),
+            text(aggregate_id),
+            text(member.entity.clone()),
+            text(match member.role {
+                dendro_ir::semantic::MemberRole::Child => "child",
+                dendro_ir::semantic::MemberRole::Extension => "extension",
+                dendro_ir::semantic::MemberRole::Detail => "detail",
+            }),
+            opt_text(&member.parent),
+            opt_text(&member.collection),
+            text(match member.cardinality {
+                dendro_ir::semantic::Cardinality::One => "one",
+                dendro_ir::semantic::Cardinality::Many => "many",
+            }),
+            text(versioning_name(member.versioning)),
+            match source_extension {
+                Some(value) => text(value),
+                None => SqlParam::Null,
+            },
+            text(document),
+        ],
+    ));
+    Ok(())
+}
+
+fn insert_entity(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    entity: &EntityDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(entity, "semantic entity")?;
+    let extensible = json_text(&entity.extensible, "entity extensible")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_ENTITY} (snapshot_id, entity_id, name, label, versioning, extensible, document) VALUES ({}, {}, {}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5), p(6), p(7)
+        ),
+        vec![
+            text(snapshot_id),
+            text(entity.id.clone()),
+            text(entity.id.clone()),
+            opt_text(&entity.label),
+            text(versioning_name(entity.versioning)),
+            text(extensible),
+            text(document),
+        ],
+    ));
+    add_field_rows(statements, dialect, snapshot_id, "entity", &entity.id, &entity.fields)
+}
+
+fn insert_extension(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    extension: &ExtensionDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(extension, "semantic extension")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_EXTENSION} (snapshot_id, extension_id, version, namespace, owner, target, document) VALUES ({}, {}, {}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5), p(6), p(7)
+        ),
+        vec![
+            text(snapshot_id),
+            text(extension.id.clone()),
+            opt_text(&extension.version),
+            opt_text(&extension.namespace),
+            opt_text(&extension.owner),
+            text(extension.target.clone()),
+            text(document),
+        ],
+    ));
+    add_field_rows(statements, dialect, snapshot_id, "extension", &extension.id, &extension.fields)
+}
+
+fn insert_view(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    view: &ViewDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(view, "semantic view")?;
+    let extensible = json_text(&view.extensible, "view extensible")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_VIEW} (snapshot_id, view_id, target, label, persistence, extensible, document) VALUES ({}, {}, {}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5), p(6), p(7)
+        ),
+        vec![
+            text(snapshot_id),
+            text(view.id.clone()),
+            text(view.target.clone()),
+            opt_text(&view.label),
+            text(match view.persistence {
+                dendro_ir::semantic::ViewPersistence::Inline => "inline",
+                dendro_ir::semantic::ViewPersistence::RuntimeCte => "runtime_cte",
+            }),
+            text(extensible),
+            text(document),
+        ],
+    ));
+    add_field_rows(statements, dialect, snapshot_id, "view", &view.id, &view.fields)
+}
+
+fn insert_binding(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    binding: &BindingDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(binding, "semantic binding")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_BINDING} (snapshot_id, binding_id, target, dialect, deployment, tenant, relation_name, document) VALUES ({}, {}, {}, {}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5), p(6), p(7), p(8)
+        ),
+        vec![
+            text(snapshot_id),
+            text(binding.id.clone()),
+            text(binding.target.clone()),
+            dialect_name(binding.scope.dialect),
+            opt_text(&binding.scope.deployment),
+            opt_text(&binding.scope.tenant),
+            text(binding.relation.clone()),
+            text(document),
+        ],
+    ));
+    Ok(())
+}
+
+fn insert_policy(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    policy: &PolicyDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(policy, "semantic policy")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_POLICY} (snapshot_id, policy_id, resource, effect, document) VALUES ({}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5)
+        ),
+        vec![
+            text(snapshot_id),
+            text(policy.id.clone()),
+            text(policy.resource.clone()),
+            text(match policy.effect {
+                dendro_ir::semantic::PolicyEffect::Allow => "allow",
+                dendro_ir::semantic::PolicyEffect::Deny => "deny",
+            }),
+            text(document),
+        ],
+    ));
+    for field in &policy.fields {
+        statements.push(stmt(
+            format!(
+                "INSERT INTO {TABLE_POLICY_FIELD} (snapshot_id, policy_id, field_ref) VALUES ({}, {}, {})",
+                p(1), p(2), p(3)
+            ),
+            vec![
+                text(snapshot_id),
+                text(policy.id.clone()),
+                text(field.clone()),
+            ],
+        ));
+    }
+    Ok(())
+}
+
+fn insert_type(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    ty: &SemanticTypeDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(ty, "semantic type")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_TYPE} (snapshot_id, type_id, form, document) VALUES ({}, {}, {}, {})",
+            p(1), p(2), p(3), p(4)
+        ),
+        vec![
+            text(snapshot_id),
+            text(ty.id.clone()),
+            text(match ty.form {
+                dendro_ir::semantic::SemanticTypeForm::Scalar => "scalar",
+                dendro_ir::semantic::SemanticTypeForm::Struct => "struct",
+                dendro_ir::semantic::SemanticTypeForm::Enum => "enum",
+            }),
+            text(document),
+        ],
+    ));
+    Ok(())
+}
+
+/// Canonical activation statement: upserts the scope's active snapshot pointer.
+pub fn activation_statement(
+    dialect: Dialect,
+    scope: &str,
+    snapshot_id: &str,
+    epoch: i64,
+    activated_at: &str,
+) -> MetaSqlStatement {
+    let p1 = placeholder(dialect, 1);
+    let p2 = placeholder(dialect, 2);
+    let p3 = placeholder(dialect, 3);
+    let p4 = placeholder(dialect, 4);
+    let sql = match dialect {
+        Dialect::Mysql => format!(
+            "INSERT INTO {TABLE_ACTIVE} (scope, snapshot_id, epoch, activated_at) VALUES ({p1}, {p2}, {p3}, {p4}) ON DUPLICATE KEY UPDATE snapshot_id = VALUES(snapshot_id), epoch = VALUES(epoch), activated_at = VALUES(activated_at)"
+        ),
+        _ => format!(
+            "INSERT INTO {TABLE_ACTIVE} (scope, snapshot_id, epoch, activated_at) VALUES ({p1}, {p2}, {p3}, {p4}) ON CONFLICT (scope) DO UPDATE SET snapshot_id = excluded.snapshot_id, epoch = excluded.epoch, activated_at = excluded.activated_at"
+        ),
+    };
+    stmt(
+        sql,
+        vec![
+            text(scope),
+            text(snapshot_id),
+            SqlParam::Int(epoch),
+            text(activated_at),
+        ],
+    )
+}
+
+/// Build a pure publish plan for a compiled snapshot.  Immutable snapshots
+/// are inserted as a whole (snapshot document + normalized rows); activation
+/// is a separate upsert pointer.
+pub fn build_publish_plan(
+    snapshot: &SemanticCatalogSnapshot,
+    dialect: Dialect,
+    activate: bool,
+    activation_epoch: i64,
+    activated_at: &str,
+) -> SemanticResult<MetaPublishPlan> {
+    if snapshot.snapshot_id.is_empty() || snapshot.content_hash.is_empty() {
+        return Err(SemanticError::new(
+            "semantic_store",
+            "snapshot has no snapshot_id/content_hash; compile declarations first",
+        ));
+    }
+    let mut statements = Vec::new();
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(snapshot, "semantic snapshot")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_SNAPSHOT} (snapshot_id, scope, content_hash, api_version, source, document) VALUES ({}, {}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5), p(6)
+        ),
+        vec![
+            text(snapshot.snapshot_id.clone()),
+            text(snapshot.scope.clone()),
+            text(snapshot.content_hash.clone()),
+            text(snapshot.api_version.clone()),
+            SqlParam::Null,
+            text(document),
+        ],
+    ));
+
+    for entity in snapshot.entities.values() {
+        insert_entity(&mut statements, dialect, &snapshot.snapshot_id, entity)?;
+    }
+    for aggregate in snapshot.aggregates.values() {
+        let p = |index: usize| placeholder(dialect, index);
+        let extensible = json_text(&aggregate.extensible, "aggregate extensible")?;
+        let document = json_text(aggregate, "semantic aggregate")?;
+        statements.push(stmt(
+            format!(
+                "INSERT INTO {TABLE_AGGREGATE} (snapshot_id, aggregate_id, root_entity, label, extensible, document) VALUES ({}, {}, {}, {}, {}, {})",
+                p(1), p(2), p(3), p(4), p(5), p(6)
+            ),
+            vec![
+                text(snapshot.snapshot_id.clone()),
+                text(aggregate.id.clone()),
+                text(aggregate.root.clone()),
+                opt_text(&aggregate.label),
+                text(extensible),
+                text(document),
+            ],
+        ));
+        for member in &aggregate.members {
+            add_member_row(
+                &mut statements,
+                dialect,
+                &snapshot.snapshot_id,
+                &aggregate.id,
+                member,
+                None,
+            )?;
+        }
+    }
+    for extension in snapshot.extensions.values() {
+        insert_extension(&mut statements, dialect, &snapshot.snapshot_id, extension)?;
+        if let Some(aggregate_id) = extension.target.strip_prefix("aggregate:") {
+            for member in &extension.members {
+                add_member_row(
+                    &mut statements,
+                    dialect,
+                    &snapshot.snapshot_id,
+                    aggregate_id,
+                    member,
+                    Some(&extension.id),
+                )?;
+            }
+        }
+    }
+    for view in snapshot.views.values() {
+        insert_view(&mut statements, dialect, &snapshot.snapshot_id, view)?;
+    }
+    for binding in snapshot.bindings.values() {
+        insert_binding(&mut statements, dialect, &snapshot.snapshot_id, binding)?;
+    }
+    for policy in snapshot.policies.values() {
+        insert_policy(&mut statements, dialect, &snapshot.snapshot_id, policy)?;
+    }
+    for ty in snapshot.types.values() {
+        insert_type(&mut statements, dialect, &snapshot.snapshot_id, ty)?;
+    }
+    if activate {
+        statements.push(activation_statement(
+            dialect,
+            &snapshot.scope,
+            &snapshot.snapshot_id,
+            activation_epoch,
+            activated_at,
+        ));
+    }
+    Ok(MetaPublishPlan {
+        snapshot_id: snapshot.snapshot_id.clone(),
+        content_hash: snapshot.content_hash.clone(),
+        statements,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveSnapshotRecord {
+    pub scope: String,
+    pub snapshot_id: String,
+    pub epoch: i64,
+    pub activated_at: String,
+}
+
+/// SQL meta-store helper.  In-memory/remote providers can use the same
+/// compiled snapshot format without sharing a database connection.
+#[derive(Debug, Clone)]
+pub struct SqlMetaStore {
+    pub dialect: Dialect,
+}
+
+impl SqlMetaStore {
+    pub fn new(dialect: Dialect) -> Self {
+        Self { dialect }
+    }
+
+    pub fn ensure_schema<E: SemanticSqlExecutor>(&self, executor: &mut E) -> SemanticResult<()> {
+        for statement in ensure_schema_statements() {
+            executor.execute(&statement.sql, &statement.params)?;
+        }
+        Ok(())
+    }
+
+    pub fn apply_plan<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        plan: &MetaPublishPlan,
+    ) -> SemanticResult<()> {
+        for statement in &plan.statements {
+            executor.execute(&statement.sql, &statement.params)?;
+        }
+        Ok(())
+    }
+
+    pub fn snapshot_exists_sql(&self) -> String {
+        format!(
+            "SELECT content_hash FROM {TABLE_SNAPSHOT} WHERE snapshot_id = {}",
+            placeholder(self.dialect, 1)
+        )
+    }
+
+    pub fn active_epoch_sql(&self) -> String {
+        format!(
+            "SELECT snapshot_id, epoch FROM {TABLE_ACTIVE} WHERE scope = {}",
+            placeholder(self.dialect, 1)
+        )
+    }
+
+    pub fn active_document_sql(&self) -> String {
+        format!(
+            "SELECT s.snapshot_id, s.content_hash, s.document FROM {TABLE_SNAPSHOT} s JOIN {TABLE_ACTIVE} a ON a.snapshot_id = s.snapshot_id WHERE a.scope = {}",
+            placeholder(self.dialect, 1)
+        )
+    }
+
+    pub fn snapshot_document_sql(&self) -> String {
+        format!(
+            "SELECT snapshot_id, content_hash, document FROM {TABLE_SNAPSHOT} WHERE snapshot_id = {}",
+            placeholder(self.dialect, 1)
+        )
+    }
+
+    pub fn active_record<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        scope: &str,
+    ) -> SemanticResult<Option<ActiveSnapshotRecord>> {
+        let rows = executor.query(&self.active_epoch_sql(), &[text(scope)])?;
+        let Some(row) = rows.rows.first() else {
+            return Ok(None);
+        };
+        let snapshot_id = rows
+            .cell(0, "snapshot_id")
+            .ok_or_else(|| SemanticError::new("semantic_store", "active query missing snapshot_id"))?
+            .to_string();
+        let epoch = rows
+            .cell(0, "epoch")
+            .and_then(|value| value.parse::<i64>().ok())
+            .unwrap_or(0);
+        let activated_at = String::new();
+        let _ = row;
+        Ok(Some(ActiveSnapshotRecord {
+            scope: scope.to_string(),
+            snapshot_id,
+            epoch,
+            activated_at,
+        }))
+    }
+
+    pub fn snapshot_hash<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        snapshot_id: &str,
+    ) -> SemanticResult<Option<String>> {
+        let rows = executor.query(&self.snapshot_exists_sql(), &[text(snapshot_id)])?;
+        Ok(rows.cell(0, "content_hash").map(str::to_string))
+    }
+
+    pub fn load_active_snapshot<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        scope: &str,
+    ) -> SemanticResult<Option<SemanticCatalogSnapshot>> {
+        let rows = executor.query(&self.active_document_sql(), &[text(scope)])?;
+        let Some(document) = rows.cell(0, "document") else {
+            return Ok(None);
+        };
+        let snapshot: SemanticCatalogSnapshot = serde_json::from_str(document).map_err(|error| {
+            SemanticError::new("semantic_store", format!("decode active snapshot: {error}"))
+        })?;
+        let Some(expected_id) = rows.cell(0, "snapshot_id") else {
+            return Err(SemanticError::new("semantic_store", "active snapshot missing id"));
+        };
+        if snapshot.snapshot_id != expected_id {
+            return Err(SemanticError::new(
+                "semantic_store",
+                format!(
+                    "snapshot document id `{}` does not match row id `{expected_id}`",
+                    snapshot.snapshot_id
+                ),
+            ));
+        }
+        Ok(Some(snapshot))
+    }
+
+    pub fn load_snapshot<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        snapshot_id: &str,
+    ) -> SemanticResult<Option<SemanticCatalogSnapshot>> {
+        let rows = executor.query(&self.snapshot_document_sql(), &[text(snapshot_id)])?;
+        let Some(document) = rows.cell(0, "document") else {
+            return Ok(None);
+        };
+        let snapshot: SemanticCatalogSnapshot = serde_json::from_str(document).map_err(|error| {
+            SemanticError::new("semantic_store", format!("decode snapshot `{snapshot_id}`: {error}"))
+        })?;
+        Ok(Some(snapshot))
+    }
+
+    /// Sync a compiled snapshot into the DB meta schema.  If the exact
+    /// content-addressed snapshot already exists it is reused (no duplicate
+    /// rows); a conflicting hash for the same snapshot id is an error.
+    pub fn sync_snapshot<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        snapshot: &SemanticCatalogSnapshot,
+        activate: bool,
+        activated_at: &str,
+    ) -> SemanticResult<bool> {
+        let existing = self.snapshot_hash(executor, &snapshot.snapshot_id)?;
+        let mut inserted = false;
+        if let Some(hash) = existing {
+            if hash != snapshot.content_hash {
+                return Err(SemanticError::new(
+                    "semantic_store",
+                    format!(
+                        "snapshot `{}` already exists with different hash `{hash}`",
+                        snapshot.snapshot_id
+                    ),
+                ));
+            }
+        } else {
+            let epoch = if activate {
+                self.active_record(executor, &snapshot.scope)?
+                    .map(|record| record.epoch + 1)
+                    .unwrap_or(1)
+            } else {
+                0
+            };
+            let plan = build_publish_plan(snapshot, self.dialect, activate, epoch, activated_at)?;
+            self.apply_plan(executor, &plan)?;
+            inserted = true;
+        }
+        if activate && !inserted {
+            let existing_active = self.active_record(executor, &snapshot.scope)?;
+            if existing_active
+                .as_ref()
+                .is_some_and(|record| record.snapshot_id == snapshot.snapshot_id)
+            {
+                return Ok(false);
+            }
+            let epoch = existing_active
+                .map(|record| record.epoch + 1)
+                .unwrap_or(1);
+            let activation = activation_statement(
+                self.dialect,
+                &snapshot.scope,
+                &snapshot.snapshot_id,
+                epoch,
+                activated_at,
+            );
+            executor.execute(&activation.sql, &activation.params)?;
+        }
+        Ok(inserted)
+    }
+
+    /// Sync a directory through compile + DB meta schema write.
+    pub fn sync_directory<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        root: impl AsRef<std::path::Path>,
+        scope: &str,
+        activate: bool,
+        activated_at: &str,
+    ) -> SemanticResult<(SemanticCatalogSnapshot, bool)> {
+        let snapshot = crate::compile_directory(root, scope)?;
+        self.ensure_schema(executor)?;
+        let inserted = self.sync_snapshot(executor, &snapshot, activate, activated_at)?;
+        Ok((snapshot, inserted))
+    }
+}
+
+/// Small helper to attach snapshot provenance/source override in tests or
+/// custom loaders that emit custom `Value` classes (currently JSON documents
+/// are produced by `json_text`; this function validates parseability).
+pub fn parse_snapshot_document(document: &str) -> SemanticResult<SemanticCatalogSnapshot> {
+    serde_json::from_str(document)
+        .map_err(|error| SemanticError::new("semantic_store", format!("decode snapshot: {error}")))
+}
+
+/// Convenience helper for callers building a meta schema plan from a raw JSON
+/// value document (used by admin/import tooling; value is never interpreted as
+/// SQL).
+pub fn document_from_value(value: &Value) -> SemanticResult<String> {
+    serde_json::to_string(value)
+        .map_err(|error| SemanticError::new("semantic_store", format!("encode document: {error}")))
+}

@@ -642,3 +642,42 @@
   `deferrable/initdeferred` 两布尔（上游同）；canonical unparse 复用既有
   `append_deferrable` 口径（true 时渲染 `DEFERRABLE [INITIALLY DEFERRED]`，
   false 省略属性），重解析得到相同布尔字段。
+
+## D-47 语义层契约与 `dendro-semantic` crate
+
+- 跨仓契约：`dendro-ir::semantic`（`EntityDef`/`AggregateDef`/`ViewDef`/`ExtensionDef`/
+  `BindingDef`/`PolicyDef`/`TypeDef`、`RecordVersioning = latest|pinned|inherit`、
+  `SemanticCatalogSnapshot`、`SemanticProvider`、`ResolvedSemanticRelation`）；
+  `Aggregate.root` 指向 Entity，不设独立 AggregateRoot 对象；owned 成员实体必须
+  `inherit`。物理 `MetadataSnapshot`/`MetadataProvider` 不加入实体，不增加
+  `RelationKind::Entity`。
+- 新增 crate `dendro-semantic`（本仓 workspace 成员）：
+  - `compile_directory` 严格解析 YAML/JSON 配置目录（`deny_unknown_fields`），拒绝
+    raw SQL 字符串表达式（要求带 `op` 的结构化 IR 对象），链接/校验 Entity、Aggregate
+    （单根/无环/owned 唯一/join/collection）、View、Extension（受控 `extensible`、
+    强追加、冲突硬错误、字段稳定 ID/owner、字段权限/索引 hint 规则、View/Aggregate
+    扩展）、Binding（target/scope/字段覆盖/写计划）与 Policy，计算 SHA-256 内容寻址
+    `snapshot_id`/`content_hash`。
+  - `SqlMetaStore` / `MetaPublishPlan`：版本化 meta schema（snapshot/active/entity/
+    field/aggregate/member/view/extension/binding/policy/policy_field/type）DDL、纯发布
+    计划与 `SemanticSqlExecutor` 执行接口；`sync_directory`/`sync_snapshot` 幂等同步 +
+    激活指针 upsert（PG/SQLite/DuckDB `ON CONFLICT`、MySQL `ON DUPLICATE KEY UPDATE`）；
+    `load_active_snapshot`/`load_snapshot` 从文档 JSON 恢复不可变快照。发布不修改任何
+    业务表。
+  - `InMemorySemanticProvider` 实现 `SemanticProvider`，存储位置独立于所连接数据库。
+- `dendro-parse` 集成：`RewriteContext` 增加可选 `semantic`（`with_semantic` /
+  `with_observability_and_semantic` / `with_semantic_provider`）；新增
+  `parse_pg_to_ssa_with_context` / `parse_my_to_ssa_with_context` /
+  `parse_duckdb_to_ssa_with_context`（SQLite 兼容路径）；SQLite/PG/MySQL lowering
+  的 `FROM` 表名解析先查物理 `MetaProvider::table`，命中则物理优先；未命中时调用
+  `SemanticProvider::resolve_relation` 解析实体/视图，将 `std.scan` 改写到绑定物理
+  relation（带 schema 限定渲染）、设置 alias 保持限定列可解析，并附加
+  `semantic.snapshot_id/object_id/object_kind/binding_id/versioning/field.*` IR 属性；
+  后处理 pass 将 `std.field` 映射到绑定物理列并记录 `semantic.field_id` /
+  `semantic.physical_column`；派生/表达式字段无物理列显式失败关闭；无 provider 时
+  保持原行为。语义实体存在但缺当前 dialect 绑定时 `resolve_relation` 报错，不静默
+  回退为未解析表名。
+- 测试：`dendro-semantic/tests/semantic.rs`（目录编译/解析/扩展冲突/版本继承/
+  publish plan/幂等 DB 同步/扩展 Aggregate+View/写计划校验）；`tests/semantic_resolution.rs`
+  （SQLite/PG/MySQL 语义回退、列映射、视图解析、物理表优先、派生字段失败关闭、无
+  provider 兼容）。

@@ -7,12 +7,14 @@
 //! explicit `Unsupported` error with a source position — never a silent
 //! translation.
 
+use dendro_ir::observe::RewriteContext;
 use dendro_ir::{Attr, Module, Span as IrSpan, ValueId};
 
 use super::trivia::attach_comments;
 use super::channel::{
     expr_type, put_bool, put_len, put_str, put_strings, short_str, Attrs, Dialect, IrLowerer,
 };
+use super::semantic::{apply_semantic_field_maps, resolve_scan};
 use crate::dialect::my::ast::{
     Assignment, BinaryOperationExpr, ByItem, ColumnNameExpr, Expr, FuncCallExpr, InsertStmt,
     IsNullExpr, Join, JoinType, Limit, Op, PatternInExpr, PatternLikeOrIlikeExpr, ResultSetNode,
@@ -28,6 +30,22 @@ use crate::span::Span;
 /// UPDATE` is emitted through the `mysql.*` dialect channel
 /// (`mysql.on_duplicate_key_update`).
 pub fn parse_my_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
+    lower_my(sql, None)
+}
+
+/// Lower MySQL `SELECT`/upsert with a rewrite context: physical metadata
+/// first, optional semantic entity/view resolution fallback.
+pub fn parse_my_to_ssa_with_context<'ctx>(
+    sql: &str,
+    context: &RewriteContext<'ctx>,
+) -> Result<(Module, ValueId), String> {
+    lower_my(sql, Some(*context))
+}
+
+fn lower_my(
+    sql: &str,
+    context: Option<RewriteContext<'_>>,
+) -> Result<(Module, ValueId), String> {
     let (tree, comments) = crate::dialect::my::bison_glue::parse_with_trivia(sql)
         .map_err(|err| format!("MySQL parse error: {err}"))?;
     let start = sql.len() - sql.trim_start().len();
@@ -51,6 +69,7 @@ pub fn parse_my_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
         sql,
         ir: IrLowerer::new(Dialect::Mysql, "query"),
         input: None,
+        context,
     };
     let root = match stmt {
         Statement::Select(select) => lower.lower_select(select)?,
@@ -66,17 +85,19 @@ pub fn parse_my_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
         }
     };
     let root = lower.wrap_root_comments(root, &comments)?;
+    apply_semantic_field_maps(&mut lower.ir.module)?;
     lower.ir.finish(root)
 }
 
-struct Lowerer<'a> {
-    sql: &'a str,
+struct Lowerer<'sql, 'ctx> {
+    sql: &'sql str,
     ir: IrLowerer,
     /// Current relation value that `std.field` column references bind to.
     input: Option<ValueId>,
+    context: Option<RewriteContext<'ctx>>,
 }
 
-impl<'a> Lowerer<'a> {
+impl<'sql, 'ctx> Lowerer<'sql, 'ctx> {
     fn field_input(&self) -> Result<ValueId, String> {
         self.input.ok_or_else(|| {
             "internal error: MySQL column reference lowered without a relation input".to_string()
@@ -322,11 +343,14 @@ impl<'a> Lowerer<'a> {
         if !table.partition_names.is_empty() {
             return self.unsupported(0, "PARTITION clause");
         }
+        let resolution = resolve_scan(
+            self.context.as_ref(),
+            Dialect::Mysql,
+            &table.name,
+            alias,
+        )?;
         let mut attrs = Attrs::new();
-        put_str(&mut attrs, "table", table.name.to_ascii_lowercase());
-        if let Some(alias) = alias {
-            put_str(&mut attrs, "alias", alias);
-        }
+        resolution.write_attrs(&mut attrs);
         self.ir.standard_plan("std.scan", Vec::new(), attrs, None)
     }
 

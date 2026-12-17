@@ -6,11 +6,13 @@
 //! channel).  Anything outside this initial lowering subset is an explicit
 //! `Unsupported` error with a source position — never a silent translation.
 
+use dendro_ir::observe::RewriteContext;
 use dendro_ir::{Module, Span as IrSpan, ValueId};
 
 use super::channel::{
     expr_type, put_bool, put_len, put_str, put_strings, short_str, Attrs, Dialect, IrLowerer,
 };
+use super::semantic::{apply_semantic_field_maps, resolve_scan};
 use super::trivia::attach_comments;
 use crate::dialect::pg::ast::{
     AConst, AExpr, AExprKind, BoolExpr, BoolExprOp, ColumnRef, FuncCall, JoinExpr, JoinType,
@@ -24,6 +26,22 @@ use crate::span::Span;
 /// through the `std.*` channel; `SELECT DISTINCT ON (...)` is emitted through
 /// the `pg.*` dialect channel (`pg.distinct_on`).
 pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
+    lower_pg(sql, None)
+}
+
+/// Lower PostgreSQL `SELECT` with a rewrite context: physical metadata first,
+/// optional semantic entity/view resolution fallback.
+pub fn parse_pg_to_ssa_with_context<'ctx>(
+    sql: &str,
+    context: &RewriteContext<'ctx>,
+) -> Result<(Module, ValueId), String> {
+    lower_pg(sql, Some(*context))
+}
+
+fn lower_pg(
+    sql: &str,
+    context: Option<RewriteContext<'_>>,
+) -> Result<(Module, ValueId), String> {
     let (tree, comments) = crate::dialect::pg::bison_glue::parse_with_trivia(sql)
         .map_err(|err| format!("PG parse error: {err}"))?;
     let start = sql.len() - sql.trim_start().len();
@@ -57,20 +75,23 @@ pub fn parse_pg_to_ssa(sql: &str) -> Result<(Module, ValueId), String> {
         sql,
         ir: IrLowerer::new(Dialect::Pg, "query"),
         input: None,
+        context,
     };
     let root = lower.lower_select(stmt)?;
     let root = lower.wrap_root_comments(root, &comments)?;
+    apply_semantic_field_maps(&mut lower.ir.module)?;
     lower.ir.finish(root)
 }
 
-struct Lowerer<'a> {
-    sql: &'a str,
+struct Lowerer<'sql, 'ctx> {
+    sql: &'sql str,
     ir: IrLowerer,
     /// Current relation value that `std.field` column references bind to.
     input: Option<ValueId>,
+    context: Option<RewriteContext<'ctx>>,
 }
 
-impl<'a> Lowerer<'a> {
+impl<'sql, 'ctx> Lowerer<'sql, 'ctx> {
     fn field_input(&self) -> Result<ValueId, String> {
         self.input.ok_or_else(|| {
             "internal error: PG column reference lowered without a relation input".to_string()
@@ -277,14 +298,24 @@ impl<'a> Lowerer<'a> {
         if !range.inh {
             return self.unsupported(range.location, "ONLY table inheritance modifier");
         }
-        let mut attrs = Attrs::new();
-        put_str(&mut attrs, "table", range.relname.to_ascii_lowercase());
-        if let Some(alias) = &range.alias {
-            if !alias.colnames.is_empty() {
-                return self.unsupported(range.location, "column alias list on table alias");
+        let alias = match &range.alias {
+            Some(alias) => {
+                if !alias.colnames.is_empty() {
+                    return self
+                        .unsupported(range.location, "column alias list on table alias");
+                }
+                Some(alias.aliasname.as_str())
             }
-            put_str(&mut attrs, "alias", &alias.aliasname);
-        }
+            None => None,
+        };
+        let resolution = resolve_scan(
+            self.context.as_ref(),
+            Dialect::Pg,
+            &range.relname,
+            alias,
+        )?;
+        let mut attrs = Attrs::new();
+        resolution.write_attrs(&mut attrs);
         self.ir
             .standard_plan("std.scan", Vec::new(), attrs, self.ir_span(range.location))
     }

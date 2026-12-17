@@ -725,6 +725,15 @@ fn render_parts(module: &Module, parts: &Parts, dialect: Dialect) -> Result<Stri
     Ok(out)
 }
 
+fn render_relation_name(name: &str, dialect: Dialect) -> String {
+    if let Some((schema, table)) = name.split_once('.') {
+        if !schema.is_empty() && !table.is_empty() && !table.contains('.') {
+            return format!("{}.{}", ident(schema, dialect), ident(table, dialect));
+        }
+    }
+    ident(name, dialect)
+}
+
 fn render_from(module: &Module, value: ValueId, dialect: Dialect) -> Result<Option<String>, String> {
     let op = op_of(module, value)?;
     match op.name.as_str() {
@@ -732,7 +741,7 @@ fn render_from(module: &Module, value: ValueId, dialect: Dialect) -> Result<Opti
         "std.scan" => {
             let table = attr_str(op, "table")
                 .ok_or_else(|| "std.scan missing table".to_string())?;
-            let mut out = ident(table, dialect);
+            let mut out = render_relation_name(table, dialect);
             if let Some(alias) = attr_str(op, "alias") {
                 out.push_str(&format!(" AS {}", ident(alias, dialect)));
             }

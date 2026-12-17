@@ -59,6 +59,7 @@ use crate::dialect::slt::ast::{
     CompoundOp, EOp, Expr, ExprList, JoinFlags, Select, SltCmd, SortDir, SrcItem, SrcList,
 };
 use super::channel::{binary_std_op, Dialect};
+use super::semantic::{apply_semantic_field_maps, resolve_scan};
 use super::trivia::attach_comments;
 use crate::span::Span;
 
@@ -163,6 +164,7 @@ fn lower_sqlite(
     let (_func, block) = module.add_function("query", Vec::new(), plan_type());
     let root = lower_select(&mut module, block, select, context)?;
     let root = wrap_root_comments(&mut module, block, sql, &comments, root)?;
+    apply_semantic_field_maps(&mut module)?;
     module.add_op(
         block,
         "std.return",
@@ -308,9 +310,9 @@ fn lower_select(
         None => add_plan_op(module, block, "std.values", Vec::new(), Attrs::new()),
         Some(src) if left_join_eliminable(select, src, context) => {
             // 右表按唯一键至多匹配一行且其列在连接外未被引用：LEFT JOIN 可删。
-            lower_scan(module, block, &src.items[0])?
+            lower_scan(module, block, &src.items[0], context)?
         }
-        Some(src) => lower_from(module, block, src)?,
+        Some(src) => lower_from(module, block, src, context)?,
     };
 
     if let Some(pred) = &select.where_ {
@@ -783,16 +785,21 @@ fn add_aggregate_op(
 /// `sltAST` stores the join kind on the left item of each edge and the
 /// `ON`/`USING` constraint on the right item, so edge `k -> k + 1` is
 /// described by `items[k].jointype` and `items[k + 1].on/using`.
-fn lower_from(module: &mut Module, block: BlockId, src: &SrcList) -> Result<ValueId, String> {
+fn lower_from(
+    module: &mut Module,
+    block: BlockId,
+    src: &SrcList,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<ValueId, String> {
     let mut items = src.items.iter();
     let first = items
         .next()
         .ok_or_else(|| "malformed SQLite AST: empty FROM list".to_string())?;
-    let mut input = lower_scan(module, block, first)?;
+    let mut input = lower_scan(module, block, first, context)?;
     let mut previous = first;
     for item in items {
         let (kind, on) = lower_join(module, block, input, previous, item)?;
-        let right = lower_scan(module, block, item)?;
+        let right = lower_scan(module, block, item, context)?;
         let mut attrs = Attrs::new();
         put_str(&mut attrs, "kind", kind);
         input = add_plan_op(
@@ -865,7 +872,12 @@ fn lower_join(
     Ok((kind, on))
 }
 
-fn lower_scan(module: &mut Module, block: BlockId, item: &SrcItem) -> Result<ValueId, String> {
+fn lower_scan(
+    module: &mut Module,
+    block: BlockId,
+    item: &SrcItem,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<ValueId, String> {
     if item.select.is_some() {
         let span = item
             .select
@@ -902,11 +914,14 @@ fn lower_scan(module: &mut Module, block: BlockId, item: &SrcItem) -> Result<Val
         .table
         .as_ref()
         .ok_or_else(|| "malformed SQLite AST: FROM item without a table".to_string())?;
+    let resolution = resolve_scan(
+        context,
+        Dialect::Sqlite,
+        &table.text,
+        item.alias.as_ref().map(|alias| alias.text.as_str()),
+    )?;
     let mut attrs = Attrs::new();
-    put_str(&mut attrs, "table", table.text.to_ascii_lowercase());
-    if let Some(alias) = &item.alias {
-        put_str(&mut attrs, "alias", &alias.text);
-    }
+    resolution.write_attrs(&mut attrs);
     let scan = add_plan_op(module, block, "std.scan", Vec::new(), attrs);
     set_result_span(module, scan, table.span);
     Ok(scan)

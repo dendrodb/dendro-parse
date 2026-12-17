@@ -139,11 +139,32 @@ let catalog = InMemoryMetadataCatalog::from_snapshot(snapshot);
   耗时、算子画像、计划 hash、SQL 归一化指纹、EWMA 基数偏差反馈；
 - `settings()`：改写合法性/发射相关服务器与会话设置。
 
-`RewriteContext { meta: &dyn MetaProvider, observability: Option<&dyn ObservabilityProvider> }`
-把两套 provider 一起交给 lowering/改写入口：
-`parse_sqlite_to_ssa_with_context(sql, &ctx)`；原有 `parse_sqlite_to_ssa_with_meta` 保持兼容。
-语义改写（唯一键覆盖/LEFT JOIN 消除）只依赖 `meta`；代价/自适应改写（如外部提供
-EXPLAIN/反馈/运行统计时）从同一上下文读取 `ctx.observability`。
+`RewriteContext { meta: &dyn MetaProvider, observability: Option<&dyn ObservabilityProvider>,
+semantic: Option<&dyn SemanticProvider> }` 把物理 catalog、运行时观测与独立语义 provider
+一起交给 lowering/改写入口：`parse_sqlite_to_ssa_with_context(sql, &ctx)`；
+原有 `parse_sqlite_to_ssa_with_meta` 保持兼容。语义改写（唯一键覆盖/LEFT JOIN 消除）
+只依赖 `meta`；代价/自适应改写（如外部提供 EXPLAIN/反馈/运行统计时）从同一上下文读取
+`ctx.observability`。
+
+### 语义层（`SemanticProvider` + `dendro-semantic`）
+
+- `dendro_ir::semantic` 定义编译后的语义 IR：`EntityDef`/`AggregateDef`/`ViewDef`/
+  `ExtensionDef`/`BindingDef`/`PolicyDef`/`TypeDef`、`RecordVersioning`（`latest |
+  pinned | inherit`）、`SemanticCatalogSnapshot`、`SemanticProvider` 与绑定解析结果；
+  权威输入是文本声明（详见 `dendro-ir/docs/DESIGN-semantic-layer.md`）。
+- 独立 crate `dendro-semantic`：从配置目录严格编译 YAML/JSON 声明并生成内容寻址
+  快照；`SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，通过
+  `SemanticSqlExecutor` 写入数据库（不修改业务表结构）；`InMemorySemanticProvider`
+  实现 `SemanticProvider`，存储可来自任意位置（不要求是所连接数据库）。
+- `RewriteContext` 通过 `with_semantic` / `with_observability_and_semantic` /
+  `with_semantic_provider` 接入语义 provider。lowering 解析表名时**先物理后语义**：
+  物理 `MetaProvider` 命中则保持物理路径；未命中时尝试实体/视图解析，`std.scan`
+  改写为绑定物理 relation（带 `semantic.snapshot_id` / `semantic.object_id` /
+  `semantic.binding_id` 等 IR 属性），`std.field` 按绑定映射物理列并记录
+  `semantic.field_id`；派生/表达式字段无物理列时显式 fail-closed。上下文 API 覆盖
+  SQLite / PG / MySQL / DuckDB（`parse_*_to_ssa_with_context`，DuckDB 仅 SQLite
+  兼容路径）。语义元数据不进入 `MetadataSnapshot.relations`，物理表名优先且同名
+  实体不会隐式覆盖物理表。
 
 ### 全量覆盖扩展（`meta::coverage`）
 

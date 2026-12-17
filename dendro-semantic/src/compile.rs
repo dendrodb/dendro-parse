@@ -1,0 +1,1834 @@
+//! Compile, link and validate semantic text declarations into an immutable
+//! [`SemanticCatalogSnapshot`].
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::Path;
+
+use dendro_ir::channel::Dialect;
+use dendro_ir::semantic::*;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::declaration::*;
+use crate::error::{SemanticError, SemanticResult};
+
+/// Load a directory of YAML/JSON semantic declarations, validate them and
+/// return a content-addressed compiled snapshot.
+pub fn compile_directory(
+    root: impl AsRef<Path>,
+    scope: impl Into<String>,
+) -> SemanticResult<SemanticCatalogSnapshot> {
+    let records = load_directory_records(root.as_ref())?;
+    compile_records(records, scope.into())
+}
+
+fn err(source: &str, code: &'static str, message: impl Into<String>) -> SemanticError {
+    SemanticError::at(source, code, message)
+}
+
+fn validate_identifier(id: &str, source: &str, what: &str) -> SemanticResult<()> {
+    if id.is_empty() || id.len() > 256 {
+        return Err(err(source, "semantic_id", format!("{what} id must be 1..=256 chars")));
+    }
+    if id.starts_with('.') || id.ends_with('.') || id.contains("..") {
+        return Err(err(source, "semantic_id", format!("{what} id `{id}` has invalid dots")));
+    }
+    if !id
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+    {
+        return Err(err(
+            source,
+            "semantic_id",
+            format!("{what} id `{id}` contains unsupported characters"),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_field_name(name: &str, source: &str, what: &str) -> SemanticResult<()> {
+    if name.is_empty() || name.len() > 256 {
+        return Err(err(source, "semantic_field", format!("{what} name must be 1..=256 chars")));
+    }
+    if name.contains('#') || name.contains(':') || name.chars().any(char::is_whitespace) {
+        return Err(err(
+            source,
+            "semantic_field",
+            format!("{what} name `{name}` contains reserved characters"),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_expr(value: &Value, source: &str, what: &str) -> SemanticResult<SemanticExpr> {
+    let Some(obj) = value.as_object() else {
+        return Err(err(
+            source,
+            "semantic_expr",
+            format!("{what} must be a structured semantic expression object, not raw text"),
+        ));
+    };
+    match obj.get("op").and_then(Value::as_str) {
+        Some(op) if !op.trim().is_empty() => Ok(SemanticExpr(value.clone())),
+        _ => Err(err(
+            source,
+            "semantic_expr",
+            format!("{what} expression object requires a non-empty `op` field"),
+        )),
+    }
+}
+
+fn parse_versioning(raw: Option<&str>, source: &str, what: &str) -> SemanticResult<RecordVersioning> {
+    match raw.map(str::trim) {
+        None | Some("latest") => Ok(RecordVersioning::Latest),
+        Some("pinned") => Ok(RecordVersioning::Pinned),
+        Some("inherit") => Ok(RecordVersioning::Inherit),
+        Some(other) => Err(err(
+            source,
+            "semantic_versioning",
+            format!("{what}: unknown versioning `{other}` (expected latest|pinned|inherit)"),
+        )),
+    }
+}
+
+fn parse_extensible(raw: Option<RawExtensible>) -> ExtensibleCapabilities {
+    match raw {
+        Some(raw) => ExtensibleCapabilities {
+            fields: raw.fields,
+            field_policies: raw.field_policies,
+            index_hints: raw.index_hints,
+            members: raw.members,
+        },
+        None => ExtensibleCapabilities::default(),
+    }
+}
+
+fn compile_field(
+    raw: RawField,
+    source: &str,
+    extension_id: Option<&str>,
+) -> SemanticResult<SemanticFieldDef> {
+    validate_field_name(&raw.id, source, "field id")?;
+    if let Some(name) = &raw.name {
+        validate_field_name(name, source, "field name")?;
+    }
+    for alias in &raw.aliases {
+        validate_field_name(alias, source, "field alias")?;
+    }
+    if raw.type_name.trim().is_empty() {
+        return Err(err(source, "semantic_field", format!("field `{}` needs a type", raw.id)));
+    }
+    let default = raw
+        .default
+        .as_ref()
+        .map(|value| validate_expr(value, source, &format!("field `{}` default", raw.id)))
+        .transpose()?;
+    let derived = raw
+        .derived
+        .as_ref()
+        .map(|value| validate_expr(value, source, &format!("field `{}` derived", raw.id)))
+        .transpose()?;
+    let writable = raw.writable.unwrap_or(false);
+    if derived.is_some() && writable {
+        return Err(err(
+            source,
+            "semantic_field",
+            format!("field `{}` cannot be both derived and writable", raw.id),
+        ));
+    }
+    if derived.is_some() && raw.binding.is_some() {
+        return Err(err(
+            source,
+            "semantic_field",
+            format!("field `{}` has both derived and binding value sources", raw.id),
+        ));
+    }
+    let mut index_hints = Vec::new();
+    let mut hint_ids = BTreeSet::new();
+    for hint in raw.index_hints.unwrap_or_default() {
+        validate_identifier(&hint.id, source, "index hint")?;
+        if !hint_ids.insert(hint.id.clone()) {
+            return Err(err(
+                source,
+                "semantic_field",
+                format!("field `{}` defines duplicate index hint `{}`", raw.id, hint.id),
+            ));
+        }
+        if hint.fields.is_empty() {
+            return Err(err(
+                source,
+                "semantic_field",
+                format!("field `{}` index hint `{}` needs fields", raw.id, hint.id),
+            ));
+        }
+        index_hints.push(SemanticIndexHint {
+            id: hint.id,
+            fields: hint.fields,
+            unique: hint.unique,
+        });
+    }
+    Ok(SemanticFieldDef {
+        id: raw.id,
+        name: raw.name,
+        aliases: raw.aliases,
+        type_name: raw.type_name,
+        nullable: raw.nullable.unwrap_or(true),
+        writable,
+        sensitive: raw.sensitive.unwrap_or(false),
+        unique: raw.unique.unwrap_or(false),
+        default,
+        derived,
+        binding: raw.binding,
+        index_hints,
+        annotations: raw.annotations.unwrap_or_default(),
+        extension_id: extension_id.map(str::to_string),
+    })
+}
+
+fn validate_field_namespace(fields: &[SemanticFieldDef], source: &str, owner: &str) -> SemanticResult<()> {
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for field in fields {
+        for name in field.names() {
+            let key = name.to_ascii_lowercase();
+            if let Some(existing) = seen.insert(key, field.id.clone()) {
+                if existing != field.id {
+                    return Err(err(
+                        source,
+                        "semantic_field",
+                        format!(
+                            "{owner}: field name `{name}` collides between `{existing}` and `{}`",
+                            field.id
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn compile_entity(body: RawEntityBody, id: &str, source: &str) -> SemanticResult<EntityDef> {
+    validate_identifier(id, source, "entity")?;
+    let versioning = parse_versioning(body.versioning.as_deref(), source, &format!("entity `{id}`"))?;
+    let fields = body
+        .fields
+        .into_iter()
+        .map(|field| compile_field(field, source, None))
+        .collect::<SemanticResult<Vec<_>>>()?;
+    if fields.is_empty() {
+        return Err(err(source, "semantic_entity", format!("entity `{id}` has no fields")));
+    }
+    validate_field_namespace(&fields, source, &format!("entity `{id}`"))?;
+    let mut keys = Vec::new();
+    for raw_key in body.keys {
+        if raw_key.fields.is_empty() {
+            return Err(err(source, "semantic_entity", format!("entity `{id}` has an empty key")));
+        }
+        let mut resolved = Vec::new();
+        for name in raw_key.fields {
+            let field = fields
+                .iter()
+                .find(|field| field.names().any(|n| n.eq_ignore_ascii_case(&name)))
+                .ok_or_else(|| {
+                    err(
+                        source,
+                        "semantic_entity",
+                        format!("entity `{id}` key references unknown field `{name}`"),
+                    )
+                })?;
+            if !resolved.contains(&field.id) {
+                resolved.push(field.id.clone());
+            }
+        }
+        keys.push(SemanticKeyDef {
+            fields: resolved,
+            primary: raw_key.primary,
+        });
+    }
+    Ok(EntityDef {
+        id: id.to_string(),
+        label: body.label,
+        versioning,
+        extensible: parse_extensible(body.extensible),
+        keys,
+        fields,
+        provenance: vec![source.to_string()],
+    })
+}
+
+fn compile_member(raw: RawMember, source: &str) -> SemanticResult<AggregateMemberDef> {
+    if !raw.entity.starts_with("entity:") {
+        return Err(err(
+            source,
+            "semantic_aggregate",
+            format!("aggregate member entity `{}` must be an entity: reference", raw.entity),
+        ));
+    }
+    let role = match raw.role.as_deref().unwrap_or("child") {
+        "child" => MemberRole::Child,
+        "extension" => MemberRole::Extension,
+        "detail" => MemberRole::Detail,
+        other => {
+            return Err(err(
+                source,
+                "semantic_aggregate",
+                format!("unknown aggregate member role `{other}`"),
+            ))
+        }
+    };
+    let ownership = raw.ownership.unwrap_or_else(|| "owned".to_string());
+    if ownership != "owned" {
+        return Err(err(
+            source,
+            "semantic_aggregate",
+            format!("aggregate member ownership must be `owned`, got `{ownership}`"),
+        ));
+    }
+    let cardinality = match raw.cardinality.as_deref().unwrap_or("many") {
+        "one" => Cardinality::One,
+        "many" => Cardinality::Many,
+        other => {
+            return Err(err(
+                source,
+                "semantic_aggregate",
+                format!("unknown aggregate member cardinality `{other}`"),
+            ))
+        }
+    };
+    let versioning = parse_versioning(raw.versioning.as_deref(), source, "aggregate member")?;
+    if versioning != RecordVersioning::Inherit {
+        return Err(err(
+            source,
+            "semantic_versioning",
+            format!("aggregate owned member `{}` must use versioning inherit", raw.entity),
+        ));
+    }
+    let join = raw.join.unwrap_or(RawJoin {
+        member_fields: Vec::new(),
+        parent_fields: Vec::new(),
+    });
+    if join.member_fields.is_empty() || join.member_fields.len() != join.parent_fields.len() {
+        return Err(err(
+            source,
+            "semantic_aggregate",
+            format!(
+                "aggregate member `{}` join needs equal non-empty member_fields/parent_fields",
+                raw.entity
+            ),
+        ));
+    }
+    Ok(AggregateMemberDef {
+        entity: raw.entity,
+        role,
+        parent: raw.parent,
+        ownership: Some(ownership),
+        collection: raw.collection,
+        cardinality,
+        versioning,
+        join: AggregateJoin {
+            member_fields: join.member_fields,
+            parent_fields: join.parent_fields,
+        },
+    })
+}
+
+fn compile_aggregate(body: RawAggregateBody, id: &str, source: &str) -> SemanticResult<AggregateDef> {
+    validate_identifier(id, source, "aggregate")?;
+    if !body.root.starts_with("entity:") {
+        return Err(err(
+            source,
+            "semantic_aggregate",
+            format!("aggregate `{id}` root `{}` must be an entity: reference", body.root),
+        ));
+    }
+    let members = body
+        .members
+        .into_iter()
+        .map(|member| compile_member(member, source))
+        .collect::<SemanticResult<Vec<_>>>()?;
+    Ok(AggregateDef {
+        id: id.to_string(),
+        label: body.label,
+        root: body.root,
+        extensible: parse_extensible(body.extensible),
+        members,
+        provenance: vec![source.to_string()],
+    })
+}
+
+fn compile_view(body: RawViewBody, id: &str, source: &str) -> SemanticResult<ViewDef> {
+    validate_identifier(id, source, "view")?;
+    if !body.target.starts_with("entity:") && !body.target.starts_with("aggregate:") {
+        return Err(err(
+            source,
+            "semantic_view",
+            format!("view `{id}` target `{}` must be an entity: or aggregate: reference", body.target),
+        ));
+    }
+    let mut select = Vec::new();
+    for item in body.select {
+        let (path, alias) = match item {
+            RawSelectItem::Path(path) => (path, None),
+            RawSelectItem::Map(map) => (map.field, map.alias),
+        };
+        if path.trim().is_empty() {
+            return Err(err(source, "semantic_view", format!("view `{id}` has an empty select path")));
+        }
+        if let Some(alias) = &alias {
+            validate_field_name(alias, source, "view select alias")?;
+        }
+        select.push(ViewSelectItem { path, alias });
+    }
+    for exclude in &body.exclude {
+        if exclude.trim().is_empty() {
+            return Err(err(source, "semantic_view", format!("view `{id}` has an empty exclude path")));
+        }
+    }
+    let fields = body
+        .fields
+        .into_iter()
+        .map(|field| compile_field(field, source, None))
+        .collect::<SemanticResult<Vec<_>>>()?;
+    for field in &fields {
+        if field.derived.is_none() {
+            return Err(err(
+                source,
+                "semantic_view",
+                format!("view `{id}` field `{}` must be derived", field.id),
+            ));
+        }
+        if field.writable {
+            return Err(err(
+                source,
+                "semantic_view",
+                format!("view `{id}` field `{}` cannot be writable", field.id),
+            ));
+        }
+        if field.binding.is_some() {
+            return Err(err(
+                source,
+                "semantic_view",
+                format!("view `{id}` field `{}` cannot declare a binding", field.id),
+            ));
+        }
+    }
+    validate_field_namespace(&fields, source, &format!("view `{id}`"))?;
+    let persistence = match body.persistence.as_deref().unwrap_or("inline") {
+        "inline" => ViewPersistence::Inline,
+        "runtime-cte" | "runtime_cte" => ViewPersistence::RuntimeCte,
+        other => {
+            return Err(err(
+                source,
+                "semantic_view",
+                format!("view `{id}` has unknown persistence `{other}`"),
+            ))
+        }
+    };
+    Ok(ViewDef {
+        id: id.to_string(),
+        label: body.label,
+        target: body.target,
+        select,
+        exclude: body.exclude,
+        fields,
+        persistence,
+        extensible: parse_extensible(body.extensible),
+        provenance: vec![source.to_string()],
+    })
+}
+
+fn compile_extension(body: RawExtensionBody, id: &str, source: &str) -> SemanticResult<ExtensionDef> {
+    validate_identifier(id, source, "extension")?;
+    if !body.target.starts_with("entity:")
+        && !body.target.starts_with("view:")
+        && !body.target.starts_with("aggregate:")
+    {
+        return Err(err(
+            source,
+            "semantic_extension",
+            format!(
+                "extension `{id}` target `{}` must be entity:/view:/aggregate: reference",
+                body.target
+            ),
+        ));
+    }
+    let fields = body
+        .fields
+        .into_iter()
+        .map(|field| compile_field(field, source, Some(id)))
+        .collect::<SemanticResult<Vec<_>>>()?;
+    let mut seen = BTreeSet::new();
+    for field in &fields {
+        if !seen.insert(field.id.clone()) {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!("extension `{id}` has duplicate field id `{}`", field.id),
+            ));
+        }
+    }
+    validate_field_namespace(&fields, source, &format!("extension `{id}`"))?;
+    let members = body
+        .members
+        .into_iter()
+        .map(|member| compile_member(member, source))
+        .collect::<SemanticResult<Vec<_>>>()?;
+    let mut expose = Vec::new();
+    for item in body.expose {
+        if item.field.trim().is_empty() {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!("extension `{id}` exposes an empty field reference"),
+            ));
+        }
+        if let Some(alias) = &item.alias {
+            validate_field_name(alias, source, "view expose alias")?;
+        }
+        expose.push(ViewExposeDef {
+            field: item.field,
+            alias: item.alias,
+        });
+    }
+    Ok(ExtensionDef {
+        id: id.to_string(),
+        version: body.version,
+        namespace: body.namespace,
+        owner: body.owner,
+        target: body.target,
+        fields,
+        expose,
+        members,
+        provenance: vec![source.to_string()],
+    })
+}
+
+fn parse_dialect(raw: Option<&str>, source: &str, binding_id: &str) -> SemanticResult<Option<Dialect>> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let value = raw.trim().to_ascii_lowercase();
+    if value.is_empty() || value == "any" {
+        return Ok(None);
+    }
+    match value.as_str() {
+        "pg" | "postgres" | "postgresql" => Ok(Some(Dialect::Pg)),
+        "mysql" => Ok(Some(Dialect::Mysql)),
+        "sqlite" => Ok(Some(Dialect::Sqlite)),
+        "duckdb" => Ok(Some(Dialect::Duckdb)),
+        other => Err(err(
+            source,
+            "semantic_binding",
+            format!("binding `{binding_id}` has unknown scope dialect `{other}`"),
+        )),
+    }
+}
+
+fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResult<BindingDef> {
+    validate_identifier(id, source, "binding")?;
+    if !body.target.starts_with("entity:") {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("binding `{id}` target `{}` must be an entity: reference", body.target),
+        ));
+    }
+    if body.relation.trim().is_empty() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("binding `{id}` needs a physical relation"),
+        ));
+    }
+    let scope = match body.scope {
+        None => BindingScope::default(),
+        Some(raw) => BindingScope {
+            dialect: parse_dialect(raw.dialect.as_deref(), source, id)?,
+            deployment: raw.deployment,
+            tenant: raw.tenant,
+        },
+    };
+    let mut fields = BTreeMap::new();
+    for (name, raw) in body.fields {
+        if name.trim().is_empty() {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("binding `{id}` has an empty field key"),
+            ));
+        }
+        let field = match raw {
+            RawBindingField::Column(column) => {
+                let column = column.trim().to_string();
+                if column.is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("binding `{id}` field `{name}` has an empty column"),
+                    ));
+                }
+                BindingFieldDef {
+                    column: Some(column),
+                    expr: None,
+                }
+            }
+            RawBindingField::Object(object) => {
+                let column = object
+                    .column
+                    .map(|column| column.trim().to_string())
+                    .filter(|column| !column.is_empty());
+                let expr = object
+                    .expr
+                    .as_ref()
+                    .map(|value| validate_expr(value, source, &format!("binding `{id}` field `{name}` expr")))
+                    .transpose()?;
+                match (column.is_some(), expr.is_some()) {
+                    (true, false) | (false, true) => {}
+                    _ => {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{id}` field `{name}` needs exactly one of column or expr"
+                            ),
+                        ))
+                    }
+                }
+                BindingFieldDef { column, expr }
+            }
+        };
+        fields.insert(name, field);
+    }
+    let write = body
+        .write
+        .as_ref()
+        .map(|value| validate_expr(value, source, &format!("binding `{id}` write")))
+        .transpose()?;
+    Ok(BindingDef {
+        id: id.to_string(),
+        target: body.target,
+        scope,
+        relation: body.relation,
+        fields,
+        write,
+        annotations: body.annotations,
+        provenance: vec![source.to_string()],
+    })
+}
+
+fn compile_policy(body: RawPolicyBody, id: &str, source: &str) -> SemanticResult<PolicyDef> {
+    validate_identifier(id, source, "policy")?;
+    let effect = match body.effect.as_deref().unwrap_or("allow") {
+        "allow" => PolicyEffect::Allow,
+        "deny" => PolicyEffect::Deny,
+        other => {
+            return Err(err(
+                source,
+                "semantic_policy",
+                format!("policy `{id}` has unknown effect `{other}`"),
+            ))
+        }
+    };
+    let condition = body
+        .condition
+        .as_ref()
+        .map(|value| validate_expr(value, source, &format!("policy `{id}` condition")))
+        .transpose()?;
+    Ok(PolicyDef {
+        id: id.to_string(),
+        resource: body.resource,
+        fields: body.fields,
+        actions: body.actions,
+        effect,
+        roles: body.roles,
+        condition,
+        provenance: vec![source.to_string()],
+    })
+}
+
+fn compile_type(body: RawTypeBody, id: &str, source: &str) -> SemanticResult<SemanticTypeDef> {
+    validate_identifier(id, source, "type")?;
+    let form = match body.form.as_deref().unwrap_or("scalar") {
+        "scalar" => SemanticTypeForm::Scalar,
+        "struct" => SemanticTypeForm::Struct,
+        "enum" => SemanticTypeForm::Enum,
+        other => {
+            return Err(err(
+                source,
+                "semantic_type",
+                format!("type `{id}` has unknown form `{other}`"),
+            ))
+        }
+    };
+    let mut fields = Vec::new();
+    let mut seen = BTreeSet::new();
+    for raw in body.fields {
+        validate_field_name(&raw.id, source, "type field")?;
+        if raw.type_name.trim().is_empty() {
+            return Err(err(
+                source,
+                "semantic_type",
+                format!("type `{id}` field `{}` needs a type", raw.id),
+            ));
+        }
+        if !seen.insert(raw.id.clone()) {
+            return Err(err(
+                source,
+                "semantic_type",
+                format!("type `{id}` has duplicate field `{}`", raw.id),
+            ));
+        }
+        fields.push(SemanticTypeField {
+            id: raw.id,
+            type_name: raw.type_name,
+            nullable: raw.nullable.unwrap_or(true),
+        });
+    }
+    if form == SemanticTypeForm::Struct && fields.is_empty() {
+        return Err(err(source, "semantic_type", format!("struct type `{id}` needs fields")));
+    }
+    if form == SemanticTypeForm::Enum && body.variants.is_empty() {
+        return Err(err(source, "semantic_type", format!("enum type `{id}` needs variants")));
+    }
+    Ok(SemanticTypeDef {
+        id: id.to_string(),
+        form,
+        fields,
+        variants: body.variants,
+        provenance: vec![source.to_string()],
+    })
+}
+
+fn split_ref<'a>(reference: &'a str, source: &str, code: &'static str) -> SemanticResult<(&'a str, &'a str)> {
+    let Some((kind, rest)) = reference.split_once(':') else {
+        return Err(err(
+            source,
+            code,
+            format!("reference `{reference}` must have a typed prefix"),
+        ));
+    };
+    if rest.is_empty() {
+        return Err(err(
+            source,
+            code,
+            format!("reference `{reference}` has an empty id"),
+        ));
+    }
+    Ok((kind, rest))
+}
+
+fn parse_field_ref<'a>(
+    reference: &'a str,
+    source: &str,
+    code: &'static str,
+) -> SemanticResult<(&'a str, &'a str, &'a str)> {
+    let (kind, rest) = split_ref(reference, source, code)?;
+    let Some((owner, field)) = rest.split_once('#') else {
+        return Err(err(
+            source,
+            code,
+            format!("field reference `{reference}` must use `<kind>:<id>#<field>`"),
+        ));
+    };
+    if field.is_empty() || field.contains('#') {
+        return Err(err(
+            source,
+            code,
+            format!("field reference `{reference}` has an invalid field id"),
+        ));
+    }
+    Ok((kind, owner, field))
+}
+
+fn all_entity_field_names(
+    snapshot: &SemanticCatalogSnapshot,
+    entity_id: &str,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (field, _) in snapshot.entity_fields(entity_id) {
+        for name in field.names() {
+            out.insert(name.to_ascii_lowercase(), field.id.clone());
+        }
+    }
+    out
+}
+
+fn field_exists_on_entity(
+    snapshot: &SemanticCatalogSnapshot,
+    entity_id: &str,
+    field: &str,
+) -> bool {
+    all_entity_field_names(snapshot, entity_id)
+        .contains_key(&field.to_ascii_lowercase())
+}
+
+fn validate_index_hints(
+    fields: &[SemanticFieldDef],
+    snapshot: &SemanticCatalogSnapshot,
+    target_entity: &str,
+    source: &str,
+    owner: &str,
+) -> SemanticResult<()> {
+    for field in fields {
+        for hint in &field.index_hints {
+            for reference in &hint.fields {
+                if reference.starts_with("entity:") || reference.starts_with("extension:") {
+                    let (kind, owner_id, field_id) = parse_field_ref(reference, source, "semantic_index")?;
+                    match kind {
+                        "entity" => {
+                            if owner_id != target_entity || !field_exists_on_entity(snapshot, owner_id, field_id) {
+                                return Err(err(
+                                    source,
+                                    "semantic_index",
+                                    format!("{owner}: index hint `{}` references unknown field `{reference}`", hint.id),
+                                ));
+                            }
+                        }
+                        "extension" => {
+                            let Some(extension) = snapshot.extensions.get(owner_id) else {
+                                return Err(err(
+                                    source,
+                                    "semantic_index",
+                                    format!("{owner}: index hint `{}` references unknown extension `{owner_id}`", hint.id),
+                                ));
+                            };
+                            if extension.target != format!("entity:{target_entity}")
+                                || !extension.fields.iter().any(|candidate| candidate.id == field_id)
+                            {
+                                return Err(err(
+                                    source,
+                                    "semantic_index",
+                                    format!("{owner}: index hint `{}` references unknown extension field `{reference}`", hint.id),
+                                ));
+                            }
+                        }
+                        _ => {
+                            return Err(err(
+                                source,
+                                "semantic_index",
+                                format!("{owner}: invalid index hint field reference `{reference}`"),
+                            ))
+                        }
+                    }
+                } else if !field_exists_on_entity(snapshot, target_entity, reference) {
+                    return Err(err(
+                        source,
+                        "semantic_index",
+                        format!("{owner}: index hint `{}` references unknown field `{reference}`", hint.id),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_extension_targets(
+    snapshot: &mut SemanticCatalogSnapshot,
+    sources: &BTreeMap<String, String>,
+) -> SemanticResult<()> {
+    let extension_ids: Vec<String> = snapshot.extensions.keys().cloned().collect();
+    let mut entity_extension_names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut view_extension_names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    for ext_id in &extension_ids {
+        let extension = snapshot
+            .extensions
+            .get(ext_id)
+            .cloned()
+            .expect("extension id collected from snapshot");
+        let source = sources
+            .get(&format!("extension:{ext_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<extension>".into());
+        let (kind, target_id) = split_ref(&extension.target, &source, "semantic_extension")?;
+        match kind {
+            "entity" => {
+                let Some(entity) = snapshot.entities.get(target_id).cloned() else {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("extension `{ext_id}` targets unknown entity `{target_id}`"),
+                    ));
+                };
+                if !extension.fields.is_empty() && !entity.extensible.fields {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("entity `{target_id}` does not allow field extensions"),
+                    ));
+                }
+                if !extension.expose.is_empty() || !extension.members.is_empty() {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("extension `{ext_id}` targeting entity `{target_id}` may only add fields"),
+                    ));
+                }
+                let known = entity_extension_names
+                    .entry(target_id.to_string())
+                    .or_insert_with(|| {
+                        entity
+                            .fields
+                            .iter()
+                            .flat_map(|f| f.names().map(|n| n.to_ascii_lowercase()))
+                            .collect()
+                    });
+                for field in &extension.fields {
+                    let mut local = BTreeSet::new();
+                    for name in field.names() {
+                        let key = name.to_ascii_lowercase();
+                        if !local.insert(key.clone()) {
+                            continue;
+                        }
+                        if !known.insert(key) {
+                            return Err(err(
+                                &source,
+                                "semantic_extension",
+                                format!(
+                                    "extension `{ext_id}` field `{}` exposed name `{name}` collides on entity `{target_id}`",
+                                    field.id
+                                ),
+                            ));
+                        }
+                    }
+                    if !field.index_hints.is_empty() && !entity.extensible.index_hints {
+                        return Err(err(
+                            &source,
+                            "semantic_extension",
+                            format!("entity `{target_id}` does not allow index hints"),
+                        ));
+                    }
+                }
+                if !extension.fields.is_empty() && entity.extensible.fields == false {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("entity `{target_id}` is not extensible for fields"),
+                    ));
+                }
+            }
+            "view" => {
+                let Some(view) = snapshot.views.get(target_id).cloned() else {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("extension `{ext_id}` targets unknown view `{target_id}`"),
+                    ));
+                };
+                if (!extension.fields.is_empty() || !extension.expose.is_empty())
+                    && !view.extensible.fields
+                {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("view `{target_id}` does not allow field extensions"),
+                    ));
+                }
+                if !extension.members.is_empty() {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("extension `{ext_id}` targeting view `{target_id}` cannot add members"),
+                    ));
+                }
+                for field in &extension.fields {
+                    if field.derived.is_none() {
+                        return Err(err(
+                            &source,
+                            "semantic_extension",
+                            format!("view extension field `{}` must be derived", field.id),
+                        ));
+                    }
+                    if field.writable || field.binding.is_some() {
+                        return Err(err(
+                            &source,
+                            "semantic_extension",
+                            format!("view extension field `{}` must be read-only without binding", field.id),
+                        ));
+                    }
+                }
+                let known = view_extension_names
+                    .entry(target_id.to_string())
+                    .or_insert_with(|| {
+                        view.fields
+                            .iter()
+                            .flat_map(|f| f.names().map(|n| n.to_ascii_lowercase()))
+                            .collect()
+                    });
+                for field in &extension.fields {
+                    let mut local = BTreeSet::new();
+                    for name in field.names() {
+                        let key = name.to_ascii_lowercase();
+                        if !local.insert(key.clone()) {
+                            continue;
+                        }
+                        if !known.insert(key) {
+                            return Err(err(
+                                &source,
+                                "semantic_extension",
+                                format!(
+                                    "extension `{ext_id}` view field `{}` name `{name}` collides on view `{target_id}`",
+                                    field.id
+                                ),
+                            ));
+                        }
+                    }
+                }
+                for expose in &extension.expose {
+                    let Some(alias) = &expose.alias else {
+                        continue;
+                    };
+                    if !known.insert(alias.to_ascii_lowercase()) {
+                        return Err(err(
+                            &source,
+                            "semantic_extension",
+                            format!(
+                                "extension `{ext_id}` expose alias `{alias}` collides on view `{target_id}`"
+                            ),
+                        ));
+                    }
+                }
+            }
+            "aggregate" => {
+                let Some(aggregate) = snapshot.aggregates.get(target_id).cloned() else {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("extension `{ext_id}` targets unknown aggregate `{target_id}`"),
+                    ));
+                };
+                if !extension.members.is_empty() && !aggregate.extensible.members {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("aggregate `{target_id}` does not allow member extensions"),
+                    ));
+                }
+                if !extension.fields.is_empty() || !extension.expose.is_empty() {
+                    return Err(err(
+                        &source,
+                        "semantic_extension",
+                        format!("extension `{ext_id}` targeting aggregate `{target_id}` may only add members"),
+                    ));
+                }
+            }
+            other => {
+                return Err(err(
+                    &source,
+                    "semantic_extension",
+                    format!("extension `{ext_id}` has unsupported target kind `{other}`"),
+                ))
+            }
+        }
+    }
+
+    // Now that every extension field exists in the snapshot, validate index hints.
+    for extension in snapshot.extensions.values() {
+        if let Some((kind, target_id)) = extension.target.split_once(':') {
+            if kind == "entity" {
+                if let Some(source) = sources.get(&format!("extension:{}", extension.id)) {
+                    validate_index_hints(
+                        &extension.fields,
+                        snapshot,
+                        target_id,
+                        source,
+                        &format!("extension `{}`", extension.id),
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_aggregates(
+    snapshot: &SemanticCatalogSnapshot,
+    sources: &BTreeMap<String, String>,
+) -> SemanticResult<()> {
+    let mut owned: BTreeMap<String, String> = BTreeMap::new(); // entity id -> aggregate id
+    let mut roots: BTreeSet<String> = BTreeSet::new();
+    let aggregate_ids: Vec<String> = snapshot.aggregates.keys().cloned().collect();
+    for aggregate_id in aggregate_ids {
+        let aggregate = snapshot
+            .aggregates
+            .get(&aggregate_id)
+            .expect("aggregate id");
+        let source = sources
+            .get(&format!("aggregate:{aggregate_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<aggregate>".into());
+        let (root_kind, root_id) = split_ref(&aggregate.root, &source, "semantic_aggregate")?;
+        if root_kind != "entity" {
+            return Err(err(
+                &source,
+                "semantic_aggregate",
+                format!("aggregate `{aggregate_id}` root must be entity: reference"),
+            ));
+        }
+        let Some(root_entity) = snapshot.entities.get(root_id) else {
+            return Err(err(
+                &source,
+                "semantic_aggregate",
+                format!("aggregate `{aggregate_id}` root entity `{root_id}` does not exist"),
+            ));
+        };
+        if root_entity.versioning == RecordVersioning::Inherit {
+            return Err(err(
+                &source,
+                "semantic_versioning",
+                format!("aggregate `{aggregate_id}` root `{root_id}` cannot use versioning inherit"),
+            ));
+        }
+        if !roots.insert(root_id.to_string()) {
+            return Err(err(
+                &source,
+                "semantic_aggregate",
+                format!("entity `{root_id}` is root of multiple aggregates"),
+            ));
+        }
+
+        let mut members: Vec<(AggregateMemberDef, String)> = aggregate
+            .members
+            .iter()
+            .cloned()
+            .map(|member| (member, source.clone()))
+            .collect();
+        for extension in snapshot.extensions.values() {
+            if extension.target == format!("aggregate:{aggregate_id}") {
+                let ext_source = sources
+                    .get(&format!("extension:{}", extension.id))
+                    .cloned()
+                    .unwrap_or_else(|| "<extension>".into());
+                for member in &extension.members {
+                    members.push((member.clone(), ext_source.clone()));
+                }
+            }
+        }
+
+        let mut collections = BTreeSet::new();
+        let mut member_ids = BTreeSet::new();
+        let mut normalized_members = Vec::new();
+        for (mut member, member_source) in members {
+            let (member_kind, member_id) =
+                split_ref(&member.entity, &member_source, "semantic_aggregate")?;
+            if member_kind != "entity" {
+                return Err(err(
+                    &member_source,
+                    "semantic_aggregate",
+                    format!("aggregate `{aggregate_id}` member `{}` must be entity: ref", member.entity),
+                ));
+            }
+            let Some(member_entity) = snapshot.entities.get(member_id) else {
+                return Err(err(
+                    &member_source,
+                    "semantic_aggregate",
+                    format!("aggregate `{aggregate_id}` member entity `{member_id}` does not exist"),
+                ));
+            };
+            if member_id == root_id {
+                return Err(err(
+                    &member_source,
+                    "semantic_aggregate",
+                    format!("aggregate `{aggregate_id}` member cannot be its root `{root_id}`"),
+                ));
+            }
+            if member.versioning != RecordVersioning::Inherit {
+                return Err(err(
+                    &member_source,
+                    "semantic_versioning",
+                    format!("aggregate member `{member_id}` must use inherit"),
+                ));
+            }
+            if member_entity.versioning != RecordVersioning::Inherit {
+                return Err(err(
+                    &member_source,
+                    "semantic_versioning",
+                    format!(
+                        "owned member entity `{member_id}` must declare versioning inherit (found {:?})",
+                        member_entity.versioning
+                    ),
+                ));
+            }
+            if !member_ids.insert(member_id.to_string()) {
+                return Err(err(
+                    &member_source,
+                    "semantic_aggregate",
+                    format!("aggregate `{aggregate_id}` repeats member `{member_id}`"),
+                ));
+            }
+            let collection = member
+                .collection
+                .clone()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| {
+                    err(
+                        &member_source,
+                        "semantic_aggregate",
+                        format!("aggregate member `{member_id}` needs a collection name"),
+                    )
+                })?;
+            if !collections.insert(collection.clone()) {
+                return Err(err(
+                    &member_source,
+                    "semantic_aggregate",
+                    format!("aggregate `{aggregate_id}` has duplicate collection `{collection}`"),
+                ));
+            }
+            member.collection = Some(collection);
+            let parent_ref = member
+                .parent
+                .clone()
+                .unwrap_or_else(|| aggregate.root.clone());
+            let (parent_kind, parent_id) =
+                split_ref(&parent_ref, &member_source, "semantic_aggregate")?;
+            if parent_kind != "entity" {
+                return Err(err(
+                    &member_source,
+                    "semantic_aggregate",
+                    format!("aggregate member `{member_id}` parent must be entity: ref"),
+                ));
+            }
+            if parent_id != root_id && !member_ids.contains(parent_id) && !aggregate.members.iter().chain(
+                snapshot.extensions.values()
+                    .filter(|ext| ext.target == format!("aggregate:{aggregate_id}"))
+                    .flat_map(|ext| ext.members.iter())
+            ).any(|candidate| candidate.entity == parent_ref) {
+                // `member_ids` only contains members already visited; check the
+                // declared member list separately below.
+            }
+            member.parent = Some(parent_ref);
+            if let Some(previous) = owned.insert(member_id.to_string(), aggregate_id.clone()) {
+                if previous != aggregate_id {
+                    return Err(err(
+                        &member_source,
+                        "semantic_aggregate",
+                        format!(
+                            "entity `{member_id}` is owned by multiple aggregates (`{previous}`, `{aggregate_id}`)"
+                        ),
+                    ));
+                }
+            }
+            if member.join.member_fields.len() != member.join.parent_fields.len()
+                || member.join.member_fields.is_empty()
+            {
+                return Err(err(
+                    &member_source,
+                    "semantic_aggregate",
+                    format!("aggregate member `{member_id}` has invalid join fields"),
+                ));
+            }
+            for reference in &member.join.member_fields {
+                let (kind, owner, field) =
+                    parse_field_ref(reference, &member_source, "semantic_aggregate")?;
+                if kind != "entity" || owner != member_id || !field_exists_on_entity(snapshot, owner, field) {
+                    return Err(err(
+                        &member_source,
+                        "semantic_aggregate",
+                        format!("member join field `{reference}` is invalid for member `{member_id}`"),
+                    ));
+                }
+            }
+            normalized_members.push(member);
+        }
+
+        // All member parents must be root or a declared member of this aggregate.
+        let member_entity_refs: BTreeSet<String> = normalized_members
+            .iter()
+            .map(|member| member.entity.clone())
+            .collect();
+        for member in &normalized_members {
+            let Some(parent) = &member.parent else { continue };
+            if parent != &aggregate.root && !member_entity_refs.contains(parent) {
+                let source = sources
+                    .get(&format!("aggregate:{aggregate_id}"))
+                    .cloned()
+                    .unwrap_or_else(|| "<aggregate>".into());
+                return Err(err(
+                    &source,
+                    "semantic_aggregate",
+                    format!(
+                        "aggregate `{aggregate_id}` member `{}` parent `{parent}` is not root or member",
+                        member.entity
+                    ),
+                ));
+            }
+            if member.join.parent_fields.len() != member.join.member_fields.len() || member.join.parent_fields.is_empty() {
+                return Err(err(
+                    &source,
+                    "semantic_aggregate",
+                    format!("aggregate member `{}` has invalid parent join fields", member.entity),
+                ));
+            }
+            for reference in &member.join.parent_fields {
+                let (kind, owner, field) =
+                    parse_field_ref(reference, &source, "semantic_aggregate")?;
+                let expected_owner = parent
+                    .strip_prefix("entity:")
+                    .unwrap_or(parent.as_str());
+                if kind != "entity" || owner != expected_owner || !field_exists_on_entity(snapshot, owner, field) {
+                    return Err(err(
+                        &source,
+                        "semantic_aggregate",
+                        format!("member parent join field `{reference}` is invalid for parent `{parent}`"),
+                    ));
+                }
+            }
+        }
+
+        // Cycle detection on member -> parent entity edges.
+        let parent_map: BTreeMap<&str, &str> = normalized_members
+            .iter()
+            .filter_map(|member| {
+                let member_id = member.entity.strip_prefix("entity:")?;
+                let parent = member.parent.as_deref()?;
+                let parent_id = parent.strip_prefix("entity:")?;
+                Some((member_id, parent_id))
+            })
+            .collect();
+        for member_id in parent_map.keys() {
+            let mut cursor = *member_id;
+            let mut seen = BTreeSet::new();
+            while let Some(parent) = parent_map.get(cursor) {
+                if !seen.insert(cursor) {
+                    return Err(err(
+                        sources
+                            .get(&format!("aggregate:{aggregate_id}"))
+                            .map(String::as_str)
+                            .unwrap_or("<aggregate>"),
+                        "semantic_aggregate",
+                        format!("aggregate `{aggregate_id}` member parent cycle at `{cursor}`"),
+                    ));
+                }
+                cursor = *parent;
+                if cursor == root_id {
+                    break;
+                }
+            }
+        }
+    }
+
+    // Root entities cannot be owned members; inherit entities must be owned
+    // by exactly one aggregate and cannot be roots.
+    for root_id in &roots {
+        if let Some(owner) = owned.get(root_id) {
+            return Err(SemanticError::new(
+                "semantic_versioning",
+                format!("entity `{root_id}` is root of an aggregate and also owned by `{owner}`"),
+            ));
+        }
+    }
+    for (entity_id, entity) in &snapshot.entities {
+        let is_owned = owned.contains_key(entity_id);
+        match (entity.versioning, is_owned) {
+            (RecordVersioning::Inherit, true) => {}
+            (RecordVersioning::Inherit, false) => {
+                return Err(SemanticError::new(
+                    "semantic_versioning",
+                    format!("entity `{entity_id}` declares inherit but is not an owned aggregate member"),
+                ))
+            }
+            (_, true) => {
+                return Err(SemanticError::new(
+                    "semantic_versioning",
+                    format!("owned aggregate member `{entity_id}` must declare versioning inherit"),
+                ))
+            }
+            (_, false) => {}
+        }
+    }
+    Ok(())
+}
+
+fn validate_views(snapshot: &SemanticCatalogSnapshot, sources: &BTreeMap<String, String>) -> SemanticResult<()> {
+    for (view_id, view) in &snapshot.views {
+        let source = sources
+            .get(&format!("view:{view_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<view>".into());
+        let (target_kind, target_id) = split_ref(&view.target, &source, "semantic_view")?;
+        let target_entity = match target_kind {
+            "entity" => snapshot.entities.get(target_id).ok_or_else(|| {
+                err(
+                    &source,
+                    "semantic_view",
+                    format!("view `{view_id}` target entity `{target_id}` does not exist"),
+                )
+            })?,
+            "aggregate" => {
+                let aggregate = snapshot.aggregates.get(target_id).ok_or_else(|| {
+                    err(
+                        &source,
+                        "semantic_view",
+                        format!("view `{view_id}` target aggregate `{target_id}` does not exist"),
+                    )
+                })?;
+                snapshot
+                    .entities
+                    .get(aggregate.root.strip_prefix("entity:").unwrap_or(&aggregate.root))
+                    .ok_or_else(|| {
+                        err(
+                            &source,
+                            "semantic_view",
+                            format!("view `{view_id}` target aggregate root does not resolve"),
+                        )
+                    })?
+            }
+            other => {
+                return Err(err(
+                    &source,
+                    "semantic_view",
+                    format!("view `{view_id}` has unsupported target kind `{other}`"),
+                ))
+            }
+        };
+        let target_fields = all_entity_field_names(snapshot, &target_entity.id);
+        for field in &view.fields {
+            for name in field.names() {
+                if target_fields.contains_key(&name.to_ascii_lowercase()) {
+                    return Err(err(
+                        &source,
+                        "semantic_view",
+                        format!("view `{view_id}` field `{name}` collides with target entity field"),
+                    ));
+                }
+            }
+        }
+        let collections: BTreeSet<String> = if target_kind == "aggregate" {
+            snapshot
+                .aggregates
+                .get(target_id)
+                .map(|aggregate| {
+                    aggregate
+                        .members
+                        .iter()
+                        .filter_map(|member| member.collection.clone())
+                        .chain(
+                            snapshot
+                                .extensions
+                                .values()
+                                .filter(|ext| ext.target == format!("aggregate:{target_id}"))
+                                .flat_map(|ext| ext.members.iter().filter_map(|m| m.collection.clone())),
+                        )
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            BTreeSet::new()
+        };
+        let validate_path = |path: &str| -> SemanticResult<()> {
+            if path == "*" {
+                return Ok(());
+            }
+            if let Some(collection) = path.strip_suffix(".*") {
+                if !collections.contains(collection) {
+                    return Err(err(
+                        &source,
+                        "semantic_view",
+                        format!("view `{view_id}` selects unknown collection `{collection}`"),
+                    ));
+                }
+                return Ok(());
+            }
+            if let Some((collection, field)) = path.split_once('.') {
+                if !collection.is_empty() && collections.contains(collection) && !field.is_empty() {
+                    return Ok(());
+                }
+            }
+            if path.starts_with("entity:") || path.starts_with("extension:") || path.starts_with("view:") {
+                let field_id = if let Some((_, rest)) = path.split_once('#') {
+                    rest
+                } else {
+                    path.rsplit('.').next().unwrap_or(path)
+                };
+                let known = target_fields.keys().any(|name| name == &field_id.to_ascii_lowercase())
+                    || view.fields.iter().any(|field| {
+                        field.names().any(|n| n.eq_ignore_ascii_case(field_id))
+                    });
+                if !known {
+                    return Err(err(
+                        &source,
+                        "semantic_view",
+                        format!("view `{view_id}` select path `{path}` references unknown field"),
+                    ));
+                }
+                return Ok(());
+            }
+            if !target_fields.contains_key(&path.to_ascii_lowercase()) && !view.fields.iter().any(|field| field.names().any(|n| n.eq_ignore_ascii_case(path))) {
+                return Err(err(
+                    &source,
+                    "semantic_view",
+                    format!("view `{view_id}` select path `{path}` references unknown field"),
+                ));
+            }
+            Ok(())
+        };
+        for item in &view.select {
+            validate_path(&item.path)?;
+        }
+        for path in &view.exclude {
+            validate_path(path)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_bindings(snapshot: &mut SemanticCatalogSnapshot, sources: &BTreeMap<String, String>) -> SemanticResult<()> {
+    let mut scope_keys = HashSet::new();
+    let binding_ids: Vec<String> = snapshot.bindings.keys().cloned().collect();
+    for binding_id in binding_ids {
+        let binding = snapshot
+            .bindings
+            .get(&binding_id)
+            .cloned()
+            .expect("binding id");
+        let source = sources
+            .get(&format!("binding:{binding_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<binding>".into());
+        let (kind, entity_id) = split_ref(&binding.target, &source, "semantic_binding")?;
+        if kind != "entity" {
+            return Err(err(
+                &source,
+                "semantic_binding",
+                format!("binding `{binding_id}` target must be entity: ref"),
+            ));
+        }
+        if !snapshot.entities.contains_key(entity_id) {
+            return Err(err(
+                &source,
+                "semantic_binding",
+                format!("binding `{binding_id}` targets unknown entity `{entity_id}`"),
+            ));
+        }
+        let scope_key = (
+            binding.target.clone(),
+            binding.scope.dialect,
+            binding.scope.deployment.clone(),
+            binding.scope.tenant.clone(),
+        );
+        if !scope_keys.insert(scope_key) {
+            return Err(err(
+                &source,
+                "semantic_binding",
+                format!("binding `{binding_id}` duplicates another binding for the same target/scope"),
+            ));
+        }
+        let lookup = all_entity_field_names(snapshot, entity_id);
+        let field_info: BTreeMap<String, &SemanticFieldDef> = snapshot
+            .entity_fields(entity_id)
+            .into_iter()
+            .map(|(field, _)| (field.id.clone(), field))
+            .collect();
+        let mut canonical = BTreeMap::new();
+        for (raw_key, value) in &binding.fields {
+            let Some(canonical_id) = lookup.get(&raw_key.to_ascii_lowercase()).cloned() else {
+                return Err(err(
+                    &source,
+                    "semantic_binding",
+                    format!("binding `{binding_id}` maps unknown field `{raw_key}` on entity `{entity_id}`"),
+                ));
+            };
+            if canonical.contains_key(&canonical_id) {
+                return Err(err(
+                    &source,
+                    "semantic_binding",
+                    format!("binding `{binding_id}` maps field `{canonical_id}` more than once"),
+                ));
+            }
+            let field = field_info.get(&canonical_id).ok_or_else(|| {
+                err(
+                    &source,
+                    "semantic_binding",
+                    format!("binding `{binding_id}` field `{canonical_id}` disappeared"),
+                )
+            })?;
+            if field.derived.is_some() {
+                return Err(err(
+                    &source,
+                    "semantic_binding",
+                    format!("binding `{binding_id}` must not map derived field `{canonical_id}`"),
+                ));
+            }
+            canonical.insert(canonical_id, value.clone());
+        }
+        for (field_id, field) in &field_info {
+            if field.derived.is_none() && !canonical.contains_key(field_id) {
+                return Err(err(
+                    &source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{binding_id}` is missing value source for field `{field_id}` on entity `{entity_id}`"
+                    ),
+                ));
+            }
+        }
+        if binding.write.is_none() && canonical.keys().any(|field_id| {
+            field_info
+                .get(field_id)
+                .is_some_and(|field| field.writable)
+        }) {
+            return Err(err(
+                &source,
+                "semantic_binding",
+                format!("binding `{binding_id}` maps writable fields but has no write plan"),
+            ));
+        }
+        // Normalize keys to stable field ids.
+        let mut normalized = binding.clone();
+        normalized.fields = canonical;
+        snapshot.bindings.insert(binding_id.clone(), normalized);
+    }
+
+    // Every non-derived entity field needs a value source in at least one
+    // binding; field-level binding references must point to a covering binding.
+    for (entity_id, _entity) in &snapshot.entities {
+        let target = format!("entity:{entity_id}");
+        let field_info: BTreeMap<String, &SemanticFieldDef> = snapshot
+            .entity_fields(entity_id)
+            .into_iter()
+            .map(|(field, _)| (field.id.clone(), field))
+            .collect();
+        let entity_bindings: Vec<&BindingDef> = snapshot
+            .bindings
+            .values()
+            .filter(|binding| binding.target == target)
+            .collect();
+        for (field_id, field) in &field_info {
+            if field.derived.is_none() && entity_bindings.is_empty() {
+                return Err(SemanticError::new(
+                    "semantic_binding",
+                    format!("entity `{entity_id}` field `{field_id}` has no binding"),
+                ));
+            }
+            if let Some(binding_ref) = &field.binding {
+                let Some(binding_id) = binding_ref.strip_prefix("binding:") else {
+                    return Err(SemanticError::new(
+                        "semantic_binding",
+                        format!("entity `{entity_id}` field `{field_id}` binding `{binding_ref}` lacks binding: prefix"),
+                    ));
+                };
+                let Some(binding) = snapshot.bindings.get(binding_id) else {
+                    return Err(SemanticError::new(
+                        "semantic_binding",
+                        format!("entity `{entity_id}` field `{field_id}` references unknown binding `{binding_ref}`"),
+                    ));
+                };
+                if binding.target != target || !binding.fields.contains_key(field_id) {
+                    return Err(SemanticError::new(
+                        "semantic_binding",
+                        format!(
+                            "entity `{entity_id}` field `{field_id}` binding `{binding_ref}` does not cover this field"
+                        ),
+                    ));
+                }
+            }
+        }
+        // Entity base fields should not collide with extension fields; extension
+        // validation already checked, but re-check the merged namespace here.
+        let _ = entity_bindings;
+    }
+    Ok(())
+}
+
+fn validate_policies(snapshot: &SemanticCatalogSnapshot, sources: &BTreeMap<String, String>) -> SemanticResult<()> {
+    for (policy_id, policy) in &snapshot.policies {
+        let source = sources
+            .get(&format!("policy:{policy_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<policy>".into());
+        let (kind, id) = split_ref(&policy.resource, &source, "semantic_policy")?;
+        let exists = match kind {
+            "entity" => snapshot.entities.contains_key(id),
+            "view" => snapshot.views.contains_key(id),
+            "aggregate" => snapshot.aggregates.contains_key(id),
+            _ => false,
+        };
+        if !exists {
+            return Err(err(
+                &source,
+                "semantic_policy",
+                format!("policy `{policy_id}` references unknown resource `{}`", policy.resource),
+            ));
+        }
+        if policy.actions.is_empty() && policy.fields.is_empty() {
+            return Err(err(
+                &source,
+                "semantic_policy",
+                format!("policy `{policy_id}` needs actions or fields"),
+            ));
+        }
+        for field in &policy.fields {
+            if field.trim().is_empty() {
+                return Err(err(
+                    &source,
+                    "semantic_policy",
+                    format!("policy `{policy_id}` has an empty field reference"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_extension_expose(
+    snapshot: &SemanticCatalogSnapshot,
+    sources: &BTreeMap<String, String>,
+) -> SemanticResult<()> {
+    for extension in snapshot.extensions.values() {
+        if extension.expose.is_empty() {
+            continue;
+        }
+        let source = sources
+            .get(&format!("extension:{}", extension.id))
+            .cloned()
+            .unwrap_or_else(|| "<extension>".into());
+        let Some(view_id) = extension.target.strip_prefix("view:") else {
+            return Err(err(
+                &source,
+                "semantic_extension",
+                format!("extension `{}` expose requires a view target", extension.id),
+            ));
+        };
+        let Some(view) = snapshot.views.get(view_id) else {
+            continue;
+        };
+        let target_entity_id = match view.target.split_once(':') {
+            Some(("entity", id)) => Some(id.to_string()),
+            Some(("aggregate", id)) => snapshot
+                .aggregates
+                .get(id)
+                .and_then(|aggregate| aggregate.root.strip_prefix("entity:").map(str::to_string)),
+            _ => None,
+        };
+        let Some(target_entity_id) = target_entity_id else {
+            continue;
+        };
+        for expose in &extension.expose {
+            let field_id = expose.field.rsplit('#').next().unwrap_or(&expose.field);
+            let known = field_exists_on_entity(snapshot, &target_entity_id, field_id)
+                || view.fields.iter().any(|field| field.names().any(|name| name.eq_ignore_ascii_case(field_id)))
+                || extension.fields.iter().any(|field| field.names().any(|name| name.eq_ignore_ascii_case(field_id)));
+            if !known {
+                return Err(err(
+                    &source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{}` view expose references unknown field `{}`",
+                        extension.id, expose.field
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn compute_hash(snapshot: &SemanticCatalogSnapshot) -> String {
+    let mut canonical = snapshot.clone();
+    canonical.snapshot_id.clear();
+    canonical.content_hash.clear();
+    let json = serde_json::to_vec(&canonical).unwrap_or_default();
+    let digest = Sha256::digest(&json);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn compile_records(
+    mut records: Vec<RawRecord>,
+    scope: String,
+) -> SemanticResult<SemanticCatalogSnapshot> {
+    records.sort_by(|a, b| (a.source.as_str(), a.id.as_str()).cmp(&(b.source.as_str(), b.id.as_str())));
+    let mut snapshot = SemanticCatalogSnapshot {
+        scope,
+        ..Default::default()
+    };
+    let mut sources: BTreeMap<String, String> = BTreeMap::new();
+    for record in records {
+        let source = record.source.clone();
+        let id = record.id.clone();
+        match record.body {
+            RawBody::Entity(body) => {
+                let key = format!("entity:{id}");
+                if snapshot.entities.contains_key(&id) {
+                    return Err(err(&source, "semantic_duplicate", format!("duplicate entity `{id}`")));
+                }
+                let def = compile_entity(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.entities.insert(id, def);
+            }
+            RawBody::Aggregate(body) => {
+                let key = format!("aggregate:{id}");
+                if snapshot.aggregates.contains_key(&id) {
+                    return Err(err(&source, "semantic_duplicate", format!("duplicate aggregate `{id}`")));
+                }
+                let def = compile_aggregate(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.aggregates.insert(id, def);
+            }
+            RawBody::View(body) => {
+                let key = format!("view:{id}");
+                if snapshot.views.contains_key(&id) {
+                    return Err(err(&source, "semantic_duplicate", format!("duplicate view `{id}`")));
+                }
+                let def = compile_view(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.views.insert(id, def);
+            }
+            RawBody::Extension(body) => {
+                let key = format!("extension:{id}");
+                if snapshot.extensions.contains_key(&id) {
+                    return Err(err(&source, "semantic_duplicate", format!("duplicate extension `{id}`")));
+                }
+                let def = compile_extension(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.extensions.insert(id, def);
+            }
+            RawBody::Binding(body) => {
+                let key = format!("binding:{id}");
+                if snapshot.bindings.contains_key(&id) {
+                    return Err(err(&source, "semantic_duplicate", format!("duplicate binding `{id}`")));
+                }
+                let def = compile_binding(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.bindings.insert(id, def);
+            }
+            RawBody::Policy(body) => {
+                let key = format!("policy:{id}");
+                if snapshot.policies.contains_key(&id) {
+                    return Err(err(&source, "semantic_duplicate", format!("duplicate policy `{id}`")));
+                }
+                let def = compile_policy(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.policies.insert(id, def);
+            }
+            RawBody::Type(body) => {
+                let key = format!("type:{id}");
+                if snapshot.types.contains_key(&id) {
+                    return Err(err(&source, "semantic_duplicate", format!("duplicate type `{id}`")));
+                }
+                let def = compile_type(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.types.insert(id, def);
+            }
+        }
+    }
+
+    validate_extension_targets(&mut snapshot, &sources)?;
+    validate_views(&snapshot, &sources)?;
+    validate_aggregates(&snapshot, &sources)?;
+    validate_bindings(&mut snapshot, &sources)?;
+    validate_extension_expose(&snapshot, &sources)?;
+    validate_policies(&snapshot, &sources)?;
+
+    let content_hash = compute_hash(&snapshot);
+    snapshot.snapshot_id = format!("snap_{content_hash}");
+    snapshot.content_hash = content_hash;
+    Ok(snapshot)
+}

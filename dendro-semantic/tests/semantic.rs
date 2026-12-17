@@ -1,0 +1,761 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use dendro_ir::channel::Dialect;
+use dendro_ir::semantic::{
+    RecordVersioning, ResolvedColumnKind, SemanticObjectKind, SemanticProvider,
+};
+use dendro_semantic::{
+    activation_statement, build_publish_plan, compile_directory, ensure_schema_statements,
+    plan_directory_sync, InMemorySemanticProvider, MetaPublishPlan, SemanticSqlExecutor, SqlMetaStore,
+    SqlParam, SqlRows,
+};
+
+fn temp_dir(name: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "dendro_semantic_{name}_{}_{nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).expect("create temp dir");
+    dir
+}
+
+fn write(dir: &Path, name: &str, text: &str) {
+    fs::write(dir.join(name), text).expect("write fixture");
+}
+
+fn fixture() -> PathBuf {
+    let dir = temp_dir("compile");
+    write(
+        &dir,
+        "entity.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order
+label: Sales Order
+versioning: latest
+extensible:
+  fields: true
+  fieldPolicies: false
+  indexHints: true
+keys:
+  - fields: [id]
+    primary: true
+fields:
+  - { id: id, type: uuid, nullable: false, writable: false }
+  - { id: order_no, type: string(32), nullable: false, writable: false }
+  - { id: subtotal, type: "decimal(18,2)", nullable: false, writable: false }
+  - { id: tax, type: "decimal(18,2)", nullable: false, writable: false }
+  - { id: credit_limit, type: "decimal(18,2)", nullable: true, writable: false, sensitive: true }
+  - id: total_with_tax
+    type: "decimal(18,2)"
+    nullable: false
+    writable: false
+    derived:
+      op: add
+      args:
+        - { op: field, ref: "entity:sales.order#subtotal" }
+        - { op: field, ref: "entity:sales.order#tax" }
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order_line
+versioning: inherit
+keys:
+  - fields: [id]
+    primary: true
+fields:
+  - { id: id, type: uuid, nullable: false, writable: false }
+  - { id: order_id, type: uuid, nullable: false, writable: false }
+  - { id: line_no, type: integer, nullable: false, writable: false }
+  - { id: qty, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order_loyalty
+versioning: inherit
+keys:
+  - fields: [id]
+    primary: true
+fields:
+  - { id: id, type: uuid, nullable: false, writable: false }
+  - { id: order_id, type: uuid, nullable: false, writable: false }
+  - { id: tier, type: "enum(standard, silver, gold)", nullable: true, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Aggregate
+id: sales.order
+label: Sales Order Aggregate
+root: entity:sales.order
+extensible:
+  members: true
+members:
+  - entity: entity:sales.order_line
+    role: child
+    parent: entity:sales.order
+    ownership: owned
+    collection: lines
+    cardinality: many
+    versioning: inherit
+    join:
+      member_fields: [entity:sales.order_line#order_id]
+      parent_fields: [entity:sales.order#id]
+  - entity: entity:sales.order_loyalty
+    role: extension
+    parent: entity:sales.order
+    ownership: owned
+    collection: loyalty
+    cardinality: one
+    versioning: inherit
+    join:
+      member_fields: [entity:sales.order_loyalty#order_id]
+      parent_fields: [entity:sales.order#id]
+---
+apiVersion: dendro.semantic/v1
+kind: View
+id: sales.order.form
+label: Sales Order Form
+target: aggregate:sales.order
+select:
+  - "*"
+  - "lines.*"
+  - field: "extension:acme.esg#eco_level"
+    as: eco_level
+fields:
+  - id: line_count
+    type: integer
+    nullable: false
+    writable: false
+    derived:
+      op: count
+      input: { op: collection, ref: lines }
+persistence: inline
+extensible:
+  fields: false
+---
+apiVersion: dendro.semantic/v1
+kind: Policy
+id: finance.read_credit_limit
+resource: entity:sales.order
+fields: [entity:sales.order#credit_limit]
+actions: [read]
+effect: allow
+roles: [finance.reader]
+"#,
+    );
+    write(
+        &dir,
+        "extension.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: acme.esg
+version: "1.0.0"
+namespace: acme
+owner: ACME Industry Team
+target: entity:sales.order
+fields:
+  - id: eco_level
+    name: eco_level
+    type: string(1)
+    nullable: true
+    writable: false
+    indexHints:
+      - id: ix_sales_order_eco_level
+        fields: [entity:sales.order#eco_level]
+        unique: false
+"#,
+    );
+    write(
+        &dir,
+        "bindings.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: prod.pg.sales_order
+target: entity:sales.order
+scope:
+  dialect: pg
+relation: orders
+fields:
+  id: id
+  order_no: order_number
+  subtotal: subtotal
+  tax: tax
+  credit_limit: credit_limit
+  eco_level: extmap
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: prod.pg.sales_order_line
+target: entity:sales.order_line
+scope:
+  dialect: pg
+relation: order_lines
+fields:
+  id: id
+  order_id: order_id
+  line_no: line_no
+  qty: qty
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: prod.pg.sales_order_loyalty
+target: entity:sales.order_loyalty
+scope:
+  dialect: pg
+relation: order_loyalty
+fields:
+  id: id
+  order_id: order_id
+  tier: tier
+"#,
+    );
+    write(
+        &dir,
+        "type.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Type
+id: common.Money
+form: struct
+fields:
+  - { id: amount, type: "decimal(18,2)", nullable: false }
+  - { id: currency, type: string(3), nullable: false }
+"#,
+    );
+    dir
+}
+
+fn assert_clean(dir: &Path) {
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn compiles_directory_and_resolves_semantic_entity_binding() {
+    let dir = fixture();
+    let snapshot = compile_directory(&dir, "default").expect("compile fixture");
+    assert_eq!(snapshot.api_version, "dendro.semantic/v1");
+    assert_eq!(snapshot.scope, "default");
+    assert!(snapshot.snapshot_id.starts_with("snap_"));
+    assert_eq!(snapshot.content_hash.len(), 64);
+    assert_eq!(snapshot.entities.len(), 3);
+    assert_eq!(snapshot.aggregates.len(), 1);
+    assert_eq!(snapshot.views.len(), 1);
+    assert_eq!(snapshot.extensions.len(), 1);
+    assert_eq!(snapshot.bindings.len(), 3);
+    assert_eq!(snapshot.policies.len(), 1);
+    assert_eq!(snapshot.types.len(), 1);
+    assert_eq!(snapshot.aggregates["sales.order"].root, "entity:sales.order");
+    assert_eq!(
+        snapshot.entities["sales.order_line"].versioning,
+        RecordVersioning::Inherit
+    );
+
+    let resolved = snapshot
+        .resolve_relation("sales_order", Dialect::Pg)
+        .expect("resolve")
+        .expect("entity resolved");
+    assert_eq!(resolved.object_kind, SemanticObjectKind::Entity);
+    assert_eq!(resolved.object_id, "entity:sales.order");
+    assert_eq!(resolved.physical_relation.name, "orders");
+    assert_eq!(resolved.binding_id.as_deref(), Some("prod.pg.sales_order"));
+    assert_eq!(resolved.versioning, RecordVersioning::Latest);
+
+    let order_no = resolved.column("order_no").expect("base field");
+    assert_eq!(order_no.kind, ResolvedColumnKind::Base);
+    assert_eq!(order_no.physical_column.as_deref(), Some("order_number"));
+
+    let eco = resolved.column("eco_level").expect("extension field");
+    assert_eq!(eco.kind, ResolvedColumnKind::Extension);
+    assert_eq!(eco.extension_id.as_deref(), Some("acme.esg"));
+    assert_eq!(eco.physical_column.as_deref(), Some("extmap"));
+
+    let derived = resolved.column("total_with_tax").expect("derived field");
+    assert_eq!(derived.kind, ResolvedColumnKind::Derived);
+    assert_eq!(derived.physical_column, None);
+
+    let provider = InMemorySemanticProvider::new(snapshot.clone());
+    let via_provider = provider
+        .resolve_relation("sales_order", Dialect::Pg)
+        .unwrap()
+        .unwrap();
+    assert_eq!(via_provider.snapshot_id, snapshot.snapshot_id);
+    assert_eq!(provider.epoch(), 1);
+    assert_clean(&dir);
+}
+
+#[test]
+fn rejects_raw_sql_expressions_and_extension_conflicts() {
+    // Raw SQL string in an expression slot must fail closed.
+    let dir = temp_dir("raw_sql");
+    write(
+        &dir,
+        "entity.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - id: id
+    type: integer
+    writable: false
+  - id: x
+    type: integer
+    writable: false
+    derived: "SELECT 1"
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("raw SQL must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert_clean(&dir);
+
+    // Extension on a non-extensible entity must fail.
+    let dir = temp_dir("not_extensible");
+    write(
+        &dir,
+        "entity.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields: { id: id }
+---
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: ext.one
+version: "1"
+target: entity:t
+fields:
+  - { id: extra, type: string, writable: false }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("closed target must fail");
+    assert_eq!(err.code, "semantic_extension");
+    assert_clean(&dir);
+
+    // Duplicate exposed field name after extension must fail.
+    let dir = temp_dir("conflict");
+    write(
+        &dir,
+        "entity.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+extensible: { fields: true }
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields: { id: id }
+---
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: ext.one
+version: "1"
+target: entity:t
+fields:
+  - { id: id, type: integer, writable: false }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("conflict must fail");
+    assert_eq!(err.code, "semantic_extension");
+    assert_clean(&dir);
+}
+
+#[test]
+fn rejects_inherit_outside_owned_member_and_root_inherit() {
+    let dir = temp_dir("inherit");
+    write(
+        &dir,
+        "entity.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: orphan
+versioning: inherit
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:orphan
+relation: orphan_phys
+fields: { id: id }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("orphan inherit must fail");
+    assert_eq!(err.code, "semantic_versioning");
+    assert_clean(&dir);
+}
+
+#[test]
+fn build_publish_plan_writes_versioned_meta_rows_and_active_pointer() {
+    let dir = fixture();
+    let (snapshot, plan) = plan_directory_sync(
+        &dir,
+        "default",
+        Dialect::Pg,
+        true,
+        7,
+        "2026-12-18T00:00:00Z",
+    )
+    .expect("plan");
+    assert_eq!(plan.snapshot_id, snapshot.snapshot_id);
+    assert_eq!(plan.content_hash, snapshot.content_hash);
+    assert!(!plan.statements.is_empty());
+    assert!(plan.statements[0].sql.contains("INSERT INTO dendro_semantic_snapshot"));
+    assert!(
+        plan.statements
+            .iter()
+            .any(|stmt| stmt.sql.contains("INSERT INTO dendro_semantic_entity"))
+    );
+    assert!(plan.statements.iter().any(|stmt| {
+        stmt.sql.contains("INSERT INTO dendro_semantic_field")
+            && stmt.params.iter().any(|param| matches!(param, SqlParam::Text(v) if v == "extension"))
+    }));
+    assert!(plan
+        .statements
+        .iter()
+        .any(|stmt| stmt.sql.contains("INSERT INTO dendro_semantic_aggregate_member")));
+    assert!(plan
+        .statements
+        .iter()
+        .any(|stmt| stmt.sql.contains("INSERT INTO dendro_semantic_policy_field")));
+    let last = plan.statements.last().unwrap();
+    assert!(last.sql.contains("ON CONFLICT (scope) DO UPDATE"));
+    assert!(last.sql.contains("$1"));
+    assert_eq!(
+        last.params,
+        vec![
+            SqlParam::Text("default".into()),
+            SqlParam::Text(snapshot.snapshot_id.clone()),
+            SqlParam::Int(7),
+            SqlParam::Text("2026-12-18T00:00:00Z".into()),
+        ]
+    );
+
+    let mysql_activation =
+        activation_statement(Dialect::Mysql, "default", "snap_x", 3, "2026-12-18T00:00:00Z");
+    assert!(mysql_activation.sql.contains("ON DUPLICATE KEY UPDATE"));
+    assert!(mysql_activation.sql.contains('?'));
+    let ddl = ensure_schema_statements();
+    assert!(ddl.len() >= 10);
+    assert!(ddl
+        .iter()
+        .all(|statement| statement.sql.starts_with("CREATE TABLE IF NOT EXISTS")));
+    assert_clean(&dir);
+}
+
+#[derive(Default)]
+struct MockMetaDb {
+    snapshots: std::collections::BTreeMap<String, (String, String, String)>, // id -> (scope, hash, document)
+    active: std::collections::BTreeMap<String, (String, i64)>,
+    executed: usize,
+}
+
+impl SemanticSqlExecutor for MockMetaDb {
+    fn execute(&mut self, sql: &str, params: &[SqlParam]) -> dendro_semantic::SemanticResult<u64> {
+        self.executed += 1;
+        if sql.starts_with("CREATE TABLE") {
+            return Ok(0);
+        }
+        if sql.contains("INSERT INTO dendro_semantic_snapshot") {
+            let text = |index: usize| match &params[index] {
+                SqlParam::Text(value) => value.clone(),
+                _ => String::new(),
+            };
+            self.snapshots
+                .insert(text(0), (text(1), text(2), text(5)));
+            return Ok(1);
+        }
+        if sql.contains("INSERT INTO dendro_semantic_active") {
+            let scope = match &params[0] {
+                SqlParam::Text(v) => v.clone(),
+                _ => String::new(),
+            };
+            let snapshot = match &params[1] {
+                SqlParam::Text(v) => v.clone(),
+                _ => String::new(),
+            };
+            let epoch = match &params[2] {
+                SqlParam::Int(v) => *v,
+                _ => 0,
+            };
+            self.active.insert(scope, (snapshot, epoch));
+            return Ok(1);
+        }
+        Ok(1)
+    }
+
+    fn query(&mut self, sql: &str, params: &[SqlParam]) -> dendro_semantic::SemanticResult<SqlRows> {
+        let text = |index: usize| match params.get(index) {
+            Some(SqlParam::Text(value)) => value.as_str(),
+            _ => "",
+        };
+        if sql.contains("SELECT content_hash FROM dendro_semantic_snapshot WHERE snapshot_id") {
+            let id = text(0);
+            let rows = self
+                .snapshots
+                .get(id)
+                .map(|(_, hash, _)| vec![vec![Some(hash.clone())]])
+                .unwrap_or_default();
+            return Ok(SqlRows {
+                columns: vec!["content_hash".into()],
+                rows,
+            });
+        }
+        if sql.contains("SELECT snapshot_id, epoch FROM dendro_semantic_active WHERE scope") {
+            let scope = text(0);
+            let rows = self
+                .active
+                .get(scope)
+                .map(|(id, epoch)| vec![vec![Some(id.clone()), Some(epoch.to_string())]])
+                .unwrap_or_default();
+            return Ok(SqlRows {
+                columns: vec!["snapshot_id".into(), "epoch".into()],
+                rows,
+            });
+        }
+        if sql.contains("JOIN dendro_semantic_active") && sql.contains("WHERE a.scope") {
+            let scope = text(0);
+            let rows = self
+                .active
+                .get(scope)
+                .and_then(|(id, _)| self.snapshots.get(id))
+                .and_then(|(scope, hash, doc)| self.active.get(scope).map(|(id, _)| (id, hash, doc)))
+                .map(|(id, hash, doc)| {
+                    vec![vec![
+                        Some(id.clone()),
+                        Some(hash.clone()),
+                        Some(doc.clone()),
+                    ]]
+                })
+                .unwrap_or_default();
+            return Ok(SqlRows {
+                columns: vec!["snapshot_id".into(), "content_hash".into(), "document".into()],
+                rows,
+            });
+        }
+        Ok(SqlRows::default())
+    }
+}
+
+#[test]
+fn syncs_directory_into_database_and_loads_active_snapshot() {
+    let dir = fixture();
+    let mut db = MockMetaDb::default();
+    let store = SqlMetaStore::new(Dialect::Pg);
+    let (snapshot, inserted) = store
+        .sync_directory(
+            &mut db,
+            &dir,
+            "default",
+            true,
+            "2026-12-18T00:00:00Z",
+        )
+        .expect("sync directory");
+    assert!(inserted);
+    assert!(db.executed > 10);
+    let active = store
+        .load_active_snapshot(&mut db, "default")
+        .expect("load active")
+        .expect("active snapshot exists");
+    assert_eq!(active.snapshot_id, snapshot.snapshot_id);
+    assert_eq!(active.content_hash, snapshot.content_hash);
+    assert_eq!(active.entities.len(), 3);
+
+    // Re-sync of the same content-addressed snapshot is idempotent.
+    let (_, inserted_again) = store
+        .sync_directory(&mut db, &dir, "default", true, "2026-12-18T00:00:01Z")
+        .expect("resync");
+    assert!(!inserted_again);
+    let active_record = store
+        .active_record(&mut db, "default")
+        .expect("active record")
+        .expect("active exists");
+    assert_eq!(active_record.snapshot_id, snapshot.snapshot_id);
+    assert_eq!(active_record.epoch, 1);
+    assert_clean(&dir);
+}
+
+#[test]
+fn empty_plan_is_typed_and_snapshot_compiles_deterministically() {
+    let dir = fixture();
+    let first = compile_directory(&dir, "default").unwrap();
+    let second = compile_directory(&dir, "default").unwrap();
+    assert_eq!(first.snapshot_id, second.snapshot_id);
+    assert_eq!(first.content_hash, second.content_hash);
+    let plan: MetaPublishPlan =
+        build_publish_plan(&first, Dialect::Sqlite, false, 0, "never").unwrap();
+    assert!(!plan.statements.iter().any(|statement| statement
+        .sql
+        .contains("INSERT INTO dendro_semantic_active")));
+    assert_clean(&dir);
+}
+
+#[test]
+fn extension_adds_aggregate_member_and_view_field() {
+    let dir = temp_dir("extensions");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: uuid, nullable: false, writable: false }
+  - { id: order_no, type: string(32), nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: acme.esg.order_esg
+versioning: inherit
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: uuid, nullable: false, writable: false }
+  - { id: order_id, type: uuid, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Aggregate
+id: sales.order
+root: entity:sales.order
+extensible: { members: true }
+---
+apiVersion: dendro.semantic/v1
+kind: View
+id: sales.order.form
+target: entity:sales.order
+select: ["*"]
+extensible: { fields: true }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: pg.sales_order
+target: entity:sales.order
+scope: { dialect: pg }
+relation: orders
+fields: { id: id, order_no: order_number }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: pg.order_esg
+target: entity:acme.esg.order_esg
+scope: { dialect: pg }
+relation: order_esg
+fields: { id: id, order_id: order_id }
+---
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: acme.esg.agg
+version: "1.0"
+target: aggregate:sales.order
+members:
+  - entity: entity:acme.esg.order_esg
+    role: extension
+    parent: entity:sales.order
+    ownership: owned
+    collection: esg
+    cardinality: one
+    versioning: inherit
+    join:
+      member_fields: [entity:acme.esg.order_esg#order_id]
+      parent_fields: [entity:sales.order#id]
+---
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: acme.esg.view
+version: "1.0"
+target: view:sales.order.form
+fields:
+  - id: normalized_order_no
+    type: string(32)
+    nullable: false
+    writable: false
+    derived: { op: upper, args: [{ op: field, ref: "entity:sales.order#order_no" }] }
+expose:
+  - field: entity:sales.order#order_no
+    alias: order_code
+"#,
+    );
+    let snapshot = compile_directory(&dir, "default").expect("extensions compile");
+    let plan = build_publish_plan(&snapshot, Dialect::Pg, false, 0, "never").expect("plan");
+    assert!(plan.statements.iter().any(|statement| {
+        statement.sql.contains("INSERT INTO dendro_semantic_aggregate_member")
+            && statement
+                .params
+                .iter()
+                .any(|param| matches!(param, SqlParam::Text(value) if value == "acme.esg.agg"))
+    }));
+    assert_eq!(snapshot.extensions["acme.esg.agg"].members.len(), 1);
+    assert_eq!(snapshot.extensions["acme.esg.view"].fields.len(), 1);
+    assert_eq!(snapshot.extensions["acme.esg.view"].expose.len(), 1);
+    assert_clean(&dir);
+}
+
+#[test]
+fn writable_field_requires_binding_write_plan() {
+    let dir = temp_dir("write_plan");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: value, type: string, nullable: true, writable: true }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields: { id: id, value: value }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("missing write plan must fail");
+    assert_eq!(err.code, "semantic_binding");
+    assert_clean(&dir);
+}

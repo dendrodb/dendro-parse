@@ -1,0 +1,57 @@
+//! `dendro-semantic`: text semantic declarations -> compiled semantic IR ->
+//! versioned database meta schema.
+//!
+//! - Text configuration directories contain strict YAML/JSON declarations
+//!   (`Entity`, `Aggregate`, `View`, `Extension`, `Binding`, `Policy`, `Type`).
+//! - [`compile_directory`] parses, links, validates and content-addresses an
+//!   immutable [`dendro_ir::semantic::SemanticCatalogSnapshot`].
+//! - [`meta_store`] defines a dialect-neutral versioned meta schema and
+//!   publish/load plans executed through [`meta_store::SemanticSqlExecutor`];
+//!   syncing declarations never performs DDL against business tables.
+//! - [`provider::InMemorySemanticProvider`] implements the IR
+//!   `SemanticProvider` trait over a snapshot regardless of where the
+//!   snapshot was stored.
+
+pub mod compile;
+mod declaration;
+mod error;
+pub mod meta_store;
+pub mod provider;
+
+pub use compile::compile_directory;
+pub use error::{SemanticError, SemanticResult};
+pub use meta_store::{
+    activation_statement, build_publish_plan, ensure_schema_statements, parse_snapshot_document,
+    ActiveSnapshotRecord, MetaPublishPlan, MetaSqlStatement, SemanticSqlExecutor, SqlMetaStore,
+    SqlParam, SqlRows, META_SCHEMA_VERSION,
+};
+pub use provider::InMemorySemanticProvider;
+
+pub use dendro_ir::semantic::{
+    AggregateDef, AggregateJoin, AggregateMemberDef, BindingDef, BindingFieldDef, BindingScope,
+    Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, MemberRole, PolicyDef,
+    PolicyEffect, RecordVersioning, ResolvedSemanticColumn, SemanticCatalogSnapshot,
+    SemanticExpr, SemanticFieldDef, SemanticIndexHint, SemanticKeyDef, SemanticProvider,
+    SemanticTypeDef, SemanticTypeField, SemanticTypeForm, ViewDef, ViewPersistence,
+    ViewSelectItem, SEMANTIC_API_VERSION,
+};
+
+/// Compile a directory with an explicit scope and build a pure publish plan.
+pub fn plan_directory_sync(
+    root: impl AsRef<std::path::Path>,
+    scope: &str,
+    dialect: dendro_ir::channel::Dialect,
+    activate: bool,
+    activation_epoch: i64,
+    activated_at: &str,
+) -> SemanticResult<(SemanticCatalogSnapshot, MetaPublishPlan)> {
+    let snapshot = compile_directory(root, scope)?;
+    let plan = build_publish_plan(
+        &snapshot,
+        dialect,
+        activate,
+        activation_epoch,
+        activated_at,
+    )?;
+    Ok((snapshot, plan))
+}

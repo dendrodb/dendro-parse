@@ -1,0 +1,72 @@
+# dendro-semantic
+
+文本语义声明 → 编译语义 IR → 版本化数据库 meta schema。
+
+- **权威输入**：配置目录中的 YAML/JSON 声明（`Entity` / `Aggregate` / `View` /
+  `Extension` / `Binding` / `Policy` / `Type`）。声明是语义关系的唯一权威源；
+  `dendro_ir::semantic` 中的 Rust 类型是链接/校验后的不可变编译表示。
+- **编译**：`compile_directory(path, scope)` 严格解析（未知字段报错，拒绝 raw SQL
+  表达式）→ 链接引用 → 类型/聚合/扩展/视图/绑定校验 → 生成内容寻址的
+  `SemanticCatalogSnapshot`（`snapshot_id` + SHA-256 `content_hash`）。
+- **数据库 meta schema**：`SqlMetaStore` 提供版本化 meta 表 DDL、不可变快照行、
+  Entity/Field/Aggregate/Member/View/Extension/Binding/Policy/PolicyField/Type
+  规范化行以及 scope 激活指针；`sync_directory(executor, dir, scope, activate, ...)`
+  通过 `SemanticSqlExecutor` 执行，支持幂等重同步/原子快照发布；不修改业务表结构。
+- **解析集成**：`InMemorySemanticProvider`（或任何实现 `dendro_ir::semantic::SemanticProvider`
+  的 provider，从 DB/文件/远程加载快照）作为 `RewriteContext.semantic` 的独立 provider；
+  lowering 先查物理 `MetaProvider`，未命中时解析实体/视图，改写 `std.scan` 到绑定
+  物理 relation，并在 `std.field` 上映射/记录语义字段来源。扩展字段、列重命名、
+  schema 限定物理 relation 都走这条路径；派生字段若无物理绑定则失败关闭。
+
+## 声明示例
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order
+versioning: latest
+extensible:
+  fields: true
+fields:
+  - { id: id, type: uuid, nullable: false, writable: false }
+  - { id: order_no, type: string(32), nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: acme.esg
+version: "1.0.0"
+namespace: acme
+target: entity:sales.order
+fields:
+  - { id: eco_level, type: string(1), nullable: true, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: prod.pg.sales_order
+target: entity:sales.order
+scope: { dialect: pg }
+relation: orders
+fields:
+  id: id
+  order_no: order_number
+  eco_level: extmap
+```
+
+`RecordVersioning` 文本值：`latest | pinned | inherit`。Owned Aggregate member 的
+实体必须声明 `inherit`，聚合根实体必须是 `latest` 或 `pinned`；`Aggregate.root`
+是 Entity 引用（不存在独立 AggregateRoot 对象）。
+
+## Meta schema
+
+表前缀 `dendro_semantic_`：
+
+- `snapshot`（不可变快照文档 + hash/scope/apiVersion）
+- `active`（scope → snapshot_id / epoch / activated_at）
+- `entity` / `field`（owner_kind = entity/extension/view）
+- `aggregate` / `aggregate_member`（含 `source_extension`）
+- `view` / `extension` / `binding` / `policy` / `policy_field` / `type`
+
+`ensure_schema_statements()` 返回跨 PG/MySQL/SQLite/DuckDB 兼容的
+`CREATE TABLE IF NOT EXISTS` 语句；`activation_statement()` 按方言生成
+`ON CONFLICT` / `ON DUPLICATE KEY UPDATE` 激活指针。调用方实现
+`SemanticSqlExecutor` 对接具体连接/事务；单元测试见 `tests/semantic.rs`。

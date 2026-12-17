@@ -25,4 +25,4 @@ jobs:
           key: dendro-parse-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: dendro-parse-${{ runner.os }}-
       - name: cargo test (SQLite/PG/MySQL + corpus + fuzz)
-        run: cargo test --locked -p dendro-parse
+        run: cargo test --locked --workspace

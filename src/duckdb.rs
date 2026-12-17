@@ -20,7 +20,9 @@
 pub use crate::dialect::duckdb::{
     is_keyword_word, parse_tree, parse_tree_with_trivia, scan_comments, DialectProfile, ParseTree,
 };
-pub use crate::lowering::duckdb::{parse_duckdb_to_ssa, parse_duckdb_tree_to_ssa};
+pub use crate::lowering::duckdb::{
+    parse_duckdb_to_ssa, parse_duckdb_to_ssa_with_context, parse_duckdb_tree_to_ssa,
+};
 
 use dendro_ir::channel::Dialect as IrDialect;
 use dendro_ir::{Module, ValueId};
