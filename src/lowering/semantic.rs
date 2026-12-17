@@ -17,10 +17,10 @@ use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::semantic::{ResolvedSemanticRelation, SemanticObjectKind};
-use dendro_ir::{Attr, BlockId, Module, Operation, Type, ValueId};
+use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueId};
 use serde_json::Value;
 
-use super::channel::{expr_type, put_bool, put_len, put_str};
+use super::channel::{expr_type, plan_type, put_bool, put_len, put_str};
 
 /// Result of resolving one SQL table reference.
 #[derive(Debug, Clone)]
@@ -119,6 +119,34 @@ impl ResolvedScan {
                         format!("semantic.field.{index}.json_path"),
                         Attr::Str(json_path.clone()),
                     );
+                }
+                if let Some(join) = &column.join {
+                    attrs.insert(
+                        format!("semantic.field.{index}.join_id"),
+                        Attr::Str(join.join_id.clone()),
+                    );
+                    attrs.insert(
+                        format!("semantic.field.{index}.join_relation"),
+                        Attr::Str(physical_relation_string(&join.relation)),
+                    );
+                    attrs.insert(
+                        format!("semantic.field.{index}.join_kind"),
+                        Attr::Str(join.kind.as_str().to_string()),
+                    );
+                    attrs.insert(
+                        format!("semantic.field.{index}.join_len"),
+                        Attr::Int(join.on.len() as i64),
+                    );
+                    for (pair_index, pair) in join.on.iter().enumerate() {
+                        attrs.insert(
+                            format!("semantic.field.{index}.join.left.{pair_index}"),
+                            Attr::Str(pair.left.clone()),
+                        );
+                        attrs.insert(
+                            format!("semantic.field.{index}.join.right.{pair_index}"),
+                            Attr::Str(pair.right.clone()),
+                        );
+                    }
                 }
                 if !column.type_name.is_empty() {
                     attrs.insert(
@@ -242,6 +270,20 @@ pub(crate) fn resolve_scan(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SemanticJoinPair {
+    left: String,
+    right: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SemanticColumnJoin {
+    join_id: String,
+    relation: String,
+    kind: String,
+    on: Vec<SemanticJoinPair>,
+}
+
 #[derive(Debug, Clone)]
 struct SemanticFieldMap {
     names: Vec<String>,
@@ -249,6 +291,7 @@ struct SemanticFieldMap {
     physical: Option<String>,
     expr: Option<Value>,
     json_path: Option<String>,
+    join: Option<SemanticColumnJoin>,
     type_name: Option<String>,
 }
 
@@ -262,10 +305,13 @@ struct SemanticCollectionMap {
 
 #[derive(Debug, Clone)]
 struct SemanticScanMap {
+    scan_op_index: usize,
     qualifiers: Vec<String>,
     field_prefix: Vec<String>,
     fields: Vec<SemanticFieldMap>,
     collections: Vec<SemanticCollectionMap>,
+    join_defs: BTreeMap<String, SemanticColumnJoin>,
+    resolved_join_aliases: BTreeMap<String, String>,
 }
 
 fn attr_str<'a>(op: &'a Operation, key: &str) -> Option<&'a str> {
@@ -284,7 +330,7 @@ fn attr_int(op: &Operation, key: &str) -> Option<i64> {
 
 fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, String> {
     let mut scans = Vec::new();
-    for op in &module.ops {
+    for (scan_op_index, op) in module.ops.iter().enumerate() {
         if op.name != "std.scan" || attr_str(op, "semantic.object_id").is_none() {
             continue;
         }
@@ -337,6 +383,65 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 })?),
                 None => None,
             };
+            let join = match attr_str(op, &format!("semantic.field.{index}.join_id")) {
+                Some(join_id) => {
+                    let relation =
+                        attr_str(op, &format!("semantic.field.{index}.join_relation"))
+                            .ok_or_else(|| {
+                                format!(
+                                    "malformed semantic join metadata for field `{field_id}`: missing relation"
+                                )
+                            })?
+                            .to_string();
+                    let kind = attr_str(op, &format!("semantic.field.{index}.join_kind"))
+                        .unwrap_or("left")
+                        .to_string();
+                    if !matches!(kind.as_str(), "left" | "inner") {
+                        return Err(format!(
+                            "malformed semantic join metadata for field `{field_id}`: unsupported kind `{kind}`"
+                        ));
+                    }
+                    let pair_len = attr_int(op, &format!("semantic.field.{index}.join_len"))
+                        .unwrap_or(0)
+                        .max(0) as usize;
+                    if pair_len == 0 {
+                        return Err(format!(
+                            "malformed semantic join metadata for field `{field_id}`: empty join condition"
+                        ));
+                    }
+                    let mut on = Vec::with_capacity(pair_len);
+                    for pair_index in 0..pair_len {
+                        let left = attr_str(
+                            op,
+                            &format!("semantic.field.{index}.join.left.{pair_index}"),
+                        )
+                        .ok_or_else(|| {
+                            format!(
+                                "malformed semantic join metadata for field `{field_id}`: missing left column {pair_index}"
+                            )
+                        })?
+                        .to_string();
+                        let right = attr_str(
+                            op,
+                            &format!("semantic.field.{index}.join.right.{pair_index}"),
+                        )
+                        .ok_or_else(|| {
+                            format!(
+                                "malformed semantic join metadata for field `{field_id}`: missing right column {pair_index}"
+                            )
+                        })?
+                        .to_string();
+                        on.push(SemanticJoinPair { left, right });
+                    }
+                    Some(SemanticColumnJoin {
+                        join_id: join_id.to_string(),
+                        relation,
+                        kind,
+                        on,
+                    })
+                }
+                None => None,
+            };
             fields.push(SemanticFieldMap {
                 names,
                 field_id: field_id.to_string(),
@@ -345,6 +450,7 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 expr,
                 json_path: attr_str(op, &format!("semantic.field.{index}.json_path"))
                     .map(str::to_string),
+                join,
                 type_name: attr_str(op, &format!("semantic.field.{index}.type"))
                     .map(str::to_string),
             });
@@ -406,11 +512,29 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 parent_fields,
             });
         }
+        let mut join_defs: BTreeMap<String, SemanticColumnJoin> = BTreeMap::new();
+        for field in &fields {
+            if let Some(join) = &field.join {
+                if let Some(existing) = join_defs.get(&join.join_id) {
+                    if existing != join {
+                        return Err(format!(
+                            "conflicting semantic join metadata for join `{}`",
+                            join.join_id
+                        ));
+                    }
+                } else {
+                    join_defs.insert(join.join_id.clone(), join.clone());
+                }
+            }
+        }
         scans.push(SemanticScanMap {
+            scan_op_index,
             qualifiers,
             field_prefix,
             fields,
             collections,
+            join_defs,
+            resolved_join_aliases: BTreeMap::new(),
         });
     }
     Ok(scans)
@@ -454,15 +578,20 @@ fn mark_field_attrs(
     set_str(attrs, "semantic.physical_column", physical.to_string());
 }
 
-#[derive(Debug, Clone)]
-struct SemanticFieldTarget {
-    part_index: usize,
-    scan_index: usize,
-    field: SemanticFieldMap,
-}
-
 fn mapping_identity(field: &SemanticFieldMap) -> String {
-    if let Some(physical) = &field.physical {
+    if let Some(join) = &field.join {
+        let pairs = join
+            .on
+            .iter()
+            .map(|pair| format!("{}={}", pair.left, pair.right))
+            .collect::<Vec<_>>()
+            .join(",");
+        let path = field.json_path.as_deref().unwrap_or("");
+        format!(
+            "join:{}:{}:{}:{pairs}:{path}",
+            join.join_id, join.relation, join.kind
+        )
+    } else if let Some(physical) = &field.physical {
         if let Some(path) = &field.json_path {
             format!("json:{physical}:{path}")
         } else {
@@ -573,16 +702,16 @@ fn semantic_expr_args<'a>(
         .ok_or_else(|| format!("malformed semantic expression `{op}`: args must be an array"))
 }
 
-fn build_semantic_field_op(
+fn build_qualified_field_op(
     module: &mut Module,
     block: BlockId,
-    scan: &SemanticScanMap,
+    prefix: &[String],
     input: ValueId,
     field: &SemanticFieldMap,
     physical: &str,
 ) -> ValueId {
     let mut attrs = BTreeMap::new();
-    let mut parts = scan.field_prefix.clone();
+    let mut parts = prefix.to_vec();
     parts.push(physical.to_string());
     put_len(&mut attrs, "part_len", parts.len());
     for (index, part) in parts.iter().enumerate() {
@@ -597,6 +726,37 @@ fn build_semantic_field_op(
         expr_type(false)
     };
     add_semantic_expr_op(module, block, "std.field", vec![input], attrs, ty)
+}
+
+fn field_prefix_for_lowering(
+    scan: &SemanticScanMap,
+    field: &SemanticFieldMap,
+) -> Result<Vec<String>, String> {
+    if let Some(join) = &field.join {
+        let Some(alias) = scan.resolved_join_aliases.get(&join.join_id) else {
+            return Err(format!(
+                "semantic join `{}` for field `{}` is not resolved on the current scan",
+                join.join_id, field.field_id
+            ));
+        };
+        Ok(vec![alias.clone()])
+    } else {
+        Ok(scan.field_prefix.clone())
+    }
+}
+
+fn build_semantic_field_op(
+    module: &mut Module,
+    block: BlockId,
+    scan: &SemanticScanMap,
+    input: ValueId,
+    field: &SemanticFieldMap,
+    physical: &str,
+) -> Result<ValueId, String> {
+    let prefix = field_prefix_for_lowering(scan, field)?;
+    Ok(build_qualified_field_op(
+        module, block, &prefix, input, field, physical,
+    ))
 }
 
 fn lower_semantic_field_value(
@@ -633,7 +793,7 @@ fn lower_semantic_field_value(
             field.field_id
         ));
     };
-    let raw = build_semantic_field_op(module, block, scan, input, field, physical);
+    let raw = build_semantic_field_op(module, block, scan, input, field, physical)?;
     if let Some(path) = &field.json_path {
         return build_json_path_expr(
             module,
@@ -1001,8 +1161,9 @@ fn lower_semantic_expr_value(
                                                 None => member.to_string(),
                                             };
                                             json_path_segments(&path)?;
-                                            let raw = build_semantic_field_op(
-                                                module, block, scan, input, field, physical,
+                                            let prefix = field_prefix_for_lowering(scan, field)?;
+                                            let raw = build_qualified_field_op(
+                                                module, block, &prefix, input, field, physical,
                                             );
                                             return build_json_path_expr(
                                                 module, block, raw, &path, false,
@@ -1055,9 +1216,9 @@ fn expand_semantic_expr_field(
     op_index: usize,
     field: &SemanticFieldMap,
 ) -> Result<(), String> {
-    let expr = field.expr.as_ref();
-    let json_path = field.json_path.as_ref();
-    if expr.is_none() && json_path.is_none() {
+    let needs_expand =
+        field.expr.is_some() || field.json_path.is_some() || field.join.is_some();
+    if !needs_expand {
         return Err(format!("semantic field `{}` has no expression", field.field_id));
     }
     let (input, old_result, block_index) = {
@@ -1084,25 +1245,28 @@ fn expand_semantic_expr_field(
     };
     let block = BlockId(block_index as u32);
     let before = module.blocks[block_index].ops.len();
-    let final_value = if let Some(expr) = expr {
+    let final_value = if let Some(expr) = field.expr.as_ref() {
         let mut visiting = BTreeSet::new();
         lower_semantic_expr_value(module, block, scan, input, expr, &mut visiting)?
     } else {
-        let path = json_path.expect("checked expression or json_path above");
         let physical = field.physical.as_ref().ok_or_else(|| {
             format!(
-                "semantic field `{}` jsonPath requires a physical column",
+                "semantic field `{}` requires a physical column",
                 field.field_id
             )
         })?;
-        let raw = build_semantic_field_op(module, block, scan, input, field, physical);
-        build_json_path_expr(
-            module,
-            block,
-            raw,
-            path,
-            is_boolean_type(field.type_name.as_deref()),
-        )?
+        let raw = build_semantic_field_op(module, block, scan, input, field, physical)?;
+        if let Some(path) = field.json_path.as_ref() {
+            build_json_path_expr(
+                module,
+                block,
+                raw,
+                path,
+                is_boolean_type(field.type_name.as_deref()),
+            )?
+        } else {
+            raw
+        }
     };
     let new_ops = module.blocks[block_index].ops.split_off(before);
     let original_position = module.blocks[block_index]
@@ -1124,17 +1288,299 @@ fn expand_semantic_expr_field(
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+struct PendingSemanticField {
+    op_index: usize,
+    part_index: usize,
+    scan_index: usize,
+    field: SemanticFieldMap,
+}
+
+fn walk_required_expr(
+    scan: &SemanticScanMap,
+    value: &Value,
+    visiting: &mut BTreeSet<String>,
+    out: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let Some(obj) = value.as_object() else {
+        return Ok(());
+    };
+    let op = obj.get("op").and_then(Value::as_str).unwrap_or("");
+    if op == "field" {
+        if let Some(reference) = obj.get("ref").and_then(Value::as_str) {
+            let field_name = reference
+                .rsplit_once('#')
+                .map(|(_, field)| field)
+                .unwrap_or(reference);
+            if let Some(field) = scan.lookup(field_name) {
+                collect_required_joins(scan, field, visiting, out)?;
+            }
+        }
+    }
+    if op == "count" {
+        if let Some(input_obj) = obj.get("input").and_then(Value::as_object) {
+            if input_obj.get("op").and_then(Value::as_str) == Some("collection") {
+                if let Some(reference) = input_obj.get("ref").and_then(Value::as_str) {
+                    if let Some(collection) = scan
+                        .collections
+                        .iter()
+                        .find(|collection| collection.name.eq_ignore_ascii_case(reference))
+                    {
+                        for parent_ref in &collection.parent_fields {
+                            let field_name = parent_ref
+                                .rsplit_once('#')
+                                .map(|(_, field)| field)
+                                .unwrap_or(parent_ref);
+                            if let Some(field) = scan.lookup(field_name) {
+                                collect_required_joins(scan, field, visiting, out)?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    match obj.get("args") {
+        Some(Value::Array(items)) => {
+            for item in items {
+                walk_required_expr(scan, item, visiting, out)?;
+            }
+        }
+        Some(value) => walk_required_expr(scan, value, visiting, out)?,
+        None => {}
+    }
+    if let Some(input) = obj.get("input") {
+        if input.is_object() {
+            walk_required_expr(scan, input, visiting, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn collect_required_joins(
+    scan: &SemanticScanMap,
+    field: &SemanticFieldMap,
+    visiting: &mut BTreeSet<String>,
+    out: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    if !visiting.insert(field.field_id.clone()) {
+        return Ok(());
+    }
+    if let Some(join) = &field.join {
+        out.insert(join.join_id.clone());
+    }
+    if let Some(expr) = &field.expr {
+        walk_required_expr(scan, expr, visiting, out)?;
+    }
+    visiting.remove(&field.field_id);
+    Ok(())
+}
+
+fn build_join_field_op(
+    module: &mut Module,
+    block: BlockId,
+    input: ValueId,
+    prefix: &[String],
+    column: &str,
+) -> Result<ValueId, String> {
+    if column.trim().is_empty() {
+        return Err("semantic join column must be non-empty".to_string());
+    }
+    let mut attrs = BTreeMap::new();
+    let mut parts = prefix.to_vec();
+    parts.push(column.to_string());
+    put_len(&mut attrs, "part_len", parts.len());
+    for (index, part) in parts.iter().enumerate() {
+        put_str(&mut attrs, &format!("part.{index}.value"), part);
+    }
+    put_str(&mut attrs, "name", column);
+    put_str(&mut attrs, "col_id", "0");
+    Ok(add_semantic_expr_op(
+        module,
+        block,
+        "std.field",
+        vec![input],
+        attrs,
+        expr_type(false),
+    ))
+}
+
+fn insert_semantic_joins(
+    module: &mut Module,
+    scans: &mut [SemanticScanMap],
+    pending: &[PendingSemanticField],
+    initial_ops: usize,
+) -> Result<(), String> {
+    let mut required: Vec<BTreeSet<String>> = vec![BTreeSet::new(); scans.len()];
+    for task in pending {
+        let mut visiting = BTreeSet::new();
+        collect_required_joins(
+            &scans[task.scan_index],
+            &task.field,
+            &mut visiting,
+            &mut required[task.scan_index],
+        )?;
+    }
+    let mut used_aliases: BTreeSet<String> = BTreeSet::new();
+    for scan in scans.iter() {
+        for qualifier in &scan.qualifiers {
+            used_aliases.insert(qualifier.to_ascii_lowercase());
+        }
+        for part in &scan.field_prefix {
+            used_aliases.insert(part.to_ascii_lowercase());
+        }
+    }
+    for op in &module.ops {
+        if op.name != "std.scan" {
+            continue;
+        }
+        if let Some(alias) = attr_str(op, "alias") {
+            used_aliases.insert(alias.to_ascii_lowercase());
+        }
+        if let Some(table) = attr_str(op, "table") {
+            used_aliases.insert(table.to_ascii_lowercase());
+            if let Some(last) = table.rsplit('.').next() {
+                used_aliases.insert(last.to_ascii_lowercase());
+            }
+        }
+    }
+    let mut join_counter = 0usize;
+    for scan_index in 0..scans.len() {
+        let join_ids: Vec<String> = required[scan_index].iter().cloned().collect();
+        if join_ids.is_empty() {
+            continue;
+        }
+        let scan_op_index = scans[scan_index].scan_op_index;
+        let scan_op_id = OpId(scan_op_index as u32);
+        let scan_value = module
+            .ops
+            .get(scan_op_index)
+            .and_then(|op| op.results.first().copied())
+            .ok_or_else(|| "semantic scan has no result value".to_string())?;
+        let block_index = module
+            .blocks
+            .iter()
+            .position(|block| block.ops.iter().any(|id| *id == scan_op_id))
+            .ok_or_else(|| "semantic scan is not owned by a block".to_string())?;
+        let block = BlockId(block_index as u32);
+        let before = module.blocks[block_index].ops.len();
+        let prefix = scans[scan_index].field_prefix.clone();
+        let mut current_relation = scan_value;
+        let mut join_aliases = BTreeMap::new();
+        for join_id in join_ids {
+            let join_def = scans[scan_index]
+                .join_defs
+                .get(&join_id)
+                .cloned()
+                .ok_or_else(|| format!("semantic join `{join_id}` is not defined on scan"))?;
+            let mut alias = format!("__dendro_join_{join_counter}");
+            join_counter += 1;
+            while used_aliases.contains(&alias.to_ascii_lowercase()) {
+                alias.push('_');
+            }
+            used_aliases.insert(alias.to_ascii_lowercase());
+            let mut scan_attrs = BTreeMap::new();
+            put_str(&mut scan_attrs, "table", &join_def.relation);
+            put_str(&mut scan_attrs, "alias", &alias);
+            put_str(&mut scan_attrs, "semantic.join_id", &join_id);
+            let (_op, mut results) = module.add_op(
+                block,
+                "std.scan",
+                Vec::new(),
+                vec![plan_type()],
+                scan_attrs,
+                Vec::new(),
+            );
+            let joined_value = results.remove(0);
+            let mut condition: Option<ValueId> = None;
+            for pair in &join_def.on {
+                let left =
+                    build_join_field_op(module, block, current_relation, &prefix, &pair.left)?;
+                let right = build_join_field_op(
+                    module,
+                    block,
+                    joined_value,
+                    std::slice::from_ref(&alias),
+                    &pair.right,
+                )?;
+                let mut attrs = BTreeMap::new();
+                put_str(&mut attrs, "op", "=");
+                let compare = add_semantic_expr_op(
+                    module,
+                    block,
+                    "std.compare",
+                    vec![left, right],
+                    attrs,
+                    Type::Bool,
+                );
+                condition = Some(match condition {
+                    None => compare,
+                    Some(previous) => {
+                        let mut attrs = BTreeMap::new();
+                        put_str(&mut attrs, "op", "AND");
+                        add_semantic_expr_op(
+                            module,
+                            block,
+                            "std.logic",
+                            vec![previous, compare],
+                            attrs,
+                            Type::Bool,
+                        )
+                    }
+                });
+            }
+            let Some(on) = condition else {
+                return Err(format!("semantic join `{join_id}` has empty on pairs"));
+            };
+            let mut join_attrs = BTreeMap::new();
+            put_str(&mut join_attrs, "kind", &join_def.kind);
+            let (_op, mut results) = module.add_op(
+                block,
+                "std.join",
+                vec![current_relation, joined_value, on],
+                vec![plan_type()],
+                join_attrs,
+                Vec::new(),
+            );
+            current_relation = results.remove(0);
+            join_aliases.insert(join_id, alias);
+        }
+        let new_ops = module.blocks[block_index].ops.split_off(before);
+        let scan_position = module.blocks[block_index]
+            .ops
+            .iter()
+            .position(|id| *id == scan_op_id)
+            .ok_or_else(|| "semantic scan vanished while inserting joins".to_string())?;
+        let insert_at = scan_position + 1;
+        for (offset, op_id) in new_ops.into_iter().enumerate() {
+            module.blocks[block_index]
+                .ops
+                .insert(insert_at + offset, op_id);
+        }
+        for op_index in 0..initial_ops {
+            for operand in module.ops[op_index].operands.iter_mut() {
+                if *operand == scan_value {
+                    *operand = current_relation;
+                }
+            }
+        }
+        scans[scan_index].resolved_join_aliases = join_aliases;
+    }
+    Ok(())
+}
+
 /// Apply semantic column bindings to all `std.field` operations.  Runs after
 /// lowering; no-op when no semantic scans are present.  Physical columns are
-/// rewritten in place; derived and Binding `expr` fields are expanded into
-/// standard IR expression ops spliced before all consumers.  Missing value
-/// sources and unsupported collection plans fail closed.
+/// rewritten in place; derived/Binding `expr`/jsonPath/join fields expand into
+/// standard IR ops spliced before all consumers.  Missing value sources and
+/// unsupported constructs fail closed.
 pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), String> {
-    let scans = collect_semantic_scans(module)?;
+    let mut scans = collect_semantic_scans(module)?;
     if scans.is_empty() {
         return Ok(());
     }
     let initial_ops = module.ops.len();
+    let mut pending: Vec<PendingSemanticField> = Vec::new();
     for op_index in 0..initial_ops {
         let op = &module.ops[op_index];
         if op.name != "std.field" {
@@ -1144,7 +1590,7 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
         if parts.is_empty() {
             continue;
         }
-        let mut replacement: Option<SemanticFieldTarget> = None;
+        let mut replacement: Option<PendingSemanticField> = None;
         if parts.len() >= 2 {
             let qualifier = parts[parts.len() - 2].to_ascii_lowercase();
             let matched_scans: Vec<(usize, &SemanticScanMap)> = scans
@@ -1156,7 +1602,8 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
             if matched_scans.len() == 1 {
                 let (scan_index, scan) = matched_scans[0];
                 if let Some(field) = scan.lookup(parts.last().expect("non-empty parts")) {
-                    replacement = Some(SemanticFieldTarget {
+                    replacement = Some(PendingSemanticField {
+                        op_index,
                         part_index: parts.len() - 1,
                         scan_index,
                         field: field.clone(),
@@ -1180,7 +1627,8 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
                     ));
                 }
                 if let Some((scan_index, field)) = chosen {
-                    replacement = Some(SemanticFieldTarget {
+                    replacement = Some(PendingSemanticField {
+                        op_index,
                         part_index: parts.len() - 1,
                         scan_index,
                         field: field.clone(),
@@ -1206,7 +1654,8 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
                     ));
                 }
                 let (scan_index, field) = matches[0];
-                replacement = Some(SemanticFieldTarget {
+                replacement = Some(PendingSemanticField {
+                    op_index,
                     part_index: 0,
                     scan_index,
                     field: field.clone(),
@@ -1214,32 +1663,38 @@ pub(crate) fn apply_semantic_field_maps(module: &mut Module) -> Result<(), Strin
             }
         }
         if let Some(target) = replacement {
-            if target.field.expr.is_some() || target.field.json_path.is_some() {
-                expand_semantic_expr_field(
-                    module,
-                    &scans[target.scan_index],
-                    op_index,
-                    &target.field,
-                )?;
-            } else if let Some(physical) = target.field.physical.clone() {
-                let op = &mut module.ops[op_index];
-                let mut parts = field_parts(op);
-                parts[target.part_index] = physical.clone();
-                for (index, part) in parts.iter().enumerate() {
-                    set_str(&mut op.attrs, &format!("part.{index}.value"), part.clone());
-                }
-                set_str(
-                    &mut op.attrs,
-                    "name",
-                    parts.last().cloned().unwrap_or_default(),
-                );
-                mark_field_attrs(&mut op.attrs, &target.field, &physical);
-            } else {
+            pending.push(target);
+        }
+    }
+    insert_semantic_joins(module, &mut scans, &pending, initial_ops)?;
+    for task in pending {
+        let field = &task.field;
+        if field.expr.is_some() || field.json_path.is_some() || field.join.is_some() {
+            expand_semantic_expr_field(module, &scans[task.scan_index], task.op_index, field)?;
+        } else if let Some(physical) = field.physical.clone() {
+            let op = &mut module.ops[task.op_index];
+            let mut parts = field_parts(op);
+            if task.part_index >= parts.len() {
                 return Err(format!(
-                    "unsupported semantic field `{}`: no physical column or expression",
-                    target.field.field_id
+                    "semantic field `{}` mapping part {} is out of range",
+                    field.field_id, task.part_index
                 ));
             }
+            parts[task.part_index] = physical.clone();
+            for (index, part) in parts.iter().enumerate() {
+                set_str(&mut op.attrs, &format!("part.{index}.value"), part.clone());
+            }
+            set_str(
+                &mut op.attrs,
+                "name",
+                parts.last().cloned().unwrap_or_default(),
+            );
+            mark_field_attrs(&mut op.attrs, field, &physical);
+        } else {
+            return Err(format!(
+                "unsupported semantic field `{}`: no physical column or expression",
+                field.field_id
+            ));
         }
     }
     Ok(())
@@ -1297,6 +1752,7 @@ mod tests {
                 column: Some("id".into()),
                 expr: None,
                 json_path: None,
+                join: None,
             },
         );
         fields.insert(
@@ -1305,6 +1761,7 @@ mod tests {
                 column: Some("order_number".into()),
                 expr: None,
                 json_path: None,
+                join: None,
             },
         );
         snapshot.bindings.insert(
@@ -1314,6 +1771,7 @@ mod tests {
                 target: "entity:sales.order".into(),
                 scope: BindingScope::default(),
                 relation: "orders".into(),
+                joins: BTreeMap::new(),
                 fields,
                 write: None,
                 annotations: BTreeMap::new(),

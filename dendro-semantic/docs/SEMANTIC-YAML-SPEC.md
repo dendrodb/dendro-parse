@@ -295,10 +295,19 @@ scope:                             # 可选
   deployment: prod                 # 可选
   tenant: tenant-a                 # 可选
 relation: public.orders            # 必填物理 relation（可 schema.table）
+joins:                             # 可选；可复用的物理扩展表 join 计划
+  - id: esg                       # Binding 内唯一 join id
+    relation: public.order_esg    # 被 join 的物理 relation
+    kind: left                    # left（默认）| inner
+    on:                           # 非空；base relation 与 joined relation 的物理列等值条件
+      - { left: id, right: order_id }
+      - { left: tenant_id, right: tenant_id }
 fields:                            # 每个非 derived 字段必须被覆盖
   id: id
   order_no: { column: order_number }
-  eco_level: { column: extmap, jsonPath: eco.level }  # 物理 JSON 列内路径
+  eco_level: { join: esg, column: eco_level }          # joined relation 列
+  eco_score: { join: esg, column: payload, jsonPath: metrics.score } # joined 列内 JSON 路径
+  extmap_field: { column: extmap, jsonPath: eco.level } # base 物理 JSON 列内路径
 write:                             # 可选；存在 writable 字段时必填
   { op: update, relation: public.orders, keys: [id] }
 annotations: {}                    # 可选
@@ -309,8 +318,23 @@ annotations: {}                    # 可选
 - Binding 是唯一允许引用物理 relation/column 的声明位置；
 - `target` 必须是 `entity:`；扩展字段通过目标 Entity 的 Binding 字段映射覆盖；
 - `fields` key 可为字段 id/name/alias，编译后规范化为稳定字段 id；
-- 每个映射字段必须有值来源：纯 `column`、`expr`，或 `column` + `jsonPath` 之一；
-  `jsonPath` 必须伴随 `column` 且不能与 `expr` 组合；不能映射 `derived` 字段；
+- 每个映射字段必须有值来源：纯 `column`、`expr`、`column` + `jsonPath`，或
+  `join` + `column`（可叠加 `jsonPath`）之一；`jsonPath` 必须伴随 `column` 且不能与
+  `expr` 组合；`join` 必须指向本 Binding 的 `joins[].id`、必须伴随 `column`、不能
+  与 `expr` 组合；不能映射 `derived` 字段；
+- `joins`（结构化关系计划）：
+  - `id` 用 `validate_identifier` 规则且在 Binding 内唯一；`relation` 非空且只在此处
+    引用物理对象；`kind` 默认 `left`，仅允许 `left|inner`；
+  - `on` 非空且每项 `left`/`right` 非空；同一 `(left,right)` 不得重复；`left` 是
+    Binding base relation 的物理列，`right` 是被 join relation 的物理列；
+  - 绑定字段引用 join 后，`column` 是 joined relation 的列；未被子字段/派生表达式/
+    collection parent 使用的 join 计划不会出现在生成 SQL 中；
+  - lowering 将所需 join 计划按稳定顺序懒加载为 `std.scan(joined relation)` +
+    ON 比较/AND 逻辑 + `std.join(kind)`，同一 join 计划被多个字段引用时只展开一次，
+    生成 alias 避开已有 qualifier，并把 base scan 的使用替换为 join 结果以保持 SSA
+    dominance；emitter 生成标准 `LEFT JOIN`/`JOIN ... ON ...`；
+  - 缺 join 定义、空/重复 on、未知 kind 或与 expr 冲突均报 `semantic_binding`；解析
+    阶段对手工构造的缺失/非法 join 元数据 fail-closed；
 - `jsonPath` 使用受限点分路径（标识符/数组下标，1..=256、最多 32 段，拒绝空段和
   引号/特殊 key；复杂 key 需后续显式扩展，不能猜测）；
 - 每个非 `derived` 字段（base + 目标 entity 上的 extension fields）必须在每个有效
@@ -495,7 +519,8 @@ dendro-semantic schema [--json]
 - View `count/collection` 的 join 后多列集合展开/交叉集合查询（当前支持 aggregate
   root-parent correlated `COUNT(*)`）；
 - 复合类型（多列/多表物理展开、嵌套 struct 成员）、复杂 JSON key 路径、扩展表 join
-  的通用关系计划 lowers；
+  的多跳/聚合关系计划（当前支持从 base relation 发出的单层 left/inner join，多条件、
+  共享 join 去重与 joined column JSON 路径）；
 - Extension `fieldPolicies` 权限执行/行过滤下推；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；

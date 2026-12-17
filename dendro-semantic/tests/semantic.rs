@@ -1807,3 +1807,143 @@ fields: { id: id }
     assert!(err.message.contains("not a member of aggregate"), "{err}");
     assert_clean(&dir);
 }
+
+#[test]
+fn binding_join_plans_validate_and_resolve_metadata() {
+    let write_model = |dir: &Path, joins: &str, mapping: &str| {
+        write(
+            dir,
+            "model.yaml",
+            &format!(
+                r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{{ fields: [id], primary: true }}]
+fields:
+  - {{ id: id, type: integer, nullable: false, writable: false }}
+  - {{ id: ext, type: string(16), nullable: true, writable: false }}
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+{joins}fields:
+  id: id
+  ext: {mapping}
+"#
+            ),
+        );
+    };
+    let valid_joins = r#"joins:
+  - id: ext
+    relation: public.t_ext
+    kind: inner
+    on:
+      - { left: id, right: t_id }
+"#;
+    let valid_mapping = r#"
+    join: ext
+    column: ext_value"#;
+
+    let dir = temp_dir("binding_join_valid");
+    write_model(&dir, valid_joins, valid_mapping);
+    let snapshot = compile_directory(&dir, "default").expect("join binding compiles");
+    let resolved = snapshot
+        .resolve_relation("t", Dialect::Pg)
+        .expect("resolve")
+        .expect("entity resolves");
+    let ext = resolved.column("ext").expect("joined column");
+    assert_eq!(ext.physical_column.as_deref(), Some("ext_value"));
+    let join = ext.join.as_ref().expect("resolved join");
+    assert_eq!(join.join_id, "ext");
+    assert_eq!(join.relation.schema.as_deref(), Some("public"));
+    assert_eq!(join.relation.name, "t_ext");
+    assert_eq!(join.kind, dendro_ir::semantic::BindingJoinKind::Inner);
+    assert_eq!(
+        join.on,
+        vec![dendro_ir::semantic::BindingJoinColumnPair {
+            left: "id".into(),
+            right: "t_id".into()
+        }]
+    );
+
+    let mut changed = snapshot.clone();
+    changed
+        .bindings
+        .get_mut("b")
+        .unwrap()
+        .joins
+        .get_mut("ext")
+        .unwrap()
+        .on[0]
+        .left = "other".into();
+    let report = check_snapshot_compatibility(&snapshot, &changed);
+    assert!(!report.compatible());
+    assert!(report
+        .changes
+        .iter()
+        .any(|change| change.code == "binding_join_changed"
+            && change.severity == ChangeSeverity::Breaking));
+    assert_clean(&dir);
+
+    let cases = [
+        (
+            "unknown_join",
+            valid_joins,
+            r#"
+    join: missing
+    column: ext_value"#,
+            "unknown join",
+        ),
+        (
+            "join_no_column",
+            valid_joins,
+            "\n    join: ext",
+            "join mapping requires a column",
+        ),
+        (
+            "join_with_expr",
+            valid_joins,
+            r#"
+    join: ext
+    column: ext_value
+    expr: { op: literal, value: 1 }"#,
+            "cannot combine join with expr",
+        ),
+        (
+            "join_empty_on",
+            "joins:\n  - id: ext\n    relation: t_ext\n    on: []\n",
+            valid_mapping,
+            "needs non-empty on pairs",
+        ),
+        (
+            "join_duplicate_id",
+            "joins:\n  - id: ext\n    relation: t_ext\n    on: [{ left: id, right: t_id }]\n  - id: ext\n    relation: t_ext2\n    on: [{ left: id, right: t_id }]\n",
+            valid_mapping,
+            "duplicate join id",
+        ),
+        (
+            "join_unknown_kind",
+            "joins:\n  - id: ext\n    relation: t_ext\n    kind: right\n    on: [{ left: id, right: t_id }]\n",
+            valid_mapping,
+            "unknown kind",
+        ),
+        (
+            "join_duplicate_pair",
+            "joins:\n  - id: ext\n    relation: t_ext\n    on: [{ left: id, right: t_id }, { left: id, right: t_id }]\n",
+            valid_mapping,
+            "repeats on pair",
+        ),
+    ];
+    for (name, joins, mapping, needle) in cases {
+        let dir = temp_dir(&format!("binding_join_{name}"));
+        write_model(&dir, joins, mapping);
+        let err = compile_directory(&dir, "default").expect_err(name);
+        assert_eq!(err.code, "semantic_binding", "{name}: {err}");
+        assert!(err.message.contains(needle), "{name}: {err}");
+        assert_clean(&dir);
+    }
+}

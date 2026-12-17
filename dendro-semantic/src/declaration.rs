@@ -219,6 +219,25 @@ pub(crate) struct RawBindingFieldObject {
     pub expr: Option<Value>,
     #[serde(default, rename = "jsonPath", alias = "json_path")]
     pub json_path: Option<String>,
+    #[serde(default)]
+    pub join: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawBindingJoinPair {
+    pub left: String,
+    pub right: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawBindingJoin {
+    pub id: String,
+    pub relation: String,
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub on: Vec<RawBindingJoinPair>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -227,6 +246,8 @@ pub(crate) struct RawBindingBody {
     pub target: String,
     pub scope: Option<RawScope>,
     pub relation: String,
+    #[serde(default)]
+    pub joins: Vec<RawBindingJoin>,
     #[serde(default)]
     pub fields: BTreeMap<String, RawBindingField>,
     pub write: Option<Value>,

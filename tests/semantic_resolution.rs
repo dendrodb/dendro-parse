@@ -776,3 +776,188 @@ fields:
     assert!(err.contains("has no binding for dialect sqlite"), "err: {err}");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn extension_table_join_binding_lowers_lazily_and_emits_sql() {
+    let dir = temp_dir("extension_join");
+    fs::write(
+        dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order
+versioning: latest
+extensible: { fields: true }
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: order_no, type: string(16), nullable: false, writable: false }
+  - { id: tenant_id, type: integer, nullable: false, writable: false }
+  - { id: eco_level, type: string(1), nullable: true, writable: false }
+  - { id: eco_score, type: string(8), nullable: true, writable: false }
+  - { id: audit_flag, type: integer, nullable: true, writable: false }
+  - id: eco_display
+    type: string(1)
+    nullable: true
+    writable: false
+    derived:
+      op: upper
+      args:
+        - { op: field, ref: "entity:sales.order#eco_level" }
+---
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: acme.join
+target: entity:sales.order
+fields:
+  - { id: ext_note, type: string(16), nullable: true, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: any.sales_order
+target: entity:sales.order
+relation: orders
+joins:
+  - id: esg
+    relation: order_esg
+    kind: left
+    on:
+      - { left: id, right: order_id }
+  - id: audit
+    relation: order_audit
+    kind: inner
+    on:
+      - { left: id, right: order_id }
+      - { left: tenant_id, right: tenant_id }
+fields:
+  id: id
+  order_no: order_number
+  tenant_id: tenant_id
+  eco_level:
+    join: esg
+    column: eco_level
+  eco_score:
+    join: esg
+    column: payload
+    jsonPath: metrics.score
+  audit_flag:
+    join: audit
+    column: flag
+  ext_note:
+    join: esg
+    column: note
+"#,
+    )
+    .expect("write extension join fixture");
+    let snapshot = compile_directory(&dir, "default").expect("compile extension join fixture");
+    let provider = InMemorySemanticProvider::new(snapshot);
+    let meta = empty_meta();
+    let ctx = RewriteContext::with_semantic(&meta, &provider);
+
+    // Shared join plan is inserted once and JSON path applies to joined column.
+    let parsed = parse_to_ssa(
+        "SELECT order_no, eco_level, eco_score, eco_display, ext_note FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect("joined fields lower");
+    dendro_ir::verify(&parsed.module).expect("join IR verifies");
+    let joins: Vec<_> = parsed
+        .module
+        .ops
+        .iter()
+        .filter(|op| op.name == "std.join")
+        .collect();
+    assert_eq!(joins.len(), 1, "shared join plan must be inserted once");
+    assert_eq!(attr_str(joins[0], "kind"), Some("left"));
+    let sql = parsed.emit_sql().expect("emit join sql");
+    assert!(
+        sql.contains("LEFT JOIN order_esg AS __dendro_join_0"),
+        "sql: {sql}"
+    );
+    assert!(
+        sql.contains(
+            "ON (sales_order.id = __dendro_join_0.order_id)"
+        ),
+        "sql: {sql}"
+    );
+    assert!(sql.contains("__dendro_join_0.eco_level"), "sql: {sql}");
+    assert!(sql.contains("__dendro_join_0.note AS ext_note"), "sql: {sql}");
+    assert!(sql.contains("UPPER(__dendro_join_0.eco_level)"), "sql: {sql}");
+    assert!(
+        sql.contains("json_extract(__dendro_join_0.payload, '$.metrics.score')"),
+        "sql: {sql}"
+    );
+
+    // Multiple distinct joins chain deterministically (audit < esg).
+    let parsed = parse_to_ssa(
+        "SELECT eco_level, audit_flag FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Pg,
+        Some(&ctx),
+    )
+    .expect("multiple joins lower");
+    dendro_ir::verify(&parsed.module).expect("multiple join IR verifies");
+    let sql = parsed.emit_sql().expect("emit multiple joins sql");
+    assert!(
+        sql.contains("JOIN order_audit AS __dendro_join_0"),
+        "sql: {sql}"
+    );
+    assert!(
+        sql.contains("LEFT JOIN order_esg AS __dendro_join_1"),
+        "sql: {sql}"
+    );
+    assert!(
+        sql.contains("sales_order.tenant_id = __dendro_join_0.tenant_id"),
+        "sql: {sql}"
+    );
+    assert!(sql.contains("__dendro_join_1.eco_level"), "sql: {sql}");
+    assert!(sql.contains("__dendro_join_0.flag"), "sql: {sql}");
+
+    // Joined fields work in predicates too.
+    let parsed = parse_to_ssa(
+        "SELECT order_no FROM sales_order WHERE eco_level = 'A'",
+        IrDialect::Sqlite,
+        IrDialect::Pg,
+        Some(&ctx),
+    )
+    .expect("joined field predicate lowers");
+    dendro_ir::verify(&parsed.module).expect("joined predicate IR verifies");
+    let sql = parsed.emit_sql().expect("emit joined predicate sql");
+    assert!(sql.contains("LEFT JOIN order_esg AS __dendro_join_0"), "sql: {sql}");
+    assert!(sql.contains("__dendro_join_0.eco_level = 'A'"), "sql: {sql}");
+
+    // Generated join aliases avoid user table aliases.
+    let parsed = parse_to_ssa(
+        "SELECT eco_level FROM sales_order AS __dendro_join_0",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect("alias collision lowering");
+    dendro_ir::verify(&parsed.module).expect("alias collision IR verifies");
+    let sql = parsed.emit_sql().expect("emit alias collision sql");
+    assert!(sql.contains("FROM orders AS __dendro_join_0"), "sql: {sql}");
+    assert!(
+        sql.contains("LEFT JOIN order_esg AS __dendro_join_0_"),
+        "sql: {sql}"
+    );
+    assert!(sql.contains("__dendro_join_0_.eco_level"), "sql: {sql}");
+
+    // Unused join plans are not inserted.
+    let parsed = parse_to_ssa(
+        "SELECT order_no FROM sales_order",
+        IrDialect::Sqlite,
+        IrDialect::Sqlite,
+        Some(&ctx),
+    )
+    .expect("base field only");
+    dendro_ir::verify(&parsed.module).expect("base IR verifies");
+    let sql = parsed.emit_sql().expect("emit base sql");
+    assert!(!sql.contains("JOIN"), "sql: {sql}");
+    assert!(!sql.contains("order_esg"), "sql: {sql}");
+    assert!(!sql.contains("order_audit"), "sql: {sql}");
+    assert!(sql.contains("FROM orders AS sales_order"), "sql: {sql}");
+    let _ = fs::remove_dir_all(dir);
+}

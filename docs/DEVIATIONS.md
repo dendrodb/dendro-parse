@@ -664,6 +664,12 @@
   - 复合类型/字段组：Type 内置类型清单/参数/引用/环校验；复合字段可经 Binding JSON
     列或 `column + jsonPath` 存储，`member` 表达式验证并合并 JSON 路径 lowering；
     嵌套 struct 与多列物理展开仍 fail-closed/后续。
+  - Binding 通用关系计划：`joins` 定义可复用物理 join（relation/kind/on 多列等值
+    条件），字段 `{ join, column, jsonPath? }` 经 IR `ResolvedColumnJoin` 进入 lowering；
+    postpass 按实际引用懒插入 joined `std.scan` + `std.field`/`std.compare`/`std.logic`
+    ON 条件 + `std.join`，共享 join 去重、alias 冲突规避、原 scan 使用替换为 join 结果
+    保持 SSA dominance；emitter 发射标准 LEFT JOIN/JOIN；未使用 join 不发射；缺 join/
+    重复 id/空 on/未知 kind/join+expr 等编译或解析 fail-closed。
   - 索引 provenance：`resolve_index_hints(snapshot, dialect, MetadataSnapshot)` 通过
     binding 映射 hint 字段到物理列，报告匹配物理索引的 origin/definition/sources/
     validity/readiness/predicate/columns，逻辑 `unique` hint 只有被 valid+ready 非

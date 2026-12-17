@@ -710,6 +710,82 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
             tenant: raw.tenant,
         },
     };
+    let mut joins = BTreeMap::new();
+    for raw_join in body.joins {
+        validate_identifier(&raw_join.id, source, "binding join")?;
+        if joins.contains_key(&raw_join.id) {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("binding `{id}` has duplicate join id `{}`", raw_join.id),
+            ));
+        }
+        let relation = raw_join.relation.trim().to_string();
+        if relation.is_empty() {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("binding `{id}` join `{}` needs a physical relation", raw_join.id),
+            ));
+        }
+        let kind = match raw_join.kind.as_deref().unwrap_or("left") {
+            "left" => BindingJoinKind::Left,
+            "inner" => BindingJoinKind::Inner,
+            other => {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{id}` join `{}` has unknown kind `{other}` (expected left|inner)",
+                        raw_join.id
+                    ),
+                ))
+            }
+        };
+        if raw_join.on.is_empty() {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("binding `{id}` join `{}` needs non-empty on pairs", raw_join.id),
+            ));
+        }
+        let mut on = Vec::with_capacity(raw_join.on.len());
+        let mut seen_pairs = BTreeSet::new();
+        for pair in raw_join.on {
+            let left = pair.left.trim().to_string();
+            let right = pair.right.trim().to_string();
+            if left.is_empty() || right.is_empty() {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{id}` join `{}` has an empty join column",
+                        raw_join.id
+                    ),
+                ));
+            }
+            if !seen_pairs.insert((left.clone(), right.clone())) {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{id}` join `{}` repeats on pair `{left}` = `{right}`",
+                        raw_join.id
+                    ),
+                ));
+            }
+            on.push(BindingJoinColumnPair { left, right });
+        }
+        joins.insert(
+            raw_join.id.clone(),
+            BindingJoinDef {
+                id: raw_join.id,
+                relation,
+                kind,
+                on,
+            },
+        );
+    }
     let mut fields = BTreeMap::new();
     for (name, raw) in body.fields {
         if name.trim().is_empty() {
@@ -733,6 +809,7 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                     column: Some(column),
                     expr: None,
                     json_path: None,
+                    join: None,
                 }
             }
             RawBindingField::Object(object) => {
@@ -773,6 +850,49 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                     }
                     None => None,
                 };
+                let join = match object.join {
+                    Some(raw_join) => {
+                        let join = raw_join.trim().to_string();
+                        if join.is_empty() {
+                            return Err(err(
+                                source,
+                                "semantic_binding",
+                                format!("binding `{id}` field `{name}` has an empty join id"),
+                            ));
+                        }
+                        if !joins.contains_key(&join) {
+                            return Err(err(
+                                source,
+                                "semantic_binding",
+                                format!(
+                                    "binding `{id}` field `{name}` references unknown join `{join}`"
+                                ),
+                            ));
+                        }
+                        Some(join)
+                    }
+                    None => None,
+                };
+                if join.is_some() {
+                    if column.is_none() {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{id}` field `{name}` join mapping requires a column"
+                            ),
+                        ));
+                    }
+                    if expr.is_some() {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{id}` field `{name}` cannot combine join with expr"
+                            ),
+                        ));
+                    }
+                }
                 if json_path.is_some() {
                     if column.is_none() {
                         return Err(err(
@@ -809,6 +929,7 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                     column,
                     expr,
                     json_path,
+                    join,
                 }
             }
         };
@@ -824,6 +945,7 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
         target: body.target,
         scope,
         relation: body.relation,
+        joins,
         fields,
         write,
         annotations: body.annotations,

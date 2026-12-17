@@ -583,6 +583,37 @@ fn compare_bindings(
                 format!("binding `{binding_id}` target/scope/relation changed"),
             );
         }
+        for (join_id, previous_join) in &prev.joins {
+            let join_object = format!("{object}#join:{join_id}");
+            match next_binding.joins.get(join_id) {
+                None => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "binding_join_removed",
+                    &join_object,
+                    format!("binding `{binding_id}` removed join `{join_id}`"),
+                ),
+                Some(next_join) if previous_join != next_join => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "binding_join_changed",
+                    &join_object,
+                    format!("binding `{binding_id}` changed join `{join_id}`"),
+                ),
+                Some(_) => {}
+            }
+        }
+        for join_id in next_binding.joins.keys() {
+            if !prev.joins.contains_key(join_id) {
+                record(
+                    changes,
+                    ChangeSeverity::Compatible,
+                    "binding_join_added",
+                    format!("{object}#join:{join_id}"),
+                    format!("binding `{binding_id}` added join `{join_id}`"),
+                );
+            }
+        }
         for (field_id, previous_field) in &prev.fields {
             let field_object = format!("{object}#{field_id}");
             match next_binding.fields.get(field_id) {

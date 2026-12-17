@@ -27,7 +27,9 @@
   复合 Type 的 `member` 成员访问展开为标准 IR 表达式 op（含 `std.json_get` 按目标
   方言发射，保留 SSA dominance）；未解析语义字段失败关闭；View `count/collection`
   通过 aggregate member binding 解析 join 列并展开为 correlated `std.collection_count`，
-  缺 member binding/非物理 join/非 root parent 等形态 fail-closed。
+  缺 member binding/非物理 join/非 root parent 等形态 fail-closed；Binding `joins`
+  通用关系计划按需懒展开为 joined `std.scan` + `std.join(left|inner)`，支持多 join
+  条件、共享 join 去重、joined 列 JSON 路径与派生表达式引用。
 
 ## CLI
 
