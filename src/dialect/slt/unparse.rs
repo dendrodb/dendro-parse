@@ -48,6 +48,13 @@ fn is_keyword(s: &str) -> bool {
 }
 
 /// 运算符括号优先级（数值越大结合越紧）。
+/// Render a SQLite expression AST node as SQL text (diagnostics/metadata use).
+pub fn unparse_expr(e: &Expr) -> String {
+    let mut out = String::new();
+    expr_to_sql(e, &mut out);
+    out
+}
+
 fn expr_prec(e: &Expr) -> u8 {
     use EOp::*;
     match e.op {

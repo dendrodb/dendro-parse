@@ -15,6 +15,7 @@ pub enum IntrospectDialect {
     Sqlite,
     Pg,
     MySql,
+    Duckdb,
 }
 
 impl IntrospectDialect {
@@ -23,6 +24,16 @@ impl IntrospectDialect {
             IntrospectDialect::Sqlite => "sqlite",
             IntrospectDialect::Pg => "pg",
             IntrospectDialect::MySql => "mysql",
+            IntrospectDialect::Duckdb => "duckdb",
+        }
+    }
+
+    pub fn from_ir(dialect: dendro_ir::channel::Dialect) -> Self {
+        match dialect {
+            dendro_ir::channel::Dialect::Pg => Self::Pg,
+            dendro_ir::channel::Dialect::Mysql => Self::MySql,
+            dendro_ir::channel::Dialect::Sqlite => Self::Sqlite,
+            dendro_ir::channel::Dialect::Duckdb => Self::Duckdb,
         }
     }
 }
@@ -100,13 +111,18 @@ pub fn table_from_introspection(
     }
 }
 
-fn index_method(m: &str) -> IndexMethod {
-    match m.to_ascii_lowercase().as_str() {
-        "btree" | "btree_ops" | "primary" | "" => IndexMethod::BTree,
+pub(crate) fn index_method(m: &str) -> IndexMethod {
+    match m.trim().to_ascii_lowercase().as_str() {
+        "btree" | "btree_ops" | "primary" | "art" | "" => IndexMethod::BTree,
         "hash" => IndexMethod::Hash,
         "fulltext" | "fts" => IndexMethod::Fulltext,
         "vector" | "ivfflat" | "hnsw" => IndexMethod::Vector,
-        other => IndexMethod::Other(other.to_string()),
+        "gin" => IndexMethod::Gin,
+        "gist" => IndexMethod::Gist,
+        "brin" => IndexMethod::Brin,
+        "spatial" | "rtree" => IndexMethod::Spatial,
+        "bitmap" => IndexMethod::Bitmap,
+        other => IndexMethod::Other { raw: other.to_string() },
     }
 }
 
@@ -117,6 +133,35 @@ pub fn parse_sql_type(dialect: IntrospectDialect, raw: &str) -> SqlType {
     let lower = t.to_ascii_lowercase();
     let head = lower.split(['(', ' ']).next().unwrap_or("");
     let args = paren_args(&lower);
+
+    // DuckDB/通用数组后缀：`INTEGER[]` / `VARCHAR[3]`。
+    if lower.ends_with("[]") {
+        let elem = parse_sql_type(dialect, lower[..lower.len() - 2].trim());
+        return SqlType::Array { elem: Box::new(elem) };
+    }
+    if lower.starts_with("list(") && lower.ends_with(')') {
+        let elem = parse_sql_type(dialect, lower[5..lower.len() - 1].trim());
+        return SqlType::Array { elem: Box::new(elem) };
+    }
+    if dialect == IntrospectDialect::Duckdb && lower.starts_with("enum(") {
+        let values = args
+            .iter()
+            .map(|v| v.trim().trim_matches('\'').replace("''", "'"))
+            .collect();
+        return SqlType::Enum { name: None, values };
+    }
+    if dialect == IntrospectDialect::Duckdb {
+        match head {
+            "hugeint" => return SqlType::Int { bits: 128, signed: true },
+            "uhugeint" => return SqlType::Int { bits: 128, signed: false },
+            "utinyint" => return SqlType::Int { bits: 8, signed: false },
+            "usmallint" => return SqlType::Int { bits: 16, signed: false },
+            "uinteger" | "uinteger32" => return SqlType::Int { bits: 32, signed: false },
+            "ubigint" => return SqlType::Int { bits: 64, signed: false },
+            "struct" | "map" | "union" => return SqlType::Other { raw: t.to_string() },
+            _ => {}
+        }
+    }
 
     // 多词类型名先判（否则 head 会截断成 `timestamp`/`time` 丢 tz 语义）。
     if lower.starts_with("timestamp with time zone") {
@@ -172,8 +217,10 @@ pub fn parse_sql_type(dialect: IntrospectDialect, raw: &str) -> SqlType {
         "date" => return SqlType::Date,
         "time" => return SqlType::Time { tz: false },
         "timetz" | "time with time zone" => return SqlType::Time { tz: true },
-        "timestamp" | "datetime" => return SqlType::Timestamp { instant: false, precision: None },
-        "timestamptz" | "timestamp with time zone" => {
+        "timestamp" | "datetime" | "timestamp_s" | "timestamp_ms" | "timestamp_ns" => {
+            return SqlType::Timestamp { instant: false, precision: None }
+        }
+        "timestamptz" | "timestamp with time zone" | "timestamp_tz" => {
             return SqlType::Timestamp { instant: true, precision: None }
         }
         "interval" => return SqlType::Interval,

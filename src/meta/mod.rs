@@ -8,11 +8,14 @@
 //! - [`file`]：YAML/TOML → `InMemoryCatalog`（`FileDoc` 为稳定配置格式）。
 //! - [`composite`]：introspect 事实（base）+ 文件扩展（overlay）合并。
 //! - [`introspect`]：**无 IO** 的查询构造 + 行解码 → `TableDef`（连接由调用方执行）。
+//! - [`unified`]：PG / MySQL / SQLite / DuckDB 统一元数据内省（表结构、索引、
+//!   约束、触发器、统计）→ `dendro_ir::meta::MetadataSnapshot`。
 
 pub mod composite;
 #[cfg(feature = "meta-file")]
 pub mod file;
 pub mod introspect;
+pub mod unified;
 
 pub use composite::CompositeCatalog;
 #[cfg(feature = "meta-file")]
@@ -20,4 +23,8 @@ pub use file::{load_path, load_str, FileFormat};
 pub use introspect::{
     sqlite_index_info_sql, sqlite_index_list_sql, sqlite_table_info_sql, table_from_introspection,
     IntrospectColumn, IntrospectDialect, IntrospectIndex,
+};
+pub use unified::{
+    decode_snapshot, introspection_queries, introspect, IntrospectRequest, MetadataExecutor,
+    MetadataQuery, MetadataQueryKind, MetadataResultSet,
 };

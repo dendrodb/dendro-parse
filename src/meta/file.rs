@@ -111,6 +111,7 @@ fn dialect_of(doc: &FileDoc) -> IntrospectDialect {
     match doc.dialect.as_deref().map(|s| s.to_ascii_lowercase()).as_deref() {
         Some("mysql") => IntrospectDialect::MySql,
         Some("sqlite") => IntrospectDialect::Sqlite,
+        Some("duckdb") => IntrospectDialect::Duckdb,
         _ => IntrospectDialect::Pg,
     }
 }
@@ -177,7 +178,12 @@ fn table_from_file(
                 Some("hash") => IndexMethod::Hash,
                 Some("fulltext") | Some("fts") => IndexMethod::Fulltext,
                 Some("vector") | Some("hnsw") | Some("ivfflat") => IndexMethod::Vector,
-                Some(other) => IndexMethod::Other(other.to_string()),
+                Some("gin") => IndexMethod::Gin,
+                Some("gist") => IndexMethod::Gist,
+                Some("brin") => IndexMethod::Brin,
+                Some("spatial") | Some("rtree") => IndexMethod::Spatial,
+                Some("bitmap") => IndexMethod::Bitmap,
+                Some(other) => IndexMethod::Other { raw: other.to_string() },
                 None => IndexMethod::BTree,
             },
         })
