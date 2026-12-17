@@ -881,6 +881,158 @@ fn compare_types(
 /// This is a pure, deterministic diagnostic: it never mutates snapshots and
 /// never performs DDL.  Breaking changes require an explicit migration or
 /// upcast plan before the candidate snapshot may be activated.
+fn compare_package_layer(
+    changes: &mut Vec<SemanticChange>,
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+) {
+    for (package_id, prev) in &previous.packages {
+        let object = format!("package:{package_id}");
+        let Some(next_package) = next.packages.get(package_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "package_removed",
+                &object,
+                format!("package `{package_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.version != next_package.version {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "package_version_changed",
+                &object,
+                format!(
+                    "package `{package_id}` version changed from `{}` to `{}`",
+                    prev.version.as_deref().unwrap_or("<none>"),
+                    next_package.version.as_deref().unwrap_or("<none>")
+                ),
+            );
+        }
+        if prev != next_package {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "package_changed",
+                &object,
+                format!("package `{package_id}` contract changed"),
+            );
+        }
+    }
+    for package_id in next.packages.keys() {
+        if !previous.packages.contains_key(package_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "package_added",
+                format!("package:{package_id}"),
+                format!("package `{package_id}` was added"),
+            );
+        }
+    }
+    for (table_id, prev) in &previous.extension_tables {
+        let object = format!("extension_table:{table_id}");
+        let Some(next_table) = next.extension_tables.get(table_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "extension_table_removed",
+                &object,
+                format!("extension table `{table_id}` was removed"),
+            );
+            continue;
+        };
+        if prev != next_table {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "extension_table_changed",
+                &object,
+                format!("extension table `{table_id}` contract changed"),
+            );
+        }
+    }
+    for table_id in next.extension_tables.keys() {
+        if !previous.extension_tables.contains_key(table_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "extension_table_added",
+                format!("extension_table:{table_id}"),
+                format!("extension table `{table_id}` was added"),
+            );
+        }
+    }
+    for (rule_id, prev) in &previous.rules {
+        let object = format!("rule:{rule_id}");
+        let Some(next_rule) = next.rules.get(rule_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "rule_removed",
+                &object,
+                format!("rule `{rule_id}` was removed"),
+            );
+            continue;
+        };
+        if prev != next_rule {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "rule_changed",
+                &object,
+                format!("rule `{rule_id}` contract changed"),
+            );
+        }
+    }
+    for rule_id in next.rules.keys() {
+        if !previous.rules.contains_key(rule_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "rule_added",
+                format!("rule:{rule_id}"),
+                format!("rule `{rule_id}` was added"),
+            );
+        }
+    }
+    for (action_id, prev) in &previous.actions {
+        let object = format!("action:{action_id}");
+        let Some(next_action) = next.actions.get(action_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "action_removed",
+                &object,
+                format!("action `{action_id}` was removed"),
+            );
+            continue;
+        };
+        if prev != next_action {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "action_changed",
+                &object,
+                format!("action `{action_id}` contract changed"),
+            );
+        }
+    }
+    for action_id in next.actions.keys() {
+        if !previous.actions.contains_key(action_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "action_added",
+                format!("action:{action_id}"),
+                format!("action `{action_id}` was added"),
+            );
+        }
+    }
+}
+
 pub fn check_snapshot_compatibility(
     previous: &SemanticCatalogSnapshot,
     next: &SemanticCatalogSnapshot,
@@ -990,6 +1142,7 @@ pub fn check_snapshot_compatibility(
     compare_bindings(&mut changes, previous, next);
     compare_policies(&mut changes, previous, next);
     compare_types(&mut changes, previous, next);
+    compare_package_layer(&mut changes, previous, next);
 
     changes.sort_by(|a, b| {
         let rank = |severity: ChangeSeverity| match severity {
@@ -1069,7 +1222,11 @@ fn migration_step_for(change: &SemanticChange) -> MigrationStep {
         | "aggregate_removed"
         | "view_removed"
         | "extension_removed"
-        | "type_removed" => ("retire_semantic_object", false),
+        | "type_removed"
+        | "package_removed"
+        | "extension_table_removed"
+        | "rule_removed"
+        | "action_removed" => ("retire_semantic_object", false),
         code if code.starts_with("binding_") => ("rebind_physical_plan", false),
         code if code.starts_with("policy_") => ("review_policy_migration", false),
         "field_unique_added" | "field_sensitive_removed" | "field_writable_removed" => {
@@ -1081,7 +1238,10 @@ fn migration_step_for(change: &SemanticChange) -> MigrationStep {
         | "type_variant_removed" => ("upcast_type", true),
         code if code.starts_with("aggregate_")
             || code.starts_with("view_")
-            || code.starts_with("extension_") =>
+            || code.starts_with("extension_")
+            || code.starts_with("package_")
+            || code.starts_with("rule_")
+            || code.starts_with("action_") =>
         {
             ("migrate_semantic_object", false)
         }

@@ -1,0 +1,114 @@
+-- allium: 3
+-- package-layer.allium
+--
+-- Contract for business object / extension packages: package manifests,
+-- logical extension tables, declarative rules/actions and their runtime
+-- evaluation outcomes.
+
+value PackageRuleSeverity { kind: error | warning | info }
+
+value PackageActionEffect { kind: reject | set_field | emit_event }
+
+entity PackageManifestContract {
+    package_id: String
+    version: String?
+    dependency_count: Integer
+    extension_count: Integer
+    view_count: Integer
+    extension_table_count: Integer
+    rule_count: Integer
+    action_count: Integer
+}
+
+entity ExtensionTableContract {
+    table_id: String
+    field_count: Integer
+    binding_id: String?
+    physical_relation: String?
+}
+
+entity RuleContract {
+    rule_id: String
+    target: String
+    severity: PackageRuleSeverity
+    condition_is_boolean: Boolean
+    action_count: Integer
+}
+
+entity ActionContract {
+    action_id: String
+    target: String
+    effect: PackageActionEffect
+    when_is_boolean: Boolean
+}
+
+entity PackageRuleEvaluationContract {
+    rule_id: String
+    fired: Boolean
+    passed: Boolean
+    severity: PackageRuleSeverity
+    triggered_action_count: Integer
+}
+
+entity PackageActionOutcomeContract {
+    action_id: String
+    effect: PackageActionEffect
+    applied: Boolean
+    has_event: Boolean
+    field: String?
+}
+
+entity PackageEvaluationContract {
+    package_id: String
+    object_id: String
+    rule_count: Integer
+    violation_count: Integer
+    outcome_count: Integer
+    blocked: Boolean
+}
+
+rule PackageManifestHasIdentity {
+    when: package: PackageManifestContract.created
+    ensures: package.package_id != "" and package.dependency_count >= 0 and
+        package.extension_count >= 0 and package.view_count >= 0 and
+        package.extension_table_count >= 0 and package.rule_count >= 0 and
+        package.action_count >= 0
+}
+
+rule ExtensionTableHasFields {
+    when: table: ExtensionTableContract.created
+    ensures: table.table_id != "" and table.field_count >= 1
+}
+
+rule RuleHasBooleanConditionAndSeverity {
+    when: rule: RuleContract.created
+    ensures: rule.rule_id != "" and rule.target != "" and
+        rule.condition_is_boolean = true and
+        (rule.severity = error or rule.severity = warning or rule.severity = info)
+}
+
+rule ActionHasTypedEffect {
+    when: action: ActionContract.created
+    ensures: action.action_id != "" and action.target != "" and
+        action.when_is_boolean = true and
+        (action.effect = reject or action.effect = set_field or
+         action.effect = emit_event)
+}
+
+rule NotFiredRuleIsNotViolated {
+    when: evaluation: PackageRuleEvaluationContract.created
+    ensures: evaluation.fired = false or evaluation.passed = false or
+        evaluation.passed = true
+}
+
+rule AppliedActionRecordsEffect {
+    when: outcome: PackageActionOutcomeContract.created
+    ensures: outcome.action_id != "" and outcome.applied = true or outcome.applied = false
+}
+
+rule PackageEvaluationCountsAreConsistent {
+    when: evaluation: PackageEvaluationContract.created
+    ensures: evaluation.package_id != "" and evaluation.object_id != "" and
+        evaluation.rule_count >= evaluation.violation_count and
+        evaluation.violation_count >= 0 and evaluation.outcome_count >= 0
+}

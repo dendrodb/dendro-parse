@@ -8,8 +8,9 @@
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::semantic::{
-    AggregateMemberDef, BindingDef, EntityDef, ExtensionDef, PolicyDef, SemanticCatalogSnapshot,
-    SemanticFieldDef, SemanticTypeDef, ViewDef,
+    AggregateMemberDef, BindingDef, EntityDef, ExtensionDef, ExtensionTableDef, PackageDef,
+    PolicyDef, SemanticActionDef, SemanticCatalogSnapshot, SemanticFieldDef, SemanticRuleDef,
+    SemanticTypeDef, ViewDef,
 };
 use serde_json::Value;
 
@@ -29,6 +30,10 @@ pub const TABLE_BINDING: &str = "dendro_semantic_binding";
 pub const TABLE_POLICY: &str = "dendro_semantic_policy";
 pub const TABLE_POLICY_FIELD: &str = "dendro_semantic_policy_field";
 pub const TABLE_TYPE: &str = "dendro_semantic_type";
+pub const TABLE_PACKAGE: &str = "dendro_semantic_package";
+pub const TABLE_EXTENSION_TABLE: &str = "dendro_semantic_extension_table";
+pub const TABLE_RULE: &str = "dendro_semantic_rule";
+pub const TABLE_ACTION: &str = "dendro_semantic_action";
 
 /// SQL parameter carried by [`MetaSqlStatement`].  Drivers adapt this to their
 /// native bind values; SQL text never interpolates user values.
@@ -284,6 +289,48 @@ pub fn ensure_schema_statements() -> Vec<MetaSqlStatement> {
                 "form VARCHAR(16) NOT NULL",
                 "document TEXT NOT NULL",
                 "PRIMARY KEY (snapshot_id, type_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_PACKAGE,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "package_id VARCHAR(128) NOT NULL",
+                "version VARCHAR(64)",
+                "namespace VARCHAR(128)",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, package_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_EXTENSION_TABLE,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "table_id VARCHAR(128) NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, table_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_RULE,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "rule_id VARCHAR(128) NOT NULL",
+                "target VARCHAR(256) NOT NULL",
+                "severity VARCHAR(16) NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, rule_id)",
+            ],
+        ),
+        create_statement(
+            TABLE_ACTION,
+            &[
+                "snapshot_id VARCHAR(128) NOT NULL",
+                "action_id VARCHAR(128) NOT NULL",
+                "target VARCHAR(256) NOT NULL",
+                "effect VARCHAR(32) NOT NULL",
+                "document TEXT NOT NULL",
+                "PRIMARY KEY (snapshot_id, action_id)",
             ],
         ),
     ];
@@ -559,6 +606,107 @@ fn insert_type(
     Ok(())
 }
 
+fn insert_package(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    package: &PackageDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(package, "semantic package")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_PACKAGE} (snapshot_id, package_id, version, namespace, document) VALUES ({}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5)
+        ),
+        vec![
+            text(snapshot_id),
+            text(package.id.clone()),
+            opt_text(&package.version),
+            opt_text(&package.namespace),
+            text(document),
+        ],
+    ));
+    Ok(())
+}
+
+fn insert_extension_table(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    table: &ExtensionTableDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(table, "semantic extension table")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_EXTENSION_TABLE} (snapshot_id, table_id, document) VALUES ({}, {}, {})",
+            p(1), p(2), p(3)
+        ),
+        vec![text(snapshot_id), text(table.id.clone()), text(document)],
+    ));
+    add_field_rows(
+        statements,
+        dialect,
+        snapshot_id,
+        "extension_table",
+        &table.id,
+        &table.fields,
+    )
+}
+
+fn insert_rule(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    rule: &SemanticRuleDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(rule, "semantic rule")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_RULE} (snapshot_id, rule_id, target, severity, document) VALUES ({}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5)
+        ),
+        vec![
+            text(snapshot_id),
+            text(rule.id.clone()),
+            text(rule.target.clone()),
+            text(match rule.severity {
+                dendro_ir::semantic::RuleSeverity::Error => "error",
+                dendro_ir::semantic::RuleSeverity::Warning => "warning",
+                dendro_ir::semantic::RuleSeverity::Info => "info",
+            }),
+            text(document),
+        ],
+    ));
+    Ok(())
+}
+
+fn insert_action(
+    statements: &mut Vec<MetaSqlStatement>,
+    dialect: Dialect,
+    snapshot_id: &str,
+    action: &SemanticActionDef,
+) -> SemanticResult<()> {
+    let p = |index: usize| placeholder(dialect, index);
+    let document = json_text(action, "semantic action")?;
+    statements.push(stmt(
+        format!(
+            "INSERT INTO {TABLE_ACTION} (snapshot_id, action_id, target, effect, document) VALUES ({}, {}, {}, {}, {})",
+            p(1), p(2), p(3), p(4), p(5)
+        ),
+        vec![
+            text(snapshot_id),
+            text(action.id.clone()),
+            text(action.target.clone()),
+            text(action.effect.kind()),
+            text(document),
+        ],
+    ));
+    Ok(())
+}
+
 /// Canonical activation statement: upserts the scope's active snapshot pointer.
 pub fn activation_statement(
     dialect: Dialect,
@@ -682,6 +830,18 @@ pub fn build_publish_plan(
     }
     for ty in snapshot.types.values() {
         insert_type(&mut statements, dialect, &snapshot.snapshot_id, ty)?;
+    }
+    for package in snapshot.packages.values() {
+        insert_package(&mut statements, dialect, &snapshot.snapshot_id, package)?;
+    }
+    for table in snapshot.extension_tables.values() {
+        insert_extension_table(&mut statements, dialect, &snapshot.snapshot_id, table)?;
+    }
+    for rule in snapshot.rules.values() {
+        insert_rule(&mut statements, dialect, &snapshot.snapshot_id, rule)?;
+    }
+    for action in snapshot.actions.values() {
+        insert_action(&mut statements, dialect, &snapshot.snapshot_id, action)?;
     }
     if activate {
         statements.push(activation_statement(

@@ -799,7 +799,7 @@ fn row_policy_allows(
     Ok(true)
 }
 
-fn evaluate_condition(
+pub(crate) fn evaluate_condition(
     snapshot: &SemanticCatalogSnapshot,
     entity_id: &str,
     row: &BTreeMap<String, Json>,
@@ -815,7 +815,7 @@ fn evaluate_condition(
     }
 }
 
-fn evaluate_json_expr(
+pub(crate) fn evaluate_json_expr(
     snapshot: &SemanticCatalogSnapshot,
     entity_id: &str,
     row: &BTreeMap<String, Json>,

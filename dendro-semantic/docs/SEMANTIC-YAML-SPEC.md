@@ -425,6 +425,92 @@ variants: []                       # enum 必须非空
   读取成员；lowering 将成员访问合并为一次 JSON 路径提取（存在 JSON 前缀时拼接为
   `price.amount`）并为标量结果；多列物理展开仍属后续扩展。
 
+## 9.5 业务对象 / 扩展包层（`Package` / `ExtensionTable` / `Rule` / `Action`）
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: ExtensionTable
+id: acme.esg.audit
+label: ESG Audit
+fields:
+  - { id: order_id, type: integer, nullable: false, writable: false }
+  - { id: note, type: string(64), nullable: true, writable: true, sensitive: true }
+---
+apiVersion: dendro.semantic/v1
+kind: Rule
+id: acme.esg.rule_eco
+target: entity:sales.order
+when:
+  op: eq
+  args:
+    - { op: field, ref: "entity:sales.order#state" }
+    - { op: literal, value: confirmed }
+condition:
+  op: eq
+  args:
+    - { op: field, ref: "entity:sales.order#eco_level" }
+    - { op: literal, value: A }
+severity: error
+message: confirmed orders need eco level A
+actions: [acme.esg.action_flag]
+---
+apiVersion: dendro.semantic/v1
+kind: Action
+id: acme.esg.action_flag
+target: entity:sales.order
+effect: set_field
+field: review_flag
+value: { op: literal, value: NEED_REVIEW }
+---
+apiVersion: dendro.semantic/v1
+kind: Action
+id: acme.esg.action_emit
+target: entity:sales.order
+effect: emit_event
+event: acme.esg.audit
+payload:
+  order_id: { op: field, ref: "entity:sales.order#id" }
+---
+apiVersion: dendro.semantic/v1
+kind: Package
+id: acme.esg
+version: "1.2.0"
+namespace: acme
+dependencies:
+  - { id: core.erp, version: "1.0.0" }
+extensions: [acme.esg.fields, acme.esg.view_ext]
+views: [acme.esg.order_view]
+bindings: [acme.esg.order_binding, acme.esg.audit_binding]
+extensionTables: [acme.esg.audit]
+rules: [acme.esg.rule_eco]
+actions: [acme.esg.action_flag, acme.esg.action_emit]
+```
+
+规则：
+
+- `Package`：`version`/`namespace` 可选校验；`dependencies` 必须存在且声明版本与
+  目标 package 版本一致（不得自依赖/重复/循环）；`extensions`/`views`/`bindings`/
+  `policies`/`types`/`extensionTables`/`rules`/`actions` 引用必须存在、不可重复，
+  且任一对象最多归属一个 package（重复归属 `semantic_package` fail-closed）。
+- `ExtensionTable`：逻辑扩展表声明（至少一个字段）；字段不可 derived、不可声明
+  `binding`；物理映射只能经 `Binding` `target: extension_table:<id>`，且每个表都需
+  binding 覆盖其字段；`resolve_extension_table(table, dialect)` 返回字段/物理列/
+  provenance，无对应方言 binding 时保留逻辑 schema（physical/binding 为空）。
+- `Rule`：`target` 为 entity/aggregate/view；`when` 可选布尔表达式，`condition` 为
+  必填布尔表达式（false 触发 violation）；`severity: error|warning|info`（默认 error）；
+  `actions` 引用已存在且目标 root 与 rule 兼容的 Action。
+- `Action`：`target` 同规则；`effect` 为 `reject { message? }`、`set_field { field,
+  value }` 或 `emit_event { event, payload }`；`set_field` 仅允许目标实体可写非
+  derived 字段且 value 类型可赋值；`when` 可选布尔；不接受 raw SQL/任意副作用；
+  运行时只返回结构化结果。
+- `PackageRuntime`：`evaluate(package, object_id, record)` 按 package.rules 顺序求值，
+  violation 依序执行 actions（`set_field` 更新工作记录，`emit_event` 返回 payload，
+  `reject` 或 severity error 使 `blocked=true`）；`execute_action` 仅执行 package
+  声明的 action；`extension_table(s)` 解析包拥有的扩展表。
+- 元数据发布写入 `dendro_semantic_package`/`dendro_semantic_extension_table`/
+  `dendro_semantic_rule`/`dendro_semantic_action`（以及 extension table 的 field 行）；
+  兼容性检查对 package 版本/内容、扩展表、rule、action 的增删改做保守分类。
+
 ## 10. 编译与发布语义
 
 编译流程：

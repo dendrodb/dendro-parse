@@ -706,6 +706,102 @@ fn policy_scope(
     Ok(scope)
 }
 
+fn target_scope(snapshot: &SemanticCatalogSnapshot, target: &str) -> SemanticResult<ExprScope> {
+    let Some((kind, id)) = target.split_once(':') else {
+        return Err(SemanticError::new(
+            "semantic_expr",
+            format!("target `{target}` must have a typed prefix"),
+        ));
+    };
+    let mut scope = match kind {
+        "entity" => {
+            if !snapshot.entities.contains_key(id) {
+                return Err(SemanticError::new(
+                    "semantic_expr",
+                    format!("target references unknown entity `{id}`"),
+                ));
+            }
+            ExprScope::entity(id)
+        }
+        "view" => view_scope(snapshot, id)?,
+        "aggregate" => {
+            let aggregate = snapshot.aggregates.get(id).ok_or_else(|| {
+                SemanticError::new(
+                    "semantic_expr",
+                    format!("target references unknown aggregate `{id}`"),
+                )
+            })?;
+            let root = aggregate
+                .root
+                .strip_prefix("entity:")
+                .unwrap_or(&aggregate.root)
+                .to_string();
+            let mut scope = ExprScope::entity(&root);
+            for member in &aggregate.members {
+                if let Some(entity_id) = member.entity.strip_prefix("entity:") {
+                    scope.entities.insert(entity_id.to_string());
+                }
+            }
+            for extension in snapshot.extensions.values() {
+                if extension.target == format!("aggregate:{id}") {
+                    for member in &extension.members {
+                        if let Some(entity_id) = member.entity.strip_prefix("entity:") {
+                            scope.entities.insert(entity_id.to_string());
+                        }
+                    }
+                }
+            }
+            scope.aggregate = Some(id.to_string());
+            scope
+        }
+        other => {
+            return Err(SemanticError::new(
+                "semantic_expr",
+                format!("target has unsupported kind `{other}`"),
+            ))
+        }
+    };
+    scope.views.clear();
+    if kind == "view" {
+        scope.views.insert(id.to_string());
+    }
+    Ok(scope)
+}
+
+fn action_field_def<'a>(
+    snapshot: &'a SemanticCatalogSnapshot,
+    scope: &ExprScope,
+    field: &str,
+    source: &str,
+    what: &str,
+) -> SemanticResult<&'a SemanticFieldDef> {
+    if field.contains(':') {
+        return lookup_field_def(snapshot, scope, field, source, what);
+    }
+    let mut matches = Vec::new();
+    for entity_id in &scope.entities {
+        if let Some(found) = find_entity_field(snapshot, entity_id, field) {
+            matches.push(found);
+        }
+    }
+    for view_id in &scope.views {
+        if let Some(found) = find_view_field(snapshot, view_id, field) {
+            matches.push(found);
+        }
+    }
+    match matches.as_slice() {
+        [] => Err(err(
+            source,
+            format!("{what}: field `{field}` does not resolve in target scope"),
+        )),
+        [one] => Ok(*one),
+        _ => Err(err(
+            source,
+            format!("{what}: field `{field}` is ambiguous across target entities"),
+        )),
+    }
+}
+
 fn collection_exists(snapshot: &SemanticCatalogSnapshot, aggregate_id: &str, name: &str) -> bool {
     let Some(aggregate) = snapshot.aggregates.get(aggregate_id) else {
         return false;
@@ -1477,6 +1573,64 @@ pub(crate) fn validate_catalog_expressions(
                     source,
                     format!("{what}: condition must be boolean, got {}", actual.label()),
                 ));
+            }
+        }
+    }
+
+    for (rule_id, rule) in &snapshot.rules {
+        let source = source_for(sources, &format!("rule:{rule_id}"));
+        let scope = target_scope(snapshot, &rule.target)?;
+        if let Some(when) = &rule.when {
+            let what = format!("rule `{rule_id}` when");
+            validate_expr(when.value(), source, &what, false)?;
+            let actual = validate_against_scope(when.value(), &scope, snapshot, source, &what)?;
+            if actual != ExprType::Bool {
+                return Err(err(
+                    source,
+                    format!("{what}: condition must be boolean, got {}", actual.label()),
+                ));
+            }
+        }
+        let what = format!("rule `{rule_id}` condition");
+        validate_expr(rule.condition.value(), source, &what, false)?;
+        let actual = validate_against_scope(rule.condition.value(), &scope, snapshot, source, &what)?;
+        if actual != ExprType::Bool {
+            return Err(err(
+                source,
+                format!("{what}: condition must be boolean, got {}", actual.label()),
+            ));
+        }
+    }
+
+    for (action_id, action) in &snapshot.actions {
+        let source = source_for(sources, &format!("action:{action_id}"));
+        let scope = target_scope(snapshot, &action.target)?;
+        if let Some(when) = &action.when {
+            let what = format!("action `{action_id}` when");
+            validate_expr(when.value(), source, &what, false)?;
+            let actual = validate_against_scope(when.value(), &scope, snapshot, source, &what)?;
+            if actual != ExprType::Bool {
+                return Err(err(
+                    source,
+                    format!("{what}: condition must be boolean, got {}", actual.label()),
+                ));
+            }
+        }
+        match &action.effect {
+            dendro_ir::semantic::ActionEffect::Reject { .. } => {}
+            dendro_ir::semantic::ActionEffect::SetField { field, value } => {
+                let what = format!("action `{action_id}` set_field `{field}`");
+                let field_def = action_field_def(snapshot, &scope, field, source, &what)?;
+                validate_expr(value.value(), source, &what, false)?;
+                let actual = validate_against_scope(value.value(), &scope, snapshot, source, &what)?;
+                check_assignable(source, &what, classify_field(field_def), actual)?;
+            }
+            dendro_ir::semantic::ActionEffect::EmitEvent { event, payload } => {
+                for (key, expr) in payload {
+                    let what = format!("action `{action_id}` emit_event `{event}` payload `{key}`");
+                    validate_expr(expr.value(), source, &what, false)?;
+                    let _ = validate_against_scope(expr.value(), &scope, snapshot, source, &what)?;
+                }
             }
         }
     }

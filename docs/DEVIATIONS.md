@@ -711,6 +711,21 @@
     自动加载该 scope 的全部保留快照。`PinnedSemanticProvider` 校验 pin/snapshot/hash
     与 `versioning: pinned`，结构/绑定来自写时历史快照，policy 强制取当前 active
     快照（历史快照缺失、hash 不匹配、非 pinned 对象均 `semantic_pinned` fail-closed）。
+  - 业务对象 / 扩展包层：新增文本声明 kind `Package`/`ExtensionTable`/`Rule`/`Action`：
+    `PackageDef` 管理版本/namespace/dependency（版本匹配、循环/缺失依赖 fail-closed）、
+    对象引用所有权唯一（跨 package 重复引用冲突）、分组 extension/view/binding/policy/
+    type/extensionTable/rule/action；`ExtensionTableDef` 为逻辑扩展表，物理映射仅经
+    Binding `target: extension_table:<id>`，`resolve_extension_table` 返回字段级物理
+    列与 provenance（无绑定保留逻辑 schema）；`SemanticRuleDef`（target entity/
+    aggregate/view、when?、布尔 condition、severity、message、actions）与
+    `SemanticActionDef`/`ActionEffect`（`reject`/`set_field`/`emit_event` 声明式闭合，
+    无 raw SQL/副作用）经 expr catalog 作用域/布尔/可赋值校验，rule 引用 action 与
+    目标 root 一致性编译期检查。运行时 `PackageRuntime` 提供 `evaluate`（按 package
+    规则顺序求值、violation 触发声明式 action、`set_field` 更新工作记录、error/reject
+    阻断）与 `execute_action`/`extension_table` 解析；meta store 新增 package/
+    extension_table/rule/action 表及发布行；compat 对 package/版本/extension table/
+    rule/action 增删改做 deterministic 分类。新增 `dendro-semantic/tests/package.rs`、
+    `spec/package-layer.allium`、`tests/spec_package_layer.rs`。
   - BO View draft / 聚合实例事务：`dendro-semantic/src/draft.rs` 提供
     `DraftManager` 与 `CommittedAggregateRecord`：`begin_aggregate_draft` 固定单
     聚合实例（aggregate/root key/snapshot/revision/member_entities）并拒绝同实例并发

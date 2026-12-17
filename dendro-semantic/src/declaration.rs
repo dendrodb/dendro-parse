@@ -23,6 +23,10 @@ pub(crate) enum RawBody {
     Binding(RawBindingBody),
     Policy(RawPolicyBody),
     Type(RawTypeBody),
+    ExtensionTable(RawExtensionTableBody),
+    Rule(RawRuleBody),
+    Action(RawActionBody),
+    Package(RawPackageBody),
 }
 
 #[derive(Debug)]
@@ -280,6 +284,81 @@ pub(crate) struct RawTypeField {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct RawExtensionTableBody {
+    pub label: Option<String>,
+    #[serde(default)]
+    pub fields: Vec<RawField>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawRuleBody {
+    pub target: String,
+    #[serde(default)]
+    pub when: Option<Value>,
+    pub condition: Value,
+    pub severity: Option<String>,
+    pub message: Option<String>,
+    #[serde(default)]
+    pub actions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawActionBody {
+    pub target: String,
+    #[serde(default)]
+    pub when: Option<Value>,
+    pub effect: String,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub field: Option<String>,
+    #[serde(default)]
+    pub value: Option<Value>,
+    #[serde(default)]
+    pub event: Option<String>,
+    #[serde(default)]
+    pub payload: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawPackageDependency {
+    pub id: String,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawPackageBody {
+    pub version: Option<String>,
+    pub namespace: Option<String>,
+    pub label: Option<String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub dependencies: Vec<RawPackageDependency>,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub views: Vec<String>,
+    #[serde(default)]
+    pub bindings: Vec<String>,
+    #[serde(default)]
+    pub policies: Vec<String>,
+    #[serde(default)]
+    pub types: Vec<String>,
+    #[serde(default, rename = "extensionTables", alias = "extension_tables")]
+    pub extension_tables: Vec<String>,
+    #[serde(default)]
+    pub rules: Vec<String>,
+    #[serde(default)]
+    pub actions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RawTypeBody {
     pub form: Option<String>,
     #[serde(default)]
@@ -420,6 +499,14 @@ fn parse_record(source: &str, value: Value) -> SemanticResult<RawRecord> {
         "Binding" => RawBody::Binding(parse_body::<RawBindingBody>(source, &kind, body_value)?),
         "Policy" => RawBody::Policy(parse_body::<RawPolicyBody>(source, &kind, body_value)?),
         "Type" => RawBody::Type(parse_body::<RawTypeBody>(source, &kind, body_value)?),
+        "ExtensionTable" | "extension_table" => {
+            RawBody::ExtensionTable(parse_body::<RawExtensionTableBody>(source, &kind, body_value)?)
+        }
+        "Rule" => RawBody::Rule(parse_body::<RawRuleBody>(source, &kind, body_value)?),
+        "Action" => RawBody::Action(parse_body::<RawActionBody>(source, &kind, body_value)?),
+        "Package" | "ExtensionPackage" => {
+            RawBody::Package(parse_body::<RawPackageBody>(source, &kind, body_value)?)
+        }
         other => {
             return Err(SemanticError::new(
                 "semantic_kind",

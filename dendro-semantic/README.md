@@ -27,6 +27,14 @@
   snapshot 内容地址，崩溃后自动幂等回放已提交 journal；激活 breaking 快照同样以
   `semantic_compat` 拒绝；同一声明目录在不同 scope 生成独立快照，scope 间激活指针
   与 epoch 隔离；不执行任何业务表 DDL。
+- **业务对象 / 扩展包层**：文本声明 `Package`/`ExtensionTable`/`Rule`/`Action`：
+  `Package` 版本化/依赖/所有权唯一分组 Extension/View/Binding/Policy/Type/扩展表/
+  rules/actions；逻辑 `ExtensionTable` 经 `Binding target: extension_table:<id>` 做
+  物理映射并支持字段级 provenance；`Rule` 用结构化 IR `when`/`condition` + severity
+  与 actions，`Action` 闭合为 `reject`/`set_field`/`emit_event`；`PackageRuntime`
+  提供规则求值、声明式 action 执行（返回 mutated record/event payload/blocked）与
+  extension table 解析；发布计划写入 package/extension_table/rule/action meta 表，
+  兼容性检查覆盖包层变更。
 - **BO View draft / 聚合事务**：`DraftManager` 实现聚合实例 draft 生命周期
   （`Open → Validated → Committed` / `Open|Validated → Discarded`，终态 fail-closed）、
   单聚合实例事务边界（root key + owned member，成员 join 必须与 root 父键一致，
