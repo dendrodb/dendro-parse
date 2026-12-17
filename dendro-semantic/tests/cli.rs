@@ -271,3 +271,71 @@ fields:
     let _ = fs::remove_dir_all(ok_dir);
     let _ = fs::remove_dir_all(bad_dir);
 }
+
+#[test]
+fn cli_migrate_plan_emits_upcast_steps() {
+    let old_dir = temp_dir("migrate_old");
+    let new_dir = temp_dir("migrate_new");
+    fs::write(
+        old_dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+"#,
+    )
+    .expect("write old");
+    fs::write(
+        new_dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: pinned
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+"#,
+    )
+    .expect("write new");
+    let out = std::process::Command::new(bin())
+        .args([
+            "migrate-plan",
+            old_dir.to_str().unwrap(),
+            new_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("run migrate-plan");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plan: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(plan["compatible"], false);
+    assert_eq!(plan["steps"][0]["kind"], "establish_version_baseline");
+    assert_eq!(plan["steps"][0]["code"], "entity_versioning_changed");
+    let _ = fs::remove_dir_all(old_dir);
+    let _ = fs::remove_dir_all(new_dir);
+}

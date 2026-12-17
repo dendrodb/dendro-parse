@@ -985,3 +985,105 @@ pub fn check_snapshot_compatibility(
         changes,
     }
 }
+
+/// One explicit migration/upcast action required before activating a snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MigrationStep {
+    /// Stable action category, e.g. `upcast_field`, `backfill_field`.
+    pub kind: String,
+    pub object: String,
+    pub code: String,
+    /// True when a value/type upcast expression must be authored explicitly.
+    pub requires_upcast: bool,
+    pub description: String,
+}
+
+/// Structured migration/upcast plan derived from a compatibility report.
+///
+/// Plans are pure diagnostics: they never execute DDL/DML and never replay raw
+/// SQL.  Compatible changes produce an empty plan; breaking changes require an
+/// explicit migration/upcaster run before activation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MigrationPlan {
+    pub previous_snapshot_id: String,
+    pub next_snapshot_id: String,
+    pub compatible: bool,
+    pub report: CompatibilityReport,
+    pub steps: Vec<MigrationStep>,
+}
+
+impl MigrationPlan {
+    pub fn requires_migration(&self) -> bool {
+        !self.steps.is_empty()
+    }
+
+    pub fn requires_upcast(&self) -> bool {
+        self.steps.iter().any(|step| step.requires_upcast)
+    }
+}
+
+fn migration_step_for(change: &SemanticChange) -> MigrationStep {
+    let (kind, requires_upcast) = match change.code.as_str() {
+        "field_type_changed" => ("upcast_field", true),
+        "field_default_changed" | "field_derived_changed" => ("recompute_field", true),
+        "required_field_added" | "required_type_field_added" => ("backfill_field", true),
+        "field_nullability_tightened" | "type_field_nullability_tightened" => {
+            ("backfill_null_values", true)
+        }
+        "entity_versioning_changed" => ("establish_version_baseline", false),
+        "field_removed" | "field_name_changed" | "field_alias_removed" => {
+            ("retire_or_alias_field", false)
+        }
+        "entity_removed"
+        | "aggregate_removed"
+        | "view_removed"
+        | "extension_removed"
+        | "type_removed" => ("retire_semantic_object", false),
+        code if code.starts_with("binding_") => ("rebind_physical_plan", false),
+        code if code.starts_with("policy_") => ("review_policy_migration", false),
+        "field_unique_added" | "field_sensitive_removed" | "field_writable_removed" => {
+            ("review_constraint_or_security", false)
+        }
+        "type_form_changed"
+        | "type_field_removed"
+        | "type_field_type_changed"
+        | "type_variant_removed" => ("upcast_type", true),
+        code if code.starts_with("aggregate_")
+            || code.starts_with("view_")
+            || code.starts_with("extension_") =>
+        {
+            ("migrate_semantic_object", false)
+        }
+        _ => ("manual_migration", false),
+    };
+    MigrationStep {
+        kind: kind.to_string(),
+        object: change.object.clone(),
+        code: change.code.clone(),
+        requires_upcast,
+        description: format!(
+            "{}; explicit migration/upcast required before activating `{}`",
+            change.message, change.code
+        ),
+    }
+}
+
+/// Build a deterministic migration/upcast plan from two compiled snapshots.
+pub fn build_migration_plan(
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+) -> MigrationPlan {
+    let report = check_snapshot_compatibility(previous, next);
+    let steps = report
+        .breaking_changes()
+        .into_iter()
+        .map(migration_step_for)
+        .collect();
+    MigrationPlan {
+        previous_snapshot_id: report.previous_snapshot_id.clone(),
+        next_snapshot_id: report.next_snapshot_id.clone(),
+        compatible: report.compatible(),
+        report,
+        steps,
+    }
+}

@@ -397,6 +397,16 @@ load .yaml/.yml/.json (sorted)
   以 `activate=false` 发布），必须通过显式迁移/upcast 计划后再激活；`pinned` 旧
   快照仍可加载，不会因新快照而静默改变解释。
 
+迁移/upcast 计划：
+
+- `build_migration_plan(previous, next) -> MigrationPlan` 由 compatibility report 生成；
+- 兼容变更 steps 为空；每个 breaking change 生成确定性 `MigrationStep { kind, object,
+  code, requires_upcast, description }`，例如 `upcast_field`、`recompute_field`、
+  `backfill_field`、`backfill_null_values`、`establish_version_baseline`、
+  `rebind_physical_plan`、`review_policy_migration`、`upcast_type`；
+- 计划是纯诊断，不执行 DDL/DML、不生成 raw SQL；`requires_upcast()` 标记需要显式
+  upcast 表达式的步骤；执行器需后续显式迁移工具实现。
+
 发布 plan：
 
 - `ensure_schema_statements()`：`CREATE TABLE IF NOT EXISTS dendro_semantic_*`；
@@ -434,6 +444,7 @@ dendro-semantic show <dir> [--scope S] [--entity ID] [--json]
 dendro-semantic plan <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                          [--activate] [--epoch N] [--activated-at TS] [--with-schema]
 dendro-semantic diff <previous-dir> <next-dir> [--scope S] [--json]
+dendro-semantic migrate-plan <previous-dir> <next-dir> [--scope S] [--json]
 dendro-semantic schema [--json]
 ```
 
@@ -443,6 +454,8 @@ dendro-semantic schema [--json]
   `--with-schema` 前置 DDL；不连接数据库；
 - `diff`：编译前后两个目录并输出 `CompatibilityReport`（`--json` 为 JSON）；
   存在 breaking change 时仍打印报告但进程以非零退出，便于 CI 门禁；不连接数据库；
+- `migrate-plan`：输出 `MigrationPlan`（兼容变更无步骤；breaking 生成显式
+  migration/upcast 步骤）；不执行任何 DDL/DML；
 - `schema`：输出 meta schema DDL；
 - 数据库 `sync` 由应用通过 `SqlMetaStore + SemanticSqlExecutor` 实现，或后续独立
   storage adapter / `dendro-cli` 提供；不放进 `dendro-gateway`。
@@ -453,6 +466,6 @@ dendro-semantic schema [--json]
 - 复合类型/字段组、复杂 JSON key 路径、扩展表 join 的通用关系计划 lowers；
 - Extension `fieldPolicies` 权限执行/行过滤下推；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
-- 语义快照 breaking-change 的迁移/upcast 计划执行器（诊断已实现；迁移步骤尚未生成）；
+- 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；
 - 完整 `dendro-cli`（`sync` 的统一 DB 适配层、diff/迁移、输出格式）；
 - 将本规范纳入 JSON Schema/自动化对齐检查。

@@ -7,9 +7,10 @@ use dendro_ir::semantic::{
     RecordVersioning, ResolvedColumnKind, SemanticObjectKind, SemanticProvider,
 };
 use dendro_semantic::{
-    activation_statement, build_publish_plan, check_snapshot_compatibility, compile_directory,
-    ensure_schema_statements, plan_directory_sync, ChangeSeverity, InMemorySemanticProvider,
-    MetaPublishPlan, SemanticSqlExecutor, SqlMetaStore, SqlParam, SqlRows,
+    activation_statement, build_migration_plan, build_publish_plan, check_snapshot_compatibility,
+    compile_directory, ensure_schema_statements, plan_directory_sync, ChangeSeverity,
+    InMemorySemanticProvider, MetaPublishPlan, SemanticSqlExecutor, SqlMetaStore, SqlParam,
+    SqlRows,
 };
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -1164,6 +1165,26 @@ fn compatibility_report_classifies_additive_and_breaking_changes() {
     assert!(codes.contains(&"field_type_changed"), "codes: {codes:?}");
     assert!(codes.contains(&"required_field_added"), "codes: {codes:?}");
     assert!(report.summary().contains("breaking change"));
+    let plan = build_migration_plan(&old, &breaking);
+    assert!(!plan.compatible);
+    assert!(plan.requires_migration());
+    assert!(plan.requires_upcast());
+    assert!(plan
+        .steps
+        .iter()
+        .any(|step| step.kind == "upcast_field"
+            && step.code == "field_type_changed"
+            && step.requires_upcast));
+    assert!(plan
+        .steps
+        .iter()
+        .any(|step| step.kind == "backfill_field"
+            && step.code == "required_field_added"));
+    let compatible_plan = build_migration_plan(&old, &ok);
+    assert!(compatible_plan.compatible);
+    assert!(!compatible_plan.requires_migration());
+    assert!(!compatible_plan.requires_upcast());
+    assert!(compatible_plan.steps.is_empty());
 
     let pinned_dir = temp_dir("compat_pinned");
     write_compat_model(&pinned_dir, "pinned", COMPAT_BASE_FIELDS, COMPAT_BASE_BINDING);

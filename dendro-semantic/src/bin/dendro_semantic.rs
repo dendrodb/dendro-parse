@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use dendro_ir::channel::Dialect;
 use dendro_semantic::{
-    build_publish_plan, check_snapshot_compatibility, compile_directory, ensure_schema_statements,
-    ChangeSeverity, SemanticError,
+    build_migration_plan, build_publish_plan, check_snapshot_compatibility, compile_directory,
+    ensure_schema_statements, ChangeSeverity, SemanticError,
 };
 
 fn main() {
@@ -27,6 +27,7 @@ fn usage() -> &'static str {
   dendro-semantic plan <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                              [--activate] [--epoch N] [--activated-at TS] [--with-schema]
   dendro-semantic diff <previous-dir> <next-dir> [--scope S] [--json]
+  dendro-semantic migrate-plan <previous-dir> <next-dir> [--scope S] [--json]
   dendro-semantic schema [--json]
   dendro-semantic help"
 }
@@ -334,6 +335,39 @@ fn run(args: &[String]) -> Result<(), String> {
                     "semantic compatibility: {}",
                     report.summary()
                 ));
+            }
+            Ok(())
+        }
+        "migrate-plan" => {
+            if options.positional.len() != 2 {
+                return Err(format!(
+                    "migrate-plan needs <previous-dir> <next-dir>\n{}",
+                    usage()
+                ));
+            }
+            let previous = compile_directory(&options.positional[0], options.scope.clone())
+                .map_err(|error: SemanticError| error.to_string())?;
+            let next = compile_directory(&options.positional[1], options.scope.clone())
+                .map_err(|error: SemanticError| error.to_string())?;
+            let plan = build_migration_plan(&previous, &next);
+            if options.json {
+                print_json(&plan)?;
+            } else {
+                println!(
+                    "previous={} next={} compatible={} requires_migration={} requires_upcast={} steps={}",
+                    plan.previous_snapshot_id,
+                    plan.next_snapshot_id,
+                    plan.compatible,
+                    plan.requires_migration(),
+                    plan.requires_upcast(),
+                    plan.steps.len()
+                );
+                for step in &plan.steps {
+                    println!(
+                        "{} {} [{}] upcast={} : {}",
+                        step.kind, step.object, step.code, step.requires_upcast, step.description
+                    );
+                }
             }
             Ok(())
         }

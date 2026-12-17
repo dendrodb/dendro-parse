@@ -22,7 +22,8 @@ pub mod meta_store;
 pub mod provider;
 
 pub use compat::{
-    check_snapshot_compatibility, ChangeSeverity, CompatibilityReport, SemanticChange,
+    build_migration_plan, check_snapshot_compatibility, ChangeSeverity, CompatibilityReport,
+    MigrationPlan, MigrationStep, SemanticChange,
 };
 pub use compile::compile_directory;
 pub use index_hints::{

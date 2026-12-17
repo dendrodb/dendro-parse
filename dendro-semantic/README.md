@@ -36,6 +36,7 @@ cargo run -p dendro-semantic --bin dendro-semantic -- check semantic/
 cargo run -p dendro-semantic --bin dendro-semantic -- show semantic/ --entity sales.order --json
 cargo run -p dendro-semantic --bin dendro-semantic -- plan semantic/ --dialect pg --activate --with-schema
 cargo run -p dendro-semantic --bin dendro-semantic -- diff old-semantic/ semantic/ --json
+cargo run -p dendro-semantic --bin dendro-semantic -- migrate-plan old-semantic/ semantic/ --json
 cargo run -p dendro-semantic --bin dendro-semantic -- schema
 ```
 
