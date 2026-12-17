@@ -5,7 +5,7 @@
 -- Parsing and dialect normalization stay in dendro-parse; execution is owned
 -- by the gateway session.  Unsupported constructs must fail closed.
 
-value Dialect { kind: pg | mysql }
+value Dialect { kind: pg | mysql | sqlite | duckdb }
 value ErrorClass { kind: syntax | unsupported }
 
 entity NormalizedScript {
@@ -32,14 +32,25 @@ entity NormalizedQuery {
     order_item_count: Integer
 }
 
+entity StatementIrModule {
+    std_only: Boolean
+    verified: Boolean
+    op_count: Integer
+}
+
 rule ScriptCountsAreNonNegative {
     when: script: NormalizedScript.created
     ensures: script.statement_count >= 0 and script.param_count >= 0
 }
 
-rule ScriptDialectIsWireDialect {
+rule ScriptDialectIsSupported {
     when: script: NormalizedScript.created
-    ensures: script.dialect = pg or script.dialect = mysql
+    ensures: script.dialect = pg or script.dialect = mysql or script.dialect = sqlite or script.dialect = duckdb
+}
+
+rule StatementExpressionsUseStandardIr {
+    when: module: StatementIrModule.created
+    ensures: module.std_only = true and module.verified = true and module.op_count >= 1
 }
 
 rule ErrorCarriesMessage {

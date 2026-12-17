@@ -51,7 +51,7 @@ pub mod emit_ir;
 pub mod encoding;
 /// Stage-1 e2e strategies (byte2byte/structural/result) and parse_ir facade.
 pub mod restore;
-/// Normalized wire-facing statement AST shared by PG/MySQL gateway sessions.
+/// Statement AST shared by PG/MySQL/SQLite/DuckDB; expressions lower to dendro-ir SSA.
 pub mod statement;
 
 /// 方言 AST schema 契约版本（ARCH PA1）。

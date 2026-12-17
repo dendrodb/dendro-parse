@@ -1,29 +1,52 @@
-//! Wire-facing normalized statement AST (frontend only; no execution).
+//! IR-aligned normalized statement AST shared by all grammar frontends.
 //!
-//! PG and MySQL parse trees have very different shapes.  A gateway engine
-//! should not need to match both dialects directly, so this module lowers a
-//! parsed batch into one small, owned statement/expression model.  It is a
-//! pure parser consumer: no IO, no catalog, no evaluator.
+//! PG / MySQL / SQLite / DuckDB (SQLite-compatible profile) parse trees are
+//! lowered into one owned statement model.  Every SQL expression is not a
+//! parallel expression AST: it is an SSA value in [`Script::module`] built from
+//! registered `dendro-ir` standard ops (`std.literal`, `std.field`,
+//! `std.compare`, `std.arith`, `std.logic`, `std.cast`, `std.function`, ...).
+//! The document/SQL body keeps only statement metadata and `ValueId` handles.
 //!
-//! Anything outside the supported execution subset is rejected with
-//! [`ParseError::Unsupported`] (never silently dropped).  Syntax errors keep
-//! the parser's source span and SQLSTATE (`42601`).
+//! Pure frontend: no IO, catalog or evaluator.  Anything outside the supported
+//! subset is rejected with [`ParseError::Unsupported`] (never silently
+//! dropped); syntax errors preserve the parser span and SQLSTATE `42601`.
+
+use std::collections::BTreeMap;
+
+use dendro_ir::{BlockId, ValueId};
 
 use crate::error::ParseError;
 use crate::span::Span;
 
-/// Dialect used by the wire gateway (only PG/MySQL have wire protocols).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WireDialect {
-    Pg,
-    MySql,
-}
+mod raw;
+mod raw_sqlite;
 
-/// A parsed batch plus the number of positional parameters it uses.
-#[derive(Clone, Debug, Default, PartialEq)]
+pub use dendro_ir::channel::Dialect;
+pub use dendro_ir::{Attr, Module, Operation, Type, ValueDef};
+pub use dendro_ir::Dialect as WireDialect;
+
+/// Expression handle: an SSA value in [`Script::module`] whose defining op is
+/// a standard IR expression op.
+pub type Expr = ValueId;
+
+/// A parsed batch, its expression IR module, and positional parameter count.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Script {
+    pub dialect: Dialect,
+    pub module: Module,
     pub statements: Vec<Stmt>,
     pub params: usize,
+}
+
+impl Default for Script {
+    fn default() -> Self {
+        Self {
+            dialect: Dialect::Pg,
+            module: Module::new(),
+            statements: Vec::new(),
+            params: 0,
+        }
+    }
 }
 
 /// Normalized statement.
@@ -128,1223 +151,580 @@ pub struct CreateTable {
     pub unique_keys: Vec<Vec<String>>,
 }
 
+/// Column definition.  `ty` is an IR type (`I32`/`I64`/`Bool`/`Text` or a
+/// typed `Other("date" | "timestamp" | "bytea" | "float8")`); `default` is an
+/// expression SSA value in the script module.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColumnDef {
     pub name: String,
-    pub ty: ValueType,
+    pub ty: Type,
     pub nullable: bool,
     pub default: Option<Expr>,
     pub auto_increment: bool,
 }
 
-/// Column value domain supported by the wire type system.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ValueType {
-    Bool,
-    Int32,
-    Int64,
-    Float64,
-    Text,
-    Bytes,
-    Date,
-    Timestamp,
+/// Parse a SQL batch into the normalized, IR-aligned statement model.
+pub fn parse_statements(sql: &str, dialect: Dialect) -> Result<Script, ParseError> {
+    let raw = match dialect {
+        Dialect::Pg => raw::parse_pg(sql)?,
+        Dialect::Mysql => raw::parse_my(sql)?,
+        Dialect::Sqlite => raw_sqlite::parse(sql)?,
+        Dialect::Duckdb => normalize_duckdb(sql)?,
+    };
+    convert_script(raw, dialect)
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Expr {
-    Null,
-    Bool(bool),
-    Int(i64),
-    Float(f64),
-    Str(String),
-    Bytes(Vec<u8>),
-    Default,
-    Position(usize),
-    Param(usize),
-    Column {
-        table: Option<String>,
-        name: String,
-    },
-    Unary {
-        op: UnaryOp,
-        expr: Box<Expr>,
-    },
-    Binary {
-        op: BinOp,
-        left: Box<Expr>,
-        right: Box<Expr>,
-    },
-    IsNull {
-        expr: Box<Expr>,
-        negated: bool,
-    },
-    IsTruth {
-        expr: Box<Expr>,
-        negated: bool,
-        value: Option<bool>,
-    },
-    Between {
-        expr: Box<Expr>,
-        low: Box<Expr>,
-        high: Box<Expr>,
-        negated: bool,
-    },
-    InList {
-        expr: Box<Expr>,
-        items: Vec<Expr>,
-        negated: bool,
-    },
-    Like {
-        expr: Box<Expr>,
-        pattern: Box<Expr>,
+fn normalize_duckdb(sql: &str) -> Result<raw::Script, ParseError> {
+    match raw_sqlite::parse(sql) {
+        Ok(script) => Ok(script),
+        Err(_sqlite_err) => {
+            // DuckDB's SQLite-compatible profile shares the SQLite parser
+            // path.  DuckDB-specific syntax (QUALIFY/PIVOT/EXCLUDE/... ) has
+            // no semantic statement normalization yet; detect parser
+            // acceptance to report an explicit Unsupported instead of a
+            // misleading syntax error.
+            match crate::dialect::duckdb::parse_tree(
+                sql,
+                crate::dialect::duckdb::DialectProfile::DuckDb,
+            ) {
+                Ok(_) => Err(ParseError::unsupported(
+                    Span::START,
+                    "DuckDB-specific statement is outside the SQLite-compatible Statement AST subset",
+                )),
+                Err(message) => Err(ParseError::syntax(Span::START, message)),
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Raw AST -> IR SSA expression lowering
+// ---------------------------------------------------------------------------
+
+struct IrBuilder {
+    module: Module,
+    block: BlockId,
+    input: ValueId,
+    last_root: Option<ValueId>,
+    dialect: Dialect,
+}
+
+impl IrBuilder {
+    fn new(dialect: Dialect) -> Self {
+        let mut module = Module::new();
+        let (_func, block) = module.add_function(
+            "statement",
+            vec![Type::Other("plan".to_string())],
+            Type::Other("expr".to_string()),
+        );
+        let input = module.blocks[block.0 as usize].args[0];
+        Self {
+            module,
+            block,
+            input,
+            last_root: None,
+            dialect,
+        }
+    }
+
+    fn add(&mut self, name: &str, operands: Vec<ValueId>, ty: Type, attrs: BTreeMap<String, Attr>) -> ValueId {
+        let (_op, results) = self
+            .module
+            .add_op(self.block, name, operands, vec![ty], attrs, Vec::new());
+        let value = results[0];
+        self.last_root = Some(value);
+        value
+    }
+
+    fn str_attr(attrs: &mut BTreeMap<String, Attr>, key: &str, value: impl Into<String>) {
+        attrs.insert(key.to_string(), Attr::Str(value.into()));
+    }
+
+    fn int_attr(attrs: &mut BTreeMap<String, Attr>, key: &str, value: i64) {
+        attrs.insert(key.to_string(), Attr::Int(value));
+    }
+
+    fn bool_attr(attrs: &mut BTreeMap<String, Attr>, key: &str, value: bool) {
+        attrs.insert(key.to_string(), Attr::Bool(value));
+    }
+
+    fn literal(&mut self, kind: &str, value: impl Into<String>) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::str_attr(&mut attrs, "kind", kind);
+        Self::str_attr(&mut attrs, "value", value);
+        self.add("std.literal", Vec::new(), Type::Other("expr".to_string()), attrs)
+    }
+
+    fn bool_literal(&mut self, value: bool) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::bool_attr(&mut attrs, "value", value);
+        self.add("std.bool_literal", Vec::new(), Type::Bool, attrs)
+    }
+
+    fn column(&mut self, parts: &[String]) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::int_attr(&mut attrs, "part_len", parts.len() as i64);
+        for (index, part) in parts.iter().enumerate() {
+            Self::str_attr(&mut attrs, &format!("part.{index}.value"), part.as_str());
+        }
+        Self::str_attr(
+            &mut attrs,
+            "name",
+            parts.last().cloned().unwrap_or_default(),
+        );
+        Self::int_attr(&mut attrs, "col_id", 0);
+        self.add(
+            "std.field",
+            vec![self.input],
+            Type::Other("expr".to_string()),
+            attrs,
+        )
+    }
+
+    fn compare(&mut self, op: &str, left: ValueId, right: ValueId) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::str_attr(&mut attrs, "op", op);
+        self.add("std.compare", vec![left, right], Type::Bool, attrs)
+    }
+
+    fn logic(&mut self, op: &str, left: ValueId, right: ValueId) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::str_attr(&mut attrs, "op", op);
+        self.add("std.logic", vec![left, right], Type::Bool, attrs)
+    }
+
+    fn arith(&mut self, op: &str, left: ValueId, right: ValueId) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::str_attr(&mut attrs, "op", op);
+        self.add(
+            "std.arith",
+            vec![left, right],
+            Type::Other("expr".to_string()),
+            attrs,
+        )
+    }
+
+    fn concat(&mut self, left: ValueId, right: ValueId) -> ValueId {
+        self.add(
+            "std.concat",
+            vec![left, right],
+            Type::Other("expr".to_string()),
+            BTreeMap::new(),
+        )
+    }
+
+    fn unary(&mut self, op: &str, operand: ValueId) -> ValueId {
+        let name = match op {
+            "-" => "std.neg",
+            "+" => "std.pos",
+            "NOT" => "std.not",
+            _ => "std.neg",
+        };
+        let ty = if name == "std.not" {
+            Type::Bool
+        } else {
+            Type::Other("expr".to_string())
+        };
+        self.add(name, vec![operand], ty, BTreeMap::new())
+    }
+
+    fn not(&mut self, operand: ValueId) -> ValueId {
+        self.add("std.not", vec![operand], Type::Bool, BTreeMap::new())
+    }
+
+    fn is_null(&mut self, operand: ValueId, negated: bool) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::bool_attr(&mut attrs, "negated", negated);
+        self.add("std.is_null", vec![operand], Type::Bool, attrs)
+    }
+
+    fn is_truth(&mut self, operand: ValueId, negated: bool, value: Option<bool>) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        let name = "__is_truth";
+        Self::int_attr(&mut attrs, "name_len", 1);
+        Self::str_attr(&mut attrs, "name.0.value", name);
+        Self::str_attr(&mut attrs, "name", name);
+        Self::str_attr(&mut attrs, "args_style", "list");
+        Self::int_attr(&mut attrs, "args_len", 1);
+        Self::str_attr(&mut attrs, "args.0.kind", "expr");
+        Self::bool_attr(&mut attrs, "negated", negated);
+        Self::str_attr(
+            &mut attrs,
+            "truth",
+            match value {
+                Some(true) => "true",
+                Some(false) => "false",
+                None => "unknown",
+            },
+        );
+        self.add(
+            "std.function",
+            vec![operand],
+            Type::Bool,
+            attrs,
+        )
+    }
+
+    fn between(&mut self, input: ValueId, low: ValueId, high: ValueId, negated: bool) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::bool_attr(&mut attrs, "negated", negated);
+        self.add("std.between", vec![input, low, high], Type::Bool, attrs)
+    }
+
+    fn in_list(&mut self, input: ValueId, items: Vec<ValueId>, negated: bool) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::bool_attr(&mut attrs, "negated", negated);
+        let mut operands = Vec::with_capacity(items.len() + 1);
+        operands.push(input);
+        operands.extend(items);
+        self.add("std.in_list", operands, Type::Bool, attrs)
+    }
+
+    fn like(
+        &mut self,
+        input: ValueId,
+        pattern: ValueId,
         negated: bool,
         escape: Option<char>,
         case_insensitive: bool,
-    },
-    Func {
-        name: String,
-        args: Vec<Expr>,
+    ) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::bool_attr(&mut attrs, "negated", negated);
+        Self::bool_attr(&mut attrs, "any", false);
+        if let Some(escape) = escape {
+            Self::str_attr(&mut attrs, "escape", escape.to_string());
+        }
+        if case_insensitive {
+            Self::bool_attr(&mut attrs, "case_insensitive", true);
+        }
+        self.add("std.like", vec![input, pattern], Type::Bool, attrs)
+    }
+
+    fn function(
+        &mut self,
+        name: &str,
+        args: Vec<ValueId>,
         distinct: bool,
         star: bool,
-    },
-    Cast {
-        expr: Box<Expr>,
-        ty: ValueType,
-    },
-    Case {
-        operand: Option<Box<Expr>>,
-        whens: Vec<(Expr, Expr)>,
-        else_expr: Option<Box<Expr>>,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnaryOp {
-    Neg,
-    Pos,
-    Not,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BinOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Mod,
-    Concat,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    NullSafeEq,
-    And,
-    Or,
-}
-
-/// Parse a SQL batch into the normalized statement model.
-pub fn parse_statements(sql: &str, dialect: WireDialect) -> Result<Script, ParseError> {
-    match dialect {
-        WireDialect::Pg => parse_pg(sql),
-        WireDialect::MySql => parse_my(sql),
-    }
-}
-
-fn unsupported<T>(message: impl Into<String>) -> Result<T, ParseError> {
-    Err(ParseError::unsupported(Span::START, message))
-}
-
-fn lower_name(name: &str) -> String {
-    name.to_ascii_lowercase()
-}
-
-// ---------------------------------------------------------------------------
-// PostgreSQL
-// ---------------------------------------------------------------------------
-
-fn parse_pg(sql: &str) -> Result<Script, ParseError> {
-    let tree = crate::dialect::pg::bison_glue::parse(sql)?;
-    let mut ctx = Ctx::default();
-    let mut statements = Vec::new();
-    for node in tree.stmts {
-        match node {
-            crate::dialect::pg::ast::Node::RawStmt(raw) => {
-                let stmt = pg::stmt(*raw.stmt, &mut ctx)?;
-                statements.push(stmt);
-            }
-            crate::dialect::pg::ast::Node::Empty => {}
-            other => {
-                return unsupported(format!("unsupported PG parse tree node {other:?}"))
-            }
+    ) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::int_attr(&mut attrs, "name_len", 1);
+        Self::str_attr(&mut attrs, "name.0.value", name);
+        Self::str_attr(&mut attrs, "name", name);
+        Self::str_attr(&mut attrs, "args_style", "list");
+        if distinct {
+            Self::str_attr(&mut attrs, "duplicate_treatment", "distinct");
         }
-    }
-    Ok(Script {
-        statements,
-        params: ctx.params,
-    })
-}
-
-#[derive(Default)]
-struct Ctx {
-    params: usize,
-}
-
-impl Ctx {
-    fn param(&mut self, index: usize) -> Expr {
-        self.params = self.params.max(index + 1);
-        Expr::Param(index)
-    }
-}
-
-mod pg {
-    use super::*;
-    use crate::dialect::pg::ast::*;
-    use super::{ColumnDef, Expr};
-
-    fn is_empty(node: &Node) -> bool {
-        matches!(node, Node::Empty)
-    }
-
-    fn loc(node: &Node) -> Span {
-        let offset = match node {
-            Node::AConst(c) => c.location,
-            Node::ColumnRef(c) => c.location,
-            Node::AExpr(e) => e.location,
-            Node::BoolExpr(e) => e.location,
-            Node::NullTest(e) => e.location,
-            Node::BooleanTest(e) => e.location,
-            Node::TypeCast(e) => e.location,
-            Node::CaseExpr(e) => e.location,
-            Node::FuncCall(e) => e.location,
-            Node::RangeVar(e) => e.location,
-            Node::ResTarget(e) => e.location,
-            Node::ParamRef(e) => e.location,
-            _ => 0,
-        };
-        let offset = offset.max(0) as usize;
-        Span::from_offsets("", offset, offset)
-    }
-
-    fn unsupported_at<T>(node: &Node, what: impl AsRef<str>) -> Result<T, ParseError> {
-        Err(ParseError::unsupported(loc(node), what.as_ref()))
-    }
-
-    pub(super) fn stmt(node: Node, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        match node {
-            Node::SelectStmt(select) => Ok(Stmt::Query(select_stmt(&select, ctx)?)),
-            Node::InsertStmt(insert) => insert_stmt(&insert, ctx),
-            Node::UpdateStmt(update) => update_stmt(&update, ctx),
-            Node::DeleteStmt(delete) => delete_stmt(&delete, ctx),
-            Node::CreateStmt(create) => create_table(&create, ctx),
-            Node::DropStmt(drop) => drop_stmt(&drop),
-            Node::TruncateStmt(truncate) => {
-                let mut names = Vec::new();
-                for relation in &truncate.relations {
-                    match relation {
-                        Node::RangeVar(r) => names.push(r.relname.clone()),
-                        other => return unsupported_at(other, "TRUNCATE non-table relation"),
-                    }
-                }
-                Ok(Stmt::Truncate { names })
-            }
-            Node::TransactionStmt(tx) => match tx.kind {
-                TransactionStmtKind::Begin | TransactionStmtKind::Start => Ok(Stmt::Begin),
-                TransactionStmtKind::Commit => Ok(Stmt::Commit),
-                TransactionStmtKind::Rollback => Ok(Stmt::Rollback),
-                _ => unsupported_at(
-                    &Node::TransactionStmt(tx),
-                    "SAVEPOINT/PREPARE TRANSACTION is not supported",
-                ),
-            },
-            Node::VariableSetStmt(set) => {
-                let name = set.name.clone().unwrap_or_else(|| "all".to_string());
-                let value = match set.args.first() {
-                    Some(Node::AConst(c)) => Some(const_expr(c, ctx)?),
-                    Some(Node::TypeCast(tc)) => Some(expr(&Node::TypeCast(tc.clone()), ctx)?),
-                    None => None,
-                    Some(other) => {
-                        return unsupported_at(other, "SET expression")
-                    }
-                };
-                Ok(Stmt::Set { name, value })
-            }
-            Node::VariableShowStmt(show) => Ok(Stmt::Show {
-                name: show.name.clone(),
-            }),
-            other => unsupported_at(&other, format!("unsupported PG statement {}", node_name(&other))),
-        }
-    }
-
-    fn node_name(node: &Node) -> &'static str {
-        match node {
-            Node::SelectStmt(_) => "SELECT",
-            Node::InsertStmt(_) => "INSERT",
-            Node::UpdateStmt(_) => "UPDATE",
-            Node::DeleteStmt(_) => "DELETE",
-            Node::CreateStmt(_) => "CREATE TABLE",
-            Node::DropStmt(_) => "DROP",
-            Node::TruncateStmt(_) => "TRUNCATE",
-            Node::TransactionStmt(_) => "transaction control",
-            Node::VariableSetStmt(_) => "SET",
-            Node::VariableShowStmt(_) => "SHOW",
-            _ => "node",
-        }
-    }
-
-    fn select_stmt(stmt: &SelectStmt, ctx: &mut Ctx) -> Result<Query, ParseError> {
-        if stmt.op != SetOperation::None || stmt.larg.is_some() || stmt.rarg.is_some() {
-            return unsupported("set operations (UNION/INTERSECT/EXCEPT) are not supported");
-        }
-        if !is_empty(&stmt.with_clause) {
-            return unsupported("WITH clauses are not supported");
-        }
-        if !stmt.values_lists.is_empty() {
-            return unsupported("VALUES queries are not supported");
-        }
-        if !is_empty(&stmt.into_clause) {
-            return unsupported("SELECT INTO is not supported");
-        }
-        if !stmt.window_clause.is_empty() {
-            return unsupported("WINDOW clauses are not supported");
-        }
-        if !stmt.locking_clause.is_empty() {
-            return unsupported("locking clauses are not supported");
-        }
-        let distinct = match stmt.distinct_clause.as_slice() {
-            [] => false,
-            [Node::Empty] => true,
-            _ => return unsupported("DISTINCT ON is not supported"),
-        };
-        let mut items = Vec::with_capacity(stmt.target_list.len());
-        for target in &stmt.target_list {
-            let rt = match target {
-                Node::ResTarget(rt) => rt,
-                other => return unsupported_at(other, "target list item is not a target"),
-            };
-            if !rt.indirection.is_empty() {
-                return unsupported_at(&rt.val, "column indirection is not supported");
-            }
-            if let Node::ColumnRef(cr) = &*rt.val {
-                if matches!(cr.fields.last(), Some(Node::AStar)) {
-                    if rt.name.is_some() || cr.fields.len() > 2 {
-                        return unsupported_at(&rt.val, "invalid wildcard target");
-                    }
-                    let table = if cr.fields.len() == 2 {
-                        match &cr.fields[0] {
-                            Node::String(name) => Some(name.clone()),
-                            _ => return unsupported_at(&rt.val, "invalid wildcard qualifier"),
-                        }
-                    } else {
-                        None
-                    };
-                    items.push(SelectItem::Wildcard { table });
-                    continue;
-                }
-            }
-            let expr = expr(&rt.val, ctx)?;
-            items.push(SelectItem::Expr {
-                expr,
-                alias: rt.name.clone(),
-            });
-        }
-        let from = if stmt.from_clause.is_empty() {
-            None
+        if star {
+            Self::int_attr(&mut attrs, "args_len", 1);
+            Self::str_attr(&mut attrs, "args.0.kind", "wildcard");
+            self.add(
+                "std.function",
+                Vec::new(),
+                Type::Other("expr".to_string()),
+                attrs,
+            )
         } else {
-            let mut iter = stmt.from_clause.iter();
-            let first = iter.next().expect("non-empty");
-            let mut current = from_item(first, ctx)?;
-            for item in iter {
-                let right = from_item(item, ctx)?;
-                current = TableRef::Join {
-                    left: Box::new(current),
-                    right: Box::new(right),
-                    kind: JoinKind::Cross,
-                    on: None,
-                };
+            Self::int_attr(&mut attrs, "args_len", args.len() as i64);
+            for index in 0..args.len() {
+                Self::str_attr(&mut attrs, &format!("args.{index}.kind"), "expr");
             }
-            Some(current)
-        };
-        let filter = if is_empty(&stmt.where_clause) {
-            None
-        } else {
-            Some(expr(&stmt.where_clause, ctx)?)
-        };
-        let mut group_by = Vec::with_capacity(stmt.group_clause.len());
-        for group in &stmt.group_clause {
-            group_by.push(expr(group, ctx)?);
-        }
-        let having = if is_empty(&stmt.having_clause) {
-            None
-        } else {
-            Some(expr(&stmt.having_clause, ctx)?)
-        };
-        let mut order_by = Vec::with_capacity(stmt.sort_clause.len());
-        for item in &stmt.sort_clause {
-            let sort = match item {
-                Node::SortBy(sort) => sort,
-                other => return unsupported_at(other, "ORDER BY item is not a sort"),
-            };
-            if sort.sortby_dir == SortByDir::Using || !sort.use_op.is_empty() {
-                return unsupported_at(item, "ORDER BY USING is not supported");
-            }
-            let desc = sort.sortby_dir == SortByDir::Desc;
-            let expr = match &*sort.node {
-                Node::AConst(c) if !c.isnull && c.fval.is_none() && c.sval.is_none() && c.bool.is_none() && c.bsval.is_none() => {
-                    if c.ival <= 0 {
-                        return unsupported_at(item, "ORDER BY position must be positive");
-                    }
-                    Expr::Position(c.ival as usize)
-                }
-                _ => expr(&sort.node, ctx)?,
-            };
-            let nulls_first = match sort.sortby_nulls {
-                SortByNulls::Default => None,
-                SortByNulls::First => Some(true),
-                SortByNulls::Last => Some(false),
-            };
-            order_by.push(OrderItem {
-                expr,
-                desc,
-                nulls_first,
-            });
-        }
-        let limit = if is_empty(&stmt.limit_count) {
-            None
-        } else if let Node::AConst(c) = &*stmt.limit_count {
-            if c.isnull {
-                None
-            } else {
-                Some(const_expr(c, ctx)?)
-            }
-        } else {
-            Some(expr(&stmt.limit_count, ctx)?)
-        };
-        let offset = if is_empty(&stmt.limit_offset) {
-            None
-        } else {
-            Some(expr(&stmt.limit_offset, ctx)?)
-        };
-        Ok(Query {
-            distinct,
-            items,
-            from,
-            filter,
-            group_by,
-            having,
-            order_by,
-            limit,
-            offset,
-        })
-    }
-
-    fn from_item(node: &Node, ctx: &mut Ctx) -> Result<TableRef, ParseError> {
-        match node {
-            Node::RangeVar(r) => Ok(TableRef::Table {
-                name: r.relname.clone(),
-                alias: r.alias.as_ref().map(|a| a.aliasname.clone()),
-            }),
-            Node::JoinExpr(join) => {
-                if join.is_natural || !join.using_clause.is_empty() {
-                    return unsupported_at(node, "NATURAL/USING JOIN is not supported");
-                }
-                if join.alias.is_some() {
-                    return unsupported_at(node, "JOIN alias is not supported");
-                }
-                let kind = match join.jointype {
-                    JoinType::Inner => JoinKind::Inner,
-                    JoinType::Left => JoinKind::Left,
-                    JoinType::Right => JoinKind::Right,
-                    JoinType::Full => JoinKind::Full,
-                    JoinType::Cross => JoinKind::Cross,
-                };
-                let left = from_item(&join.larg, ctx)?;
-                let right = from_item(&join.rarg, ctx)?;
-                let on = if is_empty(&join.quals) {
-                    None
-                } else {
-                    Some(expr(&join.quals, ctx)?)
-                };
-                Ok(TableRef::Join {
-                    left: Box::new(left),
-                    right: Box::new(right),
-                    kind,
-                    on,
-                })
-            }
-            other => unsupported_at(other, "FROM subqueries/functions are not supported"),
+            self.add(
+                "std.function",
+                args,
+                Type::Other("expr".to_string()),
+                attrs,
+            )
         }
     }
 
-    fn const_expr(c: &AConst, ctx: &mut Ctx) -> Result<Expr, ParseError> {
-        if c.isnull {
-            return Ok(Expr::Null);
-        }
-        if let Some(b) = c.bool {
-            return Ok(Expr::Bool(b));
-        }
-        if let Some(s) = &c.sval {
-            return Ok(Expr::Str(s.clone()));
-        }
-        if let Some(f) = &c.fval {
-            let v: f64 = f
-                .parse()
-                .map_err(|_| ParseError::syntax(Span::START, format!("invalid float literal {f}")))?;
-            return Ok(Expr::Float(v));
-        }
-        if c.bsval.is_some() {
-            return Err(ParseError::unsupported(Span::START, "bit-string literals are not supported"));
-        }
-        let _ = ctx;
-        Ok(Expr::Int(c.ival))
+    fn cast(&mut self, operand: ValueId, target_type: &str) -> ValueId {
+        let target = target_type.to_ascii_uppercase();
+        let mut attrs = BTreeMap::new();
+        Self::str_attr(&mut attrs, "kind", "cast");
+        Self::str_attr(&mut attrs, "target_type", target.as_str());
+        Self::str_attr(&mut attrs, "data_type", target.as_str());
+        self.add(
+            "std.cast",
+            vec![operand],
+            Type::Other("expr".to_string()),
+            attrs,
+        )
     }
 
-    fn expr(node: &Node, ctx: &mut Ctx) -> Result<Expr, ParseError> {
-        match node {
-            Node::AConst(c) => const_expr(c, ctx),
-            Node::ParamRef(p) => {
-                if p.number <= 0 {
-                    return unsupported_at(node, "parameter number must be positive");
-                }
-                Ok(ctx.param((p.number - 1) as usize))
+    fn case(
+        &mut self,
+        operand: Option<ValueId>,
+        whens: Vec<(ValueId, ValueId)>,
+        else_expr: Option<ValueId>,
+    ) -> ValueId {
+        let mut operands = Vec::new();
+        let has_operand = operand.is_some();
+        if let Some(operand) = operand {
+            operands.push(operand);
+        }
+        let when_count = whens.len();
+        for (when, then) in whens {
+            operands.push(when);
+            operands.push(then);
+        }
+        let has_else = else_expr.is_some();
+        if let Some(else_expr) = else_expr {
+            operands.push(else_expr);
+        }
+        let mut attrs = BTreeMap::new();
+        Self::bool_attr(&mut attrs, "operand", has_operand);
+        Self::int_attr(&mut attrs, "when_count", when_count as i64);
+        Self::bool_attr(&mut attrs, "has_else", has_else);
+        self.add(
+            "std.case",
+            operands,
+            Type::Other("expr".to_string()),
+            attrs,
+        )
+    }
+
+    fn finish(mut self) -> Result<Module, ParseError> {
+        let _ = self.dialect;
+        let root = match self.last_root {
+            Some(root) => root,
+            None => {
+                let mut attrs = BTreeMap::new();
+                Self::str_attr(&mut attrs, "kind", "null");
+                Self::str_attr(&mut attrs, "value", "");
+                let (_op, results) = self.module.add_op(
+                    self.block,
+                    "std.literal",
+                    Vec::new(),
+                    vec![Type::Other("expr".to_string())],
+                    attrs,
+                    Vec::new(),
+                );
+                results[0]
             }
-            Node::ColumnRef(cr) => {
+        };
+        let result_ty = self.module.value_type(root).clone();
+        self.module.functions[0].result = result_ty;
+        let (_op, _) = self.module.add_op(
+            self.block,
+            "std.return",
+            vec![root],
+            Vec::new(),
+            BTreeMap::new(),
+            Vec::new(),
+        );
+        if let Err(errors) = dendro_ir::verify(&self.module) {
+            let messages: Vec<String> = errors.into_iter().map(|e| e.message).collect();
+            return Err(ParseError::unsupported(
+                Span::START,
+                format!("internal statement IR does not verify: {}", messages.join("; ")),
+            ));
+        }
+        Ok(self.module)
+    }
+
+    fn lower_expr(&mut self, expr: raw::Expr) -> Result<ValueId, ParseError> {
+        Ok(match expr {
+            raw::Expr::Null => self.literal("null", ""),
+            raw::Expr::Bool(v) => self.bool_literal(v),
+            raw::Expr::Int(v) => self.literal("int", v.to_string()),
+            raw::Expr::Float(v) => self.literal("float", format!("{v}")),
+            raw::Expr::Str(v) => self.literal("text", v),
+            raw::Expr::Bytes(v) => self.literal("bytes", encode_hex(&v)),
+            raw::Expr::Default => self.literal("default", ""),
+            raw::Expr::Position(n) => self.literal("position", n.to_string()),
+            raw::Expr::Param(i) => self.literal("param", i.to_string()),
+            raw::Expr::Column { table, name } => {
                 let mut parts = Vec::new();
-                for field in &cr.fields {
-                    match field {
-                        Node::String(s) => parts.push(s.clone()),
-                        Node::AStar => return unsupported_at(node, "wildcard in expression"),
-                        other => return unsupported_at(other, "column reference field"),
-                    }
+                if let Some(table) = table {
+                    parts.push(table);
                 }
-                match parts.len() {
-                    1 => Ok(Expr::Column {
-                        table: None,
-                        name: parts.remove(0),
-                    }),
-                    2 => {
-                        let name = parts.pop().expect("two parts");
-                        let table = parts.pop().expect("two parts");
-                        Ok(Expr::Column {
-                            table: Some(table),
-                            name,
-                        })
-                    }
-                    _ => unsupported_at(node, "schema-qualified column reference"),
+                parts.push(name);
+                self.column(&parts)
+            }
+            raw::Expr::Unary { op, expr } => {
+                let operand = self.lower_expr(*expr)?;
+                match op {
+                    raw::UnaryOp::Neg => self.unary("-", operand),
+                    raw::UnaryOp::Pos => self.unary("+", operand),
+                    raw::UnaryOp::Not => self.not(operand),
                 }
             }
-            Node::AExpr(ae) => aexpr(ae, ctx),
-            Node::BoolExpr(be) => {
-                let mut iter = be.args.iter();
-                match be.boolop {
-                    BoolExprOp::Not => {
-                        let arg = iter
-                            .next()
-                            .ok_or_else(|| ParseError::syntax(Span::START, "NOT without operand"))?;
-                        Ok(Expr::Unary {
-                            op: UnaryOp::Not,
-                            expr: Box::new(expr(arg, ctx)?),
-                        })
-                    }
-                    BoolExprOp::And | BoolExprOp::Or => {
-                        let op = if be.boolop == BoolExprOp::And {
-                            BinOp::And
-                        } else {
-                            BinOp::Or
-                        };
-                        let first = iter
-                            .next()
-                            .ok_or_else(|| ParseError::syntax(Span::START, "empty boolean expression"))?;
-                        let mut acc = expr(first, ctx)?;
-                        for arg in iter {
-                            acc = Expr::Binary {
-                                op,
-                                left: Box::new(acc),
-                                right: Box::new(expr(arg, ctx)?),
-                            };
-                        }
-                        Ok(acc)
-                    }
+            raw::Expr::Binary { op, left, right } => {
+                let l = self.lower_expr(*left)?;
+                let r = self.lower_expr(*right)?;
+                match op {
+                    raw::BinOp::Add => self.arith("+", l, r),
+                    raw::BinOp::Sub => self.arith("-", l, r),
+                    raw::BinOp::Mul => self.arith("*", l, r),
+                    raw::BinOp::Div => self.arith("/", l, r),
+                    raw::BinOp::Mod => self.arith("%", l, r),
+                    raw::BinOp::Concat => self.concat(l, r),
+                    raw::BinOp::Eq => self.compare("=", l, r),
+                    raw::BinOp::Ne => self.compare("<>", l, r),
+                    raw::BinOp::Lt => self.compare("<", l, r),
+                    raw::BinOp::Le => self.compare("<=", l, r),
+                    raw::BinOp::Gt => self.compare(">", l, r),
+                    raw::BinOp::Ge => self.compare(">=", l, r),
+                    raw::BinOp::NullSafeEq => self.compare("IS NOT DISTINCT FROM", l, r),
+                    raw::BinOp::And => self.logic("AND", l, r),
+                    raw::BinOp::Or => self.logic("OR", l, r),
                 }
             }
-            Node::NullTest(nt) => Ok(Expr::IsNull {
-                expr: Box::new(expr(&nt.arg, ctx)?),
-                negated: matches!(nt.nulltesttype, NullTestType::IsNotNull),
-            }),
-            Node::BooleanTest(bt) => {
-                let (negated, value) = match bt.booltesttype {
-                    BoolTestType::IsTrue => (false, Some(true)),
-                    BoolTestType::IsNotTrue => (true, Some(true)),
-                    BoolTestType::IsFalse => (false, Some(false)),
-                    BoolTestType::IsNotFalse => (true, Some(false)),
-                    BoolTestType::IsUnknown => (false, None),
-                    BoolTestType::IsNotUnknown => (true, None),
-                };
-                Ok(Expr::IsTruth {
-                    expr: Box::new(expr(&bt.arg, ctx)?),
-                    negated,
-                    value,
-                })
+            raw::Expr::IsNull { expr, negated } => {
+                let operand = self.lower_expr(*expr)?;
+                self.is_null(operand, negated)
             }
-            Node::TypeCast(tc) => Ok(Expr::Cast {
-                expr: Box::new(expr(&tc.arg, ctx)?),
-                ty: pg_type(&tc.type_name)?,
-            }),
-            Node::CaseExpr(case) => {
-                let operand = if is_empty(&case.arg) {
-                    None
-                } else {
-                    Some(Box::new(expr(&case.arg, ctx)?))
-                };
-                let mut whens = Vec::with_capacity(case.args.len());
-                for arg in &case.args {
-                    let when = match arg {
-                        Node::CaseWhen(w) => w,
-                        other => return unsupported_at(other, "CASE branch is not a WHEN"),
-                    };
-                    whens.push((expr(&when.expr, ctx)?, expr(&when.result, ctx)?));
-                }
-                let else_expr = if is_empty(&case.defresult) {
-                    None
-                } else {
-                    Some(Box::new(expr(&case.defresult, ctx)?))
-                };
-                Ok(Expr::Case {
-                    operand,
-                    whens,
-                    else_expr,
-                })
+            raw::Expr::IsTruth {
+                expr,
+                negated,
+                value,
+            } => {
+                let operand = self.lower_expr(*expr)?;
+                self.is_truth(operand, negated, value)
             }
-            Node::CoalesceExpr(c) => {
-                let mut args = Vec::with_capacity(c.args.len());
-                for arg in &c.args {
-                    args.push(expr(arg, ctx)?);
-                }
-                Ok(Expr::Func {
-                    name: "coalesce".to_string(),
-                    args,
-                    distinct: false,
-                    star: false,
-                })
+            raw::Expr::Between {
+                expr,
+                low,
+                high,
+                negated,
+            } => {
+                let e = self.lower_expr(*expr)?;
+                let l = self.lower_expr(*low)?;
+                let h = self.lower_expr(*high)?;
+                self.between(e, l, h, negated)
             }
-            Node::MinMaxExpr(mm) => {
-                let name = match mm.op {
-                    MinMaxOp::Greatest => "greatest",
-                    MinMaxOp::Least => "least",
-                };
-                let mut args = Vec::with_capacity(mm.args.len());
-                for arg in &mm.args {
-                    args.push(expr(arg, ctx)?);
-                }
-                Ok(Expr::Func {
-                    name: name.to_string(),
-                    args,
-                    distinct: false,
-                    star: false,
-                })
-            }
-            Node::FuncCall(fc) => {
-                if fc.over.is_some() {
-                    return unsupported_at(node, "window functions are not supported");
-                }
-                if !is_empty(&fc.agg_filter) || fc.agg_within_group || !fc.agg_order.is_empty() {
-                    return unsupported_at(node, "aggregate FILTER/ORDER BY is not supported");
-                }
-                let mut names = Vec::new();
-                for part in &fc.funcname {
-                    match part {
-                        Node::String(s) => names.push(s.clone()),
-                        _ => return unsupported_at(node, "function name"),
-                    }
-                }
-                let name = names.last().cloned().unwrap_or_default();
-                let mut args = Vec::with_capacity(fc.args.len());
-                for arg in &fc.args {
-                    args.push(expr(arg, ctx)?);
-                }
-                Ok(Expr::Func {
-                    name: lower_name(&name),
-                    args,
-                    distinct: fc.agg_distinct,
-                    star: fc.agg_star,
-                })
-            }
-            Node::SetToDefault(_) => Ok(Expr::Default),
-            other => unsupported_at(other, format!("unsupported PG expression {}", expr_name(other))),
-        }
-    }
-
-    fn expr_name(node: &Node) -> &'static str {
-        match node {
-            Node::SubLink(_) => "subquery expression",
-            Node::RowExpr(_) => "row expression",
-            Node::SQLValueFunction(_) => "SQL value function",
-            Node::AArrayExpr(_) => "array expression",
-            _ => "node",
-        }
-    }
-
-    fn aexpr(ae: &AExpr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
-        let op_raw = ae
-            .name
-            .iter()
-            .find_map(|n| match n {
-                Node::String(s) => Some(s.as_str()),
-                _ => None,
-            })
-            .unwrap_or("");
-        match ae.kind {
-            AExprKind::Op => {
-                if is_empty(&ae.lexpr) {
-                    let operand = expr(&ae.rexpr, ctx)?;
-                    let op = match op_raw {
-                        "-" => UnaryOp::Neg,
-                        "+" => UnaryOp::Pos,
-                        other => {
-                            return unsupported_at(
-                                &Node::AExpr(ae.clone()),
-                                format!("unary operator {other}"),
-                            )
-                        }
-                    };
-                    return Ok(Expr::Unary {
-                        op,
-                        expr: Box::new(operand),
-                    });
-                }
-                let op = match op_raw {
-                    "+" => BinOp::Add,
-                    "-" => BinOp::Sub,
-                    "*" => BinOp::Mul,
-                    "/" => BinOp::Div,
-                    "%" => BinOp::Mod,
-                    "||" => BinOp::Concat,
-                    "=" => BinOp::Eq,
-                    "<>" | "!=" => BinOp::Ne,
-                    "<" => BinOp::Lt,
-                    "<=" => BinOp::Le,
-                    ">" => BinOp::Gt,
-                    ">=" => BinOp::Ge,
-                    other => {
-                        return unsupported_at(
-                            &Node::AExpr(ae.clone()),
-                            format!("operator {other}"),
-                        )
-                    }
-                };
-                Ok(Expr::Binary {
-                    op,
-                    left: Box::new(expr(&ae.lexpr, ctx)?),
-                    right: Box::new(expr(&ae.rexpr, ctx)?),
-                })
-            }
-            AExprKind::Like | AExprKind::ILike => {
-                let negated = op_raw.starts_with('!');
-                Ok(Expr::Like {
-                    expr: Box::new(expr(&ae.lexpr, ctx)?),
-                    pattern: Box::new(expr(&ae.rexpr, ctx)?),
-                    negated,
-                    escape: None,
-                    case_insensitive: ae.kind == AExprKind::ILike,
-                })
-            }
-            AExprKind::Between | AExprKind::NotBetween => {
-                let bounds = match &*ae.rexpr {
-                    Node::List(items) if items.len() == 2 => items,
-                    _ => return unsupported_at(&Node::AExpr(ae.clone()), "BETWEEN bounds"),
-                };
-                Ok(Expr::Between {
-                    expr: Box::new(expr(&ae.lexpr, ctx)?),
-                    low: Box::new(expr(&bounds[0], ctx)?),
-                    high: Box::new(expr(&bounds[1], ctx)?),
-                    negated: ae.kind == AExprKind::NotBetween,
-                })
-            }
-            AExprKind::In => {
-                let items = match &*ae.rexpr {
-                    Node::List(items) => items,
-                    _ => return unsupported_at(&Node::AExpr(ae.clone()), "IN subquery"),
-                };
-                let mut normalized = Vec::with_capacity(items.len());
+            raw::Expr::InList {
+                expr,
+                items,
+                negated,
+            } => {
+                let e = self.lower_expr(*expr)?;
+                let mut list = Vec::with_capacity(items.len());
                 for item in items {
-                    normalized.push(expr(item, ctx)?);
+                    list.push(self.lower_expr(item)?);
                 }
-                Ok(Expr::InList {
-                    expr: Box::new(expr(&ae.lexpr, ctx)?),
-                    items: normalized,
-                    negated: op_raw == "<>" || op_raw == "!=",
-                })
+                self.in_list(e, list, negated)
             }
-            AExprKind::Distinct | AExprKind::NotDistinct => {
-                if ae.kind == AExprKind::NotDistinct {
-                    Ok(Expr::Binary {
-                        op: BinOp::NullSafeEq,
-                        left: Box::new(expr(&ae.lexpr, ctx)?),
-                        right: Box::new(expr(&ae.rexpr, ctx)?),
-                    })
-                } else {
-                    unsupported_at(&Node::AExpr(ae.clone()), "IS DISTINCT FROM")
+            raw::Expr::Like {
+                expr,
+                pattern,
+                negated,
+                escape,
+                case_insensitive,
+            } => {
+                let e = self.lower_expr(*expr)?;
+                let p = self.lower_expr(*pattern)?;
+                self.like(e, p, negated, escape, case_insensitive)
+            }
+            raw::Expr::Func {
+                name,
+                args,
+                distinct,
+                star,
+            } => {
+                let mut lowered = Vec::with_capacity(args.len());
+                for arg in args {
+                    lowered.push(self.lower_expr(arg)?);
                 }
+                self.function(&name, lowered, distinct, star)
             }
-            other => unsupported_at(
-                &Node::AExpr(ae.clone()),
-                format!("expression kind {other:?}"),
-            ),
-        }
-    }
-
-    fn pg_type(name: &TypeName) -> Result<ValueType, ParseError> {
-        let parts = name
-            .name_parts()
-            .ok_or_else(|| ParseError::unsupported(Span::START, "invalid type name"))?;
-        let last = parts.last().copied().unwrap_or("").to_ascii_lowercase();
-        if !name.array_bounds.is_empty() {
-            return unsupported("array types are not supported");
-        }
-        Ok(match last.as_str() {
-            "bool" | "boolean" => ValueType::Bool,
-            "int2" | "smallint" | "int4" | "integer" | "int" | "serial" | "smallserial" => {
-                ValueType::Int32
+            raw::Expr::Cast { expr, ty } => {
+                let operand = self.lower_expr(*expr)?;
+                self.cast(operand, value_type_name(ty))
             }
-            "int8" | "bigint" | "bigserial" => ValueType::Int64,
-            "float4" | "real" | "float8" | "double precision" | "numeric" | "decimal" => {
-                ValueType::Float64
+            raw::Expr::Case {
+                operand,
+                whens,
+                else_expr,
+            } => {
+                let operand = match operand {
+                    None => None,
+                    Some(operand) => Some(self.lower_expr(*operand)?),
+                };
+                let mut lowered_whens = Vec::with_capacity(whens.len());
+                for (when, then) in whens {
+                    lowered_whens.push((self.lower_expr(when)?, self.lower_expr(then)?));
+                }
+                let else_expr = match else_expr {
+                    None => None,
+                    Some(else_expr) => Some(self.lower_expr(*else_expr)?),
+                };
+                self.case(operand, lowered_whens, else_expr)
             }
-            "text" | "varchar" | "character varying" | "char" | "character" | "name" => {
-                ValueType::Text
-            }
-            "bytea" => ValueType::Bytes,
-            "date" => ValueType::Date,
-            "timestamp" | "timestamp without time zone" | "timestamptz"
-            | "timestamp with time zone" => ValueType::Timestamp,
-            other => return unsupported(format!("type {other}")),
         })
     }
 
-    fn insert_stmt(insert: &InsertStmt, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        if !is_empty(&insert.with_clause) {
-            return unsupported("WITH INSERT is not supported");
-        }
-        if !is_empty(&insert.on_conflict_clause) {
-            return unsupported("ON CONFLICT is not supported");
-        }
-        let columns = if insert.cols.is_empty() {
-            None
-        } else {
-            let mut names = Vec::with_capacity(insert.cols.len());
-            for col in &insert.cols {
-                match col {
-                    Node::ResTarget(rt) => names.push(
-                        rt.name
-                            .clone()
-                            .ok_or_else(|| ParseError::unsupported(Span::START, "INSERT column"))?,
-                    ),
-                    other => return unsupported_at(other, "INSERT column"),
-                }
-            }
-            Some(names)
-        };
-        let (rows, source, default_values) = match &*insert.select_stmt {
-            Node::Empty => (Vec::new(), None, true),
-            Node::SelectStmt(sel) => {
-                if !sel.values_lists.is_empty() {
-                    let mut rows = Vec::with_capacity(sel.values_lists.len());
-                    for row in &sel.values_lists {
-                        let values = match row {
-                            Node::List(items) => items,
-                            other => return unsupported_at(other, "VALUES row"),
-                        };
-                        let mut out = Vec::with_capacity(values.len());
-                        for value in values {
-                            out.push(expr(value, ctx)?);
-                        }
-                        rows.push(out);
-                    }
-                    (rows, None, false)
-                } else {
-                    let query = select_stmt(sel, ctx)?;
-                    (Vec::new(), Some(Box::new(query)), false)
-                }
-            }
-            _ => return unsupported_at(&insert.select_stmt, "INSERT source"),
-        };
-        let returning = returning_list(&insert.returning_list, ctx)?;
-        Ok(Stmt::Insert(Insert {
-            table: insert.relation.relname.clone(),
-            columns,
-            rows,
-            source,
-            default_values,
-            returning,
-        }))
-    }
-
-    fn update_stmt(update: &UpdateStmt, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        if !update.from_clause.is_empty() {
-            return unsupported("UPDATE ... FROM is not supported");
-        }
-        if !is_empty(&update.with_clause) {
-            return unsupported("WITH UPDATE is not supported");
-        }
-        let mut assignments = Vec::with_capacity(update.target_list.len());
-        for item in &update.target_list {
-            let rt = match item {
-                Node::ResTarget(rt) => rt,
-                other => return unsupported_at(other, "UPDATE assignment"),
-            };
-            let name = rt
-                .name
-                .clone()
-                .ok_or_else(|| ParseError::unsupported(Span::START, "UPDATE assignment column"))?;
-            assignments.push((name, expr(&rt.val, ctx)?));
-        }
-        let filter = if is_empty(&update.where_clause) {
-            None
-        } else {
-            Some(expr(&update.where_clause, ctx)?)
-        };
-        let returning = returning_list(&update.returning_list, ctx)?;
-        Ok(Stmt::Update(Update {
-            table: update.relation.relname.clone(),
-            alias: update.relation.alias.as_ref().map(|a| a.aliasname.clone()),
-            assignments,
-            filter,
-            returning,
-        }))
-    }
-
-    fn delete_stmt(delete: &DeleteStmt, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        if !delete.using_clause.is_empty() {
-            return unsupported("DELETE ... USING is not supported");
-        }
-        if !is_empty(&delete.with_clause) {
-            return unsupported("WITH DELETE is not supported");
-        }
-        let filter = if is_empty(&delete.where_clause) {
-            None
-        } else {
-            Some(expr(&delete.where_clause, ctx)?)
-        };
-        let returning = returning_list(&delete.returning_list, ctx)?;
-        Ok(Stmt::Delete(Delete {
-            table: delete.relation.relname.clone(),
-            alias: delete.relation.alias.as_ref().map(|a| a.aliasname.clone()),
-            filter,
-            returning,
-        }))
-    }
-
-    fn returning_list(items: &[Node], ctx: &mut Ctx) -> Result<Vec<SelectItem>, ParseError> {
+    fn lower_select_items(&mut self, items: Vec<raw::SelectItem>) -> Result<Vec<SelectItem>, ParseError> {
         let mut out = Vec::with_capacity(items.len());
         for item in items {
-            let rt = match item {
-                Node::ResTarget(rt) => rt,
-                other => return unsupported_at(other, "RETURNING item"),
-            };
-            if let Node::ColumnRef(cr) = &*rt.val {
-                if matches!(cr.fields.last(), Some(Node::AStar)) {
-                    let table = if cr.fields.len() == 2 {
-                        match &cr.fields[0] {
-                            Node::String(s) => Some(s.clone()),
-                            _ => return unsupported_at(&rt.val, "RETURNING wildcard"),
-                        }
-                    } else {
-                        None
-                    };
-                    out.push(SelectItem::Wildcard { table });
-                    continue;
-                }
-            }
-            out.push(SelectItem::Expr {
-                expr: expr(&rt.val, ctx)?,
-                alias: rt.name.clone(),
-            });
-        }
-        Ok(out)
-    }
-
-    fn create_table(create: &CreateStmt, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        let mut columns = Vec::new();
-        let mut primary_key = Vec::new();
-        let mut unique_keys = Vec::new();
-        for elt in &create.table_elts {
-            match elt {
-                Node::ColumnDef(col) => {
-                    let type_name = col
-                        .type_name
-                        .as_ref()
-                        .ok_or_else(|| ParseError::unsupported(Span::START, "column without type"))?;
-                    let ty = pg_type(type_name)?;
-                    let mut nullable = true;
-                    let mut default = None;
-                    let mut primary = false;
-                    let mut unique = false;
-                    for constraint in &col.constraints {
-                        let c = match constraint {
-                            Node::Constraint(c) => c,
-                            other => return unsupported_at(other, "column constraint"),
-                        };
-                        match c.contype {
-                            ConstrType::NotNull => nullable = false,
-                            ConstrType::Null => nullable = true,
-                            ConstrType::Default => {
-                                default = Some(expr(&c.raw_expr, ctx)?);
-                            }
-                            ConstrType::Primary => {
-                                primary = true;
-                                nullable = false;
-                            }
-                            ConstrType::Unique => unique = true,
-                            ConstrType::Generated | ConstrType::Identity => {
-                                return unsupported_at(constraint, "generated/identity columns")
-                            }
-                            ConstrType::Check => {
-                                return unsupported_at(constraint, "CHECK constraints")
-                            }
-                            _ => {}
-                        }
-                    }
-                    if primary {
-                        primary_key.push(col.colname.clone());
-                    }
-                    if unique {
-                        unique_keys.push(vec![col.colname.clone()]);
-                    }
-                    columns.push(ColumnDef {
-                        name: col.colname.clone(),
-                        ty,
-                        nullable,
-                        default,
-                        auto_increment: false,
-                    });
-                }
-                Node::Constraint(c) => {
-                    let keys = constraint_keys(&c.keys)?;
-                    match c.contype {
-                        ConstrType::Primary => primary_key.extend(keys),
-                        ConstrType::Unique => unique_keys.push(keys),
-                        ConstrType::NotNull => {}
-                        _ => return unsupported_at(elt, "table constraint"),
-                    }
-                }
-                other => return unsupported_at(other, "CREATE TABLE element"),
-            }
-        }
-        Ok(Stmt::CreateTable(CreateTable {
-            name: create.relation.relname.clone(),
-            if_not_exists: create.if_not_exists,
-            columns,
-            primary_key,
-            unique_keys,
-        }))
-    }
-
-    fn constraint_keys(keys: &[Node]) -> Result<Vec<String>, ParseError> {
-        let mut out = Vec::with_capacity(keys.len());
-        for key in keys {
-            match key {
-                Node::String(s) => out.push(s.clone()),
-                other => return unsupported_at(other, "constraint column"),
-            }
-        }
-        Ok(out)
-    }
-
-    fn drop_stmt(drop: &DropStmt) -> Result<Stmt, ParseError> {
-        if drop.remove_type != ObjectType::Table {
-            return unsupported("only DROP TABLE is supported");
-        }
-        let mut names = Vec::new();
-        for obj in &drop.objects {
-            match obj {
-                Node::List(parts) => {
-                    let mut last = None;
-                    for part in parts {
-                        match part {
-                            Node::String(s) => last = Some(s.clone()),
-                            _ => return unsupported_at(obj, "DROP TABLE name"),
-                        }
-                    }
-                    let name = last
-                        .ok_or_else(|| ParseError::unsupported(Span::START, "empty DROP TABLE name"))?;
-                    names.push(name);
-                }
-                Node::String(s) => names.push(s.clone()),
-                other => return unsupported_at(other, "DROP TABLE name"),
-            }
-        }
-        Ok(Stmt::DropTable {
-            if_exists: drop.missing_ok,
-            names,
-        })
-    }
-}
-
-// ---------------------------------------------------------------------------
-// MySQL
-// ---------------------------------------------------------------------------
-
-fn parse_my(sql: &str) -> Result<Script, ParseError> {
-    use crate::dialect::my::ast::Statement;
-    let tree = crate::dialect::my::bison_glue::parse(sql)?;
-    let mut ctx = Ctx::default();
-    let mut statements = Vec::new();
-    for stmt in tree.stmts {
-        match stmt {
-            Statement::Empty => {}
-            Statement::Select(select) => statements.push(Stmt::Query(my::select_stmt(&select, &mut ctx)?)),
-            Statement::Insert(insert) => statements.push(my::insert_stmt(&insert, &mut ctx)?),
-            Statement::Update(update) => statements.push(my::update_stmt(&update, &mut ctx)?),
-            Statement::Delete(delete) => statements.push(my::delete_stmt(&delete, &mut ctx)?),
-            Statement::CreateTable(create) => statements.push(my::create_table(&create, &mut ctx)?),
-            Statement::DropTable(drop) => {
-                if drop.is_view {
-                    return unsupported("DROP VIEW is not supported");
-                }
-                statements.push(Stmt::DropTable {
-                    if_exists: drop.if_exists,
-                    names: drop.tables.iter().map(|t| t.name.clone()).collect(),
-                });
-            }
-            Statement::TruncateTable(truncate) => statements.push(Stmt::Truncate {
-                names: vec![truncate.table.name.clone()],
-            }),
-            Statement::Begin(_) => statements.push(Stmt::Begin),
-            Statement::Commit(_) => statements.push(Stmt::Commit),
-            Statement::Rollback(rollback) => {
-                if !rollback.savepoint_name.is_empty() {
-                    return unsupported("ROLLBACK TO SAVEPOINT is not supported");
-                }
-                statements.push(Stmt::Rollback);
-            }
-            Statement::Set(set) => {
-                if set.variables.len() > 1 {
-                    return unsupported("multi-variable SET is not supported");
-                }
-                let name = set
-                    .variables
-                    .first()
-                    .map(|v| v.name.clone())
-                    .unwrap_or_else(|| "all".to_string());
-                let value = match set.variables.first() {
-                    Some(var) => Some(my::expr(&var.value, &mut ctx)?),
-                    None => None,
-                };
-                statements.push(Stmt::Set { name, value });
-            }
-            Statement::Use(_) => statements.push(Stmt::Set {
-                name: "database".to_string(),
-                value: None,
-            }),
-            other => {
-                return unsupported(format!("unsupported MySQL statement {other:?}"))
-            }
-        }
-    }
-    Ok(Script {
-        statements,
-        params: ctx.params,
-    })
-}
-
-mod my {
-    use super::*;
-    use crate::dialect::my::ast::*;
-    use crate::dialect::my::ast::Expr as MyExpr;
-    use super::{ColumnDef, Expr};
-
-    pub(super) fn select_stmt(stmt: &SelectStmt, ctx: &mut Ctx) -> Result<Query, ParseError> {
-        if stmt.with.is_some() {
-            return unsupported("WITH clauses are not supported");
-        }
-        if stmt.after_set_operator.is_some() {
-            return unsupported("set operations are not supported");
-        }
-        if !matches!(stmt.kind, SelectStmtKind::Select) {
-            return unsupported("TABLE/VALUES queries are not supported");
-        }
-        if !stmt.window_specs.is_empty() {
-            return unsupported("WINDOW clauses are not supported");
-        }
-        if stmt.select_into.is_some() {
-            return unsupported("SELECT INTO is not supported");
-        }
-        if stmt.lock_info.is_some() {
-            return unsupported("locking clauses are not supported");
-        }
-        let mut items = Vec::with_capacity(stmt.fields.fields.len());
-        for field in &stmt.fields.fields {
-            if let Some(wild) = &field.wild_card {
-                if !wild.schema.is_empty() {
-                    return unsupported("schema-qualified wildcard is not supported");
-                }
-                items.push(SelectItem::Wildcard {
-                    table: if wild.table.is_empty() {
-                        None
-                    } else {
-                        Some(wild.table.clone())
-                    },
-                });
-                continue;
-            }
-            let expr_node = field
-                .expr
-                .as_ref()
-                .ok_or_else(|| ParseError::unsupported(Span::START, "empty SELECT field"))?;
-            items.push(SelectItem::Expr {
-                expr: expr(expr_node, ctx)?,
-                alias: if field.as_name.is_empty() {
-                    None
-                } else {
-                    Some(field.as_name.clone())
+            out.push(match item {
+                raw::SelectItem::Wildcard { table } => SelectItem::Wildcard { table },
+                raw::SelectItem::Expr { expr, alias } => SelectItem::Expr {
+                    expr: self.lower_expr(expr)?,
+                    alias,
                 },
             });
         }
-        let from = match &stmt.from {
+        Ok(out)
+    }
+
+    fn lower_table_ref(&mut self, table_ref: raw::TableRef) -> Result<TableRef, ParseError> {
+        Ok(match table_ref {
+            raw::TableRef::Table { name, alias } => TableRef::Table { name, alias },
+            raw::TableRef::Join {
+                left,
+                right,
+                kind,
+                on,
+            } => TableRef::Join {
+                left: Box::new(self.lower_table_ref(*left)?),
+                right: Box::new(self.lower_table_ref(*right)?),
+                kind: map_join_kind(kind),
+                on: match on {
+                    None => None,
+                    Some(on) => Some(self.lower_expr(on)?),
+                },
+            },
+        })
+    }
+
+    fn lower_query(&mut self, query: raw::Query) -> Result<Query, ParseError> {
+        let items = self.lower_select_items(query.items)?;
+        let from = match query.from {
             None => None,
-            Some(refs) => Some(table_ref(&refs.table_refs, ctx)?),
+            Some(table_ref) => Some(self.lower_table_ref(table_ref)?),
         };
-        let filter = match &stmt.where_clause {
+        let filter = match query.filter {
             None => None,
-            Some(expr_node) => Some(expr(expr_node, ctx)?),
+            Some(expr) => Some(self.lower_expr(expr)?),
         };
-        let mut group_by = Vec::new();
-        if let Some(group) = &stmt.group_by {
-            if group.rollup {
-                return unsupported("GROUP BY WITH ROLLUP is not supported");
-            }
-            for item in &group.items {
-                group_by.push(by_expr(&item.expr, ctx)?);
-            }
+        let mut group_by = Vec::with_capacity(query.group_by.len());
+        for expr in query.group_by {
+            group_by.push(self.lower_expr(expr)?);
         }
-        let having = match &stmt.having {
+        let having = match query.having {
             None => None,
-            Some(having) => Some(expr(&having.expr, ctx)?),
+            Some(expr) => Some(self.lower_expr(expr)?),
         };
-        let mut order_by = Vec::new();
-        if let Some(order) = &stmt.order_by {
-            for item in &order.items {
-                let expr_node = match &item.expr {
-                    MyExpr::PositionExpr(p) => {
-                        if p.n <= 0 {
-                            return unsupported("ORDER BY position must be positive");
-                        }
-                        Expr::Position(p.n as usize)
-                    }
-                    other => expr(other, ctx)?,
-                };
-                order_by.push(OrderItem {
-                    expr: expr_node,
-                    desc: item.desc,
-                    nulls_first: None,
-                });
-            }
+        let mut order_by = Vec::with_capacity(query.order_by.len());
+        for item in query.order_by {
+            order_by.push(OrderItem {
+                expr: self.lower_expr(item.expr)?,
+                desc: item.desc,
+                nulls_first: item.nulls_first,
+            });
         }
-        let limit = stmt.limit.as_ref().and_then(|l| l.count.as_ref()).map(|e| expr(e, ctx)).transpose()?;
-        let offset = stmt.limit.as_ref().and_then(|l| l.offset.as_ref()).map(|e| expr(e, ctx)).transpose()?;
+        let limit = match query.limit {
+            None => None,
+            Some(expr) => Some(self.lower_expr(expr)?),
+        };
+        let offset = match query.offset {
+            None => None,
+            Some(expr) => Some(self.lower_expr(expr)?),
+        };
         Ok(Query {
-            distinct: stmt.distinct,
+            distinct: query.distinct,
             items,
             from,
             filter,
@@ -1356,535 +736,159 @@ mod my {
         })
     }
 
-    fn by_expr(expr_node: &MyExpr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
-        match expr_node {
-            MyExpr::PositionExpr(p) => {
-                if p.n <= 0 {
-                    return unsupported("GROUP BY position must be positive");
+    fn lower_stmt(&mut self, stmt: raw::Stmt) -> Result<Stmt, ParseError> {
+        Ok(match stmt {
+            raw::Stmt::Query(query) => Stmt::Query(self.lower_query(query)?),
+            raw::Stmt::Insert(insert) => {
+                let mut rows = Vec::with_capacity(insert.rows.len());
+                for row in insert.rows {
+                    let mut converted = Vec::with_capacity(row.len());
+                    for expr in row {
+                        converted.push(self.lower_expr(expr)?);
+                    }
+                    rows.push(converted);
                 }
-                Ok(Expr::Position(p.n as usize))
-            }
-            other => expr(other, ctx),
-        }
-    }
-
-    fn table_ref(join: &Join, ctx: &mut Ctx) -> Result<TableRef, ParseError> {
-        let left_node = join
-            .left
-            .as_ref()
-            .ok_or_else(|| ParseError::unsupported(Span::START, "JOIN without left side"))?;
-        let left = result_set(left_node, ctx)?;
-        let Some(right_node) = &join.right else {
-            return Ok(left);
-        };
-        if join.natural_join || !join.r#using.is_empty() {
-            return unsupported("NATURAL/USING JOIN is not supported");
-        }
-        if join.straight_join {
-            return unsupported("STRAIGHT_JOIN is not supported");
-        }
-        let right = result_set(right_node, ctx)?;
-        let kind = match join.tp {
-            JoinType::CrossJoin if join.on.is_none() => JoinKind::Cross,
-            JoinType::CrossJoin => JoinKind::Inner,
-            JoinType::LeftJoin => JoinKind::Left,
-            JoinType::RightJoin => JoinKind::Right,
-            JoinType::FullJoin => JoinKind::Full,
-        };
-        let on = match &join.on {
-            None => None,
-            Some(condition) => Some(expr(&condition.expr, ctx)?),
-        };
-        Ok(TableRef::Join {
-            left: Box::new(left),
-            right: Box::new(right),
-            kind,
-            on,
-        })
-    }
-
-    fn result_set(node: &ResultSetNode, ctx: &mut Ctx) -> Result<TableRef, ParseError> {
-        match node {
-            ResultSetNode::TableName(table) => Ok(TableRef::Table {
-                name: table.name.clone(),
-                alias: None,
-            }),
-            ResultSetNode::TableSource(source) => {
-                if !source.as_col_names.is_empty() {
-                    return unsupported("column aliases on table source are not supported");
-                }
-                match &*source.source {
-                    ResultSetNode::TableName(table) => Ok(TableRef::Table {
-                        name: table.name.clone(),
-                        alias: if source.as_name.is_empty() {
-                            None
-                        } else {
-                            Some(source.as_name.clone())
-                        },
-                    }),
-                    _ => unsupported("derived tables are not supported"),
-                }
-            }
-            ResultSetNode::Join(join) => table_ref(join, ctx),
-            _ => unsupported("derived tables are not supported"),
-        }
-    }
-
-    pub(super) fn expr(node: &MyExpr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
-        match node {
-            MyExpr::ValueExpr(v) => match &v.value {
-                Value::Int(n) => Ok(Expr::Int(*n)),
-                Value::Float(s) | Value::Decimal(s) => {
-                    let parsed = s
-                        .parse()
-                        .map_err(|_| ParseError::syntax(Span::START, format!("invalid number {s}")))?;
-                    Ok(Expr::Float(parsed))
-                }
-                Value::Str(s) => Ok(Expr::Str(s.clone())),
-                Value::Bool(b) => Ok(Expr::Bool(*b)),
-                Value::Null => Ok(Expr::Null),
-                Value::Hex(hex) => Ok(Expr::Bytes(decode_hex(hex)?)),
-                Value::BigInt(s) => s
-                    .parse::<i64>()
-                    .map(Expr::Int)
-                    .map_err(|_| ParseError::unsupported(Span::START, "integer literal out of range")),
-                Value::Introduced { value, .. } => expr(
-                    &MyExpr::ValueExpr(ValueExpr {
-                        value: (**value).clone(),
-                        offset: v.offset,
-                    }),
-                    ctx,
-                ),
-            },
-            MyExpr::ColumnNameExpr(c) => {
-                if !c.name.schema.is_empty() {
-                    return unsupported("schema-qualified columns are not supported");
-                }
-                Ok(Expr::Column {
-                    table: if c.name.table.is_empty() {
-                        None
-                    } else {
-                        Some(c.name.table.clone())
-                    },
-                    name: c.name.name.clone(),
+                let source = match insert.source {
+                    None => None,
+                    Some(query) => Some(Box::new(self.lower_query(*query)?)),
+                };
+                let returning = self.lower_select_items(insert.returning)?;
+                Stmt::Insert(Insert {
+                    table: insert.table,
+                    columns: insert.columns,
+                    rows,
+                    source,
+                    default_values: insert.default_values,
+                    returning,
                 })
             }
-            MyExpr::BinaryOperationExpr(b) => {
-                if let Some(op) = binary_op(b.op) {
-                    return Ok(Expr::Binary {
-                        op,
-                        left: Box::new(expr(&b.l, ctx)?),
-                        right: Box::new(expr(&b.r, ctx)?),
+            raw::Stmt::Update(update) => {
+                let mut assignments = Vec::with_capacity(update.assignments.len());
+                for (name, expr) in update.assignments {
+                    assignments.push((name, self.lower_expr(expr)?));
+                }
+                let filter = match update.filter {
+                    None => None,
+                    Some(expr) => Some(self.lower_expr(expr)?),
+                };
+                let returning = self.lower_select_items(update.returning)?;
+                Stmt::Update(Update {
+                    table: update.table,
+                    alias: update.alias,
+                    assignments,
+                    filter,
+                    returning,
+                })
+            }
+            raw::Stmt::Delete(delete) => {
+                let filter = match delete.filter {
+                    None => None,
+                    Some(expr) => Some(self.lower_expr(expr)?),
+                };
+                let returning = self.lower_select_items(delete.returning)?;
+                Stmt::Delete(Delete {
+                    table: delete.table,
+                    alias: delete.alias,
+                    filter,
+                    returning,
+                })
+            }
+            raw::Stmt::CreateTable(create) => {
+                let mut columns = Vec::with_capacity(create.columns.len());
+                for column in create.columns {
+                    let default = match column.default {
+                        None => None,
+                        Some(expr) => Some(self.lower_expr(expr)?),
+                    };
+                    columns.push(ColumnDef {
+                        name: column.name,
+                        ty: value_type_to_ir(column.ty),
+                        nullable: column.nullable,
+                        default,
+                        auto_increment: column.auto_increment,
                     });
                 }
-                unsupported(format!("binary operator {:?}", b.op))
-            }
-            MyExpr::UnaryOperationExpr(u) => {
-                let op = match u.op {
-                    Op::Minus => UnaryOp::Neg,
-                    Op::Plus => UnaryOp::Pos,
-                    Op::Not | Op::Not2 => UnaryOp::Not,
-                    other => return unsupported(format!("unary operator {other:?}")),
-                };
-                Ok(Expr::Unary {
-                    op,
-                    expr: Box::new(expr(&u.v, ctx)?),
+                Stmt::CreateTable(CreateTable {
+                    name: create.name,
+                    if_not_exists: create.if_not_exists,
+                    columns,
+                    primary_key: create.primary_key,
+                    unique_keys: create.unique_keys,
                 })
             }
-            MyExpr::ParenthesesExpr(p) => expr(&p.expr, ctx),
-            MyExpr::IsNullExpr(i) => Ok(Expr::IsNull {
-                expr: Box::new(expr(&i.expr, ctx)?),
-                negated: i.not,
-            }),
-            MyExpr::IsTruthExpr(t) => Ok(Expr::IsTruth {
-                expr: Box::new(expr(&t.expr, ctx)?),
-                negated: t.not,
-                value: Some(t.true_ != 0),
-            }),
-            MyExpr::BetweenExpr(b) => Ok(Expr::Between {
-                expr: Box::new(expr(&b.expr, ctx)?),
-                low: Box::new(expr(&b.left, ctx)?),
-                high: Box::new(expr(&b.right, ctx)?),
-                negated: b.not,
-            }),
-            MyExpr::PatternInExpr(i) => {
-                if i.sel.is_some() {
-                    return unsupported("IN subquery is not supported");
-                }
-                let mut items = Vec::with_capacity(i.list.len());
-                for item in &i.list {
-                    items.push(expr(item, ctx)?);
-                }
-                Ok(Expr::InList {
-                    expr: Box::new(expr(&i.expr, ctx)?),
-                    items,
-                    negated: i.not,
-                })
-            }
-            MyExpr::PatternLikeOrIlikeExpr(l) => Ok(Expr::Like {
-                expr: Box::new(expr(&l.expr, ctx)?),
-                pattern: Box::new(expr(&l.pattern, ctx)?),
-                negated: l.not,
-                escape: Some(l.escape as char),
-                case_insensitive: !l.is_like,
-            }),
-            MyExpr::FuncCallExpr(f) => {
-                let name = lower_name(&f.fn_name);
-                if let Some(kind) = typed_literal_name(&name) {
-                    if f.args.len() == 1 {
-                        let target = match kind {
-                            "date" => ValueType::Date,
-                            "timestamp" => ValueType::Timestamp,
-                            _ => ValueType::Text,
-                        };
-                        return Ok(Expr::Cast {
-                            expr: Box::new(expr(&f.args[0], ctx)?),
-                            ty: target,
-                        });
-                    }
-                }
-                let mut args = Vec::with_capacity(f.args.len());
-                for arg in &f.args {
-                    args.push(expr(arg, ctx)?);
-                }
-                Ok(Expr::Func {
-                    name,
-                    args,
-                    distinct: false,
-                    star: false,
-                })
-            }
-            MyExpr::AggregateFuncExpr(a) => {
-                let mut args = Vec::with_capacity(a.args.len());
-                for arg in &a.args {
-                    args.push(expr(arg, ctx)?);
-                }
-                let star = a.f.eq_ignore_ascii_case("count")
-                    && args.len() == 1
-                    && matches!(args[0], Expr::Int(1));
-                Ok(Expr::Func {
-                    name: lower_name(&a.f),
-                    args,
-                    distinct: a.distinct,
-                    star,
-                })
-            }
-            MyExpr::FuncCastExpr(c) => Ok(Expr::Cast {
-                expr: Box::new(expr(&c.expr, ctx)?),
-                ty: field_type(&c.tp)?,
-            }),
-            MyExpr::CaseExpr(c) => {
-                let operand = match &c.value {
+            raw::Stmt::DropTable { if_exists, names } => Stmt::DropTable { if_exists, names },
+            raw::Stmt::Truncate { names } => Stmt::Truncate { names },
+            raw::Stmt::Begin => Stmt::Begin,
+            raw::Stmt::Commit => Stmt::Commit,
+            raw::Stmt::Rollback => Stmt::Rollback,
+            raw::Stmt::Set { name, value } => Stmt::Set {
+                name,
+                value: match value {
                     None => None,
-                    Some(value) => Some(Box::new(expr(value, ctx)?)),
-                };
-                let mut whens = Vec::with_capacity(c.when_clauses.len());
-                for when in &c.when_clauses {
-                    whens.push((expr(&when.expr, ctx)?, expr(&when.result, ctx)?));
-                }
-                let else_expr = match &c.else_clause {
-                    None => None,
-                    Some(value) => Some(Box::new(expr(value, ctx)?)),
-                };
-                Ok(Expr::Case {
-                    operand,
-                    whens,
-                    else_expr,
-                })
-            }
-            MyExpr::ParamMarkerExpr(_) => {
-                let index = ctx.params;
-                ctx.params += 1;
-                Ok(Expr::Param(index))
-            }
-            MyExpr::DefaultExpr(_) => Ok(Expr::Default),
-            other => unsupported(format!("unsupported MySQL expression {other:?}")),
-        }
-    }
-
-    fn binary_op(op: Op) -> Option<BinOp> {
-        Some(match op {
-            Op::LogicAnd => BinOp::And,
-            Op::LogicOr => BinOp::Or,
-            Op::Eq => BinOp::Eq,
-            Op::Ne => BinOp::Ne,
-            Op::Lt => BinOp::Lt,
-            Op::Le => BinOp::Le,
-            Op::Gt => BinOp::Gt,
-            Op::Ge => BinOp::Ge,
-            Op::NullEq => BinOp::NullSafeEq,
-            Op::Plus => BinOp::Add,
-            Op::Minus => BinOp::Sub,
-            Op::Mul => BinOp::Mul,
-            Op::Div | Op::IntDiv => BinOp::Div,
-            Op::Mod => BinOp::Mod,
-            _ => return None,
+                    Some(expr) => Some(self.lower_expr(expr)?),
+                },
+            },
+            raw::Stmt::Show { name } => Stmt::Show { name },
         })
     }
+}
 
-    fn decode_hex(hex: &str) -> Result<Vec<u8>, ParseError> {
-        if !hex.len().is_multiple_of(2) {
-            return unsupported("odd-length hex literal");
-        }
-        let mut out = Vec::with_capacity(hex.len() / 2);
-        let bytes = hex.as_bytes();
-        for pair in bytes.chunks(2) {
-            let s = std::str::from_utf8(pair)
-                .map_err(|_| ParseError::syntax(Span::START, "invalid hex literal"))?;
-            let byte = u8::from_str_radix(s, 16)
-                .map_err(|_| ParseError::syntax(Span::START, "invalid hex literal"))?;
-            out.push(byte);
-        }
-        Ok(out)
+fn map_join_kind(kind: raw::JoinKind) -> JoinKind {
+    match kind {
+        raw::JoinKind::Inner => JoinKind::Inner,
+        raw::JoinKind::Left => JoinKind::Left,
+        raw::JoinKind::Right => JoinKind::Right,
+        raw::JoinKind::Full => JoinKind::Full,
+        raw::JoinKind::Cross => JoinKind::Cross,
     }
+}
 
-    fn field_type(tp: &FieldType) -> Result<ValueType, ParseError> {
-        Ok(match tp.tp {
-            FieldTypeTp::Tiny | FieldTypeTp::Short | FieldTypeTp::Int24 | FieldTypeTp::Long => {
-                ValueType::Int32
-            }
-            FieldTypeTp::Longlong => ValueType::Int64,
-            FieldTypeTp::Float | FieldTypeTp::Double | FieldTypeTp::NewDecimal => {
-                ValueType::Float64
-            }
-            FieldTypeTp::Varchar
-            | FieldTypeTp::Blob
-            | FieldTypeTp::TinyBlob
-            | FieldTypeTp::MediumBlob
-            | FieldTypeTp::LongBlob
-            | FieldTypeTp::String
-            | FieldTypeTp::VarString
-            | FieldTypeTp::Duration
-            | FieldTypeTp::Enum
-            | FieldTypeTp::Set
-            | FieldTypeTp::Json => ValueType::Text,
-            FieldTypeTp::Date => ValueType::Date,
-            FieldTypeTp::Datetime | FieldTypeTp::Timestamp => ValueType::Timestamp,
-            FieldTypeTp::Bit => ValueType::Bytes,
-            other => return unsupported(format!("column type {other:?}")),
-        })
+fn value_type_to_ir(ty: raw::ValueType) -> Type {
+    match ty {
+        raw::ValueType::Bool => Type::Bool,
+        raw::ValueType::Int32 => Type::I32,
+        raw::ValueType::Int64 => Type::I64,
+        raw::ValueType::Float64 => Type::Other("float8".to_string()),
+        raw::ValueType::Text => Type::Text,
+        raw::ValueType::Bytes => Type::Other("bytea".to_string()),
+        raw::ValueType::Date => Type::Other("date".to_string()),
+        raw::ValueType::Timestamp => Type::Other("timestamp".to_string()),
     }
+}
 
-    fn bool_type(tp: &FieldType) -> ValueType {
-        if tp.tp == FieldTypeTp::Tiny && tp.flen == 1 && !tp.unsigned {
-            ValueType::Bool
-        } else {
-            field_type(tp).unwrap_or(ValueType::Text)
-        }
+fn value_type_name(ty: raw::ValueType) -> &'static str {
+    match ty {
+        raw::ValueType::Bool => "BOOLEAN",
+        raw::ValueType::Int32 => "INTEGER",
+        raw::ValueType::Int64 => "BIGINT",
+        raw::ValueType::Float64 => "DOUBLE PRECISION",
+        raw::ValueType::Text => "TEXT",
+        raw::ValueType::Bytes => "BYTEA",
+        raw::ValueType::Date => "DATE",
+        raw::ValueType::Timestamp => "TIMESTAMP",
     }
+}
 
-    pub(super) fn insert_stmt(insert: &InsertStmt, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        if insert.is_replace
-            || insert.ignore_err
-            || !insert.on_duplicate.is_empty()
-            || insert.priority != Priority::NoPriority
-            || !insert.partition_names.is_empty()
-            || !insert.row_alias.is_empty()
-        {
-            return unsupported("REPLACE/IGNORE/ON DUPLICATE/priority INSERT is not supported");
-        }
-        let table = match insert.table.table_refs.left.as_deref() {
-            Some(ResultSetNode::TableName(table)) => table.name.clone(),
-            Some(ResultSetNode::TableSource(source)) => match &*source.source {
-                ResultSetNode::TableName(table) => table.name.clone(),
-                _ => return unsupported("INSERT into derived table"),
-            },
-            _ => return unsupported("complex INSERT target"),
-        };
-        let columns = match &insert.columns {
-            None => None,
-            Some(cols) => Some(cols.iter().map(|c| c.name.clone()).collect()),
-        };
-        let mut rows = Vec::with_capacity(insert.lists.len());
-        for list in &insert.lists {
-            let mut row = Vec::with_capacity(list.len());
-            for value in list {
-                row.push(expr(value, ctx)?);
-            }
-            rows.push(row);
-        }
-        let source = match &insert.select {
-            None => None,
-            Some(node) => match &**node {
-                ResultSetNode::Select(sel) => Some(Box::new(select_stmt(sel, ctx)?)),
-                _ => return unsupported("INSERT ... SELECT source"),
-            },
-        };
-        Ok(Stmt::Insert(Insert {
-            table,
-            columns,
-            rows,
-            source,
-            default_values: false,
-            returning: Vec::new(),
-        }))
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
     }
+    out
+}
 
-    pub(super) fn update_stmt(update: &UpdateStmt, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        if update.ignore_err || update.priority != Priority::NoPriority || update.with.is_some() {
-            return unsupported("UPDATE options/WITH are not supported");
-        }
-        if update.order.is_some() || update.limit.is_some() {
-            return unsupported("UPDATE ORDER BY/LIMIT is not supported");
-        }
-        let (table, alias) = simple_table(&update.table_refs)?;
-        let mut assignments = Vec::with_capacity(update.list.len());
-        for assignment in &update.list {
-            if !assignment.column.table.is_empty() || !assignment.column.schema.is_empty() {
-                return unsupported("qualified UPDATE target column");
-            }
-            assignments.push((
-                assignment.column.name.clone(),
-                expr(&assignment.expr, ctx)?,
-            ));
-        }
-        let filter = match &update.where_clause {
-            None => None,
-            Some(where_clause) => Some(expr(where_clause, ctx)?),
-        };
-        Ok(Stmt::Update(Update {
-            table,
-            alias,
-            assignments,
-            filter,
-            returning: Vec::new(),
-        }))
+fn convert_script(raw: raw::Script, dialect: Dialect) -> Result<Script, ParseError> {
+    let mut builder = IrBuilder::new(dialect);
+    let mut statements = Vec::with_capacity(raw.statements.len());
+    for stmt in raw.statements {
+        statements.push(builder.lower_stmt(stmt)?);
     }
-
-    pub(super) fn delete_stmt(delete: &DeleteStmt, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        if delete.is_multi_table
-            || delete.tables.is_some()
-            || delete.ignore_err
-            || delete.priority != Priority::NoPriority
-            || delete.with.is_some()
-            || delete.order.is_some()
-            || delete.limit.is_some()
-        {
-            return unsupported("multi-table/ORDER LIMIT DELETE is not supported");
-        }
-        let (table, alias) = simple_table(&delete.table_refs)?;
-        let filter = match &delete.where_clause {
-            None => None,
-            Some(where_clause) => Some(expr(where_clause, ctx)?),
-        };
-        Ok(Stmt::Delete(Delete {
-            table,
-            alias,
-            filter,
-            returning: Vec::new(),
-        }))
-    }
-
-    fn simple_table(refs: &TableRefsClause) -> Result<(String, Option<String>), ParseError> {
-        let join = &refs.table_refs;
-        if join.right.is_some() || join.on.is_some() || !join.r#using.is_empty() || join.natural_join {
-            return unsupported("multi-table UPDATE/DELETE");
-        }
-        let node = join
-            .left
-            .as_ref()
-            .ok_or_else(|| ParseError::unsupported(Span::START, "missing target table"))?;
-        match &**node {
-            ResultSetNode::TableName(table) => Ok((table.name.clone(), None)),
-            ResultSetNode::TableSource(source) => match &*source.source {
-                ResultSetNode::TableName(table) => Ok((
-                    table.name.clone(),
-                    if source.as_name.is_empty() {
-                        None
-                    } else {
-                        Some(source.as_name.clone())
-                    },
-                )),
-                _ => unsupported("derived target table"),
-            },
-            _ => unsupported("target table"),
-        }
-    }
-
-    pub(super) fn create_table(create: &CreateTableStmt, ctx: &mut Ctx) -> Result<Stmt, ParseError> {
-        if create.temporary != TemporaryKeyword::None
-            || create.refer_table.is_some()
-            || create.select.is_some()
-            || create.partition.is_some()
-        {
-            return unsupported("temporary/LIKE/CTAS/partitioned CREATE TABLE is not supported");
-        }
-        let mut columns = Vec::new();
-        let mut primary_key = Vec::new();
-        let mut unique_keys = Vec::new();
-        for col in &create.cols {
-            if !col.name.table.is_empty() || !col.name.schema.is_empty() {
-                return unsupported("qualified column name");
-            }
-            let mut nullable = true;
-            let mut default = None;
-            let mut primary = false;
-            let mut unique = false;
-            let mut auto_increment = false;
-            for option in &col.options {
-                match option.tp {
-                    ColumnOptionType::NotNull => nullable = false,
-                    ColumnOptionType::Null => nullable = true,
-                    ColumnOptionType::DefaultValue => {
-                        if let Some(value) = &option.expr {
-                            default = Some(expr(value, ctx)?);
-                        }
-                    }
-                    ColumnOptionType::PrimaryKey => {
-                        primary = true;
-                        nullable = false;
-                    }
-                    ColumnOptionType::UniqKey => unique = true,
-                    ColumnOptionType::AutoIncrement => {
-                        auto_increment = true;
-                        nullable = false;
-                    }
-                    ColumnOptionType::Collate => {}
-                    other => return unsupported(format!("column option {other:?}")),
-                }
-            }
-            if primary {
-                primary_key.push(col.name.name.clone());
-            }
-            if unique {
-                unique_keys.push(vec![col.name.name.clone()]);
-            }
-            columns.push(ColumnDef {
-                name: col.name.name.clone(),
-                ty: bool_type(&col.tp),
-                nullable,
-                default,
-                auto_increment,
-            });
-        }
-        for constraint in &create.constraints {
-            match constraint.tp {
-                IndexDefType::PrimaryKey => {
-                    let keys = index_keys(&constraint.keys)?;
-                    primary_key.extend(keys);
-                }
-                IndexDefType::Uniq => unique_keys.push(index_keys(&constraint.keys)?),
-                IndexDefType::Index => {}
-                other => return unsupported(format!("table constraint {other:?}")),
-            }
-        }
-        Ok(Stmt::CreateTable(CreateTable {
-            name: create.table.name.clone(),
-            if_not_exists: create.if_not_exists,
-            columns,
-            primary_key,
-            unique_keys,
-        }))
-    }
-
-    fn index_keys(keys: &[IndexPartSpecification]) -> Result<Vec<String>, ParseError> {
-        let mut out = Vec::with_capacity(keys.len());
-        for key in keys {
-            if key.expr.is_some() {
-                return unsupported("expression indexes are not supported");
-            }
-            out.push(key.column.name.clone());
-        }
-        Ok(out)
-    }
+    let module = builder.finish()?;
+    Ok(Script {
+        dialect,
+        module,
+        statements,
+        params: raw.params,
+    })
 }

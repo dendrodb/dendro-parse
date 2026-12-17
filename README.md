@@ -18,6 +18,18 @@ nanopass 可完全移除）。**全量语料 14,631 行 byte2byte 与 Phase-2 st
 对齐；Phase 3 结果等价/egg 因缺少数据库统计信息引入机制暂缓。目标方言 CLI
 oracle 语义验证 DuckDB 16/16 + SQLite 5/5。详见 `docs/E2E-RESTORE.md`。
 
+## Statement AST（IR 对齐，PG / MySQL / SQLite / DuckDB 兼容子集）
+
+`statement::parse_statements(sql, Dialect::{Pg,Mysql,Sqlite,Duckdb})` 将各
+grammar frontend 归一化为统一 Statement AST（`Script { dialect, module,
+statements, params }`）：语句结构（DDL/DML/查询/事务/返回列）保留为 AST
+字段，**所有 SQL 表达式与列类型都落到 `Script.module` 的 `dendro-ir` SSA**
+（`std.literal`/`std.field`/`std.compare`/`std.arith`/`std.logic`/`std.cast`/
+`std.case`/`std.function` 等标准通道 op；无自定义平行表达式 AST），并通过
+`dendro_ir::verify`。DuckDB 入口先走 SQLite 兼容方言；DuckDB 专有语法若被
+PEG parser 接受但尚未归一化则显式 `Unsupported`（`0A000`）。契约见
+`spec/wire-statement.allium`。
+
 ## DuckDB / SLT(Duck) 桥接
 
 `dialect::duckdb` + `lowering::duckdb` 通过 dendro-peg 生成 PEG parser 暴露的
