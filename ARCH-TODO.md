@@ -191,5 +191,5 @@
     `std.syntax_token` + verifier + `strip_encoding_style` 单步 nanopass）；
     Allium 在 `dendro-ir/spec/e2e-restore.allium` 与
     `dendro-parse/spec/parse-e2e.allium` 规范化并通过 check/analyse。
-  - 结果：13,631 行语料 byte2byte 0 explicit_unsupported / 0 silent_loss；
+  - 结果：14,631 行语料 byte2byte 0 explicit_unsupported / 0 silent_loss；
     structural/result 策略 API 与测试就绪；DuckDB/SQLite CLI oracle 全通过。

@@ -1111,7 +1111,7 @@
     `src/duckdb.rs`/`src/sqlite.rs` 增直连 `emit_sql`；parse tree API 使用
     `DialectProfile` enum（`dendro-peg@549d667`）。
   - 全量 byte2byte 门禁（`examples/e2e_corpora.rs` + `scripts/e2e_corpora.sh`）：
-    9 份语料 13,631 行，parser-accepted 行全部 supported，
+    9 份语料 14,631 行，parser-accepted 行全部 supported，
     `explicit_unsupported=0`、`silent_loss=0`（PG 1756/2461、MySQL 632/4520、
     SQLite 2230/2394、SLT(Duck) 227/156/45；parse_error 分别为 29/55/35/37/
     4/3/47/0/0）。

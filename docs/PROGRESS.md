@@ -3584,7 +3584,7 @@ SQLite 通过 parse 库直接支持（无 wire 形式、不走网关）；参考
   都进入统一 IR（byte2byte `explicit_unsupported=0`）。
 - **nanopass**：`strip_encoding_style` 单步删除 style op/值并 compact arena，
   verify 保留语义/结构 root。
-- **全量门禁**：9 份语料（PG/MySQL/SQLite/SLT(Duck)）共 13,631 行；byte2byte
+- **全量门禁**：9 份语料（PG/MySQL/SQLite/SLT(Duck)）共 14,631 行；byte2byte
   supported=total-parse_error，emitted=supported，explicit_unsupported=0，
   silent_loss=0；目标 CLI oracle DuckDB 16/16 + SQLite 5/5。
 - **规范**：`spec/parse-e2e.allium` 与 dendro-ir `spec/e2e-restore.allium`
