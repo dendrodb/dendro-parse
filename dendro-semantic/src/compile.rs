@@ -27,8 +27,8 @@ fn err(source: &str, code: &'static str, message: impl Into<String>) -> Semantic
 }
 
 fn validate_identifier(id: &str, source: &str, what: &str) -> SemanticResult<()> {
-    if id.is_empty() || id.len() > 256 {
-        return Err(err(source, "semantic_id", format!("{what} id must be 1..=256 chars")));
+    if id.is_empty() || id.len() > 128 {
+        return Err(err(source, "semantic_id", format!("{what} id must be 1..=128 chars")));
     }
     if id.starts_with('.') || id.ends_with('.') || id.contains("..") {
         return Err(err(source, "semantic_id", format!("{what} id `{id}` has invalid dots")));
@@ -47,8 +47,8 @@ fn validate_identifier(id: &str, source: &str, what: &str) -> SemanticResult<()>
 }
 
 fn validate_field_name(name: &str, source: &str, what: &str) -> SemanticResult<()> {
-    if name.is_empty() || name.len() > 256 {
-        return Err(err(source, "semantic_field", format!("{what} name must be 1..=256 chars")));
+    if name.is_empty() || name.len() > 128 {
+        return Err(err(source, "semantic_field", format!("{what} name must be 1..=128 chars")));
     }
     if name.contains('#') || name.contains(':') || name.chars().any(char::is_whitespace) {
         return Err(err(
@@ -1738,6 +1738,12 @@ fn compile_records(
     scope: String,
 ) -> SemanticResult<SemanticCatalogSnapshot> {
     records.sort_by(|a, b| (a.source.as_str(), a.id.as_str()).cmp(&(b.source.as_str(), b.id.as_str())));
+    if scope.is_empty() || scope.len() > 128 {
+        return Err(SemanticError::new(
+            "semantic_id",
+            "scope must be 1..=128 chars",
+        ));
+    }
     let mut snapshot = SemanticCatalogSnapshot {
         scope,
         ..Default::default()

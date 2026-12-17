@@ -686,3 +686,7 @@
   publish plan/幂等 DB 同步/扩展 Aggregate+View/写计划校验）；`tests/semantic_resolution.rs`
   （SQLite/PG/MySQL 语义回退、列映射、视图解析、物理表优先、派生字段失败关闭、无
   provider 兼容）。
+- 配套：`dendro-semantic` CLI binary（`check`/`show`/`plan`/`schema`，测试
+  `dendro-semantic/tests/cli.rs`）与完整 YAML 格式规范
+  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`；ID/字段名上限收敛为 128 与 meta
+  schema `VARCHAR(128)` 对齐。

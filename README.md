@@ -159,7 +159,9 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
 - 独立 crate `dendro-semantic`：从配置目录严格编译 YAML/JSON 声明并生成内容寻址
   快照；`SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，通过
   `SemanticSqlExecutor` 写入数据库（不修改业务表结构）；`InMemorySemanticProvider`
-  实现 `SemanticProvider`，存储可来自任意位置（不要求是所连接数据库）。
+  实现 `SemanticProvider`，存储可来自任意位置（不要求是所连接数据库）。附带
+  `dendro-semantic` CLI（`check`/`show`/`plan`/`schema`，无需 DB driver）与
+  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md` 完整 YAML 格式规范。
 - `RewriteContext` 通过 `with_semantic` / `with_observability_and_semantic` /
   `with_semantic_provider` 接入语义 provider。lowering 解析表名时**先物理后语义**：
   物理 `MetaProvider` 命中则保持物理路径；未命中时尝试实体/视图解析，`std.scan`

@@ -32,7 +32,7 @@ pub const TABLE_TYPE: &str = "dendro_semantic_type";
 
 /// SQL parameter carried by [`MetaSqlStatement`].  Drivers adapt this to their
 /// native bind values; SQL text never interpolates user values.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub enum SqlParam {
     Null,
     Text(String),
@@ -68,13 +68,13 @@ pub trait SemanticSqlExecutor {
     fn query(&mut self, sql: &str, params: &[SqlParam]) -> SemanticResult<SqlRows>;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct MetaSqlStatement {
     pub sql: String,
     pub params: Vec<SqlParam>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct MetaPublishPlan {
     pub snapshot_id: String,
     pub content_hash: String,

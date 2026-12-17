@@ -18,6 +18,23 @@
   物理 relation，并在 `std.field` 上映射/记录语义字段来源。扩展字段、列重命名、
   schema 限定物理 relation 都走这条路径；派生字段若无物理绑定则失败关闭。
 
+## CLI
+
+`dendro-semantic` binary（无需数据库驱动）：
+
+```sh
+cargo run -p dendro-semantic --bin dendro-semantic -- check semantic/
+cargo run -p dendro-semantic --bin dendro-semantic -- show semantic/ --entity sales.order --json
+cargo run -p dendro-semantic --bin dendro-semantic -- plan semantic/ --dialect pg --activate --with-schema
+cargo run -p dendro-semantic --bin dendro-semantic -- schema
+```
+
+`plan` 输出 JSON（`snapshot_id`/`content_hash`/`dialect`/`statements`），供应用通过
+`SemanticSqlExecutor` 执行；数据库 `sync` 命令由应用适配层或独立 `dendro-cli` 提供，
+不放入 `dendro-gateway`。
+
+完整字段规范：[`docs/SEMANTIC-YAML-SPEC.md`](docs/SEMANTIC-YAML-SPEC.md)。
+
 ## 声明示例
 
 ```yaml

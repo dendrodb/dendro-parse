@@ -1,0 +1,365 @@
+# Semantic YAML 声明规范（`dendro.semantic/v1`）
+
+> 状态：与 `dendro-semantic` 当前编译器实现对齐的规范草案。
+> 语义关系的权威来源是配置目录中的文本声明；`dendro_ir::semantic` 中的 Rust 类型是
+> 链接、校验后的不可变编译快照。物理 `MetadataSnapshot` 不包含 Entity。
+
+## 1. 目录与文件
+
+- 输入是一个配置目录；递归读取 `.yaml` / `.yml` / `.json` 文件。
+- 跳过以 `.` 开头的文件和目录；文件按路径排序处理，结果确定。
+- YAML 支持 `---` 多文档；JSON 支持单个声明对象或声明对象数组。
+- UTF-8；每个声明必须是顶层 mapping。
+- 所有声明 body **严格模式**：未知字段报错（`deny_unknown_fields`），不做静默忽略。
+- 声明之间不依赖文件顺序；引用通过稳定 ID/typed ref 解析。
+
+## 2. 通用 envelope
+
+每个文档必须包含：
+
+```yaml
+apiVersion: dendro.semantic/v1   # 必须精确匹配
+kind: Entity                     # Entity|Aggregate|View|Extension|Binding|Policy|Type
+id: sales.order                  # 必填稳定 ID
+```
+
+### 2.1 ID 与名称
+
+- 对象 `id`：1..=128 字符，ASCII 字母/数字/`.`/`_`/`-`，不以 `.` 开头或结尾，不含 `..`。
+- 字段/类型成员 `id`、`name`、`aliases` 同字符集且不含 `#`、`:`、空白，1..=128 字符。
+- 身份引用必须带 kind 前缀：
+
+```text
+entity:sales.order
+aggregate:sales.order
+view:sales.order.form
+extension:acme.esg
+binding:prod.pg.sales_order
+type:common.Money
+policy:finance.read_credit_limit
+```
+
+- 字段引用：`<kind>:<owner-id>#<field-id>`，例如
+  `entity:sales.order#id`、`extension:acme.esg#eco_level`。
+- `name` 省略时默认等于字段 `id`；同一 Entity/View/Extension 内 `id`/`name`/`aliases`
+  归一化后不得冲突。
+- 字段全局身份：
+  - base 字段：`entity:<id>#<field-id>`
+  - 扩展字段：`extension:<ext-id>#<field-id>`
+  - 视图字段：`view:<id>#<field-id>`
+
+### 2.2 表达式
+
+`default`、`derived`、Binding 字段 `expr`、Binding `write`、Policy `condition` 必须是
+**结构化 IR 对象**（YAML/JSON mapping，顶层包含非空字符串 `op`）：
+
+```yaml
+derived:
+  op: add
+  args:
+    - { op: field, ref: "entity:sales.order#subtotal" }
+    - { op: field, ref: "entity:sales.order#tax" }
+```
+
+- 顶层字符串（raw SQL）、数字、数组、null 一律报错 `semantic_expr`。
+- 当前版本校验顶层 `op` 形态；op 名/参数 schema 的完整 IR 校验是后续工作。
+- 不允许 raw SQL 字符串在 lowering/emit 中原样回放。
+
+### 2.3 YAML 注意
+
+flow mapping 中的类型字符串如 `decimal(18,2)` / `enum(a, b)` 含逗号时必须加引号：
+
+```yaml
+- { id: price, type: "decimal(18,2)", nullable: false }
+```
+
+## 3. `Entity`
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order
+label: Sales Order                 # 可选
+versioning: latest                 # latest|pinned|inherit，默认 latest
+extensible:                        # 可选，默认全 false
+  fields: true
+  fieldPolicies: false             # 字段策略扩展能力（当前预留）
+  indexHints: false
+  members: false
+keys:                              # 可选
+  - { fields: [id], primary: true }
+fields:                            # 必填且非空
+  - id: id                         # 必填稳定字段 ID
+    name: order_id                 # 可选暴露名，默认 id
+    aliases: [order_id]            # 可选旧名
+    type: uuid                     # 必填逻辑类型字符串
+    nullable: false                # 默认 true
+    writable: false                # 默认 false
+    sensitive: false               # 默认 false
+    unique: false                  # 默认 false
+    default: { op: literal, value: 1 }        # 可选
+    derived: { op: add, args: [] }            # 可选；与 writable/binding 互斥
+    binding: binding:prod.pg.sales_order      # 可选；必须指向覆盖本字段的 Binding
+    indexHints:                    # 可选（也接受 index_hints）
+      - { id: ix_orders_order_no, fields: [order_no], unique: false }
+    annotations: { acme.esg: note }
+```
+
+校验规则：
+
+- `fields` 非空；字段 `id`/`name`/`aliases` 冲突报错；
+- `keys.fields` 必须解析到本 Entity 字段；空 key 报错；
+- `derived` 与 `writable: true`、`derived` 与 `binding` 互斥；
+- `binding` 若出现必须以 `binding:` 前缀引用存在且覆盖该字段的 Binding；
+- `versioning: inherit` 仅允许 owned Aggregate member Entity；Aggregate root 不得为
+  `inherit`；独立 Entity 只能 `latest` 或 `pinned`；
+- `extensible` capability 决定允许 Extension 追加什么（fields / fieldPolicies /
+  indexHints / members）。
+
+## 4. `Aggregate`
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: Aggregate
+id: sales.order
+label: Sales Order Aggregate       # 可选
+root: entity:sales.order           # 必填，必须指向 Entity
+extensible:                        # 可选
+  members: true
+members:                           # 可选；仅 owned 成员
+  - entity: entity:sales.order_line
+    role: child                    # child|extension|detail，默认 child
+    parent: entity:sales.order     # 可选，默认 root；必须是 root 或同聚合成员
+    ownership: owned               # 可选；只允许 owned
+    collection: lines              # 必填，聚合内唯一
+    cardinality: many              # one|many，默认 many
+    versioning: inherit            # 必须 inherit
+    join:
+      member_fields: [entity:sales.order_line#order_id]
+      parent_fields: [entity:sales.order#id]
+```
+
+校验规则：
+
+- 每个 Aggregate 恰好一个 root；root 必须解析到 Entity；
+- root Entity 不能 `inherit`；
+- member Entity 必须存在、不等于 root、声明 `versioning: inherit`；
+- member 必须 `ownership: owned`；每个 owned Entity 最多属于一个 Aggregate；
+- `parent` 关系无环，父必须是 root 或同 Aggregate member；
+- `collection` 非空且聚合内唯一；
+- `join.member_fields` / `join.parent_fields` 非空、长度相同，字段引用必须指向
+  对应 Entity（含扩展字段）的真实字段；
+- **不存在独立 `AggregateRoot` 对象/ID/kind**；root 只是 `Aggregate.root` 的角色；
+- 跨聚合引用/关联不属于 Aggregate，不得声明 `inherit`。
+
+## 5. `View`
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: View
+id: sales.order.form
+label: Sales Order Form            # 可选
+target: aggregate:sales.order      # 必填：entity:... 或 aggregate:...
+select:                            # 可选
+  - "*"
+  - "lines.*"
+  - field: "extension:acme.esg#eco_level"
+    as: eco_level
+exclude:                           # 可选
+  - "lines.qty"
+fields:                            # 可选；仅只读派生字段
+  - id: line_count
+    type: integer
+    nullable: false
+    writable: false                # 必须 false
+    derived: { op: count, input: { op: collection, ref: lines } }
+persistence: inline                # inline|runtime-cte，默认 inline
+extensible:                        # 可选
+  fields: false
+```
+
+校验规则：
+
+- `select` 支持 `*`、`<collection>.*`、`<collection>.<field>`、typed field ref/裸字段名；
+  collection 必须存在于 Aggregate 目标；显式字段必须能解析；
+- `exclude` 同路径规则；
+- View 自有 `fields` 必须 `derived`、`writable: false`、无 `binding`；名称不得与目标
+  Entity 字段冲突；
+- View 不生成物理 SQL VIEW/物化表；`persistence` 只是查询展开策略提示。
+
+## 6. `Extension`
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: Extension
+id: acme.esg
+version: "1.0.0"                   # 可选字符串
+namespace: acme                    # 可选
+owner: ACME Industry Team          # 可选
+target: entity:sales.order         # entity:...|view:...|aggregate:...
+fields:                            # target 为 entity/view
+  - id: eco_level
+    type: string(1)
+    nullable: true
+    writable: false
+    sensitive: false
+    indexHints:
+      - id: ix_sales_order_eco_level
+        fields: [entity:sales.order#eco_level]
+        unique: false
+expose:                            # 仅 target 为 view
+  - { field: "entity:sales.order#order_no", alias: order_code }
+members:                           # 仅 target 为 aggregate
+  - entity: entity:acme.esg.order_esg
+    role: extension
+    parent: entity:sales.order
+    ownership: owned
+    collection: esg
+    cardinality: one
+    versioning: inherit
+    join:
+      member_fields: [entity:acme.esg.order_esg#order_id]
+      parent_fields: [entity:sales.order#id]
+```
+
+规则：
+
+- 只能追加，不能修改/删除 base 字段、键、root、既有成员、已有视图字段或 base 策略；
+- Entity target：需 `entity.extensible.fields`；`indexHints` 需
+  `entity.extensible.indexHints`；不允许 `expose`/`members`；
+- View target：需 `view.extensible.fields`；扩展字段必须 `derived`、只读、无 binding；
+  `expose` 只追加暴露/别名；
+- Aggregate target：需 `aggregate.extensible.members`；只能追加新的 owned member，
+  member Entity 必须已存在且声明 `inherit`；不允许 fields/expose；
+- 扩展字段 ID 在 Extension 内唯一；同目标字段暴露名冲突硬错误；不做优先级覆盖；
+- 扩展字段全局身份 `extension:<ext-id>#<field-id>`；字段 ID 生命周期内不得复用；
+- Extension 不能创建/修改物理表，不自动执行 DDL；
+- `fieldPolicies` capability 当前为预留，Extension 内嵌策略声明尚未实现。
+
+## 7. `Binding`
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: prod.pg.sales_order
+target: entity:sales.order         # 必填 entity: 引用
+scope:                             # 可选
+  dialect: pg                      # pg|postgres|postgresql|mysql|sqlite|duckdb|any/省略
+  deployment: prod                 # 可选
+  tenant: tenant-a                 # 可选
+relation: public.orders            # 必填物理 relation（可 schema.table）
+fields:                            # 每个非 derived 字段必须被覆盖
+  id: id
+  order_no: { column: order_number }
+  eco_level: extmap
+write:                             # 可选；存在 writable 字段时必填
+  { op: update, relation: public.orders, keys: [id] }
+annotations: {}                    # 可选
+```
+
+规则：
+
+- Binding 是唯一允许引用物理 relation/column 的声明位置；
+- `target` 必须是 `entity:`；扩展字段通过目标 Entity 的 Binding 字段映射覆盖；
+- `fields` key 可为字段 id/name/alias，编译后规范化为稳定字段 id；
+- 每个映射字段必须恰有 `column` 或 `expr` 之一；不能映射 `derived` 字段；
+- 每个非 `derived` 字段（base + 目标 entity 上的 extension fields）必须在每个有效
+  Binding 中有值来源；
+- 任何映射字段 `writable: true` 时 Binding 必须有结构化 `write` 对象；
+- 同一 target + scope `(dialect, deployment, tenant)` 不能重复定义；
+- 解析时精确 dialect 优先，否则 wildcard scope；多候选/无候选 fail-closed；
+- 当前 lowering 支持 physical column 映射；`expr` 可用于声明/发布，但若被查询引用
+  会因无物理列而显式失败关闭（关系计划展开为后续工作）；
+- `relation` 可含 schema（`schema.table`），emit 时按目标方言拆分引用。
+
+## 8. `Policy`
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: Policy
+id: finance.read_credit_limit
+resource: entity:sales.order       # entity:|view:|aggregate: 且必须存在
+fields: [entity:sales.order#credit_limit]
+actions: [read]
+effect: allow                      # allow|deny，默认 allow
+roles: [finance.reader]
+condition: { op: and, args: [] }   # 可选结构化 IR
+```
+
+规则：
+
+- `resource` 类型前缀合法且对象存在；
+- `actions` 或 `fields` 至少一个非空；
+- `condition` 必须是结构化表达式对象；
+- Policy 不是物理 RLS/GRANT DDL；旧 pinned 快照不能绕过当前策略。
+
+## 9. `Type`
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: Type
+id: common.Money
+form: struct                       # scalar|struct|enum，默认 scalar
+fields:                            # struct 必须非空
+  - { id: amount, type: "decimal(18,2)", nullable: false }
+  - { id: currency, type: string(3), nullable: false }
+variants: []                       # enum 必须非空
+```
+
+- `form` 默认 `scalar`；`struct` 需非空 `fields` 且成员 id 唯一；`enum` 需非空
+  `variants`；成员类型非空。
+
+## 10. 编译与发布语义
+
+编译流程：
+
+```text
+load .yaml/.yml/.json (sorted)
+  → strict parse
+  → link + validate extensions/aggregates/views/bindings/policies/types
+  → canonical JSON + SHA-256
+  → SemanticCatalogSnapshot { snapshot_id = "snap_<hash>", content_hash }
+```
+
+发布 plan：
+
+- `ensure_schema_statements()`：`CREATE TABLE IF NOT EXISTS dendro_semantic_*`；
+- `build_publish_plan(snapshot, dialect, activate, epoch, activated_at)`：
+  - 插入 `dendro_semantic_snapshot`（含完整快照 JSON document）；
+  - 插入规范化 `entity`/`field`/`aggregate`/`aggregate_member`/`view`/`extension`/
+    `binding`/`policy`/`policy_field`/`type` 行；
+  - `activate=true` 时追加方言对应 upsert（PG/SQLite/DuckDB `ON CONFLICT`，
+    MySQL `ON DUPLICATE KEY UPDATE`）；
+- `SqlMetaStore::sync_directory/sync_snapshot` 通过 `SemanticSqlExecutor` 执行：
+  - 相同 `snapshot_id` + 相同 hash 幂等跳过；
+  - 相同 `snapshot_id` 不同 hash 报错；
+  - 不得修改业务表。
+
+## 11. CLI
+
+`dendro-semantic` binary 目前提供无需数据库驱动的命令：
+
+```sh
+dendro-semantic check <dir> [--scope S] [--json]
+dendro-semantic show <dir> [--scope S] [--entity ID] [--json]
+dendro-semantic plan <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
+                         [--activate] [--epoch N] [--activated-at TS] [--with-schema]
+dendro-semantic schema [--json]
+```
+
+- `check`：编译/校验并输出摘要或完整 snapshot JSON；
+- `show`：输出模型摘要/JSON，可按 entity 过滤；
+- `plan`：输出 JSON（`snapshot_id`/`content_hash`/`dialect`/`statements`），
+  `--with-schema` 前置 DDL；不连接数据库；
+- `schema`：输出 meta schema DDL；
+- 数据库 `sync` 由应用通过 `SqlMetaStore + SemanticSqlExecutor` 实现，或后续独立
+  storage adapter / `dendro-cli` 提供；不放进 `dendro-gateway`。
+
+## 12. 后续规范扩展项
+
+- 表达式 op 名称/参数类型的完整 IR schema 校验；
+- Binding `expr`/派生字段的关系计划 lowering 展开；
+- Extension field policies 声明；
+- 完整 `dendro-cli`（`sync` 的统一 DB 适配层、diff/迁移、输出格式）；
+- ID 长度与 meta schema 列宽统一（当前均为 128）；
+- 将本规范纳入 Allium/JSON Schema 自动检查。
