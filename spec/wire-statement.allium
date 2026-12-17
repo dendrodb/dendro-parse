@@ -1,0 +1,70 @@
+-- allium: 3
+-- wire-statement.allium
+--
+-- Contract for the normalized wire-facing statement AST (src/statement.rs).
+-- Parsing and dialect normalization stay in dendro-parse; execution is owned
+-- by the gateway session.  Unsupported constructs must fail closed.
+
+value Dialect { kind: pg | mysql }
+value ErrorClass { kind: syntax | unsupported }
+
+entity NormalizedScript {
+    dialect: Dialect
+    statement_count: Integer
+    param_count: Integer
+}
+
+entity NormalizedError {
+    class: ErrorClass
+    sqlstate: String
+    message: String
+}
+
+entity NormalizedCreateTable {
+    name: String
+    column_count: Integer
+    primary_key_count: Integer
+}
+
+entity NormalizedQuery {
+    select_item_count: Integer
+    limit_present: Boolean
+    order_item_count: Integer
+}
+
+rule ScriptCountsAreNonNegative {
+    when: script: NormalizedScript.created
+    ensures: script.statement_count >= 0 and script.param_count >= 0
+}
+
+rule ScriptDialectIsWireDialect {
+    when: script: NormalizedScript.created
+    ensures: script.dialect = pg or script.dialect = mysql
+}
+
+rule ErrorCarriesMessage {
+    when: error: NormalizedError.created
+    ensures: error.message != ""
+}
+
+rule SyntaxErrorMapsTo42601 {
+    when: error: NormalizedError.created
+    requires: error.class = syntax
+    ensures: error.sqlstate = "42601"
+}
+
+rule UnsupportedErrorMapsTo0A000 {
+    when: error: NormalizedError.created
+    requires: error.class = unsupported
+    ensures: error.sqlstate = "0A000"
+}
+
+rule CreateTableIsWellFormed {
+    when: table: NormalizedCreateTable.created
+    ensures: table.name != "" and table.column_count >= 1 and table.primary_key_count >= 0
+}
+
+rule QueryCountsAreNonNegative {
+    when: query: NormalizedQuery.created
+    ensures: query.select_item_count >= 0 and query.order_item_count >= 0
+}
