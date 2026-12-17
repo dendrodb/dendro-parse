@@ -9,6 +9,10 @@
   表达式）→ 表达式 op schema/作用域/粗类型/环校验 → 链接引用 → 类型/聚合/扩展/视图/
   绑定/扩展字段策略校验、快照兼容性/breaking-change 诊断 → 生成内容寻址的
   `SemanticCatalogSnapshot`（`snapshot_id` + SHA-256 `content_hash`）。
+- **索引 provenance**：`resolve_index_hints(snapshot, dialect, MetadataSnapshot)` 将
+  逻辑 `indexHints` 映射到物理列并匹配物理索引，记录 origin/definition/来源与
+  valid/ready/predicate；只有物理唯一索引精确强制时 `physical_unique_enforced` 才为
+  true，逻辑 `unique` hint 不冒充强制约束。
 - **数据库 meta schema**：`SqlMetaStore` 提供版本化 meta 表 DDL、不可变快照行、
   Entity/Field/Aggregate/Member/View/Extension/Binding/Policy/PolicyField/Type
   规范化行以及 scope 激活指针；`sync_directory(executor, dir, scope, activate, ...)`

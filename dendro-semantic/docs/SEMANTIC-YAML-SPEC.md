@@ -411,6 +411,19 @@ load .yaml/.yml/.json (sorted)
   - 相同 `snapshot_id` 不同 hash 报错；
   - 不得修改业务表。
 
+### 10.2 索引 hint 与物理索引 provenance
+
+`resolve_index_hints(snapshot, dialect, &MetadataSnapshot) -> Vec<IndexHintProvenance>`：
+
+- 通过目标 dialect 的 entity binding 把 hint 字段解析为物理列（表达式/JSON 路径映射
+  标记为非直接列）；字段未解析、缺 binding、物理 relation 缺失或无匹配索引写入 `issues`；
+- `matched_indexes` 只记录物理索引键列前缀匹配的已验证结构：名称、relation、method、
+  unique/primary/valid/ready、key/expression columns、predicate、includes、origin、
+  definition 及 relation `sources`（物理 provenance）；
+- `physical_unique_enforced` 仅在存在 valid+ready、非 partial、无表达式键且键列恰好等于
+  hint 物理列的物理 unique/primary 索引时为 true；逻辑 `unique: true` hint 永远不伪装
+  为物理强制约束；声明 unique 但未物理强制时写入 issue。
+
 ## 11. CLI
 
 `dendro-semantic` binary 目前提供无需数据库驱动的命令：
@@ -439,7 +452,7 @@ dendro-semantic schema [--json]
 - View `count/collection` 聚合（子集合计数/展开）的通用关系计划 lowering；
 - 复合类型/字段组、复杂 JSON key 路径、扩展表 join 的通用关系计划 lowers；
 - Extension `fieldPolicies` 权限执行/行过滤下推；
-- 索引 hint 与物理索引 provenance 对齐；
+- 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的迁移/upcast 计划执行器（诊断已实现；迁移步骤尚未生成）；
 - 完整 `dendro-cli`（`sync` 的统一 DB 适配层、diff/迁移、输出格式）；
 - 将本规范纳入 JSON Schema/自动化对齐检查。

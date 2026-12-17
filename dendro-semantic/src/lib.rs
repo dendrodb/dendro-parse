@@ -17,6 +17,7 @@ pub mod compile;
 mod declaration;
 mod error;
 mod expr;
+pub mod index_hints;
 pub mod meta_store;
 pub mod provider;
 
@@ -24,6 +25,9 @@ pub use compat::{
     check_snapshot_compatibility, ChangeSeverity, CompatibilityReport, SemanticChange,
 };
 pub use compile::compile_directory;
+pub use index_hints::{
+    resolve_index_hints, IndexHintProvenance, PhysicalIndexProvenance,
+};
 pub use error::{SemanticError, SemanticResult};
 pub use meta_store::{
     activation_statement, build_publish_plan, ensure_schema_statements, parse_snapshot_document,

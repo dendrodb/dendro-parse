@@ -1333,3 +1333,182 @@ fields:
     assert!(err.message.contains("empty segment"), "{err}");
     assert_clean(&dir);
 }
+
+fn index_metadata_fixture() -> dendro_ir::meta::MetadataSnapshot {
+    use dendro_ir::meta::{
+        ColumnMetadata, IndexColumnMetadata, IndexMetadata, IndexMethod, MetadataSnapshot,
+        Nullable, NullsOrder, ObjectName, RelationMeta, RelationMetadata, SortOrder, SqlType,
+    };
+    let relation = ObjectName::qualified("public", "t_phys");
+    let column = |name: &str, ordinal: u32| ColumnMetadata {
+        name: name.into(),
+        ordinal,
+        data_type: SqlType::Text {
+            max: None,
+            padded: false,
+        },
+        raw_type: "text".into(),
+        nullable: Nullable::Yes,
+        default: None,
+        generated: false,
+        generation_expression: None,
+        identity: None,
+        auto_increment: false,
+        collation: None,
+        charset: None,
+        comment: None,
+        hidden: false,
+        primary_key: false,
+        dialect: None,
+        extra: std::collections::BTreeMap::new(),
+    };
+    let index = |name: &str, columns: Vec<&str>, unique: bool| IndexMetadata {
+        name: name.into(),
+        relation: relation.clone(),
+        method: IndexMethod::BTree,
+        unique,
+        primary: false,
+        columns: columns
+            .into_iter()
+            .enumerate()
+            .map(|(ordinal, column)| IndexColumnMetadata {
+                ordinal: ordinal as u32,
+                column: Some(column.into()),
+                expression: None,
+                order: SortOrder::Asc,
+                nulls: NullsOrder::Last,
+                collation: None,
+                opclass: None,
+                prefix_length: None,
+                included: false,
+                extra: std::collections::BTreeMap::new(),
+            })
+            .collect(),
+        include_columns: Vec::new(),
+        predicate: None,
+        tablespace: None,
+        comment: None,
+        valid: true,
+        ready: true,
+        origin: Some("pg_index".into()),
+        definition: Some(format!("CREATE INDEX {name} ...")),
+        dialect: None,
+        options: std::collections::BTreeMap::new(),
+    };
+    let mut snapshot = MetadataSnapshot::new(Dialect::Pg);
+    snapshot.relations.push(RelationMetadata {
+        relation: RelationMeta {
+            name: relation.clone(),
+            ..Default::default()
+        },
+        columns: vec![column("id", 0), column("code_col", 1)],
+        constraints: Vec::new(),
+        indexes: vec![
+            index("ix_code", vec!["code_col"], false),
+            index("ix_code_id_u", vec!["code_col", "id"], true),
+        ],
+        triggers: Vec::new(),
+        statistics: None,
+        sources: vec!["introspect:pg".into()],
+        options: std::collections::BTreeMap::new(),
+    });
+    snapshot
+}
+
+#[test]
+fn index_hint_resolution_reports_physical_provenance_and_uniqueness() {
+    let dir = temp_dir("index_provenance");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - id: code
+    type: string(16)
+    nullable: false
+    writable: false
+    indexHints:
+      - { id: ix_code, fields: [entity:t#code], unique: false }
+      - { id: ix_code_u, fields: [code], unique: true }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+scope: { dialect: pg }
+relation: public.t_phys
+fields:
+  id: id
+  code: code_col
+"#,
+    );
+    let snapshot = compile_directory(&dir, "default").expect("compile index fixture");
+    let mut metadata = index_metadata_fixture();
+    let hints = dendro_semantic::resolve_index_hints(&snapshot, Dialect::Pg, &metadata)
+        .expect("resolve hints");
+    assert_eq!(hints.len(), 2);
+    assert_eq!(hints[0].hint_id, "ix_code");
+    assert_eq!(hints[0].binding_id.as_deref(), Some("b"));
+    assert_eq!(hints[0].physical_relation.as_deref(), Some("public.t_phys"));
+    assert_eq!(hints[0].mapped_columns, vec!["code_col".to_string()]);
+    assert_eq!(hints[0].matched_indexes.len(), 2);
+    assert_eq!(hints[0].matched_indexes[0].origin.as_deref(), Some("pg_index"));
+    assert_eq!(
+        hints[0].matched_indexes[0].relation_sources,
+        vec!["introspect:pg".to_string()]
+    );
+    assert!(!hints[0].physical_unique_enforced);
+    assert!(hints[0].issues.is_empty());
+
+    assert_eq!(hints[1].hint_id, "ix_code_u");
+    assert!(hints[1].declared_unique);
+    assert!(!hints[1].physical_unique_enforced);
+    assert!(hints[1]
+        .issues
+        .iter()
+        .any(|issue| issue.contains("not backed by")));
+
+    // Add a single-column physical unique index: uniqueness becomes enforced.
+    use dendro_ir::meta::{IndexColumnMetadata, IndexMetadata, IndexMethod, NullsOrder, SortOrder};
+    let relation_name = metadata.relations[0].relation.name.clone();
+    metadata.relations[0].indexes.push(IndexMetadata {
+        name: "ix_code_unique".into(),
+        relation: relation_name,
+        method: IndexMethod::BTree,
+        unique: true,
+        primary: false,
+        columns: vec![IndexColumnMetadata {
+            ordinal: 0,
+            column: Some("code_col".into()),
+            expression: None,
+            order: SortOrder::Asc,
+            nulls: NullsOrder::Last,
+            collation: None,
+            opclass: None,
+            prefix_length: None,
+            included: false,
+            extra: std::collections::BTreeMap::new(),
+        }],
+        include_columns: Vec::new(),
+        predicate: None,
+        tablespace: None,
+        comment: None,
+        valid: true,
+        ready: true,
+        origin: Some("pg_index".into()),
+        definition: Some("CREATE UNIQUE INDEX ix_code_unique ...".into()),
+        dialect: None,
+        options: std::collections::BTreeMap::new(),
+    });
+    let hints = dendro_semantic::resolve_index_hints(&snapshot, Dialect::Pg, &metadata)
+        .expect("resolve hints after unique index");
+    assert!(hints[1].physical_unique_enforced);
+    assert!(hints[1].issues.is_empty());
+    assert_clean(&dir);
+}
