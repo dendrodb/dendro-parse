@@ -424,6 +424,10 @@ fn pg_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              c.relpersistence::text AS persistence, t.spcname AS tablespace, \
              c.reloptions::text AS reloptions, c.relispartition AS is_partition, \
              c.relrowsecurity AS row_security_enabled, c.relreplident::text AS replica_identity, \
+             c.relforcerowsecurity AS force_row_security, c.relispopulated AS is_populated, \
+             c.relhasindex AS has_index, c.relisshared AS is_shared, \
+             c.relhastriggers AS has_triggers, c.relhassubclass AS has_subclass, \
+             c.relallvisible AS all_visible, c.relnatts AS natts, c.relchecks AS checks, \
              CASE WHEN c.relkind IN ('v','m') THEN pg_get_viewdef(c.oid, true) ELSE NULL END AS view_definition \
              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
              LEFT JOIN pg_tablespace t ON t.oid = c.reltablespace \
@@ -450,6 +454,12 @@ fn pg_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              pg_get_expr(ad.adbin, ad.adrelid) AS column_default, \
              a.attgenerated::text AS generated_kind, \
              a.attidentity::text AS identity_kind, \
+             a.attstorage::text AS attstorage, a.attcompression::text AS attcompression, \
+             a.attstattarget AS attstattarget, a.attndims AS attndims, \
+             a.attbyval AS attbyval, a.attalign::text AS attalign, a.attlen AS attlen, \
+             a.atttypmod AS atttypmod, a.atthasmissing AS atthasmissing, \
+             a.attislocal AS attislocal, a.attinhcount AS attinhcount, \
+             a.attoptions::text AS attoptions, a.attfdwoptions::text AS attfdwoptions, \
              co.collname AS collation_name, \
              col_description(a.attrelid, a.attnum) AS comment, \
              a.attisdropped AS dropped \
@@ -473,6 +483,8 @@ fn pg_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              c.relname AS table_name, con.conname AS constraint_name, \
              con.contype::text AS constraint_type, con.condeferrable AS is_deferrable, \
              con.condeferred AS initially_deferred, con.convalidated AS is_validated, \
+             con.connoinherit AS no_inherit, con.conislocal AS is_local, \
+             con.coninhcount AS inh_count, \
              pg_get_constraintdef(con.oid, true) AS constraint_def, \
              obj_description(con.oid, 'pg_constraint') AS comment, \
              a.attname AS column_name, k.ord AS column_ordinal, \
@@ -503,6 +515,8 @@ fn pg_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              ix.indisunique AS is_unique, ix.indisprimary AS is_primary, \
              ix.indisvalid AS is_valid, ix.indisready AS is_ready, \
              ix.indisclustered AS is_clustered, ix.indisreplident AS is_replident, \
+             ix.indimmediate AS is_immediate, ix.indisexclusion AS is_exclusion, \
+             ix.indislive AS is_live, ix.indcheckxmin AS check_xmin, \
              ix.indnkeyatts AS key_count, k.ord AS key_ordinal, \
              ia.attname AS column_name, \
              CASE WHEN k.attnum = 0 THEN pg_get_indexdef(ix.indexrelid, k.ord::int, true) ELSE NULL END AS key_expression, \
@@ -538,6 +552,7 @@ fn pg_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
             "SELECT current_database() AS catalog_name, n.nspname AS schema_name, \
              c.relname AS table_name, t.tgname AS trigger_name, \
              pg_get_triggerdef(t.oid, true) AS trigger_def, \
+             t.tgenabled::text AS enabled_code, \
              CASE t.tgenabled WHEN 'D' THEN false ELSE true END AS enabled, \
              obj_description(t.oid, 'pg_trigger') AS comment \
              FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid \
@@ -623,6 +638,8 @@ fn mysql_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              TABLE_TYPE AS table_type, ENGINE AS engine, TABLE_ROWS AS row_estimate, \
              AVG_ROW_LENGTH AS avg_row_length, DATA_LENGTH AS data_length, \
              INDEX_LENGTH AS index_length, DATA_FREE AS data_free, \
+             MAX_DATA_LENGTH AS max_data_length, MAX_INDEX_LENGTH AS max_index_length, \
+             CHECK_TIME AS check_time, \
              TABLE_COLLATION AS table_collation, TABLE_COMMENT AS comment, \
              VERSION AS version, ROW_FORMAT AS row_format, \
              AUTO_INCREMENT AS auto_increment, CHECKSUM AS checksum, \
@@ -655,7 +672,9 @@ fn mysql_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              COLLATION_NAME AS collation_name, COLUMN_COMMENT AS comment, \
              GENERATION_EXPRESSION AS generation_expression, COLUMN_KEY AS column_key, \
              NUMERIC_PRECISION AS numeric_precision, NUMERIC_SCALE AS numeric_scale, \
-             CHARACTER_MAXIMUM_LENGTH AS character_max_length \
+             CHARACTER_MAXIMUM_LENGTH AS character_max_length, \
+             CHARACTER_OCTET_LENGTH AS character_octet_length, \
+             DATETIME_PRECISION AS datetime_precision, PRIVILEGES AS privileges \
              FROM information_schema.COLUMNS WHERE {table_where} \
              ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION"
         ),
@@ -705,7 +724,7 @@ fn mysql_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              INDEX_NAME AS index_name, NON_UNIQUE AS non_unique, \
              (SEQ_IN_INDEX - 1) AS ordinal, COLUMN_NAME AS column_name, \
              EXPRESSION AS key_expression, COLLATION AS collation_code, \
-             SUB_PART AS prefix_length, NULLABLE AS nullable, \
+             SUB_PART AS prefix_length, NULLABLE AS nullable, PACKED AS packed, \
              INDEX_TYPE AS method, INDEX_COMMENT AS comment, \
              IS_VISIBLE AS is_visible, CARDINALITY AS cardinality \
              FROM information_schema.STATISTICS WHERE {table_where} \
@@ -732,7 +751,16 @@ fn mysql_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
             "SELECT TRIGGER_SCHEMA AS schema_name, EVENT_OBJECT_TABLE AS table_name, \
              TRIGGER_NAME AS trigger_name, ACTION_TIMING AS timing, \
              EVENT_MANIPULATION AS event, ACTION_STATEMENT AS definition, \
-             ACTION_ORDER AS ordinal, ACTION_ORIENTATION AS orientation \
+             ACTION_ORDER AS ordinal, ACTION_ORIENTATION AS orientation, \
+             ACTION_CONDITION AS action_condition, \
+             ACTION_REFERENCE_OLD_TABLE AS action_reference_old_table, \
+             ACTION_REFERENCE_NEW_TABLE AS action_reference_new_table, \
+             ACTION_REFERENCE_OLD_ROW AS action_reference_old_row, \
+             ACTION_REFERENCE_NEW_ROW AS action_reference_new_row, \
+             CREATED AS created, SQL_MODE AS sql_mode, DEFINER AS definer, \
+             CHARACTER_SET_CLIENT AS character_set_client, \
+             COLLATION_CONNECTION AS collation_connection, \
+             DATABASE_COLLATION AS database_collation \
              FROM information_schema.TRIGGERS WHERE {trigger_where} \
              ORDER BY TRIGGER_SCHEMA, EVENT_OBJECT_TABLE, ACTION_ORDER"
         ),
@@ -1266,6 +1294,15 @@ fn decode_pg(
                 replica_identity: rs.nonempty(row, "replica_identity"),
                 is_partition: rs.boolish(row, "is_partition"),
                 row_security_enabled: rs.boolish(row, "row_security_enabled"),
+                force_row_security: rs.boolish(row, "force_row_security"),
+                is_populated: rs.boolish(row, "is_populated"),
+                has_index: rs.boolish(row, "has_index"),
+                is_shared: rs.boolish(row, "is_shared"),
+                has_triggers: rs.boolish(row, "has_triggers"),
+                has_subclass: rs.boolish(row, "has_subclass"),
+                all_visible: rs.u64(row, "all_visible"),
+                natts: rs.u64(row, "natts").map(|value| value as u32),
+                checks: rs.u64(row, "checks").map(|value| value as u32),
             }));
             set_source(rel, Dialect::Pg);
         }
@@ -1314,16 +1351,23 @@ fn decode_pg(
                 }),
                 _ => None,
             };
-            let dialect = if !generated_kind.is_empty() || !identity_kind.is_empty() {
-                Some(ColumnDialectAttrs::Pg(PgColumnAttrs {
-                    attgenerated_code: (!generated_kind.is_empty())
-                        .then(|| generated_kind.clone()),
-                    attidentity_code: (!identity_kind.is_empty())
-                        .then(|| identity_kind.clone()),
-                }))
-            } else {
-                None
-            };
+            let dialect = Some(ColumnDialectAttrs::Pg(PgColumnAttrs {
+                attgenerated_code: (!generated_kind.is_empty()).then(|| generated_kind.clone()),
+                attidentity_code: (!identity_kind.is_empty()).then(|| identity_kind.clone()),
+                attstorage: rs.nonempty(row, "attstorage"),
+                attcompression: rs.nonempty(row, "attcompression"),
+                attstattarget: rs.i64(row, "attstattarget").map(|value| value as i32),
+                attndims: rs.i64(row, "attndims").map(|value| value as i32),
+                attbyval: rs.boolish(row, "attbyval"),
+                attalign: rs.nonempty(row, "attalign"),
+                attlen: rs.i64(row, "attlen").map(|value| value as i32),
+                atttypmod: rs.i64(row, "atttypmod").map(|value| value as i32),
+                atthasmissing: rs.boolish(row, "atthasmissing"),
+                attislocal: rs.boolish(row, "attislocal"),
+                attinhcount: rs.i64(row, "attinhcount").map(|value| value as i32),
+                attoptions: rs.nonempty(row, "attoptions"),
+                attfdwoptions: rs.nonempty(row, "attfdwoptions"),
+            }));
             let col = ColumnMetadata {
                 name: column,
                 ordinal: rs.u64(row, "ordinal").unwrap_or(0) as u32,
@@ -1417,6 +1461,9 @@ fn decode_pg(
                         dialect: Some(ConstraintDialectAttrs::Pg(PgConstraintAttrs {
                             definition,
                             match_type,
+                            no_inherit: rs.boolish(row, "no_inherit"),
+                            is_local: rs.boolish(row, "is_local"),
+                            inh_count: rs.i64(row, "inh_count").map(|value| value as i32),
                         })),
                         options: BTreeMap::new(),
                     });
@@ -1530,6 +1577,10 @@ fn decode_pg(
                         key_count: Some(key_count),
                         is_clustered: rs.boolish(row, "is_clustered"),
                         is_replident: rs.boolish(row, "is_replident"),
+                        is_immediate: rs.boolish(row, "is_immediate"),
+                        is_exclusion: rs.boolish(row, "is_exclusion"),
+                        is_live: rs.boolish(row, "is_live"),
+                        check_xmin: rs.boolish(row, "check_xmin"),
                     })),
                     options: BTreeMap::new(),
                 });
@@ -1738,6 +1789,9 @@ fn decode_mysql(
                 create_options: rs.nonempty(row, "create_options"),
                 table_collation: rs.nonempty(row, "table_collation"),
                 data_free: rs.u64(row, "data_free"),
+                max_data_length: rs.u64(row, "max_data_length"),
+                max_index_length: rs.u64(row, "max_index_length"),
+                check_time: rs.nonempty(row, "check_time"),
                 created_at: rs.nonempty(row, "created_at"),
                 updated_at: rs.nonempty(row, "updated_at"),
                 ..Default::default()
@@ -1800,6 +1854,9 @@ fn decode_mysql(
                 numeric_precision: rs.u64(row, "numeric_precision"),
                 numeric_scale: rs.i64(row, "numeric_scale"),
                 character_max_length: rs.u64(row, "character_max_length"),
+                character_octet_length: rs.u64(row, "character_octet_length"),
+                datetime_precision: rs.u64(row, "datetime_precision"),
+                privileges: rs.nonempty(row, "privileges"),
             }));
             let col = ColumnMetadata {
                 name,
@@ -1997,6 +2054,7 @@ fn decode_mysql(
                         is_visible: rs.boolish(row, "is_visible"),
                         cardinality: rs.u64(row, "cardinality"),
                         nullable: rs.boolish(row, "nullable"),
+                        packed: rs.nonempty(row, "packed"),
                     })),
                     options: BTreeMap::new(),
                 });
@@ -2057,6 +2115,17 @@ fn decode_mysql(
                 dialect: Some(TriggerDialectAttrs::Mysql(MysqlTriggerAttrs {
                     orientation: rs.nonempty(row, "orientation"),
                     action_order: rs.u64(row, "ordinal"),
+                    action_condition: rs.nonempty(row, "action_condition"),
+                    action_reference_old_table: rs.nonempty(row, "action_reference_old_table"),
+                    action_reference_new_table: rs.nonempty(row, "action_reference_new_table"),
+                    action_reference_old_row: rs.nonempty(row, "action_reference_old_row"),
+                    action_reference_new_row: rs.nonempty(row, "action_reference_new_row"),
+                    created: rs.nonempty(row, "created"),
+                    sql_mode: rs.nonempty(row, "sql_mode"),
+                    definer: rs.nonempty(row, "definer"),
+                    character_set_client: rs.nonempty(row, "character_set_client"),
+                    collation_connection: rs.nonempty(row, "collation_connection"),
+                    database_collation: rs.nonempty(row, "database_collation"),
                 })),
                 options: BTreeMap::new(),
             });

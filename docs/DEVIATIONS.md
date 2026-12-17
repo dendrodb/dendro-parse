@@ -134,6 +134,13 @@
   `RewriteContext` 组合 `MetaProvider` + 可选 `ObservabilityProvider`，SQLite lowering
   提供 `parse_sqlite_to_ssa_with_context`；`dendro_parse::meta` 统一再导出。
   语义改写仍只用 `meta`，运行时观测留给代价/自适应改写，不改变既有输出。
+- 源对齐与 namespace：参考 PG `src/include/catalog/{pg_class,pg_attribute,pg_index,
+  pg_constraint,pg_statistic}.h` 与 MySQL `information_schema` 列定义补齐方言属性
+  （PG `relforcerowsecurity`/`attstorage`/`attcompression`/`indimmediate` 等；
+  MySQL `MAX_DATA_LENGTH`/`CHARACTER_OCTET_LENGTH`/`PACKED`/TRIGGERS 列等），
+  并新增 `dendro-ir/spec/{metadata,observability}.allium`；所有方言专有特性使用
+  `pg.*`/`mysql.*`/`sqlite.*`/`duckdb.*` namespace 前缀，Rust 侧由
+  `DialectMetadataAttrs::namespace/qualified_key` 暴露。
 
 ## D-14 元数据驱动改写（第一规则：唯一键覆盖 → DISTINCT 消除）
 

@@ -88,6 +88,13 @@ opclass/collation/前缀/INCLUDE/partial predicate/表空间/有效性/DDL、触
 `engine`/`row_format`/`column_key`/`histogram_json`、SQLite `without_rowid`/`strict`/
 `hidden_code`/`pragma_id`/`sqlite_stat1`、DuckDB `internal`/`constraint_text` 等；
 `options`/`extra` 仅保留为未知扩展的逃生门，不再承载已知属性。
+方言属性通过 `DialectMetadataAttrs::{namespace, qualified_key}` 暴露 namespace 前缀
+（`pg.*` / `mysql.*` / `sqlite.*` / `duckdb.*`），规范来源对齐见
+`dendro-ir/spec/metadata.allium`（PG `pg_class`/`pg_attribute`/`pg_index`/
+`pg_constraint`/`pg_statistic` 源码字段；MySQL `information_schema` TABLES/VIEWS/
+COLUMNS/STATISTICS/TABLE_CONSTRAINTS/TRIGGERS/COLUMN_STATISTICS）与
+`dendro-ir/spec/observability.allium`（PG `pg_stat_user_tables`/`pg_stat_user_indexes`/
+EXPLAIN/ANALYZE 与 MySQL `performance_schema` I/O waits）。
 
 `dendro_parse::meta::unified` 提供四种方言共用的内省入口：
 
