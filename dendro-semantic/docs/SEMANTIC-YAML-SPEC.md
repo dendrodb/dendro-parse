@@ -527,9 +527,41 @@ load .yaml/.yml/.json (sorted)
 - 写入/DML policy 执行、字段脱敏/掩码（部分值可见）、数据库原生 RLS 下推/车道矩阵
   与审计策略仍属后续阶段。
 
+### 10.5 事务化文件存储适配与多 scope 管理
+
+`SemanticStorageAdapter` 是无需数据库驱动的参考存储适配层，位于 `dendro-semantic`，
+不依赖也不接入 `dendro-gateway`，不修改任何业务表：
+
+```text
+<store>/
+  snapshots/snapshot_<hex(snapshot_id)>.json   不可变快照文档
+  scopes/scope_<hex(scope)>.json               scope active 指针（snapshot/hash/epoch/time）
+  txn/<txid>.json                              已提交写前 journal
+  audit.jsonl                                  append-only 发布/激活审计
+  store.lock                                   单写者锁（PID）
+```
+
+- **事务提交协议**：每次变更先将完整 `StorageTransaction { txid, snapshot?, active?, audit }`
+  原子写入 `txn/<txid>.json`（temp + fsync + rename + dir fsync）作为提交点；随后幂等
+  物化不可变快照、active 指针与审计事件，再移除 journal。任何操作（`open` 与每次读写）
+  先按 txid 顺序回放已提交 journal，因此崩溃后不会丢失已提交激活；重复回放按 epoch/
+  snapshot_id 与 audit txid 去重，不产生重复审计。
+- **内容地址校验**：快照必须携带合法 scope、`snapshot_id = snap_<recomputable_hash>`；
+  写入与读取均重算 canonical snapshot hash，文件被篡改或损坏时以 `semantic_storage`
+  失败关闭。
+- **幂等与 scope 隔离**：同一 `snapshot_id` + 相同 hash 的重同步不插入重复快照/记录、
+  不推进 epoch；相同 id 不同 hash 拒绝；同一声明目录在不同 scope 编译得到不同
+  `snapshot_id`，每个 scope 拥有独立 active 指针与 epoch；激活时校验快照属于该 scope
+  并对当前 active 执行 `check_snapshot_compatibility`，breaking change 以
+  `semantic_compat` 拒绝，active/epoch 保持不变。
+- **加载与历史**：`load_active_snapshot(scope)`/`active_provider(scope)` 从文件恢复
+  当前 active 快照并构造 `InMemorySemanticProvider` 供 `dendro-parse` 解析；
+  `load_snapshot(snapshot_id)` 可按内容地址加载任何保留的不可变历史快照；
+  `list_scopes`/`list_snapshots(scope?)`/`audit_log(scope?)` 提供多 scope 盘点与审计。
+
 ## 11. CLI
 
-`dendro-semantic` binary 目前提供无需数据库驱动的命令：
+`dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：
 
 ```sh
 dendro-semantic check <dir> [--scope S] [--json]
@@ -539,6 +571,16 @@ dendro-semantic plan <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
 dendro-semantic diff <previous-dir> <next-dir> [--scope S] [--json]
 dendro-semantic migrate-plan <previous-dir> <next-dir> [--scope S] [--json]
 dendro-semantic schema [--json]
+
+dendro-cli sync <dir> --store <dir> [--scope S] [--activate]
+                    [--activated-at TS] [--json]
+dendro-cli active --store <dir> [--scope S] [--json]
+dendro-cli load --store <dir> [--scope S] [--json]
+dendro-cli activate <snapshot-id> --store <dir> [--scope S]
+                    [--activated-at TS] [--json]
+dendro-cli scopes --store <dir> [--json]
+dendro-cli snapshots --store <dir> [--scope S] [--json]
+dendro-cli audit --store <dir> [--scope S] [--json]
 ```
 
 - `check`：编译/校验并输出摘要或完整 snapshot JSON；
@@ -550,8 +592,16 @@ dendro-semantic schema [--json]
 - `migrate-plan`：输出 `MigrationPlan`（兼容变更无步骤；breaking 生成显式
   migration/upcast 步骤）；不执行任何 DDL/DML；
 - `schema`：输出 meta schema DDL；
-- 数据库 `sync` 由应用通过 `SqlMetaStore + SemanticSqlExecutor` 实现，或后续独立
-  storage adapter / `dendro-cli` 提供；不放进 `dendro-gateway`。
+- `sync`：编译目录并经 `SemanticStorageAdapter` 事务化发布，`--activate` 时同时激活
+  （幂等/兼容性门禁/epoch 规则见 §10.5）；`--store` 可用 `DENDRO_SEMANTIC_STORE`；
+- `active`：输出指定 scope 的 active 记录（无 active 时非零退出）；
+- `load`：输出指定 scope active 快照的完整 JSON（不可变文档）；
+- `activate`：激活已发布的指定快照 id（校验 scope 与兼容性，推进 epoch）；
+- `scopes`/`snapshots`/`audit`：列出 active scope、不可变快照摘要与审计事件；支持
+  `--scope` 过滤（`--json` 输出机器可读列表）；
+- 默认 scope 为 `default`；`--activated-at` 默认 `cli`。
+- 数据库 `sync`（应用自有数据库元数据表）仍由应用通过 `SqlMetaStore +
+  SemanticSqlExecutor` 实现；文件存储适配与这些 CLI 不放进 `dendro-gateway`。
 
 ## 12. 后续规范扩展项
 
@@ -563,5 +613,6 @@ dendro-semantic schema [--json]
 - 写入/DML 权限、字段脱敏/掩码执行、数据库原生 RLS lowering 与 policy 审计矩阵；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；
-- 完整 `dendro-cli`（`sync` 的统一 DB 适配层、diff/迁移、输出格式）；
+- 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前
+  仓库提供无 driver 的文件存储适配与共享 `dendro-cli`）；
 - 将本规范纳入 JSON Schema/自动化对齐检查。

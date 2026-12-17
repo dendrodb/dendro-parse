@@ -694,6 +694,20 @@
     `load_active_snapshot`/`load_snapshot` 从文档 JSON 恢复不可变快照。发布不修改任何
     业务表。
   - `InMemorySemanticProvider` 实现 `SemanticProvider`，存储位置独立于所连接数据库。
+  - 事务化文件存储适配：`SemanticStorageAdapter`（无 DB driver，不依赖/不接入
+    `dendro-gateway`）以内容寻址不可变快照文件 + 每 scope active/epoch 指针 +
+    `txn/` 写前 journal + 原子 rename 提交点 + 单写者锁 + append-only
+    `audit.jsonl` 实现 `sync_directory`/`sync_snapshot`/`activate_snapshot`/
+    `load_active_snapshot`/`active_provider`/`list_scopes`/`list_snapshots`/
+    `audit_log`；打开与每次操作先幂等回放已提交 journal（按 epoch/snapshot/txid
+    去重），崩溃不丢已提交激活/不重复审计；快照读写重算 canonical hash 并校验
+    `snap_<hash>`，篡改/损坏失败关闭；相同快照重同步幂等不推进 epoch，同 id 异 hash
+    拒绝；同一声明目录在不同 scope 生成独立快照，active 隔离；激活前校验 scope 归属
+    与 `semantic_compat`，breaking 拒绝且 active/epoch 不变；不执行任何业务表 DDL。
+  - 共享 CLI：`dendro-semantic` binary 与新增 `dendro-cli` workspace crate 共享
+    `dendro_semantic::cli::run`，在既有 `check`/`show`/`plan`/`diff`/`migrate-plan`/
+    `schema` 外增加 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/`audit`；
+    `--store` 默认回退 `DENDRO_SEMANTIC_STORE`；`load` 输出 active 快照文档。
 - `dendro-parse` 集成：`RewriteContext` 增加可选 `semantic`（`with_semantic` /
   `with_observability_and_semantic` / `with_semantic_provider`）；公开入口为方言中立的
   `dendro_parse::parse_to_ssa(sql, input_dialect, output_dialect, context: Option<&RewriteContext>)`
@@ -719,9 +733,15 @@
   未解析表名。
 - 测试：`dendro-semantic/tests/semantic.rs`（目录编译/解析/扩展冲突/版本继承/
   publish plan/幂等 DB 同步/扩展 Aggregate+View/写计划校验/表达式 schema·作用域·
-  类型·环校验）；`tests/semantic_resolution.rs`（SQLite/PG/MySQL 语义回退、列映射、
-  视图解析、物理表优先、派生/绑定表达式 lowering、布尔嵌套派生、无 provider 兼容）。
-- 配套：`dendro-semantic` CLI binary（`check`/`show`/`plan`/`schema`，测试
-  `dendro-semantic/tests/cli.rs`）与完整 YAML 格式规范
-  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`；ID/字段名上限收敛为 128 与 meta
-  schema `VARCHAR(128)` 对齐。
+  类型·环校验）；`dendro-semantic/tests/storage.rs`（发布/激活/加载/审计/幂等重同步、
+  breaking 门禁、兼容升级 epoch、历史快照、多 scope/tenant 隔离）、`tests/cli.rs`
+  （CLI 同步/激活/scope/workflow）与 `dendro-cli/tests/cli.rs`；`tests/semantic_resolution.rs`
+  （SQLite/PG/MySQL 语义回退、列映射、视图解析、物理表优先、派生/绑定表达式 lowering、
+  布尔嵌套派生、无 provider 兼容）；`tests/semantic_storage_e2e.rs`（声明目录 →
+  storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
+  切换、历史快照、scope 隔离、重开恢复）。
+- 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
+  `diff`/`migrate-plan`/`schema` + 存储工作流命令，测试 `dendro-semantic/tests/cli.rs`、
+  `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
+  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.5 文件存储事务协议与 §11 CLI）；
+  ID/字段名上限收敛为 128 与 meta schema `VARCHAR(128)` 对齐。

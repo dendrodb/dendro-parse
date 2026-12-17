@@ -19,6 +19,14 @@
   通过 `SemanticSqlExecutor` 执行，支持幂等重同步/原子快照发布；激活不同快照前
   与当前 active 快照做兼容性检查，breaking change 以 `semantic_compat` 拒绝激活
   （需显式迁移/upcast）；不修改业务表结构。
+- **事务化文件存储适配**：`SemanticStorageAdapter`（无 DB driver、独立于
+  `dendro-gateway`）以内容寻址不可变快照文件 + 每 scope active/epoch 指针 + 写前日志
+  journal + 原子 rename 提交点 + 单写者锁 + append-only audit log 实现
+  `sync_directory`/`sync_snapshot`/`activate_snapshot`/`load_active_snapshot`/
+  `active_provider`/`list_scopes`/`list_snapshots`/`audit_log`；读取时重新校验
+  snapshot 内容地址，崩溃后自动幂等回放已提交 journal；激活 breaking 快照同样以
+  `semantic_compat` 拒绝；同一声明目录在不同 scope 生成独立快照，scope 间激活指针
+  与 epoch 隔离；不执行任何业务表 DDL。
 - **解析集成**：`InMemorySemanticProvider`（或任何实现 `dendro_ir::semantic::SemanticProvider`
   的 provider，从 DB/文件/远程加载快照）作为 `RewriteContext.semantic` 的独立 provider；
   lowering 先查物理 `MetaProvider`，未命中时解析实体/视图，改写 `std.scan` 到绑定
@@ -36,7 +44,7 @@
 
 ## CLI
 
-`dendro-semantic` binary（无需数据库驱动）：
+`dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一实现（无数据库驱动）：
 
 ```sh
 cargo run -p dendro-semantic --bin dendro-semantic -- check semantic/
@@ -45,11 +53,21 @@ cargo run -p dendro-semantic --bin dendro-semantic -- plan semantic/ --dialect p
 cargo run -p dendro-semantic --bin dendro-semantic -- diff old-semantic/ semantic/ --json
 cargo run -p dendro-semantic --bin dendro-semantic -- migrate-plan old-semantic/ semantic/ --json
 cargo run -p dendro-semantic --bin dendro-semantic -- schema
+
+cargo run -p dendro-cli -- sync semantic/ --store /var/lib/dendro/semantic --scope tenant-a --activate --json
+cargo run -p dendro-cli -- active --store /var/lib/dendro/semantic --scope tenant-a --json
+cargo run -p dendro-cli -- load --store /var/lib/dendro/semantic --scope tenant-a
+cargo run -p dendro-cli -- activate snap_<hash> --store /var/lib/dendro/semantic --scope tenant-a --json
+cargo run -p dendro-cli -- scopes --store /var/lib/dendro/semantic --json
+cargo run -p dendro-cli -- snapshots --store /var/lib/dendro/semantic --scope tenant-a --json
+cargo run -p dendro-cli -- audit --store /var/lib/dendro/semantic --scope tenant-a --json
 ```
 
-`plan` 输出 JSON（`snapshot_id`/`content_hash`/`dialect`/`statements`），供应用通过
-`SemanticSqlExecutor` 执行；数据库 `sync` 命令由应用适配层或独立 `dendro-cli` 提供，
-不放入 `dendro-gateway`。
+`--store <dir>` 也可通过 `DENDRO_SEMANTIC_STORE` 提供。`sync`/`active`/`load`/`activate`/
+`scopes`/`snapshots`/`audit` 使用 `SemanticStorageAdapter` 文件存储；`plan` 输出 JSON
+（`snapshot_id`/`content_hash`/`dialect`/`statements`），供应用通过
+`SemanticSqlExecutor` 执行。`dendro-gateway` 仅处理 wire 协议，不接入数据库驱动或
+语义存储适配层。
 
 完整字段规范：[`docs/SEMANTIC-YAML-SPEC.md`](docs/SEMANTIC-YAML-SPEC.md)。
 

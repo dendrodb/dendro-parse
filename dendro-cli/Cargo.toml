@@ -1,0 +1,17 @@
+[package]
+name = "dendro-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Driver-free unified CLI for semantic compilation, transactional storage sync and scope management"
+publish = false
+
+[dependencies]
+dendro-semantic = { path = "../dendro-semantic" }
+
+[[bin]]
+name = "dendro-cli"
+path = "src/main.rs"
+
+[dev-dependencies]
+serde_json = { workspace = true }

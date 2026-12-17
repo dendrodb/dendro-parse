@@ -339,3 +339,180 @@ fields:
     let _ = fs::remove_dir_all(old_dir);
     let _ = fs::remove_dir_all(new_dir);
 }
+
+fn write_sync_model(dir: &Path, name_type: &str, extra: bool, extra2: bool) {
+    let mut fields = format!(
+        "  - {{ id: id, type: integer, nullable: false, writable: false }}\n  - {{ id: name, type: {name_type}, nullable: true, writable: false }}"
+    );
+    let mut bindings = "  id: id\n  name: name\n".to_string();
+    if extra {
+        fields.push_str("\n  - { id: extra, type: string(8), nullable: true, writable: false }");
+        bindings.push_str("  extra: extra\n");
+    }
+    if extra2 {
+        fields.push_str("\n  - { id: extra2, type: string(8), nullable: true, writable: false }");
+        bindings.push_str("  extra2: extra2\n");
+    }
+    fs::write(
+        dir.join("model.yaml"),
+        format!(
+            r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{{ fields: [id], primary: true }}]
+fields:
+{fields}
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+{bindings}"#
+        ),
+    )
+    .expect("write sync model");
+}
+
+fn run_cli(args: &[&str]) -> std::process::Output {
+    std::process::Command::new(bin())
+        .args(args)
+        .output()
+        .expect("run cli")
+}
+
+#[test]
+fn cli_sync_active_load_scope_activate_audit_workflow() {
+    let store = temp_dir("store_workflow");
+    let base = temp_dir("model_base");
+    write_sync_model(&base, "string(32)", false, false);
+    let store_text = store.to_str().unwrap();
+    let base_text = base.to_str().unwrap();
+
+    let out = run_cli(&[
+        "sync", base_text, "--store", store_text, "--scope", "tenant-a", "--activate",
+        "--activated-at", "t0", "--json",
+    ]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let published: serde_json::Value = serde_json::from_slice(&out.stdout).expect("sync json");
+    assert_eq!(published["scope"], "tenant-a");
+    assert_eq!(published["inserted"], true);
+    assert_eq!(published["activated"], true);
+    assert_eq!(published["epoch"], 1);
+    let snapshot_a = published["snapshot_id"].as_str().unwrap().to_string();
+
+    let out = run_cli(&["active", "--store", store_text, "--scope", "tenant-a", "--json"]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let active: serde_json::Value = serde_json::from_slice(&out.stdout).expect("active json");
+    assert_eq!(active["snapshot_id"], snapshot_a);
+    assert_eq!(active["epoch"], 1);
+
+    let out = run_cli(&["load", "--store", store_text, "--scope", "tenant-a", "--json"]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let loaded: serde_json::Value = serde_json::from_slice(&out.stdout).expect("load json");
+    assert_eq!(loaded["snapshot_id"], snapshot_a);
+    assert_eq!(loaded["scope"], "tenant-a");
+
+    // Same declaration directory under another tenant scope is isolated.
+    let out = run_cli(&[
+        "sync", base_text, "--store", store_text, "--scope", "tenant-b", "--activate",
+        "--activated-at", "t0", "--json",
+    ]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let published_b: serde_json::Value = serde_json::from_slice(&out.stdout).expect("sync b");
+    assert_ne!(published_b["snapshot_id"], snapshot_a);
+    let snapshot_b = published_b["snapshot_id"].as_str().unwrap().to_string();
+
+    let out = run_cli(&["scopes", "--store", store_text, "--json"]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let scopes: serde_json::Value = serde_json::from_slice(&out.stdout).expect("scopes json");
+    let scope_names: Vec<&str> = scopes
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["scope"].as_str().unwrap())
+        .collect();
+    assert_eq!(scope_names, vec!["tenant-a", "tenant-b"]);
+
+    let out = run_cli(&[
+        "snapshots", "--store", store_text, "--scope", "tenant-a", "--json",
+    ]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let snapshots: serde_json::Value = serde_json::from_slice(&out.stdout).expect("snapshots json");
+    assert_eq!(snapshots.as_array().unwrap().len(), 1);
+
+    // Breaking change activation rejected; active remains snapshot_a.
+    let broken = temp_dir("model_broken");
+    write_sync_model(&broken, "integer", false, false);
+    let out = run_cli(&[
+        "sync", broken.to_str().unwrap(), "--store", store_text, "--scope", "tenant-a",
+        "--activate", "--activated-at", "t1", "--json",
+    ]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("semantic_compat"), "stderr: {stderr}");
+    let out = run_cli(&["active", "--store", store_text, "--scope", "tenant-a", "--json"]);
+    let active: serde_json::Value = serde_json::from_slice(&out.stdout).expect("active json");
+    assert_eq!(active["snapshot_id"], snapshot_a);
+    assert_eq!(active["epoch"], 1);
+
+    // Compatible additive update activates.
+    let compatible = temp_dir("model_compatible");
+    write_sync_model(&compatible, "string(32)", true, false);
+    let out = run_cli(&[
+        "sync", compatible.to_str().unwrap(), "--store", store_text, "--scope", "tenant-a",
+        "--activate", "--activated-at", "t2", "--json",
+    ]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let updated: serde_json::Value = serde_json::from_slice(&out.stdout).expect("updated json");
+    assert_eq!(updated["inserted"], true);
+    assert_eq!(updated["activated"], true);
+    assert_eq!(updated["epoch"], 2);
+
+    // Publish compatible snapshot inactive, then activate via CLI.
+    let pending_dir = temp_dir("model_pending");
+    write_sync_model(&pending_dir, "string(32)", true, true);
+    let out = run_cli(&[
+        "sync", pending_dir.to_str().unwrap(), "--store", store_text, "--scope", "tenant-a",
+        "--activated-at", "t3", "--json",
+    ]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let pending: serde_json::Value = serde_json::from_slice(&out.stdout).expect("pending json");
+    assert_eq!(pending["inserted"], true);
+    assert_eq!(pending["activated"], false);
+    assert_eq!(pending["epoch"], 2);
+    let pending_id = pending["snapshot_id"].as_str().unwrap().to_string();
+    let out = run_cli(&[
+        "activate", &pending_id, "--store", store_text, "--scope", "tenant-a",
+        "--activated-at", "t4", "--json",
+    ]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let activated: serde_json::Value = serde_json::from_slice(&out.stdout).expect("activated json");
+    assert_eq!(activated["activated"], true);
+    assert_eq!(activated["epoch"], 3);
+    assert_eq!(activated["snapshot_id"], pending_id);
+
+    // Tenant b still points at its original snapshot.
+    let out = run_cli(&["active", "--store", store_text, "--scope", "tenant-b", "--json"]);
+    let active_b: serde_json::Value = serde_json::from_slice(&out.stdout).expect("active b json");
+    assert_eq!(active_b["snapshot_id"], snapshot_b);
+
+    let out = run_cli(&["audit", "--store", store_text, "--scope", "tenant-a", "--json"]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let audit: serde_json::Value = serde_json::from_slice(&out.stdout).expect("audit json");
+    let events = audit.as_array().unwrap();
+    assert!(events.iter().any(|event| event["action"] == "publish_activate"));
+    assert!(events.iter().any(|event| event["action"] == "activate"));
+    assert!(events.iter().all(|event| event["scope"] == "tenant-a"));
+
+    let out = run_cli(&["active", "--store", store_text, "--scope", "missing", "--json"]);
+    assert!(!out.status.success());
+    let _ = fs::remove_dir_all(store);
+    let _ = fs::remove_dir_all(base);
+    let _ = fs::remove_dir_all(broken);
+    let _ = fs::remove_dir_all(compatible);
+    let _ = fs::remove_dir_all(pending_dir);
+}

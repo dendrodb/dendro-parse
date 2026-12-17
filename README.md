@@ -165,9 +165,13 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，激活 breaking
   快照以 `semantic_compat` 拒绝，通过 `SemanticSqlExecutor` 写入数据库（不修改
   业务表结构）；`InMemorySemanticProvider` 实现 `SemanticProvider`，存储可来自任意
-  位置（不要求是所连接数据库）。附带 `dendro-semantic` CLI
-  （`check`/`show`/`plan`/`diff`/`migrate-plan`/`schema`，无需 DB driver）与
-  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md` 完整 YAML 格式规范。
+  位置（不要求是所连接数据库）。`SemanticStorageAdapter` 提供无 DB driver 的事务化
+  文件存储（内容寻址不可变快照、写前 journal + 原子 rename 提交点与崩溃恢复、单写者
+  锁、append-only 审计、scope 隔离 active/epoch 指针、读取时重算 hash 校验），与
+  `dendro-semantic` / `dendro-cli` 共享 CLI（`check`/`show`/`plan`/`diff`/`migrate-plan`/
+  `schema` 与 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/`audit`，无需 DB
+  driver，不接入 `dendro-gateway`）；完整 YAML 格式规范见
+  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`。
 - `RewriteContext` 通过 `with_semantic` / `with_observability_and_semantic` /
   `with_semantic_provider` 接入语义 provider。lowering 解析表名时**先物理后语义**：
   物理 `MetaProvider` 命中则保持物理路径；未命中时尝试实体/视图解析，`std.scan`

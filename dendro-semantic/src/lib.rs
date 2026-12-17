@@ -12,6 +12,7 @@
 //!   `SemanticProvider` trait over a snapshot regardless of where the
 //!   snapshot was stored.
 
+pub mod cli;
 pub mod compat;
 pub mod compile;
 mod declaration;
@@ -20,6 +21,7 @@ mod expr;
 pub mod index_hints;
 pub mod meta_store;
 pub mod provider;
+pub mod storage;
 
 pub use compat::{
     build_migration_plan, check_snapshot_compatibility, ChangeSeverity, CompatibilityReport,
@@ -36,6 +38,10 @@ pub use meta_store::{
     SqlParam, SqlRows, META_SCHEMA_VERSION,
 };
 pub use provider::InMemorySemanticProvider;
+pub use storage::{
+    SemanticStorageAdapter, SnapshotSummary, StorageActiveRecord, StorageSyncOutcome,
+    SyncAuditEvent,
+};
 
 pub use dendro_ir::semantic::{
     AggregateDef, AggregateJoin, AggregateMemberDef, BindingDef, BindingFieldDef, BindingScope,

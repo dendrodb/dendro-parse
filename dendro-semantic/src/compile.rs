@@ -2426,7 +2426,7 @@ fn validate_extension_expose(
     Ok(())
 }
 
-fn compute_hash(snapshot: &SemanticCatalogSnapshot) -> String {
+pub(crate) fn snapshot_content_hash(snapshot: &SemanticCatalogSnapshot) -> String {
     let mut canonical = snapshot.clone();
     canonical.snapshot_id.clear();
     canonical.content_hash.clear();
@@ -2550,7 +2550,7 @@ fn compile_records(
     validate_semantic_types(&snapshot, &sources)?;
     crate::expr::validate_catalog_expressions(&snapshot, &sources)?;
 
-    let content_hash = compute_hash(&snapshot);
+    let content_hash = snapshot_content_hash(&snapshot);
     snapshot.snapshot_id = format!("snap_{content_hash}");
     snapshot.content_hash = content_hash;
     Ok(snapshot)
