@@ -559,7 +559,31 @@ load .yaml/.yml/.json (sorted)
   `load_snapshot(snapshot_id)` 可按内容地址加载任何保留的不可变历史快照；
   `list_scopes`/`list_snapshots(scope?)`/`audit_log(scope?)` 提供多 scope 盘点与审计。
 
-### 10.6 Pinned 记录解析与优化器 provenance 门禁
+### 10.6 BO View draft 与聚合实例事务语义
+
+- `DraftManager::begin_aggregate_draft(aggregate_id, root_record_key)` 建立单聚合实例
+  `DraftTransactionBoundary { draft_id, aggregate_id, root_entity, root_record_key,
+  snapshot_id, base_revision, member_entities, status }`；同一 `(aggregate_id,
+  root_record_key)` 同时仅允许一个未终结 draft；
+- 生命周期：`Open`（唯一可写状态）→ `Validated`（只读校验结果）→ `Committed`
+  （原子提交，revision+1）；`Open`/`Validated` 可 `Discarded`；`Committed`/
+  `Discarded` 为终态，非法转换与终态修改均 `semantic_draft_state` 失败关闭；
+- 写边界：`set_root_field` / `set_member_field` / `remove_member` 只允许 root 与
+  owned 成员实体（含扩展成员）；成员记录必须提供 key；字段必须存在、非 derived 且
+  `writable: true`；字段 write 策略（deny 优先、敏感字段需显式 allow）与 write 行策略
+  以候选行评估，验证/提交时对 dirty 字段、全部成员行和最终行重放；成员 join 声明的
+  member→parent 字段值必须与 root 记录一致，否则 `semantic_draft_boundary`；
+- 提交与丢弃：`commit_draft` 仅接受 `Validated`，原子替换整个聚合实例（root + owned
+  members）并记录 draft 写时 `snapshot_id` 与递增 revision；`discard_draft` 不改变
+  committed 状态；
+- BO View 读取：`read_draft_bo_view` 读取 draft overlay、`read_committed_bo_view`
+  读取 committed 状态；两者按 view target 匹配聚合实例，对所选字段应用 read 字段
+  策略（敏感的 `sensitive` 字段需显式 allow，deny 优先，失败为
+  `semantic_draft_denied`）并对行应用 read 行策略（allow 条件不满足或 deny 条件满足
+  时返回空行/不可见）；view 选择/排除与 aliases 生效；表达式/JSON/join 派生视图
+  字段在 draft 读中显式失败关闭。
+
+### 10.7 Pinned 记录解析与优化器 provenance 门禁
 
 - `PinnedRecordVersion { object_id, record_key, snapshot_id, content_hash, pinned_at? }`
   是 pinned 记录/聚合实例的不可变版本载体值；`RecordVersionCarrier` 契约提供

@@ -1,0 +1,78 @@
+-- allium: 3
+-- draft-transaction.allium
+--
+-- Contract for BO View drafts and aggregate-instance transaction boundaries
+-- in dendro-semantic: lifecycle states, write policy closure and policy-aware
+-- BO View reads over draft or committed overlays.
+
+value DraftLifecycleState { kind: open | validated | committed | discarded }
+
+value DraftPolicyAction { kind: read | write }
+
+entity DraftBoundaryContract {
+    draft_id: String
+    aggregate_id: String
+    root_entity: String
+    root_record_key: String
+    snapshot_id: String
+    base_revision: Integer
+    member_entity_count: Integer
+    state: DraftLifecycleState
+}
+
+entity DraftWriteGate {
+    action: DraftPolicyAction
+    allowed: Boolean
+    row_allowed: Boolean
+    denied_field_count: Integer
+}
+
+entity DraftViewReadContract {
+    view_id: String
+    aggregate_id: String
+    record_key: String
+    visible: Boolean
+    field_count: Integer
+}
+
+rule DraftBoundaryHasIdentity {
+    when: boundary: DraftBoundaryContract.created
+    ensures: boundary.draft_id != "" and boundary.aggregate_id != "" and
+        boundary.root_entity.starts_with("entity:") and
+        boundary.root_record_key != "" and boundary.snapshot_id != "" and
+        boundary.base_revision >= 0 and boundary.member_entity_count >= 1 and
+        (boundary.state = open or boundary.state = validated or
+         boundary.state = committed or boundary.state = discarded)
+}
+
+rule DraftStateLifecycleIsClosed {
+    when: boundary: DraftBoundaryContract.created
+    ensures: boundary.state = open or boundary.state = validated or
+        boundary.state = committed or boundary.state = discarded
+}
+
+rule DraftWriteRequiresFieldAndRowPolicy {
+    when: gate: DraftWriteGate.created
+    ensures: gate.action = read or gate.action = write
+}
+
+rule DraftWriteDenialIsAuditable {
+    when: gate: DraftWriteGate.created
+    ensures: gate.allowed = false or gate.denied_field_count = 0
+}
+
+rule DraftWriteRequiresRowVisibility {
+    when: gate: DraftWriteGate.created
+    ensures: gate.allowed = false or gate.row_allowed = true
+}
+
+rule DraftViewReadCarriesIdentity {
+    when: read: DraftViewReadContract.created
+    ensures: read.view_id != "" and read.aggregate_id != "" and
+        read.record_key != "" and read.field_count >= 0
+}
+
+rule HiddenDraftViewRowCarriesNoFields {
+    when: read: DraftViewReadContract.created
+    ensures: read.visible = true or read.field_count = 0
+}

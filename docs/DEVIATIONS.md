@@ -711,6 +711,18 @@
     自动加载该 scope 的全部保留快照。`PinnedSemanticProvider` 校验 pin/snapshot/hash
     与 `versioning: pinned`，结构/绑定来自写时历史快照，policy 强制取当前 active
     快照（历史快照缺失、hash 不匹配、非 pinned 对象均 `semantic_pinned` fail-closed）。
+  - BO View draft / 聚合实例事务：`dendro-semantic/src/draft.rs` 提供
+    `DraftManager` 与 `CommittedAggregateRecord`：`begin_aggregate_draft` 固定单
+    聚合实例（aggregate/root key/snapshot/revision/member_entities）并拒绝同实例并发
+    活跃 draft；生命周期 `Open → Validated → Committed` 或 `Open/Validated →
+    Discarded`，非法状态/终态操作 fail-closed；`set_root_field`/
+    `set_member_field`/`remove_member` 限定在 root+owned member 边界内，验证/提交重放
+    write 字段/行策略、必填字段检查与成员 join 与 root 父键一致性，commit 原子替换
+    root+members 并递增 revision，discard 不改 committed；`read_draft_bo_view`/
+    `read_committed_bo_view` 以 read 字段策略（敏感需 allow、deny 优先）与 read 行策略
+    （不可见返回空）读取 BO View，draft overlay 与 committed 隔离；新增
+    `dendro-semantic/tests/draft.rs`、`spec/draft-transaction.allium` 与
+    `tests/spec_draft_transaction.rs`。
   - Entity/View 统计与代价感知改写：`resolve_scan` 从 `RewriteContext.observability`
     读取 `ResolvedSemanticRelation::statistics`（`ResolvedSemanticStatistics` 含
     snapshot/object/kind/physical runtime/observability_epoch/estimated+live rows/

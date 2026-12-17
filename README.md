@@ -166,7 +166,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   快照以 `semantic_compat` 拒绝，通过 `SemanticSqlExecutor` 写入数据库（不修改
   业务表结构）；`InMemorySemanticProvider` 实现 `SemanticProvider` 并可按 `snapshot_id`
   保留历史快照，`PinnedSemanticProvider` 为 pinned 记录固定写时结构/绑定并强制使用
-  当前 active 策略；SQLite lowering 的 DISTINCT/LEFT JOIN 消除受
+  当前 active 策略；`DraftManager` 提供 BO View draft 生命周期（Open/Validated/
+  Committed/Discarded）、单聚合实例事务边界（root + owned members、成员 join 校验、
+  commit 原子替换与 revision、discard 无副作用）及 draft/committed 读写中的字段与行
+  策略闭合；SQLite lowering 的 DISTINCT/LEFT JOIN 消除受
   `ConstraintProvenance` 门禁约束（仅 `physical_enforced` 可触发，逻辑声明/继承/
   partial/invalid/表达式索引 fail-closed 保留）；Entity/View 运行时统计经
   `RewriteContext.observability` 解析为 `ResolvedSemanticStatistics` 并驱动最小

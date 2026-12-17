@@ -27,6 +27,13 @@
   snapshot 内容地址，崩溃后自动幂等回放已提交 journal；激活 breaking 快照同样以
   `semantic_compat` 拒绝；同一声明目录在不同 scope 生成独立快照，scope 间激活指针
   与 epoch 隔离；不执行任何业务表 DDL。
+- **BO View draft / 聚合事务**：`DraftManager` 实现聚合实例 draft 生命周期
+  （`Open → Validated → Committed` / `Open|Validated → Discarded`，终态 fail-closed）、
+  单聚合实例事务边界（root key + owned member，成员 join 必须与 root 父键一致，
+  commit 原子替换整个聚合并递增 revision，discard 不改 committed），以及 draft/BO
+  View 读写权限闭合（write 字段/行策略在候选行和最终验证时重放；read BO View 字段
+  策略 deny 优先/sensitive 需 allow，行策略可见性过滤，draft overlay 与 committed
+  读隔离）。
 - **Pinned 记录版本与优化器 provenance 门禁**：`InMemorySemanticProvider::with_snapshot`
   保留按 id 寻址的历史快照，`PinnedSemanticProvider` 按 `PinnedRecordVersion` 使用写时
   历史结构/绑定并仅附加当前 active snapshot 策略（hash/版本化/历史缺失 fail-closed）；

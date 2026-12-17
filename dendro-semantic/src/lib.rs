@@ -15,6 +15,7 @@
 pub mod cli;
 pub mod compat;
 pub mod compile;
+pub mod draft;
 mod declaration;
 mod error;
 mod expr;
@@ -28,6 +29,7 @@ pub use compat::{
     MigrationPlan, MigrationStep, SemanticChange,
 };
 pub use compile::compile_directory;
+pub use draft::{CommittedAggregateRecord, DraftManager};
 pub use index_hints::{
     resolve_index_hints, IndexHintProvenance, PhysicalIndexProvenance,
 };
