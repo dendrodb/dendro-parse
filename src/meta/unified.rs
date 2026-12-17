@@ -175,6 +175,32 @@ pub enum MetadataQueryKind {
     IndexColumns,
     Triggers,
     Statistics,
+    // Comprehensive catalog objects (supplemental metadata coverage).
+    Sequences,
+    Types,
+    TypeMembers,
+    Routines,
+    RoutineParameters,
+    Operators,
+    Casts,
+    Extensions,
+    Policies,
+    Partitions,
+    Inheritance,
+    Privileges,
+    Tablespaces,
+    ExtendedStatistics,
+    Collations,
+    CatalogObjects,
+    // Runtime observability queries (consumed by meta::observability).
+    ServerInfo,
+    RelationObservations,
+    IndexObservations,
+    Settings,
+    ServerStatus,
+    Sessions,
+    Locks,
+    QueryObservations,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -381,12 +407,14 @@ pub fn introspection_queries(
     dialect: Dialect,
     request: &IntrospectRequest<'_>,
 ) -> Vec<MetadataQuery> {
-    match dialect {
+    let mut queries = match dialect {
         Dialect::Pg => pg_queries(request),
         Dialect::Mysql => mysql_queries(request),
         Dialect::Duckdb => duckdb_queries(request),
         Dialect::Sqlite => sqlite_plan(request),
-    }
+    };
+    queries.extend(super::coverage::supplemental_queries(request));
+    queries
 }
 
 fn pg_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
@@ -1087,6 +1115,13 @@ pub fn introspect(
                 }
             }
         }
+        for q in super::coverage::supplemental_queries(request) {
+            match run_query(executor, &q) {
+                Ok(rs) => results.push((q.kind, rs)),
+                Err(_) if q.optional => {}
+                Err(err) => return Err(err),
+            }
+        }
     } else {
         for q in introspection_queries(request.dialect, request) {
             match run_query(executor, &q) {
@@ -1118,6 +1153,7 @@ pub fn decode_snapshot(
         Dialect::Duckdb => decode_duckdb(&mut snapshot, results)?,
         Dialect::Sqlite => decode_sqlite(&mut snapshot, results)?,
     }
+    super::coverage::decode_supplemental(dialect, &mut snapshot, results)?;
     Ok(snapshot)
 }
 

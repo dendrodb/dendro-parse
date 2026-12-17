@@ -14,6 +14,7 @@
 //!   供改写与自适应优化读取运行时观测；本模块做统一再导出。
 
 pub mod composite;
+pub mod coverage;
 #[cfg(feature = "meta-file")]
 pub mod file;
 pub mod introspect;
@@ -25,6 +26,10 @@ pub use file::{load_path, load_str, FileFormat};
 pub use introspect::{
     sqlite_index_info_sql, sqlite_index_list_sql, sqlite_table_info_sql, table_from_introspection,
     IntrospectColumn, IntrospectDialect, IntrospectIndex,
+};
+pub use coverage::{
+    collect_observability, decode_observability, decode_supplemental, observability_queries,
+    supplemental_queries,
 };
 pub use unified::{
     decode_snapshot, introspection_queries, introspect, IntrospectRequest, MetadataExecutor,
