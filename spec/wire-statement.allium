@@ -79,3 +79,21 @@ rule QueryCountsAreNonNegative {
     when: query: NormalizedQuery.created
     ensures: query.select_item_count >= 0 and query.order_item_count >= 0
 }
+
+-- Advanced query coverage (SQLite-compatible frontend + DuckDB extension tree)
+entity QueryFeatureCoverage {
+    cte: Boolean
+    subquery: Boolean
+    set_op: Boolean
+    window: Boolean
+    qualify: Boolean
+    pivot: Boolean
+    star_modifier: Boolean
+}
+
+rule AdvancedQueryCoverageIsComplete {
+    when: coverage: QueryFeatureCoverage.created
+    ensures: coverage.cte = true and coverage.subquery = true and coverage.set_op = true
+        and coverage.window = true and coverage.qualify = true and coverage.pivot = true
+        and coverage.star_modifier = true
+}

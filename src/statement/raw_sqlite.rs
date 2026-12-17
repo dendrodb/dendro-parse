@@ -5,7 +5,7 @@
 //! expressions to `dendro-ir` SSA; this module only handles SQLite AST shape
 //! differences and fail-closed unsupported checks.
 
-use super::raw::{self, BinOp, Expr, Insert, JoinKind, OrderItem, Query, SelectItem, Stmt, TableRef, UnaryOp, Update, Delete, ColumnDef, ValueType};
+use super::raw::{self, BinOp, Cte, Expr, FrameBound, Insert, JoinKind, OrderItem, Query, SelectItem, SetOpBranch, SetOpKind, Stmt, SubqueryKind, TableRef, UnaryOp, Update, Delete, ColumnDef, ValueType, WindowDef, WindowFrame, WindowFrameExclude, WindowFrameMode};
 use crate::error::ParseError;
 use crate::span::Span;
 
@@ -107,36 +107,180 @@ fn command_kind(cmd: &sa::SltCmd) -> &'static str {
     }
 }
 
-fn convert_select(select: sa::Select, ctx: &mut Ctx) -> Result<Query, ParseError> {
-    if select.with.is_some() {
-        return unsupported(select.span, "WITH clauses are not supported");
-    }
-    if select.prior.is_some() || select.op.is_some() {
-        return unsupported(select.span, "compound SELECT is not supported");
-    }
-    if select.values.is_some() {
-        return unsupported(select.span, "VALUES SELECT is not supported");
-    }
-    if !select.window_defs.is_empty() {
-        return unsupported(select.span, "WINDOW clauses are not supported");
-    }
-    let distinct = select.distinct.unwrap_or(false);
-
-    let mut items = Vec::with_capacity(select.cols.items.len());
-    for elem in &select.cols.items {
-        items.push(convert_select_item(&elem.expr, elem.name.as_ref().map(|n| n.text.clone()), ctx)?);
-    }
-
-    let from = match &select.from {
-        None => None,
-        Some(srcs) => Some(convert_src_list(srcs, ctx)?),
+fn convert_order_list(list: Option<&sa::ExprList>, allow_position: bool, ctx: &mut Ctx) -> Result<Vec<OrderItem>, ParseError> {
+    let Some(list) = list else {
+        return Ok(Vec::new());
     };
+    let mut out = Vec::with_capacity(list.items.len());
+    for elem in &list.items {
+        out.push(OrderItem {
+            expr: convert_order_expr(&elem.expr, allow_position, ctx)?,
+            desc: elem.sort_order == Some(sa::SortDir::Desc),
+            nulls_first: match elem.sort_nulls {
+                Some(sa::NullsSort::First) => Some(true),
+                Some(sa::NullsSort::Last) => Some(false),
+                None => None,
+            },
+        });
+    }
+    Ok(out)
+}
 
-    let filter = match &select.where_ {
+fn convert_with(with: &sa::With, ctx: &mut Ctx) -> Result<Vec<Cte>, ParseError> {
+    let mut out = Vec::with_capacity(with.ctes.len());
+    for cte in &with.ctes {
+        let query = convert_select((*cte.select).clone(), ctx)?;
+        out.push(Cte {
+            name: cte.name.text.clone(),
+            columns: cte.columns.as_ref().map(|cols| cols.items.iter().map(|c| c.text.clone()).collect()),
+            query: Box::new(query),
+            materialized: cte.materialized,
+        });
+    }
+    Ok(out)
+}
+
+fn convert_window_def(def: &sa::WindowDef, ctx: &mut Ctx) -> Result<WindowDef, ParseError> {
+    let mut partition_by = Vec::new();
+    if let Some(partition) = &def.partition {
+        for elem in &partition.items {
+            partition_by.push(convert_expr(&elem.expr, ctx)?);
+        }
+    }
+    let order_by = convert_order_list(def.order_by.as_ref(), false, ctx)?;
+    let frame = match &def.frame {
+        None => None,
+        Some(frame) => {
+            let start = convert_frame_bound(&frame.start, ctx)?;
+            let end = match &frame.end {
+                None => None,
+                Some(bound) => Some(convert_frame_bound(bound, ctx)?),
+            };
+            Some(WindowFrame {
+                mode: match frame.mode {
+                    sa::FrameMode::Rows => WindowFrameMode::Rows,
+                    sa::FrameMode::Range => WindowFrameMode::Range,
+                    sa::FrameMode::Groups => WindowFrameMode::Groups,
+                },
+                start,
+                end,
+                exclude: frame.exclude.map(|exclude| match exclude {
+                    sa::Exclude::NoOthers => WindowFrameExclude::NoOthers,
+                    sa::Exclude::CurrentRow => WindowFrameExclude::CurrentRow,
+                    sa::Exclude::Group => WindowFrameExclude::Group,
+                    sa::Exclude::Ties => WindowFrameExclude::Ties,
+                }),
+            })
+        }
+    };
+    let defined = def.defined_as.as_ref().map(|s| s.text.clone());
+    let reference = def.name.as_ref().map(|s| s.text.clone());
+    Ok(WindowDef {
+        name: defined.clone().unwrap_or_default(),
+        ref_name: if defined.is_some() { None } else { reference },
+        partition_by,
+        order_by,
+        frame,
+    })
+}
+
+fn convert_frame_bound(bound: &sa::FrameBound, ctx: &mut Ctx) -> Result<FrameBound, ParseError> {
+    let expr = match &bound.expr {
+        None => None,
+        Some(expr) => Some(Box::new(convert_expr(expr, ctx)?)),
+    };
+    Ok(match bound.kind {
+        sa::BoundKind::UnboundedPreceding => FrameBound::UnboundedPreceding,
+        sa::BoundKind::Preceding => FrameBound::Preceding(expr),
+        sa::BoundKind::CurrentRow => FrameBound::CurrentRow,
+        sa::BoundKind::Following => FrameBound::Following(expr),
+        sa::BoundKind::UnboundedFollowing => FrameBound::UnboundedFollowing,
+    })
+}
+
+fn compound_kind(op: sa::CompoundOp) -> SetOpKind {
+    match op {
+        sa::CompoundOp::Union | sa::CompoundOp::UnionAll => SetOpKind::Union,
+        sa::CompoundOp::Except => SetOpKind::Except,
+        sa::CompoundOp::Intersect => SetOpKind::Intersect,
+    }
+}
+
+fn convert_select(select: sa::Select, ctx: &mut Ctx) -> Result<Query, ParseError> {
+    let (with, recursive) = match &select.with {
+        None => (Vec::new(), false),
+        Some(with) => (convert_with(with, ctx)?, with.recursive),
+    };
+    let order_by = convert_order_list(select.order_by.as_ref(), true, ctx)?;
+    let limit = match &select.limit {
+        None => None,
+        Some(expr) => Some(convert_expr(expr, ctx)?),
+    };
+    let offset = match &select.offset {
         None => None,
         Some(expr) => Some(convert_expr(expr, ctx)?),
     };
 
+    if let (Some(prior), Some(op)) = (&select.prior, select.op) {
+        let mut left = convert_select((**prior).clone(), ctx)?;
+        let mut branch_select = select.clone();
+        branch_select.prior = None;
+        branch_select.op = None;
+        branch_select.all = false;
+        branch_select.with = None;
+        branch_select.order_by = None;
+        branch_select.limit = None;
+        branch_select.offset = None;
+        let right = convert_select(branch_select, ctx)?;
+        left.set_ops.push(SetOpBranch {
+            kind: compound_kind(op),
+            all: matches!(op, sa::CompoundOp::UnionAll) || select.all,
+            by_name: false,
+            query: Box::new(right),
+        });
+        if left.with.is_empty() {
+            left.with = with;
+            left.recursive = recursive;
+        }
+        left.order_by = order_by;
+        left.limit = limit;
+        left.offset = offset;
+        return Ok(left);
+    }
+
+    if let Some(rows) = &select.values {
+        let mut converted = Vec::with_capacity(rows.len());
+        for row in rows {
+            let mut out = Vec::with_capacity(row.items.len());
+            for elem in &row.items {
+                out.push(convert_expr(&elem.expr, ctx)?);
+            }
+            converted.push(out);
+        }
+        return Ok(Query {
+            with,
+            recursive,
+            values: Some(converted),
+            order_by,
+            limit,
+            offset,
+            ..Query::default()
+        });
+    }
+
+    let distinct = select.distinct.unwrap_or(false);
+    let mut items = Vec::with_capacity(select.cols.items.len());
+    for elem in &select.cols.items {
+        items.push(convert_select_item(&elem.expr, elem.name.as_ref().map(|n| n.text.clone()), ctx)?);
+    }
+    let from = match &select.from {
+        None => None,
+        Some(srcs) => Some(convert_src_list(srcs, ctx)?),
+    };
+    let filter = match &select.where_ {
+        None => None,
+        Some(expr) => Some(convert_expr(expr, ctx)?),
+    };
     let mut group_by = Vec::new();
     if let Some(group) = &select.group_by {
         for elem in &group.items {
@@ -147,28 +291,10 @@ fn convert_select(select: sa::Select, ctx: &mut Ctx) -> Result<Query, ParseError
         None => None,
         Some(expr) => Some(convert_expr(expr, ctx)?),
     };
-    let mut order_by = Vec::new();
-    if let Some(order) = &select.order_by {
-        for elem in &order.items {
-            order_by.push(OrderItem {
-                expr: convert_order_expr(&elem.expr, true, ctx)?,
-                desc: elem.sort_order == Some(sa::SortDir::Desc),
-                nulls_first: match elem.sort_nulls {
-                    Some(sa::NullsSort::First) => Some(true),
-                    Some(sa::NullsSort::Last) => Some(false),
-                    None => None,
-                },
-            });
-        }
+    let mut window_defs = Vec::with_capacity(select.window_defs.len());
+    for def in &select.window_defs {
+        window_defs.push(convert_window_def(def, ctx)?);
     }
-    let limit = match &select.limit {
-        None => None,
-        Some(expr) => Some(convert_expr(expr, ctx)?),
-    };
-    let offset = match &select.offset {
-        None => None,
-        Some(expr) => Some(convert_expr(expr, ctx)?),
-    };
     Ok(Query {
         distinct,
         items,
@@ -176,9 +302,13 @@ fn convert_select(select: sa::Select, ctx: &mut Ctx) -> Result<Query, ParseError
         filter,
         group_by,
         having,
+        window_defs,
         order_by,
         limit,
         offset,
+        with,
+        recursive,
+        ..Query::default()
     })
 }
 
@@ -188,11 +318,11 @@ fn convert_select_item(
     ctx: &mut Ctx,
 ) -> Result<SelectItem, ParseError> {
     if expr.op == sa::EOp::Asterisk {
-        return Ok(SelectItem::Wildcard { table: None });
+        return Ok(SelectItem::Wildcard { table: None, exclude: Vec::new(), replace: Vec::new(), rename: Vec::new() });
     }
     if expr.op == sa::EOp::Dot {
         if let Some(table) = qualified_wildcard(expr) {
-            return Ok(SelectItem::Wildcard { table });
+            return Ok(SelectItem::Wildcard { table, exclude: Vec::new(), replace: Vec::new(), rename: Vec::new() });
         }
     }
     Ok(SelectItem::Expr {
@@ -213,28 +343,60 @@ fn qualified_wildcard(expr: &sa::Expr) -> Option<Option<String>> {
     }
 }
 
+fn convert_src_item(item: &sa::SrcItem, ctx: &mut Ctx) -> Result<TableRef, ParseError> {
+    if item.db.is_some() {
+        return unsupported(Span::START, "database-qualified table names are not supported");
+    }
+    let alias = item.alias.as_ref().map(|a| a.text.clone());
+    if let Some(select) = &item.select {
+        return Ok(TableRef::Subquery {
+            query: Box::new(convert_select((**select).clone(), ctx)?),
+            alias,
+            column_aliases: Vec::new(),
+            lateral: false,
+        });
+    }
+    if let Some(args) = &item.func_args {
+        let name = match &item.table {
+            Some(table) => table.text.clone(),
+            None => return unsupported(Span::START, "table-valued function without a name"),
+        };
+        let mut converted = Vec::with_capacity(args.items.len());
+        for arg in &args.items {
+            converted.push(convert_expr(&arg.expr, ctx)?);
+        }
+        return Ok(TableRef::TableFunction {
+            name,
+            args: converted,
+            alias,
+            column_aliases: Vec::new(),
+        });
+    }
+    let table = match &item.table {
+        Some(table) => table.text.clone(),
+        None => return unsupported(Span::START, "FROM item without a base table"),
+    };
+    Ok(TableRef::Table {
+        name: table,
+        alias,
+    })
+}
+
 fn convert_src_list(srcs: &sa::SrcList, ctx: &mut Ctx) -> Result<TableRef, ParseError> {
     let mut iter = srcs.items.iter();
     let first = match iter.next() {
         Some(item) => item,
         None => return unsupported(Span::START, "empty FROM clause"),
     };
-    if first.select.is_some() || first.func_args.is_some() {
-        return unsupported(first.table.as_ref().map(|_| Span::START).unwrap_or(Span::START), "derived tables/table-valued functions are not supported");
-    }
-    let mut current = src_item_table(first)?;
+    let mut current = convert_src_item(first, ctx)?;
     for item in iter {
-        if item.select.is_some() || item.func_args.is_some() {
-            return unsupported(Span::START, "derived tables/table-valued functions are not supported");
-        }
-        if item.using.is_some() {
-            return unsupported(Span::START, "JOIN USING is not supported");
-        }
         if item.jointype.0 & sa::JoinFlags::NATURAL != 0 {
             return unsupported(Span::START, "NATURAL JOIN is not supported");
         }
         let flags = item.jointype.0;
-        let kind = if flags & sa::JoinFlags::LEFT != 0 {
+        let kind = if flags & sa::JoinFlags::LEFT != 0 && flags & sa::JoinFlags::RIGHT != 0 {
+            JoinKind::Full
+        } else if flags & sa::JoinFlags::LEFT != 0 {
             JoinKind::Left
         } else if flags & sa::JoinFlags::RIGHT != 0 {
             JoinKind::Right
@@ -243,33 +405,24 @@ fn convert_src_list(srcs: &sa::SrcList, ctx: &mut Ctx) -> Result<TableRef, Parse
         } else {
             JoinKind::Inner
         };
-        let right = src_item_table(item)?;
+        let right = convert_src_item(item, ctx)?;
         let on = match &item.on {
             None => None,
             Some(expr) => Some(convert_expr(expr, ctx)?),
+        };
+        let using = match &item.using {
+            None => Vec::new(),
+            Some(list) => list.items.iter().map(|c| c.text.clone()).collect(),
         };
         current = TableRef::Join {
             left: Box::new(current),
             right: Box::new(right),
             kind,
             on,
+            using,
         };
     }
     Ok(current)
-}
-
-fn src_item_table(item: &sa::SrcItem) -> Result<TableRef, ParseError> {
-    if item.db.is_some() {
-        return unsupported(Span::START, "database-qualified table names are not supported");
-    }
-    let table = match &item.table {
-        Some(table) => table.text.clone(),
-        None => return unsupported(Span::START, "FROM item without a base table"),
-    };
-    Ok(TableRef::Table {
-        name: table,
-        alias: item.alias.as_ref().map(|a| a.text.clone()),
-    })
 }
 
 fn convert_order_expr(expr: &sa::Expr, allow_position: bool, ctx: &mut Ctx) -> Result<Expr, ParseError> {
@@ -694,6 +847,19 @@ fn convert_expr(expr: &sa::Expr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
                 sa::EOp::In => convert_in(inner, true, ctx),
                 sa::EOp::Between => convert_between(inner, true, ctx),
                 sa::EOp::LikeKw => convert_like(inner, true, ctx),
+                sa::EOp::Exists => {
+                    let sub = inner
+                        .select
+                        .as_deref()
+                        .ok_or_else(|| ParseError::syntax(span, "EXISTS without subquery"))?;
+                    Ok(Expr::Subquery {
+                        kind: SubqueryKind::Exists,
+                        query: Box::new(convert_select(sub.clone(), ctx)?),
+                        lhs: None,
+                        compare_op: None,
+                        negated: true,
+                    })
+                }
                 _ => Ok(Expr::Unary {
                     op: UnaryOp::Not,
                     expr: Box::new(convert_expr(inner, ctx)?),
@@ -741,6 +907,32 @@ fn convert_expr(expr: &sa::Expr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
         sa::EOp::In => convert_in(expr, false, ctx),
         sa::EOp::Between => convert_between(expr, false, ctx),
         sa::EOp::LikeKw => convert_like(expr, false, ctx),
+        sa::EOp::Select => {
+            let sub = expr
+                .select
+                .as_deref()
+                .ok_or_else(|| ParseError::syntax(span, "scalar subquery without SELECT"))?;
+            Ok(Expr::Subquery {
+                kind: SubqueryKind::Scalar,
+                query: Box::new(convert_select(sub.clone(), ctx)?),
+                lhs: None,
+                compare_op: None,
+                negated: false,
+            })
+        }
+        sa::EOp::Exists => {
+            let sub = expr
+                .select
+                .as_deref()
+                .ok_or_else(|| ParseError::syntax(span, "EXISTS without subquery"))?;
+            Ok(Expr::Subquery {
+                kind: SubqueryKind::Exists,
+                query: Box::new(convert_select(sub.clone(), ctx)?),
+                lhs: None,
+                compare_op: None,
+                negated: false,
+            })
+        }
         sa::EOp::Function => convert_function(expr, ctx),
         sa::EOp::Case => convert_case(expr, ctx),
         sa::EOp::Cast => {
@@ -755,6 +947,7 @@ fn convert_expr(expr: &sa::Expr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
             Ok(Expr::Cast {
                 expr: Box::new(convert_expr(inner, ctx)?),
                 ty: sqlite_type(&ty.text, span)?,
+                try_: false,
             })
         }
         sa::EOp::Asterisk => unsupported(span, "`*` is only valid in wildcard/aggregate position"),
@@ -895,8 +1088,18 @@ fn convert_binary(expr: &sa::Expr, ctx: &mut Ctx, override_op: Option<BinOp>) ->
 }
 
 fn convert_in(expr: &sa::Expr, negated: bool, ctx: &mut Ctx) -> Result<Expr, ParseError> {
-    if expr.select.is_some() {
-        return unsupported(expr.span, "IN (SELECT ...) subquery");
+    if let Some(sub) = &expr.select {
+        let lhs = expr
+            .left
+            .as_deref()
+            .ok_or_else(|| ParseError::syntax(expr.span, "IN subquery without left operand"))?;
+        return Ok(Expr::Subquery {
+            kind: SubqueryKind::In,
+            query: Box::new(convert_select((**sub).clone(), ctx)?),
+            lhs: Some(Box::new(convert_expr(lhs, ctx)?)),
+            compare_op: None,
+            negated,
+        });
     }
     let inner = expr
         .left
@@ -968,12 +1171,6 @@ fn convert_like(expr: &sa::Expr, negated: bool, ctx: &mut Ctx) -> Result<Expr, P
 }
 
 fn convert_function(expr: &sa::Expr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
-    if expr.window.is_some() {
-        return unsupported(expr.span, "window function (OVER)");
-    }
-    if expr.filter.is_some() {
-        return unsupported(expr.span, "aggregate FILTER");
-    }
     let name = expr
         .tok
         .as_ref()
@@ -993,6 +1190,26 @@ fn convert_function(expr: &sa::Expr, ctx: &mut Ctx) -> Result<Expr, ParseError> 
     let lower = name.text.to_ascii_lowercase();
     if lower == "count" && args.is_empty() && expr.num == Some(1) {
         star = true;
+    }
+    if expr.filter.is_some() || expr.window.is_some() {
+        let window = match &expr.window {
+            None => WindowDef::default(),
+            Some(window) => convert_window_def(window, ctx)?,
+        };
+        let filter = match &expr.filter {
+            None => None,
+            Some(filter) => Some(Box::new(convert_expr(filter, ctx)?)),
+        };
+        return Ok(Expr::WindowFunc {
+            name: lower,
+            args,
+            distinct: expr.distinct,
+            star,
+            filter,
+            within_group: Vec::new(),
+            ignore_nulls: false,
+            window,
+        });
     }
     Ok(Expr::Func {
         name: lower,
@@ -1035,4 +1252,21 @@ fn convert_case(expr: &sa::Expr, ctx: &mut Ctx) -> Result<Expr, ParseError> {
         whens,
         else_expr,
     })
+}
+
+/// Parse one SQL expression by wrapping it in a SQLite SELECT and converting
+/// the single projection expression.  Used by the DuckDB tree parser as a
+/// standard-expression fallback.
+pub(super) fn parse_expression_text(text: &str) -> Result<Expr, ParseError> {
+    let sql = format!("SELECT {text}");
+    let batch = crate::dialect::slt::parse(&sql)?;
+    let select = match batch.stmts.into_iter().next() {
+        Some(sa::SltCmd::Select(select)) => select,
+        _ => return unsupported(Span::START, "expected one expression"),
+    };
+    if select.cols.items.len() != 1 {
+        return unsupported(Span::START, "expected one expression");
+    }
+    let mut ctx = Ctx::default();
+    convert_expr(&select.cols.items[0].expr, &mut ctx)
 }

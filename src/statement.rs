@@ -18,6 +18,7 @@ use dendro_ir::{BlockId, ValueId};
 use crate::error::ParseError;
 use crate::span::Span;
 
+mod duckdb_tree;
 mod raw;
 mod raw_sqlite;
 
@@ -36,6 +37,8 @@ pub struct Script {
     pub module: Module,
     pub statements: Vec<Stmt>,
     pub params: usize,
+    /// Nested query bodies referenced by expression IR subquery nodes.
+    pub subqueries: Vec<Query>,
 }
 
 impl Default for Script {
@@ -45,6 +48,7 @@ impl Default for Script {
             module: Module::new(),
             statements: Vec::new(),
             params: 0,
+            subqueries: Vec::new(),
         }
     }
 }
@@ -69,19 +73,99 @@ pub enum Stmt {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Query {
     pub distinct: bool,
+    pub distinct_on: Vec<Expr>,
     pub items: Vec<SelectItem>,
     pub from: Option<TableRef>,
     pub filter: Option<Expr>,
     pub group_by: Vec<Expr>,
+    pub group_by_all: bool,
     pub having: Option<Expr>,
+    pub window_defs: Vec<WindowDef>,
+    pub qualify: Option<Expr>,
     pub order_by: Vec<OrderItem>,
+    pub order_by_all: bool,
     pub limit: Option<Expr>,
     pub offset: Option<Expr>,
+    pub limit_percent: bool,
+    pub fetch_with_ties: bool,
+    pub with: Vec<Cte>,
+    pub recursive: bool,
+    pub set_ops: Vec<SetOpBranch>,
+    pub values: Option<Vec<Vec<Expr>>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cte {
+    pub name: String,
+    pub columns: Option<Vec<String>>,
+    pub query: Box<Query>,
+    pub materialized: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetOpKind {
+    Union,
+    Intersect,
+    Except,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetOpBranch {
+    pub kind: SetOpKind,
+    pub all: bool,
+    pub by_name: bool,
+    pub query: Box<Query>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowDef {
+    pub name: String,
+    pub ref_name: Option<String>,
+    pub partition_by: Vec<Expr>,
+    pub order_by: Vec<OrderItem>,
+    pub frame: Option<WindowFrame>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowFrame {
+    pub mode: WindowFrameMode,
+    pub start: FrameBound,
+    pub end: Option<FrameBound>,
+    pub exclude: Option<WindowFrameExclude>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowFrameMode {
+    Rows,
+    Range,
+    Groups,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FrameBound {
+    UnboundedPreceding,
+    Preceding(Option<Box<Expr>>),
+    CurrentRow,
+    Following(Option<Box<Expr>>),
+    UnboundedFollowing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowFrameExclude {
+    NoOthers,
+    CurrentRow,
+    Group,
+    Ties,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SelectItem {
-    Wildcard { table: Option<String> },
+    Wildcard {
+        table: Option<String>,
+        exclude: Vec<String>,
+        replace: Vec<(Expr, String)>,
+        rename: Vec<(String, String)>,
+    },
     Expr { expr: Expr, alias: Option<String> },
 }
 
@@ -90,6 +174,22 @@ pub struct OrderItem {
     pub expr: Expr,
     pub desc: bool,
     pub nulls_first: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PivotClause {
+    pub aggregates: Vec<SelectItem>,
+    pub for_columns: Vec<Expr>,
+    pub in_values: Vec<Vec<Expr>>,
+    pub group_by: Vec<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnpivotClause {
+    pub include_nulls: Option<bool>,
+    pub value_columns: Vec<String>,
+    pub name_columns: Vec<String>,
+    pub for_columns: Vec<Expr>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +203,34 @@ pub enum TableRef {
         right: Box<TableRef>,
         kind: JoinKind,
         on: Option<Expr>,
+        using: Vec<String>,
+    },
+    Subquery {
+        query: Box<Query>,
+        alias: Option<String>,
+        column_aliases: Vec<String>,
+        lateral: bool,
+    },
+    TableFunction {
+        name: String,
+        args: Vec<Expr>,
+        alias: Option<String>,
+        column_aliases: Vec<String>,
+    },
+    Values {
+        rows: Vec<Vec<Expr>>,
+        alias: Option<String>,
+        column_aliases: Vec<String>,
+    },
+    Pivot {
+        source: Box<TableRef>,
+        clause: PivotClause,
+        alias: Option<String>,
+    },
+    Unpivot {
+        source: Box<TableRef>,
+        clause: UnpivotClause,
+        alias: Option<String>,
     },
 }
 
@@ -113,6 +241,10 @@ pub enum JoinKind {
     Right,
     Full,
     Cross,
+    Semi,
+    Anti,
+    Asof,
+    Positional,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,37 +297,32 @@ pub struct ColumnDef {
 
 /// Parse a SQL batch into the normalized, IR-aligned statement model.
 pub fn parse_statements(sql: &str, dialect: Dialect) -> Result<Script, ParseError> {
+    if dialect == Dialect::Duckdb {
+        // DuckDB is a SQLite superset: first use the complete SQLite-compatible
+        // frontend, then fall back to the DuckDB PEG tree for DuckDB syntax
+        // extensions (EXCLUDE/PIVOT/QUALIFY/...).
+        return match raw_sqlite::parse(sql) {
+            Ok(raw) => convert_script(raw, dialect),
+            Err(sqlite_err) => duckdb_tree::parse_script(sql).or_else(|tree_err| {
+                if matches!(tree_err, ParseError::Unsupported { .. }) {
+                    Err(tree_err)
+                } else if matches!(sqlite_err, ParseError::Unsupported { .. }) {
+                    Err(sqlite_err)
+                } else {
+                    Err(tree_err)
+                }
+            }),
+        };
+    }
     let raw = match dialect {
         Dialect::Pg => raw::parse_pg(sql)?,
         Dialect::Mysql => raw::parse_my(sql)?,
         Dialect::Sqlite => raw_sqlite::parse(sql)?,
-        Dialect::Duckdb => normalize_duckdb(sql)?,
+        Dialect::Duckdb => unreachable!(),
     };
     convert_script(raw, dialect)
 }
 
-fn normalize_duckdb(sql: &str) -> Result<raw::Script, ParseError> {
-    match raw_sqlite::parse(sql) {
-        Ok(script) => Ok(script),
-        Err(_sqlite_err) => {
-            // DuckDB's SQLite-compatible profile shares the SQLite parser
-            // path.  DuckDB-specific syntax (QUALIFY/PIVOT/EXCLUDE/... ) has
-            // no semantic statement normalization yet; detect parser
-            // acceptance to report an explicit Unsupported instead of a
-            // misleading syntax error.
-            match crate::dialect::duckdb::parse_tree(
-                sql,
-                crate::dialect::duckdb::DialectProfile::DuckDb,
-            ) {
-                Ok(_) => Err(ParseError::unsupported(
-                    Span::START,
-                    "DuckDB-specific statement is outside the SQLite-compatible Statement AST subset",
-                )),
-                Err(message) => Err(ParseError::syntax(Span::START, message)),
-            }
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Raw AST -> IR SSA expression lowering
@@ -207,6 +334,7 @@ struct IrBuilder {
     input: ValueId,
     last_root: Option<ValueId>,
     dialect: Dialect,
+    subqueries: Vec<Query>,
 }
 
 impl IrBuilder {
@@ -224,6 +352,7 @@ impl IrBuilder {
             input,
             last_root: None,
             dialect,
+            subqueries: Vec::new(),
         }
     }
 
@@ -438,10 +567,10 @@ impl IrBuilder {
         }
     }
 
-    fn cast(&mut self, operand: ValueId, target_type: &str) -> ValueId {
+    fn cast(&mut self, operand: ValueId, target_type: &str, try_cast: bool) -> ValueId {
         let target = target_type.to_ascii_uppercase();
         let mut attrs = BTreeMap::new();
-        Self::str_attr(&mut attrs, "kind", "cast");
+        Self::str_attr(&mut attrs, "kind", if try_cast { "try_cast" } else { "cast" });
         Self::str_attr(&mut attrs, "target_type", target.as_str());
         Self::str_attr(&mut attrs, "data_type", target.as_str());
         self.add(
@@ -484,7 +613,291 @@ impl IrBuilder {
         )
     }
 
-    fn finish(mut self) -> Result<Module, ParseError> {
+    fn lower_order_item(&mut self, item: raw::OrderItem) -> Result<OrderItem, ParseError> {
+        Ok(OrderItem {
+            expr: self.lower_expr(item.expr)?,
+            desc: item.desc,
+            nulls_first: item.nulls_first,
+        })
+    }
+
+    fn lower_window_def(&mut self, def: raw::WindowDef) -> Result<WindowDef, ParseError> {
+        let mut partition_by = Vec::with_capacity(def.partition_by.len());
+        for expr in def.partition_by {
+            partition_by.push(self.lower_expr(expr)?);
+        }
+        let mut order_by = Vec::with_capacity(def.order_by.len());
+        for item in def.order_by {
+            order_by.push(self.lower_order_item(item)?);
+        }
+        let frame = match def.frame {
+            None => None,
+            Some(frame) => Some(WindowFrame {
+                mode: match frame.mode {
+                    raw::WindowFrameMode::Rows => WindowFrameMode::Rows,
+                    raw::WindowFrameMode::Range => WindowFrameMode::Range,
+                    raw::WindowFrameMode::Groups => WindowFrameMode::Groups,
+                },
+                start: self.lower_frame_bound(frame.start)?,
+                end: match frame.end {
+                    None => None,
+                    Some(bound) => Some(self.lower_frame_bound(bound)?),
+                },
+                exclude: frame.exclude.map(|exclude| match exclude {
+                    raw::WindowFrameExclude::NoOthers => WindowFrameExclude::NoOthers,
+                    raw::WindowFrameExclude::CurrentRow => WindowFrameExclude::CurrentRow,
+                    raw::WindowFrameExclude::Group => WindowFrameExclude::Group,
+                    raw::WindowFrameExclude::Ties => WindowFrameExclude::Ties,
+                }),
+            }),
+        };
+        Ok(WindowDef {
+            name: def.name,
+            ref_name: def.ref_name,
+            partition_by,
+            order_by,
+            frame,
+        })
+    }
+
+    fn lower_frame_bound(&mut self, bound: raw::FrameBound) -> Result<FrameBound, ParseError> {
+        Ok(match bound {
+            raw::FrameBound::UnboundedPreceding => FrameBound::UnboundedPreceding,
+            raw::FrameBound::Preceding(expr) => FrameBound::Preceding(match expr {
+                None => None,
+                Some(expr) => Some(Box::new(self.lower_expr(*expr)?)),
+            }),
+            raw::FrameBound::CurrentRow => FrameBound::CurrentRow,
+            raw::FrameBound::Following(expr) => FrameBound::Following(match expr {
+                None => None,
+                Some(expr) => Some(Box::new(self.lower_expr(*expr)?)),
+            }),
+            raw::FrameBound::UnboundedFollowing => FrameBound::UnboundedFollowing,
+        })
+    }
+
+    fn window_function(
+        &mut self,
+        name: &str,
+        args: Vec<ValueId>,
+        distinct: bool,
+        star: bool,
+        filter: Option<ValueId>,
+        within_group: Vec<OrderItem>,
+        ignore_nulls: bool,
+        window: WindowDef,
+    ) -> ValueId {
+        let mut attrs = BTreeMap::new();
+        Self::int_attr(&mut attrs, "name_len", 1);
+        Self::str_attr(&mut attrs, "name.0.value", name);
+        Self::str_attr(&mut attrs, "name", name);
+        Self::str_attr(&mut attrs, "args_style", "list");
+        if distinct {
+            Self::str_attr(&mut attrs, "duplicate_treatment", "distinct");
+        }
+        let mut operands = args;
+        let args_len = operands.len();
+        if star {
+            Self::str_attr(&mut attrs, "args.0.kind", "wildcard");
+        } else {
+            for index in 0..args_len {
+                Self::str_attr(&mut attrs, &format!("args.{index}.kind"), "expr");
+            }
+        }
+        // Keep the function argument count separate from window/filter operands.
+        Self::int_attr(&mut attrs, "args_len", if star { 1 } else { args_len as i64 });
+        if let Some(filter) = filter {
+            Self::int_attr(&mut attrs, "filter_index", operands.len() as i64);
+            operands.push(filter);
+        }
+        if !within_group.is_empty() {
+            let start = operands.len();
+            for item in &within_group {
+                operands.push(item.expr);
+            }
+            Self::int_attr(&mut attrs, "within_group_start", start as i64);
+            Self::int_attr(&mut attrs, "within_group_len", within_group.len() as i64);
+            for (index, item) in within_group.iter().enumerate() {
+                Self::bool_attr(&mut attrs, &format!("within_group.{index}.desc"), item.desc);
+                Self::str_attr(
+                    &mut attrs,
+                    &format!("within_group.{index}.nulls"),
+                    match item.nulls_first {
+                        Some(true) => "first",
+                        Some(false) => "last",
+                        None => "default",
+                    },
+                );
+            }
+        }
+        Self::bool_attr(&mut attrs, "ignore_nulls", ignore_nulls);
+        if let Some(ref_name) = &window.ref_name {
+            Self::str_attr(&mut attrs, "over_name", ref_name.as_str());
+        } else {
+            Self::str_attr(&mut attrs, "over_name", window.name.as_str());
+        }
+        if !window.partition_by.is_empty() {
+            let start = operands.len();
+            for expr in &window.partition_by {
+                operands.push(*expr);
+            }
+            Self::int_attr(&mut attrs, "over_partition_start", start as i64);
+            Self::int_attr(&mut attrs, "over_partition_len", window.partition_by.len() as i64);
+        }
+        if !window.order_by.is_empty() {
+            let start = operands.len();
+            for item in &window.order_by {
+                operands.push(item.expr);
+            }
+            Self::int_attr(&mut attrs, "over_order_start", start as i64);
+            Self::int_attr(&mut attrs, "over_order_len", window.order_by.len() as i64);
+            for (index, item) in window.order_by.iter().enumerate() {
+                Self::bool_attr(&mut attrs, &format!("over_order.{index}.desc"), item.desc);
+                Self::str_attr(
+                    &mut attrs,
+                    &format!("over_order.{index}.nulls"),
+                    match item.nulls_first {
+                        Some(true) => "first",
+                        Some(false) => "last",
+                        None => "default",
+                    },
+                );
+            }
+        }
+        if let Some(frame) = &window.frame {
+            Self::str_attr(
+                &mut attrs,
+                "over_frame_mode",
+                match frame.mode {
+                    WindowFrameMode::Rows => "rows",
+                    WindowFrameMode::Range => "range",
+                    WindowFrameMode::Groups => "groups",
+                },
+            );
+            self.encode_frame_bound(&mut operands, &mut attrs, "start", &frame.start);
+            if let Some(end) = &frame.end {
+                self.encode_frame_bound(&mut operands, &mut attrs, "end", end);
+            }
+            Self::str_attr(
+                &mut attrs,
+                "over_frame_exclude",
+                match frame.exclude.unwrap_or(WindowFrameExclude::NoOthers) {
+                    WindowFrameExclude::NoOthers => "no_others",
+                    WindowFrameExclude::CurrentRow => "current_row",
+                    WindowFrameExclude::Group => "group",
+                    WindowFrameExclude::Ties => "ties",
+                },
+            );
+        }
+        self.add(
+            "std.function",
+            operands,
+            Type::Other("expr".to_string()),
+            attrs,
+        )
+    }
+
+    fn encode_frame_bound(
+        &mut self,
+        operands: &mut Vec<ValueId>,
+        attrs: &mut BTreeMap<String, Attr>,
+        prefix: &str,
+        bound: &FrameBound,
+    ) {
+        let kind = match bound {
+            FrameBound::UnboundedPreceding => "unbounded_preceding",
+            FrameBound::Preceding(_) => "preceding",
+            FrameBound::CurrentRow => "current_row",
+            FrameBound::Following(_) => "following",
+            FrameBound::UnboundedFollowing => "unbounded_following",
+        };
+        Self::str_attr(attrs, &format!("over_frame_{prefix}_kind"), kind);
+        let expr = match bound {
+            FrameBound::Preceding(Some(expr)) | FrameBound::Following(Some(expr)) => {
+                Some(**expr)
+            }
+            _ => None,
+        };
+        if let Some(expr) = expr {
+            Self::int_attr(
+                attrs,
+                &format!("over_frame_{prefix}_expr_index"),
+                operands.len() as i64,
+            );
+            operands.push(expr);
+        }
+    }
+
+    pub(super) fn parse_std_expr_text(&mut self, text: &str) -> Result<ValueId, ParseError> {
+        let raw_expr = raw_sqlite::parse_expression_text(text)?;
+        self.lower_expr(raw_expr)
+    }
+
+    fn array_literal(&mut self, items: Vec<ValueId>) -> ValueId {
+        self.add(
+            "std.array_literal",
+            items,
+            Type::Other("expr".to_string()),
+            BTreeMap::new(),
+        )
+    }
+
+    fn subquery(
+        &mut self,
+        kind: raw::SubqueryKind,
+        query: raw::Query,
+        lhs: Option<ValueId>,
+        compare_op: Option<String>,
+        negated: bool,
+    ) -> Result<ValueId, ParseError> {
+        let lowered_query = self.lower_query(query)?;
+        Ok(self.subquery_public(kind, lowered_query, lhs, compare_op, negated))
+    }
+
+    fn subquery_public(
+        &mut self,
+        kind: raw::SubqueryKind,
+        lowered_query: Query,
+        lhs: Option<ValueId>,
+        compare_op: Option<String>,
+        negated: bool,
+    ) -> ValueId {
+        let subquery_id = self.subqueries.len() as i64;
+        self.subqueries.push(lowered_query);
+        let name = match kind {
+            raw::SubqueryKind::Scalar => "__scalar_subquery",
+            raw::SubqueryKind::Exists => "__exists_subquery",
+            raw::SubqueryKind::In => "__in_subquery",
+            raw::SubqueryKind::Quantified => "__quantified_subquery",
+        };
+        let mut attrs = BTreeMap::new();
+        Self::int_attr(&mut attrs, "name_len", 1);
+        Self::str_attr(&mut attrs, "name.0.value", name);
+        Self::str_attr(&mut attrs, "name", name);
+        Self::str_attr(&mut attrs, "args_style", "list");
+        Self::int_attr(&mut attrs, "subquery_id", subquery_id);
+        Self::bool_attr(&mut attrs, "negated", negated);
+        if let Some(op) = &compare_op {
+            Self::str_attr(&mut attrs, "compare_op", op.as_str());
+        }
+        let mut operands = Vec::new();
+        if let Some(lhs) = lhs {
+            operands.push(lhs);
+            Self::int_attr(&mut attrs, "args_len", 1);
+            Self::str_attr(&mut attrs, "args.0.kind", "expr");
+        } else {
+            Self::int_attr(&mut attrs, "args_len", 0);
+        }
+        let ty = if matches!(kind, raw::SubqueryKind::Scalar) {
+            Type::Other("expr".to_string())
+        } else {
+            Type::Bool
+        };
+        self.add("std.function", operands, ty, attrs)
+    }
+
+    fn finish(mut self) -> Result<(Module, Vec<Query>), ParseError> {
+        let subqueries = std::mem::take(&mut self.subqueries);
         let _ = self.dialect;
         let root = match self.last_root {
             Some(root) => root,
@@ -520,7 +933,7 @@ impl IrBuilder {
                 format!("internal statement IR does not verify: {}", messages.join("; ")),
             ));
         }
-        Ok(self.module)
+        Ok((self.module, subqueries))
     }
 
     fn lower_expr(&mut self, expr: raw::Expr) -> Result<ValueId, ParseError> {
@@ -629,9 +1042,56 @@ impl IrBuilder {
                 }
                 self.function(&name, lowered, distinct, star)
             }
-            raw::Expr::Cast { expr, ty } => {
+            raw::Expr::WindowFunc {
+                name,
+                args,
+                distinct,
+                star,
+                filter,
+                within_group,
+                ignore_nulls,
+                window,
+            } => {
+                let mut lowered_args = Vec::with_capacity(args.len());
+                for arg in args {
+                    lowered_args.push(self.lower_expr(arg)?);
+                }
+                let filter = match filter {
+                    None => None,
+                    Some(filter) => Some(self.lower_expr(*filter)?),
+                };
+                let mut lowered_within = Vec::with_capacity(within_group.len());
+                for item in within_group {
+                    lowered_within.push(self.lower_order_item(item)?);
+                }
+                let window = self.lower_window_def(window)?;
+                self.window_function(
+                    &name,
+                    lowered_args,
+                    distinct,
+                    star,
+                    filter,
+                    lowered_within,
+                    ignore_nulls,
+                    window,
+                )
+            }
+            raw::Expr::Subquery {
+                kind,
+                query,
+                lhs,
+                compare_op,
+                negated,
+            } => {
+                let lhs = match lhs {
+                    None => None,
+                    Some(lhs) => Some(self.lower_expr(*lhs)?),
+                };
+                self.subquery(kind, *query, lhs, compare_op, negated)?
+            }
+            raw::Expr::Cast { expr, ty, try_ } => {
                 let operand = self.lower_expr(*expr)?;
-                self.cast(operand, value_type_name(ty))
+                self.cast(operand, value_type_name(ty), try_)
             }
             raw::Expr::Case {
                 operand,
@@ -659,7 +1119,23 @@ impl IrBuilder {
         let mut out = Vec::with_capacity(items.len());
         for item in items {
             out.push(match item {
-                raw::SelectItem::Wildcard { table } => SelectItem::Wildcard { table },
+                raw::SelectItem::Wildcard {
+                    table,
+                    exclude,
+                    replace,
+                    rename,
+                } => {
+                    let mut lowered_replace = Vec::with_capacity(replace.len());
+                    for (expr, name) in replace {
+                        lowered_replace.push((self.lower_expr(expr)?, name));
+                    }
+                    SelectItem::Wildcard {
+                        table,
+                        exclude,
+                        replace: lowered_replace,
+                        rename,
+                    }
+                }
                 raw::SelectItem::Expr { expr, alias } => SelectItem::Expr {
                     expr: self.lower_expr(expr)?,
                     alias,
@@ -677,6 +1153,7 @@ impl IrBuilder {
                 right,
                 kind,
                 on,
+                using,
             } => TableRef::Join {
                 left: Box::new(self.lower_table_ref(*left)?),
                 right: Box::new(self.lower_table_ref(*right)?),
@@ -685,7 +1162,110 @@ impl IrBuilder {
                     None => None,
                     Some(on) => Some(self.lower_expr(on)?),
                 },
+                using,
             },
+            raw::TableRef::Subquery {
+                query,
+                alias,
+                column_aliases,
+                lateral,
+            } => TableRef::Subquery {
+                query: Box::new(self.lower_query(*query)?),
+                alias,
+                column_aliases,
+                lateral,
+            },
+            raw::TableRef::TableFunction {
+                name,
+                args,
+                alias,
+                column_aliases,
+            } => {
+                let mut lowered = Vec::with_capacity(args.len());
+                for arg in args {
+                    lowered.push(self.lower_expr(arg)?);
+                }
+                TableRef::TableFunction {
+                    name,
+                    args: lowered,
+                    alias,
+                    column_aliases,
+                }
+            }
+            raw::TableRef::Values {
+                rows,
+                alias,
+                column_aliases,
+            } => {
+                let mut lowered_rows = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let mut converted = Vec::with_capacity(row.len());
+                    for expr in row {
+                        converted.push(self.lower_expr(expr)?);
+                    }
+                    lowered_rows.push(converted);
+                }
+                TableRef::Values {
+                    rows: lowered_rows,
+                    alias,
+                    column_aliases,
+                }
+            }
+            raw::TableRef::Pivot {
+                source,
+                clause,
+                alias,
+            } => {
+                let source = Box::new(self.lower_table_ref(*source)?);
+                let aggregates = self.lower_select_items(clause.aggregates)?;
+                let mut for_columns = Vec::with_capacity(clause.for_columns.len());
+                for expr in clause.for_columns {
+                    for_columns.push(self.lower_expr(expr)?);
+                }
+                let mut in_values = Vec::with_capacity(clause.in_values.len());
+                for row in clause.in_values {
+                    let mut converted = Vec::with_capacity(row.len());
+                    for expr in row {
+                        converted.push(self.lower_expr(expr)?);
+                    }
+                    in_values.push(converted);
+                }
+                let mut group_by = Vec::with_capacity(clause.group_by.len());
+                for expr in clause.group_by {
+                    group_by.push(self.lower_expr(expr)?);
+                }
+                TableRef::Pivot {
+                    source,
+                    clause: PivotClause {
+                        aggregates,
+                        for_columns,
+                        in_values,
+                        group_by,
+                    },
+                    alias,
+                }
+            }
+            raw::TableRef::Unpivot {
+                source,
+                clause,
+                alias,
+            } => {
+                let source = Box::new(self.lower_table_ref(*source)?);
+                let mut for_columns = Vec::with_capacity(clause.for_columns.len());
+                for expr in clause.for_columns {
+                    for_columns.push(self.lower_expr(expr)?);
+                }
+                TableRef::Unpivot {
+                    source,
+                    clause: UnpivotClause {
+                        include_nulls: clause.include_nulls,
+                        value_columns: clause.value_columns,
+                        name_columns: clause.name_columns,
+                        for_columns,
+                    },
+                    alias,
+                }
+            }
         })
     }
 
@@ -707,13 +1287,17 @@ impl IrBuilder {
             None => None,
             Some(expr) => Some(self.lower_expr(expr)?),
         };
+        let mut window_defs = Vec::with_capacity(query.window_defs.len());
+        for def in query.window_defs {
+            window_defs.push(self.lower_window_def(def)?);
+        }
+        let qualify = match query.qualify {
+            None => None,
+            Some(expr) => Some(self.lower_expr(expr)?),
+        };
         let mut order_by = Vec::with_capacity(query.order_by.len());
         for item in query.order_by {
-            order_by.push(OrderItem {
-                expr: self.lower_expr(item.expr)?,
-                desc: item.desc,
-                nulls_first: item.nulls_first,
-            });
+            order_by.push(self.lower_order_item(item)?);
         }
         let limit = match query.limit {
             None => None,
@@ -723,16 +1307,67 @@ impl IrBuilder {
             None => None,
             Some(expr) => Some(self.lower_expr(expr)?),
         };
+        let mut distinct_on = Vec::with_capacity(query.distinct_on.len());
+        for expr in query.distinct_on {
+            distinct_on.push(self.lower_expr(expr)?);
+        }
+        let mut with = Vec::with_capacity(query.with.len());
+        for cte in query.with {
+            with.push(Cte {
+                name: cte.name,
+                columns: cte.columns,
+                query: Box::new(self.lower_query(*cte.query)?),
+                materialized: cte.materialized,
+            });
+        }
+        let mut set_ops = Vec::with_capacity(query.set_ops.len());
+        for branch in query.set_ops {
+            set_ops.push(SetOpBranch {
+                kind: match branch.kind {
+                    raw::SetOpKind::Union => SetOpKind::Union,
+                    raw::SetOpKind::Intersect => SetOpKind::Intersect,
+                    raw::SetOpKind::Except => SetOpKind::Except,
+                },
+                all: branch.all,
+                by_name: branch.by_name,
+                query: Box::new(self.lower_query(*branch.query)?),
+            });
+        }
+        let values = match query.values {
+            None => None,
+            Some(rows) => {
+                let mut lowered_rows = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let mut converted = Vec::with_capacity(row.len());
+                    for expr in row {
+                        converted.push(self.lower_expr(expr)?);
+                    }
+                    lowered_rows.push(converted);
+                }
+                Some(lowered_rows)
+            }
+        };
         Ok(Query {
             distinct: query.distinct,
+            distinct_on,
             items,
             from,
             filter,
             group_by,
+            group_by_all: query.group_by_all,
             having,
+            window_defs,
+            qualify,
             order_by,
+            order_by_all: query.order_by_all,
             limit,
             offset,
+            limit_percent: query.limit_percent,
+            fetch_with_ties: query.fetch_with_ties,
+            with,
+            recursive: query.recursive,
+            set_ops,
+            values,
         })
     }
 
@@ -840,6 +1475,10 @@ fn map_join_kind(kind: raw::JoinKind) -> JoinKind {
         raw::JoinKind::Right => JoinKind::Right,
         raw::JoinKind::Full => JoinKind::Full,
         raw::JoinKind::Cross => JoinKind::Cross,
+        raw::JoinKind::Semi => JoinKind::Semi,
+        raw::JoinKind::Anti => JoinKind::Anti,
+        raw::JoinKind::Asof => JoinKind::Asof,
+        raw::JoinKind::Positional => JoinKind::Positional,
     }
 }
 
@@ -884,11 +1523,12 @@ fn convert_script(raw: raw::Script, dialect: Dialect) -> Result<Script, ParseErr
     for stmt in raw.statements {
         statements.push(builder.lower_stmt(stmt)?);
     }
-    let module = builder.finish()?;
+    let (module, subqueries) = builder.finish()?;
     Ok(Script {
         dialect,
         module,
         statements,
         params: raw.params,
+        subqueries,
     })
 }

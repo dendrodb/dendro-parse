@@ -26,9 +26,15 @@ statements, params }`）：语句结构（DDL/DML/查询/事务/返回列）保�
 字段，**所有 SQL 表达式与列类型都落到 `Script.module` 的 `dendro-ir` SSA**
 （`std.literal`/`std.field`/`std.compare`/`std.arith`/`std.logic`/`std.cast`/
 `std.case`/`std.function` 等标准通道 op；无自定义平行表达式 AST），并通过
-`dendro_ir::verify`。DuckDB 入口先走 SQLite 兼容方言；DuckDB 专有语法若被
-PEG parser 接受但尚未归一化则显式 `Unsupported`（`0A000`）。契约见
-`spec/wire-statement.allium`。
+`dendro_ir::verify`。DuckDB 入口优先走同一 SQLite 兼容前端，再由 DuckDB PEG parse tree 补充
+DuckDB 扩展语义：`EXCLUDE/EXCEPT`/`REPLACE`/`RENAME`、`PIVOT`/`UNPIVOT`、
+`QUALIFY`、`GROUP BY ALL`/`ORDER BY ALL`、FROM-first、`DISTINCT ON`、
+`LIMIT … PERCENT`、`TRY_CAST`、`INTERVAL`/list/struct/map、窗口
+（partition/order/frame/named window）、CTE（含递归）、子查询（标量/EXISTS/IN/
+FROM 派生表）与集合运算（UNION/INTERSECT/EXCEPT，含 ALL/BY NAME）。
+SQLite 直连与 DuckDB 共用该前端，CTE/子查询/集合运算/窗口具备同等覆盖。
+尚未覆盖的语句族（DuckDB 专用 DDL/DML/utility）显式 `Unsupported`（`0A000`），
+不静默降级。契约见 `spec/wire-statement.allium`。
 
 ## DuckDB / SLT(Duck) 桥接
 

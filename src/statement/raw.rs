@@ -36,22 +36,102 @@ pub enum Stmt {
     Show { name: String },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Query {
     pub distinct: bool,
+    pub distinct_on: Vec<Expr>,
     pub items: Vec<SelectItem>,
     pub from: Option<TableRef>,
     pub filter: Option<Expr>,
     pub group_by: Vec<Expr>,
+    pub group_by_all: bool,
     pub having: Option<Expr>,
+    pub window_defs: Vec<WindowDef>,
+    pub qualify: Option<Expr>,
     pub order_by: Vec<OrderItem>,
+    pub order_by_all: bool,
     pub limit: Option<Expr>,
     pub offset: Option<Expr>,
+    pub limit_percent: bool,
+    pub fetch_with_ties: bool,
+    pub with: Vec<Cte>,
+    pub recursive: bool,
+    pub set_ops: Vec<SetOpBranch>,
+    pub values: Option<Vec<Vec<Expr>>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cte {
+    pub name: String,
+    pub columns: Option<Vec<String>>,
+    pub query: Box<Query>,
+    pub materialized: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetOpKind {
+    Union,
+    Intersect,
+    Except,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetOpBranch {
+    pub kind: SetOpKind,
+    pub all: bool,
+    pub by_name: bool,
+    pub query: Box<Query>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowDef {
+    pub name: String,
+    pub ref_name: Option<String>,
+    pub partition_by: Vec<Expr>,
+    pub order_by: Vec<OrderItem>,
+    pub frame: Option<WindowFrame>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowFrame {
+    pub mode: WindowFrameMode,
+    pub start: FrameBound,
+    pub end: Option<FrameBound>,
+    pub exclude: Option<WindowFrameExclude>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowFrameMode {
+    Rows,
+    Range,
+    Groups,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FrameBound {
+    UnboundedPreceding,
+    Preceding(Option<Box<Expr>>),
+    CurrentRow,
+    Following(Option<Box<Expr>>),
+    UnboundedFollowing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowFrameExclude {
+    NoOthers,
+    CurrentRow,
+    Group,
+    Ties,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SelectItem {
-    Wildcard { table: Option<String> },
+    Wildcard {
+        table: Option<String>,
+        exclude: Vec<String>,
+        replace: Vec<(Expr, String)>,
+        rename: Vec<(String, String)>,
+    },
     Expr { expr: Expr, alias: Option<String> },
 }
 
@@ -60,6 +140,22 @@ pub struct OrderItem {
     pub expr: Expr,
     pub desc: bool,
     pub nulls_first: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PivotClause {
+    pub aggregates: Vec<SelectItem>,
+    pub for_columns: Vec<Expr>,
+    pub in_values: Vec<Vec<Expr>>,
+    pub group_by: Vec<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnpivotClause {
+    pub include_nulls: Option<bool>,
+    pub value_columns: Vec<String>,
+    pub name_columns: Vec<String>,
+    pub for_columns: Vec<Expr>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +169,34 @@ pub enum TableRef {
         right: Box<TableRef>,
         kind: JoinKind,
         on: Option<Expr>,
+        using: Vec<String>,
+    },
+    Subquery {
+        query: Box<Query>,
+        alias: Option<String>,
+        column_aliases: Vec<String>,
+        lateral: bool,
+    },
+    TableFunction {
+        name: String,
+        args: Vec<Expr>,
+        alias: Option<String>,
+        column_aliases: Vec<String>,
+    },
+    Values {
+        rows: Vec<Vec<Expr>>,
+        alias: Option<String>,
+        column_aliases: Vec<String>,
+    },
+    Pivot {
+        source: Box<TableRef>,
+        clause: PivotClause,
+        alias: Option<String>,
+    },
+    Unpivot {
+        source: Box<TableRef>,
+        clause: UnpivotClause,
+        alias: Option<String>,
     },
 }
 
@@ -83,6 +207,10 @@ pub enum JoinKind {
     Right,
     Full,
     Cross,
+    Semi,
+    Anti,
+    Asof,
+    Positional,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -200,15 +328,41 @@ pub enum Expr {
         distinct: bool,
         star: bool,
     },
+    WindowFunc {
+        name: String,
+        args: Vec<Expr>,
+        distinct: bool,
+        star: bool,
+        filter: Option<Box<Expr>>,
+        within_group: Vec<OrderItem>,
+        ignore_nulls: bool,
+        window: WindowDef,
+    },
+    Subquery {
+        kind: SubqueryKind,
+        query: Box<Query>,
+        lhs: Option<Box<Expr>>,
+        compare_op: Option<String>,
+        negated: bool,
+    },
     Cast {
         expr: Box<Expr>,
         ty: ValueType,
+        try_: bool,
     },
     Case {
         operand: Option<Box<Expr>>,
         whens: Vec<(Expr, Expr)>,
         else_expr: Option<Box<Expr>>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubqueryKind {
+    Scalar,
+    Exists,
+    In,
+    Quantified,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -424,7 +578,7 @@ mod pg {
                     } else {
                         None
                     };
-                    items.push(SelectItem::Wildcard { table });
+                    items.push(SelectItem::Wildcard { table, exclude: Vec::new(), replace: Vec::new(), rename: Vec::new() });
                     continue;
                 }
             }
@@ -447,6 +601,7 @@ mod pg {
                     right: Box::new(right),
                     kind: JoinKind::Cross,
                     on: None,
+                    using: Vec::new(),
                 };
             }
             Some(current)
@@ -521,6 +676,7 @@ mod pg {
             order_by,
             limit,
             offset,
+            ..Query::default()
         })
     }
 
@@ -556,6 +712,7 @@ mod pg {
                     right: Box::new(right),
                     kind,
                     on,
+                    using: Vec::new(),
                 })
             }
             other => unsupported_at(other, "FROM subqueries/functions are not supported"),
@@ -675,6 +832,7 @@ mod pg {
             Node::TypeCast(tc) => Ok(Expr::Cast {
                 expr: Box::new(expr(&tc.arg, ctx)?),
                 ty: pg_type(&tc.type_name)?,
+                try_: false,
             }),
             Node::CaseExpr(case) => {
                 let operand = if is_empty(&case.arg) {
@@ -1037,7 +1195,7 @@ mod pg {
                     } else {
                         None
                     };
-                    out.push(SelectItem::Wildcard { table });
+                    out.push(SelectItem::Wildcard { table, exclude: Vec::new(), replace: Vec::new(), rename: Vec::new() });
                     continue;
                 }
             }
@@ -1270,6 +1428,9 @@ mod my {
                     } else {
                         Some(wild.table.clone())
                     },
+                    exclude: Vec::new(),
+                    replace: Vec::new(),
+                    rename: Vec::new(),
                 });
                 continue;
             }
@@ -1338,6 +1499,7 @@ mod my {
             order_by,
             limit,
             offset,
+            ..Query::default()
         })
     }
 
@@ -1385,6 +1547,7 @@ mod my {
             right: Box::new(right),
             kind,
             on,
+            using: Vec::new(),
         })
     }
 
@@ -1525,6 +1688,7 @@ mod my {
                         return Ok(Expr::Cast {
                             expr: Box::new(expr(&f.args[0], ctx)?),
                             ty: target,
+                            try_: false,
                         });
                     }
                 }
@@ -1557,6 +1721,7 @@ mod my {
             MyExpr::FuncCastExpr(c) => Ok(Expr::Cast {
                 expr: Box::new(expr(&c.expr, ctx)?),
                 ty: field_type(&c.tp)?,
+                try_: false,
             }),
             MyExpr::CaseExpr(c) => {
                 let operand = match &c.value {

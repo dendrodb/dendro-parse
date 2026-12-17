@@ -1,6 +1,6 @@
 use dendro_parse::statement::{
-    parse_statements, Dialect, Expr, Operation, Script, SelectItem, Stmt, TableRef, Type,
-    ValueDef,
+    parse_statements, Dialect, Expr, Operation, Script, SelectItem, SetOpKind, Stmt, TableRef,
+    Type, ValueDef,
 };
 
 fn op<'a>(script: &'a Script, expr: Expr) -> &'a Operation {
@@ -324,12 +324,265 @@ fn sqlite_and_duckdb_compatible_dialects_normalize_to_ir() {
 }
 
 #[test]
-fn duckdb_native_syntax_is_explicitly_unsupported() {
-    let err = parse_statements("SELECT * EXCLUDE (a) FROM t", Dialect::Duckdb).unwrap_err();
-    assert!(
-        matches!(err, dendro_parse::ParseError::Unsupported { .. }),
-        "unexpected error: {err}"
-    );
+fn sqlite_and_duckdb_cover_cte_subquery_setop_window() {
+    for dialect in [Dialect::Sqlite, Dialect::Duckdb] {
+        // CTE + recursive + set operation inside CTE.
+        let script = parse_statements(
+            "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 5) SELECT * FROM r",
+            dialect,
+        )
+        .unwrap_or_else(|e| panic!("{dialect:?} CTE: {e}"));
+        assert_std_ir(&script);
+        match &script.statements[0] {
+            Stmt::Query(q) => {
+                assert!(q.recursive);
+                assert_eq!(q.with.len(), 1);
+                assert_eq!(q.with[0].name, "r");
+                assert_eq!(q.with[0].query.set_ops.len(), 1);
+            }
+            other => panic!("expected query, got {other:?}"),
+        }
+
+        // Subqueries: IN, scalar, EXISTS, and FROM subquery.
+        let script = parse_statements(
+            "SELECT a FROM t WHERE a IN (SELECT b FROM u) AND EXISTS (SELECT 1 FROM v)",
+            dialect,
+        )
+        .unwrap_or_else(|e| panic!("{dialect:?} subquery: {e}"));
+        assert_std_ir(&script);
+        assert!(script.subqueries.len() >= 2, "{dialect:?}: {:?}", script.subqueries);
+        let names: Vec<&str> = script
+            .module
+            .ops
+            .iter()
+            .filter(|op| op.name == "std.function")
+            .filter_map(|op| match op.attrs.get("name") {
+                Some(dendro_parse::statement::Attr::Str(name)) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(names.iter().any(|n| *n == "__in_subquery"), "{names:?}");
+        assert!(names.iter().any(|n| *n == "__exists_subquery"), "{names:?}");
+
+        let script = parse_statements("SELECT (SELECT max(x) FROM u) AS m", dialect)
+            .unwrap_or_else(|e| panic!("{dialect:?} scalar subquery: {e}"));
+        assert_std_ir(&script);
+        assert_eq!(script.subqueries.len(), 1);
+
+        let script = parse_statements("SELECT * FROM (SELECT 1) AS sub", dialect)
+            .unwrap_or_else(|e| panic!("{dialect:?} FROM subquery: {e}"));
+        assert_std_ir(&script);
+        match &script.statements[0] {
+            Stmt::Query(q) => assert!(matches!(q.from, Some(TableRef::Subquery { .. }))),
+            other => panic!("expected query, got {other:?}"),
+        }
+
+        // Set operations.
+        let script = parse_statements(
+            "SELECT 1 UNION ALL SELECT 2 EXCEPT SELECT 3",
+            dialect,
+        )
+        .unwrap_or_else(|e| panic!("{dialect:?} setop: {e}"));
+        assert_std_ir(&script);
+        match &script.statements[0] {
+            Stmt::Query(q) => {
+                assert_eq!(q.set_ops.len(), 2);
+                assert_eq!(q.set_ops[0].kind, SetOpKind::Union);
+                assert!(q.set_ops[0].all);
+                assert_eq!(q.set_ops[1].kind, SetOpKind::Except);
+            }
+            other => panic!("expected query, got {other:?}"),
+        }
+
+        // Window functions: inline frame + named WINDOW clause.
+        let script = parse_statements(
+            "SELECT sum(x) OVER (PARTITION BY a ORDER BY b ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t",
+            dialect,
+        )
+        .unwrap_or_else(|e| panic!("{dialect:?} window: {e}"));
+        assert_std_ir(&script);
+        let window_call = script
+            .module
+            .ops
+            .iter()
+            .find(|op| {
+                op.name == "std.function"
+                    && op.attrs.get("over_frame_mode")
+                        == Some(&dendro_parse::statement::Attr::Str("rows".into()))
+            })
+            .unwrap_or_else(|| panic!("{dialect:?} missing window IR attrs"));
+        assert_eq!(
+            window_call.attrs.get("over_partition_len"),
+            Some(&dendro_parse::statement::Attr::Int(1))
+        );
+        assert_eq!(
+            window_call.attrs.get("over_order_len"),
+            Some(&dendro_parse::statement::Attr::Int(1))
+        );
+
+        let script = parse_statements(
+            "SELECT sum(x) OVER w FROM t WINDOW w AS (PARTITION BY a ORDER BY b)",
+            dialect,
+        )
+        .unwrap_or_else(|e| panic!("{dialect:?} named window: {e}"));
+        assert_std_ir(&script);
+        match &script.statements[0] {
+            Stmt::Query(q) => {
+                assert_eq!(q.window_defs.len(), 1);
+                assert_eq!(q.window_defs[0].name, "w");
+                assert_eq!(q.window_defs[0].partition_by.len(), 1);
+            }
+            other => panic!("expected query, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn duckdb_extensions_map_to_statement_ast() {
+    let script = parse_statements(
+        "SELECT * EXCLUDE (a, b), * REPLACE (a + 1 AS a), * RENAME (a AS b) FROM t",
+        Dialect::Duckdb,
+    )
+    .expect("star modifiers");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => {
+            assert_eq!(q.items.len(), 3);
+            match &q.items[0] {
+                SelectItem::Wildcard { exclude, .. } => assert_eq!(exclude, &["a", "b"]),
+                other => panic!("expected wildcard, got {other:?}"),
+            }
+            match &q.items[1] {
+                SelectItem::Wildcard { replace, .. } => {
+                    assert_eq!(replace.len(), 1);
+                    assert_eq!(replace[0].1, "a");
+                    assert_eq!(op(&script, replace[0].0).name, "std.arith");
+                }
+                other => panic!("expected wildcard, got {other:?}"),
+            }
+            match &q.items[2] {
+                SelectItem::Wildcard { rename, .. } => {
+                    assert_eq!(rename, &[("a".to_string(), "b".to_string())])
+                }
+                other => panic!("expected wildcard, got {other:?}"),
+            }
+        }
+        other => panic!("expected query, got {other:?}"),
+    }
+
+    let script = parse_statements(
+        "SELECT a, sum(b) FROM t GROUP BY a QUALIFY row_number() OVER (PARTITION BY a ORDER BY b) = 1",
+        Dialect::Duckdb,
+    )
+    .expect("qualify");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => {
+            assert!(q.qualify.is_some());
+            assert_eq!(q.group_by.len(), 1);
+        }
+        other => panic!("expected query, got {other:?}"),
+    }
+
+    let script = parse_statements(
+        "SELECT a FROM t PIVOT (sum(x) FOR y IN ('a', 'b'))",
+        Dialect::Duckdb,
+    )
+    .expect("pivot");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => match &q.from {
+            Some(TableRef::Pivot { clause, .. }) => {
+                assert_eq!(clause.aggregates.len(), 1);
+                assert_eq!(clause.for_columns.len(), 1);
+                assert_eq!(clause.in_values.len(), 1);
+                assert_eq!(clause.in_values[0].len(), 2);
+            }
+            other => panic!("expected pivot table ref, got {other:?}"),
+        },
+        other => panic!("expected query, got {other:?}"),
+    }
+
+    let script = parse_statements(
+        "SELECT * FROM tbl UNPIVOT (v FOR k IN (a, b))",
+        Dialect::Duckdb,
+    )
+    .expect("unpivot");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => assert!(matches!(q.from, Some(TableRef::Unpivot { .. }))),
+        other => panic!("expected query, got {other:?}"),
+    }
+
+    let script = parse_statements(
+        "SELECT a, sum(b) FROM t GROUP BY ALL ORDER BY ALL",
+        Dialect::Duckdb,
+    )
+    .expect("group/order all");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => {
+            assert!(q.group_by_all);
+            assert!(q.order_by_all);
+        }
+        other => panic!("expected query, got {other:?}"),
+    }
+
+    let script = parse_statements("FROM t SELECT a WHERE a > 1", Dialect::Duckdb)
+        .expect("from-first");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => {
+            assert!(q.from.is_some());
+            assert_eq!(q.items.len(), 1);
+            assert!(q.filter.is_some());
+        }
+        other => panic!("expected query, got {other:?}"),
+    }
+
+    let script = parse_statements(
+        "SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b",
+        Dialect::Duckdb,
+    )
+    .expect("distinct on");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => {
+            assert!(q.distinct);
+            assert_eq!(q.distinct_on.len(), 1);
+        }
+        other => panic!("expected query, got {other:?}"),
+    }
+
+    let script = parse_statements("SELECT * FROM t LIMIT 10 PERCENT", Dialect::Duckdb)
+        .expect("limit percent");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => {
+            assert!(q.limit_percent);
+            assert_eq!(literal(&script, q.limit.unwrap()), ("int", "10"));
+        }
+        other => panic!("expected query, got {other:?}"),
+    }
+
+    let script = parse_statements("SELECT TRY_CAST('x' AS INT)", Dialect::Duckdb)
+        .expect("try_cast");
+    assert_std_ir(&script);
+    match &script.statements[0] {
+        Stmt::Query(q) => {
+            let expr = match &q.items[0] {
+                SelectItem::Expr { expr, .. } => *expr,
+                other => panic!("expected expr, got {other:?}"),
+            };
+            let cast = op(&script, expr);
+            assert_eq!(cast.name, "std.cast");
+            assert_eq!(
+                cast.attrs.get("kind"),
+                Some(&dendro_parse::statement::Attr::Str("try_cast".into()))
+            );
+        }
+        other => panic!("expected query, got {other:?}"),
+    }
 }
 
 #[test]
@@ -337,9 +590,8 @@ fn unsupported_constructs_fail_closed() {
     for (sql, dialect) in [
         ("SELECT * FROM t UNION SELECT * FROM u", Dialect::Pg),
         ("SELECT * FROM t UNION SELECT * FROM u", Dialect::Mysql),
-        ("SELECT * FROM t UNION SELECT * FROM u", Dialect::Sqlite),
         ("SELECT * FROM (SELECT 1) AS s", Dialect::Pg),
-        ("SELECT * FROM t WHERE x IN (SELECT x FROM u)", Dialect::Sqlite),
+        ("MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE", Dialect::Duckdb),
     ] {
         let err = parse_statements(sql, dialect).unwrap_err();
         assert!(
