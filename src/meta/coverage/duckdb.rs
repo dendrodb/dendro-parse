@@ -74,10 +74,10 @@ fn and_eq(column: &str, value: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-fn results_of<'a>(
-    results: &'a [(MetadataQueryKind, MetadataResultSet)],
+fn results_of(
+    results: &[(MetadataQueryKind, MetadataResultSet)],
     kind: MetadataQueryKind,
-) -> impl Iterator<Item = &'a MetadataResultSet> {
+) -> impl Iterator<Item = &MetadataResultSet> {
     results
         .iter()
         .filter(move |(k, _)| *k == kind)
@@ -1866,7 +1866,7 @@ fn build_index_columns(
             IndexColumnMetadata {
                 ordinal: i as u32,
                 column: is_simple.then(|| expr.clone()),
-                expression: (!is_simple).then(|| expr),
+                expression: (!is_simple).then_some(expr),
                 order: SortOrder::Asc,
                 nulls: NullsOrder::Default,
                 collation: None,

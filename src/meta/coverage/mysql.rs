@@ -185,9 +185,9 @@ fn md5_hex(input: &[u8]) -> String {
     msg.extend_from_slice(&bit_len.to_le_bytes());
     let (mut a0, mut b0, mut c0, mut d0) =
         (0x67452301u32, 0xefcdab89u32, 0x98badcfeu32, 0x10325476u32);
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut words = [0u32; 16];
-        for (index, bytes) in chunk.chunks_exact(4).enumerate() {
+        for (index, bytes) in chunk.as_chunks::<4>().0.iter().enumerate() {
             words[index] =
                 u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         }

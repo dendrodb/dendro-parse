@@ -1461,7 +1461,7 @@ fn tokenize_sql(sql: &str) -> Vec<SqlTok> {
             }
             '[' => {
                 let mut text = String::new();
-                while let Some(next) = chars.next() {
+                for next in chars.by_ref() {
                     if next == ']' {
                         break;
                     }
@@ -1787,6 +1787,8 @@ fn enrich_sqlite_ddl_snapshot(snapshot: &mut MetadataSnapshot) {
             }
         }
         let index_count = snapshot.relations[idx].indexes.len();
+        // 循环体内会可变借用 `snapshot.relations[idx]`，故按索引遍历。
+        #[allow(clippy::needless_range_loop)]
         for index_pos in 0..index_count {
             let definition = snapshot.relations[idx].indexes[index_pos]
                 .definition
@@ -1803,6 +1805,8 @@ fn enrich_sqlite_ddl_snapshot(snapshot: &mut MetadataSnapshot) {
             }
         }
         let trigger_count = snapshot.relations[idx].triggers.len();
+        // 同上：循环体内会可变借用 `snapshot.relations[idx]`。
+        #[allow(clippy::needless_range_loop)]
         for trigger_pos in 0..trigger_count {
             let definition = snapshot.relations[idx].triggers[trigger_pos]
                 .definition
@@ -1914,7 +1918,7 @@ fn enrich_table_ddl(rel: &mut RelationMetadata, create: &CreateTable, sql: &str)
                                 rel,
                                 &columns,
                                 constraint.name.as_ref().map(|name| trim_ident(&name.text)),
-                                constraint.on_conflict.clone(),
+                                constraint.on_conflict,
                             );
                         }
                         ColumnConstraintKind::Unique { .. } => {
@@ -1923,7 +1927,7 @@ fn enrich_table_ddl(rel: &mut RelationMetadata, create: &CreateTable, sql: &str)
                                 rel,
                                 &columns,
                                 constraint.name.as_ref().map(|name| trim_ident(&name.text)),
-                                constraint.on_conflict.clone(),
+                                constraint.on_conflict,
                                 true,
                             );
                         }
@@ -1934,7 +1938,7 @@ fn enrich_table_ddl(rel: &mut RelationMetadata, create: &CreateTable, sql: &str)
                                 &expression,
                                 vec![column_name.clone()],
                                 constraint.name.as_ref().map(|name| trim_ident(&name.text)),
-                                constraint.on_conflict.clone(),
+                                constraint.on_conflict,
                                 true,
                             );
                         }
@@ -1999,7 +2003,7 @@ fn enrich_table_ddl(rel: &mut RelationMetadata, create: &CreateTable, sql: &str)
                         rel,
                         &columns,
                         name.as_ref().map(|name| trim_ident(&name.text)),
-                        on_conflict.clone(),
+                        *on_conflict,
                     );
                 }
                 TableConstraint::Unique {
@@ -2013,7 +2017,7 @@ fn enrich_table_ddl(rel: &mut RelationMetadata, create: &CreateTable, sql: &str)
                         rel,
                         &columns,
                         name.as_ref().map(|name| trim_ident(&name.text)),
-                        on_conflict.clone(),
+                        *on_conflict,
                         true,
                     );
                 }
@@ -2029,7 +2033,7 @@ fn enrich_table_ddl(rel: &mut RelationMetadata, create: &CreateTable, sql: &str)
                         &expression,
                         Vec::new(),
                         name.as_ref().map(|name| trim_ident(&name.text)),
-                        on_conflict.clone(),
+                        *on_conflict,
                         false,
                     );
                 }

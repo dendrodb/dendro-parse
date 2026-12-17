@@ -332,7 +332,7 @@ fn duckdb_observability_queries_cover_supported_surface_only() {
 
 #[test]
 fn duckdb_supplemental_decodes_all_catalog_paths_and_namespaces() {
-    let mut results: Vec<(MetadataQueryKind, MetadataResultSet)> = Vec::new();
+    let mut results: Vec<(MetadataQueryKind, MetadataResultSet)> = Vec::with_capacity(26);
 
     // --- Core results (already decoded by unified::decode_duckdb) ---
     results.push((

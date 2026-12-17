@@ -1063,11 +1063,10 @@ fn pg_ts_templates_sql(request: &IntrospectRequest<'_>) -> String {
 }
 
 pub fn supplemental_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
-    let mut out = Vec::new();
-    out.push(MetadataQuery::new(
+    let mut out = vec![MetadataQuery::new(
         MetadataQueryKind::Sequences,
         pg_sequences_sql(request),
-    ));
+    )];
     out.push(
         MetadataQuery::new(
             MetadataQueryKind::Sequences,

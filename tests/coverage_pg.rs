@@ -1480,7 +1480,7 @@ fn pg_supplemental_decodes_all_catalog_families() {
     assert_eq!(add_one.volatility.as_deref(), Some("immutable"));
     assert_eq!(add_one.deterministic, Some(true));
     assert_eq!(add_one.strict, Some(true));
-    assert_eq!(add_one.returns_set, false);
+    assert!(!add_one.returns_set);
     assert_eq!(add_one.arg_types, vec!["integer"]);
     assert_eq!(add_one.return_type.as_deref(), Some("integer"));
     assert!(add_one.definition.as_deref().unwrap_or_default().contains("add_one"));
