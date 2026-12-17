@@ -876,6 +876,20 @@ fn compile_type(body: RawTypeBody, id: &str, source: &str) -> SemanticResult<Sem
             ))
         }
     };
+    if form != SemanticTypeForm::Struct && !body.fields.is_empty() {
+        return Err(err(
+            source,
+            "semantic_type",
+            format!("type `{id}` form `{form:?}` cannot declare fields"),
+        ));
+    }
+    if form != SemanticTypeForm::Enum && !body.variants.is_empty() {
+        return Err(err(
+            source,
+            "semantic_type",
+            format!("type `{id}` form `{form:?}` cannot declare variants"),
+        ));
+    }
     let mut fields = Vec::new();
     let mut seen = BTreeSet::new();
     for raw in body.fields {
@@ -906,13 +920,278 @@ fn compile_type(body: RawTypeBody, id: &str, source: &str) -> SemanticResult<Sem
     if form == SemanticTypeForm::Enum && body.variants.is_empty() {
         return Err(err(source, "semantic_type", format!("enum type `{id}` needs variants")));
     }
+    let mut variants = Vec::new();
+    let mut seen_variants = BTreeSet::new();
+    for variant in body.variants {
+        let variant = variant.trim().to_string();
+        if variant.is_empty() {
+            return Err(err(
+                source,
+                "semantic_type",
+                format!("enum type `{id}` has an empty variant"),
+            ));
+        }
+        if !seen_variants.insert(variant.clone()) {
+            return Err(err(
+                source,
+                "semantic_type",
+                format!("enum type `{id}` has duplicate variant `{variant}`"),
+            ));
+        }
+        variants.push(variant);
+    }
     Ok(SemanticTypeDef {
         id: id.to_string(),
         form,
         fields,
-        variants: body.variants,
+        variants,
         provenance: vec![source.to_string()],
     })
+}
+
+fn is_builtin_type_name(raw: &str) -> bool {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return false;
+    }
+    let (base, args) = match raw.find('(') {
+        Some(open) => {
+            if !raw.ends_with(')') {
+                return false;
+            }
+            let inner = &raw[open + 1..raw.len() - 1];
+            if inner.contains('(') || inner.contains(')') {
+                return false;
+            }
+            (&raw[..open], Some(inner))
+        }
+        None => (raw, None),
+    };
+    let base = base.trim().to_ascii_lowercase();
+    let base = base.as_str();
+    match args {
+        None => matches!(
+            base,
+            "bool"
+                | "boolean"
+                | "int"
+                | "integer"
+                | "tinyint"
+                | "smallint"
+                | "mediumint"
+                | "bigint"
+                | "decimal"
+                | "numeric"
+                | "number"
+                | "float"
+                | "double"
+                | "real"
+                | "serial"
+                | "bigserial"
+                | "smallserial"
+                | "text"
+                | "string"
+                | "varchar"
+                | "nvarchar"
+                | "char"
+                | "nchar"
+                | "clob"
+                | "uuid"
+                | "date"
+                | "time"
+                | "timestamp"
+                | "timestamptz"
+                | "datetime"
+                | "binary"
+                | "bytea"
+                | "blob"
+                | "varbinary"
+                | "json"
+                | "jsonb"
+        ),
+        Some(inner) => {
+            let inner = inner.trim();
+            if inner.is_empty() {
+                return false;
+            }
+            match base {
+                "enum" => {
+                    let mut seen = BTreeSet::new();
+                    inner.split(',').all(|variant| {
+                        let variant = variant.trim();
+                        !variant.is_empty() && seen.insert(variant.to_string())
+                    })
+                }
+                "decimal" | "numeric" | "number" => {
+                    let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+                    (1..=2).contains(&parts.len())
+                        && parts.iter().all(|part| {
+                            !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+                        })
+                }
+                "string" | "varchar" | "nvarchar" | "char" | "nchar" | "binary"
+                | "varbinary" | "timestamp" | "time" | "datetime" => {
+                    inner.bytes().all(|byte| byte.is_ascii_digit())
+                }
+                _ => false,
+            }
+        }
+    }
+}
+
+fn validate_type_reference(
+    raw: &str,
+    snapshot: &SemanticCatalogSnapshot,
+    source: &str,
+    what: &str,
+) -> SemanticResult<Option<String>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(err(
+            source,
+            "semantic_type",
+            format!("{what} needs a logical type"),
+        ));
+    }
+    if let Some(type_id) = trimmed.strip_prefix("type:") {
+        if !snapshot.types.contains_key(type_id) {
+            return Err(err(
+                source,
+                "semantic_type",
+                format!("{what} references unknown Type `{type_id}`"),
+            ));
+        }
+        return Ok(Some(type_id.to_string()));
+    }
+    if snapshot.types.contains_key(trimmed) {
+        return Ok(Some(trimmed.to_string()));
+    }
+    if is_builtin_type_name(trimmed) {
+        return Ok(None);
+    }
+    Err(err(
+        source,
+        "semantic_type",
+        format!(
+            "{what} has unsupported logical type `{raw}` (not a builtin or declared `type:<id>`)"
+        ),
+    ))
+}
+
+fn validate_semantic_types(
+    snapshot: &SemanticCatalogSnapshot,
+    sources: &BTreeMap<String, String>,
+) -> SemanticResult<()> {
+    let mut type_edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (type_id, type_def) in &snapshot.types {
+        let source = sources
+            .get(&format!("type:{type_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<type>".into());
+        let mut edges = BTreeSet::new();
+        for field in &type_def.fields {
+            if let Some(referenced) = validate_type_reference(
+                &field.type_name,
+                snapshot,
+                &source,
+                &format!("type `{type_id}` field `{}`", field.id),
+            )? {
+                edges.insert(referenced);
+            }
+        }
+        type_edges.insert(type_id.clone(), edges);
+    }
+    for (entity_id, entity) in &snapshot.entities {
+        let source = sources
+            .get(&format!("entity:{entity_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<entity>".into());
+        for field in &entity.fields {
+            validate_type_reference(
+                &field.type_name,
+                snapshot,
+                &source,
+                &format!("entity `{entity_id}` field `{}`", field.id),
+            )?;
+        }
+    }
+    for (extension_id, extension) in &snapshot.extensions {
+        let source = sources
+            .get(&format!("extension:{extension_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<extension>".into());
+        for field in &extension.fields {
+            validate_type_reference(
+                &field.type_name,
+                snapshot,
+                &source,
+                &format!("extension `{extension_id}` field `{}`", field.id),
+            )?;
+        }
+    }
+    for (view_id, view) in &snapshot.views {
+        let source = sources
+            .get(&format!("view:{view_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<view>".into());
+        for field in &view.fields {
+            validate_type_reference(
+                &field.type_name,
+                snapshot,
+                &source,
+                &format!("view `{view_id}` field `{}`", field.id),
+            )?;
+        }
+    }
+    fn visit_type(
+        node: &str,
+        edges: &BTreeMap<String, BTreeSet<String>>,
+        state: &mut BTreeMap<String, u8>,
+        stack: &mut Vec<String>,
+    ) -> Result<(), Vec<String>> {
+        match state.get(node).copied().unwrap_or(0) {
+            1 => {
+                let cycle = stack
+                    .iter()
+                    .skip_while(|item| item.as_str() != node)
+                    .cloned()
+                    .chain(std::iter::once(node.to_string()))
+                    .collect::<Vec<_>>()
+                    .join(" -> ");
+                return Err(vec![cycle]);
+            }
+            2 => return Ok(()),
+            _ => {}
+        }
+        state.insert(node.to_string(), 1);
+        stack.push(node.to_string());
+        if let Some(children) = edges.get(node) {
+            for child in children {
+                if edges.contains_key(child) {
+                    visit_type(child, edges, state, stack)?;
+                }
+            }
+        }
+        stack.pop();
+        state.insert(node.to_string(), 2);
+        Ok(())
+    }
+    let mut state = BTreeMap::new();
+    for type_id in snapshot.types.keys() {
+        let mut stack = Vec::new();
+        if let Err(cycle) = visit_type(type_id, &type_edges, &mut state, &mut stack) {
+            let source = sources
+                .get(&format!("type:{type_id}"))
+                .cloned()
+                .unwrap_or_else(|| "<type>".into());
+            return Err(err(
+                &source,
+                "semantic_type",
+                format!("cyclic Type reference: {}", cycle.join(" -> ")),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn split_ref<'a>(reference: &'a str, source: &str, code: &'static str) -> SemanticResult<(&'a str, &'a str)> {
@@ -2146,6 +2425,7 @@ fn compile_records(
     validate_bindings(&mut snapshot, &sources)?;
     validate_extension_expose(&snapshot, &sources)?;
     validate_policies(&snapshot, &sources)?;
+    validate_semantic_types(&snapshot, &sources)?;
     crate::expr::validate_catalog_expressions(&snapshot, &sources)?;
 
     let content_hash = compute_hash(&snapshot);

@@ -801,6 +801,48 @@ fn lower_semantic_expr_value(
                 ty,
             ))
         }
+        "member" => {
+            let args = semantic_expr_args(obj, op)?;
+            if args.len() != 1 {
+                return Err("malformed semantic expression `member`: expected 1 arg".to_string());
+            }
+            let member = obj
+                .get("member")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "malformed semantic expression `member`: missing member".to_string())?;
+            // Direct composite field access: combine a binding JSON path with
+            // the member name in one extraction instead of nested extraction.
+            if let Some(arg_obj) = args[0].as_object() {
+                if arg_obj.get("op").and_then(Value::as_str) == Some("field") {
+                    if let Some(reference) = arg_obj.get("ref").and_then(Value::as_str) {
+                        if let Some((_kind, rest)) = reference.split_once(':') {
+                            if let Some((_owner, field_name)) = rest.split_once('#') {
+                                if let Some(field) = scan.lookup(field_name) {
+                                    if field.expr.is_none() {
+                                        if let Some(physical) = &field.physical {
+                                            let path = match &field.json_path {
+                                                Some(prefix) => format!("{prefix}.{member}"),
+                                                None => member.to_string(),
+                                            };
+                                            json_path_segments(&path)?;
+                                            let raw = build_semantic_field_op(
+                                                module, block, scan, input, field, physical,
+                                            );
+                                            return build_json_path_expr(
+                                                module, block, raw, &path, false,
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let document =
+                lower_semantic_expr_value(module, block, scan, input, &args[0], visiting)?;
+            build_json_path_expr(module, block, document, member, false)
+        }
         "json_get" => {
             let args = semantic_expr_args(obj, op)?;
             if args.len() != 2 {

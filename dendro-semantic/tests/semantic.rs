@@ -1533,3 +1533,169 @@ fields:
     assert!(hints[1].issues.is_empty());
     assert_clean(&dir);
 }
+
+#[test]
+fn composite_types_validate_and_member_expressions_resolve() {
+    let dir = temp_dir("composite_types");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Type
+id: common.Money
+form: struct
+fields:
+  - { id: amount, type: "decimal(18,2)", nullable: false }
+  - { id: currency, type: string(3), nullable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: invoice
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: price, type: "type:common.Money", nullable: true, writable: false }
+  - id: amount
+    type: "decimal(18,2)"
+    nullable: true
+    writable: false
+    derived:
+      op: member
+      args:
+        - { op: field, ref: "entity:invoice#price" }
+      member: amount
+  - id: currency
+    type: string(3)
+    nullable: true
+    writable: false
+    derived:
+      op: member
+      args:
+        - { op: field, ref: "entity:invoice#price" }
+      member: currency
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:invoice
+relation: invoices
+fields:
+  id: id
+  price: payload
+"#,
+    );
+    let snapshot = compile_directory(&dir, "default").expect("composite model compiles");
+    let resolved = snapshot
+        .resolve_relation("invoice", Dialect::Pg)
+        .expect("resolve")
+        .expect("entity resolves");
+    let price = resolved.column("price").expect("price column");
+    assert_eq!(price.type_name, "type:common.Money");
+    assert!(resolved.column("amount").expect("amount").expr.is_some());
+    assert_clean(&dir);
+
+    // Unknown logical type fails closed.
+    let dir = temp_dir("composite_unknown_type");
+    write_single_entity_model(
+        &dir,
+        r#"  - { id: id, type: integer, nullable: false, writable: false }
+  - id: x
+    type: money
+    nullable: true
+    writable: false
+    derived: { op: literal, value: 1 }"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("unknown type must fail");
+    assert_eq!(err.code, "semantic_type");
+    assert!(err.message.contains("unsupported logical type"), "{err}");
+    assert_clean(&dir);
+
+    // Member missing from composite Type fails in expression validation.
+    let dir = temp_dir("composite_bad_member");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Type
+id: common.Money
+form: struct
+fields:
+  - { id: amount, type: "decimal(18,2)", nullable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: price, type: "type:common.Money", nullable: true, writable: false }
+  - id: bad
+    type: "decimal(18,2)"
+    nullable: true
+    writable: false
+    derived:
+      op: member
+      args:
+        - { op: field, ref: "entity:t#price" }
+      member: bogus
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+  price: payload
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("unknown member must fail");
+    assert_eq!(err.code, "semantic_expr");
+    assert!(err.message.contains("has no member"), "{err}");
+    assert_clean(&dir);
+
+    // Cyclic composite Type references fail closed.
+    let dir = temp_dir("composite_cycle");
+    write(
+        &dir,
+        "model.yaml",
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Type
+id: a
+form: struct
+fields:
+  - { id: b, type: "type:b", nullable: true }
+---
+apiVersion: dendro.semantic/v1
+kind: Type
+id: b
+form: struct
+fields:
+  - { id: a, type: "type:a", nullable: true }
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields: { id: id }
+"#,
+    );
+    let err = compile_directory(&dir, "default").expect_err("type cycle must fail");
+    assert_eq!(err.code, "semantic_type");
+    assert!(err.message.contains("cyclic Type reference"), "{err}");
+    assert_clean(&dir);
+}

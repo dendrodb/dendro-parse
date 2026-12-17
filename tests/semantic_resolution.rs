@@ -510,3 +510,97 @@ fields:
     }
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn composite_type_member_fields_lower_through_json_paths() {
+    let dir = temp_dir("composite_lowering");
+    fs::write(
+        dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Type
+id: common.Money
+form: struct
+fields:
+  - { id: amount, type: "decimal(18,2)", nullable: false }
+  - { id: currency, type: string(3), nullable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: invoice
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+  - { id: price, type: "type:common.Money", nullable: true, writable: false }
+  - { id: direct_price, type: "type:common.Money", nullable: true, writable: false }
+  - id: amount
+    type: "decimal(18,2)"
+    nullable: true
+    writable: false
+    derived:
+      op: member
+      args:
+        - { op: field, ref: "entity:invoice#price" }
+      member: amount
+  - id: direct_amount
+    type: "decimal(18,2)"
+    nullable: true
+    writable: false
+    derived:
+      op: member
+      args:
+        - { op: field, ref: "entity:invoice#direct_price" }
+      member: amount
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: any.invoice
+target: entity:invoice
+relation: invoices
+fields:
+  id: id
+  price:
+    column: payload
+    jsonPath: price
+  direct_price: payload2
+"#,
+    )
+    .expect("write composite fixture");
+    let snapshot = compile_directory(&dir, "default").expect("compile composite fixture");
+    let provider = InMemorySemanticProvider::new(snapshot);
+    let meta = empty_meta();
+    let ctx = RewriteContext::with_semantic(&meta, &provider);
+    let cases = [
+        (IrDialect::Sqlite, "json_extract(", "'$.price.amount'", "'$.amount'"),
+        (IrDialect::Pg, "#>>", "'{price,amount}'", "'{amount}'"),
+        (
+            IrDialect::Mysql,
+            "JSON_UNQUOTE(JSON_EXTRACT(",
+            "'$.price.amount'",
+            "'$.amount'",
+        ),
+        (
+            IrDialect::Duckdb,
+            "json_extract_string(",
+            "'$.price.amount'",
+            "'$.amount'",
+        ),
+    ];
+    for (dialect, function, mixed_path, direct_path) in cases {
+        let parsed = parse_to_ssa(
+            "SELECT amount, direct_amount FROM invoice",
+            IrDialect::Sqlite,
+            dialect,
+            Some(&ctx),
+        )
+        .unwrap_or_else(|error| panic!("lower {:?}: {error}", dialect));
+        dendro_ir::verify(&parsed.module)
+            .unwrap_or_else(|errors| panic!("verify {:?}: {errors:?}", dialect));
+        let sql = parsed.emit_sql().expect("emit composite sql");
+        assert!(sql.contains(function), "{:?} sql: {sql}", dialect);
+        assert!(sql.contains(mixed_path), "{:?} sql: {sql}", dialect);
+        assert!(sql.contains(direct_path), "{:?} sql: {sql}", dialect);
+    }
+    let _ = fs::remove_dir_all(dir);
+}

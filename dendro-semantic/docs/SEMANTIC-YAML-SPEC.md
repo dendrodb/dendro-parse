@@ -79,6 +79,7 @@ derived:
 | `coalesce` | `args` >=1 个同类型非 collection 表达式（`null`/unknown 可混合） | 推断类型 |
 | `cast` | `{op, args: [expr], type: "<逻辑类型>"}`，显式目标类型（类型名仅安全字符/空格/括号/逗号） | 按目标类型粗分类 |
 | `json_get` | `{op, args: [document_expr, {op: literal, value: "<dot path>"}]}`；路径为受限点分标识符或数组下标（1..=256、<=32 段） | unknown（写入非布尔字段需显式 `cast`） |
+| `member` | `{op, args: [field_expr], member: "<struct member>"}`；字段类型必须是已声明 `form: struct` 的 Type，成员必须存在（当前不支持嵌套 struct 成员） | 按成员声明类型粗分类 |
 | `count` | `{op, input: <collection>}`，仅 view 字段；可编译但当前标量 lowering 尚未展开 collection，引用时 fail-closed | 数值 |
 | `collection` | `{op, ref: "<collection>"}`，仅 aggregate 目标 view 的字段内作为 `count.input` | collection |
 
@@ -318,8 +319,9 @@ annotations: {}                    # 可选
 - 同一 target + scope `(dialect, deployment, tenant)` 不能重复定义；
 - 解析时精确 dialect 优先，否则 wildcard scope；多候选/无候选 fail-closed；
 - 当前 lowering 支持 physical column 映射、`column + jsonPath` 标量提取以及标量
-  `expr` 展开（算术/比较/逻辑/字符串函数/coalesce/cast/json_get/嵌套派生引用）为
-  `dendro-ir` 标准表达式 op；`std.json_get` 按目标方言发射
+  `expr` 展开（算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/嵌套派生
+  引用）为 `dendro-ir` 标准表达式 op；`member` 与 `json_get` 合并为一次 JSON 路径
+  提取，`std.json_get` 按目标方言发射
   PG `CAST(... AS jsonb) #>> '{a,b}'`、SQLite `json_extract(..., '$.a.b')`、
   MySQL `JSON_UNQUOTE(JSON_EXTRACT(..., '$.a.b'))`、
   DuckDB `json_extract_string(..., '$.a.b')`；View 的 `count/collection` 聚合展开
@@ -367,7 +369,16 @@ variants: []                       # enum 必须非空
 ```
 
 - `form` 默认 `scalar`；`struct` 需非空 `fields` 且成员 id 唯一；`enum` 需非空
-  `variants`；成员类型非空。
+  `variants` 且唯一；成员类型非空；
+- 仅 `struct` 可声明 `fields`，仅 `enum` 可声明 `variants`，`scalar` 两者均不可声明；
+- 字段 `type` 必须是内置逻辑类型（`boolean/integer/decimal(p,s)/string(n)/text/uuid/
+  date/time/timestamp/json/.../enum(...)`，参数形式严格校验）、已声明 Type ID，或
+  `type:<id>` 显式引用；未知类型名报错 `semantic_type`；
+- Type 成员之间的引用必须解析且不得形成环（循环引用报 `semantic_type`）；
+- 复合 Type 字段的物理展开由 Binding 负责：可绑定 JSON 列或 `column + jsonPath`
+  子对象，再通过 `{op: member, args:[{op: field, ref: ...}], member: "amount"}`
+  读取成员；lowering 将成员访问合并为一次 JSON 路径提取（存在 JSON 前缀时拼接为
+  `price.amount`）并为标量结果；多列物理展开仍属后续扩展。
 
 ## 10. 编译与发布语义
 
@@ -463,7 +474,8 @@ dendro-semantic schema [--json]
 ## 12. 后续规范扩展项
 
 - View `count/collection` 聚合（子集合计数/展开）的通用关系计划 lowering；
-- 复合类型/字段组、复杂 JSON key 路径、扩展表 join 的通用关系计划 lowers；
+- 复合类型（多列/多表物理展开、嵌套 struct 成员）、复杂 JSON key 路径、扩展表 join
+  的通用关系计划 lowers；
 - Extension `fieldPolicies` 权限执行/行过滤下推；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；

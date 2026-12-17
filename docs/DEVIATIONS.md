@@ -661,6 +661,9 @@
     扩展内嵌 `policies` 需目标 `fieldPolicies` 且仅限本扩展字段/effect deny、
     View/Aggregate 扩展）、Binding（target/scope/字段覆盖/写计划）与 Policy，计算
     SHA-256 内容寻址 `snapshot_id`/`content_hash`。
+  - 复合类型/字段组：Type 内置类型清单/参数/引用/环校验；复合字段可经 Binding JSON
+    列或 `column + jsonPath` 存储，`member` 表达式验证并合并 JSON 路径 lowering；
+    嵌套 struct 与多列物理展开仍 fail-closed/后续。
   - 索引 provenance：`resolve_index_hints(snapshot, dialect, MetadataSnapshot)` 通过
     binding 映射 hint 字段到物理列，报告匹配物理索引的 origin/definition/sources/
     validity/readiness/predicate/columns，逻辑 `unique` hint 只有被 valid+ready 非
@@ -692,11 +695,12 @@
   `semantic.snapshot_id/object_id/object_kind/binding_id/versioning/field.*` IR 属性；
   后处理 pass 将 `std.field` 映射到绑定物理列并记录 `semantic.field_id` /
   `semantic.physical_column`；派生字段、Binding `expr` 与 `column + jsonPath` 字段
-  展开为标准 IR 表达式 op（算术/比较/逻辑/字符串函数/coalesce/cast/json_get/嵌套
-  派生引用），`std.json_get` 按输出方言发射（PG `#>>`、SQLite/MySQL/DuckDB JSON
-  extract）；生成 op 插入在消费者之前以保持 SSA dominance；缺失值来源或未实现的
-  `count/collection` 聚合显式失败关闭；无 provider 时保持原行为。语义实体存在但缺
-  当前 dialect 绑定时 `resolve_relation` 报错，不静默回退为未解析表名。
+  展开为标准 IR 表达式 op（算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/
+  嵌套派生引用），`member` 合并前缀 JSON 路径；`std.json_get` 按输出方言发射
+  （PG `#>>`、SQLite/MySQL/DuckDB JSON extract）；生成 op 插入在消费者之前以保持
+  SSA dominance；缺失值来源或未实现的 `count/collection` 聚合显式失败关闭；无
+  provider 时保持原行为。语义实体存在但缺当前 dialect 绑定时 `resolve_relation`
+  报错，不静默回退为未解析表名。
 - 测试：`dendro-semantic/tests/semantic.rs`（目录编译/解析/扩展冲突/版本继承/
   publish plan/幂等 DB 同步/扩展 Aggregate+View/写计划校验/表达式 schema·作用域·
   类型·环校验）；`tests/semantic_resolution.rs`（SQLite/PG/MySQL 语义回退、列映射、

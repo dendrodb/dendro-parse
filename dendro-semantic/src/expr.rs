@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dendro_ir::semantic::{
     BindingDef, PolicyDef, SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef,
+    SemanticTypeForm,
 };
 use serde_json::{Map, Value};
 
@@ -309,6 +310,26 @@ fn validate_shape(
             validate_child(&args[0])?;
             let target = require_str(obj, "type", source, what, op)?;
             validate_cast_type_name(target, source, what)?;
+            Ok(Shape::Value)
+        }
+        "member" => {
+            check_keys(obj, &["op", "args", "member"], source, what, op)?;
+            let args = require_args(obj, source, what, op)?;
+            check_arity(args, op, "1", source, what)?;
+            validate_child(&args[0])?;
+            let member = require_str(obj, "member", source, what, op)?;
+            let mut chars = member.chars();
+            let first = chars.next().expect("non-empty member");
+            if !(first.is_ascii_alphabetic() || first == '_')
+                || !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                return Err(err(
+                    source,
+                    format!(
+                        "{what}: `member` name `{member}` must be a single identifier"
+                    ),
+                ));
+            }
             Ok(Shape::Value)
         }
         "json_get" => {
@@ -704,13 +725,13 @@ fn collection_exists(snapshot: &SemanticCatalogSnapshot, aggregate_id: &str, nam
         .any(|member| member.collection.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(name)))
 }
 
-fn lookup_field_type(
-    snapshot: &SemanticCatalogSnapshot,
+fn lookup_field_def<'a>(
+    snapshot: &'a SemanticCatalogSnapshot,
     scope: &ExprScope,
     reference: &str,
     source: &str,
     what: &str,
-) -> SemanticResult<ExprType> {
+) -> SemanticResult<&'a SemanticFieldDef> {
     let (kind, owner, field_name) = parse_field_ref(reference, source, what)?;
     let field = match kind {
         "entity" => {
@@ -777,7 +798,19 @@ fn lookup_field_type(
             ))
         }
     };
-    Ok(classify_field(field))
+    Ok(field)
+}
+
+fn lookup_field_type(
+    snapshot: &SemanticCatalogSnapshot,
+    scope: &ExprScope,
+    reference: &str,
+    source: &str,
+    what: &str,
+) -> SemanticResult<ExprType> {
+    Ok(classify_field(lookup_field_def(
+        snapshot, scope, reference, source, what,
+    )?))
 }
 
 fn validate_against_scope(
@@ -953,6 +986,72 @@ fn validate_against_scope(
                 }
             }
             Ok(result)
+        }
+        "member" => {
+            let args = require_args(obj, source, what, op)?;
+            let member = require_str(obj, "member", source, what, op)?;
+            let Some(arg_obj) = args[0].as_object() else {
+                return Err(err(
+                    source,
+                    format!("{what}: `member` requires a field expression operand"),
+                ));
+            };
+            if arg_obj.get("op").and_then(Value::as_str) != Some("field") {
+                return Err(err(
+                    source,
+                    format!("{what}: `member` requires a field expression operand"),
+                ));
+            }
+            let reference = require_str(arg_obj, "ref", source, what, "field")?;
+            let field = lookup_field_def(snapshot, scope, reference, source, what)?;
+            let type_name = field.type_name.trim();
+            let type_id = type_name.strip_prefix("type:").unwrap_or(type_name);
+            let Some(type_def) = snapshot.types.get(type_id) else {
+                return Err(err(
+                    source,
+                    format!(
+                        "{what}: `member` field `{reference}` type `{}` is not a declared composite Type",
+                        field.type_name
+                    ),
+                ));
+            };
+            if type_def.form != SemanticTypeForm::Struct {
+                return Err(err(
+                    source,
+                    format!(
+                        "{what}: `member` field `{reference}` type `{type_id}` is not a struct Type"
+                    ),
+                ));
+            }
+            let Some(member_field) = type_def
+                .fields
+                .iter()
+                .find(|candidate| candidate.id.eq_ignore_ascii_case(member))
+            else {
+                return Err(err(
+                    source,
+                    format!(
+                        "{what}: composite type `{type_id}` has no member `{member}`"
+                    ),
+                ));
+            };
+            let member_type_name = member_field.type_name.trim();
+            let member_type_id = member_type_name
+                .strip_prefix("type:")
+                .unwrap_or(member_type_name);
+            if snapshot
+                .types
+                .get(member_type_id)
+                .is_some_and(|nested| nested.form == SemanticTypeForm::Struct)
+            {
+                return Err(err(
+                    source,
+                    format!(
+                        "{what}: nested composite member `{type_id}.{member}` is not supported yet"
+                    ),
+                ));
+            }
+            Ok(classify_type_name(member_type_name))
         }
         "json_get" => {
             let args = require_args(obj, source, what, op)?;
