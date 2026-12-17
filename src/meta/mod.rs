@@ -10,6 +10,8 @@
 //! - [`introspect`]：**无 IO** 的查询构造 + 行解码 → `TableDef`（连接由调用方执行）。
 //! - [`unified`]：PG / MySQL / SQLite / DuckDB 统一元数据内省（表结构、索引、
 //!   约束、触发器、统计）→ `dendro_ir::meta::MetadataSnapshot`。
+//! - 可观测数据契约 `dendro_ir::observe`（`ObservabilityProvider` / `RewriteContext`）
+//!   供改写与自适应优化读取运行时观测；本模块做统一再导出。
 
 pub mod composite;
 #[cfg(feature = "meta-file")]
@@ -27,4 +29,9 @@ pub use introspect::{
 pub use unified::{
     decode_snapshot, introspection_queries, introspect, IntrospectRequest, MetadataExecutor,
     MetadataQuery, MetadataQueryKind, MetadataResultSet,
+};
+pub use dendro_ir::feedback::{FeedbackKey, FeedbackObservation, StatsFreshness};
+pub use dendro_ir::observe::{
+    ExecutionProfile, IndexObservation, InMemoryObservability, ObservabilityCapabilities,
+    ObservabilityProvider, OperatorStats, QueryObservation, RelationObservation, RewriteContext,
 };

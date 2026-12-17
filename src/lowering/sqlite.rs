@@ -52,6 +52,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use dendro_ir::meta::{MetaProvider, TableName};
+use dendro_ir::observe::RewriteContext;
 use dendro_ir::{Attr, BlockId, Module, Type, ValueId};
 use crate::dialect::slt;
 use crate::dialect::slt::ast::{
@@ -101,12 +102,22 @@ pub fn parse_sqlite_to_ssa_with_meta(
     sql: &str,
     meta: &dyn MetaProvider,
 ) -> Result<(Module, ValueId), String> {
-    lower_sqlite(sql, Some(meta))
+    let context = RewriteContext::new(meta);
+    lower_sqlite(sql, Some(&context))
+}
+
+/// 改写上下文版本：语义改写使用 `ctx.meta`，代价/自适应改写可通过
+/// `ctx.observability` 读取运行时观测（EXPLAIN/反馈/运行统计/能力/设置）。
+pub fn parse_sqlite_to_ssa_with_context(
+    sql: &str,
+    context: &RewriteContext<'_>,
+) -> Result<(Module, ValueId), String> {
+    lower_sqlite(sql, Some(context))
 }
 
 fn lower_sqlite(
     sql: &str,
-    meta: Option<&dyn MetaProvider>,
+    context: Option<&RewriteContext<'_>>,
 ) -> Result<(Module, ValueId), String> {
     let (batch, comments) = slt::parse_with_trivia(sql).map_err(|err| {
         // sltAST has no `GROUP BY ALL` node: the grammar rejects it before
@@ -150,7 +161,7 @@ fn lower_sqlite(
 
     let mut module = Module::new();
     let (_func, block) = module.add_function("query", Vec::new(), plan_type());
-    let root = lower_select(&mut module, block, select, meta)?;
+    let root = lower_select(&mut module, block, select, context)?;
     let root = wrap_root_comments(&mut module, block, sql, &comments, root)?;
     module.add_op(
         block,
@@ -222,7 +233,7 @@ fn lower_select(
     module: &mut Module,
     block: BlockId,
     select: &Select,
-    meta: Option<&dyn MetaProvider>,
+    context: Option<&RewriteContext<'_>>,
 ) -> Result<ValueId, String> {
     reject_unsupported_clauses(select)?;
 
@@ -240,7 +251,7 @@ fn lower_select(
         for cte in &with.ctes {
             let region = module.add_region();
             let body_block = module.add_block(region, func, Vec::new());
-            let plan = lower_select(module, body_block, &cte.select, meta)?;
+            let plan = lower_select(module, body_block, &cte.select, context)?;
             module.add_op(
                 body_block,
                 "std.return",
@@ -266,7 +277,7 @@ fn lower_select(
         }
         let mut inner = select.clone();
         inner.with = None;
-        return lower_select(module, block, &inner, meta);
+        return lower_select(module, block, &inner, context);
     }
 
     // 复合 SELECT（UNION/EXCEPT/INTERSECT）：prior 是左侧，当前节点是右侧；
@@ -278,8 +289,8 @@ fn lower_select(
         body.order_by = None;
         body.limit = None;
         body.offset = None;
-        let right = lower_select(module, block, &body, meta)?;
-        let left = lower_select(module, block, prior, meta)?;
+        let right = lower_select(module, block, &body, context)?;
+        let left = lower_select(module, block, prior, context)?;
         let (op_name, all) = match op {
             CompoundOp::Union => ("union", false),
             CompoundOp::UnionAll => ("union", true),
@@ -295,7 +306,7 @@ fn lower_select(
 
     let mut input = match &select.from {
         None => add_plan_op(module, block, "std.values", Vec::new(), Attrs::new()),
-        Some(src) if left_join_eliminable(select, src, meta) => {
+        Some(src) if left_join_eliminable(select, src, context) => {
             // 右表按唯一键至多匹配一行且其列在连接外未被引用：LEFT JOIN 可删。
             lower_scan(module, block, &src.items[0])?
         }
@@ -368,8 +379,8 @@ fn lower_select(
     // 元数据驱动：若单表来源且某唯一键/PK 已被投影覆盖，则行本就唯一，
     // DISTINCT 可安全消除（未知/连接/表达式形态一律保留）。
     if select.distinct == Some(true) {
-        let redundant = match meta {
-            Some(meta) => distinct_redundant(select, wildcard, meta),
+        let redundant = match context {
+            Some(context) => distinct_redundant(select, wildcard, context),
             None => false,
         };
         if !redundant {
@@ -1011,11 +1022,12 @@ fn simplify_always_true(e: &mut Expr) -> bool {
 fn left_join_eliminable(
     select: &Select,
     src: &SrcList,
-    meta: Option<&dyn MetaProvider>,
+    context: Option<&RewriteContext<'_>>,
 ) -> bool {
-    let Some(meta) = meta else {
+    let Some(context) = context else {
         return false;
     };
+    let meta = context.meta;
     if src.items.len() != 2 {
         return false;
     }
@@ -1175,7 +1187,12 @@ fn expr_references(e: &Expr, right: &str, right_cols: &[String]) -> bool {
 }
 
 /// 单表来源、且投影包含某唯一键（主键或唯一索引）全部列 → 行已唯一。
-fn distinct_redundant(select: &Select, wildcard: bool, meta: &dyn MetaProvider) -> bool {
+fn distinct_redundant(
+    select: &Select,
+    wildcard: bool,
+    context: &RewriteContext<'_>,
+) -> bool {
+    let meta = context.meta;
     let Some(from) = &select.from else {
         return false;
     };

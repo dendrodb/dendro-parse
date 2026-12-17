@@ -116,3 +116,24 @@ let mut exec = |q: &MetadataQuery| -> Result<MetadataResultSet, MetaError> {
 let snapshot = dendro_parse::meta::introspect(&mut exec, &req)?;
 let catalog = InMemoryMetadataCatalog::from_snapshot(snapshot);
 ```
+
+### 运行时观测 `ObservabilityProvider`（供改写/自适应优化）
+
+元数据描述“应该是什么”，运行时观测描述“实际发生了什么”。`dendro_ir::observe`
+定义 `ObservabilityProvider` 与 `InMemoryObservability`，并在 `dendro_parse::meta`
+统一再导出：
+
+- `ObservabilityCapabilities`：说明可观测范围（`execution_profiles`、`query_feedback`、
+  `runtime_relation_stats`、`runtime_index_stats`、`explain_estimates`、
+  `explain_analyze`、`server_settings`、`server_version`），`false` 表示不可观测而非为空；
+- `RelationObservation` / `IndexObservation`：运行统计（活/死行、DML、顺序/索引扫描、
+  索引扫描与 tuple 读写、last analyze、`StatsFreshness`、大小等）；
+- `QueryObservation` + `ExecutionProfile` + `FeedbackObservation`：估计 vs 实际行数/代价/
+  耗时、算子画像、计划 hash、SQL 归一化指纹、EWMA 基数偏差反馈；
+- `settings()`：改写合法性/发射相关服务器与会话设置。
+
+`RewriteContext { meta: &dyn MetaProvider, observability: Option<&dyn ObservabilityProvider> }`
+把两套 provider 一起交给 lowering/改写入口：
+`parse_sqlite_to_ssa_with_context(sql, &ctx)`；原有 `parse_sqlite_to_ssa_with_meta` 保持兼容。
+语义改写（唯一键覆盖/LEFT JOIN 消除）只依赖 `meta`；代价/自适应改写（如外部提供
+EXPLAIN/反馈/运行统计时）从同一上下文读取 `ctx.observability`。

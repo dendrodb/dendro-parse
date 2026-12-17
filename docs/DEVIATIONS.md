@@ -127,6 +127,13 @@
   `ColumnStatisticsDialectAttrs`（`Pg*Attrs`/`Mysql*Attrs`/`Sqlite*Attrs`/`Duckdb*Attrs`
   + `Other{namespace,attrs}` 逃生门）；decoder 已把原 `options`/`extra` 字符串键全部
   迁移到类型化方言属性，`options`/`extra` 仅留作未知扩展。
+- 运行时观测接口（改写/自适应优化）：`dendro_ir::observe` 新增
+  `ObservabilityProvider`（`ObservabilityCapabilities`、`RelationObservation`、
+  `IndexObservation`、`QueryObservation`、`ExecutionProfile`、`FeedbackObservation`、
+  `settings`）与参考实现 `InMemoryObservability`，`feedback` 暴露 `FeedbackObservation`/迭代；
+  `RewriteContext` 组合 `MetaProvider` + 可选 `ObservabilityProvider`，SQLite lowering
+  提供 `parse_sqlite_to_ssa_with_context`；`dendro_parse::meta` 统一再导出。
+  语义改写仍只用 `meta`，运行时观测留给代价/自适应改写，不改变既有输出。
 
 ## D-14 元数据驱动改写（第一规则：唯一键覆盖 → DISTINCT 消除）
 
