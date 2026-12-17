@@ -23,10 +23,19 @@ use std::collections::{BTreeMap, HashMap};
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::{
-    ColumnMetadata, ConstraintKind, ConstraintMetadata, ForeignKeyMetadata, IdentityGeneration,
-    IdentitySpec, IndexColumnMetadata, IndexMetadata, IndexMethod, MetaError, MetaResult,
-    MetadataSnapshot, Nullable, NullsOrder, ObjectName, RelationKind, RelationMeta,
-    RelationMetadata, RelationStatistics, SchemaMeta, SortOrder, TriggerMetadata,
+    ColumnDialectAttrs, ColumnMetadata, ColumnStatisticsDialectAttrs, ConstraintDialectAttrs,
+    ConstraintKind, ConstraintMetadata, DuckdbColumnAttrs, DuckdbConstraintAttrs,
+    DuckdbIndexAttrs, DuckdbRelationAttrs, DuckdbRelationStatsAttrs, DuckdbSchemaAttrs,
+    ForeignKeyMetadata,
+    IdentityGeneration, IdentitySpec, IndexColumnMetadata, IndexDialectAttrs, IndexMetadata,
+    IndexMethod, MetaError, MetaResult, MetadataSnapshot, MysqlColumnAttrs, MysqlColumnStatsAttrs,
+    MysqlConstraintAttrs, MysqlIndexAttrs, MysqlRelationAttrs, MysqlTriggerAttrs, Nullable,
+    NullsOrder, ObjectName, PgColumnAttrs, PgColumnStatsAttrs,
+    PgConstraintAttrs, PgIndexAttrs, PgRelationAttrs, PgRelationStatsAttrs, PgTriggerAttrs,
+    RelationDialectAttrs, RelationKind, RelationMeta, RelationMetadata, RelationStatistics,
+    RelationStatisticsDialectAttrs, SchemaDialectAttrs, SchemaMeta, SortOrder, SqliteColumnAttrs,
+    SqliteConstraintAttrs, SqliteIndexAttrs, SqliteRelationAttrs, SqliteRelationStatsAttrs,
+    SqliteSchemaAttrs, SqliteStat1Entry, TriggerDialectAttrs, TriggerMetadata,
 };
 
 use super::introspect::{index_method, parse_sql_type, IntrospectDialect};
@@ -673,7 +682,7 @@ fn mysql_queries(request: &IntrospectRequest<'_>) -> Vec<MetadataQuery> {
              kcu.REFERENCED_TABLE_NAME AS ref_table_name, \
              kcu.REFERENCED_COLUMN_NAME AS ref_column_name, \
              rc.UPDATE_RULE AS on_update, rc.DELETE_RULE AS on_delete, \
-             cc.CHECK_CLAUSE AS check_clause \
+             rc.MATCH_OPTION AS match_option, cc.CHECK_CLAUSE AS check_clause \
              FROM information_schema.TABLE_CONSTRAINTS tc \
              LEFT JOIN information_schema.KEY_COLUMN_USAGE kcu \
                ON kcu.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA \
@@ -1175,6 +1184,26 @@ fn push_unique(list: &mut Vec<String>, value: String) {
     }
 }
 
+fn mysql_relation_attrs(rel: &mut RelationMeta) -> &mut MysqlRelationAttrs {
+    if !matches!(rel.dialect, Some(RelationDialectAttrs::Mysql(_))) {
+        rel.dialect = Some(RelationDialectAttrs::Mysql(MysqlRelationAttrs::default()));
+    }
+    match &mut rel.dialect {
+        Some(RelationDialectAttrs::Mysql(attrs)) => attrs,
+        _ => unreachable!("mysql dialect attrs just ensured"),
+    }
+}
+
+fn sqlite_relation_attrs(rel: &mut RelationMeta) -> &mut SqliteRelationAttrs {
+    if !matches!(rel.dialect, Some(RelationDialectAttrs::Sqlite(_))) {
+        rel.dialect = Some(RelationDialectAttrs::Sqlite(SqliteRelationAttrs::default()));
+    }
+    match &mut rel.dialect {
+        Some(RelationDialectAttrs::Sqlite(attrs)) => attrs,
+        _ => unreachable!("sqlite dialect attrs just ensured"),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // PostgreSQL decoding
 // ---------------------------------------------------------------------------
@@ -1232,16 +1261,12 @@ fn decode_pg(
             rel.relation.page_count = rs.u64(row, "page_count");
             rel.relation.persistence = rs.nonempty(row, "persistence");
             rel.relation.tablespace = rs.nonempty(row, "tablespace");
-            for key in ["reloptions", "replica_identity"] {
-                if let Some(v) = rs.nonempty(row, key) {
-                    rel.options.insert(key.into(), v);
-                }
-            }
-            for key in ["is_partition", "row_security_enabled"] {
-                if let Some(v) = rs.boolish(row, key) {
-                    rel.options.insert(key.into(), v.to_string());
-                }
-            }
+            rel.relation.dialect = Some(RelationDialectAttrs::Pg(PgRelationAttrs {
+                reloptions: rs.nonempty(row, "reloptions"),
+                replica_identity: rs.nonempty(row, "replica_identity"),
+                is_partition: rs.boolish(row, "is_partition"),
+                row_security_enabled: rs.boolish(row, "row_security_enabled"),
+            }));
             set_source(rel, Dialect::Pg);
         }
     }
@@ -1289,13 +1314,16 @@ fn decode_pg(
                 }),
                 _ => None,
             };
-            let mut extra = BTreeMap::new();
-            if !generated_kind.is_empty() {
-                extra.insert("generated_kind".into(), generated_kind);
-            }
-            if !identity_kind.is_empty() {
-                extra.insert("identity_kind".into(), identity_kind.clone());
-            }
+            let dialect = if !generated_kind.is_empty() || !identity_kind.is_empty() {
+                Some(ColumnDialectAttrs::Pg(PgColumnAttrs {
+                    attgenerated_code: (!generated_kind.is_empty())
+                        .then(|| generated_kind.clone()),
+                    attidentity_code: (!identity_kind.is_empty())
+                        .then(|| identity_kind.clone()),
+                }))
+            } else {
+                None
+            };
             let col = ColumnMetadata {
                 name: column,
                 ordinal: rs.u64(row, "ordinal").unwrap_or(0) as u32,
@@ -1316,7 +1344,8 @@ fn decode_pg(
                 comment: rs.nonempty(row, "comment"),
                 hidden: false,
                 primary_key: false,
-                extra,
+                dialect,
+                extra: BTreeMap::new(),
             };
             let rel = &mut snapshot.relations[idx];
             if rel
@@ -1370,13 +1399,7 @@ fn decode_pg(
                 } else {
                     None
                 };
-                let mut options = BTreeMap::new();
-                if let Some(def) = &definition {
-                    options.insert("definition".into(), def.clone());
-                }
-                if let Some(m) = rs.nonempty(row, "match_type") {
-                    options.insert("match_type".into(), m);
-                }
+                let match_type = rs.nonempty(row, "match_type");
                 let pos = snapshot.relations[idx].constraints.len();
                 snapshot.relations[idx]
                     .constraints
@@ -1391,7 +1414,11 @@ fn decode_pg(
                         enforced: Some(true),
                         validated: rs.boolish(row, "is_validated"),
                         comment: rs.nonempty(row, "comment"),
-                        options,
+                        dialect: Some(ConstraintDialectAttrs::Pg(PgConstraintAttrs {
+                            definition,
+                            match_type,
+                        })),
+                        options: BTreeMap::new(),
                     });
                 by_key.insert(key, pos);
                 pos
@@ -1482,13 +1509,6 @@ fn decode_pg(
                 pos
             } else {
                 let key_count = rs.u64(row, "key_count").unwrap_or(0) as u32;
-                let mut options = BTreeMap::new();
-                options.insert("key_count".into(), key_count.to_string());
-                for key in ["is_clustered", "is_replident"] {
-                    if let Some(v) = rs.boolish(row, key) {
-                        options.insert(key.into(), v.to_string());
-                    }
-                }
                 let relation_name = snapshot.relations[idx].relation.name.clone();
                 let pos = snapshot.relations[idx].indexes.len();
                 snapshot.relations[idx].indexes.push(IndexMetadata {
@@ -1506,17 +1526,18 @@ fn decode_pg(
                     ready: rs.boolish(row, "is_ready").unwrap_or(true),
                     origin: None,
                     definition: rs.nonempty(row, "index_def"),
-                    options,
+                    dialect: Some(IndexDialectAttrs::Pg(PgIndexAttrs {
+                        key_count: Some(key_count),
+                        is_clustered: rs.boolish(row, "is_clustered"),
+                        is_replident: rs.boolish(row, "is_replident"),
+                    })),
+                    options: BTreeMap::new(),
                 });
                 by_key.insert(key, pos);
                 pos
             };
             let key_ordinal = rs.u64(row, "key_ordinal").unwrap_or(0) as u32;
-            let key_count = snapshot.relations[idx].indexes[pos]
-                .options
-                .get("key_count")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(0);
+            let key_count = rs.u64(row, "key_count").unwrap_or(0) as u32;
             let included = key_count > 0 && key_ordinal > key_count;
             let column = rs.nonempty(row, "column_name");
             let expression = rs.nonempty(row, "key_expression");
@@ -1576,6 +1597,9 @@ fn decode_pg(
                 definition: rs.nonempty(row, "trigger_def").unwrap_or_default(),
                 enabled: rs.boolish(row, "enabled"),
                 comment: rs.nonempty(row, "comment"),
+                dialect: Some(TriggerDialectAttrs::Pg(PgTriggerAttrs {
+                    enabled_code: rs.nonempty(row, "enabled_code"),
+                })),
                 options: BTreeMap::new(),
             });
         }
@@ -1606,10 +1630,17 @@ fn decode_pg(
                 stats.page_count = Some(p);
                 rel.relation.page_count = Some(p);
             }
+            stats.dialect = Some(RelationStatisticsDialectAttrs::Pg(PgRelationStatsAttrs {
+                last_autoanalyze: rs.nonempty(row, "last_autoanalyze"),
+            }));
             if let Some(t) = rs.nonempty(row, "last_analyzed") {
                 stats.last_analyzed = Some(t);
             }
             if let Some(col) = rs.nonempty(row, "column_name") {
+                let n_distinct_raw = rs.nonempty(row, "n_distinct");
+                let most_common_vals = rs.list(row, "most_common_vals");
+                let most_common_freqs = rs.list(row, "most_common_freqs");
+                let histogram_bounds = rs.list(row, "histogram_bounds");
                 let cs = stats.columns.entry(col).or_default();
                 cs.null_fraction = rs.f64(row, "null_frac");
                 cs.average_width = rs.u64(row, "avg_width").map(|v| v as u32);
@@ -1621,18 +1652,18 @@ fn decode_pg(
                         cs.distinct_count = Some(((rows_n as f64) * n.abs()).round() as u64);
                     }
                 }
-                for key in ["most_common_vals", "most_common_freqs", "histogram_bounds"] {
-                    if let Some(value) = rs.nonempty(row, key) {
-                        cs.extra.insert(key.to_string(), value);
-                    }
+                if let (Some(min), Some(max)) =
+                    (histogram_bounds.first(), histogram_bounds.last())
+                {
+                    cs.min_value = Some(min.clone());
+                    cs.max_value = Some(max.clone());
                 }
-                if let Some(bounds) = cs.extra.get("histogram_bounds") {
-                    let list = parse_text_list(bounds);
-                    if let (Some(min), Some(max)) = (list.first(), list.last()) {
-                        cs.min_value = Some(min.clone());
-                        cs.max_value = Some(max.clone());
-                    }
-                }
+                cs.dialect = Some(ColumnStatisticsDialectAttrs::Pg(PgColumnStatsAttrs {
+                    n_distinct_raw,
+                    most_common_vals,
+                    most_common_freqs,
+                    histogram_bounds,
+                }));
             }
         }
     }
@@ -1698,32 +1729,19 @@ fn decode_mysql(
             if size > 0 {
                 rel.relation.size_bytes = Some(size);
             }
-            if let Some(v) = rs.nonempty(row, "engine") {
-                rel.options.insert("engine".into(), v);
-            }
-            if let Some(v) = rs.nonempty(row, "data_free") {
-                rel.options.insert("data_free".into(), v);
-            }
-            if let Some(v) = rs.nonempty(row, "table_collation") {
-                rel.options.insert("table_collation".into(), v);
-            }
-            if let Some(v) = rs.nonempty(row, "created_at") {
-                rel.options.insert("created_at".into(), v);
-            }
-            if let Some(v) = rs.nonempty(row, "updated_at") {
-                rel.options.insert("updated_at".into(), v);
-            }
-            for key in [
-                "version",
-                "row_format",
-                "auto_increment",
-                "checksum",
-                "create_options",
-            ] {
-                if let Some(v) = rs.nonempty(row, key) {
-                    rel.options.insert(key.into(), v);
-                }
-            }
+            rel.relation.dialect = Some(RelationDialectAttrs::Mysql(MysqlRelationAttrs {
+                engine: rs.nonempty(row, "engine"),
+                row_format: rs.nonempty(row, "row_format"),
+                auto_increment: rs.u64(row, "auto_increment"),
+                version: rs.u64(row, "version"),
+                checksum: rs.u64(row, "checksum"),
+                create_options: rs.nonempty(row, "create_options"),
+                table_collation: rs.nonempty(row, "table_collation"),
+                data_free: rs.u64(row, "data_free"),
+                created_at: rs.nonempty(row, "created_at"),
+                updated_at: rs.nonempty(row, "updated_at"),
+                ..Default::default()
+            }));
             set_source(rel, Dialect::Mysql);
         }
     }
@@ -1743,11 +1761,11 @@ fn decode_mysql(
             };
             let rel = &mut snapshot.relations[idx];
             rel.relation.view_definition = rs.nonempty(row, "view_definition");
-            for key in ["check_option", "is_updatable", "definer", "security_type"] {
-                if let Some(v) = rs.nonempty(row, key) {
-                    rel.options.insert(key.into(), v);
-                }
-            }
+            let attrs = mysql_relation_attrs(&mut rel.relation);
+            attrs.view_check_option = rs.nonempty(row, "check_option");
+            attrs.view_is_updatable = rs.nonempty(row, "is_updatable");
+            attrs.view_definer = rs.nonempty(row, "definer");
+            attrs.view_security_type = rs.nonempty(row, "security_type");
         }
     }
 
@@ -1773,21 +1791,16 @@ fn decode_mysql(
             let gen_expr = rs.nonempty(row, "generation_expression");
             let generated = extra_lower.contains("generated") || gen_expr.is_some();
             let auto_increment = extra_lower.contains("auto_increment");
-            let mut extra = BTreeMap::new();
-            if !extra_text.is_empty() {
-                extra.insert("extra".into(), extra_text);
-            }
-            for key in [
-                "data_type",
-                "column_key",
-                "numeric_precision",
-                "numeric_scale",
-                "character_max_length",
-            ] {
-                if let Some(v) = rs.nonempty(row, key) {
-                    extra.insert(key.into(), v);
-                }
-            }
+            let data_type = rs.nonempty(row, "data_type");
+            let column_key = rs.nonempty(row, "column_key");
+            let dialect = Some(ColumnDialectAttrs::Mysql(MysqlColumnAttrs {
+                data_type,
+                column_key: column_key.clone(),
+                extra: (!extra_text.is_empty()).then_some(extra_text),
+                numeric_precision: rs.u64(row, "numeric_precision"),
+                numeric_scale: rs.i64(row, "numeric_scale"),
+                character_max_length: rs.u64(row, "character_max_length"),
+            }));
             let col = ColumnMetadata {
                 name,
                 ordinal: rs.u64(row, "ordinal").unwrap_or(0) as u32,
@@ -1807,10 +1820,11 @@ fn decode_mysql(
                 charset: rs.nonempty(row, "charset_name"),
                 comment: rs.nonempty(row, "comment"),
                 hidden: false,
-                primary_key: rs
-                    .nonempty(row, "column_key")
+                primary_key: column_key
+                    .as_deref()
                     .is_some_and(|k| k.eq_ignore_ascii_case("PRI")),
-                extra,
+                dialect,
+                extra: BTreeMap::new(),
             };
             let rel = &mut snapshot.relations[idx];
             if rel
@@ -1869,6 +1883,9 @@ fn decode_mysql(
                         enforced: rs.boolish(row, "enforced"),
                         validated: rs.boolish(row, "enforced"),
                         comment: None,
+                        dialect: Some(ConstraintDialectAttrs::Mysql(MysqlConstraintAttrs {
+                            enforced_raw: rs.nonempty(row, "enforced"),
+                        })),
                         options: BTreeMap::new(),
                     });
                 by_key.insert(key, position);
@@ -1925,6 +1942,9 @@ fn decode_mysql(
                 if let Some(col) = rs.nonempty(row, "ref_column_name") {
                     push_unique(&mut fk.referenced_columns, col);
                 }
+                if let Some(v) = rs.nonempty(row, "match_option") {
+                    fk.match_type = Some(v);
+                }
                 if let Some(v) = rs.nonempty(row, "on_update") {
                     fk.on_update = dendro_ir::meta::ReferentialAction::from_name(&v);
                 }
@@ -1956,10 +1976,6 @@ fn decode_mysql(
             let pos = if let Some(pos) = by_key.get(&key).copied() {
                 pos
             } else {
-                let mut options = BTreeMap::new();
-                if let Some(v) = rs.nonempty(row, "is_visible") {
-                    options.insert("is_visible".into(), v);
-                }
                 let relation_name = snapshot.relations[idx].relation.name.clone();
                 let pos = snapshot.relations[idx].indexes.len();
                 snapshot.relations[idx].indexes.push(IndexMetadata {
@@ -1977,7 +1993,12 @@ fn decode_mysql(
                     ready: true,
                     origin: None,
                     definition: None,
-                    options,
+                    dialect: Some(IndexDialectAttrs::Mysql(MysqlIndexAttrs {
+                        is_visible: rs.boolish(row, "is_visible"),
+                        cardinality: rs.u64(row, "cardinality"),
+                        nullable: rs.boolish(row, "nullable"),
+                    })),
+                    options: BTreeMap::new(),
                 });
                 by_key.insert(key, pos);
                 pos
@@ -2024,13 +2045,6 @@ fn decode_mysql(
             ) else {
                 continue;
             };
-            let mut options = BTreeMap::new();
-            if let Some(v) = rs.nonempty(row, "orientation") {
-                options.insert("orientation".into(), v);
-            }
-            if let Some(v) = rs.nonempty(row, "ordinal") {
-                options.insert("ordinal".into(), v);
-            }
             let relation_name = snapshot.relations[idx].relation.name.clone();
             snapshot.relations[idx].triggers.push(TriggerMetadata {
                 name,
@@ -2040,7 +2054,11 @@ fn decode_mysql(
                 definition: rs.nonempty(row, "definition").unwrap_or_default(),
                 enabled: None,
                 comment: None,
-                options,
+                dialect: Some(TriggerDialectAttrs::Mysql(MysqlTriggerAttrs {
+                    orientation: rs.nonempty(row, "orientation"),
+                    action_order: rs.u64(row, "ordinal"),
+                })),
+                options: BTreeMap::new(),
             });
         }
     }
@@ -2066,9 +2084,10 @@ fn decode_mysql(
                 .statistics
                 .get_or_insert_with(RelationStatistics::default);
             let cs = stats.columns.entry(col).or_default();
-            if let Some(hist) = rs.nonempty(row, "histogram_json") {
-                cs.extra.insert("histogram".into(), hist);
-            }
+            cs.dialect =
+                Some(ColumnStatisticsDialectAttrs::Mysql(MysqlColumnStatsAttrs {
+                    histogram_json: rs.nonempty(row, "histogram_json"),
+                }));
         }
     }
     Ok(())
@@ -2104,17 +2123,15 @@ fn decode_duckdb(
             let Some(name) = rs.nonempty(row, "schema_name") else {
                 continue;
             };
-            let mut options = BTreeMap::new();
-            if let Some(sql) = rs.nonempty(row, "schema_sql") {
-                options.insert("sql".into(), sql);
-            }
             snapshot.schemas.push(SchemaMeta {
                 catalog: rs.nonempty(row, "catalog_name"),
                 is_system: rs.boolish(row, "is_system").unwrap_or(false)
                     || name.eq_ignore_ascii_case("information_schema")
                     || name.eq_ignore_ascii_case("pg_catalog"),
                 name,
-                options,
+                dialect: Some(SchemaDialectAttrs::Duckdb(DuckdbSchemaAttrs {
+                    sql: rs.nonempty(row, "schema_sql"),
+                })),
                 ..Default::default()
             });
         }
@@ -2143,15 +2160,16 @@ fn decode_duckdb(
                 kind.clone(),
             );
             let rel = &mut snapshot.relations[idx];
-            if let Some(sql) = rs.nonempty(row, "create_sql") {
+            let sql = rs.nonempty(row, "create_sql");
+            if let Some(sql) = &sql {
                 if matches!(kind, RelationKind::View) {
-                    rel.relation.view_definition = extract_view_select(&sql).or(Some(sql.clone()));
+                    rel.relation.view_definition = extract_view_select(sql).or(Some(sql.clone()));
                 }
-                rel.options.insert("sql".into(), sql);
             }
-            if let Some(internal) = rs.boolish(row, "internal") {
-                rel.options.insert("internal".into(), internal.to_string());
-            }
+            rel.relation.dialect = Some(RelationDialectAttrs::Duckdb(DuckdbRelationAttrs {
+                sql,
+                internal: rs.boolish(row, "internal"),
+            }));
             set_source(rel, Dialect::Duckdb);
         }
     }
@@ -2173,10 +2191,9 @@ fn decode_duckdb(
                 continue;
             };
             let raw_type = rs.text(row, "raw_type").unwrap_or_default();
-            let mut extra = BTreeMap::new();
-            if let Some(v) = rs.nonempty(row, "internal") {
-                extra.insert("internal".into(), v);
-            }
+            let dialect = Some(ColumnDialectAttrs::Duckdb(DuckdbColumnAttrs {
+                internal: rs.boolish(row, "internal"),
+            }));
             let col = ColumnMetadata {
                 name,
                 ordinal: rs.u64(row, "ordinal").unwrap_or(0) as u32,
@@ -2197,7 +2214,8 @@ fn decode_duckdb(
                 comment: rs.nonempty(row, "comment"),
                 hidden: false,
                 primary_key: false,
-                extra,
+                dialect,
+                extra: BTreeMap::new(),
             };
             let rel = &mut snapshot.relations[idx];
             if rel
@@ -2265,13 +2283,11 @@ fn decode_duckdb(
                         enforced: Some(true),
                         validated: Some(true),
                         comment: None,
-                        options: {
-                            let mut o = BTreeMap::new();
-                            if !con_text.is_empty() {
-                                o.insert("constraint_text".into(), con_text.clone());
-                            }
-                            o
-                        },
+                        dialect: Some(ConstraintDialectAttrs::Duckdb(DuckdbConstraintAttrs {
+                            constraint_index: rs.u64(row, "constraint_index"),
+                            constraint_text: (!con_text.is_empty()).then(|| con_text.clone()),
+                        })),
+                        options: BTreeMap::new(),
                     });
                 by_key.insert(key, position);
                 position
@@ -2403,6 +2419,12 @@ fn decode_duckdb(
                 ready: true,
                 origin: None,
                 definition: sql,
+                dialect: Some(IndexDialectAttrs::Duckdb(DuckdbIndexAttrs {
+                    database_oid: rs.u64(row, "database_oid"),
+                    schema_oid: rs.u64(row, "schema_oid"),
+                    table_oid: rs.u64(row, "table_oid"),
+                    index_oid: rs.u64(row, "index_oid"),
+                })),
                 options: BTreeMap::new(),
             });
         }
@@ -2425,6 +2447,11 @@ fn decode_duckdb(
             let stats = rel
                 .statistics
                 .get_or_insert_with(RelationStatistics::default);
+            stats.dialect = Some(RelationStatisticsDialectAttrs::Duckdb(
+                DuckdbRelationStatsAttrs {
+                    estimated_size: rs.u64(row, "estimated_size"),
+                },
+            ));
             if let Some(rows) = rs
                 .u64(row, "row_count")
                 .or_else(|| rs.u64(row, "estimated_size"))
@@ -2657,14 +2684,12 @@ fn decode_sqlite(
                 .and_then(|c| rs.rows.get(row).and_then(|r| r.get(c)))
                 .and_then(|v| v.as_deref())
             {
-                let mut options = BTreeMap::new();
-                if let Some(file) = rs.nonempty(row, "file") {
-                    options.insert("file".into(), file);
-                }
                 snapshot.schemas.push(SchemaMeta {
                     name: name.to_string(),
                     is_system: name == "temp",
-                    options,
+                    dialect: Some(SchemaDialectAttrs::Sqlite(SqliteSchemaAttrs {
+                        file: rs.nonempty(row, "file"),
+                    })),
                     ..Default::default()
                 });
             }
@@ -2685,9 +2710,11 @@ fn decode_sqlite(
             if kind == RelationKind::View {
                 rel.relation.view_definition = sql.clone();
             }
-            if let Some(sql) = sql {
-                rel.options.insert("sql".into(), sql);
-            }
+            rel.relation.dialect = Some(RelationDialectAttrs::Sqlite(SqliteRelationAttrs {
+                sql,
+                without_rowid: None,
+                strict: None,
+            }));
             set_source(rel, Dialect::Sqlite);
         }
     }
@@ -2715,9 +2742,10 @@ fn decode_sqlite(
             let hidden = rs.i64(row, "hidden").unwrap_or(0);
             let generated = hidden == 2 || hidden == 3;
             let pk = rs.i64(row, "pk").unwrap_or(0);
-            let mut extra = BTreeMap::new();
-            extra.insert("hidden".into(), hidden.to_string());
-            extra.insert("pk".into(), pk.to_string());
+            let dialect = Some(ColumnDialectAttrs::Sqlite(SqliteColumnAttrs {
+                hidden_code: Some(hidden),
+                pk_position: Some(pk),
+            }));
             let col = ColumnMetadata {
                 name,
                 ordinal: rs.u64(row, "cid").unwrap_or(0) as u32,
@@ -2738,7 +2766,8 @@ fn decode_sqlite(
                 comment: None,
                 hidden: hidden == 1,
                 primary_key: pk > 0,
-                extra,
+                dialect,
+                extra: BTreeMap::new(),
             };
             let rel = &mut snapshot.relations[idx];
             if rel
@@ -2755,7 +2784,11 @@ fn decode_sqlite(
     // Enrich from CREATE TABLE DDL now that columns are known (constraints,
     // collation, generated expressions, autoincrement, check expressions).
     for rel in &mut snapshot.relations {
-        if let Some(sql) = rel.options.get("sql").cloned() {
+        let sql = match &rel.relation.dialect {
+            Some(RelationDialectAttrs::Sqlite(attrs)) => attrs.sql.clone(),
+            _ => None,
+        };
+        if let Some(sql) = sql {
             enrich_sqlite_ddl(rel, &sql);
         }
     }
@@ -2772,11 +2805,11 @@ fn decode_sqlite(
                 .iter()
                 .filter(|c| c.primary_key)
                 .map(|c| {
-                    let order = c
-                        .extra
-                        .get("pk")
-                        .and_then(|v| v.parse::<i64>().ok())
-                        .unwrap_or(c.ordinal as i64 + 1);
+                    let order = match &c.dialect {
+                        Some(ColumnDialectAttrs::Sqlite(attrs)) => attrs.pk_position,
+                        _ => None,
+                    }
+                    .unwrap_or(c.ordinal as i64 + 1);
                     (order, c.name.clone())
                 })
                 .collect();
@@ -2793,6 +2826,7 @@ fn decode_sqlite(
                     enforced: Some(true),
                     validated: Some(true),
                     comment: None,
+                    dialect: None,
                     options: BTreeMap::new(),
                 });
             }
@@ -2955,6 +2989,10 @@ fn decode_sqlite(
                 ready: true,
                 origin: Some(origin),
                 definition: sql,
+                dialect: Some(IndexDialectAttrs::Sqlite(SqliteIndexAttrs {
+                    seq: rs.u64(row, "seq"),
+                    partial: Some(partial),
+                })),
                 options: BTreeMap::new(),
             });
             if is_unique_constraint && !constraint_columns.is_empty() {
@@ -2976,6 +3014,7 @@ fn decode_sqlite(
                             enforced: Some(true),
                             validated: Some(true),
                             comment: None,
+                            dialect: None,
                             options: BTreeMap::new(),
                         });
                 }
@@ -3008,6 +3047,7 @@ fn decode_sqlite(
                 definition: rs.nonempty(row, "sql").unwrap_or_default(),
                 enabled: None,
                 comment: None,
+                dialect: None,
                 options: BTreeMap::new(),
             });
         }
@@ -3039,10 +3079,16 @@ fn decode_sqlite(
                     stats.row_count.get_or_insert(rows);
                     rel.relation.row_count_estimate.get_or_insert(rows);
                 }
-                if let Some(idx_name) = rs.nonempty(row, "idx") {
-                    stats.extra.insert(format!("sqlite_stat1:{idx_name}"), raw);
-                } else {
-                    stats.extra.insert("sqlite_stat1".into(), raw);
+                let dialect = stats
+                    .dialect
+                    .get_or_insert_with(|| {
+                        RelationStatisticsDialectAttrs::Sqlite(SqliteRelationStatsAttrs::default())
+                    });
+                if let RelationStatisticsDialectAttrs::Sqlite(attrs) = dialect {
+                    attrs.sqlite_stat1.push(SqliteStat1Entry {
+                        index: rs.nonempty(row, "idx"),
+                        stat: raw,
+                    });
                 }
             }
         }
@@ -3069,6 +3115,7 @@ fn defer_sqlite_foreign_keys(
                 continue;
             };
             let id = rs.nonempty(row, "id").unwrap_or_else(|| "0".into());
+            let pragma_id = id.parse::<i64>().ok();
             let key = (idx, id);
             let pos = if let Some(pos) = groups.get(&key).copied() {
                 pos
@@ -3103,6 +3150,9 @@ fn defer_sqlite_foreign_keys(
                         enforced: Some(true),
                         validated: Some(true),
                         comment: None,
+                        dialect: Some(ConstraintDialectAttrs::Sqlite(SqliteConstraintAttrs {
+                            pragma_id,
+                        })),
                         options: BTreeMap::new(),
                     });
                 groups.insert(key, pos);
@@ -3189,11 +3239,12 @@ fn enrich_sqlite_ddl(rel: &mut RelationMetadata, sql: &str) {
         if !create.name.text.eq_ignore_ascii_case(&rel.relation.name.name) {
             continue;
         }
+        let attrs = sqlite_relation_attrs(&mut rel.relation);
         if create.without_rowid {
-            rel.options.insert("without_rowid".into(), "true".into());
+            attrs.without_rowid = Some(true);
         }
         if create.strict {
-            rel.options.insert("strict".into(), "true".into());
+            attrs.strict = Some(true);
         }
         for elem in &create.body {
             use crate::dialect::slt::ast::{
@@ -3237,6 +3288,7 @@ fn enrich_sqlite_ddl(rel: &mut RelationMetadata, sql: &str) {
                                         enforced: Some(true),
                                         validated: Some(true),
                                         comment: None,
+                                        dialect: None,
                                         options: BTreeMap::new(),
                                     });
                                 }
@@ -3263,6 +3315,7 @@ fn enrich_sqlite_ddl(rel: &mut RelationMetadata, sql: &str) {
                                         enforced: Some(true),
                                         validated: Some(true),
                                         comment: None,
+                                        dialect: None,
                                         options: BTreeMap::new(),
                                     });
                                 }
@@ -3290,6 +3343,7 @@ fn enrich_sqlite_ddl(rel: &mut RelationMetadata, sql: &str) {
                                 enforced: Some(true),
                                 validated: Some(true),
                                 comment: None,
+                                dialect: None,
                                 options: BTreeMap::new(),
                             });
                         }
@@ -3312,6 +3366,7 @@ fn enrich_sqlite_ddl(rel: &mut RelationMetadata, sql: &str) {
                                 enforced: Some(true),
                                 validated: Some(true),
                                 comment: None,
+                                dialect: None,
                                 options: BTreeMap::new(),
                             });
                         }
@@ -3339,6 +3394,7 @@ fn enrich_sqlite_ddl(rel: &mut RelationMetadata, sql: &str) {
                                 enforced: Some(true),
                                 validated: Some(true),
                                 comment: None,
+                                dialect: None,
                                 options: BTreeMap::new(),
                             });
                         }
@@ -3472,6 +3528,35 @@ mod tests {
         assert_eq!(stats.row_count, Some(1000));
         assert_eq!(stats.columns["id"].distinct_count, Some(1000));
         assert_eq!(stats.columns["id"].min_value.as_deref(), Some("1"));
+        assert!(matches!(
+            rel.relation.dialect,
+            Some(RelationDialectAttrs::Pg(_))
+        ));
+        assert!(matches!(
+            &rel.columns[0].dialect,
+            Some(ColumnDialectAttrs::Pg(attrs))
+                if attrs.attidentity_code.as_deref() == Some("d")
+        ));
+        assert!(matches!(
+            &rel.constraints[0].dialect,
+            Some(ConstraintDialectAttrs::Pg(attrs))
+                if attrs.definition.as_deref() == Some("PRIMARY KEY (id)")
+        ));
+        assert!(matches!(
+            &rel.indexes[0].dialect,
+            Some(IndexDialectAttrs::Pg(attrs)) if attrs.key_count == Some(1)
+        ));
+        let col_stats = match &stats.columns["id"].dialect {
+            Some(ColumnStatisticsDialectAttrs::Pg(attrs)) => attrs,
+            other => panic!("expected PG column stats attrs, got {other:?}"),
+        };
+        assert_eq!(col_stats.histogram_bounds, vec!["1", "1000"]);
+        assert!(matches!(
+            stats.dialect,
+            Some(RelationStatisticsDialectAttrs::Pg(_))
+        ));
+        assert!(rel.options.is_empty());
+        assert!(rel.columns[0].extra.is_empty());
     }
 
     #[test]
@@ -3579,9 +3664,32 @@ mod tests {
         assert_eq!(rel.indexes[1].columns[0].order, SortOrder::Desc);
         assert_eq!(rel.indexes[1].columns[0].prefix_length, Some(10));
         assert_eq!(
-            rel.statistics.as_ref().unwrap().columns["id"].extra["histogram"],
-            "{\"buckets\": []}"
+            rel.statistics.as_ref().unwrap().columns["id"].dialect,
+            Some(ColumnStatisticsDialectAttrs::Mysql(MysqlColumnStatsAttrs {
+                histogram_json: Some("{\"buckets\": []}".into())
+            }))
         );
+        assert!(matches!(
+            &rel.relation.dialect,
+            Some(RelationDialectAttrs::Mysql(_))
+        ));
+        assert!(matches!(
+            &rel.columns[0].dialect,
+            Some(ColumnDialectAttrs::Mysql(attrs))
+                if attrs.column_key.as_deref() == Some("PRI")
+                    && attrs.extra.as_deref() == Some("auto_increment")
+        ));
+        assert!(matches!(
+            &rel.constraints[0].dialect,
+            Some(ConstraintDialectAttrs::Mysql(attrs))
+                if attrs.enforced_raw.as_deref() == Some("YES")
+        ));
+        assert!(matches!(
+            &rel.indexes[0].dialect,
+            Some(IndexDialectAttrs::Mysql(attrs)) if attrs.is_visible == Some(true)
+        ));
+        assert!(rel.options.is_empty());
+        assert!(rel.columns[0].extra.is_empty());
     }
 
     #[test]
@@ -3665,6 +3773,30 @@ mod tests {
             .as_deref()
             .unwrap()
             .contains("SELECT"));
+        assert!(matches!(
+            &snap.schemas[0].dialect,
+            Some(SchemaDialectAttrs::Duckdb(_))
+        ));
+        assert!(matches!(
+            &orders.relation.dialect,
+            Some(RelationDialectAttrs::Duckdb(attrs))
+                if attrs.internal == Some(false) && attrs.sql.is_some()
+        ));
+        assert!(matches!(
+            &orders.columns[0].dialect,
+            Some(ColumnDialectAttrs::Duckdb(attrs)) if attrs.internal == Some(false)
+        ));
+        assert!(matches!(
+            &orders.constraints[0].dialect,
+            Some(ConstraintDialectAttrs::Duckdb(attrs))
+                if attrs.constraint_index == Some(0)
+        ));
+        assert!(matches!(
+            &orders.indexes[0].dialect,
+            Some(IndexDialectAttrs::Duckdb(_))
+        ));
+        assert!(orders.options.is_empty());
+        assert!(orders.columns[0].extra.is_empty());
     }
 
     #[test]
@@ -3702,7 +3834,7 @@ mod tests {
                 MetadataQueryKind::Constraints,
                 rs(
                     &["schema_name", "table_name", "id", "seq", "table", "from", "to", "on_update", "on_delete", "match"],
-                    vec![],
+                    vec![vec![Some("main"), Some("orders"), Some("7"), Some("0"), Some("customers"), Some("customer_id"), Some("id"), Some("CASCADE"), Some("SET NULL"), Some("NONE")]],
                 ),
             ),
             (
@@ -3759,7 +3891,54 @@ mod tests {
         assert_eq!(rel.indexes.len(), 1);
         assert_eq!(rel.indexes[0].columns[0].column.as_deref(), Some("name"));
         assert_eq!(rel.indexes[0].columns[0].collation.as_deref(), Some("NOCASE"));
-        assert_eq!(rel.statistics.as_ref().unwrap().row_count, Some(100));
+        let stats = rel.statistics.as_ref().unwrap();
+        assert_eq!(stats.row_count, Some(100));
+        assert!(matches!(
+            &snap.schemas[0].dialect,
+            Some(SchemaDialectAttrs::Sqlite(_))
+        ));
+        assert!(matches!(
+            &rel.relation.dialect,
+            Some(RelationDialectAttrs::Sqlite(attrs)) if attrs.sql.is_some()
+        ));
+        assert!(matches!(
+            &rel.columns[0].dialect,
+            Some(ColumnDialectAttrs::Sqlite(attrs))
+                if attrs.hidden_code == Some(0) && attrs.pk_position == Some(1)
+        ));
+        assert!(matches!(
+            &rel.indexes[0].dialect,
+            Some(IndexDialectAttrs::Sqlite(attrs))
+                if attrs.seq == Some(0) && attrs.partial == Some(false)
+        ));
+        assert!(matches!(
+            &stats.dialect,
+            Some(RelationStatisticsDialectAttrs::Sqlite(attrs))
+                if attrs.sqlite_stat1.len() == 1
+        ));
+        let fk_constraint = rel
+            .constraints
+            .iter()
+            .find(|c| matches!(c.kind, ConstraintKind::ForeignKey))
+            .unwrap();
+        assert!(matches!(
+            &fk_constraint.dialect,
+            Some(ConstraintDialectAttrs::Sqlite(attrs)) if attrs.pragma_id == Some(7)
+        ));
+        let fk = fk_constraint.referenced.as_ref().unwrap();
+        assert_eq!(fk.referenced_relation.name, "customers");
+        assert_eq!(fk.referenced_columns, vec!["id".to_string()]);
+        assert_eq!(
+            fk.on_update,
+            dendro_ir::meta::ReferentialAction::Cascade
+        );
+        assert_eq!(
+            fk.on_delete,
+            dendro_ir::meta::ReferentialAction::SetNull
+        );
+        assert!(rel.options.is_empty());
+        assert!(rel.columns[0].extra.is_empty());
+        assert!(stats.extra.is_empty());
     }
 
     #[test]

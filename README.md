@@ -79,6 +79,16 @@ opclass/collation/前缀/INCLUDE/partial predicate/表空间/有效性/DDL、触
 `MetadataProvider` 提供统一查询接口，`InMemoryMetadataCatalog` 为内存实现，并可通过
 `RelationMetadata::to_table_def` 桥接现有紧凑 `MetaProvider`/改写器。
 
+字段按 MLIR 风格分为**公共核心**与**方言扩展**：能跨方言对齐的语义（名称、类型、可空、
+约束、索引 key/order/include/predicate、统计数值等）留在核心字段；无法统一或为方言专有的
+属性落到实体上的类型化 `dialect`（`SchemaDialectAttrs` / `RelationDialectAttrs` /
+`ColumnDialectAttrs` / `IndexDialectAttrs` / `ConstraintDialectAttrs` /
+`TriggerDialectAttrs` / `RelationStatisticsDialectAttrs` / `ColumnStatisticsDialectAttrs`），
+如 PG `reloptions`/`indisclustered`/`attidentity_code`/`histogram_bounds`、MySQL
+`engine`/`row_format`/`column_key`/`histogram_json`、SQLite `without_rowid`/`strict`/
+`hidden_code`/`pragma_id`/`sqlite_stat1`、DuckDB `internal`/`constraint_text` 等；
+`options`/`extra` 仅保留为未知扩展的逃生门，不再承载已知属性。
+
 `dendro_parse::meta::unified` 提供四种方言共用的内省入口：
 
 - `IntrospectRequest { dialect, catalog, schema, relation }`；

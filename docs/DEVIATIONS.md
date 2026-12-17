@@ -121,6 +121,12 @@
   `MetadataQuery` 计划 → `MetadataExecutor` 执行 → `MetadataSnapshot` 解码链路
   （SQLite 动态按 relation 展开并解析 DDL，DuckDB 走 `duckdb_*()` 表函数；
   结果集统一为文本/NULL 行，避免绑定驱动值类型）。
+- 公共/方言分层（MLIR 式）：可对齐语义归一化到核心字段；方言专有属性进入类型化
+  `SchemaDialectAttrs`/`RelationDialectAttrs`/`ColumnDialectAttrs`/`IndexDialectAttrs`/
+  `ConstraintDialectAttrs`/`TriggerDialectAttrs`/`RelationStatisticsDialectAttrs`/
+  `ColumnStatisticsDialectAttrs`（`Pg*Attrs`/`Mysql*Attrs`/`Sqlite*Attrs`/`Duckdb*Attrs`
+  + `Other{namespace,attrs}` 逃生门）；decoder 已把原 `options`/`extra` 字符串键全部
+  迁移到类型化方言属性，`options`/`extra` 仅留作未知扩展。
 
 ## D-14 元数据驱动改写（第一规则：唯一键覆盖 → DISTINCT 消除）
 
