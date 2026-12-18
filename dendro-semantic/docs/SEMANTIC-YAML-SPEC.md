@@ -471,8 +471,9 @@ lane: semantic_filter            # 可选：semantic_filter（默认）| native_
   不合成语义写行过滤，并把 `pg.rls.*` provenance 复制到 `std.insert`/`std.update`/
   `std.delete`。缺少/不匹配/未覆盖 attestation 或非 PG 方言均显式 fail-closed；
   `SemanticDmlExecutor` 在执行前执行同样校验（参考内存执行器仍以语义条件防御性求值）；
-- Policy 不是物理 RLS/GRANT DDL；旧 pinned 快照不能绕过当前策略（provider 仅返回
-  当前快照附加的策略）；
+- Policy 声明本身不是物理 RLS/GRANT DDL，编译/发布/激活/sync 永不隐式执行 DDL；
+  `native_rls` 行策略的物理落地只经 §10.13 的显式 plan/render/execute 投影步骤；
+  旧 pinned 快照不能绕过当前策略（provider 仅返回当前快照附加的策略）；
 - Extension 内嵌的扩展字段策略（见 §6 `policies`）要求目标开启 `fieldPolicies`、
   只针对本 Extension 字段且 `effect: deny`，不会修改或放宽 base Policy；其运行时
   参与字段拒绝与行过滤，不允许 allow 放宽。
@@ -704,7 +705,7 @@ load .yaml/.yml/.json (sorted)
 - 支持嵌套在派生表达式/View/扩展字段/扩展表 join 与 JSON 路径字段上的引用；
 - 写入/DML policy 执行、字段脱敏/掩码（部分值可见）、数据库原生 RLS 车道矩阵与
   attestation/PG 下推闭环已按 §10.7–§10.10 实现；policy 审计矩阵与数据库侧原生
-  RLS 部署投影/DDL 仍属后续阶段。
+  RLS 显式部署投影/DDL 已按 §10.12–§10.13 实现。
 
 ### 10.5 事务化文件存储适配与多 scope 管理
 
@@ -922,6 +923,43 @@ FROM <semantic-object> [AS <alias>]
   [--attest-policy ID]... [--attest-relation R]... [--json]` 输出矩阵；存在
   fail-closed 条目时仍可输出 JSON/文本但进程非零退出（CI 门禁）。
 
+### 10.13 数据库原生 RLS 显式部署 DDL 投影
+
+- 该能力是显式、独立的部署步骤，绝不在编译、发布、激活、`sync` 或 `plan` 时隐式
+  执行任何 DDL；`Policy` 声明本身仍不修改业务表。
+- IR 结构化契约：`RlsDeploymentPlan { snapshot_id, dialect, tables, statements,
+  source_policy_ids }`、`RlsDeploymentTable { relation, enable_row_security,
+  force_row_security, policy_ids }`、`RlsDeploymentStatement { policy_name,
+  entity_id, relation, command, mode, roles, using_predicate, check_predicate,
+  source_policy_id }`，其中 `RlsDeploymentCommand` 为 `all|select|insert|update|
+  delete`，`RlsDeploymentMode` 为 `permissive|restrictive`。
+- `dendro_semantic::plan_rls_deployment(snapshot, dialect, RlsDeploymentOptions
+  { force_row_security })` 仅投影 `lane: native_rls` 的行策略（`semantic_filter`
+  与字段 mask 不进入 DDL）；仅支持 PostgreSQL，resource 必须是 entity 或 aggregate
+  root（view 目标、未知/无绑定实体、未知 action、缺失 condition 均以
+  `semantic_rls_deployment` fail-closed），默认 `force_row_security = true`。
+- 每个绑定物理 relation 生成一条 permissive baseline（`FOR ALL`、`USING (TRUE)`、
+  `WITH CHECK (TRUE)`、`TO PUBLIC`），随后每个 policy 生成 restrictive 语句：
+  `actions: [read]` → `FOR SELECT`（using；allow 原条件，deny 为 `NOT(条件)`）；
+  `actions: [write]` → `FOR INSERT`（仅 WITH CHECK）、`FOR UPDATE`（USING + WITH
+  CHECK）、`FOR DELETE`（仅 USING）；actions 为空或同时含 read+write → `FOR ALL`；
+  roles 为空映射 `PUBLIC`，否则按声明生成 PG role 列表；policy 名与角色均带内容
+  hash 或显式标识符并满足 PostgreSQL 63 字节上限。
+- `dendro_parse::render_rls_deployment_sql(&plan, &snapshot)` 校验 plan dialect 为
+  PG、snapshot id 匹配、表/语句/来源 policy 集合一致、policy 名全局唯一且合法、
+  USING/WITH CHECK 与 command 的合法组合（SELECT/DELETE 不得有 WITH CHECK、INSERT
+  不得有 USING、ALL/UPDATE 两者齐全）、引用 policy 必须位于 `native_rls` lane；随后
+  emit 幂等 DDL：`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`、可选
+  `ALTER TABLE ... FORCE ROW LEVEL SECURITY`、每条策略 `DROP POLICY IF EXISTS` +
+  `CREATE POLICY ... ON ... AS PERMISSIVE|RESTRICTIVE FOR ... TO ... USING (...)
+  WITH CHECK (...);`。语义条件经 IR lowering 复用字段物理映射/派生/JSON 路径解析为
+  PG predicate SQL；标识符按 PostgreSQL 规则双引号转义；不匹配/非法计划 fail-closed。
+- 执行契约：`dendro_semantic::execute_rls_deployment(executor, statements)` 仅通过
+  应用提供的 `SemanticSqlExecutor` 逐条执行非空 DDL（无 driver 依赖、不隐式连接/
+  事务），空语句 fail-closed；测试覆盖 `dendro-semantic/tests/rls_deployment.rs`、
+  `tests/rls_deployment.rs`、`spec/rls-deployment.allium` 与
+  `tests/spec_rls_deployment.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：
@@ -976,8 +1014,6 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 - 更复杂多对多关系结果的去重/聚合语义与大结果集下推优化（当前已支持多跳 Binding
   join 链、嵌套 aggregate collection 多跳 correlated count 与 View 多跳 LEFT JOIN
   展开）；
-- 数据库侧原生 RLS 部署投影/DDL（显式 attestation 门禁、PG SELECT/DML 下推、执行器
-  校验与 policy 审计矩阵已按 §10.10/§10.12 实现）；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；
 - 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前

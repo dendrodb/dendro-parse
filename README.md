@@ -235,7 +235,13 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   SQLite `||` 并带 `semantic.mask.*` provenance），WHERE/过滤谓词不脱敏；`native_rls`
   策略在 PG 输出且 `NativeRlsAttestation` 显式覆盖 policy/relation 时下推到数据库原生
   RLS（不生成语义 `std.filter`、记录 `pg.rls.*` provenance；混合语义策略仍生成过滤），
-  缺少/不匹配 attestation 或非 PG 方言 fail-closed。上下文解析统一通过
+  缺少/不匹配 attestation 或非 PG 方言 fail-closed；`plan_rls_deployment` 显式生成
+  结构化 PostgreSQL native RLS 部署计划（每个 relation 一条 permissive `TRUE`
+  baseline + restrictive read/write policy 语句），`render_rls_deployment_sql` 复用
+  语义条件 lowerer 渲染幂等 `ALTER TABLE ... ENABLE/FORCE ROW LEVEL SECURITY` /
+  `DROP POLICY IF EXISTS` / `CREATE POLICY` DDL，`execute_rls_deployment` 经
+  `SemanticSqlExecutor` 显式逐条执行；该投影绝不于 sync/activate 隐式触发，非 PG、
+  view 目标或非法计划 fail-closed。上下文解析统一通过
   方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 与
   `parse_oql_to_ssa(oql, output_dialect, context)` 调用（OQL 仅语义解析，复用同一
   postpass）；

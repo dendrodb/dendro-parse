@@ -3549,3 +3549,61 @@ mod tests {
         assert!(my_sql.contains("FROM orders AS sales_order"), "mysql: {my_sql}");
     }
 }
+
+/// Render one compiled semantic row-policy condition as PostgreSQL predicate
+/// SQL against the physical binding of `entity_id`.  Used by the explicit RLS
+/// deployment DDL projection, never by query lowering.
+pub(crate) fn render_semantic_condition_sql(
+    snapshot: &dendro_ir::semantic::SemanticCatalogSnapshot,
+    entity_id: &str,
+    dialect: Dialect,
+    expr: &dendro_ir::semantic::SemanticExpr,
+) -> Result<String, String> {
+    if dialect != Dialect::Pg {
+        return Err(format!(
+            "semantic RLS condition rendering is supported only for PostgreSQL, got {}",
+            dialect.name()
+        ));
+    }
+    let resolved = snapshot
+        .resolve_relation(entity_id, dialect)
+        .map_err(|error| format!("semantic RLS condition resolution for `{entity_id}`: {error}"))?
+        .ok_or_else(|| format!("semantic RLS target `{entity_id}` is not a known entity"))?;
+    if resolved.object_kind != SemanticObjectKind::Entity {
+        return Err(format!(
+            "semantic RLS condition target `{entity_id}` must be an entity, got {:?}",
+            resolved.object_kind
+        ));
+    }
+    let physical = physical_relation_string(&resolved.physical_relation);
+    let resolution = ResolvedScan {
+        table: physical,
+        alias: None,
+        logical_table: entity_id.to_string(),
+        semantic: Some(resolved),
+        statistics: None,
+    };
+    let mut ir = super::channel::IrLowerer::new(dialect, "rls_predicate");
+    let mut scan_attrs = BTreeMap::new();
+    resolution.write_attrs(&mut scan_attrs);
+    let input = ir.standard_plan("std.scan", Vec::new(), scan_attrs, None)?;
+    let mut scans = collect_semantic_scans(&ir.module)?;
+    let mut scan = scans
+        .pop()
+        .ok_or_else(|| "semantic RLS condition scan metadata missing".to_string())?;
+    scan.bypass_field_access = true;
+    scan.field_prefix.clear();
+    let mut visiting = BTreeSet::new();
+    let value = lower_semantic_expr_value(
+        &mut ir.module,
+        ir.block,
+        &scan,
+        input,
+        expr.value(),
+        &mut visiting,
+    )?;
+    if !matches!(ir.module.value_type(value), Type::Bool) {
+        return Err("semantic RLS condition must lower to a boolean predicate".to_string());
+    }
+    crate::emit_ir::render_expression_sql(&ir.module, value, dialect)
+}

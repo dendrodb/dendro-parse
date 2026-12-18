@@ -334,6 +334,15 @@ pub fn render_value(module: &Module, value: ValueId, dialect: Dialect) -> Result
     }
 }
 
+/// Render a scalar expression value as target-dialect SQL.
+pub fn render_expression_sql(
+    module: &Module,
+    value: ValueId,
+    dialect: Dialect,
+) -> Result<String, String> {
+    render_expr(module, value, dialect)
+}
+
 fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<String, String> {
     let op = op_of(module, value)?;
     match op.name.as_str() {

@@ -25,6 +25,7 @@ pub mod masking;
 pub mod meta_store;
 pub mod package;
 pub mod provider;
+pub mod rls_deployment;
 pub mod storage;
 
 pub use compat::{
@@ -48,6 +49,7 @@ pub use package::{
     ActionOutcome, PackageEvaluation, PackageRuntime, RuleEvaluation,
 };
 pub use provider::{InMemorySemanticProvider, PinnedSemanticProvider};
+pub use rls_deployment::{execute_rls_deployment, plan_rls_deployment, RlsDeploymentOptions};
 pub use storage::{
     SemanticStorageAdapter, SnapshotSummary, StorageActiveRecord, StorageSyncOutcome,
     SyncAuditEvent,

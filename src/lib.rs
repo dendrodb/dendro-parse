@@ -71,4 +71,6 @@ pub use span::Span;
 pub use trivia::{Comment, CommentKind};
 pub use dendro_ir::channel::Dialect as IrDialect;
 pub use lowering::{parse_oql_to_ssa, parse_to_ssa, ParsedOql, ParsedSsa};
+pub mod rls_projection;
+pub use rls_projection::{render_rls_deployment_sql, RlsDeploymentSql};
 pub use restore::{parse_ir, E2eStrategy, ParsedIr};

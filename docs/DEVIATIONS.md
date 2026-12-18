@@ -681,7 +681,8 @@
     扩展嵌入 deny policy、derived/嵌套引用与 wildcard 均 fail-closed）与行过滤
     condition 下推（allow→条件、deny→NOT(条件)、多条件 AND，合成为 `std.filter` 并
     替换 scan 使用保持 SSA dominance；支持 join/derived/JSON 字段条件）；read 投影
-    `mask` 脱敏、DML/写入策略与原生 RLS attestation/PG 下推闭环见后续切片。
+    `mask` 脱敏、DML/写入策略、原生 RLS attestation/PG 下推与显式 RLS 部署 DDL
+    投影分别见 §10.7–§10.13 与后续条目。
   - 索引 provenance：`resolve_index_hints(snapshot, dialect, MetadataSnapshot)` 通过
     binding 映射 hint 字段到物理列，报告匹配物理索引的 origin/definition/sources/
     validity/readiness/predicate/columns，逻辑 `unique` hint 只有被 valid+ready 非
@@ -834,6 +835,25 @@
     `(SELECT COUNT(*) FROM hop0 JOIN hop1 ON ... WHERE root keys)`；新增
     `tests/multihop_join_aggregate.rs`、`spec/join-multihop.allium` 与
     `tests/spec_join_multihop.rs`。
+  - 数据库原生 RLS 显式部署 DDL 投影：IR 新增 `RlsDeploymentPlan`/
+    `RlsDeploymentTable`/`RlsDeploymentStatement`/`RlsDeploymentCommand`/
+    `RlsDeploymentMode` 结构化契约及 `spec/semantic.allium` 规则；
+    `dendro-semantic` 新增 `snapshot_id`、per relation permissive baseline、
+    restrictive read/write policy 语句与显式 `SemanticSqlExecutor` 执行入口；
+    `dendro-semantic/src/rls_deployment.rs` 提供
+    `plan_rls_deployment(snapshot, dialect, RlsDeploymentOptions)` 与
+    `execute_rls_deployment`：仅 PG、仅 `lane: native_rls` entity/aggregate root
+    row policy，read→SELECT、write→INSERT/UPDATE/DELETE、空/双 action→ALL，
+    roles 为空→PUBLIC，deny 条件包 `NOT`，默认 `force_row_security=true`，默认
+    `semantic_filter` 与 mask 不进入 DDL；非 PG/view 目标/未知资源/无 condition
+    均 `semantic_rls_deployment` fail-closed；编译/发布/激活/sync 不隐式执行 DDL。
+    `dendro-parse` 新增 `render_rls_deployment_sql(plan, snapshot)`：校验 snapshot
+    id/唯一 policy 名/63 字节 PG 标识符/USING-WITH CHECK 与 command 组合/source
+    policy lane/表-语句一致性，经语义条件 lowerer 映射物理列/派生/JSON 路径后渲染
+    幂等 `ALTER TABLE ... ENABLE/FORCE ROW LEVEL SECURITY`、`DROP POLICY IF EXISTS`、
+    `CREATE POLICY ... AS ... FOR ... TO ... USING/WITH CHECK`；新增
+    `tests/rls_deployment.rs`、`dendro-semantic/tests/rls_deployment.rs`、
+    `spec/rls-deployment.allium` 与 `tests/spec_rls_deployment.rs`。
   - BO View draft / 聚合实例事务：`dendro-semantic/src/draft.rs` 提供
     `DraftManager` 与 `CommittedAggregateRecord`：`begin_aggregate_draft` 固定单
     聚合实例（aggregate/root key/snapshot/revision/member_entities）并拒绝同实例并发
@@ -921,7 +941,11 @@
   fail-closed）、`dendro-semantic/tests/masking.rs`（值脱敏/运行时 provenance/draft
   与 committed BO View 脱敏隔离）、`tests/semantic_native_rls.rs`（PG attestation
   SELECT/DML 下推、语义过滤器混合、无/错/空 attestation 与非 PG 方言 fail-closed）、
-  `dendro-semantic/tests/native_rls.rs`（执行器 attestation 门禁与语义防御性求值）；
+  `dendro-semantic/tests/native_rls.rs`（执行器 attestation 门禁与语义防御性求值）、
+  `tests/rls_deployment.rs`（RLS 部署 plan/render/执行契约、物理列映射、roles/
+  PUBLIC、标识符转义与非 PG/不匹配/非法计划 fail-closed）、
+  `dendro-semantic/tests/rls_deployment.rs`（planner 结构化语句/baseline/action
+  展开、非 PG/view fail-closed、显式执行契约）；
   `tests/view_collection_expansion.rs`（collection 展开、多列 join、chained LEFT JOIN、
   count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
   collection/Policy 复用与错误诊断）、`tests/composite_json_paths.rs`（复合多列/嵌套
@@ -936,5 +960,6 @@
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
   `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.5 文件存储事务协议、§10.10
-  字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵与 §11 CLI）；
+  字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵、§10.13 RLS 显式部署
+  DDL 投影与 §11 CLI）；
   ID/字段名上限收敛为 128 与 meta schema `VARCHAR(128)` 对齐。

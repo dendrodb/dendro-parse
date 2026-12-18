@@ -1,0 +1,89 @@
+-- allium: 3
+-- rls-deployment.allium
+--
+-- Contract for explicit PostgreSQL native RLS deployment DDL projection:
+-- structured plan, parser rendering and explicit execution boundary.
+
+value RlsDeploymentCommand { kind: all | select | insert | update | delete }
+
+value RlsDeploymentMode { kind: permissive | restrictive }
+
+entity RlsDeploymentStatementContract {
+    policy_name: String
+    entity_id: String
+    relation: String
+    command: RlsDeploymentCommand
+    mode: RlsDeploymentMode
+    roles: List<String>
+    has_using: Boolean
+    has_check: Boolean
+    source_policy_id: String?
+}
+
+entity RlsDeploymentTableContract {
+    relation: String
+    enable_row_security: Boolean
+    force_row_security: Boolean
+    policy_count: Integer
+}
+
+entity RlsDeploymentPlanContract {
+    snapshot_id: String
+    dialect: String
+    table_count: Integer
+    baseline_count: Integer
+    statement_count: Integer
+    source_policy_count: Integer
+}
+
+entity RlsDeploymentDdlContract {
+    snapshot_id: String
+    dialect: String
+    statement_count: Integer
+    idempotent: Boolean
+    explicit: Boolean
+}
+
+rule RlsDeploymentStatementClausesMatchCommand {
+    when: statement: RlsDeploymentStatementContract.created
+    ensures: statement.policy_name != "" and statement.entity_id != "" and
+        statement.relation != "" and
+        (statement.command = all or statement.command = select or
+         statement.command = insert or statement.command = update or
+         statement.command = delete) and
+        (statement.mode = permissive or statement.mode = restrictive) and
+        statement.roles.count >= 0 and
+        (statement.source_policy_id = null or statement.source_policy_id != "") and
+        (statement.command = all implies
+            (statement.has_using = true and statement.has_check = true)) and
+        ((statement.command = select or statement.command = delete) implies
+            (statement.has_using = true and statement.has_check = false)) and
+        (statement.command = insert implies
+            (statement.has_using = false and statement.has_check = true)) and
+        (statement.command = update implies
+            (statement.has_using = true and statement.has_check = true))
+}
+
+rule RlsDeploymentTableEnablementIsConsistent {
+    when: table: RlsDeploymentTableContract.created
+    ensures: table.relation != "" and
+        (table.enable_row_security = true or table.enable_row_security = false) and
+        (table.force_row_security = true or table.force_row_security = false) and
+        (table.force_row_security = false or table.enable_row_security = true) and
+        table.policy_count >= 0
+}
+
+rule RlsDeploymentPlanHasPermissiveBaselinePerTable {
+    when: plan: RlsDeploymentPlanContract.created
+    ensures: plan.snapshot_id != "" and plan.dialect = "pg" and
+        plan.table_count >= 0 and plan.baseline_count = plan.table_count and
+        plan.statement_count >= plan.baseline_count and
+        plan.source_policy_count >= 0
+}
+
+rule RlsDeploymentDdlIsExplicitPostgresProjection {
+    when: ddl: RlsDeploymentDdlContract.created
+    ensures: ddl.snapshot_id != "" and ddl.dialect = "pg" and
+        ddl.statement_count >= 0 and ddl.idempotent = true and
+        ddl.explicit = true
+}
