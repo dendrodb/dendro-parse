@@ -3187,6 +3187,300 @@ fn validate_views(snapshot: &SemanticCatalogSnapshot, sources: &BTreeMap<String,
     Ok(())
 }
 
+fn resolve_binding_write_field(
+    raw: &str,
+    kind: &str,
+    target_id: &str,
+    lookup: &BTreeMap<String, String>,
+    source: &str,
+    what: &str,
+) -> SemanticResult<String> {
+    let field_name = if let Some((owner, field)) = raw.split_once('#') {
+        let expected = format!("{kind}:{target_id}");
+        if owner != expected && !owner.starts_with("extension:") {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "{what}: field reference `{raw}` targets `{owner}`, expected `{expected}`"
+                ),
+            ));
+        }
+        field
+    } else {
+        raw
+    };
+    lookup
+        .get(&field_name.to_ascii_lowercase())
+        .cloned()
+        .ok_or_else(|| {
+            err(
+                source,
+                "semantic_binding",
+                format!("{what}: unknown field `{raw}`"),
+            )
+        })
+}
+
+fn binding_write_field_relation(
+    binding: &BindingDef,
+    field_id: &str,
+    field_info: &BTreeMap<String, SemanticFieldDef>,
+    source: &str,
+    what: &str,
+) -> SemanticResult<String> {
+    let field = field_info.get(field_id).ok_or_else(|| {
+        err(
+            source,
+            "semantic_binding",
+            format!("{what}: unknown field `{field_id}`"),
+        )
+    })?;
+    if field.derived.is_some() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("{what}: field `{field_id}` is derived and cannot be written or used as a key"),
+        ));
+    }
+    let mapping = binding.fields.get(field_id).ok_or_else(|| {
+        err(
+            source,
+            "semantic_binding",
+            format!("{what}: field `{field_id}` has no binding mapping"),
+        )
+    })?;
+    if mapping.expr.is_some() || mapping.json_path.is_some() || !mapping.members.is_empty() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!(
+                "{what}: field `{field_id}` must use a direct physical column mapping in a write plan"
+            ),
+        ));
+    }
+    let column = mapping.column.as_deref().unwrap_or("").trim();
+    if column.is_empty() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("{what}: field `{field_id}` has no physical column for write plan"),
+        ));
+    }
+    if let Some(join_id) = &mapping.join {
+        let join = binding.joins.get(join_id).ok_or_else(|| {
+            err(
+                source,
+                "semantic_binding",
+                format!("{what}: field `{field_id}` references unknown join `{join_id}`"),
+            )
+        })?;
+        return Ok(join.relation.trim().to_string());
+    }
+    Ok(binding.relation.trim().to_string())
+}
+
+fn canonicalize_write_field_list(
+    raw: &[String],
+    kind: &str,
+    target_id: &str,
+    binding: &BindingDef,
+    target_relation: &str,
+    field_info: &BTreeMap<String, SemanticFieldDef>,
+    lookup: &BTreeMap<String, String>,
+    source: &str,
+    what: &str,
+    writable_required: bool,
+) -> SemanticResult<Vec<String>> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut seen = BTreeSet::new();
+    for name in raw {
+        let field_id = resolve_binding_write_field(name, kind, target_id, lookup, source, what)?;
+        if !seen.insert(field_id.clone()) {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("{what}: field `{field_id}` is repeated through aliases"),
+            ));
+        }
+        let relation = binding_write_field_relation(binding, &field_id, field_info, source, what)?;
+        if relation != target_relation {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "{what}: field `{field_id}` maps to relation `{relation}`, not step relation `{target_relation}`"
+                ),
+            ));
+        }
+        let field = field_info.get(&field_id).expect("field validated");
+        if writable_required && !field.writable {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("{what}: field `{field_id}` is not writable"),
+            ));
+        }
+        out.push(field_id);
+    }
+    Ok(out)
+}
+
+fn canonicalize_binding_write_plan(
+    binding: &BindingDef,
+    kind: &str,
+    target_id: &str,
+    field_info: &BTreeMap<String, SemanticFieldDef>,
+    lookup: &BTreeMap<String, String>,
+    source: &str,
+    binding_id: &str,
+) -> SemanticResult<BindingWritePlan> {
+    let mut steps = Vec::with_capacity(binding.write.as_ref().map_or(0, |plan| plan.steps.len()));
+    let base_relation = binding.relation.trim().to_string();
+    let allowed_relations: BTreeSet<String> = std::iter::once(base_relation.clone())
+        .chain(binding.joins.values().map(|join| join.relation.trim().to_string()))
+        .collect();
+    let Some(plan) = binding.write.as_ref() else {
+        return Ok(BindingWritePlan { steps });
+    };
+    for (index, step) in plan.steps.iter().enumerate() {
+        let what = format!("binding `{binding_id}` write step {index}");
+        let target_relation = step
+            .relation
+            .as_deref()
+            .map(str::trim)
+            .filter(|relation| !relation.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| base_relation.clone());
+        if !allowed_relations.contains(&target_relation) {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "{what}: relation `{target_relation}` is not the binding relation or a declared join relation"
+                ),
+            ));
+        }
+        let keys = canonicalize_write_field_list(
+            &step.keys,
+            kind,
+            target_id,
+            binding,
+            &target_relation,
+            field_info,
+            lookup,
+            source,
+            &what,
+            matches!(step.op, BindingWriteOp::Upsert | BindingWriteOp::Merge),
+        )?;
+        let conflict_keys = if step.conflict_keys.is_empty()
+            && matches!(step.op, BindingWriteOp::Upsert | BindingWriteOp::Merge)
+        {
+            keys.clone()
+        } else {
+            canonicalize_write_field_list(
+                &step.conflict_keys,
+                kind,
+                target_id,
+                binding,
+                &target_relation,
+                field_info,
+                lookup,
+                source,
+                &what,
+                matches!(step.op, BindingWriteOp::Upsert | BindingWriteOp::Merge),
+            )?
+        };
+        let assignments = canonicalize_write_field_list(
+            &step.assignments,
+            kind,
+            target_id,
+            binding,
+            &target_relation,
+            field_info,
+            lookup,
+            source,
+            &what,
+            true,
+        )?;
+        match step.op {
+            BindingWriteOp::Insert => {
+                if !keys.is_empty() || !conflict_keys.is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("{what}: insert step must not declare keys/conflict"),
+                    ));
+                }
+            }
+            BindingWriteOp::Update | BindingWriteOp::Delete => {
+                if keys.is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("{what}: step requires non-empty keys"),
+                    ));
+                }
+                if !conflict_keys.is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("{what}: only upsert/merge steps may declare a conflict target"),
+                    ));
+                }
+                if !assignments.is_empty() && assignments.iter().any(|field| keys.contains(field)) {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("{what}: key fields cannot also be assignments"),
+                    ));
+                }
+            }
+            BindingWriteOp::Upsert | BindingWriteOp::Merge => {
+                if keys.is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("{what}: step requires non-empty keys"),
+                    ));
+                }
+                if conflict_keys.is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("{what}: upsert/merge requires a non-empty conflict target"),
+                    ));
+                }
+                if conflict_keys.iter().any(|field| !keys.contains(field)) {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("{what}: conflict target fields must be a subset of keys"),
+                    ));
+                }
+                if assignments
+                    .iter()
+                    .any(|field| keys.contains(field) || conflict_keys.contains(field))
+                {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!("{what}: key/conflict fields cannot also be assignments"),
+                    ));
+                }
+            }
+        }
+        steps.push(BindingWriteStep {
+            op: step.op,
+            relation: step.relation.as_ref().map(|relation| relation.trim().to_string()),
+            keys,
+            conflict_keys,
+            assignments,
+        });
+    }
+    Ok(BindingWritePlan { steps })
+}
+
 fn validate_bindings(snapshot: &mut SemanticCatalogSnapshot, sources: &BTreeMap<String, String>) -> SemanticResult<()> {
     let mut scope_keys = HashSet::new();
     let binding_ids: Vec<String> = snapshot.bindings.keys().cloned().collect();
@@ -3331,6 +3625,18 @@ fn validate_bindings(snapshot: &mut SemanticCatalogSnapshot, sources: &BTreeMap<
         // Normalize keys to stable field ids.
         let mut normalized = binding.clone();
         normalized.fields = canonical;
+        normalized.write = match binding.write.as_ref() {
+            Some(_) => Some(canonicalize_binding_write_plan(
+                &normalized,
+                kind,
+                target_id,
+                &field_info,
+                &lookup,
+                &source,
+                &binding_id,
+            )?),
+            None => None,
+        };
         snapshot.bindings.insert(binding_id.clone(), normalized);
     }
 

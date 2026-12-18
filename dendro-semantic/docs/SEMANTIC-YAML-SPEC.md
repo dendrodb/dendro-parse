@@ -396,7 +396,16 @@ fields:                            # 每个非 derived 字段必须被覆盖
           lat: geo_lat_col
           lng: geo_lng_col
 write:                             # 可选；存在 writable 字段时必填
-  { op: update, relation: public.orders, keys: [id] }
+  steps:                           # 单步简写 { op, relation?, keys, ... } 仍兼容
+    - op: upsert                   # insert|update|delete|upsert|merge
+      relation: public.orders      # 省略默认 binding.relation；或 join relation
+      keys: [id]                   # update/delete/upsert/merge 必填
+      conflictKeys: [id]           # 可写 conflict/conflict_keys/conflictKeys；upsert/merge 默认 keys
+      assignments: [order_no]      # 可选写字段 allowlist
+    - op: merge
+      relation: public.order_esg   # 必须是 base relation 或 joins.*.relation
+      keys: [id]
+      assignments: [eco_level]
 annotations: {}                    # 可选
 ```
 
@@ -444,7 +453,17 @@ annotations: {}                    # 可选
   MySQL/SQLite/DuckDB 对特殊 key 输出 quoted member）；
 - 每个非 `derived` 字段（base + 目标 entity 上的 extension fields）必须在每个有效
   Binding 中有值来源；
-- 任何映射字段 `writable: true` 时 Binding 必须有结构化 `write` 对象；
+- 任何映射字段 `writable: true` 时 Binding 必须有结构化 `write` 对象；`write` 可为
+  单步简写或 `{ steps: [...] }`（1..=32 步、按声明顺序执行）；每步 op 为
+  `insert|update|delete|upsert|merge`，`relation` 省略默认 `binding.relation`，否则
+  必须是 `binding.relation` 或 `joins.*.relation`；`update/delete/upsert/merge`
+  要求非空 `keys`，`insert` 不允许 `keys`/conflict，`delete` 不允许
+  `assignments`，`upsert/merge` 的 `conflict_keys` 默认等于 `keys` 且必须为 `keys`
+  子集，`update/upsert/merge` 的 `assignments` 不能包含 key/conflict 字段；所有
+  key/conflict/assignment 字段必须解析为实体字段并具有指向该 step 目标 relation 的
+  直接物理列映射（`expr`/`jsonPath`/`members` 或映射到其他 relation 均
+  `semantic_binding` fail-closed）；`insert/upsert/merge` 的 key/conflict 字段必须
+  writable，`update/delete` 的 key 字段可只读；
 - 同一 target + scope `(dialect, deployment, tenant)` 不能重复定义；
 - 运行时 binding scope 解析：`SemanticScopeContext { dialect, deployment?, tenant? }` 经
   `BindingScope::matches_scope` 匹配（绑定声明的 dialect/deployment/tenant 约束必须被
@@ -1199,6 +1218,58 @@ FROM <semantic-object> [AS <alias>]
   持久化文件内同 key 冲突在 `open` 时 fail-closed。
 - 测试：`dendro-semantic/tests/aggregate_write.rs`、Allium 规范
   `spec/transaction-write.allium` 与 `tests/spec_transaction_write.rs`。
+
+### 10.16 Binding 写计划 lowering 与显式事务执行
+
+- **结构化请求**：IR 契约 `BindingWriteRequest { target, binding_id?, key, values }`
+  经 `dendro_parse::lower_binding_write_plan(request, output_dialect, context)` 降低为
+  `ParsedWritePlan { target, binding_id, output_dialect, steps }`；每步
+  `ParsedWritePlanStep { op, ir_op, entity_id, binding_id, relation, module, root,
+  output_dialect }` 包含已验证的 IR module（`std.insert/std.update/std.delete/
+  std.upsert`），`emit_sqls()` 输出各步 canonical SQL，`emit_sql()` 以 `;\n` 连接，
+  `verify()` 可重跑 verifier。
+- **请求语义**：`target` 必须是 Entity（View/Aggregate 只读 fail-closed）；可选
+  `binding_id` 必须存在、target 匹配且匹配运行时 scope（`context.scope` 或
+  output_dialect scope；显式 scope.dialect 必须等于 output_dialect）；未提供时使用
+  provider 的 scoped binding 解析。字段名可为字段 id/name/alias 或
+  `<owner>#<field>`；请求中的每个 key/value 字段必须被 plan 至少一个匹配 relation
+  的 step 消费，否则 fail-closed；每个 step 只消费映射到其目标 relation 的字段
+  （多表共享请求按 relation 过滤）；update/delete/upsert/merge 的 key 值可来自
+  `request.key` 或 `request.values`（两者同时提供时必须一致）；upsert/merge 要求
+  所有 keys/conflict 字段有值且至少一个非 key 赋值；update 要求至少一个赋值且
+  不可改 key 字段；insert/update/upsert/merge 校验 writable/字段 write 策略（deny
+  优先、sensitive 需 allow）、标量类型与必需字段；缺失字段若声明 literal default
+  则自动写入（非 literal default fail-closed 要求显式值）；不支持的嵌套 JSON 值
+  fail-closed。
+- **多表 lowering**：每个 step 以该 step 目标 relation 过滤后的合成语义扫描解析
+  直接物理列，生成 `std.insert`/`std.update`/`std.delete`/`std.upsert`（upsert 与
+  merge 均 lower 到 `std.upsert`，原 op 保留为 `semantic.write.plan.op`）；
+  `semantic.object_id`/`snapshot_id`/`binding_id`/`policy.*`/`semantic.write.step_index`
+  等 provenance 附加在 DML op；write row policy 对 insert/upsert/merge 通过
+  `std.filter` 投影 input 注入，对 update/delete 与 key predicate 以 `std.logic AND`
+  合并；native RLS attestation 行为沿用 DML 规则（PG attested+covered 时跳过语义
+  过滤并复制 `pg.rls.*` attrs，其余 fail-closed）；若某 step 的 row policy 条件引用
+  了该目标 relation 上不存在的字段（例如 base 字段上的行策略应用到 joined extension
+  relation），lowering fail-closed 而不是生成错误的未过滤/不可执行 SQL。
+- **upsert/merge emit**：`std.upsert` 由 `dendro-parse/src/emit_ir.rs` 按输出方言发射：
+  PG/SQLite/DuckDB 为 `INSERT ... ON CONFLICT (conflict_cols) DO UPDATE SET col =
+  EXCLUDED/excluded.col ...`，MySQL 为 `INSERT ... ON DUPLICATE KEY UPDATE col =
+  VALUES(col) ...`；带 write row policy 时插入部分为
+  `INSERT ... SELECT cols FROM (SELECT expr AS col) AS __dendro_insert WHERE pred`
+  （再追加 conflict/duplicate 子句）；缺 table/columns/conflict/update columns 时
+  emitter fail-closed。
+- **显式事务执行**：多步 plan 生成的是按序语句列表，调用方必须用
+  `SemanticTransaction::begin(executor)` 显式逐条 `execute` 并 `commit()`，任一步失败
+  时 `rollback()`（或未提交 Drop 自动回滚）；`tests/binding_write_plan.rs` 用可回滚
+  mock executor 验证 commit 后全部语句可见、第二步失败时第一步不进入 committed 状态
+  且 log 为 begin/execute/execute/rollback（无 commit）；任何 lowering 校验/策略失败
+  在产生事务/语句之前 fail-closed。
+- 测试：`dendro-semantic/tests/write_plan_compile.rs`（多步/legacy 规范化、字段/关系/
+  conflict/assignments/writable/直接列映射校验与负面用例）、
+  `tests/binding_write_plan.rs`（多 relation upsert/merge/update/delete lowering、
+  SQLite/PG/MySQL/DuckDB emit、literal default、类型/必需/字段策略/请求相关性 fail-
+  closed、joined relation row policy fail-closed、显式事务 commit/rollback）、Allium
+  `spec/write-plan-lowering.allium` 与 `tests/spec_write_plan_lowering.rs`。
 
 ## 11. CLI
 

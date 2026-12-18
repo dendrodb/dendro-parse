@@ -1224,6 +1224,65 @@ pub(crate) fn dml_write_field(
     }))
 }
 
+/// Resolve one field for a structured Binding write-plan step against the
+/// synthetic per-relation semantic scan.  `key_only` validates match/conflict
+/// keys (read authorization, no writability requirement); otherwise the field
+/// must be writable and pass write field policies.
+pub(crate) struct WritePlanField {
+    pub physical_column: String,
+    pub field_id: String,
+}
+
+pub(crate) fn write_plan_field(
+    module: &Module,
+    scan_op_index: usize,
+    field_name: &str,
+    key_only: bool,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<Option<WritePlanField>, String> {
+    let Some(scan) = scan_map_at(module, scan_op_index, context)? else {
+        return Ok(None);
+    };
+    let field = scan.lookup(field_name).ok_or_else(|| {
+        format!(
+            "binding write plan field `{field_name}` is not available on target relation `{}`",
+            scan.physical_relation
+        )
+    })?;
+    if field.expr.is_some()
+        || field.json_path.is_some()
+        || !field.join_chain.is_empty()
+        || field.join.is_some()
+        || !field.members.is_empty()
+    {
+        return Err(format!(
+            "binding write plan field `{}` on `{}` uses expression/json/join/member mapping and cannot be lowered as a direct column write",
+            field.field_id, scan.object_id
+        ));
+    }
+    let physical = field.physical.clone().ok_or_else(|| {
+        format!(
+            "binding write plan field `{}` on `{}` has no physical column",
+            field.field_id, scan.object_id
+        )
+    })?;
+    if key_only {
+        authorize_semantic_field(&scan, field)?;
+    } else {
+        if !field.writable {
+            return Err(format!(
+                "semantic DML field `{}` on `{}` is not writable",
+                field.field_id, scan.object_id
+            ));
+        }
+        authorize_semantic_field_write(&scan, field)?;
+    }
+    Ok(Some(WritePlanField {
+        physical_column: physical,
+        field_id: field.field_id.clone(),
+    }))
+}
+
 /// Build the write-action row-policy predicate for a DML scan.  For INSERT
 /// (`unqualified = true`) field references are lowered without a table prefix
 /// so they bind to the projected insert columns.

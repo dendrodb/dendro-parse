@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dendro_ir::semantic::{
-    BindingDef, PolicyDef, SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef,
-    SemanticTypeForm,
+    BindingDef, BindingWriteOp, BindingWritePlan, BindingWriteStep, PolicyDef,
+    SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef, SemanticTypeForm,
 };
 use serde_json::{Map, Value};
 
@@ -510,56 +510,240 @@ pub(crate) fn validate_expr(
 }
 
 /// Binding write plans are structured relation updates, not scalar exprs.
+/// Legacy single-step form `{ op, relation?, keys, ... }` is normalized into
+/// a one-step `BindingWritePlan`; multi-relation plans use `{ steps: [...] }`.
 pub(crate) fn validate_write_plan(
     value: &Value,
     source: &str,
     what: &str,
-) -> SemanticResult<SemanticExpr> {
+) -> SemanticResult<BindingWritePlan> {
     let Some(obj) = value.as_object() else {
         return Err(err(
             source,
             format!("{what} must be a structured write-plan object, not raw text"),
         ));
     };
-    check_keys(obj, &["op", "relation", "keys"], source, what, "update")?;
-    match obj.get("op").and_then(Value::as_str) {
-        Some("update") => {}
-        Some(other) => {
+    if obj.contains_key("steps") {
+        check_keys(obj, &["steps"], source, what, "plan")?;
+        let Some(Value::Array(items)) = obj.get("steps") else {
+            return Err(err(source, format!("{what}: `steps` must be an array")));
+        };
+        if items.is_empty() {
             return Err(err(
                 source,
-                format!("{what}: unsupported write plan op `{other}` (expected update)"),
-            ))
+                format!("{what}: write plan requires at least one step"),
+            ));
         }
-        None => {
+        if items.len() > 32 {
             return Err(err(
                 source,
-                format!("{what}: write plan requires a non-empty `op` field"),
-            ))
+                format!("{what}: write plan exceeds 32 steps"),
+            ));
         }
+        let mut steps = Vec::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            steps.push(parse_write_step(
+                item,
+                source,
+                &format!("{what}.steps[{index}]"),
+            )?);
+        }
+        return Ok(BindingWritePlan { steps });
     }
-    require_str(obj, "relation", source, what, "update")?;
-    match obj.get("keys") {
-        Some(Value::Array(keys)) if !keys.is_empty() => {
-            for key in keys {
-                match key {
-                    Value::String(text) if !text.trim().is_empty() => {}
+    if obj.contains_key("op") {
+        return Ok(BindingWritePlan {
+            steps: vec![parse_write_step(value, source, what)?],
+        });
+    }
+    Err(err(
+        source,
+        format!("{what}: write plan requires `steps` or a single-step `op`"),
+    ))
+}
+
+fn parse_write_string_list(
+    obj: &Map<String, Value>,
+    key: &str,
+    source: &str,
+    what: &str,
+) -> SemanticResult<Vec<String>> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    Value::String(text) if !text.trim().is_empty() => {
+                        if text.chars().any(char::is_whitespace) {
+                            return Err(err(
+                                source,
+                                format!(
+                                    "{what}: write plan `{key}` entries cannot contain whitespace"
+                                ),
+                            ));
+                        }
+                        out.push(text.clone());
+                    }
                     _ => {
                         return Err(err(
                             source,
-                            format!("{what}: write plan `keys` entries must be non-empty strings"),
+                            format!(
+                                "{what}: write plan `{key}` entries must be non-empty strings"
+                            ),
                         ))
                     }
                 }
             }
+            Ok(out)
         }
-        _ => {
+        Some(_) => Err(err(
+            source,
+            format!("{what}: write plan `{key}` must be an array"),
+        )),
+    }
+}
+
+fn parse_write_step(value: &Value, source: &str, what: &str) -> SemanticResult<BindingWriteStep> {
+    let Some(obj) = value.as_object() else {
+        return Err(err(
+            source,
+            format!("{what}: write plan step must be an object"),
+        ));
+    };
+    check_keys(
+        obj,
+        &[
+            "op",
+            "relation",
+            "keys",
+            "conflict",
+            "conflict_keys",
+            "conflictKeys",
+            "assignments",
+        ],
+        source,
+        what,
+        "step",
+    )?;
+    let op_name = require_str(obj, "op", source, what, "step")?;
+    let op = match op_name {
+        "insert" => BindingWriteOp::Insert,
+        "update" => BindingWriteOp::Update,
+        "delete" => BindingWriteOp::Delete,
+        "upsert" => BindingWriteOp::Upsert,
+        "merge" => BindingWriteOp::Merge,
+        other => {
             return Err(err(
                 source,
-                format!("{what}: write plan requires a non-empty `keys` array"),
+                format!(
+                    "{what}: unsupported write plan op `{other}` (expected insert|update|delete|upsert|merge)"
+                ),
             ))
         }
+    };
+    let relation = match obj.get("relation") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) if !text.trim().is_empty() => Some(text.trim().to_string()),
+        Some(_) => {
+            return Err(err(
+                source,
+                format!("{what}: write plan `relation` must be a non-empty string"),
+            ))
+        }
+    };
+    let keys = parse_write_string_list(obj, "keys", source, what)?;
+    let conflict_fields: Vec<&str> = ["conflict", "conflict_keys", "conflictKeys"]
+        .into_iter()
+        .filter(|key| obj.contains_key(*key))
+        .collect();
+    if conflict_fields.len() > 1 {
+        return Err(err(
+            source,
+            format!("{what}: specify only one of conflict/conflict_keys/conflictKeys"),
+        ));
     }
-    Ok(SemanticExpr(value.clone()))
+    let conflict_keys = if let Some(key) = conflict_fields.first() {
+        parse_write_string_list(obj, key, source, what)?
+    } else {
+        Vec::new()
+    };
+    let assignments = parse_write_string_list(obj, "assignments", source, what)?;
+    let mut seen = BTreeSet::new();
+    for (label, list) in [
+        ("keys", &keys),
+        ("conflict", &conflict_keys),
+        ("assignments", &assignments),
+    ] {
+        let mut unique = BTreeSet::new();
+        for item in list {
+            if !unique.insert(item.to_ascii_lowercase()) {
+                return Err(err(
+                    source,
+                    format!("{what}: write plan `{label}` contains duplicate field `{item}`"),
+                ));
+            }
+        }
+        let _ = seen.insert(label);
+    }
+    match op {
+        BindingWriteOp::Insert => {
+            if !keys.is_empty() {
+                return Err(err(
+                    source,
+                    format!("{what}: insert write step must not declare `keys`"),
+                ));
+            }
+            if !conflict_keys.is_empty() {
+                return Err(err(
+                    source,
+                    format!("{what}: insert write step must not declare a conflict target"),
+                ));
+            }
+        }
+        BindingWriteOp::Update => {
+            if keys.is_empty() {
+                return Err(err(
+                    source,
+                    format!("{what}: update write step requires non-empty `keys`"),
+                ));
+            }
+            if !conflict_keys.is_empty() {
+                return Err(err(
+                    source,
+                    format!("{what}: update write step must not declare a conflict target"),
+                ));
+            }
+        }
+        BindingWriteOp::Delete => {
+            if keys.is_empty() {
+                return Err(err(
+                    source,
+                    format!("{what}: delete write step requires non-empty `keys`"),
+                ));
+            }
+            if !conflict_keys.is_empty() || !assignments.is_empty() {
+                return Err(err(
+                    source,
+                    format!("{what}: delete write step must not declare conflict/assignments"),
+                ));
+            }
+        }
+        BindingWriteOp::Upsert | BindingWriteOp::Merge => {
+            if keys.is_empty() {
+                return Err(err(
+                    source,
+                    format!("{what}: {} write step requires non-empty `keys`", op.as_str()),
+                ));
+            }
+        }
+    }
+    Ok(BindingWriteStep {
+        op,
+        relation,
+        keys,
+        conflict_keys,
+        assignments,
+    })
 }
 
 fn parse_field_ref<'a>(

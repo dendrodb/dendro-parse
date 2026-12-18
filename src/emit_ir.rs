@@ -1444,6 +1444,135 @@ fn render_update(module: &Module, op: &Operation, dialect: Dialect) -> Result<St
     ))
 }
 
+fn render_upsert(module: &Module, op: &Operation, dialect: Dialect) -> Result<String, String> {
+    let relation = attr_str(op, "table")
+        .ok_or_else(|| "emit DML: std.upsert missing `table` attribute".to_string())?;
+    let (project_value, filter) = {
+        let input = op_of(module, op.operands[0])?;
+        if input.name == "std.filter" {
+            (input.operands[0], Some(input.operands[1]))
+        } else {
+            (op.operands[0], None)
+        }
+    };
+    let (expressions, project_names) = dml_project_items(module, project_value)?;
+    let columns_len = attr_int(op, "columns_len")
+        .unwrap_or(project_names.len() as i64)
+        .max(0) as usize;
+    let columns = (0..columns_len)
+        .map(|index| {
+            attr_str(op, &format!("columns.{index}"))
+                .map(str::to_string)
+                .or_else(|| project_names.get(index).cloned())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>();
+    if columns.is_empty()
+        || columns.iter().any(|column| column.is_empty())
+        || expressions.len() != columns.len()
+    {
+        return Err(
+            "emit DML: std.upsert requires non-empty named insert columns matching values"
+                .to_string(),
+        );
+    }
+    let rendered_values = expressions
+        .iter()
+        .map(|value| render_expr(module, *value, dialect))
+        .collect::<Result<Vec<_>, _>>()?;
+    let column_list = columns
+        .iter()
+        .map(|column| ident(column, dialect))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let conflict_len = attr_int(op, "conflict_len").unwrap_or(0).max(0) as usize;
+    let conflict_columns = (0..conflict_len)
+        .map(|index| {
+            attr_str(op, &format!("conflict.{index}"))
+                .filter(|column| !column.is_empty())
+                .map(str::to_string)
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| "emit DML: std.upsert conflict columns are missing".to_string())?;
+    if conflict_columns.is_empty() {
+        return Err("emit DML: std.upsert requires a non-empty conflict target".to_string());
+    }
+    let update_len = attr_int(op, "update_columns_len").unwrap_or(0).max(0) as usize;
+    let update_columns = (0..update_len)
+        .map(|index| {
+            attr_str(op, &format!("update_columns.{index}"))
+                .filter(|column| !column.is_empty())
+                .map(str::to_string)
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| "emit DML: std.upsert update columns are missing".to_string())?;
+    if update_columns.is_empty() {
+        return Err(
+            "emit DML: std.upsert requires at least one non-key update column".to_string(),
+        );
+    }
+    let mut out = if let Some(predicate) = filter {
+        let select_items = rendered_values
+            .iter()
+            .zip(&columns)
+            .map(|(expr, column)| format!("{expr} AS {}", ident(column, dialect)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let predicate_sql = render_expr(module, predicate, dialect)?;
+        format!(
+            "INSERT INTO {} ({column_list}) SELECT {column_list} FROM (SELECT {select_items}) AS __dendro_insert WHERE {predicate_sql}",
+            render_relation_name(relation, dialect)
+        )
+    } else {
+        format!(
+            "INSERT INTO {} ({column_list}) VALUES ({})",
+            render_relation_name(relation, dialect),
+            rendered_values.join(", ")
+        )
+    };
+    match dialect {
+        Dialect::Mysql => {
+            let assignments = update_columns
+                .iter()
+                .map(|column| {
+                    format!(
+                        "{} = VALUES({})",
+                        ident(column, dialect),
+                        ident(column, dialect)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(" ON DUPLICATE KEY UPDATE ");
+            out.push_str(&assignments);
+        }
+        _ => {
+            let conflict_list = conflict_columns
+                .iter()
+                .map(|column| ident(column, dialect))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let excluded = match dialect {
+                Dialect::Sqlite => "excluded",
+                _ => "EXCLUDED",
+            };
+            let assignments = update_columns
+                .iter()
+                .map(|column| {
+                    format!(
+                        "{} = {excluded}.{}",
+                        ident(column, dialect),
+                        ident(column, dialect)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(&format!(" ON CONFLICT ({conflict_list}) DO UPDATE SET {assignments}"));
+        }
+    }
+    Ok(out)
+}
+
 fn render_delete(module: &Module, op: &Operation, dialect: Dialect) -> Result<String, String> {
     let table = dml_table_name(module, op.operands[0])?;
     let relation = render_relation_name(&table, dialect);
@@ -1460,6 +1589,7 @@ fn render_dml(module: &Module, root: ValueId, dialect: Dialect) -> Result<String
         "std.insert" => render_insert(module, op, dialect),
         "std.update" => render_update(module, op, dialect),
         "std.delete" => render_delete(module, op, dialect),
+        "std.upsert" => render_upsert(module, op, dialect),
         other => Err(format!("emit DML: unsupported op `{other}`")),
     }
 }
@@ -1473,7 +1603,10 @@ pub fn emit_sql(module: &Module, root: ValueId, dialect: Dialect) -> Result<Stri
         if op.name == "std.syntax_node" || op.name == "std.syntax_token" {
             return render_syntax_tree(module, root, dialect);
         }
-        if matches!(op.name.as_str(), "std.insert" | "std.update" | "std.delete") {
+        if matches!(
+            op.name.as_str(),
+            "std.insert" | "std.update" | "std.delete" | "std.upsert"
+        ) {
             return render_dml(module, root, dialect);
         }
         // DuckDB syntax-tree IR uses dialect nodes (`duckdb.rule`/`duckdb.token`/

@@ -316,13 +316,36 @@ pub fn declaration_json_schema() -> Value {
         &["id"],
     );
 
+    let write_step_schema = object_with(
+        json!({
+            "op": { "type": "string", "enum": ["insert", "update", "delete", "upsert", "merge"] },
+            "relation": string_or_null(),
+            "keys": array_of(string_schema()),
+            "conflict": array_of(string_schema()),
+            "conflict_keys": array_of(string_schema()),
+            "conflictKeys": array_of(string_schema()),
+            "assignments": array_of(string_schema())
+        }),
+        &["op"],
+    );
+    let write_plan_schema = json!({
+        "oneOf": [
+            write_step_schema,
+            object_with(
+                json!({ "steps": { "type": "array", "minItems": 1, "items": write_step_schema } }),
+                &["steps"],
+            )
+        ]
+    });
+
     let mut defs = Map::new();
-    // Expression/write-plan value domains are validated by the semantic
-    // expression compiler (`semantic_expr`) so diagnostics keep their stable
-    // semantic error codes; the declaration schema only owns document shape.
+    // Expression value domains are validated by the semantic expression
+    // compiler (`semantic_expr`) so diagnostics keep their stable semantic
+    // error codes; write plans have structural schema plus compile-time
+    // relation/key/conflict validation (`semantic_binding`).
     defs.insert("SemanticExpr".to_string(), json!({}));
     defs.insert("NullableSemanticExpr".to_string(), json!({}));
-    defs.insert("WritePlan".to_string(), json!({}));
+    defs.insert("WritePlan".to_string(), write_plan_schema);
     defs.insert("Field".to_string(), field_schema);
     defs.insert("IndexHint".to_string(), index_hint_schema);
     defs.insert("Extensible".to_string(), extensible_schema);

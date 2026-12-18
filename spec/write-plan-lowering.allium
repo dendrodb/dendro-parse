@@ -1,0 +1,140 @@
+-- allium: 3
+-- write-plan-lowering.allium
+--
+-- Contract for typed multi-step Binding write plans (insert/update/delete/
+-- upsert/merge), request lowering to standard DML IR, dialect upsert emission,
+-- and explicit transaction execution/rollback.
+
+value WritePlanStepOp { kind: insert | update | delete | upsert | merge }
+
+entity BindingWritePlanContract {
+    step_count: Integer
+    multi_relation: Boolean
+    canonical_field_ids: Boolean
+    conflict_defaults_to_keys: Boolean
+    invalid_fails_closed: Boolean
+}
+
+entity BindingWriteStepContract {
+    op: WritePlanStepOp
+    relation: String
+    key_count: Integer
+    conflict_count: Integer
+    assignment_count: Integer
+    direct_column_mapping: Boolean
+    relation_allowed: Boolean
+}
+
+entity WritePlanRequestContract {
+    target: String
+    binding_id: String
+    key_field_count: Integer
+    value_field_count: Integer
+    values_filtered_per_step: Boolean
+    globally_relevant: Boolean
+}
+
+entity WritePlanLoweringContract {
+    step_index: Integer
+    op: WritePlanStepOp
+    ir_op: String
+    relation: String
+    module_verified: Boolean
+    field_policy_checked: Boolean
+    row_policy_filtered: Boolean
+    default_applied: Boolean
+    provenance_attached: Boolean
+}
+
+entity UpsertEmissionContract {
+    dialect: String
+    is_upsert: Boolean
+    has_conflict_or_duplicate_clause: Boolean
+    uses_excluded_or_values: Boolean
+    filtered_insert_where: Boolean
+    unsupported_fails_closed: Boolean
+}
+
+entity WritePlanTransactionContract {
+    statement_count: Integer
+    transaction_begun: Boolean
+    committed: Boolean
+    rolled_back_on_failure: Boolean
+    partial_writes_visible: Boolean
+    execution_requires_explicit_tx: Boolean
+}
+
+rule BindingWritePlanHasOrderedSteps {
+    when: plan: BindingWritePlanContract.created
+    ensures: plan.step_count >= 1 and
+        (plan.multi_relation = true or plan.multi_relation = false) and
+        plan.canonical_field_ids = true and
+        plan.conflict_defaults_to_keys = true and
+        plan.invalid_fails_closed = true
+}
+
+rule BindingWriteStepCarriesStructuredKeysAndMapping {
+    when: step: BindingWriteStepContract.created
+    ensures: (step.op = insert or step.op = update or step.op = delete or
+              step.op = upsert or step.op = merge) and
+        step.relation != "" and step.key_count >= 0 and
+        step.conflict_count >= 0 and step.assignment_count >= 0 and
+        step.direct_column_mapping = true and step.relation_allowed = true and
+        (step.op = insert implies step.key_count = 0 and step.conflict_count = 0) and
+        (step.op = update or step.op = delete or step.op = upsert or
+         step.op = merge implies step.key_count >= 1) and
+        (step.op = delete implies step.assignment_count = 0) and
+        (step.op = upsert or step.op = merge implies
+            step.conflict_count >= 1 and step.conflict_count <= step.key_count)
+}
+
+rule RequestFieldsAreRelevantAndFilteredPerStep {
+    when: request: WritePlanRequestContract.created
+    ensures: request.target != "" and request.binding_id != "" and
+        request.key_field_count >= 0 and request.value_field_count >= 0 and
+        request.values_filtered_per_step = true and
+        request.globally_relevant = true
+}
+
+rule LoweredStepIsVerifiedAndPolicyChecked {
+    when: step: WritePlanLoweringContract.created
+    ensures: step.step_index >= 0 and
+        (step.op = insert or step.op = update or step.op = delete or
+         step.op = upsert or step.op = merge) and
+        (step.ir_op = "std.insert" or step.ir_op = "std.update" or
+         step.ir_op = "std.delete" or step.ir_op = "std.upsert") and
+        (step.op = insert implies step.ir_op = "std.insert") and
+        (step.op = update implies step.ir_op = "std.update") and
+        (step.op = delete implies step.ir_op = "std.delete") and
+        (step.op = upsert or step.op = merge implies step.ir_op = "std.upsert") and
+        step.relation != "" and step.module_verified = true and
+        step.field_policy_checked = true and
+        (step.row_policy_filtered = true or step.row_policy_filtered = false) and
+        (step.default_applied = true or step.default_applied = false) and
+        step.provenance_attached = true
+}
+
+rule UpsertEmissionIsDialectSpecificAndFailClosed {
+    when: emit: UpsertEmissionContract.created
+    ensures: emit.dialect != "" and
+        (emit.is_upsert = true or emit.is_upsert = false) and
+        (emit.dialect = "pg" or emit.dialect = "sqlite" or
+         emit.dialect = "duckdb" or emit.dialect = "mysql" or
+         emit.unsupported_fails_closed = true) and
+        (emit.dialect = "pg" or emit.dialect = "sqlite" or emit.dialect = "duckdb"
+            implies emit.has_conflict_or_duplicate_clause = true and
+                     emit.uses_excluded_or_values = true) and
+        (emit.dialect = "mysql" implies
+            emit.has_conflict_or_duplicate_clause = true and
+            emit.uses_excluded_or_values = true) and
+        (emit.filtered_insert_where = true or emit.filtered_insert_where = false) and
+        emit.unsupported_fails_closed = true
+}
+
+rule ExplicitTransactionPreventsPartialWrites {
+    when: tx: WritePlanTransactionContract.created
+    ensures: tx.statement_count >= 1 and tx.transaction_begun = true and
+        (tx.committed = true or tx.rolled_back_on_failure = true) and
+        tx.partial_writes_visible = false and
+        tx.execution_requires_explicit_tx = true
+}

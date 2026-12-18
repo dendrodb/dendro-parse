@@ -73,4 +73,9 @@ pub use dendro_ir::channel::Dialect as IrDialect;
 pub use lowering::{parse_oql_to_ssa, parse_to_ssa, ParsedOql, ParsedSsa};
 pub mod rls_projection;
 pub use rls_projection::{render_rls_deployment_sql, RlsDeploymentSql};
+/// Structured Binding write-plan lowering (multi-relation / upsert / merge).
+pub mod write_plan;
+pub use write_plan::{
+    lower_binding_write_plan, ParsedWritePlan, ParsedWritePlanStep,
+};
 pub use restore::{parse_ir, E2eStrategy, ParsedIr};

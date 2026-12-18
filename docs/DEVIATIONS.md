@@ -1093,6 +1093,38 @@
     `dendro-semantic/tests/aggregate_write.rs`、`spec/transaction-write.allium` 与
     `tests/spec_transaction_write.rs`；文档同步更新
     `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md §10.15` 与 `README.md`。
+  - 多表/upsert/merge Binding 写计划 lowering 与显式事务执行：IR 新增
+    `BindingWriteOp`、`BindingWriteStep`、`BindingWritePlan`（自定义兼容旧单步
+    `{op,relation,keys}` deserialization，序列化规范化为 `{steps:[...]}`）与
+    `BindingWriteRequest { target, binding_id?, key, values }`，`BindingDef.write`
+    升级为类型化 `BindingWritePlan`；`spec/semantic.allium` 同步实体/规则。
+    `dendro-semantic/src/expr.rs`/`compile.rs` 解析并规范化多步计划（最多 32 步；
+    每步 op insert/update/delete/upsert/merge、可选 base/join relation、keys、
+    conflict_keys/conflict/conflictKeys、assignments allowlist；校验非空/不得重复/
+    insert 无 keys/conflict、delete 无 assignments、update/delete/upsert/merge 需
+    keys、upsert/merge conflict 默认 keys 且为 keys 子集、assignments 不含 key/
+    conflict、字段必须是实体字段且映射为指向该 step 目标 relation 的直接物理列、
+    写入字段 writable；`insert/upsert/merge` keys 必须 writable，`update/delete`
+    keys 可只读）；声明 JSON Schema `WritePlan` 改为单步/多步 oneOf 结构。新增
+    `dendro-parse/src/write_plan.rs`：`lower_binding_write_plan` 经运行时 scope/
+    provider 解析 binding，校验 target Entity/显式 binding_id/scope dialect，按
+    step relation 过滤共享请求字段并要求每个请求字段至少被一个 step 消费；生成
+    per-step 合成语义扫描和已验证 IR module（`std.insert/std.update/std.delete/
+    std.upsert`，upsert/merge 均 lower 到 `std.upsert` 并写
+    `semantic.write.plan.op=upsert|merge`、`semantic.write.step_index` provenance）；
+    校验字段 write 策略/敏感字段、write row policy、标量类型、必填字段与 literal
+    default 自动填充（非 literal default/嵌套 JSON fail-closed）；update/delete 合成
+    key predicate 与 row policy AND；对 join relation step 若 row policy 条件字段不在
+    目标 relation 上则 fail-closed；`std.upsert` emitter 支持 PG/SQLite/DuckDB
+    `ON CONFLICT (...) DO UPDATE SET ... EXCLUDED/excluded` 与 MySQL
+    `ON DUPLICATE KEY UPDATE ... VALUES(...)`，带 row policy 时发射 filtered
+    INSERT SELECT，缺必要属性 fail-closed。新增
+    `dendro-semantic/tests/write_plan_compile.rs`、`tests/binding_write_plan.rs`
+    （多表 lowering、四方言 emit、default/类型/必填/策略/相关性 fail-closed、join
+    relation row policy fail-closed、`SemanticTransaction` 显式事务 commit 与步骤
+    失败 rollback 无 committed 半写入）、`spec/write-plan-lowering.allium`、
+    `tests/spec_write_plan_lowering.rs`，并更新 `SEMANTIC-YAML-SPEC.md §7/§10.16`、
+    `README.md` 与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
