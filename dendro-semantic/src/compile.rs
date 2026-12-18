@@ -2156,6 +2156,356 @@ fn compile_action(body: RawActionBody, id: &str, source: &str) -> SemanticResult
     })
 }
 
+fn compile_state_machine(
+    body: RawStateMachineBody,
+    id: &str,
+    source: &str,
+) -> SemanticResult<StateMachineDef> {
+    validate_identifier(id, source, "state machine")?;
+    let target = body.target.trim().to_string();
+    if !(target.starts_with("entity:")
+        || target.starts_with("aggregate:")
+        || target.starts_with("view:"))
+    {
+        return Err(err(
+            source,
+            "semantic_state_machine",
+            format!(
+                "state machine `{id}` target `{target}` must be an entity:/aggregate:/view: reference"
+            ),
+        ));
+    }
+    let field = body.field.trim().to_string();
+    if field.is_empty() {
+        return Err(err(
+            source,
+            "semantic_state_machine",
+            format!("state machine `{id}` requires a non-empty `field`"),
+        ));
+    }
+    let initial = body.initial.trim().to_string();
+    if initial.is_empty() {
+        return Err(err(
+            source,
+            "semantic_state_machine",
+            format!("state machine `{id}` requires a non-empty `initial` state"),
+        ));
+    }
+    if body.states.is_empty() {
+        return Err(err(
+            source,
+            "semantic_state_machine",
+            format!("state machine `{id}` requires at least one state"),
+        ));
+    }
+    let mut states = Vec::with_capacity(body.states.len());
+    let mut state_names = BTreeSet::new();
+    for raw in body.states {
+        let name = raw.name.trim().to_string();
+        if name.is_empty() {
+            return Err(err(
+                source,
+                "semantic_state_machine",
+                format!("state machine `{id}` has an empty state name"),
+            ));
+        }
+        if !state_names.insert(name.clone()) {
+            return Err(err(
+                source,
+                "semantic_state_machine",
+                format!("state machine `{id}` repeats state `{name}`"),
+            ));
+        }
+        states.push(StateDef {
+            name,
+            terminal: raw.terminal.unwrap_or(false),
+        });
+    }
+    if !state_names.contains(&initial) {
+        return Err(err(
+            source,
+            "semantic_state_machine",
+            format!("state machine `{id}` initial state `{initial}` is not declared"),
+        ));
+    }
+    let mut transitions = Vec::with_capacity(body.transitions.len());
+    let mut transition_ids = BTreeSet::new();
+    for raw in body.transitions {
+        validate_identifier(&raw.id, source, "state transition")?;
+        if !transition_ids.insert(raw.id.clone()) {
+            return Err(err(
+                source,
+                "semantic_state_machine",
+                format!("state machine `{id}` has duplicate transition id `{}`", raw.id),
+            ));
+        }
+        let from = raw.from.trim().to_string();
+        let to = raw.to.trim().to_string();
+        if from.is_empty() || to.is_empty() {
+            return Err(err(
+                source,
+                "semantic_state_machine",
+                format!(
+                    "state machine `{id}` transition `{}` requires non-empty from/to states",
+                    raw.id
+                ),
+            ));
+        }
+        if !state_names.contains(&from) {
+            return Err(err(
+                source,
+                "semantic_state_machine",
+                format!(
+                    "state machine `{id}` transition `{}` references unknown from state `{from}`",
+                    raw.id
+                ),
+            ));
+        }
+        if !state_names.contains(&to) {
+            return Err(err(
+                source,
+                "semantic_state_machine",
+                format!(
+                    "state machine `{id}` transition `{}` references unknown to state `{to}`",
+                    raw.id
+                ),
+            ));
+        }
+        let guard = raw
+            .guard
+            .as_ref()
+            .map(|value| {
+                validate_expr(
+                    value,
+                    source,
+                    &format!("state machine `{id}` transition `{}` guard", raw.id),
+                    false,
+                )
+            })
+            .transpose()?;
+        let mut actions = Vec::new();
+        let mut seen_actions = BTreeSet::new();
+        for action in raw.actions {
+            let action = action.trim().to_string();
+            if action.is_empty() {
+                return Err(err(
+                    source,
+                    "semantic_state_machine",
+                    format!(
+                        "state machine `{id}` transition `{}` has an empty action reference",
+                        raw.id
+                    ),
+                ));
+            }
+            if !seen_actions.insert(action.clone()) {
+                return Err(err(
+                    source,
+                    "semantic_state_machine",
+                    format!(
+                        "state machine `{id}` transition `{}` repeats action `{action}`",
+                        raw.id
+                    ),
+                ));
+            }
+            actions.push(action);
+        }
+        let approval = match raw.approval {
+            None => None,
+            Some(raw_approval) => {
+                let mut roles = Vec::new();
+                let mut seen_roles = BTreeSet::new();
+                for role in raw_approval.roles {
+                    let role = role.trim().to_string();
+                    if role.is_empty() {
+                        return Err(err(
+                            source,
+                            "semantic_state_machine",
+                            format!(
+                                "state machine `{id}` transition `{}` approval has an empty role",
+                                raw.id
+                            ),
+                        ));
+                    }
+                    if !seen_roles.insert(role.to_ascii_lowercase()) {
+                        return Err(err(
+                            source,
+                            "semantic_state_machine",
+                            format!(
+                                "state machine `{id}` transition `{}` approval repeats role `{role}`",
+                                raw.id
+                            ),
+                        ));
+                    }
+                    roles.push(role);
+                }
+                if roles.is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_state_machine",
+                        format!(
+                            "state machine `{id}` transition `{}` approval requires non-empty roles",
+                            raw.id
+                        ),
+                    ));
+                }
+                let approvals_required = raw_approval.approvals_required.unwrap_or(1);
+                if approvals_required == 0 {
+                    return Err(err(
+                        source,
+                        "semantic_state_machine",
+                        format!(
+                            "state machine `{id}` transition `{}` approvalsRequired must be >= 1",
+                            raw.id
+                        ),
+                    ));
+                }
+                let reject_to = match raw_approval.reject_to {
+                    None => None,
+                    Some(reject_to) => {
+                        let reject_to = reject_to.trim().to_string();
+                        if reject_to.is_empty() {
+                            return Err(err(
+                                source,
+                                "semantic_state_machine",
+                                format!(
+                                    "state machine `{id}` transition `{}` rejectTo must be non-empty",
+                                    raw.id
+                                ),
+                            ));
+                        }
+                        if !state_names.contains(&reject_to) {
+                            return Err(err(
+                                source,
+                                "semantic_state_machine",
+                                format!(
+                                    "state machine `{id}` transition `{}` rejectTo references unknown state `{reject_to}`",
+                                    raw.id
+                                ),
+                            ));
+                        }
+                        Some(reject_to)
+                    }
+                };
+                Some(StateApprovalDef {
+                    roles,
+                    approvals_required,
+                    reject_to,
+                })
+            }
+        };
+        transitions.push(StateTransitionDef {
+            id: raw.id,
+            from,
+            to,
+            guard,
+            actions,
+            approval,
+        });
+    }
+    Ok(StateMachineDef {
+        id: id.to_string(),
+        target,
+        field,
+        initial,
+        states,
+        transitions,
+        provenance: vec![source.to_string()],
+    })
+}
+
+fn validate_state_machines(
+    snapshot: &SemanticCatalogSnapshot,
+    sources: &BTreeMap<String, String>,
+) -> SemanticResult<()> {
+    for (machine_id, machine) in &snapshot.state_machines {
+        let source = sources
+            .get(&format!("state_machine:{machine_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<state_machine>".into());
+        let Some(root_entity) = target_root_entity(snapshot, &machine.target) else {
+            return Err(err(
+                &source,
+                "semantic_state_machine",
+                format!(
+                    "state machine `{machine_id}` target `{}` does not resolve",
+                    machine.target
+                ),
+            ));
+        };
+        let Some(field_def) = snapshot.entity_field(&root_entity, &machine.field) else {
+            return Err(err(
+                &source,
+                "semantic_state_machine",
+                format!(
+                    "state machine `{machine_id}` field `{}` does not resolve on entity `{root_entity}`",
+                    machine.field
+                ),
+            ));
+        };
+        if field_def.derived.is_some() {
+            return Err(err(
+                &source,
+                "semantic_state_machine",
+                format!(
+                    "state machine `{machine_id}` field `{}` cannot be derived",
+                    field_def.id
+                ),
+            ));
+        }
+        let states: BTreeMap<&str, bool> = machine
+            .states
+            .iter()
+            .map(|state| (state.name.as_str(), state.terminal))
+            .collect();
+        for transition in &machine.transitions {
+            if states.get(transition.from.as_str()).copied().unwrap_or(false) {
+                return Err(err(
+                    &source,
+                    "semantic_state_machine",
+                    format!(
+                        "state machine `{machine_id}` transition `{}` leaves terminal state `{}`",
+                        transition.id, transition.from
+                    ),
+                ));
+            }
+            for action_ref in &transition.actions {
+                let action_id = action_ref
+                    .strip_prefix("action:")
+                    .unwrap_or(action_ref.as_str());
+                let Some(action) = snapshot.actions.get(action_id) else {
+                    return Err(err(
+                        &source,
+                        "semantic_state_machine",
+                        format!(
+                            "state machine `{machine_id}` transition `{}` references unknown action `{action_ref}`",
+                            transition.id
+                        ),
+                    ));
+                };
+                let action_root = target_root_entity(snapshot, &action.target).ok_or_else(|| {
+                    err(
+                        &source,
+                        "semantic_state_machine",
+                        format!(
+                            "state machine `{machine_id}` action `{action_ref}` target does not resolve"
+                        ),
+                    )
+                })?;
+                if action_root != root_entity {
+                    return Err(err(
+                        &source,
+                        "semantic_state_machine",
+                        format!(
+                            "state machine `{machine_id}` action `{action_ref}` targets `{action_root}`, expected `{root_entity}`"
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate_unique_refs(
     source: &str,
     package_id: &str,
@@ -4486,6 +4836,20 @@ fn compile_records(
                 snapshot.provenance.insert(key, vec![source]);
                 snapshot.actions.insert(id, def);
             }
+            RawBody::StateMachine(body) => {
+                let key = format!("state_machine:{id}");
+                if snapshot.state_machines.contains_key(&id) {
+                    return Err(err(
+                        &source,
+                        "semantic_duplicate",
+                        format!("duplicate state machine `{id}`"),
+                    ));
+                }
+                let def = compile_state_machine(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.state_machines.insert(id, def);
+            }
             RawBody::Package(body) => {
                 let key = format!("package:{id}");
                 if snapshot.packages.contains_key(&id) {
@@ -4507,6 +4871,7 @@ fn compile_records(
     validate_policies(&snapshot, &sources)?;
     validate_semantic_types(&snapshot, &sources)?;
     validate_packages(&snapshot, &sources)?;
+    validate_state_machines(&snapshot, &sources)?;
     crate::expr::validate_catalog_expressions(&snapshot, &sources)?;
 
     let content_hash = snapshot_content_hash(&snapshot);

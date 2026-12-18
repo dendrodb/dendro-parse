@@ -408,6 +408,7 @@ fn schema_properties_stay_aligned_with_raw_declaration_structs() {
         ("ExtensionTableDocument", "RawExtensionTableBody"),
         ("RuleDocument", "RawRuleBody"),
         ("ActionDocument", "RawActionBody"),
+        ("StateMachineDocument", "RawStateMachineBody"),
         ("PackageDocument", "RawPackageBody"),
     ]);
     for (def, raw_struct) in documents {
@@ -433,6 +434,9 @@ fn schema_properties_stay_aligned_with_raw_declaration_structs() {
         ("BindingJoin", "RawBindingJoin"),
         ("Mask", "RawMask"),
         ("TypeField", "RawTypeField"),
+        ("State", "RawState"),
+        ("StateApproval", "RawApproval"),
+        ("StateTransition", "RawTransition"),
         ("PackageDependency", "RawPackageDependency"),
     ]);
     for (def, raw_struct) in nested {

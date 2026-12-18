@@ -26,6 +26,7 @@ pub(crate) enum RawBody {
     ExtensionTable(RawExtensionTableBody),
     Rule(RawRuleBody),
     Action(RawActionBody),
+    StateMachine(RawStateMachineBody),
     Package(RawPackageBody),
 }
 
@@ -374,6 +375,51 @@ pub(crate) struct RawActionBody {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct RawState {
+    pub name: String,
+    #[serde(default)]
+    pub terminal: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawApproval {
+    #[serde(default)]
+    pub roles: Vec<String>,
+    #[serde(default, rename = "approvalsRequired", alias = "approvals_required")]
+    pub approvals_required: Option<u32>,
+    #[serde(default, rename = "rejectTo", alias = "reject_to")]
+    pub reject_to: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawTransition {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub guard: Option<Value>,
+    #[serde(default)]
+    pub actions: Vec<String>,
+    #[serde(default)]
+    pub approval: Option<RawApproval>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawStateMachineBody {
+    pub target: String,
+    pub field: String,
+    pub initial: String,
+    #[serde(default)]
+    pub states: Vec<RawState>,
+    #[serde(default)]
+    pub transitions: Vec<RawTransition>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RawPackageDependency {
     pub id: String,
     #[serde(default)]
@@ -555,6 +601,9 @@ fn parse_record(source: &str, value: Value) -> SemanticResult<RawRecord> {
         }
         "Rule" => RawBody::Rule(parse_body::<RawRuleBody>(source, &kind, body_value)?),
         "Action" => RawBody::Action(parse_body::<RawActionBody>(source, &kind, body_value)?),
+        "StateMachine" | "ApprovalFlow" => RawBody::StateMachine(parse_body::<
+            RawStateMachineBody,
+        >(source, &kind, body_value)?),
         "Package" | "ExtensionPackage" => {
             RawBody::Package(parse_body::<RawPackageBody>(source, &kind, body_value)?)
         }

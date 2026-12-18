@@ -225,7 +225,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   与 `policy-audit` CLI 输出 policy × lane/mask/fail-closed 审计矩阵；`Package`/`ExtensionTable`/`Rule`/`Action` 提供业务对象/扩展包层
   （版本化包清单、逻辑扩展表及 Binding 物理映射、结构化 IR 规则（phase
   `pre_write|post_write|invariant` 与 `evaluate_write` 两阶段执行/不变式）与
-  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
+  BO 状态机/审批流声明（`StateMachine`/`ApprovalFlow`：states/terminal/transitions/
+  guard/actions/approval roles+threshold+rejectTo）与 `StateMachineRuntime`（初始化、
+  转换状态/guard/终态校验、审批请求/角色授权/重复审批拒绝/阈值通过与 rejectTo
+  拒绝转换、状态字段原子更新与审计事件），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
   结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
   发布），
   Extension 生命周期支持 `lifecycle: active|deprecated|tombstoned`（扩展级与字段级）、

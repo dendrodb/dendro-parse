@@ -314,6 +314,40 @@ pub fn declaration_json_schema() -> Value {
         &["id", "type"],
     );
 
+    let state_schema = object_with(
+        json!({
+            "name": { "type": "string", "minLength": 1 },
+            "terminal": bool_or_null()
+        }),
+        &["name"],
+    );
+    let approval_schema = object_with(
+        json!({
+            "roles": array_of(string_schema()),
+            "approvalsRequired": nullable("integer"),
+            "approvals_required": nullable("integer"),
+            "rejectTo": string_or_null(),
+            "reject_to": string_or_null()
+        }),
+        &[],
+    );
+    let transition_schema = object_with(
+        json!({
+            "id": { "type": "string", "minLength": 1 },
+            "from": { "type": "string", "minLength": 1 },
+            "to": { "type": "string", "minLength": 1 },
+            "guard": nullable_expr_ref(),
+            "actions": array_of(string_schema()),
+            "approval": {
+                "anyOf": [
+                    { "type": "null" },
+                    { "$ref": "#/$defs/StateApproval" }
+                ]
+            }
+        }),
+        &["id", "from", "to"],
+    );
+
     let package_dependency_schema = object_with(
         json!({
             "id": { "type": "string", "minLength": 1 },
@@ -371,6 +405,9 @@ pub fn declaration_json_schema() -> Value {
     defs.insert("Mask".to_string(), mask_schema);
     defs.insert("TypeField".to_string(), type_field_schema);
     defs.insert("PackageDependency".to_string(), package_dependency_schema);
+    defs.insert("State".to_string(), state_schema);
+    defs.insert("StateApproval".to_string(), approval_schema);
+    defs.insert("StateTransition".to_string(), transition_schema);
 
     let entity = document(
         &["Entity"],
@@ -547,6 +584,17 @@ pub fn declaration_json_schema() -> Value {
         }),
         &["target", "effect"],
     );
+    let state_machine = document(
+        &["StateMachine", "ApprovalFlow"],
+        json!({
+            "target": { "type": "string", "minLength": 1 },
+            "field": { "type": "string", "minLength": 1 },
+            "initial": { "type": "string", "minLength": 1 },
+            "states": array_of(ref_schema("State")),
+            "transitions": array_of(ref_schema("StateTransition"))
+        }),
+        &["target", "field", "initial"],
+    );
     let package = document(
         &["Package", "ExtensionPackage"],
         json!({
@@ -579,6 +627,7 @@ pub fn declaration_json_schema() -> Value {
         ("ExtensionTableDocument", extension_table),
         ("RuleDocument", rule),
         ("ActionDocument", action),
+        ("StateMachineDocument", state_machine),
         ("PackageDocument", package),
     ] {
         defs.insert(name.to_string(), value);
@@ -599,6 +648,7 @@ pub fn declaration_json_schema() -> Value {
             { "$ref": "#/$defs/ExtensionTableDocument" },
             { "$ref": "#/$defs/RuleDocument" },
             { "$ref": "#/$defs/ActionDocument" },
+            { "$ref": "#/$defs/StateMachineDocument" },
             { "$ref": "#/$defs/PackageDocument" }
         ],
         "$defs": Value::Object(defs)
@@ -625,7 +675,7 @@ pub fn snapshot_json_schema() -> Value {
             "api_version", "scope", "snapshot_id", "content_hash",
             "entities", "aggregates", "views", "extensions", "bindings",
             "policies", "types", "packages", "extension_tables", "rules",
-            "actions", "provenance"
+            "actions", "state_machines", "provenance"
         ],
         "properties": {
             "api_version": { "type": "string", "const": dendro_ir::semantic::SEMANTIC_API_VERSION },
@@ -643,6 +693,7 @@ pub fn snapshot_json_schema() -> Value {
             "extension_tables": object_map(),
             "rules": object_map(),
             "actions": object_map(),
+            "state_machines": object_map(),
             "provenance": {
                 "type": "object",
                 "additionalProperties": {

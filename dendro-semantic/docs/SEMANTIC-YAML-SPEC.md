@@ -673,6 +673,35 @@ input:                           # 结构化 SemanticExpr（input/args/arguments
   subtotal: { op: field, ref: "entity:sales.order#subtotal" }
 ---
 apiVersion: dendro.semantic/v1
+kind: StateMachine                  # alias: ApprovalFlow
+id: acme.order_flow
+target: entity:sales.order
+field: state
+initial: draft
+states:
+  - { name: draft, terminal: false }
+  - { name: reviewed, terminal: false }
+  - { name: approved, terminal: true }
+  - { name: rejected, terminal: true }
+transitions:
+  - id: submit
+    from: draft
+    to: reviewed
+    guard:
+      op: gt
+      args:
+        - { op: field, ref: "entity:sales.order#amount" }
+        - { op: literal, value: 0 }
+    actions: [acme.esg.action_emit]
+  - id: approve
+    from: reviewed
+    to: approved
+    approval:
+      roles: [manager]
+      approvalsRequired: 2
+      rejectTo: rejected
+---
+apiVersion: dendro.semantic/v1
 kind: Package
 id: acme.esg
 version: "1.2.0"
@@ -709,6 +738,34 @@ actions: [acme.esg.action_flag, acme.esg.action_emit]
   要求非空无空白 `handler` 名与结构化 `input`（alias `args`/`arguments`）表达式，且
   不得混合 reject/set_field/emit_event 字段，否则 `semantic_action` fail-closed；
   `when` 可选布尔；不接受 raw SQL/核心硬编码业务逻辑；运行时只返回结构化结果。
+- `StateMachine` / `ApprovalFlow`：`target` 为 entity/aggregate/view；`field` 必须
+  存在于目标 root Entity 且非 derived；`initial` 必须在声明的 `states` 中；state
+  `name` 非空且唯一，`terminal` 默认 false；transition `id` 唯一，`from`/`to` 必须
+  引用已声明 state，terminal 状态不得有出向 transition，`guard` 为结构化布尔
+  `SemanticExpr`，`actions` 引用已存在且目标 root 兼容的 Action；`approval` 声明
+  非空唯一 `roles`、`approvalsRequired >= 1`（默认 1）与可选 `rejectTo`（必须引用
+  已声明 state）；非法声明 `semantic_state_machine` fail-closed。
+- `StateMachineRuntime`：`initialize_record(machine, object, record)` 在缺失/null
+  状态字段写入 `initial`，已有非法状态 `semantic_state_invalid`；`transition(...)`
+  校验 target 匹配、当前状态为字符串、状态已声明且非 terminal（`semantic_state_terminal`）、
+  transition from 与当前状态一致（`semantic_state_transition`）、guard 通过
+  （`semantic_state_guard`）；无 approval 时把状态字段更新为 `to` 并追加
+  `transition_completed` 审计事件（含 actor/action ids）；有 approval 时创建
+  `ApprovalRequest`（status pending）并不改记录，追加 `transition_requested` 审计
+  并返回 `PendingApproval`。
+- 审批流：`approve(request_id, record, access)` 要求 pending request、当前状态仍等于
+  from（`semantic_state_conflict`）、guard 重新通过、调用者角色命中 `required_roles`
+  （`semantic_state_approval_denied`）、同一 approver identity（principal 或排序 roles）
+  未重复审批（`semantic_state_approval_duplicate`）；阈值未达到时保留记录不变并追加
+  `approval_recorded`，达到 `approvalsRequired` 时原子更新状态字段、request 置
+  `approved` 并追加 `approval_recorded` + `transition_completed`。`reject(request_id,
+  record, access, reason?)` 校验 pending/state/角色后置 `rejected`；若 transition 配置
+  `rejectTo` 则状态字段移动到 `rejectTo`，否则记录不变；追加 `transition_rejected`
+  审计（含 actor/reason）。`approval_request`/`pending_approvals`/`audit_log` 暴露
+  状态；非法/过期/重复操作均 fail-closed。
+- 兼容性：新增 state machine/state/transition 为 compatible；删除或修改 state
+  machine/state/transition（含 guard/approval 变更）为 breaking 并生成
+  `migrate_semantic_object`/retire 迁移步骤。
 - `PackageRuntime`：`evaluate(package, object_id, record)` 按 package.rules 顺序求值
   所有 phase，violation 依序执行 actions（`set_field` 更新工作记录，`emit_event` 返回
   payload，`invoke_handler` 调用注入的 `ActionHandlerProvider`，`reject` 或 severity

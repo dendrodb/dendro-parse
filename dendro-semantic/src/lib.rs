@@ -33,6 +33,7 @@ pub mod provider;
 pub mod provider_composition;
 pub mod rls_deployment;
 pub mod schema;
+pub mod state_machine;
 pub mod storage;
 pub mod transaction;
 
@@ -85,6 +86,10 @@ pub use rls_deployment::{execute_rls_deployment, plan_rls_deployment, RlsDeploym
 pub use schema::{
     declaration_json_schema, schema_definition_properties, snapshot_json_schema,
     validate_declaration, validate_json_schema, validate_snapshot_document,
+};
+pub use state_machine::{
+    ApprovalRequest, ApprovalRequestStatus, StateMachineAuditEvent, StateMachineRuntime,
+    TransitionOutcome, TransitionStatus,
 };
 pub use storage::{
     SemanticStorageAdapter, SnapshotSummary, StorageActiveRecord, StorageSyncOutcome,

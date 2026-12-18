@@ -1988,6 +1988,27 @@ pub(crate) fn validate_catalog_expressions(
         }
     }
 
+    for (machine_id, machine) in &snapshot.state_machines {
+        let source = source_for(sources, &format!("state_machine:{machine_id}"));
+        let scope = target_scope(snapshot, &machine.target)?;
+        for transition in &machine.transitions {
+            if let Some(guard) = &transition.guard {
+                let what = format!(
+                    "state machine `{machine_id}` transition `{}` guard",
+                    transition.id
+                );
+                validate_expr(guard.value(), source, &what, false)?;
+                let actual = validate_against_scope(guard.value(), &scope, snapshot, source, &what)?;
+                if actual != ExprType::Bool {
+                    return Err(err(
+                        source,
+                        format!("{what}: condition must be boolean, got {}", actual.label()),
+                    ));
+                }
+            }
+        }
+    }
+
     // Entity derived/binding cycles: one graph per binding plus derived-only
     // entities; view cycles cover view fields and view extensions.
     for (entity_id, _) in &snapshot.entities {

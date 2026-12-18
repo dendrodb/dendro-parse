@@ -1174,14 +1174,119 @@ fn compare_package_layer(
             );
         }
     }
-    for action_id in next.actions.keys() {
-        if !previous.actions.contains_key(action_id) {
+    for (machine_id, prev) in &previous.state_machines {
+        let object = format!("state_machine:{machine_id}");
+        let Some(next_machine) = next.state_machines.get(machine_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "state_machine_removed",
+                &object,
+                format!("state machine `{machine_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.target != next_machine.target
+            || prev.field != next_machine.field
+            || prev.initial != next_machine.initial
+        {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "state_machine_changed",
+                &object,
+                format!("state machine `{machine_id}` target/field/initial changed"),
+            );
+        }
+        let prev_states: BTreeSet<&str> = prev.states.iter().map(|state| state.name.as_str()).collect();
+        let next_states: BTreeSet<&str> = next_machine.states.iter().map(|state| state.name.as_str()).collect();
+        for state in prev.states.iter() {
+            match next_machine.states.iter().find(|candidate| candidate.name == state.name) {
+                None => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "state_machine_state_removed",
+                    format!("{object}#state:{}", state.name),
+                    format!("state machine `{machine_id}` state `{}` was removed", state.name),
+                ),
+                Some(next_state) if next_state != state => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "state_machine_state_changed",
+                    format!("{object}#state:{}", state.name),
+                    format!("state machine `{machine_id}` state `{}` changed", state.name),
+                ),
+                Some(_) => {}
+            }
+        }
+        for state in next_machine.states.iter() {
+            if !prev_states.contains(state.name.as_str()) {
+                record(
+                    changes,
+                    ChangeSeverity::Compatible,
+                    "state_machine_state_added",
+                    format!("{object}#state:{}", state.name),
+                    format!("state machine `{machine_id}` added state `{}`", state.name),
+                );
+            }
+        }
+        for transition in &prev.transitions {
+            match next_machine
+                .transitions
+                .iter()
+                .find(|candidate| candidate.id == transition.id)
+            {
+                None => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "state_machine_transition_removed",
+                    format!("{object}#transition:{}", transition.id),
+                    format!(
+                        "state machine `{machine_id}` transition `{}` was removed",
+                        transition.id
+                    ),
+                ),
+                Some(next_transition) if next_transition != transition => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "state_machine_transition_changed",
+                    format!("{object}#transition:{}", transition.id),
+                    format!(
+                        "state machine `{machine_id}` transition `{}` changed",
+                        transition.id
+                    ),
+                ),
+                Some(_) => {}
+            }
+        }
+        for transition in &next_machine.transitions {
+            if !prev
+                .transitions
+                .iter()
+                .any(|candidate| candidate.id == transition.id)
+            {
+                record(
+                    changes,
+                    ChangeSeverity::Compatible,
+                    "state_machine_transition_added",
+                    format!("{object}#transition:{}", transition.id),
+                    format!(
+                        "state machine `{machine_id}` added transition `{}`",
+                        transition.id
+                    ),
+                );
+            }
+        }
+        let _ = next_states;
+    }
+    for machine_id in next.state_machines.keys() {
+        if !previous.state_machines.contains_key(machine_id) {
             record(
                 changes,
                 ChangeSeverity::Compatible,
-                "action_added",
-                format!("action:{action_id}"),
-                format!("action `{action_id}` was added"),
+                "state_machine_added",
+                format!("state_machine:{machine_id}"),
+                format!("state machine `{machine_id}` was added"),
             );
         }
     }
@@ -1380,7 +1485,8 @@ fn migration_step_for(change: &SemanticChange) -> MigrationStep {
         | "package_removed"
         | "extension_table_removed"
         | "rule_removed"
-        | "action_removed" => ("retire_semantic_object", false),
+        | "action_removed"
+        | "state_machine_removed" => ("retire_semantic_object", false),
         code if code.starts_with("binding_") => ("rebind_physical_plan", false),
         code if code.starts_with("policy_") => ("review_policy_migration", false),
         "field_unique_added" | "field_sensitive_removed" | "field_writable_removed" => {
@@ -1395,7 +1501,8 @@ fn migration_step_for(change: &SemanticChange) -> MigrationStep {
             || code.starts_with("extension_")
             || code.starts_with("package_")
             || code.starts_with("rule_")
-            || code.starts_with("action_") =>
+            || code.starts_with("action_")
+            || code.starts_with("state_machine_") =>
         {
             ("migrate_semantic_object", false)
         }

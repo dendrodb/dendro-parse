@@ -1,0 +1,145 @@
+-- allium: 3
+-- state-machine.allium
+--
+-- Contract for BO state machines and approval flows: text declaration, IR
+-- contract, runtime transition validation, approval thresholds/roles/reject
+-- paths, audit events and compatibility/migration classification.
+
+value BoTransitionStatus { kind: completed | pending_approval | rejected }
+
+value BoApprovalStatus { kind: pending | approved | rejected }
+
+entity StateMachineDeclarationContract {
+    machine_id: String
+    target: String
+    field: String
+    initial: String
+    state_count: Integer
+    transition_count: Integer
+    initial_declared: Boolean
+    terminal_has_no_outgoing: Boolean
+    action_refs_known: Boolean
+    valid: Boolean
+}
+
+entity StateTransitionDeclarationContract {
+    transition_id: String
+    from: String
+    to: String
+    guard_boolean: Boolean
+    has_approval: Boolean
+    approval_roles_non_empty: Boolean
+    approvals_required: Integer
+    reject_to_declared: Boolean
+    valid: Boolean
+}
+
+entity StateTransitionRuntimeContract {
+    machine_id: String
+    object_id: String
+    transition_id: String
+    current_state: String
+    from_state: String
+    to_state: String
+    guard_allowed: Boolean
+    state_consistent: Boolean
+    accepted: Boolean
+    error_code: String?
+    status: BoTransitionStatus?
+    record_state_updated: Boolean
+    audit_recorded: Boolean
+}
+
+entity StateApprovalFlowContract {
+    request_id: String
+    machine_id: String
+    object_id: String
+    transition_id: String
+    required_roles: Boolean
+    approvals_required: Integer
+    approvals_count: Integer
+    role_allowed: Boolean
+    duplicate_approver: Boolean
+    status: BoApprovalStatus
+    threshold_reached: Boolean
+    reject_to_applied: Boolean
+    record_unchanged_until_threshold: Boolean
+}
+
+entity StateMachineCompatibilityContract {
+    machine_added: Boolean
+    state_added: Boolean
+    transition_added: Boolean
+    removed_is_breaking: Boolean
+    changed_is_breaking: Boolean
+    migration_step_created: Boolean
+}
+
+rule StateMachineDeclarationIsValidated {
+    when: decl: StateMachineDeclarationContract.created
+    ensures: decl.machine_id != "" and decl.target != "" and decl.field != "" and
+        decl.initial != "" and decl.state_count >= 1 and decl.transition_count >= 0 and
+        decl.initial_declared = true and decl.terminal_has_no_outgoing = true and
+        decl.action_refs_known = true and decl.valid = true
+}
+
+rule StateTransitionDeclarationIsStructured {
+    when: decl: StateTransitionDeclarationContract.created
+    ensures: decl.transition_id != "" and decl.from != "" and decl.to != "" and
+        decl.guard_boolean = true and
+        (decl.has_approval = true implies
+            decl.approval_roles_non_empty = true and
+            decl.approvals_required >= 1) and
+        (decl.has_approval = false implies decl.approvals_required = 0) and
+        (decl.has_approval = false implies decl.reject_to_declared = false) and
+        decl.valid = true
+}
+
+rule TransitionValidationIsFailClosed {
+    when: runtime: StateTransitionRuntimeContract.created
+    ensures: runtime.machine_id != "" and runtime.object_id != "" and
+        runtime.transition_id != "" and runtime.current_state != "" and
+        runtime.from_state != "" and runtime.to_state != "" and
+        (runtime.guard_allowed = true or runtime.guard_allowed = false) and
+        (runtime.state_consistent = true or runtime.state_consistent = false) and
+        (runtime.accepted = true implies
+            runtime.guard_allowed = true and runtime.state_consistent = true and
+            runtime.current_state = runtime.from_state and
+            runtime.error_code = null and
+            (runtime.status = completed or runtime.status = pending_approval) and
+            runtime.audit_recorded = true) and
+        (runtime.accepted = false implies
+            runtime.error_code != null and runtime.record_state_updated = false and
+            runtime.status = null) and
+        (runtime.status != completed implies runtime.record_state_updated = false)
+}
+
+rule ApprovalFlowRequiresRoleThresholdAndSingleApprover {
+    when: flow: StateApprovalFlowContract.created
+    ensures: flow.request_id != "" and flow.machine_id != "" and flow.object_id != "" and
+        flow.transition_id != "" and flow.required_roles = true and
+        flow.approvals_required >= 1 and flow.approvals_count >= 0 and
+        (flow.role_allowed = true or flow.role_allowed = false) and
+        (flow.duplicate_approver = true or flow.duplicate_approver = false) and
+        (flow.status = pending or flow.status = approved or flow.status = rejected) and
+        (flow.status = approved implies
+            flow.threshold_reached = true and flow.role_allowed = true and
+            flow.duplicate_approver = false and
+            flow.approvals_count >= flow.approvals_required) and
+        (flow.status = pending implies
+            flow.record_unchanged_until_threshold = true and
+            flow.reject_to_applied = false) and
+        (flow.status = rejected implies
+            flow.role_allowed = true and flow.threshold_reached = false) and
+        (flow.reject_to_applied = true implies
+            flow.status = rejected and flow.record_unchanged_until_threshold = false)
+}
+
+rule StateMachineCompatibilityIsConservative {
+    when: compat: StateMachineCompatibilityContract.created
+    ensures: (compat.machine_added = true or compat.machine_added = false) and
+        (compat.state_added = true or compat.state_added = false) and
+        (compat.transition_added = true or compat.transition_added = false) and
+        compat.removed_is_breaking = true and compat.changed_is_breaking = true and
+        compat.migration_step_created = true
+}

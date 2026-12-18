@@ -1255,6 +1255,28 @@
     fail-closed、phase/handler 声明 compile 校验）、`spec/bo-rules-handlers.allium`
     与 `tests/spec_bo_rules_handlers.rs`，更新 `SEMANTIC-YAML-SPEC.md §9.5`、
     `README.md` 与 IR 设计文档。
+  - BO 状态机/审批流：IR 新增 `StateDef`、`StateApprovalDef`、`StateTransitionDef`、
+    `StateMachineDef` 与 `SemanticCatalogSnapshot.state_machines`，同步
+    `spec/semantic.allium`/设计文档；声明新增 `StateMachine`（alias `ApprovalFlow`）
+    文本 kind，`RawState/RawApproval/RawTransition/RawStateMachineBody` 严格字段与
+    JSON Schema / 漂移映射；`compile_state_machine` 校验 target/field/initial/
+    states 唯一/terminal/transition id 唯一/from-to 已声明/actions 引用与目标 root
+    一致/guard 表达式/approval 非空 roles、approvalsRequired>=1、rejectTo 已声明，
+    `validate_state_machines` 校验状态字段存在非 derived 且 terminal 无出向，
+    `expr.rs` 校验 guard 布尔类型；兼容性新增 state_machine/state/transition 增删改
+    分类（新增 compatible，删除/变更 breaking）并映射迁移步骤。新增
+    `dendro-semantic/src/state_machine.rs`：`StateMachineRuntime` 提供
+    `initialize_record`、`transition`（target/current state/terminal/from/guard 校验，
+    直接转换更新状态字段与 `transition_completed` 审计，approval 转换创建 pending
+    `ApprovalRequest` 并记录 `transition_requested`）、`approve`（pending/state
+    一致/guard/角色授权/approver identity 去重，阈值未达保持记录并记录
+    `approval_recorded`，达到阈值原子更新状态并置 approved）、`reject`（角色授权，
+    标记 rejected + `rejectTo` 状态迁移或保持记录，记录 `transition_rejected` 含
+    reason），`approval_request`/`pending_approvals`/`audit_log`；类型
+    `ApprovalRequest`/`ApprovalRequestStatus`/`TransitionOutcome`/`TransitionStatus`/
+    `StateMachineAuditEvent` 导出于 crate。新增 `dendro-semantic/tests/state_machine.rs`、
+    `spec/state-machine.allium`、`tests/spec_state_machine.rs`，更新
+    `SEMANTIC-YAML-SPEC.md §9.5`、`README.md` 与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
