@@ -129,6 +129,18 @@ impl ResolvedScan {
                         Attr::Str(json_path.clone()),
                     );
                 }
+                if let Some(group_id) = &column.field_group_id {
+                    attrs.insert(
+                        format!("semantic.field.{index}.field_group_id"),
+                        Attr::Str(group_id.clone()),
+                    );
+                }
+                if let Some(extension_id) = &column.field_group_extension_id {
+                    attrs.insert(
+                        format!("semantic.field.{index}.field_group_extension_id"),
+                        Attr::Str(extension_id.clone()),
+                    );
+                }
                 if !column.members.is_empty() {
                     attrs.insert(
                         format!("semantic.field.{index}.members"),
@@ -223,6 +235,24 @@ impl ResolvedScan {
                     format!("{base}.field_len"),
                     Attr::Int(group.fields.len() as i64),
                 );
+                if let Some(binding_id) = &group.binding_id {
+                    attrs.insert(
+                        format!("{base}.binding_id"),
+                        Attr::Str(binding_id.clone()),
+                    );
+                }
+                if let Some(column) = &group.column {
+                    attrs.insert(format!("{base}.column"), Attr::Str(column.clone()));
+                }
+                if let Some(json_path) = &group.json_path {
+                    attrs.insert(
+                        format!("{base}.json_path"),
+                        Attr::Str(json_path.clone()),
+                    );
+                }
+                if let Some(join) = &group.join {
+                    attrs.insert(format!("{base}.join_id"), Attr::Str(join.clone()));
+                }
                 for (field_index, field_id) in group.fields.iter().enumerate() {
                     attrs.insert(
                         format!("{base}.field.{field_index}"),
@@ -3426,6 +3456,53 @@ fn build_mask_value(
     }
 }
 
+fn mask_for_semantic_field_id(
+    scans: &[SemanticScanMap],
+    field_id: &str,
+) -> Option<(String, FieldMaskDef)> {
+    for scan in scans {
+        let Some(field) = scan.fields.iter().find(|field| field.field_id == field_id) else {
+            continue;
+        };
+        if let Some(found) = mask_for_semantic_field(scan, field) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// A masked field with `jsonPath` is lowered as `std.json_get(std.field, path)`;
+/// the mask applies to the extracted field value, never to the raw JSON
+/// document operand (which would corrupt the extracted path expression).
+fn masked_json_path_field(
+    module: &Module,
+    value: ValueId,
+    scans: &[SemanticScanMap],
+) -> Option<(String, String, FieldMaskDef)> {
+    let ValueDef::Op { op: op_id, .. } = module.values.get(value.0 as usize)?.def else {
+        return None;
+    };
+    let op = module.ops.get(op_id.0 as usize)?;
+    if op.name != "std.json_get" {
+        return None;
+    }
+    let document = *op.operands.first()?;
+    let ValueDef::Op {
+        op: document_op_id,
+        ..
+    } = module.values.get(document.0 as usize)?.def
+    else {
+        return None;
+    };
+    let document_op = module.ops.get(document_op_id.0 as usize)?;
+    if document_op.name != "std.field" {
+        return None;
+    }
+    let field_id = attr_str(document_op, "semantic.field_id")?;
+    let (policy_id, mask) = mask_for_semantic_field_id(scans, field_id)?;
+    Some((field_id.to_string(), policy_id, mask))
+}
+
 fn rewrite_masked_value(
     module: &mut Module,
     block: BlockId,
@@ -3440,6 +3517,17 @@ fn rewrite_masked_value(
     }
     if !visiting.insert(value) {
         return Ok(value);
+    }
+    if let Some((field_id, policy_id, mask)) = masked_json_path_field(module, value, scans) {
+        let masked = build_mask_value(module, block, value, &mask);
+        applications.push(FieldMaskApplication {
+            field_id,
+            policy_id,
+            kind: mask.kind().to_string(),
+        });
+        memo.insert(value, masked);
+        visiting.remove(&value);
+        return Ok(masked);
     }
     let def = module
         .values
@@ -4886,6 +4974,7 @@ mod tests {
                 relation: "orders".into(),
                 joins: BTreeMap::new(),
                 fields,
+                field_groups: Vec::new(),
                 write: None,
                 annotations: BTreeMap::new(),
                 provenance: Vec::new(),

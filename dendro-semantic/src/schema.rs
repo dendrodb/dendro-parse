@@ -288,6 +288,40 @@ pub fn declaration_json_schema() -> Value {
         ]
     });
 
+    let binding_field_group_member_object_schema = object_with(
+        json!({
+            "column": string_or_null(),
+            "jsonPath": string_or_null(),
+            "json_path": string_or_null()
+        }),
+        &[],
+    );
+    let binding_field_group_member_schema = json!({
+        "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "$ref": "#/$defs/BindingFieldGroupMemberObject" }
+        ]
+    });
+    let binding_field_group_schema = object_with(
+        json!({
+            "extension": { "type": "string", "minLength": 1 },
+            "extensionId": string_or_null(),
+            "extension_id": string_or_null(),
+            "group": { "type": "string", "minLength": 1 },
+            "groupId": string_or_null(),
+            "group_id": string_or_null(),
+            "column": string_or_null(),
+            "jsonPath": string_or_null(),
+            "json_path": string_or_null(),
+            "join": string_or_null(),
+            "fields": {
+                "type": "object",
+                "additionalProperties": { "$ref": "#/$defs/BindingFieldGroupMember" }
+            }
+        }),
+        &[],
+    );
+
     let binding_join_pair_schema = object_with(
         json!({
             "left": { "type": "string", "minLength": 1 },
@@ -445,6 +479,15 @@ pub fn declaration_json_schema() -> Value {
     defs.insert("Scope".to_string(), scope_schema);
     defs.insert("BindingField".to_string(), binding_field_schema);
     defs.insert("BindingFieldObject".to_string(), binding_field_object_schema);
+    defs.insert(
+        "BindingFieldGroupMember".to_string(),
+        binding_field_group_member_schema,
+    );
+    defs.insert(
+        "BindingFieldGroupMemberObject".to_string(),
+        binding_field_group_member_object_schema,
+    );
+    defs.insert("BindingFieldGroup".to_string(), binding_field_group_schema);
     defs.insert("BindingJoinPair".to_string(), binding_join_pair_schema);
     defs.insert("BindingJoin".to_string(), binding_join_schema);
     defs.insert("Mask".to_string(), mask_schema);
@@ -552,6 +595,8 @@ pub fn declaration_json_schema() -> Value {
                 "type": "object",
                 "additionalProperties": { "$ref": "#/$defs/BindingField" }
             },
+            "fieldGroups": array_of(ref_schema("BindingFieldGroup")),
+            "field_groups": array_of(ref_schema("BindingFieldGroup")),
             "write": nullable_write_plan_ref(),
             "annotations": str_map()
         }),

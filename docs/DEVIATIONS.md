@@ -1299,6 +1299,24 @@
     `dendro-semantic/tests/dictionary_constraints.rs`、`spec/dictionary-constraints.allium`
     与 `tests/spec_dictionary_constraints.rs`，更新 `SEMANTIC-YAML-SPEC.md §2.1/§2.4/
     §3/§9/§9.6/§10`、`README.md` 与 IR 设计文档。
+  - 字段组级 Binding/extmap 语义：IR 新增 `BindingFieldGroupDef`/
+    `BindingFieldGroupMemberDef`、`BindingDef.field_groups`、`ResolvedSemanticColumn.
+    field_group_id/field_group_extension_id`、`ResolvedFieldGroup.binding_id/column/
+    json_path/join` 与 `render_json_path`/`combine_json_paths`，同步
+    `spec/semantic.allium` 与设计文档；声明 `RawBindingBody.fieldGroups`（alias
+    `field_groups`）、`RawBindingFieldGroup`/`RawBindingFieldGroupMemberObject`/
+    `RawBindingFieldGroupMemberSpec` 严格字段与 JSON Schema/漂移映射；compile 实现
+    共享物理列+相对 JSON path 模式与 joined extension-table 列模式、组级/成员
+    JSON path 规范化与组合、重复组/未知 Extension/组/成员/缺失成员/derived 成员/
+    模式混用/未知 join 与 fields-vs-fieldGroups 冲突 fail-closed，并将成员展开为
+    等价 `BindingDef.fields` 同时保留规范化 `field_groups` 元数据；`compat.rs` 新增
+    `binding_field_group_added|changed|removed` 分类；lowering 在 `std.scan` 记录
+    per-field group provenance 与 field group mapping attrs，并修复 JSON path 字段
+    脱敏（mask 作用于提取后的字段值而非原始 JSON 文档）。新增
+    `dendro-semantic/tests/field_group_binding.rs`、`tests/field_group_binding.rs`
+    （扫描/View/策略/mask/索引/表列写入计划与 JSON 组写入 fail-closed）、
+    `spec/field-group-binding.allium` 与 `tests/spec_field_group_binding.rs`，更新
+    `SEMANTIC-YAML-SPEC.md §7/§10/§10.20`、`README.md` 与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

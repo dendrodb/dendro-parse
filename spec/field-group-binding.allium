@@ -1,0 +1,105 @@
+-- allium: 3
+-- field-group-binding.allium
+--
+-- Contract for field-group level Binding mappings: shared extmap/JSON column
+-- relative paths, joined extension-table columns, conflict detection,
+-- equivalent per-field resolution and group/extension provenance.
+
+value FieldGroupBindingMode { kind: shared_column | table_column }
+
+entity FieldGroupBindingDeclarationContract {
+    binding_id: String
+    extension_id: String
+    group_id: String
+    mode: FieldGroupBindingMode
+    member_count: Integer
+    all_members_mapped: Boolean
+    per_field_conflict_checked: Boolean
+    duplicate_group_checked: Boolean
+    json_path_valid: Boolean
+    join_declared: Boolean
+    provenance_retained: Boolean
+    valid: Boolean
+}
+
+entity FieldGroupBindingResolutionContract {
+    field_id: String
+    extension_id: String
+    group_id: String
+    physical_column: String
+    relative_json_path: String?
+    base_json_path: String?
+    full_json_path: String?
+    join_id: String?
+    equivalent_to_per_field: Boolean
+    provenance_group_id: String
+    provenance_group_extension_id: String
+}
+
+entity FieldGroupBindingConflictContract {
+    explicit_conflict_rejected: Boolean
+    duplicate_group_rejected: Boolean
+    unknown_extension_rejected: Boolean
+    unknown_group_rejected: Boolean
+    unknown_member_rejected: Boolean
+    missing_member_rejected: Boolean
+    invalid_mode_rejected: Boolean
+    invalid_json_path_rejected: Boolean
+    write_plan_json_fails_closed: Boolean
+}
+
+entity FieldGroupBindingCompatibilityContract {
+    group_added_compatible: Boolean
+    group_changed_breaking: Boolean
+    group_removed_breaking: Boolean
+    field_mapping_changed_breaking: Boolean
+    migration_step_created: Boolean
+}
+
+rule FieldGroupBindingDeclarationIsValidated {
+    when: decl: FieldGroupBindingDeclarationContract.created
+    ensures: decl.binding_id != "" and decl.extension_id != "" and
+        decl.group_id != "" and
+        (decl.mode = shared_column or decl.mode = table_column) and
+        decl.member_count >= 1 and decl.all_members_mapped = true and
+        decl.per_field_conflict_checked = true and
+        decl.duplicate_group_checked = true and decl.json_path_valid = true and
+        (decl.mode = table_column implies decl.join_declared = true) and
+        decl.provenance_retained = true and decl.valid = true
+}
+
+rule FieldGroupBindingResolutionMatchesPerFieldMapping {
+    when: resolved: FieldGroupBindingResolutionContract.created
+    ensures: resolved.field_id != "" and resolved.extension_id != "" and
+        resolved.group_id != "" and resolved.physical_column != "" and
+        (resolved.relative_json_path != null implies
+            resolved.full_json_path != null) and
+        (resolved.base_json_path != null implies
+            resolved.relative_json_path != null) and
+        (resolved.join_id != null implies resolved.join_id != "") and
+        resolved.equivalent_to_per_field = true and
+        resolved.provenance_group_id = resolved.group_id and
+        resolved.provenance_group_extension_id = resolved.extension_id
+}
+
+rule FieldGroupBindingConflictIsFailClosed {
+    when: conflict: FieldGroupBindingConflictContract.created
+    ensures: conflict.explicit_conflict_rejected = true and
+        conflict.duplicate_group_rejected = true and
+        conflict.unknown_extension_rejected = true and
+        conflict.unknown_group_rejected = true and
+        conflict.unknown_member_rejected = true and
+        conflict.missing_member_rejected = true and
+        conflict.invalid_mode_rejected = true and
+        conflict.invalid_json_path_rejected = true and
+        conflict.write_plan_json_fails_closed = true
+}
+
+rule FieldGroupBindingCompatibilityIsConservative {
+    when: compat: FieldGroupBindingCompatibilityContract.created
+    ensures: compat.group_added_compatible = true and
+        compat.group_changed_breaking = true and
+        compat.group_removed_breaking = true and
+        compat.field_mapping_changed_breaking = true and
+        compat.migration_step_created = true
+}

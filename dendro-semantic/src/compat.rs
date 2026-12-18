@@ -835,6 +835,66 @@ fn compare_bindings(
                 );
             }
         }
+        let prev_groups: BTreeMap<(&str, &str), &dendro_ir::semantic::BindingFieldGroupDef> =
+            prev.field_groups
+                .iter()
+                .map(|group| {
+                    (
+                        (group.extension_id.as_str(), group.group_id.as_str()),
+                        group,
+                    )
+                })
+                .collect();
+        let next_groups: BTreeMap<(&str, &str), &dendro_ir::semantic::BindingFieldGroupDef> =
+            next_binding
+                .field_groups
+                .iter()
+                .map(|group| {
+                    (
+                        (group.extension_id.as_str(), group.group_id.as_str()),
+                        group,
+                    )
+                })
+                .collect();
+        for ((extension_id, group_id), previous_group) in &prev_groups {
+            let group_object = format!(
+                "{object}#field_group:{extension_id}#{group_id}"
+            );
+            match next_groups.get(&(*extension_id, *group_id)) {
+                None => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "binding_field_group_removed",
+                    &group_object,
+                    format!(
+                        "binding `{binding_id}` removed field group mapping `{extension_id}#{group_id}`"
+                    ),
+                ),
+                Some(next_group) if previous_group != next_group => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "binding_field_group_changed",
+                    &group_object,
+                    format!(
+                        "binding `{binding_id}` changed field group mapping `{extension_id}#{group_id}`"
+                    ),
+                ),
+                Some(_) => {}
+            }
+        }
+        for (extension_id, group_id) in next_groups.keys() {
+            if !prev_groups.contains_key(&(*extension_id, *group_id)) {
+                record(
+                    changes,
+                    ChangeSeverity::Compatible,
+                    "binding_field_group_added",
+                    format!("{object}#field_group:{extension_id}#{group_id}"),
+                    format!(
+                        "binding `{binding_id}` added field group mapping `{extension_id}#{group_id}`"
+                    ),
+                );
+            }
+        }
         for (field_id, previous_field) in &prev.fields {
             let field_object = format!("{object}#{field_id}");
             match next_binding.fields.get(field_id) {

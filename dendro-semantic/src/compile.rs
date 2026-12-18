@@ -1678,6 +1678,221 @@ fn validate_composite_field_binding(
     Ok(())
 }
 
+fn normalize_binding_json_path(
+    raw: &str,
+    source: &str,
+    what: &str,
+    relative: bool,
+) -> SemanticResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("{what}: jsonPath must be non-empty"),
+        ));
+    }
+    if relative && trimmed.starts_with('$') {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("{what}: relative jsonPath must not start with `$`"),
+        ));
+    }
+    let segments = parse_json_path(trimmed).map_err(|error| {
+        err(
+            source,
+            "semantic_binding",
+            format!("{what}: jsonPath: {}", error.message),
+        )
+    })?;
+    render_json_path(&segments).map_err(|error| {
+        err(
+            source,
+            "semantic_binding",
+            format!("{what}: jsonPath: {}", error.message),
+        )
+    })
+}
+
+fn compile_binding_field_group(
+    raw: RawBindingFieldGroup,
+    binding_id: &str,
+    joins: &BTreeMap<String, BindingJoinDef>,
+    source: &str,
+) -> SemanticResult<BindingFieldGroupDef> {
+    let extension_id = raw.extension.trim().to_string();
+    if extension_id.is_empty() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("binding `{binding_id}` field group needs an extension id"),
+        ));
+    }
+    let group_id = raw.group.trim().to_string();
+    if group_id.is_empty() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("binding `{binding_id}` field group needs a group id"),
+        ));
+    }
+    let what = format!("binding `{binding_id}` field group `{extension_id}#{group_id}`");
+    let column = match raw.column {
+        Some(column) if column.trim().is_empty() => {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("{what}: column must be non-empty"),
+            ))
+        }
+        Some(column) => Some(column.trim().to_string()),
+        None => None,
+    };
+    let json_path = match raw.json_path {
+        Some(path) => Some(normalize_binding_json_path(&path, source, &what, false)?),
+        None => None,
+    };
+    let join = match raw.join {
+        Some(join) if join.trim().is_empty() => {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("{what}: join must be non-empty"),
+            ))
+        }
+        Some(join) => {
+            let join = join.trim().to_string();
+            if !joins.contains_key(&join) {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!("{what}: references unknown join `{join}`"),
+                ));
+            }
+            Some(join)
+        }
+        None => None,
+    };
+    if column.is_none() && join.is_none() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!(
+                "{what}: needs `column` for a shared JSON column or `join` for extension-table columns"
+            ),
+        ));
+    }
+    if column.is_none() && json_path.is_some() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("{what}: group jsonPath requires a shared `column`"),
+        ));
+    }
+    if raw.fields.is_empty() {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("{what}: needs at least one member field mapping"),
+        ));
+    }
+    let shared_column = column.is_some();
+    let mut fields = BTreeMap::new();
+    for (raw_field, raw_member) in raw.fields {
+        let field = raw_field.trim().to_string();
+        if field.is_empty() {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("{what}: has an empty member field key"),
+            ));
+        }
+        if fields.contains_key(&field) {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("{what}: maps member field `{field}` more than once"),
+            ));
+        }
+        let member = if shared_column {
+            let path = match raw_member {
+                RawBindingFieldGroupMemberSpec::ColumnOrPath(path) => path,
+                RawBindingFieldGroupMemberSpec::Object(object) => {
+                    if object.column.is_some() {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "{what}: member `{field}` cannot specify `column` when the group has a shared `column`"
+                            ),
+                        ));
+                    }
+                    object.json_path.ok_or_else(|| {
+                        err(
+                            source,
+                            "semantic_binding",
+                            format!("{what}: member `{field}` needs `jsonPath`"),
+                        )
+                    })?
+                }
+            };
+            BindingFieldGroupMemberDef {
+                column: None,
+                json_path: Some(normalize_binding_json_path(
+                    &path,
+                    source,
+                    &format!("{what} member `{field}`"),
+                    true,
+                )?),
+            }
+        } else {
+            let column = match raw_member {
+                RawBindingFieldGroupMemberSpec::ColumnOrPath(column) => column,
+                RawBindingFieldGroupMemberSpec::Object(object) => {
+                    if object.json_path.is_some() {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "{what}: member `{field}` cannot specify `jsonPath` without a group shared `column`"
+                            ),
+                        ));
+                    }
+                    object.column.ok_or_else(|| {
+                        err(
+                            source,
+                            "semantic_binding",
+                            format!("{what}: member `{field}` needs `column`"),
+                        )
+                    })?
+                }
+            };
+            let column = column.trim().to_string();
+            if column.is_empty() {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!("{what}: member `{field}` column must be non-empty"),
+                ));
+            }
+            BindingFieldGroupMemberDef {
+                column: Some(column),
+                json_path: None,
+            }
+        };
+        fields.insert(field, member);
+    }
+    Ok(BindingFieldGroupDef {
+        extension_id,
+        group_id,
+        column,
+        json_path,
+        join,
+        fields,
+    })
+}
+
 fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResult<BindingDef> {
     validate_identifier(id, source, "binding")?;
     if !body.target.starts_with("entity:")
@@ -1832,6 +2047,22 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                 .and_then(|join| join.parent.as_deref());
         }
     }
+    let mut field_groups = Vec::new();
+    let mut seen_groups = BTreeSet::new();
+    for raw_group in body.field_groups {
+        let group = compile_binding_field_group(raw_group, id, &joins, source)?;
+        if !seen_groups.insert((group.extension_id.clone(), group.group_id.clone())) {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "binding `{id}` maps field group `{}#{}` more than once",
+                    group.extension_id, group.group_id
+                ),
+            ));
+        }
+        field_groups.push(group);
+    }
     let mut fields = BTreeMap::new();
     for (name, raw) in body.fields {
         if name.trim().is_empty() {
@@ -1856,6 +2087,7 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
         relation: body.relation,
         joins,
         fields,
+        field_groups,
         write,
         annotations: body.annotations,
         provenance: vec![source.to_string()],
@@ -4726,6 +4958,262 @@ fn canonicalize_binding_write_plan(
     Ok(BindingWritePlan { steps })
 }
 
+fn expand_binding_field_groups(
+    snapshot: &SemanticCatalogSnapshot,
+    binding: &BindingDef,
+    binding_id: &str,
+    kind: &str,
+    field_info: &BTreeMap<String, SemanticFieldDef>,
+    lookup: &BTreeMap<String, String>,
+    explicit_fields: &BTreeMap<String, BindingFieldDef>,
+    canonical_fields: &mut BTreeMap<String, BindingFieldDef>,
+    source: &str,
+) -> SemanticResult<Vec<BindingFieldGroupDef>> {
+    if binding.field_groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    if kind != "entity" {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!("binding `{binding_id}` fieldGroups are supported only for entity bindings"),
+        ));
+    }
+    let mut seen_groups = BTreeSet::new();
+    let mut mapped_fields: BTreeMap<String, String> = BTreeMap::new();
+    let mut normalized_groups = Vec::new();
+    for group in &binding.field_groups {
+        let what = format!(
+            "binding `{binding_id}` field group `{}#{}`",
+            group.extension_id, group.group_id
+        );
+        if !seen_groups.insert((group.extension_id.clone(), group.group_id.clone())) {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "binding `{binding_id}` maps field group `{}#{}` more than once",
+                    group.extension_id, group.group_id
+                ),
+            ));
+        }
+        let Some(extension) = snapshot.extensions.get(&group.extension_id) else {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "{what}: extension `{}` does not exist",
+                    group.extension_id
+                ),
+            ));
+        };
+        if extension.target != binding.target {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "{what}: extension targets `{}`, not binding target `{}`",
+                    extension.target, binding.target
+                ),
+            ));
+        }
+        if extension.is_tombstoned() {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "{what}: extension `{}` is tombstoned",
+                    group.extension_id
+                ),
+            ));
+        }
+        let Some(declared_group) = extension
+            .field_groups
+            .iter()
+            .find(|candidate| candidate.id == group.group_id)
+        else {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "{what}: extension `{}` has no field group `{}`",
+                    group.extension_id, group.group_id
+                ),
+            ));
+        };
+        let member_ids: BTreeSet<&str> = declared_group
+            .fields
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let extension_fields: BTreeMap<&str, &SemanticFieldDef> = extension
+            .fields
+            .iter()
+            .map(|field| (field.id.as_str(), field))
+            .collect();
+        let mut group_fields: BTreeMap<String, BindingFieldGroupMemberDef> = BTreeMap::new();
+        for (raw_field, member) in &group.fields {
+            let Some(canonical_id) = lookup.get(&raw_field.to_ascii_lowercase()).cloned() else {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!("{what}: maps unknown member field `{raw_field}`"),
+                ));
+            };
+            let field = field_info.get(&canonical_id).ok_or_else(|| {
+                err(
+                    source,
+                    "semantic_binding",
+                    format!("{what}: member field `{raw_field}` does not resolve"),
+                )
+            })?;
+            if field.extension_id.as_deref() != Some(group.extension_id.as_str())
+                || !member_ids.contains(canonical_id.as_str())
+            {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "{what}: field `{raw_field}` is not a member of the declared field group"
+                    ),
+                ));
+            }
+            if group_fields.contains_key(&canonical_id) {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!("{what}: maps member field `{canonical_id}` more than once"),
+                ));
+            }
+            if explicit_fields.contains_key(&canonical_id) {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{binding_id}` maps field `{canonical_id}` in both `fields` and `fieldGroups`"
+                    ),
+                ));
+            }
+            if let Some(owner) = mapped_fields.get(&canonical_id) {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{binding_id}` maps field `{canonical_id}` in both field groups `{owner}` and `{}#{}`",
+                        group.extension_id, group.group_id
+                    ),
+                ));
+            }
+            if field.derived.is_some() {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!("{what}: member field `{canonical_id}` is derived and cannot be mapped"),
+                ));
+            }
+            mapped_fields.insert(
+                canonical_id.clone(),
+                format!("{}#{}", group.extension_id, group.group_id),
+            );
+            group_fields.insert(canonical_id, member.clone());
+        }
+        for member_id in &declared_group.fields {
+            let Some(field) = extension_fields.get(member_id.as_str()) else {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "{what}: declared field group member `{member_id}` does not exist on extension `{}`",
+                        group.extension_id
+                    ),
+                ));
+            };
+            if field.derived.is_some() {
+                continue;
+            }
+            if !group_fields.contains_key(member_id) {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "{what}: must map all non-derived group members; missing `{member_id}`"
+                    ),
+                ));
+            }
+        }
+        if group_fields.is_empty() {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!("{what}: has no bindable non-derived member fields"),
+            ));
+        }
+        let member_mappings = group_fields.clone();
+        for (field_id, member) in &member_mappings {
+            let expanded = if group.column.is_some() {
+                let column = group
+                    .column
+                    .clone()
+                    .expect("shared column group checked above");
+                let relative = member.json_path.as_deref().ok_or_else(|| {
+                    err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "{what}: member `{field_id}` requires a relative jsonPath"
+                        ),
+                    )
+                })?;
+                let full_path = combine_json_paths(group.json_path.as_deref(), relative)
+                    .map_err(|error| {
+                        err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "{what}: member `{field_id}` jsonPath: {}",
+                                error.message
+                            ),
+                        )
+                    })?;
+                BindingFieldDef {
+                    column: Some(column),
+                    expr: None,
+                    json_path: Some(full_path),
+                    join: group.join.clone(),
+                    members: BTreeMap::new(),
+                }
+            } else {
+                let column = member.column.clone().ok_or_else(|| {
+                    err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "{what}: member `{field_id}` requires a direct physical column"
+                        ),
+                    )
+                })?;
+                BindingFieldDef {
+                    column: Some(column),
+                    expr: None,
+                    json_path: None,
+                    join: group.join.clone(),
+                    members: BTreeMap::new(),
+                }
+            };
+            canonical_fields.insert(field_id.clone(), expanded);
+        }
+        normalized_groups.push(BindingFieldGroupDef {
+            extension_id: group.extension_id.clone(),
+            group_id: group.group_id.clone(),
+            column: group.column.clone(),
+            json_path: group.json_path.clone(),
+            join: group.join.clone(),
+            fields: group_fields,
+        });
+    }
+    Ok(normalized_groups)
+}
+
 fn validate_bindings(snapshot: &mut SemanticCatalogSnapshot, sources: &BTreeMap<String, String>) -> SemanticResult<()> {
     let mut scope_keys = HashSet::new();
     let binding_ids: Vec<String> = snapshot.bindings.keys().cloned().collect();
@@ -4831,6 +5319,18 @@ fn validate_bindings(snapshot: &mut SemanticCatalogSnapshot, sources: &BTreeMap<
             }
             canonical.insert(canonical_id, value.clone());
         }
+        let explicit_fields = canonical.clone();
+        let field_groups = expand_binding_field_groups(
+            snapshot,
+            &binding,
+            &binding_id,
+            kind,
+            &field_info,
+            &lookup,
+            &explicit_fields,
+            &mut canonical,
+            &source,
+        )?;
         for (field_id, mapping) in &canonical {
             let Some(field) = field_info.get(field_id) else {
                 continue;
@@ -4867,9 +5367,11 @@ fn validate_bindings(snapshot: &mut SemanticCatalogSnapshot, sources: &BTreeMap<
                 format!("binding `{binding_id}` maps writable fields but has no write plan"),
             ));
         }
-        // Normalize keys to stable field ids.
+        // Normalize keys to stable field ids and expand group mappings into
+        // equivalent field mappings while retaining group metadata.
         let mut normalized = binding.clone();
         normalized.fields = canonical;
+        normalized.field_groups = field_groups;
         normalized.write = match binding.write.as_ref() {
             Some(_) => Some(canonicalize_binding_write_plan(
                 &normalized,

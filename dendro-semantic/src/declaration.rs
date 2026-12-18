@@ -331,6 +331,36 @@ pub(crate) struct RawBindingJoin {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct RawBindingFieldGroupMemberObject {
+    pub column: Option<String>,
+    #[serde(default, rename = "jsonPath", alias = "json_path")]
+    pub json_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum RawBindingFieldGroupMemberSpec {
+    ColumnOrPath(String),
+    Object(RawBindingFieldGroupMemberObject),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawBindingFieldGroup {
+    #[serde(alias = "extensionId", alias = "extension_id")]
+    pub extension: String,
+    #[serde(alias = "groupId", alias = "group_id")]
+    pub group: String,
+    pub column: Option<String>,
+    #[serde(default, rename = "jsonPath", alias = "json_path")]
+    pub json_path: Option<String>,
+    pub join: Option<String>,
+    #[serde(default)]
+    pub fields: BTreeMap<String, RawBindingFieldGroupMemberSpec>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RawBindingBody {
     pub target: String,
     pub scope: Option<RawScope>,
@@ -339,6 +369,8 @@ pub(crate) struct RawBindingBody {
     pub joins: Vec<RawBindingJoin>,
     #[serde(default)]
     pub fields: BTreeMap<String, RawBindingField>,
+    #[serde(default, rename = "fieldGroups", alias = "field_groups")]
+    pub field_groups: Vec<RawBindingFieldGroup>,
     pub write: Option<Value>,
     #[serde(default)]
     pub annotations: BTreeMap<String, String>,

@@ -233,7 +233,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   Entity/字段 `labels`；字段 enum/range/currency/unit 约束与 Entity
   `crossFieldConstraints`）与 `DictionaryRuntime`/`ValueConstraintValidator`
   （码表查找与层级遍历/标签回退、字典值/枚举/范围/货币精度与币种联动/单位/跨字段
-  运行时校验与违规报告），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
+  运行时校验与违规报告），字段组级 Binding/extmap 映射（`fieldGroups` 共享物理列+
+  相对 JSON path 或 joined extension-table 列，编译展开为等价 per-field 映射并保留
+  `field_group_id`/`field_group_extension_id` provenance，冲突/缺失/模式混用 fail-closed，
+  支持策略/脱敏/View 与表列写入计划），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
   结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
   发布），
   Extension 生命周期支持 `lifecycle: active|deprecated|tombstoned`（扩展级与字段级）、

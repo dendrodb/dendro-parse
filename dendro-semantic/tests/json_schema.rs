@@ -108,6 +108,16 @@ fn sample_documents() -> Vec<Value> {
                     "members": { "street": "street_col", "geo": { "members": { "lat": "lat_col" } } }
                 }
             },
+            "fieldGroups": [{
+                "extension": "acme.esg",
+                "group": "eco_group",
+                "column": "extmap",
+                "jsonPath": "eco",
+                "fields": {
+                    "eco": "eco_value",
+                    "carbon": { "jsonPath": "metrics.carbon" }
+                }
+            }],
             "write": { "op": "update", "relation": "public.orders", "keys": ["id"] },
             "annotations": { "acme.owner": "sales" }
         }),
@@ -431,6 +441,8 @@ fn schema_properties_stay_aligned_with_raw_declaration_structs() {
         ("FieldGroup", "RawFieldGroup"),
         ("Scope", "RawScope"),
         ("BindingFieldObject", "RawBindingFieldObject"),
+        ("BindingFieldGroupMemberObject", "RawBindingFieldGroupMemberObject"),
+        ("BindingFieldGroup", "RawBindingFieldGroup"),
         ("BindingJoinPair", "RawBindingJoinPair"),
         ("BindingJoin", "RawBindingJoin"),
         ("Mask", "RawMask"),

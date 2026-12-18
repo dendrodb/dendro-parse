@@ -425,6 +425,20 @@ fields:                            # 每个非 derived 字段必须被覆盖
         members:
           lat: geo_lat_col
           lng: geo_lng_col
+fieldGroups:                       # 可选；组级映射（与 fields 互斥同字段）
+  - extension: acme.esg            # 必填 Extension ID（alias extensionId/extension_id）
+    group: extmap_group            # 必填 Extension fieldGroups[].id（alias groupId/group_id）
+    column: extmap                 # 共享物理列模式必填
+    jsonPath: esg                  # 可选组级基路径
+    fields:                        # 必填；必须完整覆盖组内非 derived 成员
+      eco_level: eco               # 简写 = 相对 JSON path
+      carbon_score: { jsonPath: metrics.carbon } # 完整路径 esg.metrics.carbon
+  - extension: acme.esg
+    group: table_group
+    join: esg                      # 扩展表列模式：无 column，必须指定 join
+    fields:
+      esg_order_id: order_id       # 简写 = joined relation 直接物理列
+      esg_note: { column: note }
 write:                             # 可选；存在 writable 字段时必填
   steps:                           # 单步简写 { op, relation?, keys, ... } 仍兼容
     - op: upsert                   # insert|update|delete|upsert|merge
@@ -448,6 +462,35 @@ annotations: {}                    # 可选
   `join` + `column`（可叠加 `jsonPath`）之一；`jsonPath` 必须伴随 `column` 且不能与
   `expr` 组合；`join` 必须指向本 Binding 的 `joins[].id`、必须伴随 `column`、不能
   与 `expr` 组合；不能映射 `derived` 字段；
+- `fieldGroups`（组级 Binding/extmap 映射，详见 §10.20）：
+  - `extension` 必须指向已存在且 target 与 Binding target 一致的 Extension，
+    `group` 必须是该 Extension 声明的 `fieldGroups[].id`；同一 `(extension, group)`
+    在一个 Binding 内不得重复映射；
+  - 共享物理列模式（提供 `column`，可附组级 `jsonPath` 基路径与可选 `join`）：
+    每个成员提供相对 JSON path（简写字符串或 `{jsonPath}`），必须为非空且不以 `$`
+    开头；编译经 IR `combine_json_paths` 规范化为完整 `jsonPath`，物理列取组
+    `column`，`join` 取组 `join`；
+  - 扩展表列模式（省略 `column`，必须提供 `join`，且不得提供组/成员 `jsonPath`）：
+    每个成员提供 joined relation 直接物理列（简写字符串或 `{column}`）；
+  - 成员必须完整覆盖组内全部非 derived 字段且只能引用该 Extension/组内字段；未知
+    Extension/组/成员、缺失成员、derived 成员映射、模式混用（共享列模式成员带
+    `column` / 表列模式成员带 `jsonPath`）、空 JSON path、非法 join 引用均
+    `semantic_binding` fail-closed；
+  - 同一字段不得同时出现在 `fields` 与 `fieldGroups` 或被多个组映射（冲突报
+    `semantic_binding`）；编译将组映射展开为与 per-field 完全等价的
+    `BindingFieldDef`（`BindingDef.fields`），同时保留 `BindingDef.field_groups:
+    BindingFieldGroupDef[]` 元数据；
+  - 解析结果在每个 `ResolvedSemanticColumn` 上保留
+    `field_group_id`/`field_group_extension_id` provenance，并在
+    `ResolvedSemanticRelation.field_groups` 中暴露 `binding_id/column/json_path/join`；
+    lowering 在 `std.scan` 写入 `semantic.field.{i}.field_group_id/
+    field_group_extension_id` 与 `semantic.field_group.{i}.{binding_id,column,
+    json_path,join_id}` provenance；
+  - 写入计划仅支持直接物理列（扩展表列模式可写入）；共享 JSON 列映射写入在
+    lowering 中显式 fail-closed（`expression/json/member mapping`），不生成 raw SQL
+    或隐式 JSON 更新；索引 hint 仅将无 JSON path 的直接物理列视为可重写下推子集，
+    JSON path 字段以 issue fail-closed；字段策略/脱敏与 per-field 映射一致，mask
+    作用于提取后的字段值而非原始 JSON 文档；
 - 复合 struct 字段额外支持递归 `members` 映射：`members` 仅可用于已声明 `form:
   struct` 的字段/成员，必须完整覆盖 Type 的全部成员（未知/缺失成员报
   `semantic_binding`），与同层 `column/expr/jsonPath/join` 互斥；叶子成员可用纯列/
@@ -937,7 +980,9 @@ load .yaml/.yml/.json (sorted)
 - 保守判定：删除/修改既有 Entity 字段（类型、暴露名、派生表达式、default、nullable
   收紧、writable 移除、unique 增加、sensitive 移除、binding 引用变化、字段/跨字段
   值约束变化）、删除实体/聚合/视图/扩展/绑定/类型、删除字典或字典 item/禁用既有
-  启用项/修改层级或属性、修改 key/root/成员/投影/binding 物理映射/策略内容、
+  启用项/修改层级或属性、修改 key/root/成员/投影/binding 物理映射（含组级映射
+  `binding_field_group_changed`/`binding_field_group_removed`；新增
+  `binding_field_group_added` 为 compatible）/策略内容、
   切换 `versioning`、给类型增加必填字段、以及新增严格化策略（`allow`）均为 breaking；
 - 加性且兼容：新增可空/有 default/derived 的字段、新增带绑定的可空扩展字段、新增
   实体/视图/扩展/聚合成员/deny 策略/绑定映射等为 compatible；新增非空且无
@@ -1687,6 +1732,38 @@ FROM <semantic-object> [AS <alias>]
   仍走旧绑定/旧观测 stats，新事务 B 在 tenant t2 scope 走新增 scoped 绑定，物理表名
   仍优先）、Allium `spec/provider-composition.allium` 与
   `tests/spec_provider_composition.rs`。
+
+### 10.20 字段组级 Binding/extmap 语义
+
+- **IR 契约**：`BindingFieldGroupDef { extension_id, group_id, column?, json_path?,
+  join?, fields: BTreeMap<BindingFieldGroupMemberDef { column?, json_path? }> }` 加入
+  `BindingDef.field_groups`；`ResolvedSemanticColumn` 增加
+  `field_group_id`/`field_group_extension_id`；`ResolvedFieldGroup` 增加
+  `binding_id/column/json_path/join`；IR 新增公开辅助 `render_json_path`/
+  `combine_json_paths(base?, relative)`（相对路径不得以 `$` 开头，组合后经
+  `parse_json_path` 规范化并受 32 段/512 字符上限约束）。
+- **编译展开与冲突检测**：`compile_binding` 严格解析 `fieldGroups` 结构/模式/join
+  引用并拒绝重复组映射；`validate_bindings` 规范化成员到目标字段 canonical id，
+  校验 Extension/target、声明的 field group 与成员覆盖，检测 per-field 冲突与跨组
+  重复字段，随后把每个成员展开为完整 `BindingFieldDef`（共享列模式合成完整
+  `jsonPath = combine(group.jsonPath, member.jsonPath)`，表列模式合成 `join +
+  column`），并保留规范化 `BindingFieldGroupDef`。任何未知/缺失/模式混用/冲突均以
+  `semantic_binding` fail-closed，不产生部分快照。
+- **解析与 lowering**：组映射解析出的字段与显式 per-field 映射完全等价（包括 View
+  展开、复合 JSON 成员推导、策略/脱敏/索引 hint 解析）；`ResolvedSemanticColumn`
+  记录 `field_group_id` 与 `field_group_extension_id`，lowering 在 `std.scan` 输出
+  per-field provenance 与 field group 元数据（`binding_id/column/json_path/join_id`）。
+  带 `jsonPath` 的脱敏投影作用于提取后的字段值（redact 直接替换提取结果为 mask
+  值，partial 作用于提取结果），不再对原始 JSON 文档应用 mask。
+- **写入与兼容性**：write-plan lowering 支持表列模式组映射的直接列写入与多表
+  upsert/merge；共享 JSON 列组映射参与写入时显式 fail-closed（不隐式生成 JSON
+  update）。兼容性：新增组映射 `binding_field_group_added` compatible；修改/删除组
+  映射 `binding_field_group_changed`/`binding_field_group_removed` breaking，字段
+  有效映射变化继续报告 `binding_field_changed`，迁移计划映射对应步骤。
+- 测试：`dendro-semantic/tests/field_group_binding.rs`（编译/展开/冲突/兼容性、
+  字段策略与 mask）、`tests/field_group_binding.rs`（扫描/View/策略/mask lowering,
+  provenance attrs、表列组写入计划与 JSON 组写入 fail-closed）、Allium
+  `spec/field-group-binding.allium` 与 `tests/spec_field_group_binding.rs`。
 
 ## 11. CLI
 
