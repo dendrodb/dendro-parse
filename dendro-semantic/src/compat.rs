@@ -471,6 +471,146 @@ fn compare_extensions(
                 ),
             );
         }
+        if prev.lifecycle != next_ext.lifecycle {
+            use dendro_ir::semantic::ExtensionLifecycle;
+            match (prev.lifecycle, next_ext.lifecycle) {
+                (ExtensionLifecycle::Active, ExtensionLifecycle::Deprecated) => {
+                    record(
+                        changes,
+                        ChangeSeverity::Compatible,
+                        "extension_deprecated",
+                        &object,
+                        format!("extension `{extension_id}` was marked deprecated"),
+                    );
+                }
+                (ExtensionLifecycle::Deprecated, ExtensionLifecycle::Active) => {
+                    record(
+                        changes,
+                        ChangeSeverity::Compatible,
+                        "extension_reactivated",
+                        &object,
+                        format!("extension `{extension_id}` was reactivated"),
+                    );
+                }
+                (_, ExtensionLifecycle::Tombstoned) => {
+                    record(
+                        changes,
+                        ChangeSeverity::Breaking,
+                        "extension_tombstoned",
+                        &object,
+                        format!(
+                            "extension `{extension_id}` was tombstoned; historical snapshots still interpret old data"
+                        ),
+                    );
+                }
+                (ExtensionLifecycle::Tombstoned, _) => {
+                    record(
+                        changes,
+                        ChangeSeverity::Breaking,
+                        "extension_lifecycle_changed",
+                        &object,
+                        format!(
+                            "tombstoned extension `{extension_id}` cannot be reactivated without explicit migration"
+                        ),
+                    );
+                }
+                _ => {}
+            }
+        }
+        let prev_lifecycle: BTreeMap<&str, &dendro_ir::semantic::ExtensionFieldLifecycle> = prev
+            .field_lifecycle
+            .iter()
+            .map(|entry| (entry.field_id.as_str(), entry))
+            .collect();
+        let next_lifecycle: BTreeMap<&str, &dendro_ir::semantic::ExtensionFieldLifecycle> =
+            next_ext
+                .field_lifecycle
+                .iter()
+                .map(|entry| (entry.field_id.as_str(), entry))
+                .collect();
+        for (field_id, next_entry) in &next_lifecycle {
+            let field_object = format!("{object}#{field_id}");
+            match prev_lifecycle.get(field_id).map(|entry| entry.lifecycle) {
+                Some(previous_lifecycle) if previous_lifecycle == next_entry.lifecycle => {}
+                _ => match next_entry.lifecycle {
+                    dendro_ir::semantic::ExtensionLifecycle::Tombstoned => record(
+                        changes,
+                        ChangeSeverity::Breaking,
+                        "extension_field_tombstoned",
+                        &field_object,
+                        format!(
+                            "extension field `{field_id}` was tombstoned on `{extension_id}`"
+                        ),
+                    ),
+                    dendro_ir::semantic::ExtensionLifecycle::Deprecated => record(
+                        changes,
+                        ChangeSeverity::Compatible,
+                        "extension_field_deprecated",
+                        &field_object,
+                        format!(
+                            "extension field `{field_id}` was deprecated on `{extension_id}`"
+                        ),
+                    ),
+                    dendro_ir::semantic::ExtensionLifecycle::Active => {
+                        if prev_lifecycle.get(field_id).is_some_and(|entry| {
+                            entry.lifecycle == dendro_ir::semantic::ExtensionLifecycle::Deprecated
+                        }) {
+                            record(
+                                changes,
+                                ChangeSeverity::Compatible,
+                                "extension_field_reactivated",
+                                &field_object,
+                                format!(
+                                    "extension field `{field_id}` was reactivated on `{extension_id}`"
+                                ),
+                            );
+                        }
+                    }
+                },
+            }
+        }
+        let prev_groups: BTreeMap<&str, &dendro_ir::semantic::ExtensionFieldGroup> = prev
+            .field_groups
+            .iter()
+            .map(|group| (group.id.as_str(), group))
+            .collect();
+        let next_groups: BTreeMap<&str, &dendro_ir::semantic::ExtensionFieldGroup> =
+            next_ext
+                .field_groups
+                .iter()
+                .map(|group| (group.id.as_str(), group))
+                .collect();
+        for (group_id, prev_group) in &prev_groups {
+            let group_object = format!("{object}#group:{group_id}");
+            match next_groups.get(group_id) {
+                None => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "extension_field_group_removed",
+                    &group_object,
+                    format!("extension `{extension_id}` removed field group `{group_id}`"),
+                ),
+                Some(next_group) if prev_group.fields != next_group.fields => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "extension_field_group_changed",
+                    &group_object,
+                    format!("extension `{extension_id}` changed field group `{group_id}`"),
+                ),
+                Some(_) => {}
+            }
+        }
+        for group_id in next_groups.keys() {
+            if !prev_groups.contains_key(group_id) {
+                record(
+                    changes,
+                    ChangeSeverity::Compatible,
+                    "extension_field_group_added",
+                    format!("{object}#group:{group_id}"),
+                    format!("extension `{extension_id}` added field group `{group_id}`"),
+                );
+            }
+        }
         compare_fields(changes, &object, &prev.fields, &next_ext.fields);
         compare_expose(changes, &object, &prev.expose, &next_ext.expose);
         compare_members(changes, &object, &prev.members, &next_ext.members);
@@ -489,6 +629,20 @@ fn compare_extensions(
         );
         compare_fields(changes, &object, &[], &next_ext.fields);
         compare_members(changes, &object, &[], &next_ext.members);
+        for entry in &next_ext.field_lifecycle {
+            if entry.lifecycle == dendro_ir::semantic::ExtensionLifecycle::Tombstoned {
+                record(
+                    changes,
+                    ChangeSeverity::Compatible,
+                    "extension_field_tombstoned_record",
+                    format!("{object}#{}", entry.field_id),
+                    format!(
+                        "extension `{extension_id}` records tombstone `{}`",
+                        entry.field_id
+                    ),
+                );
+            }
+        }
     }
 }
 

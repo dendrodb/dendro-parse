@@ -216,6 +216,12 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   与 `policy-audit` CLI 输出 policy × lane/mask/fail-closed 审计矩阵；`Package`/`ExtensionTable`/`Rule`/`Action` 提供业务对象/扩展包层
   （版本化包清单、逻辑扩展表及 Binding 物理映射、结构化 IR 规则与
   reject/set_field/emit_event 声明式动作、`PackageRuntime` 求值与 meta 发布），
+  Extension 生命周期支持 `lifecycle: active|deprecated|tombstoned`（扩展级与字段级）、
+  `replacedBy`/`reason` tombstone provenance 与 `fieldGroups` 逻辑字段组；tombstoned
+  字段/扩展从活动快照解析面移除且不发布内嵌策略（历史 pinned 快照继续解释旧数据），
+  deprecated 仍可解析并在 `ResolvedSemanticColumn.deprecated` 与 `std.scan`
+  `semantic.field.{i}.deprecated`/`semantic.field_group.*` 属性中可见；兼容性报告/
+  迁移计划区分 deprecated（compatible）与 tombstoned/字段组变更（breaking）；
   `DraftManager` 提供 BO View draft 生命周期（Open/Validated/
   Committed/Discarded）、单聚合实例事务边界（root + owned members、成员 join 校验、
   commit 原子替换与 revision、discard 无副作用）及 draft/committed 读写中的字段与行

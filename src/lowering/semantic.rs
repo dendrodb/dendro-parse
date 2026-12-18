@@ -194,6 +194,10 @@ impl ResolvedScan {
                     Attr::Bool(column.writable),
                 );
                 attrs.insert(
+                    format!("semantic.field.{index}.deprecated"),
+                    Attr::Bool(column.deprecated),
+                );
+                attrs.insert(
                     format!("semantic.field.{index}.alias_len"),
                     Attr::Int(column.aliases.len() as i64),
                 );
@@ -201,6 +205,28 @@ impl ResolvedScan {
                     attrs.insert(
                         format!("semantic.field.{index}.alias.{alias_index}"),
                         Attr::Str(alias.clone()),
+                    );
+                }
+            }
+            attrs.insert(
+                "semantic.field_group_len".to_string(),
+                Attr::Int(semantic.field_groups.len() as i64),
+            );
+            for (group_index, group) in semantic.field_groups.iter().enumerate() {
+                let base = format!("semantic.field_group.{group_index}");
+                attrs.insert(
+                    format!("{base}.extension_id"),
+                    Attr::Str(group.extension_id.clone()),
+                );
+                attrs.insert(format!("{base}.id"), Attr::Str(group.id.clone()));
+                attrs.insert(
+                    format!("{base}.field_len"),
+                    Attr::Int(group.fields.len() as i64),
+                );
+                for (field_index, field_id) in group.fields.iter().enumerate() {
+                    attrs.insert(
+                        format!("{base}.field.{field_index}"),
+                        Attr::Str(field_id.clone()),
                     );
                 }
             }

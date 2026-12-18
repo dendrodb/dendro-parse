@@ -1,0 +1,88 @@
+-- allium: 3
+-- extension-lifecycle.allium
+--
+-- Contract for extension/field lifecycle, tombstones, field groups and
+-- lifecycle compatibility diagnostics.
+
+value ExtensionLifecycle { kind: active | deprecated | tombstoned }
+
+entity ExtensionLifecycleContract {
+    extension_id: String
+    lifecycle: ExtensionLifecycle
+    active_field_count: Integer
+    deprecated_field_count: Integer
+    tombstone_count: Integer
+    hidden_surface: Boolean
+}
+
+entity ExtensionFieldLifecycleContract {
+    field_id: String
+    lifecycle: ExtensionLifecycle
+    replaced_by: String?
+    reason: String?
+    resolvable: Boolean
+    deprecated_provenance: Boolean
+}
+
+entity ExtensionFieldGroupContract {
+    extension_id: String
+    id: String
+    field_count: Integer
+    unique_membership: Boolean
+    contains_tombstone: Boolean
+}
+
+entity LifecycleCompatibilityContract {
+    code: String
+    previous: ExtensionLifecycle
+    next: ExtensionLifecycle
+    breaking: Boolean
+    migration_required: Boolean
+}
+
+rule TombstonedExtensionHidesActiveSurface {
+    when: extension: ExtensionLifecycleContract.created
+    ensures: extension.extension_id != "" and
+        (extension.lifecycle = active or extension.lifecycle = deprecated or
+         extension.lifecycle = tombstoned) and
+        extension.active_field_count >= 0 and extension.deprecated_field_count >= 0 and
+        extension.tombstone_count >= 0 and
+        (extension.hidden_surface = true or extension.hidden_surface = false) and
+        (extension.lifecycle = tombstoned implies
+            (extension.active_field_count = 0 and extension.hidden_surface = true)) and
+        (extension.lifecycle != tombstoned implies extension.hidden_surface = false)
+}
+
+rule DeprecatedFieldStaysResolvableWithProvenance {
+    when: field: ExtensionFieldLifecycleContract.created
+    ensures: field.field_id != "" and
+        (field.lifecycle = active or field.lifecycle = deprecated or
+         field.lifecycle = tombstoned) and
+        (field.replaced_by = null or field.replaced_by != "") and
+        (field.reason = null or field.reason != "") and
+        (field.resolvable = true or field.resolvable = false) and
+        (field.deprecated_provenance = true or field.deprecated_provenance = false) and
+        (field.lifecycle = tombstoned implies
+            (field.resolvable = false and field.deprecated_provenance = false)) and
+        (field.lifecycle = deprecated implies
+            (field.resolvable = true and field.deprecated_provenance = true))
+}
+
+rule FieldGroupsAreUniqueAndActiveOnly {
+    when: group: ExtensionFieldGroupContract.created
+    ensures: group.extension_id != "" and group.id != "" and group.field_count >= 1 and
+        group.unique_membership = true and group.contains_tombstone = false
+}
+
+rule TombstoneCompatibilityRequiresMigration {
+    when: change: LifecycleCompatibilityContract.created
+    ensures: change.code != "" and
+        (change.previous = active or change.previous = deprecated or
+         change.previous = tombstoned) and
+        (change.next = active or change.next = deprecated or
+         change.next = tombstoned) and
+        (change.breaking = true or change.breaking = false) and
+        (change.migration_required = true or change.migration_required = false) and
+        (change.next = tombstoned implies
+            (change.breaking = true and change.migration_required = true))
+}

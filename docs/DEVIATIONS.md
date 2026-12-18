@@ -835,6 +835,25 @@
     `(SELECT COUNT(*) FROM hop0 JOIN hop1 ON ... WHERE root keys)`；新增
     `tests/multihop_join_aggregate.rs`、`spec/join-multihop.allium` 与
     `tests/spec_join_multihop.rs`。
+  - 扩展生命周期/tombstone 与字段组：IR `ExtensionDef` 增加
+    `lifecycle: ExtensionLifecycle`、`field_lifecycle: Vec<ExtensionFieldLifecycle>`
+    （field_id/lifecycle/replaced_by/reason）与 `field_groups:
+    Vec<ExtensionFieldGroup>`；`ResolvedSemanticColumn.deprecated` 与
+    `ResolvedSemanticRelation.field_groups: Vec<ResolvedFieldGroup>` 向 lowering/
+    provider 暴露 provenance；`ExtensionDef::{is_tombstoned,field_lifecycle_state,
+    is_field_deprecated,tombstone_for}` 门禁；编译器解析 `lifecycle`/`reason`/
+    `replacedBy`/`fieldGroups`（仅 Extension 字段允许生命周期字段；非法值/active
+    携带 reason|replacedBy/自替换/未知 replacedBy/重复组/跨组重复成员/未知或
+    tombstoned 组字段均 `semantic_extension` fail-closed）；tombstoned 字段从活动
+    `fields` 移除并保留 tombstone 记录，扩展级 tombstoned 清空 fields/expose/members/
+    groups 并跳过内嵌 policies（历史快照继续解释）；deprecated 保留解析并设置
+    deprecated provenance；兼容性新增 `extension_deprecated|reactivated|tombstoned|
+    lifecycle_changed` 与 `extension_field_deprecated|reactivated|tombstoned`、
+    `extension_field_group_added|removed|changed`（tombstone/组变更 breaking 进入
+    migration plan）；lowering `std.scan` 新增 `semantic.field.{i}.deprecated` 与
+    `semantic.field_group_len`/`semantic.field_group.{i}.*` 属性；新增
+    `dendro-semantic/tests/extension_lifecycle.rs`、`tests/extension_lifecycle.rs`、
+    `spec/extension-lifecycle.allium` 与 `tests/spec_extension_lifecycle.rs`。
   - 多对多 collection 聚合/去重与大结果集下推：IR 新增 `std.collection_aggregate`
     （keys 操作数 + function/field/distinct/hop 属性）与 `std.derived_aggregate`
     （plan 结果，GROUP BY 派生表）并注册 caps/`logical.allium` 不变量；语义表达式
@@ -1013,7 +1032,10 @@
   fail-closed、compact TableDef fallback）、`tests/collection_aggregates_pushdown.rs`
   （collection sum/avg/min/max/count_distinct 与 distinct 表达式编译/lowering/发射、
   非法表达式 fail-closed、多对多根投影 DISTINCT 去重与 collection 投影保持、
-  分页与 5000 行统计触发 grouped LEFT JOIN 下推并保留无统计 correlated 形态）；
+  分页与 5000 行统计触发 grouped LEFT JOIN 下推并保留无统计 correlated 形态）、
+  `dendro-semantic/tests/extension_lifecycle.rs`（字段/扩展 deprecation 与 tombstone
+  过滤、fieldGroups 校验、兼容性/迁移诊断、扩展策略清理、非法生命周期/组 fail-closed）、
+  `tests/extension_lifecycle.rs`（deprecated/field_group scan provenance 属性）；
   `tests/view_collection_expansion.rs`（collection 展开、多列 join、chained LEFT JOIN、
   count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
   collection/Policy 复用与错误诊断）、`tests/composite_json_paths.rs`（复合多列/嵌套
@@ -1027,8 +1049,9 @@
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
   `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
-  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.2 索引 provenance/代价选择
-  下推、§10.3 collection aggregate/多对多去重与大结果集下推、§10.5 文件存储事务
-  协议、§10.10 字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵、§10.13
-  RLS 显式部署 DDL 投影、§10.14 显式 upcast/migration 执行器与 §11 CLI）；
+  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §6 Extension 生命周期/
+  tombstone/fieldGroups、§10.2 索引 provenance/代价选择下推、§10.3 collection
+  aggregate/多对多去重与大结果集下推、§10.5 文件存储事务协议、§10.10 字段脱敏/RLS
+  车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵、§10.13 RLS 显式部署 DDL 投影、
+  §10.14 显式 upcast/migration 执行器与 §11 CLI）；
   ID/字段名上限收敛为 128 与 meta schema `VARCHAR(128)` 对齐。

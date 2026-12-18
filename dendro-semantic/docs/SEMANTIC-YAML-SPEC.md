@@ -239,6 +239,7 @@ id: acme.esg
 version: "1.0.0"                   # 可选字符串
 namespace: acme                    # 可选
 owner: ACME Industry Team          # 可选
+lifecycle: active                  # 可选：active（默认）| deprecated | tombstoned
 target: entity:sales.order         # entity:...|view:...|aggregate:...
 fields:                            # target 为 entity/view
   - id: eco_level
@@ -246,10 +247,22 @@ fields:                            # target 为 entity/view
     nullable: true
     writable: false
     sensitive: false
+    lifecycle: deprecated          # 可选：active（默认）|deprecated|tombstoned
+    reason: use eco_rating         # 非 active 时可选的说明
     indexHints:
       - id: ix_sales_order_eco_level
         fields: [entity:sales.order#eco_level]
         unique: false
+  - id: legacy_code
+    type: string(16)
+    nullable: true
+    writable: false
+    lifecycle: tombstoned
+    replacedBy: eco_level          # 可选：必须引用本 Extension 已声明字段
+    reason: legacy layout retired
+fieldGroups:                       # 可选：字段组（extension 字段的逻辑分组）
+  - id: eco
+    fields: [eco_level]
 expose:                            # 仅 target 为 view
   - { field: "entity:sales.order#order_no", alias: order_code }
 members:                           # 仅 target 为 aggregate
@@ -289,12 +302,35 @@ policies:                          # 可选；仅 target 为 entity/view/aggrega
   `aggregate.extensible.fieldPolicies`；不允许 fields/expose；
 - 扩展字段 ID 在 Extension 内唯一；同目标字段暴露名冲突硬错误；不做优先级覆盖；
 - 扩展字段全局身份 `extension:<ext-id>#<field-id>`；字段 ID 生命周期内不得复用；
+- 生命周期与 tombstone：`lifecycle` 默认 `active`；`deprecated` 仍可解析/查询但
+  `ResolvedSemanticColumn.deprecated=true`，lowering 在 `std.scan` 记录
+  `semantic.field.{i}.deprecated=true`；`tombstoned` 字段从编译后快照的活动
+  `ExtensionDef.fields` 中移除并保留 `field_lifecycle` tombstone provenance
+  （`replacedBy`/`reason`），当前快照不再解析/投影该字段；扩展级 `lifecycle:
+  tombstoned` 同样清空其活动 fields/expose/members/fieldGroups 且不再发布其内嵌
+  policies（历史 pinned 快照仍按当时快照解释旧数据）；
+- `fieldGroups`：字段组仅逻辑分组，id 在 Extension 内唯一，fields 非空且只能引用
+  本扩展的活动/已弃用字段（tombstoned 字段 fail-closed），每个字段最多属于一个组；
+  编译后用 `ResolvedFieldGroup { extension_id, id, fields }` 出现在
+  `ResolvedSemanticRelation.field_groups`，lowering 在 `std.scan` 记录
+  `semantic.field_group_len`/`semantic.field_group.{i}.{extension_id,id,field_len,
+  field.{j}}` provenance；
+- 生命周期兼容性：扩展/字段标记 `deprecated` 为 compatible 事件
+  （`extension_deprecated`/`extension_field_deprecated`），`tombstoned` 为 breaking
+  事件（`extension_tombstoned`/`extension_field_tombstoned`，要求显式迁移），
+  tombstoned 扩展不可直接 reactivate（`extension_lifecycle_changed` breaking）；
+  字段组删除/变更 `extension_field_group_removed|changed` breaking，新增
+  `extension_field_group_added` compatible；
+- `lifecycle`/`reason`/`replacedBy` 仅允许在 Extension 字段上声明；非法生命周期值、
+  active 字段携带 reason/replacedBy、自替换或 replacedBy 指向未声明字段均
+  `semantic_extension` fail-closed；
 - Extension 不能创建/修改物理表，不自动执行 DDL；
 - `policies` 内嵌策略：`id` 全局唯一（与顶层 Policy 及其他扩展冲突即报错）；`resource`
   锁定为 Extension.target；`fields` 非空且只能解析到本 Extension 自身字段（编译后规范化为
   `extension:<ext-id>#<field-id>`）；`effect` 必须为 `deny`；`condition` 为可选结构化
   布尔表达式；`extension_id` 记录在编译快照 PolicyDef 上作为归属 provenance。扩展策略
-  绝不修改/放宽 base Policy；实际权限执行与行过滤下推仍是后续 lowering 事项。
+  绝不修改/放宽 base Policy；实际字段权限与行过滤下推复用统一 Policy 执行/下推路径
+  （见 §10.4/§10.10），tombstoned Extension 的内嵌策略不进入活动快照。
 
 ## 7. `Binding`
 

@@ -100,6 +100,18 @@ fn compile_field(
     extension_id: Option<&str>,
     allow_collection: bool,
 ) -> SemanticResult<SemanticFieldDef> {
+    if extension_id.is_none()
+        && (raw.lifecycle.is_some() || raw.replaced_by.is_some() || raw.reason.is_some())
+    {
+        return Err(err(
+            source,
+            "semantic_extension",
+            format!(
+                "field `{}` lifecycle metadata is only valid on extension fields",
+                raw.id
+            ),
+        ));
+    }
     validate_field_name(&raw.id, source, "field id")?;
     if let Some(name) = &raw.name {
         validate_field_name(name, source, "field name")?;
@@ -429,6 +441,23 @@ fn compile_view(body: RawViewBody, id: &str, source: &str) -> SemanticResult<Vie
     })
 }
 
+fn parse_extension_lifecycle(
+    raw: Option<&str>,
+    source: &str,
+    what: &str,
+) -> SemanticResult<ExtensionLifecycle> {
+    match raw.map(str::trim) {
+        None | Some("active") => Ok(ExtensionLifecycle::Active),
+        Some("deprecated") => Ok(ExtensionLifecycle::Deprecated),
+        Some("tombstoned") => Ok(ExtensionLifecycle::Tombstoned),
+        Some(other) => Err(err(
+            source,
+            "semantic_extension",
+            format!("{what}: unknown lifecycle `{other}` (expected active|deprecated|tombstoned)"),
+        )),
+    }
+}
+
 fn compile_extension(
     body: RawExtensionBody,
     id: &str,
@@ -450,22 +479,152 @@ fn compile_extension(
     }
     let target = body.target.clone();
     let allow_collection = target.starts_with("view:");
-    let fields = body
-        .fields
-        .into_iter()
-        .map(|field| compile_field(field, source, Some(id), allow_collection))
-        .collect::<SemanticResult<Vec<_>>>()?;
+    let extension_lifecycle = parse_extension_lifecycle(
+        body.lifecycle.as_deref(),
+        source,
+        &format!("extension `{id}`"),
+    )?;
+    let declared_ids: BTreeSet<String> = body.fields.iter().map(|field| field.id.clone()).collect();
+    let mut fields = Vec::new();
+    let mut field_lifecycle = Vec::new();
     let mut seen = BTreeSet::new();
-    for field in &fields {
-        if !seen.insert(field.id.clone()) {
+    for raw in body.fields {
+        let field_id = raw.id.clone();
+        if !seen.insert(field_id.clone()) {
             return Err(err(
                 source,
                 "semantic_extension",
-                format!("extension `{id}` has duplicate field id `{}`", field.id),
+                format!("extension `{id}` has duplicate field id `{field_id}`"),
             ));
         }
+        let declared_lifecycle = parse_extension_lifecycle(
+            raw.lifecycle.as_deref(),
+            source,
+            &format!("extension `{id}` field `{field_id}`"),
+        )?;
+        let replaced_by = raw.replaced_by.clone();
+        let reason = raw.reason.clone();
+        if declared_lifecycle == ExtensionLifecycle::Active
+            && (replaced_by.is_some() || reason.is_some())
+        {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!(
+                    "extension `{id}` field `{field_id}`: replacedBy/reason require deprecated or tombstoned lifecycle"
+                ),
+            ));
+        }
+        if let Some(replaced) = &replaced_by {
+            if replaced == &field_id {
+                return Err(err(
+                    source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{id}` field `{field_id}` cannot replace itself"
+                    ),
+                ));
+            }
+            if !declared_ids.contains(replaced) {
+                return Err(err(
+                    source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{id}` field `{field_id}` replacedBy `{replaced}` is not declared in this extension"
+                    ),
+                ));
+            }
+        }
+        let field = compile_field(raw, source, Some(id), allow_collection)?;
+        let effective = if extension_lifecycle == ExtensionLifecycle::Tombstoned {
+            ExtensionLifecycle::Tombstoned
+        } else {
+            declared_lifecycle
+        };
+        if effective == ExtensionLifecycle::Tombstoned {
+            field_lifecycle.push(ExtensionFieldLifecycle {
+                field_id,
+                lifecycle: ExtensionLifecycle::Tombstoned,
+                replaced_by,
+                reason,
+            });
+        } else {
+            if effective == ExtensionLifecycle::Deprecated {
+                field_lifecycle.push(ExtensionFieldLifecycle {
+                    field_id,
+                    lifecycle: ExtensionLifecycle::Deprecated,
+                    replaced_by,
+                    reason,
+                });
+            }
+            fields.push(field);
+        }
     }
+    field_lifecycle.sort_by(|a, b| a.field_id.cmp(&b.field_id));
     validate_field_namespace(&fields, source, &format!("extension `{id}`"))?;
+    let active_field_ids: BTreeSet<&str> = fields.iter().map(|field| field.id.as_str()).collect();
+    let mut field_groups = Vec::new();
+    let mut group_ids = BTreeSet::new();
+    let mut grouped_fields = BTreeSet::new();
+    let declared_groups = if extension_lifecycle == ExtensionLifecycle::Tombstoned {
+        Vec::new()
+    } else {
+        body.field_groups
+    };
+    for raw_group in declared_groups {
+        validate_identifier(&raw_group.id, source, "field group")?;
+        if !group_ids.insert(raw_group.id.clone()) {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!("extension `{id}` has duplicate field group `{}`", raw_group.id),
+            ));
+        }
+        if raw_group.fields.is_empty() {
+            return Err(err(
+                source,
+                "semantic_extension",
+                format!("extension `{id}` field group `{}` needs fields", raw_group.id),
+            ));
+        }
+        let mut group_fields = Vec::with_capacity(raw_group.fields.len());
+        for member in raw_group.fields {
+            if !declared_ids.contains(&member) {
+                return Err(err(
+                    source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{id}` field group `{}` references unknown field `{member}`",
+                        raw_group.id
+                    ),
+                ));
+            }
+            if !active_field_ids.contains(member.as_str()) {
+                return Err(err(
+                    source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{id}` field group `{}` cannot reference tombstoned field `{member}`",
+                        raw_group.id
+                    ),
+                ));
+            }
+            if !grouped_fields.insert(member.clone()) {
+                return Err(err(
+                    source,
+                    "semantic_extension",
+                    format!(
+                        "extension `{id}` field `{member}` belongs to more than one field group"
+                    ),
+                ));
+            }
+            group_fields.push(member);
+        }
+        field_groups.push(ExtensionFieldGroup {
+            id: raw_group.id,
+            fields: group_fields,
+        });
+    }
     let members = body
         .members
         .into_iter()
@@ -489,19 +648,33 @@ fn compile_extension(
         });
     }
     let mut policies = Vec::new();
-    for raw in body.policies {
-        policies.push(compile_extension_policy(
-            raw, id, &target, &fields, source,
-        )?);
+    if extension_lifecycle != ExtensionLifecycle::Tombstoned {
+        for raw in body.policies {
+            policies.push(compile_extension_policy(
+                raw, id, &target, &fields, source,
+            )?);
+        }
     }
+    if extension_lifecycle == ExtensionLifecycle::Tombstoned {
+        expose.clear();
+        field_groups.clear();
+    }
+    let members = if extension_lifecycle == ExtensionLifecycle::Tombstoned {
+        Vec::new()
+    } else {
+        members
+    };
     Ok((
         ExtensionDef {
             id: id.to_string(),
             version: body.version,
             namespace: body.namespace,
             owner: body.owner,
+            lifecycle: extension_lifecycle,
             target,
             fields,
+            field_lifecycle,
+            field_groups,
             expose,
             members,
             provenance: vec![source.to_string()],

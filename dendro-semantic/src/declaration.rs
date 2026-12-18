@@ -55,6 +55,11 @@ pub(crate) struct RawField {
     #[serde(default, rename = "indexHints", alias = "index_hints")]
     pub index_hints: Option<Vec<RawIndexHint>>,
     pub annotations: Option<BTreeMap<String, String>>,
+    /// Extension-field lifecycle (only valid inside Extension declarations).
+    pub lifecycle: Option<String>,
+    #[serde(default, rename = "replacedBy", alias = "replaced_by")]
+    pub replaced_by: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -186,13 +191,24 @@ pub(crate) struct RawExtensionPolicy {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct RawFieldGroup {
+    pub id: String,
+    #[serde(default)]
+    pub fields: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RawExtensionBody {
     pub version: Option<String>,
     pub namespace: Option<String>,
     pub owner: Option<String>,
+    pub lifecycle: Option<String>,
     pub target: String,
     #[serde(default)]
     pub fields: Vec<RawField>,
+    #[serde(default, rename = "fieldGroups", alias = "field_groups")]
+    pub field_groups: Vec<RawFieldGroup>,
     #[serde(default)]
     pub expose: Vec<RawExpose>,
     #[serde(default)]
