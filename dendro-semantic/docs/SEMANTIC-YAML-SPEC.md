@@ -627,7 +627,8 @@ load .yaml/.yml/.json (sorted)
   `backfill_field`、`backfill_null_values`、`establish_version_baseline`、
   `rebind_physical_plan`、`review_policy_migration`、`upcast_type`；
 - 计划是纯诊断，不执行 DDL/DML、不生成 raw SQL；`requires_upcast()` 标记需要显式
-  upcast 表达式的步骤；执行器需后续显式迁移工具实现。
+  upcast 表达式的步骤；执行器由 §10.14 的 `execute_migration` 显式驱动，执行 receipt
+  作为 breaking 快照激活门禁的显式凭证。
 
 发布 plan：
 
@@ -733,7 +734,10 @@ load .yaml/.yml/.json (sorted)
   不推进 epoch；相同 id 不同 hash 拒绝；同一声明目录在不同 scope 编译得到不同
   `snapshot_id`，每个 scope 拥有独立 active 指针与 epoch；激活时校验快照属于该 scope
   并对当前 active 执行 `check_snapshot_compatibility`，breaking change 以
-  `semantic_compat` 拒绝，active/epoch 保持不变。
+  `semantic_compat` 拒绝，active/epoch 保持不变；显式迁移/upcast 后经
+  `sync_snapshot_with_migration` / `sync_directory_with_migration` /
+  `activate_snapshot_with_migration` 携带 `MigrationExecutionReceipt` 解锁 breaking
+  激活，审计 action 记录 `publish_activate_migrated` / `activate_migrated`。
 - **加载与历史**：`load_active_snapshot(scope)`/`active_provider(scope)` 从文件恢复
   当前 active 快照并构造 `InMemorySemanticProvider` 供 `dendro-parse` 解析；
   `load_snapshot(snapshot_id)` 可按内容地址加载任何保留的不可变历史快照；
@@ -960,6 +964,56 @@ FROM <semantic-object> [AS <alias>]
   `tests/rls_deployment.rs`、`spec/rls-deployment.allium` 与
   `tests/spec_rls_deployment.rs`。
 
+### 10.14 语义快照 breaking-change 显式 upcast/migration 执行器
+
+- 执行器位于 `dendro-semantic/src/migration.rs`，与 `build_migration_plan` 共用同一
+  breakingChange 计划；任何 breaking step 必须由恰好一个显式 `MigrationAction
+  { kind, object, code, target_field?, expression?, snapshot_id?, note? }` 覆盖。
+  `MigrationActionKind` 与 `MigrationStep.kind` 一一对应：
+  `upcast_field`、`backfill_field`、`backfill_null_values`、`recompute_field`、
+  `retire_or_alias_field`、`establish_version_baseline`、`rebind_physical_plan`、
+  `review_policy_migration`、`review_constraint_or_security`、`upcast_type`、
+  `migrate_semantic_object`、`retire_semantic_object`、`manual_migration`；`upcast`、
+  `backfill`、`recompute`、`upcast_type`（及所有 `requires_upcast=true` 步骤）必须提供
+  结构化 `SemanticExpr`（绝不接受 raw SQL），`establish_version_baseline` 不得携带
+  表达式且 `snapshot_id` 若提供必须等于目标快照。
+- 覆盖校验 fail-closed（`semantic_migration`）：兼容快照不接受 actions；缺少、重复、
+  额外、未知或 kind/object/code 不匹配的 action 均拒绝。表达式在结构化 `SemanticExpr`
+  上解释执行（`literal`/`field`/算术 `add|sub|mul|div|mod`/`concat`/比较/`and|or|not`/
+  `upper|lower|abs`/`coalesce`/`cast` 到 text/integer/number/boolean），字段引用支持
+  `entity:<id>#<field>` / `extension:<id>#<field>` 或裸字段名并按旧/目标快照字段映射；
+  不支持 op、除零、类型转换失败或不可比较值以 `semantic_migration_expr` fail-closed。
+- `execute_migration(previous, next, actions, records) -> MigrationOutcome { records,
+  receipt }`：
+  - 输入 `MigrationRecord { entity, record_key, snapshot_id?, fields }` 必须引用旧快照
+    实体与已知字段，重复 record key 或未知字段以 `semantic_migration_record` 拒绝；
+  - 按计划确定性顺序执行：`upcast_field` 总是计算并写入目标字段；
+    `backfill_field`/`backfill_null_values` 仅在字段缺失或 null 时填入表达式结果；
+    `recompute_field` 总是重算；`retire_or_alias_field` 支持 expression / target_field
+    迁移或按目标快照字段集移除旧字段；`establish_version_baseline` 将匹配记录
+    `snapshot_id` 固化为目标快照；`retire_semantic_object` 对 extension 移除其字段；
+    物理/策略/约束/对象/类型/manual 步骤作为显式确认动作记录（不修改行数据）；
+  - 结果记录按 `(entity, record_key)` 稳定排序，校验目标快照字段集与必填/null 约束
+    （`semantic_migration_validation` fail-closed），生成 `MigrationExecutionReceipt
+    { previous/next snapshot id+content hash, compatible, steps[], record_count,
+    transformed_record_count, output_digest }`，其中 `output_digest` 为规范化输出记录
+    JSON 的 SHA-256 hex。
+- 激活闭合：`validate_migration_receipt(previous, next, receipt)` 校验 snapshot
+  id/hash、compatibility、receipt step 集合与当前 `build_migration_plan` 完全一致、
+  transformed 计数与 digest 形状；`SqlMetaStore` 新增
+  `sync_snapshot_with_migration` / `sync_directory_with_migration`，
+  `SemanticStorageAdapter` 新增 `sync_snapshot_with_migration` /
+  `sync_directory_with_migration` / `activate_snapshot_with_migration`。仅当携带
+  校验通过的 receipt 时才允许覆盖 breaking compatibility 门禁；无 receipt 仍返回
+  `semantic_compat`，伪造/不匹配/兼容快照多余 receipt 返回 `semantic_migration`；
+  `activate=false` 携带 receipt、无 active 快照时携带 receipt 均 fail-closed；receipt
+  不改变隐式 DDL 纪律，业务数据写回仍由应用/Provider 显式完成。
+- CLI：`migrate-execute <previous-dir> <next-dir> <actions.json> <records.json>
+  [--scope S] [--json]` 读取结构化动作/记录 JSON，执行上述 executor 并输出
+  `MigrationOutcome`；测试 `dendro-semantic/tests/migration_executor.rs`、
+  `dendro-semantic/tests/semantic.rs`、`dendro-semantic/tests/cli.rs` 及
+  `spec/semantic-migration.allium`/`tests/spec_semantic_migration.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：
@@ -971,6 +1025,8 @@ dendro-semantic plan <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                          [--activate] [--epoch N] [--activated-at TS] [--with-schema]
 dendro-semantic diff <previous-dir> <next-dir> [--scope S] [--json]
 dendro-semantic migrate-plan <previous-dir> <next-dir> [--scope S] [--json]
+dendro-semantic migrate-execute <previous-dir> <next-dir> <actions.json> <records.json>
+                               [--scope S] [--json]
 dendro-semantic policy-audit <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                                [--attest-policy ID]... [--attest-relation R]... [--json]
 dendro-semantic schema [--json]
@@ -994,6 +1050,9 @@ dendro-cli audit --store <dir> [--scope S] [--json]
   存在 breaking change 时仍打印报告但进程以非零退出，便于 CI 门禁；不连接数据库；
 - `migrate-plan`：输出 `MigrationPlan`（兼容变更无步骤；breaking 生成显式
   migration/upcast 步骤）；不执行任何 DDL/DML；
+- `migrate-execute`：读取结构化 `MigrationAction[]` 与 `MigrationRecord[]` JSON，
+  显式执行 upcast/backfill/baseline 等步骤并输出 `MigrationOutcome`（含执行 receipt
+  与规范化迁移后记录）；缺失/非法 action 或输出校验失败不产生成功 receipt；
 - `policy-audit`：编译目录并输出 `PolicyAuditMatrix`（§10.12）；可用
   `--attest-policy`/`--attest-relation` 提供 native RLS 显式 attestation；存在
   fail-closed 条目时仍打印结果但进程非零退出；不连接数据库；
@@ -1015,7 +1074,6 @@ dendro-cli audit --store <dir> [--scope S] [--json]
   join 链、嵌套 aggregate collection 多跳 correlated count 与 View 多跳 LEFT JOIN
   展开）；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
-- 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；
 - 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前
   仓库提供无 driver 的文件存储适配与共享 `dendro-cli`）；
 - 将本规范纳入 JSON Schema/自动化对齐检查。

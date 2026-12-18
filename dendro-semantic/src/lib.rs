@@ -23,6 +23,7 @@ mod expr;
 pub mod index_hints;
 pub mod masking;
 pub mod meta_store;
+pub mod migration;
 pub mod package;
 pub mod provider;
 pub mod rls_deployment;
@@ -44,6 +45,10 @@ pub use meta_store::{
     activation_statement, build_publish_plan, ensure_schema_statements, parse_snapshot_document,
     ActiveSnapshotRecord, MetaPublishPlan, MetaSqlStatement, SemanticSqlExecutor, SqlMetaStore,
     SqlParam, SqlRows, META_SCHEMA_VERSION,
+};
+pub use migration::{
+    execute_migration, validate_migration_receipt, MigrationAction, MigrationActionKind,
+    MigrationExecutionReceipt, MigrationOutcome, MigrationReceiptStep, MigrationRecord,
 };
 pub use package::{
     ActionOutcome, PackageEvaluation, PackageRuntime, RuleEvaluation,

@@ -614,8 +614,15 @@ impl SemanticStorageAdapter {
         &self,
         scope: &str,
         snapshot: &SemanticCatalogSnapshot,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
     ) -> SemanticResult<()> {
         let Some((pointer, active)) = self.active_snapshot_unlocked(scope)? else {
+            if migration.is_some() {
+                return Err(SemanticError::new(
+                    "semantic_migration",
+                    "migration execution receipt requires an active previous snapshot",
+                ));
+            }
             return Ok(());
         };
         if pointer.snapshot_id == snapshot.snapshot_id
@@ -625,15 +632,21 @@ impl SemanticStorageAdapter {
         }
         let report = check_snapshot_compatibility(&active, snapshot);
         if !report.compatible() {
-            return Err(SemanticError::new(
-                "semantic_compat",
-                format!(
-                    "breaking semantic changes prevent activating snapshot `{}` over `{}`: {}",
-                    snapshot.snapshot_id,
-                    active.snapshot_id,
-                    report.summary()
-                ),
-            ));
+            if let Some(receipt) = migration {
+                crate::migration::validate_migration_receipt(&active, snapshot, receipt)?;
+            } else {
+                return Err(SemanticError::new(
+                    "semantic_compat",
+                    format!(
+                        "breaking semantic changes prevent activating snapshot `{}` over `{}`: {}",
+                        snapshot.snapshot_id,
+                        active.snapshot_id,
+                        report.summary()
+                    ),
+                ));
+            }
+        } else if let Some(receipt) = migration {
+            crate::migration::validate_migration_receipt(&active, snapshot, receipt)?;
         }
         Ok(())
     }
@@ -650,6 +663,20 @@ impl SemanticStorageAdapter {
         self.sync_snapshot(&snapshot, activate, timestamp)
     }
 
+    /// Compile a declaration directory and explicitly authorize breaking-change
+    /// activation with a migration execution receipt.
+    pub fn sync_directory_with_migration(
+        &self,
+        directory: impl AsRef<Path>,
+        scope: &str,
+        migration: &crate::migration::MigrationExecutionReceipt,
+        activate: bool,
+        timestamp: &str,
+    ) -> SemanticResult<StorageSyncOutcome> {
+        let snapshot = crate::compile_directory(directory, scope)?;
+        self.sync_snapshot_with_migration(&snapshot, migration, activate, timestamp)
+    }
+
     /// Transactionally publish (and optionally activate) a compiled snapshot.
     pub fn sync_snapshot(
         &self,
@@ -657,12 +684,40 @@ impl SemanticStorageAdapter {
         activate: bool,
         timestamp: &str,
     ) -> SemanticResult<StorageSyncOutcome> {
+        self.sync_snapshot_inner(snapshot, activate, timestamp, None)
+    }
+
+    /// Transactionally publish/activate a compiled snapshot with an explicit
+    /// migration execution receipt authorizing breaking changes.
+    pub fn sync_snapshot_with_migration(
+        &self,
+        snapshot: &SemanticCatalogSnapshot,
+        migration: &crate::migration::MigrationExecutionReceipt,
+        activate: bool,
+        timestamp: &str,
+    ) -> SemanticResult<StorageSyncOutcome> {
+        self.sync_snapshot_inner(snapshot, activate, timestamp, Some(migration))
+    }
+
+    fn sync_snapshot_inner(
+        &self,
+        snapshot: &SemanticCatalogSnapshot,
+        activate: bool,
+        timestamp: &str,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
+    ) -> SemanticResult<StorageSyncOutcome> {
+        if migration.is_some() && !activate {
+            return Err(SemanticError::new(
+                "semantic_migration",
+                "migration execution receipt requires activate=true",
+            ));
+        }
         Self::validate_snapshot_identity(snapshot)?;
         self.with_lock(|adapter| {
             adapter.recover_unlocked()?;
             let scope = snapshot.scope.clone();
             if activate {
-                adapter.check_activation_compatibility_unlocked(&scope, snapshot)?;
+                adapter.check_activation_compatibility_unlocked(&scope, snapshot, migration)?;
             }
             let existing = adapter.load_snapshot_unlocked(&snapshot.snapshot_id)?;
             let inserted = if let Some(existing) = existing {
@@ -704,11 +759,13 @@ impl SemanticStorageAdapter {
             };
             if inserted || activated {
                 let txid = make_txid();
-                let action = match (inserted, activated) {
-                    (true, true) => "publish_activate",
-                    (true, false) => "publish",
-                    (false, true) => "activate",
-                    (false, false) => "noop",
+                let action = match (inserted, activated, migration.is_some()) {
+                    (true, true, true) => "publish_activate_migrated",
+                    (false, true, true) => "activate_migrated",
+                    (true, true, false) => "publish_activate",
+                    (true, false, _) => "publish",
+                    (false, true, false) => "activate",
+                    (false, false, _) => "noop",
                 };
                 let active_pointer = if activated {
                     Some(ActivePointer {
@@ -759,6 +816,28 @@ impl SemanticStorageAdapter {
         snapshot_id: &str,
         timestamp: &str,
     ) -> SemanticResult<StorageSyncOutcome> {
+        self.activate_snapshot_inner(scope, snapshot_id, timestamp, None)
+    }
+
+    /// Activate an already-published snapshot with an explicit migration
+    /// execution receipt authorizing breaking changes.
+    pub fn activate_snapshot_with_migration(
+        &self,
+        scope: &str,
+        snapshot_id: &str,
+        timestamp: &str,
+        migration: &crate::migration::MigrationExecutionReceipt,
+    ) -> SemanticResult<StorageSyncOutcome> {
+        self.activate_snapshot_inner(scope, snapshot_id, timestamp, Some(migration))
+    }
+
+    fn activate_snapshot_inner(
+        &self,
+        scope: &str,
+        snapshot_id: &str,
+        timestamp: &str,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
+    ) -> SemanticResult<StorageSyncOutcome> {
         if scope.trim().is_empty() || scope.len() > 128 {
             return Err(SemanticError::new(
                 "semantic_storage",
@@ -797,7 +876,7 @@ impl SemanticStorageAdapter {
                     active_snapshot_id: Some(snapshot.snapshot_id.clone()),
                 });
             }
-            adapter.check_activation_compatibility_unlocked(scope, &snapshot)?;
+            adapter.check_activation_compatibility_unlocked(scope, &snapshot, migration)?;
             let epoch = current_active
                 .as_ref()
                 .map(|pointer| pointer.epoch + 1)
@@ -818,7 +897,11 @@ impl SemanticStorageAdapter {
                     scope: scope.to_string(),
                     snapshot_id: snapshot.snapshot_id.clone(),
                     content_hash: snapshot.content_hash.clone(),
-                    action: "activate".to_string(),
+                    action: if migration.is_some() {
+                        "activate_migrated".to_string()
+                    } else {
+                        "activate".to_string()
+                    },
                     inserted: false,
                     activated: true,
                     epoch,

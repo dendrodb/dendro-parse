@@ -835,6 +835,31 @@
     `(SELECT COUNT(*) FROM hop0 JOIN hop1 ON ... WHERE root keys)`；新增
     `tests/multihop_join_aggregate.rs`、`spec/join-multihop.allium` 与
     `tests/spec_join_multihop.rs`。
+  - 语义快照 breaking-change 显式 upcast/migration 执行器：
+    `dendro-semantic/src/migration.rs` 提供 `MigrationAction`（`MigrationActionKind`
+    对应既有 `MigrationStep.kind`）、`MigrationRecord`、`MigrationOutcome` 与
+    `MigrationExecutionReceipt`；`execute_migration(previous, next, actions, records)`
+    要求每个 breaking step 恰好被一个 object/code/kind 匹配的显式动作覆盖（缺失/
+    重复/额外/未知/缺 expression/兼容快照携带动作均 `semantic_migration` fail-closed；
+    `upcast_field|backfill_field|backfill_null_values|recompute_field|upcast_type`
+    必须携带结构化 `SemanticExpr`），在参考记录上解释 `literal/field/算术/concat/
+    比较/逻辑/upper/lower/abs/coalesce/cast` 表达式（不支持 op/类型失败/除零为
+    `semantic_migration_expr`），支持 entity/extension 字段 upcast、null backfill、
+    重算、retire/alias/target 迁移、`establish_version_baseline` 更新记录
+    `snapshot_id`、extension retire 回收字段与 policy/binding/constraint/type/manual
+    显式确认；输出按 `(entity, record_key)` 稳定排序并校验目标快照字段集/必填约束
+    （`semantic_migration_validation`）；生成 SHA-256 `output_digest` 与 step 覆盖
+    receipt；`validate_migration_receipt` 校验 snapshot id/hash/compatibility/step
+    集合与 digest 形状。`SqlMetaStore` 新增 `sync_snapshot_with_migration`/
+    `sync_directory_with_migration`，`SemanticStorageAdapter` 新增
+    `sync_snapshot_with_migration`/`sync_directory_with_migration`/
+    `activate_snapshot_with_migration`，仅在校验通过的 receipt 存在时允许覆盖
+    breaking 门禁（无 receipt 仍 `semantic_compat`，伪造/不匹配 receipt
+    `semantic_migration`，激活审计 action 为 `publish_activate_migrated`/
+    `activate_migrated`）；CLI 新增 `migrate-execute <prev> <next> <actions.json>
+    <records.json>`；新增 `dendro-semantic/tests/migration_executor.rs`、
+    扩展 `dendro-semantic/tests/semantic.rs` 与 `dendro-semantic/tests/cli.rs`、
+    `spec/semantic-migration.allium` 与 `tests/spec_semantic_migration.rs`。
   - 数据库原生 RLS 显式部署 DDL 投影：IR 新增 `RlsDeploymentPlan`/
     `RlsDeploymentTable`/`RlsDeploymentStatement`/`RlsDeploymentCommand`/
     `RlsDeploymentMode` 结构化契约及 `spec/semantic.allium` 规则；
@@ -945,7 +970,12 @@
   `tests/rls_deployment.rs`（RLS 部署 plan/render/执行契约、物理列映射、roles/
   PUBLIC、标识符转义与非 PG/不匹配/非法计划 fail-closed）、
   `dendro-semantic/tests/rls_deployment.rs`（planner 结构化语句/baseline/action
-  展开、非 PG/view fail-closed、显式执行契约）；
+  展开、非 PG/view fail-closed、显式执行契约）、
+  `dendro-semantic/tests/migration_executor.rs`（显式 upcast/backfill/version
+  baseline/policy review 执行、确定性输出/affected 计数/receipt 校验、兼容快照与
+  缺失/重复/未知/错误 kind/非法表达式/null 校验 fail-closed、storage 激活 receipt
+  门禁与审计 action）、`dendro-semantic/tests/semantic.rs`（meta store
+  `sync_snapshot_with_migration` 显式 receipt 激活与伪造 receipt 拒绝）；
   `tests/view_collection_expansion.rs`（collection 展开、多列 join、chained LEFT JOIN、
   count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
   collection/Policy 复用与错误诊断）、`tests/composite_json_paths.rs`（复合多列/嵌套
@@ -956,10 +986,10 @@
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
-  `diff`/`migrate-plan`/`policy-audit`/`schema` + 存储工作流命令，测试
+  `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
   `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.5 文件存储事务协议、§10.10
   字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵、§10.13 RLS 显式部署
-  DDL 投影与 §11 CLI）；
+  DDL 投影、§10.14 显式 upcast/migration 执行器与 §11 CLI）；
   ID/字段名上限收敛为 128 与 meta schema `VARCHAR(128)` 对齐。

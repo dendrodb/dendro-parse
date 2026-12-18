@@ -162,6 +162,13 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   Binding 表达式环，拒绝 raw SQL；`resolve_index_hints` 对齐物理索引 provenance
   （逻辑 unique hint 不冒充物理强制约束）；`check_snapshot_compatibility` /
   `build_migration_plan` 提供 breaking-change 诊断与显式 upcast/migration 计划；
+  `execute_migration` 显式执行逐 breaking step 的 `MigrationAction`（upcast/backfill/
+  recompute/retire/version baseline/extension 字段回收与策略/物理/类型确认，结构化
+  `SemanticExpr` 解释执行、无 raw SQL），输出确定性迁移记录与
+  `MigrationExecutionReceipt`（step 覆盖、计数、SHA-256 output digest）；
+  `validate_migration_receipt` 与 `SqlMetaStore`/`SemanticStorageAdapter` 的
+  `*_with_migration` 激活入口以 receipt 作为 breaking 快照激活的显式门禁（无 receipt
+  继续 `semantic_compat`，伪造/不匹配 fail-closed）；
   `SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，激活 breaking
   快照以 `semantic_compat` 拒绝，通过 `SemanticSqlExecutor` 写入数据库（不修改
   业务表结构）；`InMemorySemanticProvider` 实现 `SemanticProvider` 并可按 `snapshot_id`
@@ -207,8 +214,8 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   文件存储（内容寻址不可变快照、写前 journal + 原子 rename 提交点与崩溃恢复、单写者
   锁、append-only 审计、scope 隔离 active/epoch 指针、读取时重算 hash 校验），与
   `dendro-semantic` / `dendro-cli` 共享 CLI（`check`/`show`/`plan`/`diff`/`migrate-plan`/
-  `policy-audit`/`schema` 与 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/
-  `audit`，无需 DB driver，不接入 `dendro-gateway`）；完整 YAML 格式规范见
+  `migrate-execute`/`policy-audit`/`schema` 与 `sync`/`active`/`load`/`activate`/`scopes`/
+  `snapshots`/`audit`，无需 DB driver，不接入 `dendro-gateway`）；完整 YAML 格式规范见
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`。
 - `RewriteContext` 通过 `with_semantic` / `with_observability_and_semantic` /
   `with_semantic_provider` 接入语义 provider。lowering 解析表名时**先物理后语义**：

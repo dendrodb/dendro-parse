@@ -5,13 +5,15 @@
 //! driver-free transactional file storage adapter; `dendro-gateway` is never
 //! involved.
 
+use std::fs;
 use std::path::PathBuf;
 
 use dendro_ir::channel::Dialect;
 use crate::{
     build_migration_plan, build_policy_audit_matrix, build_publish_plan,
-    check_snapshot_compatibility, compile_directory, ensure_schema_statements, ChangeSeverity,
-    NativeRlsAttestation, SemanticError, SemanticStorageAdapter,
+    check_snapshot_compatibility, compile_directory, ensure_schema_statements, execute_migration,
+    ChangeSeverity, MigrationAction, MigrationRecord, NativeRlsAttestation, SemanticError,
+    SemanticStorageAdapter,
 };
 
 fn usage(program: &str) -> String {
@@ -23,6 +25,8 @@ fn usage(program: &str) -> String {
                  [--activate] [--epoch N] [--activated-at TS] [--with-schema]
   {program} diff <previous-dir> <next-dir> [--scope S] [--json]
   {program} migrate-plan <previous-dir> <next-dir> [--scope S] [--json]
+  {program} migrate-execute <previous-dir> <next-dir> <actions.json> <records.json>
+                 [--scope S] [--json]
   {program} policy-audit <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                  [--attest-policy ID]... [--attest-relation R]... [--json]
   {program} sync <dir> --store <dir> [--scope S] [--activate]
@@ -432,6 +436,51 @@ pub fn run(program: &str, args: &[String]) -> Result<(), String> {
                     println!(
                         "{} {} [{}] upcast={} : {}",
                         step.kind, step.object, step.code, step.requires_upcast, step.description
+                    );
+                }
+            }
+            Ok(())
+        }
+        "migrate-execute" => {
+            if options.positional.len() != 4 {
+                return Err(format!(
+                    "migrate-execute needs <previous-dir> <next-dir> <actions.json> <records.json>\n{}",
+                    usage(program)
+                ));
+            }
+            let previous = compile_directory(&options.positional[0], options.scope.clone())
+                .map_err(|error: SemanticError| error.to_string())?;
+            let next = compile_directory(&options.positional[1], options.scope.clone())
+                .map_err(|error: SemanticError| error.to_string())?;
+            let actions_text = fs::read_to_string(&options.positional[2])
+                .map_err(|error| format!("read actions `{}`: {error}", options.positional[2]))?;
+            let actions: Vec<MigrationAction> = serde_json::from_str(&actions_text)
+                .map_err(|error| format!("parse actions `{}`: {error}", options.positional[2]))?;
+            let records_text = fs::read_to_string(&options.positional[3])
+                .map_err(|error| format!("read records `{}`: {error}", options.positional[3]))?;
+            let records: Vec<MigrationRecord> = serde_json::from_str(&records_text)
+                .map_err(|error| format!("parse records `{}`: {error}", options.positional[3]))?;
+            let outcome = execute_migration(&previous, &next, &actions, &records)
+                .map_err(|error: SemanticError| error.to_string())?;
+            if options.json {
+                print_json(&outcome)?;
+            } else {
+                println!(
+                    "previous={} next={} compatible={} records={} transformed={} steps={} digest={}",
+                    outcome.receipt.previous_snapshot_id,
+                    outcome.receipt.next_snapshot_id,
+                    outcome.receipt.compatible,
+                    outcome.receipt.record_count,
+                    outcome.receipt.transformed_record_count,
+                    outcome.receipt.steps.len(),
+                    outcome.receipt.output_digest
+                );
+                for record in &outcome.records {
+                    println!(
+                        "{} {} snapshot={}",
+                        record.entity,
+                        record.record_key,
+                        record.snapshot_id.as_deref().unwrap_or("-")
                     );
                 }
             }

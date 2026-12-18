@@ -1,0 +1,131 @@
+-- allium: 3
+-- semantic-migration.allium
+--
+-- Contract for explicit breaking-change upcast/migration execution and the
+-- receipt-gated activation boundary.
+
+value MigrationActionKind {
+    kind: upcast_field | backfill_field | backfill_null_values | recompute_field |
+          retire_or_alias_field | establish_version_baseline | rebind_physical_plan |
+          review_policy_migration | review_constraint_or_security | upcast_type |
+          migrate_semantic_object | retire_semantic_object | manual_migration
+}
+
+entity MigrationActionContract {
+    kind: MigrationActionKind
+    object: String
+    code: String
+    target_field: String?
+    has_expression: Boolean
+    snapshot_id: String?
+    note: String?
+}
+
+entity MigrationPlanStepContract {
+    kind: MigrationActionKind
+    object: String
+    code: String
+    requires_upcast: Boolean
+}
+
+entity MigrationCoverageContract {
+    plan_step_count: Integer
+    action_count: Integer
+    covered_count: Integer
+    missing_count: Integer
+    duplicate_count: Integer
+    extra_count: Integer
+    deterministic_order: Boolean
+}
+
+entity MigrationReceiptStepContract {
+    kind: MigrationActionKind
+    object: String
+    code: String
+    requires_upcast: Boolean
+    affected_records: Integer
+}
+
+entity MigrationReceiptContract {
+    previous_snapshot_id: String
+    next_snapshot_id: String
+    compatible: Boolean
+    step_count: Integer
+    record_count: Integer
+    transformed_count: Integer
+    output_digest: String
+    explicit: Boolean
+}
+
+entity MigrationActivationContract {
+    report_compatible: Boolean
+    receipt_present: Boolean
+    receipt_valid: Boolean
+    activation_allowed: Boolean
+    implicit_ddl: Boolean
+}
+
+rule MigrationActionCarriesStepIdentityAndExpressionRules {
+    when: action: MigrationActionContract.created
+    ensures: action.object != "" and action.code != "" and
+        (action.kind = upcast_field or action.kind = backfill_field or
+         action.kind = backfill_null_values or action.kind = recompute_field or
+         action.kind = retire_or_alias_field or action.kind = establish_version_baseline or
+         action.kind = rebind_physical_plan or action.kind = review_policy_migration or
+         action.kind = review_constraint_or_security or action.kind = upcast_type or
+         action.kind = migrate_semantic_object or action.kind = retire_semantic_object or
+         action.kind = manual_migration) and
+        (action.kind = upcast_field or action.kind = backfill_field or
+         action.kind = backfill_null_values or action.kind = recompute_field or
+         action.kind = upcast_type implies action.has_expression = true) and
+        (action.kind = establish_version_baseline implies action.has_expression = false) and
+        (action.target_field = null or action.target_field != "") and
+        (action.snapshot_id = null or action.snapshot_id != "") and
+        (action.note = null or action.note != "")
+}
+
+rule MigrationPlanStepIsExplicit {
+    when: step: MigrationPlanStepContract.created
+    ensures: step.object != "" and step.code != "" and
+        (step.requires_upcast = true or step.requires_upcast = false)
+}
+
+rule MigrationCoverageRequiresExactActionSet {
+    when: coverage: MigrationCoverageContract.created
+    ensures: coverage.plan_step_count >= 0 and coverage.action_count = coverage.plan_step_count and
+        coverage.covered_count = coverage.plan_step_count and coverage.missing_count = 0 and
+        coverage.duplicate_count = 0 and coverage.extra_count = 0 and
+        coverage.deterministic_order = true
+}
+
+rule MigrationReceiptStepCarriesCoverage {
+    when: step: MigrationReceiptStepContract.created
+    ensures: step.object != "" and step.code != "" and step.affected_records >= 0 and
+        (step.kind = upcast_field or step.kind = backfill_field or
+        step.kind = backfill_null_values or step.kind = recompute_field or
+        step.kind = retire_or_alias_field or step.kind = establish_version_baseline or
+        step.kind = rebind_physical_plan or step.kind = review_policy_migration or
+        step.kind = review_constraint_or_security or step.kind = upcast_type or
+        step.kind = migrate_semantic_object or step.kind = retire_semantic_object or
+        step.kind = manual_migration)
+}
+
+rule MigrationReceiptIsDeterministicAndTraceable {
+    when: receipt: MigrationReceiptContract.created
+    ensures: receipt.previous_snapshot_id != "" and receipt.next_snapshot_id != "" and
+        (receipt.compatible = true or receipt.step_count > 0) and
+        receipt.step_count >= 0 and receipt.record_count >= 0 and
+        receipt.transformed_count <= receipt.record_count and
+        receipt.output_digest != "" and receipt.explicit = true
+}
+
+rule MigrationActivationIsExplicitOrCompatible {
+    when: activation: MigrationActivationContract.created
+    ensures: activation.implicit_ddl = false and
+        (activation.report_compatible = true or
+         (activation.receipt_present = true and activation.receipt_valid = true) implies
+         activation.activation_allowed = true) and
+        (activation.report_compatible = false and
+         (activation.receipt_present = false or activation.receipt_valid = false) implies
+         activation.activation_allowed = false)
+}

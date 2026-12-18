@@ -1013,21 +1013,77 @@ impl SqlMetaStore {
         activate: bool,
         activated_at: &str,
     ) -> SemanticResult<bool> {
+        self.sync_snapshot_inner(executor, snapshot, activate, activated_at, None)
+    }
+
+    /// Sync a compiled snapshot and explicitly authorize breaking-change
+    /// activation with an execution receipt produced by
+    /// [`crate::migration::execute_migration`].
+    pub fn sync_snapshot_with_migration<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        snapshot: &SemanticCatalogSnapshot,
+        migration: &crate::migration::MigrationExecutionReceipt,
+        activate: bool,
+        activated_at: &str,
+    ) -> SemanticResult<bool> {
+        self.sync_snapshot_inner(executor, snapshot, activate, activated_at, Some(migration))
+    }
+
+    fn sync_snapshot_inner<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        snapshot: &SemanticCatalogSnapshot,
+        activate: bool,
+        activated_at: &str,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
+    ) -> SemanticResult<bool> {
+        if migration.is_some() && !activate {
+            return Err(SemanticError::new(
+                "semantic_migration",
+                "migration execution receipt requires activate=true",
+            ));
+        }
         if activate {
-            if let Some(active) = self.load_active_snapshot(executor, &snapshot.scope)? {
-                if active.snapshot_id != snapshot.snapshot_id
-                    || active.content_hash != snapshot.content_hash
-                {
-                    let report = crate::compat::check_snapshot_compatibility(&active, snapshot);
-                    if !report.compatible() {
+            let active = self.load_active_snapshot(executor, &snapshot.scope)?;
+            match &active {
+                Some(active) => {
+                    if active.snapshot_id != snapshot.snapshot_id
+                        || active.content_hash != snapshot.content_hash
+                    {
+                        let report =
+                            crate::compat::check_snapshot_compatibility(active, snapshot);
+                        if !report.compatible() {
+                            match migration {
+                                Some(receipt) => {
+                                    crate::migration::validate_migration_receipt(
+                                        active, snapshot, receipt,
+                                    )?;
+                                }
+                                None => {
+                                    return Err(SemanticError::new(
+                                        "semantic_compat",
+                                        format!(
+                                            "breaking semantic changes prevent activating snapshot `{}` over `{}`: {}",
+                                            snapshot.snapshot_id,
+                                            active.snapshot_id,
+                                            report.summary()
+                                        ),
+                                    ));
+                                }
+                            }
+                        } else if let Some(receipt) = migration {
+                            crate::migration::validate_migration_receipt(
+                                active, snapshot, receipt,
+                            )?;
+                        }
+                    }
+                }
+                None => {
+                    if migration.is_some() {
                         return Err(SemanticError::new(
-                            "semantic_compat",
-                            format!(
-                                "breaking semantic changes prevent activating snapshot `{}` over `{}`: {}",
-                                snapshot.snapshot_id,
-                                active.snapshot_id,
-                                report.summary()
-                            ),
+                            "semantic_migration",
+                            "migration execution receipt requires an active previous snapshot",
                         ));
                     }
                 }
@@ -1092,6 +1148,29 @@ impl SqlMetaStore {
         let snapshot = crate::compile_directory(root, scope)?;
         self.ensure_schema(executor)?;
         let inserted = self.sync_snapshot(executor, &snapshot, activate, activated_at)?;
+        Ok((snapshot, inserted))
+    }
+
+    /// Compile a directory and explicitly authorize breaking-change activation
+    /// with a migration execution receipt.
+    pub fn sync_directory_with_migration<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        root: impl AsRef<std::path::Path>,
+        scope: &str,
+        migration: &crate::migration::MigrationExecutionReceipt,
+        activate: bool,
+        activated_at: &str,
+    ) -> SemanticResult<(SemanticCatalogSnapshot, bool)> {
+        let snapshot = crate::compile_directory(root, scope)?;
+        self.ensure_schema(executor)?;
+        let inserted = self.sync_snapshot_with_migration(
+            executor,
+            &snapshot,
+            migration,
+            activate,
+            activated_at,
+        )?;
         Ok((snapshot, inserted))
     }
 }

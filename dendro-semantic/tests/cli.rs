@@ -340,6 +340,105 @@ fields:
     let _ = fs::remove_dir_all(new_dir);
 }
 
+#[test]
+fn cli_migrate_execute_runs_explicit_upcast_and_emits_receipt() {
+    let old_dir = temp_dir("migrate_exec_old");
+    let new_dir = temp_dir("migrate_exec_new");
+    let actions_path = temp_dir("migrate_exec_actions").join("actions.json");
+    let records_path = temp_dir("migrate_exec_records").join("records.json");
+    fs::write(
+        old_dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: latest
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+"#,
+    )
+    .expect("write old");
+    fs::write(
+        new_dir.join("model.yaml"),
+        r#"
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: t
+versioning: pinned
+keys: [{ fields: [id], primary: true }]
+fields:
+  - { id: id, type: integer, nullable: false, writable: false }
+---
+apiVersion: dendro.semantic/v1
+kind: Binding
+id: b
+target: entity:t
+relation: t_phys
+fields:
+  id: id
+"#,
+    )
+    .expect("write new");
+    fs::write(
+        &actions_path,
+        r#"[{
+          "kind": "establish_version_baseline",
+          "object": "entity:t",
+          "code": "entity_versioning_changed"
+        }]"#,
+    )
+    .expect("write actions");
+    fs::write(
+        &records_path,
+        r#"[{
+          "entity": "entity:t",
+          "record_key": "r1",
+          "snapshot_id": "snap_old",
+          "fields": { "id": 1 }
+        }]"#,
+    )
+    .expect("write records");
+    let out = std::process::Command::new(bin())
+        .args([
+            "migrate-execute",
+            old_dir.to_str().unwrap(),
+            new_dir.to_str().unwrap(),
+            actions_path.to_str().unwrap(),
+            records_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("run migrate-execute");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let outcome: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(outcome["receipt"]["compatible"], false);
+    assert_eq!(outcome["receipt"]["steps"].as_array().unwrap().len(), 1);
+    assert_eq!(outcome["receipt"]["steps"][0]["kind"], "establish_version_baseline");
+    assert_eq!(outcome["receipt"]["record_count"], 1);
+    assert_eq!(outcome["receipt"]["transformed_record_count"], 1);
+    assert_eq!(
+        outcome["records"][0]["snapshot_id"],
+        outcome["receipt"]["next_snapshot_id"]
+    );
+    let _ = fs::remove_dir_all(old_dir);
+    let _ = fs::remove_dir_all(new_dir);
+    let _ = fs::remove_file(&actions_path);
+    let _ = fs::remove_file(&records_path);
+}
+
 fn write_sync_model(dir: &Path, name_type: &str, extra: bool, extra2: bool) {
     let mut fields = format!(
         "  - {{ id: id, type: integer, nullable: false, writable: false }}\n  - {{ id: name, type: {name_type}, nullable: true, writable: false }}"

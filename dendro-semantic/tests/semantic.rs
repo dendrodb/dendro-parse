@@ -8,9 +8,9 @@ use dendro_ir::semantic::{
 };
 use dendro_semantic::{
     activation_statement, build_migration_plan, build_publish_plan, check_snapshot_compatibility,
-    compile_directory, ensure_schema_statements, plan_directory_sync, ChangeSeverity,
-    InMemorySemanticProvider, MetaPublishPlan, SemanticSqlExecutor, SqlMetaStore, SqlParam,
-    SqlRows,
+    compile_directory, ensure_schema_statements, execute_migration, plan_directory_sync,
+    ChangeSeverity, InMemorySemanticProvider, MetaPublishPlan, MigrationAction,
+    MigrationActionKind, MigrationRecord, SemanticSqlExecutor, SqlMetaStore, SqlParam, SqlRows,
 };
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -1248,6 +1248,67 @@ fn sync_activation_rejects_breaking_changes_until_migration() {
         .expect("load active")
         .expect("active exists");
     assert_eq!(active.snapshot_id, old_snapshot.snapshot_id);
+
+    // Compile the candidate in an isolated scope, run the explicit
+    // migration/upcast action and authorize activation only with the resulting
+    // execution receipt.
+    let migrated_old = compile_directory(&old_dir, "migrated").expect("compile migrated old");
+    store
+        .sync_snapshot(&mut db, &migrated_old, true, "tm0")
+        .expect("activate migrated old");
+    let breaking_snapshot =
+        compile_directory(&breaking_dir, "migrated").expect("compile migrated breaking");
+    let migration_actions = vec![MigrationAction {
+        kind: MigrationActionKind::EstablishVersionBaseline,
+        object: "entity:t".to_string(),
+        code: "entity_versioning_changed".to_string(),
+        target_field: None,
+        expression: None,
+        snapshot_id: None,
+        note: None,
+    }];
+    let mut fields = std::collections::BTreeMap::new();
+    fields.insert("id".to_string(), serde_json::json!(1));
+    fields.insert("name".to_string(), serde_json::json!("row"));
+    let records = vec![MigrationRecord {
+        entity: "entity:t".to_string(),
+        record_key: "r1".to_string(),
+        snapshot_id: None,
+        fields,
+    }];
+    let outcome = execute_migration(
+        &migrated_old,
+        &breaking_snapshot,
+        &migration_actions,
+        &records,
+    )
+    .expect("execute migration");
+    let mut bad_receipt = outcome.receipt.clone();
+    bad_receipt.previous_snapshot_id = "snap_wrong".to_string();
+    let err = store
+        .sync_snapshot_with_migration(
+            &mut db,
+            &breaking_snapshot,
+            &bad_receipt,
+            true,
+            "tm-invalid",
+        )
+        .expect_err("invalid receipt must fail closed");
+    assert_eq!(err.code, "semantic_migration");
+    store
+        .sync_snapshot_with_migration(
+            &mut db,
+            &breaking_snapshot,
+            &outcome.receipt,
+            true,
+            "tm-migrated",
+        )
+        .expect("migrated activation");
+    let active = store
+        .load_active_snapshot(&mut db, "migrated")
+        .expect("load migrated active")
+        .expect("migrated active exists");
+    assert_eq!(active.snapshot_id, breaking_snapshot.snapshot_id);
 
     let ok_dir = temp_dir("sync_compat_ok");
     write_compat_model(
