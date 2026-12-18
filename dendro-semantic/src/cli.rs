@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use dendro_ir::api_projection::ApiProjectionOptions;
+use dendro_aef::api_projection::ApiProjectionOptions;
 use dendro_ir::channel::Dialect;
 use crate::{
     build_api_projection, build_migration_plan, build_policy_audit_matrix, build_publish_plan,
@@ -329,7 +329,7 @@ fn require_no_positional(program: &str, options: &Options, command: &str) -> Res
 fn compile(
     program: &str,
     options: &Options,
-) -> Result<dendro_ir::semantic::SemanticCatalogSnapshot, String> {
+) -> Result<dendro_aef::semantic::SemanticCatalogSnapshot, String> {
     let dir = directory(program, options)?;
     compile_directory(dir, options.scope.clone()).map_err(|error: SemanticError| error.to_string())
 }

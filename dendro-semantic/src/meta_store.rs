@@ -7,7 +7,7 @@
 //! DDL against business tables.
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     AggregateMemberDef, BindingDef, EntityDef, ExtensionDef, ExtensionTableDef, PackageDef,
     PolicyDef, SemanticActionDef, SemanticCatalogSnapshot, SemanticFieldDef, SemanticRuleDef,
     SemanticTypeDef, ViewDef,
@@ -428,11 +428,11 @@ fn dialect_name(dialect: Option<Dialect>) -> SqlParam {
     }
 }
 
-fn versioning_name(versioning: dendro_ir::semantic::RecordVersioning) -> &'static str {
+fn versioning_name(versioning: dendro_aef::semantic::RecordVersioning) -> &'static str {
     match versioning {
-        dendro_ir::semantic::RecordVersioning::Latest => "latest",
-        dendro_ir::semantic::RecordVersioning::Pinned => "pinned",
-        dendro_ir::semantic::RecordVersioning::Inherit => "inherit",
+        dendro_aef::semantic::RecordVersioning::Latest => "latest",
+        dendro_aef::semantic::RecordVersioning::Pinned => "pinned",
+        dendro_aef::semantic::RecordVersioning::Inherit => "inherit",
     }
 }
 
@@ -492,15 +492,15 @@ fn add_member_row(
             text(aggregate_id),
             text(member.entity.clone()),
             text(match member.role {
-                dendro_ir::semantic::MemberRole::Child => "child",
-                dendro_ir::semantic::MemberRole::Extension => "extension",
-                dendro_ir::semantic::MemberRole::Detail => "detail",
+                dendro_aef::semantic::MemberRole::Child => "child",
+                dendro_aef::semantic::MemberRole::Extension => "extension",
+                dendro_aef::semantic::MemberRole::Detail => "detail",
             }),
             opt_text(&member.parent),
             opt_text(&member.collection),
             text(match member.cardinality {
-                dendro_ir::semantic::Cardinality::One => "one",
-                dendro_ir::semantic::Cardinality::Many => "many",
+                dendro_aef::semantic::Cardinality::One => "one",
+                dendro_aef::semantic::Cardinality::Many => "many",
             }),
             text(versioning_name(member.versioning)),
             match source_extension {
@@ -586,8 +586,8 @@ fn insert_view(
             text(view.target.clone()),
             opt_text(&view.label),
             text(match view.persistence {
-                dendro_ir::semantic::ViewPersistence::Inline => "inline",
-                dendro_ir::semantic::ViewPersistence::RuntimeCte => "runtime_cte",
+                dendro_aef::semantic::ViewPersistence::Inline => "inline",
+                dendro_aef::semantic::ViewPersistence::RuntimeCte => "runtime_cte",
             }),
             text(extensible),
             text(document),
@@ -641,8 +641,8 @@ fn insert_policy(
             text(policy.id.clone()),
             text(policy.resource.clone()),
             text(match policy.effect {
-                dendro_ir::semantic::PolicyEffect::Allow => "allow",
-                dendro_ir::semantic::PolicyEffect::Deny => "deny",
+                dendro_aef::semantic::PolicyEffect::Allow => "allow",
+                dendro_aef::semantic::PolicyEffect::Deny => "deny",
             }),
             text(document),
         ],
@@ -680,9 +680,9 @@ fn insert_type(
             text(snapshot_id),
             text(ty.id.clone()),
             text(match ty.form {
-                dendro_ir::semantic::SemanticTypeForm::Scalar => "scalar",
-                dendro_ir::semantic::SemanticTypeForm::Struct => "struct",
-                dendro_ir::semantic::SemanticTypeForm::Enum => "enum",
+                dendro_aef::semantic::SemanticTypeForm::Scalar => "scalar",
+                dendro_aef::semantic::SemanticTypeForm::Struct => "struct",
+                dendro_aef::semantic::SemanticTypeForm::Enum => "enum",
             }),
             text(document),
         ],
@@ -757,9 +757,9 @@ fn insert_rule(
             text(rule.id.clone()),
             text(rule.target.clone()),
             text(match rule.severity {
-                dendro_ir::semantic::RuleSeverity::Error => "error",
-                dendro_ir::semantic::RuleSeverity::Warning => "warning",
-                dendro_ir::semantic::RuleSeverity::Info => "info",
+                dendro_aef::semantic::RuleSeverity::Error => "error",
+                dendro_aef::semantic::RuleSeverity::Warning => "warning",
+                dendro_aef::semantic::RuleSeverity::Info => "info",
             }),
             text(document),
         ],

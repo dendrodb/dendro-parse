@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     DraftStatus, DraftStoreRecoveryPolicy, SemanticAccessContext, SemanticCatalogSnapshot,
 };
 use dendro_semantic::{

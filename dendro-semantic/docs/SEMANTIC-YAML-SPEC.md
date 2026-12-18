@@ -1,7 +1,7 @@
 # Semantic YAML 声明规范（`dendro.semantic/v1`）
 
 > 状态：与 `dendro-semantic` 当前编译器实现对齐的规范草案。
-> 语义关系的权威来源是配置目录中的文本声明；`dendro_ir::semantic` 中的 Rust 类型是
+> 语义关系的权威来源是配置目录中的文本声明；`dendro_aef::semantic` 中的 Rust 类型是
 > 链接、校验后的不可变编译快照。物理 `MetadataSnapshot` 不包含 Entity。
 
 ## 1. 目录与文件
@@ -1029,7 +1029,7 @@ load .yaml/.yml/.json (sorted)
 - `physical_unique_enforced` 仅在存在 valid+ready、非 partial、无表达式键且键列恰好等于
   hint 物理列的物理 unique/primary 索引时为 true；逻辑 `unique: true` hint 永远不伪装
   为物理强制约束；声明 unique 但未物理强制时写入 issue；
-- 契约类型与解析逻辑统一位于 `dendro_ir::semantic`（`PhysicalIndexProvenance` 增加
+- 契约类型与解析逻辑统一位于 `dendro_aef::semantic`（`PhysicalIndexProvenance` 增加
   `provenance: ConstraintProvenance` 与 `allows_rewrite: Boolean`）；`
   resolve_index_hints_from_provider`/`resolve_entity_index_hints_from_provider` 优先读取
   `MetaProvider::relation_metadata` 的 rich `RelationMetadata`（保留 valid/ready/
@@ -1319,7 +1319,7 @@ load .yaml/.yml/.json (sorted)
   `read_committed_bo_view`）在字段策略通过后应用 read mask，返回
   `DraftViewRow.masks` provenance；draft overlay 的脱敏不污染 committed 记录；
 - RLS 车道矩阵、显式 attestation 与 PG 下推闭环：
-  - `dendro_ir::semantic::{RlsLaneCapability, rls_lane_matrix, resolve_rls_lane}`
+  - `dendro_aef::semantic::{RlsLaneCapability, rls_lane_matrix, resolve_rls_lane}`
     声明各方言能力（PG 唯一 `native_row_security: true`；全部方言
     `semantic_filter: true` 且默认 `semantic_filter`）；非 PG 请求 `native_rls` 返回
     unsupported，PG `native_rls` 需 `native_attested=true` 否则失败关闭；
@@ -2002,7 +2002,7 @@ FROM <semantic-object> [AS <alias>]
 
 ### 10.25 OpenAPI / 声明式 UI 元数据投影
 
-- **入口与契约**：`dendro_ir::api_projection` 定义唯一中立契约类型
+- **入口与契约**：`dendro_aef::api_projection` 定义唯一中立契约类型
   （`ApiProjection`/`ApiProjectionOptions`/`ApiResourceProjection`/
   `ApiFieldProjection`/`ApiValueSchema`/`ApiPolicyProjection`/
   `ApiMaskPolicyProjection`/`ApiCollectionProjection`/`ApiDictionaryProjection`/
@@ -2066,7 +2066,7 @@ FROM <semantic-object> [AS <alias>]
 
 ### 10.26 keyset / 游标分页与查询安全治理
 
-- **IR 契约**：`dendro_ir::query_governance` 是唯一契约源：
+- **IR 契约**：`dendro_aef::query_governance` 是唯一契约源：
   - `SortDirection { asc, desc }`、`KeysetOrderKey { field, direction }`、
     `KeysetCursorValue { null, bool, int, number, text }`、
     `KeysetCursorPayload { version, snapshot_id, content_hash, object_id, order,
@@ -2180,7 +2180,7 @@ FROM <semantic-object> [AS <alias>]
 
 - **真实 HTTP/JSON 适配器**：`dendro-semantic` 新增
   `ElasticsearchSearchConfig` / `ElasticsearchSearchProvider`（实现
-  `dendro_ir::search::SearchProvider`），面向 Elasticsearch 兼容 HTTP API：
+  `dendro_aef::search::SearchProvider`），面向 Elasticsearch 兼容 HTTP API：
   - Config：`provider_name`、`base_url`（仅 `http://`；`https://` 无 TLS 驱动显式
     fail-closed，不回退明文）、`timeout_ms`、`max_response_bytes`、`default_limit`、
     保留字段名（`record_key`/`tenant`/`deployment` 可配置）、可选 `auth_header`
@@ -2220,7 +2220,7 @@ FROM <semantic-object> [AS <alias>]
 
 ### 10.29 异步导入/导出任务
 
-- **IR 契约（`dendro_ir::import_export_job`）**：`ASYNC_JOB_SPEC_VERSION = 1`、
+- **IR 契约（`dendro_aef::import_export_job`）**：`ASYNC_JOB_SPEC_VERSION = 1`、
   `ASYNC_JOB_CHECKPOINT_FORMAT_VERSION = 1`；`AsyncJobKind { import, export }`、
   `AsyncJobStatus { queued, running, paused, completed, failed, cancelled,
   rolled_back }`（显式 `can_transition_to` 表：queued→running/cancelled/rolled_back；

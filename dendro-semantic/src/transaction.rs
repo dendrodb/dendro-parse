@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use dendro_ir::meta::{MetaError, MetaResult};
-use dendro_ir::semantic::{PinnedRecordVersion, RecordVersionCarrier};
+use dendro_aef::semantic::{PinnedRecordVersion, RecordVersionCarrier};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{SemanticError, SemanticResult};

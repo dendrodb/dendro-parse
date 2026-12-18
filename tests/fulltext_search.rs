@@ -8,11 +8,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect as IrDialect;
 use dendro_ir::meta::{MetaResult, InMemoryCatalog};
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::search::{
+use dendro_aef::RewriteContext;
+use dendro_aef::search::{
     SearchHit, SearchProvider, SearchProviderCapabilities, SearchRequest, SearchResponse,
 };
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     SemanticAccessContext, SemanticProvider, SemanticScopeContext,
 };
 use dendro_ir::Operation;

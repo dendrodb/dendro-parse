@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     ActionEffect, ActionHandlerEvent, ActionHandlerInvocation, ActionHandlerProvider,
     ExtensionTableDef, PackageDef, ResolvedExtensionTable, RulePhase, RuleSeverity,
     SemanticActionDef, SemanticCatalogSnapshot, SemanticRuleDef,

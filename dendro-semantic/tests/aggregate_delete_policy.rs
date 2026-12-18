@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     AggregateMutationKind, AggregateWriteRequest, SemanticAccessContext, SemanticCatalogSnapshot,
 };
 use dendro_semantic::{compile_directory, AggregateWriteRuntime};

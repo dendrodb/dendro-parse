@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef, SemanticKeyDef, SemanticTypeField,
 };
 use serde::{Deserialize, Serialize};
@@ -292,14 +292,14 @@ fn compare_field(
 fn compare_cross_field_constraints(
     changes: &mut Vec<SemanticChange>,
     owner_object: &str,
-    previous: &[dendro_ir::semantic::CrossFieldConstraint],
-    next: &[dendro_ir::semantic::CrossFieldConstraint],
+    previous: &[dendro_aef::semantic::CrossFieldConstraint],
+    next: &[dendro_aef::semantic::CrossFieldConstraint],
 ) {
-    let previous_by_id: BTreeMap<&str, &dendro_ir::semantic::CrossFieldConstraint> = previous
+    let previous_by_id: BTreeMap<&str, &dendro_aef::semantic::CrossFieldConstraint> = previous
         .iter()
         .map(|constraint| (constraint.id.as_str(), constraint))
         .collect();
-    let next_by_id: BTreeMap<&str, &dendro_ir::semantic::CrossFieldConstraint> = next
+    let next_by_id: BTreeMap<&str, &dendro_aef::semantic::CrossFieldConstraint> = next
         .iter()
         .map(|constraint| (constraint.id.as_str(), constraint))
         .collect();
@@ -412,7 +412,7 @@ fn compare_keys(
     }
 }
 
-fn member_signature(member: &dendro_ir::semantic::AggregateMemberDef) -> String {
+fn member_signature(member: &dendro_aef::semantic::AggregateMemberDef) -> String {
     format!(
         "role={:?};parent={:?};ownership={:?};collection={:?};cardinality={:?};versioning={:?};join={:?}",
         member.role,
@@ -428,14 +428,14 @@ fn member_signature(member: &dendro_ir::semantic::AggregateMemberDef) -> String 
 fn compare_members(
     changes: &mut Vec<SemanticChange>,
     owner_object: &str,
-    previous: &[dendro_ir::semantic::AggregateMemberDef],
-    next: &[dendro_ir::semantic::AggregateMemberDef],
+    previous: &[dendro_aef::semantic::AggregateMemberDef],
+    next: &[dendro_aef::semantic::AggregateMemberDef],
 ) {
-    let previous_by_entity: BTreeMap<&str, &dendro_ir::semantic::AggregateMemberDef> = previous
+    let previous_by_entity: BTreeMap<&str, &dendro_aef::semantic::AggregateMemberDef> = previous
         .iter()
         .map(|member| (member.entity.as_str(), member))
         .collect();
-    let next_by_entity: BTreeMap<&str, &dendro_ir::semantic::AggregateMemberDef> = next
+    let next_by_entity: BTreeMap<&str, &dendro_aef::semantic::AggregateMemberDef> = next
         .iter()
         .map(|member| (member.entity.as_str(), member))
         .collect();
@@ -478,8 +478,8 @@ fn compare_members(
 fn compare_expose(
     changes: &mut Vec<SemanticChange>,
     owner_object: &str,
-    previous: &[dendro_ir::semantic::ViewExposeDef],
-    next: &[dendro_ir::semantic::ViewExposeDef],
+    previous: &[dendro_aef::semantic::ViewExposeDef],
+    next: &[dendro_aef::semantic::ViewExposeDef],
 ) {
     let previous_set: BTreeSet<(String, String)> = previous
         .iter()
@@ -539,7 +539,7 @@ fn compare_extensions(
             );
         }
         if prev.lifecycle != next_ext.lifecycle {
-            use dendro_ir::semantic::ExtensionLifecycle;
+            use dendro_aef::semantic::ExtensionLifecycle;
             match (prev.lifecycle, next_ext.lifecycle) {
                 (ExtensionLifecycle::Active, ExtensionLifecycle::Deprecated) => {
                     record(
@@ -584,12 +584,12 @@ fn compare_extensions(
                 _ => {}
             }
         }
-        let prev_lifecycle: BTreeMap<&str, &dendro_ir::semantic::ExtensionFieldLifecycle> = prev
+        let prev_lifecycle: BTreeMap<&str, &dendro_aef::semantic::ExtensionFieldLifecycle> = prev
             .field_lifecycle
             .iter()
             .map(|entry| (entry.field_id.as_str(), entry))
             .collect();
-        let next_lifecycle: BTreeMap<&str, &dendro_ir::semantic::ExtensionFieldLifecycle> =
+        let next_lifecycle: BTreeMap<&str, &dendro_aef::semantic::ExtensionFieldLifecycle> =
             next_ext
                 .field_lifecycle
                 .iter()
@@ -600,7 +600,7 @@ fn compare_extensions(
             match prev_lifecycle.get(field_id).map(|entry| entry.lifecycle) {
                 Some(previous_lifecycle) if previous_lifecycle == next_entry.lifecycle => {}
                 _ => match next_entry.lifecycle {
-                    dendro_ir::semantic::ExtensionLifecycle::Tombstoned => record(
+                    dendro_aef::semantic::ExtensionLifecycle::Tombstoned => record(
                         changes,
                         ChangeSeverity::Breaking,
                         "extension_field_tombstoned",
@@ -609,7 +609,7 @@ fn compare_extensions(
                             "extension field `{field_id}` was tombstoned on `{extension_id}`"
                         ),
                     ),
-                    dendro_ir::semantic::ExtensionLifecycle::Deprecated => record(
+                    dendro_aef::semantic::ExtensionLifecycle::Deprecated => record(
                         changes,
                         ChangeSeverity::Compatible,
                         "extension_field_deprecated",
@@ -618,9 +618,9 @@ fn compare_extensions(
                             "extension field `{field_id}` was deprecated on `{extension_id}`"
                         ),
                     ),
-                    dendro_ir::semantic::ExtensionLifecycle::Active => {
+                    dendro_aef::semantic::ExtensionLifecycle::Active => {
                         if prev_lifecycle.get(field_id).is_some_and(|entry| {
-                            entry.lifecycle == dendro_ir::semantic::ExtensionLifecycle::Deprecated
+                            entry.lifecycle == dendro_aef::semantic::ExtensionLifecycle::Deprecated
                         }) {
                             record(
                                 changes,
@@ -636,12 +636,12 @@ fn compare_extensions(
                 },
             }
         }
-        let prev_groups: BTreeMap<&str, &dendro_ir::semantic::ExtensionFieldGroup> = prev
+        let prev_groups: BTreeMap<&str, &dendro_aef::semantic::ExtensionFieldGroup> = prev
             .field_groups
             .iter()
             .map(|group| (group.id.as_str(), group))
             .collect();
-        let next_groups: BTreeMap<&str, &dendro_ir::semantic::ExtensionFieldGroup> =
+        let next_groups: BTreeMap<&str, &dendro_aef::semantic::ExtensionFieldGroup> =
             next_ext
                 .field_groups
                 .iter()
@@ -697,7 +697,7 @@ fn compare_extensions(
         compare_fields(changes, &object, &[], &next_ext.fields);
         compare_members(changes, &object, &[], &next_ext.members);
         for entry in &next_ext.field_lifecycle {
-            if entry.lifecycle == dendro_ir::semantic::ExtensionLifecycle::Tombstoned {
+            if entry.lifecycle == dendro_aef::semantic::ExtensionLifecycle::Tombstoned {
                 record(
                     changes,
                     ChangeSeverity::Compatible,
@@ -835,7 +835,7 @@ fn compare_bindings(
                 );
             }
         }
-        let prev_groups: BTreeMap<(&str, &str), &dendro_ir::semantic::BindingFieldGroupDef> =
+        let prev_groups: BTreeMap<(&str, &str), &dendro_aef::semantic::BindingFieldGroupDef> =
             prev.field_groups
                 .iter()
                 .map(|group| {
@@ -845,7 +845,7 @@ fn compare_bindings(
                     )
                 })
                 .collect();
-        let next_groups: BTreeMap<(&str, &str), &dendro_ir::semantic::BindingFieldGroupDef> =
+        let next_groups: BTreeMap<(&str, &str), &dendro_aef::semantic::BindingFieldGroupDef> =
             next_binding
                 .field_groups
                 .iter()
@@ -995,7 +995,7 @@ fn compare_policies(
             continue;
         }
         let object = format!("policy:{policy_id}");
-        if next_policy.effect == dendro_ir::semantic::PolicyEffect::Allow {
+        if next_policy.effect == dendro_aef::semantic::PolicyEffect::Allow {
             record(
                 changes,
                 ChangeSeverity::Breaking,
@@ -1449,12 +1449,12 @@ fn compare_package_layer(
                 format!("dictionary `{dictionary_id}` label metadata changed"),
             );
         }
-        let prev_items: BTreeMap<&str, &dendro_ir::semantic::DictionaryItemDef> = prev
+        let prev_items: BTreeMap<&str, &dendro_aef::semantic::DictionaryItemDef> = prev
             .items
             .iter()
             .map(|item| (item.code.as_str(), item))
             .collect();
-        let next_items: BTreeMap<&str, &dendro_ir::semantic::DictionaryItemDef> =
+        let next_items: BTreeMap<&str, &dendro_aef::semantic::DictionaryItemDef> =
             next_dictionary
                 .items
                 .iter()

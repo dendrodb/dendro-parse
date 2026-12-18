@@ -8,9 +8,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dendro_ir::api_projection::*;
-use dendro_ir::search::SearchIndexDef;
-use dendro_ir::semantic::*;
+use dendro_aef::api_projection::*;
+use dendro_aef::search::SearchIndexDef;
+use dendro_aef::semantic::*;
 use serde_json::{json, Map, Value as Json};
 use sha2::{Digest, Sha256};
 

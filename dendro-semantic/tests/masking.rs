@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{FieldMaskApplication, PolicyEffect, RlsLane, SemanticAccessContext};
+use dendro_aef::semantic::{FieldMaskApplication, PolicyEffect, RlsLane, SemanticAccessContext};
 use dendro_semantic::{apply_mask_value, apply_read_masks, compile_directory, CommittedAggregateRecord, DraftManager};
-use dendro_ir::semantic::FieldMaskDef;
+use dendro_aef::semantic::FieldMaskDef;
 use serde_json::{json, Value as Json};
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -24,7 +24,7 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-fn fixture() -> (PathBuf, dendro_ir::semantic::SemanticCatalogSnapshot) {
+fn fixture() -> (PathBuf, dendro_aef::semantic::SemanticCatalogSnapshot) {
     let dir = temp_dir("fixture");
     fs::write(
         dir.join("model.yaml"),

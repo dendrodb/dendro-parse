@@ -4,7 +4,7 @@
 //! - Text configuration directories contain strict YAML/JSON declarations
 //!   (`Entity`, `Aggregate`, `View`, `Extension`, `Binding`, `Policy`, `Type`).
 //! - [`compile_directory`] parses, links, validates and content-addresses an
-//!   immutable [`dendro_ir::semantic::SemanticCatalogSnapshot`].
+//!   immutable [`dendro_aef::semantic::SemanticCatalogSnapshot`].
 //! - [`meta_store`] defines a dialect-neutral versioned meta schema and
 //!   publish/load plans executed through [`meta_store::SemanticSqlExecutor`];
 //!   syncing declarations never performs DDL against business tables.
@@ -68,7 +68,7 @@ pub use import_export_job::{
     FileAsyncJobStore, ImportBatchSink, ImportRecord, MemoryImportSink, AsyncJobRunOptions,
     ASYNC_JOB_AUDIT_FILE, ASYNC_JOB_CHECKPOINT_FILE, ASYNC_JOB_LOCK_FILE,
 };
-pub use dendro_ir::import_export_job::{
+pub use dendro_aef::import_export_job::{
     async_job_spec_hash, validate_async_job_spec, AsyncJobAuditEvent, AsyncJobFailurePolicy,
     AsyncJobKind, AsyncJobProgress, AsyncJobReceipt, AsyncJobSpec, AsyncJobStatus,
     AsyncJobReceipt as AsyncJobOutcomeReceipt, ImportFieldMapping, ImportFormat,
@@ -140,7 +140,7 @@ pub use storage::{
 };
 pub use transaction::{FileRecordVersionStore, SemanticTransaction};
 
-pub use dendro_ir::semantic::{
+pub use dendro_aef::semantic::{
     AggregateDef, AggregateJoin, AggregateMemberDef, AggregateMutationKind, AggregateWriteReceipt,
     AggregateWriteRequest, BindingDef, BindingFieldDef, BindingScope,
     Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, FieldMaskDef,

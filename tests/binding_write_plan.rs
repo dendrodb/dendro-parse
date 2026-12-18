@@ -9,8 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::InMemoryCatalog;
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::{
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::{
     BindingWriteRequest, SemanticAccessContext, SemanticCatalogSnapshot, SemanticProvider,
 };
 use dendro_ir::{Attr, Operation};

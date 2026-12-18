@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use dendro_ir::meta::{MetaError, MetaResult};
-use dendro_ir::search::{
+use dendro_aef::search::{
     search_sync_batch_hash, SearchHit, SearchIndexDef, SearchIndexEnsureReceipt, SearchIndexHealth,
     SearchProvider, SearchProviderCapabilities, SearchRequest, SearchResponse, SearchSyncBatch,
     SearchSyncReceipt,

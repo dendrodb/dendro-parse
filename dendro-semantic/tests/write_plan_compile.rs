@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::semantic::BindingWriteOp;
+use dendro_aef::semantic::BindingWriteOp;
 use dendro_semantic::compile_directory;
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -73,7 +73,7 @@ fn compile(
     name: &str,
     id_writable: bool,
     write: &str,
-) -> Result<dendro_ir::semantic::SemanticCatalogSnapshot, dendro_semantic::SemanticError> {
+) -> Result<dendro_aef::semantic::SemanticCatalogSnapshot, dendro_semantic::SemanticError> {
     let dir = temp_dir(name);
     write_model(&dir, id_writable, write);
     compile_directory(&dir, "default")

@@ -11,9 +11,9 @@
 use std::collections::BTreeMap;
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::query_governance::QueryLimits;
-use dendro_ir::semantic::ResolvedSemanticColumn;
+use dendro_aef::RewriteContext;
+use dendro_aef::query_governance::QueryLimits;
+use dendro_aef::semantic::ResolvedSemanticColumn;
 use dendro_ir::{Attr, Module, Type, ValueId};
 
 use super::channel::{

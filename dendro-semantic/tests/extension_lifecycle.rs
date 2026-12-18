@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::ExtensionLifecycle;
+use dendro_aef::semantic::ExtensionLifecycle;
 use dendro_semantic::{
     build_migration_plan, check_snapshot_compatibility, compile_directory, ChangeSeverity,
 };

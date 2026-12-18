@@ -11,8 +11,8 @@ use dendro_ir::meta::{
     ColumnDef, ConstraintProvenance, InMemoryCatalog, IndexDef, IndexMethod, Nullable, Scope,
     SqlType, TableDef, TableName,
 };
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::SemanticAccessContext;
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::SemanticAccessContext;
 use dendro_ir::{Attr, Operation};
 use dendro_parse::parse_odata_to_ssa;
 use dendro_semantic::{compile_directory, InMemorySemanticProvider};

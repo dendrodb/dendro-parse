@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     BindingDef, BindingWriteOp, BindingWritePlan, BindingWriteStep, PolicyDef,
     SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef, SemanticTypeForm,
 };
@@ -46,7 +46,7 @@ fn err(source: &str, message: impl Into<String>) -> SemanticError {
 /// Validate the semantic JSON path grammar shared by Binding `jsonPath` and
 /// the `json_get` expression op.  Delegates to the IR contract parser.
 pub(crate) fn validate_json_path(path: &str) -> Result<(), String> {
-    dendro_ir::semantic::parse_json_path(path)
+    dendro_aef::semantic::parse_json_path(path)
         .map(|_| ())
         .map_err(|error| error.message)
 }
@@ -83,7 +83,7 @@ fn member_path_segments(member: &str) -> Result<Vec<&str>, String> {
 fn struct_type_def<'a>(
     snapshot: &'a SemanticCatalogSnapshot,
     type_name: &str,
-) -> Option<&'a dendro_ir::semantic::SemanticTypeDef> {
+) -> Option<&'a dendro_aef::semantic::SemanticTypeDef> {
     let type_id = type_name
         .trim()
         .strip_prefix("type:")
@@ -1989,22 +1989,22 @@ pub(crate) fn validate_catalog_expressions(
             }
         }
         match &action.effect {
-            dendro_ir::semantic::ActionEffect::Reject { .. } => {}
-            dendro_ir::semantic::ActionEffect::SetField { field, value } => {
+            dendro_aef::semantic::ActionEffect::Reject { .. } => {}
+            dendro_aef::semantic::ActionEffect::SetField { field, value } => {
                 let what = format!("action `{action_id}` set_field `{field}`");
                 let field_def = action_field_def(snapshot, &scope, field, source, &what)?;
                 validate_expr(value.value(), source, &what, false)?;
                 let actual = validate_against_scope(value.value(), &scope, snapshot, source, &what)?;
                 check_assignable(source, &what, classify_field(field_def), actual)?;
             }
-            dendro_ir::semantic::ActionEffect::EmitEvent { event, payload } => {
+            dendro_aef::semantic::ActionEffect::EmitEvent { event, payload } => {
                 for (key, expr) in payload {
                     let what = format!("action `{action_id}` emit_event `{event}` payload `{key}`");
                     validate_expr(expr.value(), source, &what, false)?;
                     let _ = validate_against_scope(expr.value(), &scope, snapshot, source, &what)?;
                 }
             }
-            dendro_ir::semantic::ActionEffect::InvokeHandler { handler, input } => {
+            dendro_aef::semantic::ActionEffect::InvokeHandler { handler, input } => {
                 for (key, expr) in input {
                     let what = format!(
                         "action `{action_id}` invoke_handler `{handler}` input `{key}`"

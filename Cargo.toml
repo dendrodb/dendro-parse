@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 thiserror = { workspace = true }
 dendro-ir = { workspace = true }
+dendro-aef = { workspace = true }
 dendro-peg-rust-parser = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -42,7 +43,8 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 thiserror = "2"
-dendro-ir = { git = "https://github.com/dendrodb/dendro-ir.git", rev = "0d3bda3c0ab2ad8e506edfa3537dcb42a75e637d" }
+dendro-ir = { git = "https://github.com/dendrodb/dendro-ir.git", rev = "26457e11a9ae25faea7ab7adf53044a3fd73dfd1" }
+dendro-aef = { git = "https://github.com/dendrodb/dendro-ir.git", rev = "26457e11a9ae25faea7ab7adf53044a3fd73dfd1" }
 dendro-peg-rust-parser = { git = "https://github.com/coreseekdev/dendro-peg.git", rev = "549d6679cc43450263bced68c60a6f2d98139d4a" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_yaml = "0.9"

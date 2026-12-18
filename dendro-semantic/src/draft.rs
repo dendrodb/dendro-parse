@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     AggregateMemberDef, DraftAction, DraftPolicyDecision, DraftStatus, DraftTransactionBoundary,
     DraftViewRow, FieldMaskApplication, PolicyDef, PolicyEffect, SemanticAccessContext,
     SemanticCatalogSnapshot, SemanticExpr, SemanticFieldDef, SemanticObjectKind,
@@ -1281,7 +1281,7 @@ fn validate_record_fields(
 ) -> SemanticResult<()> {
     for (field, kind) in snapshot.entity_fields(entity_id) {
         if field.derived.is_some()
-            || kind == dendro_ir::semantic::ResolvedColumnKind::Derived
+            || kind == dendro_aef::semantic::ResolvedColumnKind::Derived
         {
             continue;
         }

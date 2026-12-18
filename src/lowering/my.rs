@@ -7,7 +7,7 @@
 //! explicit `Unsupported` error with a source position — never a silent
 //! translation.
 
-use dendro_ir::observe::RewriteContext;
+use dendro_aef::RewriteContext;
 use dendro_ir::{Attr, Module, Span as IrSpan, ValueId};
 
 use super::trivia::attach_comments;

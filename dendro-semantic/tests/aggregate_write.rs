@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     AggregateMutationKind, AggregateWriteRequest, PinnedRecordVersion, RecordVersionCarrier,
     SemanticAccessContext, SemanticCatalogSnapshot,
 };

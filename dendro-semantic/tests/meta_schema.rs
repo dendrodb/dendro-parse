@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::SemanticCatalogSnapshot;
+use dendro_aef::semantic::SemanticCatalogSnapshot;
 use dendro_semantic::{
     build_publish_plan, check_meta_schema_compatibility, compile_directory, execute_migration,
     plan_meta_schema_upgrade, validate_meta_schema_data, ActivationCasExpectation,

@@ -8,7 +8,7 @@
 //! server or SQL parsing lives here.
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::observe::RewriteContext;
+use dendro_aef::RewriteContext;
 
 use super::odata::{parse_odata_to_ssa, percent_decode, ParsedOdata};
 

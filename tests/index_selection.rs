@@ -12,8 +12,8 @@ use dendro_ir::meta::{
     NullsOrder, ObjectName, RelationMeta, RelationMetadata, RelationStatistics,
     Scope, SortOrder, SqlType,
 };
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::IndexHintProvenance;
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::IndexHintProvenance;
 use dendro_ir::{Attr, Module, Operation};
 use dendro_parse::parse_to_ssa;
 use dendro_semantic::{compile_directory, InMemorySemanticProvider};

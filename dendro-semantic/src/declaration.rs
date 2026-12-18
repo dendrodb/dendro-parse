@@ -1,7 +1,7 @@
 //! Text declaration parsing (raw schema before linking/validation).
 //!
 //! The raw structs intentionally live here, not in `dendro-ir`: declaration
-//! text is the authoritative source, while `dendro_ir::semantic` is the
+//! text is the authoritative source, while `dendro_aef::semantic` is the
 //! compiled contract.  Every body uses `deny_unknown_fields` so unsupported
 //! keys fail closed instead of being silently dropped.
 
@@ -675,12 +675,12 @@ fn parse_record(source: &str, value: Value) -> SemanticResult<RawRecord> {
         ));
     };
     let api_version = take_string(&mut map, "apiVersion", source)?;
-    if api_version != dendro_ir::semantic::SEMANTIC_API_VERSION {
+    if api_version != dendro_aef::semantic::SEMANTIC_API_VERSION {
         return Err(SemanticError::new(
             "semantic_version",
             format!(
                 "{source}: unsupported apiVersion `{api_version}`, expected {}",
-                dendro_ir::semantic::SEMANTIC_API_VERSION
+                dendro_aef::semantic::SEMANTIC_API_VERSION
             ),
         ));
     }

@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     SemanticAccessContext, SemanticCatalogSnapshot, StateDef, StateMachineDef, StateTransitionDef,
 };
 use serde::{Deserialize, Serialize};

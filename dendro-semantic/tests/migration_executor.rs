@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{SemanticCatalogSnapshot, SemanticExpr};
+use dendro_aef::semantic::{SemanticCatalogSnapshot, SemanticExpr};
 use dendro_semantic::{
     compile_directory, execute_migration, validate_migration_receipt, MigrationAction,
     MigrationActionKind, MigrationRecord, SemanticStorageAdapter,

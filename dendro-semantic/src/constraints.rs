@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     CrossFieldConstraint, DictionaryItemDef, FieldConstraint, SemanticCatalogSnapshot,
     SemanticFieldDef,
 };

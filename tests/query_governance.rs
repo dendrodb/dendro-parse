@@ -6,12 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect as IrDialect;
 use dendro_ir::meta::InMemoryCatalog;
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::query_governance::{
+use dendro_aef::RewriteContext;
+use dendro_aef::query_governance::{
     KeysetCursorPayload, KeysetCursorValue, QueryCancelToken, QueryGovernor, QueryLimitKind,
     QueryLimits, QueryStreamPage,
 };
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     SemanticAccessContext, SemanticScopeContext,
 };
 use dendro_parse::{parse_odata_to_ssa, parse_oql_to_ssa, ParsedOdata, ParsedOql};
@@ -452,7 +452,7 @@ fn keyset_stable_order_requirements_fail_closed() {
         keyset.scope.clone(),
         vec![KeysetCursorValue::Text("SO-3".to_string())],
     );
-    let error = dendro_ir::query_governance::encode_keyset_cursor(&bad_payload)
+    let error = dendro_aef::query_governance::encode_keyset_cursor(&bad_payload)
         .expect_err("missing second cursor value");
     assert!(error.contains("order keys but"), "{error}");
 

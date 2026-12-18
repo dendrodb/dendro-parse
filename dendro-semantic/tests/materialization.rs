@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     MaterializationFormat, MaterializationRefreshPolicy, MaterializationTarget,
     SemanticCatalogSnapshot, MATERIALIZATION_SNAPSHOT_ID_COLUMN,
 };

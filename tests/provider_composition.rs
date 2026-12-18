@@ -15,7 +15,7 @@ use dendro_ir::meta::{
 use dendro_ir::observe::{
     InMemoryObservability, ObservabilityCapabilities, ObservabilityProvider, RelationObservation,
 };
-use dendro_ir::semantic::SemanticScopeContext;
+use dendro_aef::semantic::SemanticScopeContext;
 use dendro_ir::Attr;
 use dendro_parse::meta::{load_path, CompositeCatalog};
 use dendro_parse::parse_to_ssa;

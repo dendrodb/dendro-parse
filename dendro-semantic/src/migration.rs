@@ -10,7 +10,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use dendro_ir::semantic::{SemanticCatalogSnapshot, SemanticExpr};
+use dendro_aef::semantic::{SemanticCatalogSnapshot, SemanticExpr};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 use sha2::{Digest, Sha256};
@@ -952,7 +952,7 @@ fn validate_record_against_next(
         return Ok(());
     };
     let _ = entity;
-    let fields: BTreeMap<&str, &dendro_ir::semantic::SemanticFieldDef> = next
+    let fields: BTreeMap<&str, &dendro_aef::semantic::SemanticFieldDef> = next
         .entity_fields(&record.entity)
         .into_iter()
         .map(|(field, _)| (field.id.as_str(), field))

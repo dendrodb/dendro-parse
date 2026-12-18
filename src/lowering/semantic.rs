@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use dendro_ir::channel::Dialect;
 use dendro_ir::cost::CostModel;
 use dendro_ir::meta::{TableName, TableStats};
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::{
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::{
     decide_inner_join_swap, parse_json_path, resolve_policy_rls_lane, rewrite_safe_indexes,
     FieldMaskApplication, FieldMaskDef,
     PhysicalIndexProvenance, PolicyDef, PolicyEffect, ResolvedCollectionHop,
@@ -78,9 +78,9 @@ impl ResolvedScan {
                 "semantic.versioning".to_string(),
                 Attr::Str(
                     match semantic.versioning {
-                        dendro_ir::semantic::RecordVersioning::Latest => "latest",
-                        dendro_ir::semantic::RecordVersioning::Pinned => "pinned",
-                        dendro_ir::semantic::RecordVersioning::Inherit => "inherit",
+                        dendro_aef::semantic::RecordVersioning::Latest => "latest",
+                        dendro_aef::semantic::RecordVersioning::Pinned => "pinned",
+                        dendro_aef::semantic::RecordVersioning::Inherit => "inherit",
                     }
                     .to_string(),
                 ),
@@ -102,11 +102,11 @@ impl ResolvedScan {
                     format!("semantic.field.{index}.kind"),
                     Attr::Str(
                         match column.kind {
-                            dendro_ir::semantic::ResolvedColumnKind::Base => "base",
-                            dendro_ir::semantic::ResolvedColumnKind::Extension => "extension",
-                            dendro_ir::semantic::ResolvedColumnKind::Derived => "derived",
-                            dendro_ir::semantic::ResolvedColumnKind::View => "view",
-                            dendro_ir::semantic::ResolvedColumnKind::Collection => "collection",
+                            dendro_aef::semantic::ResolvedColumnKind::Base => "base",
+                            dendro_aef::semantic::ResolvedColumnKind::Extension => "extension",
+                            dendro_aef::semantic::ResolvedColumnKind::Derived => "derived",
+                            dendro_aef::semantic::ResolvedColumnKind::View => "view",
+                            dendro_aef::semantic::ResolvedColumnKind::Collection => "collection",
                         }
                         .to_string(),
                     ),
@@ -526,7 +526,7 @@ pub(crate) fn resolve_scan(
                     // version carrier; a bare SQL reference has no aggregate
                     // context and must fail closed instead of assuming a
                     // latest/independent snapshot.
-                    if resolved.versioning == dendro_ir::semantic::RecordVersioning::Inherit {
+                    if resolved.versioning == dendro_aef::semantic::RecordVersioning::Inherit {
                         return Err(format!(
                             "semantic relation `{}` uses versioning inherit and requires an aggregate context",
                             resolved.logical_name
@@ -592,7 +592,7 @@ pub(crate) fn resolve_semantic_scan(
         .ok_or_else(|| {
             format!("OQL target `{raw_object}` is not a known semantic entity or view")
         })?;
-    if resolved.versioning == dendro_ir::semantic::RecordVersioning::Inherit {
+    if resolved.versioning == dendro_aef::semantic::RecordVersioning::Inherit {
         return Err(format!(
             "semantic relation `{}` uses versioning inherit and requires an aggregate context",
             resolved.logical_name
@@ -648,7 +648,7 @@ struct SemanticColumnJoin {
 }
 
 fn semantic_join_from_resolved(
-    join: &dendro_ir::semantic::ResolvedColumnJoin,
+    join: &dendro_aef::semantic::ResolvedColumnJoin,
 ) -> SemanticColumnJoin {
     let relation = match &join.relation.schema {
         Some(schema) if !schema.is_empty() => format!("{schema}.{}", join.relation.name),
@@ -883,7 +883,7 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
             let join_chain: Vec<SemanticColumnJoin> =
                 match attr_str(op, &format!("semantic.field.{index}.join_chain")) {
                     Some(text) => {
-                        let resolved: Vec<dendro_ir::semantic::ResolvedColumnJoin> =
+                        let resolved: Vec<dendro_aef::semantic::ResolvedColumnJoin> =
                             serde_json::from_str(text).map_err(|error| {
                                 format!(
                                     "malformed semantic join chain metadata for field `{field_id}`: {error}"
@@ -1476,7 +1476,7 @@ fn authorize_semantic_field(
 /// is allowed to search it.  Deny policies always win; sensitive fields require
 /// a matching allow policy.
 pub(crate) fn authorize_search_index_fields(
-    resolution: &dendro_ir::semantic::ResolvedSemanticRelation,
+    resolution: &dendro_aef::semantic::ResolvedSemanticRelation,
     roles: &BTreeSet<String>,
     fields: &[String],
 ) -> Result<(), String> {
@@ -4724,7 +4724,7 @@ pub(crate) fn apply_index_selection(
         if !snapshot.entities.contains_key(entity_id) {
             continue;
         }
-        let hints = dendro_ir::semantic::resolve_entity_index_hints_in_scope_from_provider(
+        let hints = dendro_aef::semantic::resolve_entity_index_hints_in_scope_from_provider(
             &snapshot,
             entity_id,
             &scope,
@@ -5017,7 +5017,7 @@ pub(crate) fn apply_cost_aware_rewrites(module: &mut Module) -> Result<(), Strin
 mod tests {
     use super::*;
     use dendro_ir::meta::InMemoryCatalog;
-    use dendro_ir::semantic::{
+    use dendro_aef::semantic::{
         BindingDef, BindingFieldDef, BindingScope, EntityDef, RecordVersioning, SemanticCatalogSnapshot,
         SemanticFieldDef,
     };
@@ -5129,10 +5129,10 @@ mod tests {
 /// SQL against the physical binding of `entity_id`.  Used by the explicit RLS
 /// deployment DDL projection, never by query lowering.
 pub(crate) fn render_semantic_condition_sql(
-    snapshot: &dendro_ir::semantic::SemanticCatalogSnapshot,
+    snapshot: &dendro_aef::semantic::SemanticCatalogSnapshot,
     entity_id: &str,
     dialect: Dialect,
-    expr: &dendro_ir::semantic::SemanticExpr,
+    expr: &dendro_aef::semantic::SemanticExpr,
 ) -> Result<String, String> {
     if dialect != Dialect::Pg {
         return Err(format!(

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::semantic::{SemanticCatalogSnapshot, SemanticExpr};
+use dendro_aef::semantic::{SemanticCatalogSnapshot, SemanticExpr};
 use dendro_semantic::{
     compile_directory, execute_migration, CutoverOrchestrator, CutoverStage, CutoverTarget,
     FileCutoverTarget, MemoryCutoverTarget, MigrationAction, MigrationActionKind, MigrationRecord,

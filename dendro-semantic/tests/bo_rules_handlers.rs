@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::meta::{MetaError, MetaResult};
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     ActionHandlerEvent, ActionHandlerInvocation, ActionHandlerOutcome, ActionHandlerProvider,
     RulePhase,
 };
@@ -154,7 +154,7 @@ rules: [acme.pre_required, acme.pre_calc, acme.post_score_matches, acme.post_lim
 actions: [acme.flag, acme.calc, acme.bad_handler]
 "#;
 
-fn snapshot() -> dendro_ir::semantic::SemanticCatalogSnapshot {
+fn snapshot() -> dendro_aef::semantic::SemanticCatalogSnapshot {
     let dir = temp_dir("fixture");
     fs::write(dir.join("model.yaml"), MODEL).expect("write fixture");
     compile_directory(&dir, "default").expect("compile fixture")

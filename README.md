@@ -152,15 +152,15 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
 
 ### 语义层（`SemanticProvider` + `dendro-semantic`）
 
-- `dendro_ir::semantic` 定义编译后的语义 IR：`EntityDef`/`AggregateDef`/`ViewDef`/
+- `dendro_aef::semantic` 定义编译后的语义 IR：`EntityDef`/`AggregateDef`/`ViewDef`/
   `ExtensionDef`/`BindingDef`/`PolicyDef`/`TypeDef`、`RecordVersioning`（`latest |
   pinned | inherit`）、`SemanticCatalogSnapshot`、`SemanticProvider`、表达式字段的
   `ResolvedSemanticColumn.expr/type_name` 与绑定解析结果；权威输入是文本声明（详见
-  `dendro-ir/docs/DESIGN-semantic-layer.md` 与 `dendro-ir/spec/semantic.allium`）。
+  `dendro-ir/aef/docs/DESIGN-semantic-layer.md` 与 `dendro-ir/aef/spec/semantic.allium`）。
 - 独立 crate `dendro-semantic`：从配置目录严格编译 YAML/JSON 声明并生成内容寻址
   快照；校验逻辑 Type 内置/引用/环、表达式 op schema/引用作用域/粗类型/派生与
   Binding 表达式环，拒绝 raw SQL；`resolve_index_hints` 对齐物理索引 provenance
-  （逻辑 unique hint 不冒充物理强制约束，索引解析契约统一在 `dendro_ir::semantic`
+  （逻辑 unique hint 不冒充物理强制约束，索引解析契约统一在 `dendro_aef::semantic`
   并支持 rich `MetaProvider` 与 compact `TableDef` 回退）；lowering 的
   `apply_index_selection` 以 `IndexHintProvenance` 驱动代价索引选择：提取 AND
   等值/范围谓词前缀，仅允许 `physical_enforced` 候选，经 `CostModel` 比较
@@ -265,7 +265,7 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   确定性输出 3.1 文档与 UI schema（含 `$skiptoken` keyset 能力参数），`api-projection` CLI
   支持 `--openapi`/`--ui`/`--json`，content-addressed hash/校验与无物理名/raw SQL 泄漏，
   清空 bindings 仍等价），
-  keyset/游标分页与查询安全治理（`dendro_ir::query_governance`：content-bound
+  keyset/游标分页与查询安全治理（`dendro_aef::query_governance`：content-bound
   `KeysetCursorPayload`/不透明 `dck1` token、stable order/主键 tie-breaker 校验、
   OData `$skiptoken` keyset 谓词与 `ParsedOdata.keyset` 续页签发；`QueryLimits
   { timeout_ms, max_rows, max_bytes, max_page_size }`、`QueryCancelToken`、

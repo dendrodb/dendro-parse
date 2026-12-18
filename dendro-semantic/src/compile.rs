@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::search::{SearchIndexDef, SearchLane};
-use dendro_ir::semantic::*;
+use dendro_aef::search::{SearchIndexDef, SearchLane};
+use dendro_aef::semantic::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -1430,7 +1430,7 @@ fn compile_binding_field(
                             ),
                         ));
                     }
-                    if let Err(message) = dendro_ir::semantic::parse_json_path(&path) {
+                    if let Err(message) = dendro_aef::semantic::parse_json_path(&path) {
                         return Err(err(
                             source,
                             "semantic_binding",

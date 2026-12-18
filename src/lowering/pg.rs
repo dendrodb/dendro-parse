@@ -6,7 +6,7 @@
 //! channel).  Anything outside this initial lowering subset is an explicit
 //! `Unsupported` error with a source position — never a silent translation.
 
-use dendro_ir::observe::RewriteContext;
+use dendro_aef::RewriteContext;
 use dendro_ir::{Module, Span as IrSpan, ValueId};
 
 use super::channel::{

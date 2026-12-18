@@ -32,7 +32,7 @@ pub fn unparse(batch: &Batch) -> String {
 }
 
 pub use crate::lowering::sqlite::{parse_sqlite_to_ssa, parse_sqlite_to_ssa_with_meta};
-pub use dendro_ir::observe::RewriteContext;
+pub use dendro_aef::RewriteContext;
 
 use dendro_ir::channel::Dialect as IrDialect;
 use dendro_ir::{Module, ValueId};

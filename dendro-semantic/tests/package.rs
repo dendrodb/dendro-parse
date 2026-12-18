@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::RuleSeverity;
+use dendro_aef::semantic::RuleSeverity;
 use dendro_semantic::{
     build_publish_plan, check_snapshot_compatibility, compile_directory, PackageRuntime,
     SemanticResult,
@@ -357,7 +357,7 @@ fn package_runtime_evaluates_rules_and_actions_deterministically() {
     let _ = fs::remove_dir_all(dir);
 }
 
-fn compile_package_text(name: &str, extra: &str) -> SemanticResult<dendro_ir::semantic::SemanticCatalogSnapshot> {
+fn compile_package_text(name: &str, extra: &str) -> SemanticResult<dendro_aef::semantic::SemanticCatalogSnapshot> {
     let dir = temp_dir(name);
     write(&dir.join("model.yaml"), &format!("{}\n{}", MODEL, extra));
     let result = compile_directory(&dir, "default");

@@ -13,7 +13,7 @@ use dendro_ir::meta::{MetaResult, ObjectName};
 use dendro_ir::observe::{
     InMemoryObservability, ObservabilityCapabilities, ObservabilityProvider, RelationObservation,
 };
-use dendro_ir::semantic::{SemanticCatalogSnapshot, SemanticProvider, SemanticScopeContext};
+use dendro_aef::semantic::{SemanticCatalogSnapshot, SemanticProvider, SemanticScopeContext};
 use dendro_semantic::{
     compile_directory, CompositeObservabilityProvider, CompositeSemanticProvider,
     FixedSnapshotSemanticProvider, InMemorySemanticProvider, ObservabilityProviderLayer,

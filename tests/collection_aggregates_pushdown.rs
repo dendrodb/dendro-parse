@@ -6,7 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect as IrDialect;
 use dendro_ir::meta::{InMemoryCatalog, ObjectName};
-use dendro_ir::observe::{InMemoryObservability, RelationObservation, RewriteContext};
+use dendro_ir::observe::{
+    InMemoryObservability,
+    RelationObservation,
+};
+use dendro_aef::RewriteContext;
 use dendro_ir::{Attr, Module, Operation};
 use dendro_parse::parse_to_ssa;
 use dendro_semantic::{compile_directory, InMemorySemanticProvider};

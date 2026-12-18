@@ -82,7 +82,7 @@ fn envelope_properties(kind_aliases: &[&str]) -> Map<String, Value> {
     let mut map = Map::new();
     map.insert(
         "apiVersion".to_string(),
-        json!({ "type": "string", "const": dendro_ir::semantic::SEMANTIC_API_VERSION }),
+        json!({ "type": "string", "const": dendro_aef::semantic::SEMANTIC_API_VERSION }),
     );
     map.insert(
         "kind".to_string(),
@@ -807,7 +807,7 @@ pub fn snapshot_json_schema() -> Value {
             "actions", "state_machines", "search_indexes", "provenance"
         ],
         "properties": {
-            "api_version": { "type": "string", "const": dendro_ir::semantic::SEMANTIC_API_VERSION },
+            "api_version": { "type": "string", "const": dendro_aef::semantic::SEMANTIC_API_VERSION },
             "scope": { "type": "string" },
             "snapshot_id": { "type": "string" },
             "content_hash": { "type": "string" },

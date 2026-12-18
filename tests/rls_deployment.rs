@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::RlsDeploymentPlan;
+use dendro_aef::semantic::RlsDeploymentPlan;
 use dendro_parse::render_rls_deployment_sql;
 use dendro_semantic::{
     compile_directory, execute_rls_deployment, plan_rls_deployment, RlsDeploymentOptions,
@@ -184,15 +184,15 @@ fn renders_postgres_rls_deployment_ddl_with_mapped_columns_and_roles() {
         assert!(create.contains("TO \"clerk\""), "{create}");
         assert!(create.contains("(state = 'open')"), "{create}");
         match statement.command {
-            dendro_ir::semantic::RlsDeploymentCommand::Insert => {
+            dendro_aef::semantic::RlsDeploymentCommand::Insert => {
                 assert!(!create.contains("USING"), "{create}");
                 assert!(create.contains("WITH CHECK ("), "{create}");
             }
-            dendro_ir::semantic::RlsDeploymentCommand::Update => {
+            dendro_aef::semantic::RlsDeploymentCommand::Update => {
                 assert!(create.contains("USING ("), "{create}");
                 assert!(create.contains("WITH CHECK ("), "{create}");
             }
-            dendro_ir::semantic::RlsDeploymentCommand::Delete => {
+            dendro_aef::semantic::RlsDeploymentCommand::Delete => {
                 assert!(create.contains("USING ("), "{create}");
                 assert!(!create.contains("WITH CHECK"), "{create}");
             }

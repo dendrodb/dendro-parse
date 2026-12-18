@@ -9,7 +9,7 @@ use dendro_ir::channel::Dialect as IrDialect;
 use dendro_ir::meta::{
     ColumnDef, InMemoryCatalog, Nullable, Scope, SqlType, TableConstraints, TableDef, TableName,
 };
-use dendro_ir::observe::RewriteContext;
+use dendro_aef::RewriteContext;
 use dendro_parse::sqlite::{emit_sql as emit_sqlite_sql, parse_sqlite_to_ssa};
 use dendro_parse::{parse_to_ssa, ParsedSsa};
 use dendro_semantic::{compile_directory, InMemorySemanticProvider};
@@ -1141,7 +1141,7 @@ condition:
     assert!(err.contains("wildcard projection"), "err: {err}");
 
     // finance.reader may read the sensitive field with the same row filters.
-    let finance = dendro_ir::semantic::SemanticAccessContext::with_roles(["finance.reader"]);
+    let finance = dendro_aef::semantic::SemanticAccessContext::with_roles(["finance.reader"]);
     let ctx_finance = RewriteContext::with_semantic(&meta, &provider)
         .with_access_context(&finance);
     let parsed = parse_to_ssa(
@@ -1157,7 +1157,7 @@ condition:
     assert!(sql.contains("sales_order.tenant_id = 42"), "sql: {sql}");
 
     // Deny overrides allow when both roles match.
-    let both = dendro_ir::semantic::SemanticAccessContext::with_roles(["finance.reader", "suspended"]);
+    let both = dendro_aef::semantic::SemanticAccessContext::with_roles(["finance.reader", "suspended"]);
     let ctx_both = RewriteContext::with_semantic(&meta, &provider).with_access_context(&both);
     let err = parse_to_ssa(
         "SELECT credit_limit FROM sales_order",

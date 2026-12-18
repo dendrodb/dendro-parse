@@ -4,8 +4,8 @@
 //! on invalid limits, cancellation, or requests exceeding configured limits.
 //! The returned `effective_limit` is the row limit actually lowered into IR.
 
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::query_governance::{QueryGovernanceError, QueryLimits};
+use dendro_aef::RewriteContext;
+use dendro_aef::query_governance::{QueryGovernanceError, QueryLimits};
 
 fn governance_error(error: QueryGovernanceError) -> String {
     format!("{}: {}", error.code(), error.message)
@@ -51,7 +51,7 @@ pub(crate) fn governed_limit(
             match requested {
                 Some(value) if value > page_max as i64 => {
                     return Err(governance_error(QueryGovernanceError::limit_error(
-                        dendro_ir::query_governance::QueryLimitKind::MaxPageSize,
+                        dendro_aef::query_governance::QueryLimitKind::MaxPageSize,
                         page_max as u64,
                         value as u64,
                         format!(
@@ -68,7 +68,7 @@ pub(crate) fn governed_limit(
         match requested {
             Some(value) if value as u64 > rows_max => {
                 return Err(governance_error(QueryGovernanceError::limit_error(
-                    dendro_ir::query_governance::QueryLimitKind::MaxRows,
+                    dendro_aef::query_governance::QueryLimitKind::MaxRows,
                     rows_max,
                     value as u64,
                     format!(

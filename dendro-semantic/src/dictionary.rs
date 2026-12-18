@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use dendro_ir::semantic::{DictionaryDef, DictionaryItemDef, SemanticCatalogSnapshot};
+use dendro_aef::semantic::{DictionaryDef, DictionaryItemDef, SemanticCatalogSnapshot};
 
 use crate::error::{SemanticError, SemanticResult};
 

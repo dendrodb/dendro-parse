@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{MaterializationFormat, MaterializationTarget};
+use dendro_aef::semantic::{MaterializationFormat, MaterializationTarget};
 use dendro_parse::render_materialization_sql;
 use dendro_semantic::{compile_directory, plan_materialization, MaterializationRequest};
 
@@ -96,7 +96,7 @@ fields:
   note: audit_note
 "#;
 
-fn compile(name: &str) -> (PathBuf, dendro_ir::semantic::SemanticCatalogSnapshot) {
+fn compile(name: &str) -> (PathBuf, dendro_aef::semantic::SemanticCatalogSnapshot) {
     let dir = temp_dir(name);
     fs::write(dir.join("model.yaml"), MODEL).expect("write model");
     let snapshot = compile_directory(&dir, "default").expect("compile model");

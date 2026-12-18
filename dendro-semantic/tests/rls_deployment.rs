@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{RlsDeploymentCommand, RlsDeploymentMode, SemanticCatalogSnapshot};
+use dendro_aef::semantic::{RlsDeploymentCommand, RlsDeploymentMode, SemanticCatalogSnapshot};
 use dendro_semantic::{
     build_publish_plan, compile_directory, execute_rls_deployment, plan_rls_deployment,
     RlsDeploymentOptions, SemanticResult, SemanticSqlExecutor, SqlParam, SqlRows,

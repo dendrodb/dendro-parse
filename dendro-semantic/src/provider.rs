@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dendro_ir::meta::MetaResult;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     PinnedRecordVersion, RecordVersioning, SemanticCatalogSnapshot, SemanticProvider,
 };
 
@@ -232,18 +232,18 @@ impl SemanticProvider for PinnedSemanticProvider {
         &self,
         name: &str,
         dialect: dendro_ir::channel::Dialect,
-    ) -> MetaResult<Option<dendro_ir::semantic::ResolvedSemanticRelation>> {
+    ) -> MetaResult<Option<dendro_aef::semantic::ResolvedSemanticRelation>> {
         self.resolve_relation_in_scope(
             name,
-            &dendro_ir::semantic::SemanticScopeContext::new(dialect),
+            &dendro_aef::semantic::SemanticScopeContext::new(dialect),
         )
     }
 
     fn resolve_relation_in_scope(
         &self,
         name: &str,
-        scope: &dendro_ir::semantic::SemanticScopeContext,
-    ) -> MetaResult<Option<dendro_ir::semantic::ResolvedSemanticRelation>> {
+        scope: &dendro_aef::semantic::SemanticScopeContext,
+    ) -> MetaResult<Option<dendro_aef::semantic::ResolvedSemanticRelation>> {
         if self.pinned.snapshot_id == self.active.snapshot_id {
             self.pinned.resolve_relation_in_scope(name, scope)
         } else {

@@ -103,7 +103,7 @@ fn string_literal(value: &str, dialect: Dialect) -> String {
     }
 }
 
-fn render_json_path_segments(segments: &[dendro_ir::semantic::JsonPathSegment]) -> String {
+fn render_json_path_segments(segments: &[dendro_aef::semantic::JsonPathSegment]) -> String {
     fn simple_key(key: &str) -> bool {
         let mut chars = key.chars();
         let Some(first) = chars.next() else {
@@ -131,16 +131,16 @@ fn render_json_path_segments(segments: &[dendro_ir::semantic::JsonPathSegment]) 
     let mut path = String::from("$");
     for segment in segments {
         match segment {
-            dendro_ir::semantic::JsonPathSegment::Index { index } => {
+            dendro_aef::semantic::JsonPathSegment::Index { index } => {
                 path.push('[');
                 path.push_str(&index.to_string());
                 path.push(']');
             }
-            dendro_ir::semantic::JsonPathSegment::Key { key } if simple_key(key) => {
+            dendro_aef::semantic::JsonPathSegment::Key { key } if simple_key(key) => {
                 path.push('.');
                 path.push_str(key);
             }
-            dendro_ir::semantic::JsonPathSegment::Key { key } => {
+            dendro_aef::semantic::JsonPathSegment::Key { key } => {
                 path.push_str(".\"");
                 path.push_str(&escape_key(key));
                 path.push('"');
@@ -150,7 +150,7 @@ fn render_json_path_segments(segments: &[dendro_ir::semantic::JsonPathSegment]) 
     path
 }
 
-fn render_pg_json_path_array(segments: &[dendro_ir::semantic::JsonPathSegment]) -> String {
+fn render_pg_json_path_array(segments: &[dendro_aef::semantic::JsonPathSegment]) -> String {
     fn simple_key(key: &str) -> bool {
         let mut chars = key.chars();
         let Some(first) = chars.next() else {
@@ -162,13 +162,13 @@ fn render_pg_json_path_array(segments: &[dendro_ir::semantic::JsonPathSegment]) 
     let mut parts = Vec::with_capacity(segments.len());
     for segment in segments {
         match segment {
-            dendro_ir::semantic::JsonPathSegment::Index { index } => {
+            dendro_aef::semantic::JsonPathSegment::Index { index } => {
                 parts.push(index.to_string());
             }
-            dendro_ir::semantic::JsonPathSegment::Key { key } if simple_key(key) => {
+            dendro_aef::semantic::JsonPathSegment::Key { key } if simple_key(key) => {
                 parts.push(key.clone());
             }
-            dendro_ir::semantic::JsonPathSegment::Key { key } => {
+            dendro_aef::semantic::JsonPathSegment::Key { key } => {
                 let escaped = key.replace('\\', "\\\\").replace('"', "\\\"");
                 parts.push(format!("\"{escaped}\""));
             }
@@ -630,7 +630,7 @@ fn render_collection_predicate(
             let value = literal_value.ok_or_else(|| {
                 "std.collection_predicate numeric literal missing literal_value".to_string()
             })?;
-            dendro_ir::query_governance::validate_number_literal(value)
+            dendro_aef::query_governance::validate_number_literal(value)
                 .map_err(|error| format!("std.collection_predicate {error}"))?;
             format!("({member_expr} {operator} {value})")
         }
@@ -977,7 +977,7 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
             }
             let path = attr_str(path_op, "value")
                 .ok_or_else(|| "emit: std.json_get path literal missing value".to_string())?;
-            let segments = dendro_ir::semantic::parse_json_path(path)
+            let segments = dendro_aef::semantic::parse_json_path(path)
                 .map_err(|error| format!("emit: std.json_get {}", error.message))?;
             match dialect {
                 Dialect::Pg => {

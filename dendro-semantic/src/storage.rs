@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::semantic::SemanticCatalogSnapshot;
+use dendro_aef::semantic::SemanticCatalogSnapshot;
 use serde::{Deserialize, Serialize};
 
 use crate::compat::check_snapshot_compatibility;

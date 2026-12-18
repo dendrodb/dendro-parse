@@ -9,7 +9,7 @@
 //! implicitly.
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::SemanticCatalogSnapshot;
+use dendro_aef::semantic::SemanticCatalogSnapshot;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

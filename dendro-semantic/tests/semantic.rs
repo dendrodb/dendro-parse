@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     RecordVersioning, ResolvedColumnKind, SemanticObjectKind, SemanticProvider,
 };
 use dendro_semantic::{
@@ -1100,7 +1100,7 @@ fn extension_field_policies_require_capability_and_restrict_scope() {
     assert_eq!(stored.extension_id.as_deref(), Some("acme.x"));
     assert_eq!(stored.resource, "entity:t");
     assert_eq!(stored.fields, vec!["extension:acme.x#eco".to_string()]);
-    assert!(matches!(stored.effect, dendro_ir::semantic::PolicyEffect::Deny));
+    assert!(matches!(stored.effect, dendro_aef::semantic::PolicyEffect::Deny));
     assert_clean(&dir);
 }
 
@@ -1937,10 +1937,10 @@ relation: t_phys
     assert_eq!(join.join_id, "ext");
     assert_eq!(join.relation.schema.as_deref(), Some("public"));
     assert_eq!(join.relation.name, "t_ext");
-    assert_eq!(join.kind, dendro_ir::semantic::BindingJoinKind::Inner);
+    assert_eq!(join.kind, dendro_aef::semantic::BindingJoinKind::Inner);
     assert_eq!(
         join.on,
-        vec![dendro_ir::semantic::BindingJoinColumnPair {
+        vec![dendro_aef::semantic::BindingJoinColumnPair {
             left: "id".into(),
             right: "t_id".into()
         }]

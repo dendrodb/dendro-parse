@@ -8,17 +8,17 @@
 //! closed with an explicit diagnostic.
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::query_governance::{
+use dendro_aef::RewriteContext;
+use dendro_aef::query_governance::{
     decode_keyset_cursor, encode_keyset_cursor, query_filter_fingerprint, validate_number_literal,
     KeysetCursorBinding, KeysetCursorPayload, KeysetCursorValue, KeysetOrderKey, QueryLimits,
     SortDirection,
 };
-use dendro_ir::search::{resolve_search_lane, SearchLane, SearchRequest};
+use dendro_aef::search::{resolve_search_lane, SearchLane, SearchRequest};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     PolicyEffect, ResolvedColumnKind, ResolvedSemanticCollection, ResolvedSemanticColumn,
     ResolvedSemanticRelation, SemanticCatalogSnapshot, SemanticFieldDef, SemanticTypeForm,
 };
@@ -1147,7 +1147,7 @@ fn odata_table_name(table: &dendro_ir::meta::TableName) -> String {
 fn authorize_lambda_member(
     semantic: &ResolvedSemanticRelation,
     roles: &BTreeSet<String>,
-    column: &dendro_ir::semantic::ResolvedSemanticCollectionColumn,
+    column: &dendro_aef::semantic::ResolvedSemanticCollectionColumn,
 ) -> Result<(), String> {
     let names = [column.field_id.as_str(), column.logical_name.as_str()];
     let mut allow = false;
@@ -1525,7 +1525,7 @@ fn parse_lambda_predicate(
 fn search_root_entity<'a>(
     snapshot: &'a SemanticCatalogSnapshot,
     object_id: &str,
-) -> Option<&'a dendro_ir::semantic::EntityDef> {
+) -> Option<&'a dendro_aef::semantic::EntityDef> {
     if let Some(entity_id) = object_id.strip_prefix("entity:") {
         return snapshot.entities.get(entity_id);
     }

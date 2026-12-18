@@ -10,8 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::{
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::{
     BindingDef, BindingWriteOp, BindingWriteRequest, ResolvedSemanticColumn,
     ResolvedSemanticRelation, SemanticCatalogSnapshot, SemanticFieldDef, SemanticObjectKind,
     SemanticScopeContext,
@@ -475,11 +475,11 @@ fn attach_step_semantic_attrs(
     );
 }
 
-fn step_accepts_key(step: &dendro_ir::semantic::BindingWriteStep, fid: &str) -> bool {
+fn step_accepts_key(step: &dendro_aef::semantic::BindingWriteStep, fid: &str) -> bool {
     step.keys.iter().any(|key| key == fid)
 }
 
-fn step_accepts_value(step: &dendro_ir::semantic::BindingWriteStep, fid: &str) -> bool {
+fn step_accepts_value(step: &dendro_aef::semantic::BindingWriteStep, fid: &str) -> bool {
     let assignment_allowed =
         step.assignments.is_empty() || step.assignments.iter().any(|field| field == fid);
     match step.op {
@@ -494,11 +494,11 @@ fn step_accepts_value(step: &dendro_ir::semantic::BindingWriteStep, fid: &str) -
 
 fn validate_request_relevance(
     binding: &BindingDef,
-    plan: &dendro_ir::semantic::BindingWritePlan,
+    plan: &dendro_aef::semantic::BindingWritePlan,
     request_keys: &BTreeMap<String, (SemanticFieldDef, Json)>,
     request_values: &BTreeMap<String, (SemanticFieldDef, Json)>,
 ) -> Result<(), String> {
-    let step_relations: Vec<(String, &dendro_ir::semantic::BindingWriteStep)> = plan
+    let step_relations: Vec<(String, &dendro_aef::semantic::BindingWriteStep)> = plan
         .steps
         .iter()
         .map(|step| Ok((step_relation(binding, step.relation.as_deref())?, step)))
@@ -723,7 +723,7 @@ fn lower_step(
     binding: &BindingDef,
     entity_id: &str,
     step_index: usize,
-    step: &dendro_ir::semantic::BindingWriteStep,
+    step: &dendro_aef::semantic::BindingWriteStep,
     request_keys: &BTreeMap<String, (SemanticFieldDef, Json)>,
     request_values: &BTreeMap<String, (SemanticFieldDef, Json)>,
     output_dialect: Dialect,

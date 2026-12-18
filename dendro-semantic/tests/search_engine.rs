@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use dendro_ir::search::{
+use dendro_aef::search::{
     search_sync_batch_hash, SearchLane, SearchProvider, SearchRequest, SearchSyncBatch,
     SearchSyncDocument,
 };
@@ -304,7 +304,7 @@ fn elasticsearch_index_lifecycle_and_health_requests() {
         ElasticsearchSearchConfig::new(&server.base_url).with_provider_name("elastic"),
     )
     .expect("provider");
-    let index = dendro_ir::search::SearchIndexDef {
+    let index = dendro_aef::search::SearchIndexDef {
         id: "orders_search".to_string(),
         target: "entity:sales.order".to_string(),
         fields: vec!["order_no".to_string(), "note".to_string()],

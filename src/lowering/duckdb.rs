@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::observe::RewriteContext;
+use dendro_aef::RewriteContext;
 use dendro_ir::{Attr, BlockId, Module, Type, ValueId, ValueDef};
 use dendro_peg_rust_parser::{
     grammar_spec, GrammarSpec, NodeKind, ParseTree, TokenType,

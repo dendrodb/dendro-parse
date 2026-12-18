@@ -13,7 +13,7 @@
 //! **绝不静默错译**。
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::observe::RewriteContext;
+use dendro_aef::RewriteContext;
 use dendro_ir::{Module, ValueId};
 
 pub mod channel;

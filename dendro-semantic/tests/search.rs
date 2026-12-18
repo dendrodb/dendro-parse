@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::search::{
+use dendro_aef::search::{
     SearchHit, SearchLane, SearchProvider, SearchProviderCapabilities, SearchRequest,
 };
 use dendro_semantic::{

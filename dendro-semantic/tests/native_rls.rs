@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{NativeRlsAttestation, SemanticAccessContext, SemanticCatalogSnapshot};
+use dendro_aef::semantic::{NativeRlsAttestation, SemanticAccessContext, SemanticCatalogSnapshot};
 use dendro_semantic::{compile_directory, SemanticDmlExecutor};
 use serde_json::{json, Value as Json};
 

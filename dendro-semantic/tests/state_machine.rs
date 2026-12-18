@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::semantic::SemanticAccessContext;
+use dendro_aef::semantic::SemanticAccessContext;
 use dendro_semantic::{
     build_migration_plan, check_snapshot_compatibility, compile_directory, StateMachineRuntime,
     TransitionStatus,
@@ -99,7 +99,7 @@ transitions:
 fn compile_text(
     name: &str,
     machines: &str,
-) -> dendro_semantic::SemanticResult<dendro_ir::semantic::SemanticCatalogSnapshot> {
+) -> dendro_semantic::SemanticResult<dendro_aef::semantic::SemanticCatalogSnapshot> {
     let dir = temp_dir(name);
     fs::write(dir.join("model.yaml"), format!("{BASE}\n{machines}")).expect("write fixture");
     compile_directory(&dir, "default")
@@ -108,12 +108,12 @@ fn compile_text(
 fn compile_in_dir(
     dir: &std::path::Path,
     machines: &str,
-) -> dendro_semantic::SemanticResult<dendro_ir::semantic::SemanticCatalogSnapshot> {
+) -> dendro_semantic::SemanticResult<dendro_aef::semantic::SemanticCatalogSnapshot> {
     fs::write(dir.join("model.yaml"), format!("{BASE}\n{machines}")).expect("write fixture");
     compile_directory(dir, "default")
 }
 
-fn snapshot() -> dendro_ir::semantic::SemanticCatalogSnapshot {
+fn snapshot() -> dendro_aef::semantic::SemanticCatalogSnapshot {
     compile_text("runtime", MACHINE).expect("compile state machine fixture")
 }
 

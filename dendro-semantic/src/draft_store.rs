@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     DraftStatus, DraftStoreRecoveryPolicy, DraftStoreRecoveryReport, DraftStoreStatus,
     DraftTransactionBoundary, DraftViewRow, SemanticAccessContext, SemanticCatalogSnapshot,
 };

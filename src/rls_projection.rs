@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     RlsDeploymentCommand, RlsDeploymentMode, RlsDeploymentPlan, RlsDeploymentStatement,
     RlsDeploymentTable, RlsLane, SemanticCatalogSnapshot,
 };

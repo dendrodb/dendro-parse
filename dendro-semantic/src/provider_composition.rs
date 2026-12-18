@@ -15,10 +15,16 @@ use dendro_ir::channel::Dialect;
 use dendro_ir::feedback::{FeedbackKey, FeedbackObservation};
 use dendro_ir::meta::{MetaError, MetaProvider, MetaResult, ObjectName};
 use dendro_ir::observe::{
-    ExecutionProfile, IndexObservation, ObservabilityCapabilities, ObservabilityProvider,
-    QueryObservation, RelationObservation, RewriteContext, SessionObservation,
+    ExecutionProfile,
+    IndexObservation,
+    ObservabilityCapabilities,
+    ObservabilityProvider,
+    QueryObservation,
+    RelationObservation,
+    SessionObservation,
 };
-use dendro_ir::semantic::{
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::{
     ResolvedSemanticRelation, SemanticCatalogSnapshot, SemanticProvider, SemanticScopeContext,
     TransactionSnapshotPin,
 };

@@ -142,7 +142,7 @@ write: { op: update, relation: orders, keys: [id] }
 fn compile_model(
     name: &str,
     model: &str,
-) -> dendro_semantic::SemanticResult<dendro_ir::semantic::SemanticCatalogSnapshot> {
+) -> dendro_semantic::SemanticResult<dendro_aef::semantic::SemanticCatalogSnapshot> {
     let dir = temp_dir(name);
     fs::write(dir.join("model.yaml"), model).expect("write model");
     compile_directory(&dir, "default")
@@ -151,7 +151,7 @@ fn compile_model(
 fn compile_in_dir(
     dir: &Path,
     model: &str,
-) -> dendro_semantic::SemanticResult<dendro_ir::semantic::SemanticCatalogSnapshot> {
+) -> dendro_semantic::SemanticResult<dendro_aef::semantic::SemanticCatalogSnapshot> {
     fs::write(dir.join("model.yaml"), model).expect("write model");
     compile_directory(dir, "default")
 }

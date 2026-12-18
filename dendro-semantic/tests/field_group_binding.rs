@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{PolicyEffect, SemanticAccessContext};
+use dendro_aef::semantic::{PolicyEffect, SemanticAccessContext};
 use dendro_semantic::{
     apply_read_masks, build_migration_plan, check_snapshot_compatibility, compile_directory,
     SemanticResult,
@@ -158,7 +158,7 @@ fn explicit_model() -> String {
 fn compile_model(
     name: &str,
     model: &str,
-) -> SemanticResult<dendro_ir::semantic::SemanticCatalogSnapshot> {
+) -> SemanticResult<dendro_aef::semantic::SemanticCatalogSnapshot> {
     let dir = temp_dir(name);
     fs::write(dir.join("model.yaml"), model).expect("write model");
     compile_directory(&dir, "default")
@@ -167,7 +167,7 @@ fn compile_model(
 fn compile_in_dir(
     dir: &Path,
     model: &str,
-) -> SemanticResult<dendro_ir::semantic::SemanticCatalogSnapshot> {
+) -> SemanticResult<dendro_aef::semantic::SemanticCatalogSnapshot> {
     fs::write(dir.join("model.yaml"), model).expect("write model");
     compile_directory(dir, "default")
 }
@@ -266,7 +266,7 @@ fn field_group_bindings_expand_mappings_and_preserve_provenance() {
     // Index hints safely fail closed for JSON-path group mappings, while
     // direct joined-column group members expose their physical column.
     let catalog = dendro_ir::meta::InMemoryCatalog::new(true);
-    let hints = dendro_ir::semantic_index::resolve_entity_index_hints_from_provider(
+    let hints = dendro_aef::semantic_index::resolve_entity_index_hints_from_provider(
         &snapshot,
         "sales.order",
         Dialect::Pg,

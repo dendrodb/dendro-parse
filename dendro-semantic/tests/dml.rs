@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::semantic::{SemanticAccessContext, SemanticDmlKind, SemanticExpr};
+use dendro_aef::semantic::{SemanticAccessContext, SemanticDmlKind, SemanticExpr};
 use dendro_semantic::{compile_directory, SemanticDmlExecutor};
 use serde_json::{json, Value};
 
@@ -24,7 +24,7 @@ fn temp_dir() -> PathBuf {
     dir
 }
 
-fn compile_fixture() -> (PathBuf, dendro_ir::semantic::SemanticCatalogSnapshot) {
+fn compile_fixture() -> (PathBuf, dendro_aef::semantic::SemanticCatalogSnapshot) {
     let dir = temp_dir();
     fs::write(
         dir.join("model.yaml"),

@@ -52,8 +52,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use dendro_ir::meta::{MetaProvider, TableName};
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::SemanticObjectKind;
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::SemanticObjectKind;
 use dendro_ir::{Attr, BlockId, Module, Type, ValueId};
 use crate::dialect::slt;
 use crate::dialect::slt::ast::{

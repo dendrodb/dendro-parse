@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     resolve_policy_rls_lane, DmlPolicyDecision, DraftAction, NativeRlsAttestation, PolicyDef,
     RlsLane, SemanticAccessContext, SemanticCatalogSnapshot, SemanticDmlKind, SemanticExpr,
 };
@@ -501,7 +501,7 @@ fn validate_row_fields(
 ) -> SemanticResult<()> {
     for (field, kind) in snapshot.entity_fields(entity_id) {
         if field.derived.is_some()
-            || kind == dendro_ir::semantic::ResolvedColumnKind::Derived
+            || kind == dendro_aef::semantic::ResolvedColumnKind::Derived
         {
             continue;
         }

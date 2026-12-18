@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::import_export_job::{
+use dendro_aef::import_export_job::{
     async_job_spec_hash, AsyncJobFailurePolicy, AsyncJobKind, AsyncJobSpec, AsyncJobStatus,
     ImportFieldMapping, ImportFormat,
 };
-use dendro_ir::semantic::{MaterializationFormat, MaterializationTarget, SemanticCatalogSnapshot};
+use dendro_aef::semantic::{MaterializationFormat, MaterializationTarget, SemanticCatalogSnapshot};
 use dendro_semantic::{
     compile_directory, plan_materialization, AsyncJobRunOptions, FileAsyncJobStore,
     ImportBatchSink, ImportRecord, MaterializationRequest, MemoryImportSink, SemanticError,
@@ -622,7 +622,7 @@ fn import_job_failure_policies_cancel_lock_and_crash_recovery() {
 fn export_plan(
     snapshot: &SemanticCatalogSnapshot,
     format: MaterializationFormat,
-) -> dendro_ir::semantic::SemanticMaterializationPlan {
+) -> dendro_aef::semantic::SemanticMaterializationPlan {
     plan_materialization(
         snapshot,
         &MaterializationRequest::export(

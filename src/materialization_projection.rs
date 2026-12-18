@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::{InMemoryCatalog, MetaResult};
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::{
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::{
     MaterializationFormat, SemanticAccessContext, SemanticCatalogSnapshot,
     SemanticMaterializationPlan, SemanticProvider, SemanticScopeContext,
     MATERIALIZATION_PLAN_VERSION,
@@ -225,10 +225,10 @@ fn render_semantic_query(
     snapshot: &SemanticCatalogSnapshot,
 ) -> Result<String, String> {
     let source = match &plan.target {
-        dendro_ir::semantic::MaterializationTarget::Entity { id } => id.clone(),
-        dendro_ir::semantic::MaterializationTarget::View { id } => id.clone(),
-        dendro_ir::semantic::MaterializationTarget::Field { entity, .. } => entity.clone(),
-        dendro_ir::semantic::MaterializationTarget::ExtensionTable { .. } => {
+        dendro_aef::semantic::MaterializationTarget::Entity { id } => id.clone(),
+        dendro_aef::semantic::MaterializationTarget::View { id } => id.clone(),
+        dendro_aef::semantic::MaterializationTarget::Field { entity, .. } => entity.clone(),
+        dendro_aef::semantic::MaterializationTarget::ExtensionTable { .. } => {
             return Err(proj_err(
                 "extension table target uses the structured physical projection path",
             ))
@@ -264,7 +264,7 @@ fn render_extension_table_query(
     snapshot: &SemanticCatalogSnapshot,
 ) -> Result<String, String> {
     let id = match &plan.target {
-        dendro_ir::semantic::MaterializationTarget::ExtensionTable { id } => id,
+        dendro_aef::semantic::MaterializationTarget::ExtensionTable { id } => id,
         _ => return Err(proj_err("not an extension table target")),
     };
     let resolved = snapshot
@@ -347,7 +347,7 @@ pub fn render_materialization_sql(
 ) -> Result<RenderedMaterialization, String> {
     validate_plan_shape(plan, snapshot)?;
     let query_sql = match &plan.target {
-        dendro_ir::semantic::MaterializationTarget::ExtensionTable { .. } => {
+        dendro_aef::semantic::MaterializationTarget::ExtensionTable { .. } => {
             render_extension_table_query(plan, snapshot)?
         }
         _ => render_semantic_query(plan, snapshot)?,

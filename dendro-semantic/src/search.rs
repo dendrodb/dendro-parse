@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dendro_ir::meta::{MetaError, MetaResult};
-use dendro_ir::search::{
+use dendro_aef::search::{
     SearchHit, SearchProvider, SearchProviderCapabilities, SearchRequest, SearchResponse,
 };
 

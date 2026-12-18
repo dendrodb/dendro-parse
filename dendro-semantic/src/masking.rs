@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     FieldMaskApplication, FieldMaskDef, PolicyDef, PolicyEffect, SemanticAccessContext,
     SemanticCatalogSnapshot, SemanticFieldDef,
 };

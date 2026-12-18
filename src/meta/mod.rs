@@ -37,6 +37,13 @@ pub use unified::{
 };
 pub use dendro_ir::feedback::{FeedbackKey, FeedbackObservation, StatsFreshness};
 pub use dendro_ir::observe::{
-    ExecutionProfile, IndexObservation, InMemoryObservability, ObservabilityCapabilities,
-    ObservabilityProvider, OperatorStats, QueryObservation, RelationObservation, RewriteContext,
+    ExecutionProfile,
+    IndexObservation,
+    InMemoryObservability,
+    ObservabilityCapabilities,
+    ObservabilityProvider,
+    OperatorStats,
+    QueryObservation,
+    RelationObservation,
 };
+pub use dendro_aef::RewriteContext;

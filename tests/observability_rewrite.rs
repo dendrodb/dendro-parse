@@ -3,7 +3,11 @@
 use dendro_ir::meta::{
     ColumnDef, InMemoryCatalog, Nullable, ObjectName, Scope, SqlType, TableDef, TableName,
 };
-use dendro_ir::observe::{InMemoryObservability, RelationObservation, RewriteContext};
+use dendro_ir::observe::{
+    InMemoryObservability,
+    RelationObservation,
+};
+use dendro_aef::RewriteContext;
 use dendro_ir::verify;
 use dendro_parse::meta::ObservabilityCapabilities;
 use dendro_ir::channel::Dialect;

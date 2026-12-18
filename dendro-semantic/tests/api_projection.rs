@@ -7,11 +7,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dendro_ir::api_projection::{
+use dendro_aef::api_projection::{
     ApiProjectionOptions, ApiResourceKind, ApiSchemaKind, UiControlKind, API_PROJECTION_VERSION,
     OPENAPI_VERSION, UI_METADATA_VERSION,
 };
-use dendro_ir::semantic::SemanticCatalogSnapshot;
+use dendro_aef::semantic::SemanticCatalogSnapshot;
 use dendro_semantic::{
     api_projection_hash, build_api_projection, compile_directory, render_openapi_document,
     render_openapi_json, render_ui_metadata_json, validate_api_projection,

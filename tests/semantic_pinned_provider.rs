@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use dendro_ir::channel::Dialect as IrDialect;
 use dendro_ir::meta::InMemoryCatalog;
-use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::{PinnedRecordVersion, SemanticProvider};
+use dendro_aef::RewriteContext;
+use dendro_aef::semantic::{PinnedRecordVersion, SemanticProvider};
 use dendro_parse::parse_to_ssa;
 use dendro_semantic::{compile_directory, InMemorySemanticProvider, PinnedSemanticProvider};
 use std::sync::Arc;

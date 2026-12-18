@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use dendro_ir::semantic::{
+use dendro_aef::semantic::{
     AggregateDeletePolicy, AggregateMutationKind, AggregateWriteReceipt, AggregateWriteRequest,
     DraftAction, OutboxEvent, PolicyDef, SemanticAccessContext, SemanticCatalogSnapshot,
 };
@@ -165,7 +165,7 @@ impl AggregateWriteRuntime {
         row: &BTreeMap<String, Json>,
     ) -> SemanticResult<()> {
         for (field, kind) in self.snapshot.entity_fields(entity_id) {
-            if field.derived.is_some() || kind == dendro_ir::semantic::ResolvedColumnKind::Derived {
+            if field.derived.is_some() || kind == dendro_aef::semantic::ResolvedColumnKind::Derived {
                 continue;
             }
             match row.get(&field.id) {
