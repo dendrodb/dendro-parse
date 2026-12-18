@@ -30,6 +30,7 @@ pub mod migration;
 pub mod migration_batch;
 pub mod package;
 pub mod provider;
+pub mod provider_composition;
 pub mod rls_deployment;
 pub mod schema;
 pub mod storage;
@@ -74,6 +75,12 @@ pub use package::{
     ActionOutcome, PackageEvaluation, PackageRuntime, RuleEvaluation,
 };
 pub use provider::{InMemorySemanticProvider, PinnedSemanticProvider};
+pub use provider_composition::{
+    begin_fixed_snapshot_provider, single_semantic_layer, CompositeObservabilityProvider,
+    CompositeSemanticProvider, FixedSnapshotSemanticProvider, ObservabilityProviderLayer,
+    PinnedCompositeSemanticProvider, RuntimeProviderComposition, RuntimeProviderTransaction,
+    SemanticProviderLayer, StorageSemanticProvider,
+};
 pub use rls_deployment::{execute_rls_deployment, plan_rls_deployment, RlsDeploymentOptions};
 pub use schema::{
     declaration_json_schema, schema_definition_properties, snapshot_json_schema,

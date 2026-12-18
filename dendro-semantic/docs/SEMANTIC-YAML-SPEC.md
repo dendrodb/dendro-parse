@@ -1420,6 +1420,56 @@ FROM <semantic-object> [AS <alias>]
     `FileCutoverTarget`（JSON sidecar atomic temp+rename，无 DDL）；测试见
     `dendro-semantic/tests/cutover.rs`、`spec/cutover.allium`。
 
+### 10.19 事务固定 snapshot 与组合 Provider 参考实现
+
+- **固定事务快照**：IR 契约 `TransactionSnapshotPin { snapshot_id, content_hash,
+  epoch }`。`FixedSnapshotSemanticProvider::begin(Arc<dyn SemanticProvider>)` 在事务
+  开始时捕获 base provider 的 active snapshot 与 epoch 并冻结：`epoch()` 返回固定
+  epoch，`active_snapshot()` 始终返回固定快照，`resolve_relation`/
+  `resolve_relation_in_scope` 使用固定快照；`snapshot(id)` 对固定 snapshot id 返回
+  固定快照、对其他历史 id 仍可委托 base 读取历史快照；
+  `resolve_relation_at_snapshot` 使用历史快照结构 + **事务固定快照**的当前策略
+  （base 后续激活切换不会改变历史 pinned 记录读取所用的当前策略）。
+  `begin_at(base, snapshot_id)` 可显式固定指定历史快照；缺失/空 snapshot 以
+  `semantic_provider_composition` fail-closed。
+- **组合语义 Provider**：`CompositeSemanticProvider::new(Vec<SemanticProviderLayer
+  { name, provider }>)` 要求层非空、名称非空且唯一；`resolve_relation`/
+  `resolve_relation_in_scope` 查询所有层，多个层返回完全相同的 `ResolvedSemanticRelation`
+  时接受，不同解析以 `composite semantic provider conflict` fail-closed（禁止隐式
+  遮蔽）；`snapshot(id)` 在多层返回相同快照时接受、不同内容冲突；`active_snapshot`
+  取第一个有 active 快照的层；`semantic_names` 为各层并集；`epoch` 按层 epoch 确定性
+  混合（任一层 epoch 变化即改变）；`pin_transaction()` 对每层调用
+  `FixedSnapshotSemanticProvider::begin` 并返回 `PinnedCompositeSemanticProvider
+  { provider, pins: Vec<(layer_name, TransactionSnapshotPin)> }`，事务内所有层
+  （包括扩展语义层）都固定快照且保留历史读取。
+- **文件语义 Provider**：`StorageSemanticProvider { adapter: SemanticStorageAdapter,
+  scope }` 每次 `active_snapshot`/`resolve_relation` 跟随存储文件 active 指针（与
+  snapshot-bound `active_provider` 不同），`epoch` 取 active record epoch，`snapshot(id)`
+  可加载历史不可变快照；文件读取 hash 校验/无 DDL 语义沿用 §10.5。
+- **组合观测 Provider**：`CompositeObservabilityProvider::new(Vec<
+  ObservabilityProviderLayer>)`（层名非空唯一）；`capabilities` 合并：server_version
+  取首个 Some、其余布尔能力按 OR；`settings`/`server_status` 按层顺序合并（先层优先，
+  保留不同 key）；`relation`/`index`/`query_observation`/`latest_profile`/`feedback`
+  先层命中优先；`relations`/`indexes` 聚合各层并按对象/index 去重（先层优先）；
+  `sessions`/`locks`/`query_observations` 聚合；`epoch` 按层确定性混合。
+- **运行时组合包**：`RuntimeProviderComposition { metadata: Arc<dyn MetaProvider>,
+  observability: Arc<dyn ObservabilityProvider>, semantic: Arc<
+  CompositeSemanticProvider> }`（`new` 或 `with_single_semantic`）；
+  `begin_transaction()` 返回 `RuntimeProviderTransaction`（固定语义层 pins、
+  metadata/observability shared、`rewrite_context()` 生成携带固定语义 provider 的
+  `RewriteContext`）；物理 metadata 仍优先于语义回退（现有 `CompositeCatalog` 组合
+  introspect base + YAML/TOML 文件 overlay，文件只追加 ext/checks/value_types，不覆盖
+  物理结构），整个组合路径仅存在于 `dendro-parse`/`dendro-semantic`，不进入
+  `dendro-gateway`。
+- 测试：`dendro-semantic/tests/provider_composition.rs`（固定快照冻结/历史策略固定/
+  显式历史 pin、组合语义层解析/冲突 fail-closed/names 并集/pin 全部层、组合观测能力
+  与先层优先/去重/epoch、文件 StorageSemanticProvider 跟随 active 并保留历史）、
+  `tests/provider_composition.rs`（物理 introspect + YAML overlay + 文件语义 storage
+  + 扩展语义 provider + 组合观测端到端 lowering：事务 A 固定快照在激活切换到 B 后
+  仍走旧绑定/旧观测 stats，新事务 B 在 tenant t2 scope 走新增 scoped 绑定，物理表名
+  仍优先）、Allium `spec/provider-composition.allium` 与
+  `tests/spec_provider_composition.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：

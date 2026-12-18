@@ -269,7 +269,14 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   CutRead → Completed` / `RolledBack` 阶段机、source/target 一致性门禁（支持
   `cut_read_with_migration` 结合迁移结果校验）、target 失败时补偿 source 的原子
   双写、以及 `MemoryCutoverTarget`/`FileCutoverTarget` 目标参考实现；
-  `FileMigrationBatchStore` 提供批量迁移执行（确定性 batch、原子
+  `FixedSnapshotSemanticProvider`/`TransactionSnapshotPin` 固定事务开始时的
+  semantic snapshot/epoch（查询与历史 pinned 当前策略不随后续激活切换改变）；
+  `CompositeSemanticProvider` 多层语义解析（等价接受/冲突 fail-closed/`pin_transaction`
+  固定所有层）、`CompositeObservabilityProvider`（能力 OR/先层优先/去重/epoch 组合）、
+  `StorageSemanticProvider`（跟随文件存储 active 指针并保留历史）与
+  `RuntimeProviderComposition` 组合物理 metadata + 文件 overlay + 语义层 + 观测 provider
+  的运行时 bundle 及 `begin_transaction().rewrite_context()`；端到端测试覆盖激活切换
+  下固定快照与 tenant scope 绑定隔离；`FileMigrationBatchStore` 提供批量迁移执行（确定性 batch、原子
   `migration-checkpoint.json` + staged records、`migration-target.json` 仅完成时原子
   提交、`migration.lock` 跨进程锁、`resume` 断点续跑/身份冲突 fail-closed、显式
   `rollback`/失败 pause|rollback 策略、`migration-audit.jsonl` 持久化审计，最终

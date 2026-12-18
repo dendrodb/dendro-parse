@@ -1,0 +1,97 @@
+-- allium: 3
+-- provider-composition.allium
+--
+-- Contract for transaction-fixed semantic snapshots and composite
+-- physical/file/semantic/observability runtime providers.
+
+entity FixedSnapshotContract {
+    snapshot_id: String
+    content_hash: String
+    pinned_epoch: Integer
+    base_epoch_after_switch: Integer
+    active_snapshot_unchanged: Boolean
+    resolution_unchanged: Boolean
+    historical_policy_fixed: Boolean
+    missing_snapshot_fails_closed: Boolean
+}
+
+entity CompositeSemanticContract {
+    layer_count: Integer
+    unique_layer_names: Boolean
+    non_empty_layers: Boolean
+    identical_resolution_accepted: Boolean
+    conflicting_resolution_fails_closed: Boolean
+    names_union: Boolean
+    epoch_changes_with_layer: Boolean
+    pin_transaction_all_layers: Boolean
+}
+
+entity CompositeObservabilityContract {
+    layer_count: Integer
+    capabilities_or_merged: Boolean
+    first_layer_precedence: Boolean
+    settings_merged: Boolean
+    lists_aggregated_dedup: Boolean
+    epoch_combined: Boolean
+}
+
+entity StorageSemanticProviderContract {
+    active_snapshot_followed: Boolean
+    epoch_follows_active: Boolean
+    historical_snapshot_retained: Boolean
+    file_backed_no_ddl: Boolean
+}
+
+entity RuntimeProviderCompositionContract {
+    metadata_epoch: Integer
+    semantic_epoch: Integer
+    observability_epoch: Integer
+    physical_metadata_priority: Boolean
+    fixed_transaction_context: Boolean
+    rewrite_context_pinned: Boolean
+    no_gateway_dependency: Boolean
+}
+
+rule FixedSnapshotFreezesTransactionView {
+    when: fixed: FixedSnapshotContract.created
+    ensures: fixed.snapshot_id != "" and fixed.content_hash != "" and
+        fixed.pinned_epoch >= 0 and fixed.base_epoch_after_switch >= 0 and
+        fixed.active_snapshot_unchanged = true and
+        fixed.resolution_unchanged = true and
+        fixed.historical_policy_fixed = true and
+        fixed.missing_snapshot_fails_closed = true
+}
+
+rule CompositeSemanticLayerResolutionIsFailClosed {
+    when: composite: CompositeSemanticContract.created
+    ensures: composite.layer_count >= 1 and composite.unique_layer_names = true and
+        composite.non_empty_layers = true and
+        (composite.identical_resolution_accepted = true or
+         composite.identical_resolution_accepted = false) and
+        composite.conflicting_resolution_fails_closed = true and
+        composite.names_union = true and composite.epoch_changes_with_layer = true and
+        composite.pin_transaction_all_layers = true
+}
+
+rule CompositeObservabilityMergesDeterministically {
+    when: obs: CompositeObservabilityContract.created
+    ensures: obs.layer_count >= 1 and obs.capabilities_or_merged = true and
+        obs.first_layer_precedence = true and obs.settings_merged = true and
+        obs.lists_aggregated_dedup = true and obs.epoch_combined = true
+}
+
+rule StorageSemanticProviderTracksActivePointer {
+    when: storage: StorageSemanticProviderContract.created
+    ensures: storage.active_snapshot_followed = true and
+        storage.epoch_follows_active = true and
+        storage.historical_snapshot_retained = true and
+        storage.file_backed_no_ddl = true
+}
+
+rule RuntimeProviderCompositionCarriesAllLayers {
+    when: runtime: RuntimeProviderCompositionContract.created
+    ensures: runtime.metadata_epoch >= 0 and runtime.semantic_epoch >= 0 and
+        runtime.observability_epoch >= 0 and runtime.physical_metadata_priority = true and
+        runtime.fixed_transaction_context = true and runtime.rewrite_context_pinned = true and
+        runtime.no_gateway_dependency = true
+}

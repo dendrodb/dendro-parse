@@ -1206,6 +1206,32 @@
     `dendro-semantic/tests/cutover.rs`、`spec/cutover.allium` 与
     `tests/spec_cutover.rs`，并更新 `SEMANTIC-YAML-SPEC.md §4/§10.18`、`README.md`
     与 IR 设计文档。
+  - 事务固定 snapshot 与组合 Provider 参考实现：IR 新增 `TransactionSnapshotPin
+    { snapshot_id, content_hash, epoch }`（同步 `spec/semantic.allium`）；新增
+    `dendro-semantic/src/provider_composition.rs`：
+    `FixedSnapshotSemanticProvider`（`begin`/`begin_at` 固定 active snapshot+epoch，
+    解析固定快照，历史 `resolve_relation_at_snapshot` 使用事务固定快照的当前策略，
+    `snapshot(id)` 仍可读 base 历史）、`CompositeSemanticProvider` +
+    `SemanticProviderLayer`（多层非空唯一名，解析所有层，相同结果接受/不同结果
+    `composite semantic provider conflict` fail-closed，snapshot 冲突 fail-closed，
+    active 取首个层、semantic_names 并集、epoch 混合，`pin_transaction()` 对每层
+    固定并返回 `PinnedCompositeSemanticProvider` + `pins`）、
+    `CompositeObservabilityProvider` + `ObservabilityProviderLayer`（capabilities
+    server_version 首个 Some + 布尔 OR、settings/server_status 先层优先合并、
+    relation/index/query/profile/feedback 先层命中、relations/indexes 去重聚合、
+    sessions/locks/query_observations 聚合、epoch 混合）、`StorageSemanticProvider`
+    （跟随 `SemanticStorageAdapter` active 指针、epoch 取 active record、可读历史
+    快照）、`RuntimeProviderComposition`/`RuntimeProviderTransaction`（metadata +
+    composite observability + composite semantic 层组合，
+    `begin_transaction().rewrite_context()` 生成固定语义快照的 RewriteContext）及
+    `begin_fixed_snapshot_provider`/`single_semantic_layer` 辅助；新增
+    `dendro-semantic/tests/provider_composition.rs`、`tests/provider_composition.rs`
+    （CompositeCatalog physical base + YAML overlay + `StorageSemanticProvider` 文件
+    storage layer + extension semantic layer + 组合 observability 端到端 parse_to_ssa：
+    事务 A 固定快照在激活切换 B 后仍解析旧绑定和旧观测 rows/epoch，新事务 B 在
+    tenant t2 scope 解析新增 scoped 绑定 `orders_t2`，物理表名始终优先）、
+    `spec/provider-composition.allium`、`tests/spec_provider_composition.rs`，更新
+    `SEMANTIC-YAML-SPEC.md §10.19`、`README.md` 与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
