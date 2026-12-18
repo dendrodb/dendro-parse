@@ -2218,6 +2218,70 @@ FROM <semantic-object> [AS <alias>]
   冲突/错误重试/保留字段防伪造）、Allium `spec/search-engine-sync.allium` 与
   `tests/spec_search_engine_sync.rs`，以及 IR `tests/search.rs` 同步契约测试。
 
+### 10.29 异步导入/导出任务
+
+- **IR 契约（`dendro_ir::import_export_job`）**：`ASYNC_JOB_SPEC_VERSION = 1`、
+  `ASYNC_JOB_CHECKPOINT_FORMAT_VERSION = 1`；`AsyncJobKind { import, export }`、
+  `AsyncJobStatus { queued, running, paused, completed, failed, cancelled,
+  rolled_back }`（显式 `can_transition_to` 表：queued→running/cancelled/rolled_back；
+  running→paused/completed/failed/cancelled/rolled_back；paused/failed→running/
+  failed/cancelled/rolled_back；completed 仅可显式→rolled_back；cancelled/rolled_back
+  终端拒绝再运行）、`ImportFormat { json, ndjson, csv }`、`AsyncJobFailurePolicy
+  { pause, rollback }`、`ImportFieldMapping { source, target, required }`、
+  `AsyncJobSpec { spec_version, job_id, kind, snapshot_id, content_hash,
+  target_object_id, batch_size, failure_policy, source_path?, output_path?,
+  import_format?, mappings[], roles[], materialization_plan_id?,
+  materialization_plan_hash? }`（kind-specific 校验：import 需 source_path/format 且
+  无输出/plan、mapping source/target 非空且各自不重复；export 需 output_path 与
+  plan id/hash 且无 source/format/mapping）、canonical `async_job_spec_hash`、
+  `AsyncJobProgress`/`AsyncJobReceipt`/`AsyncJobAuditEvent`。
+- **持久化存储（`dendro_semantic::FileAsyncJobStore`）**：目录级单 active job，
+  原子 temp+fsync+rename `async-job.json` checkpoint、append+fsync
+  `async-job.audit.jsonl` 审计、PID `async-job.lock`（stale PID 恢复/同 PID 冲突
+  `semantic_async_job_locked`）；checkpoint 校验 format version/spec hash/input
+  digest/records digest/总批次数与进度一致性/完成 receipt 与导出幂等证据，篡改或
+  不匹配 fail-closed。
+- **导入执行**：`run_import`/`resume_import` 接收 snapshot、spec、显式
+  `ImportBatchSink`（`apply_batch` 原子批次 + 显式 `rollback(job_id)`；提供
+  `MemoryImportSink` 参考实现）与 `AsyncJobRunOptions { max_batches? }`。新 job 先
+  严格解析 JSON array/`{rows:[...]}` envelope、NDJSON（空行跳过）、RFC 4180 CSV
+  （引号/逗号/换行/转义、header 非空且唯一、列数一致），按 mappings（或 identity
+  field id/name/alias）映射到目标 `entity:<id>` 字段，未知/未映射列、重复/缺失
+  required 映射、未知/歧义/派生的 target、CSV 类型转换失败、字段类型不匹配、
+  非 nullable 缺失/null、主键缺失/非标量、重复 record key、`ValueConstraintValidator`
+  （字典/枚举/范围/货币/单位/跨字段）违规、写字段策略 deny/敏感字段缺 allow、写行
+  策略拒绝均 fail-closed（`semantic_import_mapping`/`semantic_import_validation`/
+  `semantic_import_policy`），全部校验在任何 sink 写入前完成并绑定 snapshot id/
+  content hash。通过后计算 raw input SHA-256 与 mapped records canonical digest，
+  checkpoint 置 queued→running 并按 batch_size 分片调用 sink；每片成功原子写
+  checkpoint 与 `batch_completed` 审计；`max_batches` 用尽转 paused；完成转
+  completed 并写 completed 审计/返回 receipt；失败按 `failure_policy`：pause 转
+  failed 保留 checkpoint（可 resume）；rollback 调用 sink.rollback、移除
+  checkpoint 并记录 failed+rollback 审计后返回原错误。resume 仅在 checkpoint
+  spec/job_id/hash 匹配且当前源文件 raw digest 不变时继续（源变更/checkpoint 不匹配
+  均 `semantic_async_job_checkpoint` fail-closed），支持 persisted running 的崩溃
+  恢复；completed job 幂等 replay（不重放 sink、记录 replayed 审计）；显式
+  `rollback_import`（含 completed）与 `cancel_import` 调用 sink.rollback 持久化
+  rolled_back/cancelled 终态；规范审计 action 覆盖 queued/started/batch_completed/
+  paused/resumed/completed/replayed/failed/rollback/rolled_back/cancelled。
+- **导出执行**：`run_export`/`resume_export` 接收 export `AsyncJobSpec`、
+  materialization plan、snapshot 与 rows：校验 plan hash/目标/snapshot 与 spec
+  plan_id/hash/target_object_id 一致、仅接受 `json|csv` 格式（`table` 计划
+  `semantic_export_job` fail-closed）、rows canonical digest 绑定；checkpoint 原子
+  持久化为单原子导出批次，执行复用 `execute_file_export`（策略过滤/脱敏/snapshot
+  markers/原子 artifact+meta+audit/幂等 replay）；失败按 failure_policy pause（保留
+  failed checkpoint 可 resume）或 rollback（移除 checkpoint + failed/rollback 审计）；
+  显式 `rollback_export` 在 completed 状态调用 `rollback_file_export(output,
+  plan_hash)` 并记录 rolled_back 终态；`cancel_export` 仅允许未完成状态；completed
+  replay 与 changed rows 拒绝语义同上。
+- **Allium 与测试**：`spec/import-export-jobs.allium`（spec/state machine/import/
+  export/boundaries）、`tests/spec_import_export_jobs.rs`、
+  `dendro-ir/tests/import_export_job.rs`、`dendro-semantic/tests/import_export_job.rs`
+  （分片暂停/resume/源变更/幂等 replay/显式 rollback、CSV/NDJSON/映射/约束/
+  策略/重复 key 校验、Pause/Rollback 失败策略/取消/锁冲突/崩溃恢复、导出计划绑定/
+  失败/resume/replay/rollback/CSV/cancel）；所有执行均显式调用，不触发隐式 DDL/
+  业务表写入，不经过 gateway。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：

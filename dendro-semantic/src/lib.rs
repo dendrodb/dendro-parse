@@ -26,6 +26,7 @@ pub mod draft_store;
 mod declaration;
 mod error;
 mod expr;
+pub mod import_export_job;
 pub mod index_hints;
 pub mod masking;
 pub mod materialization;
@@ -63,6 +64,16 @@ pub use draft::{CommittedAggregateRecord, DraftManager};
 pub use constraints::{ConstraintReport, ConstraintViolation, ValueConstraintValidator};
 pub use dictionary::DictionaryRuntime;
 pub use draft_store::{FileDraftStore, DRAFT_STORE_FORMAT_VERSION, DRAFT_STORE_LOCK_FILE, DRAFT_STORE_STATE_FILE};
+pub use import_export_job::{
+    FileAsyncJobStore, ImportBatchSink, ImportRecord, MemoryImportSink, AsyncJobRunOptions,
+    ASYNC_JOB_AUDIT_FILE, ASYNC_JOB_CHECKPOINT_FILE, ASYNC_JOB_LOCK_FILE,
+};
+pub use dendro_ir::import_export_job::{
+    async_job_spec_hash, validate_async_job_spec, AsyncJobAuditEvent, AsyncJobFailurePolicy,
+    AsyncJobKind, AsyncJobProgress, AsyncJobReceipt, AsyncJobSpec, AsyncJobStatus,
+    AsyncJobReceipt as AsyncJobOutcomeReceipt, ImportFieldMapping, ImportFormat,
+    ASYNC_JOB_CHECKPOINT_FORMAT_VERSION, ASYNC_JOB_SPEC_VERSION,
+};
 pub use index_hints::{
     resolve_entity_index_hints_from_provider, resolve_entity_index_hints_in_scope_from_provider,
     resolve_index_hints, resolve_index_hints_from_provider, IndexHintProvenance,

@@ -240,7 +240,14 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   （`SemanticMaterializationPlan` + `render_materialization_sql` + 显式事务
   `execute_materialization_sql` + JSON/CSV 原子文件导出/幂等重放/备份回滚
   `execute_file_export`/`rollback_file_export`，字段/行策略、脱敏与快照版本标记，
-  以及诊断用 `materialize-plan`/`export-plan` CLI），数据库 meta schema 版本升级与
+  以及诊断用 `materialize-plan`/`export-plan` CLI；异步导入/导出任务
+  `FileAsyncJobStore`：`AsyncJobSpec` 内容寻址 job 状态机（queued/running/paused/
+  completed/failed/cancelled/rolled_back）、JSON/NDJSON/CSV 源解析与字段映射/必填/
+  类型/值约束/写策略校验、分片 sink 显式应用、checkpoint 原子持久化与源变更
+  fail-closed、max_batches 暂停/断点续跑/失败 Pause|Rollback 策略/sink rollback/
+  取消/锁冲突 fail-closed/崩溃 Running 恢复、幂等 replay 与 JSONL 审计；导出任务复用
+  `execute_file_export`/`rollback_file_export` 并绑定 materialization plan id/hash、
+  rows digest 与失败/取消/回滚语义），数据库 meta schema 版本升级与
   并发激活 CAS（`META_SCHEMA_VERSION = 2`、`MetaSchemaUpgradePlan`/显式事务升级
   executor/迁移前后快照与 active 数据兼容门禁、`ActivationCasExpectation` 条件更新
   CAS、幂等 replay 与有界 conflict 重试），OData v4 查询协议 lowering

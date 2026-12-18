@@ -1,0 +1,178 @@
+-- allium: 3
+-- import-export-jobs.allium
+--
+-- Contract for persistent asynchronous import/export jobs: kind-specific
+-- content-addressed specs, explicit job state machine, source validation and
+-- mapping, batch sharding/resume, failure pause/rollback, cancellation,
+-- explicit sink/file execution, idempotent replay and audit trail.
+
+value AsyncJobKindValue { kind: import_job | export_job }
+
+value AsyncJobStatusValue {
+    kind: queued | running | paused | completed | failed | cancelled | rolled_back
+}
+
+value ImportFormatValue { kind: json | ndjson | csv }
+
+value FailurePolicyValue { kind: pause | rollback }
+
+entity AsyncJobSpecContract {
+    job_id: String
+    kind: AsyncJobKindValue
+    snapshot_id: String
+    content_hash: String
+    target_object_id: String
+    batch_size: Integer
+    failure_policy: FailurePolicyValue
+    spec_version: Integer
+    has_source: Boolean
+    has_output: Boolean
+    has_plan: Boolean
+    mapping_count: Integer
+    import_format: ImportFormatValue?
+    roles: List<String>
+    valid: Boolean
+}
+
+entity AsyncJobStateMachineContract {
+    initial_status: AsyncJobStatusValue
+    queued_to_running: Boolean
+    running_to_paused: Boolean
+    running_to_completed: Boolean
+    running_to_failed: Boolean
+    completed_to_rolled_back: Boolean
+    terminal_rejects_run: Boolean
+    invalid_transition_rejected: Boolean
+}
+
+entity ImportJobContract {
+    supports_json: Boolean
+    supports_ndjson: Boolean
+    supports_csv: Boolean
+    entity_target_required: Boolean
+    mapping_supported: Boolean
+    validation_before_sink: Boolean
+    snapshot_bound: Boolean
+    write_policy_enforced: Boolean
+    constraints_enforced: Boolean
+    batch_sharding: Boolean
+    checkpoint_persisted: Boolean
+    source_change_fails_closed: Boolean
+    resume_continues_completed_batches: Boolean
+    idempotent_replay: Boolean
+    failure_pause_retains_checkpoint: Boolean
+    failure_rollback_calls_sink: Boolean
+    explicit_rollback_calls_sink: Boolean
+    cancel_rolls_back_sink: Boolean
+    lock_conflict_fails_closed: Boolean
+    crash_running_resume: Boolean
+    audit_recorded: Boolean
+}
+
+entity ExportJobContract {
+    supports_json: Boolean
+    supports_csv: Boolean
+    reuses_materialization_plan: Boolean
+    reuses_file_export: Boolean
+    table_plan_rejected: Boolean
+    rows_digest_bound: Boolean
+    idempotent_replay: Boolean
+    rollback_reuses_file_rollback: Boolean
+    failure_pause_retains_checkpoint: Boolean
+    failure_rollback_discards_checkpoint: Boolean
+    cancel_supported: Boolean
+    audit_recorded: Boolean
+}
+
+entity AsyncJobBoundary {
+    explicit_only: Boolean
+    no_implicit_ddl: Boolean
+    raw_sql_replay_absent: Boolean
+    gateway_unchanged: Boolean
+    credentials_none: Boolean
+}
+
+entity AsyncJobContract {
+    spec: AsyncJobSpecContract
+    state_machine: AsyncJobStateMachineContract
+    import_job: ImportJobContract
+    export_job: ExportJobContract
+    bounds: AsyncJobBoundary
+    fail_closed: Boolean
+}
+
+rule AsyncJobSpecIsKindSpecificAndHashed {
+    when: spec: AsyncJobSpecContract.created
+    ensures: spec.job_id != "" and spec.snapshot_id != "" and spec.content_hash != "" and
+        spec.target_object_id != "" and spec.batch_size >= 1 and spec.spec_version = 1 and
+        (spec.kind = import_job or spec.kind = export_job) and
+        (spec.kind = import_job implies spec.has_source = true and spec.has_output = false and
+         spec.has_plan = false and
+         (spec.import_format = json or spec.import_format = ndjson or
+          spec.import_format = csv)) and
+        (spec.kind = export_job implies spec.has_output = true and spec.has_plan = true and
+         spec.has_source = false and spec.mapping_count = 0) and
+        (spec.failure_policy = pause or spec.failure_policy = rollback) and
+        spec.mapping_count >= 0 and spec.roles.count >= 0 and spec.valid = true
+}
+
+rule AsyncJobStateMachineIsExplicit {
+    when: machine: AsyncJobStateMachineContract.created
+    ensures: machine.initial_status = queued and machine.queued_to_running = true and
+        machine.running_to_paused = true and machine.running_to_completed = true and
+        machine.running_to_failed = true and machine.completed_to_rolled_back = true and
+        machine.terminal_rejects_run = true and machine.invalid_transition_rejected = true
+}
+
+rule ImportJobValidatesAndCheckpointsExplicitly {
+    when: import_job: ImportJobContract.created
+    ensures: import_job.supports_json = true and import_job.supports_ndjson = true and
+        import_job.supports_csv = true and import_job.entity_target_required = true and
+        import_job.mapping_supported = true and import_job.validation_before_sink = true and
+        import_job.snapshot_bound = true and import_job.write_policy_enforced = true and
+        import_job.constraints_enforced = true and import_job.batch_sharding = true and
+        import_job.checkpoint_persisted = true and
+        import_job.source_change_fails_closed = true and
+        import_job.resume_continues_completed_batches = true and
+        import_job.idempotent_replay = true and
+        import_job.failure_pause_retains_checkpoint = true and
+        import_job.failure_rollback_calls_sink = true and
+        import_job.explicit_rollback_calls_sink = true and
+        import_job.cancel_rolls_back_sink = true and
+        import_job.lock_conflict_fails_closed = true and
+        import_job.crash_running_resume = true and import_job.audit_recorded = true
+}
+
+rule ExportJobReusesMaterializationExplicitly {
+    when: export_job: ExportJobContract.created
+    ensures: export_job.supports_json = true and export_job.supports_csv = true and
+        export_job.reuses_materialization_plan = true and export_job.reuses_file_export = true and
+        export_job.table_plan_rejected = true and export_job.rows_digest_bound = true and
+        export_job.idempotent_replay = true and
+        export_job.rollback_reuses_file_rollback = true and
+        export_job.failure_pause_retains_checkpoint = true and
+        export_job.failure_rollback_discards_checkpoint = true and
+        export_job.cancel_supported = true and export_job.audit_recorded = true
+}
+
+rule AsyncJobKeepsArchitectureBoundaries {
+    when: bounds: AsyncJobBoundary.created
+    ensures: bounds.explicit_only = true and bounds.no_implicit_ddl = true and
+        bounds.raw_sql_replay_absent = true and bounds.gateway_unchanged = true and
+        bounds.credentials_none = true
+}
+
+rule AsyncJobContractIsFailClosed {
+    when: contract: AsyncJobContract.created
+    ensures: contract.fail_closed = true and
+        contract.spec.kind = import_job or contract.spec.kind = export_job and
+        contract.state_machine.invalid_transition_rejected = true and
+        contract.import_job.validation_before_sink = true and
+        contract.import_job.checkpoint_persisted = true and
+        contract.import_job.source_change_fails_closed = true and
+        contract.export_job.reuses_file_export = true and
+        contract.export_job.rows_digest_bound = true and
+        contract.export_job.rollback_reuses_file_rollback = true and
+        contract.bounds.explicit_only = true and
+        contract.bounds.no_implicit_ddl = true
+}

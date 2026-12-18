@@ -1470,6 +1470,20 @@
     请求形状与全部错误/冲突/replay 路径）、`spec/search-engine-sync.allium` 与
     `tests/spec_search_engine_sync.rs`，更新 `SEMANTIC-YAML-SPEC.md §10.24/§10.28`
     与 `README.md`。
+  - 异步导入/导出任务：`dendro-ir` 新增 `import_export_job` 模块（job kind/status
+    状态机 + 显式 transition 表、spec 版本/kind-specific 校验、canonical
+    `async_job_spec_hash`、progress/receipt/audit 契约）与 `tests/import_export_job.rs`；
+    `dendro-semantic` 新增 `import_export_job.rs`：`FileAsyncJobStore`（原子
+    checkpoint/audit/lock、PID stale 恢复、checkpoint hash/digest/进度校验）、
+    JSON envelope/NDJSON/RFC4180 CSV 源解析、显式字段映射与必填/类型/值约束（复用
+    `ValueConstraintValidator`）/写字段与行策略校验、分片 `ImportBatchSink`（参考
+    `MemoryImportSink`）与 max_batches 暂停/断点续跑、源文件变更 fail-closed/崩溃
+    running 恢复/幂等 replay、Pause|Rollback 失败策略/显式 rollback/cancel/锁冲突；
+    导出任务复用 `execute_file_export`/`rollback_file_export`，绑定 materialization
+    plan id/hash 与 rows digest，支持 Pause/Rollback、resume、replay、rollback 与
+    cancel；新增 `spec/import-export-jobs.allium`、
+    `tests/spec_import_export_jobs.rs`、`dendro-semantic/tests/import_export_job.rs`，
+    更新 `SEMANTIC-YAML-SPEC.md §10.29` 与 `README.md`。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
