@@ -1037,6 +1037,19 @@ fn render_from(module: &Module, value: ValueId, dialect: Dialect) -> Result<Opti
             if let Some(alias) = attr_str(op, "alias") {
                 out.push_str(&format!(" AS {}", ident(alias, dialect)));
             }
+            if attr_bool(op, "cost.index.pushdown").unwrap_or(false) {
+                if let Some(index) = attr_str(op, "cost.index.name") {
+                    match dialect {
+                        Dialect::Sqlite => {
+                            out.push_str(&format!(" INDEXED BY {}", ident(index, dialect)));
+                        }
+                        Dialect::Mysql => {
+                            out.push_str(&format!(" USE INDEX ({})", ident(index, dialect)));
+                        }
+                        _ => {}
+                    }
+                }
+            }
             Ok(Some(out))
         }
         "std.join" => {

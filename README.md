@@ -160,7 +160,14 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
 - 独立 crate `dendro-semantic`：从配置目录严格编译 YAML/JSON 声明并生成内容寻址
   快照；校验逻辑 Type 内置/引用/环、表达式 op schema/引用作用域/粗类型/派生与
   Binding 表达式环，拒绝 raw SQL；`resolve_index_hints` 对齐物理索引 provenance
-  （逻辑 unique hint 不冒充物理强制约束）；`check_snapshot_compatibility` /
+  （逻辑 unique hint 不冒充物理强制约束，索引解析契约统一在 `dendro_ir::semantic`
+  并支持 rich `MetaProvider` 与 compact `TableDef` 回退）；lowering 的
+  `apply_index_selection` 以 `IndexHintProvenance` 驱动代价索引选择：提取 AND
+  等值/范围谓词前缀，仅允许 `physical_enforced` 候选，经 `CostModel` 比较
+  `index_scan_cost` 与全表 `scan_cost` 选最低成本索引并写入 `cost.index.*`
+  provenance，MySQL 下推 `USE INDEX`、SQLite 下推 `INDEXED BY`，PG/DuckDB 仅保留
+  IR 注解，逻辑/未验证/partial/表达式索引与 OR 谓词保守不下推；
+  `check_snapshot_compatibility` /
   `build_migration_plan` 提供 breaking-change 诊断与显式 upcast/migration 计划；
   `execute_migration` 显式执行逐 breaking step 的 `MigrationAction`（upcast/backfill/
   recompute/retire/version baseline/extension 字段回收与策略/物理/类型确认，结构化

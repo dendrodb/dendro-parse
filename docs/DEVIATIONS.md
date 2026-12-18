@@ -835,6 +835,23 @@
     `(SELECT COUNT(*) FROM hop0 JOIN hop1 ON ... WHERE root keys)`；新增
     `tests/multihop_join_aggregate.rs`、`spec/join-multihop.allium` 与
     `tests/spec_join_multihop.rs`。
+  - `IndexHintProvenance` 驱动的代价索引选择与下推：IR 新增
+    `src/semantic_index.rs`（`PhysicalIndexProvenance` 增加 `provenance`/
+    `allows_rewrite`，新增 `physical_unique_enforced` 等完整 `IndexHintProvenance`
+    解析，支持 `MetadataSnapshot` 与 `MetaProvider`；rich `RelationMetadata` 优先、
+    compact `TableDef.indexes` 回退）；`dendro-semantic` 改为兼容包装并导出
+    provider 入口；`dendro-parse` 新增 `apply_index_selection`（PG/MySQL/SQLite/OQL
+    调用点）：语义 scan 解析活跃快照 hints 后写入 `semantic.index_hints` JSON attr，
+    从 `std.filter` 提取 AND 合取等值/范围/`IN`/`BETWEEN` 谓词列，仅考虑
+    `allows_rewrite && valid && ready && !partial && expression_keys.is_empty()`
+    的 matched physical indexes，按 `CostModel::index_scan_cost`（NDV/histogram
+    选择率）与 `scan_cost` 比较选择最低成本索引（确定性 tie-break，不改善则不选），
+    写入 `cost.index.selected/name/relation/method/unique/primary/provenance/key.*/
+    prefix.*/candidates/selectivity/estimated_rows/estimated_cost/scan_cost/reason/
+    pushdown/pushdown_style`；emitter 对 MySQL 输出 `USE INDEX (idx)`、SQLite 输出
+    `INDEXED BY idx`，PG/DuckDB 保留 annotation；逻辑/未验证/partial/表达式索引与
+    OR 谓词 fail-closed 不下推；新增 `tests/index_selection.rs`、
+    `spec/index-selection.allium` 与 `tests/spec_index_selection.rs`。
   - 语义快照 breaking-change 显式 upcast/migration 执行器：
     `dendro-semantic/src/migration.rs` 提供 `MigrationAction`（`MigrationActionKind`
     对应既有 `MigrationStep.kind`）、`MigrationRecord`、`MigrationOutcome` 与
@@ -975,7 +992,10 @@
   baseline/policy review 执行、确定性输出/affected 计数/receipt 校验、兼容快照与
   缺失/重复/未知/错误 kind/非法表达式/null 校验 fail-closed、storage 激活 receipt
   门禁与审计 action）、`dendro-semantic/tests/semantic.rs`（meta store
-  `sync_snapshot_with_migration` 显式 receipt 激活与伪造 receipt 拒绝）；
+  `sync_snapshot_with_migration` 显式 receipt 激活与伪造 receipt 拒绝）、
+  `tests/index_selection.rs`（PG 代价选择/provenance/scan attrs、SQLite `INDEXED BY`
+  与 MySQL `USE INDEX` 下推、前缀/平局选择、逻辑/未验证/partial 索引与 OR 谓词
+  fail-closed、compact TableDef fallback）；
   `tests/view_collection_expansion.rs`（collection 展开、多列 join、chained LEFT JOIN、
   count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
   collection/Policy 复用与错误诊断）、`tests/composite_json_paths.rs`（复合多列/嵌套
@@ -989,7 +1009,8 @@
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
   `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
-  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.5 文件存储事务协议、§10.10
-  字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵、§10.13 RLS 显式部署
-  DDL 投影、§10.14 显式 upcast/migration 执行器与 §11 CLI）；
+  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.2 索引 provenance/代价选择
+  下推、§10.5 文件存储事务协议、§10.10 字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12
+  policy 审计矩阵、§10.13 RLS 显式部署 DDL 投影、§10.14 显式 upcast/migration
+  执行器与 §11 CLI）；
   ID/字段名上限收敛为 128 与 meta schema `VARCHAR(128)` 对齐。

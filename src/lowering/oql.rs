@@ -17,7 +17,8 @@ use super::channel::{
     expr_type, put_bool, put_len, put_str, put_strings, Attrs, IrLowerer,
 };
 use super::semantic::{
-    apply_cost_aware_rewrites, apply_semantic_field_maps, resolve_semantic_scan,
+    apply_cost_aware_rewrites, apply_index_selection, apply_semantic_field_maps,
+    resolve_semantic_scan,
 };
 
 /// Result of lowering one OQL statement to verified `dendro-ir` SSA.
@@ -1131,6 +1132,7 @@ fn lower_query(
     }
 
     apply_semantic_field_maps(&mut ir.module, context, output_dialect)?;
+    apply_index_selection(&mut ir.module, context, output_dialect)?;
     apply_cost_aware_rewrites(&mut ir.module)?;
     let (module, root) = ir.finish(input)?;
     Ok(ParsedOql {

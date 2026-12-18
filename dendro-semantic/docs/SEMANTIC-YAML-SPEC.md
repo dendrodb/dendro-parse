@@ -655,7 +655,32 @@ load .yaml/.yml/.json (sorted)
   definition 及 relation `sources`（物理 provenance）；
 - `physical_unique_enforced` 仅在存在 valid+ready、非 partial、无表达式键且键列恰好等于
   hint 物理列的物理 unique/primary 索引时为 true；逻辑 `unique: true` hint 永远不伪装
-  为物理强制约束；声明 unique 但未物理强制时写入 issue。
+  为物理强制约束；声明 unique 但未物理强制时写入 issue；
+- 契约类型与解析逻辑统一位于 `dendro_ir::semantic`（`PhysicalIndexProvenance` 增加
+  `provenance: ConstraintProvenance` 与 `allows_rewrite: Boolean`）；`
+  resolve_index_hints_from_provider`/`resolve_entity_index_hints_from_provider` 优先读取
+  `MetaProvider::relation_metadata` 的 rich `RelationMetadata`（保留 valid/ready/
+  partial/expression/origin），不可得时回退 compact `TableDef.indexes` 并按
+  `IndexDef.provenance` 分类；`dendro-semantic` 保留兼容包装与 rich snapshot 入口。
+- **代价选择与下推（`apply_index_selection`）**：语义 scan 经上述 provenance 解析后：
+  - 将完整 `IndexHintProvenance[]` JSON 写入 `std.scan` 的 `semantic.index_hints` 属性
+    （及 `semantic.index_hint_len`）；
+  - 从 `std.filter` 谓词树提取该 scan 的 AND 合取条件（`std.compare` 等值/范围、
+    `std.in_list` 等值、`std.between` 范围，带常量整数边界时交给 `CostModel::
+    range_selectivity` 与 `TableStats` NDV/histogram；OR/否定/未知形态保守忽略）；
+  - 仅从 `matched_indexes` 中 `allows_rewrite=true && valid && ready && !partial &&
+    expression_keys.is_empty()` 的物理强制索引作为候选，要求索引键列前缀与谓词列匹配
+    （等值列可继续向后，范围列结束前缀）；用 `dendro_ir::cost::CostModel` 的
+    `index_scan_cost(rows, selectivity)` 与 `scan_cost(rows)` 比较，选择总成本最低者
+    （并列按索引名确定性排序；不优于全表扫描则不选）；
+  - 选中时在 `std.scan` 写入 `cost.index.selected=true`、`name`、`relation`、`method`、
+    `unique`/`primary`、`provenance=physical_enforced`、`key_len/key.{i}`、
+    `prefix_len/prefix.{i}`、`candidates`、`selectivity`、`estimated_rows`、
+    `estimated_cost`、`scan_cost`、`reason=lowest_cost` 及 `pushdown`/`pushdown_style`；
+  - 下推：MySQL 发射 `USE INDEX (<index>)`，SQLite 发射 `INDEXED BY <index>`；PostgreSQL
+    与 DuckDB 仅保留 IR 注解（无索引 hint 语法）；逻辑/未验证/partial/表达式索引绝不
+    触发选择或 SQL 下推；`parse_to_ssa` 与 `parse_oql_to_ssa` 共用同 pass；测试见
+    `tests/index_selection.rs`、`spec/index-selection.allium`。
 
 ### 10.3 View `count/collection` 集合聚合
 
@@ -1073,7 +1098,6 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 - 更复杂多对多关系结果的去重/聚合语义与大结果集下推优化（当前已支持多跳 Binding
   join 链、嵌套 aggregate collection 多跳 correlated count 与 View 多跳 LEFT JOIN
   展开）；
-- 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前
   仓库提供无 driver 的文件存储适配与共享 `dendro-cli`）；
 - 将本规范纳入 JSON Schema/自动化对齐检查。

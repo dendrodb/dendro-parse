@@ -37,7 +37,8 @@ pub use compile::compile_directory;
 pub use dml::{DmlExecutionResult, SemanticDmlExecutor};
 pub use draft::{CommittedAggregateRecord, DraftManager};
 pub use index_hints::{
-    resolve_index_hints, IndexHintProvenance, PhysicalIndexProvenance,
+    resolve_entity_index_hints_from_provider, resolve_index_hints,
+    resolve_index_hints_from_provider, IndexHintProvenance, PhysicalIndexProvenance,
 };
 pub use masking::{apply_mask_value, apply_read_masks, mask_for_policies};
 pub use error::{SemanticError, SemanticResult};

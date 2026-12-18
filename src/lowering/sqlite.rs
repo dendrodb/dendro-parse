@@ -62,7 +62,8 @@ use crate::dialect::slt::ast::{
 };
 use super::channel::{binary_std_op, Dialect};
 use super::semantic::{
-    apply_cost_aware_rewrites, apply_semantic_field_maps, copy_native_rls_attrs,
+    apply_cost_aware_rewrites, apply_index_selection, apply_semantic_field_maps,
+    copy_native_rls_attrs,
     dml_row_policy_filter, dml_write_field, resolve_scan, ResolvedScan,
 };
 use super::trivia::attach_comments;
@@ -181,6 +182,7 @@ pub(crate) fn lower_sqlite(
     let root = lower_select(&mut module, block, select, context, target_dialect)?;
     let root = wrap_root_comments(&mut module, block, sql, &comments, root)?;
     apply_semantic_field_maps(&mut module, context, target_dialect)?;
+    apply_index_selection(&mut module, context, target_dialect)?;
     apply_cost_aware_rewrites(&mut module)?;
     module.add_op(
         block,
@@ -350,6 +352,7 @@ fn finish_sqlite_dml(
     target_dialect: Dialect,
 ) -> Result<(Module, ValueId), String> {
     apply_semantic_field_maps(&mut module, context, target_dialect)?;
+    apply_index_selection(&mut module, context, target_dialect)?;
     apply_cost_aware_rewrites(&mut module)?;
     module.add_op(
         block,

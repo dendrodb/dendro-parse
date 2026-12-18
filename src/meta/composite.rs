@@ -9,8 +9,8 @@
 use std::sync::Arc;
 
 use dendro_ir::meta::{
-    CheckDef, ExtFieldBinding, InMemoryCatalog, MetaProvider, MetaResult, TableDef, TableName,
-    ValueType,
+    CheckDef, ExtFieldBinding, InMemoryCatalog, MetaProvider, MetaResult, RelationMetadata,
+    TableDef, TableName, ValueType,
 };
 
 /// 组合 provider。
@@ -103,6 +103,13 @@ impl MetaProvider for CompositeCatalog {
             Some(f) => Ok(Some(f)),
             None => self.overlay.function(name),
         }
+    }
+
+    fn relation_metadata(
+        &self,
+        name: &TableName,
+    ) -> MetaResult<Option<std::sync::Arc<RelationMetadata>>> {
+        self.base.relation_metadata(name)
     }
 }
 

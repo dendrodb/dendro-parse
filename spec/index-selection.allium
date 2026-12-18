@@ -1,0 +1,95 @@
+-- allium: 3
+-- index-selection.allium
+--
+-- Contract for IndexHintProvenance-driven cost-based index selection and
+-- dialect pushdown in query lowering.
+
+value IndexPredicateKind { kind: equality | range }
+
+value IndexPushdownStyle { kind: use_index | indexed_by | annotation_only }
+
+entity IndexPredicateContract {
+    column: String
+    kind: IndexPredicateKind
+    has_lower: Boolean
+    has_upper: Boolean
+}
+
+entity IndexCandidateContract {
+    name: String
+    relation: String
+    method: String
+    provenance: String
+    allows_rewrite: Boolean
+    valid: Boolean
+    ready: Boolean
+    key_columns: List<String>
+    prefix_length: Integer
+}
+
+entity IndexSelectionContract {
+    entity_id: String
+    table: String
+    dialect: String
+    predicate_count: Integer
+    candidate_count: Integer
+    selected: Boolean
+    selected_index: String?
+    selected_prefix: Integer
+    best_cost_milli: Integer
+    scan_cost_milli: Integer
+    pushdown: Boolean
+    pushdown_style: IndexPushdownStyle?
+}
+
+rule IndexPredicateCarriesColumnAndShape {
+    when: predicate: IndexPredicateContract.created
+    ensures: predicate.column != "" and
+        (predicate.kind = equality or predicate.kind = range) and
+        (predicate.has_lower = true or predicate.has_lower = false) and
+        (predicate.has_upper = true or predicate.has_upper = false)
+}
+
+rule IndexCandidateRewriteGateRequiresPhysicalProvenance {
+    when: candidate: IndexCandidateContract.created
+    ensures: candidate.name != "" and candidate.relation != "" and
+        candidate.method != "" and candidate.provenance != "" and
+        (candidate.allows_rewrite = true or candidate.allows_rewrite = false) and
+        (candidate.valid = true or candidate.valid = false) and
+        (candidate.ready = true or candidate.ready = false) and
+        candidate.key_columns.count >= 0 and candidate.prefix_length >= 0 and
+        (candidate.allows_rewrite = true implies
+            (candidate.provenance = "physical_enforced" and
+             candidate.valid = true and candidate.ready = true))
+}
+
+rule IndexSelectionRequiresMatchingPhysicalCandidate {
+    when: selection: IndexSelectionContract.created
+    ensures: selection.entity_id != "" and selection.table != "" and
+        selection.dialect != "" and selection.predicate_count >= 0 and
+        selection.candidate_count >= 0 and
+        (selection.selected = true or selection.selected = false) and
+        selection.selected_prefix >= 0 and selection.best_cost_milli >= 0 and
+        selection.scan_cost_milli >= 0 and
+        (selection.pushdown = true or selection.pushdown = false) and
+        (selection.selected = true implies
+            (selection.candidate_count >= 1 and selection.selected_index != null and
+             selection.selected_index != "" and selection.selected_prefix >= 1 and
+             selection.best_cost_milli <= selection.scan_cost_milli)) and
+        (selection.selected = false implies selection.selected_prefix = 0)
+}
+
+rule IndexPushdownOnlyForNativeHintDialects {
+    when: selection: IndexSelectionContract.created
+    ensures: selection.pushdown = false or
+        ((selection.dialect = "mysql" or selection.dialect = "sqlite") and
+         selection.pushdown_style != null and
+         (selection.pushdown_style = use_index or selection.pushdown_style = indexed_by))
+}
+
+rule SelectedIndexAlwaysCarriesPushdownDecision {
+    when: selection: IndexSelectionContract.created
+    ensures: selection.selected = false or
+        (selection.dialect = "mysql" or selection.dialect = "sqlite" or
+         selection.dialect = "pg" or selection.dialect = "duckdb")
+}

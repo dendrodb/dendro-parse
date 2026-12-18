@@ -14,12 +14,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dendro_ir::channel::Dialect;
-use dendro_ir::meta::TableName;
+use dendro_ir::cost::CostModel;
+use dendro_ir::meta::{TableName, TableStats};
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::semantic::{
-    decide_inner_join_swap, parse_json_path, resolve_policy_rls_lane, FieldMaskApplication,
-    FieldMaskDef, PolicyDef, PolicyEffect, ResolvedCollectionHop, ResolvedCompositeMember,
-    ResolvedSemanticRelation, ResolvedSemanticStatistics, RlsLane, SemanticObjectKind,
+    decide_inner_join_swap, parse_json_path, resolve_entity_index_hints_from_provider,
+    resolve_policy_rls_lane, rewrite_safe_indexes, FieldMaskApplication, FieldMaskDef,
+    PhysicalIndexProvenance, PolicyDef, PolicyEffect, ResolvedCollectionHop,
+    ResolvedCompositeMember, ResolvedSemanticRelation, ResolvedSemanticStatistics, RlsLane,
+    SemanticObjectKind,
 };
 use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueDef, ValueId};
 use serde_json::Value;
@@ -3279,6 +3282,580 @@ fn apply_projection_masks(module: &mut Module, scans: &[SemanticScanMap]) -> Res
                 &format!("semantic.mask.{index}.kind"),
                 application.kind.clone(),
             );
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 索引提示 provenance 驱动的代价选择与下推
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IndexPredicate {
+    Equality,
+    Range {
+        lower: Option<i64>,
+        upper: Option<i64>,
+    },
+}
+
+fn index_value_op<'a>(module: &'a Module, value: ValueId) -> Option<&'a Operation> {
+    let def = module.values.get(value.0 as usize)?.def;
+    let ValueDef::Op { op, .. } = def else {
+        return None;
+    };
+    module.ops.get(op.0 as usize)
+}
+
+fn index_literal_int(module: &Module, value: ValueId) -> Option<i64> {
+    let op = index_value_op(module, value)?;
+    match op.name.as_str() {
+        "std.literal" => {
+            let kind = attr_str(op, "kind").unwrap_or("");
+            if !matches!(kind, "int" | "integer") {
+                return None;
+            }
+            attr_str(op, "value")?.parse::<i64>().ok()
+        }
+        "std.neg" => index_literal_int(module, *op.operands.first()?).and_then(|v| v.checked_neg()),
+        "std.pos" => index_literal_int(module, *op.operands.first()?),
+        _ => None,
+    }
+}
+
+fn index_expr_has_field(module: &Module, value: ValueId, depth: usize) -> bool {
+    if depth > 64 {
+        return true;
+    }
+    let Some(op) = index_value_op(module, value) else {
+        return false;
+    };
+    if op.name == "std.field" {
+        return true;
+    }
+    op.operands
+        .iter()
+        .any(|operand| index_expr_has_field(module, *operand, depth + 1))
+}
+
+fn index_field_column_for_scan(
+    module: &Module,
+    value: ValueId,
+    scan_value: Option<ValueId>,
+    qualifiers: &BTreeSet<String>,
+) -> Option<String> {
+    let op = index_value_op(module, value)?;
+    if op.name != "std.field" {
+        return None;
+    }
+    let parts = field_parts(op);
+    let column = if let Some(last) = parts.last() {
+        last.clone()
+    } else {
+        attr_str(op, "name")?.to_string()
+    };
+    if column.trim().is_empty() {
+        return None;
+    }
+    let qualifier_match = parts.len() >= 2
+        && parts[..parts.len() - 1]
+            .iter()
+            .any(|part| qualifiers.contains(&part.to_ascii_lowercase()));
+    let operand_match = scan_value.is_some_and(|scan| op.operands.first().copied() == Some(scan));
+    (qualifier_match || operand_match).then_some(column)
+}
+
+fn merge_index_predicate(existing: Option<IndexPredicate>, incoming: IndexPredicate) -> IndexPredicate {
+    let Some(existing) = existing else {
+        return incoming;
+    };
+    match (existing, incoming) {
+        (IndexPredicate::Equality, _) | (_, IndexPredicate::Equality) => {
+            IndexPredicate::Equality
+        }
+        (
+            IndexPredicate::Range {
+                lower: left_lower,
+                upper: left_upper,
+            },
+            IndexPredicate::Range {
+                lower: right_lower,
+                upper: right_upper,
+            },
+        ) => {
+            let lower = match (left_lower, right_lower) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (Some(a), None) | (None, Some(a)) => Some(a),
+                (None, None) => None,
+            };
+            let upper = match (left_upper, right_upper) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) | (None, Some(a)) => Some(a),
+                (None, None) => None,
+            };
+            IndexPredicate::Range { lower, upper }
+        }
+    }
+}
+
+fn add_index_predicate(
+    predicates: &mut BTreeMap<String, IndexPredicate>,
+    column: &str,
+    incoming: IndexPredicate,
+) {
+    let key = column.to_ascii_lowercase();
+    let merged = merge_index_predicate(predicates.get(&key).copied(), incoming);
+    predicates.insert(key, merged);
+}
+
+fn add_compare_index_predicate(
+    predicates: &mut BTreeMap<String, IndexPredicate>,
+    column: &str,
+    operator: &str,
+    constant: ValueId,
+    module: &Module,
+    field_on_right: bool,
+) {
+    match operator {
+        "=" => add_index_predicate(predicates, column, IndexPredicate::Equality),
+        "<" | "<=" | ">" | ">=" => {
+            let bound = index_literal_int(module, constant);
+            let mut lower = None;
+            let mut upper = None;
+            match (operator, field_on_right) {
+                ("<", false) | (">", true) => upper = bound,
+                ("<=", false) | (">=", true) => upper = bound,
+                (">", false) | ("<", true) => lower = bound,
+                (">=", false) | ("<=", true) => lower = bound,
+                _ => {}
+            }
+            add_index_predicate(predicates, column, IndexPredicate::Range { lower, upper });
+        }
+        _ => {}
+    }
+}
+
+fn collect_index_predicates(
+    module: &Module,
+    value: ValueId,
+    scan_value: Option<ValueId>,
+    qualifiers: &BTreeSet<String>,
+    predicates: &mut BTreeMap<String, IndexPredicate>,
+    depth: usize,
+) {
+    if depth > 64 {
+        return;
+    }
+    let Some(op) = index_value_op(module, value) else {
+        return;
+    };
+    match op.name.as_str() {
+        "std.logic" => {
+            if attr_str(op, "op")
+                .map(|operator| operator.eq_ignore_ascii_case("AND"))
+                .unwrap_or(false)
+            {
+                for operand in &op.operands {
+                    collect_index_predicates(
+                        module,
+                        *operand,
+                        scan_value,
+                        qualifiers,
+                        predicates,
+                        depth + 1,
+                    );
+                }
+            }
+        }
+        "std.compare" => {
+            if op.operands.len() != 2 {
+                return;
+            }
+            let operator = attr_str(op, "op").unwrap_or("");
+            let left = index_field_column_for_scan(
+                module,
+                op.operands[0],
+                scan_value,
+                qualifiers,
+            );
+            let right = index_field_column_for_scan(
+                module,
+                op.operands[1],
+                scan_value,
+                qualifiers,
+            );
+            match (left, right) {
+                (Some(column), None)
+                    if !index_expr_has_field(module, op.operands[1], 0) =>
+                {
+                    add_compare_index_predicate(
+                        predicates,
+                        &column,
+                        operator,
+                        op.operands[1],
+                        module,
+                        false,
+                    );
+                }
+                (None, Some(column))
+                    if !index_expr_has_field(module, op.operands[0], 0) =>
+                {
+                    add_compare_index_predicate(
+                        predicates,
+                        &column,
+                        operator,
+                        op.operands[0],
+                        module,
+                        true,
+                    );
+                }
+                _ => {}
+            }
+        }
+        "std.in_list" => {
+            if attr_bool(op, "negated").unwrap_or(false) || op.operands.len() < 2 {
+                return;
+            }
+            if let Some(column) = index_field_column_for_scan(
+                module,
+                op.operands[0],
+                scan_value,
+                qualifiers,
+            ) {
+                if op.operands[1..]
+                    .iter()
+                    .all(|value| !index_expr_has_field(module, *value, 0))
+                {
+                    add_index_predicate(predicates, &column, IndexPredicate::Equality);
+                }
+            }
+        }
+        "std.between" => {
+            if attr_bool(op, "negated").unwrap_or(false) || op.operands.len() != 3 {
+                return;
+            }
+            if let Some(column) = index_field_column_for_scan(
+                module,
+                op.operands[0],
+                scan_value,
+                qualifiers,
+            ) {
+                if !index_expr_has_field(module, op.operands[1], 0)
+                    && !index_expr_has_field(module, op.operands[2], 0)
+                {
+                    let lower = index_literal_int(module, op.operands[1]);
+                    let upper = index_literal_int(module, op.operands[2]);
+                    add_index_predicate(
+                        predicates,
+                        &column,
+                        IndexPredicate::Range { lower, upper },
+                    );
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn table_name_from_attr(table: &str) -> TableName {
+    match table.split_once('.') {
+        Some((schema, name)) if !schema.is_empty() && !name.is_empty() => {
+            TableName::qualified(schema.to_string(), name.to_string())
+        }
+        _ => TableName::simple(table.to_string()),
+    }
+}
+
+struct SelectedIndex {
+    index: PhysicalIndexProvenance,
+    prefix_columns: Vec<String>,
+    selectivity: f64,
+    estimated_rows: f64,
+    cost: f64,
+}
+
+fn evaluate_index_candidate(
+    index: &PhysicalIndexProvenance,
+    predicates: &BTreeMap<String, IndexPredicate>,
+    model: &CostModel,
+    table_key: &str,
+    table_stats: Option<&TableStats>,
+    rows: f64,
+) -> Option<SelectedIndex> {
+    if index.key_columns.is_empty() {
+        return None;
+    }
+    let mut prefix_columns = Vec::new();
+    let mut selectivity = 1.0f64;
+    for column in &index.key_columns {
+        let Some(predicate) = predicates.get(&column.to_ascii_lowercase()) else {
+            break;
+        };
+        match predicate {
+            IndexPredicate::Equality => {
+                let eq = model.equality_selectivity(table_key, column);
+                selectivity *= eq;
+                prefix_columns.push(column.clone());
+            }
+            IndexPredicate::Range { lower, upper } => {
+                let has_bounds = lower.is_some() || upper.is_some();
+                let has_column_stats = table_stats
+                    .and_then(|stats| stats.columns.get(column))
+                    .is_some();
+                let range = if has_bounds && has_column_stats {
+                    model.range_selectivity(table_key, column, *lower, *upper)
+                } else {
+                    0.33
+                };
+                selectivity *= range;
+                prefix_columns.push(column.clone());
+                break;
+            }
+        }
+    }
+    if prefix_columns.is_empty() {
+        return None;
+    }
+    let selectivity = selectivity.clamp(0.0, 1.0);
+    let cost = model.index_scan_cost(rows, selectivity).total();
+    let scan_cost = model.scan_cost(rows).total();
+    if !(cost < scan_cost) {
+        return None;
+    }
+    let estimated_rows = (rows * selectivity).max(0.0);
+    Some(SelectedIndex {
+        index: index.clone(),
+        prefix_columns,
+        selectivity,
+        estimated_rows,
+        cost,
+    })
+}
+
+fn attach_index_selection_attrs(
+    attrs: &mut BTreeMap<String, Attr>,
+    selected: &SelectedIndex,
+    candidate_count: usize,
+    scan_cost: f64,
+    dialect: Dialect,
+) {
+    put_bool(attrs, "cost.index.selected", true);
+    put_str(attrs, "cost.index.name", &selected.index.name);
+    put_str(attrs, "cost.index.relation", &selected.index.relation);
+    put_str(attrs, "cost.index.method", &selected.index.method);
+    put_bool(attrs, "cost.index.unique", selected.index.unique);
+    put_bool(attrs, "cost.index.primary", selected.index.primary);
+    put_str(attrs, "cost.index.provenance", "physical_enforced");
+    put_len(attrs, "cost.index.key_len", selected.index.key_columns.len());
+    for (index, column) in selected.index.key_columns.iter().enumerate() {
+        put_str(attrs, &format!("cost.index.key.{index}"), column);
+    }
+    put_len(
+        attrs,
+        "cost.index.prefix_len",
+        selected.prefix_columns.len(),
+    );
+    for (index, column) in selected.prefix_columns.iter().enumerate() {
+        put_str(attrs, &format!("cost.index.prefix.{index}"), column);
+    }
+    put_len(attrs, "cost.index.candidates", candidate_count);
+    put_str(
+        attrs,
+        "cost.index.selectivity",
+        format!("{:.6}", selected.selectivity),
+    );
+    put_str(
+        attrs,
+        "cost.index.estimated_cost",
+        format!("{:.6}", selected.cost),
+    );
+    put_str(attrs, "cost.index.scan_cost", format!("{:.6}", scan_cost));
+    let estimated_rows = selected
+        .estimated_rows
+        .round()
+        .clamp(0.0, i64::MAX as f64) as i64;
+    attrs.insert(
+        "cost.index.estimated_rows".to_string(),
+        Attr::Int(estimated_rows),
+    );
+    put_str(attrs, "cost.index.reason", "lowest_cost");
+    let pushdown = matches!(dialect, Dialect::Mysql | Dialect::Sqlite);
+    put_bool(attrs, "cost.index.pushdown", pushdown);
+    if pushdown {
+        put_str(
+            attrs,
+            "cost.index.pushdown_style",
+            match dialect {
+                Dialect::Mysql => "use_index",
+                Dialect::Sqlite => "indexed_by",
+                _ => "annotation_only",
+            },
+        );
+    }
+}
+
+/// Resolve semantic index-hint provenance for each semantic scan, select the
+/// lowest-cost physically enforced index whose leading columns match the
+/// query's equality/range predicates, and record deterministic `cost.index.*`
+/// provenance.  Logical/unverified indexes never drive selection or SQL
+/// pushdown; MySQL/SQLite additionally push the chosen index name into SQL
+/// (`USE INDEX` / `INDEXED BY`), PostgreSQL/DuckDB keep the IR annotation.
+pub(crate) fn apply_index_selection(
+    module: &mut Module,
+    context: Option<&RewriteContext<'_>>,
+    dialect: Dialect,
+) -> Result<(), String> {
+    let Some(context) = context else {
+        return Ok(());
+    };
+    let Some(provider) = context.semantic else {
+        return Ok(());
+    };
+    let snapshot = provider
+        .active_snapshot()
+        .map_err(|error| format!("index selection semantic snapshot: {}", error.message))?;
+    let Some(snapshot) = snapshot else {
+        return Ok(());
+    };
+    let scans = collect_semantic_scans(module)?;
+    if scans.is_empty() {
+        return Ok(());
+    }
+    let mut updates: Vec<(usize, BTreeMap<String, Attr>)> = Vec::new();
+    for scan in &scans {
+        let entity_id = scan
+            .object_id
+            .strip_prefix("entity:")
+            .unwrap_or(scan.object_id.as_str());
+        if !snapshot.entities.contains_key(entity_id) {
+            continue;
+        }
+        let hints = resolve_entity_index_hints_from_provider(
+            &snapshot,
+            entity_id,
+            dialect,
+            context.meta,
+        )
+        .map_err(|error| {
+            format!(
+                "index hint resolution for entity `{}`: {}",
+                entity_id, error.message
+            )
+        })?;
+        if hints.is_empty() {
+            continue;
+        }
+        let mut attrs = BTreeMap::new();
+        let hints_json = serde_json::to_string(&hints)
+            .map_err(|error| format!("encode index hint provenance: {error}"))?;
+        put_str(&mut attrs, "semantic.index_hints", hints_json);
+        put_len(&mut attrs, "semantic.index_hint_len", hints.len());
+
+        let scan_op = &module.ops[scan.scan_op_index];
+        let table = attr_str(scan_op, "table")
+            .unwrap_or(scan.physical_relation.as_str())
+            .to_string();
+        let scan_value = scan_op.results.first().copied();
+        let mut qualifiers: BTreeSet<String> = scan
+            .qualifiers
+            .iter()
+            .map(|qualifier| qualifier.to_ascii_lowercase())
+            .collect();
+        qualifiers.insert(table.to_ascii_lowercase());
+        if let Some((_, bare)) = table.rsplit_once('.') {
+            qualifiers.insert(bare.to_ascii_lowercase());
+        }
+        let mut predicates = BTreeMap::new();
+        for op in &module.ops {
+            if op.name == "std.filter" && op.operands.len() >= 2 {
+                collect_index_predicates(
+                    module,
+                    op.operands[1],
+                    scan_value,
+                    &qualifiers,
+                    &mut predicates,
+                    0,
+                );
+            }
+        }
+        if predicates.is_empty() {
+            updates.push((scan.scan_op_index, attrs));
+            continue;
+        }
+
+        let candidates = rewrite_safe_indexes(&hints);
+        if candidates.is_empty() {
+            updates.push((scan.scan_op_index, attrs));
+            continue;
+        }
+        let table_name = table_name_from_attr(&table);
+        let table_stats = context
+            .meta
+            .stats(&table_name)
+            .map_err(|error| format!("index selection statistics for `{table}`: {error}"))?;
+        let rows = table_stats
+            .as_ref()
+            .map(|stats| stats.rows as f64)
+            .filter(|rows| *rows > 0.0)
+            .or_else(|| {
+                let usable = matches!(
+                    scan_op.attrs.get("semantic.stats.usable"),
+                    Some(Attr::Bool(true))
+                );
+                let stale = matches!(
+                    scan_op.attrs.get("semantic.stats.stale"),
+                    Some(Attr::Bool(true))
+                );
+                (usable && !stale)
+                    .then(|| attr_u64(scan_op, "semantic.stats.rows").map(|rows| rows as f64))
+                    .flatten()
+            })
+            .unwrap_or(1000.0);
+        let model = if let Some(stats) = &table_stats {
+            CostModel::new().with_table(table.clone(), stats.clone())
+        } else {
+            CostModel::new()
+        };
+        let scan_cost = model.scan_cost(rows).total();
+        let mut best: Option<SelectedIndex> = None;
+        for candidate in &candidates {
+            let Some(selected) = evaluate_index_candidate(
+                candidate,
+                &predicates,
+                &model,
+                &table,
+                table_stats.as_ref(),
+                rows,
+            ) else {
+                continue;
+            };
+            let better = match &best {
+                None => true,
+                Some(current) => {
+                    let ordering = selected.cost.total_cmp(&current.cost);
+                    ordering.is_lt()
+                        || (ordering.is_eq() && selected.index.name < current.index.name)
+                }
+            };
+            if better {
+                best = Some(selected);
+            }
+        }
+        if let Some(selected) = best {
+            attach_index_selection_attrs(
+                &mut attrs,
+                &selected,
+                candidates.len(),
+                scan_cost,
+                dialect,
+            );
+        }
+        updates.push((scan.scan_op_index, attrs));
+    }
+    for (op_index, attrs) in updates {
+        if let Some(op) = module.ops.get_mut(op_index) {
+            op.attrs.extend(attrs);
         }
     }
     Ok(())
