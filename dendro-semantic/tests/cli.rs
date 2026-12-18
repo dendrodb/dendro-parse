@@ -743,3 +743,74 @@ fn cli_materialize_and_export_plan_are_diagnostic_only() {
     assert!(!out.status.success());
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_api_projection_emits_openapi_ui_and_neutral_json() {
+    let dir = temp_dir("api_projection");
+    fixture(&dir);
+    let out = std::process::Command::new(bin())
+        .args([
+            "api-projection",
+            dir.to_str().unwrap(),
+            "--route-prefix",
+            "/v1",
+            "--locale",
+            "en",
+            "--openapi",
+        ])
+        .output()
+        .expect("run api-projection openapi");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let openapi: serde_json::Value = serde_json::from_slice(&out.stdout).expect("openapi json");
+    assert_eq!(openapi["openapi"], "3.1.0");
+    assert!(openapi["paths"]["/v1/entities/sales.order"]["get"].is_object());
+    assert_eq!(
+        openapi["paths"]["/v1/entities/sales.order"]["get"]["operationId"],
+        "list_entity_sales_order"
+    );
+
+    let out = std::process::Command::new(bin())
+        .args(["api-projection", dir.to_str().unwrap(), "--ui"])
+        .output()
+        .expect("run api-projection ui");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ui: serde_json::Value = serde_json::from_slice(&out.stdout).expect("ui json");
+    assert_eq!(ui["version"], "dendro.ui-metadata/v1");
+    assert_eq!(ui["resources"].as_array().unwrap().len(), 1);
+
+    let out = std::process::Command::new(bin())
+        .args(["api-projection", dir.to_str().unwrap(), "--json"])
+        .output()
+        .expect("run api-projection json");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let projection: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("projection json");
+    assert_eq!(projection["projection_version"], "dendro.api-projection/v1");
+    assert_eq!(projection["resources"][0]["object_id"], "entity:sales.order");
+    assert!(projection["projection_hash"].as_str().unwrap().len() == 64);
+
+    let out = std::process::Command::new(bin())
+        .args([
+            "api-projection",
+            dir.to_str().unwrap(),
+            "--openapi",
+            "--ui",
+        ])
+        .output()
+        .expect("run conflicting flags");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("mutually exclusive"));
+    let _ = fs::remove_dir_all(dir);
+}

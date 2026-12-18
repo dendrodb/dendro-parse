@@ -8,12 +8,14 @@
 use std::fs;
 use std::path::PathBuf;
 
+use dendro_ir::api_projection::ApiProjectionOptions;
 use dendro_ir::channel::Dialect;
 use crate::{
-    build_migration_plan, build_policy_audit_matrix, build_publish_plan,
+    build_api_projection, build_migration_plan, build_policy_audit_matrix, build_publish_plan,
     check_snapshot_compatibility, compile_directory, declaration_json_schema,
     ensure_schema_statements, execute_migration, parse_materialization_target,
-    plan_materialization, snapshot_json_schema, ChangeSeverity, MaterializationFormat,
+    plan_materialization, render_openapi_json, render_ui_metadata_json, snapshot_json_schema,
+    ChangeSeverity, MaterializationFormat,
     MaterializationRefreshPolicy, MaterializationRequest, MigrationAction, MigrationRecord,
     NativeRlsAttestation, SemanticError, SemanticStorageAdapter,
 };
@@ -37,6 +39,8 @@ fn usage(program: &str) -> String {
   {program} export-plan <dir> <target> [--format json|csv]
                  [--fields a,b] [--roles a,b] [--refresh manual|snapshot]
                  [--scope S] [--dialect pg|mysql|sqlite|duckdb] [--json]
+  {program} api-projection <dir> [--scope S] [--locale L] [--route-prefix P]
+                 [--openapi | --ui | --json]
   {program} sync <dir> --store <dir> [--scope S] [--activate]
                  [--activated-at TS] [--json]
   {program} active --store <dir> [--scope S] [--json]
@@ -73,6 +77,10 @@ struct Options {
     materialization_format: Option<String>,
     materialization_refresh: Option<String>,
     materialization_relation: Option<String>,
+    locale: Option<String>,
+    route_prefix: Option<String>,
+    api_openapi: bool,
+    api_ui: bool,
 }
 
 impl Default for Options {
@@ -98,6 +106,10 @@ impl Default for Options {
             materialization_format: None,
             materialization_refresh: None,
             materialization_relation: None,
+            locale: None,
+            route_prefix: None,
+            api_openapi: false,
+            api_ui: false,
         }
     }
 }
@@ -227,6 +239,24 @@ fn parse_options(program: &str, args: &[String]) -> Result<Options, String> {
                         .clone(),
                 );
             }
+            "--locale" => {
+                index += 1;
+                options.locale = Some(
+                    args.get(index)
+                        .ok_or_else(|| "--locale needs a value".to_string())?
+                        .clone(),
+                );
+            }
+            "--route-prefix" => {
+                index += 1;
+                options.route_prefix = Some(
+                    args.get(index)
+                        .ok_or_else(|| "--route-prefix needs a value".to_string())?
+                        .clone(),
+                );
+            }
+            "--openapi" => options.api_openapi = true,
+            "--ui" => options.api_ui = true,
             "help" | "-h" | "--help" => return Err(usage(program)),
             other if other.starts_with('-') => {
                 return Err(format!("unknown option `{other}`\n{}", usage(program)))
@@ -711,6 +741,53 @@ pub fn run(program: &str, args: &[String]) -> Result<(), String> {
                     plan.row_policies.len(),
                     plan.audit.policy_ids.len(),
                     plan.audit.mask_policy_ids.len()
+                );
+            }
+            Ok(())
+        }
+        "api-projection" => {
+            if options.api_openapi && options.api_ui {
+                return Err("--openapi and --ui are mutually exclusive".to_string());
+            }
+            if (options.api_openapi || options.api_ui) && options.json {
+                return Err("--json cannot be combined with --openapi or --ui".to_string());
+            }
+            let snapshot = compile(program, &options)?;
+            let projection_options = ApiProjectionOptions {
+                locale: options
+                    .locale
+                    .clone()
+                    .unwrap_or_else(|| "en".to_string()),
+                route_prefix: options
+                    .route_prefix
+                    .clone()
+                    .unwrap_or_else(|| "/api".to_string()),
+            };
+            let projection = build_api_projection(&snapshot, &projection_options)
+                .map_err(|error: SemanticError| error.to_string())?;
+            if options.api_openapi {
+                let text = render_openapi_json(&projection)
+                    .map_err(|error: SemanticError| error.to_string())?;
+                println!("{text}");
+            } else if options.api_ui {
+                let text = render_ui_metadata_json(&projection)
+                    .map_err(|error: SemanticError| error.to_string())?;
+                println!("{text}");
+            } else if options.json {
+                print_json(&projection)?;
+            } else {
+                println!(
+                    "projection={} hash={} snapshot={} locale={} route_prefix={} resources={} types={} dictionaries={} state_machines={} search_indexes={}",
+                    projection.projection_id,
+                    projection.projection_hash,
+                    projection.snapshot_id,
+                    projection.locale,
+                    projection.route_prefix,
+                    projection.resources.len(),
+                    projection.types.len(),
+                    projection.dictionaries.len(),
+                    projection.state_machines.len(),
+                    projection.search_indexes.len()
                 );
             }
             Ok(())

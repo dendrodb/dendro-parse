@@ -1984,6 +1984,69 @@ FROM <semantic-object> [AS <alias>]
   多索引、View target 与 OData 集成）、Allium `spec/fulltext-search.allium` 与
   `tests/spec_fulltext_search.rs`。
 
+### 10.25 OpenAPI / 声明式 UI 元数据投影
+
+- **入口与契约**：`dendro_ir::api_projection` 定义唯一中立契约类型
+  （`ApiProjection`/`ApiProjectionOptions`/`ApiResourceProjection`/
+  `ApiFieldProjection`/`ApiValueSchema`/`ApiPolicyProjection`/
+  `ApiMaskPolicyProjection`/`ApiCollectionProjection`/`ApiDictionaryProjection`/
+  `ApiStateMachineProjection`/`ApiSearchIndexProjection`/`ApiTypeProjection` 与
+  `UiMetadataProjection`/`UiResourceProjection`/`UiFieldProjection`/
+  `UiSectionProjection`/`UiCollectionProjection`/`UiOptionProjection` 及枚举
+  `ApiResourceKind`/`ApiSchemaKind`/`UiControlKind`）。`dendro-semantic` 提供
+  `build_api_projection(snapshot, &ApiProjectionOptions { locale, route_prefix })`、
+  `api_projection_hash`、`validate_api_projection`、`render_openapi_document`/
+  `render_openapi_json`、`render_ui_metadata_json`。投影是显式纯函数，不是
+  compile/load/activate/sync 的副作用；只含语义元数据，绝不读取/输出物理
+  relation/column、“SELECT”等 raw SQL 或 gateway/wire 逻辑（清空 snapshot.bindings
+  后生成的投影与原始投影完全一致）。
+- **内容寻址与校验**：`projection_version = "dendro.api-projection/v1"`、
+  `openapi_version = "3.1.0"`、`ui_version = "dendro.ui-metadata/v1"`；`projection_hash`
+  为清空 `projection_id`/`projection_hash` 后 canonical JSON 的 SHA-256，`projection_id
+  = "api_<hash>"`；校验拒绝版本不匹配、空 snapshot/content/locale/id/hash、非规范
+  route_prefix（需以 `/` 开头、无 `//`/`..`/`?`/`#`、无尾随 `/`）、重复
+  object_id/schema_name/operation_id/route、重复字段/集合输出名、空字段资源、悬空
+  type_ref、search/expand 能力与元数据不一致、UI 空 sections/悬空 field_ids 及 hash
+  篡改。
+- **资源与字段投影**：所有 Entity 与 View 生成稳定资源（`route` 为
+  `<prefix>/entities/<id>` 或 `<prefix>/views/<id>`，`schema_name`/`operation_id`
+  由 kind+id 清洗派生；清洗后冲突 fail-closed）。Entity 字段包含 base + 未
+  tombstoned 扩展字段并保留 `extension_id`/deprecated/fieldGroups；View 按
+  `select`（空或含 `*` 为全 target 字段，否则显式 root 字段/别名）、`exclude`、
+  View 自有 derived fields、target View extensions 与 Aggregate collection 展开
+  （`<collection>.*` 或 `<collection>.<field>`、`as` 前缀/别名、`exclude` 过滤）
+  生成只读 root/collection 字段并校验输出名唯一；`ApiValueSchema` 映射内置/声明
+  struct/enum/dictionary 类型（format/max_length/type_ref/dictionary_id/enum/
+  properties/required/nullable/items），字段保留 constraints/annotations/labels/
+  本地化 title/required/read_only/derived/sensitive/deprecated/aliases 与
+  access（policy_ids/allow/deny/masks 含 policy roles/mask）。
+- **策略/字典/状态机/搜索/类型**：资源收集其自身及 root Entity/Aggregate 的 policies
+  （含 condition/effect/actions/roles/mask/lane），字段 access 反映 read allow/deny/mask
+  provenance；`dictionaries` 输出本地化 label/labels/items（enabled/sort_order/parent/
+  attributes）；`state_machines` 输出 states/transitions；`search_indexes` 输出
+  index targets/fields/lane/provider/language；`types` 输出 struct/enum Type schema；
+  `query` 能力反映 OData 子集（`$filter/$select/$orderby/$top/$skip/$count`，按需
+  `$search`/`$expand`）。
+- **OpenAPI/UI 渲染**：OpenAPI 3.1 文档包含 info snapshot/projection/locale 扩展、
+  paths GET 查询操作（operationId/tags/query parameters/200 `{value:[...],@odata.count}`
+  与 400/403 错误响应）、components.schemas（资源对象 schema + 声明 Type schema，
+  字段 readOnly/enum/format/anyOf-null/$ref 与 `x-dendro-*` 字段/策略/脱敏/约束/
+  集合 provenance）、`x-dendro-dictionaries`/`x-dendro-state-machines`/
+  `x-dendro-search-indexes`；UI metadata 输出跨 locale 的字段控件（text/textarea/
+  number/money/unit/checkbox/date/date_time/time/select/json/object/unknown）、
+  options（dictionary/enum）、required/read_only/sensitive/masked/searchable/
+  state_machine_id/field_group_id/policy_ids、分组 sections（main + extension
+  fieldGroups）与 collections 表单列；两份 JSON 渲染均确定性可复现。
+- **CLI**：`dendro-semantic api-projection <dir> [--scope S] [--locale L]
+  [--route-prefix P] [--openapi | --ui | --json]`；默认输出摘要行，`--openapi`
+  输出 OpenAPI 3.1 JSON，`--ui` 输出声明式 UI metadata JSON，`--json` 输出中立
+  `ApiProjection` JSON；`--openapi`/`--ui` 互斥且不可与 `--json` 组合。
+- **测试与规范**：IR `tests/api_projection.rs`、`spec/api-projection.allium`；
+  `dendro-semantic/tests/api_projection.rs`（资源/字段/策略/脱敏/字段组/集合/字典/
+  状态机/搜索/类型/本地化/清空 bindings 等价、OpenAPI/UI 渲染确定性且无物理名/
+  raw SQL、无效选项与篡改/重复 schema fail-closed）与 CLI 测试；Allium
+  `spec/api-projection.allium` 与 `tests/spec_api_projection.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：
@@ -2005,6 +2068,8 @@ dendro-semantic materialize-plan <dir> <target> --relation <name>
 dendro-semantic export-plan <dir> <target> [--format json|csv]
                                [--fields a,b] [--roles a,b] [--refresh manual|snapshot]
                                [--scope S] [--dialect D] [--json]
+dendro-semantic api-projection <dir> [--scope S] [--locale L] [--route-prefix P]
+                               [--openapi | --ui | --json]
 dendro-semantic schema [--json] [--json-schema] [--snapshot]
 
 dendro-cli sync <dir> --store <dir> [--scope S] [--activate]
@@ -2036,6 +2101,9 @@ dendro-cli audit --store <dir> [--scope S] [--json]
   `SemanticMaterializationPlan` 仅输出计划摘要或 JSON（§10.21）；`materialize-plan`
   必须提供 `--relation <physical target>` 且 format 固定 `table`，`export-plan` 支持
   `json|csv`（默认 json）；不执行 SQL/不写导出文件；
+- `api-projection`：编译目录并显式生成中立 API/UI 元数据投影（§10.25），
+  `--openapi` 输出 OpenAPI 3.1 文档，`--ui` 输出声明式 UI metadata，`--json`
+  输出完整 `ApiProjection`，默认输出摘要；不连接数据库、不读取物理 Binding；
 - `schema`：默认输出 meta schema DDL；`--json-schema` 输出声明 JSON Schema，
   `--json-schema --snapshot` 输出编译快照 JSON Schema（`--snapshot` 需配合
   `--json-schema`）；

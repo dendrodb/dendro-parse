@@ -251,6 +251,12 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   external lane 能力矩阵、`std.search` 原生 lowering、`RewriteContext::with_search_provider`
   + 仅返回 keys/scores 的 `SearchProvider` 契约与 `MemorySearchProvider` 参考实现、
   external lane 主键 `IN` 过滤仍走当前策略/脱敏/租户绑定、`$search` 与 OQL `SEARCH`），
+  OpenAPI/声明式 UI 元数据投影（`ApiProjection`/`ApiResourceProjection`/
+  `ApiFieldProjection`/`ApiValueSchema`/`UiMetadataProjection` IR 契约，从语义快照
+  投影 Entity/View 字段、策略/mask、字段组、集合、字典、状态机、搜索索引与类型，
+  `render_openapi_document`/`render_openapi_json`/`render_ui_metadata_json`
+  确定性输出 3.1 文档与 UI schema，`api-projection` CLI 支持 `--openapi`/`--ui`/
+  `--json`，content-addressed hash/校验与无物理名/raw SQL 泄漏，清空 bindings 仍等价），
   reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
   结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
   发布），

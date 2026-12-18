@@ -1393,6 +1393,24 @@
     `tests/fulltext_search.rs`、`spec/fulltext-search.allium` 与
     `tests/spec_fulltext_search.rs`，更新 `SEMANTIC-YAML-SPEC.md §2.4/§10.23/§10.24`、
     `README.md` 与 IR 文档/Allium spec。
+  - OpenAPI / 声明式 UI 元数据投影：`dendro-ir` 新增 `src/api_projection.rs`
+    （`ApiProjection`/`ApiProjectionOptions`/资源/字段/策略/mask/集合/字典/状态机/
+    搜索索引/Type/UI 元数据结构、`API_PROJECTION_VERSION`/`OPENAPI_VERSION`/
+    `UI_METADATA_VERSION`）及 `spec/api-projection.allium`/`tests/api_projection.rs`；
+    `dendro-semantic` 新增 `api_projection.rs`：`build_api_projection` 从快照显式投影
+    Entity/View（select/exclude/derived/扩展字段/字段组/Aggregate collection 展平、
+    本地化 labels、类型与约束/字典/enum/currency/unit、字段策略/deny/mask provenance
+    与资源 policies/row condition）、字典/状态机/搜索索引/Type schema/UI 控件与
+    sections/collections；`api_projection_hash`/`validate_api_projection` 校验
+    content-addressed hash、重复 route/schema/operation/field、悬空 type_ref/UI
+    sections 等；`render_openapi_document`/`render_openapi_json` 输出确定性 OpenAPI
+    3.1（GET 查询操作、OData query parameters、200/400/403 responses、components
+    schemas、x-dendro-* provenance 与无物理 relation/column/raw SQL），
+    `render_ui_metadata_json` 输出声明式 UI metadata；CLI 新增 `api-projection`
+    （`--openapi`/`--ui`/`--json`/`--locale`/`--route-prefix`）；新增
+    `dendro-semantic/tests/api_projection.rs`、`tests/spec_api_projection.rs` 与 CLI
+    回归测试，更新 `SEMANTIC-YAML-SPEC.md §10.25/§11`、`README.md` 与 IR 文档/Allium
+    spec。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

@@ -1,0 +1,247 @@
+-- allium: 3
+-- api-projection.allium
+--
+-- Contract for explicit OpenAPI 3.1 / declarative UI metadata projection from
+-- compiled semantic snapshots: semantic-only resources/fields/policies/
+-- dictionaries/state machines/search indexes/types/field groups/collections,
+-- deterministic JSON renders, content-addressed validation and fail-closed
+-- diagnostics.  Physical bindings and gateway/wire behavior never enter the
+-- projection.
+
+entity ApiProjectionBuildContract {
+    snapshot_id: String
+    content_hash: String
+    locale: String
+    route_prefix: String
+    entity_resource_count: Integer
+    view_resource_count: Integer
+    projection_id: String
+    projection_hash: String
+    valid: Boolean
+    fail_closed_reason: String?
+}
+
+value ApiProjectionLane { kind: entity | view }
+value ApiProjectionSchemaKind { kind: string | integer | number | boolean | object | array | json | unknown }
+value ApiProjectionUiControl { kind: text | textarea | number | money | unit | checkbox | date | date_time | time | select | json | object | unknown }
+value ApiProjectionPolicyEffect { kind: allow | deny }
+
+entity ApiProjectionFieldContract {
+    field_id: String
+    name: String
+    type_name: String
+    schema_kind: ApiProjectionSchemaKind
+    nullable: Boolean
+    writable: Boolean
+    read_only: Boolean
+    required: Boolean
+    sensitive: Boolean
+    deprecated: Boolean
+    derived: Boolean
+    extension_id: String?
+    field_group_id: String?
+    policy_ids: List<String>
+    deny_policy_ids: List<String>
+    mask_policy_ids: List<String>
+    dictionary_id: String?
+    type_ref: String?
+    enum_value_count: Integer
+}
+
+entity ApiProjectionResourceContract {
+    object_id: String
+    kind: ApiProjectionLane
+    id: String
+    route: String
+    schema_name: String
+    operation_id: String
+    field_count: Integer
+    collection_count: Integer
+    field_group_count: Integer
+    policy_count: Integer
+    row_policy_count: Integer
+    supports_search: Boolean
+    supports_expand: Boolean
+    writable: Boolean
+    key_field_count: Integer
+    physical_names_exposed: Boolean
+}
+
+entity ApiProjectionUiFieldContract {
+    field_id: String
+    name: String
+    control: ApiProjectionUiControl
+    required: Boolean
+    read_only: Boolean
+    sensitive: Boolean
+    masked: Boolean
+    dictionary_id: String?
+    option_count: Integer
+    searchable: Boolean
+    state_machine_id: String?
+    field_group_id: String?
+}
+
+entity ApiProjectionUiContract {
+    locale: String
+    resource_count: Integer
+    section_count: Integer
+    dictionary_count: Integer
+    state_machine_count: Integer
+    search_index_count: Integer
+    collection_count: Integer
+    controls_explicit: Boolean
+}
+
+entity ApiProjectionOpenApiContract {
+    openapi_version: String
+    snapshot_bound: Boolean
+    path_count: Integer
+    schema_component_count: Integer
+    entity_schema_count: Integer
+    view_schema_count: Integer
+    type_schema_count: Integer
+    supports_odata_parameters: Boolean
+    supports_search_parameter_iff_declared: Boolean
+    supports_expand_parameter_iff_collections: Boolean
+    deterministic: Boolean
+    no_physical_or_raw_sql: Boolean
+}
+
+entity ApiProjectionPolicyContract {
+    id: String
+    effect: ApiProjectionPolicyEffect
+    field_count: Integer
+    role_count: Integer
+    has_condition: Boolean
+    has_mask: Boolean
+}
+
+entity ApiProjectionSupportContract {
+    dictionary_count: Integer
+    state_machine_count: Integer
+    search_index_count: Integer
+    type_count: Integer
+    localized_labels_preserved: Boolean
+    policy_masks_projected: Boolean
+    field_groups_projected: Boolean
+    collections_flat_aliases_projected: Boolean
+    binding_independent: Boolean
+}
+
+entity ApiProjectionFailClosedContract {
+    invalid_locale_rejected: Boolean
+    invalid_route_prefix_rejected: Boolean
+    tampered_hash_rejected: Boolean
+    duplicate_schema_name_rejected: Boolean
+    duplicate_field_name_rejected: Boolean
+    unknown_type_reference_rejected: Boolean
+    missing_field_target_rejected: Boolean
+    physical_binding_leak_rejected: Boolean
+}
+
+rule ApiProjectionBuildIsContentAddressed {
+    when: build: ApiProjectionBuildContract.created
+    ensures: build.snapshot_id != "" and build.content_hash != "" and
+        build.locale != "" and build.route_prefix.starts_with("/") and
+        build.entity_resource_count >= 0 and build.view_resource_count >= 0 and
+        (build.valid = true implies
+            (build.projection_id.starts_with("api_") and
+             build.projection_hash != "" and
+             build.projection_id = "api_" + build.projection_hash)) and
+        (build.valid = false implies build.fail_closed_reason != null)
+}
+
+rule ApiResourceIsSemanticOnly {
+    when: resource: ApiProjectionResourceContract.created
+    ensures: (resource.object_id.starts_with("entity:") or
+              resource.object_id.starts_with("view:")) and
+        (resource.kind = entity implies resource.object_id.starts_with("entity:")) and
+        (resource.kind = view implies resource.object_id.starts_with("view:")) and
+        resource.id != "" and resource.route.starts_with("/") and
+        resource.schema_name != "" and resource.operation_id != "" and
+        resource.field_count >= 1 and resource.collection_count >= 0 and
+        resource.field_group_count >= 0 and resource.policy_count >= 0 and
+        resource.row_policy_count >= 0 and resource.key_field_count >= 0 and
+        resource.physical_names_exposed = false and
+        (resource.kind = view implies resource.writable = false) and
+        (resource.kind = view implies resource.supports_expand implies
+            resource.collection_count >= 1)
+}
+
+rule ApiFieldMetadataIsComplete {
+    when: field: ApiProjectionFieldContract.created
+    ensures: field.field_id != "" and field.name != "" and field.type_name != "" and
+        (field.writable = true implies field.read_only = false) and
+        (field.read_only = true implies field.writable = false) and
+        (field.required = true implies field.nullable = false) and
+        (field.derived = true implies field.read_only = true) and
+        field.policy_ids.count >= 0 and field.deny_policy_ids.count >= 0 and
+        field.mask_policy_ids.count >= 0 and field.enum_value_count >= 0
+}
+
+rule UiFieldControlsAreDeclarative {
+    when: field: ApiProjectionUiFieldContract.created
+    ensures: field.field_id != "" and field.name != "" and
+        (field.control = text or field.control = textarea or
+         field.control = number or field.control = money or
+         field.control = unit or field.control = checkbox or
+         field.control = date or field.control = date_time or
+         field.control = time or field.control = select or
+         field.control = json or field.control = object or
+         field.control = unknown) and
+        (field.control = select implies
+            (field.dictionary_id != null or field.option_count >= 1)) and
+        (field.masked = true implies field.sensitive = true or field.masked = true) and
+        field.option_count >= 0
+}
+
+rule UiMetadataProjectsFormsAndCollections {
+    when: ui: ApiProjectionUiContract.created
+    ensures: ui.locale != "" and ui.resource_count >= 0 and ui.section_count >= 0 and
+        ui.dictionary_count >= 0 and ui.state_machine_count >= 0 and
+        ui.search_index_count >= 0 and ui.collection_count >= 0 and
+        ui.controls_explicit = true
+}
+
+rule OpenApiDocumentIsDeterministicAndBound {
+    when: openapi: ApiProjectionOpenApiContract.created
+    ensures: openapi.openapi_version = "3.1.0" and openapi.snapshot_bound = true and
+        openapi.path_count >= 0 and openapi.schema_component_count >= 0 and
+        openapi.entity_schema_count >= 0 and openapi.view_schema_count >= 0 and
+        openapi.type_schema_count >= 0 and openapi.supports_odata_parameters = true and
+        openapi.supports_search_parameter_iff_declared = true and
+        openapi.supports_expand_parameter_iff_collections = true and
+        openapi.deterministic = true and openapi.no_physical_or_raw_sql = true
+}
+
+rule ApiProjectionPolicyMetadataIsStructured {
+    when: policy: ApiProjectionPolicyContract.created
+    ensures: policy.id != "" and (policy.effect = allow or policy.effect = deny) and
+        policy.field_count >= 0 and policy.role_count >= 0 and
+        (policy.has_mask = true implies policy.effect = allow) and
+        (policy.has_condition = true or policy.has_condition = false)
+}
+
+rule ApiProjectionPreservesSemanticMetadataSupport {
+    when: support: ApiProjectionSupportContract.created
+    ensures: support.dictionary_count >= 0 and support.state_machine_count >= 0 and
+        support.search_index_count >= 0 and support.type_count >= 0 and
+        support.localized_labels_preserved = true and
+        support.policy_masks_projected = true and
+        support.field_groups_projected = true and
+        support.collections_flat_aliases_projected = true and
+        support.binding_independent = true
+}
+
+rule ApiProjectionFailClosedInvariants {
+    when: fail: ApiProjectionFailClosedContract.created
+    ensures: fail.invalid_locale_rejected = true and
+        fail.invalid_route_prefix_rejected = true and
+        fail.tampered_hash_rejected = true and
+        fail.duplicate_schema_name_rejected = true and
+        fail.duplicate_field_name_rejected = true and
+        fail.unknown_type_reference_rejected = true and
+        fail.missing_field_target_rejected = true and
+        fail.physical_binding_leak_rejected = true
+}

@@ -13,6 +13,7 @@
 //!   snapshot was stored.
 
 pub mod aggregate_write;
+pub mod api_projection;
 pub mod cli;
 pub mod compat;
 pub mod cutover;
@@ -43,6 +44,10 @@ pub mod storage;
 pub mod transaction;
 
 pub use aggregate_write::{AggregateWriteOutcome, AggregateWriteRuntime};
+pub use api_projection::{
+    api_projection_hash, build_api_projection, render_openapi_document, render_openapi_json,
+    render_ui_metadata_json, validate_api_projection,
+};
 pub use cutover::{
     CutoverOrchestrator, CutoverStage, CutoverTarget, CutoverTransition, FileCutoverTarget,
     MemoryCutoverTarget,
