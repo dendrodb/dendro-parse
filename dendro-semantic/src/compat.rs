@@ -148,6 +148,15 @@ fn compare_field(
             ),
         );
     }
+    if previous.labels != next.labels {
+        record(
+            changes,
+            ChangeSeverity::Compatible,
+            "field_label_changed",
+            &object,
+            format!("field `{}` localized labels changed", previous.id),
+        );
+    }
     let prev_aliases: BTreeSet<&str> = previous.aliases.iter().map(String::as_str).collect();
     let next_aliases: BTreeSet<&str> = next.aliases.iter().map(String::as_str).collect();
     for removed in prev_aliases.difference(&next_aliases) {
@@ -268,6 +277,64 @@ fn compare_field(
             &object,
             format!("field `{}` binding reference changed", previous.id),
         );
+    }
+    if previous.constraints != next.constraints {
+        record(
+            changes,
+            ChangeSeverity::Breaking,
+            "field_constraints_changed",
+            &object,
+            format!("field `{}` value constraints changed", previous.id),
+        );
+    }
+}
+
+fn compare_cross_field_constraints(
+    changes: &mut Vec<SemanticChange>,
+    owner_object: &str,
+    previous: &[dendro_ir::semantic::CrossFieldConstraint],
+    next: &[dendro_ir::semantic::CrossFieldConstraint],
+) {
+    let previous_by_id: BTreeMap<&str, &dendro_ir::semantic::CrossFieldConstraint> = previous
+        .iter()
+        .map(|constraint| (constraint.id.as_str(), constraint))
+        .collect();
+    let next_by_id: BTreeMap<&str, &dendro_ir::semantic::CrossFieldConstraint> = next
+        .iter()
+        .map(|constraint| (constraint.id.as_str(), constraint))
+        .collect();
+    for (id, prev) in &previous_by_id {
+        let object = format!("{owner_object}#constraint:{id}");
+        match next_by_id.get(id) {
+            None => record(
+                changes,
+                ChangeSeverity::Breaking,
+                "cross_field_constraint_removed",
+                &object,
+                format!("cross-field constraint `{id}` was removed from `{owner_object}`"),
+            ),
+            Some(next) if next != prev => record(
+                changes,
+                ChangeSeverity::Breaking,
+                "cross_field_constraint_changed",
+                &object,
+                format!("cross-field constraint `{id}` changed on `{owner_object}`"),
+            ),
+            Some(_) => {}
+        }
+    }
+    for (id, _) in &next_by_id {
+        if !previous_by_id.contains_key(id) {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "cross_field_constraint_added",
+                format!("{owner_object}#constraint:{id}"),
+                format!(
+                    "cross-field constraint `{id}` was added to `{owner_object}` (validation tightening)"
+                ),
+            );
+        }
     }
 }
 
@@ -1174,6 +1241,17 @@ fn compare_package_layer(
             );
         }
     }
+    for action_id in next.actions.keys() {
+        if !previous.actions.contains_key(action_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "action_added",
+                format!("action:{action_id}"),
+                format!("action `{action_id}` was added"),
+            );
+        }
+    }
     for (machine_id, prev) in &previous.state_machines {
         let object = format!("state_machine:{machine_id}");
         let Some(next_machine) = next.state_machines.get(machine_id) else {
@@ -1290,6 +1368,126 @@ fn compare_package_layer(
             );
         }
     }
+    for (dictionary_id, prev) in &previous.dictionaries {
+        let object = format!("dictionary:{dictionary_id}");
+        let Some(next_dictionary) = next.dictionaries.get(dictionary_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "dictionary_removed",
+                &object,
+                format!("dictionary `{dictionary_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.label != next_dictionary.label || prev.labels != next_dictionary.labels {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "dictionary_label_changed",
+                &object,
+                format!("dictionary `{dictionary_id}` label metadata changed"),
+            );
+        }
+        let prev_items: BTreeMap<&str, &dendro_ir::semantic::DictionaryItemDef> = prev
+            .items
+            .iter()
+            .map(|item| (item.code.as_str(), item))
+            .collect();
+        let next_items: BTreeMap<&str, &dendro_ir::semantic::DictionaryItemDef> =
+            next_dictionary
+                .items
+                .iter()
+                .map(|item| (item.code.as_str(), item))
+                .collect();
+        for (code, prev_item) in &prev_items {
+            let item_object = format!("{object}#item:{code}");
+            match next_items.get(code) {
+                None => record(
+                    changes,
+                    ChangeSeverity::Breaking,
+                    "dictionary_item_removed",
+                    &item_object,
+                    format!("dictionary `{dictionary_id}` item `{code}` was removed"),
+                ),
+                Some(next_item) => {
+                    if prev_item.enabled != next_item.enabled {
+                        if prev_item.enabled {
+                            record(
+                                changes,
+                                ChangeSeverity::Breaking,
+                                "dictionary_item_disabled",
+                                &item_object,
+                                format!("dictionary `{dictionary_id}` item `{code}` was disabled"),
+                            );
+                        } else {
+                            record(
+                                changes,
+                                ChangeSeverity::Compatible,
+                                "dictionary_item_enabled",
+                                &item_object,
+                                format!("dictionary `{dictionary_id}` item `{code}` was enabled"),
+                            );
+                        }
+                    }
+                    if prev_item.parent != next_item.parent {
+                        record(
+                            changes,
+                            ChangeSeverity::Breaking,
+                            "dictionary_item_parent_changed",
+                            &item_object,
+                            format!("dictionary `{dictionary_id}` item `{code}` hierarchy changed"),
+                        );
+                    }
+                    if prev_item.attributes != next_item.attributes {
+                        record(
+                            changes,
+                            ChangeSeverity::Breaking,
+                            "dictionary_item_attributes_changed",
+                            &item_object,
+                            format!("dictionary `{dictionary_id}` item `{code}` attributes changed"),
+                        );
+                    }
+                    if prev_item.label != next_item.label
+                        || prev_item.labels != next_item.labels
+                        || prev_item.sort_order != next_item.sort_order
+                    {
+                        record(
+                            changes,
+                            ChangeSeverity::Compatible,
+                            "dictionary_item_label_changed",
+                            &item_object,
+                            format!(
+                                "dictionary `{dictionary_id}` item `{code}` label/order changed"
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        for (code, _) in &next_items {
+            if !prev_items.contains_key(code) {
+                record(
+                    changes,
+                    ChangeSeverity::Compatible,
+                    "dictionary_item_added",
+                    format!("{object}#item:{code}"),
+                    format!("dictionary `{dictionary_id}` added item `{code}`"),
+                );
+            }
+        }
+    }
+    for dictionary_id in next.dictionaries.keys() {
+        if !previous.dictionaries.contains_key(dictionary_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "dictionary_added",
+                format!("dictionary:{dictionary_id}"),
+                format!("dictionary `{dictionary_id}` was added"),
+            );
+        }
+    }
 }
 
 pub fn check_snapshot_compatibility(
@@ -1346,8 +1544,23 @@ pub fn check_snapshot_compatibility(
                 ),
             );
         }
+        if prev.label != next_entity.label || prev.labels != next_entity.labels {
+            record(
+                &mut changes,
+                ChangeSeverity::Compatible,
+                "entity_label_changed",
+                &object,
+                format!("entity `{entity_id}` label metadata changed"),
+            );
+        }
         compare_keys(&mut changes, &object, &prev.keys, &next_entity.keys);
         compare_fields(&mut changes, &object, &prev.fields, &next_entity.fields);
+        compare_cross_field_constraints(
+            &mut changes,
+            &object,
+            &prev.constraints,
+            &next_entity.constraints,
+        );
     }
     for (entity_id, _) in &next.entities {
         if !previous.entities.contains_key(entity_id) {
@@ -1486,12 +1699,17 @@ fn migration_step_for(change: &SemanticChange) -> MigrationStep {
         | "extension_table_removed"
         | "rule_removed"
         | "action_removed"
-        | "state_machine_removed" => ("retire_semantic_object", false),
+        | "state_machine_removed"
+        | "dictionary_removed" => ("retire_semantic_object", false),
         code if code.starts_with("binding_") => ("rebind_physical_plan", false),
         code if code.starts_with("policy_") => ("review_policy_migration", false),
-        "field_unique_added" | "field_sensitive_removed" | "field_writable_removed" => {
-            ("review_constraint_or_security", false)
-        }
+        "field_unique_added"
+        | "field_sensitive_removed"
+        | "field_writable_removed"
+        | "field_constraints_changed"
+        | "cross_field_constraint_added"
+        | "cross_field_constraint_changed"
+        | "cross_field_constraint_removed" => ("review_constraint_or_security", false),
         "type_form_changed"
         | "type_field_removed"
         | "type_field_type_changed"
@@ -1502,7 +1720,8 @@ fn migration_step_for(change: &SemanticChange) -> MigrationStep {
             || code.starts_with("package_")
             || code.starts_with("rule_")
             || code.starts_with("action_")
-            || code.starts_with("state_machine_") =>
+            || code.starts_with("state_machine_")
+            || code.starts_with("dictionary_") =>
         {
             ("migrate_semantic_object", false)
         }

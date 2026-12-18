@@ -17,8 +17,10 @@ pub mod cli;
 pub mod compat;
 pub mod cutover;
 pub mod compile;
+pub mod constraints;
 pub mod dml;
 pub mod draft;
+pub mod dictionary;
 pub mod draft_store;
 mod declaration;
 mod error;
@@ -49,6 +51,8 @@ pub use compat::{
 pub use compile::compile_directory;
 pub use dml::{DmlExecutionResult, SemanticDmlExecutor};
 pub use draft::{CommittedAggregateRecord, DraftManager};
+pub use constraints::{ConstraintReport, ConstraintViolation, ValueConstraintValidator};
+pub use dictionary::DictionaryRuntime;
 pub use draft_store::{FileDraftStore, DRAFT_STORE_FORMAT_VERSION, DRAFT_STORE_LOCK_FILE, DRAFT_STORE_STATE_FILE};
 pub use index_hints::{
     resolve_entity_index_hints_from_provider, resolve_entity_index_hints_in_scope_from_provider,

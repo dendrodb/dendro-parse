@@ -123,6 +123,12 @@ pub fn declaration_json_schema() -> Value {
             "id": { "type": "string", "minLength": 1 },
             "name": string_or_null(),
             "aliases": array_of(json!({ "type": "string" })),
+            "labels": {
+                "anyOf": [
+                    { "type": "null" },
+                    str_map()
+                ]
+            },
             "type": { "type": "string", "minLength": 1 },
             "nullable": bool_or_null(),
             "writable": bool_or_null(),
@@ -130,6 +136,12 @@ pub fn declaration_json_schema() -> Value {
             "unique": bool_or_null(),
             "default": nullable_expr_ref(),
             "derived": nullable_expr_ref(),
+            "constraints": {
+                "anyOf": [
+                    { "type": "null" },
+                    { "type": "array", "items": { "type": "object" } }
+                ]
+            },
             "binding": string_or_null(),
             "indexHints": array_of(ref_schema("IndexHint")),
             "index_hints": array_of(ref_schema("IndexHint")),
@@ -378,6 +390,39 @@ pub fn declaration_json_schema() -> Value {
         ]
     });
 
+    let cross_field_constraint_schema = object_with(
+        json!({
+            "id": { "type": "string", "minLength": 1 },
+            "condition": expr_ref(),
+            "message": string_or_null(),
+            "code": string_or_null()
+        }),
+        &["id", "condition"],
+    );
+    let dictionary_item_schema = object_with(
+        json!({
+            "code": { "type": "string", "minLength": 1 },
+            "label": string_or_null(),
+            "labels": {
+                "anyOf": [
+                    { "type": "null" },
+                    str_map()
+                ]
+            },
+            "enabled": bool_or_null(),
+            "sortOrder": nullable("integer"),
+            "sort_order": nullable("integer"),
+            "parent": string_or_null(),
+            "attributes": {
+                "anyOf": [
+                    { "type": "null" },
+                    { "type": "object" }
+                ]
+            }
+        }),
+        &["code"],
+    );
+
     let mut defs = Map::new();
     // Expression value domains are validated by the semantic expression
     // compiler (`semantic_expr`) so diagnostics keep their stable semantic
@@ -404,6 +449,8 @@ pub fn declaration_json_schema() -> Value {
     defs.insert("BindingJoin".to_string(), binding_join_schema);
     defs.insert("Mask".to_string(), mask_schema);
     defs.insert("TypeField".to_string(), type_field_schema);
+    defs.insert("CrossFieldConstraint".to_string(), cross_field_constraint_schema);
+    defs.insert("DictionaryItem".to_string(), dictionary_item_schema);
     defs.insert("PackageDependency".to_string(), package_dependency_schema);
     defs.insert("State".to_string(), state_schema);
     defs.insert("StateApproval".to_string(), approval_schema);
@@ -413,6 +460,12 @@ pub fn declaration_json_schema() -> Value {
         &["Entity"],
         json!({
             "label": string_or_null(),
+            "labels": {
+                "anyOf": [
+                    { "type": "null" },
+                    str_map()
+                ]
+            },
             "versioning": string_or_null(),
             "extensible": {
                 "anyOf": [
@@ -421,7 +474,9 @@ pub fn declaration_json_schema() -> Value {
                 ]
             },
             "keys": array_of(ref_schema("Key")),
-            "fields": array_of(ref_schema("Field"))
+            "fields": array_of(ref_schema("Field")),
+            "crossFieldConstraints": array_of(ref_schema("CrossFieldConstraint")),
+            "cross_field_constraints": array_of(ref_schema("CrossFieldConstraint"))
         }),
         &[],
     );
@@ -584,6 +639,20 @@ pub fn declaration_json_schema() -> Value {
         }),
         &["target", "effect"],
     );
+    let dictionary = document(
+        &["Dictionary", "DictionaryBO"],
+        json!({
+            "label": string_or_null(),
+            "labels": {
+                "anyOf": [
+                    { "type": "null" },
+                    str_map()
+                ]
+            },
+            "items": array_of(ref_schema("DictionaryItem"))
+        }),
+        &[],
+    );
     let state_machine = document(
         &["StateMachine", "ApprovalFlow"],
         json!({
@@ -627,6 +696,7 @@ pub fn declaration_json_schema() -> Value {
         ("ExtensionTableDocument", extension_table),
         ("RuleDocument", rule),
         ("ActionDocument", action),
+        ("DictionaryDocument", dictionary),
         ("StateMachineDocument", state_machine),
         ("PackageDocument", package),
     ] {
@@ -648,6 +718,7 @@ pub fn declaration_json_schema() -> Value {
             { "$ref": "#/$defs/ExtensionTableDocument" },
             { "$ref": "#/$defs/RuleDocument" },
             { "$ref": "#/$defs/ActionDocument" },
+            { "$ref": "#/$defs/DictionaryDocument" },
             { "$ref": "#/$defs/StateMachineDocument" },
             { "$ref": "#/$defs/PackageDocument" }
         ],
@@ -674,7 +745,7 @@ pub fn snapshot_json_schema() -> Value {
         "required": [
             "api_version", "scope", "snapshot_id", "content_hash",
             "entities", "aggregates", "views", "extensions", "bindings",
-            "policies", "types", "packages", "extension_tables", "rules",
+            "policies", "types", "dictionaries", "packages", "extension_tables", "rules",
             "actions", "state_machines", "provenance"
         ],
         "properties": {
@@ -689,6 +760,7 @@ pub fn snapshot_json_schema() -> Value {
             "bindings": object_map(),
             "policies": object_map(),
             "types": object_map(),
+            "dictionaries": object_map(),
             "packages": object_map(),
             "extension_tables": object_map(),
             "rules": object_map(),

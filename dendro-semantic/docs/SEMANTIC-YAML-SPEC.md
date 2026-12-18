@@ -43,6 +43,11 @@ policy:finance.read_credit_limit
   `entity:sales.order#id`、`extension:acme.esg#eco_level`。
 - `name` 省略时默认等于字段 `id`；同一 Entity/View/Extension 内 `id`/`name`/`aliases`
   归一化后不得冲突。
+- 多语言标签 `labels`（Entity/字段/View/Extension/字典/字典项均支持）为
+  `locale -> text` mapping：locale 非空且仅含 ASCII 字母/数字/`-`/`_`，大小写不敏感
+  不得重复；text 去空白后非空；非法报 `semantic_label`。查找按确定性回退：精确 locale
+  （大小写不敏感）→ 基础语言匹配 → 显式 `label` → English locale → 排序后的首个 locale；
+  标签只影响展示，不改变稳定 ID。
 - 字段全局身份：
   - base 字段：`entity:<id>#<field-id>`
   - 扩展字段：`extension:<ext-id>#<field-id>`
@@ -110,12 +115,14 @@ flow mapping 中的类型字符串如 `decimal(18,2)` / `enum(a, b)` 含逗号�
 
 - `dendro_semantic::schema` 生成 JSON Schema（draft 2020-12）：
   - `declaration_json_schema()`：envelope（`apiVersion` const、`kind` 枚举含
-    `extension_table`/`ExtensionPackage` 别名、`id`）与 11 个文档 kind 分支
-    (`Entity/Aggregate/View/Extension/Binding/Policy/Type/ExtensionTable/Rule/Action/Package`)，
+    `extension_table`/`ExtensionPackage`/`DictionaryBO`/`ApprovalFlow` 等别名、`id`）
+    与 13 个文档 kind 分支
+    (`Entity/Aggregate/View/Extension/Binding/Policy/Type/Dictionary/ExtensionTable/Rule/Action/StateMachine/Package`)，
     所有 body 严格 `additionalProperties: false`，属性集合包含 serde 的
     `rename`/`alias`/snake 别名；
   - `snapshot_json_schema()`：编译快照顶层信封与 `entities/aggregates/views/extensions/
-    bindings/policies/types/packages/extension_tables/rules/actions/provenance` 结构；
+    bindings/policies/types/dictionaries/packages/extension_tables/rules/actions/
+    state_machines/provenance` 结构；
   - 结构化验证仅负责声明 envelope/对象形状/类型/必填/未知字段；表达式与
     write-plan 的语义域（op/引用/类型/环/raw SQL 拒绝）仍由语义表达式编译器执行，
     以保持 `semantic_expr` 等稳定错误码；schema 校验失败统一为
@@ -137,8 +144,9 @@ apiVersion: dendro.semantic/v1
 kind: Entity
 id: sales.order
 label: Sales Order                 # 可选
+labels: { en: Sales Order, zh-CN: 销售订单 }  # 可选多语言标签
 versioning: latest                 # latest|pinned|inherit，默认 latest
-  extensible:                        # 可选，默认全 false
+extensible:                        # 可选，默认全 false
   fields: true
   fieldPolicies: false             # 是否允许扩展声明自有字段的 deny 策略
   indexHints: false
@@ -148,8 +156,9 @@ keys:                              # 可选
 fields:                            # 必填且非空
   - id: id                         # 必填稳定字段 ID
     name: order_id                 # 可选暴露名，默认 id
+    labels: { en: Order ID, zh-CN: 单据号 } # 可选多语言字段标签
     aliases: [order_id]            # 可选旧名
-    type: uuid                     # 必填逻辑类型字符串
+    type: uuid                     # 必填逻辑类型字符串（含 dictionary:<id>）
     nullable: false                # 默认 true
     writable: false                # 默认 false
     sensitive: false               # 默认 false
@@ -157,9 +166,16 @@ fields:                            # 必填且非空
     default: { op: literal, value: 1 }        # 可选
     derived: { op: upper, args: [{ op: field, ref: "entity:sales.order#order_no" }] } # 可选；与 writable/binding 互斥
     binding: binding:prod.pg.sales_order      # 可选；必须指向覆盖本字段的 Binding
+    constraints:                   # 可选，见 §9.6
+      - { kind: enum, values: [draft, confirmed] }
     indexHints:                    # 可选（也接受 index_hints）
       - { id: ix_orders_order_no, fields: [order_no], unique: false }
     annotations: { acme.esg: note }
+crossFieldConstraints:             # 可选，见 §9.6（接受 cross_field_constraints alias）
+  - id: confirmed_requires_amount
+    code: confirmed_amount_required
+    message: confirmed orders require positive amount
+    condition: { op: literal, value: true }
 ```
 
 校验规则：
@@ -171,7 +187,9 @@ fields:                            # 必填且非空
 - `versioning: inherit` 仅允许 owned Aggregate member Entity；Aggregate root 不得为
   `inherit`；独立 Entity 只能 `latest` 或 `pinned`；
 - `extensible` capability 决定允许 Extension 追加什么（fields / fieldPolicies /
-  indexHints / members）。
+  indexHints / members）；
+- 字段 `labels` 与 `constraints` 的校验见 §9.6；`dictionary:<id>` 类型必须引用已声明
+  的 `Dictionary`，否则报 `semantic_type`。
 
 ## 4. `Aggregate`
 
@@ -605,8 +623,9 @@ variants: []                       # enum 必须非空
   `variants` 且唯一；成员类型非空；
 - 仅 `struct` 可声明 `fields`，仅 `enum` 可声明 `variants`，`scalar` 两者均不可声明；
 - 字段 `type` 必须是内置逻辑类型（`boolean/integer/decimal(p,s)/string(n)/text/uuid/
-  date/time/timestamp/json/.../enum(...)`，参数形式严格校验）、已声明 Type ID，或
-  `type:<id>` 显式引用；未知类型名报错 `semantic_type`；
+  date/time/timestamp/json/.../enum(...)`，参数形式严格校验）、已声明 Type ID、
+  `type:<id>` 显式引用，或 `dictionary:<id>` 字典引用（见 §9.6）；未知类型名/未知
+  字典报错 `semantic_type`；
 - Type 成员之间的引用必须解析且不得形成环（循环引用报 `semantic_type`）；
 - 复合 Type 字段的物理展开由 Binding 负责：可绑定 JSON 列、`column + jsonPath`
   子对象、递归 `members` 多列/嵌套映射；通过 `{op: member, args: [...], member:
@@ -789,6 +808,116 @@ actions: [acme.esg.action_flag, acme.esg.action_emit]
   `dendro_semantic_rule`/`dendro_semantic_action`（以及 extension table 的 field 行）；
   兼容性检查对 package 版本/内容、扩展表、rule、action 的增删改做保守分类。
 
+## 9.6 字典 BO、多语言标签与值类型约束
+
+```yaml
+apiVersion: dendro.semantic/v1
+kind: Dictionary                    # alias: DictionaryBO
+id: common.currency
+label: Currencies
+labels: { en: Currencies, zh-CN: 币种 }
+items:
+  - code: CNY
+    label: Chinese Yuan
+    labels: { zh-CN: 人民币 }
+    sortOrder: 1                    # 也接受 sort_order；>= 0，默认 0
+    attributes: { minorUnit: 2 }    # 可选标量属性
+  - code: USD
+    label: US Dollar
+    enabled: true                   # 默认 true
+    sortOrder: 2
+---
+apiVersion: dendro.semantic/v1
+kind: Entity
+id: sales.order
+fields:
+  - { id: currency, type: "dictionary:common.currency", nullable: true, writable: true }
+  - id: amount
+    type: decimal(18,2)
+    constraints:
+      - { kind: range, min: 0, max: 1000000, exclusiveMax: false }
+      - kind: currency
+        precision: 10
+        scale: 2
+        currencies: [USD, CNY]      # 可选；为空且 currencyField 是字典类型时按启用项校验
+        currencyField: currency
+crossFieldConstraints:
+  - id: confirmed_requires_amount
+    code: confirmed_amount_required
+    message: confirmed orders require positive amount
+    condition:
+      op: or
+      args:
+        - { op: ne, args: [{ op: field, ref: "entity:sales.order#status" }, { op: literal, value: confirmed }] }
+        - { op: gt, args: [{ op: field, ref: "entity:sales.order#amount" }, { op: literal, value: 0 }] }
+```
+
+字典声明规则：
+
+- `id` 按通用 ID 规则校验；`labels` 使用上述多语言标签规则（`semantic_label`）；
+- `items` 必须非空；`code` 非空、去除空白后不得大小写不敏感重复；每项 `label`/
+  `labels` 文本非空；`sortOrder >= 0`（默认 0）；`enabled` 默认 true；
+- `attributes` 只允许标量（bool/number/string）非 null 值，不允许嵌套对象/数组/null；
+- `parent` 若出现必须引用本字典中另一 item，不得自引用或形成环；未知 parent/环均
+  `semantic_dictionary` fail-closed；
+- 字典写入快照 `dictionaries`，provenance key 为 `dictionary:<id>`；
+- 字段 `type: "dictionary:<id>"`（或 `type:dictionary:<id>` 统一别名路径）必须引用
+  已声明的 Dictionary，未知字典报 `semantic_type`；表达式类型粗分类为文本。
+
+字段值约束（`SemanticFieldDef.constraints`，每个字段同类约束最多一条，重复/未知
+`kind`/未知字段报 `semantic_constraint`）：
+
+- `enum`：`values` 非空且去重；
+- `range`：`min`/`max` 至少提供一个且为有限数值，`min <= max`；
+  `exclusiveMin`/`exclusiveMax`（及 snake_case alias）为布尔；
+- `currency`：`precision` 1..=38，`scale <= precision`；`currencies` 可选且非空项
+  唯一；`currencyField`（或 `currency_field`）必填且必须解析到本 Entity 其他字段
+  （不得指向自身）；
+- `unit`：`allowedUnits`（或 `allowed_units`）必填且非空、唯一；`unitField`（或
+  `unit_field`）必填且必须解析到本 Entity 其他字段（不得指向自身）。
+
+跨字段约束（`EntityDef.constraints` / `crossFieldConstraints`）：
+
+- `id` 按标识符规则校验且在同一 Entity 内唯一；`condition` 为结构化布尔
+  `SemanticExpr`，按 Entity 作用域校验，非布尔/未知引用报 `semantic_expr`；
+- 可选 `message`/`code` 非空；非法结构报 `semantic_constraint`；
+- 所有约束均为语义声明/运行时校验，不会隐式生成 `ALTER TABLE`/`CHECK` 等物理 DDL。
+
+运行时：
+
+- `DictionaryRuntime`（`dendro_semantic::DictionaryRuntime`）：`dictionaries`/
+  `dictionary` 查询；`resolve_item`/`validate_code(require_enabled)` 按 code 大小写
+  不敏感解析，默认开启校验拒绝 disabled 项；`enabled_items`/`children(dictionary,
+  parent)` 返回启用项并按 `(sortOrder, code)` 确定性排序；`ancestors` 返回从根到父的
+  祖先链；`dictionary_label`/`item_label` 按多语言标签回退规则解析；缺失/禁用/
+  非法父级报 `semantic_dictionary`。
+- `ValueConstraintValidator::validate_record(entity_id, record)` 收集确定性
+  `ConstraintReport { valid, violations[] }`：缺失或 null 字段跳过字段级校验；
+  - `dictionary:<id>` 字段要求字符串且为启用项 code，否则 `dictionary_value`；
+  - `enum` 非匹配值/非字符串 `constraint_enum`；`range` 非数值或越界（含严格边界）
+    `constraint_range`；
+  - `currency` 非数值/小数位超 scale/整数位超 `precision-scale`
+    `constraint_currency`（constraint 后缀 `:numeric`/`:scale`/`:precision`）；
+    companion `currencyField` 必须存在且为字符串（`:currency_field`），若声明
+    `currencies` 命中其一，或 companion 为已声明字典类型且值是该字典启用项；否则
+    `constraint_currency`；
+  - `unit` 数值字段要求为数值，companion `unitField` 必须存在且字符串命中
+    `allowedUnits`，否则 `constraint_unit`（后缀 `:numeric`/`:unit_field`）；
+  - 每个 `crossFieldConstraints` 以 `evaluate_condition` 求值，false 时产生
+    `field_id: null`、`constraint: "cross_field:<id>"`、`code` 为自定义或
+    `constraint_cross_field`、message 为自定义或默认文案；表达式求值失败报
+    `semantic_constraint_expr`；
+  - `validate_record_strict` 存在 violation 时返回 `semantic_constraint_validation`
+    （消息含各 violation code/message）。
+- 兼容性：新增/删除字典、item 增删/启用停用/层级属性/标签顺序变更均分类：
+  Entity/字段多语言标签变化 (`entity_label_changed`/`field_label_changed`)、
+  新增字典/item、禁用项重新启用、label/sortOrder 变更为 compatible；删除字典
+  (`dictionary_removed`)、删除 item、启用项变禁用 (`dictionary_item_disabled`)、
+  修改 parent/attributes、修改字段 `constraints` (`field_constraints_changed`) 或
+  cross-field 约束增删改均为 breaking；迁移计划将字典变更映射为
+  `migrate_semantic_object`（删除映射 `retire_semantic_object`），字段/跨字段约束
+  变更映射为 `review_constraint_or_security`。
+
 ## 10. 编译与发布语义
 
 编译流程：
@@ -806,8 +935,9 @@ load .yaml/.yml/.json (sorted)
 
 - 输出确定性变化列表 `changes[] = { severity: compatible|breaking, code, object, message }`；
 - 保守判定：删除/修改既有 Entity 字段（类型、暴露名、派生表达式、default、nullable
-  收紧、writable 移除、unique 增加、sensitive 移除、binding 引用变化）、删除实体/
-  聚合/视图/扩展/绑定/类型、修改 key/root/成员/投影/binding 物理映射/策略内容、
+  收紧、writable 移除、unique 增加、sensitive 移除、binding 引用变化、字段/跨字段
+  值约束变化）、删除实体/聚合/视图/扩展/绑定/类型、删除字典或字典 item/禁用既有
+  启用项/修改层级或属性、修改 key/root/成员/投影/binding 物理映射/策略内容、
   切换 `versioning`、给类型增加必填字段、以及新增严格化策略（`allow`）均为 breaking；
 - 加性且兼容：新增可空/有 default/derived 的字段、新增带绑定的可空扩展字段、新增
   实体/视图/扩展/聚合成员/deny 策略/绑定映射等为 compatible；新增非空且无

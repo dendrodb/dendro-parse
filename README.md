@@ -228,7 +228,12 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   BO 状态机/审批流声明（`StateMachine`/`ApprovalFlow`：states/terminal/transitions/
   guard/actions/approval roles+threshold+rejectTo）与 `StateMachineRuntime`（初始化、
   转换状态/guard/终态校验、审批请求/角色授权/重复审批拒绝/阈值通过与 rejectTo
-  拒绝转换、状态字段原子更新与审计事件），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
+  拒绝转换、状态字段原子更新与审计事件），字典 BO/多语言标签/值约束声明
+  （`Dictionary`/`DictionaryBO`：items/层级/排序/enabled/attributes/labels；
+  Entity/字段 `labels`；字段 enum/range/currency/unit 约束与 Entity
+  `crossFieldConstraints`）与 `DictionaryRuntime`/`ValueConstraintValidator`
+  （码表查找与层级遍历/标签回退、字典值/枚举/范围/货币精度与币种联动/单位/跨字段
+  运行时校验与违规报告），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
   结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
   发布），
   Extension 生命周期支持 `lifecycle: active|deprecated|tombstoned`（扩展级与字段级）、

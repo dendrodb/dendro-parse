@@ -847,6 +847,9 @@ fn classify_type_name(type_name: &str) -> ExprType {
         .trim()
         .to_ascii_lowercase();
     let base = base.split_whitespace().next().unwrap_or("");
+    if base.starts_with("dictionary:") {
+        return ExprType::Text;
+    }
     match base {
         "bool" | "boolean" => ExprType::Bool,
         "tinyint" | "smallint" | "mediumint" | "int" | "integer" | "bigint" | "decimal"
@@ -1943,6 +1946,31 @@ pub(crate) fn validate_catalog_expressions(
                 source,
                 format!("{what}: condition must be boolean, got {}", actual.label()),
             ));
+        }
+    }
+
+    for (entity_id, entity) in &snapshot.entities {
+        let source = source_for(sources, &format!("entity:{entity_id}"));
+        let scope = target_scope(snapshot, &format!("entity:{entity_id}"))?;
+        for constraint in &entity.constraints {
+            let what = format!(
+                "entity `{entity_id}` cross-field constraint `{}` condition",
+                constraint.id
+            );
+            validate_expr(constraint.condition.value(), source, &what, false)?;
+            let actual = validate_against_scope(
+                constraint.condition.value(),
+                &scope,
+                snapshot,
+                source,
+                &what,
+            )?;
+            if actual != ExprType::Bool {
+                return Err(err(
+                    source,
+                    format!("{what}: condition must be boolean, got {}", actual.label()),
+                ));
+            }
         }
     }
 

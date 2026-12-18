@@ -4821,6 +4821,7 @@ mod tests {
         let field = |id: &str, ty: &str| SemanticFieldDef {
             id: id.into(),
             name: None,
+            labels: BTreeMap::new(),
             aliases: Vec::new(),
             type_name: ty.into(),
             nullable: false,
@@ -4829,6 +4830,7 @@ mod tests {
             unique: false,
             default: None,
             derived: None,
+            constraints: Vec::new(),
             binding: None,
             index_hints: Vec::new(),
             annotations: BTreeMap::new(),
@@ -4845,10 +4847,12 @@ mod tests {
             EntityDef {
                 id: "sales.order".into(),
                 label: None,
+                labels: BTreeMap::new(),
                 versioning: RecordVersioning::Latest,
                 extensible: Default::default(),
                 keys: Vec::new(),
                 fields: vec![field("id", "uuid"), field("order_no", "string(32)")],
+                constraints: Vec::new(),
                 provenance: Vec::new(),
             },
         );

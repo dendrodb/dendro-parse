@@ -1277,6 +1277,28 @@
     `StateMachineAuditEvent` 导出于 crate。新增 `dendro-semantic/tests/state_machine.rs`、
     `spec/state-machine.allium`、`tests/spec_state_machine.rs`，更新
     `SEMANTIC-YAML-SPEC.md §9.5`、`README.md` 与 IR 设计文档。
+  - 字典 BO/多语言标签/值约束：IR 新增 `DictionaryDef`/`DictionaryItemDef`、
+    `EntityDef.labels`/`constraints`、`SemanticFieldDef.labels`/`constraints`、
+    `FieldConstraint`（enum/range/currency/unit）、`CrossFieldConstraint` 与
+    `SemanticCatalogSnapshot.dictionaries`，提供 `resolve_localized_label` 确定性
+    回退与 `dictionary()`/`localized_label()` 查询，同步 `spec/semantic.allium` 与
+    设计文档；声明新增 `Dictionary`（alias `DictionaryBO`）文本 kind，
+    `RawDictionaryBody`/`RawDictionaryItem`/`RawCrossFieldConstraint` 严格字段与
+    JSON Schema/漂移映射，Entity/字段 schema 增加 labels/constraints；
+    `compile.rs` 实现 locale/标签 (`semantic_label`)、字典 items/code 唯一/启用/
+    排序/层级无环/标量 attributes (`semantic_dictionary`)、字段约束结构校验
+    (`semantic_constraint`)、`dictionary:<id>` 类型解析 (`semantic_type`) 与
+    companion field 跨字段引用校验；`expr.rs` 校验 cross-field 布尔表达式；
+    `compat.rs` 将字典/字典项标签/启用/parent/attributes/增删改与字段/跨字段约束
+    变化分类并映射迁移步骤。新增 `dendro-semantic/src/dictionary.rs`
+    （`DictionaryRuntime`：大小写不敏感查找/enabled 校验/启用项排序/children/
+    ancestors/多语言标签）与 `dendro-semantic/src/constraints.rs`
+    （`ValueConstraintValidator`：字典值/枚举/范围/货币 precision+scale+companion
+    currencies/单位/跨字段校验，`ConstraintReport`/`ConstraintViolation`，严格模式
+    `semantic_constraint_validation`）。新增
+    `dendro-semantic/tests/dictionary_constraints.rs`、`spec/dictionary-constraints.allium`
+    与 `tests/spec_dictionary_constraints.rs`，更新 `SEMANTIC-YAML-SPEC.md §2.1/§2.4/
+    §3/§9/§9.6/§10`、`README.md` 与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

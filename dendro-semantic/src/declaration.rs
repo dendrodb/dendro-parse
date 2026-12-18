@@ -23,6 +23,7 @@ pub(crate) enum RawBody {
     Binding(RawBindingBody),
     Policy(RawPolicyBody),
     Type(RawTypeBody),
+    Dictionary(RawDictionaryBody),
     ExtensionTable(RawExtensionTableBody),
     Rule(RawRuleBody),
     Action(RawActionBody),
@@ -43,6 +44,8 @@ pub(crate) struct RawField {
     pub id: String,
     pub name: Option<String>,
     #[serde(default)]
+    pub labels: Option<BTreeMap<String, String>>,
+    #[serde(default)]
     pub aliases: Vec<String>,
     #[serde(rename = "type")]
     pub type_name: String,
@@ -52,6 +55,8 @@ pub(crate) struct RawField {
     pub unique: Option<bool>,
     pub default: Option<Value>,
     pub derived: Option<Value>,
+    #[serde(default)]
+    pub constraints: Option<Vec<Value>>,
     pub binding: Option<String>,
     #[serde(default, rename = "indexHints", alias = "index_hints")]
     pub index_hints: Option<Vec<RawIndexHint>>,
@@ -99,12 +104,59 @@ pub(crate) struct RawKey {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawEntityBody {
     pub label: Option<String>,
+    #[serde(default)]
+    pub labels: Option<BTreeMap<String, String>>,
     pub versioning: Option<String>,
     pub extensible: Option<RawExtensible>,
     #[serde(default)]
     pub keys: Vec<RawKey>,
     #[serde(default)]
     pub fields: Vec<RawField>,
+    #[serde(
+        default,
+        rename = "crossFieldConstraints",
+        alias = "cross_field_constraints"
+    )]
+    pub cross_field_constraints: Vec<RawCrossFieldConstraint>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawCrossFieldConstraint {
+    pub id: String,
+    pub condition: Value,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub code: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawDictionaryItem {
+    pub code: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub labels: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default, rename = "sortOrder", alias = "sort_order")]
+    pub sort_order: Option<i32>,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub attributes: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawDictionaryBody {
+    pub label: Option<String>,
+    #[serde(default)]
+    pub labels: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub items: Vec<RawDictionaryItem>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -596,6 +648,9 @@ fn parse_record(source: &str, value: Value) -> SemanticResult<RawRecord> {
         "Binding" => RawBody::Binding(parse_body::<RawBindingBody>(source, &kind, body_value)?),
         "Policy" => RawBody::Policy(parse_body::<RawPolicyBody>(source, &kind, body_value)?),
         "Type" => RawBody::Type(parse_body::<RawTypeBody>(source, &kind, body_value)?),
+        "Dictionary" | "DictionaryBO" => {
+            RawBody::Dictionary(parse_body::<RawDictionaryBody>(source, &kind, body_value)?)
+        }
         "ExtensionTable" | "extension_table" => {
             RawBody::ExtensionTable(parse_body::<RawExtensionTableBody>(source, &kind, body_value)?)
         }

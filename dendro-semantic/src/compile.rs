@@ -94,6 +94,368 @@ fn parse_extensible(raw: Option<RawExtensible>) -> ExtensibleCapabilities {
     }
 }
 
+fn parse_localized_labels(
+    raw: Option<BTreeMap<String, String>>,
+    source: &str,
+    what: &str,
+) -> SemanticResult<BTreeMap<String, String>> {
+    let mut labels = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    for (locale, text) in raw.unwrap_or_default() {
+        let locale = locale.trim().to_string();
+        if locale.is_empty()
+            || !locale
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+        {
+            return Err(err(
+                source,
+                "semantic_label",
+                format!("{what}: locale `{locale}` must be a non-empty locale tag"),
+            ));
+        }
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return Err(err(
+                source,
+                "semantic_label",
+                format!("{what}: label `{locale}` must be non-empty"),
+            ));
+        }
+        if !seen.insert(locale.to_ascii_lowercase()) {
+            return Err(err(
+                source,
+                "semantic_label",
+                format!("{what}: duplicate locale `{locale}`"),
+            ));
+        }
+        labels.insert(locale, text);
+    }
+    Ok(labels)
+}
+
+fn constraint_err(source: &str, message: impl Into<String>) -> SemanticError {
+    err(source, "semantic_constraint", message)
+}
+
+fn constraint_object<'a>(
+    value: &'a Value,
+    allowed: &[&str],
+    source: &str,
+    what: &str,
+) -> SemanticResult<&'a serde_json::Map<String, Value>> {
+    let Some(obj) = value.as_object() else {
+        return Err(constraint_err(
+            source,
+            format!("{what}: constraint must be a structured object"),
+        ));
+    };
+    for key in obj.keys() {
+        if !allowed.iter().any(|allowed| *allowed == key.as_str()) {
+            return Err(constraint_err(
+                source,
+                format!("{what}: constraint does not allow key `{key}`"),
+            ));
+        }
+    }
+    Ok(obj)
+}
+
+fn constraint_string_list(
+    value: Option<&Value>,
+    required: bool,
+    source: &str,
+    what: &str,
+    field: &str,
+) -> SemanticResult<Vec<String>> {
+    match value {
+        None if !required => Ok(Vec::new()),
+        None => Err(constraint_err(
+            source,
+            format!("{what}: constraint requires `{field}`"),
+        )),
+        Some(Value::Array(items)) => {
+            let mut out = Vec::with_capacity(items.len());
+            let mut seen = BTreeSet::new();
+            for item in items {
+                let Some(text) = item.as_str().map(str::trim).filter(|text| !text.is_empty()) else {
+                    return Err(constraint_err(
+                        source,
+                        format!("{what}: `{field}` entries must be non-empty strings"),
+                    ));
+                };
+                if !seen.insert(text.to_string()) {
+                    return Err(constraint_err(
+                        source,
+                        format!("{what}: `{field}` repeats `{text}`"),
+                    ));
+                }
+                out.push(text.to_string());
+            }
+            if required && out.is_empty() {
+                return Err(constraint_err(
+                    source,
+                    format!("{what}: `{field}` must be non-empty"),
+                ));
+            }
+            Ok(out)
+        }
+        Some(_) => Err(constraint_err(
+            source,
+            format!("{what}: `{field}` must be an array"),
+        )),
+    }
+}
+
+fn constraint_string(
+    obj: &serde_json::Map<String, Value>,
+    keys: &[&str],
+    required: bool,
+    source: &str,
+    what: &str,
+) -> SemanticResult<Option<String>> {
+    let mut found: Option<String> = None;
+    for key in keys {
+        if let Some(value) = obj.get(*key) {
+            let Some(text) = value.as_str().map(str::trim).filter(|text| !text.is_empty()) else {
+                return Err(constraint_err(
+                    source,
+                    format!("{what}: `{key}` must be a non-empty string"),
+                ));
+            };
+            if found.is_some() {
+                return Err(constraint_err(
+                    source,
+                    format!("{what}: specify only one of {}", keys.join("/")),
+                ));
+            }
+            found = Some(text.to_string());
+        }
+    }
+    if required && found.is_none() {
+        return Err(constraint_err(
+            source,
+            format!("{what}: constraint requires `{}`", keys[0]),
+        ));
+    }
+    Ok(found)
+}
+
+fn parse_field_constraints(
+    raw: Option<Vec<Value>>,
+    source: &str,
+    field_id: &str,
+) -> SemanticResult<Vec<FieldConstraint>> {
+    let mut constraints = Vec::new();
+    let mut kinds = BTreeSet::new();
+    for (index, value) in raw.unwrap_or_default().iter().enumerate() {
+        let what = format!("field `{field_id}` constraint[{index}]");
+        let Some(kind) = value.get("kind").and_then(Value::as_str) else {
+            return Err(constraint_err(
+                source,
+                format!("{what}: constraint requires a string `kind`"),
+            ));
+        };
+        let kind = kind.trim();
+        if !kinds.insert(kind.to_ascii_lowercase()) {
+            return Err(constraint_err(
+                source,
+                format!("{what}: duplicate constraint kind `{kind}` on field `{field_id}`"),
+            ));
+        }
+        match kind {
+            "enum" => {
+                let obj = constraint_object(value, &["kind", "values"], source, &what)?;
+                let values = constraint_string_list(
+                    obj.get("values"),
+                    true,
+                    source,
+                    &what,
+                    "values",
+                )?;
+                constraints.push(FieldConstraint::Enum { values });
+            }
+            "range" => {
+                let obj = constraint_object(
+                    value,
+                    &[
+                        "kind",
+                        "min",
+                        "max",
+                        "exclusiveMin",
+                        "exclusive_min",
+                        "exclusiveMax",
+                        "exclusive_max",
+                    ],
+                    source,
+                    &what,
+                )?;
+                let number = |key: &str| -> SemanticResult<Option<f64>> {
+                    match obj.get(key) {
+                        None | Some(Value::Null) => Ok(None),
+                        Some(Value::Number(number)) => number.as_f64().filter(|v| v.is_finite()).map(Some).ok_or_else(|| {
+                            constraint_err(source, format!("{what}: `{key}` must be a finite number"))
+                        }),
+                        Some(_) => Err(constraint_err(
+                            source,
+                            format!("{what}: `{key}` must be a number"),
+                        )),
+                    }
+                };
+                let min = number("min")?;
+                let max = number("max")?;
+                if min.is_none() && max.is_none() {
+                    return Err(constraint_err(
+                        source,
+                        format!("{what}: range requires `min` and/or `max`"),
+                    ));
+                }
+                if let (Some(min), Some(max)) = (min, max) {
+                    if min > max {
+                        return Err(constraint_err(
+                            source,
+                            format!("{what}: range min {min} exceeds max {max}"),
+                        ));
+                    }
+                }
+                let flag = |canonical: &str, alias: &str| -> SemanticResult<bool> {
+                    let mut result = false;
+                    for key in [canonical, alias] {
+                        if let Some(value) = obj.get(key) {
+                            let Some(flag) = value.as_bool() else {
+                                return Err(constraint_err(
+                                    source,
+                                    format!("{what}: `{key}` must be boolean"),
+                                ));
+                            };
+                            result = flag;
+                        }
+                    }
+                    Ok(result)
+                };
+                let exclusive_min = flag("exclusiveMin", "exclusive_min")?;
+                let exclusive_max = flag("exclusiveMax", "exclusive_max")?;
+                constraints.push(FieldConstraint::Range {
+                    min,
+                    max,
+                    exclusive_min,
+                    exclusive_max,
+                });
+            }
+            "currency" => {
+                let obj = constraint_object(
+                    value,
+                    &[
+                        "kind",
+                        "precision",
+                        "scale",
+                        "currencies",
+                        "currencyField",
+                        "currency_field",
+                    ],
+                    source,
+                    &what,
+                )?;
+                let precision = obj
+                    .get("precision")
+                    .and_then(Value::as_u64)
+                    .filter(|value| *value >= 1 && *value <= 38)
+                    .ok_or_else(|| {
+                        constraint_err(
+                            source,
+                            format!("{what}: currency requires precision in 1..=38"),
+                        )
+                    })? as u32;
+                let scale = obj
+                    .get("scale")
+                    .and_then(Value::as_u64)
+                    .filter(|value| *value <= precision as u64)
+                    .ok_or_else(|| {
+                        constraint_err(
+                            source,
+                            format!("{what}: currency requires scale <= precision"),
+                        )
+                    })? as u32;
+                let currencies = constraint_string_list(
+                    obj.get("currencies"),
+                    false,
+                    source,
+                    &what,
+                    "currencies",
+                )?;
+                let currency_field = constraint_string(
+                    obj,
+                    &["currencyField", "currency_field"],
+                    true,
+                    source,
+                    &what,
+                )?
+                .expect("required");
+                constraints.push(FieldConstraint::Currency {
+                    precision,
+                    scale,
+                    currencies,
+                    currency_field,
+                });
+            }
+            "unit" => {
+                let obj = constraint_object(
+                    value,
+                    &[
+                        "kind",
+                        "allowedUnits",
+                        "allowed_units",
+                        "unitField",
+                        "unit_field",
+                    ],
+                    source,
+                    &what,
+                )?;
+                let mut units_value: Option<&Value> = None;
+                for key in ["allowedUnits", "allowed_units"] {
+                    if let Some(value) = obj.get(key) {
+                        if units_value.is_some() {
+                            return Err(constraint_err(
+                                source,
+                                format!("{what}: specify only one of allowedUnits/allowed_units"),
+                            ));
+                        }
+                        units_value = Some(value);
+                    }
+                }
+                let allowed_units = constraint_string_list(
+                    units_value,
+                    true,
+                    source,
+                    &what,
+                    "allowedUnits",
+                )?;
+                let unit_field = constraint_string(
+                    obj,
+                    &["unitField", "unit_field"],
+                    true,
+                    source,
+                    &what,
+                )?
+                .expect("required");
+                constraints.push(FieldConstraint::Unit {
+                    allowed_units,
+                    unit_field,
+                });
+            }
+            other => {
+                return Err(constraint_err(
+                    source,
+                    format!(
+                        "{what}: unknown constraint kind `{other}` (expected enum|range|currency|unit)"
+                    ),
+                ))
+            }
+        }
+    }
+    Ok(constraints)
+}
+
 fn compile_field(
     raw: RawField,
     source: &str,
@@ -132,6 +494,12 @@ fn compile_field(
         .as_ref()
         .map(|value| validate_expr(value, source, &format!("field `{}` derived", raw.id), allow_collection))
         .transpose()?;
+    let labels = parse_localized_labels(
+        raw.labels,
+        source,
+        &format!("field `{}` labels", raw.id),
+    )?;
+    let constraints = parse_field_constraints(raw.constraints, source, &raw.id)?;
     let writable = raw.writable.unwrap_or(false);
     if derived.is_some() && writable {
         return Err(err(
@@ -174,6 +542,7 @@ fn compile_field(
     Ok(SemanticFieldDef {
         id: raw.id,
         name: raw.name,
+        labels,
         aliases: raw.aliases,
         type_name: raw.type_name,
         nullable: raw.nullable.unwrap_or(true),
@@ -182,6 +551,7 @@ fn compile_field(
         unique: raw.unique.unwrap_or(false),
         default,
         derived,
+        constraints,
         binding: raw.binding,
         index_hints,
         annotations: raw.annotations.unwrap_or_default(),
@@ -249,13 +619,58 @@ fn compile_entity(body: RawEntityBody, id: &str, source: &str) -> SemanticResult
             primary: raw_key.primary,
         });
     }
+    let labels = parse_localized_labels(
+        body.labels,
+        source,
+        &format!("entity `{id}` labels"),
+    )?;
+    let mut constraints = Vec::new();
+    let mut constraint_ids = BTreeSet::new();
+    for raw in body.cross_field_constraints {
+        validate_identifier(&raw.id, source, "cross-field constraint")?;
+        if !constraint_ids.insert(raw.id.clone()) {
+            return Err(err(
+                source,
+                "semantic_constraint",
+                format!("entity `{id}` repeats cross-field constraint `{}`", raw.id),
+            ));
+        }
+        let condition = validate_expr(
+            &raw.condition,
+            source,
+            &format!("entity `{id}` cross-field constraint `{}` condition", raw.id),
+            false,
+        )?;
+        if raw.message.as_ref().is_some_and(|message| message.trim().is_empty()) {
+            return Err(err(
+                source,
+                "semantic_constraint",
+                format!("entity `{id}` cross-field constraint `{}` message must be non-empty", raw.id),
+            ));
+        }
+        if raw.code.as_ref().is_some_and(|code| code.trim().is_empty()) {
+            return Err(err(
+                source,
+                "semantic_constraint",
+                format!("entity `{id}` cross-field constraint `{}` code must be non-empty", raw.id),
+            ));
+        }
+        constraints.push(CrossFieldConstraint {
+            id: raw.id,
+            condition,
+            message: raw.message,
+            code: raw.code,
+        });
+    }
     Ok(EntityDef {
         id: id.to_string(),
         label: body.label,
+        labels,
         versioning,
         extensible: parse_extensible(body.extensible),
         keys,
         fields,
+        constraints,
         provenance: vec![source.to_string()],
     })
 }
@@ -1789,6 +2204,16 @@ fn validate_type_reference(
         }
         return Ok(Some(type_id.to_string()));
     }
+    if let Some(dictionary_id) = trimmed.strip_prefix("dictionary:") {
+        if dictionary_id.trim().is_empty() || !snapshot.dictionaries.contains_key(dictionary_id) {
+            return Err(err(
+                source,
+                "semantic_type",
+                format!("{what} references unknown dictionary `{dictionary_id}`"),
+            ));
+        }
+        return Ok(None);
+    }
     if snapshot.types.contains_key(trimmed) {
         return Ok(Some(trimmed.to_string()));
     }
@@ -1802,6 +2227,166 @@ fn validate_type_reference(
             "{what} has unsupported logical type `{raw}` (not a builtin or declared `type:<id>`)"
         ),
     ))
+}
+
+fn compile_dictionary(
+    body: RawDictionaryBody,
+    id: &str,
+    source: &str,
+) -> SemanticResult<DictionaryDef> {
+    validate_identifier(id, source, "dictionary")?;
+    let labels = parse_localized_labels(
+        body.labels,
+        source,
+        &format!("dictionary `{id}` labels"),
+    )?;
+    if body.label.as_ref().is_some_and(|label| label.trim().is_empty()) {
+        return Err(err(
+            source,
+            "semantic_dictionary",
+            format!("dictionary `{id}` label must be non-empty when present"),
+        ));
+    }
+    if body.items.is_empty() {
+        return Err(err(
+            source,
+            "semantic_dictionary",
+            format!("dictionary `{id}` requires at least one item"),
+        ));
+    }
+    let mut items = Vec::with_capacity(body.items.len());
+    let mut codes = BTreeSet::new();
+    for raw in body.items {
+        let code = raw.code.trim().to_string();
+        if code.is_empty() || code.chars().any(char::is_whitespace) {
+            return Err(err(
+                source,
+                "semantic_dictionary",
+                format!("dictionary `{id}` item code `{}` must be a non-empty token", raw.code),
+            ));
+        }
+        if !codes.insert(code.to_ascii_lowercase()) {
+            return Err(err(
+                source,
+                "semantic_dictionary",
+                format!("dictionary `{id}` repeats item code `{code}`"),
+            ));
+        }
+        if raw.label.as_ref().is_some_and(|label| label.trim().is_empty()) {
+            return Err(err(
+                source,
+                "semantic_dictionary",
+                format!("dictionary `{id}` item `{code}` label must be non-empty"),
+            ));
+        }
+        let item_labels = parse_localized_labels(
+            raw.labels,
+            source,
+            &format!("dictionary `{id}` item `{code}` labels"),
+        )?;
+        let sort_order = raw.sort_order.unwrap_or(0);
+        if sort_order < 0 {
+            return Err(err(
+                source,
+                "semantic_dictionary",
+                format!("dictionary `{id}` item `{code}` sortOrder must be >= 0"),
+            ));
+        }
+        let parent = match raw.parent {
+            None => None,
+            Some(parent) => {
+                let parent = parent.trim().to_string();
+                if parent.is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_dictionary",
+                        format!("dictionary `{id}` item `{code}` parent must be non-empty"),
+                    ));
+                }
+                Some(parent)
+            }
+        };
+        let mut attributes = BTreeMap::new();
+        for (key, value) in raw.attributes.unwrap_or_default() {
+            let key = key.trim().to_string();
+            if key.is_empty() {
+                return Err(err(
+                    source,
+                    "semantic_dictionary",
+                    format!("dictionary `{id}` item `{code}` has an empty attribute key"),
+                ));
+            }
+            if value.is_null() || value.is_array() || value.is_object() {
+                return Err(err(
+                    source,
+                    "semantic_dictionary",
+                    format!(
+                        "dictionary `{id}` item `{code}` attribute `{key}` must be a scalar"
+                    ),
+                ));
+            }
+            attributes.insert(key, value);
+        }
+        items.push(DictionaryItemDef {
+            code,
+            label: raw.label.map(|label| label.trim().to_string()),
+            labels: item_labels,
+            enabled: raw.enabled.unwrap_or(true),
+            sort_order,
+            parent,
+            attributes,
+        });
+    }
+    // Hierarchy must reference existing items, not self, and be acyclic.
+    let codes_by_lower: BTreeMap<String, String> = items
+        .iter()
+        .map(|item| (item.code.to_ascii_lowercase(), item.code.clone()))
+        .collect();
+    let mut parent_map: BTreeMap<String, String> = BTreeMap::new();
+    for item in &mut items {
+        if let Some(parent) = &item.parent {
+            let Some(canonical) = codes_by_lower.get(&parent.to_ascii_lowercase()) else {
+                return Err(err(
+                    source,
+                    "semantic_dictionary",
+                    format!(
+                        "dictionary `{id}` item `{}` references unknown parent `{parent}`",
+                        item.code
+                    ),
+                ));
+            };
+            if canonical.eq_ignore_ascii_case(&item.code) {
+                return Err(err(
+                    source,
+                    "semantic_dictionary",
+                    format!("dictionary `{id}` item `{}` cannot be its own parent", item.code),
+                ));
+            }
+            item.parent = Some(canonical.clone());
+            parent_map.insert(item.code.clone(), canonical.clone());
+        }
+    }
+    for code in parent_map.keys() {
+        let mut cursor = code.as_str();
+        let mut seen = BTreeSet::new();
+        while let Some(parent) = parent_map.get(cursor) {
+            if !seen.insert(cursor.to_string()) {
+                return Err(err(
+                    source,
+                    "semantic_dictionary",
+                    format!("dictionary `{id}` item parent cycle at `{cursor}`"),
+                ));
+            }
+            cursor = parent.as_str();
+        }
+    }
+    Ok(DictionaryDef {
+        id: id.to_string(),
+        label: body.label.map(|label| label.trim().to_string()),
+        labels,
+        items,
+        provenance: vec![source.to_string()],
+    })
 }
 
 fn compile_extension_table(
@@ -2618,6 +3203,72 @@ fn compile_package(body: RawPackageBody, id: &str, source: &str) -> SemanticResu
         actions: validate_unique_refs(source, id, "actions", body.actions)?,
         provenance: vec![source.to_string()],
     })
+}
+
+fn validate_field_constraints(
+    snapshot: &SemanticCatalogSnapshot,
+    sources: &BTreeMap<String, String>,
+) -> SemanticResult<()> {
+    for (entity_id, _) in &snapshot.entities {
+        let source = sources
+            .get(&format!("entity:{entity_id}"))
+            .cloned()
+            .unwrap_or_else(|| "<entity>".into());
+        for (field, _) in snapshot.entity_fields(entity_id) {
+            for constraint in &field.constraints {
+                match constraint {
+                    FieldConstraint::Currency {
+                        currency_field, ..
+                    } => {
+                        let Some(companion) = snapshot.entity_field(entity_id, currency_field) else {
+                            return Err(err(
+                                &source,
+                                "semantic_constraint",
+                                format!(
+                                    "field `{}` currency constraint references unknown currencyField `{currency_field}` on entity `{entity_id}`",
+                                    field.id
+                                ),
+                            ));
+                        };
+                        if companion.id == field.id {
+                            return Err(err(
+                                &source,
+                                "semantic_constraint",
+                                format!(
+                                    "field `{}` currency constraint currencyField cannot reference itself",
+                                    field.id
+                                ),
+                            ));
+                        }
+                    }
+                    FieldConstraint::Unit { unit_field, .. } => {
+                        let Some(companion) = snapshot.entity_field(entity_id, unit_field) else {
+                            return Err(err(
+                                &source,
+                                "semantic_constraint",
+                                format!(
+                                    "field `{}` unit constraint references unknown unitField `{unit_field}` on entity `{entity_id}`",
+                                    field.id
+                                ),
+                            ));
+                        };
+                        if companion.id == field.id {
+                            return Err(err(
+                                &source,
+                                "semantic_constraint",
+                                format!(
+                                    "field `{}` unit constraint unitField cannot reference itself",
+                                    field.id
+                                ),
+                            ));
+                        }
+                    }
+                    FieldConstraint::Enum { .. } | FieldConstraint::Range { .. } => {}
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_semantic_types(
@@ -4798,6 +5449,20 @@ fn compile_records(
                 snapshot.provenance.insert(key, vec![source]);
                 snapshot.types.insert(id, def);
             }
+            RawBody::Dictionary(body) => {
+                let key = format!("dictionary:{id}");
+                if snapshot.dictionaries.contains_key(&id) {
+                    return Err(err(
+                        &source,
+                        "semantic_duplicate",
+                        format!("duplicate dictionary `{id}`"),
+                    ));
+                }
+                let def = compile_dictionary(body, &id, &source)?;
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.dictionaries.insert(id, def);
+            }
             RawBody::ExtensionTable(body) => {
                 let key = format!("extension_table:{id}");
                 if snapshot.extension_tables.contains_key(&id) {
@@ -4872,6 +5537,7 @@ fn compile_records(
     validate_semantic_types(&snapshot, &sources)?;
     validate_packages(&snapshot, &sources)?;
     validate_state_machines(&snapshot, &sources)?;
+    validate_field_constraints(&snapshot, &sources)?;
     crate::expr::validate_catalog_expressions(&snapshot, &sources)?;
 
     let content_hash = snapshot_content_hash(&snapshot);

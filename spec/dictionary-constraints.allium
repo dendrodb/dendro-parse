@@ -1,0 +1,193 @@
+-- allium: 3
+-- dictionary-constraints.allium
+--
+-- Contract for dictionary BO declarations, multilingual labels, structured
+-- field/cross-field value constraints and runtime validation/compatibility.
+
+value ConstraintKind { kind: enumeration | range | currency | unit }
+
+entity DictionaryDeclarationContract {
+    dictionary_id: String
+    label: String?
+    item_count: Integer
+    unique_case_insensitive_codes: Boolean
+    hierarchy_parents_known: Boolean
+    hierarchy_acyclic: Boolean
+    localized_labels_valid: Boolean
+    item_attributes_scalar: Boolean
+    valid: Boolean
+}
+
+entity LocalizedLabelContract {
+    target_id: String
+    locale_count: Integer
+    locales_valid: Boolean
+    text_non_empty: Boolean
+    duplicate_locale_rejected: Boolean
+    fallback_deterministic: Boolean
+}
+
+entity DictionaryRuntimeContract {
+    dictionary_id: String
+    code: String
+    enabled_only: Boolean
+    resolved: Boolean
+    enabled: Boolean
+    localized_label: String?
+    error_code: String?
+}
+
+entity DictionaryHierarchyContract {
+    dictionary_id: String
+    parent_code: String?
+    child_count: Integer
+    sorted_deterministically: Boolean
+    acyclic: Boolean
+    ancestors_ordered_root_first: Boolean
+}
+
+entity FieldConstraintDeclarationContract {
+    entity_id: String
+    field_id: String
+    kind: ConstraintKind
+    values_non_empty: Boolean
+    bounds_ordered: Boolean
+    currency_precision_valid: Boolean
+    currency_scale_within_precision: Boolean
+    currency_field_resolved: Boolean
+    unit_allowed_non_empty: Boolean
+    unit_field_resolved: Boolean
+    duplicate_kind_rejected: Boolean
+    valid: Boolean
+}
+
+entity CrossFieldConstraintDeclarationContract {
+    entity_id: String
+    constraint_id: String
+    condition_boolean: Boolean
+    message: String?
+    code: String?
+    valid: Boolean
+}
+
+entity ValueConstraintRuntimeContract {
+    entity_id: String
+    dictionary_field_valid: Boolean
+    enum_valid: Boolean
+    range_valid: Boolean
+    currency_valid: Boolean
+    unit_valid: Boolean
+    cross_field_valid: Boolean
+    violations_count: Integer
+    valid: Boolean
+    strict_error_code: String?
+}
+
+entity DictionaryCompatibilityContract {
+    label_changed_compatible: Boolean
+    item_added_compatible: Boolean
+    item_disabled_breaking: Boolean
+    item_removed_breaking: Boolean
+    dictionary_removed_breaking: Boolean
+    constraint_changed_breaking: Boolean
+    migration_step_created: Boolean
+}
+
+rule DictionaryDeclarationIsValidated {
+    when: decl: DictionaryDeclarationContract.created
+    ensures: decl.dictionary_id != "" and
+        (decl.label != null implies decl.label != "") and
+        decl.item_count >= 1 and
+        decl.unique_case_insensitive_codes = true and
+        decl.hierarchy_parents_known = true and decl.hierarchy_acyclic = true and
+        decl.localized_labels_valid = true and decl.item_attributes_scalar = true and
+        decl.valid = true
+}
+
+rule LocalizedLabelsAreStructured {
+    when: labels: LocalizedLabelContract.created
+    ensures: labels.target_id != "" and labels.locale_count >= 0 and
+        labels.locales_valid = true and labels.text_non_empty = true and
+        labels.duplicate_locale_rejected = true and
+        labels.fallback_deterministic = true
+}
+
+rule DictionaryRuntimeResolutionIsFailClosed {
+    when: runtime: DictionaryRuntimeContract.created
+    ensures: runtime.dictionary_id != "" and
+        (runtime.resolved = true implies
+            runtime.code != "" and
+            (runtime.enabled_only = false or runtime.enabled = true) and
+            runtime.localized_label != null and
+            runtime.error_code = null) and
+        (runtime.resolved = false implies runtime.error_code != null)
+}
+
+rule DictionaryHierarchyTraversalIsDeterministic {
+    when: hierarchy: DictionaryHierarchyContract.created
+    ensures: hierarchy.dictionary_id != "" and
+        (hierarchy.parent_code != null implies hierarchy.parent_code != "") and
+        hierarchy.child_count >= 0 and
+        hierarchy.sorted_deterministically = true and
+        hierarchy.acyclic = true and hierarchy.ancestors_ordered_root_first = true
+}
+
+rule FieldConstraintsAreStructured {
+    when: constraint: FieldConstraintDeclarationContract.created
+    ensures: constraint.entity_id != "" and constraint.field_id != "" and
+        (constraint.kind = enumeration or constraint.kind = range or
+         constraint.kind = currency or constraint.kind = unit) and
+        (constraint.kind = enumeration implies
+            constraint.values_non_empty = true) and
+        (constraint.kind = range implies constraint.bounds_ordered = true) and
+        (constraint.kind = currency implies
+            constraint.currency_precision_valid = true and
+            constraint.currency_scale_within_precision = true and
+            constraint.currency_field_resolved = true) and
+        (constraint.kind = unit implies
+            constraint.unit_allowed_non_empty = true and
+            constraint.unit_field_resolved = true) and
+        constraint.duplicate_kind_rejected = true and constraint.valid = true
+}
+
+rule CrossFieldConstraintIsBoolean {
+    when: constraint: CrossFieldConstraintDeclarationContract.created
+    ensures: constraint.entity_id != "" and constraint.constraint_id != "" and
+        (constraint.message != null implies constraint.message != "") and
+        (constraint.code != null implies constraint.code != "") and
+        constraint.condition_boolean = true and constraint.valid = true
+}
+
+rule ValueConstraintRuntimeFailsClosed {
+    when: validation: ValueConstraintRuntimeContract.created
+    ensures: validation.entity_id != "" and validation.violations_count >= 0 and
+        (validation.dictionary_field_valid = true or
+         validation.dictionary_field_valid = false) and
+        (validation.enum_valid = true or validation.enum_valid = false) and
+        (validation.range_valid = true or validation.range_valid = false) and
+        (validation.currency_valid = true or validation.currency_valid = false) and
+        (validation.unit_valid = true or validation.unit_valid = false) and
+        (validation.cross_field_valid = true or
+         validation.cross_field_valid = false) and
+        (validation.valid = true implies
+            validation.dictionary_field_valid = true and
+            validation.enum_valid = true and validation.range_valid = true and
+            validation.currency_valid = true and validation.unit_valid = true and
+            validation.cross_field_valid = true and
+            validation.violations_count = 0 and
+            validation.strict_error_code = null) and
+        (validation.valid = false implies
+            validation.violations_count >= 1 and
+            validation.strict_error_code != null)
+}
+
+rule DictionaryCompatibilityIsConservative {
+    when: compat: DictionaryCompatibilityContract.created
+    ensures: compat.label_changed_compatible = true and
+        compat.item_added_compatible = true and
+        compat.item_disabled_breaking = true and
+        compat.item_removed_breaking = true and
+        compat.dictionary_removed_breaking = true and
+        compat.constraint_changed_breaking = true and
+        compat.migration_step_created = true
+}
