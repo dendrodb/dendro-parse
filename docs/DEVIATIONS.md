@@ -1317,6 +1317,28 @@
     （扫描/View/策略/mask/索引/表列写入计划与 JSON 组写入 fail-closed）、
     `spec/field-group-binding.allium` 与 `tests/spec_field_group_binding.rs`，更新
     `SEMANTIC-YAML-SPEC.md §7/§10/§10.20`、`README.md` 与 IR 设计文档。
+  - 显式 View/字段/扩展表物化与导出投影：IR 新增 `SemanticMaterializationPlan` 及
+    `MaterializationTarget`（entity/view/extension_table/field）、`MaterializationColumn`
+    （mask provenance）、`MaterializationQuery`、`MaterializationRowPolicy`、
+    `MaterializationSnapshotMarker`、`MaterializationAudit`、`MaterializationFormat`
+    (`table|json|csv`)、`MaterializationRefreshPolicy` (`manual|snapshot`) 与版本/
+    marker 常量，同步 `spec/semantic.allium` 与 IR 设计文档；新增
+    `dendro-semantic/src/materialization.rs`：`plan_materialization` 按目标/字段/
+    roles 评估字段可见性、sensitive allow、deny、脱敏与 read 行策略（native_rls
+    fail-closed）并生成 canonical SHA-256 plan hash/plan_id，`validate_materialization_plan`
+    校验结构/hash；`execute_materialization_sql` 以 `SemanticTransaction` 显式
+    begin/commit、失败 rollback 执行渲染语句；`execute_file_export` 支持 JSON/CSV
+    导出、行策略过滤与 mask、snapshot 标记、artifact + `.meta.json` 原子写入、
+    `.audit.jsonl` 记录、同 plan 重放幂等与不同计划备份，`rollback_file_export`
+    恢复备份或删除首次导出；新增 `dendro-parse/src/materialization_projection.rs`：
+    `render_materialization_sql` 对 Entity/View/Field 经 OQL -> IR -> SQL 渲染
+    （策略/脱敏复用），对 ExtensionTable 结构化列投影，table 格式输出显式
+    DROP/CREATE AS 语句并包裹 snapshot 标记列，export 仅输出查询；新增 CLI
+    `materialize-plan`/`export-plan` 诊断命令。测试：
+    `dendro-semantic/tests/materialization.rs`、`tests/materialization_projection.rs`、
+    CLI 测试、`spec/materialization-projection.allium` 与
+    `tests/spec_materialization_projection.rs`，更新 `SEMANTIC-YAML-SPEC.md
+    §10.21/§11`、`README.md` 与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

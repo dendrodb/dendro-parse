@@ -71,6 +71,10 @@ pub use span::Span;
 pub use trivia::{Comment, CommentKind};
 pub use dendro_ir::channel::Dialect as IrDialect;
 pub use lowering::{parse_oql_to_ssa, parse_to_ssa, ParsedOql, ParsedSsa};
+pub mod materialization_projection;
+pub use materialization_projection::{
+    render_materialization_sql, RenderedMaterialization,
+};
 pub mod rls_projection;
 pub use rls_projection::{render_rls_deployment_sql, RlsDeploymentSql};
 /// Structured Binding write-plan lowering (multi-relation / upsert / merge).

@@ -12,9 +12,10 @@ use dendro_ir::channel::Dialect;
 use crate::{
     build_migration_plan, build_policy_audit_matrix, build_publish_plan,
     check_snapshot_compatibility, compile_directory, declaration_json_schema,
-    ensure_schema_statements, execute_migration, snapshot_json_schema, ChangeSeverity,
-    MigrationAction, MigrationRecord, NativeRlsAttestation, SemanticError,
-    SemanticStorageAdapter,
+    ensure_schema_statements, execute_migration, parse_materialization_target,
+    plan_materialization, snapshot_json_schema, ChangeSeverity, MaterializationFormat,
+    MaterializationRefreshPolicy, MaterializationRequest, MigrationAction, MigrationRecord,
+    NativeRlsAttestation, SemanticError, SemanticStorageAdapter,
 };
 
 fn usage(program: &str) -> String {
@@ -30,6 +31,12 @@ fn usage(program: &str) -> String {
                  [--scope S] [--json]
   {program} policy-audit <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                  [--attest-policy ID]... [--attest-relation R]... [--json]
+  {program} materialize-plan <dir> <target> --relation <name>
+                 [--fields a,b] [--roles a,b] [--refresh manual|snapshot]
+                 [--scope S] [--dialect pg|mysql|sqlite|duckdb] [--json]
+  {program} export-plan <dir> <target> [--format json|csv]
+                 [--fields a,b] [--roles a,b] [--refresh manual|snapshot]
+                 [--scope S] [--dialect pg|mysql|sqlite|duckdb] [--json]
   {program} sync <dir> --store <dir> [--scope S] [--activate]
                  [--activated-at TS] [--json]
   {program} active --store <dir> [--scope S] [--json]
@@ -61,6 +68,11 @@ struct Options {
     store: Option<PathBuf>,
     attest_policies: Vec<String>,
     attest_relations: Vec<String>,
+    materialization_fields: Vec<String>,
+    materialization_roles: Vec<String>,
+    materialization_format: Option<String>,
+    materialization_refresh: Option<String>,
+    materialization_relation: Option<String>,
 }
 
 impl Default for Options {
@@ -81,6 +93,11 @@ impl Default for Options {
             store: None,
             attest_policies: Vec::new(),
             attest_relations: Vec::new(),
+            materialization_fields: Vec::new(),
+            materialization_roles: Vec::new(),
+            materialization_format: None,
+            materialization_refresh: None,
+            materialization_relation: None,
         }
     }
 }
@@ -172,6 +189,44 @@ fn parse_options(program: &str, args: &[String]) -> Result<Options, String> {
                         .clone(),
                 );
             }
+            "--fields" => {
+                index += 1;
+                let raw = args
+                    .get(index)
+                    .ok_or_else(|| "--fields needs a value".to_string())?;
+                options.materialization_fields = split_csv_list(raw, "--fields")?;
+            }
+            "--roles" => {
+                index += 1;
+                let raw = args
+                    .get(index)
+                    .ok_or_else(|| "--roles needs a value".to_string())?;
+                options.materialization_roles = split_csv_list(raw, "--roles")?;
+            }
+            "--format" => {
+                index += 1;
+                options.materialization_format = Some(
+                    args.get(index)
+                        .ok_or_else(|| "--format needs a value".to_string())?
+                        .clone(),
+                );
+            }
+            "--refresh" => {
+                index += 1;
+                options.materialization_refresh = Some(
+                    args.get(index)
+                        .ok_or_else(|| "--refresh needs a value".to_string())?
+                        .clone(),
+                );
+            }
+            "--relation" => {
+                index += 1;
+                options.materialization_relation = Some(
+                    args.get(index)
+                        .ok_or_else(|| "--relation needs a value".to_string())?
+                        .clone(),
+                );
+            }
             "help" | "-h" | "--help" => return Err(usage(program)),
             other if other.starts_with('-') => {
                 return Err(format!("unknown option `{other}`\n{}", usage(program)))
@@ -181,6 +236,44 @@ fn parse_options(program: &str, args: &[String]) -> Result<Options, String> {
         index += 1;
     }
     Ok(options)
+}
+
+fn split_csv_list(raw: &str, option: &str) -> Result<Vec<String>, String> {
+    let mut values = Vec::new();
+    for part in raw.split(',') {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            return Err(format!("{option} contains an empty entry"));
+        }
+        values.push(trimmed.to_string());
+    }
+    Ok(values)
+}
+
+fn parse_materialization_format(
+    raw: &str,
+) -> Result<MaterializationFormat, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "table" => Ok(MaterializationFormat::Table),
+        "json" => Ok(MaterializationFormat::Json),
+        "csv" => Ok(MaterializationFormat::Csv),
+        other => Err(format!(
+            "unknown materialization format `{other}` (expected table|json|csv)"
+        )),
+    }
+}
+
+fn parse_refresh_policy(
+    raw: Option<&str>,
+) -> Result<MaterializationRefreshPolicy, String> {
+    match raw.map(|value| value.trim().to_ascii_lowercase()) {
+        None => Ok(MaterializationRefreshPolicy::Manual),
+        Some(value) if value == "manual" => Ok(MaterializationRefreshPolicy::Manual),
+        Some(value) if value == "snapshot" => Ok(MaterializationRefreshPolicy::Snapshot),
+        Some(other) => Err(format!(
+            "unknown materialization refresh policy `{other}` (expected manual|snapshot)"
+        )),
+    }
 }
 
 fn directory(program: &str, options: &Options) -> Result<PathBuf, String> {
@@ -554,6 +647,71 @@ pub fn run(program: &str, args: &[String]) -> Result<(), String> {
                     matrix.fail_closed_count,
                     if matrix.fail_closed_count == 1 { "y" } else { "ies" }
                 ));
+            }
+            Ok(())
+        }
+        "materialize-plan" | "export-plan" => {
+            if options.positional.len() != 2 {
+                return Err(format!(
+                    "{command} needs <dir> <target>\n{}",
+                    usage(program)
+                ));
+            }
+            let snapshot = compile_directory(&options.positional[0], options.scope.clone())
+                .map_err(|error: SemanticError| error.to_string())?;
+            let target = parse_materialization_target(&options.positional[1])
+                .map_err(|error: SemanticError| error.to_string())?;
+            let export = command == "export-plan";
+            let format = match &options.materialization_format {
+                Some(raw) => parse_materialization_format(raw)?,
+                None if export => MaterializationFormat::Json,
+                None => MaterializationFormat::Table,
+            };
+            if export && format == MaterializationFormat::Table {
+                return Err("export-plan requires --format json or --format csv".to_string());
+            }
+            if !export && format != MaterializationFormat::Table {
+                return Err("materialize-plan only supports table format".to_string());
+            }
+            let refresh = parse_refresh_policy(options.materialization_refresh.as_deref())?;
+            let relation = if export {
+                if options.materialization_relation.is_some() {
+                    return Err("--relation is only valid for materialize-plan".to_string());
+                }
+                None
+            } else {
+                Some(
+                    options
+                        .materialization_relation
+                        .clone()
+                        .ok_or_else(|| {
+                            "materialize-plan requires --relation <name>".to_string()
+                        })?,
+                )
+            };
+            let mut request = MaterializationRequest::new(target, format, options.dialect)
+                .with_fields(options.materialization_fields.clone())
+                .with_roles(options.materialization_roles.clone())
+                .with_refresh_policy(refresh);
+            request.physical_relation = relation;
+            let plan = plan_materialization(&snapshot, &request)
+                .map_err(|error: SemanticError| error.to_string())?;
+            if options.json {
+                print_json(&plan)?;
+            } else {
+                println!(
+                    "plan={} hash={} snapshot={} target={} format={:?} refresh={:?} columns={} row_policies={} policies={} masks={}",
+                    plan.plan_id,
+                    plan.plan_hash,
+                    plan.snapshot_id,
+                    plan.target.object_id(),
+                    plan.format,
+                    plan.refresh_policy,
+                    plan.columns.len(),
+                    plan.row_policies.len(),
+                    plan.audit.policy_ids.len(),
+                    plan.audit.mask_policy_ids.len()
+                );
             }
             Ok(())
         }

@@ -1765,6 +1765,68 @@ FROM <semantic-object> [AS <alias>]
   provenance attrs、表列组写入计划与 JSON 组写入 fail-closed）、Allium
   `spec/field-group-binding.allium` 与 `tests/spec_field_group_binding.rs`。
 
+### 10.21 显式 View/字段/扩展表物化与导出投影
+
+- **IR 契约**：`SemanticMaterializationPlan { plan_version, plan_id, plan_hash,
+  snapshot_id, content_hash, dialect, target: MaterializationTarget, physical_relation?,
+  format: MaterializationFormat, refresh_policy: MaterializationRefreshPolicy, columns:
+  MaterializationColumn[], query: MaterializationQuery, row_policies:
+  MaterializationRowPolicy[], snapshot_marker: MaterializationSnapshotMarker, audit:
+  MaterializationAudit }`，常量 `MATERIALIZATION_PLAN_VERSION =
+  "dendro.materialization/v1"`、`MATERIALIZATION_EXPORT_FORMAT_VERSION =
+  "dendro.materialization.export/v1"`、snapshot 标记列
+  `__dendro_snapshot_id`/`__dendro_content_hash`。目标支持 Entity/View/ExtensionTable/
+  Field（`field:<entity>#<field>` 或 `entity:<entity>#<field>`）；格式支持
+  `table|json|csv`；刷新策略 `manual|snapshot`。列携带 field_id/output_name/type/
+  nullable/sensitive、`masked`/`mask_policy_id`/`mask: FieldMaskDef`；query 记录源
+  对象/根 Entity/字段；row_policies 记录适用 read 行策略 id/effect/结构化 condition；
+  audit 记录 roles/applied policy ids/mask policy ids/source relation；`plan_id =
+  "mat_<plan_hash>"`，hash 为排除 plan_id/plan_hash 后 canonical JSON 的 SHA-256。
+- **计划构建（`dendro_semantic::plan_materialization`）**：解析目标与字段（空字段表示
+  目标全部列；字段 id/name/alias/typed ref 匹配，未知/重复/歧义 fail-closed），按
+  roles 执行字段 read 策略（deny 优先、sensitive 需显式 allow、输出列名需 ASCII
+  identifier 且不重复/不与 marker 冲突）、解析 read mask（`mask_for_policies`）、
+  收集适用 read 行策略（native_rls 行策略因缺少 SQL attestation fail-closed）、记录
+  source relation；`table` 格式要求合法 `physical_relation`（table 或
+  schema.table）且 export 格式不得声明。构建/渲染/执行均非 compile/sync/activate
+  副作用，不隐式执行 DDL/DML/文件写入。
+- **SQL 渲染（`dendro_parse::render_materialization_sql`）**：Entity/View/Field 目标
+  经 OQL 入口 `parse_oql_to_ssa` 使用计划快照与 roles lowering（复用字段/行策略、
+  脱敏、JSON path mask 修复与索引选择）并 emit 源查询；ExtensionTable 目标按
+  显式解析出的物理 binding 结构化渲染列投影；`table` 格式额外生成
+  `DROP TABLE IF EXISTS <target>;` 与
+  `CREATE TABLE <target> AS SELECT __dendro_src.*, '<snapshot_id>' AS
+  "__dendro_snapshot_id", '<content_hash>' AS "__dendro_content_hash" FROM (<query>)
+  AS __dendro_src;`（所有标识符按方言安全引用）；`json|csv` 仅输出源查询，
+  statements 为空。渲染前校验 plan_version/snapshot/content hash/目标/列/关系形状，
+  不匹配 fail-closed；渲染器纯函数不连接数据库。
+- **显式 SQL 执行（`dendro_semantic::execute_materialization_sql`）**：仅接受
+  `table` 计划与非空语句列表，校验 plan hash，经 `SemanticSqlExecutor` +
+  `SemanticTransaction` 显式 begin/execute/commit，任一语句失败自动 rollback 并
+  返回诊断；executor 不支持事务时 fail-closed；返回 `MaterializationReceipt`。
+- **文件导出执行（`dendro_semantic::execute_file_export`）**：仅接受 `json|csv`
+  计划，校验 snapshot 匹配与 plan hash；按计划 row_policies 过滤行（使用快照
+  `evaluate_condition`，allow=false / deny=true 剔除），按列 mask 应用脱敏，缺失
+  字段写 null，CSV 对嵌套值 fail-closed 并按 RFC 4180 转义；JSON artifact 带
+  format_version/plan_id/plan_hash/snapshot_id/content_hash/target/columns/rows
+  信封，CSV 带输出列 + `__dendro_snapshot_id`/`__dendro_content_hash` 标记列。
+  artifact 与 `.meta.json` sidecar（含 plan hash/snapshot/content/rows/output_digest）
+  经 temp+fsync+rename 原子写入，另追加 `.audit.jsonl`（applied/replayed/
+  rolled_back）；同 plan/snapshot 重跑返回 `replayed=true` 且不重写 artifact；
+  不同计划执行前备份旧 artifact/meta，`rollback_file_export(output, expected_plan_hash)`
+  校验当前 meta/digest/plan hash 后原子恢复备份或删除首次导出并返回
+  `MaterializationRollbackReceipt`；untracked 文件、损坏/不匹配 state、digest 篡改
+  均 fail-closed。
+- **CLI**：`materialize-plan`/`export-plan` 仅编译并输出计划 JSON/摘要（诊断输出，
+  不执行 SQL 或写文件），支持 `--relation`/`--fields`/`--roles`/`--format`/
+  `--refresh`/`--dialect`/`--scope`/`--json`。
+- 测试：`dendro-semantic/tests/materialization.rs`（计划/目标/策略/脱敏/hash、JSON/CSV
+  导出/filter/marker/audit/sidecar/幂等重放/备份回滚/快照不匹配、SQL executor 事务
+  commit/rollback/tamper）、`tests/materialization_projection.rs`（table/export/field/
+  extension-table 渲染、策略与 mask 注入、snapshot marker、MySQL 引用、形状/tamper
+  fail-closed）、`tests/cli.rs`（materialize-plan/export-plan 诊断输出）、Allium
+  `spec/materialization-projection.allium` 与 `tests/spec_materialization_projection.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：
@@ -1780,6 +1842,12 @@ dendro-semantic migrate-execute <previous-dir> <next-dir> <actions.json> <record
                                [--scope S] [--json]
 dendro-semantic policy-audit <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                                [--attest-policy ID]... [--attest-relation R]... [--json]
+dendro-semantic materialize-plan <dir> <target> --relation <name>
+                               [--fields a,b] [--roles a,b] [--refresh manual|snapshot]
+                               [--scope S] [--dialect D] [--json]
+dendro-semantic export-plan <dir> <target> [--format json|csv]
+                               [--fields a,b] [--roles a,b] [--refresh manual|snapshot]
+                               [--scope S] [--dialect D] [--json]
 dendro-semantic schema [--json] [--json-schema] [--snapshot]
 
 dendro-cli sync <dir> --store <dir> [--scope S] [--activate]
@@ -1807,6 +1875,10 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 - `policy-audit`：编译目录并输出 `PolicyAuditMatrix`（§10.12）；可用
   `--attest-policy`/`--attest-relation` 提供 native RLS 显式 attestation；存在
   fail-closed 条目时仍打印结果但进程非零退出；不连接数据库；
+- `materialize-plan`/`export-plan`：编译目录并按目标/字段/roles/刷新策略构建
+  `SemanticMaterializationPlan` 仅输出计划摘要或 JSON（§10.21）；`materialize-plan`
+  必须提供 `--relation <physical target>` 且 format 固定 `table`，`export-plan` 支持
+  `json|csv`（默认 json）；不执行 SQL/不写导出文件；
 - `schema`：默认输出 meta schema DDL；`--json-schema` 输出声明 JSON Schema，
   `--json-schema --snapshot` 输出编译快照 JSON Schema（`--snapshot` 需配合
   `--json-schema`）；

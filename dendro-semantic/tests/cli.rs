@@ -654,3 +654,92 @@ fn cli_schema_json_schema_emits_declaration_and_snapshot_schemas() {
         .expect("run schema --snapshot");
     assert!(!out.status.success());
 }
+
+#[test]
+fn cli_materialize_and_export_plan_are_diagnostic_only() {
+    let dir = temp_dir("materialization");
+    fixture(&dir);
+    let output_path = dir.join("orders_export.json");
+
+    let out = std::process::Command::new(bin())
+        .args([
+            "export-plan",
+            dir.to_str().unwrap(),
+            "entity:sales.order",
+            "--fields",
+            "id,order_no",
+            "--format",
+            "csv",
+            "--roles",
+            "clerk",
+            "--refresh",
+            "snapshot",
+            "--json",
+        ])
+        .output()
+        .expect("run export-plan");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plan: serde_json::Value = serde_json::from_slice(&out.stdout).expect("export plan json");
+    assert_eq!(plan["plan_version"], "dendro.materialization/v1");
+    assert!(plan["plan_id"].as_str().unwrap().starts_with("mat_"));
+    assert_eq!(plan["plan_hash"].as_str().unwrap().len(), 64);
+    assert_eq!(plan["format"], "csv");
+    assert_eq!(plan["refresh_policy"], "snapshot");
+    assert_eq!(plan["target"]["kind"], "entity");
+    assert_eq!(plan["target"]["id"], "sales.order");
+    assert_eq!(plan["columns"].as_array().unwrap().len(), 2);
+    assert_eq!(plan["query"]["source_object_id"], "entity:sales.order");
+    assert_eq!(plan["audit"]["roles"][0], "clerk");
+    assert!(!output_path.exists());
+
+    let out = std::process::Command::new(bin())
+        .args([
+            "materialize-plan",
+            dir.to_str().unwrap(),
+            "entity:sales.order",
+            "--relation",
+            "public.orders_export",
+            "--fields",
+            "id,order_no",
+            "--json",
+        ])
+        .output()
+        .expect("run materialize-plan");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plan: serde_json::Value = serde_json::from_slice(&out.stdout).expect("table plan json");
+    assert_eq!(plan["format"], "table");
+    assert_eq!(plan["physical_relation"], "public.orders_export");
+    assert_eq!(plan["audit"]["source_relation"], "orders");
+
+    let out = std::process::Command::new(bin())
+        .args([
+            "materialize-plan",
+            dir.to_str().unwrap(),
+            "entity:sales.order",
+        ])
+        .output()
+        .expect("run materialize-plan missing relation");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--relation"));
+
+    let out = std::process::Command::new(bin())
+        .args([
+            "export-plan",
+            dir.to_str().unwrap(),
+            "entity:sales.order",
+            "--format",
+            "table",
+        ])
+        .output()
+        .expect("run export-plan table format");
+    assert!(!out.status.success());
+    let _ = fs::remove_dir_all(dir);
+}

@@ -1,0 +1,126 @@
+-- allium: 3
+-- materialization-projection.allium
+--
+-- Contract for explicit View/field/extension-table materialization and
+-- export projections: content-addressed plans, explicit SQL/file executors,
+-- field/row policy and mask enforcement, snapshot markers and rollback/rerun.
+
+value MaterializationTargetKind { kind: entity | view | extension_table | field }
+
+value MaterializationOutputFormat { kind: table | json | csv }
+
+value MaterializationRefreshKind { kind: manual | snapshot }
+
+entity MaterializationPlanContract {
+    plan_id: String
+    plan_hash: String
+    snapshot_id: String
+    content_hash: String
+    target_kind: MaterializationTargetKind
+    target_object_id: String
+    format: MaterializationOutputFormat
+    refresh: MaterializationRefreshKind
+    physical_relation: String?
+    column_count: Integer
+    query_field_count: Integer
+    row_policy_count: Integer
+    masked_column_count: Integer
+    roles: List<String>
+    policy_ids: List<String>
+    mask_policy_ids: List<String>
+    explicit_only: Boolean
+    valid: Boolean
+}
+
+entity MaterializationColumnContract {
+    field_id: String
+    output_name: String
+    masked: Boolean
+    mask_policy_id: String?
+    mask_kind: String?
+    snapshot_marker_collision: Boolean
+}
+
+entity MaterializationExportContract {
+    format: MaterializationOutputFormat
+    json_envelope_markers: Boolean
+    csv_marker_columns: Boolean
+    row_policies_applied: Boolean
+    masks_applied: Boolean
+    sidecar_metadata_written: Boolean
+    audit_recorded: Boolean
+    atomic_write: Boolean
+    rerun_same_plan_replayed: Boolean
+    rollback_restores_backup: Boolean
+    rollback_removes_initial_export: Boolean
+}
+
+entity MaterializationSqlExecutionContract {
+    format: MaterializationOutputFormat
+    statement_count: Integer
+    explicit_transaction_started: Boolean
+    explicit_commit_on_success: Boolean
+    rollback_on_failure: Boolean
+    implicit_ddl_side_effect: Boolean
+    success_requires_commit: Boolean
+}
+
+rule MaterializationPlanIsExplicitAndHashed {
+    when: plan: MaterializationPlanContract.created
+    ensures: plan.plan_id != "" and plan.plan_hash != "" and
+        plan.snapshot_id != "" and plan.content_hash != "" and
+        (plan.target_kind = entity or plan.target_kind = view or
+         plan.target_kind = extension_table or plan.target_kind = field) and
+        plan.target_object_id != "" and
+        (plan.format = table or plan.format = json or plan.format = csv) and
+        (plan.refresh = manual or plan.refresh = snapshot) and
+        (plan.format = table implies
+            plan.physical_relation != null and plan.physical_relation != "") and
+        (plan.format = json implies plan.physical_relation = null) and
+        (plan.format = csv implies plan.physical_relation = null) and
+        plan.column_count >= 1 and
+        plan.query_field_count = plan.column_count and
+        plan.row_policy_count >= 0 and plan.masked_column_count >= 0 and
+        plan.masked_column_count <= plan.column_count and
+        plan.roles.count <= plan.column_count + plan.row_policy_count + 1 and
+        plan.policy_ids.count >= 0 and
+        plan.mask_policy_ids.count = plan.masked_column_count and
+        plan.explicit_only = true and plan.valid = true
+}
+
+rule MaterializationColumnMaskProvenanceIsPaired {
+    when: column: MaterializationColumnContract.created
+    ensures: column.field_id != "" and column.output_name != "" and
+        column.snapshot_marker_collision = false and
+        (column.masked = true implies
+            column.mask_policy_id != null and column.mask_policy_id != "" and
+            column.mask_kind != null and column.mask_kind != "") and
+        (column.masked = false implies
+            column.mask_policy_id = null and column.mask_kind = null)
+}
+
+rule MaterializationExportIsPolicyFilteredAndIdempotent {
+    when: export: MaterializationExportContract.created
+    ensures: (export.format = json or export.format = csv) and
+        (export.format = json implies export.json_envelope_markers = true) and
+        (export.format = csv implies export.csv_marker_columns = true) and
+        export.row_policies_applied = true and
+        export.masks_applied = true and
+        export.sidecar_metadata_written = true and
+        export.audit_recorded = true and
+        export.atomic_write = true and
+        (export.rerun_same_plan_replayed = true or
+         export.rerun_same_plan_replayed = false) and
+        (export.rollback_restores_backup = true or
+         export.rollback_removes_initial_export = true)
+}
+
+rule MaterializationSqlExecutionIsExplicitlyTransactional {
+    when: execution: MaterializationSqlExecutionContract.created
+    ensures: execution.format = table and execution.statement_count >= 1 and
+        execution.explicit_transaction_started = true and
+        execution.explicit_commit_on_success = true and
+        execution.rollback_on_failure = true and
+        execution.implicit_ddl_side_effect = false and
+        execution.success_requires_commit = true
+}

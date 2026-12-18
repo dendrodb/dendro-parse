@@ -27,6 +27,7 @@ mod error;
 mod expr;
 pub mod index_hints;
 pub mod masking;
+pub mod materialization;
 pub mod meta_store;
 pub mod migration;
 pub mod migration_batch;
@@ -60,6 +61,12 @@ pub use index_hints::{
     PhysicalIndexProvenance,
 };
 pub use masking::{apply_mask_value, apply_read_masks, mask_for_policies};
+pub use materialization::{
+    execute_file_export, execute_materialization_sql, materialization_plan_hash,
+    parse_materialization_target, plan_materialization, rollback_file_export,
+    validate_materialization_plan, MaterializationReceipt, MaterializationRequest,
+    MaterializationRollbackReceipt,
+};
 pub use error::{SemanticError, SemanticResult};
 pub use meta_store::{
     activation_statement, build_publish_plan, ensure_schema_statements, parse_snapshot_document,
@@ -104,7 +111,12 @@ pub use transaction::{FileRecordVersionStore, SemanticTransaction};
 pub use dendro_ir::semantic::{
     AggregateDef, AggregateJoin, AggregateMemberDef, AggregateMutationKind, AggregateWriteReceipt,
     AggregateWriteRequest, BindingDef, BindingFieldDef, BindingScope,
-    Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, FieldMaskDef, MemberRole,
+    Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, FieldMaskDef,
+    MaterializationAudit, MaterializationColumn, MaterializationFormat,
+    MaterializationQuery, MaterializationRefreshPolicy, MaterializationRowPolicy,
+    MaterializationSnapshotMarker, MaterializationTarget, MemberRole, SemanticMaterializationPlan,
+    MATERIALIZATION_CONTENT_HASH_COLUMN, MATERIALIZATION_EXPORT_FORMAT_VERSION,
+    MATERIALIZATION_PLAN_VERSION, MATERIALIZATION_SNAPSHOT_ID_COLUMN,
     DraftStoreRecoveryPolicy, DraftStoreRecoveryReport, DraftStoreStatus, OutboxEvent,
     build_policy_audit_matrix, JsonPathSegment, NativeRlsAttestation, PolicyAuditEntry,
     PolicyAuditMatrix, PolicyDef, PolicyEffect, RecordVersioning, ResolvedCompositeMember,
