@@ -106,6 +106,30 @@ flow mapping 中的类型字符串如 `decimal(18,2)` / `enum(a, b)` 含逗号�
 - { id: price, type: "decimal(18,2)", nullable: false }
 ```
 
+### 2.4 JSON Schema 与自动化对齐门禁
+
+- `dendro_semantic::schema` 生成 JSON Schema（draft 2020-12）：
+  - `declaration_json_schema()`：envelope（`apiVersion` const、`kind` 枚举含
+    `extension_table`/`ExtensionPackage` 别名、`id`）与 11 个文档 kind 分支
+    (`Entity/Aggregate/View/Extension/Binding/Policy/Type/ExtensionTable/Rule/Action/Package`)，
+    所有 body 严格 `additionalProperties: false`，属性集合包含 serde 的
+    `rename`/`alias`/snake 别名；
+  - `snapshot_json_schema()`：编译快照顶层信封与 `entities/aggregates/views/extensions/
+    bindings/policies/types/packages/extension_tables/rules/actions/provenance` 结构；
+  - 结构化验证仅负责声明 envelope/对象形状/类型/必填/未知字段；表达式与
+    write-plan 的语义域（op/引用/类型/环/raw SQL 拒绝）仍由语义表达式编译器执行，
+    以保持 `semantic_expr` 等稳定错误码；schema 校验失败统一为
+    `semantic_parse`（带 source 与 JSON path）；
+- `parse_record` 在 serde 反序列化前对每个 YAML/JSON 文档执行
+  `declaration_json_schema` 校验（fail-closed），随后 serde 仍保留
+  `deny_unknown_fields` 与语义编译校验；
+- 自动对齐漂移测试读取 `dendro-semantic/src/declaration.rs` 中全部 `Raw*` 结构体
+  字段（含 `#[serde(rename/alias)]`）与 `$defs` 各文档/嵌套定义的 properties 集合
+  精确比对；新增或重命名声明字段而不更新 schema 会导致测试失败；全部合法声明
+  fixture 与非法结构负面示例均有 schema 回归测试；
+- CLI：`dendro-semantic schema --json-schema [--snapshot]` 输出声明或快照 JSON
+  Schema；`--snapshot` 不可脱离 `--json-schema` 单独使用。
+
 ## 3. `Entity`
 
 ```yaml
@@ -1125,7 +1149,7 @@ dendro-semantic migrate-execute <previous-dir> <next-dir> <actions.json> <record
                                [--scope S] [--json]
 dendro-semantic policy-audit <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                                [--attest-policy ID]... [--attest-relation R]... [--json]
-dendro-semantic schema [--json]
+dendro-semantic schema [--json] [--json-schema] [--snapshot]
 
 dendro-cli sync <dir> --store <dir> [--scope S] [--activate]
                     [--activated-at TS] [--json]
@@ -1152,7 +1176,9 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 - `policy-audit`：编译目录并输出 `PolicyAuditMatrix`（§10.12）；可用
   `--attest-policy`/`--attest-relation` 提供 native RLS 显式 attestation；存在
   fail-closed 条目时仍打印结果但进程非零退出；不连接数据库；
-- `schema`：输出 meta schema DDL；
+- `schema`：默认输出 meta schema DDL；`--json-schema` 输出声明 JSON Schema，
+  `--json-schema --snapshot` 输出编译快照 JSON Schema（`--snapshot` 需配合
+  `--json-schema`）；
 - `sync`：编译目录并经 `SemanticStorageAdapter` 事务化发布，`--activate` 时同时激活
   （幂等/兼容性门禁/epoch 规则见 §10.5）；`--store` 可用 `DENDRO_SEMANTIC_STORE`；
 - `active`：输出指定 scope 的 active 记录（无 active 时非零退出）；
@@ -1168,4 +1194,3 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 
 - 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前
   仓库提供无 driver 的文件存储适配与共享 `dendro-cli`）；
-- 将本规范纳入 JSON Schema/自动化对齐检查。

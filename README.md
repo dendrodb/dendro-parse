@@ -175,7 +175,12 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `MigrationExecutionReceipt`（step 覆盖、计数、SHA-256 output digest）；
   `validate_migration_receipt` 与 `SqlMetaStore`/`SemanticStorageAdapter` 的
   `*_with_migration` 激活入口以 receipt 作为 breaking 快照激活的显式门禁（无 receipt
-  继续 `semantic_compat`，伪造/不匹配 fail-closed）；
+  继续 `semantic_compat`，伪造/不匹配 fail-closed）；`dendro_semantic::schema` 提供
+  JSON Schema（draft 2020-12）生成与声明/快照结构校验：`declaration_json_schema`/
+  `snapshot_json_schema`/`validate_declaration`/`validate_snapshot_document`，声明解析
+  在 serde 前强制执行 schema 校验（`semantic_parse` fail-closed），并有 Raw 声明结构体
+  字段集合与 schema `$defs` properties 的自动漂移测试；CLI 支持
+  `schema --json-schema [--snapshot]`；
   `SqlMetaStore` 提供版本化 meta schema DDL/发布/激活/加载计划，激活 breaking
   快照以 `semantic_compat` 拒绝，通过 `SemanticSqlExecutor` 写入数据库（不修改
   业务表结构）；`InMemorySemanticProvider` 实现 `SemanticProvider` 并可按 `snapshot_id`

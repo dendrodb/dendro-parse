@@ -1,0 +1,56 @@
+-- allium: 3
+-- declaration-schema.allium
+--
+-- Contract for JSON Schema generation, schema-backed declaration validation
+-- and compile-time drift checks against raw declaration structs.
+
+entity DeclarationSchemaContract {
+    schema_id: String
+    draft: String
+    document_kind_count: Integer
+    strict_additional_properties: Boolean
+    api_version_pinned: Boolean
+    structural_only: Boolean
+}
+
+entity SchemaValidationContract {
+    source: String
+    kind: String
+    valid: Boolean
+    error_code: String
+    schema_checked_before_serde: Boolean
+}
+
+entity SchemaDriftContract {
+    schema_definition: String
+    raw_struct: String
+    property_count: Integer
+    exact_match: Boolean
+    checked_in_build: Boolean
+}
+
+rule DeclarationSchemaIsStrictDraft2020 {
+    when: schema: DeclarationSchemaContract.created
+    ensures: schema.schema_id != "" and
+        schema.draft = "https://json-schema.org/draft/2020-12/schema" and
+        schema.document_kind_count >= 11 and
+        schema.strict_additional_properties = true and
+        schema.api_version_pinned = true and
+        schema.structural_only = true
+}
+
+rule SchemaValidationRunsBeforeSerdeParsing {
+    when: validation: SchemaValidationContract.created
+    ensures: validation.source != "" and validation.kind != "" and
+        (validation.valid = true or validation.valid = false) and
+        validation.schema_checked_before_serde = true and
+        (validation.valid = true implies validation.error_code = "") and
+        (validation.valid = false implies validation.error_code = "semantic_parse")
+}
+
+rule SchemaDefinitionsMirrorRawDeclarationStructs {
+    when: drift: SchemaDriftContract.created
+    ensures: drift.schema_definition != "" and drift.raw_struct != "" and
+        drift.property_count >= 0 and drift.exact_match = true and
+        drift.checked_in_build = true
+}

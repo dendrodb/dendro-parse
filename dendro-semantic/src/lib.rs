@@ -27,6 +27,7 @@ pub mod migration;
 pub mod package;
 pub mod provider;
 pub mod rls_deployment;
+pub mod schema;
 pub mod storage;
 
 pub use compat::{
@@ -56,6 +57,10 @@ pub use package::{
 };
 pub use provider::{InMemorySemanticProvider, PinnedSemanticProvider};
 pub use rls_deployment::{execute_rls_deployment, plan_rls_deployment, RlsDeploymentOptions};
+pub use schema::{
+    declaration_json_schema, schema_definition_properties, snapshot_json_schema,
+    validate_declaration, validate_json_schema, validate_snapshot_document,
+};
 pub use storage::{
     SemanticStorageAdapter, SnapshotSummary, StorageActiveRecord, StorageSyncOutcome,
     SyncAuditEvent,

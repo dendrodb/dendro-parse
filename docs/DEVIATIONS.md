@@ -835,6 +835,19 @@
     `(SELECT COUNT(*) FROM hop0 JOIN hop1 ON ... WHERE root keys)`；新增
     `tests/multihop_join_aggregate.rs`、`spec/join-multihop.allium` 与
     `tests/spec_join_multihop.rs`。
+  - JSON Schema 与声明自动化对齐：新增 `dendro-semantic/src/schema.rs`：
+    `declaration_json_schema()` 生成 draft 2020-12 声明 schema（envelope API version
+    const、11 类文档 `oneOf`、严格 `additionalProperties:false`、serde rename/alias
+    属性覆盖），`snapshot_json_schema()` 生成快照顶层结构 schema；内置无第三方依赖的
+    JSON Schema 子集验证器（`$ref/type/enum/const/required/properties/
+    additionalProperties/items/oneOf/anyOf/allOf/minLength/minimum/minItems`）与
+    `validate_declaration`/`validate_snapshot_document`/`validate_json_schema`；
+    `parse_record` 在 serde 前执行声明 schema 校验（失败为 `semantic_parse`），表达式/
+    write-plan 语义域仍由语义表达式编译器保持 `semantic_expr` 诊断；`schema
+    --json-schema [--snapshot]` CLI 输出声明/快照 schema；新增
+    `dendro-semantic/tests/json_schema.rs`（全 kind 正例、结构错误反例、快照 schema、
+    原始 `Raw*` struct 字段含 serde rename/alias 与 `$defs` properties 精确漂移检查）
+    与 `spec/declaration-schema.allium`/`tests/spec_declaration_schema.rs`。
   - 扩展生命周期/tombstone 与字段组：IR `ExtensionDef` 增加
     `lifecycle: ExtensionLifecycle`、`field_lifecycle: Vec<ExtensionFieldLifecycle>`
     （field_id/lifecycle/replaced_by/reason）与 `field_groups:
@@ -1035,7 +1048,9 @@
   分页与 5000 行统计触发 grouped LEFT JOIN 下推并保留无统计 correlated 形态）、
   `dendro-semantic/tests/extension_lifecycle.rs`（字段/扩展 deprecation 与 tombstone
   过滤、fieldGroups 校验、兼容性/迁移诊断、扩展策略清理、非法生命周期/组 fail-closed）、
-  `tests/extension_lifecycle.rs`（deprecated/field_group scan provenance 属性）；
+  `tests/extension_lifecycle.rs`（deprecated/field_group scan provenance 属性）、
+  `dendro-semantic/tests/json_schema.rs`（声明/快照 JSON Schema 校验与 Raw 结构字段
+  漂移自动对齐）；
   `tests/view_collection_expansion.rs`（collection 展开、多列 join、chained LEFT JOIN、
   count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
   collection/Policy 复用与错误诊断）、`tests/composite_json_paths.rs`（复合多列/嵌套
@@ -1049,8 +1064,9 @@
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
   `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
-  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §6 Extension 生命周期/
-  tombstone/fieldGroups、§10.2 索引 provenance/代价选择下推、§10.3 collection
+  `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §2.4 JSON Schema/自动对齐、
+  §6 Extension 生命周期/tombstone/fieldGroups、§10.2 索引 provenance/代价选择下推、
+  §10.3 collection
   aggregate/多对多去重与大结果集下推、§10.5 文件存储事务协议、§10.10 字段脱敏/RLS
   车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵、§10.13 RLS 显式部署 DDL 投影、
   §10.14 显式 upcast/migration 执行器与 §11 CLI）；

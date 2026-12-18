@@ -615,3 +615,42 @@ fn cli_sync_active_load_scope_activate_audit_workflow() {
     let _ = fs::remove_dir_all(compatible);
     let _ = fs::remove_dir_all(pending_dir);
 }
+
+#[test]
+fn cli_schema_json_schema_emits_declaration_and_snapshot_schemas() {
+    let out = std::process::Command::new(bin())
+        .args(["schema", "--json-schema"])
+        .output()
+        .expect("run schema --json-schema");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let schema: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(
+        schema["$schema"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
+    assert!(schema["$defs"]["EntityDocument"].is_object());
+    assert!(schema["$defs"]["BindingDocument"].is_object());
+
+    let out = std::process::Command::new(bin())
+        .args(["schema", "--json-schema", "--snapshot"])
+        .output()
+        .expect("run schema --json-schema --snapshot");
+    assert!(out.status.success());
+    let snapshot: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(snapshot["title"], "dendro compiled semantic snapshot v1");
+    assert!(snapshot["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|value| value == "snapshot_id"));
+
+    let out = std::process::Command::new(bin())
+        .args(["schema", "--snapshot"])
+        .output()
+        .expect("run schema --snapshot");
+    assert!(!out.status.success());
+}

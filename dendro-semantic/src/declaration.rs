@@ -505,6 +505,7 @@ fn parse_text(source: &str, text: &str, kind: FileKind) -> SemanticResult<Vec<Ra
 }
 
 fn parse_record(source: &str, value: Value) -> SemanticResult<RawRecord> {
+    crate::schema::validate_declaration_value(source, &value)?;
     let Value::Object(mut map) = value else {
         return Err(SemanticError::new(
             "semantic_parse",

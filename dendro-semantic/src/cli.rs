@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use dendro_ir::channel::Dialect;
 use crate::{
     build_migration_plan, build_policy_audit_matrix, build_publish_plan,
-    check_snapshot_compatibility, compile_directory, ensure_schema_statements, execute_migration,
-    ChangeSeverity, MigrationAction, MigrationRecord, NativeRlsAttestation, SemanticError,
+    check_snapshot_compatibility, compile_directory, declaration_json_schema,
+    ensure_schema_statements, execute_migration, snapshot_json_schema, ChangeSeverity,
+    MigrationAction, MigrationRecord, NativeRlsAttestation, SemanticError,
     SemanticStorageAdapter,
 };
 
@@ -38,7 +39,7 @@ fn usage(program: &str) -> String {
   {program} scopes --store <dir> [--json]
   {program} snapshots --store <dir> [--scope S] [--json]
   {program} audit --store <dir> [--scope S] [--json]
-  {program} schema [--json]
+  {program} schema [--json] [--json-schema] [--snapshot]
   {program} help"
     )
 }
@@ -54,6 +55,8 @@ struct Options {
     epoch: i64,
     activated_at: String,
     json: bool,
+    json_schema: bool,
+    snapshot_schema: bool,
     with_schema: bool,
     store: Option<PathBuf>,
     attest_policies: Vec<String>,
@@ -72,6 +75,8 @@ impl Default for Options {
             epoch: 1,
             activated_at: "cli".to_string(),
             json: false,
+            json_schema: false,
+            snapshot_schema: false,
             with_schema: false,
             store: None,
             attest_policies: Vec::new(),
@@ -129,6 +134,11 @@ fn parse_options(program: &str, args: &[String]) -> Result<Options, String> {
             }
             "--activate" => options.activate = true,
             "--json" => options.json = true,
+            "--json-schema" => {
+                options.json_schema = true;
+                options.json = true;
+            }
+            "--snapshot" => options.snapshot_schema = true,
             "--with-schema" => options.with_schema = true,
             "--epoch" => {
                 index += 1;
@@ -704,6 +714,18 @@ pub fn run(program: &str, args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "schema" => {
+            if options.snapshot_schema && !options.json_schema {
+                return Err("--snapshot requires --json-schema".to_string());
+            }
+            if options.json_schema {
+                let schema = if options.snapshot_schema {
+                    snapshot_json_schema()
+                } else {
+                    declaration_json_schema()
+                };
+                print_json(&schema)?;
+                return Ok(());
+            }
             let statements = ensure_schema_statements();
             if options.json {
                 print_json(&statements)?;
