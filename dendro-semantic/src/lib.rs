@@ -37,6 +37,7 @@ pub mod provider;
 pub mod provider_composition;
 pub mod rls_deployment;
 pub mod schema;
+pub mod search;
 pub mod state_machine;
 pub mod storage;
 pub mod transaction;
@@ -107,6 +108,7 @@ pub use schema::{
     declaration_json_schema, schema_definition_properties, snapshot_json_schema,
     validate_declaration, validate_json_schema, validate_snapshot_document,
 };
+pub use search::{MemorySearchDocument, MemorySearchProvider};
 pub use state_machine::{
     ApprovalRequest, ApprovalRequestStatus, StateMachineAuditEvent, StateMachineRuntime,
     TransitionOutcome, TransitionStatus,

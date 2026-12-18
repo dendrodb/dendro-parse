@@ -19,7 +19,7 @@
 
 ```yaml
 apiVersion: dendro.semantic/v1   # 必须精确匹配
-kind: Entity                     # Entity|Aggregate|View|Extension|Binding|Policy|Type
+kind: Entity                     # 见 §2.4；新增 SearchIndex（别名 Search）
 id: sales.order                  # 必填稳定 ID
 ```
 
@@ -116,13 +116,13 @@ flow mapping 中的类型字符串如 `decimal(18,2)` / `enum(a, b)` 含逗号�
 - `dendro_semantic::schema` 生成 JSON Schema（draft 2020-12）：
   - `declaration_json_schema()`：envelope（`apiVersion` const、`kind` 枚举含
     `extension_table`/`ExtensionPackage`/`DictionaryBO`/`ApprovalFlow` 等别名、`id`）
-    与 13 个文档 kind 分支
-    (`Entity/Aggregate/View/Extension/Binding/Policy/Type/Dictionary/ExtensionTable/Rule/Action/StateMachine/Package`)，
+    与 14 个文档 kind 分支
+    (`Entity/Aggregate/View/Extension/Binding/Policy/Type/Dictionary/ExtensionTable/Rule/Action/StateMachine/SearchIndex/Package`)，
     所有 body 严格 `additionalProperties: false`，属性集合包含 serde 的
     `rename`/`alias`/snake 别名；
   - `snapshot_json_schema()`：编译快照顶层信封与 `entities/aggregates/views/extensions/
     bindings/policies/types/dictionaries/packages/extension_tables/rules/actions/
-    state_machines/provenance` 结构；
+    state_machines/search_indexes/provenance` 结构；
   - 结构化验证仅负责声明 envelope/对象形状/类型/必填/未知字段；表达式与
     write-plan 的语义域（op/引用/类型/环/raw SQL 拒绝）仍由语义表达式编译器执行，
     以保持 `semantic_expr` 等稳定错误码；schema 校验失败统一为
@@ -1905,15 +1905,20 @@ FROM <semantic-object> [AS <alias>]
     lower 校验 scalar/策略。
   - `$top`/`$skip`：非负十进制整数（超出 i64/负数/非数字 fail-closed），映射
     `std.limit` limit/offset。
+  - `$search`：非空全文查询文本，解析为单个目标 SearchIndex（见 §10.24）；按索引
+    `lane` 走 DB 原生 `std.search` 或外挂 SearchProvider（返回 keys/scores 并注入主键
+    `IN` 过滤），与 `$filter` AND 组合；`$count=true` 的独立查询同样包含搜索谓词；
+    空 `$search`、无索引、多索引、未注入/名称不匹配 provider、非法 key/重复 key/
+    非有限 score 均 fail-closed。
   - `$count`：仅 `true|false`；`true` 生成独立 `ParsedOdataCount` 查询，仅复用
-    目标 + `$filter`（不含 `$select/$expand/$orderby/$top/$skip`）lower 为
+    目标 + `$filter` + `$search`（不含 `$select/$expand/$orderby/$top/$skip`）lower 为
     `SELECT COUNT(*) AS count ...`；若过滤条件需要集合 join 则显式 fail-closed。
   - 策略/租户/集合/索引复用：行策略注入 filter、字段策略拒绝/敏感校验、
     脱敏仅重写投影，集合 expand 复用 `std.join`/correlation，index hint 解析/代价
     选择/MySQL/SQLite 下推均与 OQL/SQL 相同（修复策略 filter 包装 scan 后未限定字段
     index predicate 提取，使 policy + filter 场景仍可命中物理索引）。
-- **不支持形态（fail-closed 列表）**：未知/重复 query option、`$search`/`$apply`/
-  `$format`/`$skiptoken` 等未实现选项、畸形 percent-encoding、非法 `$top/$skip`、
+- **不支持形态（fail-closed 列表）**：未知/重复 query option、`$apply`/`$format`/
+  `$skiptoken` 等未实现选项、畸形 percent-encoding、非法 `$top/$skip`、
   `$filter` 非布尔、lambda `any/all`、未支持函数（含 `has`/动态第二参数
   `contains`）、非法 `$select`/`$orderby`/`$expand` 形状、未知目标/字段/集合、
   策略拒绝与受保护 scan wildcard、`$count=true` 集合 join 过滤。
@@ -1922,6 +1927,62 @@ FROM <semantic-object> [AS <alias>]
   别名与集合 join、默认投影、count 独立查询与集合过滤 fail-closed、物理索引选择
   复用、全部不支持形态 fail-closed 断言）、Allium `spec/odata-lowering.allium` 与
   `tests/spec_odata_lowering.rs`。
+
+### 10.24 全文搜索（文本声明、能力矩阵、DB 原生 / 外挂 Provider）
+
+- **声明**：新增 `SearchIndex`（别名 `Search`）：
+  ```yaml
+  apiVersion: dendro.semantic/v1
+  kind: SearchIndex
+  id: orders_search
+  target: entity:sales.order        # 或 view:<id>
+  fields: [order_no, note]          # 规范字段 id/别名或 <kind>:<id>#<field>
+  lane: db_native                   # db_native（默认）| external
+  provider: memory                  # lane=external 必填；db_native 禁止
+  language: simple                  # 默认 simple，安全 token
+  ```
+  编译校验 target 为存在 Entity/View，字段非空/唯一/可解析到目标字段（含扩展
+  字段与 View 暴露字段），拒绝 boolean 等非可搜索类型；错误码 `semantic_search`；
+  provenance 记录 `search_index:<id>`；快照类型 `SemanticCatalogSnapshot.search_indexes`
+  及查询 `search_index(reference)` / `search_indexes_for_target(target)`。
+  兼容性：新增 index 为 compatible（`search_index_added`），修改目标/字段/lane/
+  provider/language 为 breaking（`search_index_changed`），删除为 breaking
+  （`search_index_removed`），并生成显式 migration step（不隐式 DDL）。
+- **IR 契约与能力**：`dendro-ir` `SearchLane { db_native, external }`、
+  `SearchCapability { dialect, native_fulltext, external_provider }`、
+  `search_capability_matrix()`（PG/MySQL native+external，SQLite/DuckDB 仅 external）、
+  `resolve_search_lane(dialect, requested, external_provider_available)` 对不支持组合
+  fail-closed；`SearchProvider` trait（`provider_name`、`capabilities`、`search`）与
+  `SearchRequest`/`SearchHit`/`SearchResponse`、`SearchProviderCapabilities`；
+  表达式 op `std.search(fields..., query, language?) -> !bool` 已注册，capability
+  表 PG/MySQL 为 native、SQLite/DuckDB 为 unsupported。
+- **DB 原生 lowering/emit**：`std.search` 在 PG 渲染为
+  `to_tsvector(lang, coalesce(cast(field as text), '') || ...) @@ plainto_tsquery(lang, query)`；
+  MySQL 渲染为 `MATCH(col...) AGAINST ('query' IN NATURAL LANGUAGE MODE)`，要求操作数
+  为同一关系别名的直接字段且仅支持默认 `simple` language；SQLite/DuckDB emit 明确
+  fail-closed 并提示改用 external Provider。OQL 新增 `SEARCH(field, ..., 'query'
+  [, 'language'])` 表达式 lowering 到 `std.search`；OData `$search` 复用同一路径。
+- **外挂 Provider 与策略/租户集成**：external lane 必须由 `RewriteContext`
+  `with_search_provider` 注入且 `provider_name` 与声明匹配；调用前按目标当前 read
+  policy 校验所有索引字段（deny 优先、sensitive 需 allow，违规在调用 provider 前
+  失败）。`SearchRequest` 携带 index/target/query/fields/language/roles/tenant/
+  deployment/provider；`limit=None, offset=0` 由本地语义查询应用 policy 后分页。
+  Provider 只返回 `SearchHit { record_key, score }`；lowering 校验 provider 名称、
+  非空唯一 key、有限 score，将 key 按目标 root Entity 单列主键类型转为 typed literal
+  并构造 `std.in_list`（无 hit 为 `false`），与 `$filter` AND；最终 SQL 仍经过完整
+  语义扫描/绑定 scope/行策略/脱敏/tenant 过滤，主键缺失或复合主键、key 非法均
+  fail-closed。
+- **参考实现**：`dendro_semantic::MemorySearchProvider` / `MemorySearchDocument`
+  提供确定性内存外挂 Provider：按 index_id 与 tenant/deployment 精确隔离，query
+  token 化后全 token 匹配，score 为出现次数，按 score desc + record_key 排序，
+  支持 offset/limit 与 total；重复文档/非法请求/ provider 名称不匹配 fail-closed。
+- **测试**：`dendro-semantic/tests/search.rs`（编译/规范字段/错误/兼容性/migration、
+  MemorySearchProvider 排序分页租户隔离与 fail-closed）、`tests/fulltext_search.rs`
+  （PG/MySQL native SQL 与 policy/mask/count、SQLite/DuckDB native fail-closed、
+  OQL SEARCH、external key filter + tenant binding scope + policy/mask/count、
+  missing/mismatch provider、非法 key/重复 key/无 hit、字段策略拒绝/敏感拒绝、缺失/
+  多索引、View target 与 OData 集成）、Allium `spec/fulltext-search.allium` 与
+  `tests/spec_fulltext_search.rs`。
 
 ## 11. CLI
 

@@ -1548,6 +1548,44 @@ fn compare_package_layer(
             );
         }
     }
+    for (index_id, prev) in &previous.search_indexes {
+        let object = format!("search_index:{index_id}");
+        let Some(next_index) = next.search_indexes.get(index_id) else {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "search_index_removed",
+                &object,
+                format!("search index `{index_id}` was removed"),
+            );
+            continue;
+        };
+        if prev.target != next_index.target
+            || prev.fields != next_index.fields
+            || prev.lane != next_index.lane
+            || prev.provider != next_index.provider
+            || prev.language != next_index.language
+        {
+            record(
+                changes,
+                ChangeSeverity::Breaking,
+                "search_index_changed",
+                &object,
+                format!("search index `{index_id}` contract changed"),
+            );
+        }
+    }
+    for index_id in next.search_indexes.keys() {
+        if !previous.search_indexes.contains_key(index_id) {
+            record(
+                changes,
+                ChangeSeverity::Compatible,
+                "search_index_added",
+                format!("search_index:{index_id}"),
+                format!("search index `{index_id}` was added"),
+            );
+        }
+    }
 }
 
 pub fn check_snapshot_compatibility(
@@ -1760,7 +1798,8 @@ fn migration_step_for(change: &SemanticChange) -> MigrationStep {
         | "rule_removed"
         | "action_removed"
         | "state_machine_removed"
-        | "dictionary_removed" => ("retire_semantic_object", false),
+        | "dictionary_removed"
+        | "search_index_removed" => ("retire_semantic_object", false),
         code if code.starts_with("binding_") => ("rebind_physical_plan", false),
         code if code.starts_with("policy_") => ("review_policy_migration", false),
         "field_unique_added"
@@ -1781,7 +1820,8 @@ fn migration_step_for(change: &SemanticChange) -> MigrationStep {
             || code.starts_with("rule_")
             || code.starts_with("action_")
             || code.starts_with("state_machine_")
-            || code.starts_with("dictionary_") =>
+            || code.starts_with("dictionary_")
+            || code.starts_with("search_index_") =>
         {
             ("migrate_semantic_object", false)
         }

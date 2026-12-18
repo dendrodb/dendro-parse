@@ -246,7 +246,12 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   CAS、幂等 replay 与有界 conflict 重试），OData v4 查询协议 lowering
   （`parse_odata_to_ssa` 支持 `$filter/$select/$expand/$orderby/$top/$skip/$count`
   到 `std.*` IR/SSA，复用策略/租户/脱敏/集合 join/索引 provenance 与代价优化，
-  `$count=true` 生成独立 count 查询，不支持形态显式 fail-closed），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
+  `$count=true` 生成独立 count 查询，不支持形态显式 fail-closed），全文搜索
+  （`SearchIndex` 声明与 `search_indexes` 快照契约、PG/MySQL native 与 SQLite/DuckDB
+  external lane 能力矩阵、`std.search` 原生 lowering、`RewriteContext::with_search_provider`
+  + 仅返回 keys/scores 的 `SearchProvider` 契约与 `MemorySearchProvider` 参考实现、
+  external lane 主键 `IN` 过滤仍走当前策略/脱敏/租户绑定、`$search` 与 OQL `SEARCH`），
+  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
   结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
   发布），
   Extension 生命周期支持 `lifecycle: active|deprecated|tombstoned`（扩展级与字段级）、

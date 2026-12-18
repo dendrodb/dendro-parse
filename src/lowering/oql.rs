@@ -293,6 +293,12 @@ pub(crate) enum Expr {
         name: String,
         args: Vec<Expr>,
     },
+    /// Full-text search predicate over field expressions.
+    Search {
+        fields: Vec<Expr>,
+        query: String,
+        language: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -712,11 +718,82 @@ impl Parser {
                 if value.eq_ignore_ascii_case("NULL") {
                     return Ok(Expr::Literal(Literal::Null));
                 }
-                let mut parts = vec![value];
+                let mut parts = vec![value.clone()];
                 while self.eat_kind(&TokenKind::Dot) {
                     parts.push(self.expect_ident("identifier after `.`")?);
                 }
                 if self.eat_kind(&TokenKind::LParen) {
+                    if value.eq_ignore_ascii_case("search") && parts.len() == 1 {
+                        let mut args = Vec::new();
+                        if self.eat_kind(&TokenKind::RParen) {
+                            return Err(format!(
+                                "OQL parse error at byte {}: SEARCH requires fields and a query",
+                                token.offset
+                            ));
+                        }
+                        loop {
+                            args.push(self.parse_expr()?);
+                            if self.eat_kind(&TokenKind::RParen) {
+                                break;
+                            }
+                            if !self.eat_kind(&TokenKind::Comma) {
+                                return Err(self.error("expected `,` or `)` in SEARCH arguments"));
+                            }
+                        }
+                        let mut end = args.len();
+                        let query = match args.get(end - 1) {
+                            Some(Expr::Literal(Literal::Str(value))) => value.clone(),
+                            _ => {
+                                return Err(format!(
+                                    "OQL parse error at byte {}: SEARCH query must be a string literal",
+                                    token.offset
+                                ))
+                            }
+                        };
+                        let mut language = None;
+                        end -= 1;
+                        if end >= 1
+                            && matches!(
+                                args.get(end - 1),
+                                Some(Expr::Literal(Literal::Str(_)))
+                            )
+                        {
+                            if let Some(Expr::Literal(Literal::Str(value))) = args.get(end - 1) {
+                                language = Some(value.clone());
+                            }
+                            end -= 1;
+                        }
+                        if end == 0 {
+                            return Err(format!(
+                                "OQL parse error at byte {}: SEARCH requires at least one field",
+                                token.offset
+                            ));
+                        }
+                        if query.trim().is_empty() {
+                            return Err(format!(
+                                "OQL parse error at byte {}: SEARCH query must be non-empty",
+                                token.offset
+                            ));
+                        }
+                        if language.as_ref().is_some_and(|value| value.trim().is_empty()) {
+                            return Err(format!(
+                                "OQL parse error at byte {}: SEARCH language must be non-empty",
+                                token.offset
+                            ));
+                        }
+                        let fields = args.into_iter().take(end).collect::<Vec<_>>();
+                        if fields.iter().any(|field| !matches!(field, Expr::Path(_))) {
+                            return Err(format!(
+                                "OQL parse error at byte {}: SEARCH fields must be field paths",
+                                token.offset
+                            ));
+                        }
+                        return Ok(Expr::Search {
+                            fields,
+                            query,
+                            language,
+                        });
+                    }
                     return Err(format!(
                         "OQL parse error at byte {}: function calls are not supported",
                         token.offset
@@ -994,6 +1071,39 @@ fn lower_expr(
                 return Err("OQL unary minus requires a scalar value".to_string());
             }
             Ok((ir.unary("-", value, expr_type(false), None)?, false))
+        }
+        Expr::Search {
+            fields,
+            query,
+            language,
+        } => {
+            if fields.is_empty() {
+                return Err("OQL SEARCH requires at least one field".to_string());
+            }
+            if query.trim().is_empty() {
+                return Err("OQL SEARCH query must be non-empty".to_string());
+            }
+            let mut operands = Vec::with_capacity(fields.len());
+            for field in fields {
+                let (value, is_bool) =
+                    lower_expr(ir, scan, columns, qualifiers, from, scan_alias, field)?;
+                if is_bool {
+                    return Err("OQL SEARCH requires scalar (non-boolean) field operands".to_string());
+                }
+                operands.push(value);
+            }
+            let mut attrs = Attrs::new();
+            put_str(&mut attrs, "query", query.trim());
+            if let Some(language) = language {
+                let language = language.trim();
+                if language.is_empty() {
+                    return Err("OQL SEARCH language must be non-empty".to_string());
+                }
+                put_str(&mut attrs, "language", language);
+            }
+            let value =
+                ir.standard_expr("std.search", operands, attrs, Type::Bool, None)?;
+            Ok((value, true))
         }
         Expr::Func { name, args } => {
             let lower = name.trim().to_ascii_lowercase();

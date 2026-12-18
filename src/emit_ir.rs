@@ -654,6 +654,93 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
             out.push(')');
             Ok(out)
         }
+        "std.search" => {
+            let query = attr_str(op, "query")
+                .ok_or_else(|| "emit: std.search missing query".to_string())?;
+            if query.trim().is_empty() {
+                return Err("emit: std.search query must be non-empty".to_string());
+            }
+            if op.operands.is_empty() {
+                return Err("emit: std.search requires at least one field operand".to_string());
+            }
+            let language = attr_str(op, "language").unwrap_or("simple");
+            match dialect {
+                Dialect::Pg => {
+                    let fields: Result<Vec<_>, String> = op
+                        .operands
+                        .iter()
+                        .map(|value| {
+                            let rendered = render_expr(module, *value, dialect)?;
+                            Ok(format!("COALESCE(CAST({rendered} AS text), '')"))
+                        })
+                        .collect();
+                    let fields = fields?;
+                    let document = fields.join(" || ' ' || ");
+                    let language_literal = string_literal(language, dialect);
+                    let query_literal = string_literal(query, dialect);
+                    Ok(format!(
+                        "(to_tsvector({language_literal}, {document}) @@ plainto_tsquery({language_literal}, {query_literal}))"
+                    ))
+                }
+                Dialect::Mysql => {
+                    if !language.eq_ignore_ascii_case("simple") {
+                        return Err(format!(
+                            "emit: MySQL native full-text search does not support language `{language}`"
+                        ));
+                    }
+                    let mut rendered_fields = Vec::with_capacity(op.operands.len());
+                    let mut qualifier: Option<Vec<String>> = None;
+                    for value in &op.operands {
+                        let field_op = op_of(module, *value)?;
+                        if field_op.name != "std.field" {
+                            return Err(
+                                "emit: MySQL native full-text search requires direct field operands"
+                                    .to_string(),
+                            );
+                        }
+                        let mut parts = Vec::new();
+                        let len = attr_int(field_op, "part_len").unwrap_or(0).max(0) as usize;
+                        for index in 0..len {
+                            if let Some(part) = attr_str(field_op, &format!("part.{index}.value")) {
+                                parts.push(part.to_string());
+                            }
+                        }
+                        if parts.is_empty() {
+                            if let Some(name) = attr_str(field_op, "name") {
+                                parts.push(name.to_string());
+                            }
+                        }
+                        if parts.is_empty() {
+                            return Err(
+                                "emit: MySQL std.search field operand has no column name"
+                                    .to_string(),
+                            );
+                        }
+                        let prefix = parts[..parts.len().saturating_sub(1)].to_vec();
+                        match &qualifier {
+                            None => qualifier = Some(prefix),
+                            Some(existing) if existing != &prefix => {
+                                return Err(
+                                    "emit: MySQL native full-text search operands must belong to the same relation alias"
+                                        .to_string(),
+                                );
+                            }
+                            Some(_) => {}
+                        }
+                        rendered_fields.push(render_expr(module, *value, dialect)?);
+                    }
+                    let query_literal = string_literal(query, dialect);
+                    Ok(format!(
+                        "(MATCH({}) AGAINST ({query_literal} IN NATURAL LANGUAGE MODE))",
+                        rendered_fields.join(", ")
+                    ))
+                }
+                Dialect::Sqlite | Dialect::Duckdb => Err(format!(
+                    "emit: std.search native full-text lowering is unsupported for {}; use an external search provider",
+                    dialect.name()
+                )),
+            }
+        }
         "std.function" => {
             let name = attr_str(op, "name")
                 .or_else(|| attr_str(op, "name.0.value"))

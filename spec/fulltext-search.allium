@@ -1,0 +1,129 @@
+-- allium: 3
+-- fulltext-search.allium
+--
+-- Contract for declared full-text search indexes, dialect capability/lane
+-- resolution, database-native PG/MySQL lowering, external SearchProvider
+-- key-only results, and current policy/tenant enforcement in the final query.
+
+entity SearchIndexContract {
+    id: String
+    target: String
+    field_count: Integer
+    lane: db_native | external
+    provider: String?
+    language: String
+    valid: Boolean
+    fail_closed_reason: String?
+}
+
+entity SearchCapabilityContract {
+    dialect: String
+    native_fulltext: Boolean
+    external_provider: Boolean
+    requested_native_lane_supported: Boolean
+    requested_external_lane_supported: Boolean
+    external_provider_required: Boolean
+}
+
+entity NativeSearchLoweringContract {
+    dialect: String
+    output_format: tsvector_match | mysql_match
+    field_operand_count: Integer
+    uses_structured_query: Boolean
+    policy_row_filter_preserved: Boolean
+    mask_projection_preserved: Boolean
+    count_query_includes_search: Boolean
+    unsupported_dialect_failed_closed: Boolean
+}
+
+entity ExternalSearchContract {
+    index_id: String
+    target: String
+    query: String
+    fields: List<String>
+    provider_name: String
+    injected_provider_present: Boolean
+    roles_forwarded: Boolean
+    tenant_scope_forwarded: Boolean
+    deployment_scope_forwarded: Boolean
+    returns_keys_and_scores_only: Boolean
+    primary_key_filter_injected: Boolean
+    local_policy_filter_still_applied: Boolean
+    local_mask_still_applied: Boolean
+    provider_result_validated: Boolean
+    fail_closed: Boolean
+}
+
+entity SearchPolicyContract {
+    target: String
+    search_field_count: Integer
+    denied_field_rejected_before_provider: Boolean
+    sensitive_without_allow_rejected: Boolean
+    public_search_field_allowed: Boolean
+    single_index_per_target_required: Boolean
+    ambiguous_index_rejected: Boolean
+    missing_index_rejected: Boolean
+}
+
+rule SearchIndexDeclarationIsClosed {
+    when: index: SearchIndexContract.created
+    ensures: index.id != "" and index.field_count >= 1 and
+        index.language != "" and
+        (index.lane = db_native or index.lane = external) and
+        (index.lane = external implies index.provider != null and index.provider != "") and
+        (index.lane = db_native implies index.provider = null) and
+        (index.valid = true or index.fail_closed_reason != null)
+}
+
+rule SearchCapabilityMatrixResolvesLanesFailClosed {
+    when: capability: SearchCapabilityContract.created
+    ensures: capability.dialect != "" and
+        (capability.native_fulltext = true or capability.native_fulltext = false) and
+        (capability.external_provider = true or capability.external_provider = false) and
+        (capability.requested_native_lane_supported implies capability.native_fulltext = true) and
+        (capability.requested_external_lane_supported implies
+            (capability.external_provider = true and
+             capability.external_provider_required = true))
+}
+
+rule NativeSearchUsesStructuredQueryAndKeepsPolicies {
+    when: native: NativeSearchLoweringContract.created
+    ensures: (native.dialect = "pg" and native.output_format = tsvector_match) or
+        (native.dialect = "mysql" and native.output_format = mysql_match) or
+        native.unsupported_dialect_failed_closed = true and
+        native.field_operand_count >= 1 and
+        native.uses_structured_query = true and
+        native.policy_row_filter_preserved = true and
+        native.mask_projection_preserved = true and
+        native.count_query_includes_search = true
+}
+
+rule ExternalSearchReturnsKeysAndRunsLocalSemanticQuery {
+    when: external: ExternalSearchContract.created
+    ensures: external.index_id != "" and external.target != "" and
+        external.query != "" and external.fields.count >= 1 and
+        external.provider_name != "" and
+        (external.fail_closed = false implies
+            (external.injected_provider_present = true and
+             external.roles_forwarded = true and
+             (external.tenant_scope_forwarded = true or
+              external.tenant_scope_forwarded = false) and
+             (external.deployment_scope_forwarded = true or
+              external.deployment_scope_forwarded = false) and
+             external.returns_keys_and_scores_only = true and
+             external.primary_key_filter_injected = true and
+             external.local_policy_filter_still_applied = true and
+             external.local_mask_still_applied = true and
+             external.provider_result_validated = true))
+}
+
+rule SearchPolicyAuthorizesDeclaredFields {
+    when: policy: SearchPolicyContract.created
+    ensures: policy.target != "" and policy.search_field_count >= 1 and
+        policy.denied_field_rejected_before_provider = true and
+        policy.sensitive_without_allow_rejected = true and
+        policy.public_search_field_allowed = true and
+        policy.single_index_per_target_required = true and
+        policy.ambiguous_index_rejected = true and
+        policy.missing_index_rejected = true
+}

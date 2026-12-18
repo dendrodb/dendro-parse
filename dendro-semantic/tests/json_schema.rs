@@ -180,6 +180,24 @@ fn sample_documents() -> Vec<Value> {
         }),
         json!({
             "apiVersion": "dendro.semantic/v1",
+            "kind": "SearchIndex",
+            "id": "orders_search",
+            "target": "entity:sales.order",
+            "fields": ["code"],
+            "lane": "db_native",
+            "language": "simple"
+        }),
+        json!({
+            "apiVersion": "dendro.semantic/v1",
+            "kind": "Search",
+            "id": "orders_external",
+            "target": "entity:sales.order",
+            "fields": ["code"],
+            "lane": "external",
+            "provider": "memory"
+        }),
+        json!({
+            "apiVersion": "dendro.semantic/v1",
             "kind": "Package",
             "id": "acme.pkg",
             "version": "1.0.0",
@@ -420,6 +438,7 @@ fn schema_properties_stay_aligned_with_raw_declaration_structs() {
         ("RuleDocument", "RawRuleBody"),
         ("ActionDocument", "RawActionBody"),
         ("StateMachineDocument", "RawStateMachineBody"),
+        ("SearchIndexDocument", "RawSearchIndexBody"),
         ("PackageDocument", "RawPackageBody"),
     ]);
     for (def, raw_struct) in documents {

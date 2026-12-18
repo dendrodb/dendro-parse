@@ -28,6 +28,7 @@ pub(crate) enum RawBody {
     Rule(RawRuleBody),
     Action(RawActionBody),
     StateMachine(RawStateMachineBody),
+    SearchIndex(RawSearchIndexBody),
     Package(RawPackageBody),
 }
 
@@ -504,6 +505,20 @@ pub(crate) struct RawStateMachineBody {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct RawSearchIndexBody {
+    pub target: String,
+    #[serde(default)]
+    pub fields: Vec<String>,
+    #[serde(default)]
+    pub lane: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RawPackageDependency {
     pub id: String,
     #[serde(default)]
@@ -690,6 +705,9 @@ fn parse_record(source: &str, value: Value) -> SemanticResult<RawRecord> {
         "Action" => RawBody::Action(parse_body::<RawActionBody>(source, &kind, body_value)?),
         "StateMachine" | "ApprovalFlow" => RawBody::StateMachine(parse_body::<
             RawStateMachineBody,
+        >(source, &kind, body_value)?),
+        "SearchIndex" | "Search" => RawBody::SearchIndex(parse_body::<
+            RawSearchIndexBody,
         >(source, &kind, body_value)?),
         "Package" | "ExtensionPackage" => {
             RawBody::Package(parse_body::<RawPackageBody>(source, &kind, body_value)?)

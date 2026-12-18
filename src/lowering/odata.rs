@@ -9,11 +9,16 @@
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::observe::RewriteContext;
-use dendro_ir::semantic::ResolvedColumnKind;
+use dendro_ir::search::{resolve_search_lane, SearchLane, SearchRequest};
+use dendro_ir::semantic::{
+    ResolvedColumnKind, ResolvedSemanticRelation, SemanticCatalogSnapshot,
+};
 use dendro_ir::{Module, ValueId};
 
 use super::oql::{lower_count_query, lower_query, Expr, Literal, Query, SelectItem};
-use super::semantic::resolve_semantic_scan;
+use super::semantic::{
+    authorize_search_index_fields, resolve_semantic_scan, semantic_scope_for_context,
+};
 
 /// Parsed/lowered OData `$count=true` companion query.
 #[derive(Clone, Debug)]
@@ -96,12 +101,26 @@ pub fn parse_odata_to_ssa(
     let request = parse_query_options(query)?;
     let resolution =
         resolve_semantic_scan(context, output_dialect, &target, None).map_err(map_lower_error)?;
-    let columns = resolution
+    let semantic = resolution
         .semantic
         .as_ref()
-        .ok_or_else(|| odata_err(format!("target `{target}` did not resolve semantically")))?
-        .columns
-        .clone();
+        .ok_or_else(|| odata_err(format!("target `{target}` did not resolve semantically")))?;
+    let columns = semantic.columns.clone();
+    let search_predicate = match &request.search {
+        Some(query) => Some(build_search_predicate(
+            semantic,
+            query,
+            output_dialect,
+            context,
+        )?),
+        None => None,
+    };
+    let combined_filter = match (request.filter.clone(), search_predicate) {
+        (Some(filter), Some(search)) => Some(Expr::And(Box::new(filter), Box::new(search))),
+        (Some(filter), None) => Some(filter),
+        (None, Some(search)) => Some(search),
+        (None, None) => None,
+    };
 
     let mut items: Vec<SelectItem> = Vec::new();
     let mut projected_fields = Vec::new();
@@ -278,7 +297,7 @@ pub fn parse_odata_to_ssa(
         items,
         from: target.clone(),
         alias: None,
-        where_clause: request.filter.clone(),
+        where_clause: combined_filter.clone(),
         order_by,
         limit: request.top,
         offset: request.skip,
@@ -289,7 +308,7 @@ pub fn parse_odata_to_ssa(
         let count_query = lower_count_query(
             &target,
             None,
-            request.filter.as_ref(),
+            combined_filter.as_ref(),
             output_dialect,
             context,
         )
@@ -320,6 +339,287 @@ pub fn parse_odata_to_ssa(
         expanded_collections,
         count,
     })
+}
+
+fn search_root_entity<'a>(
+    snapshot: &'a SemanticCatalogSnapshot,
+    object_id: &str,
+) -> Option<&'a dendro_ir::semantic::EntityDef> {
+    if let Some(entity_id) = object_id.strip_prefix("entity:") {
+        return snapshot.entities.get(entity_id);
+    }
+    if let Some(view_id) = object_id.strip_prefix("view:") {
+        let view = snapshot.views.get(view_id)?;
+        return search_root_entity(snapshot, &view.target);
+    }
+    if let Some(aggregate_id) = object_id.strip_prefix("aggregate:") {
+        let aggregate = snapshot.aggregates.get(aggregate_id)?;
+        return search_root_entity(snapshot, &aggregate.root);
+    }
+    None
+}
+
+fn search_primary_key_field(
+    snapshot: &SemanticCatalogSnapshot,
+    object_id: &str,
+    resolution: &ResolvedSemanticRelation,
+) -> Result<(String, String), String> {
+    let entity = search_root_entity(snapshot, object_id).ok_or_else(|| {
+        odata_err(format!(
+            "`$search` target `{object_id}` has no root semantic entity for primary-key filtering"
+        ))
+    })?;
+    let primary = entity
+        .keys
+        .iter()
+        .find(|key| key.primary)
+        .ok_or_else(|| {
+            odata_err(format!(
+                "`$search` external lane requires a primary key on entity `{}`",
+                entity.id
+            ))
+        })?;
+    if primary.fields.len() != 1 {
+        return Err(odata_err(format!(
+            "`$search` external lane requires a single-column primary key on entity `{}`",
+            entity.id
+        )));
+    }
+    let key_field = primary.fields[0].clone();
+    let column = resolution
+        .columns
+        .iter()
+        .find(|column| {
+            column.field_id.eq_ignore_ascii_case(&key_field)
+                || column.logical_name.eq_ignore_ascii_case(&key_field)
+                || column
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(&key_field))
+        })
+        .ok_or_else(|| {
+            odata_err(format!(
+                "`$search` target `{object_id}` does not expose primary key field `{key_field}`"
+            ))
+        })?;
+    Ok((column.field_id.clone(), column.type_name.clone()))
+}
+
+fn search_key_literal(
+    record_key: &str,
+    type_name: &str,
+    object_id: &str,
+) -> Result<Literal, String> {
+    let trimmed = record_key.trim();
+    if trimmed.is_empty() {
+        return Err(odata_err(format!(
+            "search provider returned an empty record key for `{object_id}`"
+        )));
+    }
+    let base = type_name
+        .trim()
+        .split('(')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match base.as_str() {
+        "int" | "integer" | "bigint" | "smallint" | "tinyint" | "mediumint" | "int2"
+        | "int4" | "int8" | "serial" | "bigserial" => trimmed
+            .parse::<i64>()
+            .map(|value| Literal::Int(value.to_string()))
+            .map_err(|_| {
+                odata_err(format!(
+                    "search provider returned non-integer record key `{record_key}` for `{object_id}`"
+                ))
+            }),
+        "bool" | "boolean" => match trimmed {
+            "true" | "TRUE" | "True" => Ok(Literal::Bool(true)),
+            "false" | "FALSE" | "False" => Ok(Literal::Bool(false)),
+            _ => Err(odata_err(format!(
+                "search provider returned non-boolean record key `{record_key}` for `{object_id}`"
+            ))),
+        },
+        _ => Ok(Literal::Str(trimmed.to_string())),
+    }
+}
+
+fn build_search_predicate(
+    semantic: &ResolvedSemanticRelation,
+    query: &str,
+    output_dialect: Dialect,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<Expr, String> {
+    let context = context
+        .ok_or_else(|| odata_err("`$search` requires a RewriteContext with a SemanticProvider"))?;
+    let provider = context.semantic.ok_or_else(|| {
+        odata_err("`$search` requires a RewriteContext with a SemanticProvider")
+    })?;
+    let snapshot = provider
+        .active_snapshot()
+        .map_err(|error| odata_err(format!("load semantic snapshot for `$search`: {}", error.message)))?
+        .ok_or_else(|| {
+            odata_err("`$search` requires an active semantic snapshot exposing search indexes")
+        })?;
+    let indexes = snapshot.search_indexes_for_target(&semantic.object_id);
+    let index = match indexes.as_slice() {
+        [] => {
+            return Err(odata_err(format!(
+                "no search index is declared for target `{}`",
+                semantic.object_id
+            )))
+        }
+        [single] => *single,
+        many => {
+            return Err(odata_err(format!(
+                "multiple search indexes are declared for target `{}` ({}); `$search` requires a single index",
+                semantic.object_id,
+                many.iter()
+                    .map(|index| index.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )))
+        }
+    };
+    let roles: std::collections::BTreeSet<String> = context
+        .access
+        .map(|access| access.roles.iter().cloned().collect())
+        .unwrap_or_default();
+    authorize_search_index_fields(semantic, &roles, &index.fields)?;
+    match index.lane {
+        SearchLane::DbNative => {
+            resolve_search_lane(
+                output_dialect,
+                Some(SearchLane::DbNative),
+                context.search_provider.is_some(),
+            )
+            .map_err(|error| odata_err(format!("`$search` {}", error.message)))?;
+            let fields = index
+                .fields
+                .iter()
+                .map(|field| {
+                    Expr::Path(
+                        field
+                            .split('.')
+                            .filter(|part| !part.is_empty())
+                            .map(str::to_string)
+                            .collect(),
+                    )
+                })
+                .collect();
+            Ok(Expr::Search {
+                fields,
+                query: query.to_string(),
+                language: Some(index.language.clone()),
+            })
+        }
+        SearchLane::External => {
+            let expected = index.provider.as_deref().ok_or_else(|| {
+                odata_err(format!(
+                    "external search index `{}` has no provider configured",
+                    index.id
+                ))
+            })?;
+            let search_provider = context.search_provider.ok_or_else(|| {
+                odata_err(format!(
+                    "external search index `{}` requires an injected SearchProvider `{expected}`",
+                    index.id
+                ))
+            })?;
+            if !search_provider
+                .provider_name()
+                .eq_ignore_ascii_case(expected)
+            {
+                return Err(odata_err(format!(
+                    "search provider mismatch for index `{}`: expected `{expected}`, got `{}`",
+                    index.id,
+                    search_provider.provider_name()
+                )));
+            }
+            resolve_search_lane(
+                output_dialect,
+                Some(SearchLane::External),
+                true,
+            )
+            .map_err(|error| odata_err(format!("`$search` {}", error.message)))?;
+            let capabilities = search_provider.capabilities();
+            let scope = semantic_scope_for_context(Some(context), output_dialect)?;
+            if scope.tenant.is_some() && !capabilities.supports_tenant_isolation {
+                return Err(odata_err(format!(
+                    "search provider `{expected}` does not support tenant isolation required by scope"
+                )));
+            }
+            if scope.deployment.is_some() && !capabilities.supports_deployment_isolation {
+                return Err(odata_err(format!(
+                    "search provider `{expected}` does not support deployment isolation required by scope"
+                )));
+            }
+            let request = SearchRequest {
+                index_id: index.id.clone(),
+                target: semantic.object_id.clone(),
+                query: query.to_string(),
+                fields: index.fields.clone(),
+                language: index.language.clone(),
+                limit: None,
+                offset: 0,
+                roles: roles.iter().cloned().collect(),
+                tenant: scope.tenant.clone(),
+                deployment: scope.deployment.clone(),
+                provider: Some(expected.to_string()),
+            };
+            let response = search_provider.search(&request).map_err(|error| {
+                odata_err(format!(
+                    "search provider `{expected}` failed for index `{}`: {}",
+                    index.id, error.message
+                ))
+            })?;
+            if response.provider.trim().is_empty()
+                || !response.provider.eq_ignore_ascii_case(expected)
+            {
+                return Err(odata_err(format!(
+                    "search provider response names `{}`, expected `{expected}`",
+                    response.provider
+                )));
+            }
+            let (key_field, key_type) =
+                search_primary_key_field(&snapshot, &semantic.object_id, semantic)?;
+            let mut seen = std::collections::BTreeSet::new();
+            let mut values = Vec::with_capacity(response.hits.len());
+            for hit in &response.hits {
+                if !hit.score.is_finite() || hit.score < 0.0 {
+                    return Err(odata_err(format!(
+                        "search provider `{expected}` returned an invalid score for key `{}`",
+                        hit.record_key
+                    )));
+                }
+                let key = hit.record_key.trim();
+                if key.is_empty() {
+                    return Err(odata_err(format!(
+                        "search provider `{expected}` returned an empty record key for `{}`",
+                        semantic.object_id
+                    )));
+                }
+                if !seen.insert(key.to_string()) {
+                    return Err(odata_err(format!(
+                        "search provider `{expected}` returned duplicate record key `{key}`"
+                    )));
+                }
+                values.push(Expr::Literal(search_key_literal(
+                    key,
+                    &key_type,
+                    &semantic.object_id,
+                )?));
+            }
+            if values.is_empty() {
+                return Ok(Expr::Literal(Literal::Bool(false)));
+            }
+            Ok(Expr::In {
+                expr: Box::new(Expr::Path(vec![key_field])),
+                values,
+                negated: false,
+            })
+        }
+    }
 }
 
 fn validate_output_alias(alias: &str) -> Result<(), String> {
@@ -392,6 +692,7 @@ struct OrderTerm {
 #[derive(Debug, Clone)]
 struct ODataRequest {
     filter: Option<Expr>,
+    search: Option<String>,
     select: Option<Vec<Vec<String>>>,
     select_is_star: bool,
     expand: Vec<ExpandSpec>,
@@ -404,6 +705,7 @@ struct ODataRequest {
 fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
     let mut request = ODataRequest {
         filter: None,
+        search: None,
         select: None,
         select_is_star: false,
         expand: Vec::new(),
@@ -437,6 +739,13 @@ fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
                 }
                 request.filter = Some(parse_filter_expression(&value)?);
             }
+            "$search" => {
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    return Err(odata_err("`$search` must not be empty"));
+                }
+                request.search = Some(trimmed.to_string());
+            }
             "$select" => {
                 let (is_star, items) = parse_select_list(&value)?;
                 request.select_is_star = is_star;
@@ -465,7 +774,7 @@ fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
             },
             other => {
                 return Err(odata_err(format!(
-                    "unsupported query option `{other}` (supported: $filter, $select, $expand, $orderby, $top, $skip, $count)"
+                    "unsupported query option `{other}` (supported: $filter, $search, $select, $expand, $orderby, $top, $skip, $count)"
                 )))
             }
         }

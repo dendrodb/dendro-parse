@@ -1471,6 +1471,82 @@ fn authorize_semantic_field(
     Ok(())
 }
 
+/// Authorize every declared search-index field against the resolved target's
+/// current read policies before either native lowering or an external provider
+/// is allowed to search it.  Deny policies always win; sensitive fields require
+/// a matching allow policy.
+pub(crate) fn authorize_search_index_fields(
+    resolution: &dendro_ir::semantic::ResolvedSemanticRelation,
+    roles: &BTreeSet<String>,
+    fields: &[String],
+) -> Result<(), String> {
+    if fields.is_empty() {
+        return Err(format!(
+            "search index on `{}` requires at least one searchable field",
+            resolution.object_id
+        ));
+    }
+    for field_name in fields {
+        let Some(column) = resolution.columns.iter().find(|column| {
+            column.field_id.eq_ignore_ascii_case(field_name)
+                || column.logical_name.eq_ignore_ascii_case(field_name)
+                || column
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(field_name))
+        }) else {
+            return Err(format!(
+                "search field `{field_name}` does not exist on `{}`",
+                resolution.object_id
+            ));
+        };
+        let applicable: Vec<&PolicyDef> = resolution
+            .policies
+            .iter()
+            .filter(|policy| policy_applies_read(policy, roles))
+            .collect();
+        let matching: Vec<&PolicyDef> = applicable
+            .into_iter()
+            .filter(|policy| !policy.fields.is_empty() || policy.condition.is_none())
+            .filter(|policy| {
+                policy.fields.is_empty()
+                    || policy.fields.iter().any(|reference| {
+                        let policy_field = reference
+                            .rsplit_once('#')
+                            .map(|(_, field)| field)
+                            .unwrap_or(reference);
+                        column.field_id.eq_ignore_ascii_case(policy_field)
+                            || column.logical_name.eq_ignore_ascii_case(policy_field)
+                            || column
+                                .aliases
+                                .iter()
+                                .any(|alias| alias.eq_ignore_ascii_case(policy_field))
+                    })
+            })
+            .collect();
+        if let Some(deny) = matching
+            .iter()
+            .find(|policy| policy.effect == PolicyEffect::Deny)
+        {
+            return Err(format!(
+                "semantic policy denied search field `{}` on `{}` by policy `{}`",
+                column.field_id, resolution.object_id, deny.id
+            ));
+        }
+        if column.sensitive
+            && !matching
+                .iter()
+                .any(|policy| policy.effect == PolicyEffect::Allow)
+        {
+            return Err(format!(
+                "semantic policy denied sensitive search field `{}` on `{}`: no matching allow policy",
+                column.field_id, resolution.object_id
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn authorize_semantic_field_write(
     scan: &SemanticScanMap,
     field: &SemanticFieldMap,

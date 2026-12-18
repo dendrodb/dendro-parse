@@ -1373,6 +1373,26 @@
     `tests/odata_lowering.rs`、`spec/odata-lowering.allium` 与
     `tests/spec_odata_lowering.rs`，更新 `SEMANTIC-YAML-SPEC.md §10.23`、
     `README.md`。
+  - 全文搜索（文本声明/能力/Provider/策略租户集成）：`dendro-ir` 新增
+    `src/search.rs`（`SearchLane`、`SearchCapability`、`search_capability_matrix`、
+    `resolve_search_lane`、`SearchIndexDef`、`SearchRequest`/`SearchHit`/
+    `SearchResponse`、`SearchProvider` trait 与 `SearchProviderCapabilities`）、
+    `SemanticCatalogSnapshot.search_indexes`/`search_index`/
+    `search_indexes_for_target`、`RewriteContext.search_provider` +
+    `with_search_provider`；`tools/tblgen/std.td` 注册 `std.search` 并重生成
+    schema/caps（PG/MySQL native、SQLite/DuckDB unsupported），同时补回此前漂移的
+    `std.collection_aggregate`/`std.derived_aggregate` 定义并刷新 fixture/out；
+    `dendro-semantic` 新增 `SearchIndex`/`Search` 声明（Raw/Schema/compile 校验、
+    规范字段、provenance、compatibility/migration 分类）与 `MemorySearchProvider`/
+    `MemorySearchDocument` 参考实现；`dendro-parse` emit 支持 PG
+    `to_tsvector @@ plainto_tsquery` 与 MySQL `MATCH ... AGAINST`（仅 direct fields、
+    simple language，其它 fail-closed）；OQL 支持 `SEARCH(...)`，OData 支持 `$search`
+    （单索引解析、字段策略/敏感校验、native 组合 `$filter`、external 注入 provider
+    名称/scope/roles 请求并将 keys 转 typed 主键 `IN` 过滤，最终仍走当前策略/脱敏/
+    租户绑定与 count）；新增 `dendro-semantic/tests/search.rs`、
+    `tests/fulltext_search.rs`、`spec/fulltext-search.allium` 与
+    `tests/spec_fulltext_search.rs`，更新 `SEMANTIC-YAML-SPEC.md §2.4/§10.23/§10.24`、
+    `README.md` 与 IR 文档/Allium spec。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

@@ -709,6 +709,17 @@ pub fn declaration_json_schema() -> Value {
         }),
         &["target", "field", "initial"],
     );
+    let search_index = document(
+        &["SearchIndex", "Search"],
+        json!({
+            "target": { "type": "string", "minLength": 1 },
+            "fields": array_of(string_schema()),
+            "lane": string_or_null(),
+            "provider": string_or_null(),
+            "language": string_or_null()
+        }),
+        &["target"],
+    );
     let package = document(
         &["Package", "ExtensionPackage"],
         json!({
@@ -743,6 +754,7 @@ pub fn declaration_json_schema() -> Value {
         ("ActionDocument", action),
         ("DictionaryDocument", dictionary),
         ("StateMachineDocument", state_machine),
+        ("SearchIndexDocument", search_index),
         ("PackageDocument", package),
     ] {
         defs.insert(name.to_string(), value);
@@ -765,6 +777,7 @@ pub fn declaration_json_schema() -> Value {
             { "$ref": "#/$defs/ActionDocument" },
             { "$ref": "#/$defs/DictionaryDocument" },
             { "$ref": "#/$defs/StateMachineDocument" },
+            { "$ref": "#/$defs/SearchIndexDocument" },
             { "$ref": "#/$defs/PackageDocument" }
         ],
         "$defs": Value::Object(defs)
@@ -791,7 +804,7 @@ pub fn snapshot_json_schema() -> Value {
             "api_version", "scope", "snapshot_id", "content_hash",
             "entities", "aggregates", "views", "extensions", "bindings",
             "policies", "types", "dictionaries", "packages", "extension_tables", "rules",
-            "actions", "state_machines", "provenance"
+            "actions", "state_machines", "search_indexes", "provenance"
         ],
         "properties": {
             "api_version": { "type": "string", "const": dendro_ir::semantic::SEMANTIC_API_VERSION },
@@ -811,6 +824,7 @@ pub fn snapshot_json_schema() -> Value {
             "rules": object_map(),
             "actions": object_map(),
             "state_machines": object_map(),
+            "search_indexes": object_map(),
             "provenance": {
                 "type": "object",
                 "additionalProperties": {

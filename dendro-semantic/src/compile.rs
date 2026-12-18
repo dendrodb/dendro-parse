@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use dendro_ir::channel::Dialect;
+use dendro_ir::search::{SearchIndexDef, SearchLane};
 use dendro_ir::semantic::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -3230,6 +3231,293 @@ fn compile_state_machine(
     })
 }
 
+fn validate_search_token(value: &str, source: &str, what: &str) -> SemanticResult<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err(err(
+            source,
+            "semantic_search",
+            format!("search index {what} must be 1..=64 chars"),
+        ));
+    }
+    let mut chars = trimmed.chars();
+    let first = chars.next().expect("non-empty");
+    let valid = (first.is_ascii_alphanumeric() || first == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'));
+    if !valid {
+        return Err(err(
+            source,
+            "semantic_search",
+            format!("search index {what} `{trimmed}` contains unsupported characters"),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn compile_search_index(
+    raw: RawSearchIndexBody,
+    id: &str,
+    source: &str,
+) -> SemanticResult<SearchIndexDef> {
+    validate_identifier(id, source, "search index")?;
+    let target = raw.target.trim();
+    if target.is_empty() {
+        return Err(err(
+            source,
+            "semantic_search",
+            format!("search index `{id}` target must be non-empty"),
+        ));
+    }
+    let (target_kind, target_id) = split_ref(target, source, "semantic_search")?;
+    if target_kind != "entity" && target_kind != "view" {
+        return Err(err(
+            source,
+            "semantic_search",
+            format!(
+                "search index `{id}` target `{target}` must use entity:<id> or view:<id>"
+            ),
+        ));
+    }
+    if target_id.contains('#') {
+        return Err(err(
+            source,
+            "semantic_search",
+            format!("search index `{id}` target `{target}` must not include a field fragment"),
+        ));
+    }
+    let lane = match raw.lane.as_deref().map(str::trim) {
+        None | Some("") | Some("db_native") => SearchLane::DbNative,
+        Some("external") => SearchLane::External,
+        Some(other) => {
+            return Err(err(
+                source,
+                "semantic_search",
+                format!(
+                    "search index `{id}` has unknown lane `{other}` (expected db_native|external)"
+                ),
+            ))
+        }
+    };
+    let provider = match raw.provider.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(value) => Some(validate_search_token(value, source, "provider")?),
+    };
+    match lane {
+        SearchLane::DbNative if provider.is_some() => {
+            return Err(err(
+                source,
+                "semantic_search",
+                format!("search index `{id}` with lane db_native must not declare a provider"),
+            ))
+        }
+        SearchLane::External if provider.is_none() => {
+            return Err(err(
+                source,
+                "semantic_search",
+                format!("search index `{id}` with lane external requires a provider"),
+            ))
+        }
+        _ => {}
+    }
+    let language = match raw.language.as_deref().map(str::trim) {
+        None | Some("") => "simple".to_string(),
+        Some(value) => validate_search_token(value, source, "language")?,
+    };
+    Ok(SearchIndexDef {
+        id: id.to_string(),
+        target: target.to_string(),
+        fields: raw
+            .fields
+            .into_iter()
+            .map(|field| field.trim().to_string())
+            .collect(),
+        lane,
+        provider,
+        language,
+        provenance: Vec::new(),
+    })
+}
+
+fn search_target_field_lookup(
+    snapshot: &SemanticCatalogSnapshot,
+    target: &str,
+    source: &str,
+    index_id: &str,
+) -> SemanticResult<BTreeMap<String, (String, String)>> {
+    let (target_kind, target_id) = split_ref(target, source, "semantic_search")?;
+    let mut out = BTreeMap::new();
+    let mut insert_field = |field: &SemanticFieldDef| {
+        for name in field.names() {
+            out.entry(name.to_ascii_lowercase())
+                .or_insert_with(|| (field.id.clone(), field.type_name.clone()));
+        }
+    };
+    match target_kind {
+        "entity" => {
+            if !snapshot.entities.contains_key(target_id) {
+                return Err(err(
+                    source,
+                    "semantic_search",
+                    format!("search index `{index_id}` target entity `{target_id}` does not exist"),
+                ));
+            }
+            for (field, _) in snapshot.entity_fields(target_id) {
+                insert_field(field);
+            }
+        }
+        "view" => {
+            let Some(view) = snapshot.views.get(target_id) else {
+                return Err(err(
+                    source,
+                    "semantic_search",
+                    format!("search index `{index_id}` target view `{target_id}` does not exist"),
+                ));
+            };
+            if let Some(root) = target_root_entity(snapshot, &format!("view:{target_id}")) {
+                for (field, _) in snapshot.entity_fields(&root) {
+                    insert_field(field);
+                }
+            }
+            for field in &view.fields {
+                insert_field(field);
+            }
+            for item in &view.select {
+                let Some(alias) = &item.alias else {
+                    continue;
+                };
+                let path = item.path.trim();
+                if path == "*" || path.contains('.') {
+                    continue;
+                }
+                if let Some(entry) = out.get(&path.to_ascii_lowercase()).cloned() {
+                    out.entry(alias.to_ascii_lowercase()).or_insert(entry);
+                }
+            }
+        }
+        _ => {
+            return Err(err(
+                source,
+                "semantic_search",
+                format!("search index `{index_id}` target `{target}` must be entity or view"),
+            ))
+        }
+    }
+    Ok(out)
+}
+
+fn validate_search_indexes(
+    snapshot: &mut SemanticCatalogSnapshot,
+    sources: &BTreeMap<String, String>,
+) -> SemanticResult<()> {
+    let ids: Vec<String> = snapshot.search_indexes.keys().cloned().collect();
+    for id in ids {
+        let source = sources
+            .get(&format!("search_index:{id}"))
+            .cloned()
+            .unwrap_or_else(|| "<search_index>".into());
+        let mut def = snapshot
+            .search_indexes
+            .get(&id)
+            .cloned()
+            .expect("search index exists");
+        let lookup = search_target_field_lookup(snapshot, &def.target, &source, &id)?;
+        if def.fields.is_empty() {
+            return Err(err(
+                &source,
+                "semantic_search",
+                format!("search index `{id}` requires at least one field"),
+            ));
+        }
+        let (target_kind, target_id) = split_ref(&def.target, &source, "semantic_search")?;
+        let mut canonical_fields = Vec::with_capacity(def.fields.len());
+        let mut seen = BTreeSet::new();
+        for raw in &def.fields {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(err(
+                    &source,
+                    "semantic_search",
+                    format!("search index `{id}` field reference must be non-empty"),
+                ));
+            }
+            let (canonical, type_name) = if trimmed.contains('#') {
+                let (kind, owner, field) =
+                    parse_field_ref(trimmed, &source, "semantic_search").map_err(|error| {
+                        err(
+                            &source,
+                            "semantic_search",
+                            format!("search index `{id}` field `{trimmed}` is invalid: {}", error.message),
+                        )
+                    })?;
+                if kind != target_kind || owner != target_id {
+                    return Err(err(
+                        &source,
+                        "semantic_search",
+                        format!(
+                            "search index `{id}` field `{trimmed}` does not belong to `{}`",
+                            def.target
+                        ),
+                    ));
+                }
+                lookup
+                    .get(&field.to_ascii_lowercase())
+                    .cloned()
+                    .ok_or_else(|| {
+                        err(
+                            &source,
+                            "semantic_search",
+                            format!(
+                                "search index `{id}` references unknown field `{trimmed}` on `{}`",
+                                def.target
+                            ),
+                        )
+                    })?
+            } else {
+                lookup
+                    .get(&trimmed.to_ascii_lowercase())
+                    .cloned()
+                    .ok_or_else(|| {
+                        err(
+                            &source,
+                            "semantic_search",
+                            format!(
+                                "search index `{id}` references unknown field `{trimmed}` on `{}`",
+                                def.target
+                            ),
+                        )
+                    })?
+            };
+            let base_type = type_name
+                .trim()
+                .split('(')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if matches!(base_type.as_str(), "bool" | "boolean") {
+                return Err(err(
+                    &source,
+                    "semantic_search",
+                    format!(
+                        "search index `{id}` field `{canonical}` has non-searchable type `{type_name}`"
+                    ),
+                ));
+            }
+            if !seen.insert(canonical.to_ascii_lowercase()) {
+                return Err(err(
+                    &source,
+                    "semantic_search",
+                    format!("search index `{id}` repeats field `{canonical}`"),
+                ));
+            }
+            canonical_fields.push(canonical);
+        }
+        def.fields = canonical_fields;
+        snapshot.search_indexes.insert(id, def);
+    }
+    Ok(())
+}
+
 fn validate_state_machines(
     snapshot: &SemanticCatalogSnapshot,
     sources: &BTreeMap<String, String>,
@@ -6017,6 +6305,21 @@ fn compile_records(
                 snapshot.provenance.insert(key, vec![source]);
                 snapshot.state_machines.insert(id, def);
             }
+            RawBody::SearchIndex(body) => {
+                let key = format!("search_index:{id}");
+                if snapshot.search_indexes.contains_key(&id) {
+                    return Err(err(
+                        &source,
+                        "semantic_duplicate",
+                        format!("duplicate search index `{id}`"),
+                    ));
+                }
+                let mut def = compile_search_index(body, &id, &source)?;
+                def.provenance = vec![source.clone()];
+                sources.insert(key.clone(), source.clone());
+                snapshot.provenance.insert(key, vec![source]);
+                snapshot.search_indexes.insert(id, def);
+            }
             RawBody::Package(body) => {
                 let key = format!("package:{id}");
                 if snapshot.packages.contains_key(&id) {
@@ -6039,6 +6342,7 @@ fn compile_records(
     validate_semantic_types(&snapshot, &sources)?;
     validate_packages(&snapshot, &sources)?;
     validate_state_machines(&snapshot, &sources)?;
+    validate_search_indexes(&mut snapshot, &sources)?;
     validate_field_constraints(&snapshot, &sources)?;
     crate::expr::validate_catalog_expressions(&snapshot, &sources)?;
 

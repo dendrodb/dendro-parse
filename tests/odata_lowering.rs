@@ -465,7 +465,7 @@ fn odata_view_expand_collections_policies_and_count_fail_closed() {
         ("$top=-1", "non-negative integer"),
         ("$skip=abc", "non-negative integer"),
         ("$count=yes", "`$count` must be `true` or `false`"),
-        ("$search=order", "unsupported query option `$search`"),
+        ("$format=json", "unsupported query option `$format`"),
         ("$top=1&$top=2", "duplicate query option `$top`"),
     ] {
         let err = odata_with_roles(
