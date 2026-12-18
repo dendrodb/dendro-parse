@@ -453,7 +453,10 @@ fn odata_view_expand_collections_policies_and_count_fail_closed() {
             "$select=*&$expand=lines",
             "cannot be combined with `$select=*`",
         ),
-        ("$filter=lines/any(q:q/qty gt 0)", "OData"),
+        (
+            "$filter=lines/any(q:q/qty gt 0 and q/sku eq 'A')",
+            "single comparison",
+        ),
         ("$filter=numberof(order_no) gt 0", "not supported"),
         (
             "$filter=contains(order_no, state)",

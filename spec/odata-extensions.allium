@@ -1,0 +1,167 @@
+-- allium: 3
+-- odata-extensions.allium
+--
+-- Contract for the remaining OData v4 extension forms: `$apply`
+-- filter/groupby/aggregate transformations, collection lambdas
+-- (`any`/`all` -> correlated EXISTS/NOT EXISTS), nested `$expand`, and
+-- query-only `$batch` lowering.  All expressions lower to dendro-ir IR/SSA;
+-- gateway remains wire-only and unsupported forms fail closed.
+
+value ApplyAggregateFunction { kind: sum | min | max | avg | count | count_distinct }
+value LambdaQuantifier { kind: any | all }
+
+entity ODataApplyContract {
+    target: String
+    group_key_count: Integer
+    aggregate_count: Integer
+    filter_chain_preserved: Boolean
+    aggregate_functions: List<ApplyAggregateFunction>
+    count_star_supported: Boolean
+    policy_filter_preserved: Boolean
+    limit_offset_preserved: Boolean
+    output_names_unique: Boolean
+    select_expand_orderby_rejected: Boolean
+    post_group_filter_rejected: Boolean
+    unsupported_transform_rejected: Boolean
+    raw_sql_absent: Boolean
+}
+
+entity ODataLambdaContract {
+    target: String
+    collection: String
+    quantifier: LambdaQuantifier
+    member_field: String
+    operator: String
+    literal_typed: Boolean
+    correlated_exists_lowered: Boolean
+    all_uses_not_exists_not_true: Boolean
+    policy_authorization_enforced: Boolean
+    sensitive_without_allow_rejected: Boolean
+    nested_collection_hop_supported: Boolean
+    compound_predicate_rejected: Boolean
+    missing_collection_rejected: Boolean
+    multihop_join_attrs_used: Boolean
+}
+
+entity ODataNestedExpandContract {
+    target: String
+    parent_collection: String
+    child_collection: String
+    parent_child_hop_validated: Boolean
+    flat_aliases_prefixed: Boolean
+    nested_join_chain_reused: Boolean
+    child_not_nested_rejected: Boolean
+    duplicate_alias_rejected: Boolean
+    unsupported_expand_option_rejected: Boolean
+    depth_limit_enforced: Boolean
+}
+
+entity ODataBatchPartContract {
+    part_index: Integer
+    content_id: String?
+    method: String
+    target: String
+    query: String
+    semantic_policies_applied: Boolean
+    lowered_to_ir: Boolean
+}
+
+entity ODataBatchContract {
+    boundary: String
+    parts: List<ODataBatchPartContract>
+    max_parts: Integer
+    content_type_validated: Boolean
+    query_only_get_enforced: Boolean
+    changeset_rejected: Boolean
+    write_method_rejected: Boolean
+    body_rejected: Boolean
+    absolute_url_rejected: Boolean
+    duplicate_content_id_rejected: Boolean
+    missing_closing_boundary_rejected: Boolean
+    limits_and_cancel_reused: Boolean
+    gateway_unchanged: Boolean
+}
+
+entity ODataExtensionsContract {
+    apply: ODataApplyContract
+    lambda: ODataLambdaContract
+    nested_expand: ODataNestedExpandContract
+    batch: ODataBatchContract
+    fail_closed: Boolean
+    raw_sql_absent: Boolean
+}
+
+rule ApplyTransformsAreExplicitAndClosed {
+    when: apply: ODataApplyContract.created
+    ensures: apply.target != "" and apply.group_key_count >= 0 and
+        apply.aggregate_count >= 0 and apply.filter_chain_preserved = true and
+        apply.aggregate_functions.count >= 0 and apply.count_star_supported = true and
+        apply.policy_filter_preserved = true and apply.limit_offset_preserved = true and
+        apply.output_names_unique = true and
+        apply.select_expand_orderby_rejected = true and
+        apply.post_group_filter_rejected = true and
+        apply.unsupported_transform_rejected = true and apply.raw_sql_absent = true
+}
+
+rule LambdaLowersToCorrelatedCollectionPredicate {
+    when: lambda: ODataLambdaContract.created
+    ensures: lambda.target != "" and lambda.collection != "" and
+        (lambda.quantifier = any or lambda.quantifier = all) and
+        lambda.member_field != "" and lambda.operator != "" and
+        lambda.literal_typed = true and lambda.correlated_exists_lowered = true and
+        lambda.all_uses_not_exists_not_true = true and
+        lambda.policy_authorization_enforced = true and
+        lambda.sensitive_without_allow_rejected = true and
+        lambda.nested_collection_hop_supported = true and
+        lambda.compound_predicate_rejected = true and
+        lambda.missing_collection_rejected = true and
+        lambda.multihop_join_attrs_used = true
+}
+
+rule NestedExpandUsesExposedHopChain {
+    when: expand: ODataNestedExpandContract.created
+    ensures: expand.target != "" and expand.parent_collection != "" and
+        expand.child_collection != "" and expand.parent_child_hop_validated = true and
+        expand.flat_aliases_prefixed = true and expand.nested_join_chain_reused = true and
+        expand.child_not_nested_rejected = true and expand.duplicate_alias_rejected = true and
+        expand.unsupported_expand_option_rejected = true and expand.depth_limit_enforced = true
+}
+
+rule BatchPartLowersSemantically {
+    when: part: ODataBatchPartContract.created
+    ensures: part.part_index >= 0 and part.target != "" and
+        (part.content_id = null or part.content_id != "") and
+        part.method = "GET" and part.semantic_policies_applied = true and
+        part.lowered_to_ir = true
+}
+
+rule BatchIsQueryOnlyAndFailClosed {
+    when: batch: ODataBatchContract.created
+    ensures: batch.boundary != "" and batch.parts.count >= 1 and batch.max_parts > 0 and
+        batch.content_type_validated = true and batch.query_only_get_enforced = true and
+        batch.changeset_rejected = true and batch.write_method_rejected = true and
+        batch.body_rejected = true and batch.absolute_url_rejected = true and
+        batch.duplicate_content_id_rejected = true and
+        batch.missing_closing_boundary_rejected = true and
+        batch.limits_and_cancel_reused = true and batch.gateway_unchanged = true
+}
+
+rule ExtensionFormsStayWithinBoundaries {
+    when: contract: ODataExtensionsContract.created
+    ensures: contract.fail_closed = true and contract.raw_sql_absent = true and
+        contract.apply.raw_sql_absent = true and
+        contract.lambda.correlated_exists_lowered = true and
+        contract.nested_expand.parent_child_hop_validated = true and
+        contract.batch.query_only_get_enforced = true
+}
+
+rule ApplyAggregateFunctionsAreClosed {
+    when: function: ApplyAggregateFunction.created
+    ensures: function.kind = sum or function.kind = min or function.kind = max or
+        function.kind = avg or function.kind = count or function.kind = count_distinct
+}
+
+rule LambdaQuantifierIsClosed {
+    when: quantifier: LambdaQuantifier.created
+    ensures: quantifier.kind = any or quantifier.kind = all
+}

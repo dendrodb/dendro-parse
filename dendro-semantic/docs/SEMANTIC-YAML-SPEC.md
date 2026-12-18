@@ -1880,10 +1880,12 @@ FROM <semantic-object> [AS <alias>]
   （可带 `entity:`/`view:` 前缀，剥离后解析），`query` 为 OData URI query string
   （允许前导 `?`），按 URI query 规则 percent-decode（`+` 视为空格，非法转义爆错）；
   不支持物理表回退或 raw SQL 回放。`ParsedOdata { module, root, output_dialect,
-  projected_fields, expanded_collections, count: Option<ParsedOdataCount> }` 提供
-  `emit_sql`/`emit_exact_sql` 与 `emit_count_sql`；所有表达式/算子落到 `std.*` IR 并
-  经过与 OQL/SQL 相同的 semantic bind、策略、脱敏、集合 join、index provenance/
-  cost selection/rewrite 后处理。
+  projected_fields, expanded_collections, count: Option<ParsedOdataCount>, limits,
+  effective_limit, keyset: Option<ParsedOdataKeyset> }` 提供 `emit_sql`/
+  `emit_exact_sql` 与 `emit_count_sql`；所有表达式/算子落到 `std.*` IR 并经过与
+  OQL/SQL 相同的 semantic bind、策略、脱敏、集合 join、index provenance/
+  cost selection/rewrite 后处理。`parse_odata_batch_to_ssa` 处理 query-only
+  `$batch`（见 §10.27）。
 - **支持子集**（OData v4 子集，边界显式 fail-closed）：
   - `$filter`：比较 `eq/ne/gt/ge/lt/le`、逻辑 `and/or/not` 与括号、算术
     `add/sub/mul/div/mod`、`in (v1,...)`、`eq null`/`ne null`（lower 为
@@ -1891,16 +1893,27 @@ FROM <semantic-object> [AS <alias>]
     `contains/startswith/endswith`（第二参数必须为字符串字面量，转义 `%`/`_`/`\\`
     后 lower 为 `LIKE ... ESCAPE '\\'`）、`tolower/toupper/trim/length`、`concat`
     (>=2 参数)、`substring(str,start[,len])`（OData 0-based 转 SQL 1-based）；
-    属性路径用 `/` 分段（或含点单段），引用字段须通过当前快照字段/策略/scope 校验。
+    属性路径用 `/` 分段（或含点单段），引用字段须通过当前快照字段/策略/scope 校验；
+    支持集合 lambda `collection/any(v: v/field <op> literal)` 与 `all(...)`（单比较或
+    null 比较，lower 为 `std.collection_predicate` 的 correlated `EXISTS` /
+    `NOT EXISTS ... IS NOT TRUE`，详见 §10.27）。
   - `$select`：逗号分隔属性路径或单独 `*`；路径段映射 ASCII 输出别名（多段/含点
     以下划线连接，如 `lines/sku -> lines_sku`），重复/非法别名 fail-closed；无
     `$select` 且无 `$expand` 默认 `*`（受策略保护 scan 的 wildcard fail-closed）。
-  - `$expand`：仅支持目标 View 已暴露的集合投影列（字段 id 形如
-    `<collection>.<field>`）；语法 `collection` 或 `collection($select=f1,f2)`（仅
-    `$select`，`*` 表示全部），输出为扁平别名 `<collection>_<field>` 并复用 View
-    集合 LEFT JOIN/策略；未指定 `$select` 时显式投影根列 + expand 集合列；
-    `$select=*` 不能与 `$expand` 组合；未知集合/字段、嵌套 `$expand` 选项或其它
-    展开选项 fail-closed。
+  - `$expand`：目标 View 已暴露的集合投影列（字段 id 形如
+    `<collection>.<field>`）；语法 `collection` 或 `collection($select=f1,f2[;$expand=child(...)])`
+    （`$select` 支持 `*` 表示全部，`$expand` 支持嵌套集合展开，最大深度 4），输出为
+    扁平别名 `<collection>_<field>` / `<parent>_<child>_<field>` 并复用 View 集合
+    LEFT JOIN/策略；未指定 `$select` 时显式投影根列 + expand 集合列；`$select=*`
+    不能与 `$expand` 组合；嵌套集合必须满足 parent→child hop 链、未知集合/字段、
+    重复/非法别名、其它展开选项或超深度 fail-closed。
+  - `$apply`：支持 `filter(<expr>)`（可链式在 groupby/aggregate 之前）、
+    `groupby((key1, key2[, key as alias]), aggregate(...))`（key 列表可省略
+    aggregate，支持 `value with sum|min|max|average/avg|countdistinct as alias` 与
+    `$count as alias`）及 standalone `aggregate(...)`；groupby/aggregate 与 `$select`/
+    `$expand`/`$orderby`/`$count=true`/`$skiptoken` 组合 fail-closed，group/aggregate
+    后继续变换 fail-closed；`$top/$skip` 可应用于聚合输出，结果仍经策略/索引/代价
+    后处理；详见 §10.27。
   - `$orderby`：逗号分隔属性表达式，每项可选 `asc`（默认）或 `desc`；由共享
     lower 校验 scalar/策略。
   - `$top`/`$skip`：非负十进制整数（超出 i64/负数/非数字 fail-closed），映射
@@ -1918,16 +1931,18 @@ FROM <semantic-object> [AS <alias>]
     脱敏仅重写投影，集合 expand 复用 `std.join`/correlation，index hint 解析/代价
     选择/MySQL/SQLite 下推均与 OQL/SQL 相同（修复策略 filter 包装 scan 后未限定字段
     index predicate 提取，使 policy + filter 场景仍可命中物理索引）。
-- **不支持形态（fail-closed 列表）**：未知/重复 query option、`$apply`/`$format`
-  等未实现选项、畸形 percent-encoding、非法 `$top/$skip`、
-  `$filter` 非布尔、lambda `any/all`、未支持函数（含 `has`/动态第二参数
-  `contains`）、非法 `$select`/`$orderby`/`$expand` 形状、未知目标/字段/集合、
-  策略拒绝与受保护 scan wildcard、`$count=true` 集合 join 过滤。
-- 测试：`tests/odata_lowering.rs`（filter/select/orderby/top/skip/count 与策略/
-  脱敏/snapshot row filter/percent decode/null/in/string functions、View expand 扁平
-  别名与集合 join、默认投影、count 独立查询与集合过滤 fail-closed、物理索引选择
-  复用、全部不支持形态 fail-closed 断言）、Allium `spec/odata-lowering.allium` 与
-  `tests/spec_odata_lowering.rs`。
+- **不支持形态（fail-closed 列表）**：未知/重复 query option、`$format` 等未实现
+  选项、畸形 percent-encoding、非法 `$top/$skip`、`$filter` 非布尔、复合 lambda
+  谓词（lambda 内仅支持单比较/null 比较）、未支持函数（含 `has`/动态第二参数
+  `contains`）、非法 `$select`/`$orderby`/`$expand`/`$apply` 形状、未知目标/字段/
+  集合、嵌套 expand 非 parent→child hop 或超过深度、`$apply` 不支持变换/聚合函数
+  或与 select/expand/orderby/count/skiptoken 冲突、策略拒绝与受保护 scan wildcard、
+  `$batch` changeset/write/request body/非法 header/边界、
+  `$count=true` 集合 join 过滤。
+- 测试：`tests/odata_lowering.rs`、`tests/odata_extensions.rs`、`tests/query_governance.rs`
+  （filter/select/expand/orderby/top/skip/count/keyset/apply/lambda/nested expand/batch
+  与策略/脱敏/集合/索引/限额治理、不支持形态 fail-closed）、Allium
+  `spec/odata-lowering.allium`/`spec/odata-extensions.allium` 与对应 spec 测试。
 
 ### 10.24 全文搜索（文本声明、能力矩阵、DB 原生 / 外挂 Provider）
 
@@ -2105,6 +2120,61 @@ FROM <semantic-object> [AS <alias>]
   零值/取消、QueryGovernor 流式页面 rows/bytes/timeout/cancel 治理）、Allium
   `spec/query-governance.allium` 与 `tests/spec_query_governance.rs`，以及
   `dendro-parse/src/lowering/governance.rs` 共享实现。
+
+### 10.27 OData 扩展形态（`$apply` / lambda / 嵌套 `$expand` / `$batch`）
+
+- **`$apply` 变换**：解析链式 `/` 变换，支持任意数量前置 `filter(<OData filter>)`
+  与至多一个 `groupby((keys), aggregate(...))`/`aggregate(...)`，其后不再允许其他
+  变换。group key 支持直接字段路径（可选 `as alias`，别名默认末段），aggregate 支持
+  `path with sum|min|max|average|avg|countdistinct as alias` 与 `$count as alias`；
+  输出名必须唯一合法。lowering 生成 `std.scan` → filter 链（外层 `$filter`+`$search`
+  与 `$apply` filter  predicates）→ `std.aggregate`（structured `keys_len`/`aggs.*`/
+  `aggs` SSA 索引，`std.function` SUM/AVG/MIN/MAX/COUNT [DISTINCT]/COUNT(*)）→
+  `std.project`（key/agg aliases）→ 可选 `std.limit`，再经过共享 semantic field/
+  策略/索引/代价 pass；空 group keys 的 aggregate 不生成 GROUP BY；仅含 filter 的
+  `$apply` 归一化为普通 query filter。groupby/aggregate 与 `$select`/`$expand`/
+  `$orderby`/`$count=true`/`$skiptoken` 组合、复杂路径/collection/JSON 字段、未知
+  aggregate 函数或变换（如 `compute`）均 fail-closed。
+- **集合 lambda**：`$filter` 支持 `collection/any(v: v/field <op> literal)` 与
+  `all(...)`（也可 `v/field eq/ne null`），collection 路径支持单跳与嵌套路径
+  （须匹配 View 已解析的 collection hop 名，如 `lines/notes/any(...)`）。lowering
+  校验 member field 存在、非 sensitive 无 allow/deny 策略，然后构造
+  `std.collection_predicate` IR 节点（parent-key operands + structured attrs：
+  `quantifier` `any|all`、`operator`、`field`、`literal_kind`/`literal_value`、
+  `member.*`/`hop.*` join metadata，绝不存 raw SQL）；emitter 渲染 correlated
+  `EXISTS (SELECT 1 ...)`，`all` 渲染 `NOT EXISTS (... AND ((pred) IS NOT TRUE))`
+  保留 NULL 三值语义。支持单比较（另一侧为 typed literal）或 null test；复合谓词、
+  未知/未暴露 collection、未知字段、sensitive 无 allow、deny policy、错误类型值、
+  多跳 collection metadata 缺失均 fail-closed。`std.collection_predicate` 注册为
+  std op，PG/MySQL/SQLite/DuckDB capability 均 native。
+- **嵌套 `$expand`**：解析 `$expand=parent($select=...;$expand=child($select=...))`
+  递归展开（最大深度 4，重复 `$expand`/`$select` 或未知/非 `$select`/`$expand` 选项
+  fail-closed）。每个 child 必须是目标 View 已解析 collection hop 链上的直接子集合
+  （parent 出现在 child hops 倒数第二项），复用对应多跳 View LEFT JOIN 列，输出扁平
+  别名 `<parent>_<child>_<field>` 并检查全局输出名唯一；
+  `ODataExpandedCollection { collection, fields, children }` 递归暴露此结构。
+  非 child hop、未知集合/字段、深度超限、重复别名或输出名冲突 fail-closed。
+- **`$batch`**：新增 `dendro_parse::parse_odata_batch_to_ssa(batch_body, content_type,
+  output_dialect, context) -> Result<ParsedOdataBatch, String>`，解析
+  `Content-Type: multipart/mixed; boundary=...`（支持 quoted boundary，校验
+  boundary 字符/长度）的 query-only batch 子集：
+  `ParsedOdataBatch { boundary, parts: Vec<ParsedOdataBatchPart { content_id, target,
+  query, parsed }> }`；每个 part 必须 `Content-Type: application/http`、
+  `Content-Transfer-Encoding: binary`（如给）、可选 `Content-ID` 且全局唯一，请求行
+  仅 `GET <relative-target> HTTP/1.1`（拒绝绝对 URL/`//`），允许 `OData-Version: 4.0`
+  与接受 `application/json` 的 `Accept`，拒绝 request body、未知 part/request
+  headers、changeset `multipart/mixed`、非 GET 方法、非 HTTP/1.1、畸形/缺失闭边界、
+  non-empty epilogue、空 batch、重复 Content-ID 与超过
+  `ODATA_BATCH_MAX_PARTS=64` 个 part；每 part 复用 `parse_odata_to_ssa`，享受相同
+  语义策略/脱敏/租户/limits/cancel/keyset/apply/lambda 能力；批量解析不启动 HTTP
+  服务、不改变 gateway（gateway 仍只 wire）。CLI 暂无 batch 命令；调用方从协议层/
+  应用层传入 body 与 Content-Type。
+- **测试与规范**：`tests/odata_extensions.rs`（apply groupby/aggregate/filter/
+  countdistinct/keys-only/limit/policy 与 fail-closed 组合、lambda any/all/null/
+  nested hop/策略 sensitive 拒绝与 fail-closed、nested expand 扁平 alias/joins/
+  fail-closed、batch 正例/全部 fail-closed 形态）、Allium
+  `spec/odata-extensions.allium` 与 `tests/spec_odata_extensions.rs`，IR
+  `tests/collection_predicate.rs`。
 
 ## 11. CLI
 

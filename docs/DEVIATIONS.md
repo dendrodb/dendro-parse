@@ -1431,6 +1431,30 @@
     `tests/query_governance.rs`、`spec/query-governance.allium`、
     `tests/spec_query_governance.rs`，更新 `SEMANTIC-YAML-SPEC.md §10.23/§10.26`、
     `README.md`、IR `docs/DESIGN-query-governance.md` 与 Allium spec。
+  - OData 剩余扩展形态（`$apply`/lambda/嵌套 expand/`$batch`）：`dendro-ir` 新增
+    `std.collection_predicate`（parent-key operands + structured quantifier/operator/
+    field/literal_kind/literal_value + member/hop join attrs，Bool result，PG/MySQL/
+    SQLite/DuckDB 均 native）并重生成 schema/caps/fixtures/spec 与
+    `tests/collection_predicate.rs`；`dendro-parse` emitter 渲染 correlated
+    `EXISTS`/`NOT EXISTS ... IS NOT TRUE`（无 raw SQL）；
+    `src/lowering/odata.rs` 新增 `$apply` parser/lowering（filter 链 + groupby/
+    aggregate/standalone aggregate + SUM/AVG/MIN/MAX/COUNT/COUNT(DISTINCT)/COUNT(*)
+    + `$top/$skip` + 策略/索引/代价后处理 + 组合/函数/字段 fail-closed）、
+    `$filter` lambda parser + semantic collection hop/field 校验 + sensitive/deny
+    policy 校验 + `std.collection_predicate` lowering（嵌套路径/多跳/单比较/null
+    test）、嵌套 `$expand` parser（$select/$expand 递归、深度 4、parent→child hop
+    校验、`<parent>_<child>_<field>` 扁平 alias、children metadata）与 fail-closed
+    形态；新增 `src/lowering/odata_batch.rs` 与公开
+    `parse_odata_batch_to_ssa(batch_body, content_type, output_dialect, context)`
+    （`multipart/mixed` quoted boundary、`application/http` query-only GET parts、
+    Content-ID 唯一、OData-Version 4.0/Accept 校验、相对 target、复用
+    `parse_odata_to_ssa` 与 limits/cancel/policy，拒绝 changeset/写方法/body/
+    绝对 URL/未知 header/缺失闭边界/epilogue/空 batch/重复 ID/超过 64 parts），
+    `ParsedOdataBatch`/`ParsedOdataBatchPart` 导出；新增
+    `tests/odata_extensions.rs`、`spec/odata-extensions.allium` 与
+    `tests/spec_odata_extensions.rs`，更新 `spec/odata-lowering.allium`、
+    `SEMANTIC-YAML-SPEC.md §10.23/§10.27`、`README.md`、IR `docs/DESIGN-ir-std.md`
+    与 Allium spec。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

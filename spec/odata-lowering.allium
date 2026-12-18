@@ -58,7 +58,7 @@ entity ODataFailClosedContract {
     unsupported_option_rejected: Boolean
     duplicate_option_rejected: Boolean
     malformed_paging_rejected: Boolean
-    lambda_expression_rejected: Boolean
+    lambda_compound_rejected: Boolean
     unknown_function_rejected: Boolean
     dynamic_like_argument_rejected: Boolean
     wildcard_policy_rejected: Boolean
@@ -115,7 +115,7 @@ rule ODataUnsupportedFormsFailClosed {
     ensures: fail.unsupported_option_rejected = true and
         fail.duplicate_option_rejected = true and
         fail.malformed_paging_rejected = true and
-        fail.lambda_expression_rejected = true and
+        fail.lambda_compound_rejected = true and
         fail.unknown_function_rejected = true and
         fail.dynamic_like_argument_rejected = true and
         fail.wildcard_policy_rejected = true and

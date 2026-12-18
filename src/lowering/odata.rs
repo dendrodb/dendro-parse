@@ -15,16 +15,25 @@ use dendro_ir::query_governance::{
     SortDirection,
 };
 use dendro_ir::search::{resolve_search_lane, SearchLane, SearchRequest};
-use dendro_ir::semantic::{
-    ResolvedColumnKind, ResolvedSemanticColumn, ResolvedSemanticRelation, SemanticCatalogSnapshot,
-    SemanticFieldDef, SemanticTypeForm,
-};
-use dendro_ir::{Module, ValueId};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
+use dendro_ir::semantic::{
+    PolicyEffect, ResolvedColumnKind, ResolvedSemanticCollection, ResolvedSemanticColumn,
+    ResolvedSemanticRelation, SemanticCatalogSnapshot, SemanticFieldDef, SemanticTypeForm,
+};
+use dendro_ir::{Attr, Module, ValueId};
+
+use super::channel::{expr_type, put_bool, put_len, put_str, put_strings, Attrs, IrLowerer};
 use super::governance::{check_cancelled, governed_limit, limits_from_context};
-use super::oql::{lower_count_query, lower_query, Expr, Literal, Query, SelectItem};
+use super::oql::{
+    lower_count_query, lower_expr, lower_query, CollectionPredicateSpec, Expr, Literal, Query,
+    SelectItem,
+};
 use super::semantic::{
+    apply_cost_aware_rewrites, apply_index_selection, apply_semantic_field_maps,
     authorize_search_index_fields, resolve_semantic_scan, semantic_scope_for_context,
+    ResolvedScan,
 };
 
 /// Parsed/lowered OData `$count=true` companion query.
@@ -39,6 +48,9 @@ pub struct ParsedOdataCount {
 pub struct ODataExpandedCollection {
     pub collection: String,
     pub fields: Vec<String>,
+    /// Nested expansions (`parent($expand=child(...))`) flattened with
+    /// `<parent>_<child>_<field>` aliases.
+    pub children: Vec<ODataExpandedCollection>,
 }
 
 /// Keyset/cursor metadata exposed by an OData query lowering.
@@ -155,6 +167,62 @@ pub fn parse_odata_to_ssa(
         .as_ref()
         .ok_or_else(|| odata_err(format!("target `{target}` did not resolve semantically")))?;
     let columns = semantic.columns.clone();
+    let mut request = request;
+    let lambda_snapshot = context
+        .and_then(|context| context.semantic)
+        .and_then(|provider| provider.active_snapshot().ok().flatten());
+    let lambda_roles: BTreeSet<String> = context
+        .and_then(|context| context.access)
+        .map(|access| access.roles.iter().cloned().collect())
+        .unwrap_or_default();
+    let mut lambda_resolver = LambdaResolver {
+        semantic,
+        snapshot: lambda_snapshot,
+        roles: lambda_roles,
+        counter: 0,
+    };
+    if let Some(filter) = request.filter.take() {
+        request.filter = Some(lambda_resolver.resolve_expr(filter)?);
+    }
+    if let Some(transforms) = request.apply.take() {
+        let mut resolved = Vec::with_capacity(transforms.len());
+        for transform in transforms {
+            match transform {
+                ApplyTransform::Filter(expr) => {
+                    resolved.push(ApplyTransform::Filter(lambda_resolver.resolve_expr(expr)?));
+                }
+                other => resolved.push(other),
+            }
+        }
+        request.apply = Some(resolved);
+    }
+    if request.skiptoken.is_some() && request.apply_text.is_some() {
+        return Err(odata_err(
+            "`$skiptoken` cannot be combined with `$apply`",
+        ));
+    }
+    let mut apply_filters: Vec<Expr> = Vec::new();
+    let mut apply_group: Option<(Vec<ApplyKey>, Vec<ApplyAggregate>)> = None;
+    if let Some(transforms) = request.apply.take() {
+        for transform in transforms {
+            match transform {
+                ApplyTransform::Filter(expr) => apply_filters.push(expr),
+                ApplyTransform::GroupBy { keys, aggregates } => {
+                    apply_group = Some((keys, aggregates));
+                }
+            }
+        }
+    }
+    if apply_group.is_none() && !apply_filters.is_empty() {
+        let mut combined = request.filter.take();
+        for expr in apply_filters.drain(..) {
+            combined = Some(match combined {
+                Some(existing) => Expr::And(Box::new(existing), Box::new(expr)),
+                None => expr,
+            });
+        }
+        request.filter = combined;
+    }
     let search_predicate = match &request.search {
         Some(query) => Some(build_search_predicate(
             semantic,
@@ -170,6 +238,42 @@ pub fn parse_odata_to_ssa(
         (None, Some(search)) => Some(search),
         (None, None) => None,
     };
+    if let Some((keys, aggregates)) = apply_group {
+        if request.select.is_some() || request.select_is_star {
+            return Err(odata_err(
+                "`$apply` groupby/aggregate cannot be combined with `$select`",
+            ));
+        }
+        if !request.expand.is_empty() {
+            return Err(odata_err(
+                "`$apply` groupby/aggregate cannot be combined with `$expand`",
+            ));
+        }
+        if !request.orderby.is_empty() {
+            return Err(odata_err(
+                "`$apply` groupby/aggregate cannot be combined with `$orderby`",
+            ));
+        }
+        if request.count {
+            return Err(odata_err(
+                "`$apply` groupby/aggregate cannot be combined with `$count=true`",
+            ));
+        }
+        return lower_odata_apply(
+            &target,
+            &request,
+            &resolution,
+            semantic,
+            output_dialect,
+            context,
+            limits,
+            governed_top,
+            combined_filter,
+            &apply_filters,
+            &keys,
+            &aggregates,
+        );
+    }
     let (keyset, keyset_predicate) = build_keyset(
         &target,
         &request,
@@ -250,105 +354,18 @@ pub fn parse_odata_to_ssa(
     }
 
     for expand in &request.expand {
-        let prefix = format!("{}.", expand.collection);
-        let collection_columns: Vec<_> = columns
-            .iter()
-            .filter(|column| {
-                column
-                    .field_id
-                    .to_ascii_lowercase()
-                    .starts_with(&prefix.to_ascii_lowercase())
-            })
-            .collect();
-        if collection_columns.is_empty() {
-            return Err(odata_err(format!(
-                "`$expand` collection `{}` is not exposed by target view `{target}`",
-                expand.collection
-            )));
-        }
-        let mut selected_columns = Vec::new();
-        match &expand.fields {
-            None => selected_columns.extend(collection_columns.iter().copied()),
-            Some(fields) => {
-                for field in fields {
-                    let normalized = field
-                        .split('/')
-                        .map(str::trim)
-                        .filter(|part| !part.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(".");
-                    let full_field = if normalized
-                        .to_ascii_lowercase()
-                        .starts_with(&prefix.to_ascii_lowercase())
-                    {
-                        normalized.clone()
-                    } else {
-                        format!("{}.{}", expand.collection, normalized)
-                    };
-                    let found = collection_columns
-                        .iter()
-                        .find(|column| {
-                            column.field_id.eq_ignore_ascii_case(&full_field)
-                                || column.logical_name.eq_ignore_ascii_case(&normalized)
-                        })
-                        .copied()
-                        .ok_or_else(|| {
-                            odata_err(format!(
-                                "`$expand` field `{}` is not exposed on collection `{}`",
-                                field, expand.collection
-                            ))
-                        })?;
-                    if !selected_columns.iter().any(
-                        |existing: &&dendro_ir::semantic::ResolvedSemanticColumn| {
-                            existing.field_id == found.field_id
-                        },
-                    ) {
-                        selected_columns.push(found);
-                    }
-                }
-            }
-        }
-        let mut expanded_fields = Vec::new();
-        for column in selected_columns {
-            let suffix = column
-                .field_id
-                .strip_prefix(&prefix)
-                .or_else(|| {
-                    column
-                        .field_id
-                        .to_ascii_lowercase()
-                        .starts_with(&prefix.to_ascii_lowercase())
-                        .then(|| &column.field_id[prefix.len()..])
-                })
-                .unwrap_or(&column.field_id);
-            let alias = format!(
-                "{}_{}",
-                expand.collection,
-                suffix.replace(['.', '/', '-'], "_")
-            );
-            validate_output_alias(&alias)?;
-            if !output_names.insert(alias.to_ascii_lowercase()) {
-                return Err(odata_err(format!(
-                    "duplicate projected output name `{alias}` from `$expand={}`",
-                    expand.collection
-                )));
-            }
-            let path = column
-                .field_id
-                .split('.')
-                .map(str::to_string)
-                .collect::<Vec<_>>();
-            items.push(SelectItem::Expr {
-                expr: Expr::Path(path),
-                alias: Some(alias.clone()),
-            });
-            projected_fields.push(alias.clone());
-            expanded_fields.push(alias);
-        }
-        expanded_collections.push(ODataExpandedCollection {
-            collection: expand.collection.clone(),
-            fields: expanded_fields,
-        });
+        let expanded = append_expand_spec(
+            expand,
+            None,
+            &expand.collection,
+            &target,
+            semantic,
+            &columns,
+            &mut output_names,
+            &mut items,
+            &mut projected_fields,
+        )?;
+        expanded_collections.push(expanded);
     }
 
     let mut order_by = Vec::new();
@@ -405,6 +422,268 @@ pub fn parse_odata_to_ssa(
         limits,
         effective_limit: governed_top.map(|limit| limit as u64),
         keyset,
+    })
+}
+
+fn validate_apply_column(
+    path: &[String],
+    columns: &[ResolvedSemanticColumn],
+    target: &str,
+    scan_alias: &str,
+    what: &str,
+) -> Result<(), String> {
+    let joined = path.join("/");
+    let Some(column) = resolve_keyset_column(path, columns, target, scan_alias) else {
+        return Err(odata_err(format!(
+            "`$apply` {what} field `{joined}` does not exist on `{target}`"
+        )));
+    };
+    if column.kind == ResolvedColumnKind::Collection {
+        return Err(odata_err(format!(
+            "`$apply` {what} field `{joined}` is a collection projection and is not supported"
+        )));
+    }
+    let base = column
+        .type_name
+        .trim()
+        .split('(')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if matches!(
+        base.as_str(),
+        "json" | "jsonb" | "bytea" | "binary" | "blob" | "varbinary"
+    ) {
+        return Err(odata_err(format!(
+            "`$apply` {what} field `{joined}` type `{}` is not supported",
+            column.type_name
+        )));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_odata_apply(
+    target: &str,
+    request: &ODataRequest,
+    resolution: &ResolvedScan,
+    semantic: &ResolvedSemanticRelation,
+    output_dialect: Dialect,
+    context: Option<&RewriteContext<'_>>,
+    limits: QueryLimits,
+    governed_top: Option<i64>,
+    base_filter: Option<Expr>,
+    apply_filters: &[Expr],
+    keys: &[ApplyKey],
+    aggregates: &[ApplyAggregate],
+) -> Result<ParsedOdata, String> {
+    let columns = semantic.columns.clone();
+    let scan_alias = resolution.alias.clone().unwrap_or_default();
+    let mut qualifiers = vec![target.to_ascii_lowercase(), scan_alias.to_ascii_lowercase()];
+    if let Some(last) = target.rsplit('.').next() {
+        qualifiers.push(last.to_ascii_lowercase());
+    }
+    qualifiers.sort();
+    qualifiers.dedup();
+
+    let mut ir = IrLowerer::new(output_dialect, "odata_apply");
+    let mut scan_attrs = Attrs::new();
+    resolution.write_attrs(&mut scan_attrs);
+    let scan = ir.standard_plan("std.scan", Vec::new(), scan_attrs, None)?;
+    let mut input = scan;
+    let mut predicates = Vec::new();
+    if let Some(filter) = base_filter {
+        predicates.push(filter);
+    }
+    predicates.extend(apply_filters.iter().cloned());
+    for predicate in &predicates {
+        let (value, is_bool) = lower_expr(
+            &mut ir,
+            scan,
+            &columns,
+            &qualifiers,
+            target,
+            &scan_alias,
+            predicate,
+        )?;
+        if !is_bool {
+            return Err(odata_err("`$apply` filter must be a boolean expression"));
+        }
+        input = ir.standard_plan("std.filter", vec![input, value], Attrs::new(), None)?;
+    }
+
+    let mut key_values = Vec::with_capacity(keys.len());
+    let mut output_names = Vec::with_capacity(keys.len() + aggregates.len());
+    for key in keys {
+        validate_apply_column(&key.path, &columns, target, &scan_alias, "groupby key")?;
+        let expr = Expr::Path(key.path.clone());
+        let (value, _) = lower_expr(
+            &mut ir,
+            scan,
+            &columns,
+            &qualifiers,
+            target,
+            &scan_alias,
+            &expr,
+        )?;
+        key_values.push(value);
+        output_names.push(key.alias.clone());
+    }
+
+    let mut agg_attrs = Attrs::new();
+    put_str(&mut agg_attrs, "expr_layout", "ssa");
+    put_len(&mut agg_attrs, "keys_len", key_values.len());
+    put_len(&mut agg_attrs, "aggs_len", aggregates.len());
+    let mut agg_operands = vec![input];
+    agg_operands.extend(key_values.iter().copied());
+    let mut agg_values = Vec::with_capacity(aggregates.len());
+    let mut agg_specs = Vec::with_capacity(aggregates.len());
+    let mut expr_index = key_values.len();
+    for (index, aggregate) in aggregates.iter().enumerate() {
+        let (spec_func, sql_name, distinct, is_star, display, arg_value) =
+            match aggregate.function.as_str() {
+                "count" => (
+                    "count".to_string(),
+                    "COUNT".to_string(),
+                    false,
+                    true,
+                    "COUNT(*)".to_string(),
+                    None,
+                ),
+                "count_distinct" => {
+                    let path = aggregate.source.as_ref().ok_or_else(|| {
+                        odata_err("countdistinct aggregate requires a source field")
+                    })?;
+                    validate_apply_column(path, &columns, target, &scan_alias, "aggregate source")?;
+                    let expr = Expr::Path(path.clone());
+                    let (value, _) = lower_expr(
+                        &mut ir,
+                        scan,
+                        &columns,
+                        &qualifiers,
+                        target,
+                        &scan_alias,
+                        &expr,
+                    )?;
+                    (
+                        "count".to_string(),
+                        "COUNT".to_string(),
+                        true,
+                        false,
+                        format!("COUNT(DISTINCT {})", path.join("/")),
+                        Some(value),
+                    )
+                }
+                function @ ("sum" | "min" | "max" | "avg") => {
+                    let path = aggregate.source.as_ref().ok_or_else(|| {
+                        odata_err(format!("{function} aggregate requires a source field"))
+                    })?;
+                    validate_apply_column(path, &columns, target, &scan_alias, "aggregate source")?;
+                    let expr = Expr::Path(path.clone());
+                    let (value, is_bool) = lower_expr(
+                        &mut ir,
+                        scan,
+                        &columns,
+                        &qualifiers,
+                        target,
+                        &scan_alias,
+                        &expr,
+                    )?;
+                    if is_bool {
+                        return Err(odata_err(format!(
+                            "`$apply` {function} aggregate requires a scalar non-boolean field"
+                        )));
+                    }
+                    let sql_name = match function {
+                        "sum" => "SUM",
+                        "min" => "MIN",
+                        "max" => "MAX",
+                        _ => "AVG",
+                    };
+                    (
+                        function.to_string(),
+                        sql_name.to_string(),
+                        false,
+                        false,
+                        format!("{sql_name}({})", path.join("/")),
+                        Some(value),
+                    )
+                }
+                other => {
+                    return Err(odata_err(format!(
+                        "unsupported `$apply` aggregate function `{other}`"
+                    )))
+                }
+            };
+        let mut fn_attrs = Attrs::new();
+        put_len(&mut fn_attrs, "name_len", 1);
+        put_str(&mut fn_attrs, "name.0.value", sql_name.clone());
+        put_str(&mut fn_attrs, "name", sql_name.clone());
+        put_str(&mut fn_attrs, "args_style", "list");
+        put_len(&mut fn_attrs, "args_len", 1);
+        let operands = if let Some(value) = arg_value {
+            put_str(&mut fn_attrs, "args.0.kind", "expr");
+            if distinct {
+                put_str(&mut fn_attrs, "duplicate_treatment", "distinct");
+            }
+            vec![value]
+        } else {
+            put_str(&mut fn_attrs, "args.0.kind", "wildcard");
+            Vec::new()
+        };
+        let function_value =
+            ir.standard_expr("std.function", operands, fn_attrs, expr_type(false), None)?;
+        let prefix = format!("aggs.{index}");
+        put_str(&mut agg_attrs, &format!("{prefix}.func"), spec_func.clone());
+        put_bool(&mut agg_attrs, &format!("{prefix}.distinct"), distinct);
+        put_bool(&mut agg_attrs, &format!("{prefix}.is_star"), is_star);
+        put_str(&mut agg_attrs, &format!("{prefix}.display"), display);
+        if let Some(arg) = arg_value {
+            agg_operands.push(arg);
+            put_len(&mut agg_attrs, &format!("{prefix}.arg_index"), expr_index);
+            agg_specs.push(format!("{spec_func}:{expr_index}"));
+            expr_index += 1;
+        } else {
+            agg_specs.push(format!("{spec_func}:*"));
+        }
+        agg_values.push(function_value);
+        output_names.push(aggregate.alias.clone());
+    }
+    put_str(&mut agg_attrs, "aggs", agg_specs.join(","));
+    let aggregate = ir.standard_plan("std.aggregate", agg_operands, agg_attrs, None)?;
+    let mut project_attrs = Attrs::new();
+    put_strings(&mut project_attrs, "names", &output_names);
+    put_bool(&mut project_attrs, "wildcard", false);
+    put_len(&mut project_attrs, "prefixes_len", 0);
+    let mut project_operands = vec![aggregate];
+    project_operands.extend(key_values.iter().copied());
+    project_operands.extend(agg_values.iter().copied());
+    let projected = ir.standard_plan("std.project", project_operands, project_attrs, None)?;
+    let mut final_input = projected;
+    if governed_top.is_some() || request.skip > 0 {
+        let mut attrs = Attrs::new();
+        if let Some(limit) = governed_top {
+            attrs.insert("limit".to_string(), Attr::Int(limit));
+        }
+        attrs.insert("offset".to_string(), Attr::Int(request.skip));
+        final_input = ir.standard_plan("std.limit", vec![final_input], attrs, None)?;
+    }
+    apply_semantic_field_maps(&mut ir.module, context, output_dialect)?;
+    apply_index_selection(&mut ir.module, context, output_dialect)?;
+    apply_cost_aware_rewrites(&mut ir.module)?;
+    check_cancelled(context)?;
+    let (module, root) = ir.finish(final_input)?;
+    Ok(ParsedOdata {
+        module,
+        root,
+        output_dialect,
+        projected_fields: output_names,
+        expanded_collections: Vec::new(),
+        count: None,
+        limits,
+        effective_limit: governed_top.map(|limit| limit as u64),
+        keyset: None,
     })
 }
 
@@ -858,6 +1137,391 @@ fn build_keyset(
     ))
 }
 
+fn odata_table_name(table: &dendro_ir::meta::TableName) -> String {
+    match &table.schema {
+        Some(schema) if !schema.is_empty() => format!("{schema}.{}", table.name),
+        _ => table.name.clone(),
+    }
+}
+
+fn authorize_lambda_member(
+    semantic: &ResolvedSemanticRelation,
+    roles: &BTreeSet<String>,
+    column: &dendro_ir::semantic::ResolvedSemanticCollectionColumn,
+) -> Result<(), String> {
+    let names = [column.field_id.as_str(), column.logical_name.as_str()];
+    let mut allow = false;
+    for policy in &semantic.policies {
+        let action_ok = policy.actions.is_empty()
+            || policy
+                .actions
+                .iter()
+                .any(|action| action.eq_ignore_ascii_case("read"));
+        if !action_ok {
+            continue;
+        }
+        let role_ok = policy.roles.is_empty()
+            || policy
+                .roles
+                .iter()
+                .any(|role| roles.iter().any(|candidate| candidate.eq_ignore_ascii_case(role)));
+        if !role_ok {
+            continue;
+        }
+        if policy.fields.is_empty() && policy.condition.is_some() {
+            continue;
+        }
+        let field_matches = policy.fields.is_empty()
+            || policy.fields.iter().any(|reference| {
+                let field = reference
+                    .rsplit_once('#')
+                    .map(|(_, field)| field)
+                    .unwrap_or(reference);
+                names.iter().any(|candidate| candidate.eq_ignore_ascii_case(field))
+            });
+        if !field_matches {
+            continue;
+        }
+        if policy.effect == PolicyEffect::Deny {
+            return Err(format!(
+                "semantic policy denied lambda field `{}` on `{}` by policy `{}`",
+                column.field_id, semantic.object_id, policy.id
+            ));
+        }
+        allow = true;
+    }
+    if column.sensitive && !allow {
+        return Err(format!(
+            "semantic policy denied sensitive lambda field `{}` on `{}`: no matching allow policy",
+            column.field_id, semantic.object_id
+        ));
+    }
+    Ok(())
+}
+
+fn lambda_collection_attrs(
+    collection: &ResolvedSemanticCollection,
+    counter: usize,
+) -> Result<(Vec<Vec<String>>, BTreeMap<String, Attr>), String> {
+    if collection.member_columns.is_empty()
+        || collection.member_columns.len() != collection.parent_fields.len()
+    {
+        return Err(odata_err(format!(
+            "lambda collection `{}` has malformed join columns",
+            collection.name
+        )));
+    }
+    let hops: Vec<_> = if collection.hops.is_empty() {
+        return Err(odata_err(format!(
+            "lambda collection `{}` has no resolved hop metadata",
+            collection.name
+        )));
+    } else {
+        collection.hops.clone()
+    };
+    let root_parent_fields = hops[0].parent_fields.clone();
+    let mut parent_paths = Vec::with_capacity(root_parent_fields.len());
+    for reference in &root_parent_fields {
+        let field = reference
+            .rsplit_once('#')
+            .map(|(_, field)| field)
+            .unwrap_or(reference);
+        if field.trim().is_empty() {
+            return Err(odata_err(format!(
+                "lambda collection `{}` parent field reference `{reference}` is malformed",
+                collection.name
+            )));
+        }
+        parent_paths.push(vec![field.to_string()]);
+    }
+    let mut attrs = BTreeMap::new();
+    let alias = format!("__dendro_lambda_{counter}");
+    attrs.insert(
+        "relation".to_string(),
+        Attr::Str(odata_table_name(&collection.physical_relation)),
+    );
+    attrs.insert("alias".to_string(), Attr::Str(alias));
+    attrs.insert(
+        "member_len".to_string(),
+        Attr::Int(collection.member_columns.len() as i64),
+    );
+    for (index, column) in collection.member_columns.iter().enumerate() {
+        attrs.insert(format!("member.{index}"), Attr::Str(column.clone()));
+    }
+    if hops.len() > 1 {
+        attrs.insert("hop_len".to_string(), Attr::Int(hops.len() as i64));
+        for (hop_index, hop) in hops.iter().enumerate() {
+            let base = format!("hop.{hop_index}");
+            attrs.insert(
+                format!("{base}.collection"),
+                Attr::Str(hop.collection.clone()),
+            );
+            attrs.insert(
+                format!("{base}.relation"),
+                Attr::Str(odata_table_name(&hop.physical_relation)),
+            );
+            attrs.insert(
+                format!("{base}.alias"),
+                Attr::Str(format!("__dendro_lambda_{counter}_{hop_index}")),
+            );
+            attrs.insert(
+                format!("{base}.member_len"),
+                Attr::Int(hop.member_columns.len() as i64),
+            );
+            for (member_index, column) in hop.member_columns.iter().enumerate() {
+                attrs.insert(
+                    format!("{base}.member.{member_index}"),
+                    Attr::Str(column.clone()),
+                );
+            }
+            if hop_index > 0 {
+                attrs.insert(
+                    format!("{base}.parent_len"),
+                    Attr::Int(hop.parent_columns.len() as i64),
+                );
+                for (parent_index, column) in hop.parent_columns.iter().enumerate() {
+                    attrs.insert(
+                        format!("{base}.parent.{parent_index}"),
+                        Attr::Str(column.clone()),
+                    );
+                }
+            }
+        }
+    }
+    Ok((parent_paths, attrs))
+}
+
+struct LambdaResolver<'a> {
+    semantic: &'a ResolvedSemanticRelation,
+    snapshot: Option<Arc<SemanticCatalogSnapshot>>,
+    roles: BTreeSet<String>,
+    counter: usize,
+}
+
+impl<'a> LambdaResolver<'a> {
+    fn resolve_expr(&mut self, expr: Expr) -> Result<Expr, String> {
+        match expr {
+            Expr::Literal(_) | Expr::Path(_) | Expr::CollectionPredicate(_) => Ok(expr),
+            Expr::Lambda {
+                collection,
+                quantifier,
+                variable,
+                predicate,
+            } => self.resolve_lambda(collection, quantifier, variable, *predicate),
+            Expr::Compare { op, left, right } => Ok(Expr::Compare {
+                op,
+                left: Box::new(self.resolve_expr(*left)?),
+                right: Box::new(self.resolve_expr(*right)?),
+            }),
+            Expr::And(left, right) => Ok(Expr::And(
+                Box::new(self.resolve_expr(*left)?),
+                Box::new(self.resolve_expr(*right)?),
+            )),
+            Expr::Or(left, right) => Ok(Expr::Or(
+                Box::new(self.resolve_expr(*left)?),
+                Box::new(self.resolve_expr(*right)?),
+            )),
+            Expr::Not(inner) => Ok(Expr::Not(Box::new(self.resolve_expr(*inner)?))),
+            Expr::IsNull { expr, negated } => Ok(Expr::IsNull {
+                expr: Box::new(self.resolve_expr(*expr)?),
+                negated,
+            }),
+            Expr::In {
+                expr,
+                values,
+                negated,
+            } => Ok(Expr::In {
+                expr: Box::new(self.resolve_expr(*expr)?),
+                values: values
+                    .into_iter()
+                    .map(|value| self.resolve_expr(value))
+                    .collect::<Result<Vec<_>, _>>()?,
+                negated,
+            }),
+            Expr::Between {
+                expr,
+                low,
+                high,
+                negated,
+            } => Ok(Expr::Between {
+                expr: Box::new(self.resolve_expr(*expr)?),
+                low: Box::new(self.resolve_expr(*low)?),
+                high: Box::new(self.resolve_expr(*high)?),
+                negated,
+            }),
+            Expr::Arith { op, left, right } => Ok(Expr::Arith {
+                op,
+                left: Box::new(self.resolve_expr(*left)?),
+                right: Box::new(self.resolve_expr(*right)?),
+            }),
+            Expr::Neg(inner) => Ok(Expr::Neg(Box::new(self.resolve_expr(*inner)?))),
+            Expr::Func { name, args } => Ok(Expr::Func {
+                name,
+                args: args
+                    .into_iter()
+                    .map(|arg| self.resolve_expr(arg))
+                    .collect::<Result<Vec<_>, _>>()?,
+            }),
+            Expr::Search {
+                fields,
+                query,
+                language,
+            } => Ok(Expr::Search {
+                fields: fields
+                    .into_iter()
+                    .map(|field| self.resolve_expr(field))
+                    .collect::<Result<Vec<_>, _>>()?,
+                query,
+                language,
+            }),
+        }
+    }
+
+    fn resolve_lambda(
+        &mut self,
+        collection_path: Vec<String>,
+        quantifier: String,
+        variable: String,
+        predicate: Expr,
+    ) -> Result<Expr, String> {
+        let path_lower: Vec<String> = collection_path
+            .iter()
+            .map(|segment| segment.to_ascii_lowercase())
+            .collect();
+        let Some(collection) = self.semantic.collections.iter().find(|collection| {
+            let hops: Vec<String> = if collection.hops.is_empty() {
+                vec![collection.name.to_ascii_lowercase()]
+            } else {
+                collection
+                    .hops
+                    .iter()
+                    .map(|hop| hop.collection.to_ascii_lowercase())
+                    .collect()
+            };
+            hops == path_lower || collection.name.eq_ignore_ascii_case(&collection_path.join("/"))
+        }) else {
+            return Err(odata_err(format!(
+                "lambda collection `{}` is not exposed by target `{}` (select the collection on the view or derive a collection projection)",
+                collection_path.join("/"),
+                self.semantic.object_id
+            )));
+        };
+        let (member_path, op, literal_kind, literal_value) =
+            parse_lambda_predicate(&predicate, &variable, collection)?;
+        let field_name = member_path.join(".");
+        let column = collection
+            .columns
+            .iter()
+            .find(|column| {
+                column.field_id.eq_ignore_ascii_case(&field_name)
+                    || column.logical_name.eq_ignore_ascii_case(&field_name)
+                    || (member_path.len() == 1
+                        && (column.field_id.eq_ignore_ascii_case(&field_name)
+                            || column.logical_name.eq_ignore_ascii_case(&field_name)))
+            })
+            .ok_or_else(|| {
+                odata_err(format!(
+                    "lambda field `{field_name}` does not exist on collection `{}`",
+                    collection.name
+                ))
+            })?;
+        authorize_lambda_member(self.semantic, &self.roles, column)?;
+        let (parent_paths, attrs) = lambda_collection_attrs(collection, self.counter)?;
+        self.counter += 1;
+        let _ = self.snapshot.as_ref();
+        Ok(Expr::CollectionPredicate(Box::new(CollectionPredicateSpec {
+            quantifier,
+            parent_paths,
+            attrs,
+            field: column.physical_column.clone(),
+            operator: op,
+            literal_kind,
+            literal_value,
+        })))
+    }
+}
+
+fn parse_lambda_predicate(
+    predicate: &Expr,
+    variable: &str,
+    collection: &ResolvedSemanticCollection,
+) -> Result<(Vec<String>, String, String, Option<String>), String> {
+    let extract_path = |expr: &Expr| -> Option<Vec<String>> {
+        let Expr::Path(parts) = expr else {
+            return None;
+        };
+        if parts.len() < 2 || !parts[0].eq_ignore_ascii_case(variable) {
+            return None;
+        }
+        Some(parts[1..].to_vec())
+    };
+    match predicate {
+        Expr::Compare { op, left, right } => {
+            let (member_path, actual_op, literal) = if let Some(path) = extract_path(left) {
+                (path, op.as_str(), right.as_ref())
+            } else if let Some(path) = extract_path(right) {
+                let flipped = match op.as_str() {
+                    "=" => "=",
+                    "<>" => "<>",
+                    "<" => ">",
+                    "<=" => ">=",
+                    ">" => "<",
+                    ">=" => "<=",
+                    other => other,
+                };
+                (path, flipped, left.as_ref())
+            } else {
+                return Err(odata_err(format!(
+                    "lambda predicate on collection `{}` must compare `{variable}/field` with a literal",
+                    collection.name
+                )));
+            };
+            if !matches!(actual_op, "=" | "<>" | "<" | "<=" | ">" | ">=") {
+                return Err(odata_err(format!(
+                    "lambda predicate operator `{actual_op}` is not supported"
+                )));
+            }
+            let Expr::Literal(literal) = literal else {
+                return Err(odata_err(
+                    "lambda predicate must compare a member field with a literal value",
+                ));
+            };
+            let (kind, value) = match literal {
+                Literal::Int(value) => ("int", Some(value.clone())),
+                Literal::Float(value) => ("float", Some(value.clone())),
+                Literal::Str(value) => ("text", Some(value.clone())),
+                Literal::Bool(value) => ("bool", Some(if *value { "true" } else { "false" }.to_string())),
+                Literal::Null => {
+                    if !matches!(actual_op, "=" | "<>") {
+                        return Err(odata_err(
+                            "lambda null comparison supports only eq/ne",
+                        ));
+                    }
+                    ("null", None)
+                }
+            };
+            Ok((member_path, actual_op.to_string(), kind.to_string(), value))
+        }
+        Expr::IsNull { expr, negated } => {
+            let Some(member_path) = extract_path(expr) else {
+                return Err(odata_err(format!(
+                    "lambda null predicate must reference `{variable}/field`"
+                )));
+            };
+            Ok((
+                member_path,
+                if *negated { "<>" } else { "=" }.to_string(),
+                "null".to_string(),
+                None,
+            ))
+        }
+        _ => Err(odata_err(format!(
+            "lambda `{}` predicate on collection `{}` must be a single comparison or null test",
+            variable, collection.name
+        ))),
+    }
+}
+
 fn search_root_entity<'a>(
     snapshot: &'a SemanticCatalogSnapshot,
     object_id: &str,
@@ -1139,6 +1803,162 @@ fn build_search_predicate(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn append_expand_spec(
+    expand: &ExpandSpec,
+    parent_collection: Option<&str>,
+    output_prefix: &str,
+    target: &str,
+    semantic: &ResolvedSemanticRelation,
+    columns: &[ResolvedSemanticColumn],
+    output_names: &mut BTreeSet<String>,
+    items: &mut Vec<SelectItem>,
+    projected_fields: &mut Vec<String>,
+) -> Result<ODataExpandedCollection, String> {
+    if let Some(parent) = parent_collection {
+        let Some(definition) = semantic
+            .collections
+            .iter()
+            .find(|collection| collection.name.eq_ignore_ascii_case(&expand.collection))
+        else {
+            return Err(odata_err(format!(
+                "nested `$expand` collection `{}` is not exposed by target view `{target}`",
+                expand.collection
+            )));
+        };
+        let hops: Vec<String> = if definition.hops.is_empty() {
+            vec![definition.name.clone()]
+        } else {
+            definition
+                .hops
+                .iter()
+                .map(|hop| hop.collection.clone())
+                .collect()
+        };
+        let parent_matches = hops.len() >= 2
+            && hops[hops.len() - 2].eq_ignore_ascii_case(parent);
+        if !parent_matches {
+            return Err(odata_err(format!(
+                "nested `$expand` collection `{}` is not a child collection of `{parent}`",
+                expand.collection
+            )));
+        }
+    }
+    let prefix = format!("{}.", expand.collection);
+    let collection_columns: Vec<_> = columns
+        .iter()
+        .filter(|column| {
+            column
+                .field_id
+                .to_ascii_lowercase()
+                .starts_with(&prefix.to_ascii_lowercase())
+        })
+        .collect();
+    if collection_columns.is_empty() {
+        return Err(odata_err(format!(
+            "`$expand` collection `{}` is not exposed by target view `{target}`",
+            expand.collection
+        )));
+    }
+    let mut selected_columns = Vec::new();
+    match &expand.fields {
+        None => selected_columns.extend(collection_columns.iter().copied()),
+        Some(fields) => {
+            for field in fields {
+                let normalized = field
+                    .split('/')
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                let full_field = if normalized
+                    .to_ascii_lowercase()
+                    .starts_with(&prefix.to_ascii_lowercase())
+                {
+                    normalized.clone()
+                } else {
+                    format!("{}.{}", expand.collection, normalized)
+                };
+                let found = collection_columns
+                    .iter()
+                    .find(|column| {
+                        column.field_id.eq_ignore_ascii_case(&full_field)
+                            || column.logical_name.eq_ignore_ascii_case(&normalized)
+                    })
+                    .copied()
+                    .ok_or_else(|| {
+                        odata_err(format!(
+                            "`$expand` field `{}` is not exposed on collection `{}`",
+                            field, expand.collection
+                        ))
+                    })?;
+                if !selected_columns.iter().any(
+                    |existing: &&ResolvedSemanticColumn| existing.field_id == found.field_id,
+                ) {
+                    selected_columns.push(found);
+                }
+            }
+        }
+    }
+    let mut expanded_fields = Vec::new();
+    for column in selected_columns {
+        let suffix = column
+            .field_id
+            .strip_prefix(&prefix)
+            .or_else(|| {
+                column
+                    .field_id
+                    .to_ascii_lowercase()
+                    .starts_with(&prefix.to_ascii_lowercase())
+                    .then(|| &column.field_id[prefix.len()..])
+            })
+            .unwrap_or(&column.field_id);
+        let alias = format!(
+            "{}_{}",
+            output_prefix,
+            suffix.replace(['.', '/', '-'], "_")
+        );
+        validate_output_alias(&alias)?;
+        if !output_names.insert(alias.to_ascii_lowercase()) {
+            return Err(odata_err(format!(
+                "duplicate projected output name `{alias}` from `$expand={}`",
+                expand.collection
+            )));
+        }
+        let path = column
+            .field_id
+            .split('.')
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        items.push(SelectItem::Expr {
+            expr: Expr::Path(path),
+            alias: Some(alias.clone()),
+        });
+        projected_fields.push(alias.clone());
+        expanded_fields.push(alias);
+    }
+    let mut children = Vec::new();
+    for child in &expand.children {
+        let nested_prefix = format!("{}_{}", output_prefix, child.collection);
+        children.push(append_expand_spec(
+            child,
+            Some(&expand.collection),
+            &nested_prefix,
+            target,
+            semantic,
+            columns,
+            output_names,
+            items,
+            projected_fields,
+        )?);
+    }
+    Ok(ODataExpandedCollection {
+        collection: expand.collection.clone(),
+        fields: expanded_fields,
+        children,
+    })
+}
+
 fn validate_output_alias(alias: &str) -> Result<(), String> {
     let mut chars = alias.chars();
     let Some(first) = chars.next() else {
@@ -1164,7 +1984,7 @@ fn output_alias(segments: &[String]) -> Result<String, String> {
     Ok(alias)
 }
 
-fn percent_decode(input: &str) -> Result<String, String> {
+pub(crate) fn percent_decode(input: &str) -> Result<String, String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0usize;
@@ -1198,12 +2018,35 @@ fn percent_decode(input: &str) -> Result<String, String> {
 struct ExpandSpec {
     collection: String,
     fields: Option<Vec<String>>,
+    children: Vec<ExpandSpec>,
 }
 
 #[derive(Debug, Clone)]
 struct OrderTerm {
     expr: Expr,
     ascending: bool,
+}
+
+#[derive(Debug, Clone)]
+struct ApplyKey {
+    path: Vec<String>,
+    alias: String,
+}
+
+#[derive(Debug, Clone)]
+struct ApplyAggregate {
+    source: Option<Vec<String>>,
+    function: String,
+    alias: String,
+}
+
+#[derive(Debug, Clone)]
+enum ApplyTransform {
+    Filter(Expr),
+    GroupBy {
+        keys: Vec<ApplyKey>,
+        aggregates: Vec<ApplyAggregate>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -1219,6 +2062,8 @@ struct ODataRequest {
     top: Option<i64>,
     skip: i64,
     skiptoken: Option<String>,
+    apply: Option<Vec<ApplyTransform>>,
+    apply_text: Option<String>,
     count: bool,
 }
 
@@ -1235,6 +2080,8 @@ fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
         top: None,
         skip: 0,
         skiptoken: None,
+        apply: None,
+        apply_text: None,
         count: false,
     };
     let trimmed = query.trim();
@@ -1278,6 +2125,14 @@ fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
                 }
                 request.skiptoken = Some(trimmed.to_string());
             }
+            "$apply" => {
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    return Err(odata_err("`$apply` must not be empty"));
+                }
+                request.apply_text = Some(trimmed.to_string());
+                request.apply = Some(parse_apply(trimmed)?);
+            }
             "$select" => {
                 let (is_star, items) = parse_select_list(&value)?;
                 request.select_is_star = is_star;
@@ -1306,7 +2161,7 @@ fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
             },
             other => {
                 return Err(odata_err(format!(
-                    "unsupported query option `{other}` (supported: $filter, $search, $select, $expand, $orderby, $top, $skip, $count, $skiptoken)"
+                    "unsupported query option `{other}` (supported: $filter, $search, $select, $expand, $orderby, $top, $skip, $count, $skiptoken, $apply)"
                 )))
             }
         }
@@ -1424,6 +2279,13 @@ fn parse_select_list(value: &str) -> Result<(bool, Vec<Vec<String>>), String> {
 }
 
 fn parse_expand_list(value: &str) -> Result<Vec<ExpandSpec>, String> {
+    parse_expand_list_depth(value, 0)
+}
+
+fn parse_expand_list_depth(value: &str, depth: usize) -> Result<Vec<ExpandSpec>, String> {
+    if depth > 4 {
+        return Err(odata_err("`$expand` nesting exceeds maximum depth 4"));
+    }
     let text = value.trim();
     if text.is_empty() {
         return Err(odata_err("`$expand` must not be empty"));
@@ -1458,8 +2320,8 @@ fn parse_expand_list(value: &str) -> Result<Vec<ExpandSpec>, String> {
                 "duplicate `$expand` collection `{collection}`"
             )));
         }
-        let fields = match options {
-            None => None,
+        let (fields, children) = match options {
+            None => (None, Vec::new()),
             Some(inner) => {
                 let inner = inner.trim();
                 if inner.is_empty() {
@@ -1468,6 +2330,8 @@ fn parse_expand_list(value: &str) -> Result<Vec<ExpandSpec>, String> {
                     )));
                 }
                 let mut selected: Option<Option<Vec<String>>> = None;
+                let mut children = Vec::new();
+                let mut nested_seen = false;
                 for option in split_top_level(inner, ';')? {
                     let option = option.trim();
                     if option.is_empty() {
@@ -1500,7 +2364,7 @@ fn parse_expand_list(value: &str) -> Result<Vec<ExpandSpec>, String> {
                                     }
                                     if trimmed.contains('(') || trimmed.contains(')') {
                                         return Err(odata_err(format!(
-                                            "nested `$expand` options are not supported: `{trimmed}`"
+                                            "`$expand` `$select` field `{trimmed}` contains unsupported function/options"
                                         )));
                                     }
                                     fields.push(trimmed.to_string());
@@ -1513,15 +2377,28 @@ fn parse_expand_list(value: &str) -> Result<Vec<ExpandSpec>, String> {
                                 selected = Some(Some(fields));
                             }
                         }
+                        "$expand" => {
+                            if nested_seen {
+                                return Err(odata_err(format!(
+                                    "`$expand={collection}` repeats `$expand`"
+                                )));
+                            }
+                            nested_seen = true;
+                            children = parse_expand_list_depth(raw_value.trim(), depth + 1)?;
+                        }
                         other => return Err(odata_err(format!(
-                            "unsupported `$expand` option `{other}` (only `$select` is supported)"
+                            "unsupported `$expand` option `{other}` (supported: $select, $expand)"
                         ))),
                     }
                 }
-                selected.flatten()
+                (selected.flatten(), children)
             }
         };
-        expands.push(ExpandSpec { collection, fields });
+        expands.push(ExpandSpec {
+            collection,
+            fields,
+            children,
+        });
     }
     Ok(expands)
 }
@@ -1564,6 +2441,236 @@ fn parse_orderby_list(value: &str) -> Result<Vec<OrderTerm>, String> {
     Ok(terms)
 }
 
+fn split_ci_once<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
+    let lower = text.to_ascii_lowercase();
+    let position = lower.find(needle)?;
+    Some((&text[..position], &text[position + needle.len()..]))
+}
+
+fn strip_apply_call<'a>(part: &'a str, name: &str) -> Option<&'a str> {
+    let trimmed = part.trim();
+    if trimmed.len() <= name.len() + 1 {
+        return None;
+    }
+    if !trimmed[..name.len()].eq_ignore_ascii_case(name) {
+        return None;
+    }
+    let remainder = &trimmed[name.len()..];
+    if !remainder.starts_with('(') || !remainder.ends_with(')') {
+        return None;
+    }
+    Some(&remainder[1..remainder.len() - 1])
+}
+
+fn parse_apply_path(raw: &str, what: &str) -> Result<Vec<String>, String> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return Err(odata_err(format!("{what} path must not be empty")));
+    }
+    if text.contains('(') || text.contains(')') {
+        return Err(odata_err(format!(
+            "{what} path `{text}` must be a direct property path"
+        )));
+    }
+    parse_select_path(text)
+}
+
+fn parse_apply_key(raw: &str, used_names: &mut BTreeSet<String>) -> Result<ApplyKey, String> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return Err(odata_err("`groupby` contains an empty key"));
+    }
+    let (path_text, alias) = if let Some((path, alias)) = split_ci_once(text, " as ") {
+        let alias = alias.trim();
+        validate_output_alias(alias)?;
+        (path.trim(), Some(alias.to_string()))
+    } else {
+        (text, None)
+    };
+    let path = parse_apply_path(path_text, "`groupby` key")?;
+    let alias = alias.unwrap_or_else(|| {
+        path.last()
+            .cloned()
+            .unwrap_or_else(|| "key".to_string())
+    });
+    validate_output_alias(&alias)?;
+    if !used_names.insert(alias.to_ascii_lowercase()) {
+        return Err(odata_err(format!(
+            "`$apply` repeats output name `{alias}`"
+        )));
+    }
+    Ok(ApplyKey { path, alias })
+}
+
+fn parse_apply_aggregates(
+    inner: &str,
+    used_names: &mut BTreeSet<String>,
+) -> Result<Vec<ApplyAggregate>, String> {
+    let text = inner.trim();
+    if text.is_empty() {
+        return Err(odata_err("`aggregate` must not be empty"));
+    }
+    let mut aggregates = Vec::new();
+    for raw in split_top_level(text, ',')? {
+        let item = raw.trim();
+        if item.is_empty() {
+            return Err(odata_err("`aggregate` contains an empty item"));
+        }
+        let (source, function, alias) = if item
+            .get(.."$count".len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("$count"))
+        {
+            let rest = item["$count".len()..].trim();
+            let mut pieces = rest.splitn(2, char::is_whitespace);
+            let keyword = pieces.next().unwrap_or("");
+            let alias = pieces.next().unwrap_or("").trim();
+            if !keyword.eq_ignore_ascii_case("as") || alias.is_empty() {
+                return Err(odata_err(
+                    "`$count` aggregate requires `as <alias>`",
+                ));
+            }
+            (None, "count".to_string(), alias)
+        } else {
+            let Some((path, rhs)) = split_ci_once(item, " with ") else {
+                return Err(odata_err(format!(
+                    "aggregate item `{item}` must use `<path> with <function> as <alias>`"
+                )));
+            };
+            let Some((function, alias)) = split_ci_once(rhs, " as ") else {
+                return Err(odata_err(format!(
+                    "aggregate item `{item}` requires `as <alias>`"
+                )));
+            };
+            let source = parse_apply_path(path, "aggregate source")?;
+            let function = match function.trim().to_ascii_lowercase().as_str() {
+                "sum" => "sum",
+                "min" => "min",
+                "max" => "max",
+                "average" | "avg" => "avg",
+                "countdistinct" => "count_distinct",
+                other => {
+                    return Err(odata_err(format!(
+                        "unsupported aggregate function `{other}` (supported: sum, min, max, average/avg, countdistinct, $count)"
+                    )))
+                }
+            };
+            (Some(source), function.to_string(), alias.trim())
+        };
+        let alias = alias.trim();
+        validate_output_alias(alias)?;
+        if !used_names.insert(alias.to_ascii_lowercase()) {
+            return Err(odata_err(format!(
+                "`$apply` repeats output name `{alias}`"
+            )));
+        }
+        aggregates.push(ApplyAggregate {
+            source,
+            function,
+            alias: alias.to_string(),
+        });
+    }
+    if aggregates.is_empty() {
+        return Err(odata_err("`aggregate` requires at least one item"));
+    }
+    Ok(aggregates)
+}
+
+fn parse_apply_groupby(inner: &str) -> Result<ApplyTransform, String> {
+    let text = inner.trim();
+    if !text.starts_with('(') {
+        return Err(odata_err(
+            "`groupby` expects `((key1, key2), aggregate(...))`",
+        ));
+    }
+    let parts = split_top_level(text, ',')?;
+    if parts.is_empty() || parts.len() > 2 {
+        return Err(odata_err(
+            "`groupby` expects key list and optional aggregate(...)",
+        ));
+    }
+    let keys_text = parts[0].trim();
+    if !keys_text.starts_with('(') || !keys_text.ends_with(')') {
+        return Err(odata_err("`groupby` key list must be parenthesized"));
+    }
+    let keys_inner = &keys_text[1..keys_text.len() - 1];
+    if keys_inner.trim().is_empty() {
+        return Err(odata_err("`groupby` requires at least one key"));
+    }
+    let mut used_names = BTreeSet::new();
+    let mut keys = Vec::new();
+    for raw in split_top_level(keys_inner, ',')? {
+        keys.push(parse_apply_key(raw, &mut used_names)?);
+    }
+    let aggregates = if let Some(aggregate_part) = parts.get(1) {
+        let part = aggregate_part.trim();
+        let Some(aggregate_inner) = strip_apply_call(part, "aggregate") else {
+            return Err(odata_err(format!(
+                "`groupby` second argument `{part}` must be `aggregate(...)`"
+            )));
+        };
+        parse_apply_aggregates(aggregate_inner, &mut used_names)?
+    } else {
+        Vec::new()
+    };
+    Ok(ApplyTransform::GroupBy { keys, aggregates })
+}
+
+fn parse_apply(value: &str) -> Result<Vec<ApplyTransform>, String> {
+    let text = value.trim();
+    if text.is_empty() {
+        return Err(odata_err("`$apply` must not be empty"));
+    }
+    let mut transforms = Vec::new();
+    let mut group_seen = false;
+    for raw in split_top_level(text, '/')? {
+        let part = raw.trim();
+        if part.is_empty() {
+            return Err(odata_err("`$apply` contains an empty transformation"));
+        }
+        if let Some(inner) = strip_apply_call(part, "filter") {
+            if group_seen {
+                return Err(odata_err(
+                    "`$apply` transformations after groupby/aggregate are not supported",
+                ));
+            }
+            let inner = inner.trim();
+            if inner.is_empty() {
+                return Err(odata_err("`$apply` filter transformation must not be empty"));
+            }
+            transforms.push(ApplyTransform::Filter(parse_filter_expression(inner)?));
+        } else if let Some(inner) = strip_apply_call(part, "groupby") {
+            if group_seen {
+                return Err(odata_err(
+                    "`$apply` supports at most one groupby/aggregate transformation",
+                ));
+            }
+            group_seen = true;
+            transforms.push(parse_apply_groupby(inner)?);
+        } else if let Some(inner) = strip_apply_call(part, "aggregate") {
+            if group_seen {
+                return Err(odata_err(
+                    "`$apply` supports at most one groupby/aggregate transformation",
+                ));
+            }
+            group_seen = true;
+            let mut used_names = BTreeSet::new();
+            let aggregates = parse_apply_aggregates(inner, &mut used_names)?;
+            transforms.push(ApplyTransform::GroupBy {
+                keys: Vec::new(),
+                aggregates,
+            });
+        } else {
+            return Err(odata_err(format!(
+                "unsupported `$apply` transformation `{part}` (supported: filter, groupby, aggregate)"
+            )));
+        }
+    }
+    if transforms.is_empty() {
+        return Err(odata_err("`$apply` requires at least one transformation"));
+    }
+    Ok(transforms)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum FilterTokenKind {
     Ident(String),
@@ -1573,6 +2680,7 @@ enum FilterTokenKind {
     RParen,
     Comma,
     Slash,
+    Colon,
     Minus,
 }
 
@@ -1654,6 +2762,13 @@ fn tokenize_filter(input: &str) -> Result<Vec<FilterToken>, String> {
             '/' => {
                 tokens.push(FilterToken {
                     kind: FilterTokenKind::Slash,
+                    offset,
+                });
+                index += 1;
+            }
+            ':' => {
+                tokens.push(FilterToken {
+                    kind: FilterTokenKind::Colon,
                     offset,
                 });
                 index += 1;
@@ -1966,6 +3081,42 @@ impl FilterParser {
                         return Err(odata_err("expected property name after `/`"));
                     };
                     self.pos += 1;
+                    if (segment.eq_ignore_ascii_case("any") || segment.eq_ignore_ascii_case("all"))
+                        && self.eat_kind(&FilterTokenKind::LParen)
+                    {
+                        if self.eat_kind(&FilterTokenKind::RParen) {
+                            return Err(odata_err(format!(
+                                "lambda `{segment}` requires a variable and predicate"
+                            )));
+                        }
+                        let Some(FilterToken {
+                            kind: FilterTokenKind::Ident(variable),
+                            ..
+                        }) = self.peek().cloned()
+                        else {
+                            return Err(odata_err(format!(
+                                "lambda `{segment}` expects a variable name"
+                            )));
+                        };
+                        self.pos += 1;
+                        if !self.eat_kind(&FilterTokenKind::Colon) {
+                            return Err(odata_err(format!(
+                                "lambda `{segment}` expects `:` after variable `{variable}`"
+                            )));
+                        }
+                        let predicate = self.parse_or()?;
+                        if !self.eat_kind(&FilterTokenKind::RParen) {
+                            return Err(odata_err(format!(
+                                "lambda `{segment}` expects `)` after predicate"
+                            )));
+                        }
+                        return Ok(Expr::Lambda {
+                            collection: segments,
+                            quantifier: segment.to_ascii_lowercase(),
+                            variable,
+                            predicate: Box::new(predicate),
+                        });
+                    }
                     segments.push(segment);
                 }
                 Ok(Expr::Path(segments))

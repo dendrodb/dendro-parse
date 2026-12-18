@@ -22,6 +22,7 @@ pub mod duckdb;
 pub mod my;
 pub mod odata;
 mod governance;
+pub mod odata_batch;
 pub mod oql;
 pub mod pg;
 pub mod semantic;
@@ -33,6 +34,9 @@ pub use pg::parse_pg_to_ssa;
 pub use odata::{
     parse_odata_to_ssa, ODataExpandedCollection, ParsedOdata, ParsedOdataCount,
     ParsedOdataKeyset,
+};
+pub use odata_batch::{
+    parse_odata_batch_to_ssa, ParsedOdataBatch, ParsedOdataBatchPart, ODATA_BATCH_MAX_PARTS,
 };
 pub use oql::{parse_oql_to_ssa, ParsedOql};
 pub use sqlite::parse_sqlite_to_ssa;

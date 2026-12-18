@@ -544,6 +544,123 @@ fn render_collection_correlated_subquery(
     ))
 }
 
+fn render_collection_predicate(
+    module: &Module,
+    op: &Operation,
+    dialect: Dialect,
+) -> Result<String, String> {
+    let quantifier = attr_str(op, "quantifier")
+        .ok_or_else(|| "std.collection_predicate missing quantifier".to_string())?;
+    if !matches!(quantifier, "any" | "all") {
+        return Err(format!(
+            "std.collection_predicate unsupported quantifier `{quantifier}`"
+        ));
+    }
+    let operator = attr_str(op, "operator")
+        .ok_or_else(|| "std.collection_predicate missing operator".to_string())?;
+    if !matches!(operator, "=" | "<>" | "<" | "<=" | ">" | ">=") {
+        return Err(format!(
+            "std.collection_predicate unsupported operator `{operator}`"
+        ));
+    }
+    let field = attr_str(op, "field")
+        .ok_or_else(|| "std.collection_predicate missing member field".to_string())?;
+    let literal_kind = attr_str(op, "literal_kind")
+        .ok_or_else(|| "std.collection_predicate missing literal_kind".to_string())?;
+    let literal_value = attr_str(op, "literal_value");
+    let hops = collection_hops_from_op(op)?;
+    let root = &hops[0];
+    if root.members.len() != op.operands.len() {
+        return Err(format!(
+            "std.collection_predicate expects {} root parent keys, got {}",
+            root.members.len(),
+            op.operands.len()
+        ));
+    }
+    let from = render_collection_hops_from(&hops, dialect)?;
+    let final_alias = hops
+        .last()
+        .map(|hop| hop.alias.as_str())
+        .ok_or_else(|| "std.collection_predicate has no hops".to_string())?;
+    let member_expr = format!("{}.{}", ident(final_alias, dialect), ident(field, dialect));
+    let predicate = match literal_kind {
+        "null" => match operator {
+            "=" => format!("({member_expr} IS NULL)"),
+            "<>" => format!("({member_expr} IS NOT NULL)"),
+            _ => {
+                return Err(
+                    "std.collection_predicate null literal supports only = or <>".to_string(),
+                )
+            }
+        },
+        "bool" => {
+            let value = literal_value.ok_or_else(|| {
+                "std.collection_predicate bool literal missing literal_value".to_string()
+            })?;
+            let literal = match value {
+                "true" | "TRUE" | "True" => "TRUE",
+                "false" | "FALSE" | "False" => "FALSE",
+                _ => {
+                    return Err(format!(
+                        "std.collection_predicate invalid bool literal `{value}`"
+                    ))
+                }
+            };
+            format!("({member_expr} {operator} {literal})")
+        }
+        "text" | "string" => {
+            let value = literal_value.ok_or_else(|| {
+                "std.collection_predicate text literal missing literal_value".to_string()
+            })?;
+            format!(
+                "({member_expr} {operator} {})",
+                string_literal(value, dialect)
+            )
+        }
+        "int" | "integer" => {
+            let value = literal_value.ok_or_else(|| {
+                "std.collection_predicate int literal missing literal_value".to_string()
+            })?;
+            let parsed = value.parse::<i64>().map_err(|_| {
+                format!("std.collection_predicate invalid int literal `{value}`")
+            })?;
+            format!("({member_expr} {operator} {parsed})")
+        }
+        "float" | "number" | "decimal" => {
+            let value = literal_value.ok_or_else(|| {
+                "std.collection_predicate numeric literal missing literal_value".to_string()
+            })?;
+            dendro_ir::query_governance::validate_number_literal(value)
+                .map_err(|error| format!("std.collection_predicate {error}"))?;
+            format!("({member_expr} {operator} {value})")
+        }
+        other => {
+            return Err(format!(
+                "std.collection_predicate unsupported literal_kind `{other}`"
+            ))
+        }
+    };
+    let mut conditions = Vec::with_capacity(root.members.len());
+    for (index, member_column) in root.members.iter().enumerate() {
+        let parent = render_expr(module, op.operands[index], dialect)?;
+        conditions.push(format!(
+            "{}.{} = {parent}",
+            ident(&root.alias, dialect),
+            ident(member_column, dialect)
+        ));
+    }
+    let join_filter = conditions.join(" AND ");
+    if quantifier == "any" {
+        Ok(format!(
+            "(EXISTS (SELECT 1 FROM {from} WHERE {join_filter} AND {predicate}))"
+        ))
+    } else {
+        Ok(format!(
+            "(NOT EXISTS (SELECT 1 FROM {from} WHERE {join_filter} AND (({predicate}) IS NOT TRUE)))"
+        ))
+    }
+}
+
 fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<String, String> {
     let op = op_of(module, value)?;
     match op.name.as_str() {
@@ -826,6 +943,7 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
         "std.collection_count" => {
             render_collection_correlated_subquery(module, op, dialect, "COUNT(*)")
         }
+        "std.collection_predicate" => render_collection_predicate(module, op, dialect),
         "std.collection_aggregate" => {
             let function = attr_str(op, "function")
                 .ok_or_else(|| "std.collection_aggregate missing function".to_string())?;

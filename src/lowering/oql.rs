@@ -8,6 +8,8 @@
 //! exposed fields, collection expansions and derived `count(collection)` fields
 //! are queryable exactly like SQL queries over the view.
 
+use std::collections::BTreeMap;
+
 use dendro_ir::channel::Dialect;
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::query_governance::QueryLimits;
@@ -305,6 +307,29 @@ pub(crate) enum Expr {
         query: String,
         language: Option<String>,
     },
+    /// OData collection lambda expression (`collection/any(v: ...)`).  OData
+    /// lowering resolves it into [`Expr::CollectionPredicate`] before lower;
+    /// generic OQL lowering rejects unresolved lambdas fail-closed.
+    Lambda {
+        collection: Vec<String>,
+        quantifier: String,
+        variable: String,
+        predicate: Box<Expr>,
+    },
+    /// Resolved correlated collection predicate with semantic collection join
+    /// metadata (structured attrs; never raw SQL).
+    CollectionPredicate(Box<CollectionPredicateSpec>),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CollectionPredicateSpec {
+    pub quantifier: String,
+    pub parent_paths: Vec<Vec<String>>,
+    pub attrs: BTreeMap<String, Attr>,
+    pub field: String,
+    pub operator: String,
+    pub literal_kind: String,
+    pub literal_value: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -908,7 +933,7 @@ fn resolve_field_path(
     ))
 }
 
-fn lower_expr(
+pub(crate) fn lower_expr(
     ir: &mut IrLowerer,
     scan: ValueId,
     columns: &[ResolvedSemanticColumn],
@@ -1110,6 +1135,40 @@ fn lower_expr(
             let value =
                 ir.standard_expr("std.search", operands, attrs, Type::Bool, None)?;
             Ok((value, true))
+        }
+        Expr::Lambda { collection, .. } => Err(format!(
+            "OQL unresolved collection lambda `{}` is only supported in OData lowering",
+            collection.join("/")
+        )),
+        Expr::CollectionPredicate(spec) => {
+            let mut operands = Vec::with_capacity(spec.parent_paths.len());
+            for path in &spec.parent_paths {
+                let (parts, is_bool) =
+                    resolve_field_path(path, columns, qualifiers, from, scan_alias)?;
+                if is_bool {
+                    return Err(
+                        "collection predicate parent key must be a scalar (non-boolean) field"
+                            .to_string(),
+                    );
+                }
+                operands.push(ir.column(scan, &parts, false, None)?);
+            }
+            let mut attrs = spec.attrs.clone();
+            put_str(&mut attrs, "quantifier", spec.quantifier.clone());
+            put_str(&mut attrs, "operator", spec.operator.clone());
+            put_str(&mut attrs, "field", spec.field.clone());
+            put_str(&mut attrs, "literal_kind", spec.literal_kind.clone());
+            if let Some(value) = &spec.literal_value {
+                put_str(&mut attrs, "literal_value", value.clone());
+            }
+            let result = ir.standard_expr(
+                "std.collection_predicate",
+                operands,
+                attrs,
+                Type::Bool,
+                None,
+            )?;
+            Ok((result, true))
         }
         Expr::Func { name, args } => {
             let lower = name.trim().to_ascii_lowercase();

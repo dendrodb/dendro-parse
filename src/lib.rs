@@ -71,8 +71,9 @@ pub use span::Span;
 pub use trivia::{Comment, CommentKind};
 pub use dendro_ir::channel::Dialect as IrDialect;
 pub use lowering::{
-    parse_odata_to_ssa, parse_oql_to_ssa, parse_to_ssa, ODataExpandedCollection, ParsedOdata,
-    ParsedOdataCount, ParsedOdataKeyset, ParsedOql, ParsedSsa,
+    parse_odata_batch_to_ssa, parse_odata_to_ssa, parse_oql_to_ssa, parse_to_ssa,
+    ODataExpandedCollection, ParsedOdata, ParsedOdataBatch, ParsedOdataBatchPart,
+    ParsedOdataCount, ParsedOdataKeyset, ParsedOql, ParsedSsa, ODATA_BATCH_MAX_PARTS,
 };
 pub mod materialization_projection;
 pub use materialization_projection::{
