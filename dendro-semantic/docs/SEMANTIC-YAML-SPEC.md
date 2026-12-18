@@ -212,12 +212,14 @@ extensible:                        # 可选
 
 - `select` 支持 `*`、`<collection>.*`、`<collection>.<field>`、typed field ref/裸字段名；
   collection 必须存在于 Aggregate 目标；显式字段必须能解析；
-  - `<collection>.*` 展开成员实体的纯物理字段（`kind: collection`，绑定到
-    `collection:<name>` 的 LEFT JOIN 计划）；`as: <prefix>` 时输出名为
-    `<prefix>_<field>`，否则为字段暴露名；
+  - `<collection>.*` 展开成员实体的纯物理字段（`kind: collection`，绑定到以
+    `collection:<hop-collection>` 标识的 LEFT JOIN 计划链）；`as: <prefix>` 时输出名
+    为 `<prefix>_<field>`，否则为字段暴露名；
   - `<collection>.<field>` 选择单个成员字段，`as` 直接设置输出名；
-  - 多个 collection 同时选择时按 collection 名排序生成确定性 LEFT JOIN 链（交叉集合
-    查询行展开），join ON 使用全部 parent/member join 列对；
+  - 嵌套 member collection（parent 为另一 owned member）按 root→祖先→目标 member
+    展开多跳 join chain（`ResolvedColumnJoin.parent` 指向前一跳）；多个 collection
+    同时选择时生成确定性 LEFT JOIN 链（交叉集合查询行展开），join ON 使用全部
+    parent/member join 列对；
   - 展开后输出名（含 root/view/其他 collection）冲突时编译与解析均 fail-closed，
     需用 `as` 或 `exclude` 解决；
 - `exclude` 同路径规则；支持 `<collection>.<field>` 与 `<collection>.*` 移除展开字段；
@@ -307,8 +309,15 @@ joins:                             # 可选；可复用的物理扩展表 join �
   - id: esg                       # Binding 内唯一 join id
     relation: public.order_esg    # 被 join 的物理 relation
     kind: left                    # left（默认）| inner
-    on:                           # 非空；base relation 与 joined relation 的物理列等值条件
+    on:                           # 非空；parent relation（默认 base）与 joined relation 物理列等值
       - { left: id, right: order_id }
+      - { left: tenant_id, right: tenant_id }
+  - id: metrics                   # 多跳 join：parent 指向前序 join
+    parent: esg
+    relation: public.order_metrics
+    kind: inner
+    on:
+      - { left: metric_id, right: id }
       - { left: tenant_id, right: tenant_id }
 fields:                            # 每个非 derived 字段必须被覆盖
   id: id
@@ -346,18 +355,25 @@ annotations: {}                    # 可选
   field_id/type/physical_column/json_path/join），多列成员直接选择对应物理列，无额外
   JSON 猜测；
 - `joins`（结构化关系计划）：
-  - `id` 用 `validate_identifier` 规则且在 Binding 内唯一；`relation` 非空且只在此处
-    引用物理对象；`kind` 默认 `left`，仅允许 `left|inner`；
+  - `id` 用 `validate_identifier` 规则且在 Binding 内唯一；可选 `parent`（别名
+    `from`）默认 null 表示从 base relation join，否则引用同 Binding 的前序 join id
+    构成多跳链；`relation` 非空且只在此处引用物理对象；`kind` 默认 `left`，仅允许
+    `left|inner`；
   - `on` 非空且每项 `left`/`right` 非空；同一 `(left,right)` 不得重复；`left` 是
-    Binding base relation 的物理列，`right` 是被 join relation 的物理列；
+    parent relation（parent 为空时 base，否则父 join）的物理列，`right` 是被 join
+    relation 的物理列；
+  - `parent` 必须存在、不能自引用且不得形成环（`unknown parent join` / `parent cycle`
+    编译时报 `semantic_binding` fail-closed）；
   - 绑定字段引用 join 后，`column` 是 joined relation 的列；未被子字段/派生表达式/
-    collection parent 使用的 join 计划不会出现在生成 SQL 中；
-  - lowering 将所需 join 计划按稳定顺序懒加载为 `std.scan(joined relation)` +
-    ON 比较/AND 逻辑 + `std.join(kind)`，同一 join 计划被多个字段引用时只展开一次，
-    生成 alias 避开已有 qualifier，并把 base scan 的使用替换为 join 结果以保持 SSA
-    dominance；emitter 生成标准 `LEFT JOIN`/`JOIN ... ON ...`；
-  - 缺 join 定义、空/重复 on、未知 kind 或与 expr 冲突均报 `semantic_binding`；解析
-    阶段对手工构造的缺失/非法 join 元数据 fail-closed；
+    collection parent 使用的 join 计划不会出现在生成 SQL 中；引用 child join 时
+    lowering 自动沿 `parent` 补齐全部祖先 join；
+  - lowering 将所需 join 计划按确定性拓扑序（父先于子、同层按 join id）懒加载为
+    `std.scan(joined relation)` + ON 比较/AND 逻辑 + `std.join(kind)`：无 parent 的
+    left 列以 base scan prefix 限定，有 parent 的 left 列以父 join alias 限定；同一
+    join 被多个字段共享只展开一次，生成 alias 避开已有 qualifier，并把 base scan 的
+    使用替换为 join 结果以保持 SSA dominance；emitter 生成标准 JOIN 链；
+  - 缺 join 定义、空/重复 on、未知 kind、非法 parent 或与 expr 冲突均报
+    `semantic_binding`；解析阶段对手工构造的缺失/非法 join 元数据 fail-closed；
 - `jsonPath` 使用 IR `parse_json_path` 的结构化语法（1..=512 字符、最多 32 段）：
   支持标识符路径 `account.tier`、旧式数字下标 `items.0.code`、`items[0]`、带引号 key
   `meta["display name"]` / `meta['a.b']`（JSON 风格转义与 `\uXXXX`）及可选 `$`
@@ -375,8 +391,8 @@ annotations: {}                    # 可选
   PG `CAST(... AS jsonb) #>> '{a,b}'`、SQLite `json_extract(..., '$.a.b')`、
   MySQL `JSON_UNQUOTE(JSON_EXTRACT(..., '$.a.b'))`、
   DuckDB `json_extract_string(..., '$.a.b')`；View 的 `count/collection` 聚合已展开为
-  标准 `std.collection_count`（见 §5/§10.2），member 缺 binding、join 字段非物理列或
-  非 root 父成员等不支持形态显式 fail-closed；
+  标准 `std.collection_count`（见 §5/§10.2），member 缺 binding、join 字段非物理列、
+  嵌套 parent 缺失/成环等不支持形态显式 fail-closed；
 - `relation` 可含 schema（`schema.table`），emit 时按目标方言拆分引用。
 
 ## 8. `Policy`
@@ -646,24 +662,29 @@ load .yaml/.yml/.json (sorted)
   aggregate，collection 必须是该 aggregate（含扩展追加）声明的成员集合；
 - 解析阶段通过 aggregate member entity 在目标 dialect 的 Binding 解析物理 relation
   与 join：member join 字段必须映射为纯物理列（JSON 路径/表达式 join fail-closed），
-  parent 字段必须属于 aggregate root entity（非 root 父成员 fail-closed），缺失 member
-  binding fail-closed；结果记录在 `ResolvedSemanticRelation.collections[]`；
+  parent 字段必须属于对应 parent entity（hop0 为 root，嵌套 member 为前一 member
+  entity）；支持非 root parent 多跳成员链（`ResolvedCollectionHop` 记录 root→member
+  完整 hops，缺失 parent/member binding 或环 fail-closed）；结果记录在
+  `ResolvedSemanticRelation.collections[]`；
 - 编译器校验同作用域字段引用/类型/collection 存在性；lowering 生成
   `std.collection_count` 标准 op（parent key 表达式作为 SSA 操作数，relation/alias/
   member_columns 作为结构化属性；alias 避开外层 qualifier 冲突）；`count` 可嵌套在
   算术/比较/布尔表达式中，也可出现在 WHERE/HAVING 等 filter 中；
 - emitter 按目标方言发射 correlated scalar subquery：
-  `(SELECT COUNT(*) FROM <member-relation> AS <alias> WHERE <alias>.<member_col> =
-  <parent-expr> [AND ...])`，多 join 条件按声明顺序组合；PG/MySQL/SQLite/DuckDB 均
-  使用该标准 SQL 形状，不使用 raw SQL 字符串回放；
-- `ResolvedSemanticCollection` 同时解析 `parent_columns`（root 物理 join 列，与
-  `member_columns` 等长对齐）及 `columns`（`ResolvedSemanticCollectionColumn`：
-  `field_id`/`logical_name`/`physical_column`/`type_name`/`nullable`/`sensitive`/
-  `writable`/`extension_id`）；View select 展开的 collection 字段记录
-  `ResolvedSemanticColumn.kind = Collection` 与 `ResolvedColumnJoin { join_id:
-  "collection:<name>", relation, kind: left, on: parent_columns = member_columns }`，
-  lowering 复用通用 join 插入按需生成 `std.join`，多个 collection 产生 chained
-  `LEFT JOIN`，交叉集合查询与多个 `count(collection)` 可同时使用。
+  - 单跳：`(SELECT COUNT(*) FROM <member-relation> AS <alias> WHERE
+    <alias>.<member_col> = <parent-expr> [AND ...])`；
+  - 多跳：`(SELECT COUNT(*) FROM <hop0-relation> AS <a0> JOIN <hop1-relation> AS <a1>
+    ON <a0.parent_col> = <a1.member_col> ... WHERE <a0.member_col> = <root-expr> ...)`；
+  - PG/MySQL/SQLite/DuckDB 均使用标准 SQL 形状，不使用 raw SQL 字符串回放；
+- `ResolvedSemanticCollection` 同时解析 `parent_columns`（与 `member_columns` 等长
+  对齐）、`hops: ResolvedCollectionHop[]`（root→member 多跳关系/成员列/父子列）及
+  `columns`（`ResolvedSemanticCollectionColumn`：`field_id`/`logical_name`/
+  `physical_column`/`type_name`/`nullable`/`sensitive`/`writable`/`extension_id`）；
+  View select 展开的 collection 字段记录 `ResolvedSemanticColumn.kind = Collection`、
+  `join_chain: ResolvedColumnJoin[]`（每跳 `join_id: "collection:<hop-name>"`、
+  `parent: 前序 join id`、`on: parent_columns = member_columns`）与 final `join`，
+  lowering 复用通用 join 插入按拓扑序生成 `std.join` 链（嵌套 collection 自动补齐
+  祖先 join），交叉集合查询与多个 `count(collection)` 可同时使用。
 
 ### 10.4 运行时权限与行过滤下推
 
@@ -952,9 +973,9 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 
 ## 12. 后续规范扩展项
 
-- 扩展表 join 的多跳/聚合关系计划（当前支持从 base relation 发出的单层 left/inner
-  join，多条件、共享 join 去重与 joined column JSON 路径；复合类型多列/嵌套 struct
-  成员、复杂 JSON key 路径与 View collection 字段 LEFT JOIN 展开/交叉集合查询已实现）；
+- 更复杂多对多关系结果的去重/聚合语义与大结果集下推优化（当前已支持多跳 Binding
+  join 链、嵌套 aggregate collection 多跳 correlated count 与 View 多跳 LEFT JOIN
+  展开）；
 - 数据库侧原生 RLS 部署投影/DDL（显式 attestation 门禁、PG SELECT/DML 下推、执行器
   校验与 policy 审计矩阵已按 §10.10/§10.12 实现）；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；

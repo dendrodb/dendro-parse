@@ -819,6 +819,21 @@
     新增 `tests/view_collection_expansion.rs`、`tests/oql_lowering.rs`、
     `dendro-semantic/tests/policy_audit.rs`、`spec/view-collection.allium`、
     `spec/oql.allium`、`spec/policy-audit.allium` 及对应 spec tests。
+  - 多跳 Binding join 链与嵌套 aggregate collection 关系展开：
+    `BindingJoinDef`/`ResolvedColumnJoin` 增加可选 `parent`（null=base relation，
+    否则引用同 Binding 前序 join）；compile 校验 unknown parent/self parent/parent
+    cycle（`semantic_binding` fail-closed）；lowering 对 required join 递归补齐祖先并
+    按确定性拓扑序（父先子、同层 join id 排序）插入 `std.join`，无 parent 的 ON 左列
+    用 base scan prefix、有 parent 用父 join alias；`ResolvedSemanticCollection` 增加
+    `hops: ResolvedCollectionHop[]`（root→member 每跳 collection/member_entity/
+    binding/relation/member_columns/parent_fields/parent_columns），resolver 支持非
+    root parent member 递归解析（缺失 member binding/父绑定/join 非纯物理列/成员父不存在/
+    parent cycle fail-closed）；View 展开字段增加 `join_chain: ResolvedColumnJoin[]`
+    （collection hop parent 链），lowering/发射生成多跳 LEFT JOIN；`std.collection_count`
+    多跳携带 hop relation/alias/member/parent 列属性并由 emitter 发射
+    `(SELECT COUNT(*) FROM hop0 JOIN hop1 ON ... WHERE root keys)`；新增
+    `tests/multihop_join_aggregate.rs`、`spec/join-multihop.allium` 与
+    `tests/spec_join_multihop.rs`。
   - BO View draft / 聚合实例事务：`dendro-semantic/src/draft.rs` 提供
     `DraftManager` 与 `CommittedAggregateRecord`：`begin_aggregate_draft` 固定单
     聚合实例（aggregate/root key/snapshot/revision/member_entities）并拒绝同实例并发
@@ -884,10 +899,13 @@
   路径安全转义发射（PG `#>>` 数组元素转义、SQLite/MySQL/DuckDB JSON extract）；
   生成 op 插入在消费者之前以保持 SSA dominance；缺失值来源、未知/缺失成员与非法
   JSON 路径显式失败关闭；View `count/collection` 通过 aggregate member
-  binding 解析 member relation/join 物理列并展开为 `std.collection_count`，emitter 按
-  目标方言发射 correlated `(SELECT COUNT(*) FROM member WHERE join)`；缺 member binding、
-  非物理 join 字段、非 root parent 或不支持形态显式 fail-closed；无 provider 时保持原
-  行为。语义实体存在但缺当前 dialect 绑定时 `resolve_relation` 报错，不静默回退为
+  binding 解析 member relation/join 物理列并展开为 `std.collection_count`；嵌套
+  aggregate member 通过 `ResolvedCollectionHop` root→member 多跳路径解析，View 展开
+  字段带 `join_chain` 多跳 LEFT JOIN，多跳 count emitter 发射 JOIN 链 correlated
+  `(SELECT COUNT(*) FROM hop0 JOIN hop1 ... WHERE root keys)`；Binding `joins` 支持
+  `parent` 多跳 join 链，lowering 拓扑排序补齐祖先 join 并以父 alias 限定 ON，emitter
+  发射标准 JOIN 链；缺 member binding、非物理 join 字段、非成员 parent/环或 parent
+  非法均显式 fail-closed；无 provider 时保持原行为。语义实体存在但缺当前 dialect 绑定时 `resolve_relation` 报错，不静默回退为
   未解析表名。
 - 测试：`dendro-semantic/tests/semantic.rs`（目录编译/解析/扩展冲突/版本继承/
   publish plan/幂等 DB 同步/扩展 Aggregate+View/写计划校验/表达式 schema·作用域·
@@ -908,7 +926,9 @@
   count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
   collection/Policy 复用与错误诊断）、`tests/composite_json_paths.rs`（复合多列/嵌套
   成员、复杂 JSON key 路径方言发射与验证 fail-closed）、
-  `dendro-semantic/tests/policy_audit.rs`（审计矩阵 API/CLI 门禁）；`tests/semantic_storage_e2e.rs`（声明目录 →
+  `dendro-semantic/tests/policy_audit.rs`（审计矩阵 API/CLI 门禁）、
+  `tests/multihop_join_aggregate.rs`（多跳 Binding join 链拓扑/父 alias、嵌套
+  aggregate collection 多跳展开与 count、parent 校验 fail-closed）；`tests/semantic_storage_e2e.rs`（声明目录 →
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/

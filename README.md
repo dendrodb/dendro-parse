@@ -182,7 +182,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   以 `with_native_rls_attestation` 执行同一门禁；View `select` 支持 `<collection>.*` /
   `<collection>.<field>` 展开为 `kind: collection` 的 LEFT JOIN 列（多列 join、
   `as` 前缀/别名、`exclude`、输出名冲突 fail-closed），多个 collection 生成确定性
-  LEFT JOIN 链并可与多个 correlated `count(collection)` 组合成交叉集合查询；
+  LEFT JOIN 链并可与多个 correlated `count(collection)` 组合成交叉集合查询；嵌套
+  aggregate member collection 支持 root→member 多跳 `hops` 展开及多跳 JOIN 链
+  correlated count；Binding `joins` 支持 `parent` 多跳 join 链（拓扑排序懒展开、
+  父 join alias 限定 ON 左侧列）；
   `parse_oql_to_ssa` 提供方言中立 OQL 解析/lowering 入口（语义对象/View、表达式、
   collection 字段、Policy/RLS/脱敏复用、fail-closed 诊断）；复合 struct 字段支持
   Binding `members` 递归多列/嵌套物理展开与嵌套 `member` 链（叶子物理列或 JSON 路径，
@@ -216,13 +219,16 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   的 `member` 成员访问展开为标准 IR 表达式 op 并在使用前重排以保持 SSA dominance
   （覆盖算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/嵌套派生引用，
   `std.json_get` 按输出方言发射；嵌套 `member` 链沿 `ResolvedCompositeMember` 解析
-  多列/嵌套 struct 叶子并合并复杂 JSON 路径），View `count/collection` 解析 aggregate member
-  binding/join 并展开为 correlated `std.collection_count`；View collection 字段展开
-  生成 `collection:<name>` LEFT JOIN 计划（多列 parent/member join、多 collection
-  chained LEFT JOIN、`exclude` 与输出名冲突 fail-closed）；缺 member binding、非物理
-  join 字段或非 root parent 等不支持形态 fail-closed；Binding `joins` 扩展表关系计划
-  按查询实际引用懒插入 `std.scan`/`std.join`（left/inner、多 on 条件、共享 join 去重、
-  joined column JSON path/派生表达式引用），emitter 生成标准 JOIN；`RewriteContext`
+  多列/嵌套 struct 叶子并合并复杂 JSON 路径），View `count/collection` 解析 aggregate
+  member binding/join 并展开为 correlated `std.collection_count`（嵌套 parent member
+  经 `ResolvedCollectionHop` 多跳路径生成多跳 JOIN 链 count）；View collection 字段
+  展开生成带 `join_chain`（每跳 `parent` 指向前序 join）的 `collection:<name>` LEFT
+  JOIN 计划（多列 parent/member join、嵌套 member 多跳、多 collection chained LEFT
+  JOIN、`exclude` 与输出名冲突 fail-closed）；缺 member binding、非物理 join 字段、
+  非成员 parent/环等不支持形态 fail-closed；Binding `joins` 扩展表关系计划按查询
+  实际引用拓扑排序懒插入 `std.scan`/`std.join`（`parent` 多跳链自动补齐祖先 join、
+  left/inner、多 on 条件、共享 join 去重、父 alias 限定 ON、joined column JSON
+  path/派生表达式引用），emitter 生成标准 JOIN 链；`RewriteContext`
   可选 `access`（`SemanticAccessContext`）在 lowering 中执行字段权限（deny 优先、
   sensitive 需显式 allow、扩展 deny policy）并将行级 condition 以 `std.filter` 下推；
   read 投影按 `mask` 规则脱敏输出（`redact`/`partial`，发射 SUBSTR/LENGTH/CONCAT 或

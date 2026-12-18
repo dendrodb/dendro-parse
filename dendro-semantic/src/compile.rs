@@ -1038,6 +1038,22 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                 format!("binding `{id}` join `{}` needs a physical relation", raw_join.id),
             ));
         }
+        let parent = raw_join
+            .parent
+            .map(|parent| parent.trim().to_string())
+            .filter(|parent| !parent.is_empty());
+        if let Some(parent) = &parent {
+            if parent == &raw_join.id {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{id}` join `{}` cannot use itself as parent",
+                        raw_join.id
+                    ),
+                ));
+            }
+        }
         let kind = match raw_join.kind.as_deref().unwrap_or("left") {
             "left" => BindingJoinKind::Left,
             "inner" => BindingJoinKind::Inner,
@@ -1090,11 +1106,44 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
             raw_join.id.clone(),
             BindingJoinDef {
                 id: raw_join.id,
+                parent,
                 relation,
                 kind,
                 on,
             },
         );
+    }
+    for join in joins.values() {
+        if let Some(parent) = &join.parent {
+            if !joins.contains_key(parent) {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{id}` join `{}` references unknown parent join `{parent}`",
+                        join.id
+                    ),
+                ));
+            }
+        }
+    }
+    for join_id in joins.keys() {
+        let mut seen = BTreeSet::new();
+        let mut cursor = Some(join_id.as_str());
+        while let Some(current) = cursor {
+            if !seen.insert(current.to_string()) {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!(
+                        "binding `{id}` join parent cycle at `{current}`"
+                    ),
+                ));
+            }
+            cursor = joins
+                .get(current)
+                .and_then(|join| join.parent.as_deref());
+        }
     }
     let mut fields = BTreeMap::new();
     for (name, raw) in body.fields {

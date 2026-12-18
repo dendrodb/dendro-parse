@@ -1,0 +1,68 @@
+-- allium: 3
+-- join-multihop.allium
+--
+-- Contract for multi-hop Binding join chains and nested aggregate member
+-- collection relation expansion/count lowering.
+
+value JoinKind { kind: left | inner }
+
+entity BindingJoinHopContract {
+    join_id: String
+    parent: String?
+    relation: String
+    kind: JoinKind
+    on_count: Integer
+    ancestor_depth: Integer
+}
+
+entity MultiHopJoinSchedule {
+    required_count: Integer
+    ordered_count: Integer
+    parent_before_child: Boolean
+    deterministic: Boolean
+}
+
+entity NestedCollectionHopContract {
+    collection: String
+    member_entity: String
+    member_columns: Integer
+    parent_columns: Integer
+    hop_index: Integer
+}
+
+entity NestedCollectionCountContract {
+    collection: String
+    hop_count: Integer
+    root_keys: Integer
+    join_steps: Integer
+    correlated: Boolean
+}
+
+rule BindingJoinHopCarriesParentAndRelation {
+    when: hop: BindingJoinHopContract.created
+    ensures: hop.join_id != "" and hop.relation != "" and hop.on_count >= 1 and
+        hop.ancestor_depth >= 0 and
+        (hop.parent = null or hop.parent != hop.join_id) and
+        (hop.kind = left or hop.kind = inner)
+}
+
+rule MultiHopJoinScheduleIsTopological {
+    when: schedule: MultiHopJoinSchedule.created
+    ensures: schedule.required_count >= 0 and
+        schedule.ordered_count >= schedule.required_count and
+        schedule.parent_before_child = true and schedule.deterministic = true
+}
+
+rule NestedCollectionHopColumnsAreAligned {
+    when: hop: NestedCollectionHopContract.created
+    ensures: hop.collection != "" and hop.member_entity != "" and
+        hop.member_columns >= 1 and hop.member_columns = hop.parent_columns and
+        hop.hop_index >= 0
+}
+
+rule NestedCollectionCountIsCorrelatedAcrossHops {
+    when: count: NestedCollectionCountContract.created
+    ensures: count.collection != "" and count.hop_count >= 1 and
+        count.root_keys >= 1 and count.join_steps = count.hop_count - 1 and
+        count.correlated = true
+}

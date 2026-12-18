@@ -527,6 +527,129 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
             Ok(format!("CAST({inner} AS {target})"))
         }
         "std.collection_count" => {
+            let hop_len = attr_int(op, "hop_len").unwrap_or(0).max(0) as usize;
+            if hop_len > 1 {
+                struct CountHop {
+                    relation: String,
+                    alias: String,
+                    members: Vec<String>,
+                    parents: Vec<String>,
+                }
+                let mut hops = Vec::with_capacity(hop_len);
+                for hop_index in 0..hop_len {
+                    let base = format!("hop.{hop_index}");
+                    let relation = attr_str(op, &format!("{base}.relation"))
+                        .ok_or_else(|| {
+                            format!("std.collection_count missing hop {hop_index} relation")
+                        })?
+                        .to_string();
+                    let alias = attr_str(op, &format!("{base}.alias"))
+                        .ok_or_else(|| {
+                            format!("std.collection_count missing hop {hop_index} alias")
+                        })?
+                        .to_string();
+                    let member_len = attr_int(op, &format!("{base}.member_len"))
+                        .unwrap_or(0)
+                        .max(0) as usize;
+                    if member_len == 0 {
+                        return Err(format!(
+                            "std.collection_count hop {hop_index} has no member columns"
+                        ));
+                    }
+                    let mut members = Vec::with_capacity(member_len);
+                    for member_index in 0..member_len {
+                        let member = attr_str(
+                            op,
+                            &format!("{base}.member.{member_index}"),
+                        )
+                        .ok_or_else(|| {
+                            format!(
+                                "std.collection_count hop {hop_index} missing member column {member_index}"
+                            )
+                        })?;
+                        members.push(member.to_string());
+                    }
+                    let parent_len = attr_int(op, &format!("{base}.parent_len"))
+                        .unwrap_or(0)
+                        .max(0) as usize;
+                    let mut parents = Vec::with_capacity(parent_len);
+                    for parent_index in 0..parent_len {
+                        let parent = attr_str(
+                            op,
+                            &format!("{base}.parent.{parent_index}"),
+                        )
+                        .ok_or_else(|| {
+                            format!(
+                                "std.collection_count hop {hop_index} missing parent column {parent_index}"
+                            )
+                        })?;
+                        parents.push(parent.to_string());
+                    }
+                    if hop_index > 0
+                        && (parents.len() != members.len() || parents.is_empty())
+                    {
+                        return Err(format!(
+                            "std.collection_count hop {hop_index} has mismatched parent/member join columns"
+                        ));
+                    }
+                    hops.push(CountHop {
+                        relation,
+                        alias,
+                        members,
+                        parents,
+                    });
+                }
+                let root = &hops[0];
+                if root.members.len() != op.operands.len() {
+                    return Err(format!(
+                        "std.collection_count expects {} root parent keys, got {}",
+                        root.members.len(),
+                        op.operands.len()
+                    ));
+                }
+                let mut from = format!(
+                    "{} AS {}",
+                    render_relation_name(&root.relation, dialect),
+                    ident(&root.alias, dialect)
+                );
+                for hop_index in 1..hops.len() {
+                    let hop = &hops[hop_index];
+                    let previous = &hops[hop_index - 1];
+                    let mut on_conditions = Vec::with_capacity(hop.members.len());
+                    for (parent_column, member_column) in
+                        hop.parents.iter().zip(&hop.members)
+                    {
+                        on_conditions.push(format!(
+                            "{}.{} = {}.{}",
+                            ident(&previous.alias, dialect),
+                            ident(parent_column, dialect),
+                            ident(&hop.alias, dialect),
+                            ident(member_column, dialect)
+                        ));
+                    }
+                    from.push_str(&format!(
+                        " JOIN {} AS {} ON {}",
+                        render_relation_name(&hop.relation, dialect),
+                        ident(&hop.alias, dialect),
+                        on_conditions.join(" AND ")
+                    ));
+                }
+                let mut conditions = Vec::with_capacity(root.members.len());
+                for (index, member_column) in root.members.iter().enumerate() {
+                    let parent = render_expr(module, op.operands[index], dialect)?;
+                    conditions.push(format!(
+                        "{}.{} = {}",
+                        ident(&root.alias, dialect),
+                        ident(member_column, dialect),
+                        parent
+                    ));
+                }
+                return Ok(format!(
+                    "(SELECT COUNT(*) FROM {} WHERE {})",
+                    from,
+                    conditions.join(" AND ")
+                ));
+            }
             let relation = attr_str(op, "relation")
                 .ok_or_else(|| "std.collection_count missing relation".to_string())?;
             let alias = attr_str(op, "alias")

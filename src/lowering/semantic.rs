@@ -18,8 +18,8 @@ use dendro_ir::meta::TableName;
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::semantic::{
     decide_inner_join_swap, parse_json_path, resolve_policy_rls_lane, FieldMaskApplication,
-    FieldMaskDef, PolicyDef, PolicyEffect, ResolvedCompositeMember, ResolvedSemanticRelation,
-    ResolvedSemanticStatistics, RlsLane, SemanticObjectKind,
+    FieldMaskDef, PolicyDef, PolicyEffect, ResolvedCollectionHop, ResolvedCompositeMember,
+    ResolvedSemanticRelation, ResolvedSemanticStatistics, RlsLane, SemanticObjectKind,
 };
 use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueDef, ValueId};
 use serde_json::Value;
@@ -147,6 +147,12 @@ impl ResolvedScan {
                         format!("semantic.field.{index}.join_kind"),
                         Attr::Str(join.kind.as_str().to_string()),
                     );
+                    if let Some(parent) = &join.parent {
+                        attrs.insert(
+                            format!("semantic.field.{index}.join_parent"),
+                            Attr::Str(parent.clone()),
+                        );
+                    }
                     attrs.insert(
                         format!("semantic.field.{index}.join_len"),
                         Attr::Int(join.on.len() as i64),
@@ -161,6 +167,14 @@ impl ResolvedScan {
                             Attr::Str(pair.right.clone()),
                         );
                     }
+                }
+                if !column.join_chain.is_empty() {
+                    attrs.insert(
+                        format!("semantic.field.{index}.join_chain"),
+                        Attr::Str(
+                            serde_json::to_string(&column.join_chain).unwrap_or_default(),
+                        ),
+                    );
                 }
                 if !column.type_name.is_empty() {
                     attrs.insert(
@@ -229,6 +243,78 @@ impl ResolvedScan {
                         format!("semantic.collection.{index}.parent.{parent_index}"),
                         Attr::Str(field_ref.clone()),
                     );
+                }
+                attrs.insert(
+                    format!("semantic.collection.{index}.parent_columns_len"),
+                    Attr::Int(collection.parent_columns.len() as i64),
+                );
+                for (parent_index, column) in collection.parent_columns.iter().enumerate() {
+                    attrs.insert(
+                        format!(
+                            "semantic.collection.{index}.parent_column.{parent_index}"
+                        ),
+                        Attr::Str(column.clone()),
+                    );
+                }
+                let synthesized_hop;
+                let hops: Vec<&ResolvedCollectionHop> = if collection.hops.is_empty() {
+                    synthesized_hop = ResolvedCollectionHop {
+                        collection: collection.name.clone(),
+                        member_entity: collection.member_entity.clone(),
+                        binding_id: collection.binding_id.clone(),
+                        physical_relation: collection.physical_relation.clone(),
+                        member_columns: collection.member_columns.clone(),
+                        parent_fields: collection.parent_fields.clone(),
+                        parent_columns: collection.parent_columns.clone(),
+                    };
+                    vec![&synthesized_hop]
+                } else {
+                    collection.hops.iter().collect()
+                };
+                attrs.insert(
+                    format!("semantic.collection.{index}.hop_len"),
+                    Attr::Int(hops.len() as i64),
+                );
+                for (hop_index, hop) in hops.iter().enumerate() {
+                    let base = format!("semantic.collection.{index}.hop.{hop_index}");
+                    attrs.insert(
+                        format!("{base}.collection"),
+                        Attr::Str(hop.collection.clone()),
+                    );
+                    attrs.insert(
+                        format!("{base}.relation"),
+                        Attr::Str(physical_relation_string(&hop.physical_relation)),
+                    );
+                    attrs.insert(
+                        format!("{base}.member_len"),
+                        Attr::Int(hop.member_columns.len() as i64),
+                    );
+                    for (member_index, column) in hop.member_columns.iter().enumerate() {
+                        attrs.insert(
+                            format!("{base}.member.{member_index}"),
+                            Attr::Str(column.clone()),
+                        );
+                    }
+                    attrs.insert(
+                        format!("{base}.parent_len"),
+                        Attr::Int(hop.parent_fields.len() as i64),
+                    );
+                    for (parent_index, field_ref) in hop.parent_fields.iter().enumerate() {
+                        attrs.insert(
+                            format!("{base}.parent.{parent_index}"),
+                            Attr::Str(field_ref.clone()),
+                        );
+                    }
+                    attrs.insert(
+                        format!("{base}.parent_columns_len"),
+                        Attr::Int(hop.parent_columns.len() as i64),
+                    );
+                    for (parent_index, column) in hop.parent_columns.iter().enumerate() {
+                        attrs.insert(
+                            format!("{base}.parent_column.{parent_index}"),
+                            Attr::Str(column.clone()),
+                        );
+                    }
                 }
             }
             attrs.insert(
@@ -437,9 +523,33 @@ struct SemanticJoinPair {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SemanticColumnJoin {
     join_id: String,
+    parent: Option<String>,
     relation: String,
     kind: String,
     on: Vec<SemanticJoinPair>,
+}
+
+fn semantic_join_from_resolved(
+    join: &dendro_ir::semantic::ResolvedColumnJoin,
+) -> SemanticColumnJoin {
+    let relation = match &join.relation.schema {
+        Some(schema) if !schema.is_empty() => format!("{schema}.{}", join.relation.name),
+        _ => join.relation.name.clone(),
+    };
+    SemanticColumnJoin {
+        join_id: join.join_id.clone(),
+        parent: join.parent.clone(),
+        relation,
+        kind: join.kind.as_str().to_string(),
+        on: join
+            .on
+            .iter()
+            .map(|pair| SemanticJoinPair {
+                left: pair.left.clone(),
+                right: pair.right.clone(),
+            })
+            .collect(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -450,10 +560,20 @@ struct SemanticFieldMap {
     expr: Option<Value>,
     json_path: Option<String>,
     join: Option<SemanticColumnJoin>,
+    join_chain: Vec<SemanticColumnJoin>,
     members: BTreeMap<String, ResolvedCompositeMember>,
     type_name: Option<String>,
     sensitive: bool,
     writable: bool,
+}
+
+#[derive(Debug, Clone)]
+struct SemanticCollectionHopMap {
+    collection: String,
+    relation: String,
+    member_columns: Vec<String>,
+    parent_fields: Vec<String>,
+    parent_columns: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -462,6 +582,7 @@ struct SemanticCollectionMap {
     relation: String,
     member_columns: Vec<String>,
     parent_fields: Vec<String>,
+    hops: Vec<SemanticCollectionHopMap>,
 }
 
 #[derive(Debug, Clone)]
@@ -611,6 +732,11 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                     }
                     Some(SemanticColumnJoin {
                         join_id: join_id.to_string(),
+                        parent: attr_str(
+                            op,
+                            &format!("semantic.field.{index}.join_parent"),
+                        )
+                        .map(str::to_string),
                         relation,
                         kind,
                         on,
@@ -627,6 +753,22 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                     })?,
                     None => BTreeMap::new(),
                 };
+            let join_chain: Vec<SemanticColumnJoin> =
+                match attr_str(op, &format!("semantic.field.{index}.join_chain")) {
+                    Some(text) => {
+                        let resolved: Vec<dendro_ir::semantic::ResolvedColumnJoin> =
+                            serde_json::from_str(text).map_err(|error| {
+                                format!(
+                                    "malformed semantic join chain metadata for field `{field_id}`: {error}"
+                                )
+                            })?;
+                        resolved
+                            .iter()
+                            .map(semantic_join_from_resolved)
+                            .collect()
+                    }
+                    None => Vec::new(),
+                };
             fields.push(SemanticFieldMap {
                 names,
                 field_id: field_id.to_string(),
@@ -636,6 +778,7 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 json_path: attr_str(op, &format!("semantic.field.{index}.json_path"))
                     .map(str::to_string),
                 join,
+                join_chain,
                 members,
                 type_name: attr_str(op, &format!("semantic.field.{index}.type"))
                     .map(str::to_string),
@@ -699,11 +842,113 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 };
                 parent_fields.push(field_ref.to_string());
             }
+            let parent_columns_len =
+                attr_int(op, &format!("semantic.collection.{index}.parent_columns_len"))
+                    .unwrap_or(0)
+                    .max(0) as usize;
+            let mut legacy_parent_columns = Vec::with_capacity(parent_columns_len);
+            for parent_index in 0..parent_columns_len {
+                let Some(column) = attr_str(
+                    op,
+                    &format!("semantic.collection.{index}.parent_column.{parent_index}"),
+                ) else {
+                    return Err(format!(
+                        "malformed semantic collection `{name}`: missing parent column {parent_index}"
+                    ));
+                };
+                legacy_parent_columns.push(column.to_string());
+            }
+            let hop_len = attr_int(op, &format!("semantic.collection.{index}.hop_len"))
+                .unwrap_or(0)
+                .max(0) as usize;
+            let mut hops = Vec::with_capacity(hop_len);
+            if hop_len == 0 {
+                hops.push(SemanticCollectionHopMap {
+                    collection: name.to_string(),
+                    relation: relation.to_string(),
+                    member_columns: member_columns.clone(),
+                    parent_fields: parent_fields.clone(),
+                    parent_columns: legacy_parent_columns,
+                });
+            } else {
+                for hop_index in 0..hop_len {
+                    let base = format!("semantic.collection.{index}.hop.{hop_index}");
+                    let hop_collection = attr_str(op, &format!("{base}.collection"))
+                        .unwrap_or(name)
+                        .to_string();
+                    let hop_relation = attr_str(op, &format!("{base}.relation"))
+                        .ok_or_else(|| {
+                            format!(
+                                "malformed semantic collection `{name}` hop {hop_index}: missing relation"
+                            )
+                        })?
+                        .to_string();
+                    let hop_member_len = attr_int(op, &format!("{base}.member_len"))
+                        .unwrap_or(0)
+                        .max(0) as usize;
+                    let mut hop_member_columns = Vec::with_capacity(hop_member_len);
+                    for member_index in 0..hop_member_len {
+                        let Some(column) =
+                            attr_str(op, &format!("{base}.member.{member_index}"))
+                        else {
+                            return Err(format!(
+                                "malformed semantic collection `{name}` hop {hop_index}: missing member column {member_index}"
+                            ));
+                        };
+                        hop_member_columns.push(column.to_string());
+                    }
+                    let hop_parent_len = attr_int(op, &format!("{base}.parent_len"))
+                        .unwrap_or(0)
+                        .max(0) as usize;
+                    let mut hop_parent_fields = Vec::with_capacity(hop_parent_len);
+                    for parent_index in 0..hop_parent_len {
+                        let Some(field_ref) =
+                            attr_str(op, &format!("{base}.parent.{parent_index}"))
+                        else {
+                            return Err(format!(
+                                "malformed semantic collection `{name}` hop {hop_index}: missing parent field {parent_index}"
+                            ));
+                        };
+                        hop_parent_fields.push(field_ref.to_string());
+                    }
+                    let hop_parent_columns_len =
+                        attr_int(op, &format!("{base}.parent_columns_len"))
+                            .unwrap_or(0)
+                            .max(0) as usize;
+                    let mut hop_parent_columns = Vec::with_capacity(hop_parent_columns_len);
+                    for parent_index in 0..hop_parent_columns_len {
+                        let Some(column) =
+                            attr_str(op, &format!("{base}.parent_column.{parent_index}"))
+                        else {
+                            return Err(format!(
+                                "malformed semantic collection `{name}` hop {hop_index}: missing parent column {parent_index}"
+                            ));
+                        };
+                        hop_parent_columns.push(column.to_string());
+                    }
+                    if hop_member_columns.is_empty()
+                        || hop_member_columns.len() != hop_parent_fields.len()
+                        || hop_member_columns.len() != hop_parent_columns.len()
+                    {
+                        return Err(format!(
+                            "malformed semantic collection `{name}` hop {hop_index}: mismatched join columns"
+                        ));
+                    }
+                    hops.push(SemanticCollectionHopMap {
+                        collection: hop_collection,
+                        relation: hop_relation,
+                        member_columns: hop_member_columns,
+                        parent_fields: hop_parent_fields,
+                        parent_columns: hop_parent_columns,
+                    });
+                }
+            }
             collections.push(SemanticCollectionMap {
                 name: name.to_string(),
                 relation: relation.to_string(),
                 member_columns,
                 parent_fields,
+                hops,
             });
         }
         let mut policies = Vec::new();
@@ -743,28 +988,7 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
         ) -> Result<(), String> {
             for member in members.values() {
                 if let Some(join) = &member.join {
-                    let relation = match &join.relation.schema {
-                        Some(schema) if !schema.is_empty() => {
-                            format!("{schema}.{}", join.relation.name)
-                        }
-                        _ => join.relation.name.clone(),
-                    };
-                    register_join_def(
-                        join_defs,
-                        SemanticColumnJoin {
-                            join_id: join.join_id.clone(),
-                            relation,
-                            kind: join.kind.as_str().to_string(),
-                            on: join
-                                .on
-                                .iter()
-                                .map(|pair| SemanticJoinPair {
-                                    left: pair.left.clone(),
-                                    right: pair.right.clone(),
-                                })
-                                .collect(),
-                        },
-                    )?;
+                    register_join_def(join_defs, semantic_join_from_resolved(join))?;
                 }
                 register_member_joins(join_defs, &member.members)?;
             }
@@ -772,6 +996,9 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
         }
         for field in &fields {
             if let Some(join) = &field.join {
+                register_join_def(&mut join_defs, join.clone())?;
+            }
+            for join in &field.join_chain {
                 register_join_def(&mut join_defs, join.clone())?;
             }
             register_member_joins(&mut join_defs, &field.members)?;
@@ -1656,10 +1883,22 @@ fn lower_semantic_expr_value(
                     "semantic collection `{reference}` has malformed join columns"
                 ));
             }
-            let mut keys = Vec::with_capacity(collection.parent_fields.len());
+            let hops: Vec<SemanticCollectionHopMap> = if collection.hops.is_empty() {
+                vec![SemanticCollectionHopMap {
+                    collection: collection.name.clone(),
+                    relation: collection.relation.clone(),
+                    member_columns: collection.member_columns.clone(),
+                    parent_fields: collection.parent_fields.clone(),
+                    parent_columns: Vec::new(),
+                }]
+            } else {
+                collection.hops.clone()
+            };
+            let root_parent_fields = hops[0].parent_fields.clone();
+            let mut keys = Vec::with_capacity(root_parent_fields.len());
             let mut key_scan = scan.clone();
             key_scan.bypass_field_access = true;
-            for parent_ref in &collection.parent_fields {
+            for parent_ref in &root_parent_fields {
                 keys.push(lower_semantic_field_value(
                     module, block, &key_scan, input, parent_ref, visiting,
                 )?);
@@ -1679,6 +1918,58 @@ fn lower_semantic_expr_value(
             for (index, column) in collection.member_columns.iter().enumerate() {
                 put_str(&mut attrs, &format!("member.{index}"), column);
             }
+            if hops.len() > 1 {
+                put_len(&mut attrs, "hop_len", hops.len());
+                let mut aliases = Vec::with_capacity(hops.len());
+                for (hop_index, hop) in hops.iter().enumerate() {
+                    let mut hop_alias = format!("__dendro_coll_{collection_index}_{hop_index}");
+                    while scan
+                        .qualifiers
+                        .iter()
+                        .any(|qualifier| qualifier.eq_ignore_ascii_case(&hop_alias))
+                        || aliases
+                            .iter()
+                            .any(|existing: &String| existing.eq_ignore_ascii_case(&hop_alias))
+                    {
+                        hop_alias.push('_');
+                    }
+                    aliases.push(hop_alias.clone());
+                    let base = format!("hop.{hop_index}");
+                    put_str(
+                        &mut attrs,
+                        &format!("{base}.collection"),
+                        &hop.collection,
+                    );
+                    put_str(&mut attrs, &format!("{base}.relation"), &hop.relation);
+                    put_str(&mut attrs, &format!("{base}.alias"), &hop_alias);
+                    put_len(
+                        &mut attrs,
+                        &format!("{base}.member_len"),
+                        hop.member_columns.len(),
+                    );
+                    for (member_index, column) in hop.member_columns.iter().enumerate() {
+                        put_str(
+                            &mut attrs,
+                            &format!("{base}.member.{member_index}"),
+                            column,
+                        );
+                    }
+                    if hop_index > 0 {
+                        put_len(
+                            &mut attrs,
+                            &format!("{base}.parent_len"),
+                            hop.parent_columns.len(),
+                        );
+                        for (parent_index, column) in hop.parent_columns.iter().enumerate() {
+                            put_str(
+                                &mut attrs,
+                                &format!("{base}.parent.{parent_index}"),
+                                column,
+                            );
+                        }
+                    }
+                }
+            }
             Ok(add_semantic_expr_op(
                 module,
                 block,
@@ -1688,6 +1979,7 @@ fn lower_semantic_expr_value(
                 expr_type(false),
             ))
         }
+
         "collection" => Err(
             "unsupported semantic expression op `collection`: collection is only valid as count input"
                 .to_string(),
@@ -1975,7 +2267,12 @@ fn walk_required_expr(
                         .iter()
                         .find(|collection| collection.name.eq_ignore_ascii_case(reference))
                     {
-                        for parent_ref in &collection.parent_fields {
+                        let parent_fields = collection
+                            .hops
+                            .first()
+                            .map(|hop| hop.parent_fields.as_slice())
+                            .unwrap_or(&collection.parent_fields);
+                        for parent_ref in parent_fields {
                             let field_name = parent_ref
                                 .rsplit_once('#')
                                 .map(|(_, field)| field)
@@ -2028,6 +2325,9 @@ fn collect_required_joins(
         return Ok(());
     }
     if let Some(join) = &field.join {
+        out.insert(join.join_id.clone());
+    }
+    for join in &field.join_chain {
         out.insert(join.join_id.clone());
     }
     collect_member_join_ids(&field.members, out);
@@ -2239,6 +2539,66 @@ fn build_policy_row_filter_action(
     Ok(combined)
 }
 
+fn order_required_joins(
+    scan: &SemanticScanMap,
+    required: &BTreeSet<String>,
+) -> Result<Vec<String>, String> {
+    let mut needed = required.clone();
+    loop {
+        let mut changed = false;
+        let current: Vec<String> = needed.iter().cloned().collect();
+        for id in current {
+            let Some(definition) = scan.join_defs.get(&id) else {
+                return Err(format!("semantic join `{id}` is not defined on scan"));
+            };
+            if let Some(parent) = &definition.parent {
+                if !scan.join_defs.contains_key(parent) {
+                    return Err(format!(
+                        "semantic join `{id}` references unknown parent join `{parent}`"
+                    ));
+                }
+                if needed.insert(parent.clone()) {
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut remaining = needed;
+    let mut ordered = Vec::new();
+    let mut inserted = BTreeSet::new();
+    while !remaining.is_empty() {
+        let mut ready: Vec<String> = remaining
+            .iter()
+            .filter(|id| {
+                scan.join_defs
+                    .get(*id)
+                    .map(|definition| {
+                        definition
+                            .parent
+                            .as_ref()
+                            .map_or(true, |parent| inserted.contains(parent))
+                    })
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        ready.sort();
+        let Some(id) = ready.into_iter().next() else {
+            return Err(format!(
+                "semantic join parent cycle among: {}",
+                remaining.iter().cloned().collect::<Vec<_>>().join(", ")
+            ));
+        };
+        remaining.remove(&id);
+        inserted.insert(id.clone());
+        ordered.push(id);
+    }
+    Ok(ordered)
+}
+
 fn insert_semantic_joins(
     module: &mut Module,
     scans: &mut [SemanticScanMap],
@@ -2311,7 +2671,7 @@ fn insert_semantic_joins(
     }
     let mut join_counter = 0usize;
     for scan_index in 0..scans.len() {
-        let join_ids: Vec<String> = required[scan_index].iter().cloned().collect();
+        let join_ids = order_required_joins(&scans[scan_index], &required[scan_index])?;
         if scans[scan_index].dml_target && !join_ids.is_empty() {
             return Err(
                 "semantic DML cannot reference joined/extension-table fields in this minimal lowering"
@@ -2345,7 +2705,7 @@ fn insert_semantic_joins(
         let before = module.blocks[block_index].ops.len();
         let prefix = scans[scan_index].field_prefix.clone();
         let mut current_relation = scan_value;
-        let mut join_aliases = BTreeMap::new();
+        let mut join_aliases: BTreeMap<String, String> = BTreeMap::new();
         for join_id in join_ids {
             let join_def = scans[scan_index]
                 .join_defs
@@ -2371,10 +2731,26 @@ fn insert_semantic_joins(
                 Vec::new(),
             );
             let joined_value = results.remove(0);
+            let left_prefix = match &join_def.parent {
+                Some(parent_id) => {
+                    let parent_alias = join_aliases.get(parent_id).ok_or_else(|| {
+                        format!(
+                            "semantic join `{join_id}` parent `{parent_id}` was not resolved before child"
+                        )
+                    })?;
+                    vec![parent_alias.clone()]
+                }
+                None => prefix.clone(),
+            };
             let mut condition: Option<ValueId> = None;
             for pair in &join_def.on {
-                let left =
-                    build_join_field_op(module, block, current_relation, &prefix, &pair.left)?;
+                let left = build_join_field_op(
+                    module,
+                    block,
+                    current_relation,
+                    &left_prefix,
+                    &pair.left,
+                )?;
                 let right = build_join_field_op(
                     module,
                     block,

@@ -240,6 +240,8 @@ pub(crate) struct RawBindingJoinPair {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawBindingJoin {
     pub id: String,
+    #[serde(default, alias = "from")]
+    pub parent: Option<String>,
     pub relation: String,
     pub kind: Option<String>,
     #[serde(default)]
