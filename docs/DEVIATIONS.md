@@ -1339,6 +1339,25 @@
     CLI 测试、`spec/materialization-projection.allium` 与
     `tests/spec_materialization_projection.rs`，更新 `SEMANTIC-YAML-SPEC.md
     §10.21/§11`、`README.md` 与 IR 设计文档。
+  - Meta schema 升级执行器与并发激活 CAS：`META_SCHEMA_VERSION` 升至 2，新增
+    `dendro_semantic_meta_schema` 版本注册表 DDL 与 `meta_schema_version_statement`；
+    `ensure_schema` 仅在全新数据库（快照表缺失）写入当前版本行，legacy v1 不隐式
+    升级；新增 `dendro-semantic/src/meta_schema.rs`：`check_meta_schema_compatibility`
+    拒绝降级/未来/不支持路径，`plan_meta_schema_upgrade` 生成确定性 steps/statements
+    与 canonical SHA-256 `plan_hash`，`validate_meta_schema_data` 校验全部快照文档/
+    重算 hash/active 指针一致性，`SqlMetaStore::upgrade_meta_schema(_to_current)` 在
+    `SemanticTransaction` 中执行 preflight/迁移/postflight 与幂等 replay，失败
+    rollback；`meta_store` 新增 `ActivationCasExpectation { any, none, epoch }`、
+    `ActivationRetryOptions`/`ActivationOutcome`、`activate_snapshot_cas`/
+    `activate_snapshot_with_migration_cas`（条件 UPDATE 检查 affected rows、首次激活
+    plain INSERT、冲突 `semantic_activation_conflict` 回滚、目标已激活 replay 幂等）、
+    `activate_snapshot_idempotent` 有界冲突重试、`activate_snapshot(_with_migration)`
+    封装；`sync_snapshot`/`sync_snapshot_with_migration` 在 executor 支持事务时经
+    事务+CAS 原子发布激活（否则回退 legacy 路径）。`SemanticTransaction` 实现
+    `SemanticSqlExecutor` 供事务内复用查询/执行。新增
+    `dendro-semantic/tests/meta_schema.rs`、`spec/meta-schema-upgrade.allium` 与
+    `tests/spec_meta_schema_upgrade.rs`，更新 `SEMANTIC-YAML-SPEC.md §10.22` 与
+    `README.md`。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

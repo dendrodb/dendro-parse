@@ -240,7 +240,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   （`SemanticMaterializationPlan` + `render_materialization_sql` + 显式事务
   `execute_materialization_sql` + JSON/CSV 原子文件导出/幂等重放/备份回滚
   `execute_file_export`/`rollback_file_export`，字段/行策略、脱敏与快照版本标记，
-  以及诊断用 `materialize-plan`/`export-plan` CLI），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
+  以及诊断用 `materialize-plan`/`export-plan` CLI），数据库 meta schema 版本升级与
+  并发激活 CAS（`META_SCHEMA_VERSION = 2`、`MetaSchemaUpgradePlan`/显式事务升级
+  executor/迁移前后快照与 active 数据兼容门禁、`ActivationCasExpectation` 条件更新
+  CAS、幂等 replay 与有界 conflict 重试），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
   结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
   发布），
   Extension 生命周期支持 `lifecycle: active|deprecated|tombstoned`（扩展级与字段级）、

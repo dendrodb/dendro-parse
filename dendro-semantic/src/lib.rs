@@ -28,6 +28,7 @@ mod expr;
 pub mod index_hints;
 pub mod masking;
 pub mod materialization;
+pub mod meta_schema;
 pub mod meta_store;
 pub mod migration;
 pub mod migration_batch;
@@ -68,10 +69,18 @@ pub use materialization::{
     MaterializationRollbackReceipt,
 };
 pub use error::{SemanticError, SemanticResult};
+pub use meta_schema::{
+    check_meta_schema_compatibility, plan_meta_schema_upgrade, validate_meta_schema_data,
+    MetaSchemaCompatibilityReport, MetaSchemaDataReport, MetaSchemaUpgradePlan,
+    MetaSchemaUpgradeReceipt, MetaSchemaUpgradeStep,
+};
 pub use meta_store::{
-    activation_statement, build_publish_plan, ensure_schema_statements, parse_snapshot_document,
-    ActiveSnapshotRecord, MetaPublishPlan, MetaSqlStatement, SemanticSqlExecutor, SqlMetaStore,
-    SqlParam, SqlRows, META_SCHEMA_VERSION,
+    activation_cas_update_statement, activation_insert_statement, activation_statement,
+    build_publish_plan, ensure_schema_statements, meta_schema_table_statement,
+    meta_schema_version_statement, parse_snapshot_document, ActivationCasExpectation,
+    ActivationOutcome, ActivationRetryOptions, ActiveSnapshotRecord, MetaPublishPlan,
+    MetaSqlStatement, SemanticSqlExecutor, SqlMetaStore, SqlParam, SqlRows, META_SCHEMA_VERSION,
+    TABLE_META_SCHEMA,
 };
 pub use migration::{
     execute_migration, validate_migration_receipt, MigrationAction, MigrationActionKind,

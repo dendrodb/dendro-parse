@@ -129,6 +129,16 @@ impl<E: SemanticSqlExecutor> Drop for SemanticTransaction<'_, E> {
     }
 }
 
+impl<E: SemanticSqlExecutor> SemanticSqlExecutor for SemanticTransaction<'_, E> {
+    fn execute(&mut self, sql: &str, params: &[SqlParam]) -> SemanticResult<u64> {
+        SemanticTransaction::execute(self, sql, params)
+    }
+
+    fn query(&mut self, sql: &str, params: &[SqlParam]) -> SemanticResult<SqlRows> {
+        SemanticTransaction::query(self, sql, params)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct PersistedVersions {
     versions: Vec<PinnedRecordVersion>,

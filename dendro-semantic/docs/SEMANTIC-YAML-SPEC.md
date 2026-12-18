@@ -1827,6 +1827,52 @@ FROM <semantic-object> [AS <alias>]
   fail-closed）、`tests/cli.rs`（materialize-plan/export-plan 诊断输出）、Allium
   `spec/materialization-projection.allium` 与 `tests/spec_materialization_projection.rs`。
 
+### 10.22 Meta schema 版本升级与并发激活 CAS
+
+- **版本与注册表**：`META_SCHEMA_VERSION = 2`（v1 为原始基线，无版本表；v2 新增
+  `dendro_semantic_meta_schema`：`id BIGINT PRIMARY KEY, schema_version BIGINT,
+  updated_at VARCHAR(64)`）。`ensure_schema_statements()` 包含该表
+  `CREATE TABLE IF NOT EXISTS` 以及原有全部元数据表；`SqlMetaStore::ensure_schema`
+  仅在检测到全新数据库（快照表缺失）时写入当前版本行，已存在的 legacy v1 数据库
+  不会被隐式升级/标记版本，必须显式调用升级执行器。
+- **升级计划与兼容校验**：`check_meta_schema_compatibility(from, to) ->
+  MetaSchemaCompatibilityReport` 拒绝 0 版本、未来版本（`to > META_SCHEMA_VERSION`）、
+  降级（`from > to`）与无支持的升级路径，记录 checks/issues；`plan_meta_schema_upgrade
+  (dialect, from, to, applied_at) -> MetaSchemaUpgradePlan` 生成确定性 steps/
+  statements（`1 -> 2` 创建版本表并写入版本行，含方言 upsert SQL 与参数；
+  `applied_at` 非空），`plan_hash` 为 canonical SHA-256；`from == to` 生成空 steps
+  no-op 计划。`validate_meta_schema_data` 读取全部快照与 active 指针：快照文档必须可
+  解析、`snapshot_id`/`scope`/`content_hash` 与行一致且重算内容 hash 一致，active 指针
+  必须引用同 scope 的已存快照且 `epoch >= 1`，作为迁移前/后数据兼容门禁。
+- **升级执行器**：`SqlMetaStore::upgrade_meta_schema(executor, target_version,
+  applied_at)` / `upgrade_meta_schema_to_current` 在 `SemanticTransaction` 内读取当前
+  版本（缺失版本表/行视为 legacy v1）、校验兼容与 preflight 数据、执行计划语句并
+  校验版本行与 postflight 数据（快照/active scope 计数保持不变）；任一步失败
+  rollback 且 `semantic_meta_schema` fail-closed；重复执行同目标版本返回
+  `MetaSchemaUpgradeReceipt { applied: false, replayed: true, statements_executed: 0 }`；
+  `meta_schema_version` 对缺失版本表返回 `None`，升级/同步/激活绝不隐式升级版本。
+- **并发激活 CAS**：`ActivationCasExpectation = any|none|epoch(i64)`；
+  `SqlMetaStore::activate_snapshot_cas` / `activate_snapshot_with_migration_cas` 在显式
+  事务内加载目标快照、当前 active 与 active snapshot，先检测目标已激活的幂等 replay
+  （`replayed=true`、不改 epoch），再校验 expectation/兼容性/迁移 receipt；已有 active
+  时执行 `UPDATE ... SET snapshot_id=?, epoch=?, activated_at=? WHERE scope=? AND
+  epoch=?` 并检查 affected rows == 1，无 active 时使用 plain INSERT（竞争写入
+  fail-closed），任何并发竞争以 `semantic_activation_conflict` 回滚且不改变指针；
+  成功后 epoch = previous + 1（首次为 1）返回 `ActivationOutcome { activated,
+  replayed, previous_epoch, epoch, attempts, ... }`。
+- **幂等重试与 sync 集成**：
+  `activate_snapshot_idempotent(..., ActivationRetryOptions { max_attempts })` 对
+  conflict 做有界重试（`max_attempts >= 1`），重试期间若目标已被并发激活则返回
+  `replayed=true`，耗尽仍冲突 fail-closed；`sync_snapshot`/`sync_snapshot_with_migration`
+  在 executor 支持事务时经事务 + CAS（`Any`）原子发布并激活，失败 rollback；不支持
+  事务的旧 executor 回退 legacy 路径保持兼容；`activate_snapshot`/
+  `activate_snapshot_with_migration` 为 CAS API 封装。
+- 测试：`dendro-semantic/tests/meta_schema.rs`（版本/计划/hash/兼容报告、fresh
+  ensure_schema 标记 v2 与 legacy 不隐式升级、显式升级/重放/损坏数据 preflight/
+  dangling active/失败 rollback/future 版本、CAS expectation/replay/冲突回滚/并发重试
+  恢复/幂等重放、事务 sync 兼容性与迁移 receipt 授权）、Allium
+  `spec/meta-schema-upgrade.allium` 与 `tests/spec_meta_schema_upgrade.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：

@@ -15,9 +15,14 @@ use dendro_ir::semantic::{
 use serde_json::Value;
 
 use crate::error::{SemanticError, SemanticResult};
+use crate::transaction::SemanticTransaction;
 
-pub const META_SCHEMA_VERSION: u32 = 1;
+/// Current semantic meta-schema version.  Version 1 is the original baseline
+/// (no meta-version table); version 2 adds `dendro_semantic_meta_schema` and
+/// explicit activation CAS semantics.
+pub const META_SCHEMA_VERSION: u32 = 2;
 
+pub const TABLE_META_SCHEMA: &str = "dendro_semantic_meta_schema";
 pub const TABLE_SNAPSHOT: &str = "dendro_semantic_snapshot";
 pub const TABLE_ACTIVE: &str = "dendro_semantic_active";
 pub const TABLE_ENTITY: &str = "dendro_semantic_entity";
@@ -37,7 +42,7 @@ pub const TABLE_ACTION: &str = "dendro_semantic_action";
 
 /// SQL parameter carried by [`MetaSqlStatement`].  Drivers adapt this to their
 /// native bind values; SQL text never interpolates user values.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SqlParam {
     Null,
     Text(String),
@@ -117,13 +122,13 @@ pub trait SemanticSqlExecutor {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MetaSqlStatement {
     pub sql: String,
     pub params: Vec<SqlParam>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MetaPublishPlan {
     pub snapshot_id: String,
     pub content_hash: String,
@@ -142,6 +147,23 @@ fn stmt(sql: impl Into<String>, params: Vec<SqlParam>) -> MetaSqlStatement {
         sql: sql.into(),
         params,
     }
+}
+
+fn activation_err(message: impl Into<String>) -> SemanticError {
+    SemanticError::new("semantic_activation", message)
+}
+
+fn activation_conflict_err(message: impl Into<String>) -> SemanticError {
+    SemanticError::new("semantic_activation_conflict", message)
+}
+
+pub(crate) fn is_missing_table_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("no such table")
+        || lower.contains("does not exist")
+        || lower.contains("doesn't exist")
+        || lower.contains("unknown table")
+        || lower.contains("not found")
 }
 
 fn text(value: impl Into<String>) -> SqlParam {
@@ -178,10 +200,27 @@ fn create_statement(name: &str, columns: &[&str]) -> String {
     )
 }
 
+/// DDL statement for the meta-schema version registry table.
+pub fn meta_schema_table_statement() -> MetaSqlStatement {
+    stmt(
+        create_statement(
+            TABLE_META_SCHEMA,
+            &[
+                "id BIGINT NOT NULL",
+                "schema_version BIGINT NOT NULL",
+                "updated_at VARCHAR(64) NOT NULL",
+                "PRIMARY KEY (id)",
+            ],
+        ),
+        Vec::new(),
+    )
+}
+
 /// DDL for the versioned semantic meta schema.  Statements are idempotent and
 /// deliberately dialect-neutral ANSI-ish SQL (works across PG/MySQL/SQLite/
 /// DuckDB without type-specific JSON/boolean constructs).
 pub fn ensure_schema_statements() -> Vec<MetaSqlStatement> {
+    let mut statements = vec![meta_schema_table_statement()];
     let ddl = vec![
         create_statement(
             TABLE_SNAPSHOT,
@@ -378,7 +417,8 @@ pub fn ensure_schema_statements() -> Vec<MetaSqlStatement> {
             ],
         ),
     ];
-    ddl.into_iter().map(|sql| stmt(sql, Vec::new())).collect()
+    statements.extend(ddl.into_iter().map(|sql| stmt(sql, Vec::new())));
+    statements
 }
 
 fn dialect_name(dialect: Option<Dialect>) -> SqlParam {
@@ -751,6 +791,85 @@ fn insert_action(
     Ok(())
 }
 
+/// Upsert the singleton meta-schema version row.
+pub fn meta_schema_version_statement(
+    dialect: Dialect,
+    version: u32,
+    updated_at: &str,
+) -> MetaSqlStatement {
+    let p1 = placeholder(dialect, 1);
+    let p2 = placeholder(dialect, 2);
+    let sql = match dialect {
+        Dialect::Mysql => format!(
+            "INSERT INTO {TABLE_META_SCHEMA} (id, schema_version, updated_at) VALUES (1, {p1}, {p2}) ON DUPLICATE KEY UPDATE schema_version = VALUES(schema_version), updated_at = VALUES(updated_at)"
+        ),
+        _ => format!(
+            "INSERT INTO {TABLE_META_SCHEMA} (id, schema_version, updated_at) VALUES (1, {p1}, {p2}) ON CONFLICT (id) DO UPDATE SET schema_version = excluded.schema_version, updated_at = excluded.updated_at"
+        ),
+    };
+    stmt(
+        sql,
+        vec![
+            SqlParam::Int(i64::from(version)),
+            text(updated_at),
+        ],
+    )
+}
+
+/// Plain insert used for first activation so concurrent activation racing on
+/// an empty scope fails closed instead of silently overwriting.
+pub fn activation_insert_statement(
+    dialect: Dialect,
+    scope: &str,
+    snapshot_id: &str,
+    epoch: i64,
+    activated_at: &str,
+) -> MetaSqlStatement {
+    let p1 = placeholder(dialect, 1);
+    let p2 = placeholder(dialect, 2);
+    let p3 = placeholder(dialect, 3);
+    let p4 = placeholder(dialect, 4);
+    stmt(
+        format!(
+            "INSERT INTO {TABLE_ACTIVE} (scope, snapshot_id, epoch, activated_at) VALUES ({p1}, {p2}, {p3}, {p4})"
+        ),
+        vec![
+            text(scope),
+            text(snapshot_id),
+            SqlParam::Int(epoch),
+            text(activated_at),
+        ],
+    )
+}
+
+/// Conditional update implementing epoch compare-and-swap for activation.
+pub fn activation_cas_update_statement(
+    dialect: Dialect,
+    scope: &str,
+    snapshot_id: &str,
+    epoch: i64,
+    activated_at: &str,
+    expected_epoch: i64,
+) -> MetaSqlStatement {
+    let p1 = placeholder(dialect, 1);
+    let p2 = placeholder(dialect, 2);
+    let p3 = placeholder(dialect, 3);
+    let p4 = placeholder(dialect, 4);
+    let p5 = placeholder(dialect, 5);
+    stmt(
+        format!(
+            "UPDATE {TABLE_ACTIVE} SET snapshot_id = {p1}, epoch = {p2}, activated_at = {p3} WHERE scope = {p4} AND epoch = {p5}"
+        ),
+        vec![
+            text(snapshot_id),
+            SqlParam::Int(epoch),
+            text(activated_at),
+            text(scope),
+            SqlParam::Int(expected_epoch),
+        ],
+    )
+}
+
 /// Canonical activation statement: upserts the scope's active snapshot pointer.
 pub fn activation_statement(
     dialect: Dialect,
@@ -911,6 +1030,51 @@ pub struct ActiveSnapshotRecord {
     pub activated_at: String,
 }
 
+/// Expected active-pointer state for compare-and-swap activation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationCasExpectation {
+    /// CAS against the active epoch observed inside the transaction; retries
+    /// can recover from a concurrent activation.
+    Any,
+    /// Requires an empty active pointer for the scope.
+    None,
+    /// Requires the current active pointer to be at exactly this epoch.
+    Epoch(i64),
+}
+
+/// Bounded retry configuration for idempotent activation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ActivationRetryOptions {
+    pub max_attempts: u32,
+}
+
+impl Default for ActivationRetryOptions {
+    fn default() -> Self {
+        Self { max_attempts: 3 }
+    }
+}
+
+impl ActivationRetryOptions {
+    pub fn new(max_attempts: u32) -> Self {
+        Self { max_attempts }
+    }
+}
+
+/// Result of an explicit compare-and-swap activation attempt.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ActivationOutcome {
+    pub scope: String,
+    pub snapshot_id: String,
+    pub content_hash: String,
+    pub activated: bool,
+    pub replayed: bool,
+    pub previous_epoch: Option<i64>,
+    pub epoch: i64,
+    pub activated_at: String,
+    pub attempts: u32,
+}
+
 /// SQL meta-store helper.  In-memory/remote providers can use the same
 /// compiled snapshot format without sharing a database connection.
 #[derive(Debug, Clone)]
@@ -924,8 +1088,24 @@ impl SqlMetaStore {
     }
 
     pub fn ensure_schema<E: SemanticSqlExecutor>(&self, executor: &mut E) -> SemanticResult<()> {
+        let fresh = match executor.query(
+            &format!("SELECT snapshot_id FROM {TABLE_SNAPSHOT} WHERE 1 = 0"),
+            &[],
+        ) {
+            Ok(_) => false,
+            Err(error) if is_missing_table_error(&error.message) => true,
+            Err(error) => return Err(error),
+        };
         for statement in ensure_schema_statements() {
             executor.execute(&statement.sql, &statement.params)?;
+        }
+        if fresh {
+            let version = meta_schema_version_statement(
+                self.dialect,
+                META_SCHEMA_VERSION,
+                "ensure_schema",
+            );
+            executor.execute(&version.sql, &version.params)?;
         }
         Ok(())
     }
@@ -1075,6 +1255,474 @@ impl SqlMetaStore {
     }
 
     fn sync_snapshot_inner<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        snapshot: &SemanticCatalogSnapshot,
+        activate: bool,
+        activated_at: &str,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
+    ) -> SemanticResult<bool> {
+        let transactional = {
+            match SemanticTransaction::begin(executor) {
+                Ok(mut transaction) => {
+                    let result = self.sync_snapshot_transaction_inner(
+                        &mut transaction,
+                        snapshot,
+                        activate,
+                        activated_at,
+                        migration,
+                    );
+                    Some(match result {
+                        Ok(inserted) => transaction.commit().map(|()| inserted),
+                        Err(error) => {
+                            let _ = transaction.rollback();
+                            Err(error)
+                        }
+                    })
+                }
+                Err(error) if error.code == "semantic_tx_unsupported" => None,
+                Err(error) => Some(Err(error)),
+            }
+        };
+        match transactional {
+            Some(result) => result,
+            None => self.sync_snapshot_inner_legacy(
+                executor,
+                snapshot,
+                activate,
+                activated_at,
+                migration,
+            ),
+        }
+    }
+
+    fn sync_snapshot_transaction_inner<T: SemanticSqlExecutor>(
+        &self,
+        executor: &mut T,
+        snapshot: &SemanticCatalogSnapshot,
+        activate: bool,
+        activated_at: &str,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
+    ) -> SemanticResult<bool> {
+        if migration.is_some() && !activate {
+            return Err(SemanticError::new(
+                "semantic_migration",
+                "migration execution receipt requires activate=true",
+            ));
+        }
+        if activate {
+            self.validate_activation_compatibility(executor, snapshot, migration)?;
+        }
+        let existing = self.snapshot_hash(executor, &snapshot.snapshot_id)?;
+        let mut inserted = false;
+        if let Some(hash) = existing {
+            if hash != snapshot.content_hash {
+                return Err(SemanticError::new(
+                    "semantic_store",
+                    format!(
+                        "snapshot `{}` already exists with different hash `{hash}`",
+                        snapshot.snapshot_id
+                    ),
+                ));
+            }
+        } else {
+            let plan = build_publish_plan(snapshot, self.dialect, false, 0, activated_at)?;
+            self.apply_plan(executor, &plan)?;
+            inserted = true;
+        }
+        if activate {
+            let _ = self.activate_in_transaction(
+                executor,
+                &snapshot.scope,
+                &snapshot.snapshot_id,
+                ActivationCasExpectation::Any,
+                activated_at,
+                migration,
+            )?;
+        }
+        Ok(inserted)
+    }
+
+    fn validate_activation_compatibility<T: SemanticSqlExecutor>(
+        &self,
+        executor: &mut T,
+        snapshot: &SemanticCatalogSnapshot,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
+    ) -> SemanticResult<Option<SemanticCatalogSnapshot>> {
+        let active = self.load_active_snapshot(executor, &snapshot.scope)?;
+        match &active {
+            Some(active) => {
+                if active.snapshot_id != snapshot.snapshot_id
+                    || active.content_hash != snapshot.content_hash
+                {
+                    let report = crate::compat::check_snapshot_compatibility(active, snapshot);
+                    if !report.compatible() {
+                        match migration {
+                            Some(receipt) => {
+                                crate::migration::validate_migration_receipt(
+                                    active, snapshot, receipt,
+                                )?;
+                            }
+                            None => {
+                                return Err(SemanticError::new(
+                                    "semantic_compat",
+                                    format!(
+                                        "breaking semantic changes prevent activating snapshot `{}` over `{}`: {}",
+                                        snapshot.snapshot_id,
+                                        active.snapshot_id,
+                                        report.summary()
+                                    ),
+                                ));
+                            }
+                        }
+                    } else if let Some(receipt) = migration {
+                        crate::migration::validate_migration_receipt(active, snapshot, receipt)?;
+                    }
+                }
+            }
+            None => {
+                if migration.is_some() {
+                    return Err(SemanticError::new(
+                        "semantic_migration",
+                        "migration execution receipt requires an active previous snapshot",
+                    ));
+                }
+            }
+        }
+        Ok(active)
+    }
+
+    fn activate_in_transaction<T: SemanticSqlExecutor>(
+        &self,
+        executor: &mut T,
+        scope: &str,
+        snapshot_id: &str,
+        expectation: ActivationCasExpectation,
+        activated_at: &str,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
+    ) -> SemanticResult<ActivationOutcome> {
+        if scope.trim().is_empty() || scope.len() > 128 {
+            return Err(activation_err(
+                "activation scope must be 1..=128 characters",
+            ));
+        }
+        if snapshot_id.trim().is_empty() {
+            return Err(activation_err("activation snapshot_id must be non-empty"));
+        }
+        let Some(snapshot_hash) = self.snapshot_hash(executor, snapshot_id)? else {
+            return Err(activation_err(format!(
+                "snapshot `{snapshot_id}` has not been published"
+            )));
+        };
+        let Some(target_snapshot) = self.load_snapshot(executor, snapshot_id)? else {
+            return Err(activation_err(format!(
+                "snapshot `{snapshot_id}` document is unavailable"
+            )));
+        };
+        if target_snapshot.snapshot_id != snapshot_id
+            || target_snapshot.content_hash != snapshot_hash
+        {
+            return Err(activation_err(format!(
+                "snapshot `{snapshot_id}` metadata/content hash mismatch"
+            )));
+        }
+        if target_snapshot.scope != scope {
+            return Err(activation_err(format!(
+                "snapshot `{snapshot_id}` belongs to scope `{}` not `{scope}`",
+                target_snapshot.scope
+            )));
+        }
+        let active_record = self.active_record(executor, scope)?;
+        let active_snapshot = match self.load_active_snapshot(executor, scope)? {
+            Some(active) if active_record.is_some() => Some(active),
+            None if active_record.is_none() => None,
+            _ => {
+                return Err(activation_err(format!(
+                    "active pointer for scope `{scope}` is inconsistent"
+                )))
+            }
+        };
+        if let (Some(active), Some(record)) = (&active_snapshot, &active_record) {
+            if active.snapshot_id == snapshot_id {
+                if active.content_hash != snapshot_hash {
+                    return Err(activation_err(format!(
+                        "active snapshot `{snapshot_id}` has conflicting content hash"
+                    )));
+                }
+                return Ok(ActivationOutcome {
+                    scope: scope.to_string(),
+                    snapshot_id: snapshot_id.to_string(),
+                    content_hash: snapshot_hash,
+                    activated: false,
+                    replayed: true,
+                    previous_epoch: Some(record.epoch),
+                    epoch: record.epoch,
+                    activated_at: activated_at.to_string(),
+                    attempts: 0,
+                });
+            }
+        }
+        match expectation {
+            ActivationCasExpectation::Any => {}
+            ActivationCasExpectation::None => {
+                if active_record.is_some() {
+                    return Err(activation_conflict_err(format!(
+                        "scope `{scope}` already has an active snapshot"
+                    )));
+                }
+            }
+            ActivationCasExpectation::Epoch(expected) => match &active_record {
+                Some(record) if record.epoch == expected => {}
+                Some(record) => {
+                    return Err(activation_conflict_err(format!(
+                        "scope `{scope}` active epoch is {}, expected {expected}",
+                        record.epoch
+                    )))
+                }
+                None => {
+                    return Err(activation_conflict_err(format!(
+                        "scope `{scope}` has no active snapshot, expected epoch {expected}"
+                    )))
+                }
+            },
+        }
+        if let Some(active) = &active_snapshot {
+            let report = crate::compat::check_snapshot_compatibility(active, &target_snapshot);
+            if !report.compatible() {
+                match migration {
+                    Some(receipt) => {
+                        crate::migration::validate_migration_receipt(
+                            active,
+                            &target_snapshot,
+                            receipt,
+                        )?;
+                    }
+                    None => {
+                        return Err(SemanticError::new(
+                            "semantic_compat",
+                            format!(
+                                "breaking semantic changes prevent activating snapshot `{}` over `{}`: {}",
+                                snapshot_id,
+                                active.snapshot_id,
+                                report.summary()
+                            ),
+                        ));
+                    }
+                }
+            } else if let Some(receipt) = migration {
+                crate::migration::validate_migration_receipt(
+                    active,
+                    &target_snapshot,
+                    receipt,
+                )?;
+            }
+        } else if migration.is_some() {
+            return Err(SemanticError::new(
+                "semantic_migration",
+                "migration execution receipt requires an active previous snapshot",
+            ));
+        }
+        let previous_epoch = active_record.as_ref().map(|record| record.epoch);
+        let epoch = previous_epoch.map(|epoch| epoch + 1).unwrap_or(1);
+        if let Some(record) = &active_record {
+            let statement = activation_cas_update_statement(
+                self.dialect,
+                scope,
+                snapshot_id,
+                epoch,
+                activated_at,
+                record.epoch,
+            );
+            let affected = executor.execute(&statement.sql, &statement.params)?;
+            if affected != 1 {
+                return Err(activation_conflict_err(format!(
+                    "scope `{scope}` activation CAS failed: expected epoch {} was concurrently changed",
+                    record.epoch
+                )));
+            }
+        } else {
+            let statement =
+                activation_insert_statement(self.dialect, scope, snapshot_id, epoch, activated_at);
+            let affected = executor
+                .execute(&statement.sql, &statement.params)
+                .map_err(|error| {
+                    activation_conflict_err(format!(
+                        "scope `{scope}` concurrent activation insert failed: {}",
+                        error.message
+                    ))
+                })?;
+            if affected != 1 {
+                return Err(activation_conflict_err(format!(
+                    "scope `{scope}` activation insert was not applied"
+                )));
+            }
+        }
+        Ok(ActivationOutcome {
+            scope: scope.to_string(),
+            snapshot_id: snapshot_id.to_string(),
+            content_hash: snapshot_hash,
+            activated: true,
+            replayed: false,
+            previous_epoch,
+            epoch,
+            activated_at: activated_at.to_string(),
+            attempts: 0,
+        })
+    }
+
+    /// Compare-and-swap activation of an already-published snapshot.  Runs in
+    /// an explicit transaction and fails closed with
+    /// `semantic_activation_conflict` when the expected epoch/no-active state
+    /// changed concurrently.  Re-activating the already active snapshot is an
+    /// idempotent replay (`replayed=true`, no epoch bump).
+    pub fn activate_snapshot_cas<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        scope: &str,
+        snapshot_id: &str,
+        expectation: ActivationCasExpectation,
+        activated_at: &str,
+    ) -> SemanticResult<ActivationOutcome> {
+        self.activate_snapshot_cas_inner(
+            executor,
+            scope,
+            snapshot_id,
+            expectation,
+            activated_at,
+            None,
+        )
+    }
+
+    /// Compare-and-swap activation authorized by an explicit migration
+    /// execution receipt for breaking changes.
+    pub fn activate_snapshot_with_migration_cas<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        scope: &str,
+        snapshot_id: &str,
+        receipt: &crate::migration::MigrationExecutionReceipt,
+        expectation: ActivationCasExpectation,
+        activated_at: &str,
+    ) -> SemanticResult<ActivationOutcome> {
+        self.activate_snapshot_cas_inner(
+            executor,
+            scope,
+            snapshot_id,
+            expectation,
+            activated_at,
+            Some(receipt),
+        )
+    }
+
+    fn activate_snapshot_cas_inner<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        scope: &str,
+        snapshot_id: &str,
+        expectation: ActivationCasExpectation,
+        activated_at: &str,
+        migration: Option<&crate::migration::MigrationExecutionReceipt>,
+    ) -> SemanticResult<ActivationOutcome> {
+        let mut transaction = SemanticTransaction::begin(executor)
+            .map_err(|error| activation_err(format!("begin activation transaction: {}", error.message)))?;
+        let mut outcome = match self.activate_in_transaction(
+            &mut transaction,
+            scope,
+            snapshot_id,
+            expectation,
+            activated_at,
+            migration,
+        ) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                let _ = transaction.rollback();
+                return Err(error);
+            }
+        };
+        transaction
+            .commit()
+            .map_err(|error| activation_err(format!("commit activation transaction: {}", error.message)))?;
+        outcome.attempts = 1;
+        Ok(outcome)
+    }
+
+    /// Bounded idempotent activation retry.  Conflict failures retry until
+    /// `options.max_attempts`; replaying an already-active target returns
+    /// `replayed=true`, and successful activation returns the attempt count.
+    pub fn activate_snapshot_idempotent<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        scope: &str,
+        snapshot_id: &str,
+        expectation: ActivationCasExpectation,
+        activated_at: &str,
+        options: ActivationRetryOptions,
+    ) -> SemanticResult<ActivationOutcome> {
+        if options.max_attempts == 0 {
+            return Err(activation_err("activation max_attempts must be >= 1"));
+        }
+        let mut last_conflict = None;
+        for attempt in 1..=options.max_attempts {
+            match self.activate_snapshot_cas(
+                executor,
+                scope,
+                snapshot_id,
+                expectation,
+                activated_at,
+            ) {
+                Ok(mut outcome) => {
+                    outcome.attempts = attempt;
+                    return Ok(outcome);
+                }
+                Err(error) if error.code == "semantic_activation_conflict" => {
+                    last_conflict = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(last_conflict.unwrap_or_else(|| {
+            activation_conflict_err("activation retry exhausted without result")
+        }))
+    }
+
+    /// Explicit activation of an already-published snapshot (transactional,
+    /// CAS against the active epoch observed inside the transaction).
+    pub fn activate_snapshot<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        scope: &str,
+        snapshot_id: &str,
+        activated_at: &str,
+    ) -> SemanticResult<ActivationOutcome> {
+        self.activate_snapshot_cas(
+            executor,
+            scope,
+            snapshot_id,
+            ActivationCasExpectation::Any,
+            activated_at,
+        )
+    }
+
+    /// Explicit activation with a migration execution receipt.
+    pub fn activate_snapshot_with_migration<E: SemanticSqlExecutor>(
+        &self,
+        executor: &mut E,
+        scope: &str,
+        snapshot_id: &str,
+        activated_at: &str,
+        receipt: &crate::migration::MigrationExecutionReceipt,
+    ) -> SemanticResult<ActivationOutcome> {
+        self.activate_snapshot_with_migration_cas(
+            executor,
+            scope,
+            snapshot_id,
+            receipt,
+            ActivationCasExpectation::Any,
+            activated_at,
+        )
+    }
+
+    fn sync_snapshot_inner_legacy<E: SemanticSqlExecutor>(
         &self,
         executor: &mut E,
         snapshot: &SemanticCatalogSnapshot,

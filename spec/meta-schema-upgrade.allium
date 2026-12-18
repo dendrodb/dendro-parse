@@ -1,0 +1,127 @@
+-- allium: 3
+-- meta-schema-upgrade.allium
+--
+-- Contract for versioned meta-schema upgrade planning/execution with pre/post
+-- data compatibility checks and transactional activation CAS/idempotent retry.
+
+value MetaSchemaDirection { kind: noop | upgrade | downgrade | unsupported }
+
+entity MetaSchemaCompatibilityContract {
+    from_version: Integer
+    to_version: Integer
+    direction: MetaSchemaDirection
+    downgrade_rejected: Boolean
+    future_rejected: Boolean
+    data_preflight_required: Boolean
+    data_postflight_required: Boolean
+    compatible: Boolean
+}
+
+entity MetaSchemaUpgradePlanContract {
+    plan_hash: String
+    from_version: Integer
+    to_version: Integer
+    step_count: Integer
+    statement_count: Integer
+    applied_at_non_empty: Boolean
+    idempotent_ddl: Boolean
+    explicit_transaction: Boolean
+    implicit_on_sync_or_activate: Boolean
+    valid: Boolean
+}
+
+entity MetaSchemaUpgradeReceiptContract {
+    from_version: Integer
+    to_version: Integer
+    applied: Boolean
+    replayed: Boolean
+    statements_executed: Integer
+    preflight_snapshot_count: Integer
+    postflight_snapshot_count: Integer
+    preflight_active_scope_count: Integer
+    postflight_active_scope_count: Integer
+    rolled_back_on_failure: Boolean
+    version_registry_updated: Boolean
+}
+
+entity ActivationCasContract {
+    scope: String
+    snapshot_id: String
+    expectation_valid: Boolean
+    previous_epoch: Integer?
+    new_epoch: Integer
+    replayed: Boolean
+    conflict_reported: Boolean
+    conditional_update: Boolean
+    transaction_committed: Boolean
+    no_mutation_on_conflict: Boolean
+}
+
+entity ActivationRetryContract {
+    max_attempts: Integer
+    attempts_used: Integer
+    retries_conflict: Boolean
+    idempotent_replay: Boolean
+    exhausted_fail_closed: Boolean
+    valid: Boolean
+}
+
+rule MetaSchemaCompatibilityIsConservative {
+    when: compat: MetaSchemaCompatibilityContract.created
+    ensures: compat.downgrade_rejected = true and
+        compat.future_rejected = true and
+        compat.data_preflight_required = true and
+        compat.data_postflight_required = true and
+        (compat.direction = noop or compat.direction = upgrade or
+         compat.direction = downgrade or compat.direction = unsupported) and
+        (compat.direction = downgrade implies compat.compatible = false) and
+        (compat.direction = unsupported implies compat.compatible = false) and
+        (compat.direction = noop implies compat.from_version = compat.to_version) and
+        (compat.direction = upgrade implies compat.to_version > compat.from_version)
+}
+
+rule MetaSchemaUpgradePlanIsExplicitAndDeterministic {
+    when: plan: MetaSchemaUpgradePlanContract.created
+    ensures: plan.plan_hash != "" and plan.from_version >= 1 and
+        plan.to_version >= 1 and plan.step_count >= 0 and
+        plan.statement_count >= 0 and plan.applied_at_non_empty = true and
+        plan.idempotent_ddl = true and plan.explicit_transaction = true and
+        plan.implicit_on_sync_or_activate = false and plan.valid = true
+}
+
+rule MetaSchemaUpgradeReceiptPreservesDataAndReplays {
+    when: receipt: MetaSchemaUpgradeReceiptContract.created
+    ensures: receipt.from_version >= 1 and receipt.to_version >= 1 and
+        (receipt.applied = true implies
+            receipt.replayed = false and receipt.statements_executed >= 1 and
+            receipt.version_registry_updated = true) and
+        (receipt.replayed = true implies
+            receipt.applied = false and receipt.statements_executed = 0) and
+        receipt.preflight_snapshot_count = receipt.postflight_snapshot_count and
+        receipt.preflight_active_scope_count = receipt.postflight_active_scope_count and
+        receipt.rolled_back_on_failure = true
+}
+
+rule ActivationCasIsAtomicAndIdempotent {
+    when: cas: ActivationCasContract.created
+    ensures: cas.scope != "" and cas.snapshot_id != "" and
+        cas.expectation_valid = true and
+        (cas.previous_epoch = null or cas.previous_epoch >= 1) and
+        cas.new_epoch >= 1 and
+        (cas.replayed = true implies
+            cas.conflict_reported = false and cas.new_epoch = cas.previous_epoch) and
+        (cas.conflict_reported = true implies
+            cas.no_mutation_on_conflict = true and
+            cas.transaction_committed = false) and
+        cas.conditional_update = true and
+        (cas.replayed = false implies cas.transaction_committed = true)
+}
+
+rule ActivationRetryIsBoundedAndIdempotent {
+    when: retry: ActivationRetryContract.created
+    ensures: retry.max_attempts >= 1 and retry.attempts_used >= 1 and
+        retry.attempts_used <= retry.max_attempts and
+        (retry.retries_conflict = true or retry.retries_conflict = false) and
+        (retry.idempotent_replay = true or retry.idempotent_replay = false) and
+        retry.exhausted_fail_closed = true and retry.valid = true
+}
