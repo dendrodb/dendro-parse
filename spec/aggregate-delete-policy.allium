@@ -1,0 +1,101 @@
+-- allium: 3
+-- aggregate-delete-policy.allium
+--
+-- Contract for aggregate/member delete policies (cascade/restrict/soft-delete)
+-- in the semantic compiler and reference aggregate write runtime.
+
+value AggregateDeleteStrategy { kind: cascade | restrict | soft_delete }
+
+entity AggregateDeleteDeclarationContract {
+    aggregate_id: String
+    root_policy: AggregateDeleteStrategy
+    root_soft_field_required: Boolean
+    root_soft_field_present: Boolean
+    root_field_writable: Boolean
+    member_policy: AggregateDeleteStrategy
+    member_soft_allowed: Boolean
+    valid: Boolean
+}
+
+entity AggregateDeleteExecutionContract {
+    aggregate_id: String
+    root_policy: AggregateDeleteStrategy
+    member_policy: AggregateDeleteStrategy
+    has_member_rows: Boolean
+    field_policy_allowed: Boolean
+    row_policy_allowed: Boolean
+    accepted: Boolean
+    error_code: String?
+    physical_delete: Boolean
+    soft_deleted: Boolean
+    delete_mode: String?
+    record_retained: Boolean
+    outbox_atomic: Boolean
+}
+
+entity AggregateSoftDeleteMarkerContract {
+    entity_id: String
+    marker_field: String
+    marker_value_present: Boolean
+    marker_writable: Boolean
+    field_policy_allowed: Boolean
+    row_policy_allowed: Boolean
+    applied: Boolean
+}
+
+rule DeleteDeclarationIsExplicitAndFailClosed {
+    when: declaration: AggregateDeleteDeclarationContract.created
+    ensures: declaration.aggregate_id != "" and
+        (declaration.root_policy = cascade or declaration.root_policy = restrict or
+         declaration.root_policy = soft_delete) and
+        (declaration.member_policy = cascade or declaration.member_policy = restrict or
+         declaration.member_policy = soft_delete) and
+        (declaration.root_policy = soft_delete implies
+            declaration.root_soft_field_required = true and
+            declaration.root_soft_field_present = true and
+            declaration.root_field_writable = true) and
+        (declaration.member_policy = soft_delete implies
+            declaration.root_policy = soft_delete and
+            declaration.member_soft_allowed = true) and
+        (declaration.valid = true or declaration.valid = false)
+}
+
+rule DeleteExecutionHonorsPoliciesAtomically {
+    when: exec: AggregateDeleteExecutionContract.created
+    ensures: exec.aggregate_id != "" and
+        (exec.root_policy = cascade or exec.root_policy = restrict or
+         exec.root_policy = soft_delete) and
+        (exec.member_policy = cascade or exec.member_policy = restrict or
+         exec.member_policy = soft_delete) and
+        (exec.has_member_rows = true or exec.has_member_rows = false) and
+        (exec.field_policy_allowed = true or exec.field_policy_allowed = false) and
+        (exec.row_policy_allowed = true or exec.row_policy_allowed = false) and
+        (exec.accepted = true or exec.accepted = false) and
+        exec.outbox_atomic = true and
+        (exec.accepted = false implies
+            exec.error_code != null and exec.physical_delete = false and
+            exec.soft_deleted = false and exec.record_retained = true) and
+        (exec.accepted = true and exec.root_policy = restrict and
+         exec.has_member_rows = true implies
+            exec.error_code = "semantic_write_delete_restricted" and
+            exec.accepted = false) and
+        (exec.accepted = true and exec.root_policy = soft_delete implies
+            exec.soft_deleted = true and exec.physical_delete = false and
+            exec.record_retained = true and exec.delete_mode = "soft") and
+        (exec.accepted = true and exec.root_policy != soft_delete implies
+            exec.soft_deleted = false and exec.delete_mode = "physical") and
+        (exec.soft_deleted = true implies
+            exec.field_policy_allowed = true and exec.row_policy_allowed = true)
+}
+
+rule SoftDeleteMarkerIsPolicyChecked {
+    when: marker: AggregateSoftDeleteMarkerContract.created
+    ensures: marker.entity_id != "" and marker.marker_field != "" and
+        (marker.marker_value_present = true or marker.marker_value_present = false) and
+        (marker.applied = true implies
+            marker.marker_writable = true and
+            marker.field_policy_allowed = true and
+            marker.row_policy_allowed = true) and
+        (marker.marker_writable = false or marker.field_policy_allowed = false or
+         marker.row_policy_allowed = false implies marker.applied = false)
+}

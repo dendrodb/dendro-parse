@@ -260,6 +260,71 @@ fn compile_entity(body: RawEntityBody, id: &str, source: &str) -> SemanticResult
     })
 }
 
+fn parse_delete_policy(
+    raw: Option<&str>,
+    source: &str,
+    what: &str,
+) -> SemanticResult<AggregateDeletePolicy> {
+    match raw.map(str::trim) {
+        None | Some("") | Some("cascade") => Ok(AggregateDeletePolicy::Cascade),
+        Some("restrict") => Ok(AggregateDeletePolicy::Restrict),
+        Some("soft_delete") | Some("softDelete") | Some("soft-delete") => {
+            Ok(AggregateDeletePolicy::SoftDelete)
+        }
+        Some(other) => Err(err(
+            source,
+            "semantic_aggregate",
+            format!(
+                "{what}: unknown delete policy `{other}` (expected cascade|restrict|soft_delete)"
+            ),
+        )),
+    }
+}
+
+fn parse_soft_delete_fields(
+    policy: AggregateDeletePolicy,
+    delete_policy_raw: Option<&str>,
+    field: Option<String>,
+    value: Option<Value>,
+    source: &str,
+    what: &str,
+) -> SemanticResult<(Option<String>, Option<Value>)> {
+    let field = field
+        .map(|field| field.trim().to_string())
+        .filter(|field| !field.is_empty());
+    if policy == AggregateDeletePolicy::SoftDelete {
+        let Some(field_name) = field else {
+            return Err(err(
+                source,
+                "semantic_aggregate",
+                format!("{what}: soft_delete policy requires a non-empty softDeleteField"),
+            ));
+        };
+        if let Some(value) = &value {
+            if value.is_null() || value.is_array() || value.is_object() {
+                return Err(err(
+                    source,
+                    "semantic_aggregate",
+                    format!("{what}: softDeleteValue must be a non-null scalar"),
+                ));
+            }
+        }
+        Ok((Some(field_name), value))
+    } else {
+        if field.is_some() || value.is_some() {
+            return Err(err(
+                source,
+                "semantic_aggregate",
+                format!(
+                    "{what}: softDeleteField/softDeleteValue require deletePolicy soft_delete (got {})",
+                    delete_policy_raw.unwrap_or("cascade")
+                ),
+            ));
+        }
+        Ok((None, None))
+    }
+}
+
 fn compile_member(raw: RawMember, source: &str) -> SemanticResult<AggregateMemberDef> {
     if !raw.entity.starts_with("entity:") {
         return Err(err(
@@ -321,6 +386,20 @@ fn compile_member(raw: RawMember, source: &str) -> SemanticResult<AggregateMembe
             ),
         ));
     }
+    let delete_policy_raw = raw.delete_policy.as_deref();
+    let delete_policy = parse_delete_policy(
+        delete_policy_raw,
+        source,
+        &format!("aggregate member `{}`", raw.entity),
+    )?;
+    let (soft_delete_field, soft_delete_value) = parse_soft_delete_fields(
+        delete_policy,
+        delete_policy_raw,
+        raw.soft_delete_field,
+        raw.soft_delete_value,
+        source,
+        &format!("aggregate member `{}`", raw.entity),
+    )?;
     Ok(AggregateMemberDef {
         entity: raw.entity,
         role,
@@ -333,6 +412,9 @@ fn compile_member(raw: RawMember, source: &str) -> SemanticResult<AggregateMembe
             member_fields: join.member_fields,
             parent_fields: join.parent_fields,
         },
+        delete_policy,
+        soft_delete_field,
+        soft_delete_value,
     })
 }
 
@@ -345,6 +427,20 @@ fn compile_aggregate(body: RawAggregateBody, id: &str, source: &str) -> Semantic
             format!("aggregate `{id}` root `{}` must be an entity: reference", body.root),
         ));
     }
+    let delete_policy_raw = body.delete_policy.as_deref();
+    let delete_policy = parse_delete_policy(
+        delete_policy_raw,
+        source,
+        &format!("aggregate `{id}`"),
+    )?;
+    let (soft_delete_field, soft_delete_value) = parse_soft_delete_fields(
+        delete_policy,
+        delete_policy_raw,
+        body.soft_delete_field,
+        body.soft_delete_value,
+        source,
+        &format!("aggregate `{id}`"),
+    )?;
     let members = body
         .members
         .into_iter()
@@ -355,6 +451,9 @@ fn compile_aggregate(body: RawAggregateBody, id: &str, source: &str) -> Semantic
         label: body.label,
         root: body.root,
         extensible: parse_extensible(body.extensible),
+        delete_policy,
+        soft_delete_field,
+        soft_delete_value,
         members,
         provenance: vec![source.to_string()],
     })
@@ -2634,6 +2733,33 @@ fn validate_aggregates(
                 format!("entity `{root_id}` is root of multiple aggregates"),
             ));
         }
+        if aggregate.delete_policy == AggregateDeletePolicy::SoftDelete {
+            let Some(field_name) = aggregate.soft_delete_field.as_deref() else {
+                return Err(err(
+                    &source,
+                    "semantic_aggregate",
+                    format!("aggregate `{aggregate_id}` soft_delete requires softDeleteField"),
+                ));
+            };
+            let Some(field) = snapshot.entity_field(root_id, field_name) else {
+                return Err(err(
+                    &source,
+                    "semantic_aggregate",
+                    format!(
+                        "aggregate `{aggregate_id}` softDeleteField `{field_name}` does not exist on root entity `{root_id}`"
+                    ),
+                ));
+            };
+            if field.derived.is_some() || !field.writable {
+                return Err(err(
+                    &source,
+                    "semantic_aggregate",
+                    format!(
+                        "aggregate `{aggregate_id}` softDeleteField `{field_name}` must be writable and non-derived"
+                    ),
+                ));
+            }
+        }
 
         let mut members: Vec<(AggregateMemberDef, String)> = aggregate
             .members
@@ -2703,6 +2829,44 @@ fn validate_aggregates(
                     "semantic_aggregate",
                     format!("aggregate `{aggregate_id}` repeats member `{member_id}`"),
                 ));
+            }
+            if member.delete_policy == AggregateDeletePolicy::SoftDelete {
+                if aggregate.delete_policy != AggregateDeletePolicy::SoftDelete {
+                    return Err(err(
+                        &member_source,
+                        "semantic_aggregate",
+                        format!(
+                            "aggregate `{aggregate_id}` member `{member_id}` soft_delete requires aggregate deletePolicy soft_delete"
+                        ),
+                    ));
+                }
+                let Some(field_name) = member.soft_delete_field.as_deref() else {
+                    return Err(err(
+                        &member_source,
+                        "semantic_aggregate",
+                        format!(
+                            "aggregate `{aggregate_id}` member `{member_id}` soft_delete requires softDeleteField"
+                        ),
+                    ));
+                };
+                let Some(field) = snapshot.entity_field(member_id, field_name) else {
+                    return Err(err(
+                        &member_source,
+                        "semantic_aggregate",
+                        format!(
+                            "aggregate `{aggregate_id}` member `{member_id}` softDeleteField `{field_name}` does not exist"
+                        ),
+                    ));
+                };
+                if field.derived.is_some() || !field.writable {
+                    return Err(err(
+                        &member_source,
+                        "semantic_aggregate",
+                        format!(
+                            "aggregate `{aggregate_id}` member `{member_id}` softDeleteField `{field_name}` must be writable and non-derived"
+                        ),
+                    ));
+                }
             }
             let collection = member
                 .collection

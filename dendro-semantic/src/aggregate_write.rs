@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use dendro_ir::semantic::{
-    AggregateMutationKind, AggregateWriteReceipt, AggregateWriteRequest, DraftAction, OutboxEvent,
-    PolicyDef, SemanticAccessContext, SemanticCatalogSnapshot,
+    AggregateDeletePolicy, AggregateMutationKind, AggregateWriteReceipt, AggregateWriteRequest,
+    DraftAction, OutboxEvent, PolicyDef, SemanticAccessContext, SemanticCatalogSnapshot,
 };
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
@@ -51,7 +51,8 @@ struct IdempotencyEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregateWriteOutcome {
     pub receipt: AggregateWriteReceipt,
-    /// Current aggregate record after an upsert/replay; `None` for delete.
+    /// Current aggregate record after an upsert/replay or aggregate
+    /// soft-delete; `None` for a physical delete.
     pub record: Option<CommittedAggregateRecord>,
 }
 
@@ -215,6 +216,64 @@ impl AggregateWriteRuntime {
             ));
         }
         Ok(())
+    }
+
+    fn apply_soft_delete_marker(
+        &self,
+        aggregate_id: &str,
+        entity_id: &str,
+        row: &BTreeMap<String, Json>,
+        field_name: Option<&str>,
+        marker_value: Option<&Json>,
+        access: &SemanticAccessContext,
+        label: &str,
+    ) -> SemanticResult<BTreeMap<String, Json>> {
+        let field_name = field_name.ok_or_else(|| {
+            write_err(
+                "semantic_write_delete_policy",
+                format!("{label}: soft_delete requires a configured softDeleteField"),
+            )
+        })?;
+        let field = self
+            .snapshot
+            .entity_field(entity_id, field_name)
+            .cloned()
+            .ok_or_else(|| {
+                write_err(
+                    "semantic_write_delete_policy",
+                    format!(
+                        "{label}: softDeleteField `{field_name}` does not exist on entity `{entity_id}`"
+                    ),
+                )
+            })?;
+        if field.derived.is_some() || !field.writable {
+            return Err(write_err(
+                "semantic_write_delete_policy",
+                format!(
+                    "{label}: softDeleteField `{}` on entity `{entity_id}` must be writable and non-derived",
+                    field.id
+                ),
+            ));
+        }
+        let policies = self.record_policies(aggregate_id, entity_id);
+        let decision = field_policy_decision(&field, &policies, access, DraftAction::Write);
+        if !decision.allowed {
+            return Err(write_err(
+                "semantic_write_denied",
+                format!(
+                    "write to soft-delete marker field `{}` on `entity:{entity_id}` denied: {}",
+                    field.id,
+                    decision.reasons.join("; ")
+                ),
+            ));
+        }
+        let mut candidate = row.clone();
+        candidate.insert(
+            field.id.clone(),
+            marker_value.cloned().unwrap_or(Json::Bool(true)),
+        );
+        self.validate_row_policy(aggregate_id, entity_id, &candidate, access)?;
+        Ok(candidate)
     }
 
     fn validate_member_joins(
@@ -407,7 +466,7 @@ impl AggregateWriteRuntime {
         let mut next_revisions = self.revisions.clone();
         let mut next_idempotency = self.idempotency.clone();
         let mut next_outbox = self.outbox.clone();
-        let (record, event_type) = match request.kind {
+        let (record, event_type, delete_mode) = match request.kind {
             AggregateMutationKind::Upsert => {
                 let root =
                     self.normalize_fields(&aggregate_id, &root_entity_id, &request.root, access)?;
@@ -476,7 +535,7 @@ impl AggregateWriteRuntime {
                 };
                 next_records.insert(key.clone(), record.clone());
                 next_revisions.insert(key.clone(), new_revision);
-                (Some(record), "aggregate.upserted")
+                (Some(record), "aggregate.upserted", None)
             }
             AggregateMutationKind::Delete => {
                 if !request.root.is_empty() || !request.members.is_empty() {
@@ -506,9 +565,100 @@ impl AggregateWriteRuntime {
                         self.validate_row_policy(&aggregate_id, &member_entity_id, row, access)?;
                     }
                 }
-                next_records.remove(&key);
-                next_revisions.insert(key.clone(), new_revision);
-                (None, "aggregate.deleted")
+                if aggregate.delete_policy == AggregateDeletePolicy::Restrict
+                    && existing_record
+                        .members
+                        .values()
+                        .any(|records| !records.is_empty())
+                {
+                    return Err(write_err(
+                        "semantic_write_delete_restricted",
+                        format!(
+                            "delete of aggregate `{aggregate_id}` key `{}` is restricted: owned member rows exist",
+                            request.root_record_key
+                        ),
+                    ));
+                }
+                let member_defs = self.snapshot.aggregate_member_defs(&aggregate_id);
+                let mut next_members = existing_record.members.clone();
+                for (member_ref, rows) in &existing_record.members {
+                    let Some(member_def) = member_defs
+                        .iter()
+                        .find(|member| entity_ref(&member.entity) == *member_ref)
+                    else {
+                        // Defensive fallback for extension-added members: cascade.
+                        next_members.remove(member_ref);
+                        continue;
+                    };
+                    let member_entity_id = bare_reference(member_ref).to_string();
+                    match member_def.delete_policy {
+                        AggregateDeletePolicy::Cascade => {
+                            next_members.remove(member_ref);
+                        }
+                        AggregateDeletePolicy::Restrict => {
+                            if !rows.is_empty() {
+                                return Err(write_err(
+                                    "semantic_write_delete_restricted",
+                                    format!(
+                                        "delete of aggregate `{aggregate_id}` key `{}` is restricted by member `{member_ref}`",
+                                        request.root_record_key
+                                    ),
+                                ));
+                            }
+                            next_members.remove(member_ref);
+                        }
+                        AggregateDeletePolicy::SoftDelete => {
+                            if aggregate.delete_policy != AggregateDeletePolicy::SoftDelete {
+                                return Err(write_err(
+                                    "semantic_write_delete_policy",
+                                    format!(
+                                        "member `{member_ref}` uses soft_delete but aggregate `{aggregate_id}` deletePolicy is not soft_delete"
+                                    ),
+                                ));
+                            }
+                            let mut updated_rows = BTreeMap::new();
+                            for (member_key, row) in rows {
+                                let candidate = self.apply_soft_delete_marker(
+                                    &aggregate_id,
+                                    &member_entity_id,
+                                    row,
+                                    member_def.soft_delete_field.as_deref(),
+                                    member_def.soft_delete_value.as_ref(),
+                                    access,
+                                    &format!("member `{member_ref}` key `{member_key}`"),
+                                )?;
+                                updated_rows.insert(member_key.clone(), candidate);
+                            }
+                            next_members.insert(member_ref.clone(), updated_rows);
+                        }
+                    }
+                }
+                if aggregate.delete_policy == AggregateDeletePolicy::SoftDelete {
+                    let root = self.apply_soft_delete_marker(
+                        &aggregate_id,
+                        &root_entity_id,
+                        &existing_record.root,
+                        aggregate.soft_delete_field.as_deref(),
+                        aggregate.soft_delete_value.as_ref(),
+                        access,
+                        "aggregate root",
+                    )?;
+                    let soft_record = CommittedAggregateRecord {
+                        aggregate_id: aggregate_id.clone(),
+                        root_record_key: request.root_record_key.clone(),
+                        snapshot_id: self.snapshot.snapshot_id.clone(),
+                        revision: new_revision,
+                        root,
+                        members: next_members,
+                    };
+                    next_records.insert(key.clone(), soft_record.clone());
+                    next_revisions.insert(key.clone(), new_revision);
+                    (Some(soft_record), "aggregate.deleted", Some("soft"))
+                } else {
+                    next_records.remove(&key);
+                    next_revisions.insert(key.clone(), new_revision);
+                    (None, "aggregate.deleted", Some("physical"))
+                }
             }
         };
 
@@ -535,6 +685,12 @@ impl AggregateWriteRuntime {
             "snapshot_id".to_string(),
             Json::String(self.snapshot.snapshot_id.clone()),
         );
+        if let Some(delete_mode) = delete_mode {
+            payload.insert(
+                "delete_mode".to_string(),
+                Json::String(delete_mode.to_string()),
+            );
+        }
         next_outbox.push(OutboxEvent {
             id: event_id.clone(),
             aggregate_id: aggregate_id.clone(),

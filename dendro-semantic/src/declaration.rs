@@ -126,6 +126,12 @@ pub(crate) struct RawMember {
     pub cardinality: Option<String>,
     pub versioning: Option<String>,
     pub join: Option<RawJoin>,
+    #[serde(default, rename = "deletePolicy", alias = "delete_policy")]
+    pub delete_policy: Option<String>,
+    #[serde(default, rename = "softDeleteField", alias = "soft_delete_field")]
+    pub soft_delete_field: Option<String>,
+    #[serde(default, rename = "softDeleteValue", alias = "soft_delete_value")]
+    pub soft_delete_value: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -134,6 +140,12 @@ pub(crate) struct RawAggregateBody {
     pub label: Option<String>,
     pub root: String,
     pub extensible: Option<RawExtensible>,
+    #[serde(default, rename = "deletePolicy", alias = "delete_policy")]
+    pub delete_policy: Option<String>,
+    #[serde(default, rename = "softDeleteField", alias = "soft_delete_field")]
+    pub soft_delete_field: Option<String>,
+    #[serde(default, rename = "softDeleteValue", alias = "soft_delete_value")]
+    pub soft_delete_value: Option<Value>,
     #[serde(default)]
     pub members: Vec<RawMember>,
 }

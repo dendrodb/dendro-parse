@@ -263,7 +263,13 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   文件存储（内容寻址不可变快照、写前 journal + 原子 rename 提交点与崩溃恢复、单写者
   锁、append-only 审计、scope 隔离 active/epoch 指针、读取时重算 hash 校验），与
   `dendro-semantic` / `dendro-cli` 共享 CLI（`check`/`show`/`plan`/`diff`/`migrate-plan`/
-`FileMigrationBatchStore` 提供批量迁移执行（确定性 batch、原子
+聚合删除支持 root/member `deletePolicy: cascade|restrict|soft_delete`（restrict
+  存在成员行时拒绝、soft_delete 按策略写可写且通过字段/行策略的标记字段并保留记录、
+  outbox 记录 `delete_mode`）；`CutoverOrchestrator` 提供 `SourceOnly → DualWrite →
+  CutRead → Completed` / `RolledBack` 阶段机、source/target 一致性门禁（支持
+  `cut_read_with_migration` 结合迁移结果校验）、target 失败时补偿 source 的原子
+  双写、以及 `MemoryCutoverTarget`/`FileCutoverTarget` 目标参考实现；
+  `FileMigrationBatchStore` 提供批量迁移执行（确定性 batch、原子
   `migration-checkpoint.json` + staged records、`migration-target.json` 仅完成时原子
   提交、`migration.lock` 跨进程锁、`resume` 断点续跑/身份冲突 fail-closed、显式
   `rollback`/失败 pause|rollback 策略、`migration-audit.jsonl` 持久化审计，最终

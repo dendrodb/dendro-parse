@@ -183,6 +183,9 @@ label: Sales Order Aggregate       # 可选
 root: entity:sales.order           # 必填，必须指向 Entity
 extensible:                        # 可选
   members: true
+deletePolicy: cascade              # cascade（默认）|restrict|soft_delete
+softDeleteField: is_deleted        # soft_delete 必填；root Entity 可写字段
+softDeleteValue: true              # 可选；默认 true，非 null 标量
 members:                           # 可选；仅 owned 成员
   - entity: entity:sales.order_line
     role: child                    # child|extension|detail，默认 child
@@ -191,6 +194,9 @@ members:                           # 可选；仅 owned 成员
     collection: lines              # 必填，聚合内唯一
     cardinality: many              # one|many，默认 many
     versioning: inherit            # 必须 inherit
+    deletePolicy: cascade          # cascade（默认）|restrict|soft_delete
+    softDeleteField: line_deleted  # soft_delete 必填；member Entity 可写字段
+    softDeleteValue: true          # 可选；默认 true
     join:
       member_fields: [entity:sales.order_line#order_id]
       parent_fields: [entity:sales.order#id]
@@ -208,6 +214,12 @@ members:                           # 可选；仅 owned 成员
   对应 Entity（含扩展字段）的真实字段；
 - **不存在独立 `AggregateRoot` 对象/ID/kind**；root 只是 `Aggregate.root` 的角色；
 - 跨聚合引用/关联不属于 Aggregate，不得声明 `inherit`。
+- `deletePolicy` 与成员 `deletePolicy` 取值为 `cascade|restrict|soft_delete`（别名
+  `delete_policy`/`softDeleteField`/`soft_delete_field` 等 YAML alias 同步支持）；
+  `soft_delete` 必须在同层声明非空 `softDeleteField`（`softDeleteValue` 必须是非 null
+  标量，默认 `true`），字段必须存在于目标 Entity 且 `writable: true`、非 derived；
+  非 `soft_delete` 策略不得携带 `softDeleteField/softDeleteValue`；成员
+  `soft_delete` 要求 Aggregate 也为 `soft_delete`；非法组合报 `semantic_aggregate`。
 
 ## 5. `View`
 
@@ -1362,6 +1374,51 @@ FROM <semantic-object> [AS <alias>]
   与一次性 execute 相等、幂等重放、checkpoint 身份/batch_size/input/actions 冲突、
   显式 rollback 与 target 保留、pause/rollback 失败策略与审计顺序、live lock
   fail-closed）、`spec/migration-batch.allium` 与 `tests/spec_migration_batch.rs`。
+
+### 10.18 聚合删除策略与双写/切读/回滚切换编排
+
+- **聚合删除策略**（`AggregateWriteRuntime` 删除路径）：
+  - root `deletePolicy: cascade`（默认）：执行成员各自 deletePolicy（`cascade`
+    移除 member rows、`restrict` 在存在 member rows 时以
+    `semantic_write_delete_restricted` 拒绝、`soft_delete` 标记并保留），全部通过后
+    物理移除聚合记录；outbox `aggregate.deleted` payload 带
+    `delete_mode: "physical"`；
+  - root `deletePolicy: restrict`：只要 owned member rows 存在即
+    `semantic_write_delete_restricted` 拒绝且状态/outbox 不变；无 member rows 时物理
+    删除 root 记录；
+  - root `deletePolicy: soft_delete`：保留聚合记录，把 root `softDeleteField` 设为
+    `softDeleteValue`（默认 `true`），成员按 member deletePolicy 处理（cascade 移除、
+    restrict 阻止、soft_delete 保留并标记 member 字段）；`AggregateWriteOutcome.record`
+    返回软删除后的记录，revision 递增，outbox `aggregate.deleted` payload
+    `delete_mode: "soft"`；标记字段写入必须 `writable`、非 derived、通过字段 write
+    策略（sensitive 需 allow）与候选行 write 行策略，拒绝以
+    `semantic_write_denied`/`semantic_write_delete_policy` fail-closed 且不产生部分
+    修改；
+  - 删除/软删除与其他 Aggregate 写入共享单原子提交点（records/revisions/idempotency/
+    outbox 一起提交），任何校验/策略失败不改变状态；测试见
+    `dendro-semantic/tests/aggregate_delete_policy.rs` 与
+    `spec/aggregate-delete-policy.allium`。
+- **双写/切读/回滚切换编排**（`dendro_semantic::CutoverOrchestrator`，
+  `dendro-semantic/src/cutover.rs`）：
+  - 阶段机：`SourceOnly`（读写仅 source）→ `DualWrite`（读 source、读写
+    source+target 双写）→ `CutRead`（读 target、写/删仍双写以保留回滚能力）→
+    `Completed`（读写/删除仅 target、source 退休）；`DualWrite|CutRead` 可
+    `rollback` 进入 `RolledBack`（读写/删除回到 source，target 保留供审计）；
+    非法阶段转换以 `semantic_cutover_state` fail-closed；每次成功转换记录
+    `CutoverTransition { from, to, reason? }`。
+  - 一致性门禁：`cut_read()` 要求 source/target 记录集合（entity/record_key/fields）
+    完全一致，否则 `semantic_cutover_inconsistent` 且阶段保持 `DualWrite`；
+    `cut_read_with_migration(previous, next, actions)` 先用显式
+    `execute_migration` 把 source 记录转换为目标快照形态，再与 target 比较，可用于
+    迁移后切读验证并记录 `reason: "migration_verified"`。
+  - 双写原子补偿：`write`/`delete` 在 DualWrite/CutRead 下先记录 source 旧值，
+    写/删 source 后写/删 target；若 target 返回错误（`semantic_cutover_target`），
+    按旧值恢复（重写或删除）source，保持阶段与两侧数据不变后返回原错误；若补偿也
+    失败以 `semantic_cutover_rollback` fail-closed。
+  - 目标抽象：`CutoverTarget` trait（read/list/write/delete，要求单记录 write/delete
+    失败不改状态）；提供 `MemoryCutoverTarget`（可注入 write/delete 失败）与
+    `FileCutoverTarget`（JSON sidecar atomic temp+rename，无 DDL）；测试见
+    `dendro-semantic/tests/cutover.rs`、`spec/cutover.allium`。
 
 ## 11. CLI
 

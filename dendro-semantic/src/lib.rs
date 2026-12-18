@@ -15,6 +15,7 @@
 pub mod aggregate_write;
 pub mod cli;
 pub mod compat;
+pub mod cutover;
 pub mod compile;
 pub mod dml;
 pub mod draft;
@@ -35,6 +36,10 @@ pub mod storage;
 pub mod transaction;
 
 pub use aggregate_write::{AggregateWriteOutcome, AggregateWriteRuntime};
+pub use cutover::{
+    CutoverOrchestrator, CutoverStage, CutoverTarget, CutoverTransition, FileCutoverTarget,
+    MemoryCutoverTarget,
+};
 pub use compat::{
     build_migration_plan, check_snapshot_compatibility, ChangeSeverity, CompatibilityReport,
     MigrationPlan, MigrationStep, SemanticChange,

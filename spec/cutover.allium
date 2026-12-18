@@ -1,0 +1,124 @@
+-- allium: 3
+-- cutover.allium
+--
+-- Contract for explicit dual-write / cut-read / rollback cutover
+-- orchestration with compensating dual-writes and consistency-gated cutover.
+
+value CutoverLifecycleStage {
+    kind: source_only | dual_write | cut_read | rolled_back | completed
+}
+
+entity CutoverStageContract {
+    stage: CutoverLifecycleStage
+    reads_target: Boolean
+    dual_write_active: Boolean
+    terminal: Boolean
+    transitions_monotonic: Boolean
+}
+
+entity CutoverConsistencyContract {
+    source_record_count: Integer
+    target_record_count: Integer
+    keys_match: Boolean
+    fields_match: Boolean
+    migration_verified: Boolean
+    accepted: Boolean
+    error_code: String?
+    stage_unchanged_on_failure: Boolean
+}
+
+entity CutoverDualWriteContract {
+    stage: CutoverLifecycleStage
+    source_write_attempted: Boolean
+    target_write_attempted: Boolean
+    target_failed: Boolean
+    source_compensated: Boolean
+    atomic_visible: Boolean
+    error_code: String?
+}
+
+entity CutoverRoutingContract {
+    stage: CutoverLifecycleStage
+    read_source: Boolean
+    read_target: Boolean
+    write_source: Boolean
+    write_target: Boolean
+    delete_source: Boolean
+    delete_target: Boolean
+    target_retained_after_rollback: Boolean
+}
+
+rule CutoverStageTransitionsAreExplicit {
+    when: stage: CutoverStageContract.created
+    ensures: (stage.stage = source_only or stage.stage = dual_write or
+              stage.stage = cut_read or stage.stage = rolled_back or
+              stage.stage = completed) and
+        (stage.stage = cut_read or stage.stage = completed implies
+            stage.reads_target = true) and
+        (stage.stage = source_only or stage.stage = dual_write or
+         stage.stage = rolled_back implies stage.reads_target = false) and
+        (stage.dual_write_active = true implies
+            stage.stage = dual_write or stage.stage = cut_read) and
+        (stage.stage = rolled_back or stage.stage = completed implies
+            stage.terminal = true) and
+        stage.transitions_monotonic = true
+}
+
+rule CutoverConsistencyGateFailsClosed {
+    when: consistency: CutoverConsistencyContract.created
+    ensures: consistency.source_record_count >= 0 and
+        consistency.target_record_count >= 0 and
+        (consistency.keys_match = true or consistency.keys_match = false) and
+        (consistency.fields_match = true or consistency.fields_match = false) and
+        (consistency.migration_verified = true or consistency.migration_verified = false) and
+        (consistency.accepted = true implies
+            consistency.source_record_count = consistency.target_record_count and
+            consistency.keys_match = true and consistency.fields_match = true and
+            consistency.error_code = null) and
+        (consistency.accepted = false implies
+            consistency.error_code = "semantic_cutover_inconsistent" and
+            consistency.stage_unchanged_on_failure = true)
+}
+
+rule DualWriteFailureCompensatesSource {
+    when: dual: CutoverDualWriteContract.created
+    ensures: (dual.stage = dual_write or dual.stage = cut_read) and
+        (dual.source_write_attempted = true or dual.source_write_attempted = false) and
+        (dual.target_write_attempted = true or dual.target_write_attempted = false) and
+        (dual.target_failed = true or dual.target_failed = false) and
+        (dual.source_compensated = true or dual.source_compensated = false) and
+        (dual.target_failed = true implies
+            dual.target_write_attempted = true and
+            dual.source_compensated = true and
+            dual.atomic_visible = false and
+            dual.error_code = "semantic_cutover_target") and
+        (dual.target_failed = false implies dual.atomic_visible = true)
+}
+
+rule CutoverRoutingMatchesStage {
+    when: route: CutoverRoutingContract.created
+    ensures: (route.stage = source_only or route.stage = dual_write or
+              route.stage = cut_read or route.stage = rolled_back or
+              route.stage = completed) and
+        (route.stage = source_only implies
+            route.read_source = true and route.read_target = false and
+            route.write_source = true and route.write_target = false and
+            route.delete_source = true and route.delete_target = false) and
+        (route.stage = dual_write implies
+            route.read_source = true and route.read_target = false and
+            route.write_source = true and route.write_target = true and
+            route.delete_source = true and route.delete_target = true) and
+        (route.stage = cut_read implies
+            route.read_source = false and route.read_target = true and
+            route.write_source = true and route.write_target = true and
+            route.delete_source = true and route.delete_target = true) and
+        (route.stage = rolled_back implies
+            route.read_source = true and route.read_target = false and
+            route.write_source = true and route.write_target = false and
+            route.delete_source = true and route.delete_target = false and
+            route.target_retained_after_rollback = true) and
+        (route.stage = completed implies
+            route.read_source = false and route.read_target = true and
+            route.write_source = false and route.write_target = true and
+            route.delete_source = false and route.delete_target = true)
+}

@@ -1176,6 +1176,36 @@
     `semantic_migration_checkpoint` fail-closed。新增
     `dendro-semantic/tests/migration_batch.rs`、`spec/migration-batch.allium` 与
     `tests/spec_migration_batch.rs`，文档 §10.17 同步。
+  - 聚合删除策略 cascade/restrict/soft-delete 与双写/切读/回滚编排：IR 新增
+    `AggregateDeletePolicy` 与 `AggregateDef`/`AggregateMemberDef` 的
+    `delete_policy`/`soft_delete_field`/`soft_delete_value`，同步
+    `spec/semantic.allium` 与设计文档；`RawAggregateBody`/`RawMember` 与声明 JSON
+    Schema 支持 `deletePolicy`/`softDeleteField`/`softDeleteValue`（含 snake_case
+    alias），`compile_member`/`compile_aggregate`/`validate_aggregates` 校验策略取值、
+    soft_delete 必填可写非 derived 字段、非 soft_delete 不得携带 soft 字段、成员
+    soft_delete 需 aggregate soft_delete（`semantic_aggregate`）。`AggregateWriteRuntime`
+    删除路径实现 cascade/restrict/soft_delete：root restrict 在存在 member rows 时
+    `semantic_write_delete_restricted`；成员按各自策略 cascade/restrict/soft_delete；
+    root soft_delete 保留记录并写 root 标记字段、成员软删除保留并写成员标记字段；
+    标记字段写入校验 writable/非 derived/字段 write 策略/候选行 write 策略
+    （denied `semantic_write_denied`，配置缺失 `semantic_write_delete_policy`）；
+    outbox `aggregate.deleted` payload 增 `delete_mode: physical|soft`；失败保持
+    records/revisions/idempotency/outbox 不变。新增
+    `dendro-semantic/tests/aggregate_delete_policy.rs`、
+    `spec/aggregate-delete-policy.allium`、`tests/spec_aggregate_delete_policy.rs`。
+    新增 `dendro-semantic/src/cutover.rs`：`CutoverStage`/
+    `CutoverTransition`/`CutoverTarget` trait/`MemoryCutoverTarget`/
+    `FileCutoverTarget`（JSON atomic temp+rename）与
+    `CutoverOrchestrator<S,T>`：`SourceOnly→DualWrite→CutRead→Completed` 与
+    `DualWrite|CutRead→RolledBack` 状态机，`cut_read` 一致性门禁
+    （`semantic_cutover_inconsistent`）、`cut_read_with_migration` 经
+    `execute_migration` 校验 source 迁移结果与 target 一致、DualWrite/CutRead
+    双写/双删失败时按旧值补偿 source 并保留阶段（`semantic_cutover_target`/
+    `semantic_cutover_rollback`）、RolledBack 保留 target 且流量回 source、
+    Completed 仅 target、非法转换 `semantic_cutover_state`。新增
+    `dendro-semantic/tests/cutover.rs`、`spec/cutover.allium` 与
+    `tests/spec_cutover.rs`，并更新 `SEMANTIC-YAML-SPEC.md §4/§10.18`、`README.md`
+    与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

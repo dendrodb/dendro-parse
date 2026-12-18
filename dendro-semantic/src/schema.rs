@@ -193,7 +193,13 @@ pub fn declaration_json_schema() -> Value {
                     { "type": "null" },
                     { "$ref": "#/$defs/Join" }
                 ]
-            }
+            },
+            "deletePolicy": string_or_null(),
+            "delete_policy": string_or_null(),
+            "softDeleteField": string_or_null(),
+            "soft_delete_field": string_or_null(),
+            "softDeleteValue": {},
+            "soft_delete_value": {}
         }),
         &["entity"],
     );
@@ -393,6 +399,12 @@ pub fn declaration_json_schema() -> Value {
                     { "$ref": "#/$defs/Extensible" }
                 ]
             },
+            "deletePolicy": string_or_null(),
+            "delete_policy": string_or_null(),
+            "softDeleteField": string_or_null(),
+            "soft_delete_field": string_or_null(),
+            "softDeleteValue": {},
+            "soft_delete_value": {},
             "members": array_of(ref_schema("Member"))
         }),
         &["root"],
