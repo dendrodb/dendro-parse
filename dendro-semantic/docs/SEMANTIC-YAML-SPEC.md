@@ -1306,6 +1306,63 @@ FROM <semantic-object> [AS <alias>]
   closed、joined relation row policy fail-closed、显式事务 commit/rollback）、Allium
   `spec/write-plan-lowering.allium` 与 `tests/spec_write_plan_lowering.rs`。
 
+### 10.17 迁移批量执行、断点续跑与失败回滚编排
+
+- **批处理执行器**：`dendro_semantic::FileMigrationBatchStore`（
+  `dendro-semantic/src/migration_batch.rs`）以
+  `MigrationBatchOptions { batch_size, failure_policy: pause|rollback,
+  max_batches? }` 对 `MigrationRecord[]` 分批调用 `execute_migration`。
+  `batch_size` 与 `max_batches`（若提供）必须 >= 1（`semantic_migration_batch`）；
+  输入先经 `normalize_migration_records` 全局校验重复/未知实体/字段并按
+  `(entity, record_key)` 排序，使批边界不受调用方记录顺序影响；每批变换与单条
+  记录独立，最终 `MigrationOutcome.records` 与 `receipt`（steps affected 累加、
+  transformed count、排序输出 JSON 的 SHA-256 `output_digest`）与一次性
+  `execute_migration` 完全一致，并通过 `validate_migration_receipt`。
+- **持久化 checkpoint**：目录内 `migration-checkpoint.json`（
+  `MIGRATION_BATCH_FORMAT_VERSION = 1`）原子 temp+fsync+rename 保存
+  `MigrationBatchProgress` 及内部状态：`migration_id`（previous/next snapshot
+  id+content hash、规范化 actions digest、规范化输入 records digest、batch_size
+  的 SHA-256）、`total_records/total_batches/completed_batches/processed_records`、
+  `staged_records`、逐步 affected 累加、`status ∈
+  running|paused|completed|failed|rolled_back`、可选 `failure` 与完成后的
+  `receipt`；`staged_digest` 为当前 staged records 的 SHA-256。`drafts`/迁移状态
+  损坏、未知版本、计数/staged 不一致、完成状态缺 receipt 等以
+  `semantic_migration_checkpoint` fail-closed；目录下 `migration.lock`
+  PID 跨进程锁（stale `/proc` 恢复 + RAII 释放）使并发执行显式失败
+  `semantic_migration_locked`。
+- **暂停与断点续跑**：每次完成一个 batch 即原子写 checkpoint 并追加审计；
+  `max_batches` 达到而仍有剩余批次时持久化 `paused` 并返回
+  `MigrationBatchOutcome { status: Paused, batches_executed, resumed_from_batch,
+  progress, outcome: None }`；此时 `run` 拒绝覆盖 checkpoint
+  （`semantic_migration_checkpoint`），`resume(previous,next,actions,records,
+  options)` 严格校验 checkpoint 身份（快照 id/content hash、actions digest、输入
+  digest、batch_size），不匹配 fail-closed 且不改 checkpoint；匹配时从
+  `completed_batches` 继续执行并返回 `resumed_from_batch`。已完成的 checkpoint
+  对 `run`/`resume` 幂等重放（`batches_executed = 0`，返回相同 `MigrationOutcome`，
+  追加 `replayed` 审计），不重复提交 target；无 checkpoint 调用 `resume` 报
+  `semantic_migration_checkpoint`。
+- **失败/回滚与 target 提交**：`migration-target.json` 仅在全部批次完成并生成
+  合法 receipt 后原子替换（JSON `MigrationRecord[]`）；任何失败/暂停/回滚都不
+  修改已有 target。某批 `execute_migration` 失败时：
+  - `failure_policy: pause`：checkpoint 保留已完成 staged 进度并持久化
+    `status = failed`、`failure = error.message`，返回原错误；可后续 `resume`
+    （重试失败批次，不重做已完成批次）或 `rollback`；
+  - `failure_policy: rollback`：追加 `failed`/`rollback` 审计、删除 checkpoint
+    丢弃 staged 进度、保持 target 不变并返回原错误；
+  - 显式 `rollback()` 仅允许非 `completed` checkpoint：返回 `progress` 副本
+    （`status = rolled_back`）、原子删除 checkpoint、追加 rollback 审计、保持
+    target 不变；无 checkpoint 返回 `None`；已完成迁移拒绝 rollback
+    （`semantic_migration_checkpoint`）。
+- **审计持久化**：`migration-audit.jsonl` 追加 JSONL 事件
+  `MigrationBatchAuditEvent { action, migration_id, batch_index?, completed_batches,
+  processed_records, status, message? }`，记录 `started`、每批
+  `batch_completed`、`paused`、`failed`、`rollback`、`completed`、`replayed`；
+  `audit_log()` 读出事件列表，损坏行 fail-closed。
+- 测试：`dendro-semantic/tests/migration_batch.rs`（暂停/重开/续跑最终 outcome
+  与一次性 execute 相等、幂等重放、checkpoint 身份/batch_size/input/actions 冲突、
+  显式 rollback 与 target 保留、pause/rollback 失败策略与审计顺序、live lock
+  fail-closed）、`spec/migration-batch.allium` 与 `tests/spec_migration_batch.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：

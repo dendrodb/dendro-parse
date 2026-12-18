@@ -999,7 +999,7 @@ fn validate_record_against_next(
     Ok(())
 }
 
-fn migration_digest(records: &[MigrationRecord]) -> SemanticResult<String> {
+pub(crate) fn migration_digest(records: &[MigrationRecord]) -> SemanticResult<String> {
     let bytes = serde_json::to_vec(records).map_err(|error| {
         migration_err(
             "semantic_migration",
@@ -1010,32 +1010,12 @@ fn migration_digest(records: &[MigrationRecord]) -> SemanticResult<String> {
     Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Execute an explicit migration/upcast against the reference record shape.
-///
-/// Every breaking step in `build_migration_plan(previous, next)` must be
-/// covered by exactly one matching action; unmatched, duplicate, unknown or
-/// expression-less upcast actions fail closed.  Records are transformed
-/// deterministically in plan order and validated against the target snapshot's
-/// field shape before a [`MigrationExecutionReceipt`] is issued.
-pub fn execute_migration(
+/// Normalize and validate migration input records against the previous
+/// snapshot (entity identity, duplicate keys and known previous fields).
+pub(crate) fn normalize_migration_records(
     previous: &SemanticCatalogSnapshot,
-    next: &SemanticCatalogSnapshot,
-    actions: &[MigrationAction],
     records: &[MigrationRecord],
-) -> SemanticResult<MigrationOutcome> {
-    let plan = build_migration_plan(previous, next);
-    if plan.steps.is_empty() && !actions.is_empty() {
-        return Err(migration_err(
-            "semantic_migration",
-            format!(
-                "snapshot `{}` is compatible with `{}` and does not accept migration actions",
-                next.snapshot_id, previous.snapshot_id
-            ),
-        ));
-    }
-    let action_map = step_action_map(&plan, actions)?;
-
-    // Normalize and validate input records.
+) -> SemanticResult<Vec<MigrationRecord>> {
     let mut normalized: Vec<MigrationRecord> = Vec::with_capacity(records.len());
     let mut seen = BTreeSet::new();
     for record in records {
@@ -1078,6 +1058,35 @@ pub fn execute_migration(
         normalized_record.fields = record.fields.clone();
         normalized.push(normalized_record);
     }
+    Ok(normalized)
+}
+
+/// Execute an explicit migration/upcast against the reference record shape.
+///
+/// Every breaking step in `build_migration_plan(previous, next)` must be
+/// covered by exactly one matching action; unmatched, duplicate, unknown or
+/// expression-less upcast actions fail closed.  Records are transformed
+/// deterministically in plan order and validated against the target snapshot's
+/// field shape before a [`MigrationExecutionReceipt`] is issued.
+pub fn execute_migration(
+    previous: &SemanticCatalogSnapshot,
+    next: &SemanticCatalogSnapshot,
+    actions: &[MigrationAction],
+    records: &[MigrationRecord],
+) -> SemanticResult<MigrationOutcome> {
+    let plan = build_migration_plan(previous, next);
+    if plan.steps.is_empty() && !actions.is_empty() {
+        return Err(migration_err(
+            "semantic_migration",
+            format!(
+                "snapshot `{}` is compatible with `{}` and does not accept migration actions",
+                next.snapshot_id, previous.snapshot_id
+            ),
+        ));
+    }
+    let action_map = step_action_map(&plan, actions)?;
+
+    let normalized = normalize_migration_records(previous, records)?;
     let original_records = normalized.clone();
     let mut working = normalized;
 

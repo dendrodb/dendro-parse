@@ -26,6 +26,7 @@ pub mod index_hints;
 pub mod masking;
 pub mod meta_store;
 pub mod migration;
+pub mod migration_batch;
 pub mod package;
 pub mod provider;
 pub mod rls_deployment;
@@ -57,6 +58,12 @@ pub use meta_store::{
 pub use migration::{
     execute_migration, validate_migration_receipt, MigrationAction, MigrationActionKind,
     MigrationExecutionReceipt, MigrationOutcome, MigrationReceiptStep, MigrationRecord,
+};
+pub use migration_batch::{
+    FileMigrationBatchStore, MigrationBatchAuditEvent, MigrationBatchOptions,
+    MigrationBatchOutcome, MigrationBatchProgress, MigrationBatchStatus,
+    MigrationFailurePolicy, MIGRATION_AUDIT_FILE, MIGRATION_BATCH_FORMAT_VERSION,
+    MIGRATION_CHECKPOINT_FILE, MIGRATION_LOCK_FILE, MIGRATION_TARGET_FILE,
 };
 pub use package::{
     ActionOutcome, PackageEvaluation, PackageRuntime, RuleEvaluation,

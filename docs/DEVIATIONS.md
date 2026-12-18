@@ -1153,6 +1153,29 @@
     `dendro-semantic/tests/draft_store.rs`、`spec/draft-store.allium` 与
     `tests/spec_draft_store.rs`，并更新 `SEMANTIC-YAML-SPEC.md §10.6`、`README.md`
     与 IR 设计文档。
+  - 迁移批量执行/断点续跑/失败回滚编排：`dendro-semantic/src/migration.rs`
+    抽出 `normalize_migration_records` 并公开 crate 内 `migration_digest` 供批处理复用；
+    新增 `dendro-semantic/src/migration_batch.rs`：`FileMigrationBatchStore` 以
+    `MigrationBatchOptions { batch_size, failure_policy: Pause|Rollback,
+    max_batches? }` 对规范化排序输入分批执行 `execute_migration`，最终记录/步骤
+    affected/transformed/output_digest 与一次性执行一致并通过
+    `validate_migration_receipt`；持久化 `migration-checkpoint.json`（format v1，
+    migration_id 绑定 previous/next snapshot id+hash + 规范化 actions digest + 输入
+    digest + batch_size；staged_records/staged_digest、completed/processed 计数、
+    status Running|Paused|Completed|Failed、failure/receipt 校验）原子
+    temp+fsync+rename；`migration.lock` 跨进程 PID 锁（stale `/proc` 恢复 + RAII）；
+    `migration-target.json` 仅全部批次完成并生成合法 receipt 后原子提交；`resume`
+    严格校验 checkpoint 身份并断点续跑（不重做已完成批次），已完成 checkpoint
+    `run`/`resume` 幂等重放 `batches_executed=0`；`max_batches` 达上限持久化 Paused；
+    `failure_policy: Pause` 保留 completed 进度并持久化 Failed 可 resume/rollback，
+    `failure_policy: Rollback` 删除 checkpoint 丢弃 staged 并保持 target 不变；显式
+    `rollback()` 仅允许非 Completed checkpoint、返回 RolledBack progress、删除
+    checkpoint、target 不变、无 checkpoint 返回 None；`migration-audit.jsonl` 追加
+    started/batch_completed/paused/failed/rollback/completed/replayed 审计事件；
+    checkpoint 损坏/未知版本/计数不一致/身份冲突/完成缺失 receipt 均
+    `semantic_migration_checkpoint` fail-closed。新增
+    `dendro-semantic/tests/migration_batch.rs`、`spec/migration-batch.allium` 与
+    `tests/spec_migration_batch.rs`，文档 §10.17 同步。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

@@ -263,6 +263,11 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   文件存储（内容寻址不可变快照、写前 journal + 原子 rename 提交点与崩溃恢复、单写者
   锁、append-only 审计、scope 隔离 active/epoch 指针、读取时重算 hash 校验），与
   `dendro-semantic` / `dendro-cli` 共享 CLI（`check`/`show`/`plan`/`diff`/`migrate-plan`/
+`FileMigrationBatchStore` 提供批量迁移执行（确定性 batch、原子
+  `migration-checkpoint.json` + staged records、`migration-target.json` 仅完成时原子
+  提交、`migration.lock` 跨进程锁、`resume` 断点续跑/身份冲突 fail-closed、显式
+  `rollback`/失败 pause|rollback 策略、`migration-audit.jsonl` 持久化审计，最终
+  receipt/digest 与一次性 `execute_migration` 一致）；
   `migrate-execute`/`policy-audit`/`schema` 与 `sync`/`active`/`load`/`activate`/`scopes`/
   `snapshots`/`audit`，无需 DB driver，不接入 `dendro-gateway`）；完整 YAML 格式规范见
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`。

@@ -1,0 +1,151 @@
+-- allium: 3
+-- migration-batch.allium
+--
+-- Contract for resumable batched migration execution: deterministic batches,
+-- persistent checkpoints, identity conflict checks, failure rollback/pause
+-- policies, atomic target commit and persistent audit trail.
+
+value MigrationBatchState {
+    kind: running | paused | completed | failed | rolled_back
+}
+
+value MigrationFailureMode { kind: pause | rollback }
+
+entity MigrationBatchOptionsContract {
+    batch_size: Integer
+    has_max_batches: Boolean
+    max_batches: Integer?
+    failure_mode: MigrationFailureMode
+    valid: Boolean
+}
+
+entity MigrationBatchCheckpointContract {
+    migration_id: String
+    previous_snapshot_id: String
+    next_snapshot_id: String
+    batch_size: Integer
+    total_records: Integer
+    total_batches: Integer
+    completed_batches: Integer
+    processed_records: Integer
+    staged_record_count: Integer
+    state: MigrationBatchState
+    has_receipt: Boolean
+}
+
+entity MigrationBatchOutcomeContract {
+    state: MigrationBatchState
+    batches_executed: Integer
+    resumed_from_batch: Integer
+    has_final_outcome: Boolean
+    target_committed: Boolean
+    audit_recorded: Boolean
+}
+
+entity MigrationCheckpointConflictContract {
+    same_snapshots: Boolean
+    same_actions: Boolean
+    same_input: Boolean
+    same_batch_size: Boolean
+    accepted: Boolean
+    state_unchanged_on_conflict: Boolean
+}
+
+entity MigrationFailureOrchestrationContract {
+    failure_mode: MigrationFailureMode
+    failed_batch_index: Integer
+    prior_batches_completed: Integer
+    checkpoint_retained: Boolean
+    checkpoint_removed: Boolean
+    target_unchanged: Boolean
+    completed_batches_preserved: Boolean
+}
+
+entity MigrationAuditContract {
+    action: String
+    batch_index: Integer?
+    completed_batches: Integer
+    processed_records: Integer
+    sequence_monotonic: Boolean
+}
+
+rule BatchOptionsArePositive {
+    when: options: MigrationBatchOptionsContract.created
+    ensures: options.batch_size >= 1 and
+        (options.has_max_batches = true or options.has_max_batches = false) and
+        (options.max_batches = null or options.max_batches >= 1) and
+        (options.failure_mode = pause or options.failure_mode = rollback) and
+        options.valid = true
+}
+
+rule CheckpointProgressIsConsistent {
+    when: checkpoint: MigrationBatchCheckpointContract.created
+    ensures: checkpoint.migration_id != "" and
+        checkpoint.previous_snapshot_id != "" and checkpoint.next_snapshot_id != "" and
+        checkpoint.batch_size >= 1 and checkpoint.total_records >= 0 and
+        checkpoint.total_batches >= 0 and checkpoint.completed_batches >= 0 and
+        checkpoint.completed_batches <= checkpoint.total_batches and
+        checkpoint.processed_records >= 0 and checkpoint.staged_record_count >= 0 and
+        checkpoint.processed_records = checkpoint.staged_record_count and
+        (checkpoint.state = running or checkpoint.state = paused or
+         checkpoint.state = completed or checkpoint.state = failed or
+         checkpoint.state = rolled_back) and
+        (checkpoint.state = completed implies
+            checkpoint.completed_batches = checkpoint.total_batches and
+            checkpoint.staged_record_count = checkpoint.total_records and
+            checkpoint.has_receipt = true) and
+        ((checkpoint.state = paused or checkpoint.state = failed) implies
+            checkpoint.completed_batches < checkpoint.total_batches or
+            checkpoint.total_batches = 0) and
+        (checkpoint.state = rolled_back implies checkpoint.has_receipt = false)
+}
+
+rule OutcomeCommitsOnlyWhenCompleted {
+    when: outcome: MigrationBatchOutcomeContract.created
+    ensures: outcome.batches_executed >= 0 and outcome.resumed_from_batch >= 0 and
+        (outcome.state = running or outcome.state = paused or
+         outcome.state = completed or outcome.state = failed or
+         outcome.state = rolled_back) and
+        outcome.audit_recorded = true and
+        (outcome.state = completed implies
+            outcome.has_final_outcome = true and outcome.target_committed = true) and
+        (outcome.state != completed implies
+            outcome.has_final_outcome = false and outcome.target_committed = false)
+}
+
+rule CheckpointIdentityMismatchFailsClosed {
+    when: conflict: MigrationCheckpointConflictContract.created
+    ensures: (conflict.same_snapshots = true or conflict.same_snapshots = false) and
+        (conflict.same_actions = true or conflict.same_actions = false) and
+        (conflict.same_input = true or conflict.same_input = false) and
+        (conflict.same_batch_size = true or conflict.same_batch_size = false) and
+        (conflict.same_snapshots = true and conflict.same_actions = true and
+         conflict.same_input = true and conflict.same_batch_size = true
+            implies conflict.accepted = true) and
+        (conflict.same_snapshots = false or conflict.same_actions = false or
+         conflict.same_input = false or conflict.same_batch_size = false
+            implies conflict.accepted = false and
+                     conflict.state_unchanged_on_conflict = true)
+}
+
+rule FailurePolicyIsDeterministic {
+    when: failure: MigrationFailureOrchestrationContract.created
+    ensures: (failure.failure_mode = pause or failure.failure_mode = rollback) and
+        failure.failed_batch_index >= 0 and failure.prior_batches_completed >= 0 and
+        failure.target_unchanged = true and
+        (failure.failure_mode = pause implies
+            failure.checkpoint_retained = true and
+            failure.checkpoint_removed = false and
+            failure.completed_batches_preserved = true) and
+        (failure.failure_mode = rollback implies
+            failure.checkpoint_retained = false and
+            failure.checkpoint_removed = true)
+}
+
+rule AuditTrailRecordsLifecycle {
+    when: event: MigrationAuditContract.created
+    ensures: event.action != "" and
+        (event.batch_index = null or event.batch_index >= 0) and
+        event.completed_batches >= 0 and event.processed_records >= 0 and
+        (event.sequence_monotonic = true or event.sequence_monotonic = false)
+}
