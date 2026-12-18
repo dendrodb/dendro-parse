@@ -245,7 +245,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
 }
 
 #[derive(Debug, Clone)]
-enum Literal {
+pub(crate) enum Literal {
     Int(String),
     Float(String),
     Str(String),
@@ -254,7 +254,7 @@ enum Literal {
 }
 
 #[derive(Debug, Clone)]
-enum Expr {
+pub(crate) enum Expr {
     Literal(Literal),
     Path(Vec<String>),
     Compare {
@@ -286,24 +286,31 @@ enum Expr {
         right: Box<Expr>,
     },
     Neg(Box<Expr>),
+    /// OData filter function expression (contains/startswith/endswith/
+    /// tolower/toupper/trim/length/concat/substring).  The OQL parser still
+    /// rejects function calls; OData lowering constructs these explicitly.
+    Func {
+        name: String,
+        args: Vec<Expr>,
+    },
 }
 
 #[derive(Debug, Clone)]
-enum SelectItem {
+pub(crate) enum SelectItem {
     Star,
     Expr { expr: Expr, alias: Option<String> },
 }
 
 #[derive(Debug, Clone)]
-struct Query {
-    distinct: bool,
-    items: Vec<SelectItem>,
-    from: String,
-    alias: Option<String>,
-    where_clause: Option<Expr>,
-    order_by: Vec<(Expr, bool)>,
-    limit: Option<i64>,
-    offset: i64,
+pub(crate) struct Query {
+    pub(crate) distinct: bool,
+    pub(crate) items: Vec<SelectItem>,
+    pub(crate) from: String,
+    pub(crate) alias: Option<String>,
+    pub(crate) where_clause: Option<Expr>,
+    pub(crate) order_by: Vec<(Expr, bool)>,
+    pub(crate) limit: Option<i64>,
+    pub(crate) offset: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -988,10 +995,135 @@ fn lower_expr(
             }
             Ok((ir.unary("-", value, expr_type(false), None)?, false))
         }
+        Expr::Func { name, args } => {
+            let lower = name.trim().to_ascii_lowercase();
+            let lower_scalar = |ir: &mut IrLowerer,
+                                expr: &Expr,
+                                what: &str|
+             -> Result<ValueId, String> {
+                let (value, is_bool) =
+                    lower_expr(ir, scan, columns, qualifiers, from, scan_alias, expr)?;
+                if is_bool {
+                    return Err(format!("{what} requires a scalar (non-boolean) argument"));
+                }
+                Ok(value)
+            };
+            match lower.as_str() {
+                "contains" | "startswith" | "endswith" => {
+                    if args.len() != 2 {
+                        return Err(format!(
+                            "OData function `{name}` expects exactly 2 arguments"
+                        ));
+                    }
+                    let target = lower_scalar(ir, &args[0], &format!("OData `{name}`"))?;
+                    let needle = match &args[1] {
+                        Expr::Literal(Literal::Str(value)) => value.clone(),
+                        _ => {
+                            return Err(format!(
+                                "OData function `{name}` requires a string literal second argument"
+                            ))
+                        }
+                    };
+                    let mut escaped = String::new();
+                    for ch in needle.chars() {
+                        if matches!(ch, '\\' | '%' | '_') {
+                            escaped.push('\\');
+                        }
+                        escaped.push(ch);
+                    }
+                    let pattern = match lower.as_str() {
+                        "contains" => format!("%{escaped}%"),
+                        "startswith" => format!("{escaped}%"),
+                        _ => format!("%{escaped}"),
+                    };
+                    let pattern = ir.literal("text", Some(&pattern), expr_type(false), None)?;
+                    let mut attrs = Attrs::new();
+                    put_bool(&mut attrs, "negated", false);
+                    put_str(&mut attrs, "escape", "\\");
+                    let value =
+                        ir.standard_expr("std.like", vec![target, pattern], attrs, Type::Bool, None)?;
+                    Ok((value, true))
+                }
+                "tolower" | "toupper" | "trim" | "length" => {
+                    if args.len() != 1 {
+                        return Err(format!(
+                            "OData function `{name}` expects exactly 1 argument"
+                        ));
+                    }
+                    let value = lower_scalar(ir, &args[0], &format!("OData `{name}`"))?;
+                    let function = match lower.as_str() {
+                        "tolower" => "LOWER",
+                        "toupper" => "UPPER",
+                        "trim" => "TRIM",
+                        _ => "LENGTH",
+                    };
+                    let mut attrs = Attrs::new();
+                    put_len(&mut attrs, "name_len", 1);
+                    put_str(&mut attrs, "name.0.value", function);
+                    put_str(&mut attrs, "name", function);
+                    put_str(&mut attrs, "args_style", "list");
+                    put_len(&mut attrs, "args_len", 1);
+                    put_str(&mut attrs, "args.0.kind", "expr");
+                    let result =
+                        ir.standard_expr("std.function", vec![value], attrs, expr_type(false), None)?;
+                    Ok((result, false))
+                }
+                "concat" => {
+                    if args.len() < 2 {
+                        return Err(format!(
+                            "OData function `{name}` expects at least 2 arguments"
+                        ));
+                    }
+                    let mut values = Vec::with_capacity(args.len());
+                    for arg in args {
+                        values.push(lower_scalar(ir, arg, &format!("OData `{name}`"))?);
+                    }
+                    let mut iter = values.into_iter();
+                    let mut current = iter.next().expect("at least two concat arguments");
+                    for next in iter {
+                        current = ir.binary("||", current, next, false, None)?;
+                    }
+                    Ok((current, false))
+                }
+                "substring" => {
+                    if args.len() != 2 && args.len() != 3 {
+                        return Err(format!(
+                            "OData function `{name}` expects 2 or 3 arguments"
+                        ));
+                    }
+                    let text = lower_scalar(ir, &args[0], &format!("OData `{name}`"))?;
+                    let start = lower_scalar(ir, &args[1], &format!("OData `{name}`"))?;
+                    let one = ir.literal("int", Some("1"), expr_type(false), None)?;
+                    let sql_start = ir.binary("+", start, one, false, None)?;
+                    let mut operands = vec![text, sql_start];
+                    if let Some(length) = args.get(2) {
+                        operands.push(lower_scalar(ir, length, &format!("OData `{name}`"))?);
+                    }
+                    let mut attrs = Attrs::new();
+                    put_len(&mut attrs, "name_len", 1);
+                    put_str(&mut attrs, "name.0.value", "SUBSTR");
+                    put_str(&mut attrs, "name", "SUBSTR");
+                    put_str(&mut attrs, "args_style", "list");
+                    put_len(&mut attrs, "args_len", operands.len());
+                    for index in 0..operands.len() {
+                        put_str(&mut attrs, &format!("args.{index}.kind"), "expr");
+                    }
+                    let result = ir.standard_expr(
+                        "std.function",
+                        operands,
+                        attrs,
+                        expr_type(false),
+                        None,
+                    )?;
+                    Ok((result, false))
+                }
+                other => Err(format!("OData function `{other}` is not supported")),
+            }
+        }
     }
 }
 
-fn lower_query(
+pub(crate) fn lower_query(
     query: &Query,
     output_dialect: Dialect,
     context: Option<&RewriteContext<'_>>,
@@ -1137,6 +1269,104 @@ fn lower_query(
     apply_index_selection(&mut ir.module, context, output_dialect)?;
     apply_cost_aware_rewrites(&mut ir.module)?;
     let (module, root) = ir.finish(input)?;
+    Ok(ParsedOql {
+        module,
+        root,
+        output_dialect,
+    })
+}
+
+/// Lower an OData-style filtered row count (`SELECT COUNT(*)`) through the
+/// same semantic scan/policy/index pipeline.  The projection alias is `count`.
+pub(crate) fn lower_count_query(
+    target: &str,
+    alias: Option<&str>,
+    where_clause: Option<&Expr>,
+    output_dialect: Dialect,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<ParsedOql, String> {
+    let resolution = resolve_semantic_scan(context, output_dialect, target, alias)?;
+    let semantic = resolution
+        .semantic
+        .as_ref()
+        .ok_or_else(|| format!("OData target `{target}` did not resolve semantically"))?;
+    let columns = semantic.columns.clone();
+    let scan_alias = resolution.alias.clone().unwrap_or_default();
+    let mut qualifiers = vec![target.to_ascii_lowercase(), scan_alias.to_ascii_lowercase()];
+    if let Some(last) = target.rsplit('.').next() {
+        qualifiers.push(last.to_ascii_lowercase());
+    }
+    qualifiers.sort();
+    qualifiers.dedup();
+
+    let mut ir = IrLowerer::new(output_dialect, "query");
+    let mut scan_attrs = Attrs::new();
+    resolution.write_attrs(&mut scan_attrs);
+    let scan = ir.standard_plan("std.scan", Vec::new(), scan_attrs, None)?;
+    let mut input = scan;
+    if let Some(where_clause) = where_clause {
+        let (predicate, is_bool) = lower_expr(
+            &mut ir,
+            scan,
+            &columns,
+            &qualifiers,
+            target,
+            &scan_alias,
+            where_clause,
+        )?;
+        if !is_bool {
+            return Err("OData $filter must be a boolean expression".to_string());
+        }
+        input = ir.standard_plan(
+            "std.filter",
+            vec![input, predicate],
+            Attrs::new(),
+            None,
+        )?;
+    }
+    let mut aggregate_attrs = Attrs::new();
+    put_str(&mut aggregate_attrs, "expr_layout", "ssa");
+    put_len(&mut aggregate_attrs, "keys_len", 0);
+    put_len(&mut aggregate_attrs, "aggs_len", 1);
+    put_str(&mut aggregate_attrs, "aggs.0.func", "count");
+    put_bool(&mut aggregate_attrs, "aggs.0.distinct", false);
+    put_bool(&mut aggregate_attrs, "aggs.0.is_star", true);
+    put_str(&mut aggregate_attrs, "aggs.0.display", "COUNT(*)");
+    put_str(&mut aggregate_attrs, "aggs", "count:*");
+    let aggregate = ir.standard_plan(
+        "std.aggregate",
+        vec![input],
+        aggregate_attrs,
+        None,
+    )?;
+    let mut count_attrs = Attrs::new();
+    put_len(&mut count_attrs, "name_len", 1);
+    put_str(&mut count_attrs, "name.0.value", "COUNT");
+    put_str(&mut count_attrs, "name", "COUNT");
+    put_str(&mut count_attrs, "args_style", "list");
+    put_len(&mut count_attrs, "args_len", 1);
+    put_str(&mut count_attrs, "args.0.kind", "wildcard");
+    let count_value = ir.standard_expr(
+        "std.function",
+        Vec::new(),
+        count_attrs,
+        expr_type(false),
+        None,
+    )?;
+    let mut project_attrs = Attrs::new();
+    put_strings(&mut project_attrs, "names", &["count".to_string()]);
+    put_bool(&mut project_attrs, "wildcard", false);
+    put_len(&mut project_attrs, "prefixes_len", 0);
+    let projected = ir.standard_plan(
+        "std.project",
+        vec![aggregate, count_value],
+        project_attrs,
+        None,
+    )?;
+    apply_semantic_field_maps(&mut ir.module, context, output_dialect)?;
+    apply_index_selection(&mut ir.module, context, output_dialect)?;
+    apply_cost_aware_rewrites(&mut ir.module)?;
+    let (module, root) = ir.finish(projected)?;
     Ok(ParsedOql {
         module,
         root,

@@ -243,7 +243,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   以及诊断用 `materialize-plan`/`export-plan` CLI），数据库 meta schema 版本升级与
   并发激活 CAS（`META_SCHEMA_VERSION = 2`、`MetaSchemaUpgradePlan`/显式事务升级
   executor/迁移前后快照与 active 数据兼容门禁、`ActivationCasExpectation` 条件更新
-  CAS、幂等 replay 与有界 conflict 重试），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
+  CAS、幂等 replay 与有界 conflict 重试），OData v4 查询协议 lowering
+  （`parse_odata_to_ssa` 支持 `$filter/$select/$expand/$orderby/$top/$skip/$count`
+  到 `std.*` IR/SSA，复用策略/租户/脱敏/集合 join/索引 provenance 与代价优化，
+  `$count=true` 生成独立 count 查询，不支持形态显式 fail-closed），  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
   结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
   发布），
   Extension 生命周期支持 `lifecycle: active|deprecated|tombstoned`（扩展级与字段级）、

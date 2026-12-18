@@ -1873,6 +1873,56 @@ FROM <semantic-object> [AS <alias>]
   恢复/幂等重放、事务 sync 兼容性与迁移 receipt 授权）、Allium
   `spec/meta-schema-upgrade.allium` 与 `tests/spec_meta_schema_upgrade.rs`。
 
+### 10.23 OData v4 查询协议 lowering
+
+- **入口与契约**：`dendro_parse::parse_odata_to_ssa(target, query, output_dialect,
+  context) -> Result<ParsedOdata, String>`；`target` 仅接受语义 Entity/View 名
+  （可带 `entity:`/`view:` 前缀，剥离后解析），`query` 为 OData URI query string
+  （允许前导 `?`），按 URI query 规则 percent-decode（`+` 视为空格，非法转义爆错）；
+  不支持物理表回退或 raw SQL 回放。`ParsedOdata { module, root, output_dialect,
+  projected_fields, expanded_collections, count: Option<ParsedOdataCount> }` 提供
+  `emit_sql`/`emit_exact_sql` 与 `emit_count_sql`；所有表达式/算子落到 `std.*` IR 并
+  经过与 OQL/SQL 相同的 semantic bind、策略、脱敏、集合 join、index provenance/
+  cost selection/rewrite 后处理。
+- **支持子集**（OData v4 子集，边界显式 fail-closed）：
+  - `$filter`：比较 `eq/ne/gt/ge/lt/le`、逻辑 `and/or/not` 与括号、算术
+    `add/sub/mul/div/mod`、`in (v1,...)`、`eq null`/`ne null`（lower 为
+    `std.is_null`/`IS NOT NULL`，其它 null 比较拒绝）；字符串函数
+    `contains/startswith/endswith`（第二参数必须为字符串字面量，转义 `%`/`_`/`\\`
+    后 lower 为 `LIKE ... ESCAPE '\\'`）、`tolower/toupper/trim/length`、`concat`
+    (>=2 参数)、`substring(str,start[,len])`（OData 0-based 转 SQL 1-based）；
+    属性路径用 `/` 分段（或含点单段），引用字段须通过当前快照字段/策略/scope 校验。
+  - `$select`：逗号分隔属性路径或单独 `*`；路径段映射 ASCII 输出别名（多段/含点
+    以下划线连接，如 `lines/sku -> lines_sku`），重复/非法别名 fail-closed；无
+    `$select` 且无 `$expand` 默认 `*`（受策略保护 scan 的 wildcard fail-closed）。
+  - `$expand`：仅支持目标 View 已暴露的集合投影列（字段 id 形如
+    `<collection>.<field>`）；语法 `collection` 或 `collection($select=f1,f2)`（仅
+    `$select`，`*` 表示全部），输出为扁平别名 `<collection>_<field>` 并复用 View
+    集合 LEFT JOIN/策略；未指定 `$select` 时显式投影根列 + expand 集合列；
+    `$select=*` 不能与 `$expand` 组合；未知集合/字段、嵌套 `$expand` 选项或其它
+    展开选项 fail-closed。
+  - `$orderby`：逗号分隔属性表达式，每项可选 `asc`（默认）或 `desc`；由共享
+    lower 校验 scalar/策略。
+  - `$top`/`$skip`：非负十进制整数（超出 i64/负数/非数字 fail-closed），映射
+    `std.limit` limit/offset。
+  - `$count`：仅 `true|false`；`true` 生成独立 `ParsedOdataCount` 查询，仅复用
+    目标 + `$filter`（不含 `$select/$expand/$orderby/$top/$skip`）lower 为
+    `SELECT COUNT(*) AS count ...`；若过滤条件需要集合 join 则显式 fail-closed。
+  - 策略/租户/集合/索引复用：行策略注入 filter、字段策略拒绝/敏感校验、
+    脱敏仅重写投影，集合 expand 复用 `std.join`/correlation，index hint 解析/代价
+    选择/MySQL/SQLite 下推均与 OQL/SQL 相同（修复策略 filter 包装 scan 后未限定字段
+    index predicate 提取，使 policy + filter 场景仍可命中物理索引）。
+- **不支持形态（fail-closed 列表）**：未知/重复 query option、`$search`/`$apply`/
+  `$format`/`$skiptoken` 等未实现选项、畸形 percent-encoding、非法 `$top/$skip`、
+  `$filter` 非布尔、lambda `any/all`、未支持函数（含 `has`/动态第二参数
+  `contains`）、非法 `$select`/`$orderby`/`$expand` 形状、未知目标/字段/集合、
+  策略拒绝与受保护 scan wildcard、`$count=true` 集合 join 过滤。
+- 测试：`tests/odata_lowering.rs`（filter/select/orderby/top/skip/count 与策略/
+  脱敏/snapshot row filter/percent decode/null/in/string functions、View expand 扁平
+  别名与集合 join、默认投影、count 独立查询与集合过滤 fail-closed、物理索引选择
+  复用、全部不支持形态 fail-closed 断言）、Allium `spec/odata-lowering.allium` 与
+  `tests/spec_odata_lowering.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：

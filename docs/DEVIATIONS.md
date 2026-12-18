@@ -1358,6 +1358,21 @@
     `dendro-semantic/tests/meta_schema.rs`、`spec/meta-schema-upgrade.allium` 与
     `tests/spec_meta_schema_upgrade.rs`，更新 `SEMANTIC-YAML-SPEC.md §10.22` 与
     `README.md`。
+  - OData v4 查询协议 lowering：新增 `dendro-parse/src/lowering/odata.rs` 与公开入口
+    `parse_odata_to_ssa(target, query, output_dialect, context)`：解析 URI query
+    options（percent-decode、重复/未知 option fail-closed）与 `$filter` 表达式
+    （比较/逻辑/括号/算术/in/null 比较/contains/startswith/endswith/tolower/toupper/
+    trim/length/concat/substring），支持 `$select`、`$expand`（仅在目标 View 暴露的
+    集合列上扁平展开为 `<collection>_<field>` 别名并复用集合 LEFT JOIN/策略）、
+    `$orderby`、`$top`/`$skip`、`$count=true` 独立 `COUNT(*) AS count` 查询
+    （忽略 select/expand/orderby/paging，集合 join 过滤 fail-closed）；共享 OQL
+    lowering 管线复用 semantic scan/字段/行策略/脱敏/index provenance/cost rewrite；
+    OQL 表达式 AST 新增内部 `Func` 变体并支持 OData 函数到 `std.like`/`std.function`/
+    `std.concat` lowering（OQL parser 仍拒绝函数调用）；修复策略 filter 包装 scan 时
+    未限定字段 index predicate 提取，使过滤仍可命中物理索引。新增
+    `tests/odata_lowering.rs`、`spec/odata-lowering.allium` 与
+    `tests/spec_odata_lowering.rs`，更新 `SEMANTIC-YAML-SPEC.md §10.23`、
+    `README.md`。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

@@ -4236,8 +4236,50 @@ fn index_field_column_for_scan(
         && parts[..parts.len() - 1]
             .iter()
             .any(|part| qualifiers.contains(&part.to_ascii_lowercase()));
-    let operand_match = scan_value.is_some_and(|scan| op.operands.first().copied() == Some(scan));
+    let operand_match = scan_value.is_some_and(|scan| {
+        index_operand_roots_at_scan(
+            module,
+            op.operands.first().copied(),
+            scan,
+            0,
+        )
+    });
     (qualifier_match || operand_match).then_some(column)
+}
+
+/// A semantic field op may reference a policy-filtered (or otherwise unary
+/// wrapped) scan plan rather than the raw scan result; treat such bases as
+/// the same scan for index predicate matching.
+fn index_operand_roots_at_scan(
+    module: &Module,
+    value: Option<ValueId>,
+    scan_value: ValueId,
+    depth: usize,
+) -> bool {
+    if depth > 32 {
+        return false;
+    }
+    let Some(value) = value else {
+        return false;
+    };
+    if value == scan_value {
+        return true;
+    }
+    let Some(op) = index_value_op(module, value) else {
+        return false;
+    };
+    if matches!(
+        op.name.as_str(),
+        "std.filter" | "std.sort" | "std.limit" | "std.distinct"
+    ) {
+        return index_operand_roots_at_scan(
+            module,
+            op.operands.first().copied(),
+            scan_value,
+            depth + 1,
+        );
+    }
+    false
 }
 
 fn merge_index_predicate(existing: Option<IndexPredicate>, incoming: IndexPredicate) -> IndexPredicate {

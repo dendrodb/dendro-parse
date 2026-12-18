@@ -1,0 +1,123 @@
+-- allium: 3
+-- odata-lowering.allium
+--
+-- Contract for the OData v4 query-option subset ($filter/$select/$expand/
+-- $orderby/$top/$skip/$count) lowered to dendro-ir SSA while reusing semantic
+-- policies, masking, collections, index provenance and cost rewrites.
+
+entity ODataQueryContract {
+    target: String
+    semantic_only_target: Boolean
+    filter_present: Boolean
+    select_count: Integer
+    expand_count: Integer
+    order_count: Integer
+    top_present: Boolean
+    skip_present: Boolean
+    count_requested: Boolean
+    percent_decoded: Boolean
+    output_dialect: String
+}
+
+entity ODataFilterContract {
+    compare_count: Integer
+    logical_count: Integer
+    in_list_present: Boolean
+    null_is_null_present: Boolean
+    string_function_count: Integer
+    malformed_or_unsupported_rejected: Boolean
+    valid: Boolean
+}
+
+entity ODataExpandContract {
+    target_view: String
+    collection: String
+    expanded_field_count: Integer
+    flat_output_aliases: Boolean
+    collection_join_reused: Boolean
+    unsupported_nested_options_rejected: Boolean
+    missing_collection_rejected: Boolean
+    valid: Boolean
+}
+
+entity ODataLoweringContract {
+    target: String
+    output_dialect: String
+    scan_count: Integer
+    project_count: Integer
+    join_count: Integer
+    policy_filter_applied: Boolean
+    mask_applied: Boolean
+    index_provenance_present: Boolean
+    count_query_present: Boolean
+    fail_closed: Boolean
+    reason: String?
+}
+
+entity ODataFailClosedContract {
+    unsupported_option_rejected: Boolean
+    duplicate_option_rejected: Boolean
+    malformed_paging_rejected: Boolean
+    lambda_expression_rejected: Boolean
+    unknown_function_rejected: Boolean
+    dynamic_like_argument_rejected: Boolean
+    wildcard_policy_rejected: Boolean
+    count_collection_join_rejected: Boolean
+}
+
+rule ODataQueryOptionsAreStructured {
+    when: query: ODataQueryContract.created
+    ensures: query.target != "" and query.semantic_only_target = true and
+        query.select_count >= 0 and query.expand_count >= 0 and
+        query.order_count >= 0 and query.output_dialect != "" and
+        (query.filter_present = true or query.filter_present = false) and
+        (query.top_present = true or query.top_present = false) and
+        (query.skip_present = true or query.skip_present = false) and
+        (query.count_requested = true or query.count_requested = false) and
+        (query.percent_decoded = true or query.percent_decoded = false)
+}
+
+rule ODataFilterLowersTypedExpressions {
+    when: filter: ODataFilterContract.created
+    ensures: filter.compare_count >= 0 and filter.logical_count >= 0 and
+        (filter.in_list_present = true or filter.in_list_present = false) and
+        (filter.null_is_null_present = true or filter.null_is_null_present = false) and
+        filter.string_function_count >= 0 and
+        filter.malformed_or_unsupported_rejected = true and filter.valid = true
+}
+
+rule ODataExpandUsesExposedCollections {
+    when: expand: ODataExpandContract.created
+    ensures: expand.target_view != "" and expand.collection != "" and
+        expand.expanded_field_count >= 1 and
+        expand.flat_output_aliases = true and
+        expand.collection_join_reused = true and
+        expand.unsupported_nested_options_rejected = true and
+        expand.missing_collection_rejected = true and expand.valid = true
+}
+
+rule ODataLoweringReusesSemanticPipeline {
+    when: lower: ODataLoweringContract.created
+    ensures: lower.target != "" and lower.output_dialect != "" and
+        lower.scan_count >= 1 and lower.project_count >= 1 and
+        lower.join_count >= 0 and
+        (lower.policy_filter_applied = true or lower.policy_filter_applied = false) and
+        (lower.mask_applied = true or lower.mask_applied = false) and
+        (lower.index_provenance_present = true or
+         lower.index_provenance_present = false) and
+        (lower.count_query_present = true or lower.count_query_present = false) and
+        (lower.fail_closed = false or
+         (lower.scan_count = 0 and lower.project_count = 0 and lower.reason != null))
+}
+
+rule ODataUnsupportedFormsFailClosed {
+    when: fail: ODataFailClosedContract.created
+    ensures: fail.unsupported_option_rejected = true and
+        fail.duplicate_option_rejected = true and
+        fail.malformed_paging_rejected = true and
+        fail.lambda_expression_rejected = true and
+        fail.unknown_function_rejected = true and
+        fail.dynamic_like_argument_rejected = true and
+        fail.wildcard_policy_rejected = true and
+        fail.count_collection_join_rejected = true
+}
