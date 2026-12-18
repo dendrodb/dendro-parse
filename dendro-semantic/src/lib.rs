@@ -38,8 +38,9 @@ pub use compile::compile_directory;
 pub use dml::{DmlExecutionResult, SemanticDmlExecutor};
 pub use draft::{CommittedAggregateRecord, DraftManager};
 pub use index_hints::{
-    resolve_entity_index_hints_from_provider, resolve_index_hints,
-    resolve_index_hints_from_provider, IndexHintProvenance, PhysicalIndexProvenance,
+    resolve_entity_index_hints_from_provider, resolve_entity_index_hints_in_scope_from_provider,
+    resolve_index_hints, resolve_index_hints_from_provider, IndexHintProvenance,
+    PhysicalIndexProvenance,
 };
 pub use masking::{apply_mask_value, apply_read_masks, mask_for_policies};
 pub use error::{SemanticError, SemanticResult};
@@ -74,8 +75,9 @@ pub use dendro_ir::semantic::{
     ResolvedSemanticColumn, RlsLane, RlsLaneResolution, SemanticAccessContext,
     SemanticCatalogSnapshot, SemanticExpr,
     SemanticFieldDef,
-    SemanticIndexHint, SemanticKeyDef, SemanticProvider, SemanticTypeDef, SemanticTypeField,
-    SemanticTypeForm, ViewDef, ViewPersistence, ViewSelectItem, SEMANTIC_API_VERSION,
+    SemanticIndexHint, SemanticKeyDef, SemanticProvider, SemanticScopeContext,
+    SemanticTypeDef, SemanticTypeField, SemanticTypeForm, ViewDef, ViewPersistence,
+    ViewSelectItem, SEMANTIC_API_VERSION,
 };
 
 /// Compile a directory with an explicit scope and build a pure publish plan.

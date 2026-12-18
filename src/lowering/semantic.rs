@@ -18,11 +18,11 @@ use dendro_ir::cost::CostModel;
 use dendro_ir::meta::{TableName, TableStats};
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::semantic::{
-    decide_inner_join_swap, parse_json_path, resolve_entity_index_hints_from_provider,
-    resolve_policy_rls_lane, rewrite_safe_indexes, FieldMaskApplication, FieldMaskDef,
+    decide_inner_join_swap, parse_json_path, resolve_policy_rls_lane, rewrite_safe_indexes,
+    FieldMaskApplication, FieldMaskDef,
     PhysicalIndexProvenance, PolicyDef, PolicyEffect, ResolvedCollectionHop,
     ResolvedCompositeMember, ResolvedSemanticRelation, ResolvedSemanticStatistics, RlsLane,
-    SemanticObjectKind,
+    SemanticObjectKind, SemanticScopeContext,
 };
 use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueDef, ValueId};
 use serde_json::Value;
@@ -227,6 +227,24 @@ impl ResolvedScan {
                     attrs.insert(
                         format!("{base}.field.{field_index}"),
                         Attr::Str(field_id.clone()),
+                    );
+                }
+            }
+            if let Some(binding_scope) = &semantic.binding_scope {
+                attrs.insert(
+                    "semantic.binding_scope.dialect".to_string(),
+                    Attr::Str(binding_scope.dialect.map(|dialect| dialect.name().to_string()).unwrap_or_default()),
+                );
+                if let Some(deployment) = &binding_scope.deployment {
+                    attrs.insert(
+                        "semantic.binding_scope.deployment".to_string(),
+                        Attr::Str(deployment.clone()),
+                    );
+                }
+                if let Some(tenant) = &binding_scope.tenant {
+                    attrs.insert(
+                        "semantic.binding_scope.tenant".to_string(),
+                        Attr::Str(tenant.clone()),
                     );
                 }
             }
@@ -441,6 +459,25 @@ fn physical_table_exists(context: &RewriteContext<'_>, raw_table: &str) -> bool 
 /// provider is consulted only when the physical lookup misses.  A missing
 /// lookup from both falls back to the original name (existing frontend
 /// behavior for unresolved identifiers).
+pub(crate) fn semantic_scope_for_context(
+    context: Option<&RewriteContext<'_>>,
+    dialect: Dialect,
+) -> Result<SemanticScopeContext, String> {
+    match context.and_then(|context| context.scope) {
+        Some(scope) => {
+            if scope.dialect != dialect {
+                return Err(format!(
+                    "semantic scope dialect {} does not match output dialect {}",
+                    scope.dialect.name(),
+                    dialect.name()
+                ));
+            }
+            Ok(scope.clone())
+        }
+        None => Ok(SemanticScopeContext::new(dialect)),
+    }
+}
+
 pub(crate) fn resolve_scan(
     context: Option<&RewriteContext<'_>>,
     dialect: Dialect,
@@ -450,8 +487,9 @@ pub(crate) fn resolve_scan(
     if let Some(context) = context {
         if !physical_table_exists(context, raw_table) {
             if let Some(semantic_provider) = context.semantic {
+                let scope = semantic_scope_for_context(Some(context), dialect)?;
                 if let Some(resolved) = semantic_provider
-                    .resolve_relation(raw_table, dialect)
+                    .resolve_relation_in_scope(raw_table, &scope)
                     .map_err(|error| format!("semantic resolution for `{raw_table}`: {error}"))?
                 {
                     // Owned `inherit` members share the aggregate root's
@@ -517,8 +555,9 @@ pub(crate) fn resolve_semantic_scan(
             "OQL requires a RewriteContext carrying an independent SemanticProvider".to_string(),
         );
     };
+    let scope = semantic_scope_for_context(Some(context), dialect)?;
     let resolved = provider
-        .resolve_relation(raw_object, dialect)
+        .resolve_relation_in_scope(raw_object, &scope)
         .map_err(|error| format!("OQL semantic resolution for `{raw_object}`: {}", error.message))?
         .ok_or_else(|| {
             format!("OQL target `{raw_object}` is not a known semantic entity or view")
@@ -4406,6 +4445,7 @@ pub(crate) fn apply_index_selection(
     let Some(snapshot) = snapshot else {
         return Ok(());
     };
+    let scope = semantic_scope_for_context(Some(context), dialect)?;
     let scans = collect_semantic_scans(module)?;
     if scans.is_empty() {
         return Ok(());
@@ -4419,10 +4459,10 @@ pub(crate) fn apply_index_selection(
         if !snapshot.entities.contains_key(entity_id) {
             continue;
         }
-        let hints = resolve_entity_index_hints_from_provider(
+        let hints = dendro_ir::semantic::resolve_entity_index_hints_in_scope_from_provider(
             &snapshot,
             entity_id,
-            dialect,
+            &scope,
             context.meta,
         )
         .map_err(|error| {

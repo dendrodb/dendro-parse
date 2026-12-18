@@ -8,7 +8,7 @@
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::meta::{MetaProvider, MetadataSnapshot};
-use dendro_ir::semantic::SemanticCatalogSnapshot;
+use dendro_ir::semantic::{SemanticCatalogSnapshot, SemanticScopeContext};
 
 pub use dendro_ir::semantic::{IndexHintProvenance, PhysicalIndexProvenance};
 
@@ -47,6 +47,19 @@ pub fn resolve_entity_index_hints_from_provider(
 ) -> SemanticResult<Vec<IndexHintProvenance>> {
     dendro_ir::semantic::resolve_entity_index_hints_from_provider(
         snapshot, entity_id, dialect, provider,
+    )
+    .map_err(map_error)
+}
+
+/// Resolve index hints for one entity in an explicit runtime binding scope.
+pub fn resolve_entity_index_hints_in_scope_from_provider(
+    snapshot: &SemanticCatalogSnapshot,
+    entity_id: &str,
+    scope: &SemanticScopeContext,
+    provider: &dyn MetaProvider,
+) -> SemanticResult<Vec<IndexHintProvenance>> {
+    dendro_ir::semantic::resolve_entity_index_hints_in_scope_from_provider(
+        snapshot, entity_id, scope, provider,
     )
     .map_err(map_error)
 }

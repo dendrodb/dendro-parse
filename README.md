@@ -213,7 +213,11 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   join cols)` 派生表并记录 `cost.aggregate_pushdown.*` provenance；Binding `joins`
   支持 `parent` 多跳 join 链（拓扑排序懒展开、
   父 join alias 限定 ON 左侧列）；
-  `parse_oql_to_ssa` 提供方言中立 OQL 解析/lowering 入口（语义对象/View、表达式、
+  Binding 运行时 scope 解析支持 `SemanticScopeContext { dialect, deployment?, tenant? }`
+  经 `RewriteContext::with_scope` 注入：按 dialect/deployment/tenant 约束完整匹配与
+  specificity 选最高优先级，同优先级多候选/缺绑定 fail-closed，`ResolvedSemanticRelation.
+  binding_scope` 与 `std.scan` `semantic.binding_scope.*` 记录 provenance，Entity/View/
+  collection/索引 hint 解析共用 scoped provider；`parse_oql_to_ssa` 提供方言中立 OQL 解析/lowering 入口（语义对象/View、表达式、
   collection 字段、Policy/RLS/脱敏复用、fail-closed 诊断）；复合 struct 字段支持
   Binding `members` 递归多列/嵌套物理展开与嵌套 `member` 链（叶子物理列或 JSON 路径，
   缺失/未知成员 fail-closed）；`jsonPath`/`json_get` 使用 IR `parse_json_path`

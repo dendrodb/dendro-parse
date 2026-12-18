@@ -233,11 +233,22 @@ impl SemanticProvider for PinnedSemanticProvider {
         name: &str,
         dialect: dendro_ir::channel::Dialect,
     ) -> MetaResult<Option<dendro_ir::semantic::ResolvedSemanticRelation>> {
+        self.resolve_relation_in_scope(
+            name,
+            &dendro_ir::semantic::SemanticScopeContext::new(dialect),
+        )
+    }
+
+    fn resolve_relation_in_scope(
+        &self,
+        name: &str,
+        scope: &dendro_ir::semantic::SemanticScopeContext,
+    ) -> MetaResult<Option<dendro_ir::semantic::ResolvedSemanticRelation>> {
         if self.pinned.snapshot_id == self.active.snapshot_id {
-            self.pinned.resolve_relation(name, dialect)
+            self.pinned.resolve_relation_in_scope(name, scope)
         } else {
             self.pinned
-                .resolve_relation_with_policy_snapshot(name, dialect, &self.active)
+                .resolve_relation_in_scope_with_policy_snapshot(name, scope, &self.active)
         }
     }
 }

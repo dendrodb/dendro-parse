@@ -1,0 +1,67 @@
+-- allium: 3
+-- binding-scope.allium
+--
+-- Contract for runtime BindingScope resolution by dialect/deployment/tenant.
+
+entity SemanticBindingScopeContract {
+    dialect: String?
+    deployment: String?
+    tenant: String?
+    specificity: Integer
+}
+
+entity ScopedBindingResolutionContract {
+    entity_id: String
+    scope: SemanticScopeContextContract
+    candidate_count: Integer
+    resolved_binding: String?
+    ambiguous: Boolean
+    fail_closed: Boolean
+}
+
+entity SemanticScopeContextContract {
+    dialect: String
+    deployment: String?
+    tenant: String?
+}
+
+entity ProviderScopeForwardingContract {
+    scope_dialect: String
+    output_dialect: String
+    dialect_matched: Boolean
+    rejected: Boolean
+    scan_binding_scope_attached: Boolean
+}
+
+rule BindingScopeSpecificityCountsConstraints {
+    when: scope: SemanticBindingScopeContract.created
+    ensures: (scope.dialect = null or scope.dialect != "") and
+        (scope.deployment = null or scope.deployment != "") and
+        (scope.tenant = null or scope.tenant != "") and
+        scope.specificity >= 0 and scope.specificity <= 3
+}
+
+rule ScopedResolutionPrefersMostSpecificOrFailsClosed {
+    when: resolution: ScopedBindingResolutionContract.created
+    ensures: resolution.entity_id != "" and resolution.scope.dialect != "" and
+        (resolution.scope.deployment = null or resolution.scope.deployment != "") and
+        (resolution.scope.tenant = null or resolution.scope.tenant != "") and
+        resolution.candidate_count >= 0 and
+        (resolution.ambiguous = true or resolution.ambiguous = false) and
+        (resolution.fail_closed = true or resolution.fail_closed = false) and
+        (resolution.resolved_binding != null implies
+            resolution.resolved_binding != "" and
+            resolution.ambiguous = false and resolution.fail_closed = false) and
+        (resolution.candidate_count = 0 or resolution.ambiguous = true implies
+            resolution.fail_closed = true)
+}
+
+rule ProviderForwardsScopeAndRejectsDialectMismatch {
+    when: forwarding: ProviderScopeForwardingContract.created
+    ensures: forwarding.scope_dialect != "" and forwarding.output_dialect != "" and
+        (forwarding.dialect_matched = true or forwarding.dialect_matched = false) and
+        (forwarding.rejected = true or forwarding.rejected = false) and
+        (forwarding.scan_binding_scope_attached = true or
+         forwarding.scan_binding_scope_attached = false) and
+        (forwarding.dialect_matched = false implies forwarding.rejected = true)
+}

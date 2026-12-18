@@ -446,7 +446,23 @@ annotations: {}                    # 可选
   Binding 中有值来源；
 - 任何映射字段 `writable: true` 时 Binding 必须有结构化 `write` 对象；
 - 同一 target + scope `(dialect, deployment, tenant)` 不能重复定义；
-- 解析时精确 dialect 优先，否则 wildcard scope；多候选/无候选 fail-closed；
+- 运行时 binding scope 解析：`SemanticScopeContext { dialect, deployment?, tenant? }` 经
+  `BindingScope::matches_scope` 匹配（绑定声明的 dialect/deployment/tenant 约束必须被
+  运行时 scope 满足；未提供的 deployment/tenant 不会匹配声明了该维度的绑定），按约束数
+  `specificity` 选择最高者；同最高 specificity 多候选以 `ambiguous semantic bindings`
+  fail-closed；无候选 fail-closed（仅无 deployment/tenant 约束的 dialect/wildcard
+  binding 可作为更低 specificity 回退）；
+- `SemanticCatalogSnapshot::{binding_for_entity_in_scope, resolve_relation_in_scope,
+  resolve_relation_in_scope_with_policy_snapshot}` 与
+  `SemanticProvider::resolve_relation_in_scope` 贯穿 Entity/View/collection/member
+  binding 解析；`ResolvedSemanticRelation.binding_scope` 记录命中的 BindingScope，
+  lowering 在 `std.scan` 写入 `semantic.binding_scope.{dialect,deployment,tenant}`
+  provenance；索引 hint provider 解析同样按 scope 选择绑定；
+- 查询上下文通过 `RewriteContext::with_scope(&SemanticScopeContext)` 注入运行时 scope，
+  `parse_to_ssa`/`parse_oql_to_ssa` 的语义回退/索引选择均使用该 scope；若 scope.dialect
+  与 output_dialect 不一致则 `does not match output dialect` fail-closed；物理表命中
+  仍优先且不依赖 semantic scope；测试见 `tests/binding_scope_resolution.rs` 与
+  `spec/binding-scope.allium`。
 - 当前 lowering 支持 physical column 映射、`column + jsonPath` 标量提取以及标量
   `expr` 展开（算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/嵌套派生
   引用）为 `dendro-ir` 标准表达式 op；`member` 与 `json_get` 合并为一次 JSON 路径
