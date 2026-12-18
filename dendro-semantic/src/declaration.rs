@@ -225,6 +225,8 @@ pub(crate) struct RawBindingFieldObject {
     pub json_path: Option<String>,
     #[serde(default)]
     pub join: Option<String>,
+    #[serde(default)]
+    pub members: BTreeMap<String, RawBindingField>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -661,9 +661,14 @@
     扩展内嵌 `policies` 需目标 `fieldPolicies` 且仅限本扩展字段/effect deny、
     View/Aggregate 扩展）、Binding（target/scope/字段覆盖/写计划）与 Policy，计算
     SHA-256 内容寻址 `snapshot_id`/`content_hash`。
-  - 复合类型/字段组：Type 内置类型清单/参数/引用/环校验；复合字段可经 Binding JSON
-    列或 `column + jsonPath` 存储，`member` 表达式验证并合并 JSON 路径 lowering；
-    嵌套 struct 与多列物理展开仍 fail-closed/后续。
+  - 复合类型/字段组与复杂 JSON 路径：Type 内置类型清单/参数/引用/环校验；Bindings
+    支持 `members` 递归映射 composite struct 成员到独立物理列/JSON 路径/join
+    （完整覆盖、未知/缺失成员与 mix 语法 fail-closed），解析为
+    `ResolvedSemanticColumn.members: ResolvedCompositeMember[]`；`member` 支持嵌套
+    表达式与点分成员路径，lowering 沿复合成员树解析叶子物理列/合并 JSON 路径，
+    中间 struct 成员、缺失成员、非 struct 字段 fail-closed；IR `parse_json_path`
+    统一解析复杂 JSON key 路径（引号 key、JSON 转义/`\uXXXX`、数组下标/旧式数字段、
+    `$` 前缀），emitter 按方言转义（PG 数组元素/MySQL·SQLite·DuckDB quoted member）。
   - Binding 通用关系计划：`joins` 定义可复用物理 join（relation/kind/on 多列等值
     条件），字段 `{ join, column, jsonPath? }` 经 IR `ResolvedColumnJoin` 进入 lowering；
     postpass 按实际引用懒插入 joined `std.scan` + `std.field`/`std.compare`/`std.logic`
@@ -872,11 +877,13 @@
   relation（带 schema 限定渲染）、设置 alias 保持限定列可解析，并附加
   `semantic.snapshot_id/object_id/object_kind/binding_id/versioning/field.*` IR 属性；
   后处理 pass 将 `std.field` 映射到绑定物理列并记录 `semantic.field_id` /
-  `semantic.physical_column`；派生字段、Binding `expr` 与 `column + jsonPath` 字段
-  展开为标准 IR 表达式 op（算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/
-  嵌套派生引用），`member` 合并前缀 JSON 路径；`std.json_get` 按输出方言发射
-  （PG `#>>`、SQLite/MySQL/DuckDB JSON extract）；生成 op 插入在消费者之前以保持
-  SSA dominance；缺失值来源显式失败关闭；View `count/collection` 通过 aggregate member
+  `semantic.physical_column`；派生字段、Binding `expr` 与 `column + jsonPath`/
+  `members` 复合字段展开为标准 IR 表达式 op（算术/比较/逻辑/字符串函数/coalesce/
+  cast/json_get/member/嵌套派生引用），`member` 沿复合成员树解析多列/嵌套 struct
+  叶子并合并前缀/复杂 JSON 路径；`std.json_get` 按目标方言对 `parse_json_path`
+  路径安全转义发射（PG `#>>` 数组元素转义、SQLite/MySQL/DuckDB JSON extract）；
+  生成 op 插入在消费者之前以保持 SSA dominance；缺失值来源、未知/缺失成员与非法
+  JSON 路径显式失败关闭；View `count/collection` 通过 aggregate member
   binding 解析 member relation/join 物理列并展开为 `std.collection_count`，emitter 按
   目标方言发射 correlated `(SELECT COUNT(*) FROM member WHERE join)`；缺 member binding、
   非物理 join 字段、非 root parent 或不支持形态显式 fail-closed；无 provider 时保持原
@@ -899,8 +906,9 @@
   `dendro-semantic/tests/native_rls.rs`（执行器 attestation 门禁与语义防御性求值）；
   `tests/view_collection_expansion.rs`（collection 展开、多列 join、chained LEFT JOIN、
   count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
-  collection/Policy 复用与错误诊断）、`dendro-semantic/tests/policy_audit.rs`（审计矩阵
-  API/CLI 门禁）；`tests/semantic_storage_e2e.rs`（声明目录 →
+  collection/Policy 复用与错误诊断）、`tests/composite_json_paths.rs`（复合多列/嵌套
+  成员、复杂 JSON key 路径方言发射与验证 fail-closed）、
+  `dendro-semantic/tests/policy_audit.rs`（审计矩阵 API/CLI 门禁）；`tests/semantic_storage_e2e.rs`（声明目录 →
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/

@@ -1,0 +1,64 @@
+-- allium: 3
+-- composite-json.allium
+--
+-- Contract for composite struct multi-column/nested member bindings and
+-- complex JSON key path parsing/lowering.
+
+value CompositeBindingKind { kind: single_json | multi_column | nested_struct }
+
+value JsonPathSegmentKind { kind: key | index }
+
+entity CompositeBindingContract {
+    field_path: String
+    kind: CompositeBindingKind
+    physical_column: String?
+    json_path: String?
+    member_count: Integer
+}
+
+entity CompositeMemberResolution {
+    field_id: String
+    type_name: String
+    physical_column: String?
+    json_path: String?
+    child_count: Integer
+    leaf_or_struct: Boolean
+}
+
+entity JsonPathContract {
+    path: String
+    segment_kind: JsonPathSegmentKind
+    segment_count: Integer
+    quoted_key_count: Integer
+    index_count: Integer
+    valid: Boolean
+}
+
+rule CompositeBindingResolvesSource {
+    when: binding: CompositeBindingContract.created
+    ensures: binding.field_path != "" and binding.member_count >= 0 and
+        (binding.kind = multi_column or binding.kind = nested_struct or
+         binding.physical_column != null or binding.json_path != null)
+}
+
+rule CompositeMemberResolutionIsTyped {
+    when: member: CompositeMemberResolution.created
+    ensures: member.field_id != "" and member.type_name != "" and
+        member.child_count >= 0 and
+        (member.leaf_or_struct = true or member.leaf_or_struct = false)
+}
+
+rule CompositeLeafNeedsPhysicalOrJsonSource {
+    when: member: CompositeMemberResolution.created
+    ensures: member.child_count > 0 or member.physical_column != null or
+        member.json_path != null
+}
+
+rule JsonPathHasValidSegments {
+    when: path: JsonPathContract.created
+    ensures: path.path != "" and path.segment_count >= 1 and
+        path.segment_count <= 32 and path.quoted_key_count >= 0 and
+        path.index_count >= 0 and
+        (path.segment_kind = key or path.segment_kind = index) and
+        (path.valid = true or path.valid = false)
+}

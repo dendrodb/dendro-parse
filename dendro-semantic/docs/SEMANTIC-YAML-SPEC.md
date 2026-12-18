@@ -78,8 +78,8 @@ derived:
 | `abs` | `args` 恰 1 个数值表达式 | 数值 |
 | `coalesce` | `args` >=1 个同类型非 collection 表达式（`null`/unknown 可混合） | 推断类型 |
 | `cast` | `{op, args: [expr], type: "<逻辑类型>"}`，显式目标类型（类型名仅安全字符/空格/括号/逗号） | 按目标类型粗分类 |
-| `json_get` | `{op, args: [document_expr, {op: literal, value: "<dot path>"}]}`；路径为受限点分标识符或数组下标（1..=256、<=32 段） | unknown（写入非布尔字段需显式 `cast`） |
-| `member` | `{op, args: [field_expr], member: "<struct member>"}`；字段类型必须是已声明 `form: struct` 的 Type，成员必须存在（当前不支持嵌套 struct 成员） | 按成员声明类型粗分类 |
+| `json_get` | `{op, args: [document_expr, {op: literal, value: "<json path>"}]}`；路径按 IR `parse_json_path` 支持标识符、数组下标 `.0`/`[0]`、带引号 key（`["display name"]`/`['a.b']`，JSON 转义/`\uXXXX`）及可选 `$` 前缀（1..=512 字符、<=32 段） | unknown（写入非布尔字段需显式 `cast`） |
+| `member` | `{op, args: [field_expr|member_expr], member: "<member>[.<member>...]"}`；字段类型必须是已声明 `form: struct` 的 Type，支持嵌套/点分成员链，最终成员必须为标量；全部成员必须存在且类型声明可解析 | 按最终成员声明类型粗分类 |
 | `count` | `{op, input: {op: collection, ref: "<collection>"}}`，仅 view 字段（target 为 aggregate）；lowering 展开为关联 aggregate member 的 correlated `std.collection_count` | 数值 |
 | `collection` | `{op, ref: "<collection>"}`，仅 aggregate 目标 view 的字段内作为 `count.input` | collection |
 
@@ -315,7 +315,14 @@ fields:                            # 每个非 derived 字段必须被覆盖
   order_no: { column: order_number }
   eco_level: { join: esg, column: eco_level }          # joined relation 列
   eco_score: { join: esg, column: payload, jsonPath: metrics.score } # joined 列内 JSON 路径
-  extmap_field: { column: extmap, jsonPath: eco.level } # base 物理 JSON 列内路径
+  extmap_field: { column: extmap, jsonPath: 'eco["display.name"]' } # 复杂 JSON key 路径
+  address:                         # composite struct 多列/嵌套物理展开
+    members:
+      street: street_col
+      geo:
+        members:
+          lat: geo_lat_col
+          lng: geo_lng_col
 write:                             # 可选；存在 writable 字段时必填
   { op: update, relation: public.orders, keys: [id] }
 annotations: {}                    # 可选
@@ -330,6 +337,14 @@ annotations: {}                    # 可选
   `join` + `column`（可叠加 `jsonPath`）之一；`jsonPath` 必须伴随 `column` 且不能与
   `expr` 组合；`join` 必须指向本 Binding 的 `joins[].id`、必须伴随 `column`、不能
   与 `expr` 组合；不能映射 `derived` 字段；
+- 复合 struct 字段额外支持递归 `members` 映射：`members` 仅可用于已声明 `form:
+  struct` 的字段/成员，必须完整覆盖 Type 的全部成员（未知/缺失成员报
+  `semantic_binding`），与同层 `column/expr/jsonPath/join` 互斥；叶子成员可用纯列/
+  `column + jsonPath`/join 绑定，嵌套 struct 成员可递归 `members` 或绑定到单列 JSON
+  对象；成员内不允许 `expr`（显式 fail-closed）；解析结果写入
+  `ResolvedSemanticColumn.members: ResolvedCompositeMember[]`（递归记录成员
+  field_id/type/physical_column/json_path/join），多列成员直接选择对应物理列，无额外
+  JSON 猜测；
 - `joins`（结构化关系计划）：
   - `id` 用 `validate_identifier` 规则且在 Binding 内唯一；`relation` 非空且只在此处
     引用物理对象；`kind` 默认 `left`，仅允许 `left|inner`；
@@ -343,8 +358,11 @@ annotations: {}                    # 可选
     dominance；emitter 生成标准 `LEFT JOIN`/`JOIN ... ON ...`；
   - 缺 join 定义、空/重复 on、未知 kind 或与 expr 冲突均报 `semantic_binding`；解析
     阶段对手工构造的缺失/非法 join 元数据 fail-closed；
-- `jsonPath` 使用受限点分路径（标识符/数组下标，1..=256、最多 32 段，拒绝空段和
-  引号/特殊 key；复杂 key 需后续显式扩展，不能猜测）；
+- `jsonPath` 使用 IR `parse_json_path` 的结构化语法（1..=512 字符、最多 32 段）：
+  支持标识符路径 `account.tier`、旧式数字下标 `items.0.code`、`items[0]`、带引号 key
+  `meta["display name"]` / `meta['a.b']`（JSON 风格转义与 `\uXXXX`）及可选 `$`
+  前缀；拒绝空段/非法转义/未闭合引号；emitter 按方言安全转义（PG 数组路径逐段转义，
+  MySQL/SQLite/DuckDB 对特殊 key 输出 quoted member）；
 - 每个非 `derived` 字段（base + 目标 entity 上的 extension fields）必须在每个有效
   Binding 中有值来源；
 - 任何映射字段 `writable: true` 时 Binding 必须有结构化 `write` 对象；
@@ -463,10 +481,12 @@ variants: []                       # enum 必须非空
   date/time/timestamp/json/.../enum(...)`，参数形式严格校验）、已声明 Type ID，或
   `type:<id>` 显式引用；未知类型名报错 `semantic_type`；
 - Type 成员之间的引用必须解析且不得形成环（循环引用报 `semantic_type`）；
-- 复合 Type 字段的物理展开由 Binding 负责：可绑定 JSON 列或 `column + jsonPath`
-  子对象，再通过 `{op: member, args:[{op: field, ref: ...}], member: "amount"}`
-  读取成员；lowering 将成员访问合并为一次 JSON 路径提取（存在 JSON 前缀时拼接为
-  `price.amount`）并为标量结果；多列物理展开仍属后续扩展。
+- 复合 Type 字段的物理展开由 Binding 负责：可绑定 JSON 列、`column + jsonPath`
+  子对象、递归 `members` 多列/嵌套映射；通过 `{op: member, args: [...], member:
+  "amount" | "geo.lat"}` 或嵌套 `member` 表达式读取成员；lowering 沿
+  `ResolvedCompositeMember` 树解析叶子并合并 JSON 路径（如 `addr.geo.lat`）为一次
+  提取；成员链最终必须是标量，选择中间 struct 成员、缺失成员、路径中间为标量等均
+  `semantic_expr` fail-closed。
 
 ## 9.5 业务对象 / 扩展包层（`Package` / `ExtensionTable` / `Rule` / `Action`）
 
@@ -932,10 +952,9 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 
 ## 12. 后续规范扩展项
 
-- 复合类型（多列/多表物理展开、嵌套 struct 成员）、复杂 JSON key 路径、扩展表 join
-  的多跳/聚合关系计划（当前支持从 base relation 发出的单层 left/inner join，多条件、
-  共享 join 去重与 joined column JSON 路径；View collection 字段 LEFT JOIN 展开与
-  交叉集合查询已按 §10.3 实现）；
+- 扩展表 join 的多跳/聚合关系计划（当前支持从 base relation 发出的单层 left/inner
+  join，多条件、共享 join 去重与 joined column JSON 路径；复合类型多列/嵌套 struct
+  成员、复杂 JSON key 路径与 View collection 字段 LEFT JOIN 展开/交叉集合查询已实现）；
 - 数据库侧原生 RLS 部署投影/DDL（显式 attestation 门禁、PG SELECT/DML 下推、执行器
   校验与 policy 审计矩阵已按 §10.10/§10.12 实现）；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；

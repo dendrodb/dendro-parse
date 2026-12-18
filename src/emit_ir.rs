@@ -103,19 +103,78 @@ fn string_literal(value: &str, dialect: Dialect) -> String {
     }
 }
 
-fn render_json_path_segments(segments: &[String]) -> String {
+fn render_json_path_segments(segments: &[dendro_ir::semantic::JsonPathSegment]) -> String {
+    fn simple_key(key: &str) -> bool {
+        let mut chars = key.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        (first.is_ascii_alphabetic() || first == '_')
+            && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    }
+    fn escape_key(key: &str) -> String {
+        let mut out = String::new();
+        for ch in key.chars() {
+            match ch {
+                '\\' => out.push_str("\\\\"),
+                '"' => out.push_str("\\\""),
+                '\u{8}' => out.push_str("\\b"),
+                '\u{c}' => out.push_str("\\f"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                other => out.push(other),
+            }
+        }
+        out
+    }
     let mut path = String::from("$");
     for segment in segments {
-        if segment.bytes().all(|byte| byte.is_ascii_digit()) {
-            path.push('[');
-            path.push_str(segment);
-            path.push(']');
-        } else {
-            path.push('.');
-            path.push_str(segment);
+        match segment {
+            dendro_ir::semantic::JsonPathSegment::Index { index } => {
+                path.push('[');
+                path.push_str(&index.to_string());
+                path.push(']');
+            }
+            dendro_ir::semantic::JsonPathSegment::Key { key } if simple_key(key) => {
+                path.push('.');
+                path.push_str(key);
+            }
+            dendro_ir::semantic::JsonPathSegment::Key { key } => {
+                path.push_str(".\"");
+                path.push_str(&escape_key(key));
+                path.push('"');
+            }
         }
     }
     path
+}
+
+fn render_pg_json_path_array(segments: &[dendro_ir::semantic::JsonPathSegment]) -> String {
+    fn simple_key(key: &str) -> bool {
+        let mut chars = key.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        (first.is_ascii_alphabetic() || first == '_')
+            && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    }
+    let mut parts = Vec::with_capacity(segments.len());
+    for segment in segments {
+        match segment {
+            dendro_ir::semantic::JsonPathSegment::Index { index } => {
+                parts.push(index.to_string());
+            }
+            dendro_ir::semantic::JsonPathSegment::Key { key } if simple_key(key) => {
+                parts.push(key.clone());
+            }
+            dendro_ir::semantic::JsonPathSegment::Key { key } => {
+                let escaped = key.replace('\\', "\\\\").replace('"', "\\\"");
+                parts.push(format!("\"{escaped}\""));
+            }
+        }
+    }
+    format!("{{{}}}", parts.join(","))
 }
 
 fn is_comment_op(name: &str) -> bool {
@@ -514,11 +573,11 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
             }
             let path = attr_str(path_op, "value")
                 .ok_or_else(|| "emit: std.json_get path literal missing value".to_string())?;
-            let segments = crate::lowering::semantic::json_path_segments(path)
-                .map_err(|message| format!("emit: std.json_get {message}"))?;
+            let segments = dendro_ir::semantic::parse_json_path(path)
+                .map_err(|error| format!("emit: std.json_get {}", error.message))?;
             match dialect {
                 Dialect::Pg => {
-                    let path_array = format!("{{{}}}", segments.join(","));
+                    let path_array = render_pg_json_path_array(&segments);
                     Ok(format!(
                         "(CAST({document} AS jsonb) #>> {})",
                         string_literal(&path_array, dialect)

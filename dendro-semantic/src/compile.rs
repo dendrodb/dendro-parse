@@ -688,6 +688,309 @@ fn parse_dialect(raw: Option<&str>, source: &str, binding_id: &str) -> SemanticR
     }
 }
 
+fn compile_binding_field(
+    raw: RawBindingField,
+    binding_id: &str,
+    field_path: &str,
+    joins: &BTreeMap<String, BindingJoinDef>,
+    source: &str,
+) -> SemanticResult<BindingFieldDef> {
+    match raw {
+        RawBindingField::Column(column) => {
+            let column = column.trim().to_string();
+            if column.is_empty() {
+                return Err(err(
+                    source,
+                    "semantic_binding",
+                    format!("binding `{binding_id}` field `{field_path}` has an empty column"),
+                ));
+            }
+            Ok(BindingFieldDef {
+                column: Some(column),
+                expr: None,
+                json_path: None,
+                join: None,
+                members: BTreeMap::new(),
+            })
+        }
+        RawBindingField::Object(object) => {
+            let column = object
+                .column
+                .map(|column| column.trim().to_string())
+                .filter(|column| !column.is_empty());
+            let expr = object
+                .expr
+                .as_ref()
+                .map(|value| {
+                    validate_expr(
+                        value,
+                        source,
+                        &format!("binding `{binding_id}` field `{field_path}` expr"),
+                        false,
+                    )
+                })
+                .transpose()?;
+            let json_path = match object.json_path {
+                Some(raw_path) => {
+                    let path = raw_path.trim().to_string();
+                    if path.is_empty() {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{binding_id}` field `{field_path}` has an empty jsonPath"
+                            ),
+                        ));
+                    }
+                    if let Err(message) = dendro_ir::semantic::parse_json_path(&path) {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{binding_id}` field `{field_path}` jsonPath: {}",
+                                message.message
+                            ),
+                        ));
+                    }
+                    Some(path)
+                }
+                None => None,
+            };
+            let join = match object.join {
+                Some(raw_join) => {
+                    let join = raw_join.trim().to_string();
+                    if join.is_empty() {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{binding_id}` field `{field_path}` has an empty join id"
+                            ),
+                        ));
+                    }
+                    if !joins.contains_key(&join) {
+                        return Err(err(
+                            source,
+                            "semantic_binding",
+                            format!(
+                                "binding `{binding_id}` field `{field_path}` references unknown join `{join}`"
+                            ),
+                        ));
+                    }
+                    Some(join)
+                }
+                None => None,
+            };
+            let mut members = BTreeMap::new();
+            for (member_name, raw_member) in object.members {
+                if member_name.trim().is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "binding `{binding_id}` field `{field_path}` has an empty member key"
+                        ),
+                    ));
+                }
+                let member = compile_binding_field(
+                    raw_member,
+                    binding_id,
+                    &format!("{field_path}.{member_name}"),
+                    joins,
+                    source,
+                )?;
+                members.insert(member_name, member);
+            }
+            if !members.is_empty() {
+                if column.is_some()
+                    || expr.is_some()
+                    || json_path.is_some()
+                    || join.is_some()
+                {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "binding `{binding_id}` field `{field_path}` cannot combine members with column/expr/jsonPath/join"
+                        ),
+                    ));
+                }
+                return Ok(BindingFieldDef {
+                    column: None,
+                    expr: None,
+                    json_path: None,
+                    join: None,
+                    members,
+                });
+            }
+            if join.is_some() {
+                if column.is_none() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "binding `{binding_id}` field `{field_path}` join mapping requires a column"
+                        ),
+                    ));
+                }
+                if expr.is_some() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "binding `{binding_id}` field `{field_path}` cannot combine join with expr"
+                        ),
+                    ));
+                }
+            }
+            if json_path.is_some() {
+                if column.is_none() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "binding `{binding_id}` field `{field_path}` jsonPath requires a physical column"
+                        ),
+                    ));
+                }
+                if expr.is_some() {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "binding `{binding_id}` field `{field_path}` cannot combine jsonPath with expr"
+                        ),
+                    ));
+                }
+            }
+            match (column.is_some(), expr.is_some()) {
+                (true, false) | (false, true) => {}
+                _ => {
+                    return Err(err(
+                        source,
+                        "semantic_binding",
+                        format!(
+                            "binding `{binding_id}` field `{field_path}` needs exactly one of column or expr"
+                        ),
+                    ))
+                }
+            }
+            Ok(BindingFieldDef {
+                column,
+                expr,
+                json_path,
+                join,
+                members: BTreeMap::new(),
+            })
+        }
+    }
+}
+
+fn validate_composite_field_binding(
+    snapshot: &SemanticCatalogSnapshot,
+    binding_id: &str,
+    field_path: &str,
+    type_name: &str,
+    mapping: &BindingFieldDef,
+    source: &str,
+    depth: usize,
+) -> SemanticResult<()> {
+    if depth > 32 {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!(
+                "binding `{binding_id}` composite member binding `{field_path}` exceeds 32 levels"
+            ),
+        ));
+    }
+    if mapping.members.is_empty() {
+        return Ok(());
+    }
+    if mapping.column.is_some()
+        || mapping.expr.is_some()
+        || mapping.json_path.is_some()
+        || mapping.join.is_some()
+    {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!(
+                "binding `{binding_id}` field `{field_path}` cannot combine members with column/expr/jsonPath/join"
+            ),
+        ));
+    }
+    let type_id = type_name
+        .trim()
+        .strip_prefix("type:")
+        .unwrap_or(type_name.trim());
+    let Some(type_def) = snapshot
+        .types
+        .get(type_id)
+        .filter(|definition| definition.form == SemanticTypeForm::Struct)
+    else {
+        return Err(err(
+            source,
+            "semantic_binding",
+            format!(
+                "binding `{binding_id}` field `{field_path}` uses `members` but type `{type_name}` is not a declared struct Type"
+            ),
+        ));
+    };
+    for key in mapping.members.keys() {
+        if !type_def
+            .fields
+            .iter()
+            .any(|field| field.id.eq_ignore_ascii_case(key))
+        {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "binding `{binding_id}` composite field `{field_path}` maps unknown member `{key}` of type `{type_id}`"
+                ),
+            ));
+        }
+    }
+    for type_field in &type_def.fields {
+        let Some(child) = mapping
+            .members
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(&type_field.id))
+            .map(|(_, value)| value)
+        else {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "binding `{binding_id}` composite field `{field_path}` is missing member `{}` of type `{type_id}`",
+                    type_field.id
+                ),
+            ));
+        };
+        if child.expr.is_some() {
+            return Err(err(
+                source,
+                "semantic_binding",
+                format!(
+                    "binding `{binding_id}` composite member `{field_path}.{}` cannot use expr; use column/jsonPath/members",
+                    type_field.id
+                ),
+            ));
+        }
+        validate_composite_field_binding(
+            snapshot,
+            binding_id,
+            &format!("{field_path}.{}", type_field.id),
+            &type_field.type_name,
+            child,
+            source,
+            depth + 1,
+        )?;
+    }
+    Ok(())
+}
+
 fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResult<BindingDef> {
     validate_identifier(id, source, "binding")?;
     if !body.target.starts_with("entity:")
@@ -802,144 +1105,7 @@ fn compile_binding(body: RawBindingBody, id: &str, source: &str) -> SemanticResu
                 format!("binding `{id}` has an empty field key"),
             ));
         }
-        let field = match raw {
-            RawBindingField::Column(column) => {
-                let column = column.trim().to_string();
-                if column.is_empty() {
-                    return Err(err(
-                        source,
-                        "semantic_binding",
-                        format!("binding `{id}` field `{name}` has an empty column"),
-                    ));
-                }
-                BindingFieldDef {
-                    column: Some(column),
-                    expr: None,
-                    json_path: None,
-                    join: None,
-                }
-            }
-            RawBindingField::Object(object) => {
-                let column = object
-                    .column
-                    .map(|column| column.trim().to_string())
-                    .filter(|column| !column.is_empty());
-                let expr = object
-                    .expr
-                    .as_ref()
-                    .map(|value| {
-                        validate_expr(
-                            value,
-                            source,
-                            &format!("binding `{id}` field `{name}` expr"),
-                            false,
-                        )
-                    })
-                    .transpose()?;
-                let json_path = match object.json_path {
-                    Some(raw_path) => {
-                        let path = raw_path.trim().to_string();
-                        if path.is_empty() {
-                            return Err(err(
-                                source,
-                                "semantic_binding",
-                                format!("binding `{id}` field `{name}` has an empty jsonPath"),
-                            ));
-                        }
-                        if let Err(message) = crate::expr::validate_json_path(&path) {
-                            return Err(err(
-                                source,
-                                "semantic_binding",
-                                format!("binding `{id}` field `{name}` jsonPath: {message}"),
-                            ));
-                        }
-                        Some(path)
-                    }
-                    None => None,
-                };
-                let join = match object.join {
-                    Some(raw_join) => {
-                        let join = raw_join.trim().to_string();
-                        if join.is_empty() {
-                            return Err(err(
-                                source,
-                                "semantic_binding",
-                                format!("binding `{id}` field `{name}` has an empty join id"),
-                            ));
-                        }
-                        if !joins.contains_key(&join) {
-                            return Err(err(
-                                source,
-                                "semantic_binding",
-                                format!(
-                                    "binding `{id}` field `{name}` references unknown join `{join}`"
-                                ),
-                            ));
-                        }
-                        Some(join)
-                    }
-                    None => None,
-                };
-                if join.is_some() {
-                    if column.is_none() {
-                        return Err(err(
-                            source,
-                            "semantic_binding",
-                            format!(
-                                "binding `{id}` field `{name}` join mapping requires a column"
-                            ),
-                        ));
-                    }
-                    if expr.is_some() {
-                        return Err(err(
-                            source,
-                            "semantic_binding",
-                            format!(
-                                "binding `{id}` field `{name}` cannot combine join with expr"
-                            ),
-                        ));
-                    }
-                }
-                if json_path.is_some() {
-                    if column.is_none() {
-                        return Err(err(
-                            source,
-                            "semantic_binding",
-                            format!(
-                                "binding `{id}` field `{name}` jsonPath requires a physical column"
-                            ),
-                        ));
-                    }
-                    if expr.is_some() {
-                        return Err(err(
-                            source,
-                            "semantic_binding",
-                            format!(
-                                "binding `{id}` field `{name}` cannot combine jsonPath with expr"
-                            ),
-                        ));
-                    }
-                }
-                match (column.is_some(), expr.is_some()) {
-                    (true, false) | (false, true) => {}
-                    _ => {
-                        return Err(err(
-                            source,
-                            "semantic_binding",
-                            format!(
-                                "binding `{id}` field `{name}` needs exactly one of column or expr"
-                            ),
-                        ))
-                    }
-                }
-                BindingFieldDef {
-                    column,
-                    expr,
-                    json_path,
-                    join,
-                }
-            }
-        };
+        let field = compile_binding_field(raw, id, &name, &joins, source)?;
         fields.insert(name, field);
     }
     let write = body
@@ -2903,6 +3069,20 @@ fn validate_bindings(snapshot: &mut SemanticCatalogSnapshot, sources: &BTreeMap<
                 ));
             }
             canonical.insert(canonical_id, value.clone());
+        }
+        for (field_id, mapping) in &canonical {
+            let Some(field) = field_info.get(field_id) else {
+                continue;
+            };
+            validate_composite_field_binding(
+                snapshot,
+                &binding_id,
+                field_id,
+                &field.type_name,
+                mapping,
+                &source,
+                0,
+            )?;
         }
         for (field_id, field) in &field_info {
             if field.derived.is_none() && !canonical.contains_key(field_id) {

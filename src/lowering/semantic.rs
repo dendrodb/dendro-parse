@@ -17,8 +17,9 @@ use dendro_ir::channel::Dialect;
 use dendro_ir::meta::TableName;
 use dendro_ir::observe::RewriteContext;
 use dendro_ir::semantic::{
-    decide_inner_join_swap, resolve_policy_rls_lane, FieldMaskApplication, FieldMaskDef, PolicyDef,
-    PolicyEffect, ResolvedSemanticRelation, ResolvedSemanticStatistics, RlsLane, SemanticObjectKind,
+    decide_inner_join_swap, parse_json_path, resolve_policy_rls_lane, FieldMaskApplication,
+    FieldMaskDef, PolicyDef, PolicyEffect, ResolvedCompositeMember, ResolvedSemanticRelation,
+    ResolvedSemanticStatistics, RlsLane, SemanticObjectKind,
 };
 use dendro_ir::{Attr, BlockId, Module, OpId, Operation, Type, ValueDef, ValueId};
 use serde_json::Value;
@@ -123,6 +124,14 @@ impl ResolvedScan {
                     attrs.insert(
                         format!("semantic.field.{index}.json_path"),
                         Attr::Str(json_path.clone()),
+                    );
+                }
+                if !column.members.is_empty() {
+                    attrs.insert(
+                        format!("semantic.field.{index}.members"),
+                        Attr::Str(
+                            serde_json::to_string(&column.members).unwrap_or_default(),
+                        ),
                     );
                 }
                 if let Some(join) = &column.join {
@@ -441,6 +450,7 @@ struct SemanticFieldMap {
     expr: Option<Value>,
     json_path: Option<String>,
     join: Option<SemanticColumnJoin>,
+    members: BTreeMap<String, ResolvedCompositeMember>,
     type_name: Option<String>,
     sensitive: bool,
     writable: bool,
@@ -608,6 +618,15 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 }
                 None => None,
             };
+            let members: BTreeMap<String, ResolvedCompositeMember> =
+                match attr_str(op, &format!("semantic.field.{index}.members")) {
+                    Some(text) => serde_json::from_str(text).map_err(|error| {
+                        format!(
+                            "malformed semantic composite members metadata for field `{field_id}`: {error}"
+                        )
+                    })?,
+                    None => BTreeMap::new(),
+                };
             fields.push(SemanticFieldMap {
                 names,
                 field_id: field_id.to_string(),
@@ -617,6 +636,7 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                 json_path: attr_str(op, &format!("semantic.field.{index}.json_path"))
                     .map(str::to_string),
                 join,
+                members,
                 type_name: attr_str(op, &format!("semantic.field.{index}.type"))
                     .map(str::to_string),
                 sensitive: matches!(
@@ -701,19 +721,60 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
         }
         policies.sort_by(|a, b| a.id.cmp(&b.id));
         let mut join_defs: BTreeMap<String, SemanticColumnJoin> = BTreeMap::new();
+        fn register_join_def(
+            join_defs: &mut BTreeMap<String, SemanticColumnJoin>,
+            join: SemanticColumnJoin,
+        ) -> Result<(), String> {
+            if let Some(existing) = join_defs.get(&join.join_id) {
+                if existing != &join {
+                    return Err(format!(
+                        "conflicting semantic join metadata for join `{}`",
+                        join.join_id
+                    ));
+                }
+            } else {
+                join_defs.insert(join.join_id.clone(), join);
+            }
+            Ok(())
+        }
+        fn register_member_joins(
+            join_defs: &mut BTreeMap<String, SemanticColumnJoin>,
+            members: &BTreeMap<String, ResolvedCompositeMember>,
+        ) -> Result<(), String> {
+            for member in members.values() {
+                if let Some(join) = &member.join {
+                    let relation = match &join.relation.schema {
+                        Some(schema) if !schema.is_empty() => {
+                            format!("{schema}.{}", join.relation.name)
+                        }
+                        _ => join.relation.name.clone(),
+                    };
+                    register_join_def(
+                        join_defs,
+                        SemanticColumnJoin {
+                            join_id: join.join_id.clone(),
+                            relation,
+                            kind: join.kind.as_str().to_string(),
+                            on: join
+                                .on
+                                .iter()
+                                .map(|pair| SemanticJoinPair {
+                                    left: pair.left.clone(),
+                                    right: pair.right.clone(),
+                                })
+                                .collect(),
+                        },
+                    )?;
+                }
+                register_member_joins(join_defs, &member.members)?;
+            }
+            Ok(())
+        }
         for field in &fields {
             if let Some(join) = &field.join {
-                if let Some(existing) = join_defs.get(&join.join_id) {
-                    if existing != join {
-                        return Err(format!(
-                            "conflicting semantic join metadata for join `{}`",
-                            join.join_id
-                        ));
-                    }
-                } else {
-                    join_defs.insert(join.join_id.clone(), join.clone());
-                }
+                register_join_def(&mut join_defs, join.clone())?;
             }
+            register_member_joins(&mut join_defs, &field.members)?;
         }
         scans.push(SemanticScanMap {
             scan_op_index,
@@ -1025,36 +1086,6 @@ fn mapping_identity(field: &SemanticFieldMap) -> String {
     }
 }
 
-/// Validate and split the restricted dot-separated JSON path grammar used by
-/// semantic JSON extraction (`identifier` or array-index segments).
-pub(crate) fn json_path_segments(path: &str) -> Result<Vec<String>, String> {
-    if path.is_empty() || path.len() > 256 {
-        return Err("JSON path must be 1..=256 characters".to_string());
-    }
-    let segments: Vec<&str> = path.split('.').collect();
-    if segments.len() > 32 {
-        return Err("JSON path exceeds 32 segments".to_string());
-    }
-    for segment in &segments {
-        if segment.is_empty() {
-            return Err(format!("JSON path `{path}` contains an empty segment"));
-        }
-        if segment.bytes().all(|byte| byte.is_ascii_digit()) {
-            continue;
-        }
-        let mut chars = segment.chars();
-        let first = chars.next().expect("non-empty segment");
-        if !(first.is_ascii_alphabetic() || first == '_')
-            || !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-        {
-            return Err(format!(
-                "JSON path `{path}` segment `{segment}` must be an identifier or array index"
-            ));
-        }
-    }
-    Ok(segments.into_iter().map(str::to_string).collect())
-}
-
 fn build_json_path_expr(
     module: &mut Module,
     block: BlockId,
@@ -1062,7 +1093,7 @@ fn build_json_path_expr(
     path: &str,
     result_bool: bool,
 ) -> Result<ValueId, String> {
-    json_path_segments(path)?;
+    parse_json_path(path).map_err(|error| error.message)?;
     let mut attrs = BTreeMap::new();
     put_str(&mut attrs, "kind", "text");
     put_str(&mut attrs, "value", path);
@@ -1226,6 +1257,149 @@ fn lower_semantic_field_value(
         );
     }
     Ok(raw)
+}
+
+fn extract_member_chain(expr: &Value) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some(obj) = expr.as_object() else {
+        return Ok(None);
+    };
+    let op = obj.get("op").and_then(Value::as_str).unwrap_or("");
+    if op == "field" {
+        let Some(reference) = obj.get("ref").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        return Ok(Some((reference.to_string(), Vec::new())));
+    }
+    if op == "member" {
+        let Some(args) = obj.get("args").and_then(Value::as_array) else {
+            return Ok(None);
+        };
+        if args.len() != 1 {
+            return Ok(None);
+        }
+        let Some(member) = obj.get("member").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        if member.is_empty() {
+            return Ok(None);
+        }
+        let segments: Vec<String> = member.split('.').map(str::to_string).collect();
+        if segments.iter().any(|segment| segment.is_empty()) {
+            return Ok(None);
+        }
+        if let Some((reference, mut path)) = extract_member_chain(&args[0])? {
+            path.extend(segments);
+            return Ok(Some((reference, path)));
+        }
+        return Ok(None);
+    }
+    Ok(None)
+}
+
+fn resolve_composite_member_leaf<'a>(
+    field: &'a SemanticFieldMap,
+    path: &[String],
+) -> Result<&'a ResolvedCompositeMember, String> {
+    if path.is_empty() {
+        return Err(format!(
+            "semantic field `{}` member path is empty",
+            field.field_id
+        ));
+    }
+    let mut current_members = &field.members;
+    let mut leaf: Option<&ResolvedCompositeMember> = None;
+    for (index, segment) in path.iter().enumerate() {
+        let Some(next) = current_members
+            .values()
+            .find(|member| member.field_id.eq_ignore_ascii_case(segment))
+            .or_else(|| {
+                current_members
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(segment))
+                    .map(|(_, member)| member)
+            })
+        else {
+            return Err(format!(
+                "semantic composite field `{}` has no member `{segment}` in path `{}`",
+                field.field_id,
+                path.join(".")
+            ));
+        };
+        leaf = Some(next);
+        if index + 1 < path.len() {
+            if next.members.is_empty() {
+                return Err(format!(
+                    "semantic composite member `{}` on field `{}` is not a struct and cannot resolve `{segment}`",
+                    next.field_id, field.field_id
+                ));
+            }
+            current_members = &next.members;
+        }
+    }
+    let leaf = leaf.ok_or_else(|| {
+        format!(
+            "semantic composite field `{}` has an empty member path",
+            field.field_id
+        )
+    })?;
+    if !leaf.members.is_empty() {
+        return Err(format!(
+            "semantic composite member `{}` on field `{}` resolves to a struct; select a scalar leaf member",
+            leaf.field_id, field.field_id
+        ));
+    }
+    if leaf.physical_column.is_none() {
+        return Err(format!(
+            "semantic composite member `{}` on field `{}` has no physical column or JSON path source",
+            leaf.field_id, field.field_id
+        ));
+    }
+    Ok(leaf)
+}
+
+fn build_composite_member_field_op(
+    module: &mut Module,
+    block: BlockId,
+    prefix: &[String],
+    input: ValueId,
+    field: &SemanticFieldMap,
+    leaf: &ResolvedCompositeMember,
+    physical: &str,
+) -> ValueId {
+    let mut attrs = BTreeMap::new();
+    let mut parts = prefix.to_vec();
+    parts.push(physical.to_string());
+    put_len(&mut attrs, "part_len", parts.len());
+    for (index, part) in parts.iter().enumerate() {
+        put_str(&mut attrs, &format!("part.{index}.value"), part);
+    }
+    put_str(&mut attrs, "name", physical);
+    put_str(&mut attrs, "col_id", "0");
+    mark_field_attrs(&mut attrs, field, physical);
+    attrs.insert(
+        "semantic.member_field_id".to_string(),
+        Attr::Str(leaf.field_id.clone()),
+    );
+    if let Some(path) = &leaf.json_path {
+        attrs.insert(
+            "semantic.member_json_path".to_string(),
+            Attr::Str(path.clone()),
+        );
+    }
+    let ty = if is_boolean_type(Some(&leaf.type_name)) {
+        Type::Bool
+    } else {
+        expr_type(false)
+    };
+    add_semantic_expr_op(module, block, "std.field", vec![input], attrs, ty)
+}
+
+fn combined_member_path(base: Option<&str>, path: &[String]) -> String {
+    let suffix = path.join(".");
+    match base.filter(|base| !base.is_empty()) {
+        Some(prefix) => format!("{prefix}.{suffix}"),
+        None => suffix,
+    }
 }
 
 fn lower_semantic_expr_value(
@@ -1570,32 +1744,79 @@ fn lower_semantic_expr_value(
                 .get("member")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "malformed semantic expression `member`: missing member".to_string())?;
-            // Direct composite field access: combine a binding JSON path with
-            // the member name in one extraction instead of nested extraction.
-            if let Some(arg_obj) = args[0].as_object() {
-                if arg_obj.get("op").and_then(Value::as_str) == Some("field") {
-                    if let Some(reference) = arg_obj.get("ref").and_then(Value::as_str) {
-                        if let Some((_kind, rest)) = reference.split_once(':') {
-                            if let Some((_owner, field_name)) = rest.split_once('#') {
-                                if let Some(field) = scan.lookup(field_name) {
-                                    if field.expr.is_none() {
-                                        if let Some(physical) = &field.physical {
-                                            authorize_semantic_field(scan, field)?;
-                                            let path = match &field.json_path {
-                                                Some(prefix) => format!("{prefix}.{member}"),
-                                                None => member.to_string(),
-                                            };
-                                            json_path_segments(&path)?;
-                                            let prefix = field_prefix_for_lowering(scan, field)?;
-                                            let raw = build_qualified_field_op(
-                                                module, block, &prefix, input, field, physical,
-                                            );
-                                            return build_json_path_expr(
-                                                module, block, raw, &path, false,
-                                            );
-                                        }
-                                    }
-                                }
+            if member.is_empty() {
+                return Err("malformed semantic expression `member`: empty member".to_string());
+            }
+            if let Some((reference, path)) = extract_member_chain(expr)? {
+                if let Some((_kind, rest)) = reference.split_once(':') {
+                    if let Some((_owner, field_name)) = rest.split_once('#') {
+                        if let Some(field) = scan.lookup(field_name) {
+                            authorize_semantic_field(scan, field)?;
+                            if !field.members.is_empty() {
+                                let leaf = resolve_composite_member_leaf(field, &path)?;
+                                let physical = leaf.physical_column.as_deref().ok_or_else(|| {
+                                    format!(
+                                        "composite member `{}` on field `{}` has no physical column",
+                                        leaf.field_id, field.field_id
+                                    )
+                                })?;
+                                let prefix = if let Some(join) = &leaf.join {
+                                    let alias = scan
+                                        .resolved_join_aliases
+                                        .get(&join.join_id)
+                                        .ok_or_else(|| {
+                                            format!(
+                                                "semantic join `{}` for composite member `{}.{}` is not resolved",
+                                                join.join_id, field.field_id, leaf.field_id
+                                            )
+                                        })?;
+                                    vec![alias.clone()]
+                                } else {
+                                    scan.field_prefix.clone()
+                                };
+                                let raw = build_composite_member_field_op(
+                                    module, block, &prefix, input, field, leaf, physical,
+                                );
+                                return if let Some(json_path) = &leaf.json_path {
+                                    build_json_path_expr(
+                                        module,
+                                        block,
+                                        raw,
+                                        json_path,
+                                        is_boolean_type(Some(&leaf.type_name)),
+                                    )
+                                } else {
+                                    Ok(raw)
+                                };
+                            }
+                            if let Some(expr) = &field.expr {
+                                let document = lower_semantic_expr_value(
+                                    module, block, scan, input, expr, visiting,
+                                )?;
+                                let path_text =
+                                    combined_member_path(field.json_path.as_deref(), &path);
+                                return build_json_path_expr(
+                                    module,
+                                    block,
+                                    document,
+                                    &path_text,
+                                    is_boolean_type(field.type_name.as_deref()),
+                                );
+                            }
+                            if let Some(physical) = &field.physical {
+                                let path_text =
+                                    combined_member_path(field.json_path.as_deref(), &path);
+                                let prefix = field_prefix_for_lowering(scan, field)?;
+                                let raw = build_qualified_field_op(
+                                    module, block, &prefix, input, field, physical,
+                                );
+                                return build_json_path_expr(
+                                    module,
+                                    block,
+                                    raw,
+                                    &path_text,
+                                    is_boolean_type(field.type_name.as_deref()),
+                                );
                             }
                         }
                     }
@@ -1603,7 +1824,10 @@ fn lower_semantic_expr_value(
             }
             let document =
                 lower_semantic_expr_value(module, block, scan, input, &args[0], visiting)?;
-            build_json_path_expr(module, block, document, member, false)
+            let path_text = extract_member_chain(expr)?
+                .map(|(_, path)| path.join("."))
+                .unwrap_or_else(|| member.to_string());
+            build_json_path_expr(module, block, document, &path_text, false)
         }
         "json_get" => {
             let args = semantic_expr_args(obj, op)?;
@@ -1782,6 +2006,18 @@ fn walk_required_expr(
     Ok(())
 }
 
+fn collect_member_join_ids(
+    members: &BTreeMap<String, ResolvedCompositeMember>,
+    out: &mut BTreeSet<String>,
+) {
+    for member in members.values() {
+        if let Some(join) = &member.join {
+            out.insert(join.join_id.clone());
+        }
+        collect_member_join_ids(&member.members, out);
+    }
+}
+
 fn collect_required_joins(
     scan: &SemanticScanMap,
     field: &SemanticFieldMap,
@@ -1794,6 +2030,7 @@ fn collect_required_joins(
     if let Some(join) = &field.join {
         out.insert(join.join_id.clone());
     }
+    collect_member_join_ids(&field.members, out);
     if let Some(expr) = &field.expr {
         walk_required_expr(scan, expr, visiting, out)?;
     }
@@ -2883,6 +3120,7 @@ mod tests {
                 expr: None,
                 json_path: None,
                 join: None,
+                members: BTreeMap::new(),
             },
         );
         fields.insert(
@@ -2892,6 +3130,7 @@ mod tests {
                 expr: None,
                 json_path: None,
                 join: None,
+                members: BTreeMap::new(),
             },
         );
         snapshot.bindings.insert(

@@ -43,23 +43,29 @@ fn err(source: &str, message: impl Into<String>) -> SemanticError {
     SemanticError::at(source, "semantic_expr", message)
 }
 
-/// Validate the restricted dot-separated JSON path grammar shared by Binding
-/// `jsonPath` and the `json_get` expression op (identifiers or array indices;
-/// exotic quoted keys are intentionally rejected instead of guessed).
+/// Validate the semantic JSON path grammar shared by Binding `jsonPath` and
+/// the `json_get` expression op.  Delegates to the IR contract parser.
 pub(crate) fn validate_json_path(path: &str) -> Result<(), String> {
-    if path.is_empty() || path.len() > 256 {
-        return Err("JSON path must be 1..=256 characters".to_string());
+    dendro_ir::semantic::parse_json_path(path)
+        .map(|_| ())
+        .map_err(|error| error.message)
+}
+
+fn member_path_segments(member: &str) -> Result<Vec<&str>, String> {
+    if member.is_empty() {
+        return Err("composite member path must be non-empty".to_string());
     }
-    let segments: Vec<&str> = path.split('.').collect();
+    let segments: Vec<&str> = member.split('.').collect();
     if segments.len() > 32 {
-        return Err("JSON path exceeds 32 segments".to_string());
+        return Err(format!(
+            "composite member path `{member}` exceeds 32 segments"
+        ));
     }
-    for segment in segments {
+    for segment in &segments {
         if segment.is_empty() {
-            return Err(format!("JSON path `{path}` contains an empty segment"));
-        }
-        if segment.bytes().all(|byte| byte.is_ascii_digit()) {
-            continue;
+            return Err(format!(
+                "composite member path `{member}` contains an empty segment"
+            ));
         }
         let mut chars = segment.chars();
         let first = chars.next().expect("non-empty segment");
@@ -67,11 +73,87 @@ pub(crate) fn validate_json_path(path: &str) -> Result<(), String> {
             || !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         {
             return Err(format!(
-                "JSON path `{path}` segment `{segment}` must be an identifier or array index"
+                "composite member path `{member}` segment `{segment}` must be a single identifier"
             ));
         }
     }
-    Ok(())
+    Ok(segments)
+}
+
+fn struct_type_def<'a>(
+    snapshot: &'a SemanticCatalogSnapshot,
+    type_name: &str,
+) -> Option<&'a dendro_ir::semantic::SemanticTypeDef> {
+    let type_id = type_name
+        .trim()
+        .strip_prefix("type:")
+        .unwrap_or(type_name.trim());
+    snapshot
+        .types
+        .get(type_id)
+        .filter(|definition| definition.form == SemanticTypeForm::Struct)
+}
+
+fn resolve_member_expression_type_name(
+    obj: &Map<String, Value>,
+    scope: &ExprScope,
+    snapshot: &SemanticCatalogSnapshot,
+    source: &str,
+    what: &str,
+) -> SemanticResult<String> {
+    let args = require_args(obj, source, what, "member")?;
+    check_arity(args, "member", "1", source, what)?;
+    let member = require_str(obj, "member", source, what, "member")?;
+    let segments = member_path_segments(member).map_err(|message| err(source, format!("{what}: {message}")))?;
+    let Some(arg_obj) = args[0].as_object() else {
+        return Err(err(
+            source,
+            format!("{what}: `member` requires a field or member expression operand"),
+        ));
+    };
+    let op = arg_obj.get("op").and_then(Value::as_str).unwrap_or("");
+    let mut current_type = match op {
+        "field" => {
+            let reference = require_str(arg_obj, "ref", source, what, "field")?;
+            lookup_field_def(snapshot, scope, reference, source, what)?
+                .type_name
+                .clone()
+        }
+        "member" => {
+            resolve_member_expression_type_name(arg_obj, scope, snapshot, source, what)?
+        }
+        _ => {
+            return Err(err(
+                source,
+                format!("{what}: `member` requires a field or member expression operand"),
+            ))
+        }
+    };
+    for segment in segments {
+        let Some(type_def) = struct_type_def(snapshot, &current_type) else {
+            return Err(err(
+                source,
+                format!(
+                    "{what}: `member` base type `{current_type}` is not a declared composite Type"
+                ),
+            ));
+        };
+        let Some(member_field) = type_def
+            .fields
+            .iter()
+            .find(|candidate| candidate.id.eq_ignore_ascii_case(segment))
+        else {
+            return Err(err(
+                source,
+                format!(
+                    "{what}: composite type `{}` has no member `{segment}`",
+                    type_def.id
+                ),
+            ));
+        };
+        current_type = member_field.type_name.clone();
+    }
+    Ok(current_type)
 }
 
 fn check_keys(
@@ -318,18 +400,8 @@ fn validate_shape(
             check_arity(args, op, "1", source, what)?;
             validate_child(&args[0])?;
             let member = require_str(obj, "member", source, what, op)?;
-            let mut chars = member.chars();
-            let first = chars.next().expect("non-empty member");
-            if !(first.is_ascii_alphabetic() || first == '_')
-                || !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-            {
-                return Err(err(
-                    source,
-                    format!(
-                        "{what}: `member` name `{member}` must be a single identifier"
-                    ),
-                ));
-            }
+            member_path_segments(member)
+                .map_err(|message| err(source, format!("{what}: {message}")))?;
             Ok(Shape::Value)
         }
         "json_get" => {
@@ -1084,70 +1156,17 @@ fn validate_against_scope(
             Ok(result)
         }
         "member" => {
-            let args = require_args(obj, source, what, op)?;
-            let member = require_str(obj, "member", source, what, op)?;
-            let Some(arg_obj) = args[0].as_object() else {
-                return Err(err(
-                    source,
-                    format!("{what}: `member` requires a field expression operand"),
-                ));
-            };
-            if arg_obj.get("op").and_then(Value::as_str) != Some("field") {
-                return Err(err(
-                    source,
-                    format!("{what}: `member` requires a field expression operand"),
-                ));
-            }
-            let reference = require_str(arg_obj, "ref", source, what, "field")?;
-            let field = lookup_field_def(snapshot, scope, reference, source, what)?;
-            let type_name = field.type_name.trim();
-            let type_id = type_name.strip_prefix("type:").unwrap_or(type_name);
-            let Some(type_def) = snapshot.types.get(type_id) else {
+            let final_type =
+                resolve_member_expression_type_name(obj, scope, snapshot, source, what)?;
+            if struct_type_def(snapshot, &final_type).is_some() {
                 return Err(err(
                     source,
                     format!(
-                        "{what}: `member` field `{reference}` type `{}` is not a declared composite Type",
-                        field.type_name
-                    ),
-                ));
-            };
-            if type_def.form != SemanticTypeForm::Struct {
-                return Err(err(
-                    source,
-                    format!(
-                        "{what}: `member` field `{reference}` type `{type_id}` is not a struct Type"
+                        "{what}: `member` expression resolves to composite Type `{final_type}`; select a scalar member"
                     ),
                 ));
             }
-            let Some(member_field) = type_def
-                .fields
-                .iter()
-                .find(|candidate| candidate.id.eq_ignore_ascii_case(member))
-            else {
-                return Err(err(
-                    source,
-                    format!(
-                        "{what}: composite type `{type_id}` has no member `{member}`"
-                    ),
-                ));
-            };
-            let member_type_name = member_field.type_name.trim();
-            let member_type_id = member_type_name
-                .strip_prefix("type:")
-                .unwrap_or(member_type_name);
-            if snapshot
-                .types
-                .get(member_type_id)
-                .is_some_and(|nested| nested.form == SemanticTypeForm::Struct)
-            {
-                return Err(err(
-                    source,
-                    format!(
-                        "{what}: nested composite member `{type_id}.{member}` is not supported yet"
-                    ),
-                ));
-            }
-            Ok(classify_type_name(member_type_name))
+            Ok(classify_type_name(&final_type))
         }
         "json_get" => {
             let args = require_args(obj, source, what, op)?;

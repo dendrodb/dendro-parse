@@ -184,7 +184,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `as` 前缀/别名、`exclude`、输出名冲突 fail-closed），多个 collection 生成确定性
   LEFT JOIN 链并可与多个 correlated `count(collection)` 组合成交叉集合查询；
   `parse_oql_to_ssa` 提供方言中立 OQL 解析/lowering 入口（语义对象/View、表达式、
-  collection 字段、Policy/RLS/脱敏复用、fail-closed 诊断）；`build_policy_audit_matrix`
+  collection 字段、Policy/RLS/脱敏复用、fail-closed 诊断）；复合 struct 字段支持
+  Binding `members` 递归多列/嵌套物理展开与嵌套 `member` 链（叶子物理列或 JSON 路径，
+  缺失/未知成员 fail-closed）；`jsonPath`/`json_get` 使用 IR `parse_json_path`
+  结构化路径（引号 key/转义/数组下标/`$` 前缀，按方言安全转义）；`build_policy_audit_matrix`
   与 `policy-audit` CLI 输出 policy × lane/mask/fail-closed 审计矩阵；`Package`/`ExtensionTable`/`Rule`/`Action` 提供业务对象/扩展包层
   （版本化包清单、逻辑扩展表及 Binding 物理映射、结构化 IR 规则与
   reject/set_field/emit_event 声明式动作、`PackageRuntime` 求值与 meta 发布），
@@ -212,7 +215,8 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `semantic.field_id`；派生字段、Binding `expr`/`column + jsonPath` 字段与复合 Type
   的 `member` 成员访问展开为标准 IR 表达式 op 并在使用前重排以保持 SSA dominance
   （覆盖算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/嵌套派生引用，
-  `std.json_get` 按输出方言发射），View `count/collection` 解析 aggregate member
+  `std.json_get` 按输出方言发射；嵌套 `member` 链沿 `ResolvedCompositeMember` 解析
+  多列/嵌套 struct 叶子并合并复杂 JSON 路径），View `count/collection` 解析 aggregate member
   binding/join 并展开为 correlated `std.collection_count`；View collection 字段展开
   生成 `collection:<name>` LEFT JOIN 计划（多列 parent/member join、多 collection
   chained LEFT JOIN、`exclude` 与输出名冲突 fail-closed）；缺 member binding、非物理

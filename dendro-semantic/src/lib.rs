@@ -56,9 +56,10 @@ pub use storage::{
 pub use dendro_ir::semantic::{
     AggregateDef, AggregateJoin, AggregateMemberDef, BindingDef, BindingFieldDef, BindingScope,
     Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, FieldMaskDef, MemberRole,
-    build_policy_audit_matrix, NativeRlsAttestation, PolicyAuditEntry, PolicyAuditMatrix,
-    PolicyDef, PolicyEffect, RecordVersioning, ResolvedSemanticColumn,
-    RlsLane, RlsLaneResolution, SemanticAccessContext, SemanticCatalogSnapshot, SemanticExpr,
+    build_policy_audit_matrix, JsonPathSegment, NativeRlsAttestation, PolicyAuditEntry,
+    PolicyAuditMatrix, PolicyDef, PolicyEffect, RecordVersioning, ResolvedCompositeMember,
+    ResolvedSemanticColumn, RlsLane, RlsLaneResolution, SemanticAccessContext,
+    SemanticCatalogSnapshot, SemanticExpr,
     SemanticFieldDef,
     SemanticIndexHint, SemanticKeyDef, SemanticProvider, SemanticTypeDef, SemanticTypeField,
     SemanticTypeForm, ViewDef, ViewPersistence, ViewSelectItem, SEMANTIC_API_VERSION,
