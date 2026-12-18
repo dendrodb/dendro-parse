@@ -10,12 +10,14 @@
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::observe::RewriteContext;
+use dendro_ir::query_governance::QueryLimits;
 use dendro_ir::semantic::ResolvedSemanticColumn;
 use dendro_ir::{Attr, Module, Type, ValueId};
 
 use super::channel::{
     expr_type, put_bool, put_len, put_str, put_strings, Attrs, IrLowerer,
 };
+use super::governance::{check_cancelled, governed_limit, limits_from_context};
 use super::semantic::{
     apply_cost_aware_rewrites, apply_index_selection, apply_large_result_aggregate_pushdown,
     apply_many_to_many_dedup, apply_semantic_field_maps, resolve_semantic_scan,
@@ -27,6 +29,10 @@ pub struct ParsedOql {
     pub module: Module,
     pub root: ValueId,
     pub output_dialect: Dialect,
+    /// Safety limits active while lowering this query.
+    pub limits: QueryLimits,
+    /// Row limit actually lowered into IR (requested limit or governance cap).
+    pub effective_limit: Option<u64>,
 }
 
 impl ParsedOql {
@@ -1238,6 +1244,8 @@ pub(crate) fn lower_query(
     output_dialect: Dialect,
     context: Option<&RewriteContext<'_>>,
 ) -> Result<ParsedOql, String> {
+    let limits = limits_from_context(context)?;
+    let governed = governed_limit(query.limit, &limits, false)?;
     let resolution = resolve_semantic_scan(
         context,
         output_dialect,
@@ -1364,9 +1372,9 @@ pub(crate) fn lower_query(
         input = ir.standard_plan("std.sort", operands, attrs, None)?;
     }
 
-    if query.limit.is_some() || query.offset > 0 {
+    if governed.is_some() || query.offset > 0 {
         let mut attrs = Attrs::new();
-        if let Some(limit) = query.limit {
+        if let Some(limit) = governed {
             attrs.insert("limit".to_string(), Attr::Int(limit));
         }
         attrs.insert("offset".to_string(), Attr::Int(query.offset));
@@ -1379,10 +1387,13 @@ pub(crate) fn lower_query(
     apply_index_selection(&mut ir.module, context, output_dialect)?;
     apply_cost_aware_rewrites(&mut ir.module)?;
     let (module, root) = ir.finish(input)?;
+    check_cancelled(context)?;
     Ok(ParsedOql {
         module,
         root,
         output_dialect,
+        limits,
+        effective_limit: governed.map(|limit| limit as u64),
     })
 }
 
@@ -1395,6 +1406,7 @@ pub(crate) fn lower_count_query(
     output_dialect: Dialect,
     context: Option<&RewriteContext<'_>>,
 ) -> Result<ParsedOql, String> {
+    let limits = limits_from_context(context)?;
     let resolution = resolve_semantic_scan(context, output_dialect, target, alias)?;
     let semantic = resolution
         .semantic
@@ -1477,9 +1489,12 @@ pub(crate) fn lower_count_query(
     apply_index_selection(&mut ir.module, context, output_dialect)?;
     apply_cost_aware_rewrites(&mut ir.module)?;
     let (module, root) = ir.finish(projected)?;
+    check_cancelled(context)?;
     Ok(ParsedOql {
         module,
         root,
         output_dialect,
+        limits,
+        effective_limit: None,
     })
 }

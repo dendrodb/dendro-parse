@@ -1,0 +1,122 @@
+-- allium: 3
+-- query-governance.allium
+--
+-- Contract for parser/lowering keyset cursor pagination and query safety
+-- governance: OData `$skiptoken` stable-order validation, content-bound
+-- cursors, timeout/max_rows/max_bytes/max_page_size limits, cancellation and
+-- governed streaming pages.  No gateway/wire or raw-SQL replay coupling.
+
+value QueryLimitFailureKind {
+    kind: timeout | max_rows | max_bytes | max_page_size | cancelled
+}
+
+entity KeysetOrderContract {
+    object_id: String
+    snapshot_id: String
+    content_hash: String
+    order_count: Integer
+    filter_fingerprint_bound: Boolean
+    search_fingerprint_bound: Boolean
+    scope_bound: Boolean
+    primary_key_tiebreaker_required: Boolean
+    nullable_order_field_rejected: Boolean
+    duplicate_order_field_rejected: Boolean
+    cursor_roundtrip: Boolean
+    tampered_cursor_rejected: Boolean
+    wrong_filter_rejected: Boolean
+    wrong_order_rejected: Boolean
+    wrong_scope_rejected: Boolean
+    wrong_value_type_rejected: Boolean
+    skip_combination_rejected: Boolean
+    sql_predicate_lowered: Boolean
+    count_ignores_cursor: Boolean
+}
+
+entity QueryLimitContract {
+    effective_limit: Integer?
+    requested_limit: Integer?
+    timeout_carried: Boolean
+    max_rows_carried: Boolean
+    max_bytes_carried: Boolean
+    max_page_size_carried: Boolean
+    above_max_page_size_rejected: Boolean
+    above_max_rows_rejected: Boolean
+    default_cap_injected: Boolean
+    invalid_zero_limit_rejected: Boolean
+    cancellation_checked: Boolean
+    error_code_namespace: String
+}
+
+entity StreamingGovernanceContract {
+    page_count: Integer
+    total_rows: Integer
+    total_bytes: Integer
+    next_cursor_required_when_more: Boolean
+    timeout_enforced: Boolean
+    max_rows_enforced: Boolean
+    max_bytes_enforced: Boolean
+    cancellation_enforced: Boolean
+    keyset_cursor_fed_to_next_page: Boolean
+}
+
+entity QueryGovernanceSliceContract {
+    keyset: KeysetOrderContract
+    limits: QueryLimitContract
+    streaming: StreamingGovernanceContract
+    fail_closed: Boolean
+    raw_sql_replay_absent: Boolean
+    gateway_unchanged: Boolean
+    physical_binding_agnostic: Boolean
+}
+
+rule KeysetCursorIsBoundAndStable {
+    when: keyset: KeysetOrderContract.created
+    ensures: keyset.object_id != "" and keyset.snapshot_id != "" and
+        keyset.content_hash != "" and keyset.order_count >= 1 and
+        keyset.filter_fingerprint_bound = true and
+        keyset.search_fingerprint_bound = true and keyset.scope_bound = true and
+        keyset.primary_key_tiebreaker_required = true and
+        keyset.nullable_order_field_rejected = true and
+        keyset.duplicate_order_field_rejected = true and
+        keyset.cursor_roundtrip = true and keyset.tampered_cursor_rejected = true and
+        keyset.wrong_filter_rejected = true and keyset.wrong_order_rejected = true and
+        keyset.wrong_scope_rejected = true and keyset.wrong_value_type_rejected = true and
+        keyset.skip_combination_rejected = true and keyset.sql_predicate_lowered = true and
+        keyset.count_ignores_cursor = true
+}
+
+rule QueryLimitsFailClosedAndInjectCaps {
+    when: limits: QueryLimitContract.created
+    ensures: (limits.requested_limit = null or limits.requested_limit >= 0) and
+        (limits.effective_limit = null or limits.effective_limit >= 0) and
+        limits.timeout_carried = true and limits.max_rows_carried = true and
+        limits.max_bytes_carried = true and limits.max_page_size_carried = true and
+        limits.above_max_page_size_rejected = true and
+        limits.above_max_rows_rejected = true and limits.default_cap_injected = true and
+        limits.invalid_zero_limit_rejected = true and limits.cancellation_checked = true and
+        limits.error_code_namespace = "query_"
+}
+
+rule StreamingGovernanceEnforcesEveryPage {
+    when: stream: StreamingGovernanceContract.created
+    ensures: stream.page_count >= 0 and stream.total_rows >= 0 and
+        stream.total_bytes >= 0 and stream.next_cursor_required_when_more = true and
+        stream.timeout_enforced = true and stream.max_rows_enforced = true and
+        stream.max_bytes_enforced = true and stream.cancellation_enforced = true and
+        stream.keyset_cursor_fed_to_next_page = true
+}
+
+rule QueryGovernanceSliceKeepsBoundaries {
+    when: slice: QueryGovernanceSliceContract.created
+    ensures: slice.fail_closed = true and slice.raw_sql_replay_absent = true and
+        slice.gateway_unchanged = true and slice.physical_binding_agnostic = true and
+        slice.keyset.order_count >= 1 and slice.limits.error_code_namespace = "query_" and
+        slice.streaming.page_count >= 0
+}
+
+rule QueryLimitFailureKindsAreClosed {
+    when: failure: QueryLimitFailureKind.created
+    ensures: failure.kind = timeout or failure.kind = max_rows or
+        failure.kind = max_bytes or failure.kind = max_page_size or
+        failure.kind = cancelled
+}

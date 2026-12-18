@@ -548,6 +548,7 @@ fn query_capabilities(
         "$orderby".to_string(),
         "$top".to_string(),
         "$skip".to_string(),
+        "$skiptoken".to_string(),
         "$count".to_string(),
     ];
     if !search_index_ids.is_empty() {
@@ -565,6 +566,7 @@ fn query_capabilities(
         orderby: true,
         top: true,
         skip: true,
+        skiptoken: true,
         count: true,
         search_index_ids,
         supported_parameters: parameters,
@@ -2010,6 +2012,13 @@ fn openapi_query_parameters(resource: &ApiResourceProjection) -> Vec<Json> {
             "$skip",
             json!({ "type": "integer", "minimum": 0 }),
             "Number of rows to skip",
+        );
+    }
+    if resource.query.skiptoken {
+        add(
+            "$skiptoken",
+            json!({ "type": "string", "minLength": 1 }),
+            "Opaque keyset continuation cursor; requires deterministic $orderby and cannot be combined with $skip",
         );
     }
     if resource.query.count {

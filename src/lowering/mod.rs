@@ -21,6 +21,7 @@ pub mod trivia;
 pub mod duckdb;
 pub mod my;
 pub mod odata;
+mod governance;
 pub mod oql;
 pub mod pg;
 pub mod semantic;
@@ -31,6 +32,7 @@ pub use my::parse_my_to_ssa;
 pub use pg::parse_pg_to_ssa;
 pub use odata::{
     parse_odata_to_ssa, ODataExpandedCollection, ParsedOdata, ParsedOdataCount,
+    ParsedOdataKeyset,
 };
 pub use oql::{parse_oql_to_ssa, ParsedOql};
 pub use sqlite::parse_sqlite_to_ssa;

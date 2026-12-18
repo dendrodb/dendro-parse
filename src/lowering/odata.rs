@@ -9,12 +9,19 @@
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::observe::RewriteContext;
+use dendro_ir::query_governance::{
+    decode_keyset_cursor, encode_keyset_cursor, query_filter_fingerprint, validate_number_literal,
+    KeysetCursorBinding, KeysetCursorPayload, KeysetCursorValue, KeysetOrderKey, QueryLimits,
+    SortDirection,
+};
 use dendro_ir::search::{resolve_search_lane, SearchLane, SearchRequest};
 use dendro_ir::semantic::{
-    ResolvedColumnKind, ResolvedSemanticRelation, SemanticCatalogSnapshot,
+    ResolvedColumnKind, ResolvedSemanticColumn, ResolvedSemanticRelation, SemanticCatalogSnapshot,
+    SemanticFieldDef, SemanticTypeForm,
 };
 use dendro_ir::{Module, ValueId};
 
+use super::governance::{check_cancelled, governed_limit, limits_from_context};
 use super::oql::{lower_count_query, lower_query, Expr, Literal, Query, SelectItem};
 use super::semantic::{
     authorize_search_index_fields, resolve_semantic_scan, semantic_scope_for_context,
@@ -34,6 +41,40 @@ pub struct ODataExpandedCollection {
     pub fields: Vec<String>,
 }
 
+/// Keyset/cursor metadata exposed by an OData query lowering.
+///
+/// The caller can issue the continuation token for the last returned row with
+/// [`ParsedOdataKeyset::encode_next_cursor`] using typed values in `order`
+/// order, then pass it back as OData `$skiptoken` on the next page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedOdataKeyset {
+    pub object_id: String,
+    pub snapshot_id: String,
+    pub content_hash: String,
+    pub order: Vec<KeysetOrderKey>,
+    pub filter_fingerprint: String,
+    pub scope: String,
+    /// Values decoded from the incoming `$skiptoken`, when this is a
+    /// continuation page.
+    pub current_values: Option<Vec<KeysetCursorValue>>,
+}
+
+impl ParsedOdataKeyset {
+    /// Encode an opaque continuation cursor bound to this query shape.
+    pub fn encode_next_cursor(&self, values: Vec<KeysetCursorValue>) -> Result<String, String> {
+        let payload = KeysetCursorPayload::new(
+            self.snapshot_id.clone(),
+            self.content_hash.clone(),
+            self.object_id.clone(),
+            self.order.clone(),
+            self.filter_fingerprint.clone(),
+            self.scope.clone(),
+            values,
+        );
+        encode_keyset_cursor(&payload).map_err(|error| format!("OData next cursor: {error}"))
+    }
+}
+
 /// Result of lowering one OData target/query-options request to verified IR.
 #[derive(Clone, Debug)]
 pub struct ParsedOdata {
@@ -43,6 +84,12 @@ pub struct ParsedOdata {
     pub projected_fields: Vec<String>,
     pub expanded_collections: Vec<ODataExpandedCollection>,
     pub count: Option<ParsedOdataCount>,
+    /// Safety limits active while lowering this query.
+    pub limits: QueryLimits,
+    /// Effective row/page limit lowered into IR (`$top`, governance caps or both).
+    pub effective_limit: Option<u64>,
+    /// Keyset metadata when the request has a deterministic stable `$orderby`.
+    pub keyset: Option<ParsedOdataKeyset>,
 }
 
 impl ParsedOdata {
@@ -99,6 +146,8 @@ pub fn parse_odata_to_ssa(
 ) -> Result<ParsedOdata, String> {
     let target = normalize_target(target)?;
     let request = parse_query_options(query)?;
+    let limits = limits_from_context(context)?;
+    let governed_top = governed_limit(request.top, &limits, true)?;
     let resolution =
         resolve_semantic_scan(context, output_dialect, &target, None).map_err(map_lower_error)?;
     let semantic = resolution
@@ -119,6 +168,20 @@ pub fn parse_odata_to_ssa(
         (Some(filter), Some(search)) => Some(Expr::And(Box::new(filter), Box::new(search))),
         (Some(filter), None) => Some(filter),
         (None, Some(search)) => Some(search),
+        (None, None) => None,
+    };
+    let (keyset, keyset_predicate) = build_keyset(
+        &target,
+        &request,
+        semantic,
+        resolution.alias.as_deref(),
+        output_dialect,
+        context,
+    )?;
+    let query_filter = match (combined_filter.clone(), keyset_predicate) {
+        (Some(filter), Some(keyset)) => Some(Expr::And(Box::new(filter), Box::new(keyset))),
+        (Some(filter), None) => Some(filter),
+        (None, Some(keyset)) => Some(keyset),
         (None, None) => None,
     };
 
@@ -297,9 +360,9 @@ pub fn parse_odata_to_ssa(
         items,
         from: target.clone(),
         alias: None,
-        where_clause: combined_filter.clone(),
+        where_clause: query_filter,
         order_by,
-        limit: request.top,
+        limit: governed_top,
         offset: request.skip,
     };
     let lowered = lower_query(&query, output_dialect, context).map_err(map_lower_error)?;
@@ -331,6 +394,7 @@ pub fn parse_odata_to_ssa(
         None
     };
 
+    check_cancelled(context)?;
     Ok(ParsedOdata {
         module: lowered.module,
         root: lowered.root,
@@ -338,7 +402,460 @@ pub fn parse_odata_to_ssa(
         projected_fields,
         expanded_collections,
         count,
+        limits,
+        effective_limit: governed_top.map(|limit| limit as u64),
+        keyset,
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeysetFieldKind {
+    Bool,
+    Int,
+    Number,
+    Text,
+}
+
+fn keyset_field_kind(
+    snapshot: &SemanticCatalogSnapshot,
+    type_name: &str,
+) -> Option<KeysetFieldKind> {
+    let trimmed = type_name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with("dictionary:") {
+        return Some(KeysetFieldKind::Text);
+    }
+    let type_id = trimmed.strip_prefix("type:").unwrap_or(trimmed);
+    if let Some(definition) = snapshot.types.get(type_id) {
+        return match definition.form {
+            SemanticTypeForm::Enum => Some(KeysetFieldKind::Text),
+            SemanticTypeForm::Struct | SemanticTypeForm::Scalar => None,
+        };
+    }
+    let base = trimmed
+        .split('(')
+        .next()
+        .unwrap_or(trimmed)
+        .trim()
+        .to_ascii_lowercase();
+    match base.as_str() {
+        "bool" | "boolean" => Some(KeysetFieldKind::Bool),
+        "int" | "integer" | "tinyint" | "smallint" | "mediumint" | "bigint" | "serial"
+        | "bigserial" | "smallserial" => Some(KeysetFieldKind::Int),
+        "decimal" | "numeric" | "number" | "float" | "double" | "real" => {
+            Some(KeysetFieldKind::Number)
+        }
+        "text" | "string" | "varchar" | "nvarchar" | "char" | "nchar" | "clob" | "uuid"
+        | "date" | "time" | "timestamp" | "timestamptz" | "datetime" | "enum" => {
+            Some(KeysetFieldKind::Text)
+        }
+        _ => None,
+    }
+}
+
+fn keyset_column_names_match(field: &SemanticFieldDef, column: &ResolvedSemanticColumn) -> bool {
+    field.id.eq_ignore_ascii_case(&column.field_id)
+        || field.names().any(|name| {
+            name.eq_ignore_ascii_case(&column.field_id)
+                || name.eq_ignore_ascii_case(&column.logical_name)
+                || column
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(name))
+        })
+}
+
+fn find_keyset_field_def<'a>(
+    snapshot: &'a SemanticCatalogSnapshot,
+    object_id: &str,
+    column: &ResolvedSemanticColumn,
+) -> Option<&'a SemanticFieldDef> {
+    if let Some(entity_id) = object_id.strip_prefix("entity:") {
+        return snapshot
+            .entity_fields(entity_id)
+            .into_iter()
+            .map(|(field, _)| field)
+            .find(|field| keyset_column_names_match(field, column));
+    }
+    let view_id = object_id.strip_prefix("view:")?;
+    let view = snapshot.views.get(view_id)?;
+    if let Some(field) = view
+        .fields
+        .iter()
+        .find(|field| keyset_column_names_match(field, column))
+    {
+        return Some(field);
+    }
+    if let Some(root) = keyset_root_entity_id(snapshot, &view.target) {
+        if let Some(field) = snapshot
+            .entity_fields(&root)
+            .into_iter()
+            .map(|(field, _)| field)
+            .find(|field| keyset_column_names_match(field, column))
+        {
+            return Some(field);
+        }
+    }
+    for extension in snapshot.extensions.values() {
+        if extension.is_tombstoned() || extension.target != view.view_ref() {
+            continue;
+        }
+        if let Some(field) = extension
+            .fields
+            .iter()
+            .find(|field| keyset_column_names_match(field, column))
+        {
+            return Some(field);
+        }
+    }
+    None
+}
+
+fn keyset_root_entity_id(snapshot: &SemanticCatalogSnapshot, target: &str) -> Option<String> {
+    if let Some(entity_id) = target.strip_prefix("entity:") {
+        return snapshot
+            .entities
+            .contains_key(entity_id)
+            .then(|| entity_id.to_string());
+    }
+    let aggregate_id = target.strip_prefix("aggregate:")?;
+    let aggregate = snapshot.aggregates.get(aggregate_id)?;
+    let root = aggregate.root.strip_prefix("entity:").unwrap_or(&aggregate.root);
+    snapshot
+        .entities
+        .contains_key(root)
+        .then(|| root.to_string())
+}
+
+fn keyset_primary_key_fields(
+    snapshot: &SemanticCatalogSnapshot,
+    object_id: &str,
+) -> Option<Vec<String>> {
+    let entity_id = if let Some(entity_id) = object_id.strip_prefix("entity:") {
+        entity_id.to_string()
+    } else if let Some(view_id) = object_id.strip_prefix("view:") {
+        let view = snapshot.views.get(view_id)?;
+        keyset_root_entity_id(snapshot, &view.target)?
+    } else {
+        return None;
+    };
+    let entity = snapshot.entities.get(&entity_id)?;
+    let primary = entity.keys.iter().find(|key| key.primary)?;
+    if primary.fields.is_empty() {
+        return None;
+    }
+    Some(primary.fields.clone())
+}
+
+fn resolve_keyset_column<'a>(
+    path: &[String],
+    columns: &'a [ResolvedSemanticColumn],
+    target: &str,
+    scan_alias: &str,
+) -> Option<&'a ResolvedSemanticColumn> {
+    if path.is_empty() {
+        return None;
+    }
+    if path.len() == 1 {
+        return columns.iter().find(|column| column.matches_name(&path[0]));
+    }
+    let joined = path.join(".");
+    if let Some(column) = columns
+        .iter()
+        .find(|column| column.field_id.eq_ignore_ascii_case(&joined))
+    {
+        return Some(column);
+    }
+    if path.len() == 2 {
+        let qualifier = &path[0];
+        let field = &path[1];
+        let qualifier_matches = qualifier.eq_ignore_ascii_case(target)
+            || target
+                .rsplit('.')
+                .next()
+                .is_some_and(|last| qualifier.eq_ignore_ascii_case(last))
+            || qualifier.eq_ignore_ascii_case(scan_alias);
+        if qualifier_matches {
+            return columns.iter().find(|column| column.matches_name(field));
+        }
+    }
+    None
+}
+
+fn keyset_field_path(field: &str) -> Expr {
+    Expr::Path(
+        field
+            .split('.')
+            .filter(|part| !part.is_empty())
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+fn keyset_literal(value: &KeysetCursorValue) -> Result<Expr, String> {
+    match value {
+        KeysetCursorValue::Bool(value) => Ok(Expr::Literal(Literal::Bool(*value))),
+        KeysetCursorValue::Int(value) => Ok(Expr::Literal(Literal::Int(value.to_string()))),
+        KeysetCursorValue::Number(value) => {
+            validate_number_literal(value)?;
+            Ok(Expr::Literal(Literal::Float(value.clone())))
+        }
+        KeysetCursorValue::Text(value) => Ok(Expr::Literal(Literal::Str(value.clone()))),
+        KeysetCursorValue::Null => Err("keyset cursor value cannot be NULL".to_string()),
+    }
+}
+
+fn and_predicates(parts: Vec<Expr>) -> Expr {
+    let mut iter = parts.into_iter();
+    let mut current = iter.next().expect("and predicate requires a part");
+    for part in iter {
+        current = Expr::And(Box::new(current), Box::new(part));
+    }
+    current
+}
+
+fn or_predicates(parts: Vec<Expr>) -> Expr {
+    let mut iter = parts.into_iter();
+    let mut current = iter.next().expect("or predicate requires a part");
+    for part in iter {
+        current = Expr::Or(Box::new(current), Box::new(part));
+    }
+    current
+}
+
+fn build_keyset_predicate(
+    order: &[KeysetOrderKey],
+    values: &[KeysetCursorValue],
+) -> Result<Expr, String> {
+    if order.is_empty() || order.len() != values.len() {
+        return Err("keyset predicate requires matching non-empty order and values".to_string());
+    }
+    let mut literals = Vec::with_capacity(values.len());
+    for value in values {
+        literals.push(keyset_literal(value)?);
+    }
+    let mut alternatives = Vec::with_capacity(order.len());
+    for index in 0..order.len() {
+        let mut parts = Vec::with_capacity(index + 1);
+        for prefix in 0..index {
+            parts.push(Expr::Compare {
+                op: "=".to_string(),
+                left: Box::new(keyset_field_path(&order[prefix].field)),
+                right: Box::new(literals[prefix].clone()),
+            });
+        }
+        parts.push(Expr::Compare {
+            op: order[index].direction.comparison_op().to_string(),
+            left: Box::new(keyset_field_path(&order[index].field)),
+            right: Box::new(literals[index].clone()),
+        });
+        alternatives.push(and_predicates(parts));
+    }
+    Ok(or_predicates(alternatives))
+}
+
+fn build_keyset(
+    target: &str,
+    request: &ODataRequest,
+    semantic: &ResolvedSemanticRelation,
+    scan_alias: Option<&str>,
+    output_dialect: Dialect,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<(Option<ParsedOdataKeyset>, Option<Expr>), String> {
+    let has_token = request.skiptoken.is_some();
+    if request.orderby.is_empty() {
+        if has_token {
+            return Err(odata_err(
+                "`$skiptoken` requires deterministic `$orderby` including primary key fields",
+            ));
+        }
+        return Ok((None, None));
+    }
+    let Some(context) = context else {
+        if has_token {
+            return Err(odata_err(
+                "`$skiptoken` requires a RewriteContext with a SemanticProvider",
+            ));
+        }
+        return Ok((None, None));
+    };
+    let provider = context.semantic.ok_or_else(|| {
+        odata_err("`$skiptoken` requires a RewriteContext with a SemanticProvider")
+    })?;
+    let snapshot = provider
+        .active_snapshot()
+        .map_err(|error| {
+            odata_err(format!(
+                "load semantic snapshot for `$skiptoken`: {}",
+                error.message
+            ))
+        })?
+        .ok_or_else(|| {
+            odata_err("`$skiptoken` requires an active semantic snapshot")
+        })?;
+    let alias = scan_alias.unwrap_or("");
+    let columns = &semantic.columns;
+    let mut order = Vec::new();
+    let mut kinds = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut invalid_reason: Option<String> = None;
+    for term in &request.orderby {
+        let path = match &term.expr {
+            Expr::Path(path) if !path.is_empty() => path,
+            _ => {
+                invalid_reason = Some(
+                    "`$orderby` keyset terms must be direct scalar field paths".to_string(),
+                );
+                break;
+            }
+        };
+        let Some(column) = resolve_keyset_column(path, columns, target, alias) else {
+            invalid_reason = Some(format!(
+                "`$orderby` field `{}` does not resolve",
+                path.join(".")
+            ));
+            break;
+        };
+        if column.kind == ResolvedColumnKind::Collection {
+            invalid_reason = Some(format!(
+                "`$orderby` field `{}` is a collection projection and is not stable for keyset pagination",
+                path.join(".")
+            ));
+            break;
+        }
+        let Some(field_def) = find_keyset_field_def(&snapshot, &semantic.object_id, column) else {
+            invalid_reason = Some(format!(
+                "`$orderby` field `{}` metadata is unavailable for keyset pagination",
+                path.join(".")
+            ));
+            break;
+        };
+        if field_def.nullable {
+            invalid_reason = Some(format!(
+                "`$orderby` field `{}` is nullable and is not stable for keyset pagination",
+                field_def.id
+            ));
+            break;
+        }
+        let Some(kind) = keyset_field_kind(&snapshot, &field_def.type_name) else {
+            invalid_reason = Some(format!(
+                "`$orderby` field `{}` type `{}` is not supported for keyset pagination",
+                field_def.id, field_def.type_name
+            ));
+            break;
+        };
+        let canonical = column.field_id.clone();
+        if !seen.insert(canonical.to_ascii_lowercase()) {
+            invalid_reason = Some(format!(
+                "`$orderby` repeats field `{canonical}`"
+            ));
+            break;
+        }
+        order.push(KeysetOrderKey {
+            field: canonical,
+            direction: if term.ascending {
+                SortDirection::Asc
+            } else {
+                SortDirection::Desc
+            },
+        });
+        kinds.push(kind);
+    }
+    if let Some(reason) = invalid_reason {
+        if has_token {
+            return Err(odata_err(format!(
+                "`$skiptoken` requires deterministic `$orderby`: {reason}"
+            )));
+        }
+        return Ok((None, None));
+    }
+    let Some(primary_keys) = keyset_primary_key_fields(&snapshot, &semantic.object_id) else {
+        if has_token {
+            return Err(odata_err(
+                "`$skiptoken` requires a target entity with a declared primary key",
+            ));
+        }
+        return Ok((None, None));
+    };
+    for primary in &primary_keys {
+        let present = order.iter().any(|key| {
+            key.field.eq_ignore_ascii_case(primary)
+                || columns.iter().any(|column| {
+                    column.field_id.eq_ignore_ascii_case(&key.field)
+                        && column.matches_name(primary)
+                })
+        });
+        if !present {
+            if has_token {
+                return Err(odata_err(format!(
+                    "`$skiptoken` requires deterministic `$orderby` including primary key field `{primary}`"
+                )));
+            }
+            return Ok((None, None));
+        }
+    }
+    let filter_fingerprint = query_filter_fingerprint(
+        request.filter_text.as_deref(),
+        request.search_text.as_deref(),
+    );
+    let scope = semantic_scope_for_context(Some(context), output_dialect)?;
+    let scope_fingerprint = format!(
+        "{}|{}|{}",
+        output_dialect.name(),
+        scope.deployment.as_deref().unwrap_or(""),
+        scope.tenant.as_deref().unwrap_or("")
+    );
+    let binding = KeysetCursorBinding {
+        snapshot_id: snapshot.snapshot_id.clone(),
+        content_hash: snapshot.content_hash.clone(),
+        object_id: semantic.object_id.clone(),
+        order: order.clone(),
+        filter_fingerprint: filter_fingerprint.clone(),
+        scope: scope_fingerprint.clone(),
+    };
+    let mut current_values = None;
+    let mut predicate = None;
+    if let Some(token) = &request.skiptoken {
+        let payload = decode_keyset_cursor(token)
+            .map_err(|error| odata_err(format!("`$skiptoken` {error}")))?;
+        payload
+            .validate_binding(&binding)
+            .map_err(|error| odata_err(format!("`$skiptoken` {error}")))?;
+        for (index, (value, kind)) in payload.values.iter().zip(kinds.iter()).enumerate() {
+            let compatible = matches!(
+                (kind, value),
+                (KeysetFieldKind::Bool, KeysetCursorValue::Bool(_))
+                    | (KeysetFieldKind::Int, KeysetCursorValue::Int(_))
+                    | (KeysetFieldKind::Number, KeysetCursorValue::Number(_))
+                    | (KeysetFieldKind::Text, KeysetCursorValue::Text(_))
+            );
+            if !compatible {
+                return Err(odata_err(format!(
+                    "`$skiptoken` value[{index}] does not match order field `{}`",
+                    order[index].field
+                )));
+            }
+        }
+        predicate = Some(
+            build_keyset_predicate(&order, &payload.values)
+                .map_err(|error| odata_err(format!("`$skiptoken` {error}")))?,
+        );
+        current_values = Some(payload.values);
+    }
+    Ok((
+        Some(ParsedOdataKeyset {
+            object_id: semantic.object_id.clone(),
+            snapshot_id: snapshot.snapshot_id.clone(),
+            content_hash: snapshot.content_hash.clone(),
+            order,
+            filter_fingerprint,
+            scope: scope_fingerprint,
+            current_values,
+        }),
+        predicate,
+    ))
 }
 
 fn search_root_entity<'a>(
@@ -692,26 +1209,32 @@ struct OrderTerm {
 #[derive(Debug, Clone)]
 struct ODataRequest {
     filter: Option<Expr>,
+    filter_text: Option<String>,
     search: Option<String>,
+    search_text: Option<String>,
     select: Option<Vec<Vec<String>>>,
     select_is_star: bool,
     expand: Vec<ExpandSpec>,
     orderby: Vec<OrderTerm>,
     top: Option<i64>,
     skip: i64,
+    skiptoken: Option<String>,
     count: bool,
 }
 
 fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
     let mut request = ODataRequest {
         filter: None,
+        filter_text: None,
         search: None,
+        search_text: None,
         select: None,
         select_is_star: false,
         expand: Vec::new(),
         orderby: Vec::new(),
         top: None,
         skip: 0,
+        skiptoken: None,
         count: false,
     };
     let trimmed = query.trim();
@@ -737,6 +1260,7 @@ fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
                 if value.trim().is_empty() {
                     return Err(odata_err("`$filter` must not be empty"));
                 }
+                request.filter_text = Some(value.trim().to_string());
                 request.filter = Some(parse_filter_expression(&value)?);
             }
             "$search" => {
@@ -744,7 +1268,15 @@ fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
                 if trimmed.is_empty() {
                     return Err(odata_err("`$search` must not be empty"));
                 }
+                request.search_text = Some(trimmed.to_string());
                 request.search = Some(trimmed.to_string());
+            }
+            "$skiptoken" => {
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    return Err(odata_err("`$skiptoken` must not be empty"));
+                }
+                request.skiptoken = Some(trimmed.to_string());
             }
             "$select" => {
                 let (is_star, items) = parse_select_list(&value)?;
@@ -774,10 +1306,15 @@ fn parse_query_options(query: &str) -> Result<ODataRequest, String> {
             },
             other => {
                 return Err(odata_err(format!(
-                    "unsupported query option `{other}` (supported: $filter, $search, $select, $expand, $orderby, $top, $skip, $count)"
+                    "unsupported query option `{other}` (supported: $filter, $search, $select, $expand, $orderby, $top, $skip, $count, $skiptoken)"
                 )))
             }
         }
+    }
+    if request.skiptoken.is_some() && request.skip > 0 {
+        return Err(odata_err(
+            "`$skiptoken` cannot be combined with `$skip`; use one pagination mechanism",
+        ));
     }
     Ok(request)
 }

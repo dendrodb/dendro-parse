@@ -566,7 +566,7 @@ fn openapi_and_ui_documents_render_deterministically_without_physical_names() {
         .iter()
         .map(|param| param["name"].as_str().unwrap())
         .collect();
-    for expected in ["$filter", "$search", "$select", "$orderby", "$top", "$skip", "$count"] {
+    for expected in ["$filter", "$search", "$select", "$orderby", "$top", "$skip", "$skiptoken", "$count"] {
         assert!(params.contains(&expected), "missing {expected}: {params:?}");
     }
     assert!(!params.contains(&"$expand"));

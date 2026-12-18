@@ -1904,7 +1904,8 @@ FROM <semantic-object> [AS <alias>]
   - `$orderby`：逗号分隔属性表达式，每项可选 `asc`（默认）或 `desc`；由共享
     lower 校验 scalar/策略。
   - `$top`/`$skip`：非负十进制整数（超出 i64/负数/非数字 fail-closed），映射
-    `std.limit` limit/offset。
+    `std.limit` limit/offset；`$skiptoken` 支持 keyset 续页（见 §10.26），不可与
+    `$skip` 组合。
   - `$search`：非空全文查询文本，解析为单个目标 SearchIndex（见 §10.24）；按索引
     `lane` 走 DB 原生 `std.search` 或外挂 SearchProvider（返回 keys/scores 并注入主键
     `IN` 过滤），与 `$filter` AND 组合；`$count=true` 的独立查询同样包含搜索谓词；
@@ -1917,8 +1918,8 @@ FROM <semantic-object> [AS <alias>]
     脱敏仅重写投影，集合 expand 复用 `std.join`/correlation，index hint 解析/代价
     选择/MySQL/SQLite 下推均与 OQL/SQL 相同（修复策略 filter 包装 scan 后未限定字段
     index predicate 提取，使 policy + filter 场景仍可命中物理索引）。
-- **不支持形态（fail-closed 列表）**：未知/重复 query option、`$apply`/`$format`/
-  `$skiptoken` 等未实现选项、畸形 percent-encoding、非法 `$top/$skip`、
+- **不支持形态（fail-closed 列表）**：未知/重复 query option、`$apply`/`$format`
+  等未实现选项、畸形 percent-encoding、非法 `$top/$skip`、
   `$filter` 非布尔、lambda `any/all`、未支持函数（含 `has`/动态第二参数
   `contains`）、非法 `$select`/`$orderby`/`$expand` 形状、未知目标/字段/集合、
   策略拒绝与受保护 scan wildcard、`$count=true` 集合 join 过滤。
@@ -2025,11 +2026,12 @@ FROM <semantic-object> [AS <alias>]
   provenance；`dictionaries` 输出本地化 label/labels/items（enabled/sort_order/parent/
   attributes）；`state_machines` 输出 states/transitions；`search_indexes` 输出
   index targets/fields/lane/provider/language；`types` 输出 struct/enum Type schema；
-  `query` 能力反映 OData 子集（`$filter/$select/$orderby/$top/$skip/$count`，按需
-  `$search`/`$expand`）。
+  `query` 能力反映 OData 子集（`$filter/$select/$orderby/$top/$skip/$count/
+  $skiptoken`，按需 `$search`/`$expand`）。
 - **OpenAPI/UI 渲染**：OpenAPI 3.1 文档包含 info snapshot/projection/locale 扩展、
-  paths GET 查询操作（operationId/tags/query parameters/200 `{value:[...],@odata.count}`
-  与 400/403 错误响应）、components.schemas（资源对象 schema + 声明 Type schema，
+  paths GET 查询操作（operationId/tags/query parameters 含 `$filter/$select/$orderby/
+  $top/$skip/$skiptoken/$count` 及按需 `$search/$expand`、200 `{value:[...],
+  @odata.count}` 与 400/403 错误响应）、components.schemas（资源对象 schema + 声明 Type schema，
   字段 readOnly/enum/format/anyOf-null/$ref 与 `x-dendro-*` 字段/策略/脱敏/约束/
   集合 provenance）、`x-dendro-dictionaries`/`x-dendro-state-machines`/
   `x-dendro-search-indexes`；UI metadata 输出跨 locale 的字段控件（text/textarea/
@@ -2046,6 +2048,63 @@ FROM <semantic-object> [AS <alias>]
   状态机/搜索/类型/本地化/清空 bindings 等价、OpenAPI/UI 渲染确定性且无物理名/
   raw SQL、无效选项与篡改/重复 schema fail-closed）与 CLI 测试；Allium
   `spec/api-projection.allium` 与 `tests/spec_api_projection.rs`。
+
+### 10.26 keyset / 游标分页与查询安全治理
+
+- **IR 契约**：`dendro_ir::query_governance` 是唯一契约源：
+  - `SortDirection { asc, desc }`、`KeysetOrderKey { field, direction }`、
+    `KeysetCursorValue { null, bool, int, number, text }`、
+    `KeysetCursorPayload { version, snapshot_id, content_hash, object_id, order,
+    filter_fingerprint, scope, values }` 与 `KeysetCursorBinding`。
+  - `encode_keyset_cursor`/`decode_keyset_cursor` 输出不透明
+    `dck1.<base64url-json>.<checksum>`（SHA-256 截断校验）；结构校验拒绝空/重复
+    order key、order/value 数量不匹配、NULL 边界值、非法 numeric literal（禁止
+    blank/NaN/Inf/SQL 尾部内容），绑定校验拒绝跨 snapshot/content hash/target/
+    scope/filter/search/order 重放；`query_filter_fingerprint` 对规范化 filter/search
+    文本做 SHA-256。
+  - `QueryLimits { timeout_ms?, max_rows?, max_bytes?, max_page_size? }`（配置值必须
+    > 0）、`QueryCancelToken` 协作取消、`QueryGovernanceError { kind, limit,
+    observed, message }` 与稳定错误码 `query_timeout`/`query_max_rows`/
+    `query_max_bytes`/`query_max_page_size`/`query_cancelled`；`QueryStreamPage
+    { rows, bytes, has_more, next_cursor? }`（`has_more=true` 必须有非空
+    next_cursor）；`QueryGovernor` 以显式 `now_ms` 跟踪 rows/bytes/pages/deadline，
+    `QueryStreamSink::on_page` 提供流式消费契约；`QueryGovernanceContract` 聚合
+    `dendro.query-governance/v1`。
+- **RewriteContext 集成**：`RewriteContext` 新增 `query_limits`/`cancel_token` 字段与
+  `with_query_limits`/`with_cancel_token` builder；OQL/OData lowering 开头与结束检查
+  取消（`query_cancelled`）并校验 limits（零值 fail-closed）；`ParsedOql` /
+  `ParsedOdata` 携带 `limits` 与 `effective_limit`。
+- **限额语义**：`max_rows` 拒绝显式请求超过上限（`query_max_rows`）；未显式 limit 时
+  自动注入 `max_rows` 作为 `std.limit`（`effective_limit` 反映）；OData
+  `max_page_size` 额外拒绝 `$top` 超限（`query_max_page_size`）并在未给 `$top` 时注入
+  页面上限（与 `max_rows` 取较小值）；`timeout_ms`/`max_bytes` 由 `QueryGovernor`
+  在执行/流式分页期间按显式时钟与页面字节/行计数强制（解析层不生成方言专用 SQL
+  超时或 raw SQL hint）。count 查询忽略 keyset cursor 与分页，仅统计 filter/search
+  下的总行数。
+- **OData `$skiptoken` keyset 分页**：
+  - 要求目标 row query 提供非空 `$orderby`；每个 order 项必须是直接 scalar 字段路径、
+    非可空（nullable 字段 fail-closed）、无重复、非 collection 投影、类型支持
+    keyset（bool/integer/number/text、enum/dictionary 视作 text；struct/json/binary
+    fail-closed），且必须包含目标 root Entity 声明的主键字段作为稳定 tie-breaker；
+    不满足时带 `$skiptoken` 请求显式 fail-closed；无 token 的首屏仍允许非稳定排序
+    但 `ParsedOdata.keyset` 为 `None`。
+  - `ParsedOdata.keyset: Option<ParsedOdataKeyset { object_id, snapshot_id,
+    content_hash, order, filter_fingerprint, scope, current_values }>`；调用方用
+    `encode_next_cursor(values)` 按 order 顺序签发下一页 token；scope 绑定包含
+    dialect/deployment/tenant。
+  - 续页解码校验 token 完整性/绑定与每个 cursor value 与字段类型匹配，然后生成
+    lexicographic keyset 谓词（asc 用 `>`、desc 用 `<`；多键按
+    `(k1 cmp v1) OR (k1 = v1 AND k2 cmp v2) ...` 展开）并 AND 到 `$filter`/全文搜索
+    谓词，同时仍经过 semantic scan、字段/行策略、脱敏与 tenant binding；与 `$skip`
+    组合、空 token、缺失/不稳定 `$orderby`、缺失主键、nullable/重复/不支持字段、
+    token 篡改、filter/search/order/scope/snapshot 不匹配、值类型不匹配均 fail-closed。
+- **测试与规范**：IR `tests/query_governance.rs`、`spec/query-governance.allium`；
+  `dendro-parse/tests/query_governance.rs`（OData 首屏/续页 cursor 签发/解码/多键
+  prediate/策略行过滤/count 忽略 cursor/SQLite 同契约、filter/order/scope/tamper/
+  type/skip/order 稳定性 fail-closed、OData/OQL max_rows/max_page_size/默认 cap/
+  零值/取消、QueryGovernor 流式页面 rows/bytes/timeout/cancel 治理）、Allium
+  `spec/query-governance.allium` 与 `tests/spec_query_governance.rs`，以及
+  `dendro-parse/src/lowering/governance.rs` 共享实现。
 
 ## 11. CLI
 

@@ -1411,6 +1411,26 @@
     `dendro-semantic/tests/api_projection.rs`、`tests/spec_api_projection.rs` 与 CLI
     回归测试，更新 `SEMANTIC-YAML-SPEC.md §10.25/§11`、`README.md` 与 IR 文档/Allium
     spec。
+  - keyset / 游标分页与查询安全治理：`dendro-ir` 新增 `src/query_governance.rs`
+    （`SortDirection`/`KeysetOrderKey`/`KeysetCursorValue`/`KeysetCursorPayload`/
+    `KeysetCursorBinding`、`encode_keyset_cursor`/`decode_keyset_cursor` 的
+    base64url + SHA-256 checksum token 与结构/绑定/类型校验、`query_filter_fingerprint`、
+    `QueryLimits`/`QueryCancelToken`/`QueryGovernanceError`/`QueryLimitKind`、
+    `QueryStreamPage`/`QueryStreamSink`/`QueryGovernor` 确定性流式治理与
+    `QueryGovernanceContract`），`RewriteContext` 新增 `query_limits`/
+    `cancel_token` + `with_query_limits`/`with_cancel_token`；`dendro-parse` 新增
+    `src/lowering/governance.rs`，`ParsedOql`/`ParsedOdata` 携带 `limits`/
+    `effective_limit`，OQL/OData 校验零值限制与协作取消并注入默认 `max_rows`/
+    `max_page_size` cap、超限请求 fail-closed；OData 新增 `$skiptoken` keyset 分页
+    （要求非空稳定 `$orderby`、直接 scalar 非空字段、无重复/collection/不支持类型、
+    包含 root Entity 主键 tie-breaker；`ParsedOdataKeyset` 暴露 snapshot/content/
+    scope/filter/search 绑定与 `encode_next_cursor`；续页校验 token checksum 与
+    绑定/typing 后生成 lexicographic `std.compare` OR/AND 谓词并 AND 入 query filter，
+    `$filter`/全文搜索/策略/脱敏/tenant binding 仍全部生效，count 忽略 cursor；与
+    `$skip` 组合/token 篡改/错 filter/order/scope/type 等 fail-closed）；新增
+    `tests/query_governance.rs`、`spec/query-governance.allium`、
+    `tests/spec_query_governance.rs`，更新 `SEMANTIC-YAML-SPEC.md §10.23/§10.26`、
+    `README.md`、IR `docs/DESIGN-query-governance.md` 与 Allium spec。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

@@ -255,8 +255,17 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `ApiFieldProjection`/`ApiValueSchema`/`UiMetadataProjection` IR 契约，从语义快照
   投影 Entity/View 字段、策略/mask、字段组、集合、字典、状态机、搜索索引与类型，
   `render_openapi_document`/`render_openapi_json`/`render_ui_metadata_json`
-  确定性输出 3.1 文档与 UI schema，`api-projection` CLI 支持 `--openapi`/`--ui`/
-  `--json`，content-addressed hash/校验与无物理名/raw SQL 泄漏，清空 bindings 仍等价），
+  确定性输出 3.1 文档与 UI schema（含 `$skiptoken` keyset 能力参数），`api-projection` CLI
+  支持 `--openapi`/`--ui`/`--json`，content-addressed hash/校验与无物理名/raw SQL 泄漏，
+  清空 bindings 仍等价），
+  keyset/游标分页与查询安全治理（`dendro_ir::query_governance`：content-bound
+  `KeysetCursorPayload`/不透明 `dck1` token、stable order/主键 tie-breaker 校验、
+  OData `$skiptoken` keyset 谓词与 `ParsedOdata.keyset` 续页签发；`QueryLimits
+  { timeout_ms, max_rows, max_bytes, max_page_size }`、`QueryCancelToken`、
+  `QueryGovernor`/`QueryStreamPage`/`QueryStreamSink` 流式治理与
+  `query_timeout`/`query_max_rows`/`query_max_bytes`/`query_max_page_size`/
+  `query_cancelled` 稳定错误码；OQL/OData lowering 集成 limits/cancel 与默认 cap
+  注入、超限 fail-closed、count 忽略 cursor），
   reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
   结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
   发布），
