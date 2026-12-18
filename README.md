@@ -266,6 +266,12 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `query_timeout`/`query_max_rows`/`query_max_bytes`/`query_max_page_size`/
   `query_cancelled` 稳定错误码；OQL/OData lowering 集成 limits/cancel 与默认 cap
   注入、超限 fail-closed、count 忽略 cursor），
+  真实外挂搜索引擎适配与索引同步运维（`ElasticsearchSearchProvider` HTTP/JSON
+  provider 实现 `SearchProvider`：opaque config/Debug 脱敏、multi_match+tenant/
+  deployment filter DSL、hits 解析与 fail-closed、`ensure_index`/`delete_index`/
+  `refresh`/`health`、NDJSON `bulk_sync`；`SearchSyncBatch` IR 契约/canonical hash、
+  `FileSearchSyncStore` 原子检查点与 `SearchIndexSyncExecutor` dry-run/幂等重放/
+  失败重试），
   OData 剩余扩展形态（`$apply` filter/groupby/aggregate 变换与聚合函数/别名校验、
   `$filter` 集合 lambda `any/all` → `std.collection_predicate` correlated
   EXISTS/NOT EXISTS 与敏感字段策略、嵌套 `$expand` parent→child hop 扁平别名与

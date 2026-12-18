@@ -1455,6 +1455,21 @@
     `tests/spec_odata_extensions.rs`，更新 `spec/odata-lowering.allium`、
     `SEMANTIC-YAML-SPEC.md §10.23/§10.27`、`README.md`、IR `docs/DESIGN-ir-std.md`
     与 Allium spec。
+  - 真实外挂搜索引擎适配与索引同步运维：`dendro-ir` `search.rs` 新增
+    `SearchSyncDocument`/`SearchSyncBatch`（validate 唯一 key/batch_id、canonical
+    SHA-256 `search_sync_batch_hash`）、`SearchSyncReceipt`/`SearchIndexEnsureReceipt`/
+    `SearchIndexHealth` 与 Allium/测试；`dendro-semantic` 新增 `search_engine.rs`：
+    `ElasticsearchSearchConfig`（http-only/https fail-closed、超时/响应阈值/保留字段
+    名/auth_header Debug 脱敏）与 `ElasticsearchSearchProvider`（真实 TcpStream
+    HTTP/1.1+JSON，chunked/Content-Length，搜索 DSL `multi_match` + tenant/deployment
+    term filters + size/from/sort/_source，hits/score/key 解析与 fail-closed；显式
+    `ensure_index`/`delete_index`/`refresh`/`health` 与 NDJSON `bulk_sync` 及
+    item error 检查）；`FileSearchSyncStore` 原子 temp+fsync+rename 检查点、
+    `SearchIndexSyncExecutor` dry_run/幂等 replay/冲突拒绝/失败不落盘/重开重放；
+    新增 `dendro-semantic/tests/search_engine.rs`（本地 TCP mock HTTP server 覆盖
+    请求形状与全部错误/冲突/replay 路径）、`spec/search-engine-sync.allium` 与
+    `tests/spec_search_engine_sync.rs`，更新 `SEMANTIC-YAML-SPEC.md §10.24/§10.28`
+    与 `README.md`。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

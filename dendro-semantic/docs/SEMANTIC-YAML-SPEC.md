@@ -2176,6 +2176,48 @@ FROM <semantic-object> [AS <alias>]
   `spec/odata-extensions.allium` 与 `tests/spec_odata_extensions.rs`，IR
   `tests/collection_predicate.rs`。
 
+### 10.28 外挂搜索引擎适配与索引同步运维
+
+- **真实 HTTP/JSON 适配器**：`dendro-semantic` 新增
+  `ElasticsearchSearchConfig` / `ElasticsearchSearchProvider`（实现
+  `dendro_ir::search::SearchProvider`），面向 Elasticsearch 兼容 HTTP API：
+  - Config：`provider_name`、`base_url`（仅 `http://`；`https://` 无 TLS 驱动显式
+    fail-closed，不回退明文）、`timeout_ms`、`max_response_bytes`、`default_limit`、
+    保留字段名（`record_key`/`tenant`/`deployment` 可配置）、可选 `auth_header`
+    （Debug 脱敏，不泄漏令牌）；连接/读/写超时与响应大小上限 fail-closed，支持
+    Content-Length 与 chunked 响应解码。
+  - `search`：校验 provider 名/query/fields/limit 与保留字段冲突；构造 OData 对应的
+    `bool.must.multi_match` + 可选 `tenant`/`deployment` `term` filters、`size`/`from`、
+    `sort`（`_score desc` + key field asc）与 `_source:[key_field]`；解析
+    `hits.total` 与 `hits.hits`，从 `_source.record_key`（fallback `_id`）取 key、
+    `_score` 校验有限非负、重复 key fail-closed；HTTP 非 2xx/畸形 JSON/缺失 hits/
+    空 key 均返回 `MetaError`；只返回 keys+scores，最终策略/脱敏仍由本地语义查询执行。
+  - 索引运维方法：`ensure_index`（PUT `/<index>`，mapping 元数据字段 keyword、
+    index.fields text + `analyzer: index.language`；200/201 created，400 已存在
+    existing 幂等，其他错误 fail-closed）、`delete_index`（200/202 true、404 false）、
+    `refresh`（POST `/<index>/_refresh`）、`health`（GET `/<index>/_count` 解析
+    count；404 返回 reachable=true/status=missing/document_count=None）。
+  - `bulk_sync(batch, refresh)`：`SearchSyncBatch` 校验（index_id/batch_id 非空、
+    至少一项、key 唯一且 document/delete 不冲突、tenant/deployment 非空、保留字段
+    不可被文档伪造）；生成 NDJSON action/source 对（index action `_index`/`_id`，
+    source 带 `record_key`/tenant/deployment 与 fields；delete action），POST
+    `/_bulk`（`refresh=true` 时 `/_bulk?refresh=true`），`errors:true` 提取首个 item
+    error fail-closed；成功返回 `SearchSyncReceipt`（plan_hash、indexed/deleted）。
+- **幂等同步与检查点**：IR 新增 `SearchSyncDocument`、`SearchSyncBatch`（validate +
+  canonical SHA-256 `search_sync_batch_hash`）、`SearchSyncReceipt`、
+  `SearchIndexEnsureReceipt`、`SearchIndexHealth`。`FileSearchSyncStore` 提供原子
+  temp+fsync+rename 的 batch receipt 持久化（版本校验、同 batch_id+不同 plan_hash
+  fail-closed、同 hash 幂等），`SearchIndexSyncExecutor` 提供 `dry_run`（不发 HTTP，
+  校验存储冲突）与 `execute`（已存同 hash 直接返回 `replayed=true` 不发 HTTP；
+  未存则调用 `bulk_sync` 并记录 receipt；bulk 失败不写检查点，允许同 batch_id 重试；
+  重开 store 仍可重放）。同步操作均为显式调用，不在 compile/sync/activate 自动触发
+  外部写入。
+- **测试与规范**：`dendro-semantic/tests/search_engine.rs`（本地 TCP mock HTTP server
+  验证搜索 DSL/tenant+deployment filters/headers/Redaction/hits 解析/全部 fail-closed、
+  ensure_index/delete/refresh/health 请求与幂等、bulk NDJSON/dry-run/replay/持久化/
+  冲突/错误重试/保留字段防伪造）、Allium `spec/search-engine-sync.allium` 与
+  `tests/spec_search_engine_sync.rs`，以及 IR `tests/search.rs` 同步契约测试。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：

@@ -39,6 +39,7 @@ pub mod provider_composition;
 pub mod rls_deployment;
 pub mod schema;
 pub mod search;
+pub mod search_engine;
 pub mod state_machine;
 pub mod storage;
 pub mod transaction;
@@ -114,6 +115,10 @@ pub use schema::{
     validate_declaration, validate_json_schema, validate_snapshot_document,
 };
 pub use search::{MemorySearchDocument, MemorySearchProvider};
+pub use search_engine::{
+    ElasticsearchSearchConfig, ElasticsearchSearchProvider, FileSearchSyncStore,
+    SearchIndexSyncExecutor,
+};
 pub use state_machine::{
     ApprovalRequest, ApprovalRequestStatus, StateMachineAuditEvent, StateMachineRuntime,
     TransitionOutcome, TransitionStatus,

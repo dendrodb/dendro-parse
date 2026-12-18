@@ -1,0 +1,186 @@
+-- allium: 3
+-- search-engine-sync.allium
+--
+-- Contract for the real HTTP/JSON external search engine adapter and explicit
+-- idempotent index sync operations (Elasticsearch-compatible provider,
+-- mapping/delete/refresh/health, NDJSON bulk sync, file checkpoints/dry-run).
+
+value SearchEngineHttpMethod { kind: get | post | put | delete }
+value SearchSyncBackend { kind: memory | http_json }
+value SearchEngineErrorKind { kind: config | transport | http_status | malformed_json | protocol | sync_conflict }
+
+entity SearchEngineConfigContract {
+    provider_name: String
+    base_url: String
+    scheme: String
+    timeout_ms: Integer
+    max_response_bytes: Integer
+    default_limit: Integer
+    key_field: String
+    tenant_field: String
+    deployment_field: String
+    auth_header_redacted: Boolean
+    https_requires_tls_fail_closed: Boolean
+}
+
+entity SearchEngineSearchContract {
+    index_id: String
+    target: String
+    query: String
+    field_count: Integer
+    provider_name: String
+    tenant_filter_applied: Boolean
+    deployment_filter_applied: Boolean
+    limit_offset_applied: Boolean
+    score_and_key_parsed: Boolean
+    duplicate_key_rejected: Boolean
+    invalid_score_rejected: Boolean
+    provider_mismatch_rejected: Boolean
+    malformed_response_rejected: Boolean
+    non_2xx_rejected: Boolean
+}
+
+entity SearchEngineAdminContract {
+    index_id: String
+    mapping_metadata_keyword: Boolean
+    mapping_text_fields: Boolean
+    analyzer_from_language: Boolean
+    ensure_existing_idempotent: Boolean
+    delete_missing_returns_false: Boolean
+    refresh_supported: Boolean
+    health_count_and_missing_supported: Boolean
+    reserved_field_collision_rejected: Boolean
+}
+
+entity SearchSyncBatchContract {
+    index_id: String
+    batch_id: String
+    document_count: Integer
+    delete_count: Integer
+    unique_record_keys: Boolean
+    canonical_plan_hash: Boolean
+    reserved_field_spoofing_rejected: Boolean
+    ndjson_action_document_pairs: Boolean
+    bulk_errors_fail_closed: Boolean
+    refresh_parameter_supported: Boolean
+}
+
+entity SearchSyncCheckpointContract {
+    store_path: String
+    atomic_persistence: Boolean
+    dry_run_does_not_call_http: Boolean
+    replay_does_not_call_http: Boolean
+    conflicting_batch_id_rejected: Boolean
+    failed_batch_not_checkpointed: Boolean
+    retry_after_failure_supported: Boolean
+    reopen_replays_from_disk: Boolean
+}
+
+entity SearchEngineBoundaryContract {
+    provider_returns_keys_and_scores_only: Boolean
+    tenant_deployment_scope_forwarded: Boolean
+    caller_applies_local_semantic_policies: Boolean
+    gateway_unchanged: Boolean
+    raw_sql_replay_absent: Boolean
+    https_no_plaintext_fallback: Boolean
+}
+
+entity SearchEngineSyncContract {
+    cfg: SearchEngineConfigContract
+    search: SearchEngineSearchContract
+    admin: SearchEngineAdminContract
+    batch: SearchSyncBatchContract
+    checkpoint: SearchSyncCheckpointContract
+    bounds: SearchEngineBoundaryContract
+    fail_closed: Boolean
+}
+
+rule ConfigIsExplicitAndSecretSafe {
+    when: cfg: SearchEngineConfigContract.created
+    ensures: cfg.provider_name != "" and cfg.base_url != "" and
+        (cfg.scheme = "http" or cfg.scheme = "https") and
+        cfg.timeout_ms > 0 and cfg.max_response_bytes > 0 and
+        cfg.default_limit > 0 and cfg.key_field != "" and
+        cfg.tenant_field != "" and cfg.deployment_field != "" and
+        cfg.auth_header_redacted = true and
+        cfg.https_requires_tls_fail_closed = true
+}
+
+rule SearchRequestIsScopedAndKeysOnly {
+    when: search: SearchEngineSearchContract.created
+    ensures: search.index_id != "" and search.target != "" and search.query != "" and
+        search.field_count >= 1 and search.provider_name != "" and
+        search.score_and_key_parsed = true and
+        (search.tenant_filter_applied = true or search.tenant_filter_applied = false) and
+        (search.deployment_filter_applied = true or search.deployment_filter_applied = false) and
+        search.limit_offset_applied = true and search.duplicate_key_rejected = true and
+        search.invalid_score_rejected = true and search.provider_mismatch_rejected = true and
+        search.malformed_response_rejected = true and search.non_2xx_rejected = true
+}
+
+rule IndexAdminOperationsAreExplicit {
+    when: admin: SearchEngineAdminContract.created
+    ensures: admin.index_id != "" and admin.mapping_metadata_keyword = true and
+        admin.mapping_text_fields = true and admin.analyzer_from_language = true and
+        admin.ensure_existing_idempotent = true and
+        admin.delete_missing_returns_false = true and admin.refresh_supported = true and
+        admin.health_count_and_missing_supported = true and
+        admin.reserved_field_collision_rejected = true
+}
+
+rule BulkSyncBatchIsIdempotentAndFailClosed {
+    when: batch: SearchSyncBatchContract.created
+    ensures: batch.index_id != "" and batch.batch_id != "" and
+        batch.document_count >= 0 and batch.delete_count >= 0 and
+        (batch.document_count >= 1 or batch.delete_count >= 1) and
+        batch.unique_record_keys = true and batch.canonical_plan_hash = true and
+        batch.reserved_field_spoofing_rejected = true and
+        batch.ndjson_action_document_pairs = true and batch.bulk_errors_fail_closed = true and
+        (batch.refresh_parameter_supported = true or batch.refresh_parameter_supported = false)
+}
+
+rule CheckpointStoreIsAtomicAndReplaySafe {
+    when: checkpoint: SearchSyncCheckpointContract.created
+    ensures: checkpoint.store_path != "" and checkpoint.atomic_persistence = true and
+        checkpoint.dry_run_does_not_call_http = true and
+        checkpoint.replay_does_not_call_http = true and
+        checkpoint.conflicting_batch_id_rejected = true and
+        checkpoint.failed_batch_not_checkpointed = true and
+        checkpoint.retry_after_failure_supported = true and
+        checkpoint.reopen_replays_from_disk = true
+}
+
+rule EngineAdapterKeepsBoundaries {
+    when: boundary: SearchEngineBoundaryContract.created
+    ensures: boundary.provider_returns_keys_and_scores_only = true and
+        boundary.tenant_deployment_scope_forwarded = true and
+        boundary.caller_applies_local_semantic_policies = true and
+        boundary.gateway_unchanged = true and boundary.raw_sql_replay_absent = true and
+        boundary.https_no_plaintext_fallback = true
+}
+
+rule SearchEngineContractIsFailClosed {
+    when: contract: SearchEngineSyncContract.created
+    ensures: contract.fail_closed = true and contract.cfg.https_requires_tls_fail_closed = true and
+        contract.search.provider_mismatch_rejected = true and
+        contract.admin.ensure_existing_idempotent = true and
+        contract.batch.bulk_errors_fail_closed = true and
+        contract.checkpoint.atomic_persistence = true and
+        contract.bounds.gateway_unchanged = true
+}
+
+rule SearchEngineValuesAreClosed {
+    when: method: SearchEngineHttpMethod.created
+    ensures: method.kind = get or method.kind = post or method.kind = put or method.kind = delete
+}
+
+rule SearchSyncBackendsAreDeclared {
+    when: backend: SearchSyncBackend.created
+    ensures: backend.kind = memory or backend.kind = http_json
+}
+
+rule SearchEngineErrorKindsAreDeclared {
+    when: error: SearchEngineErrorKind.created
+    ensures: error.kind = config or error.kind = transport or error.kind = http_status or
+        error.kind = malformed_json or error.kind = protocol or error.kind = sync_conflict
+}
