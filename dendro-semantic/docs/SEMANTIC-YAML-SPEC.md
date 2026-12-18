@@ -1150,6 +1150,56 @@ FROM <semantic-object> [AS <alias>]
   `dendro-semantic/tests/semantic.rs`、`dendro-semantic/tests/cli.rs` 及
   `spec/semantic-migration.allium`/`tests/spec_semantic_migration.rs`。
 
+### 10.15 显式事务适配、Aggregate 原子写入与持久化版本载体
+
+本节描述 M1 最小闭环的运行时契约（声明格式不变，能力由 IR 契约与
+`dendro-semantic` 参考实现提供）：
+
+- **事务适配器**：`SemanticSqlExecutor` 新增默认 fail-closed 的事务/savepoint
+  钩子（`begin_transaction`、`commit_transaction`、`rollback_transaction`、
+  `create_savepoint`、`rollback_to_savepoint`、`release_savepoint`），未实现时返回
+  `semantic_tx_unsupported`。`SemanticTransaction<E>` 以 RAII 包装单个 executor：
+  `execute`/`query`/`savepoint`/`rollback_to`/`release` 经活动事务句柄转发，
+  `commit()` 显式提交，`rollback()` 显式回滚，未提交即 Drop 时自动尝试回滚；
+  savepoint 名必须非空，提交失败时不静默吞错。该适配器不依赖具体数据库驱动，
+  也不进入 `dendro-gateway`。
+- **Aggregate 原子写入**：IR 契约 `AggregateMutationKind { upsert, delete }`、
+  `AggregateWriteRequest`（`aggregate_id`、`root_record_key`、
+  `expected_revision?`、`idempotency_key?`、`kind`、`root`、`members`）、
+  `AggregateWriteReceipt`（revision/previous_revision/snapshot_id/
+  outbox_event_ids/request_digest/replayed）与 `OutboxEvent`。
+  `AggregateWriteRuntime::execute(request, access)` 在单个原子提交点前完成全部
+  校验：
+  - 字段名归一为 canonical field id；未知字段、`writable: false` 或 derived 字段
+    写以 `semantic_write_field` 拒绝；write 字段策略（deny 优先、sensitive 需显式
+    allow）与 write 行策略拒绝以 `semantic_write_denied` 拒绝；
+  - 必填/null 约束违反为 `semantic_write_validation`；成员实体必须是 aggregate
+    owned member（含扩展成员）且成员 join 字段必须能与父记录（root 或父成员）
+    匹配，否则 `semantic_write_boundary`；
+  - 乐观并发：未提供 `expected_revision` 时仅允许新建（`current_revision == 0`）；
+    提供时必须严格等于当前 revision；删除必须显式预期 revision 且目标存在
+    （`semantic_write_concurrency`/`semantic_write_missing`）；upsert 成功后
+    revision+1 并保留 `previous_revision`；
+  - 幂等：提供 `idempotency_key` 时计算规范化请求 JSON 的 SHA-256 digest；相同
+    key+digest 重放返回原 receipt（`replayed: true`）且不重复写记录/outbox，
+    相同 key 不同 digest 以 `semantic_write_idempotency` 拒绝；
+  - outbox：每次成功写入/删除在同一原子提交点追加确定性事件 id
+    `outbox:<aggregate>:<root_key>:<revision>:<kind>`，事件类型
+    `aggregate.upserted` / `aggregate.deleted`，与 record/revision/idempotency
+    一起提交；任何校验失败都不改变 records/revisions/idempotency/outbox。
+  - 删除按聚合实例边界移除 root+owned members（owned 成员随聚合级联），删除前
+    重新评估 root/成员 write 行策略；删除请求携带 root/member payload 时
+    fail-closed。
+- **持久化 pinned 记录版本载体**：`FileRecordVersionStore` 实现
+  `RecordVersionCarrier`，将 `PinnedRecordVersion` 持久化到旁路 sidecar JSON
+  （不修改业务表、不执行 DDL）；写入使用 temp+fsync+rename 原子提交，内存状态
+  仅在持久化成功后更新。pin 是不可变绑定：相同 `(snapshot_id, content_hash)` 重试
+  幂等，不同快照/内容 hash 以 `record version store` 错误 fail-closed；支持
+  `record_version`/`record_versions`/`unpin_record` 与重开恢复；损坏 JSON 或
+  持久化文件内同 key 冲突在 `open` 时 fail-closed。
+- 测试：`dendro-semantic/tests/aggregate_write.rs`、Allium 规范
+  `spec/transaction-write.allium` 与 `tests/spec_transaction_write.rs`。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：

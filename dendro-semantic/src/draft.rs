@@ -653,7 +653,7 @@ impl DraftManager {
     }
 }
 
-fn policies_for_entities(
+pub(crate) fn policies_for_entities(
     snapshot: &SemanticCatalogSnapshot,
     aggregate_id: &str,
     entity_id: &str,

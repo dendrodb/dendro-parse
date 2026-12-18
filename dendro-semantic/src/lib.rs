@@ -12,6 +12,7 @@
 //!   `SemanticProvider` trait over a snapshot regardless of where the
 //!   snapshot was stored.
 
+pub mod aggregate_write;
 pub mod cli;
 pub mod compat;
 pub mod compile;
@@ -29,7 +30,9 @@ pub mod provider;
 pub mod rls_deployment;
 pub mod schema;
 pub mod storage;
+pub mod transaction;
 
+pub use aggregate_write::{AggregateWriteOutcome, AggregateWriteRuntime};
 pub use compat::{
     build_migration_plan, check_snapshot_compatibility, ChangeSeverity, CompatibilityReport,
     MigrationPlan, MigrationStep, SemanticChange,
@@ -66,10 +69,13 @@ pub use storage::{
     SemanticStorageAdapter, SnapshotSummary, StorageActiveRecord, StorageSyncOutcome,
     SyncAuditEvent,
 };
+pub use transaction::{FileRecordVersionStore, SemanticTransaction};
 
 pub use dendro_ir::semantic::{
-    AggregateDef, AggregateJoin, AggregateMemberDef, BindingDef, BindingFieldDef, BindingScope,
+    AggregateDef, AggregateJoin, AggregateMemberDef, AggregateMutationKind, AggregateWriteReceipt,
+    AggregateWriteRequest, BindingDef, BindingFieldDef, BindingScope,
     Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, FieldMaskDef, MemberRole,
+    OutboxEvent,
     build_policy_audit_matrix, JsonPathSegment, NativeRlsAttestation, PolicyAuditEntry,
     PolicyAuditMatrix, PolicyDef, PolicyEffect, RecordVersioning, ResolvedCompositeMember,
     ResolvedSemanticColumn, RlsLane, RlsLaneResolution, SemanticAccessContext,

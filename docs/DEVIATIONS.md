@@ -1074,6 +1074,25 @@
   aggregate collection 多跳展开与 count、parent 校验 fail-closed）；`tests/semantic_storage_e2e.rs`（声明目录 →
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
+  - M1 事务/写入/并发/版本载体最小闭环：IR 新增 `AggregateMutationKind`
+    (`upsert|delete`)、`AggregateWriteRequest`、`AggregateWriteReceipt`、
+    `OutboxEvent` 及 `spec/semantic.allium` 对应实体/规则；
+    `SemanticSqlExecutor` 新增默认 fail-closed 事务/savepoint 钩子
+    (`begin_transaction`/`commit_transaction`/`rollback_transaction`/
+    `create_savepoint`/`rollback_to_savepoint`/`release_savepoint`，未实现返回
+    `semantic_tx_unsupported`)；新增 `dendro-semantic/src/transaction.rs`：
+    `SemanticTransaction` RAII 事务适配器（显式 commit/rollback、Drop 自动回滚、
+    savepoint 名非空校验）与 `FileRecordVersionStore` 持久化
+    `RecordVersionCarrier`（atomic temp+fsync+rename sidecar JSON、pin 幂等/冲突
+    fail-closed、unpin、重开恢复、损坏/重复冲突 open fail-closed）；新增
+    `dendro-semantic/src/aggregate_write.rs`：`AggregateWriteRuntime` 在单原子提交点
+    前完成 aggregate 存在性、owned member 边界、root/member join 一致性、unknown/
+    非可写字段、write 字段/行策略、必填/null 校验，支持乐观并发 revision CAS、
+    幂等 key+请求 digest 重放/冲突、删除级联与 revision 推进、确定性 outbox 事件
+    同事务提交，任一失败不改动 records/revisions/idempotency/outbox；新增
+    `dendro-semantic/tests/aggregate_write.rs`、`spec/transaction-write.allium` 与
+    `tests/spec_transaction_write.rs`；文档同步更新
+    `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md §10.15` 与 `README.md`。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

@@ -71,6 +71,50 @@ impl SqlRows {
 pub trait SemanticSqlExecutor {
     fn execute(&mut self, sql: &str, params: &[SqlParam]) -> SemanticResult<u64>;
     fn query(&mut self, sql: &str, params: &[SqlParam]) -> SemanticResult<SqlRows>;
+
+    /// Optional transaction adapter hooks.  Executors that do not implement
+    /// transactions keep the default fail-closed behavior.
+    fn begin_transaction(&mut self) -> SemanticResult<()> {
+        Err(SemanticError::new(
+            "semantic_tx_unsupported",
+            "SQL executor does not support transactions",
+        ))
+    }
+
+    fn commit_transaction(&mut self) -> SemanticResult<()> {
+        Err(SemanticError::new(
+            "semantic_tx_unsupported",
+            "SQL executor does not support transactions",
+        ))
+    }
+
+    fn rollback_transaction(&mut self) -> SemanticResult<()> {
+        Err(SemanticError::new(
+            "semantic_tx_unsupported",
+            "SQL executor does not support transactions",
+        ))
+    }
+
+    fn create_savepoint(&mut self, _name: &str) -> SemanticResult<()> {
+        Err(SemanticError::new(
+            "semantic_tx_unsupported",
+            "SQL executor does not support savepoints",
+        ))
+    }
+
+    fn rollback_to_savepoint(&mut self, _name: &str) -> SemanticResult<()> {
+        Err(SemanticError::new(
+            "semantic_tx_unsupported",
+            "SQL executor does not support savepoints",
+        ))
+    }
+
+    fn release_savepoint(&mut self, _name: &str) -> SemanticResult<()> {
+        Err(SemanticError::new(
+            "semantic_tx_unsupported",
+            "SQL executor does not support savepoints",
+        ))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]

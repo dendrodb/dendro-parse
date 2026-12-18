@@ -1,0 +1,151 @@
+-- allium: 3
+-- transaction-write.allium
+--
+-- Contract for the M1 transaction adapter, aggregate atomic writes with
+-- optimistic concurrency/idempotency/outbox, and the persistent pinned record
+-- version carrier.
+
+value AggregateMutationKind { kind: upsert | delete }
+
+entity TransactionLifecycleContract {
+    active: Boolean
+    savepoint_names_non_empty: Boolean
+    unsupported_fails_closed: Boolean
+    drop_rolls_back_uncommitted: Boolean
+}
+
+entity AggregateWriteContract {
+    aggregate_id: String
+    root_record_key: String
+    kind: AggregateMutationKind
+    expected_revision: Integer?
+    current_revision: Integer
+    accepted: Boolean
+    error_code: String?
+    revision: Integer
+    previous_revision: Integer?
+    replayed: Boolean
+    outbox_event_count: Integer
+    state_unchanged_on_failure: Boolean
+}
+
+entity AggregateWriteReceiptContract {
+    aggregate_id: String
+    root_record_key: String
+    snapshot_id: String
+    revision: Integer
+    previous_revision: Integer?
+    replayed: Boolean
+    outbox_event_ids_non_empty: Boolean
+    request_digest_non_empty: Boolean
+}
+
+entity IdempotencyContract {
+    key: String
+    digest_match: Boolean
+    accepted: Boolean
+    replayed: Boolean
+    conflict_fails_closed: Boolean
+}
+
+entity OutboxContract {
+    event_id: String
+    aggregate_id: String
+    root_record_key: String
+    event_type: String
+    revision: Integer
+    snapshot_id: String
+}
+
+entity RecordVersionPersistenceContract {
+    path_non_empty: Boolean
+    version_pinned: Boolean
+    snapshots_match: Boolean
+    idempotent_retry: Boolean
+    conflict_fails_closed: Boolean
+    corrupt_fails_closed: Boolean
+    unpinned: Boolean
+}
+
+rule TransactionLifecycleIsExplicitAndFailClosed {
+    when: tx: TransactionLifecycleContract.created
+    ensures: (tx.active = true or tx.active = false) and
+        tx.savepoint_names_non_empty = true and
+        tx.unsupported_fails_closed = true and
+        tx.drop_rolls_back_uncommitted = true
+}
+
+rule AggregateWriteFailureLeavesStateUnchanged {
+    when: write: AggregateWriteContract.created
+    ensures: write.aggregate_id != "" and write.root_record_key != "" and
+        (write.kind = upsert or write.kind = delete) and
+        write.current_revision >= 0 and write.revision >= 0 and
+        (write.expected_revision = null or write.expected_revision >= 0) and
+        (write.previous_revision = null or write.previous_revision >= 0) and
+        write.outbox_event_count >= 0 and
+        (write.accepted = true implies
+            write.error_code = null and write.state_unchanged_on_failure = false) and
+        (write.accepted = false implies
+            write.error_code != null and write.state_unchanged_on_failure = true)
+}
+
+rule AggregateWriteOptimisticRevisionSequence {
+    when: write: AggregateWriteContract.created
+    ensures: (write.accepted = true and write.kind = upsert implies
+            write.revision = write.current_revision + 1 and
+            (write.expected_revision = null implies write.current_revision = 0) and
+            (write.expected_revision != null implies
+                write.expected_revision = write.current_revision) and
+            (write.current_revision = 0 implies write.previous_revision = null) and
+            (write.current_revision > 0 implies
+                write.previous_revision = write.current_revision)) and
+        (write.accepted = true and write.kind = delete implies
+            write.expected_revision = write.current_revision and
+            write.revision = write.current_revision + 1 and
+            write.previous_revision = write.current_revision) and
+        (write.accepted = false implies write.revision = write.current_revision)
+}
+
+rule AggregateWriteReceiptIsTraceable {
+    when: receipt: AggregateWriteReceiptContract.created
+    ensures: receipt.aggregate_id != "" and receipt.root_record_key != "" and
+        receipt.snapshot_id != "" and receipt.revision >= 1 and
+        (receipt.previous_revision = null or
+            (receipt.previous_revision >= 0 and
+             receipt.previous_revision < receipt.revision)) and
+        (receipt.replayed = true or receipt.replayed = false) and
+        receipt.outbox_event_ids_non_empty = true and
+        receipt.request_digest_non_empty = true
+}
+
+rule IdempotentReplayReturnsOriginalReceipt {
+    when: idem: IdempotencyContract.created
+    ensures: idem.key != "" and
+        (idem.digest_match = true or idem.digest_match = false) and
+        (idem.accepted = true or idem.accepted = false) and
+        (idem.replayed = true or idem.replayed = false) and
+        (idem.digest_match = false implies
+            idem.accepted = false and idem.replayed = false and
+            idem.conflict_fails_closed = true) and
+        (idem.accepted = true and idem.replayed = true implies
+            idem.digest_match = true)
+}
+
+rule OutboxEventIsCommittedWithAggregateWrite {
+    when: event: OutboxContract.created
+    ensures: event.event_id != "" and event.aggregate_id != "" and
+        event.root_record_key != "" and event.snapshot_id != "" and
+        event.revision >= 1 and
+        (event.event_type = "aggregate.upserted" or
+         event.event_type = "aggregate.deleted")
+}
+
+rule RecordVersionPersistenceIsAtomicAndFailClosed {
+    when: store: RecordVersionPersistenceContract.created
+    ensures: store.path_non_empty = true and
+        (store.version_pinned = true implies store.snapshots_match = true) and
+        store.idempotent_retry = true and
+        store.conflict_fails_closed = true and
+        store.corrupt_fails_closed = true and
+        (store.unpinned = true or store.unpinned = false)
+}

@@ -234,7 +234,13 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `DraftManager` 提供 BO View draft 生命周期（Open/Validated/
   Committed/Discarded）、单聚合实例事务边界（root + owned members、成员 join 校验、
   commit 原子替换与 revision、discard 无副作用）及 draft/committed 读写中的字段与行
-  策略闭合；SQLite lowering 的 DISTINCT/LEFT JOIN 消除受
+  策略闭合；  `SemanticSqlExecutor` 默认事务/savepoint 钩子 + `SemanticTransaction` RAII 显式
+  提交/回滚（未提交 Drop 自动回滚、不支持 fail-closed）；`AggregateWriteRuntime`
+  提供 Aggregate upsert/delete 原子提交、owned member join 边界校验、字段/行 write
+  策略、必填/null 校验、乐观并发 revision CAS、幂等 key+digest 重放/冲突与事务一致
+  outbox 事件，失败不产生任何部分写入；`FileRecordVersionStore` 作为
+  `RecordVersionCarrier` 持久化 pinned 记录版本（atomic sidecar JSON、重开恢复、
+  冲突/损坏 fail-closed）；SQLite lowering 的 DISTINCT/LEFT JOIN 消除受
   `ConstraintProvenance` 门禁约束（仅 `physical_enforced` 可触发，逻辑声明/继承/
   partial/invalid/表达式索引 fail-closed 保留）；Entity/View 运行时统计经
   `RewriteContext.observability` 解析为 `ResolvedSemanticStatistics` 并驱动最小
