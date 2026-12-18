@@ -343,6 +343,207 @@ pub fn render_expression_sql(
     render_expr(module, value, dialect)
 }
 
+
+struct CollectionHopSpec {
+    relation: String,
+    alias: String,
+    members: Vec<String>,
+    parents: Vec<String>,
+}
+
+fn collection_hops_from_op(op: &Operation) -> Result<Vec<CollectionHopSpec>, String> {
+    let hop_len = attr_int(op, "hop_len").unwrap_or(0).max(0) as usize;
+    if hop_len > 1 {
+        let mut hops = Vec::with_capacity(hop_len);
+        for hop_index in 0..hop_len {
+            let base = format!("hop.{hop_index}");
+            let relation = attr_str(op, &format!("{base}.relation"))
+                .ok_or_else(|| format!("{} missing hop {hop_index} relation", op.name))?
+                .to_string();
+            let alias = attr_str(op, &format!("{base}.alias"))
+                .ok_or_else(|| format!("{} missing hop {hop_index} alias", op.name))?
+                .to_string();
+            let member_len = attr_int(op, &format!("{base}.member_len"))
+                .unwrap_or(0)
+                .max(0) as usize;
+            if member_len == 0 {
+                return Err(format!("{} hop {hop_index} has no member columns", op.name));
+            }
+            let mut members = Vec::with_capacity(member_len);
+            for member_index in 0..member_len {
+                let member = attr_str(op, &format!("{base}.member.{member_index}"))
+                    .ok_or_else(|| {
+                        format!(
+                            "{} hop {hop_index} missing member column {member_index}",
+                            op.name
+                        )
+                    })?;
+                members.push(member.to_string());
+            }
+            let parent_len = attr_int(op, &format!("{base}.parent_len"))
+                .unwrap_or(0)
+                .max(0) as usize;
+            let mut parents = Vec::with_capacity(parent_len);
+            for parent_index in 0..parent_len {
+                let parent = attr_str(op, &format!("{base}.parent.{parent_index}"))
+                    .ok_or_else(|| {
+                        format!(
+                            "{} hop {hop_index} missing parent column {parent_index}",
+                            op.name
+                        )
+                    })?;
+                parents.push(parent.to_string());
+            }
+            if hop_index > 0 && (parents.len() != members.len() || parents.is_empty()) {
+                return Err(format!(
+                    "{} hop {hop_index} has mismatched parent/member join columns",
+                    op.name
+                ));
+            }
+            hops.push(CollectionHopSpec {
+                relation,
+                alias,
+                members,
+                parents,
+            });
+        }
+        return Ok(hops);
+    }
+    let relation = attr_str(op, "relation")
+        .ok_or_else(|| format!("{} missing relation", op.name))?
+        .to_string();
+    let alias = attr_str(op, "alias")
+        .ok_or_else(|| format!("{} missing alias", op.name))?
+        .to_string();
+    let member_len = attr_int(op, "member_len").unwrap_or(0).max(0) as usize;
+    let mut members = Vec::with_capacity(member_len);
+    for index in 0..member_len {
+        let member = attr_str(op, &format!("member.{index}"))
+            .ok_or_else(|| format!("{} missing member column {index}", op.name))?;
+        members.push(member.to_string());
+    }
+    if members.is_empty() {
+        return Err(format!("{} has no member columns", op.name));
+    }
+    Ok(vec![CollectionHopSpec {
+        relation,
+        alias,
+        members,
+        parents: Vec::new(),
+    }])
+}
+
+fn render_collection_hops_from(
+    hops: &[CollectionHopSpec],
+    dialect: Dialect,
+) -> Result<String, String> {
+    let Some(root) = hops.first() else {
+        return Err("collection relation has no hops".to_string());
+    };
+    let mut from = format!(
+        "{} AS {}",
+        render_relation_name(&root.relation, dialect),
+        ident(&root.alias, dialect)
+    );
+    for hop_index in 1..hops.len() {
+        let hop = &hops[hop_index];
+        let previous = &hops[hop_index - 1];
+        let mut on_conditions = Vec::with_capacity(hop.members.len());
+        for (parent_column, member_column) in hop.parents.iter().zip(&hop.members) {
+            on_conditions.push(format!(
+                "{}.{} = {}.{}",
+                ident(&previous.alias, dialect),
+                ident(parent_column, dialect),
+                ident(&hop.alias, dialect),
+                ident(member_column, dialect)
+            ));
+        }
+        from.push_str(&format!(
+            " JOIN {} AS {} ON {}",
+            render_relation_name(&hop.relation, dialect),
+            ident(&hop.alias, dialect),
+            on_conditions.join(" AND ")
+        ));
+    }
+    Ok(from)
+}
+
+fn render_collection_aggregate_call(
+    function: &str,
+    distinct: bool,
+    final_alias: &str,
+    field: Option<&str>,
+    dialect: Dialect,
+) -> Result<String, String> {
+    match function {
+        "count" => Ok("COUNT(*)".to_string()),
+        "count_distinct" => {
+            let field = field.ok_or_else(|| "count_distinct missing field".to_string())?;
+            Ok(format!(
+                "COUNT(DISTINCT {}.{})",
+                ident(final_alias, dialect),
+                ident(field, dialect)
+            ))
+        }
+        "sum" | "avg" | "min" | "max" => {
+            let field = field.ok_or_else(|| format!("{function} missing field"))?;
+            let column = format!(
+                "{}.{}",
+                ident(final_alias, dialect),
+                ident(field, dialect)
+            );
+            let distinct_kw = if distinct && matches!(function, "sum" | "avg") {
+                "DISTINCT "
+            } else {
+                ""
+            };
+            match function {
+                "sum" => Ok(format!("COALESCE(SUM({distinct_kw}{column}), 0)")),
+                "avg" => Ok(format!("AVG({distinct_kw}{column})")),
+                "min" => Ok(format!("MIN({column})")),
+                "max" => Ok(format!("MAX({column})")),
+                _ => unreachable!(),
+            }
+        }
+        other => Err(format!(
+            "unsupported collection aggregate function `{other}`"
+        )),
+    }
+}
+
+fn render_collection_correlated_subquery(
+    module: &Module,
+    op: &Operation,
+    dialect: Dialect,
+    value_expr: &str,
+) -> Result<String, String> {
+    let hops = collection_hops_from_op(op)?;
+    let root = &hops[0];
+    if root.members.len() != op.operands.len() {
+        return Err(format!(
+            "{} expects {} root parent keys, got {}",
+            op.name,
+            root.members.len(),
+            op.operands.len()
+        ));
+    }
+    let from = render_collection_hops_from(&hops, dialect)?;
+    let mut conditions = Vec::with_capacity(root.members.len());
+    for (index, member_column) in root.members.iter().enumerate() {
+        let parent = render_expr(module, op.operands[index], dialect)?;
+        conditions.push(format!(
+            "{}.{} = {}",
+            ident(&root.alias, dialect),
+            ident(member_column, dialect),
+            parent
+        ));
+    }
+    Ok(format!(
+        "(SELECT {value_expr} FROM {from} WHERE {})",
+        conditions.join(" AND ")
+    ))
+}
+
 fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<String, String> {
     let op = op_of(module, value)?;
     match op.name.as_str() {
@@ -536,159 +737,25 @@ fn render_expr(module: &Module, value: ValueId, dialect: Dialect) -> Result<Stri
             Ok(format!("CAST({inner} AS {target})"))
         }
         "std.collection_count" => {
-            let hop_len = attr_int(op, "hop_len").unwrap_or(0).max(0) as usize;
-            if hop_len > 1 {
-                struct CountHop {
-                    relation: String,
-                    alias: String,
-                    members: Vec<String>,
-                    parents: Vec<String>,
-                }
-                let mut hops = Vec::with_capacity(hop_len);
-                for hop_index in 0..hop_len {
-                    let base = format!("hop.{hop_index}");
-                    let relation = attr_str(op, &format!("{base}.relation"))
-                        .ok_or_else(|| {
-                            format!("std.collection_count missing hop {hop_index} relation")
-                        })?
-                        .to_string();
-                    let alias = attr_str(op, &format!("{base}.alias"))
-                        .ok_or_else(|| {
-                            format!("std.collection_count missing hop {hop_index} alias")
-                        })?
-                        .to_string();
-                    let member_len = attr_int(op, &format!("{base}.member_len"))
-                        .unwrap_or(0)
-                        .max(0) as usize;
-                    if member_len == 0 {
-                        return Err(format!(
-                            "std.collection_count hop {hop_index} has no member columns"
-                        ));
-                    }
-                    let mut members = Vec::with_capacity(member_len);
-                    for member_index in 0..member_len {
-                        let member = attr_str(
-                            op,
-                            &format!("{base}.member.{member_index}"),
-                        )
-                        .ok_or_else(|| {
-                            format!(
-                                "std.collection_count hop {hop_index} missing member column {member_index}"
-                            )
-                        })?;
-                        members.push(member.to_string());
-                    }
-                    let parent_len = attr_int(op, &format!("{base}.parent_len"))
-                        .unwrap_or(0)
-                        .max(0) as usize;
-                    let mut parents = Vec::with_capacity(parent_len);
-                    for parent_index in 0..parent_len {
-                        let parent = attr_str(
-                            op,
-                            &format!("{base}.parent.{parent_index}"),
-                        )
-                        .ok_or_else(|| {
-                            format!(
-                                "std.collection_count hop {hop_index} missing parent column {parent_index}"
-                            )
-                        })?;
-                        parents.push(parent.to_string());
-                    }
-                    if hop_index > 0
-                        && (parents.len() != members.len() || parents.is_empty())
-                    {
-                        return Err(format!(
-                            "std.collection_count hop {hop_index} has mismatched parent/member join columns"
-                        ));
-                    }
-                    hops.push(CountHop {
-                        relation,
-                        alias,
-                        members,
-                        parents,
-                    });
-                }
-                let root = &hops[0];
-                if root.members.len() != op.operands.len() {
-                    return Err(format!(
-                        "std.collection_count expects {} root parent keys, got {}",
-                        root.members.len(),
-                        op.operands.len()
-                    ));
-                }
-                let mut from = format!(
-                    "{} AS {}",
-                    render_relation_name(&root.relation, dialect),
-                    ident(&root.alias, dialect)
-                );
-                for hop_index in 1..hops.len() {
-                    let hop = &hops[hop_index];
-                    let previous = &hops[hop_index - 1];
-                    let mut on_conditions = Vec::with_capacity(hop.members.len());
-                    for (parent_column, member_column) in
-                        hop.parents.iter().zip(&hop.members)
-                    {
-                        on_conditions.push(format!(
-                            "{}.{} = {}.{}",
-                            ident(&previous.alias, dialect),
-                            ident(parent_column, dialect),
-                            ident(&hop.alias, dialect),
-                            ident(member_column, dialect)
-                        ));
-                    }
-                    from.push_str(&format!(
-                        " JOIN {} AS {} ON {}",
-                        render_relation_name(&hop.relation, dialect),
-                        ident(&hop.alias, dialect),
-                        on_conditions.join(" AND ")
-                    ));
-                }
-                let mut conditions = Vec::with_capacity(root.members.len());
-                for (index, member_column) in root.members.iter().enumerate() {
-                    let parent = render_expr(module, op.operands[index], dialect)?;
-                    conditions.push(format!(
-                        "{}.{} = {}",
-                        ident(&root.alias, dialect),
-                        ident(member_column, dialect),
-                        parent
-                    ));
-                }
-                return Ok(format!(
-                    "(SELECT COUNT(*) FROM {} WHERE {})",
-                    from,
-                    conditions.join(" AND ")
-                ));
-            }
-            let relation = attr_str(op, "relation")
-                .ok_or_else(|| "std.collection_count missing relation".to_string())?;
-            let alias = attr_str(op, "alias")
-                .ok_or_else(|| "std.collection_count missing alias".to_string())?;
-            let member_len = attr_int(op, "member_len").unwrap_or(0).max(0) as usize;
-            if member_len == 0 || member_len != op.operands.len() {
-                return Err(format!(
-                    "std.collection_count expects {member_len} parent keys, got {}",
-                    op.operands.len()
-                ));
-            }
-            let mut conditions = Vec::with_capacity(member_len);
-            for index in 0..member_len {
-                let member_column = attr_str(op, &format!("member.{index}")).ok_or_else(|| {
-                    format!("std.collection_count missing member column {index}")
-                })?;
-                let parent = render_expr(module, op.operands[index], dialect)?;
-                conditions.push(format!(
-                    "{}.{} = {}",
-                    ident(alias, dialect),
-                    ident(member_column, dialect),
-                    parent
-                ));
-            }
-            Ok(format!(
-                "(SELECT COUNT(*) FROM {} AS {} WHERE {})",
-                render_relation_name(relation, dialect),
-                ident(alias, dialect),
-                conditions.join(" AND ")
-            ))
+            render_collection_correlated_subquery(module, op, dialect, "COUNT(*)")
+        }
+        "std.collection_aggregate" => {
+            let function = attr_str(op, "function")
+                .ok_or_else(|| "std.collection_aggregate missing function".to_string())?;
+            let hops = collection_hops_from_op(op)?;
+            let final_alias = hops
+                .last()
+                .map(|hop| hop.alias.as_str())
+                .ok_or_else(|| "std.collection_aggregate has no hops".to_string())?;
+            let distinct = attr_bool(op, "distinct").unwrap_or(false);
+            let value = render_collection_aggregate_call(
+                function,
+                distinct,
+                final_alias,
+                attr_str(op, "field"),
+                dialect,
+            )?;
+            render_collection_correlated_subquery(module, op, dialect, &value)
         }
         "std.json_get" => {
             if op.operands.len() != 2 {
@@ -836,6 +903,9 @@ fn render_query_impl(
             }
             "std.project" => {
                 let wildcard = attr_bool(op, "wildcard").unwrap_or(false);
+                if attr_bool(op, "semantic.dedup").unwrap_or(false) {
+                    parts.distinct = true;
+                }
                 let mut items = Vec::new();
                 for (index, expr) in op.operands.iter().skip(1).enumerate() {
                     let rendered = render_expr(module, *expr, dialect)?;
@@ -1051,6 +1121,48 @@ fn render_from(module: &Module, value: ValueId, dialect: Dialect) -> Result<Opti
                 }
             }
             Ok(Some(out))
+        }
+        "std.derived_aggregate" => {
+            let derived_alias = attr_str(op, "derived_alias")
+                .ok_or_else(|| "std.derived_aggregate missing derived_alias".to_string())?;
+            let function = attr_str(op, "function")
+                .ok_or_else(|| "std.derived_aggregate missing function".to_string())?;
+            let hops = collection_hops_from_op(op)?;
+            let root = &hops[0];
+            let final_alias = hops
+                .last()
+                .map(|hop| hop.alias.as_str())
+                .ok_or_else(|| "std.derived_aggregate has no hops".to_string())?;
+            let distinct = attr_bool(op, "distinct").unwrap_or(false);
+            let value = render_collection_aggregate_call(
+                function,
+                distinct,
+                final_alias,
+                attr_str(op, "field"),
+                dialect,
+            )?;
+            let from = render_collection_hops_from(&hops, dialect)?;
+            let mut select_items = vec![format!("{value} AS {}", ident("__value", dialect))];
+            let mut group_items = Vec::with_capacity(root.members.len());
+            for (index, column) in root.members.iter().enumerate() {
+                let source = format!(
+                    "{}.{}",
+                    ident(&root.alias, dialect),
+                    ident(column, dialect)
+                );
+                select_items.push(format!(
+                    "{source} AS {}",
+                    ident(&format!("__k{index}"), dialect)
+                ));
+                group_items.push(source);
+            }
+            Ok(Some(format!(
+                "(SELECT {} FROM {} GROUP BY {}) AS {}",
+                select_items.join(", "),
+                from,
+                group_items.join(", "),
+                ident(derived_alias, dialect)
+            )))
         }
         "std.join" => {
             let left = render_from(module, op.operands[0], dialect)?

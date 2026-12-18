@@ -445,6 +445,46 @@ fn validate_shape(
             }
             Ok(Shape::Value)
         }
+        "sum" | "avg" | "min" | "max" | "count_distinct" => {
+            let allowed: &[&str] = if op == "count_distinct" {
+                &["op", "input", "field"]
+            } else {
+                &["op", "input", "field", "distinct"]
+            };
+            check_keys(obj, allowed, source, what, op)?;
+            let Some(input) = obj.get("input") else {
+                return Err(err(source, format!("{what}: `{op}` requires `input`")));
+            };
+            let shape = validate_shape(input, source, what, allow_collection, depth + 1)?;
+            if shape != Shape::Collection {
+                return Err(err(
+                    source,
+                    format!("{what}: `{op}` input must be a `collection` expression"),
+                ));
+            }
+            let Some(field) = obj.get("field") else {
+                return Err(err(source, format!("{what}: `{op}` requires `field`")));
+            };
+            let field_shape = validate_shape(field, source, what, allow_collection, depth + 1)?;
+            if field_shape != Shape::Value
+                || field.as_object().and_then(|v| v.get("op")).and_then(Value::as_str)
+                    != Some("field")
+            {
+                return Err(err(
+                    source,
+                    format!("{what}: `{op}` field must be a structured `field` expression"),
+                ));
+            }
+            if let Some(distinct) = obj.get("distinct") {
+                if !distinct.is_boolean() {
+                    return Err(err(
+                        source,
+                        format!("{what}: `{op}` distinct must be a boolean"),
+                    ));
+                }
+            }
+            Ok(Shape::Value)
+        }
         other => Err(err(
             source,
             format!("{what}: unsupported semantic expression op `{other}`"),
@@ -893,6 +933,29 @@ fn collection_exists(snapshot: &SemanticCatalogSnapshot, aggregate_id: &str, nam
         .any(|member| member.collection.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(name)))
 }
 
+fn collection_member_entity(
+    snapshot: &SemanticCatalogSnapshot,
+    aggregate_id: &str,
+    collection: &str,
+) -> Option<String> {
+    snapshot
+        .aggregate_member_defs(aggregate_id)
+        .into_iter()
+        .find(|member| {
+            member
+                .collection
+                .as_deref()
+                .is_some_and(|name| name.eq_ignore_ascii_case(collection))
+        })
+        .map(|member| {
+            member
+                .entity
+                .strip_prefix("entity:")
+                .unwrap_or(&member.entity)
+                .to_string()
+        })
+}
+
 fn lookup_field_def<'a>(
     snapshot: &'a SemanticCatalogSnapshot,
     scope: &ExprScope,
@@ -1034,6 +1097,84 @@ fn validate_against_scope(
                 ));
             }
             Ok(ExprType::Numeric)
+        }
+        "sum" | "avg" | "min" | "max" | "count_distinct" => {
+            let Some(input) = obj.get("input") else {
+                return Err(err(source, format!("{what}: `{op}` requires `input`")));
+            };
+            let input_ty = validate_against_scope(input, scope, snapshot, source, what)?;
+            if input_ty != ExprType::Collection {
+                return Err(err(
+                    source,
+                    format!("{what}: `{op}` input must be a collection, got {}", input_ty.label()),
+                ));
+            }
+            let collection = input
+                .as_object()
+                .and_then(|value| value.get("ref"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| err(source, format!("{what}: `{op}` collection ref missing")))?;
+            let aggregate_id = scope
+                .aggregate
+                .as_deref()
+                .ok_or_else(|| err(source, format!("{what}: `{op}` requires an aggregate target")))?;
+            let member_entity = collection_member_entity(snapshot, aggregate_id, collection)
+                .ok_or_else(|| {
+                    err(
+                        source,
+                        format!("{what}: collection `{collection}` member entity is unresolved"),
+                    )
+                })?;
+            let Some(field) = obj.get("field").and_then(Value::as_object) else {
+                return Err(err(source, format!("{what}: `{op}` requires `field`")));
+            };
+            if field.get("op").and_then(Value::as_str) != Some("field") {
+                return Err(err(
+                    source,
+                    format!("{what}: `{op}` field must be a `field` expression"),
+                ));
+            }
+            let reference = field
+                .get("ref")
+                .and_then(Value::as_str)
+                .ok_or_else(|| err(source, format!("{what}: `{op}` field ref missing")))?;
+            let member_scope = ExprScope::entity(&member_entity);
+            let field_ty =
+                lookup_field_type(snapshot, &member_scope, reference, source, what)?;
+            match op {
+                "sum" | "avg" => {
+                    if !matches!(field_ty, ExprType::Numeric | ExprType::Unknown) {
+                        return Err(err(
+                            source,
+                            format!(
+                                "{what}: `{op}` expects a numeric member field, got {}",
+                                field_ty.label()
+                            ),
+                        ));
+                    }
+                    Ok(ExprType::Numeric)
+                }
+                "min" | "max" => match field_ty {
+                    ExprType::Numeric | ExprType::Text | ExprType::Unknown => Ok(field_ty),
+                    other => Err(err(
+                        source,
+                        format!(
+                            "{what}: `{op}` expects a numeric or text member field, got {}",
+                            other.label()
+                        ),
+                    )),
+                },
+                "count_distinct" => {
+                    if field_ty == ExprType::Collection {
+                        return Err(err(
+                            source,
+                            format!("{what}: `count_distinct` cannot aggregate a collection"),
+                        ));
+                    }
+                    Ok(ExprType::Numeric)
+                }
+                _ => unreachable!(),
+            }
         }
         "add" | "sub" | "mul" | "div" | "mod" => {
             let args = require_args(obj, source, what, op)?;

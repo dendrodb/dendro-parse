@@ -1,0 +1,95 @@
+-- allium: 3
+-- collection-aggregate.allium
+--
+-- Contract for collection aggregate expressions, many-to-many root
+-- deduplication and large-result grouped aggregate pushdown.
+
+value CollectionAggregateFunction {
+    kind: sum | avg | min | max | count_distinct
+}
+
+value AggregateFieldKind { kind: numeric | text | other }
+
+entity CollectionAggregateContract {
+    collection: String
+    field_ref: String
+    function: CollectionAggregateFunction
+    field_kind: AggregateFieldKind
+    distinct: Boolean
+    hop_count: Integer
+    physical_field: String
+    correlated: Boolean
+}
+
+entity ManyToManyDedupContract {
+    collection_join_count: Integer
+    projection_has_collection: Boolean
+    dedup_emitted: Boolean
+    distinct_sql: Boolean
+    row_expansion_preserved: Boolean
+}
+
+entity AggregatePushdownContract {
+    root_scan_count: Integer
+    existing_join_count: Integer
+    aggregate_count: Integer
+    has_pagination: Boolean
+    observed_rows: Integer
+    large_threshold: Integer
+    triggered: Boolean
+    grouped_join_count: Integer
+    reason: String
+}
+
+rule CollectionAggregateFieldMatchesFunctionType {
+    when: aggregate: CollectionAggregateContract.created
+    ensures: aggregate.collection != "" and aggregate.field_ref != "" and
+        aggregate.physical_field != "" and aggregate.hop_count >= 1 and
+        (aggregate.function = sum or aggregate.function = avg or
+         aggregate.function = min or aggregate.function = max or
+         aggregate.function = count_distinct) and
+        (aggregate.field_kind = numeric or aggregate.field_kind = text or
+         aggregate.field_kind = other) and
+        (aggregate.distinct = true or aggregate.distinct = false) and
+        (aggregate.correlated = true or aggregate.correlated = false) and
+        ((aggregate.function = sum or aggregate.function = avg) implies
+            aggregate.field_kind = numeric) and
+        ((aggregate.function = min or aggregate.function = max) implies
+            aggregate.field_kind != other) and
+        (aggregate.function = count_distinct implies aggregate.distinct = true)
+}
+
+rule ManyToManyDedupOnlyForRootOnlyProjection {
+    when: dedup: ManyToManyDedupContract.created
+    ensures: dedup.collection_join_count >= 0 and
+        (dedup.projection_has_collection = true or
+         dedup.projection_has_collection = false) and
+        (dedup.dedup_emitted = true or dedup.dedup_emitted = false) and
+        (dedup.distinct_sql = true or dedup.distinct_sql = false) and
+        (dedup.row_expansion_preserved = true or
+         dedup.row_expansion_preserved = false) and
+        (dedup.projection_has_collection = false and
+         dedup.collection_join_count >= 1 implies
+            (dedup.dedup_emitted = true and dedup.distinct_sql = true)) and
+        (dedup.projection_has_collection = true implies
+            (dedup.dedup_emitted = false and
+             dedup.distinct_sql = false and
+             dedup.row_expansion_preserved = true))
+}
+
+rule AggregatePushdownIsConservativeAndComplete {
+    when: pushdown: AggregatePushdownContract.created
+    ensures: pushdown.root_scan_count >= 0 and
+        pushdown.existing_join_count >= 0 and pushdown.aggregate_count >= 0 and
+        pushdown.observed_rows >= 0 and pushdown.large_threshold >= 1 and
+        (pushdown.has_pagination = true or pushdown.has_pagination = false) and
+        (pushdown.triggered = true or pushdown.triggered = false) and
+        pushdown.grouped_join_count >= 0 and pushdown.reason != "" and
+        (pushdown.triggered = true implies
+            (pushdown.root_scan_count = 1 and pushdown.existing_join_count = 0 and
+             pushdown.aggregate_count >= 1 and
+             pushdown.grouped_join_count = pushdown.aggregate_count and
+             (pushdown.has_pagination = true or
+              pushdown.observed_rows >= pushdown.large_threshold))) and
+        (pushdown.triggered = false implies pushdown.grouped_join_count = 0)
+}

@@ -198,7 +198,15 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `as` 前缀/别名、`exclude`、输出名冲突 fail-closed），多个 collection 生成确定性
   LEFT JOIN 链并可与多个 correlated `count(collection)` 组合成交叉集合查询；嵌套
   aggregate member collection 支持 root→member 多跳 `hops` 展开及多跳 JOIN 链
-  correlated count；Binding `joins` 支持 `parent` 多跳 join 链（拓扑排序懒展开、
+  correlated count；View 派生字段新增 collection aggregate 表达式
+  `sum`/`avg`/`min`/`max`/`count_distinct`（可带 `distinct`、多跳 hop 支持），编译校验
+  成员字段类型并 lower 为 `std.collection_aggregate` 发射 correlated 聚合子查询；
+  `apply_many_to_many_dedup` 对仅投影根字段的 collection-join 查询注入
+  `SELECT DISTINCT` 去重（保留 collection 投影的行展开语义）；
+  `apply_large_result_aggregate_pushdown` 在分页或大行数（>=1000，统计 usable/
+  non-stale）时把 count/aggregate 下推为 `LEFT JOIN (SELECT agg ... GROUP BY root
+  join cols)` 派生表并记录 `cost.aggregate_pushdown.*` provenance；Binding `joins`
+  支持 `parent` 多跳 join 链（拓扑排序懒展开、
   父 join alias 限定 ON 左侧列）；
   `parse_oql_to_ssa` 提供方言中立 OQL 解析/lowering 入口（语义对象/View、表达式、
   collection 字段、Policy/RLS/脱敏复用、fail-closed 诊断）；复合 struct 字段支持

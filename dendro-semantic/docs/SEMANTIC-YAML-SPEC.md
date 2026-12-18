@@ -81,7 +81,10 @@ derived:
 | `json_get` | `{op, args: [document_expr, {op: literal, value: "<json path>"}]}`；路径按 IR `parse_json_path` 支持标识符、数组下标 `.0`/`[0]`、带引号 key（`["display name"]`/`['a.b']`，JSON 转义/`\uXXXX`）及可选 `$` 前缀（1..=512 字符、<=32 段） | unknown（写入非布尔字段需显式 `cast`） |
 | `member` | `{op, args: [field_expr|member_expr], member: "<member>[.<member>...]"}`；字段类型必须是已声明 `form: struct` 的 Type，支持嵌套/点分成员链，最终成员必须为标量；全部成员必须存在且类型声明可解析 | 按最终成员声明类型粗分类 |
 | `count` | `{op, input: {op: collection, ref: "<collection>"}}`，仅 view 字段（target 为 aggregate）；lowering 展开为关联 aggregate member 的 correlated `std.collection_count` | 数值 |
-| `collection` | `{op, ref: "<collection>"}`，仅 aggregate 目标 view 的字段内作为 `count.input` | collection |
+| `sum/avg` | `{op, input: {op: collection, ref: "<collection>"}, field: {op: field, ref: "<member>#<field>"}, distinct?: bool}`；成员字段必须为数值或 unknown；lowering 为 `std.collection_aggregate` | 数值 |
+| `min/max` | 同上；成员字段必须为数值/文本/unknown | 沿用成员字段粗分类 |
+| `count_distinct` | `{op, input: {op: collection, ref: "<collection>"}, field: {op: field, ref: "<member>#<field>"}}`；不允许额外 `distinct` 键，隐含去重计数 | 数值 |
+| `collection` | `{op, ref: "<collection>"}`，仅 aggregate 目标 view 的字段内作为 collection aggregate 的 `input` | collection |
 
 - 表达式字段引用作用域：Entity 字段只能引用本 Entity（含绑定到本 Entity 的扩展）
   字段；View 字段引用目标 root Entity / 本 View 字段/扩展；Extension 字段引用其目标
@@ -703,6 +706,38 @@ load .yaml/.yml/.json (sorted)
   - 多跳：`(SELECT COUNT(*) FROM <hop0-relation> AS <a0> JOIN <hop1-relation> AS <a1>
     ON <a0.parent_col> = <a1.member_col> ... WHERE <a0.member_col> = <root-expr> ...)`；
   - PG/MySQL/SQLite/DuckDB 均使用标准 SQL 形状，不使用 raw SQL 字符串回放；
+- Collection aggregate（`sum`/`avg`/`min`/`max`/`count_distinct`）：编译器校验
+  `input` 为 aggregate collection 且 `field` 为该成员实体（或其 Extension）的标量
+  成员字段（`sum`/`avg` 仅数值，`min`/`max` 仅数值/文本，`count_distinct` 排除
+  collection；`sum`/`avg`/`min`/`max` 可选布尔 `distinct`，`count_distinct` 不接受
+  `distinct` 键）；lowering 复用 `lower_collection_relation`（parent key 操作数 +
+  relation/alias/member/hop 属性）并附加 `function`/`field`（最终 hop 成员物理列）/
+  `distinct` 生成 `std.collection_aggregate`；emitter 发射 correlated scalar
+  subquery：`SUM`（`COALESCE(SUM([DISTINCT ]col), 0)`）、`AVG`、`MIN`、`MAX`、
+  `COUNT(DISTINCT col)`，支持单跳与多跳 hop JOIN 链；
+- 多对多去重与大结果集下推：
+  - `apply_many_to_many_dedup`：当查询存在 View collection LEFT JOIN（child scan
+    `semantic.join_id` 以 `collection:` 开头），且显式 `std.project` 的投影表达式
+    完全不引用任何 collection join alias 时，在 project 上记录
+    `semantic.dedup=true`/`semantic.dedup_reason=many_to_many_root_projection`/
+    `semantic.dedup_collection_joins`；emitter 发射 `SELECT DISTINCT`，使根级投影
+    不会因多集合 fan-out 重复行；投影包含 collection 字段时保持行展开语义且不加
+    DISTINCT；
+  - `apply_large_result_aggregate_pushdown`：仅当模块无既有 `std.join`、恰好一个
+    非 join 语义 root scan、所有 `std.collection_count`/`std.collection_aggregate`
+    的父键操作数均为 root `std.field`，且存在 `std.limit`/`std.offset` 分页或
+    root scan usable/non-stale 统计（或 `MetaProvider::stats`）显示
+    `rows >= 1000` 时，将每个 collection count/aggregate 重写为
+    `std.derived_aggregate` + `std.join(kind=left)`：
+    `LEFT JOIN (SELECT <agg> AS __value, <root join col> AS __k{i} ... FROM <hops>
+    GROUP BY <root join col> ...) AS __dendro_agg_N ON root.key = __dendro_agg_N.__k{i}`；
+    count/count_distinct/sum 结果外包 `COALESCE(..., 0)` 保持空集合语义；root scan
+    记录 `cost.aggregate_pushdown=true`、`reason=pagination_grouped_aggregate|
+    large_result_grouped_aggregate`、`count` 与 `rows`；条件不满足时保留 correlated
+    scalar subquery。该优化不改变结果语义、不引入隐式 DDL，MySQL/SQLite/PG/DuckDB
+    均生成标准派生表 JOIN；测试见 `tests/collection_aggregates_pushdown.rs` 与
+    `spec/collection-aggregate.allium`；跨 hop 聚合仍使用 `ResolvedCollectionHop`
+    最终 hop 别名与成员物理列；
 - `ResolvedSemanticCollection` 同时解析 `parent_columns`（与 `member_columns` 等长
   对齐）、`hops: ResolvedCollectionHop[]`（root→member 多跳关系/成员列/父子列）及
   `columns`（`ResolvedSemanticCollectionColumn`：`field_id`/`logical_name`/
@@ -1095,9 +1130,6 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 
 ## 12. 后续规范扩展项
 
-- 更复杂多对多关系结果的去重/聚合语义与大结果集下推优化（当前已支持多跳 Binding
-  join 链、嵌套 aggregate collection 多跳 correlated count 与 View 多跳 LEFT JOIN
-  展开）；
 - 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前
   仓库提供无 driver 的文件存储适配与共享 `dendro-cli`）；
 - 将本规范纳入 JSON Schema/自动化对齐检查。

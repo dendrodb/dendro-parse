@@ -835,6 +835,21 @@
     `(SELECT COUNT(*) FROM hop0 JOIN hop1 ON ... WHERE root keys)`；新增
     `tests/multihop_join_aggregate.rs`、`spec/join-multihop.allium` 与
     `tests/spec_join_multihop.rs`。
+  - 多对多 collection 聚合/去重与大结果集下推：IR 新增 `std.collection_aggregate`
+    （keys 操作数 + function/field/distinct/hop 属性）与 `std.derived_aggregate`
+    （plan 结果，GROUP BY 派生表）并注册 caps/`logical.allium` 不变量；语义表达式
+    新增 `sum`/`avg`/`min`/`max`/`count_distinct`（必需 `input: collection` 与成员
+    `field`，可选 `distinct`，编译校验成员字段类型/归属/collection 存在性）；lowering
+    复用 collection relation helper 生成 `std.collection_aggregate`，emitter 发射
+    correlated `SUM/AVG/MIN/MAX/COUNT(DISTINCT)`（sum/count_distinct 空集合 0 语义）
+    并支持多跳 hop JOIN；新增 `apply_many_to_many_dedup`（仅根字段投影的 collection
+    join 查询设置 `semantic.dedup` -> `SELECT DISTINCT`，保留 collection 投影展开）；
+    新增 `apply_large_result_aggregate_pushdown`（单 root scan、无既有 join、分页或
+    rows>=1000 统计时把 count/aggregate 重写为 `std.derived_aggregate` +
+    `LEFT JOIN (SELECT ... GROUP BY ...)`，count/sum/count_distinct 外包
+    COALESCE(...,0)，记录 `cost.aggregate_pushdown.*` provenance；不满足条件保留
+    correlated 形式）；新增 `tests/collection_aggregates_pushdown.rs`、
+    `spec/collection-aggregate.allium` 与 `tests/spec_collection_aggregate.rs`。
   - `IndexHintProvenance` 驱动的代价索引选择与下推：IR 新增
     `src/semantic_index.rs`（`PhysicalIndexProvenance` 增加 `provenance`/
     `allows_rewrite`，新增 `physical_unique_enforced` 等完整 `IndexHintProvenance`
@@ -995,7 +1010,10 @@
   `sync_snapshot_with_migration` 显式 receipt 激活与伪造 receipt 拒绝）、
   `tests/index_selection.rs`（PG 代价选择/provenance/scan attrs、SQLite `INDEXED BY`
   与 MySQL `USE INDEX` 下推、前缀/平局选择、逻辑/未验证/partial 索引与 OR 谓词
-  fail-closed、compact TableDef fallback）；
+  fail-closed、compact TableDef fallback）、`tests/collection_aggregates_pushdown.rs`
+  （collection sum/avg/min/max/count_distinct 与 distinct 表达式编译/lowering/发射、
+  非法表达式 fail-closed、多对多根投影 DISTINCT 去重与 collection 投影保持、
+  分页与 5000 行统计触发 grouped LEFT JOIN 下推并保留无统计 correlated 形态）；
   `tests/view_collection_expansion.rs`（collection 展开、多列 join、chained LEFT JOIN、
   count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
   collection/Policy 复用与错误诊断）、`tests/composite_json_paths.rs`（复合多列/嵌套
@@ -1010,7 +1028,7 @@
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
   `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.2 索引 provenance/代价选择
-  下推、§10.5 文件存储事务协议、§10.10 字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12
-  policy 审计矩阵、§10.13 RLS 显式部署 DDL 投影、§10.14 显式 upcast/migration
-  执行器与 §11 CLI）；
+  下推、§10.3 collection aggregate/多对多去重与大结果集下推、§10.5 文件存储事务
+  协议、§10.10 字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵、§10.13
+  RLS 显式部署 DDL 投影、§10.14 显式 upcast/migration 执行器与 §11 CLI）；
   ID/字段名上限收敛为 128 与 meta schema `VARCHAR(128)` 对齐。

@@ -259,6 +259,26 @@ impl ResolvedScan {
                         Attr::Str(column.clone()),
                     );
                 }
+                attrs.insert(
+                    format!("semantic.collection.{index}.column_len"),
+                    Attr::Int(collection.columns.len() as i64),
+                );
+                for (column_index, column) in collection.columns.iter().enumerate() {
+                    let column_base =
+                        format!("semantic.collection.{index}.column.{column_index}");
+                    attrs.insert(
+                        format!("{column_base}.field_id"),
+                        Attr::Str(column.field_id.clone()),
+                    );
+                    attrs.insert(
+                        format!("{column_base}.logical"),
+                        Attr::Str(column.logical_name.clone()),
+                    );
+                    attrs.insert(
+                        format!("{column_base}.physical"),
+                        Attr::Str(column.physical_column.clone()),
+                    );
+                }
                 let synthesized_hop;
                 let hops: Vec<&ResolvedCollectionHop> = if collection.hops.is_empty() {
                     synthesized_hop = ResolvedCollectionHop {
@@ -580,12 +600,21 @@ struct SemanticCollectionHopMap {
 }
 
 #[derive(Debug, Clone)]
+struct SemanticCollectionColumnMap {
+    field_id: String,
+    logical_name: String,
+    physical_column: String,
+}
+
+#[derive(Debug, Clone)]
 struct SemanticCollectionMap {
     name: String,
+    member_entity: String,
     relation: String,
     member_columns: Vec<String>,
     parent_fields: Vec<String>,
     hops: Vec<SemanticCollectionHopMap>,
+    columns: Vec<SemanticCollectionColumnMap>,
 }
 
 #[derive(Debug, Clone)]
@@ -946,12 +975,53 @@ fn collect_semantic_scans(module: &Module) -> Result<Vec<SemanticScanMap>, Strin
                     });
                 }
             }
+            let member_entity = attr_str(
+                op,
+                &format!("semantic.collection.{index}.member_entity"),
+            )
+            .ok_or_else(|| {
+                format!("malformed semantic collection `{name}`: missing member_entity")
+            })?
+            .to_string();
+            let column_len =
+                attr_int(op, &format!("semantic.collection.{index}.column_len"))
+                    .unwrap_or(0)
+                    .max(0) as usize;
+            let mut columns = Vec::with_capacity(column_len);
+            for column_index in 0..column_len {
+                let base =
+                    format!("semantic.collection.{index}.column.{column_index}");
+                let field_id = attr_str(op, &format!("{base}.field_id"))
+                    .ok_or_else(|| {
+                        format!(
+                            "malformed semantic collection `{name}` column {column_index}: missing field_id"
+                        )
+                    })?
+                    .to_string();
+                let logical_name = attr_str(op, &format!("{base}.logical"))
+                    .unwrap_or(&field_id)
+                    .to_string();
+                let physical_column = attr_str(op, &format!("{base}.physical"))
+                    .ok_or_else(|| {
+                        format!(
+                            "malformed semantic collection `{name}` column {column_index}: missing physical column"
+                        )
+                    })?
+                    .to_string();
+                columns.push(SemanticCollectionColumnMap {
+                    field_id,
+                    logical_name,
+                    physical_column,
+                });
+            }
             collections.push(SemanticCollectionMap {
                 name: name.to_string(),
+                member_entity,
                 relation: relation.to_string(),
                 member_columns,
                 parent_fields,
                 hops,
+                columns,
             });
         }
         let mut policies = Vec::new();
@@ -1632,6 +1702,115 @@ fn combined_member_path(base: Option<&str>, path: &[String]) -> String {
     }
 }
 
+
+struct LoweredCollectionRelation {
+    keys: Vec<ValueId>,
+    attrs: BTreeMap<String, Attr>,
+}
+
+fn lower_collection_relation(
+    module: &mut Module,
+    block: BlockId,
+    scan: &SemanticScanMap,
+    input: ValueId,
+    collection_index: usize,
+    visiting: &mut BTreeSet<String>,
+) -> Result<LoweredCollectionRelation, String> {
+    let collection = &scan.collections[collection_index];
+    if collection.member_columns.is_empty()
+        || collection.member_columns.len() != collection.parent_fields.len()
+    {
+        return Err(format!(
+            "semantic collection `{}` has malformed join columns",
+            collection.name
+        ));
+    }
+    let hops: Vec<SemanticCollectionHopMap> = if collection.hops.is_empty() {
+        vec![SemanticCollectionHopMap {
+            collection: collection.name.clone(),
+            relation: collection.relation.clone(),
+            member_columns: collection.member_columns.clone(),
+            parent_fields: collection.parent_fields.clone(),
+            parent_columns: Vec::new(),
+        }]
+    } else {
+        collection.hops.clone()
+    };
+    let root_parent_fields = hops[0].parent_fields.clone();
+    let mut keys = Vec::with_capacity(root_parent_fields.len());
+    let mut key_scan = scan.clone();
+    key_scan.bypass_field_access = true;
+    for parent_ref in &root_parent_fields {
+        keys.push(lower_semantic_field_value(
+            module, block, &key_scan, input, parent_ref, visiting,
+        )?);
+    }
+    let mut attrs = BTreeMap::new();
+    put_str(&mut attrs, "relation", &collection.relation);
+    let mut alias = format!("__dendro_coll_{collection_index}");
+    while scan
+        .qualifiers
+        .iter()
+        .any(|qualifier| qualifier.eq_ignore_ascii_case(&alias))
+    {
+        alias.push('_');
+    }
+    put_str(&mut attrs, "alias", &alias);
+    put_len(&mut attrs, "member_len", collection.member_columns.len());
+    for (index, column) in collection.member_columns.iter().enumerate() {
+        put_str(&mut attrs, &format!("member.{index}"), column);
+    }
+    if hops.len() > 1 {
+        put_len(&mut attrs, "hop_len", hops.len());
+        let mut aliases = Vec::with_capacity(hops.len());
+        for (hop_index, hop) in hops.iter().enumerate() {
+            let mut hop_alias = format!("__dendro_coll_{collection_index}_{hop_index}");
+            while scan
+                .qualifiers
+                .iter()
+                .any(|qualifier| qualifier.eq_ignore_ascii_case(&hop_alias))
+                || aliases
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(&hop_alias))
+            {
+                hop_alias.push('_');
+            }
+            aliases.push(hop_alias.clone());
+            let base = format!("hop.{hop_index}");
+            put_str(&mut attrs, &format!("{base}.collection"), &hop.collection);
+            put_str(&mut attrs, &format!("{base}.relation"), &hop.relation);
+            put_str(&mut attrs, &format!("{base}.alias"), &hop_alias);
+            put_len(
+                &mut attrs,
+                &format!("{base}.member_len"),
+                hop.member_columns.len(),
+            );
+            for (member_index, column) in hop.member_columns.iter().enumerate() {
+                put_str(
+                    &mut attrs,
+                    &format!("{base}.member.{member_index}"),
+                    column,
+                );
+            }
+            if hop_index > 0 {
+                put_len(
+                    &mut attrs,
+                    &format!("{base}.parent_len"),
+                    hop.parent_columns.len(),
+                );
+                for (parent_index, column) in hop.parent_columns.iter().enumerate() {
+                    put_str(
+                        &mut attrs,
+                        &format!("{base}.parent.{parent_index}"),
+                        column,
+                    );
+                }
+            }
+        }
+    }
+    Ok(LoweredCollectionRelation { keys, attrs })
+}
+
 fn lower_semantic_expr_value(
     module: &mut Module,
     block: BlockId,
@@ -1857,7 +2036,9 @@ fn lower_semantic_expr_value(
         }
         "count" => {
             let Some(input_obj) = obj.get("input").and_then(Value::as_object) else {
-                return Err("malformed semantic expression `count`: missing input".to_string());
+                return Err(
+                    "malformed semantic expression `count`: missing input".to_string(),
+                );
             };
             if input_obj.get("op").and_then(Value::as_str) != Some("collection") {
                 return Err(
@@ -1868,7 +2049,50 @@ fn lower_semantic_expr_value(
             let reference = input_obj
                 .get("ref")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "malformed semantic expression `count`: collection ref missing".to_string())?;
+                .ok_or_else(|| {
+                    "malformed semantic expression `count`: collection ref missing".to_string()
+                })?;
+            let Some(collection_index) = scan
+                .collections
+                .iter()
+                .position(|collection| collection.name.eq_ignore_ascii_case(reference))
+            else {
+                return Err(format!(
+                    "semantic collection `{reference}` is not resolved for this scan"
+                ));
+            };
+            let lowered = lower_collection_relation(
+                module,
+                block,
+                scan,
+                input,
+                collection_index,
+                visiting,
+            )?;
+            Ok(add_semantic_expr_op(
+                module,
+                block,
+                "std.collection_count",
+                lowered.keys,
+                lowered.attrs,
+                expr_type(false),
+            ))
+        }
+        "sum" | "avg" | "min" | "max" | "count_distinct" => {
+            let Some(input_obj) = obj.get("input").and_then(Value::as_object) else {
+                return Err(format!("malformed semantic expression `{op}`: missing input"));
+            };
+            if input_obj.get("op").and_then(Value::as_str) != Some("collection") {
+                return Err(format!(
+                    "malformed semantic expression `{op}`: input must be a collection expression"
+                ));
+            }
+            let reference = input_obj
+                .get("ref")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    format!("malformed semantic expression `{op}`: collection ref missing")
+                })?;
             let Some(collection_index) = scan
                 .collections
                 .iter()
@@ -1879,110 +2103,86 @@ fn lower_semantic_expr_value(
                 ));
             };
             let collection = &scan.collections[collection_index];
-            if collection.member_columns.is_empty()
-                || collection.member_columns.len() != collection.parent_fields.len()
-            {
+            let field_obj = obj.get("field").and_then(Value::as_object).ok_or_else(|| {
+                format!("malformed semantic expression `{op}`: missing field expression")
+            })?;
+            if field_obj.get("op").and_then(Value::as_str) != Some("field") {
                 return Err(format!(
-                    "semantic collection `{reference}` has malformed join columns"
+                    "malformed semantic expression `{op}`: field must be a `field` expression"
                 ));
             }
-            let hops: Vec<SemanticCollectionHopMap> = if collection.hops.is_empty() {
-                vec![SemanticCollectionHopMap {
-                    collection: collection.name.clone(),
-                    relation: collection.relation.clone(),
-                    member_columns: collection.member_columns.clone(),
-                    parent_fields: collection.parent_fields.clone(),
-                    parent_columns: Vec::new(),
-                }]
-            } else {
-                collection.hops.clone()
-            };
-            let root_parent_fields = hops[0].parent_fields.clone();
-            let mut keys = Vec::with_capacity(root_parent_fields.len());
-            let mut key_scan = scan.clone();
-            key_scan.bypass_field_access = true;
-            for parent_ref in &root_parent_fields {
-                keys.push(lower_semantic_field_value(
-                    module, block, &key_scan, input, parent_ref, visiting,
-                )?);
-            }
-            let mut attrs = BTreeMap::new();
-            put_str(&mut attrs, "relation", &collection.relation);
-            let mut alias = format!("__dendro_coll_{collection_index}");
-            while scan
-                .qualifiers
-                .iter()
-                .any(|qualifier| qualifier.eq_ignore_ascii_case(&alias))
-            {
-                alias.push('_');
-            }
-            put_str(&mut attrs, "alias", &alias);
-            put_len(&mut attrs, "member_len", collection.member_columns.len());
-            for (index, column) in collection.member_columns.iter().enumerate() {
-                put_str(&mut attrs, &format!("member.{index}"), column);
-            }
-            if hops.len() > 1 {
-                put_len(&mut attrs, "hop_len", hops.len());
-                let mut aliases = Vec::with_capacity(hops.len());
-                for (hop_index, hop) in hops.iter().enumerate() {
-                    let mut hop_alias = format!("__dendro_coll_{collection_index}_{hop_index}");
-                    while scan
-                        .qualifiers
-                        .iter()
-                        .any(|qualifier| qualifier.eq_ignore_ascii_case(&hop_alias))
-                        || aliases
-                            .iter()
-                            .any(|existing: &String| existing.eq_ignore_ascii_case(&hop_alias))
-                    {
-                        hop_alias.push('_');
+            let field_ref = field_obj
+                .get("ref")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("malformed semantic expression `{op}`: field ref missing"))?;
+            if let Some((owner, _)) = field_ref.split_once('#') {
+                if let Some(entity_id) = owner.strip_prefix("entity:") {
+                    if format!("entity:{entity_id}") != collection.member_entity {
+                        return Err(format!(
+                            "semantic collection `{reference}` field `{field_ref}` must reference member entity `{}`",
+                            collection.member_entity
+                        ));
                     }
-                    aliases.push(hop_alias.clone());
-                    let base = format!("hop.{hop_index}");
-                    put_str(
-                        &mut attrs,
-                        &format!("{base}.collection"),
-                        &hop.collection,
-                    );
-                    put_str(&mut attrs, &format!("{base}.relation"), &hop.relation);
-                    put_str(&mut attrs, &format!("{base}.alias"), &hop_alias);
-                    put_len(
-                        &mut attrs,
-                        &format!("{base}.member_len"),
-                        hop.member_columns.len(),
-                    );
-                    for (member_index, column) in hop.member_columns.iter().enumerate() {
-                        put_str(
-                            &mut attrs,
-                            &format!("{base}.member.{member_index}"),
-                            column,
-                        );
-                    }
-                    if hop_index > 0 {
-                        put_len(
-                            &mut attrs,
-                            &format!("{base}.parent_len"),
-                            hop.parent_columns.len(),
-                        );
-                        for (parent_index, column) in hop.parent_columns.iter().enumerate() {
-                            put_str(
-                                &mut attrs,
-                                &format!("{base}.parent.{parent_index}"),
-                                column,
-                            );
-                        }
-                    }
+                } else if !owner.starts_with("extension:") {
+                    return Err(format!(
+                        "semantic collection `{reference}` field `{field_ref}` has unsupported owner `{owner}`"
+                    ));
                 }
             }
+            let field_name = field_ref
+                .rsplit_once('#')
+                .map(|(_, field)| field)
+                .unwrap_or(field_ref);
+            let column = collection
+                .columns
+                .iter()
+                .find(|column| {
+                    column.field_id.eq_ignore_ascii_case(field_name)
+                        || column.logical_name.eq_ignore_ascii_case(field_name)
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "semantic collection `{reference}` field `{field_ref}` is not a plain physical member field"
+                    )
+                })?;
+            if column.physical_column.trim().is_empty() {
+                return Err(format!(
+                    "semantic collection `{reference}` field `{field_ref}` has no physical column"
+                ));
+            }
+            let distinct = match obj.get("distinct") {
+                Some(Value::Bool(flag)) => *flag,
+                Some(_) => {
+                    return Err(format!(
+                        "malformed semantic expression `{op}`: distinct must be boolean"
+                    ))
+                }
+                None => false,
+            };
+            let mut lowered = lower_collection_relation(
+                module,
+                block,
+                scan,
+                input,
+                collection_index,
+                visiting,
+            )?;
+            put_str(&mut lowered.attrs, "function", op);
+            put_str(&mut lowered.attrs, "field", &column.physical_column);
+            put_bool(
+                &mut lowered.attrs,
+                "distinct",
+                distinct || op == "count_distinct",
+            );
             Ok(add_semantic_expr_op(
                 module,
                 block,
-                "std.collection_count",
-                keys,
-                attrs,
+                "std.collection_aggregate",
+                lowered.keys,
+                lowered.attrs,
                 expr_type(false),
             ))
         }
-
         "collection" => Err(
             "unsupported semantic expression op `collection`: collection is only valid as count input"
                 .to_string(),
@@ -3283,6 +3483,468 @@ fn apply_projection_masks(module: &mut Module, scans: &[SemanticScanMap]) -> Res
                 application.kind.clone(),
             );
         }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 多对多结果去重与大结果集聚合下推
+// ---------------------------------------------------------------------------
+
+const LARGE_RESULT_ROWS_THRESHOLD: u64 = 1000;
+
+fn value_references_any_alias(
+    module: &Module,
+    value: ValueId,
+    aliases: &BTreeSet<String>,
+    depth: usize,
+) -> bool {
+    if depth > 64 {
+        return true;
+    }
+    let Some(op) = index_value_op(module, value) else {
+        return false;
+    };
+    if op.name == "std.field" {
+        let parts = field_parts(op);
+        return parts
+            .iter()
+            .take(parts.len().saturating_sub(1))
+            .any(|part| aliases.contains(&part.to_ascii_lowercase()));
+    }
+    op.operands
+        .iter()
+        .any(|operand| value_references_any_alias(module, *operand, aliases, depth + 1))
+}
+
+fn collection_join_aliases(module: &Module) -> BTreeSet<String> {
+    let mut aliases = BTreeSet::new();
+    for op in &module.ops {
+        if op.name != "std.scan" {
+            continue;
+        }
+        let Some(join_id) = attr_str(op, "semantic.join_id") else {
+            continue;
+        };
+        if !join_id.starts_with("collection:") {
+            continue;
+        }
+        if let Some(alias) = attr_str(op, "alias") {
+            aliases.insert(alias.to_ascii_lowercase());
+        }
+    }
+    aliases
+}
+
+/// Mark root-only projections over many-to-many collection expansion joins as
+/// deduplicated (`semantic.dedup=true`; emitted as `SELECT DISTINCT`).
+///
+/// When a BO View query filters on collection fields from multiple collections
+/// but projects only root/view fields, the underlying LEFT JOIN fan-out would
+/// otherwise duplicate each root row once per member combination.  Collection
+/// projections keep row-expansion semantics and are never marked distinct.
+pub(crate) fn apply_many_to_many_dedup(module: &mut Module) -> Result<(), String> {
+    let aliases = collection_join_aliases(module);
+    if aliases.is_empty() {
+        return Ok(());
+    }
+    let project_indices: Vec<usize> = module
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| {
+            op.name == "std.project"
+                && !matches!(
+                    op.attrs.get("semantic.dml_projection"),
+                    Some(Attr::Bool(true))
+                )
+                && !attr_bool(op, "wildcard").unwrap_or(false)
+                && op.operands.len() > 1
+        })
+        .map(|(index, _)| index)
+        .collect();
+    for project_index in project_indices {
+        let references_collection = module.ops[project_index]
+            .operands
+            .iter()
+            .skip(1)
+            .any(|operand| value_references_any_alias(module, *operand, &aliases, 0));
+        if references_collection {
+            continue;
+        }
+        let project = &mut module.ops[project_index];
+        put_bool(&mut project.attrs, "semantic.dedup", true);
+        put_str(
+            &mut project.attrs,
+            "semantic.dedup_reason",
+            "many_to_many_root_projection",
+        );
+        put_len(
+            &mut project.attrs,
+            "semantic.dedup_collection_joins",
+            aliases.len(),
+        );
+    }
+    Ok(())
+}
+
+struct AggregatePushdownSpec {
+    result: ValueId,
+    attrs: BTreeMap<String, Attr>,
+    function: String,
+    field: Option<String>,
+    distinct: bool,
+    key_attrs: Vec<(BTreeMap<String, Attr>, Type)>,
+}
+
+fn collect_aggregate_pushdown_spec(
+    module: &Module,
+    op: &Operation,
+) -> Option<AggregatePushdownSpec> {
+    let (function, field, distinct) = if op.name == "std.collection_count" {
+        ("count".to_string(), None, false)
+    } else if op.name == "std.collection_aggregate" {
+        (
+            attr_str(op, "function")?.to_string(),
+            attr_str(op, "field").map(str::to_string),
+            attr_bool(op, "distinct").unwrap_or(false),
+        )
+    } else {
+        return None;
+    };
+    let mut key_attrs = Vec::with_capacity(op.operands.len());
+    for operand in &op.operands {
+        let key_op = index_value_op(module, *operand)?;
+        if key_op.name != "std.field" {
+            return None;
+        }
+        let ty = module.value_type(*operand).clone();
+        key_attrs.push((key_op.attrs.clone(), ty));
+    }
+    Some(AggregatePushdownSpec {
+        result: *op.results.first()?,
+        attrs: op.attrs.clone(),
+        function,
+        field,
+        distinct,
+        key_attrs,
+    })
+}
+
+fn derived_key_field_op(
+    module: &mut Module,
+    block: BlockId,
+    operand: ValueId,
+    derived_alias: &str,
+    key_index: usize,
+) -> Result<ValueId, String> {
+    let mut attrs = BTreeMap::new();
+    put_len(&mut attrs, "part_len", 2);
+    put_str(&mut attrs, "part.0.value", derived_alias);
+    let column = format!("__k{key_index}");
+    put_str(&mut attrs, "part.1.value", &column);
+    put_str(&mut attrs, "name", &column);
+    put_str(&mut attrs, "col_id", "0");
+    Ok(add_semantic_expr_op(
+        module,
+        block,
+        "std.field",
+        vec![operand],
+        attrs,
+        expr_type(false),
+    ))
+}
+
+fn derived_value_field_op(
+    module: &mut Module,
+    block: BlockId,
+    operand: ValueId,
+    derived_alias: &str,
+) -> ValueId {
+    let mut attrs = BTreeMap::new();
+    put_len(&mut attrs, "part_len", 2);
+    put_str(&mut attrs, "part.0.value", derived_alias);
+    put_str(&mut attrs, "part.1.value", "__value");
+    put_str(&mut attrs, "name", "__value");
+    put_str(&mut attrs, "col_id", "0");
+    add_semantic_expr_op(
+        module,
+        block,
+        "std.field",
+        vec![operand],
+        attrs,
+        expr_type(false),
+    )
+}
+
+fn zero_literal_op(module: &mut Module, block: BlockId) -> ValueId {
+    let mut attrs = BTreeMap::new();
+    put_str(&mut attrs, "kind", "int");
+    put_str(&mut attrs, "value", "0");
+    add_semantic_expr_op(module, block, "std.literal", Vec::new(), attrs, expr_type(false))
+}
+
+fn coalesce_zero_op(module: &mut Module, block: BlockId, value: ValueId) -> ValueId {
+    let zero = zero_literal_op(module, block);
+    let mut attrs = BTreeMap::new();
+    put_len(&mut attrs, "name_len", 1);
+    put_str(&mut attrs, "name.0.value", "COALESCE");
+    put_str(&mut attrs, "name", "COALESCE");
+    put_str(&mut attrs, "args_style", "list");
+    put_len(&mut attrs, "args_len", 2);
+    put_str(&mut attrs, "args.0.kind", "expr");
+    put_str(&mut attrs, "args.1.kind", "expr");
+    add_semantic_expr_op(
+        module,
+        block,
+        "std.function",
+        vec![value, zero],
+        attrs,
+        expr_type(false),
+    )
+}
+
+/// Push large-result collection count/aggregate expressions down into grouped
+/// `LEFT JOIN (SELECT ... GROUP BY ...)` derived tables.
+///
+/// Activation is deterministic and conservative:
+/// - only a single semantic root scan with no pre-existing joins is eligible;
+/// - only when the query carries a `std.limit`/`std.offset` pagination clause or
+///   the root scan's usable statistics report at least
+///   [`LARGE_RESULT_ROWS_THRESHOLD`] rows;
+/// - every aggregate key must be a plain root `std.field` expression.
+///
+/// Applied rewrites record `cost.aggregate_pushdown.*` provenance on the root
+/// scan; ineligible shapes keep the correlated scalar subquery unchanged.
+pub(crate) fn apply_large_result_aggregate_pushdown(
+    module: &mut Module,
+    context: Option<&RewriteContext<'_>>,
+) -> Result<(), String> {
+    if module.ops.iter().any(|op| op.name == "std.join") {
+        return Ok(());
+    }
+    let root_scans: Vec<usize> = module
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| {
+            op.name == "std.scan"
+                && attr_str(op, "semantic.object_id").is_some()
+                && attr_str(op, "semantic.join_id").is_none()
+        })
+        .map(|(index, _)| index)
+        .collect();
+    if root_scans.len() != 1 {
+        return Ok(());
+    }
+    let scan_index = root_scans[0];
+    let aggregate_indices: Vec<usize> = module
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| {
+            op.name == "std.collection_count" || op.name == "std.collection_aggregate"
+        })
+        .map(|(index, _)| index)
+        .collect();
+    if aggregate_indices.is_empty() {
+        return Ok(());
+    }
+    let has_pagination = module
+        .ops
+        .iter()
+        .any(|op| op.name == "std.limit");
+    let scan_op = &module.ops[scan_index];
+    let stats_usable = matches!(
+        scan_op.attrs.get("semantic.stats.usable"),
+        Some(Attr::Bool(true))
+    ) && !matches!(
+        scan_op.attrs.get("semantic.stats.stale"),
+        Some(Attr::Bool(true))
+    );
+    let stats_rows = attr_u64(scan_op, "semantic.stats.rows");
+    let table_rows = if let Some(context) = context {
+        if let Some(table) = attr_str(scan_op, "table") {
+            context
+                .meta
+                .stats(&table_name_from_attr(table))
+                .ok()
+                .flatten()
+                .map(|stats| stats.rows)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let observed_rows = if stats_usable { stats_rows } else { None }.or(table_rows);
+    let large_rows = observed_rows.is_some_and(|rows| rows >= LARGE_RESULT_ROWS_THRESHOLD);
+    if !has_pagination && !large_rows {
+        return Ok(());
+    }
+    let mut specs = Vec::with_capacity(aggregate_indices.len());
+    for index in &aggregate_indices {
+        let Some(spec) = collect_aggregate_pushdown_spec(module, &module.ops[*index]) else {
+            return Ok(());
+        };
+        specs.push(spec);
+    }
+    let Some(root_value) = module.ops[scan_index].results.first().copied() else {
+        return Ok(());
+    };
+    let scan_op_id = OpId(scan_index as u32);
+    let Some(block_index) = module
+        .blocks
+        .iter()
+        .position(|block| block.ops.iter().any(|id| *id == scan_op_id))
+    else {
+        return Ok(());
+    };
+    let block = BlockId(block_index as u32);
+    let original_ops_len = module.ops.len();
+    let before_block_len = module.blocks[block_index].ops.len();
+
+    let mut used_aliases: BTreeSet<String> = BTreeSet::new();
+    for op in &module.ops {
+        if let Some(alias) = attr_str(op, "alias") {
+            used_aliases.insert(alias.to_ascii_lowercase());
+        }
+    }
+    let mut current_left = root_value;
+    let mut replacements: BTreeMap<ValueId, ValueId> = BTreeMap::new();
+    for (aggregate_index, spec) in specs.iter().enumerate() {
+        let mut derived_alias = format!("__dendro_agg_{aggregate_index}");
+        while used_aliases.contains(&derived_alias.to_ascii_lowercase()) {
+            derived_alias.push('_');
+        }
+        used_aliases.insert(derived_alias.to_ascii_lowercase());
+        let mut derived_attrs = spec.attrs.clone();
+        put_str(&mut derived_attrs, "function", &spec.function);
+        if let Some(field) = &spec.field {
+            put_str(&mut derived_attrs, "field", field);
+        }
+        put_bool(&mut derived_attrs, "distinct", spec.distinct);
+        put_str(&mut derived_attrs, "derived_alias", &derived_alias);
+        let (_derived_op, derived_results) = module.add_op(
+            block,
+            "std.derived_aggregate",
+            Vec::new(),
+            vec![plan_type()],
+            derived_attrs,
+            Vec::new(),
+        );
+        let derived_value = derived_results[0];
+        let mut condition: Option<ValueId> = None;
+        for (key_index, (key_attrs, key_ty)) in spec.key_attrs.iter().enumerate() {
+            let left_key = add_semantic_expr_op(
+                module,
+                block,
+                "std.field",
+                vec![root_value],
+                key_attrs.clone(),
+                key_ty.clone(),
+            );
+            let right_key = derived_key_field_op(
+                module,
+                block,
+                derived_value,
+                &derived_alias,
+                key_index,
+            )?;
+            let mut compare_attrs = BTreeMap::new();
+            put_str(&mut compare_attrs, "op", "=");
+            let compare = add_semantic_expr_op(
+                module,
+                block,
+                "std.compare",
+                vec![left_key, right_key],
+                compare_attrs,
+                Type::Bool,
+            );
+            condition = Some(match condition {
+                None => compare,
+                Some(previous) => {
+                    let mut logic_attrs = BTreeMap::new();
+                    put_str(&mut logic_attrs, "op", "AND");
+                    add_semantic_expr_op(
+                        module,
+                        block,
+                        "std.logic",
+                        vec![previous, compare],
+                        logic_attrs,
+                        Type::Bool,
+                    )
+                }
+            });
+        }
+        let Some(on) = condition else {
+            return Ok(());
+        };
+        let mut join_attrs = BTreeMap::new();
+        put_str(&mut join_attrs, "kind", "left");
+        let (_join_op, join_results) = module.add_op(
+            block,
+            "std.join",
+            vec![current_left, derived_value, on],
+            vec![plan_type()],
+            join_attrs,
+            Vec::new(),
+        );
+        current_left = join_results[0];
+        let value_field =
+            derived_value_field_op(module, block, current_left, &derived_alias);
+        let replacement = if matches!(
+            spec.function.as_str(),
+            "count" | "count_distinct" | "sum"
+        ) {
+            coalesce_zero_op(module, block, value_field)
+        } else {
+            value_field
+        };
+        replacements.insert(spec.result, replacement);
+    }
+    let new_ops = module.blocks[block_index].ops.split_off(before_block_len);
+    let scan_position = module.blocks[block_index]
+        .ops
+        .iter()
+        .position(|id| *id == scan_op_id)
+        .ok_or_else(|| "aggregate pushdown root scan vanished".to_string())?;
+    let insert_at = scan_position + 1;
+    for (offset, op_id) in new_ops.into_iter().enumerate() {
+        module.blocks[block_index]
+            .ops
+            .insert(insert_at + offset, op_id);
+    }
+    for op_index in 0..original_ops_len {
+        for operand in module.ops[op_index].operands.iter_mut() {
+            if *operand == root_value {
+                *operand = current_left;
+            } else if let Some(replacement) = replacements.get(operand) {
+                *operand = *replacement;
+            }
+        }
+    }
+    let scan = &mut module.ops[scan_index];
+    put_bool(&mut scan.attrs, "cost.aggregate_pushdown", true);
+    put_str(
+        &mut scan.attrs,
+        "cost.aggregate_pushdown_reason",
+        if large_rows {
+            "large_result_grouped_aggregate"
+        } else {
+            "pagination_grouped_aggregate"
+        },
+    );
+    put_len(
+        &mut scan.attrs,
+        "cost.aggregate_pushdown_count",
+        replacements.len(),
+    );
+    if let Some(rows) = observed_rows {
+        scan.attrs.insert(
+            "cost.aggregate_pushdown_rows".to_string(),
+            Attr::Int(rows.min(i64::MAX as u64) as i64),
+        );
     }
     Ok(())
 }
