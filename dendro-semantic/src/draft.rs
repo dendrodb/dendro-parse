@@ -53,13 +53,23 @@ pub struct CommittedAggregateRecord {
     pub members: BTreeMap<String, BTreeMap<String, BTreeMap<String, Json>>>,
 }
 
-#[derive(Debug, Clone)]
-struct AggregateDraft {
-    boundary: DraftTransactionBoundary,
-    root: BTreeMap<String, Json>,
-    members: BTreeMap<String, BTreeMap<String, BTreeMap<String, Json>>>,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct AggregateDraft {
+    pub(crate) boundary: DraftTransactionBoundary,
+    pub(crate) root: BTreeMap<String, Json>,
+    pub(crate) members: BTreeMap<String, BTreeMap<String, BTreeMap<String, Json>>>,
     /// `(entity ref, record key, field id)` written through draft mutations.
-    dirty_fields: BTreeSet<(String, String, String)>,
+    pub(crate) dirty_fields: BTreeSet<(String, String, String)>,
+}
+
+/// Serializable state of a `DraftManager` used by persistent `DraftStore`
+/// implementations.  Contains only draft/committed overlays, never DDL.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct DraftManagerState {
+    pub(crate) snapshot_id: String,
+    pub(crate) committed: Vec<CommittedAggregateRecord>,
+    pub(crate) drafts: BTreeMap<String, AggregateDraft>,
+    pub(crate) next_id: u64,
 }
 
 /// In-memory BO View draft / aggregate transaction coordinator.
@@ -79,6 +89,114 @@ impl DraftManager {
             drafts: BTreeMap::new(),
             next_id: 1,
         }
+    }
+
+    pub(crate) fn export_state(&self) -> DraftManagerState {
+        DraftManagerState {
+            snapshot_id: self.snapshot.snapshot_id.clone(),
+            committed: self.committed.values().cloned().collect(),
+            drafts: self.drafts.clone(),
+            next_id: self.next_id,
+        }
+    }
+
+    pub(crate) fn restore_state(
+        snapshot: SemanticCatalogSnapshot,
+        state: DraftManagerState,
+    ) -> SemanticResult<Self> {
+        if state.snapshot_id != snapshot.snapshot_id {
+            return Err(draft_err(
+                "semantic_draft_store",
+                format!(
+                    "persisted draft state snapshot `{}` does not match snapshot `{}`",
+                    state.snapshot_id, snapshot.snapshot_id
+                ),
+            ));
+        }
+        let mut committed = BTreeMap::new();
+        for record in state.committed {
+            let aggregate_id = bare_aggregate_id(&record.aggregate_id).to_string();
+            if snapshot.aggregate(&aggregate_id).is_none() {
+                return Err(draft_err(
+                    "semantic_draft_store",
+                    format!(
+                        "persisted committed aggregate `{aggregate_id}` does not exist in snapshot"
+                    ),
+                ));
+            }
+            if record.root_record_key.trim().is_empty() {
+                return Err(draft_err(
+                    "semantic_draft_store",
+                    "persisted committed aggregate record key must be non-empty",
+                ));
+            }
+            let key = (aggregate_id.clone(), record.root_record_key.clone());
+            if committed.contains_key(&key) {
+                return Err(draft_err(
+                    "semantic_draft_store",
+                    format!(
+                        "persisted committed aggregate `{aggregate_id}` has duplicate record key `{}`",
+                        record.root_record_key
+                    ),
+                ));
+            }
+            let mut normalized = record;
+            normalized.aggregate_id = aggregate_id;
+            if normalized.snapshot_id.is_empty() {
+                normalized.snapshot_id = snapshot.snapshot_id.clone();
+            }
+            committed.insert(key, normalized);
+        }
+        let mut drafts = BTreeMap::new();
+        let mut max_draft_id = 0u64;
+        for (draft_id, draft) in state.drafts {
+            if draft_id.trim().is_empty() || draft.boundary.draft_id != draft_id {
+                return Err(draft_err(
+                    "semantic_draft_store",
+                    format!("persisted draft `{draft_id}` has inconsistent draft_id"),
+                ));
+            }
+            if snapshot
+                .aggregate(&draft.boundary.aggregate_id)
+                .is_none()
+            {
+                return Err(draft_err(
+                    "semantic_draft_store",
+                    format!(
+                        "persisted draft `{draft_id}` references unknown aggregate `{}`",
+                        draft.boundary.aggregate_id
+                    ),
+                ));
+            }
+            if !draft.boundary.status.is_terminal()
+                && draft.boundary.snapshot_id != snapshot.snapshot_id
+            {
+                return Err(draft_err(
+                    "semantic_draft_store",
+                    format!(
+                        "persisted active draft `{draft_id}` targets snapshot `{}` instead of `{}`",
+                        draft.boundary.snapshot_id, snapshot.snapshot_id
+                    ),
+                ));
+            }
+            if let Some(number) = draft_id
+                .strip_prefix("draft-")
+                .and_then(|rest| rest.parse::<u64>().ok())
+            {
+                max_draft_id = max_draft_id.max(number);
+            }
+            drafts.insert(draft_id, draft);
+        }
+        let next_id = state
+            .next_id
+            .max(1)
+            .max(max_draft_id.saturating_add(1));
+        Ok(Self {
+            snapshot: Arc::new(snapshot),
+            committed,
+            drafts,
+            next_id,
+        })
     }
 
     pub fn snapshot(&self) -> &SemanticCatalogSnapshot {
@@ -537,6 +655,25 @@ impl DraftManager {
             ));
         }
         validate_draft_content(&snapshot, draft, access)?;
+        let current_revision = self
+            .committed
+            .get(&(
+                draft.boundary.aggregate_id.clone(),
+                draft.boundary.root_record_key.clone(),
+            ))
+            .map(|record| record.revision)
+            .unwrap_or(0);
+        if current_revision != draft.boundary.base_revision {
+            return Err(draft_err(
+                "semantic_draft_revision_conflict",
+                format!(
+                    "aggregate `{}` record `{}` base revision {} does not match current committed revision {current_revision}",
+                    draft.boundary.aggregate_id,
+                    draft.boundary.root_record_key,
+                    draft.boundary.base_revision
+                ),
+            ));
+        }
         let record = CommittedAggregateRecord {
             aggregate_id: draft.boundary.aggregate_id.clone(),
             root_record_key: draft.boundary.root_record_key.clone(),
@@ -579,6 +716,22 @@ impl DraftManager {
         }
         draft.boundary.status = DraftStatus::Discarded;
         Ok(())
+    }
+
+    /// Remove terminal (committed/discarded) drafts from the manager while
+    /// preserving committed aggregate records.  Returns the number removed.
+    pub fn prune_terminal_drafts(&mut self) -> usize {
+        let terminal: Vec<String> = self
+            .drafts
+            .iter()
+            .filter(|(_, draft)| draft.boundary.status.is_terminal())
+            .map(|(id, _)| id.clone())
+            .collect();
+        let count = terminal.len();
+        for draft_id in terminal {
+            self.drafts.remove(&draft_id);
+        }
+        count
     }
 
     /// Read a BO View over a draft overlay, enforcing field and row policies.

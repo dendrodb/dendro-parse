@@ -234,7 +234,10 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `DraftManager` 提供 BO View draft 生命周期（Open/Validated/
   Committed/Discarded）、单聚合实例事务边界（root + owned members、成员 join 校验、
   commit 原子替换与 revision、discard 无副作用）及 draft/committed 读写中的字段与行
-  结构化 Binding 写计划扩展为多步 `steps`（`insert|update|delete|upsert|merge`，
+  策略闭合；`FileDraftStore` 提供持久化 DraftStore 文件参考实现（`drafts.json`
+  atomic temp+fsync+rename、`drafts.lock` 跨进程 PID 锁与 stale lock/temp 恢复、
+  store 与 aggregate base revision CAS、终态 prune、snapshot 不匹配 fail-closed 或
+  `DiscardIncompatibleDrafts` 显式放弃旧 draft 并保留 committed）；结构化 Binding 写计划扩展为多步 `steps`（`insert|update|delete|upsert|merge`，
   base/join relation、keys/conflict target/assignments allowlist，编译期规范化/
   fail-closed 校验）；`lower_binding_write_plan(request, output_dialect, context)`
   将 `BindingWriteRequest { target, binding_id?, key, values }` 按 step relation 过滤
@@ -243,7 +246,8 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   PG/SQLite/DuckDB `ON CONFLICT ... DO UPDATE` / MySQL `ON DUPLICATE KEY UPDATE`
   发射；字段 write 策略、write row policy、必需/literal default/标量类型与多表请求
   相关性均在 lowering 阶段 fail-closed，多表 row policy 条件字段不在目标 relation
-  时拒绝生成；多步 plan 需调用方经 `SemanticTransaction` 显式事务执行/回滚；  `SemanticSqlExecutor` 默认事务/savepoint 钩子 + `SemanticTransaction` RAII 显式
+  时拒绝生成；多步 plan 需调用方经 `SemanticTransaction` 显式事务执行/回滚；
+  `SemanticSqlExecutor` 默认事务/savepoint 钩子 + `SemanticTransaction` RAII 显式
   提交/回滚（未提交 Drop 自动回滚、不支持 fail-closed）；`AggregateWriteRuntime`
   提供 Aggregate upsert/delete 原子提交、owned member join 边界校验、字段/行 write
   策略、必填/null 校验、乐观并发 revision CAS、幂等 key+digest 重放/冲突与事务一致

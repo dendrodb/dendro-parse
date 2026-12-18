@@ -922,6 +922,41 @@ load .yaml/.yml/.json (sorted)
   时返回空行/不可见）；view 选择/排除与 aliases 生效；表达式/JSON/join 派生视图
   字段在 draft 读中显式失败关闭。
 
+**持久化 DraftStore（`dendro_semantic::FileDraftStore`）**
+
+- 文件参考实现：目录内 `drafts.json`（`format_version: 1`，含 `store_revision` 与
+  `DraftManagerState { snapshot_id, committed, drafts, next_id }`）作为 draft/
+  committed overlay 持久化 sidecar，旁路不改业务表、不执行 DDL；每次写入使用
+  temp+fsync+rename 原子提交，任何失败保留旧的完整状态。
+- 跨进程锁：`drafts.lock` 以原子 `create_new` 保存持有者 PID；同一进程重入或活跃
+  其他进程持锁时以 `semantic_draft_locked` fail-closed，所有操作（含失败路径）通过
+  RAII 释放锁；残留锁若 PID 对应 `/proc/<pid>` 不存在则在下次获取/打开时显式恢复并
+  在恢复报告中标记 `stale_lock_recovered`。
+- 打开/恢复：`FileDraftStore::open(root, snapshot)` 默认按
+  `DraftStoreRecoveryPolicy::FailOnSnapshotMismatch` 打开；`open_with_policy` /
+  `open_with_report` 支持 `DiscardIncompatibleDrafts`，后者将绑定其他 snapshot 的
+  非终态 draft 标记 `Discarded`、把 store header 重绑到当前 snapshot 并保留 committed
+  记录，返回 `DraftStoreRecoveryReport { policy, snapshot_id, store_revision,
+  active/terminal draft count, committed aggregate count, removed_temp_files,
+  stale_lock_recovered, incompatible_drafts_discarded }`；`recover()` 可在运行时显式
+  重跑恢复。`drafts.json` 缺失/损坏、未知 format_version、重复 committed 记录、
+  draft id/boundary 不一致或 active draft 指向错误 snapshot 均以
+  `semantic_draft_store` fail-closed，不静默丢弃状态；残留 `.drafts.json.tmp-*`
+  临时文件在恢复时清理并计数。
+- revision CAS：每次成功持久化变更递增 `store_revision`；`commit_draft` 重新加载
+  pinned 磁盘状态并校验 draft `base_revision` 与当前 committed aggregate revision
+  相等，被其他写入推进时以 `semantic_draft_revision_conflict` 拒绝且不修改状态；
+  `commit_draft_cas(draft_id, expected_store_revision, expected_base_revision,
+  access)` 额外校验持久化 `store_revision == expected_store_revision`，不匹配返回
+  `semantic_draft_store_conflict`；校验均通过后才执行正常 draft 校验/提交并递增
+  revision。
+- 放弃/清理策略：`discard_draft` 将 Open/Validated draft 持久化为 `Discarded`，
+  committed 不变；终态 draft 不再阻塞同一聚合实例新建 draft；
+  `prune_terminal_drafts()` 显式移除 Committed/Discarded draft 并持久化，保留全部
+  committed aggregate 记录；跨 store handle 的同聚合实例活跃 draft 冲突仍返回
+  `semantic_draft_conflict`。
+- 测试：`dendro-semantic/tests/draft_store.rs`、`spec/draft-store.allium`、`tests/spec_draft_store.rs`。
+
 ### 10.7 写入 / DML 字段与行 Policy 执行
 
 `SemanticDmlExecutor::new(snapshot, dialect)` 在参考内存行集上执行

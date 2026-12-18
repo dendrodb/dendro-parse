@@ -1125,6 +1125,34 @@
     失败 rollback 无 committed 半写入）、`spec/write-plan-lowering.allium`、
     `tests/spec_write_plan_lowering.rs`，并更新 `SEMANTIC-YAML-SPEC.md §7/§10.16`、
     `README.md` 与 IR 设计文档。
+  - 持久化 DraftStore（文件参考、跨进程锁、revision CAS、恢复/冲突/放弃）：
+    IR 新增 `DraftStoreRecoveryPolicy`、`DraftStoreStatus`、
+    `DraftStoreRecoveryReport` 及 `spec/semantic.allium` 规则；
+    `dendro-semantic/src/draft.rs` 增加 `DraftManagerState` 导出/恢复
+    （`export_state`/`restore_state`，校验 snapshot/重复 committed/draft id/未知
+    聚合/active draft snapshot 并恢复 next_id）、`prune_terminal_drafts`，并在
+    `commit_draft` 增加 base revision 与当前 committed revision 的 CAS 校验
+    （`semantic_draft_revision_conflict`）。新增
+    `dendro-semantic/src/draft_store.rs`：`FileDraftStore` 以目录内
+    `drafts.json`（format_version=1，store_revision + DraftManagerState）和
+    `drafts.lock` 持久化；每次 mutation 在 PID 跨进程锁（atomic create_new；
+    `/proc/<pid>` stale 检测与恢复；RAII 释放）下重读磁盘状态、经
+    `DraftManager` 执行、atomic temp+fsync+rename 提交并递增 store_revision；
+    `open`/`open_with_policy`/`open_with_report`/`recover` 支持
+    `FailOnSnapshotMismatch`（`semantic_draft_snapshot_mismatch`）与
+    `DiscardIncompatibleDrafts`（显式标记旧 snapshot 非终态 draft 为 Discarded、
+    重绑 header、保留 committed、返回恢复报告），启动清理残留
+    `.drafts.json.tmp-*` 并报告 `removed_temp_files`/`stale_lock_recovered`/
+    `incompatible_drafts_discarded`；损坏/未知格式/非法状态 fail-closed
+    `semantic_draft_store`；`commit_draft_cas(draft_id, expected_store_revision,
+    expected_base_revision, access)` 校验 store revision
+    （`semantic_draft_store_conflict`）与 aggregate base/current revision
+    （`semantic_draft_revision_conflict`）且冲突不改状态；`discard_draft` 持久化
+    Discarded、`prune_terminal_drafts` 清理终态 draft 保留 committed、跨 handle
+    同聚合活跃 draft 冲突 `semantic_draft_conflict`。新增
+    `dendro-semantic/tests/draft_store.rs`、`spec/draft-store.allium` 与
+    `tests/spec_draft_store.rs`，并更新 `SEMANTIC-YAML-SPEC.md §10.6`、`README.md`
+    与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、

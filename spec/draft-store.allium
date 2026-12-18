@@ -1,0 +1,119 @@
+-- allium: 3
+-- draft-store.allium
+--
+-- Contract for the persistent file-backed DraftStore reference implementation:
+-- cross-process lock, atomic persistence/reopen, revision CAS, recovery policy
+-- and discard/prune strategies.
+
+value DraftStoreRecoveryDecision {
+    kind: fail_on_snapshot_mismatch | discard_incompatible_drafts
+}
+
+entity DraftStoreLockContract {
+    root_non_empty: Boolean
+    lock_file_present_during_op: Boolean
+    lock_held_by_live_process: Boolean
+    stale_lock_recovered: Boolean
+    lock_released_on_error: Boolean
+}
+
+entity DraftStorePersistenceContract {
+    state_file_written_atomically: Boolean
+    temp_file_cleanup: Boolean
+    reopen_restores_drafts: Boolean
+    reopen_restores_committed: Boolean
+    corrupt_state_fails_closed: Boolean
+    unknown_version_fails_closed: Boolean
+}
+
+entity DraftStoreRevisionCasContract {
+    store_revision: Integer
+    expected_store_revision: Integer
+    draft_base_revision: Integer
+    current_committed_revision: Integer
+    accepted: Boolean
+    conflict_code: String?
+    state_unchanged_on_conflict: Boolean
+}
+
+entity DraftStoreRecoveryPolicyContract {
+    persisted_snapshot_id: String
+    requested_snapshot_id: String
+    policy: DraftStoreRecoveryDecision
+    mismatch: Boolean
+    accepted: Boolean
+    incompatible_drafts_discarded: Integer
+    committed_preserved: Boolean
+}
+
+entity DraftStoreDiscardContract {
+    draft_status_before: String
+    discarded: Boolean
+    committed_unchanged: Boolean
+    pruned_terminal_drafts: Integer
+    active_draft_conflict: Boolean
+}
+
+rule LockIsExclusiveAndAlwaysReleased {
+    when: lock: DraftStoreLockContract.created
+    ensures: lock.root_non_empty = true and
+        (lock.lock_held_by_live_process = true or lock.lock_file_present_during_op = false) and
+        (lock.stale_lock_recovered = true or lock.stale_lock_recovered = false) and
+        lock.lock_released_on_error = true
+}
+
+rule PersistenceIsAtomicAndRecoverable {
+    when: persist: DraftStorePersistenceContract.created
+    ensures: persist.state_file_written_atomically = true and
+        (persist.temp_file_cleanup = true or persist.temp_file_cleanup = false) and
+        persist.reopen_restores_drafts = true and
+        persist.reopen_restores_committed = true and
+        persist.corrupt_state_fails_closed = true and
+        persist.unknown_version_fails_closed = true
+}
+
+rule RevisionCasRejectsStaleWriters {
+    when: cas: DraftStoreRevisionCasContract.created
+    ensures: cas.store_revision >= 0 and cas.expected_store_revision >= 0 and
+        cas.draft_base_revision >= 0 and cas.current_committed_revision >= 0 and
+        (cas.accepted = true or cas.accepted = false) and
+        (cas.accepted = true implies
+            cas.store_revision = cas.expected_store_revision and
+            cas.current_committed_revision = cas.draft_base_revision and
+            cas.conflict_code = null and cas.state_unchanged_on_conflict = false) and
+        (cas.accepted = false implies
+            cas.conflict_code != null and cas.state_unchanged_on_conflict = true) and
+        (cas.store_revision != cas.expected_store_revision implies
+            cas.accepted = false and cas.conflict_code = "semantic_draft_store_conflict") and
+        ((cas.store_revision = cas.expected_store_revision and
+          cas.current_committed_revision != cas.draft_base_revision) implies
+            cas.accepted = false and cas.conflict_code = "semantic_draft_revision_conflict")
+}
+
+rule RecoveryPolicyIsExplicitOnSnapshotMismatch {
+    when: recovery: DraftStoreRecoveryPolicyContract.created
+    ensures: recovery.persisted_snapshot_id != "" and
+        recovery.requested_snapshot_id != "" and
+        (recovery.policy = fail_on_snapshot_mismatch or
+         recovery.policy = discard_incompatible_drafts) and
+        (recovery.mismatch = true or recovery.mismatch = false) and
+        (recovery.mismatch = true and
+         recovery.policy = fail_on_snapshot_mismatch implies
+            recovery.accepted = false and recovery.incompatible_drafts_discarded = 0) and
+        (recovery.mismatch = true and
+         recovery.policy = discard_incompatible_drafts implies
+            recovery.accepted = true and recovery.incompatible_drafts_discarded >= 0 and
+            recovery.committed_preserved = true) and
+        (recovery.mismatch = false implies recovery.accepted = true and
+            recovery.incompatible_drafts_discarded = 0 and
+            recovery.committed_preserved = true)
+}
+
+rule DiscardPreservesCommittedAndPruneKeepsCommitted {
+    when: discard: DraftStoreDiscardContract.created
+    ensures: discard.draft_status_before != "" and
+        (discard.discarded = true or discard.discarded = false) and
+        discard.committed_unchanged = true and
+        discard.pruned_terminal_drafts >= 0 and
+        (discard.active_draft_conflict = true or discard.active_draft_conflict = false)
+}

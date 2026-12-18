@@ -18,6 +18,7 @@ pub mod compat;
 pub mod compile;
 pub mod dml;
 pub mod draft;
+pub mod draft_store;
 mod declaration;
 mod error;
 mod expr;
@@ -40,6 +41,7 @@ pub use compat::{
 pub use compile::compile_directory;
 pub use dml::{DmlExecutionResult, SemanticDmlExecutor};
 pub use draft::{CommittedAggregateRecord, DraftManager};
+pub use draft_store::{FileDraftStore, DRAFT_STORE_FORMAT_VERSION, DRAFT_STORE_LOCK_FILE, DRAFT_STORE_STATE_FILE};
 pub use index_hints::{
     resolve_entity_index_hints_from_provider, resolve_entity_index_hints_in_scope_from_provider,
     resolve_index_hints, resolve_index_hints_from_provider, IndexHintProvenance,
@@ -75,7 +77,7 @@ pub use dendro_ir::semantic::{
     AggregateDef, AggregateJoin, AggregateMemberDef, AggregateMutationKind, AggregateWriteReceipt,
     AggregateWriteRequest, BindingDef, BindingFieldDef, BindingScope,
     Cardinality, EntityDef, ExtensionDef, ExtensibleCapabilities, FieldMaskDef, MemberRole,
-    OutboxEvent,
+    DraftStoreRecoveryPolicy, DraftStoreRecoveryReport, DraftStoreStatus, OutboxEvent,
     build_policy_audit_matrix, JsonPathSegment, NativeRlsAttestation, PolicyAuditEntry,
     PolicyAuditMatrix, PolicyDef, PolicyEffect, RecordVersioning, ResolvedCompositeMember,
     ResolvedSemanticColumn, RlsLane, RlsLaneResolution, SemanticAccessContext,
