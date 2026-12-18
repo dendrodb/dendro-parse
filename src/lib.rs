@@ -70,5 +70,5 @@ pub use error::ParseError;
 pub use span::Span;
 pub use trivia::{Comment, CommentKind};
 pub use dendro_ir::channel::Dialect as IrDialect;
-pub use lowering::{parse_to_ssa, ParsedSsa};
+pub use lowering::{parse_oql_to_ssa, parse_to_ssa, ParsedOql, ParsedSsa};
 pub use restore::{parse_ir, E2eStrategy, ParsedIr};

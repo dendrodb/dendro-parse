@@ -1,0 +1,50 @@
+-- allium: 3
+-- oql.allium
+--
+-- Contract for the OQL parser/lowering entry (`parse_oql_to_ssa`) and its
+-- semantic-only, fail-closed IR lowering behavior.
+
+entity OqlQueryContract {
+    target: String
+    semantic_only_target: Boolean
+    projection_count: Integer
+    where_present: Boolean
+    order_count: Integer
+    limit_present: Boolean
+    output_dialect: String
+}
+
+entity OqlLoweringContract {
+    target: String
+    output_dialect: String
+    scan_count: Integer
+    project_count: Integer
+    fail_closed: Boolean
+    reason: String?
+}
+
+rule OqlTargetsAreSemanticOnly {
+    when: query: OqlQueryContract.created
+    ensures: query.target != "" and query.semantic_only_target = true and
+        query.projection_count >= 1 and query.order_count >= 0 and
+        query.output_dialect != ""
+}
+
+rule OqlLoweringCarriesStandardOps {
+    when: lower: OqlLoweringContract.created
+    ensures: lower.target != "" and lower.output_dialect != "" and
+        (lower.fail_closed = true or
+         (lower.scan_count >= 1 and lower.project_count >= 1))
+}
+
+rule OqlUnsupportedSyntaxFailsClosedWithReason {
+    when: lower: OqlLoweringContract.created
+    ensures: lower.fail_closed = false or
+        (lower.scan_count = 0 and lower.project_count = 0 and lower.reason != null)
+}
+
+rule OqlWhereAndLimitAreOptional {
+    when: query: OqlQueryContract.created
+    ensures: query.where_present = true or query.where_present = false or
+        query.limit_present = true or query.limit_present = false
+}

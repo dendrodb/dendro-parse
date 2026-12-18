@@ -179,7 +179,13 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   `resolve_policy_rls_lane` 要求 PG 输出、匹配 dialect、覆盖 policy id 与物理关系，
   其余方言 fail-closed；已 attest 的 PG `native_rls` read/write 行策略跳过语义
   `std.filter` 并在 `std.scan`/DML 节点写入 `pg.rls.*` provenance，`SemanticDmlExecutor`
-  以 `with_native_rls_attestation` 执行同一门禁；`Package`/`ExtensionTable`/`Rule`/`Action` 提供业务对象/扩展包层
+  以 `with_native_rls_attestation` 执行同一门禁；View `select` 支持 `<collection>.*` /
+  `<collection>.<field>` 展开为 `kind: collection` 的 LEFT JOIN 列（多列 join、
+  `as` 前缀/别名、`exclude`、输出名冲突 fail-closed），多个 collection 生成确定性
+  LEFT JOIN 链并可与多个 correlated `count(collection)` 组合成交叉集合查询；
+  `parse_oql_to_ssa` 提供方言中立 OQL 解析/lowering 入口（语义对象/View、表达式、
+  collection 字段、Policy/RLS/脱敏复用、fail-closed 诊断）；`build_policy_audit_matrix`
+  与 `policy-audit` CLI 输出 policy × lane/mask/fail-closed 审计矩阵；`Package`/`ExtensionTable`/`Rule`/`Action` 提供业务对象/扩展包层
   （版本化包清单、逻辑扩展表及 Binding 物理映射、结构化 IR 规则与
   reject/set_field/emit_event 声明式动作、`PackageRuntime` 求值与 meta 发布），
   `DraftManager` 提供 BO View draft 生命周期（Open/Validated/
@@ -195,8 +201,8 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   文件存储（内容寻址不可变快照、写前 journal + 原子 rename 提交点与崩溃恢复、单写者
   锁、append-only 审计、scope 隔离 active/epoch 指针、读取时重算 hash 校验），与
   `dendro-semantic` / `dendro-cli` 共享 CLI（`check`/`show`/`plan`/`diff`/`migrate-plan`/
-  `schema` 与 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/`audit`，无需 DB
-  driver，不接入 `dendro-gateway`）；完整 YAML 格式规范见
+  `policy-audit`/`schema` 与 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/
+  `audit`，无需 DB driver，不接入 `dendro-gateway`）；完整 YAML 格式规范见
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`。
 - `RewriteContext` 通过 `with_semantic` / `with_observability_and_semantic` /
   `with_semantic_provider` 接入语义 provider。lowering 解析表名时**先物理后语义**：
@@ -207,7 +213,9 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   的 `member` 成员访问展开为标准 IR 表达式 op 并在使用前重排以保持 SSA dominance
   （覆盖算术/比较/逻辑/字符串函数/coalesce/cast/json_get/member/嵌套派生引用，
   `std.json_get` 按输出方言发射），View `count/collection` 解析 aggregate member
-  binding/join 并展开为 correlated `std.collection_count`；缺 member binding、非物理
+  binding/join 并展开为 correlated `std.collection_count`；View collection 字段展开
+  生成 `collection:<name>` LEFT JOIN 计划（多列 parent/member join、多 collection
+  chained LEFT JOIN、`exclude` 与输出名冲突 fail-closed）；缺 member binding、非物理
   join 字段或非 root parent 等不支持形态 fail-closed；Binding `joins` 扩展表关系计划
   按查询实际引用懒插入 `std.scan`/`std.join`（left/inner、多 on 条件、共享 join 去重、
   joined column JSON path/派生表达式引用），emitter 生成标准 JOIN；`RewriteContext`
@@ -218,7 +226,9 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   策略在 PG 输出且 `NativeRlsAttestation` 显式覆盖 policy/relation 时下推到数据库原生
   RLS（不生成语义 `std.filter`、记录 `pg.rls.*` provenance；混合语义策略仍生成过滤），
   缺少/不匹配 attestation 或非 PG 方言 fail-closed。上下文解析统一通过
-  方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 调用；
+  方言中立入口 `parse_to_ssa(sql, input_dialect, output_dialect, context)` 与
+  `parse_oql_to_ssa(oql, output_dialect, context)` 调用（OQL 仅语义解析，复用同一
+  postpass）；
   `parse_sqlite_to_ssa_with_context` 及 PG/MySQL/DuckDB 的 dialect context 入口均不
   作为公开 API（内部 lowering 实现不暴露方言命名）。语义元数据不进入
   `MetadataSnapshot.relations`，物理表名优先且同名实体不会隐式覆盖物理表。

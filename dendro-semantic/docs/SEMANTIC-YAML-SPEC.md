@@ -212,7 +212,15 @@ extensible:                        # 可选
 
 - `select` 支持 `*`、`<collection>.*`、`<collection>.<field>`、typed field ref/裸字段名；
   collection 必须存在于 Aggregate 目标；显式字段必须能解析；
-- `exclude` 同路径规则；
+  - `<collection>.*` 展开成员实体的纯物理字段（`kind: collection`，绑定到
+    `collection:<name>` 的 LEFT JOIN 计划）；`as: <prefix>` 时输出名为
+    `<prefix>_<field>`，否则为字段暴露名；
+  - `<collection>.<field>` 选择单个成员字段，`as` 直接设置输出名；
+  - 多个 collection 同时选择时按 collection 名排序生成确定性 LEFT JOIN 链（交叉集合
+    查询行展开），join ON 使用全部 parent/member join 列对；
+  - 展开后输出名（含 root/view/其他 collection）冲突时编译与解析均 fail-closed，
+    需用 `as` 或 `exclude` 解决；
+- `exclude` 同路径规则；支持 `<collection>.<field>` 与 `<collection>.*` 移除展开字段；
 - View 自有 `fields` 必须 `derived`、`writable: false`、无 `binding`；名称不得与目标
   Entity 字段冲突；
 - View 不生成物理 SQL VIEW/物化表；`persistence` 只是查询展开策略提示。
@@ -627,7 +635,15 @@ load .yaml/.yml/.json (sorted)
 - emitter 按目标方言发射 correlated scalar subquery：
   `(SELECT COUNT(*) FROM <member-relation> AS <alias> WHERE <alias>.<member_col> =
   <parent-expr> [AND ...])`，多 join 条件按声明顺序组合；PG/MySQL/SQLite/DuckDB 均
-  使用该标准 SQL 形状，不使用 raw SQL 字符串回放。
+  使用该标准 SQL 形状，不使用 raw SQL 字符串回放；
+- `ResolvedSemanticCollection` 同时解析 `parent_columns`（root 物理 join 列，与
+  `member_columns` 等长对齐）及 `columns`（`ResolvedSemanticCollectionColumn`：
+  `field_id`/`logical_name`/`physical_column`/`type_name`/`nullable`/`sensitive`/
+  `writable`/`extension_id`）；View select 展开的 collection 字段记录
+  `ResolvedSemanticColumn.kind = Collection` 与 `ResolvedColumnJoin { join_id:
+  "collection:<name>", relation, kind: left, on: parent_columns = member_columns }`，
+  lowering 复用通用 join 插入按需生成 `std.join`，多个 collection 产生 chained
+  `LEFT JOIN`，交叉集合查询与多个 `count(collection)` 可同时使用。
 
 ### 10.4 运行时权限与行过滤下推
 
@@ -815,6 +831,56 @@ load .yaml/.yml/.json (sorted)
     `tests/semantic_native_rls.rs`、`dendro-semantic/tests/native_rls.rs` 并扩展
     `spec/masking-rls.allium`。
 
+### 10.11 OQL 解析/lowering 入口
+
+- `dendro_parse::parse_oql_to_ssa(oql, output_dialect, context: Option<&RewriteContext>) ->
+  Result<ParsedOql, String>` 是方言中立的 OQL 入口；`ParsedOql { module, root,
+  output_dialect }` 提供 `emit_sql()`/`emit_exact_sql()`；
+- OQL 语法（大小写不敏感关键字，可选尾部分号）：
+
+```text
+SELECT [DISTINCT] (* | <expr> [AS <alias>], ...)
+FROM <semantic-object> [AS <alias>]
+[WHERE <bool-expr>]
+[ORDER BY <expr> [ASC|DESC], ...]
+[LIMIT <int> [OFFSET <int>]]
+```
+
+  - 表达式支持字段路径（`field`、`alias.field`、或 view collection `lines.qty` 映射到
+    展开列的 `field_id`）、整数/浮点/单引号字符串/TRUE/FALSE/NULL、比较
+    `= <> != < <= > >=`、`AND/OR/NOT`、`+ - * / %`、一元负号、`IS [NOT] NULL`、
+    `[NOT] IN (...)`、`[NOT] BETWEEN ... AND ...` 与括号；函数调用、子查询等不支持
+    构造显式 fail-closed；WHERE 与逻辑运算要求布尔表达式，非字段投影表达式必须带
+    `AS` alias，重复输出名报错；
+  - FROM 目标必须是 `SemanticProvider` 中可解析的 Entity 或 View（**不回退物理
+    metadata**；无 `SemanticProvider`、未知对象、`inherit` 直接解析等 fail-closed）；
+    默认 alias 为对象名最后一段小写/清洗（`sales.order.form` → `form`），`AS` 可覆盖；
+  - OQL 直接 lowering 到标准 IR SSA：`std.scan`（带语义属性）、`std.field`/字面量/
+    `std.compare`/`std.logic`/`std.not`/`std.arith`/`std.is_null`/`std.in_list`/
+    `std.between`、`std.filter`、`std.project`、`std.distinct`、`std.sort`、
+    `std.limit`，随后复用同一 `apply_semantic_field_maps`（字段映射/派生展开/集合
+    count/join 展开/Policy/RLS/脱敏）与 cost-aware pass；不存在 raw SQL 字符串回放；
+  - 支持 View 的 collection 展开字段与 derived `count` 字段、Policy 行/字段过滤、
+    masking 与 native RLS attestation 语义；不支持构造/语法错误带 byte offset 与
+    原因 fail-closed。
+
+### 10.12 Policy 审计矩阵
+
+- `build_policy_audit_matrix(snapshot, dialect, attestation)` 返回
+  `PolicyAuditMatrix { snapshot_id, dialect, entries, semantic_filter_count,
+  native_rls_count, fail_closed_count, masked_count, row_condition_count,
+  field_policy_count, lanes }`；每个 `PolicyAuditEntry` 记录 `policy_id`、`resource`、
+  `effect`、`actions`、`roles`、`fields`、`has_condition`、`mask_kind`、
+  `requested_lane`、`effective_lane`、`attested`、`fail_closed`、`reason`、`provenance`；
+- native_rls 条目先按目标 dialect 能力与显式 attestation（含绑定物理关系）解析；
+  缺少 attestation、dialect 不匹配、policy/relation 未覆盖、非 PG 方言或无物理绑定时
+  记录 `effective_lane = null`、`fail_closed = true` 与 reason，不静默降级为
+  `semantic_filter`；`semantic_filter` 条目正常计数；mask/condition/field policy 与
+  lanes 能力矩阵随结果输出；
+- CLI：`dendro-semantic policy-audit <dir> [--scope S] [--dialect ...]
+  [--attest-policy ID]... [--attest-relation R]... [--json]` 输出矩阵；存在
+  fail-closed 条目时仍可输出 JSON/文本但进程非零退出（CI 门禁）。
+
 ## 11. CLI
 
 `dendro-semantic` binary 与独立 `dendro-cli` binary 共享同一无数据库驱动实现：
@@ -826,6 +892,8 @@ dendro-semantic plan <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
                          [--activate] [--epoch N] [--activated-at TS] [--with-schema]
 dendro-semantic diff <previous-dir> <next-dir> [--scope S] [--json]
 dendro-semantic migrate-plan <previous-dir> <next-dir> [--scope S] [--json]
+dendro-semantic policy-audit <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
+                               [--attest-policy ID]... [--attest-relation R]... [--json]
 dendro-semantic schema [--json]
 
 dendro-cli sync <dir> --store <dir> [--scope S] [--activate]
@@ -847,6 +915,9 @@ dendro-cli audit --store <dir> [--scope S] [--json]
   存在 breaking change 时仍打印报告但进程以非零退出，便于 CI 门禁；不连接数据库；
 - `migrate-plan`：输出 `MigrationPlan`（兼容变更无步骤；breaking 生成显式
   migration/upcast 步骤）；不执行任何 DDL/DML；
+- `policy-audit`：编译目录并输出 `PolicyAuditMatrix`（§10.12）；可用
+  `--attest-policy`/`--attest-relation` 提供 native RLS 显式 attestation；存在
+  fail-closed 条目时仍打印结果但进程非零退出；不连接数据库；
 - `schema`：输出 meta schema DDL；
 - `sync`：编译目录并经 `SemanticStorageAdapter` 事务化发布，`--activate` 时同时激活
   （幂等/兼容性门禁/epoch 规则见 §10.5）；`--store` 可用 `DENDRO_SEMANTIC_STORE`；
@@ -861,13 +932,12 @@ dendro-cli audit --store <dir> [--scope S] [--json]
 
 ## 12. 后续规范扩展项
 
-- View `count/collection` 的 join 后多列集合展开/交叉集合查询（当前支持 aggregate
-  root-parent correlated `COUNT(*)`）；
 - 复合类型（多列/多表物理展开、嵌套 struct 成员）、复杂 JSON key 路径、扩展表 join
   的多跳/聚合关系计划（当前支持从 base relation 发出的单层 left/inner join，多条件、
-  共享 join 去重与 joined column JSON 路径）；
-- policy 审计矩阵与数据库侧原生 RLS 部署投影/DDL（显式 attestation 门禁、PG
-  SELECT/DML 下推与执行器校验已实现）；
+  共享 join 去重与 joined column JSON 路径；View collection 字段 LEFT JOIN 展开与
+  交叉集合查询已按 §10.3 实现）；
+- 数据库侧原生 RLS 部署投影/DDL（显式 attestation 门禁、PG SELECT/DML 下推、执行器
+  校验与 policy 审计矩阵已按 §10.10/§10.12 实现）；
 - 以 `IndexHintProvenance` 驱动的代价/优化器索引选择与下推；
 - 语义快照 breaking-change 的显式 upcast/migration 执行器（计划生成与诊断已实现）；
 - 数据库元数据表适配层（由应用通过 `SemanticSqlExecutor` 对接具体连接/事务；当前

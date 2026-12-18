@@ -796,6 +796,24 @@
     执行器通过后仍保留语义条件求值。新增 `tests/semantic_native_rls.rs`、
     `dendro-semantic/tests/native_rls.rs` 并扩展 `spec/masking-rls.allium` 与 IR
     `spec/semantic.allium`/`tests/semantic_contract.rs`。
+  - View collection 展开/交叉集合查询与 OQL/policy audit：
+    `ResolvedSemanticCollection` 增加 `parent_columns` 与
+    `columns: ResolvedSemanticCollectionColumn[]`（纯物理成员字段、sensitive/writable/
+    extension provenance）；`ResolvedColumnKind` 增加 `Collection`；View select
+    `<collection>.*` / `<collection>.<field>` 在 aggregate 目标展开为带
+    `ResolvedColumnJoin { join_id: "collection:<name>", relation, kind: left, on }`
+    的列（`as` 在 wildcard 上作 `<alias>_<field>` 前缀、在单字段上作输出名；
+    `exclude` 移除展开字段；输出名冲突编译/解析均 fail-closed）；多 collection
+    生成确定性 LEFT JOIN 链，支持交叉集合查询与多 correlated `count`；
+    `parse_oql_to_ssa` 新增方言中立 OQL 入口（`ParsedOql`），语义-only 目标
+    （不回退物理 metadata）、标准 SSA 表达式/投影/过滤/排序/limit、复用字段映射/
+    Policy/RLS/脱敏 postpass，函数/子查询等不支持构造与语法错误 fail-closed；
+    `build_policy_audit_matrix`/`PolicyAuditMatrix`/`PolicyAuditEntry` 输出 policy ×
+    semantic_filter/native_rls/mask/condition/field/fail_closed 审计矩阵，新增 CLI
+    `policy-audit`（`--attest-policy`/`--attest-relation`，fail-closed 条目非零退出）。
+    新增 `tests/view_collection_expansion.rs`、`tests/oql_lowering.rs`、
+    `dendro-semantic/tests/policy_audit.rs`、`spec/view-collection.allium`、
+    `spec/oql.allium`、`spec/policy-audit.allium` 及对应 spec tests。
   - BO View draft / 聚合实例事务：`dendro-semantic/src/draft.rs` 提供
     `DraftManager` 与 `CommittedAggregateRecord`：`begin_aggregate_draft` 固定单
     聚合实例（aggregate/root key/snapshot/revision/member_entities）并拒绝同实例并发
@@ -838,8 +856,9 @@
     context）；聚合 root/view 与集合计数路径不受影响。
   - 共享 CLI：`dendro-semantic` binary 与新增 `dendro-cli` workspace crate 共享
     `dendro_semantic::cli::run`，在既有 `check`/`show`/`plan`/`diff`/`migrate-plan`/
-    `schema` 外增加 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/`audit`；
-    `--store` 默认回退 `DENDRO_SEMANTIC_STORE`；`load` 输出 active 快照文档。
+    `schema` 外增加 `sync`/`active`/`load`/`activate`/`scopes`/`snapshots`/`audit` 与
+    `policy-audit`；`--store` 默认回退 `DENDRO_SEMANTIC_STORE`；`load` 输出 active
+    快照文档。
 - `dendro-parse` 集成：`RewriteContext` 增加可选 `semantic`（`with_semantic` /
   `with_observability_and_semantic` / `with_semantic_provider`）；公开入口为方言中立的
   `dendro_parse::parse_to_ssa(sql, input_dialect, output_dialect, context: Option<&RewriteContext>)`
@@ -877,12 +896,17 @@
   fail-closed）、`dendro-semantic/tests/masking.rs`（值脱敏/运行时 provenance/draft
   与 committed BO View 脱敏隔离）、`tests/semantic_native_rls.rs`（PG attestation
   SELECT/DML 下推、语义过滤器混合、无/错/空 attestation 与非 PG 方言 fail-closed）、
-  `dendro-semantic/tests/native_rls.rs`（执行器 attestation 门禁与语义防御性求值）；`tests/semantic_storage_e2e.rs`（声明目录 →
+  `dendro-semantic/tests/native_rls.rs`（执行器 attestation 门禁与语义防御性求值）；
+  `tests/view_collection_expansion.rs`（collection 展开、多列 join、chained LEFT JOIN、
+  count/交叉集合与冲突 fail-closed）、`tests/oql_lowering.rs`（OQL 语法/SSA lowering、
+  collection/Policy 复用与错误诊断）、`dendro-semantic/tests/policy_audit.rs`（审计矩阵
+  API/CLI 门禁）；`tests/semantic_storage_e2e.rs`（声明目录 →
   storage active provider → `parse_to_ssa` 映射、无激活发布保持旧 active、兼容升级
   切换、历史快照、scope 隔离、重开恢复）。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
-  `diff`/`migrate-plan`/`schema` + 存储工作流命令，测试 `dendro-semantic/tests/cli.rs`、
+  `diff`/`migrate-plan`/`policy-audit`/`schema` + 存储工作流命令，测试
+  `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
   `dendro-cli/tests/cli.rs`）与完整 YAML 格式规范
   `dendro-semantic/docs/SEMANTIC-YAML-SPEC.md`（含 §10.5 文件存储事务协议、§10.10
-  字段脱敏/RLS 车道矩阵与 §11 CLI）；
+  字段脱敏/RLS 车道矩阵、§10.11 OQL、§10.12 policy 审计矩阵与 §11 CLI）；
   ID/字段名上限收敛为 128 与 meta schema `VARCHAR(128)` 对齐。

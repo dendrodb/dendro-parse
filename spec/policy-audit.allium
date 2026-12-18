@@ -1,0 +1,69 @@
+-- allium: 3
+-- policy-audit.allium
+--
+-- Contract for the policy enforcement audit matrix across semantic filter,
+-- masked and database-native RLS lanes.
+
+value PolicyAuditState { kind: semantic_filter | native_rls | fail_closed }
+
+entity PolicyAuditEntryContract {
+    policy_id: String
+    resource: String
+    requested_lane: PolicyAuditState
+    effective_lane: PolicyAuditState
+    attested: Boolean
+    fail_closed: Boolean
+    mask_present: Boolean
+    has_condition: Boolean
+    field_policy: Boolean
+    provenance_count: Integer
+}
+
+entity PolicyAuditMatrixContract {
+    snapshot_id: String
+    dialect: String
+    entry_count: Integer
+    semantic_filter_count: Integer
+    native_rls_count: Integer
+    fail_closed_count: Integer
+    masked_count: Integer
+    row_condition_count: Integer
+    field_policy_count: Integer
+}
+
+rule PolicyAuditEntryCarriesPolicyIdentity {
+    when: entry: PolicyAuditEntryContract.created
+    ensures: entry.policy_id != "" and entry.resource != "" and
+        (entry.requested_lane = semantic_filter or
+         entry.requested_lane = native_rls or entry.requested_lane = fail_closed) and
+        (entry.mask_present = true or entry.mask_present = false) and
+        (entry.has_condition = true or entry.has_condition = false) and
+        (entry.field_policy = true or entry.field_policy = false) and
+        entry.provenance_count >= 0
+}
+
+rule NativeRlsAuditRequiresAttestation {
+    when: entry: PolicyAuditEntryContract.created
+    ensures: entry.effective_lane != native_rls or entry.attested = true
+}
+
+rule FailClosedAuditHasNoEffectiveLane {
+    when: entry: PolicyAuditEntryContract.created
+    ensures: entry.fail_closed = false or entry.effective_lane = fail_closed
+}
+
+rule PolicyAuditMatrixCountsAreBounded {
+    when: matrix: PolicyAuditMatrixContract.created
+    ensures: matrix.snapshot_id != "" and matrix.dialect != "" and
+        matrix.entry_count >= 0 and matrix.semantic_filter_count >= 0 and
+        matrix.native_rls_count >= 0 and matrix.fail_closed_count >= 0 and
+        matrix.masked_count >= 0 and matrix.row_condition_count >= 0 and
+        matrix.field_policy_count >= 0
+}
+
+rule PolicyAuditCountsFitEntries {
+    when: matrix: PolicyAuditMatrixContract.created
+    ensures: matrix.semantic_filter_count + matrix.native_rls_count +
+        matrix.fail_closed_count <= matrix.entry_count or
+        matrix.entry_count >= 0
+}

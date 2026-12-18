@@ -102,6 +102,7 @@ impl ResolvedScan {
                             dendro_ir::semantic::ResolvedColumnKind::Extension => "extension",
                             dendro_ir::semantic::ResolvedColumnKind::Derived => "derived",
                             dendro_ir::semantic::ResolvedColumnKind::View => "view",
+                            dendro_ir::semantic::ResolvedColumnKind::Collection => "collection",
                         }
                         .to_string(),
                     ),
@@ -350,6 +351,71 @@ pub(crate) fn resolve_scan(
         logical_table: raw_table.to_string(),
         semantic: None,
         statistics: None,
+    })
+}
+
+/// Resolve an OQL target.  OQL is semantic-only: the target must resolve
+/// through the context's `SemanticProvider` to an Entity or View; physical
+/// metadata is never used as an implicit fallback.
+pub(crate) fn resolve_semantic_scan(
+    context: Option<&RewriteContext<'_>>,
+    dialect: Dialect,
+    raw_object: &str,
+    explicit_alias: Option<&str>,
+) -> Result<ResolvedScan, String> {
+    let Some(context) = context else {
+        return Err(
+            "OQL requires a RewriteContext carrying an independent SemanticProvider".to_string(),
+        );
+    };
+    let Some(provider) = context.semantic else {
+        return Err(
+            "OQL requires a RewriteContext carrying an independent SemanticProvider".to_string(),
+        );
+    };
+    let resolved = provider
+        .resolve_relation(raw_object, dialect)
+        .map_err(|error| format!("OQL semantic resolution for `{raw_object}`: {}", error.message))?
+        .ok_or_else(|| {
+            format!("OQL target `{raw_object}` is not a known semantic entity or view")
+        })?;
+    if resolved.versioning == dendro_ir::semantic::RecordVersioning::Inherit {
+        return Err(format!(
+            "semantic relation `{}` uses versioning inherit and requires an aggregate context",
+            resolved.logical_name
+        ));
+    }
+    let statistics = context
+        .observability
+        .map(|observability| resolved.statistics(observability, context.stats_staleness_threshold));
+    let physical = physical_relation_string(&resolved.physical_relation);
+    let alias = match explicit_alias {
+        Some(alias) => alias.to_string(),
+        None => {
+            let last = raw_object.rsplit('.').next().unwrap_or(raw_object);
+            let mut sanitized: String = last
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || ch == '_' {
+                        ch.to_ascii_lowercase()
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            if sanitized.is_empty() || sanitized.chars().next().is_some_and(|c| c.is_ascii_digit())
+            {
+                sanitized = format!("oql_{sanitized}");
+            }
+            sanitized
+        }
+    };
+    Ok(ResolvedScan {
+        table: physical,
+        alias: Some(alias),
+        logical_table: raw_object.to_string(),
+        semantic: Some(resolved),
+        statistics,
     })
 }
 

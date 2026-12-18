@@ -2553,45 +2553,109 @@ fn validate_views(snapshot: &SemanticCatalogSnapshot, sources: &BTreeMap<String,
                 }
             }
         }
-        let collections: BTreeSet<String> = if target_kind == "aggregate" {
-            snapshot
-                .aggregates
-                .get(target_id)
-                .map(|aggregate| {
-                    aggregate
-                        .members
-                        .iter()
-                        .filter_map(|member| member.collection.clone())
-                        .chain(
-                            snapshot
-                                .extensions
-                                .values()
-                                .filter(|ext| ext.target == format!("aggregate:{target_id}"))
-                                .flat_map(|ext| ext.members.iter().filter_map(|m| m.collection.clone())),
-                        )
-                        .collect()
-                })
-                .unwrap_or_default()
+        let collections: BTreeMap<String, String> = if target_kind == "aggregate" {
+            let mut out = BTreeMap::new();
+            if let Some(aggregate) = snapshot.aggregates.get(target_id) {
+                for member in &aggregate.members {
+                    if let Some(collection) = &member.collection {
+                        let entity_id = member
+                            .entity
+                            .strip_prefix("entity:")
+                            .unwrap_or(&member.entity)
+                            .to_string();
+                        out.insert(collection.clone(), entity_id);
+                    }
+                }
+            }
+            for extension in snapshot.extensions.values() {
+                if extension.target != format!("aggregate:{target_id}") {
+                    continue;
+                }
+                for member in &extension.members {
+                    if let Some(collection) = &member.collection {
+                        let entity_id = member
+                            .entity
+                            .strip_prefix("entity:")
+                            .unwrap_or(&member.entity)
+                            .to_string();
+                        out.entry(collection.clone()).or_insert(entity_id);
+                    }
+                }
+            }
+            out
         } else {
-            BTreeSet::new()
+            BTreeMap::new()
+        };
+        let collection_member = |collection: &str| -> Option<&String> {
+            collections
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(collection))
+                .map(|(_, entity)| entity)
+        };
+        let collection_field_excluded = |collection: &str, field: &SemanticFieldDef| -> bool {
+            view.exclude.iter().any(|excluded| {
+                let trimmed = excluded.trim();
+                if trimmed == "*" {
+                    return false;
+                }
+                if let Some((excluded_collection, excluded_field)) = trimmed.split_once('.') {
+                    if excluded_collection.eq_ignore_ascii_case(collection) {
+                        return excluded_field == "*"
+                            || field.names().any(|name| {
+                                name.eq_ignore_ascii_case(excluded_field)
+                            });
+                    }
+                }
+                let qualified = format!("{}.{}", collection, field.id);
+                trimmed.eq_ignore_ascii_case(&qualified)
+            })
         };
         let validate_path = |path: &str| -> SemanticResult<()> {
             if path == "*" {
                 return Ok(());
             }
             if let Some(collection) = path.strip_suffix(".*") {
-                if !collections.contains(collection) {
+                let Some(member_id) = collection_member(collection) else {
                     return Err(err(
                         &source,
                         "semantic_view",
                         format!("view `{view_id}` selects unknown collection `{collection}`"),
                     ));
+                };
+                if !snapshot.entities.contains_key(member_id) {
+                    return Err(err(
+                        &source,
+                        "semantic_view",
+                        format!(
+                            "view `{view_id}` collection `{collection}` member entity `{member_id}` does not exist"
+                        ),
+                    ));
                 }
                 return Ok(());
             }
             if let Some((collection, field)) = path.split_once('.') {
-                if !collection.is_empty() && collections.contains(collection) && !field.is_empty() {
-                    return Ok(());
+                if !collection.contains(':') {
+                    if let Some(member_id) = collection_member(collection) {
+                        if field.is_empty() {
+                            return Err(err(
+                                &source,
+                                "semantic_view",
+                                format!(
+                                    "view `{view_id}` collection path `{path}` has an empty field"
+                                ),
+                            ));
+                        }
+                        if !field_exists_on_entity(snapshot, member_id, field) {
+                            return Err(err(
+                                &source,
+                                "semantic_view",
+                                format!(
+                                    "view `{view_id}` selects unknown field `{field}` on collection `{collection}`"
+                                ),
+                            ));
+                        }
+                        return Ok(());
+                    }
                 }
             }
             if path.starts_with("entity:") || path.starts_with("extension:") || path.starts_with("view:") {
@@ -2627,6 +2691,109 @@ fn validate_views(snapshot: &SemanticCatalogSnapshot, sources: &BTreeMap<String,
         }
         for path in &view.exclude {
             validate_path(path)?;
+        }
+        if target_kind == "aggregate" {
+            let mut used_names: BTreeSet<String> = target_fields.keys().cloned().collect();
+            for select_item in &view.select {
+                let path = select_item.path.as_str();
+                let Some((collection, field_part)) = path.split_once('.') else {
+                    if let Some(alias) = &select_item.alias {
+                        used_names.insert(alias.to_ascii_lowercase());
+                    }
+                    continue;
+                };
+                if collection.contains(':') {
+                    if let Some(alias) = &select_item.alias {
+                        used_names.insert(alias.to_ascii_lowercase());
+                    }
+                    continue;
+                }
+                let Some(member_id) = collection_member(collection) else {
+                    if let Some(alias) = &select_item.alias {
+                        used_names.insert(alias.to_ascii_lowercase());
+                    }
+                    continue;
+                };
+                let mut expanded = Vec::new();
+                if field_part == "*" {
+                    for (field, _) in snapshot.entity_fields(member_id) {
+                        if field.derived.is_some()
+                            || collection_field_excluded(collection, field)
+                        {
+                            continue;
+                        }
+                        let logical_name = match &select_item.alias {
+                            Some(prefix) => format!("{prefix}_{}", field.exposed_name()),
+                            None => field.exposed_name().to_string(),
+                        };
+                        expanded.push((
+                            format!("{}.{}", collection, field.id),
+                            logical_name,
+                        ));
+                    }
+                } else {
+                    let (field, _) = snapshot
+                        .entity_fields(member_id)
+                        .into_iter()
+                        .find(|(field, _)| {
+                            field.names().any(|name| name.eq_ignore_ascii_case(field_part))
+                        })
+                        .ok_or_else(|| {
+                            err(
+                                &source,
+                                "semantic_view",
+                                format!(
+                                    "view `{view_id}` selects unknown field `{field_part}` on collection `{collection}`"
+                                ),
+                            )
+                        })?;
+                    if !collection_field_excluded(collection, field) {
+                        let logical_name = select_item
+                            .alias
+                            .clone()
+                            .unwrap_or_else(|| field.exposed_name().to_string());
+                        expanded.push((
+                            format!("{}.{}", collection, field.id),
+                            logical_name,
+                        ));
+                    }
+                }
+                for (field_id, logical_name) in expanded {
+                    let mut own = BTreeSet::new();
+                    for name in std::iter::once(field_id.as_str())
+                        .chain(std::iter::once(logical_name.as_str()))
+                    {
+                        let lower = name.to_ascii_lowercase();
+                        if !own.insert(lower.clone()) {
+                            continue;
+                        }
+                        if !used_names.insert(lower) {
+                            return Err(err(
+                                &source,
+                                "semantic_view",
+                                format!(
+                                    "view `{view_id}` expanded column name `{name}` collides; use an explicit `as` alias or `exclude`"
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+            for field in &view.fields {
+                for name in field.names() {
+                    if used_names.contains(&name.to_ascii_lowercase())
+                        && !target_fields.contains_key(&name.to_ascii_lowercase())
+                    {
+                        return Err(err(
+                            &source,
+                            "semantic_view",
+                            format!(
+                                "view `{view_id}` expanded column name `{name}` collides; use an explicit `as` alias or `exclude`"
+                            ),
+                        ));
+                    }
+                }
+            }
         }
     }
     Ok(())

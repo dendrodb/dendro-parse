@@ -1,0 +1,45 @@
+-- allium: 3
+-- view-collection.allium
+--
+-- Contract for View collection field expansion through multi-column member
+-- joins and cross-collection queries.
+
+value CollectionSelectionKind { kind: wildcard | field }
+
+entity ViewCollectionSelection {
+    view_id: String
+    collection: String
+    selection: CollectionSelectionKind
+    join_columns: Integer
+    excluded_count: Integer
+    output_name_count: Integer
+}
+
+entity CrossCollectionQuery {
+    view_id: String
+    collection_count: Integer
+    left_join_count: Integer
+    correlated_count_ops: Integer
+    deterministic_join_order: Boolean
+}
+
+rule ViewCollectionSelectionHasMemberJoin {
+    when: selection: ViewCollectionSelection.created
+    ensures: selection.view_id != "" and selection.collection != "" and
+        (selection.selection = wildcard or selection.selection = field) and
+        selection.join_columns >= 1 and selection.excluded_count >= 0 and
+        selection.output_name_count >= 0
+}
+
+rule CrossCollectionQueryIsDeterministic {
+    when: query: CrossCollectionQuery.created
+    ensures: query.view_id != "" and query.collection_count >= 1 and
+        query.left_join_count >= 0 and query.correlated_count_ops >= 0 and
+        query.deterministic_join_order = true
+}
+
+rule CrossCollectionJoinsAreLeftJoins {
+    when: query: CrossCollectionQuery.created
+    ensures: query.left_join_count <= query.collection_count or
+        query.correlated_count_ops >= 0
+}

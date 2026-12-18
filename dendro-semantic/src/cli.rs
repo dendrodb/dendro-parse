@@ -9,8 +9,9 @@ use std::path::PathBuf;
 
 use dendro_ir::channel::Dialect;
 use crate::{
-    build_migration_plan, build_publish_plan, check_snapshot_compatibility, compile_directory,
-    ensure_schema_statements, ChangeSeverity, SemanticError, SemanticStorageAdapter,
+    build_migration_plan, build_policy_audit_matrix, build_publish_plan,
+    check_snapshot_compatibility, compile_directory, ensure_schema_statements, ChangeSeverity,
+    NativeRlsAttestation, SemanticError, SemanticStorageAdapter,
 };
 
 fn usage(program: &str) -> String {
@@ -22,6 +23,8 @@ fn usage(program: &str) -> String {
                  [--activate] [--epoch N] [--activated-at TS] [--with-schema]
   {program} diff <previous-dir> <next-dir> [--scope S] [--json]
   {program} migrate-plan <previous-dir> <next-dir> [--scope S] [--json]
+  {program} policy-audit <dir> [--scope S] [--dialect pg|mysql|sqlite|duckdb]
+                 [--attest-policy ID]... [--attest-relation R]... [--json]
   {program} sync <dir> --store <dir> [--scope S] [--activate]
                  [--activated-at TS] [--json]
   {program} active --store <dir> [--scope S] [--json]
@@ -49,6 +52,8 @@ struct Options {
     json: bool,
     with_schema: bool,
     store: Option<PathBuf>,
+    attest_policies: Vec<String>,
+    attest_relations: Vec<String>,
 }
 
 impl Default for Options {
@@ -65,6 +70,8 @@ impl Default for Options {
             json: false,
             with_schema: false,
             store: None,
+            attest_policies: Vec::new(),
+            attest_relations: Vec::new(),
         }
     }
 }
@@ -134,6 +141,22 @@ fn parse_options(program: &str, args: &[String]) -> Result<Options, String> {
                     .get(index)
                     .ok_or_else(|| "--activated-at needs a value".to_string())?
                     .clone();
+            }
+            "--attest-policy" => {
+                index += 1;
+                options.attest_policies.push(
+                    args.get(index)
+                        .ok_or_else(|| "--attest-policy needs a value".to_string())?
+                        .clone(),
+                );
+            }
+            "--attest-relation" => {
+                index += 1;
+                options.attest_relations.push(
+                    args.get(index)
+                        .ok_or_else(|| "--attest-relation needs a value".to_string())?
+                        .clone(),
+                );
             }
             "help" | "-h" | "--help" => return Err(usage(program)),
             other if other.starts_with('-') => {
@@ -411,6 +434,67 @@ pub fn run(program: &str, args: &[String]) -> Result<(), String> {
                         step.kind, step.object, step.code, step.requires_upcast, step.description
                     );
                 }
+            }
+            Ok(())
+        }
+        "policy-audit" => {
+            let snapshot = compile(program, &options)?;
+            let attestation = if options.attest_policies.is_empty() {
+                if !options.attest_relations.is_empty() {
+                    return Err(
+                        "--attest-relation requires at least one --attest-policy".to_string(),
+                    );
+                }
+                None
+            } else {
+                Some(
+                    NativeRlsAttestation::new(options.dialect, options.attest_policies.clone())
+                        .with_relations(options.attest_relations.clone()),
+                )
+            };
+            let matrix = build_policy_audit_matrix(
+                &snapshot,
+                options.dialect,
+                attestation.as_ref(),
+            );
+            if options.json {
+                print_json(&matrix)?;
+            } else {
+                println!(
+                    "snapshot={} dialect={} policies={} semantic_filter={} native_rls={} masked={} row_conditions={} field_policies={} fail_closed={}",
+                    matrix.snapshot_id,
+                    matrix.dialect.name(),
+                    matrix.entries.len(),
+                    matrix.semantic_filter_count,
+                    matrix.native_rls_count,
+                    matrix.masked_count,
+                    matrix.row_condition_count,
+                    matrix.field_policy_count,
+                    matrix.fail_closed_count,
+                );
+                for entry in &matrix.entries {
+                    println!(
+                        "{} resource={} effect={:?} lane={:?} mask={} fail_closed={}{}",
+                        entry.policy_id,
+                        entry.resource,
+                        entry.effect,
+                        entry.effective_lane,
+                        entry.mask_kind.as_deref().unwrap_or("-"),
+                        entry.fail_closed,
+                        entry
+                            .reason
+                            .as_deref()
+                            .map(|reason| format!(" reason={reason}"))
+                            .unwrap_or_default(),
+                    );
+                }
+            }
+            if matrix.fail_closed_count > 0 {
+                return Err(format!(
+                    "{} policy audit entr{} fail closed",
+                    matrix.fail_closed_count,
+                    if matrix.fail_closed_count == 1 { "y" } else { "ies" }
+                ));
             }
             Ok(())
         }

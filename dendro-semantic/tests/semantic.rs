@@ -125,7 +125,8 @@ label: Sales Order Form
 target: aggregate:sales.order
 select:
   - "*"
-  - "lines.*"
+  - field: "lines.*"
+    as: line
   - field: "extension:acme.esg#eco_level"
     as: eco_level
 fields:
