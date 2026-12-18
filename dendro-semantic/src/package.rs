@@ -2,11 +2,13 @@
 //! rules, actions and logical extension table resolution.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::sync::Arc;
 
 use dendro_ir::channel::Dialect;
 use dendro_ir::semantic::{
-    ActionEffect, ExtensionTableDef, PackageDef, ResolvedExtensionTable, RuleSeverity,
+    ActionEffect, ActionHandlerEvent, ActionHandlerInvocation, ActionHandlerProvider,
+    ExtensionTableDef, PackageDef, ResolvedExtensionTable, RulePhase, RuleSeverity,
     SemanticActionDef, SemanticCatalogSnapshot, SemanticRuleDef,
 };
 use serde::{Deserialize, Serialize};
@@ -21,6 +23,8 @@ pub struct RuleEvaluation {
     pub target: String,
     pub fired: bool,
     pub passed: bool,
+    #[serde(default)]
+    pub phase: RulePhase,
     pub severity: RuleSeverity,
     #[serde(default)]
     pub message: Option<String>,
@@ -44,6 +48,12 @@ pub struct ActionOutcome {
     pub event: Option<String>,
     #[serde(default)]
     pub payload: BTreeMap<String, Json>,
+    #[serde(default)]
+    pub handler: Option<String>,
+    #[serde(default)]
+    pub fields: BTreeMap<String, Json>,
+    #[serde(default)]
+    pub events: Vec<ActionHandlerEvent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -57,22 +67,68 @@ pub struct PackageEvaluation {
     pub blocked: bool,
 }
 
+/// Result of evaluating a BO write across pre-write/post-write rule phases.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PackageWriteEvaluation {
+    pub package_id: String,
+    pub object_id: String,
+    pub record: BTreeMap<String, Json>,
+    pub pre_write: PackageEvaluation,
+    #[serde(default)]
+    pub post_write: Option<PackageEvaluation>,
+    pub blocked: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RulePhaseFilter {
+    All,
+    PreWrite,
+    PostWrite,
+}
+
 /// Reference runtime for evaluating package rules/actions and exposing
-/// package-owned extension table schemas.
-#[derive(Debug, Clone)]
+/// package-owned extension table schemas.  An optional injectable
+/// [`ActionHandlerProvider`] resolves `invoke_handler` actions; missing
+/// provider/handler errors fail closed.
+#[derive(Clone)]
 pub struct PackageRuntime {
     snapshot: Arc<SemanticCatalogSnapshot>,
+    action_handler: Option<Arc<dyn ActionHandlerProvider>>,
+}
+
+impl fmt::Debug for PackageRuntime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackageRuntime")
+            .field("snapshot_id", &self.snapshot.snapshot_id)
+            .field("has_action_handler", &self.action_handler.is_some())
+            .finish()
+    }
 }
 
 impl PackageRuntime {
     pub fn new(snapshot: SemanticCatalogSnapshot) -> Self {
         Self {
             snapshot: Arc::new(snapshot),
+            action_handler: None,
         }
     }
 
     pub fn from_arc(snapshot: Arc<SemanticCatalogSnapshot>) -> Self {
-        Self { snapshot }
+        Self {
+            snapshot,
+            action_handler: None,
+        }
+    }
+
+    /// Inject an explicit action handler provider used by `invoke_handler`
+    /// actions.  Replacing an existing provider is explicit (builder style).
+    pub fn with_action_handler(mut self, handler: Arc<dyn ActionHandlerProvider>) -> Self {
+        self.action_handler = Some(handler);
+        self
+    }
+
+    pub fn has_action_handler(&self) -> bool {
+        self.action_handler.is_some()
     }
 
     pub fn snapshot(&self) -> &SemanticCatalogSnapshot {
@@ -164,12 +220,63 @@ impl PackageRuntime {
     /// Evaluate all rules belonging to `package_id` that target `object_id`.
     /// Violated rules execute their referenced declarative actions in
     /// deterministic order; the returned record reflects applied `set_field`
-    /// actions.
+    /// and handler actions.
     pub fn evaluate(
         &self,
         package_id: &str,
         object_id: &str,
         record: &BTreeMap<String, Json>,
+    ) -> SemanticResult<PackageEvaluation> {
+        self.evaluate_with_filter(package_id, object_id, record, RulePhaseFilter::All)
+    }
+
+    /// Evaluate a BO write in two explicit phases: pre-write (`pre_write` and
+    /// `invariant` rules) and, when pre-write is not blocked, post-write
+    /// (`post_write` and `invariant` rules) over the record updated by actions.
+    pub fn evaluate_write(
+        &self,
+        package_id: &str,
+        object_id: &str,
+        record: &BTreeMap<String, Json>,
+    ) -> SemanticResult<PackageWriteEvaluation> {
+        let pre_write = self.evaluate_with_filter(
+            package_id,
+            object_id,
+            record,
+            RulePhaseFilter::PreWrite,
+        )?;
+        if pre_write.blocked {
+            return Ok(PackageWriteEvaluation {
+                package_id: pre_write.package_id.clone(),
+                object_id: pre_write.object_id.clone(),
+                record: pre_write.record.clone(),
+                pre_write,
+                post_write: None,
+                blocked: true,
+            });
+        }
+        let post_write = self.evaluate_with_filter(
+            package_id,
+            object_id,
+            &pre_write.record,
+            RulePhaseFilter::PostWrite,
+        )?;
+        Ok(PackageWriteEvaluation {
+            package_id: post_write.package_id.clone(),
+            object_id: post_write.object_id.clone(),
+            record: post_write.record.clone(),
+            pre_write,
+            blocked: post_write.blocked,
+            post_write: Some(post_write),
+        })
+    }
+
+    fn evaluate_with_filter(
+        &self,
+        package_id: &str,
+        object_id: &str,
+        record: &BTreeMap<String, Json>,
+        filter: RulePhaseFilter,
     ) -> SemanticResult<PackageEvaluation> {
         let package = self.package(package_id).ok_or_else(|| package_err(
             "semantic_package",
@@ -198,6 +305,14 @@ impl PackageRuntime {
             if !target_matches(&self.snapshot, &rule.target, object_id) {
                 continue;
             }
+            let phase_applies = match filter {
+                RulePhaseFilter::All => true,
+                RulePhaseFilter::PreWrite => rule.phase.applies_pre_write(),
+                RulePhaseFilter::PostWrite => rule.phase.applies_post_write(),
+            };
+            if !phase_applies {
+                continue;
+            }
             let rule_entity = target_entity(&self.snapshot, &rule.target).unwrap_or_else(|| object_entity.clone());
             if let Some(when) = &rule.when {
                 let applicable = evaluate_condition(&self.snapshot, &rule_entity, &working, when)?;
@@ -207,6 +322,7 @@ impl PackageRuntime {
                         target: rule.target.clone(),
                         fired: false,
                         passed: true,
+                        phase: rule.phase,
                         severity: rule.severity,
                         message: rule.message.clone(),
                         action_ids: rule.actions.clone(),
@@ -220,6 +336,7 @@ impl PackageRuntime {
                 target: rule.target.clone(),
                 fired: true,
                 passed,
+                phase: rule.phase,
                 severity: rule.severity,
                 message: rule.message.clone(),
                 action_ids: rule.actions.clone(),
@@ -319,6 +436,9 @@ impl PackageRuntime {
             value: None,
             event: None,
             payload: BTreeMap::new(),
+            handler: None,
+            fields: BTreeMap::new(),
+            events: Vec::new(),
         };
         if let Some(when) = &action.when {
             let available = evaluate_condition(&self.snapshot, &entity, &working, when)?;
@@ -372,6 +492,96 @@ impl PackageRuntime {
                         applied: true,
                         event: Some(event.clone()),
                         payload: resolved_payload,
+                        ..base_outcome
+                    },
+                    working,
+                ))
+            }
+            ActionEffect::InvokeHandler { handler, input } => {
+                let provider = self.action_handler.as_ref().ok_or_else(|| {
+                    package_err(
+                        "semantic_action_handler_unavailable",
+                        format!(
+                            "action `{action_id}` requires handler `{handler}` but no ActionHandlerProvider is injected"
+                        ),
+                    )
+                })?;
+                let mut resolved_input = BTreeMap::new();
+                for (key, expr) in input {
+                    resolved_input.insert(
+                        key.clone(),
+                        evaluate_json_expr(&self.snapshot, &entity, &working, expr.value(), 0)?,
+                    );
+                }
+                let invocation = ActionHandlerInvocation {
+                    action_id: action.id.clone(),
+                    handler: handler.clone(),
+                    target: action.target.clone(),
+                    object_id: object_id.to_string(),
+                    input: resolved_input,
+                    record: working.clone(),
+                };
+                let outcome = provider.invoke(&invocation).map_err(|error| {
+                    package_err(
+                        "semantic_action_handler",
+                        format!(
+                            "action `{action_id}` handler `{handler}` failed: {}",
+                            error.message
+                        ),
+                    )
+                })?;
+                let mut applied_fields = BTreeMap::new();
+                for (field_name, value) in outcome.fields {
+                    let field_def = self
+                        .snapshot
+                        .entity_field(&entity, &field_name)
+                        .ok_or_else(|| {
+                            package_err(
+                                "semantic_action_handler",
+                                format!(
+                                    "handler `{handler}` returned unknown field `{field_name}` on `{entity}`"
+                                ),
+                            )
+                        })?;
+                    if field_def.derived.is_some() || !field_def.writable {
+                        return Err(package_err(
+                            "semantic_action_handler",
+                            format!(
+                                "handler `{handler}` patch field `{}` is non-writable or derived",
+                                field_def.id
+                            ),
+                        ));
+                    }
+                    if applied_fields
+                        .insert(field_def.id.clone(), value.clone())
+                        .is_some()
+                    {
+                        return Err(package_err(
+                            "semantic_action_handler",
+                            format!(
+                                "handler `{handler}` returned field `{}` more than once",
+                                field_def.id
+                            ),
+                        ));
+                    }
+                    working.insert(field_def.id.clone(), value);
+                }
+                for event in &outcome.events {
+                    if event.event.trim().is_empty() {
+                        return Err(package_err(
+                            "semantic_action_handler",
+                            format!("handler `{handler}` returned an empty event name"),
+                        ));
+                    }
+                }
+                Ok((
+                    ActionOutcome {
+                        applied: true,
+                        handler: Some(handler.clone()),
+                        fields: applied_fields,
+                        events: outcome.events,
+                        message: outcome.message,
+                        payload: outcome.payload,
                         ..base_outcome
                     },
                     working,

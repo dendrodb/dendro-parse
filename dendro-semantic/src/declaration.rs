@@ -342,6 +342,7 @@ pub(crate) struct RawRuleBody {
     #[serde(default)]
     pub when: Option<Value>,
     pub condition: Value,
+    pub phase: Option<String>,
     pub severity: Option<String>,
     pub message: Option<String>,
     #[serde(default)]
@@ -365,6 +366,10 @@ pub(crate) struct RawActionBody {
     pub event: Option<String>,
     #[serde(default)]
     pub payload: Option<BTreeMap<String, Value>>,
+    #[serde(default)]
+    pub handler: Option<String>,
+    #[serde(default, alias = "args", alias = "arguments")]
+    pub input: Option<BTreeMap<String, Value>>,
 }
 
 #[derive(Debug, Deserialize)]

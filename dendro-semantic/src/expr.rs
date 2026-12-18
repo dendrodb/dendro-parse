@@ -1976,6 +1976,15 @@ pub(crate) fn validate_catalog_expressions(
                     let _ = validate_against_scope(expr.value(), &scope, snapshot, source, &what)?;
                 }
             }
+            dendro_ir::semantic::ActionEffect::InvokeHandler { handler, input } => {
+                for (key, expr) in input {
+                    let what = format!(
+                        "action `{action_id}` invoke_handler `{handler}` input `{key}`"
+                    );
+                    validate_expr(expr.value(), source, &what, false)?;
+                    let _ = validate_against_scope(expr.value(), &scope, snapshot, source, &what)?;
+                }
+            }
         }
     }
 

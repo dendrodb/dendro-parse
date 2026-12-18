@@ -507,6 +507,7 @@ pub fn declaration_json_schema() -> Value {
             "target": { "type": "string", "minLength": 1 },
             "when": nullable_expr_ref(),
             "condition": expr_ref(),
+            "phase": string_or_null(),
             "severity": string_or_null(),
             "message": string_or_null(),
             "actions": array_of(string_schema())
@@ -523,7 +524,26 @@ pub fn declaration_json_schema() -> Value {
             "field": string_or_null(),
             "value": nullable_expr_ref(),
             "event": string_or_null(),
-            "payload": expression_map()
+            "payload": expression_map(),
+            "handler": string_or_null(),
+            "input": {
+                "anyOf": [
+                    { "type": "null" },
+                    { "type": "object" }
+                ]
+            },
+            "args": {
+                "anyOf": [
+                    { "type": "null" },
+                    { "type": "object" }
+                ]
+            },
+            "arguments": {
+                "anyOf": [
+                    { "type": "null" },
+                    { "type": "object" }
+                ]
+            }
         }),
         &["target", "effect"],
     );

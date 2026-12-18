@@ -1876,6 +1876,20 @@ fn compile_rule(body: RawRuleBody, id: &str, source: &str) -> SemanticResult<Sem
         &format!("rule `{id}` condition"),
         false,
     )?;
+    let phase = match body.phase.as_deref().map(str::trim) {
+        None | Some("invariant") => RulePhase::Invariant,
+        Some("pre_write") | Some("preWrite") | Some("pre-write") => RulePhase::PreWrite,
+        Some("post_write") | Some("postWrite") | Some("post-write") => RulePhase::PostWrite,
+        Some(other) => {
+            return Err(err(
+                source,
+                "semantic_rule",
+                format!(
+                    "rule `{id}` has unknown phase `{other}` (expected pre_write|post_write|invariant)"
+                ),
+            ))
+        }
+    };
     let severity = match body.severity.as_deref().map(str::trim) {
         None | Some("error") => RuleSeverity::Error,
         Some("warning") => RuleSeverity::Warning,
@@ -1920,6 +1934,7 @@ fn compile_rule(body: RawRuleBody, id: &str, source: &str) -> SemanticResult<Sem
         target,
         when,
         condition,
+        phase,
         severity,
         message: body.message,
         actions,
@@ -1953,6 +1968,8 @@ fn compile_action(body: RawActionBody, id: &str, source: &str) -> SemanticResult
                 || body.value.is_some()
                 || body.event.is_some()
                 || body.payload.is_some()
+                || body.handler.is_some()
+                || body.input.is_some()
             {
                 return Err(err(
                     source,
@@ -1970,6 +1987,8 @@ fn compile_action(body: RawActionBody, id: &str, source: &str) -> SemanticResult
             if body.message.is_some()
                 || body.event.is_some()
                 || body.payload.is_some()
+                || body.handler.is_some()
+                || body.input.is_some()
             {
                 return Err(err(
                     source,
@@ -2012,7 +2031,12 @@ fn compile_action(body: RawActionBody, id: &str, source: &str) -> SemanticResult
             }
         }
         "emit_event" | "emitEvent" => {
-            if body.message.is_some() || body.field.is_some() || body.value.is_some() {
+            if body.message.is_some()
+                || body.field.is_some()
+                || body.value.is_some()
+                || body.handler.is_some()
+                || body.input.is_some()
+            {
                 return Err(err(
                     source,
                     "semantic_action",
@@ -2057,12 +2081,68 @@ fn compile_action(body: RawActionBody, id: &str, source: &str) -> SemanticResult
                 payload,
             }
         }
+        "invoke_handler" | "invokeHandler" | "handler" => {
+            if body.message.is_some()
+                || body.field.is_some()
+                || body.value.is_some()
+                || body.event.is_some()
+                || body.payload.is_some()
+            {
+                return Err(err(
+                    source,
+                    "semantic_action",
+                    format!(
+                        "action `{id}` invoke_handler effect only accepts `handler` and `input`"
+                    ),
+                ));
+            }
+            let handler = body.handler.ok_or_else(|| {
+                err(
+                    source,
+                    "semantic_action",
+                    format!("action `{id}` invoke_handler requires `handler`"),
+                )
+            })?;
+            let handler = handler.trim().to_string();
+            if handler.is_empty() {
+                return Err(err(
+                    source,
+                    "semantic_action",
+                    format!("action `{id}` invoke_handler `handler` must be non-empty"),
+                ));
+            }
+            if handler.chars().any(char::is_whitespace) {
+                return Err(err(
+                    source,
+                    "semantic_action",
+                    format!("action `{id}` invoke_handler `handler` cannot contain whitespace"),
+                ));
+            }
+            let mut input = BTreeMap::new();
+            for (key, value) in body.input.unwrap_or_default() {
+                if key.trim().is_empty() {
+                    return Err(err(
+                        source,
+                        "semantic_action",
+                        format!("action `{id}` invoke_handler has an empty input key"),
+                    ));
+                }
+                let expr = validate_expr(
+                    &value,
+                    source,
+                    &format!("action `{id}` invoke_handler input `{key}`"),
+                    false,
+                )?;
+                input.insert(key, expr);
+            }
+            ActionEffect::InvokeHandler { handler, input }
+        }
         other => {
             return Err(err(
                 source,
                 "semantic_action",
                 format!(
-                    "action `{id}` has unknown effect `{other}` (expected reject|set_field|emit_event)"
+                    "action `{id}` has unknown effect `{other}` (expected reject|set_field|emit_event|invoke_handler)"
                 ),
             ))
         }

@@ -72,7 +72,7 @@ pub use migration_batch::{
     MIGRATION_CHECKPOINT_FILE, MIGRATION_LOCK_FILE, MIGRATION_TARGET_FILE,
 };
 pub use package::{
-    ActionOutcome, PackageEvaluation, PackageRuntime, RuleEvaluation,
+    ActionOutcome, PackageEvaluation, PackageRuntime, PackageWriteEvaluation, RuleEvaluation,
 };
 pub use provider::{InMemorySemanticProvider, PinnedSemanticProvider};
 pub use provider_composition::{

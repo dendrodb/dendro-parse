@@ -630,6 +630,7 @@ apiVersion: dendro.semantic/v1
 kind: Rule
 id: acme.esg.rule_eco
 target: entity:sales.order
+phase: post_write                 # pre_write|post_write|invariant（默认 invariant）
 when:
   op: eq
   args:
@@ -662,6 +663,16 @@ payload:
   order_id: { op: field, ref: "entity:sales.order#id" }
 ---
 apiVersion: dendro.semantic/v1
+kind: Action
+id: acme.esg.action_calc
+target: entity:sales.order
+effect: invoke_handler
+handler: acme.scoring.calc       # 注入的 ActionHandlerProvider 名称
+input:                           # 结构化 SemanticExpr（input/args/arguments alias）
+  order_id: { op: field, ref: "entity:sales.order#id" }
+  subtotal: { op: field, ref: "entity:sales.order#subtotal" }
+---
+apiVersion: dendro.semantic/v1
 kind: Package
 id: acme.esg
 version: "1.2.0"
@@ -687,16 +698,36 @@ actions: [acme.esg.action_flag, acme.esg.action_emit]
   binding 覆盖其字段；`resolve_extension_table(table, dialect)` 返回字段/物理列/
   provenance，无对应方言 binding 时保留逻辑 schema（physical/binding 为空）。
 - `Rule`：`target` 为 entity/aggregate/view；`when` 可选布尔表达式，`condition` 为
-  必填布尔表达式（false 触发 violation）；`severity: error|warning|info`（默认 error）；
-  `actions` 引用已存在且目标 root 与 rule 兼容的 Action。
+  必填布尔表达式（false 触发 violation）；`phase: pre_write|post_write|invariant`
+  （默认 invariant；`pre_write`/`invariant` 在写前执行，`post_write`/`invariant` 在
+  动作/处理器更新后的记录上执行）；`severity: error|warning|info`（默认 error）；
+  `actions` 引用已存在且目标 root 与 rule 兼容的 Action；非法 phase 报
+  `semantic_rule`。
 - `Action`：`target` 同规则；`effect` 为 `reject { message? }`、`set_field { field,
-  value }` 或 `emit_event { event, payload }`；`set_field` 仅允许目标实体可写非
-  derived 字段且 value 类型可赋值；`when` 可选布尔；不接受 raw SQL/任意副作用；
-  运行时只返回结构化结果。
-- `PackageRuntime`：`evaluate(package, object_id, record)` 按 package.rules 顺序求值，
-  violation 依序执行 actions（`set_field` 更新工作记录，`emit_event` 返回 payload，
-  `reject` 或 severity error 使 `blocked=true`）；`execute_action` 仅执行 package
-  声明的 action；`extension_table(s)` 解析包拥有的扩展表。
+  value }`、`emit_event { event, payload }` 或 `invoke_handler { handler, input }`；
+  `set_field` 仅允许目标实体可写非 derived 字段且 value 类型可赋值；`invoke_handler`
+  要求非空无空白 `handler` 名与结构化 `input`（alias `args`/`arguments`）表达式，且
+  不得混合 reject/set_field/emit_event 字段，否则 `semantic_action` fail-closed；
+  `when` 可选布尔；不接受 raw SQL/核心硬编码业务逻辑；运行时只返回结构化结果。
+- `PackageRuntime`：`evaluate(package, object_id, record)` 按 package.rules 顺序求值
+  所有 phase，violation 依序执行 actions（`set_field` 更新工作记录，`emit_event` 返回
+  payload，`invoke_handler` 调用注入的 `ActionHandlerProvider`，`reject` 或 severity
+  error 使 `blocked=true`）；`evaluate_write(package, object_id, record)` 返回
+  `PackageWriteEvaluation { package_id, object_id, record, pre_write, post_write?,
+  blocked }`：先执行 pre_write+invariant 规则与动作/handler；若 pre 阻塞则跳过
+  post_write；否则在动作更新后的记录上执行 post_write+invariant 规则并再次反映
+  actions/handler patch；每个 `RuleEvaluation` 带 `phase`。`execute_action` 仅执行
+  package 声明的 action；`extension_table(s)` 解析包拥有的扩展表。
+- 可注入 Action Handler：`PackageRuntime::with_action_handler(Arc<dyn
+  ActionHandlerProvider>)`；`ActionHandlerProvider::invoke(ActionHandlerInvocation
+  { action_id, handler, target, object_id, input, record }) -> ActionHandlerOutcome
+  { fields, events: ActionHandlerEvent[], message?, payload }`。invoke_handler 执行时：
+  未注入 provider 报 `semantic_action_handler_unavailable`；provider 返回错误报
+  `semantic_action_handler`；`outcome.fields` 每个 patch 字段必须解析为目标实体
+  非 derived 且 `writable: true` 字段（未知/重复/不可写/derived 均 fail-closed），
+  canonical field id 写回工作记录；`events` 名称非空；handler 动作结果在
+  `ActionOutcome { effect: "invoke_handler", handler, fields, events, message, payload }`
+  中返回结构化 provenance，不执行 raw SQL。
 - 元数据发布写入 `dendro_semantic_package`/`dendro_semantic_extension_table`/
   `dendro_semantic_rule`/`dendro_semantic_action`（以及 extension table 的 field 行）；
   兼容性检查对 package 版本/内容、扩展表、rule、action 的增删改做保守分类。

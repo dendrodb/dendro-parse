@@ -223,8 +223,11 @@ scope 与 `ParsedSsa::emit_sql()` 的默认目标）；返回 `ParsedSsa` 携带
   缺失/未知成员 fail-closed）；`jsonPath`/`json_get` 使用 IR `parse_json_path`
   结构化路径（引号 key/转义/数组下标/`$` 前缀，按方言安全转义）；`build_policy_audit_matrix`
   与 `policy-audit` CLI 输出 policy × lane/mask/fail-closed 审计矩阵；`Package`/`ExtensionTable`/`Rule`/`Action` 提供业务对象/扩展包层
-  （版本化包清单、逻辑扩展表及 Binding 物理映射、结构化 IR 规则与
-  reject/set_field/emit_event 声明式动作、`PackageRuntime` 求值与 meta 发布），
+  （版本化包清单、逻辑扩展表及 Binding 物理映射、结构化 IR 规则（phase
+  `pre_write|post_write|invariant` 与 `evaluate_write` 两阶段执行/不变式）与
+  reject/set_field/emit_event/invoke_handler 动作、可注入 `ActionHandlerProvider`
+  结构化 invocation/outcome 与字段边界 fail-closed、`PackageRuntime` 求值与 meta
+  发布），
   Extension 生命周期支持 `lifecycle: active|deprecated|tombstoned`（扩展级与字段级）、
   `replacedBy`/`reason` tombstone provenance 与 `fieldGroups` 逻辑字段组；tombstoned
   字段/扩展从活动快照解析面移除且不发布内嵌策略（历史 pinned 快照继续解释旧数据），

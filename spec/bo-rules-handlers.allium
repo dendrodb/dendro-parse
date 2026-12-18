@@ -1,0 +1,145 @@
+-- allium: 3
+-- bo-rules-handlers.allium
+--
+-- Contract for BO rule phases/invariants and injectable action handlers:
+-- declarative phase validation, pre/post-write execution, handler invocation
+-- contracts and fail-closed boundary checks.
+
+value BoRulePhase { kind: pre_write | post_write | invariant }
+
+value BoActionEffectKind {
+    kind: reject | set_field | emit_event | invoke_handler
+}
+
+entity BoRuleDeclarationContract {
+    rule_id: String
+    phase: BoRulePhase
+    severity_valid: Boolean
+    condition_boolean: Boolean
+    action_refs_known: Boolean
+    valid: Boolean
+}
+
+entity BoRuleEvaluationContract {
+    rule_id: String
+    phase: BoRulePhase
+    fired: Boolean
+    passed: Boolean
+    severity_blocks: Boolean
+    violations_count: Integer
+    actions_executed: Boolean
+}
+
+entity BoWriteEvaluationContract {
+    pre_rules_include_pre_and_invariant: Boolean
+    post_rules_include_post_and_invariant: Boolean
+    pre_blocked_skips_post: Boolean
+    post_sees_action_updated_record: Boolean
+    pre_actions_applied: Boolean
+    post_actions_applied: Boolean
+    blocked: Boolean
+}
+
+entity BoActionHandlerDeclarationContract {
+    action_id: String
+    effect: BoActionEffectKind
+    handler_name: String
+    handler_non_empty: Boolean
+    input_expressions_structured: Boolean
+    raw_sql_used: Boolean
+    valid: Boolean
+}
+
+entity BoActionHandlerInvocationContract {
+    action_id: String
+    handler: String
+    target: String
+    object_id: String
+    input_non_empty_allowed: Boolean
+    record_snapshot_attached: Boolean
+    provider_injected: Boolean
+    raw_sql_used: Boolean
+}
+
+entity BoActionHandlerOutcomeContract {
+    fields_patch_valid: Boolean
+    target_fields_writable: Boolean
+    target_fields_non_derived: Boolean
+    events_valid: Boolean
+    applied: Boolean
+    error_code: String?
+    fail_closed: Boolean
+}
+
+rule RulePhaseIsExplicitAndValidated {
+    when: rule: BoRuleDeclarationContract.created
+    ensures: rule.rule_id != "" and
+        (rule.phase = pre_write or rule.phase = post_write or
+         rule.phase = invariant) and
+        rule.severity_valid = true and rule.condition_boolean = true and
+        rule.action_refs_known = true and rule.valid = true
+}
+
+rule RuleEvaluationRecordsPhaseAndViolation {
+    when: eval: BoRuleEvaluationContract.created
+    ensures: eval.rule_id != "" and
+        (eval.phase = pre_write or eval.phase = post_write or
+         eval.phase = invariant) and
+        (eval.fired = true or eval.fired = false) and
+        (eval.passed = true or eval.passed = false) and
+        (eval.severity_blocks = true or eval.severity_blocks = false) and
+        eval.violations_count >= 0 and
+        (eval.actions_executed = true or eval.actions_executed = false) and
+        (eval.fired = false implies eval.passed = true) and
+        (eval.passed = false implies eval.violations_count >= 1)
+}
+
+rule WriteEvaluationRunsPhasesInOrder {
+    when: write: BoWriteEvaluationContract.created
+    ensures: write.pre_rules_include_pre_and_invariant = true and
+        write.post_rules_include_post_and_invariant = true and
+        write.pre_blocked_skips_post = true and
+        write.post_sees_action_updated_record = true and
+        (write.pre_actions_applied = true or write.pre_actions_applied = false) and
+        (write.post_actions_applied = true or write.post_actions_applied = false) and
+        (write.blocked = true or write.blocked = false)
+}
+
+rule ActionHandlerDeclarationIsStructured {
+    when: decl: BoActionHandlerDeclarationContract.created
+    ensures: decl.action_id != "" and
+        (decl.effect = reject or decl.effect = set_field or
+         decl.effect = emit_event or decl.effect = invoke_handler) and
+        (decl.effect = invoke_handler implies
+            decl.handler_name != "" and
+            decl.handler_non_empty = true and
+            decl.input_expressions_structured = true and
+            decl.valid = true) and
+        decl.raw_sql_used = false
+}
+
+rule ActionHandlerInvocationUsesInjectedProvider {
+    when: invocation: BoActionHandlerInvocationContract.created
+    ensures: invocation.action_id != "" and invocation.handler != "" and
+        invocation.target != "" and invocation.object_id != "" and
+        (invocation.input_non_empty_allowed = true or
+         invocation.input_non_empty_allowed = false) and
+        invocation.record_snapshot_attached = true and
+        (invocation.provider_injected = false implies
+            invocation.raw_sql_used = false) and
+        invocation.raw_sql_used = false
+}
+
+rule ActionHandlerOutcomeIsBoundaryChecked {
+    when: outcome: BoActionHandlerOutcomeContract.created
+    ensures: (outcome.applied = true implies
+            outcome.fields_patch_valid = true and
+            outcome.target_fields_writable = true and
+            outcome.target_fields_non_derived = true and
+            outcome.events_valid = true and
+            outcome.error_code = null and
+            outcome.fail_closed = false) and
+        (outcome.applied = false implies
+            outcome.error_code != null and
+            outcome.fail_closed = true)
+}

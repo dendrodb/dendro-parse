@@ -1232,6 +1232,29 @@
     tenant t2 scope 解析新增 scoped 绑定 `orders_t2`，物理表名始终优先）、
     `spec/provider-composition.allium`、`tests/spec_provider_composition.rs`，更新
     `SEMANTIC-YAML-SPEC.md §10.19`、`README.md` 与 IR 设计文档。
+  - BO 规则/不变式与可注入 Action Handler：IR 新增 `RulePhase { pre_write,
+    post_write, invariant }`、`SemanticRuleDef.phase`、`ActionEffect::InvokeHandler
+    { handler, input }`、`ActionHandlerInvocation`、`ActionHandlerEvent`、
+    `ActionHandlerOutcome` 与 `ActionHandlerProvider` trait，同步
+    `spec/semantic.allium` 与设计文档；声明 `RawRuleBody.phase` 与
+    `RawActionBody.handler/input`（alias args/arguments）及 JSON Schema 属性，
+    `compile_rule` 校验 phase 并默认 invariant，`compile_action` 校验
+    invoke_handler 只携带 handler+非空名称/结构化 input 且不与其他 effect 字段混用，
+    `expr.rs` 校验 handler input 表达式作用域/类型。`PackageRuntime` 增加注入式
+    `with_action_handler`/`has_action_handler`：invoke_handler 求值结构化 input，
+    构造 `ActionHandlerInvocation` 调用 provider，未注入 provider
+    `semantic_action_handler_unavailable` fail-closed，provider 错误/未知/重复/
+    derived/不可写字段 patch/空事件 `semantic_action_handler` fail-closed，合法 patch
+    以 canonical field id 写回工作记录并返回 handler/fields/events/message/payload
+    `ActionOutcome`；`evaluate_write` 返回
+    `PackageWriteEvaluation { pre_write, post_write?, blocked }`，pre_write 运行
+    PreWrite+Invariant 规则与动作，pre 阻塞跳过 post，post 在动作/handler patch 后
+    运行 PostWrite+Invariant 规则；`RuleEvaluation.phase` 记录规则阶段；现有
+    `evaluate` 兼容全 phase 求值。新增 `dendro-semantic/tests/bo_rules_handlers.rs`
+    （pre/post/invariant 阶段执行、handler input/outcome/事件、无 provider/未知字段
+    fail-closed、phase/handler 声明 compile 校验）、`spec/bo-rules-handlers.allium`
+    与 `tests/spec_bo_rules_handlers.rs`，更新 `SEMANTIC-YAML-SPEC.md §9.5`、
+    `README.md` 与 IR 设计文档。
 - 配套：`dendro-semantic` 与 `dendro-cli` binary 共享 CLI（`check`/`show`/`plan`/
   `diff`/`migrate-plan`/`migrate-execute`/`policy-audit`/`schema` + 存储工作流命令，测试
   `dendro-semantic/tests/cli.rs`、`dendro-semantic/tests/policy_audit.rs`、
